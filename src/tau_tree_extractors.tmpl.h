@@ -394,7 +394,8 @@ void get_leaves(tref n, typename node::type branch, trefs& leaves,
 			// popped first.
 			const size_t pushed_from = stack.size();
 			for (tref c : t.children()) stack.push_back(c);
-			std::reverse(stack.begin() + pushed_from, stack.end());
+			std::reverse(stack.begin()
+				+ static_cast<std::ptrdiff_t>(pushed_from), stack.end());
 		} else {
 			LOG_TRACE << "adding leaf: " << LOG_FM(m);
 			leaves.push_back(m);
@@ -1000,9 +1001,10 @@ const trefs& get_free_vars(tref n) {
 		// One subformula reached through several branches of the DAG is
 		// one cached vector, so identical sets are merged once. The pass
 		// is over pointers, not variables.
-		std::sort(parts.begin() + mark, parts.end(), std::less<>{});
-		parts.erase(std::unique(parts.begin() + mark, parts.end()),
-			parts.end());
+		const auto from = parts.begin()
+			+ static_cast<std::ptrdiff_t>(mark);
+		std::sort(from, parts.end(), std::less<>{});
+		parts.erase(std::unique(from, parts.end()), parts.end());
 		// The loose variables and every set but the largest are sorted
 		// together, and the largest is then merged into them. They are
 		// gathered in the node's own range of `loose`, which is truncated
@@ -1013,14 +1015,15 @@ const trefs& get_free_vars(tref n) {
 		for (size_t i = mark; i < parts.size(); ++i)
 			if (i != big) loose.insert(loose.end(), parts[i]->begin(),
 				parts[i]->end());
-		const auto first = loose.begin() + lmark;
+		const auto first = loose.begin()
+			+ static_cast<std::ptrdiff_t>(lmark);
 		std::sort(first, loose.end(), less);
 		loose.erase(std::unique(first, loose.end(), equal), loose.end());
 		if (mark == parts.size()) return trefs(first, loose.end());
 		if (first == loose.end()) return *parts[big];
 		const trefs& b = *parts[big];
 		trefs out;
-		out.reserve((loose.end() - first) + b.size());
+		out.reserve(static_cast<size_t>(loose.end() - first) + b.size());
 		std::set_union(first, loose.end(), b.begin(), b.end(),
 			std::back_inserter(out), less);
 		return out;

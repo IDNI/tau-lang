@@ -1456,10 +1456,12 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	static void am_sort(std::vector<bdd_ref>& b) {
 		sort(b.begin(), b.end(), am_cmp);
 		for (size_t n = 0; n < b.size();)
-			if (b[n] == T) b.erase(b.begin() + n);
+			if (b[n] == T)
+				b.erase(b.begin() + static_cast<std::ptrdiff_t>(n));
 			else if (b[n] == F) { b = {F}; return; }
 			else if (!n) { ++n; continue; }
-			else if (b[n] == b[n-1]) b.erase(b.begin() + n);
+			else if (b[n] == b[n-1])
+				b.erase(b.begin() + static_cast<std::ptrdiff_t>(n));
 			else if (b[n] == bdd_ref::flip_out(b[n-1])) { b = {F}; return; }
 			else ++n;
 	}
@@ -1515,10 +1517,12 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		am_sort(x);
 		if (x.size() > 1) {
 			for (size_t n = 0; n < h.size();)
-				if (hasbc(x, h[n], am_cmp)) h.erase(h.begin() + n);
+				if (hasbc(x, h[n], am_cmp))
+					h.erase(h.begin() + static_cast<std::ptrdiff_t>(n));
 				else ++n;
 			for (size_t n = 0; n < l.size();)
-				if (hasbc(x, l[n], am_cmp)) l.erase(l.begin() + n);
+				if (hasbc(x, l[n], am_cmp))
+					l.erase(l.begin() + static_cast<std::ptrdiff_t>(n));
 				else ++n;
 			h.shrink_to_fit(), l.shrink_to_fit(), x.shrink_to_fit();
 			bdd_ref r = bdd_and_many(std::move(x));
@@ -1636,8 +1640,8 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	{
 		if (leaf(x)) return x;
 		const bdd &nx = get(x);
-		vs = vs.subspan(std::lower_bound(vs.begin(), vs.end(), nx.v,
-			var_cmp) - vs.begin());
+		vs = vs.subspan(static_cast<size_t>(std::lower_bound(vs.begin(),
+			vs.end(), nx.v, var_cmp) - vs.begin()));
 		if (vs.empty()) return x;
 		if (auto it = memo.find(x); it != memo.end()) return it->second;
 		bdd_ref r;

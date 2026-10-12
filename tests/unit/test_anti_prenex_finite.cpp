@@ -314,8 +314,8 @@ TEST_CASE("F5: subsumption, rule by rule") {
 		REQUIRE(ap::is_flat_tree<node_t>(t));
 		const trefs ms = ap::members<node_t>(t);
 		REQUIRE(ms.size() == 2);
-		const size_t at = std::ranges::find(s.conjuncts, t)
-			- s.conjuncts.begin();
+		const size_t at = static_cast<size_t>(
+			std::ranges::find(s.conjuncts, t) - s.conjuncts.begin());
 		const auto sb = ap::subsume_negatives<node_t>(s.f, s.conjuncts,
 			f.P, f.c);
 		REQUIRE(sb.negatives.size() == 1);

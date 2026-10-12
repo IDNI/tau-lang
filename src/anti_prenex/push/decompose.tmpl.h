@@ -116,7 +116,8 @@ std::optional<tref> try_decompose(tref psi, const block& X, ctx<node>& c) {
 	if (ranked.empty()) return try_guard_split<node>(cs, X, c);
 	// The rank only orders the tries; the licence decides.
 	const size_t n = std::min(census_top, ranked.size());
-	std::partial_sort(ranked.begin(), ranked.begin() + n, ranked.end(),
+	std::partial_sort(ranked.begin(),
+		ranked.begin() + static_cast<std::ptrdiff_t>(n), ranked.end(),
 		[](const std::pair<tref, coverage>& l,
 			const std::pair<tref, coverage>& r)
 		{

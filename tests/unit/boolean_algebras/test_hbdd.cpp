@@ -279,7 +279,8 @@ TEST_SUITE("quantify") {
 			for (const bool universal : { false, true }) {
 				hbdd<Bool> one_by_one = x;
 				for (const uint_t v : vs) one_by_one = universal
-					? one_by_one->all(v) : one_by_one->ex(v);
+					? one_by_one->all(static_cast<int_t>(v))
+					: one_by_one->ex(static_cast<int_t>(v));
 				CHECK((x->quantify(vs, universal) == one_by_one));
 			}
 		}

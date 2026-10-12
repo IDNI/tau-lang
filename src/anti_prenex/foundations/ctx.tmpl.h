@@ -35,8 +35,8 @@ ctx<node> ctx<node>::for_component(const block& P, ba_type_id type,
 	c.keep_functional = keep_functional;
 	// §5: `ctx.prio ← { P[i] ↦ i+1 }` (inner → HIGHER), with `P[0]` the
 	// OUTERMOST variable.
-	const int_t n = static_cast<int_t>(P.size());
-	for (int_t i = 0; i < n; ++i) c.prio[P[i]] = i + 1;
+	for (size_t i = 0; i < P.size(); ++i)
+		c.prio[P[i]] = static_cast<int_t>(i + 1);
 	return c;
 }
 
