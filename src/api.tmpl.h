@@ -7,6 +7,7 @@
 
 #include "tau_tree_builders.h"
 #include "tau_options.h"
+#include "anti_prenex/foundations/ctx.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -171,6 +172,9 @@ void api<node>::set_cvc5_options(int set) {
 		&& set <= static_cast<int>(cvc5_option_set::combined_best))
 			? static_cast<cvc5_option_set>(set)
 			: cvc5_option_set::ext_rewrite_no_models;
+	// The anti-prenexing tables that may embed a solver verdict hold for
+	// the option set just replaced (anti_prenex.md §1, cache scope).
+	anti_prenexing::flush_solver_dependent<node>();
 }
 
 // The two block budgets keep SIZE_MAX as their internal "unlimited" sentinel
@@ -1106,7 +1110,13 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		bool e = is_term(expr), t = is_term(that), w = is_term(with);
 		if ((e && e != t) || (e && e != w) || (!e && t != w))
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// Substitute, then renumber the binder ids by depth when the
+		// replacement brings binders of its own, so the API publishes
+		// canonical ids.
 		tref s = tau::get(expr).substitute(that, with);
+		if (s && tau::get(with).find_top(
+				is_logical_or_functional_quant<node>))
+			s = canonize_quantifier_ids<node>(s);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else    r = s;
 		DBG(assert(r.is_well_formed());)
@@ -1127,6 +1137,7 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		// pair's replacement is re-matched by another pair, so {x/y, y/x}
 		// swaps instead of collapsing both variables into one.
 		bool e = is_term(expr);
+		bool canonize = false;
 		subtree_map<node, tref> changes;
 		for (auto [that, with] : that_with) {
 			if (!that || !with)
@@ -1137,8 +1148,12 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 			// two structurally equal match patterns are ambiguous
 			if (!changes.emplace(that, with).second)
 				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+			if (tau::get(with).find_top(
+					is_logical_or_functional_quant<node>))
+				canonize = true;
 		}
 		tref s = tau::get(expr).substitute(changes);
+		if (s && canonize) s = canonize_quantifier_ids<node>(s);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else    r = s;
 		DBG(assert(r.is_well_formed());)

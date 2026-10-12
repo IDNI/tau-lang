@@ -42,10 +42,15 @@ tref not_equal_to_unequal(tref fm) {
 // and the generic quantifier-elimination/NNF machinery (anti_prenex*,
 // onf_wff, to_nnf) produces the other shapes internally. Do not remove or
 // narrow it without rewriting those consumers.
-template<NodeType node>
+//
+// `rewrite_neq` (default true) rewrites `!=` into a negated equality.
+// `arithmetic_only` (default false) restricts the six comparison rewrites to
+// operators over an arithmetic (bv) type; `!=` is rewritten either way.
+template<NodeType node, bool rewrite_neq, bool arithmetic_only>
 tref normalize_atomic_formula_operators(tref fm) {
 	using tau = tree<node>;
 #ifdef TAU_CACHE
+	// One cache per instantiation: the two flag values give different trees.
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	// Unlike ex_subs_based_elimination's cache (ex_subs_based_elimination.tmpl.h),
@@ -61,6 +66,24 @@ tref normalize_atomic_formula_operators(tref fm) {
 	auto normalize_operators = [](tref n) {
 		if (!tau::get(n).is(tau::wff)) return n;
 		const tau& c = tau::get(n)[0];
+		// With `arithmetic_only` the six comparison rewrites fire only
+		// where the operator denotes ARITHMETIC comparison (today
+		// bv[n]): the four negated ones are total-order laws and fail
+		// for a lattice order -- over the powerset of {1,2}, a = {1},
+		// b = {2}, `!(a <= b)` holds while `b < a` does not. The two
+		// mirror rewrites are valid in any order but are guarded with
+		// them. The `!=` rewrite is formula-level negation, sound in
+		// every type, so it stays unconditional.
+		if constexpr (arithmetic_only) switch (c.value.nt) {
+			case tau::bf_nlteq: case tau::bf_nlt:
+			case tau::bf_gteq:  case tau::bf_gt:
+			case tau::bf_ngteq: case tau::bf_ngt: {
+				const size_t type = find_ba_type<node>(c.first());
+				if (!pack_type_has_arith_ops<node>(type)) return n;
+				break;
+			}
+			default: break;
+		}
 		// Where the order is not total on the operands, `>=` is not the
 		// negation of `<`: only swaps and explicit negations apply.
 		const auto nt = c.value.nt;
@@ -85,6 +108,7 @@ tref normalize_atomic_formula_operators(tref fm) {
 			}
 		switch (c.value.nt) {
 			case tau::bf_neq:
+				if constexpr (!rewrite_neq) return n;
 				return tau::build_wff_neg(
 					tau::build_bf_eq(c.first(), c.second()));
 			case tau::bf_nlteq:

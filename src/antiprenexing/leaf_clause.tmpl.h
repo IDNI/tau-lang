@@ -61,12 +61,10 @@ bool is_squeezable_conjunct(tref conj) {
 /** @internal @copydoc eliminate_block_over_clause @endinternal */
 template <NodeType node>
 result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
-	const block_eliminability<node>& elim,
-	const typename term_handle<node>::order& order)
+	const block_eliminability<node>& elim)
 {
 	using tau = tree<node>;
 	result<tref> r;
-	(void) order; // reserved: the squeezes below build their own orders
 
 	if (tau::get(clause).equals_T() || tau::get(clause).equals_F())
 		return r.with_value(clause);

@@ -145,15 +145,15 @@ tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) 
 		return tau::get(arg1_fm(ch).get(), r);
 	}
 	//RULE(WFF_SIMPLIFY_SELF_2, "$X && ! $X ::= F.")
-	if (auto negated = arg2_fm(ch)() | tau::wff_neg | tau::wff;
-		negated && negated.value_tree() == arg1_fm(ch))
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X && ! $X ::= F.");)
 		return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
 	}
 	//RULE(WFF_SIMPLIFY_SELF_4, "!$X && $X ::= F.")
-	if (auto negated = arg1_fm(ch)() | tau::wff_neg | tau::wff;
-		negated && negated.value_tree() == arg2_fm(ch))
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("!$X && $X ::= F.");)
 		return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
@@ -203,15 +203,15 @@ tref get_hook<node>::wff_or(const node& v, const tref* ch, size_t len, tref r) {
 		return tau::get(arg1_fm(ch).get(), r);
 	}
 	//RULE(WFF_SIMPLIFY_SELF_3, "$X || ! $X ::= T.")
-	if (auto negated = arg2_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg1_fm(ch))
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X || ! $X ::= T.");)
 		return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
 	}
 	//RULE(WFF_SIMPLIFY_SELF_5, "!$X || $X ::= T.")
-	if (auto negated = arg1_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg2_fm(ch))
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("!$X || $X ::= T.");)
 		return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
@@ -273,10 +273,11 @@ tref get_hook<node>::wff_neg(const node& v, const tref* ch, size_t len, tref r) 
 		return bare_wff_T<node>(r);
 	}
 	//RULE(WFF_ELIM_DOUBLE_NEGATION_0, "! ! $X ::=  $X.")
-	if (auto double_neg = arg1_fm(ch)() | tau::wff_neg | tau::wff;
+	if (const tref double_neg = grandchild(arg1_fm(ch),
+		tau::wff_neg, tau::wff);
 		double_neg) {
 		HOOK_LOGGING(applied("! ! $X ::=  $X.");)
-		return tau::get(double_neg.value(), r);
+		return tau::get(double_neg, r);
 	}
 	if (arg1(ch).is(tau::constraint)) {
 		HOOK_LOGGING(applied("! [a op b] ::=  [a op' b].");)
@@ -307,15 +308,15 @@ tref get_hook<node>::wff_xor([[maybe_unused]] const node& v, const tref* ch,
 		return bare_wff_F<node>(r);
 	}
 	//RULE(BF_XOR_SIMPLIFY_3, "$X ^ ! $X ::= T.")
-	if (auto negated = arg2_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg1_fm(ch))
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X ^ ! $X ::= T.");)
 		return bare_wff_T<node>(r);
 	}
 	//RULE(BF_XOR_SIMPLIFY_4, "! $X ^ $X ::= T.")
-	if (auto negated = arg1_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg2_fm(ch))
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("! $X ^ $X ::= T.");)
 		return bare_wff_T<node>(r);

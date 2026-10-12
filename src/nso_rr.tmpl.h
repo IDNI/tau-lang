@@ -402,8 +402,7 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	// The expanded bodies came in with their ids shifted out of the way
 	// (alpha_shift_rule_body). Renumber so the formula leaves with the
 	// canonical numbering every other pass assumes: within a scope the
-	// outer quantifier holds the larger id, which is what lets
-	// find_biggest_quant_id stop at the outermost one.
+	// outer quantifier holds the larger id.
 	if (new_main != main)
 		new_main = canonize_quantifier_ids<node>(new_main);
 	LOG_DEBUG << "End nso_rr_apply";

@@ -3,6 +3,37 @@ cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
 set(TESTS
 	apply_rule
 	antiprenexing
+	anti_prenex_dag
+	anti_prenex_terms
+	anti_prenex_subst
+	anti_prenex_prims
+	anti_prenex_ctx
+	anti_prenex_layer0
+	anti_prenex_joins
+	anti_prenex_nnf
+	anti_prenex_simplify
+	anti_prenex_layer1
+	anti_prenex_witness
+	anti_prenex_layer2
+	anti_prenex_regression
+	anti_prenex_parts
+	anti_prenex_cofactors
+	anti_prenex_conditions
+	anti_prenex_eliminate
+	anti_prenex_layer3
+	anti_prenex_push
+	anti_prenex_driver
+	anti_prenex_layer4
+	anti_prenex_fast_paths
+	anti_prenex_junctions
+	anti_prenex_layer5
+	anti_prenex_expand
+	anti_prenex_decompose
+	anti_prenex_layer6
+	anti_prenex_blast
+	anti_prenex_finite
+	anti_prenex_bitvector
+	anti_prenex_layer7
 	adt_flatten
 	adt_parsing
 	adt_types

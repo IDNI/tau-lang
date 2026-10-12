@@ -74,14 +74,18 @@ template <NodeType node> const tree<node>& get_T_trimmed();
 template <NodeType node> tref build_wff_sometimes(tref n);
 /** @brief Build `always n`. */
 template <NodeType node> tref build_wff_always(tref n);
-/** @brief Build `x ? y : z`, desugared to `(x -> y) && (!x -> z)`. */
+/** @brief Build `x ? y : z`, desugared to `(x && y) || (!x && z)`. */
 template <NodeType node> tref build_wff_conditional(tref x, tref y, tref z);
+/** @brief Build the binder `nt` (wff_all/wff_ex/bf_fall/bf_fex) over `bound_var` and `body`, in its wrapper. */
+template <NodeType node> tref build_binder(const typename node::type& nt, tref bound_var, tref body, bool calculate_quant_id = true);
+/** @brief Build the binder `nt` over every variable of `bound_vars`, the last innermost, always renaming. */
+template <NodeType node> tref build_binder_many(const typename node::type& nt, const trefs& bound_vars, tref body);
 /**
  * @brief Build `all bound_var. subformula`.
  * @param bound_var The bound variable (a `variable` node).
  * @param subformula The body (a `wff`).
  * @param calculate_quant_id When true, @p bound_var is renamed to the
- * canonical id `find_biggest_quant_id(subformula) + 1`; when false, it is
+ * canonical id `find_biggest_var_id(subformula) + 1`; when false, it is
  * used as given and must already have its canonical name.
  * @return The quantified formula.
  */
@@ -96,7 +100,7 @@ template <NodeType node> tref build_wff_all_many(const trefs& bound_vars, tref s
  * @param bound_var The bound variable (a `variable` node).
  * @param subformula The body (a `wff`).
  * @param calculate_quant_id When true, @p bound_var is renamed to the
- * canonical id `find_biggest_quant_id(subformula) + 1`; when false, it is
+ * canonical id `find_biggest_var_id(subformula) + 1`; when false, it is
  * used as given and must already have its canonical name.
  * @return The quantified formula.
  */
@@ -142,13 +146,13 @@ template <NodeType node> tref build_wff_since(tref l, tref r);
 /** @brief Build `l T r` — trigger (past dual of S). */
 template <NodeType node> tref build_wff_trigger(tref l, tref r);
 /**
- * @brief Largest canonical quantifier id in @p fm (0 when none).
+ * @brief Largest numeric variable name in @p fm, bound or free (0 when
+ * none), the ids inside its BDD-backed terms included.
  *
- * Reads the numeric names of binders only, without descending into terms;
- * an id too big for `int_t` gives `int_t` maximum minus one, so that
+ * An id too big for `int_t` gives `int_t` maximum minus one, so that
  * `id + 1` stays representable.
  */
-template <NodeType node> int_t find_biggest_quant_id(tref fm);
+template <NodeType node> int_t find_biggest_var_id(tref fm);
 /**
  * @brief Largest bound-variable id occurring anywhere in @p fm (0 when none),
  * terms included; an id too big for `int_t` saturates to its maximum.
@@ -216,9 +220,9 @@ template <NodeType node> tref build_bf_nlt(tref l, tref r);
 // ---------------------------------------------------------------------------
 
 /** @brief Build the term `fall l r`: @p l a `variable`, @p r a `bf`. */
-template <NodeType node> tref build_bf_fall(tref l, tref r);
+template <NodeType node> tref build_bf_fall(tref l, tref r, bool calculate_quant_id = true);
 /** @brief Build the term `fex l r`: @p l a `variable`, @p r a `bf`. */
-template <NodeType node> tref build_bf_fex(tref l, tref r);
+template <NodeType node> tref build_bf_fex(tref l, tref r, bool calculate_quant_id = true);
 /** @brief Build `l | r`. */
 template <NodeType node> tref build_bf_or(tref l, tref r);
 /** @brief Build disjunction of @p bfs; the `0` of @p type_id when @p bfs is empty. */

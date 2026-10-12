@@ -1,0 +1,694 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// Unit tests for src/anti_prenex/normalisers/simplify.h.
+// Spec: anti_prenex.md §3 SIMPLIFY and "Equality propagation", §4 "What may
+// touch a unit", §10, and TRY_WITNESS's pin match (§3).
+//
+// Everything here runs in the PLAIN regime — what phases 1, 2 and 5 pass —
+// so no term is BDD-backed and the `X` guard is vacuous unless a case builds
+// a block of its own.
+//
+// Two facts the cases are built around. An equation is SYMMETRIC: `y = a`
+// pins `y` with witness `a` AND `a` with witness `y`, both strictly and with
+// witnesses of the same size, so which one the match returns is the content
+// order's business; a case that needs a direction uses an asymmetric equation
+// (`y = a·b` pins only `y`). And a conjunction is handled in TWO STAGES — its
+// X-free equations MATCHED in content order, then every equation REWRITTEN
+// under the environment those matches leave behind, minus its own pin — so
+// the content order decides which pins exist, never which members they reach,
+// and a pinning conjunct comes back rewritten by every pin but its own.
+
+#include "test_init.h"
+#include "test_Bool_helpers.h"
+#include "anti_prenex/normalisers/simplify.h"
+
+using namespace idni::tau_lang;
+namespace ap = idni::tau_lang::anti_prenexing;
+
+namespace {
+
+tref bvar(const char* name) { return tau::build_bf_variable(name, 0); }
+tref fvar(const char* name) { return tau::build_variable(name, 0); }
+
+tref eq(tref l, tref r)   { return tau::build_bf_eq(l, r); }
+tref eq0(tref t)          { return tau::build_bf_eq_0(t); }
+tref neg(tref n)          { return tau::build_wff_neg(n); }
+tref conj(tref l, tref r) { return tau::build_wff_and(l, r); }
+tref disj(tref l, tref r) { return tau::build_wff_or(l, r); }
+
+tref land(tref l, tref r) { return tau::build_bf_and(l, r); }
+tref lor(tref l, tref r)  { return tau::build_bf_or(l, r); }
+tref lneg(tref t)         { return tau::build_bf_neg(t); }
+tref lxor(tref l, tref r) { return tau::build_bf_xor(l, r); }
+
+bool same(tref a, tref b) { return tau::subtree_equals(a, b); }
+
+trefs members(tref n) { return ap::members<node_t>(n); }
+
+tref simp(tref n) { return ap::simplify<node_t>(n); }
+
+/// Does `y` still occur free anywhere in `n`?
+bool holds_var(tref n, const char* name) {
+	return ap::fv_meets<node_t>(n, ap::block{ fvar(name) });
+}
+
+/// The same for a PARSED formula, whose variables are not the ones `fvar`
+/// builds: the variable is parsed the way the formula was.
+bool holds_parsed_var(tref n, const char* name) {
+	const tref v = tau::trim(tau::get(name, parse_bf()).value_or(nullptr));
+	return ap::fv_meets<node_t>(n, ap::block{ v });
+}
+
+/// Invariant 4 over a whole formula: no fused negated atom anywhere.
+bool no_fused_atoms(tref n) {
+	bool clean = true;
+	auto check = [&clean](tref m) {
+		const auto& t = tau::get(m);
+		if (t.is(tau::bf_neq) || t.is(tau::bf_nlt) || t.is(tau::bf_nlteq)
+			|| t.is(tau::bf_gt) || t.is(tau::bf_gteq)
+			|| t.is(tau::bf_ngt) || t.is(tau::bf_ngteq))
+				return clean = false;
+		return true;
+	};
+	auto all_of_it = [](tref) { return true; };
+	auto up = [](tref) {};
+	pre_order<node_t>(n).search_unique(check, all_of_it, up);
+	return clean;
+}
+
+/// The member of `n` that is not content-equal to `skip`, or null.
+tref other_member(tref n, tref skip) {
+	for (tref m : members(n)) if (!same(m, skip)) return m;
+	return nullptr;
+}
+
+/// `propagate_growth` for the scope of one case, restored on the way out.
+struct growth_guard {
+	const size_t saved = ap::propagate_growth;
+	explicit growth_guard(size_t v) { ap::propagate_growth = v; }
+	~growth_guard() { ap::propagate_growth = saved; }
+};
+
+} // namespace
+
+TEST_SUITE("anti_prenex/normalisers/simplify") {
+
+// --- find_strict_pin --------------------------------------------------------------
+
+TEST_CASE("S1: the spelled pin is strict, with the other side as witness") {
+	tref y = bvar("y"), a = bvar("a"), b = bvar("b");
+	// `y = a·b` pins ONLY `y`: cofactoring by `a` leaves `y ∪ b`, whose
+	// union with `y·b′ ∪ y′·b` is not 1.
+	auto p = ap::find_strict_pin<node_t>(eq(y, land(a, b)), ap::block{});
+	REQUIRE(p.has_value());
+	CHECK(same(p->var, fvar("y")));
+	CHECK(p->strict);
+	CHECK(same(p->witness, land(a, b)));
+	// The zero-normalised spelling of the same equation pins alike: the
+	// match reads `TERM_OF`, which is `l + r` either way.
+	auto q = ap::find_strict_pin<node_t>(eq0(lxor(y, land(a, b))),
+		ap::block{});
+	REQUIRE(q.has_value());
+	CHECK(same(q->var, fvar("y")));
+	CHECK(q->strict);
+	CHECK(same(q->witness, land(a, b)));
+	// `y = a` pins BOTH variables, each strictly and each with a witness
+	// of size one, so the match takes whichever comes first in content
+	// order — the spec's tie-break does not separate them.
+	auto sym = ap::find_strict_pin<node_t>(eq(y, a), ap::block{});
+	REQUIRE(sym.has_value());
+	CHECK(sym->strict);
+	CHECK((same(sym->var, fvar("y")) || same(sym->var, fvar("a"))));
+	CHECK(same(sym->witness, same(sym->var, fvar("y")) ? a : y));
+}
+
+TEST_CASE("S2: a weak pin keeps its residual, and propagation takes none") {
+	tref y = bvar("y"), t = bvar("t"), c = bvar("c"), d = bvar("d");
+	const tref G = land(c, d);
+	// `(y + t) ∪ G = 0`, the shape the squeeze produces (§3): the
+	// cofactors of `y` are `t ∪ G` and `t′ ∪ G`, complementary only where
+	// `G = 0`, so the pin is WEAK with witness `t·G′` and residual `G`.
+	// `G` is a product here so that no variable of it pins on its own.
+	const tref atom = eq0(lor(lxor(y, t), G));
+	auto p = ap::find_pin_for<node_t>(atom, fvar("y"));
+	REQUIRE(p.has_value());
+	CHECK(!p->strict);
+	CHECK(same(p->witness, ap::simplify_term<node_t>(land(t, lneg(G)))));
+	// Propagation's match admits strict pins only, and the atom has none.
+	CHECK(!ap::find_strict_pin<node_t>(atom, ap::block{}).has_value());
+	// A variable of the residue pins too when it is alone in it: `G = g`
+	// gives `g` the witness `0`, weakly all the same.
+	tref g = bvar("g");
+	const tref atom2 = eq0(lor(lxor(y, t), g));
+	auto q = ap::find_pin_for<node_t>(atom2, fvar("g"));
+	REQUIRE(q.has_value());
+	CHECK(!q->strict);
+	CHECK(tau::get(q->witness).equals_0());
+	CHECK(!ap::find_strict_pin<node_t>(atom2, ap::block{}).has_value());
+}
+
+TEST_CASE("S3: what does not pin") {
+	tref y = bvar("y"), a = bvar("a");
+	// `y·a = 0` leaves the cofactors `0` and `a`, whose union is not 1.
+	CHECK(!ap::find_strict_pin<node_t>(eq0(land(y, a)),
+		ap::block{}).has_value());
+	// An equation under `¬` pins nothing.
+	CHECK(!ap::find_strict_pin<node_t>(neg(eq(y, a)),
+		ap::block{}).has_value());
+	// Neither does anything that is not a positive equation.
+	CHECK(!ap::find_strict_pin<node_t>(conj(eq(y, a), eq0(a)),
+		ap::block{}).has_value());
+	// An atom meeting `X` is `TRY_WITNESS`'s business, not propagation's:
+	// the whole atom is refused, whichever side the block variable is on.
+	CHECK(!ap::find_strict_pin<node_t>(eq(y, a),
+		ap::block{ fvar("y") }).has_value());
+	CHECK(!ap::find_strict_pin<node_t>(eq(y, a),
+		ap::block{ fvar("a") }).has_value());
+}
+
+TEST_CASE("S4: the match takes a strict pin and refuses a weak one") {
+	tref y = bvar("y"), a = bvar("a"), b = bvar("b"), g = bvar("g");
+	// `(y + a·b) ∪ g = 0` pins `y` weakly (residual `g`), and nothing
+	// strictly, so the match returns no pin.
+	const tref weak = eq0(lor(lxor(y, land(a, b)), g));
+	auto wp = ap::find_pin_for<node_t>(weak, fvar("y"));
+	REQUIRE(wp.has_value());
+	CHECK(!wp->strict);
+	CHECK(!ap::find_strict_pin<node_t>(weak, ap::block{}).has_value());
+	// With the residual gone the same shape is strict.
+	auto strict = ap::find_strict_pin<node_t>(eq0(lxor(y, land(a, b))),
+		ap::block{});
+	REQUIRE(strict.has_value());
+	CHECK(strict->strict);
+	CHECK(same(strict->var, fvar("y")));
+}
+
+// --- propagation --------------------------------------------------------------------
+
+TEST_CASE("S5: the spec's example — the pin folds `x·y ∪ x′·t` to `t`") {
+	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
+	const tref t = land(a, b);            // the witness, `a·b`
+	tref pinning = eq(y, t);
+	tref target = eq0(lor(land(x, y), land(lneg(x), t)));
+	// As a NON-equation member — here the disjunct of a two-member
+	// disjunction — the target is rewritten under the whole environment.
+	tref phi = conj(pinning, disj(target, eq0(bvar("c"))));
+	tref got = simp(phi);
+	INFO("simplified: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(no_fused_atoms(got));
+	// `y` is gone from everything but the pinning conjunct, and the
+	// rewritten atom's term folded to the witness.
+	tref rest = other_member(got, pinning);
+	REQUIRE(rest != nullptr);
+	CHECK(!holds_var(rest, "y"));
+	bool folded = false;
+	for (tref m : members(rest))
+		if (ap::is_literal<node_t>(m)
+			&& is_child<node_t>(m, tau::bf_eq)
+			&& same(ap::term_of<node_t>(m), t)) folded = true;
+	CHECK(folded);
+}
+
+TEST_CASE("S5b: an EQUATION sibling is rewritten too, whatever the content "
+	"order") {
+	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
+	const tref t = land(a, b);
+	tref pinning = eq(y, t);
+	tref target = eq0(lor(land(x, y), land(lneg(x), t)));
+	tref phi = conj(pinning, target);
+	tref got = simp(phi);
+	INFO("two equations: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+	// The frame matches its pins first and rewrites every equation member
+	// afterwards, so which of the two atoms sorts first decides nothing
+	// here: the target folds either way.
+	tref rest = other_member(got, pinning);
+	REQUIRE(rest != nullptr);
+	CHECK(!holds_var(rest, "y"));
+	CHECK(same(ap::term_of<node_t>(rest), t));
+	// The pinning conjunct is still there, as written.
+	bool kept = false;
+	for (tref m : members(got)) if (same(m, pinning)) kept = true;
+	CHECK(kept);
+}
+
+TEST_CASE("S6: propagation reaches a disjunctive sibling and a binder body") {
+	tref y = bvar("y"), a = bvar("a"), b = bvar("b"), c = bvar("c");
+	const tref t = land(a, b);
+	tref pinning = eq(y, t);
+	// Into every member of a disjunction.
+	tref phi = conj(pinning, disj(eq0(y), eq0(lor(y, c))));
+	tref got = simp(phi);
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+	tref rest = other_member(got, pinning);
+	REQUIRE(rest != nullptr);
+	CHECK(!holds_var(rest, "y"));
+	// Into a binder body (§4: SIMPLIFY descends into a unit).
+	tref under = conj(pinning,
+		tau::build_wff_ex(fvar("z"), eq0(lor(y, bvar("z"))), false));
+	tref got2 = simp(under);
+	tref body = other_member(got2, pinning);
+	REQUIRE(body != nullptr);
+	CHECK(is_child<node_t>(body, tau::wff_ex));
+	CHECK(!holds_var(body, "y"));
+	CHECK(are_nso_equivalent<node_t>(got2, under));
+}
+
+TEST_CASE("S7: a pin is suspended under a binder that captures it") {
+	tref y = bvar("y"), a = bvar("a"), b = bvar("b");
+	const tref t = land(a, b);
+	tref pinning = eq(y, t);
+	// A binder over the pin's own variable: the body's `y` is that
+	// binder's, not the pin's, so nothing is rewritten there.
+	tref inner = tau::build_wff_ex(fvar("y"), eq0(lor(y, bvar("c"))), false);
+	tref got = simp(conj(pinning, inner));
+	tref body = other_member(got, pinning);
+	REQUIRE(body != nullptr);
+	CHECK(same(body, inner));
+	CHECK(are_nso_equivalent<node_t>(got, conj(pinning, inner)));
+	// A binder over a variable of the WITNESS: substituting would capture
+	// it, so the pin is suspended there too.
+	tref inner2 = tau::build_wff_ex(fvar("a"), eq0(lor(y, bvar("c"))), false);
+	tref got2 = simp(conj(pinning, inner2));
+	tref body2 = other_member(got2, pinning);
+	REQUIRE(body2 != nullptr);
+	CHECK(same(body2, inner2));
+	// and it is back in force after the binder closes: the sibling beside
+	// the binder — a non-equation member, so the whole environment reaches
+	// it — is rewritten.
+	tref sibling = disj(eq0(lor(y, bvar("d"))), eq0(bvar("e")));
+	tref mixed = conj(pinning, conj(inner2, sibling));
+	tref got3 = simp(mixed);
+	INFO("mixed: ", tau::get(got3).to_str());
+	bool outside_rewritten = true;
+	for (tref m : members(got3))
+		if (!same(m, pinning) && !same(m, inner2) && holds_var(m, "y"))
+			outside_rewritten = false;
+	CHECK(outside_rewritten);
+	CHECK(are_nso_equivalent<node_t>(got3, mixed));
+}
+
+TEST_CASE("S8: pins chain within one pass") {
+	tref y = bvar("y"), z = bvar("z"), a = bvar("a"), b = bvar("b"),
+		c = bvar("c");
+	const tref t = land(a, b);
+	// `y = a·b ∧ z = y·c ∧ ψ(z)`: `z`'s witness is rewritten by `y`'s pin
+	// — on insert if `y` came first, in stage 2 otherwise — so the second
+	// equation comes back as `z = a·b·c` and ψ mentions neither variable.
+	// Whichever equation sorts first, the outcome is the same.
+	tref p1 = eq(y, t), p2 = eq(z, land(y, c));
+	tref psi = disj(eq0(lor(z, bvar("d"))), eq0(bvar("e")));
+	tref phi = conj(p1, conj(p2, psi));
+	tref got = simp(phi);
+	INFO("chained: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(no_fused_atoms(got));
+	for (tref m : members(got))
+		if (!is_child<node_t>(m, tau::bf_eq)) {
+			CHECK(!holds_var(m, "z"));
+			CHECK(!holds_var(m, "y"));
+		}
+	// The chained equation itself: `z = (a·b)·c`, the form the normalised
+	// environment holds for `z`.
+	const tref expected = ap::simplify_atom<node_t>(
+		eq(z, land(t, c)), ap::regime::plain);
+	bool chained = false;
+	for (tref m : members(got)) if (same(m, expected)) chained = true;
+	CHECK(chained);
+}
+
+TEST_CASE("S8b: a pinning conjunct is never rewritten by its OWN pin") {
+	tref y = bvar("y"), t = bvar("t"), a = bvar("a"), b = bvar("b"),
+		c = bvar("c"), d = bvar("d");
+	tref psi = disj(eq0(lor(y, c)), eq0(d));
+	// STRICT: its own pin would rewrite `y = a·b` into its residual
+	// `p = 0`, which folds to `T` — the constraint on `y` would simply be
+	// gone. It stays as written.
+	tref strict = eq(y, land(a, b));
+	tref got = simp(conj(strict, psi));
+	INFO("strict: ", tau::get(got).to_str());
+	bool kept = false;
+	for (tref m : members(got)) if (same(m, strict)) kept = true;
+	CHECK(kept);
+	CHECK(are_nso_equivalent<node_t>(got, conj(strict, psi)));
+	// WEAK: no pin for propagation, so the conjunct stays as written with
+	// its residual `c·d = 0`, and `ψ` keeps `y`.
+	tref weak = eq0(lor(lxor(y, t), land(c, d)));
+	tref got2 = simp(conj(weak, psi));
+	INFO("weak: ", tau::get(got2).to_str());
+	bool kept2 = false;
+	for (tref m : members(got2)) if (same(m, weak)) kept2 = true;
+	CHECK(kept2);
+	CHECK(holds_var(other_member(got2, weak), "y"));
+	CHECK(are_nso_equivalent<node_t>(got2, conj(weak, psi)));
+}
+
+TEST_CASE("S8c: a pinning conjunct IS rewritten by every other pin") {
+	tref y = bvar("y"), z = bvar("z"), a = bvar("a"), b = bvar("b"),
+		c = bvar("c");
+	tref p1 = eq(y, land(a, b)), p2 = eq(z, land(y, c));
+	tref phi = conj(p1, p2);
+	tref got = simp(phi);
+	INFO("pair: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+	// `y`'s conjunct is untouched by its own pin; `z`'s carries `y`'s
+	// witness, which is the same form the environment holds for `z`.
+	const tref expected = ap::simplify_atom<node_t>(
+		eq(z, land(land(a, b), c)), ap::regime::plain);
+	bool kept_y = false, rewritten_z = false;
+	for (tref m : members(got)) {
+		if (same(m, p1)) kept_y = true;
+		if (same(m, expected)) rewritten_z = true;
+	}
+	CHECK(kept_y);
+	CHECK(rewritten_z);
+	CHECK(!holds_var(other_member(got, p1), "y"));
+}
+
+TEST_CASE("S8d: an admission that re-normalises a range denies the shortcut") {
+	tref w = bvar("w"), z = bvar("z"), a = bvar("a"), b = bvar("b"),
+		g = bvar("g");
+	// The corner stage 2's shortcut has to watch for. The first match
+	// admits `z ↦ w·g`, a range that mentions `w`; the second admits
+	// `w ↦ a·b` and so REWRITES that range to `(a·b)·g`. Nothing joins
+	// after the second leaf, so only the other half of the shortcut's
+	// condition — that its own admission rewrote no range — keeps its
+	// stage-1 form out of the result. The names put the chained equation
+	// first in the content order, which is a function of content alone
+	// (§1), so the REQUIRE below is a fact about these two atoms.
+	tref first_eq = eq(z, land(w, g));
+	tref second_eq = eq(w, land(a, b));
+	REQUIRE(tau::subtree_less(first_eq, second_eq));
+	tref phi = conj(second_eq, first_eq);
+	tref got = simp(phi);
+	INFO("corner: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+	// Both equations come out fully folded: `z`'s by every pin but its
+	// own, `y`'s untouched by its own.
+	const tref folded_z = ap::simplify_atom<node_t>(
+		eq(z, land(land(a, b), g)), ap::regime::plain);
+	bool kept_w = false, folded = false;
+	for (tref m : members(got)) {
+		if (same(m, second_eq)) kept_w = true;
+		if (same(m, folded_z)) folded = true;
+	}
+	CHECK(kept_w);
+	CHECK(folded);
+	CHECK(!holds_var(folded_z, "w"));
+}
+
+TEST_CASE("S8e: the same equation at two positions of one chain") {
+	tref y = bvar("y"), t = bvar("t"), z = bvar("z"), a = bvar("a"),
+		b = bvar("b"), c = bvar("c"), d = bvar("d");
+	const tref sibling = eq0(lor(y, z));
+	// The input is not deduplicated, so the same equation may stand at two
+	// positions of one chain. Each position is a member of its own — it
+	// carries its own right sibling — and the frame matches and rewrites
+	// it as such: one of them admits the pin and keeps its form, the other
+	// is rewritten by it.
+	const tref strict = eq(y, land(a, b));
+	const tref phi = conj(conj(strict, sibling), strict);
+	REQUIRE(members(phi).size() == 3);
+	const tref got = simp(phi);
+	INFO("strict twice: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(no_fused_atoms(got));
+	// A strict pin rewrites the second copy to `T`, which drops out, so
+	// the equation is left once and `y` is gone from the sibling.
+	bool kept = false;
+	for (tref m : members(got)) if (same(m, strict)) kept = true;
+	CHECK(kept);
+	CHECK(members(got).size() == 2);
+	CHECK(!holds_var(other_member(got, strict), "y"));
+	// A WEAK pin is no pin for propagation, so neither position rewrites
+	// the other, and the sweep folds the second copy against the first.
+	// The third member is no candidate — an equation under `¬` pins
+	// nothing — and stays as written.
+	const tref weak = eq0(lor(lxor(y, t), land(c, d)));
+	const tref opaque = neg(eq0(bvar("g")));
+	const tref phi2 = conj(conj(weak, opaque), weak);
+	const tref got2 = simp(phi2);
+	INFO("weak twice: ", tau::get(got2).to_str());
+	CHECK(are_nso_equivalent<node_t>(got2, phi2));
+	CHECK(no_fused_atoms(got2));
+	CHECK(members(got2).size() == 2);
+	bool kept2 = false, kept_opaque = false;
+	for (tref m : members(got2)) {
+		if (same(m, weak)) kept2 = true;
+		if (same(m, opaque)) kept_opaque = true;
+	}
+	CHECK(kept2);
+	CHECK(kept_opaque);
+}
+
+TEST_CASE("S8f: a weak pin never takes the variable of a strict one") {
+	tref a = bvar("a"), k = bvar("k"), x = bvar("x");
+	// `x ↦ 0` turns the first conjunct into `1 = 0`, so the conjunction is
+	// `F`. The first conjunct pins `x` too, but only weakly, with witness
+	// `(a·k)′`; matched first, it would rewrite `x = 0` into an atom that
+	// pins `x` no more, and the conjunction would stay two atoms.
+	const tref weak = eq0(lor(land(a, lor(k, lneg(x))),
+		land(lneg(a), lneg(x))));
+	const tref strict = eq0(x);
+	// The names put the weak conjunct first in the content order.
+	REQUIRE(tau::subtree_less(weak, strict));
+	const tref phi = conj(weak, strict);
+	const tref got = simp(phi);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(tau::get(got).equals_F());
+}
+
+TEST_CASE("S8g: admitting weak pins folds what only a weak pin decides") {
+	tref y0 = bvar("y0"), y1 = bvar("y1");
+	// `y0 ∪ y1′ = 0` pins both variables, each weakly: `y0` with witness
+	// `0`, `y1` with `y0′`. Admitted, `y0 ↦ 0` turns `y0·y1 ≠ 0` into
+	// `0 ≠ 0`, so the conjunction is `F`; strict pins alone leave it open.
+	const tref phi = conj(conj(eq0(lor(y0, lneg(y1))), neg(eq0(y1))),
+		neg(eq0(land(y0, y1))));
+	REQUIRE(!ap::find_strict_pin<node_t>(eq0(lor(y0, lneg(y1))),
+		ap::block{}).has_value());
+	const std::optional<ap::pin<node_t>> weak = ap::find_weak_pin<node_t>(
+		eq0(lor(y0, lneg(y1))), ap::block{});
+	REQUIRE(weak.has_value());
+	CHECK(same(weak->var, fvar("y0")));
+	CHECK(!tau::get(simp(phi)).equals_F());
+	const tref got = ap::simplify<node_t>(phi, ap::regime::plain, {}, false,
+		ap::pin_admission::weak_too);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(tau::get(got).equals_F());
+}
+
+TEST_CASE("S9: the cap refuses a pin") {
+	tref y = bvar("y"), a = bvar("a"), b = bvar("b"), c = bvar("c");
+	tref pinning = eq(y, lor(lor(a, b), c));
+	tref phi = conj(pinning, disj(eq0(lor(y, bvar("d"))), eq0(bvar("e"))));
+	{
+		// With no room at all no pin is admitted and the sibling is
+		// left as written — precision, never soundness.
+		growth_guard cap(0);
+		tref got = ap::simplify<node_t>(phi);
+		tref rest = other_member(got, pinning);
+		REQUIRE(rest != nullptr);
+		CHECK(holds_var(rest, "y"));
+		CHECK(are_nso_equivalent<node_t>(got, phi));
+	}
+	// Restored, the same formula propagates.
+	CHECK(ap::propagate_growth == 4);
+	tref got = simp(phi);
+	tref rest = other_member(got, pinning);
+	REQUIRE(rest != nullptr);
+	CHECK(!holds_var(rest, "y"));
+}
+
+// --- the sweep half -------------------------------------------------------------------
+
+TEST_CASE("S10: the sweep folds, and keeps every negation spelled") {
+	tref x = bvar("x"), y = bvar("y");
+	// A contradiction and a tautology, both through the sweep.
+	CHECK(tau::get(simp(conj(eq0(x), neg(eq0(x))))).equals_F());
+	CHECK(tau::get(simp(disj(eq0(x), neg(eq0(x))))).equals_T());
+	// `¬(x = 0)` stays spelled: no `!=` is introduced anywhere.
+	tref spelled = neg(eq0(x));
+	CHECK(same(simp(spelled), spelled));
+	CHECK(no_fused_atoms(simp(conj(neg(eq0(x)), eq0(y)))));
+	CHECK(no_fused_atoms(simp(disj(neg(eq0(x)), neg(eq0(y))))));
+	// A unit assumption reaches into a binder body (units are not opaque
+	// to this sweep).
+	tref phi = conj(eq0(x), tau::build_wff_ex(fvar("z"),
+		conj(neg(eq0(x)), eq0(bvar("z"))), false));
+	CHECK(tau::get(simp(phi)).equals_F());
+}
+
+TEST_CASE("S11: a temporal operator is left alone") {
+	tref y = bvar("y"), a = bvar("a"), b = bvar("b");
+	tref inner = tau::build_wff_always(eq0(lor(y, bvar("c"))));
+	tref phi = conj(eq(y, land(a, b)), inner);
+	tref got = simp(phi);
+	tref rest = other_member(got, eq(y, land(a, b)));
+	REQUIRE(rest != nullptr);
+	// Opaque to both passes: the body is not entered, so `y` survives.
+	CHECK(same(rest, inner));
+}
+
+TEST_CASE("S12: reference arguments only under `ref_args`") {
+	tref ref = tau::get("f(x & (x | y))", parse_wff()).value_or(nullptr);
+	REQUIRE(ref != nullptr);
+	REQUIRE(is_child<node_t>(ref, tau::wff_ref));
+	// Opaque by default.
+	CHECK(ap::simplify<node_t>(ref) == ref);
+	// In phase 1's entry state the argument goes through SIMPLIFY_TERM.
+	tref got = ap::simplify<node_t>(ref, ap::regime::plain, {}, true);
+	INFO("ref_args: ", tau::get(got).to_str());
+	CHECK(is_child<node_t>(got, tau::wff_ref));
+	CHECK(got != ref);
+	CHECK(same(got, tau::get("f(x)", parse_wff()).value_or(nullptr)));
+}
+
+TEST_CASE("S12a: a reference INSIDE an atom's terms has its arguments "
+	"simplified under `ref_args` too") {
+	// A `bf_ref` is a leaf to the atom simplifier, so the propagation pass
+	// is what reaches its arguments (§3: the descent into reference
+	// arguments is recursive). `x & (x | y)` folds to `x`, and `y` — which
+	// `FV` counts inside an argument (§1) — disappears with it.
+	tref atom = tau::get("f(x & (x | y)) = 0", parse_wff()).value_or(nullptr);
+	REQUIRE(atom != nullptr);
+	REQUIRE(is_child<node_t>(atom, tau::bf_eq));
+	REQUIRE(holds_parsed_var(atom, "y"));
+	// Opaque by default: the same node.
+	CHECK(ap::simplify<node_t>(atom) == atom);
+	tref got = ap::simplify<node_t>(atom, ap::regime::plain, {}, true);
+	INFO("ref_args: ", tau::get(got).to_str());
+	CHECK(got != atom);
+	CHECK(is_child<node_t>(got, tau::bf_eq));
+	CHECK(holds_parsed_var(got, "x"));
+	CHECK(!holds_parsed_var(got, "y"));
+	// The same under a `¬`, and for a reference nested in another's
+	// argument.
+	tref negated = tau::get("!(f(x & (x | y)) = 0)", parse_wff()).value_or(nullptr);
+	REQUIRE(negated != nullptr);
+	tref ngot = ap::simplify<node_t>(negated, ap::regime::plain, {}, true);
+	INFO("negated: ", tau::get(ngot).to_str());
+	CHECK(is_child<node_t>(ngot, tau::wff_neg));
+	CHECK(!holds_parsed_var(ngot, "y"));
+	tref nested = tau::get("g(f(x & (x | y))) = 0", parse_wff()).value_or(nullptr);
+	REQUIRE(nested != nullptr);
+	tref nested_got = ap::simplify<node_t>(nested, ap::regime::plain, {}, true);
+	INFO("nested: ", tau::get(nested_got).to_str());
+	CHECK(!holds_parsed_var(nested_got, "y"));
+}
+
+TEST_CASE("S12d: a pin that reaches a reference argument re-simplifies it") {
+	// The substitution enters a reference argument (§1: it reaches every
+	// occurrence), and invariant 6 asks the argument it changed to be
+	// re-simplified. `y ↦ a·b` turns `y & (y' | c)` into `ab & ((ab)' | c)`,
+	// which the construction hooks leave alone and SIMPLIFY_TERM's per-path
+	// contradiction folds to `abc`. Without `ref_args`: only the pin
+	// touches the argument.
+	tref phi = tau::get("y = a & b && f(y & (y' | c)) = 0", parse_wff()).value_or(nullptr);
+	REQUIRE(phi != nullptr);
+	tref got = ap::simplify<node_t>(phi);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(holds_parsed_var(got, "y"));      // the pinning conjunct stays
+	CHECK(holds_parsed_var(got, "c"));
+	auto is_or = [](tref m) { return tau::get(m).is(tau::bf_or); };
+	CHECK(tau::get(got).find_top(is_or) == nullptr);
+}
+
+// --- the exclusion of a leaf's own pin ---------------------------------------------------
+
+TEST_CASE("S12b: two mutually pinning equations both survive") {
+	tref p = bvar("p"), q = bvar("q"), r = bvar("r");
+	// `p = q ∧ r = p`: admitting the second pin NORMALISES the first
+	// pin's range, so the first leaf's own pin ends up inside the other
+	// pin's range. Rewriting a leaf under the final environment with its
+	// own index masked would rewrite it by its OWN equation and fold it to
+	// `T`, losing what it constrained; the exclusion re-derives the
+	// environment without that leaf instead (§3, "minus its own pin").
+	const tref in = conj(eq(p, q), eq(r, p));
+	tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, in));
+	const trefs ms = members(got);
+	CHECK(ms.size() == 2);
+	for (tref m : ms) {
+		CHECK(!tau::get(m).equals_T());
+		CHECK(!tau::get(m).equals_F());
+	}
+	// `r` is still constrained.
+	CHECK(holds_var(got, "r"));
+	// ONE pass is not a fixpoint on this shape, and §3 does not promise
+	// one: which conjunct carries which pin is what the re-derivation
+	// decides, so `r = q ∧ r = p` settles into `r = q ∧ q = p` on the
+	// next pass — and stays there.
+	const tref again = simp(got);
+	CHECK(are_nso_equivalent<node_t>(again, in));
+	CHECK(members(again).size() == 2);
+	CHECK(simp(again) == again);
+}
+
+TEST_CASE("S12c: a chain of three pins keeps all three conjuncts") {
+	tref x = bvar("x"), y = bvar("y"), z = bvar("z"), a = bvar("a");
+	// `x = y ∧ y = z ∧ z = a`: each admission rewrites the ranges in
+	// force, so every leaf but the first needs the re-derivation.
+	const tref in = conj(eq(x, y), conj(eq(y, z), eq(z, a)));
+	tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(are_nso_equivalent<node_t>(got, in));
+	CHECK(members(got).size() == 3);
+	for (tref m : members(got)) CHECK(!tau::get(m).equals_T());
+	// every variable of the chain is still tied to the others
+	for (const char* v : { "x", "y", "z", "a" }) CHECK(holds_var(got, v));
+	CHECK(simp(got) == got);
+}
+
+// --- shape and idempotence --------------------------------------------------------------
+
+TEST_CASE("S13: idempotent, and equivalence-preserving") {
+	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
+	const tref t = land(a, b);
+	const trefs inputs{
+		conj(eq(y, t), disj(eq0(lor(land(x, y), land(lneg(x), t))),
+			eq0(bvar("c")))),
+		conj(eq(y, t), disj(eq0(y), eq0(b))),
+		conj(eq0(x), neg(eq0(y))),
+		disj(conj(eq(y, t), eq0(y)), eq0(b)),
+		tau::build_wff_ex(fvar("z"),
+			conj(eq(y, t), eq0(lor(y, bvar("z")))), false),
+		conj(neg(eq0(x)), disj(eq0(y), neg(eq0(b)))),
+	};
+	for (tref in : inputs) {
+		tref once = simp(in);
+		CHECK(are_nso_equivalent<node_t>(once, in));
+		CHECK(no_fused_atoms(once));
+		CHECK(simp(once) == once);
+	}
+}
+
+TEST_CASE("S14: a formula with nothing to do comes back as the same node") {
+	tref x = bvar("x"), y = bvar("y");
+	// No pin, no fold: every node is returned as it stands.
+	tref atom = eq0(x);
+	CHECK(simp(atom) == atom);
+	CHECK(simp(neg(atom)) == neg(atom));
+	CHECK(simp(tau::_T()) == tau::_T());
+	tref opaque = tau::build_wff_always(conj(eq0(x), eq0(y)));
+	CHECK(simp(opaque) == opaque);
+	tref binder = tau::build_wff_ex(fvar("z"), eq0(bvar("z")), false);
+	CHECK(simp(binder) == binder);
+}
+
+TEST_CASE("S13: a compound guard member is a sweep key with its neg") {
+	// `a = 0 ∨ b = 0` holds in its conjunction, so its neg, the ∧-member
+	// `¬(a = 0) ∧ ¬(b = 0)` of the sibling, is false there and the sibling
+	// is left with `d = 0`.
+	tref a = eq0(bvar("a")), b = eq0(bvar("b")), d = eq0(bvar("d"));
+	tref g = ap::simplified_or_join<node_t>(trefs{ a, b });
+	tref ng = ap::simplified_and_join<node_t>(trefs{ neg(a), neg(b) });
+	tref got = simp(ap::simplified_and_join<node_t>(
+		trefs{ g, ap::simplified_or_join<node_t>(trefs{ ng, d }) }));
+	// The sweep puts a conjunction's literals ahead of its compound members.
+	CHECK(same(got, tau::build_wff_and(d, g)));
+}
+
+}

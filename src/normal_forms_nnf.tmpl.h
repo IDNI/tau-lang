@@ -16,10 +16,13 @@ namespace idni::tau_lang {
  * `? :`, rebuilds it with the construction builders, which desugar it.
  * @tparam node Tree node type.
  * @tparam is_wff `true` for wff rules, `false` for bf rules.
+ * @tparam fuse_atoms `true` (default) fuses a negated atom into its negated
+ * operator; `false` returns such a node unchanged, so the `!` stays at
+ * formula level.
  * @param fm A `wff` or `bf` node.
  * @return The rewritten node, or @p fm when no rule applies.
  */
-template <NodeType node, bool is_wff>
+template <NodeType node, bool is_wff, bool fuse_atoms>
 tref push_negation_one_in(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
@@ -27,6 +30,12 @@ tref push_negation_one_in(tref fm) {
 	if constexpr (is_wff) if (t.child_is(tau::wff_neg)) {
 		const tau& ct = t[0][0];
 		if (!ct.has_child()) return fm;
+		// Without atom fusion the ten atom cases below -- `bf_eq`,
+		// `bf_neq` and the eight order operators, which are what
+		// `is_atomic_fm` lists -- are skipped in one test and the
+		// negation stays where it is.
+		if constexpr (!fuse_atoms)
+			if (is_atomic_fm<node>(ct.get())) return fm;
 		switch (ct[0].value.nt) {
 			// !!A ::= A. Without this case to_nnf cannot remove a
 			// double negation and depends on the construction hooks
@@ -157,16 +166,19 @@ tref push_negation_one_in(tref fm) {
 }
 
 /** @internal @copydoc push_negation_in @endinternal */
-template <NodeType node, bool is_wff>
+template <NodeType node, bool is_wff, bool fuse_atoms>
 tref push_negation_in(tref fm) {
 	auto pn = [](tref n) {
-		return push_negation_one_in<node, is_wff>(n);
+		return push_negation_one_in<node, is_wff, fuse_atoms>(n);
 	};
+	// The two `fuse_atoms` instantiations produce different trees for the
+	// same input, so each needs its own memo slot.
+	constexpr size_t slot = fuse_atoms
+		? MemorySlotPre::push_negation_in_m
+		: MemorySlotPre::push_negation_in_nofuse_m;
 	if constexpr (is_wff) return pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::push_negation_in_m>(
-							pn, visit_wff<node>);
-	else return pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::push_negation_in_m>(pn);
+		.template apply_unique<slot>(pn, visit_wff<node>);
+	else return pre_order<node>(fm).template apply_unique<slot>(pn);
 }
 
 /** @internal @copydoc to_dnf @endinternal */
@@ -223,10 +235,10 @@ result<tref> to_dnf(tref fm) {
 	};
 	tref out;
 	if constexpr (is_wff) out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_dnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, visit_wff<node>, layer_to_dnf);
 	else out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_dnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, all, layer_to_dnf);
 	LOG_TRACE << "to_dnf result: " << LOG_FM(out);
 	return r.with_value(out);
@@ -264,7 +276,7 @@ result<tref> temporal_layer_to_dnf(tref fm) {
 		if (is_temporal_quantifier<node>(n)) return false;
 		return true;
 	};
-	tref out = pre_order<node>(fm).apply_unique(pn, visit, layer_to_dnf);
+	tref out = pre_order<node>(fm).apply_unique_pure(pn, visit, layer_to_dnf);
 	return r.with_value(out);
 }
 
@@ -320,10 +332,10 @@ result<tref> to_cnf(tref fm) {
 	};
 	tref out;
 	if constexpr (is_wff) out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_cnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_cnf_m>(
 					pn, visit_wff<node>, layer_to_cnf);
 	else out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_cnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_cnf_m>(
 					pn, all, layer_to_cnf);
 	return r.with_value(out);
 }

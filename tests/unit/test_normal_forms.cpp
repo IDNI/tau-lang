@@ -1454,7 +1454,7 @@ TEST_SUITE("normal form passes over hook-free trees") {
 		CHECK( str(to_nnf<node_t>(raw_wff("!(x = 0 ^^ y = 0)")))
 			== "(x != 0 || y = 0) && (y != 0 || x = 0)" );
 		CHECK( str(to_nnf<node_t>(raw_wff("!(x = 0 ? y = 0 : z = 0)")))
-			== "(x != 0 || y != 0) && (x = 0 || z != 0)" );
+			== "x = 0 && y != 0 || x != 0 && z != 0" );
 	}
 
 	TEST_CASE("push_negation_in removes a double complement of a term") {

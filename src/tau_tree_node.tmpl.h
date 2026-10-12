@@ -185,6 +185,15 @@ std::weak_ordering node<BAs...>::operator<=>(const node& that) const {
 	//if (term != that.term) return NODE_CAST(term) <=> NODE_CAST(that.term);
 	if (ba_type   != that.ba_type)   return NODE_CAST(ba_type)   <=> NODE_CAST(that.ba_type);
 	if (ext  != that.ext)  return NODE_CAST(ext)  <=> NODE_CAST(that.ext);
+	// The id a `BDD_ID` node carries depends on process history; its BDD
+	// does not. Interning makes one (BDD, type) one live node.
+	if (nt == type::BDD_ID && data != that.data) {
+		const auto& u = tau_term_bdd_handle<node>::U;
+		const auto a = u.at(data).get(), b = u.at(that.data).get();
+		return a < b ? std::weak_ordering::less
+			: b < a ? std::weak_ordering::greater
+			: std::weak_ordering::equivalent;
+	}
 	// data is a pool index for string nts and ba_constant, not a value --
 	// comparing it raw orders by interning position, exactly the
 	// storage-position dependence this function's hash comparison above
@@ -328,6 +337,10 @@ uint64_t node<BAs...>::hashit() const {
 	else if (tree<node>::is_string_nt(nt)) {
 		hash_combine(seed, dict(get_string_id()));
 	}
+	// By its BDD, not by the id it carries, which depends on process history.
+	else if (nt == type::BDD_ID)
+		hash_combine(seed, std::hash<tau_term_bdd_handle<node>>{}(
+			tau_term_bdd_handle<node>::U.at(data)));
 	else hash_combine(seed, static_cast<std::uint64_t>(data));
 	return seed;
 }

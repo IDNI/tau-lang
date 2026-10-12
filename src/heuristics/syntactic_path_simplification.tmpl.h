@@ -5,8 +5,15 @@
 
 namespace idni::tau_lang {
 
-// Forward declaration: defined in normal_forms.tmpl.h, included after this file.
-template <NodeType node>
+// Forward declaration: defined in normal_forms.tmpl.h, included after this
+// file. This is the first declaration the compiler sees, so the defaults of
+// `rewrite_neq` and `arithmetic_only` live here. The main entry passes
+// `false` for the first: the sweep files a negated equality under its
+// equality's key in every spelling, so `!=` needs no rewrite on the way in
+// and nothing to restore on the way out. `arithmetic_only = true` restricts
+// the six comparison rewrites to operators that denote ARITHMETIC comparison
+// (today bv[n]); it is the anti-prenexing module's `NORMALIZE_OPERATORS`.
+template <NodeType node, bool rewrite_neq = true, bool arithmetic_only = false>
 tref normalize_atomic_formula_operators(tref fm);
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
@@ -46,210 +53,730 @@ bool syntactic_path_simplification_wff_comp(tref l, tref r) {
 	}
 }
 
+// ── The path sweep ───────────────────────────────────────────────────────────
+//
+// One pre-order traversal carrying a scoped environment of literal keys. At a
+// conjunction top the literal conjuncts are pushed as keys (l -> T, !m -> m:F)
+// before the descent; every node then costs one environment lookup, a hit
+// returns the key's value without descending. Keys are popped in `up`. A
+// literal conjunct's position returns T from `up` so the rest of the spine
+// folds through the hooks, and its processed form is re-emitted in a sorted
+// block conjoined with the rest -- the same output shape the eager
+// substitution produced, at one visit per node.
+//
+// The traversal is pre_order::apply (side effects allowed, `up` fires for
+// every node `f` was applied to). apply_unique cannot be used: its memo key
+// cannot carry the environment. `f` refuses the descent through a one-shot
+// flag consumed by the immediately following `visit` call -- the convention
+// the former `skip` used, without its structural matching.
+//
+// Results are memoised on (node, environment version). The version is a
+// counter the environment advances whenever it changes and restores exactly
+// when it is undone, so siblings under one join share it and a re-entered
+// state gets its old id back; a lookup is one hash of the node and that
+// number, whatever the environment holds. With no key in force the result is
+// a property of the node alone and lives in a cache shared across calls: the
+// root of every call, and every subtree a near-repeat call left untouched,
+// cost one lookup.
+//
+// Variable capture is decided at a match, not at binder entry: the sweep
+// keeps the variables of the binders open along its path, every key records
+// the depth of that stack when it was pushed, and a key applies to a node
+// only if none of its free variables is bound by a binder entered since. A
+// key pushed inside a binder over its own variable keeps firing there; the
+// same key met inside a nested binder over that variable does not. Free
+// variables are therefore collected only for keys that match something,
+// never for a binder pushed as a compound key that no sibling repeats.
+// Entering a binder advances the environment version, since it changes
+// which keys apply.
+
+/**
+ * @brief Modes of the path sweep.
+ */
+struct path_sweep_options {
+	/// Open disjunction frames too: a disjunct is assumed false in its
+	/// siblings and a tautological disjunction folds to T (stage 2).
+	bool tautologies = false;
+	/// Treat every binder body as a leaf (the spec's §4 unit rule for
+	/// layer 1). By default binder bodies are entered under the keys in
+	/// force, with the capture guard.
+	bool units_opaque = false;
+	/// Formula level only: a junction member of the dual connective is a
+	/// key too, assumed with its complement `compound_neg(member)` in its
+	/// siblings; `nullptr` from the callback, or no callback, makes none.
+	tref (*compound_neg)(tref) = nullptr;
+};
+
 /**
  * @internal
- * @brief Per-conjunction-path contradiction detection for wff: within each
- * top-level `wff_and`, collects each conjunct as a `true`/`false`
- * assignment (treating a bare atom as `true`, a negated atom as `false`),
- * substitutes them into the rest of the conjunction, and collapses to `F`
- * if any conjunct contradicts another. Does not descend into `wff_or` or
- * push negations.
+ * @brief Level traits of the sweep: the formula level (`wff`) and the term
+ * level (`bf`) differ only in node kinds, constants, builders and order.
+ */
+/// A literal's canonical positive key and whether the literal is its
+/// complement.
+struct canon_t { tref key; bool flipped; };
+
+template <NodeType node, bool is_wff> struct path_sweep_level;
+
+template <NodeType node>
+struct path_sweep_level<node, true> {
+	using tau = tree<node>;
+	static constexpr auto top  = tau::wff;
+	static constexpr auto land = tau::wff_and;
+	static constexpr auto lor  = tau::wff_or;
+	static constexpr auto lneg = tau::wff_neg;
+	static bool is_or_like(const tau& c) { return c.is(tau::wff_or); }
+	static bool is_binder(const tau& c) {
+		return c.is(tau::wff_ex) || c.is(tau::wff_all);
+	}
+	/// Connectives the sweep descends through; everything else is a leaf
+	/// (atoms, references, temporal operators, constants -- rulings 1, 2).
+	static bool is_connective(const tau& c) {
+		return c.is(tau::wff_and) || c.is(tau::wff_or)
+			|| c.is(tau::wff_neg) || is_binder(c)
+			|| c.is(tau::wff_imply) || c.is(tau::wff_rimply)
+			|| c.is(tau::wff_equiv) || c.is(tau::wff_xor)
+			|| c.is(tau::wff_conditional);
+	}
+	static bool is_true(tref n)  { return tau::get(n).equals_T(); }
+	static bool is_false(tref n) { return tau::get(n).equals_F(); }
+	static tref constant(bool v, tref) { return v ? _T<node>() : _F<node>(); }
+	static tref join(bool conj, tref l, tref r) {
+		return conj ? tau::build_wff_and(l, r) : tau::build_wff_or(l, r);
+	}
+	static tref join_all(bool conj, const trefs& v, tref) {
+		return conj ? tau::build_wff_and(v) : tau::build_wff_or(v);
+	}
+	static bool visit(tref n) { return is_formula<node>(n); }
+	static bool less(tref l, tref r) {
+		return syntactic_path_simplification_wff_comp<node>(l, r);
+	}
+	/// The key a literal is filed under and whether the literal is that
+	/// key's complement: `!(l)` toggles; `l != r` is the complement of
+	/// `l = r`; every ordering spelling is a `<` atom or its complement,
+	/// by the total-order identities the atom normalisation already
+	/// relies on (`a <= b` is `!(b < a)`, `a > b` is `b < a`, ...).
+	static canon_t canon(tref n) {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::wff)) return {n, false};
+		const tau& c = t[0];
+		switch (c.value.nt) {
+		case tau::wff_neg: {
+			const canon_t in = canon(c.first());
+			return {in.key, !in.flipped};
+		}
+		case tau::bf_neq:
+			return {tau::build_bf_eq(c.first(), c.second()), true};
+		case tau::bf_lteq:
+			return {tau::build_bf_lt(c.second(), c.first()), true};
+		case tau::bf_nlt:
+			return {tau::build_bf_lt(c.first(), c.second()), true};
+		case tau::bf_nlteq:
+			return {tau::build_bf_lt(c.second(), c.first()), false};
+		case tau::bf_gt:
+			return {tau::build_bf_lt(c.second(), c.first()), false};
+		case tau::bf_gteq:
+			return {tau::build_bf_lt(c.first(), c.second()), true};
+		case tau::bf_ngt:
+			return {tau::build_bf_lt(c.second(), c.first()), true};
+		case tau::bf_ngteq:
+			return {tau::build_bf_lt(c.first(), c.second()), false};
+		default: return {n, false};
+		}
+	}
+};
+
+template <NodeType node>
+struct path_sweep_level<node, false> {
+	using tau = tree<node>;
+	static constexpr auto top  = tau::bf;
+	static constexpr auto land = tau::bf_and;
+	static constexpr auto lor  = tau::bf_or;
+	static constexpr auto lneg = tau::bf_neg;
+	static bool is_or_like(const tau& c) {
+		return c.is(tau::bf_or) || c.is(tau::bf_xor);
+	}
+	static bool is_binder(const tau& c) {
+		return c.is(tau::bf_fex) || c.is(tau::bf_fall);
+	}
+	static bool is_connective(const tau& c) {
+		return c.is(tau::bf_and) || c.is(tau::bf_or) || c.is(tau::bf_xor)
+			|| c.is(tau::bf_neg) || is_binder(c);
+	}
+	static bool is_true(tref n)  { return tau::get(n).equals_1(); }
+	static bool is_false(tref n) { return tau::get(n).equals_0(); }
+	static tref constant(bool v, tref like) {
+		const size_t t = find_ba_type<node>(like);
+		return v ? _1<node>(t) : _0<node>(t);
+	}
+	static tref join(bool conj, tref l, tref r) {
+		return conj ? tau::build_bf_and(l, r) : tau::build_bf_or(l, r);
+	}
+	static tref join_all(bool conj, const trefs& v, tref like) {
+		const size_t t = find_ba_type<node>(like);
+		return conj ? tau::build_bf_and(v, t) : tau::build_bf_or(v, t);
+	}
+	static bool visit(tref n) {
+		return is_boolean_operation<node>(n) || is<node, tau::bf>(n);
+	}
+	static bool less(tref l, tref r) { return tau::subtree_less(l, r); }
+	/// A term literal has one negative spelling, `t'`.
+	static canon_t canon(tref n) {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::bf) || !t[0].is(tau::bf_neg)) return {n, false};
+		const canon_t in = canon(t[0].first());
+		return {in.key, !in.flipped};
+	}
+};
+
+/**
+ * @internal
+ * @brief The sweep's state: environment, frames, per-node markers, memo.
+ */
+template <NodeType node, bool is_wff>
+struct path_sweep {
+	using tau = tree<node>;
+	using L = path_sweep_level<node, is_wff>;
+
+	explicit path_sweep(path_sweep_options o) : opts(o) {}
+
+	tref run(tref root) {
+		DBG(assert(tau::use_hooks);) // every fold below is a construction hook
+		tref res = sweep(root);
+		DBG(assert(markers.empty() && frames.empty() && undo.empty()
+			&& bound.empty());)
+		return res;
+	}
+
+private:
+	// ── environment ───────────────────────────────────────────────────
+	/// `bound_mark`: the bound stack's depth when the key was pushed;
+	/// only binders entered since can capture the key.
+	struct entry { bool value; unsigned suspended; size_t bound_mark; };
+	/// The record that undoes one `push_key`, down to the version the
+	/// environment had before it.
+	struct undo_record {
+		tref key; bool had_previous; entry previous;
+		uint64_t version_before;
+	};
+	subtree_unordered_map<node, entry> keys;
+	std::vector<undo_record> undo;
+	/// The variables of the binders open along the traversal path, and
+	/// each variable's positions on that stack (innermost last). A key
+	/// applies to a node only if none of its free variables is bound by
+	/// a binder entered since the key was pushed -- a binder entered
+	/// before it binds the very variable the key talks about. The test
+	/// runs at a match, so a key's free variables are asked for (once;
+	/// `get_free_vars` caches them) only when the key matches something:
+	/// a binder pushed as a compound key never has its body's variables
+	/// collected unless an identical binder occurs among its siblings.
+	trefs bound;
+	subtree_unordered_map<node, std::vector<size_t>> bound_at;
+	/// The id of the environment's current state and the source of the
+	/// next one. Every change mints a fresh id and every undo restores
+	/// the id the change found, so equal ids mean the same keys in force
+	/// with the same values and the same suspensions -- which is all the
+	/// memo needs to know about the environment.
+	uint64_t version = 0;
+	uint64_t next_version = 0;
+
+	/// The key's entry if it applies here: in force, not suspended, and
+	/// not captured by a binder entered since its push.
+	const entry* find_active(tref n) const {
+		auto it = keys.find(n);
+		if (it == keys.end() || it->second.suspended) return nullptr;
+		if (captured(n, it->second)) return nullptr;
+		return &it->second;
+	}
+	bool captured(tref key, const entry& e) const {
+		if (bound.size() <= e.bound_mark) return false; // no binder since
+		for (tref v : get_free_vars<node>(key)) {
+			const auto it = bound_at.find(v);
+			if (it != bound_at.end() && !it->second.empty()
+				&& it->second.back() >= e.bound_mark) return true;
+		}
+		return false;
+	}
+	void push_bound(tref v) {
+		bound_at[v].push_back(bound.size());
+		bound.push_back(v);
+		version = ++next_version; // which keys apply has changed
+	}
+	void pop_bound() {
+		const auto it = bound_at.find(bound.back());
+		DBG(assert(it != bound_at.end() && !it->second.empty());)
+		it->second.pop_back();
+		bound.pop_back();
+	}
+	void push_key(tref key, bool value) {
+		const entry e{value, 0, bound.size()};
+		auto [it, fresh] = keys.try_emplace(key, e);
+		undo.push_back({key, !fresh, fresh ? entry{} : it->second,
+				version});
+		version = ++next_version;
+		if (!fresh) it->second = e;
+	}
+	void pop_keys_to(size_t mark) {
+		while (undo.size() > mark) {
+			const undo_record& u = undo.back();
+			if (u.had_previous) keys[u.key] = u.previous;
+			else keys.erase(u.key);
+			version = u.version_before;
+			undo.pop_back();
+		}
+	}
+
+	// ── frames ────────────────────────────────────────────────────────
+	struct frame {
+		enum kind_t : uint8_t { join, scope } kind;
+		explicit frame(kind_t k) : kind(k) {}
+		bool conj = true;               // join: conjunction or disjunction
+		size_t undo_mark = 0;
+		uint64_t version_before = 0;                // scope
+		std::unordered_set<tref> literal_positions; // join
+		/// join: a compound member's position -> the keys it suspends
+		std::unordered_map<tref, trefs> compound_positions;
+		std::unordered_set<tref> spine;             // join: inner wrappers
+		subtree_unordered_map<node, bool> pushed;   // join: its keys
+		trefs literal_results;                      // join
+		trefs suspended;                            // scope
+	};
+	std::vector<frame> frames;
+
+	frame* innermost_join() {
+		if (frames.empty() || frames.back().kind != frame::join) return nullptr;
+		return &frames.back();
+	}
+	void open_scope(trefs suspended) {
+		frame fr(frame::scope);
+		fr.suspended = std::move(suspended);
+		for (tref k : fr.suspended) ++keys.find(k)->second.suspended;
+		fr.version_before = version;
+		version = ++next_version;
+		frames.push_back(std::move(fr));
+	}
+	void close_scope() {
+		frame& fr = frames.back();
+		DBG(assert(fr.kind == frame::scope);)
+		for (tref k : fr.suspended) --keys.find(k)->second.suspended;
+		version = fr.version_before;
+		frames.pop_back();
+	}
+	// ── per-node markers ──────────────────────────────────────────────
+	enum kind_t : uint8_t {
+		plain,       // descend; rebuild; post-check; memo
+		final_,      // no descent, result is final
+		spine,       // inner spine wrapper of the innermost join
+		join_top,    // opened a join frame
+		binder_,     // put its variable on the bound stack
+		literal_pos, // a literal conjunct's position; may hold a scope / a bound variable
+	};
+	struct marker {
+		tref orig; kind_t kind; bool scoped;
+		/// The environment's version when the node was entered. `up`
+		/// is back at that state by the time it memoises.
+		uint64_t version;
+		bool bound; // the node's binder variable is on the bound stack
+	};
+	std::vector<marker> markers;
+	bool no_descend = false;
+
+	tref finish(marker m, tref result) {
+		m.kind = final_;
+		markers.push_back(m);
+		no_descend = true;
+		return result;
+	}
+
+	// ── memo: (node, environment version) -> result ───────────────────
+	// Per call while any key is in force; across calls (GC-swept,
+	// TAU_CACHE-gated) when none is, where the result depends on the node
+	// alone -- at the root of every call this is the entry cache, and at
+	// every subtree outside any conjunction's reach it is what makes a
+	// near-repeat call cost only its touched paths. A suspended key still
+	// counts as in force: the gate is `undo.empty()`, which is the cheap
+	// and conservative side.
+	struct memo_key { tref orig; uint64_t version; };
+	struct memo_hash {
+		size_t operator()(const memo_key& k) const {
+			std::uint64_t seed = 0;
+			hash_combine(seed, hash_lcrs_tref<node>{}(k.orig),
+					k.version);
+			return static_cast<size_t>(seed);
+		}
+	};
+	struct memo_equal {
+		bool operator()(const memo_key& a, const memo_key& b) const {
+			return a.version == b.version
+				&& tau::subtree_equals(a.orig, b.orig);
+		}
+	};
+	std::unordered_map<memo_key, tref, memo_hash, memo_equal> memo;
+
+	/// The cross-call cache of env-independent results, one per mode.
+	static subtree_unordered_map<node, tref>* global_memo(path_sweep_options o) {
+#ifdef TAU_CACHE
+		using cache_t = subtree_unordered_map<node, tref>;
+		static cache_t& c00 = tau::template create_cache<cache_t>();
+		static cache_t& c01 = tau::template create_cache<cache_t>();
+		static cache_t& c10 = tau::template create_cache<cache_t>();
+		static cache_t& c11 = tau::template create_cache<cache_t>();
+		// Compound keys fold more, so their results are kept apart.
+		static cache_t& cg = tau::template create_cache<cache_t>();
+		if (o.compound_neg) return &cg;
+		return o.tautologies ? (o.units_opaque ? &c11 : &c10)
+				     : (o.units_opaque ? &c01 : &c00);
+#else
+		(void)o;
+		return nullptr;
+#endif // TAU_CACHE
+	}
+
+	const tref* memo_find(const marker& m) const {
+		if (undo.empty()) {
+			if (auto* g = global_memo(opts)) if (auto it = g->find(m.orig); it != g->end())
+				return &it->second;
+			return nullptr;
+		}
+		if (auto it = memo.find(memo_key{m.orig, m.version}); it != memo.end())
+			return &it->second;
+		return nullptr;
+	}
+	void memo_store(const marker& m, tref res) {
+		// `up` has undone whatever the node's own descent pushed, so the
+		// environment is the one `down` saw -- the state the marker's
+		// version names.
+		DBG(assert(m.version == version);)
+		if (undo.empty()) {
+			// Stored trimmed: a value shared across calls must not carry
+			// the sibling of the position that first produced it.
+			if (auto* g = global_memo(opts))
+				g->emplace(m.orig, tau::trim_right_sibling(res));
+			return;
+		}
+		memo.emplace(memo_key{m.orig, m.version}, res);
+	}
+
+	const path_sweep_options opts;
+
+	/// One traversal of `n` under the keys currently in force. Re-entrant:
+	/// a join whose rebuilt form exposes a literal that was not a key
+	/// re-sweeps itself from `up` (see `exposes_new_literal`), on top of
+	/// the frames and markers of the traversal in progress.
+	tref sweep(tref n) {
+		auto f = [this](tref m) { return down(m); };
+		auto visit = [this](tref m) {
+			if (no_descend) return no_descend = false, false;
+			return L::visit(m);
+		};
+		auto up = [this](tref r) { return this->up(r); };
+		return pre_order<node>(n).apply(f, visit, up);
+	}
+
+	/// A binder over a constant body is that constant: ∃x.T ≡ T, ∃x.F ≡ F,
+	/// and the same for ∀ and the term-level `fex`/`fall`. The hooks do
+	/// not fold this shape, and the sweep produces it whenever a body
+	/// collapses under the keys in force.
+	static tref fold_binder(tref r) {
+		const tau& t = tau::get(r);
+		if (!t.is(L::top) || !L::is_binder(t[0])) return r;
+		tref body = t[0].second();
+		if (L::is_true(body) || L::is_false(body)) return body;
+		return r;
+	}
+
+	/// Whether `rest` -- the join rebuilt by the traversal, in which every
+	/// literal position has folded away -- has a top-level literal that
+	/// was not a key of the frame that produced it: a non-literal member
+	/// (a disjunction, say) that folded to a literal under the keys. Such
+	/// a literal is a key for its siblings, which were processed without
+	/// it -- the eager substitution found it by re-descending into the
+	/// substituted rest; the sweep re-sweeps the join, which pushes it and
+	/// terminates since keys only grow along the chain.
+	///
+	/// A literal position whose processed form differs from its original
+	/// (a binder whose body was simplified) is deliberately not a trigger:
+	/// its original key was pushed before any sibling was traversed and
+	/// folded every sibling occurrence on the way down, so the rewritten
+	/// form could only match a sibling that spelled it out to begin with.
+	/// Re-sweeping for it would traverse the whole join once per rewritten
+	/// binder, which is quadratic on nested quantifiers.
+	bool exposes_new_literal(tref rest, const frame& fr) const {
+		trefs leaves;
+		get_leaves<node>(rest, fr.conj ? L::land : L::lor, leaves);
+		for (tref l : leaves) {
+			const tau& lt = tau::get(l);
+			if (!lt.is(L::top)) continue;
+			const tau& lc = lt[0];
+			if (lc.is(L::land) || L::is_or_like(lc)) continue;
+			if (L::is_true(l) || L::is_false(l)) continue;
+			const canon_t k = L::canon(l);
+			const tref key = k.key;
+			const bool value = fr.conj != k.flipped;
+			if (auto it = fr.pushed.find(key);
+				it != fr.pushed.end() && it->second == value) continue;
+			if (const entry* e = find_active(key); e && e->value == value)
+				continue;
+			return true;
+		}
+		return false;
+	}
+
+	// ── down ──────────────────────────────────────────────────────────
+	tref down(tref n) {
+		DBG(assert(!no_descend);)
+		const tau& t = tau::get(n);
+		marker m{n, plain, false, version, false};
+		if (!t.is(L::top)) return markers.push_back(m), n;
+		if (frame* fr = innermost_join()) {
+			if (fr->literal_positions.contains(n)) return enter_literal(n, m);
+			if (fr->spine.contains(n)) {
+				m.kind = spine;
+				return markers.push_back(m), n;
+			}
+			// A compound key is not assumed inside its own member.
+			if (const auto it = fr->compound_positions.find(n);
+				it != fr->compound_positions.end())
+			{
+				open_scope(it->second);
+				m.scoped = true;
+			}
+		}
+		if (const canon_t k = L::canon(n); const entry* e = find_active(k.key))
+			return finish(m, L::constant(e->value != k.flipped, n));
+		if (const tref* hit = memo_find(m)) return finish(m, *hit);
+		const tau& c = t[0];
+		if (c.is(L::land)) return open_join(n, m, true);
+		if (opts.tautologies && c.is(L::lor)) return open_join(n, m, false);
+		if (L::is_binder(c)) return enter_binder(n, m);
+		if (!L::is_connective(c)) return finish(m, n);
+		return markers.push_back(m), n;
+	}
+
+	tref open_join(tref n, marker m, bool conj) {
+		frame fr(frame::join);
+		fr.conj = conj;
+		fr.undo_mark = undo.size();
+		trefs leaves, inner;
+		get_leaves<node>(n, conj ? L::land : L::lor, leaves, &inner);
+		for (tref l : leaves) {
+			const tau& lt = tau::get(l);
+			if (!lt.is(L::top)) continue;
+			const tau& lc = lt[0];
+			if (lc.is(L::land) || L::is_or_like(lc)) {
+				if (push_compound(l, conj, fr)) {
+					pop_keys_to(fr.undo_mark);
+					return finish(m, L::constant(!conj, n));
+				}
+				continue;
+			}
+			if (L::is_true(l) || L::is_false(l)) continue;
+			const canon_t k = L::canon(l);
+			const tref key = k.key;
+			const bool value = conj != k.flipped;
+			if (const entry* e = find_active(key)) {
+				if (e->value == value) continue; // redundant
+				// A contradiction (conjunction) or a tautology
+				// (disjunction): the join is decided here.
+				pop_keys_to(fr.undo_mark);
+				return finish(m, L::constant(!conj, n));
+			}
+			push_key(key, value);
+			fr.pushed.emplace(key, value);
+			fr.literal_positions.insert(l);
+		}
+		for (tref s : inner)
+			if (tau::get(s).is(L::top)) fr.spine.insert(s);
+		frames.push_back(std::move(fr));
+		m.kind = join_top;
+		return markers.push_back(m), n;
+	}
+
+	/// A compound member `l` and its complement as keys, `l` holding its
+	/// frame's value; `true` when a key in force contradicts them, which
+	/// decides the join.
+	bool push_compound(tref l, bool conj, frame& fr) {
+		if constexpr (!is_wff) return false;
+		if (opts.compound_neg == nullptr) return false;
+		const tref nl = opts.compound_neg(l);
+		if (nl == nullptr) return false;
+		trefs own;
+		for (const auto& [key, value] : { std::pair{ l, conj },
+			std::pair{ nl, !conj } })
+		{
+			if (const entry* e = find_active(key)) {
+				if (e->value != value) return true;
+				continue;
+			}
+			push_key(key, value);
+			own.push_back(key);
+		}
+		if (!own.empty() && tau::subtree_equals(own.front(), l))
+			fr.compound_positions.emplace(l, std::move(own));
+		return false;
+	}
+
+	tref enter_binder(tref n, marker m) {
+		if (opts.units_opaque) return finish(m, n);
+		push_bound(tau::get(n)[0].first());
+		m.kind = binder_; m.bound = true;
+		return markers.push_back(m), n;
+	}
+
+	tref enter_literal(tref n, marker m) {
+		m.kind = literal_pos;
+		const tau& c = tau::get(n)[0];
+		const bool negated = c.is(L::lneg);
+		// The node under the literal's own wrapper: the atom, binder or
+		// connective that the (possibly negated) literal is made of.
+		const tau& inner = negated ? c[0][0] : c;
+		// An atom-shaped literal is re-emitted verbatim: nothing inside it
+		// can hold a key, and its own key must not fire on itself.
+		if (!L::is_connective(inner)) return finish_literal(m, n);
+		if (L::is_binder(inner) && opts.units_opaque) return finish_literal(m, n);
+		// Compound literal: enter under the keys in force, its own key
+		// suspended so it cannot fire on its own subtree (`!(ex v B)`
+		// holds its own atom); a binder's variable goes on the bound
+		// stack first, so the scope records the version after it.
+		if (L::is_binder(inner)) {
+			push_bound(inner.first());
+			m.bound = true;
+		}
+		open_scope(trefs{L::canon(n).key});
+		m.scoped = true;
+		return markers.push_back(m), n;
+	}
+
+	/// A literal position whose subtree is not entered still reports its
+	/// (verbatim) form through the literal path of `up`.
+	tref finish_literal(marker m, tref n) {
+		m.kind = literal_pos;
+		m.scoped = false;
+		markers.push_back(m);
+		no_descend = true;
+		return n;
+	}
+
+	// ── up ────────────────────────────────────────────────────────────
+	tref up(tref r) {
+		marker m = markers.back();
+		markers.pop_back();
+		switch (m.kind) {
+		case final_:
+			if (m.scoped) close_scope();
+			return r;
+		case spine: return r;
+		case plain: {
+			tref res = post_check(fold_binder(r), m);
+			if (m.scoped) close_scope();
+			else if (tau::get(m.orig).is(L::top)) memo_store(m, res);
+			return res;
+		}
+		case binder_: {
+			pop_bound();
+			version = m.version;
+			tref res = post_check(fold_binder(r), m);
+			memo_store(m, res);
+			return res;
+		}
+		case literal_pos: {
+			if (m.scoped) close_scope();
+			if (m.bound) { pop_bound(); version = m.version; }
+			r = fold_binder(r);
+			frame& fr = frames.back();
+			DBG(assert(fr.kind == frame::join);)
+			const bool conj = fr.conj;
+			if (conj ? L::is_false(r) : L::is_true(r)) return r; // decides the join
+			if (conj ? L::is_true(r) : L::is_false(r)) return r; // vanished
+			fr.literal_results.push_back(r);
+			return L::constant(conj, r); // the spine folds it away
+		}
+		case join_top: {
+			frame fr = std::move(frames.back());
+			frames.pop_back();
+			pop_keys_to(fr.undo_mark);
+			const bool conj = fr.conj;
+			tref res = r;
+			if (!(conj ? L::is_false(r) : L::is_true(r))) {
+				trefs& lits = fr.literal_results;
+				std::ranges::stable_sort(lits, L::less);
+				lits.erase(std::unique(lits.begin(), lits.end(),
+					tau::subtree_equals), lits.end());
+				tref block = L::join_all(conj, lits, m.orig);
+				res = L::join(conj, block, r);
+				if (exposes_new_literal(r, fr)) res = sweep(res);
+			}
+			res = post_check(res, m);
+			if (m.scoped) close_scope();
+			else memo_store(m, res);
+			return res;
+		}
+		}
+		return r;
+	}
+
+	/// A node that became equal to a key in force only after its subtree
+	/// was rewritten still takes the key's value.
+	tref post_check(tref r, const marker& m) const {
+		if (r == m.orig) return r;
+		if (const canon_t k = L::canon(r); const entry* e = find_active(k.key))
+			return L::constant(e->value != k.flipped, r);
+		return r;
+	}
+};
+
+/**
+ * @internal
+ * @brief The formula-level path sweep: within every conjunction, each literal
+ * conjunct is assumed (a bare conjunct true, a negated one false) in the rest
+ * of the conjunction, and a conjunction whose assumptions contradict collapses
+ * to `F`. One traversal, one environment lookup per node; see `path_sweep`.
  * @tparam node Tree node type.
- * @param root Formula to scan.
+ * @param root Formula to sweep.
+ * @param opts Sweep modes (`path_sweep_options`).
  * @return @p root with contradictory conjunctions collapsed to `F`.
  *
  * @par Example
  * @code{.cpp}
  * // "x = 0 && !(x = 0)" collapses to F (see
- * // tests/integration/test_integration-heuristics-syntactic_path_simplification.cpp:62-66).
+ * // tests/integration/test_integration-heuristics-syntactic_path_simplification.cpp).
  * tref fm = get_nso_rr("x = 0 && !(x = 0).").value().main->get();
  * tref res = syntactic_path_simplification_simplify_wff<node_t>(fm);
  * CHECK( tau::get(res).equals_F() );
  * @endcode
- *
- * @pre Bound variables are renamed apart from free occurrences. The
- * conjunct-assumption substitution uses rewriter::replace over the whole
- * subtree with no quantifier-scope guard, so a sibling scope rebinding an
- * assumption's variable would have its bound occurrences replaced
- * (`x = 0 && ex x (x != 0)` would collapse to F).
  * @endinternal
  */
 template <NodeType node>
-tref syntactic_path_simplification_simplify_wff(tref root) {
-	using tau = tree<node>;
-	tref skip = nullptr;
-	// A conjunction whose conjuncts yield no assignment cannot yield one
-	// at any nested wff_and of its own flattening either: their conjuncts
-	// are a subset. Mark those nested nodes done once, or the conjuncts
-	// of a k-chain get re-collected at each of its k spine nodes.
-	//
-	// Invariant this relies on: mark_spine visits exactly the wff nodes
-	// that get_cnf_wff_clauses (get_leaves along the wff_and spine)
-	// descends through, so a marked node's conjuncts are a subset of
-	// the marking node's. Both walk the same spine: a wff whose child
-	// is wff_and, then that wff_and's children. If one of them changes,
-	// the other must follow; the debug check below catches a drift.
-	std::unordered_set<tref> done;
-	auto mark_spine = [&done](auto&& self, tref m) -> void {
-		if (!tau::get(m).is(tau::wff)) return;
-		if (!tau::get(m)[0].is(tau::wff_and)) return;
-		if (!done.insert(m).second) return;
-		for (tref c : tau::get(m)[0].children()) self(self, c);
-	};
-	auto down = [&skip, &done, &mark_spine](tref n) {
-		// Skip intermediate nodes
-		if (!tau::get(n).is(tau::wff)) return n;
-		if (done.count(n)) {
-			// A marked node must yield no assumption: every conjunct
-			// of its flattening is a disjunction (the only conjuncts
-			// the loop below skips).
-			DBG(for ([[maybe_unused]] tref l : get_cnf_wff_clauses<node>(n))
-				assert(tau::get(l).child_is(tau::wff_or));)
-			return n;
-		}
-		const tau& t_n = tau::get(n)[0];
-		// Skip or
-		if (t_n.is(tau::wff_or))
-			return n;
-		// If no conjunction is found, no simplification is possible
-		if (!t_n.is(tau::wff_and)) return n;
-		subtree_map<node, tref> assignments;
-		// Get all conjuncted assumptions
-		for (tref l : get_cnf_wff_clauses<node>(n)) {
-			if (tau::get(l).child_is(tau::wff_or))
-				continue;
-			// Treat subtree l as variable
-			if (tau::get(l).child_is(tau::wff_neg))
-				assignments.emplace(tau::trim2(l), _F<node>());
-			else assignments.emplace( l, _T<node>());
-		}
-		if (assignments.empty()) mark_spine(mark_spine, n);
-		tref simp = rewriter::replace(n, assignments);
-		// If simp is false, current branch is not sat
-		if (tau::get(simp).equals_F()) {
-			// Remove branch
-			return _F<node>();
-		}
-		// Rebuild assumptions. Sort the trimmed (always-positive) atoms,
-		// not the re-negated ones: `syntactic_path_simplification_wff_comp`
-		// recognises an equality only by its direct `bf_eq` child, so a
-		// `!(x = y)` would lose the eq-first rule and leave the order to
-		// node-hash tie-breaks. The order is observable: the interpreter
-		// picks the first solvable disjunct, which decides the witness of
-		// a free output.
-		trefs sorted_keys;
-		sorted_keys.reserve(assignments.size());
-		for (auto& [v, k] : assignments) sorted_keys.push_back(v);
-		std::ranges::stable_sort(sorted_keys,
-			syntactic_path_simplification_wff_comp<node>);
-		trefs sorted_assms;
-		sorted_assms.reserve(sorted_keys.size());
-		for (tref v : sorted_keys)
-			sorted_assms.push_back(assignments[v] == tau::_F()
-				? tau::build_wff_neg(v) : v);
-		tref assms = tau::build_wff_and(sorted_assms);
-		// Make sure to not revisit built assumptions
-		if (tau::get(simp) == get_T<node>())
-			skip = tau::get(assms).first();
-		else skip = assms;
-		// Conjunct assumptions with simplified tree
-		return tau::build_wff_and(assms, simp);
-	};
-	auto visit = [&skip](tref n) {
-		if (skip != nullptr && tau::get(n) == tau::get(skip))
-			return skip = nullptr, false;
-		return is_formula<node>(n);
-	};
-	return pre_order<node>(root).template
-		apply_unique<synt_path_simp_m>(down, visit);
+tref syntactic_path_simplification_simplify_wff(tref root,
+	path_sweep_options opts = {})
+{
+	return path_sweep<node, true>(opts).run(root);
 }
 
 /**
  * @internal
- * @brief The bf-term analog of `syntactic_path_simplification_simplify_wff`:
- * within each top-level `bf_and`, collects factor/negated-factor
- * assignments and collapses to `0` if a contradiction (a factor and its
- * negation both present) is found. Does not descend into `bf_or`.
+ * @brief The term-level twin of `syntactic_path_simplification_simplify_wff`:
+ * within every `bf_and`, each factor is assumed (a bare factor `1`, a negated
+ * one `0`) in the rest, and a contradictory conjunction collapses to `0`.
  * @tparam node Tree node type.
- * @param root Boolean term to scan.
+ * @param root Boolean term to sweep.
+ * @param opts Sweep modes (`path_sweep_options`).
  * @return @p root with contradictory conjunctions collapsed to `0`.
  *
  * @par Example
  * @code{.cpp}
- * // "x & x'" collapses to 0 (see
- * // tests/integration/test_integration-heuristics-syntactic_path_simplification.cpp:111-115).
+ * // "x & x'" collapses to 0.
  * tref fm = get_bf_nso_rr("", "x & x'").value().main->get();
  * tref res = syntactic_path_simplification_simplify_bf<node_t>(fm);
  * CHECK( tau::get(res).equals_0() );
  * @endcode
- *
- * @pre Bound variables are renamed apart from free occurrences. The
- * substitution uses rewriter::replace_if, which descends through every
- * Boolean operation including `bf_fex`/`bf_fall` with no quantifier-scope
- * guard, so a sibling `fex`/`fall` rebinding an assumption's variable would
- * have its bound occurrences replaced.
  * @endinternal
  */
 template <NodeType node>
-tref syntactic_path_simplification_simplify_bf(tref root) {
-	using tau = tree<node>;
-	tref skip = nullptr;
-	auto down = [&skip](tref n) {
-		// Skip intermediate nodes
-		if (!tau::get(n).is(tau::bf)) return n;
-		const tau& t_n = tau::get(n)[0];
-		// Skip or and xor
-		if (t_n.is(tau::bf_or) || t_n.is(tau::bf_xor))
-			return n;
-		// If no conjunction is found, no simplification is possible
-		if (!t_n.is(tau::bf_and)) return n;
-		subtree_map<node, tref> assignments;
-		// Get all conjuncted assumptions
-		for (tref l : get_cnf_bf_clauses<node>(n)) {
-			if (tau::get(l).child_is(tau::bf_or))
-				continue;
-			if (tau::get(l).child_is(tau::bf_xor))
-				continue;
-			// Treat subtree l as variable
-			if (tau::get(l).child_is(tau::bf_neg))
-				assignments.emplace(tau::trim2(l),
-					_0<node>(find_ba_type<node>(l)));
-			else assignments.emplace( l,
-				_1<node>(find_ba_type<node>(l)));
-		}
-		tref simp = rewriter::replace_if(n, assignments,
-			while_is_boolean_operation<node>);
-		// If simp is false, current branch is not sat
-		if (tau::get(simp).equals_0()) {
-			// Remove branch
-			return simp;
-		}
-		// Rebuild assumptions
-		trefs sorted_assms (assignments.size());
-		// Canonical sorting
-		std::ranges::partial_sort_copy(std::views::keys(assignments),
-			sorted_assms, tau::subtree_less);
-		tref assms = _1<node>(find_ba_type<node>(n));
-		for (tref a : sorted_assms) {
-			assms = tau::get(assignments[a]).equals_1()
-					? tau::build_bf_and(assms, a)
-					: tau::build_bf_and(assms,
-						tau::build_bf_neg(a));
-		}
-		// Make sure to not revisit built assumptions
-		if (tau::get(simp).equals_1())
-			skip = tau::get(assms).first();
-		else skip = assms;
-		// Conjunct assumptions with simplified tree
-		return tau::build_bf_and(assms, simp);
-	};
-	auto visit = [&](tref n) {
-		if (skip != nullptr && tau::get(n) == tau::get(skip))
-			return skip = nullptr, false;
-		return is_boolean_operation<node>(n) || is<node, tau::bf>(n);
-	};
-	return pre_order<node>(root).template
-		apply_unique<synt_path_simp_m>(down, visit);
+tref syntactic_path_simplification_simplify_bf(tref root,
+	path_sweep_options opts = {})
+{
+	return path_sweep<node, false>(opts).run(root);
 }
 
 // ── Public functions ──────────────────────────────────────────────────────────
@@ -258,69 +785,71 @@ tref syntactic_path_simplification_simplify_bf(tref root) {
 template <NodeType node>
 tref syntactic_path_simplification(tref fm) {
 	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	// fm is reassigned below, so the cache key must be captured before any
-	// mutation -- key is always the untouched argument.
-	const tref key = fm;
-	if (auto it = cache.find(key); it != cache.end()) return it->second;
-	auto memo = [&](tref r) { return cache.emplace(key, r).first->second; };
-#else
-	auto memo = [](tref r) { return r; };
-#endif // TAU_CACHE
+	// No entry cache: the sweep's cross-call memo answers at the root
+	// (empty key signature) with one lookup, and the passes before it
+	// carry their own caches.
 	DBG(LOG_DEBUG << "Syntactic_path_simplification on " << LOG_FM(fm) << "\n";)
+	// One sweep with both kinds of assumption in force along every path: a
+	// conjunct is true in its siblings, a disjunct false in its siblings. A
+	// contradictory conjunction folds to F/0, a tautological disjunction to
+	// T/1. It replaces the former contradiction sweep, negation, second
+	// sweep and negation, and simplifies at least as much: every path saw
+	// only one kind of assumption before.
+	path_sweep_options opts;
+	opts.tautologies = true;
 	tref res = nullptr;
 	if (tau::get(fm).is_term()) {
-		if (tau::get(fm).equals_0() || tau::get(fm).equals_1())
-			return memo(fm);
-		// Resolve contradictions
-		fm = push_negation_in<node, false>(fm);
-		fm = syntactic_path_simplification_simplify_bf<node>(fm);
-		// Resolve tautologies
-		fm = push_negation_in<node, false>(tau::build_bf_neg(fm));
-		fm = syntactic_path_simplification_simplify_bf<node>(fm);
-		res = push_negation_in<node, false>(tau::build_bf_neg(fm));
+		if (tau::get(fm).equals_0() || tau::get(fm).equals_1()) return fm;
+		res = syntactic_path_simplification_simplify_bf<node>(
+			push_negation_in<node, false>(fm), opts);
 	} else {
-		if (tau::get(fm).equals_F() || tau::get(fm).equals_T())
-			return memo(fm);
-		// Resolve contradictions
-		fm = normalize_atomic_formula_operators<node>(to_nnf<node>(fm));
-		fm = syntactic_path_simplification_simplify_wff<node>(fm);
-		// Resolve tautologies
-		fm = normalize_atomic_formula_operators<node>(to_nnf<node>(tau::build_wff_neg(fm)));
-		fm = syntactic_path_simplification_simplify_wff<node>(fm);
-		res = to_nnf<node>(tau::build_wff_neg(fm));
+		if (tau::get(fm).equals_F() || tau::get(fm).equals_T()) return fm;
+		res = syntactic_path_simplification_simplify_wff<node>(
+			normalize_atomic_formula_operators<node, false>(to_nnf<node>(fm)),
+			opts);
 	}
 	DBG(LOG_DEBUG << "Syntactic_path_simplification result: " << LOG_FM(res) << "\n";)
-	return memo(res);
+	return res;
 }
 
 /** @internal @copydoc syntactic_path_simplification_unsat_on_unchanged_negations @endinternal */
 template <NodeType node>
 tref syntactic_path_simplification_unsat_on_unchanged_negations(tref fm) {
 	using tau = tree<node>;
-#ifdef TAU_CACHE
-	// An A/B measurement on the mixed_lookback cases of
-	// test_integration-satisfiability-bool
-	// showed medians of 11.23/12.88 s with the cache vs 11.51/16.09 s
-	// without, so the cache stays.
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(fm); it != cache.end()) return it->second;
-	auto memo = [&](tref r) { return cache.emplace(fm, r).first->second; };
-#else
-	auto memo = [](tref r) { return r; };
-#endif // TAU_CACHE
+	// The entry cache measured on 2026-08-15 (satisfiability2's
+	// mixed_lookback medians 11.23/12.88 s with it vs 11.51/16.09 s
+	// without) is now the sweep's cross-call memo at the root: same one
+	// lookup on a repeat, and every untouched subtree of a near-repeat
+	// answers the same way.
 	if (tau::get(fm).is_term()) {
-		if (tau::get(fm).equals_0() || tau::get(fm).equals_1())
-			return memo(fm);
-		// Resolve contradictions
-		return memo(syntactic_path_simplification_simplify_bf<node>(fm));
-	} else {
-		// Resolve contradiction
-		return memo(syntactic_path_simplification_simplify_wff<node>(fm));
+		if (tau::get(fm).equals_0() || tau::get(fm).equals_1()) return fm;
+		return syntactic_path_simplification_simplify_bf<node>(fm);
 	}
+	return syntactic_path_simplification_simplify_wff<node>(fm);
+}
+
+template <NodeType node>
+tref syntactic_path_simplification_unchanged_negations(tref fm,
+	tref (*compound_neg)(tref))
+{
+	using tau = tree<node>;
+	// Both kinds of assumption, and `units_opaque` false, so a binder body
+	// is entered under the keys in force. What the plain entry runs BEFORE
+	// its sweep is left out: no `to_nnf` and no
+	// `normalize_atomic_formula_operators`, the two rewrites that would
+	// fuse a negation into an atom.
+	path_sweep_options opts;
+	opts.tautologies = true;
+	opts.compound_neg = compound_neg;
+	if (tau::get(fm).is_term()) {
+		if (tau::get(fm).equals_0() || tau::get(fm).equals_1()) return fm;
+		// A term has no negated atoms to preserve, so it takes the
+		// same preparation as in the plain entry.
+		return syntactic_path_simplification_simplify_bf<node>(
+			push_negation_in<node, false>(fm), opts);
+	}
+	if (tau::get(fm).equals_F() || tau::get(fm).equals_T()) return fm;
+	return syntactic_path_simplification_simplify_wff<node>(fm, opts);
 }
 
 } // namespace idni::tau_lang

@@ -32,7 +32,7 @@ struct bf_reduce_canonical;
 template <NodeType node>
 result<tref> syntactic_formula_simplification(tref formula);
 
-template <NodeType node, bool is_wff = true>
+template <NodeType node, bool is_wff = true, bool fuse_atoms = true>
 tref push_negation_one_in(tref fm);
 
 template <NodeType node>

@@ -245,14 +245,14 @@ tref get_hook<node>::wff_equiv([[maybe_unused]] const node& v, const tref* ch,
 		return bare_wff_T<node>(r);
 	}
 	//RULE(WFF_EQUIV_SIMPLIFY_5, "$X <-> ! $X ::= F.")
-	if (auto negated = tt(arg2_fm(ch)) | tau::wff_neg | tau::wff;
-		negated && tau::get(negated.value()) == arg1_fm(ch)) {
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg1_fm(ch)) {
 		HOOK_LOGGING(applied("$X <-> ! $X ::= F.");)
 		return bare_wff_F<node>(r);
 	}
 	//RULE(WFF_EQUIV_SIMPLIFY_6, "! $X <-> $X ::= F.")
-	if (auto negated = tt(arg1_fm(ch)) | tau::wff_neg | tau::wff;
-		negated && tau::get(negated.value()) == arg2_fm(ch)) {
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg2_fm(ch)) {
 		HOOK_LOGGING(applied("! $X <-> $X ::= F.");)
 		return bare_wff_F<node>(r);
 	}

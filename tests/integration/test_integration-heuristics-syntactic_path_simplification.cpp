@@ -5,6 +5,299 @@
 
 #include "heuristics/syntactic_path_simplification.h"
 
+// ── The eager sweeps as they were before stage 1, kept for the differential test ──
+
+namespace legacy {
+
+using namespace idni::tau_lang;
+
+/**
+ * @internal
+ * @brief Per-conjunction-path contradiction detection for wff: within each
+ * top-level `wff_and`, collects each conjunct as a `true`/`false`
+ * assignment (treating a bare atom as `true`, a negated atom as `false`),
+ * substitutes them into the rest of the conjunction, and collapses to `F`
+ * if any conjunct contradicts another. Does not descend into `wff_or` or
+ * push negations.
+ * @tparam node Tree node type.
+ * @param root Formula to scan.
+ * @return @p root with contradictory conjunctions collapsed to `F`.
+ *
+ * @par Example
+ * @code{.cpp}
+ * // "x = 0 && !(x = 0)" collapses to F (see
+ * // tests/integration/test_integration-heuristics-syntactic_path_simplification.cpp:62-66).
+ * tref fm = get_nso_rr("x = 0 && !(x = 0).").value().main->get();
+ * tref res = syntactic_path_simplification_simplify_wff<node_t>(fm);
+ * CHECK( tau::get(res).equals_F() );
+ * @endcode
+ * @endinternal
+ */
+template <NodeType node>
+tref syntactic_path_simplification_simplify_wff(tref root) {
+	using tau = tree<node>;
+	tref skip = nullptr;
+	// A conjunction whose conjuncts yield no assignment cannot yield one
+	// at any nested wff_and of its own flattening either: their conjuncts
+	// are a subset. Mark those nested nodes done once, or the conjuncts
+	// of a k-chain get re-collected at each of its k spine nodes.
+	//
+	// Invariant this relies on: mark_spine visits exactly the wff nodes
+	// that get_cnf_wff_clauses (get_leaves along the wff_and spine)
+	// descends through, so a marked node's conjuncts are a subset of
+	// the marking node's. Both walk the same spine: a wff whose child
+	// is wff_and, then that wff_and's children. If one of them changes,
+	// the other must follow; the debug check below catches a drift.
+	std::unordered_set<tref> done;
+	auto mark_spine = [&done](auto&& self, tref m) -> void {
+		if (!tau::get(m).is(tau::wff)) return;
+		if (!tau::get(m)[0].is(tau::wff_and)) return;
+		if (!done.insert(m).second) return;
+		for (tref c : tau::get(m)[0].children()) self(self, c);
+	};
+	auto down = [&skip, &done, &mark_spine](tref n) {
+		// Skip intermediate nodes
+		if (!tau::get(n).is(tau::wff)) return n;
+		if (done.count(n)) {
+			// A marked node must yield no assumption: every conjunct
+			// of its flattening is a disjunction (the only conjuncts
+			// the loop below skips).
+			DBG(for (tref l : get_cnf_wff_clauses<node>(n))
+				assert(tau::get(l).child_is(tau::wff_or));)
+			return n;
+		}
+		const tau& t_n = tau::get(n)[0];
+		// Skip or
+		if (t_n.is(tau::wff_or))
+			return n;
+		// If no conjunction is found, no simplification is possible
+		if (!t_n.is(tau::wff_and)) return n;
+		subtree_map<node, tref> assignments;
+		// Get all conjuncted assumptions
+		for (tref l : get_cnf_wff_clauses<node>(n)) {
+			if (tau::get(l).child_is(tau::wff_or))
+				continue;
+			// Treat subtree l as variable
+			if (tau::get(l).child_is(tau::wff_neg))
+				assignments.emplace(tau::trim2(l), _F<node>());
+			else assignments.emplace( l, _T<node>());
+		}
+		if (assignments.empty()) mark_spine(mark_spine, n);
+		tref simp = rewriter::replace(n, assignments);
+		// If simp is false, current branch is not sat
+		if (tau::get(simp).equals_F()) {
+			// Remove branch
+			return _F<node>();
+		}
+		// Rebuild assumptions
+		trefs sorted_assms;
+		sorted_assms.reserve(assignments.size());
+		for (auto [v, k] : assignments)
+			if (k == tau::_F())
+				sorted_assms.push_back(tau::build_wff_neg(v));
+			else sorted_assms.push_back(v);
+		// Canonical sorting
+		std::ranges::stable_sort(sorted_assms,
+			syntactic_path_simplification_wff_comp<node>);
+		tref assms = tau::build_wff_and(sorted_assms);
+		// Make sure to not revisit built assumptions
+		if (tau::get(simp) == get_T<node>())
+			skip = tau::get(assms).first();
+		else skip = assms;
+		// Conjunct assumptions with simplified tree
+		return tau::build_wff_and(assms, simp);
+	};
+	auto visit = [&skip](tref n) {
+		if (skip != nullptr && tau::get(n) == tau::get(skip))
+			return skip = nullptr, false;
+		return is_formula<node>(n);
+	};
+	return pre_order<node>(root).apply_unique(down, visit);
+}
+
+/**
+ * @internal
+ * @brief The bf-term analog of `syntactic_path_simplification_simplify_wff`:
+ * within each top-level `bf_and`, collects factor/negated-factor
+ * assignments and collapses to `0` if a contradiction (a factor and its
+ * negation both present) is found. Does not descend into `bf_or`.
+ * @tparam node Tree node type.
+ * @param root Boolean term to scan.
+ * @return @p root with contradictory conjunctions collapsed to `0`.
+ *
+ * @par Example
+ * @code{.cpp}
+ * // "x & x'" collapses to 0 (see
+ * // tests/integration/test_integration-heuristics-syntactic_path_simplification.cpp:111-115).
+ * tref fm = get_bf_nso_rr("", "x & x'").value().main->get();
+ * tref res = syntactic_path_simplification_simplify_bf<node_t>(fm);
+ * CHECK( tau::get(res).equals_0() );
+ * @endcode
+ * @endinternal
+ */
+template <NodeType node>
+tref syntactic_path_simplification_simplify_bf(tref root) {
+	using tau = tree<node>;
+	tref skip = nullptr;
+	auto down = [&skip](tref n) {
+		// Skip intermediate nodes
+		if (!tau::get(n).is(tau::bf)) return n;
+		const tau& t_n = tau::get(n)[0];
+		// Skip or and xor
+		if (t_n.is(tau::bf_or) || t_n.is(tau::bf_xor))
+			return n;
+		// If no conjunction is found, no simplification is possible
+		if (!t_n.is(tau::bf_and)) return n;
+		subtree_map<node, tref> assignments;
+		// Get all conjuncted assumptions
+		for (tref l : get_cnf_bf_clauses<node>(n)) {
+			if (tau::get(l).child_is(tau::bf_or))
+				continue;
+			if (tau::get(l).child_is(tau::bf_xor))
+				continue;
+			// Treat subtree l as variable
+			if (tau::get(l).child_is(tau::bf_neg))
+				assignments.emplace(tau::trim2(l),
+					_0<node>(find_ba_type<node>(l)));
+			else assignments.emplace( l,
+				_1<node>(find_ba_type<node>(l)));
+		}
+		tref simp = rewriter::replace_if(n, assignments,
+			while_is_boolean_operation<node>);
+		// If simp is false, current branch is not sat
+		if (tau::get(simp).equals_0()) {
+			// Remove branch
+			return simp;
+		}
+		// Rebuild assumptions
+		trefs sorted_assms (assignments.size());
+		// Canonical sorting
+		std::ranges::partial_sort_copy(std::views::keys(assignments),
+			sorted_assms, tau::subtree_less);
+		tref assms = _1<node>(find_ba_type<node>(n));
+		for (tref a : sorted_assms) {
+			assms = tau::get(assignments[a]).equals_1()
+					? tau::build_bf_and(assms, a)
+					: tau::build_bf_and(assms,
+						tau::build_bf_neg(a));
+		}
+		// Make sure to not revisit built assumptions
+		if (tau::get(simp).equals_1())
+			skip = tau::get(assms).first();
+		else skip = assms;
+		// Conjunct assumptions with simplified tree
+		return tau::build_bf_and(assms, simp);
+	};
+	auto visit = [&](tref n) {
+		if (skip != nullptr && tau::get(n) == tau::get(skip))
+			return skip = nullptr, false;
+		return is_boolean_operation<node>(n) || is<node, tau::bf>(n);
+	};
+	return pre_order<node>(root).apply_unique(down, visit);
+}
+
+
+// The main entry before stage 2, over the legacy sweeps above.
+template <NodeType node>
+tref syntactic_path_simplification(tref fm) {
+	using tau = tree<node>;
+	auto memo = [](tref r) { return r; };
+	tref res = nullptr;
+	if (tau::get(fm).is_term()) {
+		if (tau::get(fm).equals_0() || tau::get(fm).equals_1())
+			return memo(fm);
+		// Resolve contradictions
+		fm = push_negation_in<node, false>(fm);
+		fm = syntactic_path_simplification_simplify_bf<node>(fm);
+		// Resolve tautologies
+		fm = push_negation_in<node, false>(tau::build_bf_neg(fm));
+		fm = syntactic_path_simplification_simplify_bf<node>(fm);
+		res = push_negation_in<node, false>(tau::build_bf_neg(fm));
+	} else {
+		if (tau::get(fm).equals_F() || tau::get(fm).equals_T())
+			return memo(fm);
+		// Resolve contradictions
+		fm = normalize_atomic_formula_operators<node>(to_nnf<node>(fm));
+		fm = syntactic_path_simplification_simplify_wff<node>(fm);
+		// Resolve tautologies
+		fm = normalize_atomic_formula_operators<node>(to_nnf<node>(tau::build_wff_neg(fm)));
+		fm = syntactic_path_simplification_simplify_wff<node>(fm);
+		res = to_nnf<node>(tau::build_wff_neg(fm));
+	}
+	return memo(res);
+}
+
+} // namespace legacy
+
+// ── stage 1: the environment sweep against the eager substitution ────────────
+
+namespace {
+
+using idni::tau_lang::normalize_atomic_formula_operators;
+using idni::tau_lang::to_nnf;
+
+// The formula-level pipeline of the main entry up to the first sweep.
+tref nnf_normalised(tref fm) {
+	return normalize_atomic_formula_operators<node_t>(to_nnf<node_t>(fm));
+}
+
+// Equality up to the associativity and commutativity of the joins: every
+// and/or spine flattened and its members sorted. The eager sweep nests a
+// newly exposed literal in its own block while the environment sweep sorts
+// it into the enclosing one; both are the same formula.
+tref canonical(tref n) {
+	// Same spelling on both sides: the entry keeps `!(l = r)` where a parsed
+	// expectation reads `l != r`.
+	if (tau::get(n).is(tau::wff))
+		n = normalize_atomic_formula_operators<node_t>(n);
+	auto f = [](tref m) -> tref {
+		const auto& t = tau::get(m);
+		if (!t.has_child()) return m;
+		const auto nt = static_cast<typename node_t::type>(t[0].value.nt);
+		const bool wff_join = t.is(tau::wff)
+			&& (nt == tau::wff_and || nt == tau::wff_or);
+		const bool bf_join = t.is(tau::bf)
+			&& (nt == tau::bf_and || nt == tau::bf_or);
+		if (!wff_join && !bf_join) return m;
+		trefs leaves = get_leaves<node_t>(m, nt);
+		std::sort(leaves.begin(), leaves.end(), tau::subtree_less);
+		if (wff_join) return nt == tau::wff_and
+			? tau::build_wff_and(leaves) : tau::build_wff_or(leaves);
+		const size_t ty = find_ba_type<node_t>(m);
+		return nt == tau::bf_and
+			? tau::build_bf_and(leaves, ty) : tau::build_bf_or(leaves, ty);
+	};
+	return post_order<node_t>(n).apply_unique(f);
+}
+
+const char* const wff_samples[] = {
+	"x = 0.",
+	"x = 0 || y = 0.",
+	"x = 0 && !(x = 0).",
+	"x = 0 && y = 0 && x = 0.",
+	"x = 0 && y = 0.",
+	"x = 0 && (y = 0 || !(x = 0)).",
+	"x = 0 && (y = 0 || (z = 0 && !(x = 0))).",
+	"(x = 0 || y = 0) && (z = 0 || x = 0) && !(x = 0).",
+	"x = 0 && (z != 0 || (y = 0 && (k = 0 || x != 0))) && x = 0 || x = 0 && y = 0 || z = 0 && (z != 0 || k = 0) && z = 0.",
+	"x = 0 && (z != 0 || (y = 0 && (k = 0 || x != 0))) && x = 0 || x = 0 && y = 0 || z = 0 && (z != 0 || k = 0) && z = 0 || (j = 0 && l = 0) || k = 0 || !(j = 0 && l = 0).",
+	"x = 0 && !(x = 0 || y = 0).",
+	"(x = 0 && y = 0) || (x = 0 && !(y = 0)) || (!(x = 0) && z = 0).",
+};
+
+const char* const bf_samples[] = {
+	"x",
+	"x | y",
+	"x & x'",
+	"x & z & x'",
+	"x & (x' | y)",
+	"x & (z' | (y & (k | x'))) & x | x & y | z & (z' | k) & z",
+	"x & (z' | (y & (k | x'))) & x | x & y | z & (z' | k) & z | (j & l) | k | (j & l)'",
+	"(x | y) & (x' | z) & (y' | z')",
+};
+
+} // namespace
+
 // ── syntactic_path_simplification_wff_comp ───────────────────────────────────
 
 TEST_SUITE("syntactic_path_simplification_wff_comp") {
@@ -131,12 +424,13 @@ TEST_SUITE("syntactic_path_simplification_unsat_on_unchanged_negations") {
 		CHECK(tau::get(res).equals_F());
 	}
 
-	TEST_CASE("wff: NNF contradiction x = 0 && x != 0 not collapsed") {
-		// In NNF form there is no explicit wff_neg, so no syntactic contradiction
-		// is detectable by simplify_wff alone.
+	TEST_CASE("wff: NNF contradiction x = 0 && x != 0 collapses to F") {
+		// `x != 0` is filed under the key of `x = 0` with the opposite
+		// polarity (stage 3), so the contradiction is seen without any
+		// negation being rewritten.
 		tref fm  = get_nso_rr("x = 0 && x != 0.").value().main->get();
 		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
-		CHECK(!tau::get(res).equals_F());
+		CHECK(tau::get(res).equals_F());
 	}
 
 	TEST_CASE("bf: x & x' collapses to 0") {
@@ -209,5 +503,365 @@ TEST_SUITE("syntactic_path_simplification") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		tref res = syntactic_path_simplification<node_t>(fm);
 		CHECK(tau::get(res).equals_F());
+	}
+}
+
+TEST_SUITE("syntactic_path_simplification_stage1") {
+
+	// The sweep alone, on the input shape the main entry hands it: exact
+	// equality with the eager substitution on quantifier-free input.
+	TEST_CASE("wff sweep matches the legacy sweep on quantifier-free input") {
+		for (const char* sample : wff_samples) {
+			tref fm = nnf_normalised(get_nso_rr(sample).value().main->get());
+			tref legacy_res = legacy::syntactic_path_simplification_simplify_wff<node_t>(fm);
+			tref res = syntactic_path_simplification_simplify_wff<node_t>(fm);
+			CAPTURE(sample);
+			CHECK(tau::get(canonical(res)) == tau::get(canonical(legacy_res)));
+		}
+	}
+
+	TEST_CASE("bf sweep matches the legacy sweep on quantifier-free input") {
+		for (const char* sample : bf_samples) {
+			tref fm = push_negation_in<node_t, false>(
+				get_bf_nso_rr("", sample).value().main->get());
+			tref legacy_res = legacy::syntactic_path_simplification_simplify_bf<node_t>(fm);
+			tref res = syntactic_path_simplification_simplify_bf<node_t>(fm);
+			CAPTURE(sample);
+			CHECK(tau::get(canonical(res)) == tau::get(canonical(legacy_res)));
+		}
+	}
+
+	// The sweep reaches a fixpoint in one call: a second call over its
+	// output changes nothing. (The two-pass main entry is not idempotent
+	// on its own: its last sweep runs over the negation and sorts the
+	// negated literals; the single pass of stage 2 makes it so.)
+	TEST_CASE("sweep is idempotent") {
+		for (const char* sample : wff_samples) {
+			tref fm = nnf_normalised(get_nso_rr(sample).value().main->get());
+			tref once = syntactic_path_simplification_simplify_wff<node_t>(fm);
+			tref twice = syntactic_path_simplification_simplify_wff<node_t>(once);
+			CAPTURE(sample);
+			CHECK(tau::get(once) == tau::get(twice));
+		}
+		for (const char* sample : bf_samples) {
+			tref fm = push_negation_in<node_t, false>(
+				get_bf_nso_rr("", sample).value().main->get());
+			tref once = syntactic_path_simplification_simplify_bf<node_t>(fm);
+			tref twice = syntactic_path_simplification_simplify_bf<node_t>(once);
+			CAPTURE(sample);
+			CHECK(tau::get(once) == tau::get(twice));
+		}
+	}
+
+	// Ruling 1: a quantified conjunct's body is entered, so a contradiction
+	// inside it is found from the conjunction position as well.
+	TEST_CASE("contradiction inside a quantified conjunct collapses to F") {
+		tref fm = get_nso_rr("x = 0 && (ex y (y = 0 && z = 0 && !(y = 0))).")
+			.value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		CHECK(tau::get(res).equals_F());
+	}
+
+	// Ruling 1: sibling keys are in force inside a quantified conjunct.
+	TEST_CASE("sibling key reaches into a quantified conjunct") {
+		tref fm = get_nso_rr("x = 0 && (ex y (x = 0 || y = 0)).")
+			.value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		// The quantified body folds to T under x = 0, the binder over T
+		// folds to T, and the conjunct vanishes.
+		tref expected = get_nso_rr("x = 0.").value().main->get();
+		CHECK(tau::get(res) == tau::get(expected));
+	}
+
+	// The capture guard: a binder over a variable that a key in force
+	// mentions suspends that key inside the binder. The binder is built
+	// with the clashing name on purpose (parse-time canonicalisation would
+	// rename it).
+	TEST_CASE("capture guard: wff binder shadows an outer key") {
+		tref a = get_nso_rr("x = 0.").value().main->get();
+		tref b = get_nso_rr("x != 0.").value().main->get();
+		tref x = tau::get(a).find_top(is<node_t, tau::variable>);
+		REQUIRE(x != nullptr);
+		tref fm = tau::build_wff_and(a, tau::build_wff_ex(x, b, false));
+		tref res = syntactic_path_simplification<node_t>(fm);
+		// x = 0 && ex x (x != 0) is satisfiable: the inner x is bound.
+		CHECK(!tau::get(res).equals_F());
+	}
+
+	TEST_CASE("capture guard: bf functional binder shadows an outer key") {
+		tref x  = get_bf_nso_rr("", "x").value().main->get();
+		tref body = get_bf_nso_rr("", "x' & y").value().main->get();
+		tref z  = get_bf_nso_rr("", "z").value().main->get();
+		tref xv = tau::get(x).find_top(is<node_t, tau::variable>);
+		REQUIRE(xv != nullptr);
+		// x & (fex x (x' & y) | z): the inner x is bound, so the term is
+		// x & (y | z), never x & z.
+		tref fm = tau::build_bf_and(x, tau::build_bf_or(
+			tau::build_bf_fex(xv, body, false), z));
+		tref res = syntactic_path_simplification<node_t>(fm);
+		tref wrong = tau::build_bf_and(x, z);
+		CHECK(tau::get(res) != tau::get(wrong));
+	}
+
+	// Ruling 2: a temporal conjunct is a key as a whole but never entered.
+	TEST_CASE("temporal conjunct body is not entered") {
+		// Built by hand: the parser rejects a temporal operator next to an
+		// unscoped atom at the top level.
+		tref a = get_nso_rr("x = 0.").value().main->get();
+		tref t = get_nso_rr("always (x = 0 || y = 0).").value().main->get();
+		REQUIRE(tau::get(t).child_is(tau::wff_always));
+		tref fm = tau::build_wff_and(a, t);
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(fm)));
+	}
+
+	TEST_CASE("units_opaque leaves a quantified conjunct untouched") {
+		tref fm = get_nso_rr("x = 0 && (ex y (x = 0 || y = 0)).")
+			.value().main->get();
+		path_sweep_options opts; opts.units_opaque = true;
+		tref res = syntactic_path_simplification_simplify_wff<node_t>(fm, opts);
+		CHECK(tau::get(res) == tau::get(fm));
+	}
+}
+
+// ── stage 2: one unified pass ────────────────────────────────────────────────
+
+TEST_SUITE("syntactic_path_simplification_stage2") {
+
+	// The unified pass is equivalent to the former two-pass entry on every
+	// sample, and at least as simplified (it may fold more, so this is an
+	// equivalence, not a syntactic comparison).
+	TEST_CASE("main entry is equivalent to the legacy entry on formulas") {
+		for (const char* sample : wff_samples) {
+			tref fm = get_nso_rr(sample).value().main->get();
+			tref legacy_res = legacy::syntactic_path_simplification<node_t>(fm);
+			tref res = syntactic_path_simplification<node_t>(fm);
+			CAPTURE(sample);
+			CHECK(are_nso_equivalent<node_t>(res, legacy_res));
+		}
+	}
+
+	TEST_CASE("main entry is equivalent to the legacy entry on terms") {
+		for (const char* sample : bf_samples) {
+			tref fm = get_bf_nso_rr("", sample).value().main->get();
+			tref legacy_res = legacy::syntactic_path_simplification<node_t>(fm);
+			tref res = syntactic_path_simplification<node_t>(fm);
+			CAPTURE(sample);
+			// Two terms are one function exactly when `t1 = t2` is valid.
+			CHECK(are_nso_equivalent<node_t>(
+				tau::build_bf_eq(res, legacy_res), _T<node_t>()));
+		}
+	}
+
+	// With one pass there is no negated second sweep to reorder literals:
+	// the entry itself is a fixpoint.
+	TEST_CASE("main entry is idempotent") {
+		for (const char* sample : wff_samples) {
+			tref fm = get_nso_rr(sample).value().main->get();
+			tref once = syntactic_path_simplification<node_t>(fm);
+			tref twice = syntactic_path_simplification<node_t>(once);
+			CAPTURE(sample);
+			CHECK(tau::get(once) == tau::get(twice));
+		}
+		for (const char* sample : bf_samples) {
+			tref fm = get_bf_nso_rr("", sample).value().main->get();
+			tref once = syntactic_path_simplification<node_t>(fm);
+			tref twice = syntactic_path_simplification<node_t>(once);
+			CAPTURE(sample);
+			CHECK(tau::get(once) == tau::get(twice));
+		}
+	}
+
+	TEST_CASE("a disjunct is assumed false in its siblings") {
+		tref fm = get_nso_rr("x = 0 || (y = 0 && x != 0).").value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		tref expected = get_nso_rr("x = 0 || y = 0.").value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	TEST_CASE("both kinds of assumption are in force along a path") {
+		// Under x = 0 (conjunct) and y != 0 assumed false (disjunct), the
+		// inner conjunction folds to z = 0.
+		tref fm = get_nso_rr("x = 0 && (y != 0 || (z = 0 && x = 0 && y = 0)).")
+			.value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		tref expected = get_nso_rr("x = 0 && (y != 0 || z = 0).").value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	TEST_CASE("unchanged-negations entry still has no tautology pass") {
+		tref fm = get_bf_nso_rr("", "x | x'").value().main->get();
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		// Folded by the construction hooks at parse time, or left alone:
+		// never turned into 1 by this entry.
+		CHECK((tau::get(res) == tau::get(fm)));
+	}
+}
+
+// ── stage 3: complement-aware keys ───────────────────────────────────────────
+
+TEST_SUITE("syntactic_path_simplification_stage3") {
+
+	// A negated equality is the complement of its equality whatever its
+	// spelling, so the entry that never rewrites negations sees it too.
+	TEST_CASE("unchanged-negations entry: x = 0 && x != 0 collapses to F") {
+		tref fm = get_nso_rr("x = 0 && x != 0.").value().main->get();
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		CHECK(tau::get(res).equals_F());
+	}
+
+	TEST_CASE("unchanged-negations entry: x != 0 && (y = 0 || x = 0) drops the dead disjunct") {
+		tref fm = get_nso_rr("x != 0 && (y = 0 || x = 0).").value().main->get();
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		tref expected = get_nso_rr("x != 0 && y = 0.").value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	// Ordering atoms are total-order comparisons on bitvectors; `a <= b` is
+	// the complement of `b < a`, which the atom normalisation leaves as two
+	// distinct positive atoms.
+	TEST_CASE("ordering contradiction collapses to F") {
+		tref fm = get_nso_rr("x < { 3 }:bv[4] && { 3 }:bv[4] <= x.").value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		CHECK(tau::get(res).equals_F());
+	}
+
+	TEST_CASE("ordering tautology collapses to T") {
+		tref fm = get_nso_rr("x <= { 3 }:bv[4] || { 3 }:bv[4] < x.").value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		CHECK(tau::get(res).equals_T());
+	}
+
+	TEST_CASE("ordering key reaches a sibling in another spelling") {
+		// Under x < 3 the disjunct 3 <= x is dead.
+		tref fm = get_nso_rr("x < { 3 }:bv[4] && (y = { 1 }:bv[4] || { 3 }:bv[4] <= x).")
+			.value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		tref expected = get_nso_rr("x < { 3 }:bv[4] && y = { 1 }:bv[4].").value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+}
+
+// ── stage 4: the memo of already simplified subtrees ─────────────────────────
+
+TEST_SUITE("syntactic_path_simplification_stage4") {
+
+	// A key that cannot occur in a subtree leaves that subtree's result a
+	// property of the subtree alone: the same simplified subtree comes back
+	// whatever the enclosing conjunction asserts about other atoms.
+	TEST_CASE("an unreachable key does not change a subtree's result") {
+		tref inner = get_nso_rr("y = 0 || (z = 0 && !(z = 0)).").value().main->get();
+		tref alone = syntactic_path_simplification<node_t>(inner);
+		tref under = syntactic_path_simplification<node_t>(
+			tau::build_wff_and(get_nso_rr("x = 0.").value().main->get(), inner));
+		// under x = 0 the inner disjunction is the same simplified node
+		CHECK(tau::get(under).find_top([&](tref n) {
+			return tau::subtree_equals(n, alone); }) != nullptr);
+	}
+}
+
+// ── stage 5: the version memo and the capture guard's index ──────────────────
+
+TEST_SUITE("syntactic_path_simplification_stage5") {
+
+	// The memo is keyed by the environment's version, so one subtree
+	// reached under two different sets of keys is simplified twice and
+	// answered separately. A memo that hit across environments would
+	// return the first branch's T for the second branch too, leaving
+	// `a = 0 || a != 0`.
+	TEST_CASE("the same subtree under two environments simplifies differently") {
+		tref fm = nnf_normalised(get_nso_rr(
+			"(a = 0 && (a = 0 || y = 0)) || (a != 0 && (a = 0 || y = 0)).")
+			.value().main->get());
+		tref res = syntactic_path_simplification_simplify_wff<node_t>(fm);
+		// under a = 0 the disjunction is T and the conjunct is a = 0;
+		// under a != 0 it is y = 0.
+		tref expected = get_nso_rr("a = 0 || (a != 0 && y = 0).")
+			.value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	// The capture guard is an index from a variable to the keys that
+	// mention it, so it is exact however many variables are in force.
+	// (The 64-bit Bloom it replaced was exact too, and saturated here.)
+	TEST_CASE("capture guard: a binder shadows an outer key past 64 variables") {
+		trefs cs;
+		for (int i = 0; i < 70; ++i)
+			cs.push_back(get_nso_rr(
+				("x" + std::to_string(i) + " = 0.").c_str())
+				.value().main->get());
+		tref x0 = tau::get(cs[0]).find_top(is<node_t, tau::variable>);
+		REQUIRE(x0 != nullptr);
+		// `ex x0 (x0 != 0 || z = 0)`, built by hand so the bound variable
+		// keeps the name of the outer key's variable.
+		tref body = get_nso_rr("x0 != 0 || z = 0.").value().main->get();
+		cs.push_back(tau::build_wff_ex(x0, body, false));
+		tref res = syntactic_path_simplification_simplify_wff<node_t>(
+			tau::build_wff_and(cs));
+		// the bound x0 is not the outer key's x0: the body is untouched
+		CHECK(tau::get(res).find_top([&](tref n) {
+			return tau::subtree_equals(n, body); }) != nullptr);
+	}
+
+	// The re-sweep of a rebuilt join: a disjunctive conjunct folds to a
+	// literal that its siblings were processed without, so the join is
+	// swept again with that literal as a key.
+	TEST_CASE("a literal exposed by a folded conjunct simplifies its sibling") {
+		tref fm = get_nso_rr("b != 0 && (a = 0 || b = 0) && (a != 0 || c = 0).")
+			.value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		// b != 0 kills b = 0, exposing a = 0, which kills a != 0.
+		tref expected = get_nso_rr("a = 0 && b != 0 && c = 0.")
+			.value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	// The trigger is where a literal came from, not its shape: a
+	// disjunction that folds to a binder exposes that binder as a key
+	// for its siblings, exactly as the eager substitution's re-descent
+	// did. (A binder conjunct whose own body was rewritten is not a
+	// trigger; its original key already folded every sibling copy.)
+	TEST_CASE("a binder exposed by a folded conjunct simplifies its sibling") {
+		// (a quantifier's body runs to the right end, hence the brackets)
+		tref fm = get_nso_rr("x != 0 && (x = 0 || (ex v (v = 0 && z = 0)))"
+			" && ((ex v (v = 0 && z = 0)) || y = 0).").value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		// x != 0 kills x = 0, exposing the binder, which makes the last
+		// conjunct a tautology.
+		tref expected = get_nso_rr("x != 0 && (ex v (v = 0 && z = 0)).")
+			.value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	// Capture is decided at the match: a key applies unless a binder
+	// entered AFTER its push binds one of its free variables. A key
+	// pushed inside a binder over its own variable therefore still fires
+	// inside that binder.
+	TEST_CASE("a key pushed inside a binder over its variable fires there") {
+		tref fm = get_nso_rr("ex v (v = 0 && (v = 0 || y = 0)).")
+			.value().main->get();
+		tref res = syntactic_path_simplification<node_t>(fm);
+		tref expected = get_nso_rr("ex v (v = 0).").value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	// Entering a binder changes which keys apply, so the memo must not
+	// answer a subtree inside it with the result of the same subtree
+	// outside it: the disjunction folds under `a = 0` outside the binder
+	// and must stay inside `ex a`, where `a` is a different variable.
+	TEST_CASE("a subtree shared across a binder boundary is not answered from outside") {
+		tref a0 = get_nso_rr("a = 0.").value().main->get();
+		tref s = get_nso_rr("a = 0 || b = 0.").value().main->get();
+		tref c0 = get_nso_rr("c = 0.").value().main->get();
+		tref a = tau::get(a0).find_top(is<node_t, tau::variable>);
+		REQUIRE(a != nullptr);
+		// `ex a ((a = 0 || b = 0) && c = 0)`, built by hand so the bound
+		// variable is the outer key's variable.
+		tref binder = tau::build_wff_ex(a, tau::build_wff_and(s, c0), false);
+		trefs cs{ a0, s, binder };
+		tref res = syntactic_path_simplification_simplify_wff<node_t>(
+			tau::build_wff_and(cs));
+		tref expected = tau::build_wff_and(a0, binder);
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
 	}
 }

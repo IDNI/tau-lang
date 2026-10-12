@@ -54,7 +54,7 @@ TEST_SUITE("pretty printer") {
 	// runs, so `b9999999999` is legal input; stoi threw std::out_of_range
 	// and nothing on the print path caught it.  get_max_var_name_b_id runs
 	// at the top of every print, so any echo of such a formula died.
-	// find_biggest_quant_id already carried this guard; this copy did not.
+	// find_biggest_var_id already carried this guard; this copy did not.
 	TEST_CASE("b<out-of-range digits> variable name does not throw when printed") {
 		tau::get_options opts = {
 			.reget_with_hooks = false
@@ -80,15 +80,18 @@ TEST_SUITE("pretty printer") {
 			"x !>= y.",
 			"x < y.",
 			"x !< y.",
-			"fall p px = 0.",
-			"fex p px = 0.",
 		};
 		for (auto& sample : identical)
 			CHECK( check(sample) );
 		// the printer drops variable type annotations and operator
-		// whitespace on bv terms, keeps the cast, and re-annotates io
-		// variables with their inferred :tau type
+		// whitespace on bv terms, keeps the cast, re-annotates io
+		// variables with their inferred :tau type, and prints the
+		// canonical numeric id of every bound variable -- functional
+		// quantifiers included, since they share one id space with
+		// all/ex (canonize_quantifier_ids)
 		vector<std::pair<string, string>> different = {
+			{ "fall p px = 0.", "fall b1 b1 x = 0." },
+			{ "fex p px = 0.",  "fex b1 b1 x = 0." },
 			{ "x:bv[8] + y:bv[8] = 0.",  "x+y = 0." },
 			{ "x:bv[8] - y:bv[8] = 0.",  "x-y = 0." },
 			{ "x:bv[8] * y:bv[8] = 0.",  "x*y = 0." },
@@ -135,7 +138,7 @@ TEST_SUITE("pretty printer") {
 		for (auto& [sample, expected] : chained)
 			CHECK( check(sample, expected) );
 		// nested bf quantifiers merge into a comma list, like all/ex
-		CHECK( check("fall p fall q pqx = 0.", "fall p, q pqx = 0.") );
-		CHECK( check("fex p fex q pqx = 0.", "fex p, q pqx = 0.") );
+		CHECK( check("fall p fall q pqx = 0.", "fall b2, b1 b2 b1 x = 0.") );
+		CHECK( check("fex p fex q pqx = 0.", "fex b2, b1 b2 b1 x = 0.") );
 	}
 }

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <span>
 
 #include "backends/bdds/var_dict.h"
 #include "boolean_algebras/bool_ba.h"
@@ -73,6 +74,7 @@ inline std::uint64_t fpairing(std::uint64_t x, std::uint64_t y) {
  * - use of output inverters
  * - use of variable shifters
  * - use of the descending variable order
+ * - a cap on the universe's size (Bool universe only), see node_cap
  */
 enum bdd_params {
 	/// input inverters (child swap in the reference)
@@ -82,8 +84,12 @@ enum bdd_params {
 	/// variable shifters (variable-free skeletons)
 	VARSHIFT = (1u << 2),
 	/// descending variable order
-	INV_ORDER = (1u << 3)
+	INV_ORDER = (1u << 3),
+	NODE_CAP = (1u << 4)
 };
+
+// Thrown by a universe with NODE_CAP when a new node would pass its cap.
+struct bdd_node_cap_reached {};
 
 /* Options for bdd instantiation. The class handles dependencies and restrictions
  * between parameters. Create by static functions bdd_options::create.
@@ -135,6 +141,9 @@ public:
 	/// True iff the variable order is descending.
 	constexpr bool has_inv_order() const {
 		return (params & static_cast<uint8_t>(INV_ORDER)) != 0;
+	}
+	constexpr bool has_node_cap() const {
+		return (params & static_cast<uint8_t>(NODE_CAP)) != 0;
 	}
 };
 
@@ -255,7 +264,7 @@ struct bdd_reference {
 		static_assert(INV_ORDER);
 		if (x.shift == 0) return x;
 		DBG(assert(s >= x.shift));
-		return bdd_reference(x.in, x.out, abs(x.shift - s - 1), x.id);
+		return bdd_reference(x.in, x.out, s + 1 - x.shift, x.id);
 	}
 
 	// Inverse of to_cache_node: rebase a cached result back to the
@@ -333,22 +342,19 @@ struct bdd_reference<false, INV_ORDER, ID_WIDTH, SHIFT_WIDTH> {
 };
 
 /* A BDD decision node: variable v with high child h (taken when v is
- * true) and low child l (v false), plus a precomputed hash. R is the
- * reference type. Stored directly in the universe when shifters are
- * off; with shifters it is the decoded, absolute-variable view that
- * bdd::get() reconstructs from a stored node_skeleton.
+ * true) and low child l (v false). R is the reference type. Stored
+ * directly in the universe when shifters are off; with shifters it is
+ * the decoded, absolute-variable view that bdd::get() reconstructs
+ * from a stored node_skeleton. Its hash is computed when a table asks:
+ * decoding runs far more often than hashing.
  */
 template<typename R>
 struct bdd_node {
-	bdd_node(uint_t v, R h, R l) :
-		v(v), h(h), l(l),
-		hash(hash_utri(v, R::hash(h), R::hash(l))) {}
+	bdd_node(uint_t v, R h, R l) : v(v), h(h), l(l) {}
 	uint_t v;
 	R h, l;
-	std::uint64_t hash;
-	/// Structural equality; the hash is compared first as a fast reject.
 	bool operator==(const auto& x) const {
-		return hash == x.hash && v == x.v && h == x.h && l == x.l;
+		return v == x.v && h == x.h && l == x.l;
 	}
 };
 
@@ -357,13 +363,10 @@ struct bdd_node {
  */
 template<typename R>
 struct node_skeleton {
-	node_skeleton(R h, R l) :
-		h(h), l(l), hash(hash_upair(R::hash(h), R::hash(l))) {}
+	node_skeleton(R h, R l) : h(h), l(l) {}
 	R h, l;
-	std::uint64_t hash;
-	/// Structural equality; the hash is compared first as a fast reject.
 	bool operator==(const auto& x) const {
-		return hash == x.hash && h == x.h && l == x.l;
+		return h == x.h && l == x.l;
 	}
 };
 
@@ -375,12 +378,20 @@ namespace std {
 // to size_t, which is 32 bits on wasm32.
 template<typename R>
 struct hash<idni::tau_lang::bdd_node<R>> {
-	size_t operator()(auto& n) const { return static_cast<size_t>(n.hash); }
+	size_t operator()(auto& n) const {
+		// The macro expands to an unqualified `fpairing`.
+		using idni::tau_lang::fpairing;
+		return static_cast<size_t>(
+			hash_utri(n.v, R::hash(n.h), R::hash(n.l)));
+	}
 };
 
 template<typename R>
 struct hash<idni::tau_lang::node_skeleton<R>> {
-	size_t operator()(auto& n) const { return static_cast<size_t>(n.hash); }
+	size_t operator()(auto& n) const {
+		return static_cast<size_t>(
+			idni::tau_lang::hash_upair(R::hash(n.h), R::hash(n.l)));
+	}
 };
 
 template<bool S, bool O, idni::tau_lang::int_t IW, idni::tau_lang::int_t SW>
@@ -441,6 +452,7 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	using bdd_ref = bdd_reference<o.has_varshift(), o.has_inv_order(), o.idW, o.shiftW>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::variant<bdd_node_t, B> base;
+	static_assert(!o.has_node_cap(), "NODE_CAP is implemented for Bool only");
 
 	// This class is placed into the bdd universe if variable shifters are used
 	struct bdd_skeleton : std::variant<node_skeleton<bdd_ref>, B> {
@@ -499,12 +511,13 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	 * every shifted instance; the cached result is stored rebased the
 	 * same way and is rebased back to the query's level on a hit.
 	 * Variants: (x) rebases by x's own top variable; (x, v) also
-	 * rebases the quantified variable v; (x, y) rebases both operands
-	 * by their common reference level d (the first variable in the
-	 * BDD order: max of the shifts with INV_ORDER, min otherwise), so
-	 * only the operands' relative offset is keyed. Without shifters
-	 * the keys are used as-is. check_cache returns true on a hit and
-	 * replaces x with the (rebased) cached result.
+	 * rebases the quantified variable v, in unsigned arithmetic so that
+	 * a v above the top wraps and keeps its own key; (x, y) rebases
+	 * both operands by their common reference level d (the first
+	 * variable in the BDD order: max of the shifts with INV_ORDER, min
+	 * otherwise), so only the operands' relative offset is keyed.
+	 * Without shifters the keys are used as-is. check_cache returns
+	 * true on a hit and replaces x with the (rebased) cached result.
 	 */
 	// With a full table every memoized operation answers F at once: the
 	// result is unknown anyway, and without memo writes the recursion
@@ -562,7 +575,7 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			if (auto it = cache.find(
 					{bdd_ref::to_cache_node(x, x.shift),
-					 abs((int_t)v - x.shift - 1)}); it != cache.end()) {
+					 x.shift + 1 - v}); it != cache.end()) {
 				x = bdd_ref::from_cache_node(it->second, x.shift);
 				return true;
 			} else return false;
@@ -600,7 +613,7 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			cache.emplace(std::pair<bdd_ref, uint_t>{
 					      bdd_ref::to_cache_node(x, x.shift),
-					      abs((int_t)v - x.shift - 1)},
+					      x.shift + 1 - v},
 				      bdd_ref::to_cache_node(r, x.shift));
 		} else if constexpr (o.has_varshift()) {
 			cache.emplace(std::pair<bdd_ref, uint_t>{
@@ -1148,6 +1161,10 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		std::unordered_map<bdd_node_t, size_t>>::type Mn;
 	inline static bdd_ref T, F;
 	inline static initializer I;
+	// With NODE_CAP: the size V may reach. Adding a node past it throws
+	// bdd_node_cap_reached before anything is stored, so the universe and
+	// the caches stay consistent and an operation unwinds mid-way.
+	inline static size_t node_cap = SIZE_MAX;
 
 	// Constant test by universe id: with output inverters T and F
 	// share sentinel entry 0, otherwise they are entries 0 and 1
@@ -1157,9 +1174,9 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	}
 
 	static bool (*var_cmp)(uint_t, uint_t);
-	// Coarse reference order for bdd_and_many operand lists: by id,
-	// with the out-inverted twin first, so duplicates and complement
-	// pairs end up adjacent after sorting (see am_sort)
+	// Strict reference order for bdd_and_many operand lists, agreeing
+	// with ==; the out-inverted twin sorts first, so duplicates and
+	// complement pairs end up adjacent after sorting (see am_sort)
 	static bool (*am_cmp)(const bdd_ref&, const bdd_ref&);
 
 	// Caches for bdd operations
@@ -1198,7 +1215,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	static bool check_cache(bdd_ref& x, bdd_ref y, const auto& cache) {
 		if (bdd_node_table_exhausted) return x = F, true;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			auto d = max(x.shift, y.shift);
+			auto d = std::max(x.shift, y.shift);
 			if (auto it = cache.find({bdd_ref::to_cache_node(x, d),
 						  bdd_ref::to_cache_node(y, d)});
 				it != cache.end()) {
@@ -1226,7 +1243,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			if (auto it = cache.find(
 				{bdd_ref::to_cache_node(x, x.shift),
-				 abs((int_t)v - x.shift - 1)}); it != cache.end()) {
+				 x.shift + 1 - v}); it != cache.end()) {
 				x = bdd_ref::from_cache_node(it->second, x.shift);
 				return true;
 			} else return false;
@@ -1261,7 +1278,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			cache.emplace(std::pair<bdd_ref, uint_t>{
 				bdd_ref::to_cache_node(x, x.shift),
-				abs((int_t)v - x.shift - 1)},
+				x.shift + 1 - v},
 				      bdd_ref::to_cache_node(r, x.shift));
 		} else if constexpr (o.has_varshift()) {
 			cache.emplace(std::pair<bdd_ref, uint_t>{
@@ -1275,7 +1292,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	static void update_cache(bdd_ref x, bdd_ref y, bdd_ref r, auto &cache) {
 		if (bdd_node_table_exhausted) return;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			auto d = max(x.shift, y.shift);
+			auto d = std::max(x.shift, y.shift);
 			cache.emplace(std::array<bdd_ref, 2>{
 				bdd_ref::to_cache_node(x, d),
 				bdd_ref::to_cache_node(y, d)},
@@ -1342,6 +1359,8 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		bdd_node_t n(v, h, l);
 		if (auto it = Mn.find(n); it != Mn.end())
 			return bdd_ref(in, out, it->second);
+		if constexpr (o.has_node_cap())
+			if (V.size() >= node_cap) throw bdd_node_cap_reached{};
 		if (table_full()) return F;
 		Mn.emplace(n, V.size());
 		V.emplace_back(n);
@@ -1355,6 +1374,8 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		node_skeleton<bdd_ref> n(h, l);
 		if (auto it = Mn.find(n); it != Mn.end())
 			return bdd_ref(in, out, v, it->second);
+		if constexpr (o.has_node_cap())
+			if (V.size() >= node_cap) throw bdd_node_cap_reached{};
 		if (table_full()) return F;
 		Mn.emplace(n, V.size());
 		V.emplace_back(n);
@@ -1424,6 +1445,12 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		return update_cache(x, y, r, and_memo), r;
 	}
 
+	// The top variable of a non-constant x, read without decoding x
+	static uint_t top_var(bdd_ref x) {
+		if constexpr (o.has_varshift()) return x.shift;
+		else return V[x.idx()].v;
+	}
+
 	// Normalize a conjunction operand list: sort by am_cmp, drop T
 	// and duplicates; collapse to {F} on any F or complement pair
 	static void am_sort(std::vector<bdd_ref>& b) {
@@ -1455,35 +1482,33 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	 * - 3: the high branch is F -- the result is
 	 *      add(m, F, bdd_and_many(l))
 	 */
-	static size_t bdd_and_many_iter(std::vector<bdd_ref> v,
+	static size_t bdd_and_many_iter(const std::vector<bdd_ref>& v,
 		std::vector<bdd_ref> &h, std::vector<bdd_ref> &l, bdd_ref &res,
 		uint_t &m)
 	{
-		size_t i;
-		bool flag = false;
-		m = get(v[0]).v;
-		for (i = 1; i != v.size(); ++i)
+		m = top_var(v[0]);
+		for (size_t i = 1; i != v.size(); ++i)
 			if (!leaf(v[i])) {
-				if (get(v[i]).v < m) m = get(v[i]).v;
+				if (top_var(v[i]) < m) m = top_var(v[i]);
 			} else if (v[i] == F) return res = F, 1;
+		bool high_false = false, low_false = false;
 		h.reserve(v.size()), l.reserve(v.size());
-		for (i = 0; i != v.size(); ++i) {
-			const auto& b = get(v[i]);
-			if (b.v != m) h.push_back(v[i]);
-			else if (!leaf(b.h)) h.push_back(b.h);
-			else if (b.h == F) { flag = true; break; }
+		for (const bdd_ref x : v) {
+			if (top_var(x) != m) {
+				h.push_back(x), l.push_back(x);
+				continue;
+			}
+			const bdd b = get(x);
+			if (!leaf(b.h)) h.push_back(b.h);
+			else high_false = high_false || b.h == F;
+			if (!leaf(b.l)) l.push_back(b.l);
+			else low_false = low_false || b.l == F;
 		}
-		if (!flag) am_sort(h);
-		for (i = 0; i != v.size(); ++i) {
-			const auto& b = get(v[i]);
-			if (b.v != m) l.push_back(v[i]);
-			else if (!leaf(b.l)) l.push_back(b.l);
-			else if (b.l == F) return flag ? res = F, 1 : 2;
-		}
-		am_sort(l);
-		if (!flag) { if (h.size() && h[0] == F) flag = true; }
-		if (l.size() && l[0] == F) return flag ? 3 : 2;
-		if (flag) return 3;
+		if (low_false) return high_false ? res = F, 1 : 2;
+		am_sort(h), am_sort(l);
+		high_false = high_false || (h.size() && h[0] == F);
+		if (l.size() && l[0] == F) return high_false ? 3 : 2;
+		if (high_false) return 3;
 		std::vector<bdd_ref> x;
 		set_intersection(h.begin(), h.end(), l.begin(), l.end(),
 						back_inserter(x), am_cmp);
@@ -1506,32 +1531,17 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		return 0;
 	}
 
-	// n-ary conjunction: repeatedly collapses operand pairs already
-	// in the binary and_memo, normalizes via am_sort, then Shannon-
-	// expands on the smallest top variable via bdd_and_many_iter;
-	// results are memoized per operand list in and_many_memo
+	// n-ary conjunction: normalizes via am_sort, then Shannon-expands
+	// on the smallest top variable via bdd_and_many_iter; results are
+	// memoized per operand list of three or more in and_many_memo
 	static bdd_ref bdd_and_many(std::vector<bdd_ref> v) {
-		if (v.empty()) return T;
-		if (v.size() == 1) return v[0];
-
-		for (size_t n = 0; n < v.size(); ++n)
-			for (size_t k = 0; k < n; ++k) {
-				bdd_ref x = v[n], y = v[k];
-				mk_order_canonical(x, y);
-				if (check_cache(x, y, and_memo)) {
-					v.erase(v.begin()+k), v.erase(v.begin()+n-1);
-					v.push_back(x);
-					n = k = 0;
-					break;
-				}
-			}
 		am_sort(v);
 		if (v.empty()) return T;
 		if (v.size() == 1) return v[0];
+		// bdd_and memoises a pair already.
+		if (v.size() == 2) return bdd_and(v[0], v[1]);
 		auto it = and_many_memo.find(v);
 		if (it != and_many_memo.end()) return it->second;
-		if (v.size() == 2)
-			return memo_and_many(v, bdd_and(v[0], v[1]));
 		bdd_ref res = F, h, l;
 		uint_t m = 0;
 		std::vector<bdd_ref> vh, vl;
@@ -1607,6 +1617,42 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		else if (var_cmp(v, nx.v)) r = x;
 		else r = bdd_and(nx.h, nx.l);
 		update_cache(x, v, r, all_memo);
+		return r;
+	}
+
+	// Universal (or existential) quantification of every variable in vs in
+	// one pass; one variable at a time would rebuild everything above each
+	// variable again
+	static bdd_ref quantify(bdd_ref x, std::vector<uint_t> vs, bool universal) {
+		std::sort(vs.begin(), vs.end(), var_cmp);
+		std::unordered_map<bdd_ref, bdd_ref> memo;
+		return quantify(x, std::span<const uint_t>(vs), universal, memo);
+	}
+
+	// vs is sorted in the BDD order. The memo is keyed by x alone: the
+	// variables of vs left to quantify below x follow from x's top variable
+	static bdd_ref quantify(bdd_ref x, std::span<const uint_t> vs,
+		bool universal, std::unordered_map<bdd_ref, bdd_ref>& memo)
+	{
+		if (leaf(x)) return x;
+		const bdd &nx = get(x);
+		vs = vs.subspan(std::lower_bound(vs.begin(), vs.end(), nx.v,
+			var_cmp) - vs.begin());
+		if (vs.empty()) return x;
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
+		bdd_ref r;
+		if (vs.front() != nx.v)
+			r = add(nx.v, quantify(nx.h, vs, universal, memo),
+				quantify(nx.l, vs, universal, memo));
+		else {
+			r = quantify(nx.h, vs.subspan(1), universal, memo);
+			if (r != (universal ? F : T)) {
+				const bdd_ref l =
+					quantify(nx.l, vs.subspan(1), universal, memo);
+				r = universal ? bdd_and(r, l) : bdd_or(r, l);
+			}
+		}
+		memo.emplace(x, r);
 		return r;
 	}
 
@@ -1778,8 +1824,13 @@ bool
 (*bdd<Bool, o>::am_cmp)(const bdd_ref &, const bdd_ref &) = [](const bdd_ref &x,
 							       const bdd_ref &y)
 {
-	bool s = x.out && !y.out;
-	return x.id < y.id || (x.id == y.id && s);
+	// A strict order that agrees with ==, or set_intersection merges distinct
+	// references.
+	if (x.id != y.id) return x.id < y.id;
+	if constexpr (o.has_varshift())
+		if (x.shift != y.shift) return x.shift < y.shift;
+	if (x.in != y.in) return x.in < y.in;
+	return x.out && !y.out;
 };
 
 } // namespace idni::tau_lang

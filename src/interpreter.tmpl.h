@@ -2406,8 +2406,8 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	// the io_context maps hold htrefs — gc() preserves their nodes via M's
 	// non-expired weak_ptr entries, no explicit walk needed. Caches made
 	// with tree<node>::create_cache<>() are filtered by gc_callbacks, and
-	// (under TAU_CACHE) tau_term_bdd's ex_memo/quant_memo by its own
-	// gc_callback -- see tau_term_bdd::prune_caches.
+	// (under TAU_CACHE) tau_term_bdd's operation tables are cleared by its
+	// own gc_callback.
 	bintree<node>::gc(keep);
 
 	const size_t m_post = tau::m_size();

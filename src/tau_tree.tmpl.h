@@ -67,7 +67,8 @@ result<tref> pin_written_warm_ups(tref fm);
  * definition in tau_tree_extractors.tmpl.h).
  */
 template <NodeType node>
-void get_leaves(tref n, typename node::type branch, trefs& leaves);
+void get_leaves(tref n, typename node::type branch, trefs& leaves,
+	trefs* inner = nullptr);
 /** @brief As above, returning the leaves as a fresh vector. */
 template <NodeType node>
 trefs get_leaves(tref n, typename node::type branch);
@@ -269,6 +270,24 @@ int_t get_max_initial(const trefs& io_vars);
 template <NodeType node>
 const trefs& get_free_vars(tref n);
 
+/// Where a node's free variables are kept.
+template <NodeType node>
+using free_vars_cache_t = subtree_unordered_map<node, trefs>;
+
+/**
+ * @brief The free variables of @p n if `get_free_vars` has already answered
+ * for it, and null otherwise.
+ *
+ * A read-only lookup: it computes nothing, walks nothing and stores nothing.
+ * It answers under the same key convention as `get_free_vars`, so a `bf` or
+ * `wff` wrapper and what it wraps share one answer, and a null @p n or one
+ * that is neither `bf` nor `wff` yields null. The pointer is into the same
+ * cache and is subject to the same rule: it must not be held across a
+ * collection.
+ */
+template <NodeType node>
+const trefs* cached_free_vars(tref n);
+
 /**
  * @brief Partition @p fms into the connected groups of formulas linked by
  * a shared free variable of @p vars, preserving the order of @p fms.
@@ -352,6 +371,14 @@ tref unnest_nested_always(tref fm);
 #include "rr.h"        // recurrence relations structure
 #include "ba_types.h"  // ba types dictionary
 
+namespace idni::tau_lang {
+	// Defined in tau_bdd.h. A BDD-backed term keeps its BDD in the store, so
+	// a `BDD_ID` node's hash and order, find_biggest_var_id, get_free_vars
+	// and substitute read it there; substitute also writes one.
+	template <NodeType node> struct tau_term_bdd_handle;
+	template <NodeType node> struct tau_term_bdd;
+} // namespace idni::tau_lang
+
 #include "tau_tree_builders.h"
 
 #include "ref_types_inference.h"
@@ -372,13 +399,10 @@ tref unnest_nested_always(tref fm);
 #include "tau_tree_printers.tmpl.h"
 #include "tau_tree_queries.tmpl.h"
 
-namespace idni::tau_lang {
-	// Forward declaration required by tau_tree_extractors.tmpl.h to handle BDD_ID
-	// nodes in get_free_vars (full definition provided by tau_bdd.h).
-	template <NodeType node> struct tau_term_bdd_handle;
-} // namespace idni::tau_lang
-
 #include "tau_tree_extractors.tmpl.h"  // TODO rename this file to proper name?
+// Must come after tau_tree_extractors.tmpl.h: substitute's occurrence guard
+// is get_free_vars.
+#include "tau_tree_substitute.tmpl.h"
 #include "tau_tree_from_parser.tmpl.h"
 
 // Must come after tau_tree_from_parser.tmpl.h: adt_types.tmpl.h uses the
@@ -489,15 +513,17 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		[](const node& v, const tref* ch, size_t len, tref r) {
 			return get_hook<node>{}(v, ch, len, r);
 		});
+	// The hook is called directly below: the installed one is this same
+	// `get_hook`, which `base_t::get` would fetch again under the hook lock.
 	// We only propagate the type information up: an untyped node takes
 	// the type of its first typed child. Suppressing bool-child
 	// propagation would need bool_type_id here, which calls back into
 	// this get() -- a circular dependency.
 	if (v.nt != wff && v.nt != ref_args && v.nt != fp_fallback) {
 		size_t ba_type = get_type(v, ch, len);
-		return base_t::get(v.ba_retype(ba_type), ch, len, r);
+		return get_hook<node>{}(v.ba_retype(ba_type), ch, len, r);
 	}
-	return base_t::get(v, ch, len, r);
+	return get_hook<node>{}(v, ch, len, r);
 }
 
 template <NodeType node>
@@ -1086,40 +1112,8 @@ tref tree<node>::untype(tref term) {
 }
 
 template<NodeType node>
-tref tree<node>::substitute(tref that, tref with) const {
-	// If the replacement subtree 'with' contains a quantifier, the quantifier
-	// ids need to be recalculated after substitution; otherwise just use simple replace.
-	if (tau::get(with).find_top(is_logical_or_functional_quant<node>)) {
-		return canonize_quantifier_ids<node>(this->replace(that, with));
-	} else return this->replace(that, with);
-}
-
-template<NodeType node>
-tref tree<node>::substitute(const auto& changes) const {
-	bool canonize = false;
-	for (auto& [k, v] : changes) {
-		if (tau::get(v).find_top(is_logical_or_functional_quant<node>))
-			canonize = true;
-	}
-	if (canonize) {
-		return canonize_quantifier_ids<node>(this->replace(changes));
-	} else return this->replace(changes);
-}
-
-
-template<NodeType node>
 tref untype(tref term) {
 	return tree<node>::untype(term);
-}
-
-template <NodeType node>
-tref substitute(tref formula, tref that, tref with) {
-	return tree<node>::get(formula).substitute(that, with);
-}
-
-template<NodeType node>
-tref substitute(tref formula, const auto& changes) {
-	return tree<node>::get(formula).substitute(changes);
 }
 
 } // namespace idni::tau_lang

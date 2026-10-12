@@ -17,6 +17,7 @@
 #ifndef __IDNI__TAU__TAU_TREE_H__
 #define __IDNI__TAU__TAU_TREE_H__
 
+#include <bitset>
 #include <concepts>
 #include <cstdint>
 #include <limits>
@@ -24,6 +25,7 @@
 #include <initializer_list>
 #include <tuple>
 #include <type_traits>
+#include <functional>
 
 
 #include "defs.h"
@@ -69,6 +71,9 @@ template <typename... BAs> requires BAsPack<BAs...> struct base_ba_dispatcher;
 template <typename... BAs> requires BAsPack<BAs...> struct tau_ba;
 template <NodeType node> struct io_context;
 template <NodeType node> struct tau_spec;
+/// A BDD reference, node plus output inversion. Defined in tau_bdd.h; named
+/// here because `substitute` keeps a list of them for its compose.
+template <NodeType node> struct tau_bdd_ref;
 
 /// Container for names a parse grows into type_name, keyed by whatever
 /// alphabet tau_parser uses. One instance must span all parses of a spec.
@@ -558,17 +563,169 @@ struct tree : public lcrs_tree<node>, public tau_parser_nonterminals,
  * ba_constants keep theirs (their data is a typed pool index). */
 	static tref untype(tref term);
 
+	// -----------------------------------------------------------------------
+	// Substitution (tau_tree_substitute.tmpl.h)
+	// -----------------------------------------------------------------------
+
+	/// Applied once to every reference argument the substitution changed,
+	/// and to every changed node a `hook_target` names. The identity by
+	/// default.
+	using argument_hook = std::function<tref(tref)>;
+	/// Asked of every node before the walk enters it. An empty one is no
+	/// guard at all: the walk then enters everything and asks nothing.
+	using descent_guard = std::function<bool(tref)>;
+	/// Names the nodes that go through the argument hook as well once the
+	/// substitution changed them. An empty one names none.
+	using hook_target = std::function<bool(tref)>;
+
 	/**
-	 * @brief Replace @p that with @p with in this subtree; quantifier ids
-	 * are recanonized when @p with contains a quantifier.
+	 * @brief This subtree with every occurrence of @p that replaced by
+	 * @p with.
+	 *
+	 * One pre-order walk over the original subtree. It stops at every node
+	 * it replaces, so a replacement is never entered again: the
+	 * substitution is simultaneous, and @p that may occur inside @p with.
+	 *
+	 * @p that is any subtree and is matched exactly as given, by content.
+	 * A variable is the common key, bare or as the `bf(variable)` term;
+	 * either spelling identifies the variable for the occurrence guard and
+	 * the compose. In the BDD regime a key and its replacement are `bf`
+	 * terms.
+	 *
+	 * When every key is a variable, a `wff` or `bf` node is entered only if
+	 * one of them may be free in it: a chain link is entered on its chain's
+	 * answer, a node with a cached answer on its own. An untouched subtree
+	 * comes back as the same tref, and a key rebound below a node is left
+	 * alone.
+	 *
+	 * @p with is prepared once: the bound variables of every binder inside
+	 * it, inside the leaves of a BDD-backed one included, are renamed apart
+	 * (`rename_apart`), so no binder of this subtree shares an id with one
+	 * of @p with. Binder ids are never renumbered here. A BDD-backed @p with
+	 * stays its BDD: an occurrence in the tree (a BDD leaf, a reference
+	 * argument, an order atom) receives its spelling
+	 * (`convert_to_tau_terms`), built once per call on first need.
+	 *
+	 * A BDD-backed term keeps its variables in the BDD store, not as tree
+	 * nodes, and is rewritten there: its leaves first, by this same
+	 * substitution and only when a key is free in one of them, then one
+	 * `bdd_compose` for the key variables, each replacement as its own BDD
+	 * (a plain one built under the library's one order).
+	 *
+	 * A reference argument is rewritten by this same substitution and then
+	 * passed through @p on_argument, once per argument that changed,
+	 * however many places reach it. A reference nested inside an argument
+	 * is finished first.
+	 *
+	 * A node @p hooked names is rewritten whole the same way and, if that
+	 * changed it, passed through @p on_argument once per call however many
+	 * places reach it; its parent is rebuilt around the hook's result. The
+	 * default names no node.
+	 *
+	 * @p descend, when one is given, is asked of every node before the
+	 * walk enters it: the root, the nodes of a BDD leaf and the nodes of a
+	 * reference argument alike. A node it turns away is left as it stands,
+	 * everything under it included, occurrences included. Under
+	 * `while_is_boolean_operation`, which enters the Boolean operations
+	 * and the functional quantifiers alone, a key must be given as the
+	 * `bf`-wrapped term: a bare `variable` node is no Boolean operation
+	 * and is never visited. The default is no guard, and no node is asked.
+	 *
+	 * Every rebuilt node goes through the hooked `tree::get`, so the
+	 * construction hooks apply on the way up. Nothing else is re-shaped
+	 * beyond what @p on_argument returns: a chain keeps its nesting minus
+	 * the rewritten members.
 	 */
-	tref substitute(tref that, tref with) const;
+	tref substitute(tref that, tref with,
+		const argument_hook& on_argument = identity,
+		const descent_guard& descend = {},
+		const hook_target& hooked = {}) const;
+	/** @brief This subtree with every key of @p changes replaced by its value, all at once. */
+	tref substitute(const subtree_map<node, tref>& changes,
+		const argument_hook& on_argument = identity,
+		const descent_guard& descend = {},
+		const hook_target& hooked = {}) const;
+
+	/// A substitution PREPARED once and applied by any number of walks
+	/// (`substitute(tref, const substitution&, ...)`), each walk reusing
+	/// what an earlier one built. One thread at a time.
+	struct substitution {
+		/// Matched node → its replacement; a variable key in its `bf`
+		/// wrapper.
+		subtree_map<node, tref> changes;
+		/// Key variable → its replacement, ordered by the variable.
+		/// Duplicates are kept: two keys naming one variable are two
+		/// pairs, and the compose is entitled to see both. The
+		/// occurrence guard searches this and the BDD compose iterates
+		/// it, so one container serves both.
+		std::vector<std::pair<tref, tref>> by_variable;
+		/// Every key is a variable, so the occurrence guard applies.
+		bool keys_are_variables = true;
+		/// The node types the keys have. A match is by content and
+		/// content includes the type, so a node of no key's type
+		/// cannot be one and is never looked up.
+		std::bitset<size_t(1) << node::nt_bits> key_types;
+		/// The free variables of the replacements, for Debug's capture
+		/// check; empty in Release.
+		trefs free_in_with;
+		/// Reference argument or named node → its result after the
+		/// hook, so a shared one is rewritten once, whichever walk
+		/// meets it first; every walk over one substitution therefore
+		/// passes the same hook.
+		mutable subtree_unordered_map<node, tref> hook_memo;
+		/// The caller's guard, asked before entering a node at every
+		/// depth the call reaches, so the leaves of a BDD and the
+		/// arguments of a reference see the one the top saw. Null
+		/// where there is none, which is what spares a plain
+		/// substitution a call per node. It points at the caller's
+		/// argument, which outlives the walk.
+		const descent_guard* descend = nullptr;
+		/// The caller's `hook_target`, null where there is none, which
+		/// spares a plain substitution a call per node. It points at the
+		/// caller's argument, which outlives the walk.
+		const hook_target* hooked = nullptr;
+		/// The key variables with their replacements as BDDs, in the
+		/// order a compose wants them. Built at the first BDD-backed node
+		/// a walk meets, at whatever depth, and reused by every later
+		/// one. Empty is an answer, hence the flag.
+		mutable bool compose_prepared = false;
+		mutable std::vector<std::pair<tref, tau_bdd_ref<node>>>
+			compose_subs;
+		/// A BDD-backed replacement → its spelling, built at its first
+		/// occurrence in the tree.
+		mutable subtree_unordered_map<node, tref> spellings;
+	};
 	/**
-	 * @brief Apply all substitutions in @p changes (a map from subtree to
-	 * replacement) to this subtree; quantifier ids are recanonized when a
-	 * replacement contains a quantifier.
+	 * @brief @p changes prepared for walks over @p formula, or over any
+	 * term whose ids @p formula's largest id bounds: that id is the base
+	 * the replacements' bound variables are renamed apart from.
 	 */
-	tref substitute(const auto& changes) const;
+	static substitution prepare(tref formula,
+		const subtree_map<node, tref>& changes);
+	/**
+	 * @brief The walk of `substitute` over @p formula, by the prepared
+	 * @p s. @p hook_root false exempts @p formula itself from the named
+	 * kind: it is a node a caller rewrites whole and hooks.
+	 */
+	static tref substitute(tref formula, const substitution& s,
+		const argument_hook& on_argument, bool hook_root = true);
+
+	/// The bound variables of @p t, from formula binders and functional
+	/// quantifiers alike, the leaves of its BDD-backed terms included,
+	/// trimmed and sorted by `subtree_less`.
+	static trefs bound_vars(tref t);
+	/**
+	 * @brief @p t with every bound variable renamed so that none equals a
+	 * bound variable of @p n: each numeric id `k` becomes `k + base`, where
+	 * `base` is the largest id in @p n or @p t. Every new id lies above
+	 * every id in either tree, so one replacement over @p t renames
+	 * without capture; it reaches the leaves of a BDD-backed term, which
+	 * are rebuilt through `map_leaves`. The map is keyed by the variable
+	 * node, so binders sharing an id are renamed alike, together with
+	 * every occurrence in their scope. A bound variable whose name is not
+	 * a number is left alone.
+	 */
+	static tref rename_apart(tref n, tref t);
 
 	// -----------------------------------------------------------------------
 	// From-parser API (tau_tree_from_parser.tmpl.h)
@@ -866,9 +1023,11 @@ struct tree : public lcrs_tree<node>, public tau_parser_nonterminals,
 
 	// Term (bf) builders
 	/** @brief Build `fall l r`. */
-	static tref build_bf_fall(tref l, tref r);
+	static tref build_bf_fall(tref l, tref r,
+		bool calculate_quant_id = true);
 	/** @brief Build `fex l r`. */
-	static tref build_bf_fex(tref l, tref r);
+	static tref build_bf_fex(tref l, tref r,
+		bool calculate_quant_id = true);
 	/** @brief Build `l | r`. */
 	static tref build_bf_or(tref l, tref r);
 	/** @brief Build disjunction of all terms in @p bfs with type @p type_id. */
@@ -1028,6 +1187,15 @@ struct tree : public lcrs_tree<node>, public tau_parser_nonterminals,
 private:
 	using tt = traverser;
 
+	/**
+	 * @brief Prepare one (@p key, @p value) pair into @p s: the
+	 * replacement renamed apart against @p formula, the variable the key
+	 * names recorded for the guard and the compose.
+	 */
+	static void prepare(substitution& s, tref formula, tref key, tref value);
+	/** @brief Put @p s in the shape the walk reads it in, once every pair is prepared. */
+	static void finish(substitution& s);
+
 };
 
 /** @brief Return a copy of @p term with its own BA type annotation and
@@ -1036,13 +1204,19 @@ private:
 template <NodeType node>
 tref untype(tref term);
 
-/** @brief Return @p formula with @p that replaced by @p with. */
+/** @brief @p formula with @p that replaced by @p with; see `tree<node>::substitute`. */
 template <NodeType node>
-tref substitute(tref formula, tref that, tref with);
+tref substitute(tref formula, tref that, tref with,
+	const typename tree<node>::argument_hook& on_argument = identity,
+	const typename tree<node>::descent_guard& descend = {},
+	const typename tree<node>::hook_target& hooked = {});
 
-/** @brief Return @p formula with all substitutions in @p changes applied. */
+/** @brief @p formula with every key of @p changes replaced by its value; see `tree<node>::substitute`. */
 template <NodeType node>
-tref substitute(tref formula, const auto& changes);
+tref substitute(tref formula, const subtree_map<node, tref>& changes,
+	const typename tree<node>::argument_hook& on_argument = identity,
+	const typename tree<node>::descent_guard& descend = {},
+	const typename tree<node>::hook_target& hooked = {});
 
 // ---------------------------------------------------------------------------
 // Printer free functions (tau_tree_printers.tmpl.h)
@@ -1279,66 +1453,6 @@ bool is_non_boolean_term(tref n);
  */
 template <NodeType node>
 tref get_temporally_quantified_formula(tref n);
-
-/**
- * @brief Interned free-var set shared by get_free_vars / get_free_tau_vars:
- * equal sets share one allocation and a cache can hand back a stable trefs&.
- */
-struct free_vars_ref {
-	/// The interned set; null if none.
-	std::shared_ptr<const trefs> sp;
-	/// Call @p f on every tref of the set; opts into the gc walk
-	/// (expand-keep on live key, prune on dead key).
-	template <typename F>
-	void for_each_tref(F&& f) const { if (sp) for (tref t : *sp) f(t); }
-};
-
-/// Content-hash-bucketed intern pool of live free-var sets.
-using interned_fv_pool_t =
-	std::unordered_map<size_t, std::vector<std::weak_ptr<const trefs>>>;
-/// The process-wide pool, one instance shared across TUs and node types.
-inline interned_fv_pool_t& interned_free_vars_pool() {
-	static interned_fv_pool_t pool;
-	return pool;
-}
-
-/// Bucket key of @p fv in the pool: mixes the tref addresses, so it is
-/// stable only within one process.
-inline size_t hash_free_vars(const trefs& fv) {
-	size_t h = fv.size();
-	for (tref t : fv)
-		h ^= std::hash<tref>{}(t) + 0x9e3779b97f4a7c15ull
-			+ (h << 6) + (h >> 2);
-	return h;
-}
-
-/// Intern a sorted free-var set and return the shared copy equal to @p fv.
-/// gc-safe: matches only LIVE entries (weak_ptr lock); expired ones are
-/// dropped without touching freed trefs.
-inline free_vars_ref intern_free_vars(trefs fv) {
-	auto& bucket = interned_free_vars_pool()[hash_free_vars(fv)];
-	for (auto it = bucket.begin(); it != bucket.end(); ) {
-		if (auto sp = it->lock()) {
-			if (*sp == fv) return { std::move(sp) };
-			++it;
-		} else it = bucket.erase(it);
-	}
-	auto sp = std::make_shared<const trefs>(std::move(fv));
-	bucket.push_back(sp);
-	return { std::move(sp) };
-}
-
-/// Drop expired entries and empty buckets. Registered as a gc callback (see
-/// get_free_vars); gc-safe since weak_ptr::expired() never derefs a tref.
-inline void sweep_interned_free_vars() {
-	auto& pool = interned_free_vars_pool();
-	for (auto it = pool.begin(); it != pool.end(); ) {
-		std::erase_if(it->second,
-			[](const std::weak_ptr<const trefs>& w) { return w.expired(); });
-		if (it->second.empty()) it = pool.erase(it);
-		else ++it;
-	}
-}
 
 /**
  * @brief RAII guard for the process-global `tree<node>::use_hooks` flag.
