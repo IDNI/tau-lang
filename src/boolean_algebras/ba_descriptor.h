@@ -288,9 +288,9 @@ concept ba_has_dense_order = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::dense_order_between(t, a, b) }
 			-> std::convertible_to<tref>; };
 
-/// The type is a finite Boolean algebra of finite_width atoms; finite_bits
-/// reads a constant of it as one bit per atom, bit i telling whether atom i
-/// lies below it, nullopt when `c` is not a constant of the type.
+/// A finite Boolean algebra of n = finite_width atoms, atom i of weight 2^i:
+/// arithmetic is unsigned mod 2^n and a cast to it keeps the value mod 2^n;
+/// finite_bits reads `c` as bit i = atom i below it, nullopt for no constant.
 template <typename Node, typename BA>
 concept ba_has_finite_bits = ba_has_descriptor_v<Node, BA>
 	&& requires(size_t t, tref c) {

@@ -40,7 +40,10 @@ Pseudocode only; baseline for further changes.
 ```
 φ, ψ     formulas               f, g     terms (BFs)
 x        one variable           X        block: ordered var list, outermost first
-τ        the BA type of a block T, F     the truth constants
+τ        a BA type                T, F     the truth constants
+type(t)  the type of t's VALUE — for a cast, its target type
+types(S) the types of the VARIABLES of S — a block, FV(φ), a query — read at
+         each variable, O(1) each; one type unless casts join two (inv. 2)
 f₀, f₁   cofactors f[x←0], f[x←1]
 f′       complement             ∪ · +    join, meet, ring sum
 |φ|      cached node count, LAZY: computed on the first query, memoised on
@@ -88,13 +91,30 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
     — never f ≠ g, and no mirrored/negated order operator (≰ ≮ ≥ > ≱ ≯)
     — equations stay as written (invariant 4); order atoms are never rewritten
       into equations — never split by the push, they ride whole into clauses —
-      consumed only by ELIMINATE_FINITE_CLAUSE's solver path
+      consumed only by ELIMINATE_FINITE_CLAUSE — its finite sweep for a
+      LINEAR one, its solver path otherwise
     PURE (¬)equation: both terms built from variables, constants, the BA
       operations ∪ · ′ + and functional quantifiers alone — no reference, no
-      arithmetic, no foreign-typed subterm. The literal shape §7's engines
-      decide without a solver (the router's split extends it to emissions
-      and pure units); 2a's top-level positives and the consistency check
-      (§6) take only these
+      arithmetic, no foreign-typed subterm (of a type other than the atom's
+      value type, a cast's operand included). The literal shape §7's engines
+      decide without a solver (the router's split extends it to LINEAR
+      conjuncts and pure units); 2a's top-level positives and the
+      consistency check (§6) take only these
+    LINEAR conjunct (finite types): a (¬)equation, a (¬)order atom or a
+      negative tree whose terms are built from variables, constants, the BA
+      operations ∪ · ′ + and the LINEAR operators — the arithmetic sum ⊞ and
+      difference ⊟ (Tau's `+` and `-`; `+` here is the ring sum, Tau's `^`),
+      multiplication by a constant `c × t`, division `t / c` and remainder
+      `t % c` by a nonzero constant, shifts `t ≪ k` and `t ≫ k` by a
+      constant, `min` and `max`, and a cast `(τ) t` between finite types of
+      one owning algebra —
+      holding at least one of them or an order atom; no reference, no
+      functional quantifier, and no foreign-typed subterm but a cast's
+      finite-typed operand. The finite sweep reads it natively
+      (§7); no BA-level move reads inside it — a block variable under
+      arithmetic is the leaf hazard (§7, the router) — so the squeeze takes
+      it as neither a positive nor a negative. The router takes one only
+      when IS_LINEAR_ARITHMETIC accepts it (§3)
     NEGATIVE TREE: an ∨-node all of whose leaves are negated equations —
       ∧-nodes allowed inside; a top-level ∧ of such things is not one tree
       but several conjuncts, each a literal or a tree. The leaf methods take
@@ -200,7 +220,6 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
 
 | field | meaning |
 |---|---|
-| `type` | the block's BA type `τ`. Single, by invariant 2 |
 | `order` | the global order (§1), the same for every component and every call — free variables on top, the innermost block at the **bottom** |
 | `prio` | variable priority. inner → **higher** rank — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
 | `subsume_max` | threshold on a clause's negative count, above which `SUBSUME_NEGATIVES` (finite method only) skips its O3 scan. `K = 32`. Free to tune: subsumption costs no precision, so neither taint nor flush attaches (cache scope, below) |
@@ -306,13 +325,17 @@ the same cold or warm, with or without them.
    exactly two places — that capability and `ELIMINATE_ATOMLESS_CLAUSE`'s
    per-negative split (one `NEGATIVE_CONDITION` conjoined per negative) — and
    they are two uses of **one** theorem (`cor:Multivariate-BFs-over`).
-2. **Type homogeneity is derived, not required.** A term carries one BA type, so
-   no atom mentions variables of two types, so the shared-atom partition in
-   `PUSH_EX_BLOCK` cannot merge across types — every component is
-   type-homogeneous, which makes `ctx.type` well defined. `COLLECT_RUN` does no
-   type test. The partition descends into nested binders, so an atom inside
-   a unit connects like any other; a reference connects nothing — it may
-   mention variables of several components and types, and every elimination
+2. **Type homogeneity is derived, not required, and only casts break it.** A
+   term carries one BA type, its value's; the one way across is a cast, whose
+   operand carries its own. So an atom mentions variables of two types only
+   through a cast, and the shared-atom partition in `PUSH_EX_BLOCK` merges
+   types only there: a component is type-homogeneous unless casts join it.
+   No procedure assumes one type per component — each reads `types(X)` of the
+   block it is handed, or `type` of the atom or term at hand (§1).
+   `COLLECT_RUN` does no type test. The partition descends into nested
+   binders, so an atom inside a unit connects like any other; a reference
+   connects nothing — it may mention variables of several components and
+   types, and every elimination
    method freezes it — and a surviving binder is frozen unless its body is
    translatable for the method's engine, in which case the unit is swallowed
    whole into a query (§7), never opened.
@@ -926,15 +949,23 @@ The remaining primitives are defined by their contracts alone:
   The leaf-hazard test (§1) is `LEAF_FV(t) ∩ X ≠ ∅`, read behind `usable`
   (`COF`, §6) and the methods' `opaque?` (§7).
 - `SQUEEZE_POSITIVES(φ)` — for an ∧/∨ skeleton whose leaves are positive
-  equations, terms `t₁ … t_k` with `φ ≡ t₁ = 0 ∨ … ∨ t_k = 0`, obtained by
-  distributing ∧ over ∨ on terms, a conjunction squeezing to the union
-  (prop:squeeze-pos; §6, 2b).
-- `SPLIT_ARITHMETIC(clause, X)` — `(A, X_A), (B, X_B)`: `A` the impure
-  conjuncts closed under the variables reaching them, to a fixpoint, with
-  `X_A` those variables; `B` and `X_B` the rest, disjoint (§7, the router).
-- `IS_LINEAR_ARITHMETIC(c)`, `LINEAR_ARITHMETIC_TO_BA(c)` — black boxes
-  (§7, the router; §9).
-- `METHOD(τ)`, `EX_DISTRIBUTES_OVER_NEGATIVES(τ)` — the type table (§7).
+  equations, conjunctions `E₁ … E_k` of one equation `t = 0` per value type
+  with `φ ≡ E₁ ∨ … ∨ E_k`, obtained by distributing ∧ over ∨ on terms, a
+  conjunction squeezing to one union per value type — terms of two types
+  never unite (prop:squeeze-pos; §6, 2b). One type, the common case, gives
+  one equation per disjunct.
+- `SPLIT_ARITHMETIC(clause, L, X)` — `(A, X_A), (B, X_B)`: `A` the impure
+  conjuncts — neither PURE nor in the accepted LINEAR set `L` — closed under
+  the variables reaching them, to a fixpoint, with `X_A` those variables;
+  `B` and `X_B` the rest, disjoint (§7, the router).
+- `IS_LINEAR_ARITHMETIC(c)` — the router's guard: `c` is a LINEAR conjunct
+  (§1) and the cost estimate admits its sweep (§9). Syntactic, one
+  memoised walk per node (§7, the router).
+- `LINEAR_ARITHMETIC_TO_BA(op, operands)` — the conversion: one LINEAR
+  operator as Boolean operations on its operands' bits, the result's bits
+  out; `BIT_BLAST` calls it per operator (§7, the finite sweep).
+- `METHOD(T)`, `EX_DISTRIBUTES_OVER_NEGATIVES(T)` — the type table, read on
+  a set of types `T` (§7).
 
 **The result joins** assemble already-simplified formulas into a disjunction or
 conjunction:
@@ -1137,8 +1168,8 @@ COLLECT_RUN(h) → { kind, vars, matrix }:
     // is the matrix, so an intermediate binder is never a head of its own and
     // the run stays maximal. Only same-kind quantifiers commute: a kind change
     // ends the run and starts a new, inner one. No type test — a run may mix BA
-    // types; PUSH_EX_BLOCK's partition splits it into homogeneous components
-    // (invariant 2).
+    // types; PUSH_EX_BLOCK's partition splits it into components, homogeneous
+    // unless casts join them (invariant 2).
 ```
 
 No fixpoint is needed: a run is always eliminated over a final matrix, and a
@@ -1218,7 +1249,6 @@ PUSH_EX_BLOCK(body, X, kf):
                                                   //   component is set up for it
     for P in CONNECTED_COMPONENTS(X, body):       // each keeps X's order;
                                                   //   0-based: P[0] outermost
-        ctx.type  ← the BA type of P
         ctx.order ← the global order              // PHASE state (§1): one
                                                   //   order for every component
         ctx.prio  ← { P[i] ↦ i+1 }                // inner → HIGHER, ranks 1..|P|
@@ -1436,7 +1466,7 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
         // EXPAND's cases leave exactly such a top-level literal,
         // which would otherwise refute 2a and force an expansion. The push
         // routes; §7 reasons (inv. 1).
-        if not EX_DISTRIBUTES_OVER_NEGATIVES(ctx.type): return ⊥
+        if not EX_DISTRIBUTES_OVER_NEGATIVES(types(X)): return ⊥
         return SIMPLIFIED_AND_JOIN(ELIMINATE_BLOCK(⋀P, X, ctx),
                                    DISTRIBUTE_TO_ATOMS(φ minus P, X, ctx, P))
                               // the wrapper narrows X to the clause (§7), so
@@ -1445,10 +1475,12 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
 
     if c.free = 0 and c.neg = 0 and c.pos > 0:                         // 2b
         // f₁=0 ∧ f₂=0 ≡ f₁∪f₂=0 (prop:squeeze-pos) + distributing ∧ over ∨, on
-        // TERMS, any BA. c.free = 0 is required: the term-level squeeze cannot
-        // carry a formula-level X-free part through the cross product.
-        S ← SQUEEZE_POSITIVES(φ)          // [t₁..t_k] ≜ t₁=0 ∨ … ∨ t_k=0
-        return SIMPLIFIED_OR_JOIN(ELIMINATE_BLOCK(t = 0, X, ctx) : t ∈ S)
+        // TERMS of one value type, any BA. c.free = 0 is required: the
+        // term-level squeeze cannot carry a formula-level X-free part
+        // through the cross product.
+        S ← SQUEEZE_POSITIVES(φ)          // [E₁..E_k] ≜ E₁ ∨ … ∨ E_k, each Eⱼ
+                                          //   one t = 0 per value type
+        return SIMPLIFIED_OR_JOIN(ELIMINATE_BLOCK(E, X, ctx) : E ∈ S)
     return ⊥
 
 DISTRIBUTE_TO_ATOMS(φ, X, ctx, P):
@@ -1885,20 +1917,23 @@ ELIMINATE_BLOCK_UNCACHED(clause, X, ctx):
     clause ← ⋀ the rest
     drop from X every variable not occurring in clause
     if X = ∅: return SIMPLIFIED_AND_JOIN(indep, clause)
- 3. M ← METHOD(ctx.type)
+ 3. M ← METHOD(types(X))                      // the narrowed X's own types
     if M = ⊥: return SIMPLIFIED_AND_JOIN(indep, REWRAP(clause, X))
-                                               // no method for τ: undecided (inv. 3)
+                                               // no method: undecided (inv. 3)
     return SIMPLIFIED_AND_JOIN(indep, M(clause, X, ctx))
 ```
 
 The type table — a row is a capability of the algebra owning `τ`, never the
 algebra's name, so a type joins a row by declaring its capability; a new kind
-of type is one row plus one method obeying the contract:
+of type is one row plus one method obeying the contract. It is read on the
+set `types(X)`: one type takes its own row; several — joined by casts
+(inv. 2) — take the finite row when every one is finite and one algebra
+owns them all, `⊥` otherwise, and `EX_DISTRIBUTES_OVER_NEGATIVES` is false for them:
 
 | `τ` | `METHOD(τ)` | `EX_DISTRIBUTES_OVER_NEGATIVES(τ)` |
 |---|---|---|
 | atomless | `ELIMINATE_ATOMLESS_CLAUSE` | **true** — `cor:Multivariate-BFs-over` |
-| finite | `ELIMINATE_FINITE_CLAUSE` — a router: pure Boolean — linear arithmetic converts in — ↦ `ELIMINATE_PURE_FINITE_CLAUSE`, residual arithmetic ↦ solver | **false** — `bv[1]`: `∃x(x≠0 ∧ x′≠0)` is F |
+| finite | `ELIMINATE_FINITE_CLAUSE` — a router: pure Boolean and accepted linear arithmetic ↦ `ELIMINATE_PURE_FINITE_CLAUSE`, the rest of arithmetic ↦ solver | **false** — `bv[1]`: `∃x(x≠0 ∧ x′≠0)` is F |
 | non-ABA ω-categorical | `ELIMINATE_OMCAT_CLAUSE` — the owning theory's elimination, one variable at a time | **false** — a variable denotes a point, no BA law applies |
 | anything else | `⊥` → re-wrap | **false** — fail closed |
 
@@ -1907,7 +1942,7 @@ of type is one row plus one method obeying the contract:
 - **Given:** a single conjunctive clause — a negative tree (§1) is one
   conjunct of it; `X` non-empty; every `x ∈ X` occurs in the clause; every
   conjunct mentions some `x ∈ X` (`ELIMINATE_BLOCK`'s narrowing and strip
-  guarantee both); `X` homogeneous of type `τ`.
+  guarantee both); `types(X)` a set the row takes (above).
   Other variables of the enclosing component may occur in the clause and are
   read as FREE — the settle move's sub-blocks (§6) are how they arrive.
 - **Return:** a formula equivalent to `∃X.clause`. Discharge what the method
@@ -1955,22 +1990,28 @@ atomless method's licence alone (inv. 1).
 
 ```
 SQUEEZE(clause, X) → (f, comps, negatives, clause):
- 1. clause ← NORM_EQUATION applied to every (¬)equation, the literals of a
-    negative tree included, the result re-read into conjuncts
+ 1. clause ← NORM_EQUATION applied to every (¬)equation outside a LINEAR
+    conjunct, the literals of a negative tree included, the result re-read
+    into conjuncts
     //   zero form for the squeeze; "positives"/"negatives" mean f = 0 / ¬(f = 0).
-    //   A swallowed binder unit or a conversion emission (finite method) is
-    //   not an atom — it rides along untouched
+    //   A swallowed binder unit is not an atom, and a LINEAR conjunct
+    //   (finite method, §1) is no BA polynomial in X — both ride along
+    //   untouched, neither a positive nor a negative
     //   A tree can collapse once its literals are rewritten: a literal
     //   that folds to F leaves (a ∧ b) ∨ F = a ∧ b, a conjunction whose
     //   members join the clause's conjuncts; one that folds to T turns
     //   the tree into T, which drops. So every conjunct is a literal, a
     //   tree, or one of the untouched kinds above.
- 2. f ← ⋃ { positives of clause }                        // squeeze; ⋃{} = 0
+ 2. f ← ⋃ { positives of clause }, one union per value type   // squeeze
+    //   terms of two types never unite: f is one union per type, ⋃{} the
+    //   0 of its type. A pure positive's variables share its type, so every
+    //   component below is single-typed and lies inside its type's f.
     comps ← [(F_k, X_k)]: PARTS (§6) over the POSITIVES alone, negatives
             ignored — F_k the union of part k's terms, X_k = X ∩ FV(F_k),
-            so f = ⋃_k F_k over pairwise disjoint X_k. A positive whose zero
-            form lost its last block variable (x + b = x + c gives b + c = 0)
-            is a part of its own over NO variable: PARTS tolerates it, and
+            so each type's f = ⋃_k F_k over its pairwise disjoint X_k. A
+            positive whose zero form lost its last block variable
+            (x + b = x + c gives b + c = 0) is a part of its own over NO
+            variable: PARTS tolerates it, and
             DISCHARGE over the empty block emits the atom as it is
     //   The push's own incidence pass counts negatives as connections, so a
     //   clause whose positives are linked only through negative material
@@ -1984,12 +2025,13 @@ SQUEEZE(clause, X) → (f, comps, negatives, clause):
 
 SUBSUME_NEGATIVES(f, clause, X, ctx) → (negatives, clause, X):  // finite only
     // O3, term-order subsumption. Only the BA order relates two atoms —
-    //   propositional simplification cannot see it. Tested modulo the
+    //   propositional simplification cannot see it. ⊑ relates two terms of
+    //   one value type, and terms of two types never compare. Tested modulo the
     //   positive part as f′gᵢgⱼ′ = 0, written gᵢ ⊑ gⱼ: under f = 0, f′ = 1
     //   and the test collapses to gᵢ ≤ gⱼ. Dropping costs no precision
     //   (∃_X f′gᵢ ≤ ∃_X f′gⱼ). Finite-only: the quadratic meets are repaid
     //   only where a surviving negative fattens a QUERY — the tier-2 blast,
-    //   a re-wrap in converted form. The atomless per-negative saving is
+    //   or the unit it re-wraps. The atomless per-negative saving is
     //   one memoized DISCHARGE, which does not repay them, so that method
     //   squeezes without subsuming, at a small result-size price; if size
     //   ever binds, the scan can return there behind a low threshold. BDD
@@ -2156,30 +2198,30 @@ DISCHARGE(∃X.atom, ctx):
 Two engines serve a finite type — `bv[n]`, for one — split by
 translatability. The solver is the owning algebra's closed decision (`ASK`).
 A block variable under an arithmetic operator admits no Shannon expansion —
-over `bv[2]`, `f(x) = x + 1` has `x·f(11) ∪ x′·f(00) = x′·01 ≠ f(x)` — so an
+over `bv[2]`, `f(x) = x ⊞ 1` has `x·f(11) ∪ x′·f(00) = x′·01 ≠ f(x)` — so an
 arithmetic subterm containing a block variable is the §1 leaf hazard: no
-BDD-engine move applies, only the solver sees inside it. Order atoms are
-arithmetic — every `≤`/`<` denotes arithmetic comparison today
-(`NORMALIZE_OPERATORS`, §3). The pure remainder —
-(¬)equations over `∪ · ′ +` and constants — is exactly what
-`ELIMINATE_PURE_FINITE_CLAUSE` decides without the solver.
+term-BDD move applies, and only the solver and, for LINEAR content, the
+finite sweep see inside it. Order atoms are arithmetic — every `≤`/`<`
+denotes arithmetic comparison today (`NORMALIZE_OPERATORS`, §3). The pure
+remainder — (¬)equations over `∪ · ′ +` and constants — and the accepted
+LINEAR conjuncts (§1) are what `ELIMINATE_PURE_FINITE_CLAUSE` decides
+without the solver.
 
-Linear arithmetic moves sides. An arithmetic atom whose content is linear —
-sums, constant multiples, comparisons — is expressible in the pure fragment
-through the type's atoms as constants: bit i of `u` is the pure atom
-`aᵢ·u ≠ 0`, and carry/borrow predicates chain them. Two BLACK-BOX methods
-carry the move (internals deferred, §9): `IS_LINEAR_ARITHMETIC(c)`, a
-syntactic guard, and `LINEAR_ARITHMETIC_TO_BA(c)`, defined on guard-positive
-conjuncts, emitting an equivalent ¬/∧/∨ combination of pure (¬)equations over
-the SAME free variables, their sides BDDs over the global order like every
-equation side of phase 4 (§1). An emission is a non-literal, non-unit
-conjunct the push never builds (the negative tree, §1, is the other such
-shape, read by §7's tree rules), so downstream recognises it by shape alone:
-PURE for the split, riding through the squeeze untouched, forcing tier 2 —
-carries couple bits, so an emission IS the k ≥ 2 competition. The price: an
-undecided clause re-wraps in converted form — still pure, decidable by sweep
-once enclosing blocks close it (§4), but the word-level original is gone
-(§9).
+Linear arithmetic moves sides by being read, never rewritten. A LINEAR
+conjunct has an exact bit-level reading: bit i of a sum is the parity of the
+summands' bits i and the carry into i, the carry the majority of the bits
+below, and every other LINEAR operator reduces to sums, shifts and
+comparisons. So the finite sweep reads it natively: `BIT_BLAST` hands each
+LINEAR operator to `LINEAR_ARITHMETIC_TO_BA`, which computes the result's
+bits as Boolean operations on the operands' bits. No helper variable reaches
+the formula and nothing is emitted. Arithmetic stays as written everywhere
+else: the push sees word-level atoms, and a re-wrap or an `ASK` carries the
+original. One guard, `IS_LINEAR_ARITHMETIC(c)`, names the conjuncts the
+finite side takes: it checks the LINEAR shape and estimates the sweep's
+cost, declining what it predicts too wide — a large constant multiplier or
+divisor, a long shift (§9) — which then stays the solver's. No BA-level move
+reads inside a LINEAR conjunct, so it rides through the squeeze untouched and
+forces tier 2, where the sweep reads it.
 
 Functional quantifiers cut the other way: over same-type pure content they are
 BA polynomials (lem:xelim; §1 transparency), hence PURE — the finite side
@@ -2191,8 +2233,10 @@ that returns such a conjunct to the solver.
 ```
 ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
  1. // opaque? = unreadable for BOTH engines: a conjunct with a reference in its
-    // terms, a binder unit whose body is not bv-translatable (a reference, a
-    // foreign type or a functional quantifier inside), or an IMPURE conjunct
+    // terms, a binder unit whose body is not translatable (a reference, a
+    // type that is not finite or not owned by the block's algebra, or a
+    // functional quantifier inside) — the sweep reads every finite type at
+    // its own width, the solver one algebra's —, or an IMPURE conjunct
     // carrying a functional quantifier — a chain reaching this point is a
     // kept or a stuck one (§3), and the solver has no term-level binder.
     // A chain in an equation side was SLID (§1 transparency), every closed
@@ -2203,23 +2247,21 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
     // blocks close it (§4).
     frozen, clause, X ← FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?)
     if X = ∅: return frozen
- 2. // Linear-arithmetic migration (intro above): AFTER the freeze — a variable
-    // reaching a frozen conjunct is gone either way — and BEFORE the split, so
-    // a converted conjunct and the pure conjuncts sharing its variables land
-    // on the finite side together. Constant guard before a linear rewrite
-    // (inv. 8); atom conjuncts only — unit bodies are not rewritten (§4; §9).
-    for each conjunct c of clause:
-        if IS_LINEAR_ARITHMETIC(c): replace c by LINEAR_ARITHMETIC_TO_BA(c)
+ 2. // Linear arithmetic (intro above): AFTER the freeze — a variable
+    // reaching a frozen conjunct is gone either way — and BEFORE the split,
+    // so a LINEAR conjunct and the pure conjuncts sharing its variables land
+    // on the finite side together. Nothing is rewritten.
+    L ← { c ∈ conjuncts of clause : IS_LINEAR_ARITHMETIC(c) }
  3. // The split. PURE = a pure (¬)equation (§1 — functional-quantifier
     // terms count, see above), a negative tree of pure literals (§1), a
-    // conversion emission (step 2), or a binder unit whose body is
-    // recursively pure; everything else — an
-    // order atom, residual arithmetic, a binder unit with arithmetic inside —
-    // is the solver's. Same closure discipline as freezing, aimed at the
+    // conjunct of L, or a binder unit whose body is recursively pure, its
+    // LINEAR atoms accepted by the guard; everything else — an order atom or
+    // arithmetic outside L, a binder unit with such inside — is the
+    // solver's. Same closure discipline as freezing, aimed at the
     // solver instead of a re-wrap: {impure conjuncts} × {variables reaching
     // them} to a fixpoint. The fixpoint makes X_A and X_B disjoint, so
     // ∃X(A ∧ B) ≡ ∃X_A.A ∧ ∃X_B.B.
-    (A, X_A), (B, X_B) ← SPLIT_ARITHMETIC(clause, X)
+    (A, X_A), (B, X_B) ← SPLIT_ARITHMETIC(clause, L, X)
  4. b ← T if B = ∅ else ELIMINATE_PURE_FINITE_CLAUSE(B, X_B, ctx)
     if b = F: return F                                // one side false decides
  5. a ← T if A = ∅ else SOLVE_ARITHMETIC(A, X_A, ctx)
@@ -2259,14 +2301,16 @@ ASK(q, ctx) → sat | unsat | unknown:
     // can normalise to the same query after freezing.
     k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))
     if ctx.solver_memo[k] exists: return ctx.solver_memo[k]
-    r ← the closed decision of the algebra owning ctx.type on k: T ⇒ sat,
-        F ⇒ unsat, undecided or unreadable ⇒ unknown
+    r ← the closed decision on k of the one algebra owning every type in k —
+        its variables' and its atoms' — T ⇒ sat, F ⇒ unsat, undecided,
+        unreadable or no single owner ⇒ unknown
     ctx.solver_memo[k] ← r ; return r
 ```
 
 ### Finite (pure Boolean)
 
-The pure side of the router, the table's finite row.
+The pure side of the router, the table's finite row. It also takes the
+accepted LINEAR conjuncts, which force tier 2 (router intro).
 Everything through one negative is the atomless mathematics — exact in EVERY
 BA — and finiteness is consulted only at tier 2, exactly where atomlessness
 would have been: invariant 1's two sites stay two.
@@ -2291,9 +2335,9 @@ is never flattened.
 ```
 ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
  1. // opaque? = the atomless step-1 condition plus anything arithmetic — MINUS
-    // binder units with recursively pure bodies and MINUS conversion
-    // emissions, both swallowed into the tier-2 query (§4). A no-op when
-    // called from the router, whose split already guarantees purity.
+    // binder units with recursively pure bodies and MINUS LINEAR conjuncts
+    // the guard accepts, both swallowed into the tier-2 query (§4). A no-op
+    // when called from the router, whose split already guarantees it.
     frozen, clause, X ← FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?)
     if X = ∅: return frozen
  2. f, comps, negatives, clause ← SQUEEZE(clause, X)
@@ -2305,17 +2349,17 @@ ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
     if pos = F: return F                  //   per component); implied by the
                                           //   clause, so F here decides even
                                           //   before tier 2
- 4. if clause holds no binder unit, no conversion emission, and at most one
+ 4. if clause holds no binder unit, no LINEAR conjunct, and at most one
         negative conjunct, that one a literal or a FLAT tree:
         // Tiers 0–1 — the shared pos/neg emission, exact here by the tier-1
-        // lemma (intro above). A binder unit or a conversion emission forces
+        // lemma (intro above). A binder unit or a LINEAR conjunct forces
         // tier 2: the clause does not factor around it.
         if negatives = ∅: return SIMPLIFIED_AND_JOIN(frozen, pos)
         neg ← SIMPLIFIED_OR_JOIN(NEGATIVE_CONDITION(g, comps, X, ctx)
                                  : ¬(g = 0) a literal of the one negative)
         if neg = F: return F
         return SIMPLIFIED_AND_JOIN(frozen, pos, neg)
- 4′. if clause holds no binder unit, no conversion emission, and exactly one
+ 4′. if clause holds no binder unit, no LINEAR conjunct, and exactly one
         negative conjunct, a NESTED tree t with literal members L ≠ ∅ and
         non-literal members T′ at its root:
         // The middle tier: the root's literal members are the tree's whole
@@ -2336,7 +2380,7 @@ ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
 FINITE_TIER2(clause, X, ctx) → formula:
     // Tier 2 — two or more negatives in every DNF clause (several negative
     // conjuncts, or a nested tree's non-literal members), a swallowed
-    // binder unit, or a conversion emission. NP-complete even closed, so
+    // binder unit, or a LINEAR conjunct. NP-complete even closed, so
     // the ladder inside the tier is by representation cost (inv. 8): one
     // shared BDD sweep, then the solver (inside DECIDE_FINITE), then
     // surrender — never the 2^k formula expansion. A negative tree blasts
@@ -2378,8 +2422,8 @@ FINITE_QUERY(clause, X, ctx) → formula:
         if r ≠ unknown: return r
         return REWRAP(clause, X)                                   // inv. 3
     // Open: close the free variables Z both ways — detection only, the solver
-    // path's shape. Sound and still pure: every variable in a pure clause's
-    // terms has the block's finite type (inv. 2).
+    // path's shape. Sound and still readable: every variable in a pure or
+    // LINEAR clause's terms has a finite type, read at its width (inv. 2).
     if DECIDE_FINITE(∀Z.q, ctx) = T: return T                   // q valid
     if DECIDE_FINITE(∃Z.q, ctx) = F: return F                   // q unsat
     return REWRAP(clause, X)
@@ -2397,14 +2441,19 @@ coordinatewise-ness whose failure under arithmetic (a carry couples bits)
 drives the router's split. `BIT_BLAST` rides the isomorphism compositionally —
 terms, atoms, connectives, quantifiers — so `q` holds in `bv[n]` iff its blast
 holds as a QBF over `bool`: soundness is inherited from the isomorphism, not
-argued per case.
+argued per case. LINEAR operators (§1) couple positions only through the
+weights the type declares — `aᵢ` of weight `2^(i−1)`, arithmetic unsigned
+mod `2ⁿ`, a cast between two finite types keeping the unsigned value mod
+the target's `2ⁿ` — so their bits are computed exactly by `LINEAR_ARITHMETIC_TO_BA`
+(below), and their soundness rests on that reading.
 
 ```
 BIT_BLAST(φ) → QBF over two-valued variables:
-    // ⟦t⟧ᵢ ≜ "bit i of t", i = 1..n; per bv variable x, n fresh two-valued
-    // variables x⁽ⁱ⁾ ≜ (aᵢ ≤ x). Bits of variables and constants are read
-    // against ONE atom enumeration per type — mixing two enumerations within
-    // a blast misaligns coordinates.
+    // ⟦t⟧ᵢ ≜ "bit i of t", i = 1..n, n the width of type(t); per variable x,
+    // n fresh two-valued variables x⁽ⁱ⁾ ≜ (aᵢ ≤ x), n the width of x's type
+    // — slice i holds bit i of every variable that wide. Bits of variables
+    // and constants are read against ONE atom enumeration per type — mixing
+    // two enumerations within a blast misaligns coordinates.
 
     // Terms — coordinatewise, which is the whole translation:
     ⟦x⟧ᵢ = x⁽ⁱ⁾                      ⟦c⟧ᵢ = bit i of the constant c
@@ -2415,11 +2464,16 @@ BIT_BLAST(φ) → QBF over two-valued variables:
                                      //   and slice i sees only x's bit i; a
                                      //   block ∀_X/∃_X iterates per variable
                                      //   of X
+    // LINEAR operators — not coordinatewise, so the whole vector
+    // ⟦t⟧ = (⟦t⟧₁ … ⟦t⟧ₙ) goes in and comes out:
+    ⟦op(t₁, …)⟧ = LINEAR_ARITHMETIC_TO_BA(op, ⟦t₁⟧, …)
 
     // Atoms — the GENERAL form: a swallowed unit's body is not zero-normalised
     // (SQUEEZE rewrites only the clause it was handed), so l = r
     // may not be assumed to be zero form; f = 0 is the special case ⋀ᵢ ¬⟦f⟧ᵢ.
-    l = r   ↦   ⋀_{i=1..n} ( ⟦l⟧ᵢ ↔ ⟦r⟧ᵢ )
+    l = r   ↦   ⋀_{i=1..n} ( ⟦l⟧ᵢ ↔ ⟦r⟧ᵢ )       // n the width of the atom's type
+    s < t   ↦   LINEAR_ARITHMETIC_TO_BA(<, ⟦s⟧, ⟦t⟧)       // a LINEAR atom
+    s ≤ t   ↦   ¬LINEAR_ARITHMETIC_TO_BA(<, ⟦t⟧, ⟦s⟧)
 
     // Connectives ¬/∧/∨ map unchanged, atoms rewritten in place. There is NO
     // ≠ case: ¬(g = 0) is a formula-level ¬ (inv. 4), and De Morgan alone
@@ -2427,12 +2481,14 @@ BIT_BLAST(φ) → QBF over two-valued variables:
     // expansion appear as n branches of ONE shared BDD, never as n formula
     // copies. Equalities decompose per bit; the negatives' ⋁ᵢ all read the
     // SAME existential bits — that shared coupling IS the k ≥ 2 competition.
-    ∃x.ψ   ↦   ∃x⁽¹⁾ … ∃x⁽ⁿ⁾. BIT_BLAST(ψ)     // ∀x dually; nesting kept.
+    ∃x.ψ   ↦   ∃x⁽¹⁾ … ∃x⁽ⁿ⁾. BIT_BLAST(ψ)     // n x's width; ∀x dually;
+                                     //   nesting kept.
                                      //   Exact with no guard formulas: every
                                      //   bit assignment IS an element of bv[n]
 
-    anything else ↦ FAIL             // an order atom, arithmetic, a reference
-                                     //   here is a routing bug — the
+    anything else ↦ FAIL             // arithmetic or an order atom outside
+                                     //   the guard's LINEAR set, a reference:
+                                     //   here a routing bug — the
                                      //   coordinatewise rules would be
                                      //   SILENTLY WRONG, so never approximate.
                                      //   FAIL aborts the call: it marks the
@@ -2446,18 +2502,48 @@ BIT_BLAST(φ) → QBF over two-valued variables:
 ```
 
 ```
+LINEAR_ARITHMETIC_TO_BA(op, operands) → the result's bits:
+    // The conversion: one LINEAR operator as Boolean operations on its
+    // operands' bit vectors, read through the weights the type declares
+    // (above) — the solver's reading too. Exact, so the sweep stays COMPLETE
+    // on the fragment; no helper variable reaches the formula, and a
+    // constant operand is its bit vector.
+    s ⊞ t:    rᵢ = sᵢ ⊕ tᵢ ⊕ cᵢ,   c₁ = F,  cᵢ₊₁ = maj(sᵢ, tᵢ, cᵢ)
+                                     // cₙ₊₁ dropped: mod 2ⁿ
+    s ⊟ t:    rᵢ = sᵢ ⊕ tᵢ ⊕ bᵢ,   b₁ = F,  bᵢ₊₁ = maj(¬sᵢ, tᵢ, bᵢ)
+    t ≪ k:    rᵢ = tᵢ₋ₖ for i > k, F otherwise          // k ≥ n gives 0
+    t ≫ k:    rᵢ = tᵢ₊ₖ for i ≤ n − k, F otherwise
+    c × t:    ⊞ of t ≪ (j − 1) over the set bits j of c
+                                     // the same vector through c's signed
+                                     //   digits (non-adjacent form), ⊟ for a
+                                     //   negative one: fewer adders
+    t / c, t % c:   the bits of ⌊t / c⌋ and of t − c·⌊t / c⌋ over the
+                    integers — c ≠ 0, the guard declines c = 0, whose
+                    meaning stays the solver's
+                                     // c = 2ᵏ: q = t ≫ k, r = t · (2ᵏ − 1)
+    min(s, t): rᵢ = (s < t) ? sᵢ : tᵢ        max(s, t): rᵢ = (s < t) ? tᵢ : sᵢ
+    (τ) t:    rᵢ = tᵢ for i ≤ m, F otherwise, i = 1..n   // t of width m, τ of
+                                     //   width n: low bits kept, zero-extended
+    s < t:    ⋁ₖ ( ¬sₖ ∧ tₖ ∧ ⋀_{j>k} (sⱼ ↔ tⱼ) )      // one bit, unsigned
+```
+
+```
 DECIDE_FINITE(q, ctx) → T | F | unknown:
-    // q: CLOSED, pure Boolean, every variable of one finite type of width n.
+    // q: CLOSED, pure or LINEAR, every variable of a finite type, read at its
+    // own type's width.
     // BIT_BLAST(q) is a QBF; one BDD sweep decides it: abstract each block's
     // bits (∃ = ∨ of cofactors, ∀ = ∧) innermost-out, as soon as its sub-BDD
     // is built, so intermediates stay small — alternation depth (§4) is just
     // repetition. COMPLETE on this fragment; `unknown` arises only from the
     // node budget and the time limit (§3). The BDD is propositional, NOT
-    // §1's term BDD: the blast is syntactic from q. Indices never mix
-    // (BIT_BLAST), so the matrix is a
+    // §1's term BDD: the blast is syntactic from q. Pure content never mixes
+    // indices (BIT_BLAST), so its matrix is a
     // Boolean combination of n single-index slices — slice-major variable
     // order keeps the equalities' ⋀ᵢ linear; the negatives' ⋁ᵢ is
-    // the honest exponential (inv. 8) behind ctx.qbf_node_max. Past the
+    // the honest exponential (inv. 8) behind ctx.qbf_node_max. LINEAR content
+    // mixes them: a carry or a comparison stays one bit wide in slice-major
+    // order, while a shift by k and a constant multiplier or divisor c widen
+    // the sweep by about 2ᵏ and c — what the guard estimates (§9). Past the
     // budget, ASK: sweep and solver blow up on different instances — a
     // complementary fallback.
     k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))      // ASK's key
@@ -2550,7 +2636,7 @@ inside it.
 | `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of the atom erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | one guarded conversion per conjunct — a rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause, then at most one joint closing over the surviving re-wraps — rewrites, no recursion; each part decided or re-wrapped exactly once |
@@ -2575,17 +2661,20 @@ how long a caller waits.
 
 ## 9. Open items
 
-- **`IS_LINEAR_ARITHMETIC` / `LINEAR_ARITHMETIC_TO_BA` are black boxes.** The
-  router leans only on their contract (router intro). Deferred: the carry
-  encoding (fresh ∃-bound definition variables would put a binder unit into
-  the emission, and their ids, which place them in the global order (§1) and
-  must stay below every enclosing binder's for `[x ← t]`'s capture safety);
-  the operator list defining "linear" and the mod-2ⁿ wrap convention, which
-  must match the solver's; the bit-significance order,
-  which must read against `BIT_BLAST`'s atom enumeration; whether re-wraps
-  and `ASK` fallbacks should use the word-level original instead of the
-  converted form; and whether conversion may reach inside a translatable
-  unit's body (§4).
+- **The guard's cost estimate.** `IS_LINEAR_ARITHMETIC` admits a LINEAR
+  conjunct only when its predicted sweep stays narrow: a carry or a
+  comparison costs one bit of width in slice-major order, a constant
+  multiplier or divisor `c` about `c` (fewer through signed digits), a shift
+  by `k` about `2ᵏ`, and two constraints aligning the same words differently
+  multiply. The estimate's form and its threshold are left to the
+  linear-arithmetic benchmark; a declined conjunct stays the solver's, which
+  sees the original.
+- **Word-level arithmetic moves are not specified.** The push reads
+  arithmetic only as whole atoms. An odd coefficient is invertible mod `2ⁿ`,
+  so `a × x ⊞ t = s` pins `x = a⁻¹ × (s ⊟ t)`, and a single occurrence of `x`
+  under one operator has a word-level condition for a solution; both would
+  eliminate a block variable before any bit is read. The shape is layered —
+  word-level moves first, the sweep last.
 - **`SIGN_CENSUS` is not cached.** Its result is a pure function of
   `(node, X ∩ FV)` and could be cached per node the way `atoms_memo` is
   (§1) if profiling shows it hot; it aborts the moment 2a and 2b are both
