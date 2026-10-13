@@ -72,6 +72,10 @@ std::string included(const std::string& a, const std::string& b,
 /// `(s[t-d] | ... | s[t])`.
 std::string window(instance_writer& w, stream_id s, unsigned d);
 
+/// `part(1) sep ... sep part(k)`, e.g. with `sep` " && " or " + ".
+std::string join(unsigned k, const std::string& sep,
+	const std::function<std::string(unsigned)>& part);
+
 class program {
 public:
 	explicit program(unsigned width);

@@ -28,6 +28,7 @@
 
 #include "common/program.h"
 #include "families.h"
+#include "support.h"
 
 #include <algorithm>
 #include <functional>
@@ -59,6 +60,7 @@ struct point {
 	reservoir r;
 	unsigned T;
 	std::string knobs;
+	unsigned least;        // the least width
 };
 
 // What a controlled tank with release limit `limit` releases when it receives
@@ -79,13 +81,6 @@ reservoir chain(unsigned k, unsigned m, unsigned room, unsigned upstream) {
 			: j < m && j > upstream ? 0 : 1));
 	}
 	return r;
-}
-
-unsigned min_width(const reservoir& r) {
-	const unsigned sum = std::ranges::max(r.cap) + std::ranges::max(r.O) + W;
-	unsigned n = 1;
-	while ((1ull << n) <= sum) ++n;
-	return n;
 }
 
 std::vector<point> points(const grid& g) {
@@ -114,8 +109,11 @@ std::vector<point> points(const grid& g) {
 						knobs += ";capm=" + std::to_string(start + room);
 					if (rd == reading::V) knobs += c == controller::pass
 						? ";ctl=K" : ";ctl=K'";
-					if (g.wants(rd)) out.push_back({ rd, c,
-						chain(k, m, room, upstream), T, knobs });
+					if (!g.wants(rd)) return;
+					reservoir r = chain(k, m, room, upstream);
+					const unsigned least = least_width(std::ranges::max(r.cap)
+						+ std::ranges::max(r.O) + W);
+					out.push_back({ rd, c, std::move(r), T, knobs, least });
 				};
 				// Without a weak tank there is no threshold to sit on.
 				const unsigned rs = m == 0 ? 0 : gain - upstream;
@@ -155,33 +153,12 @@ char closed_form(const point& p) {
 	return 'T';
 }
 
-// Level vectors as mixed-radix numbers, digit j in [0, Cap_j].
-class levels {
-public:
-	explicit levels(const reservoir& r) : cap(r.cap) {
-		for (unsigned c : cap) size *= c + 1;
-	}
-	bool fits(const std::vector<unsigned>& x) const {
-		for (size_t j = 0; j < x.size(); ++j) if (x[j] > cap[j]) return false;
-		return true;
-	}
-	size_t index(const std::vector<unsigned>& x) const {
-		size_t i = 0;
-		for (size_t j = x.size(); j-- > 0;) i = i * (cap[j] + 1) + x[j];
-		return i;
-	}
-	std::vector<unsigned> at(size_t i) const {
-		std::vector<unsigned> x(cap.size());
-		for (size_t j = 0; j < cap.size(); ++j) {
-			x[j] = static_cast<unsigned>(i % (cap[j] + 1));
-			i /= cap[j] + 1;
-		}
-		return x;
-	}
-	size_t size = 1;
-private:
-	const std::vector<unsigned> cap;
-};
+// Level vectors, digit j in [0, Cap_j].
+mixed_radix levels(const reservoir& r) {
+	std::vector<unsigned> sizes;
+	for (unsigned c : r.cap) sizes.push_back(c + 1);
+	return mixed_radix(std::move(sizes));
+}
 
 // Calls `next` on each level vector one step of free releases reaches from
 // `x` with the inflow `in`, until it returns true; says whether it did.
@@ -206,13 +183,13 @@ bool some_step(const reservoir& r, const std::vector<unsigned>& x, unsigned in,
 }
 
 bool reference_r(const reservoir& r, unsigned T) {
-	const levels L(r);
+	const mixed_radix L = levels(r);
 	if (!L.fits(r.a)) return false;
 	// wins[s]: from the levels s at the current step the releases can keep
 	// every level in range up to T, whatever the inflow.
-	std::vector<char> wins(L.size, 1), before(L.size);
+	std::vector<char> wins(L.count(), 1), before(L.count());
 	for (unsigned t = T; t > 0; --t) {
-		for (size_t s = 0; s < L.size; ++s) {
+		for (size_t s = 0; s < L.count(); ++s) {
 			const std::vector<unsigned> x = L.at(s);
 			bool every = true;
 			for (unsigned in = 0; in <= W && every; ++in)
@@ -227,14 +204,14 @@ bool reference_r(const reservoir& r, unsigned T) {
 }
 
 bool reference_s(const reservoir& r, unsigned T) {
-	const levels L(r);
+	const mixed_radix L = levels(r);
 	if (!L.fits(r.a)) return false;
-	std::vector<char> reached(L.size, 0), next(L.size);
+	std::vector<char> reached(L.count(), 0), next(L.count());
 	reached[L.index(r.a)] = 1;
 	for (unsigned t = 1; t <= T; ++t) {
 		std::ranges::fill(next, 0);
 		bool any = false;
-		for (size_t s = 0; s < L.size; ++s)
+		for (size_t s = 0; s < L.count(); ++s)
 			if (reached[s]) some_step(r, L.at(s), W,
 				[&](const std::vector<unsigned>& y) {
 					next[L.index(y)] = 1;
@@ -248,7 +225,7 @@ bool reference_s(const reservoir& r, unsigned T) {
 }
 
 bool reference_v(const reservoir& r, controller c, unsigned T) {
-	const levels L(r);
+	const mixed_radix L = levels(r);
 	if (!L.fits(r.a)) return false;
 	const size_t k = r.O.size();
 	std::vector<unsigned> o(k);
@@ -263,12 +240,12 @@ bool reference_v(const reservoir& r, controller c, unsigned T) {
 	};
 	// Step 0 has releases but no flow yet.
 	for (unsigned in = 0; in <= W; ++in) if (!releases(in)) return false;
-	std::vector<char> reached(L.size, 0), next(L.size);
+	std::vector<char> reached(L.count(), 0), next(L.count());
 	reached[L.index(r.a)] = 1;
 	std::vector<unsigned> y(k);
 	for (unsigned t = 1; t <= T; ++t) {
 		std::ranges::fill(next, 0);
-		for (size_t s = 0; s < L.size; ++s) {
+		for (size_t s = 0; s < L.count(); ++s) {
 			if (!reached[s]) continue;
 			const std::vector<unsigned> x = L.at(s);
 			for (unsigned in = 0; in <= W; ++in) {
@@ -295,20 +272,8 @@ char reference(const point& p) {
 	return holds ? 'T' : 'F';
 }
 
-// `body(j)` for every tank j, each in parentheses, joined by `&&`.
-std::string every_tank(unsigned k,
-	const std::function<std::string(unsigned)>& body)
-{
-	std::string out;
-	for (unsigned j = 1; j <= k; ++j) {
-		if (!out.empty()) out += " && ";
-		out += "(" + body(j) + ")";
-	}
-	return out;
-}
-
-std::string unrolled(const point& p, unsigned n) {
-	const reservoir& r = p.r;
+program build(const point& p, unsigned n) {
+	const reservoir r = p.r;
 	const unsigned k = static_cast<unsigned>(r.O.size());
 	program prog(n);
 	const stream_id in = prog.input("in");
@@ -321,58 +286,44 @@ std::string unrolled(const point& p, unsigned n) {
 		return j == 1 ? "min(" + w.at(in, 0) + ", " + w.constant(W) + ")"
 			: w.at(o[j - 2], 0);
 	};
-	const rule_body init = [=, &r](instance_writer& w) {
-		return every_tank(k, [&](unsigned j) {
-			return w.at(x[j - 1], 0) + " = " + w.constant(r.a[j - 1]); });
+	const rule_body init = [=](instance_writer& w) {
+		return join(k, " && ", [&](unsigned j) {
+			return "(" + w.at(x[j - 1], 0) + " = "
+				+ w.constant(r.a[j - 1]) + ")"; });
 	};
 	const rule_body flow = [=](instance_writer& w) {
-		return every_tank(k, [&](unsigned j) {
-			return w.at(x[j - 1], 0) + " + " + w.at(o[j - 1], 0) + " = "
-				+ w.at(x[j - 1], 1) + " + " + received(w, j); });
+		return join(k, " && ", [&](unsigned j) {
+			return "(" + w.at(x[j - 1], 0) + " + " + w.at(o[j - 1], 0)
+				+ " = " + w.at(x[j - 1], 1) + " + " + received(w, j) + ")"; });
 	};
 	prog.at_step(0, init);
 	prog.always(1, flow);
-	prog.always(0, [=, &r](instance_writer& w) {
-		return every_tank(k, [&](unsigned j) {
-			return w.at(o[j - 1], 0) + " <= " + w.constant(r.O[j - 1])
+	prog.always(0, [=](instance_writer& w) {
+		return join(k, " && ", [&](unsigned j) {
+			return "(" + w.at(o[j - 1], 0) + " <= " + w.constant(r.O[j - 1])
 				+ " && " + w.at(x[j - 1], 0) + " <= "
-				+ w.constant(r.cap[j - 1]); });
+				+ w.constant(r.cap[j - 1]) + ")"; });
 	});
 	prog.always(0, [=](instance_writer& w) {
 		return w.at(in, 0) + " = " + w.constant(W); }, part_of::scenario);
 	prog.at_step(0, init, part_of::controller);
 	prog.always(1, flow, part_of::controller);
-	prog.always(0, [=, &r, c = p.c](instance_writer& w) {
-		return every_tank(k, [&](unsigned j) {
+	prog.always(0, [=, c = p.c](instance_writer& w) {
+		return join(k, " && ", [&](unsigned j) {
 			const std::string passed = "min(" + received(w, j) + ", "
 				+ w.constant(r.O[j - 1]) + ")";
-			return w.at(o[j - 1], 0) + " = " + (c == controller::pass
+			return "(" + w.at(o[j - 1], 0) + " = " + (c == controller::pass
 				? passed : "max(" + passed + ", " + w.constant(1) + ") - "
-					+ w.constant(1));
+					+ w.constant(1)) + ")";
 		});
 	}, part_of::controller);
-	return prog.formula(p.T, p.rd);
+	return prog;
 }
 
 } // namespace
 
 std::vector<instance> family_a2(const grid& g) {
-	std::vector<instance> out;
-	size_t skipped = 0;
-	for (const point& p : points(g)) {
-		const unsigned least = min_width(p.r);
-		const char expected = closed_form(p);
-		std::vector<unsigned> widths{ least };
-		if (least < 8) widths.push_back(8);
-		for (unsigned n : g.values("width", widths, widths)) {
-			if (n < least) { ++skipped; continue; }
-			out.push_back({ p.rd, p.knobs, n, p.T, expected,
-				unrolled(p, n) });
-		}
-	}
-	if (skipped) std::cerr << "# family A2: skipped " << skipped
-		<< " points below their minimum width\n";
-	return out;
+	return at_widths(g, "A2", points(g), closed_form, build);
 }
 
 std::vector<validation> validate_a2(const grid& g) {

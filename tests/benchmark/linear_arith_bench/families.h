@@ -1,10 +1,11 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// What a family hands the harness: closed formulas, each with the answer of
-// the family's closed form, and for --validate the closed form's answer beside
-// its reference model's, a brute force over plain integers that follows the
-// same unrolling. A family reads its knob values from the grid, which holds
-// what the command line gave and otherwise the tier's defaults.
+// What a family hands the harness: closed formulas, each with its expected
+// answer, and for --validate its closed form's answer beside its reference
+// model's, a brute force over plain integers that follows the same unrolling.
+// The expected answer is the closed form's where the family has an exact one,
+// else the reference model's. A family reads its knob values from the grid,
+// which holds what the command line gave and otherwise the tier's defaults.
 
 #ifndef __IDNI__TAU__LINEAR_ARITH_BENCH__FAMILIES_H__
 #define __IDNI__TAU__LINEAR_ARITH_BENCH__FAMILIES_H__
@@ -30,12 +31,16 @@ struct instance {
 };
 
 /// One point of the grid as --validate sees it; the width plays no part.
+/// `claim` is the closed form's answer, `?` where it decides nothing. A
+/// `shape` claim is an expected tendency, not a closed form: where it differs
+/// from the reference model that is reported, not failed.
 struct validation {
 	bench::reading reading;
 	std::string knobs;
 	unsigned steps;
-	char closed_form;
+	char claim;
 	char reference;
+	bool shape = false;
 };
 
 struct grid {
@@ -57,10 +62,29 @@ struct grid {
 	}
 };
 
+/// Family A1, thermostat; knobs `k` (rooms) and `edge` (the threshold the
+/// R and S points sit at).
+std::vector<instance> family_a1(const grid& g);
+std::vector<validation> validate_a1(const grid& g);
+
 /// Family A2, reservoir chain; knobs `k` (tanks) and `m` (the weak tank,
 /// 0 for none).
 std::vector<instance> family_a2(const grid& g);
 std::vector<validation> validate_a2(const grid& g);
+
+/// Family A3, pursuit; knobs `k` (coordinates) and `metric` (0 the maximum
+/// distance per coordinate, 1 the L1 distance for k = 2).
+std::vector<instance> family_a3(const grid& g);
+std::vector<validation> validate_a3(const grid& g);
+
+/// Family B1, deadline scheduler; knobs `k` (clients), `d` (deadline) and
+/// `R` (the request clamp).
+std::vector<instance> family_b1(const grid& g);
+std::vector<validation> validate_b1(const grid& g);
+
+/// Family B2, inventory with lead time; knob `L` (the lead time).
+std::vector<instance> family_b2(const grid& g);
+std::vector<validation> validate_b2(const grid& g);
 
 } // namespace la_bench
 

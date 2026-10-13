@@ -88,6 +88,17 @@ std::string window(instance_writer& w, stream_id s, unsigned d) {
 	return u + ")";
 }
 
+std::string join(unsigned k, const std::string& sep,
+	const std::function<std::string(unsigned)>& part)
+{
+	std::string out;
+	for (unsigned i = 1; i <= k; ++i) {
+		if (i > 1) out += sep;
+		out += part(i);
+	}
+	return out;
+}
+
 program::program(unsigned width) : type(":bv[" + std::to_string(width) + "]") {
 	if (width == 0) throw std::invalid_argument("bv width must be at least 1");
 }
