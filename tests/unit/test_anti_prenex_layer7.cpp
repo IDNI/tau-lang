@@ -1,8 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// THE WHOLE PIPELINE with §7's BITVECTOR ROUTER in it. Spec: anti_prenex.md
-// §7 (ELIMINATE_BITVECTOR_CLAUSE with SPLIT_ARITHMETIC and SOLVE_ARITHMETIC;
-// ELIMINATE_FINITE_CLAUSE through its tiers; DECIDE_FINITE with its node
+// THE WHOLE PIPELINE with §7's FINITE ROUTER in it. Spec: anti_prenex.md
+// §7 (ELIMINATE_FINITE_CLAUSE with SPLIT_ARITHMETIC and SOLVE_ARITHMETIC;
+// ELIMINATE_PURE_FINITE_CLAUSE through its tiers; DECIDE_FINITE with its node
 // budget; ASK), §6 (the push steps that reach the leaf), §5
 // (the components and the ∀ run's dualisation), §3 (the phases around the
 // push), §1 (`qbf_node_max`, `taint_count`), invariant 3.
@@ -26,8 +26,8 @@
 // Each case's comment names the steps its input takes, per the spec.
 //
 // A case naming F<n> shares its input with that case of
-// tests/unit/test_anti_prenex_finite.cpp, V<n> with
-// tests/unit/test_anti_prenex_bitvector.cpp, and R<n> with
+// tests/unit/test_anti_prenex_pure_finite.cpp, V<n> with
+// tests/unit/test_anti_prenex_finite.cpp, and R<n> with
 // tests/unit/test_anti_prenex_regression.cpp.
 //
 // Parsing note: a parsed quantifier's body runs to the RIGHT END and

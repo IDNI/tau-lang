@@ -27,7 +27,7 @@
 //  the shapes that depend on it. Each carries `resolved_from_layer(N)`
 //  against the `built_layer` constant below, so an assertion switches on with
 //  the machinery it needs: 4 the block driver, 5 the cheap push steps, 7 the
-//  bitvector method.
+//  finite router.
 //
 // Parsing note: a parsed quantifier's body runs to the RIGHT END and
 // juxtaposition is conjunction, so every input keeps its parentheses.

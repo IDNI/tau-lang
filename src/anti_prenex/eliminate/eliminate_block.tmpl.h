@@ -10,8 +10,8 @@
  * the pre-steps, `try_witness` in its COF mode (witness/witness.h) for the
  * witness pass, `rewrap` (prims.h) for the key and for every graceful exit,
  * `memoised` (ctx.h) for the table, and the three methods,
- * `eliminate_atomless_clause` (atomless.h), `eliminate_bitvector_clause`
- * (bitvector.h) and `eliminate_omcat_clause` (omcat.h).
+ * `eliminate_atomless_clause` (atomless.h), `eliminate_finite_clause`
+ * (finite.h) and `eliminate_omcat_clause` (omcat.h).
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ELIMINATE_BLOCK_TMPL_H__
@@ -111,7 +111,7 @@ tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c) {
 		indep.push_back(eliminate_atomless_clause<node>(dep, Xd, c));
 		break;
 	case method_kind::finite:
-		indep.push_back(eliminate_bitvector_clause<node>(dep, Xd, c));
+		indep.push_back(eliminate_finite_clause<node>(dep, Xd, c));
 		break;
 	case method_kind::omcat:
 		indep.push_back(eliminate_omcat_clause<node>(dep, Xd, c));

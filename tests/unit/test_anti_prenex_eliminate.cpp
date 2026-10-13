@@ -266,7 +266,7 @@ TEST_CASE("E3: the strip scopes out what no longer holds a block variable") {
 // --- the dispatch --------------------------------------------------------------------
 
 #ifdef TAU_PACK_HAS_BA_BV
-TEST_CASE("E4: the bitvector router freezes a reference's component whole") {
+TEST_CASE("E4: the finite router freezes a reference's component whole") {
 	// `q(x)` is opaque to both of the router's engines, and `x·a = 0`
 	// shares `x` with it: the component `{x·a = 0, q(x)}` comes back
 	// re-wrapped exactly (invariant 3), and the strip leaves `z·b = 0`

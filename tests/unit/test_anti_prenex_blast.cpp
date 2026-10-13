@@ -2,7 +2,7 @@
 
 // Unit tests for src/anti_prenex/eliminate/ask.h and blast.h: §7 ASK, and §7
 // DECIDE_FINITE with BIT_BLAST fused into its BDD sweep. Spec: anti_prenex.md
-// §7 ("Bitvector — the router" for ASK, "Finite (pure Boolean)" for the blast
+// §7 ("Finite — the router" for ASK, "Finite (pure Boolean)" for the blast
 // and the sweep), §1 (`qbf_node_max`, `solver_memo`, `qbf_memo`, cache scope).
 //
 // Every query is CLOSED and PARSED with `get_nso_rr`, so inference types its

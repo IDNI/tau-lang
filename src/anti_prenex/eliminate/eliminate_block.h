@@ -28,13 +28,13 @@
 #include "../normalisers/joins.h"
 #include "../witness/witness.h"
 #include "atomless.h"
-#include "bitvector.h"
+#include "finite.h"
 #include "omcat.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
 /// §7 the method a type's row names: `atomless`
-/// (`ELIMINATE_ATOMLESS_CLAUSE`), `finite` (`ELIMINATE_BITVECTOR_CLAUSE`,
+/// (`ELIMINATE_ATOMLESS_CLAUSE`), `finite` (`ELIMINATE_FINITE_CLAUSE`,
 /// the router), `omcat` (`ELIMINATE_OMCAT_CLAUSE`), and `none` for the
 /// table's `⊥`, which re-wraps.
 enum class method_kind { none, atomless, finite, omcat };

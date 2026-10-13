@@ -88,7 +88,7 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
     — never f ≠ g, and no mirrored/negated order operator (≰ ≮ ≥ > ≱ ≯)
     — equations stay as written (invariant 4); order atoms are never rewritten
       into equations — never split by the push, they ride whole into clauses —
-      consumed only by ELIMINATE_BITVECTOR_CLAUSE's solver path
+      consumed only by ELIMINATE_FINITE_CLAUSE's solver path
     PURE (¬)equation: both terms built from variables, constants, the BA
       operations ∪ · ′ + and functional quantifiers alone — no reference, no
       arithmetic, no foreign-typed subterm. The literal shape §7's engines
@@ -323,8 +323,8 @@ the same cold or warm, with or without them.
 4. **Negation is at formula level** from phase 3 onward — `¬(f = 0)`, never
    `f ≠ 0`, and no fused negated order operator. Equations are *not*
    zero-normalised; `SQUEEZE` — shared by `ELIMINATE_ATOMLESS_CLAUSE` and
-   `ELIMINATE_FINITE_CLAUSE` (§7, shared helpers) — is the only place that
-   rewrites one.
+   `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
+   that rewrites one.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
@@ -1898,7 +1898,7 @@ of type is one row plus one method obeying the contract:
 | `τ` | `METHOD(τ)` | `EX_DISTRIBUTES_OVER_NEGATIVES(τ)` |
 |---|---|---|
 | atomless | `ELIMINATE_ATOMLESS_CLAUSE` | **true** — `cor:Multivariate-BFs-over` |
-| finite | `ELIMINATE_BITVECTOR_CLAUSE` — a router: pure Boolean — linear arithmetic converts in — ↦ `ELIMINATE_FINITE_CLAUSE`, residual arithmetic ↦ solver | **false** — `bv[1]`: `∃x(x≠0 ∧ x′≠0)` is F |
+| finite | `ELIMINATE_FINITE_CLAUSE` — a router: pure Boolean — linear arithmetic converts in — ↦ `ELIMINATE_PURE_FINITE_CLAUSE`, residual arithmetic ↦ solver | **false** — `bv[1]`: `∃x(x≠0 ∧ x′≠0)` is F |
 | non-ABA ω-categorical | `ELIMINATE_OMCAT_CLAUSE` — the owning theory's elimination, one variable at a time | **false** — a variable denotes a point, no BA law applies |
 | anything else | `⊥` → re-wrap | **false** — fail closed |
 
@@ -2151,7 +2151,7 @@ DISCHARGE(∃X.atom, ctx):
     //   from below — one linear traversal.
 ```
 
-### Bitvector — the router
+### Finite — the router
 
 Two engines serve a finite type — `bv[n]`, for one — split by
 translatability. The solver is the owning algebra's closed decision (`ASK`).
@@ -2162,7 +2162,7 @@ BDD-engine move applies, only the solver sees inside it. Order atoms are
 arithmetic — every `≤`/`<` denotes arithmetic comparison today
 (`NORMALIZE_OPERATORS`, §3). The pure remainder —
 (¬)equations over `∪ · ′ +` and constants — is exactly what
-`ELIMINATE_FINITE_CLAUSE` decides without the solver.
+`ELIMINATE_PURE_FINITE_CLAUSE` decides without the solver.
 
 Linear arithmetic moves sides. An arithmetic atom whose content is linear —
 sums, constant multiples, comparisons — is expressible in the pure fragment
@@ -2189,7 +2189,7 @@ conjunct carrying one is unreadable for both engines and freezes (step 1). For
 that returns such a conjunct to the solver.
 
 ```
-ELIMINATE_BITVECTOR_CLAUSE(clause, X, ctx):
+ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
  1. // opaque? = unreadable for BOTH engines: a conjunct with a reference in its
     // terms, a binder unit whose body is not bv-translatable (a reference, a
     // foreign type or a functional quantifier inside), or an IMPURE conjunct
@@ -2220,7 +2220,7 @@ ELIMINATE_BITVECTOR_CLAUSE(clause, X, ctx):
     // them} to a fixpoint. The fixpoint makes X_A and X_B disjoint, so
     // ∃X(A ∧ B) ≡ ∃X_A.A ∧ ∃X_B.B.
     (A, X_A), (B, X_B) ← SPLIT_ARITHMETIC(clause, X)
- 4. b ← T if B = ∅ else ELIMINATE_FINITE_CLAUSE(B, X_B, ctx)
+ 4. b ← T if B = ∅ else ELIMINATE_PURE_FINITE_CLAUSE(B, X_B, ctx)
     if b = F: return F                                // one side false decides
  5. a ← T if A = ∅ else SOLVE_ARITHMETIC(A, X_A, ctx)
  6. // ∀Z distributes over ∧, so the per-side closings lose no VALIDITY; joint
@@ -2289,7 +2289,7 @@ could never turn tier-2 material into tier-1 material, which is why a tree
 is never flattened.
 
 ```
-ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
+ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
  1. // opaque? = the atomless step-1 condition plus anything arithmetic — MINUS
     // binder units with recursively pure bodies and MINUS conversion
     // emissions, both swallowed into the tier-2 query (§4). A no-op when
@@ -2550,9 +2550,9 @@ inside it.
 | `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of the atom erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_BITVECTOR_CLAUSE` (router) | one guarded conversion per conjunct — a rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | one guarded conversion per conjunct — a rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
-| swallowed binder units (`ELIMINATE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
+| swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause, then at most one joint closing over the surviving re-wraps — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
 | `PROCESS_ALL_BLOCKS` | one post-order pass over a finite tree; each run is eliminated once |
