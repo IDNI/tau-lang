@@ -44,7 +44,7 @@
 //
 // Parametric: q free in S and V, over every value of bv[N], as q bounds no
 // sum; the closed form in `most` and `live`, which unit weights also take,
-// whereas their 2q could wrap.
+// whereas their 2q could wrap. The variant's condition is the same.
 //
 // Variant `acc`: approvals accumulate over the blocks and execution is
 // final. The outputs accA and accB hold the approvals so far, the rules and
@@ -239,10 +239,10 @@ std::vector<point> points(const grid& g) {
 			}
 		}
 	}
-	// The accumulating variant has the base family's closed points, after
-	// them, so a base instance keeps its index.
+	// The accumulating variant has the base family's points, open or closed,
+	// after them, so a base instance keeps its index.
 	const size_t base = out.size();
-	if (std::ranges::count(accs, 1u) && !g.parametric) {
+	if (std::ranges::count(accs, 1u)) {
 		out.reserve(2 * base);
 		for (size_t i = 0; i < base; ++i) {
 			point p = out[i];

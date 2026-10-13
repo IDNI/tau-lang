@@ -5,21 +5,31 @@
 #include "program.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <stdexcept>
+#include <string_view>
 
 namespace bench {
 
 namespace {
 
+constexpr std::array<std::string_view, 5> prefix_operators {
+	"A", "E", "G", "always", "sometimes" };
+
 // The parser's multi-letter variable names: no `T` or `F` up front, since
-// those are the formula constants.
+// those are the formula constants. A prefix operator takes its operand with
+// optional whitespace, so a name opening with one and a letter reads as it.
 void check_name(const std::string& name) {
 	const bool ok = !name.empty()
 		&& std::isalpha(static_cast<unsigned char>(name[0]))
 		&& name[0] != 'T' && name[0] != 'F'
 		&& std::all_of(name.begin() + 1, name.end(), [](unsigned char c) {
-			return std::isalnum(c) != 0; });
+			return std::isalnum(c) != 0; })
+		&& std::ranges::none_of(prefix_operators, [&](std::string_view op) {
+			return name.size() > op.size() && name.starts_with(op)
+				&& std::isalpha(static_cast<unsigned char>(name[op.size()]));
+		});
 	if (!ok) throw std::invalid_argument(
 		"not a stream or binder name: '" + name + "'");
 }
