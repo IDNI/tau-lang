@@ -27,9 +27,9 @@ endforeach()
 # Only engine.cpp includes the tau library; the rest rebuilds in seconds.
 add_executable(bv_no_arith_bench
 	main.cpp
-	program.cpp
-	runner.cpp
-	engine.cpp
+	../common/program.cpp
+	../common/runner.cpp
+	../common/engine.cpp
 	family_7.cpp
 	family_8.cpp
 	family_1.cpp
@@ -38,6 +38,6 @@ add_executable(bv_no_arith_bench
 	family_4b.cpp
 )
 target_setup(bv_no_arith_bench)
-target_include_directories(bv_no_arith_bench PRIVATE "${TAU_ROOT}/tests")
+target_include_directories(bv_no_arith_bench PRIVATE "${TAU_ROOT}/tests/benchmark")
 target_link_libraries(bv_no_arith_bench ${TAU_STATIC_LIB_NAME})
 add_dependencies(bv_no_arith_bench tau_header)

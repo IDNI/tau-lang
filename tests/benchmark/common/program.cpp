@@ -8,7 +8,7 @@
 #include <cctype>
 #include <stdexcept>
 
-namespace bv_bench {
+namespace bench {
 
 namespace {
 
@@ -113,15 +113,15 @@ stream_id program::parameter(const std::string& name) {
 	return add(name, role::parameter);
 }
 
-void program::always(unsigned lookback, rule_body body) {
-	parts.push_back({ lookback, std::move(body), std::nullopt });
+void program::always(unsigned lookback, rule_body body, part_of where) {
+	parts.push_back({ lookback, std::move(body), std::nullopt, where });
 }
 
-void program::at_step(unsigned step, rule_body body) {
-	parts.push_back({ 0, std::move(body), step });
+void program::at_step(unsigned step, rule_body body, part_of where) {
+	parts.push_back({ 0, std::move(body), step, where });
 }
 
-std::string program::formula(unsigned T) const {
+std::string program::formula(unsigned T, reading rd) const {
 	for (const part& r : parts)
 		if (r.step && *r.step > T) throw std::invalid_argument(
 			"a constraint at step " + std::to_string(*r.step)
@@ -129,30 +129,48 @@ std::string program::formula(unsigned T) const {
 	std::vector<std::vector<char>> used(streams.size(),
 		std::vector<char>(T + 1, 0));
 	std::unordered_map<std::string, unsigned> binders;
-	std::string matrix;
-	for (unsigned t = 0; t <= T; ++t)
-		for (const part& r : parts) {
-			if (r.step ? *r.step != t : r.lookback > t) continue;
-			instance_writer w(*this, t, used, binders);
-			const std::string instance = r.body(w);
-			if (!r.step && w.deepest != r.lookback) throw std::logic_error(
-				"a part declared with lookback "
-				+ std::to_string(r.lookback) + " reads back to t-"
-				+ std::to_string(w.deepest));
-			if (!matrix.empty()) matrix += " && ";
-			matrix += '(';
-			matrix += instance;
-			matrix += ')';
-		}
+	auto conjunction = [&](part_of where) {
+		std::string matrix;
+		for (unsigned t = 0; t <= T; ++t)
+			for (const part& r : parts) {
+				if (r.where != where
+					|| (r.step ? *r.step != t : r.lookback > t)) continue;
+				instance_writer w(*this, t, used, binders);
+				const std::string instance = r.body(w);
+				if (!r.step && w.deepest != r.lookback)
+					throw std::logic_error(
+						"a part declared with lookback "
+						+ std::to_string(r.lookback) + " reads back to t-"
+						+ std::to_string(w.deepest));
+				if (!matrix.empty()) matrix += " && ";
+				matrix += '(';
+				matrix += instance;
+				matrix += ')';
+			}
+		return matrix;
+	};
+	std::string matrix = conjunction(part_of::spec);
 	if (matrix.empty()) throw std::invalid_argument(
 		"no part has an instance up to step " + std::to_string(T));
+	if (rd == reading::S)
+		if (const std::string s = conjunction(part_of::scenario); !s.empty())
+			matrix += " && " + s;
+	if (rd == reading::V)
+		if (const std::string k = conjunction(part_of::controller); !k.empty())
+			matrix = "(" + k + ") -> (" + matrix + ")";
 
 	std::string prefix;
-	auto block = [&](const char* quantifier, role r, unsigned u) {
+	auto quantifier = [rd](role r) {
+		if (rd == reading::S) return "ex";
+		if (rd == reading::V) return "all";
+		return r == role::output ? "ex" : "all";
+	};
+	auto block = [&](role r, unsigned u) {
+		const char* q = quantifier(r);
 		bool first = true;
 		for (stream_id s = 0; s < streams.size(); ++s) {
 			if (streams[s].r != r || !used[s][u]) continue;
-			prefix += first ? quantifier : ",";
+			prefix += first ? q : ",";
 			prefix += ' ';
 			prefix += streams[s].name;
 			if (r != role::parameter) {
@@ -163,12 +181,12 @@ std::string program::formula(unsigned T) const {
 		}
 		if (!first) prefix += ' ';
 	};
-	block("all", role::parameter, 0);
+	block(role::parameter, 0);
 	for (unsigned u = 0; u <= T; ++u) {
-		block("all", role::input, u);
-		block("ex", role::output, u);
+		block(role::input, u);
+		block(role::output, u);
 	}
 	return prefix + "(" + matrix + ").";
 }
 
-} // namespace bv_bench
+} // namespace bench

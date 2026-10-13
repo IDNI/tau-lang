@@ -6,12 +6,12 @@
 // and both throw when the text does not parse. The parse runs uncapped, the
 // question under the child's memory cap. `ms` times the question only.
 
-#ifndef __IDNI__TAU__BV_NO_ARITH_BENCH__ENGINE_H__
-#define __IDNI__TAU__BV_NO_ARITH_BENCH__ENGINE_H__
+#ifndef __IDNI__TAU__BENCHMARK__COMMON__ENGINE_H__
+#define __IDNI__TAU__BENCHMARK__COMMON__ENGINE_H__
 
 #include "runner.h"
 
-namespace bv_bench {
+namespace bench {
 
 /// `anti_prenexing::anti_prenex`: `T`, `F`, or `open` with the binders left.
 verdict engine_verdict(const std::string& formula);
@@ -20,6 +20,6 @@ verdict engine_verdict(const std::string& formula);
 /// `unknown`, or `untranslated` when the solver cannot read it.
 verdict oracle_verdict(const std::string& formula);
 
-} // namespace bv_bench
+} // namespace bench
 
-#endif // __IDNI__TAU__BV_NO_ARITH_BENCH__ENGINE_H__
+#endif // __IDNI__TAU__BENCHMARK__COMMON__ENGINE_H__

@@ -6,15 +6,15 @@
 // (cap_memory). The child's stdout goes to stderr, keeping stdout for the
 // CSV; its verdict comes back through a pipe.
 
-#ifndef __IDNI__TAU__BV_NO_ARITH_BENCH__RUNNER_H__
-#define __IDNI__TAU__BV_NO_ARITH_BENCH__RUNNER_H__
+#ifndef __IDNI__TAU__BENCHMARK__COMMON__RUNNER_H__
+#define __IDNI__TAU__BENCHMARK__COMMON__RUNNER_H__
 
 #include <chrono>
 #include <cstddef>
 #include <functional>
 #include <string>
 
-namespace bv_bench {
+namespace bench {
 
 /// A child's answer. `value` is one word: `T`, `F`, or the question's own
 /// word for anything else; `binders` counts the quantifiers left.
@@ -46,6 +46,6 @@ void cap_memory();
 
 double ms_since(std::chrono::steady_clock::time_point start);
 
-} // namespace bv_bench
+} // namespace bench
 
-#endif // __IDNI__TAU__BV_NO_ARITH_BENCH__RUNNER_H__
+#endif // __IDNI__TAU__BENCHMARK__COMMON__RUNNER_H__

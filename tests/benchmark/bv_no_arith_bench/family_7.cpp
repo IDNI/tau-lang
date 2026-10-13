@@ -9,14 +9,16 @@
 //   copy    (T)  always oj[t] = ij[t].
 // predict and delay have no instance below T = k; such points are skipped.
 
+#include "common/program.h"
 #include "families.h"
-#include "program.h"
 
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
 namespace bv_bench {
+
+using namespace bench;
 
 namespace {
 

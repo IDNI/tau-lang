@@ -4,13 +4,16 @@
 // steps 0..T. Each `always` part has its own lookback d, the largest k of the
 // `s[t-k]` its body reads: its instances run from t = d to t = T, so no index
 // is negative and no value before step 0 is assumed. A constraint at one step
-// has that single instance. The prefix binds the parameters `all` up front,
-// then is in time order, per step `all` over its inputs then `ex` over its
-// outputs, binding the variables some instance mentions. The result is the
-// text `tau::get` parses, ending in `.`.
+// has that single instance. The prefix binds the variables some instance
+// mentions: the parameters up front, then in time order, per step the inputs
+// before the outputs. The reading picks the quantifiers and the matrix:
+//   R  `all` over parameters and inputs, `ex` over outputs; the specification;
+//   S  `ex` over everything; the specification and the scenario parts;
+//   V  `all` over everything; the controller parts imply the specification.
+// The result is the text `tau::get` parses, ending in `.`.
 
-#ifndef __IDNI__TAU__BV_NO_ARITH_BENCH__PROGRAM_H__
-#define __IDNI__TAU__BV_NO_ARITH_BENCH__PROGRAM_H__
+#ifndef __IDNI__TAU__BENCHMARK__COMMON__PROGRAM_H__
+#define __IDNI__TAU__BENCHMARK__COMMON__PROGRAM_H__
 
 #include <functional>
 #include <optional>
@@ -18,7 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace bv_bench {
+namespace bench {
 
 using stream_id = size_t;
 
@@ -52,6 +55,12 @@ private:
 
 using rule_body = std::function<std::string(instance_writer&)>;
 
+enum class reading { R, S, V };
+
+/// Where a part goes: the specification into every reading, a scenario part
+/// into S only, a controller part into V only, as the antecedent.
+enum class part_of { spec, scenario, controller };
+
 /// `h` holds at most one element, for a variable `h` from at():
 /// `all x (x & h' = 0 -> (x = 0 || x = h))` with a fresh x.
 std::string at_most_one(instance_writer& w, const std::string& h);
@@ -70,15 +79,17 @@ public:
 	/// and digits; the step is appended after `_`.
 	stream_id input(const std::string& name);
 	stream_id output(const std::string& name);
-	/// One value for all steps, bound `all` in front of the whole ladder.
+	/// One value for all steps, bound in front of the whole ladder.
 	stream_id parameter(const std::string& name);
 	/// `always body`, whose body reads exactly back to `s[t - lookback]`.
-	void always(unsigned lookback, rule_body body);
+	void always(unsigned lookback, rule_body body,
+		part_of where = part_of::spec);
 	/// `body` at the single step `step` only; it may read back to step 0.
-	void at_step(unsigned step, rule_body body);
-	/// The closed formula over steps 0..T; throws if no part has an instance
-	/// or a constraint lies beyond step T.
-	std::string formula(unsigned T) const;
+	void at_step(unsigned step, rule_body body,
+		part_of where = part_of::spec);
+	/// The closed formula over steps 0..T; throws if no specification part
+	/// has an instance or a constraint lies beyond step T.
+	std::string formula(unsigned T, reading r = reading::R) const;
 
 private:
 	friend class instance_writer;
@@ -89,6 +100,7 @@ private:
 		unsigned lookback;
 		rule_body body;
 		std::optional<unsigned> step;
+		part_of where;
 	};
 	stream_id add(const std::string& name, role r);
 	const std::string type;
@@ -96,6 +108,6 @@ private:
 	std::vector<part> parts;
 };
 
-} // namespace bv_bench
+} // namespace bench
 
-#endif // __IDNI__TAU__BV_NO_ARITH_BENCH__PROGRAM_H__
+#endif // __IDNI__TAU__BENCHMARK__COMMON__PROGRAM_H__

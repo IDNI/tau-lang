@@ -6,13 +6,15 @@
 // T iff k >= n. The default widths stop at 6; per width the default k is
 // either side of the threshold.
 
+#include "common/program.h"
 #include "families.h"
-#include "program.h"
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace bv_bench {
+
+using namespace bench;
 
 namespace {
 

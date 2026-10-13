@@ -8,9 +8,9 @@
 // stdout, one row per instance, then a summary line per family. The exit code
 // is 1 when some answer is WRONG, 2 on a bad command line, 0 otherwise.
 
-#include "engine.h"
+#include "common/engine.h"
+#include "common/runner.h"
 #include "families.h"
-#include "runner.h"
 
 #include <cstdlib>
 #include <iomanip>
@@ -18,6 +18,7 @@
 #include <map>
 #include <sstream>
 
+using namespace bench;
 using namespace bv_bench;
 
 namespace {

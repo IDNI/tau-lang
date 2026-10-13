@@ -22,7 +22,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-namespace bv_bench {
+namespace bench {
 
 namespace {
 
@@ -170,4 +170,4 @@ child_run run_in_child(const limits& lim,
 		+ std::to_string(WEXITSTATUS(status)), ms);
 }
 
-} // namespace bv_bench
+} // namespace bench
