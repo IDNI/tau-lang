@@ -15,7 +15,7 @@
  * `fold_decided` (push/expand.h) for the probe, `prio_of`
  * (foundations/ctx.h) for the innermost-first order, the result joins
  * (normalisers/joins.h) for every assembly, `simplify`
- * (normalisers/simplify.h) at the arm edge, `time_limit_hit`
+ * (normalisers/simplify.h) at the arm edge, `call_should_stop`
  * (foundations/ctx.h) per arm pushed with `rewrap` (foundations/prims.h) for
  * its exit, and `push_block` — the hub, `push/push_block.h` — for every arm.
  */
@@ -341,8 +341,9 @@ tref decompose_arms(tref a, tref C_T, tref C_F, const block& X, ctx<node>& c,
 		// An arm folded to a constant is no case, and is inserted as it
 		// stands.
 		if (!tau::get(r).equals_T() && !tau::get(r).equals_F()) {
-			// Work multiplies per arm, so the clock is read here (§3).
-			if (time_limit_hit<node>())
+			// Work multiplies per arm, so the check point is here
+			// (§3).
+			if (call_should_stop<node>())
 				return rewrap<node>(simplified_or_join<node>(
 					{ guarded, guarded_neg }), X);
 			r = push_block<node>(r, Y, c);

@@ -20,7 +20,8 @@
  * pure content, the algebra's closed decision for the rest, a freeze for
  * what neither reads — and a non-ABA ω-categorical one to its owner's own
  * elimination; its `⊥` row re-wraps, undecided rather than answered
- * (invariant 3). A call past its time limit returns `nullptr` instead (§3).
+ * (invariant 3). A call past its time limit returns `nullptr` instead (§3),
+ * and a call that met a FAIL an error (§7).
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_H__
@@ -82,10 +83,12 @@ namespace idni::tau_lang::anti_prenexing {
  *            sweep, so an input that reaches none of them returns in full
  *            whatever the limit
  * @return the anti-prenexed formula, a `wff` node, or `nullptr` once a
- *         check point found @p time_limit past
+ *         check point found @p time_limit past; an internal error, with
+ *         no value, when the call met a FAIL (§7): a node routed to a
+ *         method that cannot read it, a bug and never a verdict
  */
 template <NodeType node>
-tref anti_prenex(tref phi,
+result<tref> anti_prenex(tref phi,
 	const keep_functional_fn<node>& kf = keep_no_functional<node>,
 	std::chrono::steady_clock::duration time_limit =
 		std::chrono::steady_clock::duration::max());

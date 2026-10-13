@@ -381,24 +381,6 @@ inline bool is_bound_var_name(const std::string& s) {
 	return true;
 }
 
-// Largest bound-variable id anywhere in fm, terms included and with no
-// early exit. Names too big for int_t saturate to the int_t maximum.
-template <NodeType node>
-int_t max_bound_var_id(tref fm) {
-	using tau = tree<node>;
-	int_t id = 0;
-	auto f = [&](tref n) {
-		if (!tau::get(n).is(tau::variable)) return;
-		const std::string& name = get_var_name<node>(n);
-		if (!is_bound_var_name(name)) return;
-		if (auto v = parse_whole_integer<int_t>(name))
-			id = std::max(id, *v);
-		else id = std::numeric_limits<int_t>::max();
-	};
-	pre_order<node>(fm).visit_unique(f);
-	return id;
-}
-
 // Alpha-renaming: every bound variable of fm becomes id + off. The binding
 // structure is untouched (each binder and its occurrences move together),
 // so this only moves fm's names out of the way of another formula's.

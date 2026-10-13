@@ -1138,6 +1138,39 @@ TEST_SUITE("BDD find_biggest_var_id") {
 			return tau::get(m).is(tau::variable); }) == nullptr);
 		CHECK(find_biggest_var_id<node_t>(backed) == 7);
 	}
+
+	TEST_CASE("nso_rr: a rule body clears an id bound only inside a backed "
+		"term") {
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		// ∀1 (x·(1 ∪ r(a)) ∪ x′·z): the piece under `x` stays a
+		// chain leaf, so its subscript 1 is bound inside the stored
+		// BDD, on no tree node of the backed term
+		tref piece = tau::build_bf_or(bbf(1), pbf("r(a)"));
+		tref g = bdd::build_functional_quantifiers(
+			{{bvar(1), bdd::all}},
+			tau::build_bf_or(tau::build_bf_and(pbf("x"), piece),
+				pbf("x' & z")));
+		tref backed = hbdd::convert_to_tau_node(g);
+		REQUIRE(hbdd::is_bdd_backed(backed));
+		tref n = tau::build_bf_eq_0(backed);
+		REQUIRE(tau::get(n).find_top([](tref m) {
+			return tau::get(m).is(tau::variable)
+				&& get_var_name<node_t>(m) == "1";
+		}) == nullptr);
+		REQUIRE(find_biggest_var_id<node_t>(n) == 1);
+		// A definition body binding the same id: applied as it stands,
+		// its `ex 1` would capture an argument carrying that 1.
+		tref body = tau::build_wff_ex(bvar(1),
+			tau::build_bf_eq_0(tau::build_bf_and(bbf(1), pbf("w"))),
+			false);
+		REQUIRE(find_biggest_var_id<node_t>(body) == 1);
+		const rewriter::rule r{ tau::geth(n), tau::geth(body) };
+		tref shifted =
+			alpha_shift_rule_body<node_t>(r, n).second->get();
+		CHECK(find_biggest_var_id<node_t>(shifted) == 2);
+	}
 }
 
 TEST_SUITE("BDD build_functional_quantifiers") {

@@ -124,7 +124,7 @@ bool bv_equivalent(tref a, tref b) {
 
 /// THE CLAIMS EVERY CASE MAKES.
 tref bv_anti_prenexed(tref phi) {
-	const tref got = ap::anti_prenex<node_t>(phi);
+	const tref got = ap::anti_prenex<node_t>(phi).value();
 	CHECK(bv_equivalent(got, phi));
 	CHECK(invariant_4(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
@@ -176,6 +176,8 @@ TEST_CASE("N1: a spent sweep budget hands the query to the solver, untainted") {
 	resolved(got);
 	CHECK(tau::get(got).equals_T());
 	CHECK(ap::taint_count<node_t>() == before);
+	// The capped sweep left its universe's flag lowered for the next one.
+	CHECK(!ap::blast_detail::engine::node_cap_reached);
 	// N4 asks the same query and has to reach the sweep.
 	ap::flush_solver_dependent<node_t>();
 }
@@ -343,7 +345,7 @@ TEST_CASE("N11: keep mode on F3's input decides its chains at emission") {
 		if (!ap::strip_chain<node_t>(n).first.empty()) ++chains;
 		return true;
 	};
-	const tref got = ap::anti_prenex<node_t>(phi, keep_all);
+	const tref got = ap::anti_prenex<node_t>(phi, keep_all).value();
 	CHECK(chains > 0);
 	CHECK(!holds(got, tau::bf_fall));
 	CHECK(!holds(got, tau::bf_fex));

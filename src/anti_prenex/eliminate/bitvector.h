@@ -79,7 +79,7 @@ bool bitvector_opaque(tref conjunct, ba_type_id type);
  *
  * The per-side closings lose no validity, but UNSATISFIABILITY does not
  * distribute: the two sides may share a free variable satisfiable only
- * under incompatible assignments, and ONE JOINT ASK over both catches that.
+ * under incompatible assignments, and ONE JOINT ASK over both detects that.
  *
  * `F` comes out only where the clause is unsatisfiable; what no engine
  * decides is re-wrapped, never answered `F` (invariant 3).

@@ -18,8 +18,10 @@
  *
  * THE BUDGET: the universe `V` is append-only, so its growth since the
  * sweep began is the sweep's allocation count. The universe's node cap
- * stops it at `ctx.qbf_node_max` inside the operation that would pass it;
- * the walk unwinds and the sweep returns nothing.
+ * stops it at `ctx.qbf_node_max`: the insertion that would pass the cap
+ * stores nothing and raises the cap's flag, every memoised operation then
+ * answers at once, the walk stops at its next node, and the sweep returns
+ * nothing. A FAIL stops the walk the same way.
  *
  * TWO MEMOS local to the call, formula node → BDD and term node → its
  * slices, so a shared subformula is blasted once: a node's BDD is a function
@@ -33,7 +35,6 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 
-#include <stdexcept>
 #include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -47,10 +48,17 @@ using sweep_bdd = hbdd<Bool, sweep_options>;
 using slices    = std::vector<sweep_bdd>;
 
 /// The universe's node cap for one sweep, the previous cap restored after.
+/// The cap's flag is lowered at both ends, so each sweep starts unstopped.
 struct node_cap_scope {
 	const size_t saved = engine::node_cap;
-	explicit node_cap_scope(size_t cap) { engine::node_cap = cap; }
-	~node_cap_scope() { engine::node_cap = saved; }
+	explicit node_cap_scope(size_t cap) {
+		engine::node_cap = cap;
+		engine::node_cap_reached = false;
+	}
+	~node_cap_scope() {
+		engine::node_cap = saved;
+		engine::node_cap_reached = false;
+	}
 };
 
 /// The longest ∧-chain the sweep folds pairwise: a short chain keeps the
@@ -62,13 +70,7 @@ inline constexpr size_t pairwise_and_max = 4;
 /// passes is a cache miss, so sparser buckets pass fewer.
 inline constexpr float sweep_table_load_factor = 0.5f;
 
-/// `BIT_BLAST`'s `FAIL` (§7).
-[[noreturn]] inline void fail() {
-	throw std::logic_error(
-		"BIT_BLAST: the query holds a node outside the pure fragment");
-}
-
-/// One sweep: its enumeration and the blast's rules, each memoised per
+/// One sweep: its enumeration and the conversion's rules, each memoised per
 /// node.
 template <NodeType node>
 struct sweeper {
@@ -79,10 +81,19 @@ struct sweeper {
 	const subtree_unordered_map<node, size_t>& rank;
 	subtree_unordered_map<node, sweep_bdd> formulas;
 	subtree_unordered_map<node, slices> terms;
+	/// What a stopped walk hands back for a term; nothing reads it.
+	const slices stub;
 
 	sweeper(ba_type_id type, size_t width,
 		const subtree_unordered_map<node, size_t>& rank)
-		: type(type), width(width), rank(rank) {}
+		: type(type), width(width), rank(rank),
+		  stub(width, handle::hfalse) {}
+
+	/// Is the walk over: a FAIL met the call, or the cap is reached? No
+	/// result of a stopped walk is read.
+	static bool stopped() {
+		return call_failed() || engine::node_cap_reached;
+	}
 
 	/// A node carrying a BA type of its own that is not the query's; the
 	/// untyped id `0` is of it, as `is_pure_term` reads it.
@@ -91,12 +102,23 @@ struct sweeper {
 		return t != 0 && t != type;
 	}
 
-	/// The library variable of bit `i` of the bound variable `v`.
+	/// The library variable of bit `i` of the bound variable `v`. A
+	/// variable the enumeration did not rank is free, which the contract
+	/// excludes: a FAIL, with variable 1 standing in for a result nothing
+	/// reads.
 	uint_t id(tref v, size_t i) const {
 		const auto it = rank.find(v);
-		if (it == rank.end()) fail();
+		if (it == rank.end()) {
+			fail<node>();
+			return 1;
+		}
 		return static_cast<uint_t>(i * rank.size() + it->second + 1);
 	}
+
+	/// `BIT_BLAST`'s `FAIL` (§7) at a formula node and at a term node: the
+	/// call fails, which stops the walk.
+	sweep_bdd fail_formula() const { fail<node>(); return handle::hfalse; }
+	const slices& fail_term() const { fail<node>(); return stub; }
 
 	sweep_bdd formula(tref n);
 	const slices& term(tref n);
@@ -104,6 +126,7 @@ struct sweeper {
 
 template <NodeType node>
 sweep_bdd sweeper<node>::formula(tref n) {
+	if (stopped()) return handle::hfalse;
 	if (auto it = formulas.find(n); it != formulas.end()) return it->second;
 	const tau& t = tau::get(n);
 	sweep_bdd r;
@@ -127,7 +150,7 @@ sweep_bdd sweeper<node>::formula(tref n) {
 		}
 	} else if (is_child_quantifier<node>(n)) {
 		const tref v = binder_var<node>(n);
-		if (foreign(v)) fail();
+		if (foreign(v)) return fail_formula();
 		std::vector<uint_t> bits(width);
 		for (size_t i = 0; i < width; ++i) bits[i] = id(v, i);
 		r = formula(binder_body<node>(n))->quantify(std::move(bits),
@@ -141,15 +164,17 @@ sweep_bdd sweeper<node>::formula(tref n) {
 		for (size_t i = 0; i < width; ++i)
 			eqs[i] = ~(ls[i] ^ rs[i]);
 		r = handle::and_many(eqs);
-	} else fail();
+	} else return fail_formula();
 	return formulas.emplace(n, r).first->second;
 }
 
 template <NodeType node>
 const slices& sweeper<node>::term(tref n) {
+	if (stopped()) return stub;
 	if (auto it = terms.find(n); it != terms.end()) return it->second;
 	const tau& t = tau::get(n);
-	if (!t.is(tau::bf) || foreign(n) || foreign(t.first())) fail();
+	if (!t.is(tau::bf) || foreign(n) || foreign(t.first()))
+		return fail_term();
 	const tau& a = t[0];
 	slices s(width);
 	if (a.is(tau::variable)) {
@@ -160,7 +185,7 @@ const slices& sweeper<node>::term(tref n) {
 		s.assign(width, a.is(tau::bf_t) ? handle::one() : handle::zero());
 	} else if (a.is_ba_constant()) {
 		const auto bits = pack_finite_bits<node>(type, n);
-		if (!bits) fail();
+		if (!bits) return fail_term();
 		for (size_t i = 0; i < width; ++i)
 			s[i] = (*bits)[i] ? handle::one() : handle::zero();
 	} else if (a.is(tau::bf_neg)) {
@@ -182,7 +207,8 @@ const slices& sweeper<node>::term(tref n) {
 		// The whole chain at once: slice `i` sees bit `i` of a subscript
 		// alone, and the subscripts go innermost first (§7).
 		const auto [prefix, body] = strip_chain<node>(n);
-		for (const auto& q : prefix) if (foreign(q.first)) fail();
+		for (const auto& q : prefix)
+			if (foreign(q.first)) return fail_term();
 		const slices& x = term(body);
 		for (size_t i = 0; i < width; ++i) {
 			sweep_bdd b = x[i];
@@ -198,7 +224,7 @@ const slices& sweeper<node>::term(tref n) {
 			}
 			s[i] = b;
 		}
-	} else fail();
+	} else return fail_term();
 	return terms.emplace(n, std::move(s)).first->second;
 }
 
@@ -211,11 +237,16 @@ struct swept {
 };
 
 /// The sweep over the canonical query `k`, or nothing when its bits need
-/// more ids than the universe has or it outgrew `ctx.qbf_node_max`.
+/// more ids than the universe has, it outgrew `ctx.qbf_node_max`, a FAIL
+/// stopped it, or the full-table flag stood.
 template <NodeType node>
 std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	using tau = tree<node>;
 	DBG(assert(pack_type_is_finite<node>(c.type));)
+	// While the full-table flag stands every memoised operation answers F,
+	// so no sweep could be read; a unit-of-work boundary lowers it, never a
+	// sweep.
+	if (bdd_node_table_exhausted) return std::nullopt;
 	[[maybe_unused]] static const bool initialised = [] {
 		bdd_init<Bool, sweep_options>();
 		engine::Mn.max_load_factor(sweep_table_load_factor);
@@ -244,21 +275,22 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	block run;
 	tref body = k;
 	while (is_child_quantifier<node>(body) && is_all(body) == universal) {
-		if (s.foreign(binder_var<node>(body))) fail();
+		if (s.foreign(binder_var<node>(body))) {
+			fail<node>();
+			return std::nullopt;
+		}
 		run.push_back(tau::trim_right_sibling(binder_var<node>(body)));
 		body = tau::trim_right_sibling(binder_body<node>(body));
 	}
 	const node_cap_scope cap(engine::V.size() + c.qbf_node_max);
-	try {
-		const sweep_bdd r = s.formula(body);
-		const bool one = r->is_one(), nonzero = !r->is_zero();
-		if (run.empty()) return swept{ one, nullptr, one };
-		return swept{ universal ? one : nonzero,
-			rewrap<node>(body, run, universal ? tbdd::ex : tbdd::all),
-			universal ? nonzero : one };
-	} catch (const bdd_node_cap_reached&) {
-		return std::nullopt;
-	}
+	const sweep_bdd r = s.formula(body);
+	// A table that filled meanwhile leaves the result unread too.
+	if (s.stopped() || bdd_node_table_exhausted) return std::nullopt;
+	const bool one = r->is_one(), nonzero = !r->is_zero();
+	if (run.empty()) return swept{ one, nullptr, one };
+	return swept{ universal ? one : nonzero,
+		rewrap<node>(body, run, universal ? tbdd::ex : tbdd::all),
+		universal ? nonzero : one };
 }
 
 } // namespace blast_detail
@@ -271,8 +303,9 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	// the sweep may still succeed.
 	if (const auto a = lookup<node, table::solver_memo>(k);
 		a && *a != answer::unknown) return *a == answer::sat;
-	// A CHECK POINT (§3): past the limit nothing is swept or recorded.
-	if (time_limit_hit<node>()) return std::nullopt;
+	// A CHECK POINT (§3): past the limit, or after a FAIL, nothing is swept
+	// or recorded.
+	if (call_should_stop<node>()) return std::nullopt;
 	if (const auto r = blast_detail::sweep<node>(k, c)) {
 		store<node, table::qbf_memo>(k, r->truth);
 		// The key is the dual itself and the value its own truth, so no
@@ -281,6 +314,8 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 		if (r->dual) store<node, table::qbf_memo>(r->dual, r->dual_truth);
 		return r->truth;
 	}
+	// FAIL aborts the call: no budget miss for ASK to make up (§7).
+	if (call_failed()) return std::nullopt;
 	const answer a = ask<node>(k, c.type);
 	if (a != answer::unknown) return a == answer::sat;
 	taint<node>();

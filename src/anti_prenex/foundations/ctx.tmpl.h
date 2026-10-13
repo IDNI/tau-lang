@@ -87,7 +87,7 @@ size_t taint_count() { return detail::taint_counter<node>(); }
 template <NodeType node>
 void taint() { ++detail::taint_counter<node>(); }
 
-// --- the time limit ---------------------------------------------------------------
+// --- the call: its time limit and FAIL --------------------------------------------
 
 namespace detail {
 
@@ -98,11 +98,14 @@ inline std::chrono::steady_clock::time_point deadline =
 /// The running call's expired flag.
 inline bool expired = false;
 
+/// The running call's failed flag.
+inline bool failed = false;
+
 } // namespace detail
 
-inline time_limit_scope::time_limit_scope(
-	std::chrono::steady_clock::duration limit)
-	: saved(detail::deadline), saved_expired(detail::expired)
+inline call_scope::call_scope(std::chrono::steady_clock::duration limit)
+	: saved(detail::deadline), saved_expired(detail::expired),
+	  saved_failed(detail::failed)
 {
 	using clock = std::chrono::steady_clock;
 	const clock::time_point now = clock::now();
@@ -111,16 +114,22 @@ inline time_limit_scope::time_limit_scope(
 		? clock::time_point::max()
 		: now + std::max(limit, clock::duration::zero());
 	detail::expired = false;
+	detail::failed = false;
 }
 
-inline time_limit_scope::~time_limit_scope() {
+inline call_scope::~call_scope() {
 	detail::deadline = saved;
 	detail::expired = saved_expired;
+	detail::failed = saved_failed;
 }
 
 template <NodeType node>
-bool time_limit_hit() {
+bool call_should_stop() {
 	using clock = std::chrono::steady_clock;
+	if (detail::failed) {
+		taint<node>();
+		return true;
+	}
 	if (detail::deadline == clock::time_point::max()
 		|| clock::now() < detail::deadline) return false;
 	taint<node>();
@@ -129,6 +138,14 @@ bool time_limit_hit() {
 }
 
 inline bool time_limit_expired() { return detail::expired; }
+
+template <NodeType node>
+void fail() {
+	taint<node>();
+	detail::failed = true;
+}
+
+inline bool call_failed() { return detail::failed; }
 
 // --- the tables -------------------------------------------------------------------
 

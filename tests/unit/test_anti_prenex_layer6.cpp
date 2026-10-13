@@ -3,8 +3,8 @@
 // THE WHOLE PIPELINE with the conjunction's LICENSED DECOMPOSITION and its
 // floor, the EXPANSION, in it. Spec: anti_prenex.md §6 (TRY_DECOMPOSE with
 // FOLD_DECIDED's probe, DECOMPOSE_ARMS, EXPAND), §7 (the leaves, DISCHARGE
-// under `keep_functional`), §3 (the phases around the push, the time limit),
-// invariant 5.
+// under `keep_functional`, FAIL), §3 (the phases around the push, the time
+// limit), invariant 5.
 //
 // Every case is one whole spec through `anti_prenexing::anti_prenex`, parsed
 // with `get_nso_rr` so that the types come from inference — §7's table has no
@@ -104,7 +104,7 @@ bool invariant_4(tref n) {
 
 /// THE CLAIMS EVERY CASE MAKES.
 tref anti_prenexed(tref phi) {
-	const tref got = ap::anti_prenex<node_t>(phi);
+	const tref got = ap::anti_prenex<node_t>(phi).value();
 	CHECK(are_nso_equivalent<node_t>(got, phi));
 	CHECK(invariant_4(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
@@ -247,7 +247,7 @@ TEST_CASE("M7: keep mode on an expanding input stays binder-free") {
 		if (!ap::strip_chain<node_t>(n).first.empty()) ++chains;
 		return true;
 	};
-	const tref got = ap::anti_prenex<node_t>(phi, keep_all);
+	const tref got = ap::anti_prenex<node_t>(phi, keep_all).value();
 	CHECK(chains > 0);
 	CHECK(!holds(got, tau::bf_fall));
 	CHECK(!holds(got, tau::bf_fex));
@@ -271,7 +271,8 @@ TEST_CASE("T1: past a zero limit an input that reaches the floor comes back "
 		CAPTURE(src);
 		ap::flush_solver_dependent<node_t>();
 		CHECK(ap::anti_prenex<node_t>(parse(src),
-			ap::keep_no_functional<node_t>, no_time) == nullptr);
+			ap::keep_no_functional<node_t>, no_time).value()
+			== nullptr);
 	}
 }
 
@@ -281,7 +282,7 @@ TEST_CASE("T2: an input that reaches no check point ignores a zero limit") {
 	const tref phi = parse("ex x (xy = 0 && xz != 0).");
 	ap::flush_solver_dependent<node_t>();
 	const tref got = ap::anti_prenex<node_t>(phi,
-		ap::keep_no_functional<node_t>, no_time);
+		ap::keep_no_functional<node_t>, no_time).value();
 	REQUIRE(got != nullptr);
 	CHECK(got == anti_prenexed(phi));
 	resolved(got);
@@ -295,7 +296,7 @@ TEST_CASE("T3: an aborted call writes no entry for what it cut short") {
 		"&& (ex u (ux = 0 && uv != 0))).");
 	ap::flush_solver_dependent<node_t>();
 	REQUIRE(ap::anti_prenex<node_t>(phi, ap::keep_no_functional<node_t>,
-		no_time) == nullptr);
+		no_time).value() == nullptr);
 	const tref after = anti_prenexed(phi);
 	ap::flush_solver_dependent<node_t>();
 	CHECK(after == anti_prenexed(phi));
@@ -308,8 +309,30 @@ TEST_CASE("T4: a limit the call stays within changes nothing") {
 	const tref phi = parse(l17);
 	ap::flush_solver_dependent<node_t>();
 	const tref got = ap::anti_prenex<node_t>(phi,
-		ap::keep_no_functional<node_t>, std::chrono::hours(1));
+		ap::keep_no_functional<node_t>, std::chrono::hours(1)).value();
 	CHECK(got == anti_prenexed(phi));
+}
+
+// --- FAIL (§7) ---------------------------------------------------------------------
+
+TEST_CASE("F1: a call that met a FAIL is an error, past a zero limit too") {
+	// No input routes a node to a method that cannot read it, so the
+	// callback, asked per component inside the call, stands in for that
+	// routing bug. The FAIL outranks the timeout.
+	const ap::keep_functional_fn<node_t> failing = [](tref) {
+		ap::fail<node_t>();
+		return false;
+	};
+	for (const auto limit : { std::chrono::steady_clock::duration::max(),
+		no_time })
+	{
+		ap::flush_solver_dependent<node_t>();
+		const auto r = ap::anti_prenex<node_t>(parse(l17), failing,
+			limit);
+		CHECK(!r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+	}
+	CHECK(!ap::call_failed());
 }
 
 } // TEST_SUITE

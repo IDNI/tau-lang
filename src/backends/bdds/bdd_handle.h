@@ -433,7 +433,8 @@ struct bdd_handle<Bool, o> {
 		if (auto it = Mn().find(x); it != Mn().end())
 			return it->second;//.lock();
 		bdd_ref r = bdd<Bool, o>::add(x);
-		// a full table gave F for x (see the primary template)
+		// a full table, or a reached node cap, gave F for x (see the
+		// primary template)
 		if (r == bdd<Bool, o>::F && hfalse) return hfalse;
 		hbdd<Bool, o> h = std::make_shared<bdd_handle<Bool, o>>();
 		h->b = r;

@@ -13,7 +13,7 @@
  * consistency question, `try_fast_paths` (push/fast_paths.h) for 2a and 2b,
  * `try_witness` and `try_case_witness` (witness/witness.h) for the two pin
  * matches, `subst_var` (foundations/subst.h) with `simplify`
- * (normalisers/simplify.h) for a branch's copy, `time_limit_hit`
+ * (normalisers/simplify.h) for a branch's copy, `call_should_stop`
  * (foundations/ctx.h) per branch with `rewrap` (foundations/prims.h) for its
  * exit, `try_decompose` (push/decompose.h) for the licensed decomposition,
  * and `expand` (push/expand.h) for the floor.
@@ -204,9 +204,9 @@ tref push_over_conjunction(tref psi, const block& X, ctx<node>& c) {
 		const block rest_of_X = without<node>(X, { x });
 		join_builder<node, false> acc;
 		for (const auto& [d, t] : cw->branches) {
-			// Work multiplies per branch, so the clock is read
+			// Work multiplies per branch, so the check point is
 			// here (§3).
-			if (time_limit_hit<node>())
+			if (call_should_stop<node>())
 				return rewrap<node>(psi, X);
 			// The branch stands as it is, its pin included: under
 			// `[x ← tᵢ]` the pin becomes the branch's residual

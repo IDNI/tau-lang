@@ -17,9 +17,9 @@ answer ask(tref k, ba_type_id type) {
 	DBG(assert(get_free_vars<node>(k).empty());)
 	if (const answer* a = find<node, table::solver_memo>(k)) return *a;
 	// A CHECK POINT (§3), after the lookup so that a cached verdict reads no
-	// clock: past the limit the query is never posed and nothing is
-	// recorded.
-	if (time_limit_hit<node>()) return answer::unknown;
+	// clock: past the limit, or after a FAIL, the query is never posed and
+	// nothing is recorded.
+	if (call_should_stop<node>()) return answer::unknown;
 	const std::optional<bool> r = pack_decide_closed<node>(type, k);
 	// A decision that gave up, or a query it could not read, is `unknown`.
 	const answer a = !r ? answer::unknown

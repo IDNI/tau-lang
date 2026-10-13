@@ -503,7 +503,7 @@ TEST_CASE("K4: each case-witness branch reads the clock first") {
 	// comes back re-wrapped and the call is marked expired.
 	fixture f = make("ex x (((c = 0 && x = a) || (c' = 0 && x = b)) "
 		"&& x y = 0).");
-	const ap::time_limit_scope limit(
+	const ap::call_scope limit(
 		std::chrono::steady_clock::duration::zero());
 	const size_t before = ap::taint_count<node_t>();
 	CHECK(same(pushed_and(f), rewrapped(f)));

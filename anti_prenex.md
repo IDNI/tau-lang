@@ -447,7 +447,8 @@ no use to the caller, so nothing partial is returned. The clock is read
 wherever work multiplies — each case `EXPAND` builds, each arm
 `DECOMPOSE_ARMS` pushes, each branch the case witness emits — and before each
 `ASK` and each `DECIDE_FINITE` sweep. A check point past the limit marks the
-call expired and takes the graceful exit beside it: `EXPAND`,
+call expired and takes the graceful exit beside it, as does every check point
+once the call met a FAIL (below): `EXPAND`,
 `DECOMPOSE_ARMS` and the case witness stop multiplying and return their input
 re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown` without
 posing or sweeping. The push runs on, every later check point exiting the
@@ -458,6 +459,10 @@ query once posed runs to its end.
 Each exit is a taint source, so nothing it cut short is recorded (§1, cache
 scope). Termination does not rest on the limit: without one, every call ends
 (§8).
+
+**FAIL.** A call that met a FAIL (§7) returns an error, never `⊥` and never
+a formula, even past its limit: a routing bug is no verdict. It is read with
+the timeout, once phase 4 ends, and phase 5 is skipped.
 
 ```
 ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
@@ -2430,9 +2435,14 @@ BIT_BLAST(φ) → QBF over two-valued variables:
                                      //   here is a routing bug — the
                                      //   coordinatewise rules would be
                                      //   SILENTLY WRONG, so never approximate.
-                                     //   FAIL aborts; it is NOT `unknown` —
-                                     //   mapping it there would mask the bug
-                                     //   as a sound re-wrap
+                                     //   FAIL aborts the call: it marks the
+                                     //   call failed and taints (§1, cache
+                                     //   scope), the sweep stops, nothing is
+                                     //   recorded, ASK is not asked, and
+                                     //   ANTI_PRENEX returns an error (§3).
+                                     //   It is NOT `unknown` — mapping it
+                                     //   there would mask the bug as a sound
+                                     //   re-wrap
 ```
 
 ```

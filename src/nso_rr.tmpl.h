@@ -35,16 +35,17 @@ void flush_rule_counts(report& rep) {
 	hits.clear();
 }
 
-// Returns @p r with its body's bound variables renamed clear of every bound
-// variable of @p n, so that applying it cannot capture an argument taken from
-// @p n. A body without bound variables (the common case) is returned as is,
-// without scanning @p n.
+// Returns @p r with its body's bound variables renamed clear of every
+// variable id of @p n, those inside its BDD-backed terms included, so that
+// applying it cannot capture an argument taken from @p n. A body without
+// bound variables (the common case) is returned as is, without scanning @p n.
 template <NodeType node>
 rewriter::rule alpha_shift_rule_body(const rewriter::rule& r, tref n) {
 	using tau = tree<node>;
 	tref body = r.second->get();
-	if (max_bound_var_id<node>(body) == 0) return r;
-	tref shifted = shift_bound_var_ids<node>(body, max_bound_var_id<node>(n));
+	if (find_biggest_var_id<node>(body) == 0) return r;
+	tref shifted = shift_bound_var_ids<node>(body,
+		find_biggest_var_id<node>(n));
 	if (shifted == body) return r;
 	return { r.first, tau::geth(shifted) };
 }

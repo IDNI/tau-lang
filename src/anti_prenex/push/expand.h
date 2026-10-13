@@ -60,7 +60,8 @@ std::optional<trefs> fold_decided(const trefs& C, const block& X,
  * disjoint, since `∃X` distributes over `∨`, so none carries the complement
  * of another. A dead case builds nothing; a member proven `T` makes `D` `T`;
  * a case deciding `T` ends the expansion. Each case reads the clock first
- * (§3 time limit); past the limit the input comes back re-wrapped.
+ * (§3 time limit); past the limit, or after a FAIL (§7), the input comes
+ * back re-wrapped.
  */
 template <NodeType node>
 tref expand(tref psi, const block& X, ctx<node>& c);

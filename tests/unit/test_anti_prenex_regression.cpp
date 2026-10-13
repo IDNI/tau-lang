@@ -121,7 +121,7 @@ enum class meaning {
 
 /// THE ACTIVE TIER, for every kept case.
 tref anti_prenexed(tref in, meaning how = meaning::equivalence) {
-	tref got = ap::anti_prenex<node_t>(in);
+	tref got = ap::anti_prenex<node_t>(in).value();
 	if (how == meaning::equivalence)
 		CHECK(are_nso_equivalent<node_t>(got, in));
 	CHECK(no_escape(got, in));
@@ -158,7 +158,7 @@ TEST_CASE("R1: a formula without a quantifier is returned unchanged") {
 	// AntiPrenexBlock0Arg / "quantifier-free formula is returned
 	// unchanged": §3's entry test.
 	tref fm = parse("xy = 0 && wz = 0.");
-	CHECK(ap::anti_prenex<node_t>(fm) == fm);
+	CHECK(ap::anti_prenex<node_t>(fm).value() == fm);
 }
 
 TEST_CASE("R2: a pin eliminates its binder and lands in the sibling") {

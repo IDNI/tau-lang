@@ -11,9 +11,9 @@
  * spelling (§1). No block is in scope in either, so `simplify`'s propagation
  * guard is vacuous.
  *
- * The phases run under the call's `time_limit_scope` (ctx.h). Every check
- * point sits inside phase 4, so the call's expired flag is read once, right
- * after it.
+ * The phases run under the call's `call_scope` (ctx.h). Every check point
+ * and every FAIL sits inside phase 4, so the call's failed and expired flags
+ * are read once, right after it.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
@@ -42,9 +42,10 @@ bool carries_quantifier(tref phi) {
 } // namespace anti_prenex_detail
 
 template <NodeType node>
-tref anti_prenex(tref phi, const keep_functional_fn<node>& kf,
+result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	std::chrono::steady_clock::duration time_limit)
 {
+	result<tref> r;
 	DBG(assert(phi != nullptr);)
 	// Every chain built below relies on the construction hooks: a neutral
 	// operand, and the n-ary builders' seed, fold away only while they are on.
@@ -53,8 +54,9 @@ tref anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// §3's entry test: with no quantifier of either kind there is nothing
 	// to push and nothing to resolve, so the formula comes back as the
 	// SAME node — no phase runs, and no atom is re-spelled either.
-	if (!anti_prenex_detail::carries_quantifier<node>(phi)) return phi;
-	const time_limit_scope limit(time_limit);
+	if (!anti_prenex_detail::carries_quantifier<node>(phi))
+		return r.with_assert_check_value(phi);
+	const call_scope call(time_limit);
 	// 0. Binder ids by depth: it makes every later substitution
 	//    capture-safe and lets alpha-variants share one node (§3).
 	phi = canonicalise_binder_ids<node>(phi);
@@ -78,8 +80,13 @@ tref anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// 4. The one conversion, then every quantifier run pushed inward
 	//    and eliminated over its final matrix (§4, §5).
 	phi = process_all_blocks<node>(phi, kf);
+	// A FAIL is a bug, never a verdict, so it outranks the timeout (§7).
+	if (call_failed())
+		return r.with_assert_check_error(code::internal_error,
+			"anti-prenexing routed a node outside the pure "
+			"fragment to the bit conversion");
 	// A partly pushed formula is of no use to the caller (§3).
-	if (time_limit_expired()) return nullptr;
+	if (time_limit_expired()) return r.with_assert_check_value(nullptr);
 	// 5. The close: simplify, the ONE spelling, drop the binders that
 	//    bind nothing, and canonicalise the ids again (§3).
 	phi = simplify<node>(phi, regime::backed);
@@ -93,7 +100,7 @@ tref anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 		return tree<node>::get(m).is(tree<node>::BDD_ID);
 	}) == nullptr);)
 	phi = fold_degenerate_binders<node>(phi);
-	return canonicalise_binder_ids<node>(phi);
+	return r.with_assert_check_value(canonicalise_binder_ids<node>(phi));
 }
 
 } // namespace idni::tau_lang::anti_prenexing

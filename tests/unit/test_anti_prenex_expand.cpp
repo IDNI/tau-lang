@@ -426,7 +426,7 @@ TEST_CASE("X8: each case reads the clock first") {
 	// X1's clause under a limit of zero: the first case is past it (§3), so
 	// the input comes back re-wrapped and the call is marked expired.
 	fixture f = make("ex x ((xy = 0 || xw = 0) && xz != 0).");
-	const ap::time_limit_scope limit(
+	const ap::call_scope limit(
 		std::chrono::steady_clock::duration::zero());
 	const size_t before = ap::taint_count<node_t>();
 	CHECK(same(expanded(f), ap::rewrap<node_t>(f.clause, f.P)));

@@ -113,7 +113,7 @@ bool invariant_4(tref n) {
 /// reference nor bitvector content — and the case then rests on the
 /// structural claims alone.
 tref anti_prenexed(tref phi, bool equivalent = true) {
-	const tref got = ap::anti_prenex<node_t>(phi);
+	const tref got = ap::anti_prenex<node_t>(phi).value();
 	if (equivalent) CHECK(are_nso_equivalent<node_t>(got, phi));
 	CHECK(invariant_4(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
@@ -480,7 +480,7 @@ TEST_CASE("L27: a kept emission rides into the next step's terms") {
 	const tref phi = parse(
 		"ex x ex y (xy | x'c = 0 && (ya = 0 || y'b = 0)).");
 	const tref x = tau::trim_right_sibling(ap::binder_var<node_t>(phi));
-	const tref got = ap::anti_prenex<node_t>(phi, keep_all);
+	const tref got = ap::anti_prenex<node_t>(phi, keep_all).value();
 	CHECK(std::ranges::none_of(asked,
 		[&](const quants& q) { return binds(q, x); }));
 	CHECK(tau::get(got).equals_T());
@@ -499,7 +499,7 @@ TEST_CASE("L27: a kept emission rides into the next step's terms") {
 		"ex y ex x ((q(y) x | q(c) x') = 0 && (ya = 0 || yb = 0)).");
 	const tref xi = tau::trim_right_sibling(ap::binder_var<node_t>(
 		tau::trim_right_sibling(ap::binder_body<node_t>(psi))));
-	const tref kept = ap::anti_prenex<node_t>(psi, keep_all);
+	const tref kept = ap::anti_prenex<node_t>(psi, keep_all).value();
 	CHECK(std::ranges::any_of(asked,
 		[&](const quants& q) { return binds(q, xi); }));
 	CHECK(holds(kept, tau::bf_fall));
@@ -517,8 +517,10 @@ TEST_CASE("L27: a kept emission rides into the next step's terms") {
 		std::ranges::sort(ms, tau::subtree_less);
 		return ms;
 	};
-	CHECK(std::ranges::equal(member_set(ap::anti_prenex<node_t>(kept)),
-		member_set(ap::anti_prenex<node_t>(psi)), tau::subtree_equals));
+	CHECK(std::ranges::equal(
+		member_set(ap::anti_prenex<node_t>(kept).value()),
+		member_set(ap::anti_prenex<node_t>(psi).value()),
+		tau::subtree_equals));
 }
 
 } // TEST_SUITE

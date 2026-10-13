@@ -82,7 +82,7 @@ tref wff(const char* s) {
 
 bool same(tref a, tref b) { return tau::subtree_equals(a, b); }
 
-tref pipeline(tref phi) { return ap::anti_prenex<node_t>(phi); }
+tref pipeline(tref phi) { return ap::anti_prenex<node_t>(phi).value(); }
 
 /// Is there a node of this kind anywhere in `n`?
 bool holds(tref n, size_t nt) {
@@ -259,7 +259,7 @@ TEST_CASE("P4: a functional-quantifier chain is resolved at phase 1, or kept") {
 		seen.push_back(ap::strip_chain<node_t>(n).first);
 		return true;
 	};
-	tref kept = ap::anti_prenex<node_t>(phi, keep_all);
+	tref kept = ap::anti_prenex<node_t>(phi, keep_all).value();
 	CHECK(holds(kept, tau::bf_fall));
 	REQUIRE(seen.size() >= 1);
 	CHECK(seen[0].size() == 1);
@@ -289,15 +289,15 @@ TEST_CASE("P5: without a quantifier the input comes back as the same node") {
 	// slides it: its piece is closed and folds whatever the callback says
 	// (§1), `∀_y(y ∪ z)` being `z`.
 	auto keep_all = [](tref) { return true; };
-	const tref kept = ap::anti_prenex<node_t>(only_chain, keep_all);
+	const tref kept = ap::anti_prenex<node_t>(only_chain, keep_all).value();
 	CHECK(!holds(kept, tau::bf_fall));
 	CHECK(are_nso_equivalent<node_t>(kept, eq0(lor(a, bvar("z")))));
 	// A chain whose piece keeps `z` free inside a reference stays under the
 	// keep-all callback.
 	const tref hidden = tb::build_functional_quantifiers(
 		{{ y, tb::all }}, lor(bvar("y"), qref(bvar("z"))));
-	CHECK(holds(ap::anti_prenex<node_t>(eq0(lor(a, hidden)), keep_all),
-		tau::bf_fall));
+	CHECK(holds(ap::anti_prenex<node_t>(eq0(lor(a, hidden)),
+		keep_all).value(), tau::bf_fall));
 }
 
 // --- 5. invariant 4 on content that starts out breaking it ------------------------

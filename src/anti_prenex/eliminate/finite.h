@@ -119,7 +119,7 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X,
  * own `pos`, which the caller emits, so it is left out. The per-part
  * closings lose no validity, but UNSATISFIABILITY does not distribute: two
  * open parts may share a free variable satisfiable only under incompatible
- * assignments, and the one joint closing catches that. A part decided `F`
+ * assignments, and the one joint closing detects that. A part decided `F`
  * decides the clause, and the later parts are never queried (invariant 7).
  *
  * A negative the squeeze left free of the block — `¬(x + b = x + c)` gives

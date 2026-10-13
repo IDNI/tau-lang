@@ -466,7 +466,7 @@ private:
 	 *
 	 * The environment is EXPLICIT because stage 2's exclusion re-derives
 	 * one from scratch: `e` is the live `env` when `rec` is the pass's
-	 * `undo` list, and a throw-away copy when `rec` is null — a scratch
+	 * `undo` list, and a copy when `rec` is null — a scratch
 	 * run records nothing, since nothing has to be undone. `blocked`, when
 	 * given, is a substitution key no pin may take: the variable of the
 	 * leaf an exclusion is re-deriving without (`rewrite_atom_excluding`

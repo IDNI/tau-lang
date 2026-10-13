@@ -20,7 +20,7 @@
 // THE BUDGET CASES COME FIRST. The sweep's universe is process-wide and
 // append-only, and with variable shifters one node serves every query of its
 // shape, so a budget of `0` abandons a sweep only while that sweep still
-// allocates: B7 and B8 run before any other sweep of this binary.
+// allocates: B7, B8 and B14 run before any other sweep of this binary.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -28,7 +28,6 @@
 
 #include <chrono>
 #include <optional>
-#include <stdexcept>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -142,6 +141,52 @@ TEST_CASE("B8: a spent budget and a solver that cannot read the query taint") {
 	CHECK(ap::taint_count<node_t>() == before + 1);
 }
 
+TEST_CASE("B14: a capped sweep is nothing, and the same query sweeps "
+	"uncapped") {
+	using engine = ap::blast_detail::engine;
+	// A shape no case before it sweeps, so a zero budget binds.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x, y (x:bv[5] & y:bv[5] = { 3 }:bv[5] "
+		"&& !(x:bv[5] = y:bv[5]))."));
+	{
+		qbf_node_max_guard g(0);
+		auto c = ctx_of(k);
+		CHECK(!ap::blast_detail::sweep<node_t>(k, c).has_value());
+		// The sweep's scope leaves the cap's flag lowered.
+		CHECK(!engine::node_cap_reached);
+		// x = 3, y = 7: the solver's verdict, in its own table.
+		CHECK(ap::decide_finite<node_t>(k, c) == true);
+	}
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+	ap::flush_solver_dependent<node_t>();
+	CHECK(decide(k) == true);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == true);
+#endif
+}
+
+TEST_CASE("B15: the full-table flag stops a sweep, which leaves it raised") {
+	// Every memoised operation answers F while it stands, so nothing is
+	// swept; lowering it is a unit-of-work boundary's, here the case's.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (!(x:bv[3] & { 6 }:bv[3] = { 0 }:bv[3]) "
+		"&& x:bv[3] & { 1 }:bv[3] = { 0 }:bv[3])."));
+	auto c = ctx_of(k);
+	bdd_node_table_exhausted = true;
+	const bool swept = ap::blast_detail::sweep<node_t>(k, c).has_value();
+	const bool still_raised = bdd_node_table_exhausted;
+	bdd_node_table_exhausted = false;
+	CHECK(!swept);
+	CHECK(still_raised);
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+	// x = 2: x·110 ≠ 0 and x·001 = 0.
+	CHECK(decide(k) == true);
+}
+
 TEST_CASE("B13: the budget stops a sweep inside the operation that would pass it") {
 	using engine = ap::blast_detail::engine;
 	const tref q = ap::canonicalise_binder_ids<node_t>(parse(
@@ -210,9 +255,24 @@ TEST_CASE("B6: the sweep reads a functional quantifier in the query") {
 }
 
 TEST_CASE("B9: an order atom is FAIL, never a verdict") {
+	// The call fails and taints, neither the sweep nor the solver records
+	// anything, and the scope lowers the flag again.
 	const tref q = parse("ex x (x:bv[2] <= { 1 }:bv[2]).");
 	auto c = ctx_of(q);
-	CHECK_THROWS_AS(ap::decide_finite<node_t>(q, c), std::logic_error);
+	const size_t before = ap::taint_count<node_t>();
+	{
+		const ap::call_scope call(
+			std::chrono::steady_clock::duration::max());
+		CHECK(!ap::decide_finite<node_t>(q, c).has_value());
+		CHECK(ap::call_failed());
+	}
+	CHECK(!ap::call_failed());
+	CHECK(ap::taint_count<node_t>() == before + 1);
+	CHECK(!ap::blast_detail::engine::node_cap_reached);
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(q).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(q).has_value());
+#endif
 }
 
 // An equation's slices are shifted copies of one node, conjoined by the
@@ -259,7 +319,7 @@ TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {
 	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x (!(x:bv[3] = { 5 }:bv[3]) && !(x:bv[3] = { 2 }:bv[3]))."));
 	{
-		const ap::time_limit_scope limit(
+		const ap::call_scope limit(
 			std::chrono::steady_clock::duration::zero());
 		auto c = ctx_of(k);
 		const size_t before = ap::taint_count<node_t>();
@@ -267,6 +327,32 @@ TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {
 		CHECK(ap::ask<node_t>(k, c.type) == ap::answer::unknown);
 		CHECK(ap::taint_count<node_t>() == before + 2);
 		CHECK(ap::time_limit_expired());
+	}
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+#endif
+	CHECK(decide(k) == true);
+}
+
+TEST_CASE("T2: after a FAIL neither the sweep nor the solver runs") {
+	// A query no other case asks, so no table answers it. Once the call has
+	// failed each check point answers `unknown` and taints, as past the
+	// limit, but marks no expiry; nothing is recorded, and the same query
+	// decides once the call is over.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (!(x:bv[3] = { 3 }:bv[3]) "
+		"&& !(x:bv[3] = { 4 }:bv[3]))."));
+	{
+		const ap::call_scope call(
+			std::chrono::steady_clock::duration::max());
+		auto c = ctx_of(k);
+		ap::fail<node_t>();
+		const size_t before = ap::taint_count<node_t>();
+		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
+		CHECK(ap::ask<node_t>(k, c.type) == ap::answer::unknown);
+		CHECK(ap::taint_count<node_t>() == before + 2);
+		CHECK(!ap::time_limit_expired());
 	}
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());

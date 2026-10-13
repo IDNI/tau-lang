@@ -88,9 +88,6 @@ enum bdd_params {
 	NODE_CAP = (1u << 4)
 };
 
-// Thrown by a universe with NODE_CAP when a new node would pass its cap.
-struct bdd_node_cap_reached {};
-
 /* Options for bdd instantiation. The class handles dependencies and restrictions
  * between parameters. Create by static functions bdd_options::create.
  */
@@ -177,7 +174,7 @@ struct bdd_reference {
 
 	// The masks make each bitfield store visibly fit its width. in/out are
 	// 0/1 inverter flags, table_full() keeps an id below 2^ID_WIDTH, and the
-	// asserts catch a value that does not fit.
+	// asserts flag a value that does not fit.
 	static constexpr ref_type flag_mask = 1;
 	static constexpr ref_type shift_mask = (ref_type{1} << SHIFT_WIDTH) - 1;
 	static constexpr ref_type id_mask = (ref_type{1} << ID_WIDTH) - 1;
@@ -299,7 +296,7 @@ struct bdd_reference<false, INV_ORDER, ID_WIDTH, SHIFT_WIDTH> {
 
 	// The masks make each bitfield store visibly fit its width. in/out are
 	// 0/1 inverter flags, table_full() keeps an id below 2^ID_WIDTH, and the
-	// asserts catch a value that does not fit.
+	// asserts flag a value that does not fit.
 	static constexpr ref_type flag_mask = 1;
 	static constexpr ref_type id_mask = (ref_type{1} << ID_WIDTH) - 1;
 
@@ -1136,6 +1133,23 @@ bool(*bdd<B, o>::var_cmp)(uint_t, uint_t) = [](uint_t vl, uint_t vr){
 	else return vl > vr;
 };
 
+/* The node cap of a universe with NODE_CAP; a universe without it has
+ * neither member.
+ */
+template<bdd_options o, bool = o.has_node_cap()>
+struct bdd_node_cap {};
+
+template<bdd_options o>
+struct bdd_node_cap<o, true> {
+	// The size V may reach.
+	inline static size_t node_cap = SIZE_MAX;
+	// Raised by an insertion past node_cap, which stores nothing and gives
+	// F. While it is up every memoised operation answers F and writes no
+	// memo, as with a full table, so the universe and the memos stay exact.
+	// The owner of the cap lowers it.
+	inline static bool node_cap_reached = false;
+};
+
 /* Specialization of the BDD engine for the two-element algebra Bool:
  * a classical BDD. The only constants are T and F, held as sentinel
  * universe entries (see create_universe(Bool)), so a bdd value IS a
@@ -1143,11 +1157,12 @@ bool(*bdd<B, o>::var_cmp)(uint_t, uint_t) = [](uint_t vl, uint_t vr){
  * test. Members not commented here follow the contracts documented on
  * the primary template above. Additions over the primary template:
  * the n-ary conjunction bdd_and_many with its am_* machinery and the
- * and_many_memo cache.
+ * and_many_memo cache, and the node cap (NODE_CAP, see bdd_node_cap).
  */
 
 template<bdd_options o>
-struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order(), o.idW, o.shiftW>> {
+struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order(), o.idW, o.shiftW>>,
+		      bdd_node_cap<o> {
 	using bdd_ref = bdd_reference<o.has_varshift(), o.has_inv_order(), o.idW, o.shiftW>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 
@@ -1162,10 +1177,6 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		std::unordered_map<bdd_node_t, size_t>>::type Mn;
 	inline static bdd_ref T, F;
 	inline static initializer I;
-	// With NODE_CAP: the size V may reach. Adding a node past it throws
-	// bdd_node_cap_reached before anything is stored, so the universe and
-	// the caches stay consistent and an operation unwinds mid-way.
-	inline static size_t node_cap = SIZE_MAX;
 
 	// Constant test by universe id: with output inverters T and F
 	// share sentinel entry 0, otherwise they are entries 0 and 1
@@ -1188,11 +1199,18 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> ex_memo;
 	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> all_memo;
 
-	// With a full table every memoized operation answers F at once: the
-	// result is unknown anyway, and without memo writes the recursion
-	// would otherwise not be bounded by the memos.
+	// With a full table, or a reached node cap, every memoized operation
+	// answers F at once: the result is unknown anyway, and without memo
+	// writes the recursion would otherwise not be bounded by the memos.
+	static bool memos_off() {
+		if constexpr (o.has_node_cap())
+			return bdd_node_table_exhausted
+				|| bdd::node_cap_reached;
+		else return bdd_node_table_exhausted;
+	}
+
 	static bool check_cache(bdd_ref& x, const auto& cache) {
-		if (bdd_node_table_exhausted) return x = F, true;
+		if (memos_off()) return x = F, true;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			if (auto it = cache.find(bdd_ref::to_cache_node(x, x.shift));
 				it != cache.end()) {
@@ -1214,7 +1232,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	}
 
 	static bool check_cache(bdd_ref& x, bdd_ref y, const auto& cache) {
-		if (bdd_node_table_exhausted) return x = F, true;
+		if (memos_off()) return x = F, true;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			auto d = std::max(x.shift, y.shift);
 			if (auto it = cache.find({bdd_ref::to_cache_node(x, d),
@@ -1240,7 +1258,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	}
 
 	static bool check_cache(bdd_ref& x, uint_t v, const auto& cache){
-		if (bdd_node_table_exhausted) return x = F, true;
+		if (memos_off()) return x = F, true;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			if (auto it = cache.find(
 				{bdd_ref::to_cache_node(x, x.shift),
@@ -1264,7 +1282,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	}
 
 	static void update_cache(bdd_ref x, bdd_ref r, auto& cache) {
-		if (bdd_node_table_exhausted) return;
+		if (memos_off()) return;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			cache.emplace(bdd_ref::to_cache_node(x, x.shift),
 				      bdd_ref::to_cache_node(r, x.shift));
@@ -1275,7 +1293,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	}
 
 	static void update_cache(bdd_ref x, uint_t v, bdd_ref r, auto& cache) {
-		if (bdd_node_table_exhausted) return;
+		if (memos_off()) return;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			cache.emplace(std::pair<bdd_ref, uint_t>{
 				bdd_ref::to_cache_node(x, x.shift),
@@ -1291,7 +1309,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	}
 
 	static void update_cache(bdd_ref x, bdd_ref y, bdd_ref r, auto &cache) {
-		if (bdd_node_table_exhausted) return;
+		if (memos_off()) return;
 		if constexpr (o.has_varshift() && o.has_inv_order()) {
 			auto d = std::max(x.shift, y.shift);
 			cache.emplace(std::array<bdd_ref, 2>{
@@ -1331,6 +1349,15 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		return bdd_node_table_exhausted = true;
 	}
 
+	// With NODE_CAP, a universe of node_cap entries takes no more nodes
+	// (see bdd_node_cap)
+	static bool cap_reached() {
+		if constexpr (o.has_node_cap()) {
+			if (V.size() < bdd::node_cap) return false;
+			return bdd::node_cap_reached = true;
+		} else return false;
+	}
+
 	static bdd_ref add(uint_t v, bdd_ref h, bdd_ref l) {
 #ifdef DEBUG
 		if constexpr (o.has_varshift()) assert(v < pow(2, o.shiftW));
@@ -1360,8 +1387,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		bdd_node_t n(v, h, l);
 		if (auto it = Mn.find(n); it != Mn.end())
 			return bdd_ref(in, out, it->second);
-		if constexpr (o.has_node_cap())
-			if (V.size() >= node_cap) throw bdd_node_cap_reached{};
+		if (cap_reached()) return F;
 		if (table_full()) return F;
 		Mn.emplace(n, V.size());
 		V.emplace_back(n);
@@ -1375,8 +1401,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		node_skeleton<bdd_ref> n(h, l);
 		if (auto it = Mn.find(n); it != Mn.end())
 			return bdd_ref(in, out, v, it->second);
-		if constexpr (o.has_node_cap())
-			if (V.size() >= node_cap) throw bdd_node_cap_reached{};
+		if (cap_reached()) return F;
 		if (table_full()) return F;
 		Mn.emplace(n, V.size());
 		V.emplace_back(n);
@@ -1545,6 +1570,9 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		if (v.size() == 1) return v[0];
 		// bdd_and memoises a pair already.
 		if (v.size() == 2) return bdd_and(v[0], v[1]);
+		// As in check_cache: a capped expansion would visit every path.
+		if constexpr (o.has_node_cap())
+			if (bdd::node_cap_reached) return F;
 		auto it = and_many_memo.find(v);
 		if (it != and_many_memo.end()) return it->second;
 		bdd_ref res = F, h, l;
@@ -1562,10 +1590,10 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		return memo_and_many(v, bdd::add(m, h, l));
 	}
 
-	// Record r as the conjunction of v (no write while the node table is
-	// exhausted) and return r
+	// Record r as the conjunction of v (no write while memos_off) and
+	// return r
 	static bdd_ref memo_and_many(const std::vector<bdd_ref>& v, bdd_ref r) {
-		if (!bdd_node_table_exhausted) and_many_memo.emplace(v, r);
+		if (!memos_off()) and_many_memo.emplace(v, r);
 		return r;
 	}
 

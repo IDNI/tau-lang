@@ -107,32 +107,61 @@ TEST_CASE("time limit: a scope sets the deadline and the expired flag, and "
 	"restores the enclosing ones") {
 	using duration = std::chrono::steady_clock::duration;
 	const size_t before = ap::taint_count<node_t>();
-	CHECK(!ap::time_limit_hit<node_t>());           // no scope, no limit
+	CHECK(!ap::call_should_stop<node_t>());           // no scope, no limit
 	CHECK(!ap::time_limit_expired());
 	{
-		const ap::time_limit_scope outer(duration::zero());
+		const ap::call_scope outer(duration::zero());
 		CHECK(!ap::time_limit_expired());       // no check point yet
-		CHECK(ap::time_limit_hit<node_t>());
+		CHECK(ap::call_should_stop<node_t>());
 		CHECK(ap::time_limit_expired());
 		{
-			const ap::time_limit_scope inner(duration::max());
+			const ap::call_scope inner(duration::max());
 			CHECK(!ap::time_limit_expired());
-			CHECK(!ap::time_limit_hit<node_t>());
+			CHECK(!ap::call_should_stop<node_t>());
 		}
 		CHECK(ap::time_limit_expired());
-		CHECK(ap::time_limit_hit<node_t>());
+		CHECK(ap::call_should_stop<node_t>());
 	}
 	CHECK(!ap::time_limit_expired());
-	CHECK(!ap::time_limit_hit<node_t>());
+	CHECK(!ap::call_should_stop<node_t>());
 	// Every hit taints, not only the first; a check point within the limit
 	// does not.
 	CHECK(ap::taint_count<node_t>() == before + 2);
 	// A negative limit is a zero one.
 	{
-		const ap::time_limit_scope past(-duration(1));
-		CHECK(ap::time_limit_hit<node_t>());
+		const ap::call_scope past(-duration(1));
+		CHECK(ap::call_should_stop<node_t>());
 	}
-	CHECK(!ap::time_limit_hit<node_t>());
+	CHECK(!ap::call_should_stop<node_t>());
+}
+
+// --- FAIL (§7) ---------------------------------------------------------------------
+
+TEST_CASE("FAIL: a scope starts its call unfailed and restores the enclosing "
+	"flag; each FAIL taints") {
+	using duration = std::chrono::steady_clock::duration;
+	const size_t before = ap::taint_count<node_t>();
+	{
+		const ap::call_scope outer(duration::max());
+		CHECK(!ap::call_failed());
+		CHECK(!ap::call_should_stop<node_t>());
+		ap::fail<node_t>();
+		CHECK(ap::call_failed());
+		{
+			const ap::call_scope inner(duration::max());
+			CHECK(!ap::call_failed());
+			ap::fail<node_t>();
+			CHECK(ap::call_failed());
+		}
+		CHECK(ap::call_failed());
+		// Every check point after it stops the call, and taints, but
+		// marks no expiry: the time limit is untouched.
+		CHECK(ap::call_should_stop<node_t>());
+		CHECK(!ap::time_limit_expired());
+	}
+	CHECK(!ap::call_failed());
+	CHECK(!ap::call_should_stop<node_t>());
+	CHECK(ap::taint_count<node_t>() == before + 3);
 }
 
 // --- the unconditional structural tables (both build types) -----------------------

@@ -106,8 +106,8 @@ std::optional<tref> try_guard_split(const trefs& cs, const block& X,
  *
  * An arm that simplifies to a constant is no case and is inserted as it
  * stands; an arm deciding `T` leaves the other unpushed. Each arm pushed
- * reads the clock first (§3 time limit); past the limit the two guarded arms
- * come back re-wrapped, unpushed.
+ * reads the clock first (§3 time limit); past the limit, or after a FAIL
+ * (§7), the two guarded arms come back re-wrapped, unpushed.
  *
  * @param na the F-arm's guard, `¬a` when absent: a compound guard passes its
  *        `neg`, and is no equation, so it has no pin arm

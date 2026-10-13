@@ -3,9 +3,10 @@
 /**
  * @file ctx.h
  * @brief Anti-prenexing foundations: `ctx` (the §1 ctx table), the call's
- * time limit (§3), the memo tables — the six §1 result tables, the caches of
- * three pure term functions, and the structural per-node facet tables — the
- * memo wrapper with its taint rule (§1 cache scope), and the flush.
+ * time limit (§3) and FAIL (§7), the memo tables — the six §1 result tables,
+ * the caches of three pure term functions, and the structural per-node facet
+ * tables — the memo wrapper with its taint rule (§1 cache scope), and the
+ * flush.
  *
  * Every table is an entry of `enum class table` with a `table_traits`
  * specialisation and a static GC-registered `create_cache` instance. A
@@ -26,7 +27,7 @@
  * FLUSH: when the solver configuration changes, every table whose entries
  * could embed a solver verdict is cleared. `qbf_memo` is exempt from every
  * flush. TIME LIMIT: a check point past the deadline is a taint source, so a
- * computation it cut short writes no entry either.
+ * computation it cut short writes no entry either; so is a FAIL.
  *
  * Single-threaded, like every knob and cache in the library.
  */
@@ -129,37 +130,51 @@ size_t taint_count();
 template <NodeType node>
 void taint();
 
-// --- the time limit ---------------------------------------------------------------
+// --- the call: its time limit and FAIL --------------------------------------------
 
 /**
- * @brief §3 `time_limit`, scoped to one `anti_prenex` call: the deadline is
- * `limit` from construction and the call starts unexpired; the enclosing
- * deadline and expired flag come back at destruction. A limit past the
- * clock's range, such as `anti_prenex`'s default `duration::max()`, is no
- * limit.
+ * @brief The state of one `anti_prenex` call: §3 `time_limit`, whose
+ * deadline is `limit` from construction, and the expired and failed flags,
+ * which start lowered; the enclosing call's state comes back at
+ * destruction. A limit past the clock's range, such as `anti_prenex`'s
+ * default `duration::max()`, is no limit.
  */
-class time_limit_scope {
+class call_scope {
 public:
-	explicit time_limit_scope(std::chrono::steady_clock::duration limit);
-	~time_limit_scope();
-	time_limit_scope(const time_limit_scope&) = delete;
-	time_limit_scope& operator=(const time_limit_scope&) = delete;
+	explicit call_scope(std::chrono::steady_clock::duration limit);
+	~call_scope();
+	call_scope(const call_scope&) = delete;
+	call_scope& operator=(const call_scope&) = delete;
 private:
 	std::chrono::steady_clock::time_point saved;
 	bool saved_expired;
+	bool saved_failed;
 };
 
 /**
- * @brief §3 a CHECK POINT: is the running call's deadline reached? A yes
- * taints (§1 cache scope) and marks the call expired, each time it is given,
- * so every computation the caller's graceful exit cuts short stays out of
- * the taint-aware tables. One clock read under a limit, none without.
+ * @brief §3 a CHECK POINT: should the running call stop? Yes once it met a
+ * FAIL (§7), and once its deadline is reached, which marks it expired. A yes
+ * taints (§1 cache scope) each time it is given, so every computation the
+ * caller's graceful exit cuts short stays out of the taint-aware tables. One
+ * clock read under a limit, none without one or after a FAIL.
  */
 template <NodeType node>
-bool time_limit_hit();
+bool call_should_stop();
 
 /// Has a check point of the running call found its deadline reached?
 inline bool time_limit_expired();
+
+/**
+ * @brief §7 `FAIL`: the running call met a node its route cannot read, a
+ * routing bug and never a verdict. Taints (§1 cache scope) and marks the
+ * call failed, so that every later check point exits and the entry returns
+ * an error (§3).
+ */
+template <NodeType node>
+void fail();
+
+/// Has the running call met a FAIL?
+inline bool call_failed();
 
 // --- the tables -------------------------------------------------------------------
 
@@ -436,9 +451,8 @@ void store(const typename table_traits<node, T>::key_t& key,
  * unchanged across the computation; a hit inside the computation is a hit
  * inside every enclosing one, so transitivity comes for free. For every other
  * table it is recorded unconditionally. The result is always returned; a
- * tainted result is returned but never cached. A `compute()` that throws
- * records nothing. When the table does not exist this is a plain `compute()`
- * and nothing else.
+ * tainted result is returned but never cached. When the table does not exist
+ * this is a plain `compute()` and nothing else.
  */
 template <NodeType node, table T, typename Compute>
 	requires (table_traits<node, T>::gated)

@@ -167,7 +167,7 @@ tref push_ex_block(tref body, const block& X,
 	if (Xc.empty()) return body;
 	for (const block& P : connected_components<node>(Xc, body)) {
 		// The callback, per component, on the ∃ wrap of the whole
-		// narrowed block over the body AS IT STANDS — a throwaway
+		// narrowed block over the body AS IT STANDS — a scratch
 		// node, never a memo key.
 		const bool keep = kf(rewrap<node>(body, Xc));
 		// `for_component` is §5's whole ctx setup: `prio` over `P` and

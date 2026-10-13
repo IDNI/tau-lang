@@ -114,7 +114,7 @@ bool invariant_4(tref n) {
 /// out of reach — it does not decide a formula holding an unresolved
 /// reference — and the case then rests on the structural claims alone.
 tref anti_prenexed(tref phi, bool equivalent = true) {
-	const tref got = ap::anti_prenex<node_t>(phi);
+	const tref got = ap::anti_prenex<node_t>(phi).value();
 	if (equivalent) CHECK(are_nso_equivalent<node_t>(got, phi));
 	CHECK(invariant_4(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
@@ -282,7 +282,7 @@ TEST_CASE("M12: a kept block leaves a functional quantifier, resolved later") {
 	// the checker does not read a reference.
 	const tref phi = parse("ex x ((q(y) x | q(w) x') = 0).");
 	auto keep_all = [](tref) { return true; };
-	const tref got = ap::anti_prenex<node_t>(phi, keep_all);
+	const tref got = ap::anti_prenex<node_t>(phi, keep_all).value();
 	CHECK(holds(got, tau::bf_fall));
 	CHECK(binder_count(got) == 0);
 	CHECK(invariant_4(got));
@@ -292,14 +292,14 @@ TEST_CASE("M12: a kept block leaves a functional quantifier, resolved later") {
 	// `RESOLVE_FUNCTIONAL_PLAIN` resolves the chain, and what is left is
 	// the answer the plain run gives directly, `q(y)·q(w) = 0`, binder-free
 	// and chain-free.
-	const tref plain = ap::anti_prenex<node_t>(phi);
-	CHECK(ap::anti_prenex<node_t>(got) == plain);
+	const tref plain = ap::anti_prenex<node_t>(phi).value();
+	CHECK(ap::anti_prenex<node_t>(got).value() == plain);
 	CHECK(binder_count(plain) == 0);
 	CHECK(!holds(plain, tau::bf_fall));
 	// On a pure term the piece is closed and folds under the same callback:
 	// `∃x. x·y ∪ x′·w = 0` comes back `y·w = 0`, which the checker reads.
 	const tref pure = parse("ex x (xy | x'w = 0).");
-	const tref pg = ap::anti_prenex<node_t>(pure, keep_all);
+	const tref pg = ap::anti_prenex<node_t>(pure, keep_all).value();
 	CHECK(are_nso_equivalent<node_t>(pg, parse("yw = 0.")));
 	CHECK(are_nso_equivalent<node_t>(pg, pure));
 }

@@ -358,7 +358,7 @@ TEST_CASE("C10: each arm pushed reads the clock first") {
 	// first arm is past it (§3), so both guarded arms come back re-wrapped,
 	// unpushed, and the call is marked expired.
 	fixture f = make(spanning);
-	const ap::time_limit_scope limit(
+	const ap::call_scope limit(
 		std::chrono::steady_clock::duration::zero());
 	const size_t before = ap::taint_count<node_t>();
 	const std::optional<tref> got = decomposed(f);

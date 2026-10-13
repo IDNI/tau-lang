@@ -37,8 +37,9 @@ namespace idni::tau_lang::anti_prenexing {
  * (`canonicalise_binder_ids`): it is the memo key as it stands.
  *
  * The clock is read before the algebra is asked (§3 time limit); a cached
- * verdict reads none. Past the limit the answer is `unknown`, unposed and
- * unrecorded. The query itself runs unbounded once posed.
+ * verdict reads none. Past the limit, or after a FAIL (§7), the answer is
+ * `unknown`, unposed and unrecorded. The query itself runs unbounded once
+ * posed.
  */
 template <NodeType node>
 answer ask(tref q, ba_type_id type);

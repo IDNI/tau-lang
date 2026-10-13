@@ -778,8 +778,8 @@ TEST_CASE("WC14: a guarded assignment whose leaf has two variables is "
 	}) {
 		auto rr = get_nso_rr(src);
 		REQUIRE(rr.has_value());
-		CHECK(tau::get(ap::anti_prenex<node_t>(rr.value().main->get()))
-			.equals_T());
+		CHECK(tau::get(ap::anti_prenex<node_t>(
+			rr.value().main->get()).value()).equals_T());
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV
@@ -874,7 +874,7 @@ TEST_CASE("WQ4: the whole pipeline leaves a set pin to the theory") {
 		auto rr = get_nso_rr(src);
 		REQUIRE(rr.has_value());
 		const tref phi = rr.value().main->get();
-		const tref got = ap::anti_prenex<node_t>(phi);
+		const tref got = ap::anti_prenex<node_t>(phi).value();
 		REQUIRE(got != nullptr);
 		CHECK(are_nso_equivalent<node_t>(got, phi));
 	}

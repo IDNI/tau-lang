@@ -56,16 +56,19 @@ inline constexpr auto sweep_options =
  * then `ASK`. Nothing comes back when the sweep did not finish and the
  * solver answered `unknown` — the elimination's budget taint source (§1
  * cache scope). A query whose bits exceed the universe's 2^22 variable ids
- * is not swept at all, and goes to `ASK`. The clock is read before the
- * sweep and again in `ASK` (§3 time limit); a cached verdict reads none.
- * Past the limit nothing comes back either, unswept and unrecorded.
+ * is not swept at all, and goes to `ASK`; so does every query while the
+ * full-table flag `bdd_node_table_exhausted` stands. The clock is read
+ * before the sweep and again in `ASK` (§3 time limit); a cached verdict
+ * reads none. Past the limit, or after a FAIL, nothing comes back either,
+ * unswept and unrecorded.
  *
  * `BIT_BLAST`'s `FAIL`: a node the sweep has no rule for — an order atom, a
  * `bf_neq`, an arithmetic operator or a width cast, a reference, a temporal
- * operator, a node of another type, a symbolic constant — throws
- * `std::logic_error` in every build. Such a node is a routing bug, never a
- * verdict (§7). A free variable, which the contract excludes, throws the
- * same way.
+ * operator, a node of another type, a symbolic constant — is `fail` (ctx.h)
+ * in every build: the call is marked failed and tainted, the walk stops,
+ * nothing is recorded, `ASK` is not asked, and nothing comes back. Such a
+ * node is a routing bug, never a verdict (§7). A free variable, which the
+ * contract excludes, fails the same way.
  *
  * The caller canonicalises @p q (`canonicalise_binder_ids`): it is the memo
  * key as it stands.

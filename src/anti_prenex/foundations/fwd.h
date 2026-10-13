@@ -83,7 +83,7 @@ template <NodeType node>
 using keep_functional_fn = std::function<bool(tref)>;
 
 /// The default `keep_functional_fn`: keep nothing, whatever the node. Never
-/// an empty `std::function`, which would throw when called.
+/// an empty `std::function`, which cannot be called.
 template <NodeType node>
 inline const keep_functional_fn<node> keep_no_functional =
 	[](tref) { return false; };
