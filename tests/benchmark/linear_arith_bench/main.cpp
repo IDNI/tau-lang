@@ -72,12 +72,28 @@ const std::vector<family_entry> families = {
 		  { "coef", "0 small coefficients, 1 up to 2^(n-1)" },
 		  { "seed", "the generator's seed" } },
 		family_d2, validate_d2 },
+	{ "M0", "ledger core",
+		{ { "k", "accounts" }, { "m", "transactions per block" } },
+		family_m0, validate_m0 },
+	{ "M1", "spending caps",
+		{ { "vest", "0 the window limit, 1 vesting" }, { "k", "accounts" },
+		  { "d", "window" }, { "D", "deadline" },
+		  { "R", "the request clamp" }, { "cliff", "the vesting cliff" } },
+		family_m1, validate_m1 },
+	{ "M2", "multisig quorum",
+		{ { "k", "signers" }, { "f", "byzantine signers" },
+		  { "weights", "0 unit, 1 random from 1 to 3" },
+		  { "seed", "the weights' seed" } },
+		family_m2, validate_m2 },
+	{ "M4", "batch auction",
+		{ { "k", "orders per side" }, { "Q", "the quantity clamp" } },
+		family_m4, validate_m4 },
 };
 
 const char* const options_text =
 R"(usage: linear_arith_bench [options]
-  --family LIST          families to run, from A1,A2,A3,B1,B2,C1,D1,D2
-                         (default: all of them)
+  --family LIST          families to run, from A1,A2,A3,B1,B2,C1,D1,D2,
+                         M0,M1,M2,M4 (default: all of them)
   --tier NAME            tiny or small (default tiny; small under --validate)
   --reading LIST         readings from R,S,V (default all of them)
   --widths LIST          bv widths n (default: each point's least width

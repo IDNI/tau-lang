@@ -103,6 +103,27 @@ std::vector<validation> validate_d1(const grid& g);
 std::vector<instance> family_d2(const grid& g);
 std::vector<validation> validate_d2(const grid& g);
 
+/// Family M0, ledger core; knobs `k` (accounts) and `m` (transactions per
+/// block).
+std::vector<instance> family_m0(const grid& g);
+std::vector<validation> validate_m0(const grid& g);
+
+/// Family M1, spending caps; knobs `vest` (0 the window limit, 1 vesting),
+/// `k` (accounts), `d` (window), `D` (deadline), `R` (the request clamp) and
+/// `cliff` (the vesting cliff).
+std::vector<instance> family_m1(const grid& g);
+std::vector<validation> validate_m1(const grid& g);
+
+/// Family M2, multisig quorum; knobs `k` (signers), `f` (byzantine
+/// signers), `weights` (0 unit, 1 random) and `seed`.
+std::vector<instance> family_m2(const grid& g);
+std::vector<validation> validate_m2(const grid& g);
+
+/// Family M4, batch auction; knobs `k` (orders per side) and `Q` (the
+/// quantity clamp).
+std::vector<instance> family_m4(const grid& g);
+std::vector<validation> validate_m4(const grid& g);
+
 } // namespace la_bench
 
 #endif // __IDNI__TAU__LINEAR_ARITH_BENCH__FAMILIES_H__

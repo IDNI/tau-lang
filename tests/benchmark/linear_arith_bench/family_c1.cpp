@@ -10,17 +10,15 @@
 //          || (f_j[t] = 0 && s_j[t-1] + d_j[t] + 1 = e[t-1])))
 //          -> acc_j[t-1] = f_j[t]
 // f_j and d_j are inputs of the step after acc_j, so the ladder quantifies
-// them after it. e is an input, or with `state` the receiver's own output
-// without a start value:
+// them after it. e is an input, or with `state` the receiver's own output,
+// starting at the sender's first number:
+//   e[0] = 0
 //   always e[t] = e[t-1] + acc_1[t-1] + ... + acc_k[t-1]
 // A distance s - e is ambiguous when it lies both in [0, W - 1] and in
 // [2^n - W, 2^n - 1]; such a distance exists iff W > 2^(n-1).
-//   R  T iff W <= 2^(n-1), or with `state`, T = 1 and k (2W - 2^n) < 2^n.
-//      Where e is fixed before the numbers, as an input e always is and the
-//      receiver's from step 1 on, the environment sends a number at an
-//      ambiguous distance. The receiver picks e[0] after the numbers of
-//      step 0, and k intervals of 2W - 2^n ambiguous distances cannot cover
-//      the 2^n numbers.
+//   R  T iff W <= 2^(n-1): e is known when the numbers come, an input of
+//      the same step or the receiver's own from its start and its answers,
+//      so the environment sends a number at an ambiguous distance.
 //   S  the scenario makes every packet ambiguous, through a second distance
 //      g_j only S reads: f_j[t] = 1, d_j[t] < W, g_j[t] < W,
 //      s_j[t-1] = e[t-1] + d_j[t] and s_j[t-1] + g_j[t] + 1 = e[t-1]:
@@ -107,10 +105,7 @@ char closed_form(const point& p) {
 	const unsigned long long half = 1ull << (p.least - 1);
 	bool holds = false;
 	switch (p.rd) {
-	case reading::R:
-		holds = p.W <= half || (p.state && p.T == 1
-			&& p.k * (p.W - half) < half);
-		break;
+	case reading::R: holds = p.W <= half; break;
 	case reading::S: holds = p.W > half; break;
 	case reading::V:
 		holds = p.c == controller::below ? p.W <= half : p.W < half;
@@ -188,9 +183,7 @@ bool reference_r(const point& p) {
 				return true;
 		return false;
 	};
-	// The stateful receiver picks e[0] after the numbers of step 0.
-	const unsigned first = p.state ? 1 : 0;
-	for (unsigned t = p.T; t-- > first;) {
+	for (unsigned t = p.T; t-- > 0;) {
 		for (unsigned e = 0; e < N; ++e) {
 			bool every = true;
 			for (size_t i = 0; i < numbers.count() && every; ++i)
@@ -200,20 +193,20 @@ bool reference_r(const point& p) {
 		std::swap(wins, before);
 		every_wins = std::ranges::all_of(wins, [](char w) { return w != 0; });
 	}
-	if (!p.state) return every_wins;
-	for (size_t i = 0; i < numbers.count(); ++i) {
-		bool some = false;
-		for (unsigned e = 0; e < N && !some; ++e)
-			some = some_answer(e, numbers.at(i));
-		if (!some) return false;
-	}
-	return true;
+	return p.state ? wins[0] != 0 : every_wins;
+}
+
+// The e of step 0: the receiver's 0, or any input.
+std::vector<char> first_numbers(const point& p, unsigned N) {
+	std::vector<char> e(N, p.state ? 0 : 1);
+	e[0] = 1;
+	return e;
 }
 
 bool reference_s(const point& p) {
 	const tables tb(p);
 	const unsigned N = tb.N;
-	std::vector<char> reached(N, 1), next(N);
+	std::vector<char> reached = first_numbers(p, N), next(N);
 	// Steps 0..T-1 each answer packets the next step's scenario reveals.
 	for (unsigned t = 0; t < p.T; ++t) {
 		std::ranges::fill(next, 0);
@@ -251,7 +244,7 @@ bool reference_v(const point& p) {
 		const unsigned long long distance = (s + N - e) % N;
 		return p.c == controller::below ? distance < p.W : distance <= p.W;
 	};
-	std::vector<char> reached(N, 1), next(N);
+	std::vector<char> reached = first_numbers(p, N), next(N);
 	for (unsigned t = 0; t < p.T; ++t) {
 		std::ranges::fill(next, p.state ? 0 : 1);
 		for (unsigned e = 0; e < N; ++e) {
@@ -317,12 +310,15 @@ program build(const point& p, unsigned n) {
 				+ " = " + flag + "))";
 		});
 	});
-	if (p.state) for (part_of where : { part_of::spec, part_of::controller })
+	if (p.state) for (part_of where : { part_of::spec, part_of::controller }) {
+		prog.at_step(0, [=](instance_writer& w) {
+			return w.at(e, 0) + " = " + w.constant(0); }, where);
 		prog.always(1, [=](instance_writer& w) {
 			return w.at(e, 0) + " = " + w.at(e, 1) + " + "
 				+ join(k, " + ", [&](unsigned j) {
 					return w.at(acc[j - 1], 1); });
 		}, where);
+	}
 	prog.always(1, [=](instance_writer& w) {
 		return join(k, " && ", [&](unsigned j) {
 			return "(" + w.at(f[j - 1], 0) + " = " + w.constant(1) + ") && "
