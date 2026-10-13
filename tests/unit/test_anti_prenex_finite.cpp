@@ -24,7 +24,7 @@
 // `taint_count` — global and never reset — and `same` on the shapes.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/finite.h"
 
 #include <algorithm>

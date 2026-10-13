@@ -41,7 +41,7 @@
 // of a BDD-backed term.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/foundations/dag.h"
 #include "anti_prenex/foundations/terms.h"
 #include "anti_prenex/foundations/prims.h"

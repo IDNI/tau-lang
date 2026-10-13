@@ -26,7 +26,7 @@
 // one (invariant 4).
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/witness/witness.h"
 #include "anti_prenex/anti_prenex.h"
 
@@ -764,6 +764,7 @@ TEST_CASE("WC13: every atom the witness rewrote is simplified, so a strict "
 	CHECK(are_nso_equivalent<node_t>(finished(*r), ex("x", pin)));
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("WC14: a guarded assignment whose leaf has two variables is "
 	"eliminated whole") {
 	// A conditional, and the CNF spelling of one whose then-branch is
@@ -781,5 +782,6 @@ TEST_CASE("WC14: a guarded assignment whose leaf has two variables is "
 			.equals_T());
 	}
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE

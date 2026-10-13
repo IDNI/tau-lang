@@ -34,7 +34,7 @@
 // juxtaposition is conjunction, so every input keeps its parentheses.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "normalizer.h"
 #include "anti_prenex/anti_prenex.h"
 
@@ -413,6 +413,7 @@ TEST_CASE("L23: a block of three one-variable components resolves") {
 	resolved(got);
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("L24: a bitvector run under a reference leaves its two ∀y units") {
 	// test_antiprenexing.cpp:1556. Phase 2 pins `z`. The `∀y` block's dual
 	// is a disjunction, each disjunct re-wrapping its reference literal,
@@ -429,6 +430,7 @@ TEST_CASE("L24: a bitvector run under a reference leaves its two ∀y units") {
 	CHECK(holds(got, tau::wff_ref));
 	CHECK(!holds_var(got, "z"));
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- 7. a ∀ run reaches the ladder through its dual ---------------------------------
 

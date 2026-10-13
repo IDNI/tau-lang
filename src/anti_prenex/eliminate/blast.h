@@ -3,21 +3,22 @@
 /**
  * @file blast.h
  * @brief §7 `BIT_BLAST` and `DECIDE_FINITE`: the truth of a closed pure
- * query over one bitvector type, decided by a propositional BDD sweep, with
- * the solver behind it.
+ * query over one finite type, decided by a propositional BDD sweep, with
+ * the algebra's closed decision behind it.
  *
- * THE BLAST rides the isomorphism `bv[n] ≅ bool^n` (§7): every pure
- * operation acts per bit, so a term is `n` propositional functions, one per
- * SLICE, an equation the conjunction of its slices' equivalences, and a
- * binder the quantification of its variable's `n` bits. It is
- * compositional, so the blast and the sweep are ONE walk: each formula node
- * yields one BDD, each term node one BDD per slice, and a binder abstracts
- * its bits on its body's BDD as the walk returns. The quantified Boolean
- * formula itself is never built, and `BIT_BLAST` has no function of its own.
+ * THE BLAST rides the isomorphism `τ ≅ bool^n` of a finite type of `n` atoms
+ * (§7; `bv[n]`, for one): every pure operation acts per bit, so a term is
+ * `n` propositional functions, one per SLICE, an equation the conjunction of
+ * its slices' equivalences, and a binder the quantification of its
+ * variable's `n` bits. It is compositional, so the blast and the sweep are
+ * ONE walk: each formula node yields one BDD, each term node one BDD per
+ * slice, and a binder abstracts its bits on its body's BDD as the walk
+ * returns. The quantified Boolean formula itself is never built, and
+ * `BIT_BLAST` has no function of its own.
  *
  * THE UNIVERSE is the sweep's own, `bdd<Bool, sweep_options>`, never the
- * default one behind `sbf`. It is process-wide and append-only: its nodes
- * are never freed, and one node serves every query of its shape.
+ * library's default one. It is process-wide and append-only: its nodes are
+ * never freed, and one node serves every query of its shape.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_H__
@@ -46,7 +47,7 @@ inline constexpr auto sweep_options =
 
 /**
  * @brief §7 `DECIDE_FINITE(q, ctx)`: the truth of the CLOSED pure query
- * @p q, every variable of the bitvector type `ctx.type` — `true`, `false`,
+ * @p q, every variable of the finite type `ctx.type` — `true`, `false`,
  * or nothing, the spec's `unknown`.
  *
  * In order: `qbf_memo`; a `sat` / `unsat` entry of `solver_memo`, where

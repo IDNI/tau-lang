@@ -402,10 +402,6 @@ bool is_pure_equation(tref literal, ba_type_id type);
 template <NodeType node>
 bool is_pure_formula(tref n, ba_type_id type);
 
-/// `true` when @p type is `sbf`, an atomless row of §7's type table.
-template <NodeType node>
-bool is_sbf_type(ba_type_id type);
-
 } // namespace idni::tau_lang::anti_prenexing
 
 #include "terms.tmpl.h"

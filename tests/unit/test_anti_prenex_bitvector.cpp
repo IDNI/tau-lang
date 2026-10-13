@@ -23,7 +23,7 @@
 // delta of `taint_count`, and in Release `solver_memo` through `lookup`.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/bitvector.h"
 
 #include <algorithm>

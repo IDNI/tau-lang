@@ -774,6 +774,47 @@ tref pack_dense_order_between(size_t ba_type, tref lo, tref hi) {
 }
 
 /**
+ * @brief `true` when @p ba_type is a finite Boolean algebra whose constants
+ * its owner reads bit by bit (see ba_has_finite_bits).
+ */
+template <typename Node>
+bool pack_type_is_finite(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			return ba_has_finite_bits<Node, BA>;
+		}).value_or(false);
+}
+
+/**
+ * @brief The number of atoms of the finite type @p ba_type, from the BA that
+ * owns it; 0 when the type is not finite.
+ */
+template <typename Node>
+size_t pack_finite_width(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_finite_bits<Node, BA>)
+				return ba_descriptor<BA, Node>::finite_width(ba_type);
+			return std::nullopt;
+		}).value_or(0);
+}
+
+/**
+ * @brief The constant @p c of the finite type @p ba_type as its
+ * pack_finite_width bits, bit i telling whether atom i lies below it;
+ * nullopt when @p c is no constant of the type or the type is not finite.
+ */
+template <typename Node>
+std::optional<std::vector<bool>> pack_finite_bits(size_t ba_type, tref c) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::vector<bool>> {
+			if constexpr (ba_has_finite_bits<Node, BA>)
+				return ba_descriptor<BA, Node>::finite_bits(ba_type, c);
+			return std::nullopt;
+		});
+}
+
+/**
  * @brief `true` when the BA owning @p ba_type is a non-aba omega-categorical BA.
  *
  * Reads the descriptor flag rather than asking whether the pack contains a

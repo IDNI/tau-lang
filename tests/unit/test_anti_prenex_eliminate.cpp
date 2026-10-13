@@ -6,14 +6,14 @@
 // table, the method contract, ELIMINATE_ATOMLESS_CLAUSE, DISCHARGE), §3
 // (TRY_WITNESS), §1 (the term representation, the leaf hazard, cache scope).
 //
-// TYPES: only the ATOMLESS types (`tau`, `sbf`) and the bitvector family are
-// rows of the table, so every fixture that reaches it carries typed
-// variables, and `ctx.type` is read off the block. The clauses are PARSED
-// whole, as `∃P.ψ`, which both types them — inference gives an untyped
-// variable the `tau` type — and hands the oracle its reference formula; the
-// block is read off the binder chain and the body is put into §1's term
-// representation with `prepare_terms`, the state a caller of ELIMINATE_BLOCK
-// hands over.
+// TYPES: the table has one row per capability of the owning algebra —
+// atomless, finite, non-ABA ω-categorical — so every fixture that reaches it
+// carries typed variables, and `ctx.type` is read off the block. The clauses
+// are PARSED whole, as `∃P.ψ`, which both types them — inference gives an
+// untyped variable the `tau` type — and hands the oracle its reference
+// formula; the block is read off the binder chain and the body is put into
+// §1's term representation with `prepare_terms`, the state a caller of
+// ELIMINATE_BLOCK hands over.
 //
 // A result is checked against `∃P.ψ` by `are_nso_equivalent` wherever the
 // content allows it, and by the solver (`bv_equivalent`) on bitvector
@@ -22,7 +22,7 @@
 // where a reference or a kept functional quantifier puts both out of reach.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "normalizer.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
 
@@ -92,6 +92,7 @@ size_t binder_count(tref n) {
 /// reads.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
+#ifdef TAU_PACK_HAS_BA_BV
 /// THE BITVECTOR ORACLE: `a` and `b` agree on every assignment of their free
 /// variables, asked of the solver as the unsatisfiability of their
 /// exclusive-or.
@@ -103,6 +104,7 @@ bool bv_equivalent(tref a, tref b) {
 	return bv_formula_sat_status<node_t>(differ).value_or(std::nullopt)
 		== bv_sat_status::unsat;
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
 bool no_escape(tref out, tref in) {
@@ -176,20 +178,22 @@ TEST_SUITE("anti_prenex/eliminate") {
 
 // --- the type table -----------------------------------------------------------------
 
-TEST_CASE("T1: one row per type, and none for what is outside the algorithm") {
-	// The atomless row IS the module's statement of which types are
-	// atomless, and `EX_DISTRIBUTES_OVER_NEGATIVES` reads the same row.
+TEST_CASE("T1: one row per capability, and none for what is outside the algorithm") {
+	// An algebra declaring itself atomless takes the atomless row, and
+	// `EX_DISTRIBUTES_OVER_NEGATIVES` reads the same row.
 	CHECK(ap::method<node_t>(tau_type_id<node_t>())
 		== ap::method_kind::atomless);
 	CHECK(ap::method<node_t>(sbf_type_id<node_t>())
 		== ap::method_kind::atomless);
 	CHECK(ap::ex_distributes_over_negatives<node_t>(tau_type_id<node_t>()));
 	CHECK(ap::ex_distributes_over_negatives<node_t>(sbf_type_id<node_t>()));
-	// The bitvector family is §7's router, and `∃` does not distribute
-	// there: over `bv[1]`, `∃x(x ≠ 0 ∧ x′ ≠ 0)` is `F`.
+#ifdef TAU_PACK_HAS_BA_BV
+	// A finite type takes §7's router, and `∃` does not distribute there:
+	// over `bv[1]`, `∃x(x ≠ 0 ∧ x′ ≠ 0)` is `F`.
 	CHECK(ap::method<node_t>(bv_type_id<node_t>(8))
-		== ap::method_kind::bitvector);
+		== ap::method_kind::finite);
 	CHECK(!ap::ex_distributes_over_negatives<node_t>(bv_type_id<node_t>(8)));
+#endif
 #ifndef DEBUG
 	// The untyped id is no row at all: a block of such a type reaching the
 	// push is a caller bug, which Debug asserts on. Release answers
@@ -261,6 +265,7 @@ TEST_CASE("E3: the strip scopes out what no longer holds a block variable") {
 
 // --- the dispatch --------------------------------------------------------------------
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("E4: the bitvector router freezes a reference's component whole") {
 	// `q(x)` is opaque to both of the router's engines, and `x·a = 0`
 	// shares `x` with it: the component `{x·a = 0, q(x)}` comes back
@@ -269,7 +274,7 @@ TEST_CASE("E4: the bitvector router freezes a reference's component whole") {
 	// the witness pass leaves the block alone.
 	fixture f = make("ex x (x:bv[2] a:bv[2] = { 0 }:bv[2] "
 		"&& q(x:bv[2]) && z:bv[2] b:bv[2] = { 0 }:bv[2]).");
-	REQUIRE(ap::method<node_t>(f.c.type) == ap::method_kind::bitvector);
+	REQUIRE(ap::method<node_t>(f.c.type) == ap::method_kind::finite);
 	trefs indep, dep;
 	for (tref m : ap::members<node_t>(f.clause))
 		(ap::fv_meets<node_t>(m, f.P) ? dep : indep).push_back(m);
@@ -324,6 +329,7 @@ TEST_CASE("E4c: an arithmetic bitvector block is decided by the solver") {
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- the atomless method, end to end -------------------------------------------------
 

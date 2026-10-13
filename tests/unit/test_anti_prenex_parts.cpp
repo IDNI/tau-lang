@@ -9,7 +9,7 @@
 // one kind test per conjunct.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/shared/parts.h"
 
 using namespace idni::tau_lang;

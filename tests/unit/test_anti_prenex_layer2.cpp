@@ -28,7 +28,7 @@
 // parentheses wherever the body must stop.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
 
 using namespace idni::tau_lang;

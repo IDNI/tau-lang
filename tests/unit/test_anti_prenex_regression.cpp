@@ -33,7 +33,7 @@
 // juxtaposition is conjunction, so every input keeps its parentheses.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "normalizer.h"
 #include "anti_prenex/anti_prenex.h"
 
@@ -275,6 +275,7 @@ TEST_CASE("R11: no block variable escapes its scope") {
 
 // --- PureBaBvEliminability: the two halves of the bitvector rule ------------------
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("R12: a pure-BA scope over bitvector variables is eliminated") {
 	// PureBaBvEliminability / "pure-BA bv scope is eliminated in Tau":
 	// `∃x.(x ∪ y = 0)` is `y = 0` in ANY BA, so the bitvector type is no
@@ -305,6 +306,7 @@ TEST_CASE("R13: an atomic-BA counterexample is never answered T") {
 	CHECK_FALSE(tau::get(got).equals_T());
 	if (resolved_from_layer(7)) CHECK(tau::get(got).equals_F());
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- references freeze only their own component ----------------------------------
 

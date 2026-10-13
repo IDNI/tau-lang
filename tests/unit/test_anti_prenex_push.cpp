@@ -22,7 +22,7 @@
 // juxtaposition is conjunction, so every input keeps its parentheses.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "normalizer.h"
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/normalisers/nnf.h"
@@ -89,6 +89,7 @@ size_t binder_count(tref n) {
 /// reads.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
+#ifdef TAU_PACK_HAS_BA_BV
 /// THE BITVECTOR ORACLE: `a` and `b` agree on every assignment of their free
 /// variables, asked of the solver as the unsatisfiability of their
 /// exclusive-or.
@@ -100,6 +101,7 @@ bool bv_equivalent(tref a, tref b) {
 	return bv_formula_sat_status<node_t>(differ).value_or(std::nullopt)
 		== bv_sat_status::unsat;
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
 bool no_escape(tref out, tref in) {
@@ -527,6 +529,7 @@ TEST_CASE("P19: keep mode emits the chain, and a closed piece folds") {
 	CHECK(same(pgot, pwant));
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("P20: a negative tree of a bitvector block goes whole to the leaf") {
 	// The one route to the dispatcher's negative-tree arm: fast path 2a is
 	// refused for a type whose `∃` does not distribute over negatives, so
@@ -546,5 +549,6 @@ TEST_CASE("P20: a negative tree of a bitvector block goes whole to the leaf") {
 	CHECK(bv_equivalent(got, parse(
 		"!(y:bv[2] = { 0 }:bv[2]) || !(w:bv[2] = { 0 }:bv[2]).")));
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE

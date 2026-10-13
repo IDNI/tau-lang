@@ -13,7 +13,7 @@
 // that means to observe a rule observes it on the BUILDER.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/foundations/terms.h"
 #include "anti_prenex/normalisers/joins.h"
 #include "anti_prenex/normalisers/nnf.h"

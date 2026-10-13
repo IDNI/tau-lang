@@ -23,7 +23,7 @@
 // allocates: B7 and B8 run before any other sweep of this binary.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/blast.h"
 
 #include <chrono>
@@ -98,15 +98,16 @@ TEST_SUITE("anti_prenex/eliminate/blast") {
 // --- ASK ------------------------------------------------------------------------
 
 TEST_CASE("A1: ASK answers sat and unsat, and unknown on a query it cannot read") {
-	CHECK(ap::ask<node_t>(parse("ex x (x:bv[2] = { 0 }:bv[2]).")
-		) == ap::answer::sat);
+	CHECK(ap::ask<node_t>(parse("ex x (x:bv[2] = { 0 }:bv[2])."),
+		bv_type_id<node_t>(2)) == ap::answer::sat);
 	// R13 as the solver reads it, `≠` and all.
 	CHECK(ap::ask<node_t>(parse(
-		"ex x (x:bv[1] != { 0 }:bv[1] && x:bv[1] != { 1 }:bv[1]).")
-		) == ap::answer::unsat);
+		"ex x (x:bv[1] != { 0 }:bv[1] && x:bv[1] != { 1 }:bv[1])."),
+		bv_type_id<node_t>(1)) == ap::answer::unsat);
 	// A chain does not translate, which is `unknown`, never an error. A
 	// free variable in the query trips ask's Debug assertion.
-	CHECK(ap::ask<node_t>(chain_query()) == ap::answer::unknown);
+	CHECK(ap::ask<node_t>(chain_query(), bv_type_id<node_t>(2))
+		== ap::answer::unknown);
 }
 
 // --- the budget (first: see the header) ------------------------------------------
@@ -263,7 +264,7 @@ TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {
 		auto c = ctx_of(k);
 		const size_t before = ap::taint_count<node_t>();
 		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
-		CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
+		CHECK(ap::ask<node_t>(k, c.type) == ap::answer::unknown);
 		CHECK(ap::taint_count<node_t>() == before + 2);
 		CHECK(ap::time_limit_expired());
 	}

@@ -19,7 +19,7 @@
 // ids (`ex x ex y … all z` → 3, 2, 1).
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/foundations/subst.h"
 
 using namespace idni::tau_lang;

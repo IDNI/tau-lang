@@ -19,6 +19,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "test_init.h"
 #include "tau.h"
@@ -166,6 +167,8 @@ void check_classification() {
 
 	static_assert(!(desc::atomless && desc::non_aba_omcat),
 		"a BA is atomless or non-ABA omcat, never both");
+	static_assert(!(desc::atomless && ba_has_finite_bits<node_t, BA>),
+		"a finite BA has atoms");
 
 	// doctest cannot decompose && inside its macros, so a predicate compared
 	// here is named first rather than written inline
@@ -180,6 +183,8 @@ void check_classification() {
 	// declares, so an algebra cannot declare a capability core never sees
 	const bool atomless_fold = pack_type_is_atomless<node_t>(ba_type);
 	CHECK(atomless_fold == desc::atomless);
+	const bool finite_fold = pack_type_is_finite<node_t>(ba_type);
+	CHECK(finite_fold == ba_has_finite_bits<node_t, BA>);
 	const bool oas_fold = pack_type_output_always_satisfiable<node_t>(ba_type);
 	CHECK(oas_fold == ba_output_always_satisfiable_v<node_t, BA>);
 	const bool witness_fold = pack_type_has_codegen_witness<node_t>(ba_type);
@@ -233,6 +238,31 @@ void check_splitter() {
 
 		tref s = desc::splitter_one(type);
 		CHECK(s != nullptr);
+	}
+}
+
+// A finite algebra reads its one as every atom and its zero as none, whichever
+// shape core gives the constant (a canonicalized one is a typed bf_t).
+template <typename BA>
+void check_finite_bits() {
+	using desc = ba_descriptor<BA, node_t>;
+	if constexpr (ba_has_finite_bits<node_t, BA>) {
+		tref type = desc::type_tree();
+		const size_t ba_type = ba_types<node_t>::id(type);
+		const size_t n = desc::finite_width(ba_type);
+		CHECK(n > 0);
+		auto one = parsed_literal<BA>(desc::literal_one(type), type);
+		auto zero = parsed_literal<BA>(desc::literal_zero(type), type);
+		REQUIRE(one.has_value());
+		REQUIRE(zero.has_value());
+		auto bits = [&](const BA& x) {
+			return desc::finite_bits(ba_type, tau::get(tau::bf,
+				tau::get_ba_constant(typename node_t::constant(x),
+					ba_type)));
+		};
+		using bits_t = std::optional<std::vector<bool>>;
+		CHECK(bits(one.value()) == bits_t{ std::vector<bool>(n, true) });
+		CHECK(bits(zero.value()) == bits_t{ std::vector<bool>(n, false) });
 	}
 }
 
@@ -373,6 +403,7 @@ void check_ba() {
 		check_literals_and_predicates<BA>();
 		check_classification<BA>();
 		check_constant_builders<BA>();
+		check_finite_bits<BA>();
 		check_rendering<BA>();
 		check_options<BA>();
 		if constexpr (!ba_uses_oracle_v<node_t, BA>) {

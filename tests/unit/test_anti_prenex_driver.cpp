@@ -28,7 +28,7 @@
 // juxtaposition is conjunction, so every input keeps its parentheses.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "normalizer.h"
 #include "anti_prenex/driver/block.h"
 #include "anti_prenex/driver/driver.h"

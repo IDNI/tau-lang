@@ -15,11 +15,12 @@
  * function `anti_prenex` of the module in `src/antiprenexing/`, which this
  * module does not include.
  *
- * §7's table gives the atomless types their method and the bitvector family
- * its router — the finite method for pure content, the solver for the rest, a
- * freeze for what neither reads; its `⊥` row re-wraps, undecided rather than
- * answered (invariant 3). A call past its time limit returns `nullptr`
- * instead (§3).
+ * §7's table routes a type by its algebra's capabilities: an atomless type
+ * to the atomless method, a finite one to the router — the finite method for
+ * pure content, the algebra's closed decision for the rest, a freeze for
+ * what neither reads — and a non-ABA ω-categorical one to its owner's own
+ * elimination; its `⊥` row re-wraps, undecided rather than answered
+ * (invariant 3). A call past its time limit returns `nullptr` instead (§3).
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_H__

@@ -4,7 +4,7 @@
 // Spec: anti_prenex.md.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/foundations/prims.h"
 
 using namespace idni::tau_lang;

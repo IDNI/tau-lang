@@ -14,7 +14,7 @@
 // and formula equivalence is `are_nso_equivalent` on the FINISHED formulas.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/conditions.h"
 
 #include <algorithm>

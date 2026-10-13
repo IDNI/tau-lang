@@ -10,7 +10,7 @@
 // `TAU_CACHE` is OFF in Debug and there is deliberately no fallback storage.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/foundations/ctx.h"
 #include "anti_prenex/eliminate/ask.h"
 #include "anti_prenex/eliminate/blast.h"
@@ -471,10 +471,11 @@ TEST_CASE("a table reference survives the insertions that rehash the table") {
 
 // --- the two solver-side tables through their writers (§7 ASK, DECIDE_FINITE) -----
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("ask writes solver_memo, and the flush empties it") {
 	const tref q = parse("ex x (x:bv[2] & { 1 }:bv[2] = { 1 }:bv[2]).");
 	const tref k = ap::canonicalise_binder_ids<node_t>(q);
-	CHECK(ap::ask<node_t>(q) == ap::answer::sat);
+	CHECK(ap::ask<node_t>(q, bv_type_id<node_t>(2)) == ap::answer::sat);
 	const auto got = ap::lookup<node_t, ap::table::solver_memo>(k);
 #ifdef TAU_CACHE
 	REQUIRE(got.has_value());
@@ -484,7 +485,8 @@ TEST_CASE("ask writes solver_memo, and the flush empties it") {
 #endif
 	ap::flush_solver_dependent<node_t>();
 	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
-	CHECK(ap::ask<node_t>(q) == ap::answer::sat);   // asked again: the same
+	// asked again: the same
+	CHECK(ap::ask<node_t>(q, bv_type_id<node_t>(2)) == ap::answer::sat);
 }
 
 TEST_CASE("decide_finite writes qbf_memo, and the flush keeps it") {
@@ -510,6 +512,7 @@ TEST_CASE("decide_finite writes qbf_memo, and the flush keeps it") {
 #endif
 	CHECK(ap::decide_finite<node_t>(q, c) == false);
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- GC (last: a sweep rebuilds every table in the process) -----------------------
 

@@ -8,7 +8,7 @@
 // and through BDD refs (canonical under one order).
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/foundations/terms.h"
 
 using namespace idni::tau_lang;
@@ -145,12 +145,14 @@ TEST_CASE("prepare_terms: an order atom stays plain, a binder is entered") {
 	// a Boolean `<=` is decomposed into equations by the construction
 	// hooks, so the only order atoms that survive are bitvector ones
 	CHECK(!tau::get(wff("x & y <= x")).child_is(tau::bf_lteq));
+#ifdef TAU_PACK_HAS_BA_BV
 	tref lt = wff("x:bv[8] & y:bv[8] <= x:bv[8]");
 	REQUIRE(tau::get(lt).child_is(tau::bf_lteq));
 	CHECK(ap::prepare_terms<node_t>(lt) == lt);
 	// while a bitvector EQUATION is prepared
 	tref eqb = wff("x:bv[8] & y:bv[8] = { 0 }:bv[8]");
 	CHECK(ap::prepare_terms<node_t>(eqb) != eqb);
+#endif
 	// the conversion runs once over the whole formula, so the body of a
 	// binder is converted in place, the binder kept
 	tref unit = wff("ex z (x & z = 0)");
@@ -624,6 +626,7 @@ TEST_CASE("simplify_term: the cofactor check reduces over a variable the term do
 	CHECK(same_function(ap::simplify_term<node_t>(t), t));
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("simplify_term: the cofactor check stays out of an arithmetic position") {
 	// the Boolean product folds away; the sum is no place for a Shannon
 	// expansion, so the occurrence in it is neither read nor replaced
@@ -632,6 +635,7 @@ TEST_CASE("simplify_term: the cofactor check stays out of an arithmetic position
 	CHECK(tau::subtree_equals(s, bf("x:bv[8] + { 1 }:bv[8]")));
 	CHECK(get_free_vars<node_t>(s).size() == 1);
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 TEST_CASE("simplify_term: the cofactor check takes a reference as an opaque element") {
 	// x is free inside the reference argument too, where the expansion is
@@ -698,6 +702,7 @@ TEST_CASE("simplify_atom: the sides simplified, the atom decided") {
 	CHECK(tau::get(ap::simplify_atom<node_t>(wff("x & y != x & (y | x')"))).equals_F());
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("simplify_atom: an atom nothing decides comes back as written") {
 	// (a Boolean order atom is not in the list: the hooks decompose it into
 	// a compound formula at parse, which is not an atom — Debug asserts)
@@ -705,6 +710,7 @@ TEST_CASE("simplify_atom: an atom nothing decides comes back as written") {
 		"!(x = y)", "x:bv[8] <= y:bv[8]" })
 		CHECK(ap::simplify_atom<node_t>(wff(s)) == wff(s));
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 TEST_CASE("simplify_atom: backed regime — the sides, and the hooks around them") {
 	// sides differ as written; their sum is x·(ℓ₁ + ℓ₂), one compound leaf
@@ -865,12 +871,14 @@ TEST_CASE("node_test: the classes of a terminal and a constant") {
 	CHECK(o.is(ap::node_question::one));
 	CHECK(o.is(ap::node_question::nonzero));
 	CHECK(!o.is(ap::node_question::zero));
+#ifdef TAU_PACK_HAS_BA_BV
 	// a BA constant other than 0 and 1 is a nonzero constant, not `1`
 	const ap::node_answer c = ap::node_test<node_t>(bf("{ 5 }:bv[8]"),
 		ap::node_question::zero);
 	CHECK(c.is(ap::node_question::constant));
 	CHECK(c.is(ap::node_question::nonzero));
 	CHECK(!c.is(ap::node_question::one));
+#endif
 }
 
 TEST_CASE("node_test: a product the leaf product cannot see is open, and its sweep decides T") {
@@ -958,6 +966,7 @@ TEST_CASE("term_of reads l + r without touching the atom; norm_equation descends
 	CHECK(tau::get(ours).child_is(tau::wff_neg));
 	CHECK(tau::subtree_equals(ours, build_wff_neg<node_t>(build_bf_eq_0<node_t>(bf("x ^ y")))));
 	CHECK(tau::subtree_equals(ap::norm_equation<node_t>(plain), build_bf_eq_0<node_t>(bf("x ^ y"))));
+#ifdef TAU_PACK_HAS_BA_BV
 	// a non-equation (a bitvector order atom — a Boolean one is decomposed
 	// into an equation by the hooks) is returned as it is
 	tref lt = wff("x:bv[8] <= y:bv[8]");
@@ -966,6 +975,7 @@ TEST_CASE("term_of reads l + r without touching the atom; norm_equation descends
 #ifndef DEBUG
 	// Debug asserts instead
 	CHECK(ap::term_of<node_t>(lt) == nullptr);
+#endif
 #endif
 }
 
@@ -1043,6 +1053,7 @@ TEST_CASE("leaf_fv: the leaves' contribution alone") {
 
 // 11. the PURE shapes ---------------------------------------------------------
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("is_pure_term: variables, constants, the BA operations and a chain") {
 	const ap::ba_type_id T = tau_type_id<node_t>();
 	// ∪ · ′ and a functional-quantifier chain over them
@@ -1067,6 +1078,7 @@ TEST_CASE("is_pure_term: variables, constants, the BA operations and a chain") {
 	// a term-level reference
 	CHECK(!ap::is_pure_term<node_t>(bf("x & r(y)"), T));
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 TEST_CASE("is_pure_term: a BDD-backed term is read leaf by leaf") {
 	const ap::ba_type_id T = tau_type_id<node_t>();
@@ -1102,6 +1114,7 @@ TEST_CASE("is_pure_equation: an equation through one ¬, never an order atom") {
 	CHECK(!ap::is_pure_equation<node_t>(wff("x = 0 && y = 0"), T));
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("is_pure_formula: pure literals, trees and units, through ∧, ∨, ¬ and binders") {
 	const ap::ba_type_id BV = bv_type_id<node_t>(2);
 	auto pure = [BV](tref n) { return ap::is_pure_formula<node_t>(n, BV); };
@@ -1139,5 +1152,6 @@ TEST_CASE("is_pure_formula: an order atom, arithmetic, a reference, an impure or
 	REQUIRE(is_child<node_t>(neq, tau::bf_neq));
 	CHECK(!pure(neq));
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE

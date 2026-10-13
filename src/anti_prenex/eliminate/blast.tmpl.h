@@ -11,11 +11,10 @@
  * `r ∈ 0..R−1` by first occurrence in pre-order, and its bit `i` is the
  * library variable `i·R + r + 1`: slice-major, so that an equation's `⋀ᵢ`
  * stays linear (§7). A constant is read against the same enumeration: its
- * bit `i` is the character at `width − 1 − i` of its binary string, most
- * significant first. Canonical ids make one rank per variable node sound:
- * sibling scopes that share an id share its bits, and each quantifies them
- * before the two are combined; an outer id exceeds every id below it, so no
- * scope shadows another.
+ * bit `i` is bit `i` of `pack_finite_bits`, atom `i` of the type. Canonical
+ * ids make one rank per variable node sound: sibling scopes that share an
+ * id share its bits, and each quantifies them before the two are combined;
+ * an outer id exceeds every id below it, so no scope shadows another.
  *
  * THE BUDGET: the universe `V` is append-only, so its growth since the
  * sweep began is the sweep's allocation count. The universe's node cap
@@ -27,16 +26,14 @@
  * of its variables' bits, which are fixed for the sweep.
  *
  * A variable's bit is minted with the engine's `add`, not with `bit`, which
- * also names the variable in the dictionary `sbf` shares and accepts ids
- * only in sequence; the sweep's ids name nothing.
+ * also names the variable in the library's `var_dict` and accepts ids only
+ * in sequence; the sweep's ids name nothing.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 
 #include <stdexcept>
-#include <string>
-#include <variant>
 #include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -162,14 +159,10 @@ const slices& sweeper<node>::term(tref n) {
 	} else if (a.is(tau::bf_t) || a.is(tau::bf_f)) {
 		s.assign(width, a.is(tau::bf_t) ? handle::one() : handle::zero());
 	} else if (a.is_ba_constant()) {
-		const auto value = a.get_ba_constant();
-		const bv* b = std::get_if<bv>(&value);
-		if (b == nullptr || !b->isBitVectorValue()) fail();
-		const std::string bits = b->getBitVectorValue();
-		if (bits.size() != width) fail();
+		const auto bits = pack_finite_bits<node>(type, n);
+		if (!bits) fail();
 		for (size_t i = 0; i < width; ++i)
-			s[i] = bits[width - 1 - i] == '1'
-				? handle::one() : handle::zero();
+			s[i] = (*bits)[i] ? handle::one() : handle::zero();
 	} else if (a.is(tau::bf_neg)) {
 		const slices& x = term(a.first());
 		for (size_t i = 0; i < width; ++i) s[i] = ~x[i];
@@ -222,7 +215,7 @@ struct swept {
 template <NodeType node>
 std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	using tau = tree<node>;
-	DBG(assert(is_bv_type_family<node>(c.type));)
+	DBG(assert(pack_type_is_finite<node>(c.type));)
 	[[maybe_unused]] static const bool initialised = [] {
 		bdd_init<Bool, sweep_options>();
 		engine::Mn.max_load_factor(sweep_table_load_factor);
@@ -236,9 +229,8 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 		return true;
 	};
 	pre_order<node>(k).visit_unique(enumerate);
-	const auto bv_width = get_bv_width<node>(c.type);
-	if (!bv_width.has_value()) return std::nullopt;
-	const size_t width = bv_width.value();
+	const size_t width = pack_finite_width<node>(c.type);
+	if (width == 0) return std::nullopt;
 	// The library checks an id against the shift width in Debug alone.
 	if (width * rank.size() >= size_t(1) << sweep_options.shiftW)
 		return std::nullopt;
@@ -289,7 +281,7 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 		if (r->dual) store<node, table::qbf_memo>(r->dual, r->dual_truth);
 		return r->truth;
 	}
-	const answer a = ask<node>(k);
+	const answer a = ask<node>(k, c.type);
 	if (a != answer::unknown) return a == answer::sat;
 	taint<node>();
 	return std::nullopt;

@@ -19,7 +19,7 @@
 // and a pinning conjunct comes back rewritten by every pin but its own.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/normalisers/simplify.h"
 
 using namespace idni::tau_lang;

@@ -835,14 +835,6 @@ bool is_pure_formula(tref n, ba_type_id type) {
 	return pure;
 }
 
-template <NodeType node>
-bool is_sbf_type(ba_type_id type) {
-	using tau = tree<node>;
-	const auto tt = ba_types<node>::type_tree(type);
-	// TODO (HIGH) dropped error: type_tree's report -- the type table reads a bool.
-	return tt.has_value() && tau::get(tt.value())[0].get_string() == "sbf";
-}
-
 } // namespace idni::tau_lang::anti_prenexing
 
 #endif // __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__TERMS_TMPL_H__

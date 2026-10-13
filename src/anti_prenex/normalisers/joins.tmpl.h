@@ -133,7 +133,7 @@ tref backed_sum(tref m) {
 	const tref backed = th::is_bdd_backed(l) ? l : r;
 	if (!th::is_bdd_backed(backed)) return nullptr;
 	const size_t type = find_ba_type<node>(backed);
-	if (!is_tau_type<node>(type) && !is_sbf_type<node>(type)) return nullptr;
+	if (!pack_type_is_atomless<node>(type)) return nullptr;
 	return term_of<node>(m, regime::backed);
 }
 

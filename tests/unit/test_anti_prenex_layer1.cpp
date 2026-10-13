@@ -29,7 +29,7 @@
 // hash-consed node; members are located by a predicate, never by position.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
 
 using namespace idni::tau_lang;
@@ -168,6 +168,7 @@ TEST_CASE("L2: three spellings of one formula reach ONE node") {
 
 // --- 3. invariant 4 over the whole pipeline ----------------------------------------
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("L3: a `≠` and a bitvector `>` both leave as formula-level "
 	"negations") {
 	tref neq = tau::build_bf_neq(bvar("a"), bvar("b"));
@@ -193,6 +194,7 @@ TEST_CASE("L3: a `≠` and a bitvector `>` both leave as formula-level "
 	// builds a fused atom either.
 	CHECK(no_fused_atoms(ap::canonically_factored_neg<node_t>(got)));
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- 4. the neg slot and the dualisation round trip ----------------------------------
 

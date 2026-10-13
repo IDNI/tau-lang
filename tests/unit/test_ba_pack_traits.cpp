@@ -153,6 +153,70 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK(pack_modular_width<node_t>(sbf_id) == 0);
 #endif
 	}
+	TEST_CASE("pack_type_is_finite / pack_finite_width / pack_finite_bits") {
+		CHECK_FALSE(pack_type_is_finite<node_t>(size_t{0}));
+		CHECK(pack_finite_width<node_t>(size_t{0}) == 0);
+		CHECK_FALSE(pack_finite_bits<node_t>(size_t{0},
+			tree<node_t>::_T()).has_value());
+#ifdef TAU_PACK_HAS_BA_BV
+		using tau = tree<node_t>;
+		// bv[n]'s bits are its atoms, bit i the one of weight 2^i.
+		auto type = [](size_t n) {
+			return ba_descriptor<bv, node_t>::type_id_for(
+				static_cast<unsigned short>(n));
+		};
+		auto bits_of = [](size_t t, tref c) {
+			return pack_finite_bits<node_t>(t, c);
+		};
+		auto ones_at = [](size_t n, std::initializer_list<size_t> at) {
+			std::vector<bool> v(n, false);
+			for (size_t i : at) v[i] = true;
+			return std::optional<std::vector<bool>>{ v };
+		};
+		const size_t bv1 = type(1);
+		CHECK(pack_type_is_finite<node_t>(bv1));
+		CHECK(pack_finite_width<node_t>(bv1) == 1);
+		CHECK(bits_of(bv1, pack_value_constant<node_t>(bv1, 0))
+			== ones_at(1, {}));
+		CHECK(bits_of(bv1, pack_value_constant<node_t>(bv1, 1))
+			== ones_at(1, { 0 }));
+		const size_t bv8 = type(8);
+		CHECK(pack_type_is_finite<node_t>(bv8));
+		CHECK(pack_finite_width<node_t>(bv8) == 8);
+		CHECK(bits_of(bv8, pack_value_constant<node_t>(bv8, 6))
+			== ones_at(8, { 1, 2 }));
+		CHECK(bits_of(bv8, pack_value_constant<node_t>(bv8, 128))
+			== ones_at(8, { 7 }));
+		CHECK(bits_of(bv8, build_bf_t_type<node_t>(bv8))
+			== std::optional<std::vector<bool>>{ std::vector<bool>(8, true) });
+		const size_t bv64 = type(64);
+		CHECK(pack_finite_width<node_t>(bv64) == 64);
+		CHECK(bits_of(bv64, pack_value_constant<node_t>(bv64,
+			(size_t{1} << 63) | 1)) == ones_at(64, { 0, 63 }));
+		// No 64-bit limit: a constant of bv[100] is read whole.
+		const size_t bv100 = type(100);
+		CHECK(pack_finite_width<node_t>(bv100) == 100);
+		std::string msb_first(100, '0');
+		msb_first[100 - 1 - 99] = '1';
+		msb_first[100 - 1 - 70] = '1';
+		msb_first[100 - 1 - 2] = '1';
+		const tref wide = tau::get(tau::bf, tau::get_ba_constant(
+			typename node_t::constant(
+				make_bitvector_value(100, msb_first, 2)), bv100));
+		CHECK(bits_of(bv100, wide) == ones_at(100, { 2, 70, 99 }));
+		// What is no constant of the type has no bits.
+		CHECK_FALSE(bits_of(type(16), pack_value_constant<node_t>(bv8, 6))
+			.has_value());
+		CHECK_FALSE(bits_of(bv8, tau::build_bf_variable(bv8)).has_value());
+#endif
+#ifdef TAU_PACK_HAS_BA_SBF
+		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
+		CHECK_FALSE(pack_type_is_finite<node_t>(sbf_id));
+		CHECK(pack_finite_width<node_t>(sbf_id) == 0);
+		CHECK_FALSE(pack_finite_bits<node_t>(sbf_id,
+			pack_value_constant<node_t>(sbf_id, 1)).has_value());
+#endif
+	}
 	TEST_CASE("pack_type_decides_closed / pack_decide_closed") {
 		CHECK_FALSE(pack_type_decides_closed<node_t>(size_t{0}));
 		CHECK(pack_decide_closed<node_t>(size_t{0}, tree<node_t>::_T())

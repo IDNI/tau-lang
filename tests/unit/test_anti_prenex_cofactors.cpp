@@ -11,7 +11,7 @@
 // semantic equality is `same_function`.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/shared/cofactors.h"
 #include "anti_prenex/normalisers/simplify.h"
 

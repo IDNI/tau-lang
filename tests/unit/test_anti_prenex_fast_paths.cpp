@@ -25,7 +25,7 @@
 // juxtaposition is conjunction, so every input keeps its parentheses.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "normalizer.h"
 #include "anti_prenex/push/fast_paths.h"
 #include "anti_prenex/normalisers/nnf.h"
@@ -325,6 +325,7 @@ TEST_CASE("A3: an inner positive refutes 2a") {
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("A4: 2a asks the type table, and a bitvector block refuses it") {
 	// `∃` does not distribute over negatives outside the atomless types
 	// (invariant 1), and the question is asked before anything is
@@ -353,6 +354,7 @@ TEST_CASE("A5: an impure positive is an ordinary positive leaf") {
 	CHECK(k.neg == 1);
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- 2b ---------------------------------------------------------------------------
 

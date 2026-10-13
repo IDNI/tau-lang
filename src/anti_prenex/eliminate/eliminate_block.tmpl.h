@@ -5,12 +5,13 @@
  * @brief Template implementations for eliminate_block.h. eliminate_block.h
  * says what each procedure means; the comments here say how it is built.
  *
- * The pieces come from the files below: the type predicates of ba_types.h
- * for the table, `fv_intersect` / `fv_meets` (dag.h) for the pre-steps,
- * `try_witness` in its COF mode (witness/witness.h) for the witness pass,
- * `rewrap` (prims.h) for the key and for every graceful exit, `memoised`
- * (ctx.h) for the table, and the two methods, `eliminate_atomless_clause`
- * (atomless.h) and `eliminate_bitvector_clause` (bitvector.h).
+ * The pieces come from the files below: the capability folds of
+ * ba_pack_traits.h for the table, `fv_intersect` / `fv_meets` (dag.h) for
+ * the pre-steps, `try_witness` in its COF mode (witness/witness.h) for the
+ * witness pass, `rewrap` (prims.h) for the key and for every graceful exit,
+ * `memoised` (ctx.h) for the table, and the three methods,
+ * `eliminate_atomless_clause` (atomless.h), `eliminate_bitvector_clause`
+ * (bitvector.h) and `eliminate_omcat_clause` (omcat.h).
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ELIMINATE_BLOCK_TMPL_H__
@@ -27,9 +28,9 @@ namespace idni::tau_lang::anti_prenexing {
 
 template <NodeType node>
 method_kind method(ba_type_id type) {
-	if (is_tau_type<node>(type) || is_sbf_type<node>(type))
-		return method_kind::atomless;
-	if (is_bv_type_family<node>(type)) return method_kind::bitvector;
+	if (pack_type_is_atomless<node>(type)) return method_kind::atomless;
+	if (pack_type_is_finite<node>(type)) return method_kind::finite;
+	if (pack_type_is_non_aba_omcat<node>(type)) return method_kind::omcat;
 	// Not a row: a block of this type must never have reached the push.
 	DBG(assert(false && "method: this BA type is outside the algorithm");)
 	return method_kind::none;
@@ -109,8 +110,11 @@ tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c) {
 	case method_kind::atomless:
 		indep.push_back(eliminate_atomless_clause<node>(dep, Xd, c));
 		break;
-	case method_kind::bitvector:
+	case method_kind::finite:
 		indep.push_back(eliminate_bitvector_clause<node>(dep, Xd, c));
+		break;
+	case method_kind::omcat:
+		indep.push_back(eliminate_omcat_clause<node>(dep, Xd, c));
 		break;
 	case method_kind::none:
 		// No method for this type: the block comes back around the

@@ -3,9 +3,11 @@
 /**
  * @file bitvector.h
  * @brief §7 "Bitvector — the router": `ELIMINATE_BITVECTOR_CLAUSE`, the
- * method of the bitvector family, with its `opaque?` and `SPLIT_ARITHMETIC`.
+ * method of a finite type, with its `opaque?` and `SPLIT_ARITHMETIC`.
  *
- * TWO ENGINES SERVE `bv[n]`, split by translatability. The PURE fragment —
+ * TWO ENGINES SERVE a finite type (`bv[n]`, for one), split by
+ * translatability. The solver is the owning algebra's closed decision (`ASK`,
+ * ask.h). The PURE fragment —
  * (¬)equations over `∪ · ′` and the ring sum, functional quantifiers
  * included — is the finite method's (finite.h), which asks the solver only
  * where its sweep gives up.
@@ -67,7 +69,7 @@ bool bitvector_opaque(tref conjunct, ba_type_id type);
 
 /**
  * @brief §7 `ELIMINATE_BITVECTOR_CLAUSE(clause, X, ctx)`: a formula
- * equivalent to `∃X.⋀conjuncts` over a bitvector type.
+ * equivalent to `∃X.⋀conjuncts` over a finite type.
  *
  * The method contract (§7) holds on entry. FREEZE what neither engine
  * reads, SPLIT the rest; the pure side is `ELIMINATE_FINITE_CLAUSE`'s, and

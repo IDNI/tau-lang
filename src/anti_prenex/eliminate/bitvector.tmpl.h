@@ -92,8 +92,8 @@ tref eliminate_bitvector_clause(const trefs& conjuncts, const block& X,
 	if (tau::get(b).equals_F()) return _F<node>();
 	// 5. §7 SOLVE_ARITHMETIC: `∃X_A.A` as one query, binder units entering
 	// it as written.
-	auto solver = [](tref q) -> std::optional<bool> {
-		const answer r = ask<node>(q);
+	auto solver = [&c](tref q) -> std::optional<bool> {
+		const answer r = ask<node>(q, c.type);
 		if (r == answer::unknown) return std::nullopt;
 		return r == answer::sat;
 	};
@@ -108,7 +108,8 @@ tref eliminate_bitvector_clause(const trefs& conjuncts, const block& X,
 		const trefs Z = get_free_vars<node>(ab);
 		const tref j = term_handle<node>::convert_to_tau_terms(
 			rewrap<node>(ab, Z));
-		if (ask<node>(canonicalise_binder_ids<node>(j)) == answer::unsat)
+		if (ask<node>(canonicalise_binder_ids<node>(j), c.type)
+			== answer::unsat)
 			return _F<node>();
 	}
 	return simplified_and_join<node>(trefs{ fr.frozen, b, a });

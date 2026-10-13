@@ -14,7 +14,7 @@
 // input clear of those.
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "anti_prenex/normalisers/nnf.h"
 
 using namespace idni::tau_lang;
@@ -301,6 +301,7 @@ TEST_CASE("N13: the six comparison rewrites fire only on an arithmetic type") {
 		tau::build_bf_variable("y", 0));
 	CHECK(!holds(bool_le, tau::bf_lteq));
 	CHECK(no_fused_atoms(ap::normalize_operators<node_t>(bool_le)));
+#ifdef TAU_PACK_HAS_BA_BV
 	// A bitvector comparison is the case the rewrites are for.
 	tref bv_gt = tau::get("x:bv[8] > y:bv[8]", parse_wff()).value_or(nullptr);
 	REQUIRE(bv_gt != nullptr);
@@ -311,6 +312,7 @@ TEST_CASE("N13: the six comparison rewrites fire only on an arithmetic type") {
 		CHECK(holds(got, tau::bf_lt));
 		CHECK(no_fused_atoms(got));
 	}
+#endif
 	// The guard is on the TYPE, not on the operator: a mirrored operator
 	// whose operands carry no bitvector type — built with the hooks off,
 	// which is the only way to hold one — is left alone, because

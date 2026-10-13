@@ -453,7 +453,8 @@ re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown` without
 posing or sweeping. The push runs on, every later check point exiting the
 same way, and an expired call returns `⊥` once phase 4 ends, skipping phase
 5; a call that passes the limit without reaching a check point returns its
-result. No bound reaches inside cvc5: a query once posed runs to its end.
+result. No bound reaches inside the algebra's closed decision (`ASK`): a
+query once posed runs to its end.
 Each exit is a taint source, so nothing it cut short is recorded (§1, cache
 scope). Termination does not rest on the limit: without one, every call ends
 (§8).
@@ -1872,12 +1873,15 @@ ELIMINATE_BLOCK_UNCACHED(clause, X, ctx):
     return SIMPLIFIED_AND_JOIN(indep, M(clause, X, ctx))
 ```
 
-The type table — adding a type is one row plus one method obeying the contract:
+The type table — a row is a capability of the algebra owning `τ`, never the
+algebra's name, so a type joins a row by declaring its capability; a new kind
+of type is one row plus one method obeying the contract:
 
 | `τ` | `METHOD(τ)` | `EX_DISTRIBUTES_OVER_NEGATIVES(τ)` |
 |---|---|---|
 | atomless | `ELIMINATE_ATOMLESS_CLAUSE` | **true** — `cor:Multivariate-BFs-over` |
-| bitvector | `ELIMINATE_BITVECTOR_CLAUSE` — a router: pure Boolean — linear arithmetic converts in — ↦ `ELIMINATE_FINITE_CLAUSE`, residual arithmetic ↦ solver | **false** — `bv[1]`: `∃x(x≠0 ∧ x′≠0)` is F |
+| finite | `ELIMINATE_BITVECTOR_CLAUSE` — a router: pure Boolean — linear arithmetic converts in — ↦ `ELIMINATE_FINITE_CLAUSE`, residual arithmetic ↦ solver | **false** — `bv[1]`: `∃x(x≠0 ∧ x′≠0)` is F |
+| non-ABA ω-categorical | `ELIMINATE_OMCAT_CLAUSE` — the owning theory's elimination, one variable at a time | **false** — a variable denotes a point, no BA law applies |
 | anything else | `⊥` → re-wrap | **false** — fail closed |
 
 **Method contract.**
@@ -2131,12 +2135,14 @@ DISCHARGE(∃X.atom, ctx):
 
 ### Bitvector — the router
 
-Two engines serve `bv[n]`, split by translatability. A block variable under an
-arithmetic operator admits no Shannon expansion — over `bv[2]`, `f(x) = x + 1`
-has `x·f(11) ∪ x′·f(00) = x′·01 ≠ f(x)` — so an arithmetic subterm containing a
-block variable is the §1 leaf hazard: no BDD-engine move applies, only the
-solver sees inside it. Order atoms are arithmetic — every `≤`/`<` denotes
-arithmetic comparison today (`NORMALIZE_OPERATORS`, §3). The pure remainder —
+Two engines serve a finite type — `bv[n]`, for one — split by
+translatability. The solver is the owning algebra's closed decision (`ASK`).
+A block variable under an arithmetic operator admits no Shannon expansion —
+over `bv[2]`, `f(x) = x + 1` has `x·f(11) ∪ x′·f(00) = x′·01 ≠ f(x)` — so an
+arithmetic subterm containing a block variable is the §1 leaf hazard: no
+BDD-engine move applies, only the solver sees inside it. Order atoms are
+arithmetic — every `≤`/`<` denotes arithmetic comparison today
+(`NORMALIZE_OPERATORS`, §3). The pure remainder —
 (¬)equations over `∪ · ′ +` and constants — is exactly what
 `ELIMINATE_FINITE_CLAUSE` decides without the solver.
 
@@ -2235,14 +2241,14 @@ ASK(q, ctx) → sat | unsat | unknown:
     // can normalise to the same query after freezing.
     k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))
     if ctx.solver_memo[k] exists: return ctx.solver_memo[k]
-    r ← the solver's verdict on k
+    r ← the closed decision of the algebra owning ctx.type on k: T ⇒ sat,
+        F ⇒ unsat, undecided or unreadable ⇒ unknown
     ctx.solver_memo[k] ← r ; return r
 ```
 
 ### Finite (pure Boolean)
 
-The pure side of the bitvector router — and `METHOD(τ)` for any finite BA of
-known width whose term language is pure BA (none routed directly yet).
+The pure side of the router, the table's finite row.
 Everything through one negative is the atomless mathematics — exact in EVERY
 BA — and finiteness is consulted only at tier 2, exactly where atomlessness
 would have been: invariant 1's two sites stay two.
@@ -2452,6 +2458,41 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
                                                      //   cache scope)
 ```
 
+### Non-ABA ω-categorical
+
+A variable of such a type denotes a POINT of an ω-categorical structure — a
+dense linear order, for one — not an element of a Boolean algebra, so no
+shared helper reaches it: `∃x(x = c)` holds only when `c` is a point. The
+owning theory eliminates one variable at a time, asked about a variable `x`
+and `ψ`, the conjuncts that mention it: `QE(x, ψ)` decides `∃x.ψ` for EVERY
+value of the other variables, or answers undetermined; `QE_RESIDUAL(x, ψ)`
+gives a quantifier-free formula equivalent to `∃x.ψ`, or none. Nothing is
+frozen: a conjunct the theory cannot read — a reference, a surviving binder —
+makes it decline, and the variable keeps its binder.
+
+```
+ELIMINATE_OMCAT_CLAUSE(clause, X, ctx):
+    // The theory reads ψ in FINISH_TERMS' spelling.
+ 1. // Existentials commute: drop, in any order and until none drops, every
+    // variable the theory decides outright. A variable two-sided between
+    // others is one-sided once they are gone.
+    repeat until no variable is dropped:
+        for x in X:
+            ψ ← ⋀ { c ∈ clause : x ∈ FV(c) }
+            if ψ ≠ ∅ and QE(x, ψ) = F: return F
+            if ψ = ∅ or QE(x, ψ) = T:  drop x, and ψ from clause
+ 2. for x in X, innermost first:
+        ψ ← ⋀ { c ∈ clause : x ∈ FV(c) } ; if ψ = ∅: continue
+        QE(x, ψ) = F:             return F
+        QE(x, ψ) = T:             drop ψ from clause
+        r ← QE_RESIDUAL(x, ψ) ≠ ⊥: replace ψ by r, in NNF and
+                                     NORMALIZE_OPERATORS' spelling (inv. 4)
+        else:                     replace ψ by REWRAP(ψ, {x})   // inv. 3
+        // An outer variable meets a re-wrap as a conjunct the theory does
+        // not read, so the surviving binders nest in X's order.
+ 3. return SIMPLIFIED_AND_JOIN(clause)
+```
+
 ---
 
 ## 8. Termination
@@ -2487,6 +2528,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
 | `ELIMINATE_BITVECTOR_CLAUSE` (router) | one guarded conversion per conjunct — a rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause, then at most one joint closing over the surviving re-wraps — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |

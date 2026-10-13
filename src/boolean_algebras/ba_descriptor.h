@@ -21,6 +21,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "splitter_types.h"
 #include "tau_diagnostics.h"
@@ -286,6 +287,17 @@ concept ba_has_dense_order = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<std::optional<int>>;
 		{ ba_descriptor<BA, Node>::dense_order_between(t, a, b) }
 			-> std::convertible_to<tref>; };
+
+/// The type is a finite Boolean algebra of finite_width atoms; finite_bits
+/// reads a constant of it as one bit per atom, bit i telling whether atom i
+/// lies below it, nullopt when `c` is not a constant of the type.
+template <typename Node, typename BA>
+concept ba_has_finite_bits = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t, tref c) {
+		{ ba_descriptor<BA, Node>::finite_width(t) }
+			-> std::convertible_to<size_t>;
+		{ ba_descriptor<BA, Node>::finite_bits(t, c) }
+			-> std::convertible_to<std::optional<std::vector<bool>>>; };
 
 /// @brief @p BA names which of its types carries a plain 0/1 when that is
 /// not its `type_tree()`: `bool_carrier_type()`.

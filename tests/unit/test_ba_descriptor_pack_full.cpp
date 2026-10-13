@@ -148,6 +148,8 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_value_constant<N, bv> && ba_has_value_constant<N, sbf_ba>);
 		static_assert(!ba_has_value_constant<N, qlt>);
 		static_assert(ba_has_bool_carrier_type<N, bv> && !ba_has_bool_carrier_type<N, sbf_ba>);
+		static_assert(ba_has_finite_bits<N, bv>);
+		static_assert(!ba_has_finite_bits<N, sbf_ba> && !ba_has_finite_bits<N, qlt>);
 		static_assert(ba_has_omcat_qe<N, qlt> && ba_has_semantic_pwr<N, qlt>);
 		static_assert(!ba_has_omcat_qe<N, bv> && !ba_has_semantic_pwr<N, bv>);
 		static_assert(ba_has_codegen_witness<N, bv> && ba_has_codegen_witness<N, qlt>);
@@ -173,6 +175,7 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 	TEST_CASE("a type that is no BA declares nothing") {
 		using N = conv_node;
 		static_assert(!ba_has_solve<N, int> && !ba_has_literal_incomplete<N, int>);
+		static_assert(!ba_has_finite_bits<N, int>);
 		static_assert(!ba_arith_ops_v<N, int> && !ba_can_host_bool_v<N, int>);
 		static_assert(!ba_uses_oracle_v<N, int>);
 		static_assert(!ba_output_always_satisfiable_v<N, int>);

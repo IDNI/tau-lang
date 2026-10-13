@@ -3,8 +3,7 @@
 /**
  * @file options.h
  * @brief Anti-prenexing foundations: the seven knobs of the §1 ctx table as
- * process-wide defaults, plain `inline` globals in a dependency-free header
- * (the pattern of `heuristics/bv_simplify_options.h`).
+ * process-wide defaults, plain `inline` globals in a dependency-free header.
  *
  * `ctx::for_component` (ctx.h) copies the first five into a component's ctx
  * when the component is set up. The last two — `propagate_growth`, which
