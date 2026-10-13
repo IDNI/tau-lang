@@ -224,6 +224,20 @@ struct ba_descriptor<qlt, node<PackBAs...>> {
 	}
 
 	/**
+	 * @brief Whether @p t denotes one point whatever its variables: a
+	 * variable, or an exact constant of one point. The typed 0 and 1 are
+	 * the order's ends, which dense_order_compare refuses; a set constant
+	 * and a compound term are no point.
+	 */
+	static bool term_is_domain_element(size_t ba_type, tref t) {
+		const auto& x = tau::get(t);
+		const auto& v = x.is(tau::bf) && x.has_child() ? x[0] : x;
+		if (v.is(tau::variable)) return true;
+		return dense_order_compare(ba_type, t, t) == 0
+			&& exact_constant(std::get<qlt>(v.get_ba_constant()));
+	}
+
+	/**
 	 * @brief The rational halfway between @p lo and @p hi, one above
 	 * @p lo or below @p hi when only one is given, 0 when neither is.
 	 * @param ba_type Type id the returned constant carries.

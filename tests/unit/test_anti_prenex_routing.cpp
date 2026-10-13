@@ -259,6 +259,24 @@ TEST_CASE("O4: what the theory cannot read keeps its binder") {
 	CHECK(same(ap::binder_var<node_t>(got), f.P[0]));
 	CHECK(ap::members<node_t>(ap::binder_body<node_t>(got)).size() == 2);
 }
+
+TEST_CASE("O5: the witness pre-step pins a point, never a set") {
+	// `∃x (x = {[0,1]})` is F: no point is the set, so the pin is refused
+	// and the theory decides; `x = {1}` is witnessed away.
+	for (const char* src : { "ex x (x:qlt = {[0,1]}:qlt).",
+		"ex x (x:qlt = {[0,1]}:qlt && x:qlt < y:qlt)." })
+	{
+		fixture f = make(src);
+		const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
+		check_against_source(got, f);
+		CHECK(!tau::get(got).equals_T());
+	}
+	fixture f = make("ex x (x:qlt = {1}:qlt && x:qlt < y:qlt).");
+	REQUIRE(ap::try_witness<node_t>(f.P[0], f.clause, f.c).has_value());
+	const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
+	check_against_source(got, f);
+	CHECK(!holds(got, tau::wff_ex));
+}
 #endif // TAU_PACK_HAS_BA_QLT
 
 } // TEST_SUITE

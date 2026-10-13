@@ -445,4 +445,28 @@ TEST_CASE("C14: under one block variable a split that copies bulk is taken") {
 	check_against_source(*got, f);
 }
 
+#ifdef TAU_PACK_HAS_BA_QLT
+TEST_CASE("C15: the pin arm needs a witness of the variable's type") {
+	// A qlt variable is a point: `x = {[0,1]}` pins nothing, since no point
+	// is the set, and its T-arm keeps the binder; `x = {1}` pins `x`, and
+	// its T-arm deletes the binder, as in C6.
+	const std::pair<const char*, bool> cases[] = {
+		{ "ex x ((x:qlt = {[0,1]}:qlt || y:qlt < {0}:qlt) "
+			"&& (!(x:qlt = {[0,1]}:qlt) || z:qlt < {0}:qlt)).", false },
+		{ "ex x ((x:qlt = {1}:qlt || y:qlt < {0}:qlt) "
+			"&& (!(x:qlt = {1}:qlt) || z:qlt < {0}:qlt)).", true } };
+	for (const auto& [src, point] : cases) {
+		fixture f = make(src);
+		const trefs S = disjunctive(f);
+		REQUIRE(S.size() == 2);
+		const tref a = negated_top(f);
+		CHECK(ap::cof_pin<node_t>(a, f.P[0]).has_value() == point);
+		const tref y0 = free_member(has_member(S[0], a) ? S[0] : S[1], f);
+		const tref z0 = free_member(has_member(S[0], a) ? S[1] : S[0], f);
+		check_against_source(
+			ap::decompose_arms<node_t>(a, z0, y0, f.P, f.c), f);
+	}
+}
+#endif // TAU_PACK_HAS_BA_QLT
+
 } // TEST_SUITE

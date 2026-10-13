@@ -67,7 +67,9 @@ std::vector<block> connected_components(const block& X, tref body);
  * antitone when it finds `f₁·f₀′` zero. An unusable record — the variable
  * hidden in a leaf — and an order atom, a unit, a reference or a temporal
  * operator make every variable of `X` they mention binate, and a binate
- * variable stays. @p body comes back as it is when nothing is deleted.
+ * variable stays. So does a unate one whose end is no value of its type
+ * (`pack_term_is_domain_element`): qlt's 0 and 1 are no points. @p body
+ * comes back as it is when nothing is deleted.
  */
 template <NodeType node>
 tref delete_unate_binders(tref body, const block& X);

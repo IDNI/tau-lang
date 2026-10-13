@@ -593,6 +593,33 @@ TEST_CASE("U6: a ∀ run deletes its unate binder on the dualised matrix") {
 	CHECK(are_nso_equivalent<node_t>(got, parse("b = 0.")));
 }
 
+TEST_CASE("U7: an end of the order witnesses ∃ only as a value of the type") {
+	// Over `tau` the end is an element: `x` only raises the truth and goes
+	// to 1, leaving `a ≠ 0 ∧ b ≠ 0`.
+	fixture f = split("ex x ((x a != 0) && (x b != 0)).");
+	const tref got = deleted(f);
+	CHECK(!ap::fv_meets<node_t>(got, f.blk.vars));
+	check_claims(got, f);
+	CHECK(are_nso_equivalent<node_t>(got, parse("a != 0 && b != 0.")));
+#ifdef TAU_PACK_HAS_BA_QLT
+	// A qlt variable is a point, and 0 and 1 are the order's ends, no
+	// points: `x` stays, though it is unate. Both blocks are F, where
+	// `x ← 1` would answer T.
+	for (const char* src : {
+		"ex x ((x:qlt {[0,1]}:qlt != 0) && (x:qlt {[2,3]}:qlt != 0)).",
+		"ex x (x:qlt' {[0,1]}:qlt = 0)." })
+	{
+		CAPTURE(src);
+		fixture q = split(src);
+		const tref m = ap::prepare_terms<node_t>(q.blk.matrix);
+		CHECK(ap::delete_unate_binders<node_t>(m, q.blk.vars) == m);
+		const tref pushed_q = pushed(q, ap::keep_no_functional<node_t>);
+		check_claims(pushed_q, q);
+		CHECK(!tau::get(pushed_q).equals_T());
+	}
+#endif // TAU_PACK_HAS_BA_QLT
+}
+
 // --- §5 PROCESS_BLOCK -----------------------------------------------------------------
 
 TEST_CASE("D1: a ∀ run is pushed by dualisation") {

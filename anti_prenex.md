@@ -468,7 +468,8 @@ ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
     return φ
 
 TRY_WITNESS(x, ψ, ctx = ⊥) → formula | ⊥:
-    // ∃x.(x = t ∧ ψ′(x)) ≡ ψ′(t), any type. Returns the witnessed BODY, never a
+    // ∃x.(x = t ∧ ψ′(x)) ≡ ψ′(t), any type, when t denotes a value of x's
+    // type (below). Returns the witnessed BODY, never a
     // binder — only the caller knows what failure means (x stays in the block
     // in ELIMINATE_BLOCK step 1, its direct caller; phase 2 reaches the same
     // match per spine through TRY_WITNESS_DEEP, with no ctx: nothing is
@@ -499,6 +500,11 @@ TRY_WITNESS(x, ψ, ctx = ⊥) → formula | ⊥:
     // (§6, §7), so a pin y = t among them returns as (y + t) ∪ G = 0,
     // cofactors t ∪ G and t′ ∪ G, complementary only where G = 0; the
     // weak test reads it back — witness tG′, residual G = 0.
+    // THE WITNESS MUST DENOTE A VALUE OF x's TYPE under every assignment of
+    // its free variables, or x = t has no solution to substitute. Every term
+    // of a Boolean algebra does; where the variables range over less than
+    // the terms denote — qlt's points against its sets, for one — a pin
+    // whose witness is no such value is no pin.
     // THE PINNING CONJUNCT STAYS, substituted like every sibling: its image
     // f[x ← f₁′] = f₁f₀ ∪ f₁′f₁ IS p = 0, so a strict pin folds it to T
     // and no site emits a residual on its own. Several pins on x: a strict
@@ -507,7 +513,7 @@ TRY_WITNESS(x, ψ, ctx = ⊥) → formula | ⊥:
     // built by substitution, handed to every caller ready to recurse into.
     if some top-level conjunct of ψ pins x — the spelled match, or, with ctx,
             COF(TERM_OF(c), x, ctx).pin on an
-            equation conjunct c:
+            equation conjunct c — whose witness denotes a value of x's type:
         c ← a strict pin among them, else the pin of smallest ‖f₁′‖
         return SIMPLIFY(ψ with x replaced by c's witness in EVERY conjunct,
                         c included)
@@ -523,7 +529,8 @@ TRY_WITNESS_DEEP(Q, x, Φ) → formula | ⊥:             // phase 2 only
     // root through ∧, ∨, and
     // binders only:
     //     Qx.Φ  ≡  Φ[S ← (S minus the pin)[x ← t]]
-    // under (a) x ∉ FV(t); (b) CONFINEMENT — every free x of Φ lies inside S;
+    // under (a) x ∉ FV(t), and t denotes a value of x's type (TRY_WITNESS);
+    // (b) CONFINEMENT — every free x of Φ lies inside S;
     // (c) FV(t) meets no variable bound on the path, EXCEPT Q-kind variables
     // bound before the first kind flip, whose binders commute above Qx. The ∀
     // form is the ∃ form under ¬∃x¬, so one argument covers both. The rewrite
@@ -582,7 +589,8 @@ A CASE PIN for `x` (both phases use the notion): a disjunction `D = ⋁ᵢ dᵢ`
 every branch of which has a conjunct pinning `x` with witness `tᵢ`
 (`TRY_WITNESS`'s match — spelled at phase 2, COF's at phase 4, read on the
 settled term and choosing among several pins of a branch as `TRY_WITNESS`
-does), `x ∉ FV(tᵢ)`, with at most `K″` branches. The match
+does), `x ∉ FV(tᵢ)` and each `tᵢ` a value of `x`'s type, with at most `K″`
+branches. The match
 stays at `D`'s TOP branches deliberately: expanding nested ∧/∨ structure into
 deeper cases lets guard disjunctions that merely CONTAIN solving atoms
 qualify, and their distribution duplicates without telescoping. A member that
@@ -1260,7 +1268,9 @@ DELETE_UNATE_BINDERS(body, X):
     // ∃x.φ ≡ φ[x ← 0] when φ is DOWNWARD CLOSED in x — a value satisfying φ
     // drags every smaller one along, so 0 satisfies φ whenever anything
     // does — and ∃x.φ ≡ φ[x ← 1] when φ is UPWARD CLOSED. Valid in any BA:
-    // the witness is an end of the order, so no pin is needed. Closure is
+    // the witness is an end of the order, so no pin is needed — but only an
+    // end that is a value of x's type witnesses ∃x, and qlt's 0 and 1, for
+    // one, are the order's ends and no points: such an x stays. Closure is
     // read off the literals of the NNF body, in ONE walk:
     //   f is MONOTONE in x when f[x ← 0] ≤ f[x ← 1] (f₀·f₁′ = 0), ANTITONE
     //     when f₁ ≤ f₀.
@@ -1281,8 +1291,10 @@ DELETE_UNATE_BINDERS(body, X):
     //   entered.
     L ← { x ∈ X ∩ FV(body) : every literal mentioning x is x-LOW }
     H ← { x ∈ X ∩ FV(body) : every literal mentioning x is x-HIGH }
-    if L ∪ H = ∅: return body
-    return SIMPLIFY(body[x ← 0 for x ∈ L, x ← 1 for x ∈ H ∖ L])
+    E ← { x ← 0 : x ∈ L } ∪ { x ← 1 : x ∈ H ∖ L }, keeping only an x whose end
+        is a value of x's type
+    if E = ∅: return body
+    return SIMPLIFY(body[E])
         // one simultaneous substitution, 0 and 1 of x's own type: a constant
         //   leaves every other variable's polarity as it was, so L ∪ H goes
         //   together; the backed substitution restricts each BDD, and
@@ -1738,7 +1750,8 @@ DECOMPOSE_ARMS(a, C_T, C_F, X, ctx):
     // The two arms of ∃X ψ = ∃X (a ∧ C_T) ∨ ∃X (¬a ∧ C_F).
     // PIN ARM: when a is an equation whose settled term f PINS a block
     // variable — COF at x gives pin, the witness step's own test on the
-    // same key (§3) — then under a,
+    // same key, with a witness that denotes a value of x's type (§3) —
+    // then under a,
     // x = f₁′ uniquely, and the T-arm is ∃(X ∖ {x}) (a ∧ C_T)[x ← f₁′]:
     // the same worlds with one binder fewer, the guard kept and substituted
     // into its residual p = 0 (TRY_WITNESS, §3), T for a strict pin. This
@@ -1760,8 +1773,8 @@ DECOMPOSE_ARMS(a, C_T, C_F, X, ctx):
                                                   // cof_memo's key (§1), formed
                                                   //   by the caller at every
                                                   //   pin site
-    x ← f ≠ ⊥ ? the innermost x ∈ X ∩ FV(f) with COF(f, x, ctx).pin : ⊥
-                                                  // the pin, if any
+    x ← f ≠ ⊥ ? the innermost x ∈ X ∩ FV(f) with COF(f, x, ctx).pin and
+                f₁′ a value of x's type : ⊥       // the pin, if any
     arm_T ← x = ⊥ ? (a ∧ C_T, X) : ((a ∧ C_T)[x ← f₁′], X ∖ {x})
                                                   // binder deleted; a → p = 0
     arm_F ← (¬a ∧ C_F, X)

@@ -785,3 +785,100 @@ TEST_CASE("WC14: a guarded assignment whose leaf has two variables is "
 #endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE
+
+#ifdef TAU_PACK_HAS_BA_QLT
+// A qlt variable is a point, so `x = t` is a pin only for a `t` denoting one
+// point (§3): `∃x (x = {[0,1]})` is F, while substituting the set for `x`
+// would answer T. Every pin site refuses the set and consumes the point.
+TEST_SUITE("anti_prenex/witness-qlt") {
+
+namespace {
+
+/// A parsed `Qx.ψ`: the binder, its variable and its body.
+struct quantified {
+	tref whole, x, body;
+	explicit quantified(const char* src) {
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		whole = rr.value().main->get();
+		REQUIRE(is_child_quantifier<node_t>(whole));
+		x = tau::trim_right_sibling(ap::binder_var<node_t>(whole));
+		body = tau::trim_right_sibling(ap::binder_body<node_t>(whole));
+	}
+	/// The body put into §1's term representation, over the block `{x}`.
+	component prepared() const {
+		component k({ x }, body);
+		k.c = ap::ctx<node_t>::for_component(k.P,
+			find_ba_type<node_t>(x), false);
+		return k;
+	}
+};
+
+constexpr const char* set_pin =
+	"ex x (x:qlt = {[0,1]}:qlt && x:qlt < y:qlt).";
+constexpr const char* point_pin =
+	"ex x (x:qlt = {1}:qlt && x:qlt < y:qlt).";
+
+} // namespace
+
+TEST_CASE("WQ1: TRY_WITNESS refuses a set and consumes a point") {
+	const quantified s(set_pin), p(point_pin);
+	CHECK(!ap::try_witness<node_t>(s.x, s.body).has_value());
+	const auto r = ap::try_witness<node_t>(p.x, p.body);
+	REQUIRE(r.has_value());
+	CHECK(!ap::fv_meets<node_t>(*r, ap::block{ p.x }));
+	CHECK(are_nso_equivalent<node_t>(*r, p.whole));
+	// The COF mode on the same clauses.
+	component ks = s.prepared(), kp = p.prepared();
+	CHECK(!ap::try_witness<node_t>(s.x, ks.psi, ks.c).has_value());
+	const auto rc = ap::try_witness<node_t>(p.x, kp.psi, kp.c);
+	REQUIRE(rc.has_value());
+	CHECK(are_nso_equivalent<node_t>(finished(*rc), p.whole));
+}
+
+TEST_CASE("WQ2: the deep pass refuses a set in both binder kinds") {
+	const quantified s(set_pin), p(point_pin);
+	CHECK(!ap::try_witness_deep<node_t>(EX, s.x, s.body).has_value());
+	const auto r = ap::try_witness_deep<node_t>(EX, p.x, p.body);
+	REQUIRE(r.has_value());
+	CHECK(are_nso_equivalent<node_t>(*r, p.whole));
+	// `∀x (x ≠ {[0,1]} ∨ x < y)` holds: no point is the set.
+	const quantified a("all x (x:qlt != {[0,1]}:qlt || x:qlt < y:qlt).");
+	CHECK(!ap::try_witness_deep<node_t>(ALL, a.x, a.body).has_value());
+	// ELIMINATE_BY_SUBSTITUTION keeps the binder over a set and drops it
+	// over a point.
+	const tref kept = ap::eliminate_by_substitution<node_t>(s.whole);
+	CHECK(is_child_quantifier<node_t>(kept));
+	CHECK(are_nso_equivalent<node_t>(kept, s.whole));
+	const tref gone = ap::eliminate_by_substitution<node_t>(p.whole);
+	CHECK(!holds(gone, tau::wff_ex));
+	CHECK(are_nso_equivalent<node_t>(gone, p.whole));
+}
+
+TEST_CASE("WQ3: a case pin needs a point in every branch") {
+	const quantified s("ex x ((x:qlt = {[0,1]}:qlt || x:qlt = {2}:qlt) "
+		"&& x:qlt < y:qlt).");
+	const quantified p("ex x ((x:qlt = {1}:qlt || x:qlt = {2}:qlt) "
+		"&& x:qlt < y:qlt).");
+	CHECK(!ap::try_case_witness<node_t>(s.x, s.body).has_value());
+	CHECK(ap::try_case_witness<node_t>(p.x, p.body).has_value());
+	component ks = s.prepared(), kp = p.prepared();
+	CHECK(!ap::try_case_witness<node_t>(s.x, ks.psi, ks.c).has_value());
+	CHECK(ap::try_case_witness<node_t>(p.x, kp.psi, kp.c).has_value());
+}
+
+TEST_CASE("WQ4: the whole pipeline leaves a set pin to the theory") {
+	for (const char* src : { "ex x (x:qlt = {[0,1]}:qlt).", set_pin,
+		point_pin })
+	{
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		const tref phi = rr.value().main->get();
+		const tref got = ap::anti_prenex<node_t>(phi);
+		REQUIRE(got != nullptr);
+		CHECK(are_nso_equivalent<node_t>(got, phi));
+	}
+}
+
+} // TEST_SUITE
+#endif // TAU_PACK_HAS_BA_QLT

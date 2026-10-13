@@ -299,6 +299,16 @@ concept ba_has_finite_bits = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::finite_bits(t, c) }
 			-> std::convertible_to<std::optional<std::vector<bool>>>; };
 
+/// term_is_domain_element: the term `t` denotes a value of the type's
+/// variables for every assignment of its free variables, so `x = t` has a
+/// witness. Every term of a Boolean algebra does; a type whose variables
+/// range over less than its terms denote declares it.
+template <typename Node, typename BA>
+concept ba_has_term_is_domain_element = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t ty, tref t) {
+		{ ba_descriptor<BA, Node>::term_is_domain_element(ty, t) }
+			-> std::convertible_to<bool>; };
+
 /// @brief @p BA names which of its types carries a plain 0/1 when that is
 /// not its `type_tree()`: `bool_carrier_type()`.
 template <typename Node, typename BA>

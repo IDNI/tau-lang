@@ -31,6 +31,15 @@ namespace idni::tau_lang::anti_prenexing {
 
 namespace witness_detail {
 
+/// §3 A pin is consumed only when its witness denotes a value of its
+/// variable's type (`pack_term_is_domain_element`): a qlt set constant, for
+/// one, is no witness of a point.
+template <NodeType node>
+bool witness_admitted(const pin<node>& p) {
+	return pack_term_is_domain_element<node>(
+		tree<node>::get(p.var).get_ba_type(), p.witness);
+}
+
 /// The result join of `ms` in the connective `conj` picks (§3): the ∧-join
 /// for a `wff_and` spine, the ∨-join for a `wff_or` one. An empty list is the
 /// connective's neutral constant — what a spine minus its only other member
@@ -107,7 +116,7 @@ std::optional<pin<node>> strict_pin_of(tref m, tref x, quantifier<node> Q) {
 	const tref eq = pin_equation<node>(m, Q);
 	if (eq == nullptr) return {};
 	std::optional<pin<node>> p = find_pin_for<node>(eq, x);
-	if (!p || !p->strict) return {};
+	if (!p || !p->strict || !witness_admitted<node>(*p)) return {};
 	return p;
 }
 
@@ -247,7 +256,9 @@ std::optional<pin<node>> cof_pin(tref m, tref x) {
 	if (!free_in<node>(f, x)) return {};
 	const cof_entry e = cof<node>(f, x);
 	if (!e.pin) return {};
-	return pin<node>{ x, e.witness, e.strict };
+	const pin<node> p{ x, e.witness, e.strict };
+	if (!witness_detail::witness_admitted<node>(p)) return {};
+	return p;
 }
 
 // --- TRY_WITNESS, spelled mode ---------------------------------------------------
@@ -260,8 +271,11 @@ std::optional<tref> try_witness(tref x, tref psi) {
 	// The SPELLED match on every conjunct: phase 2 is the plain regime,
 	// where nothing is BDD-backed.
 	return witness_with<node>(x, psi, regime::plain, {}, [x](const trefs& cs) {
-		return best_pin<node>(cs,
-			[x](tref m) { return find_pin_for<node>(m, x); });
+		return best_pin<node>(cs, [x](tref m) -> std::optional<pin<node>> {
+			std::optional<pin<node>> p = find_pin_for<node>(m, x);
+			if (p && !witness_admitted<node>(*p)) return {};
+			return p;
+		});
 	});
 }
 

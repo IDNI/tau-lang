@@ -285,6 +285,49 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			|| pack_dense_order_compare<node_t>(q, past_min, min) == -1));
 #endif
 	}
+	TEST_CASE("pack_term_is_domain_element") {
+		// No owner: every term of a Boolean algebra is an element.
+		CHECK(pack_term_is_domain_element<node_t>(size_t{0},
+			tau::build_bf_variable("x", 0)));
+#ifdef TAU_PACK_HAS_BA_SBF
+		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
+		CHECK(pack_term_is_domain_element<node_t>(sbf_id,
+			tau::build_bf_variable("x", sbf_id)));
+		CHECK(pack_term_is_domain_element<node_t>(sbf_id,
+			build_bf_t_type<node_t>(sbf_id)));
+#endif
+#ifdef TAU_PACK_HAS_BA_QLT
+		// A qlt variable is a point, and so is an exact one-point constant;
+		// a set, the order's ends 0 and 1, and a compound term are not.
+		const size_t q = qlt_type_id<node_t>();
+		auto constant = [&](qlt v) {
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename node_t::constant(v), q));
+		};
+		auto interval = [](long long lo, long long hi) {
+			return qlt{ { { { qlt_rational(lo, 1), qlt_bound::CLOSED },
+				{ qlt_rational(hi, 1), qlt_bound::CLOSED } } } };
+		};
+		auto dom = [&](tref t) {
+			return pack_term_is_domain_element<node_t>(q, t);
+		};
+		const tref x = tau::build_bf_variable("x", q);
+		const tref set = constant(interval(0, 1));
+		CHECK(dom(x));
+		CHECK(dom(constant(interval(1, 1))));
+		CHECK_FALSE(dom(set));
+		CHECK_FALSE(dom(build_bf_f_type<node_t>(q)));
+		CHECK_FALSE(dom(build_bf_t_type<node_t>(q)));
+		CHECK_FALSE(dom(tau::build_bf_and(x, set)));
+		// A point that may over-approximate its value is none either. The
+		// constant pool identifies values regardless of exactness, so the
+		// point is one no other case builds.
+		const qlt_rational r(7, 3);
+		qlt inexact{ { { { r, qlt_bound::CLOSED }, { r, qlt_bound::CLOSED } } } };
+		inexact.inexact = true;
+		CHECK_FALSE(dom(constant(inexact)));
+#endif
+	}
 	TEST_CASE("pack_type_is_atomless agrees with every descriptor's flag") {
 		pack_visit_all<node_t>([]<typename BA>() {
 			using desc = ba_descriptor<BA, node_t>;

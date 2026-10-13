@@ -15,6 +15,10 @@
  * pins nothing in the ∃ sense, and is exactly what pins in the ∀ sense,
  * where the deep pass works under `¬∃x¬`.
  *
+ * A PIN IS CONSUMED only when its witness denotes a value of `x`'s type
+ * (`pack_term_is_domain_element`): every term of a Boolean algebra does, a
+ * qlt set constant is no point.
+ *
  * NO BDD IN THE SPELLED MODE (§3). The entries WITHOUT a `ctx` — phase 2's —
  * Debug-assert that their formula carries no `BDD_ID` anywhere; a backed
  * term reaching one is a caller bug. The entries WITH a `ctx` work on
@@ -90,9 +94,9 @@ std::optional<tref> try_witness(tref x, tref psi, ctx<node>& c);
 
 /**
  * @brief §3 the COF pin test on ONE equation conjunct `m`: `x` is pinned iff
- * `usable ∧ f₀ ∪ f₁ = 1` on `TERM_OF(m)`; the witness is `f₁′`, STRICT when
- * the residual `p` folds to `0`. `nullopt` for anything but a pinning
- * equation.
+ * `usable ∧ f₀ ∪ f₁ = 1` on `TERM_OF(m)` and the witness `f₁′` denotes a
+ * value of `x`'s type; STRICT when the residual `p` folds to `0`. `nullopt`
+ * for anything but a pinning equation.
  */
 template <NodeType node>
 std::optional<pin<node>> cof_pin(tref m, tref x);

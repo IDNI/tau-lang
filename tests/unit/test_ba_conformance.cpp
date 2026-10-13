@@ -266,6 +266,24 @@ void check_finite_bits() {
 	}
 }
 
+// A variable denotes a value of its own type in every algebra, and in one
+// that does not declare the capability every term does.
+template <typename BA>
+void check_domain_elements() {
+	using desc = ba_descriptor<BA, node_t>;
+	tref type = desc::type_tree();
+	const size_t ba_type = ba_types<node_t>::id(type);
+	CHECK(pack_term_is_domain_element<node_t>(ba_type,
+		tau::build_bf_variable("x", ba_type)));
+	if constexpr (!ba_has_term_is_domain_element<node_t, BA>) {
+		auto one = parsed_literal<BA>(desc::literal_one(type), type);
+		REQUIRE(one.has_value());
+		CHECK(pack_term_is_domain_element<node_t>(ba_type,
+			tau::get(tau::bf, tau::get_ba_constant(
+				typename node_t::constant(one.value()), ba_type))));
+	}
+}
+
 // The constant a term carries, located rather than indexed: how deeply a
 // builder wraps it is not part of any contract. Empty when the term carries
 // none, which is the ordinary case for a canonicalized zero or one.
@@ -404,6 +422,7 @@ void check_ba() {
 		check_classification<BA>();
 		check_constant_builders<BA>();
 		check_finite_bits<BA>();
+		check_domain_elements<BA>();
 		check_rendering<BA>();
 		check_options<BA>();
 		if constexpr (!ba_uses_oracle_v<node_t, BA>) {

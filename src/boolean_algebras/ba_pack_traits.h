@@ -815,6 +815,25 @@ std::optional<std::vector<bool>> pack_finite_bits(size_t ba_type, tref c) {
 }
 
 /**
+ * @brief `true` when the term @p t denotes a value of @p ba_type's variables
+ * for every assignment of its free variables, so that `x = t` has a witness
+ * (see ba_has_term_is_domain_element).
+ *
+ * `true` when the owner does not declare the capability or no BA owns the
+ * type: every term of a Boolean algebra denotes one of its elements.
+ */
+template <typename Node>
+bool pack_term_is_domain_element(size_t ba_type, tref t) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_term_is_domain_element<Node, BA>)
+				return ba_descriptor<BA, Node>
+					::term_is_domain_element(ba_type, t);
+			return std::nullopt;
+		}).value_or(true);
+}
+
+/**
  * @brief `true` when the BA owning @p ba_type is a non-aba omega-categorical BA.
  *
  * Reads the descriptor flag rather than asking whether the pack contains a

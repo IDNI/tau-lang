@@ -15,7 +15,8 @@
  * `rewrap` (foundations/prims.h) for the size acceptance, and
  * `canonically_factored_neg` with `holds_fused_operator` (normalisers/nnf.h)
  * for the dualisation. The unate deletion reads `cof` (shared/cofactors.h)
- * and `node_test` (foundations/terms.h) and rewrites by `subst_var`
+ * and `node_test` (foundations/terms.h), asks `pack_term_is_domain_element`
+ * (ba_pack_traits.h) of each end, and rewrites by `subst_var`
  * (foundations/subst.h) and `simplify` (normalisers/simplify.h).
  */
 
@@ -141,7 +142,11 @@ tref delete_unate_binders(tref body, const block& X) {
 		const unsigned char b = broken.at(y);
 		if (b == binate) continue;
 		const size_t ba = find_ba_type<node>(y);
-		by_var.emplace(y, b & not_low ? _1<node>(ba) : _0<node>(ba));
+		const tref end = b & not_low ? _1<node>(ba) : _0<node>(ba);
+		// The end witnesses `∃y` only as a value of `y`'s type: qlt's 0
+		// and 1 are the order's ends, no points, so its `y` stays.
+		if (pack_term_is_domain_element<node>(ba, end))
+			by_var.emplace(y, end);
 	}
 	if (by_var.empty()) return body;
 	return simplify<node>(subst_var<node>(body, by_var, regime::backed),

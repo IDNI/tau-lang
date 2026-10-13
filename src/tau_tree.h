@@ -1400,10 +1400,10 @@ template <NodeType node>
 bool is_point_term(size_t ba_type, tref term);
 
 /**
- * @brief Return `false` if @p a and @p b compare in a non-ABA
- * omega-categorical type and one of them is a constant that is not one point.
- * Such a comparison reads every point of the constant, so the laws of a total
- * order (`a >= b` is `!(a < b)`, `a <= a`) do not hold for it.
+ * @brief Return `false` if @p a or @p b is no domain element of the type
+ * they compare in (pack_term_is_domain_element). The laws of a total order
+ * (`a >= b` is `!(a < b)`, `a <= a`) hold between values of the type's
+ * variables, not for a term that may denote several of them or none.
  */
 template <NodeType node>
 bool order_is_total(tref a, tref b);
