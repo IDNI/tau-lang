@@ -740,6 +740,57 @@ TEST_SUITE("syntactic_path_simplification_stage3") {
 		tref expected = get_nso_rr("x < { 3 }:bv[4] && y = { 1 }:bv[4].").value().main->get();
 		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
 	}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	// A qlt comparison with a constant that is no point reads every point
+	// of it: at x = 1/2 neither `x <= [0,1]` nor `[0,1] < x` holds, so the
+	// two are no complements.
+	TEST_CASE("set-constant ordering atoms are no complements") {
+		tref conj = get_nso_rr("x:qlt <= {[0,1]}:qlt "
+			"&& {[0,1]}:qlt < x:qlt.").value().main->get();
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(conj);
+		CHECK(!tau::get(res).equals_F());
+		CHECK(matches_tree_mod_and_or(res, conj));
+		tref disj = get_nso_rr("x:qlt <= {[0,1]}:qlt "
+			"|| {[0,1]}:qlt < x:qlt.").value().main->get();
+		res = syntactic_path_simplification<node_t>(disj);
+		CHECK(!tau::get(res).equals_T());
+		CHECK(matches_tree_mod_and_or(res, disj));
+	}
+
+	TEST_CASE("a negated set-constant <= does not decide its converse <") {
+		// Under !(x <= [0,1]) the sibling [0,1] < x stays open, so the
+		// disjunction keeps y = 0.
+		tref fm = get_nso_rr("!(x:qlt <= {[0,1]}:qlt) "
+			"&& ({[0,1]}:qlt < x:qlt || y = 0).").value().main->get();
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		CHECK(matches_tree_mod_and_or(res, fm));
+	}
+
+	TEST_CASE("set-constant spellings of one <= meet under its key") {
+		for (const char* sample : {
+			"x:qlt <= {[0,1]}:qlt && x:qlt !<= {[0,1]}:qlt.",
+			"{[0,1]}:qlt >= x:qlt && x:qlt !<= {[0,1]}:qlt.",
+			"{[0,1]}:qlt !>= x:qlt && x:qlt <= {[0,1]}:qlt." })
+		{
+			tref fm = get_nso_rr(sample).value().main->get();
+			tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+			CAPTURE(sample);
+			CHECK(tau::get(res).equals_F());
+		}
+	}
+
+	TEST_CASE("point and variable ordering atoms are still complements") {
+		for (const char* sample : { "x:qlt <= y:qlt && y:qlt < x:qlt.",
+			"x:qlt <= {1}:qlt && {1}:qlt < x:qlt." })
+		{
+			tref fm = get_nso_rr(sample).value().main->get();
+			tref res = syntactic_path_simplification<node_t>(fm);
+			CAPTURE(sample);
+			CHECK(tau::get(res).equals_F());
+		}
+	}
+#endif // TAU_PACK_HAS_BA_QLT
 }
 
 // ── stage 4: the memo of already simplified subtrees ─────────────────────────

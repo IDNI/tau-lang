@@ -154,8 +154,9 @@ struct path_sweep_level<node, true> {
 	/// The key a literal is filed under and whether the literal is that
 	/// key's complement: `!(l)` toggles; `l != r` is the complement of
 	/// `l = r`; every ordering spelling is a `<` atom or its complement,
-	/// by the total-order identities the atom normalisation already
-	/// relies on (`a <= b` is `!(b < a)`, `a > b` is `b < a`, ...).
+	/// by the total-order identities (`a <= b` is `!(b < a)`, `a > b` is
+	/// `b < a`, ...). Where `order_is_total` fails (a set constant), `<=`
+	/// is no negated `<`: `<=`, `>=` and their negations take a `<=` key.
 	static canon_t canon(tref n) {
 		const tau& t = tau::get(n);
 		if (!t.is(tau::wff)) return {n, false};
@@ -168,18 +169,29 @@ struct path_sweep_level<node, true> {
 		case tau::bf_neq:
 			return {tau::build_bf_eq(c.first(), c.second()), true};
 		case tau::bf_lteq:
+			if (!order_is_total<node>(c.first(), c.second()))
+				return {n, false};
 			return {tau::build_bf_lt(c.second(), c.first()), true};
 		case tau::bf_nlt:
 			return {tau::build_bf_lt(c.first(), c.second()), true};
 		case tau::bf_nlteq:
+			if (!order_is_total<node>(c.first(), c.second()))
+				return {tau::build_bf_lteq(c.first(), c.second()),
+					true};
 			return {tau::build_bf_lt(c.second(), c.first()), false};
 		case tau::bf_gt:
 			return {tau::build_bf_lt(c.second(), c.first()), false};
 		case tau::bf_gteq:
+			if (!order_is_total<node>(c.first(), c.second()))
+				return {tau::build_bf_lteq(c.second(), c.first()),
+					false};
 			return {tau::build_bf_lt(c.first(), c.second()), true};
 		case tau::bf_ngt:
 			return {tau::build_bf_lt(c.second(), c.first()), true};
 		case tau::bf_ngteq:
+			if (!order_is_total<node>(c.first(), c.second()))
+				return {tau::build_bf_lteq(c.second(), c.first()),
+					true};
 			return {tau::build_bf_lt(c.first(), c.second()), false};
 		default: return {n, false};
 		}
