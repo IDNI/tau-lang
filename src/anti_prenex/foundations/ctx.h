@@ -25,8 +25,8 @@
  * computation that hit a budget returns its result but writes no entry.
  * FLUSH: when the solver configuration changes, every table whose entries
  * could embed a solver verdict is cleared. `qbf_memo` is exempt from every
- * flush. ABORT: a computation the time limit unwinds writes no entry, so
- * every entry is a completed computation's.
+ * flush. TIME LIMIT: a check point past the deadline is a taint source, so a
+ * computation it cut short writes no entry either.
  *
  * Single-threaded, like every knob and cache in the library.
  */
@@ -131,15 +131,12 @@ void taint();
 
 // --- the time limit ---------------------------------------------------------------
 
-/// §3 `time_limit` exceeded: thrown by `check_time_limit` and caught at
-/// `anti_prenex`'s entry alone, which returns `nullptr`.
-struct time_limit_exceeded {};
-
 /**
  * @brief §3 `time_limit`, scoped to one `anti_prenex` call: the deadline is
- * `limit` from construction, and the enclosing one comes back at
- * destruction, however the call ends. A limit past the clock's range, such as
- * `anti_prenex`'s default `duration::max()`, is no limit.
+ * `limit` from construction and the call starts unexpired; the enclosing
+ * deadline and expired flag come back at destruction. A limit past the
+ * clock's range, such as `anti_prenex`'s default `duration::max()`, is no
+ * limit.
  */
 class time_limit_scope {
 public:
@@ -149,11 +146,20 @@ public:
 	time_limit_scope& operator=(const time_limit_scope&) = delete;
 private:
 	std::chrono::steady_clock::time_point saved;
+	bool saved_expired;
 };
 
-/// §3 a CHECK POINT: throws `time_limit_exceeded` once the running call's
-/// deadline is reached. One clock read under a limit, none without.
-inline void check_time_limit();
+/**
+ * @brief §3 a CHECK POINT: is the running call's deadline reached? A yes
+ * taints (§1 cache scope) and marks the call expired, each time it is given,
+ * so every computation the caller's graceful exit cuts short stays out of
+ * the taint-aware tables. One clock read under a limit, none without.
+ */
+template <NodeType node>
+bool time_limit_hit();
+
+/// Has a check point of the running call found its deadline reached?
+inline bool time_limit_expired();
 
 // --- the tables -------------------------------------------------------------------
 

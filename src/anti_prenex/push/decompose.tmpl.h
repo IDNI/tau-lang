@@ -15,9 +15,9 @@
  * `fold_decided` (push/expand.h) for the probe, `prio_of`
  * (foundations/ctx.h) for the innermost-first order, the result joins
  * (normalisers/joins.h) for every assembly, `simplify`
- * (normalisers/simplify.h) at the arm edge, `check_time_limit`
- * (foundations/ctx.h) per arm pushed, and `push_block` — the hub,
- * `push/push_block.h` — for every arm.
+ * (normalisers/simplify.h) at the arm edge, `time_limit_hit`
+ * (foundations/ctx.h) per arm pushed with `rewrap` (foundations/prims.h) for
+ * its exit, and `push_block` — the hub, `push/push_block.h` — for every arm.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__DECOMPOSE_TMPL_H__
@@ -322,14 +322,14 @@ tref decompose_arms(tref a, tref C_T, tref C_F, const block& X, ctx<node>& c,
 	// A pin's T-arm keeps its guard, substituted into the residual
 	// `p = 0`, and loses the binder.
 	const tref guarded = simplified_and_join<node>({ a, C_T });
+	const tref guarded_neg = simplified_and_join<node>({
+		na != nullptr ? na : complement_of<node>(a), C_F });
 	std::array<std::pair<tref, block>, 2> arms{{
 		x == nullptr ? std::pair<tref, block>{ guarded, X }
 			: std::pair<tref, block>{
 				subst_var<node>(guarded, x, w, regime::backed),
 				without<node>(X, { x }) },
-		{ simplified_and_join<node>({
-			na != nullptr ? na : complement_of<node>(a), C_F }),
-			X } }};
+		{ guarded_neg, X } }};
 	// Smaller first, the T-arm on a tie: `∃`'s `T` short-circuit leaves the
 	// other arm unpushed.
 	if (formula_size<node>(arms[1].first)
@@ -342,7 +342,9 @@ tref decompose_arms(tref a, tref C_T, tref C_F, const block& X, ctx<node>& c,
 		// stands.
 		if (!tau::get(r).equals_T() && !tau::get(r).equals_F()) {
 			// Work multiplies per arm, so the clock is read here (§3).
-			check_time_limit();
+			if (time_limit_hit<node>())
+				return rewrap<node>(simplified_or_join<node>(
+					{ guarded, guarded_neg }), X);
 			r = push_block<node>(r, Y, c);
 		}
 		if (acc.insert(r)) break;

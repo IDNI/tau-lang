@@ -52,11 +52,12 @@ inline constexpr auto sweep_options =
  * In order: `qbf_memo`; a `sat` / `unsat` entry of `solver_memo`, where
  * `unknown` is a miss; the BDD sweep over `BIT_BLAST(q)` within
  * `ctx.qbf_node_max` new nodes, whose verdict is recorded in `qbf_memo`;
- * then `ASK`. Nothing comes back only when the sweep did not finish and the
- * solver answered `unknown` — the one taint source of the elimination (§1
+ * then `ASK`. Nothing comes back when the sweep did not finish and the
+ * solver answered `unknown` — the elimination's budget taint source (§1
  * cache scope). A query whose bits exceed the universe's 2^22 variable ids
  * is not swept at all, and goes to `ASK`. The clock is read before the
  * sweep and again in `ASK` (§3 time limit); a cached verdict reads none.
+ * Past the limit nothing comes back either, unswept and unrecorded.
  *
  * `BIT_BLAST`'s `FAIL`: a node the sweep has no rule for — an order atom, a
  * `bf_neq`, an arithmetic operator or a width cast, a reference, a temporal

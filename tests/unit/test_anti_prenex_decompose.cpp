@@ -355,11 +355,18 @@ TEST_CASE("C9: an arm that folds to a constant is inserted as it stands") {
 
 TEST_CASE("C10: each arm pushed reads the clock first") {
 	// C1's clause under a limit of zero: the probe folds nothing, and the
-	// first arm is past it (§3).
+	// first arm is past it (§3), so both guarded arms come back re-wrapped,
+	// unpushed, and the call is marked expired.
 	fixture f = make(spanning);
 	const ap::time_limit_scope limit(
 		std::chrono::steady_clock::duration::zero());
-	CHECK_THROWS_AS(decomposed(f), ap::time_limit_exceeded);
+	const size_t before = ap::taint_count<node_t>();
+	const std::optional<tref> got = decomposed(f);
+	REQUIRE(got.has_value());
+	CHECK(ap::time_limit_expired());
+	CHECK(ap::taint_count<node_t>() > before);
+	CHECK(binder_count(*got) == 1);
+	check_against_source(*got, f);
 }
 
 TEST_CASE("C11: a compound guard is split on as one unit") {

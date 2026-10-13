@@ -212,7 +212,7 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
-| `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. Past it the call ABORTS WHOLE and returns `⊥` (§3). Termination does not rest on it (§8). In no key: an aborted computation writes no entry (cache scope, below) |
+| `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns `⊥` (§3). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
 | `keep_functional` | decided PER COMPONENT by the caller's callback (`ANTI_PRENEX`'s parameter): emit `∀_X`/`∃_X` symbolically instead of discharging them; in the `push_memo`/`elim_memo` keys (cache scope, below). ONE callback on a NODE, a pure function of it, held as `ctx.kf`: per component it is handed `REWRAP(body, X)` — the `∃` wrap of the whole block, its variables outermost first, over the body as that component's setup finds it: the dualised matrix for a `∀` run, the earlier components' results already in place (§5) — and per chain the canonical chain's term node, prefix and body: every chain present at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and ONCE per chain `DISCHARGE` emits in keep mode (§7), a chain not kept quantified at once. A yes ALLOWS keeping, never forces it: a closed piece of the slid chain folds (§1 transparency), and a settled sub-block with block variables still pending below its levels is quantified at once (§7). It sees each emission as built, never a later merged or rewritten chain. It reads what it needs off the node: a prefix or a variable list alone would not let a policy look at what is quantified. CONTRACT: the callback never changes once set — every call passes the same one. Two components of one block may be answered differently; every key carries its component's flag, and by the contract the flag alone, so the tables stay exact (cache scope, below) |
 | `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) |
 | `elim_memo` | `(REWRAP(clause, X), keep_functional) → formula`, GLOBAL — the wrap node carries the ordered `X`, as in `push_memo`. The key names everything an elimination reads, so it is exact |
@@ -264,7 +264,7 @@ construction history, and every BDD is built under the one global order
 (§1), so a BDD-valued entry — `push_memo`, `elim_memo`, `cof_memo`, `term_of_memo` — holds
 in every call. Five knobs sit in no key — the solver configuration,
 `qbf_node_max`, `accept_growth`, `accept_floor` and the call's `time_limit`
-— and are handled four ways. TAINT: a computation that hit a budget — a
+— and are handled three ways. TAINT: a computation that hit a budget — a
 `qbf_node_max` sweep abandoned to `ASK` that ended
 `unknown` — returns its result (sound, inv. 3) but writes no
 `push_memo`/`elim_memo` entry, and taint is transitive through every result
@@ -284,9 +284,13 @@ outside every cache (§5) and acts only by re-wrapping a formula that later
 keys contain, so a re-tuned γ or floor re-judges the same pushes. `qbf_memo`
 is exempt from every flush: `DECIDE_FINITE` records there only verdicts its
 own BDD sweep produced — mathematical truths — while verdicts from its `ASK`
-fallback live in `solver_memo` under that table's flush rule. ABORT for the
-time limit: an aborted call unwinds every computation in flight before its
-memo wrapper writes, so every entry is a completed computation's, and no
+fallback live in `solver_memo` under that table's flush rule. TAINT for the
+time limit too: a check point past it takes the graceful exit beside it
+(§3) and increments `taint_count` each time, so no `push_memo`/`elim_memo`
+entry holds a computation it cut short; `ASK` reads the clock after its
+`solver_memo` lookup and records no query it did not pose, `DECIDE_FINITE`
+records nothing it did not sweep, and no other table's computation reaches
+a check point. So every entry is a completed computation's, and no
 cutoff counts work across computations — a hit costs nothing and changes
 nothing that follows it, so the tables stay caches (§10) and a result is
 the same cold or warm, with or without them.
@@ -436,15 +440,23 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
 
 Phase order is fixed as given: phase 2 runs **before** phase 3.
 
-**Time limit.** Past `time_limit` the call ABORTS WHOLE and returns `⊥`, the
-null node — the timeout, told apart from every formula; the caller still
-holds `φ`, sound as it stands (inv. 3). A partly pushed formula is of no use
-to the caller, so nothing partial is returned. The clock is read wherever work
-multiplies — each case `EXPAND` builds, each arm `DECOMPOSE_ARMS` pushes,
-each branch the case witness emits — and before each `ASK` and each
-`DECIDE_FINITE` sweep. No bound reaches inside cvc5: a query once posed runs
-to its end. The abort writes no table entry (§1, cache scope). Termination
-does not rest on the limit: without one, every call ends (§8).
+**Time limit.** Once a check point finds `time_limit` past, the call returns
+`⊥`, the null node — the timeout, told apart from every formula; the caller
+still holds `φ`, sound as it stands (inv. 3). A partly pushed formula is of
+no use to the caller, so nothing partial is returned. The clock is read
+wherever work multiplies — each case `EXPAND` builds, each arm
+`DECOMPOSE_ARMS` pushes, each branch the case witness emits — and before each
+`ASK` and each `DECIDE_FINITE` sweep. A check point past the limit marks the
+call expired and takes the graceful exit beside it: `EXPAND`,
+`DECOMPOSE_ARMS` and the case witness stop multiplying and return their input
+re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown` without
+posing or sweeping. The push runs on, every later check point exiting the
+same way, and an expired call returns `⊥` once phase 4 ends, skipping phase
+5; a call that passes the limit without reaching a check point returns its
+result. No bound reaches inside cvc5: a query once posed runs to its end.
+Each exit is a taint source, so nothing it cut short is recorded (§1, cache
+scope). Termination does not rest on the limit: without one, every call ends
+(§8).
 
 ```
 ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
@@ -2411,8 +2423,9 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     // bits (∃ = ∨ of cofactors, ∀ = ∧) innermost-out, as soon as its sub-BDD
     // is built, so intermediates stay small — alternation depth (§4) is just
     // repetition. COMPLETE on this fragment; `unknown` arises only from the
-    // node budget. The BDD is propositional, NOT §1's term BDD: the blast is
-    // syntactic from q. Indices never mix (BIT_BLAST), so the matrix is a
+    // node budget and the time limit (§3). The BDD is propositional, NOT
+    // §1's term BDD: the blast is syntactic from q. Indices never mix
+    // (BIT_BLAST), so the matrix is a
     // Boolean combination of n single-index slices — slice-major variable
     // order keeps the equalities' ⋀ᵢ linear; the negatives' ⋁ᵢ is
     // the honest exponential (inv. 8) behind ctx.qbf_node_max. Past the

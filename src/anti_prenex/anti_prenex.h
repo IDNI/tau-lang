@@ -72,15 +72,16 @@ namespace idni::tau_lang::anti_prenexing {
  *            resolved, a closed piece of it still folding (§1). The default
  *            keeps nothing
  * @param time_limit §3 `time_limit`, the one cutoff on the call's total
- *            work, none by default. Past it the call aborts WHOLE: nothing
- *            partial is returned, no computation it cuts short writes a
- *            table entry, and the caller still holds @p phi, sound as it
- *            stands (invariant 3). The clock is read at each case `EXPAND`
- *            builds, each arm `DECOMPOSE_ARMS` pushes and each case-witness
- *            branch, so an input that reaches none of them returns in full
+ *            work, none by default. A check point past it ends the call
+ *            WHOLE: nothing partial is returned, no computation it cuts
+ *            short writes a table entry, and the caller still holds @p phi,
+ *            sound as it stands (invariant 3). The clock is read at each
+ *            case `EXPAND` builds, each arm `DECOMPOSE_ARMS` pushes, each
+ *            case-witness branch, and before each solver query and finite
+ *            sweep, so an input that reaches none of them returns in full
  *            whatever the limit
- * @return the anti-prenexed formula, a `wff` node, or `nullptr` past
- *         @p time_limit
+ * @return the anti-prenexed formula, a `wff` node, or `nullptr` once a
+ *         check point found @p time_limit past
  */
 template <NodeType node>
 tref anti_prenex(tref phi,

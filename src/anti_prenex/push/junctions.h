@@ -29,6 +29,7 @@
 #include "../foundations/fwd.h"
 #include "../foundations/ctx.h"
 #include "../foundations/dag.h"
+#include "../foundations/prims.h"
 #include "../foundations/terms.h"
 #include "../foundations/subst.h"
 #include "../normalisers/joins.h"
@@ -81,7 +82,8 @@ tref push_over_disjunction(tref phi, const block& X, ctx<node>& c);
  *    binder, and what is left is pushed on under the smaller block.
  * 5. THE CASE WITNESS, whose rewrite is emitted branch by branch, so that a
  *    branch deciding `T` leaves every later copy unbuilt. Each branch reads
- *    the clock first (§3 time limit).
+ *    the clock first (§3 time limit); past the limit `ψ` comes back
+ *    re-wrapped.
  * 6. THE SHARED DISJUNCT: a disjunct meeting `X` that two ∨-conjuncts or more
  *    share, the most shared one, is factored out by distributivity and the
  *    result simplified and pushed on.

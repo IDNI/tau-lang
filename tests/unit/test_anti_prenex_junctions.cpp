@@ -499,12 +499,16 @@ TEST_CASE("K3: `ctx.case_max` refuses a wider case pin, and the floor "
 
 TEST_CASE("K4: each case-witness branch reads the clock first") {
 	// K1's clause under a limit of zero: no step above the case witness
-	// takes it, and its first branch is past the limit (§3).
+	// takes it, and its first branch is past the limit (§3), so the input
+	// comes back re-wrapped and the call is marked expired.
 	fixture f = make("ex x (((c = 0 && x = a) || (c' = 0 && x = b)) "
 		"&& x y = 0).");
 	const ap::time_limit_scope limit(
 		std::chrono::steady_clock::duration::zero());
-	CHECK_THROWS_AS(pushed_and(f), ap::time_limit_exceeded);
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(same(pushed_and(f), rewrapped(f)));
+	CHECK(ap::time_limit_expired());
+	CHECK(ap::taint_count<node_t>() > before);
 }
 
 // --- the shared disjunct ----------------------------------------------------------

@@ -22,6 +22,7 @@
 #include "../foundations/fwd.h"
 #include "../foundations/ctx.h"
 #include "../foundations/dag.h"
+#include "../foundations/prims.h"
 #include "../foundations/terms.h"
 #include "../foundations/subst.h"
 #include "../normalisers/joins.h"
@@ -59,7 +60,7 @@ std::optional<trefs> fold_decided(const trefs& C, const block& X,
  * disjoint, since `∃X` distributes over `∨`, so none carries the complement
  * of another. A dead case builds nothing; a member proven `T` makes `D` `T`;
  * a case deciding `T` ends the expansion. Each case reads the clock first
- * (§3 time limit).
+ * (§3 time limit); past the limit the input comes back re-wrapped.
  */
 template <NodeType node>
 tref expand(tref psi, const block& X, ctx<node>& c);

@@ -12,9 +12,9 @@
  * (foundations/terms.h) with `cof` (shared/cofactors.h) for the probe,
  * `atoms` and `subst_atom` (foundations/subst.h) for a tree's literal-wise
  * fold, the result joins (normalisers/joins.h) for every assembly, `simplify`
- * (normalisers/simplify.h) at the case edge, `check_time_limit`
- * (foundations/ctx.h) per case, and `push_block` — the hub,
- * `push/push_block.h` — for every case.
+ * (normalisers/simplify.h) at the case edge, `time_limit_hit`
+ * (foundations/ctx.h) per case with `rewrap` (foundations/prims.h) for its
+ * exit, and `push_block` — the hub, `push/push_block.h` — for every case.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__EXPAND_TMPL_H__
@@ -129,7 +129,7 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 	join_builder<node, false> acc;
 	for (tref d : ds) {
 		// Work multiplies per case, so the clock is read here (§3).
-		check_time_limit();
+		if (time_limit_hit<node>()) return rewrap<node>(psi, X);
 		const std::optional<trefs> dc =
 			fold_decided<node>(members<node>(d), X, c);
 		// A dead case: no copy.

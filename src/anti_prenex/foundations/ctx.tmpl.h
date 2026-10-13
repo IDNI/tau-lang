@@ -95,10 +95,14 @@ namespace detail {
 inline std::chrono::steady_clock::time_point deadline =
 	std::chrono::steady_clock::time_point::max();
 
+/// The running call's expired flag.
+inline bool expired = false;
+
 } // namespace detail
 
 inline time_limit_scope::time_limit_scope(
-	std::chrono::steady_clock::duration limit) : saved(detail::deadline)
+	std::chrono::steady_clock::duration limit)
+	: saved(detail::deadline), saved_expired(detail::expired)
 {
 	using clock = std::chrono::steady_clock;
 	const clock::time_point now = clock::now();
@@ -106,16 +110,25 @@ inline time_limit_scope::time_limit_scope(
 	detail::deadline = limit >= clock::time_point::max() - now
 		? clock::time_point::max()
 		: now + std::max(limit, clock::duration::zero());
+	detail::expired = false;
 }
 
-inline time_limit_scope::~time_limit_scope() { detail::deadline = saved; }
+inline time_limit_scope::~time_limit_scope() {
+	detail::deadline = saved;
+	detail::expired = saved_expired;
+}
 
-inline void check_time_limit() {
+template <NodeType node>
+bool time_limit_hit() {
 	using clock = std::chrono::steady_clock;
-	if (detail::deadline != clock::time_point::max()
-		&& clock::now() >= detail::deadline)
-			throw time_limit_exceeded{};
+	if (detail::deadline == clock::time_point::max()
+		|| clock::now() < detail::deadline) return false;
+	taint<node>();
+	detail::expired = true;
+	return true;
 }
+
+inline bool time_limit_expired() { return detail::expired; }
 
 // --- the tables -------------------------------------------------------------------
 

@@ -103,27 +103,36 @@ TEST_CASE("taint: a global counter, never reset, incremented one at a time") {
 
 // --- the time limit (§3) -----------------------------------------------------------
 
-TEST_CASE("time limit: a scope sets the deadline and restores the enclosing "
-	"one, on a throw too") {
+TEST_CASE("time limit: a scope sets the deadline and the expired flag, and "
+	"restores the enclosing ones") {
 	using duration = std::chrono::steady_clock::duration;
-	CHECK_NOTHROW(ap::check_time_limit());          // no scope, no limit
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(!ap::time_limit_hit<node_t>());           // no scope, no limit
+	CHECK(!ap::time_limit_expired());
 	{
 		const ap::time_limit_scope outer(duration::zero());
-		CHECK_THROWS_AS(ap::check_time_limit(), ap::time_limit_exceeded);
+		CHECK(!ap::time_limit_expired());       // no check point yet
+		CHECK(ap::time_limit_hit<node_t>());
+		CHECK(ap::time_limit_expired());
 		{
 			const ap::time_limit_scope inner(duration::max());
-			CHECK_NOTHROW(ap::check_time_limit());
+			CHECK(!ap::time_limit_expired());
+			CHECK(!ap::time_limit_hit<node_t>());
 		}
-		CHECK_THROWS_AS(ap::check_time_limit(), ap::time_limit_exceeded);
+		CHECK(ap::time_limit_expired());
+		CHECK(ap::time_limit_hit<node_t>());
 	}
-	CHECK_NOTHROW(ap::check_time_limit());
-	// A negative limit is a zero one, and unwinding restores the deadline.
-	try {
+	CHECK(!ap::time_limit_expired());
+	CHECK(!ap::time_limit_hit<node_t>());
+	// Every hit taints, not only the first; a check point within the limit
+	// does not.
+	CHECK(ap::taint_count<node_t>() == before + 2);
+	// A negative limit is a zero one.
+	{
 		const ap::time_limit_scope past(-duration(1));
-		ap::check_time_limit();
-		FAIL("a negative limit is already past");
-	} catch (const ap::time_limit_exceeded&) {}
-	CHECK_NOTHROW(ap::check_time_limit());
+		CHECK(ap::time_limit_hit<node_t>());
+	}
+	CHECK(!ap::time_limit_hit<node_t>());
 }
 
 // --- the unconditional structural tables (both build types) -----------------------

@@ -253,17 +253,19 @@ TEST_CASE("B12: a constant folded from two constants is read by its value") {
 
 TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {
 	// A query no other case asks, so no table answers it and the clock is
-	// read. The abort writes no entry, and the same query decides once the
-	// limit is gone.
+	// read. Each check point answers `unknown` and taints, nothing is
+	// recorded, and the same query decides once the limit is gone.
 	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x (!(x:bv[3] = { 5 }:bv[3]) && !(x:bv[3] = { 2 }:bv[3]))."));
 	{
 		const ap::time_limit_scope limit(
 			std::chrono::steady_clock::duration::zero());
 		auto c = ctx_of(k);
-		CHECK_THROWS_AS(ap::decide_finite<node_t>(k, c),
-			ap::time_limit_exceeded);
-		CHECK_THROWS_AS(ap::ask<node_t>(k), ap::time_limit_exceeded);
+		const size_t before = ap::taint_count<node_t>();
+		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
+		CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
+		CHECK(ap::taint_count<node_t>() == before + 2);
+		CHECK(ap::time_limit_expired());
 	}
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());

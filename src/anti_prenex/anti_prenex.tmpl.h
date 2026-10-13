@@ -11,9 +11,9 @@
  * spelling (§1). No block is in scope in either, so `simplify`'s propagation
  * guard is vacuous.
  *
- * The phases run under the call's `time_limit_scope` (ctx.h), and the abort
- * a check point throws is caught here alone, so every frame between a check
- * point and this entry must stay exception-safe.
+ * The phases run under the call's `time_limit_scope` (ctx.h). Every check
+ * point sits inside phase 4, so the call's expired flag is read once, right
+ * after it.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
@@ -55,48 +55,45 @@ tref anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// SAME node — no phase runs, and no atom is re-spelled either.
 	if (!anti_prenex_detail::carries_quantifier<node>(phi)) return phi;
 	const time_limit_scope limit(time_limit);
-	try {
-		// 0. Binder ids by depth: it makes every later substitution
-		//    capture-safe and lets alpha-variants share one node (§3).
-		phi = canonicalise_binder_ids<node>(phi);
-		// 1. Resolve the functional chains the callback does not keep,
-		//    then NNF, then the one `ref_args` simplification of the
-		//    run, which establishes invariant 6 for reference arguments
-		//    (§3).
-		phi = resolve_functional_quantifiers_plain<node>(phi, kf);
-		phi = to_canonically_factored_nnf<node>(phi);
-		phi = simplify<node>(phi, regime::plain, {}, true);
-		// 2. The deep witness pass, then the global simplification it
-		//    leaves to its caller (§3, `TRY_WITNESS_DEEP`).
-		const tref pre_witness = phi;
-		phi = eliminate_by_substitution<node>(phi);
-		// Nothing rewritten, nothing to clean up after phase 1's
-		// simplification.
-		if (phi != pre_witness) phi = simplify<node>(phi);
-		// 3. `f ≠ 0 ↦ ¬(f = 0)` and the fused comparisons, after phase 2
-		//    by the fixed order (§3).
-		phi = normalize_operators<node>(phi);
-		// 4. The one conversion, then every quantifier run pushed inward
-		//    and eliminated over its final matrix (§4, §5).
-		phi = process_all_blocks<node>(phi, kf);
-		// 5. The close: simplify, the ONE spelling, drop the binders that
-		//    bind nothing, and canonicalise the ids again (§3).
-		phi = simplify<node>(phi, regime::backed);
-		// Inside the push a weak pin can block a strict fold, but on the
-		// final result nothing follows it.
-		phi = simplify<node>(phi, regime::backed, {}, false,
-			pin_admission::weak_too);
-		phi = term_handle<node>::convert_to_tau_terms(phi);
-		// The spelling is total: no stored BDD leaves the call.
-		DBG(assert(tree<node>::get(phi).find_top([](tref m) {
-			return tree<node>::get(m).is(tree<node>::BDD_ID);
-		}) == nullptr);)
-		phi = fold_degenerate_binders<node>(phi);
-		return canonicalise_binder_ids<node>(phi);
-	} catch (const time_limit_exceeded&) {
-		// A partly pushed formula is of no use to the caller (§3).
-		return nullptr;
-	}
+	// 0. Binder ids by depth: it makes every later substitution
+	//    capture-safe and lets alpha-variants share one node (§3).
+	phi = canonicalise_binder_ids<node>(phi);
+	// 1. Resolve the functional chains the callback does not keep,
+	//    then NNF, then the one `ref_args` simplification of the
+	//    run, which establishes invariant 6 for reference arguments
+	//    (§3).
+	phi = resolve_functional_quantifiers_plain<node>(phi, kf);
+	phi = to_canonically_factored_nnf<node>(phi);
+	phi = simplify<node>(phi, regime::plain, {}, true);
+	// 2. The deep witness pass, then the global simplification it
+	//    leaves to its caller (§3, `TRY_WITNESS_DEEP`).
+	const tref pre_witness = phi;
+	phi = eliminate_by_substitution<node>(phi);
+	// Nothing rewritten, nothing to clean up after phase 1's
+	// simplification.
+	if (phi != pre_witness) phi = simplify<node>(phi);
+	// 3. `f ≠ 0 ↦ ¬(f = 0)` and the fused comparisons, after phase 2
+	//    by the fixed order (§3).
+	phi = normalize_operators<node>(phi);
+	// 4. The one conversion, then every quantifier run pushed inward
+	//    and eliminated over its final matrix (§4, §5).
+	phi = process_all_blocks<node>(phi, kf);
+	// A partly pushed formula is of no use to the caller (§3).
+	if (time_limit_expired()) return nullptr;
+	// 5. The close: simplify, the ONE spelling, drop the binders that
+	//    bind nothing, and canonicalise the ids again (§3).
+	phi = simplify<node>(phi, regime::backed);
+	// Inside the push a weak pin can block a strict fold, but on the
+	// final result nothing follows it.
+	phi = simplify<node>(phi, regime::backed, {}, false,
+		pin_admission::weak_too);
+	phi = term_handle<node>::convert_to_tau_terms(phi);
+	// The spelling is total: no stored BDD leaves the call.
+	DBG(assert(tree<node>::get(phi).find_top([](tref m) {
+		return tree<node>::get(m).is(tree<node>::BDD_ID);
+	}) == nullptr);)
+	phi = fold_degenerate_binders<node>(phi);
+	return canonicalise_binder_ids<node>(phi);
 }
 
 } // namespace idni::tau_lang::anti_prenexing
