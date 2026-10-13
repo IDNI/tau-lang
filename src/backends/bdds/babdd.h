@@ -933,6 +933,7 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		return r;
 	}
 
+	// TODO (MEDIUM) memoise get_uelim and get_eelim, as BDD libraries do.
 	// Value of x universally quantified over all of its variables:
 	// the conjunction of all leaf constants (short-circuits at zero)
 	static B get_uelim(bdd_ref x) {
