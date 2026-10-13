@@ -75,10 +75,6 @@ namespace idni::tau_lang::anti_prenexing {
  */
 template <NodeType node>
 struct ctx {
-	/// §1 `type`: the block's Boolean-algebra type `τ`. A single type, by
-	/// invariant 2: components are type-homogeneous. `0`, the untyped id, means
-	/// "not set up".
-	ba_type_id type = 0;
 	/// The component's block `P`, outermost first: the block in scope that the
 	/// phase 4 `SIMPLIFY` calls bind (§3 orientation).
 	block P;
@@ -101,11 +97,11 @@ struct ctx {
 		keep_no_functional<node>;
 
 	/**
-	 * @brief §5 setup for one component: `type`, `P` itself, `prio` over `P`
+	 * @brief §5 setup for one component: `P` itself, `prio` over `P`
 	 * (`P[0]` outermost), the knobs read from options.h AT THIS CALL, and
 	 * `keep_functional`.
 	 */
-	static ctx for_component(const block& P, ba_type_id type, bool keep_functional);
+	static ctx for_component(const block& P, bool keep_functional);
 };
 
 /// `ctx.prio[x]`, inner → HIGHER (§1). Every block variable is ranked.

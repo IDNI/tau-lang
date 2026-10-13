@@ -17,6 +17,7 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__CONDITIONS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__CONDITIONS_TMPL_H__
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 #include <vector>
@@ -24,14 +25,6 @@
 namespace idni::tau_lang::anti_prenexing {
 
 namespace conditions_detail {
-
-/// The BA type of the block, read off its first variable: a block is
-/// type-homogeneous (invariant 2), and `SQUEEZE` has no ctx to read
-/// `ctx.type` from. The id is needed for the empty union alone.
-template <NodeType node>
-ba_type_id block_type(const block& X) {
-	return X.empty() ? 0 : find_ba_type<node>(X.front());
-}
 
 /**
  * @brief §7 `SQUEEZE` step 1 on ONE conjunct: the zero form.
@@ -128,29 +121,37 @@ squeeze_result<node> squeeze(const trefs& conjuncts, const block& X) {
 			|| is_negative_tree<node>(c)) r.negatives.push_back(c);
 	}
 	// A union takes its terms' type id, so a one-term union is that term's
-	// own node; the block's id is the empty union's.
-	ba_type_id type = block_type<node>(X);
+	// own node.
 	std::vector<part<node>> ps = parts<node>(positives, X);
-	typename tbdd::refs fs;
-	fs.reserve(ps.size());
+	// Per value type, its components' unions: `f`'s operands.
+	std::vector<std::pair<ba_type_id, typename tbdd::refs>> fs;
 	r.comps.reserve(ps.size());
 	for (part<node>& p : ps) {
+		ba_type_id type = 0;
 		typename tbdd::refs part_terms;
 		part_terms.reserve(p.conjuncts.size());
 		for (tref a : p.conjuncts) {
 			const tref t = term_of<node>(a, regime::backed);
-			type = find_ba_type<node>(t);
+			const ba_type_id t_type = find_ba_type<node>(t);
+			DBG(assert(type == 0 || type == t_type);)
+			type = t_type;
 			part_terms.push_back(tbdd::build_bdd(t));
 		}
-		fs.push_back(tbdd::bdd_or_many(std::move(part_terms)));
+		const auto F = tbdd::bdd_or_many(std::move(part_terms));
+		auto it = std::ranges::find(fs, type,
+			&std::pair<ba_type_id, typename tbdd::refs>::first);
+		if (it == fs.end())
+			it = fs.emplace(fs.end(), type, typename tbdd::refs{});
+		it->second.push_back(F);
 		r.comps.push_back(component<node>{
-			thandle::convert_to_tau_node_or_term(thandle(fs.back()),
-				type),
+			thandle::convert_to_tau_node_or_term(thandle(F), type),
 			std::move(p.vars) });
 	}
-	// `f = ⋃_k F_k` over pairwise disjoint `X_k`, the whole positive part.
-	r.f = thandle::convert_to_tau_node_or_term(
-		thandle(tbdd::bdd_or_many(std::move(fs))), type);
+	// Per type, `f = ⋃_k F_k` over pairwise disjoint `X_k`.
+	r.f.reserve(fs.size());
+	for (auto& [type, Fs] : fs)
+		r.f.push_back(thandle::convert_to_tau_node_or_term(
+			thandle(tbdd::bdd_or_many(std::move(Fs))), type));
 	return r;
 }
 

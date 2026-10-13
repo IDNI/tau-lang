@@ -20,7 +20,7 @@ namespace idni::tau_lang::anti_prenexing {
 
 template <NodeType node>
 tref eliminate_omcat_clause(const trefs& conjuncts, const block& X,
-	ctx<node>& c)
+	ctx<node>&)
 {
 	using tau = tree<node>;
 	trefs rem = conjuncts;
@@ -45,8 +45,10 @@ tref eliminate_omcat_clause(const trefs& conjuncts, const block& X,
 			if (!mine.empty()) {
 				const tref joined = simplified_and_join<node>(mine);
 				if (tau::get(joined).equals_F()) return _F<node>();
+				const ba_type_id type =
+					tau::get(vars[i]).get_ba_type();
 				const std::optional<bool> sat = pack_omcat_qe<node>(
-					c.type, vars[i], spelled(joined));
+					type, vars[i], spelled(joined));
 				if (!sat) continue;
 				if (!*sat) return _F<node>();
 				rem = std::move(rest);
@@ -66,12 +68,13 @@ tref eliminate_omcat_clause(const trefs& conjuncts, const block& X,
 		const tref joined = simplified_and_join<node>(mine);
 		if (tau::get(joined).equals_F()) return _F<node>();
 		const tref body = spelled(joined);
+		const ba_type_id type = tau::get(x).get_ba_type();
 		if (const std::optional<bool> sat =
-			pack_omcat_qe<node>(c.type, x, body))
+			pack_omcat_qe<node>(type, x, body))
 		{
 			if (!*sat) return _F<node>();
 		} else if (const tref r =
-			pack_omcat_qe_residual<node>(c.type, x, body))
+			pack_omcat_qe_residual<node>(type, x, body))
 			// The theory spells `≠` and negations as it likes.
 			rest.push_back(normalize_operators<node>(
 				to_canonically_factored_nnf<node>(r)));

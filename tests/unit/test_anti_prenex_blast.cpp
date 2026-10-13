@@ -10,9 +10,8 @@
 // the library's chain constructor. The ring sum is `^`: Tau parses `+` as
 // arithmetic. A negative literal is spelled `!(l = r)`, the one negative
 // shape the blast reads (invariant 4); a `bf_neq` is FAIL. Each case's ctx
-// is `for_component` over the query's outermost block, with its type. R13
-// names the case of test_anti_prenex_regression.cpp whose query B2 and B7
-// decide.
+// is `for_component` over the query's outermost block. R13 names the case
+// of test_anti_prenex_regression.cpp whose query B2 and B7 decide.
 //
 // The observables are the answers, the delta of `taint_count` — global and
 // never reset — and in Release (`TAU_CACHE`) the two tables through `lookup`.
@@ -28,6 +27,7 @@
 
 #include <chrono>
 #include <optional>
+#include <string>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -43,7 +43,7 @@ tref parse(const char* sample) {
 }
 
 /// The ctx of the query's outermost block — its leading run of binders of
-/// one kind — with the type read off the block.
+/// one kind.
 ap::ctx<node_t> ctx_of(tref q) {
 	ap::block P;
 	const bool ex = is_child<node_t>(q, tau::wff_ex);
@@ -55,8 +55,7 @@ ap::ctx<node_t> ctx_of(tref q) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!P.empty());
-	return ap::ctx<node_t>::for_component(P, find_ba_type<node_t>(P[0]),
-		false);
+	return ap::ctx<node_t>::for_component(P, false);
 }
 
 std::optional<bool> decide(tref q) {
@@ -86,6 +85,21 @@ tref chain_query() {
 	return tau::build_wff_ex(x, build_bf_eq_0<node_t>(chain), false);
 }
 
+/// `x ≠ 0` for every variable named in @p names and `x·y = 0` for every pair
+/// of them, all of bv[@p width]: nonempty pairwise disjoint elements, as
+/// conjuncts ending in `&&`.
+std::string disjoint(const std::string& names, size_t width) {
+	const std::string type = ":bv[" + std::to_string(width) + "]";
+	auto var = [&type](char x) { return std::string(1, x) + type; };
+	std::string q;
+	for (char x : names) q += "!(" + var(x) + " = { 0 }" + type + ") && ";
+	for (size_t i = 0; i < names.size(); ++i)
+		for (size_t j = i + 1; j < names.size(); ++j)
+			q += var(names[i]) + " & " + var(names[j]) + " = { 0 }"
+				+ type + " && ";
+	return q;
+}
+
 /// R13's query, `∃x (x ≠ 0 ∧ x ≠ 1)` over bv[1], each `≠` spelled `¬(=)`.
 const char* const r13 =
 	"ex x (!(x:bv[1] = { 0 }:bv[1]) && !(x:bv[1] = { 1 }:bv[1])).";
@@ -97,16 +111,23 @@ TEST_SUITE("anti_prenex/eliminate/blast") {
 // --- ASK ------------------------------------------------------------------------
 
 TEST_CASE("A1: ASK answers sat and unsat, and unknown on a query it cannot read") {
-	CHECK(ap::ask<node_t>(parse("ex x (x:bv[2] = { 0 }:bv[2])."),
-		bv_type_id<node_t>(2)) == ap::answer::sat);
+	CHECK(ap::ask<node_t>(parse("ex x (x:bv[2] = { 0 }:bv[2])."))
+		== ap::answer::sat);
 	// R13 as the solver reads it, `≠` and all.
-	CHECK(ap::ask<node_t>(parse(
-		"ex x (x:bv[1] != { 0 }:bv[1] && x:bv[1] != { 1 }:bv[1])."),
-		bv_type_id<node_t>(1)) == ap::answer::unsat);
+	CHECK(ap::ask<node_t>(parse("ex x (x:bv[1] != { 0 }:bv[1] "
+		"&& x:bv[1] != { 1 }:bv[1]).")) == ap::answer::unsat);
 	// A chain does not translate, which is `unknown`, never an error. A
 	// free variable in the query trips ask's Debug assertion.
-	CHECK(ap::ask<node_t>(chain_query(), bv_type_id<node_t>(2))
-		== ap::answer::unknown);
+	CHECK(ap::ask<node_t>(chain_query()) == ap::answer::unknown);
+}
+
+TEST_CASE("A2: ASK asks the one algebra owning every type of the query") {
+	// Two widths of one algebra: bv decides.
+	CHECK(ap::ask<node_t>(parse("ex x ex y (x:bv[2] = { 1 }:bv[2] "
+		"&& y:bv[4] = { 9 }:bv[4]).")) == ap::answer::sat);
+	// A bitvector beside a `tau` variable: no single owner, `unknown`.
+	CHECK(ap::ask<node_t>(parse("ex x ex y (x:bv[2] = { 1 }:bv[2] "
+		"&& y = 0).")) == ap::answer::unknown);
 }
 
 // --- the budget (first: see the header) ------------------------------------------
@@ -310,6 +331,29 @@ TEST_CASE("B12: a constant folded from two constants is read by its value") {
 		"= { 0 }:bv[8]).")) == false);
 }
 
+TEST_CASE("B16: a query over two widths reads each variable at its own") {
+	// Three nonempty pairwise disjoint elements fit in bv[4] and not in
+	// bv[2]: read at one width, one of the two verdicts would flip. The
+	// sweep decides, and cvc5, through ASK, agrees.
+	const tref fits = ap::canonicalise_binder_ids<node_t>(parse(
+		("ex a, b, c, y, z (" + disjoint("abc", 4) + disjoint("yz", 2)
+			+ "T).").c_str()));
+	const tref overflows = ap::canonicalise_binder_ids<node_t>(parse(
+		("ex a, b, c, x, y, z (" + disjoint("abc", 4)
+			+ disjoint("xyz", 2) + "T).").c_str()));
+	CHECK(decide(fits) == true);
+	CHECK(decide(overflows) == false);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(fits) == true);
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(overflows) == false);
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(fits).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(overflows)
+		.has_value());
+#endif
+	CHECK(ap::ask<node_t>(fits) == ap::answer::sat);
+	CHECK(ap::ask<node_t>(overflows) == ap::answer::unsat);
+}
+
 // --- the time limit (§3) -----------------------------------------------------------
 
 TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {
@@ -324,7 +368,7 @@ TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {
 		auto c = ctx_of(k);
 		const size_t before = ap::taint_count<node_t>();
 		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
-		CHECK(ap::ask<node_t>(k, c.type) == ap::answer::unknown);
+		CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
 		CHECK(ap::taint_count<node_t>() == before + 2);
 		CHECK(ap::time_limit_expired());
 	}
@@ -350,7 +394,7 @@ TEST_CASE("T2: after a FAIL neither the sweep nor the solver runs") {
 		ap::fail<node_t>();
 		const size_t before = ap::taint_count<node_t>();
 		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
-		CHECK(ap::ask<node_t>(k, c.type) == ap::answer::unknown);
+		CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
 		CHECK(ap::taint_count<node_t>() == before + 2);
 		CHECK(!ap::time_limit_expired());
 	}

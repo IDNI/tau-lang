@@ -140,10 +140,9 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
-/// A parsed `∃P.ψ` split the way `ELIMINATE_BLOCK`'s callers hand it over:
-/// the block OUTERMOST FIRST, the component's ctx over it — `type` read off
-/// the block, as invariant 2 allows — and the body as phase 4 meets it, put
-/// into §1's term representation.
+/// A parsed `∃P.ψ` split the way `ELIMINATE_BLOCK`'s callers hand it over: the
+/// block OUTERMOST FIRST, the component's ctx over it, and the body as phase 4
+/// meets it, put into §1's term representation.
 struct fixture {
 	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
 	ap::block P;
@@ -170,8 +169,7 @@ fixture make(const char* src, bool keep = false) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), keep);
+	f.c = ap::ctx<node_t>::for_component(f.P, keep);
 	f.clause = ap::prepare_terms<node_t>(normalised(n));
 	return f;
 }
@@ -420,8 +418,7 @@ TEST_CASE("L15: an order atom freezes its component") {
 	// hand: on a `tau` type the construction hooks rewrite `≤` into an
 	// equation, and only the parser builds one with the hooks off.
 	const ap::block P{ tvar("x"), tvar("y") };
-	auto c = ap::ctx<node_t>::for_component(P, tau_type_id<node_t>(),
-		false);
+	auto c = ap::ctx<node_t>::for_component(P, false);
 	const tref plain = conj(conj(eq0(land(tbf("x"), tbf("a"))),
 		order_atom(tbf("x"), tbf("b"))),
 		eq0(land(tbf("y"), tbf("b"))));

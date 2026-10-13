@@ -3,16 +3,18 @@
 // Unit tests for src/anti_prenex/eliminate/finite.h: §7 "Finite — the
 // router" — its `opaque?`, SPLIT_ARITHMETIC as `partition_parts` under
 // impurity (shared/parts.h), and ELIMINATE_FINITE_CLAUSE with
-// SOLVE_ARITHMETIC and the joint ask. Spec: anti_prenex.md §7.
+// SOLVE_ARITHMETIC and the joint ask; and a block of several finite types,
+// joined by a cast, through ELIMINATE_BLOCK's dispatch. Spec:
+// anti_prenex.md §7, invariant 2.
 //
 // Every case calls the router DIRECTLY on a `∃P.ψ` over a bitvector type,
 // split the way ELIMINATE_BLOCK hands a clause over: the block read off the
-// binder chain, the component's ctx over it with the type read off the
-// block, and the body prepared (`prepare_terms`) and taken as its conjunct
-// list. Every variable is typed where it occurs. The ring sum is `^`; `+` is
-// arithmetic, which the solver's cases use on purpose. A negative literal is
-// spelled `!(l = r)`. The fixtures holding a chain are built with the
-// library's chain constructor, the rest are parsed.
+// binder chain, the component's ctx over it, and the body prepared
+// (`prepare_terms`) and taken as its conjunct list. Every variable is typed
+// where it occurs. The ring sum is `^`; `+` is arithmetic, which the solver's
+// cases use on purpose. A negative literal is spelled `!(l = r)`. The
+// fixtures holding a chain are built with the library's chain constructor,
+// the rest are parsed.
 //
 // THE ORACLE is the solver: `bv_equivalent(a, b)` holds when the
 // exclusive-or of the two FINISHED formulas is unsatisfiable, its free
@@ -25,6 +27,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/finite.h"
+#include "anti_prenex/eliminate/eliminate_block.h"
 
 #include <algorithm>
 
@@ -126,8 +129,7 @@ fixture make(tref quantified, bool keep = false) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), keep);
+	f.c = ap::ctx<node_t>::for_component(f.P, keep);
 	f.conjuncts = get_cnf_wff_clauses<node_t>(
 		ap::prepare_terms<node_t>(n));
 	return f;
@@ -135,6 +137,11 @@ fixture make(tref quantified, bool keep = false) {
 
 fixture make(const char* src, bool keep = false) {
 	return make(parse(src), keep);
+}
+
+/// The block's algebra, its position in the pack.
+std::optional<size_t> owner(const fixture& f) {
+	return pack_owner_index<node_t>(find_ba_type<node_t>(f.P[0]));
 }
 
 /// The whole clause re-wrapped under the whole block: the answer when
@@ -147,8 +154,8 @@ tref rewrapped(const fixture& f) {
 /// §7 SPLIT_ARITHMETIC on a fixture: the parts holding an impure conjunct,
 /// the solver's side, as `hit`; the finite side as `rest`.
 ap::parts_partition<node_t> arithmetic_split(const fixture& f) {
-	return ap::partition_parts<node_t>(f.conjuncts, f.P, [&f](tref m) {
-		return !ap::is_pure_formula<node_t>(m, f.c.type); });
+	return ap::partition_parts<node_t>(f.conjuncts, f.P, [](tref m) {
+		return !ap::is_pure_formula<node_t>(m); });
 }
 
 /// What every answer the oracle can read claims: equivalent to `∃P.ψ`, no
@@ -206,7 +213,7 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 		const auto ref = std::ranges::find_if(f.conjuncts, [](tref m) {
 			return is_child<node_t>(m, tau::wff_ref); });
 		REQUIRE(ref != f.conjuncts.end());
-		CHECK(ap::finite_opaque<node_t>(*ref, f.c.type));
+		CHECK(ap::finite_opaque<node_t>(*ref, owner(f)));
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, rewrapped(f)));
@@ -231,7 +238,7 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 		const auto u = std::ranges::find_if(f.conjuncts,
 			is_child_quantifier<node_t>);
 		REQUIRE(u != f.conjuncts.end());
-		CHECK(ap::finite_opaque<node_t>(*u, f.c.type));
+		CHECK(ap::finite_opaque<node_t>(*u, owner(f)));
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, rewrapped(f)));
@@ -249,7 +256,7 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 			build_bf_eq_0<node_t>(tau::build_bf_add(
 				tau::build_bf_variable("x", bv2), chain)), false));
 		REQUIRE(f.conjuncts.size() == 1);
-		CHECK(ap::finite_opaque<node_t>(f.conjuncts[0], f.c.type));
+		CHECK(ap::finite_opaque<node_t>(f.conjuncts[0], owner(f)));
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, rewrapped(f)));
@@ -260,7 +267,7 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 		// `≤` compares arithmetically, which the solver reads natively.
 		fixture f = make("ex x (x:bv[2] <= a:bv[2]).");
 		REQUIRE(f.conjuncts.size() == 1);
-		CHECK(!ap::finite_opaque<node_t>(f.conjuncts[0], f.c.type));
+		CHECK(!ap::finite_opaque<node_t>(f.conjuncts[0], owner(f)));
 	}
 }
 
@@ -496,6 +503,96 @@ TEST_CASE("V9: a chain's conjunct freezes the arithmetic atom sharing its "
 		CHECK(!ap::lookup<node_t, ap::table::solver_memo>(
 			ap::canonicalise_binder_ids<node_t>(k)).has_value());
 #endif
+}
+
+// --- several types ----------------------------------------------------------------
+
+TEST_CASE("V10: a component joined by a cast takes the finite method, its cast "
+	"atom the solver") {
+	// `(bv[16]) x ≤ y` joins `x:bv[8]` and `y:bv[16]` into one component of
+	// two finite types of one algebra, beside pure atoms of each type. No
+	// atom pins a variable, so the dispatch reads both types; the cast atom
+	// is impure and takes the component to the solver's side.
+	auto check_routed = [](const fixture& f) {
+		REQUIRE(ap::types_of<node_t>(f.P).size() == 2);
+		CHECK(ap::method<node_t>(ap::types_of<node_t>(f.P))
+			== ap::method_kind::finite);
+		const auto sp = arithmetic_split(f);
+		CHECK(sp.rest.empty());
+		CHECK(std::ranges::any_of(sp.hit, ap::is_order_atom<node_t>));
+	};
+	SUBCASE("satisfiable: T") {
+		// `x = y = 16`.
+		fixture f = make("ex x ex y ((bv[16]) x:bv[8] <= y:bv[16] "
+			"&& x:bv[8] & { 15 }:bv[8] = { 0 }:bv[8] "
+			"&& !(x:bv[8] = { 0 }:bv[8]) "
+			"&& y:bv[16] & { 65280 }:bv[16] = { 0 }:bv[16]).");
+		check_routed(f);
+		const tref got = ap::eliminate_block<node_t>(
+			ap::simplified_and_join<node_t>(f.conjuncts), f.P, f.c);
+		CHECK(tau::get(got).equals_T());
+		check_against_source(got, f);
+	}
+	SUBCASE("unsatisfiable: F") {
+		// `y ≤ 15` while the widened `x` is at least 16.
+		fixture f = make("ex x ex y ((bv[16]) x:bv[8] <= y:bv[16] "
+			"&& x:bv[8] & { 15 }:bv[8] = { 0 }:bv[8] "
+			"&& !(x:bv[8] = { 0 }:bv[8]) "
+			"&& y:bv[16] & { 65520 }:bv[16] = { 0 }:bv[16]).");
+		check_routed(f);
+		const tref got = ap::eliminate_block<node_t>(
+			ap::simplified_and_join<node_t>(f.conjuncts), f.P, f.c);
+		CHECK(tau::get(got).equals_F());
+		check_against_source(got, f);
+	}
+}
+
+TEST_CASE("V11: a unit whose body mixes two widths is swallowed into the "
+	"sweep") {
+	// `∀y:bv[4]` around atoms of bv[4] and bv[2]: pure, and of finite types
+	// of the block's algebra, so neither engine's `opaque?` freezes it; the
+	// pure side's tier-2 query takes it whole and the sweep decides it.
+	auto unit_of = [](const fixture& f) {
+		const auto u = std::ranges::find_if(f.conjuncts,
+			is_child_quantifier<node_t>);
+		REQUIRE(u != f.conjuncts.end());
+		return *u;
+	};
+	SUBCASE("T") {
+		// `x = 3` answers every `y`.
+		fixture f = make("ex x (!(x:bv[2] = { 0 }:bv[2]) "
+			"&& all y (!(y:bv[4] = { 15 }:bv[4]) "
+			"|| x:bv[2] = { 3 }:bv[2])).");
+		const tref u = unit_of(f);
+		CHECK(ap::is_pure_formula<node_t>(u));
+		CHECK(!ap::finite_opaque<node_t>(u, owner(f)));
+		CHECK(!ap::pure_finite_opaque<node_t>(u, f.P, owner(f)));
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(tau::get(got).equals_T());
+		check_against_source(got, f);
+	}
+	SUBCASE("F") {
+		// `y = 15` asks `x = 3`, which the other conjunct refuses.
+		fixture f = make("ex x (!(x:bv[2] = { 3 }:bv[2]) "
+			"&& all y (!(y:bv[4] = { 15 }:bv[4]) "
+			"|| x:bv[2] = { 3 }:bv[2])).");
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(tau::get(got).equals_F());
+		check_against_source(got, f);
+	}
+	SUBCASE("a type that is not finite freezes the unit") {
+		// `y` is `tau`-typed: no engine of bv reads it.
+		fixture f = make("ex x (!(x:bv[2] = { 0 }:bv[2]) "
+			"&& all y (y = 0 || x:bv[2] = { 3 }:bv[2])).");
+		const tref u = unit_of(f);
+		CHECK(ap::finite_opaque<node_t>(u, owner(f)));
+		CHECK(ap::pure_finite_opaque<node_t>(u, f.P, owner(f)));
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(same(got, rewrapped(f)));
+	}
 }
 
 } // TEST_SUITE

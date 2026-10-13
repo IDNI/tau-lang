@@ -29,13 +29,19 @@
  * `LINEAR_ARITHMETIC_TO_BA`) is §9's open item.
  *
  * WHAT NEITHER ENGINE READS FREEZES (invariant 3): a reference, a temporal
- * operator, a unit whose body the solver cannot translate, and an impure
+ * operator, a unit whose body the engines cannot translate, and an impure
  * conjunct carrying a functional quantifier — the solver has no term-level
  * binder, and the finite side reads pure content alone.
+ *
+ * A block may hold several finite types of one algebra, joined by casts
+ * (invariant 2): the sweep reads each at its own width, the solver every
+ * type of its algebra.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_H__
+
+#include <optional>
 
 #include "../foundations/fwd.h"
 #include "../foundations/ctx.h"
@@ -54,18 +60,20 @@ namespace idni::tau_lang::anti_prenexing {
  * @brief §7 the router's `opaque?`: can NEITHER engine read @p conjunct?
  *
  * Opaque: a conjunct with a REFERENCE anywhere in it; a TEMPORAL OPERATOR,
- * which no engine opens (§4); a BINDER UNIT whose body the solver cannot
- * translate — a reference, a functional quantifier, or a variable or
- * constant of a type other than @p type inside; and an IMPURE conjunct
- * carrying a FUNCTIONAL QUANTIFIER. A BDD-backed term is read leaf by leaf.
+ * which no engine opens (§4); a BINDER UNIT whose body the engines cannot
+ * translate — a reference, a functional quantifier, or a node of a type
+ * that is not finite or not owned by @p owner inside; and an IMPURE
+ * conjunct carrying a FUNCTIONAL QUANTIFIER. A BDD-backed term is read leaf
+ * by leaf.
  *
  * Everything else one engine reads: a pure conjunct the finite side, an
  * impure one without a chain the solver.
  *
- * @param type the block's type, which purity is read under
+ * @param owner the block's algebra, its position in the pack
+ *        (`pack_owner_index`)
  */
 template <NodeType node>
-bool finite_opaque(tref conjunct, ba_type_id type);
+bool finite_opaque(tref conjunct, std::optional<size_t> owner);
 
 /**
  * @brief §7 `ELIMINATE_FINITE_CLAUSE(clause, X, ctx)`: a formula

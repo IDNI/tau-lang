@@ -10,8 +10,9 @@
  * query — a formula binder's variable or a chain's subscript — is ranked
  * `r ∈ 0..R−1` by first occurrence in pre-order, and its bit `i` is the
  * library variable `i·R + r + 1`: slice-major, so that an equation's `⋀ᵢ`
- * stays linear (§7). A constant is read against the same enumeration: its
- * bit `i` is bit `i` of `pack_finite_bits`, atom `i` of the type. Canonical
+ * stays linear (§7), and slice `i` holds bit `i` of every variable that
+ * wide. A constant is read against the same enumeration: its bit `i` is bit
+ * `i` of `pack_finite_bits` of its type, atom `i` of the type. Canonical
  * ids make one rank per variable node sound: sibling scopes that share an
  * id share its bits, and each quantifies them before the two are combined;
  * an outer id exceeds every id below it, so no scope shadows another.
@@ -23,9 +24,9 @@
  * answers at once, the walk stops at its next node, and the sweep returns
  * nothing. A FAIL stops the walk the same way.
  *
- * TWO MEMOS local to the call, formula node → BDD and term node → its
- * slices, so a shared subformula is blasted once: a node's BDD is a function
- * of its variables' bits, which are fixed for the sweep.
+ * MEMOS local to the call, formula node → BDD and, per type read, term node
+ * → its slices, so a shared subformula is blasted once: a node's BDD is a
+ * function of its variables' bits, which are fixed for the sweep.
  *
  * A variable's bit is minted with the engine's `add`, not with `bit`, which
  * also names the variable in the library's `var_dict` and accepts ids only
@@ -35,9 +36,22 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 
+#include <algorithm>
+#include <unordered_map>
 #include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
+
+template <NodeType node>
+bool finite_types<node>::admits(ba_type_id t) {
+	if (t == 0 || t == last) return true;
+	if (!pack_type_is_finite<node>(t)) return false;
+	const std::optional<size_t> o = pack_owner_index<node>(t);
+	if (!owner) owner = o;
+	if (o != owner) return false;
+	last = t;
+	return true;
+}
 
 namespace blast_detail {
 
@@ -76,18 +90,24 @@ template <NodeType node>
 struct sweeper {
 	using tau = tree<node>;
 
-	const ba_type_id type;
-	const size_t width;
-	const subtree_unordered_map<node, size_t>& rank;
-	subtree_unordered_map<node, sweep_bdd> formulas;
-	subtree_unordered_map<node, slices> terms;
-	/// What a stopped walk hands back for a term; nothing reads it.
-	const slices stub;
+	/// One type as the sweep reads it, at its width: the slices of every
+	/// term node read under it.
+	struct reading {
+		ba_type_id type;
+		size_t width;
+		/// What a stopped walk hands back for a term; nothing reads it.
+		slices stub;
+		subtree_unordered_map<node, slices> terms;
+	};
 
-	sweeper(ba_type_id type, size_t width,
-		const subtree_unordered_map<node, size_t>& rank)
-		: type(type), width(width), rank(rank),
-		  stub(width, handle::hfalse) {}
+	const subtree_unordered_map<node, size_t>& rank;
+	finite_types<node> types;
+	subtree_unordered_map<node, sweep_bdd> formulas;
+	/// Node-based, so a reading stays put while another one opens.
+	std::unordered_map<ba_type_id, reading> readings;
+
+	explicit sweeper(const subtree_unordered_map<node, size_t>& rank)
+		: rank(rank) {}
 
 	/// Is the walk over: a FAIL met the call, or the cap is reached? No
 	/// result of a stopped walk is read.
@@ -95,11 +115,28 @@ struct sweeper {
 		return call_failed() || engine::node_cap_reached;
 	}
 
-	/// A node carrying a BA type of its own that is not the query's; the
-	/// untyped id `0` is of it, as `is_pure_term` reads it.
-	bool foreign(tref m) const {
+	/// The width the type @p t is read at: 0 for one the sweep does not
+	/// read — untyped, not finite, or of another algebra than the query's.
+	size_t width_of(ba_type_id t) {
+		return types.admits(t) ? pack_finite_width<node>(t) : 0;
+	}
+
+	/// The reading of the type @p t, opened on first use; null for a type
+	/// the sweep does not read.
+	reading* read_as(ba_type_id t) {
+		if (auto it = readings.find(t); it != readings.end())
+			return &it->second;
+		const size_t width = width_of(t);
+		if (width == 0) return nullptr;
+		return &readings.emplace(t, reading{ t, width,
+			slices(width, handle::hfalse), {} }).first->second;
+	}
+
+	/// A node carrying a type of its own other than the reading's: a
+	/// foreign-typed subterm (§1 PURE). The untyped id `0` is of it.
+	static bool foreign(tref m, const reading& r) {
 		const ba_type_id t = tree<node>::get(m).get_ba_type();
-		return t != 0 && t != type;
+		return t != 0 && t != r.type;
 	}
 
 	/// The library variable of bit `i` of the bound variable `v`. A
@@ -118,10 +155,13 @@ struct sweeper {
 	/// `BIT_BLAST`'s `FAIL` (§7) at a formula node and at a term node: the
 	/// call fails, which stops the walk.
 	sweep_bdd fail_formula() const { fail<node>(); return handle::hfalse; }
-	const slices& fail_term() const { fail<node>(); return stub; }
+	const slices& fail_term(const reading& r) const {
+		fail<node>();
+		return r.stub;
+	}
 
 	sweep_bdd formula(tref n);
-	const slices& term(tref n);
+	const slices& term(tref n, reading& r);
 };
 
 template <NodeType node>
@@ -150,18 +190,21 @@ sweep_bdd sweeper<node>::formula(tref n) {
 		}
 	} else if (is_child_quantifier<node>(n)) {
 		const tref v = binder_var<node>(n);
-		if (foreign(v)) return fail_formula();
+		const size_t width = width_of(tau::get(v).get_ba_type());
+		if (width == 0) return fail_formula();
 		std::vector<uint_t> bits(width);
 		for (size_t i = 0; i < width; ++i) bits[i] = id(v, i);
 		r = formula(binder_body<node>(n))->quantify(std::move(bits),
 			binder_kind<node>(n) == tau_term_bdd<node>::all);
 	} else if (t.child_is(tau::bf_eq)) {
-		// The general form `⋀ᵢ (⟦l⟧ᵢ ↔ ⟦r⟧ᵢ)`: a swallowed unit's body is
-		// not in zero form (§7).
-		const slices& ls = term(t[0].first());
-		const slices& rs = term(t[0].second());
-		slices eqs(width);
-		for (size_t i = 0; i < width; ++i)
+		// The general form `⋀ᵢ (⟦l⟧ᵢ ↔ ⟦r⟧ᵢ)` at the atom's value type:
+		// a swallowed unit's body is not in zero form (§7).
+		reading* a = read_as(find_ba_type<node>(n));
+		if (!a) return fail_formula();
+		const slices& ls = term(t[0].first(), *a);
+		const slices& rs = term(t[0].second(), *a);
+		slices eqs(a->width);
+		for (size_t i = 0; i < a->width; ++i)
 			eqs[i] = ~(ls[i] ^ rs[i]);
 		r = handle::and_many(eqs);
 	} else return fail_formula();
@@ -169,13 +212,14 @@ sweep_bdd sweeper<node>::formula(tref n) {
 }
 
 template <NodeType node>
-const slices& sweeper<node>::term(tref n) {
-	if (stopped()) return stub;
-	if (auto it = terms.find(n); it != terms.end()) return it->second;
+const slices& sweeper<node>::term(tref n, reading& r) {
+	if (stopped()) return r.stub;
+	if (auto it = r.terms.find(n); it != r.terms.end()) return it->second;
 	const tau& t = tau::get(n);
-	if (!t.is(tau::bf) || foreign(n) || foreign(t.first()))
-		return fail_term();
+	if (!t.is(tau::bf) || foreign(n, r) || foreign(t.first(), r))
+		return fail_term(r);
 	const tau& a = t[0];
+	const size_t width = r.width;
 	slices s(width);
 	if (a.is(tau::variable)) {
 		for (size_t i = 0; i < width; ++i)
@@ -184,12 +228,12 @@ const slices& sweeper<node>::term(tref n) {
 	} else if (a.is(tau::bf_t) || a.is(tau::bf_f)) {
 		s.assign(width, a.is(tau::bf_t) ? handle::one() : handle::zero());
 	} else if (a.is_ba_constant()) {
-		const auto bits = pack_finite_bits<node>(type, n);
-		if (!bits) return fail_term();
+		const auto bits = pack_finite_bits<node>(r.type, n);
+		if (!bits) return fail_term(r);
 		for (size_t i = 0; i < width; ++i)
 			s[i] = (*bits)[i] ? handle::one() : handle::zero();
 	} else if (a.is(tau::bf_neg)) {
-		const slices& x = term(a.first());
+		const slices& x = term(a.first(), r);
 		for (size_t i = 0; i < width; ++i) s[i] = ~x[i];
 	} else if (a.is(tau::bf_and) || a.is(tau::bf_or) || a.is(tau::bf_xor)) {
 		const bool conj = a.is(tau::bf_and), disj = a.is(tau::bf_or);
@@ -198,7 +242,7 @@ const slices& sweeper<node>::term(tref n) {
 		};
 		bool first = true;
 		for (tref m : a.children()) {
-			const slices& x = term(m);
+			const slices& x = term(m, r);
 			for (size_t i = 0; i < width; ++i)
 				s[i] = first ? x[i] : op(s[i], x[i]);
 			first = false;
@@ -208,8 +252,8 @@ const slices& sweeper<node>::term(tref n) {
 		// alone, and the subscripts go innermost first (§7).
 		const auto [prefix, body] = strip_chain<node>(n);
 		for (const auto& q : prefix)
-			if (foreign(q.first)) return fail_term();
-		const slices& x = term(body);
+			if (foreign(q.first, r)) return fail_term(r);
+		const slices& x = term(body, r);
 		for (size_t i = 0; i < width; ++i) {
 			sweep_bdd b = x[i];
 			// Neighbouring subscripts of one kind commute, so each
@@ -224,8 +268,8 @@ const slices& sweeper<node>::term(tref n) {
 			}
 			s[i] = b;
 		}
-	} else return fail_term();
-	return terms.emplace(n, std::move(s)).first->second;
+	} else return fail_term(r);
+	return r.terms.emplace(n, std::move(s)).first->second;
 }
 
 /// A sweep's verdict on its query, and on the query's DUAL: the query with
@@ -242,7 +286,6 @@ struct swept {
 template <NodeType node>
 std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	using tau = tree<node>;
-	DBG(assert(pack_type_is_finite<node>(c.type));)
 	// While the full-table flag stands every memoised operation answers F,
 	// so no sweep could be read; a unit-of-work boundary lowers it, never a
 	// sweep.
@@ -254,18 +297,20 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 		return true;
 	}();
 	subtree_unordered_map<node, size_t> rank;
-	auto enumerate = [&rank](tref m) {
-		if (is_logical_or_functional_quant<node>(m))
-			rank.try_emplace(tau::trim(m), rank.size());
+	size_t widest = 0;
+	auto enumerate = [&rank, &widest](tref m) {
+		if (!is_logical_or_functional_quant<node>(m)) return true;
+		const tref v = tau::trim(m);
+		if (rank.try_emplace(v, rank.size()).second)
+			widest = std::max(widest, pack_finite_width<node>(
+				tau::get(v).get_ba_type()));
 		return true;
 	};
 	pre_order<node>(k).visit_unique(enumerate);
-	const size_t width = pack_finite_width<node>(c.type);
-	if (width == 0) return std::nullopt;
 	// The library checks an id against the shift width in Debug alone.
-	if (width * rank.size() >= size_t(1) << sweep_options.shiftW)
+	if (widest * rank.size() >= size_t(1) << sweep_options.shiftW)
 		return std::nullopt;
-	sweeper<node> s(c.type, width, rank);
+	sweeper<node> s(rank);
 	// `k` is closed, so its outermost run of one binder kind needs no
 	// abstraction: under ∀ it holds iff the run's body is 1, under ∃
 	// unless the body is 0. The same body decides the dual.
@@ -275,7 +320,9 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	block run;
 	tref body = k;
 	while (is_child_quantifier<node>(body) && is_all(body) == universal) {
-		if (s.foreign(binder_var<node>(body))) {
+		if (s.width_of(tau::get(binder_var<node>(body)).get_ba_type())
+			== 0)
+		{
 			fail<node>();
 			return std::nullopt;
 		}
@@ -316,7 +363,7 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	}
 	// FAIL aborts the call: no budget miss for ASK to make up (§7).
 	if (call_failed()) return std::nullopt;
-	const answer a = ask<node>(k, c.type);
+	const answer a = ask<node>(k);
 	if (a != answer::unknown) return a == answer::sat;
 	taint<node>();
 	return std::nullopt;

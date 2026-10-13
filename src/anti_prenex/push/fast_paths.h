@@ -23,6 +23,7 @@
 #define __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_H__
 
 #include <optional>
+#include <vector>
 
 #include "../foundations/fwd.h"
 #include "../foundations/ctx.h"
@@ -73,9 +74,9 @@ census sign_census(tref phi, const block& X, size_t p);
  * leaf and refutes 2a. 2b takes any positive, pure or not: the term identity
  * behind it holds in every BA.
  *
- * 2a asks the type table whether `∃` distributes over negatives and gives up
- * where it does not — the one type-specific question the push asks
- * (invariant 1), asked before anything is eliminated.
+ * 2a asks the type table whether `∃` distributes over negatives of the
+ * block's types and gives up where it does not — the one type-specific
+ * question the push asks (invariant 1), asked before anything is eliminated.
  */
 template <NodeType node>
 std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c);
@@ -98,21 +99,23 @@ tref distribute_to_atoms(tref phi, const block& X, ctx<node>& c,
 	const trefs& P);
 
 /**
- * @brief §3 `SQUEEZE_POSITIVES(φ)`: terms `t₁ … t_k` with
- * `φ ≡ t₁ = 0 ∨ … ∨ t_k = 0`, for an ∧/∨ skeleton whose leaves are positive
- * equations (Debug-asserted).
+ * @brief §3 `SQUEEZE_POSITIVES(φ)`: disjuncts `E₁ … E_k` with
+ * `φ ≡ E₁ ∨ … ∨ E_k`, each `Eⱼ` the terms `t` of a conjunction of
+ * equations `t = 0`, one per value type, for an ∧/∨ skeleton whose leaves
+ * are positive equations (Debug-asserted).
  *
- * ∧ is distributed over ∨ on TERMS, a conjunction squeezing to the union
- * (`prop:squeeze-pos`), so the list is as long as the skeleton has DNF
- * clauses — the honest cost of 2b (invariant 8). A shared sub-skeleton is
- * squeezed once.
+ * ∧ is distributed over ∨ on TERMS, a conjunction squeezing to one union per
+ * value type (`prop:squeeze-pos`) — terms of two types never unite — so the
+ * list is as long as the skeleton has DNF clauses, the honest cost of 2b
+ * (invariant 8). One type, the common case, gives one term per disjunct. A
+ * shared sub-skeleton is squeezed once.
  *
  * Each union is the library's `bdd_or` of the two terms' BDDs, and the list
- * is NOT deduplicated — an equal term elsewhere in the list is left
+ * is NOT deduplicated — an equal disjunct elsewhere in the list is left
  * standing.
  */
 template <NodeType node>
-trefs squeeze_positives(tref phi);
+std::vector<trefs> squeeze_positives(tref phi);
 
 } // namespace idni::tau_lang::anti_prenexing
 

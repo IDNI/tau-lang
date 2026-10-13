@@ -46,7 +46,7 @@ bool holds_anywhere(tref n, const Hit& hit) {
 // --- opaque? ----------------------------------------------------------------------
 
 template <NodeType node>
-bool finite_opaque(tref conjunct, ba_type_id type) {
+bool finite_opaque(tref conjunct, std::optional<size_t> owner) {
 	using tau = tree<node>;
 	using namespace finite_detail;
 	auto chain_or_reference = [](tref n) {
@@ -54,15 +54,17 @@ bool finite_opaque(tref conjunct, ba_type_id type) {
 			|| tau::get(n).is(tau::ref);
 	};
 	if (is_child_temporal_quantifier<node>(conjunct)) return true;
-	if (is_child_quantifier<node>(conjunct))
+	if (is_child_quantifier<node>(conjunct)) {
+		finite_types<node> readable(owner);
 		return holds_anywhere<node>(conjunct, [&](tref n) {
-			const ba_type_id t = tau::get(n).get_ba_type();
-			return chain_or_reference(n) || (t != 0 && t != type);
+			return chain_or_reference(n)
+				|| !readable.admits(tau::get(n).get_ba_type());
 		});
+	}
 	// A reference makes a conjunct impure, so one walk finds either, and
 	// purity tells a chain the finite side reads from one nobody does.
 	return holds_anywhere<node>(conjunct, chain_or_reference)
-		&& !is_pure_formula<node>(conjunct, type);
+		&& !is_pure_formula<node>(conjunct);
 }
 
 // --- ELIMINATE_FINITE_CLAUSE ------------------------------------------------------
@@ -73,9 +75,12 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 {
 	using tau = tree<node>;
 	using namespace finite_detail;
-	// 1. FREEZE, by connected component, what neither engine reads.
+	// 1. FREEZE, by connected component, what neither engine reads. Every
+	// type of the block has one owner, `METHOD`'s finite row.
+	const std::optional<size_t> owner = pack_owner_index<node>(
+		tau::get(X.front()).get_ba_type());
 	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
-		X, [&c](tref m) { return finite_opaque<node>(m, c.type); });
+		X, [owner](tref m) { return finite_opaque<node>(m, owner); });
 	if (fr.X.empty()) return fr.frozen;
 	// The slide folds every closed piece of a chain (§1), so a chain left
 	// holds an impure leaf or sits in an impure conjunct or a unit: it froze
@@ -86,15 +91,15 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	// 3. §7 SPLIT_ARITHMETIC: the parts holding an impure conjunct are the
 	// solver's side `A` over `X_A`, the rest the finite side `B` over `X_B`.
 	const parts_partition<node> sp = partition_parts<node>(fr.conjuncts,
-		fr.X, [&c](tref m) { return !is_pure_formula<node>(m, c.type); });
+		fr.X, [](tref m) { return !is_pure_formula<node>(m); });
 	// 4. The pure side first: its `F` decides before any solver query.
 	const tref b = sp.rest.empty() ? _T<node>()
 		: eliminate_pure_finite_clause<node>(sp.rest, sp.rest_vars, c);
 	if (tau::get(b).equals_F()) return _F<node>();
 	// 5. §7 SOLVE_ARITHMETIC: `∃X_A.A` as one query, binder units entering
 	// it as written.
-	auto solver = [&c](tref q) -> std::optional<bool> {
-		const answer r = ask<node>(q, c.type);
+	auto solver = [](tref q) -> std::optional<bool> {
+		const answer r = ask<node>(q);
 		if (r == answer::unknown) return std::nullopt;
 		return r == answer::sat;
 	};
@@ -109,7 +114,7 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 		const trefs Z = get_free_vars<node>(ab);
 		const tref j = term_handle<node>::convert_to_tau_terms(
 			rewrap<node>(ab, Z));
-		if (ask<node>(canonicalise_binder_ids<node>(j), c.type)
+		if (ask<node>(canonicalise_binder_ids<node>(j))
 			== answer::unsat)
 			return _F<node>();
 	}

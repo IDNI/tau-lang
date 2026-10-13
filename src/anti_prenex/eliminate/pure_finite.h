@@ -54,13 +54,16 @@ namespace idni::tau_lang::anti_prenexing {
  * term hides a block variable in a leaf (`atomless_opaque`). A NEGATIVE TREE
  * is read literal-wise, opaque iff one of its literals is. A BINDER UNIT and
  * a CONVERSION EMISSION — an ∨-node that is no negative tree — are opaque
- * iff impure (`is_pure_formula`). Anything else — a reference, an order
- * atom, a temporal operator — is opaque.
+ * iff impure (`is_pure_formula`) or holding a type that is not finite or not
+ * owned by @p owner. Anything else — a reference, an order atom, a temporal
+ * operator — is opaque.
  *
- * @param type the block's type, which purity is read under
+ * @param owner the block's algebra, its position in the pack
+ *        (`pack_owner_index`)
  */
 template <NodeType node>
-bool pure_finite_opaque(tref conjunct, const block& X, ba_type_id type);
+bool pure_finite_opaque(tref conjunct, const block& X,
+	std::optional<size_t> owner);
 
 /// §7 `SUBSUME_NEGATIVES`' result: the surviving negatives in clause order,
 /// the clause without the dropped ones, and the block narrowed to what still
@@ -77,8 +80,10 @@ struct subsume_result {
  * among the single negatives and the flat trees, modulo the positive part
  * @p f; skipped above `ctx.subsume_max` literals. Costs no precision.
  *
- * `gᵢ ⊑ gⱼ` is `f′·gᵢ·gⱼ′ = 0`: under `f = 0` it is `gᵢ ≤ gⱼ`, so
- * `gᵢ ≠ 0` implies `gⱼ ≠ 0`. In the CONJUNCTION of singles the larger goes;
+ * `gᵢ ⊑ gⱼ` relates two terms of one value type `τ`: it is `f′·gᵢ·gⱼ′ = 0`
+ * with `f` the union of `τ`'s positives, `0` when it has none; under `f = 0`
+ * it is `gᵢ ≤ gⱼ`, so `gᵢ ≠ 0` implies `gⱼ ≠ 0`. Terms of two types never
+ * compare. In the CONJUNCTION of singles the larger goes;
  * inside a flat tree, a DISJUNCTION, the smaller goes; across, a tree implied
  * by a single goes, a single implied by a tree goes, and a tree implied by
  * another tree goes. Each rule tests against the survivors in clause order
@@ -89,11 +94,12 @@ struct subsume_result {
  * `X` is narrowed whether the scan ran or not: a variable whose last
  * occurrence went with a dropped negative sat in no positive.
  *
- * @param f the squeeze's `f`, the union of the clause's positive terms
+ * @param f the squeeze's `f`, one union of the clause's positive terms per
+ *        value type
  * @param conjuncts the squeezed clause, in zero form
  */
 template <NodeType node>
-subsume_result<node> subsume_negatives(tref f, const trefs& conjuncts,
+subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 	const block& X, ctx<node>& c);
 
 /**

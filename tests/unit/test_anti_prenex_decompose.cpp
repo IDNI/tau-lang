@@ -101,9 +101,8 @@ bool invariant_4(tref n) {
 }
 
 /// A parsed `∃P.ψ` split the way the push's callers hand it over: the block
-/// OUTERMOST FIRST, the component's ctx over it — `type` read off the block,
-/// as invariant 2 allows — and the body as phase 4 meets it, put into §1's
-/// term representation.
+/// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
+/// it, put into §1's term representation.
 struct fixture {
 	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
 	ap::block P;
@@ -131,8 +130,7 @@ fixture make(const char* src) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), false);
+	f.c = ap::ctx<node_t>::for_component(f.P, false);
 	f.clause = ap::prepare_terms<node_t>(normalised(n));
 	return f;
 }
@@ -276,7 +274,7 @@ TEST_CASE("C4: a constant-false candidate is folded, not decomposed") {
 	fixture f = make("ex x ((((x' & {A}:sbf) | (x & {B}:sbf)) = 0 "
 		"|| x & y = 0) && (((x' & {A}:sbf) | (x & {B}:sbf)) != 0 "
 		"|| x & z = 0)).");
-	REQUIRE(f.c.type == sbf_type_id<node_t>());
+	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
 	const tref a = negated_top(f);
 	REQUIRE(member_tops(f, a) == std::pair<size_t, size_t>{ 1, 1 });
 	REQUIRE(!ap::fold_decided<node_t>({ a }, f.P, f.c).has_value());

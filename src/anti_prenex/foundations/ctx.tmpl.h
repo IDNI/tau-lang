@@ -22,15 +22,12 @@ namespace idni::tau_lang::anti_prenexing {
 // --- ctx ------------------------------------------------------------------------
 
 template <NodeType node>
-ctx<node> ctx<node>::for_component(const block& P, ba_type_id type,
-	bool keep_functional)
-{
+ctx<node> ctx<node>::for_component(const block& P, bool keep_functional) {
 	// The five knobs are the struct's default member initialisers, which
 	// read options.h HERE, when this `ctx` is constructed, so a knob changed
 	// between two components applies to the second one (§1: the constants
 	// are provisional and tunable).
 	ctx c;
-	c.type = type;
 	c.P = P;
 	c.keep_functional = keep_functional;
 	// §5: `ctx.prio ← { P[i] ↦ i+1 }` (inner → HIGHER), with `P[0]` the

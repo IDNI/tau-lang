@@ -48,9 +48,9 @@ namespace idni::tau_lang::anti_prenexing {
  * the order of their first variable.
  *
  * Components share no atom, so they push one after the other without
- * interference and may reuse the ranks `1..|P|`; and no atom mentions
- * variables of two BA types, so every component is type-homogeneous, which is
- * what makes `ctx.type` well defined (invariant 2).
+ * interference and may reuse the ranks `1..|P|`. An atom mentions variables of
+ * two BA types only through a cast, so a component is type-homogeneous unless
+ * casts join it (invariant 2).
  */
 template <NodeType node>
 std::vector<block> connected_components(const block& X, tref body);

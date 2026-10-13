@@ -34,6 +34,7 @@
 // the body.
 #include "normal_forms.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 
@@ -793,11 +794,12 @@ bool is_pure_term(tref t, ba_type_id type) {
 }
 
 template <NodeType node>
-bool is_pure_equation(tref literal, ba_type_id type) {
+bool is_pure_equation(tref literal) {
 	using tau = tree<node>;
 	const tref a = is_negated_equation<node>(literal)
 		? atom_of<node>(literal) : literal;
 	if (!is_child<node>(a, tau::bf_eq)) return false;
+	const ba_type_id type = find_ba_type<node>(a);
 	// The sides are read off the atom as `TERM_OF` reads them, each trimmed
 	// of the sibling chain it carries inside the atom.
 	const tau& eq = tau::get(a)[0];
@@ -806,21 +808,29 @@ bool is_pure_equation(tref literal, ba_type_id type) {
 }
 
 template <NodeType node>
-bool is_pure_formula(tref n, ba_type_id type) {
+bool is_pure_formula(tref n, type_set* types) {
 	using tau = tree<node>;
 	bool pure = true;
+	auto note = [types](ba_type_id t) {
+		if (types && std::ranges::find(*types, t) == types->end())
+			types->push_back(t);
+	};
 	// Decided at every wrapper: a connective, a `¬` or a binder is
 	// entered, a `¬` over an atom by way of the atom, and anything else
 	// must be a pure equation or ends the walk.
-	auto check = [&pure, type](tref m) {
+	auto check = [&pure, &note](tref m) {
 		const tau& t = tau::get(m);
 		if (!t.is(tau::wff) || t.equals_T() || t.equals_F()
 			|| t.child_is(tau::wff_and) || t.child_is(tau::wff_or)
 			|| t.child_is(tau::wff_neg)) return true;
-		if (is_child_quantifier<node>(m))
-			return pure = tau::get(binder_var<node>(m)).get_ba_type()
-				== type;
-		return pure = is_pure_equation<node>(m, type);
+		if (is_child_quantifier<node>(m)) {
+			note(tau::get(binder_var<node>(m)).get_ba_type());
+			return true;
+		}
+		if (!(pure = is_pure_equation<node>(m))) return false;
+		// A pure atom's nodes are all of its value type (§1).
+		note(find_ba_type<node>(m));
+		return true;
 	};
 	// The skeleton alone: a binder's variable and an atom's terms are
 	// never entered.

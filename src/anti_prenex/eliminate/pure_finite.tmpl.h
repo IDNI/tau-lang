@@ -64,10 +64,12 @@ tref middle_tier(tref t, const trefs& conjuncts, const block& X,
 // --- opaque? ----------------------------------------------------------------------
 
 template <NodeType node>
-bool pure_finite_opaque(tref conjunct, const block& X, ba_type_id type) {
+bool pure_finite_opaque(tref conjunct, const block& X,
+	std::optional<size_t> owner)
+{
 	using tau = tree<node>;
-	auto literal_opaque = [&X, type](tref l) {
-		return !is_pure_equation<node>(l, type)
+	auto literal_opaque = [&X](tref l) {
+		return !is_pure_equation<node>(l)
 			|| atomless_opaque<node>(l, X);
 	};
 	if (is_child<node>(atom_of<node>(conjunct), tau::bf_eq))
@@ -90,13 +92,29 @@ bool pure_finite_opaque(tref conjunct, const block& X, ba_type_id type) {
 	// Swallowed whole into the tier-2 query when the sweep can read it.
 	if (is_child_quantifier<node>(conjunct)
 		|| pure_finite_detail::is_emission<node>(conjunct))
-		return !is_pure_formula<node>(conjunct, type);
+	{
+		type_set types;
+		if (!is_pure_formula<node>(conjunct, &types)) return true;
+		finite_types<node> readable(owner);
+		return !std::ranges::all_of(types, [&readable](ba_type_id t) {
+			return readable.admits(t); });
+	}
 	return true;
 }
 
 // --- SUBSUME_NEGATIVES ------------------------------------------------------------
 
 namespace pure_finite_detail {
+
+/// A negative's term as `SUBSUME_NEGATIVES` tests it: its BDD `g`, its
+/// value type, and `f′` of that type, the complement of its positives.
+template <NodeType node>
+struct subsumed_term {
+	using ref = typename tau_term_bdd<node>::ref;
+	ref g;
+	ba_type_id type;
+	ref fn;
+};
 
 /**
  * @brief `SUBSUME_NEGATIVES`' scan, its three rules in the spec's order.
@@ -108,42 +126,53 @@ namespace pure_finite_detail {
  * a negative that stays: no two negatives drop each other.
  */
 template <NodeType node>
-void subsume_scan(tref f, std::vector<trefs>& lits, trefs& out) {
+void subsume_scan(const trefs& f, std::vector<trefs>& lits, trefs& out) {
 	using tbdd = tau_term_bdd<node>;
 	using thandle = term_handle<node>;
-	using ref = typename tbdd::ref;
-	using refs = typename tbdd::refs;
-	const size_t type = find_ba_type<node>(f);
-	const ref fn = tbdd::bdd_not(tbdd::build_bdd(f));
+	using term = subsumed_term<node>;
+	using terms_t = std::vector<term>;
+	// `f′` per value type; a type without a positive has `f = 0`, `f′ = 1`.
+	std::vector<std::pair<ba_type_id, typename tbdd::ref>> fns;
+	for (tref fk : f)
+		fns.emplace_back(find_ba_type<node>(fk),
+			tbdd::bdd_not(tbdd::build_bdd(fk)));
+	auto term_of_literal = [&fns](tref l) {
+		const tref g = term_of<node>(l, regime::backed);
+		const ba_type_id type = find_ba_type<node>(g);
+		const auto it = std::ranges::find(fns, type,
+			&std::pair<ba_type_id, typename tbdd::ref>::first);
+		return term{ tbdd::build_bdd(g), type,
+			it == fns.end() ? tbdd::T : it->second };
+	};
 	// `f′·gᵢ·gⱼ′` is derived, so its node test's sweep is dropped.
-	auto below = [&fn, type](const ref& gi, const ref& gj) {
-		const ref t = tbdd::bdd_and(tbdd::bdd_and(fn, gi),
-			tbdd::bdd_not(gj));
+	auto below = [](const term& gi, const term& gj) {
+		if (gi.type != gj.type) return false;
+		const auto t = tbdd::bdd_and(tbdd::bdd_and(gi.fn, gi.g),
+			tbdd::bdd_not(gj.g));
 		return node_test<node>(thandle::convert_to_tau_node_or_term(
-			thandle(t), type), node_question::zero)
+			thandle(t), gi.type), node_question::zero)
 			.is(node_question::zero);
 	};
 	// Some `g ∈ gs` with `g ⊑ h`, and some with `h ⊑ g`.
-	auto some_below = [&below](const refs& gs, const ref& h) {
-		return std::ranges::any_of(gs, [&](const ref& g) {
+	auto some_below = [&below](const terms_t& gs, const term& h) {
+		return std::ranges::any_of(gs, [&](const term& g) {
 			return below(g, h); });
 	};
-	auto some_above = [&below](const refs& gs, const ref& h) {
-		return std::ranges::any_of(gs, [&](const ref& g) {
+	auto some_above = [&below](const terms_t& gs, const term& h) {
+		return std::ranges::any_of(gs, [&](const term& g) {
 			return below(h, g); });
 	};
 	// Each literal's BDD, built once for every test it takes part in.
-	std::vector<refs> terms(lits.size());
+	std::vector<terms_t> terms(lits.size());
 	for (size_t i = 0; i < lits.size(); ++i)
 		for (tref l : lits[i])
-			terms[i].push_back(tbdd::build_bdd(
-				term_of<node>(l, regime::backed)));
+			terms[i].push_back(term_of_literal(l));
 	// Inside a flat tree, a disjunction, the smaller member goes.
 	std::vector<size_t> trees;
 	for (size_t i = 0; i < lits.size(); ++i) {
 		if (lits[i].size() < 2) continue;
 		trefs kl;
-		refs kt;
+		terms_t kt;
 		for (size_t m = 0; m < lits[i].size(); ++m) {
 			if (some_above(kt, terms[i][m])) continue;
 			kl.push_back(lits[i][m]);
@@ -158,7 +187,7 @@ void subsume_scan(tref f, std::vector<trefs>& lits, trefs& out) {
 	}
 	// In the conjunction of singles the larger goes.
 	std::vector<size_t> keep;
-	refs kept;
+	terms_t kept;
 	for (size_t j = 0; j < lits.size(); ++j) {
 		if (lits[j].size() != 1) continue;
 		if (some_below(kept, terms[j][0])) {
@@ -172,18 +201,18 @@ void subsume_scan(tref f, std::vector<trefs>& lits, trefs& out) {
 	// single implies, a single a tree implies, a tree another kept tree
 	// implies.
 	for (size_t t : trees)
-		if (std::ranges::any_of(terms[t], [&](const ref& m) {
+		if (std::ranges::any_of(terms[t], [&](const term& m) {
 			return some_below(kept, m); })) out[t] = nullptr;
 	for (size_t k : keep)
 		if (std::ranges::any_of(trees, [&](size_t t) {
 			return out[t] && std::ranges::all_of(terms[t],
-				[&](const ref& m) { return below(m, terms[k][0]); });
+				[&](const term& m) { return below(m, terms[k][0]); });
 		})) out[k] = nullptr;
 	std::vector<size_t> kept_trees;
 	for (size_t t : trees) {
 		if (!out[t]) continue;
 		if (std::ranges::any_of(kept_trees, [&](size_t s) {
-			return std::ranges::all_of(terms[s], [&](const ref& m) {
+			return std::ranges::all_of(terms[s], [&](const term& m) {
 				return some_above(terms[t], m); });
 		})) out[t] = nullptr;
 		else kept_trees.push_back(t);
@@ -193,7 +222,7 @@ void subsume_scan(tref f, std::vector<trefs>& lits, trefs& out) {
 } // namespace pure_finite_detail
 
 template <NodeType node>
-subsume_result<node> subsume_negatives(tref f, const trefs& conjuncts,
+subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 	const block& X, ctx<node>& c)
 {
 	using tau = tree<node>;
@@ -314,12 +343,15 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 {
 	using tau = tree<node>;
 	// 1. FREEZE, by connected component: what is left is pure and
-	// readable, through its terms or as a query.
+	// readable, through its terms or as a query. Every type of the block
+	// has one owner, `METHOD`'s finite row.
+	const std::optional<size_t> owner = pack_owner_index<node>(
+		tau::get(X.front()).get_ba_type());
 	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
-		X, [&X, &c](tref m) {
-			return pure_finite_opaque<node>(m, X, c.type); });
+		X, [&X, owner](tref m) {
+			return pure_finite_opaque<node>(m, X, owner); });
 	if (fr.X.empty()) return fr.frozen;
-	// 2. SQUEEZE, then SUBSUME modulo the whole `f`. The components
+	// 2. SQUEEZE, then SUBSUME modulo each type's `f`. The components
 	// stand: a variable the subsumption drops sat in no positive.
 	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X);
 	if (s.decided_false) return _F<node>();

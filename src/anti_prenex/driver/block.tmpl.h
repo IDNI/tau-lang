@@ -8,11 +8,11 @@
  * The pieces come from the files below: `union_find_with_sets`
  * (src/union_find_with_sets.h) for the partition, `is_atomic_fm` and
  * `while_is_formula` (src/tau_tree.h) for the one walk that feeds it,
- * `find_ba_type` (src/ba_types.h) and `ctx::for_component` (ctx.h) for a
- * component's setup, `push_block` (push/push_block.h) for the push itself,
- * `formula_size`, `fv_meets`, `fv_intersect` and `members`
- * (foundations/dag.h) with `simplified_and_join` (normalisers/joins.h) and
- * `rewrap` (foundations/prims.h) for the size acceptance, and
+ * `ctx::for_component` (ctx.h) for a component's setup, `push_block`
+ * (push/push_block.h) for the push itself, `formula_size`, `fv_meets`,
+ * `fv_intersect` and `members` (foundations/dag.h) with
+ * `simplified_and_join` (normalisers/joins.h) and `rewrap`
+ * (foundations/prims.h) for the size acceptance, and
  * `canonically_factored_neg` with `holds_fused_operator` (normalisers/nnf.h)
  * for the dualisation. The unate deletion reads `cof` (shared/cofactors.h)
  * and `node_test` (foundations/terms.h), asks `pack_term_is_domain_element`
@@ -171,10 +171,9 @@ tref push_ex_block(tref body, const block& X,
 		// node, never a memo key.
 		const bool keep = kf(rewrap<node>(body, Xc));
 		// `for_component` is §5's whole ctx setup: `prio` over `P` and
-		// the knobs. The type is the component's by invariant 2. The
-		// callback rides along for the chains `DISCHARGE` emits.
-		ctx<node> c = ctx<node>::for_component(P,
-			find_ba_type<node>(P[0]), keep);
+		// the knobs. The callback rides along for the chains
+		// `DISCHARGE` emits.
+		ctx<node> c = ctx<node>::for_component(P, keep);
 		c.kf = kf;
 		const tref prev = body;
 		body = push_block<node>(body, P, c);

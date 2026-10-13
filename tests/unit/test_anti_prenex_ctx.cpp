@@ -55,7 +55,7 @@ TEST_SUITE("anti_prenex/foundations/ctx") {
 TEST_CASE("for_component: prio runs inner → higher over 1..|P|") {
 	// §5: P[0] is the OUTERMOST variable; prio ← {P[i] ↦ i+1}.
 	ap::block P{ mk_var("o1"), mk_var("o2"), mk_var("o3") };
-	auto c = ap::ctx<node_t>::for_component(P, 1, false);
+	auto c = ap::ctx<node_t>::for_component(P, false);
 
 	CHECK(c.prio.at(P[0]) == 1);
 	CHECK(c.prio.at(P[1]) == 2);
@@ -63,29 +63,24 @@ TEST_CASE("for_component: prio runs inner → higher over 1..|P|") {
 	CHECK(c.prio.size() == P.size());
 }
 
-TEST_CASE("for_component: type, keep_functional, empty block") {
+TEST_CASE("for_component: keep_functional, empty block") {
 	ap::block P{ mk_var("t1") };
-	auto c = ap::ctx<node_t>::for_component(P, 7, true);
-	CHECK(c.type == 7);
+	auto c = ap::ctx<node_t>::for_component(P, true);
 	CHECK(c.keep_functional);
 
-	// A default ctx is "not set up": type 0 is the untyped id.
-	ap::ctx<node_t> fresh;
-	CHECK(fresh.type == 0);
-
-	auto empty = ap::ctx<node_t>::for_component(ap::block{}, 0, false);
+	auto empty = ap::ctx<node_t>::for_component(ap::block{}, false);
 	CHECK(empty.prio.empty());
 }
 
 TEST_CASE("for_component: knobs are read at the call, not at start-up") {
 	ap::block P{ mk_var("k1") };
-	auto before = ap::ctx<node_t>::for_component(P, 1, false);
+	auto before = ap::ctx<node_t>::for_component(P, false);
 	CHECK(before.case_max == ap::case_max);
 	CHECK(before.subsume_max == ap::subsume_max);
 
 	const size_t saved = ap::case_max;
 	ap::case_max = saved + 5;
-	auto after = ap::ctx<node_t>::for_component(P, 1, false);
+	auto after = ap::ctx<node_t>::for_component(P, false);
 	ap::case_max = saved;
 
 	CHECK(after.case_max == saved + 5);   // the NEXT component sees it
@@ -504,7 +499,7 @@ TEST_CASE("a table reference survives the insertions that rehash the table") {
 TEST_CASE("ask writes solver_memo, and the flush empties it") {
 	const tref q = parse("ex x (x:bv[2] & { 1 }:bv[2] = { 1 }:bv[2]).");
 	const tref k = ap::canonicalise_binder_ids<node_t>(q);
-	CHECK(ap::ask<node_t>(q, bv_type_id<node_t>(2)) == ap::answer::sat);
+	CHECK(ap::ask<node_t>(q) == ap::answer::sat);
 	const auto got = ap::lookup<node_t, ap::table::solver_memo>(k);
 #ifdef TAU_CACHE
 	REQUIRE(got.has_value());
@@ -515,15 +510,14 @@ TEST_CASE("ask writes solver_memo, and the flush empties it") {
 	ap::flush_solver_dependent<node_t>();
 	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
 	// asked again: the same
-	CHECK(ap::ask<node_t>(q, bv_type_id<node_t>(2)) == ap::answer::sat);
+	CHECK(ap::ask<node_t>(q) == ap::answer::sat);
 }
 
 TEST_CASE("decide_finite writes qbf_memo, and the flush keeps it") {
 	const tref q = parse("all x (x:bv[2] & { 2 }:bv[2] = { 2 }:bv[2]).");
 	const tref k = ap::canonicalise_binder_ids<node_t>(q);
 	ap::block P{ tau::trim_right_sibling(ap::binder_var<node_t>(q)) };
-	auto c = ap::ctx<node_t>::for_component(P, find_ba_type<node_t>(P[0]),
-		false);
+	auto c = ap::ctx<node_t>::for_component(P, false);
 	CHECK(ap::decide_finite<node_t>(q, c) == false);
 #ifdef TAU_CACHE
 	// The sweep decided: its verdict is recorded, the solver was not asked.

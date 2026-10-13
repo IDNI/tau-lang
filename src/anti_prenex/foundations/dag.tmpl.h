@@ -151,6 +151,15 @@ block without(const block& X, const block& ys) {
 	return out;
 }
 
+template <NodeType node>
+type_set types_of(const block& X) {
+	type_set ts;
+	for (tref x : X)
+		if (const ba_type_id t = tree<node>::get(x).get_ba_type();
+			std::ranges::find(ts, t) == ts.end()) ts.push_back(t);
+	return ts;
+}
+
 // --- member view and raw canonical chains ---------------------------------------
 
 template <NodeType node>

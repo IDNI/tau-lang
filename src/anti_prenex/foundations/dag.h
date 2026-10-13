@@ -136,6 +136,10 @@ block fv_intersect(tref n, const block& X);
 template <NodeType node>
 block without(const block& X, const block& ys);
 
+/// §1 `types(X)`: the types of a block's variables, each read on its node.
+template <NodeType node>
+type_set types_of(const block& X);
+
 // --- member view and raw canonical chains ---------------------------------------
 
 /**

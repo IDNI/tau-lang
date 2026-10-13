@@ -8,10 +8,11 @@
 //
 // Everything runs on PREPARED terms: a block, the component's ctx and its
 // order, `prepare_terms` over the clause and its member view — the state the
-// method hands its helpers. Untyped variables throughout: nothing on this
-// path consults a type table. A BDD-backed term is never compared by
-// to_str(): term equality is `same_function` (equal ROBDDs under one order)
-// and formula equivalence is `are_nso_equivalent` on the FINISHED formulas.
+// method hands its helpers. Untyped variables throughout but in S7, whose
+// two widths are its subject: nothing on this path consults a type table. A
+// BDD-backed term is never compared by to_str(): term equality is
+// `same_function` (equal ROBDDs under one order) and formula equivalence is
+// `are_nso_equivalent` on the FINISHED formulas.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -107,10 +108,26 @@ struct prepared_clause {
 	tref psi;
 	trefs conjuncts;
 	prepared_clause(const ap::block& block, tref body)
-		: P(block), c(ap::ctx<node_t>::for_component(block, 0, false)),
+		: P(block), c(ap::ctx<node_t>::for_component(block, false)),
 		psi(ap::prepare_terms<node_t>(body)),
 		conjuncts(ap::members<node_t>(psi)) {}
 };
+
+#ifdef TAU_PACK_HAS_BA_BV
+/// A parsed, inferred `∃P.ψ` over typed variables: the block off its binder
+/// chain, outermost first, and `ψ`.
+std::pair<ap::block, tref> typed_block(const char* src) {
+	auto rr = get_nso_rr(src);
+	REQUIRE(rr.has_value());
+	tref n = rr.value().main->get();
+	ap::block P;
+	while (is_child_quantifier<node_t>(n)) {
+		P.push_back(tau::trim_right_sibling(ap::binder_var<node_t>(n)));
+		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
+	}
+	return { P, n };
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 /// The atomless method's `opaque?` in the shape gate 4 will carry it: not a
 /// (¬)equation, or a (¬)equation whose term hides a block variable in a leaf
@@ -255,7 +272,8 @@ TEST_CASE("S1: the zero form, the component and the negatives") {
 	REQUIRE(r.comps[0].vars.size() == 1);
 	CHECK(same(r.comps[0].vars[0], x));
 	CHECK(same_function(r.comps[0].F, lxor(bf("x"), bf("a"))));
-	CHECK(same(r.f, r.comps[0].F));
+	REQUIRE(r.f.size() == 1);
+	CHECK(same(r.f[0], r.comps[0].F));
 	// the negative conjuncts, in the clause's order
 	REQUIRE(r.negatives.size() == 1);
 	CHECK(same(r.negatives[0], r.conjuncts[1]));
@@ -315,7 +333,8 @@ TEST_CASE("S3: the components are the parts of the POSITIVES alone") {
 	CHECK(same(r.comps[1 - at].vars[0], y));
 	CHECK(same_function(r.comps[1 - at].F, lor(bf("y"), bf("b"))));
 	// `f` is the whole positive part, `⋃_k F_k` over disjoint `X_k`.
-	CHECK(same_function(r.f, lor(lor(bf("x"), bf("a")),
+	REQUIRE(r.f.size() == 1);
+	CHECK(same_function(r.f[0], lor(lor(bf("x"), bf("a")),
 		lor(bf("y"), bf("b")))));
 	REQUIRE(r.negatives.size() == 1);
 	CHECK(ap::is_negated_equation<node_t>(r.negatives[0]));
@@ -420,6 +439,36 @@ TEST_CASE("S6: a tree that collapses while it is rewritten keeps its members") {
 		finished(ap::simplified_and_join<node_t>(conds)),
 		neg(eq0(bf("a")))));
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S7: positives of two value types never unite") {
+	// `x` over bv[2] in two positives, `y` over bv[4] in one: one union per
+	// type in `f`, and each component holds its own type alone.
+	const auto [P, body] = typed_block("ex x ex y "
+		"(x:bv[2] | a:bv[2] = { 0 }:bv[2] "
+		"&& y:bv[4] | c:bv[4] = { 0 }:bv[4] "
+		"&& x:bv[2] | b:bv[2] = { 0 }:bv[2]).");
+	prepared_clause k(P, body);
+	REQUIRE(k.conjuncts.size() == 3);
+
+	auto r = ap::squeeze<node_t>(k.conjuncts, k.P);
+	REQUIRE(!r.decided_false);
+	REQUIRE(r.f.size() == 2);
+	const size_t two = find_ba_type<node_t>(r.f[0]) == bv_type_id<node_t>(2)
+		? 0 : 1;
+	CHECK(find_ba_type<node_t>(r.f[two]) == bv_type_id<node_t>(2));
+	CHECK(find_ba_type<node_t>(r.f[1 - two]) == bv_type_id<node_t>(4));
+	// bv[2]'s union holds `x`, `a` and `b`; bv[4]'s `y` and `c`.
+	CHECK(get_free_vars<node_t>(r.f[two]).size() == 3);
+	CHECK(get_free_vars<node_t>(r.f[1 - two]).size() == 2);
+	REQUIRE(r.comps.size() == 2);
+	for (const ap::component<node_t>& comp : r.comps) {
+		REQUIRE(comp.vars.size() == 1);
+		CHECK(find_ba_type<node_t>(comp.F)
+			== find_ba_type<node_t>(comp.vars[0]));
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- POSITIVE_CONDITION -------------------------------------------------------------
 

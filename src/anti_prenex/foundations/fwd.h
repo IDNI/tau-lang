@@ -41,6 +41,10 @@ using block = trefs;
 /// and `ba_types<node>` hands it out. `0` is the codebase's untyped id.
 using ba_type_id = size_t;
 
+/// §1 `types(S)`: the distinct types of some variables, in first-occurrence
+/// order — one type unless casts join several (invariant 2).
+using type_set = std::vector<ba_type_id>;
+
 /// Kind of a quantifier, `∃` or `∀`. Covers a formula binder (`wff_ex` /
 /// `wff_all`) and a term-level FUNCTIONAL QUANTIFIER (`bf_fex` / `bf_fall`,
 /// §1) alike. It is the BDD library's own enum — `tau_term_bdd<node>::ex` and

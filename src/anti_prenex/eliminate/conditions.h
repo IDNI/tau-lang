@@ -87,7 +87,8 @@ freeze_result<node> freeze_opaque_components(const trefs& conjuncts,
 /// §7 `SQUEEZE`'s COMPONENT `(F_k, X_k)`: the union `F` of one part's positive
 /// terms, and the block variables `vars` that part holds, in `X`'s order. The
 /// `vars` of two components are disjoint, which is what makes every condition
-/// below exact over one component alone.
+/// below exact over one component alone. A pure positive's variables share
+/// its type, so a component is single-typed.
 template <NodeType node>
 struct component {
 	tref F;
@@ -98,8 +99,10 @@ struct component {
  * @brief §7 `SQUEEZE`'s result: the clause in zero form, its positives
  * squeezed and grouped, and its negatives.
  *
- * `f` is `⋃_k F_k`, the whole positive part, `0` when the clause has no
- * positive; `comps` are the parts of the POSITIVES alone, negatives ignored;
+ * `f` is the whole positive part, one union `⋃_k F_k` per value type of a
+ * positive — terms of two types never unite — in first-occurrence order; a
+ * type with no positive has the empty union, its `0`, which is not listed.
+ * `comps` are the parts of the POSITIVES alone, negatives ignored;
  * `negatives` are the negative conjuncts, literals and trees alike, in the
  * clause's order; `conjuncts` is the whole clause as the rewrite left it.
  *
@@ -109,7 +112,7 @@ struct component {
  */
 template <NodeType node>
 struct squeeze_result {
-	tref f = nullptr;
+	trefs f;
 	std::vector<component<node>> comps;
 	trefs negatives;
 	trefs conjuncts;

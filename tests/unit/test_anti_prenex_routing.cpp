@@ -83,8 +83,8 @@ bool invariant_4(tref n) {
 }
 
 /// A parsed `∃P.ψ` split the way ELIMINATE_BLOCK's callers hand it over: the
-/// block OUTERMOST FIRST, the component's ctx over it, `type` read off the
-/// block, and the body as phase 4 meets it.
+/// block OUTERMOST FIRST, the component's ctx over it, and the body as phase 4
+/// meets it.
 struct fixture {
 	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
 	ap::block P;
@@ -105,8 +105,7 @@ fixture make(const char* src) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), false);
+	f.c = ap::ctx<node_t>::for_component(f.P, false);
 	f.clause = ap::prepare_terms<node_t>(ap::normalize_operators<node_t>(
 		ap::to_canonically_factored_nnf<node_t>(n)));
 	return f;
@@ -127,40 +126,43 @@ TEST_SUITE("anti_prenex/routing") {
 TEST_CASE("T1: every algebra of the pack lands in its capability's row") {
 	// An algebra declaring itself atomless takes the atomless row, and
 	// `EX_DISTRIBUTES_OVER_NEGATIVES` reads the same row.
-	CHECK(ap::method<node_t>(tau_type_id<node_t>())
+	CHECK(ap::method<node_t>({ tau_type_id<node_t>() })
 		== ap::method_kind::atomless);
-	CHECK(ap::ex_distributes_over_negatives<node_t>(tau_type_id<node_t>()));
+	CHECK(ap::ex_distributes_over_negatives<node_t>(
+		{ tau_type_id<node_t>() }));
 #ifdef TAU_PACK_HAS_BA_SBF
-	CHECK(ap::method<node_t>(sbf_type_id<node_t>())
+	CHECK(ap::method<node_t>({ sbf_type_id<node_t>() })
 		== ap::method_kind::atomless);
 #endif
 #ifdef TAU_PACK_HAS_BA_QINT
-	CHECK(ap::method<node_t>(qint_type_id<node_t>())
+	CHECK(ap::method<node_t>({ qint_type_id<node_t>() })
 		== ap::method_kind::atomless);
 	CHECK(ap::ex_distributes_over_negatives<node_t>(
-		qint_type_id<node_t>()));
+		{ qint_type_id<node_t>() }));
 #endif
 #ifdef TAU_PACK_HAS_BA_HSB
-	CHECK(ap::method<node_t>(hsb_type_id<node_t>())
+	CHECK(ap::method<node_t>({ hsb_type_id<node_t>() })
 		== ap::method_kind::atomless);
 #endif
 #ifdef TAU_PACK_HAS_BA_NLANG
-	CHECK(ap::method<node_t>(nlang_type_id<node_t>())
+	CHECK(ap::method<node_t>({ nlang_type_id<node_t>() })
 		== ap::method_kind::atomless);
 #endif
 #ifdef TAU_PACK_HAS_BA_BV
 	// A finite type takes §7's router, and `∃` does not distribute there:
 	// over `bv[1]`, `∃x(x ≠ 0 ∧ x′ ≠ 0)` is `F`.
-	CHECK(ap::method<node_t>(bv_type_id<node_t>(8))
+	CHECK(ap::method<node_t>({ bv_type_id<node_t>(8) })
 		== ap::method_kind::finite);
-	CHECK(!ap::ex_distributes_over_negatives<node_t>(bv_type_id<node_t>(8)));
+	CHECK(!ap::ex_distributes_over_negatives<node_t>(
+		{ bv_type_id<node_t>(8) }));
 #endif
 #ifdef TAU_PACK_HAS_BA_QLT
 	// A point of a dense order is no element of a Boolean algebra: the
 	// owner eliminates it, and no Boolean law is licensed.
-	CHECK(ap::method<node_t>(qlt_type_id<node_t>())
+	CHECK(ap::method<node_t>({ qlt_type_id<node_t>() })
 		== ap::method_kind::omcat);
-	CHECK(!ap::ex_distributes_over_negatives<node_t>(qlt_type_id<node_t>()));
+	CHECK(!ap::ex_distributes_over_negatives<node_t>(
+		{ qlt_type_id<node_t>() }));
 #endif
 }
 
@@ -173,7 +175,8 @@ TEST_CASE("A1: a qint block takes the atomless method") {
 	// cofactors are `0` and `c`.
 	fixture f = make("ex x (x:qint {[0, 1)}:qint = 0 "
 		"&& !(x:qint b:qint = 0)).");
-	REQUIRE(ap::method<node_t>(f.c.type) == ap::method_kind::atomless);
+	REQUIRE(ap::method<node_t>(ap::types_of<node_t>(f.P))
+		== ap::method_kind::atomless);
 	const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
@@ -186,7 +189,8 @@ TEST_CASE("A2: an hsb block takes the atomless method") {
 	// A1's clause, over half-open polyhedra.
 	fixture f = make("ex x (x:hsb {x[0] < 0}:hsb = 0 "
 		"&& !(x:hsb b:hsb = 0)).");
-	REQUIRE(ap::method<node_t>(f.c.type) == ap::method_kind::atomless);
+	REQUIRE(ap::method<node_t>(ap::types_of<node_t>(f.P))
+		== ap::method_kind::atomless);
 	const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
@@ -200,7 +204,8 @@ TEST_CASE("A3: an nlang block takes the atomless method") {
 	// to put to nlang's oracle.
 	fixture f = make("ex x (x:nlang a:nlang = 0 "
 		"&& !(x:nlang b:nlang = 0)).");
-	REQUIRE(ap::method<node_t>(f.c.type) == ap::method_kind::atomless);
+	REQUIRE(ap::method<node_t>(ap::types_of<node_t>(f.P))
+		== ap::method_kind::atomless);
 	const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
@@ -215,7 +220,8 @@ TEST_CASE("O1: a qlt variable between two free ones leaves their order") {
 	// Density: `∃x(a < x ∧ x < b)` is `a < b`, which the theory decides
 	// for no value of `a` and `b` alone, so it hands back the residual.
 	fixture f = make("ex x (a:qlt < x:qlt && x:qlt < b:qlt).");
-	REQUIRE(ap::method<node_t>(f.c.type) == ap::method_kind::omcat);
+	REQUIRE(ap::method<node_t>(ap::types_of<node_t>(f.P))
+		== ap::method_kind::omcat);
 	const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));

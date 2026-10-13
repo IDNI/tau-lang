@@ -134,10 +134,9 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
-/// A parsed `∃P.ψ` split the way `PUSH_BLOCK`'s callers hand it over: the
-/// block OUTERMOST FIRST, the component's ctx over it — `type` read off the
-/// block, as invariant 2 allows — and the body as phase 4 meets it, put into
-/// §1's term representation.
+/// A parsed `∃P.ψ` split the way `PUSH_BLOCK`'s callers hand it over: the block
+/// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
+/// it, put into §1's term representation.
 struct fixture {
 	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
 	ap::block P;
@@ -169,8 +168,7 @@ fixture make(const char* src, bool keep = false, size_t vars = 0) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), keep);
+	f.c = ap::ctx<node_t>::for_component(f.P, keep);
 	f.clause = ap::prepare_terms<node_t>(normalised(n));
 	return f;
 }
@@ -292,7 +290,7 @@ TEST_CASE("P6: keep_functional is part of the key") {
 	const std::pair<tref, bool> key{ ap::rewrap<node_t>(f.clause, f.P),
 		false };
 	const std::pair<tref, bool> kept{ key.first, true };
-	auto kc = ap::ctx<node_t>::for_component(f.P, f.c.type, true);
+	auto kc = ap::ctx<node_t>::for_component(f.P, true);
 	const ap::keep_functional_fn<node_t> keep_all = [](tref) { return true; };
 	kc.kf = keep_all;
 	const tref got = ap::push_block<node_t>(f.clause, f.P, f.c);
@@ -459,8 +457,7 @@ TEST_CASE("P17: an order atom is a literal, and comes back re-wrapped") {
 	// type the construction hooks rewrite `≤` into an equation, and only
 	// the parser builds one with the hooks off.
 	const ap::block P{ tvar("x") };
-	auto c = ap::ctx<node_t>::for_component(P, tau_type_id<node_t>(),
-		false);
+	auto c = ap::ctx<node_t>::for_component(P, false);
 	const tref plain = order_atom(tbf("x"), tbf("b"));
 	const tref clause = ap::prepare_terms<node_t>(plain);
 	const tref source = ap::rewrap<node_t>(plain, P);
@@ -538,9 +535,10 @@ TEST_CASE("P20: a negative tree of a bitvector block goes whole to the leaf") {
 	// per literal, `∃_x x·y ≠ 0` and `∃_x x·w ≠ 0`, joined by `∨`.
 	fixture f = make(
 		"ex x (x:bv[2] & y:bv[2] != { 0 }:bv[2] || x:bv[2] & w:bv[2] != { 0 }:bv[2]).");
-	REQUIRE(is_bv_type_family<node_t>(f.c.type));
+	REQUIRE(is_bv_type_family<node_t>(find_ba_type<node_t>(f.P[0])));
 	REQUIRE(ap::is_negative_tree<node_t>(f.clause));
-	REQUIRE(!ap::ex_distributes_over_negatives<node_t>(f.c.type));
+	REQUIRE(!ap::ex_distributes_over_negatives<node_t>(
+		ap::types_of<node_t>(f.P)));
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 	const tref got = pushed(f);
 	CHECK(bv_equivalent(got, f.quantified));

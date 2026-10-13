@@ -39,6 +39,7 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_TMPL_H__
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 
@@ -107,7 +108,7 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 	const bool conj = is_child<node>(phi, tau::wff_and);
 	if (conj) for (tref m : members<node>(phi))
 		((is_child<node>(m, tau::bf_eq)
-			&& is_pure_equation<node>(m, c.type)) ? P : others)
+			&& is_pure_equation<node>(m)) ? P : others)
 				.push_back(m);
 	const census k = sign_census<node>(phi, X, P.size());
 	if (k.other > 0) return std::nullopt;
@@ -121,7 +122,7 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 	// what a decomposition's positive arm and an expansion's case leave
 	// behind — does not refute the path.
 	if (k.pos == P.size() && k.neg > 0) {
-		if (!ex_distributes_over_negatives<node>(c.type))
+		if (!ex_distributes_over_negatives<node>(types_of<node>(X)))
 			return std::nullopt;
 		const tref rest = conj ? simplified_and_join<node>(others) : phi;
 		// The elimination narrows `X` to `⋀P` itself, so its key is the
@@ -132,19 +133,22 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 			distribute_to_atoms<node>(rest, X, c, P) });
 	}
 	// 2b. `f₁ = 0 ∧ f₂ = 0 ≡ f₁ ∪ f₂ = 0` (prop:squeeze-pos) and ∧ over ∨,
-	// on terms, in any BA — reaching a one-atom clause with no expansion.
-	// An X-free part refutes it: the term-level squeeze has no way to carry
-	// a formula through the cross product.
+	// on terms of one value type, in any BA — reaching a clause of one atom
+	// per type with no expansion. An X-free part refutes it: the term-level
+	// squeeze has no way to carry a formula through the cross product.
 	if (k.free == 0 && k.neg == 0 && k.pos > 0) {
 		// Eager `T` (invariant 7): a `T` among the eliminations
 		// stops the rest of the list from being eliminated at all.
 		join_builder<node, false> acc;
-		for (tref t : squeeze_positives<node>(phi)) {
+		for (const trefs& E : squeeze_positives<node>(phi)) {
 			// An atom built here is simplified as it is built
 			// (invariant 6).
-			const tref a = simplify_atom<node>(
-				build_bf_eq_0<node>(t), regime::backed);
-			if (acc.insert(eliminate_block<node>(a, X, c))) break;
+			trefs atoms;
+			atoms.reserve(E.size());
+			for (tref t : E) atoms.push_back(simplify_atom<node>(
+				build_bf_eq_0<node>(t), regime::backed));
+			if (acc.insert(eliminate_block<node>(
+				simplified_and_join<node>(atoms), X, c))) break;
 		}
 		return acc.result();
 	}
@@ -199,26 +203,55 @@ tref distribute_to_atoms(tref phi, const block& X, ctx<node>& c,
 // --- the squeeze ---------------------------------------------------------------------
 
 template <NodeType node>
-trefs squeeze_positives(tref phi) {
+std::vector<trefs> squeeze_positives(tref phi) {
 	using tau = tree<node>;
 	using tbdd = tau_term_bdd<node>;
 	using thandle = term_handle<node>;
+	using refs = typename tbdd::refs;
 	using namespace fast_paths_detail;
 	DBG(assert(phi != nullptr);)
+	// One SLOT per value type of the leaves, read before any list is built,
+	// since a list's layout depends on them all.
+	type_set types;
+	auto collect = [&types](tref n) {
+		if (!tau::get(n).is(tau::wff) || is_junction<node>(n))
+			return true;
+		const ba_type_id t = find_ba_type<node>(n);
+		if (std::ranges::find(types, t) == types.end())
+			types.push_back(t);
+		return false;
+	};
+	auto none = [](tref) {};
+	pre_order<node>(phi).visit_unique(collect, skeleton<node>, none);
+	const size_t width = types.size();
 	// One list per junction, filled in POST ORDER, so a junction reads
 	// lists its children left behind and a shared sub-skeleton is squeezed
-	// once. A LEAF has no list: its one term is read where it is used. The
-	// lists hold BDDs, converted to terms once, at the end.
-	subtree_unordered_map<node, typename tbdd::refs> lists;
-	// Every leaf is an equation over the block: the terms share one type.
-	size_t type = 0;
-	auto list_of = [&](tref n) -> typename tbdd::refs {
+	// once. A LEAF has no list: its one term is read where it is used. A
+	// list holds its disjuncts one after another, `width` BDDs each, `0` in
+	// a slot no leaf of the disjunct fills; converted to terms once, at the
+	// end.
+	subtree_unordered_map<node, refs> lists;
+	auto list_of = [&](tref n) -> refs {
 		if (const auto it = lists.find(n); it != lists.end())
 			return it->second;
 		DBG(assert(is_child<node>(n, tau::bf_eq));)
-		const tref t = term_of<node>(n, regime::backed);
-		type = find_ba_type<node>(t);
-		return { tbdd::build_bdd(t) };
+		const auto slot = std::ranges::find(types,
+			find_ba_type<node>(n));
+		refs l(width, tbdd::F);
+		l[static_cast<size_t>(slot - types.begin())] =
+			tbdd::build_bdd(term_of<node>(n, regime::backed));
+		return l;
+	};
+	// `f₁ = 0 ∧ f₂ = 0` squeezes to `f₁ ∪ f₂ = 0`, slot by slot.
+	auto product = [width](const refs& l, const refs& r) {
+		refs out;
+		out.reserve(l.size() / width * r.size());
+		for (size_t a = 0; a < l.size(); a += width)
+			for (size_t b = 0; b < r.size(); b += width)
+				for (size_t i = 0; i < width; ++i)
+					out.push_back(tbdd::bdd_or(
+						l[a + i], r[b + i]));
+		return out;
 	};
 	// Over the operator node's OWN children, not the flattened member view:
 	// a chain's spine then holds partial products its parent goes on with,
@@ -227,20 +260,13 @@ trefs squeeze_positives(tref phi) {
 		const tau& t = tau::get(n);
 		if (!t.is(tau::wff) || !is_junction<node>(n)) return;
 		const bool conj = is_child<node>(n, tau::wff_and);
-		typename tbdd::refs out;
+		refs out;
 		bool opened = false;
 		for (tref m : tau::get(t.first()).children()) {
-			typename tbdd::refs l = list_of(m);
+			refs l = list_of(m);
 			if (!conj) out.insert(out.end(), l.begin(), l.end());
 			else if (!opened) out = std::move(l);
-			else {
-				// `f₁ = 0 ∧ f₂ = 0` squeezes to `f₁ ∪ f₂ = 0`.
-				typename tbdd::refs product;
-				product.reserve(out.size() * l.size());
-				for (auto a : out) for (auto b : l)
-					product.push_back(tbdd::bdd_or(a, b));
-				out = std::move(product);
-			}
+			else out = product(out, l);
 			opened = true;
 		}
 		lists.emplace(n, std::move(out));
@@ -253,12 +279,19 @@ trefs squeeze_positives(tref phi) {
 		return false;
 	};
 	pre_order<node>(phi).visit_unique(classify, skeleton<node>, up);
-	const typename tbdd::refs bs = list_of(phi);
-	trefs out;
-	out.reserve(bs.size());
-	for (auto b : bs)
-		out.push_back(thandle::convert_to_tau_node_or_term(thandle(b),
-			type));
+	const refs bs = list_of(phi);
+	std::vector<trefs> out;
+	out.reserve(bs.size() / width);
+	for (size_t a = 0; a < bs.size(); a += width) {
+		trefs E;
+		for (size_t i = 0; i < width; ++i) {
+			// An empty slot is `0 = 0`, which holds.
+			if (bs[a + i] == tbdd::F) continue;
+			E.push_back(thandle::convert_to_tau_node_or_term(
+				thandle(bs[a + i]), types[i]));
+		}
+		out.push_back(std::move(E));
+	}
 	return out;
 }
 

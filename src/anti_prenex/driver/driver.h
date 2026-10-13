@@ -38,7 +38,7 @@ namespace idni::tau_lang::anti_prenexing {
  * its own.
  *
  * NO TYPE TEST: a run may mix BA types, and §5's partition splits it into
- * type-homogeneous components (invariant 2).
+ * components, type-homogeneous unless casts join them (invariant 2).
  *
  * @p h is a binder node — its `wff` wrapper, which is what the whole module
  * passes around. The variables and the matrix come back TRIMMED of their

@@ -9,11 +9,11 @@
 //
 // Every case calls the method DIRECTLY on a parsed `∃P.ψ` over a bitvector
 // type, split the way ELIMINATE_BLOCK hands a clause over: the block read
-// off the binder chain, the component's ctx over it with the type read off
-// the block, and the body prepared (`prepare_terms`) and taken as its
-// conjunct list. Every variable is typed where it occurs. The ring sum is
-// `^`: Tau parses `+` as arithmetic, which F1 uses on purpose. A negative
-// literal is spelled `!(l = r)`, the one negative shape invariant 4 leaves.
+// off the binder chain, the component's ctx over it, and the body prepared
+// (`prepare_terms`) and taken as its conjunct list. Every variable is typed
+// where it occurs. The ring sum is `^`: Tau parses `+` as arithmetic, which
+// F1 uses on purpose. A negative literal is spelled `!(l = r)`, the one
+// negative shape invariant 4 leaves.
 //
 // THE ORACLE is the solver: `bv_equivalent(a, b)` holds when the
 // exclusive-or of the two FINISHED formulas is unsatisfiable, its free
@@ -123,8 +123,7 @@ fixture make(const char* src, bool keep = false) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), keep);
+	f.c = ap::ctx<node_t>::for_component(f.P, keep);
 	f.conjuncts = get_cnf_wff_clauses<node_t>(
 		ap::prepare_terms<node_t>(n));
 	return f;
@@ -227,7 +226,8 @@ TEST_CASE("F1: what the sweep cannot read freezes its component") {
 		const auto unit = std::ranges::find_if(f.conjuncts,
 			is_child_quantifier<node_t>);
 		REQUIRE(unit != f.conjuncts.end());
-		CHECK(!ap::pure_finite_opaque<node_t>(*unit, f.P, f.c.type));
+		CHECK(!ap::pure_finite_opaque<node_t>(*unit, f.P,
+			pack_owner_index<node_t>(find_ba_type<node_t>(f.P[0]))));
 	}
 }
 
@@ -411,6 +411,42 @@ TEST_CASE("F5b: subsumption end to end") {
 		check_against_source(got, f);
 		CHECK(binder_count(got) == 1);
 	}
+}
+
+TEST_CASE("F5c: subsumption relates negatives of one value type alone") {
+	// `singles` over bv[2] beside two negatives over bv[4]. Each type has its
+	// own `f`: bv[2]'s is `x·a`, modulo which `x·b ⊑ x·a′·b`; bv[4] has no
+	// positive, so its `f` is its `0` and `y·c·d ⊑ y·c` plainly. A bv[2]
+	// term is never tested against a bv[4] one.
+	fixture f = make("ex x ex y (x:bv[2] & a:bv[2] = { 0 }:bv[2] "
+		"&& !(x:bv[2] & b:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2] & a:bv[2]' & b:bv[2] = { 0 }:bv[2]) "
+		"&& !(y:bv[4] & c:bv[4] = { 0 }:bv[4]) "
+		"&& !(y:bv[4] & c:bv[4] & d:bv[4] = { 0 }:bv[4])).");
+	const auto s = ap::squeeze<node_t>(f.conjuncts, f.P);
+	REQUIRE(s.f.size() == 1);
+	CHECK(find_ba_type<node_t>(s.f[0]) == bv_type_id<node_t>(2));
+	REQUIRE(s.negatives.size() == 4);
+	// The negative of bv[`width`] over `vars` free variables.
+	auto negative = [&s](size_t width, size_t vars) {
+		const auto it = std::ranges::find_if(s.negatives, [&](tref n) {
+			return find_ba_type<node_t>(n) == bv_type_id<node_t>(width)
+				&& get_free_vars<node_t>(n).size() == vars; });
+		REQUIRE(it != s.negatives.end());
+		return *it;
+	};
+	const tref xb = negative(2, 2), xab = negative(2, 3);
+	const tref yc = negative(4, 2), ycd = negative(4, 3);
+	const tref pos = *std::ranges::find_if(s.conjuncts, [](tref m) {
+		return is_child<node_t>(m, tau::bf_eq); });
+	const auto sb = ap::subsume_negatives<node_t>(s.f,
+		trefs{ pos, xb, ycd, xab, yc }, f.P, f.c);
+	REQUIRE(sb.negatives.size() == 2);
+	CHECK(same(sb.negatives[0], xb));
+	CHECK(same(sb.negatives[1], ycd));
+	// End to end, the two widths read by one tier-2 query.
+	check_against_source(ap::eliminate_pure_finite_clause<node_t>(
+		f.conjuncts, f.P, f.c), f);
 }
 
 // --- the middle tier --------------------------------------------------------------

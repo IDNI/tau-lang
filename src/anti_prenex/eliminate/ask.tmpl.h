@@ -12,15 +12,46 @@
 
 namespace idni::tau_lang::anti_prenexing {
 
+namespace ask_detail {
+
+/// A type of the one algebra owning every type of @p q — its variables' and
+/// its atoms' — or `0`, which no algebra owns, when there is no such one.
 template <NodeType node>
-answer ask(tref k, ba_type_id type) {
+ba_type_id owning_type(tref q) {
+	using tau = tree<node>;
+	ba_type_id type = 0;
+	std::optional<size_t> owner;
+	bool single = true;
+	// `type` is the last type seen: a run of one type asks the pack once.
+	auto visit = [&](tref m) {
+		const tau& t = tau::get(m);
+		const ba_type_id bt = t.is(tau::variable) ? t.get_ba_type()
+			: is_atomic_fm<node>(m) ? find_ba_type<node>(m) : 0;
+		if (bt == 0 || bt == type) return true;
+		const std::optional<size_t> o = pack_owner_index<node>(bt);
+		if (type != 0 && o != owner) return single = false;
+		type = bt;
+		owner = o;
+		return true;
+	};
+	pre_order<node>(q).search_unique(visit);
+	return single && owner ? type : 0;
+}
+
+} // namespace ask_detail
+
+template <NodeType node>
+answer ask(tref k) {
 	DBG(assert(get_free_vars<node>(k).empty());)
 	if (const answer* a = find<node, table::solver_memo>(k)) return *a;
 	// A CHECK POINT (§3), after the lookup so that a cached verdict reads no
 	// clock: past the limit, or after a FAIL, the query is never posed and
 	// nothing is recorded.
 	if (call_should_stop<node>()) return answer::unknown;
-	const std::optional<bool> r = pack_decide_closed<node>(type, k);
+	// The owner's decision reads no type of its own, so any type of the
+	// owner names it; `0` names none, which is `unknown`.
+	const std::optional<bool> r = pack_decide_closed<node>(
+		ask_detail::owning_type<node>(k), k);
 	// A decision that gave up, or a query it could not read, is `unknown`.
 	const answer a = !r ? answer::unknown
 		: *r ? answer::sat : answer::unsat;

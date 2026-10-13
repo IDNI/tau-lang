@@ -108,7 +108,7 @@ struct component {
 	ap::ctx<node_t> c;
 	tref psi;
 	component(const ap::block& block, tref body)
-		: P(block), c(ap::ctx<node_t>::for_component(block, 0, false)),
+		: P(block), c(ap::ctx<node_t>::for_component(block, false)),
 		psi(ap::prepare_terms<node_t>(body)) {}
 };
 
@@ -808,8 +808,7 @@ struct quantified {
 	/// The body put into §1's term representation, over the block `{x}`.
 	component prepared() const {
 		component k({ x }, body);
-		k.c = ap::ctx<node_t>::for_component(k.P,
-			find_ba_type<node_t>(x), false);
+		k.c = ap::ctx<node_t>::for_component(k.P, false);
 		return k;
 	}
 };

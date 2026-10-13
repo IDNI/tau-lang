@@ -105,9 +105,8 @@ bool invariant_4(tref n) {
 }
 
 /// A parsed `∃P.ψ` split the way the push's callers hand it over: the block
-/// OUTERMOST FIRST, the component's ctx over it — `type` read off the block,
-/// as invariant 2 allows — and the body as phase 4 meets it, put into §1's
-/// term representation.
+/// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
+/// it, put into §1's term representation.
 struct fixture {
 	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
 	ap::block P;
@@ -135,8 +134,7 @@ fixture make(const char* src) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), false);
+	f.c = ap::ctx<node_t>::for_component(f.P, false);
 	f.clause = ap::prepare_terms<node_t>(normalised(n));
 	return f;
 }
@@ -211,7 +209,7 @@ TEST_CASE("FD2: a positive equation whose residual is a nonzero constant makes "
 	// `sbf`, so the atom is `F`, and so is the list.
 	fixture f = make("ex x (((x' & {A}:sbf) | (x & {B}:sbf)) = 0 "
 		"&& x & y != 0).");
-	REQUIRE(f.c.type == sbf_type_id<node_t>());
+	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
 	REQUIRE(ap::members<node_t>(f.clause).size() == 2);
 	CHECK(!folded(f).has_value());
 }
@@ -219,7 +217,7 @@ TEST_CASE("FD2: a positive equation whose residual is a nonzero constant makes "
 TEST_CASE("FD3: a negated equation proven F rides out as T") {
 	fixture f = make("ex x (((x' & {A}:sbf) | (x & {B}:sbf)) != 0 "
 		"&& x & y != 0).");
-	REQUIRE(f.c.type == sbf_type_id<node_t>());
+	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
 	REQUIRE(ap::members<node_t>(f.clause).size() == 2);
 	const auto got = folded(f);
 	REQUIRE(got.has_value());
@@ -232,7 +230,7 @@ TEST_CASE("FD4: a negative tree folds literal-wise") {
 	// A two-literal tree whose decided literal is `T` is `T`, and dropped.
 	fixture f = make("ex x ((((x' & {A}:sbf) | (x & {B}:sbf)) != 0 "
 		"|| x & y != 0) && x & z != 0).");
-	REQUIRE(f.c.type == sbf_type_id<node_t>());
+	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
 	REQUIRE(disjunctive(f).size() == 1);
 	REQUIRE(ap::is_negative_tree<node_t>(disjunctive(f)[0]));
 	const auto got = folded(f);
@@ -274,7 +272,7 @@ TEST_CASE("FD5: the probe variable is the innermost block variable") {
 	fixture f = make("ex x ex y (((y' & ({A}:sbf | (x & ({B}:sbf)'))) "
 		"| (y & {B}:sbf)) = 0).");
 	REQUIRE(f.P.size() == 2);
-	REQUIRE(f.c.type == sbf_type_id<node_t>());
+	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
 	CHECK(!folded(f).has_value());
 	// Under the block `(x)` alone the probe is on `x`, and the atom stays.
 	const auto got = ap::fold_decided<node_t>(ap::members<node_t>(f.clause),
@@ -353,7 +351,7 @@ TEST_CASE("X4: a member proven T makes D T") {
 	// case built before it.
 	fixture f = make("ex x ((((x' & {A}:sbf) | (x & {B}:sbf)) != 0 "
 		"|| x & y = 0) && x & z != 0).");
-	REQUIRE(f.c.type == sbf_type_id<node_t>());
+	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
 	REQUIRE(disjunctive(f).size() == 1);
 	const tref got = expanded(f);
 	check_against_source(got, f);

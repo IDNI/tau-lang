@@ -124,7 +124,7 @@ TEST_CASE("C1b: STRICT by an open node test — a residual the leaf product cann
 TEST_CASE("C2: the WEAK pin (y + t) ∪ G = 0 keeps its residual") {
 	tref y = vr("y");
 	const ap::block P{ y };
-	auto c = ap::ctx<node_t>::for_component(P, 0, false);
+	auto c = ap::ctx<node_t>::for_component(P, false);
 	// `G` is a product, so no variable of it pins on its own; the
 	// cofactors of `y` are `t ∪ G` and `t′ ∪ G`, complementary only where
 	// `G = 0`.
@@ -280,7 +280,7 @@ TEST_CASE("C7: the plain match and COF keep apart records under one key (Release
 TEST_CASE("D1: ∀_X f = 0 and ∃_X h ≠ 0 for one variable") {
 	tref x = vr("x");
 	const ap::block P{ x };
-	auto c = ap::ctx<node_t>::for_component(P, 0, false);
+	auto c = ap::ctx<node_t>::for_component(P, false);
 	tref f = prepared(eq0(lor(land(bf("x"), bf("a")),
 		land(lneg(bf("x")), bf("b")))));
 
@@ -311,7 +311,7 @@ TEST_CASE("D1: ∀_X f = 0 and ∃_X h ≠ 0 for one variable") {
 TEST_CASE("D2: a whole block of two, and a sub-block that leaves one behind") {
 	tref x = vr("x"), y = vr("y");
 	const ap::block P{ x, y };
-	auto c = ap::ctx<node_t>::for_component(P, 0, false);
+	auto c = ap::ctx<node_t>::for_component(P, false);
 	// `a ∪ x·b ∪ y·c`, whose two quantifications below are both
 	// non-constant: `∀_{x,y} f = a` and `∀_x f = a ∪ y·c`.
 	tref f = prepared(eq0(lor(lor(bf("a"), land(bf("x"), bf("b"))),
@@ -339,8 +339,8 @@ TEST_CASE("D2: a whole block of two, and a sub-block that leaves one behind") {
 TEST_CASE("D3: a whole-block keep emission is decided at its emission") {
 	tref x = vr("x"), y = vr("y");
 	const ap::block P{ x, y };
-	auto plain = ap::ctx<node_t>::for_component(P, 0, false);
-	auto keep = ap::ctx<node_t>::for_component(P, 0, true);
+	auto plain = ap::ctx<node_t>::for_component(P, false);
+	auto keep = ap::ctx<node_t>::for_component(P, true);
 	trefs asked;
 	const ap::keep_functional_fn<node_t> keep_all = [&asked](tref n) {
 		asked.push_back(n);
@@ -383,7 +383,7 @@ TEST_CASE("D3: a whole-block keep emission is decided at its emission") {
 		.first.size() == 2);
 
 	// a chain `kf` does not keep is quantified at once
-	auto keep_none = ap::ctx<node_t>::for_component(P, 0, true);
+	auto keep_none = ap::ctx<node_t>::for_component(P, true);
 	CHECK(ap::discharge<node_t>(f, false, P, keep_none) == discharged);
 }
 
@@ -393,8 +393,8 @@ TEST_CASE("D4: a sub-block with block variables pending below its levels is quan
 		land(lneg(bf("x")), bf("b")))));
 	REQUIRE(th::is_bdd_backed(f));
 	const ap::block P{ x, y };
-	auto plain = ap::ctx<node_t>::for_component(P, 0, false);
-	auto keep = ap::ctx<node_t>::for_component(P, 0, true);
+	auto plain = ap::ctx<node_t>::for_component(P, false);
+	auto keep = ap::ctx<node_t>::for_component(P, true);
 	size_t asked = 0;
 	const ap::keep_functional_fn<node_t> keep_all = [&asked](tref) {
 		return ++asked, true;

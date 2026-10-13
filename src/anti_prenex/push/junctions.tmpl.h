@@ -175,7 +175,7 @@ tref push_over_conjunction(tref psi, const block& X, ctx<node>& c) {
 	trefs P;
 	for (tref m : cs)
 		if (is_child<node>(m, tau::bf_eq)
-			&& is_pure_equation<node>(m, c.type)) P.push_back(m);
+			&& is_pure_equation<node>(m)) P.push_back(m);
 	if (!P.empty() && tau::get(eliminate_block<node>(
 		simplified_and_join<node>(P), X, c)).equals_F())
 			return _F<node>();

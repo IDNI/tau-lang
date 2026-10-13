@@ -8,12 +8,12 @@
 //
 // TYPES: the table has one row per capability of the owning algebra —
 // atomless, finite, non-ABA ω-categorical — so every fixture that reaches it
-// carries typed variables, and `ctx.type` is read off the block. The clauses
-// are PARSED whole, as `∃P.ψ`, which both types them — inference gives an
-// untyped variable the `tau` type — and hands the oracle its reference
-// formula; the block is read off the binder chain and the body is put into
-// §1's term representation with `prepare_terms`, the state a caller of
-// ELIMINATE_BLOCK hands over.
+// carries typed variables, and the dispatch reads the block's types. The
+// clauses are PARSED whole, as `∃P.ψ`, which both types them — inference
+// gives an untyped variable the `tau` type — and hands the oracle its
+// reference formula; the block is read off the binder chain and the body is
+// put into §1's term representation with `prepare_terms`, the state a caller
+// of ELIMINATE_BLOCK hands over.
 //
 // A result is checked against `∃P.ψ` by `are_nso_equivalent` wherever the
 // content allows it, and by the solver (`bv_equivalent`) on bitvector
@@ -137,10 +137,9 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
-/// A parsed `∃P.ψ` split the way `ELIMINATE_BLOCK`'s callers hand it over:
-/// the block OUTERMOST FIRST, the component's ctx over it — `type` read off
-/// the block, as invariant 2 allows — and the body in §1's term
-/// representation.
+/// A parsed `∃P.ψ` split the way `ELIMINATE_BLOCK`'s callers hand it over: the
+/// block OUTERMOST FIRST, the component's ctx over it, and the body in §1's
+/// term representation.
 struct fixture {
 	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
 	ap::block P;
@@ -158,8 +157,7 @@ fixture make(const char* src, bool keep = false) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), keep);
+	f.c = ap::ctx<node_t>::for_component(f.P, keep);
 	f.clause = ap::prepare_terms<node_t>(n);
 	return f;
 }
@@ -181,27 +179,30 @@ TEST_SUITE("anti_prenex/eliminate") {
 TEST_CASE("T1: one row per capability, and none for what is outside the algorithm") {
 	// An algebra declaring itself atomless takes the atomless row, and
 	// `EX_DISTRIBUTES_OVER_NEGATIVES` reads the same row.
-	CHECK(ap::method<node_t>(tau_type_id<node_t>())
+	CHECK(ap::method<node_t>({ tau_type_id<node_t>() })
 		== ap::method_kind::atomless);
-	CHECK(ap::method<node_t>(sbf_type_id<node_t>())
+	CHECK(ap::method<node_t>({ sbf_type_id<node_t>() })
 		== ap::method_kind::atomless);
-	CHECK(ap::ex_distributes_over_negatives<node_t>(tau_type_id<node_t>()));
-	CHECK(ap::ex_distributes_over_negatives<node_t>(sbf_type_id<node_t>()));
+	CHECK(ap::ex_distributes_over_negatives<node_t>(
+		{ tau_type_id<node_t>() }));
+	CHECK(ap::ex_distributes_over_negatives<node_t>(
+		{ sbf_type_id<node_t>() }));
 #ifdef TAU_PACK_HAS_BA_BV
 	// A finite type takes §7's router, and `∃` does not distribute there:
 	// over `bv[1]`, `∃x(x ≠ 0 ∧ x′ ≠ 0)` is `F`.
-	CHECK(ap::method<node_t>(bv_type_id<node_t>(8))
+	CHECK(ap::method<node_t>({ bv_type_id<node_t>(8) })
 		== ap::method_kind::finite);
-	CHECK(!ap::ex_distributes_over_negatives<node_t>(bv_type_id<node_t>(8)));
+	CHECK(!ap::ex_distributes_over_negatives<node_t>(
+		{ bv_type_id<node_t>(8) }));
 #endif
 #ifndef DEBUG
 	// The untyped id is no row at all: a block of such a type reaching the
 	// push is a caller bug, which Debug asserts on. Release answers
 	// `none`, so that the dispatch still has its graceful exit.
-	CHECK(ap::method<node_t>(untyped_type_id<node_t>())
+	CHECK(ap::method<node_t>({ untyped_type_id<node_t>() })
 		== ap::method_kind::none);
 	CHECK(!ap::ex_distributes_over_negatives<node_t>(
-		untyped_type_id<node_t>()));
+		{ untyped_type_id<node_t>() }));
 #endif
 }
 
@@ -210,11 +211,34 @@ TEST_CASE("T2: a parsed block is typed, and the oracle reads its content") {
 	// fixture lands in the atomless row without spelling a type.
 	fixture f = make("ex x (x y = 0).");
 	CHECK(find_ba_type<node_t>(f.P[0]) == tau_type_id<node_t>());
-	CHECK(ap::method<node_t>(f.c.type) == ap::method_kind::atomless);
+	CHECK(ap::method<node_t>(ap::types_of<node_t>(f.P))
+		== ap::method_kind::atomless);
 	// `∃x.(x = a)` and `∀x.(x = x)` are both `T`: the equivalence checker
 	// decides `tau`-typed content, which every case below relies on.
 	CHECK(are_nso_equivalent<node_t>(parse("ex x (x = a)."),
 		parse("all x (x = x).")));
+}
+
+TEST_CASE("T3: the table reads the set of the block's types") {
+	const size_t T = tau_type_id<node_t>(), S = sbf_type_id<node_t>();
+	// `types(X)` reads each variable once, in first-occurrence order.
+	const ap::block X{ tau::build_variable("x", T),
+		tau::build_variable("y", S), tau::build_variable("z", T) };
+	CHECK(ap::types_of<node_t>(X) == ap::type_set{ T, S });
+	// Several types take the finite row alone, which neither of two
+	// atomless types is in: `none`, and `∃` does not distribute.
+	CHECK(ap::method<node_t>({ T, S }) == ap::method_kind::none);
+	CHECK(!ap::ex_distributes_over_negatives<node_t>({ T, S }));
+#ifdef TAU_PACK_HAS_BA_BV
+	// Two finite types of one algebra, as casts join them (invariant 2):
+	// the finite row, and `∃` does not distribute.
+	const size_t B8 = bv_type_id<node_t>(8), B16 = bv_type_id<node_t>(16);
+	CHECK(ap::method<node_t>({ B8, B16 }) == ap::method_kind::finite);
+	CHECK(!ap::ex_distributes_over_negatives<node_t>({ B8, B16 }));
+	// A finite type beside one that is not: no row.
+	CHECK(ap::method<node_t>({ B8, T }) == ap::method_kind::none);
+	CHECK(ap::method<node_t>({ T, B8 }) == ap::method_kind::none);
+#endif
 }
 
 // --- ELIMINATE_BLOCK's entry tests ---------------------------------------------------
@@ -274,7 +298,8 @@ TEST_CASE("E4: the finite router freezes a reference's component whole") {
 	// the witness pass leaves the block alone.
 	fixture f = make("ex x (x:bv[2] a:bv[2] = { 0 }:bv[2] "
 		"&& q(x:bv[2]) && z:bv[2] b:bv[2] = { 0 }:bv[2]).");
-	REQUIRE(ap::method<node_t>(f.c.type) == ap::method_kind::finite);
+	REQUIRE(ap::method<node_t>(ap::types_of<node_t>(f.P))
+		== ap::method_kind::finite);
 	trefs indep, dep;
 	for (tref m : ap::members<node_t>(f.clause))
 		(ap::fv_meets<node_t>(m, f.P) ? dep : indep).push_back(m);
@@ -448,8 +473,7 @@ TEST_CASE("E11: a block variable hidden in a leaf freezes its component") {
 	// `{x, z}`: `y` is the settled sub-block, which the emission below has
 	// already quantified.
 	const ap::block component{ x, y, z };
-	auto c = ap::ctx<node_t>::for_component(component,
-		tau_type_id<node_t>(), false);
+	auto c = ap::ctx<node_t>::for_component(component, false);
 	const ap::block X{ x, z };
 	// `x` stays free in the body, so the constructor wraps it rather than
 	// folding.
@@ -501,7 +525,7 @@ TEST_CASE("E12: the key is the wrap node and the keep flag") {
 	// `keep_functional` is part of the key, because the entry embeds what
 	// `DISCHARGE` emitted and the flag switches that (§1).
 	const std::pair<tref, bool> kept{ key.first, true };
-	auto kc = ap::ctx<node_t>::for_component(f.P, f.c.type, true);
+	auto kc = ap::ctx<node_t>::for_component(f.P, true);
 	const ap::keep_functional_fn<node_t> keep_all = [](tref) { return true; };
 	kc.kf = keep_all;
 	const tref kept_got = ap::eliminate_block<node_t>(f.clause, f.P, kc);

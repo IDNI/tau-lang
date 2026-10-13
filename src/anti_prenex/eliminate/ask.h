@@ -5,11 +5,12 @@
  * @brief §7 `ASK`: the owning algebra's closed decision on a query, cached
  * in §1 `solver_memo`.
  *
- * The decision is `pack_decide_closed` (ba_pack_traits.h), asked of the BA
- * that owns the query's type: a whole closed formula decided whatever its
- * quantifier prefix. A query the algebra cannot read — for bv, one holding
- * a functional quantifier or a reference — is `unknown`, the same answer as
- * a decision that gives up.
+ * The decision is `pack_decide_closed` (ba_pack_traits.h), asked of the one
+ * BA that owns every type of the query — its variables' and its atoms': a
+ * whole closed formula decided whatever its quantifier prefix. A query with
+ * no single owner, or one the algebra cannot read — for bv, one holding a
+ * functional quantifier or a reference — is `unknown`, the same answer as a
+ * decision that gives up.
  *
  * Two caches may sit on the way: `solver_memo` here, keyed by the canonical
  * query and flushed when the solver configuration changes (§1 cache scope),
@@ -27,11 +28,13 @@ namespace idni::tau_lang::anti_prenexing {
 
 /**
  * @brief §7 `ASK(q)`: the owning algebra's closed decision on the CLOSED
- * query @p q of type @p type, under `solver_memo` keyed by the query's
- * canonical binder ids, so that alpha-variants meet one entry.
+ * query @p q, under `solver_memo` keyed by the query's canonical binder ids,
+ * so that alpha-variants meet one entry.
  *
  * `unknown` is cached too: the table is valid per solver configuration and
- * is flushed when it changes. A query the algebra cannot read is `unknown`.
+ * is flushed when it changes. A query with no single owner, or one the
+ * algebra cannot read, is `unknown`. The owner is found in one walk over
+ * the query, on a miss alone.
  * No ctx: nothing component-scoped is read. A free variable in @p q is a
  * caller bug, Debug-asserted. The caller canonicalises @p q
  * (`canonicalise_binder_ids`): it is the memo key as it stands.
@@ -42,7 +45,7 @@ namespace idni::tau_lang::anti_prenexing {
  * posed.
  */
 template <NodeType node>
-answer ask(tref q, ba_type_id type);
+answer ask(tref q);
 
 } // namespace idni::tau_lang::anti_prenexing
 

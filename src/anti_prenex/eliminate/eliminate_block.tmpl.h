@@ -17,6 +17,7 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ELIMINATE_BLOCK_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ELIMINATE_BLOCK_TMPL_H__
 
+#include <algorithm>
 #include <cassert>
 #include <optional>
 #include <utility>
@@ -27,7 +28,20 @@ namespace idni::tau_lang::anti_prenexing {
 // --- the type table ---------------------------------------------------------------
 
 template <NodeType node>
-method_kind method(ba_type_id type) {
+method_kind method(const type_set& types) {
+	DBG(assert(!types.empty());)
+	if (types.size() > 1) {
+		const std::optional<size_t> owner =
+			pack_owner_index<node>(types.front());
+		const bool one_finite_owner = std::ranges::all_of(types,
+			[&owner](ba_type_id t) {
+				return pack_type_is_finite<node>(t)
+					&& pack_owner_index<node>(t) == owner;
+			});
+		return one_finite_owner ? method_kind::finite
+			: method_kind::none;
+	}
+	const ba_type_id type = types.front();
 	if (pack_type_is_atomless<node>(type)) return method_kind::atomless;
 	if (pack_type_is_finite<node>(type)) return method_kind::finite;
 	if (pack_type_is_non_aba_omcat<node>(type)) return method_kind::omcat;
@@ -37,9 +51,9 @@ method_kind method(ba_type_id type) {
 }
 
 template <NodeType node>
-bool ex_distributes_over_negatives(ba_type_id type) {
-	// ONE row, read twice.
-	return method<node>(type) == method_kind::atomless;
+bool ex_distributes_over_negatives(const type_set& types) {
+	// ONE row, read twice: several types never take the atomless one.
+	return method<node>(types) == method_kind::atomless;
 }
 
 // --- the wrapper ------------------------------------------------------------------
@@ -106,7 +120,7 @@ tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c) {
 	// 3. THE DISPATCH. `indep` rides outside the block either way, so the
 	// method's answer — or the re-wrap that stands in for it — is one more
 	// operand of the same join.
-	switch (method<node>(c.type)) {
+	switch (method<node>(types_of<node>(Xd))) {
 	case method_kind::atomless:
 		indep.push_back(eliminate_atomless_clause<node>(dep, Xd, c));
 		break;

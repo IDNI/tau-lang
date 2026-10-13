@@ -381,26 +381,29 @@ bool is_pure_term(tref t, ba_type_id type);
 
 /**
  * @brief §1 PURE (¬)equation: an equation, seen through one optional `¬`,
- * both of whose sides are pure terms of @p type. An ORDER ATOM is never one,
- * and neither is anything that is no equation — a reference, a unit, a
+ * both of whose sides are pure terms of the atom's value type — a subterm of
+ * another type, a cast's operand included, is foreign. An ORDER ATOM is never
+ * one, and neither is anything that is no equation — a reference, a unit, a
  * temporal operator.
  *
  * A `bf_neq` atom is no equation here: after phase 3 a negative leaf is
  * `¬(l = r)` (invariant 4), so none is left where this is asked.
  */
 template <NodeType node>
-bool is_pure_equation(tref literal, ba_type_id type);
+bool is_pure_equation(tref literal);
 
 /**
  * @brief §1 PURE, extended to a whole formula as §7's router reads a
  * binder unit's body: every atom reachable through ∧, ∨, ¬ and formula
- * binders is a pure equation of @p type, every binder binds a variable of
- * @p type, and nothing else occurs — no reference, no order atom, no
- * `bf_neq`, no temporal operator. `T` and `F` are pure. The shape
- * `BIT_BLAST` reads whole (§7).
+ * binders is a pure equation, and nothing else occurs — no reference, no
+ * order atom, no `bf_neq`, no temporal operator. `T` and `F` are pure. The
+ * shape `BIT_BLAST` reads whole (§7).
+ *
+ * @param types when given, receives the types of a pure @p n: its binders'
+ *        and its atoms' value types, which are all the types it holds
  */
 template <NodeType node>
-bool is_pure_formula(tref n, ba_type_id type);
+bool is_pure_formula(tref n, type_set* types = nullptr);
 
 } // namespace idni::tau_lang::anti_prenexing
 

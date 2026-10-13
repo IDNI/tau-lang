@@ -11,6 +11,8 @@
 #include "test_tau_helpers.h"
 #include "anti_prenex/foundations/terms.h"
 
+#include <algorithm>
+
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
 
@@ -1094,30 +1096,41 @@ TEST_CASE("is_pure_term: a BDD-backed term is read leaf by leaf") {
 }
 
 TEST_CASE("is_pure_equation: an equation through one ¬, never an order atom") {
-	const ap::ba_type_id T = tau_type_id<node_t>();
 	tref e = wff("x & y = 0");
-	CHECK(ap::is_pure_equation<node_t>(e, T));
+	CHECK(ap::is_pure_equation<node_t>(e));
 	tref ne = build_wff_neg<node_t>(e);
 	REQUIRE(ap::is_negated_equation<node_t>(ne));
-	CHECK(ap::is_pure_equation<node_t>(ne, T));
+	CHECK(ap::is_pure_equation<node_t>(ne));
 	// an order atom is no equation — it is never split and rides whole
-	CHECK(!ap::is_pure_equation<node_t>(order_atom(tbf("x"), tbf("y")), T));
+	CHECK(!ap::is_pure_equation<node_t>(order_atom(tbf("x"), tbf("y"))));
 	// a reference on a side refuses the equation
-	CHECK(!ap::is_pure_equation<node_t>(wff("x & r(y) = 0"), T));
+	CHECK(!ap::is_pure_equation<node_t>(wff("x & r(y) = 0")));
 	// a `bf_neq` atom is no equation here: after phase 3 a negative leaf is
 	// `¬(l = r)` (invariant 4) and none of these is left
 	tref neq = wff("x != y");
 	REQUIRE(is_child<node_t>(neq, tau::bf_neq));
-	CHECK(!ap::is_pure_equation<node_t>(neq, T));
+	CHECK(!ap::is_pure_equation<node_t>(neq));
 	// and neither is anything that is no atom at all
-	CHECK(!ap::is_pure_equation<node_t>(wff("f(x)"), T));
-	CHECK(!ap::is_pure_equation<node_t>(wff("x = 0 && y = 0"), T));
+	CHECK(!ap::is_pure_equation<node_t>(wff("f(x)")));
+	CHECK(!ap::is_pure_equation<node_t>(wff("x = 0 && y = 0")));
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("is_pure_equation: purity is read under the atom's own value type") {
+	// Two widths side by side: each equation is pure in its own type.
+	CHECK(ap::is_pure_equation<node_t>(
+		typed("x:bv[8] & y:bv[8] = { 0 }:bv[8].")));
+	CHECK(ap::is_pure_equation<node_t>(
+		typed("z:bv[16] & { 3 }:bv[16] = { 0 }:bv[16].")));
+	// A cast's operand is of another type than the atom's value: the
+	// equation is impure.
+	tref cast = typed("(bv[16]) x:bv[8] = y:bv[16].");
+	REQUIRE(find_ba_type<node_t>(cast) == bv_type_id<node_t>(16));
+	CHECK(!ap::is_pure_equation<node_t>(cast));
+}
+
 TEST_CASE("is_pure_formula: pure literals, trees and units, through ∧, ∨, ¬ and binders") {
-	const ap::ba_type_id BV = bv_type_id<node_t>(2);
-	auto pure = [BV](tref n) { return ap::is_pure_formula<node_t>(n, BV); };
+	auto pure = [](tref n) { return ap::is_pure_formula<node_t>(n); };
 	CHECK(pure(typed("x:bv[2] & y:bv[2] = { 0 }:bv[2].")));
 	CHECK(pure(typed("!(x:bv[2] & y:bv[2] = { 0 }:bv[2]).")));
 	tref flat = typed("!(x:bv[2] = { 0 }:bv[2]) || !(y:bv[2] = { 0 }:bv[2]).");
@@ -1135,22 +1148,38 @@ TEST_CASE("is_pure_formula: pure literals, trees and units, through ∧, ∨, ¬
 	CHECK(pure(tau::_T()));
 }
 
-TEST_CASE("is_pure_formula: an order atom, arithmetic, a reference, an impure or foreign unit, a bf_neq") {
-	const ap::ba_type_id BV = bv_type_id<node_t>(2);
-	auto pure = [BV](tref n) { return ap::is_pure_formula<node_t>(n, BV); };
+TEST_CASE("is_pure_formula: an order atom, arithmetic, a reference, an impure unit, a bf_neq") {
+	auto pure = [](tref n) { return ap::is_pure_formula<node_t>(n); };
 	CHECK(!pure(typed("x:bv[2] <= y:bv[2].")));
 	CHECK(!pure(typed("x:bv[2] + y:bv[2] = { 0 }:bv[2].")));
 	CHECK(!pure(typed("x:bv[2] = { 0 }:bv[2] && q(y).")));
 	CHECK(!pure(typed("ex y (x:bv[2] + y:bv[2] = { 0 }:bv[2]).")));
-	// a binder over a variable of another type, around a pure body
-	tref eq = typed("x:bv[2] = { 0 }:bv[2].");
-	REQUIRE(pure(eq));
-	CHECK(!pure(tau::build_wff_ex(
-		tau::build_variable("w", bv_type_id<node_t>(4)), eq, false)));
 	// a `bf_neq` atom, as `wff` parses `!=`
 	tref neq = wff("x:bv[2] != { 0 }:bv[2]");
 	REQUIRE(is_child<node_t>(neq, tau::bf_neq));
 	CHECK(!pure(neq));
+}
+
+TEST_CASE("is_pure_formula: two types side by side, and the types it reports") {
+	// A binder over a variable of another type around a pure body is pure:
+	// foreign is relative to an atom's value type, and the binder holds
+	// none. Its types are the binder's and the atom's.
+	tref eq = typed("x:bv[2] = { 0 }:bv[2].");
+	const tref unit = tau::build_wff_ex(
+		tau::build_variable("w", bv_type_id<node_t>(4)), eq, false);
+	ap::type_set types;
+	CHECK(ap::is_pure_formula<node_t>(unit, &types));
+	REQUIRE(types.size() == 2);
+	CHECK(std::ranges::find(types, bv_type_id<node_t>(4)) != types.end());
+	CHECK(std::ranges::find(types, bv_type_id<node_t>(2)) != types.end());
+	// Two widths in one unit body, each atom pure in its own type.
+	types.clear();
+	CHECK(ap::is_pure_formula<node_t>(typed("ex y ex z (y:bv[4] "
+		"= { 1 }:bv[4] && x:bv[2] & z:bv[2] = { 0 }:bv[2])."), &types));
+	CHECK(types.size() == 2);
+	// A cast is impure, whatever the types.
+	CHECK(!ap::is_pure_formula<node_t>(
+		typed("ex y ((bv[4]) x:bv[2] = y:bv[4]).")));
 }
 #endif // TAU_PACK_HAS_BA_BV
 

@@ -398,8 +398,7 @@ TEST_CASE("N13: a compound guard is split on as one unit") {
 			ap::to_canonically_factored_nnf<node_t>(
 				tau::trim_right_sibling(
 					ap::binder_body<node_t>(phi)))));
-	ap::ctx<node_t> c = ap::ctx<node_t>::for_component(X,
-		find_ba_type<node_t>(X[0]), false);
+	ap::ctx<node_t> c = ap::ctx<node_t>::for_component(X, false);
 	const std::optional<tref> split =
 		ap::try_decompose<node_t>(clause, X, c);
 	REQUIRE(split.has_value());

@@ -40,38 +40,45 @@ namespace idni::tau_lang::anti_prenexing {
 enum class method_kind { none, atomless, finite, omcat };
 
 /**
- * @brief §7 `METHOD(τ)`: the leaf method for the Boolean-algebra type @p type.
+ * @brief §7 `METHOD(T)`: the leaf method for a block whose variables have
+ * the types @p types, `types(X)`.
  *
  * THE TABLE, one row per capability of the owning algebra, asked through the
- * pack's folds and never by name. An ATOMLESS type (`pack_type_is_atomless`)
- * takes the atomless method, and `EX_DISTRIBUTES_OVER_NEGATIVES` reads the
- * same row. A FINITE type (`pack_type_is_finite`) takes §7's router: the
- * finite method for pure content, the algebra's closed decision for the
- * rest, and a freeze for what neither reads. A NON-ABA ω-CATEGORICAL type
- * (`pack_type_is_non_aba_omcat`) takes the owner's own elimination.
+ * pack's folds and never by name. One type takes its own row. An ATOMLESS
+ * type (`pack_type_is_atomless`) takes the atomless method, and
+ * `EX_DISTRIBUTES_OVER_NEGATIVES` reads the same row. A FINITE type
+ * (`pack_type_is_finite`) takes §7's router: the finite method for pure
+ * content, the algebra's closed decision for the rest, and a freeze for what
+ * neither reads. A NON-ABA ω-CATEGORICAL type (`pack_type_is_non_aba_omcat`)
+ * takes the owner's own elimination.
  *
- * EVERY OTHER TYPE — the untyped id `0`, `bool`, `nat` — is OUTSIDE the
- * algorithm: not a row but a CALLER BUG, a block of such a type must never
- * reach the push. Debug asserts; Release answers `none`, so that the one
- * graceful exit (a re-wrap, invariant 3) still applies.
+ * SEVERAL TYPES, joined by casts (invariant 2), take the finite row when
+ * every one is finite and one algebra owns them all (`pack_owner_index`),
+ * and `none` otherwise.
+ *
+ * EVERY OTHER SINGLE TYPE — the untyped id `0`, `bool`, `nat` — is OUTSIDE
+ * the algorithm: not a row but a CALLER BUG, a block of such a type must
+ * never reach the push. Debug asserts; Release answers `none`, so that the
+ * one graceful exit (a re-wrap, invariant 3) still applies.
  *
  * Adding a type is one row here plus one method obeying §7's method contract.
  */
 template <NodeType node>
-method_kind method(ba_type_id type);
+method_kind method(const type_set& types);
 
 /**
- * @brief §7 `EX_DISTRIBUTES_OVER_NEGATIVES(τ)`: may `∃` be distributed over a
- * conjunction of negative literals of type @p type?
+ * @brief §7 `EX_DISTRIBUTES_OVER_NEGATIVES(T)`: may `∃` be distributed over a
+ * conjunction of negative literals of a block whose variables have the types
+ * @p types?
  *
- * True for the atomless types alone — `cor:Multivariate-BFs-over`. It fails
+ * True for one atomless type alone — `cor:Multivariate-BFs-over`. It fails
  * closed everywhere else: over `bv[1]`, `∃x(x ≠ 0 ∧ x′ ≠ 0)` is `F` while
  * each conjunct alone is satisfiable. The same row as `METHOD`'s, and the
  * same licence the atomless method uses when it conjoins one condition per
  * negative (invariant 1).
  */
 template <NodeType node>
-bool ex_distributes_over_negatives(ba_type_id type);
+bool ex_distributes_over_negatives(const type_set& types);
 
 /**
  * @brief §7 `ELIMINATE_BLOCK(clause, X, ctx)`: `∃X.clause`, eliminated as far
@@ -104,9 +111,9 @@ tref eliminate_block(tref clause, const block& X, ctx<node>& c);
  *    `∃X(indep ∧ dep) = indep ∧ ∃X.dep`, and `X` is narrowed to what the
  *    dependent conjuncts still hold. After it §7's method contract holds:
  *    every remaining conjunct mentions some `x ∈ X`.
- * 3. THE DISPATCH, on `METHOD(ctx.type)`: the atomless method, the
- *    router or the ω-categorical one. The table's `⊥` row re-wraps the
- *    dependent part (invariant 3).
+ * 3. THE DISPATCH, on `METHOD(types(X))` of the narrowed block: the
+ *    atomless method, the router or the ω-categorical one. The table's `⊥`
+ *    row re-wraps the dependent part (invariant 3).
  *
  * Both pre-steps are pure identities and are run here, once, rather than in
  * every method.

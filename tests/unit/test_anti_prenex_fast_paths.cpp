@@ -128,9 +128,8 @@ bool invariant_4(tref n) {
 }
 
 /// A parsed `∃P.ψ` split the way the push's callers hand it over: the block
-/// OUTERMOST FIRST, the component's ctx over it — `type` read off the block,
-/// as invariant 2 allows — and the body as phase 4 meets it, put into §1's
-/// term representation.
+/// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
+/// it, put into §1's term representation.
 struct fixture {
 	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
 	ap::block P;
@@ -160,11 +159,23 @@ fixture make(const char* src, bool keep = false, size_t vars = 0) {
 		n = tau::trim_right_sibling(ap::binder_body<node_t>(n));
 	}
 	REQUIRE(!f.P.empty());
-	f.c = ap::ctx<node_t>::for_component(f.P,
-		find_ba_type<node_t>(f.P[0]), keep);
+	f.c = ap::ctx<node_t>::for_component(f.P, keep);
 	f.clause = ap::prepare_terms<node_t>(normalised(n));
 	return f;
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+/// The bitvector oracle: `a` and `b` agree on every assignment of their free
+/// variables, asked as the unsatisfiability of their exclusive-or.
+bool bv_equivalent(tref a, tref b) {
+	const tref A = finished(a), B = finished(b);
+	const tref differ = tau::build_wff_or(
+		tau::build_wff_and(A, tau::build_wff_neg(B)),
+		tau::build_wff_and(tau::build_wff_neg(A), B));
+	return bv_formula_sat_status<node_t>(differ).value_or(std::nullopt)
+		== bv_sat_status::unsat;
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 /// What every result of a fast path claims: equivalent to `∃P.ψ`, no free
 /// variable escaped, invariant 4.
@@ -332,7 +343,8 @@ TEST_CASE("A4: 2a asks the type table, and a bitvector block refuses it") {
 	// eliminated.
 	fixture f = make("ex x (x:bv[8] & a:bv[8] != { 0 }:bv[8] "
 		"|| x:bv[8] & w:bv[8] != { 0 }:bv[8]).");
-	REQUIRE(!ap::ex_distributes_over_negatives<node_t>(f.c.type));
+	REQUIRE(!ap::ex_distributes_over_negatives<node_t>(
+		ap::types_of<node_t>(f.P)));
 	const ap::census k = ap::sign_census<node_t>(f.clause, f.P, 0);
 	REQUIRE(k.neg == 2);
 	REQUIRE(k.pos == 0);
@@ -348,7 +360,7 @@ TEST_CASE("A5: an impure positive is an ordinary positive leaf") {
 	const trefs ms = ap::members<node_t>(f.clause);
 	REQUIRE(ms.size() == 2);
 	for (tref m : ms) CHECK(!(is_child<node_t>(m, tau::bf_eq)
-		&& ap::is_pure_equation<node_t>(m, f.c.type)));
+		&& ap::is_pure_equation<node_t>(m)));
 	const ap::census k = ap::sign_census<node_t>(f.clause, f.P, 0);
 	CHECK(k.pos == 1);
 	CHECK(k.neg == 1);
@@ -427,21 +439,24 @@ TEST_CASE("D2: a literal that decided folds through the skeleton") {
 TEST_CASE("Q1: a conjunction squeezes to the union, a disjunction to the list") {
 	// `(a = 0 ∨ b = 0) ∧ c = 0` is `a ∪ c = 0 ∨ b ∪ c = 0`.
 	fixture f = make("ex a ex b ex c ((a = 0 || b = 0) && c = 0).");
-	const trefs ts = ap::squeeze_positives<node_t>(f.clause);
+	const std::vector<trefs> ts = ap::squeeze_positives<node_t>(f.clause);
 	REQUIRE(ts.size() == 2);
+	REQUIRE(ts[0].size() == 1);
+	REQUIRE(ts[1].size() == 1);
 	REQUIRE(f.P.size() == 3);
 	const tref ac = build_bf_or<node_t>(as_bf(f.P[0]), as_bf(f.P[2]));
 	const tref bc = build_bf_or<node_t>(as_bf(f.P[1]), as_bf(f.P[2]));
-	CHECK((same_function(ts[0], ac) || same_function(ts[0], bc)));
-	CHECK((same_function(ts[1], ac) || same_function(ts[1], bc)));
-	CHECK(!same_function(ts[0], ts[1]));
+	CHECK((same_function(ts[0][0], ac) || same_function(ts[0][0], bc)));
+	CHECK((same_function(ts[1][0], ac) || same_function(ts[1][0], bc)));
+	CHECK(!same_function(ts[0][0], ts[1][0]));
 }
 
 TEST_CASE("Q2: a single equation squeezes to its own term") {
 	fixture f = make("ex a (a c = 0).");
-	const trefs ts = ap::squeeze_positives<node_t>(f.clause);
+	const std::vector<trefs> ts = ap::squeeze_positives<node_t>(f.clause);
 	REQUIRE(ts.size() == 1);
-	CHECK(same_function(ts[0],
+	REQUIRE(ts[0].size() == 1);
+	CHECK(same_function(ts[0][0],
 		ap::term_of<node_t>(f.clause)));
 }
 
@@ -452,5 +467,42 @@ TEST_CASE("Q3: the list is as long as the skeleton has DNF clauses") {
 		"((a = 0 || b = 0) && (c = 0 || d = 0) && (e = 0 || g = 0)).");
 	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 8);
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+/// `(x ∪ a = 0 ∨ x ∪ b = 0) ∧ y ∪ c = 0`, `x` over bv[2] and `y` over
+/// bv[4]: `∃x∃y` of it is `(a = 0 ∨ b = 0) ∧ c = 0`.
+const char* const two_widths = "ex x ex y ((x:bv[2] | a:bv[2] = { 0 }:bv[2] "
+	"|| x:bv[2] | b:bv[2] = { 0 }:bv[2]) "
+	"&& y:bv[4] | c:bv[4] = { 0 }:bv[4]).";
+
+TEST_CASE("Q4: terms of two value types never unite") {
+	// Two DNF clauses, each one union per type: `x ∪ a` or `x ∪ b` over
+	// bv[2], and `y ∪ c` over bv[4].
+	fixture f = make(two_widths);
+	const std::vector<trefs> ts = ap::squeeze_positives<node_t>(f.clause);
+	REQUIRE(ts.size() == 2);
+	for (const trefs& E : ts) {
+		REQUIRE(E.size() == 2);
+		const size_t two = find_ba_type<node_t>(E[0])
+			== bv_type_id<node_t>(2) ? 0 : 1;
+		CHECK(find_ba_type<node_t>(E[two]) == bv_type_id<node_t>(2));
+		CHECK(find_ba_type<node_t>(E[1 - two]) == bv_type_id<node_t>(4));
+		CHECK(get_free_vars<node_t>(E[two]).size() == 2);
+		CHECK(get_free_vars<node_t>(E[1 - two]).size() == 2);
+	}
+}
+
+TEST_CASE("B4: 2b over two value types eliminates one atom per type") {
+	fixture f = make(two_widths);
+	auto got = ap::try_fast_paths<node_t>(f.clause, f.P, f.c);
+	REQUIRE(got.has_value());
+	CHECK(bv_equivalent(*got, f.quantified));
+	CHECK(bv_equivalent(*got, parse("(a:bv[2] = { 0 }:bv[2] "
+		"|| b:bv[2] = { 0 }:bv[2]) && c:bv[4] = { 0 }:bv[4].")));
+	CHECK(no_escape(finished(*got), f.quantified));
+	CHECK(invariant_4(*got));
+	check_resolved(*got, f);
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE
