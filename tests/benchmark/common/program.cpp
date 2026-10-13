@@ -37,7 +37,7 @@ std::string instance_writer::at(stream_id s, unsigned back) {
 		if (back != 0) throw std::logic_error("parameter " + st.name
 			+ " read with a step offset");
 		used[s][0] = 1;
-		return st.name + p.type;
+		return st.name + st.type;
 	}
 	if (back > t) throw std::logic_error(st.name + "[t-"
 		+ std::to_string(back) + "] read at step "
@@ -45,7 +45,13 @@ std::string instance_writer::at(stream_id s, unsigned back) {
 	const unsigned u = t - back;
 	used[s][u] = 1;
 	deepest = std::max(deepest, back);
-	return st.name + "_" + std::to_string(u) + p.type;
+	return st.name + "_" + std::to_string(u) + st.type;
+}
+
+std::string instance_writer::at(stream_id s, unsigned back, stream_id as) {
+	const program::stream& to = p.streams.at(as);
+	if (p.streams.at(s).width == to.width) return at(s, back);
+	return "((" + to.type.substr(1) + ") " + at(s, back) + ")";
 }
 
 std::string instance_writer::fresh(const std::string& base) {
@@ -66,6 +72,12 @@ std::string instance_writer::typed(const std::string& binder) const {
 
 std::string instance_writer::constant(unsigned long long value) const {
 	return "{ " + std::to_string(value) + " }" + p.type;
+}
+
+std::string instance_writer::constant(unsigned long long value,
+	stream_id s) const
+{
+	return "{ " + std::to_string(value) + " }" + p.streams.at(s).type;
 }
 
 std::string at_most_one(instance_writer& w, const std::string& h) {
@@ -99,29 +111,43 @@ std::string join(unsigned k, const std::string& sep,
 	return out;
 }
 
-program::program(unsigned width) : type(":bv[" + std::to_string(width) + "]") {
+program::program(unsigned width)
+	: width(width), type(":bv[" + std::to_string(width) + "]")
+{
 	if (width == 0) throw std::invalid_argument("bv width must be at least 1");
 }
 
-stream_id program::add(const std::string& name, role r) {
+stream_id program::add(const std::string& name, role r,
+	std::optional<unsigned> width)
+{
 	check_name(name);
 	for (const stream& st : streams)
 		if (st.name == name) throw std::invalid_argument(
 			"stream '" + name + "' declared twice");
-	streams.push_back({ name, r });
+	if (!width) streams.push_back({ name, r, this->width, type });
+	else if (*width == 0) throw std::invalid_argument(
+		"bv width must be at least 1");
+	else streams.push_back({ name, r, *width,
+		":bv[" + std::to_string(*width) + "]" });
 	return streams.size() - 1;
 }
 
-stream_id program::input(const std::string& name) {
-	return add(name, role::input);
+stream_id program::input(const std::string& name,
+	std::optional<unsigned> width)
+{
+	return add(name, role::input, width);
 }
 
-stream_id program::output(const std::string& name) {
-	return add(name, role::output);
+stream_id program::output(const std::string& name,
+	std::optional<unsigned> width)
+{
+	return add(name, role::output, width);
 }
 
-stream_id program::parameter(const std::string& name) {
-	return add(name, role::parameter);
+stream_id program::parameter(const std::string& name,
+	std::optional<unsigned> width)
+{
+	return add(name, role::parameter, width);
 }
 
 void program::always(unsigned lookback, rule_body body, part_of where) {

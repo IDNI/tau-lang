@@ -23,6 +23,11 @@ inline unsigned least_width(unsigned long long bound) {
 	return n;
 }
 
+/// 2^n - 1, the largest value of bv[n].
+inline unsigned long long low_bits(unsigned n) {
+	return n >= 64 ? ~0ull : (1ull << n) - 1;
+}
+
 /// Vectors with digit j in [0, sizes[j]), numbered 0..count() - 1.
 class mixed_radix {
 public:
@@ -49,6 +54,15 @@ public:
 			i /= sizes[j];
 		}
 		return x;
+	}
+	/// Turns x into the vector numbered one higher; false, with x back at
+	/// the vector numbered 0, after the last.
+	bool next(std::vector<unsigned>& x) const {
+		for (size_t j = 0; j < sizes.size(); ++j) {
+			if (++x[j] < sizes[j]) return true;
+			x[j] = 0;
+		}
+		return false;
 	}
 private:
 	const std::vector<unsigned> sizes;
@@ -86,6 +100,8 @@ std::optional<unsigned> threshold(std::vector<Point>& out,
 /// Each point at its least width and at 8, or at the given widths but those
 /// below its least. A Point has `rd`, `knobs`, `T` and `least`;
 /// `expected(p)` is its answer and `build(p, n)` its program at width n.
+/// A Point whose answer depends on the width also has `own`; when set, the
+/// point is built at `least` alone, a width the family took from the grid.
 template <typename Point, typename Expected, typename Build>
 std::vector<instance> at_widths(const grid& g, const std::string& family,
 	const std::vector<Point>& points, Expected expected, Build build)
@@ -94,6 +110,11 @@ std::vector<instance> at_widths(const grid& g, const std::string& family,
 	size_t skipped = 0;
 	for (const Point& p : points) {
 		const char answer = expected(p);
+		if constexpr (requires { p.own; }) if (p.own) {
+			out.push_back({ p.rd, p.knobs, p.least, p.T, answer,
+				build(p, p.least).formula(p.T, p.rd) });
+			continue;
+		}
 		std::vector<unsigned> widths{ p.least };
 		if (p.least < 8) widths.push_back(8);
 		for (unsigned n : g.values("width", widths, widths)) {

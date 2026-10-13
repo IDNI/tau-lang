@@ -57,16 +57,32 @@ const std::vector<family_entry> families = {
 		family_b1, validate_b1 },
 	{ "B2", "inventory with lead time", { { "L", "lead time" } },
 		family_b2, validate_b2 },
+	{ "C1", "sequence windows",
+		{ { "k", "packets per step" },
+		  { "state", "1 for a receiver that keeps its expected number" } },
+		family_c1, validate_c1 },
+	{ "D1", "signal processing",
+		{ { "sub", "1 to 5: a moving sum, b CIC, c smoothing, d Fletcher, "
+			"e bit growth" },
+		  { "D", "window or lag" }, { "N", "CIC stages" },
+		  { "b", "input bits" }, { "k", "smoothing shift" } },
+		family_d1, validate_d1 },
+	{ "D2", "mixed bitwise and arithmetic",
+		{ { "m", "inputs" }, { "terms", "random terms" },
+		  { "coef", "0 small coefficients, 1 up to 2^(n-1)" },
+		  { "seed", "the generator's seed" } },
+		family_d2, validate_d2 },
 };
 
 const char* const options_text =
 R"(usage: linear_arith_bench [options]
-  --family LIST          families to run, from A1,A2,A3,B1,B2
+  --family LIST          families to run, from A1,A2,A3,B1,B2,C1,D1,D2
                          (default: all of them)
   --tier NAME            tiny or small (default tiny; small under --validate)
   --reading LIST         readings from R,S,V (default all of them)
   --widths LIST          bv widths n (default: each point's least width
-                         and 8)
+                         and 8, or the family's own list where the answer
+                         depends on the width)
   --steps LIST           horizons T; a formula covers the steps 0..T
   --knob NAME=LIST       a family knob, e.g. --knob k=1,2 (repeatable)
   --timeout SECONDS      wall-clock limit per instance (default 60)

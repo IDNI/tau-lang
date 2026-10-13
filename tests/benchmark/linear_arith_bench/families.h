@@ -86,6 +86,23 @@ std::vector<validation> validate_b1(const grid& g);
 std::vector<instance> family_b2(const grid& g);
 std::vector<validation> validate_b2(const grid& g);
 
+/// Family C1, sequence windows; knobs `k` (packets per step) and `state`
+/// (1 for a receiver that keeps its expected number). The width is a knob.
+std::vector<instance> family_c1(const grid& g);
+std::vector<validation> validate_c1(const grid& g);
+
+/// Family D1, signal processing; knobs `sub` (1 to 5 for the sub-families
+/// a to e), `D` (window or lag), `N` (CIC stages), `b` (input bits) and `k`
+/// (the smoothing shift).
+std::vector<instance> family_d1(const grid& g);
+std::vector<validation> validate_d1(const grid& g);
+
+/// Family D2, mixed bitwise and arithmetic expressions; knobs `m` (inputs),
+/// `terms` (random terms), `coef` (0 small coefficients, 1 up to 2^(n-1))
+/// and `seed`. The width is the one an identity is built for.
+std::vector<instance> family_d2(const grid& g);
+std::vector<validation> validate_d2(const grid& g);
+
 } // namespace la_bench
 
 #endif // __IDNI__TAU__LINEAR_ARITH_BENCH__FAMILIES_H__

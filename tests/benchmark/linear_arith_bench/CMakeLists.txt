@@ -10,4 +10,7 @@ add_benchmark(linear_arith_bench
 	family_a3.cpp
 	family_b1.cpp
 	family_b2.cpp
+	family_c1.cpp
+	family_d1.cpp
+	family_d2.cpp
 )

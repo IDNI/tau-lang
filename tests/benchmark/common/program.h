@@ -1,9 +1,10 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// A Tau program over bv[n] streams, unrolled into one closed formula over the
-// steps 0..T. Each `always` part has its own lookback d, the largest k of the
-// `s[t-k]` its body reads: its instances run from t = d to t = T, so no index
-// is negative and no value before step 0 is assumed. A constraint at one step
+// A Tau program over bitvector streams, bv[n] unless a stream has a width of
+// its own, unrolled into one closed formula over the steps 0..T. Each
+// `always` part has its own lookback d, the largest k of the `s[t-k]` its
+// body reads: its instances run from t = d to t = T, so no index is negative
+// and no value before step 0 is assumed. A constraint at one step
 // has that single instance. The prefix binds the variables some instance
 // mentions: the parameters up front, then in time order, per step the inputs
 // before the outputs. The reading picks the quantifiers and the matrix:
@@ -33,6 +34,9 @@ public:
 	/// `s[t - back]` as a typed variable, e.g. `i1_3:bv[8]`; a parameter
 	/// has no step, `p1:bv[8]`, and is read with back 0.
 	std::string at(stream_id s, unsigned back);
+	/// at(s, back) in the type of stream `as`, through a cast where the two
+	/// widths differ, e.g. `((bv[8]) i1_3:bv[4])`.
+	std::string at(stream_id s, unsigned back, stream_id as);
 	/// A binder name for this instance, `x_3`, unused anywhere else in the
 	/// formula. A quantifier inside a rule needs one per instance.
 	std::string fresh(const std::string& base);
@@ -40,6 +44,8 @@ public:
 	std::string typed(const std::string& binder) const;
 	/// The constant `value` of the program's type, e.g. `{ 0 }:bv[8]`.
 	std::string constant(unsigned long long value) const;
+	/// The constant `value` of stream s's type.
+	std::string constant(unsigned long long value, stream_id s) const;
 
 private:
 	friend class program;
@@ -78,13 +84,19 @@ std::string join(unsigned k, const std::string& sep,
 
 class program {
 public:
+	/// bv[width] is the type of every stream declared without a width, of
+	/// the binders and of constant(value).
 	explicit program(unsigned width);
 	/// Stream and binder names: a letter other than `T` or `F`, then letters
-	/// and digits; the step is appended after `_`.
-	stream_id input(const std::string& name);
-	stream_id output(const std::string& name);
+	/// and digits; the step is appended after `_`. A stream is of type
+	/// bv[width], the program's width when none is given.
+	stream_id input(const std::string& name,
+		std::optional<unsigned> width = std::nullopt);
+	stream_id output(const std::string& name,
+		std::optional<unsigned> width = std::nullopt);
 	/// One value for all steps, bound in front of the whole ladder.
-	stream_id parameter(const std::string& name);
+	stream_id parameter(const std::string& name,
+		std::optional<unsigned> width = std::nullopt);
 	/// `always body`, whose body reads exactly back to `s[t - lookback]`.
 	void always(unsigned lookback, rule_body body,
 		part_of where = part_of::spec);
@@ -98,7 +110,12 @@ public:
 private:
 	friend class instance_writer;
 	enum class role { input, output, parameter };
-	struct stream { std::string name; role r; };
+	struct stream {
+		std::string name;
+		role r;
+		unsigned width;
+		std::string type;   // `:bv[width]`
+	};
 	// An `always` part when `step` is empty.
 	struct part {
 		unsigned lookback;
@@ -106,7 +123,9 @@ private:
 		std::optional<unsigned> step;
 		part_of where;
 	};
-	stream_id add(const std::string& name, role r);
+	stream_id add(const std::string& name, role r,
+		std::optional<unsigned> width);
+	const unsigned width;
 	const std::string type;
 	std::vector<stream> streams;
 	std::vector<part> parts;
