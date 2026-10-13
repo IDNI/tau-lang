@@ -24,6 +24,12 @@
 // V points: K at C = k c* and k c* - 1, c* the least share the closed form
 // accepts but at least 1; K' at C = k c*.
 //
+// Parametric: C free, over every value of bv[n], as C bounds no sum. The
+// closed form, (T + 1) (kR - C) <= kRd written as (T + 1) kR <= kRd
+// + (T + 1) C, at the width that keeps its sums from wrapping where the
+// first disjunct fails. V only for k a power of two, whose share is the shift
+// C >> log2 k; K''s share is max(C >> log2 k, 1) - 1, never below 0.
+//
 // The reference model plays every client's backlog and its last d - 1
 // requests, which the next deadlines read: R by backward induction over the
 // requests 0..R, S by search with every request R, V by simulating the
@@ -34,6 +40,7 @@
 #include "support.h"
 
 #include <algorithm>
+#include <bit>
 #include <functional>
 #include <stdexcept>
 
@@ -48,10 +55,11 @@ enum class controller { share, less };   // K and K'
 struct point {
 	reading rd;
 	controller c;          // V only
-	unsigned k, d, R, C;
+	unsigned k, d, R, C;   // C unused when open
 	unsigned T;
 	std::string knobs;
 	unsigned least;        // the least width
+	bool open = false;     // C is the parameter
 };
 
 bool closed_form_holds(unsigned k, unsigned d, unsigned R, unsigned C,
@@ -79,6 +87,24 @@ std::vector<point> points(const grid& g) {
 		if (std::ranges::count(Rs, 0u))
 			throw std::invalid_argument("family B1 needs R >= 1");
 		for (unsigned R : Rs) for (unsigned d : ds) for (unsigned T : steps) {
+			if (g.parametric) {
+				const std::string knobs = "k=" + std::to_string(k) + ";d="
+					+ std::to_string(d) + ";R=" + std::to_string(R);
+				const unsigned least = least_width(std::max(k * (d + 1) * R,
+					(T + 1) * k * R + k * R * d));
+				auto add = [&](reading rd, controller c) {
+					if (!g.wants(rd)) return;
+					out.push_back({ rd, c, k, d, R, 0, T, rd != reading::V
+						? knobs : knobs + (c == controller::share ? ";ctl=K"
+							: ";ctl=K'"), least, true });
+				};
+				add(reading::R, controller::share);
+				add(reading::S, controller::share);
+				if (!std::has_single_bit(k)) continue;
+				add(reading::V, controller::share);
+				add(reading::V, controller::less);
+				continue;
+			}
 			auto add = [&](reading rd, controller c, unsigned C) {
 				if (!g.wants(rd)) return;
 				std::string knobs = "k=" + std::to_string(k) + ";d="
@@ -111,6 +137,18 @@ char closed_form(const point& p) {
 	if (p.rd == reading::V)
 		C = p.k * (p.C / p.k - (p.c == controller::less ? 1 : 0));
 	return closed_form_holds(p.k, p.d, p.R, C, p.T) ? 'T' : 'F';
+}
+
+// The closed form over C, the parameter of bv[n]; V over k times the share.
+open_answer expected_open(const point& p, unsigned n) {
+	const unsigned long long k = p.k, R = p.R, d = p.d, T = p.T;
+	auto holds = [&](const param_term& C) {
+		return k * R <= C || (T + 1) * k * R <= k * R * d + (T + 1) * C; };
+	const param_term C = parameter_term("C", n);
+	if (p.rd != reading::V) return { low_bits(n), holds(C), {} };
+	param_term share = C >> static_cast<unsigned>(std::countr_zero(p.k));
+	if (p.c == controller::less) share = maximum(share, 1) - 1;
+	return { low_bits(n), holds(k * share), {} };
 }
 
 // Every client's backlog in [0, dR] and its last d - 1 requests; client j's
@@ -242,8 +280,9 @@ bool reference_s(const point& p) {
 bool reference_v(const point& p) {
 	const states S(p);
 	const mixed_radix requests(std::vector<unsigned>(p.k, p.R + 1));
-	const unsigned share = p.C / p.k
-		- (p.c == controller::less ? 1 : 0);
+	// K' never shares less than 0, which only a parametric C below k asks.
+	const unsigned share = p.c == controller::less
+		? std::max(p.C / p.k, 1u) - 1 : p.C / p.k;
 	std::vector<char> reached(S.count(), 0), next(S.count());
 	reached[S.index(empty_state(p))] = 1;
 	std::vector<unsigned> y, sv(p.k);
@@ -277,6 +316,7 @@ char reference(const point& p) {
 
 program build(const point& p, unsigned n) {
 	const unsigned k = p.k, d = p.d, R = p.R, C = p.C;
+	const bool less = p.c == controller::less;
 	program prog(n);
 	std::vector<stream_id> q, s, b;
 	for (unsigned j = 1; j <= k; ++j) {
@@ -285,6 +325,18 @@ program build(const point& p, unsigned n) {
 		s.push_back(prog.output("s" + id));
 		b.push_back(prog.output("b" + id));
 	}
+	const stream_id cap = p.open ? prog.free_parameter("C") : 0;
+	auto capacity = [=](instance_writer& w) {
+		return p.open ? w.at(cap, 0) : w.constant(C); };
+	// The controller's share of the capacity.
+	auto share = [=](instance_writer& w) {
+		if (!p.open) return w.constant(C / k - (less ? 1 : 0));
+		std::string x = w.at(cap, 0);
+		if (k > 1) x = "(" + x + " >> " + w.constant(static_cast<unsigned>(
+			std::countr_zero(k))) + ")";
+		return less ? "(max(" + x + ", " + w.constant(1) + ") - "
+			+ w.constant(1) + ")" : x;
+	};
 	auto request = [=](instance_writer& w, unsigned j, unsigned back) {
 		return "min(" + w.at(q[j - 1], back) + ", " + w.constant(R) + ")";
 	};
@@ -313,7 +365,7 @@ program build(const point& p, unsigned n) {
 	});
 	prog.always(0, [=](instance_writer& w) {
 		return join(k, " + ", [&](unsigned j) {
-			return w.at(s[j - 1], 0); }) + " <= " + w.constant(C);
+			return w.at(s[j - 1], 0); }) + " <= " + capacity(w);
 	});
 	prog.always(d - 1, [=](instance_writer& w) {
 		return join(k, " && ", [&](unsigned j) {
@@ -324,19 +376,17 @@ program build(const point& p, unsigned n) {
 		return join(k, " && ", [&](unsigned j) {
 			return "(" + w.at(q[j - 1], 0) + " = " + w.constant(R) + ")"; });
 	}, part_of::scenario);
-	const unsigned share = C / k - (p.c == controller::less ? 1 : 0);
 	prog.at_step(0, start, part_of::controller);
 	prog.always(1, flow, part_of::controller);
 	prog.at_step(0, [=](instance_writer& w) {
 		return join(k, " && ", [&](unsigned j) {
 			return "(" + w.at(s[j - 1], 0) + " = min(" + request(w, j, 0)
-				+ ", " + w.constant(share) + "))"; });
+				+ ", " + share(w) + "))"; });
 	}, part_of::controller);
 	prog.always(1, [=](instance_writer& w) {
 		return join(k, " && ", [&](unsigned j) {
 			return "(" + w.at(s[j - 1], 0) + " = min(" + w.at(b[j - 1], 1)
-				+ " + " + request(w, j, 0) + ", " + w.constant(share)
-				+ "))"; });
+				+ " + " + request(w, j, 0) + ", " + share(w) + "))"; });
 	}, part_of::controller);
 	return prog;
 }
@@ -344,10 +394,17 @@ program build(const point& p, unsigned n) {
 } // namespace
 
 std::vector<instance> family_b1(const grid& g) {
+	if (g.parametric)
+		return open_at_widths(g, "B1", "C", points(g), expected_open, build);
 	return at_widths(g, "B1", points(g), closed_form, build);
 }
 
 std::vector<validation> validate_b1(const grid& g) {
+	if (g.parametric) return validate_open(g, "C", points(g), expected_open,
+		[](point p, unsigned long long C) {
+			p.C = static_cast<unsigned>(C);
+			return reference(p);
+		});
 	std::vector<validation> out;
 	for (const point& p : points(g))
 		out.push_back({ p.rd, p.knobs, p.T, closed_form(p), reference(p) });

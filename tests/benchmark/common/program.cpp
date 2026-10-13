@@ -33,7 +33,9 @@ instance_writer::instance_writer(const program& p, unsigned t,
 
 std::string instance_writer::at(stream_id s, unsigned back) {
 	const program::stream& st = p.streams.at(s);
-	if (st.r == program::role::parameter) {
+	if (st.r == program::role::parameter
+		|| st.r == program::role::free_parameter)
+	{
 		if (back != 0) throw std::logic_error("parameter " + st.name
 			+ " read with a step offset");
 		used[s][0] = 1;
@@ -148,6 +150,12 @@ stream_id program::parameter(const std::string& name,
 	std::optional<unsigned> width)
 {
 	return add(name, role::parameter, width);
+}
+
+stream_id program::free_parameter(const std::string& name,
+	std::optional<unsigned> width)
+{
+	return add(name, role::free_parameter, width);
 }
 
 void program::always(unsigned lookback, rule_body body, part_of where) {

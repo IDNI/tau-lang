@@ -7,7 +7,8 @@
 // and no value before step 0 is assumed. A constraint at one step
 // has that single instance. The prefix binds the variables some instance
 // mentions: the parameters up front, then in time order, per step the inputs
-// before the outputs. The reading picks the quantifiers and the matrix:
+// before the outputs. A free parameter stays unbound: the formula is open in
+// it and closed otherwise. The reading picks the quantifiers and the matrix:
 //   R  `all` over parameters and inputs, `ex` over outputs; the specification;
 //   S  `ex` over everything; the specification and the scenario parts;
 //   V  `all` over everything; the controller parts imply the specification.
@@ -31,8 +32,8 @@ class program;
 /// What a part's body writes with while one instance, at step t, is built.
 class instance_writer {
 public:
-	/// `s[t - back]` as a typed variable, e.g. `i1_3:bv[8]`; a parameter
-	/// has no step, `p1:bv[8]`, and is read with back 0.
+	/// `s[t - back]` as a typed variable, e.g. `i1_3:bv[8]`; a parameter,
+	/// bound or free, has no step, `p1:bv[8]`, and is read with back 0.
 	std::string at(stream_id s, unsigned back);
 	/// at(s, back) in the type of stream `as`, through a cast where the two
 	/// widths differ, e.g. `((bv[8]) i1_3:bv[4])`.
@@ -97,19 +98,23 @@ public:
 	/// One value for all steps, bound in front of the whole ladder.
 	stream_id parameter(const std::string& name,
 		std::optional<unsigned> width = std::nullopt);
+	/// One value for all steps, bound nowhere.
+	stream_id free_parameter(const std::string& name,
+		std::optional<unsigned> width = std::nullopt);
 	/// `always body`, whose body reads exactly back to `s[t - lookback]`.
 	void always(unsigned lookback, rule_body body,
 		part_of where = part_of::spec);
 	/// `body` at the single step `step` only; it may read back to step 0.
 	void at_step(unsigned step, rule_body body,
 		part_of where = part_of::spec);
-	/// The closed formula over steps 0..T; throws if no specification part
-	/// has an instance or a constraint lies beyond step T.
+	/// The formula over steps 0..T, closed but for the free parameters;
+	/// throws if no specification part has an instance or a constraint lies
+	/// beyond step T.
 	std::string formula(unsigned T, reading r = reading::R) const;
 
 private:
 	friend class instance_writer;
-	enum class role { input, output, parameter };
+	enum class role { input, output, parameter, free_parameter };
 	struct stream {
 		std::string name;
 		role r;

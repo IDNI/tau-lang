@@ -1,8 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // The forked child runner; see runner.h. The pipe carries one line: `A value
-// binders ms` for an answer, `M` for an exhausted heap, `E reason` for an
-// exception.
+// binders ms` for an answer, followed by its text, `M` for an exhausted heap,
+// `E reason` for an exception.
 
 #include "runner.h"
 
@@ -60,7 +60,8 @@ void out_of_memory() {
 	try {
 		const verdict v = question();
 		std::ostringstream os;
-		os << "A " << v.value << ' ' << v.binders << ' ' << v.ms << '\n';
+		os << "A " << v.value << ' ' << v.binders << ' ' << v.ms << '\n'
+			<< v.text;
 		line = os.str();
 	} catch (const std::bad_alloc&) {
 		out_of_memory();
@@ -151,11 +152,15 @@ child_run run_in_child(const limits& lim,
 
 	if (timed_out) return { child_run::end::timeout, {}, {}, ms };
 	if (!failure.empty()) return error("pipe read: " + failure, ms);
-	if (buf.starts_with("A ")) {
-		std::istringstream is(buf.substr(2));
+	if (const size_t eol = buf.find('\n');
+		buf.starts_with("A ") && eol != std::string::npos)
+	{
+		std::istringstream is(buf.substr(2, eol - 2));
 		verdict v;
-		if (is >> v.value >> v.binders >> v.ms)
-			return { child_run::end::answered, v, {}, ms };
+		if (is >> v.value >> v.binders >> v.ms) {
+			v.text = buf.substr(eol + 1);
+			return { child_run::end::answered, std::move(v), {}, ms };
+		}
 	}
 	if (buf == "M\n") return { child_run::end::out_of_memory, {}, {}, ms };
 	if (buf.starts_with("E ")) {

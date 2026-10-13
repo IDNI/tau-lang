@@ -48,6 +48,12 @@
 // (F). V points: K at L = dR and dR - 1; K' at L = d c*, c* the least share
 // the closed form accepts, and one less. Vesting: K and K' at each cliff.
 //
+// Parametric: the window limit's L free, from 0 to 2^n - k, where
+// L + k - 1 < 2^n; vesting has no L. The closed form for every account,
+// most + DR >= (t + 1) R written as a sum, at the width that keeps its sums
+// from wrapping where the first disjunct fails. K' only for d a power of
+// two, whose share is the shift L_j >> log2 d.
+//
 // The reference model plays one account at a time over plain integers. The
 // window limit: the backlog, the last d - 1 payments and the last D - 1
 // requests, R by backward induction over the requests 0..R, S by search
@@ -60,6 +66,7 @@
 #include "support.h"
 
 #include <algorithm>
+#include <bit>
 #include <stdexcept>
 
 namespace la_bench {
@@ -79,11 +86,12 @@ struct point {
 	variant v;
 	controller c;          // V only
 	unsigned k;
-	unsigned d, D, R, L;   // the window limit
+	unsigned d, D, R, L;   // the window limit; L unused when open
 	unsigned cliff;        // vesting
 	unsigned T;
 	std::string knobs;
 	unsigned least;        // the least width
+	bool open = false;     // L is the parameter
 };
 
 // v_j(t) with the cliff c and the total `total`.
@@ -116,6 +124,37 @@ char closed_form(const point& p) {
 	return holds ? 'T' : 'F';
 }
 
+// The closed form over L, the parameter of bv[n], for every account j, whose
+// cap is L + j - 1.
+open_answer expected_open(const point& p, unsigned n) {
+	const unsigned long long d = p.d, D = p.D, R = p.R, T = p.T;
+	const param_term L = parameter_term("L", n);
+	auto window = [&](const param_term& Lj) {
+		std::vector<param_cond> paid;
+		for (unsigned long long t = D - 1; t <= T; ++t) {
+			const unsigned long long whole = (t + 1) / d;
+			const unsigned long long rest = (t + 1) % d * R;
+			param_term most = whole == 0 ? minimum(Lj, rest)
+				: rest == 0 ? whole * Lj : whole * Lj + minimum(Lj, rest);
+			paid.push_back((t + 1) * R <= std::move(most) + D * R);
+		}
+		return d * R <= Lj || all_of(std::move(paid));
+	};
+	std::vector<param_cond> accounts;
+	for (unsigned j = 0; j < p.k; ++j) {
+		const param_term Lj = j == 0 ? L : L + j;
+		if (p.c == controller::faulty) {
+			const param_term c = Lj >> static_cast<unsigned>(
+				std::countr_zero(p.d));
+			accounts.push_back(R <= c || (T + 1) * R <= D * R + (T + 1) * c);
+		}
+		else if (T + 1 < d) accounts.push_back(truth(true));
+		else accounts.push_back(p.rd == reading::V ? d * R <= Lj
+			: window(Lj));
+	}
+	return { low_bits(n) - (p.k - 1), all_of(std::move(accounts)), {} };
+}
+
 std::vector<point> points(const grid& g) {
 	const auto vests = g.values("vest", { 0, 1 }, { 0, 1 });
 	const auto ks = g.values("k", { 1, 2 }, { 1, 2 });
@@ -129,6 +168,7 @@ std::vector<point> points(const grid& g) {
 
 	std::vector<point> out;
 	for (unsigned vest : vests) for (unsigned k : ks) {
+		if (vest == 1 && g.parametric) continue;
 		if (vest == 1) {
 			const auto cliffs = g.values("cliff", { 1, 3 }, { 1, 2, 3, 4 });
 			if (std::ranges::count(cliffs, 0u))
@@ -152,6 +192,24 @@ std::vector<point> points(const grid& g) {
 		for (unsigned d : ds) for (unsigned D : Ds) for (unsigned R : Rs)
 			for (unsigned T : steps)
 		{
+			if (g.parametric) {
+				const std::string knobs = "vest=0;k=" + std::to_string(k)
+					+ ";d=" + std::to_string(d) + ";D=" + std::to_string(D)
+					+ ";R=" + std::to_string(R);
+				const unsigned least = least_width((T + 1 + d + D) * R);
+				auto add = [&](reading rd, controller c) {
+					if (!g.wants(rd)) return;
+					out.push_back({ rd, variant::window, c, k, d, D, R, 0, 0,
+						T, rd != reading::V ? knobs : knobs
+							+ (c == controller::sound ? ";ctl=K" : ";ctl=K'"),
+						least, true });
+				};
+				add(reading::R, controller::sound);
+				add(reading::S, controller::sound);
+				add(reading::V, controller::sound);
+				if (std::has_single_bit(d)) add(reading::V, controller::faulty);
+				continue;
+			}
 			auto make = [&](reading rd, controller c, unsigned L) {
 				std::string knobs = "vest=0;k=" + std::to_string(k) + ";d="
 					+ std::to_string(d) + ";D=" + std::to_string(D) + ";R="
@@ -341,6 +399,13 @@ program build_window(const point& p, unsigned n) {
 		pay.push_back(prog.output("p" + id));
 		b.push_back(prog.output("b" + id));
 	}
+	const stream_id limit = p.open ? prog.free_parameter("L") : 0;
+	// Account j's cap L + j - 1.
+	auto cap = [=](instance_writer& w, unsigned j) {
+		if (!p.open) return w.constant(p.L + j - 1);
+		return j == 1 ? w.at(limit, 0)
+			: "(" + w.at(limit, 0) + " + " + w.constant(j - 1) + ")";
+	};
 	auto request = [=](instance_writer& w, unsigned j, unsigned back) {
 		return "min(" + w.at(q[j - 1], back) + ", " + w.constant(R) + ")";
 	};
@@ -370,8 +435,8 @@ program build_window(const point& p, unsigned n) {
 	prog.always(d - 1, [=](instance_writer& w) {
 		return join(k, " && ", [&](unsigned j) {
 			return "(" + join(d, " + ", [&](unsigned i) {
-				return w.at(pay[j - 1], d - i); }) + " <= "
-				+ w.constant(p.L + j - 1) + ")"; });
+				return w.at(pay[j - 1], d - i); }) + " <= " + cap(w, j)
+				+ ")"; });
 	});
 	prog.always(D - 1, [=](instance_writer& w) {
 		return join(k, " && ", [&](unsigned j) {
@@ -384,8 +449,12 @@ program build_window(const point& p, unsigned n) {
 	}, part_of::scenario);
 	const bool at_once = p.c == controller::sound;
 	auto capped = [=](instance_writer& w, unsigned j, const std::string& x) {
-		return at_once ? x : "min(" + x + ", " + w.constant((p.L + j - 1) / d)
+		if (at_once) return x;
+		if (!p.open) return "min(" + x + ", " + w.constant((p.L + j - 1) / d)
 			+ ")";
+		return "min(" + x + ", " + (d == 1 ? cap(w, j) : "(" + cap(w, j)
+			+ " >> " + w.constant(static_cast<unsigned>(std::countr_zero(d)))
+			+ ")") + ")";
 	};
 	prog.at_step(0, start, part_of::controller);
 	prog.always(1, flow, part_of::controller);
@@ -456,10 +525,17 @@ program build(const point& p, unsigned n) {
 } // namespace
 
 std::vector<instance> family_m1(const grid& g) {
+	if (g.parametric)
+		return open_at_widths(g, "M1", "L", points(g), expected_open, build);
 	return at_widths(g, "M1", points(g), closed_form, build);
 }
 
 std::vector<validation> validate_m1(const grid& g) {
+	if (g.parametric) return validate_open(g, "L", points(g), expected_open,
+		[](point p, unsigned long long L) {
+			p.L = static_cast<unsigned>(L);
+			return reference(p);
+		});
 	std::vector<validation> out;
 	for (const point& p : points(g))
 		out.push_back({ p.rd, p.knobs, p.T, closed_form(p), reference(p) });

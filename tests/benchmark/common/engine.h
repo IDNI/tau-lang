@@ -1,7 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The two questions the benchmark asks the tau library about a closed formula
-// given as text; each is meant to run inside a child (runner.h). Both parse the
+// The two questions the benchmark asks the tau library about a formula given
+// as text; each is meant to run inside a child (runner.h). Both parse the
 // text afresh, so a failing instance replays from its printed formula alone,
 // and both throw when the text does not parse. The parse runs uncapped, the
 // question under the child's memory cap. `ms` times the question only.
@@ -13,8 +13,10 @@
 
 namespace bench {
 
-/// `anti_prenexing::anti_prenex`: `T`, `F`, or `open` with the binders left.
-verdict engine_verdict(const std::string& formula);
+/// `anti_prenexing::anti_prenex`: `T`, `F`, or `open` with the binders left;
+/// with `residual`, the result as text too, for a formula open in some
+/// variable.
+verdict engine_verdict(const std::string& formula, bool residual = false);
 
 /// `bv_formula_sat_status` on the closed formula: `T` (sat), `F` (unsat),
 /// `unknown`, or `untranslated` when the solver cannot read it.

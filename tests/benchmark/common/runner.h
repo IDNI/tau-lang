@@ -17,11 +17,13 @@
 namespace bench {
 
 /// A child's answer. `value` is one word: `T`, `F`, or the question's own
-/// word for anything else; `binders` counts the quantifiers left.
+/// word for anything else; `binders` counts the quantifiers left; `text` is
+/// a formula the question answers with, when it gives one.
 struct verdict {
 	std::string value;
 	size_t binders = 0;
 	double ms = 0;
+	std::string text{};
 };
 
 struct limits {

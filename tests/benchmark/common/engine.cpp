@@ -43,15 +43,17 @@ tref parse(const std::string& text) {
 
 } // namespace
 
-verdict engine_verdict(const std::string& formula) {
+verdict engine_verdict(const std::string& formula, bool residual) {
 	const tref phi = parse(formula);
 	const steady::time_point start = steady::now();
 	const tref got = anti_prenexing::anti_prenex<node_t>(phi);
 	const double ms = ms_since(start);
 	const auto& result = tau::get(got);
-	if (result.equals_T()) return { "T", 0, ms };
-	if (result.equals_F()) return { "F", 0, ms };
-	return { "open", result.select_all(is_child_quantifier<node_t>).size(), ms };
+	verdict v{ "open", 0, ms, residual ? result.to_str() : "" };
+	if (result.equals_T()) v.value = "T";
+	else if (result.equals_F()) v.value = "F";
+	else v.binders = result.select_all(is_child_quantifier<node_t>).size();
+	return v;
 }
 
 verdict oracle_verdict(const std::string& formula) {

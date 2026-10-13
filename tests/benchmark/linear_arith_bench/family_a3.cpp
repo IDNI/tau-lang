@@ -23,6 +23,10 @@
 // P = E - 1 with D = T (T) and D = T - 1 (F). V points: K at P = E and at
 // P = E - 1, both with D = T - 1; K' at P = E with D = T E (T) and T E - 1.
 //
+// Parametric: D free, from 0 to 2 T E, past every threshold above; the width
+// keeps the positions from wrapping up to there. R, S and K at P = E and
+// P = E - 1, K' at P = E.
+//
 // The reference model plays the difference z - r of one coordinate, or of
 // both under L1. The coordinates share no stream, so k of them have the
 // verdict of one.
@@ -52,10 +56,11 @@ struct point {
 	unsigned k;
 	metric mt;
 	int P;
-	int D;
+	int D;                 // unused when open
 	unsigned T;
 	std::string knobs;
 	unsigned least;        // the least width
+	bool open = false;     // D is the parameter
 };
 
 std::vector<point> points(const grid& g) {
@@ -74,6 +79,28 @@ std::vector<point> points(const grid& g) {
 		const metric mt = static_cast<metric>(mi);
 		if (mt == metric::l1 && k != 2) continue;
 		for (unsigned T : steps) {
+			if (g.parametric) {
+				const int top = 2 * static_cast<int>(T) * E;
+				auto add = [&](reading rd, controller c, int P) {
+					if (!g.wants(rd)) return;
+					std::string knobs = "k=" + std::to_string(k) + ";P="
+						+ std::to_string(P);
+					if (mt == metric::l1) knobs += ";L1";
+					if (rd == reading::V) knobs += c == controller::copy
+						? ";ctl=K" : ";ctl=K'";
+					const unsigned least = least_width(
+						static_cast<unsigned long long>(
+							static_cast<int>(T) * std::max(E, P) + top)) + 1;
+					out.push_back({ rd, c, k, mt, P, 0, T, knobs, least,
+						true });
+				};
+				for (reading rd : { reading::R, reading::S, reading::V }) {
+					add(rd, controller::copy, E);
+					add(rd, controller::copy, E - 1);
+				}
+				add(reading::V, controller::still, E);
+				continue;
+			}
 			auto add = [&](reading rd, controller c, int P, int D) {
 				if (!g.wants(rd)) return;
 				std::string knobs = "k=" + std::to_string(k) + ";P="
@@ -107,6 +134,16 @@ char closed_form(const point& p) {
 		return p.P >= E || T * (E - p.P) <= p.D ? 'T' : 'F';
 	if (p.c == controller::copy) return p.P >= E ? 'T' : 'F';
 	return T * E <= p.D ? 'T' : 'F';
+}
+
+// The closed form over D, the parameter of bv[n], up to 2 T E.
+open_answer expected_open(const point& p, unsigned n) {
+	const unsigned long long T = p.T, top = 2 * T * E;
+	const param_term D = parameter_term("D", n);
+	if (p.rd != reading::V) return { top, p.P >= E ? truth(true)
+		: T * static_cast<unsigned long long>(E - p.P) <= D, {} };
+	if (p.c == controller::copy) return { top, truth(p.P >= E), {} };
+	return { top, T * E <= D, {} };
 }
 
 // The moves of a ball of radius r: one coordinate, or two under L1.
@@ -247,7 +284,6 @@ char reference(const point& p) {
 program build(const point& p, unsigned n) {
 	const unsigned k = p.k;
 	const auto P = static_cast<unsigned long long>(p.P);
-	const auto D = static_cast<unsigned long long>(p.D);
 	const unsigned long long B = 1ull << (n - 1);
 	const bool l1 = p.mt == metric::l1;
 	program prog(n);
@@ -259,6 +295,11 @@ program build(const point& p, unsigned n) {
 		z.push_back(prog.output("z" + id));
 		r.push_back(prog.output("r" + id));
 	}
+	const stream_id distance_bound = p.open ? prog.free_parameter("D") : 0;
+	auto D = [=](instance_writer& w) {
+		return p.open ? w.at(distance_bound, 0)
+			: w.constant(static_cast<unsigned long long>(p.D));
+	};
 	// The target's biased move on coordinate c at step t.
 	auto target = [=](instance_writer& w, unsigned c) {
 		const std::string own = "min(" + w.at(e[c - 1], 0) + ", "
@@ -295,14 +336,14 @@ program build(const point& p, unsigned n) {
 		if (l1) return limits + " && ("
 			+ distance(w.at(z[0], 0), w.at(r[0], 0)) + " + "
 			+ distance(w.at(z[1], 0), w.at(r[1], 0)) + " <= "
-			+ w.constant(D) + ") && ("
+			+ D(w) + ") && ("
 			+ distance(w.at(m[0], 0), w.constant(P)) + " + "
 			+ distance(w.at(m[1], 0), w.constant(P)) + " <= "
 			+ w.constant(P) + ")";
 		return limits + " && " + join(k, " && ", [&](unsigned c) {
 			return "(" + w.at(r[c - 1], 0) + " <= " + w.at(z[c - 1], 0)
-				+ " + " + w.constant(D) + " && " + w.at(z[c - 1], 0)
-				+ " <= " + w.at(r[c - 1], 0) + " + " + w.constant(D)
+				+ " + " + D(w) + " && " + w.at(z[c - 1], 0)
+				+ " <= " + w.at(r[c - 1], 0) + " + " + D(w)
 				+ ")"; });
 	});
 	prog.always(0, [=](instance_writer& w) {
@@ -324,10 +365,17 @@ program build(const point& p, unsigned n) {
 } // namespace
 
 std::vector<instance> family_a3(const grid& g) {
+	if (g.parametric)
+		return open_at_widths(g, "A3", "D", points(g), expected_open, build);
 	return at_widths(g, "A3", points(g), closed_form, build);
 }
 
 std::vector<validation> validate_a3(const grid& g) {
+	if (g.parametric) return validate_open(g, "D", points(g), expected_open,
+		[](point p, unsigned long long D) {
+			p.D = static_cast<int>(D);
+			return reference(p);
+		});
 	std::vector<validation> out;
 	for (const point& p : points(g))
 		out.push_back({ p.rd, p.knobs, p.T, closed_form(p), reference(p) });

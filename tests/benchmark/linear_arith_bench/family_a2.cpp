@@ -22,6 +22,11 @@
 // above m share R's threshold with m, so only the first T (W - O_m) - 1 of
 // them have room: an F point then still has Cap_m >= a_m.
 //
+// Parametric: W free, from 0 to 2W = 6, at each reading's T point, every
+// other O_j = 6 so the weak tank stays the only one. The closed form over W:
+// R and S as sum a_j + T W <= sum Cap_j + T O_m, which W <= O_m also meets;
+// V tank by tank, its inflow and release as min and max of W.
+//
 // The reference model plays the same steps 0..T over plain integers: R by
 // backward induction with the inflow over 0..W, S by search with the inflow
 // W, V by simulating the controller on every inflow sequence.
@@ -33,6 +38,7 @@
 #include <algorithm>
 #include <functional>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 
 namespace la_bench {
@@ -45,12 +51,14 @@ constexpr unsigned W = 3;
 constexpr unsigned weak_O = 1;
 constexpr unsigned strong_O = W;
 constexpr unsigned start = 1;
+constexpr unsigned open_top = 2 * W;   // the parametric W's last value
 
 enum class controller { pass, less };   // K and K'
 
 struct reservoir {
 	unsigned m;                        // the weak tank, 0 for none
 	std::vector<unsigned> O, cap, a;   // tank j at index j - 1
+	unsigned inflow = W;               // the bound W of the inflow
 };
 
 // One point of the grid, without its width.
@@ -61,6 +69,7 @@ struct point {
 	unsigned T;
 	std::string knobs;
 	unsigned least;        // the least width
+	bool open = false;     // W is the parameter
 };
 
 // What a controlled tank with release limit `limit` releases when it receives
@@ -71,11 +80,14 @@ unsigned release(controller c, unsigned in, unsigned limit) {
 }
 
 // k tanks, the weak one m with `room` above its start, every other with one
-// unit, except the tanks above m past the first `upstream`, which have none.
-reservoir chain(unsigned k, unsigned m, unsigned room, unsigned upstream) {
+// unit, except the tanks above m past the first `upstream`, which have none;
+// every tank but m has the release limit `strong`.
+reservoir chain(unsigned k, unsigned m, unsigned room, unsigned upstream,
+	unsigned strong)
+{
 	reservoir r{ m, {}, {}, {} };
 	for (unsigned j = 1; j <= k; ++j) {
-		r.O.push_back(j == m ? weak_O : strong_O);
+		r.O.push_back(j == m ? weak_O : strong);
 		r.a.push_back(start);
 		r.cap.push_back(start + (j == m ? room
 			: j < m && j > upstream ? 0 : 1));
@@ -107,23 +119,36 @@ std::vector<point> points(const grid& g) {
 						+ std::to_string(m);
 					if (m > 0)
 						knobs += ";capm=" + std::to_string(start + room);
+					if (g.parametric)
+						knobs += ";strong=" + std::to_string(open_top);
 					if (rd == reading::V) knobs += c == controller::pass
 						? ";ctl=K" : ";ctl=K'";
 					if (!g.wants(rd)) return;
-					reservoir r = chain(k, m, room, upstream);
-					const unsigned least = least_width(std::ranges::max(r.cap)
-						+ std::ranges::max(r.O) + W);
-					out.push_back({ rd, c, std::move(r), T, knobs, least });
+					reservoir r = chain(k, m, room, upstream,
+						g.parametric ? open_top : strong_O);
+					const unsigned most = std::ranges::max(r.cap);
+					// A parametric point's width also holds its condition's
+					// sums, up to T W.
+					const unsigned least = g.parametric ? least_width(
+						std::max({ most + 2 * open_top,
+							k * start + T * open_top,
+							std::accumulate(r.cap.begin(), r.cap.end(), 0u)
+								+ T * weak_O }))
+						: least_width(most + std::ranges::max(r.O) + W);
+					out.push_back({ rd, c, std::move(r), T, knobs, least,
+						g.parametric });
 				};
-				// Without a weak tank there is no threshold to sit on.
+				// Without a weak tank there is no threshold to sit on; a
+				// parametric point keeps the T one, W's threshold.
 				const unsigned rs = m == 0 ? 0 : gain - upstream;
 				const unsigned v = m == 0 ? 0 : gain;
+				const bool below = m > 0 && !g.parametric;
 				for (reading rd : { reading::R, reading::S }) {
 					add(rd, controller::pass, rs);
-					if (m > 0) add(rd, controller::pass, rs - 1);
+					if (below) add(rd, controller::pass, rs - 1);
 				}
 				add(reading::V, controller::pass, v);
-				if (m > 0) add(reading::V, controller::pass, v - 1);
+				if (below) add(reading::V, controller::pass, v - 1);
 				add(reading::V, controller::less, v);
 			}
 		}
@@ -142,15 +167,41 @@ char closed_form(const point& p) {
 			held += r.a[j];
 			room += r.cap[j];
 		}
-		return held + p.T * (W - r.O[r.m - 1]) <= room ? 'T' : 'F';
+		return held + p.T * r.inflow <= room + p.T * r.O[r.m - 1]
+			? 'T' : 'F';
 	}
-	unsigned in = W;
+	unsigned in = r.inflow;
 	for (size_t j = 0; j < r.O.size(); ++j) {
 		const unsigned out = release(p.c, in, r.O[j]);
 		if (r.a[j] + p.T * (in - out) > r.cap[j]) return 'F';
 		in = out;
 	}
 	return 'T';
+}
+
+// The closed form over W, the parameter of bv[n], up to open_top.
+open_answer expected_open(const point& p, unsigned n) {
+	const reservoir& r = p.r;
+	const unsigned long long T = p.T;
+	const param_term W = parameter_term("W", n);
+	if (p.rd != reading::V) {
+		if (r.m == 0) return { open_top, truth(true), {} };
+		unsigned long long held = 0, room = 0;
+		for (unsigned j = 0; j < r.m; ++j) {
+			held += r.a[j];
+			room += r.cap[j];
+		}
+		return { open_top, held + T * W <= room + T * r.O[r.m - 1], {} };
+	}
+	std::vector<param_cond> tanks;
+	param_term in = W;
+	for (size_t j = 0; j < r.O.size(); ++j) {
+		param_term out = minimum(in, r.O[j]);
+		if (p.c == controller::less) out = maximum(std::move(out), 1) - 1;
+		tanks.push_back(r.a[j] + T * (in - out) <= r.cap[j]);
+		in = std::move(out);
+	}
+	return { open_top, all_of(std::move(tanks)), {} };
 }
 
 // Level vectors, digit j in [0, Cap_j].
@@ -192,7 +243,7 @@ bool reference_r(const reservoir& r, unsigned T) {
 		for (size_t s = 0; s < L.count(); ++s) {
 			const std::vector<unsigned> x = L.at(s);
 			bool every = true;
-			for (unsigned in = 0; in <= W && every; ++in)
+			for (unsigned in = 0; in <= r.inflow && every; ++in)
 				every = some_step(r, x, in,
 					[&](const std::vector<unsigned>& y) {
 						return wins[L.index(y)] != 0; });
@@ -212,7 +263,7 @@ bool reference_s(const reservoir& r, unsigned T) {
 		std::ranges::fill(next, 0);
 		bool any = false;
 		for (size_t s = 0; s < L.count(); ++s)
-			if (reached[s]) some_step(r, L.at(s), W,
+			if (reached[s]) some_step(r, L.at(s), r.inflow,
 				[&](const std::vector<unsigned>& y) {
 					next[L.index(y)] = 1;
 					any = true;
@@ -239,7 +290,8 @@ bool reference_v(const reservoir& r, controller c, unsigned T) {
 		return true;
 	};
 	// Step 0 has releases but no flow yet.
-	for (unsigned in = 0; in <= W; ++in) if (!releases(in)) return false;
+	for (unsigned in = 0; in <= r.inflow; ++in)
+		if (!releases(in)) return false;
 	std::vector<char> reached(L.count(), 0), next(L.count());
 	reached[L.index(r.a)] = 1;
 	std::vector<unsigned> y(k);
@@ -248,7 +300,7 @@ bool reference_v(const reservoir& r, controller c, unsigned T) {
 		for (size_t s = 0; s < L.count(); ++s) {
 			if (!reached[s]) continue;
 			const std::vector<unsigned> x = L.at(s);
-			for (unsigned in = 0; in <= W; ++in) {
+			for (unsigned in = 0; in <= r.inflow; ++in) {
 				if (!releases(in)) return false;
 				for (size_t j = 0; j < k; ++j) {
 					const unsigned received = j == 0 ? in : o[j - 1];
@@ -282,8 +334,11 @@ program build(const point& p, unsigned n) {
 		o.push_back(prog.output("o" + std::to_string(j)));
 		x.push_back(prog.output("x" + std::to_string(j)));
 	}
+	const stream_id bound = p.open ? prog.free_parameter("W") : 0;
+	auto inflow = [=](instance_writer& w) {
+		return p.open ? w.at(bound, 0) : w.constant(r.inflow); };
 	auto received = [=](instance_writer& w, unsigned j) {
-		return j == 1 ? "min(" + w.at(in, 0) + ", " + w.constant(W) + ")"
+		return j == 1 ? "min(" + w.at(in, 0) + ", " + inflow(w) + ")"
 			: w.at(o[j - 2], 0);
 	};
 	const rule_body init = [=](instance_writer& w) {
@@ -305,7 +360,7 @@ program build(const point& p, unsigned n) {
 				+ w.constant(r.cap[j - 1]) + ")"; });
 	});
 	prog.always(0, [=](instance_writer& w) {
-		return w.at(in, 0) + " = " + w.constant(W); }, part_of::scenario);
+		return w.at(in, 0) + " = " + inflow(w); }, part_of::scenario);
 	prog.at_step(0, init, part_of::controller);
 	prog.always(1, flow, part_of::controller);
 	prog.always(0, [=, c = p.c](instance_writer& w) {
@@ -323,10 +378,17 @@ program build(const point& p, unsigned n) {
 } // namespace
 
 std::vector<instance> family_a2(const grid& g) {
+	if (g.parametric)
+		return open_at_widths(g, "A2", "W", points(g), expected_open, build);
 	return at_widths(g, "A2", points(g), closed_form, build);
 }
 
 std::vector<validation> validate_a2(const grid& g) {
+	if (g.parametric) return validate_open(g, "W", points(g), expected_open,
+		[](point p, unsigned long long v) {
+			p.r.inflow = static_cast<unsigned>(v);
+			return reference(p);
+		});
 	std::vector<validation> out;
 	for (const point& p : points(g))
 		out.push_back({ p.rd, p.knobs, p.T, closed_form(p), reference(p) });

@@ -31,6 +31,9 @@
 // The width decides, so it is a knob: W is 2^(n-1) - 1, 2^(n-1) and
 // 2^(n-1) + 1 at every width n.
 //
+// Parametric: W free, over every value of bv[n], as W bounds no sum; the
+// closed form compares it with 2^(n-1).
+//
 // The reference model plays every pair (e, s) over plain integers, the
 // rule checked over every flag and distance: R by backward induction, S by
 // search, V by simulating the controller on every number sequence.
@@ -55,11 +58,12 @@ struct point {
 	controller c;          // V only
 	bool state;
 	unsigned k;
-	unsigned long long W;
+	unsigned long long W;  // unused when open
 	unsigned T;
 	std::string knobs;
 	unsigned least;        // the width
 	bool own = true;
+	bool open = false;     // W is the parameter
 };
 
 std::vector<point> points(const grid& g) {
@@ -81,6 +85,21 @@ std::vector<point> points(const grid& g) {
 	for (unsigned n : widths) for (unsigned k : ks) for (unsigned s : states)
 		for (unsigned T : steps)
 	{
+		if (g.parametric) {
+			const std::string knobs = "n=" + std::to_string(n) + ";k="
+				+ std::to_string(k) + ";state=" + std::to_string(s);
+			auto add = [&](reading rd, controller c) {
+				if (!g.wants(rd)) return;
+				out.push_back({ rd, c, s == 1, k, 0, T, rd != reading::V
+					? knobs : knobs + (c == controller::below ? ";ctl=K"
+						: ";ctl=K'"), n, true, true });
+			};
+			add(reading::R, controller::below);
+			add(reading::S, controller::below);
+			add(reading::V, controller::below);
+			add(reading::V, controller::upto);
+			continue;
+		}
 		const unsigned long long half = 1ull << (n - 1);
 		for (unsigned long long W : { half - 1, half, half + 1 }) {
 			auto add = [&](reading rd, controller c) {
@@ -112,6 +131,16 @@ char closed_form(const point& p) {
 		break;
 	}
 	return holds ? 'T' : 'F';
+}
+
+// The closed form over W, the parameter of bv[n].
+open_answer expected_open(const point& p, unsigned n) {
+	const unsigned long long half = 1ull << (n - 1);
+	const param_term W = parameter_term("W", n);
+	param_cond holds = W <= half;
+	if (p.rd == reading::S) holds = half < W;
+	if (p.rd == reading::V && p.c == controller::upto) holds = W < half;
+	return { low_bits(n), std::move(holds), {} };
 }
 
 // The rule and the scenario of one packet over every flag and distance, per
@@ -271,7 +300,6 @@ char reference(const point& p) {
 
 program build(const point& p, unsigned n) {
 	const unsigned k = p.k;
-	const unsigned long long W = p.W;
 	program prog(n);
 	const stream_id e = p.state ? prog.output("e") : prog.input("e");
 	std::vector<stream_id> s, acc, f, d, gap;
@@ -283,6 +311,9 @@ program build(const point& p, unsigned n) {
 		d.push_back(prog.input("d" + id));
 		gap.push_back(prog.input("g" + id));
 	}
+	const stream_id window = p.open ? prog.free_parameter("W") : 0;
+	auto W = [=](instance_writer& w) {
+		return p.open ? w.at(window, 0) : w.constant(p.W); };
 	// Packet j of step t - 1 is new at the distance `dist`, or old at it.
 	auto ahead = [=](instance_writer& w, unsigned j, stream_id dist) {
 		return "(" + w.at(s[j - 1], 1) + " = " + w.at(e, 1) + " + "
@@ -293,7 +324,7 @@ program build(const point& p, unsigned n) {
 			+ w.constant(1) + " = " + w.at(e, 1) + ")";
 	};
 	auto within = [=](instance_writer& w, stream_id dist) {
-		return "(" + w.at(dist, 0) + " < " + w.constant(W) + ")";
+		return "(" + w.at(dist, 0) + " < " + W(w) + ")";
 	};
 	prog.always(0, [=](instance_writer& w) {
 		return join(k, " && ", [&](unsigned j) {
@@ -333,9 +364,9 @@ program build(const point& p, unsigned n) {
 			const std::string distance = "(" + w.at(s[j - 1], 0) + " - "
 				+ w.at(e, 0) + ")";
 			const std::string answer = w.at(acc[j - 1], 0);
-			return "(" + distance + (below ? " < " : " <= ") + w.constant(W)
+			return "(" + distance + (below ? " < " : " <= ") + W(w)
 				+ " -> " + answer + " = " + w.constant(1) + ") && ("
-				+ distance + (below ? " >= " : " > ") + w.constant(W) + " -> "
+				+ distance + (below ? " >= " : " > ") + W(w) + " -> "
 				+ answer + " = " + w.constant(0) + ")";
 		});
 	}, part_of::controller);
@@ -345,10 +376,17 @@ program build(const point& p, unsigned n) {
 } // namespace
 
 std::vector<instance> family_c1(const grid& g) {
+	if (g.parametric)
+		return open_at_widths(g, "C1", "W", points(g), expected_open, build);
 	return at_widths(g, "C1", points(g), closed_form, build);
 }
 
 std::vector<validation> validate_c1(const grid& g) {
+	if (g.parametric) return validate_open(g, "W", points(g), expected_open,
+		[](point p, unsigned long long W) {
+			p.W = W;
+			return reference(p);
+		});
 	std::vector<validation> out;
 	for (const point& p : points(g))
 		out.push_back({ p.rd, p.knobs, p.T, closed_form(p), reference(p) });

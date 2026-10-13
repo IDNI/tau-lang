@@ -42,6 +42,10 @@
 // points at each f, unit weights only; S at q = most and most + 1; V at
 // most, most + 1, live and live + 1.
 //
+// Parametric: q free in S and V, over every value of bv[N], as q bounds no
+// sum; the closed form in `most` and `live`, which unit weights also take,
+// whereas their 2q could wrap.
+//
 // The reference model plays every A, B and Z over the k signer bits for one
 // block, as every block is the same game: R lets the decision see A and B
 // and not Z, S searches, V runs the contract.
@@ -66,10 +70,11 @@ struct point {
 	reading rd;
 	unsigned k, f;
 	std::vector<unsigned> w;   // signer j's weight at j
-	unsigned q;                // S and V
+	unsigned q;                // S and V, unused when open
 	unsigned T;
 	std::string knobs;
 	unsigned least;            // the least width
+	bool open = false;         // q is the parameter
 };
 
 unsigned sum_of(const std::vector<unsigned>& w) {
@@ -133,6 +138,14 @@ char closed_form(const point& p) {
 	return holds ? 'T' : 'F';
 }
 
+// The closed form over q, the parameter of bv[n].
+open_answer expected_open(const point& p, unsigned n) {
+	const param_term q = parameter_term("q", n);
+	const unsigned most = most_double(p.w, p.f);
+	if (p.rd == reading::S) return { low_bits(n), q <= most, {} };
+	return { low_bits(n), most < q && q <= live_weight(p.w, p.f), {} };
+}
+
 std::vector<point> points(const grid& g) {
 	const auto ks = g.values("k", { 3, 4 }, { 3, 4, 5, 6 });
 	const auto kinds = g.values("weights", { 0, 1 }, { 0, 1 });
@@ -183,6 +196,12 @@ std::vector<point> points(const grid& g) {
 				for (unsigned q : { most, most + 1, live, live + 1 })
 					if (!std::ranges::count(vq, q)) vq.push_back(q);
 				for (unsigned T : steps) {
+					if (g.parametric) {
+						for (reading rd : { reading::S, reading::V })
+							if (g.wants(rd)) out.push_back({ rd, k, f, w, 0,
+								T, base, least, true });
+						continue;
+					}
 					auto add = [&](reading rd, unsigned q) {
 						if (!g.wants(rd)) return;
 						out.push_back({ rd, k, f, w, q, T, rd == reading::R
@@ -252,6 +271,7 @@ program build(const point& p, unsigned n) {
 	const stream_id Z = prog.input("Z");
 	const stream_id ex = prog.output("ex");
 	const stream_id ey = prog.output("ey");
+	const stream_id quorum = p.open ? prog.free_parameter("q") : 0;
 	// Bit j of x, as 0 or 1.
 	auto bit = [=](instance_writer& w, const std::string& x, unsigned j) {
 		return "(" + (j == 0 ? x : "(" + x + " >> " + w.constant(j) + ")")
@@ -290,7 +310,8 @@ program build(const point& p, unsigned n) {
 	if (p.rd == reading::R) return prog;
 	prog.always(0, [=](instance_writer& w) {
 		auto decides = [&](stream_id s, stream_id e) {
-			const std::string x = weight(w, s), q = w.constant(p.q);
+			const std::string x = weight(w, s);
+			const std::string q = p.open ? w.at(quorum, 0) : w.constant(p.q);
 			return "(" + x + " >= " + q + " -> " + w.at(e, 0) + " = "
 				+ w.constant(1) + ") && (" + x + " < " + q + " -> "
 				+ w.at(e, 0) + " = " + w.constant(0) + ")";
@@ -308,10 +329,17 @@ program build(const point& p, unsigned n) {
 } // namespace
 
 std::vector<instance> family_m2(const grid& g) {
+	if (g.parametric)
+		return open_at_widths(g, "M2", "q", points(g), expected_open, build);
 	return at_widths(g, "M2", points(g), closed_form, build);
 }
 
 std::vector<validation> validate_m2(const grid& g) {
+	if (g.parametric) return validate_open(g, "q", points(g), expected_open,
+		[](point p, unsigned long long q) {
+			p.q = static_cast<unsigned>(q);
+			return reference(p);
+		});
 	std::vector<validation> out;
 	for (const point& p : points(g))
 		out.push_back({ p.rd, p.knobs, p.T, closed_form(p), reference(p) });

@@ -20,6 +20,10 @@
 // Cap = (L + 1) D, at the least S0 accepted and one less. V points: likewise
 // for K, and K' at K's least S0.
 //
+// Parametric: Cap free, from 0 to 2 (L + 1) D, with Q = D and
+// S0 = (L - 1) D, R also with Q = D - 1. No closed form: the condition is
+// the reference model's answer at each value, as runs of values.
+//
 // The reference model plays the stock and the last L orders: R by backward
 // induction over the demands 0..D, S by search with the demand D, V by
 // simulating the controller on every demand sequence.
@@ -45,11 +49,17 @@ enum class controller { order, late };   // K and K'
 struct point {
 	reading rd;
 	controller c;          // V only
-	unsigned L, Q, S0, Cap;
+	unsigned L, Q, S0, Cap;   // Cap unused when open
 	unsigned T;
 	std::string knobs;
 	unsigned least;        // the least width
+	bool open = false;     // Cap is the parameter
 };
+
+// The parametric Cap's last value at the lead time L.
+unsigned open_top(unsigned L) {
+	return 2 * (L + 1) * D;
+}
 
 // The stock, then the orders of the last L steps, oldest first; K' also
 // keeps the last demand.
@@ -181,6 +191,20 @@ char reference(const point& p) {
 	return holds ? 'T' : 'F';
 }
 
+// The reference model's answer at every Cap of the range, as a condition
+// over Cap, the parameter of bv[n].
+open_answer expected_open(const point& p, unsigned n) {
+	const unsigned top = open_top(p.L);
+	std::vector<char> holds(top + 1);
+	for (unsigned v = 0; v <= top; ++v) {
+		point at = p;
+		at.Cap = v;
+		holds[v] = reference(at) == 'T';
+	}
+	return { top, tabulated(parameter_term("Cap", n), holds),
+		std::vector<char>(top + 1, 1) };
+}
+
 std::vector<point> points(const grid& g) {
 	const auto Ls = g.values("L", { 1, 2 }, { 1, 2, 3 });
 	const auto steps = g.values("steps", { 1, 2, 3 }, { 1, 2, 3, 4, 5, 6 });
@@ -191,6 +215,23 @@ std::vector<point> points(const grid& g) {
 
 	std::vector<point> out;
 	for (unsigned L : Ls) for (unsigned T : steps) {
+		if (g.parametric) {
+			auto add = [&](reading rd, controller c, unsigned Q) {
+				if (!g.wants(rd)) return;
+				std::string knobs = "L=" + std::to_string(L) + ";Q="
+					+ std::to_string(Q) + ";S0=" + std::to_string((L - 1) * D);
+				if (rd == reading::V) knobs += c == controller::order
+					? ";ctl=K" : ";ctl=K'";
+				out.push_back({ rd, c, L, Q, (L - 1) * D, 0, T, knobs,
+					least_width(open_top(L) + Q + D), true });
+			};
+			add(reading::R, controller::order, D);
+			add(reading::R, controller::order, D - 1);
+			add(reading::S, controller::order, D);
+			add(reading::V, controller::order, D);
+			add(reading::V, controller::late, D);
+			continue;
+		}
 		auto make = [&](reading rd, controller c, unsigned Q, unsigned S0,
 			unsigned Cap)
 		{
@@ -233,6 +274,7 @@ program build(const point& p, unsigned n) {
 	const stream_id q = prog.output("q");
 	const stream_id a = prog.output("a");
 	const stream_id s = prog.output("s");
+	const stream_id room = p.open ? prog.free_parameter("Cap") : 0;
 	auto demand = [=](instance_writer& w, unsigned back) {
 		return "min(" + w.at(dm, back) + ", " + w.constant(D) + ")";
 	};
@@ -252,7 +294,7 @@ program build(const point& p, unsigned n) {
 		return demand(w, 0) + " <= " + w.at(s, 1) + " + " + w.at(a, 0); });
 	prog.always(0, [=](instance_writer& w) {
 		return w.at(q, 0) + " <= " + w.constant(Q) + " && " + w.at(s, 0)
-			+ " <= " + w.constant(Cap); });
+			+ " <= " + (p.open ? w.at(room, 0) : w.constant(Cap)); });
 	prog.always(0, [=](instance_writer& w) {
 		return w.at(dm, 0) + " = " + w.constant(D); }, part_of::scenario);
 	if (late) {
@@ -269,10 +311,17 @@ program build(const point& p, unsigned n) {
 } // namespace
 
 std::vector<instance> family_b2(const grid& g) {
+	if (g.parametric)
+		return open_at_widths(g, "B2", "Cap", points(g), expected_open, build);
 	return at_widths(g, "B2", points(g), reference, build);
 }
 
 std::vector<validation> validate_b2(const grid& g) {
+	if (g.parametric) return validate_open(g, "Cap", points(g),
+		expected_open, [](point p, unsigned long long Cap) {
+			p.Cap = static_cast<unsigned>(Cap);
+			return reference(p);
+		});
 	std::vector<validation> out;
 	for (const point& p : points(g)) {
 		const char shape = p.Cap >= p.L * D && p.Q >= D ? 'T' : 'F';
