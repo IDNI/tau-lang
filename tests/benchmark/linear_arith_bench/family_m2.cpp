@@ -46,9 +46,29 @@
 // sum; the closed form in `most` and `live`, which unit weights also take,
 // whereas their 2q could wrap.
 //
+// Variant `acc`: approvals accumulate over the blocks and execution is
+// final. The outputs accA and accB hold the approvals so far, the rules and
+// K read them for A and B, and ex and ey latch:
+//   accA[0] = A[0] && accB[0] = B[0]
+//   always accA[t] = accA[t-1] | A[t] && accB[t] = accB[t-1] | B[t]
+//   always ex[t-1] <= ex[t] && ey[t-1] <= ey[t]
+// The latch keeps an execution to the end of the run, so safety bans
+// executing both over the run. The answers are the base family's:
+//   R  liveness binds X at block t iff the signers outside accA[t] and those
+//      in both are at most f. The masks only grow, so these signers at one
+//      block and Y's at a later one still cover the k signers: one outside
+//      X's approved X alone, and later it is in both or outside accB. So X
+//      and Y bind over the run iff k <= 2f, at block 0 as in the base game;
+//      otherwise executing what bound so far keeps every rule and the latch.
+//   S  a double spend at some block is a pair of masks block 0 can show.
+//   V  K reads weights of masks that only grow, so it keeps the latch, and
+//      the masks of any block are a pair block 0 can show.
+//
 // The reference model plays every A, B and Z over the k signer bits for one
 // block, as every block is the same game: R lets the decision see A and B
-// and not Z, S searches, V runs the contract.
+// and not Z, S searches, V runs the contract. The variant's plays the
+// blocks 0..T over the accumulated masks, a block's approvals adding any
+// signers: R by backward induction, S by search, V running K.
 
 #include "common/program.h"
 #include "families.h"
@@ -75,6 +95,7 @@ struct point {
 	std::string knobs;
 	unsigned least;            // the least width
 	bool open = false;         // q is the parameter
+	bool acc = false;          // approvals accumulate, execution is final
 };
 
 unsigned sum_of(const std::vector<unsigned>& w) {
@@ -151,11 +172,14 @@ std::vector<point> points(const grid& g) {
 	const auto kinds = g.values("weights", { 0, 1 }, { 0, 1 });
 	const auto seeds = g.values("seed", { 1 }, { 1, 2 });
 	const auto steps = g.values("steps", { 1, 2 }, { 1, 2, 3 });
+	const auto accs = g.values("acc", { 0, 1 }, { 0, 1 });
 	if (std::ranges::count_if(ks, [](unsigned k) { return k < 1 || k > 64; }))
 		throw std::invalid_argument("family M2 needs 1 <= k <= 64");
 	if (std::ranges::count_if(kinds, [](unsigned x) { return x > 1; }))
 		throw std::invalid_argument(
 			"family M2's weights are 0 (unit) or 1 (random)");
+	if (std::ranges::count_if(accs, [](unsigned a) { return a > 1; }))
+		throw std::invalid_argument("family M2's acc is 0 or 1");
 	if (std::ranges::count(steps, 0u))
 		throw std::invalid_argument("family M2 needs T >= 1");
 
@@ -215,52 +239,183 @@ std::vector<point> points(const grid& g) {
 			}
 		}
 	}
+	// The accumulating variant has the base family's closed points, after
+	// them, so a base instance keeps its index.
+	const size_t base = out.size();
+	if (std::ranges::count(accs, 1u) && !g.parametric) {
+		out.reserve(2 * base);
+		for (size_t i = 0; i < base; ++i) {
+			point p = out[i];
+			p.acc = true;
+			p.knobs = "acc=1;" + p.knobs;
+			out.push_back(std::move(p));
+		}
+	}
+	if (!std::ranges::count(accs, 0u))
+		out.erase(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(base));
 	return out;
 }
 
-char reference(const point& p) {
-	const unsigned long long masks = 1ull << p.k;
-	const unsigned long long M = masks - 1;
-	std::vector<unsigned> weight(masks, 0);
-	for (unsigned long long x = 0; x < masks; ++x)
-		for (unsigned j = 0; j < p.k; ++j)
-			if ((x >> j) & 1) weight[x] += p.w[j];
-	auto consistent = [&](unsigned long long A, unsigned long long B,
-		unsigned long long Z)
+// The rules of one block over the k signer bits, by the pair of masks A and
+// B at A * 2^k + B; a decision d holds ex at bit 0 and ey at bit 1.
+class block_rules {
+public:
+	explicit block_rules(const point& p)
+		: masks(1ull << p.k), weight(masks, 0), safe_(masks * masks, 0),
+		  allowed_(masks * masks, 0)
 	{
-		return (A & B & ~Z & M) == 0
-			&& static_cast<unsigned>(std::popcount(Z)) <= p.f;
-	};
-	// The decisions keep the rules against A, B and the consistent Z.
-	auto keeps = [&](unsigned long long A, unsigned long long B,
-		unsigned long long Z, bool ex, bool ey)
-	{
-		return !(ex && ey) && ((~Z & ~A & M) != 0 || ex)
-			&& ((~Z & ~B & M) != 0 || ey);
-	};
-	bool holds = p.rd != reading::S;
-	for (unsigned long long A = 0; A < masks; ++A)
-		for (unsigned long long B = 0; B < masks; ++B) {
-			if (p.rd == reading::R) {
-				bool some = false;
-				for (unsigned d = 0; d < 4 && !some; ++d) {
-					bool every = true;
-					for (unsigned long long Z = 0; Z < masks && every; ++Z)
-						every = !consistent(A, B, Z)
-							|| keeps(A, B, Z, (d & 1) != 0, (d & 2) != 0);
-					some = every;
+		const unsigned long long M = masks - 1;
+		for (unsigned long long x = 0; x < masks; ++x)
+			for (unsigned j = 0; j < p.k; ++j)
+				if ((x >> j) & 1) weight[x] += p.w[j];
+		for (unsigned long long A = 0; A < masks; ++A)
+			for (unsigned long long B = 0; B < masks; ++B) {
+				unsigned keeps = 0xF;
+				for (unsigned long long Z = 0; Z < masks; ++Z) {
+					if ((A & B & ~Z & M) != 0
+						|| static_cast<unsigned>(std::popcount(Z)) > p.f)
+						continue;
+					allowed_[pair(A, B)] = 1;
+					for (unsigned d = 0; d < 4; ++d) {
+						const bool ex = (d & 1) != 0, ey = (d & 2) != 0;
+						if ((ex && ey) || ((~Z & ~A & M) == 0 && !ex)
+							|| ((~Z & ~B & M) == 0 && !ey))
+							keeps &= ~(1u << d);
+					}
 				}
-				if (!some) return 'F';
-				continue;
+				safe_[pair(A, B)] = static_cast<unsigned char>(keeps);
 			}
-			const bool ex = weight[A] >= p.q, ey = weight[B] >= p.q;
-			for (unsigned long long Z = 0; Z < masks; ++Z) {
-				if (!consistent(A, B, Z)) continue;
-				if (p.rd == reading::S && ex && ey) return 'T';
-				if (p.rd == reading::V && !keeps(A, B, Z, ex, ey)) return 'F';
+	}
+	const unsigned long long masks;
+	std::vector<unsigned> weight;   // by mask
+	size_t pair(unsigned long long A, unsigned long long B) const {
+		return static_cast<size_t>(A * masks + B);
+	}
+	/// d keeps safety and liveness under every Z the honesty rule allows.
+	bool safe(size_t ab, unsigned d) const { return (safe_[ab] >> d) & 1; }
+	/// Some Z the honesty rule allows: at most f signers, holding every
+	/// signer that approves both.
+	bool allowed(size_t ab) const { return allowed_[ab] != 0; }
+private:
+	std::vector<unsigned char> safe_;
+	std::vector<char> allowed_;
+};
+
+// The contract K's decision on the masks A and B.
+unsigned contract(const point& p, const block_rules& r, unsigned long long A,
+	unsigned long long B)
+{
+	return (r.weight[A] >= p.q ? 1u : 0u) | (r.weight[B] >= p.q ? 2u : 0u);
+}
+
+// Whether visit(x) holds for every x with a <= x <= M bitwise.
+template <typename Visit>
+bool every_superset(unsigned long long a, unsigned long long M, Visit visit) {
+	for (unsigned long long x = a;; x = (x + 1) | a) {
+		if (!visit(x)) return false;
+		if (x == M) return true;
+	}
+}
+
+// The accumulating variant: a state is the pair of masks accumulated up to
+// a block, and the next block's pair any pair of supersets.
+bool accumulated(const point& p, const block_rules& r) {
+	const unsigned long long masks = r.masks, M = masks - 1;
+	const size_t pairs = r.pair(M, M) + 1;
+	auto every_next = [&](unsigned long long A, unsigned long long B,
+		auto test)
+	{
+		return every_superset(A, M, [&](unsigned long long x) {
+			return every_superset(B, M, [&](unsigned long long y) {
+				return test(x, y); }); });
+	};
+	if (p.rd == reading::R) {
+		// good[ab * 4 + d]: having decided d on the pair ab at block t, the
+		// controller keeps every rule up to T. Nothing reads block T's.
+		std::vector<char> good(pairs * 4, 1), later(pairs * 4);
+		for (unsigned t = p.T; t-- > 0;) {
+			// later[ab * 4 + d]: some decision on ab latched from d is good.
+			for (size_t ab = 0; ab < pairs; ++ab)
+				for (unsigned d = 0; d < 4; ++d) {
+					bool some = false;
+					for (unsigned e = d; e < 4; ++e)
+						some |= (e & d) == d && good[ab * 4 + e];
+					later[ab * 4 + d] = some;
+				}
+			for (unsigned long long A = 0; A < masks; ++A)
+				for (unsigned long long B = 0; B < masks; ++B)
+					for (unsigned d = 0; d < 4; ++d)
+						good[r.pair(A, B) * 4 + d] = r.safe(r.pair(A, B), d)
+							&& every_next(A, B, [&](unsigned long long x,
+								unsigned long long y) {
+								return later[r.pair(x, y) * 4 + d] != 0; });
+		}
+		for (size_t ab = 0; ab < pairs; ++ab)
+			if (!good[ab * 4] && !good[ab * 4 + 1] && !good[ab * 4 + 2]
+				&& !good[ab * 4 + 3]) return false;
+		return true;
+	}
+	if (p.rd == reading::S) {
+		// on[ab * 2 + spent]: from the pair ab at block t, with a double
+		// spend before t or not, K runs on to T, the latch kept, with one.
+		std::vector<char> on(pairs * 2), before(pairs * 2);
+		for (size_t ab = 0; ab < pairs; ++ab) on[ab * 2 + 1] = 1;
+		for (unsigned t = p.T; t-- > 0;) {
+			for (unsigned long long A = 0; A < masks; ++A)
+				for (unsigned long long B = 0; B < masks; ++B) {
+					const unsigned d = contract(p, r, A, B);
+					const bool spends = d == 3 && r.allowed(r.pair(A, B));
+					for (unsigned spent = 0; spent < 2; ++spent)
+						before[r.pair(A, B) * 2 + spent] = !every_next(A, B,
+							[&](unsigned long long x, unsigned long long y) {
+								return (d & ~contract(p, r, x, y)) != 0
+									|| !on[r.pair(x, y) * 2
+										+ (spent || spends)]; });
+				}
+			std::swap(on, before);
+		}
+		for (size_t ab = 0; ab < pairs; ++ab) if (on[ab * 2]) return true;
+		return false;
+	}
+	// V: block 0 shows every pair.
+	std::vector<char> reached(pairs, 1), next(pairs);
+	for (unsigned t = 0; t < p.T; ++t) {
+		std::ranges::fill(next, 0);
+		for (unsigned long long A = 0; A < masks; ++A)
+			for (unsigned long long B = 0; B < masks; ++B) {
+				if (!reached[r.pair(A, B)]) continue;
+				const unsigned d = contract(p, r, A, B);
+				if (!r.safe(r.pair(A, B), d) || !every_next(A, B,
+					[&](unsigned long long x, unsigned long long y) {
+						next[r.pair(x, y)] = 1;
+						return (d & ~contract(p, r, x, y)) == 0; }))
+					return false;
+			}
+		std::swap(reached, next);
+	}
+	return true;
+}
+
+char reference(const point& p) {
+	const block_rules r(p);
+	if (p.acc) return accumulated(p, r) ? 'T' : 'F';
+	for (unsigned long long A = 0; A < r.masks; ++A)
+		for (unsigned long long B = 0; B < r.masks; ++B) {
+			const size_t ab = r.pair(A, B);
+			switch (p.rd) {
+			case reading::R:
+				if (!r.safe(ab, 0) && !r.safe(ab, 1) && !r.safe(ab, 2)
+					&& !r.safe(ab, 3)) return 'F';
+				break;
+			case reading::S:
+				if (contract(p, r, A, B) == 3 && r.allowed(ab)) return 'T';
+				break;
+			case reading::V:
+				if (!r.safe(ab, contract(p, r, A, B))) return 'F';
+				break;
 			}
 		}
-	return holds ? 'T' : 'F';
+	return p.rd == reading::S ? 'F' : 'T';
 }
 
 program build(const point& p, unsigned n) {
@@ -272,6 +427,10 @@ program build(const point& p, unsigned n) {
 	const stream_id ex = prog.output("ex");
 	const stream_id ey = prog.output("ey");
 	const stream_id quorum = p.open ? prog.free_parameter("q") : 0;
+	// The masks the rules and K read: the block's approvals, or those so far,
+	// in lower case: `A`, `E` or `G` before a letter reads as an operator.
+	const stream_id mask_a = p.acc ? prog.output("accA") : A;
+	const stream_id mask_b = p.acc ? prog.output("accB") : B;
 	// Bit j of x, as 0 or 1.
 	auto bit = [=](instance_writer& w, const std::string& x, unsigned j) {
 		return "(" + (j == 0 ? x : "(" + x + " >> " + w.constant(j) + ")")
@@ -289,8 +448,8 @@ program build(const point& p, unsigned n) {
 	// The block of step t - back - 1 against the Z of step t - back.
 	auto consistent = [=](instance_writer& w, unsigned back) {
 		const std::string z = w.at(Z, back);
-		return "(" + included("(" + w.at(A, back + 1) + " & "
-			+ w.at(B, back + 1) + ")", z, w) + " && (" + join(k, " + ",
+		return "(" + included("(" + w.at(mask_a, back + 1) + " & "
+			+ w.at(mask_b, back + 1) + ")", z, w) + " && (" + join(k, " + ",
 				[&](unsigned j) { return bit(w, z, j - 1); }) + " <= "
 			+ w.constant(p.f) + "))";
 	};
@@ -298,14 +457,32 @@ program build(const point& p, unsigned n) {
 		return "(" + w.at(ex, 0) + " <= " + w.constant(1) + ") && ("
 			+ w.at(ey, 0) + " <= " + w.constant(1) + ")";
 	});
+	if (p.acc) {
+		// In V an output the controller leaves undefined takes every value.
+		for (part_of where : { part_of::spec, part_of::controller }) {
+			prog.at_step(0, [=](instance_writer& w) {
+				return "(" + w.at(mask_a, 0) + " = " + w.at(A, 0) + ") && ("
+					+ w.at(mask_b, 0) + " = " + w.at(B, 0) + ")";
+			}, where);
+			prog.always(1, [=](instance_writer& w) {
+				return "(" + w.at(mask_a, 0) + " = (" + w.at(mask_a, 1)
+					+ " | " + w.at(A, 0) + ")) && (" + w.at(mask_b, 0)
+					+ " = (" + w.at(mask_b, 1) + " | " + w.at(B, 0) + "))";
+			}, where);
+		}
+		prog.always(1, [=](instance_writer& w) {
+			return "(" + w.at(ex, 1) + " <= " + w.at(ex, 0) + ") && ("
+				+ w.at(ey, 1) + " <= " + w.at(ey, 0) + ")";
+		});
+	}
 	if (p.rd != reading::S) prog.always(1, [=](instance_writer& w) {
 		const std::string honest = "(" + w.constant(low_bits(k)) + " & "
 			+ w.at(Z, 0) + "')";
 		return consistent(w, 0) + " -> (!(" + is_one(w, ex, 1) + " && "
-			+ is_one(w, ey, 1) + ") && (" + included(honest, w.at(A, 1), w)
-			+ " -> " + is_one(w, ex, 1) + ") && ("
-			+ included(honest, w.at(B, 1), w) + " -> " + is_one(w, ey, 1)
-			+ "))";
+			+ is_one(w, ey, 1) + ") && (" + included(honest,
+				w.at(mask_a, 1), w) + " -> " + is_one(w, ex, 1) + ") && ("
+			+ included(honest, w.at(mask_b, 1), w) + " -> "
+			+ is_one(w, ey, 1) + "))";
 	});
 	if (p.rd == reading::R) return prog;
 	prog.always(0, [=](instance_writer& w) {
@@ -316,7 +493,7 @@ program build(const point& p, unsigned n) {
 				+ w.constant(1) + ") && (" + x + " < " + q + " -> "
 				+ w.at(e, 0) + " = " + w.constant(0) + ")";
 		};
-		return decides(A, ex) + " && " + decides(B, ey);
+		return decides(mask_a, ex) + " && " + decides(mask_b, ey);
 	}, p.rd == reading::V ? part_of::controller : part_of::spec);
 	if (p.rd == reading::S) prog.at_step(T, [=](instance_writer& w) {
 		return join(T, " || ", [&](unsigned i) {

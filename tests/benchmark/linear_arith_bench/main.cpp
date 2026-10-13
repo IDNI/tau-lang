@@ -14,7 +14,9 @@
 // instances: the engine's answer, a formula over the parameter, is correct
 // when the solver finds it equivalent to the expected condition over the
 // parameter's range, and the solver checks the generated formula against
-// that condition the same way first. The exit code is 1 when some answer is
+// that condition the same way first. On the tiny tier the answer must also
+// be equivalent to the generated formula at every value of the parameter,
+// outside the range too (full_check). The exit code is 1 when some answer is
 // WRONG or GENERATOR?, or some closed form or condition disagrees, 2 on a bad
 // command line, 0 otherwise.
 
@@ -90,10 +92,13 @@ const std::vector<family_entry> families = {
 	{ "M2", "multisig quorum", "q",
 		{ { "k", "signers" }, { "f", "byzantine signers" },
 		  { "weights", "0 unit, 1 random from 1 to 3" },
-		  { "seed", "the weights' seed" } },
+		  { "seed", "the weights' seed" },
+		  { "acc", "1 for approvals that accumulate over the blocks, "
+			"execution final" } },
 		family_m2, validate_m2 },
 	{ "M4", "batch auction", nullptr,
-		{ { "k", "orders per side" }, { "Q", "the quantity clamp" } },
+		{ { "k", "orders per side" }, { "Q", "the quantity clamp" },
+		  { "carry", "1 for slots that keep an order while it is open" } },
 		family_m4, validate_m4 },
 };
 
@@ -226,18 +231,22 @@ struct row {
 	std::string oracle = "-";
 	std::string engine;
 	std::string check = "-";   // the solver on a parametric answer
+	std::string full = "-";    // the same against the formula, every value
 	std::string outcome;
 	double ms = 0;         // the engine's, or the solver's under --check-only
 	std::string binders;
 	std::string residual;  // a parametric instance's answer
 };
 
-// `all p (range -> (a <-> condition))` over the instance's parameter p, the
-// question whether the formula `a`, open in p, is the expected condition.
-std::string equivalence(const instance& in, const std::string& a) {
-	std::string body = "(" + a + ") <-> (" + in.condition + ")";
-	if (!in.range.empty()) body = in.range + " -> (" + body + ")";
-	return "all " + in.parameter + " (" + body + ").";
+// `all p (range -> (a <-> b))`, the question whether the formulas a and b,
+// open in the parameter p, agree over the range, or at every value of p for
+// an empty range.
+std::string equivalence(const std::string& p, const std::string& range,
+	const std::string& a, const std::string& b)
+{
+	std::string body = "(" + a + ") <-> (" + b + ")";
+	if (!range.empty()) body = range + " -> (" + body + ")";
+	return "all " + p + " (" + body + ").";
 }
 
 // The solver on `question` under the check timeout.
@@ -251,9 +260,12 @@ row judge(const instance& in, const options& opt) {
 	const bool open = !in.parameter.empty();
 	// A parametric formula's solver word is T when it is the condition.
 	const char expected = open ? 'T' : in.expected;
+	// A parametric formula without its closing `.`, to quantify over.
+	const std::string phi = open
+		? in.formula.substr(0, in.formula.size() - 1) : "";
 	if (opt.check_only || opt.g.level == tier::tiny) {
-		const child_run oracle = ask_solver(open ? equivalence(in,
-			in.formula.substr(0, in.formula.size() - 1)) : in.formula, opt);
+		const child_run oracle = ask_solver(open ? equivalence(in.parameter,
+			in.range, phi, in.condition) : in.formula, opt);
 		r.oracle = word(oracle);
 		r.ms = oracle.how == child_run::end::answered
 			? oracle.answer.ms : oracle.ms;
@@ -276,8 +288,12 @@ row judge(const instance& in, const options& opt) {
 	// in doubt.
 	if (!open || !answered || r.outcome == "GENERATOR?") return r;
 	r.residual = engine.answer.text;
-	r.check = word(ask_solver(equivalence(in, r.residual), opt));
-	r.outcome = r.check == "T" ? "correct" : r.check == "F" ? "WRONG"
+	r.check = word(ask_solver(equivalence(in.parameter, in.range,
+		r.residual, in.condition), opt));
+	if (opt.g.level == tier::tiny) r.full = word(ask_solver(
+		equivalence(in.parameter, "", r.residual, phi), opt));
+	r.outcome = r.check == "F" || r.full == "F" ? "WRONG"
+		: r.check == "T" && (r.full == "T" || r.full == "-") ? "correct"
 		: "unchecked";
 	return r;
 }
@@ -353,7 +369,7 @@ int main(int argc, char** argv) {
 	if (opt.validate) return validate(opt) ? 0 : 1;
 	std::cout << std::fixed << std::setprecision(1) << (opt.g.parametric
 		? "index,family,reading,knobs,width,steps,parameter,range,expected,"
-		  "oracle,engine,check,outcome,ms,binders_left\n"
+		  "oracle,engine,check,full_check,outcome,ms,binders_left\n"
 		: "index,family,reading,knobs,width,steps,expected,oracle,engine,"
 		  "outcome,ms,binders_left\n");
 	bool wrong = false;
@@ -377,7 +393,8 @@ int main(int argc, char** argv) {
 				<< in.knobs << ',' << in.width << ',' << in.steps << ',';
 			if (opt.g.parametric) std::cout << in.parameter << ",0.."
 				<< in.top << ',' << csv_safe(in.condition) << ','
-				<< r.oracle << ',' << r.engine << ',' << r.check;
+				<< r.oracle << ',' << r.engine << ',' << r.check << ','
+				<< r.full;
 			else std::cout << in.expected << ',' << r.oracle << ','
 				<< r.engine;
 			std::cout << ',' << r.outcome << ',' << r.ms << ',' << r.binders

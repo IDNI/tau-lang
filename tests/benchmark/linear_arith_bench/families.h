@@ -133,13 +133,15 @@ std::vector<instance> family_m1(const grid& g);
 std::vector<validation> validate_m1(const grid& g);
 
 /// Family M2, multisig quorum; knobs `k` (signers), `f` (byzantine
-/// signers), `weights` (0 unit, 1 random) and `seed`; parameter `q`, the
-/// quorum.
+/// signers), `weights` (0 unit, 1 random), `seed` and `acc` (1 for
+/// approvals that accumulate over the blocks, execution final); parameter
+/// `q`, the quorum.
 std::vector<instance> family_m2(const grid& g);
 std::vector<validation> validate_m2(const grid& g);
 
-/// Family M4, batch auction; knobs `k` (orders per side) and `Q` (the
-/// quantity clamp).
+/// Family M4, batch auction; knobs `k` (orders per side), `Q` (the
+/// quantity clamp) and `carry` (1 for slots that keep an order while it is
+/// open).
 std::vector<instance> family_m4(const grid& g);
 std::vector<validation> validate_m4(const grid& g);
 
