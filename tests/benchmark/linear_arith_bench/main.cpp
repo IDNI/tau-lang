@@ -123,7 +123,7 @@ R"(usage: linear_arith_bench [options]
                          CSV column, within each family
   --check-only           ask the solver for every instance, not the engine
   --print-formula        print each formula as a `#` line before its row,
-                         and a parametric instance's answer after it
+                         and the engine's answer after it
   --parametric           the parametric instances of A1 (hi), A2 (W),
                          A3 (D), B1 (C), B2 (Cap), C1 (W), M1 (L) and
                          M2 (q): one constant left free
@@ -235,7 +235,7 @@ struct row {
 	std::string outcome;
 	double ms = 0;         // the engine's, or the solver's under --check-only
 	std::string binders;
-	std::string residual;  // a parametric instance's answer
+	std::string residual;  // the engine's answer as text
 };
 
 // `all p (range -> (a <-> b))`, the question whether the formulas a and b,
@@ -277,17 +277,20 @@ row judge(const instance& in, const options& opt) {
 			: "GENERATOR?";
 		return r;
 	}
-	const child_run engine = run_in_child(opt.lim,
-		[&] { return engine_verdict(in.formula, open); });
+	const child_run engine = run_in_child(opt.lim, [&] {
+		return engine_verdict(in.formula, open || opt.print_formula);
+	});
 	const bool answered = engine.how == child_run::end::answered;
 	r.engine = word(engine);
 	r.ms = answered ? engine.answer.ms : engine.ms;
-	if (answered) r.binders = std::to_string(engine.answer.binders);
+	if (answered) {
+		r.binders = std::to_string(engine.answer.binders);
+		r.residual = engine.answer.text;
+	}
 	r.outcome = outcome(r.oracle, engine, expected);
 	// A parametric answer is judged by the solver, unless the generator is
 	// in doubt.
 	if (!open || !answered || r.outcome == "GENERATOR?") return r;
-	r.residual = engine.answer.text;
 	r.check = word(ask_solver(equivalence(in.parameter, in.range,
 		r.residual, in.condition), opt));
 	if (opt.g.level == tier::tiny) r.full = word(ask_solver(
@@ -400,9 +403,11 @@ int main(int argc, char** argv) {
 			std::cout << ',' << r.outcome << ',' << r.ms << ',' << r.binders
 				<< std::endl;
 			if (!r.residual.empty()
-				&& (opt.print_formula || r.outcome == "WRONG"))
-				std::cout << "# answer " << i << ": " << r.residual << '\n'
-					<< "# expected " << i << ": " << in.condition << '\n';
+				&& (opt.print_formula || r.outcome == "WRONG")) {
+				std::cout << "# answer " << i << ": " << r.residual << '\n';
+				if (!in.parameter.empty()) std::cout << "# expected " << i
+					<< ": " << in.condition << '\n';
+			}
 			++tally[in.reading][r.outcome];
 			++count[in.reading];
 			total_ms[in.reading] += r.ms;

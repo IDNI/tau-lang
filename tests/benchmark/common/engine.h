@@ -14,8 +14,7 @@
 namespace bench {
 
 /// `anti_prenexing::anti_prenex`: `T`, `F`, or `open` with the binders left;
-/// with `residual`, the result as text too, for a formula open in some
-/// variable.
+/// with `residual`, the result as text too.
 verdict engine_verdict(const std::string& formula, bool residual = false);
 
 /// `bv_formula_sat_status` on the closed formula: `T` (sat), `F` (unsat),
