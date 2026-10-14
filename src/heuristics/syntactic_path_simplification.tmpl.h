@@ -596,12 +596,38 @@ private:
 			push_key(key, value);
 			fr.pushed.emplace(key, value);
 			fr.literal_positions.insert(l);
+			if (push_asymmetry(key, value)) {
+				pop_keys_to(fr.undo_mark);
+				return finish(m, L::constant(!conj, n));
+			}
 		}
 		for (tref s : inner)
 			if (tau::get(s).is(L::top)) fr.spine.insert(s);
 		frames.push_back(std::move(fr));
 		m.kind = join_top;
 		return markers.push_back(m), n;
+	}
+
+	/// A strict `a < b` key holding true makes `b < a`, `a = b` and `b = a`
+	/// false: every strict order is asymmetric and irreflexive. `true` when
+	/// a key in force says otherwise, which decides the join.
+	bool push_asymmetry(tref key, bool value) {
+		if constexpr (!is_wff) return false;
+		if (!value || !is_child<node>(key, tau::bf_lt)) return false;
+		const tau& lt = tau::get(key)[0];
+		const tref a = lt.first(), b = lt.second();
+		for (const tref k : { tau::build_bf_lt(b, a),
+			tau::build_bf_eq(a, b), tau::build_bf_eq(b, a) })
+		{
+			// The hooks may decide a key; a constant is no key.
+			if (L::is_true(k) || L::is_false(k)) continue;
+			if (const entry* e = find_active(k)) {
+				if (e->value) return true;
+				continue;
+			}
+			push_key(k, false);
+		}
+		return false;
 	}
 
 	/// A compound member `l` and its complement as keys, `l` holding its

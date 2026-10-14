@@ -916,3 +916,98 @@ TEST_SUITE("syntactic_path_simplification_stage5") {
 		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
 	}
 }
+
+// ── the asymmetry of `<` ─────────────────────────────────────────────────────
+
+TEST_SUITE("syntactic_path_simplification_asymmetry") {
+
+	// `a < b` true makes `b < a`, `a = b` and `b = a` false, whichever entry
+	// runs the sweep.
+	tref swept(const char* src, bool negations_kept) {
+		tref fm = get_nso_rr(src).value().main->get();
+		return negations_kept
+			? syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm)
+			: syntactic_path_simplification<node_t>(fm);
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("a < b && b < a collapses to F") {
+		for (bool kept : { false, true }) {
+			CAPTURE(kept);
+			CHECK(tau::get(swept("x:bv[4] < y:bv[4] && y:bv[4] < x:bv[4].",
+				kept)).equals_F());
+		}
+	}
+
+	TEST_CASE("a < b && a = b collapses to F, in either orientation") {
+		for (const char* src : {
+			"x:bv[4] < y:bv[4] && x:bv[4] = y:bv[4].",
+			"x:bv[4] < y:bv[4] && y:bv[4] = x:bv[4].",
+			"x:bv[4] < { 3 }:bv[4] && x:bv[4] = { 3 }:bv[4]." })
+		for (bool kept : { false, true }) {
+			CAPTURE(src);
+			CAPTURE(kept);
+			CHECK(tau::get(swept(src, kept)).equals_F());
+		}
+	}
+
+	TEST_CASE("!(a < b) || !(b < a) collapses to T") {
+		CHECK(tau::get(swept("!(x:bv[4] < y:bv[4]) || !(y:bv[4] < x:bv[4]).",
+			false)).equals_T());
+	}
+
+	TEST_CASE("the other spellings meet under the same keys") {
+		for (const char* src : {
+			"x:bv[4] > y:bv[4] && x:bv[4] < y:bv[4].",
+			"!(x:bv[4] <= y:bv[4]) && x:bv[4] < y:bv[4].",
+			"x:bv[4] > y:bv[4] && x:bv[4] = y:bv[4]." })
+		{
+			CAPTURE(src);
+			CHECK(tau::get(swept(src, false)).equals_F());
+		}
+		CHECK(tau::get(swept("x:bv[4] >= y:bv[4] || y:bv[4] >= x:bv[4].",
+			false)).equals_T());
+	}
+
+	TEST_CASE("an equation under a strict key is dropped from a sibling") {
+		tref res = swept("x:bv[4] < y:bv[4] && (x:bv[4] = y:bv[4] "
+			"|| z:bv[4] = { 1 }:bv[4]).", false);
+		tref expected = get_nso_rr("x:bv[4] < y:bv[4] "
+			"&& z:bv[4] = { 1 }:bv[4].").value().main->get();
+		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
+	}
+
+	TEST_CASE("two false strict atoms do not give the equation") {
+		// The converse needs a total order and is not drawn: the sweep
+		// leaves both conjunctions as they are.
+		for (const char* src : {
+			"!(x:bv[4] < y:bv[4]) && !(y:bv[4] < x:bv[4]).",
+			"!(x:bv[4] < y:bv[4]) && !(y:bv[4] < x:bv[4]) "
+				"&& !(x:bv[4] = y:bv[4])." })
+		{
+			CAPTURE(src);
+			tref fm = get_nso_rr(src).value().main->get();
+			tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+			CHECK(!tau::get(res).equals_F());
+			CHECK(matches_tree_mod_and_or(res, fm));
+		}
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	// Against a set constant the order is not total: the asymmetry still
+	// holds, and nothing more is drawn.
+	TEST_CASE("a non-total order gets the asymmetry and nothing more") {
+		for (bool kept : { false, true }) {
+			CAPTURE(kept);
+			CHECK(tau::get(swept("x:qlt < {[0,1]}:qlt "
+				"&& {[0,1]}:qlt < x:qlt.", kept)).equals_F());
+		}
+		tref fm = get_nso_rr("!(x:qlt < {[0,1]}:qlt) "
+			"&& !({[0,1]}:qlt < x:qlt).").value().main->get();
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		CHECK(!tau::get(res).equals_F());
+		CHECK(matches_tree_mod_and_or(res, fm));
+	}
+#endif // TAU_PACK_HAS_BA_QLT
+}
