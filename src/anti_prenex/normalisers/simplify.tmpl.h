@@ -88,9 +88,9 @@ tref pin_term(tref atom, const block& X, regime rg) {
 /// ONE MATCH, two recipes by regime. On backed terms it is `COF`'s
 /// (cofactors.h): restricts, the record holding the witness and the
 /// strictness. In the plain regime the cofactors are taken by SUBSTITUTION
-/// and tested by `pin_from_cofactors`, the record MEMOISED in
-/// `plain_cof_memo` (§1) under `(f, y)`. The table is a cache, absent in
-/// Debug builds, so nothing here depends on a hit.
+/// outside arithmetic and casts and tested by `pin_from_cofactors`, the
+/// record MEMOISED in `plain_cof_memo` (§1) under `(f, y)`. The table is a
+/// cache, absent in Debug builds, so nothing here depends on a hit.
 template <NodeType node>
 std::optional<pin<node>> pin_of_var(tref f, tref y, regime rg) {
 	using tau = tree<node>;
@@ -99,11 +99,17 @@ std::optional<pin<node>> pin_of_var(tref f, tref y, regime rg) {
 	else e = memoised<node, table::plain_cof_memo>({ f, y }, [&] {
 		const size_t type = find_ba_type<node>(f);
 		const tref key = tau::get(tau::bf, y);
-		const tref f0 = simplify_term<node>(tau::get(f).substitute(key,
-			_0<node>(type), resimplify_argument<node>()));
-		const tref f1 = simplify_term<node>(tau::get(f).substitute(key,
-			_1<node>(type), resimplify_argument<node>()));
-		return pin_from_cofactors<node>(f0, f1, y);
+		// Never below an arithmetic operator or a cast, where no
+		// expansion holds (§7): an occurrence there stays and makes the
+		// record unusable.
+		auto outside_arithmetic = [](tref n) {
+			return !is_non_boolean_term<node>(n); };
+		auto at = [&](tref bit) {
+			return simplify_term<node>(tau::get(f).substitute(key, bit,
+				resimplify_argument<node>(), outside_arithmetic));
+		};
+		return pin_from_cofactors<node>(at(_0<node>(type)),
+			at(_1<node>(type)), y);
 	});
 	if (!e.pin) return {};
 	return pin<node>{ y, e.witness, e.strict };

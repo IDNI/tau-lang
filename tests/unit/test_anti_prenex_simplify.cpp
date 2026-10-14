@@ -166,6 +166,32 @@ TEST_CASE("S3: what does not pin") {
 		ap::block{ fvar("a") }).has_value());
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S3b: a variable inside a cast pins nothing") {
+	// The cast's operand is of another type, a leaf no cofactor enters
+	// (§1 leaf hazard): `(bv[2]) c = d` says nothing of `c`'s third bit.
+	auto typed = [](const char* src) {
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		return rr.value().main->get();
+	};
+	// The two variables differ in type: `c` is the bv[3] one.
+	auto var = [](tref atom, size_t width) {
+		for (tref v : get_free_vars<node_t>(atom))
+			if (tau::get(v).get_ba_type() == bv_type_id<node_t>(width))
+				return v;
+		FAIL("no such variable");
+		return tref{};
+	};
+	const tref atom = typed("(bv[2]) c:bv[3] = d:bv[2].");
+	CHECK(!ap::find_pin_for<node_t>(atom, var(atom, 3)).has_value());
+	// The other side's variable is at a Boolean position and pins.
+	const auto p = ap::find_pin_for<node_t>(atom, var(atom, 2));
+	REQUIRE(p.has_value());
+	CHECK(p->strict);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 TEST_CASE("S4: the match takes a strict pin and refuses a weak one") {
 	tref y = bvar("y"), a = bvar("a"), b = bvar("b"), g = bvar("g");
 	// `(y + a·b) ∪ g = 0` pins `y` weakly (residual `g`), and nothing
