@@ -456,6 +456,150 @@ TEST_CASE("B19: a comparison reads its pair's chain once a subtraction built "
 	CHECK(!ap::call_failed());
 }
 
+// --- binder runs over junctions --------------------------------------------------
+
+namespace {
+
+/// Every binder run of the canonical @p q as the sweep reads it, against the
+/// same run read naively: its body's BDD quantified in one pass. A nested
+/// run reads the same in both, so each check covers its own run's rule.
+void check_runs(tref q) {
+	using sweeper = ap::blast_detail::sweeper<node_t>;
+	using tbdd = tau_term_bdd<node_t>;
+	subtree_unordered_map<node_t, size_t> rank;
+	auto enumerate = [&rank](tref m) {
+		if (is_logical_or_functional_quant<node_t>(m))
+			rank.try_emplace(tau::trim(m), rank.size());
+		return true;
+	};
+	pre_order<node_t>(q).visit_unique(enumerate);
+	bdd_init<Bool, ap::sweep_options>();
+	for (tref n : tau::get(q).select_all(is_child_quantifier<node_t>)) {
+		const auto kind = ap::binder_kind<node_t>(n);
+		ap::block run;
+		tref body = n;
+		while (is_child_quantifier<node_t>(body)
+			&& ap::binder_kind<node_t>(body) == kind)
+		{
+			run.push_back(ap::binder_var<node_t>(body));
+			body = ap::binder_body<node_t>(body);
+		}
+		sweeper fast(rank), naive(rank);
+		const ap::blast_detail::sweep_bdd expected = naive.formula(body)
+			->quantify(naive.bits_of(run), kind == tbdd::all);
+		CHECK(fast.formula(n) == expected);
+	}
+	CHECK(!ap::call_failed());
+}
+
+} // namespace
+
+TEST_CASE("J1: ∃ over ⋀ takes the relational product, with two components, "
+	"a member holding no bit of the run and a bit no member holds") {
+	// y and z share no member, the last member holds x alone, and no member
+	// holds y's high bit. The query fails at x = 3.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"all x ex y, z (y:bv[2] & { 1 }:bv[2] = x:bv[2] & { 1 }:bv[2] "
+		"&& z:bv[2] | x:bv[2] = { 3 }:bv[2] "
+		"&& !(x:bv[2] = { 3 }:bv[2]))."));
+	check_runs(k);
+	CHECK(decide(k) == false);
+	CHECK(ap::ask<node_t>(k) == ap::answer::unsat);
+}
+
+TEST_CASE("J2: ∀ over ⋁ is the complement of the product over the "
+	"complements") {
+	// x = 0 meets the first disjunct for every y.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x all y, z (y:bv[2] & x:bv[2] = { 0 }:bv[2] "
+		"|| !(z:bv[2] = x:bv[2]) || x:bv[2] = { 3 }:bv[2])."));
+	check_runs(k);
+	CHECK(decide(k) == true);
+	CHECK(ap::ask<node_t>(k) == ap::answer::sat);
+}
+
+TEST_CASE("J3: ∀ over ⋀ and ∃ over ⋁ quantify each member alone") {
+	// x = 0: y·0 = 0 for every y, and y = 0 is some y.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x ((all y (y:bv[2] & x:bv[2] = { 0 }:bv[2] "
+		"&& (y:bv[2] ^ x:bv[2]) ^ x:bv[2] = y:bv[2])) "
+		"&& ex y, z (y:bv[2] = x:bv[2] "
+		"|| z:bv[2] & x:bv[2] = { 3 }:bv[2]))."));
+	check_runs(k);
+	CHECK(decide(k) == true);
+	CHECK(ap::ask<node_t>(k) == ap::answer::sat);
+}
+
+TEST_CASE("J4: the outermost run of a closed query over a junction reads "
+	"its query and the dual") {
+	// Per row the query's and the dual's truth. ∃ over ⋀ and ∀ over ⋁ are
+	// the relational product's, the other kind the members' own; the
+	// members of the third and fifth rows are their junction's unit.
+	struct row { const char* q; bool truth, dual; };
+	const row rows[] = {
+		{ "ex x, y (x:bv[2] & y:bv[2] = { 1 }:bv[2] "
+			"&& y:bv[2] = { 3 }:bv[2]).", true, false },
+		{ "ex x, y (x:bv[2] & y:bv[2] = { 1 }:bv[2] "
+			"&& x:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]).", false, false },
+		{ "all x, y (x:bv[2] & { 0 }:bv[2] = { 0 }:bv[2] "
+			"&& (x:bv[2] ^ y:bv[2]) ^ y:bv[2] = x:bv[2]).", true, true },
+		{ "all x, y (y:bv[2] & { 0 }:bv[2] = { 0 }:bv[2] "
+			"&& x:bv[2] = { 1 }:bv[2]).", false, true },
+		{ "ex x, y (x:bv[2] & { 1 }:bv[2] = { 2 }:bv[2] "
+			"|| !(y:bv[2] ^ y:bv[2] = { 0 }:bv[2])).", false, false },
+		{ "ex x, y (x:bv[2] = { 1 }:bv[2] "
+			"|| x:bv[2] & y:bv[2] = { 3 }:bv[2]).", true, false },
+		{ "all x, y (x:bv[2] = y:bv[2] "
+			"|| !(x:bv[2] = y:bv[2])).", true, true },
+		{ "all x, y (x:bv[2] = { 1 }:bv[2] "
+			"|| y:bv[2] = { 2 }:bv[2]).", false, true } };
+	for (const row& r : rows) {
+		INFO(std::string(r.q));
+		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
+		auto c = ctx_of(k);
+		const auto s = ap::blast_detail::sweep<node_t>(k, c);
+		REQUIRE(s.has_value());
+		REQUIRE(s->dual);
+		CHECK(s->truth == r.truth);
+		CHECK(s->dual_truth == r.dual);
+		// The dual read as a query of its own.
+		auto cd = ctx_of(s->dual);
+		const auto d = ap::blast_detail::sweep<node_t>(s->dual, cd);
+		REQUIRE(d.has_value());
+		CHECK(d->truth == r.dual);
+		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
+			: ap::answer::unsat));
+		CHECK(ap::ask<node_t>(s->dual) == (r.dual ? ap::answer::sat
+			: ap::answer::unsat));
+		check_runs(k);
+	}
+}
+
+TEST_CASE("J5: a closed run's product races its whole conjunction and the "
+	"schedule, each cut attempt leaving the next an exact universe") {
+	using sweeper = ap::blast_detail::sweeper<node_t>;
+	using engine = ap::blast_detail::engine;
+	using handle = ap::blast_detail::handle;
+	bdd_init<Bool, ap::sweep_options>();
+	auto var = [](uint_t v) {
+		return handle::get(engine::add(v, engine::T, engine::F));
+	};
+	// `x_i ↔ y_i` with every x above every y: the whole conjunction takes
+	// 2^13 nodes, past the first budget, while each pair is a component of
+	// its own. Variables no other case reaches.
+	const uint_t base = 3001, n = 12;
+	std::vector<ap::blast_detail::sweep_bdd> bs;
+	std::vector<uint_t> bits;
+	for (uint_t i = 0; i < n; ++i) {
+		bs.push_back(~(var(base + i) ^ var(base + n + i)));
+		bits.push_back(base + i), bits.push_back(base + n + i);
+	}
+	CHECK(sweeper::relational_product(bs, bits, true) == handle::one());
+	bs.push_back(var(base) & ~var(base + n));
+	CHECK(sweeper::relational_product(bs, bits, true) == handle::zero());
+	CHECK(!engine::node_cap_reached);
+}
+
 // --- the time limit (§3) -----------------------------------------------------------
 
 TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {

@@ -15,9 +15,9 @@
  * atom take their operands' whole slice vectors through
  * `LINEAR_ARITHMETIC_TO_BA` (linear_arithmetic.h). It is compositional, so
  * the blast and the sweep are ONE walk: each formula node yields one BDD,
- * each term node one BDD per slice, and a binder abstracts its bits on its
- * body's BDD as the walk returns. The quantified Boolean formula itself is
- * never built, and `BIT_BLAST` has no function of its own.
+ * each term node one BDD per slice, and a binder run abstracts its bits as
+ * the walk returns, over a junction member by member. The quantified Boolean
+ * formula itself is never built, and `BIT_BLAST` has no function of its own.
  *
  * THE UNIVERSE is the sweep's own, `bdd<Bool, sweep_options>`, never the
  * library's default one. It is process-wide and append-only: its nodes are

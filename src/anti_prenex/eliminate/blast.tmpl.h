@@ -24,6 +24,20 @@
  * answers at once, the walk stops at its next node, and the sweep returns
  * nothing. A FAIL stops the walk the same way.
  *
+ * A BINDER RUN, neighbouring binders of one kind, is quantified in one
+ * pass. Over a junction the quantifier meets the members: `∀` over `⋀` and
+ * `∃` over `⋁` distribute, each member quantified alone; `∃X ⋀ mᵢ`, and
+ * `∀X ⋁ mᵢ` as `¬∃X ⋀ ¬mᵢ`, take THE RELATIONAL PRODUCT. Its members split
+ * into components that share no bit of `X`; within one, they are conjoined
+ * one at a time by the engine's `and_exists`, each bit quantified as soon
+ * as no member left holds it. The next member is the one that leaves the
+ * fewest bits of `X` open in the product, then the one that quantifies
+ * the most, then the first: the product's size follows its open bits. A
+ * closed query's outermost run reads only the product's nonzero, which the
+ * whole conjunction gives as well: the two race under a doubling node
+ * budget. A product is kept for the process by its members and bits, as
+ * the universe is.
+ *
  * MEMOS local to the call, formula node → BDD and, per type read, term node
  * → its slices and operand pair → the borrows of their difference and their
  * comparison, so a shared subformula is read once: a node's BDD is a
@@ -38,7 +52,10 @@
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 
 #include <algorithm>
+#include <map>
+#include <numeric>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -180,9 +197,203 @@ struct sweeper {
 			arith.less(term(s, r), term(t, r))).first->second;
 	}
 
+	/// The bits of @p vars, variable by variable; a variable of a type the
+	/// sweep does not read is FAIL.
+	std::vector<uint_t> bits_of(const block& vars) {
+		std::vector<uint_t> bits;
+		for (tref v : vars) {
+			const size_t width = width_of(tau::get(v).get_ba_type());
+			if (width == 0) return fail<node>(), std::vector<uint_t>{};
+			for (size_t i = 0; i < width; ++i) bits.push_back(id(v, i));
+		}
+		return bits;
+	}
+
+	/// The BDDs of the members of the junction @p n.
+	std::vector<sweep_bdd> member_bdds(tref n) {
+		std::vector<sweep_bdd> bs;
+		for (tref m : members<node>(n)) bs.push_back(formula(m));
+		return bs;
+	}
+
+	static sweep_bdd conjunction(const std::vector<sweep_bdd>& bs);
+	static sweep_bdd disjunction(const std::vector<sweep_bdd>& bs);
+	static sweep_bdd relational_product(std::vector<sweep_bdd> bs,
+		std::vector<uint_t> bits, bool closed);
+	static sweep_bdd scheduled_product(const std::vector<sweep_bdd>& bs,
+		const std::vector<uint_t>& bits);
+	sweep_bdd quantified(tref body, std::vector<uint_t> bits,
+		bool universal);
 	sweep_bdd formula(tref n);
 	const slices& term(tref n, reading& r);
 };
+
+/// `⋀ bs`: n-ary past `pairwise_and_max` members, else folded pairwise.
+template <NodeType node>
+sweep_bdd sweeper<node>::conjunction(const std::vector<sweep_bdd>& bs) {
+	// A pairwise fold over a long chain can build intermediate
+	// conjunctions far larger than the result, which the n-ary
+	// conjunction never builds.
+	if (bs.size() > pairwise_and_max) return handle::and_many(bs);
+	sweep_bdd r;
+	for (const sweep_bdd& b : bs) r = !r ? b : r & b;
+	return r ? r : handle::one();
+}
+
+template <NodeType node>
+sweep_bdd sweeper<node>::disjunction(const std::vector<sweep_bdd>& bs) {
+	sweep_bdd r;
+	for (const sweep_bdd& b : bs) r = !r ? b : r | b;
+	return r ? r : handle::zero();
+}
+
+/// The first node budget of a closed relational product's race.
+inline constexpr size_t product_budget_min = size_t(1) << 12;
+
+/// The relational products of the process, by their members and bits: the
+/// universe is process-wide, and sweeps of one shape repeat their products.
+inline std::map<std::pair<std::vector<sweep_bdd>, std::vector<uint_t>>,
+	sweep_bdd> relational_products;
+/// The sorted support of every member a product has scheduled.
+inline std::unordered_map<sweep_bdd, std::vector<uint_t>> member_supports;
+
+/// `∃bits ⋀ bs`, read from `relational_products`, scheduled, or, when
+/// @p closed, every member's support within `bits`, raced.
+template <NodeType node>
+sweep_bdd sweeper<node>::relational_product(std::vector<sweep_bdd> bs,
+	std::vector<uint_t> bits, bool closed)
+{
+	std::ranges::sort(bits);
+	// The schedule breaks ties by the members' order, so the key takes a
+	// sorted copy.
+	std::vector<sweep_bdd> sorted = bs;
+	std::ranges::sort(sorted);
+	auto key = std::pair{ std::move(sorted), bits };
+	if (const auto it = relational_products.find(key);
+		it != relational_products.end()) return it->second;
+	sweep_bdd r;
+	if (!closed) r = scheduled_product(bs, bits);
+	// A tightly constrained conjunction is small whole and large in
+	// projections, a loose one the other way round.
+	else for (size_t budget = product_budget_min, attempt = 0;; ++attempt) {
+		const bool whole = attempt % 2 == 0;
+		const size_t cap = engine::node_cap;
+		engine::node_cap = std::min(cap, engine::V.size() + budget);
+		r = !whole ? scheduled_product(bs, bits)
+			: conjunction(bs)->is_zero() ? handle::zero() : handle::one();
+		engine::node_cap = cap;
+		// Past the sweep's own budget the flag stays up; a cut attempt
+		// leaves exact memos, so the next one resumes where it stopped.
+		if (!engine::node_cap_reached || engine::V.size() >= cap) break;
+		engine::node_cap_reached = false;
+		if (!whole) budget *= 2;
+	}
+	if (!stopped()) relational_products.emplace(std::move(key), r);
+	return r;
+}
+
+/// `∃bits ⋀ bs` by the file comment's schedule, `bits` sorted.
+template <NodeType node>
+sweep_bdd sweeper<node>::scheduled_product(const std::vector<sweep_bdd>& bs,
+	const std::vector<uint_t>& bits)
+{
+	// Two members need no schedule: one product quantifies every bit.
+	if (bs.size() == 2) return bs[0]->and_exists(bs[1], bits);
+	// Per member, the positions in the sorted `bits` of the bits it holds.
+	std::vector<std::vector<size_t>> held(bs.size());
+	for (size_t m = 0; m < bs.size(); ++m) {
+		const auto [it, fresh] = member_supports.try_emplace(bs[m]);
+		if (fresh) for (const int_t v : bs[m]->get_vars())
+			it->second.push_back(static_cast<uint_t>(v));
+		auto b = bits.begin();
+		for (const uint_t v : it->second) {
+			b = std::lower_bound(b, bits.end(), v);
+			if (b == bits.end()) break;
+			if (*b == v) held[m].push_back(
+				static_cast<size_t>(b - bits.begin()));
+		}
+	}
+	// The components, by union-find over the members holding each bit.
+	std::vector<size_t> root(bs.size());
+	std::iota(root.begin(), root.end(), size_t{ 0 });
+	auto find = [&root](size_t m) {
+		while (root[m] != m) m = root[m] = root[root[m]];
+		return m;
+	};
+	std::vector<size_t> holder(bits.size(), bs.size());
+	for (size_t m = 0; m < bs.size(); ++m)
+		for (const size_t b : held[m])
+			if (holder[b] == bs.size()) holder[b] = m;
+			else root[find(m)] = find(holder[b]);
+	// A member holding no bit of `bits` stands beside the products.
+	std::vector<sweep_bdd> parts;
+	std::vector<std::vector<size_t>> comps;
+	std::vector<size_t> comp_of(bs.size(), bs.size());
+	for (size_t m = 0; m < bs.size(); ++m) {
+		if (held[m].empty()) {
+			parts.push_back(bs[m]);
+			continue;
+		}
+		size_t& c = comp_of[find(m)];
+		if (c == bs.size()) c = comps.size(), comps.emplace_back();
+		comps[c].push_back(m);
+	}
+	// Per bit, the members not yet conjoined that hold it; open: a bit the
+	// product holds and some member left holds too.
+	std::vector<size_t> pending(bits.size(), 0);
+	std::vector<bool> open(bits.size(), false);
+	for (std::vector<size_t>& left : comps) {
+		for (const size_t m : left) for (const size_t b : held[m]) ++pending[b];
+		sweep_bdd acc = handle::one();
+		while (!left.empty()) {
+			size_t next = 0;
+			std::pair<int, int> best{ 0, 0 };
+			for (size_t i = 0; i < left.size(); ++i) {
+				int grows = 0, retires = 0;
+				for (const size_t b : held[left[i]])
+					if (pending[b] == 1) ++retires, grows -= open[b];
+					else grows += !open[b];
+				const std::pair<int, int> key{ grows, -retires };
+				if (i == 0 || key < best) best = key, next = i;
+			}
+			const size_t m = left[next];
+			left.erase(left.begin() + static_cast<std::ptrdiff_t>(next));
+			std::vector<uint_t> retired;
+			for (const size_t b : held[m]) {
+				if (--pending[b] == 0) retired.push_back(bits[b]);
+				open[b] = pending[b] > 0;
+			}
+			// A step that quantifies nothing is a plain ∧, whose memo
+			// serves every shifted copy of the pair.
+			acc = retired.empty() ? acc & bs[m]
+				: acc->and_exists(bs[m], std::move(retired));
+			if (stopped() || acc->is_zero()) return acc;
+		}
+		parts.push_back(acc);
+	}
+	return conjunction(parts);
+}
+
+/// The run over @p bits, `∀` when @p universal, around @p body: over a
+/// junction as the file comment says, elsewhere one pass over the body.
+template <NodeType node>
+sweep_bdd sweeper<node>::quantified(tref body, std::vector<uint_t> bits,
+	bool universal)
+{
+	const bool conj = is_child<node>(body, tau::wff_and);
+	if (!conj && !is_child<node>(body, tau::wff_or))
+		return formula(body)->quantify(std::move(bits), universal);
+	std::vector<sweep_bdd> bs = member_bdds(body);
+	if (stopped()) return handle::hfalse;
+	if (conj == universal) {
+		// A member's quantify skips the bits it does not hold.
+		for (sweep_bdd& b : bs) b = b->quantify(bits, universal);
+		return conj ? conjunction(bs) : disjunction(bs);
+	}
+	if (conj) return relational_product(bs, bits, false);
+	for (sweep_bdd& b : bs) b = ~b;
+	return ~relational_product(bs, bits, false);
+}
 
 template <NodeType node>
 sweep_bdd sweeper<node>::formula(tref n) {
@@ -193,29 +404,22 @@ sweep_bdd sweeper<node>::formula(tref n) {
 	if (t.equals_T()) r = handle::one();
 	else if (t.equals_F()) r = handle::zero();
 	else if (t.child_is(tau::wff_neg)) r = ~formula(t[0].first());
-	else if (t.child_is(tau::wff_and)) {
-		// A pairwise fold over a long chain can build intermediate
-		// conjunctions far larger than the result, which the n-ary
-		// conjunction never builds.
-		const trefs ms = members<node>(n);
-		std::vector<sweep_bdd> bs;
-		bs.reserve(ms.size());
-		for (tref m : ms) bs.push_back(formula(m));
-		if (bs.size() > pairwise_and_max) r = handle::and_many(bs);
-		else for (const sweep_bdd& b : bs) r = !r ? b : r & b;
-	} else if (t.child_is(tau::wff_or)) {
-		for (tref m : t[0].children()) {
-			const sweep_bdd b = formula(m);
-			r = !r ? b : r | b;
+	else if (t.child_is(tau::wff_and)) r = conjunction(member_bdds(n));
+	else if (t.child_is(tau::wff_or)) r = disjunction(member_bdds(n));
+	else if (is_child_quantifier<node>(n)) {
+		const auto kind = binder_kind<node>(n);
+		block run;
+		tref body = n;
+		while (is_child_quantifier<node>(body)
+			&& binder_kind<node>(body) == kind)
+		{
+			run.push_back(binder_var<node>(body));
+			body = binder_body<node>(body);
 		}
-	} else if (is_child_quantifier<node>(n)) {
-		const tref v = binder_var<node>(n);
-		const size_t width = width_of(tau::get(v).get_ba_type());
-		if (width == 0) return fail_formula();
-		std::vector<uint_t> bits(width);
-		for (size_t i = 0; i < width; ++i) bits[i] = id(v, i);
-		r = formula(binder_body<node>(n))->quantify(std::move(bits),
-			binder_kind<node>(n) == tau_term_bdd<node>::all);
+		std::vector<uint_t> bits = bits_of(run);
+		if (stopped()) return handle::hfalse;
+		r = quantified(body, std::move(bits),
+			kind == tau_term_bdd<node>::all);
 	} else if (t.child_is(tau::bf_eq)) {
 		// The general form `⋀ᵢ (⟦l⟧ᵢ ↔ ⟦r⟧ᵢ)` at the atom's value type:
 		// a swallowed unit's body is not in zero form (§7).
@@ -379,33 +583,54 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	if (widest * rank.size() >= size_t(1) << sweep_options.shiftW)
 		return std::nullopt;
 	sweeper<node> s(rank);
-	// `k` is closed, so its outermost run of one binder kind needs no
-	// abstraction: under ∀ it holds iff the run's body is 1, under ∃
-	// unless the body is 0. The same body decides the dual.
 	using tbdd = tau_term_bdd<node>;
 	auto is_all = [](tref q) { return binder_kind<node>(q) == tbdd::all; };
 	const bool universal = is_child_quantifier<node>(k) && is_all(k);
 	block run;
 	tref body = k;
 	while (is_child_quantifier<node>(body) && is_all(body) == universal) {
-		if (s.width_of(tau::get(binder_var<node>(body)).get_ba_type())
-			== 0)
-		{
-			fail<node>();
-			return std::nullopt;
-		}
 		run.push_back(tau::trim_right_sibling(binder_var<node>(body)));
 		body = tau::trim_right_sibling(binder_body<node>(body));
 	}
+	const std::vector<uint_t> bits = s.bits_of(run);
+	if (call_failed()) return std::nullopt;
 	const node_cap_scope cap(engine::V.size() + c.qbf_node_max);
-	const sweep_bdd r = s.formula(body);
-	// A table that filled meanwhile leaves the result unread too.
-	if (s.stopped() || bdd_node_table_exhausted) return std::nullopt;
-	const bool one = r->is_one(), nonzero = !r->is_zero();
-	if (run.empty()) return swept{ one, nullptr, one };
-	return swept{ universal ? one : nonzero,
+	// `k` is closed, so its outermost run needs no abstraction of its own:
+	// under ∀ it holds iff the body is 1, under ∃ unless the body is 0, and
+	// the other kind's reading is the dual's verdict.
+	bool all_reading = false, ex_reading = false;
+	const bool conj = is_child<node>(body, tau::wff_and);
+	if (run.empty() || (!conj && !is_child<node>(body, tau::wff_or))) {
+		const sweep_bdd r = s.formula(body);
+		// A table that filled meanwhile leaves the result unread too.
+		if (s.stopped() || bdd_node_table_exhausted) return std::nullopt;
+		all_reading = r->is_one();
+		ex_reading = !r->is_zero();
+	} else {
+		// Over a junction, ∀ over ⋀ and ∃ over ⋁ read the members alone,
+		// and the other kind the relational product, which a junction of
+		// its units (1 for ⋀, 0 for ⋁) decides without one.
+		std::vector<sweep_bdd> bs = s.member_bdds(body);
+		if (s.stopped() || bdd_node_table_exhausted) return std::nullopt;
+		const bool units = std::ranges::all_of(bs,
+			[conj](const sweep_bdd& b) {
+				return conj ? b->is_one() : b->is_zero(); });
+		bool product = conj;
+		if (!units) {
+			if (!conj) for (sweep_bdd& b : bs) b = ~b;
+			const sweep_bdd r = s.relational_product(bs, bits, true);
+			if (s.stopped() || bdd_node_table_exhausted)
+				return std::nullopt;
+			product = conj != r->is_zero();
+		}
+		const bool members_alone = conj == units;
+		all_reading = conj ? members_alone : product;
+		ex_reading = conj ? product : members_alone;
+	}
+	if (run.empty()) return swept{ all_reading, nullptr, all_reading };
+	return swept{ universal ? all_reading : ex_reading,
 		rewrap<node>(body, run, universal ? tbdd::ex : tbdd::all),
-		universal ? nonzero : one };
+		universal ? ex_reading : all_reading };
 }
 
 /// Does the routed query @p k hold LINEAR content (§1)? Every arithmetic
