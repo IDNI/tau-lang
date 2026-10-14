@@ -63,7 +63,10 @@ R"(usage: bv_no_arith_bench [options]
   --widths LIST          bv widths n
   --steps LIST           horizons T; a formula covers the steps 0..T
   --knob NAME=LIST       a family knob, e.g. --knob k=1,2 (repeatable)
-  --timeout SECONDS      wall-clock limit per child (default 60)
+  --timeout SECONDS      wall-clock limit per child, counted from the end of
+                         its formula's parse (default 60)
+  --parse-timeout SECONDS
+                         wall-clock limit on that parse (default 120)
   --mem MB               memory per child beyond its parsed input (default 4096)
   --check-max-width N    the solver checks the expected answer up to this
                          width (default 4)
@@ -82,7 +85,7 @@ const usage<family_entry> help{ "bv_no_arith_bench", options_text,
 struct options {
 	std::vector<const family_entry*> selected;
 	grid g;
-	limits lim{ 60, 4096 };
+	limits lim{ 60, 4096, 120 };
 	unsigned check_max_width = 4;
 	double check_timeout_s = 5;
 	bool print_formula = false;
@@ -111,6 +114,8 @@ options parse_options(int argc, char** argv) {
 			opt.g.given[kv.substr(0, eq)] = to_list(kv.substr(eq + 1), flag);
 		}
 		else if (flag == "--timeout") opt.lim.timeout_s = to_seconds(value(), flag);
+		else if (flag == "--parse-timeout")
+			opt.lim.parse_timeout_s = to_seconds(value(), flag);
 		else if (flag == "--mem") opt.lim.mem_mb = to_unsigned(value(), flag);
 		else if (flag == "--check-max-width")
 			opt.check_max_width = to_unsigned(value(), flag);
@@ -139,19 +144,22 @@ struct row {
 	std::string result;
 	std::string status;
 	double ms;
+	double parse_ms;
 	std::string binders;
 };
 
 row judge(const instance& in, const options& opt) {
 	row r;
 	if (in.width <= opt.check_max_width)
-		r.oracle = word(run_in_child({ opt.check_timeout_s, opt.lim.mem_mb },
+		r.oracle = word(run_in_child({ opt.check_timeout_s, opt.lim.mem_mb,
+			opt.lim.parse_timeout_s },
 			[&] { return oracle_verdict(in.formula); }));
 	const child_run engine = run_in_child(opt.lim,
 		[&] { return engine_verdict(in.formula); });
 	const bool answered = engine.how == child_run::end::answered;
 	r.result = word(engine);
 	r.ms = answered ? engine.answer.ms : engine.ms;
+	r.parse_ms = engine.parse_ms;
 	if (answered) r.binders = std::to_string(engine.answer.binders);
 	r.status = outcome(r.oracle, engine, in.expected);
 	return r;
@@ -165,7 +173,7 @@ int main(int argc, char** argv) {
 	catch (const std::invalid_argument& e) { help.fail(e.what()); }
 	std::cout << std::fixed << std::setprecision(1)
 		<< "family,variant,params,width,steps,expected,oracle,result,"
-		   "status,ms,binders_left\n";
+		   "status,ms,binders_left,parse_ms\n";
 	bool wrong = false;
 	for (const family_entry* f : opt.selected) {
 		std::vector<instance> instances;
@@ -183,7 +191,7 @@ int main(int argc, char** argv) {
 				<< ',' << in.width << ',' << in.steps << ','
 				<< in.expected << ',' << r.oracle << ',' << r.result
 				<< ',' << r.status << ',' << r.ms << ',' << r.binders
-				<< std::endl;
+				<< ',' << r.parse_ms << std::endl;
 			++tally[r.status];
 			total_ms += r.ms;
 			wrong |= r.status == "WRONG";

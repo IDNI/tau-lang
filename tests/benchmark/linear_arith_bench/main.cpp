@@ -113,7 +113,10 @@ R"(usage: linear_arith_bench [options]
                          depends on the width)
   --steps LIST           horizons T; a formula covers the steps 0..T
   --knob NAME=LIST       a family knob, e.g. --knob k=1,2 (repeatable)
-  --timeout SECONDS      wall-clock limit per instance (default 60)
+  --timeout SECONDS      wall-clock limit per instance, counted from the
+                         end of its formula's parse (default 60)
+  --parse-timeout SECONDS
+                         wall-clock limit on that parse (default 120)
   --mem-mb MB            memory per instance beyond its parsed input
                          (default 12288)
   --check-timeout SECONDS
@@ -149,7 +152,7 @@ const char* name(reading r) {
 struct options {
 	std::vector<const family_entry*> selected;
 	grid g;
-	limits lim{ 60, 12288 };
+	limits lim{ 60, 12288, 120 };
 	double check_timeout_s = 10;
 	std::vector<unsigned> picked;
 	bool check_only = false;
@@ -197,6 +200,8 @@ options parse_options(int argc, char** argv) {
 			opt.g.given[kv.substr(0, eq)] = to_list(kv.substr(eq + 1), flag);
 		}
 		else if (flag == "--timeout") opt.lim.timeout_s = to_seconds(value(), flag);
+		else if (flag == "--parse-timeout")
+			opt.lim.parse_timeout_s = to_seconds(value(), flag);
 		else if (flag == "--mem-mb") opt.lim.mem_mb = to_unsigned(value(), flag);
 		else if (flag == "--check-timeout")
 			opt.check_timeout_s = to_seconds(value(), flag);
@@ -234,6 +239,7 @@ struct row {
 	std::string full = "-";    // the same against the formula, every value
 	std::string outcome;
 	double ms = 0;         // the engine's, or the solver's under --check-only
+	double parse_ms = 0;   // the same child's parse
 	std::string binders;
 	std::string residual;  // the engine's answer as text
 };
@@ -251,8 +257,8 @@ std::string equivalence(const std::string& p, const std::string& range,
 
 // The solver on `question` under the check timeout.
 child_run ask_solver(const std::string& question, const options& opt) {
-	return run_in_child({ opt.check_timeout_s, opt.lim.mem_mb },
-		[&] { return oracle_verdict(question); });
+	return run_in_child({ opt.check_timeout_s, opt.lim.mem_mb,
+		opt.lim.parse_timeout_s }, [&] { return oracle_verdict(question); });
 }
 
 row judge(const instance& in, const options& opt) {
@@ -269,6 +275,7 @@ row judge(const instance& in, const options& opt) {
 		r.oracle = word(oracle);
 		r.ms = oracle.how == child_run::end::answered
 			? oracle.answer.ms : oracle.ms;
+		r.parse_ms = oracle.parse_ms;
 	}
 	if (opt.check_only) {
 		r.engine = "-";
@@ -283,6 +290,7 @@ row judge(const instance& in, const options& opt) {
 	const bool answered = engine.how == child_run::end::answered;
 	r.engine = word(engine);
 	r.ms = answered ? engine.answer.ms : engine.ms;
+	r.parse_ms = engine.parse_ms;
 	if (answered) {
 		r.binders = std::to_string(engine.answer.binders);
 		r.residual = engine.answer.text;
@@ -372,9 +380,9 @@ int main(int argc, char** argv) {
 	if (opt.validate) return validate(opt) ? 0 : 1;
 	std::cout << std::fixed << std::setprecision(1) << (opt.g.parametric
 		? "index,family,reading,knobs,width,steps,parameter,range,expected,"
-		  "oracle,engine,check,full_check,outcome,ms,binders_left\n"
+		  "oracle,engine,check,full_check,outcome,ms,binders_left,parse_ms\n"
 		: "index,family,reading,knobs,width,steps,expected,oracle,engine,"
-		  "outcome,ms,binders_left\n");
+		  "outcome,ms,binders_left,parse_ms\n");
 	bool wrong = false;
 	for (const family_entry* f : opt.selected) {
 		std::vector<instance> instances;
@@ -401,7 +409,7 @@ int main(int argc, char** argv) {
 			else std::cout << in.expected << ',' << r.oracle << ','
 				<< r.engine;
 			std::cout << ',' << r.outcome << ',' << r.ms << ',' << r.binders
-				<< std::endl;
+				<< ',' << r.parse_ms << std::endl;
 			if (!r.residual.empty()
 				&& (opt.print_formula || r.outcome == "WRONG")) {
 				std::cout << "# answer " << i << ": " << r.residual << '\n';

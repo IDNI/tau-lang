@@ -1,8 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The forked child runner; see runner.h. The pipe carries one line: `A value
-// binders ms` for an answer, followed by its text, `M` for an exhausted heap,
-// `E reason` for an exception.
+// The forked child runner; see runner.h. The pipe carries `P` once the parse
+// is done, then one line: `A value binders ms` for an answer, followed by its
+// text, `M` for an exhausted heap, `E reason` for an exception.
 
 #include "runner.h"
 
@@ -31,7 +31,7 @@ using steady = std::chrono::steady_clock;
 // The child's end of the pipe; the new handler takes no argument.
 int answer_fd = -1;
 
-// The child's `mem_mb` in bytes, for cap_memory.
+// The child's `mem_mb` in bytes, for parse_done.
 rlim_t mem_cap = 0;
 
 void write_all(int fd, const std::string& s) {
@@ -75,13 +75,14 @@ void out_of_memory() {
 	_exit(0);
 }
 
-child_run error(const std::string& reason, double ms) {
-	return { child_run::end::error, {}, reason, ms };
+child_run error(const std::string& reason, double ms, double parse_ms) {
+	return { child_run::end::error, {}, reason, ms, parse_ms };
 }
 
 } // namespace
 
-void cap_memory() {
+void parse_done() {
+	write_all(answer_fd, "P\n");
 	// The first field of statm is the address space in pages, which is what
 	// RLIMIT_AS counts.
 	std::ifstream statm("/proc/self/statm");
@@ -103,7 +104,7 @@ child_run run_in_child(const limits& lim,
 {
 	int fds[2];
 	if (pipe(fds) != 0)
-		return error(std::string("pipe: ") + std::strerror(errno), 0);
+		return error(std::string("pipe: ") + std::strerror(errno), 0, 0);
 	std::cout.flush();
 	std::cerr.flush();
 	std::fflush(nullptr);
@@ -112,7 +113,7 @@ child_run run_in_child(const limits& lim,
 	if (pid < 0) {
 		close(fds[0]);
 		close(fds[1]);
-		return error(std::string("fork: ") + std::strerror(errno), 0);
+		return error(std::string("fork: ") + std::strerror(errno), 0, 0);
 	}
 	if (pid == 0) {
 		close(fds[0]);
@@ -127,9 +128,15 @@ child_run run_in_child(const limits& lim,
 	std::string buf;
 	std::string failure;
 	bool timed_out = false;
+	// Until the child reports its parse done, the parse's own limit runs
+	// from the spawn; then `timeout_s` from that report.
+	bool parsed = false;
+	steady::time_point clock = start;
+	double parse_ms = 0;
 	char chunk[256];
 	for (;;) {
-		const double left = lim.timeout_s * 1000 - ms_since(start);
+		const double limit_s = parsed ? lim.timeout_s : lim.parse_timeout_s;
+		const double left = limit_s * 1000 - ms_since(clock);
 		if (left <= 0) { timed_out = true; break; }
 		pollfd pfd{ fds[0], POLLIN, 0 };
 		const int ready = poll(&pfd, 1,
@@ -137,7 +144,16 @@ child_run run_in_child(const limits& lim,
 		if (ready == 0) continue;
 		if (ready > 0) {
 			const ssize_t n = read(fds[0], chunk, sizeof chunk);
-			if (n > 0) { buf.append(chunk, static_cast<size_t>(n)); continue; }
+			if (n > 0) {
+				buf.append(chunk, static_cast<size_t>(n));
+				if (!parsed && buf.starts_with("P\n")) {
+					parsed = true;
+					parse_ms = ms_since(start);
+					clock = steady::now();
+					buf.erase(0, 2);
+				}
+				continue;
+			}
 			if (n == 0) break;
 		}
 		if (errno == EINTR) continue;
@@ -148,10 +164,12 @@ child_run run_in_child(const limits& lim,
 	if (timed_out || !failure.empty()) kill(pid, SIGKILL);
 	int status = 0;
 	while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-	const double ms = ms_since(start);
+	const double ms = parsed ? ms_since(clock) : 0;
+	if (!parsed) parse_ms = ms_since(start);
 
-	if (timed_out) return { child_run::end::timeout, {}, {}, ms };
-	if (!failure.empty()) return error("pipe read: " + failure, ms);
+	if (timed_out) return { parsed ? child_run::end::timeout
+		: child_run::end::parse_timeout, {}, {}, ms, parse_ms };
+	if (!failure.empty()) return error("pipe read: " + failure, ms, parse_ms);
 	if (const size_t eol = buf.find('\n');
 		buf.starts_with("A ") && eol != std::string::npos)
 	{
@@ -159,20 +177,22 @@ child_run run_in_child(const limits& lim,
 		verdict v;
 		if (is >> v.value >> v.binders >> v.ms) {
 			v.text = buf.substr(eol + 1);
-			return { child_run::end::answered, std::move(v), {}, ms };
+			return { child_run::end::answered, std::move(v), {}, ms,
+				parse_ms };
 		}
 	}
-	if (buf == "M\n") return { child_run::end::out_of_memory, {}, {}, ms };
+	if (buf == "M\n")
+		return { child_run::end::out_of_memory, {}, {}, ms, parse_ms };
 	if (buf.starts_with("E ")) {
 		std::string reason = buf.substr(2);
 		if (reason.ends_with('\n')) reason.pop_back();
-		return error(reason, ms);
+		return error(reason, ms, parse_ms);
 	}
 	if (WIFSIGNALED(status))
 		return error(std::string("signal ") + std::to_string(WTERMSIG(status))
-			+ " (" + strsignal(WTERMSIG(status)) + ")", ms);
+			+ " (" + strsignal(WTERMSIG(status)) + ")", ms, parse_ms);
 	return error("no answer, exit status "
-		+ std::to_string(WEXITSTATUS(status)), ms);
+		+ std::to_string(WEXITSTATUS(status)), ms, parse_ms);
 }
 
 } // namespace bench

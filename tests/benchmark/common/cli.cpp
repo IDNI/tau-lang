@@ -50,6 +50,7 @@ std::string word(const child_run& r) {
 	switch (r.how) {
 	case child_run::end::answered:      return r.answer.value;
 	case child_run::end::timeout:       return "timeout";
+	case child_run::end::parse_timeout: return "parse-timeout";
 	case child_run::end::out_of_memory: return "out-of-memory";
 	case child_run::end::error:         break;
 	}
@@ -67,6 +68,7 @@ std::string outcome(const std::string& oracle, const child_run& engine,
 	switch (engine.how) {
 	case child_run::end::answered:      return "undecided";
 	case child_run::end::timeout:       return "timeout";
+	case child_run::end::parse_timeout: return "parse-timeout";
 	case child_run::end::out_of_memory: return "out-of-memory";
 	case child_run::end::error:         break;
 	}

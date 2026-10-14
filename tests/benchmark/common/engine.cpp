@@ -39,7 +39,7 @@ tref parse(const std::string& text) {
 	// frees it for the question to reuse under the cap.
 	(void)tau::get(std::string("T"));
 	malloc_trim(0);
-	cap_memory();
+	parse_done();
 	return spec.value().main->get();
 }
 

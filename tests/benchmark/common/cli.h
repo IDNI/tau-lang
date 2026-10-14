@@ -107,7 +107,7 @@ std::string outcome(const std::string& oracle, const child_run& engine,
 
 /// Every value outcome() returns, in the order of a summary line.
 inline const char* const outcomes[] = { "correct", "WRONG", "undecided",
-	"timeout", "out-of-memory", "GENERATOR?", "error" };
+	"timeout", "parse-timeout", "out-of-memory", "GENERATOR?", "error" };
 
 } // namespace bench
 
