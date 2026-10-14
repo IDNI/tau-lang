@@ -185,7 +185,9 @@ tref push_over_conjunction(tref psi, const block& X, ctx<node>& c) {
 	// the re-entry is over a strictly smaller block.
 	for (tref x : X)
 		if (const std::optional<tref> r = try_witness<node>(x, psi, c))
-			return push_block<node>(*r, without<node>(X, { x }), c);
+			return push_block<node>(
+				decide_closed_units<node>(*r, psi, c),
+				without<node>(X, { x }), c);
 
 	// 5. THE CASE WITNESS, LAZY EMISSION: 2d's race over §3's rewrite
 	// `∃x.(D ∧ R) = ⋁ᵢ (dᵢ ∧ R)[x ← tᵢ]` without materialising the
@@ -214,7 +216,9 @@ tref push_over_conjunction(tref psi, const block& X, ctx<node>& c) {
 			const tref b = simplify<node>(subst_var<node>(
 				simplified_and_join<node>({ d, cw->rest }),
 				x, t, regime::backed), regime::backed, c.P);
-			if (acc.insert(push_block<node>(b, rest_of_X, c)))
+			if (acc.insert(push_block<node>(
+				decide_closed_units<node>(b, psi, c),
+				rest_of_X, c)))
 				break;
 		}
 		return acc.result();

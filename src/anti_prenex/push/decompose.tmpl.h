@@ -324,20 +324,22 @@ tref decompose_arms(tref a, tref C_T, tref C_F, const block& X, ctx<node>& c,
 	const tref guarded = simplified_and_join<node>({ a, C_T });
 	const tref guarded_neg = simplified_and_join<node>({
 		na != nullptr ? na : complement_of<node>(a), C_F });
-	std::array<std::pair<tref, block>, 2> arms{{
-		x == nullptr ? std::pair<tref, block>{ guarded, X }
-			: std::pair<tref, block>{
-				subst_var<node>(guarded, x, w, regime::backed),
-				without<node>(X, { x }) },
-		{ guarded_neg, X } }};
+	// Each arm with the formula it was rewritten from.
+	struct arm { tref phi; block Y; tref before; };
+	std::array<arm, 2> arms{{
+		x == nullptr ? arm{ guarded, X, guarded }
+			: arm{ subst_var<node>(guarded, x, w, regime::backed),
+				without<node>(X, { x }), guarded },
+		{ guarded_neg, X, guarded_neg } }};
 	// Smaller first, the T-arm on a tie: `∃`'s `T` short-circuit leaves the
 	// other arm unpushed.
-	if (formula_size<node>(arms[1].first)
-		< formula_size<node>(arms[0].first)) std::swap(arms[0], arms[1]);
+	if (formula_size<node>(arms[1].phi)
+		< formula_size<node>(arms[0].phi)) std::swap(arms[0], arms[1]);
 
 	join_builder<node, false> acc;
-	for (const auto& [phi, Y] : arms) {
-		tref r = simplify<node>(phi, regime::backed, c.P);
+	for (const auto& [phi, Y, before] : arms) {
+		tref r = decide_closed_units<node>(
+			simplify<node>(phi, regime::backed, c.P), before, c);
 		// An arm folded to a constant is no case, and is inserted as it
 		// stands.
 		if (!tau::get(r).equals_T() && !tau::get(r).equals_F()) {

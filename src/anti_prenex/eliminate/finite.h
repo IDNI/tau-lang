@@ -95,6 +95,17 @@ template <NodeType node>
 tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	ctx<node>& c);
 
+/**
+ * @brief The router on a CLOSED binder unit of a finite type: `T` or `F`
+ * when an engine decides it, else @p unit itself.
+ *
+ * The unit is read as step 1 reads one swallowed into a query: an opaque
+ * unit stays, a pure or LINEAR body is one `DECIDE_FINITE` query, and any
+ * other body one `ASK`.
+ */
+template <NodeType node>
+tref decide_closed_finite_unit(tref unit, ctx<node>& c);
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #include "finite.tmpl.h"

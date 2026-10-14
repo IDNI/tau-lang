@@ -97,6 +97,20 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+/// THE BITVECTOR ORACLE: `a` and `b` agree on every assignment of their free
+/// variables, asked of the solver as the unsatisfiability of their
+/// exclusive-or.
+bool bv_equivalent(tref a, tref b) {
+	const tref A = finished(a), B = finished(b);
+	const tref differ = tau::build_wff_or(
+		tau::build_wff_and(A, tau::build_wff_neg(B)),
+		tau::build_wff_and(tau::build_wff_neg(A), B));
+	return bv_formula_sat_status<node_t>(differ).value_or(std::nullopt)
+		== bv_sat_status::unsat;
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 /// `case_max` for the scope of one case, restored on the way out. A `ctx`
 /// copies the knob at setup, so a fixture made under the guard carries it.
 struct case_max_guard {
@@ -440,6 +454,27 @@ TEST_CASE("W1: a pin at spine level substitutes its variable away") {
 	check_resolved(got, f);
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("W2: a unit the witness step closes is decided") {
+	// W1's shape over bv[3], with a unit holding `x`: the pin `x = 1`
+	// closes it, and `z = 1` lies between 1 and 1, so the unit is `T` and
+	// the block is resolved.
+	fixture f = make("ex x ex y (x:bv[3] = { 1 }:bv[3] "
+		"&& (x:bv[3] & y:bv[3] = { 0 }:bv[3] "
+		"|| y:bv[3] & w:bv[3] = { 0 }:bv[3]) "
+		"&& !(y:bv[3] & b:bv[3] = { 0 }:bv[3]) "
+		"&& ex z (z:bv[3] <= { 1 }:bv[3] && x:bv[3] <= z:bv[3])).");
+	REQUIRE(f.P.size() == 2);
+	REQUIRE(ap::incidence<node_t>(ap::members<node_t>(f.clause),
+		f.P).settled.empty());
+	REQUIRE(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+	REQUIRE(ap::try_witness<node_t>(f.P[0], f.clause, f.c).has_value());
+	const tref got = pushed_and(f);
+	CHECK(bv_equivalent(got, f.quantified));
+	check_resolved(got, f);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 // --- the case witness -------------------------------------------------------------
 
 TEST_CASE("K1: a guarded assignment is witnessed branch by branch") {
@@ -494,6 +529,30 @@ TEST_CASE("K3: `ctx.case_max` refuses a wider case pin, and the floor "
 	check_against_source(got, f);
 	check_resolved(got, f);
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("K5: a unit a branch's pin closes is decided in that branch") {
+	// K1's shape over bv[3], with a unit holding `x`: `x = 1` makes it
+	// `T` and `x = 2` makes it `F`, so the first branch keeps its guard
+	// and the second is gone.
+	fixture f = make("ex x (((c:bv[3] = { 0 }:bv[3] && x:bv[3] = "
+		"{ 1 }:bv[3]) || (c:bv[3]' = { 0 }:bv[3] && x:bv[3] = "
+		"{ 2 }:bv[3])) && x:bv[3] & y:bv[3] = { 0 }:bv[3] "
+		"&& ex z (z:bv[3] <= { 1 }:bv[3] && x:bv[3] <= z:bv[3])).");
+	REQUIRE(ap::incidence<node_t>(ap::members<node_t>(f.clause),
+		f.P).settled.empty());
+	REQUIRE(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+	REQUIRE(!ap::try_witness<node_t>(f.P[0], f.clause, f.c).has_value());
+	auto cw = ap::try_case_witness<node_t>(f.P[0], f.clause, f.c);
+	REQUIRE(cw.has_value());
+	REQUIRE(cw->branches.size() == 2);
+	const tref got = pushed_and(f);
+	CHECK(bv_equivalent(got, f.quantified));
+	check_resolved(got, f);
+	CHECK(bv_equivalent(got, parse("c:bv[3] = { 0 }:bv[3] "
+		"&& { 1 }:bv[3] & y:bv[3] = { 0 }:bv[3].")));
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 TEST_CASE("K4: each case-witness branch reads the clock first") {
 	// K1's clause under a limit of zero: no step above the case witness

@@ -86,6 +86,7 @@ tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c) {
 	// 1. THE WITNESS PASS. The loop reads the block as it arrived and
 	// writes a copy, so a variable witnessed away is gone from what the
 	// steps below see while the pass itself walks every variable once.
+	const tref entry = clause;
 	block left = X;
 	for (tref x : X) {
 		if (tau::get(clause).equals_T() || tau::get(clause).equals_F())
@@ -99,6 +100,8 @@ tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c) {
 		std::erase_if(left, [x](tref v) {
 			return tau::subtree_equals(v, x); });
 	}
+	if (left.size() < X.size())
+		clause = decide_closed_units<node>(clause, entry, c);
 	if (tau::get(clause).equals_T() || tau::get(clause).equals_F())
 		return clause;
 	// 2. THE STRIP, one cached free-variable test per conjunct. The
@@ -138,6 +141,42 @@ tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c) {
 		break;
 	}
 	return simplified_and_join<node>(indep);
+}
+
+// --- the units a rewrite closed ---------------------------------------------------
+
+template <NodeType node>
+tref decide_closed_units(tref phi, tref before, ctx<node>& c) {
+	using tau = tree<node>;
+	// Stopping one level inside a unit's head makes `up` fire on the head.
+	auto skeleton = [](tref m) {
+		return while_is_formula<node>(m) && !is_quantifier<node>(m);
+	};
+	auto closed_units = [&skeleton](tref n) {
+		subtree_unordered_set<node> us;
+		auto visit = [&us](tref m) {
+			if (is_child_quantifier<node>(m)
+				&& get_free_vars<node>(m).empty()) us.insert(m);
+			return true;
+		};
+		auto up = [](tref) {};
+		pre_order<node>(n).search_unique(visit, skeleton, up);
+		return us;
+	};
+	subtree_unordered_set<node> fresh = closed_units(phi);
+	if (!fresh.empty())
+		for (tref u : closed_units(before)) fresh.erase(u);
+	if (fresh.empty()) return phi;
+	auto keep = [](tref m) { return m; };
+	// A decided unit is `T` or `F`, which the construction hooks fold
+	// into the connective above it.
+	auto decide = [&fresh, &c](tref m) {
+		if (!fresh.contains(m)) return m;
+		const block v{ binder_var<node>(m) };
+		return method<node>(types_of<node>(v)) == method_kind::finite
+			? decide_closed_finite_unit<node>(m, c) : m;
+	};
+	return pre_order<node>(phi).apply_unique_pure(keep, skeleton, decide);
 }
 
 } // namespace idni::tau_lang::anti_prenexing

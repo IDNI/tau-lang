@@ -104,7 +104,8 @@ tref eliminate_block(tref clause, const block& X, ctx<node>& c);
  *
  * 1. THE WITNESS PASS, once per block variable: a witness beats any method,
  *    being cheaper and exact (invariant 8). A variable it eliminates leaves
- *    the block, and `T`/`F` ends the pass.
+ *    the block, and `T`/`F` ends the pass. A unit the pass closed is
+ *    decided there (`decide_closed_units`).
  * 2. THE STRIP. The witness substitutes into every conjunct, the pinning one
  *    included, so a conjunct can lose its last block variable — the pin's
  *    residual, or a sibling. Those ride outside the block,
@@ -120,6 +121,18 @@ tref eliminate_block(tref clause, const block& X, ctx<node>& c);
  */
 template <NodeType node>
 tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c);
+
+/**
+ * @brief The units a rewrite of @p before into @p phi CLOSED, each decided
+ * by its method's closed decision where the method has one (§4).
+ *
+ * A substitution that closes a unit makes it a query of its own, and no
+ * enclosing block meets it any more to hand it to a method. A unit already
+ * closed in @p before was asked where it closed, so it is not asked again.
+ * The walk reaches through the connectives and never below a binder.
+ */
+template <NodeType node>
+tref decide_closed_units(tref phi, tref before, ctx<node>& c);
 
 } // namespace idni::tau_lang::anti_prenexing
 

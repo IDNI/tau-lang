@@ -287,6 +287,42 @@ TEST_CASE("E3: the strip scopes out what no longer holds a block variable") {
 	CHECK(tau::get(got).equals_T());
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("E3b: a unit the witness pass closes is decided") {
+	// The pin on `y` substitutes into the unit, which is closed afterwards
+	// and meets no block variable: the strip alone would carry it out
+	// undecided. `z = 1` lies between 1 and 1; no `z ≤ 1` is at least 2.
+	for (const auto& [src, truth] : {
+		std::pair{ "ex y (y:bv[3] = { 1 }:bv[3] && ex z (z:bv[3] "
+			"<= { 1 }:bv[3] && y:bv[3] <= z:bv[3])).", true },
+		std::pair{ "ex y (y:bv[3] = { 2 }:bv[3] && ex z (z:bv[3] "
+			"<= { 1 }:bv[3] && y:bv[3] <= z:bv[3])).", false } })
+	{
+		CAPTURE(src);
+		fixture f = make(src);
+		REQUIRE(ap::try_witness<node_t>(f.P[0], f.clause, f.c));
+		const tref got = ap::eliminate_block_uncached<node_t>(f.clause,
+			f.P, f.c);
+		CHECK(tau::get(got).equals_T() == truth);
+		CHECK(tau::get(got).equals_F() == !truth);
+		CHECK(bv_equivalent(got, f.quantified));
+	}
+}
+
+TEST_CASE("E3c: only a unit the rewrite closed is asked") {
+	// The walk reaches the unit through `∨` and folds its `F` there; a
+	// unit already closed in `before` is left as it stands.
+	fixture f = make("ex y (y:bv[3] = { 1 }:bv[3]).");
+	const tref w0 = ap::prepare_terms<node_t>(
+		parse("w:bv[3] = { 0 }:bv[3]."));
+	const tref phi = ap::prepare_terms<node_t>(parse("w:bv[3] = "
+		"{ 0 }:bv[3] || ex z (z:bv[3] <= { 1 }:bv[3] "
+		"&& { 2 }:bv[3] <= z:bv[3])."));
+	CHECK(same(ap::decide_closed_units<node_t>(phi, w0, f.c), w0));
+	CHECK(same(ap::decide_closed_units<node_t>(phi, phi, f.c), phi));
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 // --- the dispatch --------------------------------------------------------------------
 
 #ifdef TAU_PACK_HAS_BA_BV

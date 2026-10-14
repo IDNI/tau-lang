@@ -713,4 +713,36 @@ TEST_CASE("V13: a conjunct the guard declines reaches the solver, never the "
 	}
 }
 
+// --- a closed unit ----------------------------------------------------------------
+
+TEST_CASE("V14: a closed unit is one query of the engine that reads it") {
+	// Each source is the unit itself, its `ctx` the one over its own block.
+	auto decided = [](const char* src) {
+		fixture f = make(src);
+		return ap::decide_closed_finite_unit<node_t>(
+			ap::prepare_terms<node_t>(f.quantified), f.c);
+	};
+	SUBCASE("LINEAR: the sweep decides it, no solver asked") {
+		[[maybe_unused]] const size_t asked =
+			entries<ap::table::solver_memo>();
+		CHECK(tau::get(decided("ex z (z:bv[3] <= { 1 }:bv[3] "
+			"&& { 1 }:bv[3] <= z:bv[3]).")).equals_T());
+		CHECK(tau::get(decided("ex z (z:bv[3] <= { 1 }:bv[3] "
+			"&& { 2 }:bv[3] <= z:bv[3]).")).equals_F());
+		CHECK(entries<ap::table::solver_memo>() == asked);
+	}
+	SUBCASE("impure: the solver decides it") {
+		// V3's squares modulo 4.
+		CHECK(tau::get(decided("ex x (x:bv[2] * x:bv[2] "
+			"= { 1 }:bv[2]).")).equals_T());
+		CHECK(tau::get(decided("ex x (x:bv[2] * x:bv[2] "
+			"= { 2 }:bv[2]).")).equals_F());
+	}
+	SUBCASE("opaque: the unit stays") {
+		fixture f = make("ex x (x:bv[2] = { 0 }:bv[2] && q(x:bv[2])).");
+		const tref u = ap::prepare_terms<node_t>(f.quantified);
+		CHECK(same(ap::decide_closed_finite_unit<node_t>(u, f.c), u));
+	}
+}
+
 } // TEST_SUITE

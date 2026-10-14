@@ -443,6 +443,32 @@ TEST_CASE("C14: under one block variable a split that copies bulk is taken") {
 	check_against_source(*got, f);
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("C16: a unit the pin arm closes is decided") {
+	// The T-arm substitutes the pin `x = 1` into the unit, which is closed
+	// afterwards; the F-arm is `F`. `z = 1` lies between 1 and 1, and no
+	// `z ≤ 1` is at least 2.
+	for (const auto& [src, truth] : {
+		std::pair{ "ex x (x:bv[3] = { 1 }:bv[3] && ex z (z:bv[3] "
+			"<= { 1 }:bv[3] && x:bv[3] <= z:bv[3])).", true },
+		std::pair{ "ex x (x:bv[3] = { 2 }:bv[3] && ex z (z:bv[3] "
+			"<= { 1 }:bv[3] && x:bv[3] <= z:bv[3])).", false } })
+	{
+		CAPTURE(src);
+		fixture f = make(src);
+		tref a = nullptr, unit = nullptr;
+		for (tref m : ap::members<node_t>(f.clause))
+			(is_child_quantifier<node_t>(m) ? unit : a) = m;
+		REQUIRE((a != nullptr && unit != nullptr));
+		REQUIRE(ap::cof_pin<node_t>(a, f.P[0]).has_value());
+		const tref got = ap::decompose_arms<node_t>(a, unit,
+			_F<node_t>(), f.P, f.c);
+		CHECK(tau::get(got).equals_T() == truth);
+		CHECK(tau::get(got).equals_F() == !truth);
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 #ifdef TAU_PACK_HAS_BA_QLT
 TEST_CASE("C15: the pin arm needs a witness of the variable's type") {
 	// A qlt variable is a point: `x = {[0,1]}` pins nothing, since no point

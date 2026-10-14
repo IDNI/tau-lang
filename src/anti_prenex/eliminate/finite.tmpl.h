@@ -41,6 +41,14 @@ bool holds_anywhere(tref n, const Hit& hit) {
 	return tau::get(n).find_top(at) != nullptr;
 }
 
+/// `ASK`'s verdict as the closing reads it: nothing for `unknown`.
+template <NodeType node>
+std::optional<bool> solver_verdict(tref q) {
+	const answer r = ask<node>(q);
+	if (r == answer::unknown) return std::nullopt;
+	return r == answer::sat;
+}
+
 } // namespace finite_detail
 
 // --- opaque? ----------------------------------------------------------------------
@@ -103,13 +111,9 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	if (tau::get(b).equals_F()) return _F<node>();
 	// 5. §7 SOLVE_ARITHMETIC: `∃X_A.A` as one query, binder units entering
 	// it as written.
-	auto solver = [](tref q) -> std::optional<bool> {
-		const answer r = ask<node>(q);
-		if (r == answer::unknown) return std::nullopt;
-		return r == answer::sat;
-	};
 	const tref a = sp.hit.empty() ? _T<node>()
-		: query_or_rewrap<node>(sp.hit, sp.hit_vars, solver);
+		: query_or_rewrap<node>(sp.hit, sp.hit_vars,
+			solver_verdict<node>);
 	// 6. THE JOINT ASK over two open sides that share a free variable.
 	// `frozen` stays out: a sub-conjunction's unsatisfiability decides.
 	if (is_child_quantifier<node>(a) && !tau::get(b).equals_T()
@@ -124,6 +128,20 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 			return _F<node>();
 	}
 	return simplified_and_join<node>(trefs{ fr.frozen, b, a });
+}
+
+template <NodeType node>
+tref decide_closed_finite_unit(tref unit, ctx<node>& c) {
+	using tau = tree<node>;
+	using namespace finite_detail;
+	const std::optional<size_t> owner = pack_owner_index<node>(
+		tau::get(binder_var<node>(unit)).get_ba_type());
+	if (finite_opaque<node>(unit, owner)) return unit;
+	const trefs q{ unit };
+	if (!is_pure_formula<node>(unit))
+		return query_or_rewrap<node>(q, {}, solver_verdict<node>);
+	return query_or_rewrap<node>(q, {}, [&c](tref k) {
+		return decide_finite<node>(k, c); });
 }
 
 } // namespace idni::tau_lang::anti_prenexing
