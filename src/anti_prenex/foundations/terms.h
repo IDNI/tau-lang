@@ -39,6 +39,8 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__TERMS_H__
 #define __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__TERMS_H__
 
+#include <optional>
+
 #include "fwd.h"
 #include "dag.h"
 
@@ -93,7 +95,7 @@ namespace idni::tau_lang::anti_prenexing {
  * order, everything not at a Boolean position going into the leaves; a side
  * whose BDD does not branch stays plain. An ORDER ATOM is left plain whatever
  * it touches: it is never cofactored (`cof_memo` keys are `TERM_OF` of
- * equations) and the solver path consumes it as written.
+ * equations) and the solver path or the finite sweep consumes it as written.
  *
  * The walk ENTERS formula binders and temporal operators and stops at a term,
  * so a reference argument stays plain. A term-level functional-quantifier
@@ -360,7 +362,7 @@ size_t mem_size(tref t);
 template <NodeType node>
 const trefs& leaf_fv(tref f);
 
-// --- the PURE shapes --------------------------------------------------------------
+// --- the PURE and LINEAR shapes -------------------------------------------------
 
 /**
  * @brief §1 PURE term: built from variables, constants, the BA operations
@@ -395,15 +397,45 @@ bool is_pure_equation(tref literal);
 /**
  * @brief §1 PURE, extended to a whole formula as §7's router reads a
  * binder unit's body: every atom reachable through ∧, ∨, ¬ and formula
- * binders is a pure equation, and nothing else occurs — no reference, no
- * order atom, no `bf_neq`, no temporal operator. `T` and `F` are pure. The
- * shape `BIT_BLAST` reads whole (§7).
+ * binders is a pure equation — or, when @p n is a binder unit, a LINEAR atom
+ * `is_linear_arithmetic` accepts — and nothing else occurs: no reference, no
+ * other order atom, no `bf_neq`, no temporal operator. `T` and `F` are pure.
+ * The shape `BIT_BLAST` reads whole (§7).
  *
  * @param types when given, receives the types of a pure @p n: its binders'
- *        and its atoms' value types, which are all the types it holds
+ *        and its atoms' value types, which are all the types it holds but a
+ *        cast's operand's, of the cast's own algebra (§1 LINEAR)
  */
 template <NodeType node>
 bool is_pure_formula(tref n, type_set* types = nullptr);
+
+/**
+ * @brief §7 the types one sweep reads together: finite types of one owning
+ * algebra, `owner`, which the first type admitted fixes unless it is given.
+ * The untyped id `0` carries no type of its own and is admitted.
+ */
+template <NodeType node>
+class finite_types {
+public:
+	explicit finite_types(std::optional<size_t> owner = std::nullopt)
+		: owner(owner) {}
+	bool admits(ba_type_id t);
+private:
+	std::optional<size_t> owner;
+	/// The last type admitted: a run of one type asks the pack once.
+	ba_type_id last = 0;
+};
+
+/**
+ * @brief §3 `IS_LINEAR_ARITHMETIC(c)`: is @p c a LINEAR conjunct (§1), every
+ * type in it finite and of one algebra?
+ *
+ * A constant operand is a constant node of its operation's type. Shape
+ * alone, with no cost estimate (§9); a BDD-backed term is read leaf by leaf.
+ * Memoised per node in `linear_memo`.
+ */
+template <NodeType node>
+bool is_linear_arithmetic(tref c);
 
 } // namespace idni::tau_lang::anti_prenexing
 

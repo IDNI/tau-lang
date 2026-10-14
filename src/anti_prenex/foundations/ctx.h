@@ -194,6 +194,7 @@ enum class table {
 	size_memo,     ///< §1 `|φ|` (dag.h `formula_size`, its only writer)
 	neg_memo,      ///< §1 `neg(φ)` (dag.h `neg_of`/`set_neg`; filled by nnf.h)
 	negative_tree_memo, ///< §1 NEGATIVE TREE flag (dag.h `is_negative_tree`)
+	linear_memo,   ///< §3 LINEAR verdict (terms.h `is_linear_arithmetic`)
 	count_         ///< NOT a table: the enumerator count, so `all_tables` sizes itself
 };
 
@@ -209,7 +210,7 @@ all_tables = {
 	table::plain_cof_memo, table::solver_memo, table::qbf_memo,
 	table::term_of_memo, table::mem_size_memo, table::simplify_term_memo,
 	table::atoms_memo, table::size_memo, table::neg_memo,
-	table::negative_tree_memo
+	table::negative_tree_memo, table::linear_memo
 };
 static_assert([] {
 		for (size_t i = 0; i < all_tables.size(); ++i)
@@ -378,6 +379,10 @@ struct table_traits<node, table::negative_tree_memo> {
 	static constexpr bool taint_aware    = false;
 	static constexpr bool solver_flushed = false;
 };
+
+template <NodeType node>
+struct table_traits<node, table::linear_memo>
+	: table_traits<node, table::negative_tree_memo> {};
 
 /**
  * @brief The table instance, or `nullptr` when it does not exist (a gated

@@ -6,10 +6,10 @@
  * router means; the comments here say how it is built.
  *
  * The freeze comes from conditions.h, the split from parts.h, the purity
- * test from terms.h, the finite method and the query closing from
- * pure_finite.h, and the solver's verdict from `ask` (ask.h). What is
- * written here is the router's `opaque?` and the spec's step order with the
- * joint ask.
+ * test and the LINEAR guard from terms.h, the finite method and the query
+ * closing from pure_finite.h, and the solver's verdict from `ask` (ask.h).
+ * What is written here is the router's `opaque?` and the spec's step order
+ * with the joint ask.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__
@@ -88,10 +88,15 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	DBG(assert(std::ranges::none_of(fr.conjuncts, [](tref m) {
 		return holds_anywhere<node>(m, is_functional_quantifier<node>);
 	}));)
-	// 3. §7 SPLIT_ARITHMETIC: the parts holding an impure conjunct are the
-	// solver's side `A` over `X_A`, the rest the finite side `B` over `X_B`.
+	// 2. L, the LINEAR conjuncts, is the guard's verdict, memoised per
+	// node and read by the split below; nothing is rewritten.
+	// 3. §7 SPLIT_ARITHMETIC: the parts holding a conjunct neither PURE nor
+	// in L are the solver's side `A` over `X_A`, the rest the finite side
+	// `B` over `X_B`.
 	const parts_partition<node> sp = partition_parts<node>(fr.conjuncts,
-		fr.X, [](tref m) { return !is_pure_formula<node>(m); });
+		fr.X, [](tref m) {
+			return !is_linear_arithmetic<node>(m)
+				&& !is_pure_formula<node>(m); });
 	// 4. The pure side first: its `F` decides before any solver query.
 	const tref b = sp.rest.empty() ? _T<node>()
 		: eliminate_pure_finite_clause<node>(sp.rest, sp.rest_vars, c);

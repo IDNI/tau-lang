@@ -103,8 +103,9 @@ struct component {
  * positive — terms of two types never unite — in first-occurrence order; a
  * type with no positive has the empty union, its `0`, which is not listed.
  * `comps` are the parts of the POSITIVES alone, negatives ignored;
- * `negatives` are the negative conjuncts, literals and trees alike, in the
- * clause's order; `conjuncts` is the whole clause as the rewrite left it.
+ * `negatives` are the negative conjuncts, literals and trees alike, a
+ * LINEAR one excepted, in the clause's order; `conjuncts` is the whole
+ * clause as the rewrite left it.
  *
  * `decided_false` says a conjunct folded to `F` while it was being rewritten,
  * so the clause is unsatisfiable and `∃X.clause` is `F`. Nothing else is
@@ -124,13 +125,15 @@ struct squeeze_result {
  * squeezed into one term per connected component.
  *
  * THE ONE PLACE AN EQUATION IS REWRITTEN (invariant 4): every (¬)equation
- * becomes `l + r = 0` — a negative tree's literals with it, the tree's own
- * `∧`/`∨` structure left as it stands — and each rewritten atom is simplified
- * again, because the ring sum builds terms the path simplifier has not seen
- * (invariant 6). An atom that folds to `T` in the process drops out of the
- * clause and one that folds to `F` decides it; a tree that collapses to a
- * conjunction on the way is read as its members. A conjunct that is no atom —
- * a binder unit, say — rides along untouched.
+ * outside a LINEAR conjunct becomes `l + r = 0` — a negative tree's literals
+ * with it, the tree's own `∧`/`∨` structure left as it stands — and each
+ * rewritten atom is simplified again, because the ring sum builds terms the
+ * path simplifier has not seen (invariant 6). An atom that folds to `T` in
+ * the process drops out of the clause and one that folds to `F` decides it;
+ * a tree that collapses to a conjunction on the way is read as its members.
+ * A conjunct that is no atom — a binder unit, say — and a LINEAR conjunct
+ * (`is_linear_arithmetic`), no BA polynomial in the block, ride along
+ * untouched, neither a positive nor a negative.
  *
  * The positives are grouped on their own, negatives ignored: quantifiers over
  * disjoint variable sets distribute over `∪` and `·`, so nothing of one

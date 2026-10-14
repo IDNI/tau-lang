@@ -22,9 +22,10 @@
  * of the prepared clause, and a query that stays open emits the re-wrap of
  * the prepared clause (invariant 3).
  *
- * WHAT IS SWALLOWED: a binder unit with a pure body and a conversion
- * emission are no atoms, so the squeeze cannot read them and the clause does
- * not factor around them. They force tier 2 and enter its query whole.
+ * WHAT IS SWALLOWED: a binder unit with a pure body is no atom, and a
+ * LINEAR conjunct is no BA polynomial in the block, so the squeeze cannot
+ * read either and the clause does not factor around them. They force tier 2
+ * and enter its query whole, where the sweep reads them.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_H__
@@ -48,15 +49,17 @@ namespace idni::tau_lang::anti_prenexing {
 /**
  * @brief §7 the finite method's `opaque?`: the atomless condition plus
  * anything arithmetic, MINUS a binder unit with a recursively pure body and
- * MINUS a conversion emission, both swallowed into the tier-2 query.
+ * MINUS a LINEAR conjunct the guard accepts, both swallowed into the tier-2
+ * query.
  *
- * A (¬)EQUATION is opaque when it is impure (`is_pure_equation`) or when its
- * term hides a block variable in a leaf (`atomless_opaque`). A NEGATIVE TREE
- * is read literal-wise, opaque iff one of its literals is. A BINDER UNIT and
- * a CONVERSION EMISSION — an ∨-node that is no negative tree — are opaque
- * iff impure (`is_pure_formula`) or holding a type that is not finite or not
- * owned by @p owner. Anything else — a reference, an order atom, a temporal
- * operator — is opaque.
+ * A LINEAR conjunct (`is_linear_arithmetic`) is opaque iff its algebra is
+ * not @p owner. Otherwise a (¬)EQUATION is opaque when it is impure
+ * (`is_pure_equation`) or when its term hides a block variable in a leaf
+ * (`atomless_opaque`). A NEGATIVE TREE is read literal-wise, opaque iff one
+ * of its literals is. A BINDER UNIT is opaque iff impure (`is_pure_formula`)
+ * or holding a type that is not finite or not owned by @p owner. Anything
+ * else — a reference, another order atom, a temporal operator — is
+ * opaque.
  *
  * @param owner the block's algebra, its position in the pack
  *        (`pack_owner_index`)
@@ -144,11 +147,11 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c);
  * The method contract (§7) holds on entry, as for the atomless method.
  * FREEZE what the engine cannot read; SQUEEZE and SUBSUME the rest; `pos`,
  * one atom per component, implied by the clause, so its `F` decides. Then by
- * the clause's shape: with no unit and no emission, at most one negative
- * that is a literal or a flat tree is TIER 0–1, its conditions exact; one
- * NESTED tree with literal members at its root is the MIDDLE TIER, those
- * literals decided exactly and the rest one query; everything else is
- * TIER 2.
+ * the clause's shape: with no unit and no LINEAR conjunct, at most one
+ * negative that is a literal or a flat tree is TIER 0–1, its conditions
+ * exact; one NESTED tree with literal members at its root is the MIDDLE
+ * TIER, those literals decided exactly and the rest one query; everything
+ * else is TIER 2.
  *
  * `F` comes out only where the clause is unsatisfiable; what no query
  * decides is re-wrapped, never answered `F` (invariant 3).

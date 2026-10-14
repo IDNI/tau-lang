@@ -425,7 +425,8 @@ tref prepare_terms(tref phi) {
 		return term_memo.emplace(t, r).first->second;
 	};
 	// Equations only: an order atom is never cofactored and is consumed
-	// plain by the solver path, so it is left as written.
+	// plain by the solver path or the finite sweep, so it is left as
+	// written.
 	auto f = [&](tref n) -> tref {
 		const tau& tn = tau::get(n);
 		if (!tn.is(tau::wff) || !tn.child_is(tau::bf_eq)) return n;
@@ -762,7 +763,7 @@ const trefs& leaf_fv(tref f) {
 		thandle<node>::convert_to_handle(f).get().b);
 }
 
-// --- the PURE shapes --------------------------------------------------------------
+// --- the PURE and LINEAR shapes -------------------------------------------------
 
 template <NodeType node>
 bool is_pure_term(tref t, ba_type_id type) {
@@ -815,10 +816,12 @@ bool is_pure_formula(tref n, type_set* types) {
 		if (types && std::ranges::find(*types, t) == types->end())
 			types->push_back(t);
 	};
+	// A unit is read whole by the sweep, LINEAR atoms included (§7).
+	const bool unit = is_child_quantifier<node>(n);
 	// Decided at every wrapper: a connective, a `¬` or a binder is
 	// entered, a `¬` over an atom by way of the atom, and anything else
-	// must be a pure equation or ends the walk.
-	auto check = [&pure, &note](tref m) {
+	// must be an accepted atom or ends the walk.
+	auto check = [&pure, &note, unit](tref m) {
 		const tau& t = tau::get(m);
 		if (!t.is(tau::wff) || t.equals_T() || t.equals_F()
 			|| t.child_is(tau::wff_and) || t.child_is(tau::wff_or)
@@ -827,7 +830,9 @@ bool is_pure_formula(tref n, type_set* types) {
 			note(tau::get(binder_var<node>(m)).get_ba_type());
 			return true;
 		}
-		if (!(pure = is_pure_equation<node>(m))) return false;
+		if (!(pure = is_pure_equation<node>(m)
+			|| (unit && is_linear_arithmetic<node>(m))))
+			return false;
 		// A pure atom's nodes are all of its value type (§1).
 		note(find_ba_type<node>(m));
 		return true;
@@ -843,6 +848,190 @@ bool is_pure_formula(tref n, type_set* types) {
 	auto up = [](tref) {};
 	pre_order<node>(n).search_unique(check, skeleton, up);
 	return pure;
+}
+
+template <NodeType node>
+bool finite_types<node>::admits(ba_type_id t) {
+	if (t == 0 || t == last) return true;
+	if (!pack_type_is_finite<node>(t)) return false;
+	const std::optional<size_t> o = pack_owner_index<node>(t);
+	if (!owner) owner = o;
+	if (o != owner) return false;
+	last = t;
+	return true;
+}
+
+namespace terms_detail {
+
+/// `IS_LINEAR_ARITHMETIC`'s reading of one conjunct's terms: every type met
+/// of one finite algebra, and whether a LINEAR operator was met.
+template <NodeType node>
+struct linear_reader {
+	finite_types<node> types;
+	bool linear = false;
+	/// The value type of each `bf` node read, `0` for one untyped.
+	subtree_unordered_map<node, ba_type_id> value;
+
+	ba_type_id value_of(tref m) const {
+		const auto it = value.find(m);
+		return it == value.end() ? 0 : it->second;
+	}
+
+	std::optional<ba_type_id> plain(tref t);
+	bool term(tref t, ba_type_id type);
+	bool atom(tref a);
+};
+
+/// The value type of the plain term @p t, or nothing when it breaks the
+/// LINEAR shape.
+template <NodeType node>
+std::optional<ba_type_id> linear_reader<node>::plain(tref t) {
+	using tau = tree<node>;
+	bool ok = true;
+	// Two value types agree when they are equal or one is untyped.
+	auto meet = [](ba_type_id& v, ba_type_id u) {
+		if (u == 0 || u == v) return true;
+		if (v != 0) return false;
+		return v = u, true;
+	};
+	// The term structure: a `bf` node no other term of the conjunct has
+	// read, and the operator or leaf under it.
+	auto admit = [this](tref m, tref parent) {
+		if (tau::get(m).is(tau::bf)) return !value.contains(m);
+		return parent && tau::get(parent).is(tau::bf);
+	};
+	auto visit = [&ok](tref m) {
+		if (!ok) return false;
+		switch (tau::get(m).get_type()) {
+		case tau::bf: case tau::variable: case tau::ba_constant:
+		case tau::bf_t: case tau::bf_f: case tau::bf_neg:
+		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+		case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
+		case tau::bf_div: case tau::bf_mod: case tau::bf_shl:
+		case tau::bf_shr: case tau::bf_min: case tau::bf_max:
+		case tau::bf_cast:
+			return true;
+		default: return ok = false;
+		}
+	};
+	// Each `bf` node once its operands are read: a value type is a pure
+	// function of the node, so the walk reads every node once.
+	auto up = [&](tref m) {
+		const tau& b = tau::get(m);
+		if (!ok || !b.is(tau::bf)) return;
+		const tau& op = b[0];
+		ba_type_id v = 0;
+		ok = meet(v, b.get_ba_type()) && meet(v, op.get_ba_type());
+		auto constant = [&v](tref c) {
+			return pack_finite_bits<node>(v, c); };
+		switch (op.get_type()) {
+		case tau::bf_cast: {
+			const ba_type_id u = value_of(op.first());
+			ok = ok && v != 0 && u != 0 && types.admits(v)
+				&& types.admits(u);
+			linear = true;
+			break;
+		}
+		case tau::variable: case tau::ba_constant: case tau::bf_t:
+		case tau::bf_f:
+			break;
+		default:
+			for (tref c : op.children())
+				ok = ok && meet(v, value_of(c));
+			if (!ok) break;
+			switch (op.get_type()) {
+			case tau::bf_add: case tau::bf_sub: case tau::bf_min:
+			case tau::bf_max:
+				linear = true;
+				break;
+			case tau::bf_mul:
+				ok = constant(op.first())
+					|| constant(op.second());
+				linear = true;
+				break;
+			case tau::bf_div: case tau::bf_mod: {
+				const auto c = constant(op.second());
+				ok = c && std::ranges::find(*c, true)
+					!= c->end();
+				linear = true;
+				break;
+			}
+			case tau::bf_shl: case tau::bf_shr:
+				ok = constant(op.second()).has_value();
+				linear = true;
+				break;
+			default: break;
+			}
+		}
+		value.emplace(m, v);
+	};
+	pre_order<node>(t).search_unique(visit, admit, up);
+	if (!ok) return std::nullopt;
+	return value_of(t);
+}
+
+/// Is the term @p t, plain or BDD-backed, LINEAR-shaped of value type
+/// @p type?
+template <NodeType node>
+bool linear_reader<node>::term(tref t, ba_type_id type) {
+	auto of_type = [type](std::optional<ba_type_id> v) {
+		return v && (*v == 0 || *v == type);
+	};
+	if (!thandle<node>::is_bdd_backed(t)) return of_type(plain(t));
+	if (!of_type(find_ba_type<node>(t))) return false;
+	// A stored BDD branches on variables alone, so its leaves decide.
+	auto at_node = [this, &of_type](bref<node> x, bool leaf) {
+		return !leaf || of_type(plain(tbdd<node>::get_var_term(x)));
+	};
+	return tbdd<node>::visit_nodes(
+		thandle<node>::convert_to_handle(t).get(), at_node);
+}
+
+/// Are both sides of the atom @p a LINEAR-shaped of its finite value type?
+template <NodeType node>
+bool linear_reader<node>::atom(tref a) {
+	using tau = tree<node>;
+	const ba_type_id type = find_ba_type<node>(a);
+	if (type == 0 || !types.admits(type)) return false;
+	const tau& rel = tau::get(a)[0];
+	return term(tau::trim_right_sibling(rel.first()), type)
+		&& term(tau::trim_right_sibling(rel.second()), type);
+}
+
+/// §1 LINEAR conjunct, unmemoised.
+template <NodeType node>
+bool linear_conjunct(tref c) {
+	using tau = tree<node>;
+	linear_reader<node> r;
+	if (is_negative_tree<node>(c)) {
+		bool ok = true;
+		// Down to the negated equations, each of them once.
+		auto check = [&ok, &r](tref m) {
+			if (!ok) return false;
+			if (!is_negated_equation<node>(m)) return true;
+			ok = r.atom(atom_of<node>(m));
+			return false;
+		};
+		auto up = [](tref) {};
+		pre_order<node>(c).visit_unique(check, while_is_formula<node>,
+			up);
+		return ok && r.linear;
+	}
+	const tref a = atom_of<node>(c);
+	const bool order = is_order_atom<node>(a);
+	if (!order && !is_child<node>(a, tau::bf_eq)) return false;
+	return r.atom(a) && (order || r.linear);
+}
+
+} // namespace terms_detail
+
+template <NodeType node>
+bool is_linear_arithmetic(tref c) {
+	if (const bool* cached = find<node, table::linear_memo>(c))
+		return *cached;
+	const bool r = terms_detail::linear_conjunct<node>(c);
+	store<node, table::linear_memo>(c, r);
+	return r;
 }
 
 } // namespace idni::tau_lang::anti_prenexing

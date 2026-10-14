@@ -2669,6 +2669,11 @@ how long a caller waits.
   multiply. The estimate's form and its threshold are left to the
   linear-arithmetic benchmark; a declined conjunct stays the solver's, which
   sees the original.
+- **No solver fallback for LINEAR content yet.** Until the sweep's
+  reading of LINEAR content is optimised and the guard's estimate tuned,
+  `DECIDE_FINITE` does not fall back to `ASK` on a query holding LINEAR
+  content: a sweep past its budget answers `unknown`, which taints and
+  re-wraps, so the benchmark shows where the sweep walls.
 - **Word-level arithmetic moves are not specified.** The push reads
   arithmetic only as whole atoms. An odd coefficient is invertible mod `2ⁿ`,
   so `a × x ⊞ t = s` pins `x = a⁻¹ × (s ⊟ t)`, and a single occurrence of `x`

@@ -2,17 +2,18 @@
 
 // Unit tests for src/anti_prenex/eliminate/finite.h: §7 "Finite — the
 // router" — its `opaque?`, SPLIT_ARITHMETIC as `partition_parts` under
-// impurity (shared/parts.h), and ELIMINATE_FINITE_CLAUSE with
-// SOLVE_ARITHMETIC and the joint ask; and a block of several finite types,
-// joined by a cast, through ELIMINATE_BLOCK's dispatch. Spec:
-// anti_prenex.md §7, invariant 2.
+// impurity (shared/parts.h), the LINEAR conjuncts it hands the finite side,
+// and ELIMINATE_FINITE_CLAUSE with SOLVE_ARITHMETIC and the joint ask; and a
+// block of several finite types, joined by a cast, through ELIMINATE_BLOCK's
+// dispatch. Spec: anti_prenex.md §7, §1 (LINEAR), invariant 2.
 //
 // Every case calls the router DIRECTLY on a `∃P.ψ` over a bitvector type,
 // split the way ELIMINATE_BLOCK hands a clause over: the block read off the
 // binder chain, the component's ctx over it, and the body prepared
 // (`prepare_terms`) and taken as its conjunct list. Every variable is typed
-// where it occurs. The ring sum is `^`; `+` is arithmetic, which the solver's
-// cases use on purpose. A negative literal is spelled `!(l = r)`. The
+// where it occurs. The ring sum is `^`; `+` is arithmetic. The solver's
+// cases multiply two variables on purpose, which the LINEAR guard declines.
+// A negative literal is spelled `!(l = r)`. The
 // fixtures holding a chain are built with the library's chain constructor,
 // the rest are parsed.
 //
@@ -22,7 +23,8 @@
 // claims are structural.
 //
 // The observables are the answers, `binder_count`, `same` on the shapes, the
-// delta of `taint_count`, and in Release `solver_memo` through `lookup`.
+// delta of `taint_count`, and in Release `solver_memo` and `qbf_memo`
+// through `lookup` and their sizes.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -30,6 +32,7 @@
 #include "anti_prenex/eliminate/eliminate_block.h"
 
 #include <algorithm>
+#include <chrono>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -151,11 +154,19 @@ tref rewrapped(const fixture& f) {
 		f.P);
 }
 
-/// §7 SPLIT_ARITHMETIC on a fixture: the parts holding an impure conjunct,
-/// the solver's side, as `hit`; the finite side as `rest`.
+/// §7 SPLIT_ARITHMETIC on a fixture: the parts holding a conjunct neither
+/// LINEAR nor PURE, the solver's side, as `hit`; the finite side as `rest`.
 ap::parts_partition<node_t> arithmetic_split(const fixture& f) {
 	return ap::partition_parts<node_t>(f.conjuncts, f.P, [](tref m) {
-		return !ap::is_pure_formula<node_t>(m); });
+		return !ap::is_linear_arithmetic<node_t>(m)
+			&& !ap::is_pure_formula<node_t>(m); });
+}
+
+/// The entries of the table `T`; `0` where it does not exist.
+template <ap::table T>
+size_t entries() {
+	const auto* m = ap::table_ptr<node_t, T>();
+	return m ? m->size() : 0;
 }
 
 /// What every answer the oracle can read claims: equivalent to `∃P.ψ`, no
@@ -190,10 +201,11 @@ tref ref_w() {
 		bv2), bv2);
 }
 
-/// V7's clause: the solver side `(x·1) + a = 1` needs `a ∈ {0, 1}`, the
-/// finite side `y ≤ a ∧ y·1 ≠ 0 ∧ y·2 ≠ 0` needs `y = 3`, hence `a = 3`.
+/// V7's clause: the solver side `x × x ⊞ a = 1` needs `a ∈ {0, 1}`, the
+/// squares mod 4 being 0 and 1; the finite side `y ≤ a ∧ y·1 ≠ 0 ∧ y·2 ≠ 0`
+/// needs `y = 3`, hence `a = 3`.
 const char* const joint =
-	"ex x ex y ((x:bv[2] & { 1 }:bv[2]) + a:bv[2] = { 1 }:bv[2] "
+	"ex x ex y (x:bv[2] * x:bv[2] + a:bv[2] = { 1 }:bv[2] "
 	"&& y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
 	"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
 	"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).";
@@ -246,8 +258,8 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 		check_structure(got, f);
 	}
 	SUBCASE("an impure conjunct carrying a chain") {
-		// `∃x (x + ∀_y (y·a) = 0)`: arithmetic keeps it from the finite
-		// side, the chain from the solver.
+		// `∃x (x ⊞ ∀_y (y·a) = 0)`: the chain keeps it from being LINEAR,
+		// hence from the finite side, and from the solver.
 		const size_t bv2 = bv_type_id<node_t>(2);
 		const tref chain = fall("y", tau::build_bf_and(
 			tau::build_bf_variable("y", bv2),
@@ -263,8 +275,8 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 		CHECK(binder_count(got) == 1);
 		check_structure(got, f);
 	}
-	SUBCASE("an order atom is the solver's, not frozen") {
-		// `≤` compares arithmetically, which the solver reads natively.
+	SUBCASE("an order atom is not frozen") {
+		// `≤` compares arithmetically, which both engines read.
 		fixture f = make("ex x (x:bv[2] <= a:bv[2]).");
 		REQUIRE(f.conjuncts.size() == 1);
 		CHECK(!ap::finite_opaque<node_t>(f.conjuncts[0], owner(f)));
@@ -275,10 +287,10 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 
 TEST_CASE("V2: the split") {
 	SUBCASE("a pure conjunct rides with the impure one it shares x with") {
-		// `x + b = 0` is impure and shares `x` with `x·a = 0`; the `y`
+		// `x × b = 0` is impure and shares `x` with `x·a = 0`; the `y`
 		// conjunct shares nothing and is pure.
 		fixture f = make("ex x ex y (x:bv[2] & a:bv[2] = { 0 }:bv[2] "
-			"&& x:bv[2] + b:bv[2] = { 0 }:bv[2] "
+			"&& x:bv[2] * b:bv[2] = { 0 }:bv[2] "
 			"&& !(y:bv[2] & c:bv[2] = { 0 }:bv[2])).");
 		REQUIRE(f.conjuncts.size() == 3);
 		const ap::block Xx{ f.P[0] }, Xy{ f.P[1] };
@@ -303,15 +315,35 @@ TEST_CASE("V2: the split") {
 		CHECK(same_list(sp.rest_vars, f.P));
 	}
 	SUBCASE("an all-impure clause leaves B empty") {
-		// An arithmetic atom and an order atom: nothing for the finite
-		// side.
-		fixture f = make("ex x (x:bv[2] + a:bv[2] = { 0 }:bv[2] "
-			"&& x:bv[2] <= b:bv[2]).");
+		// An arithmetic atom and an order atom the guard declines:
+		// nothing for the finite side.
+		fixture f = make("ex x (x:bv[2] * a:bv[2] = { 0 }:bv[2] "
+			"&& x:bv[2] * b:bv[2] <= c:bv[2]).");
 		const auto sp = arithmetic_split(f);
 		CHECK(same_list(sp.hit, f.conjuncts));
 		CHECK(same_list(sp.hit_vars, f.P));
 		CHECK(sp.rest.empty());
 		CHECK(sp.rest_vars.empty());
+	}
+	SUBCASE("LINEAR conjuncts and the pure ones they share x with go to B") {
+		// A sum, an order atom and a pure literal over `x`, beside the
+		// declined product over `y`.
+		fixture f = make("ex x ex y (x:bv[2] + b:bv[2] = { 1 }:bv[2] "
+			"&& x:bv[2] <= c:bv[2] && !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+			"&& y:bv[2] * d:bv[2] = { 1 }:bv[2]).");
+		REQUIRE(f.conjuncts.size() == 4);
+		const ap::block Xx{ f.P[0] }, Xy{ f.P[1] };
+		trefs A, B;
+		for (tref m : f.conjuncts)
+			(ap::fv_meets<node_t>(m, Xy) ? A : B).push_back(m);
+		REQUIRE(B.size() == 3);
+		CHECK(std::ranges::count_if(B, ap::is_linear_arithmetic<node_t>)
+			== 2);
+		const auto sp = arithmetic_split(f);
+		CHECK(same_list(sp.hit, A));
+		CHECK(same_list(sp.hit_vars, Xy));
+		CHECK(same_list(sp.rest, B));
+		CHECK(same_list(sp.rest_vars, Xx));
 	}
 }
 
@@ -319,16 +351,16 @@ TEST_CASE("V2: the split") {
 
 TEST_CASE("V3: the solver side, closed") {
 	SUBCASE("satisfiable: T") {
-		// `x = 3` is `−1` modulo 4.
-		fixture f = make("ex x (x:bv[2] + { 1 }:bv[2] = { 0 }:bv[2]).");
+		// `x = 1`.
+		fixture f = make("ex x (x:bv[2] * x:bv[2] = { 1 }:bv[2]).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_T());
 		check_against_source(got, f);
 	}
 	SUBCASE("unsatisfiable: F") {
-		// Adding `1` changes every value.
-		fixture f = make("ex x (x:bv[2] + { 1 }:bv[2] = x:bv[2]).");
+		// The squares modulo 4 are 0 and 1.
+		fixture f = make("ex x (x:bv[2] * x:bv[2] = { 2 }:bv[2]).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_F());
@@ -338,18 +370,17 @@ TEST_CASE("V3: the solver side, closed") {
 
 TEST_CASE("V4: the solver side, open") {
 	SUBCASE("valid: T") {
-		// `x = −a` for every `a`.
-		fixture f = make("ex x (x:bv[2] + a:bv[2] = { 0 }:bv[2]).");
+		// `x = 1` for every `a`.
+		fixture f = make("ex x (x:bv[2] * a:bv[2] = a:bv[2]).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_T());
 		check_against_source(got, f);
 	}
 	SUBCASE("neither: the exact re-wrap") {
-		// `x·1 ∈ {0, 1}`, so `a ∈ {0, 1}` alone satisfies it: not
+		// An odd `a` has an inverse modulo 4, an even one none: not
 		// valid, not unsatisfiable.
-		fixture f = make("ex x ((x:bv[2] & { 1 }:bv[2]) + a:bv[2] "
-			"= { 1 }:bv[2]).");
+		fixture f = make("ex x (x:bv[2] * a:bv[2] = { 1 }:bv[2]).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, rewrapped(f)));
@@ -358,20 +389,19 @@ TEST_CASE("V4: the solver side, open") {
 	}
 }
 
-TEST_CASE("V5: an order atom reaches the solver") {
+TEST_CASE("V5: an order atom over a declined term reaches the solver") {
 	SUBCASE("valid: T") {
-		// `x = 0` is below every `a`.
-		fixture f = make("ex x (x:bv[2] <= a:bv[2]).");
+		// `x = 0` squares to 0, below every `a`.
+		fixture f = make("ex x (x:bv[2] * x:bv[2] <= a:bv[2]).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_T());
 		check_against_source(got, f);
 	}
 	SUBCASE("neither: the exact re-wrap") {
-		// Unsigned order: `a = 0` leaves `x = 0` alone, `a = 1` admits
-		// `x = 1`.
-		fixture f = make("ex x (x:bv[2] <= a:bv[2] "
-			"&& !(x:bv[2] = { 0 }:bv[2])).");
+		// Unsigned order over the squares 0 and 1: `a ≤ 1` alone is
+		// satisfiable.
+		fixture f = make("ex x (a:bv[2] <= x:bv[2] * x:bv[2]).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, rewrapped(f)));
@@ -384,8 +414,8 @@ TEST_CASE("V5: an order atom reaches the solver") {
 
 TEST_CASE("V6: both sides decided") {
 	SUBCASE("the solver's T beside the finite T") {
-		// `x = −a`; the elements 1 and 2 are left for `y`.
-		fixture f = make("ex x ex y (x:bv[2] + a:bv[2] = { 0 }:bv[2] "
+		// `x = 1`; the elements 1 and 2 are left for `y`.
+		fixture f = make("ex x ex y (x:bv[2] * a:bv[2] = a:bv[2] "
 			"&& !(y:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] = { 3 }:bv[2])).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
@@ -395,7 +425,7 @@ TEST_CASE("V6: both sides decided") {
 	}
 	SUBCASE("the finite side's F decides over bv[1]") {
 		// R13's clause for `y`: bv[1] has no third element.
-		fixture f = make("ex x ex y (x:bv[1] + a:bv[1] = { 0 }:bv[1] "
+		fixture f = make("ex x ex y (x:bv[1] * a:bv[1] = a:bv[1] "
 			"&& !(y:bv[1] = { 0 }:bv[1]) "
 			"&& !(y:bv[1] = { 1 }:bv[1])).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
@@ -408,7 +438,7 @@ TEST_CASE("V6: both sides decided") {
 TEST_CASE("V7: the joint ask") {
 	SUBCASE("each side open alone") {
 		// See `joint`: the two sides as clauses of their own.
-		fixture fx = make("ex x ((x:bv[2] & { 1 }:bv[2]) + a:bv[2] "
+		fixture fx = make("ex x (x:bv[2] * x:bv[2] + a:bv[2] "
 			"= { 1 }:bv[2]).");
 		CHECK(binder_count(ap::eliminate_finite_clause<node_t>(
 			fx.conjuncts, fx.P, fx.c)) == 1);
@@ -428,7 +458,7 @@ TEST_CASE("V7: the joint ask") {
 	SUBCASE("V7b: no shared variable, two units") {
 		// `b` for `a` on the finite side: the sides are independent and
 		// no joint ask is made.
-		fixture f = make("ex x ex y ((x:bv[2] & { 1 }:bv[2]) + a:bv[2] "
+		fixture f = make("ex x ex y (x:bv[2] * x:bv[2] + a:bv[2] "
 			"= { 1 }:bv[2] && y:bv[2] & b:bv[2]' = { 0 }:bv[2] "
 			"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).");
@@ -508,18 +538,19 @@ TEST_CASE("V9: a chain's conjunct freezes the arithmetic atom sharing its "
 // --- several types ----------------------------------------------------------------
 
 TEST_CASE("V10: a component joined by a cast takes the finite method, its cast "
-	"atom the solver") {
+	"atom the sweep") {
 	// `(bv[16]) x ≤ y` joins `x:bv[8]` and `y:bv[16]` into one component of
 	// two finite types of one algebra, beside pure atoms of each type. No
 	// atom pins a variable, so the dispatch reads both types; the cast atom
-	// is impure and takes the component to the solver's side.
+	// is LINEAR and keeps the component on the finite side, whose sweep
+	// decides it without the solver.
 	auto check_routed = [](const fixture& f) {
 		REQUIRE(ap::types_of<node_t>(f.P).size() == 2);
 		CHECK(ap::method<node_t>(ap::types_of<node_t>(f.P))
 			== ap::method_kind::finite);
 		const auto sp = arithmetic_split(f);
-		CHECK(sp.rest.empty());
-		CHECK(std::ranges::any_of(sp.hit, ap::is_order_atom<node_t>));
+		CHECK(sp.hit.empty());
+		CHECK(std::ranges::any_of(sp.rest, ap::is_order_atom<node_t>));
 	};
 	SUBCASE("satisfiable: T") {
 		// `x = y = 16`.
@@ -528,8 +559,10 @@ TEST_CASE("V10: a component joined by a cast takes the finite method, its cast "
 			"&& !(x:bv[8] = { 0 }:bv[8]) "
 			"&& y:bv[16] & { 65280 }:bv[16] = { 0 }:bv[16]).");
 		check_routed(f);
+		const size_t asked = entries<ap::table::solver_memo>();
 		const tref got = ap::eliminate_block<node_t>(
 			ap::simplified_and_join<node_t>(f.conjuncts), f.P, f.c);
+		CHECK(entries<ap::table::solver_memo>() == asked);
 		CHECK(tau::get(got).equals_T());
 		check_against_source(got, f);
 	}
@@ -540,8 +573,10 @@ TEST_CASE("V10: a component joined by a cast takes the finite method, its cast "
 			"&& !(x:bv[8] = { 0 }:bv[8]) "
 			"&& y:bv[16] & { 65520 }:bv[16] = { 0 }:bv[16]).");
 		check_routed(f);
+		const size_t asked = entries<ap::table::solver_memo>();
 		const tref got = ap::eliminate_block<node_t>(
 			ap::simplified_and_join<node_t>(f.conjuncts), f.P, f.c);
+		CHECK(entries<ap::table::solver_memo>() == asked);
 		CHECK(tau::get(got).equals_F());
 		check_against_source(got, f);
 	}
@@ -592,6 +627,89 @@ TEST_CASE("V11: a unit whose body mixes two widths is swallowed into the "
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, rewrapped(f)));
+	}
+}
+
+// --- LINEAR conjuncts -------------------------------------------------------------
+
+TEST_CASE("V12: each LINEAR operator lands on the finite side, decided without "
+	"the solver") {
+	// Every block is closed, so each answer is `T` or `F`; ASK, cvc5 behind
+	// it, is asked the source afterwards and agrees.
+	struct row { const char* src; bool truth; };
+	const row rows[] = {
+		// a sum: `x = 6`
+		{ "ex x (x:bv[3] + { 3 }:bv[3] = { 1 }:bv[3]).", true },
+		// a difference: `x ⊟ 1 = 7` asks `x = 0`, which is even
+		{ "ex x (x:bv[3] - { 1 }:bv[3] = { 7 }:bv[3] "
+			"&& x:bv[3] & { 1 }:bv[3] = { 1 }:bv[3]).", false },
+		// a constant multiple: `2x` is even
+		{ "ex x (x:bv[3] * { 2 }:bv[3] = { 3 }:bv[3]).", false },
+		// a shift: `x = 6`
+		{ "ex x (x:bv[3] >> { 1 }:bv[3] = { 3 }:bv[3]).", true },
+		// a division: `7 / 3 = 2` is the largest quotient
+		{ "ex x (x:bv[3] / { 3 }:bv[3] = { 3 }:bv[3]).", false },
+		// a remainder: `x = 4`
+		{ "ex x (x:bv[3] % { 5 }:bv[3] = { 4 }:bv[3]).", true },
+		// `min` stays at most 2, `max` reaches 3
+		{ "ex x (min(x:bv[3], { 2 }:bv[3]) = { 3 }:bv[3]).", false },
+		{ "ex x (max(x:bv[3], { 2 }:bv[3]) = { 3 }:bv[3]).", true },
+		// a cast across two widths: zero-extended below 4, truncated to
+		// `y = 5`
+		{ "ex x ((bv[4]) x:bv[2] = { 4 }:bv[4]).", false },
+		{ "ex y ((bv[2]) y:bv[4] = { 1 }:bv[2] "
+			"&& !(y:bv[4] = { 1 }:bv[4])).", true },
+		// order atoms: no cycle, and `x = 2`
+		{ "ex x ex y (x:bv[3] < y:bv[3] && y:bv[3] < x:bv[3]).", false },
+		{ "ex x (x:bv[3] <= { 2 }:bv[3] "
+			"&& !(x:bv[3] <= { 1 }:bv[3])).", true } };
+	for (const row& r : rows) {
+		CAPTURE(r.src);
+		fixture f = make(r.src);
+		CHECK(std::ranges::any_of(f.conjuncts,
+			ap::is_linear_arithmetic<node_t>));
+		CHECK(arithmetic_split(f).hit.empty());
+		const size_t asked = entries<ap::table::solver_memo>();
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(entries<ap::table::solver_memo>() == asked);
+		CHECK(tau::get(got).equals_T() == r.truth);
+		CHECK(tau::get(got).equals_F() == !r.truth);
+		check_against_source(got, f);
+		CHECK(ap::ask<node_t>(ap::canonicalise_binder_ids<node_t>(
+			f.quantified)) == (r.truth ? ap::answer::sat
+				: ap::answer::unsat));
+	}
+}
+
+TEST_CASE("V13: a conjunct the guard declines reaches the solver, never the "
+	"sweep") {
+	// A product and a quotient of two variables: every odd square is 1
+	// modulo 8, and `7 / 1 = 7`.
+	for (const char* src : { "ex x (x:bv[3] * x:bv[3] = { 1 }:bv[3]).",
+		"ex x ex y (x:bv[3] / y:bv[3] = { 7 }:bv[3])." })
+	{
+		CAPTURE(src);
+		fixture f = make(src);
+		REQUIRE(f.conjuncts.size() == 1);
+		REQUIRE((holds(f.conjuncts[0], tau::bf_mul)
+			|| holds(f.conjuncts[0], tau::bf_div)));
+		CHECK(!ap::is_linear_arithmetic<node_t>(f.conjuncts[0]));
+		CHECK(arithmetic_split(f).rest.empty());
+		[[maybe_unused]] const size_t asked =
+			entries<ap::table::solver_memo>();
+		const size_t swept = entries<ap::table::qbf_memo>();
+		const ap::call_scope call(
+			std::chrono::steady_clock::duration::max());
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(!ap::call_failed());
+		CHECK(entries<ap::table::qbf_memo>() == swept);
+#ifdef TAU_CACHE
+		CHECK(entries<ap::table::solver_memo>() > asked);
+#endif
+		CHECK(tau::get(got).equals_T());
+		check_against_source(got, f);
 	}
 }
 

@@ -9,8 +9,10 @@
 //
 // Every case is one whole spec through `anti_prenexing::anti_prenex`, parsed
 // with `get_nso_rr`, every variable and constant typed where it occurs. The
-// ring sum is `^`; `+` is arithmetic, which the solver's cases use on
-// purpose. What every case claims, never through an output string:
+// ring sum is `^`; `+` is arithmetic, LINEAR (§1) and read by the sweep,
+// which N14 uses on purpose; the solver's cases multiply two variables,
+// which the guard declines. What every case claims, never through an output
+// string:
 //  1. the output is EQUIVALENT to the input by THE BV ORACLE, the solver
 //     asked whether their exclusive-or is unsatisfiable (running the
 //     pipeline on its own output is not claimed to give the same node back);
@@ -292,19 +294,20 @@ TEST_CASE("N7: F10's unit is swallowed into the query") {
 // --- the solver side --------------------------------------------------------------
 
 TEST_CASE("N8: V3's closed arithmetic resolves through the solver") {
-	// `x` sits under an arithmetic operator, so nothing pins it; the router
-	// hands the atom to the solver, and its closed query decides.
+	// `x` sits under an arithmetic operator the guard declines, so nothing
+	// pins it; the router hands the atom to the solver, and its closed
+	// query decides.
 	SUBCASE("satisfiable: T") {
-		// `x = 3` is `−1` modulo 4.
+		// `x = 1`.
 		const tref got = bv_anti_prenexed(parse(
-			"ex x (x:bv[2] + { 1 }:bv[2] = { 0 }:bv[2])."));
+			"ex x (x:bv[2] * x:bv[2] = { 1 }:bv[2])."));
 		resolved(got);
 		CHECK(tau::get(got).equals_T());
 	}
 	SUBCASE("unsatisfiable: F") {
-		// Adding `1` changes every value.
+		// The squares modulo 4 are 0 and 1.
 		const tref got = bv_anti_prenexed(parse(
-			"ex x (x:bv[2] + { 1 }:bv[2] = x:bv[2])."));
+			"ex x (x:bv[2] * x:bv[2] = { 2 }:bv[2])."));
 		resolved(got);
 		CHECK(tau::get(got).equals_F());
 	}
@@ -312,20 +315,20 @@ TEST_CASE("N8: V3's closed arithmetic resolves through the solver") {
 
 TEST_CASE("N9: V6's mixed block resolves, one component per engine") {
 	// No atom mentions both `x` and `y`: two components (§5). The `x` one is
-	// the solver's, open and valid (`x = −a`); the `y` one is the finite
+	// the solver's, open and valid (`x = 1`); the `y` one is the finite
 	// method's closed tier-2 query, `T` over bv[2].
 	const tref got = bv_anti_prenexed(parse(
-		"ex x, y (x:bv[2] + a:bv[2] = { 0 }:bv[2] "
+		"ex x, y (x:bv[2] * a:bv[2] = a:bv[2] "
 		"&& !(y:bv[2] = { 0 }:bv[2]) && !(y:bv[2] = { 3 }:bv[2]))."));
 	resolved(got);
 	CHECK(tau::get(got).equals_T());
 }
 
 TEST_CASE("N10: V4's undecided arithmetic block waits") {
-	// `x·1 ∈ {0, 1}`, so `a ∈ {0, 1}` alone satisfies the atom: the solver's
+	// An odd `a` has an inverse modulo 4, an even one none: the solver's
 	// open query is neither valid nor unsatisfiable, and re-wraps.
 	const tref got = bv_anti_prenexed(parse(
-		"ex x ((x:bv[2] & { 1 }:bv[2]) + a:bv[2] = { 1 }:bv[2])."));
+		"ex x (x:bv[2] * a:bv[2] = { 1 }:bv[2])."));
 	waits(got, 1);
 }
 
@@ -409,6 +412,44 @@ TEST_CASE("N13: a compound guard is split on as one unit") {
 		ap::try_decompose<node_t>(clause, X, c);
 	ap::guard_size_max = guard_max;
 	CHECK(!census_only.has_value());
+}
+
+// --- LINEAR content ---------------------------------------------------------------
+
+TEST_CASE("N14: a LINEAR block resolves through the sweep, the solver asked "
+	"nothing") {
+	// The router takes each atom as LINEAR, so the pure side's tier-2 query
+	// holds it and the sweep decides; `solver_memo` gains no entry.
+	auto solver_entries = [] {
+		const auto* m = ap::table_ptr<node_t, ap::table::solver_memo>();
+		return m ? m->size() : 0;
+	};
+	SUBCASE("a sum: T") {
+		// `x = 3` is `−1` modulo 4.
+		const size_t asked = solver_entries();
+		const tref got = bv_anti_prenexed(parse(
+			"ex x (x:bv[2] + { 1 }:bv[2] = { 0 }:bv[2])."));
+		resolved(got);
+		CHECK(tau::get(got).equals_T());
+		CHECK(solver_entries() == asked);
+	}
+	SUBCASE("a sum: F") {
+		// Adding `1` changes every value.
+		const size_t asked = solver_entries();
+		const tref got = bv_anti_prenexed(parse(
+			"ex x (x:bv[2] + { 1 }:bv[2] = x:bv[2])."));
+		resolved(got);
+		CHECK(tau::get(got).equals_F());
+		CHECK(solver_entries() == asked);
+	}
+	SUBCASE("open and valid: x = −a") {
+		const size_t asked = solver_entries();
+		const tref got = bv_anti_prenexed(parse(
+			"ex x (x:bv[2] + a:bv[2] = { 0 }:bv[2])."));
+		resolved(got);
+		CHECK(tau::get(got).equals_T());
+		CHECK(solver_entries() == asked);
+	}
 }
 
 } // TEST_SUITE

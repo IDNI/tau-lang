@@ -25,7 +25,8 @@
  * nothing. A FAIL stops the walk the same way.
  *
  * MEMOS local to the call, formula node → BDD and, per type read, term node
- * → its slices, so a shared subformula is blasted once: a node's BDD is a
+ * → its slices and operand pair → the borrows of their difference and their
+ * comparison, so a shared subformula is read once: a node's BDD is a
  * function of its variables' bits, which are fixed for the sweep.
  *
  * A variable's bit is minted with the engine's `add`, not with `bit`, which
@@ -41,17 +42,6 @@
 #include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
-
-template <NodeType node>
-bool finite_types<node>::admits(ba_type_id t) {
-	if (t == 0 || t == last) return true;
-	if (!pack_type_is_finite<node>(t)) return false;
-	const std::optional<size_t> o = pack_owner_index<node>(t);
-	if (!owner) owner = o;
-	if (o != owner) return false;
-	last = t;
-	return true;
-}
 
 namespace blast_detail {
 
@@ -98,10 +88,21 @@ struct sweeper {
 		/// What a stopped walk hands back for a term; nothing reads it.
 		slices stub;
 		subtree_unordered_map<node, slices> terms;
+		/// `s ⊟ t`'s borrows per operand pair `(s, t)`, built by a
+		/// subtraction; the last one also serves the pair's comparisons.
+		std::unordered_map<std::pair<tref, tref>, slices,
+			tref_pair_hash<node>,
+			subtree_pair_equal<node, tref>> borrows;
+		/// `s < t` per operand pair `(s, t)` read before any subtraction
+		/// built its borrows: for `s < t`, `t ≤ s`, `min` and `max`.
+		std::unordered_map<std::pair<tref, tref>, sweep_bdd,
+			tref_pair_hash<node>,
+			subtree_pair_equal<node, tref>> comparisons;
 	};
 
 	const subtree_unordered_map<node, size_t>& rank;
 	finite_types<node> types;
+	linear_arithmetic<sweep_bdd> arith{ handle::zero(), handle::one() };
 	subtree_unordered_map<node, sweep_bdd> formulas;
 	/// Node-based, so a reading stays put while another one opens.
 	std::unordered_map<ba_type_id, reading> readings;
@@ -129,7 +130,7 @@ struct sweeper {
 		const size_t width = width_of(t);
 		if (width == 0) return nullptr;
 		return &readings.emplace(t, reading{ t, width,
-			slices(width, handle::hfalse), {} }).first->second;
+			slices(width, handle::hfalse), {}, {}, {} }).first->second;
 	}
 
 	/// A node carrying a type of its own other than the reading's: a
@@ -158,6 +159,25 @@ struct sweeper {
 	const slices& fail_term(const reading& r) const {
 		fail<node>();
 		return r.stub;
+	}
+
+	/// The borrows of `s ⊟ t` under @p r, `b_0` to `b_n`.
+	const slices& borrows(tref s, tref t, reading& r) {
+		if (auto it = r.borrows.find({ s, t }); it != r.borrows.end())
+			return it->second;
+		return r.borrows.emplace(std::pair{ s, t }, arith.borrows(
+			term(s, r), term(t, r), r.width + 1)).first->second;
+	}
+
+	/// `s < t` under @p r: the pair's last borrow when a subtraction built
+	/// its chain, else built from the top bit down.
+	sweep_bdd less(tref s, tref t, reading& r) {
+		if (auto it = r.borrows.find({ s, t }); it != r.borrows.end())
+			return it->second.back();
+		if (auto it = r.comparisons.find({ s, t });
+			it != r.comparisons.end()) return it->second;
+		return r.comparisons.emplace(std::pair{ s, t },
+			arith.less(term(s, r), term(t, r))).first->second;
 	}
 
 	sweep_bdd formula(tref n);
@@ -207,6 +227,13 @@ sweep_bdd sweeper<node>::formula(tref n) {
 		for (size_t i = 0; i < a->width; ++i)
 			eqs[i] = ~(ls[i] ^ rs[i]);
 		r = handle::and_many(eqs);
+	} else if (is_order_atom<node>(n)) {
+		reading* a = read_as(find_ba_type<node>(n));
+		if (!a) return fail_formula();
+		const tref ls = t[0].first(), rs = t[0].second();
+		// `s ≤ t` is `¬(t < s)`.
+		r = t.child_is(tau::bf_lt) ? less(ls, rs, *a)
+			: ~less(rs, ls, *a);
 	} else return fail_formula();
 	return formulas.emplace(n, r).first->second;
 }
@@ -230,8 +257,7 @@ const slices& sweeper<node>::term(tref n, reading& r) {
 	} else if (a.is_ba_constant()) {
 		const auto bits = pack_finite_bits<node>(r.type, n);
 		if (!bits) return fail_term(r);
-		for (size_t i = 0; i < width; ++i)
-			s[i] = (*bits)[i] ? handle::one() : handle::zero();
+		s = arith.constant(*bits);
 	} else if (a.is(tau::bf_neg)) {
 		const slices& x = term(a.first(), r);
 		for (size_t i = 0; i < width; ++i) s[i] = ~x[i];
@@ -267,6 +293,48 @@ const slices& sweeper<node>::term(tref n, reading& r) {
 					kind == tau_term_bdd<node>::all);
 			}
 			s[i] = b;
+		}
+	} else if (a.is(tau::bf_cast)) {
+		// The operand at its own type's width.
+		reading* o = read_as(find_ba_type<node>(a.first()));
+		if (!o) return fail_term(r);
+		s = arith.cast(term(a.first(), *o), width);
+	} else if (a.is(tau::bf_add)) {
+		s = arith.add(term(a.first(), r), term(a.second(), r));
+	} else if (a.is(tau::bf_sub)) {
+		s = arith.difference(term(a.first(), r), term(a.second(), r),
+			borrows(a.first(), a.second(), r));
+	} else if (a.is(tau::bf_min) || a.is(tau::bf_max)) {
+		const tref x = a.first(), y = a.second();
+		const sweep_bdd lt = less(x, y, r);
+		s = a.is(tau::bf_min) ? arith.select(lt, term(x, r), term(y, r))
+			: arith.select(lt, term(y, r), term(x, r));
+	} else if (a.is(tau::bf_mul) || a.is(tau::bf_div) || a.is(tau::bf_mod)
+		|| a.is(tau::bf_shl) || a.is(tau::bf_shr))
+	{
+		// A symbolic multiplier, divisor or count, and a divisor of
+		// 0, are FAIL: the guard admits none of them. A stopped walk's
+		// stub reads as 0, which is no FAIL.
+		const slices& x = term(a.first(), r);
+		const slices& y = term(a.second(), r);
+		if (stopped()) return r.stub;
+		const auto c = arith.constant_of(y);
+		if (a.is(tau::bf_mul)) {
+			if (c) s = arith.multiply(x, *c);
+			else if (const auto d = arith.constant_of(x))
+				s = arith.multiply(y, *d);
+			else return fail_term(r);
+		} else if (!c) return fail_term(r);
+		else if (a.is(tau::bf_shl) || a.is(tau::bf_shr)) {
+			const size_t k = arith.count(*c, width);
+			s = a.is(tau::bf_shl) ? arith.shift_left(x, k)
+				: arith.shift_right(x, k);
+		} else if (std::ranges::find(*c, true) == c->end())
+			return fail_term(r);
+		else {
+			auto d = arith.divide(x, *c);
+			s = std::move(a.is(tau::bf_div) ? d.quotient
+				: d.remainder);
 		}
 	} else return fail_term(r);
 	return r.terms.emplace(n, std::move(s)).first->second;
@@ -340,6 +408,18 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 		universal ? nonzero : one };
 }
 
+/// Does the routed query @p k hold LINEAR content (§1)? Every arithmetic
+/// operator and order atom the router lets reach the sweep is LINEAR.
+template <NodeType node>
+bool holds_linear(tref k) {
+	using tau = tree<node>;
+	return tau::get(k).find_top([](tref m) {
+		const tau& t = tau::get(m);
+		return t.is(tau::bf_lt) || t.is(tau::bf_lteq)
+			|| is_non_boolean_term<node>(m);
+	}) != nullptr;
+}
+
 } // namespace blast_detail
 
 template <NodeType node>
@@ -363,8 +443,12 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	}
 	// FAIL aborts the call: no budget miss for ASK to make up (§7).
 	if (call_failed()) return std::nullopt;
-	const answer a = ask<node>(k);
-	if (a != answer::unknown) return a == answer::sat;
+	// TODO (HIGH) restore the solver fallback for linear queries once the
+	// guard estimates cost and the sweep's linear reading is optimised.
+	if (!blast_detail::holds_linear<node>(k)) {
+		const answer a = ask<node>(k);
+		if (a != answer::unknown) return a == answer::sat;
+	}
 	taint<node>();
 	return std::nullopt;
 }

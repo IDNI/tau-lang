@@ -1153,7 +1153,10 @@ TEST_CASE("is_pure_formula: an order atom, arithmetic, a reference, an impure un
 	CHECK(!pure(typed("x:bv[2] <= y:bv[2].")));
 	CHECK(!pure(typed("x:bv[2] + y:bv[2] = { 0 }:bv[2].")));
 	CHECK(!pure(typed("x:bv[2] = { 0 }:bv[2] && q(y).")));
-	CHECK(!pure(typed("ex y (x:bv[2] + y:bv[2] = { 0 }:bv[2]).")));
+	// A unit takes its LINEAR atoms, never other arithmetic.
+	CHECK(pure(typed("ex y (x:bv[2] + y:bv[2] = { 0 }:bv[2]).")));
+	CHECK(pure(typed("ex y (!(x:bv[2] <= y:bv[2])).")));
+	CHECK(!pure(typed("ex y (x:bv[2] * y:bv[2] = { 0 }:bv[2]).")));
 	// a `bf_neq` atom, as `wff` parses `!=`
 	tref neq = wff("x:bv[2] != { 0 }:bv[2]");
 	REQUIRE(is_child<node_t>(neq, tau::bf_neq));
@@ -1177,9 +1180,91 @@ TEST_CASE("is_pure_formula: two types side by side, and the types it reports") {
 	CHECK(ap::is_pure_formula<node_t>(typed("ex y ex z (y:bv[4] "
 		"= { 1 }:bv[4] && x:bv[2] & z:bv[2] = { 0 }:bv[2])."), &types));
 	CHECK(types.size() == 2);
-	// A cast is impure, whatever the types.
+	// A cast atom is LINEAR: a unit takes it, and reports the binder's and
+	// the atom's types; outside a unit it is impure.
+	types.clear();
+	CHECK(ap::is_pure_formula<node_t>(
+		typed("ex y ((bv[4]) x:bv[2] = y:bv[4])."), &types));
+	CHECK(types == ap::type_set{ bv_type_id<node_t>(4) });
 	CHECK(!ap::is_pure_formula<node_t>(
-		typed("ex y ((bv[4]) x:bv[2] = y:bv[4]).")));
+		typed("(bv[4]) x:bv[2] = y:bv[4].")));
+}
+
+TEST_CASE("is_linear_arithmetic: every LINEAR operator, and an order atom") {
+	auto linear = [](const char* sample) {
+		return ap::is_linear_arithmetic<node_t>(typed(sample)); };
+	CHECK(linear("x:bv[4] + y:bv[4] = { 3 }:bv[4]."));
+	CHECK(linear("x:bv[4] - y:bv[4] = { 3 }:bv[4]."));
+	CHECK(linear("x:bv[4] * { 3 }:bv[4] = y:bv[4]."));
+	CHECK(linear("{ 3 }:bv[4] * x:bv[4] = y:bv[4]."));
+	CHECK(linear("x:bv[4] / { 3 }:bv[4] = y:bv[4]."));
+	CHECK(linear("x:bv[4] % { 3 }:bv[4] = y:bv[4]."));
+	CHECK(linear("x:bv[4] << { 1 }:bv[4] = y:bv[4]."));
+	CHECK(linear("x:bv[4] >> { 1 }:bv[4] = y:bv[4]."));
+	CHECK(linear("min(x:bv[4], y:bv[4]) = { 1 }:bv[4]."));
+	CHECK(linear("max(x:bv[4], y:bv[4]) = { 1 }:bv[4]."));
+	CHECK(linear("(bv[8]) x:bv[4] = y:bv[8]."));
+	CHECK(linear("x:bv[4] <= y:bv[4]."));
+	CHECK(linear("x:bv[4] < y:bv[4]."));
+	// Under one `¬`, beside the BA operations, and at the leaves of a
+	// negative tree.
+	CHECK(linear("!(x:bv[4] + { 1 }:bv[4] = y:bv[4])."));
+	CHECK(linear("!(x:bv[4] < y:bv[4])."));
+	CHECK(linear("(x:bv[4] & y:bv[4]) + { 1 }:bv[4] = z:bv[4]'."));
+	const tref tree = typed("!(x:bv[4] + { 1 }:bv[4] = { 0 }:bv[4]) "
+		"|| !(y:bv[4] = { 0 }:bv[4]).");
+	REQUIRE(ap::is_negative_tree<node_t>(tree));
+	CHECK(ap::is_linear_arithmetic<node_t>(tree));
+	CHECK(ap::find<node_t, ap::table::linear_memo>(tree) != nullptr);
+	// Prepared, a side is BDD-backed and read leaf by leaf.
+	const tref prepared = ap::prepare_terms<node_t>(
+		typed("(x:bv[4] + { 1 }:bv[4]) & z:bv[4] = y:bv[4]."));
+	const auto [l, r] = sides(prepared);
+	REQUIRE((th::is_bdd_backed(l) || th::is_bdd_backed(r)));
+	CHECK(ap::is_linear_arithmetic<node_t>(prepared));
+}
+
+TEST_CASE("is_linear_arithmetic: what the guard declines") {
+	auto linear = [](const char* sample) {
+		return ap::is_linear_arithmetic<node_t>(typed(sample)); };
+	// Pure: no LINEAR operator and no order atom.
+	CHECK(!linear("x:bv[4] & y:bv[4] = { 3 }:bv[4]."));
+	// No constant side, a variable divisor or count.
+	CHECK(!linear("x:bv[4] * y:bv[4] = { 3 }:bv[4]."));
+	CHECK(!linear("x:bv[4] / y:bv[4] = { 1 }:bv[4]."));
+	CHECK(!linear("x:bv[4] << y:bv[4] = { 1 }:bv[4]."));
+	// No finite type, and no conjunct the guard takes at all.
+	CHECK(!ap::is_linear_arithmetic<node_t>(order_atom(tbf("x"), tbf("y"))));
+	CHECK(!linear("ex y (x:bv[4] + y:bv[4] = { 0 }:bv[4])."));
+	CHECK(!linear("x:bv[4] + { 1 }:bv[4] = { 0 }:bv[4] "
+		"|| y:bv[4] = { 0 }:bv[4]."));
+	// A reference and a functional quantifier.
+	const size_t bv4 = bv_type_id<node_t>(4);
+	const tref x = tau::build_bf_variable("x", bv4);
+	const tref ref = tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
+		tau::build_ref("r", trefs{ tau::build_bf_variable("w", bv4) }),
+		bv4), bv4);
+	CHECK(!ap::is_linear_arithmetic<node_t>(
+		build_bf_eq_0<node_t>(tau::build_bf_add(x, ref))));
+	const tref chain = tb::build_functional_quantifiers(
+		{ { tau::build_variable("y", bv4), tb::all } },
+		tau::build_bf_and(tau::build_bf_variable("y", bv4),
+			tau::build_bf_variable("a", bv4)));
+	REQUIRE(tau::get(chain).child_is(tau::bf_fall));
+	CHECK(!ap::is_linear_arithmetic<node_t>(
+		build_bf_eq_0<node_t>(tau::build_bf_add(x, chain))));
+	// A divisor of 0, built with the hooks off, which would fold it.
+	use_hooks_guard<node_t> g(false);
+	auto constant = [bv4](size_t v) {
+		return tau::build_bf_ba_constant(
+			node_t::constant{ make_bitvector_value(4, v) }, bv4); };
+	const tref y = tau::build_bf_variable("y", bv4);
+	CHECK(ap::is_linear_arithmetic<node_t>(build_bf_eq<node_t>(
+		tau::build_bf_div(x, constant(3)), y)));
+	CHECK(!ap::is_linear_arithmetic<node_t>(build_bf_eq<node_t>(
+		tau::build_bf_div(x, constant(0)), y)));
+	CHECK(!ap::is_linear_arithmetic<node_t>(build_bf_eq<node_t>(
+		tau::build_bf_mod(x, constant(0)), y)));
 }
 #endif // TAU_PACK_HAS_BA_BV
 

@@ -11,9 +11,10 @@
 // type, split the way ELIMINATE_BLOCK hands a clause over: the block read
 // off the binder chain, the component's ctx over it, and the body prepared
 // (`prepare_terms`) and taken as its conjunct list. Every variable is typed
-// where it occurs. The ring sum is `^`: Tau parses `+` as arithmetic, which
-// F1 uses on purpose. A negative literal is spelled `!(l = r)`, the one
-// negative shape invariant 4 leaves.
+// where it occurs. The ring sum is `^`: Tau parses `+` as arithmetic, LINEAR
+// (§1) and read by the sweep, which F13 uses on purpose; F1 freezes a
+// product of two variables, which the guard declines. A negative literal is
+// spelled `!(l = r)`, the one negative shape invariant 4 leaves.
 //
 // THE ORACLE is the solver: `bv_equivalent(a, b)` holds when the
 // exclusive-or of the two FINISHED formulas is unsatisfiable, its free
@@ -181,19 +182,20 @@ TEST_SUITE("anti_prenex/eliminate/pure_finite") {
 
 TEST_CASE("F1: what the sweep cannot read freezes its component") {
 	SUBCASE("an order atom, beside a component decided F") {
-		// `y ≤ b` freezes the `y` component; the `x` one is R13's
+		// `y × y ≤ b` freezes the `y` component; the `x` one is R13's
 		// clause over bv[1], whose query is `F` — whatever is frozen.
 		fixture f = make("ex x ex y (!(x:bv[1] = { 0 }:bv[1]) "
-			"&& !(x:bv[1] = { 1 }:bv[1]) && y:bv[1] <= b:bv[1]).");
+			"&& !(x:bv[1] = { 1 }:bv[1]) "
+			"&& y:bv[1] * y:bv[1] <= b:bv[1]).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_F());
 		check_against_source(got, f);
 	}
 	SUBCASE("an arithmetic atom, beside a component decided at tier 0") {
-		// `x + a = 0` freezes; `∀_y (y ∪ b) = b` leaves `b = 0` beside
+		// `x × a = 1` freezes; `∀_y (y ∪ b) = b` leaves `b = 0` beside
 		// it.
-		fixture f = make("ex x ex y (x:bv[2] + a:bv[2] = { 0 }:bv[2] "
+		fixture f = make("ex x ex y (x:bv[2] * a:bv[2] = { 1 }:bv[2] "
 			"&& y:bv[2] | b:bv[2] = { 0 }:bv[2]).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
@@ -612,6 +614,59 @@ TEST_CASE("F12: a negative the squeeze frees of the block is a part of its own")
 	CHECK(!ap::fv_meets<node_t>(rest, f.P));
 	CHECK(bv_equivalent(rest,
 		parse("!(b:bv[2] ^ c:bv[2] = { 0 }:bv[2]).")));
+}
+
+// --- LINEAR conjuncts -------------------------------------------------------------
+
+TEST_CASE("F13: a LINEAR conjunct rides through SQUEEZE untouched and forces "
+	"tier 2") {
+	const auto owner = [](const fixture& f) {
+		return pack_owner_index<node_t>(find_ba_type<node_t>(f.P[0])); };
+	SUBCASE("neither a positive nor a negative") {
+		fixture f = make("ex x (x:bv[3] + { 1 }:bv[3] = y:bv[3] "
+			"&& x:bv[3] & a:bv[3] = { 0 }:bv[3] "
+			"&& !(x:bv[3] & b:bv[3] = { 0 }:bv[3])).");
+		const auto lin = std::ranges::find_if(f.conjuncts,
+			ap::is_linear_arithmetic<node_t>);
+		REQUIRE(lin != f.conjuncts.end());
+		CHECK(!ap::pure_finite_opaque<node_t>(*lin, f.P, owner(f)));
+		const auto s = ap::squeeze<node_t>(f.conjuncts, f.P);
+		REQUIRE(!s.decided_false);
+		// The very node, in the clause; outside every component and
+		// every negative.
+		CHECK(std::ranges::find(s.conjuncts, *lin) != s.conjuncts.end());
+		CHECK(s.negatives.size() == 1);
+		CHECK(std::ranges::none_of(s.negatives, [&lin](tref m) {
+			return same(m, *lin); }));
+		REQUIRE(s.comps.size() == 1);
+		CHECK(s.f.size() == 1);
+	}
+	SUBCASE("a positive LINEAR atom alone: tier 0 would answer T") {
+		// `x ⊞ 1 = x` holds for no `x`.
+		fixture f = make("ex x (x:bv[2] + { 1 }:bv[2] = x:bv[2]).");
+		REQUIRE(f.conjuncts.size() == 1);
+		REQUIRE(ap::is_linear_arithmetic<node_t>(f.conjuncts[0]));
+		const tref got = ap::eliminate_pure_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(tau::get(got).equals_F());
+		check_against_source(got, f);
+	}
+	SUBCASE("beside one negative: tier 1 would answer T") {
+		// `x ⊞ 1 = 0` asks `x = 3`, which the negative refuses.
+		fixture f = make("ex x (!(x:bv[2] = { 3 }:bv[2]) "
+			"&& x:bv[2] + { 1 }:bv[2] = { 0 }:bv[2]).");
+		const tref got = ap::eliminate_pure_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(tau::get(got).equals_F());
+		check_against_source(got, f);
+	}
+	SUBCASE("a declined product freezes") {
+		fixture f = make("ex x (x:bv[2] * a:bv[2] = { 1 }:bv[2]).");
+		REQUIRE(f.conjuncts.size() == 1);
+		CHECK(!ap::is_linear_arithmetic<node_t>(f.conjuncts[0]));
+		CHECK(ap::pure_finite_opaque<node_t>(f.conjuncts[0], f.P,
+			owner(f)));
+	}
 }
 
 // --- keep mode --------------------------------------------------------------------

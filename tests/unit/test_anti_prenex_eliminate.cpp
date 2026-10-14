@@ -335,11 +335,12 @@ TEST_CASE("E4b: a pure bitvector block is decided by the finite method") {
 }
 
 TEST_CASE("E4c: an arithmetic bitvector block is decided by the solver") {
-	// `x` sits under an arithmetic operator, so `x + a = 0` pins nothing
-	// (§1 leaf hazard) and the router hands it to the solver: the query
-	// `∃x (x + a = 0)` is open, and closed by `∀a` it is valid (`x = −a`),
-	// so the block is `T` and `z·b = 0` is all that is left.
-	fixture f = make("ex x (x:bv[2] + a:bv[2] = { 0 }:bv[2] "
+	// `x` sits under an arithmetic operator the LINEAR guard declines, so
+	// `x × a = a` pins nothing (§1 leaf hazard) and the router hands it to
+	// the solver: the query `∃x (x × a = a)` is open, and closed by `∀a` it
+	// is valid (`x = 1`), so the block is `T` and `z·b = 0` is all that is
+	// left.
+	fixture f = make("ex x (x:bv[2] * a:bv[2] = a:bv[2] "
 		"&& z:bv[2] b:bv[2] = { 0 }:bv[2]).");
 	REQUIRE(!ap::try_witness<node_t>(f.P[0], f.clause, f.c));
 	trefs indep;

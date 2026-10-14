@@ -17,11 +17,11 @@
  *
  * §7's table routes a type by its algebra's capabilities: an atomless type
  * to the atomless method, a finite one to the router — the finite method for
- * pure content, the algebra's closed decision for the rest, a freeze for
- * what neither reads — and a non-ABA ω-categorical one to its owner's own
- * elimination; its `⊥` row re-wraps, undecided rather than answered
- * (invariant 3). A call past its time limit returns `nullptr` instead (§3),
- * and a call that met a FAIL an error (§7).
+ * pure and LINEAR content, the algebra's closed decision for the rest, a
+ * freeze for what neither reads — and a non-ABA ω-categorical one to its
+ * owner's own elimination; its `⊥` row re-wraps, undecided rather than
+ * answered (invariant 3). A call past its time limit returns `nullptr`
+ * instead (§3), and a call that met a FAIL an error (§7).
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_H__

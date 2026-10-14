@@ -95,31 +95,40 @@ squeeze_result<node> squeeze(const trefs& conjuncts, const block& X) {
 	using thandle = term_handle<node>;
 	using namespace conditions_detail;
 	squeeze_result<node> r;
-	// STEP 1 — the zero form, conjunct by conjunct. An atom that folds to
-	// `T` says nothing and is dropped; one that folds to `F` decides the
+	// STEP 1 — the zero form, conjunct by conjunct, the positives and the
+	// negatives read off in the clause's order. An atom that folds to `T`
+	// says nothing and is dropped; one that folds to `F` decides the
 	// clause, and nothing after it is computed. A tree whose literal folds
-	// can collapse to a conjunction: its members are conjuncts of their own,
-	// or step 2 would read none of them.
+	// can collapse to a conjunction: its members are conjuncts of their
+	// own, or step 2 would read none of them.
 	r.conjuncts.reserve(conjuncts.size());
-	for (tref c : conjuncts)
+	trefs positives;
+	for (tref c : conjuncts) {
+		// No BA polynomial in X: neither a positive nor a negative.
+		if (is_linear_arithmetic<node>(c)) {
+			r.conjuncts.push_back(c);
+			continue;
+		}
 		for (tref n : get_cnf_wff_clauses<node>(zero_form<node>(c)))
 		{
 			if (tau::get(n).equals_T()) continue;
-			if (tau::get(n).equals_F())
-				return r.conjuncts.clear(), r.decided_false = true, r;
+			if (tau::get(n).equals_F()) {
+				squeeze_result<node> decided;
+				decided.decided_false = true;
+				return decided;
+			}
 			DBG(assert(!is_negative_tree<node>(c)
 				|| is_negated_equation<node>(n)
 				|| is_negative_tree<node>(n));)
 			r.conjuncts.push_back(n);
+			if (is_child<node>(n, tau::bf_eq))
+				positives.push_back(n);
+			else if (is_negated_equation<node>(n)
+				|| is_negative_tree<node>(n))
+				r.negatives.push_back(n);
 		}
-	// STEP 2 — the positives squeezed per component, the negatives read off
-	// in the clause's order.
-	trefs positives;
-	for (tref c : r.conjuncts) {
-		if (is_child<node>(c, tau::bf_eq)) positives.push_back(c);
-		else if (is_negated_equation<node>(c)
-			|| is_negative_tree<node>(c)) r.negatives.push_back(c);
 	}
+	// STEP 2 — the positives squeezed per component.
 	// A union takes its terms' type id, so a one-term union is that term's
 	// own node.
 	std::vector<part<node>> ps = parts<node>(positives, X);

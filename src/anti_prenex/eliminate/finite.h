@@ -9,29 +9,27 @@
  * translatability. The solver is the owning algebra's closed decision (`ASK`,
  * ask.h). The PURE fragment —
  * (¬)equations over `∪ · ′` and the ring sum, functional quantifiers
- * included — is the finite method's (pure_finite.h), which asks the solver
- * only where its sweep gives up.
+ * included — and the LINEAR conjuncts `IS_LINEAR_ARITHMETIC` accepts are the
+ * finite method's (pure_finite.h), whose sweep reads LINEAR content bit by
+ * bit; it asks the solver only where its sweep gives up on pure content.
  * The rest is the solver's: a block variable under an arithmetic operator
- * admits no Shannon expansion, so no BDD-engine move applies to it (§1 leaf
+ * admits no Shannon expansion, so no term-BDD move applies to it (§1 leaf
  * hazard), and an order atom is arithmetic. Tau writes the ring sum `^`; its
  * `+` is arithmetic.
  *
  * THE SPLIT, `SPLIT_ARITHMETIC`, is `partition_parts` (parts.h) under
- * impurity. PURE is `is_pure_formula`: a pure (¬)equation,
- * functional-quantifier terms included, a negative tree of pure literals, or
- * a binder unit with a recursively pure body. A part holding an impure
- * conjunct goes to the solver's side `A` whole and the rest, all pure, to
- * the finite side `B`; parts share no block variable, so
- * `∃X(A ∧ B) ≡ ∃X_A.A ∧ ∃X_B.B`.
- *
- * EVERY ARITHMETIC CONJUNCT IS THE SOLVER'S: the linear-arithmetic
- * conversion that would move one to the pure side (`IS_LINEAR_ARITHMETIC`,
- * `LINEAR_ARITHMETIC_TO_BA`) is §9's open item.
+ * impurity. A conjunct is impure when it is neither in `L` — the LINEAR
+ * conjuncts, `is_linear_arithmetic` — nor PURE, `is_pure_formula`: a pure
+ * (¬)equation, functional-quantifier terms included, a negative tree of pure
+ * literals, or a binder unit whose body is recursively pure, its LINEAR
+ * atoms accepted. A part holding an impure conjunct goes to the solver's
+ * side `A` whole and the rest to the finite side `B`; parts share no block
+ * variable, so `∃X(A ∧ B) ≡ ∃X_A.A ∧ ∃X_B.B`.
  *
  * WHAT NEITHER ENGINE READS FREEZES (invariant 3): a reference, a temporal
  * operator, a unit whose body the engines cannot translate, and an impure
  * conjunct carrying a functional quantifier — the solver has no term-level
- * binder, and the finite side reads pure content alone.
+ * binder, and the finite side reads pure and LINEAR content alone.
  *
  * A block may hold several finite types of one algebra, joined by casts
  * (invariant 2): the sweep reads each at its own width, the solver every
@@ -66,8 +64,8 @@ namespace idni::tau_lang::anti_prenexing {
  * conjunct carrying a FUNCTIONAL QUANTIFIER. A BDD-backed term is read leaf
  * by leaf.
  *
- * Everything else one engine reads: a pure conjunct the finite side, an
- * impure one without a chain the solver.
+ * Everything else one engine reads: a pure or LINEAR conjunct the finite
+ * side, any other one without a chain the solver.
  *
  * @param owner the block's algebra, its position in the pack
  *        (`pack_owner_index`)
@@ -80,8 +78,9 @@ bool finite_opaque(tref conjunct, std::optional<size_t> owner);
  * equivalent to `∃X.⋀conjuncts` over a finite type.
  *
  * The method contract (§7) holds on entry. FREEZE what neither engine
- * reads, SPLIT the rest; the pure side is `ELIMINATE_PURE_FINITE_CLAUSE`'s, and
- * its `F` decides; the arithmetic side is `SOLVE_ARITHMETIC`'s — one solver
+ * reads, SPLIT the rest; the pure side, LINEAR conjuncts with it, is
+ * `ELIMINATE_PURE_FINITE_CLAUSE`'s, and its `F` decides; the arithmetic side
+ * is `SOLVE_ARITHMETIC`'s — one solver
  * query with its binder units swallowed as written, decided closed as it is
  * or open by closing its free variables both ways.
  *

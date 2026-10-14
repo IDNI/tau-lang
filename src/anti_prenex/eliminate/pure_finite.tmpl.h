@@ -23,14 +23,6 @@ namespace idni::tau_lang::anti_prenexing {
 
 namespace pure_finite_detail {
 
-/// §7 a conversion emission, by shape: an ∨-node that is no negative tree,
-/// the one non-literal, non-unit conjunct shape the push never builds.
-template <NodeType node>
-bool is_emission(tref m) {
-	return is_child<node>(m, tree<node>::wff_or)
-		&& !is_negative_tree<node>(m);
-}
-
 /**
  * @brief §7 the MIDDLE TIER on the one negative `t`, a nested tree: the
  * ∨-join of its root's literal conditions and, unless they decide it, the
@@ -68,6 +60,11 @@ bool pure_finite_opaque(tref conjunct, const block& X,
 	std::optional<size_t> owner)
 {
 	using tau = tree<node>;
+	// Swallowed whole into the tier-2 query, where the sweep reads it. The
+	// guard keeps its types to one finite algebra, so one type names it.
+	if (is_linear_arithmetic<node>(conjunct))
+		return !finite_types<node>(owner).admits(
+			find_ba_type<node>(conjunct));
 	auto literal_opaque = [&X](tref l) {
 		return !is_pure_equation<node>(l)
 			|| atomless_opaque<node>(l, X);
@@ -90,9 +87,7 @@ bool pure_finite_opaque(tref conjunct, const block& X,
 		return opaque;
 	}
 	// Swallowed whole into the tier-2 query when the sweep can read it.
-	if (is_child_quantifier<node>(conjunct)
-		|| pure_finite_detail::is_emission<node>(conjunct))
-	{
+	if (is_child_quantifier<node>(conjunct)) {
 		type_set types;
 		if (!is_pure_formula<node>(conjunct, &types)) return true;
 		finite_types<node> readable(owner);
@@ -226,10 +221,17 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 	const block& X, ctx<node>& c)
 {
 	using tau = tree<node>;
+	// A LINEAR conjunct is neither a positive nor a negative (§1).
+	auto negative = [](tref m) {
+		return (is_negated_equation<node>(m)
+				|| is_negative_tree<node>(m))
+			&& !is_linear_arithmetic<node>(m);
+	};
 	// The gate counts the literals over the singles and the flat trees.
 	std::vector<trefs> lits(conjuncts.size());
 	size_t count = 0;
 	for (size_t i = 0; i < conjuncts.size(); ++i) {
+		if (!negative(conjuncts[i])) continue;
 		if (is_negated_equation<node>(conjuncts[i]))
 			lits[i] = { conjuncts[i] };
 		else if (is_flat_tree<node>(conjuncts[i]))
@@ -245,8 +247,7 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 	for (tref m : out) {
 		if (!m) continue;
 		r.conjuncts.push_back(m);
-		if (is_negated_equation<node>(m) || is_negative_tree<node>(m))
-			r.negatives.push_back(m);
+		if (negative(m)) r.negatives.push_back(m);
 		for (tref x : fv_intersect<node>(m, X)) held.insert(x);
 	}
 	for (tref x : X)
@@ -300,7 +301,8 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c) {
 	std::vector<std::pair<size_t, size_t>> by_size;
 	for (size_t i = 0; i < ps.size(); ++i) {
 		if (std::ranges::all_of(ps[i].conjuncts, [](tref m) {
-			return is_child<node>(m, tau::bf_eq); })) continue;
+			return is_child<node>(m, tau::bf_eq)
+				&& !is_linear_arithmetic<node>(m); })) continue;
 		size_t size = 0;
 		for (tref m : ps[i].conjuncts) size += formula_size<node>(m);
 		by_size.emplace_back(size, i);
@@ -363,10 +365,11 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 	// 3. `pos`, implied by the clause: its `F` decides before any query.
 	const tref pos = positive_condition<node>(s.comps, c);
 	if (tau::get(pos).equals_F()) return _F<node>();
-	// 4. A unit or an emission does not factor: tier 2 whatever else.
+	// 4. A unit or a LINEAR conjunct does not factor: tier 2 whatever
+	// else.
 	const bool swallowed = std::ranges::any_of(sb.conjuncts, [](tref m) {
 		return is_child_quantifier<node>(m)
-			|| pure_finite_detail::is_emission<node>(m); });
+			|| is_linear_arithmetic<node>(m); });
 	const trefs& negs = sb.negatives;
 	if (!swallowed && negs.empty())
 		return simplified_and_join<node>(trefs{ fr.frozen, pos });

@@ -8,10 +8,11 @@
 // Every query is CLOSED and PARSED with `get_nso_rr`, so inference types its
 // variables, and its terms are plain; the chain queries alone are built with
 // the library's chain constructor. The ring sum is `^`: Tau parses `+` as
-// arithmetic. A negative literal is spelled `!(l = r)`, the one negative
-// shape the blast reads (invariant 4); a `bf_neq` is FAIL. Each case's ctx
-// is `for_component` over the query's outermost block. R13 names the case
-// of test_anti_prenex_regression.cpp whose query B2 and B7 decide.
+// arithmetic, which the sweep reads when it is LINEAR (§1). A negative
+// literal is spelled `!(l = r)`, the one negative shape the blast reads
+// (invariant 4); a `bf_neq` is FAIL. Each case's ctx is `for_component` over
+// the query's outermost block. R13 names the case of
+// test_anti_prenex_regression.cpp whose query B2 and B7 decide.
 //
 // The observables are the answers, the delta of `taint_count` — global and
 // never reset — and in Release (`TAU_CACHE`) the two tables through `lookup`.
@@ -19,7 +20,7 @@
 // THE BUDGET CASES COME FIRST. The sweep's universe is process-wide and
 // append-only, and with variable shifters one node serves every query of its
 // shape, so a budget of `0` abandons a sweep only while that sweep still
-// allocates: B7, B8 and B14 run before any other sweep of this binary.
+// allocates: B7, B8, B14 and B17 run before any other sweep of this binary.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -188,6 +189,27 @@ TEST_CASE("B14: a capped sweep is nothing, and the same query sweeps "
 #endif
 }
 
+TEST_CASE("B17: a LINEAR query past the budget is unknown, never the solver's") {
+	// `11·x = 7` over bv[6] at `x = 53`. No solver stands behind a LINEAR
+	// sweep (§9): the capped call taints and asks nothing, and the same
+	// query sweeps uncapped, where ASK agrees.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[6] * { 11 }:bv[6] = { 7 }:bv[6])."));
+	{
+		qbf_node_max_guard g(0);
+		auto c = ctx_of(k);
+		const size_t before = ap::taint_count<node_t>();
+		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
+		CHECK(ap::taint_count<node_t>() == before + 1);
+	}
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+	CHECK(decide(k) == true);
+	CHECK(ap::ask<node_t>(k) == ap::answer::sat);
+}
+
 TEST_CASE("B15: the full-table flag stops a sweep, which leaves it raised") {
 	// Every memoised operation answers F while it stands, so nothing is
 	// swept; lowering it is a unit-of-work boundary's, here the case's.
@@ -275,10 +297,12 @@ TEST_CASE("B6: the sweep reads a functional quantifier in the query") {
 	CHECK(decide(chain_query()) == true);
 }
 
-TEST_CASE("B9: an order atom is FAIL, never a verdict") {
-	// The call fails and taints, neither the sweep nor the solver records
-	// anything, and the scope lowers the flag again.
-	const tref q = parse("ex x (x:bv[2] <= { 1 }:bv[2]).");
+TEST_CASE("B9: arithmetic outside the LINEAR operators is FAIL, never a "
+	"verdict") {
+	// A product with no constant side. The call fails and taints, neither
+	// the sweep nor the solver records anything, and the scope lowers the
+	// flag again.
+	const tref q = parse("ex x (x:bv[2] * x:bv[2] = { 1 }:bv[2]).");
 	auto c = ctx_of(q);
 	const size_t before = ap::taint_count<node_t>();
 	{
@@ -352,6 +376,84 @@ TEST_CASE("B16: a query over two widths reads each variable at its own") {
 #endif
 	CHECK(ap::ask<node_t>(fits) == ap::answer::sat);
 	CHECK(ap::ask<node_t>(overflows) == ap::answer::unsat);
+}
+
+TEST_CASE("B18: the sweep reads every LINEAR operator, the solver asked nothing") {
+	// Each verdict is recorded in `qbf_memo` alone; ASK, cvc5 behind it,
+	// is asked afterwards and agrees.
+	struct row { const char* q; bool truth; };
+	const row rows[] = {
+		{ "all x ex y (x:bv[4] + y:bv[4] = { 0 }:bv[4]).", true },
+		{ "all x ex y (y:bv[4] - x:bv[4] = { 5 }:bv[4]).", true },
+		// `6x` is even; `3·11 = 33 = 2·16 + 1`
+		{ "ex x (x:bv[4] * { 6 }:bv[4] = { 3 }:bv[4]).", false },
+		{ "ex x (x:bv[4] * { 3 }:bv[4] = { 1 }:bv[4]).", true },
+		// a shift by 2 clears the low bits; one by 3 leaves bit 3
+		{ "ex x (x:bv[4] << { 2 }:bv[4] = { 6 }:bv[4]).", false },
+		{ "all x (x:bv[4] >> { 3 }:bv[4] = { 0 }:bv[4] "
+			"|| !(x:bv[4] & { 8 }:bv[4] = { 0 }:bv[4])).", true },
+		// `15 / 3 = 5` is the largest quotient; a remainder by 5 is below 5
+		{ "ex x (x:bv[4] / { 3 }:bv[4] = { 6 }:bv[4]).", false },
+		{ "all x (x:bv[4] % { 5 }:bv[4] < { 5 }:bv[4]).", true },
+		{ "ex x (min(x:bv[4], { 9 }:bv[4]) = { 10 }:bv[4]).", false },
+		{ "all x ({ 9 }:bv[4] <= max(x:bv[4], { 9 }:bv[4])).", true },
+		// zero-extended below 16; truncated, `y = 19` gives 3
+		{ "ex x ((bv[8]) x:bv[4] = { 16 }:bv[8]).", false },
+		{ "ex y ((bv[4]) y:bv[8] = { 3 }:bv[4] "
+			"&& !(y:bv[8] = { 3 }:bv[8])).", true },
+		{ "ex x ex y (x:bv[4] < y:bv[4] && y:bv[4] < x:bv[4]).", false },
+		{ "all x ex y (x:bv[4] < y:bv[4] "
+			"|| x:bv[4] = { 15 }:bv[4]).", true } };
+	for (const row& r : rows) {
+		CAPTURE(r.q);
+		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
+		CHECK(decide(k) == r.truth);
+#ifdef TAU_CACHE
+		CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == r.truth);
+		CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k)
+			.has_value());
+#endif
+		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
+			: ap::answer::unsat));
+	}
+}
+
+TEST_CASE("B19: a comparison reads its pair's chain once a subtraction built "
+	"it, and is built from the top bit down before") {
+	using sweeper = ap::blast_detail::sweeper<node_t>;
+	const tref q = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x, y (x:bv[4] - y:bv[4] = { 3 }:bv[4] "
+		"&& x:bv[4] < y:bv[4])."));
+	// The sweep's enumeration of the bound variables.
+	subtree_unordered_map<node_t, size_t> rank;
+	auto enumerate = [&rank](tref m) {
+		if (is_logical_or_functional_quant<node_t>(m))
+			rank.try_emplace(tau::trim(m), rank.size());
+		return true;
+	};
+	pre_order<node_t>(q).visit_unique(enumerate);
+	const tref lt = tau::get(q).find_top([](tref m) {
+		return ap::is_order_atom<node_t>(m); });
+	const tref sub = tau::get(q).find_top([](tref m) {
+		return tau::get(m).child_is(tau::bf_sub); });
+	REQUIRE(lt);
+	REQUIRE(sub);
+	const size_t bv4 = bv_type_id<node_t>(4);
+	bdd_init<Bool, ap::sweep_options>();
+	// Alone: no chain.
+	sweeper alone(rank);
+	const ap::blast_detail::sweep_bdd lone = alone.formula(lt);
+	CHECK(alone.read_as(bv4)->borrows.empty());
+	CHECK(alone.read_as(bv4)->comparisons.size() == 1);
+	// After the subtraction: its chain's last borrow.
+	sweeper after(rank);
+	(void) after.term(sub, *after.read_as(bv4));
+	const ap::blast_detail::sweep_bdd shared = after.formula(lt);
+	REQUIRE(after.read_as(bv4)->borrows.size() == 1);
+	CHECK(after.read_as(bv4)->comparisons.empty());
+	CHECK(shared == after.read_as(bv4)->borrows.begin()->second.back());
+	CHECK(lone == shared);
+	CHECK(!ap::call_failed());
 }
 
 // --- the time limit (§3) -----------------------------------------------------------

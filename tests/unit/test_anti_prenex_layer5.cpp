@@ -419,8 +419,8 @@ TEST_CASE("L24: a bitvector run under a reference leaves its two ∀y units") {
 	// is a disjunction, each disjunct re-wrapping its reference literal,
 	// opaque (§4), so the `∃a` block's matrix is `(A ∨ ∀y ¬q(y)) ∧ (¬A ∨
 	// ∀y q(y))` with `A` the atom `a + 1 = 0`. The decomposition splits it
-	// on `A`, and each arm's leaf asks the solver its closed `∃a` query,
-	// `sat` both ways: the arms keep their `∀y` units alone, and the answer
+	// on `A`, and each arm's leaf sweeps its closed LINEAR `∃a` query, `T`
+	// both ways: the arms keep their `∀y` units alone, and the answer
 	// is `∀y q(y) ∨ ∀y ¬q(y)`, up to the joins.
 	const tref got = anti_prenexed(
 		parse("ex a all y ex z "

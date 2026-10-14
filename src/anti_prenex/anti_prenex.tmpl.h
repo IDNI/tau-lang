@@ -83,8 +83,8 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// A FAIL is a bug, never a verdict, so it outranks the timeout (§7).
 	if (call_failed())
 		return r.with_assert_check_error(code::internal_error,
-			"anti-prenexing routed a node outside the pure "
-			"fragment to the bit conversion");
+			"anti-prenexing routed a node outside the pure and "
+			"linear fragment to the finite sweep");
 	// A partly pushed formula is of no use to the caller (§3).
 	if (time_limit_expired()) return r.with_assert_check_value(nullptr);
 	// 5. The close: simplify, the ONE spelling, drop the binders that
