@@ -3,10 +3,10 @@
 /**
  * @file ctx.h
  * @brief Anti-prenexing foundations: `ctx` (the §1 ctx table), the call's
- * time limit (§3) and FAIL (§7), the memo tables — the six §1 result tables,
- * the caches of three pure term functions, and the structural per-node facet
- * tables — the memo wrapper with its taint rule (§1 cache scope), and the
- * flush.
+ * time limit (§3), FAIL (§7) and whole sweep, the memo tables — the six §1
+ * result tables, the caches of three pure term functions, and the
+ * structural per-node facet tables — the memo wrapper with its taint rule
+ * (§1 cache scope), and the flush.
  *
  * Every table is an entry of `enum class table` with a `table_traits`
  * specialisation and a static GC-registered `create_cache` instance. A
@@ -27,7 +27,8 @@
  * FLUSH: when the solver configuration changes, every table whose entries
  * could embed a solver verdict is cleared. `qbf_memo` is exempt from every
  * flush. TIME LIMIT: a check point past the deadline is a taint source, so a
- * computation it cut short writes no entry either; so is a FAIL.
+ * computation it cut short writes no entry either; so is a FAIL, and so is
+ * the whole sweep's verdict.
  *
  * Single-threaded, like every knob and cache in the library.
  */
@@ -81,9 +82,11 @@ struct ctx {
 	/// §1 `prio`: variable priority, inner → HIGHER rank; §5 `P[i] ↦ i + 1`.
 	/// §1 `order` is the BDD library's own, the same for every component.
 	prio_map<node> prio;
-	/// The five knobs (§1 ctx table), copied from options.h at setup.
+	/// The five knobs (§1 ctx table) and the whole sweep's budget, copied
+	/// from options.h at setup.
 	size_t subsume_max   = anti_prenexing::subsume_max;
 	size_t qbf_node_max  = anti_prenexing::qbf_node_max;
+	size_t whole_sweep_node_max = anti_prenexing::whole_sweep_node_max;
 	size_t case_max      = anti_prenexing::case_max;
 	size_t accept_growth = anti_prenexing::accept_growth;
 	size_t accept_floor  = anti_prenexing::accept_floor;
@@ -126,12 +129,32 @@ size_t taint_count();
 template <NodeType node>
 void taint();
 
-// --- the call: its time limit and FAIL --------------------------------------------
+// --- the call: its time limit, FAIL and the whole sweep ----------------------------
+
+namespace detail {
+
+/// The state of one `anti_prenex` call, held by `call_scope`.
+struct call_state {
+	/// `time_point::max()` is no limit.
+	std::chrono::steady_clock::time_point deadline =
+		std::chrono::steady_clock::time_point::max();
+	bool expired = false;
+	bool failed = false;
+	/// The formula `try_whole_sweep` reads, null once read.
+	tref whole = nullptr;
+	/// The EXPAND cases counted while `whole` waits.
+	size_t cases = 0;
+	/// The whole sweep's verdict.
+	std::optional<bool> verdict;
+};
+
+} // namespace detail
 
 /**
  * @brief The state of one `anti_prenex` call: §3 `time_limit`, whose
- * deadline is `limit` from construction, and the expired and failed flags,
- * which start lowered; the enclosing call's state comes back at
+ * deadline is `limit` from construction, the expired and failed flags,
+ * which start lowered, and the whole sweep's formula, case count and
+ * verdict, which start empty; the enclosing call's state comes back at
  * destruction. A limit past the clock's range, such as `anti_prenex`'s
  * default `duration::max()`, is no limit.
  */
@@ -142,17 +165,16 @@ public:
 	call_scope(const call_scope&) = delete;
 	call_scope& operator=(const call_scope&) = delete;
 private:
-	std::chrono::steady_clock::time_point saved;
-	bool saved_expired;
-	bool saved_failed;
+	detail::call_state saved;
 };
 
 /**
  * @brief §3 a CHECK POINT: should the running call stop? Yes once it met a
- * FAIL (§7), and once its deadline is reached, which marks it expired. A yes
- * taints (§1 cache scope) each time it is given, so every computation the
- * caller's graceful exit cuts short stays out of the taint-aware tables. One
- * clock read under a limit, none without one or after a FAIL.
+ * FAIL (§7), once the whole sweep recorded a verdict, and once its deadline
+ * is reached, which marks it expired. A yes taints (§1 cache scope) each
+ * time it is given, so every computation the caller's graceful exit cuts
+ * short stays out of the taint-aware tables. One clock read under a limit,
+ * none without one, after a FAIL or after a verdict.
  */
 template <NodeType node>
 bool call_should_stop();
@@ -171,6 +193,19 @@ void fail();
 
 /// Has the running call met a FAIL?
 inline bool call_failed();
+
+/// Keeps @p phi in the running call for `try_whole_sweep` (finite.h).
+inline void defer_whole_sweep(tref phi);
+
+/// Counts one EXPAND case of the running call and hands over the kept
+/// formula at the `whole_sweep_after`-th, once; null otherwise.
+inline tref whole_sweep_due();
+
+/// Records the whole sweep's verdict: every later check point stops.
+inline void record_whole_sweep_verdict(bool truth);
+
+/// The whole sweep's verdict in the running call, if it reached one.
+inline std::optional<bool> whole_sweep_verdict();
 
 // --- the tables -------------------------------------------------------------------
 

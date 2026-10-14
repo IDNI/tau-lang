@@ -2,13 +2,15 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the seven knobs of the §1 ctx table as
- * process-wide defaults, plain `inline` globals in a dependency-free header.
+ * @brief Anti-prenexing foundations: the knobs of the §1 ctx table and the
+ * two of `try_whole_sweep` as process-wide defaults, plain `inline` globals
+ * in a dependency-free header.
  *
- * `ctx::for_component` (ctx.h) copies the first five into a component's ctx
- * when the component is set up. The last two — `propagate_growth`, which
- * belongs to `SIMPLIFY`, and `absorb_occ_max`, which belongs to the result
- * joins — are read bare wherever they are used: both run in every phase,
+ * `ctx::for_component` (ctx.h) copies the first six into a component's ctx
+ * when the component is set up. The rest — `propagate_growth`, which
+ * belongs to `SIMPLIFY`, `absorb_occ_max` and `guard_size_max`, which
+ * belong to the result joins, and `whole_sweep_after`, which belongs to the
+ * call — are read bare wherever they are used: they run in every phase,
  * with or without a ctx.
  *
  * Every knob is a size or count limit. Exhausting one costs precision, never
@@ -34,6 +36,10 @@ inline size_t subsume_max = 32;
 /// ONE sweep — past which it falls back to `ASK`. A sweep abandoned to an
 /// `ASK` that ends `unknown` taints its computation.
 inline size_t qbf_node_max = size_t(1) << 25;
+
+/// Node budget of `try_whole_sweep`'s one sweep, far below `K′`: a whole
+/// formula the sweep cannot finish must not eat the push's time.
+inline size_t whole_sweep_node_max = size_t(1) << 19;
 
 /// §1 `K″`: threshold on a case pin's branch count above which the case
 /// witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines. Phase 2 reads
@@ -66,6 +72,11 @@ inline size_t absorb_occ_max = 32;
 /// treat as one unit with its `neg(g)`. Not a component knob: read bare,
 /// here. Precision, never soundness.
 inline size_t guard_size_max = 32;
+
+/// The EXPAND case of a call at which `try_whole_sweep` runs: a push that
+/// decides its formula sooner never pays for the sweep. Not a component
+/// knob: read bare, here.
+inline size_t whole_sweep_after = size_t(1) << 10;
 
 } // namespace idni::tau_lang::anti_prenexing
 

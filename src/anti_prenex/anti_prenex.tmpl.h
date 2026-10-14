@@ -11,15 +11,21 @@
  * spelling (§1). No block is in scope in either, so `simplify`'s propagation
  * guard is vacuous.
  *
- * The phases run under the call's `call_scope` (ctx.h). Every check point
- * and every FAIL sits inside phase 4, so the call's failed and expired flags
- * are read once, right after it.
+ * A step §3 does not have runs inside phase 4: the formula phase 3 leaves
+ * is kept in the call, and if the push walls on it, one sweep of it whole
+ * (`try_whole_sweep`, finite.h) may reach a verdict, which stops the call
+ * and is its answer.
+ *
+ * The phases run under the call's `call_scope` (ctx.h). Every check point,
+ * every FAIL and the whole sweep sit inside phase 4, so the call's failed
+ * and expired flags and its verdict are read once, right after it.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 
 #include <cassert>
+#include <optional>
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -77,6 +83,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// 3. `f ≠ 0 ↦ ¬(f = 0)` and the fused comparisons, after phase 2
 	//    by the fixed order (§3).
 	phi = normalize_operators<node>(phi);
+	defer_whole_sweep(phi);
 	// 4. The one conversion, then every quantifier run pushed inward
 	//    and eliminated over its final matrix (§4, §5).
 	phi = process_all_blocks<node>(phi, kf);
@@ -85,6 +92,9 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 		return r.with_assert_check_error(code::internal_error,
 			"anti-prenexing routed a node outside the pure and "
 			"linear fragment to the finite sweep");
+	// The push the verdict stopped is a partial re-wrap.
+	if (const std::optional<bool> v = whole_sweep_verdict())
+		return r.with_assert_check_value(*v ? _T<node>() : _F<node>());
 	// A partly pushed formula is of no use to the caller (§3).
 	if (time_limit_expired()) return r.with_assert_check_value(nullptr);
 	// 5. The close: simplify, the ONE spelling, drop the binders that

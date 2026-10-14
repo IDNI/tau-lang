@@ -106,6 +106,22 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 template <NodeType node>
 tref decide_closed_finite_unit(tref unit, ctx<node>& c);
 
+/**
+ * @brief A step §3 does not have, run at each EXPAND case: at the
+ * `whole_sweep_after`-th case of the call, ONE sweep of the formula the call
+ * kept after phase 3 (`defer_whole_sweep`, ctx.h), within
+ * `ctx.whole_sweep_node_max` new nodes; a verdict is recorded in the call,
+ * which stops it, and the entry answers it.
+ *
+ * Admitted as `decide_closed_finite_unit` hands a unit to the sweep: a
+ * closed formula with a binder at the top, neither opaque nor impure. A push
+ * that walls pays for the sweep, one that decides sooner never does. Nothing
+ * is recorded but the verdict, and `ASK` is not asked. A check point
+ * precedes the sweep.
+ */
+template <NodeType node>
+void try_whole_sweep();
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #include "finite.tmpl.h"

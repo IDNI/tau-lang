@@ -23,7 +23,7 @@ namespace idni::tau_lang::anti_prenexing {
 
 template <NodeType node>
 ctx<node> ctx<node>::for_component(const block& P, bool keep_functional) {
-	// The five knobs are the struct's default member initialisers, which
+	// The six knobs are the struct's default member initialisers, which
 	// read options.h HERE, when this `ctx` is constructed, so a knob changed
 	// between two components applies to the second one (§1: the constants
 	// are provisional and tunable).
@@ -84,65 +84,71 @@ size_t taint_count() { return detail::taint_counter<node>(); }
 template <NodeType node>
 void taint() { ++detail::taint_counter<node>(); }
 
-// --- the call: its time limit and FAIL --------------------------------------------
+// --- the call: its time limit, FAIL and the whole sweep ----------------------------
 
 namespace detail {
 
-/// The running call's deadline; `time_point::max()` is none.
-inline std::chrono::steady_clock::time_point deadline =
-	std::chrono::steady_clock::time_point::max();
-
-/// The running call's expired flag.
-inline bool expired = false;
-
-/// The running call's failed flag.
-inline bool failed = false;
+/// The running call's state.
+inline call_state call;
 
 } // namespace detail
 
 inline call_scope::call_scope(std::chrono::steady_clock::duration limit)
-	: saved(detail::deadline), saved_expired(detail::expired),
-	  saved_failed(detail::failed)
+	: saved(detail::call)
 {
 	using clock = std::chrono::steady_clock;
 	const clock::time_point now = clock::now();
+	detail::call = {};
 	// `now + limit` would overflow past the clock's range.
-	detail::deadline = limit >= clock::time_point::max() - now
+	detail::call.deadline = limit >= clock::time_point::max() - now
 		? clock::time_point::max()
 		: now + std::max(limit, clock::duration::zero());
-	detail::expired = false;
-	detail::failed = false;
 }
 
-inline call_scope::~call_scope() {
-	detail::deadline = saved;
-	detail::expired = saved_expired;
-	detail::failed = saved_failed;
-}
+inline call_scope::~call_scope() { detail::call = saved; }
 
 template <NodeType node>
 bool call_should_stop() {
 	using clock = std::chrono::steady_clock;
-	if (detail::failed) {
+	if (detail::call.failed || detail::call.verdict) {
 		taint<node>();
 		return true;
 	}
-	if (detail::deadline == clock::time_point::max()
-		|| clock::now() < detail::deadline) return false;
+	if (detail::call.deadline == clock::time_point::max()
+		|| clock::now() < detail::call.deadline) return false;
 	taint<node>();
-	detail::expired = true;
+	detail::call.expired = true;
 	return true;
 }
 
-inline bool time_limit_expired() { return detail::expired; }
+inline bool time_limit_expired() { return detail::call.expired; }
 
 template <NodeType node>
 void fail() {
 	taint<node>();
-	detail::failed = true;
+	detail::call.failed = true;
 }
 
-inline bool call_failed() { return detail::failed; }
+inline bool call_failed() { return detail::call.failed; }
+
+inline void defer_whole_sweep(tref phi) {
+	detail::call.whole = phi;
+	detail::call.cases = 0;
+}
+
+inline tref whole_sweep_due() {
+	if (!detail::call.whole || ++detail::call.cases < whole_sweep_after)
+		return nullptr;
+	return std::exchange(detail::call.whole, nullptr);
+}
+
+inline void record_whole_sweep_verdict(bool truth) {
+	detail::call.verdict = truth;
+}
+
+inline std::optional<bool> whole_sweep_verdict() {
+	return detail::call.verdict;
+}
 
 // --- the tables -------------------------------------------------------------------
 
