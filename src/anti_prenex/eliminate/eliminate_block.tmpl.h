@@ -147,7 +147,6 @@ tref eliminate_block_uncached(tref clause, const block& X, ctx<node>& c) {
 
 template <NodeType node>
 tref decide_closed_units(tref phi, tref before, ctx<node>& c) {
-	using tau = tree<node>;
 	// Stopping one level inside a unit's head makes `up` fire on the head.
 	auto skeleton = [](tref m) {
 		return while_is_formula<node>(m) && !is_quantifier<node>(m);
