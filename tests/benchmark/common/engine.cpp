@@ -8,6 +8,8 @@
 
 #include "engine.h"
 
+#include <algorithm>
+#include <cctype>
 #include <stdexcept>
 
 #include <malloc.h>
@@ -41,18 +43,32 @@ tref parse(const std::string& text) {
 	return spec.value().main->get();
 }
 
+// A verdict value is one word, so the first error line loses its blanks and
+// commas.
+std::string error_word(const result<tref>& r) {
+	std::string line;
+	idni::diagnostics::sinks first;
+	first.error = [&](std::string_view l) { if (line.empty()) line = l; };
+	r.report().print(first, idni::term::colors(false));
+	line.resize(std::min(line.find('\n'), line.size()));
+	for (char& c : line) if (std::isspace((unsigned char) c) || c == ',') c = '_';
+	return "error(" + line + ")";
+}
+
 } // namespace
 
 verdict engine_verdict(const std::string& formula, bool residual) {
 	const tref phi = parse(formula);
 	const steady::time_point start = steady::now();
-	const tref got = anti_prenexing::anti_prenex<node_t>(phi);
+	const auto got = anti_prenexing::anti_prenex<node_t>(phi);
 	const double ms = ms_since(start);
-	const auto& result = tau::get(got);
-	verdict v{ "open", 0, ms, residual ? result.to_str() : "" };
-	if (result.equals_T()) v.value = "T";
-	else if (result.equals_F()) v.value = "F";
-	else v.binders = result.select_all(is_child_quantifier<node_t>).size();
+	if (got.has_error()) return { error_word(got), 0, ms };
+	if (!got.value()) return { "timeout", 0, ms };
+	const auto& answer = tau::get(got.value());
+	verdict v{ "open", 0, ms, residual ? answer.to_str() : "" };
+	if (answer.equals_T()) v.value = "T";
+	else if (answer.equals_F()) v.value = "F";
+	else v.binders = answer.select_all(is_child_quantifier<node_t>).size();
 	return v;
 }
 
