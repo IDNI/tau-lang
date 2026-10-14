@@ -22,8 +22,8 @@
 // The F arguments need only 0 != 1, so each verdict holds at every width
 // n >= 1. A horizon below some part's lookback is skipped.
 
+#include "common/program.h"
 #include "families.h"
-#include "program.h"
 
 #include <algorithm>
 #include <array>
@@ -33,6 +33,8 @@
 #include <stdexcept>
 
 namespace bv_bench {
+
+using namespace bench;
 
 namespace {
 

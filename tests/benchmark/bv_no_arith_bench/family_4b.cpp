@@ -24,14 +24,16 @@
 // verdict of one. A template's floor is the least horizon at which every part
 // has an instance and its F argument holds; a given horizon below is skipped.
 
+#include "common/program.h"
 #include "families.h"
-#include "program.h"
 
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
 namespace bv_bench {
+
+using namespace bench;
 
 namespace {
 

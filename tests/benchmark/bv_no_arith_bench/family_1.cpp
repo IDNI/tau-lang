@@ -10,14 +10,16 @@
 // The default widths add those either side of each threshold; W2's default
 // horizons are 2m and 3m, and a given one below 2m is skipped.
 
+#include "common/program.h"
 #include "families.h"
-#include "program.h"
 
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
 namespace bv_bench {
+
+using namespace bench;
 
 namespace {
 

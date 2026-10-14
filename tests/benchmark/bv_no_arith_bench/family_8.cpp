@@ -9,14 +9,16 @@
 // Both are T iff d + 1 >= k, at every width, and F otherwise; F needs T >= d.
 // The default horizon is T = d; a given horizon below d is skipped.
 
+#include "common/program.h"
 #include "families.h"
-#include "program.h"
 
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
 namespace bv_bench {
+
+using namespace bench;
 
 namespace {
 

@@ -3,7 +3,7 @@
 // The questions to the tau library; see engine.h. The node pack is the one the
 // anti-prenex suites run on (bitvectors plus Bool).
 
-#include "test_Bool_helpers.h"
+#include "tau.h"
 #include "anti_prenex/anti_prenex.h"
 
 #include "engine.h"
@@ -12,39 +12,48 @@
 
 #include <malloc.h>
 
-namespace bv_bench {
+namespace bench {
 
 using namespace idni::tau_lang;
 
 namespace {
 
+using node_t = node<bv, Bool>;
+using tau = tree<node_t>;
 using steady = std::chrono::steady_clock;
 
 tref parse(const std::string& text) {
+	if (!tau_init<node_t>().has_value()) throw std::runtime_error(
+		"the tau library does not initialise");
 	// Stream variables such as `i1_3` need multi-letter names.
 	api<node_t>::set_charvar(false);
-	const auto spec = get_nso_rr<node_t>(tau::get(text));
-	if (!spec || !spec->main) throw std::runtime_error(
+	auto parsed = tau::get(text);
+	if (!parsed.has_value() || !parsed.value()) throw std::runtime_error(
+		"the formula does not parse");
+	auto spec = get_nso_rr<node_t>(parsed.value());
+	if (!spec.has_value() || !spec.value().main) throw std::runtime_error(
 		"the formula does not parse");
 	// The parser keeps its Earley state until its next parse; a trivial one
 	// frees it for the question to reuse under the cap.
-	tau::get(std::string("T"));
+	(void)tau::get(std::string("T"));
 	malloc_trim(0);
 	cap_memory();
-	return spec->main->get();
+	return spec.value().main->get();
 }
 
 } // namespace
 
-verdict engine_verdict(const std::string& formula) {
+verdict engine_verdict(const std::string& formula, bool residual) {
 	const tref phi = parse(formula);
 	const steady::time_point start = steady::now();
 	const tref got = anti_prenexing::anti_prenex<node_t>(phi);
 	const double ms = ms_since(start);
 	const auto& result = tau::get(got);
-	if (result.equals_T()) return { "T", 0, ms };
-	if (result.equals_F()) return { "F", 0, ms };
-	return { "open", result.select_all(is_child_quantifier<node_t>).size(), ms };
+	verdict v{ "open", 0, ms, residual ? result.to_str() : "" };
+	if (result.equals_T()) v.value = "T";
+	else if (result.equals_F()) v.value = "F";
+	else v.binders = result.select_all(is_child_quantifier<node_t>).size();
+	return v;
 }
 
 verdict oracle_verdict(const std::string& formula) {
@@ -52,12 +61,15 @@ verdict oracle_verdict(const std::string& formula) {
 	const steady::time_point start = steady::now();
 	const auto status = bv_formula_sat_status<node_t>(phi);
 	const double ms = ms_since(start);
-	if (!status) return { "untranslated", 0, ms };
-	switch (*status) {
+	// A translation error and a declined translation both leave the solver
+	// without a formula to decide.
+	if (!status.has_value() || !status.value())
+		return { "untranslated", 0, ms };
+	switch (*status.value()) {
 	case bv_sat_status::sat:   return { "T", 0, ms };
 	case bv_sat_status::unsat: return { "F", 0, ms };
 	default:                   return { "unknown", 0, ms };
 	}
 }
 
-} // namespace bv_bench
+} // namespace bench
