@@ -540,3 +540,43 @@ TEST_SUITE("support") {
 		}
 	}
 }
+
+TEST_SUITE("engine tables") {
+	TEST_CASE("the unique table keeps every node one entry across its growth") {
+		using engine = bdd<Bool>;
+		bdd_init<Bool>();
+		auto var = [](uint_t v) { return engine::add(v, engine::T, engine::F); };
+		// x1·x(1+a)·x(1+a+b): one top skeleton per gap pair, 40000 of
+		// them, past the table's first size, each made twice.
+		auto f = [&var](uint_t a, uint_t b) {
+			return engine::bdd_and(var(1), engine::bdd_and(var(1 + a),
+				var(1 + a + b)));
+		};
+		const size_t before = engine::V.size();
+		std::vector<engine::bdd_ref> first;
+		for (uint_t a = 1; a <= 200; ++a)
+			for (uint_t b = 1; b <= 200; ++b) first.push_back(f(a, b));
+		const size_t grown = engine::V.size();
+		CHECK(grown - before >= 40000);
+		size_t i = 0;
+		for (uint_t a = 1; a <= 200; ++a)
+			for (uint_t b = 1; b <= 200; ++b) CHECK((f(a, b) == first[i++]));
+		CHECK(engine::V.size() == grown);
+		CHECK(engine::Mn.size() == engine::V.size());
+	}
+
+	TEST_CASE("a computed table answers a key it holds, and nothing else") {
+		// At most 16 slots, so most of the 64 keys are replaced.
+		bdd_cache<uint_t, uint_t, 4> c;
+		for (uint_t k = 0; k < 64; ++k) c.emplace(k, 2 * k);
+		CHECK(c.size() <= 16);
+		size_t held = 0;
+		for (uint_t k = 0; k < 64; ++k)
+			if (const auto it = c.find(k); it != c.end()) {
+				CHECK(it->second == 2 * k);
+				++held;
+			}
+		CHECK(held == c.size());
+		CHECK(c.find(64) == c.end());
+	}
+}

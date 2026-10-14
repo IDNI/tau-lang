@@ -18,6 +18,7 @@
 #include <iostream>
 #include <limits>
 #include <span>
+#include <utility>
 
 #include "backends/bdds/var_dict.h"
 #include "boolean_algebras/bool_ba.h"
@@ -1144,6 +1145,124 @@ bool(*bdd<B, o>::var_cmp)(uint_t, uint_t) = [](uint_t vl, uint_t vr){
 	else return vl > vr;
 };
 
+/* A direct-mapped computed table for an operation's memo: a key has one
+ * slot, and a newer entry replaces the one there, so a result may be
+ * computed again but is never misread. One probe per lookup and no
+ * allocation per entry; the table doubles while half its slots fill, up
+ * to 2^max_bits slots. find and end follow std::unordered_map's spelling.
+ */
+template<typename K, typename V, size_t max_bits = 22>
+class bdd_cache {
+public:
+	using value_type = std::pair<K, V>;
+
+	const value_type* find(const K& k) const {
+		if (slots.empty()) return nullptr;
+		const slot& s = slots[index(k)];
+		return s.used && s.kv.first == k ? &s.kv : nullptr;
+	}
+	static constexpr const value_type* end() { return nullptr; }
+
+	void emplace(const K& k, const V& v) {
+		if (slots.empty() || (2 * used >= slots.size() && bits < max_bits))
+			grow();
+		slot& s = slots[index(k)];
+		used += !s.used;
+		s = { { k, v }, true };
+	}
+
+	size_t size() const { return used; }
+
+private:
+	struct slot {
+		value_type kv{};
+		bool used = false;
+	};
+	std::vector<slot> slots;
+	size_t bits = 0, used = 0;
+
+	// The product's high bits: the pair hashes' low bits are weak.
+	size_t index(const K& k) const {
+		return static_cast<size_t>((static_cast<uint64_t>(std::hash<K>{}(k))
+			* 0x9E3779B97F4A7C15ull) >> (64 - bits));
+	}
+
+	void grow() {
+		bits = slots.empty() ? std::min<size_t>(12, max_bits) : bits + 1;
+		std::vector<slot> old = std::exchange(slots,
+			std::vector<slot>(size_t{ 1 } << bits));
+		used = 0;
+		for (const slot& s : old) if (s.used) emplace(s.kv.first, s.kv.second);
+	}
+};
+
+/* The unique table of a Bool universe: open addressing with linear probing
+ * over the indices of the universe's entries. A slot holds index + 1, 0
+ * when empty, under a tag of the entry's hash, so a probe reads the
+ * universe only on a likely match. It doubles at half load, and an entry
+ * is never removed.
+ */
+template<typename Node, typename Nodes>
+class bdd_unique_table {
+public:
+	static constexpr size_t npos = SIZE_MAX;
+
+	constexpr explicit bdd_unique_table(const Nodes& nodes) : nodes(nodes) {}
+
+	// The index of the entry equal to n, npos if none.
+	size_t find(const Node& n) const {
+		if (slots.empty()) return npos;
+		const uint64_t m = mix(n);
+		for (size_t i = home(m);; i = (i + 1) & (slots.size() - 1)) {
+			const uint64_t s = slots[i];
+			if (s == 0) return npos;
+			const size_t idx = static_cast<size_t>((s & index_mask) - 1);
+			if (s >> index_bits == tag(m) && n == nodes[idx]) return idx;
+		}
+	}
+
+	// Records idx as the index of n, which the table does not hold.
+	void emplace(const Node& n, size_t idx) {
+		if (2 * (used + 1) > slots.size()) grow();
+		place(mix(n), idx);
+		++used;
+	}
+
+	size_t size() const { return used; }
+
+private:
+	static constexpr unsigned index_bits = 41;
+	static constexpr uint64_t index_mask = (uint64_t{ 1 } << index_bits) - 1;
+	const Nodes& nodes;
+	std::vector<uint64_t> slots;
+	unsigned bits = 15;
+	size_t used = 0;
+
+	static uint64_t mix(const Node& n) {
+		return static_cast<uint64_t>(std::hash<Node>{}(n))
+			* 0x9E3779B97F4A7C15ull;
+	}
+	size_t home(uint64_t m) const {
+		return static_cast<size_t>(m >> (64 - bits));
+	}
+	static uint64_t tag(uint64_t m) {
+		return (m >> 8) & ((uint64_t{ 1 } << (64 - index_bits)) - 1);
+	}
+	void place(uint64_t m, size_t idx) {
+		size_t i = home(m);
+		while (slots[i]) i = (i + 1) & (slots.size() - 1);
+		slots[i] = tag(m) << index_bits | (uint64_t{ idx } + 1);
+	}
+	void grow() {
+		const std::vector<uint64_t> old = std::exchange(slots,
+			std::vector<uint64_t>(size_t{ 1 } << ++bits));
+		for (const uint64_t s : old) if (s) {
+			const size_t idx = static_cast<size_t>((s & index_mask) - 1);
+			place(mix(nodes[idx]), idx);
+		}
+	}
+};
+
 /* The node cap of a universe with NODE_CAP; a universe without it has
  * neither member.
  */
@@ -1170,7 +1289,9 @@ struct bdd_node_cap<o, true> {
  * the exclusive or bdd_xor with its xor_memo cache, the n-ary
  * conjunction bdd_and_many with its am_* machinery and the
  * and_many_memo cache, the relational product and_exists with its
- * and_ex_memo cache, and the node cap (NODE_CAP, see bdd_node_cap).
+ * and_ex_memo cache, and the node cap (NODE_CAP, see bdd_node_cap). Its
+ * operation memos are direct-mapped (bdd_cache) and its unique table open
+ * addressed (bdd_unique_table).
  */
 
 template<bdd_options o>
@@ -1185,9 +1306,8 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 
 	inline static std::conditional<o.has_varshift(),
 		std::vector<node_skeleton<bdd_ref>>, std::vector<bdd>>::type V;
-	inline static std::conditional<o.has_varshift(),
-		std::unordered_map<node_skeleton<bdd_ref>, size_t>,
-		std::unordered_map<bdd_node_t, size_t>>::type Mn;
+	inline static bdd_unique_table<std::conditional_t<o.has_varshift(),
+		node_skeleton<bdd_ref>, bdd_node_t>, decltype(V)> Mn{ V };
 	inline static bdd_ref T, F;
 	inline static initializer I;
 
@@ -1205,17 +1325,17 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	static bool (*am_cmp)(const bdd_ref&, const bdd_ref&);
 
 	// Caches for bdd operations
-	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> and_memo;
+	inline static bdd_cache<std::array<bdd_ref,2>, bdd_ref> and_memo;
 	inline static std::unordered_map<std::vector<bdd_ref>, bdd_ref> and_many_memo;
-	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> or_memo;
-	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> xor_memo;
-	inline static std::unordered_map<bdd_ref, bdd_ref> not_memo;
-	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> ex_memo;
-	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> all_memo;
+	inline static bdd_cache<std::array<bdd_ref,2>, bdd_ref> or_memo;
+	inline static bdd_cache<std::array<bdd_ref,2>, bdd_ref> xor_memo;
+	inline static bdd_cache<bdd_ref, bdd_ref> not_memo;
+	inline static bdd_cache<std::pair<bdd_ref, uint_t>, bdd_ref> ex_memo;
+	inline static bdd_cache<std::pair<bdd_ref, uint_t>, bdd_ref> all_memo;
 	// and_exists's variable sets, rebased like its operands and numbered;
 	// and_ex_memo's keys carry the number.
 	inline static std::map<std::vector<uint_t>, uint_t> and_ex_sets;
-	inline static std::unordered_map<std::pair<std::array<bdd_ref, 2>, uint_t>,
+	inline static bdd_cache<std::pair<std::array<bdd_ref, 2>, uint_t>,
 		bdd_ref> and_ex_memo;
 
 	// With a full table, or a reached node cap, every memoized operation
@@ -1404,8 +1524,8 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	add_without_shift(uint_t v, const bdd_ref &h, const bdd_ref &l, bool in,
 			  bool out) {
 		bdd_node_t n(v, h, l);
-		if (auto it = Mn.find(n); it != Mn.end())
-			return bdd_ref(in, out, it->second);
+		if (const size_t i = Mn.find(n); i != Mn.npos)
+			return bdd_ref(in, out, i);
 		if (cap_reached()) return F;
 		if (table_full()) return F;
 		Mn.emplace(n, V.size());
@@ -1418,8 +1538,8 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		h = bdd_ref::to_shift_node(h, v);
 		l = bdd_ref::to_shift_node(l, v);
 		node_skeleton<bdd_ref> n(h, l);
-		if (auto it = Mn.find(n); it != Mn.end())
-			return bdd_ref(in, out, v, it->second);
+		if (const size_t i = Mn.find(n); i != Mn.npos)
+			return bdd_ref(in, out, v, i);
 		if (cap_reached()) return F;
 		if (table_full()) return F;
 		Mn.emplace(n, V.size());

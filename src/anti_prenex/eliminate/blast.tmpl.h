@@ -86,11 +86,6 @@ struct node_cap_scope {
 /// fold's memoised pairs.
 inline constexpr size_t pairwise_and_max = 4;
 
-/// The load factor of the engine's node and conjunction tables, half the
-/// default: both grow to millions of entries, where every node a lookup
-/// passes is a cache miss, so sparser buckets pass fewer.
-inline constexpr float sweep_table_load_factor = 0.5f;
-
 /// One sweep: its enumeration and the conversion's rules, each memoised per
 /// node.
 template <NodeType node>
@@ -562,12 +557,7 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	// so no sweep could be read; a unit-of-work boundary lowers it, never a
 	// sweep.
 	if (bdd_node_table_exhausted) return std::nullopt;
-	[[maybe_unused]] static const bool initialised = [] {
-		bdd_init<Bool, sweep_options>();
-		engine::Mn.max_load_factor(sweep_table_load_factor);
-		engine::and_memo.max_load_factor(sweep_table_load_factor);
-		return true;
-	}();
+	bdd_init<Bool, sweep_options>();
 	subtree_unordered_map<node, size_t> rank;
 	size_t widest = 0;
 	auto enumerate = [&rank, &widest](tref m) {
