@@ -1156,7 +1156,8 @@ struct bdd_node_cap<o, true> {
  * decision node (no variant, no Mb leaf map) and leaf(ref) is an id
  * test. Members not commented here follow the contracts documented on
  * the primary template above. Additions over the primary template:
- * the n-ary conjunction bdd_and_many with its am_* machinery and the
+ * the exclusive or bdd_xor with its xor_memo cache, the n-ary
+ * conjunction bdd_and_many with its am_* machinery and the
  * and_many_memo cache, and the node cap (NODE_CAP, see bdd_node_cap).
  */
 
@@ -1195,6 +1196,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> and_memo;
 	inline static std::unordered_map<std::vector<bdd_ref>, bdd_ref> and_many_memo;
 	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> or_memo;
+	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> xor_memo;
 	inline static std::unordered_map<bdd_ref, bdd_ref> not_memo;
 	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> ex_memo;
 	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> all_memo;
@@ -1469,6 +1471,35 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 			r = add(nx.v, bdd_and(nx.h, y), bdd_and(nx.l, y));
 		else r = add(ny.v, bdd_and(ny.h, x), bdd_and(ny.l, x));
 		return update_cache(x, y, r, and_memo), r;
+	}
+
+	// Exclusive or, expanded like bdd_and. With output inverters
+	// x ⊕ ¬y = ¬(x ⊕ y), so the operands' complements leave the cache key
+	// and one entry serves all four sign combinations.
+	static bdd_ref bdd_xor(bdd_ref x, bdd_ref y) {
+		if (x == F) return y;
+		if (y == F) return x;
+		if (x == T) return bdd_not(y);
+		if (y == T) return bdd_not(x);
+		if (x == y) return F;
+		if (negation_of(x, y)) return T;
+		if constexpr (o.has_inv_out())
+			if (x.out || y.out) {
+				const bdd_ref r = bdd_xor(
+					x.out ? bdd_ref::flip_out(x) : x,
+					y.out ? bdd_ref::flip_out(y) : y);
+				return x.out == y.out ? r : bdd_ref::flip_out(r);
+			}
+		mk_order_canonical(x, y);
+		if (check_cache(x, y, xor_memo)) return x;
+		const bdd &nx = get(x), &ny = get(y);
+		bdd_ref r;
+		if (nx.v == ny.v)
+			r = add(nx.v, bdd_xor(nx.h, ny.h), bdd_xor(nx.l, ny.l));
+		else if (var_cmp(nx.v, ny.v))
+			r = add(nx.v, bdd_xor(nx.h, y), bdd_xor(nx.l, y));
+		else r = add(ny.v, bdd_xor(ny.h, x), bdd_xor(ny.l, x));
+		return update_cache(x, y, r, xor_memo), r;
 	}
 
 	// The top variable of a non-constant x, read without decoding x

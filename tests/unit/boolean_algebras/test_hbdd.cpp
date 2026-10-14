@@ -325,3 +325,93 @@ TEST_SUITE("descending variable order") {
 		CHECK((g->all(6) == handle::hfalse));
 	}
 }
+
+namespace {
+
+/// `x ^ y` and `x + y` against `(y & ~x) | (x & ~y)` under the options @p o:
+/// random functions, their complements, the constants, and shifted copies of
+/// one skeleton, which share a cache entry under variable shifters.
+template <auto o>
+void check_xor() {
+	using engine = bdd<Bool, o>;
+	using handle = bdd_handle<Bool, o>;
+	using h = hbdd<Bool, o>;
+	bdd_init<Bool, o>();
+	auto var = [](uint_t v) {
+		return handle::get(engine::add(v, engine::T, engine::F));
+	};
+	// Over offset + 1 .. offset + 8, of & | ~ alone.
+	std::function<h(std::mt19937&, uint_t, int)> random_bdd =
+		[&](std::mt19937& g, uint_t offset, int depth) -> h {
+		if (depth == 0) {
+			const h l = var(offset + 1 + g() % 8);
+			return g() % 2 ? l : ~l;
+		}
+		const h a = random_bdd(g, offset, depth - 1);
+		const h b = random_bdd(g, offset, depth - 1);
+		return g() % 2 ? a & b : a | b;
+	};
+	const h T = handle::htrue, F = handle::hfalse;
+	std::mt19937 rng(20261014);
+	for (int trial = 0; trial < 100; ++trial) {
+		CAPTURE(trial);
+		std::mt19937 g(rng()), g2 = g;
+		const h x = random_bdd(g, 0, 3);
+		const h y = trial % 2 ? random_bdd(g, rng() % 4, 3)
+			: random_bdd(g2, 1 + rng() % 8, 3);
+		for (const h& a : { x, ~x, T, F })
+			for (const h& b : { y, ~y, x, ~x, T, F }) {
+				const h expected = (b & ~a) | (a & ~b);
+				CHECK((a ^ b) == expected);
+				CHECK((a + b) == expected);
+			}
+		std::map<int_t, Bool> m;
+		for (int_t v = 1; v <= 17; ++v) m.emplace(v, Bool(rng() % 2 == 1));
+		CHECK((x ^ y)->eval(m)
+			== ((x->eval(m) == true) != (y->eval(m) == true)));
+	}
+}
+
+} // namespace
+
+TEST_SUITE("exclusive or") {
+	TEST_CASE("the engine's exclusive or is the symmetric difference under "
+		"every option set") {
+		// VARSHIFT, which the engine's references need, with every
+		// combination of INV_IN, INV_OUT, INV_ORDER and NODE_CAP at the
+		// default widths; then the sweep's set.
+		[]<size_t... i>(std::index_sequence<i...>) {
+			(check_xor<bdd_options<static_cast<uint8_t>(VARSHIFT
+				| (i & 3) | (i & 12) << 1)>::create()>(), ...);
+		}(std::make_index_sequence<16>{});
+		check_xor<bdd_options<INV_IN | INV_OUT | VARSHIFT | NODE_CAP>
+			::create(40, 22)>();
+	}
+
+	TEST_CASE("a raised flag stores no exclusive or") {
+		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
+			| NODE_CAP>::create(40, 22);
+		using engine = bdd<Bool, o>;
+		using handle = bdd_handle<Bool, o>;
+		bdd_init<Bool, o>();
+		auto var = [](uint_t v) {
+			return handle::get(engine::add(v, engine::T, engine::F));
+		};
+		bool* const flags[] = { &bdd_node_table_exhausted,
+			&engine::node_cap_reached };
+		for (uint_t i = 0; i < 2; ++i) {
+			// Spans no other case reaches, one per flag: with shifters a
+			// pair's key holds its spans alone, so neither is memoised.
+			const uint_t v = 101 + 50 * i, d = 20 + i;
+			const hbdd<Bool, o> x = var(v) & var(v + 2 * d);
+			const hbdd<Bool, o> y = var(v + d) | var(v + 3 * d);
+			const size_t entries = engine::xor_memo.size();
+			*flags[i] = true;
+			(void) (x ^ y);
+			*flags[i] = false;
+			CHECK(engine::xor_memo.size() == entries);
+			CHECK((x ^ y) == ((y & ~x) | (x & ~y)));
+			CHECK(engine::xor_memo.size() > entries);
+		}
+	}
+}

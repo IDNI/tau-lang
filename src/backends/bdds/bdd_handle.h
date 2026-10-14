@@ -22,7 +22,8 @@ using hbdd = sp<bdd_handle<B, o>>;
 // that equal contents implies the very same handle object. Comparison
 // against bool tests for the constant one/zero. The logical operators
 // &, | and ~ forward to the handle members below, and both + and ^
-// denote symmetric difference (xor), built from &, | and ~.
+// denote symmetric difference (xor): the Bool engine's own, built from
+// &, | and ~ over any other leaf algebra.
 /// Three-way comparison of the wrapped handles (their bdd_ref contents).
 template<typename B, auto o = bdd_options<>::create()>
 auto operator<=> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
@@ -80,10 +81,12 @@ hbdd<B, o> operator|(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return (*x) | y;
 }
 
-/// Symmetric difference (xor), built from &, | and ~.
+/// Symmetric difference (xor): the Bool engine's own, built from &, | and ~
+/// over any other leaf algebra.
 template<typename B, auto o = bdd_options<>::create()>
 hbdd<B, o> operator+(const hbdd<B, o> &x, const hbdd<B, o> &y) {
-	return (y & ~x) | (x & ~y);
+	if constexpr (std::is_same_v<B, Bool>) return (*x) ^ y;
+	else return (y & ~x) | (x & ~y);
 }
 
 /// Symmetric difference; same as `x + y`.
@@ -406,8 +409,8 @@ private:
  * bdd<Bool, o> engine specialization. Members not commented here
  * follow the contracts documented on the primary template above; the
  * leaf shortcuts of & and | are unnecessary (the only leaves are the
- * constants the engine already handles) and and_many() is added on
- * top of the engine's n-ary conjunction.
+ * constants the engine already handles), ^ is added on top of the
+ * engine's exclusive or and and_many() on top of its n-ary conjunction.
  */
 
 template<bdd_options o>
@@ -500,6 +503,11 @@ struct bdd_handle<Bool, o> {
 	hbdd<Bool, o> operator|(const hbdd<Bool, o>& x) const {
 		if constexpr (o.has_inv_out()) return ~((~x) & (~*this));
 		return get(bdd<Bool, o>::bdd_or(x->b, b));
+	}
+
+	/// Exclusive or.
+	hbdd<Bool, o> operator^(const hbdd<Bool, o>& x) const {
+		return get(bdd<Bool, o>::bdd_xor(x->b, b));
 	}
 
 	/// n-ary conjunction of all handles in v (see bdd::bdd_and_many)
