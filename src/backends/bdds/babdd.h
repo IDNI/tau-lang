@@ -417,6 +417,17 @@ struct hash<pair<idni::tau_lang::bdd_reference<S, O, IW, SW>, idni::tau_lang::ui
 	}
 };
 
+template<bool S, bool O, idni::tau_lang::int_t IW, idni::tau_lang::int_t SW>
+struct hash<pair<array<idni::tau_lang::bdd_reference<S, O, IW, SW>, 2>,
+	idni::tau_lang::uint_t>>
+{
+	size_t operator()(const auto& p) const {
+		return static_cast<size_t>(idni::tau_lang::hash_upair(
+			(hash<array<idni::tau_lang::bdd_reference<S, O, IW, SW>, 2>>{}(
+				p.first)), p.second));
+	}
+};
+
 } // namespace std
 
 namespace idni::tau_lang {
@@ -1158,7 +1169,8 @@ struct bdd_node_cap<o, true> {
  * the primary template above. Additions over the primary template:
  * the exclusive or bdd_xor with its xor_memo cache, the n-ary
  * conjunction bdd_and_many with its am_* machinery and the
- * and_many_memo cache, and the node cap (NODE_CAP, see bdd_node_cap).
+ * and_many_memo cache, the relational product and_exists with its
+ * and_ex_memo cache, and the node cap (NODE_CAP, see bdd_node_cap).
  */
 
 template<bdd_options o>
@@ -1200,6 +1212,11 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	inline static std::unordered_map<bdd_ref, bdd_ref> not_memo;
 	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> ex_memo;
 	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> all_memo;
+	// and_exists's variable sets, rebased like its operands and numbered;
+	// and_ex_memo's keys carry the number.
+	inline static std::map<std::vector<uint_t>, uint_t> and_ex_sets;
+	inline static std::unordered_map<std::pair<std::array<bdd_ref, 2>, uint_t>,
+		bdd_ref> and_ex_memo;
 
 	// With a full table, or a reached node cap, every memoized operation
 	// answers F at once: the result is unknown anyway, and without memo
@@ -1720,6 +1737,91 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		return r;
 	}
 
+	// The relational product ∃vs (x ∧ y), which never builds x ∧ y
+	static bdd_ref and_exists(bdd_ref x, bdd_ref y, std::vector<uint_t> vs) {
+		std::sort(vs.begin(), vs.end(), var_cmp);
+		vs.erase(std::unique(vs.begin(), vs.end()), vs.end());
+		and_ex_call c{ std::move(vs), {} };
+		return and_exists(x, y, 0, c);
+	}
+
+	// One call's variables, sorted in the BDD order, and the numbers of
+	// their suffixes rebased to a level, as check_cache rebases a pair
+	// to its top: shifted copies of one product share a memo entry.
+	struct and_ex_call {
+		std::vector<uint_t> vs;
+		std::unordered_map<uint64_t, uint_t> ids;
+
+		// The number of vs from position at on, rebased to level d.
+		uint_t id(size_t at, uint_t d) {
+			const auto [it, fresh] = ids.try_emplace(
+				uint64_t{ at } << 32 | d, 0);
+			if (!fresh) return it->second;
+			std::vector<uint_t> rel;
+			for (size_t i = at; i < vs.size(); ++i) {
+				if constexpr (!o.has_varshift()) rel.push_back(vs[i]);
+				else if constexpr (o.has_inv_order())
+					rel.push_back(d + 1 - vs[i]);
+				else rel.push_back(vs[i] - (d - 1));
+			}
+			return it->second = and_ex_sets.try_emplace(std::move(rel),
+				static_cast<uint_t>(and_ex_sets.size())).first->second;
+		}
+	};
+
+	// x rebased to level d for a memo key, and back.
+	static bdd_ref to_level(bdd_ref x, uint_t d) {
+		if constexpr (!o.has_varshift()) return x;
+		else if constexpr (o.has_inv_order())
+			return bdd_ref::to_cache_node(x, d);
+		else return bdd_ref::to_shift_node(x, d);
+	}
+	static bdd_ref from_level(bdd_ref x, uint_t d) {
+		if constexpr (!o.has_varshift()) return x;
+		else if constexpr (o.has_inv_order())
+			return bdd_ref::from_cache_node(x, d);
+		else return bdd_ref::to_bdd_node(x, d);
+	}
+
+	// The variables of c.vs from position at on are those left to
+	// quantify; as in quantify, the operands' top variable tells which
+	// of them still lie below.
+	static bdd_ref and_exists(bdd_ref x, bdd_ref y, size_t at,
+		and_ex_call& c)
+	{
+		if (x == F || y == F || negation_of(x, y)) return F;
+		if (x == T || x == y) x = y, y = T;
+		if (x == T) return T;
+		const uint_t m = y == T || var_cmp(top_var(x), top_var(y))
+			? top_var(x) : top_var(y);
+		at = static_cast<size_t>(std::lower_bound(c.vs.begin() +
+			static_cast<std::ptrdiff_t>(at), c.vs.end(), m, var_cmp)
+			- c.vs.begin());
+		if (at == c.vs.size()) return bdd_and(x, y);
+		if (memos_off()) return F;
+		std::array<bdd_ref, 2> pair{ to_level(x, m), to_level(y, m) };
+		mk_order_canonical(pair[0], pair[1]);
+		const std::pair<std::array<bdd_ref, 2>, uint_t> key{ pair,
+			c.id(at, m) };
+		if (auto it = and_ex_memo.find(key); it != and_ex_memo.end())
+			return from_level(it->second, m);
+		auto cofactor = [m](bdd_ref z, bool high) {
+			if (leaf(z) || top_var(z) != m) return z;
+			const bdd n = get(z);
+			return high ? n.h : n.l;
+		};
+		bdd_ref r;
+		if (c.vs[at] == m) {
+			r = and_exists(cofactor(x, true), cofactor(y, true), at + 1, c);
+			if (r != T) r = bdd_or(r, and_exists(cofactor(x, false),
+				cofactor(y, false), at + 1, c));
+		} else r = add(m,
+			and_exists(cofactor(x, true), cofactor(y, true), at, c),
+			and_exists(cofactor(x, false), cofactor(y, false), at, c));
+		if (!memos_off()) and_ex_memo.emplace(key, to_level(r, m));
+		return r;
+	}
+
 	// The only leaves are T and F: x has no F leaf exactly when x is
 	// T, and no T leaf exactly when x is F
 	static Bool get_uelim(bdd_ref x) { return Bool(x == T); }
@@ -1768,13 +1870,32 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		return true;
 	}
 
+	// The support of x, level by level in the BDD order: a level's nodes
+	// are deduplicated once, and every node is read, since two nodes of one
+	// variable can reach different variables below.
 	static void get_vars(bdd_ref x, std::set<int_t>& s) {
-		if (leaf(x)) return;
-		const bdd& n = get(x);
-		// Variable indices are non-negative.
-		const int_t vi = signed_lit(n.v, false);
-		if (s.find(vi) != s.end()) return;
-		s.insert(vi), get_vars(n.h, s), get_vars(n.l, s);
+		std::map<uint_t, std::vector<bdd_ref>, bool (*)(uint_t, uint_t)>
+			levels(var_cmp);
+		auto push = [&levels](bdd_ref y) {
+			// Inverters change no variable.
+			if (leaf(y)) return;
+			bdd_ref z = y;
+			z.in = 0, z.out = 0;
+			levels[top_var(y)].push_back(z);
+		};
+		push(x);
+		while (!levels.empty()) {
+			auto level = levels.extract(levels.begin());
+			std::vector<bdd_ref>& ys = level.mapped();
+			std::ranges::sort(ys);
+			ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+			// Variable indices are non-negative.
+			s.insert(signed_lit(level.key(), false));
+			for (const bdd_ref y : ys) {
+				const bdd n = get(y);
+				push(n.h), push(n.l);
+			}
+		}
 	}
 
 	static bdd_ref ite(bdd_ref x, bdd_ref y, bdd_ref z) {

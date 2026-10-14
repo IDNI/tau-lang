@@ -415,3 +415,128 @@ TEST_SUITE("exclusive or") {
 		}
 	}
 }
+
+namespace {
+
+/// `a->and_exists(b, vs)` against `a & b` with the variables of `vs`
+/// quantified one at a time, under the options @p o: random functions,
+/// their complements, the constants, equal and complementary operands, and
+/// shifted copies of one skeleton; sets empty, full, and random, unsorted
+/// and reaching past the functions' variables.
+template <auto o>
+void check_and_exists() {
+	using engine = bdd<Bool, o>;
+	using handle = bdd_handle<Bool, o>;
+	using h = hbdd<Bool, o>;
+	bdd_init<Bool, o>();
+	auto var = [](uint_t v) {
+		return handle::get(engine::add(v, engine::T, engine::F));
+	};
+	// Over offset + 1 .. offset + 8.
+	std::function<h(std::mt19937&, uint_t, int)> random_bdd =
+		[&](std::mt19937& g, uint_t offset, int depth) -> h {
+		if (depth == 0) {
+			const h l = var(offset + 1 + g() % 8);
+			return g() % 2 ? l : ~l;
+		}
+		const h a = random_bdd(g, offset, depth - 1);
+		const h b = random_bdd(g, offset, depth - 1);
+		switch (g() % 3) {
+			case 0: return a & b;
+			case 1: return a | b;
+			default: return a ^ b;
+		}
+	};
+	const h T = handle::htrue, F = handle::hfalse;
+	std::mt19937 rng(20261015);
+	for (int trial = 0; trial < 40; ++trial) {
+		CAPTURE(trial);
+		std::mt19937 g(rng()), g2 = g;
+		const h x = random_bdd(g, 0, 3);
+		const h y = trial % 2 ? random_bdd(g, rng() % 4, 3)
+			: random_bdd(g2, 1 + rng() % 8, 3);
+		std::vector<std::vector<uint_t>> sets(3);
+		for (uint_t v = 1; v <= 18; ++v) sets[1].push_back(v);
+		for (uint_t v = 20; v >= 1; --v)
+			if (rng() % 3 == 0) sets[2].push_back(v);
+		for (const h& a : { x, ~x, T, F })
+			for (const h& b : { y, ~y, x, ~x, T, F })
+				for (const std::vector<uint_t>& vs : sets) {
+					h expected = a & b;
+					for (const uint_t v : vs) expected =
+						expected->ex(static_cast<int_t>(v));
+					CHECK((a->and_exists(b, vs) == expected));
+				}
+	}
+}
+
+} // namespace
+
+TEST_SUITE("and_exists") {
+	TEST_CASE("the relational product is the conjunction quantified, under "
+		"every option set") {
+		[]<size_t... i>(std::index_sequence<i...>) {
+			(check_and_exists<bdd_options<static_cast<uint8_t>(VARSHIFT
+				| (i & 3) | (i & 12) << 1)>::create()>(), ...);
+		}(std::make_index_sequence<16>{});
+		check_and_exists<bdd_options<INV_IN | INV_OUT | VARSHIFT | NODE_CAP>
+			::create(40, 22)>();
+	}
+
+	TEST_CASE("a raised flag stores no relational product") {
+		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
+			| NODE_CAP>::create(40, 22);
+		using engine = bdd<Bool, o>;
+		using handle = bdd_handle<Bool, o>;
+		bdd_init<Bool, o>();
+		auto var = [](uint_t v) {
+			return handle::get(engine::add(v, engine::T, engine::F));
+		};
+		bool* const flags[] = { &bdd_node_table_exhausted,
+			&engine::node_cap_reached };
+		for (uint_t i = 0; i < 2; ++i) {
+			// Variables no other case reaches, one span per flag.
+			const uint_t v = 301 + 50 * i, d = 20 + i;
+			const hbdd<Bool, o> x = var(v) & var(v + 2 * d);
+			const hbdd<Bool, o> y = var(v + d) | var(v + 3 * d);
+			const std::vector<uint_t> vs{ v + d, v + 2 * d };
+			const size_t entries = engine::and_ex_memo.size();
+			*flags[i] = true;
+			CHECK((x->and_exists(y, vs) == handle::hfalse));
+			*flags[i] = false;
+			CHECK(engine::and_ex_memo.size() == entries);
+			CHECK((x->and_exists(y, vs) == var(v)));
+			CHECK(engine::and_ex_memo.size() > entries);
+		}
+	}
+}
+
+TEST_SUITE("support") {
+	TEST_CASE("the support holds every variable a function depends on") {
+		using engine = bdd<Bool>;
+		using handle = bdd_handle<Bool>;
+		bdd_init<Bool>();
+		auto var = [](uint_t v) {
+			return handle::get(engine::add(v, engine::T, engine::F));
+		};
+		// Two nodes of variable 2 lead to 3 and to 4.
+		const hbdd<Bool> f = (var(1) & var(2) & var(3))
+			| (~var(1) & var(2) & var(4));
+		CHECK(f->get_vars() == std::set<int_t>{ 1, 2, 3, 4 });
+		CHECK(handle::htrue->get_vars().empty());
+		std::mt19937 rng(20261016);
+		for (int trial = 0; trial < 200; ++trial) {
+			hbdd<Bool> g = rng() % 2 ? handle::htrue : handle::hfalse;
+			for (int k = 0; k < 6; ++k) {
+				const hbdd<Bool> l = var(1 + rng() % 12)
+					& (rng() % 2 ? var(1 + rng() % 12) : ~var(1 + rng() % 12));
+				g = rng() % 2 ? g | l : g ^ l;
+			}
+			const std::set<int_t> s = g->get_vars();
+			for (uint_t v = 1; v <= 12; ++v)
+				CHECK(s.contains(static_cast<int_t>(v))
+					== !(g->ex(static_cast<int_t>(v))
+						== g->all(static_cast<int_t>(v))));
+		}
+	}
+}

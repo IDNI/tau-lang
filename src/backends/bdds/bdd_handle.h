@@ -531,6 +531,13 @@ struct bdd_handle<Bool, o> {
 		return get(bdd<Bool, o>::quantify(b, std::move(vs), universal));
 	}
 
+	/// The relational product ∃vs (this ∧ x) (see bdd::and_exists)
+	hbdd<Bool, o> and_exists(const hbdd<Bool, o>& x, std::vector<uint_t> vs)
+		const
+	{
+		return get(bdd<Bool, o>::and_exists(b, x->b, std::move(vs)));
+	}
+
 	/// Substitute the function x for variable v
 	hbdd<Bool, o> subst(size_t v, const hbdd<Bool, o>& x) const {
 		return get(bdd<Bool, o>::subst(b, v, x->b));
