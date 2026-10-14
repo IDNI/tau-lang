@@ -818,27 +818,45 @@ inline std::optional<int> compare_bv_consts(const bv& c1, const bv& c2) {
 //        operands as tau::get(ch[0])[0][0] / tau::get(ch[0])[1][0].
 //   r  — right-sibling tref threaded through interning; the folded node
 //        must keep it, hence tau::get(result, r).
-// Returns the folded T/F wff when both operands are BA constants of the
-// same nonzero (bv) type, else nullptr = no fold, and the caller falls
+// Returns the folded T/F wff when both operands are constants of one bv
+// type (`compare_bv_operands`), else nullptr = no fold, and the caller falls
 // back to tau::get_raw on the unfolded comparison.
+
+// The three-way unsigned comparison of the operands in ch[0] when both are
+// constants of one bv type: two BA constants of the same nonzero type, or a
+// BA constant and `0` or `1`, the least and the greatest value of its width.
+template<NodeType node>
+std::optional<int> compare_bv_operands(const tref* ch) {
+	using tau = tree<node>;
+	const tau& c1 = tau::get(ch[0])[0][0];
+	const tau& c2 = tau::get(ch[0])[1][0];
+	if (c1.is_ba_constant() && c2.is_ba_constant()) {
+		if (c1.get_ba_type() == 0 || c2.get_ba_type() != c1.get_ba_type())
+			return {};
+		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		return compare_bv_consts(std::get<bv>(c1.get_ba_constant()),
+			std::get<bv>(c2.get_ba_constant()));
+	}
+	const bool left = c1.is_ba_constant();
+	const tau& k = left ? c1 : c2;
+	const tau& e = left ? c2 : c1;
+	if (!k.is_ba_constant() || !(e.is(tau::bf_f) || e.is(tau::bf_t)))
+		return {};
+	const bv v = std::get<bv>(k.get_ba_constant());
+	const size_t width = v.getSort().getBitVectorSize();
+	const bv end = e.is(tau::bf_f) ? make_bitvector_bottom_elem(width)
+		: make_bitvector_top_elem(width);
+	return left ? compare_bv_consts(v, end) : compare_bv_consts(end, v);
+}
 
 // Folds c1 < c2 (unsigned).
 /** @internal @copydoc wff_bv_lt @endinternal */
 template<NodeType node>
 tref wff_bv_lt(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp < 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp < 0 ? tau::_T() : tau::_F(), r);
 }
 
 // Folds c1 !< c2, i.e. c1 >= c2 (unsigned).
@@ -846,18 +864,9 @@ tref wff_bv_lt(const tref* ch, tref r) {
 template<NodeType node>
 tref wff_bv_nlt(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp >= 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp >= 0 ? tau::_T() : tau::_F(), r);
 }
 
 // Folds c1 <= c2 (unsigned).
@@ -865,18 +874,9 @@ tref wff_bv_nlt(const tref* ch, tref r) {
 template<NodeType node>
 tref wff_bv_lteq(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp <= 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp <= 0 ? tau::_T() : tau::_F(), r);
 }
 
 // Folds c1 !<= c2, i.e. c1 > c2 (unsigned).
@@ -884,18 +884,9 @@ tref wff_bv_lteq(const tref* ch, tref r) {
 template<NodeType node>
 tref wff_bv_nlteq(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp > 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp > 0 ? tau::_T() : tau::_F(), r);
 }
 
 // Folds c1 > c2 (unsigned).
@@ -903,18 +894,9 @@ tref wff_bv_nlteq(const tref* ch, tref r) {
 template<NodeType node>
 tref wff_bv_gt(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp > 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp > 0 ? tau::_T() : tau::_F(), r);
 }
 
 // Folds c1 !> c2, i.e. c1 <= c2 (unsigned).
@@ -922,18 +904,9 @@ tref wff_bv_gt(const tref* ch, tref r) {
 template<NodeType node>
 tref wff_bv_ngt(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp <= 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp <= 0 ? tau::_T() : tau::_F(), r);
 }
 
 // Folds c1 >= c2 (unsigned).
@@ -941,18 +914,9 @@ tref wff_bv_ngt(const tref* ch, tref r) {
 template<NodeType node>
 tref wff_bv_gteq(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp >= 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp >= 0 ? tau::_T() : tau::_F(), r);
 }
 
 // Folds c1 !>= c2, i.e. c1 < c2 (unsigned).
@@ -960,18 +924,9 @@ tref wff_bv_gteq(const tref* ch, tref r) {
 template<NodeType node>
 tref wff_bv_ngteq(const tref* ch, tref r) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
-			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(*cmp < 0 ? tau::_T() : tau::_F(), r);
-	}
-	return nullptr;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(*cmp < 0 ? tau::_T() : tau::_F(), r);
 }
 
 /** @internal @copydoc term_nor @endinternal */

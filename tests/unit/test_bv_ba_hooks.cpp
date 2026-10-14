@@ -93,16 +93,16 @@ TEST_SUITE("bv comparison hooks: constant folding") {
 		CHECK(bf("{15}:bv[4]") == bf("1:bv[4]"));
 	}
 
-	// Consequence of the above: the comparison hooks require BOTH operands to
-	// satisfy is_ba_constant(), so a top- or bottom-element operand is left
-	// unfolded even though the comparison is decidable. The arithmetic hooks
-	// (term_add etc.) do handle bf_t/bf_f operands explicitly -- this
-	// asymmetry is characterized here rather than asserted to be correct.
-	TEST_CASE("top/bottom element operands are not folded by comparisons") {
-		CHECK(wff("1:bv[8] > {254}:bv[8]") != wff("T"));
-		CHECK(wff("1:bv[8] > {254}:bv[8]") != wff("F"));
-		CHECK(wff("{254}:bv[8] < 1:bv[8]") != wff("T"));
-		CHECK(wff("{254}:bv[8] < 1:bv[8]") != wff("F"));
+	// A top- or bottom-element operand is the greatest or the least value of
+	// the other operand's width, so the comparison folds as the arithmetic
+	// hooks (term_add etc.) fold such an operand.
+	TEST_CASE("top/bottom element operands are folded by comparisons") {
+		CHECK(wff("1:bv[8] > {254}:bv[8]") == wff("T"));
+		CHECK(wff("{254}:bv[8] < 1:bv[8]") == wff("T"));
+		CHECK(wff("{254}:bv[8] >= 1:bv[8]") == wff("F"));
+		CHECK(wff("0:bv[8] < {1}:bv[8]") == wff("T"));
+		CHECK(wff("{1}:bv[8] > 0:bv[8]") == wff("T"));
+		CHECK(wff("{1}:bv[8] !> 0:bv[8]") == wff("F"));
 	}
 
 	TEST_CASE("less than") {

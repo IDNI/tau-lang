@@ -649,8 +649,8 @@ template<NodeType node> tref term_cast(tref symbol, size_t target_type_id);
 
 // Constant comparison folds (unsigned). @p ch is the children array of the
 // `wff` being interned, @p r its right sibling, kept on the result. Each
-// returns T or F, or nullptr when the operands are not bv constants of the
-// same type.
+// returns T or F, or nullptr when the operands are not constants of one bv
+// type, `0` and `1` included.
 /** @brief Fold `<` over the constants in @p ch. */
 template<NodeType node> tref wff_bv_lt(const tref* ch, tref r);
 /** @brief Fold `!<` over the constants in @p ch. */

@@ -324,4 +324,32 @@ TEST_CASE("subst_var: a chain the rewrite closes folds through the constructor")
 	CHECK(ap::is_member<node_t>(res, wff("u = 0")));
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("subst_var: an order atom the rewrite makes constant folds") {
+	// `0` and `1` are the least and the greatest value of bv[3], and the
+	// construction hooks fold a constant-only atom (§3 `SIMPLIFY_ATOM`).
+	auto typed = [](const char* src) {
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		return rr.value().main->get();
+	};
+	const size_t bv3 = bv_type_id<node_t>(3);
+	for (const auto& [src, below] : {
+		std::pair{ "x:bv[3] < { 2 }:bv[3].", true },
+		std::pair{ "{ 2 }:bv[3] < x:bv[3].", false } })
+	{
+		CAPTURE(src);
+		const tref phi = typed(src);
+		const trefs& fv = get_free_vars<node_t>(phi);
+		REQUIRE(fv.size() == 1);
+		const tref at_0 = ap::subst_var<node_t>(phi, fv[0], _0<node_t>(bv3));
+		const tref at_1 = ap::subst_var<node_t>(phi, fv[0], _1<node_t>(bv3));
+		CHECK(tau::get(at_0).equals_T() == below);
+		CHECK(tau::get(at_0).equals_F() == !below);
+		CHECK(tau::get(at_1).equals_T() == !below);
+		CHECK(tau::get(at_1).equals_F() == below);
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 } // TEST_SUITE
