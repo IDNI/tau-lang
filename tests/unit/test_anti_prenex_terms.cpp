@@ -749,6 +749,53 @@ TEST_CASE("simplify_atom: the joint decides what no hook can compare") {
 	CHECK(tau::get(ap::simplify_atom<node_t>(neq, ap::regime::backed)).equals_T());
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("simplify_atom: cancellation drops the summands the sides share") {
+	// s ⊞ t = s ⊞ u gives t = u, under `=` and `≠` alike
+	for (const char* s : { "x:bv[8] + y:bv[8] = x:bv[8] + z:bv[8]",
+		"x:bv[8] + y:bv[8] != x:bv[8] + z:bv[8]" })
+	{
+		const tref a = ap::simplify_atom<node_t>(wff(s));
+		CHECK(is_child<node_t>(a, tau::get(wff(s))[0].get_type()));
+		CHECK(tau::subtree_equals(sides(a).first, bf("y:bv[8]")));
+		CHECK(tau::subtree_equals(sides(a).second, bf("z:bv[8]")));
+	}
+	// c ⊞ t = c and s = s ⊞ t both give t = 0
+	for (const char* s : { "{ 3 }:bv[8] + y:bv[8] = { 3 }:bv[8]",
+		"x:bv[8] = x:bv[8] + y:bv[8]" })
+	{
+		const auto [l, r] = sides(ap::simplify_atom<node_t>(wff(s)));
+		CHECK(tau::subtree_equals(l, bf("y:bv[8]")));
+		CHECK(tau::get(r).equals_0());
+	}
+	// a summand and its negation on one side cancel too
+	CHECK(tau::get(ap::simplify_atom<node_t>(
+		wff("(x:bv[8] - y:bv[8]) + y:bv[8] = x:bv[8]"))).equals_T());
+	// `x` added on the left and subtracted on the right does not cancel
+	const tref keep = wff("x:bv[8] + y:bv[8] = z:bv[8] - x:bv[8]");
+	CHECK(ap::simplify_atom<node_t>(keep) == keep);
+}
+
+TEST_CASE("simplify_atom: an order atom does not cancel") {
+	const tref lt = wff("x:bv[8] + y:bv[8] < x:bv[8] + z:bv[8]");
+	CHECK(ap::simplify_atom<node_t>(lt) == lt);
+}
+
+TEST_CASE("simplify_atom: backed cancellation reads a summand against a backed side") {
+	// `b1` is a decision variable on the left and sits in the arithmetic
+	// leaf on the right
+	const tref a = ap::prepare_terms<node_t>(
+		wff("b1:bv[8] = b1:bv[8] + b3:bv[8]"));
+	REQUIRE(th::is_bdd_backed(sides(a).first));
+	REQUIRE(!th::is_bdd_backed(sides(a).second));
+	const auto [l, r] = sides(ap::simplify_atom<node_t>(a,
+		ap::regime::backed));
+	CHECK(th::is_bdd_backed(l));
+	CHECK(same_function(l, bf("b3:bv[8]")));
+	CHECK(tau::get(r).equals_0());
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 TEST_CASE("simplify_term / simplify_atom: a keep-mode emission is the slid chain (D11)") {
 	tref y = vr("y"), b = vr("b");
 	// §7 DISCHARGE in keep mode emits ∀y over the stored BDD SLID to y's

@@ -304,10 +304,19 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * the canonical sum, a DERIVED term whose sweep is dropped; or, when a side
  * is `0`, the test "zero" on the other side, whose rebuild the atom CARRIES.
  *
- * Anything else leaves the atom as its sides stand: the atom is NEVER
- * reshaped, and `norm_equation` stays the one rewrite of an equation's
- * shape. An order atom is simplified side-wise alone. NOT IDEMPOTENT, like
- * `simplify_term`.
+ * CANCELLATION comes before the decision, on a (¬)equation of a type with
+ * modular arithmetic (`pack_modular_width`): the summands of the sides, read
+ * through `⊞` and `⊟`, drop in pairs of opposite contribution to `l ⊟ r`,
+ * by the group law of `⊞` — `s ⊞ t = s ⊞ u` gives `t = u`, `s = s ⊞ t`
+ * gives `t = 0`, `(s ⊟ t) ⊞ t = s` gives `T`. What is left is rebuilt, the
+ * added summands first, a side left empty on the right. Summands compare by
+ * content; in the backed regime a BDD-backed side, one summand, meets a
+ * plain summand, which sits in an arithmetic leaf, in its BDD-backed form.
+ * An order atom never cancels: `<` is not preserved by `⊞` modulo `2ⁿ`.
+ *
+ * Beyond the cancellation the atom is NEVER reshaped, and `norm_equation`
+ * stays the one rewrite of an equation's shape. An order atom is simplified
+ * side-wise alone. NOT IDEMPOTENT, like `simplify_term`.
  */
 template <NodeType node>
 tref simplify_atom(tref a, regime rg = regime::plain);
