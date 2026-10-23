@@ -293,10 +293,10 @@ TEST_CASE("E3b: a unit the witness pass closes is decided") {
 	// and meets no block variable: the strip alone would carry it out
 	// undecided. `z = 1` lies between 1 and 1; no `z ≤ 1` is at least 2.
 	for (const auto& [src, truth] : {
-		std::pair{ "ex y (y:bv[3] = { 1 }:bv[3] && ex z (z:bv[3] "
-			"<= { 1 }:bv[3] && y:bv[3] <= z:bv[3])).", true },
-		std::pair{ "ex y (y:bv[3] = { 2 }:bv[3] && ex z (z:bv[3] "
-			"<= { 1 }:bv[3] && y:bv[3] <= z:bv[3])).", false } })
+		std::pair{ "ex y (y:bv[3] = { 1 }:bv[3] && ex z (!({ 1 }:bv[3] "
+			"< z:bv[3]) && !(z:bv[3] < y:bv[3]))).", true },
+		std::pair{ "ex y (y:bv[3] = { 2 }:bv[3] && ex z (!({ 1 }:bv[3] "
+			"< z:bv[3]) && !(z:bv[3] < y:bv[3]))).", false } })
 	{
 		CAPTURE(src);
 		fixture f = make(src);
@@ -316,8 +316,8 @@ TEST_CASE("E3c: only a unit the rewrite closed is asked") {
 	const tref w0 = ap::prepare_terms<node_t>(
 		parse("w:bv[3] = { 0 }:bv[3]."));
 	const tref phi = ap::prepare_terms<node_t>(parse("w:bv[3] = "
-		"{ 0 }:bv[3] || ex z (z:bv[3] <= { 1 }:bv[3] "
-		"&& { 2 }:bv[3] <= z:bv[3])."));
+		"{ 0 }:bv[3] || ex z (!({ 1 }:bv[3] < z:bv[3]) "
+		"&& !(z:bv[3] < { 2 }:bv[3]))."));
 	CHECK(same(ap::decide_closed_units<node_t>(phi, w0, f.c), w0));
 	CHECK(same(ap::decide_closed_units<node_t>(phi, phi, f.c), phi));
 }

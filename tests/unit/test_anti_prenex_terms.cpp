@@ -42,13 +42,13 @@ tref tbf(const char* name) {
 	return tau::build_bf_variable(name, tau_type_id<node_t>());
 }
 
-/// A real order atom `l ≤ r`. On a non-bitvector type the construction hooks
-/// rewrite `≤` into the equation `l·r′ = 0`, so one does not survive
-/// construction; the parser builds with the hooks disabled, and this helper
-/// reproduces that shape the same way.
+/// A real order atom `l < r`. On a non-bitvector type the construction hooks
+/// rewrite `<` into the conjunction `l·r′ = 0 ∧ l ≠ r`, so one does not
+/// survive construction; the parser builds with the hooks disabled, and this
+/// helper reproduces that shape the same way.
 tref order_atom(tref l, tref r) {
 	use_hooks_guard<node_t> g(false);
-	return tau::build_bf_lteq(l, r);
+	return tau::build_bf_lt(l, r);
 }
 
 /// The BDD ref of a term (a BDD-backed term's own ref).
@@ -148,8 +148,8 @@ TEST_CASE("prepare_terms: an order atom stays plain, a binder is entered") {
 	// hooks, so the only order atoms that survive are bitvector ones
 	CHECK(!tau::get(wff("x & y <= x")).child_is(tau::bf_lteq));
 #ifdef TAU_PACK_HAS_BA_BV
-	tref lt = wff("x:bv[8] & y:bv[8] <= x:bv[8]");
-	REQUIRE(tau::get(lt).child_is(tau::bf_lteq));
+	tref lt = wff("x:bv[8] & y:bv[8] < x:bv[8]");
+	REQUIRE(tau::get(lt).child_is(tau::bf_lt));
 	CHECK(ap::prepare_terms<node_t>(lt) == lt);
 	// while a bitvector EQUATION is prepared
 	tref eqb = wff("x:bv[8] & y:bv[8] = { 0 }:bv[8]");
@@ -709,7 +709,7 @@ TEST_CASE("simplify_atom: an atom nothing decides comes back as written") {
 	// (a Boolean order atom is not in the list: the hooks decompose it into
 	// a compound formula at parse, which is not an atom — Debug asserts)
 	for (const char* s : { "x = y", "x = y'", "x != y", "x' = 0",
-		"!(x = y)", "x:bv[8] <= y:bv[8]" })
+		"!(x = y)", "x:bv[8] < y:bv[8]" })
 		CHECK(ap::simplify_atom<node_t>(wff(s)) == wff(s));
 }
 #endif // TAU_PACK_HAS_BA_BV
@@ -1016,10 +1016,10 @@ TEST_CASE("term_of reads l + r without touching the atom; norm_equation descends
 	CHECK(tau::subtree_equals(ours, build_wff_neg<node_t>(build_bf_eq_0<node_t>(bf("x ^ y")))));
 	CHECK(tau::subtree_equals(ap::norm_equation<node_t>(plain), build_bf_eq_0<node_t>(bf("x ^ y"))));
 #ifdef TAU_PACK_HAS_BA_BV
-	// a non-equation (a bitvector order atom — a Boolean one is decomposed
-	// into an equation by the hooks) is returned as it is
-	tref lt = wff("x:bv[8] <= y:bv[8]");
-	REQUIRE(tau::get(lt).child_is(tau::bf_lteq));
+	// a non-equation (a bitvector order atom — the hooks decompose a
+	// Boolean one) is returned as it is
+	tref lt = wff("x:bv[8] < y:bv[8]");
+	REQUIRE(tau::get(lt).child_is(tau::bf_lt));
 	CHECK(ap::norm_equation<node_t>(lt) == lt);
 #ifndef DEBUG
 	// Debug asserts instead
@@ -1197,12 +1197,12 @@ TEST_CASE("is_pure_formula: pure literals, trees and units, through ∧, ∨, ¬
 
 TEST_CASE("is_pure_formula: an order atom, arithmetic, a reference, an impure unit, a bf_neq") {
 	auto pure = [](tref n) { return ap::is_pure_formula<node_t>(n); };
-	CHECK(!pure(typed("x:bv[2] <= y:bv[2].")));
+	CHECK(!pure(typed("x:bv[2] < y:bv[2].")));
 	CHECK(!pure(typed("x:bv[2] + y:bv[2] = { 0 }:bv[2].")));
 	CHECK(!pure(typed("x:bv[2] = { 0 }:bv[2] && q(y).")));
 	// A unit takes its LINEAR atoms, never other arithmetic.
 	CHECK(pure(typed("ex y (x:bv[2] + y:bv[2] = { 0 }:bv[2]).")));
-	CHECK(pure(typed("ex y (!(x:bv[2] <= y:bv[2])).")));
+	CHECK(pure(typed("ex y (y:bv[2] < x:bv[2]).")));
 	CHECK(!pure(typed("ex y (x:bv[2] * y:bv[2] = { 0 }:bv[2]).")));
 	// a `bf_neq` atom, as `wff` parses `!=`
 	tref neq = wff("x:bv[2] != { 0 }:bv[2]");
@@ -1251,7 +1251,6 @@ TEST_CASE("is_linear_arithmetic: every LINEAR operator, and an order atom") {
 	CHECK(linear("min(x:bv[4], y:bv[4]) = { 1 }:bv[4]."));
 	CHECK(linear("max(x:bv[4], y:bv[4]) = { 1 }:bv[4]."));
 	CHECK(linear("(bv[8]) x:bv[4] = y:bv[8]."));
-	CHECK(linear("x:bv[4] <= y:bv[4]."));
 	CHECK(linear("x:bv[4] < y:bv[4]."));
 	// Under one `¬`, beside the BA operations, and at the leaves of a
 	// negative tree.

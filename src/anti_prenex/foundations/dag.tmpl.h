@@ -262,7 +262,9 @@ void set_neg(tref n, tref negated) {
 template <NodeType node>
 bool is_order_atom(tref n) {
 	using tau = tree<node>;
-	return is_child<node>(n, tau::bf_lteq) || is_child<node>(n, tau::bf_lt);
+	DBG(assert(!is_child<node>(n, tau::bf_lteq)
+		|| !pack_type_has_arith_ops<node>(find_ba_type<node>(n)));)
+	return is_child<node>(n, tau::bf_lt);
 }
 
 template <NodeType node>

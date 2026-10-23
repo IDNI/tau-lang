@@ -480,7 +480,7 @@ TEST_CASE("N15: a formula the push walls on is swept whole") {
 	SUBCASE("decided: T and F") {
 		CHECK(whole(parse("all x ex y (x:bv[3] < y:bv[3] "
 			"|| x:bv[3] = { 7 }:bv[3]).")) == true);
-		CHECK(whole(parse("ex x all y (y:bv[3] <= x:bv[3] "
+		CHECK(whole(parse("ex x all y (!(x:bv[3] < y:bv[3]) "
 			"&& !(x:bv[3] = { 7 }:bv[3])).")) == false);
 	}
 	SUBCASE("refused: a product of two variables, a free variable") {

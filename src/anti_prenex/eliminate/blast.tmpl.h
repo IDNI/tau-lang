@@ -106,7 +106,7 @@ struct sweeper {
 			tref_pair_hash<node>,
 			subtree_pair_equal<node, tref>> borrows;
 		/// `s < t` per operand pair `(s, t)` read before any subtraction
-		/// built its borrows: for `s < t`, `t ≤ s`, `min` and `max`.
+		/// built its borrows: for `s < t`, `min` and `max`.
 		std::unordered_map<std::pair<tref, tref>, sweep_bdd,
 			tref_pair_hash<node>,
 			subtree_pair_equal<node, tref>> comparisons;
@@ -429,10 +429,7 @@ sweep_bdd sweeper<node>::formula(tref n) {
 	} else if (is_order_atom<node>(n)) {
 		reading* a = read_as(find_ba_type<node>(n));
 		if (!a) return fail_formula();
-		const tref ls = t[0].first(), rs = t[0].second();
-		// `s ≤ t` is `¬(t < s)`.
-		r = t.child_is(tau::bf_lt) ? less(ls, rs, *a)
-			: ~less(rs, ls, *a);
+		r = less(t[0].first(), t[0].second(), *a);
 	} else return fail_formula();
 	return formulas.emplace(n, r).first->second;
 }
@@ -630,8 +627,7 @@ bool holds_linear(tref k) {
 	using tau = tree<node>;
 	return tau::get(k).find_top([](tref m) {
 		const tau& t = tau::get(m);
-		return t.is(tau::bf_lt) || t.is(tau::bf_lteq)
-			|| is_non_boolean_term<node>(m);
+		return t.is(tau::bf_lt) || is_non_boolean_term<node>(m);
 	}) != nullptr;
 }
 

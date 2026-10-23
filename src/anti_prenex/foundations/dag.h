@@ -216,8 +216,10 @@ void set_neg(tref n, tref negated);
 
 // --- classification (§1 literals and trees) -------------------------------------
 
-/// `f ≤ g` or `f < g`. The module classifies order atoms and never builds
-/// one, which keeps it clear of the order-operator construction hooks.
+/// `f < g`, the one order spelling over an arithmetic type after phase 3
+/// (invariant 4); a `≤` there Debug-asserts as a phase 3 bug. The module
+/// classifies order atoms and never builds one, which keeps it clear of the
+/// order-operator construction hooks.
 template <NodeType node> bool is_order_atom(tref n);
 /// One `¬` over an atom.
 template <NodeType node> bool is_negated_atom(tref n);

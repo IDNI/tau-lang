@@ -2488,7 +2488,6 @@ BIT_BLAST(φ) → QBF over two-valued variables:
     // may not be assumed to be zero form; f = 0 is the special case ⋀ᵢ ¬⟦f⟧ᵢ.
     l = r   ↦   ⋀_{i=1..n} ( ⟦l⟧ᵢ ↔ ⟦r⟧ᵢ )       // n the width of the atom's type
     s < t   ↦   LINEAR_ARITHMETIC_TO_BA(<, ⟦s⟧, ⟦t⟧)       // a LINEAR atom
-    s ≤ t   ↦   ¬LINEAR_ARITHMETIC_TO_BA(<, ⟦t⟧, ⟦s⟧)
 
     // Connectives ¬/∧/∨ map unchanged, atoms rewritten in place. There is NO
     // ≠ case: ¬(g = 0) is a formula-level ¬ (inv. 4), and De Morgan alone

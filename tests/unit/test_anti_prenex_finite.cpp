@@ -276,8 +276,8 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 		check_structure(got, f);
 	}
 	SUBCASE("an order atom is not frozen") {
-		// `≤` compares arithmetically, which both engines read.
-		fixture f = make("ex x (x:bv[2] <= a:bv[2]).");
+		// `<` compares arithmetically, which both engines read.
+		fixture f = make("ex x (!(a:bv[2] < x:bv[2])).");
 		REQUIRE(f.conjuncts.size() == 1);
 		CHECK(!ap::finite_opaque<node_t>(f.conjuncts[0], owner(f)));
 	}
@@ -318,7 +318,7 @@ TEST_CASE("V2: the split") {
 		// An arithmetic atom and an order atom the guard declines:
 		// nothing for the finite side.
 		fixture f = make("ex x (x:bv[2] * a:bv[2] = { 0 }:bv[2] "
-			"&& x:bv[2] * b:bv[2] <= c:bv[2]).");
+			"&& !(c:bv[2] < x:bv[2] * b:bv[2])).");
 		const auto sp = arithmetic_split(f);
 		CHECK(same_list(sp.hit, f.conjuncts));
 		CHECK(same_list(sp.hit_vars, f.P));
@@ -329,7 +329,7 @@ TEST_CASE("V2: the split") {
 		// A sum, an order atom and a pure literal over `x`, beside the
 		// declined product over `y`.
 		fixture f = make("ex x ex y (x:bv[2] + b:bv[2] = { 1 }:bv[2] "
-			"&& x:bv[2] <= c:bv[2] && !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+			"&& !(c:bv[2] < x:bv[2]) && !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
 			"&& y:bv[2] * d:bv[2] = { 1 }:bv[2]).");
 		REQUIRE(f.conjuncts.size() == 4);
 		const ap::block Xx{ f.P[0] }, Xy{ f.P[1] };
@@ -392,7 +392,7 @@ TEST_CASE("V4: the solver side, open") {
 TEST_CASE("V5: an order atom over a declined term reaches the solver") {
 	SUBCASE("valid: T") {
 		// `x = 0` squares to 0, below every `a`.
-		fixture f = make("ex x (x:bv[2] * x:bv[2] <= a:bv[2]).");
+		fixture f = make("ex x (!(a:bv[2] < x:bv[2] * x:bv[2])).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_T());
@@ -401,7 +401,7 @@ TEST_CASE("V5: an order atom over a declined term reaches the solver") {
 	SUBCASE("neither: the exact re-wrap") {
 		// Unsigned order over the squares 0 and 1: `a ≤ 1` alone is
 		// satisfiable.
-		fixture f = make("ex x (a:bv[2] <= x:bv[2] * x:bv[2]).");
+		fixture f = make("ex x (!(x:bv[2] * x:bv[2] < a:bv[2])).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, rewrapped(f)));
@@ -550,11 +550,13 @@ TEST_CASE("V10: a component joined by a cast takes the finite method, its cast "
 			== ap::method_kind::finite);
 		const auto sp = arithmetic_split(f);
 		CHECK(sp.hit.empty());
-		CHECK(std::ranges::any_of(sp.rest, ap::is_order_atom<node_t>));
+		CHECK(std::ranges::any_of(sp.rest, [](tref m) {
+			return ap::is_order_atom<node_t>(
+				ap::atom_of<node_t>(m)); }));
 	};
 	SUBCASE("satisfiable: T") {
 		// `x = y = 16`.
-		fixture f = make("ex x ex y ((bv[16]) x:bv[8] <= y:bv[16] "
+		fixture f = make("ex x ex y (!(y:bv[16] < (bv[16]) x:bv[8]) "
 			"&& x:bv[8] & { 15 }:bv[8] = { 0 }:bv[8] "
 			"&& !(x:bv[8] = { 0 }:bv[8]) "
 			"&& y:bv[16] & { 65280 }:bv[16] = { 0 }:bv[16]).");
@@ -568,7 +570,7 @@ TEST_CASE("V10: a component joined by a cast takes the finite method, its cast "
 	}
 	SUBCASE("unsatisfiable: F") {
 		// `y ≤ 15` while the widened `x` is at least 16.
-		fixture f = make("ex x ex y ((bv[16]) x:bv[8] <= y:bv[16] "
+		fixture f = make("ex x ex y (!(y:bv[16] < (bv[16]) x:bv[8]) "
 			"&& x:bv[8] & { 15 }:bv[8] = { 0 }:bv[8] "
 			"&& !(x:bv[8] = { 0 }:bv[8]) "
 			"&& y:bv[16] & { 65520 }:bv[16] = { 0 }:bv[16]).");
@@ -661,8 +663,8 @@ TEST_CASE("V12: each LINEAR operator lands on the finite side, decided without "
 			"&& !(y:bv[4] = { 1 }:bv[4])).", true },
 		// order atoms: no cycle, and `x = 2`
 		{ "ex x ex y (x:bv[3] < y:bv[3] && y:bv[3] < x:bv[3]).", false },
-		{ "ex x (x:bv[3] <= { 2 }:bv[3] "
-			"&& !(x:bv[3] <= { 1 }:bv[3])).", true } };
+		{ "ex x (!({ 2 }:bv[3] < x:bv[3]) "
+			"&& { 1 }:bv[3] < x:bv[3]).", true } };
 	for (const row& r : rows) {
 		CAPTURE(r.src);
 		fixture f = make(r.src);
@@ -725,10 +727,10 @@ TEST_CASE("V14: a closed unit is one query of the engine that reads it") {
 	SUBCASE("LINEAR: the sweep decides it, no solver asked") {
 		[[maybe_unused]] const size_t asked =
 			entries<ap::table::solver_memo>();
-		CHECK(tau::get(decided("ex z (z:bv[3] <= { 1 }:bv[3] "
-			"&& { 1 }:bv[3] <= z:bv[3]).")).equals_T());
-		CHECK(tau::get(decided("ex z (z:bv[3] <= { 1 }:bv[3] "
-			"&& { 2 }:bv[3] <= z:bv[3]).")).equals_F());
+		CHECK(tau::get(decided("ex z (!({ 1 }:bv[3] < z:bv[3]) "
+			"&& !(z:bv[3] < { 1 }:bv[3])).")).equals_T());
+		CHECK(tau::get(decided("ex z (!({ 1 }:bv[3] < z:bv[3]) "
+			"&& !(z:bv[3] < { 2 }:bv[3])).")).equals_F());
 		CHECK(entries<ap::table::solver_memo>() == asked);
 	}
 	SUBCASE("impure: the solver decides it") {

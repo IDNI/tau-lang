@@ -186,7 +186,7 @@ TEST_CASE("F1: what the sweep cannot read freezes its component") {
 		// clause over bv[1], whose query is `F` — whatever is frozen.
 		fixture f = make("ex x ex y (!(x:bv[1] = { 0 }:bv[1]) "
 			"&& !(x:bv[1] = { 1 }:bv[1]) "
-			"&& y:bv[1] * y:bv[1] <= b:bv[1]).");
+			"&& !(b:bv[1] < y:bv[1] * y:bv[1])).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_F());
