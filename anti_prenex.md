@@ -731,8 +731,10 @@ NEG(ψ) → the NNF of ¬ψ:                      // neg(ψ): computed once per 
 `TO_NNF`, `SIMPLIFY` (TWO PASSES over an NNF formula, in this order: EQUALITY
 PROPAGATION — see below — then the PATH SWEEP: per-path contradiction, unit
 elimination and the tautology dual, every literal of a junction applied to its
-siblings as ONE simultaneous environment (§10), constants folding through the
-construction hooks; a COMPOUND GUARD member of a junction (§1,
+siblings as ONE simultaneous environment (§10) — a strict atom `a < b` it
+holds TRUE making `b < a`, `a = b` and `b = a` FALSE too, by asymmetry and
+irreflexivity, laws of every strict order, so no type is asked — constants
+folding through the construction hooks; a COMPOUND GUARD member of a junction (§1,
 `guard_size_max`) is a key like a literal — `g` holds its frame's value and
 `neg(g)`, demanded and cached, the opposite, each matched as a whole node.
 Neither pass re-spells an atom (inv. 4). Absorption and
