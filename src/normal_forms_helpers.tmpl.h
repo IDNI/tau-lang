@@ -29,6 +29,30 @@ tref not_equal_to_unequal(tref fm) {
 	return result;
 }
 
+// The order literal over @p atom, negated when @p negated, as `<` under at
+// most one `!` by the laws of a total order (`a <= b` is `!(b < a)`);
+// nullptr when @p atom is a `<` already.
+template <NodeType node>
+tref strict_order_literal(tref atom, bool negated) {
+	using tau = tree<node>;
+	const tau& c = tau::get(atom)[0];
+	const tref l = c.first(), r = c.second();
+	auto literal = [negated](tref a, tref b, bool flip) {
+		const tref lt = tau::build_bf_lt(a, b);
+		return negated != flip ? tau::build_wff_neg(lt) : lt;
+	};
+	switch (c.value.nt) {
+	case tau::bf_lteq:  return literal(r, l, true);
+	case tau::bf_nlt:   return literal(l, r, true);
+	case tau::bf_nlteq: return literal(r, l, false);
+	case tau::bf_gt:    return literal(r, l, false);
+	case tau::bf_gteq:  return literal(l, r, true);
+	case tau::bf_ngt:   return literal(r, l, true);
+	case tau::bf_ngteq: return literal(l, r, false);
+	default: return nullptr;
+	}
+}
+
 // Rewrite every comparison atom of @p fm into `=`, `<` and `<=` atoms and
 // negations: `!=` becomes `!(=)`; where the order on the operands is total,
 // `!<=`, `!<`, `>=`, `>`, `!>=`, `!>` become a (negated) `<` with the
@@ -44,8 +68,10 @@ tref not_equal_to_unequal(tref fm) {
 // narrow it without rewriting those consumers.
 //
 // `rewrite_neq` (default true) rewrites `!=` into a negated equality.
-// `arithmetic_only` (default false) restricts the six comparison rewrites to
-// operators over an arithmetic (bv) type; `!=` is rewritten either way.
+// `arithmetic_only` (default false) restricts the order rewrites to operators
+// over an arithmetic (bv) type; `!=` is rewritten either way. It reads a
+// comparison with its `!` as one literal and, where the order is total,
+// spells it `<` under at most one `!` (`strict_order_literal`), `<=` included.
 template<NodeType node, bool rewrite_neq, bool arithmetic_only>
 tref normalize_atomic_formula_operators(tref fm) {
 	using tau = tree<node>;
@@ -66,24 +92,6 @@ tref normalize_atomic_formula_operators(tref fm) {
 	auto normalize_operators = [](tref n) {
 		if (!tau::get(n).is(tau::wff)) return n;
 		const tau& c = tau::get(n)[0];
-		// With `arithmetic_only` the six comparison rewrites fire only
-		// where the operator denotes ARITHMETIC comparison (today
-		// bv[n]): the four negated ones are total-order laws and fail
-		// for a lattice order -- over the powerset of {1,2}, a = {1},
-		// b = {2}, `!(a <= b)` holds while `b < a` does not. The two
-		// mirror rewrites are valid in any order but are guarded with
-		// them. The `!=` rewrite is formula-level negation, sound in
-		// every type, so it stays unconditional.
-		if constexpr (arithmetic_only) switch (c.value.nt) {
-			case tau::bf_nlteq: case tau::bf_nlt:
-			case tau::bf_gteq:  case tau::bf_gt:
-			case tau::bf_ngteq: case tau::bf_ngt: {
-				const size_t type = find_ba_type<node>(c.first());
-				if (!pack_type_has_arith_ops<node>(type)) return n;
-				break;
-			}
-			default: break;
-		}
 		// Where the order is not total on the operands, `>=` is not the
 		// negation of `<`: only swaps and explicit negations apply.
 		const auto nt = c.value.nt;
@@ -111,26 +119,47 @@ tref normalize_atomic_formula_operators(tref fm) {
 				if constexpr (!rewrite_neq) return n;
 				return tau::build_wff_neg(
 					tau::build_bf_eq(c.first(), c.second()));
-			case tau::bf_nlteq:
-				return tau::build_bf_lt(c.second(), c.first());
-				break;
-			case tau::bf_nlt:
-				return tau::build_wff_neg(
-					tau::build_bf_lt(c.first(), c.second()));
-			case tau::bf_gteq:
-				return tau::build_wff_neg(
-					tau::build_bf_lt(c.first(), c.second()));
-			case tau::bf_gt:
-				return tau::build_bf_lt(c.second(), c.first());
-			case tau::bf_ngteq:
-				return tau::build_bf_lt(c.first(), c.second());
-			case tau::bf_ngt: return tau::build_wff_neg(
-					tau::build_bf_lt(c.second(), c.first()));
+			case tau::bf_nlteq: case tau::bf_nlt:
+			case tau::bf_gteq:  case tau::bf_gt:
+			case tau::bf_ngteq: case tau::bf_ngt:
+				return strict_order_literal<node>(n, false);
 			default: return n;
 		}
 	};
-	tref result = pre_order<node>(fm)
-				.apply_unique(normalize_operators, visit_wff<node>);
+	tref result;
+	if constexpr (arithmetic_only) {
+		// A comparison atom or a `!` over one, rewritten whole.
+		auto rewrite_literal = [&normalize_operators](tref n) {
+			const tau& t = tau::get(n);
+			if (!t.is(tau::wff)) return n;
+			const bool negated = t.child_is(tau::wff_neg);
+			const tref atom = negated ? t[0].first() : n;
+			if (!is_atomic_fm<node>(atom)) return n;
+			const tau& c = tau::get(atom)[0];
+			tref r = atom;
+			// `!=` is formula-level negation, sound in every type.
+			if (c.is(tau::bf_eq) || c.is(tau::bf_neq))
+				r = normalize_operators(atom);
+			else {
+				// ARITHMETIC comparison only (today bv[n]): the negated
+				// rewrites fail for a lattice order -- over the powerset
+				// of {1,2}, `!({1} <= {2})` holds, `{2} < {1}` does not.
+				if (!pack_type_has_arith_ops<node>(
+					find_ba_type<node>(c.first()))) return n;
+				if (!order_is_total<node>(c.first(), c.second()))
+					r = normalize_operators(atom);
+				else if (const tref s =
+					strict_order_literal<node>(atom, negated))
+						return s;
+			}
+			if (r == atom) return n;
+			return negated ? tau::build_wff_neg(r) : r;
+		};
+		// A rewritten literal is final: the walk does not enter it.
+		result = pre_order<node>(fm)
+			.apply_unique_until_change(rewrite_literal, visit_wff<node>);
+	} else result = pre_order<node>(fm)
+			.apply_unique(normalize_operators, visit_wff<node>);
 	LOG_TRACE << "End normalize_atomic_formula_operators: " << LOG_FM(result);
 #ifdef TAU_CACHE
 	return cache.emplace(fm, result).first->second;

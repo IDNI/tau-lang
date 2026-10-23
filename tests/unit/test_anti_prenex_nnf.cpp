@@ -73,6 +73,35 @@ bool holds(tref n, size_t nt) {
 	return found;
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+/// The value a closed formula folds to through the hooks once every
+/// variable of `xs` is set to the matching constant of `vs`; nullopt when it
+/// does not fold.
+std::optional<bool> value_at(tref fm, const trefs& xs, const trefs& vs) {
+	for (size_t i = 0; i < xs.size(); ++i)
+		fm = tau::get(fm).substitute(xs[i], vs[i]);
+	if (tau::get(fm).equals_T()) return true;
+	if (tau::get(fm).equals_F()) return false;
+	return std::nullopt;
+}
+
+/// The constants 0 .. 2^n - 1 of bv[n].
+trefs bv_values(size_t n) {
+	trefs vs;
+	for (size_t v = 0; v < (size_t{1} << n); ++v)
+		vs.push_back(pack_value_constant<node_t>(bv_type_id<node_t>(n), v));
+	return vs;
+}
+
+/// The eight order operators over `l` and `r`.
+trefs order_atoms(tref l, tref r) {
+	return { tau::build_bf_lt(l, r), tau::build_bf_lteq(l, r),
+		tau::build_bf_nlt(l, r), tau::build_bf_nlteq(l, r),
+		tau::build_bf_gt(l, r), tau::build_bf_gteq(l, r),
+		tau::build_bf_ngt(l, r), tau::build_bf_ngteq(l, r) };
+}
+#endif
+
 } // namespace
 
 TEST_SUITE("anti_prenex/normalisers/nnf") {
@@ -293,7 +322,7 @@ TEST_CASE("N12: `≠` is rewritten in every type") {
 	CHECK(no_fused_atoms(ap::normalize_operators<node_t>(deep)));
 }
 
-TEST_CASE("N13: the six comparison rewrites fire only on an arithmetic type") {
+TEST_CASE("N13: the order rewrites fire only on an arithmetic type") {
 	// A Boolean order atom never reaches the pass: the construction hooks
 	// rewrite `<`/`<=` over a non-bv type into equations, so
 	// there is nothing left to normalise.
@@ -316,8 +345,8 @@ TEST_CASE("N13: the six comparison rewrites fire only on an arithmetic type") {
 	// The guard is on the TYPE, not on the operator: a mirrored operator
 	// whose operands carry no bitvector type — built with the hooks off,
 	// which is the only way to hold one — is left alone, because
-	// `a ≥ b ↦ b ≤ a` is guarded together with the four negated rewrites
-	// that are unsound for a lattice order (§3).
+	// `a ≥ b ↦ ¬(a < b)` is a total-order law, unsound for a lattice
+	// order (§3).
 	tref lattice_gteq = [] {
 		use_hooks_guard<node_t> g(false);
 		return tau::build_bf_gteq(tau::build_bf_variable("x", 0),
@@ -329,6 +358,64 @@ TEST_CASE("N13: the six comparison rewrites fire only on an arithmetic type") {
 	// still rewrites it.
 	CHECK(!holds(normalize_atomic_formula_operators<node_t>(lattice_gteq),
 		tau::bf_gteq));
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("N14: an arithmetic order atom has one spelling") {
+	// `a <= b` is `¬(b < a)` whatever the operands, and a literal is
+	// rewritten with its `¬`.
+	const size_t bv3 = bv_type_id<node_t>(3);
+	const tref x = tau::build_bf_variable("x", bv3);
+	const tref y = tau::build_bf_variable("y", bv3);
+	const tref z = tau::build_bf_variable("z", bv3);
+	const tref sum = tau::build_bf_add(x, y);
+	const tref le = tau::build_bf_lteq(sum, z);
+	CHECK(ap::normalize_operators<node_t>(le)
+		== neg(tau::build_bf_lt(z, sum)));
+	CHECK(ap::normalize_operators<node_t>(neg(le))
+		== tau::build_bf_lt(z, sum));
+	// Every operator, the constant on either side, with and without `¬`,
+	// over every value of bv[1..3]: `<` alone, the same truth table.
+	for (size_t n = 1; n <= 3; ++n) {
+		const tref v = tau::build_bf_variable("v", bv_type_id<node_t>(n));
+		const trefs vs = bv_values(n);
+		for (tref c : vs) for (bool left : { false, true })
+		for (tref atom : left ? order_atoms(c, v) : order_atoms(v, c))
+		for (bool negated : { false, true }) {
+			const tref in = negated ? neg(atom) : atom;
+			const tref got = ap::normalize_operators<node_t>(in);
+			CAPTURE(tau::get(in).to_str());
+			CAPTURE(tau::get(got).to_str());
+			CHECK(!holds(got, tau::bf_lteq));
+			CHECK(no_fused_atoms(got));
+			for (tref w : vs) {
+				const auto want = value_at(in, { v }, { w });
+				REQUIRE(want.has_value());
+				CHECK(value_at(got, { v }, { w }) == want);
+			}
+		}
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+TEST_CASE("N15: a lattice order and a non-arithmetic order keep their spelling") {
+	tref lattice_le = [] {
+		use_hooks_guard<node_t> g(false);
+		return tau::build_bf_lteq(tau::build_bf_variable("x", 0),
+			tau::build_bf_variable("y", 0));
+	}();
+	REQUIRE(is_child<node_t>(lattice_le, tau::bf_lteq));
+	CHECK(ap::normalize_operators<node_t>(lattice_le) == lattice_le);
+#ifdef TAU_PACK_HAS_BA_QLT
+	for (const char* src : { "{1}:qlt < x:qlt", "x:qlt <= {1}:qlt",
+		"{1}:qlt <= x:qlt" })
+	{
+		tref fm = tau::get(src, parse_wff()).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		CAPTURE(src);
+		CHECK(ap::normalize_operators<node_t>(fm) == fm);
+	}
+#endif
 }
 
 }

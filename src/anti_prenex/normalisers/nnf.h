@@ -80,13 +80,14 @@ bool holds_fused_operator(tref phi);
 
 /**
  * @brief §3 `NORMALIZE_OPERATORS(φ)`: `f ≠ 0 ↦ ¬(f = 0)` for every type, and
- * the six comparison rewrites (`≰ ≮ ≥ > ≱ ≯`) only where the operator denotes
- * ARITHMETIC comparison — today a bitvector type.
+ * the order rewrites (`≤ ≰ ≮ ≥ > ≱ ≯` into `<`) only where the operator
+ * denotes ARITHMETIC comparison — today a bitvector type.
  *
  * The negated rewrites are total-order laws and are unsound for a lattice
  * order, which is why the guard is on the type and not on the operator alone.
- * Postcondition for arithmetic-typed content: only un-negated `≤` and `<`
- * remain, so afterwards "negated equation" names every negative leaf (§1).
+ * A comparison is rewritten together with its `¬`. Postcondition for
+ * arithmetic-typed content where the order is total: only `<` remains, under
+ * at most one `¬` (invariant 4).
  *
  * It is `normalize_atomic_formula_operators<node, true, true>` under its spec
  * name; that pass caches per instantiation, so the flag keeps these results

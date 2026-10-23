@@ -89,6 +89,8 @@ functional quantifiers (lem:xelim):   ∀ₓf = f₀·f₁      ∃ₓf = f₀ �
 atom shapes reaching the core (post phase 3), each optionally under one ¬:
     f = g   |   f ≤ g   |   f < g
     — never f ≠ g, and no mirrored/negated order operator (≰ ≮ ≥ > ≱ ≯)
+    — over an arithmetic type an order atom is f < g alone: `f ≤ g` is
+      written ¬(g < f) (invariant 4)
     — equations stay as written (invariant 4); order atoms are never rewritten
       into equations — never split by the push, they ride whole into clauses —
       consumed only by ELIMINATE_FINITE_CLAUSE — its finite sweep for a
@@ -124,8 +126,10 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       Untouched by the classification: SIMPLIFY's literal rules, |·|, h,
       FV. Post phase 3 no FUSED negated order operator exists
       (NORMALIZE_OPERATORS), but a ¬ over an order atom does — NEG builds
-      one (§3) — and it is no negated equation: an ∨-node holding one is no
-      tree. FLAT: a tree whose members are all literals; NESTED otherwise
+      one (§3), and over an arithmetic type it is how `≤` is written,
+      `a ≤ b` as `¬(b < a)` (inv. 4) — and it is no negated equation: an
+      ∨-node holding one is no tree. FLAT: a tree whose members are all
+      literals; NESTED otherwise
     PLAIN conjunct: not an ∨-node — a literal, a unit, a reference.
       DISJUNCTIVE conjunct: an ∨-node, a negative tree included
 
@@ -344,7 +348,10 @@ the same cold or warm, with or without them.
    returns `⊥`, leaving the caller its input (§3); no method may answer `F`
    for "cannot decide".
 4. **Negation is at formula level** from phase 3 onward — `¬(f = 0)`, never
-   `f ≠ 0`, and no fused negated order operator. Equations are *not*
+   `f ≠ 0`, and no fused negated order operator. An ORDER ATOM over an
+   arithmetic type has ONE spelling: strict `<`, every other relation
+   through one `¬` (`a ≤ b` is `¬(b < a)`) — written by
+   `NORMALIZE_OPERATORS` (§3). Equations are *not*
    zero-normalised; `SQUEEZE` — shared by `ELIMINATE_ATOMLESS_CLAUSE` and
    `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
    that rewrites one.
@@ -660,19 +667,24 @@ NORMALIZE_OPERATORS(φ):
     // Formula-level negation, every type:
     f ≠ 0     ↦  ¬(f = 0)
 
-    // Fused negated/mirrored comparisons: single atoms with their own operator,
-    // so TO_NNF does not reach them. Applied ONLY where the operator denotes
-    // ARITHMETIC comparison (today bv[n]): the four negated rewrites are
-    // total-order laws and fail for a lattice order — over the powerset of
-    // {1,2}, a = {1}, b = {2}: ¬(a ≤ b) holds, b < a does not. The mirror
-    // rewrites are plain swaps, valid in any order, but guarded with the rest.
+    // ONE SPELLING for an order atom (inv. 4). Applied ONLY where the operator
+    // denotes ARITHMETIC comparison (today bv[n]) and the order is total on
+    // the operands: the negated rewrites are total-order laws and fail for a
+    // lattice order — over the powerset of {1,2}, a = {1}, b = {2}: ¬(a ≤ b)
+    // holds, b < a does not. The mirror rewrites are plain swaps, valid in
+    // any order, but guarded with the rest. Strict < alone remains, the
+    // fewest operators, and a relation and its negation become one atom in
+    // two signs, which the path sweep and TRY_DECOMPOSE's census pair. A
+    // literal is rewritten together with its ¬: ¬(a ≤ b) ↦ b < a.
+    a ≤ b     ↦  ¬(b < a)                           // bf_lteq
     a ≰ b     ↦  b < a                              // bf_nlteq
-    a ≮ b     ↦  b ≤ a                              // bf_nlt
-    a ≥ b     ↦  b ≤ a                              // bf_gteq
+    a ≮ b     ↦  ¬(a < b)                           // bf_nlt
+    a ≥ b     ↦  ¬(a < b)                           // bf_gteq
     a > b     ↦  b < a                              // bf_gt
     a ≱ b     ↦  a < b                              // bf_ngteq
-    a ≯ b     ↦  a ≤ b                              // bf_ngt
-    // Postcondition for arithmetic-typed content: only un-negated ≤ and < remain.
+    a ≯ b     ↦  ¬(b < a)                           // bf_ngt
+    // Postcondition for arithmetic-typed content: only < remains, under at
+    // most one ¬.
 ```
 
 ```
@@ -2203,8 +2215,9 @@ A block variable under an arithmetic operator admits no Shannon expansion —
 over `bv[2]`, `f(x) = x ⊞ 1` has `x·f(11) ∪ x′·f(00) = x′·01 ≠ f(x)` — so an
 arithmetic subterm containing a block variable is the §1 leaf hazard: no
 term-BDD move applies, and only the solver and, for LINEAR content, the
-finite sweep see inside it. Order atoms are arithmetic — every `≤`/`<`
-denotes arithmetic comparison today (`NORMALIZE_OPERATORS`, §3). The pure
+finite sweep see inside it. Order atoms are arithmetic — every `<`, the
+one order operator phase 3 leaves on an arithmetic type, denotes arithmetic
+comparison today (`NORMALIZE_OPERATORS`, §3). The pure
 remainder — (¬)equations over `∪ · ′ +` and constants — and the accepted
 LINEAR conjuncts (§1) are what `ELIMINATE_PURE_FINITE_CLAUSE` decides
 without the solver.
