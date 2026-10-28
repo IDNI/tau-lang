@@ -1145,11 +1145,9 @@ bool(*bdd<B, o>::var_cmp)(uint_t, uint_t) = [](uint_t vl, uint_t vr){
 	else return vl > vr;
 };
 
-/* A direct-mapped computed table for an operation's memo: a key has one
- * slot, and a newer entry replaces the one there, so a result may be
- * computed again but is never misread. One probe per lookup and no
- * allocation per entry; the table doubles while half its slots fill, up
- * to 2^max_bits slots. find and end follow std::unordered_map's spelling.
+/* A direct-mapped memo: a key has one slot and a newer entry replaces it, so
+ * a result may be recomputed but is never misread. Doubles once half its
+ * slots are used, up to 2^max_bits; find and end follow std::unordered_map.
  */
 template<typename K, typename V, size_t max_bits = 22>
 class bdd_cache {
@@ -1196,13 +1194,11 @@ private:
 	}
 };
 
-/* The unique table of a Bool universe: open addressing with linear probing
- * over the indices of the universe's entries. A slot holds index + 1, 0
- * when empty, under a tag of the entry's hash, so a probe reads the
- * universe only on a likely match. It doubles at half load, and an entry
- * is never removed.
+/* Open-addressed unique table over a universe's entry indices. A slot holds
+ * index + 1 in its low index_bits (0 = empty) and a hash tag above, which
+ * spares most probes a read of the entry. Doubles at half load.
  */
-template<typename Node, typename Nodes>
+template<typename Node, typename Nodes, unsigned index_bits>
 class bdd_unique_table {
 public:
 	static constexpr size_t npos = SIZE_MAX;
@@ -1217,7 +1213,7 @@ public:
 			const uint64_t s = slots[i];
 			if (s == 0) return npos;
 			const size_t idx = static_cast<size_t>((s & index_mask) - 1);
-			if (s >> index_bits == tag(m) && n == nodes[idx]) return idx;
+			if ((s & tag_mask) == tag(m) && n == nodes[idx]) return idx;
 		}
 	}
 
@@ -1231,8 +1227,10 @@ public:
 	size_t size() const { return used; }
 
 private:
-	static constexpr unsigned index_bits = 41;
-	static constexpr uint64_t index_mask = (uint64_t{ 1 } << index_bits) - 1;
+	static_assert(index_bits >= 1 && index_bits <= 64);
+	static constexpr uint64_t index_mask = ~uint64_t{ 0 } >> (64 - index_bits);
+	// Zero when index_bits is 64: every tag compares equal and no tag is kept.
+	static constexpr uint64_t tag_mask = ~index_mask;
 	const Nodes& nodes;
 	std::vector<uint64_t> slots;
 	unsigned bits = 15;
@@ -1245,13 +1243,13 @@ private:
 	size_t home(uint64_t m) const {
 		return static_cast<size_t>(m >> (64 - bits));
 	}
-	static uint64_t tag(uint64_t m) {
-		return (m >> 8) & ((uint64_t{ 1 } << (64 - index_bits)) - 1);
-	}
+	// The hash bits just below home's, in the tag position: the product's
+	// low bits are weak.
+	uint64_t tag(uint64_t m) const { return (m << bits) & tag_mask; }
 	void place(uint64_t m, size_t idx) {
 		size_t i = home(m);
 		while (slots[i]) i = (i + 1) & (slots.size() - 1);
-		slots[i] = tag(m) << index_bits | (uint64_t{ idx } + 1);
+		slots[i] = tag(m) | (uint64_t{ idx } + 1);
 	}
 	void grow() {
 		const std::vector<uint64_t> old = std::exchange(slots,
@@ -1306,8 +1304,9 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 
 	inline static std::conditional<o.has_varshift(),
 		std::vector<node_skeleton<bdd_ref>>, std::vector<bdd>>::type V;
+	// An entry's index plus one is at most 2^idW, so it fits idW + 1 bits.
 	inline static bdd_unique_table<std::conditional_t<o.has_varshift(),
-		node_skeleton<bdd_ref>, bdd_node_t>, decltype(V)> Mn{ V };
+		node_skeleton<bdd_ref>, bdd_node_t>, decltype(V), o.idW + 1u> Mn{ V };
 	inline static bdd_ref T, F;
 	inline static initializer I;
 

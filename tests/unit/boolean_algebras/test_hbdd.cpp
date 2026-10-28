@@ -541,28 +541,65 @@ TEST_SUITE("support") {
 	}
 }
 
+/// 40000 distinct skeletons, past the unique table's first size, each made
+/// twice under the options @p o: one entry each, and none added by the second
+/// round.
+template <auto o>
+void check_unique_growth() {
+	using engine = bdd<Bool, o>;
+	bdd_init<Bool, o>();
+	auto var = [](uint_t v) { return engine::add(v, engine::T, engine::F); };
+	// x1·x(1+a)·x(1+a+b): one top skeleton per gap pair.
+	auto f = [&var](uint_t a, uint_t b) {
+		return engine::bdd_and(var(1), engine::bdd_and(var(1 + a),
+			var(1 + a + b)));
+	};
+	const size_t before = engine::V.size();
+	std::vector<typename engine::bdd_ref> first;
+	for (uint_t a = 1; a <= 200; ++a)
+		for (uint_t b = 1; b <= 200; ++b) first.push_back(f(a, b));
+	const size_t grown = engine::V.size();
+	CHECK(grown - before >= 40000);
+	size_t i = 0;
+	for (uint_t a = 1; a <= 200; ++a)
+		for (uint_t b = 1; b <= 200; ++b) CHECK((f(a, b) == first[i++]));
+	CHECK(engine::V.size() == grown);
+	CHECK(engine::Mn.size() == engine::V.size());
+}
+
+/// Every key of a table over `uint64_t` entries with @p index_bits index
+/// bits is found at its index after the table has grown, and an absent key
+/// is not.
+template <unsigned index_bits>
+void check_unique_table_width() {
+	std::vector<uint64_t> entries;
+	bdd_unique_table<uint64_t, std::vector<uint64_t>, index_bits> t{ entries };
+	constexpr size_t n = 70000;
+	for (size_t i = 0; i < n; ++i) {
+		const uint64_t key = 7 * i + 3;
+		CHECK(t.find(key) == t.npos);
+		entries.push_back(key);
+		t.emplace(key, i);
+	}
+	CHECK(t.size() == n);
+	for (size_t i = 0; i < n; ++i) CHECK(t.find(7 * i + 3) == i);
+	CHECK(t.find(7 * n + 3) == t.npos);
+}
+
 TEST_SUITE("engine tables") {
 	TEST_CASE("the unique table keeps every node one entry across its growth") {
-		using engine = bdd<Bool>;
-		bdd_init<Bool>();
-		auto var = [](uint_t v) { return engine::add(v, engine::T, engine::F); };
-		// x1·x(1+a)·x(1+a+b): one top skeleton per gap pair, 40000 of
-		// them, past the table's first size, each made twice.
-		auto f = [&var](uint_t a, uint_t b) {
-			return engine::bdd_and(var(1), engine::bdd_and(var(1 + a),
-				var(1 + a + b)));
-		};
-		const size_t before = engine::V.size();
-		std::vector<engine::bdd_ref> first;
-		for (uint_t a = 1; a <= 200; ++a)
-			for (uint_t b = 1; b <= 200; ++b) first.push_back(f(a, b));
-		const size_t grown = engine::V.size();
-		CHECK(grown - before >= 40000);
-		size_t i = 0;
-		for (uint_t a = 1; a <= 200; ++a)
-			for (uint_t b = 1; b <= 200; ++b) CHECK((f(a, b) == first[i++]));
-		CHECK(engine::V.size() == grown);
-		CHECK(engine::Mn.size() == engine::V.size());
+		check_unique_growth<bdd_options<>::create()>();
+	}
+
+	TEST_CASE("the unique table keeps every node one entry at an id width "
+		"of 50 bits") {
+		check_unique_growth<bdd_options<>::create(50, 12)>();
+	}
+
+	TEST_CASE("the unique table finds every entry at each index width") {
+		check_unique_table_width<41>();
+		check_unique_table_width<63>();
+		check_unique_table_width<64>();
 	}
 
 	TEST_CASE("a computed table answers a key it holds, and nothing else") {
