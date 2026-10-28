@@ -122,10 +122,11 @@ struct sweeper {
 	explicit sweeper(const subtree_unordered_map<node, size_t>& rank)
 		: rank(rank) {}
 
-	/// Is the walk over: a FAIL met the call, or the cap is reached? No
-	/// result of a stopped walk is read.
+	/// Is the walk over: a FAIL met the call, the cap is reached, or the
+	/// full-table flag stands? No result of a stopped walk is read.
 	static bool stopped() {
-		return call_failed() || engine::node_cap_reached;
+		return call_failed() || engine::node_cap_reached
+			|| bdd_node_table_exhausted;
 	}
 
 	/// The width the type @p t is read at: 0 for one the sweep does not
@@ -537,7 +538,8 @@ const slices& sweeper<node>::term(tref n, reading& r) {
 }
 
 /// A sweep's verdict on its query, and on the query's DUAL: the query with
-/// its outermost run of one binder kind flipped, null when it has none.
+/// its outermost run of one binder kind flipped, null when it has none or
+/// the sweep did not read it. `dual_truth` is read only for a dual.
 struct swept {
 	bool truth;
 	tref dual;
@@ -583,41 +585,33 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	if (call_failed()) return std::nullopt;
 	const node_cap_scope cap(engine::V.size() + c.qbf_node_max);
 	// `k` is closed, so its outermost run needs no abstraction of its own:
-	// under ∀ it holds iff the body is 1, under ∃ unless the body is 0, and
-	// the other kind's reading is the dual's verdict.
-	bool all_reading = false, ex_reading = false;
+	// under ∀ it holds iff the body is 1, under ∃ unless the body is 0.
 	const bool conj = is_child<node>(body, tau::wff_and);
 	if (run.empty() || (!conj && !is_child<node>(body, tau::wff_or))) {
 		const sweep_bdd r = s.formula(body);
-		// A table that filled meanwhile leaves the result unread too.
-		if (s.stopped() || bdd_node_table_exhausted) return std::nullopt;
-		all_reading = r->is_one();
-		ex_reading = !r->is_zero();
-	} else {
-		// Over a junction, ∀ over ⋀ and ∃ over ⋁ read the members alone,
-		// and the other kind the relational product, which a junction of
-		// its units (1 for ⋀, 0 for ⋁) decides without one.
-		std::vector<sweep_bdd> bs = s.member_bdds(body);
-		if (s.stopped() || bdd_node_table_exhausted) return std::nullopt;
-		const bool units = std::ranges::all_of(bs,
-			[conj](const sweep_bdd& b) {
-				return conj ? b->is_one() : b->is_zero(); });
-		bool product = conj;
-		if (!units) {
-			if (!conj) for (sweep_bdd& b : bs) b = ~b;
-			const sweep_bdd r = s.relational_product(bs, bits, true);
-			if (s.stopped() || bdd_node_table_exhausted)
-				return std::nullopt;
-			product = conj != r->is_zero();
-		}
-		const bool members_alone = conj == units;
-		all_reading = conj ? members_alone : product;
-		ex_reading = conj ? product : members_alone;
+		if (s.stopped()) return std::nullopt;
+		const bool all_reading = r->is_one(), ex_reading = !r->is_zero();
+		if (run.empty()) return swept{ all_reading, nullptr, all_reading };
+		return swept{ universal ? all_reading : ex_reading,
+			rewrap<node>(body, run, universal ? tbdd::ex : tbdd::all),
+			universal ? ex_reading : all_reading };
 	}
-	if (run.empty()) return swept{ all_reading, nullptr, all_reading };
-	return swept{ universal ? all_reading : ex_reading,
-		rewrap<node>(body, run, universal ? tbdd::ex : tbdd::all),
-		universal ? ex_reading : all_reading };
+	// Over a junction, ∀ over ⋀ and ∃ over ⋁ read the members alone, and the
+	// other kind the relational product, which a junction of its units (1 for
+	// ⋀, 0 for ⋁) decides without one. Only that reading is made.
+	std::vector<sweep_bdd> bs = s.member_bdds(body);
+	if (s.stopped()) return std::nullopt;
+	const bool units = std::ranges::all_of(bs, [conj](const sweep_bdd& b) {
+		return conj ? b->is_one() : b->is_zero(); });
+	bool truth = conj;
+	if (conj == universal) truth = conj == units;
+	else if (!units) {
+		if (!conj) for (sweep_bdd& b : bs) b = ~b;
+		const sweep_bdd r = s.relational_product(bs, bits, true);
+		if (s.stopped()) return std::nullopt;
+		truth = conj != r->is_zero();
+	}
+	return swept{ truth, nullptr, truth };
 }
 
 /// Does the routed query @p k hold LINEAR content (§1)? Every arithmetic

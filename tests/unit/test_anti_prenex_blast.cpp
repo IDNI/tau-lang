@@ -72,6 +72,13 @@ struct qbf_node_max_guard {
 	~qbf_node_max_guard() { ap::qbf_node_max = saved; }
 };
 
+/// The full-table flag raised for the scope of one block, lowered on the way
+/// out.
+struct table_full_guard {
+	table_full_guard() { bdd_node_table_exhausted = true; }
+	~table_full_guard() { bdd_node_table_exhausted = false; }
+};
+
 /// `∃x (∀_y (x·y) = 0)` over bv[2], built with the library's chain
 /// constructor: the solver has no case for a chain, the sweep reads it.
 tref chain_query() {
@@ -531,29 +538,54 @@ TEST_CASE("J3: ∀ over ⋀ and ∃ over ⋁ quantify each member alone") {
 }
 
 TEST_CASE("J4: the outermost run of a closed query over a junction reads "
-	"its query and the dual") {
-	// Per row the query's and the dual's truth. ∃ over ⋀ and ∀ over ⋁ are
-	// the relational product's, the other kind the members' own; the
-	// members of the third and fifth rows are their junction's unit.
-	struct row { const char* q; bool truth, dual; };
-	const row rows[] = {
+	"its query alone, over a single BDD the dual too") {
+	// Per row the query's truth. ∃ over ⋀ and ∀ over ⋁ are the relational
+	// product's, the other kind the members' own; the members of the last
+	// four rows are their junction's unit as the BDDs read them.
+	struct row { const char* q; bool truth; };
+	const row junctions[] = {
 		{ "ex x, y (x:bv[2] & y:bv[2] = { 1 }:bv[2] "
-			"&& y:bv[2] = { 3 }:bv[2]).", true, false },
+			"&& y:bv[2] = { 3 }:bv[2]).", true },
 		{ "ex x, y (x:bv[2] & y:bv[2] = { 1 }:bv[2] "
-			"&& x:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]).", false, false },
+			"&& x:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]).", false },
+		{ "ex x, y (x:bv[2] = { 1 }:bv[2] "
+			"|| x:bv[2] & y:bv[2] = { 3 }:bv[2]).", true },
+		{ "all x, y (x:bv[2] = { 1 }:bv[2] "
+			"|| y:bv[2] = { 2 }:bv[2]).", false },
+		{ "all x, y ((x:bv[2] ^ y:bv[2]) ^ y:bv[2] = x:bv[2] "
+			"&& (x:bv[2] ^ y:bv[2]) ^ x:bv[2] = y:bv[2]).", true },
+		{ "ex x, y ((x:bv[2] ^ y:bv[2]) ^ y:bv[2] = x:bv[2] "
+			"&& (x:bv[2] ^ y:bv[2]) ^ x:bv[2] = y:bv[2]).", true },
+		{ "ex x, y (!((x:bv[2] ^ y:bv[2]) ^ y:bv[2] = x:bv[2]) "
+			"|| !((x:bv[2] ^ y:bv[2]) ^ x:bv[2] = y:bv[2])).", false },
+		{ "all x, y (!((x:bv[2] ^ y:bv[2]) ^ y:bv[2] = x:bv[2]) "
+			"|| !((x:bv[2] ^ y:bv[2]) ^ x:bv[2] = y:bv[2])).", false } };
+	for (const row& r : junctions) {
+		INFO(std::string(r.q));
+		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
+		auto c = ctx_of(k);
+		const auto s = ap::blast_detail::sweep<node_t>(k, c);
+		REQUIRE(s.has_value());
+		CHECK(!s->dual);
+		CHECK(s->truth == r.truth);
+		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
+			: ap::answer::unsat));
+		check_runs(k);
+	}
+	// Per row the query's and the dual's truth.
+	struct single { const char* q; bool truth, dual; };
+	const single bodies[] = {
+		{ "ex x, y (x:bv[2] & y:bv[2] = { 1 }:bv[2]).", true, false },
+		{ "all x, y (!(x:bv[2] & y:bv[2] = { 1 }:bv[2])).", false, true },
 		{ "all x, y (x:bv[2] & { 0 }:bv[2] = { 0 }:bv[2] "
 			"&& (x:bv[2] ^ y:bv[2]) ^ y:bv[2] = x:bv[2]).", true, true },
 		{ "all x, y (y:bv[2] & { 0 }:bv[2] = { 0 }:bv[2] "
 			"&& x:bv[2] = { 1 }:bv[2]).", false, true },
 		{ "ex x, y (x:bv[2] & { 1 }:bv[2] = { 2 }:bv[2] "
 			"|| !(y:bv[2] ^ y:bv[2] = { 0 }:bv[2])).", false, false },
-		{ "ex x, y (x:bv[2] = { 1 }:bv[2] "
-			"|| x:bv[2] & y:bv[2] = { 3 }:bv[2]).", true, false },
 		{ "all x, y (x:bv[2] = y:bv[2] "
-			"|| !(x:bv[2] = y:bv[2])).", true, true },
-		{ "all x, y (x:bv[2] = { 1 }:bv[2] "
-			"|| y:bv[2] = { 2 }:bv[2]).", false, true } };
-	for (const row& r : rows) {
+			"|| !(x:bv[2] = y:bv[2])).", true, true } };
+	for (const single& r : bodies) {
 		INFO(std::string(r.q));
 		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
 		auto c = ctx_of(k);
@@ -598,6 +630,28 @@ TEST_CASE("J5: a closed run's product races its whole conjunction and the "
 	bs.push_back(var(base) & ~var(base + n));
 	CHECK(sweeper::relational_product(bs, bits, true) == handle::zero());
 	CHECK(!engine::node_cap_reached);
+}
+
+TEST_CASE("J6: a product computed while the full-table flag stands is not "
+	"kept") {
+	using sweeper = ap::blast_detail::sweeper<node_t>;
+	using engine = ap::blast_detail::engine;
+	using handle = ap::blast_detail::handle;
+	bdd_init<Bool, ap::sweep_options>();
+	auto var = [](uint_t v) {
+		return handle::get(engine::add(v, engine::T, engine::F));
+	};
+	// `∃a, b (a ∧ b)` is 1. Variables no other case reaches.
+	const uint_t a = 4001, b = 4002;
+	const std::vector<ap::blast_detail::sweep_bdd> bs{ var(a), var(b) };
+	const std::vector<uint_t> bits{ a, b };
+	ap::blast_detail::sweep_bdd while_full;
+	{
+		table_full_guard full;
+		while_full = sweeper::relational_product(bs, bits, true);
+	}
+	CHECK(while_full == handle::zero());
+	CHECK(sweeper::relational_product(bs, bits, true) == handle::one());
 }
 
 // --- the time limit (§3) -----------------------------------------------------------
