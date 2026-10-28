@@ -23,7 +23,7 @@ namespace idni::tau_lang::anti_prenexing {
 
 template <NodeType node>
 ctx<node> ctx<node>::for_component(const block& P, bool keep_functional) {
-	// The six knobs are the struct's default member initialisers, which
+	// The five knobs are the struct's default member initialisers, which
 	// read options.h HERE, when this `ctx` is constructed, so a knob changed
 	// between two components applies to the second one (§1: the constants
 	// are provisional and tunable).
@@ -84,7 +84,7 @@ size_t taint_count() { return detail::taint_counter<node>(); }
 template <NodeType node>
 void taint() { ++detail::taint_counter<node>(); }
 
-// --- the call: its time limit, FAIL and the whole sweep ----------------------------
+// --- the call: its time limit and FAIL --------------------------------------------
 
 namespace detail {
 
@@ -110,7 +110,7 @@ inline call_scope::~call_scope() { detail::call = saved; }
 template <NodeType node>
 bool call_should_stop() {
 	using clock = std::chrono::steady_clock;
-	if (detail::call.failed || detail::call.verdict) {
+	if (detail::call.failed) {
 		taint<node>();
 		return true;
 	}
@@ -130,25 +130,6 @@ void fail() {
 }
 
 inline bool call_failed() { return detail::call.failed; }
-
-inline void defer_whole_sweep(tref phi) {
-	detail::call.whole = phi;
-	detail::call.cases = 0;
-}
-
-inline tref whole_sweep_due() {
-	if (!detail::call.whole || ++detail::call.cases < whole_sweep_after)
-		return nullptr;
-	return std::exchange(detail::call.whole, nullptr);
-}
-
-inline void record_whole_sweep_verdict(bool truth) {
-	detail::call.verdict = truth;
-}
-
-inline std::optional<bool> whole_sweep_verdict() {
-	return detail::call.verdict;
-}
 
 // --- the tables -------------------------------------------------------------------
 

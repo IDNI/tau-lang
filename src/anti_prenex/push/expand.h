@@ -28,7 +28,6 @@
 #include "../normalisers/joins.h"
 #include "../normalisers/simplify.h"
 #include "../shared/cofactors.h"
-#include "../eliminate/finite.h"
 
 namespace idni::tau_lang::anti_prenexing {
 

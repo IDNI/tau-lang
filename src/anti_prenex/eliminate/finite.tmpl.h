@@ -144,24 +144,6 @@ tref decide_closed_finite_unit(tref unit, ctx<node>& c) {
 		return decide_finite<node>(k, c); });
 }
 
-template <NodeType node>
-void try_whole_sweep() {
-	using tau = tree<node>;
-	const tref phi = whole_sweep_due();
-	if (!phi || !is_child_quantifier<node>(phi)
-		|| !get_free_vars<node>(phi).empty()) return;
-	const std::optional<size_t> owner = pack_owner_index<node>(
-		tau::get(binder_var<node>(phi)).get_ba_type());
-	if (finite_opaque<node>(phi, owner) || !is_pure_formula<node>(phi)
-		|| call_should_stop<node>()) return;
-	ctx<node> c = ctx<node>::for_component({}, false);
-	// The sweep reads its budget as `qbf_node_max`.
-	c.qbf_node_max = c.whole_sweep_node_max;
-	if (const auto r = blast_detail::sweep<node>(
-		canonicalise_binder_ids<node>(phi), c))
-		record_whole_sweep_verdict(r->truth);
-}
-
 } // namespace idni::tau_lang::anti_prenexing
 
 #endif // __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__

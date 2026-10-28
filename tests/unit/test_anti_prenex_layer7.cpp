@@ -41,7 +41,6 @@
 #include "anti_prenex/anti_prenex.h"
 
 #include <algorithm>
-#include <chrono>
 #include <optional>
 
 using namespace idni::tau_lang;
@@ -454,62 +453,6 @@ TEST_CASE("N14: a LINEAR block resolves through the sweep, the solver asked "
 		resolved(got);
 		CHECK(tau::get(got).equals_T());
 		CHECK(solver_entries() == asked);
-	}
-}
-
-// --- the whole sweep ----------------------------------------------------------------
-
-TEST_CASE("N15: a formula the push walls on is swept whole") {
-	// `try_whole_sweep` alone, on a kept formula, due at the first case.
-	auto whole = [](tref phi) {
-		const ap::call_scope call(
-			std::chrono::steady_clock::duration::max());
-		knob_guard k(ap::whole_sweep_after, 1);
-		ap::defer_whole_sweep(phi);
-		ap::try_whole_sweep<node_t>();
-		CHECK(!ap::call_failed());
-		return ap::whole_sweep_verdict();
-	};
-	SUBCASE("past its budget: no verdict") {
-		// No case before sweeps bv[6], so the sweep must allocate, and a
-		// zero budget stops it at its first node.
-		knob_guard w(ap::whole_sweep_node_max, 0);
-		CHECK(!whole(parse("all x ex y (x:bv[6] < y:bv[6] "
-			"|| x:bv[6] = { 63 }:bv[6]).")).has_value());
-	}
-	SUBCASE("decided: T and F") {
-		CHECK(whole(parse("all x ex y (x:bv[3] < y:bv[3] "
-			"|| x:bv[3] = { 7 }:bv[3]).")) == true);
-		CHECK(whole(parse("ex x all y (!(x:bv[3] < y:bv[3]) "
-			"&& !(x:bv[3] = { 7 }:bv[3])).")) == false);
-	}
-	SUBCASE("refused: a product of two variables, a free variable") {
-		// The sweep has no rule for the product: had it run, the call
-		// would have failed (§7).
-		CHECK(!whole(parse("ex x (x:bv[2] * x:bv[2] "
-			"= { 1 }:bv[2]).")).has_value());
-		CHECK(!whole(parse("ex x (x:bv[2] < a:bv[2]).")).has_value());
-	}
-	SUBCASE("in the pipeline: due past the K-th EXPAND case") {
-		// Two disjunctive conjuncts over order atoms: EXPAND splits on
-		// one of them. Due at the first case, the verdict stops the push,
-		// and every check point after it taints; due later than the push
-		// needs, the push decides it untainted. The answer is the same.
-		const tref phi = parse("all x ex y ((x:bv[3] < y:bv[3] "
-			"|| x:bv[3] = { 7 }:bv[3]) && (y:bv[3] < x:bv[3] "
-			"|| y:bv[3] = { 0 }:bv[3])).");
-		size_t before = ap::taint_count<node_t>();
-		{
-			knob_guard k(ap::whole_sweep_after, 1);
-			CHECK(tau::get(bv_anti_prenexed(phi)).equals_F());
-		}
-		CHECK(ap::taint_count<node_t>() > before);
-		before = ap::taint_count<node_t>();
-		{
-			knob_guard k(ap::whole_sweep_after, size_t(1) << 20);
-			CHECK(tau::get(bv_anti_prenexed(phi)).equals_F());
-		}
-		CHECK(ap::taint_count<node_t>() == before);
 	}
 }
 

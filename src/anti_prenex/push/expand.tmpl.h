@@ -12,10 +12,9 @@
  * (foundations/terms.h) with `cof` (shared/cofactors.h) for the probe,
  * `atoms` and `subst_atom` (foundations/subst.h) for a tree's literal-wise
  * fold, the result joins (normalisers/joins.h) for every assembly, `simplify`
- * (normalisers/simplify.h) at the case edge, `try_whole_sweep`
- * (eliminate/finite.h) and `call_should_stop` (foundations/ctx.h) per case
- * with `rewrap` (foundations/prims.h) for its exit, and `push_block` — the
- * hub, `push/push_block.h` — for every case.
+ * (normalisers/simplify.h) at the case edge, `call_should_stop`
+ * (foundations/ctx.h) per case with `rewrap` (foundations/prims.h) for its
+ * exit, and `push_block` — the hub, `push/push_block.h` — for every case.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__EXPAND_TMPL_H__
@@ -129,9 +128,7 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 		return formula_size<node>(a) < formula_size<node>(b); });
 	join_builder<node, false> acc;
 	for (tref d : ds) {
-		// Work multiplies per case, so the check point is here (§3), and
-		// a wall's cases are where the whole sweep pays.
-		try_whole_sweep<node>();
+		// Work multiplies per case, so the check point is here (§3).
 		if (call_should_stop<node>()) return rewrap<node>(psi, X);
 		const std::optional<trefs> dc =
 			fold_decided<node>(members<node>(d), X, c);
