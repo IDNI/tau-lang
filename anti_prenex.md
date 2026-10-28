@@ -1196,7 +1196,7 @@ it — so a clause that re-wrapped open is decided the moment enough enclosing
 blocks have closed it. Re-running elimination on the unit alone would yield the
 same re-wrap; deciding the LARGER query is new information, not re-examination,
 and each enclosing block makes exactly one such attempt (§8) — still no
-fixpoint.
+fixpoint. `EXPAND`'s surviving-binder exit (§6) relies on this route.
 
 **What may touch a unit.** Two classes of REWRITE reach inside a unit's
 body: substitution of a free variable, and `SIMPLIFY`'s two passes. (Reading is different: a
@@ -1849,6 +1849,7 @@ EXPAND(ψ, X, ctx):
     // A NEGATIVE TREE (§1) is distributed over like any disjunct (§9).
     E ← FOLD_DECIDED(the plain conjuncts of ψ, X, ctx)
     if E = F: return F
+    finite ← METHOD(types(X)) = ELIMINATE_FINITE_CLAUSE      // §7 type table
     S ← the disjunctive conjuncts of ψ
     D ← the member of S minimising
           ( max{ ctx.prio[x] : x ∈ FV(D) ∩ X },  member count,  content order )
@@ -1875,15 +1876,31 @@ EXPAND(ψ, X, ctx):
                                   //   where material meets, not per case
                                   //   over the whole ψ
         if c = F: continue                           // dead too
-        insert PUSH_BLOCK(SIMPLIFIED_AND_JOIN(c, ⋀(S ∖ {D})), X, ctx) into acc
+        r ← PUSH_BLOCK(SIMPLIFIED_AND_JOIN(c, ⋀(S ∖ {D})), X, ctx)
                                   // the wrapper narrows X and strips what the
                                   //   case decided about free variables; the
                                   //   ladder re-runs in full — witnessing the
                                   //   pins d exposed, settling what d
                                   //   completed, splitting what d disconnected
+        if finite and r holds a surviving binder over a variable of X:
+            return REWRAP(ψ, X)                  // the surviving-binder exit
+        insert r into acc
         if acc decided T: return T                       // ∃'s short-circuit
     return acc's result
 ```
+
+**The surviving-binder exit** (finite types only). `r` holds a surviving
+binder over `X` when a unit reached through its ∧, ∨ and ¬ — never inside a
+unit — binds a variable of `X`: the case left that variable undecided, so
+the expansion has stopped eliminating. `EXPAND` re-wraps its input instead (inv. 3): ONE compact unit, which the
+enclosing blocks narrow until it is closed and §7's `FINITE_QUERY` decides it
+whole (§4, final is not untouchable). A stopped inner `EXPAND`'s re-wrap is a
+surviving binder for the enclosing `EXPAND`'s case, so the exit climbs to the
+outermost `EXPAND` of the path; what the ladder split, witnessed or settled
+above it stays. Finite only: a query-based method swallows the unit later,
+while the atomless engine freezes every unit (§7) and its cases still
+eliminate the components they do not freeze. The exit is a function of the
+case results, not a budget event, and taints nothing (§1, cache scope).
 
 ---
 
@@ -2648,7 +2665,7 @@ inside it.
 | `TRY_DECOMPOSE`, binary arms (§6) | the sum, at unchanged `|X|` — `|X|` strictly smaller in a pin atom's T-arm, whose binder is substituted away: both arms lose every occurrence of the atom, so each disjunctive conjunct carrying it strictly shrinks as the constant folds away, the others are untouched, and the guard is a literal, adding nothing to the sum — one-signed, invisible to the both-signs census; the arm-edge `SIMPLIFY` grows nothing (the measure, above) |
 | `TRY_DECOMPOSE`, a guard unit's arms (§6) | the sum, at unchanged `|X|`: the unit and its `neg` sit in two different junctions, and in each arm every junction holding either folds to a constant or loses the group, so each disjunctive conjunct carrying one strictly shrinks or drops and the others — the copies the licence weighs — are untouched. A guard conjoined as an ∨ adds its count, but its own occurrence takes more: an ∨-junction holding it folds to `T` and drops a conjunct strictly containing the group, an ∧-junction loses it with its spine node. The guard and its `neg` are X-free and leave through `PUSH_BLOCK`'s strip, so the unit census never meets them again; the arm-edge `SIMPLIFY` grows nothing (the measure, above). A split the licence refuses is no edge: the ladder goes on to `EXPAND` |
 | `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of the atom erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
-| `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright |
+| `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit re-wraps `ψ` and recurses no further: it only cuts the case loop short |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
 | `ELIMINATE_FINITE_CLAUSE` (router) | one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
