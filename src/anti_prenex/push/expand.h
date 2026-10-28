@@ -28,6 +28,7 @@
 #include "../normalisers/joins.h"
 #include "../normalisers/simplify.h"
 #include "../shared/cofactors.h"
+#include "../eliminate/eliminate_block.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -62,6 +63,12 @@ std::optional<trefs> fold_decided(const trefs& C, const block& X,
  * a case deciding `T` ends the expansion. Each case reads the clock first
  * (§3 time limit); past the limit, or after a FAIL (§7), the input comes
  * back re-wrapped.
+ *
+ * THE SURVIVING-BINDER EXIT, finite types only: a case whose result holds,
+ * on its ∧/∨/¬ skeleton, a unit binding a variable of `X` stops the
+ * expansion untainted, and the input comes back re-wrapped as one compact
+ * unit for §7's closed query. Such a re-wrap stops the enclosing `EXPAND`'s
+ * case alike, so the exit climbs to the outermost `EXPAND` of the path.
  */
 template <NodeType node>
 tref expand(tref psi, const block& X, ctx<node>& c);

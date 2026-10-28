@@ -12,9 +12,12 @@
  * (foundations/terms.h) with `cof` (shared/cofactors.h) for the probe,
  * `atoms` and `subst_atom` (foundations/subst.h) for a tree's literal-wise
  * fold, the result joins (normalisers/joins.h) for every assembly, `simplify`
- * (normalisers/simplify.h) at the case edge, `call_should_stop`
- * (foundations/ctx.h) per case with `rewrap` (foundations/prims.h) for its
- * exit, and `push_block` — the hub, `push/push_block.h` — for every case.
+ * (normalisers/simplify.h) at the case edge, `method` over `types_of`
+ * (eliminate/eliminate_block.h, foundations/dag.h) for the finite gate and
+ * the binder accessors (foundations/dag.h) for the surviving-binder test,
+ * `call_should_stop` (foundations/ctx.h) per case with `rewrap`
+ * (foundations/prims.h) for both exits, and `push_block` — the hub,
+ * `push/push_block.h` — for every case.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__EXPAND_TMPL_H__
@@ -55,6 +58,30 @@ tref fold_tree(tref t, const block& X, ctx<node>& c) {
 	for (tref a : as)
 		if (probe<node>(a, X, c)) t = subst_atom<node>(t, a, false);
 	return t;
+}
+
+/// §6 `EXPAND`'s surviving-binder test: does a unit reached through the ∧, ∨
+/// and `¬` of `r` bind a variable of `X` in its leading binder run? A unit's
+/// body is never entered.
+template <NodeType node>
+bool holds_surviving_binder(tref r, const block& X) {
+	using tau = tree<node>;
+	bool hit = false;
+	auto visit = [&hit, &X](tref m) {
+		for (tref u = m; !hit && is_child_quantifier<node>(u);
+			u = binder_body<node>(u))
+				hit = subtree_vec_contains<node>(X,
+					binder_var<node>(u));
+		return !hit;
+	};
+	auto skeleton = [](tref m) {
+		const tau& t = tau::get(m);
+		return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or)
+			|| t.is(tau::wff_neg);
+	};
+	auto up = [](tref) {};
+	pre_order<node>(r).search_unique(visit, skeleton, up);
+	return hit;
 }
 
 } // namespace expand_detail
@@ -102,6 +129,8 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 	// The settle move pushes a clause without a disjunctive conjunct home,
 	// so the floor never sees one.
 	DBG(assert(!S.empty());)
+	const bool finite =
+		method<node>(types_of<node>(X)) == method_kind::finite;
 
 	// THE DISJUNCT whose innermost variable is outermost, then the fewest
 	// members, then content order.
@@ -145,10 +174,15 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 			regime::backed, c.P);
 		if (tau::get(cc).equals_F()) continue;
 		// The wrapper narrows `X` and strips what the case decided about
-		// free variables; `T` decides the ∨-join (∃'s short-circuit).
-		if (acc.insert(push_block<node>(
-			simplified_and_join<node>(concat(trefs{ cc }, rest)), X, c)))
-				break;
+		// free variables.
+		const tref r = push_block<node>(
+			simplified_and_join<node>(concat(trefs{ cc }, rest)), X, c);
+		// A case that left a block variable bound has stopped eliminating:
+		// the compact input waits whole for the closed query of §7.
+		if (finite && holds_surviving_binder<node>(r, X))
+			return rewrap<node>(psi, X);
+		// `T` decides the ∨-join (∃'s short-circuit).
+		if (acc.insert(r)) break;
 	}
 	// Every case dead is the empty join, `F`.
 	return acc.result();

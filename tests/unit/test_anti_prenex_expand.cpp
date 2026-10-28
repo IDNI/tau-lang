@@ -17,6 +17,10 @@
 // `{A}:sbf` — which is why this suite is built over the `tau` pack of BAs,
 // the one that carries `sbf`.
 //
+// EXPAND's surviving-binder exit belongs to the finite method (§7 type
+// table), so its cases run over `bv` in a pack that carries it, and a `bv`
+// result is checked by the solver on the exclusive-or with its source.
+//
 // A case naming `L`<n> shares its input with that case of
 // tests/unit/test_anti_prenex_layer5.cpp.
 //
@@ -172,6 +176,19 @@ trefs disjunctive(const fixture& f) {
 		if (is_child<node_t>(m, tau::wff_or)) out.push_back(m);
 	return out;
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+/// THE BV ORACLE: `a` and `b` agree on every assignment of their free
+/// variables, asked as the unsatisfiability of their exclusive-or.
+bool bv_equivalent(tref a, tref b) {
+	const tref A = finished(a), B = finished(b);
+	const tref differ = tau::build_wff_or(
+		tau::build_wff_and(A, tau::build_wff_neg(B)),
+		tau::build_wff_and(tau::build_wff_neg(A), B));
+	return bv_formula_sat_status<node_t>(differ).value_or(std::nullopt)
+		== bv_sat_status::unsat;
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 } // namespace
 
@@ -430,6 +447,105 @@ TEST_CASE("X8: each case reads the clock first") {
 	CHECK(same(expanded(f), ap::rewrap<node_t>(f.clause, f.P)));
 	CHECK(ap::time_limit_expired());
 	CHECK(ap::taint_count<node_t>() > before);
+}
+
+// --- the surviving-binder exit --------------------------------------------------------
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("X9: a finite case that leaves the block variable bound stops the "
+	"expansion") {
+	// `D = x·y = 0 ∨ (x·w = 0 ∧ x·v = 0)`, the smaller member first. Its
+	// case `x·y = 0 ∧ ¬(x·a = 0) ∧ ¬(x′·b = 0)` is a tier-2 query open in
+	// `y, a, b`, neither valid (`a = 0`) nor unsatisfiable (`y = 0`,
+	// `x = a = 1`, `b = 2`), so it re-wraps over `x`. The expansion stops
+	// there, untainted, and its input comes back re-wrapped.
+	fixture f = make("ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"|| (x:bv[2] & w:bv[2] = { 0 }:bv[2] "
+		"&& x:bv[2] & v:bv[2] = { 0 }:bv[2])) "
+		"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & b:bv[2] = { 0 }:bv[2])).");
+	REQUIRE(disjunctive(f).size() == 1);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	CHECK(same(got, ap::rewrap<node_t>(f.clause, f.P)));
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(!ap::time_limit_expired());
+	CHECK(ap::taint_count<node_t>() == before);
+}
+
+TEST_CASE("X10: a stopped inner expansion stops the enclosing one") {
+	// X9's clause with a second disjunctive conjunct `x·z = 0 ∨ x·m = 0`.
+	// The outer case `x·y = 0` keeps it, so its push reaches the floor
+	// again. The inner case `x·z = 0` adds one positive to X9's open query,
+	// which stays open, so the inner expansion re-wraps its whole input:
+	// a unit binding `x`, on which the outer expansion stops in turn.
+	fixture f = make("ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"|| (x:bv[2] & w:bv[2] = { 0 }:bv[2] "
+		"&& x:bv[2] & v:bv[2] = { 0 }:bv[2])) "
+		"&& (x:bv[2] & z:bv[2] = { 0 }:bv[2] "
+		"|| x:bv[2] & m:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & b:bv[2] = { 0 }:bv[2])).");
+	REQUIRE(disjunctive(f).size() == 2);
+	// The outer case as the floor builds it: its push is the inner
+	// expansion's re-wrap of it.
+	fixture g = make("ex x (x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"&& (x:bv[2] & z:bv[2] = { 0 }:bv[2] "
+		"|| x:bv[2] & m:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & b:bv[2] = { 0 }:bv[2])).");
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	CHECK(same(got, ap::rewrap<node_t>(f.clause, f.P)));
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(same(ap::push_block<node_t>(g.clause, g.P, g.c),
+		ap::rewrap<node_t>(g.clause, g.P)));
+	CHECK(ap::taint_count<node_t>() == before);
+}
+
+TEST_CASE("X11: a finite expansion whose cases all eliminate is unchanged") {
+	// Each case holds one negative, so tier 1 eliminates `x` in each and
+	// no case leaves a binder: both are built and joined.
+	fixture f = make("ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"|| (x:bv[2] & w:bv[2] = { 0 }:bv[2] "
+		"&& x:bv[2] & v:bv[2] = { 0 }:bv[2])) "
+		"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2])).");
+	REQUIRE(disjunctive(f).size() == 1);
+	const tref got = expanded(f);
+	check_resolved(got, f);
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(invariant_4(got));
+	REQUIRE(is_child<node_t>(got, tau::wff_or));
+	CHECK(ap::members<node_t>(got).size() == 2);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+TEST_CASE("X12: an atomless case that keeps a binder does not stop the "
+	"expansion") {
+	// `D = ∃z(x·z = 0 ∧ z·w ≠ 0) ∨ (x·u = 0 ∧ x·v = 0 ∧ x·w ≠ 0)`, the
+	// smaller unit first. The atomless method freezes a unit with its
+	// component (§7), so that case comes back a unit over `x`; the exit is
+	// the finite method's alone, so the second case is built and
+	// eliminates.
+	fixture f = make("ex x (((ex z (x:sbf & z:sbf = 0 "
+		"&& z:sbf & w:sbf != 0)) "
+		"|| (x:sbf & u:sbf = 0 && x:sbf & v:sbf = 0 "
+		"&& x:sbf & w:sbf != 0)) && x:sbf & a:sbf != 0).");
+	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
+	REQUIRE(disjunctive(f).size() == 1);
+	const tref got = expanded(f);
+	check_against_source(got, f);
+	REQUIRE(is_child<node_t>(got, tau::wff_or));
+	const trefs ms = ap::members<node_t>(got);
+	REQUIRE(ms.size() == 2);
+	CHECK(std::ranges::count_if(ms, [&f](tref m) {
+		return is_child_quantifier<node_t>(m)
+			&& same(ap::binder_var<node_t>(m), f.P[0]); }) == 1);
+	CHECK(std::ranges::count_if(ms, [&f](tref m) {
+		return binder_count(m) == 0 && !ap::fv_meets<node_t>(m, f.P);
+	}) == 1);
 }
 
 } // TEST_SUITE
