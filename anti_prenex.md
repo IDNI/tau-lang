@@ -735,9 +735,42 @@ NEG(ψ) → the NNF of ¬ψ:                      // neg(ψ): computed once per 
     // ¬⋀ⱼ(D ∨ restⱼ) = ⋀¬d ∧ ¬⋀ restⱼ, would turn De Morgan's disjunction
     // — the shape ∃ distributes over — into a conjunction, the hard shape.
     C ← ⋂ⱼ conjuncts(mⱼ)        // a non-conjunction: its own one-element set
-    if C = ∅: return SIMPLIFIED_AND_JOIN(NEG(mⱼ) : j)             // De Morgan
+    if C = ∅:
+        if the disjunction has two members:           // the if-then-else shape
+            r ← GUARD_SPLIT(m₁, m₂)
+            if r ≠ ⊥: return r
+        return SIMPLIFIED_AND_JOIN(NEG(mⱼ) : j)                     // De Morgan
     rests ← SIMPLIFIED_OR_JOIN(SIMPLIFIED_AND_JOIN(conjuncts(mⱼ) ∖ C) : j)
     return SIMPLIFIED_OR_JOIN(NEG(c) : c ∈ C, NEG(rests))
+
+GUARD_SPLIT(m₁, m₂) → the NNF of ¬(m₁ ∨ m₂) | ⊥:
+    // Tau builds `c ? a : b` as (c ∧ a) ∨ (¬c ∧ b), and the push keeps that
+    // shape: a guard free of the block leaves each case as a conjunct of its
+    // result, nested once per conditional. De Morgan turns the pair into
+    // (¬c ∨ ¬a) ∧ (c ∨ ¬b), a conjunction of disjunctions the enclosing block
+    // can only expand. Negating the branches keeps the guards:
+    //     ¬((g ∧ A) ∨ (ḡ ∧ B))  =  (g ∧ ¬A) ∨ (ḡ ∧ ¬B)    for ḡ ≡ ¬g — any BA
+    // and the recursion on ¬A and ¬B splits a nested conditional the same way.
+    // Conjuncts both branches share reach here as the residue of the
+    // factoring above, so the two rules compose.
+    // The COMPLEMENT p̄ of a part p: q when p = ¬q as written — an atom under
+    // ¬, or a compound still raw in phase 1's walk — else NEG(p). A compound
+    // p, or the q of a raw ¬q, takes part only within guard_size_max (§1);
+    // its NEG is demanded and cached as the path sweep's guard key is.
+    // The guard has no fixed position: conjuncts flatten, so a compound
+    // guard spreads into the parts of its own branch while its complement is
+    // ONE part of the other, hence both directions. C = ∅ keeps p out of Q
+    // and conjuncts(p̄) out of P.
+    for (P, Q) in [ (conjuncts(m₁), conjuncts(m₂)), (conjuncts(m₂), conjuncts(m₁)) ]:
+        for p ∈ P in content order:              // canonical: keys must collide
+            if p takes part and conjuncts(p̄) ⊆ Q:
+                G ← conjuncts(p̄)
+                return SIMPLIFIED_OR_JOIN(
+                    SIMPLIFIED_AND_JOIN(p, NEG(SIMPLIFIED_AND_JOIN(P ∖ {p}))),
+                    SIMPLIFIED_AND_JOIN(G ∪ { NEG(SIMPLIFIED_AND_JOIN(Q ∖ G)) }))
+    return ⊥
+    // Cost: one subset test per part against Q's content set, and at most
+    // one cached NEG per compound part.
 ```
 
 `TO_NNF`, `SIMPLIFY` (TWO PASSES over an NNF formula, in this order: EQUALITY
@@ -1238,7 +1271,8 @@ substitution is the one operation that reaches inside a unit's body (§4, what
 may touch a unit). The outbound negation is where `TO_NNF`'s factoring (§3)
 pays: `r` is an OR-join of arms and cases that share material by
 construction, and factored negation hands the enclosing block a flat
-disjunction instead of a conjunction of one disjunction per member.
+disjunction instead of a conjunction of one disjunction per member; on a
+conditional's two cases `GUARD_SPLIT` keeps the guards in place.
 
 ```
 PUSH_EX_BLOCK(body, X, kf):
@@ -2677,6 +2711,7 @@ inside it.
 | the consistency check (§6) | no recursion edge: one §7 call on the positives, which never re-enters the push; it returns `F` or the push proceeds on the unchanged body |
 | negative trees (§1) | no edge: under every rewrite of the push — substitution, propagation, unit elimination, cofactoring — a tree stays a tree or shrinks; only dualisation flips it, at a block boundary |
 | `TO_NNF`, factored negation (§3) | `NEG(rests)` recurses on a NEW node, not a subformula — but every residue member lost the shared conjuncts, so `\|rests\|` is strictly below the negated disjunction's |
+| `TO_NNF`, `GUARD_SPLIT` (§3) | `NEG` recurses on `SIMPLIFIED_AND_JOIN(P ∖ {p})` and `SIMPLIFIED_AND_JOIN(Q ∖ G)`, NEW nodes — but each lost its guard and the whole other member, so each is strictly below the negated disjunction |
 
 No elimination method re-enters `ANTI_PRENEX`, so the phases of §3 run once per
 call. Every recursion edge of the push strictly decreases the measure: the
