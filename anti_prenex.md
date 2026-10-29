@@ -92,7 +92,8 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
     — over an arithmetic type an order atom is f < g alone: `f ≤ g` is
       written ¬(g < f) (invariant 4)
     — equations stay as written (invariant 4); order atoms are never rewritten
-      into equations — never split by the push, they ride whole into clauses —
+      into equations but by SIMPLIFY_ATOM's arithmetic spelling (§3) —
+      never split by the push, they ride whole into clauses —
       consumed only by ELIMINATE_FINITE_CLAUSE — its finite sweep for a
       LINEAR one, its solver path otherwise
     PURE (¬)equation: both terms built from variables, constants, the BA
@@ -218,6 +219,52 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
         hazard met by the chain's own quantification (§3, the stuck rule).
         The test is LEAF_FV(t) ∩ X ≠ ∅ (§3), read behind `usable` (COF) and
         the methods' `opaque?` (§7)
+
+arithmetic form (NORMALIZE_ARITH, §3):
+    ARITHMETIC TYPE of width n: a finite type whose values are the integers
+      0 .. 2ⁿ − 1 and whose arithmetic operators compute modulo 2ⁿ — bv[n],
+      for one. On any other type no form is read, and its arithmetic
+      operators are opaque
+    ELABORATED INPUT: when arithmetic is widened, each atom is elaborated to
+      one width — its operators compute at that width, its leaves are cast
+      up to it — so every node computes modulo 2ⁿ of its own type's width.
+      ANTI_PRENEX takes its input elaborated: the caller widens, the entry
+      does not. Atoms built inside from elaborated pieces stay elaborated
+    ATOM of a form: a subterm the form does not read — a variable, a
+      Boolean term (∪ · ′ + at its top, the complement bridge apart), an
+      opaque operator (/ % ≫ min max, ≪ by a non-constant, a reference, a
+      functional-quantifier chain, a subterm of another type), a cast — a
+      widening cast included — or a sum that is a factor of a product. A
+      form spans nodes of ONE type; another type is reached only through a
+      cast, an atom. An atom's arguments are spelled first; a Boolean atom
+      is then KEYED by SIMPLIFY_TERM
+    MONOMIAL: a product of atoms, a multiset in content order; a repeated
+      atom is a repeated factor
+    AF(t), the ARITHMETIC FORM of a term t of an arithmetic type of width n:
+      a map from monomials to nonzero coefficients plus a constant, all
+      words in [0, 2ⁿ) at any width, a zero coefficient dropping its
+      monomial — read bottom-up through
+        ⊞, ⊟        add / subtract the forms
+        ×           the product of the forms when at most one factor is
+                    non-constant or every factor is a single monomial; a
+                    sum times a non-constant factor is not distributed, the
+                    sum is an atom of the product. A constant always
+                    distributes: 2 × (x ⊞ 1) = 2·x ⊞ 2
+        t ≪ k       k constant: 2ᵏ · AF(t)
+        f′          the COMPLEMENT BRIDGE, wherever a form is read, an
+                    equation side included: −AF(f) − 1
+        a constant  its value, the terminals 0 and 1 included; an
+                    unreadable constant is an atom
+      Constants fold modulo 2ⁿ whether or not arithmetic is widened: on
+      elaborated input that is exact (3 ⊟ 5 is 2ⁿ − 2), although the
+      construction hooks keep an underflowing constant difference symbolic
+      while arithmetic is widened
+    WIDTH 1: on a type of width 1, ⊞ is + and × is ·, so the term is
+      Boolean and goes to SIMPLIFY_TERM whole — it has no form. Met in the
+      plain regime only: phase 1 simplifies every atom before the first BDD
+      is built, and no later substitution carries a width-1 arithmetic
+      operator, so the backed regime meets none (asserted) and no BDD is
+      rebuilt
 ```
 
 `ctx` carries:
@@ -244,6 +291,7 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
 | `term_of_memo` | `equation → TERM_OF(equation)` (§3), the ring sum `l + r` as a BDD-backed term, the `¬` stripped from the key — GLOBAL. Not consulted in the plain regime when neither side is BDD-backed: the sum is then one XOR node built directly. Read BARE — `TERM_OF` has no ctx. Pure function of the key |
 | `mem_size_memo` | `term → ‖term‖` (§1), GLOBAL. Read by `TRY_WITNESS`'s tie-break, by `SIMPLIFY`'s weak-pin choice under `pin_admission = weak_too` and by its `propagate_growth` bound (§3). Read BARE. Pure function of the key |
 | `simplify_term_memo` | `plain term → SIMPLIFY_TERM(term)` (§3), GLOBAL. A backed term is the identity and a constant returns at once, so neither is recorded. Read BARE — `SIMPLIFY_TERM` has no ctx. Pure function of the key |
+| `normalize_arith_memo` | `plain term → NORMALIZE_ARITH(term)` (§3), GLOBAL. Read BARE — `SIMPLIFY_ATOM` has no ctx. Pure function of the key |
 | `atoms_memo` | `formula node → the atoms reachable in it through ∧, ∨ and ¬ alone` — units, references and temporal operators are opaque (§4), so a reference's formula argument contributes none — GLOBAL, purely structural. Read by the occurrence guard of `[atm ↦ T/F]` (§10) |
 | `solver_memo` | canonical closed query → `sat`/`unsat`/`unknown`, the query's terms in `FINISH_TERMS`' spelling (§3), so its keys are canonical. GLOBAL — valid per solver configuration, flushed when it changes (cache scope, below) |
 | `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by `DECIDE_FINITE`'s own sweep. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
@@ -256,7 +304,7 @@ COMPONENT STATE — `type`, `prio`, the five component knobs and
 lives for that component alone. PHASE STATE — `order` and the callback `kf` —
 is the same for every component of phase 4: the global order (§1), read
 again by phase 5's two `SIMPLIFY`s (§3), and the caller's callback. GLOBAL —
-`taint_count` and the ten tables — outlives the call (cache scope, below).
+`taint_count` and the eleven tables — outlives the call (cache scope, below).
 The component knobs are read from the process-wide defaults at setup, so a
 changed one applies from the next component on; `propagate_growth` and
 `absorb_occ_max` belong to `SIMPLIFY` and the joins, which run in every
@@ -276,7 +324,8 @@ names everything its entries depend on. The variable set is explicit: the
 ordered `X` of `push_memo`/`elim_memo` fixes the type, every atom's block
 subset (`FV(atm) ∩ P = FV(atm) ∩ X`), and the relative prios; `cof_memo`
 and `plain_cof_memo` carry their variable; `atoms_memo`, `term_of_memo`,
-`mem_size_memo` and `simplify_term_memo` are purely structural;
+`mem_size_memo`, `simplify_term_memo` and `normalize_arith_memo` are purely
+structural;
 `solver_memo` and `qbf_memo` involve none. `keep_functional` joins `push_memo`'s and
 `elim_memo`'s keys alone — their entries embed `DISCHARGE`'s output, which
 the flag switches, with `kf`'s answer on each chain it emits (§7), a pure
@@ -354,7 +403,9 @@ the same cold or warm, with or without them.
    `NORMALIZE_OPERATORS` (§3). Equations are *not*
    zero-normalised; `SQUEEZE` — shared by `ELIMINATE_ATOMLESS_CLAUSE` and
    `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
-   that rewrites one.
+   that rewrites one, apart from `SIMPLIFY_ATOM`'s arithmetic spelling
+   through `NORMALIZE_ARITH` (§3), which never writes an equation in zero
+   form.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
@@ -838,7 +889,9 @@ So are the two aggressive normalisers of invariant 6:
   it stands. It is what stops nested Boole normal forms from compounding as
   substitutions stack terms inside terms.
 - `SIMPLIFY_ATOM(a, order = ∅)` — one recipe in both regimes. `SIMPLIFY_TERM`
-  on both sides, the atom rebuilt through the construction hooks, which fold
+  on both sides — on an atom of an arithmetic type the ARITHMETIC SPELLING
+  (below) instead, which keys every Boolean atom it meets by
+  `SIMPLIFY_TERM` —, the atom rebuilt through the construction hooks, which fold
   a constant-only atom and equal sides. For a (¬)equation the joint ring sum
   `l + r` — `TERM_OF`'s, a BDD operation on backed terms — then goes through
   `SIMPLIFY_TERM` as a DECISION alone: `0` decides `=` as `T`, a
@@ -850,8 +903,9 @@ So are the two aggressive normalisers of invariant 6:
   hooks; on backed terms the decision is the node test "every leaf `0`" on
   that side (below), a yes deciding `=` as `T`, and the atom carries the
   side the test returns.
-  Never reshaped, and `NORM_EQUATION` (`SQUEEZE`) stays the one rewrite of
-  an equation's shape. An order atom is side-wise alone. NOT idempotent: a
+  Never reshaped but by the arithmetic spelling, which writes no equation in
+  zero form, and `NORM_EQUATION` (`SQUEEZE`) stays the one rewrite of an
+  equation into zero form. An order atom is side-wise alone. NOT idempotent: a
   second call may simplify further, since the check's result is not swept
   again; keys do not drift because an atom is simplified ONCE, at
   construction, and again only when a substitution rewrote it.
@@ -863,7 +917,7 @@ cofactor check find nothing the reduced BDD has not decided: `SIMPLIFY_TERM`
 is the IDENTITY. A leaf is simplified where it is made — inside its term by
 phases 1 and 2, by the argument hook after a substitution, by the
 constructor for a chain — and never re-spelled after but by an open node
-test (below); a term holding references is canonical only up to leaf
+test (below) or, for an arithmetic leaf, by the arithmetic spelling (below); a term holding references is canonical only up to leaf
 spelling (below). Where an operation meets two leaves, the library's LEAF
 PRODUCT puts the members in content order, drops duplicates, takes a
 complement pair to `0` and EVALUATES BA CONSTANTS: a product of constants,
@@ -889,6 +943,59 @@ it; one on a DERIVED term — `COF`'s union, the sum `l + r` of an atom whose
 sides stay — discards its sweep.
 Nodes are immutable and the rebuild is part of the test's result, so no
 result depends on history.
+
+**Arithmetic spelling.** `NORMALIZE_ARITH(t)` is the one spelling of a term
+of an arithmetic type (§1, arithmetic form): one bottom-up pass over `t`,
+each node once, its form read from its children's finished forms, no
+fixpoint loop, memoised in `normalize_arith_memo`. It runs in the plain
+regime and never fails. The rebuild goes through the construction hooks,
+which fold every operator on constant operands, so a constant subexpression
+of any operator folds as it is built; every node it builds — `×`, `⊟`, a
+coefficient — has the type of the form it spells. A LONE TERM — a side, an
+opaque operator's argument, a term outside an atom — is spelled:
+- the form `−m − 1`, `m` a single atom, as `m′`;
+- otherwise the monomials with coefficient `≤ 2ⁿ⁻¹` added, in content
+  order, then those above subtracted as `⊟ (2ⁿ − c) × m`, in the same
+  order, then the constant last — added if `≤ 2ⁿ⁻¹`, else subtracted as
+  `2ⁿ − c`, omitted if `0`;
+- when no monomial is added, the constant leads instead, as its value in
+  `[0, 2ⁿ)`, and every monomial is subtracted after it: in `bv[8]`, `−x` is
+  `0 ⊟ x`, `5 − x` is `5 ⊟ x`, `−x − 3` is `253 ⊟ x`;
+- a form with no monomial as its constant;
+- a monomial as `c × m₁ × … × mₖ`, the coefficient first, `1 ×` omitted.
+
+On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
+
+- A (¬)EQUATION `l = r`, in the plain regime.
+  PIN: when one side is a lone variable `v` not occurring on the other
+  side, `v` goes left and the other side gets the lone-term spelling; with
+  two lone variables the smaller in content order goes left — `i ⊞ 1 = o`
+  becomes `o = i ⊞ 1`. A cast of a variable is an atom, not a lone
+  variable; the truncating assignment of a widened atom, `x = (τ)(…)`, is
+  this shape. Otherwise the form `p = AF(l) − AF(r)`, constant `c`:
+  SIGN — the first monomial of `p` in content order whose coefficient is
+  not `2ⁿ⁻¹` decides: a coefficient `> 2ⁿ⁻¹` makes `p ← −p`; when every
+  coefficient is `2ⁿ⁻¹` no choice is left, as VALUATION decides the atom
+  unless `c` is `0` or `2ⁿ⁻¹`, each its own negative. VALUATION — with `v`
+  the fewest trailing zero bits among the coefficients, a `c` with fewer
+  decides the atom, `=` as `F` and `≠` as `T`: `2·x = 1` is `F`; no odd
+  scaling. A form with no monomial decides by its constant. TWO SIDES — a
+  monomial with coefficient `≤ 2ⁿ⁻¹` goes left with it, one above goes
+  right with `2ⁿ − c`, the constant goes right as `−c`; each side then gets
+  the lone-term spelling, an empty side is `0`: `x ⊟ y = 3` becomes
+  `x = y ⊞ 3`.
+- In the backed regime an equation keeps its shape: each arithmetic leaf is
+  spelled by `NORMALIZE_ARITH` and the BDD rebuilt over the spelled leaves,
+  as an open node test rebuilds over swept ones; nothing crosses `=`.
+- An ORDER ATOM `l < r`, in both regimes — it is plain in every phase (§1).
+  Each side alone gets the lone-term spelling; nothing crosses `<`.
+  CONSTANT RIGHT: `c < t ↦ ¬(t < c ⊞ 1)`, and with `c = 2ⁿ − 1`, `c < t` is
+  `F`. BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `0 < t` is
+  `¬(t = 0)`, `t < 2ⁿ − 1` is `¬(t = 2ⁿ − 1)`; in the backed regime an
+  equation made here has its sides converted to BDDs, as at the push's
+  start (§4).
+
+Then the decision runs as above.
 
 The remaining primitives are defined by their contracts alone:
 
@@ -2832,7 +2939,7 @@ algorithm's:
   sort keys, and every `X ∩ FV` test in this document O(1).
 - **The result tables are caches, never premises.** `push_memo`, `elim_memo`,
   `cof_memo`, `plain_cof_memo`, `solver_memo`, `qbf_memo`, `term_of_memo`,
-  `mem_size_memo` and `simplify_term_memo` (§1) may be
+  `mem_size_memo`, `simplify_term_memo` and `normalize_arith_memo` (§1) may be
   absent altogether — a build without caching, the Debug build — so no result may
   depend on a hit: a miss costs time and nothing else. The structural facets
   are not caches and always exist: `|·|`, `neg`, the negative-tree flag, and
