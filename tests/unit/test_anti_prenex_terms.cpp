@@ -1314,4 +1314,25 @@ TEST_CASE("is_linear_arithmetic: what the guard declines") {
 }
 #endif // TAU_PACK_HAS_BA_BV
 
+// 12. constant leaves ---------------------------------------------------------
+
+TEST_CASE("add: a constant and its folded complement share one node, by either route") {
+	tref c  = tau::trim(bf("{a}:sbf"));
+	tref nc = tau::trim(tau::build_bf_neg(tau::get(tau::bf, c)));
+	REQUIRE(tau::get(c).is_ba_constant());
+	REQUIRE(tau::get(nc).is_ba_constant());
+	REQUIRE(nc != c);
+	const tb::ref p = tb::add(c), np = tb::add(nc);
+	CHECK(np == tb::bdd_not(p));
+	CHECK(tb::add(tau::trim(bf("{a'}:sbf"))) == np);
+	// a negated leaf lands on the folded constant's node and edge
+	const auto neg = [](tref k) {
+		return tau::get(tau::bf_neg, tau::get(tau::bf, k)); };
+	CHECK(tb::add(neg(c)) == np);
+	CHECK(tb::add(neg(nc)) == p);
+	const size_t type = tau::get(c).get_ba_type();
+	for (const tb::ref r : { p, np })
+		CHECK(tb::build_bdd(tb::to_tau_term(r, type)) == r);
+}
+
 } // TEST_SUITE

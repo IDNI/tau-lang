@@ -218,19 +218,19 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref leaf) {
 	if (tl.is(tau::bf_t)) return T;
 	if (tl.is(tau::bf_f)) return F;
 	// In case leaf is negated, use inverter
-	if (tl.is(tau::bf_neg)) {
-		tref v = tau::trim2(leaf);
-		DBG(assert(!tau::get(v).is(tau::variable));)
-		protect_bdd_atom<node>(v);
-		const auto bn = bdd_node(v);
-		return ref(tau_term_bdd::get(bn, nullptr, nullptr), true);
-	} else {
-		// A variable is a decision variable, never a leaf.
-		DBG(assert(!tl.is(tau::variable));)
-		protect_bdd_atom<node>(leaf);
-		const auto bn = bdd_node(leaf);
-		return ref(tau_term_bdd::get(bn, nullptr, nullptr), false);
+	bool inv = tl.is(tau::bf_neg);
+	if (inv) leaf = tau::trim2(leaf);
+	// A variable is a decision variable, never a leaf.
+	DBG(assert(!tau::get(leaf).is(tau::variable));)
+	// A constant and its folded complement share the content-smaller node:
+	// `¬{c}` spells as `{¬c}`, so both must be one ref.
+	if (tau::get(leaf).is_ba_constant()) {
+		const tref nc = tau::trim(tau::build_bf_neg(tau::get(tau::bf, leaf)));
+		if (tau::get(nc).is_ba_constant() && tau::subtree_less(nc, leaf))
+			leaf = nc, inv = !inv;
 	}
+	protect_bdd_atom<node>(leaf);
+	return ref(tau_term_bdd::get(bdd_node(leaf), nullptr, nullptr), inv);
 }
 
 /** @internal @copydoc tau_term_bdd::get_node(ref) @endinternal */

@@ -158,7 +158,9 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 *  universe; @p h itself when @p h == @p l. */
 	static ref add(tref v, ref h, ref l);
 	/** @brief Canonically insert the leaf for Tau term @p leaf: T for `1`, F
-	 *  for `0`, an inverted leaf for a negation, else a plain leaf. */
+	 *  for `0`, an inverted leaf for a negation, else a plain leaf. A BA
+	 *  constant whose complement folds to a constant shares one node with
+	 *  it, the content-smaller of the two. */
 	static ref add(tref leaf);
 	/** @brief Retrieve the BDD node for reference @p x. */
 	static tau_term_bdd get_node(ref x);
