@@ -10,8 +10,8 @@
  * operators, the sugar connectives) — its binder cases pass
  * `calculate_quant_id = false` and its temporal cases dualise, so nothing
  * here re-implements them; `normalize_atomic_formula_operators` for
- * `NORMALIZE_OPERATORS`; the joins for every emission; `members` and
- * `neg_of`/`set_neg` (dag.h).
+ * `NORMALIZE_OPERATORS`; the joins for every emission; `members`,
+ * `complement_of`, `formula_size` and `neg_of`/`set_neg` (dag.h).
  *
  * What `down` builds is RAW: a `build_wff_or`/`build_wff_and` chain whose
  * members are still negations. The walk descends into it and normalises every
@@ -23,6 +23,7 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__NNF_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__NORMALISERS__NNF_TMPL_H__
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 #include <vector>
@@ -45,13 +46,73 @@ trefs negated_members(const trefs& ms) {
 	return out;
 }
 
+/// §3 `GUARD_SPLIT`'s COMPLEMENT `p̄` of a part, or `nullptr` when `p` takes
+/// no part: a literal always does, anything else within `guard_size_max`.
+template <NodeType node>
+tref split_complement(tref p) {
+	using tau = tree<node>;
+	if (is_literal<node>(p)) return complement_of<node>(p);
+	if (is_child<node>(p, tau::wff_neg)) {
+		const tref q = tau::trim2(p);
+		return formula_size<node>(q) <= guard_size_max ? q : nullptr;
+	}
+	if (formula_size<node>(p) > guard_size_max) return nullptr;
+	return canonically_factored_neg<node>(tau::trim_right_sibling(p));
+}
+
+/**
+ * @brief §3 `GUARD_SPLIT(m₁, m₂)` over the two members' parts, or `nullptr`
+ * (the spec's `⊥`).
+ *
+ * The first `p` in content order, either direction, whose `conjuncts(p̄)` are
+ * all in the other member's content set gives
+ *
+ *     (p ∧ ¬(P ∖ {p}))  ∨  (G ∧ ¬(Q ∖ G))       G = conjuncts(p̄)
+ *
+ * built raw like De Morgan's chain; the two remainders go through the ∧-join
+ * here, as the factoring's residue does. Sorts `parts` in place.
+ */
+template <NodeType node>
+tref guard_split(std::vector<trefs>& parts,
+	const std::vector<subtree_unordered_set<node>>& in_part)
+{
+	using tau = tree<node>;
+	for (trefs& P : parts) std::sort(P.begin(), P.end(), tau::subtree_less);
+	for (size_t i = 0; i < 2; ++i) {
+		const trefs& P = parts[i];
+		const trefs& Q = parts[1 - i];
+		const auto& in_Q = in_part[1 - i];
+		for (tref p : P) {
+			const tref p_bar = split_complement<node>(p);
+			if (p_bar == nullptr) continue;
+			const trefs G = parts_of<node, false>(p_bar);
+			if (!std::ranges::all_of(G, [&in_Q](tref g) {
+				return in_Q.contains(g); })) continue;
+			trefs rest_P;
+			for (tref x : P) if (!tau::subtree_equals(x, p)) rest_P.push_back(x);
+			const subtree_unordered_set<node> in_G(G.begin(), G.end());
+			trefs rest_Q;
+			for (tref x : Q) if (!in_G.contains(x)) rest_Q.push_back(x);
+			trefs side = G;
+			side.push_back(build_wff_neg<node>(
+				simplified_and_join<node>(rest_Q)));
+			return build_wff_or<node>(
+				build_wff_and<node>(p, build_wff_neg<node>(
+					simplified_and_join<node>(rest_P))),
+				build_wff_and<node>(side));
+		}
+	}
+	return nullptr;
+}
+
 /**
  * @brief §3 `NEG`'s FACTORED NEGATION of `⋁ⱼ mⱼ`, one level.
  *
  * `C = ⋂ⱼ parts(mⱼ)` over the members' conjuncts — the same PARTS the
  * ∨-join's absorption pass takes, so `parts_of<node, false>` (joins.tmpl.h)
- * is the one definition. `C = ∅` falls back to De Morgan, a `wff_and` chain
- * of the negated members. Otherwise
+ * is the one definition. `C = ∅` tries `GUARD_SPLIT` on two members and
+ * otherwise falls back to De Morgan, a `wff_and` chain of the negated
+ * members. Otherwise
  *
  *     ¬⋁ⱼ(C ∧ restⱼ)  =  ⋁_{c∈C} ¬c  ∨  ¬⋁ⱼ restⱼ
  *
@@ -83,7 +144,11 @@ tref factored_neg_of_disjunction(const trefs& ms) {
 			in_all = in_part[j].contains(p);
 		if (in_all) C.push_back(p), shared.insert(p);
 	}
-	if (C.empty()) return build_wff_and<node>(negated_members<node>(ms));
+	if (C.empty()) {
+		if (ms.size() == 2)
+			if (const tref r = guard_split<node>(parts, in_part)) return r;
+		return build_wff_and<node>(negated_members<node>(ms));
+	}
 	trefs residues;
 	residues.reserve(ms.size());
 	for (size_t j = 0; j < ms.size(); ++j) {

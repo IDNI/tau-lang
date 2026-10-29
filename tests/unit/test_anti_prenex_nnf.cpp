@@ -41,6 +41,25 @@ trefs members(tref n) { return ap::members<node_t>(n); }
 tref nnf(tref n)  { return ap::to_canonically_factored_nnf<node_t>(n); }
 tref neg_nnf(tref n) { return ap::canonically_factored_neg<node_t>(n); }
 
+tref ite(tref g, tref a, tref b) { return tau::build_wff_conditional(g, a, b); }
+
+/// The 3-conjunct guard `x = 0 ∧ y = 0 ∧ z = 0`.
+tref guard3(const char* x, const char* y, const char* z) {
+	return conj(conj(atom(x), atom(y)), atom(z));
+}
+
+/// Its complement `¬x ∨ ¬y ∨ ¬z`, the ONE part it is in the other branch.
+tref guard3_bar(const char* x, const char* y, const char* z) {
+	return disj(disj(neg(atom(x)), neg(atom(y))), neg(atom(z)));
+}
+
+/// `guard_size_max` for the scope of one case, restored on the way out.
+struct guard_limit_guard {
+	const size_t saved = ap::guard_size_max;
+	explicit guard_limit_guard(size_t limit) { ap::guard_size_max = limit; }
+	~guard_limit_guard() { ap::guard_size_max = saved; }
+};
+
 /// Invariant 4 over a whole formula: no fused negated atom anywhere — not a
 /// `bf_neq`, not one of the eight negated or mirrored order operators — and
 /// binder bodies, temporal bodies and reference arguments are all walked.
@@ -71,6 +90,21 @@ bool holds(tref n, size_t nt) {
 	auto up = [](tref) {};
 	pre_order<node_t>(n).search_unique(check, all_of_it, up);
 	return found;
+}
+
+/// `¬c` both ways: phase 1 on the raw input (a raw `¬q` complement), and
+/// `NEG` of the NNF spelling (a `NEG(p)` complement). Both must give `want`,
+/// keep meaning, and be their own NNF.
+void check_both_spellings(tref c, tref want) {
+	tref raw = nnf(neg(c));
+	tref of_nnf = neg_nnf(nnf(c));
+	CHECK(raw == want);
+	CHECK(of_nnf == want);
+	for (tref got : { raw, of_nnf }) {
+		CHECK(no_fused_atoms(got));
+		CHECK(are_nso_equivalent<node_t>(got, neg(c)));
+		CHECK(nnf(got) == got);
+	}
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -303,6 +337,153 @@ TEST_CASE("N11: every rewrite preserves meaning") {
 		// Idempotence: the NNF of an NNF is itself.
 		CHECK(nnf(got) == got);
 	}
+}
+
+// --- the guard split ----------------------------------------------------------------
+//
+// Every case names its own atoms: the neg slot and the walk's memo outlive a
+// case, and a reused node would answer from them. `want` is the expected
+// positive formula canonicalised by `nnf`, which only re-emits its chains
+// there (N10).
+
+TEST_CASE("N16: a negated conditional keeps its guard: (g ∧ ¬a) ∨ (ḡ ∧ ¬b)") {
+	tref g = guard3("n16x", "n16y", "n16z");
+	tref gbar = guard3_bar("n16x", "n16y", "n16z");
+	tref a = atom("n16a"), b = atom("n16b");
+	tref want = nnf(disj(conj(g, neg(a)), conj(gbar, neg(b))));
+	// A disjunction of two cases, never a conjunction of disjunctions.
+	REQUIRE(is_child<node_t>(want, tau::wff_or));
+	trefs ms = members(want);
+	REQUIRE(ms.size() == 2);
+	for (tref m : ms) CHECK(is_child<node_t>(m, tau::wff_and));
+	check_both_spellings(ite(g, a, b), want);
+	// The NNF spelling demanded `NEG(ḡ)` and left it in the slot.
+	CHECK(ap::neg_of<node_t>(nnf(gbar)) == nnf(g));
+}
+
+TEST_CASE("N17: the guard spread over the else branch splits the other way") {
+	tref g = guard3("n17x", "n17y", "n17z");
+	tref gbar = guard3_bar("n17x", "n17y", "n17z");
+	tref a = atom("n17a"), b = atom("n17b");
+	// `¬g ? a : b` puts g's conjuncts in the else member and its raw `¬g`
+	// first, so the hit comes from the first member's parts.
+	check_both_spellings(ite(neg(g), a, b),
+		nnf(disj(conj(gbar, neg(a)), conj(g, neg(b)))));
+	// The guard given as its ∨-complement: one part in the then member.
+	tref c = atom("n17c"), d = atom("n17d");
+	check_both_spellings(ite(gbar, c, d),
+		nnf(disj(conj(gbar, neg(c)), conj(g, neg(d)))));
+}
+
+TEST_CASE("N18: nested in the then branch, every level keeps its guard") {
+	tref g1 = guard3("n18x1", "n18y1", "n18z1");
+	tref g1bar = guard3_bar("n18x1", "n18y1", "n18z1");
+	tref g2 = guard3("n18x2", "n18y2", "n18z2");
+	tref g2bar = guard3_bar("n18x2", "n18y2", "n18z2");
+	tref g3 = guard3("n18x3", "n18y3", "n18z3");
+	tref g3bar = guard3_bar("n18x3", "n18y3", "n18z3");
+	tref a = atom("n18a"), b = atom("n18b"), c = atom("n18c"),
+		d = atom("n18d");
+	// g1 ? (g2 ? (g3 ? a : b) : c) : d
+	tref in = ite(g1, ite(g2, ite(g3, a, b), c), d);
+	tref inner3 = disj(conj(g3, neg(a)), conj(g3bar, neg(b)));
+	tref inner2 = disj(conj(g2, inner3), conj(g2bar, neg(c)));
+	tref want = nnf(disj(conj(g1, inner2), conj(g1bar, neg(d))));
+	check_both_spellings(in, want);
+	// A disjunction at every guard level: the case under g1 holds the
+	// level-2 split as one ∨ part, and that one the level-3 split.
+	REQUIRE(is_child<node_t>(want, tau::wff_or));
+	CHECK(std::ranges::any_of(members(want), [&](tref m) {
+		return std::ranges::any_of(members(m), [&](tref p) {
+			return same(p, nnf(inner2)); }); }));
+	CHECK(std::ranges::any_of(members(nnf(inner2)), [&](tref m) {
+		return std::ranges::any_of(members(m), [&](tref p) {
+			return same(p, nnf(inner3)); }); }));
+}
+
+TEST_CASE("N19: an else-if chain, every level keeps its guard") {
+	tref g1 = guard3("n19x1", "n19y1", "n19z1");
+	tref g1bar = guard3_bar("n19x1", "n19y1", "n19z1");
+	tref g2 = guard3("n19x2", "n19y2", "n19z2");
+	tref g2bar = guard3_bar("n19x2", "n19y2", "n19z2");
+	tref g3 = guard3("n19x3", "n19y3", "n19z3");
+	tref g3bar = guard3_bar("n19x3", "n19y3", "n19z3");
+	tref a = atom("n19a"), b = atom("n19b"), c = atom("n19c"),
+		d = atom("n19d");
+	// g1 ? a : g2 ? b : g3 ? c : d
+	tref in = ite(g1, a, ite(g2, b, ite(g3, c, d)));
+	tref inner3 = disj(conj(g3, neg(c)), conj(g3bar, neg(d)));
+	tref inner2 = disj(conj(g2, neg(b)), conj(g2bar, inner3));
+	tref want = nnf(disj(conj(g1, neg(a)), conj(g1bar, inner2)));
+	check_both_spellings(in, want);
+	REQUIRE(is_child<node_t>(want, tau::wff_or));
+	CHECK(std::ranges::any_of(members(want), [&](tref m) {
+		return std::ranges::any_of(members(m), [&](tref p) {
+			return same(p, nnf(inner2)); }); }));
+	CHECK(std::ranges::any_of(members(nnf(inner2)), [&](tref m) {
+		return std::ranges::any_of(members(m), [&](tref p) {
+			return same(p, nnf(inner3)); }); }));
+}
+
+TEST_CASE("N20: a branch that is a conjunction mixes with the guard's parts") {
+	tref g = guard3("n20x", "n20y", "n20z");
+	tref gbar = guard3_bar("n20x", "n20y", "n20z");
+	tref a1 = atom("n20a1"), a2 = atom("n20a2");
+	tref b1 = atom("n20b1"), b2 = atom("n20b2");
+	tref in = ite(g, conj(a1, a2), conj(b1, b2));
+	check_both_spellings(in, nnf(disj(
+		conj(g, disj(neg(a1), neg(a2))),
+		conj(gbar, disj(neg(b1), neg(b2))))));
+	// And nested inside a conjunctive branch, with the guard on either side.
+	tref h = guard3("n20u", "n20v", "n20w");
+	tref hbar = guard3_bar("n20u", "n20v", "n20w");
+	tref c = atom("n20c");
+	tref in2 = ite(g, conj(c, ite(neg(h), a1, a2)), b1);
+	check_both_spellings(in2, nnf(disj(
+		conj(g, disj(neg(c),
+			disj(conj(hbar, neg(a1)), conj(h, neg(a2))))),
+		conj(gbar, neg(b1)))));
+}
+
+TEST_CASE("N21: conjuncts shared by both branches come out first, then the "
+	"residue splits") {
+	tref g = guard3("n21x", "n21y", "n21z");
+	tref gbar = guard3_bar("n21x", "n21y", "n21z");
+	tref s = atom("n21s"), a = atom("n21a"), b = atom("n21b");
+	tref in = ite(g, conj(s, a), conj(s, b));
+	tref want = nnf(disj(neg(s),
+		disj(conj(g, neg(a)), conj(gbar, neg(b)))));
+	// One flat disjunction: `¬s` and the two guarded cases.
+	REQUIRE(is_child<node_t>(want, tau::wff_or));
+	CHECK(members(want).size() == 3);
+	check_both_spellings(in, want);
+}
+
+TEST_CASE("N22: a guard above guard_size_max falls back to De Morgan") {
+	const guard_limit_guard limit(0);
+	tref g = guard3("n22x", "n22y", "n22z");
+	tref gbar = guard3_bar("n22x", "n22y", "n22z");
+	tref a = atom("n22a"), b = atom("n22b");
+	tref in = ite(g, a, b);
+	// ¬(g ∧ a) ∧ ¬(¬g ∧ b), each conjunct normalised.
+	tref want = nnf(conj(disj(gbar, neg(a)), disj(g, neg(b))));
+	REQUIRE(is_child<node_t>(want, tau::wff_and));
+	check_both_spellings(in, want);
+}
+
+TEST_CASE("N23: guards that are not complements give De Morgan") {
+	tref g = guard3("n23x", "n23y", "n23z");
+	tref gbar = guard3_bar("n23x", "n23y", "n23z");
+	tref h = guard3("n23u", "n23v", "n23w");
+	tref hbar = guard3_bar("n23u", "n23v", "n23w");
+	tref a = atom("n23a"), b = atom("n23b");
+	tref in = disj(conj(g, a), conj(h, b));
+	tref want = nnf(conj(disj(gbar, neg(a)), disj(hbar, neg(b))));
+	REQUIRE(is_child<node_t>(want, tau::wff_and));
+	CHECK(nnf(neg(in)) == want);
+	CHECK(neg_nnf(nnf(in)) == want);
+	CHECK(no_fused_atoms(want));
+	CHECK(are_nso_equivalent<node_t>(want, neg(in)));
 }
 
 // --- NORMALIZE_OPERATORS -------------------------------------------------------------

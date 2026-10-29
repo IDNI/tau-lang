@@ -233,7 +233,7 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
 | `propagate_growth` | cap on `SIMPLIFY`'s pin environment (§3): a pin whose admission would push `Σ‖witnesses‖` past this factor times `Σ‖TERM_OF(pinning conjunct)‖` is refused. `4`. Read BARE from the process-wide defaults — `SIMPLIFY` runs in every phase and has no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
-| `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
+| `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
 | `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns `⊥` (§3). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
 | `keep_functional` | decided PER COMPONENT by the caller's callback (`ANTI_PRENEX`'s parameter): emit `∀_X`/`∃_X` symbolically instead of discharging them; in the `push_memo`/`elim_memo` keys (cache scope, below). ONE callback on a NODE, a pure function of it, held as `ctx.kf`: per component it is handed `REWRAP(body, X)` — the `∃` wrap of the whole block, its variables outermost first, over the body as that component's setup finds it: the dualised matrix for a `∀` run, the earlier components' results already in place (§5) — and per chain the canonical chain's term node, prefix and body: every chain present at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and ONCE per chain `DISCHARGE` emits in keep mode (§7), a chain not kept quantified at once. A yes ALLOWS keeping, never forces it: a closed piece of the slid chain folds (§1 transparency), and a settled sub-block with block variables still pending below its levels is quantified at once (§7). It sees each emission as built, never a later merged or rewritten chain. It reads what it needs off the node: a prefix or a variable list alone would not let a policy look at what is quantified. CONTRACT: the callback never changes once set — every call passes the same one. Two components of one block may be answered differently; every key carries its component's flag, and by the contract the flag alone, so the tables stay exact (cache scope, below) |
@@ -754,9 +754,11 @@ GUARD_SPLIT(m₁, m₂) → the NNF of ¬(m₁ ∨ m₂) | ⊥:
     // Conjuncts both branches share reach here as the residue of the
     // factoring above, so the two rules compose.
     // The COMPLEMENT p̄ of a part p: q when p = ¬q as written — an atom under
-    // ¬, or a compound still raw in phase 1's walk — else NEG(p). A compound
-    // p, or the q of a raw ¬q, takes part only within guard_size_max (§1);
-    // its NEG is demanded and cached as the path sweep's guard key is.
+    // ¬, or a compound still raw in phase 1's walk — else NEG(p). A literal
+    // always takes part; any other p — a junction, a binder, a temporal
+    // operator, a reference — or the q of a raw ¬q only within
+    // guard_size_max (§1), and its NEG is demanded and cached as the path
+    // sweep's guard key is.
     // The guard has no fixed position: conjuncts flatten, so a compound
     // guard spreads into the parts of its own branch while its complement is
     // ONE part of the other, hence both directions. C = ∅ keeps p out of Q
@@ -770,7 +772,7 @@ GUARD_SPLIT(m₁, m₂) → the NNF of ¬(m₁ ∨ m₂) | ⊥:
                     SIMPLIFIED_AND_JOIN(G ∪ { NEG(SIMPLIFIED_AND_JOIN(Q ∖ G)) }))
     return ⊥
     // Cost: one subset test per part against Q's content set, and at most
-    // one cached NEG per compound part.
+    // one cached NEG per non-literal part.
 ```
 
 `TO_NNF`, `SIMPLIFY` (TWO PASSES over an NNF formula, in this order: EQUALITY

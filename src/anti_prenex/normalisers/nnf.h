@@ -60,7 +60,9 @@ tref to_canonically_factored_nnf(tref phi);
  * `sometimes` dualise; `⋀ⱼ mⱼ` is De Morgan; `⋁ⱼ mⱼ` is the FACTORED
  * negation — the shared conjuncts pulled out first, so that the enclosing
  * `∃` distributes over a flat disjunction instead of expanding a conjunction
- * of disjunctions.
+ * of disjunctions. With none shared, two members whose parts hold a guard
+ * and its complement take the GUARD SPLIT, `¬((g ∧ A) ∨ (ḡ ∧ B)) =
+ * (g ∧ ¬A) ∨ (ḡ ∧ ¬B)`, so a negated conditional keeps its guards.
  */
 template <NodeType node>
 tref canonically_factored_neg(tref psi);

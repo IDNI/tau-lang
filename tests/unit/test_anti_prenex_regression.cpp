@@ -435,4 +435,18 @@ TEST_CASE("R23: an independent conjunct is lifted out of the binder") {
 	}
 }
 
+// --- GUARD_SPLIT: a negated conditional through the outbound negation ------------
+
+TEST_CASE("R24: a nested conditional under a ∀ keeps its guards") {
+	// No source suite: §3 GUARD_SPLIT. The ∀ block negates its body on the
+	// way in and its result on the way out, so a nested conditional whose
+	// three-conjunct guards are free of `x` meets NEG twice.
+	anti_prenexed(parse(
+		"all x ((a = 0 && b = 0 && c = 0) ? (x y = 0) : "
+		"((d = 0 && e = 0 && f = 0) ? (x z = 0) : (x w = 0)))."));
+	anti_prenexed(parse(
+		"all x ((a = 0 && b = 0 && c = 0) ? "
+		"((d = 0 && e = 0 && f = 0) ? (x y = 0) : (x z = 0)) : (x w = 0))."));
+}
+
 } // TEST_SUITE
