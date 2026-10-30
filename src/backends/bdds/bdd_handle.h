@@ -694,6 +694,29 @@ template<typename B, auto o = bdd_options<>::create()> void bdd_init() {
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(bdd<B, o>::T);
 }
 
+/// Empties the Bool universe of (B, o), releasing its storage, and seeds it
+/// again with bdd_init; no handle or reference of it may be live across the
+/// call. The process-wide full-table flag stays as it is.
+template<typename B, auto o = bdd_options<>::create()>
+	requires std::same_as<B, Bool>
+void bdd_reset() {
+	using engine = bdd<B, o>;
+	using handle = bdd_handle<B, o>;
+	// Assigning a fresh container frees its storage, which clear() keeps.
+	auto release = [](auto& x) { x = std::remove_cvref_t<decltype(x)>(); };
+	handle::htrue = handle::hfalse = nullptr;
+	release(handle::Mn()), release(handle::Mb());
+	release(engine::V), engine::Mn.clear();
+	release(engine::and_memo), release(engine::and_many_memo);
+	release(engine::or_memo), release(engine::xor_memo);
+	release(engine::not_memo), release(engine::ex_memo);
+	release(engine::all_memo), release(engine::and_ex_sets);
+	release(engine::and_ex_memo);
+	if constexpr (o.has_node_cap())
+		engine::node_cap = SIZE_MAX, engine::node_cap_reached = false;
+	bdd_init<B, o>();
+}
+
 /// Seed the universe with the leaf constants of B: zero at entry 0 and
 /// one at entry 1, or -- with output inverters -- only one at entry 0,
 /// zero being its out-inverted alias

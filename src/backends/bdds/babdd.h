@@ -1226,14 +1226,20 @@ public:
 
 	size_t size() const { return used; }
 
+	// Empties the table and releases its slots.
+	void clear() {
+		slots = std::vector<uint64_t>(), bits = initial_bits, used = 0;
+	}
+
 private:
 	static_assert(index_bits >= 1 && index_bits <= 64);
 	static constexpr uint64_t index_mask = ~uint64_t{ 0 } >> (64 - index_bits);
 	// Zero when index_bits is 64: every tag compares equal and no tag is kept.
 	static constexpr uint64_t tag_mask = ~index_mask;
+	static constexpr unsigned initial_bits = 15;
 	const Nodes& nodes;
 	std::vector<uint64_t> slots;
-	unsigned bits = 15;
+	unsigned bits = initial_bits;
 	size_t used = 0;
 
 	static uint64_t mix(const Node& n) {

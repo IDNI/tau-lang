@@ -617,3 +617,75 @@ TEST_SUITE("engine tables") {
 		CHECK(c.find(64) == c.end());
 	}
 }
+
+TEST_SUITE("bdd_reset") {
+	TEST_CASE("a reset universe holds its seed alone and rebuilds every "
+		"function as before") {
+		// An option set no other case uses: the reset reaches no other case.
+		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
+			| NODE_CAP>::create(40, 21);
+		using engine = bdd<Bool, o>;
+		using handle = bdd_handle<Bool, o>;
+		using h = hbdd<Bool, o>;
+		bdd_init<Bool, o>();
+		const size_t seed = engine::V.size();
+		const size_t seed_handles = handle::Mn().size();
+		auto var = [](uint_t v) {
+			return handle::get(engine::add(v, engine::T, engine::F));
+		};
+		// Random functions over x1..x8, through every memoised operation,
+		// each read as its truth table.
+		auto truth_tables = [&var]() {
+			std::mt19937 g(20261030);
+			std::vector<std::vector<bool>> tables;
+			for (int trial = 0; trial < 20; ++trial) {
+				h f = handle::hfalse;
+				for (int k = 0; k < 6; ++k) {
+					const h l = var(1 + g() % 8) & ~var(1 + g() % 8);
+					switch (g() % 4) {
+						case 0: f = f | l; break;
+						case 1: f = f ^ l; break;
+						case 2: f = f->and_exists(~l,
+							{ static_cast<uint_t>(1 + g() % 8) });
+							break;
+						default: f = handle::and_many({ f | l, ~l | var(
+							1 + g() % 8), var(1 + g() % 8) | f })
+							->all(static_cast<int_t>(1 + g() % 8));
+					}
+				}
+				std::vector<bool> t;
+				for (int a = 0; a < 256; ++a) {
+					std::map<int_t, Bool> m;
+					for (int_t v = 1; v <= 8; ++v)
+						m.emplace(v, Bool((a >> (v - 1) & 1) == 1));
+					t.push_back(f->eval(m) == true);
+				}
+				tables.push_back(std::move(t));
+			}
+			return tables;
+		};
+		const std::vector<std::vector<bool>> before = truth_tables();
+		const size_t grown = engine::V.size();
+		REQUIRE(grown > seed);
+		REQUIRE(engine::and_memo.size() > 0);
+		engine::node_cap = grown + 1;
+		engine::node_cap_reached = true;
+		bdd_reset<Bool, o>();
+		CHECK(engine::V.size() == seed);
+		CHECK(engine::Mn.size() == seed);
+		CHECK(handle::Mn().size() == seed_handles);
+		CHECK(engine::and_memo.size() == 0);
+		CHECK(engine::and_many_memo.empty());
+		CHECK(engine::and_ex_memo.size() == 0);
+		CHECK(engine::and_ex_sets.empty());
+		CHECK(engine::node_cap == SIZE_MAX);
+		CHECK(!engine::node_cap_reached);
+		REQUIRE(handle::htrue);
+		REQUIRE(handle::hfalse);
+		CHECK(handle::htrue != handle::hfalse);
+		CHECK(handle::htrue->is_one());
+		CHECK(handle::hfalse->is_zero());
+		CHECK(truth_tables() == before);
+		CHECK(engine::V.size() == grown);
+	}
+}

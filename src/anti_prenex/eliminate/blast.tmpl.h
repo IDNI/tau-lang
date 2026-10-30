@@ -35,8 +35,8 @@
  * the most, then the first: the product's size follows its open bits. A
  * closed query's outermost run reads only the product's nonzero, which the
  * whole conjunction gives as well: the two race under a doubling node
- * budget. A product is kept for the process by its members and bits, as
- * the universe is.
+ * budget. A product is kept by its members and bits until the universe is
+ * reset.
  *
  * MEMOS local to the call, formula node → BDD and, per type read, term node
  * → its slices and operand pair → the borrows of their difference and their
@@ -246,8 +246,8 @@ sweep_bdd sweeper<node>::disjunction(const std::vector<sweep_bdd>& bs) {
 /// The first node budget of a closed relational product's race.
 inline constexpr size_t product_budget_min = size_t(1) << 12;
 
-/// The relational products of the process, by their members and bits: the
-/// universe is process-wide, and sweeps of one shape repeat their products.
+/// The relational products by their members and bits, until the universe is
+/// reset: sweeps of one shape repeat their products.
 inline std::map<std::pair<std::vector<sweep_bdd>, std::vector<uint_t>>,
 	sweep_bdd> relational_products;
 /// The sorted support of every member a product has scheduled.
@@ -558,6 +558,12 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	// so no sweep could be read; a unit-of-work boundary lowers it, never a
 	// sweep.
 	if (bdd_node_table_exhausted) return std::nullopt;
+	// A sweep hands back no BDD, so between sweeps only the products hold one.
+	if (engine::V.size() > c.qbf_node_max) {
+		relational_products.clear();
+		member_supports = decltype(member_supports)();
+		bdd_reset<Bool, sweep_options>();
+	}
 	bdd_init<Bool, sweep_options>();
 	subtree_unordered_map<node, size_t> rank;
 	size_t widest = 0;

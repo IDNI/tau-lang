@@ -20,8 +20,9 @@
  * formula itself is never built, and `BIT_BLAST` has no function of its own.
  *
  * THE UNIVERSE is the sweep's own, `bdd<Bool, sweep_options>`, never the
- * library's default one. It is process-wide and append-only: its nodes are
- * never freed, and one node serves every query of its shape.
+ * library's default one. It is process-wide and grows across sweeps, one node
+ * serving every query of its shape, until a sweep that finds it past
+ * `ctx.qbf_node_max` entries resets it.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_H__
