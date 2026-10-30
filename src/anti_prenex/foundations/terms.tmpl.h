@@ -33,6 +33,7 @@
 // included through normal_forms.h, which declares what its body uses before
 // the body.
 #include "normal_forms.h"
+#include "heuristics/normalize_arith.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -484,111 +485,138 @@ tref backed_form(tref t) {
 		thandle<node>(tbdd<node>::build_bdd(t)), find_ba_type<node>(t));
 }
 
-/// A `bf` term whose operator is `⊞` or `⊟`.
+/// `simplify_term` in the plain regime, the Boolean simplifier of the
+/// arithmetic spelling.
 template <NodeType node>
-bool is_sum(tref t) {
-	using tau = tree<node>;
-	return is_child<node>(t, tau::bf_add) || is_child<node>(t, tau::bf_sub);
-}
+tref simplify_plain(tref t) { return simplify_term<node>(t, regime::plain); }
 
-/// One summand of a side, and whether the side subtracts it.
-struct summand {
-	tref term = nullptr;
-	bool minus = false;
+/// The `normalize_arith_memo` lookup in the shape `normalize_arith` asks.
+template <NodeType node>
+struct normalize_arith_table {
+	tref operator()(tref t, const auto& compute) const {
+		return memoised<node, table::normalize_arith_memo>(t, compute);
+	}
 };
 
-/// The summands of the side @p t, read through `⊞` and `⊟` alone, left to
-/// right, one per occurrence; a side that is no sum is its one summand.
+/// The lone-term spelling of @p t.
 template <NodeType node>
-std::vector<summand> summands_of(tref t) {
+tref spelled(tref t) {
+	return normalize_arith<node>(t, simplify_plain<node>,
+		normalize_arith_table<node>{});
+}
+
+/// The `bf` term of the BDD leaf @p leaf, its inverter aside, when its
+/// operator is arithmetic or a cast; nullptr otherwise.
+template <NodeType node>
+tref arithmetic_leaf(tref leaf) {
 	using tau = tree<node>;
-	std::vector<summand> out;
-	bool minus = false;
-	auto spine = [](tref n) {
-		const tau& m = tau::get(n);
-		return m.is(tau::bf_add) || m.is(tau::bf_sub) || is_sum<node>(n);
-	};
-	// Only the sum's own nodes are entered, so a summand is never descended.
-	auto enter = [&spine](tref, tref parent) {
-		return parent == nullptr || spine(parent);
-	};
-	auto visit = [&](tref n) {
-		if (tau::get(n).is(tau::bf) && !is_sum<node>(n))
-			out.push_back({ tau::trim_right_sibling(n), minus });
-		return true;
-	};
-	// A difference subtracts its second operand: the sign flips between
-	// the operands and flips back once the difference is done.
-	auto flip = [&minus](tref n) {
-		if (tau::get(n).is(tau::bf_sub)) minus = !minus;
-	};
-	auto between = [&minus](tref, tref parent) {
-		if (parent != nullptr && tau::get(parent).is(tau::bf_sub))
-			minus = !minus;
-	};
-	pre_order<node>(t).visit(visit, enter, flip, between);
-	return out;
+	const tau& u = tau::get(leaf);
+	const tref own = u.child_is(tau::bf_neg) ? u[0].first() : leaf;
+	const tref o = tau::get(own).first();
+	const tau& op = tau::get(o);
+	// The bitwise negated operators are Boolean to the spelling.
+	if (!is_non_boolean_term<node>(o) || op.is(tau::bf_nand)
+		|| op.is(tau::bf_nor) || op.is(tau::bf_xnor)) return nullptr;
+	return own;
 }
 
-/// The side summing @p ss, the added summands first, each kind in its own
-/// order; `0` of @p type when @p ss is empty.
+#ifdef DEBUG
+/// Does the side @p t hold a leaf whose operator is arithmetic, a cast
+/// aside?
 template <NodeType node>
-tref sum_of(const std::vector<summand>& ss, size_t type) {
-	tref acc = _0<node>(type);
-	for (const bool minus : { false, true })
-		for (const summand& s : ss) if (s.minus == minus)
-			acc = minus ? build_bf_sub<node>(acc, s.term)
-				: build_bf_add<node>(acc, s.term);
-	return acc;
+bool has_arithmetic_operator_leaf(tref t) {
+	const bref<node> b = bdd_of<node>(t);
+	if (b == tbdd<node>::T || b == tbdd<node>::F) return false;
+	auto at_node = [](bref<node> x, bool leaf) {
+		if (!leaf) return true;
+		const tref own = arithmetic_leaf<node>(tbdd<node>::get_var_term(x));
+		return own == nullptr
+			|| tree<node>::get(own).child_is(tree<node>::bf_cast);
+	};
+	return !tbdd<node>::visit_nodes(b, at_node);
+}
+#endif // DEBUG
+
+/// The side @p t of the backed regime with each arithmetic leaf spelled and
+/// the BDD rebuilt over the spelled leaves, as an open node test rebuilds.
+template <NodeType node>
+tref spell_arithmetic_leaves(tref t, size_t type) {
+	const bref<node> b = bdd_of<node>(t);
+	auto spell = [](tref leaf) {
+		const tref own = arithmetic_leaf<node>(leaf);
+		if (own == nullptr) return leaf;
+		const tref s = spelled<node>(own);
+		if (s == own) return leaf;
+		// An inverted leaf keeps its inverter: the complement bridge would
+		// spell it apart from the leaf it inverts.
+		return own == leaf ? s : build_bf_neg<node>(s);
+	};
+	const bref<node> m = tbdd<node>::map_leaves(b, spell);
+	DBG(assert(tbdd<node>::is_ordered(m));)
+	if (m == b) return t;
+	return thandle<node>::convert_to_tau_node_or_term(thandle<node>(m), type);
 }
 
-/// §3 `SIMPLIFY_ATOM`'s CANCELLATION over the sides @p l and @p r of an
-/// equation of the modular type @p type: a summand drops against one of the
-/// opposite contribution to `l ⊟ r`, by the group law of `⊞`. Sides rebuilt
-/// over what is left, a side left empty on the right; `nullopt` when nothing
-/// drops.
+/// §3 SIMPLIFY_ATOM's ARITHMETIC SPELLING of @p atom, with the sides @p l
+/// and @p r, of a type of modular width @p width at least 2: the atom it
+/// becomes, `T` or `F`, possibly under one `¬`.
 template <NodeType node>
-std::optional<std::pair<tref, tref>> cancel_summands(tref l, tref r,
-	size_t type, regime rg)
+tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
+	size_t width, regime rg)
 {
-	if (!is_sum<node>(l) && !is_sum<node>(r)) return std::nullopt;
-	if (pack_modular_width<node>(type) == 0 || pack_widening_active<node>())
-		return std::nullopt;
-	std::vector<summand> ls = summands_of<node>(l);
-	const size_t left = ls.size();
-	std::vector<summand> all = std::move(ls);
-	for (const summand& s : summands_of<node>(r)) all.push_back(s);
-	// A BDD-backed side is one summand; a plain summand, which sits in an
-	// arithmetic leaf, meets it in its BDD-backed form.
-	const bool mixed = rg == regime::backed
-		&& (thandle<node>::is_bdd_backed(l)
-			|| thandle<node>::is_bdd_backed(r));
-	auto key = [mixed](tref t) {
-		return mixed ? backed_form<node>(t) : t; };
-	// Per key, the occurrences still open: all of one contribution.
-	subtree_unordered_map<node, std::pair<bool, std::vector<size_t>>> open;
-	std::vector<bool> dropped(all.size(), false);
-	bool any = false;
-	for (size_t i = 0; i < all.size(); ++i) {
-		const bool adds = (i < left) != all[i].minus;
-		auto& [sign, at] = open[key(all[i].term)];
-		if (!at.empty() && sign != adds) {
-			dropped[at.back()] = dropped[i] = any = true;
-			at.pop_back();
-			continue;
-		}
-		sign = adds;
-		at.push_back(i);
+	using tau = tree<node>;
+	const tau& t = tau::get(atom);
+	auto rebuilt = [&](tref lhs, tref rhs) {
+		if (lhs == l && rhs == r) return atom;
+		return tau::get(tau::wff, tau::get(t[0].value.nt, lhs, rhs));
+	};
+	const bool eq = t.child_is(tau::bf_eq);
+	if (eq || t.child_is(tau::bf_neq)) {
+		if (rg == regime::backed)
+			return rebuilt(spell_arithmetic_leaves<node>(l, type),
+				spell_arithmetic_leaves<node>(r, type));
+		const arith_equation e = normalize_arith_equation<node>(l, r,
+			simplify_plain<node>, normalize_arith_table<node>{});
+		if (e.holds) return *e.holds == eq ? tau::_T() : tau::_F();
+		return rebuilt(e.lhs, e.rhs);
 	}
-	if (!any) return std::nullopt;
-	std::vector<summand> kl, kr;
-	for (size_t i = 0; i < all.size(); ++i)
-		if (!dropped[i]) (i < left ? kl : kr).push_back(all[i]);
-	if (kl.empty()) std::swap(kl, kr);
-	tref nl = sum_of<node>(kl, type), nr = sum_of<node>(kr, type);
-	if (rg == regime::backed)
-		nl = backed_form<node>(nl), nr = backed_form<node>(nr);
-	return std::pair{ nl, nr };
+	const tref l2 = spelled<node>(l), r2 = spelled<node>(r);
+	if (!t.child_is(tau::bf_lt)) return rebuilt(l2, r2);
+	auto value = [type](tref s) -> std::optional<modular_word> {
+		const auto bits = pack_modular_bits<node>(type, s);
+		if (!bits) return std::nullopt;
+		return modular_word::from_bits(*bits);
+	};
+	auto constant = [type](const modular_word& c) {
+		return pack_modular_constant<node>(type, c.to_bits()); };
+	const modular_word one(width, 1), top = -one;
+	// An equation made here meets the BDD-backed sides of its regime.
+	auto equation = [rg](tref s, tref c) {
+		return build_bf_eq<node>(rg == regime::backed
+			? backed_form<node>(s) : s, c);
+	};
+	// BOUNDARY on `s < c`, the constant `c` spelled @p k; nullptr when no
+	// bound applies.
+	auto bounded = [&](tref s, const modular_word& c, tref k) -> tref {
+		if (c.is_zero()) return tau::_F();
+		if (c == one) return equation(s, constant(modular_word(width)));
+		if (c == top) return build_wff_neg<node>(equation(s, k));
+		return nullptr;
+	};
+	const auto cl = value(l2), cr = value(r2);
+	if (cr) {
+		const tref b = bounded(l2, *cr, r2);
+		return b ? b : rebuilt(l2, r2);
+	}
+	// CONSTANT RIGHT: `c < s` is `¬(s < c ⊞ 1)`.
+	if (cl) {
+		if (*cl == top) return tau::_F();
+		const modular_word c = *cl + one;
+		const tref k = constant(c);
+		const tref b = bounded(r2, c, k);
+		return build_wff_neg<node>(b ? b : build_bf_lt<node>(r2, k));
+	}
+	return rebuilt(l2, r2);
 }
 
 } // namespace terms_detail
@@ -808,89 +836,88 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 	using tau = tree<node>;
 	using namespace terms_detail;
 	auto [atom, negated] = unwrap_neg<node>(a);
-	const tau& t = tau::get(atom);
-	if (t.equals_T() || t.equals_F())
+	if (tau::get(atom).equals_T() || tau::get(atom).equals_F())
 		return negated ? build_wff_neg<node>(atom) : a;
 	DBG(assert(is_atomic_fm<node>(atom));)
-	tref l = tau::trim_right_sibling(t[0].first());
-	tref r = tau::trim_right_sibling(t[0].second());
+	auto sides = [](tref at) {
+		const tau& x = tau::get(at)[0];
+		return std::pair{ tau::trim_right_sibling(x.first()),
+			tau::trim_right_sibling(x.second()) };
+	};
+	auto [l, r] = sides(atom);
 	// No side holds a stored BDD in the plain regime, and in the backed one
 	// no side is a raw tree combining stored BDDs.
 	DBG(assert(rg == regime::backed
 		|| (!holds_bdd_id<node>(l) && !holds_bdd_id<node>(r)));)
 	DBG(assert(rg == regime::plain
 		|| (!mixes_bdd_id<node>(l) && !mixes_bdd_id<node>(r)));)
-	const bool eq = t.child_is(tau::bf_eq), neq = t.child_is(tau::bf_neq);
-	const bool diseq = eq ? negated : neq && !negated;
 	const size_t type = find_ba_type<node>(atom);
+	// Nonzero for a type of the finite row alone (§7).
+	const size_t width = pack_modular_width<node>(type);
+	auto rebuilt = [](tref at, tref lhs, tref rhs) {
+		return tau::get(tau::wff,
+			tau::get(tau::get(at)[0].value.nt, lhs, rhs));
+	};
+	// The sides spelled, the atom rebuilt through the construction hooks,
+	// which fold a constant-only atom, equal sides and a side against its
+	// complement. In the backed regime `simplify_term` is the identity.
+	tref res = atom;
+	if (width >= 2) {
+		res = arithmetic_spelling<node>(atom, l, r, type, width, rg);
+		if (auto [s, flip] = unwrap_neg<node>(res); flip)
+			res = s, negated = !negated;
+	} else if (rg == regime::plain) {
+		const tref l2 = simplify_term<node>(l, rg);
+		const tref r2 = simplify_term<node>(r, rg);
+		DBG(assert(tau::get(l2).is(tau::bf) && tau::get(r2).is(tau::bf));)
+		if (l2 != l || r2 != r) res = rebuilt(atom, l2, r2);
+	}
+	const tau& t = tau::get(res);
+	const bool eq = t.child_is(tau::bf_eq), neq = t.child_is(tau::bf_neq);
+	if (!eq && !neq) return negated ? build_wff_neg<node>(res) : res;
+	std::tie(l, r) = sides(res);
+	const bool diseq = eq == negated;
 	// `0` decides `=` as `T` and a nonzero constant as `F`, dually for `≠`,
 	// which phase 1 meets before NORMALIZE_OPERATORS.
 	auto decided = [eq](bool zero) {
 		return zero == eq ? tau::_T() : tau::_F(); };
-	auto rebuilt = [&t](tref lhs, tref rhs) {
-		return tau::get(tau::wff, tau::get(t[0].value.nt, lhs, rhs)); };
-	// Order comparisons do not cancel modulo `2ⁿ`.
-	auto cancelled = [&](tref& lhs, tref& rhs) {
-		if (!eq && !neq) return false;
-		const auto c = cancel_summands<node>(lhs, rhs, type, rg);
-		if (c) std::tie(lhs, rhs) = *c;
-		return c.has_value();
-	};
-	// The conversion's width, `0` when none is asked; `pack_modular_width` is
-	// nonzero for a type of the finite row alone (§7).
-	const size_t width = diseq && convert
-		? pack_modular_width<node>(type) : 0;
-	tref res = atom;
+	// The conversion's width, `0` when none is asked.
+	const size_t cw = diseq && convert ? width : 0;
+	const bool l0 = tau::get(l).equals_0(), r0 = tau::get(r).equals_0();
 	if (rg == regime::backed) {
-		if (cancelled(l, r)) res = rebuilt(l, r);
-		const tau& rt = tau::get(res);
+		DBG(assert(width != 1 || (!has_arithmetic_operator_leaf<node>(l)
+			&& !has_arithmetic_operator_leaf<node>(r)));)
 		// The sides stand. A `0` side makes the decision the node test
 		// "zero" and NONZERO on the other side, whose rebuild the atom
 		// CARRIES; otherwise it is the node test on the canonical sum,
 		// whose sweep is dropped.
-		if ((eq || neq) && !rt.equals_T() && !rt.equals_F()) {
-			const bool l0 = tau::get(l).equals_0();
-			const bool r0 = tau::get(r).equals_0();
-			node_answer d;
-			if (l0 || r0) {
-				tref& s = l0 ? r : l;
-				d = node_test<node>(s, node_question::zero
-					| node_question::meet_nonzero, width);
-				if (d.term != s) s = d.term, res = rebuilt(l, r);
-			} else d = node_test<node>(term_of<node>(res, rg),
-				node_question::zero | node_question::nonzero, width);
-			if (d.is(node_question::zero)) res = decided(true);
-			else if (d.is(node_question::nonzero))
-				res = decided(false);
-			else if (width == 1 || d.atom) {
-				// The one atom of a single-atom type is `1`, and `r + 1` is
-				// `r′`.
-				const tref q = width == 1 ? _1<node>(type) : d.atom;
-				if (l0) l = q;
-				else if (r0) r = q;
-				else r = thandle<node>::convert_to_tau_node_or_term(
-					thandle<node>(tbdd<node>::bdd_xor(bdd_of<node>(r),
-						tbdd<node>::add(tau::trim(q)))), type);
-				return tau::get(tau::wff, tau::get(tau::bf_eq, l, r));
-			}
+		node_answer d;
+		if (l0 || r0) {
+			tref& s = l0 ? r : l;
+			d = node_test<node>(s, node_question::zero
+				| node_question::meet_nonzero, cw);
+			if (d.term != s) s = d.term, res = rebuilt(res, l, r);
+		} else d = node_test<node>(term_of<node>(res, rg),
+			node_question::zero | node_question::nonzero, cw);
+		if (d.is(node_question::zero)) res = decided(true);
+		else if (d.is(node_question::nonzero)) res = decided(false);
+		else if (cw == 1 || d.atom) {
+			// The one atom of a single-atom type is `1`, and `r + 1` is
+			// `r′`.
+			const tref q = cw == 1 ? _1<node>(type) : d.atom;
+			if (l0) l = q;
+			else if (r0) r = q;
+			else r = thandle<node>::convert_to_tau_node_or_term(
+				thandle<node>(tbdd<node>::bdd_xor(bdd_of<node>(r),
+					tbdd<node>::add(tau::trim(q)))), type);
+			return tau::get(tau::wff, tau::get(tau::bf_eq, l, r));
 		}
 		return negated ? build_wff_neg<node>(res) : res;
 	}
-	// The plain regime: the sides simplified, the atom rebuilt through the
-	// construction hooks, which fold a constant-only atom, equal sides and a
-	// side against its complement. Beyond the cancellation and the
-	// disequation conversion the atom is never reshaped.
-	tref l2 = simplify_term<node>(l, rg);
-	tref r2 = simplify_term<node>(r, rg);
-	DBG(assert(tau::get(l2).is(tau::bf) && tau::get(r2).is(tau::bf));)
-	if (cancelled(l2, r2) || l2 != l || r2 != r) res = rebuilt(l2, r2);
 	// The joint `l + r` then DECIDES a (¬)equation and does nothing else.
-	// A side of `0` makes `term_of` the other side, simplified two lines
+	// A side of `0` makes `term_of` the other side, simplified or spelled
 	// above already, its own constant (if any) folded by the hooks.
-	if (const tau& rt = tau::get(res);
-		(eq || neq) && !rt.equals_T() && !rt.equals_F()
-		&& !tau::get(l2).equals_0() && !tau::get(r2).equals_0())
-	{
+	if (!l0 && !r0) {
 		tref f = simplify_term<node>(term_of<node>(res, rg), rg);
 		const tau& z = tau::get(build_bf_eq_0<node>(f));
 		if (z.equals_T()) res = decided(true);
@@ -902,18 +929,17 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 		// A single-atom type converts with `q = 1` and builds no BDD.
 		// Otherwise the sum is a test alone, never spelled: when nothing
 		// fires, the atom stays as the decision left it.
-		const leaf_bounds b = width == 1
+		const leaf_bounds b = cw == 1
 			? leaf_bounds{ false, _1<node>(type) }
 			: nonzero_pass<node>(tbdd<node>::bdd_xor(
-				tbdd<node>::build_bdd(l2), tbdd<node>::build_bdd(r2)),
-				type, width);
+				tbdd<node>::build_bdd(l), tbdd<node>::build_bdd(r)),
+				type, cw);
 		if (b.nonzero) res = decided(false);
 		else if (b.atom) {
-			const bool l0 = tau::get(l2).equals_0();
-			const tref nr = l0 ? r2 : tau::get(r2).equals_0() ? b.atom
-				: build_bf_xor<node>(r2, b.atom);
+			const tref nr = l0 ? r : r0 ? b.atom
+				: build_bf_xor<node>(r, b.atom);
 			return simplify_atom<node>(build_bf_eq<node>(
-				l0 ? b.atom : l2, nr), rg);
+				l0 ? b.atom : l, nr), rg);
 		}
 	}
 	return negated ? build_wff_neg<node>(res) : res;

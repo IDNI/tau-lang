@@ -305,8 +305,10 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * @brief §3 `SIMPLIFY_ATOM(a, order = ∅)`: ONE recipe in both regimes. `a`
  * is a `wff` atom, optionally under one `¬`, which is folded through.
  *
- * The sides go through `simplify_term` and the atom is rebuilt through the
- * construction hooks, which fold a constant-only atom and equal sides. For a
+ * The sides go through `simplify_term` — on a type of modular width at
+ * least 2 (`pack_modular_width`) the ARITHMETIC SPELLING below instead — and
+ * the atom is rebuilt through the construction hooks, which fold a
+ * constant-only atom and equal sides. For a
  * (¬)equation the joint ring sum `l + r` (`term_of`) then DECIDES the atom
  * and does nothing else: `0` decides `=` as `T`, a nonzero constant as `F`,
  * dually for `≠`. It is what sees two sides no hook can compare, two `BDD_ID`
@@ -328,21 +330,25 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * fires the atom comes back as the decision left it. With @p convert false
  * the decision runs and the conversion does not.
  *
- * CANCELLATION comes before the decision, on a (¬)equation of a type with
- * modular arithmetic (`pack_modular_width`) while no widening is active
- * (`pack_widening_active`): the summands of the sides, read through `⊞` and
- * `⊟`, drop in pairs of opposite contribution to `l ⊟ r`, by the group law
- * of `⊞` — `s ⊞ t = s ⊞ u` gives `t = u`, `s = s ⊞ t`
- * gives `t = 0`, `(s ⊟ t) ⊞ t = s` gives `T`. What is left is rebuilt, the
- * added summands first, a side left empty on the right. Summands compare by
- * content; in the backed regime a BDD-backed side, one summand, meets a
- * plain summand, which sits in an arithmetic leaf, in its BDD-backed form.
- * An order atom never cancels: `<` is not preserved by `⊞` modulo `2ⁿ`.
+ * THE ARITHMETIC SPELLING, before the decision. A (¬)equation in the plain
+ * regime is spelled by `normalize_arith_equation`: a lone variable pinned
+ * left, else the form `AF(l) − AF(r)` signed, decided by its valuation or
+ * split into two sides — `i ⊞ 1 = o` becomes `o = i ⊞ 1`, `x ⊟ y = 3`
+ * becomes `x = y ⊞ 3`, `2·x = 1` is `F`. In the backed regime it keeps its
+ * shape: each arithmetic leaf is spelled by `normalize_arith` and the BDD
+ * rebuilt over the spelled leaves; nothing crosses `=`. An order atom, plain
+ * in both regimes, has each side spelled by `normalize_arith`, and `l < r`
+ * then meets CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
+ * and BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `t < 2ⁿ − 1` is
+ * `¬(t = 2ⁿ − 1)`, so `0 < t` is `¬(t = 0)`; in the backed regime such an
+ * equation gets the sides `prepare_terms` gives. Width 1 has no arithmetic
+ * spelling.
  *
- * Beyond the cancellation and the conversion the atom is NEVER reshaped,
- * neither writes an equation in zero form, and `norm_equation`
- * stays the one rewrite of an equation's shape. An order atom is simplified
- * side-wise alone. NOT IDEMPOTENT, like `simplify_term`.
+ * Beyond the arithmetic spelling and the conversion the atom is NEVER
+ * reshaped, neither writes an equation in zero form, and `norm_equation`
+ * stays the one rewrite of an equation into zero form. Outside the
+ * arithmetic spelling an order atom is simplified side-wise alone. NOT
+ * IDEMPOTENT, like `simplify_term`.
  */
 template <NodeType node>
 tref simplify_atom(tref a, regime rg = regime::plain, bool convert = true);

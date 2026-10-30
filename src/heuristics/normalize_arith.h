@@ -19,6 +19,8 @@
 #ifndef __IDNI__TAU__NORMALIZE_ARITH_H__
 #define __IDNI__TAU__NORMALIZE_ARITH_H__
 
+#include <optional>
+
 #include "tau_tree.h"
 #include "heuristics/modular_word.h"
 
@@ -60,6 +62,43 @@ template <NodeType node, typename SimplifyBoolean,
 	typename Memo = normalize_arith_no_memo>
 tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 	const Memo& memo = {});
+
+/// What `normalize_arith_equation` makes of an equation.
+struct arith_equation {
+	/// The spelled sides; nullptr when the equation is decided.
+	tref lhs = nullptr, rhs = nullptr;
+	/// Whether the equation holds, when its spelling decides it.
+	std::optional<bool> holds;
+};
+
+/**
+ * @brief The spelling of the equation `l = r` of an arithmetic type of width
+ * n at least 2.
+ *
+ * PIN: when one side is a lone variable `v` (a cast of one is not) that is
+ * not free in the other side, `v` goes left and the other side gets the
+ * lone-term spelling; of two lone variables the smaller in content order
+ * goes left. Otherwise the form `p = AF(l) - AF(r)` with constant `c`:
+ * - SIGN: the first monomial of `p` whose coefficient is not `2^(n-1)`
+ *   decides: a coefficient above `2^(n-1)` makes `p` into `-p`;
+ * - VALUATION: a `c` with fewer trailing zero bits than every coefficient
+ *   decides the equation false; a form with no monomial decides by `c`;
+ * - TWO SIDES: a monomial with coefficient `<= 2^(n-1)` goes left with it,
+ *   one above goes right with `2^n - c`, the constant goes right as `-c`,
+ *   each side spelled as a lone term, an empty side `0`.
+ * In `bv[8]`, `i + 1 = o` is `o = i + 1`, `x - y = 3` is `x = y + 3` and
+ * `2 * x = 1` is false.
+ *
+ * Of a type of any other width each side gets `normalize_arith` alone.
+ *
+ * @param l, r `bf` terms of one type in the plain regime.
+ * @param simplify_boolean, memo As for `normalize_arith`; @p memo serves the
+ * lone-term spellings.
+ */
+template <NodeType node, typename SimplifyBoolean,
+	typename Memo = normalize_arith_no_memo>
+arith_equation normalize_arith_equation(tref l, tref r,
+	const SimplifyBoolean& simplify_boolean, const Memo& memo = {});
 
 } // namespace idni::tau_lang
 

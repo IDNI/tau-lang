@@ -750,49 +750,170 @@ TEST_CASE("simplify_atom: the joint decides what no hook can compare") {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
-TEST_CASE("simplify_atom: cancellation drops the summands the sides share") {
-	// s ⊞ t = s ⊞ u gives t = u, under `=` and `≠` alike
-	for (const char* s : { "x:bv[8] + y:bv[8] = x:bv[8] + z:bv[8]",
-		"x:bv[8] + y:bv[8] != x:bv[8] + z:bv[8]" })
-	{
-		const tref a = ap::simplify_atom<node_t>(wff(s));
-		CHECK(is_child<node_t>(a, tau::get(wff(s))[0].get_type()));
-		CHECK(tau::subtree_equals(sides(a).first, bf("y:bv[8]")));
-		CHECK(tau::subtree_equals(sides(a).second, bf("z:bv[8]")));
-	}
-	// c ⊞ t = c and s = s ⊞ t both give t = 0
-	for (const char* s : { "{ 3 }:bv[8] + y:bv[8] = { 3 }:bv[8]",
-		"x:bv[8] = x:bv[8] + y:bv[8]" })
-	{
-		const auto [l, r] = sides(ap::simplify_atom<node_t>(wff(s)));
-		CHECK(tau::subtree_equals(l, bf("y:bv[8]")));
-		CHECK(tau::get(r).equals_0());
-	}
-	// a summand and its negation on one side cancel too
-	CHECK(tau::get(ap::simplify_atom<node_t>(
-		wff("(x:bv[8] - y:bv[8]) + y:bv[8] = x:bv[8]"))).equals_T());
-	// `x` added on the left and subtracted on the right does not cancel
-	const tref keep = wff("x:bv[8] + y:bv[8] = z:bv[8] - x:bv[8]");
-	CHECK(ap::simplify_atom<node_t>(keep) == keep);
+// The arithmetic spelling. Expected atoms are built through the same
+// construction hooks, so equal atoms are one node; where two variables meet,
+// `ordered` puts them in content order.
+namespace {
+
+size_t bvt(size_t n) { return bv_type_id<node_t>(n); }
+tref bvv(const char* name, size_t n = 8) {
+	return tau::build_bf_variable(name, bvt(n));
+}
+tref k(const modular_word& w) {
+	return pack_modular_constant<node_t>(bvt(w.width()), w.to_bits());
+}
+tref k(uint64_t v, size_t n = 8) { return k(modular_word(n, v)); }
+tref add(tref l, tref r) { return build_bf_add<node_t>(l, r); }
+tref sub(tref l, tref r) { return build_bf_sub<node_t>(l, r); }
+tref mul(tref l, tref r) { return build_bf_mul<node_t>(l, r); }
+tref eq(tref l, tref r) { return build_bf_eq<node_t>(l, r); }
+tref lt(tref l, tref r) { return build_bf_lt<node_t>(l, r); }
+tref neg(tref a) { return build_wff_neg<node_t>(a); }
+tref simplified(tref a, ap::regime rg = ap::regime::plain) {
+	return ap::simplify_atom<node_t>(a, rg);
+}
+std::pair<tref, tref> ordered(tref a, tref b) {
+	return tau::subtree_less(b, a) ? std::pair{ b, a } : std::pair{ a, b };
 }
 
-TEST_CASE("simplify_atom: an order atom does not cancel") {
-	const tref lt = wff("x:bv[8] + y:bv[8] < x:bv[8] + z:bv[8]");
-	CHECK(ap::simplify_atom<node_t>(lt) == lt);
+} // namespace
+
+TEST_CASE("simplify_atom: PIN puts a lone variable left") {
+	const tref i = bvv("i"), o = bvv("o");
+	CHECK(simplified(eq(add(i, k(1)), o)) == eq(o, add(i, k(1))));
+	// the other side gets the lone-term spelling
+	CHECK(simplified(eq(o, add(k(1), i))) == eq(o, add(i, k(1))));
+	// a pin keeps its other side whole
+	const auto [a, b] = ordered(bvv("a"), bvv("b"));
+	CHECK(simplified(eq(o, sub(a, b))) == eq(o, sub(a, b)));
+	// of two lone variables the smaller in content order goes left
+	CHECK(simplified(eq(b, a)) == eq(a, b));
+	CHECK(simplified(eq(a, b)) == eq(a, b));
+	CHECK(simplified(neg(eq(b, a))) == neg(eq(a, b)));
 }
 
-TEST_CASE("simplify_atom: backed cancellation reads a summand against a backed side") {
-	// `b1` is a decision variable on the left and sits in the arithmetic
-	// leaf on the right
+TEST_CASE("simplify_atom: no PIN for a cast, or a variable on both sides") {
+	const auto [a, b] = ordered(bvv("a"), bvv("b"));
+	const tref c = build_bf_cast<node_t>(bvv("z", 4), bvt(8));
+	const tref r = simplified(eq(c, sub(a, b)));
+	CHECK(tau::get(r).child_is(tau::bf_eq));
+	CHECK(r != eq(c, sub(a, b)));
+	// `x` occurs on the other side: the form `x − (x ⊞ y)` is `−y`
+	const tref x = bvv("x"), y = bvv("y");
+	CHECK(simplified(eq(x, add(x, y))) == eq(y, k(0)));
+}
+
+TEST_CASE("simplify_atom: SIGN skips a coefficient 2^(n-1)") {
+	const auto [a, b] = ordered(bvv("x"), bvv("y"));
+	// the first coefficient is 128; −1 on `b` decides the sign
+	CHECK(simplified(eq(sub(mul(k(128), a), b), k(0)))
+		== eq(add(mul(k(128), a), b), k(0)));
+	// every coefficient 128: the constants 0 and 128 stand
+	CHECK(simplified(eq(mul(k(128), a), k(128)))
+		== eq(mul(k(128), a), k(128)));
+	CHECK(tau::get(simplified(eq(mul(k(128), a), k(64)))).equals_F());
+}
+
+TEST_CASE("simplify_atom: VALUATION decides an odd constant against even coefficients") {
+	const tref x = bvv("x");
+	CHECK(tau::get(simplified(eq(mul(k(2), x), k(1)))).equals_F());
+	CHECK(tau::get(simplified(neg(eq(mul(k(2), x), k(1))))).equals_T());
+	CHECK(simplified(eq(mul(k(2), x), k(4))) == eq(mul(k(2), x), k(4)));
+}
+
+TEST_CASE("simplify_atom: TWO SIDES") {
+	const auto [a, b] = ordered(bvv("x"), bvv("y"));
+	CHECK(simplified(eq(sub(a, b), k(3))) == eq(a, add(b, k(3))));
+	CHECK(simplified(eq(sub(b, a), k(3))) == eq(a, sub(b, k(3))));
+	const tref s = bvv("s");
+	CHECK(simplified(eq(add(s, b), add(s, a))) == eq(a, b));
+	CHECK(simplified(eq(add(k(3), a), k(3))) == eq(a, k(0)));
+	// a monomial added on one side and subtracted on the other adds up
+	const auto [p, q] = ordered(b, s);
+	CHECK(simplified(eq(add(a, p), sub(q, a)))
+		== eq(add(mul(k(2), a), p), q));
+}
+
+TEST_CASE("simplify_atom: a form with no monomial decides by its constant") {
+	const tref x = bvv("x"), y = bvv("y");
+	CHECK(tau::get(simplified(eq(add(x, k(1)), add(x, k(2))))).equals_F());
+	CHECK(tau::get(simplified(eq(add(sub(x, y), y), x))).equals_T());
+	CHECK(tau::get(simplified(neg(eq(add(sub(x, y), y), x)))).equals_F());
+}
+
+TEST_CASE("simplify_atom: backed — leaves spelled, nothing crosses =") {
+	const tref x = bvv("x"), y = bvv("y"), z = bvv("z");
+	// `y ⊞ y` is an arithmetic leaf under `x`
 	const tref a = ap::prepare_terms<node_t>(
-		wff("b1:bv[8] = b1:bv[8] + b3:bv[8]"));
+		eq(build_bf_and<node_t>(x, add(y, y)), z));
 	REQUIRE(th::is_bdd_backed(sides(a).first));
-	REQUIRE(!th::is_bdd_backed(sides(a).second));
-	const auto [l, r] = sides(ap::simplify_atom<node_t>(a,
-		ap::regime::backed));
+	REQUIRE(!same_function(sides(a).first,
+		build_bf_and<node_t>(x, mul(k(2), y))));
+	const auto [l, r] = sides(simplified(a, ap::regime::backed));
 	CHECK(th::is_bdd_backed(l));
-	CHECK(same_function(l, bf("b3:bv[8]")));
-	CHECK(tau::get(r).equals_0());
+	CHECK(same_function(l, build_bf_and<node_t>(x, mul(k(2), y))));
+	CHECK(r == sides(a).second);
+	// `p` is a decision variable on the left and sits in a leaf on the right
+	const auto [p, q] = ordered(x, y);
+	const tref b = ap::prepare_terms<node_t>(eq(p, add(p, q)));
+	CHECK(simplified(b, ap::regime::backed) == b);
+}
+
+TEST_CASE("simplify_atom: an order atom has its sides spelled") {
+	const tref x = bvv("x");
+	const auto [a, b] = ordered(bvv("y"), bvv("z"));
+	CHECK(simplified(lt(add(x, x), a)) == lt(mul(k(2), x), a));
+	const tref kept = lt(add(a, k(1)), add(b, k(2)));
+	CHECK(simplified(kept) == kept);
+	CHECK(simplified(lt(add(b, a), x)) == lt(add(a, b), x));
+}
+
+TEST_CASE("simplify_atom: CONSTANT RIGHT and BOUNDARY") {
+	const tref x = bvv("x");
+	CHECK(simplified(lt(k(3), x)) == neg(lt(x, k(4))));
+	CHECK(simplified(neg(lt(k(3), x))) == lt(x, k(4)));
+	CHECK(simplified(lt(k(254), x)) == eq(x, k(255)));
+	CHECK(tau::get(simplified(lt(k(255), x))).equals_F());
+	CHECK(tau::get(simplified(lt(x, k(0)))).equals_F());
+	CHECK(simplified(lt(x, k(1))) == eq(x, k(0)));
+	CHECK(simplified(lt(k(0), x)) == neg(eq(x, k(0))));
+	CHECK(simplified(lt(x, k(255))) == neg(eq(x, k(255))));
+	CHECK(simplified(lt(x, k(7))) == lt(x, k(7)));
+}
+
+TEST_CASE("simplify_atom: BOUNDARY in the backed regime backs the sides") {
+	const tref x = bvv("x"), y = bvv("y");
+	const tref t = build_bf_and<node_t>(x, y);
+	const tref r = simplified(lt(t, k(1)), ap::regime::backed);
+	REQUIRE(tau::get(r).child_is(tau::bf_eq));
+	CHECK(th::is_bdd_backed(sides(r).first));
+	CHECK(same_function(sides(r).first, t));
+	CHECK(tau::get(sides(r).second).equals_0());
+	const tref n = simplified(lt(k(0), t), ap::regime::backed);
+	REQUIRE(tau::get(n).child_is(tau::wff_neg));
+	CHECK(th::is_bdd_backed(
+		sides(tau::trim_right_sibling(tau::get(n)[0].first())).first));
+}
+
+TEST_CASE("simplify_atom: widths above 64") {
+	const size_t n = 72;
+	const auto [a, b] = ordered(bvv("x", n), bvv("y", n));
+	CHECK(simplified(eq(sub(a, b), k(3, n))) == eq(a, add(b, k(3, n))));
+	CHECK(tau::get(simplified(eq(mul(k(2, n), a), k(1, n)))).equals_F());
+	const modular_word top = -modular_word(n, 1);
+	CHECK(simplified(lt(a, k(top))) == neg(eq(a, k(top))));
+	CHECK(tau::get(simplified(lt(k(top), a))).equals_F());
+}
+
+TEST_CASE("simplify_atom: width 1 has no arithmetic spelling") {
+	const tref x = bvv("x", 1), y = bvv("y", 1), z = bvv("z", 1);
+	const tref a = eq(add(x, y), z);
+	CHECK(simplified(a) == a);
+}
+
+TEST_CASE("simplify_atom: a type without modular arithmetic has no PIN") {
+	const auto [a, b] = ordered(tbf("x"), tbf("y"));
+	CHECK(simplified(eq(b, a)) == eq(b, a));
 }
 #endif // TAU_PACK_HAS_BA_BV
 

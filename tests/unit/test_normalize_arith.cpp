@@ -277,6 +277,50 @@ TEST_SUITE("normalize_arith: widths above 64") {
 	}
 }
 
+TEST_SUITE("normalize_arith_equation") {
+
+	arith_equation spell(tref l, tref r) {
+		return normalize_arith_equation<node_t>(l, r, keep);
+	}
+
+	TEST_CASE("a lone variable is pinned left, the other side spelled") {
+		const tref o = bvvar("o"), i = bvvar("i");
+		const arith_equation e = spell(add(k(1), add(i, i)), o);
+		CHECK(!e.holds);
+		CHECK(same(e.lhs, o));
+		CHECK(same(e.rhs, add(mul(k(2), i), k(1))));
+		const auto [a, b] = ordered(bvvar("a"), bvvar("b"));
+		const arith_equation v = spell(b, a);
+		CHECK(same(v.lhs, a));
+		CHECK(same(v.rhs, b));
+	}
+
+	TEST_CASE("the form decides, or splits into two sides") {
+		const auto [a, b] = ordered(bvvar("x"), bvvar("y"));
+		CHECK(spell(mul(k(2), a), k(1)).holds == false);
+		CHECK(spell(add(a, b), add(b, a)).holds == true);
+		CHECK(spell(add(a, k(1)), a).holds == false);
+		const arith_equation e = spell(sub(b, a), k(3));
+		CHECK(!e.holds);
+		CHECK(same(e.lhs, a));
+		CHECK(same(e.rhs, sub(b, k(3))));
+		const arith_equation z = spell(add(a, a), a);
+		CHECK(same(z.lhs, a));
+		CHECK(same(z.rhs, k(0)));
+	}
+
+	TEST_CASE("a type of width 1 or none gets normalize_arith per side") {
+		const tref x = bvvar("x", 1), y = bvvar("y", 1);
+		std::vector<tref> seen;
+		const arith_equation e = normalize_arith_equation<node_t>(
+			add(x, y), x, recorder{ &seen });
+		CHECK(!e.holds);
+		CHECK(same(e.lhs, add(x, y)));
+		CHECK(same(e.rhs, x));
+		CHECK(seen.size() == 2);
+	}
+}
+
 TEST_SUITE("normalize_arith: memo") {
 
 	TEST_CASE("the memo is asked for the whole term and its answer kept") {

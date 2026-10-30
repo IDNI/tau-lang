@@ -138,11 +138,21 @@ struct pass {
 		return it->second;
 	}
 
-	tref run(tref t) {
+	void read_tree(tref t) {
 		auto visit = [this](tref n) { return enter(n); };
 		auto up = [this](tref n) { finish(n); };
 		pre_order<node>(t).visit_unique(visit, all, up);
+	}
+
+	tref run(tref t) {
+		read_tree(t);
 		return out(t);
+	}
+
+	/// AF(@p t) of @p type, its atoms spelled.
+	const form& form_of(tref t, size_t type) {
+		read_tree(t);
+		return child_form(t, type);
 	}
 
 	/// The operators whose node is read into its `bf` parent's form.
@@ -171,6 +181,8 @@ struct pass {
 				tau::trim_right_sibling(n)));
 			return false;
 		}
+		// A node a tree read earlier in this pass already holds.
+		if (forms.contains(n) || booleans.contains(n)) return false;
 		const tau& op = x[0];
 		if (op.is(tau::variable) || op.is_ba_constant()
 			|| op.is(tau::bf_t) || op.is(tau::bf_f))
@@ -373,6 +385,51 @@ tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 		return normalize_arith_detail::pass<node, SimplifyBoolean>(
 			simplify_boolean).run(t);
 	});
+}
+
+template <NodeType node, typename SimplifyBoolean, typename Memo>
+arith_equation normalize_arith_equation(tref l, tref r,
+	const SimplifyBoolean& simplify_boolean, const Memo& memo)
+{
+	using tau = tree<node>;
+	using namespace normalize_arith_detail;
+	l = tau::trim_right_sibling(l), r = tau::trim_right_sibling(r);
+	auto lone = [&](tref t) {
+		return normalize_arith<node>(t, simplify_boolean, memo); };
+	size_t type = tau::get(l).get_ba_type();
+	if (type == 0) type = tau::get(r).get_ba_type();
+	const size_t width = type ? pack_modular_width<node>(type) : 0;
+	if (width < 2) return { lone(l), lone(r), std::nullopt };
+	auto pinned = [](tref v, tref other) {
+		return tau::get(v).child_is(tau::variable)
+			&& !std::ranges::binary_search(get_free_vars<node>(other),
+				tau::trim(v), subtree_less<node>{});
+	};
+	const bool pl = pinned(l, r), pr = pinned(r, l);
+	if (pl && pr) return subtree_less<node>{}(r, l)
+		? arith_equation{ r, l, std::nullopt }
+		: arith_equation{ l, r, std::nullopt };
+	if (pl) return { l, lone(r), std::nullopt };
+	if (pr) return { r, lone(l), std::nullopt };
+	pass<node, SimplifyBoolean> p(simplify_boolean);
+	const form& fl = p.form_of(l, type);
+	form d = sum<node>(fl, p.form_of(r, type), true);
+	if (d.terms.empty())
+		return { nullptr, nullptr, d.constant.is_zero() };
+	const modular_word one(width, 1);
+	if (const auto s = std::ranges::find_if(d.terms,
+		[](const summand& m) { return !m.c.is_half(); });
+		s != d.terms.end() && !s->c.le_half()) d = scaled(d, -one);
+	size_t v = width;
+	for (const summand& s : d.terms) v = std::min(v, s.c.valuation());
+	if (d.constant.valuation() < v) return { nullptr, nullptr, false };
+	form left{ modular_word(width) }, right{ -d.constant };
+	for (summand& s : d.terms) {
+		if (s.c.le_half()) left.terms.push_back(std::move(s));
+		else right.terms.push_back({ std::move(s.m), -s.c });
+	}
+	return { p.spell_form(left, type), p.spell_form(right, type),
+		std::nullopt };
 }
 
 } // namespace idni::tau_lang
