@@ -8,9 +8,11 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BA_PACK_TRAITS_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BA_PACK_TRAITS_H__
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -658,7 +660,8 @@ tref pack_value_constant(size_t ba_type, size_t value) {
  * 0 .. 2^n - 1 under unsigned modular semantics, from the BA that owns it.
  *
  * 0 when no BA owns the type, its owner does not declare the capability, or
- * the owner answers that the type is not read that way right now.
+ * the owner answers that the type is not read that way. The answer does not
+ * depend on widening (see ba_has_modular_bits).
  */
 template <typename Node>
 size_t pack_modular_width(size_t ba_type) {
@@ -716,17 +719,53 @@ std::optional<bool> pack_decide_ground(size_t ba_type, tref form) {
 }
 
 /**
- * @brief The integer the constant @p c of @p ba_type holds, when the type is
- * read with modular semantics (see pack_modular_width); nullopt otherwise.
+ * @brief The value of the constant @p c of @p ba_type as its n binary digits,
+ * most significant first, when the type is read with modular semantics (see
+ * pack_modular_width); nullopt otherwise.
  */
 template <typename Node>
-std::optional<uint64_t> pack_modular_value(size_t ba_type, tref c) {
+std::optional<std::string> pack_modular_bits(size_t ba_type, tref c) {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<uint64_t> {
+		-> std::optional<std::string> {
 			if constexpr (ba_has_modular_bits<Node, BA>)
-				return ba_descriptor<BA, Node>::modular_value(ba_type, c);
+				return ba_descriptor<BA, Node>::modular_bits(ba_type, c);
 			return std::nullopt;
 		});
+}
+
+/**
+ * @brief The constant of @p ba_type whose n binary digits, most significant
+ * first, are @p bits; nullptr when the type is not read with modular
+ * semantics or @p bits are not n binary digits.
+ */
+template <typename Node>
+tref pack_modular_constant(size_t ba_type, std::string_view bits) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_modular_bits<Node, BA>)
+				return ba_descriptor<BA, Node>::modular_constant(
+					ba_type, bits);
+			return std::nullopt;
+		}).value_or(nullptr);
+}
+
+/**
+ * @brief Writes the binary digits @p bits, most significant first, into
+ * @p words as 64-bit words, the least significant word first; words past the
+ * digits are zero.
+ * @pre @p words holds at least `(bits.size() + 63) / 64` words.
+ */
+inline void bits_to_words(std::string_view bits, std::span<uint64_t> words) {
+	std::fill(words.begin(), words.end(), uint64_t{0});
+	const size_t n = bits.size();
+	if (n <= 64) {
+		uint64_t w = 0;
+		for (char ch : bits) w = w << 1 | (ch == '1');
+		if (n) words[0] = w;
+		return;
+	}
+	for (size_t i = 0; i < n; ++i)
+		if (bits[n - 1 - i] == '1') words[i / 64] |= uint64_t{1} << (i % 64);
 }
 
 /**

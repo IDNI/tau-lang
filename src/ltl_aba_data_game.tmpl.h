@@ -320,9 +320,9 @@ struct formula_regions {
 // comparison is tabulated over the values of its streams.
 //
 // A stream of a type whose values are the integers below 2^n under
-// modular semantics (pack_modular_width) takes its n bits as its code, and
-// a comparison over such streams becomes a circuit on the bits
-// (code_regions::blast): the code is the value.
+// modular semantics (pack_modular_width), with no widening active, takes its
+// n bits as its code, and a comparison over such streams becomes a circuit
+// on the bits (code_regions::blast): the code is the value.
 //
 // A stream of a dense linear order without endpoints (pack_type_is_dense_
 // order) read through order comparisons takes no bits of its own. What the
@@ -714,6 +714,9 @@ static std::optional<code_window> make_code_window(
 	// elements, a modular type or a dense order; the types some complement
 	// relates take orbit codes.
 	std::set<size_t> orbit_types, value_types, modular_types, order_types;
+	// The circuits compute at the type's width, which raw atoms under
+	// widening do not.
+	const bool widening = pack_widening_active<node>();
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
@@ -729,7 +732,7 @@ static std::optional<code_window> make_code_window(
 					const size_t n = pack_modular_width<node>(s.tid);
 					if (pack_type_is_dense_order<node>(s.tid))
 						order_types.insert(s.tid);
-					else if (n && n <= max_blasted_width)
+					else if (n && n <= max_blasted_width && !widening)
 						modular_types.insert(s.tid);
 					else value_types.insert(s.tid);
 				}
@@ -1131,12 +1134,13 @@ struct code_regions {
 		const auto& op = tau::get(b.first());
 		const auto nt = op.value.nt;
 		if (op.is_ba_constant() || nt == tau::bf_t || nt == tau::bf_f) {
-			auto c = pack_modular_value<node>(tid, term);
-			if (!c) return std::nullopt;
+			auto digits = pack_modular_bits<node>(tid, term);
+			if (!digits || digits->size() > 64) return std::nullopt;
+			uint64_t c;
+			bits_to_words(*digits, { &c, 1 });
 			bits out(n);
 			for (size_t i = 0; i < n; ++i)
-				out[i] = i < 64 && (*c >> i & 1) ? data_bdd::T
-					: data_bdd::F;
+				out[i] = c >> i & 1 ? data_bdd::T : data_bdd::F;
 			return out;
 		}
 		if (nt == tau::bf_parenthesis && op.children_size() == 1)
@@ -2087,10 +2091,13 @@ protected:
 				size_t c;
 				if (ws.order) continue;
 				if (ws.modular) {
-					auto v = pack_modular_value<node>(tid, x);
-					if (!v) return r.with_value(std::nullopt);
+					auto digits = pack_modular_bits<node>(tid, x);
+					if (!digits || digits->size() > 64)
+						return r.with_value(std::nullopt);
+					uint64_t v;
+					bits_to_words(*digits, { &v, 1 });
 					for (size_t b = 0; b < ws.width; ++b)
-						bits[w.var(s, k, b)] = (int)(*v >> b & 1);
+						bits[w.var(s, k, b)] = (int)(v >> b & 1);
 					continue;
 				}
 				if (!ws.values.empty()) {

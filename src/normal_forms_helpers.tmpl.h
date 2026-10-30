@@ -195,10 +195,12 @@ std::optional<std::pair<tref, uint64_t>> modular_variable_pin(
 		if (n == 0 || n >= 64) return std::nullopt;
 		if (kc.is_ba_constant() && kc.get_ba_type() != tid)
 			return std::nullopt;
-		auto v = pack_modular_value<node>(tid, k);
-		if (!v) return std::nullopt;
+		auto bits = pack_modular_bits<node>(tid, k);
+		if (!bits) return std::nullopt;
+		uint64_t v;
+		bits_to_words(*bits, { &v, 1 });
 		const uint64_t mask = (uint64_t{1} << n) - 1;
-		return std::make_pair(s, (negated ? ~*v : *v) & mask);
+		return std::make_pair(s, (negated ? ~v : v) & mask);
 	};
 	if (auto p = pin(l, r)) return p;
 	return pin(r, l);

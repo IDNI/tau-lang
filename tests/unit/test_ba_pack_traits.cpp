@@ -137,21 +137,61 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK(pack_zero_constant<node_t>(sbf_id) == nullptr);
 #endif
 	}
-	TEST_CASE("pack_modular_width / pack_modular_value") {
+	TEST_CASE("pack_modular_width / pack_modular_bits / pack_modular_constant") {
 		CHECK(pack_modular_width<node_t>(tid(untyped_type<node_t>())) == 0);
 		CHECK(pack_modular_width<node_t>(size_t{0}) == 0);
+		CHECK_FALSE(pack_modular_bits<node_t>(size_t{0},
+			tree<node_t>::_T()).has_value());
+		CHECK(pack_modular_constant<node_t>(size_t{0}, "1") == nullptr);
 #ifdef TAU_PACK_HAS_BA_BV
 		const size_t bv8 = ba_descriptor<bv, node_t>::type_id_for(8);
 		CHECK(pack_modular_width<node_t>(bv8) == 8);
-		CHECK(pack_modular_value<node_t>(bv8, pack_value_constant<node_t>(bv8, 200))
-			== std::optional<uint64_t>{ 200 });
-		CHECK(pack_modular_value<node_t>(bv8, build_bf_t_type<node_t>(bv8))
-			== std::optional<uint64_t>{ 255 });
+		using bits_t = std::optional<std::string>;
+		CHECK(pack_modular_bits<node_t>(bv8, pack_value_constant<node_t>(bv8, 200))
+			== bits_t{ "11001000" });
+		CHECK(pack_modular_bits<node_t>(bv8, build_bf_t_type<node_t>(bv8))
+			== bits_t{ "11111111" });
+		CHECK(pack_modular_bits<node_t>(bv8, build_bf_f_type<node_t>(bv8))
+			== bits_t{ "00000000" });
+		CHECK(pack_modular_constant<node_t>(bv8, "11001000")
+			== pack_value_constant<node_t>(bv8, 200));
+		CHECK(pack_modular_constant<node_t>(bv8, "1100100") == nullptr);
+		CHECK(pack_modular_constant<node_t>(bv8, "1100100x") == nullptr);
+		// the width is the type's own whether or not widening is on
+		const bool widening = bv_widening;
+		bv_widening = true;
+		const bool active = pack_widening_active<node_t>();
+		const size_t wide = pack_modular_width<node_t>(bv8);
+		bv_widening = widening;
+		CHECK(active);
+		CHECK(wide == 8);
 #endif
 #ifdef TAU_PACK_HAS_BA_SBF
 		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
 		CHECK(pack_modular_width<node_t>(sbf_id) == 0);
+		CHECK_FALSE(pack_modular_bits<node_t>(sbf_id,
+			build_bf_t_type<node_t>(sbf_id)).has_value());
+		CHECK(pack_modular_constant<node_t>(sbf_id, "1") == nullptr);
 #endif
+	}
+	TEST_CASE("bits_to_words") {
+		uint64_t one = 7;
+		bits_to_words("", { &one, 1 });
+		CHECK(one == 0);
+		bits_to_words("1", { &one, 1 });
+		CHECK(one == 1);
+		bits_to_words("11001000", { &one, 1 });
+		CHECK(one == 200);
+		bits_to_words(std::string(64, '1'), { &one, 1 });
+		CHECK(one == ~uint64_t{0});
+		// 2^64 + 5 over 65 digits, and the word past them cleared
+		std::vector<uint64_t> words{ 9, 9, 9 };
+		bits_to_words("1" + std::string(61, '0') + "101", words);
+		CHECK(words == std::vector<uint64_t>{ 5, 1, 0 });
+		// 128 digits: the high word all ones, the low word 2^63
+		words.assign(2, 0);
+		bits_to_words(std::string(65, '1') + std::string(63, '0'), words);
+		CHECK(words == std::vector<uint64_t>{ uint64_t{1} << 63, ~uint64_t{0} });
 	}
 	TEST_CASE("pack_type_is_finite / pack_finite_width / pack_finite_bits") {
 		CHECK_FALSE(pack_type_is_finite<node_t>(size_t{0}));

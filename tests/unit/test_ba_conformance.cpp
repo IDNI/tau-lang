@@ -196,6 +196,8 @@ void check_classification() {
 	const bool literal_fold =
 		pack_literal_incomplete<node_t>(desc::type_tree(), "").has_value();
 	CHECK(literal_fold == ba_has_literal_incomplete<node_t, BA>);
+	const bool modular_fold = pack_modular_width<node_t>(ba_type) > 0;
+	CHECK(modular_fold == ba_has_modular_bits<node_t, BA>);
 }
 
 // Atomlessness is the claim that between any two distinct elements a third
@@ -263,6 +265,45 @@ void check_finite_bits() {
 		using bits_t = std::optional<std::vector<bool>>;
 		CHECK(bits(one.value()) == bits_t{ std::vector<bool>(n, true) });
 		CHECK(bits(zero.value()) == bits_t{ std::vector<bool>(n, false) });
+	}
+}
+
+// A modular algebra reads back the digits of every constant it builds, at
+// each width it has; an unparameterized one has its own width only.
+template <typename BA>
+void check_modular_bits() {
+	using desc = ba_descriptor<BA, node_t>;
+	if constexpr (ba_has_modular_bits<node_t, BA>) {
+		std::vector<size_t> types{ ba_types<node_t>::id(desc::type_tree()) };
+		if constexpr (ba_has_type_tree_for<node_t, BA>) {
+			constexpr unsigned short widths[] = { 1, 8, 64, 65, 128 };
+			for (unsigned short w : widths) {
+				const size_t t = ba_types<node_t>::id(desc::type_tree_for(w));
+				CHECK(desc::modular_width(t) == w);
+				types.push_back(t);
+			}
+		}
+		for (size_t t : types) {
+			const size_t n = desc::modular_width(t);
+			INFO("width ", n);
+			REQUIRE(n > 0);
+			std::string alternating(n, '0');
+			for (size_t i = 0; i < n; i += 2) alternating[i] = '1';
+			std::string ends(n, '0');
+			ends.front() = ends.back() = '1';
+			for (const std::string& bits : { std::string(n, '0'),
+				std::string(n, '1'), alternating, ends })
+			{
+				tref c = pack_modular_constant<node_t>(t, bits);
+				REQUIRE(c != nullptr);
+				CHECK(desc::modular_bits(t, c)
+					== std::optional<std::string>{ bits });
+				CHECK(pack_modular_bits<node_t>(t, c)
+					== std::optional<std::string>{ bits });
+			}
+			CHECK(desc::modular_constant(t, std::string(n + 1, '0'))
+				== nullptr);
+		}
 	}
 }
 
@@ -422,6 +463,7 @@ void check_ba() {
 		check_classification<BA>();
 		check_constant_builders<BA>();
 		check_finite_bits<BA>();
+		check_modular_bits<BA>();
 		check_domain_elements<BA>();
 		check_rendering<BA>();
 		check_options<BA>();

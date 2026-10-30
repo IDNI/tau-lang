@@ -19,6 +19,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -246,14 +247,21 @@ concept ba_has_value_constant = ba_has_descriptor_v<Node, BA>
 /// The type's values are the integers 0 .. 2^n - 1 (n = modular_width, 0 for
 /// a type that is not), read with unsigned modular semantics: the Boolean
 /// operators bitwise, + - * modulo 2^n, / % unsigned, shifts logical, the
-/// comparisons unsigned. modular_value reads the integer a constant holds.
+/// comparisons unsigned. The operators compute at the type's width once an
+/// atom is elaborated by widening; a caller reading raw unelaborated atoms
+/// asks pack_widening_active itself.
+/// modular_bits reads the value of a constant as n binary digits, most
+/// significant first (nullopt when it holds none); modular_constant builds
+/// the constant of such digits (nullptr when they are not n binary digits).
 template <typename Node, typename BA>
 concept ba_has_modular_bits = ba_has_descriptor_v<Node, BA>
-	&& requires(size_t t, tref c) {
+	&& requires(size_t t, tref c, std::string_view bits) {
 		{ ba_descriptor<BA, Node>::modular_width(t) }
 			-> std::convertible_to<size_t>;
-		{ ba_descriptor<BA, Node>::modular_value(t, c) }
-			-> std::convertible_to<std::optional<uint64_t>>; };
+		{ ba_descriptor<BA, Node>::modular_bits(t, c) }
+			-> std::convertible_to<std::optional<std::string>>;
+		{ ba_descriptor<BA, Node>::modular_constant(t, bits) }
+			-> std::convertible_to<tref>; };
 
 /// decide_closed decides a closed formula over the type whatever its
 /// quantifier prefix, with no quantifier eliminated first: true when it

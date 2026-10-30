@@ -150,6 +150,8 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_bool_carrier_type<N, bv> && !ba_has_bool_carrier_type<N, sbf_ba>);
 		static_assert(ba_has_finite_bits<N, bv>);
 		static_assert(!ba_has_finite_bits<N, sbf_ba> && !ba_has_finite_bits<N, qlt>);
+		static_assert(ba_has_modular_bits<N, bv>);
+		static_assert(!ba_has_modular_bits<N, sbf_ba> && !ba_has_modular_bits<N, qlt>);
 		static_assert(ba_has_term_is_domain_element<N, qlt>);
 		static_assert(!ba_has_term_is_domain_element<N, sbf_ba>
 			&& !ba_has_term_is_domain_element<N, bv>);

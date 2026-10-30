@@ -305,9 +305,10 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * is `0`, the test "zero" on the other side, whose rebuild the atom CARRIES.
  *
  * CANCELLATION comes before the decision, on a (¬)equation of a type with
- * modular arithmetic (`pack_modular_width`): the summands of the sides, read
- * through `⊞` and `⊟`, drop in pairs of opposite contribution to `l ⊟ r`,
- * by the group law of `⊞` — `s ⊞ t = s ⊞ u` gives `t = u`, `s = s ⊞ t`
+ * modular arithmetic (`pack_modular_width`) while no widening is active
+ * (`pack_widening_active`): the summands of the sides, read through `⊞` and
+ * `⊟`, drop in pairs of opposite contribution to `l ⊟ r`, by the group law
+ * of `⊞` — `s ⊞ t = s ⊞ u` gives `t = u`, `s = s ⊞ t`
  * gives `t = 0`, `(s ⊟ t) ⊞ t = s` gives `T`. What is left is rebuilt, the
  * added summands first, a side left empty on the right. Summands compare by
  * content; in the backed regime a BDD-backed side, one summand, meets a

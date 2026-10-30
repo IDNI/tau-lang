@@ -478,7 +478,8 @@ std::optional<std::pair<tref, tref>> cancel_summands(tref l, tref r,
 	size_t type, regime rg)
 {
 	if (!is_sum<node>(l) && !is_sum<node>(r)) return std::nullopt;
-	if (pack_modular_width<node>(type) == 0) return std::nullopt;
+	if (pack_modular_width<node>(type) == 0 || pack_widening_active<node>())
+		return std::nullopt;
 	std::vector<summand> ls = summands_of<node>(l);
 	const size_t left = ls.size();
 	std::vector<summand> all = std::move(ls);
