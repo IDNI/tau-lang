@@ -122,6 +122,7 @@ set(TESTS
 	union_find
 	union_find_with_sets
 	bitblasting_predicates
+	modular_word
 	var_dict
 	variant_ba
 )

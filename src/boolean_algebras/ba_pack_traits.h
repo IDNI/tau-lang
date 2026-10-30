@@ -8,11 +8,9 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BA_PACK_TRAITS_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BA_PACK_TRAITS_H__
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -747,25 +745,6 @@ tref pack_modular_constant(size_t ba_type, std::string_view bits) {
 					ba_type, bits);
 			return std::nullopt;
 		}).value_or(nullptr);
-}
-
-/**
- * @brief Writes the binary digits @p bits, most significant first, into
- * @p words as 64-bit words, the least significant word first; words past the
- * digits are zero.
- * @pre @p words holds at least `(bits.size() + 63) / 64` words.
- */
-inline void bits_to_words(std::string_view bits, std::span<uint64_t> words) {
-	std::fill(words.begin(), words.end(), uint64_t{0});
-	const size_t n = bits.size();
-	if (n <= 64) {
-		uint64_t w = 0;
-		for (char ch : bits) w = w << 1 | (ch == '1');
-		if (n) words[0] = w;
-		return;
-	}
-	for (size_t i = 0; i < n; ++i)
-		if (bits[n - 1 - i] == '1') words[i / 64] |= uint64_t{1} << (i % 64);
 }
 
 /**

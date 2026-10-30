@@ -30,6 +30,7 @@
 #include "boolean_algebras/nso_ba.h"
 #include "logging.h"
 #include "ltl_aba_limits.h"
+#include "heuristics/modular_word.h"
 #include "utility/hashing.h"
 #include <algorithm>
 #include <array>

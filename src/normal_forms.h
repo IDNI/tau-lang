@@ -492,6 +492,7 @@ result<tref> pnf(tref n);
 #include "antiprenexing/block_squeeze.h"
 #include "antiprenexing/boole_atom_analysis.h"
 #include "heuristics/ex_subs_based_elimination.h"
+#include "heuristics/modular_word.h"
 #include "heuristics/syntactic_path_simplification.h"
 #include "heuristics/trivial_skolem.h"
 #include "normal_forms.tmpl.h"

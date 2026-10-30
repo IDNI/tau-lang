@@ -174,25 +174,6 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK(pack_modular_constant<node_t>(sbf_id, "1") == nullptr);
 #endif
 	}
-	TEST_CASE("bits_to_words") {
-		uint64_t one = 7;
-		bits_to_words("", { &one, 1 });
-		CHECK(one == 0);
-		bits_to_words("1", { &one, 1 });
-		CHECK(one == 1);
-		bits_to_words("11001000", { &one, 1 });
-		CHECK(one == 200);
-		bits_to_words(std::string(64, '1'), { &one, 1 });
-		CHECK(one == ~uint64_t{0});
-		// 2^64 + 5 over 65 digits, and the word past them cleared
-		std::vector<uint64_t> words{ 9, 9, 9 };
-		bits_to_words("1" + std::string(61, '0') + "101", words);
-		CHECK(words == std::vector<uint64_t>{ 5, 1, 0 });
-		// 128 digits: the high word all ones, the low word 2^63
-		words.assign(2, 0);
-		bits_to_words(std::string(65, '1') + std::string(63, '0'), words);
-		CHECK(words == std::vector<uint64_t>{ uint64_t{1} << 63, ~uint64_t{0} });
-	}
 	TEST_CASE("pack_type_is_finite") {
 		CHECK_FALSE(pack_type_is_finite<node_t>(size_t{0}));
 #ifdef TAU_PACK_HAS_BA_BV
