@@ -956,7 +956,8 @@ interval from the meet to the JOIN of its leaves, so a nonzero meet keeps
 it off `0` under every assignment. In `bv[8]`, `x·3 ∪ x′·5 = 0` is `F`, the
 meet being `1`. The test reads the term the node test hands back, in one
 pass over its nodes, each once, and stops at the first leaf that is not a
-constant or once the meet is `0`.
+constant, or once every question it carries is settled: the meet `0` when
+NONZERO is asked alone.
 
 **Disequation conversion.** A negated equation `¬(l = r)` — `l ≠ r` in
 phase 1 — of a finite type (§7, the type table) that the decision leaves standing
@@ -967,8 +968,9 @@ owning algebra answers. `h` then ranges over `{0, q}`, so `h ≠ 0` is
 `h = q`. The sides stand: a side `0` becomes `q`, otherwise `r` becomes
 `r + q`, one BDD operation; in `bv[8]`, `¬(x·4 = 0)` becomes `x·4 = 4`. In a
 type with a single atom (`bv[1]`) every term ranges over `{0, 1}`, so there
-`¬(l = r)` becomes `l = r′` whatever its leaves, with no pass. Otherwise the
-join rides the decision's NONZERO pass, which then also stops once the join
+`q = 1` whatever the leaves, with no pass: `¬(0 = r)` becomes `1 = r` and
+`¬(l = r)` becomes `l = r′`. Otherwise the join rides the decision's
+NONZERO pass, which then stops only once the meet is `0` and the join
 holds two atoms. An atomless type has no atom, so its disequations stay. An
 equation is never turned into a disequation.
 
@@ -1889,7 +1891,7 @@ COF(f, x, ctx) → (f₀, f₁, p, usable, pin):       // the cof_memo recipe �
     return ctx.cof_memo[(f, x)]
 
 FOLD_DECIDED(C, X, ctx) → conjunct list | F:
-    // f = 0 forces f₀f₁ = 0 on EVERY variable, so p a nonzero constant proves
+    // f = 0 forces f₀f₁ = 0 on EVERY variable, so p NONZERO (§3) proves
     // the atom F outright — a fold SIMPLIFY_ATOM cannot see (it decides an
     // atom whose ring sum is a constant; here the PRODUCT of two cofactors
     // is). One memoized probe per (¬)equation; a negative
@@ -1899,7 +1901,7 @@ FOLD_DECIDED(C, X, ctx) → conjunct list | F:
         f ← TERM_OF(c)
         x̂ ← the highest-prio variable of FV(f) ∩ X ; if none: continue
         (f₀, f₁, p, usable, _) ← COF(f, x̂, ctx)
-        if usable and p is a nonzero constant:   // a node test (§3)
+        if usable and p is NONZERO:              // a node test (§3)
             if c is positive: return F           // the atom is F; the case dies
             if c is a conjunct: drop c from C    // ¬F = T rides out
             else: t ← t[c ↦ T] through the joins // inside a tree T folds up;
@@ -2232,9 +2234,14 @@ atomless method's licence alone (inv. 1).
 ```
 SQUEEZE(clause, X) → (f, comps, negatives, clause):
  1. clause ← NORM_EQUATION applied to every (¬)equation outside a LINEAR
-    conjunct, the literals of a negative tree included, the result re-read
-    into conjuncts
+    conjunct, the literals of a negative tree included, each result
+    through SIMPLIFY_ATOM (inv. 6), the clause re-read into conjuncts
     //   zero form for the squeeze; "positives"/"negatives" mean f = 0 / ¬(f = 0).
+    //   One exception: a negative the disequation conversion (§3) turns
+    //   into an equation leaves as the positive h = q, its sides standing.
+    //   Every step below reads a positive through TERM_OF, so its f is
+    //   h + q all the same. A literal of a negative tree is NOT converted
+    //   here: a converted leaf would leave the ∨-node no tree (§1).
     //   A swallowed binder unit is not an atom, and a LINEAR conjunct
     //   (finite method, §1) is no BA polynomial in X — both ride along
     //   untouched, neither a positive nor a negative

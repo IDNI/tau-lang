@@ -51,8 +51,10 @@ tref zero_form(tref c) {
 	subtree_map<node, tref> zero;
 	auto collect = [&zero](tref m) {
 		if (!is_negated_equation<node>(m)) return true;
+		// Not converted: an equation among the leaves would leave the
+		// ∨-node no negative tree (§1).
 		const tref z = simplify_atom<node>(norm_equation<node>(m,
-			regime::backed), regime::backed);
+			regime::backed), regime::backed, false);
 		if (!tree<node>::subtree_equals(z, m))
 			zero.emplace(tree<node>::trim_right_sibling(m), z);
 		return false;

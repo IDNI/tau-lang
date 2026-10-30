@@ -557,10 +557,13 @@ TEST_CASE("F9: one query per part, then the joint closing") {
 		CHECK(binder_count(got) == 2);
 		check_against_source(got, f);
 	}
-	SUBCASE("parts sharing a free variable meet in the joint closing") {
-		// The `x` part needs `a` mixed; the `y` part needs `y = 1` with
-		// `y ≤ a`, so `a = 1`. Each is open on its own, and together
-		// they are unsatisfiable.
+	SUBCASE("a part of converted disequations leaves its pin to pos") {
+		// The `x` part needs `a` mixed. The `y` part's disequations join
+		// to the atoms `1` and `2`, so they become `y·1 = 1` and
+		// `y·2 = 2`: the part holds positives alone and `pos`, `a′ = 0`,
+		// stands for it. One part stays open, so no joint closing is
+		// asked, and the pin `a = 1` that makes the whole `F` is left to
+		// an enclosing SIMPLIFY.
 		const size_t before = ap::taint_count<node_t>();
 		fixture fx = make("ex x (!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
 			"&& !(x:bv[2] & a:bv[2]' = { 0 }:bv[2])).");
@@ -569,14 +572,31 @@ TEST_CASE("F9: one query per part, then the joint closing") {
 		fixture fy = make("ex y (y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
 			"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).");
-		CHECK(binder_count(ap::eliminate_pure_finite_clause<node_t>(
-			fy.conjuncts, fy.P, fy.c)) == 1);
+		check_against_source(ap::eliminate_pure_finite_clause<node_t>(
+			fy.conjuncts, fy.P, fy.c), fy);
 		fixture f = make("ex x ex y ("
 			"!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
 			"&& !(x:bv[2] & a:bv[2]' = { 0 }:bv[2]) "
 			"&& y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
 			"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).");
+		check_against_source(ap::eliminate_pure_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c), f);
+		CHECK(ap::taint_count<node_t>() == before);
+	}
+	SUBCASE("parts sharing a free variable meet in the joint closing") {
+		// The `x` part needs `a·3 ≠ 3`; the `y` part, under `y ≤ 3`,
+		// needs both low bits of `y ≤ a`, so `a·3 = 3`. Its disequations
+		// join to two atoms each and stay, so both parts are open on
+		// their own, and together they are unsatisfiable.
+		const size_t before = ap::taint_count<node_t>();
+		fixture f = make("ex x ex y ("
+			"x:bv[4] & a:bv[4] = { 0 }:bv[4] "
+			"&& !(x:bv[4] & { 3 }:bv[4] = { 0 }:bv[4]) "
+			"&& y:bv[4] & a:bv[4]' = { 0 }:bv[4] "
+			"&& y:bv[4] & { 12 }:bv[4] = { 0 }:bv[4] "
+			"&& !(y:bv[4] & { 5 }:bv[4] = { 0 }:bv[4]) "
+			"&& !(y:bv[4] & { 10 }:bv[4] = { 0 }:bv[4])).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_F());

@@ -32,8 +32,8 @@ namespace idni::tau_lang::anti_prenexing {
 namespace expand_detail {
 
 /// §6 `FOLD_DECIDED`'s probe: is the equation `atom` `F`? Its term's
-/// cofactors on the innermost block variable have a nonzero constant
-/// product, by the node test on it. `COF` memoises the product.
+/// cofactors on the innermost block variable have a product that is never
+/// `0`, by the node test's NONZERO on it. `COF` memoises the product.
 template <NodeType node>
 bool probe(tref atom, const block& X, ctx<node>& c) {
 	// `TERM_OF(atom)` holds no variable the atom lacks.

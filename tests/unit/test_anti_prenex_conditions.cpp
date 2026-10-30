@@ -441,6 +441,26 @@ TEST_CASE("S6: a tree that collapses while it is rewritten keeps its members") {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S8: a tree literal is put in zero form but not converted") {
+	// `¬(x·4 = 4)` as NEG writes it, never through SIMPLIFY_ATOM: its zero
+	// form `¬(x′·4 = 0)` joins to the atom `4`, which would convert it to
+	// an equation and leave the ∨-node no negative tree.
+	const auto [P, body] = typed_block("ex x ("
+		"!(x:bv[8] & { 4 }:bv[8] = { 4 }:bv[8]) "
+		"|| !(x:bv[8] & y:bv[8] = { 0 }:bv[8])).");
+	const tref tree = ap::prepare_terms<node_t>(body);
+	REQUIRE(ap::is_negative_tree<node_t>(tree));
+	auto r = ap::squeeze<node_t>(trefs{ tree }, P);
+	REQUIRE(!r.decided_false);
+	REQUIRE(r.negatives.size() == 1);
+	CHECK(ap::is_negative_tree<node_t>(r.negatives[0]));
+	for (tref l : ap::members<node_t>(r.negatives[0])) {
+		REQUIRE(ap::is_negated_equation<node_t>(l));
+		CHECK(tau::get(sides(ap::atom_of<node_t>(l)).second).equals_0());
+	}
+	CHECK(r.comps.empty());
+}
+
 TEST_CASE("S7: positives of two value types never unite") {
 	// `x` over bv[2] in two positives, `y` over bv[4] in one: one union per
 	// type in `f`, and each component holds its own type alone.

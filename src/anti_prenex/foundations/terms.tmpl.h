@@ -37,6 +37,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <unordered_map>
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -236,6 +238,78 @@ bool is_open(bref<node> r, unsigned char asked) {
 		}
 	};
 	return bdd::visit_nodes(r, at_node) && compound;
+}
+
+/// The term @p t's BDD: its own when it is BDD-backed, else built.
+template <NodeType node>
+bref<node> bdd_of(tref t) {
+	return thandle<node>::is_bdd_backed(t)
+		? thandle<node>::convert_to_handle(t).get()
+		: tbdd<node>::build_bdd(t);
+}
+
+/// The digits of @p c, a terminal or a BA constant leaf of @p type, as
+/// reached: an inverted leaf's complemented. nullopt for anything else.
+template <NodeType node>
+std::optional<std::string> bits_of(bref<node> c, size_t type, size_t width) {
+	using bdd = tbdd<node>;
+	if (c == bdd::T || c == bdd::F)
+		return std::string(width, c == bdd::T ? '1' : '0');
+	if (class_of<node>(c) != node_question::constant) return std::nullopt;
+	std::optional<std::string> bits = pack_modular_bits<node>(type,
+		bdd::get_var_term(bref<node>(c.b, false)));
+	if (bits && c.inv) for (char& d : *bits) d = d == '0' ? '1' : '0';
+	return bits;
+}
+
+/// What the NONZERO pass reads off a BDD (`node_answer`'s class and atom).
+struct leaf_bounds {
+	bool nonzero = false;
+	tref atom = nullptr;
+};
+
+/// §3 the NONZERO pass over @p r (terms.h, `node_test`). The meet and the
+/// join are the library's own operations on constant leaves, which the leaf
+/// product evaluates.
+template <NodeType node>
+leaf_bounds nonzero_pass(bref<node> r, size_t type, size_t width) {
+	using bdd = tbdd<node>;
+	bref<node> meet = bdd::T, join = bdd::F;
+	// The join's digits while it is asked for and holds at most one atom.
+	std::optional<std::string> jbits;
+	if (width >= 2) jbits.emplace(width, '0');
+	auto fold = [&](bref<node> v) {
+		meet = bdd::bdd_and(meet, v);
+		if (const bref<node> j = jbits ? bdd::bdd_or(join, v) : join;
+			j != join)
+		{
+			join = j, jbits = bits_of<node>(j, type, width);
+			if (jbits && std::ranges::count(*jbits, '1') > 1) jbits.reset();
+		}
+		return meet != bdd::F || jbits.has_value();
+	};
+	// `visit_nodes` visits a node once, under the inverter it is first reached
+	// by. A node also reached under the other one has a leaf below met as
+	// itself and as its complement, so the meet is 0 and the join 1: stop.
+	std::unordered_map<tref, bool> inverted;
+	auto at_node = [&](bref<node> x, bool is_leaf) {
+		if (is_leaf) return kind_of_leaf<node>(bdd::get_var_term(x))
+			== leaf_kind::constant && fold(x);
+		for (bref<node> c : { bdd::get_high(x), bdd::get_low(x) }) {
+			if (c == bdd::T || c == bdd::F) {
+				if (!fold(c)) return false;
+			} else if (const auto [it, fresh] = inverted.try_emplace(c.b,
+				c.inv); !fresh && it->second != c.inv) return false;
+		}
+		return true;
+	};
+	if (r == bdd::T || r == bdd::F) fold(r);
+	else if (!bdd::visit_nodes(r, at_node)) return {};
+	leaf_bounds b;
+	b.nonzero = (class_of<node>(meet) & node_question::nonzero) != 0;
+	if (jbits && std::ranges::count(*jbits, '1') == 1)
+		b.atom = pack_modular_constant<node>(type, *jbits);
+	return b;
 }
 
 /// Refutes the cofactor check and the strict pin on 64 content-derived
@@ -666,18 +740,26 @@ tref resolve_functional_quantifiers_plain(tref n,
 // --- the node test ---------------------------------------------------------------
 
 template <NodeType node>
-node_answer node_test(tref t, unsigned char asked) {
+node_answer node_test(tref t, unsigned char asked, size_t width) {
 	using tau = tree<node>;
 	using namespace terms_detail;
 	t = tau::trim_right_sibling(t);
-	const bref<node> r = thandle<node>::is_bdd_backed(t)
-		? thandle<node>::convert_to_handle(t).get()
-		: tbdd<node>::build_bdd(t);
+	const bref<node> r = bdd_of<node>(t);
 	// A plain term in the backed regime holds no variable at a Boolean
 	// position: it is a single leaf or a constant.
 	DBG(assert(thandle<node>::is_bdd_backed(t) || tbdd<node>::leaf(r));)
 	DBG(assert(tbdd<node>::is_ordered(r));)
-	if (!is_open<node>(r, asked)) return { t, class_of<node>(r) };
+	// The NONZERO pass reads the term handed back, @p u with the BDD @p b.
+	auto answer = [&](tref u, bref<node> b) {
+		node_answer a{ u, class_of<node>(b) };
+		if (a.cls != 0 || !(asked & node_question::meet_nonzero)) return a;
+		const leaf_bounds lb = nonzero_pass<node>(b, find_ba_type<node>(t),
+			width);
+		if (lb.nonzero) a.cls = node_question::meet_nonzero;
+		a.atom = lb.atom;
+		return a;
+	};
+	if (!is_open<node>(r, asked)) return answer(t, r);
 	// OPEN: the compound leaves alone through the sweep, which keeps its own
 	// root memo, and the rebuild through the leaf product, so leaves that
 	// became equal merge.
@@ -687,9 +769,9 @@ node_answer node_test(tref t, unsigned char asked) {
 	};
 	const bref<node> s = tbdd<node>::map_leaves(r, sweep);
 	DBG(assert(tbdd<node>::is_ordered(s));)
-	if (s == r) return { t, class_of<node>(r) };
-	const node_answer a{ thandle<node>::convert_to_tau_node_or_term(
-		thandle<node>(s), find_ba_type<node>(t)), class_of<node>(s) };
+	if (s == r) return answer(t, r);
+	const node_answer a = answer(thandle<node>::convert_to_tau_node_or_term(
+		thandle<node>(s), find_ba_type<node>(t)), s);
 	DBG(assert(!a.is(node_question::zero) || tau::get(a.term).equals_0());)
 	DBG(assert(!a.is(node_question::one) || tau::get(a.term).equals_1());)
 	return a;
@@ -722,7 +804,7 @@ tref simplify_term(tref t, regime rg) {
 }
 
 template <NodeType node>
-tref simplify_atom(tref a, regime rg) {
+tref simplify_atom(tref a, regime rg, bool convert) {
 	using tau = tree<node>;
 	using namespace terms_detail;
 	auto [atom, negated] = unwrap_neg<node>(a);
@@ -739,6 +821,8 @@ tref simplify_atom(tref a, regime rg) {
 	DBG(assert(rg == regime::plain
 		|| (!mixes_bdd_id<node>(l) && !mixes_bdd_id<node>(r)));)
 	const bool eq = t.child_is(tau::bf_eq), neq = t.child_is(tau::bf_neq);
+	const bool diseq = eq ? negated : neq && !negated;
+	const size_t type = find_ba_type<node>(atom);
 	// `0` decides `=` as `T` and a nonzero constant as `F`, dually for `≠`,
 	// which phase 1 meets before NORMALIZE_OPERATORS.
 	auto decided = [eq](bool zero) {
@@ -748,39 +832,54 @@ tref simplify_atom(tref a, regime rg) {
 	// Order comparisons do not cancel modulo `2ⁿ`.
 	auto cancelled = [&](tref& lhs, tref& rhs) {
 		if (!eq && !neq) return false;
-		const auto c = cancel_summands<node>(lhs, rhs,
-			find_ba_type<node>(atom), rg);
+		const auto c = cancel_summands<node>(lhs, rhs, type, rg);
 		if (c) std::tie(lhs, rhs) = *c;
 		return c.has_value();
 	};
+	// The conversion's width, `0` when none is asked; `pack_modular_width` is
+	// nonzero for a type of the finite row alone (§7).
+	const size_t width = diseq && convert
+		? pack_modular_width<node>(type) : 0;
 	tref res = atom;
 	if (rg == regime::backed) {
 		if (cancelled(l, r)) res = rebuilt(l, r);
 		const tau& rt = tau::get(res);
 		// The sides stand. A `0` side makes the decision the node test
-		// "zero" on the other side, whose rebuild the atom CARRIES;
-		// otherwise it is the node test on the canonical sum, whose
-		// sweep is dropped.
+		// "zero" and NONZERO on the other side, whose rebuild the atom
+		// CARRIES; otherwise it is the node test on the canonical sum,
+		// whose sweep is dropped.
 		if ((eq || neq) && !rt.equals_T() && !rt.equals_F()) {
 			const bool l0 = tau::get(l).equals_0();
 			const bool r0 = tau::get(r).equals_0();
 			node_answer d;
 			if (l0 || r0) {
-				d = node_test<node>(l0 ? r : l, node_question::zero);
-				if (d.term != (l0 ? r : l)) res = rebuilt(
-					l0 ? l : d.term, l0 ? d.term : r);
+				tref& s = l0 ? r : l;
+				d = node_test<node>(s, node_question::zero
+					| node_question::meet_nonzero, width);
+				if (d.term != s) s = d.term, res = rebuilt(l, r);
 			} else d = node_test<node>(term_of<node>(res, rg),
-				node_question::zero | node_question::nonzero);
+				node_question::zero | node_question::nonzero, width);
 			if (d.is(node_question::zero)) res = decided(true);
 			else if (d.is(node_question::nonzero))
 				res = decided(false);
+			else if (width == 1 || d.atom) {
+				// The one atom of a single-atom type is `1`, and `r + 1` is
+				// `r′`.
+				const tref q = width == 1 ? _1<node>(type) : d.atom;
+				if (l0) l = q;
+				else if (r0) r = q;
+				else r = thandle<node>::convert_to_tau_node_or_term(
+					thandle<node>(tbdd<node>::bdd_xor(bdd_of<node>(r),
+						tbdd<node>::add(tau::trim(q)))), type);
+				return tau::get(tau::wff, tau::get(tau::bf_eq, l, r));
+			}
 		}
 		return negated ? build_wff_neg<node>(res) : res;
 	}
 	// The plain regime: the sides simplified, the atom rebuilt through the
 	// construction hooks, which fold a constant-only atom, equal sides and a
-	// side against its complement. Beyond the cancellation the atom is never
-	// reshaped.
+	// side against its complement. Beyond the cancellation and the
+	// disequation conversion the atom is never reshaped.
 	tref l2 = simplify_term<node>(l, rg);
 	tref r2 = simplify_term<node>(r, rg);
 	DBG(assert(tau::get(l2).is(tau::bf) && tau::get(r2).is(tau::bf));)
@@ -796,6 +895,26 @@ tref simplify_atom(tref a, regime rg) {
 		const tau& z = tau::get(build_bf_eq_0<node>(f));
 		if (z.equals_T()) res = decided(true);
 		else if (z.equals_F()) res = decided(false);
+	}
+	if (const tau& rt = tau::get(res);
+		diseq && !rt.equals_T() && !rt.equals_F())
+	{
+		// A single-atom type converts with `q = 1` and builds no BDD.
+		// Otherwise the sum is a test alone, never spelled: when nothing
+		// fires, the atom stays as the decision left it.
+		const leaf_bounds b = width == 1
+			? leaf_bounds{ false, _1<node>(type) }
+			: nonzero_pass<node>(tbdd<node>::bdd_xor(
+				tbdd<node>::build_bdd(l2), tbdd<node>::build_bdd(r2)),
+				type, width);
+		if (b.nonzero) res = decided(false);
+		else if (b.atom) {
+			const bool l0 = tau::get(l2).equals_0();
+			const tref nr = l0 ? r2 : tau::get(r2).equals_0() ? b.atom
+				: build_bf_xor<node>(r2, b.atom);
+			return simplify_atom<node>(build_bf_eq<node>(
+				l0 ? b.atom : l2, nr), rg);
+		}
 	}
 	return negated ? build_wff_neg<node>(res) : res;
 }

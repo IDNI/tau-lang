@@ -206,19 +206,25 @@ tref resolve_functional_quantifiers_plain(tref n,
 // --- the node test ---------------------------------------------------------------
 
 /// What a §3 NODE TEST asks, as a mask, and what it answers, the class of
-/// the term it hands back: the terminal `0`, the terminal `1`, or a BA
-/// constant that is neither. `nonzero` asks for either of the last two.
+/// the term it hands back: the terminal `0`, the terminal `1`, a BA
+/// constant that is neither, or a term that branches over BA constants whose
+/// MEET, each leaf as reached, is nonzero. Asking `meet_nonzero` runs the
+/// NONZERO pass on a term no other class takes, and opens no test;
+/// `nonzero` asks for any of the last three.
 struct node_question {
 	enum : unsigned char { zero = 1, one = 2, constant = 4,
-		nonzero = one | constant };
+		meet_nonzero = 8, nonzero = one | constant | meet_nonzero };
 };
 
 /// What `node_test` hands back: the term, rebuilt over its swept leaves when
 /// the test was OPEN and a sweep changed one, and the term's class
-/// (`node_question`), `0` when it is none of the three.
+/// (`node_question`), `0` when it is none of the four.
 struct node_answer {
 	tref term = nullptr;
 	unsigned char cls = 0;
+	/// The JOIN of the term's leaves, each as reached, when the NONZERO pass
+	/// ran asked for it and it is an ATOM of the type; nullptr otherwise.
+	tref atom = nullptr;
 	/// Is the term of a class the mask @p q asks for?
 	bool is(unsigned char q) const { return (cls & q) != 0; }
 };
@@ -239,9 +245,16 @@ struct node_answer {
  * The answer is the class of the term handed back, @p t or its rebuild. A
  * caller testing a CARRIED term keeps the rebuild, one testing a DERIVED
  * term drops it.
+ *
+ * THE NONZERO PASS, when @p asked holds `meet_nonzero` and no other class
+ * takes the term handed back: one walk over its BDD, each node once,
+ * stopping at the first leaf that is no BA constant or once the meet is
+ * `0`. With @p width ≥ 2, the modular width of the term's type, it also
+ * reads the join for `node_answer::atom`, and stops on the meet only once
+ * the join holds two atoms as well.
  */
 template <NodeType node>
-node_answer node_test(tref t, unsigned char asked);
+node_answer node_test(tref t, unsigned char asked, size_t width = 0);
 
 // --- the two aggressive normalisers of invariant 6 --------------------------------
 
@@ -302,7 +315,18 @@ tref simplify_term(tref t, regime rg = regime::plain);
  *
  * In the backed regime the sides stand and the decision is a `node_test`: on
  * the canonical sum, a DERIVED term whose sweep is dropped; or, when a side
- * is `0`, the test "zero" on the other side, whose rebuild the atom CARRIES.
+ * is `0`, the test "zero" and NONZERO on the other side, whose rebuild the
+ * atom CARRIES. A NONZERO answer decides `=` as `F`.
+ *
+ * THE DISEQUATION CONVERSION, in both regimes, of a disequation the
+ * decision leaves standing in a type with modular width `n`: `l = r + q`,
+ * a side `0` becoming `q`, where `q` is `1` in `bv[1]` (so `l = r′`) and,
+ * for `n ≥ 2`, the join of the leaves of `l + r` when that join is an atom.
+ * In the plain regime the sum is a
+ * TEMPORARY BDD, a test alone that also answers NONZERO (`T`), and the
+ * equation is written through the hooks and simplified once; when nothing
+ * fires the atom comes back as the decision left it. With @p convert false
+ * the decision runs and the conversion does not.
  *
  * CANCELLATION comes before the decision, on a (¬)equation of a type with
  * modular arithmetic (`pack_modular_width`) while no widening is active
@@ -315,12 +339,13 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * plain summand, which sits in an arithmetic leaf, in its BDD-backed form.
  * An order atom never cancels: `<` is not preserved by `⊞` modulo `2ⁿ`.
  *
- * Beyond the cancellation the atom is NEVER reshaped, and `norm_equation`
+ * Beyond the cancellation and the conversion the atom is NEVER reshaped,
+ * neither writes an equation in zero form, and `norm_equation`
  * stays the one rewrite of an equation's shape. An order atom is simplified
  * side-wise alone. NOT IDEMPOTENT, like `simplify_term`.
  */
 template <NodeType node>
-tref simplify_atom(tref a, regime rg = regime::plain);
+tref simplify_atom(tref a, regime rg = regime::plain, bool convert = true);
 
 // --- reading and rewriting equations ---------------------------------------------
 

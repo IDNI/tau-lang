@@ -42,6 +42,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -453,6 +454,29 @@ TEST_CASE("N14: a LINEAR block resolves through the sweep, the solver asked "
 		resolved(got);
 		CHECK(tau::get(got).equals_T());
 		CHECK(solver_entries() == asked);
+	}
+}
+
+TEST_CASE("N15: F9's pin `a′ = 0` reaches the unit the method leaves open") {
+	// F9's clause with `x` binate. Phase 1 converts the `y` disequations to
+	// `y·1 = 1` and `y·2 = 2`, and phase 4 leaves `(∃x …) ∧ a′ = 0`: the
+	// open `x` unit needs `a` mixed, beside the pin `a = 1`.
+	const char* const body = "(!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & a:bv[2]' = { 0 }:bv[2]) "
+		"&& y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
+		"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
+		"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).";
+	SUBCASE("a free: phase 5's SIMPLIFY carries the pin") {
+		const tref got = bv_anti_prenexed(parse(
+			(std::string("ex x ex y ") + body).c_str()));
+		resolved(got);
+		CHECK(tau::get(got).equals_F());
+	}
+	SUBCASE("a bound by an enclosing ∃: the block's method decides it") {
+		const tref got = bv_anti_prenexed(parse(
+			(std::string("ex a ex x ex y ") + body).c_str()));
+		resolved(got);
+		CHECK(tau::get(got).equals_F());
 	}
 }
 

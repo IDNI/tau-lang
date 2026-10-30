@@ -291,11 +291,10 @@ TEST_CASE("FD5: the probe variable is the innermost block variable") {
 	REQUIRE(f.P.size() == 2);
 	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
 	CHECK(!folded(f).has_value());
-	// Under the block `(x)` alone the probe is on `x`, and the atom stays.
-	const auto got = ap::fold_decided<node_t>(ap::members<node_t>(f.clause),
-		ap::block{ f.P[0] }, f.c);
-	REQUIRE(got.has_value());
-	CHECK(got->size() == 1);
+	// Under the block `(x)` alone the probe is on `x`: its product is no
+	// constant, but NONZERO, its leaves meeting in `A·B`, so the atom is `F`.
+	CHECK(!ap::fold_decided<node_t>(ap::members<node_t>(f.clause),
+		ap::block{ f.P[0] }, f.c).has_value());
 }
 
 TEST_CASE("FD6: an open probe sweeps a residual the leaf product cannot see") {

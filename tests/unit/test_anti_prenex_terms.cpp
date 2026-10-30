@@ -976,6 +976,104 @@ TEST_CASE("node_test: the canonical sum decides, and its sweep is dropped") {
 	CHECK(ap::simplify_atom<node_t>(b, ap::regime::backed) == b);
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+// 6c. NONZERO and the disequation conversion ------------------------------------
+
+TEST_CASE("node_test: NONZERO on a term that branches over constants") {
+	// x·3 ∪ x′·5 ranges over [3·5, 3 ∪ 5] = [1, 7]: never 0
+	const tref a = ap::prepare_terms<node_t>(wff(
+		"x:bv[8] & { 3 }:bv[8] | x:bv[8]' & { 5 }:bv[8] = 0"));
+	const tref s = sides(a).first;
+	REQUIRE(th::is_bdd_backed(s));
+	CHECK(ap::node_test<node_t>(s, ap::node_question::nonzero)
+		.is(ap::node_question::meet_nonzero));
+	// asked "zero" alone, the pass does not run
+	CHECK(ap::node_test<node_t>(s, ap::node_question::zero).cls == 0);
+	// a `0` side asks NONZERO of the other side, and so does the canonical
+	// sum: x·3 + x′·5 is the same term
+	CHECK(tau::get(ap::simplify_atom<node_t>(a, ap::regime::backed))
+		.equals_F());
+	CHECK(tau::get(ap::simplify_atom<node_t>(ap::prepare_terms<node_t>(wff(
+		"x:bv[8] & { 3 }:bv[8] = x:bv[8]' & { 5 }:bv[8]")),
+		ap::regime::backed)).equals_F());
+	// x·3 ∪ x′·4 has meet 0
+	const tref z = sides(ap::prepare_terms<node_t>(wff(
+		"x:bv[8] & { 3 }:bv[8] | x:bv[8]' & { 4 }:bv[8] = 0"))).first;
+	CHECK(ap::node_test<node_t>(z, ap::node_question::nonzero).cls == 0);
+	// the plain regime answers it for a disequation, on a temporary BDD
+	CHECK(tau::get(ap::simplify_atom<node_t>(wff(
+		"x:bv[8] & { 3 }:bv[8] | x:bv[8]' & { 5 }:bv[8] != 0"))).equals_T());
+}
+
+TEST_CASE("simplify_atom: a disequation whose sum joins to an atom becomes an equation") {
+	const char* expected = "x:bv[8] & { 4 }:bv[8] = { 4 }:bv[8]";
+	// the plain regime writes it through the hooks
+	CHECK(matches_wff_mod_and_or(ap::simplify_atom<node_t>(wff(
+		"!(x:bv[8] & { 4 }:bv[8] = 0)")), expected));
+	CHECK(matches_wff_mod_and_or(ap::simplify_atom<node_t>(wff(
+		"x:bv[8] & { 4 }:bv[8] != 0")), expected));
+	// the backed regime as one BDD operation, the sides standing
+	const tref b = ap::simplify_atom<node_t>(ap::prepare_terms<node_t>(
+		wff("!(x:bv[8] & { 4 }:bv[8] = 0)")), ap::regime::backed);
+	REQUIRE(is_child<node_t>(b, tau::bf_eq));
+	CHECK(matches_wff_mod_and_or(th::convert_to_tau_terms(b), expected));
+	// neither side `0`: r becomes r + q
+	const tref c = ap::simplify_atom<node_t>(ap::prepare_terms<node_t>(
+		wff("!(x:bv[8] & { 4 }:bv[8] = y:bv[8] & { 4 }:bv[8])")),
+		ap::regime::backed);
+	REQUIRE(is_child<node_t>(c, tau::bf_eq));
+	CHECK(same_function(sides(c).first, bf("x:bv[8] & { 4 }:bv[8]")));
+	CHECK(same_function(sides(c).second,
+		bf("(y:bv[8] & { 4 }:bv[8]) ^ { 4 }:bv[8]")));
+}
+
+TEST_CASE("simplify_atom: in bv[1] every disequation converts with q = 1") {
+	CHECK(matches_wff_mod_and_or(ap::simplify_atom<node_t>(wff(
+		"x:bv[1] != y:bv[1]")), "x:bv[1] = y:bv[1]'"));
+	const tref b = ap::simplify_atom<node_t>(ap::prepare_terms<node_t>(
+		wff("!(x:bv[1] = y:bv[1])")), ap::regime::backed);
+	REQUIRE(is_child<node_t>(b, tau::bf_eq));
+	CHECK(same_function(sides(b).first, bf("x:bv[1]")));
+	CHECK(same_function(sides(b).second, bf("y:bv[1]'")));
+	// a `0` side becomes `1`, in both regimes; construction puts the `0`
+	// on whichever side it likes, so either side may hold the `1`
+	auto one_and = [](tref a, tref other) {
+		REQUIRE(is_child<node_t>(a, tau::bf_eq));
+		const auto [l, r] = sides(a);
+		return tau::get(l).equals_1() != tau::get(r).equals_1()
+			&& same_function(tau::get(l).equals_1() ? r : l, other);
+	};
+	const tref p = bf("x:bv[1] & y:bv[1]");
+	CHECK(one_and(ap::simplify_atom<node_t>(wff(
+		"!(0 = x:bv[1] & y:bv[1])")), p));
+	CHECK(one_and(ap::simplify_atom<node_t>(ap::prepare_terms<node_t>(wff(
+		"!(0 = x:bv[1] & y:bv[1])")), ap::regime::backed), p));
+}
+
+TEST_CASE("simplify_atom: a disequation stays when no atom joins its sum") {
+	// a join of two atoms, an atomless type, and a reference leaf; once its
+	// sides are simplified, the plain regime hands back the very atom
+	for (const char* s : { "!(x:bv[8] & { 6 }:bv[8] = 0)",
+		"x:bv[8] & { 6 }:bv[8] != 0", "!(x:sbf & {a}:sbf = 0)",
+		"!(x:bv[8] & { 4 }:bv[8] | x:bv[8]' & r(y):bv[8] = 0)" })
+	{
+		const tref a = ap::simplify_atom<node_t>(wff(s));
+		CHECK(!is_child<node_t>(a, tau::bf_eq));
+		CHECK(ap::simplify_atom<node_t>(a) == a);
+	}
+	for (const char* s : { "!(x:bv[8] & { 6 }:bv[8] = 0)",
+		"!(x:sbf & {a}:sbf = 0)",
+		"!(x:bv[8] & { 4 }:bv[8] | x:bv[8]' & r(y):bv[8] = 0)" })
+	{
+		const tref a = ap::prepare_terms<node_t>(wff(s));
+		CHECK(ap::simplify_atom<node_t>(a, ap::regime::backed) == a);
+	}
+	// an equation is never turned into a disequation
+	const tref e = wff("x:bv[8] & { 4 }:bv[8] = 0");
+	CHECK(ap::simplify_atom<node_t>(e) == e);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 // 7. term_of, norm_equation ---------------------------------------------------
 
 TEST_CASE("term_of reads l + r without touching the atom; norm_equation descends through ¬") {
