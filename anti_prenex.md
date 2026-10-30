@@ -287,7 +287,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) |
 | `elim_memo` | `(REWRAP(clause, X), keep_functional) → formula`, GLOBAL — the wrap node carries the ordered `X`, as in `push_memo`. The key names everything an elimination reads, so it is exact |
 | `cof_memo` | `(term, x) → (f₀, f₁, p, usable, pin)`, GLOBAL. Filled and read by `COF` alone, which `SIMPLIFY`'s equality propagation calls on backed terms (§3) under `(TERM_OF(c), y)` — a free `y` of an `X`-free term, where every other caller asks about a block variable of a BDD-backed term; consumers of `COF`: the phase-4 pin matches — `TRY_WITNESS` in COF mode, the case pin — and `DECOMPOSE_ARMS`'s pin arm, the same test met at a decomposition's atom: pin iff `usable ∧ f₀ ∪ f₁ = 1`, witness `f₁′`, residual `p = 0`, STRICT when `p` folds to `0` (§3, `TRY_WITNESS`); and `FOLD_DECIDED`. Every consumer forms the key itself, `TERM_OF(·)`, before calling `COF`. Pure functions of the key — a chain the term carries is part of it |
-| `plain_cof_memo` | `(term, y) → (f₀, f₁, p, usable, pin)`, GLOBAL. The plain regime's pin records: `SIMPLIFY`'s equality propagation in phases 1 and 2 (§3) records its match under `(TERM_OF(c), y)`, the cofactors taken by substitution. Apart from `cof_memo`: a term with no decision variable is one node in both regimes, and the two recipes record different cofactors — a substitution reaches into a leaf, a restrict does not. Read BARE — `SIMPLIFY` has no ctx. Pure functions of the key |
+| `plain_cof_memo` | `(term, y) → (f₀, f₁, p, usable, pin)`, GLOBAL. The plain regime's pin records: `SIMPLIFY`'s equality propagation in phases 1 and 2 (§3) records its match under `(TERM_OF(c), y)`, the cofactors taken by substitution. The substitution stops at an arithmetic operator or a cast, where no expansion holds (§7, the router): an occurrence below one stays, and the record is not usable. Apart from `cof_memo`: a term with no decision variable is one node in both regimes, and the two recipes record different cofactors — a substitution reaches into a leaf outside arithmetic, a restrict into none. Read BARE — `SIMPLIFY` has no ctx. Pure functions of the key |
 | `term_of_memo` | `equation → TERM_OF(equation)` (§3), the ring sum `l + r` as a BDD-backed term, the `¬` stripped from the key — GLOBAL. Not consulted in the plain regime when neither side is BDD-backed: the sum is then one XOR node built directly. Read BARE — `TERM_OF` has no ctx. Pure function of the key |
 | `mem_size_memo` | `term → ‖term‖` (§1), GLOBAL. Read by `TRY_WITNESS`'s tie-break, by `SIMPLIFY`'s weak-pin choice under `pin_admission = weak_too` and by its `propagate_growth` bound (§3). Read BARE. Pure function of the key |
 | `simplify_term_memo` | `plain term → SIMPLIFY_TERM(term)` (§3), GLOBAL. A backed term is the identity and a constant returns at once, so neither is recorded. Read BARE — `SIMPLIFY_TERM` has no ctx. Pure function of the key |
@@ -1197,7 +1197,10 @@ unequal until `y := a` turns `f` into `a`.
 - **The pin is `TRY_WITNESS`'s, on `X`-free terms.** A POSITIVE equation
   conjunct `c` — an equation under `¬` pins nothing — that is `X`-free pins
   a free `y` of `f = TERM_OF(c)` iff `usable ∧ f₀ ∪ f₁ = 1` on the cofactors
-  `f₀ = SIMPLIFY_TERM(f[y←0])`, `f₁ = SIMPLIFY_TERM(f[y←1])` — on backed
+  `f₀ = SIMPLIFY_TERM(f[y←0])`, `f₁ = SIMPLIFY_TERM(f[y←1])` — in the
+  plain regime substitutions that stop at an arithmetic operator or a cast,
+  where no expansion holds (§7, the router), so a `y` below one stays and
+  the record is not usable; on backed
   terms restricts (§1), the union test a node test (§3) — the record
   memoised under `(f, y)` in `plain_cof_memo`, on backed terms by `COF` in
   `cof_memo` (§1) — a pure function of its key,
@@ -1340,9 +1343,14 @@ same re-wrap; deciding the LARGER query is new information, not re-examination,
 and each enclosing block makes exactly one such attempt (§8) — still no
 fixpoint. `EXPAND`'s surviving-binder exit (§6) relies on this route.
 
+A rewrite can close a unit as well: a substitution, or `SIMPLIFY`'s pin
+propagation, that replaces the unit's last free variable. The closed unit is a
+new query, and no enclosing block meets it any more, so the step that rewrote
+it decides it there (`DECIDE_CLOSED_UNITS`, §7).
+
 **What may touch a unit.** Two classes of REWRITE reach inside a unit's
 body: substitution of a free variable, and `SIMPLIFY`'s two passes. (Reading is different: a
-query-based method swallows a unit wholesale, and its translation — the
+query-based method, or `DECIDE_CLOSED_UNITS`, swallows a unit wholesale, and its translation — the
 solver's, `BIT_BLAST`'s — consumes the body without rewriting it.)
 `TRY_WITNESS` — phase 2's deep pass, the elimination pre-steps, and the push's
 witness steps — MUST descend: each use consumes the pinning conjunct that
@@ -1738,8 +1746,8 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
     for x in X:
         ψ* ← TRY_WITNESS(x, ψ, ctx)               // a pin at spine level: one
         if ψ* ≠ ⊥:                                //   scan, no copies. On BDD-
-            return PUSH_BLOCK(ψ*, X ∖ {x}, ctx)   //   backed conjuncts the
-                                                  //   match reads COF on the
+            ψ* ← DECIDE_CLOSED_UNITS(ψ*, ψ, ctx)  //   backed conjuncts the
+            return PUSH_BLOCK(ψ*, X ∖ {x}, ctx)   //   match reads COF on the
                                                   //   settled term (§3): pin
                                                   //   iff usable ∧ f₀ ∪ f₁ = 1,
                                                   //   witness f₁′, residual
@@ -1756,6 +1764,7 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
         acc ← an empty SIMPLIFIED_OR_JOIN
         for (dᵢ, tᵢ) in branches, smallest |dᵢ| first:
             bᵢ ← SIMPLIFY((dᵢ ∧ R)[x ← tᵢ])          // dᵢ's pin → its residual
+            bᵢ ← DECIDE_CLOSED_UNITS(bᵢ, ψ, ctx)
             insert PUSH_BLOCK(bᵢ, (X ∖ {x}) ∩ FV(bᵢ), ctx) into acc
             if acc decided T: return T
         return acc's result
@@ -1975,6 +1984,7 @@ DECOMPOSE_ARMS(a, C_T, C_F, X, ctx):
     acc ← an empty SIMPLIFIED_OR_JOIN
     for (φ, Y) in ⟨arm_T, arm_F⟩, smaller |φ| first:
         b ← SIMPLIFY(φ)                                            // inv. 6
+        b ← DECIDE_CLOSED_UNITS(b, the arm before [x ← f₁′], ctx)
         if b ∈ {T, F}: insert b into acc
         else: insert PUSH_BLOCK(b, Y ∩ FV(b), ctx) into acc
         if acc decided T: break
@@ -2081,6 +2091,8 @@ ELIMINATE_BLOCK_UNCACHED(clause, X, ctx):
         if clause ∈ {T, F}: break              //   cheaper and exact (inv. 8)
         ψ* ← TRY_WITNESS(x, clause, ctx)
         if ψ* ≠ ⊥: clause ← ψ* ; X ← X ∖ {x}   // ⊥ leaves x and clause untouched
+    if the pass witnessed a variable:
+        clause ← DECIDE_CLOSED_UNITS(clause, the clause on entry, ctx)
     if clause ∈ {T, F}: return clause
  2. // The witness pass substitutes into every conjunct, the pin included,
     // so a conjunct can lose its last block variable — the pin's residual
@@ -2095,6 +2107,23 @@ ELIMINATE_BLOCK_UNCACHED(clause, X, ctx):
     if M = ⊥: return SIMPLIFIED_AND_JOIN(indep, REWRAP(clause, X))
                                                // no method: undecided (inv. 3)
     return SIMPLIFIED_AND_JOIN(indep, M(clause, X, ctx))
+```
+
+```
+DECIDE_CLOSED_UNITS(φ, before, ctx):
+    // A rewrite of before into φ that replaced a unit's last free variable
+    // closed the unit (§4). No enclosing block meets it any more to hand
+    // it to a method, so it is decided here. Only the units at φ's formula
+    // level count: the walk passes the connectives and never enters a
+    // unit's body. A unit closed in before already is no news: it was
+    // decided, or left final, where it closed.
+    fresh ← { closed units of φ } ∖ { closed units of before }
+    if fresh = ∅: return φ
+    replace each u ∈ fresh whose binder's type has the finite row by
+        DECIDE_CLOSED_FINITE_UNIT(u, ctx)    // T or F folds into the
+                                             //   connective above
+    // A unit of any other row stays as it is, final (§4).
+    return φ
 ```
 
 The type table — a row is a capability of the algebra owning `τ`, never the
@@ -2451,6 +2480,16 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
 ```
 
 ```
+DECIDE_CLOSED_FINITE_UNIT(u, ctx):    // u closed, its binder of a finite type
+                                      //   (§7, DECIDE_CLOSED_UNITS)
+    if opaque?(u): return u           // step 1's test, against the algebra
+                                      //   owning u's binder type
+    r ← u PURE (step 3) ? DECIDE_FINITE(u, ctx) : ASK(u, ctx)
+    T or sat ⇒ return T ;  F or unsat ⇒ return F
+    return u                          // unknown: u stays, final (§4)
+```
+
+```
 SOLVE_ARITHMETIC(clause, X, ctx):                     // the solver path
  1. q ← ∃X.clause     // no functional quantifier is present: the router's
                       //   step 1 froze every conjunct carrying one; one here
@@ -2706,9 +2745,20 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     // q: CLOSED, pure or LINEAR, every variable of a finite type, read at its
     // own type's width.
     // BIT_BLAST(q) is a QBF; one BDD sweep decides it: abstract each block's
-    // bits (∃ = ∨ of cofactors, ∀ = ∧) innermost-out, as soon as its sub-BDD
-    // is built, so intermediates stay small — alternation depth (§4) is just
-    // repetition. COMPLETE on this fragment; `unknown` arises only from the
+    // bits (∃ = ∨ of cofactors, ∀ = ∧) innermost-out, as early as the body
+    // allows, so intermediates stay small — alternation depth (§4) is just
+    // repetition. A run of same-kind binders is abstracted in one pass. Over
+    // a junction the bits leave while the body is built: ∀ over ∧ and ∃ over
+    // ∨ distribute, each member abstracted alone; ∃ over ∧, and ∀ over ∨
+    // dually, is a RELATIONAL PRODUCT — members sharing no block bit stay
+    // apart, the rest are conjoined one at a time in an order that keeps few
+    // block bits open, and a bit is abstracted as soon as no member left
+    // holds it. Elsewhere a block's bits leave once its sub-BDD is built.
+    // The closed query's outermost run needs only whether the product is
+    // nonzero, which the plain conjunction answers too: the two race under a
+    // node budget that grows each round, the first to finish deciding — a
+    // tight conjunction is small whole and large in projections, a loose one
+    // the other way round. COMPLETE on this fragment; `unknown` arises only from the
     // node budget and the time limit (§3). The BDD is propositional, NOT
     // §1's term BDD: the blast is syntactic from q. Pure content never mixes
     // indices (BIT_BLAST), so its matrix is a
