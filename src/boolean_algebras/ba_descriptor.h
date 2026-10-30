@@ -244,15 +244,17 @@ concept ba_has_value_constant = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::value_constant(t, v) }
 			-> std::convertible_to<tref>; };
 
-/// The type's values are the integers 0 .. 2^n - 1 (n = modular_width, 0 for
-/// a type that is not), read with unsigned modular semantics: the Boolean
-/// operators bitwise, + - * modulo 2^n, / % unsigned, shifts logical, the
-/// comparisons unsigned. The operators compute at the type's width once an
-/// atom is elaborated by widening; a caller reading raw unelaborated atoms
-/// asks pack_widening_active itself.
+/// A finite Boolean algebra of n = modular_width atoms (0 for a type that is
+/// not), atom i of weight 2^i: its values are the integers 0 .. 2^n - 1, read
+/// with unsigned modular semantics: the Boolean operators bitwise, + - *
+/// modulo 2^n, / % unsigned, shifts logical, the comparisons unsigned, and a
+/// cast to it keeps the value mod 2^n. The operators compute at the type's
+/// width once an atom is elaborated by widening; a caller reading raw
+/// unelaborated atoms asks pack_widening_active itself.
 /// modular_bits reads the value of a constant as n binary digits, most
-/// significant first (nullopt when it holds none); modular_constant builds
-/// the constant of such digits (nullptr when they are not n binary digits).
+/// significant first, so digit n-1-i tells whether atom i lies below it
+/// (nullopt when it holds none); modular_constant builds the constant of such
+/// digits (nullptr when they are not n binary digits).
 template <typename Node, typename BA>
 concept ba_has_modular_bits = ba_has_descriptor_v<Node, BA>
 	&& requires(size_t t, tref c, std::string_view bits) {
@@ -295,17 +297,6 @@ concept ba_has_dense_order = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<std::optional<int>>;
 		{ ba_descriptor<BA, Node>::dense_order_between(t, a, b) }
 			-> std::convertible_to<tref>; };
-
-/// A finite Boolean algebra of n = finite_width atoms, atom i of weight 2^i:
-/// arithmetic is unsigned mod 2^n and a cast to it keeps the value mod 2^n;
-/// finite_bits reads `c` as bit i = atom i below it, nullopt for no constant.
-template <typename Node, typename BA>
-concept ba_has_finite_bits = ba_has_descriptor_v<Node, BA>
-	&& requires(size_t t, tref c) {
-		{ ba_descriptor<BA, Node>::finite_width(t) }
-			-> std::convertible_to<size_t>;
-		{ ba_descriptor<BA, Node>::finite_bits(t, c) }
-			-> std::convertible_to<std::optional<std::vector<bool>>>; };
 
 /// term_is_domain_element: the term `t` denotes a value of the type's
 /// variables for every assignment of its free variables, so `x = t` has a

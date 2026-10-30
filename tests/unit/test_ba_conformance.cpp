@@ -167,7 +167,7 @@ void check_classification() {
 
 	static_assert(!(desc::atomless && desc::non_aba_omcat),
 		"a BA is atomless or non-ABA omcat, never both");
-	static_assert(!(desc::atomless && ba_has_finite_bits<node_t, BA>),
+	static_assert(!(desc::atomless && ba_has_modular_bits<node_t, BA>),
 		"a finite BA has atoms");
 
 	// doctest cannot decompose && inside its macros, so a predicate compared
@@ -184,7 +184,7 @@ void check_classification() {
 	const bool atomless_fold = pack_type_is_atomless<node_t>(ba_type);
 	CHECK(atomless_fold == desc::atomless);
 	const bool finite_fold = pack_type_is_finite<node_t>(ba_type);
-	CHECK(finite_fold == ba_has_finite_bits<node_t, BA>);
+	CHECK(finite_fold == ba_has_modular_bits<node_t, BA>);
 	const bool oas_fold = pack_type_output_always_satisfiable<node_t>(ba_type);
 	CHECK(oas_fold == ba_output_always_satisfiable_v<node_t, BA>);
 	const bool witness_fold = pack_type_has_codegen_witness<node_t>(ba_type);
@@ -243,38 +243,32 @@ void check_splitter() {
 	}
 }
 
-// A finite algebra reads its one as every atom and its zero as none, whichever
-// shape core gives the constant (a canonicalized one is a typed bf_t).
-template <typename BA>
-void check_finite_bits() {
-	using desc = ba_descriptor<BA, node_t>;
-	if constexpr (ba_has_finite_bits<node_t, BA>) {
-		tref type = desc::type_tree();
-		const size_t ba_type = ba_types<node_t>::id(type);
-		const size_t n = desc::finite_width(ba_type);
-		CHECK(n > 0);
-		auto one = parsed_literal<BA>(desc::literal_one(type), type);
-		auto zero = parsed_literal<BA>(desc::literal_zero(type), type);
-		REQUIRE(one.has_value());
-		REQUIRE(zero.has_value());
-		auto bits = [&](const BA& x) {
-			return desc::finite_bits(ba_type, tau::get(tau::bf,
-				tau::get_ba_constant(typename node_t::constant(x),
-					ba_type)));
-		};
-		using bits_t = std::optional<std::vector<bool>>;
-		CHECK(bits(one.value()) == bits_t{ std::vector<bool>(n, true) });
-		CHECK(bits(zero.value()) == bits_t{ std::vector<bool>(n, false) });
-	}
-}
-
 // A modular algebra reads back the digits of every constant it builds, at
-// each width it has; an unparameterized one has its own width only.
+// each width it has; an unparameterized one has its own width only. It reads
+// its one as every atom and its zero as none, whichever shape core gives the
+// constant (a canonicalized one is a typed bf_t).
 template <typename BA>
 void check_modular_bits() {
 	using desc = ba_descriptor<BA, node_t>;
 	if constexpr (ba_has_modular_bits<node_t, BA>) {
-		std::vector<size_t> types{ ba_types<node_t>::id(desc::type_tree()) };
+		tref type = desc::type_tree();
+		const size_t ba_type = ba_types<node_t>::id(type);
+		const size_t width = desc::modular_width(ba_type);
+		REQUIRE(width > 0);
+		auto one = parsed_literal<BA>(desc::literal_one(type), type);
+		auto zero = parsed_literal<BA>(desc::literal_zero(type), type);
+		REQUIRE(one.has_value());
+		REQUIRE(zero.has_value());
+		auto read = [&](const BA& x) {
+			return desc::modular_bits(ba_type, tau::get(tau::bf,
+				tau::get_ba_constant(typename node_t::constant(x),
+					ba_type)));
+		};
+		using bits_t = std::optional<std::string>;
+		CHECK(read(one.value()) == bits_t{ std::string(width, '1') });
+		CHECK(read(zero.value()) == bits_t{ std::string(width, '0') });
+
+		std::vector<size_t> types{ ba_type };
 		if constexpr (ba_has_type_tree_for<node_t, BA>) {
 			constexpr unsigned short widths[] = { 1, 8, 64, 65, 128 };
 			for (unsigned short w : widths) {
@@ -462,7 +456,6 @@ void check_ba() {
 		check_literals_and_predicates<BA>();
 		check_classification<BA>();
 		check_constant_builders<BA>();
-		check_finite_bits<BA>();
 		check_modular_bits<BA>();
 		check_domain_elements<BA>();
 		check_rendering<BA>();

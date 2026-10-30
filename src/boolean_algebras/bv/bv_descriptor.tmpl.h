@@ -421,34 +421,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 			make_bitvector_value(n, std::string(bits), 2), ba_type) });
 	}
 
-	/// The width n of `bv[n]`, whose atoms are its n bits; 0 for a bare `bv`.
-	static size_t finite_width(size_t ba_type) {
-		const tref type_tree = get_ba_type_tree<node_t>(ba_type);
-		return type_tree ? type_param(type_tree).value_or(0) : 0;
-	}
-
-	/// The bits of the bv constant @p c, bit i the one of weight 2^i.
-	static std::optional<std::vector<bool>> finite_bits(size_t ba_type,
-		tref c)
-	{
-		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-		const size_t n = finite_width(ba_type);
-		if (!n) return std::nullopt;
-		if (x.is(tau::bf_f) || x.is(tau::bf_t))
-			return std::vector<bool>(n, x.is(tau::bf_t));
-		if (!x.is_ba_constant()) return std::nullopt;
-		const auto v = x.get_ba_constant();
-		const bv* b = std::get_if<bv>(&v);
-		if (b == nullptr || !b->isBitVectorValue()) return std::nullopt;
-		// Most significant first.
-		const std::string s = b->getBitVectorValue(2);
-		if (s.size() != n) return std::nullopt;
-		std::vector<bool> bits(n);
-		for (size_t i = 0; i < n; ++i) bits[i] = s[n - 1 - i] == '1';
-		return bits;
-	}
-
 	/**
 	 * @brief The all-zeros bitvector of @p ba_type, wrapped as a bf constant.
 	 * @pre @p ba_type carries a width, as for literal_one.

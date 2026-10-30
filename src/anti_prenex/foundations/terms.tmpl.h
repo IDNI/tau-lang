@@ -1048,7 +1048,7 @@ std::optional<ba_type_id> linear_reader<node>::plain(tref t) {
 		ba_type_id v = 0;
 		ok = meet(v, b.get_ba_type()) && meet(v, op.get_ba_type());
 		auto constant = [&v](tref c) {
-			return pack_finite_bits<node>(v, c); };
+			return pack_modular_bits<node>(v, c); };
 		switch (op.get_type()) {
 		case tau::bf_cast: {
 			const ba_type_id u = value_of(op.first());
@@ -1076,8 +1076,7 @@ std::optional<ba_type_id> linear_reader<node>::plain(tref t) {
 				break;
 			case tau::bf_div: case tau::bf_mod: {
 				const auto c = constant(op.second());
-				ok = c && std::ranges::find(*c, true)
-					!= c->end();
+				ok = c && c->find('1') != std::string::npos;
 				linear = true;
 				break;
 			}

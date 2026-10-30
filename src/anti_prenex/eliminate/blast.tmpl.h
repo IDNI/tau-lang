@@ -11,8 +11,8 @@
  * `r ∈ 0..R−1` by first occurrence in pre-order, and its bit `i` is the
  * library variable `i·R + r + 1`: slice-major, so that an equation's `⋀ᵢ`
  * stays linear (§7), and slice `i` holds bit `i` of every variable that
- * wide. A constant is read against the same enumeration: its bit `i` is bit
- * `i` of `pack_finite_bits` of its type, atom `i` of the type. Canonical
+ * wide. A constant is read against the same enumeration: its bit `i` is
+ * digit `i` from the right of `pack_modular_bits`, atom `i`. Canonical
  * ids make one rank per variable node sound: sibling scopes that share an
  * id share its bits, and each quantifies them before the two are combined;
  * an outer id exceeds every id below it, so no scope shadows another.
@@ -132,7 +132,7 @@ struct sweeper {
 	/// The width the type @p t is read at: 0 for one the sweep does not
 	/// read — untyped, not finite, or of another algebra than the query's.
 	size_t width_of(ba_type_id t) {
-		return types.admits(t) ? pack_finite_width<node>(t) : 0;
+		return types.admits(t) ? pack_modular_width<node>(t) : 0;
 	}
 
 	/// The reading of the type @p t, opened on first use; null for a type
@@ -452,9 +452,11 @@ const slices& sweeper<node>::term(tref n, reading& r) {
 	} else if (a.is(tau::bf_t) || a.is(tau::bf_f)) {
 		s.assign(width, a.is(tau::bf_t) ? handle::one() : handle::zero());
 	} else if (a.is_ba_constant()) {
-		const auto bits = pack_finite_bits<node>(r.type, n);
+		const auto bits = pack_modular_bits<node>(r.type, n);
 		if (!bits) return fail_term(r);
-		s = arith.constant(*bits);
+		for (size_t i = 0; i < width; ++i)
+			s[i] = (*bits)[width - 1 - i] == '1' ? handle::one()
+				: handle::zero();
 	} else if (a.is(tau::bf_neg)) {
 		const slices& x = term(a.first(), r);
 		for (size_t i = 0; i < width; ++i) s[i] = ~x[i];
@@ -563,7 +565,7 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 		if (!is_logical_or_functional_quant<node>(m)) return true;
 		const tref v = tau::trim(m);
 		if (rank.try_emplace(v, rank.size()).second)
-			widest = std::max(widest, pack_finite_width<node>(
+			widest = std::max(widest, pack_modular_width<node>(
 				tau::get(v).get_ba_type()));
 		return true;
 	};

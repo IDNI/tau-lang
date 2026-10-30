@@ -6,7 +6,7 @@
  * on its operands' bit vectors, the result's bits out.
  *
  * A WORD is its bits, bit `i` of weight `2^i`, read unsigned mod `2^n`: the
- * reading `ba_has_finite_bits` declares and the solver shares. A BIT is any
+ * reading `ba_has_modular_bits` declares and the solver shares. A BIT is any
  * type with `&`, `|`, `^` and `~` that compares equal to `true` exactly when
  * it is the constant one and to `false` when it is the constant zero. A
  * constant operand — a multiplier, a divisor, a shift count — is a `bits`.
