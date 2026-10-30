@@ -1,0 +1,310 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// Unit tests for src/heuristics/normalize_arith.h: the arithmetic form of a
+// term and its lone-term spelling. Every expected spelling is built through
+// the same construction hooks the heuristic uses, so equal spellings are one
+// node. Where two atoms meet, the expectation orders them by `subtree_less`.
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+#include "heuristics/normalize_arith.h"
+
+namespace {
+
+bool same(tref a, tref b) { return tau::subtree_equals(a, b); }
+
+const auto keep = [](tref t) { return t; };
+
+tref norm(tref t) { return normalize_arith<node_t>(t, keep); }
+
+/// A Boolean simplifier that records what it is handed and returns it.
+struct recorder {
+	std::vector<tref>* seen;
+	tref operator()(tref t) const { seen->push_back(t); return t; }
+};
+
+} // namespace
+
+TEST_SUITE("normalize_arith: no arithmetic type") {
+
+	TEST_CASE("a term of a type without modular arithmetic is kept") {
+		std::vector<tref> seen;
+		const tref x = tau::build_bf_variable("x", sbf_type_id<node_t>());
+		const tref y = tau::build_bf_variable("y", sbf_type_id<node_t>());
+		const tref t = build_bf_and<node_t>(x, build_bf_neg<node_t>(y));
+		CHECK(same(normalize_arith<node_t>(t, recorder{ &seen }), t));
+		CHECK(seen.empty());
+	}
+
+	TEST_CASE("an untyped term is kept") {
+		const tref t = build_bf_or<node_t>(tau::build_bf_variable("x", 0),
+			tau::build_bf_variable("y", 0));
+		CHECK(same(norm(t), t));
+	}
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+
+namespace {
+
+size_t bvt(size_t n) { return bv_type_id<node_t>(n); }
+
+tref bvvar(const char* name, size_t n = 8) {
+	return tau::build_bf_variable(name, bvt(n));
+}
+
+tref k(const modular_word& w) {
+	return pack_modular_constant<node_t>(bvt(w.width()), w.to_bits());
+}
+tref k(uint64_t v, size_t n = 8) { return k(modular_word(n, v)); }
+
+tref add(tref l, tref r) { return build_bf_add<node_t>(l, r); }
+tref sub(tref l, tref r) { return build_bf_sub<node_t>(l, r); }
+tref mul(tref l, tref r) { return build_bf_mul<node_t>(l, r); }
+tref shl(tref l, tref r) { return build_bf_shl<node_t>(l, r); }
+tref cmp(tref t)         { return build_bf_neg<node_t>(t); }
+
+/// @p a and @p b in content order.
+std::pair<tref, tref> ordered(tref a, tref b) {
+	return tau::subtree_less(b, a) ? std::pair{ b, a } : std::pair{ a, b };
+}
+
+} // namespace
+
+TEST_SUITE("normalize_arith: lone-term spelling") {
+
+	TEST_CASE("constants fold modulo 2^n") {
+		const tref x = bvvar("x");
+		CHECK(same(norm(sub(add(x, k(3)), x)), k(3)));
+		CHECK(same(norm(sub(add(x, k(3)), add(x, k(5)))), k(254)));
+		CHECK(same(norm(sub(x, x)), k(0)));
+	}
+
+	TEST_CASE("a monomial is spelled with its coefficient first") {
+		const tref x = bvvar("x");
+		CHECK(same(norm(add(x, x)), mul(k(2), x)));
+		CHECK(same(norm(mul(x, k(2))), mul(k(2), x)));
+		CHECK(same(norm(mul(k(3), mul(x, k(5)))), mul(k(15), x)));
+		// `1 ×` is omitted.
+		CHECK(same(norm(sub(mul(k(2), x), x)), x));
+	}
+
+	TEST_CASE("added monomials, then subtracted ones, then the constant") {
+		const auto [a, b] = ordered(bvvar("x"), bvvar("y"));
+		// 3·b ⊞ 200·a ⊞ 7: 200 lies above 2^7, so `⊟ 56 × a` follows.
+		const tref t = add(add(k(7), mul(a, k(200))), mul(b, k(3)));
+		CHECK(same(norm(t), add(sub(mul(k(3), b), mul(k(56), a)), k(7))));
+		// Content order decides between added monomials.
+		CHECK(same(norm(add(b, a)), add(a, b)));
+		CHECK(same(norm(sub(b, a)), sub(b, a)));
+		CHECK(same(norm(sub(a, b)), sub(a, b)));
+	}
+
+	TEST_CASE("2^(n-1) is added, every value above subtracted") {
+		const tref x = bvvar("x");
+		CHECK(same(norm(add(k(128), x)), add(x, k(128))));
+		CHECK(same(norm(add(k(129), x)), sub(x, k(127))));
+		CHECK(same(norm(add(k(250), x)), sub(x, k(6))));
+		CHECK(same(norm(mul(x, k(128))), mul(k(128), x)));
+		CHECK(same(norm(mul(x, k(129))), sub(k(0), mul(k(127), x))));
+	}
+
+	TEST_CASE("with no monomial added the constant leads") {
+		const tref x = bvvar("x");
+		const tref minus_x = mul(x, k(255));
+		CHECK(same(norm(minus_x), sub(k(0), x)));
+		CHECK(same(norm(add(minus_x, k(5))), sub(k(5), x)));
+		CHECK(same(norm(sub(minus_x, k(3))), sub(k(253), x)));
+		const auto [a, b] = ordered(bvvar("y"), bvvar("z"));
+		CHECK(same(norm(sub(sub(k(0), b), a)), sub(sub(k(0), a), b)));
+	}
+
+	TEST_CASE("-m - 1 of a single atom is written back as m'") {
+		const tref x = bvvar("x");
+		CHECK(same(norm(sub(mul(x, k(255)), k(1))), cmp(x)));
+		CHECK(same(norm(cmp(x)), cmp(x)));
+		// A monomial of two atoms is no single atom.
+		const auto [a, b] = ordered(bvvar("y"), bvvar("z"));
+		const tref ab = mul(a, b);
+		CHECK(same(norm(sub(sub(k(0), ab), k(1))), sub(k(255), ab)));
+	}
+}
+
+TEST_SUITE("normalize_arith: reading forms") {
+
+	TEST_CASE("the complement bridge reads f' as -f - 1") {
+		const tref x = bvvar("x");
+		CHECK(same(norm(cmp(add(x, k(1)))), sub(k(254), x)));
+		CHECK(same(norm(add(cmp(x), x)), k(255)));
+		CHECK(same(norm(add(cmp(x), k(1))), sub(k(0), x)));
+	}
+
+	TEST_CASE("a shift by a constant is a product with 2^k") {
+		const tref x = bvvar("x"), y = bvvar("y");
+		CHECK(same(norm(shl(x, k(2))), mul(k(4), x)));
+		CHECK(same(norm(shl(x, k(8))), k(0)));
+		CHECK(same(norm(shl(add(x, k(1)), k(1))), add(mul(k(2), x), k(2))));
+		// By a non-constant it is opaque, its arguments spelled.
+		CHECK(same(norm(shl(x, y)), shl(x, y)));
+		CHECK(same(norm(shl(add(x, x), y)), shl(mul(k(2), x), y)));
+	}
+
+	TEST_CASE("a constant factor distributes, a sum times a non-constant does not") {
+		const tref x = bvvar("x"), y = bvvar("y");
+		CHECK(same(norm(mul(k(2), add(x, k(1)))), add(mul(k(2), x), k(2))));
+		const tref s = add(x, k(1));
+		const auto [p, q] = ordered(s, y);
+		CHECK(same(norm(mul(s, y)), mul(p, q)));
+		CHECK(same(norm(mul(y, s)), mul(p, q)));
+		CHECK(same(norm(mul(s, mul(k(3), y))), mul(mul(k(3), p), q)));
+		// The sum keeps its content and is spelled first.
+		CHECK(same(norm(mul(add(x, add(k(1), x)), y)),
+			norm(mul(add(mul(k(2), x), k(1)), y))));
+	}
+
+	TEST_CASE("single monomials multiply into one monomial") {
+		const auto [a, b] = ordered(bvvar("x"), bvvar("y"));
+		CHECK(same(norm(mul(mul(k(2), b), mul(a, k(3)))),
+			mul(mul(k(6), a), b)));
+		CHECK(same(norm(mul(a, a)), mul(a, a)));
+		// A coefficient vanishing modulo 2^n drops the monomial.
+		CHECK(same(norm(add(mul(mul(k(16), a), mul(k(16), b)), k(1))), k(1)));
+	}
+
+	TEST_CASE("two spellings of one form give one node") {
+		const auto [a, b] = ordered(bvvar("x"), bvvar("y"));
+		CHECK(same(norm(add(a, b)), norm(add(b, a))));
+		CHECK(same(norm(mul(a, b)), norm(mul(b, a))));
+		CHECK(same(norm(sub(add(mul(k(3), a), mul(k(2), b)), a)),
+			norm(add(mul(k(2), b), mul(k(2), a)))));
+		CHECK(same(norm(cmp(a)), norm(sub(sub(k(0), a), k(1)))));
+	}
+}
+
+TEST_SUITE("normalize_arith: atoms") {
+
+	TEST_CASE("an opaque operator's arguments are spelled as lone terms") {
+		const tref x = bvvar("x"), y = bvvar("y");
+		CHECK(same(norm(build_bf_div<node_t>(add(x, x), y)),
+			build_bf_div<node_t>(mul(k(2), x), y)));
+		CHECK(same(norm(add(build_bf_mod<node_t>(x, add(y, y)), x)),
+			norm(add(x, build_bf_mod<node_t>(x, mul(k(2), y))))));
+	}
+
+	TEST_CASE("a Boolean atom is keyed by the caller's simplifier") {
+		const tref x = bvvar("x"), y = bvvar("y");
+		const tref b = build_bf_and<node_t>(x, add(y, y));
+		const tref keyed = build_bf_and<node_t>(x, mul(k(2), y));
+		std::vector<tref> seen;
+		const tref r = normalize_arith<node_t>(add(b, b), recorder{ &seen });
+		REQUIRE(seen.size() == 1);
+		CHECK(same(seen[0], keyed));
+		CHECK(same(r, mul(k(2), keyed)));
+		// What the simplifier answers is read back as a form.
+		auto to_zero = [&keyed](tref t) {
+			return same(t, keyed) ? k(0) : t; };
+		CHECK(same(normalize_arith<node_t>(add(b, x), to_zero), x));
+	}
+
+	TEST_CASE("only a maximal Boolean term is keyed") {
+		const tref x = bvvar("x"), y = bvvar("y"), z = bvvar("z");
+		std::vector<tref> seen;
+		const tref t = build_bf_or<node_t>(build_bf_and<node_t>(x, y), z);
+		CHECK(same(normalize_arith<node_t>(t, recorder{ &seen }), t));
+		REQUIRE(seen.size() == 1);
+		CHECK(same(seen[0], t));
+		seen.clear();
+		const tref u = build_bf_or<node_t>(
+			build_bf_and<node_t>(add(x, x), y), z);
+		const tref spelled = build_bf_or<node_t>(
+			build_bf_and<node_t>(mul(k(2), x), y), z);
+		CHECK(same(normalize_arith<node_t>(u, recorder{ &seen }), spelled));
+		REQUIRE(seen.size() == 1);
+		CHECK(same(seen[0], spelled));
+		// A Boolean term also met outside one is keyed there on its own.
+		seen.clear();
+		const tref b = build_bf_and<node_t>(x, y);
+		normalize_arith<node_t>(add(build_bf_or<node_t>(b, z), b),
+			recorder{ &seen });
+		CHECK(seen.size() == 2);
+	}
+
+	TEST_CASE("a cast is an atom whose operand is spelled at its own width") {
+		const tref z = bvvar("z", 16);
+		const tref c = build_bf_cast<node_t>(add(z, z), bvt(8));
+		const tref spelled = build_bf_cast<node_t>(mul(k(2, 16), z), bvt(8));
+		CHECK(same(norm(c), spelled));
+		CHECK(same(norm(add(c, c)), mul(k(2), spelled)));
+	}
+
+	TEST_CASE("width 1 goes to the Boolean simplifier whole") {
+		const tref x = bvvar("x", 1), y = bvvar("y", 1);
+		const tref t = add(x, y);
+		std::vector<tref> seen;
+		CHECK(same(normalize_arith<node_t>(t, recorder{ &seen }), t));
+		REQUIRE(seen.size() == 1);
+		CHECK(same(seen[0], t));
+		// Below a cast as well.
+		seen.clear();
+		const tref c = build_bf_cast<node_t>(t, bvt(8));
+		normalize_arith<node_t>(add(c, bvvar("w")), recorder{ &seen });
+		REQUIRE(seen.size() == 1);
+		CHECK(same(seen[0], t));
+	}
+}
+
+TEST_SUITE("normalize_arith: widths above 64") {
+
+	TEST_CASE("bv[65]") {
+		const tref x = bvvar("x", 65);
+		const modular_word three(65, 3);
+		CHECK(same(norm(sub(sub(k(0, 65), x), k(3, 65))), sub(k(-three), x)));
+		CHECK(same(norm(add(x, x)), mul(k(2, 65), x)));
+		CHECK(same(norm(sub(sub(k(0, 65), x), k(1, 65))), cmp(x)));
+		CHECK(same(norm(add(x, k(-three))), sub(x, k(3, 65))));
+	}
+
+	TEST_CASE("bv[128]") {
+		const tref x = bvvar("x", 128);
+		const modular_word half = modular_word(128, 1).shl(127);
+		CHECK(same(norm(shl(x, k(127, 128))), mul(k(half), x)));
+		CHECK(same(norm(shl(x, k(128, 128))), k(0, 128)));
+		CHECK(same(norm(add(x, k(half))), add(x, k(half))));
+		CHECK(same(norm(add(x, k(half + modular_word(128, 1)))),
+			sub(x, k(half - modular_word(128, 1)))));
+		CHECK(same(norm(mul(x, k(-modular_word(128, 1)))),
+			sub(k(0, 128), x)));
+	}
+}
+
+TEST_SUITE("normalize_arith: memo") {
+
+	TEST_CASE("the memo is asked for the whole term and its answer kept") {
+		const tref x = bvvar("x");
+		const tref t = add(x, x);
+		size_t calls = 0;
+		tref key = nullptr;
+		auto passing = [&](tref k, const auto& compute) {
+			++calls, key = k;
+			return compute();
+		};
+		CHECK(same(normalize_arith<node_t>(t, keep, passing), mul(k(2), x)));
+		CHECK(calls == 1);
+		CHECK(same(key, t));
+		auto canned = [&](tref, const auto&) { return x; };
+		CHECK(same(normalize_arith<node_t>(t, keep, canned), x));
+	}
+
+	TEST_CASE("a term of no arithmetic type does not reach the memo") {
+		size_t calls = 0;
+		auto counting = [&](tref, const auto& compute) {
+			++calls;
+			return compute();
+		};
+		const tref s = tau::build_bf_variable("s", sbf_type_id<node_t>());
+		normalize_arith<node_t>(s, keep, counting);
+		CHECK(calls == 0);
+	}
+}
+
+#endif // TAU_PACK_HAS_BA_BV

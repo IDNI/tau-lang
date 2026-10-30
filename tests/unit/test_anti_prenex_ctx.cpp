@@ -332,13 +332,14 @@ TEST_CASE("the pure-function caches: one call with the table, two without") {
 	for (int i = 0; i < 2; ++i) {
 		CHECK(ap::memoised<node_t, ap::table::term_of_memo>(k, term) == v);
 		CHECK(ap::memoised<node_t, ap::table::simplify_term_memo>(k, term) == v);
+		CHECK(ap::memoised<node_t, ap::table::normalize_arith_memo>(k, term) == v);
 		CHECK(ap::memoised<node_t, ap::table::mem_size_memo>(k, size) == 4);
 	}
-	// The three are separate tables; the result is the same either way.
+	// The four are separate tables; the result is the same either way.
 #ifdef TAU_CACHE
-	CHECK(calls == 3);
+	CHECK(calls == 4);
 #else
-	CHECK(calls == 6);
+	CHECK(calls == 8);
 #endif
 }
 
@@ -441,6 +442,7 @@ TEST_CASE("flush clears the solver-dependent tables and nothing else") {
 	ap::store<node_t, ap::table::term_of_memo>(k, v);
 	ap::store<node_t, ap::table::mem_size_memo>(k, 6);
 	ap::store<node_t, ap::table::simplify_term_memo>(k, v);
+	ap::store<node_t, ap::table::normalize_arith_memo>(k, v);
 
 	ap::flush_solver_dependent<node_t>();
 
@@ -458,6 +460,7 @@ TEST_CASE("flush clears the solver-dependent tables and nothing else") {
 	CHECK(*ap::find<node_t, ap::table::term_of_memo>(k) == v);
 	CHECK(*ap::find<node_t, ap::table::mem_size_memo>(k) == 6);
 	CHECK(*ap::find<node_t, ap::table::simplify_term_memo>(k) == v);
+	CHECK(*ap::find<node_t, ap::table::normalize_arith_memo>(k) == v);
 }
 
 TEST_CASE("cof_memo pins terms that are not subtrees of its key") {

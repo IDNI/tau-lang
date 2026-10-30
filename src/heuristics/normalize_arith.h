@@ -1,0 +1,68 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file normalize_arith.h
+ * @brief NORMALIZE_ARITH: the one spelling of a term of an arithmetic type.
+ *
+ * An ARITHMETIC TYPE of width n is one whose values are the integers
+ * 0 .. 2^n - 1 under arithmetic modulo 2^n (`pack_modular_width`). Its terms
+ * are read as ARITHMETIC FORMS: monomials with coefficients modulo 2^n plus a
+ * constant, every coefficient nonzero. A form is read through `+`, `-`, `*`,
+ * `<<` by a constant and the complement `f'`, read as `-f - 1`; everything
+ * else is an ATOM of the form: a variable, a Boolean term, an opaque operator
+ * (`/ % >> min max`, `<<` by a non-constant, a reference, a functional
+ * quantifier), a cast, an unreadable constant, and a sum that is a factor of
+ * a product. Monomials and the atoms in a monomial follow the content order
+ * (`subtree_less`).
+ */
+
+#ifndef __IDNI__TAU__NORMALIZE_ARITH_H__
+#define __IDNI__TAU__NORMALIZE_ARITH_H__
+
+#include "tau_tree.h"
+#include "heuristics/modular_word.h"
+
+namespace idni::tau_lang {
+
+/// The memo of a caller that keeps none: every call computes.
+struct normalize_arith_no_memo {
+	tref operator()(tref, const auto& compute) const { return compute(); }
+};
+
+/**
+ * @brief The lone-term spelling of the term @p t of an arithmetic type.
+ *
+ * One bottom-up pass over @p t, each node once: a node's form is read from
+ * its children's forms, an atom's arguments are spelled as lone terms first
+ * and a maximal Boolean term — one not below a Boolean operator — is then
+ * keyed by @p simplify_boolean as a whole. The form is spelled
+ * - `-m - 1`, `m` a single atom, as `m'`;
+ * - otherwise the monomials with coefficient `c <= 2^(n-1)` added in content
+ *   order, then those above subtracted as `(2^n - c) * m`, then the constant,
+ *   added when `<= 2^(n-1)`, subtracted as `2^n - c` above, omitted when `0`;
+ * - when no monomial is added, the constant leads as its value and every
+ *   monomial is subtracted after it: in `bv[8]`, `-x` is `0 - x`;
+ * - a form with no monomial as its constant;
+ * - a monomial as `c * m1 * ... * mk`, the coefficient first, `1 *` omitted.
+ * Every node is built through the construction hooks.
+ *
+ * A term of width 1 is Boolean: it goes to @p simplify_boolean whole. A term
+ * of any other type comes back as it is.
+ *
+ * @param t A `bf` term in the plain regime: no stored BDD below it.
+ * @param simplify_boolean `tref(tref)`, the caller's Boolean term simplifier.
+ * @param memo `tref(tref t, const auto& compute)`: the result for @p t, from
+ * a cache or from `compute()`. It is keyed by the term alone, so one memo
+ * serves one @p simplify_boolean.
+ * @return The spelling of @p t, without a right sibling.
+ */
+template <NodeType node, typename SimplifyBoolean,
+	typename Memo = normalize_arith_no_memo>
+tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
+	const Memo& memo = {});
+
+} // namespace idni::tau_lang
+
+#include "normalize_arith.tmpl.h"
+
+#endif // __IDNI__TAU__NORMALIZE_ARITH_H__

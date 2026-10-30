@@ -1,0 +1,378 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+#include <algorithm>
+#include <cstdint>
+#include <deque>
+#include <iterator>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "normalize_arith.h" // Only for IDE resolution, not really needed.
+
+namespace idni::tau_lang {
+
+namespace normalize_arith_detail {
+
+/// A product of atoms in content order; a repeated atom repeats.
+using monomial = std::vector<tref>;
+
+template <NodeType node>
+bool monomial_less(const monomial& a, const monomial& b) {
+	return std::ranges::lexicographical_compare(a, b, subtree_less<node>{});
+}
+
+struct summand {
+	monomial m;
+	modular_word c;
+};
+
+/// An arithmetic form: its summands in content order, each coefficient
+/// nonzero, and the constant.
+struct form {
+	std::vector<summand> terms;
+	modular_word constant;
+	explicit form(modular_word c) : constant(std::move(c)) {}
+};
+
+/// @p f times @p k; a summand whose coefficient vanishes drops.
+inline form scaled(const form& f, const modular_word& k) {
+	form r(f.constant * k);
+	for (const summand& s : f.terms)
+		if (modular_word c = s.c * k; !c.is_zero())
+			r.terms.push_back({ s.m, std::move(c) });
+	return r;
+}
+
+/// @p a plus @p b, or minus it when @p minus.
+template <NodeType node>
+form sum(const form& a, const form& b, bool minus) {
+	form r(minus ? a.constant - b.constant : a.constant + b.constant);
+	r.terms.reserve(a.terms.size() + b.terms.size());
+	auto i = a.terms.begin(), j = b.terms.begin();
+	while (i != a.terms.end() || j != b.terms.end()) {
+		if (j == b.terms.end()
+			|| (i != a.terms.end() && monomial_less<node>(i->m, j->m)))
+				r.terms.push_back(*i++);
+		else if (i == a.terms.end() || monomial_less<node>(j->m, i->m)) {
+			r.terms.push_back({ j->m, minus ? -j->c : j->c });
+			++j;
+		} else {
+			if (modular_word c = minus ? i->c - j->c : i->c + j->c;
+				!c.is_zero()) r.terms.push_back({ i->m, std::move(c) });
+			++i, ++j;
+		}
+	}
+	return r;
+}
+
+/// The complement bridge: `f'` is `-f - 1`.
+inline form complement(const form& f) {
+	const modular_word one(f.constant.width(), 1);
+	form r = scaled(f, -one);
+	r.constant = r.constant - one;
+	return r;
+}
+
+/// The form of one summand alone.
+inline form of_summand(summand s) {
+	form r(modular_word(s.c.width()));
+	r.terms.push_back(std::move(s));
+	return r;
+}
+
+/// The value of a constant form as a shift amount, saturated; nullopt when
+/// the form has a monomial.
+inline std::optional<size_t> shift_amount(const form& k) {
+	if (!k.terms.empty()) return std::nullopt;
+	const std::string bits = k.constant.to_bits();
+	const size_t first = bits.find('1');
+	if (first == std::string::npos) return 0;
+	if (bits.size() - first > 64) return std::numeric_limits<size_t>::max();
+	uint64_t w = 0;
+	bits_to_words(std::string_view(bits).substr(first), std::span(&w, 1));
+	return w > std::numeric_limits<size_t>::max()
+		? std::numeric_limits<size_t>::max() : size_t(w);
+}
+
+/// One NORMALIZE_ARITH pass over one term.
+template <NodeType node, typename SimplifyBoolean>
+struct pass {
+	using tau = tree<node>;
+
+	/// An arithmetic node met by the pass: its form, of its type, and its
+	/// lone-term spelling once asked for.
+	struct info {
+		form f;
+		size_t type;
+		tref spelled = nullptr;
+	};
+
+	const SimplifyBoolean& simplify_boolean;
+	/// Every node of an arithmetic type of width at least 2 met so far,
+	/// but for a Boolean term not yet asked for as an atom.
+	subtree_unordered_map<node, info> forms;
+	/// Every Boolean term met so far, rebuilt over its arguments, a Boolean
+	/// one unkeyed: only a term asked for outside a Boolean term is keyed.
+	subtree_unordered_map<node, tref> booleans;
+	/// Every other node met so far whose spelling differs from it.
+	subtree_unordered_map<node, tref> changed;
+	/// The spellings built so far, read back as their forms when a rebuilt
+	/// atom comes out as one of them.
+	subtree_unordered_map<node, const form*> spelled_forms;
+	/// The forms of children read as constants or atoms, not as nodes of
+	/// the form's own type; a deque keeps references to them stable.
+	std::deque<form> loose;
+	std::unordered_map<size_t, size_t> widths;
+
+	explicit pass(const SimplifyBoolean& s) : simplify_boolean(s) {}
+
+	size_t width_of(size_t type) {
+		if (type == 0) return 0;
+		auto [it, fresh] = widths.try_emplace(type, 0);
+		if (fresh) it->second = pack_modular_width<node>(type);
+		return it->second;
+	}
+
+	tref run(tref t) {
+		auto visit = [this](tref n) { return enter(n); };
+		auto up = [this](tref n) { finish(n); };
+		pre_order<node>(t).visit_unique(visit, all, up);
+		return out(t);
+	}
+
+	/// The operators whose node is read into its `bf` parent's form.
+	static bool is_form_operator(size_t nt) {
+		return nt == tau::bf_add || nt == tau::bf_sub
+			|| nt == tau::bf_mul || nt == tau::bf_neg
+			|| nt == tau::bf_shl;
+	}
+
+	static bool is_boolean_operator(size_t nt) {
+		return nt == tau::bf_and || nt == tau::bf_or
+			|| nt == tau::bf_xor || nt == tau::bf_nand
+			|| nt == tau::bf_nor || nt == tau::bf_xnor;
+	}
+
+	/// Whether to descend into @p n. A leaf of an arithmetic type and a
+	/// term of another type are finished here.
+	bool enter(tref n) {
+		const tau& x = tau::get(n);
+		if (!x.is(tau::bf)) return true;
+		const size_t type = x.get_ba_type();
+		const size_t w = width_of(type);
+		if (w == 0) return false;
+		if (w == 1) {
+			changed.emplace(n, simplify_boolean(
+				tau::trim_right_sibling(n)));
+			return false;
+		}
+		const tau& op = x[0];
+		if (op.is(tau::variable) || op.is_ba_constant()
+			|| op.is(tau::bf_t) || op.is(tau::bf_f))
+		{
+			forms.emplace(n, info{ read(n, type), type });
+			return false;
+		}
+		return true;
+	}
+
+	void finish(tref n) {
+		const tau& x = tau::get(n);
+		if (!x.is(tau::bf)) {
+			if (is_form_operator(x.get_type())) return;
+			if (const tref r = rebuilt(n); r != n) changed.emplace(n, r);
+			return;
+		}
+		const size_t type = x.get_ba_type();
+		const tau& op = x[0];
+		const size_t nt = op.get_type();
+		auto record = [&](form f) {
+			forms.emplace(n, info{ std::move(f), type });
+		};
+		switch (nt) {
+		case tau::bf_add: case tau::bf_sub:
+			return record(sum<node>(child_form(op.first(), type),
+				child_form(op.second(), type), nt == tau::bf_sub));
+		case tau::bf_mul:
+			return record(product(op.first(), op.second(), type));
+		case tau::bf_neg:
+			return record(complement(child_form(op.first(), type)));
+		case tau::bf_shl:
+			if (const info* i = find_info(op.second()))
+				if (const auto k = shift_amount(i->f)) {
+					const modular_word one(width_of(type), 1);
+					return record(scaled(
+						child_form(op.first(), type),
+						one.shl(*k)));
+				}
+			break;
+		default: break;
+		}
+		// An atom over its spelled arguments; the hooks may fold the
+		// rebuilt node, so it is read back.
+		const tref op_out = is_form_operator(nt) ? rebuilt(op.get())
+			: out(op.get());
+		const tref a = op_out == op.get() ? tau::trim_right_sibling(n)
+			: tau::get(x.value, op_out);
+		if (is_boolean_operator(nt)) booleans.emplace(n, a);
+		else record(read(a, type));
+	}
+
+	/// The info of the arithmetic node @p c, a Boolean term keyed on this
+	/// first request; nullptr for a node of no arithmetic type.
+	info* find_info(tref c) {
+		if (const auto it = forms.find(c); it != forms.end())
+			return &it->second;
+		const auto it = booleans.find(c);
+		if (it == booleans.end()) return nullptr;
+		const size_t type = tau::get(c).get_ba_type();
+		return &forms.emplace(c, info{ read(simplify_boolean(it->second),
+			type), type }).first->second;
+	}
+
+	/// AF of the product of the children @p l and @p r: a constant factor
+	/// distributes, two single monomials multiply, and any other factor is
+	/// an atom of the product.
+	form product(tref l, tref r, size_t type) {
+		const form& a = child_form(l, type);
+		const form& b = child_form(r, type);
+		if (a.terms.empty()) return scaled(b, a.constant);
+		if (b.terms.empty()) return scaled(a, b.constant);
+		const modular_word one(width_of(type), 1);
+		auto factor = [&](const form& f, tref c) {
+			return f.terms.size() == 1 && f.constant.is_zero()
+				? f.terms[0] : summand{ { out(c) }, one };
+		};
+		const summand fa = factor(a, l), fb = factor(b, r);
+		form p(modular_word(width_of(type)));
+		if (modular_word c = fa.c * fb.c; !c.is_zero()) {
+			monomial m;
+			m.reserve(fa.m.size() + fb.m.size());
+			std::ranges::merge(fa.m, fb.m, std::back_inserter(m),
+				subtree_less<node>{});
+			p.terms.push_back({ std::move(m), std::move(c) });
+		}
+		return p;
+	}
+
+	/// The form of the child @p c of a node of @p type.
+	const form& child_form(tref c, size_t type) {
+		if (const info* i = find_info(c); i && i->type == type)
+			return i->f;
+		return loose.emplace_back(read(out(c), type));
+	}
+
+	/// The node @p r of @p type read back: a constant, a spelling of this
+	/// pass, or else an atom.
+	form read(tref r, size_t type) {
+		r = tau::trim_right_sibling(r);
+		if (auto bits = pack_modular_bits<node>(type, r))
+			return form(modular_word::from_bits(*bits));
+		if (const auto it = spelled_forms.find(r);
+			it != spelled_forms.end()) return *it->second;
+		const size_t w = width_of(type);
+		return of_summand({ { r }, modular_word(w, 1) });
+	}
+
+	/// What @p c becomes in its parent.
+	tref out(tref c) {
+		if (info* i = find_info(c)) return spell(*i);
+		if (const auto it = changed.find(c); it != changed.end())
+			return it->second;
+		return c;
+	}
+
+	/// @p x over its children's spellings, a Boolean term below a Boolean
+	/// operator unkeyed; @p x itself when none differs.
+	tref rebuilt(tref x) {
+		const tau& t = tau::get(x);
+		const bool in_boolean = is_boolean_operator(t.get_type());
+		trefs ch;
+		bool dirty = false;
+		for (tref c : t.children()) {
+			const auto it = in_boolean ? booleans.find(c)
+				: booleans.end();
+			const tref o = it != booleans.end() ? it->second : out(c);
+			if (!dirty && tau::subtree_equals(o, c)) continue;
+			if (!dirty) {
+				dirty = true;
+				for (tref d : t.children()) {
+					if (d == c) break;
+					ch.push_back(d);
+				}
+			}
+			ch.push_back(o);
+		}
+		return dirty ? tau::get(t.value, ch.data(), ch.size()) : x;
+	}
+
+	tref spell(info& i) {
+		if (i.spelled == nullptr) {
+			i.spelled = spell_form(i.f, i.type);
+			spelled_forms.emplace(i.spelled, &i.f);
+		}
+		return i.spelled;
+	}
+
+	/// The lone-term spelling of @p f (normalize_arith.h).
+	tref spell_form(const form& f, size_t type) {
+		const modular_word one(f.constant.width(), 1);
+		auto constant = [type](const modular_word& c) {
+			const tref k = pack_modular_constant<node>(type,
+				c.to_bits());
+			DBG(assert(k != nullptr);)
+			return k;
+		};
+		auto monomial = [&](const summand& s, const modular_word& c) {
+			tref acc = c == one ? nullptr : constant(c);
+			for (tref atom : s.m)
+				acc = acc ? build_bf_mul<node>(acc, atom) : atom;
+			return acc;
+		};
+		if (f.terms.empty()) return constant(f.constant);
+		const modular_word minus_one = -one;
+		if (f.terms.size() == 1 && f.terms[0].m.size() == 1
+			&& f.terms[0].c == minus_one && f.constant == minus_one)
+				return build_bf_neg<node>(f.terms[0].m[0]);
+		tref acc = nullptr;
+		for (const summand& s : f.terms) if (s.c.le_half()) {
+			const tref m = monomial(s, s.c);
+			acc = acc ? build_bf_add<node>(acc, m) : m;
+		}
+		const bool constant_leads = acc == nullptr;
+		if (constant_leads) acc = constant(f.constant);
+		for (const summand& s : f.terms) if (!s.c.le_half())
+			acc = build_bf_sub<node>(acc, monomial(s, -s.c));
+		if (!constant_leads && !f.constant.is_zero())
+			acc = f.constant.le_half()
+				? build_bf_add<node>(acc, constant(f.constant))
+				: build_bf_sub<node>(acc, constant(-f.constant));
+		return acc;
+	}
+};
+
+} // namespace normalize_arith_detail
+
+template <NodeType node, typename SimplifyBoolean, typename Memo>
+tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
+	const Memo& memo)
+{
+	using tau = tree<node>;
+	t = tau::trim_right_sibling(t);
+	const tau& x = tau::get(t);
+	if (!x.is(tau::bf) || x.get_ba_type() == 0) return t;
+	const size_t width = pack_modular_width<node>(x.get_ba_type());
+	if (width == 0) return t;
+	return memo(t, [&]() -> tref {
+		if (width == 1) return simplify_boolean(t);
+		return normalize_arith_detail::pass<node, SimplifyBoolean>(
+			simplify_boolean).run(t);
+	});
+}
+
+} // namespace idni::tau_lang

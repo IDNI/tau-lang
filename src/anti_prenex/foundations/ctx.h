@@ -4,7 +4,7 @@
  * @file ctx.h
  * @brief Anti-prenexing foundations: `ctx` (the §1 ctx table), the call's
  * time limit (§3) and FAIL (§7), the memo tables — the six §1 result tables,
- * the caches of three pure term functions, and the structural per-node facet
+ * the caches of four pure term functions, and the structural per-node facet
  * tables — the memo wrapper with its taint rule (§1 cache scope), and the
  * flush.
  *
@@ -185,7 +185,7 @@ inline bool call_failed();
 
 // --- the tables -------------------------------------------------------------------
 
-/// Every table of the module: the six §1 result tables and the caches of three
+/// Every table of the module: the six §1 result tables and the caches of four
 /// pure term functions (gated), and the structural per-node facet tables
 /// (unconditional).
 enum class table {
@@ -200,6 +200,7 @@ enum class table {
 	term_of_memo,  ///< equation → its BDD ring sum (`term_of`)
 	mem_size_memo, ///< term → `‖term‖` (`mem_size`)
 	simplify_term_memo, ///< plain term → its `simplify_term`
+	normalize_arith_memo, ///< plain term → its `normalize_arith`
 	// structural per-node facets — unconditional
 	atoms_memo,    ///< §1: formula node → the atoms occurring in it, units opaque (subst.h)
 	size_memo,     ///< §1 `|φ|` (dag.h `formula_size`, its only writer)
@@ -220,8 +221,8 @@ all_tables = {
 	table::push_memo, table::elim_memo, table::cof_memo,
 	table::plain_cof_memo, table::solver_memo, table::qbf_memo,
 	table::term_of_memo, table::mem_size_memo, table::simplify_term_memo,
-	table::atoms_memo, table::size_memo, table::neg_memo,
-	table::negative_tree_memo, table::linear_memo
+	table::normalize_arith_memo, table::atoms_memo, table::size_memo,
+	table::neg_memo, table::negative_tree_memo, table::linear_memo
 };
 static_assert([] {
 		for (size_t i = 0; i < all_tables.size(); ++i)
@@ -349,6 +350,10 @@ struct table_traits<node, table::mem_size_memo> {
 
 template <NodeType node>
 struct table_traits<node, table::simplify_term_memo>
+	: table_traits<node, table::term_of_memo> {};
+
+template <NodeType node>
+struct table_traits<node, table::normalize_arith_memo>
 	: table_traits<node, table::term_of_memo> {};
 
 template <NodeType node>
