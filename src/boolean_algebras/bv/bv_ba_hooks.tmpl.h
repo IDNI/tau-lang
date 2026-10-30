@@ -55,8 +55,8 @@ tref term_add(tref symbol) {
 		// 1 + X
 		case tau::bf_t: {
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -88,8 +88,8 @@ tref term_add(tref symbol) {
 		// X + 1
 		case tau::bf_t: {
 			if (size_t t = c1.get_ba_type();
-				c1.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c1.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -108,8 +108,8 @@ tref term_add(tref symbol) {
 	}
 	// { ... } + { ... }
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		return add_consts(std::get<bv>(c1.get_ba_constant()),
 					std::get<bv>(c2.get_ba_constant()),
 					c1.get_ba_type());
@@ -146,8 +146,8 @@ tref term_sub(tref symbol) {
 		// 1 - X
 		case tau::bf_t: {
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -179,8 +179,8 @@ tref term_sub(tref symbol) {
 					c2.get_ba_type());
 			}
 			// 0 - {const}
-			if (c2.is_ba_constant() && c2.get_ba_type() > 0) {
-				DBG(assert(is_bv_type_family<node>(c2.get_ba_type()));)
+			if (c2.is_ba_constant() && c2.get_ba_type() > 0
+					&& is_bv_type_family<node>(c2.get_ba_type())) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(c2.get_ba_type()));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -226,8 +226,8 @@ tref term_sub(tref symbol) {
 		// X - 1
 		case tau::bf_t: {
 			if (size_t t = c1.get_ba_type();
-				c1.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c1.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -246,8 +246,8 @@ tref term_sub(tref symbol) {
 	}
 	// { ... } - { ... }
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		return sub_consts(std::get<bv>(c1.get_ba_constant()),
 					std::get<bv>(c2.get_ba_constant()),
 					c1.get_ba_type());
@@ -294,8 +294,8 @@ tref term_mul(tref symbol) {
 		// 1 * X
 		case tau::bf_t: {
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -327,8 +327,8 @@ tref term_mul(tref symbol) {
 		// X * 1
 		case tau::bf_t: {
 			if (size_t t = c1.get_ba_type();
-				c1.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c1.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -345,16 +345,16 @@ tref term_mul(tref symbol) {
 		default: break;
 	}
 	// {1} * X
-	if (c1.is_ba_constant() && c1.get_ba_type() > 0) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+	if (c1.is_ba_constant() && c1.get_ba_type() > 0
+			&& is_bv_type_family<node>(c1.get_ba_type())) {
 		if (const bv cc = std::get<bv>(c1.get_ba_constant());
 			cc.isBitVectorValue() && cc.getBitVectorValue(10) == "1") {
 			return tau::trim_right_sibling(tau::get(symbol)[0].second());
 		}
 	}
 	// X * {1}
-	if (c2.is_ba_constant() && c2.get_ba_type() > 0) {
-		DBG(assert(is_bv_type_family<node>(c2.get_ba_type()));)
+	if (c2.is_ba_constant() && c2.get_ba_type() > 0
+			&& is_bv_type_family<node>(c2.get_ba_type())) {
 		if (const bv cc = std::get<bv>(c2.get_ba_constant());
 			cc.isBitVectorValue() && cc.getBitVectorValue(10) == "1") {
 			return tau::trim_right_sibling(tau::get(symbol)[0].first());
@@ -362,8 +362,8 @@ tref term_mul(tref symbol) {
 	}
 	// { ... } * { ... }
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		return mul_consts(std::get<bv>(c1.get_ba_constant()),
 					std::get<bv>(c2.get_ba_constant()),
 					c1.get_ba_type());
@@ -393,8 +393,8 @@ tref term_div(tref symbol) {
 		// 1 / X
 		case tau::bf_t: {
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -428,8 +428,8 @@ tref term_div(tref symbol) {
 			if (c2.is(tau::bf_t)) return tau::_0(c2.get_ba_type());
 			// 0 / { ... }: let cvc5 apply the division-by-zero rule
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -449,8 +449,8 @@ tref term_div(tref symbol) {
 		// X / 1
 		case tau::bf_t: {
 			if (size_t t = c1.get_ba_type();
-				c1.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c1.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -473,8 +473,8 @@ tref term_div(tref symbol) {
 	// are folded below through cvc5, which applies the same rule.
 	// { ... } / { ... }
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		return div_consts(std::get<bv>(c1.get_ba_constant()),
 					std::get<bv>(c2.get_ba_constant()),
 					c1.get_ba_type());
@@ -504,8 +504,8 @@ tref term_mod(tref symbol) {
 		// 1 % X
 		case tau::bf_t: {
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -533,8 +533,8 @@ tref term_mod(tref symbol) {
 		// X % 1
 		case tau::bf_t: {
 			if (size_t t = c1.get_ba_type();
-				c1.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c1.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -553,8 +553,8 @@ tref term_mod(tref symbol) {
 	}
 	// { ... } % { ... }
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		return mod_consts(std::get<bv>(c1.get_ba_constant()),
 					std::get<bv>(c2.get_ba_constant()),
 					c1.get_ba_type());
@@ -585,8 +585,8 @@ tref term_shr(tref symbol) {
 		case tau::bf_t: {
 			// 1 >> {...}
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -614,8 +614,8 @@ tref term_shr(tref symbol) {
 		case tau::bf_f: {
 			// 0 >> {...}
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -645,8 +645,8 @@ tref term_shr(tref symbol) {
 		// X >> 1
 		case tau::bf_t: {
 			if (size_t t = c1.get_ba_type();
-				c1.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c1.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -665,8 +665,8 @@ tref term_shr(tref symbol) {
 	}
 	// { ... } >> { ... }
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		return shr_consts(std::get<bv>(c1.get_ba_constant()),
 					std::get<bv>(c2.get_ba_constant()),
 					c1.get_ba_type());
@@ -705,8 +705,8 @@ tref term_shl(tref symbol) {
 		case tau::bf_t: {
 			// 1 << {...}
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -734,8 +734,8 @@ tref term_shl(tref symbol) {
 		case tau::bf_f: {
 			// 0 << {...}
 			if (size_t t = c2.get_ba_type();
-				c2.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c2.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -765,8 +765,8 @@ tref term_shl(tref symbol) {
 		// X << 1
 		case tau::bf_t: {
 			if (size_t t = c1.get_ba_type();
-				c1.is_ba_constant() && t > 0) {
-				DBG(assert(is_bv_type_family<node>(t));)
+				c1.is_ba_constant() && t > 0
+					&& is_bv_type_family<node>(t)) {
 				auto width_r = get_bv_width<node>(get_ba_type_tree<node>(t));
 				// TODO (HIGH) dropped error: get_bv_width's report -- the rewrite hook returns tref with no report channel, so the term stays unrewritten.
 				if (!width_r.has_value()) return symbol;
@@ -785,8 +785,8 @@ tref term_shl(tref symbol) {
 	}
 	// { ... } << { ... }
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		return shl_consts(std::get<bv>(c1.get_ba_constant()),
 					std::get<bv>(c2.get_ba_constant()),
 					c1.get_ba_type());
@@ -831,9 +831,9 @@ std::optional<int> compare_bv_operands(const tref* ch) {
 	const tau& c1 = tau::get(ch[0])[0][0];
 	const tau& c2 = tau::get(ch[0])[1][0];
 	if (c1.is_ba_constant() && c2.is_ba_constant()) {
-		if (c1.get_ba_type() == 0 || c2.get_ba_type() != c1.get_ba_type())
+		if (c1.get_ba_type() == 0 || c2.get_ba_type() != c1.get_ba_type()
+				|| !is_bv_type_family<node>(c1.get_ba_type()))
 			return {};
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
 		return compare_bv_consts(std::get<bv>(c1.get_ba_constant()),
 			std::get<bv>(c2.get_ba_constant()));
 	}
@@ -842,6 +842,7 @@ std::optional<int> compare_bv_operands(const tref* ch) {
 	const tau& e = left ? c2 : c1;
 	if (!k.is_ba_constant() || !(e.is(tau::bf_f) || e.is(tau::bf_t)))
 		return {};
+	if (!is_bv_type_family<node>(k.get_ba_type())) return {};
 	const bv v = std::get<bv>(k.get_ba_constant());
 	const size_t width = v.getSort().getBitVectorSize();
 	const bv end = e.is(tau::bf_f) ? make_bitvector_bottom_elem(width)
@@ -999,6 +1000,7 @@ tref term_cast(tref symbol, size_t target_type_id) {
 		return tau::_0(target_type_id);
 	} else if (operand_value.is_ba_constant()) {
 		// Regular constant
+		if (!is_bv_type_family<node>(operand_value.get_ba_type())) return symbol;
 		src_value = std::get<bv>(operand_value.get_ba_constant());
 	} else if (operand_value.is(tau::bf_neg)) {
 		// Negated constant: descend through bf_neg > bf_neg_oprnd > inner value
@@ -1073,8 +1075,8 @@ tref term_min(tref symbol) {
 	if (c1 == c2) return first();
 	// min({ ... }, { ... })
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		auto cmp = compare_bv_consts(
 			std::get<bv>(c1.get_ba_constant()),
 			std::get<bv>(c2.get_ba_constant()));
@@ -1111,8 +1113,8 @@ tref term_max(tref symbol) {
 	if (c1 == c2) return first();
 	// max({ ... }, { ... })
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		auto cmp = compare_bv_consts(
 			std::get<bv>(c1.get_ba_constant()),
 			std::get<bv>(c2.get_ba_constant()));
