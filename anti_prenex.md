@@ -404,8 +404,8 @@ the same cold or warm, with or without them.
    zero-normalised; `SQUEEZE` — shared by `ELIMINATE_ATOMLESS_CLAUSE` and
    `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
    that rewrites one, apart from `SIMPLIFY_ATOM`'s arithmetic spelling
-   through `NORMALIZE_ARITH` (§3), which never writes an equation in zero
-   form.
+   through `NORMALIZE_ARITH` and its disequation conversion (§3), neither of
+   which writes an equation in zero form.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
@@ -901,11 +901,14 @@ So are the two aggressive normalisers of invariant 6:
   A side that is `0` makes the sum the other side, simplified already. In
   the plain regime that skips the decision, a constant there folded by the
   hooks; on backed terms the decision is the node test "every leaf `0`" on
-  that side (below), a yes deciding `=` as `T`, and the atom carries the
-  side the test returns.
-  Never reshaped but by the arithmetic spelling, which writes no equation in
-  zero form, and `NORM_EQUATION` (`SQUEEZE`) stays the one rewrite of an
-  equation into zero form. An order atom is side-wise alone. NOT idempotent: a
+  that side (below), a yes deciding `=` as `T`, a NONZERO answer (below) as
+  `F`, and the atom carries the side the test returns. In both regimes a
+  negated equation the decision leaves standing then meets the DISEQUATION
+  CONVERSION (below).
+  Never reshaped but by the arithmetic spelling and the disequation
+  conversion, neither of which writes an equation in zero form, and
+  `NORM_EQUATION` (`SQUEEZE`) stays the one rewrite of an equation into zero
+  form. An order atom is side-wise alone. NOT idempotent: a
   second call may simplify further, since the check's result is not swept
   again; keys do not drift because an atom is simplified ONCE, at
   construction, and again only when a substitution rewrote it.
@@ -925,8 +928,8 @@ an inverted constant.
 
 A NODE TEST asks of a backed term whether every leaf is `0`, or every leaf
 is `1`, and every decision on a term is one: `SIMPLIFY_ATOM`'s, on the
-canonical sum (`0` decides `=` as `T`; `1`, or a nonzero constant leaf, as
-`F`) or on `s` for `s = 0`, `COF`'s pin and strict tests and
+canonical sum (`0` decides `=` as `T`; a NONZERO answer, below, as `F`)
+or on `s` for `s = 0`, `COF`'s pin and strict tests and
 `FOLD_DECIDED`'s probe (§6), and `NEGATIVE_CONDITION`'s O1 (§7). A test is
 answered at once unless each leaf is the asked constant or COMPOUND — a
 product or complement of leaves — and one at least is compound: a constant
@@ -943,6 +946,41 @@ it; one on a DERIVED term — `COF`'s union, the sum `l + r` of an atom whose
 sides stay — discards its sweep.
 Nodes are immutable and the rebuild is part of the test's result, so no
 result depends on history.
+
+The NONZERO question asks whether a backed term is never `0`. A constant
+answers it at once: `1` or a nonzero constant leaf yes, `0` no. A term that
+branches answers yes when every leaf is a BA constant and the MEET of its
+leaves, each as reached (under an inverter its complement, a terminal as
+itself), is nonzero: a term whose leaves are constants ranges over the
+interval from the meet to the JOIN of its leaves, so a nonzero meet keeps
+it off `0` under every assignment. In `bv[8]`, `x·3 ∪ x′·5 = 0` is `F`, the
+meet being `1`. The test reads the term the node test hands back, in one
+pass over its nodes, each once, and stops at the first leaf that is not a
+constant or once the meet is `0`.
+
+**Disequation conversion.** A negated equation `¬(l = r)` — `l ≠ r` in
+phase 1 — of a finite type (§7, the type table) that the decision leaves standing
+becomes an equation when its canonical sum `h = l + r` has every leaf a BA
+constant and the join of those leaves, each as reached, is an ATOM `q` of
+the type — a constant with exactly one atom of the algebra below it, as the
+owning algebra answers. `h` then ranges over `{0, q}`, so `h ≠ 0` is
+`h = q`. The sides stand: a side `0` becomes `q`, otherwise `r` becomes
+`r + q`, one BDD operation; in `bv[8]`, `¬(x·4 = 0)` becomes `x·4 = 4`. In a
+type with a single atom (`bv[1]`) every term ranges over `{0, 1}`, so there
+`¬(l = r)` becomes `l = r′` whatever its leaves, with no pass. Otherwise the
+join rides the decision's NONZERO pass, which then also stops once the join
+holds two atoms. An atomless type has no atom, so its disequations stay. An
+equation is never turned into a disequation.
+
+In the plain regime the sum `l + r` of a disequation the decision leaves
+standing is built as a TEMPORARY BDD under the global comparator; the meet
+and the join do not depend on the order. It answers NONZERO, a yes deciding
+the disequation as `T`, and then the conversion. It is a test alone and is
+never spelled: when neither fires, the BDD is dropped and the atom stays
+exactly as the decision left it. A conversion writes its equation plainly,
+`r + q` built through the construction hooks, and that equation goes
+through `SIMPLIFY_ATOM` once, as every new atom does. `bv[1]` builds no
+BDD.
 
 **Arithmetic spelling.** `NORMALIZE_ARITH(t)` is the one spelling of a term
 of an arithmetic type (§1, arithmetic form): one bottom-up pass over `t`,
