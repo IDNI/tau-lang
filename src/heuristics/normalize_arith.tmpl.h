@@ -99,6 +99,31 @@ inline std::optional<size_t> shift_amount(const form& k) {
 		? std::numeric_limits<size_t>::max() : size_t(w);
 }
 
+/// The term @p t of width 1 with `+` and `-` as `^` and `*` as `&`, which
+/// they are modulo 2. A node of another type is not entered.
+template <NodeType node>
+tref width_1_boolean(tref t) {
+	using tau = tree<node>;
+	const size_t type = tau::get(t).get_ba_type();
+	auto own = [type](const tau& x) {
+		return x.is(tau::bf) && x.get_ba_type() == type; };
+	auto enter = [&own](tref n) {
+		const tau& x = tau::get(n);
+		return !x.is(tau::bf) || own(x);
+	};
+	auto up = [&own](tref n) -> tref {
+		const tau& x = tau::get(n);
+		if (!own(x)) return n;
+		const tau& op = x[0];
+		if (op.is(tau::bf_add) || op.is(tau::bf_sub))
+			return build_bf_xor<node>(op.first(), op.second());
+		if (op.is(tau::bf_mul))
+			return build_bf_and<node>(op.first(), op.second());
+		return n;
+	};
+	return pre_order<node>(t).apply_unique_pure(identity, enter, up);
+}
+
 /// One NORMALIZE_ARITH pass over one term.
 template <NodeType node, typename SimplifyBoolean>
 struct pass {
@@ -177,8 +202,8 @@ struct pass {
 		const size_t w = width_of(type);
 		if (w == 0) return false;
 		if (w == 1) {
-			changed.emplace(n, simplify_boolean(
-				tau::trim_right_sibling(n)));
+			changed.emplace(n, simplify_boolean(width_1_boolean<node>(
+				tau::trim_right_sibling(n))));
 			return false;
 		}
 		// A node a tree read earlier in this pass already holds.
@@ -381,7 +406,8 @@ tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 	const size_t width = pack_modular_width<node>(x.get_ba_type());
 	if (width == 0) return t;
 	return memo(t, [&]() -> tref {
-		if (width == 1) return simplify_boolean(t);
+		if (width == 1) return simplify_boolean(
+			normalize_arith_detail::width_1_boolean<node>(t));
 		return normalize_arith_detail::pass<node, SimplifyBoolean>(
 			simplify_boolean).run(t);
 	});

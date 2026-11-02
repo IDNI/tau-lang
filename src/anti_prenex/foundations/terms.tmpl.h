@@ -570,18 +570,22 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		if (lhs == l && rhs == r) return atom;
 		return tau::get(tau::wff, tau::get(t[0].value.nt, lhs, rhs));
 	};
+	auto equation_sides = [&](tref lhs, tref rhs) -> arith_equation {
+		if (rg == regime::backed)
+			return { spell_arithmetic_leaves<node>(lhs, type),
+				spell_arithmetic_leaves<node>(rhs, type),
+				std::nullopt };
+		return normalize_arith_equation<node>(lhs, rhs,
+			simplify_plain<node>, normalize_arith_table<node>{});
+	};
 	const bool eq = t.child_is(tau::bf_eq);
 	if (eq || t.child_is(tau::bf_neq)) {
-		if (rg == regime::backed)
-			return rebuilt(spell_arithmetic_leaves<node>(l, type),
-				spell_arithmetic_leaves<node>(r, type));
-		const arith_equation e = normalize_arith_equation<node>(l, r,
-			simplify_plain<node>, normalize_arith_table<node>{});
+		const arith_equation e = equation_sides(l, r);
 		if (e.holds) return *e.holds == eq ? tau::_T() : tau::_F();
 		return rebuilt(e.lhs, e.rhs);
 	}
-	const tref l2 = spelled<node>(l), r2 = spelled<node>(r);
-	if (!t.child_is(tau::bf_lt)) return rebuilt(l2, r2);
+	if (!t.child_is(tau::bf_lt))
+		return rebuilt(spelled<node>(l), spelled<node>(r));
 	auto value = [type](tref s) -> std::optional<modular_word> {
 		const auto bits = pack_modular_bits<node>(type, s);
 		if (!bits) return std::nullopt;
@@ -590,10 +594,13 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 	auto constant = [type](const modular_word& c) {
 		return pack_modular_constant<node>(type, c.to_bits()); };
 	const modular_word one(width, 1), top = -one;
-	// An equation made here meets the BDD-backed sides of its regime.
-	auto equation = [rg](tref s, tref c) {
-		return build_bf_eq<node>(rg == regime::backed
+	// An equation made here is spelled from the side as written, so that
+	// `t < 1` and `t = 0` spell alike; the backed regime backs it first.
+	auto equation = [&](tref s, tref c) -> tref {
+		const arith_equation e = equation_sides(rg == regime::backed
 			? backed_form<node>(s) : s, c);
+		if (e.holds) return *e.holds ? tau::_T() : tau::_F();
+		return build_bf_eq<node>(e.lhs, e.rhs);
 	};
 	// BOUNDARY on `s < c`, the constant `c` spelled @p k; nullptr when no
 	// bound applies.
@@ -603,17 +610,18 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		if (c == top) return build_wff_neg<node>(equation(s, k));
 		return nullptr;
 	};
-	const auto cl = value(l2), cr = value(r2);
-	if (cr) {
-		const tref b = bounded(l2, *cr, r2);
-		return b ? b : rebuilt(l2, r2);
+	const tref r2 = spelled<node>(r);
+	if (const auto cr = value(r2)) {
+		const tref b = bounded(l, *cr, r2);
+		return b ? b : rebuilt(spelled<node>(l), r2);
 	}
+	const tref l2 = spelled<node>(l);
 	// CONSTANT RIGHT: `c < s` is `¬(s < c ⊞ 1)`.
-	if (cl) {
+	if (const auto cl = value(l2)) {
 		if (*cl == top) return tau::_F();
 		const modular_word c = *cl + one;
 		const tref k = constant(c);
-		const tref b = bounded(r2, c, k);
+		const tref b = bounded(r, c, k);
 		return build_wff_neg<node>(b ? b : build_bf_lt<node>(r2, k));
 	}
 	return rebuilt(l2, r2);
@@ -867,8 +875,11 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 		if (auto [s, flip] = unwrap_neg<node>(res); flip)
 			res = s, negated = !negated;
 	} else if (rg == regime::plain) {
-		const tref l2 = simplify_term<node>(l, rg);
-		const tref r2 = simplify_term<node>(r, rg);
+		auto side = [width](tref s) {
+			return width == 1 ? spelled<node>(s)
+				: simplify_term<node>(s, regime::plain);
+		};
+		const tref l2 = side(l), r2 = side(r);
 		DBG(assert(tau::get(l2).is(tau::bf) && tau::get(r2).is(tau::bf));)
 		if (l2 != l || r2 != r) res = rebuilt(atom, l2, r2);
 	}

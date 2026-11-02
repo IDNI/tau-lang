@@ -881,6 +881,33 @@ TEST_CASE("simplify_atom: CONSTANT RIGHT and BOUNDARY") {
 	CHECK(simplified(lt(x, k(7))) == lt(x, k(7)));
 }
 
+TEST_CASE("simplify_atom: an equation BOUNDARY makes is spelled") {
+	const tref x = bvv("x");
+	const tref x1 = add(x, k(1));
+	CHECK(simplified(lt(x1, k(1))) == eq(x, k(255)));
+	CHECK(simplified(eq(x1, k(0))) == eq(x, k(255)));
+	CHECK(simplified(lt(k(0), x1)) == neg(eq(x, k(255))));
+	CHECK(simplified(lt(x1, k(255))) == neg(eq(x, k(254))));
+	// through CONSTANT RIGHT: `254 < x ⊞ 1` is `x ⊞ 1 = 255`
+	CHECK(simplified(lt(k(254), x1)) == eq(x, k(254)));
+	// VALUATION decides it
+	const tref odd = add(mul(k(2), x), k(1));
+	CHECK(tau::get(simplified(lt(odd, k(1)))).equals_F());
+	CHECK(tau::get(simplified(lt(k(0), odd))).equals_T());
+	CHECK(tau::get(simplified(lt(mul(k(2), x), k(255)))).equals_T());
+}
+
+TEST_CASE("simplify_atom: BOUNDARY in the backed regime spells the leaves") {
+	const tref x = bvv("x"), y = bvv("y");
+	const tref r = simplified(lt(build_bf_and<node_t>(x, add(y, y)), k(1)),
+		ap::regime::backed);
+	REQUIRE(tau::get(r).child_is(tau::bf_eq));
+	CHECK(th::is_bdd_backed(sides(r).first));
+	CHECK(same_function(sides(r).first,
+		build_bf_and<node_t>(x, mul(k(2), y))));
+	CHECK(tau::get(sides(r).second).equals_0());
+}
+
 TEST_CASE("simplify_atom: BOUNDARY in the backed regime backs the sides") {
 	const tref x = bvv("x"), y = bvv("y");
 	const tref t = build_bf_and<node_t>(x, y);
@@ -905,10 +932,16 @@ TEST_CASE("simplify_atom: widths above 64") {
 	CHECK(tau::get(simplified(lt(k(top), a))).equals_F());
 }
 
-TEST_CASE("simplify_atom: width 1 has no arithmetic spelling") {
+TEST_CASE("simplify_atom: width 1 spells its arithmetic as Boolean") {
 	const tref x = bvv("x", 1), y = bvv("y", 1), z = bvv("z", 1);
-	const tref a = eq(add(x, y), z);
-	CHECK(simplified(a) == a);
+	const tref xy = build_bf_xor<node_t>(x, y);
+	CHECK(simplified(eq(add(x, y), z)) == simplified(eq(xy, z)));
+	const tref a = simplified(eq(add(x, y), k(1, 1)));
+	CHECK(a == simplified(eq(xy, k(1, 1))));
+	CHECK(tau::get(a).find_top([](tref n) {
+		return tau::get(n).is(tau::bf_add); }) == nullptr);
+	CHECK(simplified(eq(mul(x, y), z))
+		== simplified(eq(build_bf_and<node_t>(x, y), z)));
 }
 
 TEST_CASE("simplify_atom: a type without modular arithmetic has no PIN") {

@@ -239,17 +239,46 @@ TEST_SUITE("normalize_arith: atoms") {
 
 	TEST_CASE("width 1 goes to the Boolean simplifier whole") {
 		const tref x = bvvar("x", 1), y = bvvar("y", 1);
-		const tref t = add(x, y);
+		const tref t = add(x, y), b = build_bf_xor<node_t>(x, y);
 		std::vector<tref> seen;
-		CHECK(same(normalize_arith<node_t>(t, recorder{ &seen }), t));
+		CHECK(same(normalize_arith<node_t>(t, recorder{ &seen }), b));
 		REQUIRE(seen.size() == 1);
-		CHECK(same(seen[0], t));
+		CHECK(same(seen[0], b));
 		// Below a cast as well.
 		seen.clear();
 		const tref c = build_bf_cast<node_t>(t, bvt(8));
 		normalize_arith<node_t>(add(c, bvvar("w")), recorder{ &seen });
 		REQUIRE(seen.size() == 1);
-		CHECK(same(seen[0], t));
+		CHECK(same(seen[0], b));
+	}
+
+	TEST_CASE("width 1: + and - become ^, * becomes &") {
+		const tref x = bvvar("x", 1), y = bvvar("y", 1), z = bvvar("z", 1);
+		const tref xy = build_bf_xor<node_t>(x, y);
+		CHECK(same(norm(add(x, y)), xy));
+		CHECK(same(norm(sub(x, y)), xy));
+		CHECK(same(norm(mul(x, y)), build_bf_and<node_t>(x, y)));
+		CHECK(same(norm(mul(add(x, y), sub(z, x))), build_bf_and<node_t>(
+			xy, build_bf_xor<node_t>(z, x))));
+		// inside a cast in a wider term
+		const tref w = bvvar("w");
+		const tref c = norm(add(build_bf_cast<node_t>(mul(sub(x, y), z),
+			bvt(8)), w));
+		const auto [p, q] = ordered(build_bf_cast<node_t>(
+			build_bf_and<node_t>(xy, z), bvt(8)), w);
+		CHECK(same(c, add(p, q)));
+	}
+
+	TEST_CASE("width 1: every other operator stays") {
+		const tref x = bvvar("x", 1), y = bvvar("y", 1), z = bvvar("z", 1);
+		const tref d = build_bf_div<node_t>(add(x, y), z);
+		CHECK(same(norm(d), build_bf_div<node_t>(
+			build_bf_xor<node_t>(x, y), z)));
+		CHECK(same(norm(shl(x, y)), shl(x, y)));
+		// a cast's operand of another type is not entered
+		const tref a = bvvar("a"), b = bvvar("b");
+		const tref c = build_bf_cast<node_t>(add(a, b), bvt(1));
+		CHECK(same(norm(add(c, x)), build_bf_xor<node_t>(c, x)));
 	}
 }
 
@@ -315,7 +344,7 @@ TEST_SUITE("normalize_arith_equation") {
 		const arith_equation e = normalize_arith_equation<node_t>(
 			add(x, y), x, recorder{ &seen });
 		CHECK(!e.holds);
-		CHECK(same(e.lhs, add(x, y)));
+		CHECK(same(e.lhs, build_bf_xor<node_t>(x, y)));
 		CHECK(same(e.rhs, x));
 		CHECK(seen.size() == 2);
 	}

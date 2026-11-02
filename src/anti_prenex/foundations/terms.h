@@ -306,9 +306,11 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * is a `wff` atom, optionally under one `¬`, which is folded through.
  *
  * The sides go through `simplify_term` — on a type of modular width at
- * least 2 (`pack_modular_width`) the ARITHMETIC SPELLING below instead — and
- * the atom is rebuilt through the construction hooks, which fold a
- * constant-only atom and equal sides. For a
+ * least 2 (`pack_modular_width`) the ARITHMETIC SPELLING below instead, and
+ * on width 1 in the plain regime `normalize_arith`, which rewrites `⊞` and
+ * `⊟` to `+` and `×` to `·` before `simplify_term` — and the atom is rebuilt
+ * through the construction hooks, which fold a constant-only atom and equal
+ * sides. For a
  * (¬)equation the joint ring sum `l + r` (`term_of`) then DECIDES the atom
  * and does nothing else: `0` decides `=` as `T`, a nonzero constant as `F`,
  * dually for `≠`. It is what sees two sides no hook can compare, two `BDD_ID`
@@ -340,9 +342,12 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * in both regimes, has each side spelled by `normalize_arith`, and `l < r`
  * then meets CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
  * and BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `t < 2ⁿ − 1` is
- * `¬(t = 2ⁿ − 1)`, so `0 < t` is `¬(t = 0)`; in the backed regime such an
- * equation gets the sides `prepare_terms` gives. Width 1 has no arithmetic
- * spelling.
+ * `¬(t = 2ⁿ − 1)`, so `0 < t` is `¬(t = 0)`. Such an equation is spelled as
+ * an equation of its regime, from the side as written: in `bv[8]`,
+ * `x ⊞ 1 < 1` becomes `x = 255`, as `x ⊞ 1 = 0` does; in the backed
+ * regime its sides first get the BDDs `prepare_terms` gives. Width 1 has no
+ * arithmetic spelling, and the backed regime meets no width-1 arithmetic
+ * operator (Debug-asserted).
  *
  * Beyond the arithmetic spelling and the conversion the atom is NEVER
  * reshaped, neither writes an equation in zero form, and `norm_equation`

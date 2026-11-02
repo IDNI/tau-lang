@@ -48,8 +48,11 @@ struct normalize_arith_no_memo {
  * - a monomial as `c * m1 * ... * mk`, the coefficient first, `1 *` omitted.
  * Every node is built through the construction hooks.
  *
- * A term of width 1 is Boolean: it goes to @p simplify_boolean whole. A term
- * of any other type comes back as it is.
+ * A term of width 1, at the root or below a wider term, has no form: its `+`
+ * and `-` become `^` and its `*` becomes `&`, which they are modulo 2, in one
+ * pass over its nodes of that type, and the term, now Boolean, goes to
+ * @p simplify_boolean whole; every other operator stays. A term of any other
+ * type comes back as it is.
  *
  * @param t A `bf` term in the plain regime: no stored BDD below it.
  * @param simplify_boolean `tref(tref)`, the caller's Boolean term simplifier.
