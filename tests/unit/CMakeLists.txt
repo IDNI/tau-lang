@@ -124,6 +124,7 @@ set(TESTS
 	bitblasting_predicates
 	modular_word
 	normalize_arith
+	normalize_arith_battery
 	var_dict
 	variant_ba
 )
