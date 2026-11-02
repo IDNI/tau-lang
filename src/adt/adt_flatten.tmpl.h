@@ -1751,7 +1751,25 @@ result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 				value = tau::get(tau::spec_multiline, kept); // may legitimately be empty
 				break;
 			}
-			default: // a cast, or a node rebuilt from its children
+			case tau::bf_cast:
+				if (tref type_tree = get_ba_type_tree<node>(t.get_ba_type());
+					type_tree)
+				{
+					size_t tname = typename tau::traverser(type_tree)
+						| tau::type | tau::traverser::data;
+					if (reg.defines(tname) && !reg.is_alias(tname))
+						// TODO (MEDIUM) cast a tuple to a tuple with the same
+						// number of members in the same order, each member to
+						// the same type or a bv to a wider bv. The member
+						// names do not matter.
+						return r.with_error(code::type_error,
+							"a cast of a tuple type is not implemented",
+							{{label::name, dict(tname)}});
+				}
+				stack.push_back(frame{ n, t.get_children() });
+				done = false;
+				break;
+			default: // a node rebuilt from its children
 				stack.push_back(frame{ n, t.get_children() });
 				done = false;
 				break;
