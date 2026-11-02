@@ -25,15 +25,16 @@ namespace idni::tau_lang {
 //
 //   type_def     -> new_type_name [type_parents] type_body
 //   type_parents -> type_name+
-//   type_body    -> tuple | type [subtype]     (alias case: no `typed` wrapper)
+//   type_body    -> tuple | type               (alias case: no `typed` wrapper)
 //   tuple        -> member+
 //   member       -> member_name typed
-//   typed        -> type [subtype]
+//   typed        -> type
+//   type         -> type_name [subtype]
 //
 // `type`, `type_name`, `new_type_name`, `member_name` are string terminals
 // whose `.data()` is
 // the dict id of the matched text (same pool `dict()` uses). A `typed` node
-// (and, for the alias case, a `type_body` node reconstructed the same way)
+// (and, for the alias case, the `type` of `type_body` wrapped in `typed`)
 // is structurally identical to the type trees `ba_types.h`'s constructors
 // build (`bv_type`, `sbf_type`, ...), so either can be handed directly to
 // `get_ba_type_id` -- no separate extraction step is needed.
@@ -262,11 +263,11 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				{{label::name, dict(name_sid)}});
 			return progress::fail;
 		}
-		// Alias case: type_body's children are [type, subtype?]
-		// directly (no `typed` wrapper -- see grammar note above).
+		// Alias case: type_body's only child is a type, not wrapped in
+		// `typed` (see grammar note above).
 		tref type_child = tt(f.body) | tau::type | tt::ref;
 		size_t tname = tau::get(type_child).get_string_id();
-		tref subtype_child = tt(f.body) | tau::subtype | tt::ref;
+		tref subtype_child = tt(type_child) | tau::subtype | tt::ref;
 
 		if (defs.contains(tname)) {
 			// Alias of a registered type: a tuple stays a tuple (same
@@ -290,15 +291,9 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				reg.tuple_of_[name_sid] = reg.tuple_of_.at(tname);
 			} else f.result.alias_target = sub.alias_target;
 		} else {
-			// Unregistered type name: base type alias. Rebuild the
-			// same `typed(type(subtype))` shape ba_types.h's
-			// constructors use -- subtype nests inside type, it is not
-			// a sibling under typed -- generically, no base type is
-			// hardcoded here.
-			tref typed_type = subtype_child
-				? tau::get(node(tau::type, tname), subtype_child)
-				: type_child;
-			f.result.alias_target = tau::get(tau::typed, typed_type);
+			// Unregistered type name: base type alias, wrapped in
+			// the `typed(type)` shape ba_types.h's constructors use.
+			f.result.alias_target = tau::get(tau::typed, type_child);
 		}
 		return progress::done;
 	};

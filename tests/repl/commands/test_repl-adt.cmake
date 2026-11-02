@@ -313,6 +313,11 @@ add_repl_test(adt-declared_type_with_parameter-member
 	"type Byte = bv[8]. type Q = {m: Byte[4]}"
 	"a declared type takes no parameter" NO_FAIL_REGEX)
 
+# An alias takes one subtype: a second one is a syntax error.
+add_repl_test(adt-type_def_alias_two_subtypes
+	"type r = bv[8][4]"
+	"Syntax Error: Unexpected '\\['" NO_FAIL_REGEX)
+
 # R5: member access on an indexed stream variable in a non-run command --
 # must be parenthesized (the documented REPL quirk: without parens the REPL
 # splits the command at the period after "]"). Pins the WORKING form; the
@@ -1021,3 +1026,30 @@ add_multiline_repl_test(adt-fixed_point_after_an_indexed_call
 	"%1: y:sbf = 0[\r\n].*%1: y:sbf = 0[\r\n]"
 	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\nn (y:sbf = y) && qz[3](y)\\nn (y:sbf = y) && qz(y)\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates|%2:")
+
+# An alias on a constant, on 1 or 0, and in a cast rewrites to its base type,
+# so the annotated variable and the constant agree.
+add_repl_test(adt-alias_constant_sat
+	"type Amount = bv[24]. sat ex x:Amount (x > {1000}:Amount)"
+	": T" FLAGS --charvar false)
+add_repl_test(adt-alias_constant_unsat
+	"type Amount = bv[24]. unsat ex x:Amount (x > {1000}:Amount && x < {5}:Amount)"
+	": T" FLAGS --charvar false)
+add_repl_test(adt-alias_constant_tuple_member
+	"type Amount = bv[24]. type T2 = {amount: Amount}. sat ex x:T2 (x.amount > {1000}:Amount)"
+	": T" FLAGS --charvar false)
+add_repl_test(adt-alias_constant_chain
+	"type A = bv[8]. type B = A. sat ex x:B (x > {10}:B)"
+	": T" FLAGS --charvar false)
+add_repl_test(adt-alias_one
+	"type Amount = bv[24]. sat ex x:Amount (x = 1:Amount)"
+	": T" FLAGS --charvar false)
+add_repl_test(adt-alias_cast
+	"type Wide = bv[16]. sat ex x:bv[8] ((Wide) x = {5}:Wide)"
+	": T" FLAGS --charvar false)
+add_repl_test(adt-alias_constant_solve
+	"type Amount = bv[24]. solve x:Amount = {5}:Amount"
+	"x := \\{ 5 \\}:bv\\[24\\]" FLAGS --charvar false)
+add_repl_test(adt-alias_constant_function
+	"type Amount = bv[24]. f(a:Amount) := a + {1}:Amount. sat ex x:Amount (f(x) > {1}:Amount)"
+	": T" FLAGS --charvar false)

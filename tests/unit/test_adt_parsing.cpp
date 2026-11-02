@@ -15,6 +15,11 @@ static tref parse_no_infer(const std::string& src) {
 
 TEST_SUITE("adt grammar") {
 	TEST_CASE("type_def alias")   { CHECK(parse_no_infer("type byte = bv[8]. x = 0.") != nullptr); }
+	// A type takes one subtype in every annotation position.
+	TEST_CASE("type_def alias with two subtypes") { CHECK(parse_no_infer("type r = bv[8][4]. x = 0.") == nullptr); }
+	TEST_CASE("tuple member with two subtypes")   { CHECK(parse_no_infer("type A = {m: bv[8][4]}. x = 0.") == nullptr); }
+	TEST_CASE("io def with two subtypes")         { CHECK(parse_no_infer("o1 : bv[8][4] := out console. x = 0.") == nullptr); }
+	TEST_CASE("variable with two subtypes")       { CHECK(parse_no_infer("x : bv[8][4] = 0.") == nullptr); }
 	TEST_CASE("type_def tuple")   { CHECK(parse_no_infer("type Point = {a: bool, b: bool}. x = 0.") != nullptr); }
 	// Point declared before Line: this fixture's pack (bv, Bool) validates
 	// type_name against the pack, so a forward reference to an as-yet-
