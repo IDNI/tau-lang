@@ -259,8 +259,9 @@ arithmetic form (NORMALIZE_ARITH, §3):
       elaborated input that is exact (3 ⊟ 5 is 2ⁿ − 2), although the
       construction hooks keep an underflowing constant difference symbolic
       while arithmetic is widened
-    WIDTH 1: on a type of width 1, ⊞ is + and × is ·, so the term is
-      Boolean and goes to SIMPLIFY_TERM whole — it has no form. Met in the
+    WIDTH 1: on a type of width 1, ⊞ and ⊟ are + and × is ·; NORMALIZE_ARITH
+      rewrites them so, and the term, now Boolean, goes to SIMPLIFY_TERM
+      whole — it has no form. Met in the
       plain regime only: phase 1 simplifies every atom before the first BDD
       is built, and no later substitution carries a width-1 arithmetic
       operator, so the backed regime meets none (asserted) and no BDD is
@@ -908,7 +909,8 @@ So are the two aggressive normalisers of invariant 6:
   Never reshaped but by the arithmetic spelling and the disequation
   conversion, neither of which writes an equation in zero form, and
   `NORM_EQUATION` (`SQUEEZE`) stays the one rewrite of an equation into zero
-  form. An order atom is side-wise alone. NOT idempotent: a
+  form. Outside the arithmetic spelling an order atom is side-wise alone.
+  NOT idempotent: a
   second call may simplify further, since the check's result is not swept
   again; keys do not drift because an atom is simplified ONCE, at
   construction, and again only when a substitution rewrote it.
@@ -1031,9 +1033,10 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
   Each side alone gets the lone-term spelling; nothing crosses `<`.
   CONSTANT RIGHT: `c < t ↦ ¬(t < c ⊞ 1)`, and with `c = 2ⁿ − 1`, `c < t` is
   `F`. BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `0 < t` is
-  `¬(t = 0)`, `t < 2ⁿ − 1` is `¬(t = 2ⁿ − 1)`; in the backed regime an
-  equation made here has its sides converted to BDDs, as at the push's
-  start (§4).
+  `¬(t = 0)`, `t < 2ⁿ − 1` is `¬(t = 2ⁿ − 1)`. An equation made here is
+  spelled as an equation of its regime (above), as every new atom is: in
+  `bv[8]`, `x ⊞ 1 < 1` becomes `x = 255`; in the backed regime its sides are
+  first converted to BDDs, as at the push's start (§4).
 
 Then the decision runs as above.
 
