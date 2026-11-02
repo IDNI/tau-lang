@@ -35,7 +35,8 @@ struct normalize_arith_no_memo {
  * @brief The lone-term spelling of the term @p t of an arithmetic type.
  *
  * One bottom-up pass over @p t, each node once: a node's form is read from
- * its children's forms, an atom's arguments are spelled as lone terms first
+ * its children's forms, a `+`/`-` chain's from all its summands' at once,
+ * an atom's arguments are spelled as lone terms first
  * and a maximal Boolean term — one not below a Boolean operator — is then
  * keyed by @p simplify_boolean as a whole. The form is spelled
  * - `-m - 1`, `m` a single atom, as `m'`;

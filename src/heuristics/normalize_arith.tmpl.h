@@ -48,25 +48,40 @@ inline form scaled(const form& f, const modular_word& k) {
 	return r;
 }
 
-/// @p a plus @p b, or minus it when @p minus.
+/// A form summed into a sum, subtracted when `minus`.
+struct signed_form {
+	const form* f;
+	bool minus;
+};
+
+/// The sum of the nonempty @p parts: their summands gathered, sorted once
+/// and merged, so a chain of k summands costs k log k.
 template <NodeType node>
-form sum(const form& a, const form& b, bool minus) {
-	form r(minus ? a.constant - b.constant : a.constant + b.constant);
-	r.terms.reserve(a.terms.size() + b.terms.size());
-	auto i = a.terms.begin(), j = b.terms.begin();
-	while (i != a.terms.end() || j != b.terms.end()) {
-		if (j == b.terms.end()
-			|| (i != a.terms.end() && monomial_less<node>(i->m, j->m)))
-				r.terms.push_back(*i++);
-		else if (i == a.terms.end() || monomial_less<node>(j->m, i->m)) {
-			r.terms.push_back({ j->m, minus ? -j->c : j->c });
-			++j;
-		} else {
-			if (modular_word c = minus ? i->c - j->c : i->c + j->c;
-				!c.is_zero()) r.terms.push_back({ i->m, std::move(c) });
-			++i, ++j;
-		}
+form sum(std::span<const signed_form> parts) {
+	form r(modular_word(parts.front().f->constant.width()));
+	size_t n = 0;
+	for (const signed_form& p : parts) n += p.f->terms.size();
+	r.terms.reserve(n);
+	for (const auto& [f, minus] : parts) {
+		r.constant = minus ? r.constant - f->constant
+			: r.constant + f->constant;
+		for (const summand& s : f->terms)
+			r.terms.push_back({ s.m, minus ? -s.c : s.c });
 	}
+	std::ranges::sort(r.terms, monomial_less<node>, &summand::m);
+	auto kept = r.terms.begin();
+	for (auto i = r.terms.begin(); i != r.terms.end();) {
+		modular_word c = i->c;
+		auto j = std::next(i);
+		for (; j != r.terms.end() && !monomial_less<node>(i->m, j->m); ++j)
+			c = c + j->c;
+		if (!c.is_zero()) {
+			if (kept != i) kept->m = std::move(i->m);
+			kept++->c = std::move(c);
+		}
+		i = j;
+	}
+	r.terms.erase(kept, r.terms.end());
 	return r;
 }
 
@@ -139,7 +154,8 @@ struct pass {
 
 	const SimplifyBoolean& simplify_boolean;
 	/// Every node of an arithmetic type of width at least 2 met so far,
-	/// but for a Boolean term not yet asked for as an atom.
+	/// but for a sum not yet asked for and a Boolean term not yet asked for
+	/// as an atom.
 	subtree_unordered_map<node, info> forms;
 	/// Every Boolean term met so far, rebuilt over its arguments, a Boolean
 	/// one unkeyed: only a term asked for outside a Boolean term is keyed.
@@ -232,9 +248,8 @@ struct pass {
 			forms.emplace(n, info{ std::move(f), type });
 		};
 		switch (nt) {
-		case tau::bf_add: case tau::bf_sub:
-			return record(sum<node>(child_form(op.first(), type),
-				child_form(op.second(), type), nt == tau::bf_sub));
+		// Read with its whole chain once its form is asked for (find_info).
+		case tau::bf_add: case tau::bf_sub: return;
 		case tau::bf_mul:
 			return record(product(op.first(), op.second(), type));
 		case tau::bf_neg:
@@ -260,16 +275,59 @@ struct pass {
 		else record(read(a, type));
 	}
 
-	/// The info of the arithmetic node @p c, a Boolean term keyed on this
-	/// first request; nullptr for a node of no arithmetic type.
+	static bool is_sum(const tau& x) {
+		return x.is(tau::bf)
+			&& (x[0].is(tau::bf_add) || x[0].is(tau::bf_sub));
+	}
+
+	/// The info of the arithmetic node @p c, a sum or a Boolean term keyed
+	/// on this first request; nullptr for a node of no arithmetic type.
 	info* find_info(tref c) {
 		if (const auto it = forms.find(c); it != forms.end())
 			return &it->second;
+		if (const tau& x = tau::get(c); is_sum(x))
+			if (const size_t type = x.get_ba_type(); width_of(type) >= 2)
+				return &forms.emplace(c, info{ read_sum(c, type),
+					type }).first->second;
 		const auto it = booleans.find(c);
 		if (it == booleans.end()) return nullptr;
 		const size_t type = tau::get(c).get_ba_type();
 		return &forms.emplace(c, info{ read(simplify_boolean(it->second),
 			type), type }).first->second;
+	}
+
+	/// AF of the sum @p n of @p type: the maximal chain of `+` and `-` of
+	/// @p type below it is read at once. A chain node met twice is a summand
+	/// of its own, so the chain is not read once per path through it.
+	form read_sum(tref n, size_t type) {
+		std::vector<signed_form> parts;
+		std::vector<bool> minus;
+		subtree_unordered_set<node> seen;
+		auto in_chain = [&](tref c) {
+			const tau& x = tau::get(c);
+			return is_sum(x) && x.get_ba_type() == type
+				&& !forms.contains(c) && seen.insert(c).second;
+		};
+		auto visit = [&](tref c, tref parent) {
+			if (parent && tau::get(parent).is(tau::bf)) return true;
+			bool m = false;
+			if (parent) {
+				const tau& p = tau::get(parent);
+				m = minus.back()
+					!= (p.is(tau::bf_sub) && c == p.second());
+				if (!in_chain(c)) {
+					parts.push_back({ &child_form(c, type), m });
+					return false;
+				}
+			}
+			minus.push_back(m);
+			return true;
+		};
+		auto up = [&](tref c) {
+			if (tau::get(c).is(tau::bf)) minus.pop_back();
+		};
+		pre_order<node>(n).visit(visit, all, up);
+		return sum<node>(parts);
 	}
 
 	/// AF of the product of the children @p l and @p r: a constant factor
@@ -439,7 +497,9 @@ arith_equation normalize_arith_equation(tref l, tref r,
 	if (pr) return { r, lone(l), std::nullopt };
 	pass<node, SimplifyBoolean> p(simplify_boolean);
 	const form& fl = p.form_of(l, type);
-	form d = sum<node>(fl, p.form_of(r, type), true);
+	const signed_form parts[] = { { &fl, false },
+		{ &p.form_of(r, type), true } };
+	form d = sum<node>(parts);
 	if (d.terms.empty())
 		return { nullptr, nullptr, d.constant.is_zero() };
 	const modular_word one(width, 1);

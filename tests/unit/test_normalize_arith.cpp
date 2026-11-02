@@ -69,6 +69,35 @@ std::pair<tref, tref> ordered(tref a, tref b) {
 	return tau::subtree_less(b, a) ? std::pair{ b, a } : std::pair{ a, b };
 }
 
+/// The bv[8] lone-term spelling of the monomials @p ms, each its atoms in
+/// content order with a coefficient, plus @p constant; a zero drops.
+tref spelled(std::vector<std::pair<std::vector<tref>, uint8_t>> ms,
+	uint8_t constant)
+{
+	std::erase_if(ms, [](const auto& m) { return m.second == 0; });
+	std::ranges::sort(ms, [](const auto& a, const auto& b) {
+		return std::ranges::lexicographical_compare(a.first, b.first,
+			subtree_less<node_t>{});
+	});
+	auto monomial = [](const std::vector<tref>& atoms, uint8_t c) {
+		tref acc = c == 1 ? nullptr : k(c);
+		for (tref a : atoms) acc = acc ? mul(acc, a) : a;
+		return acc;
+	};
+	tref acc = nullptr;
+	for (const auto& [atoms, c] : ms) if (c <= 128) {
+		const tref m = monomial(atoms, c);
+		acc = acc ? add(acc, m) : m;
+	}
+	const bool constant_leads = acc == nullptr;
+	if (constant_leads) acc = k(constant);
+	for (const auto& [atoms, c] : ms) if (c > 128)
+		acc = sub(acc, monomial(atoms, uint8_t(-c)));
+	if (!constant_leads && constant != 0) acc = constant <= 128
+		? add(acc, k(constant)) : sub(acc, k(uint8_t(-constant)));
+	return acc;
+}
+
 } // namespace
 
 TEST_SUITE("normalize_arith: lone-term spelling") {
@@ -178,6 +207,53 @@ TEST_SUITE("normalize_arith: reading forms") {
 		CHECK(same(norm(sub(add(mul(k(3), a), mul(k(2), b)), a)),
 			norm(add(mul(k(2), b), mul(k(2), a)))));
 		CHECK(same(norm(cmp(a)), norm(sub(sub(k(0), a), k(1)))));
+	}
+
+	TEST_CASE("a long chain of + and - nested both ways is one sum") {
+		std::vector<tref> v;
+		for (const char* n : { "a", "b", "c", "d", "e", "f", "g" })
+			v.push_back(bvvar(n));
+		std::vector<uint8_t> c(v.size(), 0);
+		uint8_t constant = 5;
+		const tref repeated = sub(v[0], v[1]);
+		tref acc = k(5);
+		for (size_t i = 0; i < 40; ++i) {
+			const bool minus = i % 3 == 2, right = i % 4 >= 2;
+			std::vector<uint8_t> d(v.size(), 0);
+			uint8_t dk = 0;
+			tref s;
+			if (i % 5 == 4) s = repeated, d[0] = 1, d[1] = 255;
+			else if (i % 7 == 6) s = k(i), dk = uint8_t(i);
+			else s = v[i % 6], d[i % 6] = 1;
+			// Nested right, `s - acc` turns the sign of what is gathered.
+			const bool turn = right && minus, negate_s = !right && minus;
+			acc = right ? (minus ? sub(s, acc) : add(s, acc))
+				: (minus ? sub(acc, s) : add(acc, s));
+			if (turn) {
+				for (uint8_t& x : c) x = uint8_t(-x);
+				constant = uint8_t(-constant);
+			}
+			for (size_t j = 0; j < v.size(); ++j)
+				c[j] = uint8_t(negate_s ? c[j] - d[j] : c[j] + d[j]);
+			constant = uint8_t(negate_s ? constant - dk : constant + dk);
+		}
+		// One summand cancelling: `g` is added and subtracted.
+		acc = sub(add(acc, v[6]), v[6]);
+		CHECK(c[6] == 0);
+		std::vector<std::pair<std::vector<tref>, uint8_t>> ms;
+		for (size_t j = 0; j < v.size(); ++j) ms.push_back({ { v[j] }, c[j] });
+		REQUIRE(std::ranges::count_if(c, [](uint8_t x) { return x != 0; }) >= 2);
+		CHECK(same(norm(acc), spelled(ms, constant)));
+	}
+
+	TEST_CASE("a sum inside a chain and also used elsewhere is read in both") {
+		const tref x = bvvar("x"), y = bvvar("y"), z = bvvar("z");
+		const tref inner = sub(add(x, k(3)), y);
+		const tref t = add(add(inner, x), mul(inner, z));
+		const tref atom = norm(inner);
+		const auto [p, q] = ordered(atom, z);
+		CHECK(same(norm(t), spelled({ { { x }, 2 }, { { y }, 255 },
+			{ { p, q }, 1 } }, 3)));
 	}
 }
 

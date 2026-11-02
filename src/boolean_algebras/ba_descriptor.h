@@ -558,8 +558,8 @@ concept ba_descriptor_complete =
             -> std::same_as<result<BA>>;                             })
  && (!ba_descriptor<BA, Node>::atomless || requires(tref t) {
         ba_descriptor<BA, Node>::splitter_one(t);                    })
-	// symbol and term simplification -- simplify_term can run a bounded
-	// rewrite loop that gives up, so its result carries why
+	// symbol and term simplification -- simplify_term returns a result, so
+	// a BA whose simplification can fail says why
  && requires(tref t) {
         ba_descriptor<BA, Node>::simplify_symbol(t);                 }
  && requires(tref t) {
