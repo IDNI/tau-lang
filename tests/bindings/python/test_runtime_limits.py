@@ -12,7 +12,7 @@ COUNT_SETTERS = (
 	"set_lgrs_max_vars", "set_block_squeeze_cap", "set_max_fixpoint_steps",
 	"set_max_flag_search_steps", "set_max_def_passes", "set_max_enum_steps",
 	"set_max_probe_steps", "set_max_rewrite_rounds",
-	"set_max_simplify_rounds", "set_gc_min_size", "set_tref_budget",
+	"set_gc_min_size", "set_tref_budget",
 	"set_tref_budget_soft_percent", "set_spec_size_warn",
 	"set_max_revision_alts", "set_max_consistency_subsets",
 	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",

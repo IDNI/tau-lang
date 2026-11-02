@@ -22,7 +22,7 @@ add_repl_test(get_cmd-lists_spec_size_warn_off "get" "spec-size-warn: *0")
 # --- bare `get` prints every limit option (covers the limit_printers map) ----
 foreach(opt block-max-splits block-max-rounds ba-decision-pins
 		max-fixpoint-steps max-flag-search-steps block-squeeze-cap
-		max-simplify-rounds max-def-passes max-enum-steps max-probe-steps
+		max-def-passes max-enum-steps max-probe-steps
 		max-rewrite-rounds gc-min-size gc-growth-factor spec-size-warn
 		max-revision-alts max-consistency-subsets cache-bound
 		max-cover-products max-constant-size)

@@ -232,10 +232,6 @@ NB_MODULE(tau, m) {
 		{ "set_max_rewrite_rounds", &tau_api::set_max_rewrite_rounds,
 			"Rewrite-to-fixpoint rounds (--max-rewrite-rounds); "
 			"0 = unlimited." },
-		{ "set_max_simplify_rounds",
-			&tau_api::set_max_simplify_rounds,
-			"Bitvector simplification rewrite rounds "
-			"(--max-simplify-rounds); 0 = unlimited." },
 		{ "set_gc_min_size", &tau_api::set_gc_min_size,
 			"Tree-node count floor before the interpreter's gc may "
 			"trigger (--gc-min-size); default 256." },

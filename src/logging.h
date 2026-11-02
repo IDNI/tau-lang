@@ -124,7 +124,6 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	// "inference",
 
 	/* related to heuristics*/
-	// "bv_ba_simplification",
 	// "ex_subs_based_elimination",
 	// "bv_predicate_blasting",
 	// "syntactic_path_simplification",

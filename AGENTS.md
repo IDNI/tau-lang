@@ -516,6 +516,7 @@ Optimization passes applied before/during solving. Everything here works on
 generic formula trees and names no BA — a pass belonging to one algebra lives
 in that plugin instead (see below):
 - `ex_subs_based_elimination.h` — existential substitution elimination
+- `normalize_arith.h` — NORMALIZE_ARITH, the one spelling of a term of an arithmetic type; bv simplifies its terms with it
 - `simplify_using_equality.h` — congruence-closure simplification
 - `syntactic_path_simplification.h` — path-wise syntactic simplification
 - `trivial_skolem.h` — trivially skolemizable existential blocks
@@ -523,7 +524,6 @@ in that plugin instead (see below):
 A BA's own passes live under its plugin, e.g.
 `src/boolean_algebras/bv/heuristics/`:
 - `bv_predicate_blasting.h` — blast bitvector operations to Boolean formulas with predicates (implementation split into `bv_predicate_blasting{,_logic,_comparisons,_arithmetic,_helpers}.tmpl.h`)
-- `bv_ba_simplification.h`, `bv_ba_cvc5_simplification.tmpl.h`, `bv_ba_custom_simplification.tmpl.h` — simplification passes
 
 ### Parsers
 

@@ -3,6 +3,7 @@
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
 #include "tau_diagnostics.h"
+#include "heuristics/normalize_arith.h"
 
 #include <sstream>
 
@@ -114,21 +115,12 @@ bool operator!=(const bool& lhs, const Term& rhs) { return !(rhs == lhs); }
 
 namespace idni::tau_lang {
 
+template <NodeType node> tref syntactic_path_simplification(tref fm);
+
 template<NodeType node>
 result<tref> simplify_bv_term(tref term) {
-	result<tref> r;
-	if (auto cvc5_simplified = r.merge_take(bv_ba_cvc5_simplification<node>(term)))
-		return r.with_value(*cvc5_simplified);
-	// A genuine cvc5-path failure (as opposed to its ordinary decline)
-	// stays a failure: falling back here could silently turn a real bug
-	// into custom_simplification's answer instead of reporting it.
-	if (r.has_error()) return r;
-	// bv_ba_custom_simplification always yields a value unless it fails
-	// (its round cap is only a warning); propagate a failure rather than
-	// falling back to term silently.
-	auto custom = r.merge_take(bv_ba_custom_simplification<node>(term));
-	if (!custom) return r;
-	return r.with_value(*custom);
+	return result<tref>{ normalize_arith<node>(term,
+		syntactic_path_simplification<node>) };
 }
 
 } // namespace idni::tau_lang

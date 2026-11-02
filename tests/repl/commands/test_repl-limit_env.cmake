@@ -22,7 +22,6 @@ set(TAU_ENV_LIMIT_ROWS
 	"max_fixpoint_steps|TAU_MAX_FIXPOINT_STEPS|7|max-fixpoint-steps|7|max-fixpoint-steps|9"
 	"max_flag_search_steps|TAU_MAX_FLAG_SEARCH_STEPS|7|max-flag-search-steps|7|max-flag-search-steps|9"
 	"block_squeeze_cap|TAU_BLOCK_SQUEEZE_CAP|7|block-squeeze-cap|7|block-squeeze-cap|9"
-	"max_simplify_rounds|TAU_MAX_SIMPLIFY_ROUNDS|7|max-simplify-rounds|7|max-simplify-rounds|9"
 	"max_def_passes|TAU_MAX_DEF_PASSES|7|max-def-passes|7|max-def-passes|9"
 	"max_enum_steps|TAU_MAX_ENUM_STEPS|7|max-enum-steps|7|max-enum-steps|9"
 	"max_probe_steps|TAU_MAX_PROBE_STEPS|7|max-probe-steps|7|max-probe-steps|9"

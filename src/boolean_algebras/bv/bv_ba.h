@@ -287,23 +287,6 @@ result<bv> bv_eval_node(tref form, subtree_map<node, bv>& vars,
 	subtree_map<node, bv>& free_vars);
 
 /**
- * @brief Convert a cvc5 term back into a Tau tree.
- *
- * Handles the Boolean connectives, quantifiers over one variable, the
- * unsigned comparisons, the bitvector operations of the bv BA, zero-extend,
- * extract and concat (as casts and shifts), negation (as `~x + 1`) and the
- * min/max ITE shapes make_bitvector_min/max build.
- *
- * @param n The cvc5 term.
- * @param var_map cvc5 variable name (without `|` quotes) to the Tau variable
- * it stands for; a variable not in it becomes a new bf variable of that name.
- * @return The Tau tree, or nullptr when some subterm has no Tau counterpart.
- */
-template <NodeType node>
-tref cvc5_tree_to_tau_tree (bv n,
-	const std::map<std::string, tref>& var_map = {});
-
-/**
  * @brief Tri-state result of deciding a bit-vector formula's satisfiability,
  * distinct from the translation-failure case (see bv_formula_sat_status).
  */
@@ -676,10 +659,8 @@ template<NodeType node> tref term_max(tref symbol);
  *  unchanged for any other operator. */
 template<NodeType node> tref simplify_bv_symbol(tref symbol);
 
-/** @brief Simplify the bv term @p term with bv_ba_cvc5_simplification, or
- *  with bv_ba_custom_simplification when that declines.
- *  @return The simplified term, with a warning when the custom pass hit
- *  `max_simplify_rounds`; an error when either pass fails. */
+/** @brief The NORMALIZE_ARITH spelling of the bv term @p term, with
+ *  syntactic_path_simplification as its Boolean simplifier; never an error. */
 template<NodeType node> result<tref> simplify_bv_term(tref term);
 
 
@@ -688,11 +669,6 @@ template<NodeType node> result<tref> simplify_bv_term(tref term);
 
 } // namespace idni::tau_lang
 
-// This is the proper way to include heuristics as the header must be independent
-// of the heuristics themselves and also they could need definitions from the
-// header (as is the case in 'boolean_algebras/bv/heuristics/bv_ba_simplification.h'. Also, they
-// need to be included before the definitions as they can be used in there.
-#include "boolean_algebras/bv/heuristics/bv_ba_simplification.h"
 #include "boolean_algebras/bv/bv_types.tmpl.h"
 #include "boolean_algebras/bv/bv_ba.tmpl.h"
 #include "boolean_algebras/bv/bv_ba_solver.tmpl.h"

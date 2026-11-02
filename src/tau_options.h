@@ -153,8 +153,6 @@ inline const option_set tau_core_option_set{ {
 	{ "block-squeeze-cap", "solver", std::size_t{ block_squeeze_cap },
 		"skip block squeezing above this operand-set size "
 		"(0 = unlimited)" },
-	{ "max-simplify-rounds", "solver", std::size_t{ max_simplify_rounds },
-		"cap bitvector simplification rewrite rounds (0 = unlimited)" },
 	{ "max-def-passes", "solver", std::size_t{ max_def_passes },
 		"cap definition-expansion passes (0 = unlimited)" },
 	{ "max-probe-steps", "solver", std::size_t{ max_probe_steps },
@@ -330,8 +328,6 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("max-flag-search-steps", max_flag_search_steps,
 		hook));
 	TAU_TRY_VOID(repo.bind("block-squeeze-cap", block_squeeze_cap, hook));
-	TAU_TRY_VOID(repo.bind("max-simplify-rounds", max_simplify_rounds,
-		hook));
 	TAU_TRY_VOID(repo.bind("max-def-passes", max_def_passes, hook));
 	TAU_TRY_VOID(repo.bind("max-probe-steps", max_probe_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-enum-steps", max_enum_steps, hook));

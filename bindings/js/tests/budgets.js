@@ -38,7 +38,7 @@ const COUNT_SETTERS = {
 	set_max_flag_search_steps: 500, set_max_def_passes: 0,
 	set_max_enum_steps: 0, set_max_probe_steps: 10000,
 	set_max_rewrite_rounds: 0,
-	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_tref_budget: 0,
+	set_gc_min_size: 256, set_tref_budget: 0,
 	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,
 	set_max_revision_alts: 0, set_max_consistency_subsets: 4096,
 	set_cache_bound: 4096, set_max_cover_products: 256,

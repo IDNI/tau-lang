@@ -277,8 +277,6 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_max_probe_steps },
 	{ "set_max_rewrite_rounds", &tau_api::set_max_rewrite_rounds,
 		&tau_api::get_max_rewrite_rounds },
-	{ "set_max_simplify_rounds", &tau_api::set_max_simplify_rounds,
-		&tau_api::get_max_simplify_rounds },
 	{ "set_gc_min_size", &tau_api::set_gc_min_size, &tau_api::get_gc_min_size },
 	{ "set_tref_budget", &tau_api::set_tref_budget, &tau_api::get_tref_budget },
 	{ "set_tref_budget_soft_percent", &tau_api::set_tref_budget_soft_percent,

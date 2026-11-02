@@ -1010,7 +1010,6 @@ The limits of the engine:
 | `max-fixpoint-steps` | 500 |
 | `max-flag-search-steps` | 500 |
 | `block-squeeze-cap` | 0 (unlimited) |
-| `max-simplify-rounds` | 0 (unlimited) |
 | `max-def-passes` | 0 (unlimited) |
 | `max-enum-steps` | 0 (unlimited) |
 | `max-probe-steps` | 10000 |
@@ -3127,7 +3126,6 @@ over the variable:
 | -f, --max-fixpoint-steps      | cap temporal-normalization fixpoint steps; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
 | -F, --max-flag-search-steps   | cap the eventual-flag search past the flag boundary; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
 | -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 0; 0 = unlimited) |
-| -m, --max-simplify-rounds     | cap bitvector simplification rewrite rounds (default 0; 0 = unlimited) |
 | -P, --max-def-passes          | cap definition-expansion passes (default 0; 0 = unlimited)    |
 | -E, --max-enum-steps          | cap recurrence-relation enumeration steps (default 0; 0 = unlimited) |
 | -M, --max-probe-steps         | cap the untyped saturation probe over a residual recurrence reference (default 10000; 0 = unlimited) |
@@ -3435,9 +3433,6 @@ is an error too, not an unsatisfiable verdict.
 
 * `block-squeeze-cap`: operand-set size above which block squeezing
 declines. Unlimited by default.
-
-* `max-simplify-rounds`: bitvector simplification rewrite round cap.
-Unlimited by default.
 
 * `max-def-passes`: definition-expansion pass cap. Unlimited by default.
 

@@ -26,7 +26,6 @@
 #ifndef __IDNI__TAU__API_H__
 #define __IDNI__TAU__API_H__
 
-#include "heuristics/simplify_options.h"
 #include "interpreter.h"
 #include "tau_diagnostics.h"
 #include "tau_memory_budget.h"
@@ -282,11 +281,6 @@ struct api {
 	 */
 	static void set_max_rewrite_rounds(size_t n);
 	/**
-	 * @brief Cap `bv_ba_custom_simplification` rewrite rounds; 0 =
-	 * unlimited (default). Oscillation is detected regardless.
-	 */
-	static void set_max_simplify_rounds(size_t n);
-	/**
 	 * @brief Tree-node count floor before the interpreter's gc may
 	 * trigger. Default 256, a tuned value rather than a cap; 0 = no floor,
 	 * only the growth factor decides.
@@ -520,9 +514,6 @@ struct api {
 	/// The effective `repeat_all` / `repeat_each` round cap
 	/// (default and 0 = unlimited).
 	static size_t get_max_rewrite_rounds();
-	/// The effective bv custom simplification round cap
-	/// (default and 0 = unlimited).
-	static size_t get_max_simplify_rounds();
 	/// The effective interpreter gc's tree-node floor
 	/// (default 256, 0 = no floor).
 	static size_t get_gc_min_size();

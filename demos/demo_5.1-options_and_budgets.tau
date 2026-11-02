@@ -156,10 +156,10 @@ set defpasses 0
 
 # The remaining budgets follow the same pattern on other searches: maxsplits,
 # maxrounds, blastdepth and squeezecap bound anti-prenexing, maxclauses bounds
-# complete quantifier elimination, simplifyrounds and rewriterounds bound
-# rewriting, flagsteps bounds the eventual-flag search of satisfiability,
-# probesteps bounds the untyped probe that tells a type-blocked recurrence
-# rule from an uninterpreted one, casesplitmaxtests bounds the bitvector case
+# complete quantifier elimination, rewriterounds bounds rewriting, flagsteps
+# bounds the eventual-flag search of satisfiability, probesteps bounds the
+# untyped probe that tells a type-blocked recurrence rule from an
+# uninterpreted one, casesplitmaxtests bounds the bitvector case
 # split, decisionpins pins decided tau-algebra rows across the step sweep, and
 # specsizewarn / revisionalts guard the updatable runs of demo_3.5. gcminsize
 # and gcgrowth tune the interpreter's tree garbage collector and keep their

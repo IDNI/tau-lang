@@ -144,7 +144,6 @@ set(TAU_CLI_LIMIT_ROWS
 	"max_fixpoint_steps|max-fixpoint-steps|f|9|max-fixpoint-steps|9"
 	"max_flag_search_steps|max-flag-search-steps|F|12|max-flag-search-steps|12"
 	"block_squeeze_cap|block-squeeze-cap|z|64|block-squeeze-cap|64"
-	"max_simplify_rounds|max-simplify-rounds|m|1000|max-simplify-rounds|1000"
 	"max_def_passes|max-def-passes|P|40|max-def-passes|40"
 	"max_enum_steps|max-enum-steps|E|33|max-enum-steps|33"
 	"max_probe_steps|max-probe-steps|M|44|max-probe-steps|44"

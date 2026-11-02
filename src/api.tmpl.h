@@ -100,7 +100,6 @@ uint64_t semantic_options_fingerprint() {
 	mix(max_enum_steps);
 	mix(max_probe_steps);
 	mix(max_rewrite_rounds);
-	mix(max_simplify_rounds);
 	mix(bf_dependence_max_nodes);
 	mix((size_t) preprocess_placement);
 	mix((size_t) preprocess_method);
@@ -250,12 +249,6 @@ template <NodeType node>
 void api<node>::set_max_rewrite_rounds(size_t n) {
 	option_change_guard<node> guard;
 	max_rewrite_rounds = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_simplify_rounds(size_t n) {
-	option_change_guard<node> guard;
-	max_simplify_rounds = n;
 }
 
 template <NodeType node>
@@ -503,9 +496,6 @@ template <NodeType node>
 size_t api<node>::get_max_rewrite_rounds() { return max_rewrite_rounds; }
 
 template <NodeType node>
-size_t api<node>::get_max_simplify_rounds() { return max_simplify_rounds; }
-
-template <NodeType node>
 size_t api<node>::get_gc_min_size() {
 	return interpreter<node>::gc_min_size;
 }
@@ -655,8 +645,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_probe_steps },
 		{ "max_rewrite_rounds", &a::set_max_rewrite_rounds,
 			&a::get_max_rewrite_rounds },
-		{ "max_simplify_rounds", &a::set_max_simplify_rounds,
-			&a::get_max_simplify_rounds },
 		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
 		{ "tref_budget", &a::set_tref_budget, &a::get_tref_budget },
 		{ "tref_budget_soft_percent", &a::set_tref_budget_soft_percent,

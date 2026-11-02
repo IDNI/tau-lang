@@ -148,7 +148,6 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "max-fixpoint-steps", { "", 'f' } },
 	{ "max-flag-search-steps", { "", 'F' } },
 	{ "block-squeeze-cap", { "", 'z' } },
-	{ "max-simplify-rounds", { "", 'm' } },
 	{ "max-def-passes", { "", 'P' } }, { "max-probe-steps", { "", 'M' } },
 	{ "max-enum-steps", { "", 'E' } }, { "max-rewrite-rounds", { "", 'R' } },
 	{ "max-consistency-subsets", { "", 'j' } },

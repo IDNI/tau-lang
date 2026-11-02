@@ -40,8 +40,6 @@ add_repl_test(set_cmd-bv_blastdepth
 	"set bv-blastdepth 8. get bv-blastdepth" "bv-blastdepth: *8")
 add_repl_test(set_cmd-block_squeeze_cap
 	"set block-squeeze-cap 64. get block-squeeze-cap" "block-squeeze-cap: *64")
-add_repl_test(set_cmd-max_simplify_rounds
-	"set max-simplify-rounds 1000. get max-simplify-rounds" "max-simplify-rounds: *1000")
 add_repl_test(set_cmd-max_def_passes
 	"set max-def-passes 40. get max-def-passes" "max-def-passes: *40")
 add_repl_test(set_cmd-max_enum_steps
@@ -129,8 +127,8 @@ add_repl_test(set_cmd-bvwidening_changes_semantics
 # semantic option empties them: the second normalize computes again (its scope
 # shows the inner steps) instead of answering from the first one's cache.
 add_repl_test(set_cmd-option_change_drops_normalizer_cache
-	"normalize (x & y) = 0 && x = 0. set max-simplify-rounds 3. normalize (x & y) = 0 && x = 0"
-	"max-simplify-rounds: *3[^%]*eliminate_arithmetic_and_quantifiers")
+	"normalize (x & y) = 0 && x = 0. set max-rewrite-rounds 3. normalize (x & y) = 0 && x = 0"
+	"max-rewrite-rounds: *3[^%]*eliminate_arithmetic_and_quantifiers")
 add_repl_test(set_cmd-ba_option_change_drops_normalizer_cache
 	"normalize (x & y) = 0 && x = 0. set bv-definitional-elimination off. normalize (x & y) = 0 && x = 0"
 	"bv-definitional-elimination: *false[^%]*eliminate_arithmetic_and_quantifiers")
