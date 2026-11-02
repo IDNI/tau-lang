@@ -7,7 +7,7 @@
  *
  * The pieces come from the foundations: `members` for the flattening and for
  * the parts of a member, `is_literal` and `complement_of` for the unit
- * elimination, `term_of` for the spellings of one backed equation,
+ * elimination, `term_of` for the spellings of one equation,
  * `canonical_and`/`canonical_or` for the emission, and
  * `subtree_unordered_set`/`subtree_unordered_map` for every set and index —
  * all keyed by CONTENT, which is what a member carrying a right sibling
@@ -121,20 +121,22 @@ trefs absorb(const trefs& ms) {
 	return survivors;
 }
 
-/// `TERM_OF` of a literal over an equation of an atomless type with a
-/// BDD-backed side, or `nullptr` for any other member.
+/// The BDD `TERM_OF` of a literal over an equation of an atomless type with
+/// a BDD-backed side or of a single-atom type, either regime, and whether
+/// the type has a single atom; `nullptr` for any other member.
 template <NodeType node>
-tref backed_sum(tref m) {
+std::pair<tref, bool> backed_sum(tref m) {
 	using tau = tree<node>;
 	using th = term_handle<node>;
 	const tau& a = tau::get(atom_of<node>(m));
-	if (!a.child_is(tau::bf_eq)) return nullptr;
+	if (!a.child_is(tau::bf_eq)) return {};
 	const tref l = a[0].first(), r = a[0].second();
 	const tref backed = th::is_bdd_backed(l) ? l : r;
-	if (!th::is_bdd_backed(backed)) return nullptr;
 	const size_t type = find_ba_type<node>(backed);
-	if (!pack_type_is_atomless<node>(type)) return nullptr;
-	return term_of<node>(m, regime::backed);
+	const bool single = pack_modular_width<node>(type) == 1;
+	if (!single && !(th::is_bdd_backed(backed)
+		&& pack_type_is_atomless<node>(type))) return {};
+	return { term_of<node>(m, regime::backed), single };
 }
 
 } // namespace detail
@@ -182,8 +184,11 @@ bool join_builder<node, conj>::insert_member(tref m) {
 	if (is_literal<node>(m) && present.contains(complement_of<node>(m)))
 		return is_decided = true;
 	// Rules 4 and 5 once more on `TERM_OF`: the backed regime keeps the
-	// sides as they stand, so one equation has many spellings.
-	if (const tref s = detail::backed_sum<node>(m)) {
+	// sides as they stand, and over a single atom the disequation
+	// conversion spells `¬(l = r)` as `l = r′`, so one equation has many
+	// spellings.
+	if (const auto [s, single] = detail::backed_sum<node>(m); s) {
+		using th = term_handle<node>;
 		const bool negated = is_negated_atom<node>(m);
 		const auto [it, fresh] = sums.try_emplace(s, ms.size(), negated);
 		if (!fresh) {
@@ -196,6 +201,17 @@ bool join_builder<node, conj>::insert_member(tref m) {
 				ms[at] = m;
 			}
 			return false;
+		}
+		// Over a single atom `s = 0` and `s′ = 0` exclude each other and
+		// cover everything. The complement is an inverted edge, and the
+		// interned conversion makes it the node `term_of` gives `s′`.
+		if (single && sums.size() > 1) {
+			const th h = th::is_bdd_backed(s) ? th::convert_to_handle(s)
+				: th::build(s);
+			const auto c = sums.find(th::convert_to_tau_node_or_term(
+				h.bdd_not(), find_ba_type<node>(s)));
+			if (c != sums.end() && c->second.second == negated)
+				return is_decided = true;
 		}
 	}
 	// Rule 6.

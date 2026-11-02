@@ -19,7 +19,8 @@
  * node is a function of the member SET — flattening gives associativity, the
  * content-order emission of `canonical_and`/`canonical_or` (dag.h) gives
  * commutativity — so equal member sets build equal nodes and equal memo keys.
- * Of two spellings of one backed equation the content-first one stays.
+ * Of two spellings of one equation compared by its `TERM_OF` the
+ * content-first one stays.
  *
  * The construction hooks fold `T`/`F`, `X ∧ X` and `X ∧ ¬X`; the insert rules
  * are those same facts one step earlier, where they can still stop an operand
@@ -66,10 +67,12 @@ struct join_builder {
 	 * contributes its members, flattened; an operand that is already a
 	 * member is skipped; a LITERAL whose complement is a member decides;
 	 * anything else is added, and decides when it is a compound guard that
-	 * meets its cached `neg`. A backed equation of an atomless type is
-	 * compared by its `TERM_OF` as well, so its other spellings count as
-	 * the member and its complement; of two spellings of one member the
-	 * content-first one stays.
+	 * meets its cached `neg`. A backed equation of an atomless type, and
+	 * any equation of a single-atom type, is compared by its `TERM_OF` as
+	 * well, so its other spellings count as the member and its complement;
+	 * of two spellings of one member the content-first one stays. Over a
+	 * single atom a literal whose `TERM_OF` is the complement of a member's,
+	 * with the same sign, decides too.
 	 *
 	 * @return `true` when the join is DECIDED (`F` for ∧, `T` for ∨).
 	 * Later inserts are no-ops; invariant 7 asks the caller not to build
@@ -103,7 +106,7 @@ private:
 
 	trefs ms;                             ///< the members, insertion order
 	subtree_unordered_set<node> present;  ///< the same members, by content
-	/// `TERM_OF` of each backed atomless member: its index in `ms`, and
+	/// `TERM_OF` of each member compared by it: its index in `ms`, and
 	/// whether it is negated
 	subtree_unordered_map<node, std::pair<size_t, bool>> sums;
 	bool is_decided = false;

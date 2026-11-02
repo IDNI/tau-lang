@@ -445,8 +445,12 @@ TEST_CASE("V7: the joint ask") {
 		fixture fy = make("ex y (y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
 			"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).");
-		CHECK(binder_count(ap::eliminate_finite_clause<node_t>(
-			fy.conjuncts, fy.P, fy.c)) == 1);
+		// The disequations convert to `y·1 = 1` and `y·2 = 2`, which pin
+		// `y`.
+		const tref gy = ap::eliminate_finite_clause<node_t>(
+			fy.conjuncts, fy.P, fy.c);
+		CHECK(binder_count(gy) == 0);
+		check_against_source(gy, fy);
 	}
 	SUBCASE("sharing a, together unsatisfiable: F") {
 		fixture f = make(joint);
@@ -457,14 +461,14 @@ TEST_CASE("V7: the joint ask") {
 	}
 	SUBCASE("V7b: no shared variable, two units") {
 		// `b` for `a` on the finite side: the sides are independent and
-		// no joint ask is made.
+		// no joint ask is made; `y` is pinned as in `fy`.
 		fixture f = make("ex x ex y (x:bv[2] * x:bv[2] + a:bv[2] "
 			"= { 1 }:bv[2] && y:bv[2] & b:bv[2]' = { 0 }:bv[2] "
 			"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).");
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
-		CHECK(binder_count(got) == 2);
+		CHECK(binder_count(got) == 1);
 		check_against_source(got, f);
 	}
 }

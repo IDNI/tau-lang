@@ -354,4 +354,89 @@ TEST_CASE("J14: of two spellings of one backed equation the content-first one "
 	CHECK(ap::is_member<node_t>(one, first));
 }
 
+
+#ifdef TAU_PACK_HAS_BA_BV
+// --- the equations of a single-atom type ------------------------------------------
+
+/// A bv[@p width] variable.
+tref bv(const char* name, size_t width = 1) {
+	return tau::build_bf_variable(name, bv_type_id<node_t>(width));
+}
+
+/// `l = 1` in the type of @p l.
+tref eq1(tref l) {
+	return build_bf_eq<node_t>(l, tau::_1(find_ba_type<node_t>(l)));
+}
+
+TEST_CASE("J15: over a single atom, complementary sums with agreeing signs "
+	"decide") {
+	tref x = bv("x"), y = bv("y");
+	for (tref t : { x, build_bf_and<node_t>(x, y) }) {
+		const tref e0 = build_bf_eq_0<node_t>(t), e1 = eq1(t);
+		CHECK(is_T(ap::simplified_or_join<node_t>(trefs{ e0, e1 })));
+		CHECK(is_T(ap::simplified_or_join<node_t>(trefs{ e1, e0 })));
+		CHECK(is_F(ap::simplified_and_join<node_t>(trefs{ e0, e1 })));
+		CHECK(is_F(ap::simplified_and_join<node_t>(trefs{ e1, e0 })));
+		// Among other members, and in the backed regime.
+		const tref c = atom("jc");
+		CHECK(is_T(ap::simplified_or_join<node_t>(trefs{ e0, c, e1 })));
+		const tref b0 = ap::prepare_terms<node_t>(e0);
+		const tref b1 = ap::prepare_terms<node_t>(e1);
+		CHECK(is_T(ap::simplified_or_join<node_t>(trefs{ b0, b1 })));
+		CHECK(is_F(ap::simplified_and_join<node_t>(trefs{ b1, b0 })));
+	}
+}
+
+TEST_CASE("J16: the disequation conversion's spelling meets its source") {
+	tref x = bv("x");
+	const tref e0 = build_bf_eq_0<node_t>(x);
+	for (ap::regime rg : { ap::regime::plain, ap::regime::backed }) {
+		const tref a = rg == ap::regime::backed
+			? ap::prepare_terms<node_t>(e0) : e0;
+		// `¬(x = 0)` converts to `x = 1`, no syntactic complement of
+		// `x = 0`.
+		const tref n = ap::simplify_atom<node_t>(neg(a), rg);
+		REQUIRE(!ap::is_negated_atom<node_t>(n));
+		REQUIRE(n != a);
+		CHECK(is_T(ap::simplified_or_join<node_t>(trefs{ a, n })));
+		CHECK(is_F(ap::simplified_and_join<node_t>(trefs{ n, a })));
+	}
+}
+
+TEST_CASE("J17: over a single atom, two spellings of one equation keep the "
+	"content-first, whatever the regime") {
+	tref x = bv("x"), y = bv("y");
+	const tref a = build_bf_eq<node_t>(x, y);
+	const tref b = build_bf_eq_0<node_t>(build_bf_xor<node_t>(x, y));
+	REQUIRE(a != b);
+	const tref first = tau::subtree_less(a, b) ? a : b;
+	for (const trefs& in : { trefs{ a, b }, trefs{ b, a } }) {
+		CHECK(ap::simplified_and_join<node_t>(in) == first);
+		CHECK(ap::simplified_or_join<node_t>(in) == first);
+	}
+	// The signs differ: the member and its complement.
+	CHECK(is_T(ap::simplified_or_join<node_t>(trefs{ a, neg(b) })));
+	CHECK(is_F(ap::simplified_and_join<node_t>(trefs{ neg(a), b })));
+}
+
+TEST_CASE("J18: complementary sums decide nothing beyond a single atom") {
+	// bv[2]: `x = 0` and `x = 3`, whose sums are `x` and `x′`, leave
+	// `x = 1` and `x = 2` open.
+	tref x = bv("x", 2);
+	const tref e0 = build_bf_eq_0<node_t>(x), e1 = eq1(x);
+	CHECK(member_count(ap::simplified_or_join<node_t>(
+		trefs{ e0, e1 })) == 2);
+	CHECK(member_count(ap::simplified_and_join<node_t>(
+		trefs{ e0, e1 })) == 2);
+	// An atomless type, backed.
+	tref a = tbf("ja");
+	const tref b0 = ap::prepare_terms<node_t>(build_bf_eq_0<node_t>(a));
+	const tref b1 = ap::prepare_terms<node_t>(eq1(a));
+	CHECK(member_count(ap::simplified_or_join<node_t>(
+		trefs{ b0, b1 })) == 2);
+	CHECK(member_count(ap::simplified_and_join<node_t>(
+		trefs{ b1, b0 })) == 2);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 }
