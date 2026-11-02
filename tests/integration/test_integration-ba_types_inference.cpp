@@ -2555,6 +2555,108 @@ TEST_SUITE("ba_types_inference: io definitions, binders and fallbacks") {
 	}
 }
 
+TEST_SUITE("a constant in a cast operand") {
+
+	// The operand of the cast, typed, and the types of its constants.
+	void check_operand(const char* src, size_t x_type,
+		std::vector<size_t> expected_ctes)
+	{
+		CAPTURE(src);
+		tref parsed = tau::get(src, parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		REQUIRE( inferred != nullptr );
+		auto expected = std::vector<std::pair<std::string, size_t>> {
+			{"x", x_type}, {"y", bv8_type_id<node_t>()} };
+		CHECK( check_vars(inferred, expected) );
+		CHECK( check_ctes(inferred, expected_ctes) );
+	}
+
+	TEST_CASE("a constant takes the type of its sibling, not the cast type") {
+		const size_t bv16 = bv16_type_id<node_t>();
+		check_operand("(bv[8]) (x:bv[16] >> {8}) = y", bv16, { bv16 });
+		check_operand("(bv[8]) (x:bv[16] + {8}) = y", bv16, { bv16 });
+		check_operand("(bv[8]) (x:bv[16] & {255}) = y", bv16, { bv16 });
+		check_operand("(bv[8]) (x:bv[16] << {4}) = y", bv16, { bv16 });
+	}
+
+	TEST_CASE("a parameter annotation takes the type of its sibling") {
+		const size_t bv16 = bv16_type_id<node_t>();
+		check_operand("(bv[8]) (x:bv[16] >> {8}:bv) = y", bv16, { bv16 });
+	}
+
+	TEST_CASE("a nested cast gives its own type to its sibling") {
+		check_operand("(bv[8]) ((bv[16]) x:bv[32] >> {8}) = y",
+			bv_type_id<node_t>(32), { bv16_type_id<node_t>() });
+	}
+
+	TEST_CASE("an operand without a typed leaf stays an error") {
+		tref parsed = tau::get("(bv[8]) ({1} + {2}) = y",
+			parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		CHECK( inferred == nullptr );
+	}
+
+	TEST_CASE("a cast keeps its boundary: (bv[16]) x:bv[8] = c") {
+		tref parsed = tau::get("(bv[16]) x:bv[8] = c",
+			parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		REQUIRE( inferred != nullptr );
+		auto expected = std::vector<std::pair<std::string, size_t>> {
+			{"x", bv8_type_id<node_t>()}, {"c", bv16_type_id<node_t>()} };
+		CHECK( check_vars(inferred, expected) );
+	}
+}
+
+TEST_SUITE("a cast beside typed arithmetic") {
+
+	// tau_spec::get infers each part, then the whole spec once more.
+	bool spec_infers(const std::string& main) {
+		api<node_t>::reset_definitions();
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("o1 : bv[8] := out console.\n"
+			"o2 : bv[8] := out console.\n"
+			"o3 := out console.\n" + main) );
+		bool inferred = spec.get().has_value();
+		api<node_t>::reset_definitions();
+		return inferred;
+	}
+
+	TEST_CASE("a cast of the same stream") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o1[t] = (bv[8]) o1[t].") );
+	}
+
+	TEST_CASE("a typed constant") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1}:bv[8] && o1[t] = (bv[8]) o1[t].") );
+	}
+
+	TEST_CASE("the cast first") {
+		CHECK( spec_infers("o1[t] = (bv[8]) o1[t] && o1[t] = o1[t-1] + {1}.") );
+	}
+
+	TEST_CASE("a cast of another stream") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o2[t] = (bv[8]) o2[t].") );
+	}
+
+	TEST_CASE("no cast") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o2[t] = o2[t].") );
+	}
+
+	TEST_CASE("a cast of a typed constant") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o2[t] = (bv[8]) {3}:bv[8].") );
+	}
+
+	TEST_CASE("a disjunction") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} || o1[t] = (bv[8]) o1[t].") );
+	}
+
+	TEST_CASE("arithmetic without a type stays an error") {
+		CHECK( !spec_infers("o3[t] = o3[t-1] + o3[t-1].") );
+	}
+}
+
 TEST_SUITE("ba_types lookups and buildability") {
 
 	// An id past the registered types is reported, not clamped.
@@ -2577,7 +2679,7 @@ TEST_SUITE("ba_types_inference: leaf updates report what update_tref reports") {
 
 	// The scope types the canonical form of @p leaf as @p scope_type, while
 	// the leaf itself carries its own annotation.
-	std::variant<tref, inference_error, parse_error> update_leaf_in_scope(
+	update_result update_leaf_in_scope(
 			const char* src, size_t nt, size_t scope_type) {
 		tref parsed = tau::get(src, parse_opts_bf_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
