@@ -1183,15 +1183,24 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
         r already a member      →  skip                 // O(1), hash-consed (asm. 1)
         r a literal whose complement is a member  →  the join is T   // unit elim
         r a literal over an equation of an atomless type (§7) with a
-          BDD-backed side, whose TERM_OF (§3) a member's equals
+          BDD-backed side, or of a type with a single atom (§3, the
+          disequation conversion) in either regime, whose TERM_OF (§3) a
+          member's equals — the sum a BDD in both regimes, in the plain
+          one built under the global comparator
                                 →  signs agree: the member becomes the
                                      content-first (§1) of the two
                                    signs differ: the join is T
-                                // the two rules above on the ring sum: the
+        r such a literal of a type with a single atom whose TERM_OF is
+          the complement of a member's, the signs agreeing
+                                →  the join is T
+                                // the rules above on the ring sum: the
                                 //   backed regime keeps the sides as they
-                                //   stand, so one equation has many
-                                //   spellings; the content-first stays
-                                //   whatever the insertion order
+                                //   stand, and where a single atom is all
+                                //   there is the disequation conversion
+                                //   spells ¬(l = r) as l = r′, so one
+                                //   equation has many spellings; the
+                                //   content-first stays whatever the
+                                //   insertion order
         r a compound guard (§1) whose CACHED neg(r) is a member, or is an ∨
           all of whose members are members        →  the join is T
                                 // unit elim on a guard, g ∨ neg(g); a group
@@ -1212,7 +1221,9 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
 
 SIMPLIFIED_AND_JOIN — the dual: empty join T, T skipped, F decides, top-level ∧
     flattened, duplicates skipped, literal vs complement member → F, both
-    also by TERM_OF on a backed equation of an atomless type, a compound
+    also by TERM_OF on a backed equation of an atomless type or on
+    any equation of a type with a single atom, whose complementary sums
+    under agreeing signs → F as well, a compound
     guard against its cached neg as a member or an ∧-group of members → F,
     absorption d ∧ (d ∨ e) = d under the same index and limit, members emitted
     in the content order.
