@@ -717,6 +717,7 @@ TEST_SUITE("syntactic_path_simplification_stage3") {
 		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// Ordering atoms are total-order comparisons on bitvectors; `a <= b` is
 	// the complement of `b < a`, which the atom normalisation leaves as two
 	// distinct positive atoms.
@@ -740,6 +741,7 @@ TEST_SUITE("syntactic_path_simplification_stage3") {
 		tref expected = get_nso_rr("x < { 3 }:bv[4] && y = { 1 }:bv[4].").value().main->get();
 		CHECK(tau::get(canonical(res)) == tau::get(canonical(expected)));
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 #ifdef TAU_PACK_HAS_BA_QLT
 	// A qlt comparison with a constant that is no point reads every point

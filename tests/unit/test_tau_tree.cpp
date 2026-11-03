@@ -1657,11 +1657,13 @@ TEST_SUITE("tree::substitute") {
 			build_wff_imply<node_t>(wff("y = 0"), b)));
 		// without the key it is untouched, hooks or not
 		CHECK(tau::get(imp).substitute(bf("q"), bf("y")) == imp);
-		// an ORDER atom: the bitvector shape is kept …
+#ifdef TAU_PACK_HAS_BA_BV
+		// an ORDER atom over bitvectors keeps its shape
 		tref lt = wff("x:bv[8] & z:bv[8] <= y:bv[8]");
 		tref r = tau::get(lt).substitute(bf("x:bv[8]"), bf("w:bv[8]"));
 		REQUIRE(find_kind(r, tau::bf_lteq) != nullptr);
-		// … and a Boolean one, built with the hooks off as the parser
+#endif // TAU_PACK_HAS_BA_BV
+		// a Boolean ORDER atom, built with the hooks off as the parser
 		// builds it, comes back as the hooks' equation f·g′ = 0
 		tref bx = tau::build_bf_variable("x", 0),
 		     by = tau::build_bf_variable("y", 0),
@@ -1740,6 +1742,7 @@ TEST_SUITE("tree::substitute") {
 		CHECK(res == build_wff_and<node_t>(wff("z & s2 = 0"), unit));
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("the descent guard stops at an arithmetic operator") {
 		// The key sits twice in one term: in a Boolean position and
 		// under a bitvector sum.
@@ -1755,6 +1758,7 @@ TEST_SUITE("tree::substitute") {
 		CHECK(kept == bf("y:bv[8] & (x:bv[8] + { 1 }:bv[8])"));
 		CHECK(get_free_vars<node_t>(kept).size() == 2);
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	TEST_CASE("the descent guard stops at a reference, so the hook never runs") {
 		tref f = build_bf_and<node_t>(bf("x"), ref_term(trefs{ bf("x") }));

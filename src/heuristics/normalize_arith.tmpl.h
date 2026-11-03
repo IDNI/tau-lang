@@ -458,6 +458,8 @@ tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 	const Memo& memo)
 {
 	using tau = tree<node>;
+	// every node is built through the construction hooks
+	DBG(assert(tau::use_hooks);)
 	t = tau::trim_right_sibling(t);
 	const tau& x = tau::get(t);
 	if (!x.is(tau::bf) || x.get_ba_type() == 0) return t;
@@ -477,6 +479,8 @@ arith_equation normalize_arith_equation(tref l, tref r,
 {
 	using tau = tree<node>;
 	using namespace normalize_arith_detail;
+	// every node is built through the construction hooks
+	DBG(assert(tau::use_hooks);)
 	l = tau::trim_right_sibling(l), r = tau::trim_right_sibling(r);
 	auto lone = [&](tref t) {
 		return normalize_arith<node>(t, simplify_boolean, memo); };

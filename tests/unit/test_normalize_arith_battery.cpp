@@ -365,11 +365,16 @@ TEST_SUITE("normalize_arith battery: equivalence") {
 	TEST_CASE("generated terms, built with and without hooks") {
 		for (size_t n = 1; n <= 4; ++n)
 			for (bool hooks : { true, false }) {
-				use_hooks_guard<node_t> h(hooks);
 				generator g(n, 0x5eed0000 + 16 * n + hooks);
 				for (size_t i = 0; i < 150; ++i) {
 					g.vars = 2 + g.pick(2);
-					check_term(g.term(2 + g.pick(3)));
+					const size_t depth = 2 + g.pick(3);
+					tref t;
+					{
+						use_hooks_guard<node_t> h(hooks);
+						t = g.term(depth);
+					}
+					check_term(t);
 				}
 			}
 	}
