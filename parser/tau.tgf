@@ -165,18 +165,20 @@ wff_tight_op           => ((wff_or_operand & ~wff_xor) _ "^^" _ wff_or_operand) 
 wff_and[general]       => ((wff_or_operand & ~wff_and) _ "&&" _ wff_or_operand).
 # One level, grouped to the right. A binary temporal left operand needs
 # parentheses.
-wff_tight_op           => (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
-                        | (wff_temporal_lhs _ ("R" | "release") _ wff_or_operand)    :wff_release
-                        | (wff_temporal_lhs _ ("W" | "weak_until") _ wff_or_operand) :wff_weak_until
-                        | (wff_temporal_lhs _ ("S" | "since") _ wff_or_operand)      :wff_since
-                        | (wff_temporal_lhs _ ("T" | "trigger") _ wff_or_operand)    :wff_trigger
+# A word operator stands only at a name boundary. A one-letter operator before
+# a letter or a digit is the operator where the rest is a formula (README).
+wff_tight_op           => (wff_temporal_lhs _ ("U" | <!ch "until" !>ch) _ wff_or_operand)      :wff_until
+                        | (wff_temporal_lhs _ ("R" | <!ch "release" !>ch) _ wff_or_operand)    :wff_release
+                        | (wff_temporal_lhs _ ("W" | <!ch "weak_until" !>ch) _ wff_or_operand) :wff_weak_until
+                        | (wff_temporal_lhs _ ("S" | <!ch "since" !>ch) _ wff_or_operand)      :wff_since
+                        | (wff_temporal_lhs _ ("T" | <!ch "trigger" !>ch) _ wff_or_operand)    :wff_trigger
                         | ('!' _ wff_or_operand)                     :wff_neg
-                        | (("sometimes" | "<>" | "F") _ wff_or_operand) :wff_sometimes
-                        | (("always" | "[]" | "G") _ wff_or_operand)    :wff_always
+                        | ((<!ch "sometimes" !>ch | "<>" | "F") _ wff_or_operand) :wff_sometimes
+                        | ((<!ch "always" !>ch | "[]" | "G") _ wff_or_operand)    :wff_always
                           # past duals of sometimes and always, read as
                           # T S wff and !(T S !wff)
-                        | (("once" | "O") _ wff_or_operand)          :wff_once
-                        | (("historically" | "H") _ wff_or_operand)  :wff_historically
+                        | ((<!ch "once" !>ch | "O") _ wff_or_operand)          :wff_once
+                        | ((<!ch "historically" !>ch | "H") _ wff_or_operand)  :wff_historically
                         | ("A" _ wff_or_operand)                     :wff_A
                         | ("E" _ wff_or_operand)                     :wff_E
                         | 'T'                                :wff_t
@@ -275,6 +277,9 @@ src_c                  => alnum | punct & ~'{' & ~'}' | '{' (src_c | space)* '}'
 variable               => (uconst | io_var | var_name) [ member_path ] [ typed ].
 var_name[charvar]      => (alpha & ~'T' & ~'F') digit*.
 var_name[var]          => (alpha & ~'T' & ~'F') (alnum | '_')*.
+
+# a character of a name: a word operator stops at a name boundary
+ch                     => alnum | '_'.
 io_var[has_index]      => io_var_name '[' offset ']'.
 io_var_name            => chars.
 uconst                 => '<' _ ([ chars _ ] ':' _ chars):uconst_name _ '>'.
