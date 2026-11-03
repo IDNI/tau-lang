@@ -1,0 +1,4 @@
+type Note = {pitch: Pitch}.
+type Pitch = bv[8].
+n : Note := out console.
+always n[t].pitch = {1}:Pitch.

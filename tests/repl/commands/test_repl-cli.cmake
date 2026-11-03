@@ -174,6 +174,14 @@ add_raw_repl_test(cli-absolute_output_path_reaches_host
 	"f=/tmp/tau_cli_out_$$.tau; rm -f \"$f\"; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/arbiter2_assumed.tlsf -o \"$f\" && grep -q 'out console' \"$f\" && echo WRITTEN_ON_HOST; r=$?; rm -f \"$f\"; exit $r"
 	"WRITTEN_ON_HOST" NO_FAIL_REGEX REQUIRES hostfs)
 
+# A type can be used in a statement before the statement that declares it.
+add_raw_repl_test(cli-type_used_before_declaration
+	"cd ${CMAKE_SOURCE_DIR}/tests/integration/test_files && ${TAU_RUN} type_used_before_declaration.tau -q < /dev/null"
+	"o\\[0\\] := \\{ 1 \\}" REQUIRES hostfs bv)
+add_raw_repl_test(cli-member_type_declared_later
+	"cd ${CMAKE_SOURCE_DIR}/tests/integration/test_files && ${TAU_RUN} member_type_declared_later.tau -q < /dev/null"
+	"n\\[0\\] := \\{ pitch: \"\\{ 1 \\}\" \\}" REQUIRES hostfs bv)
+
 # A value the stream cannot give is an error of the run, not the end of its
 # input.
 add_raw_repl_test(cli-stream_file_bad_value_fails

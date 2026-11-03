@@ -84,6 +84,8 @@ temporal_prefix        => wff_sometimes | wff_always | wff_once | wff_historical
 
 # wff and bf expressions
 #
+# the bridge picks the parse by the type names
+@ambiguous wff_conditional.
 wff[general]           => ('(' _ wff _ ')')                  :wff_parenthesis
                           # an earlier alternative binds looser: the binary
                           # temporal operators bind tighter than the

@@ -762,9 +762,57 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			if (!options.defer_declarations) io_ctx.declare(io_var);
 		};
 
+		// The parser keeps every parse of an @ambiguous node as a child
+		// of an __AMB__ node. An alternative counts when each of its
+		// type annotations names a pack type or a declared type.
+		auto pick_alternative = [&ptr, &m_ref, &options]() -> tref {
+			const std::set<std::string>* declared = nullptr;
+			if (options.parse.dynamic_ctx) {
+				const auto& values = options.parse.dynamic_ctx->values;
+				if (auto it = values.find(tau_parser::type_name);
+					it != values.end()) declared = &it->second;
+			}
+			auto names_types = [&](tref alt) {
+				for (tref ty : tau::get(m_ref(alt))
+					.select_all(tau_lang::is<node, tau_parser::type>))
+				{
+					const auto& name = tau::get(ty).get_string();
+					if (!pack_owns_ba_type_name<node>(name)
+						&& !(declared && declared->contains(name)))
+						return false;
+				}
+				return true;
+			};
+			auto span = [](tref p) {
+				auto [from, to] = parse_tree::get(p).get_location();
+				return to - from;
+			};
+			auto wins = [&span](tref alt, tref best) {
+				trefs a = parse_tree::get(alt).get_children();
+				trefs b = parse_tree::get(best).get_children();
+				for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+					if (span(a[i]) == span(b[i])) continue;
+					// The smaller condition keeps the ternary right associative.
+					if (i == 0) return span(a[i]) < span(b[i]);
+					// The larger then-branch binds an annotation tighter than the ':'.
+					return span(a[i]) > span(b[i]);
+				}
+				return false;
+			};
+			trefs alts = ptr.get_children();
+			tref best = nullptr;
+			for (tref alt : alts)
+				if (names_types(alt) && (!best || wins(alt, best)))
+					best = alt;
+			return m_ref(best ? best : alts.front());
+		};
+
 		tref x = nullptr; // result of node transformation
 
-		switch (nt) {
+		if (const auto& sym = ptr.value.first;
+			sym.nts && sym.nts->get(sym.n()) == "__AMB__")
+			x = pick_alternative();
+		else switch (nt) {
 			// tau tree terminals
 			case digits: { // preprocess digits
 				// TODO: ??? if the number does not fit into the
