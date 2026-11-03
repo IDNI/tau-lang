@@ -437,10 +437,18 @@ solve_option           => "--" (solver_mode | type).
 solver_mode            => ("minimum" | "min"):solver_mode_minimum
                         | ("maximum" | "max"):solver_mode_maximum.
 
-# A file name holds no '"', so it ends at its closing quote, before a second
-# file stream definition on the same line.
+# A file name holds no unescaped '"', so it ends at its closing quote, before
+# a second file stream definition on the same line.
 q_file_name            => '"' file_name '"'.
-file_name              => (printable & ~'"')+.
+file_name              => quoted_string_char+.
+quoted_string_char     => unescaped_s | escaped_s.
+unescaped_s            => printable & ~( '"' | '\\' ).
+escaped_s              => '\\' ('"' | escape_char).
+escape_char            => 'a' | 'b' | 'f' | 'n' | 'r' | 't' | 'v' | '\\' | '/'
+                        | esc_hex | esc_u4 | esc_U8.
+esc_hex                => ('x' | 'X') xdigit [ xdigit ].
+esc_u4                 => 'u' xdigit xdigit xdigit xdigit.
+esc_U8                 => 'U' xdigit xdigit xdigit xdigit xdigit xdigit xdigit xdigit.
 # '-' separates a BA family from its option (e.g. `bv-blasting`).
 option_name            => (alnum | '-')+.
 # '.' admits decimal values (e.g. `set gc-growth-factor 1.5`). A text with a '.'
@@ -538,6 +546,8 @@ fm_or_term     => wff | bf.
         wff_or_tail > wff_or_operand, wff_or_rhs > wff_or_operand,
         wff_or_operand > wff_parenthesis > wff,
         chars, q_var, src_c, uconst, spec_part,
+        quoted_string_char, unescaped_s, escaped_s, escape_char,
+        esc_hex, esc_u4, esc_U8,
         inst_args, bf_cmd_arg, wff_cmd_arg, nf_cmd_arg, onf_cmd_arg, spec_arg,
         uconst > uconst_name,
         wff > wff_parenthesis > wff,

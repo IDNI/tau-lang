@@ -156,7 +156,7 @@ struct live_text {
 };
 
 /// @p s scanned the way the grammar reads it (live_text). A backslash in a
-/// string is a character like any other (file_name => (printable & ~'"')+).
+/// string escapes the next character (escaped_s), so `\"` does not end it.
 inline live_text scan_live_text(const std::string& s) {
 	live_text l;
 	l.text = s;
@@ -179,8 +179,9 @@ inline live_text scan_live_text(const std::string& s) {
 			// it ends there, otherwise the grammar has a choice
 			size_t eol = s.find('\n', i);
 			if (eol == std::string::npos) eol = n;
-			const size_t q = s.find('"', i + 1);
-			if (q == std::string::npos || q >= eol) {
+			size_t q = i + 1;
+			while (q < eol && s[q] != '"') q += s[q] == '\\' ? 2 : 1;
+			if (q >= eol) {
 				l.sure = false, blank(i + 1, eol), i = eol;
 				continue;
 			}

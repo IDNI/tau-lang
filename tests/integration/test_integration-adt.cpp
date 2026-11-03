@@ -60,8 +60,8 @@ static std::vector<std::string> run_point_spec(const std::string& tag,
 	std::string spec_src =
 		"type Point = {a: sbf, b: sbf}.\n"
 		+ preamble +
-		"i:Point := in file(\"" + in_p.string() + "\").\n"
-		"o:Point := out file(\"" + out_p.string() + "\").\n"
+		"i:Point := in file(\"" + in_p.generic_string() + "\").\n"
+		"o:Point := out file(\"" + out_p.generic_string() + "\").\n"
 		+ spec_body;
 	tref parsed = tau::get(spec_src, { .context = &ctx }).value_or(nullptr);
 	REQUIRE( parsed != nullptr );
@@ -391,8 +391,8 @@ TEST_SUITE("adt integration") {
 		io_context<node_t> ctx;
 		std::string spec_src =
 			"type Point = {a: sbf, b: sbf}.\n"
-			"i:Point := in file(\"" + in_p.string() + "\").\n"
-			"o:Point := out file(\"" + out_p.string() + "\").\n"
+			"i:Point := in file(\"" + in_p.generic_string() + "\").\n"
+			"o:Point := out file(\"" + out_p.generic_string() + "\").\n"
 			"always o[t] = i[t].";
 		tref parsed = tau::get(spec_src, { .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
@@ -429,9 +429,9 @@ TEST_SUITE("adt integration") {
 		io_context<node_t> ctx;
 		std::string spec_src =
 			"type Point = {a: sbf, b: sbf}.\n"
-			"i:Point := in file(\"" + i_p.string() + "\"). "
-			"j:Point := in file(\"" + j_p.string() + "\"). "
-			"o:Point := out file(\"" + o_p.string() + "\").\n"
+			"i:Point := in file(\"" + i_p.generic_string() + "\"). "
+			"j:Point := in file(\"" + j_p.generic_string() + "\"). "
+			"o:Point := out file(\"" + o_p.generic_string() + "\").\n"
 			"always (o[t].a = i[t].a && o[t].b = j[t].b).";
 		tref parsed = tau::get(spec_src, { .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );

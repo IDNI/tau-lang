@@ -896,7 +896,7 @@ TEST_SUITE("interpreter: an update's output over its input file") {
 	// uses the file, and the update is valid. It was refused.
 	TEST_CASE("an input remapped away from the file does not block it") {
 		const auto dir = tau_test_tmp("alias_away");
-		const std::string path = (dir / "alias.txt").string();
+		const std::string path = (dir / "alias.txt").generic_string();
 		{ std::ofstream f(path); f << "seed\n"; }
 		{
 			interpreter_options opts;
@@ -926,7 +926,7 @@ TEST_SUITE("interpreter: an update's output over its input file") {
 	// the output would empty the file the input reads. It was accepted.
 	TEST_CASE("an input remapped to the file blocks it") {
 		const auto dir = tau_test_tmp("alias_to");
-		const std::string path = (dir / "alias.txt").string();
+		const std::string path = (dir / "alias.txt").generic_string();
 		{ std::ofstream f(path); f << "keep me\n"; }
 		{
 			interpreter_options opts;
@@ -953,7 +953,7 @@ TEST_SUITE("interpreter: an update's output over its input file") {
 	// same file: the remap must not hide the file from the check.
 	TEST_CASE("a tuple input remapped to a reader of its file blocks it") {
 		const auto dir = tau_test_tmp("alias_tuple");
-		const std::string path = (dir / "alias.txt").string();
+		const std::string path = (dir / "alias.txt").generic_string();
 		{ std::ofstream f(path); f << "keep me\n"; }
 		{
 			interpreter_options opts;
@@ -982,7 +982,7 @@ TEST_SUITE("interpreter: an update's output over its input file") {
 	TEST_CASE("an output remapped to a writer of an input's file blocks it")
 	{
 		const auto dir = tau_test_tmp("alias_out");
-		const std::string path = (dir / "alias.txt").string();
+		const std::string path = (dir / "alias.txt").generic_string();
 		{ std::ofstream f(path); f << "keep me\n"; }
 		{
 			interpreter_options opts;
@@ -1013,7 +1013,7 @@ TEST_SUITE("interpreter: an update's output over its input file") {
 		const std::string& refused_name)
 	{
 		const auto dir = tau_test_tmp("alias_refused");
-		const std::string path = (dir / "alias.txt").string();
+		const std::string path = (dir / "alias.txt").generic_string();
 		const std::string other = (dir / "other.txt").string();
 		{ std::ofstream f(path); f << "keep me\n"; }
 		{ std::ofstream f(other); f << "keep other\n"; }

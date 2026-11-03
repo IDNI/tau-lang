@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__TAU_SPEC_TMPL_H__
 #define __IDNI__TAU__TAU_SPEC_TMPL_H__
 
+#include "utility/escapes.h"
 #include "tau_spec.h"
 
 #undef LOG_CHANNEL_NAME
@@ -393,7 +394,17 @@ result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs,
 			size_t stream_id = 0;
 			if (tref fn = tt(d) | tau::stream | tau::q_file_name
 				| tau::file_name | tt::ref; fn)
-					stream_id = tau::get(fn).get_string_id();
+			{
+				// the tree keeps the name as written, the stream
+				// opens the decoded name (process_io_def)
+				auto name = escapes::decode(tau::get(fn).get_string(),
+					escapes::tgf_string);
+				if (!name.has_value()) {
+					r.merge(std::move(name));
+					return r;
+				}
+				stream_id = dict(name.value());
+			}
 			tref io_var = tau::get(tau::variable,
 				tau::get(tau::io_var, io.first()));
 			auto key = tau::geth(io_var);

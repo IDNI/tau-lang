@@ -4122,8 +4122,12 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 [Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
-file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
-holds no `"`, so several file stream definitions fit on one line). The first read of an
+file from/into which to read/write (always in double quotes, as in `file("log.tau")`; the first
+unescaped `"` ends the file name, so several file stream definitions fit on one line). A file
+name takes these escapes: `\"`, `\\`, `\/`, `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, a byte as
+`\xH` or `\xHH`, and a code point as `\uHHHH` or `\UHHHHHHHH`, where `H` is a hexadecimal
+digit. Another character after `\` is a syntax error, so write a Windows path with `/` or
+`\\`. The first read of an
 input file takes its first row, and each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only

@@ -5,6 +5,7 @@
 
 #include <set>
 
+#include "utility/escapes.h"
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 
@@ -736,13 +737,22 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// extract stream information from a type definition
 		// and store it in io context
-		auto process_io_def = [&nt, &options](tref x) {
+		auto process_io_def = [&nt, &options, &r](tref x) {
 			size_t stream_id = 0;
 			const auto& io_definition = tau::get(x);
 			if (auto filename = tt(x) | tau::stream | tau::q_file_name
 					| tau::file_name | tt::ref; filename) {
+				// the tree keeps the name as written, the stream
+				// opens the decoded name
+				auto name = escapes::decode(
+					tau::get(filename).get_string(),
+					escapes::tgf_string);
+				if (!name.has_value()) {
+					r.merge(std::move(name));
+					return;
+				}
 				// The stream id is a string-pool id.
-				stream_id = tau::get(filename).get_string_id();
+				stream_id = dict(name.value());
 			}
 
 			DBG(assert(options.context != nullptr));
