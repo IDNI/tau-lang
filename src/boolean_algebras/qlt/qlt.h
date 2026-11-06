@@ -82,8 +82,8 @@ template <NodeType node> size_t qlt_type_id();
 //
 // qlt is NOT a Boolean algebra.  It is the first-order theory of the
 // dense linear order without endpoints over the rationals, which is
-// ω-categorical (all countable models are isomorphic) and hence admits
-// quantifier elimination.  The project supports it because of ω-categoricity,
+// ω-categorical (all countable models are isomorphic) and admits
+// quantifier elimination (the latter does not follow from the former).  The project supports it because of ω-categoricity,
 // not because it is a BA.  A qlt variable or stream denotes one rational
 // POINT; a qlt constant denotes a definable subset of Q, held as a finite
 // normalised union of intervals.  Where a term combines a variable x with
@@ -319,8 +319,8 @@ struct qlt {
 	/// Pairwise intersection of the pieces, normalised; inexact if either
 	/// operand is or an intersection had to be over-approximated.
 	qlt operator&(const qlt& o) const;
-	/// Complement. `top` for an inexact value; an inexact `top` when the
-	/// pieces cannot be placed in the order of Q (qlt_pieces_unordered).
+	/// Complement; an inexact `top` for an inexact value and when the pieces
+	/// cannot be placed in the order of Q (qlt_pieces_unordered).
 	qlt operator~() const;
 	/// Symmetric difference, `(a | b) & ~(a & b)`.
 	qlt operator^(const qlt& o) const;
@@ -342,6 +342,19 @@ bool qlt_piece_emptiness_undecidable(const qlt_piece& p);
 /// emptiness, or the order of two consecutive pieces, depends on a named
 /// endpoint. Such a value is exact as a set but cannot be complemented.
 bool qlt_pieces_unordered(const qlt& q);
+
+/// The rational of @p q when @p q is exactly one closed, finite point;
+/// nullopt otherwise. An inexact value is refused: it over-approximates its
+/// set, so the one point it holds may stand for the empty set
+/// (`~([a,a] | 0) & 3` is the point 3 unless a is 3).
+inline std::optional<qlt_rational> qlt_point_of(const qlt& q) {
+	if (q.inexact || q.pieces.size() != 1) return std::nullopt;
+	const qlt_piece& p = q.pieces[0];
+	if (!p.lo.val.is_finite() || p.lo.val != p.hi.val
+		|| p.lo.bound != qlt_bound::CLOSED
+		|| p.hi.bound != qlt_bound::CLOSED) return std::nullopt;
+	return p.lo.val;
+}
 
 // --- stream output ---
 /// Print `q.to_string()` to @p os.
@@ -426,6 +439,11 @@ struct std::hash<idni::tau_lang::qlt> {
 
 #include "boolean_algebras/qlt/qlt.tmpl.h"
 #include "boolean_algebras/qlt/qlt_descriptor.tmpl.h"
-#include "boolean_algebras/qlt/qlt_types.tmpl.h"
+namespace idni::tau_lang {
+/** @internal @copydoc qlt_type @endinternal */
+template <NodeType node> tref qlt_type() { return ba_type_tree<qlt, node>(); }
+/** @internal @copydoc qlt_type_id @endinternal */
+template <NodeType node> size_t qlt_type_id() { return ba_type_id<qlt, node>(); }
+} // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_H__

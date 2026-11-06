@@ -302,6 +302,9 @@ result<tref> bvlt(tref left, tref right);
 /**
  * @brief Computes a predicate checking if left is greater than right as bitvectors.
  *
+ * Built as @ref bvlt with the operands swapped; the bitwidth is read off
+ * @p left.
+ *
  * @tparam node Node type
  * @param left Left operand
  * @param right Right operand
@@ -330,7 +333,7 @@ result<tref> bvgt(tref left, tref right);
  * @note Unlike @ref bvlt / @ref bvgt, this wrapper is never invoked by
  * `wff_predicate_blasting`'s dispatcher: `<=` surface syntax is routed
  * through `lteq_predicate` instead, which independently negates
- * `lt_predicate` rather than calling this function. `bvlteq` is a
+ * `gt_predicate` rather than calling this function. `bvlteq` is a
  * standalone convenience entry point (see
  * src/boolean_algebras/bv/tests/test_integration-heuristics-bv_predicate_blasting_predicates.cpp,
  * `TEST_CASE("bvlteq delegates to bvgt")`).

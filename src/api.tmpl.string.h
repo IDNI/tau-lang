@@ -23,6 +23,18 @@ std::map<std::string, std::string> to_str(const subtree_map<node, tref>& m) {
 	return sm;
 }
 
+// The body of a string overload: @p expr read by @p parse, @p f, the tref
+// overload, on the tree it gives, and the result printed.
+template <NodeType node, typename P, typename F>
+result<std::string> parse_apply_print(const std::string& expr, P&& parse,
+	F&& f)
+{
+	return with_budget<node>([&] {
+		return parse(expr).and_then(f).transform(
+			[](tref v) { return api<node>::to_str(v); });
+	});
+}
+
 // ------------------------------------------------------------
 // String API — convenience wrappers that accept/return std::string
 // ------------------------------------------------------------
@@ -85,12 +97,8 @@ result<tref> read_for_defs(const std::string& expr, const trefs& heads) {
 		}
 		parsed = spec.value();
 		r.merge(std::move(spec));
-		auto sc = r.open("rejected candidate");
-		r.info("the input is not a single formula or term",
-			{{label::value, truncate_for_message(expr)}});
-		report cand = std::move(fot).report();
-		cand.demote_errors_to_warnings();
-		r.append(std::move(cand));
+		append_rejected_candidate(r, "the input is not a single "
+			"formula or term", expr, std::move(fot).report());
 	}
 	if (tref call = tau::get(parsed).is(tau::wff)
 		? tt(parsed) | tau::wff_ref | tau::ref | tt::ref : nullptr)
@@ -198,7 +206,13 @@ result<std::string> api<node>::substitute(
 		for (auto [that, with] : that_with) {
 			TAU_TRY(tref t, get_formula_or_term(that));
 			TAU_TRY(tref w, get_formula_or_term(with));
-			parsed.emplace(t, w);
+			// Two spellings of one pattern with different replacements
+			// leave no single substitution to apply.
+			if (auto [it, fresh] = parsed.emplace(t, w); !fresh
+				&& it->second != w)
+				return r.with_assert_check_error(code::invalid_argument,
+					"the substitution replaces one pattern twice",
+					{{label::value, truncate_for_message(that)}});
 		}
 		TAU_TRY(cur, substitute(cur, parsed));
 		return r.with_assert_check_value(to_str(cur));
@@ -212,39 +226,31 @@ result<std::string> api<node>::substitute(
 template <NodeType node>
 result<std::string> api<node>::boole_normal_form(const std::string& expr)
 {
-	return with_budget<node>([&] {
-		// The tref overload runs simplify first, so both overloads agree.
-		return get_formula_or_term(expr).and_then(
-			[](tref e) { return boole_normal_form(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	// The tref overload runs simplify first, so both overloads agree.
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula_or_term(e); },
+		[](tref e) { return boole_normal_form(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::dnf(const std::string& expr) {
-	return with_budget<node>([&] {
-		return get_formula_or_term(expr).and_then(
-			[](tref e) { return dnf(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula_or_term(e); },
+		[](tref e) { return dnf(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::cnf(const std::string& expr) {
-	return with_budget<node>([&] {
-		return get_formula_or_term(expr).and_then(
-			[](tref e) { return cnf(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula_or_term(e); },
+		[](tref e) { return cnf(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::nnf(const std::string& expr) {
-	return with_budget<node>([&] {
-		return get_formula_or_term(expr).and_then(
-			[](tref e) { return nnf(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula_or_term(e); },
+		[](tref e) { return nnf(e); });
 }
 
 template <NodeType node>
@@ -261,20 +267,16 @@ result<std::string> api<node>::onf(const std::string& fm, const std::string& var
 
 template <NodeType node>
 result<std::string> api<node>::pnf(const std::string& fm) {
-	return with_budget<node>([&] {
-		return get_formula(fm).and_then(
-			[](tref e) { return pnf(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(fm,
+		[](const std::string& e) { return get_formula(e); },
+		[](tref e) { return pnf(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::mnf(const std::string& expr) {
-	return with_budget<node>([&] {
-		return get_formula_or_term(expr).and_then(
-			[](tref e) { return mnf(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula_or_term(e); },
+		[](tref e) { return mnf(e); });
 }
 
 // Procedures
@@ -284,71 +286,79 @@ template <NodeType node>
 result<std::string> api<node>::syntactic_term_simplification(
 	const std::string& term)
 {
-	return with_budget<node>([&] {
-		return get_term(term).and_then(
-			[](tref e) { return syntactic_term_simplification(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(term,
+		[](const std::string& e) { return get_term(e); },
+		[](tref e) { return syntactic_term_simplification(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::syntactic_formula_simplification(
 	const std::string& fm)
 {
-	return with_budget<node>([&] {
-		return get_formula(fm).and_then(
-			[](tref e) { return syntactic_formula_simplification(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(fm,
+		[](const std::string& e) { return get_formula(e); },
+		[](tref e) { return syntactic_formula_simplification(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::normalize_term(const std::string& expr)
 {
-	return with_budget<node>([&] {
-		return get_term(expr).and_then(
-			[](tref term) { return normalize_term(term); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_term(e); },
+		[](tref e) { return normalize_term(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::normalize_formula(
 	const std::string& expr)
 {
-	return with_budget<node>([&] {
-		return get_formula(expr).and_then(
-			[](tref fm) { return normalize_formula(fm); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula(e); },
+		[](tref e) { return normalize_formula(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::anti_prenex(const std::string& expr) {
-	return with_budget<node>([&] {
-		return get_formula(expr).and_then(
-			[](tref fm) { return anti_prenex(fm); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula(e); },
+		[](tref e) { return anti_prenex(e); });
 }
 
 template <NodeType node>
 result<std::string> api<node>::eliminate_quantifiers(
 	const std::string& expr)
 {
-	return with_budget<node>([&] {
-		return get_formula(expr).and_then(
-			[](tref e) { return eliminate_quantifiers(e); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula(e); },
+		[](tref e) { return eliminate_quantifiers(e); });
 }
 
 template <NodeType node>
 result<tref> api<node>::parse_as_written(const std::string& expr) {
-	// The decision procedures read the warm-up of each clause before the
-	// construction hooks run (pin_written_warm_ups).
-	use_hooks_guard<node> hooks_off(false);
-	return get_formula_or_term(expr);
+	result<tref> r;
+	auto fot = [&expr] {
+		// The decision procedures read the warm-up of each clause before
+		// the construction hooks run (pin_written_warm_ups).
+		use_hooks_guard<node> hooks_off(false);
+		return get_formula_or_term(expr);
+	}();
+	if (fot.has_value()) return fot;
+	auto spec = get_spec_as_written(expr);
+	if (!spec.has_value()) {
+		r.merge(std::move(fot));
+		r.merge(std::move(spec));
+		DBG(assert(r.is_well_formed());)
+		return r;
+	}
+	tref parsed = spec.value();
+	r.merge(std::move(spec));
+	auto sc = r.open("rejected candidate");
+	r.info("the input is not a single formula or term",
+		{{label::value, truncate_for_message(expr)}});
+	report cand = std::move(fot).report();
+	cand.demote_errors_to_warnings();
+	r.append(std::move(cand));
+	return r.with_assert_check_value(parsed);
 }
 
 template <NodeType node>
@@ -356,6 +366,27 @@ result<bool> api<node>::realizable(const std::string& expr) {
 	return with_budget<node>([&] {
 		return parse_as_written(expr).and_then(
 			[](tref e) { return realizable(e); });
+	});
+}
+
+template <NodeType node>
+result<tref> api<node>::bit_spec(const std::string& expr) {
+	result<tref> r;
+	// a spec file: its definitions, then the main formula
+	TAU_TRY(tref spec, get_spec_as_written(expr));
+	TAU_TRY(auto defs, get_nso_rr(spec));
+	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
+	TAU_TRY(fm, prepare_realizability(fm));
+	return r.with_value(fm);
+}
+
+template <NodeType node>
+result<std::string> api<node>::aiger(const std::string& expr) {
+	return with_budget<node>([&] {
+		result<std::string> r;
+		TAU_TRY(tref fm, bit_spec(expr));
+		TAU_TRY(auto circuit, aiger_of<node>(fm));
+		return r.with_value(std::move(circuit));
 	});
 }
 
@@ -378,7 +409,6 @@ result<bool> api<node>::sat(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::unsat(const std::string& expr) {
 	return with_budget<node>([&] {
-		// Parsed as a bare formula, not a spec, so it is not wrapped and rejected.
 		return parse_as_written(expr).and_then(
 			[](tref e) { return unsat(e); });
 	});
@@ -502,7 +532,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 {
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
-		DBG(TAU_LOG_TRACE << "get_interpreter/specification: " << specification;);
+		TAU_LOG_TRACE << "get_interpreter/specification: "
+			<< LOG_VAL(specification);
 		// Parse the specification string into a tau_spec, reporting any
 		// parse errors, then delegate to the tau_spec overload.
 		tau_spec<node> spec;
@@ -511,6 +542,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 				r.error(code::parse_error, error);
 			}
 			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
+			TAU_LOG_DEBUG << "Specification failed to parse: "
+				<< LOG_VAL(spec.errors());
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
@@ -550,12 +583,70 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 		else {
 			TAU_TRY(step_inputs, i.appear_within_lookback(step_inputs));
 		}
+		TAU_LOG_DEBUG << "Inputs needed at time point " << i.time_point
+			<< ": " << LOG_VAL(step_inputs);
 		for (auto& var : step_inputs) {
-			DBG(TAU_LOG_TRACE << "get_inputs_for_step/input: " << TAU_LOG_FM_DUMP(var);)
 			inputs.emplace_back(get_var_name<node>(var), i.time_point);
 		}
 		return r.with_assert_check_value(std::move(inputs));
 	});
+}
+
+/** @internal @copydoc api::finish_step @endinternal */
+template <NodeType node>
+result<std::map<stream_at, std::string>> api<node>::finish_step(
+	interpreter<node>& i, result<std::map<stream_at, std::string>>&& r,
+	result<typename interpreter<node>::step_result>&& stepped, bool pause)
+{
+	auto step_v = r.take_or_error(std::move(stepped), code::invalid_state,
+		messages::no_input_provided);
+	if (!step_v) {
+		TAU_LOG_DEBUG << "Step at time point " << i.time_point
+			<< " produced no output: no input or a failed step";
+		DBG(assert(r.is_well_formed());)
+		return r;
+	}
+	auto& [output, auto_continue] = *step_v;
+
+	// Write output values so they are recorded for subsequent steps
+	if (!r.merge_take(i.write(output.value())))
+		return r;
+
+	// Build outputs for the step
+	std::map<stream_at, std::string> outputs;
+	TAU_LOG_DEBUG << "Step outputs: " << LOG_VAL(output.value());
+	for (const auto& [out, val] : output.value()) {
+		if (!i.is_written_output(out)) continue;
+		std::stringstream ss;
+		auto ser = r.merge_take(serialize_constant<node>(ss, val, i.ctx.type_of(out)));
+		if (!ser) return r;
+		if (!*ser) {
+			return r.with_assert_check_error(code::invalid_output_stream,
+				"No Boolean algebra element assigned to output",
+				{{label::name, get_var_name<node>(out)},
+				 {label::time_point, i.time_point}});
+		}
+		// the step has already advanced time_point: label by the
+		// output's own time
+		const int_t out_t = get_io_time_point<node>(tau::trim(out));
+		if (out_t < 0) continue;
+		outputs[{ get_var_name<node>(out), (size_t)out_t }] = ss.str();
+	}
+
+	// Run update if update stream is present and unequal to 0. Only the
+	// report is wanted here -- step()'s own value is the outputs map, not
+	// the embedded revision's verdict -- so merge it in and drop the value.
+	if (tref update = get_update<node>(i, output.value()); update)
+		r.merge(i.update(update));
+	else warn_if_update_dropped<node>(i, output.value());
+
+	if (pause && !auto_continue) {
+		TAU_LOG_DEBUG << "Execution pauses: auto continue is off";
+		return r.with_assert_check_error(code::invalid_state,
+			messages::auto_continue_is_false);
+	}
+
+	return r.with_assert_check_value(std::move(outputs));
 }
 
 template <NodeType node>
@@ -565,19 +656,26 @@ result<std::map<stream_at, std::string>> api<node>::step(
 {
 	return with_budget<node>([&] {
 		result<std::map<stream_at, std::string>> r;
-		DBG(using tau = tree<node>;)
-
 		auto& ctx = i.ctx;
 
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
 		}
+		// The inputs the step reads, as interpreter::step reads them
+		TAU_TRY(auto needed, get_inputs_for_step(i));
 		// Build inputs for the step
-		DBG(TAU_LOG_TRACE << "number of inputs: " << inputs.size();)
 		subtree_map<node, stream_at> step_input_map;
 		trefs step_inputs;
+		std::set<std::string> supplied;
 		for (auto& [in, value] : inputs) {
 			if (in.name == "this") continue;
+			// a past time point would overwrite the memory of a step
+			// already taken, a future one is not read yet
+			if (in.time_point != static_cast<size_t>(i.time_point))
+				return r.with_assert_check_error(code::invalid_argument,
+					"the input is not at the current time point",
+					{{label::name, in.name},
+					 {label::time_point, in.time_point}});
 			size_t var_name_sid = dict(in.name);
 			auto has_var_name_sid = [&var_name_sid](const auto& it) {
 				return get_var_name_sid<node>(it.first->get()) == var_name_sid;
@@ -585,28 +683,38 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			auto it = std::find_if(ctx.inputs.begin(), ctx.inputs.end(),
 						has_var_name_sid);
 			if (it == ctx.inputs.end()) {
+				// the flattener replaces a tuple stream by its members
+				if (auto adt = ctx.adt_streams.find(var_name_sid);
+					adt != ctx.adt_streams.end() && adt->second.is_input)
+					return r.with_assert_check_error(
+						code::invalid_input_stream,
+						"a tuple stream takes its input member by member",
+						{{label::name, in.name},
+						 {label::time_point, in.time_point}});
 				return r.with_assert_check_error(code::invalid_input_stream,
 					"Input stream not found in context",
 					{{label::name, in.name}, {label::time_point, in.time_point}});
 			}
-			DBG(TAU_LOG_TRACE << "Input " << in.name << "[" << in.time_point << "] = `" << value << "` : " << TAU_LOG_BA_TYPE(i.ctx.type_of(it->first->get()));)
+			supplied.insert(in.name);
 			step_inputs.emplace_back(
 				build_in_var_at_n<node>(in.name, static_cast<int_t>(in.time_point),
 					i.ctx.type_of(it->first->get())));
 			step_input_map[step_inputs.back()] = in;
-			DBG(TAU_LOG_TRACE << "added step input: " << TAU_LOG_FM_DUMP(step_inputs.back());)
 		}
-		DBG(TAU_LOG_TRACE << "Step inputs: " << step_inputs.size();)
+		for (const stream_at& need : needed)
+			if (!supplied.contains(need.name))
+				return r.with_assert_check_error(code::invalid_input_stream,
+					"the step reads an input that has no value",
+					{{label::name, need.name},
+					 {label::time_point, need.time_point}});
 		assignment<node> values;
 
 		// parse input values
-		DBG(TAU_LOG_TRACE << "Parsing input values";)
 		for (tref step_input : step_inputs) {
-			DBG(TAU_LOG_TRACE << "Step input: " << TAU_LOG_FM_DUMP(step_input);)
 			const std::string& input_value =
 						inputs[step_input_map[step_input]];
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
-			auto cnst = r.merge_take(ba_constants<node>::get(input_value,
+			auto cnst = r.merge_take(ba_constants<node>::get_input(input_value,
 						get_ba_type_tree<node>(type_id)));
 			if (!cnst) {
 				const stream_at& sa = step_input_map[step_input];
@@ -629,60 +737,11 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::time_point, sa.time_point}});
 			}
 			values[step_input] = c;
-			DBG(TAU_LOG_TRACE << "Parsed input `" << input_value << "` : " << TAU_LOG_BA_TYPE(type_id);)
-			DBG(TAU_LOG_TRACE << "Value: " << TAU_LOG_FM_DUMP(c);)
 		}
+		TAU_LOG_DEBUG << "Input values of the step at time point "
+			<< i.time_point << ": " << LOG_VAL(values);
 
-		// Step the interpreter
-		auto step_v = r.take_or_error(i.step(values), code::invalid_state,
-			messages::no_input_provided);
-		if (!step_v) {
-			DBG(TAU_LOG_TRACE << "No input provided or error."
-				<< " Quit at time point " << i.time_point;)
-			DBG(assert(r.is_well_formed());)
-			return r;
-		}
-		auto& [output, auto_continue] = *step_v;
-
-		// Write output values so they are recorded for subsequent steps
-		if (!r.merge_take(i.write(output.value())))
-			return r;
-
-		// Build outputs for the step
-		std::map<stream_at, std::string> outputs;
-		for (const auto& [out, val] : output.value()) {
-			DBG(TAU_LOG_TRACE << "Output " << get_var_name<node>(out) << "[" << i.time_point << "] = `" << tau::get(val).to_str() <<"`";)
-			DBG(TAU_LOG_TRACE << TAU_LOG_FM_DUMP(out);)
-			DBG(TAU_LOG_TRACE << TAU_LOG_FM_DUMP(val);)
-			std::stringstream ss;
-			auto ser = r.merge_take(serialize_constant<node>(ss, val, i.ctx.type_of(out)));
-			if (!ser) return r;
-			if (!*ser) {
-				return r.with_assert_check_error(code::invalid_output_stream,
-					"No Boolean algebra element assigned to output",
-					{{label::name, get_var_name<node>(out)},
-					 {label::time_point, i.time_point}});
-			}
-			// the step has already advanced time_point: label by the
-			// output's own time
-			const int_t out_t = get_io_time_point<node>(tau::trim(out));
-			if (out_t < 0) continue;
-			outputs[{ get_var_name<node>(out), (size_t)out_t }] = ss.str();
-		}
-
-		// Run update if update stream is present and unequal to 0. Only the
-		// report is wanted here -- step()'s own value is the outputs map, not
-		// the embedded revision's verdict -- so merge it in and drop the value.
-		if (tref update = get_update<node>(i, output.value()); update)
-			r.merge(i.update(update));
-		else warn_if_update_dropped<node>(i, output.value());
-
-		if (interactive && !auto_continue) {
-			TAU_LOG_TRACE << "auto continue is false.";
-			return r.with_assert_check_error(code::invalid_state, "Auto continue is false");
-		}
-
-		return r.with_assert_check_value(std::move(outputs));
+		return finish_step(i, std::move(r), i.step(values), interactive);
 	});
 }
 
@@ -691,65 +750,12 @@ result<std::map<stream_at, std::string>> api<node>::step(
 	interpreter<node>& i)
 {
 	return with_budget<node>([&] {
-		// tau is only consulted by DBG tracing.
-		using tau [[maybe_unused]] = tree<node>;
-
 		result<std::map<stream_at, std::string>> r;
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
 		}
 
-		// Step the interpreter
-		auto step_v = r.take_or_error(i.step(), code::invalid_state,
-			messages::no_input_provided);
-		if (!step_v) {
-			DBG(TAU_LOG_TRACE << "No input provided or error."
-				<< " Quit at time point " << i.time_point;)
-			DBG(assert(r.is_well_formed());)
-			return r;
-		}
-		auto& [output, auto_continue] = *step_v;
-
-		// Write output values
-		if (!r.merge_take(i.write(output.value())))
-			return r;
-
-		// Build outputs for the step, serialized with serialize_constant as
-		// the with-inputs overload does, so both print the same values.
-		std::map<stream_at, std::string> outputs;
-		for (const auto& [out, val] : output.value()) {
-			DBG(TAU_LOG_TRACE << "Output " << get_var_name<node>(out) << "[" << i.time_point << "] = `" << tau::get(val).to_str() <<"`";)
-			DBG(TAU_LOG_TRACE << TAU_LOG_FM_DUMP(out);)
-			DBG(TAU_LOG_TRACE << TAU_LOG_FM_DUMP(val);)
-			std::stringstream ss;
-			auto ser = r.merge_take(serialize_constant<node>(ss, val, i.ctx.type_of(out)));
-			if (!ser) return r;
-			if (!*ser) {
-				return r.with_assert_check_error(code::invalid_output_stream,
-					"No Boolean algebra element assigned to output",
-					{{label::name, get_var_name<node>(out)},
-					 {label::time_point, i.time_point}});
-			}
-			// the step has already advanced time_point: label by the
-			// output's own time
-			const int_t out_t = get_io_time_point<node>(tau::trim(out));
-			if (out_t < 0) continue;
-			outputs[{ get_var_name<node>(out), (size_t)out_t }] = ss.str();
-		}
-
-		// Run update if update stream is present and unequal to 0. Only the
-		// report is wanted here -- step()'s own value is the outputs map, not
-		// the embedded revision's verdict -- so merge it in and drop the value.
-		if (tref update = get_update<node>(i, output.value()); update)
-			r.merge(i.update(update));
-		else warn_if_update_dropped<node>(i, output.value());
-
-		if (!auto_continue) {
-			TAU_LOG_TRACE << "auto continue is false.";
-			return r.with_assert_check_error(code::invalid_state, "Auto continue is false");
-		}
-
-		return r.with_assert_check_value(std::move(outputs));
+		return finish_step(i, std::move(r), i.step(), true);
 	});
 }
 

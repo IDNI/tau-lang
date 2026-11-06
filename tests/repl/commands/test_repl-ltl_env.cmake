@@ -33,19 +33,111 @@ add_repl_test(ltl_env-export_off_by_default
 	FAIL_REGEX "=== STRATEGY" REQUIRES ltlsynt)
 
 # TAU_LTL_WITNESS=1 on an UNREALIZABLE spec prints the environment's
-# counter-strategy (the negated, role-swapped game is realizable).
+# counter-strategy (the negated, role-swapped game is realizable): for
+# F(i1 = 1), after the atom legend, one state in which the environment,
+# which owns p0, never sets it.
 add_repl_test(ltl_env-witness
 	"ltl F (i1[t] = 1)"
-	"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_WITNESS=1 REQUIRES ltlsynt)
+	"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n(  p[0-9]+ := [^\n]+\n)*HOA: v1\nStates: 1\nStart: 0\n[^\n]+\n[^\n]+\n[^\n]+\n[^\n]+\ncontrollable-AP: 0\n--BODY--\nState: 0\n\\[!0\\] 0\n--END--"
+	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_WITNESS=1 REQUIRES ltlsynt)
 
-# A bad TAU_LTL_SIMPLIFICATION value is an ltlsynt usage error (exit 2):
-# no verdict, reported as UNKNOWN -- never REALIZABLE or UNREALIZABLE.
-add_repl_test(ltl_env-bad_simplification_is_unknown
+# An ltlsynt older than Spot 2.16 decides the verdict but refuses the
+# --semantics=Moore of the counter-strategy game: ltl-witness and explain
+# say why there is no counter-strategy instead of printing nothing.
+if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
+	set(_old "${CMAKE_CURRENT_BINARY_DIR}/old_ltlsynt")
+	file(WRITE "${_old}/ltlsynt"
+		"#!/bin/sh\n"
+		"case \"$1\" in --version) echo 'ltlsynt (spot) 2.15.1'; exit 0;; esac\n"
+		"for a in \"$@\"; do case \"$a\" in --semantics=Moore)\n"
+		"\techo 'ltlsynt: Moore semantics are not supported yet' >&2; exit 2;;\n"
+		"esac; done\n"
+		"exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\"\n")
+	file(CHMOD "${_old}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
+		OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+	set(_no_moore "ltlsynt did not solve the dual game, which runs --semantics=Moore \\(Spot >= 2.16\\)")
+	add_raw_repl_test(ltl_env-witness_old_ltlsynt_says_why
+		"PATH=${_old}:$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"ltl F (i1[t] = 1)\""
+		"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\nnone: ${_no_moore}"
+		FAIL_REGEX "HOA: v1" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_env-explain_old_ltlsynt_says_why
+		"PATH=${_old}:$PATH ${TAU_RUN} -e \"explain (G(o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1))\""
+		"unrealizable core:.*no counter-strategy: ${_no_moore}"
+		FAIL_REGEX "(^|\n)environment counter-strategy:" REQUIRES ltlsynt bv)
+
+	# The two other reasons: the dual game answered unrealizable, and the dual
+	# game outlived ltl-timeout. Each fake answers the verdict game itself.
+	foreach(_fake unreal slow)
+		if(_fake STREQUAL "unreal")
+			set(_moore "\techo UNREALIZABLE; exit 1;;\n")
+			set(_why "ltlsynt found the dual game unrealizable")
+		else()
+			set(_moore "\texec sleep 30;;\n")
+			set(_why "ltlsynt did not solve the dual game within ltl-timeout")
+		endif()
+		set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${_fake}_dual_ltlsynt")
+		file(WRITE "${_dir}/ltlsynt"
+			"#!/bin/sh\n"
+			"for a in \"$@\"; do case \"$a\" in --semantics=Moore)\n"
+			"${_moore}"
+			"esac; done\n"
+			"exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\"\n")
+		file(CHMOD "${_dir}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
+			OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+		add_raw_repl_test(ltl_env-witness_${_fake}_dual_says_why
+			"PATH=${_dir}:$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"set ltl-timeout 2. ltl F (i1[t] = 1)\""
+			"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\nnone: ${_why}"
+			FAIL_REGEX "HOA: v1" REQUIRES ltlsynt)
+	endforeach()
+endif()
+
+# TAU_LTL_SIMPLIFICATION reaches ltlsynt as --simplify=: a valid level keeps
+# the verdict, `none` is stored as `no`, and any other word is an error.
+add_repl_test(ltl_env-simplification_level_keeps_verdict
 	"ltl F (o1[t] = 1)"
-	"UNKNOWN" NO_TRACE
-	FAIL_REGEX "[^N]REALIZABLE|UNREALIZABLE"
-	ENV TAU_LTL_SIMPLIFICATION=definitely-not-a-level REQUIRES ltlsynt)
+	"[^N]REALIZABLE" NO_TRACE
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE"
+	ENV TAU_LTL_SIMPLIFICATION=bwoa REQUIRES ltlsynt)
+add_repl_test(ltl_env-simplification_none_is_no
+	"get ltl-simplification" "ltl-simplification: *no" NO_FAIL_REGEX NO_TRACE
+	ENV TAU_LTL_SIMPLIFICATION=none)
+add_env_error_test(ltl_env-simplification_garbage_is_an_error
+	TAU_LTL_SIMPLIFICATION=definitely-not-a-level)
+
+# TAU_LTL_SYNTH_ALGO and TAU_LTL_DECOMPOSE reach ltlsynt as --algo= and
+# --decompose=; neither changes a verdict, and a word ltlsynt does not know
+# is an error.
+add_repl_test(ltl_env-synth_algo_keeps_verdict
+	"ltl F (o1[t] = 1)"
+	"[^N]REALIZABLE" NO_TRACE
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE"
+	ENV TAU_LTL_SYNTH_ALGO=ps REQUIRES ltlsynt)
+add_repl_test(ltl_env-synth_algo_keeps_unrealizable
+	"ltl F (i1[t] = 1)"
+	"UNREALIZABLE" NO_TRACE
+	FAIL_REGEX "UNKNOWN|[^N]REALIZABLE"
+	ENV TAU_LTL_SYNTH_ALGO=lar REQUIRES ltlsynt)
+add_env_error_test(ltl_env-synth_algo_garbage_is_an_error
+	TAU_LTL_SYNTH_ALGO=fastest)
+add_repl_test(ltl_env-decompose_keeps_verdict
+	"ltl F (o1[t] = 1)"
+	"[^N]REALIZABLE" NO_TRACE
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE"
+	ENV TAU_LTL_DECOMPOSE=no REQUIRES ltlsynt)
+add_repl_test(ltl_env-decompose_set_get
+	"set ltl-decompose yes. get ltl-decompose"
+	"ltl-decompose: *yes" NO_FAIL_REGEX NO_TRACE)
+add_env_error_test(ltl_env-decompose_garbage_is_an_error
+	TAU_LTL_DECOMPOSE=maybe)
+
+# A game is cached with the caps it was parsed under: after the state cap
+# is lowered below the 4 states of this arena, the cached game is not
+# served and the data game refuses the arena.
+add_repl_test(ltl_env-game_cache_follows_hoa_state_cap
+	"realizable F (o1[t] = 0). set ltl-hoa-max-states 1. realizable F (o1[t] = 0)."
+	"REALIZABLE \\(data game\\).*ltl-hoa-max-states: *1.*malformed state count"
+	NO_TRACE FAIL_REGEX "ltl-hoa-max-states: *1[^[]*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
+	REQUIRES ltlsynt)
 
 # TAU_LTL_TIMEOUT garbage is an error.
 add_env_error_test(ltl_env-timeout_garbage_is_an_error TAU_LTL_TIMEOUT=abc)
@@ -81,6 +173,13 @@ add_repl_test(ltl_env-qe_flag_beats_env
 	FLAGS --ltl-qe-max-vars 3 ENV TAU_LTL_QE_MAX_VARS=4)
 # BA-declared knobs promoted from header constants. The option exists only
 # when its algebra is in the pack, so each is gated on its own BA.
+# Without REQUIRES: where ltlsynt must exist, its absence fails here instead of
+# skipping every suite that needs it.
+if(TAU_REQUIRE_LTLSYNT)
+	add_repl_test(ltl_env-ltlsynt_is_required "realizable F (o1[t] = 0)" ": T"
+		FAIL_REGEX "UNKNOWN")
+endif()
+
 add_repl_test(ltl_env-qlt_t3_cap_option
 	"get qlt-t3-cap" "qlt-t3-cap: *12" NO_FAIL_REGEX NO_TRACE
 	FLAGS --qlt-t3-cap 12)
@@ -129,6 +228,12 @@ add_repl_test(ltl_env-hoa_max_states_flag_beats_env
 	ENV TAU_LTL_HOA_MAX_STATES=7 FLAGS --ltl-hoa-max-states 9)
 add_env_error_test(ltl_env-hoa_max_states_garbage_is_an_error
 	TAU_LTL_HOA_MAX_STATES=abc)
+add_repl_test(ltl_env-ctl_star_tableau_max_states_env_is_the_fallback
+	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *5" NO_FAIL_REGEX NO_TRACE
+	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5)
+add_repl_test(ltl_env-ctl_star_tableau_max_states_flag_beats_env
+	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *9" NO_FAIL_REGEX NO_TRACE
+	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5 FLAGS --ltl-ctl-star-tableau-max-states 9)
 add_repl_test(ltl_env-hoa_max_states_flag_rejects_garbage
 	"get ltl-hoa-max-states" "does not take the value.*name=ltl-hoa-max-states" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-hoa-max-states abc)
@@ -245,3 +350,23 @@ add_repl_test(tref_budget_refuses_when_exhausted
 add_repl_test(tref_budget_unlimited_by_default
 	"dnf (x & y) | z" "xy\\|z" NO_TRACE
 	FAIL_REGEX "memory budget exhausted")
+
+# every ltlsynt synthesis algorithm keeps the verdict of a game ltlsynt
+# decides; lar.old is quoted, since `.` ends a REPL command
+set(_synth_game "realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)))")
+foreach(_algo sd ds ps lar acd)
+	add_repl_test(ltl_env-synth_algo_set_${_algo}_realizable
+		"set ltl-synth-algo ${_algo}. ${_synth_game}"
+		"ltlsynt_calls:.*: T" REQUIRES ltlsynt bv)
+endforeach()
+add_repl_test(ltl_env-synth_algo_set_lar_old_realizable
+	"set ltl-synth-algo \\\"lar.old\\\". ${_synth_game}"
+	"ltl-synth-algo: *lar\\.old.*ltlsynt_calls:.*: T" REQUIRES ltlsynt bv)
+
+# A verdict ltlsynt decides under a -sat simplification level: ltlsynt 2.16
+# prints it, warns about unused options and exits 2.
+foreach(_level sat bisim-sat bwoa-sat)
+	add_repl_test(ltl_env-simplification_${_level}_keeps_ltlsynt_verdict
+		"set ltl-data-game-max-nodes 1. set ltl-simplification ${_level}. realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))"
+		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv)
+endforeach()

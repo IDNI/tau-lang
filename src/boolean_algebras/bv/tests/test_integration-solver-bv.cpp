@@ -6,18 +6,6 @@
 
 #include "boolean_algebras/bv/bv_ba.h"
 
-
-TEST_SUITE("Configuration") {
-
-	TEST_CASE("logging") {
-		logging::trace();
-	}
-
-	TEST_CASE("bdd init") {
-		bdd_init<Bool>();
-	}
-}
-
 // GitHub #121: a conjunction of pure bitvector equalities. `var = constant`
 // conjuncts are read off before the route is chosen, and the lgrs route is
 // left above `lgrs_max_vars` distinct variables.
@@ -393,8 +381,7 @@ TEST_SUITE("regression") {
 	}*/
 }
 
-// Ported from main's test_bv_ba-solver2.cpp (deleted on the LTL branch as
-// superseded; this case had no counterpart). BA-15: bv_eval_node's vars map
+// BA-15: bv_eval_node's vars map
 // is passed by reference, so the wff_all/wff_ex cases must save and restore
 // any outer binding they shadow (nested quantifiers reusing the same name),
 // or the outer "x" after the inner quantifier closes would fall through to
@@ -407,12 +394,5 @@ TEST_SUITE("cvc5_solve quantifier shadowing") {
 		auto solution = solve_bv<node_t>(src).value();
 		REQUIRE( solution.has_value() );
 		CHECK( solution->empty() );
-	}
-}
-
-TEST_SUITE("Cleanup") {
-
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
 	}
 }

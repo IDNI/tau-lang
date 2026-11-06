@@ -161,7 +161,7 @@ struct bdd_handle {
 	/// Handle for a bdd value: dispatch on leaf vs node
 	static hbdd<B, o>
 	        get(const bdd<B, o>& x) {
-		return	x.leaf() ? get(std::get<B>(x))
+		return x.leaf() ? get(std::get<B>(x))
 			: get(std::get<bdd_node_t>(x));
 	}
 
@@ -231,33 +231,14 @@ struct bdd_handle {
 		return get(bdd<B, o>::bdd_and(x->b, b));
 	}
 
-	/// Disjunction: De Morgan over & when output inverters make
-	/// complement free; otherwise dual leaf shortcuts to operator&
+	/// Disjunction: De Morgan over &, complement being free
 	hbdd<B, o> operator|(const hbdd<B, o>& x) const {
-		if constexpr (o.has_inv_out()) return ~((~x) & (~*this));
-
-		const bdd<B, o> &xx = x->get();
-		const bdd<B, o> &yy = get();
-		if (xx.leaf()) {
-			if (std::get<B>(xx) == true) return htrue;
-			if (std::get<B>(xx) == false) return get(b);
-			if (yy.leaf())
-				return	bdd_handle<B, o>::get(
-					std::get<B>(xx) | std::get<B>(yy));
-			return get(bdd<B, o>::bdd_or(b, std::get<B>(xx)));
-		} else if (yy.leaf()) {
-			if (std::get<B>(yy) == true) return htrue;
-			if (std::get<B>(yy) == false) return x;
-			return get(bdd<B, o>::bdd_or(x->b, std::get<B>(yy)));
-		}
-		return get(bdd<B, o>::bdd_or(x->b, b));
+		return ~((~x) & (~*this));
 	}
 
-	/// Complement (the conjunction with T is an identity wrapper)
+	/// Complement
 	hbdd<B, o> operator~() const {
-		return get( bdd<B, o>::bdd_and(
-			bdd<B, o>::T,
-			bdd<B, o>::bdd_not(b)));
+		return get(bdd<B, o>::bdd_not(b));
 	}
 
 	/// Existential quantification of variable v
@@ -278,12 +259,12 @@ struct bdd_handle {
 
 	/// Restrict v := 0 (low cofactor)
 	hbdd<B, o> sub0(size_t v) const {
-		return get(bdd<B, o>::sub0(b, (uint_t) v));
+		return get(bdd<B, o>::cofactor(b, (uint_t) v, false));
 	}
 
 	/// Restrict v := 1 (high cofactor)
 	hbdd<B, o> sub1(size_t v) const {
-		return get(bdd<B, o>::sub1(b, (uint_t) v));
+		return get(bdd<B, o>::cofactor(b, (uint_t) v, true));
 	}
 
 	/// Computes exactly
@@ -540,17 +521,17 @@ struct bdd_handle<Bool, o> {
 
 	/// Substitute the function x for variable v
 	hbdd<Bool, o> subst(size_t v, const hbdd<Bool, o>& x) const {
-		return get(bdd<Bool, o>::subst(b, v, x->b));
+		return get(bdd<Bool, o>::subst(b, (uint_t) v, x->b));
 	}
 
 	/// Restrict v := 0 (low cofactor)
 	hbdd<Bool, o> sub0(size_t v) const {
-		return get(bdd<Bool, o>::sub0(b, v));
+		return get(bdd<Bool, o>::sub0(b, (uint_t) v));
 	}
 
 	/// Restrict v := 1 (high cofactor)
 	hbdd<Bool, o> sub1(size_t v) const {
-		return get(bdd<Bool, o>::sub1(b, v));
+		return get(bdd<Bool, o>::sub1(b, (uint_t) v));
 	}
 
 	/// `this[v := f|v=0] | this[v := ~(f|v=1)]`, as in the primary template.
@@ -667,31 +648,57 @@ template<typename B> B get_zero() requires is_sp<B> {
 	return B::element_type::zero();
 }
 
-// Declared before bdd_init: for a B outside this namespace the call there
-// is not found by argument-dependent lookup.
-template<typename B, bdd_options o> void create_universe(B);
-template<typename B, bdd_options o> void create_universe(Bool);
-
 /// Idempotent per-(B, o) engine setup, run at static-init time via
 /// bdd<B, o>::initializer: fixes the T/F references (with output
 /// inverters both point at universe entry 0, F carrying the out bit;
 /// otherwise F is entry 0 and T entry 1), seeds the universe with the
-/// constant entries (create_universe) and interns the htrue/hfalse
-/// handles
+/// constant entries and interns the htrue/hfalse handles. Over B the
+/// entry is the constant one, zero being its out-inverted alias. Over
+/// Bool the entries are degenerate sentinel nodes (children pointing at
+/// the constants themselves) in place of leaf values, so constant
+/// references decode to a node like any other.
 template<typename B, auto o = bdd_options<>::create()> void bdd_init() {
 	using bdd_ref = bdd_reference<o.has_varshift(), o.has_inv_order(), o.idW, o.shiftW>;
+	using engine = bdd<B, o>;
 
-	if (!bdd<B, o>::V.empty()) return;
+	if (!engine::V.empty()) return;
 	if constexpr (o.has_inv_out()) {
-		bdd<B, o>::T = bdd_ref(0,0,0);
-		bdd<B, o>::F = bdd_ref(0,1,0);
+		engine::T = bdd_ref(0,0,0);
+		engine::F = bdd_ref(0,1,0);
 	} else {
-		bdd<B, o>::F = bdd_ref(0,0,0);
-		bdd<B, o>::T = bdd_ref(0,0,1);
+		engine::F = bdd_ref(0,0,0);
+		engine::T = bdd_ref(0,0,1);
 	}
-	create_universe<B, o>(get_one<B>());
-	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(bdd<B, o>::F);
-	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(bdd<B, o>::T);
+	auto& V = engine::V;
+	const auto& T = engine::T;
+	const auto& F = engine::F;
+	if constexpr (!std::is_same_v<B, Bool>) {
+		auto one = get_one<B>();
+		V.emplace_back(one);
+		engine::Mb.emplace(one, 0);
+	} else if constexpr (o.has_varshift()) {
+		if constexpr (!o.has_inv_out()) {
+			V.emplace_back(F,F);
+			engine::Mn.emplace(V[0],0);
+			V.emplace_back(T,T);
+			engine::Mn.emplace(V[1],1);
+		} else {
+			V.emplace_back(T,T);
+			engine::Mn.emplace(V[0],0);
+		}
+	} else {
+		if constexpr (!o.has_inv_out()) {
+			V.emplace_back(0,F,F);
+			engine::Mn.emplace(V[0],0);
+			V.emplace_back(0,T,T);
+			engine::Mn.emplace(V[1],1);
+		} else {
+			V.emplace_back(0, T, T);
+			engine::Mn.emplace(V[0], 0);
+		}
+	}
+	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(F);
+	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(T);
 }
 
 /// Empties the Bool universe of (B, o), releasing its storage, and seeds it
@@ -715,55 +722,6 @@ void bdd_reset() {
 	if constexpr (o.has_node_cap())
 		engine::node_cap = SIZE_MAX, engine::node_cap_reached = false;
 	bdd_init<B, o>();
-}
-
-/// Seed the universe with the leaf constants of B: zero at entry 0 and
-/// one at entry 1, or -- with output inverters -- only one at entry 0,
-/// zero being its out-inverted alias
-template<typename B, bdd_options o> void create_universe(B) {
-	auto one = get_one<B>();
-	if constexpr (!o.has_inv_out()) {
-		auto zero = ~one;
-		bdd<B, o>::V.emplace_back(zero);
-		bdd<B, o>::Mb.emplace(zero, 0);
-		bdd<B, o>::V.emplace_back(one);
-		bdd<B, o>::Mb.emplace(one, 1);
-	} else {
-		bdd<B, o>::V.emplace_back(one);
-		bdd<B, o>::Mb.emplace(one, 0);
-	}
-}
-
-/// Bool overload: the universe stores degenerate sentinel node entries
-/// (children pointing at the constants themselves) in place of leaf
-/// values, so constant references decode to a node like any other; one
-/// shared entry with output inverters, separate F/T entries without
-template<typename B, bdd_options o> void create_universe(Bool) {
-	const auto &T = bdd<Bool, o>::T;
-	const auto &F = bdd<Bool, o>::F;
-	auto &V = bdd<Bool, o>::V;
-	auto &Mn = bdd<Bool, o>::Mn;
-	if constexpr (o.has_varshift()) {
-		if constexpr (!o.has_inv_out()) {
-			V.emplace_back(F,F);
-			Mn.emplace(V[0],0);
-			V.emplace_back(T,T);
-			Mn.emplace(V[1],1);
-		} else {
-			V.emplace_back(T,T);
-			Mn.emplace(V[0],0);
-		}
-	} else {
-		if constexpr (!o.has_inv_out()) {
-			V.emplace_back(0,F,F);
-			Mn.emplace(V[0],0);
-			V.emplace_back(0,T,T);
-			Mn.emplace(V[1],1);
-		} else {
-			V.emplace_back(0, T, T);
-			Mn.emplace(V[0], 0);
-		}
-	}
 }
 
 // ...auto o> fails to build here

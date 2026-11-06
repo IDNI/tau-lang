@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-//#include "bv_predicate_blasting_predicates.tmpl.h"
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "bv_predicate_blasting"
 
 namespace idni::tau_lang {
 
@@ -363,8 +364,8 @@ static tref bdd_to_wff(typename tau_term_bdd<node>::ref x,
 	if (const auto it = memo.find(x); it != memo.end()) return it->second;
 
 	tref v = atom_of(tbdd::get_var(x));
-	tref hw = bdd_to_wff<node>(tbdd::get_high(x), atom_of, memo);
-	tref lw = bdd_to_wff<node>(tbdd::get_low(x), atom_of, memo);
+	tref hw = bdd_to_wff<node>(tbdd::child(x, true), atom_of, memo);
+	tref lw = bdd_to_wff<node>(tbdd::child(x, false), atom_of, memo);
 
 	tref pos = tau::build_wff_neg(tau::build_bf_eq_0(v)); // is_bit_one shape
 	tref neg = tau::build_bf_eq_0(v);                     // is_bit_zero shape
@@ -407,8 +408,8 @@ static size_t bdd_node_count(typename tau_term_bdd<node>::ref x,
 	using tbdd = tau_term_bdd<node>;
 	if (x == tbdd::T || x == tbdd::F) return 0;
 	if (!seen.insert(x).second) return 0;
-	return 1 + bdd_node_count<node>(tbdd::get_high(x), seen)
-		 + bdd_node_count<node>(tbdd::get_low(x), seen);
+	return 1 + bdd_node_count<node>(tbdd::child(x, true), seen)
+		 + bdd_node_count<node>(tbdd::child(x, false), seen);
 }
 
 /**
@@ -435,8 +436,8 @@ static void collect_bdd_support(typename tau_term_bdd<node>::ref x,
 	if (x == tbdd::T || x == tbdd::F) return;
 	if (!seen.insert(x).second) return;
 	support.insert(tbdd::get_var(x));
-	collect_bdd_support<node>(tbdd::get_high(x), support, seen);
-	collect_bdd_support<node>(tbdd::get_low(x), support, seen);
+	collect_bdd_support<node>(tbdd::child(x, true), support, seen);
+	collect_bdd_support<node>(tbdd::child(x, false), support, seen);
 }
 
 /**
@@ -476,6 +477,8 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 
 	result<tref> r;
 	if (vars.empty()) return r.with_value(subformula);
+	LOG_TRACE << "quantify_aux_vars/vars: " << LOG_VAL(vars);
+	LOG_TRACE << "quantify_aux_vars/subformula: " << LOG_FM(subformula);
 	// Free numeric names count too: subformula is a fragment of the
 	// formula being blasted, whose other binders' ids are free here.
 	int_t id = find_biggest_var_id<node>(subformula);
@@ -522,7 +525,10 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 		return true;
 	};
 	pre_order<node>(result).visit_unique(has_stuck_aux);
-	if (!stuck) return r.with_value(result);
+	if (!stuck) {
+		LOG_TRACE << "quantify_aux_vars/result: " << LOG_FM(result);
+		return r.with_value(result);
+	}
 
 	// Collect every bv-typed variable occurring in the renamed body (aux
 	// images and any surviving free variables alike) and take each one's
@@ -609,7 +615,11 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	conjunct_bdds.reserve(conjuncts.size());
 	for (tref c : conjuncts) {
 		auto cbdd = build_wff_bdd<node>(c, bit_vars, slice_memo);
-		if (!cbdd) return r.with_value(result); // decline path: keep today's result
+		if (!cbdd) { // decline path: keep today's result
+			LOG_DEBUG << "Conjunct has no bit-level BDD, aux quantifiers "
+				"left in place: " << LOG_FM(c);
+			return r.with_value(result);
+		}
 		conjunct_bdds.push_back(*cbdd);
 	}
 	std::vector<subtree_set<node>> supports(conjuncts.size());
@@ -855,18 +865,35 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 			new_members.push_back(c);
 		}
 		size_t estimate = new_members_estimate(new_members);
-		if (estimate > node_budget) return r.with_value(result);
+		if (estimate > node_budget) {
+			LOG_DEBUG << "Bit-level elimination over bv-blasting-max-nodes "
+				"(estimated before the fold), aux quantifiers left in place: "
+				<< LOG_VAL(estimate);
+			return r.with_value(result);
+		}
 		running = tbdd::bdd_and_many(std::move(batch));
-		if (over_budget_after_fold(running, estimate)) return r.with_value(result);
+		if (over_budget_after_fold(running, estimate)) {
+			LOG_DEBUG << "Bit-level elimination over bv-blasting-max-nodes "
+				"after a fold, aux quantifiers left in place: "
+				<< LOG_VAL(running_nodes);
+			return r.with_value(result);
+		}
 		if (!elim_at[j].empty()) {
 			running = tbdd::bdd_ex(running, elim_at[j]);
-			if (over_budget(running)) return r.with_value(result);
+			if (over_budget(running)) {
+				LOG_DEBUG << "Bit-level elimination over bv-blasting-max-nodes "
+					"after eliminating aux bits, aux quantifiers left in "
+					"place: " << LOG_VAL(running_nodes);
+				return r.with_value(result);
+			}
 		}
 		batch_start = j + 1;
 	}
 	std::unordered_map<typename tbdd::ref, tref> wff_memo;
 	auto atom_of = [&bit_of](tref b) { return bit_of.at(b).atom; };
-	return r.with_value(bdd_to_wff<node>(running, atom_of, wff_memo));
+	tref eliminated = bdd_to_wff<node>(running, atom_of, wff_memo);
+	LOG_TRACE << "quantify_aux_vars/eliminated: " << LOG_FM(eliminated);
+	return r.with_value(eliminated);
 }
 
 /**
@@ -1480,6 +1507,7 @@ static result<tref> wff_predicate_blasting(tref term) {
 
 	subtree_map<node, tref> changes;
 	result<tref> r;
+	LOG_TRACE << "wff_predicate_blasting/term: " << LOG_FM(term);
 
 	// All-or-nothing: bv reasoning still needs every bv atom, so ANY atom
 	// that cannot be blasted, decline or failure, stops the whole walk.
@@ -1509,6 +1537,8 @@ static result<tref> wff_predicate_blasting(tref term) {
 				// hand a mixed-type atom to machinery that assumes every
 				// operand is bv-typed -- see has_non_bv_operand.
 				if (has_non_bv_operand<node>(atomic)) {
+					LOG_DEBUG << "Atom has a non-bv or unwidthed operand, "
+						"blasting declined: " << LOG_FM(atomic);
 					r.warning("bv predicate blasting: atom has a "
 						"non-bv-typed or unwidthed operand, declining");
 					unresolved = true;
@@ -1521,6 +1551,7 @@ static result<tref> wff_predicate_blasting(tref term) {
 				auto v = r.merge_take(blaster(atomic));
 				if (!v) { unresolved = true; return t; } // failure: child's report already merged
 				if (!*v) {
+					LOG_DEBUG << "Atom declined to blast: " << LOG_FM(atomic);
 					r.warning("bv predicate blasting: atom declined to "
 						"blast");
 					unresolved = true;
@@ -1636,7 +1667,8 @@ static result<tref> wff_predicate_blasting(tref term) {
 	post_order<node>(term).search_unique(f);
 
 	if (unresolved) {
-		DBG(LOG_DEBUG << "Failed to compute predicate blasting in: " << LOG_FM(term);)
+		LOG_DEBUG << "Predicate blasting is all-or-nothing, formula left "
+			"unblasted: " << LOG_FM(term);
 		// with_value: dropped in favor of a merged error on genuine
 		// failure; otherwise this is an ordinary decline, and the
 		// untouched term (not nullptr) is the legitimate value.
@@ -1647,7 +1679,10 @@ static result<tref> wff_predicate_blasting(tref term) {
 	// freshly-introduced auxiliary quantifiers (scoped locally, so a
 	// still-unresolved genuinely bv-typed quantifier elsewhere in `term`
 	// is left untouched); nothing further to do here.
-	return r.with_value(changes.find(term) != changes.end() ? changes[term] : term);
+	tref blasted = changes.find(term) != changes.end() ? changes[term] : term;
+	LOG_DEBUG << "Formula after predicate blasting: " << LOG_FM(blasted);
+	LOG_TRACE << "wff_predicate_blasting/blasted: " << LOG_FM(blasted);
+	return r.with_value(blasted);
 }
 
 /** @internal @copydoc bv_predicate_blasting @endinternal */

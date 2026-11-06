@@ -124,6 +124,9 @@ TEST_SUITE("bdd over a four-element algebra") {
 	TEST_CASE("substitution puts a function in place of a variable") {
 		const h4 f = sample();
 		const h4 g = f->subst(2, x(1) | elem(2));
+		// x1 is ordered before x2: the result must still be the
+		// reduced, ordered bdd that composition builds
+		CHECK( g == f->compose({ { 2, x(1) | elem(2) } }) );
 		for_each_env([&](env m) {
 			env s = m;
 			s[2] = m.at(1) | b4{ 2 };
@@ -153,6 +156,25 @@ TEST_SUITE("bdd over a four-element algebra") {
 		}
 	}
 
+	// x2 x3 a | x2' x3 x4 b has two x3 nodes, and only the second has x4
+	// below it.
+	TEST_CASE("the variables below every node of a variable are collected") {
+		const h4 l = (x(2) & x(3) & elem(1)) | (~x(2) & x(3) & x(4) & elem(2));
+		CHECK( l->get_vars() == std::set<int_t>{ 2, 3, 4 } );
+	}
+
+	// The witness is evaluated as returned: it must give a value to x4,
+	// which only the second x3 node of the low branch mentions.
+	TEST_CASE("a zero witness covers every variable of the low branch") {
+		const h4 f = ~x(1) & ((x(2) & x(3) & elem(1))
+			| (~x(2) & x(3) & x(4) & elem(2)));
+		auto z = f->get_one_zero();
+		REQUIRE( z.has_value() );
+		env m = z.value();
+		CHECK( m.contains(4) );
+		CHECK( f->eval(m) == b4::zero() );
+	}
+
 	TEST_CASE("a function that is zero nowhere has no zero witness") {
 		CHECK_FALSE( elem(1)->get_one_zero().has_value() );
 		CHECK_FALSE( (x(1) | elem(1))->get_one_zero().has_value() );
@@ -167,5 +189,32 @@ TEST_SUITE("bdd over a four-element algebra") {
 			REQUIRE( s.has_value() );
 			CHECK( f->compose(s.value())->is_zero() );
 		}
+	}
+}
+
+TEST_SUITE("bdd variable width") {
+	using bdd_t = bdd<Bool>;
+
+	TEST_CASE("the last variable of the shift field keeps its index") {
+		bdd_init<Bool>();
+		bdd_node_table_exhausted = false;
+		auto r = bdd_t::add(4095, bdd_t::T, bdd_t::F);
+		CHECK_FALSE( bdd_node_table_exhausted );
+		CHECK( size_t{ r.shift } == 4095 );
+	}
+	TEST_CASE("a variable past the shift field stops the unit of work") {
+		bdd_init<Bool>();
+		for (uint_t v : { 4096u, 4097u, 8193u }) {
+			bdd_node_table_exhausted = false;
+			bdd_t::add(v, bdd_t::T, bdd_t::F);
+			CHECK( bdd_node_table_exhausted );
+		}
+		bdd_node_table_exhausted = false;
+	}
+	TEST_CASE("equal children need no variable") {
+		bdd_init<Bool>();
+		bdd_node_table_exhausted = false;
+		CHECK( bdd_t::add(4097, bdd_t::T, bdd_t::T) == bdd_t::T );
+		CHECK_FALSE( bdd_node_table_exhausted );
 	}
 }

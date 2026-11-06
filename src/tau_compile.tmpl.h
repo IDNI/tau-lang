@@ -84,11 +84,14 @@ inline result<bool> write_artifact_cmake(
 	if (!out) return r.with_error(code::io_error,
 		verb + ": cannot write CMakeLists.txt in " + out_dir);
 	out << artifact_cmake_text(exe_name);
+	out.close();
+	if (!out) return r.with_error(code::io_error,
+		verb + ": cannot write CMakeLists.txt in " + out_dir);
 	return r.with_value(true);
 }
 
 // Writes one compiled-in artifact file. A failed write is the one failure the
-// caller can act on, so both the open and the flush are checked.
+// caller can act on, so both the open and the close are checked.
 inline result<bool> write_artifact_text(const std::filesystem::path& path,
 	std::string_view text, const std::string& verb)
 {
@@ -96,7 +99,10 @@ inline result<bool> write_artifact_text(const std::filesystem::path& path,
 	std::ofstream out(path);
 	if (!out) return r.with_error(code::io_error,
 		verb + ": cannot write " + path.string());
+	// the text fits in the stream's buffer, so a refused write shows
+	// only once the file is closed
 	out << text;
+	out.close();
 	if (!out) return r.with_error(code::io_error,
 		verb + ": cannot write " + path.string());
 	return r.with_value(true);
@@ -159,11 +165,15 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 			"compile: the SDK has no cmake/tau-compile.cmake at " + sdk_dir);
 
 	// The script reads TAU_EXTRA_ARGS as a cmake list, so a -G <gen> pair and
-	// each -D item arrive as separate elements.
+	// each -D item arrive as separate elements, and a `;` inside one stays
+	// in it escaped.
 	std::string joined;
 	for (const auto& a : extra_args) {
 		if (!joined.empty()) joined.push_back(';');
-		joined += a;
+		for (char c : a) {
+			if (c == ';') joined.push_back('\\');
+			joined.push_back(c);
+		}
 	}
 
 	// Build beside the destination and move it into place only after a zero
@@ -224,29 +234,57 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		if (tail.size() > tail_len) tail.remove_prefix(tail.size() - tail_len);
 		return r.with_error(code::runtime_error, timed_out
 			? "compile: the cmake build was stopped by the build timeout "
-				"(--compile-build-timeout / `set compilebuildtimeout` / "
+				"(--compile-build-timeout / `set compile-build-timeout` / "
 				"TAU_COMPILE_BUILD_TIMEOUT)"
 			: "compile: the cmake build failed",
 			{{label::path, script_log},
 			 {label::value, tail.empty() ? std::string("(no output)")
 				: truncate_for_message(tail, tail_len)}});
 	}
+	// false when the build left nothing at `from`; a program it left that
+	// cannot be moved is an error of its own
+	std::optional<std::string> stuck;
 	auto move_into_place = [&](const std::string& from, const std::string& to) {
 		if (!fs::exists(from, ec) || ec) return false;
 		fs::remove(to, ec);
 		fs::rename(from, to, ec);
+		if (ec) stuck = "compile: cannot move " + from + " to " + to
+			+ " (" + ec.message() + "); the program is left there";
 		return !ec;
 	};
 	if (move_into_place(temps[0], outputs[0]))
 		return r.with_value(out_exe);
+	if (stuck) return r.with_error(code::io_error, *stuck);
 	// A wasm program is its js loader, which loads the .wasm beside it.
 	if (!move_into_place(temps[1], outputs[1]))
-		return r.with_error(code::not_found,
-			"compile: the cmake build produced no " + out_exe);
+		return r.with_error(stuck ? code::io_error : code::not_found,
+			stuck ? *stuck
+				: "compile: the cmake build produced no " + out_exe);
 	if (!move_into_place(temps[2], outputs[2]))
-		return r.with_error(code::not_found,
-			"compile: the cmake build produced no " + outputs[2]);
+		return r.with_error(stuck ? code::io_error : code::not_found,
+			stuck ? *stuck
+				: "compile: the cmake build produced no " + outputs[2]);
 	return r.with_value(outputs[1]);
+}
+
+// The options set away from their defaults that decide what a program does:
+// all but those of the tau executable itself. A credential never goes into
+// generated source, and a tool path belongs to this machine: the program reads
+// both from its own environment.
+inline std::vector<std::pair<std::string, std::string>>
+	generated_under_options()
+{
+	std::vector<std::pair<std::string, std::string>> options;
+	auto& repo = idni::options();
+	for (const auto& name : repo.names()) {
+		if (std::ranges::any_of(tau_cli_option_set.options,
+			[&](const auto& o) { return o.name == name; })) continue;
+		if (name.ends_with("-api-key") || name == "spot-bin") continue;
+		if (repo.value(name) == repo.find(name)->fallback) continue;
+		auto text = repo.get_text(name);
+		if (text.has_value()) options.emplace_back(name, text.value());
+	}
+	return options;
 }
 
 // Writes to f the includes, the embedded spec of d and the option handling
@@ -294,8 +332,14 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"\t// the hook runs on each write, so parse_args() sets the filter\n"
 		"\tauto severity = boost::log::trivial::info;\n"
 		"\tauto bound = repo.bind(\"severity\", severity, severity_codec{},\n"
-		"\t\t[&severity] { logging::set_filter(severity); });\n"
-		"\tbound.merge(repo.bind(\"json\", print_json));\n"
+		"\t\t[&severity] { logging::set_filter(severity); });\n";
+	// before the environment and the arguments, which stay free to change them
+	for (const auto& [name, text] : d.options)
+		f << "\tbound.merge(repo.set_text(\""
+			<< idni::escapes::encode(name, idni::escapes::c_like) << "\", \""
+			<< idni::escapes::encode(text, idni::escapes::c_like) << "\"));\n";
+	if (!d.charvar) f << "\tapi<node_t>::set_charvar(false);\n";
+	f <<
 		"\tbound.print_pending();\n"
 		"\tif (bound.has_error()) return 1;\n"
 		"\tauto env = repo.load_env(\"TAU_\");\n"
@@ -310,7 +354,10 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"\t\treturn 1;\n"
 		"\t}\n"
 		"\tif (repo.get<bool>(\"print-spec\")) return puts(spec_src()), 0;\n"
-		"\tif (repo.get<bool>(\"help\")) return repo.help(cout), 0;\n"
+		"\tif (repo.get<bool>(\"help\")) {\n"
+		"\t\t(void) repo.reset_option(\"help\");\n"
+		"\t\treturn repo.help(cout), 0;\n"
+		"\t}\n"
 		"\tif (repo.get<bool>(\"version\"))\n"
 		"\t\treturn cout << full_version << \"\\n\", 0;\n"
 		"\tif (repo.get<bool>(\"license\")) return cout << license, 0;\n"
@@ -319,16 +366,22 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		;
 }
 
-// Writes to f the end of every artifact main: prints the run's report and
-// leaves.
+// Writes to f the end of every artifact main: prints the errors and
+// warnings of the run, its report with the benchmarks, and leaves.
 inline void emit_main_tail(std::ostream& f) {
 	f <<
-		"\trun_r.report().print(cerr);\n"
-		"\tbool run_ok = run_r.has_value() && run_r.value();\n"
-		"\tif (print_benchmarks)\n"
+		"\trun_r.print_pending(cerr);\n"
+		"\t// Plain text: the global colors would corrupt a piped stream.\n"
+		"\tif (print_benchmarks) {\n"
+		"\t\tbool was_enabled = idni::TC.enabled;\n"
+		"\t\tidni::TC.disable();\n"
+		"\t\trun_r.report().print(cerr);\n"
+		"\t\tidni::TC.set(was_enabled);\n"
 		"\t\tcerr << \"run: \" << std::chrono::duration<double, std::milli>(\n"
 		"\t\t\tstd::chrono::steady_clock::now() - run_start).count()\n"
 		"\t\t\t<< \" ms\\n\";\n"
+		"\t}\n"
+		"\tbool run_ok = run_r.has_value() && run_r.value();\n"
 		"\t// Flush and leave without running static destructors: the pack's\n"
 		"\t// static state (caches, pools, the leaked cvc5 term manager) has no\n"
 		"\t// safe cross-TU destruction order, and a buffered-stdout artifact\n"
@@ -510,6 +563,36 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 		"\tauto run_start = std::chrono::steady_clock::now();\n"
 		"\tauto run_r = api<node_t>::run(gi.value(), quit_on_idle);\n";
 	emit_main_tail(f);
+}
+
+// The bit machine of spec_src (bit_machine_of) a table program plays, or an
+// error naming why it has none or is too large for a table.
+template <NodeType Node>
+result<ltl_aba_solution<Node>> bit_machine(const std::string& spec_src) {
+	result<ltl_aba_solution<Node>> r;
+	if constexpr (!pack_can_host_bool<Node>())
+		return r.with_error(code::unsupported_operation,
+			"this pack has no type to write a bit in");
+	else {
+		const size_t carrier = get_ba_type_id<Node>(
+			pack_bool_carrier_type<Node>());
+		TAU_TRY(tref fm, api<Node>::bit_spec(spec_src));
+		TAU_TRY(auto sol, bit_machine_of<Node>(fm));
+		using tau = tree<Node>;
+		for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))
+			if (find_ba_type<Node>(v) != carrier)
+				return r.with_error(code::unsupported_operation,
+					"a table writes its bits in the pack's bit type, "
+					"which is not bv[1]",
+					{{label::name, get_var_name<Node>(v)}});
+		size_t edges = 0;
+		for (const auto& es : sol.aut.edges) edges += es.size();
+		if (compile_max_table_edges == 0 || edges > compile_max_table_edges)
+			return r.with_error(code::unsupported_operation,
+				"the machine has more edges than compile-max-table-edges",
+				{{label::value, std::to_string(edges)}});
+		return r.with_value(std::move(sol));
+	}
 }
 
 // A copy of ctx whose streams are all console streams: an interpreter
@@ -715,7 +798,8 @@ result<codegen_result> gen_spec(
 	const std::string& spec_src,
 	const std::string& out_dir,
 	const std::string& exe_name,
-	const std::string& verb)
+	const std::string& verb,
+	bool machine)
 {
 	namespace stdfs = std::filesystem;
 	compile_detail::scoped_clean_definitions<Node> clean_defs;
@@ -773,54 +857,70 @@ result<codegen_result> gen_spec(
 	// machine. Otherwise the run solves as it goes (each step, the game or
 	// the abstraction when it starts, and a revision when the update
 	// stream asks for one), and the program executes the embedded spec the
-	// same way.
+	// same way. With machine, a spec that has a bit machine plays it
+	// instead.
 	std::optional<ltl_aba_solution<Node>> sol;
 	bool solves_each_step = false;
 	// the output streams `run` prints, with their types
 	std::vector<std::pair<std::string, size_t>> run_outputs;
-	auto run_r = interpreter<Node>::make_interpreter(fm,
-		compile_detail::without_files(
-			*definitions<Node>::instance().get_io_context()));
-	if (run_r.has_value()) {
-		const auto& run = run_r.value();
-		for (const auto& [var, _] : run.outputs)
-			if (!interpreter<Node>::is_excluded_output(var))
-				run_outputs.emplace_back(get_var_name<Node>(var),
-					run.ctx.type_of(var));
-		// a run revises its spec with what the update stream u carries,
-		// which only a solving program does too
-		const bool revises = std::ranges::any_of(run_outputs,
-			[](const auto& o) { return o.first == "u"
-				&& o.second == get_ba_type_id<Node>(tau_type<Node>()); });
-		size_t edges = 0;
-		if (run.cached_solution)
-			for (const auto& es : run.cached_solution->aut.edges)
-				edges += es.size();
-		const size_t max_edges = compile_max_table_edges;
-		if (run.plays_data_game() && run.cached_solution && !revises
-			&& max_edges > 0 && edges <= max_edges)
-				sol = run.cached_solution;
-		else solves_each_step = true;
-	}
-	r.merge(std::move(run_r));
-	if (!sol && !solves_each_step) {
-		// `run` executes nothing, which is not a verdict: the spec may be
-		// realizable or undecided. The message follows what `realizable`
-		// decides, and an undecided check's report names its budget or
-		// reason.
-		auto real = is_ctl_star_realizable<Node>(fm, 0, false);
-		if (!real.has_value()) {
-			r.merge(std::move(real));
-			return r.with_error(code::solver_error,
-				verb + ": the realizability of the spec is "
-				"UNKNOWN, so no program was built");
+	if (machine) {
+		auto played = compile_detail::bit_machine<Node>(spec_src);
+		if (played.has_value()) sol = std::move(played.value());
+		else {
+			auto sc = r.open("rejected candidate");
+			r.warning(verb + ": --machine: the spec has no bit machine "
+				"to play, so the program follows `run`",
+				{{label::value, truncate_for_message(spec_src)}});
+			report cand = std::move(played).report();
+			cand.demote_errors_to_warnings();
+			r.append(std::move(cand));
 		}
-		if (!real.value()) return r.with_error(code::unsat,
-			verb + ": spec is UNREALIZABLE");
-		r.merge(std::move(real));
-		return r.with_error(code::unsupported_operation,
-			verb + ": the spec is realizable, but `run` executes no "
-			"strategy for it, so no program was built");
+	}
+	if (!sol) {
+		auto run_r = interpreter<Node>::make_interpreter(fm,
+			compile_detail::without_files(
+				*definitions<Node>::instance().get_io_context()));
+		if (run_r.has_value()) {
+			const auto& run = run_r.value();
+			for (const auto& [var, _] : run.outputs)
+				if (!interpreter<Node>::is_excluded_output(var))
+					run_outputs.emplace_back(get_var_name<Node>(var),
+						run.ctx.type_of(var));
+			// a run revises its spec with what the update stream u carries,
+			// which only a solving program does too
+			const bool revises = std::ranges::any_of(run_outputs,
+				[](const auto& o) { return o.first == "u"
+					&& o.second == get_ba_type_id<Node>(tau_type<Node>()); });
+			size_t edges = 0;
+			if (run.cached_solution)
+				for (const auto& es : run.cached_solution->aut.edges)
+					edges += es.size();
+			const size_t max_edges = compile_max_table_edges;
+			if (run.plays_data_game() && run.cached_solution && !revises
+				&& max_edges > 0 && edges <= max_edges)
+					sol = run.cached_solution;
+			else solves_each_step = true;
+		}
+		r.merge(std::move(run_r));
+		if (!sol && !solves_each_step) {
+			// `run` executes nothing, which is not a verdict: the spec may be
+			// realizable or undecided. The message follows what `realizable`
+			// decides, and an undecided check's report names its budget or
+			// reason.
+			auto real = is_ctl_star_realizable<Node>(fm, 0, false);
+			if (!real.has_value()) {
+				r.merge(std::move(real));
+				return r.with_error(code::solver_error,
+					verb + ": the realizability of the spec is "
+					"UNKNOWN, so no program was built");
+			}
+			if (!real.value()) return r.with_error(code::unsat,
+				verb + ": spec is UNREALIZABLE");
+			r.merge(std::move(real));
+			return r.with_error(code::unsupported_operation,
+				verb + ": the spec is realizable, but `run` executes no "
+				"strategy for it, so no program was built");
+		}
 	}
 
 	// 3. Build the program_desc of the strategy via the one data-driven
@@ -836,6 +936,8 @@ result<codegen_result> gen_spec(
 			definitions<Node>::instance().get_io_context()));
 	}
 	d.spec_src = spec_src;
+	d.options = compile_detail::generated_under_options();
+	d.charvar = pretty_printer_charvar;
 	// A stream the strategy reads no atom of still prints, as in `run`.
 	if (sol) for (const auto& [name, type] : run_outputs) {
 		if (std::ranges::any_of(d.output_streams,
@@ -870,6 +972,9 @@ result<codegen_result> gen_spec(
 			verb + ": cannot write main.cpp in " + bdir.string());
 		if (solves_each_step) compile_detail::emit_solving_main(d, f);
 		else compile_detail::emit_main(d, f);
+		f.close();
+		if (!f) return r.with_error(code::io_error,
+			verb + ": cannot write main.cpp in " + bdir.string());
 	}
 
 	// 5. Emit CMakeLists.txt from the template compiled into tau.
@@ -903,7 +1008,8 @@ result<codegen_result> compile_spec(
 	const std::string& cxx,
 	const std::string& preset,
 	const std::vector<std::string>& extra_args,
-	const std::string& sdk_dir)
+	const std::string& sdk_dir,
+	bool machine)
 {
 	namespace stdfs = std::filesystem;
 	result<codegen_result> r;
@@ -911,7 +1017,7 @@ result<codegen_result> compile_spec(
 	// 1. Emit the artifact (parse, synthesize, write main.cpp and the project
 	// files from the templates compiled into tau). The messages name the verb.
 	TAU_TRY(auto gen, gen_spec<Node>(spec_src, build_dir, "program",
-		"compile"));
+		"compile", machine));
 
 	// 2. Build through the SDK's cmake script, which writes its logs into the
 	// artifact dir and prints the failing stage. Without --preset the build is

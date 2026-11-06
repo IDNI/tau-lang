@@ -16,7 +16,7 @@ namespace idni::tau_lang {
 template<NodeType node>
 tref canonize_quantifier_ids(tref fm) {
 	using tau = tree<node>;
-	DBG(LOG_DEBUG << "Start canonize_quantifier_ids with: " << tau::get(fm) << "\n";)
+	LOG_TRACE << "canonize_quantifier_ids/fm: " << LOG_FM(fm);
 	// The quantifier id is the maximal quantifier depth below the current
 	// quantifier + 1. Going down fm, replace found bound variables with
 	// corresponding quantifier id variable
@@ -116,7 +116,7 @@ tref canonize_quantifier_ids(tref fm) {
 		return update_var_up(n);
 	};
 	fm = pre_order<node>(fm).apply(update_var, descend, up);
-	DBG(LOG_DEBUG << "End canonize_quantifier_ids with: " << tau::get(fm) << "\n";)
+	LOG_TRACE << "canonize_quantifier_ids/fm: " << LOG_FM(fm);
 	return fm;
 }
 
@@ -303,6 +303,25 @@ tref build_wff_conditional(tref x, tref y, tref z) {
 		build_wff_and<node>(build_wff_neg<node>(x), z));
 }
 
+/// Whether @p s is a bound variable's name: purely numeric
+/// (canonize_quantifier_ids gives it the quantifier depth below its binder
+/// plus one); every other variable carries its source name.
+inline bool is_bound_var_name(const std::string& s) {
+	if (s.empty()) return false;
+	for (const char c : s)
+		if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+	return true;
+}
+
+/// The id of the bound variable named @p s, or nullopt when @p s is not a
+/// bound variable's name. An id too big for int_t saturates to the int_t
+/// maximum.
+inline std::optional<int_t> bound_var_id(const std::string& s) {
+	if (!is_bound_var_name(s)) return std::nullopt;
+	return parse_whole_integer<int_t>(s).value_or(
+		std::numeric_limits<int_t>::max());
+}
+
 // Largest purely numeric variable name in fm, bound or free (0 when there is
 // none). The bound ones are the quantifier ids -- formula binders and
 // functional quantifiers alike, one shared space -- and the free ones are
@@ -323,18 +342,9 @@ template <NodeType node>
 int_t find_biggest_var_id(tref fm) {
 	using tau = tree<node>;
 	int_t id = 0;
-	auto is_number = [](const std::string& s) {
-		if (s.empty()) return false;
-		for (char c : s)
-			if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-		return true;
-	};
 	auto consider_name = [&](const std::string& name) {
-		if (!is_number(name)) return;
-		if (auto v = parse_whole_integer<int_t>(name))
-			id = std::max(id, *v);
-		else // name exceeds int_t: -1 as callers compute id + 1
-			id = std::numeric_limits<int_t>::max() - 1;
+		if (auto v = bound_var_id(name)) id = std::max(id,
+			std::min(*v, std::numeric_limits<int_t>::max() - 1));
 	};
 	// A numeric id sits on a `variable` holding its `var_name` as its
 	// child, which is the shape `build_binder` mints, so it is read there
@@ -371,16 +381,6 @@ int_t find_biggest_var_id(tref fm) {
 	return id;
 }
 
-/// Whether @p s is a bound variable's name: purely numeric
-/// (canonize_quantifier_ids gives it the quantifier depth below its binder
-/// plus one); every other variable carries its source name.
-inline bool is_bound_var_name(const std::string& s) {
-	if (s.empty()) return false;
-	for (const char c : s)
-		if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-	return true;
-}
-
 // Alpha-renaming: every bound variable of fm becomes id + off. The binding
 // structure is untouched (each binder and its occurrences move together),
 // so this only moves fm's names out of the way of another formula's.
@@ -391,9 +391,7 @@ tref shift_bound_var_ids(tref fm, int_t off) {
 	subtree_map<node, tref> changes;
 	auto f = [&](tref n) {
 		if (!tau::get(n).is(tau::variable)) return;
-		const std::string& name = get_var_name<node>(n);
-		if (!is_bound_var_name(name)) return;
-		const auto parsed = parse_whole_integer<int_t>(name);
+		const auto parsed = bound_var_id(get_var_name<node>(n));
 		if (!parsed) return;
 		const int_t id = *parsed;
 		if (id > std::numeric_limits<int_t>::max() - off) return;
@@ -477,23 +475,17 @@ tref build_wff_all(tref bound_var, tref subformula, bool calculate_quant_id) {
 		calculate_quant_id);
 }
 
-// Quantification pattern is build such that the last bound variable in
-// bound_vars is innermost
 template <NodeType node>
 tref build_wff_all_many(const trefs& bound_vars, tref subformula) {
 	return build_binder_many<node>(tree<node>::wff_all, bound_vars, subformula);
 }
 
-// If calculate_quant_id is false no variable renaming in subformula
-// is performed, and it is assumed that bound_var has correct representation
 template <NodeType node>
 tref build_wff_ex(tref bound_var, tref subformula, bool calculate_quant_id) {
 	return build_binder<node>(tree<node>::wff_ex, bound_var, subformula,
 		calculate_quant_id);
 }
 
-// Quantification pattern is build such that the last bound variable in
-// bound_vars is innermost
 template <NodeType node>
 tref build_wff_ex_many(const trefs& bound_vars, tref subformula) {
 	return build_binder_many<node>(tree<node>::wff_ex, bound_vars, subformula);
@@ -587,56 +579,56 @@ tref build_wff_neg(tref l) {
 // -----------------------------------------------------------------------------
 // constraint builders
 
+// The wff `ctnvar nt num` of the constraint comparison nt.
 template <NodeType node>
-tref build_wff_ctn_gteq(tref ctnvar, tref num) {
+tref build_wff_constraint(typename node::type nt, tref ctnvar, tref num) {
 	DBG(assert(ctnvar != nullptr && num != nullptr);)
 	using tau = tree<node>;
 	return tau::get(tau::wff, tau::get(tau::constraint,
-		tau::get(tau::ctn_gteq, { ctnvar, num })));
+		tau::get(nt, { ctnvar, num })));
+}
+
+template <NodeType node>
+tref build_wff_ctn_gteq(tref ctnvar, tref num) {
+	return build_wff_constraint<node>(tree<node>::ctn_gteq, ctnvar, num);
 }
 
 template <NodeType node>
 tref build_wff_ctn_gt(tref ctnvar, tref num) {
-	DBG(assert(ctnvar != nullptr && num != nullptr);)
-	using tau = tree<node>;
-	return tau::get(tau::wff, tau::get(tau::constraint,
-		tau::get(tau::ctn_gt, { ctnvar, num })));
+	return build_wff_constraint<node>(tree<node>::ctn_gt, ctnvar, num);
 }
 
 template <NodeType node>
 tref build_wff_ctn_lteq(tref ctnvar, tref num) {
-	DBG(assert(ctnvar != nullptr && num != nullptr);)
-	using tau = tree<node>;
-	return tau::get(tau::wff, tau::get(tau::constraint,
-		tau::get(tau::ctn_lteq, { ctnvar, num })));
+	return build_wff_constraint<node>(tree<node>::ctn_lteq, ctnvar, num);
 }
 
 template <NodeType node>
 tref build_wff_ctn_lt(tref ctnvar, tref num) {
-	DBG(assert(ctnvar != nullptr && num != nullptr);)
-	using tau = tree<node>;
-	return tau::get(tau::wff, tau::get(tau::constraint,
-		tau::get(tau::ctn_lt, { ctnvar, num })));
+	return build_wff_constraint<node>(tree<node>::ctn_lt, ctnvar, num);
 }
 
 template <NodeType node>
 tref build_wff_ctn_eq(tref ctnvar, tref num) {
-	DBG(assert(ctnvar != nullptr && num != nullptr);)
-	using tau = tree<node>;
-	return tau::get(tau::wff, tau::get(tau::constraint,
-		tau::get(tau::ctn_eq, { ctnvar, num })));
+	return build_wff_constraint<node>(tree<node>::ctn_eq, ctnvar, num);
 }
 
 template <NodeType node>
 tref build_wff_ctn_neq(tref ctnvar, tref num) {
-	DBG(assert(ctnvar != nullptr && num != nullptr);)
-	using tau = tree<node>;
-	return tau::get(tau::wff, tau::get(tau::constraint,
-		tau::get(tau::ctn_neq, { ctnvar, num })));
+	return build_wff_constraint<node>(tree<node>::ctn_neq, ctnvar, num);
 }
 
 // -----------------------------------------------------------------------------
 // wff relational operators of terms
+
+// The wff `l nt r` of the term relation nt.
+template <NodeType node>
+tref build_wff_bf_relation(typename node::type nt, tref l, tref r) {
+	DBG(assert(l != nullptr && r != nullptr);)
+	using tau = tree<node>;
+	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
+	return tau::get(tau::wff, tau::get(nt, l, r));
+}
 
 template <NodeType node>
 tref build_bf_interval(tref x, tref y, tref z) {
@@ -647,10 +639,7 @@ tref build_bf_interval(tref x, tref y, tref z) {
 
 template <NodeType node>
 tref build_bf_eq(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_eq, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_eq, l, r);
 }
 
 template <NodeType node>
@@ -669,12 +658,9 @@ tref build_bf_eq_1(tref l) {
 	return tau::get(tau::wff, tau::get(tau::bf_eq, l, _1<node>(tau::get(l).get_ba_type())));
 }
 
-template<NodeType node>
+template <NodeType node>
 tref build_bf_neq(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_neq, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_neq, l, r);
 }
 
 template <NodeType node>
@@ -688,70 +674,55 @@ tref build_bf_neq_0(tref l) {
 
 template <NodeType node>
 tref build_bf_lteq(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_lteq, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_lteq, l, r);
 }
 
 template <NodeType node>
 tref build_bf_nlteq(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_nlteq, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_nlteq, l, r);
 }
 
 template <NodeType node>
 tref build_bf_gt(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_gt, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_gt, l, r);
 }
 
 template <NodeType node>
 tref build_bf_ngt(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_ngt, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_ngt, l, r);
 }
 
 template <NodeType node>
 tref build_bf_gteq(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_gteq, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_gteq, l, r);
 }
 
 template <NodeType node>
 tref build_bf_ngteq(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_ngteq, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_ngteq, l, r);
 }
 
 template <NodeType node>
 tref build_bf_lt(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_lt, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_lt, l, r);
 }
 
 template <NodeType node>
 tref build_bf_nlt(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::wff, tau::get(tau::bf_nlt, l, r));
+	return build_wff_bf_relation<node>(tree<node>::bf_nlt, l, r);
 }
 
 // -----------------------------------------------------------------------------
 // term builders
+
+// The term `l nt r` of the binary term operator nt.
+template <NodeType node>
+tref build_bf_binary(typename node::type nt, tref l, tref r) {
+	using tau = tree<node>;
+	DBG(assert(l != nullptr && r != nullptr);)
+	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
+	return tau::get(tau::bf, tau::get(nt, l, r));
+}
 
 // If calculate_quant_id is false no variable renaming in r is performed,
 // and it is assumed that l has correct representation -- the same contract
@@ -768,10 +739,7 @@ tref build_bf_fex(tref l, tref r, bool calculate_quant_id) {
 
 template <NodeType node>
 tref build_bf_or(tref l, tref r) {
-	using tau = tree<node>;
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_or, l, r));
+	return build_bf_binary<node>(tree<node>::bf_or, l, r);
 }
 
 template <NodeType node>
@@ -782,34 +750,22 @@ tref build_bf_or(const auto& bfs, size_t type_id) {
 
 template <NodeType node>
 tref build_bf_nor(tref l, tref r) {
-	using tau = tree<node>;
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_nor, l, r));
+	return build_bf_binary<node>(tree<node>::bf_nor, l, r);
 }
 
 template <NodeType node>
 tref build_bf_xor(tref l, tref r) {
-	DBG(assert(l != nullptr && r != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_xor, l, r));
+	return build_bf_binary<node>(tree<node>::bf_xor, l, r);
 }
 
 template <NodeType node>
 tref build_bf_xnor(tref l, tref r) {
-	using tau = tree<node>;
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_xnor, l, r));
+	return build_bf_binary<node>(tree<node>::bf_xnor, l, r);
 }
 
 template <NodeType node>
 tref build_bf_and(tref l, tref r) {
-	using tau = tree<node>;
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_and, l, r));
+	return build_bf_binary<node>(tree<node>::bf_and, l, r);
 }
 
 template <NodeType node>
@@ -820,10 +776,7 @@ tref build_bf_and(const auto& bfs, size_t type_id) {
 
 template <NodeType node>
 tref build_bf_nand(tref l, tref r) {
-	using tau = tree<node>;
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_nand, l, r));
+	return build_bf_binary<node>(tree<node>::bf_nand, l, r);
 }
 
 template <NodeType node>
@@ -832,91 +785,52 @@ tref build_bf_neg(tref l) {
 
 	DBG(assert(l != nullptr);)
 	DBG(assert(tau::get(l).is(tau::bf));)
-	LOG_TRACE << "build_bf_neg";
-	DBG(LOG_TRACE << "l: " << LOG_FM_DUMP(l);)
-	DBG(LOG_TRACE << "bf_neg: " << LOG_FM_DUMP(tau::get(tau::bf_neg, l));)
 	return tau::get(tau::bf, tau::get(tau::bf_neg, l));
 }
 
 template <NodeType node>
 tref build_bf_shl(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_shl, l, r));
+	return build_bf_binary<node>(tree<node>::bf_shl, l, r);
 }
 
 template <NodeType node>
 tref build_bf_shr(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_shr, l, r));
+	return build_bf_binary<node>(tree<node>::bf_shr, l, r);
 }
 
 template <NodeType node>
 tref build_bf_add(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_add, l, r));
+	return build_bf_binary<node>(tree<node>::bf_add, l, r);
 }
 
 template <NodeType node>
 tref build_bf_sub(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_sub, l, r));
+	return build_bf_binary<node>(tree<node>::bf_sub, l, r);
 }
 
 template <NodeType node>
 tref build_bf_mul(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_mul, l, r));
+	return build_bf_binary<node>(tree<node>::bf_mul, l, r);
 }
 
 template <NodeType node>
 tref build_bf_div(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_div, l, r));
+	return build_bf_binary<node>(tree<node>::bf_div, l, r);
 }
 
 template <NodeType node>
 tref build_bf_mod(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_mod, l, r));
+	return build_bf_binary<node>(tree<node>::bf_mod, l, r);
 }
 
 template <NodeType node>
 tref build_bf_min(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_min, l, r));
+	return build_bf_binary<node>(tree<node>::bf_min, l, r);
 }
 
 template <NodeType node>
 tref build_bf_max(tref l, tref r) {
-	using tau = tree<node>;
-
-	DBG(assert(l != nullptr && r != nullptr);)
-	DBG(assert(tau::get(l).is(tau::bf) && tau::get(r).is(tau::bf));)
-	return tau::get(tau::bf, tau::get(tau::bf_max, l, r));
+	return build_bf_binary<node>(tree<node>::bf_max, l, r);
 }
 
 template <NodeType node>
@@ -1050,27 +964,58 @@ tref build_bf_variable(size_t type_id) {
 	return tau::get_typed(tau::bf, build_variable<node>(type_id), type_id);
 }
 
+// The io variable (node::input_variable() or node::output_variable())
+// named by var_name_node, with offset_node when it is not null.
+template <NodeType node>
+tref build_io_var(const node& io, tref var_name_node, tref offset_node,
+	size_t type_id)
+{
+	using tau = tree<node>;
+	return tau::get(tau::bf, tau::get_typed(tau::variable, offset_node
+		? tau::get(io, var_name_node, offset_node)
+		: tau::get(io, var_name_node), type_id));
+}
+
+// The io variable named by var_name_node at the offset whose child is
+// offset_child.
+template <NodeType node>
+tref build_io_var_at(const node& io, tref var_name_node, tref offset_child,
+	size_t type_id)
+{
+	using tau = tree<node>;
+	DBG(assert(var_name_node != nullptr);)
+	DBG(assert(tau::get(var_name_node).is(tau::var_name));)
+	return build_io_var<node>(io, var_name_node,
+		tau::get(tau::offset, offset_child), type_id);
+}
+
+// The offset `t` of an io variable, or `t - shift` when shift is given
+// (`t - 0` included).
+template <NodeType node>
+tref build_io_time_offset(const std::string& t,
+	std::optional<size_t> shift = std::nullopt)
+{
+	using tau = tree<node>;
+	tref tv = build_variable<node>(t, get_ba_type_id<node>(nat_type<node>()));
+	return shift ? tau::get(tau::shift, tv, tau::get_num(*shift)) : tv;
+}
+
 template <NodeType node>
 tref build_in_var(tref var_name_node, size_t type_id) {
-	using tau = tree<node>;
-	return tau::get(tau::bf, tau::get_typed(tau::variable,
-			tau::get(node::input_variable(), var_name_node), type_id));
+	return build_io_var<node>(node::input_variable(), var_name_node,
+		nullptr, type_id);
 }
 
 template <NodeType node>
 tref build_in_var(tref var_name_node, tref offset_node, size_t type_id) {
-	using tau = tree<node>;
-	return tau::get(tau::bf, tau::get_typed(tau::variable,
-			tau::get(node::input_variable(), var_name_node, offset_node), type_id));
+	return build_io_var<node>(node::input_variable(), var_name_node,
+		offset_node, type_id);
 }
 
 template <NodeType node>
 tref build_in_var_at_n(tref var_name_node, int_t pos, size_t type_id) {
-	using tau = tree<node>;
-	DBG(assert(var_name_node != nullptr);)
-	DBG(assert(tau::get(var_name_node).is(tau::var_name));)
-	return build_in_var<node>(var_name_node,
-		tau::get(tau::offset, tau::get_integer(pos)), type_id);
+	return build_io_var_at<node>(node::input_variable(), var_name_node,
+		tree<node>::get_integer(pos), type_id);
 }
 
 template <NodeType node>
@@ -1086,11 +1031,8 @@ tref build_in_var_at_n_indexed(size_t index, int_t pos, size_t type_id) {
 
 template <NodeType node>
 tref build_in_var_at_t(tref var_name_node, size_t type_id, std::string t) {
-	using tau = tree<node>;
-	DBG(assert(var_name_node != nullptr);)
-	DBG(assert(tau::get(var_name_node).is(tau::var_name));)
-	return build_in_var<node>(var_name_node,
-		tau::get(tau::offset, build_variable<node>(t, get_ba_type_id<node>(nat_type<node>()))), type_id);
+	return build_io_var_at<node>(node::input_variable(), var_name_node,
+		build_io_time_offset<node>(t), type_id);
 }
 
 template <NodeType node>
@@ -1100,12 +1042,8 @@ tref build_in_var_at_t_indexed(size_t index, size_t type_id, std::string t) {
 
 template <NodeType node>
 tref build_in_var_at_t_minus(tref var_name_node, size_t shift, size_t type_id, std::string t) {
-	using tau = tree<node>;
-	DBG(assert(var_name_node != nullptr);)
-	DBG(assert(tau::get(var_name_node).is(tau::var_name));)
-	return build_in_var<node>(var_name_node,
-		tau::get(tau::offset, tau::get(tau::shift,
-			build_variable<node>(t, get_ba_type_id<node>(nat_type<node>())), tau::get_num(shift))), type_id);
+	return build_io_var_at<node>(node::input_variable(), var_name_node,
+		build_io_time_offset<node>(t, shift), type_id);
 }
 
 template <NodeType node>
@@ -1122,23 +1060,20 @@ tref build_in_var_at_t_minus_indexed(size_t index, size_t shift, size_t type_id,
 
 template <NodeType node>
 tref build_out_var(tref var_name_node, size_t type_id) {
-	using tau = tree<node>;
-	return tau::get(tau::bf, tau::get_typed(tau::variable,
-			tau::get(node::output_variable(), var_name_node), type_id));
+	return build_io_var<node>(node::output_variable(), var_name_node,
+		nullptr, type_id);
 }
 
 template <NodeType node>
 tref build_out_var(tref var_name_node, tref offset_node, size_t type_id) {
-	using tau = tree<node>;
-	return tau::get(tau::bf, tau::get_typed(tau::variable,
-			tau::get(node::output_variable(), var_name_node, offset_node), type_id));
+	return build_io_var<node>(node::output_variable(), var_name_node,
+		offset_node, type_id);
 }
 
 template <NodeType node>
 tref build_out_var_at_n(tref var_name_node, int_t pos, size_t type_id) {
-	using tau = tree<node>;
-	return build_out_var<node>(var_name_node,
-		tau::get(tau::offset, tau::get_integer(pos)), type_id);
+	return build_io_var_at<node>(node::output_variable(), var_name_node,
+		tree<node>::get_integer(pos), type_id);
 }
 
 template <NodeType node>
@@ -1154,12 +1089,8 @@ tref build_out_var_at_n_indexed(size_t index, int_t pos, size_t type_id) {
 
 template <NodeType node>
 tref build_out_var_at_t(tref var_name_node, size_t type_id, std::string t) {
-	using tau = tree<node>;
-	DBG(assert(var_name_node != nullptr);)
-	DBG(assert(tau::get(var_name_node).is(tau::var_name));)
-	return build_out_var<node>(var_name_node,
-		tau::get(tau::offset, build_variable<node>(t,
-			get_ba_type_id<node>(nat_type<node>()))), type_id);
+	return build_io_var_at<node>(node::output_variable(), var_name_node,
+		build_io_time_offset<node>(t), type_id);
 }
 
 template <NodeType node>
@@ -1170,12 +1101,8 @@ tref build_out_var_at_t_indexed(size_t index, size_t type_id, std::string t) {
 
 template <NodeType node>
 tref build_out_var_at_t_minus(tref var_name_node, size_t shift, size_t type_id, std::string t) {
-	using tau = tree<node>;
-	return build_out_var<node>(var_name_node,
-		tau::get(tau::offset, tau::get(tau::shift,
-			build_variable<node>(t,
-				get_ba_type_id<node>(nat_type<node>())),
-				tau::get_num(shift))), type_id);
+	return build_io_var_at<node>(node::output_variable(), var_name_node,
+		build_io_time_offset<node>(t, shift), type_id);
 }
 
 template <NodeType node>

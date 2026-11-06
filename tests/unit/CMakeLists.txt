@@ -48,6 +48,7 @@ set(TESTS
 	ba_descriptor_pack_full
 	ba_pack_traits
 	literal_incomplete
+	ltl_aba_limits
 	ba_types
 	ba_types_inference
 	bounded_cache
@@ -65,6 +66,7 @@ set(TESTS
 	table_step_provider
 	io_context
 	pointwise_revision
+	pointwise_revision_matrix
 	#pwr_debug
 	#pwr_deepseek_1
 	#pwr_deepseek_2
@@ -72,6 +74,9 @@ set(TESTS
 	#pwr_deepseek_4
 	ltl_aba
 	parse_hoa
+	hoa_label
+	hoa_grammar
+	ltl_strategy_minimize
 	#ltl_adversarial
 	#ltl_adversarial2
 	ltl_benchmarks
@@ -115,6 +120,7 @@ set(TESTS
 	rr
 	product_ba
 	tau_bdd
+	tau_diagnostics
 	tau_tree
 	tau_tree_from_parser
 	tau_tree_printers
@@ -155,6 +161,20 @@ target_compile_options(tau_eval PUBLIC -Wno-unused-function)
 # hand-driven helper only.  Build it on demand with
 #   cmake --build <dir> --target tau_eval
 exclude(tau_eval)
+
+# add() for each named suite of a subdirectory. add() takes the includes of
+# tests/unit/; the test helpers (test_init.h, …) live one level higher in
+# tests/, so add that too.
+function(add_nested_tests)
+	foreach(X IN LISTS ARGN)
+		add("test_${X}")
+		if(TARGET "test_${X}")
+			target_include_directories("test_${X}" PUBLIC
+				${CMAKE_CURRENT_SOURCE_DIR}/../..)
+		endif()
+	endforeach()
+	tau_set_cross_test_environment()
+endfunction()
 
 # add unit tests for the parser
 add_subdirectory(boolean_algebras)

@@ -163,3 +163,40 @@ add_multiline_repl_test(ctl_star-run_E_executes
 	"o1\\[0\\] := T"
 	STDIN "fragment ctl_star.\\nrun E (sometimes (o1[t] = 1)).\\nq\\nq\\n"
 	FAIL_REGEX "w_0\\[0\\] :=" REQUIRES ltlsynt)
+
+# An E asked at several steps executes its tableau reduction by the data
+# game, one move per step; its tableau outputs stay internal.
+add_multiline_repl_test(ctl_star-run_tableau_plays_data_game
+	"oc\\[3\\] :="
+	STDIN "fragment ctl_star.\\nrun 4 steps (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2]={0}:bv[2] -> always (oc[t]:bv[2]={2}:bv[2] -> i1[t]:bv[1]=1)) && (oc[t]:bv[2]={1}:bv[2] -> always (oc[t]:bv[2]={2}:bv[2] -> i1[t]:bv[1]=0)))).\\n1\\n0\\n1\\n0\\nq\\n"
+	FAIL_REGEX "w_0|unsat|not executable" TIMEOUT 120 REQUIRES ltlsynt bv)
+
+# path quantifiers over sbf and qlt, and a conjunction of A and E: with no
+# input there is one path, so A F and E G of contrary atoms conflict
+add_repl_test(ctl_star-sbf_A_always_realizable
+	"fragment ctl_star. realizable A(G(o1[t]:sbf = {x}:sbf))" ": T" REQUIRES ltlsynt)
+add_repl_test(ctl_star-sbf_E_always_sat
+	"fragment ctl_star. sat E(G(o1[t]:sbf = {x}:sbf))" ": T" REQUIRES ltlsynt)
+add_repl_test(ctl_star-sbf_E_always_against_A_sometimes_unsat
+	"fragment ctl_star. sat (E(G(o1[t]:sbf = {x}:sbf))) && (A(F(o1[t]:sbf = {x'}:sbf)))"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ctl_star-A_sometimes_against_E_always_unrealizable
+	"fragment ctl_star. realizable (A(F(o1[t]:bv[1] = 1))) && (E(G(o1[t]:bv[1] = 0)))"
+	": F" REQUIRES ltlsynt bv)
+add_repl_test(ctl_star-qlt_A_always_constant_realizable
+	"fragment ctl_star. realizable A(G(o1[t]:qlt > {0}:qlt))" ": T" REQUIRES ltlsynt)
+add_repl_test(ctl_star-qlt_A_always_above_input_realizable
+	"fragment ctl_star. realizable A(G(o1[t]:qlt > i1[t]:qlt))" ": T" REQUIRES ltlsynt)
+add_repl_test(ctl_star-qint_A_always_realizable
+	"fragment ctl_star. realizable A(G(o1[t]:qint = {[0,1)}:qint))" ": T" REQUIRES ltlsynt)
+
+# A verdict decided under one tableau cap does not answer under another:
+# the cap is part of the verdict cache key.
+add_repl_test(ctl_star-tableau_cap_change_decides_again
+	"fragment ctl_star. set ltl-ctl-star-tableau-max-states 1. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0)). set ltl-ctl-star-tableau-max-states 64. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0))"
+	"UNKNOWN: the CTL\\* reduction is unrealizable.*%1[^\r\n]*: F" NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
+# A refused reduction says so, not that a budget ran out.
+add_repl_test(ctl_star-ltl_refused_reduction_is_no_timeout
+	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
+	"UNKNOWN: the CTL\\* formula has no reduction to LTL"
+	NO_TRACE FAIL_REGEX "timed out" REQUIRES ltlsynt bv)

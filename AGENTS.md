@@ -41,6 +41,9 @@ only then built with the preset's compiler and `TAU_BUILD_JOBS`, then published.
 build type builds a package with the release flags, so `devel`, `debug` and `release`
 share one package. An unset `TAU_STORE_REMOTE` and a failed remote read both fall
 through to a build.
+To build against an edited parser, edit `external/parser` and reconfigure: the
+`parser-sdk` id hashes the parser tree, uncommitted edits included, so the store
+builds a new parser package from it.
 `TAU_STORE_KEEP` sets how many entries stay per dependency and variant, by last use
 (default 2; 0 disables eviction). The variant is the manifest `target`, `compiler_id`
 and `cxxflags`, so a configure for one target never evicts the package of another. Normal CI only reads the remote (`packages: read`); the trusted
@@ -53,7 +56,8 @@ Boost from cl.exe and cvc5 from the Visual Studio clang-cl),
 `windows-arm64-msvc` (Windows arm64, MSVC, native on an arm64 host). The
 Windows targets build their static curl from the store; Linux and macOS use the
 system curl. Spot is a host tool, never linked: a host with `ltlsynt` on `PATH`
-keeps it, otherwise the store package supplies `ltlsynt`/`autfilt`/`ltlfilt` and
+keeps it, and configure fails when that `ltlsynt` is older than Spot 2.16, the
+version the `ltl-witness` game needs. Otherwise the store package supplies `ltlsynt`/`autfilt`/`ltlfilt` and
 configure publishes its `bin` as `TAU_SPOT_BIN` (the tests set it too). A package
 build always takes the store package and installs the three tools and their
 licenses. The tools go to `libexec/tau/spot`, where tau looks after `PATH` and
@@ -153,11 +157,11 @@ Key CMake options (forwarded from anywhere on the command line):
 - `-DTAU_ARTIFACT_PREINST=ON` — pre-instantiate the artifact pack in libTAU.a for faster `tau compile` (defaults to `TAU_BUILD_EXECUTABLE`, sticky once set)
 - `-DTAU_BUILD_STATIC_LIBRARY=ON` — install the tau SDK (libTAU.a, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>`. The `*-packages-*` presets set it
 - `-DTAU_LOG_CHANNELS=ON` — enable debug/trace logging
+- `-DTAU_REQUIRE_LTLSYNT=ON` — register a test that fails when `ltlsynt` cannot run, so a build without it does not pass with the LTL suites skipped
 - `-DTAU_LTO=OFF` — build without link time optimization (default ON where an executable or shared library is built)
 - `-DTAU_BUILD_JOBS=N` — parallel build jobs (resolution: `-D` flag > env var > half of CPU cores)
 - `-DTAU_PYTHON_VERSION=<ver>` — Python version the nanobind binding builds against (default `3.12`, matched `EXACT`)
 - `TAU_PYTHON=<path>` — interpreter for the binding. The interpreter must be that version and carry nanobind. `./dev dep-python-venv` builds one (e.g. `$HOME/.tau/py312/bin/python3`) and hands it to a CI job through `$GITHUB_ENV`
-- `-DTAU_DEPS_FROM_STORE=OFF` — build against the in-tree parser and its cmake modules instead of the dependency store
 - WebAssembly-only options are listed under [WebAssembly](#webassembly).
 
 Hashing is done in `uint64_t` regardless of the platform's `size_t` width
@@ -223,6 +227,32 @@ A test binary needs a third option, `-DTAU_LOG_TRACE_TESTS=ON`. It makes the
 test main lower the severity to trace (`tests/test_init.h`). Without it the
 severity stays at info, and no trace line prints even with the channel on.
 
+Each level has one job:
+
+- **Trace** prints the inputs of a function at its entry and its output right
+  before it returns, one value per line, in the form
+  `LOG_TRACE << "solve_minterm_system/system: " << LOG_VAL(system);` —
+  the function name, the variable name (`result` for an unnamed return
+  value), then the value and nothing else. Nothing is traced in the middle of
+  a function or inside a loop.
+- **Debug** narrates the algorithm: a sentence-case message, then the value,
+  as in `LOG_DEBUG << "Fm to check sat: " << LOG_FM(fm);`. A reader of the
+  debug lines of a channel alone must be able to follow each step and each
+  decision. Write one line per step. Never log per node, per atom or per bit.
+- **Info** is user-facing output only.
+
+A line that carries a message is a debug line, never a trace line. Print a
+formula with `LOG_FM`, and any other value (a collection, a substitution, an
+optional, a bool) with `LOG_VAL`. Both print `null` for an empty tree, and
+a formula that unfolds to more than `log-max-nodes` nodes (default 10000)
+prints as its size. Do not dump whole trees. Do not wrap a log
+in `DBG(...)` or `#ifdef DEBUG`: a filtered-out line costs one branch. The
+only wrappers are `HOOK_LOGGING(...)`, for the hooks that run on every node
+creation, and the parser's `DEBUG_TREE_REWRITER`, for the rewriter that runs
+on every rewritten node (channel `tree_rewriter`; the switch is in
+`src/logging.h`). Every file that logs defines its own `LOG_CHANNEL_NAME`, and
+every channel appears in the `LOG_ENABLED_CHANNELS` list.
+
 `src/tau_diagnostics.h` gives the other instrument, over
 `external/parser/src/utility/diagnostics.h`. A `report` collects structured
 nodes instead of text. `report::open(name)` opens a timed scope and records the
@@ -274,7 +304,7 @@ node build (`release-wasm-repl-tests`) first.
 
 ./dev preset release-wasm                                # tau.js + tau.wasm + tau.esm.mjs
 node build/release-wasm/tau.node.js                      # smoke test
-node bindings/js/tests/parity.js                         # wasm vs native, 140 checks
+node bindings/js/tests/parity.js                         # wasm vs native
 
 ./dev preset release-wasm-all-tests run                  # C++ suite, REPL suite and parity, under node
 ctest --test-dir build/release-wasm -R test_repl -j 8    # the REPL cases alone
@@ -338,8 +368,8 @@ Four constraints, each of which has broken a build here:
   Node data is still read back as `size_t`, so a numeric literal must fit both
   the node word and `size_t` (`tau_tree_from_parser.tmpl.h`).
 
-The suite is **73 of 107** non-REPL tests — the rest need the missing algebras. The
-1493 REPL tests run for wasm only through a preset that turns `TAU_BUILD_REPL_TESTS`
+The suite is the non-REPL tests whose algebras the wasm pack holds. The REPL tests
+run for wasm only through a preset that turns `TAU_BUILD_REPL_TESTS`
 on (`release-wasm-all-tests`, `release-wasm-repl-tests`,
 `release-wasm-nothreads-all-tests`), which builds the wasm CLI in
 `build/release-wasm`; every other wasm preset skips them, so their compiled suites
@@ -349,8 +379,10 @@ cases in the browser REPL page.
 The wasm library is also the npm package: configure writes `package.json` into the
 build directory and `tau_js_package_assets` (bindings/js/CMakeLists.txt) copies the
 `LICENSE.md` and the test scripts its `files` list names, so the build directory is
-the installable package. `tau_js_publish` runs the `dep-tau-js` producer,
-which puts exactly those listed files into the local store like every other package.
+the installable package. `tau_js_package_licenses` fills its `licenses/` folder
+with the licenses of the parser, Boost, unordered_dense, Emscripten and musl.
+`tau_js_publish` runs the `dep-tau-js` producer, which puts exactly those listed
+files and the `licenses/` folder into the local store like every other package.
 There is no npm registry and no npm token anywhere in the build or CI, and
 `"private": true` makes `npm publish` refuse the package. The package
 is the library only, never the REPL; its threading follows the preset, so
@@ -501,7 +533,7 @@ Checks whether a Tau specification is satisfiable. `solver.h` handles the underl
 
 ### LTL(ABA) realizability and synthesis (`src/ltl_aba*.h`)
 
-Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) and CTL\* formulas are decided by an external synthesis tool (`ltlsynt` from Spot) over a propositional skeleton whose atoms are ABA comparisons: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing via `parser/hoa.tgf`), `ltl_aba_builders.tmpl.h` (skeleton builders, CTL\* reduction, strategy to safety formula). Algorithm variants for ω-categorical types live in `algorithm_a_skeleton.h`, `algorithm_b_skeleton.h` and `algorithm_d_game.h`; the qlt type enumeration and semantic revision live with the `qlt` plugin (`boolean_algebras/qlt/omcat_*`, `qlt_semantic_pwr.tmpl.h`).
+Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) and CTL\* formulas are decided by an external synthesis tool (`ltlsynt` from Spot) over a propositional skeleton whose atoms are ABA comparisons: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing), `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and the synthesis game reader), `ltl_aba_builders.tmpl.h` (skeleton builders, CTL\* reduction, strategy to safety formula). Algorithm variants for ω-categorical types live in `algorithm_a_skeleton.h`, `algorithm_b_skeleton.h` and `algorithm_d_game.h`; the qlt type enumeration and semantic revision live with the `qlt` plugin (`boolean_algebras/qlt/omcat_*`, `qlt_semantic_pwr.tmpl.h`).
 
 ### Code generation, revision and bindings
 
@@ -588,7 +620,8 @@ The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.s
   fold into the successful result. Open a scope for each rejected candidate
   with `report::open`. Name the rejected candidate in a `label::value` attr.
   Pass the rendered tree through `truncate_for_message`. Put the result
-  directly in the attr. A losing candidate is not a failure of the
+  directly in the attr. `append_rejected_candidate` (`src/tau_diagnostics.h`)
+  does all of this. A losing candidate is not a failure of the
   operation. A genuine failure stays an error.
 
 ### Comments

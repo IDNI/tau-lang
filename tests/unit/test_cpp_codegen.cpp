@@ -1,7 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include "test_init.h"
-#include "test_tau_helpers.h"
+#include "test_codegen_helpers.h"
 #include "cpp_codegen.h"
 
 #include <sstream>
@@ -30,7 +30,7 @@ TEST_SUITE("cpp_codegen") {
 
 	TEST_CASE("emits valid C++ for echo spec") {
 		auto a = simple_mealy_echo();
-		auto d = build_program_desc_prop(a, {"i"}, {"o"}, "echo_ctrl");
+		auto d = build_program_desc_prop(a, {"i"}, {"o"}, "echo_ctrl").value();
 		std::ostringstream os;
 		emit_program(d, os);
 		std::string s = os.str();
@@ -52,7 +52,7 @@ TEST_SUITE("cpp_codegen") {
 	TEST_CASE("emits ok=false fallback when no edge matches") {
 		auto a = simple_mealy_echo();
 		a.edges[0].pop_back();  // remove the !0&!1 edge → incomplete
-		auto d = build_program_desc_prop(a, {"i"}, {"o"});
+		auto d = build_program_desc_prop(a, {"i"}, {"o"}).value();
 		std::ostringstream os;
 		emit_program(d, os);
 		std::string s = os.str();
@@ -69,7 +69,7 @@ TEST_SUITE("cpp_codegen") {
 		a.edges[1].push_back(hoa_edge{"!0&1", 2, false});
 		a.edges[2].push_back(hoa_edge{"1",    0, false});
 		a.state_accepting = {false, false, false};
-		auto d = build_program_desc_prop(a, {"i"}, {"o"});
+		auto d = build_program_desc_prop(a, {"i"}, {"o"}).value();
 		CHECK(d.num_states == 3);
 		REQUIRE(d.edges.size() == 3);
 		CHECK(d.edges[0].size() == 1);
@@ -115,7 +115,7 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 	TEST_CASE("[LG4-01] disjunctive guard keeps both disjuncts") {
 		auto a = two_input_one_output("0|1");
 		std::ostringstream os;
-		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Disj");
+		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Disj").value();
 		emit_program(d, os);
 		std::string s = os.str();
 		CHECK(s.find("in.i0") != std::string::npos);
@@ -128,7 +128,7 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 	TEST_CASE("[LG4-02] parenthesised conjunct is not dropped") {
 		auto a = two_input_one_output("(0|1)&2");
 		std::ostringstream os;
-		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "ParenDisj");
+		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "ParenDisj").value();
 		emit_program(d, os);
 		std::string s = os.str();
 		CHECK(s.find("o.o = true") != std::string::npos);
@@ -136,12 +136,28 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 		CHECK(s.find("in.i1") != std::string::npos);
 	}
 
+	// A label past the cube cap refuses the program: an omitted edge would
+	// leave a transition of the strategy out of it.
+	TEST_CASE("[LG4-05] a label past ltl-guard-max-cubes is an error") {
+		auto a = two_input_one_output("(0|1)&2");
+		const size_t saved = ltl_guard_max_cubes_param;
+		ltl_guard_max_cubes_param = 1;
+		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Capped");
+		auto cubes = codegen_detail::edge_cubes("(0|1)&2");
+		ltl_guard_max_cubes_param = saved;
+		CHECK(d.has_error());
+		CHECK(cubes.has_error());
+		auto ok = codegen_detail::edge_cubes("(0|1)&2");
+		REQUIRE(ok.has_value());
+		CHECK(ok.value().size() == 2);
+	}
+
 	// Regression guard: flat conjunctions must keep emitting exactly what they
 	// did before the consolidation.
 	TEST_CASE("[LG4-03] flat conjunctive guards unchanged") {
 		auto a = two_input_one_output("0&!1&2");
 		std::ostringstream os;
-		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Flat");
+		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Flat").value();
 		emit_program(d, os);
 		std::string s = os.str();
 		// Flag-only prop emission bakes guard polarity into the strategy
@@ -175,7 +191,7 @@ TEST_SUITE("cpp_codegen trivial solution (LG-5)") {
 	TEST_CASE("[LG5-01] prop emitter does not reference q0 with an empty enum") {
 		auto a = empty_automaton();
 		std::ostringstream os;
-		auto d = build_program_desc_prop(a, {"i"}, {"o"}, "Trivial");
+		auto d = build_program_desc_prop(a, {"i"}, {"o"}, "Trivial").value();
 		emit_program(d, os);
 		std::string s = os.str();
 		CHECK(s.find("State::q0") == std::string::npos);
@@ -211,10 +227,6 @@ TEST_SUITE("cpp_codegen sanitize") {
 		CHECK(codegen_detail::sanitize("9x") == "_9x");
 		CHECK(codegen_detail::sanitize("") == "_");
 	}
-}
-
-static bool has(const std::string& s, const std::string& pat) {
-	return s.find(pat) != std::string::npos;
 }
 
 // A hand-built program_desc reaches the emitter's shapes no small spec
@@ -284,12 +296,6 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
-static tref parse_wff(const char* s) {
-	tau::get_options opts;
-	opts.parse.start = tau::wff;
-	return tau::get(s, opts).value_or(nullptr);
-}
-
 TEST_SUITE("cpp_codegen atom ground expressions") {
 
 	TEST_CASE("each order comparison is rebuilt with its own builder") {
@@ -301,7 +307,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 			{ "o1[t]:bv[8] !>= i1[t]:bv[8]", "build_bf_ngteq<" } })
 		{
 			INFO(std::string(src));
-			tref atom = parse_wff(src);
+			tref atom = parse_wff_or_fail(src);
 			REQUIRE(atom != nullptr);
 			auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 			REQUIRE(e.has_value());
@@ -324,7 +330,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 			{ "o1[t]:bv[8] % i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mod<" } })
 		{
 			INFO(std::string(src));
-			tref atom = parse_wff(src);
+			tref atom = parse_wff_or_fail(src);
 			REQUIRE(atom != nullptr);
 			auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 			REQUIRE(e.has_value());
@@ -336,7 +342,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 	}
 
 	TEST_CASE("an operand over a variable that is no stream is refused") {
-		tref atom = parse_wff("x:bv[8] > o1[t]:bv[8]");
+		tref atom = parse_wff_or_fail("x:bv[8] > o1[t]:bv[8]");
 		REQUIRE(atom != nullptr);
 		auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 		CHECK(!e.has_value());
@@ -344,11 +350,70 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 	}
 
 	TEST_CASE("a formula that is no comparison is refused") {
-		tref atom = parse_wff("T");
+		tref atom = parse_wff_or_fail("T");
 		REQUIRE(atom != nullptr);
 		auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
 		CHECK(!e.has_value());
 		CHECK(report_has_code(e.report(), code::unsupported_operation));
+	}
+
+	// a leaf node has no comparison operator to rebuild
+	TEST_CASE("a node without a comparison is refused") {
+		tref leaf = tau::get(tau::_T()).first();
+		REQUIRE(leaf != nullptr);
+		auto e = codegen_detail::build_atom_ground_expr<node_t>(leaf);
+		CHECK(!e.has_value());
+		CHECK(report_has_code(e.report(), code::unsupported_operation));
+	}
+}
+
+TEST_SUITE("cpp_codegen output fields") {
+
+	static tref free_var_named(tref fm, const std::string& name) {
+		for (tref v : get_free_vars<node_t>(fm))
+			if (get_var_name<node_t>(v) == name) return v;
+		return nullptr;
+	}
+
+	// a state bit of the synthesis is a plain flag whatever its atom reads
+	TEST_CASE("a synthesis state bit is a non-negated flag") {
+		tref atom = parse_wff_or_fail("o__ltl_ms1[t]:bv[1] = i1[t]:bv[1]");
+		REQUIRE(atom != nullptr);
+		tref v = free_var_named(atom, "o__ltl_ms1");
+		REQUIRE(v != nullptr);
+		auto neg = codegen_detail::carrier_flag_negated<node_t>(atom, v);
+		REQUIRE(neg.has_value());
+		CHECK(!*neg);
+	}
+
+	// an output compared with another stream is no flag
+	TEST_CASE("an output equal to a stream is no flag") {
+		tref atom = parse_wff_or_fail("o1[t]:bv[1] = i1[t]:bv[1]");
+		REQUIRE(atom != nullptr);
+		tref v = free_var_named(atom, "o1");
+		REQUIRE(v != nullptr);
+		CHECK(!codegen_detail::carrier_flag_negated<node_t>(atom, v)
+			.has_value());
+	}
+}
+
+TEST_SUITE("cpp_codegen playable table solution") {
+
+	// a solution whose parts start at different steps and that carries no
+	// game skeleton cannot be played as a table
+	TEST_CASE("a staggered solution without a game skeleton is refused") {
+		ltl_aba_solution<node_t> sol;
+		tref atom = parse_wff_or_fail("o1[t-2]:bv[1] = i1[t]:bv[1]");
+		REQUIRE(atom != nullptr);
+		sol.atoms.push_back({ atom, "p0" });
+		sol.step_guard_ks = { 1 };
+		auto r = playable_table_solution<node_t>(sol);
+		CHECK(!r.has_value());
+		CHECK(report_has_code(r.report(), code::unsupported_operation));
+		std::ostringstream os;
+		r.report().print(os);
+		CHECK(has(os.str(), "start at different steps"));
+		CHECK(has(os.str(), "no game skeleton"));
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV

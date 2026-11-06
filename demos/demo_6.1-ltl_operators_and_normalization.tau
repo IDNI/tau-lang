@@ -2,15 +2,15 @@
 #
 # See demos/README.md for how to run this script.
 
-# Section 5 of the demos covers the LTL features: the temporal operators
+# Section 6 of the demos covers the LTL features: the temporal operators
 # (this demo), satisfiability and realizability of temporal formulas
-# (demo_5.2), executing them (demo_5.3), and temporal specifications over
-# combinations of Boolean algebras (demo_5.4).
+# (demo_6.2), executing them (demo_6.3), and temporal specifications over
+# combinations of Boolean algebras (demo_6.4).
 
 # A specification talks about streams indexed by time, and the name prefix
 # decides who controls a stream: outputs o1, o2, ... are chosen by the
-# system, inputs i1, i2, ... by the environment. Nothing else marks them --
-# the prefix is the whole convention.
+# system, inputs i1, i2, ... by the environment, unless a stream definition
+# says otherwise.
 
 # The always operator holds at every time point. Three spellings parse to
 # the same formula -- G, always, and [] -- and all print back as always:
@@ -47,16 +47,16 @@ F (o2[t] = 1)
 # wants its own parentheses, just as with the prefix operators below.
 
 # There is no next operator. Adjacent time points are reached with offsets
-# instead, as in o1[t] = i1[t-1], which demo_5.3 executes.
+# instead, as in o1[t] = i1[t-1], which demo_6.3 executes.
 
-# A parsing pitfall: a prefix temporal operator takes the whole rest of the
-# formula as its operand, so the conjunction below ends up UNDER the G:
+# A prefix temporal operator binds tighter than &&, as in Spot, so this is the
+# conjunction of two clauses, and the second is read as an always:
 
 G (o1[t] = 1) && (o2[t] = 1)
 
-# To combine two temporal formulas, parenthesize each one:
+# So two temporal formulas combine without extra parentheses:
 
-(G (o1[t] = 1)) && (F (o2[t] = 1))
+G (o1[t] = 1) && F (o2[t] = 1)
 
 # The whatis command reports what kind of node an expression is:
 
@@ -88,7 +88,7 @@ n (ex y (o1[t] = y && o2[t] = 1)) since (o3[t] = 1)
 
 # The canonical form writes a term equal to 1 as its complement equal to 0:
 
-n always o1[t] = 1 && o1[t-1] = 1
+n always (o1[t] = 1 && o1[t-1] = 1)
 
 # And an inner contradiction sinks the whole formula:
 
@@ -114,5 +114,16 @@ sat A G (o1[t] = 1)
 # fragment ltl switches back, which is also the default:
 
 fragment ltl
+
+# O (once) and H (historically) are the past twins of F and G. They normalize
+# to since and trigger, and nnf shows their definitions:
+
+n O (o1[t] = 1)
+nnf H (o1[t] = 1)
+
+# O stays true once its operand has held, so the output can stop after step 0:
+
+run 3 steps G (O (o9[t]:bv[1] = 1))
+stop
 
 quit

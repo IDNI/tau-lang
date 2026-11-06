@@ -10,23 +10,21 @@ add_repl_test(sat_cmd-f "sat F" ": F")
 add_repl_test(sat_cmd-formula "sat x = 0" ": T")
 
 # satisfiable formulas
-add_repl_test(sat_cmd-T         "sat T"            ": T")
 add_repl_test(sat_cmd-wff_sat   "sat X = 0"        ": T")
 add_repl_test(sat_cmd-wff_sat2  "sat X != 0"       ": T")
 add_repl_test(sat_cmd-disjunct  "sat X = 0 || Y = 0" ": T")
 
 # unsatisfiable formulas
-add_repl_test(sat_cmd-F           "sat F"                  ": F")
 add_repl_test(sat_cmd-contradiction "sat X = 0 && X != 0" ": F")
 
 # with rec-relation defs
 add_repl_test(sat_cmd-rr_pred "p(X) := X = 0. sat p(t)" ": T")
 
 # history references
-add_repl_test(sat_cmd-mem_rel  "T.   sat %-0"  "T")
-add_repl_test(sat_cmd-mem_abs  "T.   sat %1"   "T")
-add_repl_test(sat_cmd-mem_last "T.   sat %"    "T")
-add_repl_test(sat_cmd-mem_F    "F.   sat %"    "F")
+add_repl_test(sat_cmd-mem_rel  "T.   sat %-0"  "%1[^:]*: T.*%[0-9]+[^:]*: T")
+add_repl_test(sat_cmd-mem_abs  "T.   sat %1"   "%1[^:]*: T.*%[0-9]+[^:]*: T")
+add_repl_test(sat_cmd-mem_last "T.   sat %"    "%1[^:]*: T.*%[0-9]+[^:]*: T")
+add_repl_test(sat_cmd-mem_F    "F.   sat %"    "%1[^:]*: F.*%[0-9]+[^:]*: F")
 
 # temporal_connectives
 add_repl_test(sat_cmd-tc-g_a_and_g_b_disjoint_outputs "sat (G (o1[t] != 0)) && (G (o2[t] != 0))." ": T")
@@ -191,10 +189,10 @@ add_repl_test(sat_cmd-warm_up_tautology_sometimes "sat (always o2[t] = 1 && o3[t
 add_repl_test(sat_cmd-warm_up_implied_sometimes "sat (always o1[0] = 0 && o1[t] = 0 && o2[t] = 1 && o3[t-1] = 0) && (sometimes o2[t] = 0) && (sometimes (o2[t] = 0 || o1[t-1] = 1))" ": F")
 # valid decides the negation with the same warm-ups: valid !φ agrees with
 # sat φ, and an implication sees the later start of the always part
-add_repl_test(sat_cmd-warm_up_tautology_valid_negation "valid !((always o2[t] = 1 && o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0))" ": F")
+add_repl_test(sat_cmd-warm_up_tautology_valid_negation "valid !((always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_absorbed_valid_negation "valid !((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))" ": F")
-add_repl_test(sat_cmd-warm_up_tautology_valid_implied "valid (always o2[t] = 1) -> (always o2[t] = 1 && o1[t-2] = o1[t-2])" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_valid_not_implied "valid (always o2[t] = 1 && o1[t-2] = o1[t-2]) -> (always o2[t] = 1)" ": F")
+add_repl_test(sat_cmd-warm_up_tautology_valid_implied "valid (always o2[t] = 1) -> (always (o2[t] = 1 && o1[t-2] = o1[t-2]))" ": T")
+add_repl_test(sat_cmd-warm_up_tautology_valid_not_implied "valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)" ": F")
 # the always statements of a negated specification still form one always
 # part: o2[0] is free, so the sometimes can hold at step 1
 add_repl_test(sat_cmd-warm_up_merged_always_valid_negation "valid !((always o2[t] = 1) && (always o2[t-1] != o1[t-1]) && (sometimes (o2[t-1] = o2[t]')))" ": F")
@@ -247,6 +245,44 @@ add_repl_test(sat_cmd-time_constraint_without_lookback_quiet
 	"sat always ([t = 0] -> o1[t] = 1) && ([t = 1] -> o1[t] = 1)"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
 
+# A time constraint means the same with the numeral on either side: o1 is 0
+# wherever C holds, so no step where C holds has o1 = 1.
+add_repl_test(sat_cmd-time_constraint_lt_numeral_right
+	"sat (G([t < 2] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t <= 1]))"
+	"%1[^%]*: F")
+add_repl_test(sat_cmd-time_constraint_lt_numeral_left
+	"sat (G([2 > t] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t <= 1]))"
+	"%1[^%]*: F")
+add_repl_test(sat_cmd-time_constraint_lteq_numeral_right
+	"sat (G([t <= 1] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t < 2]))"
+	"%1[^%]*: F")
+add_repl_test(sat_cmd-time_constraint_lteq_numeral_left
+	"sat (G([1 >= t] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t < 2]))"
+	"%1[^%]*: F")
+add_repl_test(sat_cmd-time_constraint_gt_numeral_right
+	"sat (G([t > 1] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t >= 3]))"
+	"%1[^%]*: F")
+add_repl_test(sat_cmd-time_constraint_gt_numeral_left
+	"sat (G([1 < t] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t >= 3]))"
+	"%1[^%]*: F")
+add_repl_test(sat_cmd-time_constraint_gteq_numeral_right
+	"sat (G([t >= 2] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t > 4]))"
+	"%1[^%]*: F")
+add_repl_test(sat_cmd-time_constraint_gteq_numeral_left
+	"sat (G([2 <= t] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t > 4]))"
+	"%1[^%]*: F")
+# the negation of a numeral-left constraint: !(2 <= t) is t < 2
+add_repl_test(sat_cmd-time_constraint_negated_numeral_left
+	"sat (G(!([2 <= t]) -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t <= 1]))"
+	"%1[^%]*: F")
+# where C does not hold, o1 = 1 is allowed
+add_repl_test(sat_cmd-time_constraint_lt_numeral_left_after
+	"sat (G([2 > t] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t >= 2]))"
+	"%1[^%]*: T")
+add_repl_test(sat_cmd-time_constraint_gt_numeral_left_before
+	"sat (G([1 < t] -> o1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1 && [t <= 1]))"
+	"%1[^%]*: T")
+
 # GitHub #148: a qlt disequality removes one point of a dense order, which
 # empties the set only when the other constraints pin the variable to that point
 add_repl_test(sat_cmd-qlt_neq-fixed_other_singleton "sat a:qlt = {2}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" ": T")
@@ -278,10 +314,10 @@ add_repl_test(sat_cmd-warm_up_goal_past "sat (always (${_hold})) && (sometimes o
 add_repl_test(sat_cmd-warm_up_goal_past2 "sat (always (${_hold2})) && (sometimes o1[t-1]:sbf = 0)" ": T")
 add_repl_test(sat_cmd-warm_up_goal_past2_realizable "realizable (always (${_hold2})) && (sometimes o1[t-1]:sbf = 0)" ": T" REQUIRES ltlsynt)
 # a goal with the lookback of the always part starts with it
-add_repl_test(sat_cmd-warm_up_goal_same_lookback "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0 && o2[t-1]:sbf = 0)" ": F")
-add_repl_test(sat_cmd-warm_up_goal_same_lookback_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0 && o2[t-1]:sbf = 0)" ": F" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_impossible "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0 && o1[t]:sbf = 1)" ": F")
-add_repl_test(sat_cmd-warm_up_goal_impossible_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0 && o1[t]:sbf = 1)" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_same_lookback "sat (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" ": F")
+add_repl_test(sat_cmd-warm_up_goal_same_lookback_realizable "realizable (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_impossible "sat (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o1[t]:sbf = 1))" ": F")
+add_repl_test(sat_cmd-warm_up_goal_impossible_realizable "realizable (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o1[t]:sbf = 1))" ": F" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_no_lookback "sat (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0)" ": F")
 # inputs
 add_repl_test(sat_cmd-warm_up_goal_input_always "sat (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes o1[t]:sbf = 0)" ": T")
@@ -289,13 +325,85 @@ add_repl_test(sat_cmd-warm_up_goal_input_always_realizable "realizable (always (
 add_repl_test(sat_cmd-warm_up_goal_input_sometimes "sat (always (${_hold})) && (sometimes o1[t]:sbf = i1[t]:sbf')" ": T")
 add_repl_test(sat_cmd-warm_up_goal_input_sometimes_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = i1[t]:sbf')" ": T" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_input_no_lookback "sat (always o1[t]:sbf = i1[t]:sbf) && (sometimes o1[t]:sbf = 0)" ": F")
-add_repl_test(sat_cmd-warm_up_goal_input_same_lookback_realizable "realizable (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes o1[t]:sbf = 0 && o2[t-1]:sbf = 0)" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_input_same_lookback_realizable "realizable (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" ": F" REQUIRES ltlsynt)
 # other algebras
 add_repl_test(sat_cmd-warm_up_goal_bv "sat (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" ": T")
 add_repl_test(sat_cmd-warm_up_goal_bv_realizable "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_bv_same_lookback "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0 && o2[t-1]:bv[8] = 0)" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_bv_same_lookback "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes (o1[t]:bv[8] = 0 && o2[t-1]:bv[8] = 0))" ": F" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_bv_no_lookback "sat (always o1[t]:bv[8] = 1) && (sometimes o1[t]:bv[8] = 0)" ": F")
 add_repl_test(sat_cmd-warm_up_goal_qint "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" ": T")
 add_repl_test(sat_cmd-warm_up_goal_qint_realizable "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_qint_same_lookback "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint && o2[t-1]:qint = 0)" ": F")
+add_repl_test(sat_cmd-warm_up_goal_qint_same_lookback "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes (o1[t]:qint = {[1, 2)}:qint && o2[t-1]:qint = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_goal_qint_no_lookback "sat (always o1[t]:qint = {[0, 1)}:qint) && (sometimes o1[t]:qint = {[1, 2)}:qint)" ": F")
+# The always statements of a clause form one always part, however they are
+# written, so the split spelling must answer as the joint one.
+set(_joint "(G(o1[t] = 0 && F(o2[t-1] = 1))) && (F(o1[t] != 0))")
+set(_split "(G(o1[t] = 0)) && (G(F(o2[t-1] = 1))) && (F(o1[t] != 0))")
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body_joint "sat ${_joint}" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body "sat ${_split}" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body_realizable "realizable ${_split}" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${_split}" "F o1\\[t\\]:tau != 0")
+add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))" ": T")
+set(_absorbed "((G(o1[t] = 0)) || ((G(o1[t] = 0)) && (G(o2[t-1] = 1)))) && (G(o3[t] = 1 && o1[0] = 1))")
+add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}" ": T")
+add_repl_test(sat_cmd-warm_up_split_always_not_absorbed_normalize "normalize ${_absorbed}" "o2\\[t-1\\]")
+add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" ": F")
+add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" ": F")
+add_repl_test(sat_cmd-warm_up_split_always_valid_same_lookback "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" ": T")
+add_repl_test(sat_cmd-warm_up_split_always_negated_valid "sat !(((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0)))" ": T")
+add_repl_test(sat_cmd-warm_up_split_always_valid_temporal_lookback "valid ((G(o1[t] = 0)) && (G(F(o1[t-2] = o1[t-2])))) -> (G(o1[t] = 0))" ": F")
+
+# Two sometimes clauses with time constraints and no always: each clause owns
+# its flag streams.
+add_repl_test(sat_cmd-two_constrained_sometimes "sat (sometimes [t = 3]) && (sometimes [t = 1])" ": T")
+add_repl_test(sat_cmd-two_constrained_sometimes_bound "sat (sometimes [t > 2]) && (sometimes ([t = 1] && o1[t]:bv[1] = 0))" ": T" REQUIRES bv)
+add_repl_test(sat_cmd-two_constrained_sometimes_valid "valid !((sometimes [t = 3]) && (sometimes [t = 1]))" ": F")
+add_repl_test(sat_cmd-three_constrained_sometimes "sat (sometimes [t = 3]) && (sometimes [t = 1]) && (sometimes [t = 2])" ": T")
+add_repl_test(sat_cmd-two_constrained_sometimes_empty "sat (sometimes ([t < 1] && [t > 1])) && (sometimes [t = 1])" ": F")
+add_repl_test(sat_cmd-constrained_sometimes_with_always "sat (always o2[t]:bv[1] = 0) && (sometimes [t = 3]) && (sometimes [t = 1])" ": T" REQUIRES bv)
+
+# A sometimes clause reading back past an expired time constraint: the flag at
+# the clause's own step is fixed for every lookback.
+add_repl_test(sat_cmd-expired_constraint_lookback1 "sat sometimes ([t < 1] && o1[t-1]:bv[1] = 0)" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_lookback2 "sat sometimes ([t < 1] && o1[t-2]:bv[1] = 0)" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_lookback3 "sat sometimes ([t < 2] && o1[t-3]:bv[1] = 0)" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_past_pins "sat sometimes ([t < 1] && o1[t-3]:bv[1] = 0)" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_empty "sat sometimes ([t < 0] && [t > 2] && o2[t-2]:bv[1] = 0)" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-live_constraint_lookback2 "sat sometimes ([t < 3] && o1[t-2]:bv[1] = 0)" ": T" REQUIRES bv)
+add_repl_test(sat_cmd-later_constraint_lookback2 "sat sometimes ([t > 3] && o1[t-2]:bv[1] = 0)" ": T" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_deeper_clause "sat (sometimes ([t < 1] && o1[t-1]:bv[1] = 0)) && (sometimes o2[t-3]:bv[1] = 0)" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_deep_always "sat (always o2[t-3]:bv[1] = 0) && (sometimes ([t < 1] && o1[t]:bv[1] = 0))" ": T" REQUIRES bv)
+
+# Every G statement joins one always part, which starts at its deepest
+# lookback: beside a rule reading o7[t-2], the recurrence of o3 is not asked
+# at step 1, so o3[1] = 61 is allowed; a conjunct outside G constrains it.
+set(_sat_acc "(G(o3[t]:bv[8] = o3[t-1]:bv[8] + o1[t]:bv[8]) && o3[0]:bv[8] = o1[0]:bv[8])")
+set(_sat_acc_t2 "G((o7[t-2]:bv[1] = {1}:bv[1]) -> o1[t]:bv[8] = {0}:bv[8])")
+set(_sat_acc_pin "o1[0]:bv[8] = {30}:bv[8] && o1[1]:bv[8] = {30}:bv[8] && o3[1]:bv[8] = {61}:bv[8]")
+add_repl_test(sat_cmd-accumulator_alone_is_constrained_at_step_1
+	"sat ${_sat_acc} && ${_sat_acc_pin}" "%1: F" FLAGS -c false NO_TRACE REQUIRES bv)
+add_repl_test(sat_cmd-accumulator_beside_a_t2_rule_starts_at_step_2
+	"sat ${_sat_acc} && ${_sat_acc_t2} && ${_sat_acc_pin}" "%1: T" FLAGS -c false NO_TRACE REQUIRES bv)
+add_repl_test(sat_cmd-accumulator_warm_up_step_stated_outside_g
+	"sat ${_sat_acc} && ${_sat_acc_t2} && o3[1]:bv[8] = o3[0]:bv[8] + o1[1]:bv[8] && ${_sat_acc_pin}"
+	"%1: F" FLAGS -c false NO_TRACE REQUIRES bv)
+
+# X and Y are no operators: beside a stream they read as variables, and a
+# warning says so.
+add_repl_test(sat_cmd-x_beside_a_stream_warns
+	"sat G(X o1[t]:bv[8] = 1)" "X is not an operator: .*o1\\[t\\+1\\]" FLAGS -c false NO_TRACE REQUIRES bv)
+add_repl_test(sat_cmd-y_beside_a_stream_warns
+	"sat G(Y o1[t]:bv[8] = 1)" "Y is not an operator: .*o1\\[t-1\\]" FLAGS -c false NO_TRACE REQUIRES bv)
+add_repl_test(sat_cmd-x_without_streams_does_not_warn
+	"sat X = 0" "%1: T" FLAGS -c false NO_TRACE FAIL_REGEX "not an operator")
+
+# A fex over bitvector arithmetic on a stream at t leaves the fixpoint
+# implication undecided: the search stops at once and the answer is UNKNOWN.
+add_repl_test(sat_cmd-fex_bv_arith_stream_at_t_unknown
+	"sat (fex x (x:bv[2] + o1[t]:bv[2])) = 0"
+	"the search stopped once a fixpoint implication went undecided"
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES bv)
+add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t_unknown
+	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
+	"the search stopped once a fixpoint implication went undecided"
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES bv)

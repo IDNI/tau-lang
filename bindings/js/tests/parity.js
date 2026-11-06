@@ -135,25 +135,25 @@ const BOOL_CASES = [
 	['(G (o1[t] = 0)) ^^ (G (o1[t] = 1))', true, false, null],
 ];
 
+// A null expectation leaves the verdict open, not the answer: two sides
+// that both fail agree without deciding anything.
+function checkVerdict(predicate, formula, wasmVal, nativeVal, expected) {
+	const label = `${predicate}(${JSON.stringify(formula)})`;
+	diverges(label, wasmVal, nativeVal);
+	if (expected !== null) check(wasmVal === expected,
+		`${label} === ${expected} (expected)`);
+	else check(wasmVal !== null || nativeVal !== null,
+		`${label} answered on one side at least`);
+}
+
 function runBoolCases(tau) {
 	for (const [formula, expSat, expUnsat, expValid] of BOOL_CASES) {
-		const wasmSat = tau.sat(formula);
-		const nativeSat = native.nativeBool('sat', formula);
-		diverges(`sat(${JSON.stringify(formula)})`, wasmSat, nativeSat);
-		if (expSat !== null) check(wasmSat === expSat,
-			`sat(${JSON.stringify(formula)}) === ${expSat} (expected)`);
-
-		const wasmUnsat = tau.unsat(formula);
-		const nativeUnsat = native.nativeBool('unsat', formula);
-		diverges(`unsat(${JSON.stringify(formula)})`, wasmUnsat, nativeUnsat);
-		if (expUnsat !== null) check(wasmUnsat === expUnsat,
-			`unsat(${JSON.stringify(formula)}) === ${expUnsat} (expected)`);
-
-		const wasmValid = tau.valid(formula);
-		const nativeValid = native.nativeBool('valid', formula);
-		diverges(`valid(${JSON.stringify(formula)})`, wasmValid, nativeValid);
-		if (expValid !== null) check(wasmValid === expValid,
-			`valid(${JSON.stringify(formula)}) === ${expValid} (expected)`);
+		checkVerdict('sat', formula, tau.sat(formula),
+			native.nativeBool('sat', formula), expSat);
+		checkVerdict('unsat', formula, tau.unsat(formula),
+			native.nativeBool('unsat', formula), expUnsat);
+		checkVerdict('valid', formula, tau.valid(formula),
+			native.nativeBool('valid', formula), expValid);
 	}
 }
 
@@ -251,7 +251,6 @@ function runSettingsCases(tau) {
 	tau.set_charvar(true);
 	tau.set_preprocessing(true);
 	tau.set_highlighting(false);
-	tau.set_json(false);
 	tau.set_severity('error');
 	check(tau.sat('x = 0') === true,
 		'sat still correct after touching every setting');
@@ -265,11 +264,11 @@ function runMalformedCases(tau) {
 	check(tau.to_str(badSyntax) === null, 'to_str rejects bad syntax');
 	check(tau.normalize_formula(badSyntax) === null,
 		'normalize_formula rejects bad syntax');
-	check(tau.sat(badSyntax) === false, 'sat rejects bad syntax');
-	// Unparseable input yields no result, so unsat returns false, not
-	// true (api.tmpl.string.h's unsat(const std::string&)).
-	check(tau.unsat(badSyntax) === false, 'unsat rejects bad syntax');
-	check(tau.valid(badSyntax) === false, 'valid rejects bad syntax');
+	// Unparseable input yields no verdict: null, as the native REPL gives
+	// no T or F (nativeBool below).
+	check(tau.sat(badSyntax) === null, 'sat rejects bad syntax');
+	check(tau.unsat(badSyntax) === null, 'unsat rejects bad syntax');
+	check(tau.valid(badSyntax) === null, 'valid rejects bad syntax');
 	check(tau.solve(badSyntax, 'general') === null,
 		'solve rejects bad syntax');
 	const nativeRejected = native.nativeBool('sat', badSyntax);
@@ -278,7 +277,7 @@ function runMalformedCases(tau) {
 
 	// Not cross-checked against native -- see file header.
 	check(tau.get_spec('') === null, 'get_spec rejects empty input');
-	check(tau.sat('') === false, 'sat rejects empty input');
+	check(tau.sat('') === null, 'sat rejects empty input');
 }
 
 // -- interpreter ------------------------------------------------------------
@@ -296,9 +295,31 @@ function runInterpreterCases(tau) {
 		for (const name of inputVars) inputs[name] = `${v}.`;
 		const out = tau.interpreter_step(handle, inputs);
 		check(out !== null, `interpreter_step produced output for input ${v}`);
-		wasmOutputs.push(out.o);
+		wasmOutputs.push(out.outputs.o);
 	}
 	tau.interpreter_free(handle);
+
+	// A freed handle answers null and says why.
+	check(tau.interpreter_step(handle, {}) === null
+		&& tau.get_last_error() !== '',
+		'interpreter_step on a freed handle sets the last error');
+	check(tau.interpreter_input_vars(handle) === null
+		&& tau.get_last_error() !== '',
+		'interpreter_input_vars on a freed handle sets the last error');
+
+	// A stream named state stays apart from the step count.
+	const named = tau.interpreter_create(
+		'state : tau := out console. state[t] = i[t].');
+	check(named > 0, 'interpreter_create with an output named state');
+	const namedOut = tau.interpreter_step(named, { i: 'T.' });
+	check(namedOut !== null && namedOut.outputs.state === 'T'
+		&& namedOut.state === 1, 'an output named state keeps its value');
+
+	// reset releases every machine: a handle answers null and says why.
+	check(tau.reset() > 0, 'reset frees nodes');
+	check(tau.interpreter_step(named, { i: 'T.' }) === null
+		&& tau.get_last_error() !== '',
+		'interpreter_step after reset sets the last error');
 
 	const nativeOutputs = native.nativeInterpreterRun(spec, inputValues, SCRATCH_DIR);
 	check(JSON.stringify(wasmOutputs) === JSON.stringify(nativeOutputs),

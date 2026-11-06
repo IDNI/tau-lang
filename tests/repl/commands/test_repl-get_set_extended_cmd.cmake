@@ -9,7 +9,6 @@ add_repl_test(get_cmd-severity      "get severity"      "severity:")
 add_repl_test(get_cmd-charvar       "get charvar"       "charvar:")
 add_repl_test(get_cmd-highlighting  "get highlighting"  "highlighting:")
 add_repl_test(get_cmd-indenting     "get indenting"     "indenting:")
-add_repl_test(get_cmd-benchmarks    "get benchmarks"    "benchmarks:")
 
 # set severity
 add_repl_test(set_cmd-severity_info  "set severity info"  "severity: *info")
@@ -51,6 +50,10 @@ add_repl_test(get_cmd-ltl_qe_max_vars      "get ltl-qe-max-vars"      "ltl-qe-ma
 add_repl_test(set_cmd-ltl_qe_max_vars      "set ltl-qe-max-vars 3"    "ltl-qe-max-vars: *3")
 add_repl_test(get_cmd-ltl_hoa_max_states   "get ltl-hoa-max-states"   "ltl-hoa-max-states: *4194304")
 add_repl_test(set_cmd-ltl_hoa_max_states   "set ltl-hoa-max-states 0" "ltl-hoa-max-states: *0")
+add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states
+	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *64")
+add_repl_test(set_cmd-ltl_ctl_star_tableau_max_states
+	"set ltl-ctl-star-tableau-max-states 0" "ltl-ctl-star-tableau-max-states: *0")
 add_repl_test(get_cmd-ltl_guard_max_cubes  "get ltl-guard-max-cubes"  "ltl-guard-max-cubes: *512")
 add_repl_test(set_cmd-ltl_guard_max_cubes  "set ltl-guard-max-cubes 9" "ltl-guard-max-cubes: *9")
 add_repl_test(help_set_lists_ltl_options "help set" "ltl-timeout")
@@ -65,6 +68,11 @@ add_repl_test(toggle_cmd-pwr_semantic       "toggle pwr-semantic. get pwr-semant
 add_repl_test(help_set_lists_pwr_semantic   "help set" "pwr-semantic")
 # The two synthesis caps promoted from header constants.
 add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *64")
+add_repl_test(get_cmd-ltl_data_fixpoint_rounds "get ltl-data-fixpoint-rounds" "ltl-data-fixpoint-rounds: *64")
+add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps" "ltl-self-check-steps: *64")
+add_repl_test(set_cmd-ltl_self_check_steps_off "set ltl-self-check-steps 0" "ltl-self-check-steps: *0")
+add_repl_test(set_cmd-ltl_data_fixpoint_rounds_zero
+	"set ltl-data-fixpoint-rounds 0" "ltl-data-fixpoint-rounds: *4096")
 add_repl_test(set_cmd-ltl_refinement_rounds  "set ltl-refinement-rounds 3"  "ltl-refinement-rounds: *3")
 add_repl_test(set_cmd-ltl_refinement_rounds_unlimited "set ltl-refinement-rounds 0" "ltl-refinement-rounds: *0")
 add_repl_test(get_cmd-ltl_window_max_paths    "get ltl-window-max-paths"      "ltl-window-max-paths: *4096")
@@ -85,6 +93,10 @@ add_repl_test(set_cmd-ltl_data_game_max_combinations_unlimited "set ltl-data-gam
 add_repl_test(get_cmd-ltl_max_observations "get ltl-max-observations" "ltl-max-observations: *8")
 add_repl_test(set_cmd-ltl_max_observations "set ltl-max-observations 3" "ltl-max-observations: *3")
 add_repl_test(set_cmd-ltl_max_observations_clamps "set ltl-max-observations 99" "ltl-max-observations: *30")
+add_repl_test(set_cmd-ltl_max_observations_zero_is_the_cap "set ltl-max-observations 0" "ltl-max-observations: *30")
+add_repl_test(set_cmd-ltl_timeout_clamps "set ltl-timeout 999999" "ltl-timeout: *86400")
+add_repl_test(set_cmd-ltl_export_strategy_bad_word "set ltl-export-strategy bogus"
+	"does not take the value \\(name=ltl-export-strategy value=bogus\\)" NO_FAIL_REGEX)
 add_repl_test(get_cmd-ltl_mealy_max_states "get ltl-mealy-max-states" "ltl-mealy-max-states: *4096")
 add_repl_test(set_cmd-ltl_mealy_max_states "set ltl-mealy-max-states 0" "ltl-mealy-max-states: *0")
 add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-max-edges: *65536")
@@ -96,13 +108,15 @@ add_repl_test(set_cmd-compile_build_timeout "set compile-build-timeout 12" "comp
 add_repl_test(set_cmd-compile_build_timeout_off "set compile-build-timeout 0" "compile-build-timeout: *0")
 add_repl_test(get_cmd-bf_dependence_max_nodes "get bf-dependence-max-nodes" "bf-dependence-max-nodes: *65536")
 add_repl_test(set_cmd-bf_dependence_max_nodes "set bf-dependence-max-nodes 0" "bf-dependence-max-nodes: *0")
+add_repl_test(get_cmd-log_max_nodes "get log-max-nodes" "log-max-nodes: *10000")
+add_repl_test(set_cmd-log_max_nodes "set log-max-nodes 0" "log-max-nodes: *0")
 add_repl_test(get_cmd-bv_blasting_max_nodes "get bv-blasting-max-nodes" "bv-blasting-max-nodes: *500000")
 add_repl_test(set_cmd-bv_blasting_max_nodes "set bv-blasting-max-nodes 12" "bv-blasting-max-nodes: *12")
 add_repl_test(get_cmd-bv_bitblast_max_width "get bv-bitblast-max-width" "bv-bitblast-max-width: *16")
 add_repl_test(set_cmd-bv_bitblast_max_width "set bv-bitblast-max-width 8" "bv-bitblast-max-width: *8")
 foreach(opt ltl-data-game-max-combinations ltl-max-observations
 		ltl-mealy-max-states ltl-mealy-max-edges compile-max-table-edges
-		compile-build-timeout bf-dependence-max-nodes)
+		compile-build-timeout bf-dependence-max-nodes log-max-nodes)
 	add_repl_test(help_set_lists_${opt} "help set" "${opt}")
 endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")
@@ -111,6 +125,10 @@ add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budge
 add_repl_test(set_cmd-qlt_cells_budget "set qlt-cells-budget 9" "qlt-cells-budget: *9")
 add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *2")
 add_repl_test(set_cmd-qlt_cells_max_params "set qlt-cells-max-params 3" "qlt-cells-max-params: *3")
+add_repl_test(get_cmd-hsb_max_dimension "get hsb-max-dimension"   "hsb-max-dimension: *4096")
+add_repl_test(set_cmd-hsb_max_dimension "set hsb-max-dimension 9" "hsb-max-dimension: *9")
+add_repl_test(get_cmd-hsb_max_dnf_clauses "get hsb-max-dnf-clauses"   "hsb-max-dnf-clauses: *1048576")
+add_repl_test(set_cmd-hsb_max_dnf_clauses "set hsb-max-dnf-clauses 9" "hsb-max-dnf-clauses: *9")
 
 # GitHub #121: the solver's lgrs-route variable cap is a count option.
 add_repl_test(get_cmd-lgrs_max_vars           "get lgrs-max-vars"        "lgrs-max-vars: *8")

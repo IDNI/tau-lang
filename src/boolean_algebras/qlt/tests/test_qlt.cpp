@@ -365,6 +365,27 @@ TEST_CASE("parse: a decimal at the ends of long long") {
 	CHECK(r == qlt_rational(max / 2 + 1, 5));
 }
 
+// qint reads its endpoints with the same exact reader.
+TEST_CASE("parse: an exponent and a decimal side of a fraction") {
+	qlt_rational r;
+	CHECK(qlt_rational::parse("2e-3", r));
+	CHECK(r == qlt_rational(1, 500));
+	CHECK(qlt_rational::parse("+1.25E+2", r));
+	CHECK(r == qlt_rational(125, 1));
+	CHECK(qlt_rational::parse("0.5/3", r));
+	CHECK(r == qlt_rational(1, 6));
+	CHECK(qlt_rational::parse("1 / 2", r));
+	CHECK(r == qlt_rational(1, 2));
+}
+
+TEST_CASE("parse: a fraction needs a positive denominator") {
+	qlt_rational r;
+	CHECK(!qlt_rational::parse("3/-4", r));
+	CHECK(!qlt_rational::parse("3/0", r));
+	CHECK(qlt_rational::parse("-3/4", r));
+	CHECK(r == qlt_rational(-3, 4));
+}
+
 } // TEST_SUITE qlt_rational
 
 // ─── piece helpers ────────────────────────────────────────────────────────────
@@ -575,6 +596,19 @@ TEST_CASE("operator< provides strict total order") {
 	bool b_lt_a = (b < a);
 	CHECK((a_lt_b || b_lt_a)); // at least one of the two must hold
 	CHECK(!(a < a));
+}
+
+TEST_CASE("operator< orders by piece count, then endpoint values and bounds") {
+	const qlt two = oo(0, 1) | oo(2, 3);
+	REQUIRE(two.pieces.size() == 2);
+	CHECK(oo(0, 1) < two);
+	CHECK(!(two < oo(0, 1)));
+	CHECK(oo(0, 5) < oo(1, 5));
+	CHECK(!(oo(1, 5) < oo(0, 5)));
+	CHECK(oo(0, 5) < co(0, 5));
+	CHECK(!(co(0, 5) < oo(0, 5)));
+	CHECK(oo(0, 5) < oc(0, 5));
+	CHECK(!(oc(0, 5) < oo(0, 5)));
 }
 
 TEST_CASE("operator<=> yields equal for identical qlt") {
@@ -923,6 +957,21 @@ TEST_CASE("union absorbs sub-interval: (0,2) | (0,1) = (0,2)") {
 
 TEST_SUITE("qlt — BA operations with symbolic endpoints") {
 
+// [c, d] & [c, e]: the upper ends do not compare, so one operand is kept
+// whole, the same whichever comes first, and the result is inexact.
+TEST_CASE("pieces sharing a symbolic lower end meet in the canonically smaller") {
+	const auto c = qlt_rational::make_sym("c");
+	const qlt a = make_interval(c, qlt_bound::CLOSED,
+		qlt_rational::make_sym("d"), qlt_bound::CLOSED);
+	const qlt b = make_interval(c, qlt_bound::CLOSED,
+		qlt_rational::make_sym("e"), qlt_bound::CLOSED);
+	const qlt m = a & b;
+	CHECK(m == (b & a));
+	CHECK(m.inexact);
+	REQUIRE(m.pieces.size() == 1);
+	CHECK(m.pieces[0].hi.val == qlt_rational::make_sym("d"));
+}
+
 TEST_CASE("complement of {c} is (-inf,c) | (c,+inf)") {
 	auto a = sym_singleton("c");
 	auto n = ~a;
@@ -1003,7 +1052,7 @@ TEST_CASE("complement of an inexact value is top") {
 	auto a = sym_singleton("c");
 	auto approx = a & cc(0, 1);
 	CHECK((~approx) == qlt::top());
-	CHECK(!(~approx).inexact);
+	CHECK((~approx).inexact);
 }
 
 TEST_CASE("{c} & ~({c} & [0,1]) stays non-empty") {
@@ -1200,7 +1249,9 @@ TEST_CASE("disjoint union is not one") {
 }
 
 TEST_CASE("(-inf,+inf) is one") {
-	CHECK(is_qlt_one(qlt::top()));
+	CHECK(is_qlt_one(make_interval(
+		qlt_rational::make_neg_inf(), qlt_bound::OPEN,
+		qlt_rational::make_pos_inf(), qlt_bound::OPEN)));
 }
 
 TEST_CASE("normalize_qlt is identity") {
@@ -1468,5 +1519,70 @@ TEST_SUITE("qlt endpoint helpers") {
 	TEST_CASE("simplify_qlt_symbol/term are identities") {
 		CHECK(simplify_qlt_symbol(nullptr) == nullptr);
 		CHECK(simplify_qlt_term(nullptr) == nullptr);
+	}
+}
+
+// ─── qlt_point_of ─────────────────────────────────────────────────────────────
+
+TEST_SUITE("qlt_point_of") {
+	TEST_CASE("a closed finite point is read as its rational") {
+		auto x = qlt_point_of(cc(3, 3));
+		REQUIRE(x.has_value());
+		CHECK(*x == qlt_rational(3, 1));
+	}
+	TEST_CASE("an interval, a union, the empty set and a named point are no point") {
+		CHECK_FALSE(qlt_point_of(cc(0, 1)).has_value());
+		CHECK_FALSE(qlt_point_of(cc(0, 0) | cc(2, 2)).has_value());
+		CHECK_FALSE(qlt_point_of(qlt::bottom()).has_value());
+		CHECK_FALSE(qlt_point_of(qlt::top()).has_value());
+		CHECK_FALSE(qlt_point_of(sym_singleton("c")).has_value());
+	}
+	TEST_CASE("an open bound is no point") {
+		auto half = make_interval(qlt_rational(3, 1), qlt_bound::OPEN,
+			qlt_rational(3, 1), qlt_bound::CLOSED);
+		CHECK_FALSE(qlt_point_of(half).has_value());
+		auto other = make_interval(qlt_rational(3, 1), qlt_bound::CLOSED,
+			qlt_rational(3, 1), qlt_bound::OPEN);
+		CHECK_FALSE(qlt_point_of(other).has_value());
+	}
+	// ~({a} | {0}) cannot order its pieces, so it is an inexact top; its
+	// meet with {3} is held as the point 3 but is empty when a is 3.
+	TEST_CASE("an inexact single point is no point") {
+		auto approx = (~(sym_singleton("a") | cc(0, 0))) & cc(3, 3);
+		REQUIRE(approx.inexact);
+		REQUIRE(approx == cc(3, 3));
+		CHECK_FALSE(qlt_point_of(approx).has_value());
+	}
+}
+
+// ─── qlt_order_holds ──────────────────────────────────────────────────────────
+
+TEST_SUITE("qlt_order_holds") {
+	static qlt named_lo(const std::string& name, long long hi) { // (name, hi)
+		return make_interval(qlt_rational::make_sym(name), qlt_bound::OPEN,
+			qlt_rational(hi, 1), qlt_bound::OPEN);
+	}
+	TEST_CASE("ordered finite sides decide") {
+		qlt_order_side a{ 0, cc(0, 1) }, b{ 0, cc(2, 2) };
+		CHECK(qlt_order_holds(a, b, true) == std::optional<bool>(true));
+		CHECK(qlt_order_holds(b, a, true) == std::optional<bool>(false));
+	}
+	// The canonical order puts the named pieces after [0,10], so the last
+	// piece ends at 3 while the set reaches 10: reading the outermost pieces
+	// decides `< {5}` true.
+	TEST_CASE("a side whose pieces have no known order is undetermined") {
+		qlt q = cc(0, 10) | named_lo("a", 1) | named_lo("b", 2)
+			| named_lo("c", 3);
+		REQUIRE(qlt_pieces_unordered(q));
+		qlt_order_side a{ 0, q }, b{ 0, cc(5, 5) };
+		CHECK_FALSE(qlt_order_holds(a, b, true).has_value());
+		CHECK_FALSE(qlt_order_holds(a, b, false).has_value());
+		CHECK_FALSE(qlt_order_holds(b, a, true).has_value());
+	}
+	TEST_CASE("an inexact side is undetermined") {
+		auto approx = (~(sym_singleton("a") | cc(0, 0))) & cc(3, 3);
+		qlt_order_side a{ 0, approx }, b{ 0, cc(2, 2) };
+		CHECK_FALSE(qlt_order_holds(a, b, true).has_value());
+		CHECK_FALSE(qlt_order_holds(b, a, true).has_value());
 	}
 }

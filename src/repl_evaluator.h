@@ -165,8 +165,22 @@ struct repl_evaluator {
 	 * more lines are needed.
 	 */
 	idni::diagnostics::result<int> eval(const std::string& src);
+	/**
+	 * @brief Evaluate @p src as the whole input, as `tau -e` does.
+	 *
+	 * No line follows, so an input that ends too early is reported as a
+	 * syntax error, as any other one, instead of waiting for more lines.
+	 * @param src One or more `.`-separated commands.
+	 * @return The REPL code of eval(), never 2.
+	 */
+	idni::diagnostics::result<int> eval_whole(const std::string& src);
 	/** @brief Rebuild the prompt string and push it to the active REPL frontend. */
 	void reprompt();
+
+	/// @brief The exit code of the session once it ended: 1 after a line
+	/// failed under `--error-quits`, 0 after a clean end.
+	int exit_code() const { return error && opt.error_quits ? 1 : 0; }
+
 #ifdef TAU_PARSER_HAS_FTXUI
 	/**
 	 * @brief Single-key hook for the FTXUI REPL: drives the interactive
@@ -188,9 +202,9 @@ private:
 	struct run_session {
 		interpreter<node> interp;
 		report rep;
-		/// @brief Step count at which `run N steps` pauses; 0 means
+		/// @brief Step count at which `run N steps` pauses; empty means
 		/// unbounded.
-		size_t steps_to_run = 0;
+		std::optional<size_t> steps_to_run;
 		/// Steps that produced output so far in this session.
 		size_t steps_done   = 0;
 		/// Take ownership of the interpreter @p i.
@@ -266,12 +280,9 @@ private:
 	/// @brief List the stored recurrence relations, streams and the io
 	/// context.
 	void def_list_cmd();
-	/// @brief Store the input stream definition of @p n; a name with the
-	/// reserved witness prefix `w_` is rejected.
-	void def_input_cmd(const tt& n);
-	/// @brief Store the output stream definition of @p n; a name with the
-	/// reserved witness prefix `w_` is rejected.
-	void def_output_cmd(const tt& n);
+	/// @brief Store the input or output stream definition of @p n; a name
+	/// with a reserved internal prefix is rejected.
+	void def_stream_cmd(const tt& n);
 	/// @brief Store the ADT type definition of @p n, replacing an earlier
 	/// one of the same name.
 	void def_type_cmd(const tt& n);
@@ -292,21 +303,23 @@ private:
 	// the argument was rejected).
 	/// @brief Normalize the formula or term in @p n.
 	tref normalize_cmd(const tt& n);
-	/// @brief Check satisfiability of the formula in @p n.
+	/// @brief Decide the specification in @p n with @p decide, one of
+	/// sat, unsat, valid, realizable and unrealizable of the api.
 	/// @return T or F.
-	tref sat_cmd(const tt& n);
-	/// @brief Check unsatisfiability of the formula in @p n.
-	/// @return T or F.
-	tref unsat_cmd(const tt& n);
-	/// @brief Check validity of the formula in @p n.
-	/// @return T or F.
-	tref valid_cmd(const tt& n);
-	/// @brief Check realizability of the formula in @p n.
-	/// @return T or F.
-	tref realizable_cmd(const tt& n);
-	/// @brief Check unrealizability of the formula in @p n.
-	/// @return T or F.
-	tref unrealizable_cmd(const tt& n);
+	template <typename F>
+	tref verdict_cmd(const tt& n, F&& decide);
+	/// @brief The unrealizable core of the specification in @p n, for
+	/// `unrealizable_core` and `explain`.
+	/// @return The core; nullopt once the command is answered: the spec was
+	/// rejected, an error was printed, or the core is empty and
+	/// `realizable` was printed.
+	std::optional<trefs> unrealizable_core(const tt& n);
+	/// @brief Print a subset-minimal set of the top-level conjuncts of the
+	/// specification in @p n that is already unrealizable.
+	void unrealizable_core_cmd(const tt& n);
+	/// @brief Explain why the specification in @p n is unrealizable: its
+	/// core, then the environment's counter-strategy for the core.
+	void explain_cmd(const tt& n);
 	/// @brief Eliminate the non-temporal quantifiers of the formula in @p n.
 	tref qelim_cmd(const tt& n);
 	/// @brief Execute `run [N steps] [<spec>]` from @p n: start a session
@@ -335,24 +348,20 @@ private:
 	/// @brief Compute and print the LGRS solution of the equation in @p n,
 	/// or "no solution".
 	void lgrs_cmd(const tt& n);
+	/// @brief The argument of the `solve` or `lgrs` command @p n: its last
+	/// child, after the options.
+	/// @return The argument as applied, or nullptr after an error.
+	tref solver_cmd_arg(const tt& n) const;
+	/// @brief Print the solution @p res of @p value, "no solution" when it
+	/// is unsat, or the error.
+	void print_solver_result(result<subtree_map<node, tref>>& res,
+		tref value);
 	// normal forms
-	/// @brief Convert the term in @p n to ANF; no REPL command reaches it
-	/// while the grammar's `anf` command is commented out.
-	tref anf_cmd(const tt& n);
-	/// @brief Convert the formula in @p n to CNF.
-	tref cnf_cmd(const tt& n);
-	/// @brief Convert the formula in @p n to DNF.
-	tref dnf_cmd(const tt& n);
-	/// @brief Convert the formula in @p n to NNF.
-	tref nnf_cmd(const tt& n);
-	/// @brief Convert the formula in @p n to PNF; no REPL command reaches
-	/// it while the grammar's `pnf` command is commented out.
-	tref pnf_cmd(const tt& n);
-	/// @brief Convert the formula in @p n to MNF.
-	tref mnf_cmd(const tt& n);
-	/// @brief Convert the formula in @p n to ONF with respect to the
-	/// variable @p n names.
-	tref onf_cmd(const tt& n);
+	/// @brief Convert the formula, term or history entry @p arg with the
+	/// normal form @p convert of the api.
+	/// @return The converted expression, or nullptr after an error.
+	template <typename F>
+	tref nf_cmd(tref arg, F&& convert);
 
 	/// @brief Evaluate the single command @p n and store its result in the
 	/// history. A command other than a control command (quit, clear, help,
@@ -364,9 +373,14 @@ private:
 	/// @brief Print an "invalid argument" error and return `nullptr`.
 	tref invalid_argument() const;
 
-	/// @brief Print one command-level error to the REPL's error stream.
+	/// @brief Print one command-level error to the REPL's error stream
+	/// and mark the line failed.
 	void print_error(code c, std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
+	/// @brief Print the report of the failed @p res to the REPL's error
+	/// stream and mark the line failed.
+	template <typename T>
+	void fail(const result<T>& res) const;
 	/// @brief Print one command-level warning to the REPL's error stream.
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
@@ -389,10 +403,11 @@ private:
 	/// The names that bind_repl_options() bound.
 	std::vector<std::string_view> bound_options;
 
-	/// @brief CTL* fragment gate: print an error when @p fm holds a CTL*
-	/// operator and the session is not in the ctl_star fragment.
+	/// @brief Specification gate: print an error when @p fm holds a CTL*
+	/// operator and the session is not in the ctl_star fragment, or reads
+	/// a stream at a fixed position before step 0.
 	/// @return True when @p fm is rejected; false for a null @p fm.
-	bool reject_ctl_star_if_disabled(tref fm);
+	bool reject_unsupported_spec(tref fm) const;
 
 	/// @brief Execute `fragment ltl|ctl_star` from @p n.
 	void fragment_cmd(const tt& n);
@@ -419,6 +434,18 @@ private:
 	std::optional<size_t> get_history_index(const tt& n, const size_t size,
 						bool silent = false) const;
 
+	/// @brief Whether the stored io def @p d declares a tuple-typed (ADT)
+	/// stream, which was flattened and registered per member when it was
+	/// declared (adt_flatten_rewrite_io_def), so a spec skips its tree.
+	bool is_adt_io_def(tref d) const;
+
+	/// @brief Add @p main and the session's stored ADT types, recurrence
+	/// relations and streams to @p spec. A tuple-typed stream is left out:
+	/// its members were registered when it was declared.
+	/// @param gate Refuse a relation or stream that reject_unsupported_spec
+	/// refuses.
+	/// @return False when @p gate refused one, with the error printed.
+	bool add_session_defs(tau_spec<node>& spec, tref main, bool gate) const;
 	/// @brief @p arg with the session's stored ADT types, recurrence
 	/// relations and streams added and the relations applied; unless
 	/// @p as_written, the relations are also added to the global
@@ -495,9 +522,10 @@ private:
 	/// The FTXUI frontend, set by it; null otherwise.
 	repl_ftxui<repl_evaluator<BAs...>>* r_ftx = nullptr;
 #endif
-	/// The current line failed; colors the prompt and, with error_quits,
+	/// The current line failed: every error the evaluator prints sets it,
+	/// the const lookups' too. It colors the prompt and, with error_quits,
 	/// ends the REPL.
-	bool error = false;
+	mutable bool error = false;
 	/// Terminal colors, on when `opt.colors` is.
 	term::colors TC{};
 
@@ -507,6 +535,8 @@ private:
 	std::optional<pending_request> pending;
 	// the first input may start with a UTF-8 byte order mark
 	bool input_started_ = false;
+	// Set by eval_whole: no line follows, so an unexpected end is an error.
+	bool whole_input_ = false;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;

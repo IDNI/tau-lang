@@ -54,22 +54,13 @@ TEST_SUITE("hooks: wff_imply") {
 
 TEST_SUITE("hooks: wff_rimply") {
 
-	// $X <- $Y is built as $Y -> $X (see get_hook<node>::wff_rimply's
-	// general-case fallthrough), so a non-degenerate reverse implication
+	// $X <- $Y is built as $Y -> $X, so a non-degenerate reverse implication
 	// must be tref-identical to the equivalent forward implication with
 	// swapped operands.
 	TEST_CASE("$X <- $Y ::= $Y -> $X") {
 		CHECK(fm("(x = 0) <- (y = 0)") == fm("(y = 0) -> (x = 0)"));
 	}
-	// NOTE: get_hook<node>::wff_rimply's own RULE(...) comments in
-	// hooks.tmpl.h have their left/right operands swapped relative to
-	// what the code actually checks (e.g. the comment for the
-	// `arg1(ch).is(tau::wff_f)` branch reads "F <- $X ::= T." but arg1 is
-	// the *left* operand of `<-`, so that branch actually fires for
-	// "F <- $X" and returns "! $X", not T). The cases below name the
-	// pattern after the code's real behavior, verified by construction:
-	// `$X <- $Y` builds `$Y -> $X` (see the "::= $Y -> $X" case above),
-	// and imply's own T/F rules are separately covered above.
+	// `<-` shares the rules of `->` with its operands swapped.
 	TEST_CASE("F <- $X ::= ! $X") {
 		CHECK(fm("F <- (x = 0)") == fm("!(x = 0)"));
 	}
@@ -81,6 +72,9 @@ TEST_SUITE("hooks: wff_rimply") {
 	}
 	TEST_CASE("$X <- F ::= T") {
 		CHECK(fm("(x = 0) <- F") == fm("T"));
+	}
+	TEST_CASE("$X <- $X ::= T") {
+		CHECK(fm("(x = 0) <- (x = 0)") == fm("T"));
 	}
 }
 
@@ -147,5 +141,76 @@ TEST_SUITE("hooks: wff_lt / wff_lteq (non-bv expansion)") {
 	}
 	TEST_CASE("$X <= $X ::= T") {
 		CHECK(fm("x <= x") == fm("T"));
+	}
+}
+
+// A constant pair of two distinct concrete types is a type clash: every
+// constant rule of `=` and `!=` keeps the atom for type inference to report,
+// instead of deciding it.
+TEST_SUITE("hooks: wff_eq / wff_neq constant pairs") {
+
+	using tau = tree<node_t>;
+
+	TEST_CASE("constants of one type are decided") {
+		const size_t s = sbf_type_id<node_t>();
+		tref one = tau::build_bf_t_type(s), zero = tau::build_bf_f_type(s);
+		CHECK(tau::build_bf_eq(one, zero) == tau::_F());
+		CHECK(tau::build_bf_eq(zero, one) == tau::_F());
+		CHECK(tau::build_bf_eq(zero, zero) == tau::_T());
+		CHECK(tau::build_bf_neq(one, zero) == tau::_T());
+	}
+	TEST_CASE("constants of two types keep the atom") {
+		const size_t s = sbf_type_id<node_t>(), t = tau_type_id<node_t>();
+		tref one = tau::build_bf_t_type(s), zero = tau::build_bf_f_type(t);
+		for (tref atom : { tau::build_bf_eq(one, zero),
+			tau::build_bf_eq(zero, one), tau::build_bf_neq(one, zero),
+			tau::build_bf_neq(zero, one) })
+		{
+			CHECK(atom != tau::_F());
+			CHECK(atom != tau::_T());
+			const bool kept = tau::get(atom).child_is(tau::bf_eq)
+				|| tau::get(atom).child_is(tau::bf_neq);
+			CHECK(kept);
+		}
+	}
+}
+
+// With 0 the bottom and 1 the top of a Boolean algebra, an order comparison
+// with one constant operand is an equation; `a op b` and its mirror
+// `b op' a` give the same one. The rules give no `!=`, so `<` and `!<=` keep
+// the Boolean-lattice definition: `a < b` is `a & b' = 0 && a != b`.
+TEST_SUITE("hooks: order comparisons with a constant operand") {
+
+	TEST_CASE("< and its mirror >") {
+		CHECK(fm("0 < x") == fm("x != 0"));
+		CHECK(fm("x > 0") == fm("x != 0"));
+		CHECK(fm("x < 1") == fm("x != 1"));
+		CHECK(fm("1 > x") == fm("x != 1"));
+	}
+	TEST_CASE("!< and its mirror !>") {
+		CHECK(fm("0 !< x") == fm("x = 0"));
+		CHECK(fm("x !> 0") == fm("x = 0"));
+		CHECK(fm("x !< 1") == fm("x' = 0"));
+		CHECK(fm("1 !> x") == fm("x' = 0"));
+	}
+	TEST_CASE("<= and its mirror >=") {
+		CHECK(fm("x <= 0") == fm("x = 0"));
+		CHECK(fm("0 >= x") == fm("x = 0"));
+		CHECK(fm("1 <= x") == fm("x' = 0"));
+		CHECK(fm("x >= 1") == fm("x' = 0"));
+	}
+	TEST_CASE("!<= and its mirror !>=") {
+		CHECK(fm("x !<= 0") == fm("x != 0"));
+		CHECK(fm("0 !>= x") == fm("x != 0"));
+		CHECK(fm("1 !<= x") == fm("x' != 0"));
+		CHECK(fm("x !>= 1") == fm("x' != 0"));
+	}
+	TEST_CASE("the trivial sides are T or F") {
+		CHECK(fm("x < 0") == fm("F"));
+		CHECK(fm("0 > x") == fm("F"));
+		CHECK(fm("x <= 1") == fm("T"));
+		CHECK(fm("1 >= x") == fm("T"));
+		CHECK(fm("0 !<= x") == fm("F"));
+		CHECK(fm("x !>= 0") == fm("F"));
 	}
 }

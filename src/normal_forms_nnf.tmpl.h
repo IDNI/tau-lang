@@ -3,6 +3,9 @@
 // normal_forms_nnf.tmpl.h - Negation normal form, push_negation, to_dnf/to_cnf
 // Split from normal_forms.tmpl.h for readability.
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "normal_forms"
+
 namespace idni::tau_lang {
 
 
@@ -181,47 +184,40 @@ tref push_negation_in(tref fm) {
 	else return pre_order<node>(fm).template apply_unique<slot>(pn);
 }
 
+// The distribution step of to_dnf (an `&` of two DNFs at n) or to_cnf (cnf:
+// an `|` of two CNFs), followed by a reduce: n when distributing changes
+// nothing, nullptr with the reduce error merged into r. merge_always merges
+// the always statements of each clause before the reduce.
+template <NodeType node, bool cnf, bool merge_always = false>
+tref distribute_normal_form_layer(tref n, result<tref>& r) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	tref d = distribute_normal_forms<node, cnf>(t[0].first(), t[0].second());
+	// Compare structurally: `d` is a freshly built root with no right
+	// sibling while `n` generally has one, so a raw tref comparison reports
+	// "changed" even for a no-op distribution and pays a full reduce for
+	// nothing.
+	if (tau::get(d) == tau::get(n)) return n;
+	if constexpr (merge_always) d = merge_clause_always_statements<node>(d);
+	auto red = reduce<node, cnf>(d);
+	if (!red.has_value()) {
+		r.merge(std::move(red));
+		return nullptr;
+	}
+	return red.value();
+}
+
 /** @internal @copydoc to_dnf @endinternal */
 template <NodeType node, bool is_wff>
 result<tref> to_dnf(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
-	LOG_TRACE << "to_dnf: " << LOG_FM(fm);
+	LOG_TRACE << "to_dnf/fm: " << LOG_FM(fm);
 	auto layer_to_dnf = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if constexpr (is_wff) if (t.is(tau::wff)) {
-			if (t.child_is(tau::wff_and)) {
-				auto conj = conjunct_dnfs_to_dnf<node>(
-					t[0].first(), t[0].second());
-				// Perform simplification
-				if (tau::get(conj) != tau::get(n)) {
-					auto red = reduce<node>(conj);
-					if (!red.has_value()) {
-						r.merge(std::move(red));
-						return nullptr;
-					}
-					return red.value();
-				}
-				else return n;
-			}
-		}
-		if constexpr (!is_wff) if (t.is(tau::bf)) {
-			if (t.child_is(tau::bf_and)) {
-				auto conj = conjunct_dnfs_to_dnf<node>(
-					t[0].first(), t[0].second());
-				// Perform simplification. Structural comparison, as in the
-				// wff branch above (see to_cnf for the rationale).
-				if (tau::get(conj) != tau::get(n)) {
-					auto red = reduce<node>(conj);
-					if (!red.has_value()) {
-						r.merge(std::move(red));
-						return nullptr;
-					}
-					return red.value();
-				}
-				else return n;
-			}
-		}
+		if (is_wff ? t.is(tau::wff) && t.child_is(tau::wff_and)
+			: t.is(tau::bf) && t.child_is(tau::bf_and))
+				return distribute_normal_form_layer<node, false>(n, r);
 		return n;
 	};
 	// Push negation in and expand XOR in the same pre-order step: the
@@ -240,36 +236,43 @@ result<tref> to_dnf(tref fm) {
 	else out = pre_order<node>(fm)
 		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, all, layer_to_dnf);
-	LOG_TRACE << "to_dnf result: " << LOG_FM(out);
+	LOG_TRACE << "to_dnf/out: " << LOG_FM(out);
 	return r.with_value(out);
 }
 
 // The temporal layer of fm in DNF: like to_dnf, but the descent stops at
-// every temporal quantifier, whose body is left as it is. A failed reduce
-// travels in the returned result.
+// every temporal quantifier, whose body is left as it is. The always
+// statements of each clause are merged before every reduce (see
+// merge_clause_always_statements). A failed reduce travels in the returned
+// result.
 template <NodeType node>
 result<tref> temporal_layer_to_dnf(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto layer_to_dnf = [&](tref n) -> tref {
-		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_and)) {
-			auto conj = conjunct_dnfs_to_dnf<node>(
-				t[0].first(), t[0].second());
-			// Perform simplification
-			if (tau::get(conj) != tau::get(n)) {
-				auto red = reduce<node>(conj);
-				if (!red.has_value()) {
-					r.merge(std::move(red));
-					return nullptr;
-				}
-				return red.value();
-			}
-			else return n;
-		}
+		if (tau::get(n).child_is(tau::wff_and))
+			return distribute_normal_form_layer<node, false, true>(
+									n, r);
 		return n;
 	};
-	auto pn = [](tref n) {
+	// Pushing `!` over `&&` splits a conjunction of always statements, so
+	// its operand is first put in DNF with each clause merged: the negation
+	// then reads the clause's always part as a whole.
+	auto pn = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_neg) && tau::get(t[0].first())
+				.child_is(tau::wff_and))
+		{
+			tref c = t[0].first();
+			auto d = temporal_layer_to_dnf<node>(c);
+			if (!d.has_value()) {
+				r.merge(std::move(d));
+				return n;
+			}
+			if (tref m = merge_clause_always_statements<node>(
+				d.value()); m != c)
+					n = tau::build_wff_neg(m);
+		}
 		return push_negation_one_in<node>(n);
 	};
 	auto visit = [](tref n){
@@ -277,6 +280,7 @@ result<tref> temporal_layer_to_dnf(tref fm) {
 		return true;
 	};
 	tref out = pre_order<node>(fm).apply_unique_pure(pn, visit, layer_to_dnf);
+	if (r.has_error()) return r;
 	return r.with_value(out);
 }
 
@@ -285,42 +289,12 @@ template <NodeType node, bool is_wff>
 result<tref> to_cnf(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
+	LOG_TRACE << "to_cnf/fm: " << LOG_FM(fm);
 	auto layer_to_cnf = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if constexpr (is_wff) if (t.is(tau::wff)) {
-			if (t.child_is(tau::wff_or)) {
-				auto dis = disjunct_cnfs_to_cnf<node>(
-					t[0].first(), t[0].second());
-				// Perform simplification
-				if (tau::get(dis) != tau::get(n)) {
-					auto red = reduce<node, true>(dis);
-					if (!red.has_value()) {
-						r.merge(std::move(red));
-						return nullptr;
-					}
-					return red.value();
-				}
-				else return n;
-			}
-		}
-		if constexpr (!is_wff) if (t.is(tau::bf) && t.child_is(tau::bf_or)) {
-				auto dis = disjunct_cnfs_to_cnf<node>(
-						t[0].first(), t[0].second());
-				// Perform simplification. Compare structurally, as the wff
-				// branch above does: `dis` is a freshly built root with no
-				// right sibling while `n` generally has one, so a raw tref
-				// comparison reports "changed" even for a no-op
-				// distribution and pays a full reduce for nothing.
-				if (tau::get(dis) != tau::get(n)) {
-					auto red = reduce<node, true>(dis);
-					if (!red.has_value()) {
-						r.merge(std::move(red));
-						return nullptr;
-					}
-					return red.value();
-				}
-				else return n;
-			}
+		if (is_wff ? t.is(tau::wff) && t.child_is(tau::wff_or)
+			: t.is(tau::bf) && t.child_is(tau::bf_or))
+				return distribute_normal_form_layer<node, true>(n, r);
 		return n;
 	};
 	// See to_dnf: XOR is expanded while descending, here straight into its
@@ -337,6 +311,7 @@ result<tref> to_cnf(tref fm) {
 	else out = pre_order<node>(fm)
 		.template apply_unique_pure<MemorySlotPre::to_cnf_m>(
 					pn, all, layer_to_cnf);
+	LOG_TRACE << "to_cnf/out: " << LOG_FM(out);
 	return r.with_value(out);
 }
 
@@ -433,6 +408,48 @@ tref always_conjunction(tref fm1_aw, tref fm2_aw) {
 }
 
 /**
+ * @brief Merge the always statements of each clause of a temporal DNF.
+ *
+ * A clause keeps its other conjuncts; every conjunct with a temporal
+ * variable that is not a `sometimes` statement joins one always statement,
+ * as normalize_temporal_quantifiers merges them after reduce.
+ * @param fm A formula whose temporal layer is in DNF.
+ * @return @p fm with at most one such always statement per clause.
+ */
+template <NodeType node>
+tref merge_clause_always_statements(tref fm) {
+	using tau = tree<node>;
+	LOG_TRACE << "merge_clause_always_statements/fm: " << LOG_FM(fm);
+	tref res = tau::_F();
+	bool changed = false;
+	for (tref clause : get_dnf_wff_clauses<node>(fm)) {
+		tref always_part = tau::_T();
+		tref rest = tau::_T();
+		size_t merged = 0;
+		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
+			if (has_temp_var<node>(conj)
+				&& !is_child<node>(conj, tau::wff_sometimes))
+			{
+				always_part = always_conjunction<node>(
+					always_part, conj);
+				++merged;
+			} else rest = tau::build_wff_and(rest, conj);
+		}
+		if (merged > 1) {
+			clause = tau::build_wff_and(
+				tau::build_wff_always(always_part), rest);
+			changed = true;
+		}
+		res = tau::build_wff_or(res, clause);
+	}
+	if (!changed) res = fm;
+	else LOG_DEBUG << "Always statements of each clause merged before"
+		" reduce: " << LOG_FM(res);
+	LOG_TRACE << "merge_clause_always_statements/res: " << LOG_FM(res);
+	return res;
+}
+
+/**
  * @brief Squeeze the topmost equations of type @p type_id in @p n into one
  * term.
  *
@@ -448,7 +465,7 @@ template <NodeType node>
 tref squeeze_positives(tref n, size_t type_id) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	LOG_TRACE << "squeeze_positives: " << LOG_FM(n);
+	LOG_TRACE << "squeeze_positives/n: " << LOG_FM(n);
 	auto match = [&type_id](tref n) {
 		return is<node, tau::bf_eq>(n) &&
 			find_ba_type<node>(n) == type_id;
@@ -472,14 +489,15 @@ tref squeeze_positives(tref n, size_t type_id) {
 		// The reshape above can in principle change the vector's size, so
 		// re-check before indexing it.
 		if (eqs.empty()) {
-			LOG_TRACE << "(I) squeeze_positives result: none (reshaped away)";
+			LOG_DEBUG << "No equation left to squeeze after normalizing them";
 			return nullptr;
 		}
 		tref res = tau::build_bf_or(eqs, find_ba_type<node>(eqs[0]));
-		LOG_TRACE << "squeeze_positives result: " << LOG_FM(res);
+		LOG_TRACE << "squeeze_positives/res: " << LOG_FM(res);
 		return res;
 	}
-	LOG_TRACE << "(I) squeeze_positives result: none";
+	LOG_DEBUG << "No positive equation of type " << LOG_BA_TYPE(type_id)
+		<< " to squeeze";
 	return nullptr;
 }
 

@@ -57,7 +57,8 @@ struct severity_codec {
 /// The options of the tau executable that no library field holds. The first
 /// seven are the options of a compiled artifact. Only `cxx` and `sdk-dir`
 /// read the environment, and the command line wins over it. The REPL
-/// evaluator binds seven of them to its own fields.
+/// evaluator binds ten of them, and `debug` in a DEBUG build, to its own
+/// fields.
 inline const option_set tau_cli_option_set{
 	{
 		{ "help", "global", false, "detailed information about options",
@@ -69,7 +70,6 @@ inline const option_set tau_cli_option_set{
 			"severity level (trace/debug/info/error)", {}, false },
 		{ "benchmarks", "run", true,
 			"print benchmarks (enabled by default)", {}, false },
-		{ "json", "ui", false, "output in JSON format", {}, false },
 		{ "quit", "cli", false, "quit when no input", {}, false },
 		{ "charvar", "run", true, "charvar (enabled by default)", {},
 			false },
@@ -84,17 +84,27 @@ inline const option_set tau_cli_option_set{
 			false },
 		{ "color", "ui", true, "use colors (enabled by default)", {},
 			false },
+		{ "error-quits", "ui", false, "quit at the first line that "
+			"fails, with exit code 1", {}, false },
 #ifdef DEBUG
 		{ "debug", "run", true, "debug mode", {}, false },
 #endif // DEBUG
 		{ "experimental", "cli", false,
 			"enables transitioning features", {}, false },
+		{ "aiger", "cli", false,
+			"write the AIGER circuit of a bv[1] LTL spec (<spec>.aag, "
+			"or the -o path) instead of the C++ artifact", {}, false },
+		{ "machine", "cli", false,
+			"play ltlsynt's verified machine of a bv[1] LTL spec as a "
+			"table, a controller that need not make the moves `run` "
+			"makes; a spec without one follows `run`", {}, false },
 		{ "output-dir", "cli", std::string(),
-			"output directory (default: <spec>.build; only with a "
+			"output directory (default: <spec.tau>.build; only with a "
 			"single spec file)", {}, false },
 		{ "output", "cli", std::string(),
-			"output executable path (default: spec file path without "
-			"extension)", {}, false },
+			"output path: the executable of compile (default: the spec "
+			"file path without extension), the spec of import-tlsf "
+			"(default: stdout)", {}, false },
 		{ "cxx", "cli", std::string(),
 			"C++ compiler for the emitted project (default: cmake's "
 			"compiler, or the compiler of the --preset platform)" },
@@ -117,6 +127,8 @@ inline const option_set tau_cli_option_set{
 		{ "codegen", "another name for gen" },
 		{ "compile", "compiles a Tau spec file into a standalone "
 			"executable" },
+		{ "import-tlsf", "writes the Tau spec of a TLSF basic file "
+			"(stdout, or the -o path)" },
 	}
 };
 
@@ -127,14 +139,20 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "help", { "codegen", 'h' } }, { "help", { "compile", 'h' } },
 	{ "version", { "", 'v' } }, { "license", { "", 'l' } },
 	{ "severity", { "", 'S' } }, { "benchmarks", { "", 'b' } },
-	{ "json", { "", 'J' } }, { "quit", { "", 'q' } },
+	{ "quit", { "", 'q' } },
 	{ "charvar", { "", 'V' } }, { "indenting", { "", 'I' } },
 	{ "highlighting", { "", 'H' } }, { "evaluate", { "", 'e' } },
 	{ "legacy-repl", { "", 'X' } }, { "status", { "", 's' } },
 	{ "color", { "", 'c' } }, { "debug", { "", 'd' } },
+	{ "error-quits", { "" } },
 	{ "experimental", { "", 'x' } },
 	{ "output-dir", { "gen", 'o' } }, { "output-dir", { "codegen", 'o' } },
+	{ "aiger", { "gen" } }, { "aiger", { "codegen" } },
+	{ "machine", { "gen" } }, { "machine", { "codegen" } },
+	{ "machine", { "compile" } },
 	{ "output", { "compile", 'o' } }, { "cxx", { "compile", 'c' } },
+	{ "output", { "import-tlsf", 'o' } },
+	{ "help", { "import-tlsf", 'h' } },
 	{ "sdk-dir", { "compile" } },
 	{ "preset", { "compile" } }, { "define", { "compile", 'D' } },
 	{ "generator", { "compile", 'G' } },
@@ -175,14 +193,18 @@ inline const args_config tau_args_config{
 
 /// The number of options at the start of @ref tau_cli_option_set that a
 /// compiled artifact declares too.
-inline constexpr std::size_t tau_artifact_shared_options = 7;
+inline constexpr std::size_t tau_artifact_shared_options = 6;
 
 /// The options of a compiled artifact: the first options of
 /// @ref tau_cli_option_set, so the help texts stay equal, and `print-spec`.
+/// A program prints its benchmarks only when asked.
 inline const option_set tau_artifact_option_set = [] {
 	option_set set;
 	set.options.assign(tau_cli_option_set.options.begin(),
 		tau_cli_option_set.options.begin() + tau_artifact_shared_options);
+	for (auto& o : set.options)
+		if (o.name == "benchmarks")
+			o.fallback = false, o.help = "print benchmarks";
 	set.options.push_back({ "print-spec", "global", false,
 		"print the Tau specification of this program", {}, false });
 	return set;

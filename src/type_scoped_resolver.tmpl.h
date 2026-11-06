@@ -77,19 +77,6 @@ std::variant<size_t, inference_error> type_scoped_resolver<node>::merge(tref a, 
 		return inference_error{a, type_a, type_b}; // conflicting or invalid type id
 	auto new_root = scoped.merge(a, b);
 	type_ids.insert_or_assign(new_root, merged.value());
-	// TODO (HIGH) dropped error: ba_types::name's report -- an ostream `<<` chain cannot abort the line.
-	DBG(
-		auto to_name = [](size_t tid) {
-			auto nm = ba_types<node>::name(tid);
-			return nm.has_value() ? nm.value() : std::string("INVALID");
-		};
-		LOG_TRACE << "type_scoped_resolver/merge: "
-			<< LOG_FM(a) << ":" << to_name(type_a)
-			<< " (scope " << scoped.insert(a).first << ")"
-			<< " <-> "
-			<< LOG_FM(b) << ":" << to_name(type_b)
-			<< " (scope " << scoped.insert(b).first << ")\n";
-	)
 	return merged.value();
 }
 
@@ -110,15 +97,10 @@ template<NodeType node>
 subtree_map<node, typename type_scoped_resolver<node>::type_id> type_scoped_resolver<node>::current_types() {
 	subtree_map<node, typename type_scoped_resolver<node>::type_id> current_types;
 	auto current_scope = scoped.scopes.back();
-	DBG(LOG_TRACE << "type_scoped_resolver/current_types/current_scope: " << current_scope << "\n";)
 	for(auto [scoped_var, _] : scoped.uf)
 		if (scoped_var.first == current_scope) {
 			current_types[scoped_var.second] =
 				type_id_of(scoped_var.second);
-			// TODO (HIGH) dropped error: ba_types::name's report -- an ostream `<<` chain cannot abort the line.
-			DBG(auto nm = ba_types<node>::name(current_types[scoped_var.second]);
-				LOG_TRACE << "\t" << LOG_FM_DUMP(scoped_var.second)
-				<< " : " << (nm.has_value() ? nm.value() : std::string("INVALID")) << "\n";)
 		}
 	return current_types;
 }
@@ -159,32 +141,56 @@ std::string type_scoped_resolver<node>::dump_to_str() {
 
 // Helper functions
 
-template<NodeType node>
-std::optional<inference_error> insert(type_scoped_resolver<node>& resolver, const std::map<size_t, subtree_map<node, size_t>>& types) {
-	for (auto [_, typeables] : types) {
-		for (auto [t, type] : typeables) {
+namespace type_scoped_resolver_detail {
+
+// Each overload pair of the helpers below takes its typeables maps either
+// as the values of a map keyed by node kind or as a list; both forward
+// here with a range of those maps.
+
+template<NodeType node, typename maps_t>
+std::optional<inference_error> insert(type_scoped_resolver<node>& resolver, const maps_t& maps) {
+	for (const auto& typeables : maps)
+		for (const auto& [t, type] : typeables) {
 			resolver.insert(t);
 			if (auto assigned = resolver.assign(t, type); std::holds_alternative<inference_error>(assigned)) return std::get<inference_error>(assigned);
 		}
-	}
 	return std::nullopt;
+}
+
+template<NodeType node, typename maps_t>
+void open(type_scoped_resolver<node>& resolver, const maps_t& maps) {
+	subtree_map<node, size_t> scoped;
+	for (const auto& typeables : maps)
+		for (const auto& [t, type] : typeables)
+			scoped[t] = type;
+	resolver.open(scoped);
+}
+
+template<NodeType node, typename maps_t>
+std::variant<size_t, inference_error> merge(type_scoped_resolver<node>& resolver, const maps_t& maps) {
+	trefs mergeables;
+	for (const auto& typeables : maps)
+		for (const auto& [t, _] : typeables)
+			mergeables.push_back(t);
+	return resolver.merge(mergeables);
+}
+
+} // namespace type_scoped_resolver_detail
+
+template<NodeType node>
+std::optional<inference_error> insert(type_scoped_resolver<node>& resolver, const std::map<size_t, subtree_map<node, size_t>>& types) {
+	return type_scoped_resolver_detail::insert<node>(resolver, types | std::views::values);
 }
 
 template<NodeType node>
 std::optional<inference_error> insert(type_scoped_resolver<node>& resolver, const std::initializer_list<subtree_map<node, size_t>>& types) {
-	for (auto typeables : types) {
-		for (auto [t, type] : typeables) {
-			resolver.insert(t);
-			if (auto assigned = resolver.assign(t, type); std::holds_alternative<inference_error>(assigned)) return std::get<inference_error>(assigned);
-		}
-	}
-	return std::nullopt;
+	return type_scoped_resolver_detail::insert<node>(resolver, types);
 }
 
 template<NodeType node>
 void open(type_scoped_resolver<node>& resolver, const std::initializer_list<trefs>& ns, size_t type) {
 	subtree_map<node, size_t> scoped;
-	for (auto typeables : ns)
+	for (const auto& typeables : ns)
 		for (auto t : typeables)
 			scoped[t] = type;
 	return resolver.open(scoped);
@@ -198,31 +204,12 @@ void open(type_scoped_resolver<node>& resolver, const std::initializer_list<tref
 
 template<NodeType node>
 void open(type_scoped_resolver<node>& resolver, const std::map<size_t, subtree_map<node, size_t>>& types) {
-	subtree_map<node, size_t> scoped;
-	for (auto [_, typeables] : types)
-		for (auto [t, type] : typeables)
-			scoped[t] = type;
-	return resolver.open(scoped);
+	type_scoped_resolver_detail::open<node>(resolver, types | std::views::values);
 }
 
 template<NodeType node>
 void open(type_scoped_resolver<node>& resolver, const std::initializer_list<subtree_map<node, size_t>>& types) {
-	subtree_map<node, size_t> scoped;
-	for (auto typeables : types)
-		for (auto [t, type] : typeables)
-			scoped[t] = type;
-	return resolver.open(scoped);
-}
-
-template<NodeType node>
-std::variant<size_t, inference_error> open_same_type(type_scoped_resolver<node>& resolver, const subtree_set<node>& refs,
-		size_t default_type) {
-	for (auto t : refs) {
-		resolver.insert(t);
-		if (auto assigned = resolver.assign(t, default_type); std::holds_alternative<inference_error>(assigned))
-			return std::get<inference_error>(assigned);
-	}
-	return default_type;
+	type_scoped_resolver_detail::open<node>(resolver, types);
 }
 
 template<NodeType node>
@@ -230,8 +217,8 @@ std::variant<size_t, inference_error> open_same_type(type_scoped_resolver<node>&
 		size_t default_type) {
 	subtree_set<node> keys;
 	size_t inferred_type = default_type;
-	for (auto [_, typeables] : types) {
-		for (auto [typeable, type] : typeables) {
+	for (const auto& [_, typeables] : types) {
+		for (const auto& [typeable, type] : typeables) {
 			auto unified = unify<node>(inferred_type, type);
 			// TODO (HIGH) dropped error: unify's report -- the std::variant<size_t, inference_error> return carries only the conflicting ids.
 			if (!unified.has_value())
@@ -252,42 +239,13 @@ std::variant<size_t, inference_error> open_same_type(type_scoped_resolver<node>&
 }
 
 template<NodeType node>
-std::variant<size_t, inference_error> open_same_type(type_scoped_resolver<node>& resolver, const std::initializer_list<subtree_map<node, size_t>>& types,
-		size_t default_type) {
-	subtree_set<node> keys;
-	size_t inferred_type = default_type;
-	for (auto typeables : types) {
-		for (auto [t, type] : typeables) {
-			auto unified = unify<node>(inferred_type, type);
-			// TODO (HIGH) dropped error: unify's report -- the std::variant<size_t, inference_error> return carries only the conflicting ids.
-			if (!unified.has_value())
-				return inference_error{t, inferred_type, type};
-			else inferred_type = unified.value();
-			keys.insert(t);
-		}
-	}
-	subtree_map<node, size_t> scoped;
-	for (auto t : keys) scoped[t] = inferred_type;
-	resolver.open(scoped);
-	return inferred_type;
-}
-
-template<NodeType node>
 std::variant<size_t, inference_error> merge(type_scoped_resolver<node>& resolver, const std::initializer_list<subtree_map<node, size_t>>& types) {
-	trefs mergeables;
-	for (auto typeables : types)
-		for (auto [t, _] : typeables)
-			mergeables.push_back(t);
-	return resolver.merge(mergeables);
+	return type_scoped_resolver_detail::merge<node>(resolver, types);
 }
 
 template<NodeType node>
 std::variant<size_t, inference_error> merge(type_scoped_resolver<node>& resolver, const std::map<size_t, subtree_map<node, size_t>>& types) {
-	trefs mergeables;
-	for (auto [_, typeables] : types)
-		for (auto [t, _] : typeables)
-			mergeables.push_back(t);
-	return resolver.merge(mergeables);
+	return type_scoped_resolver_detail::merge<node>(resolver, types | std::views::values);
 }
 
 template<NodeType node>

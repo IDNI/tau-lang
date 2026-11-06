@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <optional>
+#include <string_view>
 #include <thread>
 
 #include "utility/temp_file.h"
@@ -48,11 +49,29 @@ inline std::optional<verdict_line> parse_verdict_line(const std::string& out) {
 	return std::nullopt;
 }
 
+// Removes the last line of @p text that is exactly @p note, and what
+// follows it; false when no line is.
+inline bool cut_at_note(std::string& text, std::string_view note) {
+	for (size_t at = text.rfind(note); at != std::string::npos;
+		at = at ? text.rfind(note, at - 1) : std::string::npos)
+	{
+		const size_t end = at + note.size();
+		if ((at == 0 || text[at - 1] == '\n') && (end == text.size()
+			|| text[end] == '\n' || text[end] == '\r'))
+		{
+			text.erase(at);
+			return true;
+		}
+	}
+	return false;
+}
+
 // ── public surface ───────────────────────────────────────────────────────
 
 inline result<synthesis_verdict> synthesize(const std::string& formula,
 	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, int timeout_sec)
+	const std::vector<std::string>& outs, int timeout_sec,
+	const synthesis_options& opts)
 {
 	result<synthesis_verdict> r;
 
@@ -65,10 +84,22 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	std::string ins_str = csv_join(ins), outs_str = csv_join(outs);
 	if (!ins_str.empty())  argv.push_back("--ins="  + ins_str);
 	if (!outs_str.empty()) argv.push_back("--outs=" + outs_str);
-	if (!ltl_simplification_param.empty())
-		argv.push_back("--simplification=" + ltl_simplification_param);
+	if (!opts.algo.empty()) argv.push_back("--algo=" + opts.algo);
+	if (!opts.decompose.empty())
+		argv.push_back("--decompose=" + opts.decompose);
+	if (!opts.simplify.empty())
+		argv.push_back("--simplify=" + opts.simplify);
+	if (opts.moore) argv.push_back("--semantics=Moore");
+	if (opts.aiger) argv.push_back("--aiger");
+	if (opts.aiger || opts.verify) argv.push_back("--verify");
 
-	auto exit_ok = [](int c) { return c == 0 || c == 1; };
+	// Under a SAT level of --simplify, Spot 2.16 prints the verdict, warns
+	// that two internal options were not used and exits 2; the verdict line
+	// required below still tells that run from a failed one.
+	const bool sat_level = opts.simplify.find("sat") != std::string::npos;
+	auto exit_ok = [sat_level](int c) {
+		return c == 0 || c == 1 || (sat_level && c == 2);
+	};
 	auto spawned = spawn_capture(argv, timeout_sec, exit_ok);
 	if (!spawned.has_value()) {
 		// spawn_capture decided the process-level fact (not found, killed,
@@ -79,12 +110,12 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		r.merge(std::move(spawned));
 		if (not_found)
 			return r.with_error(code::solver_error,
-				"ltlsynt not found on PATH; install Spot (>= 2.10) -- "
+				"ltlsynt not found on PATH; install Spot (>= 2.16) -- "
 				"realizability is UNKNOWN");
 		if (timed_out)
 			return r.with_error(code::solver_error,
 				"ltlsynt produced no verdict, killed by the ltl-timeout "
-				"watchdog (--ltl-timeout / `set ltltimeout` / "
+				"watchdog (--ltl-timeout / `set ltl-timeout` / "
 				"TAU_LTL_TIMEOUT); the realizability of this "
 				"specification is UNKNOWN");
 		return r.with_error(code::solver_error,
@@ -96,8 +127,20 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	if (!verdict)
 		return r.with_error(code::solver_error,
 			"ltlsynt output carried no verdict line");
-	return r.with_value(synthesis_verdict{verdict->realizable,
-		verdict->realizable ? std::move(verdict->body) : std::string()});
+	if (!verdict->realizable)
+		return r.with_value(synthesis_verdict{false, std::string()});
+	// --verify follows the strategy with a note on a line of its own; a
+	// strategy without it is one Spot did not verify.
+	if (opts.aiger || opts.verify) {
+		const bool circuit = opts.aiger;
+		if (!cut_at_note(verdict->body, circuit ? "Circuit was verified"
+			: "/*Strategy was verified*/"))
+			return r.with_error(code::solver_error, circuit
+				? "ltlsynt did not verify the AIGER circuit"
+				: "ltlsynt did not verify the strategy",
+				{{label::value, truncate_for_message(verdict->body)}});
+	}
+	return r.with_value(synthesis_verdict{true, std::move(verdict->body)});
 }
 
 inline result<std::string> synthesize_game(const std::string& formula,
@@ -130,13 +173,13 @@ inline result<std::string> synthesize_game(const std::string& formula,
 		r.merge(std::move(spawned));
 		if (not_found)
 			return r.with_error(code::solver_error,
-				"ltlsynt not found on PATH; install Spot (>= 2.10) -- "
+				"ltlsynt not found on PATH; install Spot (>= 2.16) -- "
 				"the parity game could not be built");
 		if (timed_out)
 			return r.with_error(code::solver_error,
 				"ltlsynt --print-game-hoa produced no game, killed by "
 				"the ltl-timeout watchdog (--ltl-timeout / "
-				"`set ltltimeout` / TAU_LTL_TIMEOUT)");
+				"`set ltl-timeout` / TAU_LTL_TIMEOUT)");
 		return r.with_error(code::solver_error,
 			"ltlsynt --print-game-hoa produced no game");
 	}
@@ -161,6 +204,52 @@ inline result<bool> is_tautology(const std::string& formula, int timeout_sec) {
 	while (!out.empty() && std::isspace((unsigned char) out.back()))
 		out.pop_back();
 	return r.with_value(out == "1");
+}
+
+inline result<std::string> from_ltlf(const std::string& formula,
+	const std::string& alive, int timeout_sec)
+{
+	result<std::string> r;
+	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
+	TAU_TRY(auto out, spawn_capture({"ltlfilt", "--from-ltlf=" + alive,
+		"-F", tmp.path()}, timeout_sec, [](int c) { return c == 0; }));
+	while (!out.empty() && std::isspace((unsigned char) out.back()))
+		out.pop_back();
+	if (out.empty())
+		return r.with_error(code::solver_error,
+			"ltlfilt printed no formula for an LTLf formula",
+			{{label::value, truncate_for_message(formula)}});
+	return r.with_value(std::move(out));
+}
+
+inline result<std::vector<bool>> are_tautologies(
+	const std::vector<std::string>& formulas, int timeout_sec)
+{
+	result<std::vector<bool>> r;
+	if (formulas.empty()) return r.with_value(std::vector<bool>{});
+	std::string text;
+	for (const auto& f : formulas) text += f + "\n";
+	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", text));
+	TAU_TRY(auto out, spawn_capture({"ltlfilt", "-F", tmp.path()},
+		timeout_sec, [](int c) { return c == 0; }));
+	std::vector<bool> taut;
+	taut.reserve(formulas.size());
+	size_t start = 0;
+	while (start < out.size()) {
+		size_t end = out.find('\n', start);
+		if (end == std::string::npos) end = out.size();
+		std::string line = out.substr(start, end - start);
+		while (!line.empty() && std::isspace((unsigned char) line.back()))
+			line.pop_back();
+		taut.push_back(line == "1");
+		start = end + 1;
+	}
+	if (taut.size() != formulas.size())
+		return r.with_error(code::solver_error,
+			"ltlfilt printed a line count other than the number of "
+			"formulas", {{label::expected, std::to_string(formulas.size())},
+			{label::actual, taut.size()}});
+	return r.with_value(std::move(taut));
 }
 
 inline bool available() {

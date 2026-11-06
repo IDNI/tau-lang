@@ -8,29 +8,9 @@
 #include "boolean_algebras/bv/heuristics/bv_predicate_blasting.h"
 #include "ba_types_inference.h"
 
-TEST_SUITE("configuration") {
-
-	TEST_CASE("bdd_init") {
-		bdd_init<Bool>();
-	}
-
-	TEST_CASE("logging") {
-		logging::trace();
-	}
-
-}
-
-tref parse_wff(const std::string& sample) {
-	static tree<node_t>::get_options opts{ .parse = { .start = tree<node_t>::wff }};
-	auto src = tree<node_t>::get(sample, opts).value_or(nullptr);
-	if (src == nullptr) {
-		TAU_LOG_ERROR << "Parsing failed for: " << sample;
-	}
-	return src;
-}
 
 static tref blast_formula(const std::string& sample) {
-	auto wff = parse_wff(sample);
+	auto wff = parse_wff_or_fail(sample);
 	return wff ? bv_predicate_blasting<node_t>(wff).value_or(nullptr) : nullptr;
 }
 
@@ -221,26 +201,10 @@ TEST_SUITE("bvshl_by_one") {
 //
 TEST_SUITE("bvshl") {
 
-	TEST_CASE("bvshl: 1 << 1 = 2") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshl: 1 << 1 != 3 (low bits must be zero)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 3 }:bv[4])") == "F");
-	}
-
 	// 3 = 0011; shift left by 2: 1100 = 12
 	TEST_CASE("bvshl: 3 << 2 = 12") {
 		CHECK(blast_normalize(
 			"ex x ex y (x = { 3 }:bv[4] && x << { 2 }:bv[4] = y && y = { 12 }:bv[4])") == "T");
-	}
-
-	// 3 = 0011; shift left by 3: only bit 1 fits => 1000 = 8
-	TEST_CASE("bvshl: 3 << 3 = 8 (boundary: one source bit fits)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 3 }:bv[4] && x << { 3 }:bv[4] = y && y = { 8 }:bv[4])") == "T");
 	}
 
 	TEST_CASE("bvshl: 1 << 4 = 0 (full overflow)") {
@@ -276,21 +240,6 @@ TEST_SUITE("bvshr_by_one") {
 //
 TEST_SUITE("bvshr") {
 
-	TEST_CASE("bvshr: 4 >> 1 = 2") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 4 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshr: 8 >> 2 = 2") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 8 }:bv[4] && x >> { 2 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshr: 6 >> 1 = 3") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 6 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 3 }:bv[4])") == "T");
-	}
-
 	TEST_CASE("bvshr: 6 >> 1 != 6 (high bits must be zero)") {
 		CHECK(blast_normalize(
 			"ex x ex y (x = { 6 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 6 }:bv[4])") == "F");
@@ -307,10 +256,6 @@ TEST_SUITE("bvshr") {
 //
 TEST_SUITE("bvlt") {
 
-	TEST_CASE("bvlt: 0 < 8 (MSBs differ)") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 8 }:bv[4])") == "T");
-	}
-
 	TEST_CASE("bvlt: 0 < 1 (differ only at LSB)") {
 		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 1 }:bv[4])") == "T");
 	}
@@ -321,22 +266,6 @@ TEST_SUITE("bvlt") {
 
 	TEST_CASE("bvlt: 4 < 5 (differ only at LSB)") {
 		CHECK(blast_normalize("ex x (x = { 4 }:bv[4] && x < { 5 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvlt: x < x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] < x:bv[4]") == "F");
-	}
-
-	TEST_CASE("bvlt: 0 < 0 is F") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 0 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvlt: 1 < 0 is F") {
-		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x < { 0 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvlt: 3 < 2 is F for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x < { 2 }:bv[2])") == "F");
 	}
 
 	TEST_CASE("bvlt: 2 < 3 is T for 2-bit (differ only at LSB)") {
@@ -355,10 +284,6 @@ TEST_SUITE("bvgt") {
 
 	TEST_CASE("bvgt: 1 > 0 (differ only at LSB)") {
 		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x > { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvgt: 3 > 2 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x > { 2 }:bv[4])") == "T");
 	}
 
 	TEST_CASE("bvgt: x > x is never satisfiable") {
@@ -387,14 +312,6 @@ TEST_SUITE("bvgt") {
 // bvgteq: greater-than-or-equal
 //
 TEST_SUITE("bvgteq") {
-
-	TEST_CASE("bvgteq: all x, x >= x") {
-		CHECK(blast_normalize("all x x:bv[4] >= x:bv[4]") == "T");
-	}
-
-	TEST_CASE("bvgteq: 3 >= 2 for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x >= { 2 }:bv[2])") == "T");
-	}
 
 	TEST_CASE("bvgteq: 2 >= 3 is F for 2-bit") {
 		CHECK(blast_normalize("ex x (x = { 2 }:bv[2] && x >= { 3 }:bv[2])") == "F");
@@ -431,14 +348,6 @@ TEST_SUITE("bvlteq") {
 // bvnlteq: not-less-than-or-equal (= strictly greater-than)
 //
 TEST_SUITE("bvnlteq") {
-
-	TEST_CASE("bvnlteq: 3 !<= 1 is T") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x !<= { 1 }:bv[2])") == "T");
-	}
-
-	TEST_CASE("bvnlteq: x !<= x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] !<= x:bv[4]") == "F");
-	}
 
 	TEST_CASE("bvnlteq: 1 !<= 0 (differ only at LSB)") {
 		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x !<= { 0 }:bv[4])") == "T");
@@ -693,6 +602,7 @@ TEST_SUITE("bvneq") {
 
 	TEST_CASE("bvneq: all bitvectors are equal to themselves (all x, x != x is F)") {
 		CHECK(blast_normalize("ex x x:bv[4] != x:bv[4]") == "F");
+		CHECK(blast_normalize("all x x:bv[4] != x:bv[4]") == "F");
 	}
 }
 
@@ -790,21 +700,14 @@ TEST_SUITE("bvnlteq bugs") {
 }
 
 //
-// Bug 4: bvshr_rule uses make_bvshl_call for the head
-//
-// In bv_predicate_blasting_logic.tmpl.h (line ~592):
-//   auto head = make_bvshl_call<node>(base, count, shifted);  // ← WRONG
-// It should be:
-//   auto head = make_bvshr_call<node>(base, count, shifted);
-//
-// As a result, the right-shift rule is registered under the left-shift name,
-// so right-shift operations use the left-shift rule (i.e., shift left instead
+// Bug 4: the right-shift rule was registered under the left-shift name, so
+// right-shift operations used the left-shift rule (i.e., shifted left instead
 // of right, giving a completely wrong result).
 //
 TEST_SUITE("bvshr bugs") {
 
 	// {4}:bv[4] = 0100, right shift by 1 = 0010 = 2.
-	// BUG: bvshr_rule has wrong head (bvshl), so right shift uses left-shift rule:
+	// BUG: with the left-shift head, right shift uses the left-shift rule:
 	//      4 << 1 = 8 != 2, making this formula unsatisfiable (wrong).
 	TEST_CASE("bvshr: 4 >> 1 = 2 for 4-bit") {
 		CHECK(blast_normalize(
@@ -827,10 +730,8 @@ TEST_SUITE("bvshr bugs") {
 }
 
 //
-// Bug 5: bvshl_rule off-by-one and flawed loop logic
-//
-// In bv_predicate_blasting_logic.tmpl.h (line ~525):
-//   if (i + offset > bitwidth) { ... }  // should be >= bitwidth
+// Bug 5: the left-shift rule had an off-by-one and a flawed loop: it tested
+// i + offset > bitwidth where it needed >= bitwidth.
 //
 // With > instead of >=, when i + offset == bitwidth the code tries to
 // access bit[bitwidth] of the shifted vector (out-of-bounds index).
@@ -1055,23 +956,15 @@ TEST_SUITE("bug6: blast passes outer formula instead of atomic") {
 }
 
 //
-// Bug 7: bvgt_rules base case uses index 'bitwidth' instead of 0, causing the
-// base case to immediately match the initial call and only check the LSB.
-//
-// In bv_predicate_blasting_comparisons.tmpl.h:
-//   auto base_header = make_bvgt_call_from_index(left, right, bitwidth);  // WRONG
-// should be:
-//   auto base_header = make_bvgt_call_from_index(left, right, 0);
-//
-// And bvgt_rule initial call:
-//   auto call = make_bvgt_call_from_index(left, right, bitwidth);  // WRONG
-// should be:
-//   auto call = make_bvgt_call_from_index(left, right, bitwidth - 1);
+// Bug 7: the greater-than recurrence put its base case at index 'bitwidth'
+// instead of 0, and started its main call there instead of at bitwidth - 1,
+// so the base case immediately matched the initial call and only checked
+// the LSB.
 //
 // With the bug, bvgt[bitwidth](x,y) = (x[0]=1 && y[0]=0), checking only the
 // LSB. So 2 > 1 (10 > 01) incorrectly returns F because bit[0](2)=0.
 //
-TEST_SUITE("bug7: bvgt_rules wrong base case index") {
+TEST_SUITE("bug7: bvgt wrong base case index") {
 
 	// 2 > 1 for 2-bit: MSB of 2 is 1, MSB of 1 is 0 => True.
 	// BUG: only LSB is checked: LSB(2)=0, (0=1) => F (wrong).
@@ -1180,191 +1073,6 @@ TEST_SUITE("more complex formulas") {
 		CHECK(blast_normalize("ex x:bv[4] (x << { 1 }:bv[4] = { 1 }:bv[4])") == "F");
 	}
 
-}
-
-//
-// bvadd: augend + addend = sum (mod 2^N)
-//
-TEST_SUITE("bvadd") {
-
-	TEST_CASE("bvadd: 3 + 5 = 8") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x + { 5 }:bv[4] = { 8 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvadd: 3 + 5 != 9") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x + { 5 }:bv[4] = { 9 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvadd: 0 + 0 = 0") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x + { 0 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvadd: 15 + 1 = 0 for 4-bit (overflow)") {
-		CHECK(blast_normalize("ex x (x = { 15 }:bv[4] && x + { 1 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvadd: 7 + 9 = 0 for 4-bit (overflow)") {
-		CHECK(blast_normalize("ex x (x = { 7 }:bv[4] && x + { 9 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvadd: 6 + 6 = 12") {
-		CHECK(blast_normalize("ex x (x = { 6 }:bv[4] && x + { 6 }:bv[4] = { 12 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvadd: x + 0 = x") {
-		CHECK(blast_normalize("all x x:bv[4] + { 0 }:bv[4] = x:bv[4]") == "T");
-	}
-}
-
-//
-// bvsub: minuend - subtrahend = difference (mod 2^N)
-//
-TEST_SUITE("bvsub") {
-
-	TEST_CASE("bvsub: 8 - 5 = 3") {
-		CHECK(blast_normalize("ex x (x = { 8 }:bv[4] && x - { 5 }:bv[4] = { 3 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvsub: 8 - 5 != 4") {
-		CHECK(blast_normalize("ex x (x = { 8 }:bv[4] && x - { 5 }:bv[4] = { 4 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvsub: 5 - 5 = 0") {
-		CHECK(blast_normalize("ex x (x = { 5 }:bv[4] && x - { 5 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvsub: 0 - 1 = 15 for 4-bit (underflow)") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x - { 1 }:bv[4] = { 15 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvsub: 3 - 5 = 14 for 4-bit (underflow)") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x - { 5 }:bv[4] = { 14 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvsub: x - x = 0") {
-		CHECK(blast_normalize("all x x:bv[4] - x:bv[4] = { 0 }:bv[4]") == "T");
-	}
-}
-
-//
-// bvmul: multiplicand * constant_multiplier = product (mod 2^N)
-// Only multiplication by a constant right operand is supported.
-//
-TEST_SUITE("bvmul") {
-
-	TEST_CASE("bvmul: 3 * 4 = 12") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x * { 4 }:bv[4] = { 12 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvmul: 3 * 4 != 13") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x * { 4 }:bv[4] = { 13 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvmul: x * 0 = 0") {
-		CHECK(blast_normalize("ex x (x = { 7 }:bv[4] && x * { 0 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvmul: x * 1 = x") {
-		CHECK(blast_normalize("ex x (x = { 7 }:bv[4] && x * { 1 }:bv[4] = { 7 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvmul: 3 * 6 = 2 for 4-bit (overflow)") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x * { 6 }:bv[4] = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvmul: 5 * 3 = 15") {
-		CHECK(blast_normalize("ex x (x = { 5 }:bv[4] && x * { 3 }:bv[4] = { 15 }:bv[4])") == "T");
-	}
-}
-
-//
-// bit: bit[i](x) = x & (1 << i)
-// Tested via equality predicates on the masked value.
-//
-TEST_SUITE("bit") {
-
-	TEST_CASE("bit[0]: { 5 }:bv[4] & { 1 }:bv[4] = { 1 }:bv[4]") {
-		CHECK(blast_normalize("ex x (x = { 5 }:bv[4] && x & { 1 }:bv[4] = { 1 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bit[1]: { 5 }:bv[4] & { 2 }:bv[4] = { 0 }:bv[4]") {
-		CHECK(blast_normalize("ex x (x = { 5 }:bv[4] && x & { 2 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bit[2]: { 5 }:bv[4] & { 4 }:bv[4] = { 4 }:bv[4]") {
-		CHECK(blast_normalize("ex x (x = { 5 }:bv[4] && x & { 4 }:bv[4] = { 4 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bit[3]: { 5 }:bv[4] & { 8 }:bv[4] = { 0 }:bv[4]") {
-		CHECK(blast_normalize("ex x (x = { 5 }:bv[4] && x & { 8 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bit[0]: { 6 }:bv[4] & { 1 }:bv[4] = { 0 }:bv[4]") {
-		CHECK(blast_normalize("ex x (x = { 6 }:bv[4] && x & { 1 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bit: all bits of { 0 }:bv[4] are zero") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x & { 15 }:bv[4] = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bit: all bits of { 15 }:bv[4] are one") {
-		CHECK(blast_normalize("ex x (x = { 15 }:bv[4] && x & { 15 }:bv[4] = { 15 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvshl_by_one: shifted = base << 1 (single-step left shift)
-//
-TEST_SUITE("bvshl_by_one") {
-
-	TEST_CASE("bvshl_by_one: 1 << 1 = 2") {
-		CHECK(blast_normalize("ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshl_by_one: 4 << 1 = 8") {
-		CHECK(blast_normalize("ex x ex y (x = { 4 }:bv[4] && x << { 1 }:bv[4] = y && y = { 8 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshl_by_one: 8 << 1 = 0 for 4-bit (MSB shifts out)") {
-		CHECK(blast_normalize("ex x ex y (x = { 8 }:bv[4] && x << { 1 }:bv[4] = y && y = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshl_by_one: 6 << 1 = 12") {
-		CHECK(blast_normalize("ex x ex y (x = { 6 }:bv[4] && x << { 1 }:bv[4] = y && y = { 12 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvshl: left shift by constant amount
-//
-TEST_SUITE("bvshl") {
-
-	TEST_CASE("bvshl: 1 << 1 = 2") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshl: 1 << 1 != 3 (low bits must be zero)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 3 }:bv[4])") == "F");
-	}
-
-	// 3 = 0011; shift left by 2: 1100 = 12
-	TEST_CASE("bvshl: 3 << 2 = 12") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 3 }:bv[4] && x << { 2 }:bv[4] = y && y = { 12 }:bv[4])") == "T");
-	}
-
-	// 3 = 0011; shift left by 3: only bit 1 fits => 1000 = 8
-	TEST_CASE("bvshl: 3 << 3 = 8 (boundary: one source bit fits)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 3 }:bv[4] && x << { 3 }:bv[4] = y && y = { 8 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvshl: 1 << 4 = 0 (full overflow)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 1 }:bv[4] && x << { 4 }:bv[4] = y && y = { 0 }:bv[4])") == "T");
-	}
 }
 
 //
@@ -1780,58 +1488,38 @@ TEST_SUITE("aux var elimination") {
 	// Coarse size/time guard: must complete within the test timeout and be
 	// correct.
 
-	// Width ladder. Only bv[16] add stays under the test timeout end to
-	// end; wider/other shapes are shelved below, each for one of two
-	// distinct reasons:
-	//  - add/>= at bv[32] and up: blast_formula() itself is fast; the wall
-	//    is in normalizer<node_t>()/cvc5's own solving, not in
-	//    quantify_aux_vars.
-	//  - the nested (bvsub -> shr/shl -> bvadd) shape: the wall is inside
-	//    quantify_aux_vars' own BDD fold (bdd_and_many/bdd_ex over a
-	//    `running` BDD that stays large throughout), structurally
-	//    guaranteed to terminate (bounded by ranked.size() ==
-	//    conjuncts.size()).
-	// Both are the same "normalization blowup" class as stress
-	// template-5 (test_integration-bv_stress_check.cpp), not new bugs.
+	// Width ladder.
 	TEST_CASE("a+b=c, bv[16]: sat 1000+2000=3000") {
 		CHECK(blast_normalize(
 			"ex a ex b (a = { 1000 }:bv[16] && b = { 2000 }:bv[16]"
 			" && a + b = { 3000 }:bv[16])") == "T");
 	}
-	// Normalizer/cvc5 wall (see the width-ladder note above).
-	TEST_CASE("a+b >= c, bv[16]: sat 1000+2000 >= 3000" * doctest::skip()) {
+	TEST_CASE("a+b >= c, bv[16]: sat 1000+2000 >= 3000") {
 		CHECK(blast_normalize(
 			"ex a ex b (a = { 1000 }:bv[16] && b = { 2000 }:bv[16]"
 			" && a + b >= { 3000 }:bv[16])") == "T");
 	}
-	// Normalizer/cvc5 wall (see the width-ladder note above).
-	TEST_CASE("a+b=c, bv[32]: sat 100000+200000=300000" * doctest::skip()) {
+	TEST_CASE("a+b=c, bv[32]: sat 100000+200000=300000") {
 		CHECK(blast_normalize(
 			"ex a ex b (a = { 100000 }:bv[32] && b = { 200000 }:bv[32]"
 			" && a + b = { 300000 }:bv[32])") == "T");
 	}
-	// Normalizer/cvc5 wall (see the width-ladder note above).
-	TEST_CASE("a+b=c, bv[64]: sat 1000000000+2000000000=3000000000" * doctest::skip()) {
+	TEST_CASE("a+b=c, bv[64]: sat 1000000000+2000000000=3000000000") {
 		CHECK(blast_normalize(
 			"ex a ex b (a = { 1000000000 }:bv[64] && b = { 2000000000 }:bv[64]"
 			" && a + b = { 3000000000 }:bv[64])") == "T");
 	}
-	// Blasting-side wall, inside quantify_aux_vars' own BDD fold (see the
-	// width-ladder note above).
-	TEST_CASE("nested ((a-b)>>3)+((a-b)<<4)=c, bv[16]" * doctest::skip()) {
+	TEST_CASE("nested ((a-b)>>3)+((a-b)<<4)=c, bv[16]") {
 		CHECK(blast_normalize(
 			"ex a ex b ex c (a = { 500 }:bv[16] && b = { 200 }:bv[16]"
 			" && ((a - b) >> { 3 }:bv[16]) + ((a - b) << { 4 }:bv[16]) = c)") == "T");
 	}
-	// Same blasting-side wall as the bv[16] nested case above, at a larger
-	// width.
-	TEST_CASE("nested ((a-b)>>3)+((a-b)<<4)=c, bv[64]" * doctest::skip()) {
+	TEST_CASE("nested ((a-b)>>3)+((a-b)<<4)=c, bv[64]") {
 		CHECK(blast_normalize(
 			"ex a ex b ex c (a = { 500000 }:bv[64] && b = { 200000 }:bv[64]"
 			" && ((a - b) >> { 3 }:bv[64]) + ((a - b) << { 4 }:bv[64]) = c)") == "T");
 	}
-	// Normalizer/cvc5 wall (see the width-ladder note above).
-	TEST_CASE("a+b>=c, bv[64]: sat 1000000000+2000000000>=2999999999" * doctest::skip()) {
+	TEST_CASE("a+b>=c, bv[64]: sat 1000000000+2000000000>=2999999999") {
 		CHECK(blast_normalize(
 			"ex a ex b (a = { 1000000000 }:bv[64] && b = { 2000000000 }:bv[64]"
 			" && a + b >= { 2999999999 }:bv[64])") == "T");
@@ -1966,505 +1654,6 @@ TEST_SUITE("aux var elimination") {
 }
 
 //
-// bvrhl_by_one: shifted = base >> 1 (single-step right shift)
-//
-TEST_SUITE("bvrhl_by_one") {
-
-	TEST_CASE("bvrhl_by_one: 4 >> 1 = 2") {
-		CHECK(blast_normalize("ex x ex y (x = { 4 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvrhl_by_one: 8 >> 1 = 4") {
-		CHECK(blast_normalize("ex x ex y (x = { 8 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 4 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvrhl_by_one: 1 >> 1 = 0 (LSB shifts out)") {
-		CHECK(blast_normalize("ex x ex y (x = { 1 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvrhl_by_one: 6 >> 1 = 3") {
-		CHECK(blast_normalize("ex x ex y (x = { 6 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 3 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvrhl: right shift by constant amount
-//
-TEST_SUITE("bvrhl") {
-
-	TEST_CASE("bvrhl: 4 >> 1 = 2") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 4 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvrhl: 8 >> 2 = 2") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 8 }:bv[4] && x >> { 2 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvrhl: 6 >> 1 = 3") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 6 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 3 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvrhl: 6 >> 1 != 6 (high bits must be zero)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 6 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 6 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvrhl: 15 >> 4 = 0 (full shift out)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 15 }:bv[4] && x >> { 4 }:bv[4] = y && y = { 0 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvlt: strict less-than, including LSB-only difference cases
-//
-TEST_SUITE("bvlt") {
-
-	TEST_CASE("bvlt: 0 < 8 (MSBs differ)") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 8 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvlt: 0 < 1 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 1 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvlt: 2 < 3 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 2 }:bv[4] && x < { 3 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvlt: 4 < 5 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 4 }:bv[4] && x < { 5 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvlt: x < x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] < x:bv[4]") == "F");
-	}
-
-	TEST_CASE("bvlt: 0 < 0 is F") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 0 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvlt: 1 < 0 is F") {
-		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x < { 0 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvlt: 3 < 2 is F for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x < { 2 }:bv[2])") == "F");
-	}
-
-	TEST_CASE("bvlt: 2 < 3 is T for 2-bit (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 2 }:bv[2] && x < { 3 }:bv[2])") == "T");
-	}
-}
-
-//
-// bvgt: strict greater-than
-//
-TEST_SUITE("bvgt") {
-
-	TEST_CASE("bvgt: 8 > 0 (MSBs differ)") {
-		CHECK(blast_normalize("ex x (x = { 8 }:bv[4] && x > { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvgt: 1 > 0 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x > { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvgt: 3 > 2 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x > { 2 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvgt: x > x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] > x:bv[4]") == "F");
-	}
-
-	TEST_CASE("bvgt: 0 > 0 is F") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x > { 0 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvgt: 2 > 3 is F for 2-bit (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 2 }:bv[2] && x > { 3 }:bv[2])") == "F");
-	}
-
-	TEST_CASE("bvgt: 3 > 2 is T for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x > { 2 }:bv[2])") == "T");
-	}
-}
-
-//
-// bvgteq: greater-than-or-equal
-//
-TEST_SUITE("bvgteq") {
-
-	TEST_CASE("bvgteq: all x, x >= x") {
-		CHECK(blast_normalize("all x x:bv[4] >= x:bv[4]") == "T");
-	}
-
-	TEST_CASE("bvgteq: 3 >= 2 for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x >= { 2 }:bv[2])") == "T");
-	}
-
-	TEST_CASE("bvgteq: 2 >= 3 is F for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 2 }:bv[2] && x >= { 3 }:bv[2])") == "F");
-	}
-
-	TEST_CASE("bvgteq: 1 >= 0 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x >= { 0 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvlteq: less-than-or-equal
-//
-TEST_SUITE("bvlteq") {
-
-	TEST_CASE("bvlteq: all x, x <= x") {
-		CHECK(blast_normalize("all x x:bv[4] <= x:bv[4]") == "T");
-	}
-
-	TEST_CASE("bvlteq: 2 <= 3 for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 2 }:bv[2] && x <= { 3 }:bv[2])") == "T");
-	}
-
-	TEST_CASE("bvlteq: 3 <= 2 is F for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x <= { 2 }:bv[2])") == "F");
-	}
-
-	TEST_CASE("bvlteq: 0 <= 1 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x <= { 1 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvnlteq: not-less-than-or-equal (= strictly greater-than)
-//
-TEST_SUITE("bvnlteq") {
-
-	TEST_CASE("bvnlteq: 3 !<= 1 is T") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x !<= { 1 }:bv[2])") == "T");
-	}
-
-	TEST_CASE("bvnlteq: x !<= x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] !<= x:bv[4]") == "F");
-	}
-
-	TEST_CASE("bvnlteq: 1 !<= 0 (differ only at LSB)") {
-		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x !<= { 0 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvdiv: dividend / constant_divisor = quotient
-//
-TEST_SUITE("bvdiv") {
-
-	TEST_CASE("bvdiv: 10 / 3 = 3") {
-		CHECK(blast_normalize("ex x ex y (x = { 10 }:bv[4] && x / { 3 }:bv[4] = y && y = { 3 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvdiv: 10 / 3 != 2") {
-		CHECK(blast_normalize("ex x ex y (x = { 10 }:bv[4] && x / { 3 }:bv[4] = y && y = { 2 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvdiv: 9 / 3 = 3") {
-		CHECK(blast_normalize("ex x ex y (x = { 9 }:bv[4] && x / { 3 }:bv[4] = y && y = { 3 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvdiv: 0 / 5 = 0") {
-		CHECK(blast_normalize("ex x ex y (x = { 0 }:bv[4] && x / { 5 }:bv[4] = y && y = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvdiv: 7 / 4 = 1") {
-		CHECK(blast_normalize("ex x ex y (x = { 7 }:bv[4] && x / { 4 }:bv[4] = y && y = { 1 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvdiv: 1 / 1 = 1") {
-		CHECK(blast_normalize("ex x ex y (x = { 1 }:bv[4] && x / { 1 }:bv[4] = y && y = { 1 }:bv[4])") == "T");
-	}
-}
-
-//
-// bvmod: dividend % constant_divisor = remainder
-//
-TEST_SUITE("bvmod") {
-
-	TEST_CASE("bvmod: 10 % 3 = 1") {
-		CHECK(blast_normalize("ex x ex y (x = { 10 }:bv[4] && x % { 3 }:bv[4] = y && y = { 1 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvmod: 10 % 3 != 2") {
-		CHECK(blast_normalize("ex x ex y (x = { 10 }:bv[4] && x % { 3 }:bv[4] = y && y = { 2 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("bvmod: 9 % 3 = 0") {
-		CHECK(blast_normalize("ex x ex y (x = { 9 }:bv[4] && x % { 3 }:bv[4] = y && y = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvmod: 7 % 4 = 3") {
-		CHECK(blast_normalize("ex x ex y (x = { 7 }:bv[4] && x % { 4 }:bv[4] = y && y = { 3 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bvmod: remainder always < divisor") {
-		CHECK(blast_normalize("all x x:bv[4] % { 4 }:bv[4] < { 4 }:bv[4]") == "T");
-	}
-
-	TEST_CASE("bvmod: 0 % 3 = 0") {
-		CHECK(blast_normalize("ex x ex y (x = { 0 }:bv[4] && x % { 3 }:bv[4] = y && y = { 0 }:bv[4])") == "T");
-	}
-}
-
-//
-// bved: Euclidean division — both quotient and remainder at once.
-//
-TEST_SUITE("bved") {
-
-	TEST_CASE("bved: 10/3: quotient=3, remainder=1") {
-		CHECK(blast_normalize(
-			"ex x ex q ex r (x = { 10 }:bv[4] && x / { 3 }:bv[4] = q && x % { 3 }:bv[4] = r"
-			" && q = { 3 }:bv[4] && r = { 1 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bved: 9/3 exact: quotient=3, remainder=0") {
-		CHECK(blast_normalize(
-			"ex x ex q ex r (x = { 9 }:bv[4] && x / { 3 }:bv[4] = q && x % { 3 }:bv[4] = r"
-			" && q = { 3 }:bv[4] && r = { 0 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bved: 7/4: quotient=1, remainder=3") {
-		CHECK(blast_normalize(
-			"ex x ex q ex r (x = { 7 }:bv[4] && x / { 4 }:bv[4] = q && x % { 4 }:bv[4] = r"
-			" && q = { 1 }:bv[4] && r = { 3 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("bved: wrong remainder is UNSAT") {
-		CHECK(blast_normalize(
-			"ex x ex q ex r (x = { 10 }:bv[4] && x / { 3 }:bv[4] = q && x % { 3 }:bv[4] = r"
-			" && r = { 2 }:bv[4])") == "F");
-	}
-}
-
-//
-// bvneq: x != y iff there exists a bit position where one is 0 and the other is 1.
-//
-TEST_SUITE("bvneq") {
-
-	TEST_CASE("bvneq: x != x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] != x:bv[4]") == "F");
-	}
-
-	TEST_CASE("bvneq: {0}:bv[4] != {0}:bv[4] is F") {
-		CHECK(blast_normalize("ex x ex y (x = { 0 }:bv[4] && y = { 0 }:bv[4] && x != y)") == "F");
-	}
-
-	TEST_CASE("bvneq: {0}:bv[4] != {1}:bv[4] is T (differ at bit 0)") {
-		CHECK(blast_normalize("ex x ex y (x = { 0 }:bv[4] && y = { 1 }:bv[4] && x != y)") == "T");
-	}
-
-	TEST_CASE("bvneq: {5}:bv[4] != {5}:bv[4] is F") {
-		CHECK(blast_normalize("ex x ex y (x = { 5 }:bv[4] && y = { 5 }:bv[4] && x != y)") == "F");
-	}
-
-	TEST_CASE("bvneq: {5}:bv[4] != {3}:bv[4] is T (differ at bits 0 and 1)") {
-		CHECK(blast_normalize("ex x ex y (x = { 5 }:bv[4] && y = { 3 }:bv[4] && x != y)") == "T");
-	}
-
-	TEST_CASE("bvneq: {8}:bv[4] != {0}:bv[4] is T (differ at MSB for 4-bit)") {
-		CHECK(blast_normalize("ex x ex y (x = { 8 }:bv[4] && y = { 0 }:bv[4] && x != y)") == "T");
-	}
-
-	TEST_CASE("bvneq: {15}:bv[4] != {0}:bv[4] is T (all bits differ for 4-bit)") {
-		CHECK(blast_normalize("ex x ex y (x = { 15 }:bv[4] && y = { 0 }:bv[4] && x != y)") == "T");
-	}
-
-	TEST_CASE("bvneq: {7}:bv[4] != {7}:bv[4] is F") {
-		CHECK(blast_normalize("ex x ex y (x = { 7 }:bv[4] && y = { 7 }:bv[4] && x != y)") == "F");
-	}
-
-	TEST_CASE("bvneq: {6}:bv[4] != {7}:bv[4] is T (differ at bit 0)") {
-		CHECK(blast_normalize("ex x ex y (x = { 6 }:bv[4] && y = { 7 }:bv[4] && x != y)") == "T");
-	}
-
-	TEST_CASE("bvneq: satisfiable inequality (ex x ex y x != y) is T") {
-		CHECK(blast_normalize("ex x ex y x:bv[4] != y:bv[4]") == "T");
-	}
-
-	TEST_CASE("bvneq: all bitvectors are equal to themselves (all x, x != x is F)") {
-		CHECK(blast_normalize("ex x x:bv[4] != x:bv[4]") == "F");
-	}
-}
-
-//
-// Bug 1: bvlt base case returns T instead of F
-//
-// In bvlt_rules(), the base case at index 0 is set to T:
-//   _bvlt[0](x, y) = T
-// According to the algorithm comment it should be F:
-//   _bvlt[0](x, y) = F  (no remaining bits => numbers are equal => not less-than)
-//
-// Additionally, the call starts at bitwidth-1 but the general rule checks bit[n]
-// (not bit[n-1] as the comment states), meaning bit 0 (LSB) is never compared.
-// With T as the base, any comparison where all higher bits are equal incorrectly
-// returns True.
-//
-TEST_SUITE("bvlt bugs") {
-
-	// x < x must always be False: no value is strictly less than itself.
-	// BUG: bvlt(x,x) with T base returns True for all x with equal bits
-	//      => ex x (True) = True (wrong).
-	TEST_CASE("bvlt: x < x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] < x:bv[4]") == "F");
-	}
-
-	// {1}:bv[4] = 0001, {0}:bv[4] = 0000. Bits 3,2,1 are equal (all 0).
-	// bvlt never reaches bit 0 and T base fires => returns True.
-	// BUG: 1 < 0 should be False, but returns True.
-	TEST_CASE("bvlt: 1 < 0 should be F for 4-bit") {
-		CHECK(blast_normalize("ex x (x = { 1 }:bv[4] && x < { 0 }:bv[4])") == "F");
-	}
-
-	// {3}:bv[2] = 11, {2}:bv[2] = 10. Both have MSB=1 (equal).
-	// BUG: equal MSBs trigger T base case => 3 < 2 incorrectly returns True.
-	TEST_CASE("bvlt: 3 < 2 should be F for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x < { 2 }:bv[2])") == "F");
-	}
-
-	// {0}:bv[4] < {0}:bv[4]: equal values, should be False.
-	// BUG: equal bits all the way to bit 0 => T base fires => True.
-	TEST_CASE("bvlt: 0 < 0 should be F") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 0 }:bv[4])") == "F");
-	}
-
-	// Sanity check: correct direction, different MSBs should still work.
-	// {0}:bv[4] < {8}:bv[4]: MSB of 8 is 1, MSB of 0 is 0 => True.
-	TEST_CASE("bvlt: 0 < 8 should be T for 4-bit (MSBs differ)") {
-		CHECK(blast_normalize("ex x (x = { 0 }:bv[4] && x < { 8 }:bv[4])") == "T");
-	}
-}
-
-//
-// Bug 2: bvgteq derived from broken bvlt
-//
-// bvgteq(l, r) = neg(bvlt(l, r))
-// With bvlt(x, x) = True (due to T base case), bvgteq(x, x) = False.
-// But x >= x is always True.
-//
-TEST_SUITE("bvgteq bugs") {
-
-	// all x: x >= x should be True (universally valid).
-	// BUG: bvgteq(x,x) = neg(bvlt(x,x)) = neg(T) = F => all x F = F.
-	TEST_CASE("bvgteq: all x, x >= x should be T") {
-		CHECK(blast_normalize("all x x:bv[4] >= x:bv[4]") == "T");
-	}
-
-	// 3 >= 2 should be True (3 > 2).
-	TEST_CASE("bvgteq: 3 >= 2 should be T for 2-bit") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x >= { 2 }:bv[2])") == "T");
-	}
-}
-
-//
-// Bug 3: bvnlteq semantic error — returns bvlt instead of bvgt
-//
-// In bv_predicate_blasting.h (line ~177):
-//   bvnlteq(l, r) = !(l <= r) = l > r
-// But the implementation is:
-//   bvnlteq(l, r) { return bvlt<node>(left, right); }   // returns l < r  ← WRONG
-// It should return bvgt(l, r).
-//
-TEST_SUITE("bvnlteq bugs") {
-
-	// !(3 <= 1) = !(False) = True, since 3 > 1.
-	// BUG: bvnlteq(3,1) returns bvlt(3,1) = False => ex x (...) = F (wrong).
-	TEST_CASE("bvnlteq: 3 !<= 1 should be T") {
-		CHECK(blast_normalize("ex x (x = { 3 }:bv[2] && x !<= { 1 }:bv[2])") == "T");
-	}
-
-	// !(x <= x) = !(True) = False. No x can satisfy x !<= x.
-	// BUG: bvnlteq(x,x) = bvlt(x,x) = T (due to T base) => ex x T = T (wrong).
-	TEST_CASE("bvnlteq: x !<= x is never satisfiable") {
-		CHECK(blast_normalize("ex x x:bv[4] !<= x:bv[4]") == "F");
-	}
-}
-
-//
-// Bug 4: bvrhl_rule uses make_bvshl_call for the head
-//
-// In bv_predicate_blasting_logic.tmpl.h (line ~592):
-//   auto head = make_bvshl_call<node>(base, count, shifted);  // ← WRONG
-// It should be:
-//   auto head = make_bvrhl_call<node>(base, count, shifted);
-//
-// As a result, the right-shift rule is registered under the left-shift name,
-// so right-shift operations use the left-shift rule (i.e., shift left instead
-// of right, giving a completely wrong result).
-//
-TEST_SUITE("bvrhl bugs") {
-
-	// {4}:bv[4] = 0100, right shift by 1 = 0010 = 2.
-	// BUG: bvrhl_rule has wrong head (bvshl), so right shift uses left-shift rule:
-	//      4 << 1 = 8 != 2, making this formula unsatisfiable (wrong).
-	TEST_CASE("bvrhl: 4 >> 1 = 2 for 4-bit") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 4 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	// {8}:bv[4] = 1000, right shift by 2 = 0010 = 2.
-	// BUG: bvrhl uses left-shift rule: 8 << 2 = 32 mod 16 = 0 != 2.
-	TEST_CASE("bvrhl: 8 >> 2 = 2 for 4-bit") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 8 }:bv[4] && x >> { 2 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	// {6}:bv[4] = 0110, right shift by 1 = 0011 = 3.
-	// BUG: 6 << 1 = 12 != 3.
-	TEST_CASE("bvrhl: 6 >> 1 = 3 for 4-bit") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 6 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 3 }:bv[4])") == "T");
-	}
-}
-
-//
-// Bug 5: bvshl_rule off-by-one and flawed loop logic
-//
-// In bv_predicate_blasting_logic.tmpl.h (line ~525):
-//   if (i + offset > bitwidth) { ... }  // should be >= bitwidth
-//
-// With > instead of >=, when i + offset == bitwidth the code tries to
-// access bit[bitwidth] of the shifted vector (out-of-bounds index).
-// Furthermore, the loop constrains source-bit index i to zero when its
-// destination overflows, but never zeroes the low destination bits
-// (indices 0 to offset-1), leaving them unconstrained.
-//
-TEST_SUITE("bvshl bugs") {
-
-	// {3}:bv[4] = 0011, left shift by 3 = 1000 = 8.
-	// i=1: i+offset = 4 >= bitwidth=4 → source bit 1 shifts out (correct).
-	// BUG: with > instead of >=, i=1 tries to read bit[4] (OOB) and
-	//      constrains bit[4] (treated as 0) to equal bit[1](base)=1 → UNSAT (wrong).
-	TEST_CASE("bvshl: 3 << 3 = 8 for 4-bit (off-by-one at bitwidth boundary)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 3 }:bv[4] && x << { 3 }:bv[4] = y && y = { 8 }:bv[4])") == "T");
-	}
-
-	// {1}:bv[4] = 0001, left shift by 1 = 0010 = 2.
-	// Low bit 0 of shifted should be zero but the loop never constrains it.
-	TEST_CASE("bvshl: 1 << 1 = 2 for 4-bit (low bits must be zero)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 2 }:bv[4])") == "T");
-	}
-
-	// Verify that the result of shifting is unique (shifted[0] must be 0).
-	// If low bits are not constrained to zero, the formula may be SAT for y = 3.
-	TEST_CASE("bvshl: 1 << 1 != 3 for 4-bit (low bits must be zero, not 1)") {
-		CHECK(blast_normalize(
-			"ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 3 }:bv[4])") == "F");
-	}
-}
-
-//
 // Nested casts: a cast whose operand is itself a cast. `atomic_blasting`'s
 // bf_cast arm substitutes a same-width cast away and otherwise introduces a
 // fresh variable constrained by `bvcast`, so a nested cast is resolved one
@@ -2522,33 +1711,6 @@ TEST_SUITE("unsupported blasting cases") {
 	}
 }
 
-TEST_SUITE("more complex formulas") {
-
-	TEST_CASE("complex formula 1") {
-		CHECK(blast_normalize("all x:bv[4] all y:bv[4] ex z:bv[4] (x + y = z)") == "T");
-	}
-
-	TEST_CASE("complex formula 2") {
-		CHECK(blast_normalize("all x:bv[4] all y:bv[4] all z:bv[4] (x + y = z)") == "F");
-	}
-
-	TEST_CASE("complex formula 3") {
-		CHECK(blast_normalize("ex x:bv[4] (x * { 3 }:bv[4] = { 1 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("complex formula 4") {
-		CHECK(blast_normalize("all x:bv[4] (x * { 3 }:bv[4] = { 1 }:bv[4])") == "F");
-	}
-
-	TEST_CASE("complex formula 5") {
-		CHECK(blast_normalize("all x:bv[4] (x << { 1 }:bv[4] != { 1 }:bv[4])") == "T");
-	}
-
-	TEST_CASE("complex formula 6") {
-		CHECK(blast_normalize("ex x:bv[4] (x << { 1 }:bv[4] = { 1 }:bv[4])") == "F");
-	}
-}
-
 // Regression: resolve_quantifiers must not hand an already-blasted open bv
 // scope to cvc5. eliminate_arithmetic_and_quantifiers runs resolve_quantifiers three
 // times and the interpreter re-enters it from its fixpoint loops, so a later
@@ -2571,7 +1733,7 @@ TEST_SUITE("blasted scopes stay off the solver path") {
 	// A formula the solver owns natively must keep its shortcut: bv
 	// arithmetic carries no bit masks, so the screen leaves it alone.
 	TEST_CASE("unblasted bv arithmetic is not residue") {
-		tref plain = parse_wff("ex x (x:bv[4] + y:bv[4] = { 1 }:bv[4])");
+		tref plain = parse_wff_or_fail("ex x (x:bv[4] + y:bv[4] = { 1 }:bv[4])");
 		REQUIRE(plain != nullptr);
 		CHECK( !has_blasting_residue<node_t>(plain) );
 	}
@@ -2580,7 +1742,7 @@ TEST_SUITE("blasted scopes stay off the solver path") {
 	// residue by this test's own definition, but ordinary bitwise content
 	// over whole bitvectors is not.
 	TEST_CASE("non-masking bitwise bv content is not residue") {
-		tref plain = parse_wff("ex x (x:bv[4] & y:bv[4] = z:bv[4])");
+		tref plain = parse_wff_or_fail("ex x (x:bv[4] & y:bv[4] = z:bv[4])");
 		REQUIRE(plain != nullptr);
 		CHECK( !has_blasting_residue<node_t>(plain) );
 	}
@@ -2753,9 +1915,72 @@ TEST_SUITE("arithmetic under a cast") {
 	}
 }
 
-TEST_SUITE("cleanup") {
+TEST_SUITE("bvmul and bvdiv: constants that take the longer paths") {
 
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
+	// three set bits in the multiplier chain two additions: 3 * 7 = 21 = 5
+	TEST_CASE("bvmul by a constant with three set bits") {
+		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x * { 7 }:bv[4] = { 5 }:bv[4])") == "T");
+		CHECK(blast_normalize("ex x (x = { 3 }:bv[4] && x * { 7 }:bv[4] = { 6 }:bv[4])") == "F");
+	}
+
+	// the quotient bound is computed in 64 bits, so a wider division
+	// declines and the formula is left as it is
+	TEST_CASE("bvdiv wider than 64 bits declines") {
+		CHECK(blast_normalize("ex x (x = { 10 }:bv[128] && x / { 3 }:bv[128] = { 3 }:bv[128])") == "not_blasted");
+	}
+}
+
+// A formula that also holds atoms of another algebra: an ordering of
+// another algebra is rebuilt as it is while the bv atom blasts, and an
+// equality over another algebra's variables declines the whole formula.
+static tref blast_typed_no_hooks(const std::string& sample) {
+	auto wff = parse_wff_no_hooks(sample);
+	if (!wff) return nullptr;
+	auto [typed, _] = infer_ba_types<node_t>(wff);
+	if (!typed) return nullptr;
+	return bv_predicate_blasting<node_t>(typed).value_or(nullptr);
+}
+
+TEST_SUITE("bv predicate blasting: atoms of other algebras") {
+
+#if TAU_PACK_HAS_BA_QLT
+	TEST_CASE("an ordering of another algebra is kept while the bv atom blasts") {
+		const std::vector<std::pair<std::string, size_t>> relations{
+			{ "<", tau::bf_lt }, { ">", tau::bf_gt },
+			{ "<=", tau::bf_lteq }, { ">=", tau::bf_gteq },
+			{ "!<", tau::bf_nlt }, { "!>", tau::bf_ngt },
+			{ "!<=", tau::bf_nlteq }, { "!>=", tau::bf_ngteq } };
+		for (const auto& [rel, nt] : relations) {
+			tref blasted = blast_typed_no_hooks("a:qlt " + rel
+				+ " { 1 }:qlt && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4]");
+			REQUIRE(blasted);
+			const size_t kind = nt;
+			CHECK(tau::get(blasted).find_top(
+				[kind](tref n) { return tau::get(n).is(kind); }));
+			CHECK(!tau::get(blasted).find_top(is<node_t, tau::bf_add>));
+		}
+	}
+
+	TEST_CASE("an interval of another algebra is kept while the bv atom blasts") {
+		tref blasted = blast_typed_no_hooks("{ 0 }:qlt <= a:qlt <= { 1 }:qlt"
+			" && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4]");
+		REQUIRE(blasted);
+		// both bounds stay, as the interval or as its two comparisons
+		const bool interval = tau::get(blasted).find_top(
+			is<node_t, tau::bf_interval>) != nullptr;
+		const size_t bounds = tau::get(blasted).select_all(
+			is<node_t, tau::bf_lteq>).size();
+		CHECK((interval || bounds >= 2));
+		CHECK(!tau::get(blasted).find_top(is<node_t, tau::bf_add>));
+	}
+#endif
+
+	TEST_CASE("an equality over another algebra declines the whole formula") {
+		tref wff = parse_wff_or_fail(
+			"a:sbf = b:sbf && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4]");
+		REQUIRE(wff);
+		auto blasted = bv_predicate_blasting<node_t>(wff);
+		REQUIRE(blasted.has_value());
+		CHECK(blasted.value() == wff);
 	}
 }

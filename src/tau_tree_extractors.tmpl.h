@@ -40,7 +40,7 @@ tref resolve_io_vars(const io_context<node>& ctx, tref fm) {
 	// ctx.inputs/outputs wins; otherwise the NAME HEURISTIC applies --
 	// first char 'i' or the name "this" -> input; first char 'o' or the
 	// name "u" -> output; anything else stays unresolved.
-	LOG_TRACE << "resolve_io_vars - fm: " << LOG_FM_DUMP(fm);
+	LOG_TRACE << "resolve_io_vars/fm: " << LOG_FM(fm);
 	using tau = tree<node>;
 	auto resolve = [&ctx](tref n) {
 		const auto& t = tau::get(n);
@@ -64,17 +64,13 @@ tref resolve_io_vars(const io_context<node>& ctx, tref fm) {
 					t.value.replace_data(2));
 
 			size_t direction = io_var_direction<node>(n);
-			DBG(LOG_TRACE << "io_var_direction: " << get_var_name<node>(var)
-				<< " " << (direction == 1 ? "IN"
-					: (direction == 2 ? "OUT"
-					: "UNRESOLVED I/O"));)
 			if (direction) return t.replace_value(
 					t.value.replace_data(direction));
 		}
 		return n;
 	};
 	tref resolved = pre_order<node>(fm).apply_unique(resolve);
-	LOG_TRACE << "resolve_io_vars - resolved: " << LOG_FM_DUMP(resolved);
+	LOG_TRACE << "resolve_io_vars/resolved: " << LOG_VAL(resolved);
 	return resolved;
 }
 
@@ -85,7 +81,7 @@ rewriter::rules get_rec_relations(io_context<node>& ctx, tref rrs) {
 	using tt = tau::traverser;
 	rewriter::rules x;
 	if (!rrs) return x;
-	DBG(LOG_TRACE << "get_rec_relations: " << LOG_FM_DUMP(rrs);)
+	LOG_TRACE << "get_rec_relations/rrs: " << LOG_FM(rrs);
 	auto t = tt(rrs);
 
 	auto resolve_in_formula = [&x, &ctx](tt& t) {
@@ -100,7 +96,7 @@ rewriter::rules get_rec_relations(io_context<node>& ctx, tref rrs) {
 	t = t || tau::rec_relation;
 	for (auto& r : t()) resolve_in_formula(r);
 
-	DBG(LOG_TRACE << "get_rec_relations number of defs: " << x.size();)
+	LOG_TRACE << "get_rec_relations/x: " << LOG_VAL(x);
 	return x;
 }
 
@@ -172,9 +168,6 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 		rr_sig fam = get_rr_sig<node>(head);
 		std::vector<size_t> types =
 			collect_immediate_ref_arg_types<node>(head);
-		DBG(LOG_TRACE << "validate_rr_case_types: " << LOG_FM(head)
-			<< " collected " << types.size() << " arg type(s)";
-			for (size_t ti : types) LOG_TRACE << "  type id: " << ti;)
 		auto [it, inserted] = families.try_emplace(fam);
 		family_state& fs = it->second;
 		if (inserted) {
@@ -187,10 +180,8 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 		// should not happen -- skip rather than index out of bounds or
 		// misreport an arity slip as a type disagreement.
 		if (types.size() != fs.types.size()) {
-			DBG(LOG_TRACE << "validate_rr_case_types: arity mismatch "
-				"collecting immediate ref_args for `" << LOG_FM(head)
-				<< "` (" << types.size() << " vs " << fs.types.size()
-				<< "); skipping";)
+			LOG_DEBUG << "Case skipped, its argument count differs "
+				"from its family's: " << LOG_FM(head);
 			continue;
 		}
 		for (size_t i = 0; i < types.size(); ++i) {
@@ -305,7 +296,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 	using tt = tau::traverser;
 	if (!ref) return r.with_error(code::invalid_argument,
 		"no expression was given");
-	DBG(LOG_TRACE << "get_nso_rr: " << LOG_FM(ref);)
+	LOG_TRACE << "get_nso_rr/ref: " << LOG_FM(ref);
 	const auto& t = tau::get(ref).is(tau::start) ? tau::get(ref)[0]
 						     : tau::get(ref);
 	ref = t.get();
@@ -318,9 +309,9 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 		(void)case_ok;
 		TAU_TRY(bool call_ok, validate_rr_call_types<node>(rec_only));
 		(void)call_ok;
+		LOG_TRACE << "get_nso_rr/rec_only: " << LOG_RR(rec_only);
 		return r.with_value(std::move(rec_only));
 	}
-	LOG_TRACE << "get_nso_rr - r: " << LOG_FM_DUMP(ref);
 
 	tref expression = tt(ref) | tau::main | tau::wff | tt::ref;
 	if (!expression) expression = tt(ref) | tau::main | tau::bf | tt::ref;
@@ -329,11 +320,9 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 		"the I/O variables of the main formula could not be resolved");
 
 	rewriter::rules rules = get_rec_relations<node>(ctx, ref);
-	DBG(LOG_TRACE << "rules: " << rules.size();)
 	auto nso_rr = rr<node>(rules, tau::geth(main_fm));
 	auto check_resolved_io_vars = [&r](htref form) -> tref {
 		for (tref io_var : tau::get(form).select_all(is<node, tau::io_var>)) {
-			// LOG_TRACE << "io_var: " << LOG_FM_DUMP(io_var);
 			if (tau::get(io_var).data() == 0) {
 				r.error(code::invalid_argument,
 					"the I/O variable is not defined",
@@ -353,7 +342,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 	(void)case_ok;
 	TAU_TRY(bool call_ok, validate_rr_call_types<node>(nso_rr));
 	(void)call_ok;
-	DBG(LOG_TRACE << "get_nso_rr result: "<< LOG_RR(nso_rr);)
+	LOG_TRACE << "get_nso_rr/nso_rr: " << LOG_RR(nso_rr);
 	return r.with_value(std::move(nso_rr));
 }
 
@@ -396,10 +385,7 @@ void get_leaves(tref n, typename node::type branch, trefs& leaves,
 			for (tref c : t.children()) stack.push_back(c);
 			std::reverse(stack.begin()
 				+ static_cast<std::ptrdiff_t>(pushed_from), stack.end());
-		} else {
-			LOG_TRACE << "adding leaf: " << LOG_FM(m);
-			leaves.push_back(m);
-		}
+		} else leaves.push_back(m);
 	}
 }
 
@@ -408,8 +394,6 @@ template <NodeType node>
 trefs get_leaves(tref n, typename node::type branch) {
 	trefs leaves;
 	get_leaves<node>(n, branch, leaves);
-	LOG_TRACE << "got leaves: " << leaves.size();
-	for (tref l : leaves) LOG_TRACE << "leaf: " << LOG_FM(l);
 	return leaves;
 }
 
@@ -417,7 +401,6 @@ trefs get_leaves(tref n, typename node::type branch) {
 template <NodeType node>
 trefs get_dnf_wff_clauses(tref n) {
 	using tau = tree<node>;
-	LOG_TRACE << "getting dnf wff clauses for " << LOG_FM(n);
 	return get_leaves<node>(n, tau::wff_or);
 }
 
@@ -425,7 +408,6 @@ trefs get_dnf_wff_clauses(tref n) {
 template <NodeType node>
 trefs get_dnf_bf_clauses(tref n) {
 	using tau = tree<node>;
-	LOG_TRACE << "getting dnf bf clauses for " << LOG_FM(n);
 	return get_leaves<node>(n, tau::bf_or);
 }
 
@@ -433,7 +415,6 @@ trefs get_dnf_bf_clauses(tref n) {
 template <NodeType node>
 trefs get_cnf_wff_clauses(tref n) {
 	using tau = tree<node>;
-	LOG_TRACE << "getting cnf wff clauses for " << LOG_FM(n);
 	return get_leaves<node>(n, tau::wff_and);
 }
 
@@ -441,7 +422,6 @@ trefs get_cnf_wff_clauses(tref n) {
 template <NodeType node>
 trefs get_cnf_bf_clauses(tref n) {
 	using tau = tree<node>;
-	LOG_TRACE << "getting cnf bf clauses for " << LOG_FM(n);
 	return get_leaves<node>(n, tau::bf_and);
 }
 
@@ -709,7 +689,7 @@ tref expression_paths<node>::apply_only_if(const auto& path_transform,
 		++it;
 
 	}
-	DBG(LOG_TRACE << "apply_only_if res: " << tau::get(res) << "\n";)
+	LOG_TRACE << "apply_only_if/res: " << LOG_VAL(res);
 	return res;
 }
 
@@ -917,7 +897,7 @@ const trefs& get_free_vars(tref n) {
 	if (auto it = free_vars_map.find(key); it != free_vars_map.end())
 		return it->second;
 
-	DBG(LOG_TRACE << "Begin get_free_vars of " << LOG_FM(n);)
+	LOG_TRACE << "get_free_vars/n: " << LOG_FM(n);
 	// A binder removes its bound variable before any enclosing scope sees
 	// the result, so a subtree's free variables depend on nothing outside it
 	// and every subtree can be cached on its own.
@@ -1048,7 +1028,6 @@ const trefs& get_free_vars(tref n) {
 			if (parent && m == tau::get(parent).first()
 				&& is_logical_or_functional_quant<node>(parent))
 				return false;
-			DBG(LOG_TRACE << "inserting var: " << LOG_FM(m);)
 			// Not descending: an offset under a variable (`x[t-1]`) is
 			// not a free occurrence.
 			loose.push_back(tau::trim_right_sibling(m));
@@ -1119,11 +1098,7 @@ const trefs& get_free_vars(tref n) {
 			if (auto it = std::lower_bound(result.begin(), result.end(),
 					bound, less);
 				it != result.end() && tau::subtree_equals(*it, bound))
-			{
-				DBG(LOG_TRACE << "removing quantified var: "
-								<< LOG_FM(bound);)
 				result.erase(it);
-			}
 		}
 		loose.resize(f.lmark), parts.resize(f.mark);
 		const trefs& published = free_vars_map.emplace(
@@ -1145,11 +1120,8 @@ const trefs& get_free_vars(tref n) {
 		}
 		return free_vars_map.emplace(key, combine(0, 0)).first->second;
 	}();
-#ifdef DEBUG
-	LOG_TRACE << "End get_free_vars " << LOG_FM(n);
-	for (tref v : fv) LOG_TRACE << "\tfree var: " << LOG_FM(v);
-	assert(std::is_sorted(fv.begin(), fv.end(), tau::subtree_less));
-#endif
+	LOG_TRACE << "get_free_vars/fv: " << LOG_VAL(fv);
+	DBG(assert(std::is_sorted(fv.begin(), fv.end(), tau::subtree_less));)
 	return fv;
 }
 
@@ -1332,12 +1304,20 @@ result<bool> missing_temp_quants(tref fm) {
 		return true;
 	};
 	for (tref f : fms) {
-		if (tref a = tau::get(f).find_top_until(atom,
-			is_temporal_quantifier<node>); a) {
-			r.info("the formula must be scoped by a temporal quantifier",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(a))}});
-			return r.with_value(true);
+		// Without a future operator each conjunct holds at every step, so
+		// one with no temporal operator needs no scope of its own.
+		const bool invariant = !tau::get(f).find_top(
+			is_future_temporal_quantifier<node>);
+		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
+			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
+				continue;
+			if (tref a = tau::get(c).find_top_until(atom,
+				is_temporal_quantifier<node>); a) {
+				r.info("the formula must be scoped by a temporal quantifier",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(a))}});
+				return r.with_value(true);
+			}
 		}
 	}
 	return r.with_value(false);
@@ -1453,20 +1433,7 @@ tref unnest_nested_always(tref fm) {
 	if (t.child_is(tau::wff_always)) {
 		tref body = tau::trim2(fm); // unwrap wff > wff_always > body
 
-		// Collect top-level && conjuncts of the body
-		std::vector<tref> conjuncts;
-		std::function<void(tref)> collect = [&](tref n) {
-			if (!n) return;
-			const auto& tn = tau::get(n);
-			if (tn.child_is(tau::wff_and)) {
-				// n = wff(wff_and(left, right)); [0] = wff_and node
-				collect(tn[0].first());
-				collect(tn[0].second());
-			} else {
-				conjuncts.push_back(n);
-			}
-		};
-		collect(body);
+		trefs conjuncts = get_cnf_wff_clauses<node>(body);
 
 		// Recurse into each conjunct; separate G-parts from plain parts
 		std::vector<tref> g_parts, plain_parts;
@@ -1506,16 +1473,7 @@ tref unnest_nested_always(tref fm) {
 	// Do not recurse into ABA comparison nodes (bf_eq, bf_neq, …).
 	// Their internal subtrees (BA constants) use a different tree
 	// layout; calling get_children()/get() on them causes SIGSEGV.
-	{
-		auto nt = t[0].value.nt;
-		if (nt == tau::bf_eq   || nt == tau::bf_neq
-		 || nt == tau::bf_lt   || nt == tau::bf_nlt
-		 || nt == tau::bf_lteq || nt == tau::bf_nlteq
-		 || nt == tau::bf_gt   || nt == tau::bf_ngt
-		 || nt == tau::bf_gteq || nt == tau::bf_ngteq
-		 || nt == tau::bf_interval)
-			return fm;
-	}
+	if (is_atomic_fm<node>(fm) || t.child_is(tau::bf_interval)) return fm;
 
 	// Recurse into all children of non-comparison, non-G nodes.
 	trefs ch = t.get_children();
@@ -1529,6 +1487,253 @@ tref unnest_nested_always(tref fm) {
 	if (!changed) return fm;
 	// Preserve the full node value (including ba_type) with new children.
 	return tau::get(t.value, new_ch);
+}
+
+/** @internal @copydoc is_future_temporal_quantifier @endinternal */
+template <NodeType node>
+bool is_future_temporal_quantifier(tref n) {
+	using tau = tree<node>;
+	return is_temporal_quantifier<node>(n)
+		&& !tau::get(n).is(tau::wff_since)
+		&& !tau::get(n).is(tau::wff_trigger);
+}
+
+/** @internal @copydoc always_of_bare_conjuncts @endinternal */
+template <NodeType node>
+tref always_of_bare_conjuncts(tref fm) {
+	using tau = tree<node>;
+	trefs conjuncts = get_cnf_wff_clauses<node>(fm);
+	bool changed = false;
+	for (tref& c : conjuncts) {
+		const auto& tc = tau::get(c);
+		if (tc.equals_T() || tc.equals_F()
+			|| tc.find_top(is_future_temporal_quantifier<node>)) continue;
+		c = tau::build_wff_always(c);
+		changed = true;
+	}
+	if (!changed) return fm;
+	tref out = conjuncts[0];
+	for (size_t i = 1; i < conjuncts.size(); ++i)
+		out = tau::build_wff_and(out, conjuncts[i]);
+	return out;
+}
+
+// A conjunct reads as `always` beside a future temporal one as it does
+// alone, so a formula with a future operator gets the `always` of its other
+// conjuncts written out before the scoping check. A formula without one
+// keeps its spelling: the decision procedures read it as an invariant.
+template <NodeType node>
+static tref scope_bare_clauses_of_wff(tref fm) {
+	if (!tree<node>::get(fm).find_top(is_future_temporal_quantifier<node>))
+		return fm;
+	return always_of_bare_conjuncts<node>(fm);
+}
+
+// scope_bare_clauses_of_wff on each outermost formula of `fm`, which may be
+// a command or a specification holding it.
+template <NodeType node>
+tref scope_bare_clauses(tref fm) {
+	using tau = tree<node>;
+	if (!fm) return fm;
+	subtree_map<node, tref> changes;
+	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
+		if (tref s = scope_bare_clauses_of_wff<node>(w); s != w)
+			changes[w] = s;
+	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
+}
+
+// How far ahead the io variable `v` reads: k for `x[t+k]`, else 0.
+template <NodeType node>
+static int_t forward_offset(tref v) {
+	const auto& off = tree<node>::get(io_var_node<node>(v))[1][0];
+	return off.is(tree<node>::fwd_shift) ? get_payload_int<node>(off[1]) : 0;
+}
+
+// `part` read `delta` steps later: every relative io variable reads `delta`
+// steps further back, `x[t+k]` becoming `x[t-(delta-k)]`, and every time
+// constraint's numeral grows by `delta`. Fixed positions are kept.
+template <NodeType node>
+static tref delay_part(tref part, int_t delta) {
+	using tau = tree<node>;
+	subtree_map<node, tref> m;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		const auto& off = tau::get(io_var_node<node>(v))[1][0];
+		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
+		const int_t back = off.is(tau::shift) ? get_io_shift<node>(v)
+			: -forward_offset<node>(v);
+		const std::string tvar = get_var_name<node>(
+			shifted ? off.first() : off.get());
+		const size_t sh = static_cast<size_t>(back + delta);
+		const size_t type = tau::get(v).get_ba_type();
+		tref name = get_var_name_node<node>(v);
+		const bool in = tau::get(v).is_input_variable();
+		m[v] = tau::trim(sh == 0
+			? (in ? build_in_var_at_t<node>(name, type, tvar)
+				: build_out_var_at_t<node>(name, type, tvar))
+			: (in ? build_in_var_at_t_minus<node>(name, sh, type, tvar)
+				: build_out_var_at_t_minus<node>(name, sh, type, tvar)));
+	}
+	for (tref c : tau::get(part).select_top(is<node, tau::constraint>)) {
+		const auto& op = tau::get(c)[0];
+		trefs ch;
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			tref x = op.child(i);
+			ch.push_back(tau::get(x).is(tau::num) ? tau::get_num(
+				static_cast<size_t>(get_payload_int<node>(tau::get(x))
+					+ delta)) : x);
+		}
+		m[c] = tau::get(tau::constraint, tau::get(op.get_type(), ch));
+	}
+	return m.empty() ? part : rewriter::replace<node>(part, m);
+}
+
+// Whether `part` reads some relative io variable at `t` or before.
+template <NodeType node>
+static bool reads_now_or_before(tref part) {
+	for (tref v : tree<node>::get(part).select_top(is_child<node, tree<node>::io_var>))
+		if (!is_io_initial<node>(v) && forward_offset<node>(v) == 0)
+			return true;
+	return false;
+}
+
+// `part` with the written literal `v[t] = v[t]` on its first relative io
+// variable `v`, conjoined at the body of child `i` when `part` is a
+// statement, else at the top. A statement starts at its deepest written
+// lookback (pin_written_warm_ups), so once delayed the literal keeps the
+// start a statement without a reference at `t` or before would lose.
+template <NodeType node>
+static tref anchor_at_now(tref part, size_t i, bool statement) {
+	using tau = tree<node>;
+	tref v = nullptr;
+	for (tref x : tau::get(part).select_top(is_child<node, tau::io_var>))
+		if (!is_io_initial<node>(x)) { v = x; break; }
+	if (!v) return part;
+	tref now = tau::get(tau::bf, delay_part<node>(v, forward_offset<node>(v)));
+	tref lit = tau::build_bf_eq(now, now);
+	if (!statement) return tau::build_wff_and(part, lit);
+	trefs ch = tau::get(part)[0].get_children();
+	ch[i] = tau::build_wff_and(ch[i], lit);
+	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
+}
+
+// shift_forward_references on one outermost formula. The `always` clauses
+// whose bodies have no temporal operator share one start, the deepest
+// lookback among them, so they are delayed together by the furthest forward
+// reference among them; any other top-level clause is delayed alone, and
+// each statement in it starts at its own lookback. A statement read `delta`
+// steps later starts `delta` steps later, so each keeps its meaning.
+template <NodeType node>
+static result<tref> shift_forward_references_of_wff(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	// the written literals must reach the decision procedures unfolded
+	use_hooks_guard<node> hooks_off(false);
+	auto ahead = [](tref part) {
+		int_t j = 0;
+		for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
+			j = std::max(j, forward_offset<node>(v));
+		return j;
+	};
+	if (ahead(fm) == 0) return r.with_value(fm);
+	// without a future operator the formula is one invariant
+	trefs conjuncts = tau::get(fm).find_top(
+		is_future_temporal_quantifier<node>)
+		? get_cnf_wff_clauses<node>(fm) : trefs{ fm };
+	auto is_temporal = [](tref n) {
+		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
+	};
+	auto is_always = [&](tref c) {
+		return tau::get(c).child_is(tau::wff_always)
+			&& !is_temporal(tau::get(c)[0].first());
+	};
+	// the body a statement's anchor joins: the right side of U, R and W
+	auto body_of = [](tref st) -> size_t {
+		const auto& t = tau::get(st);
+		return t.child_is(tau::wff_until) || t.child_is(tau::wff_release)
+			|| t.child_is(tau::wff_weak_until) ? 1 : 0;
+	};
+	auto is_statement = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_always) || t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until) || t.child_is(tau::wff_release)
+			|| t.child_is(tau::wff_weak_until);
+	};
+	auto is_input_stream = [](tref n) {
+		return io_var_direction<node>(n) == 1;
+	};
+	int_t always_ahead = 0;
+	bool always_now = false;
+	tref first_always = nullptr;
+	for (tref c : conjuncts) if (is_always(c)) {
+		always_ahead = std::max(always_ahead, ahead(c));
+		always_now = always_now || reads_now_or_before<node>(c);
+		if (!first_always) first_always = c;
+	}
+	for (tref& c : conjuncts) {
+		const bool aw = is_always(c);
+		const int_t delta = aw ? always_ahead : ahead(c);
+		if (delta == 0) continue;
+		if (tau::get(c).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+		})) return r.with_error(code::unsupported_operation,
+			"a forward reference [t+k] in a clause with since or "
+			"trigger is not supported",
+			{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+		// The delay would choose the path of an E after the environment
+		// gave the input of the step it is delayed to. With no input the
+		// tree is one path, so the delay keeps the meaning.
+		if (tau::get(c).find_top([](tref n) {
+				return tau::get(n).child_is(tau::wff_E); })
+			&& tau::get(fm).find_top(is_input_stream))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with E is not "
+				"supported in a formula over inputs",
+				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+		if (aw) {
+			if (!always_now && c == first_always)
+				c = anchor_at_now<node>(c, 0, true);
+		} else if (!is_temporal(c)) {
+			if (!reads_now_or_before<node>(c))
+				c = anchor_at_now<node>(c, 0, false);
+		} else {
+			subtree_map<node, tref> anchored;
+			for (tref st : tau::get(c).select_top(is_statement))
+				if (!reads_now_or_before<node>(st))
+					anchored[st] = anchor_at_now<node>(st,
+						body_of(st), true);
+			if (!anchored.empty())
+				c = rewriter::replace<node>(c, anchored);
+		}
+		c = delay_part<node>(c, delta);
+	}
+	tref out = conjuncts[0];
+	for (size_t i = 1; i < conjuncts.size(); ++i)
+		out = tau::build_wff_and(out, conjuncts[i]);
+	return r.with_value(out);
+}
+
+/** @internal @copydoc shift_forward_references @endinternal */
+template <NodeType node>
+result<tref> shift_forward_references(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm) return r.with_value(fm);
+	// a reference's offsets index a recurrence, which only looks back
+	for (tref o : tau::get(fm).select_all(is<node, tau::offsets>))
+		if (tau::get(o).find_top(is<node, tau::fwd_shift>))
+			return r.with_error(code::invalid_argument,
+				"a forward offset [n+k] is not allowed in a recurrence "
+				"relation", {{label::value, truncate_for_message(
+					TAU_TO_STR(o))}});
+	subtree_map<node, tref> changes;
+	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
+		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w));
+		if (s != w) changes[w] = s;
+	}
+	return r.with_value(changes.empty() ? fm
+		: rewriter::replace<node>(fm, changes));
 }
 
 // Fast extractors (not depending in extractors, just direct access to the tree structure)

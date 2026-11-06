@@ -7,21 +7,10 @@
 #include <memory>
 #include <set>
 
-namespace idni::tau_lang {
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "interpreter"
 
-// True if `atom` is a bf_neq disequality over an atomless-typed BA -- the
-// shape a pure inequality web needs. Structural only: does not inspect
-// operand shape beyond the top-level operator, since solve_inequality_
-// system_atomless's cofactor elimination doesn't require the variable at
-// the top either (e.g. `o1[t]!=o2[t]` XOR-folds to `o1[t]^o2[t] != 0`).
-template <NodeType node>
-static bool ocltl_direct_decode_atom_shaped(tref atom) {
-	using tau = tree<node>;
-	const auto& t = tau::get(atom);
-	if (!t.has_child()) return false;
-	if (t[0].value.nt != tau::bf_neq) return false;
-	return pack_type_is_atomless<node>(find_ba_type<node>(atom));
-}
+namespace idni::tau_lang {
 
 // True when every atom on an edge's template list is direct-decode shaped --
 // the whole edge is then eligible for the atomless decode below instead of
@@ -29,7 +18,7 @@ static bool ocltl_direct_decode_atom_shaped(tref atom) {
 template <NodeType node>
 static bool ocltl_direct_decode_edge_eligible(const trefs& tmpls) {
 	for (tref atom : tmpls)
-		if (!ocltl_direct_decode_atom_shaped<node>(atom)) return false;
+		if (!atomless_disequality_shaped<node>(atom)) return false;
 	return true;
 }
 
@@ -40,9 +29,8 @@ template <NodeType node>
 static bool ocltl_is_output_coord(tref v) {
 	using tau = tree<node>;
 	const auto& tv = tau::get(v);
-	bool is_input = tv.child_is(tau::io_var)
-		? tv[0].is_input_variable() : tv.is_input_variable();
-	return !is_input;
+	return io_var_direction<node>(tv.child_is(tau::io_var)
+		? tv.first() : v) != 1;
 }
 
 // Direct Prop-4/TABA-distinct-representatives decode for an eligible edge:
@@ -105,81 +93,7 @@ static result<std::optional<solution<node>>> ocltl_direct_decode_edge(
 				&& get_io_time_point<node>(v) == time_point)
 				coord_index(v);
 
-	solution<node> sol;
-	std::vector<bool> consumed(grounded.size(), false);
-	for (tref var : coords) {
-		inequality_system<node> sys;
-		bool var_constrained = false;
-		for (size_t i = 0; i < grounded.size(); ++i) {
-			if (consumed[i]) continue;
-			tref g = rewriter::replace<node>(grounded[i], sol);
-			trefs fv = get_free_vars<node>(g);
-			if (fv.empty()
-				|| (fv.size() == 1 && tau::subtree_equals(fv[0], var)))
-			{
-				sys.insert(g);
-				consumed[i] = true;
-				if (!fv.empty()) var_constrained = true;
-			}
-			// else: still names a second, not-yet-decided coordinate --
-			// deferred to that coordinate's own turn.
-		}
-		solver_options opts;
-		opts.type_id = find_ba_type<node>(var);
-		opts.splitter_one = node::ba::splitter_one(
-			get_ba_type_tree<node>(opts.type_id));
-		opts.ledger = &ledger;
-		TAU_TRY(auto val, solve_inequality_system_atomless<node>(sys, opts));
-		// Genuinely unsat for this history: a rejected candidate, not
-		// necessarily a failure of the whole step.
-		if (!val) return r.with_value(std::nullopt);
-		// The solver's keys are bf-wrapped variables, not the bare `var`
-		// from get_free_vars; unwrap to compare by content. Keep the
-		// matched bf-wrapped key as `sol_key`: both the substitution below
-		// and this function's return value need that shape.
-		tref v = nullptr;
-		tref sol_key = var; // unconstrained fallback: never matched again
-		for (const auto& [k, kv] : *val) {
-			tref k_var = tau::get(k).child_is(tau::variable)
-				? tau::get(k).first_tree().get() : k;
-			if (tau::subtree_equals(k_var, var)) { v = kv; sol_key = k; break; }
-		}
-		if (!v && var_constrained)
-			// var was named by a row of sys, so a miss here is a bug, not
-			// the unconstrained case below -- bail rather than silently
-			// substitute a value that may violate its own constraint.
-			return r.with_value(std::nullopt);
-		// var had no constraint of its own (every atom mentioning it was
-		// also mutual and got attributed elsewhere -- shouldn't happen for
-		// a real spec, but any concrete element is a valid witness here).
-		if (!v) v = pack_zero_constant<node>(opts.type_id);
-		if (!v) v = tau::_0(opts.type_id);
-		sol[sol_key] = v;
-	}
-	// An unconsumed atom is fine as long as no coordinate this edge is
-	// deciding is still tangled in it -- e.g. a before-stream-start
-	// lookback reference (only possible during warm-up, grounded at
-	// time_point) never becomes a coordinate and is never substituted, so
-	// such an atom is vacuously satisfiable (an infinite-domain existential
-	// over a coordinate never picked) and safe to leave alone. Two
-	// coordinates still tangled together past every turn is the real
-	// "unexpected shape" this guards against.
-	for (size_t i = 0; i < grounded.size(); ++i) {
-		if (consumed[i]) continue;
-		tref g = rewriter::replace<node>(grounded[i], sol);
-		for (tref v : get_free_vars<node>(g))
-			for (tref c : coords)
-				if (tau::subtree_equals(c, v))
-					return r.with_value(std::nullopt);
-	}
-	// Commit every coordinate this edge decided, once, only now that the
-	// whole edge succeeded -- v is registered exactly as the solver
-	// produced it. A discarded decode (nullopt above) commits nothing.
-	for (const auto& [key, v] : sol) {
-		TAU_TRY_VOID(ledger_commit_witness<node>(ledger, v,
-			tau::get(v).get_ba_type()));
-	}
-	return r.with_value(std::move(sol));
+	return atomless_decode_coordinates<node>(grounded, coords, ledger);
 }
 
 /** @internal @copydoc table_step_provider::table_step_provider @endinternal */
@@ -234,9 +148,9 @@ table_step_provider<node>::table_step_provider(
 			// LOG_* is only defined when linked against the interpreter;
 			// an emitted artifact includes this file standalone.
 			if (!edge.empty() && !eligible)
-				LOG_DEBUG << "table_step_provider: edge falls back to "
-					"solution_with_max_update (template atoms are not a "
-					"pure atomless inequality web)\n";
+				LOG_DEBUG << "Edge falls back to solution_with_max_update, "
+					"its template atoms are not a pure atomless "
+					"inequality web";
 #endif
 			elig_state.push_back(eligible);
 		}
@@ -275,7 +189,7 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		if (!history_.empty()) {
 			trefs parts;
 			for (const auto& h : history_) parts.push_back(h->get());
-			TAU_TRY(auto sol, solve_step_outputs<node>(tau::build_wff_and(parts),
+			TAU_TRY(auto sol, solve_step_outputs_as_given<node>(tau::build_wff_and(parts),
 				0, found_, ledger_));
 			if (!sol) return r.with_assert_check_error(
 				code::internal_error, "the values before step 0 of the "
@@ -374,7 +288,7 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 					grounded_t, *mem));
 			}
 			TAU_TRY(auto ws_r, solve_step_outputs<node>(tau::build_wff_and(grounded),
-				(int_t)time_point, found_, ledger_));
+				(int_t)time_point, found_, ledger_, *mem, 0));
 			ws = std::move(ws_r);
 			if (!ws) return r.with_assert_check_error(code::internal_error,
 				"no values satisfy the outputs of the strategy edge");
@@ -409,13 +323,9 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 				// Folded through the rejected-candidate pattern, so an
 				// unnormalized fallback formula never turns this edge's
 				// witness solve into a hard failure.
-				auto sc = r.open("rejected candidate");
-				r.info("the witness conjunction did not normalize",
-					{{label::value, truncate_for_message(
-						tau::get(current).to_str())}});
-				report rep = std::move(normalized).report();
-				rep.demote_errors_to_warnings();
-				r.append(std::move(rep));
+				append_rejected_candidate(r, "the witness conjunction did "
+					"not normalize", tau::get(current).to_str(),
+					std::move(normalized).report());
 			}
 			auto ws_r = solution_with_max_update<node>(current, time_point);
 			if (ws_r.has_value()) ws = std::move(ws_r).value();
@@ -424,11 +334,9 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 				// unlike the normalization above, this is the
 				// edge's only attempt at a witness, so the
 				// report stays an error.
-				auto sc = r.open("rejected candidate");
-				r.info("the witness conjunction did not solve",
-					{{label::value, truncate_for_message(
-						tau::get(current).to_str())}});
-				r.append(std::move(ws_r).report());
+				append_rejected_candidate(r, "the witness conjunction "
+					"did not solve", tau::get(current).to_str(),
+					std::move(ws_r).report(), false);
 				ws = std::nullopt;
 			}
 		}
@@ -582,38 +490,34 @@ make_table_provider(const ltl_aba_solution<node>& given)
 	strat.edges.resize(n_states);
 	std::vector<std::vector<trefs>> templates(n_states);
 	std::vector<std::vector<std::vector<bool>>> template_is_counter(n_states);
-	for (size_t s = 0; s < n_states; ++s) {
-		const auto& edges = sol.aut.edges.size() > s
-		                  ? sol.aut.edges[s] : std::vector<hoa_edge>{};
-		for (auto& e : edges) {
-			// One edge per cube; an unparsable guard label refuses the edge.
-			auto cubes = parse_guard_cubes(e.guard_label);
-			if (!cubes) continue;
-			for (auto& cube : *cubes) {
-				codegen::edge ed;
-				ed.dst = e.dst;
-				ed.guard = guard_from_cube(cube,
-					matched_ap_idx, flag_out_ap_idx, flag_out_negated);
-				trefs tmpls;
-				std::vector<bool> is_counter;
-				for (auto& [ap_idx, positive] : cube) {
-					if (ap_idx >= sol.aut.aps.size())
-						continue;
-					const auto& prop = sol.aut.aps[ap_idx];
-					if (template_props.count(prop)) {
-						tref atom = prop_to_atom.at(prop);
-						tmpls.push_back(positive ? atom
-							: tree<node>::build_wff_neg(atom));
-						is_counter.push_back(
-							sol.counter_relativized_props.count(prop) > 0);
-					}
-				}
-				strat.edges[s].push_back(std::move(ed));
-				templates[s].push_back(std::move(tmpls));
-				template_is_counter[s].push_back(std::move(is_counter));
+	TAU_TRY_VOID(for_each_edge_cube(sol.aut, matched_ap_idx,
+		flag_out_ap_idx, flag_out_negated,
+		[&](size_t s, size_t dst, const hoa_label::cube& cube,
+			std::vector<std::int8_t> guard) -> result<void>
+	{
+		result<void> er;
+		codegen::edge ed;
+		ed.dst = dst;
+		ed.guard = std::move(guard);
+		trefs tmpls;
+		std::vector<bool> is_counter;
+		for (auto& [ap_idx, positive] : cube) {
+			if (ap_idx >= sol.aut.aps.size())
+				continue;
+			const auto& prop = sol.aut.aps[ap_idx];
+			if (template_props.count(prop)) {
+				tref atom = prop_to_atom.at(prop);
+				tmpls.push_back(positive ? atom
+					: tree<node>::build_wff_neg(atom));
+				is_counter.push_back(
+					sol.counter_relativized_props.count(prop) > 0);
 			}
 		}
-	}
+		strat.edges[s].push_back(std::move(ed));
+		templates[s].push_back(std::move(tmpls));
+		template_is_counter[s].push_back(std::move(is_counter));
+		return er.with_value();
+	}));
 
 	auto [lookback, hip] = compute_auto_continue_bounds<node>(sol.atoms);
 	// Positional atoms were relativized by apply_step_counter_encoding; the

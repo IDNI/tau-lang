@@ -45,6 +45,8 @@ struct messages {
 	static constexpr sv failed_to_calculate_initial_spec
 		= "Failed to calculate initial spec";
 	static constexpr sv no_input_provided = "No input provided";
+	static constexpr sv input_and_output_on_one_file
+		= "an input and an output stream name the same file";
 	static constexpr sv auto_continue_is_false = "Auto continue is false";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv generated_constant_too_large = "A value the "
@@ -70,8 +72,15 @@ struct messages {
 	static constexpr sv specification_could_not_be_compiled
 		= "the specification could not be compiled";
 	static constexpr sv failed_to_write_outputs = "Failed to write outputs";
+	static constexpr sv bv_extreme_undecided
+		= "a step of the search for an extreme bitvector solution stayed "
+		  "undecided, so no answer is given";
+	static constexpr sv no_minimum_found
+		= "Solutions exist, but no minimum solution was found";
+	static constexpr sv no_maximum_found
+		= "Solutions exist, but no maximum solution was found";
 	static constexpr sv bdd_node_table_exhausted
-		= "bdd node table exhausted: a node did not fit, so the result "
+		= "bdd node table exhausted: a node or variable did not fit, so the result "
 		  "is unknown and no answer is given";
 	static constexpr sv no_ba_element_assigned_to_output
 		= "No Boolean algebra element assigned to output";
@@ -84,14 +93,23 @@ struct messages {
 	static constexpr sv unknown_realizability_no_verdict
 		= "UNKNOWN: the synthesis backend failed or produced no "
 		  "verdict; realizability could not be decided";
+	static constexpr sv unknown_realizability_unsupported_shape
+		= "UNKNOWN: the LTL(ABA) pipeline does not support the shape "
+		  "of this formula (see above); realizability could not be "
+		  "decided";
 	static constexpr sv unknown_realizability_timed_out
 		= "UNKNOWN: the synthesis backend failed, timed out or "
 		  "refused the formula; realizability could not be decided";
+	static constexpr sv unknown_ctl_star_no_reduction
+		= "UNKNOWN: the CTL* formula has no reduction to LTL; "
+		  "realizability could not be decided";
 	static constexpr sv unknown_ctl_star_e_witness
 		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
-		  "witness over a past operator ranges over every input "
-		  "branch, which is stricter than E; realizability could "
-		  "not be decided";
+		  "witness is encoded more strictly than E (over a past "
+		  "operator it ranges over every input branch; asked at "
+		  "several steps past --ltl-ctl-star-tableau-max-states, it "
+		  "shares its directions with the witnesses of the other "
+		  "steps); realizability could not be decided";
 	static constexpr sv unknown_satisfiability_no_verdict
 		= "UNKNOWN: the synthesis backend failed or produced no "
 		  "verdict; satisfiability could not be decided";
@@ -184,6 +202,21 @@ inline bool step_awaiting_input(const report& rep) {
 	return report_has_code(rep, code::invalid_state);
 }
 
+/// @brief Keep the pause marker of a step out of the next print of @p rep.
+///
+/// A step that pauses with auto continue off fails with
+/// messages::auto_continue_is_false, so callers of the API see no value.
+/// The pause is a normal stop, so a print shows the rest of the report only:
+/// another error the step merged before it pauses still prints.
+/// @param rep The step's report.
+inline void hide_step_pause(const report& rep) {
+	const auto& nodes = rep.nodes();
+	for (size_t i = 0; i < nodes.size(); ++i)
+		if (nodes[i].tag == code::invalid_state
+			&& rep.str(nodes[i].key) == messages::auto_continue_is_false)
+				nodes[i].printed = true;
+}
+
 /// @brief Collapses newlines and caps the length of value text quoted in a
 /// diagnostic message, so a whole spec pasted as an input value does not
 /// flood the report.
@@ -199,6 +232,28 @@ inline std::string truncate_for_message(std::string_view v,
 	for (char c : v) s += (c == '\n' || c == '\r') ? ' ' : c;
 	if (s.size() > max_len) s = s.substr(0, max_len) + "...";
 	return s;
+}
+
+/// @brief Appends the report of a candidate that lost a search to @p r,
+/// under a "rejected candidate" scope whose info says why it lost and
+/// names it in a label::value attr.
+/// @tparam R A report, or a result whose report takes the candidate.
+/// @param r The report of the search.
+/// @param why Why the candidate was rejected.
+/// @param candidate The rendered candidate; it goes through
+///        truncate_for_message.
+/// @param cand The report of the candidate.
+/// @param demote Whether the errors of @p cand become warnings. Pass false
+///        when the search itself fails, so that the errors of the losing
+///        candidates explain that failure.
+template <typename R>
+void append_rejected_candidate(R& r, std::string_view why,
+	std::string_view candidate, report&& cand, bool demote = true)
+{
+	auto sc = r.open("rejected candidate");
+	r.info(why, {{label::value, truncate_for_message(candidate)}});
+	if (demote) cand.demote_errors_to_warnings();
+	r.append(std::move(cand));
 }
 
 } // namespace idni::tau_lang

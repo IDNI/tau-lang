@@ -345,8 +345,9 @@ struct api {
 	 * general solver. Default 2000, 0 = unlimited. */
 	static void set_max_constant_size(size_t n);
 	/**
-	 * @brief Wall-clock cap in seconds on each external `ltlsynt` /
-	 * `ltl2tgba` call (`ltl_timeout_sec_param`); 0 disables the watchdog,
+	 * @brief Wall-clock cap in seconds on each external Spot call
+	 * (`ltlsynt`, `autfilt`, `ltlfilt`; `ltl_timeout_sec_param`); 0 disables
+	 * the watchdog,
 	 * a negative value restores the default 60. Values above one day
 	 * (86400) clamp.
 	 */
@@ -370,6 +371,12 @@ struct api {
 	 */
 	static void set_ltl_hoa_max_states(size_t n);
 	/**
+	 * @brief Cap on the states of the tableau that decides a CTL* `E`
+	 * asked at several steps (`ltl_ctl_star_tableau_max_states_param`);
+	 * Default 64, 0 = unlimited. Past it an unrealizable answer is unknown.
+	 */
+	static void set_ltl_ctl_star_tableau_max_states(size_t n);
+	/**
 	 * @brief Cap on the DNF cubes a HOA guard label may expand into in
 	 * the Algorithm D product game (`ltl_guard_max_cubes_param`);
 	 * Default 512, 0 = unlimited.
@@ -381,6 +388,26 @@ struct api {
 	 * UNKNOWN. Default 64, 0 = unlimited.
 	 */
 	static void set_ltl_max_refinement_rounds(size_t n);
+	/**
+	 * @brief Cap on the rounds of one data fixpoint: a strategy checked
+	 * against the data, a data game over formulas
+	 * (`ltl_data_fixpoint_rounds_param`); on the cap the verdict is
+	 * UNKNOWN. Default 64, at most 4096, and 0 means 4096.
+	 */
+	static void set_ltl_data_fixpoint_rounds(size_t n);
+	/**
+	 * @brief Steps of the run that checks a realizable verdict of the LTL
+	 * pipeline (`ltl_self_check_steps_param`); a clause the run violates
+	 * turns the verdict into UNKNOWN. Default 64, 0 = no check.
+	 */
+	static void set_ltl_self_check_steps(size_t n);
+	/**
+	 * @brief Most states of a strategy of ltlsynt, after the minimisation
+	 * of `ltl-minimize-strategy` (`ltl_strategy_max_states_param`). Above
+	 * it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy
+	 * still above it answers UNKNOWN. Default 0 = no bound.
+	 */
+	static void set_ltl_strategy_max_states(size_t n);
 	/**
 	 * @brief Cap on the strategy paths the multi-step window oracle
 	 * examines per check (`ltl_window_max_paths_param`); a hit cap yields
@@ -448,10 +475,26 @@ struct api {
 	 */
 	static void set_bf_dependence_max_nodes(size_t n);
 	/**
+	 * @brief Most nodes of a formula a debug or trace line prints
+	 * (`log_max_nodes`), counting a shared subterm once per occurrence; a
+	 * larger formula prints as its size. Default 10000, 0 = unlimited.
+	 */
+	static void set_log_max_nodes(size_t n);
+	/**
 	 * @brief Enable the semantic (winning-region) fallback of the temporal
 	 * pointwise revision; OFF by default (see `pwr_semantic_fallback`).
 	 */
 	static void set_pwr_semantic_fallback(bool on);
+	/**
+	 * @brief Decide and run the parts of a conjunction that share no
+	 * output each for itself (`ltl_compositional_param`); OFF by default.
+	 */
+	static void set_ltl_compositional(bool on);
+	/**
+	 * @brief Merge the bisimilar states of each strategy ltlsynt returns
+	 * (`ltl_minimize_strategy_param`); OFF by default.
+	 */
+	static void set_ltl_minimize_strategy(bool on);
 	/**
 	 * @brief Propagate the constants a step formula determines before its
 	 * paths are enumerated (`interpreter::definitional_propagation`); ON
@@ -556,12 +599,20 @@ struct api {
 	/// The effective largest accepted HOA state count
 	/// (default 2^22, 0 = unlimited).
 	static size_t get_ltl_hoa_max_states();
+	/// The effective CTL* E tableau state cap (default 64, 0 = unlimited).
+	static size_t get_ltl_ctl_star_tableau_max_states();
 	/// The effective DNF cube cap of a HOA guard
 	/// (default 512, 0 = unlimited).
 	static size_t get_ltl_guard_max_cubes();
 	/// The effective ABA-oracle refinement round cap
 	/// (default 64, 0 = unlimited).
 	static size_t get_ltl_max_refinement_rounds();
+	/// The effective data fixpoint round cap (default 64, at most 4096).
+	static size_t get_ltl_data_fixpoint_rounds();
+	/// The steps of the self-check of a realizable verdict (default 64).
+	static size_t get_ltl_self_check_steps();
+	/// The bound on the states of a strategy (default 0 = no bound).
+	static size_t get_ltl_strategy_max_states();
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
@@ -595,6 +646,9 @@ struct api {
 	/// The effective BDD node cap of the variable-dependence test
 	/// (default 65536, 0 = unlimited).
 	static size_t get_bf_dependence_max_nodes();
+	/// The node cap of a formula in a log line (default 10000,
+	/// 0 = unlimited).
+	static size_t get_log_max_nodes();
 	/// The Tau-BA decision pin cap (`ba-decision-pins`; default
 	/// 4096, 0 = no pinning; 0 in a pack without tau).
 	static size_t get_ba_decision_pins();
@@ -619,8 +673,6 @@ struct api {
 	/// Enable or disable ANSI colour in engine output, the same switch
 	/// the CLI exposes as --color. Off makes diagnostics plain text.
 	static void set_colors(bool state);
-	/// Enable or disable JSON output format for printing.
-	static void set_json(bool state);
 	/// Set the Boost.Log severity threshold. Messages below this level
 	/// are suppressed.
 	static void set_severity(severity_level level);
@@ -738,6 +790,10 @@ struct api {
 	 * @return The number of tree nodes freed.
 	 */
 	static size_t reset();
+
+	/// Whether reset() ran after @p i was built. @p i then holds freed
+	/// nodes, and destroying it is the only safe use left.
+	static bool released(const interpreter<node>& i);
 
 	// -----------------------------------------------------------------------
 	// Querying
@@ -920,8 +976,8 @@ struct api {
 	/// @copydoc onf(const std::string&, const std::string&)
 	static result<htref> onf(htref formula, htref var);
 
-	/// Convert a formula to prenex normal form (PNF): all quantifiers
-	/// pulled to the front.
+	/// Prenex normal form is not implemented: every overload reports
+	/// `code::unsupported_operation`. `nnf` and `qelim` are the alternatives.
 	static result<std::string> pnf(const std::string& formula);
 	/// @copydoc pnf(const std::string&)
 	static result<tref> pnf(tref formula);
@@ -1006,6 +1062,20 @@ struct api {
 	static result<bool> realizable(tref spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(htref spec);
+	/**
+	 * @brief The AIGER circuit (`aag`) of a controller for the spec file
+	 * text @p spec (definitions, then the main formula), whose streams
+	 * must all be bv[1] (see aiger_of): its inputs and outputs are
+	 * the input and output streams. An error outside that fragment, for an
+	 * unrealizable spec, and without Spot.
+	 */
+	static result<std::string> aiger(const std::string& spec);
+	/**
+	 * @brief The formula of the spec file text @p spec that aiger and
+	 * `tau gen --machine` synthesize a controller of: the main formula with
+	 * its definitions applied, prepared as realizable prepares it.
+	 */
+	static result<tref> bit_spec(const std::string& spec);
 	/// The formula realizable(spec) decides: the spec simplified with the
 	/// warm-ups it is written with, its always statements merged into one
 	/// always part, then normalized. The REPL's `ltl` explains this one.
@@ -1072,10 +1142,12 @@ struct api {
 	 *
 	 * The conjuncts are the operands of the main formula's top-level `&&`,
 	 * with `always (A && B)` split into `always A` and `always B`
-	 * (G distributes over conjunction). Both properties are monotone in
-	 * the conjunct set, so a deletion pass that drops a conjunct whenever
-	 * the rest still conflicts ends on a subset-minimal core: n + 1
-	 * decisions for n conjuncts.
+	 * (G distributes over conjunction). Every checked subset keeps the
+	 * start of the always part: each of its conjuncts is checked from the
+	 * deepest lookback of the whole always part. Both properties are then
+	 * monotone in the conjunct set, so a deletion pass that drops a
+	 * conjunct whenever the rest still conflicts ends on a subset-minimal
+	 * core: n + 1 decisions for n conjuncts.
 	 *
 	 * The string overload parses a full specification (definitions,
 	 * trailing '.'), as get_interpreter does.
@@ -1260,7 +1332,8 @@ struct api {
 	/// quantifier IDs, unnests G-in-G, and checks for semantic errors.
 	/// @param use_defaults  When true, apply default type rules.
 	/// @return The inferred expression, or a structured error on type errors.
-	static result<tref> infer(tref expr, bool use_defaults = true);
+	static result<tref> infer(tref expr, bool use_defaults = true,
+		std::optional<size_t> default_type = std::nullopt);
 
 	/// Infer types and apply local simplifications (e.g. 1 & 0 → 0,
 	/// canonical quantifier IDs, reget in post-order).
@@ -1287,10 +1360,21 @@ private:
 	/// Handles both spec nodes (via tau_lang::get_nso_rr) and bare
 	/// wff/bf nodes (via resolve_io_vars).
 	static result<rr<node>> get_nso_rr(tref expr);
+	/// The tail of both step() overloads: writes the outputs of
+	/// @p stepped, returns the ones write() writes, runs the update the
+	/// step carries and, with @p pause, refuses a step that does not
+	/// continue on its own. @p r holds the report of the step so far.
+	static result<std::map<stream_at, std::string>> finish_step(
+		interpreter<node>& i,
+		result<std::map<stream_at, std::string>>&& r,
+		result<typename interpreter<node>::step_result>&& stepped,
+		bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().
 	static result<tref> get_spec(const std::string& spec, bool as_written);
 	/// get_formula_or_term() without the construction hooks, for the
-	/// decision procedures, which keep the warm-ups as written.
+	/// decision procedures, which keep the warm-ups as written; an input
+	/// that is no formula or term, a spec with definitions, reads through
+	/// get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a

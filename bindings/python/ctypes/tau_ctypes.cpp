@@ -17,6 +17,8 @@
 #include <unordered_map>
 #include <memory>
 #include <atomic>
+#include <cstdio>
+#include <optional>
 #include <sstream>
 #include <vector>
 
@@ -39,6 +41,30 @@ void disable_logging_once() {
 	g_logging_disabled = true;
 }
 
+// Runs tau_init and reads the TAU_* variables, once. A failure stays in
+// g_init_error and answers every entry point that needs the engine.
+std::string g_init_error;
+void init_once() {
+	static bool done = false;
+	if (done) return;
+	done = true;
+	auto init = tau_init<node_t>();
+	if (init.has_value()) init.merge(idni::options().load_env("TAU_"));
+	if (init.has_value()) return;
+	std::ostringstream oss;
+	oss << init.report();
+	g_init_error = "init: " + oss.str();
+}
+
+// The lock of an entry point, with the engine initialized.
+struct engine_lock {
+	std::lock_guard<std::mutex> lg{ g_mtx };
+	engine_lock() {
+		disable_logging_once();
+		init_once();
+	}
+};
+
 // Handle counter for synthesized interpreters
 std::atomic<int64_t> g_next_handle{1};
 std::unordered_map<int64_t, std::unique_ptr<interpreter<node_t>>> g_interpreters;
@@ -49,6 +75,55 @@ std::unordered_map<int64_t, std::unique_ptr<interpreter<node_t>>> g_interpreters
 
 void skip_ws(const char*& p) {
 	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') ++p;
+}
+
+// The four hex digits at p as a number, or nullopt.
+std::optional<unsigned> parse_hex4(const char* p) {
+	unsigned v = 0;
+	for (int i = 0; i < 4; ++i) {
+		const char c = p[i];
+		v <<= 4;
+		if (c >= '0' && c <= '9') v |= c - '0';
+		else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
+		else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
+		else return std::nullopt;
+	}
+	return v;
+}
+
+void append_utf8(std::string& out, unsigned cp) {
+	if (cp < 0x80) out += static_cast<char>(cp);
+	else if (cp < 0x800) {
+		out += static_cast<char>(0xC0 | (cp >> 6));
+		out += static_cast<char>(0x80 | (cp & 0x3F));
+	} else if (cp < 0x10000) {
+		out += static_cast<char>(0xE0 | (cp >> 12));
+		out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+		out += static_cast<char>(0x80 | (cp & 0x3F));
+	} else {
+		out += static_cast<char>(0xF0 | (cp >> 18));
+		out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+		out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+		out += static_cast<char>(0x80 | (cp & 0x3F));
+	}
+}
+
+// Decodes the \uXXXX at p, which points at the 'u', leaving p on its last
+// digit. A UTF-16 surrogate pair spans two escapes.
+bool parse_json_unicode(const char*& p, std::string& out) {
+	auto cp = parse_hex4(p + 1);
+	if (!cp) return false;
+	p += 4;
+	if (*cp >= 0xDC00 && *cp <= 0xDFFF) return false;
+	if (*cp >= 0xD800 && *cp <= 0xDBFF) {
+		if (p[1] != '\\' || p[2] != 'u') return false;
+		auto low = parse_hex4(p + 3);
+		if (!low || *low < 0xDC00 || *low > 0xDFFF) return false;
+		p += 6;
+		*cp = 0x10000 + ((*cp - 0xD800) << 10) + (*low - 0xDC00);
+	}
+	append_utf8(out, *cp);
+	return true;
 }
 
 // Parse a JSON-quoted string. p must point at the opening '"'.
@@ -68,7 +143,12 @@ bool parse_json_string(const char*& p, std::string& out) {
 				case 'n':  out += '\n'; break;
 				case 't':  out += '\t'; break;
 				case 'r':  out += '\r'; break;
-				default:   out += *p;   break;
+				case 'b':  out += '\b'; break;
+				case 'f':  out += '\f'; break;
+				case 'u':
+					if (!parse_json_unicode(p, out)) return false;
+					break;
+				default:   return false;
 			}
 		} else {
 			out += *p;
@@ -121,7 +201,14 @@ std::string json_escape(const std::string& s) {
 			case '\n': out += "\\n";  break;
 			case '\r': out += "\\r";  break;
 			case '\t': out += "\\t";  break;
-			default:   out += c;      break;
+			default:
+				if (static_cast<unsigned char>(c) < 0x20) {
+					char hex[7];
+					std::snprintf(hex, sizeof hex, "\\u%04x",
+						static_cast<unsigned>(c));
+					out += hex;
+				} else out += c;
+				break;
 		}
 	}
 	return out;
@@ -132,7 +219,7 @@ std::string build_step_json(
 	const std::map<stream_at, std::string>& outputs, int64_t state)
 {
 	std::ostringstream ss;
-	ss << "{";
+	ss << "{\"outputs\": {";
 	bool first = true;
 	for (const auto& [sa, val] : outputs) {
 		if (!first) ss << ", ";
@@ -140,9 +227,7 @@ std::string build_step_json(
 		   << json_escape(val) << "\"";
 		first = false;
 	}
-	if (!first) ss << ", ";
-	ss << "\"state\": " << state;
-	ss << "}";
+	ss << "}, \"state\": " << state << "}";
 	return ss.str();
 }
 
@@ -158,21 +243,57 @@ std::string build_json_array(const std::vector<std::string>& items) {
 	return ss.str();
 }
 
-// The formula's recurrence relation, its main formula keeping the warm-up
-// of each clause as written (pin_written_warm_ups), as get_interpreter
-// reads it; nullopt when it does not parse.
-std::optional<rr<node_t>> nso_rr_as_written(const char* formula) {
-	std::optional<rr<node_t>> nso;
-	{
-		use_hooks_guard<node_t> hooks_off(false);
-		auto r = get_nso_rr<node_t>(tau::get(formula).value_or(nullptr));
-		if (r.has_value()) nso = std::move(r.value());
+// Sets the last error to the report of @p r, as an internal error.
+template <typename Result>
+void set_internal_error(const Result& r) {
+	std::ostringstream oss;
+	oss << r.report();
+	g_last_error = "internal: " + oss.str();
+}
+
+// Runs @p body as an entry point: under the lock, logging off and the last
+// error cleared, unless the engine failed to initialize; an exception is reported as an internal error and
+// answered with @p on_error.
+template <typename T, typename Body>
+T guarded_call(T on_error, Body&& body) {
+	engine_lock lock;
+	g_last_error = g_init_error;
+	if (!g_init_error.empty()) return on_error;
+	try {
+		return body();
+	} catch (const std::exception& e) {
+		g_last_error = std::string("internal: ") + e.what();
+	} catch (...) {
+		g_last_error = "internal: unknown exception";
 	}
-	if (!nso || !nso->main || !nso->main->get()) return nso;
-	auto pinned = tau_api::pin_main(nso->main->get());
-	if (!pinned.has_value()) return {};
-	nso->main = tau::geth(tau::reget(pinned.value()));
-	return nso;
+	return on_error;
+}
+
+// The interpreter @p handle names, or null with "invalid handle" as the
+// last error.
+interpreter<node_t>* find_interpreter(int64_t handle) {
+	auto it = g_interpreters.find(handle);
+	if (it != g_interpreters.end()) return it->second.get();
+	g_last_error = "invalid handle";
+	return nullptr;
+}
+
+// The realizability verdict of the spec, as the nanobind module and the
+// string api give it; nullopt when it has none, with the reason in
+// g_last_error and @p parse_failed set when the spec does not parse.
+std::optional<bool> realizable_verdict(const char* formula,
+	bool& parse_failed)
+{
+	auto r = tau_api::realizable(std::string(formula));
+	if (r.has_value()) return r.value();
+	parse_failed = report_has_code(r.report(),
+		idni::tau_lang::code::parse_error);
+	if (parse_failed) {
+		g_last_error = "parse error";
+		auto hint = classify_parse_error<node_t>(formula);
+		if (!hint.empty()) g_last_error += ": " + hint;
+	} else set_internal_error(r);
+	return std::nullopt;
 }
 
 } // anonymous namespace
@@ -182,43 +303,17 @@ std::optional<rr<node_t>> nso_rr_as_written(const char* formula) {
 // ---------------------------------------------------------------------------
 
 extern "C" int tau_lang_decide(const char* formula) {
-	if (!formula) {
-		std::lock_guard<std::mutex> lg(g_mtx);
-		g_last_error = "null formula pointer";
-		return TAU_LTL_INTERNAL_ERR;
-	}
-	std::lock_guard<std::mutex> lg(g_mtx);
-	disable_logging_once();
-	g_last_error.clear();
-
-	try {
-		auto nso = nso_rr_as_written(formula);
-		if (!nso.has_value()) {
-			g_last_error = "parse error";
-			auto hint = classify_parse_error<node_t>(formula);
-			if (!hint.empty()) g_last_error += ": " + hint;
-			return TAU_LTL_PARSE_ERROR;
-		}
-		tref fm = nso.value().main->get();
-		if (!fm) {
-			g_last_error = "empty formula";
-			return TAU_LTL_PARSE_ERROR;
-		}
-		auto sat_r = is_tau_formula_sat<node_t>(fm);
-		if (!sat_r.has_value()) {
-			std::ostringstream oss;
-			oss << sat_r.report();
-			g_last_error = "internal: " + oss.str();
+	return guarded_call(TAU_LTL_INTERNAL_ERR, [&] {
+		if (!formula) {
+			g_last_error = "null formula pointer";
 			return TAU_LTL_INTERNAL_ERR;
 		}
-		return sat_r.value() ? TAU_LTL_REALIZABLE : TAU_LTL_UNREALIZABLE;
-	} catch (const std::exception& e) {
-		g_last_error = std::string("internal: ") + e.what();
-		return TAU_LTL_INTERNAL_ERR;
-	} catch (...) {
-		g_last_error = "internal: unknown exception";
-		return TAU_LTL_INTERNAL_ERR;
-	}
+		bool parse_failed = false;
+		auto real = realizable_verdict(formula, parse_failed);
+		if (!real) return parse_failed ? TAU_LTL_PARSE_ERROR
+			: TAU_LTL_INTERNAL_ERR;
+		return *real ? TAU_LTL_REALIZABLE : TAU_LTL_UNREALIZABLE;
+	});
 }
 
 extern "C" const char* tau_lang_last_error(void) {
@@ -231,37 +326,17 @@ extern "C" const char* tau_lang_last_error(void) {
 // ---------------------------------------------------------------------------
 
 extern "C" int64_t tau_lang_synthesize(const char* formula) {
-	if (!formula) {
-		std::lock_guard<std::mutex> lg(g_mtx);
-		g_last_error = "null formula pointer";
-		return TAU_LTL_SYNTH_INTERNAL_ERR;
-	}
-	std::lock_guard<std::mutex> lg(g_mtx);
-	disable_logging_once();
-	g_last_error.clear();
-
-	try {
-		// 1. Parse and check realizability
-		auto nso = nso_rr_as_written(formula);
-		if (!nso.has_value()) {
-			g_last_error = "parse error";
-			auto hint = classify_parse_error<node_t>(formula);
-			if (!hint.empty()) g_last_error += ": " + hint;
-			return TAU_LTL_SYNTH_PARSE_ERROR;
-		}
-		tref fm = nso.value().main->get();
-		if (!fm) {
-			g_last_error = "empty formula";
-			return TAU_LTL_SYNTH_PARSE_ERROR;
-		}
-		auto sat_r = is_tau_formula_sat<node_t>(fm);
-		if (!sat_r.has_value()) {
-			std::ostringstream oss;
-			oss << sat_r.report();
-			g_last_error = "internal: " + oss.str();
+	return guarded_call<int64_t>(TAU_LTL_SYNTH_INTERNAL_ERR, [&]() -> int64_t {
+		if (!formula) {
+			g_last_error = "null formula pointer";
 			return TAU_LTL_SYNTH_INTERNAL_ERR;
 		}
-		if (!sat_r.value()) {
+		// 1. Parse and check realizability
+		bool parse_failed = false;
+		auto real = realizable_verdict(formula, parse_failed);
+		if (!real) return parse_failed ? TAU_LTL_SYNTH_PARSE_ERROR
+			: TAU_LTL_SYNTH_INTERNAL_ERR;
+		if (!*real) {
 			g_last_error = "formula is unrealizable";
 			return TAU_LTL_SYNTH_UNREALIZABLE;
 		}
@@ -269,9 +344,7 @@ extern "C" int64_t tau_lang_synthesize(const char* formula) {
 		// 2. Create an interpreter (Mealy machine) via the high-level API
 		auto interp_opt = tau_api::get_interpreter(std::string(formula));
 		if (!interp_opt.has_value()) {
-			std::ostringstream oss;
-			oss << interp_opt.report();
-			g_last_error = "internal: " + oss.str();
+			set_internal_error(interp_opt);
 			return TAU_LTL_SYNTH_INTERNAL_ERR;
 		}
 
@@ -280,30 +353,16 @@ extern "C" int64_t tau_lang_synthesize(const char* formula) {
 		g_interpreters[handle] = std::make_unique<interpreter<node_t>>(
 			std::move(interp_opt.value()));
 		return handle;
-	} catch (const std::exception& e) {
-		g_last_error = std::string("internal: ") + e.what();
-		return TAU_LTL_SYNTH_INTERNAL_ERR;
-	} catch (...) {
-		g_last_error = "internal: unknown exception";
-		return TAU_LTL_SYNTH_INTERNAL_ERR;
-	}
+	});
 }
 
 extern "C" const char* tau_lang_mealy_step(int64_t handle,
 	const char* input_json)
 {
-	std::lock_guard<std::mutex> lg(g_mtx);
-	disable_logging_once();
-	g_last_error.clear();
-	g_step_result.clear();
-
-	try {
-		auto it = g_interpreters.find(handle);
-		if (it == g_interpreters.end()) {
-			g_last_error = "invalid handle";
-			return nullptr;
-		}
-		auto& interp = *it->second;
+	return guarded_call<const char*>(nullptr, [&]() -> const char* {
+		g_step_result.clear();
+		auto* interp = find_interpreter(handle);
+		if (!interp) return nullptr;
 
 		// Parse input JSON into stream_at map
 		std::map<std::string, std::string> input_map;
@@ -317,7 +376,7 @@ extern "C" const char* tau_lang_mealy_step(int64_t handle,
 		// Build the inputs map expected by api::step
 		std::map<stream_at, std::string> inputs;
 		for (const auto& [name, value] : input_map) {
-			inputs[{name, static_cast<size_t>(interp.time_point)}] = value;
+			inputs[{name, static_cast<size_t>(interp->time_point)}] = value;
 		}
 
 		// Execute one step — always use with-inputs overload
@@ -325,79 +384,47 @@ extern "C" const char* tau_lang_mealy_step(int64_t handle,
 		// interactive=false: skip auto_continue check which is only
 		// relevant for CLI pause/prompt — C API callers manage their
 		// own stepping loop.
-		auto result = tau_api::step(interp, std::move(inputs),
+		auto result = tau_api::step(*interp, std::move(inputs),
 			/*interactive=*/false);
 		if (!result.has_value()) {
-			std::ostringstream oss;
-			oss << result.report();
-			g_last_error = "internal: " + oss.str();
+			set_internal_error(result);
 			return nullptr;
 		}
 
 		// Build JSON result including state
 		g_step_result = build_step_json(
-			result.value(), static_cast<int64_t>(interp.time_point));
+			result.value(), static_cast<int64_t>(interp->time_point));
 		return g_step_result.c_str();
-	} catch (const std::exception& e) {
-		g_last_error = std::string("internal: ") + e.what();
-		return nullptr;
-	} catch (...) {
-		g_last_error = "internal: unknown exception";
-		return nullptr;
-	}
+	});
 }
 
 extern "C" const char* tau_lang_mealy_output_vars(int64_t handle) {
-	std::lock_guard<std::mutex> lg(g_mtx);
-	disable_logging_once();
-	g_last_error.clear();
-	g_output_vars_result.clear();
-
-	try {
-		auto it = g_interpreters.find(handle);
-		if (it == g_interpreters.end()) {
-			g_last_error = "invalid handle";
-			return nullptr;
-		}
-		auto& interp = *it->second;
+	return guarded_call<const char*>(nullptr, [&]() -> const char* {
+		g_output_vars_result.clear();
+		auto* interp = find_interpreter(handle);
+		if (!interp) return nullptr;
 
 		std::vector<std::string> output_names;
-		for (const auto& [var, _] : interp.ctx.outputs) {
-			std::string name = get_var_name<node_t>(var->get());
-			if (!name.empty() && name.front() != '_')
-				output_names.push_back(name);
+		for (const auto& [var, _] : interp->ctx.outputs) {
+			if (!interpreter<node_t>::is_excluded_output(var->get()))
+				output_names.push_back(
+					get_var_name<node_t>(var->get()));
 		}
 
 		g_output_vars_result = build_json_array(output_names);
 		return g_output_vars_result.c_str();
-	} catch (const std::exception& e) {
-		g_last_error = std::string("internal: ") + e.what();
-		return nullptr;
-	} catch (...) {
-		g_last_error = "internal: unknown exception";
-		return nullptr;
-	}
+	});
 }
 
 extern "C" const char* tau_lang_mealy_input_vars(int64_t handle) {
-	std::lock_guard<std::mutex> lg(g_mtx);
-	disable_logging_once();
-	g_last_error.clear();
-	g_input_vars_result.clear();
+	return guarded_call<const char*>(nullptr, [&]() -> const char* {
+		g_input_vars_result.clear();
+		auto* interp = find_interpreter(handle);
+		if (!interp) return nullptr;
 
-	try {
-		auto it = g_interpreters.find(handle);
-		if (it == g_interpreters.end()) {
-			g_last_error = "invalid handle";
-			return nullptr;
-		}
-		auto& interp = *it->second;
-
-		auto needed = tau_api::get_inputs_for_step(interp);
+		auto needed = tau_api::get_inputs_for_step(*interp);
 		if (!needed.has_value()) {
-			std::ostringstream oss;
-			oss << needed.report();
-			g_last_error = "internal: " + oss.str();
+			set_internal_error(needed);
 			return nullptr;
 		}
 		std::vector<std::string> input_names;
@@ -407,34 +434,23 @@ extern "C" const char* tau_lang_mealy_input_vars(int64_t handle) {
 
 		g_input_vars_result = build_json_array(input_names);
 		return g_input_vars_result.c_str();
-	} catch (const std::exception& e) {
-		g_last_error = std::string("internal: ") + e.what();
-		return nullptr;
-	} catch (...) {
-		g_last_error = "internal: unknown exception";
-		return nullptr;
-	}
+	});
 }
 
 extern "C" int64_t tau_lang_mealy_state(int64_t handle) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	g_last_error.clear();
-
-	auto it = g_interpreters.find(handle);
-	if (it == g_interpreters.end()) {
-		g_last_error = "invalid handle";
-		return -1;
-	}
-	return static_cast<int64_t>(it->second->time_point);
+	auto* interp = find_interpreter(handle);
+	return interp ? static_cast<int64_t>(interp->time_point) : -1;
 }
 
 extern "C" void tau_lang_mealy_free(int64_t handle) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	g_interpreters.erase(handle);
 }
 
 extern "C" int64_t tau_lang_reset(void) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	g_last_error.clear();
 	// The machines go first: an interpreter holds raw trefs the sweep in
 	// api::reset cannot see.
@@ -457,7 +473,7 @@ std::string g_algorithm_result;
 } // namespace
 
 extern "C" int tau_lang_set_limit(const char* name, uint64_t value) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	g_last_error.clear();
 	const auto* l = find_limit(name);
 	if (!l) {
@@ -470,7 +486,7 @@ extern "C" int tau_lang_set_limit(const char* name, uint64_t value) {
 }
 
 extern "C" int tau_lang_get_limit(const char* name, uint64_t* value) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	g_last_error.clear();
 	const auto* l = find_limit(name);
 	if (!l) {
@@ -483,7 +499,7 @@ extern "C" int tau_lang_get_limit(const char* name, uint64_t* value) {
 }
 
 extern "C" const char* tau_lang_limit_names(void) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	std::vector<std::string> names;
 	for (const auto& l : tau_api::count_limits()) names.emplace_back(l.name);
 	g_names_result = build_json_array(names);
@@ -491,32 +507,32 @@ extern "C" const char* tau_lang_limit_names(void) {
 }
 
 extern "C" void tau_lang_set_gc_growth_factor(double factor) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	tau_api::set_gc_growth_factor(factor);
 }
 
 extern "C" double tau_lang_get_gc_growth_factor(void) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	return tau_api::get_gc_growth_factor();
 }
 
 extern "C" void tau_lang_set_ltl_timeout_sec(int64_t seconds) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	tau_api::set_ltl_timeout_sec(static_cast<long>(seconds));
 }
 
 extern "C" int64_t tau_lang_get_ltl_timeout_sec(void) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	return static_cast<int64_t>(tau_api::get_ltl_timeout_sec());
 }
 
 extern "C" void tau_lang_set_ltl_algorithm(const char* algorithm) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	tau_api::set_ltl_algorithm(algorithm ? algorithm : "");
 }
 
 extern "C" const char* tau_lang_get_ltl_algorithm(void) {
-	std::lock_guard<std::mutex> lg(g_mtx);
+	engine_lock lock;
 	g_algorithm_result = tau_api::get_ltl_algorithm();
 	return g_algorithm_result.c_str();
 }

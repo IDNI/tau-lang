@@ -45,7 +45,8 @@ jobs:
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: ubuntu-24.04
     name: Require a green test run
-    timeout-minutes: 90
+    # A Test Release run takes about four hours.
+    timeout-minutes: 330
     # Dispatching a missing Test Release run needs actions: write; every build
     # job keeps the workflow-level read-only token.
     permissions:
@@ -53,9 +54,9 @@ jobs:
       actions: write
     steps:
       # Package only a commit whose own Test Release run passed. A commit with
-      # no completed run gets one dispatched and waited on: the packages
-      # rebuild the tests anyway, this only avoids spending a package build on
-      # a commit already known to be broken.
+      # no run gets one dispatched and waited on: the packages rebuild the
+      # tests anyway, this only avoids spending a package build on a commit
+      # already known to be broken.
       - name: Require Test Release to pass for this commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,10 +67,24 @@ jobs:
         run: |
           set -euo pipefail
 
-          conclusion=$(gh api "$RUNS?head_sha=$SHA&status=completed" \
-            --jq '.workflow_runs[0].conclusion // "none"')
+          # A run already queued or in progress for this commit is waited on:
+          # dispatching another would cancel it through the Test Release
+          # concurrency group.
+          run_id=$(gh api "$RUNS?head_sha=$SHA" \
+            --jq '[.workflow_runs[] | select(.status != "completed")][0].id // empty')
 
-          if [ "$conclusion" = "none" ]; then
+          if [ -z "$run_id" ]; then
+            conclusion=$(gh api "$RUNS?head_sha=$SHA&status=completed" \
+              --jq '.workflow_runs[0].conclusion // "none"')
+            if [ "$conclusion" != "none" ]; then
+              echo "Test Release conclusion for $SHA: $conclusion"
+              if [ "$conclusion" != "success" ]; then
+                echo "::error::Test Release did not pass for this commit ($conclusion)"
+                exit 1
+              fi
+              exit 0
+            fi
+
             # workflow_dispatch takes a branch, never a sha, so a run can only
             # be requested for this commit while it is still the branch head.
             head=$(gh api "repos/$REPO/commits/$BRANCH" --jq .sha)
@@ -79,10 +94,9 @@ jobs:
               exit 1
             fi
 
-            echo "No completed Test Release for $SHA; dispatching one"
-            gh workflow run test-release.yml --ref "$BRANCH"
+            echo "No Test Release for $SHA; dispatching one"
+            gh workflow run test-release.yml -R "$REPO" --ref "$BRANCH"
 
-            run_id=""
             for _ in $(seq 30); do
               sleep 10
               run_id=$(gh api "$RUNS?head_sha=$SHA" --jq '.workflow_runs[0].id // empty')
@@ -92,12 +106,28 @@ jobs:
               echo "::error::dispatched Test Release for $SHA never appeared"
               exit 1
             fi
-
-            # blocks until the run finishes; non-zero exit if it did not pass
-            gh run watch "$run_id" --exit-status
-            exit 0
+          else
+            echo "Waiting on Test Release run $run_id for $SHA"
           fi
 
+          # Poll instead of `gh run watch`, which exits on the first failed
+          # API call; up to 30 consecutive failed calls are tolerated.
+          failures=0
+          while :; do
+            sleep 60
+            if ! state=$(gh api "repos/$REPO/actions/runs/$run_id" \
+                --jq '.status + " " + (.conclusion // "")'); then
+              failures=$((failures + 1))
+              if [ "$failures" -ge 30 ]; then
+                echo "::error::cannot read Test Release run $run_id"
+                exit 1
+              fi
+              continue
+            fi
+            failures=0
+            read -r status conclusion <<< "$state"
+            [ "$status" = "completed" ] && break
+          done
           echo "Test Release conclusion for $SHA: $conclusion"
           if [ "$conclusion" != "success" ]; then
             echo "::error::Test Release did not pass for this commit ($conclusion)"
@@ -109,7 +139,9 @@ jobs:
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 170
+    # The package image builds with no warm ccache, then runs the whole suite
+    # (release-all) on 4 cores: more than two hours.
+    timeout-minutes: 240
     env:
       BUILD_JOBS: 4
     steps:
@@ -220,7 +252,9 @@ jobs:
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    # The package image builds with no warm ccache, then runs the whole suite
+    # (release-all) on 4 cores: more than two hours.
+    timeout-minutes: 240
     env:
       BUILD_JOBS: 4
     steps:
@@ -407,7 +441,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: packages-darwin-x86_64
-          path: ${{ env.PKG_DIR }}
+          # Only the packages: the CPack staging tree in the folder links to
+          # /Applications, and following it runs upload-artifact out of memory.
+          path: |
+            ${{ env.PKG_DIR }}/*.dmg
+            ${{ env.PKG_DIR }}/*.zip
 
   # The Intel macOS wheel. delocate retags it macosx_*_x86_64.
   macos-x86_64-wheel:
@@ -606,7 +644,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: packages-darwin-arm64
-          path: ${{ env.PKG_DIR }}
+          # Only the packages: the CPack staging tree in the folder links to
+          # /Applications, and following it runs upload-artifact out of memory.
+          path: |
+            ${{ env.PKG_DIR }}/*.dmg
+            ${{ env.PKG_DIR }}/*.zip
 
   # The macOS wheel is arm64 (the macos-15 image) and delocate retags it
   # macosx_*_arm64. nanobind and delocate come from pip. The cvc5 runtime
@@ -884,7 +926,7 @@ jobs:
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
       - name: Locate the wheel
-        run: echo "WHEEL_DIR=$PWD/build/release-msvc/bindings/python/nanobind/wheel" >> "$GITHUB_ENV"
+        run: echo "WHEEL_DIR=$(cygpath -m "$PWD")/build/release-msvc/bindings/python/nanobind/wheel" >> "$GITHUB_ENV"
 
       # The repair step rewrites the wheel. Check the repaired artifact before
       # upload: its tag, module, bundled cvc5 DLLs and paths.
@@ -1068,7 +1110,7 @@ jobs:
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
       - name: Locate the wheel
-        run: echo "WHEEL_DIR=$PWD/build/release-msvc-arm64/bindings/python/nanobind/wheel" >> "$GITHUB_ENV"
+        run: echo "WHEEL_DIR=$(cygpath -m "$PWD")/build/release-msvc-arm64/bindings/python/nanobind/wheel" >> "$GITHUB_ENV"
 
       # The repair step rewrites the wheel. Check the repaired artifact before
       # upload: its tag, module, bundled cvc5 DLLs and paths.
@@ -1084,118 +1126,14 @@ jobs:
           name: packages-windows-arm64-msvc-wheel
           path: ${{ env.WHEEL_DIR }}/*.whl
 
-  # One SDK box per platform, packaged on its own: a cross box cannot share the
-  # native box's install path or its toolchain.
-  linux-sdk:
-    name: WebAssembly · SDK (${{ matrix.format }})
-    needs: [ check_date, check_tests ]
-    if: ${{ needs.check_date.outputs.should_run != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 200
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - preset: release-wasm-sdk-packages-deb
-            format: deb
-          - preset: release-wasm-sdk-packages-rpm
-            format: rpm
-    env:
-      BUILD_JOBS: 4
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
-        with:
-          driver-opts: |
-            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
-            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
-
-      # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
-      # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
-
-      # The preset name contains `package`, so the stage builds and packs.
-      - name: Build and package the SDK box
-        run: |
-          ./dev docker wasm-sdk-packages \
-            --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
-            --build-arg SDK_FORMAT=${{ matrix.format }} \
-            --build-arg NIGHTLY=yes \
-            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
-            --secret id=gh_token,env=GH_TOKEN \
-            --cache-from type=gha,scope=tau-deps \
-            --cache-from type=gha,scope=tau-wasm-deps
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAU_PACKAGES_DIR: sdk-packages
-
-      - name: Locate Linux packages
-        run: echo "PKG_DIR=$PWD/sdk-packages" >> "$GITHUB_ENV"
-
-      - name: Upload the SDK package
-        uses: actions/upload-artifact@v7
-        with:
-          name: packages-linux-sdk-${{ matrix.preset }}
-          path: ${{ env.PKG_DIR }}
-
-  # The npm package of the wasm library. The build folder is the package:
-  # configure writes its package.json. No registry publish.
-  wasm-npm:
-    name: WebAssembly · npm
-    needs: [ check_date, check_tests ]
-    if: ${{ needs.check_date.outputs.should_run != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 140
-    env:
-      BUILD_JOBS: 4
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
-        with:
-          driver-opts: |
-            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
-            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
-
-      # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
-      # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
-
-      - name: Build and pack the npm package
-        run: |
-          ./dev docker wasm-npm \
-            --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
-            --build-arg NIGHTLY=yes \
-            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
-            --secret id=gh_token,env=GH_TOKEN \
-            --cache-from type=gha,scope=tau-deps \
-            --cache-from type=gha,scope=tau-wasm-deps
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAU_NPM_DIR: npm
-
-      - name: Upload the npm package
-        uses: actions/upload-artifact@v7
-        with:
-          name: packages-wasm-npm
-          path: npm/*.tgz
-          if-no-files-found: error
-
   # A nightly publishes every package job that passed. A failed job does not
   # stop the others, and the run fails only when no job built a package.
   publish:
     name: Publish
     needs: [ check_date, check_tests, linux, linux-arm64, linux-arm64-wheel,
-      linux-x86_64-wheel, linux-sdk, macos, macos-wheel, macos-x86_64,
+      linux-x86_64-wheel, macos, macos-wheel, macos-x86_64,
       macos-x86_64-wheel, windows-msvc, windows-msvc-wheel, windows-arm64-msvc,
-      windows-arm64-msvc-wheel, wasm-npm ]
+      windows-arm64-msvc-wheel ]
     if: >-
       ${{ always() && needs.check_date.outputs.should_run != 'false'
       && needs.check_tests.result == 'success' }}
@@ -1237,16 +1175,6 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: packages-linux-x86_64-wheel
-          path: packages
-
-      # Upload is the last step of each matrix entry, so an artifact exists
-      # only for an entry that passed, also when another entry failed.
-      - name: Download the SDK packages
-        if: needs.linux-sdk.result == 'success' || needs.linux-sdk.result == 'failure'
-        uses: actions/download-artifact@v8
-        with:
-          pattern: packages-linux-sdk-*
-          merge-multiple: true
           path: packages
 
       - name: Download the macOS arm64 packages
@@ -1291,13 +1219,6 @@ jobs:
           name: packages-windows-arm64-msvc
           path: packages
 
-      - name: Download the npm package
-        if: needs.wasm-npm.result == 'success'
-        uses: actions/download-artifact@v8
-        with:
-          name: packages-wasm-npm
-          path: packages
-
       - name: Download the MSVC wheel
         if: needs.windows-msvc-wheel.result == 'success'
         uses: actions/download-artifact@v8
@@ -1331,6 +1252,12 @@ jobs:
       # package holds it. It fails if either file is missing.
       - name: Add the Spot source
         run: scripts/spot-source.sh packages
+
+      # The packages and wheels ship GMP beside cvc5 (LGPLv3), so the release
+      # also carries its source: the tarball, the Windows vcpkg port and the
+      # build scripts that licenses/gmp/SOURCE.md.in names.
+      - name: Add the GMP source
+        run: scripts/gmp-source.sh packages
 
       - name: Read version and date
         run: |
@@ -1391,11 +1318,12 @@ jobs:
     needs: check_date
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 130
+    timeout-minutes: 350
     name: Coverage report
     env:
-      # ubuntu-24.04 runners are 4-core
-      TAU_BUILD_JOBS: 4
+      # Two jobs keep the coverage compiles of the integration tests within
+      # the 16 GB of an ubuntu-24.04 runner.
+      TAU_BUILD_JOBS: 2
       TAU_STORE_KEEP: 3
     steps:
       - uses: actions/checkout@v7

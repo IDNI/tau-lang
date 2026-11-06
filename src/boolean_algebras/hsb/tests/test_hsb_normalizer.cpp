@@ -11,8 +11,11 @@
 //   (N5) Phase-1 correctness   — hsb_halfspace::normalize() divides by the
 //                                absolute value of the highest-indexed coeff.
 
+#include <random>
+
 #include "test_init.h"
 #include "boolean_algebras/hsb/hsb.h"
+#include "test_hsb_helpers.h"
 
 using idni::tau_lang::hsb;
 using idni::tau_lang::hsb_halfspace;
@@ -20,17 +23,17 @@ using idni::tau_lang::normalize_hsb;
 using idni::tau_lang::is_hsb_zero;
 using idni::tau_lang::is_hsb_one;
 
+// The exact value of a decimal literal.
+static idni::tau_lang::hsb_rational exact_text(const char* s) {
+	return *idni::tau_lang::hsb_rational::parse(s);
+}
+
 // =============================================================================
 // Helpers
 // =============================================================================
 
-static hsb make_hs(std::vector<double> w, double b) {
-	hsb_halfspace h; h.w = std::move(w); h.b = b;
-	return hsb::from_halfspace(h);
-}
-
 static hsb_halfspace make_raw_hs(std::vector<double> w, double b) {
-	hsb_halfspace h; h.w = std::move(w); h.b = b;
+	hsb_halfspace h; h.w = exact(w); h.b = exact(b);
 	return h;
 }
 
@@ -66,16 +69,16 @@ TEST_SUITE("hsb_normalizer — hsb_halfspace::normalize (Phase 1)") {
 		auto hn = h.normalize();
 		// divisor = |4| = 4: w=[1], b=-2
 		CHECK(hn.w.size() == 1);
-		CHECK(hn.w[0] == doctest::Approx(1.0));
-		CHECK(hn.b   == doctest::Approx(-2.0));
+		CHECK(hn.w[0] == exact_text("1.0"));
+		CHECK(hn.b   == exact_text("-2.0"));
 	}
 
 	TEST_CASE("1D: negative leading coefficient preserved in sign") {
 		auto h  = make_raw_hs({-3.0}, 6.0);
 		auto hn = h.normalize();
 		// divisor = |-3| = 3: w=[-1], b=2
-		CHECK(hn.w[0] == doctest::Approx(-1.0));
-		CHECK(hn.b    == doctest::Approx(2.0));
+		CHECK(hn.w[0] == exact_text("-1.0"));
+		CHECK(hn.b    == exact_text("2.0"));
 	}
 
 	TEST_CASE("2D: normalize divides by |w[highest non-zero]|") {
@@ -83,9 +86,9 @@ TEST_SUITE("hsb_normalizer — hsb_halfspace::normalize (Phase 1)") {
 		auto h  = make_raw_hs({4.0, 2.0}, 0.0);
 		auto hn = h.normalize();
 		REQUIRE(hn.w.size() == 2);
-		CHECK(hn.w[0] == doctest::Approx(2.0));
-		CHECK(hn.w[1] == doctest::Approx(1.0));
-		CHECK(hn.b    == doctest::Approx(0.0));
+		CHECK(hn.w[0] == exact_text("2.0"));
+		CHECK(hn.w[1] == exact_text("1.0"));
+		CHECK(hn.b    == exact_text("0.0"));
 	}
 
 	TEST_CASE("2D: trailing zero coefficient — uses last non-zero") {
@@ -93,9 +96,9 @@ TEST_SUITE("hsb_normalizer — hsb_halfspace::normalize (Phase 1)") {
 		auto h  = make_raw_hs({0.0, -6.0}, 12.0);
 		auto hn = h.normalize();
 		REQUIRE(hn.w.size() == 2);
-		CHECK(hn.w[0] == doctest::Approx(0.0));
-		CHECK(hn.w[1] == doctest::Approx(-1.0));
-		CHECK(hn.b    == doctest::Approx(2.0));
+		CHECK(hn.w[0] == exact_text("0.0"));
+		CHECK(hn.w[1] == exact_text("-1.0"));
+		CHECK(hn.b    == exact_text("2.0"));
 	}
 
 	TEST_CASE("already-normalized halfspace is unchanged") {
@@ -103,18 +106,18 @@ TEST_SUITE("hsb_normalizer — hsb_halfspace::normalize (Phase 1)") {
 		auto hn = h.normalize();
 		// highest non-zero index=1, |w[1]|=1 → no change
 		REQUIRE(hn.w.size() == 2);
-		CHECK(hn.w[0] == doctest::Approx(1.0));
-		CHECK(hn.w[1] == doctest::Approx(-1.0));
-		CHECK(hn.b    == doctest::Approx(3.0));
+		CHECK(hn.w[0] == exact_text("1.0"));
+		CHECK(hn.w[1] == exact_text("-1.0"));
+		CHECK(hn.b    == exact_text("3.0"));
 	}
 
 	TEST_CASE("zero vector is returned unchanged") {
 		auto h  = make_raw_hs({0.0, 0.0}, 5.0);
 		auto hn = h.normalize();
 		REQUIRE(hn.w.size() == 2);
-		CHECK(hn.w[0] == doctest::Approx(0.0));
-		CHECK(hn.w[1] == doctest::Approx(0.0));
-		CHECK(hn.b    == doctest::Approx(5.0));
+		CHECK(hn.w[0] == exact_text("0.0"));
+		CHECK(hn.w[1] == exact_text("0.0"));
+		CHECK(hn.b    == exact_text("5.0"));
 	}
 
 	TEST_CASE("is_strict() is preserved by normalization") {
@@ -273,6 +276,20 @@ TEST_SUITE("hsb_normalizer — (N1) semantic equivalence") {
 		auto x = make_hs({1.0, 0.0, 0.0}, -5.0)
 		       & make_hs({0.0, 1.0, 0.0}, -5.0)
 		       & make_hs({0.0, 0.0, 1.0}, -5.0);
+		auto n = normalize_hsb(x);
+		CHECK(is_hsb_zero(n ^ x));
+	}
+
+	// x[1] is unconstrained, so slicing passes over it to x[0]
+	TEST_CASE("3D conjunction skipping a dimension: normalize preserves region") {
+		auto x = make_hs({0.0, 0.0, 1.0}, -5.0) & make_hs({1.0}, -5.0);
+		auto n = normalize_hsb(x);
+		CHECK(is_hsb_zero(n ^ x));
+	}
+
+	// two boundaries on x[1] that differ in their x[0] coefficient
+	TEST_CASE("2D halfspaces crossing on x[1]: normalize preserves region") {
+		auto x = make_hs({1.0, 1.0}, 0.0) | make_hs({-1.0, 1.0}, 0.0);
 		auto n = normalize_hsb(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
@@ -575,3 +592,197 @@ TEST_SUITE("hsb_normalizer — multi-dimensional inputs") {
 	}
 
 } // TEST_SUITE multi-dimensional
+
+// =============================================================================
+// TEST SUITE: normalize_hsb — boundary cells
+// =============================================================================
+
+// Whether @p p lies in the region of @p f.
+static bool member(const hsb& f, const std::vector<idni::tau_lang::hsb_rational>& p) {
+	switch (f.root_kind()) {
+	case hsb::kind::bot: return false;
+	case hsb::kind::top: return true;
+	case hsb::kind::halfspace: return f.root_halfspace().contains(p);
+	case hsb::kind::not_: return !member(f.inner(), p);
+	case hsb::kind::and_: return member(f.lhs(), p) && member(f.rhs(), p);
+	case hsb::kind::or_: return member(f.lhs(), p) || member(f.rhs(), p);
+	}
+	return false;
+}
+
+// normalize_hsb keeps every point of @p x, boundary points included, adds
+// none, and keeps no empty cell.
+static void check_boundary_preserved(const hsb& x) {
+	auto n = normalize_hsb(x);
+	CHECK(is_hsb_zero(n ^ x));
+	const std::string coords[] = { "-2", "-1", "-1/2", "0", "1/2", "1", "2" };
+	for (const auto& a : coords)
+		for (const auto& b : coords) {
+			std::vector<idni::tau_lang::hsb_rational> p{
+				exact_text(a.c_str()), exact_text(b.c_str()) };
+			CAPTURE(a); CAPTURE(b);
+			CHECK(member(n, p) == member(x, p));
+		}
+	std::vector<hsb> clauses;
+	collect_clauses(n, clauses);
+	for (const auto& c : clauses) CHECK_FALSE(is_hsb_zero(c));
+}
+
+// The interval constraints of the decomposition solve each halfspace for its
+// highest-indexed variable; a normal such as (1, 1) has its strictness set by
+// the sign of the lowest-indexed one, so the cells meeting on such a boundary
+// are where the two readings could part.
+TEST_SUITE("hsb_normalizer — boundary cells") {
+
+	// x[1] >= -x[0] && x[1] <= x[0]: both non-strict, the wedge holds its
+	// apex (0, 0) and both edges
+	TEST_CASE("closed wedge keeps its apex and edges") {
+		check_boundary_preserved(
+			make_hs({-1.0, -1.0}, 0.0) & make_hs({-1.0, 1.0}, 0.0));
+	}
+
+	// The boundaries -x[0] and x[0] of x[1] cross at 0 and swap order there,
+	// so each side of the crossing needs its own cells.
+	//
+	// x[1] < -x[0] && x[1] > x[0]: both strict, no edge point
+	TEST_CASE("open wedge keeps no edge point") {
+		check_boundary_preserved(
+			make_hs({1.0, 1.0}, 0.0) & make_hs({1.0, -1.0}, 0.0));
+	}
+
+	// x[1] < -x[0] && x[1] <= x[0]: one strict, one non-strict edge
+	TEST_CASE("half-open wedge keeps one edge") {
+		check_boundary_preserved(
+			make_hs({1.0, 1.0}, 0.0) & make_hs({-1.0, 1.0}, 0.0));
+	}
+
+	TEST_CASE("union and complement of wedges") {
+		auto closed = make_hs({-1.0, -1.0}, 0.0) & make_hs({-1.0, 1.0}, 0.0);
+		auto open = make_hs({1.0, 1.0}, 0.0) & make_hs({1.0, -1.0}, 0.0);
+		check_boundary_preserved(closed | open);
+		check_boundary_preserved(~closed);
+		check_boundary_preserved(~(closed | open));
+	}
+
+	// x[1] >= -x[0] && x[1] < 1 - x[0] && x[0] >= 0: a band between two
+	// parallel (1, 1) boundaries
+	TEST_CASE("band between parallel boundaries") {
+		check_boundary_preserved(make_hs({-1.0, -1.0}, 0.0)
+			& make_hs({1.0, 1.0}, -1.0) & make_hs({-1.0, 0.0}, 0.0));
+	}
+
+} // TEST_SUITE boundary cells
+
+// =============================================================================
+// TEST SUITE: normalize_hsb — crossing boundaries
+// =============================================================================
+
+// The points of {-2, -1, -1/2, 0, 1/2, 1, 2}^dim, on and between the
+// boundaries of small integer halfspaces.
+static std::vector<std::vector<idni::tau_lang::hsb_rational>> grid(size_t dim) {
+	const char* coords[] = { "-2", "-1", "-1/2", "0", "1/2", "1", "2" };
+	std::vector<std::vector<idni::tau_lang::hsb_rational>> pts{ {} };
+	for (size_t d = 0; d < dim; ++d) {
+		std::vector<std::vector<idni::tau_lang::hsb_rational>> next;
+		for (auto& p : pts)
+			for (auto c : coords) {
+				auto q = p;
+				q.push_back(exact_text(c));
+				next.push_back(std::move(q));
+			}
+		pts = std::move(next);
+	}
+	return pts;
+}
+
+// normalize_hsb gives the region of @p x, checked exactly through LRA and on
+// the points of grid(dim), in disjoint nonempty clauses.
+static void check_same_region(const hsb& x, size_t dim) {
+	auto n = normalize_hsb(x);
+	CHECK(is_hsb_zero(n ^ x));
+	size_t wrong = 0;
+	for (const auto& p : grid(dim))
+		if (member(n, p) != member(x, p)) ++wrong;
+	CHECK(wrong == 0);
+	if (n.root_kind() == hsb::kind::bot) return;
+	std::vector<hsb> clauses;
+	collect_clauses(n, clauses);
+	for (size_t i = 0; i < clauses.size(); ++i) {
+		CHECK_FALSE(is_hsb_zero(clauses[i]));
+		for (size_t j = i + 1; j < clauses.size(); ++j)
+			CHECK(is_hsb_zero(clauses[i] & clauses[j]));
+	}
+}
+
+// A random formula over halfspaces with coefficients and bias in [-2, 2].
+static hsb random_formula(std::mt19937& rng, size_t dim, int depth) {
+	std::uniform_int_distribution<int> coef(-2, 2), op(0, 3);
+	if (depth == 0 || op(rng) == 0) {
+		std::vector<double> w(dim);
+		bool nonzero = false;
+		while (!nonzero)
+			for (auto& c : w) {
+				int v = coef(rng);
+				c = v;
+				nonzero |= v != 0;
+			}
+		return make_hs(w, coef(rng));
+	}
+	switch (op(rng)) {
+	case 1: return random_formula(rng, dim, depth - 1)
+		& random_formula(rng, dim, depth - 1);
+	case 2: return random_formula(rng, dim, depth - 1)
+		| random_formula(rng, dim, depth - 1);
+	default: return ~random_formula(rng, dim, depth - 1);
+	}
+}
+
+TEST_SUITE("hsb_normalizer — crossing boundaries") {
+
+	// x[1] < -x[0] && x[1] > x[0]: (-2, -1) lies in the wedge
+	TEST_CASE("wedge left of the crossing keeps its points") {
+		auto x = make_hs({1.0, 1.0}, 0.0) & make_hs({1.0, -1.0}, 0.0);
+		auto n = normalize_hsb(x);
+		std::vector<idni::tau_lang::hsb_rational> p{
+			exact_text("-2"), exact_text("-1") };
+		CHECK(member(n, p));
+		check_same_region(x, 2);
+	}
+
+	// three boundaries of x[1] crossing pairwise at different x[0]
+	TEST_CASE("triangle of three crossing boundaries") {
+		auto x = make_hs({-1.0, -1.0}, 0.0)   // x[1] >= -x[0]
+		       & make_hs({-1.0, 1.0}, 0.0)    // x[1] <= x[0]
+		       & make_hs({1.0, 2.0}, -2.0);   // x[1] < 1 - x[0]/2
+		check_same_region(x, 2);
+		check_same_region(~x, 2);
+	}
+
+	// x[2] between two planes crossing along x[0] = x[1]
+	TEST_CASE("3D wedge between crossing planes") {
+		auto x = make_hs({1.0, 0.0, -1.0}, 0.0)   // x[2] > x[0]
+		       & make_hs({0.0, -1.0, 1.0}, 0.0)   // x[2] <= x[1]
+		       & make_hs({0.0, 0.0, 1.0}, -1.0);  // x[2] < 1
+		check_same_region(x, 3);
+		check_same_region(~x, 3);
+	}
+
+	TEST_CASE("random 2D formulas keep their region") {
+		std::mt19937 rng(20261028);
+		for (int t = 0; t < 40; ++t) {
+			auto x = random_formula(rng, 2, 3);
+			CAPTURE(t);
+			check_same_region(x, 2);
+		}
+	}
+
+	TEST_CASE("random 3D formulas keep their region") {
+		std::mt19937 rng(28102026);
+		for (int t = 0; t < 15; ++t) {
+			auto x = random_formula(rng, 3, 2);
+			CAPTURE(t);
+			check_same_region(x, 3);
+		}
+	}
+
+} // TEST_SUITE crossing boundaries

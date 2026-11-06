@@ -58,7 +58,7 @@ add_ltl_run_test(data_game_strategy_input_goals
 # over the default type the goal needs a value no stream holds: o2 takes it
 # at step 0, as i1 is F there
 add_ltl_run_test(data_game_strategy_new_value
-	"run (always o2[t] = o1[t-1]) && (sometimes o2[t] != 0 && o2[t] != 1 && o2[t] != i1[t]).\\nF.\\nT.\\nF.\\nq\\nq\\n"
+	"run (always o2[t] = o1[t-1]) && (sometimes (o2[t] != 0 && o2[t] != 1 && o2[t] != i1[t])).\\nF.\\nT.\\nF.\\nq\\nq\\n"
 	"o2\\[0\\] := <[^\n]*\n.*o1\\[2\\] := "
 	"no strategy|not executable|unsat")
 
@@ -72,7 +72,7 @@ add_ltl_run_test(data_game_strategy_complement_codes
 # the strategy of a game on the values of bv[2]: against odd inputs o2 takes
 # the value 2
 add_ltl_run_test(data_game_strategy_bv_values
-	"run (always o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && (sometimes o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2]).\\n3\\n1\\n3\\n3\\n1\\n1\\nq\\nq\\n"
+	"run (always o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && (sometimes (o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2])).\\n3\\n1\\n3\\n3\\n1\\n1\\nq\\nq\\n"
 	"o2\\[[0-3]\\] := 2"
 	"no strategy|not executable|unsat")
 
@@ -126,11 +126,13 @@ add_ltl_run_test(fixed_steps_unrealizable_stays_unsat
 
 # a revision of a run of the data game's strategy: the game is solved again
 # for the revised spec from the values already played, and o1 stops
-# alternating
+# alternating; the revision keeps the definition of u, so a second update
+# is read and applied, and neither accepted update is reported as a
+# rejected candidate
 add_ltl_run_test(data_game_strategy_revision
-	"run (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	"Updated specification[^\n]*\n.*o1\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o1\\[6\\] := 1"
-	"cannot follow|unsat|no strategy")
+	"run (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 1.\\nF.\\nalways o1[t]:bv[1] = 0.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*u\\[t\\][^\n]*\n.*o1\\[4\\] := 1\n.*i1\\[5\\].*o1\\[5\\] := 1\n.*Updated specification[^\n]*\n.*o1\\[6\\] := 0\n.*o1\\[7\\] := 0"
+	"cannot follow|unsat|no strategy|candidate was not accepted")
 
 # the revision keeping the running goal o1[t-2] = 1 is unrealizable once o1
 # stays 0: the goal gives way to the update
@@ -144,6 +146,22 @@ add_ltl_run_test(data_game_strategy_revision_drops_goal
 add_ltl_run_test(data_game_strategy_revision_new_stream
 	"run (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o3[t]:bv[1] != o3[t-1]:bv[1].\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*\n.*o3\\[4\\] := 0\n.*o3\\[5\\] := 1\n.*o3\\[6\\] := 0|Updated specification[^\n]*\n.*o3\\[4\\] := 1\n.*o3\\[5\\] := 0\n.*o3\\[6\\] := 1"
+	"cannot follow|unsat|no strategy")
+
+# a revision the data game does not decide, as the qlt synthesis gives its
+# strategy as a safety formula: the run executes that formula from the
+# revision step, and o1 stays 5
+add_ltl_run_test(data_game_strategy_revision_safety_formula
+	"run 6 steps (always u[t] = i2[t] && o1[t]:qlt != o1[t-1]:qlt) && (sometimes o1[t]:qlt > i1[t]:qlt).\\n{1}\\nF.\\nF.\\nalways o1[t]:qlt = {5}:qlt.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*\n.*o1\\[4\\] := 5\n.*o1\\[5\\] := 5"
+	"unsat|could not be decided|o1\\[4\\] := 6")
+
+# a Mealy strategy run as a safety formula outputs u = i1 on every edge; the
+# encoding keeps it out of the transitions, so an update that drops the
+# machine keeps the definition of u, and a second update is still read
+add_ltl_run_test(mealy_strategy_revision_keeps_update_stream
+	"set ltl-data-game-max-nodes 1\\nrun (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).\\nF.\\nF.\\nalways o1[t]:sbf = 1.\\nF.\\nalways o3[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*u\\[t\\][^\n]*\n.*Updated specification[^\n]*u\\[t\\][^\n]*o3\\[t\\][^\n]*\n.*o3\\[5\\] := 1"
 	"cannot follow|unsat|no strategy")
 
 # A qlt stream holds one point of the order at each step: every run below
@@ -199,3 +217,26 @@ add_ltl_run_test(qlt_unrealizable_propositional
 	"run (G ({0}:qlt < i1[t]:qlt)) && (G (F (({0}:qlt != i1[t]:qlt || {1}:qlt != o1[t]:qlt)))).\\nq\\n"
 	"not executable: it is unrealizable"
 	":= |no strategy was synthesised")
+
+# The `ltl` trace of the qlt Algorithms A and B shows the atoms their strategy
+# names and the formula ltlsynt decided; B's strategy is over bookkeeping bits
+# r_i and its d_i are the extracted atoms.
+add_repl_test(ltl_execution-qlt_algorithm_b_trace_names_atoms
+	"set ltl-alg B. ltl G (F (o1[t]:qlt > i1[t]:qlt))"
+	"Data atoms \\(1\\):\n  d_0  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt.*LTL skeleton: [^\n]*r_0.*REALIZABLE"
+	NO_TRACE REQUIRES qlt ltlsynt)
+add_repl_test(ltl_execution-qlt_algorithm_a_trace_skeleton
+	"ltl (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt)))"
+	"Data atoms \\(2\\):.*LTL skeleton: [^\n]*d_0.*REALIZABLE"
+	NO_TRACE REQUIRES qlt ltlsynt)
+# A lookback gives the formula a step guard, so Algorithm B is never offered
+# it: its unfixed initial memory cannot decide an atom.
+add_repl_test(ltl_execution-qlt_algorithm_b_lookback_routed_elsewhere
+	"set ltl-alg B. realizable (G (o1[t]:qlt = o1[t-1]:qlt)) && (F (o1[t]:qlt = {0}:qlt)) && (G (i1[t]:qlt < {5}:qlt -> o1[t]:qlt < {5}:qlt))"
+	": T" REQUIRES qlt ltlsynt)
+# the step formula of a multi-state qlt strategy mixes the state bits' type
+# with qlt; keeping its quantifier block is no warning to the user
+add_multiline_repl_test(ltl_execution-qlt_multi_state_run_no_mixed_type_warning
+	"o1\\[0\\] := -1.*o1\\[1\\] := 2.*o1\\[2\\] := -1.*o1\\[3\\] := 2"
+	STDIN "run 4 steps (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt))).\\nq\\nq\\n"
+	FAIL_REGEX "mix BA types|Error" REQUIRES qlt ltlsynt)

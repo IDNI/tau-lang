@@ -15,16 +15,9 @@ struct split_config {
 	~split_config() { bv_case_split = false; }
 };
 
-tref parse_wff(const std::string& sample) {
-	static tree<node_t>::get_options opts{ .parse = { .start = tree<node_t>::wff }};
-	auto src = tree<node_t>::get(sample, opts);
-	if (!src.has_value()) { src.print(); return nullptr; }
-	return src.value();
-}
-
 tref normalized(const std::string& sample, bool on) {
 	split_config c(on);
-	auto wff = parse_wff(sample);
+	auto wff = parse_wff_or_fail(sample);
 	if (!wff) return nullptr;
 	auto r = normalizer<node_t>(wff);
 	return r.has_value() ? r.value() : nullptr;
@@ -49,11 +42,10 @@ bool agree(const std::string& sample) {
 
 strings run_command_spec(bool on) {
 	split_config c(on);
-	bdd_init<Bool>();
 	// A conditional over a bitvector command with a lookback and an initial
 	// condition: the boundary step quantifies the future command universally
 	// and the future outputs existentially, which is where the split applies.
-	auto spec = create_spec(
+	auto spec = spec_or_fail(
 		"(o1[0] = 0) && (i1[t] = { 1 }:bv[2] ? o1[t] = o1[t-1] : o1[t] = o1[t-1]').");
 	io_context<node_t> ctx;
 	strings i1_values = { "1", "2", "1", "0" };
@@ -68,10 +60,6 @@ strings run_command_spec(bool on) {
 
 } // namespace
 
-TEST_SUITE("configuration") {
-	TEST_CASE("bdd_init") { bdd_init<Bool>(); }
-	TEST_CASE("logging") { logging::trace(); }
-}
 
 TEST_SUITE("bv case split") {
 
@@ -161,7 +149,7 @@ TEST_SUITE("bv case split") {
 		// x and the conjuncts reading x; x is tested against two constants,
 		// three cells.
 		const char* s = "ex x ex y ((x:bv[4] = { 1 }:bv[4] || a = 0) && (x:bv[4] = { 3 }:bv[4] || y:bv[4] = z:bv[4]) && (y:bv[4] = { 2 }:bv[4] || c = 0))";
-		tref fm = parse_wff(s);
+		tref fm = parse_wff_or_fail(s);
 		REQUIRE( fm != nullptr );
 		tref split = bv_case_split_quantifiers<node_t>(fm);
 		REQUIRE( split != nullptr );
@@ -198,13 +186,85 @@ TEST_SUITE("bv case split") {
 			" || x:bv[4] = { 2 }:bv[4] || x:bv[4] = { 3 }:bv[4])";
 		const size_t saved = bv_case_split_max_tests;
 		bv_case_split_max_tests = 2;
-		tref declined = bv_case_split_quantifiers<node_t>(parse_wff(fm));
+		tref declined = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(fm));
 		bv_case_split_max_tests = std::numeric_limits<size_t>::max();
-		tref split = bv_case_split_quantifiers<node_t>(parse_wff(fm));
+		tref split = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(fm));
 		bv_case_split_max_tests = saved;
 		REQUIRE( declined != nullptr );
 		REQUIRE( split != nullptr );
 		CHECK( tau::get(declined).find_top(is<node_t, tau::wff_ex>) != nullptr );
+		CHECK( tau::get(split).find_top(is<node_t, tau::wff_ex>) == nullptr );
+	}
+
+	// Normalization leaves the typed `0` and `1` in place of the constants of
+	// all clear and all set bits; for an existential wider than one bit they
+	// are tested values like any constant, and `0` and `{ 0 }` are one cell.
+	TEST_CASE("the typed 0 and 1 are tested values") {
+		CHECK(agree("ex x (x:bv[4] = 0 && a = 0 || x:bv[4] = { 1 }:bv[4] && b = 0)"));
+		CHECK(agree("all x (x:bv[4] != 1 || x:bv[4] = { 0 }:bv[4] || x:bv[4] = 0 || a = 0)"));
+		split_config on(true);
+		tref split = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(
+			"ex x (x:bv[4] = 0 && a = 0 || x:bv[4] = 1 && b = 0)"));
+		REQUIRE( split != nullptr );
+		CHECK( tau::get(split).find_top(is<node_t, tau::wff_ex>) == nullptr );
+	}
+
+	// A universal or a one-bit existential compared with the typed `0` or `1`
+	// is left to the pipeline, which decides it for less.
+	TEST_CASE("the typed 0 and 1 leave a universal and a one-bit flag alone") {
+		CHECK(agree("all x (x:bv[4] != 0 || a = 0)"));
+		CHECK(agree("ex x (x:bv[1] = 0 && a = 0 || x:bv[1] = 1 && b = 0)"));
+		split_config on(true);
+		tref uni = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(
+			"all x (x:bv[4] != 0 || a = 0)"));
+		REQUIRE( uni != nullptr );
+		CHECK( tau::get(uni).find_top(is<node_t, tau::wff_all>) != nullptr );
+		tref flag = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(
+			"ex x (x:bv[1] = 0 && a = 0 || x:bv[1] = 1 && b = 0)"));
+		REQUIRE( flag != nullptr );
+		CHECK( tau::get(flag).find_top(is<node_t, tau::wff_ex>) != nullptr );
+		// a constant is still a tested value for both
+		tref cte = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(
+			"all x (x:bv[4] != { 2 }:bv[4] || a = 0)"));
+		REQUIRE( cte != nullptr );
+		CHECK( tau::get(cte).find_top(is<node_t, tau::wff_all>) == nullptr );
+	}
+
+	// Binders sharing one scope multiply each other's instances (GitHub
+	// #203): the growth cap leaves the binders past it to the pipeline.
+	TEST_CASE("the growth cap declines the binders past it") {
+		split_config on(true);
+		const std::string fm = "all x:bv[4] all y:bv[4] ("
+			"(x:bv[4] = { 1 }:bv[4] && y:bv[4] = { 2 }:bv[4])"
+			" || (x:bv[4] = { 3 }:bv[4] && y:bv[4] = { 4 }:bv[4]))";
+		const size_t saved = bv_case_split_max_growth;
+		bv_case_split_max_growth = 1;
+		tref declined = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(fm.c_str()));
+		bv_case_split_max_growth = std::numeric_limits<size_t>::max();
+		tref split = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(fm.c_str()));
+		bv_case_split_max_growth = saved;
+		REQUIRE( declined != nullptr );
+		REQUIRE( split != nullptr );
+		const size_t kept = tau::get(declined)
+			.select_all(is<node_t, tau::wff_all>).size();
+		CHECK( kept == 2 );
+		CHECK( tau::get(split).select_all(is<node_t, tau::wff_all>).size()
+			< kept );
+	}
+
+	// A connective chain longer than the stack holds frames: the scope is
+	// flattened without recursion (GitHub #205).
+	TEST_CASE("a long connective chain in the scope") {
+		split_config on(true);
+		tref q = parse_wff_or_fail("ex x ((x:bv[4] = { 1 }:bv[4] || a = 0) && b = 0)");
+		REQUIRE( q != nullptr );
+		const tau& tq = tau::get(q);
+		tref x = tq[0].first(), chain = tq[0].second();
+		tref ind = tau::get(chain)[0].second();
+		for (size_t i = 0; i < 1000000; ++i)
+			chain = tau::build_wff_and(chain, ind);
+		tref split = bv_case_split_quantifiers<node_t>(tau::build_wff_ex(x, chain, false));
+		REQUIRE( split != nullptr );
 		CHECK( tau::get(split).find_top(is<node_t, tau::wff_ex>) == nullptr );
 	}
 

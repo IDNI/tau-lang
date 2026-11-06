@@ -29,24 +29,12 @@ inline size_t tau_type_id() {
 
 template<NodeType node>
 bool is_tau_type(tref t) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(t); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(t)[0].get_string() == "tau";
-#ifdef TAU_CACHE
-	cache.emplace(t, result);
-#endif // TAU_CACHE
-	return result;
+	return ba_types_detail::type_tree_name_is<ba_types_detail::tau_name, node>(t, "tau");
 }
 
 template <NodeType node>
 bool is_tau_type(size_t t) {
-	auto tt = ba_types<node>::type_tree(t);
-	// TODO (HIGH) dropped error: type_tree's report -- is_tau_type returns bool, which cannot carry it.
-	return tt.has_value() && is_tau_type<node>(tt.value());
+	return ba_types_detail::type_tree_name_is<ba_types_detail::tau_name, node>(t, "tau");
 }
 
 template<NodeType node>
@@ -65,17 +53,7 @@ inline size_t nat_type_id() {
 
 template<NodeType node>
 bool is_nat_type(tref t) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(t); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(t)[0].get_string() == "nat";
-#ifdef TAU_CACHE
-	cache.emplace(t, result);
-#endif // TAU_CACHE
-	return result;
+	return ba_types_detail::type_tree_name_is<ba_types_detail::nat_name, node>(t, "nat");
 }
 
 template<NodeType node>
@@ -94,46 +72,22 @@ inline size_t untyped_type_id() {
 
 template<NodeType node>
 bool is_untyped(tref t) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(t); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(t)[0].get_string() == "untyped";
-#ifdef TAU_CACHE
-	cache.emplace(t, result);
-#endif // TAU_CACHE
-	return result;
+	return ba_types_detail::type_tree_name_is<ba_types_detail::untyped_name, node>(t, "untyped");
 }
 
 template <NodeType node>
 bool is_untyped(size_t t) {
-	auto tt = ba_types<node>::type_tree(t);
-	// TODO (HIGH) dropped error: type_tree's report -- is_untyped returns bool, which cannot carry it.
-	return tt.has_value() && is_untyped<node>(tt.value());
+	return ba_types_detail::type_tree_name_is<ba_types_detail::untyped_name, node>(t, "untyped");
 }
 
 template<NodeType node>
 bool is_bool_type(tref t) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(t); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(t)[0].get_string() == "bool";
-#ifdef TAU_CACHE
-	cache.emplace(t, result);
-#endif // TAU_CACHE
-	return result;
+	return ba_types_detail::type_tree_name_is<ba_types_detail::bool_name, node>(t, "bool");
 }
 
 template <NodeType node>
 bool is_bool_type(size_t t) {
-	auto tt = ba_types<node>::type_tree(t);
-	// TODO (HIGH) dropped error: type_tree's report -- is_bool_type returns bool, which cannot carry it.
-	return tt.has_value() && is_bool_type<node>(tt.value());
+	return ba_types_detail::type_tree_name_is<ba_types_detail::bool_name, node>(t, "bool");
 }
 
 namespace ba_types_detail {
@@ -147,27 +101,32 @@ tref make_syntactic_type_tree(const char* name) {
 
 template <typename BA, NodeType node>
 bool type_tree_name_is(tref t, const char* name) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(t); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(t)[0].get_string() == name;
-#ifdef TAU_CACHE
-	cache.emplace(t, result);
-#endif // TAU_CACHE
-	return result;
+	return cached<node, bool>(t, [t, name] {
+		return tree<node>::get(t)[0].get_string() == name;
+	});
 }
 
 template <typename BA, NodeType node>
 bool type_tree_name_is(size_t ba_type_id, const char* name) {
+	// An id the registry does not hold names no type: false, not an error.
+	// Every id comes from ba_types::id, which registers the tree it is
+	// given, and type_tree() reports a made-up one to a caller that asks.
 	auto t = ba_types<node>::type_tree(ba_type_id);
-	// TODO (HIGH) dropped error: type_tree's report -- type_tree_name_is returns bool, which cannot carry it.
 	return t.has_value() && type_tree_name_is<BA, node>(t.value(), name);
 }
 
 } // namespace ba_types_detail
+
+template <typename BA, NodeType node>
+tref ba_type_tree() {
+	return ba_descriptor<BA, node>::type_tree();
+}
+
+template <typename BA, NodeType node>
+size_t ba_type_id() {
+	static const size_t id = ba_types<node>::id(ba_type_tree<BA, node>());
+	return id;
+}
 
 // -----------------------------------------------------------------------------
 // BA types
@@ -273,14 +232,11 @@ std::ostream& ba_types<node>::print(std::ostream& os, size_t tid) {
 
 template <NodeType node>
 std::ostream& ba_types<node>::dump(std::ostream& os) {
-	LOG_TRACE << "BA types pool(" << type_trees().size() << "):\n";
 	os << "BA type_trees pool(" << type_trees().size() << "):\n";
 	for (size_t i = 0; i < type_trees().size(); ++i) {
 		auto nm = name(i);
 		// TODO (HIGH) dropped error: name's report -- ba_types::dump writes to std::ostream, which cannot abort the line.
 		std::string s = nm.has_value() ? nm.value() : std::string("INVALID");
-		LOG_TRACE << "type: " << i;
-		LOG_TRACE << "val:  " << s;
 		os << LOG_INDENT << "type: "
 			<< i << " " << s << "\n";
 	}

@@ -20,9 +20,27 @@
 
 namespace idni::tau_lang {
 
-/// `ltl-simplification`: the value of `ltlsynt --simplification=`. Empty
-/// keeps the default of ltlsynt.
-inline std::string ltl_simplification_param;
+/// How ltlsynt builds and simplifies a strategy. An empty field keeps the
+/// default of ltlsynt.
+struct synthesis_options {
+	/// `--algo=`: sd, ds, ps, lar, lar.old or acd.
+	std::string algo;
+	/// `--decompose=`: yes or no.
+	std::string decompose;
+	/// `--simplify=`: no, bisim, bwoa, sat, bisim-sat or bwoa-sat.
+	std::string simplify;
+	/// `--semantics=Moore`: the outputs of a step are chosen before its
+	/// inputs are seen. Mealy otherwise.
+	bool moore = false;
+	/// `--aiger --verify`: the strategy as an AIGER circuit, which Spot
+	/// checks against the formula and follows with `Circuit was verified`;
+	/// `synthesize` requires that note and removes it.
+	bool aiger = false;
+	/// `--verify`: Spot checks the strategy against the formula and follows
+	/// it with `/*Strategy was verified*/`; `synthesize` requires that note
+	/// and removes it.
+	bool verify = false;
+};
 
 /// Verdict of an `ltlsynt` synthesis call. `hoa` is non-empty only when
 /// `realizable` is true.
@@ -39,18 +57,23 @@ struct synthesis_verdict {
 /// output carrying neither a REALIZABLE nor an UNREALIZABLE line -- and
 /// must never be read as a definitive UNREALIZABLE. `timeout_sec <= 0`
 /// disables the watchdog. The formula goes to ltlsynt through a temporary
-/// file; a non-empty `ltl-simplification` option is passed as
-/// `--simplification=`.
+/// file.
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty).
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
 /// @param timeout_sec Watchdog limit in seconds; `<= 0` disables it.
+/// @param opts The non-empty fields go to ltlsynt as `--algo=`,
+/// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
+/// `aiger` as `--aiger --verify`.
 /// @return The verdict, with the strategy HOA when realizable, or an error
-/// (`code::solver_error`) when no verdict was produced.
+/// (`code::solver_error`) when no verdict was produced, or when `aiger` or
+/// `verify` asked for a verification and a realizable strategy lacks its
+/// note.
 result<synthesis_verdict> synthesize(const std::string& formula,
 	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, int timeout_sec);
+	const std::vector<std::string>& outs, int timeout_sec,
+	const synthesis_options& opts = {});
 
 /// Run `ltlsynt --print-game-hoa` and return the raw game-HOA text. A
 /// caller that needs a parsed game (Algorithm D) parses this text itself --
@@ -73,6 +96,22 @@ result<std::string> to_dot(const std::string& hoa_text, int timeout_sec);
 /// formula is a propositional tautology). A caller using this as an
 /// optimization fast path treats any error the same as "not proven".
 result<bool> is_tautology(const std::string& formula, int timeout_sec);
+
+/// Run `ltlfilt --from-ltlf=<alive>` on an LTLf formula (written to a
+/// temporary file) and return the LTL formula it prints: @p alive holds on
+/// a prefix of the trace, the finite trace the formula is read over, and
+/// never again after it. An error when ltlfilt is missing, times out
+/// (`timeout_sec <= 0` disables the watchdog), exits non-zero or prints
+/// nothing.
+result<std::string> from_ltlf(const std::string& formula,
+	const std::string& alive, int timeout_sec);
+
+/// is_tautology over several formulas in one `ltlfilt -F` run, one formula
+/// per line: element i is true iff formula i printed "1". An error when
+/// ltlfilt is missing, times out or prints a line count other than the
+/// number of formulas.
+result<std::vector<bool>> are_tautologies(
+	const std::vector<std::string>& formulas, int timeout_sec);
 
 /// True iff this build can spawn ltlsynt: always false under Emscripten (no
 /// process model), a cached real PATH probe otherwise. Reuses

@@ -136,11 +136,17 @@ endfunction()
 # The command that runs a target producer with the flag environment cleared and
 # this configure's compiler and flags. Callers append package-specific options.
 # An optional target overrides the store target, as in _tau_deps_toolchain_args.
+# A leading HOST after the script gives the producer of a host tool, built with
+# the host compiler (_tau_deps_host_toolchain_args), and takes no target.
 function(tau_deps_producer_command out script)
 	if(NOT TAU_BASH)
 		message(FATAL_ERROR "running a dependency producer needs bash")
 	endif()
-	_tau_deps_toolchain_args(_toolchain ${ARGN})
+	if(ARGC GREATER 2 AND ARGV2 STREQUAL "HOST")
+		_tau_deps_host_toolchain_args(_toolchain)
+	else()
+		_tau_deps_toolchain_args(_toolchain ${ARGN})
+	endif()
 	# Git Bash rewrites an argument that starts with / as a path, which mangles
 	# the /D flags in TAU_DEP_CFLAGS when a producer starts the nested cmake.
 	# Exclude the flag arguments only: a real path, such as the toolchain file,
@@ -160,32 +166,46 @@ function(tau_deps_producer_command out script)
 		PARENT_SCOPE)
 endfunction()
 
-function(tau_deps_host_producer_command out script)
-	if(NOT TAU_BASH)
-		message(FATAL_ERROR "running a dependency producer needs bash")
+# On GitHub Actions, drop each producer claim of the store that another host
+# owns or that has no owner. A runner is one host with a store of its own, so
+# such a claim came with the restored store cache, saved by a job cancelled
+# while it built that package. dep_ensure waits for a foreign claim as for a
+# live one and gives up after TAU_DEP_CLAIM_TIMEOUT, so the package could never
+# be built again from that cache. Runs once per configure. A local store may be
+# shared between hosts, so it is left alone.
+function(_tau_deps_drop_foreign_claims)
+	get_property(_done GLOBAL PROPERTY TAU_DEPS_FOREIGN_CLAIMS_DROPPED)
+	if(_done OR NOT "$ENV{GITHUB_ACTIONS}" STREQUAL "true"
+			OR NOT TAU_SHARED_PREFIX_RESOLVED)
+		return()
 	endif()
-	_tau_deps_host_toolchain_args(_toolchain)
-	# Git Bash rewrites an argument that starts with / as a path, which mangles
-	# the /D flags in TAU_DEP_CFLAGS when a producer starts the nested cmake.
-	# Exclude the flag arguments only: a real path, such as the toolchain file,
-	# must still convert.
-	# Git Bash also rewrites the CFLAGS and CXXFLAGS that a producer exports.
-	set(${out}
-		"${CMAKE_COMMAND}" -E env
-			--unset=CPPFLAGS --unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS
-			"MSYS2_ARG_CONV_EXCL=-DTAU_DEP_CFLAGS=\;-DTAU_DEP_CXXFLAGS=\;-DCMAKE_C_FLAGS=\;-DCMAKE_CXX_FLAGS="
-			"MSYS2_ENV_CONV_EXCL=CXXFLAGS\;CFLAGS"
-			"TAU_SHARED_PREFIX=${TAU_SHARED_PREFIX_RESOLVED}"
-			"TAU_BUILD_JOBS=${TAU_BUILD_JOBS_RESOLVED}"
-			"${TAU_BASH}" "${script}" ${_toolchain}
-				"-DTAU_BUILD_JOBS=${TAU_BUILD_JOBS_RESOLVED}"
-		PARENT_SCOPE)
+	set_property(GLOBAL PROPERTY TAU_DEPS_FOREIGN_CLAIMS_DROPPED TRUE)
+	# The host name dep_ensure writes into the owner file is `uname -n`.
+	# Windows host names are case-insensitive.
+	cmake_host_system_information(RESULT _host QUERY HOSTNAME)
+	string(TOLOWER "${_host}" _host)
+	file(GLOB _claims LIST_DIRECTORIES true
+		"${TAU_SHARED_PREFIX_RESOLVED}/store/*/*.claim")
+	foreach(_claim IN LISTS _claims)
+		set(_owner_host "")
+		if(EXISTS "${_claim}/owner")
+			file(STRINGS "${_claim}/owner" _owner LIMIT_COUNT 1)
+			string(REGEX REPLACE " .*" "" _owner_host "${_owner}")
+			string(TOLOWER "${_owner_host}" _owner_host)
+		endif()
+		if(NOT _owner_host STREQUAL _host)
+			message(STATUS "dropping the stale producer claim ${_claim} "
+				"(owner host '${_owner_host}', this host '${_host}')")
+			file(REMOVE_RECURSE "${_claim}")
+		endif()
+	endforeach()
 endfunction()
 
 # Run one producer and set <out_var> to its printed prefix. Extra arguments are
 # appended to the producer command line. A leading OPTIONAL turns a producer
 # failure into a warning and an empty <out_var>.
 function(_tau_deps_run_producer dep producer_cmd out_var)
+	_tau_deps_drop_foreign_claims()
 	set(_args ${ARGN})
 	set(_optional FALSE)
 	if(_args)
@@ -237,9 +257,25 @@ function(tau_deps_ensure_prefix_as dep script target out_prefix)
 endfunction()
 
 function(tau_deps_ensure_host_prefix dep script out_prefix)
-	tau_deps_host_producer_command(_cmd "${script}")
+	tau_deps_producer_command(_cmd "${script}" HOST)
 	_tau_deps_run_producer("${dep}" "${_cmd}" _prefix ${ARGN})
 	set(${out_prefix} "${_prefix}" PARENT_SCOPE)
+endfunction()
+
+# The share/licenses folders of the store packages whose prefix variables are
+# given and set. A set prefix without that folder is a fatal error.
+function(tau_deps_license_dirs out)
+	set(_dirs "")
+	foreach(_prefix_var IN LISTS ARGN)
+		if(NOT ${_prefix_var})
+			continue()
+		endif()
+		if(NOT IS_DIRECTORY "${${_prefix_var}}/share/licenses")
+			message(FATAL_ERROR "no share/licenses in ${${_prefix_var}}")
+		endif()
+		list(APPEND _dirs "${${_prefix_var}}/share/licenses")
+	endforeach()
+	set(${out} "${_dirs}" PARENT_SCOPE)
 endfunction()
 
 # find_package takes a cached <pkg>_DIR first, and a kept cache names an older package.
@@ -336,7 +372,8 @@ endfunction()
 
 # Spot is a host tool Tau only execs (ltlsynt, autfilt, ltlfilt); nothing
 # links it. A host that already has ltlsynt on PATH -- apt, brew, conda --
-# uses that, except in a package build. Otherwise the store package supplies
+# uses that, except in a package build, and configure fails when it is older
+# than Spot 2.16. Otherwise the store package supplies
 # the tools, and configure publishes its bin directory as TAU_SPOT_BIN. The Windows targets always take
 # the package: a host PATH tool cannot carry the runtime DLLs of the PE, and wine
 # cannot load an ELF.
@@ -367,7 +404,25 @@ function(tau_deps_resolve_spot)
 	find_program(TAU_HOST_LTLSYNT ltlsynt NO_CACHE)
 	if(TAU_HOST_LTLSYNT AND NOT TAU_DEPS_TARGET IN_LIST _windows_targets
 			AND NOT _package_ships_spot)
-		message(STATUS "Spot from PATH: ${TAU_HOST_LTLSYNT}")
+		# tau execs the PATH ltlsynt before TAU_SPOT_BIN, so the store package
+		# cannot stand in for an old one: refuse it. The ltl-witness game runs
+		# `--semantics=Moore`, which Spot has since 2.16.
+		set(_spot_min_version 2.16)
+		set(_spot_fix "Install Spot >= ${_spot_min_version}, or take "
+			"ltlsynt off PATH so that configure builds the store package")
+		execute_process(COMMAND "${TAU_HOST_LTLSYNT}" --version
+			OUTPUT_VARIABLE _ltlsynt_version ERROR_QUIET
+			RESULT_VARIABLE _ltlsynt_rc)
+		if(NOT _ltlsynt_rc EQUAL 0
+				OR NOT _ltlsynt_version MATCHES "\\(spot\\) ([0-9]+\\.[0-9]+(\\.[0-9]+)?)")
+			message(FATAL_ERROR "${TAU_HOST_LTLSYNT} --version gives no Spot "
+				"version. " ${_spot_fix})
+		endif()
+		if(CMAKE_MATCH_1 VERSION_LESS _spot_min_version)
+			message(FATAL_ERROR "${TAU_HOST_LTLSYNT} is Spot ${CMAKE_MATCH_1}; "
+				"tau needs Spot >= ${_spot_min_version}. " ${_spot_fix})
+		endif()
+		message(STATUS "Spot ${CMAKE_MATCH_1} from PATH: ${TAU_HOST_LTLSYNT}")
 		return()
 	endif()
 	if(TAU_DEPS_TARGET STREQUAL "windows-x86_64-mingw")

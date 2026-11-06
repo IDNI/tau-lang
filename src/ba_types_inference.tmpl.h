@@ -17,14 +17,18 @@
 namespace idni::tau_lang {
 
 // A ba_constant whose source text could not be parsed under the type id
-// that inference assigned to it.
+// that inference assigned to it, or an element annotated with a type the
+// pack does not own.
 struct parse_error {
-	/// The ba_constant.
+	/// The ba_constant, or the annotated element.
 	tref element;
-	/// The type it failed to parse under.
+	/// The type it failed to parse under, or the annotated type.
 	size_t type_id;
 	/// What the BA parser reported, when it reported anything.
 	std::shared_ptr<report> detail = nullptr;
+	/// The annotation names a type the pack does not own: nothing was
+	/// parsed.
+	bool unknown_type = false;
 };
 
 // The parse report of a failed get_ba_constant_from_source, kept for the
@@ -91,14 +95,12 @@ template <NodeType node>
 void default_typing_message(tref var, tref env, const bool bv = false) {
 	using tau = tree<node>;
 
-	std::string type_info;
-	if (!(is_io_var<node>(var) || tau::get(var).is(tau::ba_constant))) {
-		auto nm = get_ba_type_name<node>(tau::get(var).get_ba_type());
-		// TODO (HIGH) dropped error: get_ba_type_name's report -- a LOG_DEBUG line cannot carry it.
-		type_info = nm.has_value() ? nm.value() : std::string("INVALID");
-	}
-	const std::string message = bv ? "(Default bv width) " : "(Default typing) ";
-	LOG_DEBUG << message << tau::get(var) << type_info << " in " << tau::get(env) << "\n";
+	const size_t type = tau::get(var).get_ba_type();
+	// TODO (HIGH) dropped error: ba_types::name's report inside LOG_BA_TYPE -- a LOG_DEBUG line cannot carry it.
+	if (bv) LOG_DEBUG << "Default bv width given to " << LOG_FM(var)
+		<< ": " << LOG_BA_TYPE(type) << ", in " << LOG_FM(env);
+	else LOG_DEBUG << "Default type given to " << LOG_FM(var)
+		<< ": " << LOG_BA_TYPE(type) << ", in " << LOG_FM(env);
 }
 
 // canonize is the type-inference KEY builder -- it untypes,
@@ -120,8 +122,6 @@ tref canonize(tref t) {
 	if (tau::get(new_t).is(tau::bf)) new_t = tau::trim(new_t);
 	if (auto var_name = tt(new_t) | tau::io_var | tau::var_name | tt::ref; var_name)
 		new_t = tau::get(tau::variable, tau::get(tau::io_var, { var_name }));
-	// DBG(LOG_TRACE << "canonize/t -> new_t:\n"
-	// 	<< LOG_FM_TREE(t) << " -> " << LOG_FM_TREE(new_t);)
 	return new_t;
 }
 
@@ -251,18 +251,6 @@ std::variant<typeables_type_id_map<node>, inference_error> get_typeable_type_ids
 		}
 		typeable_type_ids_by_type[nt][canonized] = get_effective_ba_type<node>(typeable);
 	}
-#ifdef DEBUG
-	LOG_TRACE << "get_typeable_type_ids_by_type/typeable_type_ids_by_type:\n";
-	for (auto [type, typeables] : typeable_type_ids_by_type) {
-		LOG_TRACE << "\ttype: " << LOG_NT(type) << "\n";
-		for (auto [t, tid] : typeables) {
-			auto nm = ba_types<node>::name(tid);
-			// TODO (HIGH) dropped error: name's report -- a LOG_TRACE stream chain cannot abort the line.
-			LOG_TRACE << "\t\t" << LOG_FM(t) << " : "
-				<< (nm.has_value() ? nm.value() : std::string("INVALID")) << "\n";
-		}
-	}
-#endif // DEBUG
 	return typeable_type_ids_by_type;
 }
 
@@ -490,8 +478,28 @@ std::optional<size_t> get_inferred_type(tref n,	tref canonized,
 		return unified.value();
 	}
 	return (types.at(canonized) == untyped_type_id<node>()) && options.use_defaults
-		? tau_type_id<node>()
+		? options.default_type.value_or(tau_type_id<node>())
 		: types.at(canonized);
+}
+
+// Moves the error @p v holds, if it holds one, into @p error and returns
+// true. The value alternative of a variant is its first.
+template <typename error_t, typename value_t, typename... errors_t>
+bool take_error(std::optional<error_t>& error,
+		const std::variant<value_t, errors_t...>& v) {
+	if (v.index() == 0) return false;
+	std::visit([&error]<typename alt_t>(const alt_t& alt) {
+		if constexpr (!std::is_same_v<alt_t, value_t>) error = alt;
+	}, v);
+	return true;
+}
+
+// Moves @p e, if set, into @p error and returns true.
+template <typename error_t, typename e_t>
+bool take_error(std::optional<error_t>& error, const std::optional<e_t>& e) {
+	if (!e) return false;
+	error = e.value();
+	return true;
 }
 
 // Rebuilds @p n retyped to @p type, dropping any `typed` annotation
@@ -510,36 +518,50 @@ tref update_tref(tref n, size_t type) {
 		: tau::get(retyped_val, ch);
 }
 
-// Retypes @p n from the scope snapshot @p types: returns @p n untouched
-// when its canonized form has no entry; otherwise resolves the final
-// type (get_inferred_type), records it in @p resolver and returns the
-// retyped node. inference_error when the node's own type, or the
+// Resolves the type the scope snapshot @p types gives @p n and records it
+// in @p resolver: nullopt when @p types has no entry for @p n; otherwise
+// the final type (get_inferred_type), which is the untyped id when the
+// entry is still untyped and defaults are off. parse_error for an
+// annotation naming a type the configured pack does not own (an untyped
+// @p n is not checked); inference_error when the node's own type, or the
 // resolver's, conflicts with the inferred one.
+template<NodeType node>
+std::variant<std::optional<size_t>, inference_error, parse_error>
+resolve_scope_type(type_scoped_resolver<node>& resolver, tref n,
+		const subtree_map<node, size_t>& types,
+		const type_inference_options& options) {
+	using tau = tree<node>;
+
+	tref canonized = canonize<node>(n);
+	if (!types.contains(canonized)) return std::optional<size_t>{};
+	if (has_ba_type<node>(n)) {
+		size_t own_type = get_effective_ba_type<node>(n);
+		if (!pack_owns_ba_type<node>(own_type))
+			return parse_error{ .element = canonized,
+				.type_id = own_type, .unknown_type = true };
+	}
+	auto type = get_inferred_type<node>(n, canonized, types, options);
+	if (!type)
+		return inference_error{n, types.at(canonized), tau::get(n).get_ba_type()};
+	if (auto assigned = resolver.assign(canonized, type.value());
+			std::holds_alternative<inference_error>(assigned))
+		return std::get<inference_error>(assigned);
+	return type;
+}
+
+// Retypes @p n from the scope snapshot @p types (resolve_scope_type,
+// whose errors it returns); @p n untouched when the snapshot has no entry
+// for it.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_tref(
 		type_scoped_resolver<node>& resolver, tref n,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
-	using tau = tree<node>;
-
-	// If we have no type information for the element we do nothing
-	tref canonized = canonize<node>(n);
-	if (!types.contains(canonized)) return n;
-	// Reject an explicit annotation naming a type the configured pack does
-	// not own; an untyped n (no explicit annotation) is not checked here.
-	if (has_ba_type<node>(n)) {
-		size_t own_type = get_effective_ba_type<node>(n);
-		if (!pack_owns_ba_type<node>(own_type))
-			return parse_error{canonized, own_type};
-	}
-	// If the tref is typed
-	if (auto type = get_inferred_type<node>(n, canonized, types, options); type) {
-		if (auto assigned = resolver.assign(canonized, type.value());
-				std::holds_alternative<inference_error>(assigned))
-			return std::get<inference_error>(assigned);
-		return update_tref<node>(n, type.value());
-	}
-	return inference_error{n, types.at(canonized), tau::get(n).get_ba_type()};
+	auto resolved = resolve_scope_type<node>(resolver, n, types, options);
+	if (auto e = std::get_if<inference_error>(&resolved)) return *e;
+	if (auto e = std::get_if<parse_error>(&resolved)) return *e;
+	auto type = std::get<std::optional<size_t>>(resolved);
+	return type ? update_tref<node>(n, type.value()) : n;
 }
 
 // bf_t/bf_f constants: plain update_tref retyping.
@@ -560,12 +582,13 @@ inline std::variant<tref, inference_error, parse_error> update_variable(
 	return update_tref<node>(resolver, n, types, options);
 }
 
-// Retypes a ba_constant from the scope snapshot and, if the constant is
-// still unevaluated (data() == 0), parses its source text under the
-// inferred type. Failure modes: nullptr when @p types has no entry for
-// the canonized constant; parse_error when the source does not parse
-// under that type; inference_error on a type or resolver conflict. An
-// entry resolving to no concrete type leaves @p n unchanged.
+// Retypes a ba_constant from the scope snapshot (resolve_scope_type,
+// whose errors it returns) and, if the constant is still unevaluated
+// (data() == 0), parses its source text under the inferred type: a
+// parse_error when it does not parse. @p n comes back unchanged, never
+// nullptr, when the snapshot has no entry for it or the entry is still
+// untyped: the caller stores the returned tref verbatim, and a null child
+// in the rebuilt tree is dereferenced by any later traversal.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_ba_constant(
 		type_scoped_resolver<node>& resolver, tref n,
@@ -573,41 +596,23 @@ std::variant<tref, inference_error, parse_error> update_ba_constant(
 		const type_inference_options& options) {
 	using tau = tree<node>;
 
-	// If we have no type information for the element we do nothing.
-	// Return n, not nullptr -- the caller stores the returned tref
-	// verbatim when it differs from n, and a nullptr child in the rebuilt
-	// tree is dereferenced by any later traversal (update_tref returns n
-	// for exactly this case).
-	tref canonized = canonize<node>(n);
-	if (!types.contains(canonized)) return n;
-	// Reject an explicit annotation naming a type the configured pack does
-	// not own, the same check update_tref applies to variables and bf_t/bf_f.
-	if (has_ba_type<node>(n)) {
-		size_t own_type = get_effective_ba_type<node>(n);
-		if (!pack_owns_ba_type<node>(own_type))
-			return parse_error{canonized, own_type};
+	auto resolved = resolve_scope_type<node>(resolver, n, types, options);
+	if (auto e = std::get_if<inference_error>(&resolved)) return *e;
+	if (auto e = std::get_if<parse_error>(&resolved)) return *e;
+	auto type = std::get<std::optional<size_t>>(resolved);
+	if (!type || type.value() == untyped_type_id<node>()) return n;
+	if (tau::get(n).data() == 0) {
+		auto saved_hooks = tau::use_hooks;
+		tau::use_hooks = true;
+		auto parsed = tau::get_ba_constant_from_source(
+			tau::get(n).first_tree().get_string_id(), type.value());
+		tau::use_hooks = saved_hooks;
+		if (!parsed.has_value() || parsed.value() == nullptr)
+			return parse_error{canonize<node>(n), type.value(),
+				parse_detail(std::move(parsed))};
+		n = parsed.value();
 	}
-	// If the tref is typed
-	if (auto type = get_inferred_type<node>(n, canonized, types, options); type && type.value()) {
-		if (auto assigned = resolver.assign(canonized, type.value());
-				std::holds_alternative<inference_error>(assigned))
-			return std::get<inference_error>(assigned);
-		// Check that the constant was not parsed yet
-		DBG(LOG_TRACE << "inferred type of a constant: " << LOG_BA_TYPE(type.value());)
-		if (tau::get(n).data() == 0) {
-			auto saved_hooks = tau::use_hooks;
-			tau::use_hooks = true;
-			auto parsed = tau::get_ba_constant_from_source(
-				tau::get(n).first_tree().get_string_id(), type.value());
-			tau::use_hooks = saved_hooks;
-			if (!parsed.has_value() || parsed.value() == nullptr)
-				return parse_error{canonized, type.value(),
-					parse_detail(std::move(parsed))};
-			n = parsed.value();
-		}
-		return update_tref<node>(n, type.value());
-	}
-	return n;
+	return update_tref<node>(n, type.value());
 }
 
 // True iff the scope snapshot knows @p n but its entry is still the
@@ -635,10 +640,7 @@ std::variant<tref, inference_error, parse_error> update_functional_fallback(
 	// First we update the ba_constant, the variables and bf_t/bf_f in the rr and
 	// close the body scope
 	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable }, options);
-	if (std::holds_alternative<inference_error>(updated))
-		return std::get<inference_error>(updated);
-	if (std::holds_alternative<parse_error>(updated))
-		return std::get<parse_error>(updated);
+	if (!std::holds_alternative<tref>(updated)) return updated;
 	auto sym = tt(std::get<tref>(updated)) | tau::sym | tt::ref;
 	auto ref_args = tt(std::get<tref>(updated)) | tau::ref_args | tt::ref;
 	auto fallback = tt(std::get<tref>(updated)) | tau::fp_fallback | tt::first | tt::ref;
@@ -689,10 +691,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 	// First we update the ba_constant, the variables and bf_t/bf_f in the rr and
 	// close the body scope
 	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable }, options);
-	if (std::holds_alternative<inference_error>(updated))
-		return std::get<inference_error>(updated);
-	if (std::holds_alternative<parse_error>(updated))
-		return std::get<parse_error>(updated);
+	if (!std::holds_alternative<tref>(updated)) return updated;
 	auto sym = tt(std::get<tref>(updated)) | tau::sym | tt::ref;
 	auto ref_args = tt(std::get<tref>(updated)) | tau::ref_args | tt::ref;
 	auto fallback = tt(std::get<tref>(updated)) | tau::fp_fallback | tt::first | tt::ref;
@@ -720,10 +719,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// First we update the ba_constant, the variables, bf_t/bf_f and the
 	// calls (tau::ref, see update_bf_ref) in the rr and close the body scope
 	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable, tau::ref }, options);
-	if (std::holds_alternative<inference_error>(updated))
-		return std::get<inference_error>(updated);
-	if (std::holds_alternative<parse_error>(updated))
-		return std::get<parse_error>(updated);
+	if (!std::holds_alternative<tref>(updated)) return updated;
 	// Finally, we get the new body and reference and create a new rr
 	// assuming the type of the head
 	tref head = untype<node>(tau::get(std::get<tref>(updated)).child(0));
@@ -783,8 +779,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_rr(
 	// First we update the variables in the rr head and body and close
 	// the rr scope
 	auto updated = update<node>(resolver, n, { tau::variable }, options);
-	if (std::holds_alternative<inference_error>(updated))
-		return std::get<inference_error>(updated);
+	if (!std::holds_alternative<tref>(updated)) return updated;
 	// Finally, we get the new body and reference and create a new rr
 	// assuming boolean type
 	auto head = tau::get(std::get<tref>(updated)).child(0);
@@ -810,10 +805,7 @@ std::variant<tref, inference_error, parse_error> update_functional_ref(
 
 	// First we update the ba_constant, the variables and bf_t/bf_f in the ref
 	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable }, options);
-	if (std::holds_alternative<inference_error>(updated))
-		return std::get<inference_error>(updated);
-	if (std::holds_alternative<parse_error>(updated))
-		return std::get<parse_error>(updated);
+	if (!std::holds_alternative<tref>(updated)) return updated;
 	// Finally, we wrap the new ref accordingly
 	auto type = find_ba_type<node>(std::get<tref>(updated));
 	// Now we allow untyped
@@ -833,8 +825,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_ref(
 
 	// First we update the variables in the ref
 	auto updated = update<node>(resolver, n, { tau::variable }, options);
-	if (std::holds_alternative<inference_error>(updated))
-		return std::get<inference_error>(updated);
+	if (!std::holds_alternative<tref>(updated)) return updated;
 	// Finally, we wrap the new ref accordingly
 	return is<node, tau::wff_ref>(parent)
 		? std::get<tref>(updated)
@@ -964,6 +955,17 @@ std::variant<tref, inference_error, parse_error> update(
 	auto to_be_updated = std::set<size_t>(types_to_update.begin(), types_to_update.end());
 	std::vector type_environment = {r};
 
+	// Records the retyped leaf @p updated holds as the replacement of @p n,
+	// or the error it holds.
+	auto take_leaf = [&](tref n,
+			const std::variant<tref, inference_error, parse_error>& updated) {
+		if (take_error(error, updated)) return;
+		tref u = std::get<tref>(updated);
+		if (u != n) changes.insert_or_assign(n, u);
+		if (options.use_defaults && using_default_type<node>(n, types))
+			default_typing_message<node>(u, type_environment.back());
+	};
+
 	auto f = [&](tref n) -> bool {
 		auto t = tau::get(n);
 
@@ -982,52 +984,19 @@ std::variant<tref, inference_error, parse_error> update(
 				// Skip variables already typed by a previous infer_ba_types call.
 				if (is_processed<node>(n)) break;
 				if (!to_be_updated.contains(nt)) break;
-				auto updated = update_variable<node>(resolver, n, types, options);
-				if (std::holds_alternative<inference_error>(updated)) {
-					error = std::get<inference_error>(updated);
-				} else if (std::holds_alternative<parse_error>(updated)) {
-					error = std::get<parse_error>(updated);
-				} else {
-					if (std::get<tref>(updated) != n)
-						changes.insert_or_assign(n, std::get<tref>(updated));
-					if (options.use_defaults && using_default_type<node>(n, types)) {
-						default_typing_message<node>(std::get<tref>(updated), type_environment.back());
-					}
-				}
+				take_leaf(n, update_variable<node>(resolver, n, types, options));
 				break;
 			}
 			case tau::ba_constant: {
 				if (is_processed<node>(n)) break;
 				if (!to_be_updated.contains(nt)) break;
-				auto updated = update_ba_constant<node>(resolver, n, types, options);
-				if (std::holds_alternative<inference_error>(updated)) {
-					error = std::get<inference_error>(updated);
-				} else if (std::holds_alternative<parse_error>(updated)) {
-					error = std::get<parse_error>(updated);
-				} else {
-					if (std::get<tref>(updated) != n)
-						changes.insert_or_assign(n, std::get<tref>(updated));
-					if (options.use_defaults && using_default_type<node>(n, types)) {
-						default_typing_message<node>(std::get<tref>(updated), type_environment.back());
-					}
-				}
+				take_leaf(n, update_ba_constant<node>(resolver, n, types, options));
 				break;
 			}
 			case tau::bf_t: case tau::bf_f: {
 				if (is_processed<node>(n)) break;
 				if (!to_be_updated.contains(nt)) break;
-				auto updated = update_bf_constant<node>(resolver, n, types, options);
-				if (std::holds_alternative<inference_error>(updated)) {
-					error = std::get<inference_error>(updated);
-				} else if (std::holds_alternative<parse_error>(updated)) {
-					error = std::get<parse_error>(updated);
-				} else {
-					if (std::get<tref>(updated) != n)
-						changes.insert_or_assign(n, std::get<tref>(updated));
-					if (options.use_defaults && using_default_type<node>(n, types)) {
-						default_typing_message<node>(std::get<tref>(updated), type_environment.back());
-					}
-				}
+				take_leaf(n, update_bf_constant<node>(resolver, n, types, options));
 				break;
 			}
 			case tau::bf:
@@ -1054,10 +1023,7 @@ std::variant<tref, inference_error, parse_error> update(
 					if (nn != n) changes.insert_or_assign(n, nn);
 				} else {
 					auto updated = update_arith_symbol<node>(nn, options);
-					if (std::holds_alternative<inference_error>(updated)) {
-						error = std::get<inference_error>(updated);
-						break;
-					}
+					if (take_error(error, updated)) break;
 					if (n != std::get<tref>(updated))
 						changes.insert_or_assign(n, std::get<tref>(updated));
 				}
@@ -1083,14 +1049,6 @@ std::variant<tref, inference_error, parse_error> update(
 			}
 		}
 
-#ifdef DEBUG
-		if (!error)
-			LOG_TRACE << "infer_ba_types/update/" << LOG_NT(nt) << "/n -> new_n:\n"
-				<< LOG_FM_TREE(n) << " -> "
-				<< LOG_FM_TREE(changes.contains(n) ? changes[n] : n);
-		LOG_TRACE << "infer_ba_types/update/" << LOG_NT(nt) << "/resolver:\n"
-			<< resolver.dump_to_str();
-#endif // DEBUG
 		return !error;
 	};
 
@@ -1170,11 +1128,11 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 	return untyped_type_id<node>();
 }
 
-// Reports @p error: parse_error as an unparsable constant, with the BA
-// parser's own report, into @p diagnostics when given and at ERROR level
-// otherwise; scope_error as an improperly closed scope, incomplete_type_error
-// as a family with no parameter, inference_error as an expected/found
-// mismatch, at ERROR level.
+// Reports @p error into @p diagnostics when given, at ERROR level otherwise:
+// parse_error as an unparsable constant (or an annotation naming a type the
+// pack does not own), with the BA parser's own report; scope_error as an
+// improperly closed scope, incomplete_type_error as a family with no
+// parameter, inference_error as an expected/found mismatch.
 template <NodeType node>
 void inference_error_message(
 		const std::variant<inference_error, parse_error, incomplete_type_error,
@@ -1183,14 +1141,43 @@ void inference_error_message(
 	using tau = tree<node>;
 	using scope_error = typename type_scoped_resolver<node>::scope_error;
 
+	// The name of a type id, or INVALID with the report of name() kept.
+	auto type_name_of = [&](size_t type_id) -> std::string {
+		auto nm = ba_types<node>::name(type_id);
+		if (nm.has_value()) return nm.value();
+		if (diagnostics) diagnostics->append(nm.report());
+		else LOG_ERROR << nm.report();
+		return "INVALID";
+	};
+	auto element_of = [](tref element) {
+		return truncate_for_message(TAU_TO_STR(element));
+	};
+	auto emit = [&](code c, const std::string& msg) {
+		if (diagnostics) diagnostics->error(c, msg);
+		else LOG_ERROR << msg << "\n";
+	};
+
 	if (std::holds_alternative<parse_error>(error)) {
 		auto parse_err = std::get<parse_error>(error);
+		// The element is still untyped here, which its printed suffix says
+		// and the written type does not.
+		std::string element = TAU_TO_STR(parse_err.element);
+		if (const std::string_view sfx = ":untyped"; element.size() > sfx.size()
+			&& element.ends_with(sfx))
+			element.resize(element.size() - sfx.size());
 		auto nm = ba_types<node>::name(parse_err.type_id);
-		// TODO (HIGH) dropped error: name's report -- a LOG_ERROR stream chain cannot abort the line.
-		const std::string msg = "Unable to parse "
-			+ TAU_TO_STR(parse_err.element) + " with type "
-			+ (nm.has_value() ? nm.value() : std::string("INVALID"))
-			+ " (valid: " + std::string(node::ba::types_joined()) + ")";
+		if (!nm.has_value() && diagnostics) diagnostics->append(nm.report());
+		std::string type_name = nm.has_value() ? nm.value() : std::string();
+		if (!type_name.empty() && type_name.front() == ':')
+			type_name.erase(0, 1);
+		const std::string msg = parse_err.unknown_type
+			? element + ": the type " + type_name + " is not one of "
+				+ std::string(node::ba::types_joined())
+			: type_name.empty()
+			? "Unable to parse " + element + ": its type is not one of "
+				+ std::string(node::ba::types_joined())
+			: "Unable to parse " + element + " as a constant of type "
+				+ type_name;
 		if (diagnostics) {
 			diagnostics->error(code::parse_error, msg);
 			if (parse_err.detail) diagnostics->append(*parse_err.detail);
@@ -1201,26 +1188,82 @@ void inference_error_message(
 		}
 	} else if (std::holds_alternative<scope_error>(error)) {
 		auto scope_err = std::get<scope_error>(error);
-		LOG_ERROR << "Improper closed scope in "
-			<< tau::get(scope_err.element) << ".\n";
+		emit(code::type_error, "Improper closed scope in "
+			+ element_of(scope_err.element) + ".");
 	} else if (std::holds_alternative<incomplete_type_error>(error)) {
 		auto incomplete_err = std::get<incomplete_type_error>(error);
-		auto nm = ba_types<node>::name(incomplete_err.type_id);
-		// TODO (HIGH) dropped error: name's report -- a LOG_ERROR stream chain cannot abort the line.
-		LOG_ERROR << "Incomplete type " << (nm.has_value() ? nm.value() : std::string("INVALID"))
-			<< " in " << tau::get(incomplete_err.element)
-			<< ". The type needs a parameter.\n";
+		// a parameter the family does not take reads as none: say which
+		auto type_tree = ba_types<node>::type_tree(incomplete_err.type_id);
+		if (!type_tree.has_value() && diagnostics)
+			diagnostics->append(type_tree.report());
+		const bool has_param = type_tree.has_value() && type_tree.value()
+			&& tau::get(type_tree.value()).find_top(is<node, tau::subtype>);
+		emit(code::type_error, "Incomplete type "
+			+ type_name_of(incomplete_err.type_id)
+			+ " in " + element_of(incomplete_err.element)
+			+ (has_param ? ". The parameter is not one the type takes."
+				: ". The type needs a parameter."));
 	} else {
 		DBG(assert(std::holds_alternative<inference_error>(error));)
 		auto inference_err = std::get<inference_error>(error);
-		auto expected_nm = ba_types<node>::name(inference_err.expected);
-		auto found_nm = ba_types<node>::name(inference_err.found);
-		// TODO (HIGH) dropped error: name's report -- a LOG_ERROR stream chain cannot abort the line.
-		LOG_ERROR << "Incompatible type information in "
-			<< tau::get(inference_err.element)
-			<< ", expected " << (expected_nm.has_value() ? expected_nm.value() : std::string("INVALID"))
-			<< ", found " << (found_nm.has_value() ? found_nm.value() : std::string("INVALID")) << "\n";
+		emit(code::type_error, "Incompatible type information in "
+			+ element_of(inference_err.element)
+			+ ", expected " + type_name_of(inference_err.expected)
+			+ ", found " + type_name_of(inference_err.found));
 	}
+}
+
+// The typeables an atom or a top level term scope holds. An outermost
+// bf_cast is one of them through its own target type (the query is tested
+// before the stop, so the cast node is collected and nothing below it).
+template <NodeType node>
+std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(tref n) {
+	using tau = tree<node>;
+	return get_typeable_type_ids_by_type<node>(n,
+		is<node>({tau::ref, tau::variable, tau::ba_constant,
+			tau::bf_t, tau::bf_f, tau::bf_cast}),
+		is<node>({tau::offset, tau::bf_cast}));
+}
+
+// Opens the scope of the function definition, or of the functional call
+// with a fallback, @p n: its arguments @p arguments_map unified with
+// @p header_type, then one scope holding every typeable of @p n under that
+// type, merged and typed by the definitions of the functions it calls. A
+// call whose signature is @p own_signature, the definition's own head,
+// does not take part in that last step. The caller closes the scope.
+template <NodeType node>
+std::optional<inference_error> open_function_scope(
+		type_scoped_resolver<node>& resolver, tref n,
+		const typeables_type_id_map<node>& arguments_map, size_t header_type,
+		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
+		std::optional<std::tuple<size_t, int_t, int_t>> own_signature = std::nullopt) {
+	using tau = tree<node>;
+
+	auto unified = unify<node>(arguments_map, header_type);
+	if (auto e = std::get_if<inference_error>(&unified)) return *e;
+	// We gather all the data about the body typeables
+	auto rec_type_ids = get_typeable_type_ids_by_type<node>(n, {
+		tau::ref, tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f });
+	if (auto e = std::get_if<inference_error>(&rec_type_ids)) return *e;
+	auto& rec_type_ids_map = std::get<typeables_type_id_map<node>>(rec_type_ids);
+	// We create a new scope with all the inferable typeables
+	// taking into account that they should have the same type.
+	if (auto opened = open_same_type<node>(resolver, rec_type_ids_map,
+			std::get<size_t>(unified)); std::holds_alternative<inference_error>(opened))
+		return std::get<inference_error>(opened);
+	// We merge all the header and the body typeables together.
+	auto merged_type = merge<node>(resolver, rec_type_ids_map);
+	if (auto e = std::get_if<inference_error>(&merged_type)) return *e;
+	if (own_signature)
+		std::erase_if(rec_type_ids_map[tau::ref], [&](const auto& el) {
+			return get_function_signature<node>(el.first) == *own_signature;
+		});
+	// Take type definition due to function symbols into account
+	if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
+			std::get<size_t>(merged_type), rec_type_ids_map[tau::ref]);
+			std::holds_alternative<inference_error>(typed))
+		return std::get<inference_error>(typed);
+	return std::nullopt;
 }
 
 // Infers the types of variables and constants in the tree n. It assumes that
@@ -1314,11 +1357,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	using tt = tau::traverser;
 	using scope_error = typename type_scoped_resolver<node>::scope_error;
 
-#ifdef DEBUG
-	LOG_TRACE << "================================================";
-	LOG_TRACE << LOG_WARNING_COLOR << "infer_ba_types" << TC.CLEAR()
-		<< " for: " << LOG_FM_DUMP(n);
-#endif // DEBUG
+	LOG_TRACE << "infer_ba_types/n: " << LOG_FM(n);
+	LOG_DEBUG << "Inferring the BA types of: " << LOG_FM(n);
 
 	// We restore the original value of use_hooks at the end of the function
 	auto using_hooks = tau::use_hooks;
@@ -1372,7 +1412,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					auto canonized_io_var = canonize<node>(io_var);
 					for (auto c : io_def.get_children()) {
 						if (tau::get(c).is(tau::typed)) {
-							auto type_id = get_ba_type_id<node>(c);
+							// A child tref carries its right sibling, the stream,
+							// which the registry would keep in the type tree.
+							auto type_id = get_ba_type_id<node>(
+								tau::trim_right_sibling(c));
 							resolver.insert(canonized_io_var);
 							// An io var has no merge to complete a bare
 							// family from, unlike an atom's cast.
@@ -1407,57 +1450,21 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					? get_effective_ba_type<node>(t[0].get())
 					: get_effective_ba_type<node>(t[1].get());
 				auto arguments = get_typeable_type_ids_by_type<node>(t[0].get(), { tau::variable });
-				if (std::holds_alternative<inference_error>(arguments)) {
-					error = std::get<inference_error>(arguments);
-					break;
-				} // Incompatible types
+				if (take_error(error, arguments)) break;
 				auto arguments_map = get<typeables_type_id_map<node>>(arguments);
 				if (is_functional_relation<node>(n, available_function_symbols)) {
-					auto unified = unify<node>(arguments_map, header_type);
-					if (std::holds_alternative<inference_error>(unified)) {
-						error = std::get<inference_error>(unified);
-						break;
-					} // Incompatible types
-					auto inferred_type = std::get<size_t>(unified);
-					// We gather all the data about the body typeables
-					auto rec_type_ids = get_typeable_type_ids_by_type<node>(n, {
-						tau::ref, tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f });
-					if (std::holds_alternative<inference_error>(rec_type_ids)) {
-						error = std::get<inference_error>(rec_type_ids);
-						break;
-					} // Incompatible types
-					auto rec_type_ids_map = get<typeables_type_id_map<node>>(rec_type_ids);
-					// We create a new scope with all the inferable typeables
-					// taking into account that they should have the same type.
-					if (auto opened = open_same_type<node>(resolver, rec_type_ids_map, inferred_type);
-							std::holds_alternative<inference_error>(opened)) {
-						error = std::get<inference_error>(opened);
-						break;
-					}
-					// We merge all the header and the body typeables together.
-					auto merged_type = merge<node>(resolver, rec_type_ids_map);
-					if (std::holds_alternative<inference_error>(merged_type)) {
-						error = std::get<inference_error>(merged_type);
-						break;
-					}
-					// Take type definition due to function symbols into account
-					// First remove current ref definition
-					auto cur_sig = get_function_signature<node>(t.first());
-					auto current_ref = [&](const auto& el) {
-						return get_function_signature<node>(el.first) == cur_sig;
-					};
-					std::erase_if(rec_type_ids_map[tau::ref], current_ref);
-					if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
-							std::get<size_t>(merged_type), rec_type_ids_map[tau::ref]);
-							std::holds_alternative<inference_error>(typed)) {
-						error = std::get<inference_error>(typed);
-					}
+					LOG_DEBUG << "Function definition, its head, arguments "
+						"and body share one scope: " << LOG_FM(t[0].get());
+					take_error(error, open_function_scope<node>(resolver, n,
+						arguments_map, header_type, available_function_symbols,
+						get_function_signature<node>(t.first())));
 					break;
 				}
 				// Otherwise, we have a predicate relation. We create a new scope
 				// with all the variables in the header.
 				open<node>(resolver, arguments_map);
-				DBG(LOG_TRACE << "infer_ba_types/on_enter/" << LOG_NT(nt) <<": scope opened\n";)
+				LOG_DEBUG << "Predicate definition, scope opened for its "
+					"head variables: " << LOG_FM(t[0].get());
 				break;
 			}
 			case tau::wff_all: case tau::wff_ex: {
@@ -1469,10 +1476,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// We open a new scope, we get all the quantified variables,
 				// add them to the scope (with the given type if any).
 				auto quantified_vars = get_typeable_type_ids_by_type<node>(t.child(0), { tau::variable });
-				if (std::holds_alternative<inference_error>(quantified_vars)) {
-					error = std::get<inference_error>(quantified_vars);
-					break;
-				} // Incompatible types
+				if (take_error(error, quantified_vars)) break;
 				auto quantified_vars_map = std::get<typeables_type_id_map<node>>(quantified_vars);
 				if (auto lifted = unify_bound_vars_with_cast_operands<node>(
 						t.child(1), quantified_vars_map); lifted) {
@@ -1480,7 +1484,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					break;
 				}
 				open<node>(resolver, quantified_vars_map);
-				DBG(LOG_TRACE << "infer_ba_types/on_enter/" << LOG_NT(nt) <<": scope opened\n";)
+				LOG_DEBUG << "Quantifier scope opened for: "
+					<< LOG_FM(t.child(0));
 				break;
 			}
 			case tau::bf: {
@@ -1505,40 +1510,25 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// from annotations in on_leave, not via the resolver.
 				if (parent && tau::get(parent).is(tau::bf_cast)) break;
 				// Otherwise we have to treat it as a global scope. An
-				// outermost bf_cast is a member of this scope too, through
-				// its own target type (select_all_until tests the query
-				// before the stop, so the cast node itself is collected
-				// while nothing below it is): its RESULT must agree with
-				// the surrounding term, even though its operand is typed
-				// on its own -- see the atomic-formula case below.
-				auto typeables = get_typeable_type_ids_by_type<node>(n,
-					is<node>({tau::ref, tau::variable, tau::ba_constant,
-						tau::bf_t, tau::bf_f, tau::bf_cast}),
-					is<node>({tau::offset, tau::bf_cast}));
-				if (std::holds_alternative<inference_error>(typeables)) {
-					error = std::get<inference_error>(typeables);
-					break;
-				} // Incompatible types
+				// outermost bf_cast is a member of this scope too: its
+				// RESULT must agree with the surrounding term, even though
+				// its operand is typed on its own -- see the atomic-formula
+				// case below.
+				auto typeables = get_scope_typeables<node>(n);
+				if (take_error(error, typeables)) break;
 				auto typeables_map = std::get<typeables_type_id_map<node>>(typeables);
-				if (auto inserted = insert<node>(resolver, {
+				if (take_error(error, insert<node>(resolver, {
 						typeables_map[tau::ref],
 						typeables_map[tau::variable],
 						typeables_map[tau::ba_constant],
 						typeables_map[tau::bf_t],
 						typeables_map[tau::bf_f],
-						typeables_map[tau::bf_cast] }); inserted) {
-					error = inserted.value(); break;
-				}
+						typeables_map[tau::bf_cast] }))) break;
 				auto merged_type = merge<node>(resolver, typeables_map);
-				if(std::holds_alternative<inference_error>(merged_type)) {
-					error = std::get<inference_error>(merged_type); break;
-				}
+				if (take_error(error, merged_type)) break;
 				// Take type definition due to function symbols into account
-				if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
-						std::get<size_t>(merged_type), typeables_map[tau::ref]);
-						std::holds_alternative<inference_error>(typed)) {
-					error = std::get<inference_error>(typed);
-				}
+				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
+						std::get<size_t>(merged_type), typeables_map[tau::ref]));
 				break;
 			}
 			case tau::ref: {
@@ -1554,10 +1544,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						? get_effective_ba_type<node>(n)
 						: get_effective_ba_type<node>(fallback);
 					auto arguments = get_typeable_type_ids_by_type<node>(n, { tau::variable });
-					if (std::holds_alternative<inference_error>(arguments)) {
-						error = std::get<inference_error>(arguments);
-						break;
-					} // Incompatible types
+					if (take_error(error, arguments)) break;
 					auto arguments_map = std::get<typeables_type_id_map<node>>(arguments);
 					// TI-2: a fallback is written at the call site, inside
 					// whatever scope encloses the reference, so its
@@ -1573,10 +1560,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					if (tref fb = tt(n) | tau::fp_fallback | tt::first | tt::ref; fb) {
 						auto fb_types = get_typeable_type_ids_by_type<node>(
 							fb, { tau::variable });
-						if (std::holds_alternative<inference_error>(fb_types)) {
-							error = std::get<inference_error>(fb_types);
-							break;
-						}
+						if (take_error(error, fb_types)) break;
 						bool conflict = false;
 						for (const auto& [_, by_node] : std::get<
 							typeables_type_id_map<node>>(fb_types))
@@ -1607,69 +1591,29 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					if (is_functional_fallback<node>(n)
 						|| is_functional_ref<node>(n,
 							available_function_symbols)) {
-						auto unified = unify<node>(arguments_map, header_type);
-						if (std::holds_alternative<inference_error>(unified)) {
-							error = std::get<inference_error>(unified);
-							break;
-						} // Incompatible types
-						auto inferred_type = std::get<size_t>(unified);
-						// We gather all the data about the body typeables
-						auto rec_type_ids = get_typeable_type_ids_by_type<node>(n, {
-							tau::ref, tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f });
-						if (std::holds_alternative<inference_error>(rec_type_ids)) {
-							error = std::get<inference_error>(rec_type_ids);
-							break;
-						} // Incompatible types
-						auto rec_type_ids_map = std::get<typeables_type_id_map<node>>(rec_type_ids);
-						// We create a new scope with all the inferable typeables
-						// taking into account that they should have the same type.
-						if (auto opened = open_same_type<node>(resolver, rec_type_ids_map, inferred_type);
-								std::holds_alternative<inference_error>(opened)) {
-							error = std::get<inference_error>(opened);
-							break;
-						} // Incompatible types
-						// We merge all the header and the body typeables together.
-						const auto merged_type = merge<node>(resolver, rec_type_ids_map);
-						if(std::holds_alternative<inference_error>(merged_type)) {
-							error = std::get<inference_error>(merged_type);
-							break;
-						} // Incompatible types
-						// Take type definition due to function symbols into account
-						if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
-								std::get<size_t>(merged_type), rec_type_ids_map[tau::ref]);
-								std::holds_alternative<inference_error>(typed)) {
-							error = std::get<inference_error>(typed); // Incompatible types
-						}
+						LOG_DEBUG << "Functional call with fallback, typed "
+							"as a function definition: " << LOG_FM(n);
+						take_error(error, open_function_scope<node>(resolver, n,
+							arguments_map, header_type, available_function_symbols));
 						break;
 					}
 					// Otherwise, we have a predicate relation. We create a new scope
 					// with all the variables in the header.
 					open<node>(resolver, arguments_map);
-					DBG(LOG_TRACE << "infer_ba_types/on_enter/" << LOG_NT(nt) <<": scope opened\n";)
+					LOG_DEBUG << "Predicate call with fallback, scope opened "
+						"for its arguments: " << LOG_FM(n);
 					break;
 				}
 				if (is_functional_ref<node>(n, available_function_symbols)) {
 					auto arguments = get_typeable_type_ids_by_type<node>(n);
-					if (std::holds_alternative<inference_error>(arguments)) {
-						error = std::get<inference_error>(arguments);
-						break;
-					} // Incompatible types
+					if (take_error(error, arguments)) break;
 					auto arguments_map = std::get<typeables_type_id_map<node>>(arguments);
-					if (auto inserted = insert<node>(resolver, arguments_map); inserted) {
-						error = inserted.value();
-						break;
-					}
+					if (take_error(error, insert<node>(resolver, arguments_map))) break;
 					const auto merged_type = merge<node>(resolver, arguments_map);
-					if(std::holds_alternative<inference_error>(merged_type)) {
-						error = std::get<inference_error>(merged_type);
-						break;
-					}
+					if (take_error(error, merged_type)) break;
 					// Take type definition due to function symbols into account
-					if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
-							std::get<size_t>(merged_type), arguments_map[tau::ref]);
-							std::holds_alternative<inference_error>(typed)) {
-						error = std::get<inference_error>(typed);
-					}
+					take_error(error, type_by_function_symbol(resolver, available_function_symbols,
+							std::get<size_t>(merged_type), arguments_map[tau::ref]));
 					break;
 				}
 				// Anyway, we continue the traversal so that we can treat
@@ -1693,14 +1637,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// `((bv[8]) x:bv[4]) & y:sbf = 0` an incompatible-type
 				// error and `(bv[8]) x:bv[4] = y` type y as bv[8], instead
 				// of letting a bv/sbf mix through to the solver.
-				auto typeables = get_typeable_type_ids_by_type<node>(n,
-					is<node>({tau::ref, tau::variable, tau::ba_constant,
-						tau::bf_t, tau::bf_f, tau::bf_cast}),
-					is<node>({tau::offset, tau::bf_cast}));
-				if (std::holds_alternative<inference_error>(typeables)) {
-					error = std::get<inference_error>(typeables);
-					break;
-				} // Incompatible types
+				auto typeables = get_scope_typeables<node>(n);
+				if (take_error(error, typeables)) break;
 				auto typeables_map = std::get<typeables_type_id_map<node>>(typeables);
 				open<node>(resolver, {
 						typeables_map[tau::ref],
@@ -1708,14 +1646,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						typeables_map[tau::bf_t],
 						typeables_map[tau::bf_f],
 						typeables_map[tau::bf_cast] });
-				DBG(LOG_TRACE << "infer_ba_types/on_enter/" << LOG_NT(nt) <<": scope opened\n";)
-				if (auto inserted = insert<node>(resolver, {
+				if (take_error(error, insert<node>(resolver, {
 						typeables_map[tau::variable]
-						}); inserted) { error = inserted.value(); break; }
+						}))) break;
 				auto merged_type = merge<node>(resolver, typeables_map);
-				if(std::holds_alternative<inference_error>(merged_type)) {
-					error = std::get<inference_error>(merged_type); break;
-				}
+				if (take_error(error, merged_type)) break;
 				// A merged type naming only its family, never a pack
 				// default, gets one chance to inherit a parameter: from a
 				// cast in this atom whose own operand carries one.
@@ -1743,20 +1678,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							mergeables.push_back(t);
 					for (tref t : mergeables) {
 						auto assigned = resolver.assign(t, completed);
-						if (std::holds_alternative<inference_error>(assigned)) {
-							error = std::get<inference_error>(assigned);
-							break;
-						}
+						if (take_error(error, assigned)) break;
 						merged_type = std::get<size_t>(assigned);
 					}
 					if (error) break;
 				}
 				// Take type definition due to function symbols into account
-				if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
-						std::get<size_t>(merged_type), typeables_map[tau::ref]);
-						std::holds_alternative<inference_error>(typed)) {
-					error = std::get<inference_error>(typed);
-				}
+				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
+						std::get<size_t>(merged_type), typeables_map[tau::ref]));
 				break;
 			}
 			default:
@@ -1766,9 +1695,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		}
 
 		if (error) inference_error_message<node>(error.value(), options.diagnostics);
-
-		DBG(LOG_TRACE << "infer_ba_types/on_enter/" << LOG_NT(nt) << "/resolver:\n"
-			<< resolver.dump_to_str();)
 
 		// Stop traversal on error
 		return !error && !skip;
@@ -1785,7 +1711,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		// We use transformed map to update children if they were any changes
 		// and add the current node if resulted changed.
 		DBG(assert(n != nullptr);)
-		// Helper lambdas
+		// Records the tref @p updated holds as the replacement of @p m when
+		// it differs from @p m; false, with `error` set, when it holds an
+		// error.
+		auto take_update = [&](tref m,
+				const std::variant<tref, inference_error, parse_error>& updated) {
+			if (take_error(error, updated)) return false;
+			if (tref u = std::get<tref>(updated); u != m)
+				transformed.insert_or_assign(m, u);
+			return true;
+		};
 
 		// Stop traversal on error
 		if (error) return;
@@ -1815,22 +1750,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				auto updated = is_functional_relation<node>(new_n, available_function_symbols)
 					? update_functional_rr<node>(resolver, new_n, available_function_symbols, options)
 					: update_predicate_rr<node>(resolver, new_n, options);
-				if (std::holds_alternative<parse_error>(updated)) {
-					error = std::get<parse_error>(updated);
-					break;
-				}
-				if (std::holds_alternative<inference_error>(updated)) {
-					error = std::get<inference_error>(updated);
-					break;
-				}
+				if (take_error(error, updated)) break;
 				if (tref u = std::get<tref>(updated); !u) {
 					// Never insert a null replacement: the parent's
 					// update_default would rebuild with a null child.
 					error = parse_error{ n, 0 };
 					break;
 				} else if (u != new_n) transformed.insert_or_assign(n, u);
+				LOG_DEBUG << "Definition typed: "
+					<< LOG_FM(std::get<tref>(updated));
 				if (resolver.close()) {
-					DBG(LOG_TRACE << "infer_ba_types/on_leave/" << LOG_NT(nt) <<": scope closed\n";)
 					error = scope_error{n};
 					break;
 				}
@@ -1839,17 +1768,29 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::wff_all: case tau::wff_ex: {
 				tref new_n = update_default<node>(n, transformed);
 				auto updated = update<node>(resolver, new_n, { tau::variable}, options);
-				if (std::holds_alternative<parse_error>(updated)) {
-					error = std::get<parse_error>(updated);
-					break;
+				if (!take_update(n, updated)) break;
+				// Nothing outside its scope can type a bound variable, so
+				// one still untyped when the scope closes is tau even with
+				// defaults off, and so is every free variable unified with
+				// it: a later type other than tau for one is a mismatch.
+				// Assigned after the update, the scope's own nodes stay as
+				// they are, to be typed with the defaults.
+				if (!options.use_defaults) {
+					auto bound = get_typeable_type_ids_by_type<node>(
+						tau::get(new_n).child(0), { tau::variable });
+					if (take_error(error, bound)) break;
+					for (const auto& [_, vars] : std::get<typeables_type_id_map<node>>(bound))
+						for (const auto& [v, tid] : vars) {
+							if (error.has_value()
+								|| resolver.type_id_of(v) != untyped_type_id<node>())
+								continue;
+							auto a = resolver.assign(v, tau_type_id<node>());
+							if (std::holds_alternative<inference_error>(a))
+								error = std::get<inference_error>(a);
+						}
+					if (error.has_value()) break;
 				}
-				if (std::holds_alternative<inference_error>(updated)) {
-					error = std::get<inference_error>(updated);
-					break;
-				}
-				if (std::get<tref>(updated) != new_n) transformed.insert_or_assign(n, std::get<tref>(updated));
 				if(resolver.close()) {
-					DBG(LOG_TRACE << "infer_ba_types/on_leave/" << LOG_NT(nt) <<": scope closed\n";)
 					error = scope_error{n};
 					break;
 				}
@@ -1872,17 +1813,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 								available_function_symbols)
 							? update_functional_fallback<node>(resolver, new_n, options)
 							: update_predicate_fallback<node>(resolver, new_n, options);
-						if (std::holds_alternative<parse_error>(updated)) {
-							error = std::get<parse_error>(updated);
-							break;
-						}
-						if (std::holds_alternative<inference_error>(updated)) {
-							error = std::get<inference_error>(updated);
-							break;
-						}
-						if (std::get<tref>(updated) != new_n) transformed.insert_or_assign(n, std::get<tref>(updated));
+						if (!take_update(n, updated)) break;
 						if (resolver.close()) {
-							DBG(LOG_TRACE << "infer_ba_types/on_leave/" << LOG_NT(nt) <<": scope closed\n";)
 							error = scope_error{n};
 							break;
 						}
@@ -1892,28 +1824,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					auto updated = is_functional_ref<node>(new_n, available_function_symbols)
 						? update_functional_ref<node>(resolver, new_n, options)
 						: update_predicate_ref<node>(resolver, new_n, parent, options);
-					if (std::holds_alternative<parse_error>(updated)) {
-						error = std::get<parse_error>(updated);
-						break;
-					}
-					if (std::holds_alternative<inference_error>(updated)) {
-						error = std::get<inference_error>(updated);
-						break;
-					}
-					if (std::get<tref>(updated) != new_n) transformed.insert_or_assign(n, std::get<tref>(updated));
+					if (!take_update(n, updated)) break;
 					break;
 				}
 				tref new_n = update_default<node>(n, transformed);
 				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
-				if (std::holds_alternative<parse_error>(updated)) {
-					error = std::get<parse_error>(updated);
-					break;
-				}
-				if (std::holds_alternative<inference_error>(updated)) {
-					error = std::get<inference_error>(updated);
-					break;
-				}
-				if (std::get<tref>(updated) != new_n) transformed.insert_or_assign(n, std::get<tref>(updated));
+				if (!take_update(n, updated)) break;
 				break;
 			}
 			case tau::ref_arg:
@@ -1955,17 +1871,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						new_n = tau::get_raw(t.value, ch.data(), ch.size());
 				}
 				auto updated = update<node>(resolver, new_n, { tau::ref, tau::ba_constant, tau::bf_t, tau::bf_f }, options);
-				if (std::holds_alternative<parse_error>(updated)) {
-					error = std::get<parse_error>(updated);
-					 break;
-				} else if (std::holds_alternative<inference_error>(updated)) {
-					error = std::get<inference_error>(updated);
-					break;
-				}
-				if (std::get<tref>(updated) != n)
-					transformed.insert_or_assign(n, std::get<tref>(updated));
+				if (!take_update(n, updated)) break;
 				if (resolver.close()) {
-					DBG(LOG_TRACE << "infer_ba_types/on_leave/" << LOG_NT(nt) <<": scope closed\n";)
 					error = scope_error{n};
 				}
 				break;
@@ -2115,15 +2022,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					} else {
 						auto updated = update<node>(resolver, new_n,
 							{ tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f }, options);
-						if (std::holds_alternative<parse_error>(updated)) {
-							error = std::get<parse_error>(updated);
-							break;
-						} else if (std::holds_alternative<inference_error>(updated)) {
-							error = std::get<inference_error>(updated);
-							break;
-						}
-						if (auto updated_ref = std::get<tref>(updated); updated_ref != new_n)
-							transformed.insert_or_assign(n, updated_ref);
+						if (!take_update(n, updated)) break;
 					}
 				} else {
 					if (new_n != n) transformed.insert_or_assign(n, new_n);
@@ -2148,13 +2047,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// For the root node, we type untyped variables with tau.
 				if (!parent) {
 					auto updated = update<node>(resolver, new_n, { tau::variable }, options);
-					if (std::holds_alternative<parse_error>(updated)) {
-						error = std::get<parse_error>(updated);
-							break;
-					} else if (std::holds_alternative<inference_error>(updated)) {
-						error = std::get<inference_error>(updated);
-						break;
-					}
+					if (take_error(error, updated)) break;
 					new_n = std::get<tref>(updated);
 				}
 				if (new_n != n) transformed.insert_or_assign(n, new_n);
@@ -2163,15 +2056,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		}
 
 		if (error) inference_error_message<node>(error.value(), options.diagnostics);
-
-#ifdef DEBUG
-		if (!error)
-			LOG_TRACE << "infer_ba_types/on_leave/" << LOG_NT(nt) << "/n -> new_n:\n"
-				<< LOG_FM_TREE(n) << " -> "
-				<< LOG_FM_TREE(transformed.contains(n) ? transformed[n] : n);
-		LOG_TRACE << "infer_ba_types/on_leave/" << LOG_NT(nt) << "/resolver:\n"
-			<< resolver.dump_to_str();
-#endif // DEBUG
 
 		return;
 	};
@@ -2185,8 +2069,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// ...some code here...
 	tref new_n = transformed.contains(n) ? transformed[n] : n;
 
-	DBG(LOG_TRACE << LOG_WARNING_COLOR << "infer_ba_types (after inference): " << TC.CLEAR()
-		<< LOG_FM_DUMP(new_n);)
+	LOG_DEBUG << "Scopes typed, retyping the operators and references of: "
+		<< LOG_VAL(new_n);
 
 	if (new_n == nullptr) return tau::use_hooks = using_hooks,
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
@@ -2196,7 +2080,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		// update_arith_symbol, on a type that declares no arith_ops.
 		if (auto err = std::get_if<inference_error>(&updated)) {
 			auto found_nm = ba_types<node>::name(err->found);
-			// TODO (HIGH) dropped error: name's report -- the message falls back to INVALID.
+			if (!found_nm.has_value() && options.diagnostics)
+				options.diagnostics->append(found_nm.report());
 			const std::string msg = "The type "
 				+ (found_nm.has_value() ? found_nm.value() : std::string("INVALID"))
 				+ " has no arithmetic operations";
@@ -2211,18 +2096,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
 
-	DBG(LOG_TRACE << LOG_WARNING_COLOR << "infer_ba_types (after update): " << TC.CLEAR()
-		<< LOG_FM_DUMP(new_n);)
-
 	new_n = std::get<tref>(updated);
 
 	auto n_global_scope = resolver.current_types();
 
-#ifdef DEBUG
-	LOG_TRACE << LOG_WARNING_COLOR << "infer_ba_types" << TC.CLEAR()
-		<< " of: " << LOG_FM(n) << " resulted into: " << LOG_FM_DUMP(new_n);
-	LOG_TRACE << "================================================";
-#endif // DEBUG
+	LOG_DEBUG << "BA types inferred: " << LOG_VAL(new_n);
+	LOG_TRACE << "infer_ba_types/new_n: " << LOG_VAL(new_n);
 
 	tau::use_hooks = using_hooks;
 	return std::pair<tref, subtree_map<node, size_t>>{ new_n, std::move(n_global_scope) };

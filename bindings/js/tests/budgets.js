@@ -45,6 +45,7 @@ const COUNT_SETTERS = {
 	set_max_constant_size: 2000,
 	set_ltl_qe_max_vars: 0,
 	set_ltl_max_refinement_rounds: 64, set_bf_dependence_max_nodes: 65536,
+	set_log_max_nodes: 10000,
 	set_ba_decision_pins: 4096,
 };
 
@@ -59,6 +60,9 @@ const FLAG_SETTERS = {
 // never runs and these are not bound.
 const NOT_BOUND = [
 	'set_ltl_timeout_sec', 'set_ltl_algorithm', 'set_ltl_hoa_max_states',
+	'set_ltl_ctl_star_tableau_max_states', 'set_ltl_data_fixpoint_rounds',
+	'set_ltl_self_check_steps', 'set_ltl_strategy_max_states',
+	'set_ltl_compositional', 'set_ltl_minimize_strategy',
 	'set_ltl_guard_max_cubes', 'set_ltl_window_max_paths',
 	'set_ltl_closed_regions_timeout', 'set_ltl_data_game_max_nodes',
 	'set_ltl_data_game_max_memo', 'set_ltl_data_game_max_combinations',
@@ -108,7 +112,7 @@ function runTrefBudget(tau) {
 	const why = tau.get_last_error();
 	const noInterpreter = tau.interpreter_create('o[t] = i[t].');
 	tau.set_tref_budget(0);
-	check(refused === false && why.includes('memory budget exhausted'),
+	check(refused === null && why.includes('memory budget exhausted'),
 		`set_tref_budget(1) refuses sat: ${JSON.stringify(why)}`);
 	check(noInterpreter === 0, 'set_tref_budget(1) refuses interpreter_create');
 	check(tau.sat('x = 0') === true, 'set_tref_budget(0) lifts the refusal');
@@ -139,7 +143,7 @@ function runFixpointSteps(tau) {
 	const capped = tau.sat(spec);
 	const why = tau.get_last_error();
 	tau.set_max_fixpoint_steps(500);
-	check(capped === false && why.includes('gave up before reaching a result'),
+	check(capped === null && why.includes('gave up before reaching a result'),
 		`set_max_fixpoint_steps(1) gives up on ${JSON.stringify(spec)}`);
 	// The give-up must not be remembered as the verdict.
 	check(tau.sat(spec) === true,

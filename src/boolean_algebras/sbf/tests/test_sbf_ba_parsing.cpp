@@ -15,12 +15,6 @@ sbf_ba parse_and_unpack(const char* src) {
 
 #define SAMPLES_SIZE (sizeof(samples) / sizeof(char *))
 
-TEST_SUITE("configuration") {
-
-	TEST_CASE("bdd_init") {
-		bdd_init<Bool>();
-	}
-}
 
 TEST_SUITE("sbf binding") {
 
@@ -217,4 +211,35 @@ TEST_SUITE("sbf binding") {
 		CHECK(ss.str() == expected);
 	}
 
+}
+
+TEST_SUITE("sbf charvar mode") {
+
+	using desc = ba_descriptor<sbf_ba, node<tau_ba<bv, sbf_ba>, bv, sbf_ba>>;
+
+	// In var mode a variable name has several characters.
+	TEST_CASE("var mode reads a multi-character variable") {
+		desc::set_charvar(false);
+		auto ab = parse_and_unpack("ab");
+		auto a_and_b = parse_and_unpack("a & b");
+		auto a1_b = parse_and_unpack("a_1b");
+		desc::set_charvar(true);
+		CHECK(ab != a_and_b);
+		CHECK_FALSE(ab->is_zero());
+		CHECK_FALSE(ab->is_one());
+		CHECK_FALSE(a1_b->is_zero());
+	}
+
+	// `xy` is `x & y` in charvar mode and one variable in var mode, so the
+	// same source read again after the mode changes is another constant.
+	TEST_CASE("the same source reads again after the mode changes") {
+		desc::set_charvar(true);
+		auto charvar = parse_and_unpack("xy");
+		CHECK(charvar == parse_and_unpack("x & y"));
+		desc::set_charvar(false);
+		auto var = parse_and_unpack("xy");
+		desc::set_charvar(true);
+		CHECK(var != charvar);
+		CHECK(parse_and_unpack("xy") == charvar);
+	}
 }

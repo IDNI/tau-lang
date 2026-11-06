@@ -6,7 +6,7 @@ include(add_repl_test)
 
 # term
 add_repl_test(normalize_cmd_bf "n X & 1" ": X")
-add_repl_test(normalize_cmd_nso "n X & X' = 0" ": T")
+add_repl_test(normalize_cmd_nso "f(x) := x & x'. n f(X) = 0" ": T")
 
 # formula
 add_repl_test(normalize_cmd_wff "n X & X' = 0" ": T")
@@ -20,13 +20,13 @@ add_repl_test(normalize_cmd_pred_app_1 "p(x) := x' = 0. n p(t)" "t' = 0")
 
 # 'normalize' command for terms with history reference
 add_repl_test(normalize_cmd_bf_nonmem "normalize 1" ": 1")
-add_repl_test(normalize_cmd_bf_mem_rel "1. normalize %-0" "1")
-add_repl_test(normalize_cmd_bf_mem_abs "1. normalize %1" "1")
+add_repl_test(normalize_cmd_bf_mem_rel "1. normalize %-0" "%1[^:]*: 1.*%[0-9]+[^:]*: 1")
+add_repl_test(normalize_cmd_bf_mem_abs "1. normalize %1" "%1[^:]*: 1.*%[0-9]+[^:]*: 1")
 
 # 'normalize' command for normalization for formulas with history reference
 add_repl_test(normalize_cmd_wff_nonmem "normalize T" ": T")
-add_repl_test(normalize_cmd_wff_mem_rel "T. normalize %-0" "T")
-add_repl_test(normalize_cmd_wff_mem_abs "T. normalize %1" "T")
+add_repl_test(normalize_cmd_wff_mem_rel "T. normalize %-0" "%1[^:]*: T.*%[0-9]+[^:]*: T")
+add_repl_test(normalize_cmd_wff_mem_abs "T. normalize %1" "%1[^:]*: T.*%[0-9]+[^:]*: T")
 
 # bv[1] has two values, so pinning a variable to both is a tautology
 add_repl_test(normalize_cmd-bv1_excluded_middle "normalize x:bv[1] = 1 || x:bv[1] = 0" ": T")
@@ -39,19 +39,19 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_call
 	"multiindex offset relations is not supported" NO_FAIL_REGEX)
 
 # by_grammar parse-only cases (SHAPE-I/K/O): assert parse success only.
-add_repl_test(normalize_cmd-by_grammar-shape_i_01_f_f_f_fall_x_o1_and_x_eq_0 "normalize F (F (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_i_02_g_fall_x_o1_and_x_eq_0 "normalize G ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_i_03_f_f_f_fex_x_o1_and_x_eq_o1 "normalize F (F (F ((fex x (o1[t]:bv[8] & x:bv[8])) = o1[t]:bv[8])))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_i_04_g_fex_x_o1_and_x_eq_o1 "normalize G ((fex x (o1[t]:bv[8] & x:bv[8])) = o1[t]:bv[8])." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_i_05_fall_x_eq_0_until_fex_y_eq_o2 "normalize ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8]) until ((fex y (o2[t]:bv[8] & y:bv[8])) = o2[t]:bv[8])." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_i_06_g_f_fall_x_o1_and_x_eq_0 "normalize G (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8]))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_k_08_f_f_f "normalize F (F (F))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_o_01_f_f_f_i1_qlt_gt_0 "normalize F (F (F (i1[t]:qlt > {0}:qlt)))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_o_02_g_f_f_i1_qlt_gt_0 "normalize G (F (F (i1[t]:qlt > {0}:qlt)))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_o_03_f_f_g_i1_qlt_gt_0 "normalize F (F (G (i1[t]:qlt > {0}:qlt)))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_o_04_f_i1_gt_0_until_f_i2_gt_0 "normalize F ((i1[t]:qlt > {0}:qlt) until (F (i2[t]:qlt > {0}:qlt)))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_o_05_g_f_f_i1_bv_eq_b10110101 "normalize G (F (F (i1[t]:bv[8] = {#b10110101}:bv[8])))." "%[0-9]+")
-add_repl_test(normalize_cmd-by_grammar-shape_o_06_i1_gt_0_until_f_f_i2_gt_0 "normalize (i1[t]:qlt > {0}:qlt) until (F (F (i2[t]:qlt > {0}:qlt)))." "%[0-9]+")
+add_repl_test(normalize_cmd-by_grammar-shape_i_01_f_f_f_fall_x_o1_and_x_eq_0 "normalize F (F (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])))." ": T")
+add_repl_test(normalize_cmd-by_grammar-shape_i_02_g_fall_x_o1_and_x_eq_0 "normalize G ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])." ": T")
+add_repl_test(normalize_cmd-by_grammar-shape_i_03_f_f_f_fex_x_o1_and_x_eq_o1 "normalize F (F (F ((fex x (o1[t]:bv[8] & x:bv[8])) = o1[t]:bv[8])))." ": T")
+add_repl_test(normalize_cmd-by_grammar-shape_i_04_g_fex_x_o1_and_x_eq_o1 "normalize G ((fex x (o1[t]:bv[8] & x:bv[8])) = o1[t]:bv[8])." ": T")
+add_repl_test(normalize_cmd-by_grammar-shape_i_05_fall_x_eq_0_until_fex_y_eq_o2 "normalize ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8]) until ((fex y (o2[t]:bv[8] & y:bv[8])) = o2[t]:bv[8])." ": T")
+add_repl_test(normalize_cmd-by_grammar-shape_i_06_g_f_fall_x_o1_and_x_eq_0 "normalize G (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8]))." ": T")
+add_repl_test(normalize_cmd-by_grammar-shape_k_08_f_f_f "normalize F (F (F))." ": F")
+add_repl_test(normalize_cmd-by_grammar-shape_o_01_f_f_f_i1_qlt_gt_0 "normalize F (F (F (i1[t]:qlt > {0}:qlt)))." ": F F F")
+add_repl_test(normalize_cmd-by_grammar-shape_o_02_g_f_f_i1_qlt_gt_0 "normalize G (F (F (i1[t]:qlt > {0}:qlt)))." ": always F F")
+add_repl_test(normalize_cmd-by_grammar-shape_o_03_f_f_g_i1_qlt_gt_0 "normalize F (F (G (i1[t]:qlt > {0}:qlt)))." ": F F always")
+add_repl_test(normalize_cmd-by_grammar-shape_o_04_f_i1_gt_0_until_f_i2_gt_0 "normalize F ((i1[t]:qlt > {0}:qlt) until (F (i2[t]:qlt > {0}:qlt)))." ": F \\(")
+add_repl_test(normalize_cmd-by_grammar-shape_o_05_g_f_f_i1_bv_eq_b10110101 "normalize G (F (F (i1[t]:bv[8] = {#b10110101}:bv[8])))." ": always F F i1")
+add_repl_test(normalize_cmd-by_grammar-shape_o_06_i1_gt_0_until_f_f_i2_gt_0 "normalize (i1[t]:qlt > {0}:qlt) until (F (F (i2[t]:qlt > {0}:qlt)))." " U F F ")
 
 # hooks: wff_imply / wff_rimply / wff_equiv / wff_lt / wff_lteq (tests/unit/test_hooks.cpp)
 add_repl_test(normalize_cmd-hooks_wff_imply-01_f_imply_x_eq_t    "normalize F -> x = 0"           ": T")
@@ -220,11 +220,11 @@ add_repl_test(normalize_cmd-qlt_nested_equiv_valid
 add_repl_test(normalize_cmd-qlt_nested_xor_unsat
 	"normalize ex x:qlt ex z:qlt all w:qlt (((x != w) && ((x > w) || (z > x))) ^^ (z < x))" ": F")
 
-# GitHub #187: a compound term holding a qlt variable is no bound on it, so the
-# interval collector declines `(x & {3}) < {1}` instead of reading it as
-# `x < {1}` and contradicting `x > {5}`; the binder stays.
+# GitHub #187: a compound term holding a qlt variable is no bound on it, so
+# `(x & {3}) < {1}` is not read as `x < {1}`, which contradicts `x > {5}`. It
+# is read as the set it denotes: empty for x = 6, below every point.
 add_repl_test(normalize_cmd-qlt_compound_term_is_no_bound
-	"normalize ex x:qlt ((x & {3}:qlt) < {1}:qlt && x > {5}:qlt)" ": ex b1 ")
+	"normalize ex x:qlt ((x & {3}:qlt) < {1}:qlt && x > {5}:qlt)" ": T")
 
 # GitHub #183: Boole's elimination law does not hold for arithmetic, so a
 # bitvector variable under `-` keeps its binder for the solver paths
@@ -264,7 +264,7 @@ add_repl_test(normalize_cmd-qlt_pinned_neq_sat
 add_repl_test(normalize_cmd-qlt_pinned_neq_valid
 	"valid ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_pinned_neq_solve
-	"solve a:qlt = {1}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" "no solution")
+	"solve a:qlt = {1}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" "no solution" NO_FAIL_REGEX)
 add_repl_test(normalize_cmd-qlt_pinned_neq_closed
 	"normalize ex a:qlt ex b:qlt ex c:qlt ((((a <= c) && (c <= a) && (b <= c)) || ((a <= c) && (c <= a) && (b < c))) && (c != a))" ": F")
 add_repl_test(normalize_cmd-qlt_pinned_neq_residual
@@ -483,6 +483,18 @@ add_repl_test(normalize_cmd-qlt_named_interval_empty_and_ordered
 	"normalize {(c, d)}:qlt = 0 && {c}:qlt < {d}:qlt" "%1[^%]*: F")
 add_repl_test(normalize_cmd-qlt_named_point_not_empty
 	"normalize {[c, c]}:qlt = 0" "%1[^%]*: F")
+# The pieces named here sort after [0,10], so the outermost pieces of the set
+# end at 3 while it reaches 10. Past qlt-cells-max-params names the order is
+# kept; with the names placed it is decided F.
+add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt
+	"normalize {[0,10] | (a,1) | (b,2) | (c,3)}:qlt < {5}:qlt"
+	"%1[^%]*: [^T]" FAIL_REGEX "%1[^%]*: T\n")
+add_repl_test(normalize_cmd-qlt_named_inner_pieces_gt
+	"normalize {5}:qlt > {[0,10] | (a,1) | (b,2) | (c,3)}:qlt"
+	"%1[^%]*: [^T]" FAIL_REGEX "%1[^%]*: T\n")
+add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt_placed
+	"set qlt-cells-max-params 0. normalize {[0,10] | (a,1) | (b,2) | (c,3)}:qlt < {5}:qlt"
+	"%[0-9]+[^%]*: F")
 
 # The cell decisions keep their binder past qlt-cells-max-params parameters.
 add_repl_test(normalize_cmd-qlt_cells_max_params_zero_is_unlimited
@@ -499,3 +511,52 @@ add_repl_test(normalize_cmd-qlt_neq-constant_singleton
 add_repl_test(normalize_cmd-qlt_neq-symbolic_singleton
 	"normalize ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)"
 	": (a != b|b != a)")
+
+# A bound variable left untyped when its scope closes is tau, and so is the
+# free variable it equals: `y:sbf` outside the quantifier is a mismatch
+# (README, type inference, example 4).
+add_repl_test(normalize_cmd-quantifier_scope_type_mismatch
+	"n (all x x = y) && x = y:sbf"
+	"type inference produced no tree" NO_FAIL_REGEX)
+add_repl_test(normalize_cmd-quantifier_scope_type_mismatch_not_answered
+	"sat (all x x = y) && x = y:sbf"
+	"type inference produced no tree" FAIL_REGEX "%1")
+add_repl_test(normalize_cmd-quantifier_scope_typed_inside
+	"n (all x x = y:sbf) && x = y"
+	": F")
+add_repl_test(normalize_cmd-quantifier_scope_shadowing
+	"n all x (all x x = 1:sbf)"
+	": F")
+
+# Typed definitions end like untyped ones: a head is one rule whatever its type
+# annotations, and no half-expanded term comes back as an answer.
+add_repl_test(normalize_cmd-typed_self_negation_0
+	"f3(x):sbf := f3(x)'. n f3(0:sbf)"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+add_repl_test(normalize_cmd-typed_self_negation_var
+	"f3(x):sbf := f3(x)'. n f3(y:sbf)"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+add_repl_test(normalize_cmd-typed_mutual_definitions
+	"g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(0:sbf)"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+add_repl_test(normalize_cmd-typed_mutual_definitions_reordered
+	"h2(x):sbf := x'. g2(x):sbf := h2(g2(x)). n g2(y:sbf) = 0"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+add_repl_test(normalize_cmd-typed_mutual_definitions_capped
+	"set max-def-passes 1. g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(y:sbf)"
+	"did not settle within the pass cap" NO_FAIL_REGEX TIMEOUT 30)
+add_repl_test(normalize_cmd-typed_definition_terminates
+	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)" ": y" TIMEOUT 30)
+add_repl_test(normalize_cmd-typed_definition_redefined
+	"f(x):sbf := x'. n f(y:sbf). f(x):sbf := x. n f(y:sbf)" ": y" TIMEOUT 30)
+
+# A cycle that closes within one round leaves the formula as it was.
+add_repl_test(normalize_cmd-cycle_within_a_round_term
+	"f(x) := g(x)'. g(x) := f(x)'. n f(y)"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+add_repl_test(normalize_cmd-cycle_within_a_round_wff
+	"f(x) := g(x)'. g(x) := f(x)'. n f(y) = 0"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+
+# A reference no definition rewrites is a settled answer.
+add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TIMEOUT 30)

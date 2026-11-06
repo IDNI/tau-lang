@@ -227,7 +227,7 @@ bool is_open(bref<node> r, unsigned char asked) {
 	};
 	auto at_node = [&](bref<node> x, bool is_leaf) {
 		if (!is_leaf) {
-			for (bref<node> c : { bdd::get_high(x), bdd::get_low(x) })
+			for (bref<node> c : { bdd::child(x, true), bdd::child(x, false) })
 				if ((c == bdd::T || c == bdd::F) && !meet(c))
 					return false;
 			return true;
@@ -296,7 +296,7 @@ leaf_bounds nonzero_pass(bref<node> r, size_t type, size_t width) {
 	auto at_node = [&](bref<node> x, bool is_leaf) {
 		if (is_leaf) return kind_of_leaf<node>(bdd::get_var_term(x))
 			== leaf_kind::constant && fold(x);
-		for (bref<node> c : { bdd::get_high(x), bdd::get_low(x) }) {
+		for (bref<node> c : { bdd::child(x, true), bdd::child(x, false) }) {
 			if (c == bdd::T || c == bdd::F) {
 				if (!fold(c)) return false;
 			} else if (const auto [it, fresh] = inverted.try_emplace(c.b,

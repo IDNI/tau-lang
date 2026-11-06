@@ -67,6 +67,9 @@ struct serialized_constant_output_stream {
 	 * @return `true` on success.
 	 */
 	virtual bool put(const std::string& value) = 0;
+	/// Whether a value may carry the terminal codes of syntax highlighting.
+	/// A file holds values that read back as an input.
+	virtual bool shows_highlighting() const { return false; }
 	/**
 	 * @brief Write @p value for @p time_point (default: delegates to `put(value)`).
 	 * @param value Value to write.
@@ -114,6 +117,7 @@ struct console_output_stream : public serialized_constant_output_stream {
 	virtual std::shared_ptr<serialized_constant_output_stream> rebuild() override;
 	/** @brief Write @p value and a newline to stdout; always true. */
 	virtual bool put(const std::string& value) override;
+	virtual bool shows_highlighting() const override { return true; }
 };
 
 /**
@@ -207,9 +211,15 @@ struct file_input_stream : public serialized_constant_input_stream {
 	 *  quiet end of the run; `std::nullopt` when the file never opened or
 	 *  a read fails. */
 	virtual std::optional<std::string> get() override;
+	/** @brief Read the row of @p time_point: the first read takes the first
+	 *  row, and each step after it has a row of its own, skipped when the
+	 *  step reads nothing; as `get()`. */
+	virtual std::optional<std::string> get(size_t time_point) override;
 protected:
 	const std::string filename;
 	std::ifstream file;
+	/// The step the next row belongs to, once a read has set it.
+	std::optional<size_t> next_row;
 };
 
 /**
@@ -354,6 +364,7 @@ struct adt_stream_component {
 template <NodeType node>
 struct adt_stream_layout {
 	size_t root_name_sid = 0;  ///< Dict id of the stream's root variable name (e.g. `"p"`).
+	size_t type_sid = 0;       ///< Dict id of the stream's tuple type name (e.g. `"Point"`).
 	bool   is_input = true;    ///< `true` for an input stream, `false` for output.
 	size_t stream_id = 0;      ///< File name dict id; `0` means console.
 	std::vector<adt_stream_component<node>> components; ///< Flattened members, in type order.

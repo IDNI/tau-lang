@@ -162,15 +162,12 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 *  constant whose complement folds to a constant shares one node with
 	 *  it, the content-smaller of the two. */
 	static ref add(tref leaf);
-	/** @brief Retrieve the BDD node for reference @p x. */
-	static tau_term_bdd get_node(ref x);
 	/** @brief Return the variable of reference @p x; for a leaf, its Tau term
 	 *  (negated when @p x is inverted). */
 	static tref get_var(ref x);
-	/** @brief Return the high child of reference @p x. */
-	static ref get_high(ref x);
-	/** @brief Return the low child of reference @p x. */
-	static ref get_low(ref x);
+	/** @brief Return the high child of reference @p x when @p high is
+	 *  true, its low child otherwise. */
+	static ref child(ref x, bool high);
 	/** @brief Return `true` if @p l is T, F or a leaf (a node without children). */
 	static bool leaf(ref l);
 	/**
@@ -417,8 +414,6 @@ private:
 	static ref bdd_ite(ref f, ref g, ref h,
 		std::unordered_map<std::array<ref, 3>, ref>& memo);
 	static ref bdd_ex(ref x, const trefs& v, size_t i, auto& memo);
-	static ref bdd_compose_impl(ref x, tref xi, ref g,
-		std::unordered_map<ref, ref>& memo);
 	/// Worker of bdd_compose(ref, subs_t): @p subs sorted by `less_then`,
 	/// applied from index @p i on.
 	static ref bdd_compose_impl(ref x, const subs_t& subs, size_t i,

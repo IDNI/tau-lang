@@ -18,12 +18,15 @@
 //   (1) G(!r_encode(ρ))                                for ρ ∈ [T1_size, 2^n_rbits) — R-validity
 //   (2) G(!(r_encode(ρ) & d_pattern(A)))               for (ρ,A) infeasible for all σ
 //   (3) G(r_encode(σ) → X(∧ !(r_encode(ρ) & d_pattern(A))))  per σ
+//   (3₀) ∧ !(r_encode(ρ) & d_pattern(A)) for σ = σ₀, at step 0 only
 //   (4) (phi_star_ltl)
 //
 // outs: r_0..r_{n_rbits-1} then d_0..d_{K-1}
 
 #ifndef __IDNI__TAU__ALGORITHM_A_SKELETON_H__
 #define __IDNI__TAU__ALGORITHM_A_SKELETON_H__
+
+#include "algorithm_skeleton_common.h"
 
 #include <map>
 #include <set>
@@ -34,44 +37,9 @@
 
 namespace idni::tau_lang::alg_a {
 
-/// @brief Name of the j-th R-bit output proposition, "r_<j>".
-inline std::string R_name(int j) { return "r_" + std::to_string(j); }
-
-/**
- * @brief Encode T_1 index rho as a conjunction of n_rbits R-literals.
- * @param rho T_1 index to encode.
- * @param n_rbits Number of R-bits; 0 yields "true".
- * @return The conjunction in Spot syntax.
- */
-inline std::string r_encode(int rho, int n_rbits) {
-	if (n_rbits == 0) return "true";
-	std::ostringstream ss;
-	for (int j = 0; j < n_rbits; ++j) {
-		if (j > 0) ss << " & ";
-		if ((rho >> j) & 1) ss << R_name(j);
-		else                ss << "!" << R_name(j);
-	}
-	return ss.str();
-}
-
-/**
- * @brief Conjunction of D_i / !D_i literals for bitmask A over K atoms.
- *
- * Returns "true" when K == 0.
- * @param A D-bitmask.
- * @param K Number of data atoms.
- * @return The conjunction in Spot syntax.
- */
-inline std::string d_pattern(int A, int K) {
-	if (K == 0) return "true";
-	std::ostringstream ss;
-	for (int i = 0; i < K; ++i) {
-		if (i > 0) ss << " & ";
-		if ((A >> i) & 1) ss << "d_" << i;
-		else               ss << "!d_" << i;
-	}
-	return ss.str();
-}
+using alg_common::R_name;
+using alg_common::r_encode;
+using alg_common::d_pattern;
 
 /**
  * @brief Negated infeasibility atom: !(r_encode(rho) & d_pattern(A)).
@@ -104,7 +72,8 @@ struct skeleton_bundle {
  * the file header.
  *
  * Emits the R-validity clauses (1), the unconditional (2) and per-sigma
- * conditional (3) infeasibility clauses, then phi* verbatim (4). For each
+ * conditional (3) infeasibility clauses, the step-0 clause (3₀) of the
+ * initial memory type when one is given, then phi* verbatim (4). For each
  * rho (or (sigma, rho)) with no feasible A the R-encoding is forbidden
  * outright; otherwise the clause lists the feasible D-patterns when they are
  * no more than the infeasible ones, and the negated infeasible ones
@@ -113,25 +82,28 @@ struct skeleton_bundle {
  * @param K Number of data subformulas; the A-masks range over [0, 2^K).
  * @param feasible_set Feasible (sigma, rho, A) triples.
  * @param phi_star_ltl LTL skeleton over d_0..d_{K-1}; empty means "true".
+ * @param init_sigma The T_1 type of the memory at step 0 (sigma_0, as
+ * alg_d::initial_memory gives it), or -1 for none. Without it step 0 is
+ * bound only by (2), which admits the moves of any memory type.
  * @return The bundle {formula, outs, n_rbits, T1_size, K}.
  */
 inline skeleton_bundle build_algorithm_a_skeleton(
 	int T1_size,
 	int K,
 	const std::vector<std::tuple<int,int,int>>& feasible_set, // (sigma, rho, A)
-	const std::string& phi_star_ltl)
+	const std::string& phi_star_ltl,
+	int init_sigma = -1)
 {
 	skeleton_bundle b;
 	b.T1_size = T1_size;
 	b.K = K;
 
 	// ⌈log₂T1_size⌉ R-bits, minimum 1.
-	int n_rbits = 1;
-	if (T1_size > 2) while ((1 << n_rbits) < T1_size) ++n_rbits;
+	int n_rbits = alg_common::encoding_bits(T1_size, 1);
 	b.n_rbits = n_rbits;
 
 	for (int j = 0; j < n_rbits; ++j) b.outs.push_back(R_name(j));
-	for (int i = 0; i < K; ++i)       b.outs.push_back("d_" + std::to_string(i));
+	for (int i = 0; i < K; ++i)       b.outs.push_back(alg_common::D_name(i));
 
 	// Index feasible triples by (rho, A) and by (sigma, rho) → set of A.
 	std::set<std::pair<int,int>>      feasible_rho_A;
@@ -190,10 +162,11 @@ inline skeleton_bundle build_algorithm_a_skeleton(
 		}
 	}
 
-	// (3) Conditional per sigma: G(r_encode(sigma) -> X(body)).
+	// The moves (rho, A) feasible from memory type sigma, as a conjunction
+	// that forbids the others; empty when every move is feasible.
 	// Compact: for each (sigma, rho), use feasible A-set disjunction
 	// when it is smaller than the infeasible complement.
-	for (int sigma = 0; sigma < T1_size; ++sigma) {
+	auto moves_from = [&](int sigma) {
 		std::string body;
 		bool body_first = true;
 		for (int rho = 0; rho < T1_size; ++rho) {
@@ -231,8 +204,21 @@ inline skeleton_bundle build_algorithm_a_skeleton(
 				}
 			}
 		}
+		return body;
+	};
+
+	// (3) Conditional per sigma: G(r_encode(sigma) -> X(body)).
+	for (int sigma = 0; sigma < T1_size; ++sigma) {
+		std::string body = moves_from(sigma);
 		if (!body.empty())
 			append("G((" + r_encode(sigma, n_rbits) + ") -> X(" + body + "))");
+	}
+
+	// (3₀) Step 0 reads the initial memory, a fixed type and not one the
+	// system may choose.
+	if (0 <= init_sigma && init_sigma < T1_size) {
+		std::string body = moves_from(init_sigma);
+		if (!body.empty()) append("(" + body + ")");
 	}
 
 	// (4) phi* verbatim.

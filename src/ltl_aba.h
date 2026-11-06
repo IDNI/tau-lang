@@ -31,6 +31,7 @@
 #include "logging.h"
 #include "ltl_aba_limits.h"
 #include "heuristics/modular_word.h"
+#include "hoa_label.h"
 #include "utility/hashing.h"
 #include <algorithm>
 #include <array>
@@ -62,7 +63,7 @@ namespace idni::tau_lang {
  * jointly-infeasible combination is still caught by the per-edge oracle.
  * Once the cap fires, an UNREALIZABLE verdict is reported as UNKNOWN
  * (ltl_verdict_incomplete). Runtime parameter by policy (`--max-consistency-subsets`,
- * REPL `set maxsubsets`, `api::set_max_consistency_subsets`); 0 = unlimited.
+ * REPL `set max-consistency-subsets`, `api::set_max_consistency_subsets`); 0 = unlimited.
  * Default 4096. Read through @ref max_consistency_subsets.
  */
 inline size_t max_consistency_subsets_param = 4096;
@@ -75,7 +76,7 @@ inline size_t max_consistency_subsets_param = 4096;
  * it keeps the weaker syntactic-subset verdict for that product and logs;
  * an UNREALIZABLE verdict is then reported as UNKNOWN
  * (ltl_verdict_incomplete). Runtime parameter by policy (`--max-cover-products`, REPL
- * `set maxcoverproducts`, `api::set_max_cover_products`); 0 = unlimited.
+ * `set max-cover-products`, `api::set_max_cover_products`); 0 = unlimited.
  * Default 256. Read through @ref max_cover_products.
  */
 inline size_t max_cover_products_param = 256;
@@ -123,12 +124,27 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(ltl_hoa_max_states());
 	mix(ltl_guard_max_cubes());
 	mix(ltl_max_refinement_rounds());
+	mix(ltl_data_fixpoint_rounds());
 	mix(ltl_window_max_paths());
 	mix(ltl_closed_regions_timeout());
 	mix(ltl_data_game_max_nodes());
 	mix(ltl_data_game_max_memo());
 	mix(ltl_data_game_max_combinations());
 	mix(ltl_max_observations());
+	mix(std::hash<std::string>{}(ltl_synth_algo_param));
+	mix(std::hash<std::string>{}(ltl_decompose_param));
+	mix(std::hash<std::string>{}(ltl_simplification_param));
+	mix(ltl_minimize_strategy_param ? 1 : 0);
+	mix(ltl_strategy_max_states());
+	// the routing, not the option: a check inside a decision over finite
+	// traces reads infinite ones, and its memo entries must not answer
+	// the decision
+	mix(ltl_finite_routing() ? 1 : 0);
+	mix(ltl_compositional_param);
+	mix(ltl_ctl_star_tableau_max_states());
+	// a revision's game without warm-up decides other formulas than the
+	// same skeleton with it
+	mix(ltl_skeleton_without_warm_up ? 1 : 0);
 	return seed;
 }
 
@@ -226,6 +242,9 @@ struct past_temporal_tester {
 	/// expression returned by skeleton_str_with_testers; this flag merely
 	/// annotates the explain/debug output for T-testers.
 	bool        negate_output;
+	/// An operand holds a future operator, so the value at a step depends
+	/// on inputs not given yet.
+	bool        reads_future = false;
 };
 
 /**
@@ -284,6 +303,9 @@ bool is_pure_input_atom(tref atom);
 // backends/spot/spot.h over spawn_capture (spawn_capture.h); nothing outside them
 // reads a raw exit code.
 
+/// Prop name and the text of the atom it stands for.
+using ltlsynt_legend = std::vector<std::pair<std::string, std::string>>;
+
 /**
  * @brief Invoke ltlsynt as a subprocess and return {realizable,
  * hoa_strategy_text}.
@@ -298,8 +320,17 @@ bool is_pure_input_atom(tref atom);
  * @param ltl_formula Propositional LTL formula in Spot syntax.
  * @param input_props Names of the environment-controlled propositions.
  * @param output_props Names of the system-controlled propositions.
+ * @param legend The text of the atom each prop stands for, printed with the
+ * environment's counter-strategy (`ltl-witness`) on UNREALIZABLE.
  * @return {realizable, hoa_strategy_text}, or an error result.
  */
+result<std::pair<bool, std::string>> call_ltlsynt(
+    const std::string& ltl_formula,
+    const std::vector<std::string>& input_props,
+    const std::vector<std::string>& output_props,
+    const ltlsynt_legend& legend);
+
+/// call_ltlsynt with no atom text for the props.
 result<std::pair<bool, std::string>> call_ltlsynt(
     const std::string& ltl_formula,
     const std::vector<std::string>& input_props,
@@ -320,20 +351,43 @@ bool ltlsynt_available();
 // ── ABA oracle ────────────────────────────────────────────────────────────────
 
 /**
+ * @brief The data atom each AP stands for, matched by name.
+ *
+ * The one mapping from a label literal to its atom: an AP that names no data
+ * atom is a bookkeeping proposition of the synthesis encoding (Algorithm A's
+ * R-bits, Algorithm B's P-bits, ...) and maps to nullptr.
+ * @param aps Atomic proposition names, by AP index.
+ * @param atoms Data atoms and their proposition names.
+ * @return The atom of each AP index, or nullptr.
+ */
+inline std::vector<tref> ap_atoms(const std::vector<std::string>& aps,
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	std::vector<tref> out(aps.size(), nullptr);
+	for (size_t i = 0; i < aps.size(); ++i)
+		for (const auto& [f, name] : atoms)
+			if (name == aps[i]) { out[i] = f; break; }
+	return out;
+}
+
+/**
  * @brief Build the ABA conjunction of data atoms / their negations denoted
  * by a HOA transition guard label.
  *
  * Given a HOA transition guard label and the proposition→data_atom mapping,
  * build the ABA conjunction of instantiated data atoms / their negations.
  * Returns T if guard is trivially true (no propositions), F if trivially false.
+ * A proposition that is no data atom (a bookkeeping proposition of the
+ * synthesis encoding) drops out as T in either polarity.
  * @tparam node Tree node type.
  * @param guard_label Guard label over AP indices, e.g. "0&!1".
  * @param aps Atomic proposition names indexed as in the label.
  * @param atoms Data atoms and their proposition names.
- * @return The instantiated conjunction, or T / F for a trivial guard.
+ * @return The instantiated formula, or T / F for a trivial guard; a
+ * `code::parse_error` when the label is not a HOA label (`hoa_label::read`).
  */
 template <NodeType node>
-tref guard_to_aba(const std::string& guard_label,
+result<tref> guard_to_aba(const std::string& guard_label,
     const std::vector<std::string>& aps,
     const std::vector<std::pair<tref, std::string>>& atoms);
 
@@ -372,9 +426,13 @@ struct ctl_star_reduction {
     /// internal output stream.
     std::vector<size_t> witness_types;
     /// false when an E witness was encoded without direction outputs while
-    /// the formula has inputs (a past operator inside χ): the encoding is
-    /// then stricter than E, so an unrealizable verdict is undecided.
+    /// the formula has inputs (a past operator inside χ), or with one set
+    /// of directions for an E asked at several steps: the encoding is then
+    /// stricter than E, so an unrealizable verdict is undecided.
     bool exact = true;
+    /// true when an E asked at several steps got one set of directions:
+    /// the reduction with `by_tableau` decides it exactly.
+    bool shared_directions = false;
 };
 
 /**
@@ -389,11 +447,41 @@ struct ctl_star_reduction {
  * translate_ctl_star's refusal cases.
  * @tparam node Tree node type.
  * @param fm CTL* formula to reduce.
+ * @param by_tableau Encode an E asked at several steps through the tableau
+ * of its path formula, which is exact, instead of with one set of
+ * directions, which is smaller and exact for a realizable verdict only.
+ * @param first_witness Number of the first witness, `w_<first_witness>`:
+ * a reduction for a running specification starts past its witnesses.
  * @return The reduced LTL formula plus witness names and types, or an
  * error.
  */
 template <NodeType node>
-result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm);
+result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm,
+	bool by_tableau = false, int first_witness = 0);
+
+/**
+ * @brief Reduce a CTL* formula to LTL as reduce_ctl_star_to_ltl does, and
+ * reduce it again by tableau when one set of directions per E loses.
+ *
+ * A reduction with shared directions is exact for a realizable verdict
+ * only, so this decides its realizability first; an unrealizable one is a
+ * rejected candidate and the tableau reduction is returned instead.
+ * @tparam node Tree node type.
+ * @param fm CTL* formula to reduce.
+ * @param first_witness Number of the first witness, as for
+ * reduce_ctl_star_to_ltl.
+ * @param start_time Time point the realizability check starts at.
+ * @param output Whether that check prints its verdict trace.
+ * @param decided When not null, receives the realizability of the
+ * returned reduction when this function decided it, and nullopt
+ * otherwise; an undecided check is then an error. When null, an undecided
+ * check keeps the reduction with shared directions.
+ * @return The reduction, or an error.
+ */
+template <NodeType node>
+result<ctl_star_reduction<node>> reduce_ctl_star_deciding(tref fm,
+	int first_witness = 0, int_t start_time = 0, bool output = false,
+	std::optional<bool>* decided = nullptr);
 
 /**
  * @brief Check if a formula contains CTL* path quantifiers (A or E).
@@ -487,6 +575,25 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
 
+/**
+ * @brief The parts of a conjunction that share no output, for
+ * ltl-compositional.
+ *
+ * A clause is a top-level conjunct, which the skeleton starts at its
+ * deepest lookback. An always clause is split conjunct by conjunct, each
+ * conjunct under an always of its own with the literal `x[t-k] = x[t-k]`
+ * on one of its streams at the clause's deepest lookback k, so it starts
+ * where the clause did. Every piece joins the part of its outputs; inputs
+ * join no parts.
+ * @tparam node Tree node type.
+ * @param fm Formula to split.
+ * @return The parts, or none when @p fm has fewer than two, calls a
+ * definition, has CTL* operators or reads a relative step outside a
+ * temporal operator.
+ */
+template <NodeType node>
+trefs ltl_output_groups(tref fm);
+
 // Strategy-automaton solution returned by `solve_ltl_aba` and (via
 // `ltl_to_safety_formula_full`) cached on the interpreter for runtime
 // introspection of the Mealy strategy.
@@ -500,6 +607,10 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
 // A strategy of the data game (ltl_aba_data_game.tmpl.h).
 template <NodeType node>
 struct data_game_strategy;
+
+// Defined in satisfiability.tmpl.h, which includes this header before it.
+template <NodeType node>
+bool ctn_holds_at(tref constraint, int_t time_point);
 
 // ── Interpreter-facing helpers ───────────────────────────────────────────────
 //
@@ -616,7 +727,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * sol.aut.edges, sol.atoms etc. without re-running synthesis.
  *
  * The third element is the pure-past compile-away's list of UNANCHORED
- * auxiliary output names (`o__ltl_s<k>__` of every inner / off-spine S):
+ * auxiliary output names (`o__ltl_s<k>__` of every S):
  * the interpreter must seed each to bv-0 at t = formula_time_point - 1
  * (seed_since_aux_bits) to enforce S(-1) = false (LA-N3).  Empty on every
  * other path (the ppLTLTT tester encoding anchors inside the skeleton).

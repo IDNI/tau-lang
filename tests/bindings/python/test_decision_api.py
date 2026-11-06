@@ -9,6 +9,7 @@ results.
 import re
 
 import tau_loader as tau
+from tau_loader import verdict
 
 # Contradictory only when i1 is 0: unsat and unrealizable.
 INPUT_DEPENDENT = "always o1[t]:bv[8] = i1[t]:bv[8] && o1[t] != {0}:bv[8]."
@@ -19,11 +20,6 @@ HAS_BV = any(n.startswith("bv-") for n in tau.option_names())
 
 def untyped(core):
 	return [re.sub(r":[a-z]+(\[[0-9]+\])?", "", c) for c in core]
-
-def verdict(r):
-	assert r, f"no verdict: {r.report.errors}"
-	assert isinstance(r.value, bool), f"not a bool: {r.value!r}"
-	return r.value
 
 def test_sat_valid_realizable():
 	assert verdict(tau.sat("always o3[t] = i3[t].")) is True
@@ -92,15 +88,15 @@ def test_warm_ups_as_written():
 	# o1[t-2] = o1[t-2] still gives the always part a two-step warm-up, so
 	# o2 may be 0 at step 0: every procedure reads the same warm-ups.
 	tau.reset_definitions()
-	spec = ("(always o2[t] = 1 && o1[t-2] = o1[t-2]) && "
+	spec = ("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 		"(sometimes o2[t-1] = 0).")
 	assert verdict(tau.sat(spec)) is True
 	assert verdict(tau.realizable(spec)) is True
-	assert verdict(tau.valid("!((always o2[t] = 1 && o1[t-2] = o1[t-2]) "
+	assert verdict(tau.valid("!((always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
 		"&& (sometimes o2[t-1] = 0)).")) is False
 	r = tau.unsat_core(spec, realizability=False)
 	assert r and r.value == [], f"core {r.value}"
-	r = tau.get_interpreter("always o2[t] = 1 && o1[t-2] = o1[t-2].")
+	r = tau.get_interpreter("always (o2[t] = 1 && o1[t-2] = o1[t-2]).")
 	assert r, r.report.errors
 	tau.reset_definitions()
 
@@ -112,11 +108,21 @@ def main():
 	test_definitions_are_applied()
 	test_errors_carry_no_verdict()
 	test_unsat_core()
-	if HAS_BV:
-		test_reset_between_typings()
-	else:
-		print("skipped the bv cases: the pack has no bv")
+	if not HAS_BV:
+		tau.skip("the bv cases need bv in the pack")
+	test_reset_between_typings()
 	print("Test passed!")
 
 if __name__ == "__main__":
 	main()
+
+def test_apply_preferences():
+	po = tau.PreferenceOrder()
+	entry = tau.PreferenceEntry()
+	entry.var_name = "o7"
+	entry.preferred_value = "0"
+	po.entries = [entry]
+	r = tau.apply_preferences("always o7[t] = i7[t] | o7[t].", po)
+	assert r, r.report.errors
+	assert "o7" in r.value
+	assert not tau.apply_preferences("not a spec ((", po)

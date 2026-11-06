@@ -40,19 +40,17 @@ add_repl_test(solver_cmd-hsb-solve_system-relational
 add_repl_test(solver_cmd-hsb-solve-neq0
 	"solve a : hsb != 0." "solution: \\{") # hsb.cpp:105-107
 add_repl_test(solver_cmd-hsb-solve-neq0-min
-	"solve --min (a : hsb != 0)." "no solution") # hsb.cpp:108
+	"solve --min (a : hsb != 0)." "no minimum solution was found" NO_FAIL_REGEX) # hsb.cpp:108
 add_repl_test(solver_cmd-hsb-solve-neq0-max
 	"solve --max (a : hsb != 0)." "solution: \\{") # hsb.cpp:109
 add_repl_test(solver_cmd-hsb-solve-neq0_neq1
 	"solve a : hsb != 0 && a : hsb != 1." "solution: \\{") # hsb.cpp:112-114
 add_repl_test(solver_cmd-hsb-solve-neq0_neq1-min
-	"solve --min (a : hsb != 0 && a : hsb != 1)." "no solution") # hsb.cpp:115
+	"solve --min (a : hsb != 0 && a : hsb != 1)." "no minimum solution was found" NO_FAIL_REGEX) # hsb.cpp:115
 add_repl_test(solver_cmd-hsb-solve-neq0_neq1-max
-	"solve --max (a : hsb != 0 && a : hsb != 1)." "no solution") # hsb.cpp:116
-add_repl_test(solver_cmd-hsb-solve-two_vars
-	"solve {x[0] < 0}:hsb a != 0 && {x[1] < 0}:hsb b != 0." "solution: \\{") # hsb.cpp:119-121
+	"solve --max (a : hsb != 0 && a : hsb != 1)." "no maximum solution was found" NO_FAIL_REGEX) # hsb.cpp:116
 add_repl_test(solver_cmd-hsb-solve-unsatisfiable
-	"solve a : hsb = 0 && a : hsb != 0." "no solution") # hsb.cpp:124-126
+	"solve a : hsb = 0 && a : hsb != 0." "no solution" NO_FAIL_REGEX) # hsb.cpp:124-126
 
 # qint -- tests/integration/solver/test_integration-solver-qint.cpp
 
@@ -80,25 +78,27 @@ add_repl_test(solver_cmd-qint-solve_system-relational
 add_repl_test(solver_cmd-qint-solve-neq0
 	"solve x : qint != 0." "solution: \\{") # qint.cpp:104-106
 add_repl_test(solver_cmd-qint-solve-neq0-min
-	"solve --min (x : qint != 0)." "no solution") # qint.cpp:107
+	"solve --min (x : qint != 0)." "no minimum solution was found" NO_FAIL_REGEX) # qint.cpp:107
 add_repl_test(solver_cmd-qint-solve-neq0-max
 	"solve --max (x : qint != 0)." "solution: \\{") # qint.cpp:108
 add_repl_test(solver_cmd-qint-solve-neq0_neq1
 	"solve x : qint != 0 && x : qint != 1." "solution: \\{") # qint.cpp:111-113
 add_repl_test(solver_cmd-qint-solve-neq0_neq1-min
-	"solve --min (x : qint != 0 && x : qint != 1)." "no solution") # qint.cpp:114
+	"solve --min (x : qint != 0 && x : qint != 1)." "no minimum solution was found" NO_FAIL_REGEX) # qint.cpp:114
 add_repl_test(solver_cmd-qint-solve-neq0_neq1-max
-	"solve --max (x : qint != 0 && x : qint != 1)." "no solution") # qint.cpp:115
-add_repl_test(solver_cmd-qint-solve-two_vars
-	"solve {[0, 1)}:qint x != 0 && {[1, 2)}:qint y != 0." "solution: \\{") # qint.cpp:118-120
+	"solve --max (x : qint != 0 && x : qint != 1)." "no maximum solution was found" NO_FAIL_REGEX) # qint.cpp:115
 add_repl_test(solver_cmd-qint-solve-unsatisfiable
-	"solve x : qint = 0 && x : qint != 0." "no solution") # qint.cpp:123-125
+	"solve x : qint = 0 && x : qint != 0." "no solution" NO_FAIL_REGEX) # qint.cpp:123-125
 
 # qlt -- src/boolean_algebras/qlt/tests/test_integration-solver-qlt.cpp
 #
 # A qlt variable is a point and a qlt constant a set of points, so every value
 # solve gives a qlt variable is one rational.
 
+# A disequation from an end of the order holds for every point, so it folds to
+# T and leaves no variable: an empty solution, every value is one.
+add_repl_test(solver_cmd-qlt-folded_disequation_constrains_nothing
+	"solve x:qlt != 0." "solution: \\{" FAIL_REGEX ":=")
 add_repl_test(solver_cmd-qlt-find_solution-one_var
 	"solve {(0, 1)}:qlt x = 0." "x := \\{ 0 \\}:qlt")
 add_repl_test(solver_cmd-qlt-find_solution-two_vars
@@ -108,7 +108,7 @@ add_repl_test(solver_cmd-qlt-find_solution-complement
 
 # x would lie in (0, 1) and outside it.
 add_repl_test(solver_cmd-qlt-ineq_system-complement
-	"solve {(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0." "no solution")
+	"solve {(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-ineq_system-two_vars
 	"solve {(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0." "solution: \\{")
 # No point is the empty set or the whole order, so any point will do.
@@ -121,19 +121,21 @@ add_repl_test(solver_cmd-qlt-solve_system-shared_coeff
 	"solve {(0, 1)}:qlt x | {(0, 1)}:qlt y = 0 && {[1, 2)}:qlt y != 0." "solution: \\{")
 # x & y' = 0 says x = y for points, so the symmetric difference is 0.
 add_repl_test(solver_cmd-qlt-solve_system-relational
-	"solve x : qlt & (y : qlt)' = 0 && (x : qlt & (y : qlt)' | (x : qlt)' & y : qlt != 0)." "no solution")
+	"solve x : qlt & (y : qlt)' = 0 && (x : qlt & (y : qlt)' | (x : qlt)' & y : qlt != 0)." "no solution" NO_FAIL_REGEX)
 # A variable equals a constant only when the constant is one point.
 add_repl_test(solver_cmd-qlt-solve-equals_interval
-	"solve x:qlt = {[0, 1]}:qlt." "no solution")
+	"solve x:qlt = {[0, 1]}:qlt." "no solution" NO_FAIL_REGEX)
+# A compound side of an order atom is the set it denotes: x & {3} is empty
+# for every x above 5, and an empty side is below every point.
+add_repl_test(solver_cmd-qlt-solve-compound_side
+	"solve (x:qlt & {3}:qlt) < {1}:qlt && x > {5}:qlt." "x := \\{ 6 \\}:qlt")
 # A system the point solver cannot decide is UNKNOWN, not unsatisfiable.
-add_repl_test(solver_cmd-qlt-solve-undecided_atom
-	"solve (x:qlt & {3}:qlt) < {1}:qlt && x > {5}:qlt." "UNKNOWN: the qlt point solver could not decide")
 add_repl_test(solver_cmd-qlt-solve-undecided_named
-	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide")
+	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide" NO_FAIL_REGEX)
 # No rational of 64-bit numerator and denominator lies above the greatest one:
 # the system is UNKNOWN, not unsatisfiable.
 add_repl_test(solver_cmd-qlt-solve-past_greatest_rational
-	"solve x:qlt > {9223372036854775807}:qlt." "UNKNOWN: the qlt point solver could not decide the system: a value lies past the rationals")
+	"solve x:qlt > {9223372036854775807}:qlt." "UNKNOWN: the qlt point solver could not decide the system: a value lies past the rationals" NO_FAIL_REGEX)
 # x >= c puts x at or above every point of c.
 add_repl_test(solver_cmd-qlt-solve-gteq_interval
 	"solve x:qlt >= {[0,1]}:qlt && x < {2}:qlt." "x := \\{ 1 \\}:qlt")
@@ -144,9 +146,9 @@ add_repl_test(solver_cmd-qlt-solve-lt_interval
 # A spent cell budget leaves the system undecided, not unsatisfiable.
 add_repl_test(solver_cmd-qlt-solve-budget_spent
 	"solve {3}:qlt & x:qlt != 0 && {5}:qlt & x != 0." "UNKNOWN: the qlt point solver could not decide the system: the cell budget is spent"
-	FLAGS --qlt-cells-budget 1)
+	FLAGS --qlt-cells-budget 1 NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-solve-budget_enough
-	"solve {3}:qlt & x:qlt != 0 && {5}:qlt & x != 0." "no solution")
+	"solve {3}:qlt & x:qlt != 0 && {5}:qlt & x != 0." "no solution" NO_FAIL_REGEX)
 # The model prefers the smaller magnitude, also against a numerator of
 # -9223372036854775808, whose magnitude does not fit a long long.
 add_repl_test(solver_cmd-qlt-solve-simplest_past_least_numerator
@@ -171,10 +173,8 @@ add_repl_test(solver_cmd-qlt-solve-neq0_neq1-min
 	"solve --min (x : qlt != 0 && x : qlt != 1)." "solution: \\{")
 add_repl_test(solver_cmd-qlt-solve-neq0_neq1-max
 	"solve --max (x : qlt != 0 && x : qlt != 1)." "solution: \\{")
-add_repl_test(solver_cmd-qlt-solve-two_vars
-	"solve {(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0." "solution: \\{")
 add_repl_test(solver_cmd-qlt-solve-unsatisfiable
-	"solve x : qlt = 0 && x : qlt != 0." "no solution")
+	"solve x : qlt = 0 && x : qlt != 0." "no solution" NO_FAIL_REGEX)
 
 # Regression: <= normalizes to a negated ordering atom (bf_nlteq); the omcat
 # gate must still route it to qlt's own solver instead of falling through to
@@ -196,7 +196,7 @@ add_repl_test(solver_cmd-qlt-solve-decreasing_chain
 add_repl_test(solver_cmd-qlt-solve-bounded_chain
 	"solve x:qlt < y:qlt && y:qlt < {0}:qlt" "x := \\{ -1 \\}:qlt")
 add_repl_test(solver_cmd-qlt-solve-inconsistent_cycle
-	"solve x:qlt < y:qlt && y:qlt < x:qlt" "no solution")
+	"solve x:qlt < y:qlt && y:qlt < x:qlt" "no solution" NO_FAIL_REGEX)
 
 # mixed -- tests/integration/solver/test_integration-solver-mixed.cpp
 
@@ -209,7 +209,7 @@ add_repl_test(solver_cmd-mixed-qlt_hsb
 add_repl_test(solver_cmd-mixed-three_way
 	"solve {[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0 && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:47-50
 add_repl_test(solver_cmd-mixed-unsatisfiable
-	"solve {[0, 1)}:qint x = 0 && {(0, 1)}:qlt y != 0 && {[0, 1)}:qint x != 0." "no solution") # mixed.cpp:52-55
+	"solve {[0, 1)}:qint x = 0 && {(0, 1)}:qlt y != 0 && {[0, 1)}:qint x != 0." "no solution" NO_FAIL_REGEX) # mixed.cpp:52-55
 
 # NOT migrated: mixed.cpp asserts semantics, so it cannot see a type LABEL.
 add_repl_test(solver_cmd-mixed-per_binding_type
@@ -293,19 +293,19 @@ add_repl_test(solver_cmd-sbf-solve-monotonicity2_y2
 add_repl_test(solver_cmd-sbf-solve-neq0
 	"solve x != 0." "solution: \\{") # sbf.cpp:370-373
 add_repl_test(solver_cmd-sbf-solve-neq0-min
-	"solve --min (x != 0)." "no solution") # sbf.cpp:373
+	"solve --min (x != 0)." "no minimum solution was found" NO_FAIL_REGEX) # sbf.cpp:373
 add_repl_test(solver_cmd-sbf-solve-neq0-max
 	"solve --max (x != 0)." "solution: \\{") # sbf.cpp:374
 add_repl_test(solver_cmd-sbf-solve-neq0_neq1
 	"solve x != 0 && x != 1." "solution: \\{") # sbf.cpp:377-380
 add_repl_test(solver_cmd-sbf-solve-neq0_neq1-min
-	"solve --min (x != 0 && x != 1)." "no solution") # sbf.cpp:380
+	"solve --min (x != 0 && x != 1)." "no minimum solution was found" NO_FAIL_REGEX) # sbf.cpp:380
 add_repl_test(solver_cmd-sbf-solve-neq0_neq1-max
-	"solve --max (x != 0 && x != 1)." "no solution") # sbf.cpp:381
+	"solve --max (x != 0 && x != 1)." "no maximum solution was found" NO_FAIL_REGEX) # sbf.cpp:381
 add_repl_test(solver_cmd-sbf-solve-x_neq0_y_neq0
 	"solve x != 0 && y != 0." "solution: \\{") # sbf.cpp:384-387
 add_repl_test(solver_cmd-sbf-solve-x_neq0_y_neq0-min
-	"solve --min (x != 0 && y != 0)." "no solution") # sbf.cpp:387
+	"solve --min (x != 0 && y != 0)." "no minimum solution was found" NO_FAIL_REGEX) # sbf.cpp:387
 add_repl_test(solver_cmd-sbf-solve-x_neq0_y_neq0-max
 	"solve --max (x != 0 && y != 0)." "solution: \\{") # sbf.cpp:388
 add_repl_test(solver_cmd-sbf-solve-lucca_interpreter
@@ -345,7 +345,7 @@ add_repl_test(solver_cmd-sbf-solve-bv_conjunction-min
 add_repl_test(solver_cmd-sbf-solve-bv_conjunction-max
 	"solve --max (x:bv[8] = {0}:bv[8] && y:bv[8] = {0}:bv[8])." "solution: \\{") # sbf.cpp:434
 add_repl_test(solver_cmd-sbf-solve-bv_unsatisfiable
-	"solve x:bv[8] = {0}:bv[8] && x:bv[8] = {1}:bv[8]." "no solution") # sbf.cpp:437-439
+	"solve x:bv[8] = {0}:bv[8] && x:bv[8] = {1}:bv[8]." "no solution" NO_FAIL_REGEX) # sbf.cpp:437-439
 
 # ---------------------------------------------------------------------------
 # issue-60: a solution whose value is the constant 0 or 1 is printed by
@@ -401,3 +401,57 @@ add_repl_test(solver_cmd-issue181_min_sbf
 add_repl_test(solver_cmd-qlt_neq-other_singleton
 	"solve a:qlt = {2}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))"
 	"a := \\{ 2 \\}:qlt")
+
+# solve --<type> types what the formula leaves untyped
+add_repl_test(solver_cmd-type_option-sbf "solve --sbf (x != 0)" ":sbf"
+	FAIL_REGEX ":tau" NO_TRACE)
+add_repl_test(solver_cmd-type_option-sbf_equation "solve --sbf (x = 0)" ":sbf"
+	FAIL_REGEX ":tau" NO_TRACE)
+add_repl_test(solver_cmd-type_option-bv8 "solve --bv[8] (x != 0)" ":bv\\[8\\]"
+	FAIL_REGEX ":tau" NO_TRACE REQUIRES bv)
+add_repl_test(solver_cmd-type_option-qlt "solve --qlt (x = y)" ":qlt"
+	FAIL_REGEX ":tau" NO_TRACE REQUIRES qlt)
+add_repl_test(solver_cmd-type_option-hsb "solve --hsb (x != 0)" ":hsb"
+	FAIL_REGEX ":tau" NO_TRACE REQUIRES hsb)
+add_repl_test(solver_cmd-type_option-with_mode "solve --min --sbf (x != 1)" ":sbf"
+	FAIL_REGEX ":tau" NO_TRACE)
+add_repl_test(solver_cmd-type_option-tau "solve --tau (x != 0)" ":tau" NO_TRACE)
+add_repl_test(solver_cmd-type_option-agrees "solve --sbf (x:sbf != 0)" ":sbf"
+	NO_TRACE)
+add_repl_test(solver_cmd-type_option-conflict "solve --sbf (x:bv[8] != 0)"
+	"solve names a type the formula contradicts" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+
+# --min and --max on bitvector atoms give the numeric extreme, on every route
+# to the bv solver.
+add_repl_test(solver_cmd-bv_min_disequation "solve --min (x:bv[3] != 0)"
+	"x := \\{ 1 \\}:bv\\[3\\]")
+add_repl_test(solver_cmd-bv_max_below "solve --max (x:bv[3] <= {5}:bv[3])"
+	"x := \\{ 5 \\}:bv\\[3\\]")
+add_repl_test(solver_cmd-bv_max_product "solve --max (x:bv[3] * {2}:bv[3] = {4}:bv[3])"
+	"x := \\{ 6 \\}:bv\\[3\\]")
+add_repl_test(solver_cmd-bv_min_above "solve --min (x:bv[8] >= {7}:bv[8])"
+	"x := \\{ 7 \\}:bv\\[8\\]")
+add_repl_test(solver_cmd-bv_max_shift "solve --max ((x:bv[8] >> {1}:bv[8]) = {0}:bv[8])"
+	"x := \\{ 1 \\}:bv\\[8\\]")
+add_repl_test(solver_cmd-bv_max_pure_equality "solve --max ((x:bv[8] & {1}:bv[8]) = {1}:bv[8])"
+	"x := \\{ 255 \\}:bv\\[8\\]")
+add_repl_test(solver_cmd-bv_min_pure_equality "solve --min ((x:bv[8] | {1}:bv[8]) = {3}:bv[8])"
+	"x := \\{ 2 \\}:bv\\[8\\]")
+add_repl_test(solver_cmd-bv_min_over_paths "solve --min (x:bv[3] = {6}:bv[3] || x:bv[3] > y:bv[3])"
+	"x := \\{ 1 \\}:bv\\[3\\]")
+add_repl_test(solver_cmd-bv_max_over_paths "solve --max (x:bv[3] = {4}:bv[3] || x:bv[3] <= {6}:bv[3] && x:bv[3] != {6}:bv[3])"
+	"x := \\{ 5 \\}:bv\\[3\\]")
+add_repl_test(solver_cmd-bv_max_two_variables "solve --max (x:bv[4] + y:bv[4] = {3}:bv[4])"
+	"x := \\{ 15 \\}:bv\\[4\\]")
+add_repl_test(solver_cmd-bv_min_type_option "solve --min --bv[3] (x != 0)"
+	"x := \\{ 1 \\}:bv\\[3\\]" REQUIRES bv)
+add_repl_test(solver_cmd-bv_min_unsat "solve --min (x:bv[3] = {1}:bv[3] && x:bv[3] = {2}:bv[3])"
+	"no solution" NO_FAIL_REGEX)
+
+# A formula with solutions but no extreme one does not read as unsatisfiable.
+add_repl_test(solver_cmd-no_minimum "solve --min (x:sbf != 0 && x <= {a}:sbf)"
+	"Solutions exist, but no minimum solution was found" NO_FAIL_REGEX)
+add_repl_test(solver_cmd-no_maximum "solve --max (x:sbf != 1 && {a}:sbf <= x)"
+	"Solutions exist, but no maximum solution was found" NO_FAIL_REGEX)
+add_repl_test(solver_cmd-sbf_min_unsat "solve --min (x:sbf = {a}:sbf && x = {a}:sbf')"
+	"no solution" NO_FAIL_REGEX)

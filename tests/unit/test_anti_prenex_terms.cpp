@@ -115,10 +115,10 @@ TEST_CASE("prepare_terms: every variable is a decision variable, in the global o
 	// free variables by name: x on top, then y, then z
 	REQUIRE(!tb::leaf(f));
 	CHECK(tau::subtree_equals(tb::get_var(f), x));
-	REQUIRE(!tb::leaf(tb::get_high(f)));
-	CHECK(tau::subtree_equals(tb::get_var(tb::get_high(f)), y));
-	REQUIRE(!tb::leaf(tb::get_high(tb::get_high(f))));
-	CHECK(tau::subtree_equals(tb::get_var(tb::get_high(tb::get_high(f))), z));
+	REQUIRE(!tb::leaf(tb::child(f, true)));
+	CHECK(tau::subtree_equals(tb::get_var(tb::child(f, true)), y));
+	REQUIRE(!tb::leaf(tb::child(tb::child(f, true), true)));
+	CHECK(tau::subtree_equals(tb::get_var(tb::child(tb::child(f, true), true)), z));
 	// no leaf holds a variable
 	CHECK(ap::leaf_fv<node_t>(l).empty());
 	// the same function as the input
@@ -277,8 +277,8 @@ TEST_CASE("cofactor: the child when x is on top, a rebuild at any depth") {
 	// top variable: child selection
 	tref f1 = ap::cofactor<node_t>(l, x, true);
 	tref f0 = ap::cofactor<node_t>(l, x, false);
-	CHECK(ref_of(f1) == tb::get_high(f));
-	CHECK(ref_of(f0) == tb::get_low(f));
+	CHECK(ref_of(f1) == tb::child(f, true));
+	CHECK(ref_of(f0) == tb::child(f, false));
 	// a deeper variable: the nodes above it are rebuilt
 	tref g1 = ap::cofactor<node_t>(l, y, true);
 	tref g0 = ap::cofactor<node_t>(l, y, false);
@@ -963,9 +963,9 @@ TEST_CASE("simplify_term / simplify_atom: a keep-mode emission is the slid chain
 	REQUIRE(th::is_bdd_backed(e));
 	tb::ref eb = ref_of(e);
 	CHECK(tau::subtree_equals(tb::get_var(eb), b));
-	REQUIRE(tb::leaf(tb::get_high(eb)));
-	CHECK(tau::get(tb::get_var_term(tb::get_high(eb))).child_is(tau::bf_fall));
-	CHECK(tb::get_low(eb) == tb::F);
+	REQUIRE(tb::leaf(tb::child(eb, true)));
+	CHECK(tau::get(tb::get_var_term(tb::child(eb, true))).child_is(tau::bf_fall));
+	CHECK(tb::child(eb, false) == tb::F);
 	// the emission comes back as it stands
 	CHECK(ap::simplify_term<node_t>(e, ap::regime::backed) == e);
 	// and so does the atom it rides in

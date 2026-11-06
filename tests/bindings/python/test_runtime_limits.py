@@ -17,14 +17,17 @@ COUNT_SETTERS = (
 	"set_max_revision_alts", "set_max_consistency_subsets",
 	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",
 	"set_ltl_qe_max_vars",
-	"set_ltl_hoa_max_states", "set_ltl_guard_max_cubes",
-	"set_ltl_max_refinement_rounds", "set_ltl_window_max_paths",
+	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
+	"set_ltl_guard_max_cubes", "set_ltl_max_refinement_rounds",
+	"set_ltl_data_fixpoint_rounds", "set_ltl_self_check_steps",
+	"set_ltl_strategy_max_states", "set_ltl_window_max_paths",
 	"set_ltl_closed_regions_timeout", "set_ba_decision_pins",
 	"set_ltl_data_game_max_nodes", "set_ltl_data_game_max_memo",
 	"set_ltl_data_game_max_combinations", "set_ltl_max_observations",
 	"set_ltl_mealy_max_states", "set_ltl_mealy_max_edges",
 	"set_compile_max_table_edges", "set_compile_build_timeout",
 	"set_bf_dependence_max_nodes", "set_max_blast_reentry_depth",
+	"set_log_max_nodes",
 )
 
 # The shipped default of each count setter, restored after the round trip.
@@ -35,7 +38,10 @@ COUNT_DEFAULTS = {
 	"set_max_consistency_subsets": 4096, "set_cache_bound": 4096,
 	"set_max_cover_products": 256, "set_max_constant_size": 2000,
 	"set_ltl_hoa_max_states": 4194304,
+	"set_ltl_ctl_star_tableau_max_states": 64,
 	"set_ltl_guard_max_cubes": 512, "set_ltl_max_refinement_rounds": 64,
+	"set_ltl_data_fixpoint_rounds": 64, "set_ltl_self_check_steps": 64,
+	"set_ltl_strategy_max_states": 0,
 	"set_ltl_window_max_paths": 4096, "set_ba_decision_pins": 4096,
 	"set_ltl_closed_regions_timeout": 20,
 	"set_ltl_data_game_max_nodes": 8388608,
@@ -45,6 +51,7 @@ COUNT_DEFAULTS = {
 	"set_ltl_mealy_max_edges": 65536, "set_compile_max_table_edges": 400,
 	"set_compile_build_timeout": 3600,
 	"set_bf_dependence_max_nodes": 65536,
+	"set_log_max_nodes": 10000,
 }
 
 FLAG_SETTERS = {

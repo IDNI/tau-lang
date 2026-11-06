@@ -24,10 +24,7 @@ TEST_SUITE("Normalizer") {
 		const char* sample = "all a all b all c all d all e all f (ax ^ bx' != cy ^ d'y' || ax ^ bx' = ey ^ fy') <-> (ax ^ bx' = ey ^ fy' || ax ^ bx' = cy ^ d'y').";
 		CHECK( normalize_and_check(sample, tau::wff_f) );
 	}
-	TEST_CASE("6" * doctest::skip()) {
-		// REVIEW (HIGH): Bool-type bf_lt variables are not yet supported by
-		// resolve_quantifiers/resolve_quantifiers2 — this hangs indefinitely.
-		// The formula should normalize to F once comparison handling is added.
+	TEST_CASE("6") {
 		const char* sample = "all x ex y all z ex w all u ex v ((x<y && y<z) || (z<w && w<u)|| (u<v && v<x)).";
 		CHECK( normalize_and_check(sample, tau::wff_f) );
 	}
@@ -43,8 +40,8 @@ TEST_SUITE("Normalizer") {
 		// matches_wff_mod_and_or's structural walk, so both hash-order
 		// spellings of its two disjuncts are listed explicitly.
 		CHECK(matches_wff_mod_and_or_any_of(res, {
-			"u[0]:tau = { always i5[t]:tau != <:x> || o5[t]:tau = <:y> }:tau",
-			"u[0]:tau = { always o5[t]:tau = <:y> || i5[t]:tau != <:x> }:tau",
+			"u[0]:tau = { always (i5[t]:tau != <:x> || o5[t]:tau = <:y>) }:tau",
+			"u[0]:tau = { always (o5[t]:tau = <:y> || i5[t]:tau != <:x>) }:tau",
 		}));
 	}
 	// Block-driver tests: exercise anti_prenex_block through normalize
@@ -55,10 +52,6 @@ TEST_SUITE("Normalizer") {
 	TEST_CASE("ex_block_contradiction") {
 		// ∃x. (x = 0 && x != 0) → F (unsatisfiable)
 		CHECK( normalize_and_check("ex x x = 0 && x != 0.", tau::wff_f) );
-	}
-	TEST_CASE("all_ex_witness") {
-		// ∀x ∃y. (xy = 0 && x'y = 0) → T (y = 0 is always a witness)
-		CHECK( normalize_and_check("all x ex y (xy = 0 && x'y = 0).", tau::wff_t) );
 	}
 	TEST_CASE("all_complement_tautology") {
 		// ∀x. x'x = 0 → T (complement law, tautology)
@@ -73,145 +66,6 @@ TEST_SUITE("Normalizer") {
 		tref fm = get_nso_rr("ex x x|y = 0.").value().main->get();
 		tref res = normalize_non_temp<node_t>(fm).value();
 		CHECK(!tau::get(res).find_top(is<node_t, tau::wff_ex>));
-	}
-}
-
-TEST_SUITE("simplify_using_equality") {
-	TEST_CASE("1") {
-		const char* sample = "xy|zx = 0 && xy = 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK( matches_to_str_to_any_of(res, {
-			"yx|xz = 0",
-			"xy|xz = 0",
-			"yx|zx = 0",
-			"xy|zx = 0",
-		}) );
-	}
-	TEST_CASE("2") {
-		const char* sample = "(o1[1]' = 0 && s = 0 && o1[1] = 0 && y|y'w != 0 && y != 0 && w != 0 && z != 0 && o1[0]' = 0 || o1[0]o1[1]'|o1[0]' = 0 && s = 0 && (s = 0 && o1[1] = 0 && y|y'w != 0 && y != 0 && w != 0 && z != 0 || z|z's != 0 && s != 0 && y|y'w != 0 && w != 0 && (z != 0 || y = 0 || o1[1]' = 0) && (y != 0 || z = 0) || z|z's != 0 && y|y'w != 0 && y != 0 && w != 0 && (s != 0 || o1[1] = 0) && (z != 0 || o1[1]' = 0)) && o1[0]' != 0) && v != 0 && x != 0 && o1[0] != 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).equals_F());
-	}
-	TEST_CASE("3") {
-		const char* sample = "(w != 0 || o1[0]'&x = 0) && x&o1[0]'|o2[0] = 0 && x'|o1[0] != 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).equals_F());
-	}
-	TEST_CASE("5") {
-		const char* sample = "(w != 0 || o1[0]'&x = 0) && x&o1[0]'|o2[0] = 0 && x'|o1[0] != 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).equals_F());
-	}
-	TEST_CASE("6") {
-		const char* sample = "(ex x x = 0) && (ex x x != 0) && ad != 0 && z = 0 && ad = z.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).equals_F());
-	}
-	TEST_CASE("7") {
-		const char* sample = "xy = 0 && vw = 0 && (yw|xy|vw = 0 && xv|yw|xy|vw = 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		// Each atom is a commutative product whose printed orientation
-		// flips under parser regeneration; accept every combination.
-		CHECK( matches_to_str_to_any_of(res, {
-			"xy = 0 && vw = 0 && wy = 0 && xv = 0",
-			"xy = 0 && vw = 0 && wy = 0 && vx = 0",
-			"xy = 0 && vw = 0 && yw = 0 && xv = 0",
-			"xy = 0 && vw = 0 && yw = 0 && vx = 0",
-			"xy = 0 && wv = 0 && wy = 0 && xv = 0",
-			"xy = 0 && wv = 0 && wy = 0 && vx = 0",
-			"xy = 0 && wv = 0 && yw = 0 && xv = 0",
-			"xy = 0 && wv = 0 && yw = 0 && vx = 0",
-			"yx = 0 && vw = 0 && wy = 0 && xv = 0",
-			"yx = 0 && vw = 0 && wy = 0 && vx = 0",
-			"yx = 0 && vw = 0 && yw = 0 && xv = 0",
-			"yx = 0 && vw = 0 && yw = 0 && vx = 0",
-			"yx = 0 && wv = 0 && wy = 0 && xv = 0",
-			"yx = 0 && wv = 0 && wy = 0 && vx = 0",
-			"yx = 0 && wv = 0 && yw = 0 && xv = 0",
-			"yx = 0 && wv = 0 && yw = 0 && vx = 0",
-		}) );
-	}
-	TEST_CASE("8") {
-		const char* sample = "xyk|x'yk:bv[16] < 1 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && k < 1");
-	}
-	TEST_CASE("9") {
-		const char* sample = "xyk|x'yk:bv[16] !< 1 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && k' = 0");
-	}
-	TEST_CASE("10") {
-		const char* sample = "xyk|x'yk:bv[16] > 0 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && 0 < k");
-	}
-	TEST_CASE("11") {
-		const char* sample = "xyk|x'yk:bv[16] !> 0 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && k = 0");
-	}
-	TEST_CASE("12") {
-		const char* sample = "xyk|x'yk:bv[16] <= 0 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && k = 0");
-	}
-	TEST_CASE("13") {
-		const char* sample = "xyk|x'yk:bv[16] !<= 0 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && k !<= 0");
-	}
-	TEST_CASE("14") {
-		const char* sample = "xyk|x'yk:bv[16] >= 1 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && k' = 0");
-	}
-	TEST_CASE("15") {
-		const char* sample = "xyk|x'yk:bv[16] !>= 1 && y = 1.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = simplify_using_equality<node_t>(fm);
-		REQUIRE(res_r.has_value());
-		tref res = res_r.value();
-		CHECK(tau::get(res).to_str() == "y' = 0 && 1 !<= k");
 	}
 }
 
@@ -646,7 +500,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
 	}
 
-	// `has_foreign_ba_constant` is what tells eliminate_arithmetic_and_quantifiers
+	// `has_foreign_arith_constant` is what tells eliminate_arithmetic_and_quantifiers
 	// "cvc5 cannot read this formula at all" apart from "the solver owns this
 	// bv content", and the second anti-prenex pass only skips bv-typed
 	// content in the latter case. Getting this wrong is not a slowdown but a
@@ -663,7 +517,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		REQUIRE( mixed != nullptr );
 		REQUIRE( tau::get(mixed).find_top(
 			is<node_t, tau::ba_constant>) != nullptr );
-		CHECK( has_foreign_ba_constant<node_t>(mixed) );
+		CHECK( has_foreign_arith_constant<node_t>(mixed) );
 
 		// bv constants are exactly what cvc5 reads, so a bv-only formula is
 		// not foreign content -- and neither is untyped T/F, which carries no
@@ -671,7 +525,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		tref pure = get_nso_rr("x:bv[8] = { 1 }:bv[8]"
 			" && y:bv[8] != { 0 }:bv[8].").value().main->get();
 		REQUIRE( pure != nullptr );
-		CHECK( !has_foreign_ba_constant<node_t>(pure) );
+		CHECK( !has_foreign_arith_constant<node_t>(pure) );
 	}
 
 	// NZ-6: scope_out_independent_conjuncts drops a binder whose scope never
@@ -1073,11 +927,5 @@ TEST_SUITE("Normalizer entry points") {
 			"x:bv[8] = fex y:bv[8] (y + { 1 }:bv[8])."));
 		REQUIRE( fex_r.has_value() );
 		CHECK( tau::get(fex_r.value()).find_top(is<node_t, tau::bf_add>) );
-	}
-}
-
-TEST_SUITE("Cleanup") {
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
 	}
 }

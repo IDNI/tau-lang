@@ -4,7 +4,7 @@
 // built from the real bv constant, never a bool flag (the value would be lost).
 
 #include "test_init.h"
-#include "test_tau_helpers.h"
+#include "test_codegen_helpers.h"
 #include "cpp_codegen.h"
 #include "ltl_aba.h"
 #include "tau_compile.h"
@@ -15,6 +15,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace idni::tau_lang;
 
@@ -27,35 +28,22 @@ const std::filesystem::path& suite_scratch_dir() {
 	return dir;
 }
 
-// Parse and synthesize a formula, returning the solution.
-std::optional<ltl_aba_solution<node_t>> synth(const std::string& spec) {
-	auto fm = api<node_t>::get_formula(spec);
-	if (!fm.has_value()) return std::nullopt;
-	auto r = solve_ltl_aba<node_t>(fm.value());
-	REQUIRE(r.has_value()); // undecided is not "unrealizable"
-	return r.value();
+// Whether the witness expression @p w builds an 8-bit value among @p values.
+bool has_witness_value(const std::string& w,
+	const std::vector<const char*>& values)
+{
+	for (const char* v : values)
+		if (has(w, std::string("make_bitvector_value(8, \"") + v + "\", 10)"))
+			return true;
+	return false;
 }
 
-bool has(const std::string& s, const std::string& pat) {
-	return s.find(pat) != std::string::npos;
-}
-
-// Opt-in: the SDK-link test below drives a real, minutes-long cmake configure+build.
-bool run_sdk_link_test() {
-	auto v = test_env("TAU_CODEGEN_RUN_SDK_LINK_TEST");
-	v.print_pending();
-	REQUIRE(v.has_value());
-	return v.value() && !v.value()->empty() && *v.value() != "0";
-}
-
-// Run the artifact, returning its combined stdout+stderr and whether it
-// exited cleanly. spawn_capture decides the exit code itself, so only the
-// zero/non-zero distinction leaves the helper (see tau_test_run).
-struct captured_run { std::string out; int exit_code = -1; };
-captured_run run_capture(const std::string& exe_path) {
-	auto run = tau_test_run({ exe_path });
-	return { run.out + run.err, run.exit_code };
-}
+// Sets bv_widening for the enclosing scope and restores it on exit.
+struct bv_widening_scope {
+	bool prev;
+	bv_widening_scope() : prev(bv_widening) { bv_widening = true; }
+	~bv_widening_scope() { bv_widening = prev; }
+};
 
 } // namespace
 
@@ -110,6 +98,56 @@ TEST_SUITE("bv_codegen") {
 		std::string s = os.str();
 		CHECK(has(s, "tref o1"));
 		CHECK(has(s, "make_bitvector_value(8, \"1\""));
+	}
+
+	// The constant of `o1 op c = d` is no witness of o1: the witness is the
+	// value solving the equation.
+	TEST_CASE("codegen_witness: an output under an operator is solved for") {
+		struct expected { const char* atom; std::vector<const char*> values; };
+		for (const auto& [src, values] : std::vector<expected>{
+			{ "o1[t]:bv[8] + {1}:bv[8] = {5}:bv[8]", { "4" } },
+			{ "{5}:bv[8] = o1[t]:bv[8] + {1}:bv[8]", { "4" } },
+			{ "o1[t]:bv[8] * {2}:bv[8] = {6}:bv[8]", { "3", "131" } },
+			{ "o1[t]:bv[8]' = {5}:bv[8]", { "250" } } })
+		{
+			CAPTURE(src);
+			tref atom = parse_wff_or_fail(src);
+			const auto& fv = get_free_vars<node_t>(atom);
+			REQUIRE(fv.size() == 1);
+			auto w = bv_codegen_witness<node_t>(fv[0], atom);
+			REQUIRE(w.has_value());
+			CAPTURE(*w);
+			CHECK(has_witness_value(*w, values));
+		}
+	}
+
+	// A witness solves the widened atoms when bv-widening is on: modulo
+	// 2^8, o1 + 100 > 200 holds only for o1 in [101, 155], so with
+	// o1 > 155 only the exact sum has a witness.
+	TEST_CASE("codegen_witness: an output is solved for the widened atoms") {
+		bv_widening_scope widen;
+		tref fm = parse_wff_or_fail("o1[t]:bv[8] + {100}:bv[8] > {200}:bv[8] "
+			"&& o1[t]:bv[8] > {155}:bv[8]");
+		const auto& fv = get_free_vars<node_t>(fm);
+		REQUIRE(fv.size() == 1);
+		auto w = bv_codegen_witness<node_t>(fv[0], fm);
+		REQUIRE(w.has_value());
+		CAPTURE(*w);
+		CHECK(has(*w, "make_bitvector_value(8, \""));
+	}
+
+	// The emitted program writes the solution of the edge's atom.
+	TEST_CASE("G(o1 + 1 = 5): the program writes 4"
+	          * doctest::skip(!ltlsynt_available())) {
+		auto sol = synth("G(o1[t]:bv[8] + {1}:bv[8] = {5}:bv[8])");
+		REQUIRE(sol.has_value());
+		auto d = build_program_desc<node_t>(*sol);
+		REQUIRE(d.has_value());
+		std::ostringstream os;
+		emit_program(*d, os);
+		std::string s = os.str();
+		CAPTURE(s);
+		CHECK(has(s, "make_bitvector_value(8, \"4\""));
 	}
 
 	TEST_CASE("G(o1:bv[8] = 1): compile_spec builds and runs, printed witness matches the interpreter") {
@@ -175,12 +213,5 @@ TEST_SUITE("bv_codegen") {
 		CHECK(artifact_value == "1");
 
 		stdfs::remove_all(bdir, ec);
-	}
-}
-
-
-TEST_SUITE("Cleanup") {
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
 	}
 }

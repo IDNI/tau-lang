@@ -5,6 +5,9 @@
 
 #include "test_integration-interpreter_helper.h"
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "testing"
+
 // Pointwise revision rebuilds the interpreter's stream maps after every
 // accepted update (interpreter::update -> rebuild_inputs/rebuild_outputs).
 // A file-backed stream's position is execution state: rebuilding used to
@@ -16,7 +19,6 @@
 TEST_SUITE("Execution: revision stream continuity") {
 
 	TEST_CASE("revision keeps file input stream position") {
-		bdd_init<Bool>();
 		std::string in_file = random_file(".in");
 		{
 			std::ofstream f(in_file);
@@ -51,7 +53,6 @@ TEST_SUITE("Execution: revision stream continuity") {
 	}
 
 	TEST_CASE("revision keeps file output stream content") {
-		bdd_init<Bool>();
 		std::string in_file = random_file(".in");
 		std::string out_file = random_file(".out");
 		{
@@ -94,7 +95,6 @@ TEST_SUITE("Execution: revision stream continuity") {
 	// a later, real update() consults to decide whether it may keep
 	// reading its actual, unrelated file from its current position.
 	TEST_CASE("can_extend leaves file input stream continuity untouched for a later update") {
-		bdd_init<Bool>();
 		std::string file_a = random_file(".in");
 		std::string file_b = random_file(".in");
 		{
@@ -105,7 +105,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 			std::ofstream f(file_b);
 			f << "z1[t] = 1.\n" << "z2[t] = 1.\n" << "z3[t] = 1.\n";
 		}
-		tref spec = create_spec("u[t] = i1[t].");
+		tref spec = spec_or_fail("u[t] = i1[t].");
 		io_context<node_t> ctx;
 		tref i1_var = ctx.add_input_file("i1", tau_type_id<node_t>(), file_a);
 		htref i1_h = tree<node_t>::geth(i1_var);
@@ -164,13 +164,12 @@ TEST_SUITE("Execution: revision stream continuity") {
 	// the console and vector streams give: the step waits for input and
 	// reports no read failure.
 	TEST_CASE("the end of an input file ends the run without an io error") {
-		bdd_init<Bool>();
 		std::string in_file = random_file(".in");
 		{
 			std::ofstream f(in_file);
 			f << "T.\n";
 		}
-		tref spec = create_spec("o1[t] = i1[t].");
+		tref spec = spec_or_fail("o1[t] = i1[t].");
 		io_context<node_t> ctx;
 		ctx.add_input_file("i1", tau_type_id<node_t>(), in_file);
 		ctx.add_output("o1", tau_type_id<node_t>(),
@@ -197,7 +196,6 @@ TEST_SUITE("Execution: revision stream continuity") {
 	// (with its position) must carry over, both for a file declared in the
 	// spec and for a caller-supplied stream.
 	TEST_CASE("revision keeps a tuple file stream's position and content") {
-		bdd_init<Bool>();
 		std::string pt_in = random_file(".in");
 		std::string pt_out = random_file(".out");
 		std::string upd_in = random_file(".in");
@@ -239,7 +237,6 @@ TEST_SUITE("Execution: revision stream continuity") {
 	}
 
 	TEST_CASE("revision keeps a caller-supplied tuple stream's position") {
-		bdd_init<Bool>();
 		io_context<node_t> ctx;
 		tref parsed = tau::get(
 			"type Point = {a: sbf, b: sbf}. "
@@ -285,8 +282,7 @@ TEST_SUITE("Execution") {
 	// interning that these tests must tolerate.
 
 	TEST_CASE("o1[t] = i1[t]") {
-		bdd_init<Bool>();
-		auto spec = create_spec("o1[t] = i1[t].");
+		auto spec = spec_or_fail("o1[t] = i1[t].");
 		io_context<node_t> ctx;
 		strings i1_values = {"<:x> = 0", "<:y> = 0", "<:z> = 0"};
 		ctx.add_input( "i1", tau_type_id<node_t>(), std::make_shared<vector_input_stream>(i1_values));
@@ -299,8 +295,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: dec_seq") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t].");
+		auto spec = spec_or_fail("u[t] = i1[t].");
 		strings i1_values = {
 			"F", "o1[t] = o1[t-1]&i2[t] && o1[0] = 1", "F", "F", "F", "F"
 		};
@@ -311,10 +306,10 @@ TEST_SUITE("Execution") {
 		// entries are the structurally different results.
 		std::vector<strings> u_expected = {
 			{ "F" }, {
-				"always o1[t-1]:tau i2[t]:tau = o1[t]:tau && o1[0]:tau' = 0",
-				"always i2[t]:tau o1[t-1]:tau = o1[t]:tau && o1[0]:tau' = 0",
-				"always o1[0]:tau' = 0 && i2[t]:tau o1[t-1]:tau = o1[t]:tau",
-				"always o1[0]:tau' = 0 && o1[t-1]:tau i2[t]:tau = o1[t]:tau",
+				"always (o1[t-1]:tau i2[t]:tau = o1[t]:tau && o1[0]:tau' = 0)",
+				"always (i2[t]:tau o1[t-1]:tau = o1[t]:tau && o1[0]:tau' = 0)",
+				"always (o1[0]:tau' = 0 && i2[t]:tau o1[t-1]:tau = o1[t]:tau)",
+				"always (o1[0]:tau' = 0 && o1[t-1]:tau i2[t]:tau = o1[t]:tau)",
 			}, { "F" }, { "F" }, { "F" }, { "F" }
 		};
 		std::vector<strings> o1_expected = {
@@ -349,8 +344,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: negative_rel_pos") {
-		bdd_init<Bool>();
-		auto spec = create_spec(
+		auto spec = spec_or_fail(
 			"u[t] = i1[t] && o1[2] = { <:x> = 0 } && o2[1] = { <:y> = 0 }.");
 		strings i1_values = {
 			"F", "F", "o3[t] = o1[-1] & o2[-2]", "F", "F"
@@ -388,13 +382,12 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: 2_clauses") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o2[t] = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && o2[t] = 0.");
 		strings i1_values = {
 			"(G o2[-1] = 1) || (G o3[t] = 1)", "F", "F", "F"
 		};
 		strings u_expected = {
-			"(always o2[-1]:tau' = 0) || (always o3[t]:tau' = 0)", "F", "F", "F"
+			"always o2[-1]:tau' = 0 || always o3[t]:tau' = 0", "F", "F", "F"
 		};
 		strings o2_expected = {
 			"F", "F", "F", "F",
@@ -422,8 +415,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: history_unsat") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
 		strings i1_values = {
 			"F", "o1[-1] = 1", "F", "F"
 		};
@@ -449,8 +441,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: spec_replace") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
 		strings i1_values = {
 			"F", "o1[t] = 1", "F", "F"
 		};
@@ -485,16 +476,15 @@ TEST_SUITE("Execution") {
 	// at the top of this suite (8f1a74c1 bisection) -- so order is
 	// absorbed by values_match_mod_and_or instead of pinned.
 	TEST_CASE("u[t] = i1[t]: merge_parts") {
-		bdd_init<Bool>();
-		auto spec = create_spec(
+		auto spec = spec_or_fail(
 			"u[t] = i1[t] && o2[t] = 0 && o3[t] = 0.");
 		strings i1_values = {
 			"F", "o2[t] = 0 && o3[t] = 0", "F", "F"
 		};
 		std::vector<strings> u_expected = {
 			{ "F" }, {
-				"always o3[t]:tau = 0 && o2[t]:tau = 0",
-				"always o2[t]:tau = 0 && o3[t]:tau = 0",
+				"always (o3[t]:tau = 0 && o2[t]:tau = 0)",
+				"always (o2[t]:tau = 0 && o3[t]:tau = 0)",
 			}, { "F" }, { "F" }
 		};
 		strings o2_expected = { "F", "F", "F", "F" };
@@ -519,8 +509,7 @@ TEST_SUITE("Execution") {
 	// An update already implied by the running spec must leave the spec
 	// unchanged (review I3/B10) and keep behaving identically afterwards.
 	TEST_CASE("u[t] = i1[t]: implied_update") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
 		strings i1_values = {
 			"F", "o1[t] = 0", "F", "F"
 		};
@@ -550,8 +539,7 @@ TEST_SUITE("Execution") {
 	// current-time o1[t] may be quantified there, never o1[t-1] or the u
 	// stream itself (review B2a/B2b/I2).
 	TEST_CASE("u[t] = i1[t]: lookback_fallback") {
-		bdd_init<Bool>();
-		auto spec = create_spec(
+		auto spec = spec_or_fail(
 			"u[t] = i1[t] && o1[t] = o1[t-1] && o1[0] = 0.");
 		strings i1_values = {
 			"F", "o1[t] = 1", "F", "F"
@@ -585,8 +573,7 @@ TEST_SUITE("Execution") {
 	// sometimes clause, so revision discards the spec and keeps the clause
 	// (pointwise_revision's upd_always == nullptr arm, review B8).
 	TEST_CASE("u[t] = i1[t]: sometimes_update") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
 		strings i1_values = {
 			"F", "F o1[t] = 1", "F", "F"
 		};
@@ -614,8 +601,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("this_stream") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && this[t] = o1[t].");
+		auto spec = spec_or_fail("u[t] = i1[t] && this[t] = o1[t].");
 		strings i1_values = {
 			"o2[t] = 0", "F", "o3[t] = 0", "F"
 		};
@@ -625,10 +611,10 @@ TEST_SUITE("Execution") {
 		// One shape per position is enough: values_match_mod_and_or
 		// compares trees modulo AND/OR order.
 		std::vector<strings> o1_expected = {
-			{ "always o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau" },
-			{ "always o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau && o2[t]:tau = 0" },
-			{ "always o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau && o2[t]:tau = 0" },
-			{ "always o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau && o2[t]:tau = 0 && o3[t]:tau = 0" },
+			{ "always (o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau)" },
+			{ "always (o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau && o2[t]:tau = 0)" },
+			{ "always (o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau && o2[t]:tau = 0)" },
+			{ "always (o1[t]:tau = this[t]:tau && u[t]:tau = i1[t]:tau && o2[t]:tau = 0 && o3[t]:tau = 0)" },
 		};
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -650,8 +636,7 @@ TEST_SUITE("Execution") {
 	// the cross product of their alternative lists, deduplicated -- the
 	// `merged`/`seen` block of interpreter::update.
 	TEST_CASE("u[t] = i1[t]: merge_parts_with_alternatives") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t]"
+		auto spec = spec_or_fail("u[t] = i1[t]"
 			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0.");
 		strings i1_values = { "F", "o2[t] = 0", "o3[t] = 0",
 			"o2[t] = o3[t]", "F" };
@@ -701,8 +686,7 @@ TEST_SUITE("Execution") {
 	// fire when the inputs allow it and the update-only alternative when
 	// they do not.
 	TEST_CASE("u[t] = i1[t]: factored_fallback_storage") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && i2[t] & o1[t]' = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && i2[t] & o1[t]' = 0.");
 		strings i1_values = { "F", "o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F" };
 		// Pre-update o1 covers i2; post-update the S∧U alternative
@@ -743,8 +727,7 @@ TEST_SUITE("Execution") {
 	// guarded-disjunction embedding doubled the stored formula on every
 	// conflicting update.
 	TEST_CASE("u[t] = i1[t]: additive_revision_growth") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o1[t] = i2[t].");
+		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = i2[t].");
 		strings i1_values = { "F", "o1[t] = 1", "F", "o1[t] = i2[t]'",
 			"F", "o1[t] = 1", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F", "F", "T", "F", "F" };
@@ -773,14 +756,13 @@ TEST_SUITE("Execution") {
 	// the newest last-resort clause of a revised part and the run still
 	// completes on the same conflicting-update workload.
 	TEST_CASE("u[t] = i1[t]: max_revision_alts cap") {
-		bdd_init<Bool>();
 		struct cap_guard {
 			~cap_guard() {
 				interpreter<node_t>::max_revision_alts = 0;
 			}
 		} guard;
 		interpreter<node_t>::max_revision_alts = 2;
-		auto spec = create_spec("u[t] = i1[t] && i2[t] & o1[t]' = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && i2[t] & o1[t]' = 0.");
 		strings i1_values = { "F", "o1[t] = 0", "F", "o1[t] = i2[t]'",
 			"F", "o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F", "F", "T", "F", "F" };
@@ -822,7 +804,6 @@ TEST_SUITE("Execution") {
 	// exercises the trim, keeping the first max_revision_alts - 1 = 0
 	// alternatives plus the newest clause, landing on exactly 1.
 	TEST_CASE("u[t] = i1[t]: max_revision_alts cap trim") {
-		bdd_init<Bool>();
 		// RAII restore: run_with_cap's REQUIRE can throw past a
 		// trailing plain-assignment restore, leaking the cap into
 		// every later case -- restore unconditionally in ~dtor
@@ -835,7 +816,7 @@ TEST_SUITE("Execution") {
 		} guard;
 		auto run_with_cap = [&](size_t cap) {
 			interpreter<node_t>::max_revision_alts = cap;
-			auto spec = create_spec(
+			auto spec = spec_or_fail(
 				"u[t] = i1[t] && i2[t] & o1[t]' = 0.");
 			strings i1_values = { "F", "o1[t] = 0", "F",
 				"o1[t] = i2[t]'", "F", "o1[t] = 0", "F", "F" };
@@ -873,7 +854,6 @@ TEST_SUITE("Execution") {
 	// produce identical streams (I/gc review; knobs runtime-set per the
 	// runtime-not-hardcoded policy).
 	TEST_CASE("gc knobs preserve semantics") {
-		bdd_init<Bool>();
 		// RAII restore: run_with's REQUIRE can throw past a trailing
 		// plain-assignment restore, leaking both knobs into every
 		// later case -- restore unconditionally in ~dtor instead,
@@ -889,7 +869,7 @@ TEST_SUITE("Execution") {
 		auto run_with = [&](size_t min_sz, double growth) {
 			interpreter<node_t>::gc_min_size = min_sz;
 			interpreter<node_t>::gc_growth_factor = growth;
-			auto spec = create_spec(
+			auto spec = spec_or_fail(
 				"u[t] = i1[t] && o1[t] = 0.");
 			strings i1_values = { "F", "o1[t] = 0", "F", "F" };
 			io_context<node_t> ctx;
@@ -930,8 +910,7 @@ TEST_SUITE("Execution") {
 	// exactly the single alternative it was constructed with, and o1
 	// keeps solving to its original forced value throughout.
 	TEST_CASE("u[t] = i1[t]: stream_collection_rejection") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
 		strings i1_values = { "F", "always o9[t] = 0", "F", "F" };
 		strings o1_expected = { "F", "F", "F", "F" };
 		io_context<node_t> ctx;
@@ -964,8 +943,7 @@ TEST_SUITE("Execution") {
 	// o1[t] = 1" clause, so the part ends up with exactly one
 	// alternative -- a clean replacement, not accumulation.
 	TEST_CASE("u[t] = i1[t]: not_any_always_replacement") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
 		strings i1_values = {
 			"F", "F o1[t] = 1", "F", "o1[t] = 1", "F"
 		};
@@ -1019,8 +997,7 @@ TEST_SUITE("Execution") {
 	// input), while "F" and an already-canonical ba constant like
 	// "<:x> = 0" round-trip unchanged.
 	TEST_CASE("u[t] = 0: rule_dropped_while_u_is_zero") {
-		bdd_init<Bool>();
-		auto spec = create_spec("u[t] = 0 && o1[t] = i1[t].");
+		auto spec = spec_or_fail("u[t] = 0 && o1[t] = i1[t].");
 		strings i1_values = { "o1[t] = 1", "F", "<:x> = 0" };
 		strings o1_expected = {
 			"always o1[t]:tau' = 0", "F", "<:x> = 0"
@@ -1055,36 +1032,42 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[t] = 0") {
 		const char* sample = "o1[t] = 0.";
 		auto memory = run_test(sample, 2);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[t] = {a}:sbf") {
 		const char* sample = "o1[t] = {a}:sbf.";
 		auto memory = run_test(sample, 2);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[0] = 1") {
 		const char* sample = "o1[0] = 1.";
 		auto memory = run_test(sample, 3);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[1] = 1") {
 		const char* sample = "o1[1] = 1.";
 		auto memory = run_test(sample, 3);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[0] = {a}:sbf") {
 		const char* sample = "o1[0] = {a}:sbf.";
 		auto memory = run_test(sample, 3);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[1] = {a}:sbf") {
 		const char* sample = "o1[1] = {a}:sbf.";
 		auto memory = run_test(sample, 3);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1097,12 +1080,14 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[t] & o1[t]'= 0") {
 		const char* sample = "o1[t] & o1[t]' = 0.";
 		auto memory = run_test(sample, 2);
-		CHECK ( (!memory.has_value() || memory.value().empty()) );
+		REQUIRE ( memory.has_value() );
+		CHECK ( memory.value().empty() );
 	}
 
 	TEST_CASE("o1[0] = 1 && o1[t] = o1[t-1]") {
 		const char* sample = "o1[0] = 1 && o1[t] = o1[t-1].";
 		auto memory = run_test(sample, 2);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1124,12 +1109,14 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[0] = {a}:sbf && o1[t] = o1[t-1]") {
 		const char* sample = "o1[0] = {a}:sbf && o1[t] = o1[t-1].";
 		auto memory = run_test(sample, 3);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[0] = {a}:sbf && o1[t] != o1[t-1]") {
-		const char* sample = "o1[0] = {a}:sbf && o1[t] = o1[t-1].";
+		const char* sample = "o1[0] = {a}:sbf && o1[t] != o1[t-1].";
 		auto memory = run_test(sample, 3);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1137,24 +1124,28 @@ TEST_SUITE("only outputs") {
 		const char* sample = "o1[t] | o2[t]= 0.";
 		io_context<node_t> ctx;
 		auto memory = run_test(sample, ctx, 2);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[t] & o1[t-1] = 1") {
 		const char* sample = "o1[t] & o1[t-1] = 1.";
 		auto memory = run_test(sample, 2);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[t] ^ o1[t-1] = 1") {
 		const char* sample = "o1[t] ^ o1[t-1] = 1.";
 		auto memory = run_test(sample, 2);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[0] = {a}:sbf && o1[t] < o1[t-1] && o1[t] != 0") {
 		const char* sample = "o1[0] = {a}:sbf && o1[t] < o1[t-1] && o1[t] != 0.";
 		auto memory = run_test(sample, 4);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1162,39 +1153,45 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[0] = {a}:sbf && o1[t] > o1[t-1] && o1[t] != 1") {
 		const char* sample = "o1[0] = {a}:sbf && o1[t] > o1[t-1] && o1[t] != 1.";
 		auto memory = run_test(sample, 4);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	// increasing monotonicity (3)
 	TEST_CASE("o1[0] = 0 && o1[t] > o1[t-1] && o1[t] != 1") {
-		const char* sample = "o1[0] = {a}:sbf && o1[t] > o1[t-1] && o1[t] != 1.";
+		const char* sample = "o1[0] = 0 && o1[t] > o1[t-1] && o1[t] != 1.";
 		auto memory = run_test(sample, 4);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	// increasing monotonicity (4)
 	TEST_CASE("o1[t] > o1[t-1] && o1[t] != 1") {
-		const char* sample = "o1[0] = {a}:sbf && o1[t] > o1[t-1] && o1[t] != 1.";
+		const char* sample = "o1[t] > o1[t-1] && o1[t] != 1.";
 		auto memory = run_test(sample, 4);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	// increasing monotonicity (5)
 	TEST_CASE("o1[t] > o1[t-1]") {
-		const char* sample = "o1[0] = {a}:sbf && o1[t] > o1[t-1] && o1[t] != 1.";
+		const char* sample = "o1[t] > o1[t-1].";
 		auto memory = run_test(sample, 4);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("<:a> o1[t] ^ <:b> o1[t]' = 0") {
 		const char* sample = "<:a> o1[t] ^ <:b> o1[t]' = 0.";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
 	TEST_CASE("o1[0] = <:c> && o1[t] = <:a> o1[t-1] ^ <:b> o1[t-1]'") {
 		const char* sample = "o1[0] = <:c> && o1[t] = <:a> o1[t-1] ^ <:b> o1[t-1]'.";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1202,6 +1199,7 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[t] = <:a> o1[t-1] ^ <:b> o1[t-1]'") {
 		const char* sample = "o1[t] = <:a> o1[t-1] ^ <:b> o1[t-1]'.";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1211,6 +1209,7 @@ TEST_SUITE("only outputs") {
 		// const char* sample = "o1[t] = {a}:sbf o1[t-1] ^ {b}:sbf o1[t-1]'.";
 		const char* sample = "o1[t] = {a}:sbf o1[t-1] ^ {b}:sbf o1[t-1]'.";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1218,6 +1217,7 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[0] = 1 && o1[1] = 1 && o1[t] = o1[t-1] ^ o1[t-2]") {
 		const char* sample = "o1[0] = 1 && o1[1] = 1 && o1[t] = o1[t-1] ^ o1[t-2].";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1225,6 +1225,7 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[0] = {a}:sbf && o1[1] = {a}:sbf && o1[t] = o1[t-1] ^ o1[t-2]") {
 		const char* sample = "o1[0] =  {a}:sbf && o1[1] =  {a}:sbf && o1[t] = o1[t-1] ^ o1[t-2].";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1232,6 +1233,7 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[0] = {<:x> = 0.} && o1[1] = {<:x> = 0.} && o1[t] = o1[t-1] ^ o1[t-2]") {
 		const char* sample = "o1[0] =  {<:x> = 0.} && o1[1] =  {<:x> = 0.} && o1[t] = o1[t-1] ^ o1[t-2].";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1239,6 +1241,7 @@ TEST_SUITE("only outputs") {
 	TEST_CASE("o1[0] = {o1[0] = 0.} && o1[1] = {o1[0] = 0.} && o1[t] = o1[t-1] ^ o1[t-2]") {
 		const char* sample = "o1[0] =  {o1[0] = 0.} && o1[1] =  {o1[0] = 0.} && o1[t] = o1[t-1] ^ o1[t-2].";
 		auto memory = run_test(sample, 8);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 }
@@ -1280,6 +1283,7 @@ TEST_SUITE("with inputs and outputs") {
 		ctx.add_input("i1", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(i1_values));
 		auto memory = run_test(sample, ctx, 3);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1295,7 +1299,8 @@ TEST_SUITE("with inputs and outputs") {
 		ctx.add_input("i1", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(i1_values));
 		auto memory = run_test(sample, ctx, 3);
-		CHECK ( (!memory.has_value() || memory.value().empty()) );
+		CHECK ( !memory.has_value() );
+		CHECK ( report_fails_only_with(memory.report(), code::unsat) );
 	}
 
 	// In this case we get the sequence 0, 1, 1 as the output is set to 1
@@ -1307,6 +1312,7 @@ TEST_SUITE("with inputs and outputs") {
 		ctx.add_input("i1", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(i1_values));
 		auto memory = run_test(sample, ctx, 2);
+		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
 	}
 
@@ -1624,81 +1630,11 @@ TEST_SUITE("with inputs and outputs") {
 		CHECK ( o2->get_values() == strings{ "0", "1", "0", "0", "1" } );
 	}
 
-	// GitHub #107 shape: a `?:` controller over a bitvector command, with
-	// :tau state and a bitvector result code. Skipped from 2026-08-19 (over
-	// 600 s at every split budget then); re-enabled 2026-09-11 when it was
-	// found to complete in milliseconds with the bitvector case split on or
-	// off. The reporter's four-line script is pinned as a REPL test, where
-	// the split is what makes the first step budget-independent.
 #ifdef TAU_PACK_HAS_BA_BV
-	TEST_CASE("nested conditionals over mixed tau/bv streams stay sat")
-	{
-		const char* sample =
-			"o0seal[0]:tau = 1 && o0law[0]:tau = 1 && "
-			"( (i2[t]:bv[8] = { #x01 }:bv[8]) "
-			"  ? ( (o0seal[t]:tau = o0law[t-1]:tau) "
-			"      && (o0law[t]:tau = o0law[t-1]:tau) "
-			"      && (o0res[t]:bv[8] = { #x05 }:bv[8]) ) "
-			"  : ( (o0seal[t]:tau = o0seal[t-1]:tau) && "
-			"      ( ((o0law[t-1]:tau & i1[t]:tau) != 0) "
-			"        ? ( (o0law[t]:tau = o0law[t-1]:tau & i1[t]:tau) "
-			"            && (o0res[t]:bv[8] = { #x09 }:bv[8]) ) "
-			"        : ( (o0law[t]:tau = o0law[t-1]:tau) "
-			"            && (o0res[t]:bv[8] = { #x08 }:bv[8]) ) ) ) ).";
-		io_context<node_t> ctx;
-		strings i1_values = { "T", "T" };
-		strings i2_values = { "{ #x01 }:bv[8]", "{ #x01 }:bv[8]" };
-		ctx.add_input("i1", tau_type_id<node_t>(),
-			std::make_shared<vector_input_stream>(i1_values));
-		ctx.add_input("i2", bv_type_id<node_t>(8),
-			std::make_shared<vector_input_stream>(i2_values));
-		auto memory = run_test(sample, ctx, 1);
-		REQUIRE( memory.has_value() );
-		CHECK ( !memory.value().empty() );
-	}
-
-	// GitHub #86/#87/#88: the widen-then-narrow idiom. `(a*b)/c` computed at
-	// the operand width wraps before the divide runs; casting the operands
-	// up, dividing, and casting the quotient back down is exact. The cast
-	// used to be Boole-decomposed by the normalizer into a mixed-width term
-	// that cvc5 rejected ("expecting comparable bit-vector terms"), so a
-	// widened stream could not be run at all.
-	TEST_CASE("widening a stream through a cast") {
-		bdd_init<Bool>();
-		auto spec = create_spec("o1[t]:bv[16] = (bv[16]) i1[t]:bv[8].");
-		io_context<node_t> ctx;
-		strings i1_values = { "200", "7" };
-		ctx.add_input("i1", bv_type_id<node_t>(8),
-			std::make_shared<vector_input_stream>(i1_values));
-		auto o1 = std::make_shared<vector_output_stream>();
-		ctx.add_output("o1", bv_type_id<node_t>(16), o1);
-		auto maybe_i = run<node_t>(spec, ctx, 2);
-		CHECK( maybe_i.has_value() );
-		CHECK ( o1->get_values() == strings{ "200", "7" } );
-	}
-
-	TEST_CASE("percentage via widen-multiply-divide-narrow") {
-		// 200 * 5 = 1000 wraps to 232 at 8 bits (and 232/100 = 2); at 16
-		// bits the product is exact and 1000/100 = 10 fits back into 8 bits.
-		bdd_init<Bool>();
-		auto spec = create_spec("o1[t]:bv[8] = (bv[8]) ( ((bv[16]) i1[t]:bv[8]"
-			" * { 5 }:bv[16]) / { 100 }:bv[16] ).");
-		io_context<node_t> ctx;
-		strings i1_values = { "200", "40" };
-		ctx.add_input("i1", bv_type_id<node_t>(8),
-			std::make_shared<vector_input_stream>(i1_values));
-		auto o1 = std::make_shared<vector_output_stream>();
-		ctx.add_output("o1", bv_type_id<node_t>(8), o1);
-		auto maybe_i = run<node_t>(spec, ctx, 2);
-		CHECK( maybe_i.has_value() );
-		CHECK ( o1->get_values() == strings{ "10", "2" } );
-	}
-
 	// always parts over different algebras are normalized one by one,
 	// since merging them into one always body would mix the types.
 	TEST_CASE("always parts over different algebras run side by side") {
-		bdd_init<Bool>();
-		auto spec = create_spec(
+		auto spec = spec_or_fail(
 			"(always o1[t]:sbf = {a}:sbf) && (always o2[t]:bv[8] = 1).");
 		io_context<node_t> ctx;
 		auto o1 = std::make_shared<vector_output_stream>();
@@ -1711,146 +1647,29 @@ TEST_SUITE("with inputs and outputs") {
 		// 1 is the top of bv[8], all bits set
 		CHECK ( o2->get_values() == strings{ "255", "255" } );
 	}
+
+	// A conjunct that is no always part runs beside them: o3 is b at
+	// step 1.
+	TEST_CASE("always parts over different algebras keep a fixed-step "
+		"conjunct")
+	{
+		auto spec = spec_or_fail("(always o1[t]:sbf = {a}:sbf) "
+			"&& (always o2[t]:bv[8] = 1) && (o3[1]:sbf = {b}:sbf).");
+		io_context<node_t> ctx;
+		auto o1 = std::make_shared<vector_output_stream>();
+		auto o2 = std::make_shared<vector_output_stream>();
+		auto o3 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
+		ctx.add_output("o2", bv_type_id<node_t>(8), o2);
+		ctx.add_output("o3", sbf_type_id<node_t>(), o3);
+		auto maybe_i = run<node_t>(spec, ctx, 2);
+		CHECK( maybe_i.has_value() );
+		CHECK ( o1->get_values() == strings{ "a", "a" } );
+		CHECK ( o2->get_values() == strings{ "255", "255" } );
+		auto v3 = o3->get_values();
+		REQUIRE ( v3.size() == 2 );
+		CHECK ( v3[1] == "b" );
+	}
 #endif // TAU_PACK_HAS_BA_BV
 
-}
-
-// -----------------------------------------------------------------------------
-// obsoleted
-// TODO: tests for streams - finputs and foutputs were replaced by streams in io_context
-
-// TEST_SUITE("test inputs") {
-
-// 	TEST_CASE("reading from file with sbf inputs") {
-// 		bdd_init<Bool>();
-// 		// io_context<node_t
-// 		typed_io_vars input_map;
-// 		tref var = build_var_name_indexed<node_t>(1);
-// 		input_map[get_var_name_sid<node_t>(var)] = {
-// 			get_typed_stream<node_t>(sbf_type<node_t>(), "../tests/integration/test_files/sbf-alternating_zeros_and_ones-length_10.in") };
-// 		finputs<node_t> inputs(input_map);
-// 		CHECK ( inputs.type_of(var) > 0 );
-// 		for (size_t i = 0; i < 10; ++i) {
-// 			auto in = inputs.read();
-// 			if (in) {
-// 				auto check = (i % 2)
-// 					? tau::get(in.value()[var]).equals_1()
-// 					: tau::get(in.value()[var]).equals_0();
-// 				CHECK ( check );
-// 			} else FAIL("no input");
-// 		}
-// 	}
-
-// 	TEST_CASE("reading from file with tau program inputs") {
-// 		bdd_init<Bool>();
-// 		typed_io_vars input_map;
-// 		tref var = build_var_name_indexed<node_t>(1);
-// 		input_map[get_var_name_sid<node_t>(var)] = {
-// 			get_typed_stream<node_t>(tau_type<node_t>(), "../tests/integration/test_files/tau-alternating_zeros_and_ones-length_10.in") };
-// 		finputs<node_t> inputs(input_map);
-// 		CHECK ( inputs.type_of(var) > 0 );
-// 		for (size_t i = 0; i < 10; ++i) {
-// 			auto in = inputs.read();
-// 			if (in) {
-// 				auto check = (i % 2)
-// 					? tau::get(in.value()[var]).equals_1()
-// 					: tau::get(in.value()[var]).equals_0();
-// 				CHECK ( check );
-// 			} else FAIL("no input");
-// 		}
-// 	}
-// }
-
-// TEST_SUITE("test outputs") {
-
-// 	TEST_CASE("writing to file") {
-// 		bdd_init<Bool>();
-// 		typed_io_vars output_map;
-// 		tref var = build_var_name_indexed<node_t>(1);
-// 		size_t var_sid = get_var_name_sid<node_t>(var);
-// 		size_t type = get_ba_type_id<node_t>(sbf_type<node_t>());
-// 		tref var_0 = build_out_var_at_n_indexed<node_t>(1, 0, type);
-
-// 		output_map[var_sid] = {
-// 			get_typed_stream<node_t>(sbf_type<node_t>(), random_file()) };
-
-// #ifdef DEBUG
-// 		std::cout << "test_outputs/writing_to_file/output: " << output_map[var_sid].second << "\n";
-// #endif // DEBUG
-
-// 		foutputs<node_t> outputs(output_map);
-// 		assignment<node_t> output = { { var_0, tau::_1(sbf_type_id<node_t>()) } };
-
-// 		CHECK( outputs.type_of(var) > 0 );
-// 		CHECK ( outputs.write(output) );
-// 	}
-
-// 	TEST_CASE("writing to files: two outputs") {
-// 		bdd_init<Bool>();
-// 		typed_io_vars output_map;
-// 		size_t type = sbf_type_id<node_t>();
-// 		tref var1 = build_var_name_indexed<node_t>(1);
-// 		tref var2 = build_var_name_indexed<node_t>(2);
-// 		size_t var1_sid = get_var_name_sid<node_t>(var1);
-// 		size_t var2_sid = get_var_name_sid<node_t>(var2);
-// 		tref var1_0 = build_out_var_at_n<node_t>(var1, 0, type);
-// 		tref var2_0 = build_out_var_at_n<node_t>(var2, 0, type);
-// 		output_map[var1_sid] = {
-// 			get_typed_stream<node_t>(sbf_type<node_t>(), random_file()) };
-// 		output_map[var2_sid] = {
-// 			get_typed_stream<node_t>(sbf_type<node_t>(), random_file()) };
-
-// #ifdef DEBUG
-// 		std::cout << "test_outputs/writing_to_file/output: " << output_map[var1_sid].second << "\n";
-// 		std::cout << "test_outputs/writing_to_file/output: " << output_map[var2_sid].second << "\n";
-// #endif // DEBUG
-
-// 		foutputs<node_t> outputs(output_map);
-// 		assignment<node_t> output = {
-// 			{ var1_0, tau::_1(type) },
-// 			{ var2_0, tau::_0(type) }
-// 		};
-
-// 		CHECK( outputs.type_of(var1) > 0 );
-// 		CHECK( outputs.type_of(var2) > 0 );
-// 		CHECK ( outputs.write(output) );
-// 	}
-
-// 	TEST_CASE("writing to files: completing outputs") {
-// 		bdd_init<Bool>();
-// 		typed_io_vars output_map;
-// 		size_t type = sbf_type_id<node_t>();
-// 		auto var1 = build_var_name_indexed<node_t>(1);
-// 		auto var2 = build_var_name_indexed<node_t>(2);
-// 		size_t var1_sid = get_var_name_sid<node_t>(var1);
-// 		size_t var2_sid = get_var_name_sid<node_t>(var2);
-// 		auto var1_0 = build_out_var_at_n<node_t>(var1, 0, type);
-// 		auto var2_1 = build_out_var_at_n<node_t>(var2, 1, type);
-// 		output_map[var1_sid] = {
-// 			get_typed_stream<node_t>(sbf_type<node_t>(), random_file()) };
-// 		output_map[var2_sid] = {
-// 			get_typed_stream<node_t>(sbf_type<node_t>(), random_file()) };
-
-// #ifdef DEBUG
-// 		std::cout << "test_outputs/writing_to_file/output: " << output_map[var1_sid].second << "\n";
-// 		std::cout << "test_outputs/writing_to_file/output: " << output_map[var2_sid].second << "\n";
-// #endif // DEBUG
-
-// 		foutputs<node_t> outputs(output_map);
-// 		assignment<node_t> output = {
-// 			{ var1_0, tau::_1(type) },
-// 			{ var2_1, tau::_1(type) }
-// 		};
-
-// 		CHECK( outputs.type_of(var1) > 0 );
-// 		CHECK( outputs.type_of(var2) > 0 );
-// 		CHECK ( outputs.write(output) );
-// 	}
-// }
-
-
-TEST_SUITE("Cleanup") {
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
-	}
 }

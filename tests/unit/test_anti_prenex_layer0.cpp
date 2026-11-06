@@ -284,17 +284,17 @@ TEST_CASE("a parsed block into prepare_terms: free variables on top, binders out
 	tb::ref f0 = ref_of(l0);
 	REQUIRE(!tb::leaf(f0));
 	CHECK(get_var_name<node_t>(tb::get_var(f0)) == "a");
-	tb::ref f0x = tb::get_high(f0);
+	tb::ref f0x = tb::child(f0, true);
 	REQUIRE(!tb::leaf(f0x));
 	CHECK(same(tb::get_var(f0x), x));
-	CHECK(same(tb::get_var(tb::get_high(f0x)), y));
+	CHECK(same(tb::get_var(tb::child(f0x, true)), y));
 	// The atom touching x alone: the free `b` on top, x below it.
 	tref only_x = member_touching(prepared, { x }, { y });
 	REQUIRE(only_x != nullptr);
 	tref l1 = sides(only_x).first;
 	REQUIRE(th::is_bdd_backed(l1));
 	CHECK(get_var_name<node_t>(tb::get_var(ref_of(l1))) == "b");
-	CHECK(same(tb::get_var(tb::get_high(ref_of(l1))), x));
+	CHECK(same(tb::get_var(tb::child(ref_of(l1), true)), x));
 	// The P-free atom: backed as well, as every side holding a variable is.
 	tref free = member_touching(prepared, {}, P);
 	REQUIRE(free != nullptr);
@@ -341,8 +341,8 @@ TEST_CASE("cofactors under the global order are children; a P-free cofactor leav
 	// The top variable: child selection.
 	tref fa1 = ap::cofactor<node_t>(l, a, true);
 	tref fa0 = ap::cofactor<node_t>(l, a, false);
-	CHECK(ref_of(fa1) == tb::get_high(f));
-	CHECK(ref_of(fa0) == tb::get_low(f));
+	CHECK(ref_of(fa1) == tb::child(f, true));
+	CHECK(ref_of(fa0) == tb::child(f, false));
 	tref fy1 = ap::cofactor<node_t>(l, y, true);
 	tref fy0 = ap::cofactor<node_t>(l, y, false);
 	// Below the top: the nodes above x are rebuilt, and the emitted term

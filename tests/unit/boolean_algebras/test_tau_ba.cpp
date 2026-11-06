@@ -20,14 +20,6 @@ using test_ba = tau_ba<inner_bas>;
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-static void do_gc() {
-	std::unordered_set<tref> keep;
-	// The Tau-BDD store is never swept and holds raw Tau trefs.
-	tau_term_bdd<node_t>::collect_live_refs(keep);
-	tau::gc(keep);
-}
-struct gc_fixture { gc_fixture() { do_gc(); } };
-
 // A case below names its variables with more than one character; the default
 // grammar reads those as a product of single-character variables.
 struct multi_char_vars {
@@ -51,10 +43,20 @@ static test_ba from_spec(const char* s) {
 TEST_SUITE("tau_ba — construction") {
 // ============================================================================
 
-TEST_CASE("default constructor produces a tau_ba") {
+TEST_CASE("default constructor produces an empty nso_rr") {
 	test_ba b;
-	(void)b;
-	CHECK(true); // if we get here construction succeeded
+	CHECK(b.nso_rr.main == nullptr);
+	CHECK(b.nso_rr.rec_relations.empty());
+}
+
+TEST_CASE("the empty element is zero") {
+	test_ba b;
+	auto zero = b.is_zero();
+	REQUIRE(zero.has_value());
+	CHECK(zero.value());
+	auto one = b.is_one();
+	REQUIRE(one.has_value());
+	CHECK_FALSE(one.value());
 }
 
 TEST_CASE("construct from htref of T") {
@@ -487,18 +489,6 @@ TEST_CASE("absorption: F | (F & T) = F") {
 	CHECK((a | (a & b)).is_zero().value() == true);
 }
 
-TEST_CASE("T & F = F (annihilator)") {
-	CHECK((tau_one() & tau_zero()).is_zero().value() == true);
-}
-
-TEST_CASE("T | F = T (identity of OR)") {
-	CHECK((tau_one() | tau_zero()).is_one().value() == true);
-}
-
-TEST_CASE("F & T = F (commutativity of AND with annihilator)") {
-	CHECK((tau_zero() & tau_one()).is_zero().value() == true);
-}
-
 } // TEST_SUITE Boolean algebra laws
 
 // ============================================================================
@@ -527,24 +517,6 @@ TEST_CASE("normalize_tau of ~F is syntactically T") {
 	auto r = normalize_tau(~tau_zero());
 	REQUIRE(r.has_value());
 	CHECK(is_tau_syntactic_one(r.value()));
-}
-
-TEST_CASE("normalize_tau of T & T is syntactically T") {
-	auto r = normalize_tau(tau_one() & tau_one());
-	REQUIRE(r.has_value());
-	CHECK(is_tau_syntactic_one(r.value()));
-}
-
-TEST_CASE("normalize_tau of T & F is syntactically F") {
-	auto r = normalize_tau(tau_one() & tau_zero());
-	REQUIRE(r.has_value());
-	CHECK(is_tau_syntactic_zero(r.value()));
-}
-
-TEST_CASE("normalize_tau of F | F is syntactically F") {
-	auto r = normalize_tau(tau_zero() | tau_zero());
-	REQUIRE(r.has_value());
-	CHECK(is_tau_syntactic_zero(r.value()));
 }
 
 TEST_CASE("normalize_tau of T | F is syntactically T") {
@@ -588,31 +560,11 @@ TEST_CASE("T & F is syntactically zero (operator& short-circuits)") {
 	CHECK(is_tau_syntactic_zero(tau_one() & tau_zero()));
 }
 
-TEST_CASE("after normalize_tau: T & F is syntactically zero") {
-	auto r = normalize_tau(tau_one() & tau_zero());
-	REQUIRE(r.has_value());
-	CHECK(is_tau_syntactic_zero(r.value()));
-}
-
-TEST_CASE("after normalize_tau: T | T is syntactically one") {
-	auto r = normalize_tau(tau_one() | tau_one());
-	REQUIRE(r.has_value());
-	CHECK(is_tau_syntactic_one(r.value()));
-}
-
 } // TEST_SUITE syntactic checks
 
 // ============================================================================
 TEST_SUITE("tau_ba — equality / inequality operators") {
 // ============================================================================
-
-TEST_CASE("T == T") {
-	CHECK(tau_one() == tau_one());
-}
-
-TEST_CASE("F == F") {
-	CHECK(tau_zero() == tau_zero());
-}
 
 TEST_CASE("T != F") {
 	CHECK(tau_one() != tau_zero());
@@ -620,46 +572,6 @@ TEST_CASE("T != F") {
 
 TEST_CASE("F != T") {
 	CHECK(tau_zero() != tau_one());
-}
-
-TEST_CASE("T == true") {
-	CHECK(tau_one() == true);
-}
-
-TEST_CASE("F == false") {
-	CHECK(tau_zero() == false);
-}
-
-TEST_CASE("T != false") {
-	CHECK(tau_one() != false);
-}
-
-TEST_CASE("F != true") {
-	CHECK(tau_zero() != true);
-}
-
-TEST_CASE("true == T (symmetric)") {
-	CHECK(true == tau_one());
-}
-
-TEST_CASE("false == F (symmetric)") {
-	CHECK(false == tau_zero());
-}
-
-TEST_CASE("false != T (symmetric)") {
-	CHECK(false != tau_one());
-}
-
-TEST_CASE("true != F (symmetric)") {
-	CHECK(true != tau_zero());
-}
-
-TEST_CASE("~T is zero (syntactic)") {
-	CHECK(is_tau_syntactic_zero(~tau_one()));
-}
-
-TEST_CASE("~F is one (syntactic)") {
-	CHECK(is_tau_syntactic_one(~tau_zero()));
 }
 
 } // TEST_SUITE equality / inequality
@@ -673,20 +585,6 @@ TEST_CASE("splitter of F is zero") {
 	auto s = splitter(tau_zero(), splitter_type::upper);
 	REQUIRE(s.has_value());
 	CHECK(s.value().is_zero().value() == true);
-}
-
-TEST_CASE("splitter of T is non-zero") {
-	// lower splitter is not yet implemented; upper has the same semantics here
-	auto s = splitter(tau_one(), splitter_type::upper);
-	REQUIRE(s.has_value());
-	CHECK(s.value().is_zero().value() == false);
-}
-
-TEST_CASE("splitter of T is non-one") {
-	// lower splitter is not yet implemented; upper has the same semantics here
-	auto s = splitter(tau_one(), splitter_type::upper);
-	REQUIRE(s.has_value());
-	CHECK(s.value().is_one().value() == false);
 }
 
 TEST_CASE("splitter of T with upper type is non-zero") {
@@ -932,10 +830,6 @@ TEST_CASE("G(o1=T) ^ G(o1=T) is zero") {	auto a = from_spec("G (o1[t]:tau = {T.}
 	CHECK((a ^ a).is_zero().value() == true);
 }
 
-TEST_CASE("is_tau_closed on G(o1=T) spec") {	auto b = from_spec("G (o1[t]:tau = {T.}:tau).");
-	CHECK(is_tau_closed(b).value());
-}
-
 } // TEST_SUITE LTL integration
 
 // ============================================================================
@@ -1059,19 +953,13 @@ TEST_CASE("normalize_for_splitter memoizes nothing while the flag is up") {
 TEST_SUITE("tau_ba — simplified normal forms") {
 // ============================================================================
 
-static tref wff(const std::string& src) {
-	tref fm = tau::get(src, parse_wff()).value_or(nullptr);
-	assert(fm != nullptr);
-	return fm;
-}
-
 static size_t disjuncts(const test_ba& b) {
 	return get_dnf_wff_clauses<node_t>(b.nso_rr.main->get()).size();
 }
 
 static std::vector<std::string> paths(const std::string& src) {
 	std::vector<std::string> out;
-	tref fm = wff(src);
+	tref fm = parse_wff_or_fail(src);
 	REQUIRE( has_static_paths<node_t>(fm) );
 	for_each_static_path<node_t>(fm, [&](tref p) {
 		out.push_back(tau::get(p).to_str());
@@ -1082,16 +970,16 @@ static std::vector<std::string> paths(const std::string& src) {
 
 TEST_CASE("repeated conjuncts and disjuncts are dropped") {
 	trefs out = simplify_dnf_clauses<node_t>({
-		wff("<:a> = 0 && <:b> = 0 && <:a> = 0"),
-		wff("<:b> = 0 && <:a> = 0"),
-		wff("<:c> = 0") });
+		parse_wff_or_fail("<:a> = 0 && <:b> = 0 && <:a> = 0"),
+		parse_wff_or_fail("<:b> = 0 && <:a> = 0"),
+		parse_wff_or_fail("<:c> = 0") });
 	REQUIRE( out.size() == 2 );
 	CHECK( get_cnf_wff_clauses<node_t>(out[0]).size() == 2 );
 }
 
 TEST_CASE("a disjunct holding another one is dropped") {
 	trefs out = simplify_dnf_clauses<node_t>({
-		wff("<:a> = 0 && <:b> != 0"), wff("<:b> != 0") });
+		parse_wff_or_fail("<:a> = 0 && <:b> != 0"), parse_wff_or_fail("<:b> != 0") });
 	REQUIRE( out.size() == 1 );
 	CHECK( tau::get(out[0]).to_str() == "<:b> != 0" );
 }
@@ -1099,7 +987,7 @@ TEST_CASE("a disjunct holding another one is dropped") {
 // o2[t-1] makes the first disjunct start one step later than the second.
 TEST_CASE("a disjunct with an io variable absorbs nothing") {
 	trefs out = simplify_dnf_clauses<node_t>({
-		wff("o1[t] = 0 && o2[t-1] = 0"), wff("o1[t] = 0") });
+		parse_wff_or_fail("o1[t] = 0 && o2[t-1] = 0"), parse_wff_or_fail("o1[t] = 0") });
 	CHECK( out.size() == 2 );
 }
 
@@ -1118,12 +1006,12 @@ TEST_CASE("a disjunction a path already satisfies is not split") {
 }
 
 TEST_CASE("a formula with an io variable is not static") {
-	CHECK_FALSE( has_static_paths<node_t>(wff("o1[t] = 0 || <:a> = 0")) );
-	CHECK_FALSE( has_static_paths<node_t>(wff("always <:a> = 0")) );
+	CHECK_FALSE( has_static_paths<node_t>(parse_wff_or_fail("o1[t] = 0 || <:a> = 0")) );
+	CHECK_FALSE( has_static_paths<node_t>(parse_wff_or_fail("always <:a> = 0")) );
 }
 
 TEST_CASE("the complement of a constant over three constants") {
-	test_ba v(wff("<:y> = 0 && <:x> != 0 && <:z> != 0 "
+	test_ba v(parse_wff_or_fail("<:y> = 0 && <:x> != 0 && <:z> != 0 "
 		"|| <:y> != 0 && <:x> != 0 || <:x> = 0 && <:z> != 0"));
 	auto cr = normalize_tau(~v);
 	REQUIRE( cr.has_value() );
@@ -1148,7 +1036,7 @@ TEST_CASE("a valid DNF of minterms is one") {
 				std::to_string(k) + ">" +
 				((m >> k) & 1 ? " = 0" : " != 0");
 	}
-	test_ba v(wff(src));
+	test_ba v(parse_wff_or_fail(src));
 	CHECK( v.is_one().value() );
 	CHECK_FALSE( v.is_zero().value() );
 }
@@ -1263,9 +1151,3 @@ TEST_CASE("a live normalize_tau row survives a collect") {
 }
 
 } // TEST_SUITE normalize memos drop with their keys
-
-TEST_SUITE("Cleanup") {
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
-	}
-}

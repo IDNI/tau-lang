@@ -110,7 +110,7 @@ install(TARGETS ${TAU_PYTHON_BINDING_MODULE}
 
 # The wheel producer needs the built module, so it runs at build time. The
 # command comes from tau-deps, so the compiler and flags are this configure's.
-if(TAU_DEPS_FROM_STORE AND DEFINED CVC5_STORE_PREFIX)
+if(DEFINED CVC5_STORE_PREFIX)
 	# Each platform repairs the wheel with its own bundler: auditwheel on Linux,
 	# delocate on macOS, delvewheel on Windows. auditwheel may live in a
 	# different interpreter than the one that builds the wheel (that one must
@@ -120,7 +120,7 @@ if(TAU_DEPS_FROM_STORE AND DEFINED CVC5_STORE_PREFIX)
 	# unset, not set to "": find_program skips its search when a normal
 	# variable of the same name holds any value that is not *-NOTFOUND.
 	unset(TAU_WHEEL_REPAIR_PROGRAM)
-	if(TAU_DEPS_TARGET STREQUAL "windows-x86_64-msvc")
+	if(TAU_DEPS_TARGET MATCHES "^windows-")
 		set(TAU_WHEEL_PLATFORM "windows")
 		find_program(TAU_WHEEL_REPAIR_PROGRAM delvewheel)
 		if(NOT TAU_WHEEL_REPAIR_PROGRAM)
@@ -169,6 +169,20 @@ if(TAU_DEPS_FROM_STORE AND DEFINED CVC5_STORE_PREFIX)
 	get_filename_component(_tau_cvc5_id "${_tau_cvc5_entry}" NAME)
 	get_filename_component(_tau_boost_entry "${BOOST_STORE_PREFIX}" DIRECTORY)
 	get_filename_component(_tau_boost_id "${_tau_boost_entry}" NAME)
+	# The licenses the wheel carries beside the cvc5 package ones: tau's own,
+	# nanobind's and robin_map's (nanobind_add_module links libnanobind
+	# statically), and those of the store libraries the module links statically.
+	set(_tau_wheel_licenses "${CMAKE_SOURCE_DIR}/LICENSE.md"
+		"${CMAKE_SOURCE_DIR}/bindings/python/licenses"
+		"${TAU_GMP_SOURCE_NOTICE_DIR}")
+	foreach(_tau_lic_prefix TAU_PARSER_SDK_PREFIX BOOST_STORE_PREFIX
+			TAU_UNORDERED_DENSE_PREFIX TAU_CURL_PREFIX)
+		if(${_tau_lic_prefix})
+			list(APPEND _tau_wheel_licenses "${${_tau_lic_prefix}}/share/licenses")
+		endif()
+	endforeach()
+	# A ;-separated value would split into several COMMAND arguments.
+	string(JOIN "|" _tau_wheel_licenses ${_tau_wheel_licenses})
 	add_custom_target(tau_wheel
 		COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}"
 			--component Python
@@ -177,6 +191,7 @@ if(TAU_DEPS_FROM_STORE AND DEFINED CVC5_STORE_PREFIX)
 			"TAU_WHEEL_PLATFORM=${TAU_WHEEL_PLATFORM}"
 			"TAU_WHEEL_REPAIR_PYTHON=${TAU_WHEEL_REPAIR_PYTHON}"
 			"TAU_WHEEL_REPAIR_PROGRAM=${TAU_WHEEL_REPAIR_PROGRAM}"
+			"TAU_WHEEL_LICENSES=${_tau_wheel_licenses}"
 			bash "${CMAKE_CURRENT_SOURCE_DIR}/pack-and-publish-wheel.sh"
 				"${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/tau_wheel"
 				"${CVC5_STORE_PREFIX}"
@@ -217,7 +232,8 @@ if(BUILD_TESTING)
 		add_test(NAME "binding-python-${test_stem}"
 			COMMAND ${TAU_PYTHON_EMULATOR} ${Python_EXECUTABLE} "${test_script}")
 		set_tests_properties("binding-python-${test_stem}" PROPERTIES
-			ENVIRONMENT "${_tau_python_test_env}")
+			ENVIRONMENT "${_tau_python_test_env}"
+			SKIP_RETURN_CODE 77)
 	endforeach()
 
 	# Repeatable wheel check: verifies a built wheel's tag, module, bundled cvc5

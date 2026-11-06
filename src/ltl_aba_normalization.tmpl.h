@@ -3,6 +3,9 @@
 // ltl_aba_normalization.tmpl.h - Guard-to-ABA, feasibility, oracle, consistency, S/T compile
 // Split from ltl_aba.tmpl.h for readability.
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "ltl_aba"
+
 namespace idni::tau_lang {
 
 // The value of a run of decimal digits; nullopt when `s` is not one or the
@@ -31,112 +34,54 @@ inline size_t next_prop_index(
 
 // ── guard → ABA formula ───────────────────────────────────────────────────────
 
-// Parse a single HOA guard label into a tau-lang formula.
-// Grammar: guard ::= 't' | 'f' | N | '!N' | '(guard)' | guard '&' guard | guard '|' guard
-template <NodeType node>
-static tref parse_guard_expr(
-    const std::string& s,
-    size_t& pos,
-    const std::vector<std::string>& aps,
-    const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	using tau = tree<node>;
-
-	auto skip_ws = [&]{ while (pos < s.size() && s[pos]==' ') ++pos; };
-	skip_ws();
-	if (pos >= s.size()) return tau::_T();
-
-	// Recursive-descent parser with correct HOA precedence: ! > & > |
-	// parse_atom handles literals, negations, and parenthesised sub-expressions.
-	// parse_conj handles & (right-recursive).
-	// parse_guard_expr handles | (right-recursive, lowest precedence).
-
-	std::function<tref()> parse_atom, parse_conj;
-
-	parse_atom = [&]() -> tref {
-		skip_ws();
-		if (pos >= s.size()) return tau::_T();
-		if (s[pos] == 't') { ++pos; return tau::_T(); }
-		if (s[pos] == 'f') { ++pos; return tau::_F(); }
-		if (s[pos] == '(') {
-			++pos;
-			tref inner = parse_guard_expr<node>(s, pos, aps, atoms);
-			skip_ws();
-			if (pos < s.size() && s[pos] == ')') ++pos;
-			return inner;
-		}
-		bool neg = false;
-		if (s[pos] == '!') { neg = true; ++pos; skip_ws(); }
-		// Negate a group or a constant structurally; the bookkeeping-AP
-		// drop-out below stays polarity-insensitive.
-		if (neg && pos < s.size()
-		    && (s[pos] == '(' || s[pos] == 't' || s[pos] == 'f')) {
-			tref inner = parse_atom();
-			const auto& it = tau::get(inner);
-			if (it.equals_T()) return tau::_F();
-			if (it.equals_F()) return tau::_T();
-			return tau::build_wff_neg(inner);
-		}
-		size_t start = pos;
-		while (pos < s.size() && std::isdigit(s[pos])) ++pos;
-		if (start == pos) return neg ? tau::_F() : tau::_T(); // no digits
-		// LA-N6: a digit run longer than any AP index fits in an int
-		// is no user atom; treat it as a bookkeeping AP (T) instead of
-		// letting std::stoi throw out of the oracle.
-		int idx = pos - start > 9 ? -1
-			: std::stoi(s.substr(start, pos - start));
-		// User-data atoms map AP-name → atom tref via `atoms`.  APs that
-		// appear in the strategy but are NOT in `atoms` are bookkeeping
-		// propositions added by the synthesis encoding (Algorithm A's
-		// R-bits, Algorithm B's P-bits, etc.).  They have no
-		// user-visible meaning in the derived safety formula — the
-		// strategy will assign them consistently at runtime — so they
-		// drop out as TRUE (regardless of polarity).  Without this
-		// drop, `[d_0 & r_0 & !r_1]` would parse to
-		// `(d_0_atom) ∧ ⊤ ∧ ¬⊤ = FALSE`, which is exactly the bug
-		// QE-03 / QE-09 / QE-15 etc. tripped over.
-		if (idx >= 0 && std::cmp_less(idx, aps.size())) {
-			// idx was range-checked just above.
-			const std::string& ap_name = aps[static_cast<size_t>(idx)];
-			for (auto& [f, name] : atoms)
-				if (name == ap_name)
-					return neg ? tau::build_wff_neg(f) : f;
-		}
-		return tau::_T();
-	};
-
-	parse_conj = [&]() -> tref {
-		tref lhs = parse_atom();
-		skip_ws();
-		while (pos < s.size() && s[pos] == '&') {
-			++pos;
-			tref rhs = parse_atom();
-			lhs = tau::build_wff_and(lhs, rhs);
-			skip_ws();
-		}
-		return lhs;
-	};
-
-	tref result = parse_conj();
-	skip_ws();
-	while (pos < s.size() && s[pos] == '|') {
-		++pos;
-		tref rhs = parse_conj();
-		result = tau::build_wff_or(result, rhs);
-		skip_ws();
-	}
-	return result;
-}
-
 /** @internal @copydoc guard_to_aba @endinternal */
 template <NodeType node>
-tref guard_to_aba(
+result<tref> guard_to_aba(
     const std::string& guard_label,
     const std::vector<std::string>& aps,
     const std::vector<std::pair<tref, std::string>>& atoms)
 {
-	size_t pos = 0;
-	return parse_guard_expr<node>(guard_label, pos, aps, atoms);
+	using tau = tree<node>;
+	using hoa_label::kind;
+	result<tref> r;
+	auto e = hoa_label::read(guard_label);
+	if (!e) return r.with_error(code::parse_error,
+		"a strategy edge label is not a HOA label",
+		{{label::value, truncate_for_message(guard_label)}});
+	// A proposition that is no data atom is a bookkeeping proposition of
+	// the synthesis encoding (Algorithm A's R-bits, Algorithm B's P-bits,
+	// ...). The strategy assigns it consistently at runtime, so its literal
+	// drops out as T in either polarity: `[d_0 & r_0 & !r_1]` must not read
+	// as `d_0 & T & !T = F` (QE-03, QE-09, QE-15).
+	const std::vector<tref> atom = ap_atoms(aps, atoms);
+	auto atom_of = [&](size_t ap) -> tref {
+		return ap < atom.size() ? atom[ap] : nullptr;
+	};
+	return r.with_value(hoa_label::fold<tref>(*e,
+		[&](const hoa_label::node& n, std::vector<tref>& v) -> tref
+	{
+		switch (n.k) {
+		case kind::tt: return tau::_T();
+		case kind::ff: return tau::_F();
+		case kind::ap: {
+			tref a = atom_of(n.ap);
+			return a ? a : tau::_T();
+		}
+		case kind::neg: {
+			if (const auto& c = e->nodes[n.lhs]; c.k == kind::ap) {
+				tref a = atom_of(c.ap);
+				return a ? tau::build_wff_neg(a) : tau::_T();
+			}
+			const auto& it = tau::get(v[n.lhs]);
+			if (it.equals_T()) return tau::_F();
+			if (it.equals_F()) return tau::_T();
+			return tau::build_wff_neg(v[n.lhs]);
+		}
+		case kind::conj: return tau::build_wff_and(v[n.lhs], v[n.rhs]);
+		case kind::disj: return tau::build_wff_or(v[n.lhs], v[n.rhs]);
+		}
+		return tau::_T();
+	}));
 }
 
 // ── ABA feasibility checks ───────────────────────────────────────────────────
@@ -151,7 +96,7 @@ tref guard_to_aba(
 // infeasibility reads undecided as feasible (the `_feasible` functions); a
 // caller that accepts an edge on feasibility reads it as infeasible
 // (`aba_existential_proven_feasible`). Either way an UNREALIZABLE verdict
-// may rest on it, so reading undecided sets ltl_verdict_incomplete.
+// may rest on it, so reading undecided sets ltl_verdict_undecided.
 
 // ── Mechanism 1(a) shadow crosscheck (ocLTL runtime-alignment design) ───────
 //
@@ -196,10 +141,8 @@ static report ocltl_swap_crosscheck(tref fm, bool solver_result) {
 	const std::optional<ocltl_swap_match>& match = matched.value();
 	ocltl_swap_stats().eligible.fetch_add(1, std::memory_order_relaxed);
 	size_t k_sigma = match->dims.d_m + match->dims.d_x;
-	std::vector<bool> sigma(size_t{1} << k_sigma, false);
-	std::vector<bool> rho(size_t{1} << match->dims.d_y, false);
-	bool closed_form = ocltl_phi_delta_direct(
-		match->dims, match->atoms, sigma, rho, match->D);
+	bool closed_form = ocltl_phi_delta_exists(
+		match->dims, match->atoms, match->D);
 	if (closed_form == solver_result) {
 		ocltl_swap_stats().agree.fetch_add(1, std::memory_order_relaxed);
 	} else {
@@ -359,6 +302,44 @@ static bool qlt_order_conj_unsat(tref fm) {
 	return false;
 }
 
+#ifdef TAU_CACHE
+// The decided answers of one feasibility check, named by `Tag`. The verdict
+// depends on the QE free-variable cap and on how the algebras decide the
+// atoms, so a change of the verdict budgets or of the pack's options
+// clears it.
+template <NodeType node, typename Tag>
+static subtree_unordered_map<node, bool>& feasibility_cache() {
+	using cache_t = subtree_unordered_map<node, bool>;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static uint64_t budget = ltl_verdict_budget_fingerprint(
+		ba_options_fingerprint());
+	if (const uint64_t fp = ltl_verdict_budget_fingerprint(
+			ba_options_fingerprint()); fp != budget)
+	{
+		cache.clear();
+		budget = fp;
+	}
+	return cache;
+}
+#endif // TAU_CACHE
+
+// is_non_temp_nso_satisfiable of `f`, its report appended to `r`; nullopt
+// when it gives no answer, whose errors are then warnings: a later, larger
+// budget may decide it.
+template <NodeType node, typename R>
+static std::optional<bool> decided_satisfiability(tref f, R& r) {
+	auto sat = is_non_temp_nso_satisfiable<node>(f);
+	if (sat.has_value()) {
+		bool v = sat.value();
+		r.append(std::move(sat).report());
+		return v;
+	}
+	report cand = std::move(sat).report();
+	cand.demote_errors_to_warnings();
+	r.append(std::move(cand));
+	return std::nullopt;
+}
+
 // Tri-state existential satisfiability of fm, all of its variables existential:
 // true / false when decided, nullopt when the solver could not decide. A
 // decided answer is cached (under TAU_CACHE) until the verdict budgets or the
@@ -370,16 +351,8 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	if (tau::get(fm).equals_T()) return r.with_value(true);
 	if (tau::get(fm).equals_F()) return r.with_value(false);
 #ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	// The verdict depends on the QE free-variable cap (below) and on how
-	// the algebras decide the atoms; a change of either between two queries
-	// must not return the old answer.
-	static uint64_t cache_budget = ltl_verdict_budget_fingerprint(
-		ba_options_fingerprint());
-	if (const uint64_t fp = ltl_verdict_budget_fingerprint(
-			ba_options_fingerprint());
-		fp != cache_budget) { cache.clear(); cache_budget = fp; }
+	struct existential;
+	auto& cache = feasibility_cache<node, existential>();
 	if (auto it = cache.find(fm); it != cache.end())
 		return r.with_value(it->second);
 #endif // TAU_CACHE
@@ -411,7 +384,7 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 		// Above that we fall through to the general solver.
 		//
 		// The cap is a runtime parameter, not a compile-time constant:
-		// `--ltl-qe-max-vars` / `set ltlqemaxvars` /
+		// `--ltl-qe-max-vars` / `set ltl-qe-max-vars` /
 		// `api::set_ltl_qe_max_vars` / TAU_LTL_QE_MAX_VARS (default 2;
 		// see ltl_qe_max_vars() in ltl_aba_limits.h).
 
@@ -470,18 +443,7 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 				}
 				return true;
 			}
-		auto sat = is_non_temp_nso_satisfiable<node>(fm);
-		if (sat.has_value()) {
-			bool v = sat.value();
-			r.append(std::move(sat).report());
-			return v;
-		}
-		// an undecided check decides nothing: a later, larger budget may
-		// decide it
-		report cand = std::move(sat).report();
-		cand.demote_errors_to_warnings();
-		r.append(std::move(cand));
-		return std::nullopt;
+		return decided_satisfiability<node>(fm, r);
 	};
 	ocltl_swap_stats().total_calls.fetch_add(1, std::memory_order_relaxed);
 	std::optional<bool> result = compute();
@@ -495,26 +457,38 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	return r.with_value(result);
 }
 
-// aba_existential_feasibility, reading undecided as feasible and setting
-// ltl_verdict_incomplete.
+// The decided answer of a feasibility check, or `undecided` with
+// ltl_verdict_undecided set when the check gave no answer or failed. A
+// failed check is a rejected candidate: the verdict it leaves incomplete
+// is reported as UNKNOWN.
 template <NodeType node>
-static result<bool> aba_existential_feasible(tref fm) {
+static result<bool> feasibility_or(tref fm,
+	result<std::optional<bool>>&& checked, bool undecided)
+{
 	result<bool> r;
-	TAU_TRY(auto v, aba_existential_feasibility<node>(fm));
-	if (v) return r.with_value(*v);
-	ltl_verdict_incomplete = true;
-	return r.with_value(true);
+	if (checked.has_value()) {
+		auto v = r.merge_take(std::move(checked));
+		if (*v) return r.with_value(**v);
+	} else {
+		append_rejected_candidate(r, "the feasibility check failed",
+			TAU_TO_STR(fm), std::move(checked).report());
+	}
+	ltl_verdict_undecided = true;
+	return r.with_value(undecided);
 }
 
-// aba_existential_feasibility, reading undecided as infeasible and setting
-// ltl_verdict_incomplete.
+// aba_existential_feasibility, reading undecided as feasible.
+template <NodeType node>
+static result<bool> aba_existential_feasible(tref fm) {
+	return feasibility_or<node>(fm,
+		aba_existential_feasibility<node>(fm), true);
+}
+
+// aba_existential_feasibility, reading undecided as infeasible.
 template <NodeType node>
 static result<bool> aba_existential_proven_feasible(tref fm) {
-	result<bool> r;
-	TAU_TRY(auto v, aba_existential_feasibility<node>(fm));
-	if (v) return r.with_value(*v);
-	ltl_verdict_incomplete = true;
-	return r.with_value(false);
+	return feasibility_or<node>(fm,
+		aba_existential_feasibility<node>(fm), false);
 }
 
 // An io_var of an input stream: marked as one, or, where no direction was
@@ -537,13 +511,22 @@ static result<std::optional<bool>> aba_synthesis_feasibility(tref fm) {
 	if (tau::get(fm).equals_F()) return r.with_value(false);
 	const bool observed = ltl_observed_abstraction;
 #ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& strict_cache = tau::template create_cache<cache_t>();
-	static cache_t& observed_cache = tau::template create_cache<cache_t>();
-	cache_t& cache = observed ? observed_cache : strict_cache;
+	struct strict;
+	struct observed_inputs;
+	auto& cache = observed ? feasibility_cache<node, observed_inputs>()
+		: feasibility_cache<node, strict>();
 	if (auto it = cache.find(fm); it != cache.end())
 		return r.with_value(it->second);
 #endif // TAU_CACHE
+	// As in aba_existential_feasibility, the joint order check is the only
+	// one that catches a transitivity chain; no input saves a conjunction
+	// that no values satisfy.
+	if (qlt_order_conj_unsat<node>(fm)) {
+#ifdef TAU_CACHE
+		cache.emplace(fm, false);
+#endif // TAU_CACHE
+		return r.with_value(false);
+	}
 	auto is_input = [](tref v) {
 		return tau::get(v).child_is(tau::io_var) && is_input_stream<node>(v);
 	};
@@ -568,23 +551,9 @@ static result<std::optional<bool>> aba_synthesis_feasibility(tref fm) {
 	// through its own quantifier support instead of DNF/Shannon case-split.
 	// A nullopt (cvc5 unknown or translation failure) is not a "no": fall
 	// through to the general solver rather than reading it as infeasible.
-	auto sat_nt = [&](tref f) -> std::optional<bool> {
-		auto sr = is_non_temp_nso_satisfiable<node>(f);
-		if (sr.has_value()) {
-			bool v = sr.value();
-			r.append(std::move(sr).report());
-			return v;
-		}
-		// an undecided check decides nothing: a later, larger budget may
-		// decide it
-		report cand = std::move(sr).report();
-		cand.demote_errors_to_warnings();
-		r.append(std::move(cand));
-		return std::nullopt;
-	};
 	std::optional<bool> result;
 	if (pack_can_solve<node>(q_fm)) result = pack_sat_status<node>(q_fm);
-	if (!result) result = sat_nt(q_fm);
+	if (!result) result = decided_satisfiability<node>(q_fm, r);
 	if (!result) return r.with_value(std::nullopt);
 #ifdef TAU_CACHE
 	cache.emplace(fm, *result);
@@ -592,15 +561,11 @@ static result<std::optional<bool>> aba_synthesis_feasibility(tref fm) {
 	return r.with_value(result);
 }
 
-// aba_synthesis_feasibility, reading undecided as feasible and setting
-// ltl_verdict_incomplete.
+// aba_synthesis_feasibility, reading undecided as feasible.
 template <NodeType node>
 static result<bool> aba_synthesis_feasible(tref fm) {
-	result<bool> r;
-	TAU_TRY(auto v, aba_synthesis_feasibility<node>(fm));
-	if (v) return r.with_value(*v);
-	ltl_verdict_incomplete = true;
-	return r.with_value(true);
+	return feasibility_or<node>(fm,
+		aba_synthesis_feasibility<node>(fm), true);
 }
 
 // Unified feasibility dispatch.
@@ -638,41 +603,9 @@ static result<bool> aba_feasible_dispatch(tref fm, bool pure_input,
 // CONDITIONALLY (for specific input values), so the oracle's job is only to
 // verify ABA consistency at that edge, not to prove global synthesis-feasibility.
 
-// Split a parsed guard formula into its top-level disjuncts / conjuncts.
-// The guard parser builds plain wff_or / wff_and spines, so a flat walk is
-// enough; the helpers exist only so the oracle does not have to re-implement
-// the traversal twice.
-// wff_or / wff_and are N-ARY: `a | b | c` is one node with three children.
-template <NodeType node>
-static void collect_guard_or(tref fm, trefs& out) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.has_child() && t[0].value.nt == tau::wff_or) {
-		const auto& op = t[0];
-		for (size_t i = 0; i < op.children_size(); ++i)
-			collect_guard_or<node>(op.child(i), out);
-		return;
-	}
-	out.push_back(fm);
-}
-
-template <NodeType node>
-static void collect_guard_and(tref fm, trefs& out) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.has_child() && t[0].value.nt == tau::wff_and) {
-		const auto& op = t[0];
-		for (size_t i = 0; i < op.children_size(); ++i)
-			collect_guard_and<node>(op.child(i), out);
-		return;
-	}
-	out.push_back(fm);
-}
-
-// Per-product literal record.  `atom` is the underlying comparison,
-// recovered from the parsed literal so that the BA type and the
-// pure-input classification are read off the atom rather than off its
-// negation.
+// Per-product literal record.  `atom` is the underlying comparison, so
+// that the BA type and the pure-input classification are read off the atom
+// rather than off its negation.
 template <NodeType node>
 struct guard_lit { tref lit; tref atom; bool pure_input; };
 
@@ -752,15 +685,15 @@ static result<bool> guard_conj_feasible(const std::vector<guard_lit<node>>& lits
 	return r.with_value(true);
 }
 
-// Spot prints strategy edge labels as sums of products (e.g.
-// `[0&1 | !0&!1]`), so the label is read with the full guard grammar
-// (`parse_guard_expr` / `guard_to_aba`, '|' and parentheses included), and
-// the result is split into its top-level disjuncts (products); callers
-// decide how the products combine.
+// The products are the cubes of the label's DNF (`hoa_label::to_dnf`), so a
+// label of any shape (`!(0|1)`, `(0|1)&2`) splits into true literals, and
+// each literal reads its atom through `ap_atoms`, like `guard_to_aba`;
+// callers decide how the products combine.
 //
-// Parses `guard_label` into its live products and marks each one's
-// full-literal feasibility. `dead_guard`, when given, reports a guard that
-// parsed to FALSE outright -- a vacuously feasible edge, not a product.
+// Splits `guard_label` into its live products and marks each one's
+// full-literal feasibility. `dead_guard`, when given, reports a guard with
+// no satisfiable cube -- a vacuously feasible edge, not a product. A label
+// that does not read, or expands past `ltl_guard_max_cubes`, is an error.
 template <NodeType node>
 static result<std::vector<guard_product<node>>> build_guard_live_products(
     const std::string& guard_label,
@@ -771,38 +704,30 @@ static result<std::vector<guard_product<node>>> build_guard_live_products(
 {
 	using tau = tree<node>;
 	result<std::vector<guard_product<node>>> r;
-	tref guard_fm = guard_to_aba<node>(guard_label, aps, atoms);
-
-	if (tau::get(guard_fm).equals_F()) {
-		if (dead_guard) *dead_guard = true;
-		return r.with_value(std::vector<guard_product<node>>{});
-	}
-	if (dead_guard) *dead_guard = false;
-
-	trefs disjuncts;
-	collect_guard_or<node>(guard_fm, disjuncts);
+	auto lab = hoa_label::read(guard_label);
+	if (!lab) return r.with_error(code::parse_error,
+		"a strategy edge label is not a HOA label",
+		{{label::value, truncate_for_message(guard_label)}});
+	auto cubes = hoa_label::to_dnf(*lab);
+	if (!cubes) return r.with_error(code::parse_error,
+		"a strategy edge label does not expand within "
+		"ltl-guard-max-cubes cubes",
+		{{label::value, truncate_for_message(guard_label)},
+		 {label::limit, ltl_guard_max_cubes()}});
+	if (dead_guard) *dead_guard = cubes->empty();
+	const std::vector<tref> atom_of = ap_atoms(aps, atoms);
 
 	std::vector<guard_product<node>> live;
-	for (tref d : disjuncts) {
-		if (tau::get(d).equals_F()) continue;   // dead product
-
-		trefs raw_lits;
-		collect_guard_and<node>(d, raw_lits);
-
+	for (const auto& cube : *cubes) {
 		guard_product<node> p;
-		bool product_is_false = false;
-		for (tref l : raw_lits) {
-			const auto& lt = tau::get(l);
-			if (lt.equals_T()) continue;        // bookkeeping AP
-			if (lt.equals_F()) { product_is_false = true; break; }
-			tref atom = l;
-			if (lt.has_child() && lt[0].value.nt == tau::wff_neg)
-				atom = lt[0].first();
+		for (const auto& l : cube) {
+			tref atom = l.ap < atom_of.size() ? atom_of[l.ap] : nullptr;
+			if (!atom) continue;                // bookkeeping AP
+			tref lit = l.pos ? atom : tau::build_wff_neg(atom);
 			const bool pure_input = is_pure_input_atom<node>(atom);
-			p.lits.push_back({l, atom, pure_input});
-			if (pure_input) p.input_lits.push_back(l);
+			p.lits.push_back({lit, atom, pure_input});
+			if (pure_input) p.input_lits.push_back(lit);
 		}
-		if (product_is_false) continue;         // dead product
 
 		// Input-dead product: the environment can never trigger it.
 		if (!p.input_lits.empty()) {
@@ -1016,7 +941,7 @@ static result<bool> guard_is_aba_feasible(
 					"expansion exceeded "
 					<< cover_cap
 					<< " products (--max-cover-products / "
-					"`set maxcoverproducts`, 0 = "
+					"`set max-cover-products`, 0 = "
 					"unlimited); keeping the syntactic "
 					"verdict for this input class -- the "
 					"edge may be refused although it is "
@@ -1066,21 +991,8 @@ static result<bool> guard_is_aba_feasible(
 // in algorithm_d_game.h.
 template <NodeType node>
 static bool atom_has_lookback(tref atom) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(atom); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	auto found = tau::get(atom).find_top([](tref n) {
-		const auto& nd = tree<node>::get(n);
-		return nd.is(tau::shift);
-	});
-	bool result = found != nullptr;
-#ifdef TAU_CACHE
-	cache.emplace(atom, result);
-#endif // TAU_CACHE
-	return result;
+	return cached_find_top<node>(atom, [](tref n) {
+		return tree<node>::get(n).is(node::type::shift); });
 }
 
 // The window oracle needs one edge per step the deepest lookback among
@@ -1239,7 +1151,7 @@ static result<void> extend_consistency_positive_k_ary_walk(
 					"walk capped after "
 					<< checks_spent << " subset checks "
 					"(--max-consistency-subsets / `set "
-					"maxsubsets`, 0 = unlimited); "
+					"max-consistency-subsets`, 0 = unlimited); "
 					"remaining subsets skipped -- a "
 					"REALIZABLE verdict stays sound (the "
 					"oracle checks every strategy edge), "
@@ -1332,7 +1244,7 @@ static result<void> extend_consistency_positive_k_ary_mus(
 			"walk capped after "
 			<< checks_spent << " subset checks "
 			"(--max-consistency-subsets / `set "
-			"maxsubsets`, 0 = unlimited); "
+			"max-consistency-subsets`, 0 = unlimited); "
 			"remaining subsets skipped -- a "
 			"REALIZABLE verdict stays sound (the "
 			"oracle checks every strategy edge), "
@@ -1628,9 +1540,96 @@ static result<void> add_shift_chain_constraints(
 			}
 		}
 	}
-	LOG_DEBUG << "[ltl_aba] shift-chain constraints: " << emitted
-	          << " emitted, " << solver_calls << " solver call(s)";
+	LOG_DEBUG << "Shift-chain constraints tying shifted atoms together: "
+		<< emitted << " emitted, " << solver_calls << " solver calls";
 	return r;
+}
+
+// Rewrites `fm` so that the atoms of one type over the same streams that
+// equal or complement one another read as one atom or its negation: each
+// such class keeps one atom, an equality where it has one, which reads
+// better where the atoms are shown. Over bv[1], `x = 0`, `x != 1` and
+// `x = 1` form one class. One proposition then stands for the class: a
+// proposition of each, tied only by the consistency constraints, multiplies
+// the propositions of the skeleton, which ltlsynt pays for exponentially,
+// and leaves combinations no data meets to the refinement. Each atom maps
+// straight to the kept one, never through another member. The negation is
+// built and placed with hooks off: they would fold it back into an atom.
+template <NodeType node>
+static result<tref> merge_complementary_atoms(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	const auto atoms = extract_data_atoms<node>(fm);
+	auto streams = [](tref atom) {
+		return tau::get(atom).select_top(is_child<node, tau::io_var>);
+	};
+	auto same_streams = [](const trefs& a, const trefs& b) {
+		if (a.size() != b.size()) return false;
+		for (tref x : a) {
+			bool found = false;
+			for (tref y : b)
+				if (tau::subtree_equals(x, y)) { found = true; break; }
+			if (!found) return false;
+		}
+		return true;
+	};
+	// no data meets both, then no data meets neither
+	auto partition = [](tref x, tref y, bool skip_first)
+		-> result<bool>
+	{
+		result<bool> r;
+		if (!skip_first) {
+			TAU_TRY(bool first, aba_existential_feasible<node>(
+				tau::build_wff_and(x, y)));
+			if (first) return r.with_value(false);
+		}
+		TAU_TRY(bool second, aba_existential_feasible<node>(
+			tau::build_wff_and(tau::build_wff_neg(x),
+				tau::build_wff_neg(y))));
+		return r.with_value(!second);
+	};
+	// the members of a class, each with whether it agrees with the first
+	struct atom_class {
+		size_t type;
+		trefs streams;
+		std::vector<std::pair<tref, bool>> members;
+	};
+	std::vector<atom_class> classes;
+	for (const auto& [a, _] : atoms) {
+		const size_t type = find_ba_type<node>(a);
+		const trefs sa = streams(a);
+		bool placed = false;
+		for (auto& c : classes) {
+			if (c.type != type || !same_streams(sa, c.streams)) continue;
+			tref f = c.members.front().first;
+			TAU_TRY(bool complement, partition(a, f,
+				ground_eq_pair_syntactically_infeasible<node>(a, f)));
+			bool equal = false;
+			if (!complement) {
+				TAU_TRY(equal, partition(a, tau::build_wff_neg(f), false));
+			}
+			if (!complement && !equal) continue;
+			c.members.emplace_back(a, equal);
+			placed = true;
+			break;
+		}
+		if (!placed) classes.push_back({ type, sa, { { a, true } } });
+	}
+	subtree_map<node, tref> read_as;
+	use_hooks_guard<node> hooks_off(false);
+	for (const auto& c : classes) {
+		if (c.members.size() < 2) continue;
+		auto kept = c.members.front();
+		for (const auto& m : c.members)
+			if (!tau::get(m.first)[0].is(tau::bf_neq)) { kept = m; break; }
+		for (const auto& [m, agrees] : c.members) {
+			if (m == kept.first) continue;
+			read_as[m] = agrees == kept.second ? kept.first
+				: tau::build_wff_neg(kept.first);
+		}
+	}
+	if (read_as.empty()) return r.with_value(fm);
+	return r.with_value(rewriter::replace<node>(fm, read_as));
 }
 
 // Appends the ABA consistency constraints described above for `atoms` to
@@ -1746,7 +1745,7 @@ static result<void> add_consistency_constraints(
 	// Uses existential feasibility (∃m,x,y. combo) — same standard as the
 	// oracle — so we emit exactly the constraints the oracle would later reject.
 	// Gated on the synthesis algorithm choice being B (`--ltl-alg B` /
-	// `set ltlalg B` / TAU_LTL_ALG=B) or on `polarity_complete`.
+	// `set ltl-alg B` / TAU_LTL_ALG=B) or on `polarity_complete`.
 	//
 	// Pure-input pairs are ALWAYS checked, with the infeasible combinations
 	// added as environment assumptions: over a finite algebra such as
@@ -1867,7 +1866,7 @@ static result<void> add_consistency_constraints(
 			{
 				LOG_WARNING << "[ltl_aba] " << n << " input atoms of one "
 					"type exceed the consistency subset cap (--max-"
-					"consistency-subsets / `set maxsubsets`); their joint "
+					"consistency-subsets / `set max-consistency-subsets`); their joint "
 					"valuations are not assumed, and an UNREALIZABLE "
 					"verdict is reported as undecided\n";
 				ltl_verdict_incomplete = true;
@@ -1933,8 +1932,8 @@ static result<void> add_consistency_constraints(
 					grp, skeleton, out_constraints))) return r;
 		}
 	}
-	LOG_DEBUG << "[ltl_aba] pairwise consistency: " << fast_path_pairs
-	          << " pair(s) decided by the ground-equality fast path (no solver call)";
+	LOG_DEBUG << "Pairwise consistency constraints added, " << fast_path_pairs
+		<< " pairs decided by ground equality without a solver call";
 	return r;
 }
 
@@ -2016,13 +2015,15 @@ static result<std::string> apply_step_counter_encoding(
 	}
 
 	// Snapshot of the original positional atoms, taken before any mutation.
-	// An atom shared by more than one hoisted conjunct is the same
-	// underlying fact and resolves to one shared prop across all of them.
+	// An atom relativizes against the k_max of the conjunct that reads it,
+	// so a prop is shared only by conjuncts of the same k_max: elsewhere the
+	// same relative text stands for another step's data.
 	std::vector<tref> orig_pos_atoms;
 	for (auto& [a, name] : atoms)
 		if (atom_is_positional<node>(a)) orig_pos_atoms.push_back(a);
+	std::map<std::pair<size_t, int_t>, std::string> resolved_prop;
+	// The props of the conjunct being guarded, read by build_guard_skel.
 	std::vector<std::string> orig_prop(orig_pos_atoms.size());
-	std::vector<bool> orig_done(orig_pos_atoms.size(), false);
 
 	// Fresh prop names come from a monotonic counter, not atoms.size(): a
 	// later conjunct's addition could land at a size vacated by an earlier
@@ -2076,7 +2077,10 @@ static result<std::string> apply_step_counter_encoding(
 	};
 
 	// Renders C's Boolean shape into skeleton text, matching each atom leaf
-	// against `orig_pos_atoms` at its ORIGINAL, pre-rewrite level.
+	// against `orig_pos_atoms` at its ORIGINAL, pre-rewrite level. A time
+	// constraint reads `ctn_step`; any other leaf sets `bad_leaf`.
+	int_t ctn_step = 0;
+	tref bad_leaf = nullptr;
 	std::function<std::string(tref)> build_guard_skel = [&](tref n) -> std::string {
 		for (size_t oi = 0; oi < orig_pos_atoms.size(); ++oi)
 			if (tau::subtree_equals(orig_pos_atoms[oi], n)) return orig_prop[oi];
@@ -2115,12 +2119,39 @@ static result<std::string> apply_step_counter_encoding(
 			     + " -> " + build_guard_skel(inner.second())
 			     + ") & (!" + build_guard_skel(inner.first())
 			     + " -> " + build_guard_skel(inner.third()) + "))";
+		case tau::constraint:
+			return ctn_holds_at<node>(t.first(), ctn_step) ? "1" : "0";
 		default:
-			// Scope validation (collect_hoist_conjuncts) guarantees every
-			// leaf reachable here is one of C's own positional atoms,
-			// matched above; unreached in practice.
+			// a quantifier or a stream-free residue: no constant stands
+			// for it in either polarity
+			if (!bad_leaf) bad_leaf = n;
 			return "1";
 		}
+	};
+	// C holds at every step (it sits under G, or is a bare clause), and
+	// its positional atoms are fixed, so only its time constraints vary:
+	// each kind is constant past its numeral, so the steps up to the
+	// largest numeral and the one after it cover every step.
+	auto guard_skel = [&](tref C) -> result<std::string> {
+		result<std::string> rr;
+		int_t last = -1;
+		for (tref ctn : tau::get(C).select_top(is<node, tau::constraint>)) {
+			const auto& ct = tau::get(ctn);
+			last = std::max(last, get_payload_int<node>(
+				ct[0][0].is(tau::num) ? ct[0][0] : ct[0][1]));
+		}
+		std::string out;
+		for (ctn_step = 0; ctn_step <= last + 1; ++ctn_step) {
+			std::string s = build_guard_skel(C);
+			if (last < 0) { out = std::move(s); break; }
+			out += (out.empty() ? "" : " & ") + s;
+		}
+		if (bad_leaf) return rr.with_error(code::unsupported_operation,
+			"step-counter encoding: a conjunct with a fixed-position atom "
+			"holds a subformula that is no atom of it; realizability could "
+			"not be decided",
+			{{label::value, truncate_for_message(TAU_TO_STR(bad_leaf))}});
+		return rr.with_value("(" + out + ")");
 	};
 
 	for (size_t c = 0; c < hoist_conjuncts.size(); ++c) {
@@ -2128,14 +2159,15 @@ static result<std::string> apply_step_counter_encoding(
 		int_t km = k_max[c];
 
 		// Resolve each of C's own original positional atoms to a prop:
-		// reuse a shared atom's prop already resolved by an earlier
-		// conjunct, merge into an equal relativized atom, or add fresh.
+		// reuse the prop an earlier conjunct of the same k_max resolved it
+		// to, merge into an equal relativized atom, or add fresh.
 		for (size_t oi = 0; oi < orig_pos_atoms.size(); ++oi) {
 			tref a_orig = orig_pos_atoms[oi];
 			if (!contains<node>(C, a_orig)) continue;
-			if (orig_done[oi]) { // already resolved via a shared conjunct
-				if (auto g = counter_gated_props.find(orig_prop[oi]);
-					g != counter_gated_props.end()) g->second.insert(km);
+			if (auto done = resolved_prop.find({ oi, km });
+				done != resolved_prop.end())
+			{
+				orig_prop[oi] = done->second;
 				continue;
 			}
 
@@ -2170,7 +2202,7 @@ static result<std::string> apply_step_counter_encoding(
 				counter_gated_props[pname] = { km };
 			}
 			orig_prop[oi] = pname;
-			orig_done[oi] = true;
+			resolved_prop[{ oi, km }] = pname;
 			counter_relativized_props.insert(pname);
 		}
 
@@ -2189,7 +2221,8 @@ static result<std::string> apply_step_counter_encoding(
 
 		// Guard the whole conjunct (its Boolean shape, atoms substituted
 		// with their resolved props) at k_max.
-		extra += " & G((" + minterm(km) + ") -> " + build_guard_skel(C) + ")";
+		TAU_TRY(std::string guarded, guard_skel(C));
+		extra += " & G((" + minterm(km) + ") -> " + guarded + ")";
 	}
 
 	return r.with_value(std::move(extra));
@@ -2370,8 +2403,9 @@ struct ltl_aba_solution {
 // that claims nothing about the data. Each edge label is rewritten so that,
 // in every cube whose counter bits rule out all of the prop's steps, the
 // prop's literal goes unless the rest of the cube forces it; the oracles
-// and the executed strategy then read the labels alike. A label with
-// parentheses, or a cube leaving the step open, keeps its literals.
+// and the executed strategy then read the labels alike. A label that is
+// not a sum of products, or a cube leaving the step open, keeps its
+// literals.
 template <NodeType node>
 static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 	result<void> r;
@@ -2388,41 +2422,23 @@ static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 	}
 	if (gated.empty()) return r;
 	const size_t w = sol.counter_bits.size();
-	auto strip = [](std::string x) {
-		size_t a = x.find_first_not_of(" \t"), b = x.find_last_not_of(" \t");
-		return a == std::string::npos ? std::string() : x.substr(a, b - a + 1);
-	};
-	auto split = [](const std::string& x, char sep) {
-		std::vector<std::string> out;
-		size_t start = 0;
-		for (size_t i = 0; i <= x.size(); ++i)
-			if (i == x.size() || x[i] == sep)
-				out.push_back(x.substr(start, i - start)), start = i + 1;
-		return out;
-	};
 	for (auto& edges : sol.aut.edges)
 		for (auto& e : edges) {
-			if (e.guard_label.find('(') != std::string::npos) continue;
+			auto lab = hoa_label::read(e.guard_label);
+			if (!lab) return r.with_error(code::parse_error,
+				"a strategy edge label is not a HOA label",
+				{{label::value, truncate_for_message(e.guard_label)}});
+			auto products = hoa_label::sum_of_products(*lab);
+			if (!products) continue;
 			std::string out;
-			for (auto& cube_txt : split(e.guard_label, '|')) {
+			for (const auto& product : *products) {
 				std::vector<std::pair<size_t, bool>> lits;
 				std::vector<std::string> keep;
-				bool ok = true;
-				for (auto& l : split(cube_txt, '&')) {
-					std::string t = strip(l);
-					bool pos = !(t.size() && t[0] == '!');
-					std::string num = strip(pos ? t : t.substr(1));
-					if (num.empty() || !std::all_of(num.begin(), num.end(),
-						[](unsigned char c) { return std::isdigit(c); }))
-							{ if (num != "t" && num != "f") ok = false;
-							  lits.emplace_back(SIZE_MAX, pos); keep.push_back(t);
-							  continue; }
-					auto idx = parse_decimal_index(num);
-					if (!idx) { ok = false; break; }
-					lits.emplace_back(*idx, pos);
-					keep.push_back(t);
+				for (const auto& l : product) {
+					lits.emplace_back(l.k == hoa_label::kind::ap
+						? l.ap : SIZE_MAX, l.pos);
+					keep.push_back(l.str());
 				}
-				if (!ok) { out.clear(); break; }
 				// counter values the cube allows
 				std::vector<int_t> values;
 				for (size_t v = 0; v < (size_t{1} << w); ++v) {
@@ -2443,8 +2459,11 @@ static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 					if (!free_here[i])
 						rest += (rest.empty() ? "" : "&") + keep[i];
 				}
-				tref rest_fm = rest.empty() ? tree<node>::_T()
-					: guard_to_aba<node>(rest, aps, sol.atoms);
+				tref rest_fm = tree<node>::_T();
+				if (!rest.empty()) {
+					TAU_TRY(rest_fm, guard_to_aba<node>(
+						rest, aps, sol.atoms));
+				}
 				std::string cube;
 				for (size_t i = 0; i < lits.size(); ++i) {
 					if (free_here[i]) {
@@ -2452,7 +2471,7 @@ static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 						for (auto& [fm, name] : sol.atoms)
 							if (name == aps[lits[i].first])
 							{ a = fm; break; }
-						if (!a || !rest_fm) continue;
+						if (!a) continue;
 						tref other = lits[i].second
 							? tree<node>::build_wff_neg(a) : a;
 						// kept only when the rest of the cube forces it
@@ -2487,20 +2506,7 @@ static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 // instant. Positional io_vars (x[N]) are absolute and untouched.
 template <NodeType node>
 static tref reindex_to_window_frame(tref fm, int_t shift_add) {
-	using tau = tree<node>;
-	auto io_vars = tau::get(fm).select_top(is_child<node, tau::io_var>);
-	subtree_map<node, tref> reindex;
-	for (tref v : io_vars) {
-		if (is_io_initial<node>(v)) continue;
-		int_t new_shift = shift_add + get_io_var_shift<node>(v);
-		size_t type_id = find_ba_type<node>(v);
-		const std::string& name = get_var_name<node>(v);
-		reindex[v] = is_input_stream<node>(v)
-			? tau::trim(tau::build_in_var_at_t_minus(name, (size_t)new_shift, type_id))
-			: tau::trim(tau::build_out_var_at_t_minus(name, (size_t)new_shift, type_id));
-	}
-	if (reindex.empty()) return fm;
-	return rewriter::replace<node>(fm, reindex);
+	return shift_io_vars<node>(fm, -shift_add);
 }
 
 // The blocking clauses window_infeasible_paths found, and whether it stopped
@@ -2661,7 +2667,8 @@ static result<window_oracle_result> window_infeasible_paths(
 		if (!r.merge_ok(dfs(s0, 0))) return r;
 
 	if (cap_hit) {
-		LOG_DEBUG << "[ltl_aba] window oracle: path cap reached";
+		LOG_DEBUG << "Window oracle reached its path cap: no blocking "
+			"clause kept";
 		wor.blocking_clauses.clear();
 		wor.path_cap_reached = true;
 	}
@@ -2817,8 +2824,8 @@ struct data_quantifier {
 // The answer of strategy_wins_on_data.
 enum class strategy_data_verdict { wins, loses, undecided };
 
-// `rounds` receives the number of fixpoint rounds run; max_rounds 0 is
-// unlimited.
+// `rounds` receives the number of fixpoint rounds run, at most max_rounds
+// (0 is unlimited).
 template <NodeType node>
 static result<strategy_data_verdict> strategy_wins_on_data(
     const ltl_aba_solution<node>& sol, size_t max_rounds, size_t& rounds)
@@ -2853,9 +2860,8 @@ static result<strategy_data_verdict> strategy_wins_on_data(
 			if (e.dst >= k)
 				return r.with_value(
 					strategy_data_verdict::undecided);
-			tref g = guard_to_aba<node>(e.guard_label, aut.aps, sol.atoms);
-			if (!g) return r.with_value(
-				strategy_data_verdict::undecided);
+			TAU_TRY(tref g, guard_to_aba<node>(
+				e.guard_label, aut.aps, sol.atoms));
 			guards[s].emplace_back(shift_vars(g, 0), e.dst);
 		}
 
@@ -3159,107 +3165,52 @@ static result<tref> build_carrier_eq_aux(const std::string& name, int shift, int
 }
 
 // Recursively rewrite all wff_since / wff_trigger nodes; returns fm with each
-// replaced by its auxiliary atom.
-// Uses `counter` for fresh auxiliary names.
-// `safety_invs` collects G(curr && rhs) for the outermost S, and
-// G(curr ↔ rhs) for inner (nested) S operators.  The biconditional form
-// for inner S lets the auxiliary variable be false at t=0 without forcing
-// the inner ψ to hold — only the outermost S's ψ is required at t=0.
-// For an outermost T the S it rewrites to is always compiled as inner, and
-// the outer obligation is added as G(¬curr) — the negated compiled formula.
-//
-// `spine_pol` records how the current node's truth is asserted by the
-// top-level conjunct spine:
-//
-//    +1  asserted positively (an even number of negations on the spine)
-//    -1  asserted negatively (an odd number of negations)
-//     0  not on the spine at all (below a disjunction, an implication, a
-//        temporal operator, or inside another S/T's operands)
-//
-// An S is "outer" — i.e. gets the always-true treatment G(curr && rhs) —
-// only at `spine_pol == +1`: an S under a negation or a disjunction is not
-// asserted, so `!(φ S ψ)` and `(φ S ψ) || χ` must not demand `φ S ψ` at
-// every step.  Off the spine the S keeps only its biconditional tracking
-// invariant plus a t=0 anchor, and its Boolean context is carried by the
-// compiled formula that `ltl_to_safety_formula_full` conjoins.
+// replaced by its auxiliary atom. Uses `counter` for fresh auxiliary names.
+// `safety_invs` collects the tracking invariant G(curr ↔ rhs) of every S, and
+// `unanchored_aux` its auxiliary, which the interpreter seeds to 0 at the
+// first enforced step (S(-1) = false). The Boolean context of each S,
+// including the obligation of a top-level one, is carried by the compiled
+// formula that `ltl_to_safety_formula_full` wraps in G: a top-level S gives
+// G(curr), so ψ holds at the first enforced step of its clause and ψ ∨ φ
+// afterwards, with no condition on an absolute step its lookback may not
+// reach.
 template <NodeType node>
 static result<tref> compile_since_trigger_rec(
     tref fm,
     int& counter,
     std::vector<tref>& safety_invs,
-    std::vector<tref>& init_conds,
-    std::vector<std::string>& unanchored_aux,
-    int spine_pol = 1)
+    std::vector<std::string>& unanchored_aux)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) return r.with_value(fm);
 
-	const bool is_outer = (spine_pol > 0);
 	size_t nt = t[0].value.get_nt();
+	auto rec = [&](tref n) {
+		return compile_since_trigger_rec<node>(n, counter, safety_invs,
+			unanchored_aux);
+	};
 
 	// wff_trigger: φ T ψ = ¬(¬φ S ¬ψ)
 	//
 	// Trigger semantics (past dual of Release):
 	//   π,i ⊨ φ T ψ  iff  ∀ j ≤ i : ψ@j  ∨  ∃ k ∈ (j,i] : φ@k
 	// j = i is in range and its excuse window (i,i] is empty, so φ T ψ at i
-	// requires ψ at i unconditionally.
+	// requires ψ at i unconditionally. S(-1) = false is exactly T(-1) = true.
 	if (nt == tau::wff_trigger) {
-		tref phi = t[0].first();
-		tref psi = t[0].second();
-
-		// Compile nested S/T inside the operands first (always inner), so
-		// that the ψ used for the t=0 initial condition below is the
-		// compiled one, matching what goes into the rewritten S.
-		TAU_TRY(phi, compile_since_trigger_rec<node>(phi, counter, safety_invs, init_conds, unanchored_aux, /*spine_pol=*/0));
-		TAU_TRY(psi, compile_since_trigger_rec<node>(psi, counter, safety_invs, init_conds, unanchored_aux, /*spine_pol=*/0));
-
-		tref neg_phi = tau::build_wff_neg(phi);
-		tref neg_psi = tau::build_wff_neg(psi);
-		tref s_node  = tau::build_wff_since(neg_phi, neg_psi);
-
-		// The rewritten S must NOT inherit is_outer: the outer obligation
-		// belongs to ¬(the S), not to the S.  Funnelling is_outer through
-		// here made the S branch assert G(since) and ¬ψ@0 — i.e. exactly
-		// G(¬(φ T ψ)) plus the negation of the required t=0 condition.
-		// With is_outer=false the S contributes only its tracking
-		// invariant G(curr ↔ rhs), and the obligation is encoded below
-		// from the negated compiled formula.
-		TAU_TRY(tref s_rewr, compile_since_trigger_rec<node>(s_node, counter, safety_invs, init_conds, unanchored_aux, /*spine_pol=*/0));
-		tref compiled = tau::build_wff_neg(s_rewr);
-
-		if (is_outer) {
-			// Outermost T safety invariant: G(¬curr).  Together with the
-			// inner S's G(curr ↔ rhs) this pins the Since auxiliary to 0
-			// and forces ψ at every step, which is what φ T ψ holding at
-			// every step means.
-			safety_invs.push_back(tau::build_wff_always(compiled));
-
-			// t=0 condition: Trigger requires ψ (not ¬ψ) at position 0.
-			// Encoded on the user-facing io_vars shifted to t=0, as the S
-			// branch does, so the interpreter's fixpoint pipeline never
-			// has to reason about aux[t-1] at time 0.
-			auto psi_io_vars = tau::get(psi).select_top(is_child<node, tau::io_var>);
-			TAU_TRY(tref psi_at_0,
-				fm_at_time_point<node>(psi, psi_io_vars, 0));
-			init_conds.push_back(psi_at_0);
-		}
-
-		return r.with_value(compiled);
+		TAU_TRY(tref s_rewr, rec(tau::build_wff_since(
+			tau::build_wff_neg(t[0].first()),
+			tau::build_wff_neg(t[0].second()))));
+		return r.with_value(tau::build_wff_neg(s_rewr));
 	}
 
 	// wff_since: φ S ψ
 	if (nt == tau::wff_since) {
 		tref phi = t[0].first();
 		tref psi = t[0].second();
-
-		// Recursively compile nested S/T inside operands first.
-		// Any S inside phi or psi is by definition inner (nested), so
-		// pass is_outer=false to suppress the always-true requirement
-		// and the psi-at-0 initial condition for those sub-operators.
-		TAU_TRY(phi, compile_since_trigger_rec<node>(phi, counter, safety_invs, init_conds, unanchored_aux, /*spine_pol=*/0));
-		TAU_TRY(psi, compile_since_trigger_rec<node>(psi, counter, safety_invs, init_conds, unanchored_aux, /*spine_pol=*/0));
+		TAU_TRY(phi, rec(phi));
+		TAU_TRY(psi, rec(psi));
 
 		// Fresh auxiliary output variable name (o-prefix → controllable output).
 		std::string aux_name = "o__ltl_s" + std::to_string(counter++) + "__";
@@ -3268,68 +3219,28 @@ static result<tref> compile_since_trigger_rec(
 		TAU_TRY(tref curr, build_carrier_eq_aux<node>(aux_name, 0, 1));
 		TAU_TRY(tref prev, build_carrier_eq_aux<node>(aux_name, -1, 1));
 
-		// Tracking relation: G(curr ↔ (ψ ∨ (φ ∧ prev))).  It is pushed into
-		// `safety_invs` below (in one of two forms, depending on the spine
-		// polarity), which is what actually reaches the caller.
+		// Tracking relation: G(curr ↔ (ψ ∨ (φ ∧ prev))).
 		tref rhs = tau::build_wff_or(psi, tau::build_wff_and(phi, prev));
+		safety_invs.push_back(tau::build_wff_always(
+			tau::build_wff_equiv(curr, rhs)));
 
-		// LA-N3 — the t=0 anchor.  Strong-past semantics require
-		// S(-1) = false: without it the system can set the auxiliary's
-		// initial lookback to 1 and claim `φ S ψ` at the first enforced
-		// step through the `φ ∧ prev` arm although ψ never held.  The
-		// outermost S closes this with `ψ@0` plus `G(curr && rhs)`; an
-		// off-spine (inner) S is recorded in `unanchored_aux` below and
-		// the interpreter seeds its auxiliary to bv-0 at
-		// t = formula_time_point - 1 (`seed_since_aux_bits`) — the same
-		// memory pre-population the Mealy state bits use: single-BA-type,
-		// no negative time index.
+		// LA-N3 — the anchor. `rhs` mentions aux[t-1], which nothing in
+		// the formula constrains at the first enforced step: without an
+		// anchor the system sets it to 1 and claims `φ S ψ` through the
+		// `φ ∧ prev` arm although ψ never held. The interpreter seeds the
+		// auxiliary to bv-0 at t = formula_time_point - 1
+		// (`seed_since_aux_bits`) — the same memory pre-population the
+		// Mealy state bits use: single-BA-type, no negative time index.
 		//
 		// Two other anchors do not work:
-		//  - `curr@0 ↔ ψ@0` in `init_conds` is a CROSS-BA-TYPE
-		//    biconditional outside any `always` at absolute time 0 (`curr`
-		//    is bv, ψ is in the user's BA); it made the interpreter reject
-		//    a satisfiable spec in Debug and crash in Release (the same
-		//    mixed-type fragility make_interpreter documents at its
-		//    G(phi_A) && G(phi_B) special case).
+		//  - `curr@0 ↔ ψ@0` outside any `always` at absolute time 0 is a
+		//    CROSS-BA-TYPE biconditional (`curr` is in the Boolean
+		//    carrier, ψ in the user's BA); it made the interpreter reject a
+		//    satisfiable spec in Debug and crash in Release.
 		//  - `¬prev` as a non-G initial condition references the negative
 		//    time index `aux[-1]`, which the interpreter's fixpoint
-		//    pipeline mis-treats as a G-unrolled seed (the reason the
-		//    outermost branch shifts ψ to time 0 instead).
-
-		if (is_outer) {
-			// For the outermost S only: at t=0, S semantics forces ψ to hold
-			// directly.  Encoding as an initial constraint on the user-facing
-			// io_vars (shifted to t=0) avoids the aux[t-1] reference, which
-			// the interpreter's fixpoint pipeline would mis-treat as a
-			// G-unrolled seed.
-			auto psi_io_vars = tau::get(psi).select_top(is_child<node, tau::io_var>);
-			TAU_TRY(tref psi_at_0,
-				fm_at_time_point<node>(psi, psi_io_vars, 0));
-			init_conds.push_back(psi_at_0);
-
-			// Outermost S safety invariant: G(curr && rhs).
-			// The top-level spec must ALWAYS hold, so curr must always be 1.
-			// This does NOT propagate rhs backwards in time.
-			safety_invs.push_back(tau::build_wff_always(tau::build_wff_and(curr, rhs)));
-		} else {
-			// Inner S safety invariant: G(curr ↔ rhs).
-			// The inner S auxiliary is NOT required to be 1 at all times —
-			// it is free to be 0 at t=0 when the outermost S's ψ (not this
-			// ψ) is what holds the spec at t=0.  The biconditional correctly
-			// tracks the auxiliary's value without imposing the always-true
-			// requirement that would otherwise force this ψ at t=0.
-			safety_invs.push_back(tau::build_wff_always(tau::build_wff_equiv(curr, rhs)));
-
-			// LA-N3 anchor: `rhs` mentions aux[t-1], which nothing in the
-			// formula constrains at the first enforced step.  Record the
-			// auxiliary so the interpreter seeds it to 0 there (strong
-			// past: S(-1) = false; a T rewrites to this branch too, and
-			// S(-1) = false is exactly T(-1) = true).  The outermost
-			// branch above is NOT recorded: its auxiliary is anchored by
-			// `ψ@0` + G(curr && rhs), and seeding it to 0 would force ψ at
-			// every step, outlawing the φ-chain.
-			unanchored_aux.push_back(aux_name);
-		}
+		//    pipeline mis-treats as a G-unrolled seed.
+		unanchored_aux.push_back(aux_name);
 
 		// Replace φ S ψ with curr ("since holds now").
 		return r.with_value(curr);
@@ -3337,51 +3248,9 @@ static result<tref> compile_since_trigger_rec(
 
 	// Recurse into operator children (covers wff_and, wff_or, wff_neg,
 	// wff_sometimes, wff_until, wff_release, wff_weak_until, wff_always, etc.)
-	//
-	// The spine polarity is propagated, not a plain "outer" flag:
-	//   wff_and  keeps a positive spine (asserting A ∧ B asserts both);
-	//            under a negative spine it drops off — ¬(A ∧ B) asserts
-	//            neither operand.
-	//   wff_or   is the dual: it keeps a NEGATIVE spine (¬(A ∨ B) asserts
-	//            ¬A and ¬B) and drops off a positive one.
-	//   wff_neg  flips the sign.
-	//   everything else (implications, temporal operators, conditionals)
-	//            drops off the spine entirely.
 	const auto& op = t[0];
 	size_t nc = op.children_size();
 	if (nc == 0) return r.with_value(fm);
-
-	int child_pol = 0;
-	if      (nt == tau::wff_neg) child_pol = -spine_pol;
-	else if (nt == tau::wff_and) child_pol = (spine_pol > 0) ?  1 : 0;
-	else if (nt == tau::wff_or)  child_pol = (spine_pol < 0) ? -1 : 0;
-
-	if (nc == 1) {
-		TAU_TRY(tref new_c, compile_since_trigger_rec<node>(op.first(), counter, safety_invs, init_conds, unanchored_aux, child_pol));
-		if (new_c == op.first()) return r.with_value(fm);
-		return r.with_value(tau::get(tau::wff, tau::get(nt, new_c)));
-	}
-	if (nc == 2) {
-		TAU_TRY(tref new_l, compile_since_trigger_rec<node>(op.first(),  counter, safety_invs, init_conds, unanchored_aux, child_pol));
-		TAU_TRY(tref new_r, compile_since_trigger_rec<node>(op.second(), counter, safety_invs, init_conds, unanchored_aux, child_pol));
-		if (new_l == op.first() && new_r == op.second()) return r.with_value(fm);
-		return r.with_value(tau::get(tau::wff, tau::get(nt, new_l, new_r)));
-	}
-	if (nc == 3) {
-		TAU_TRY(tref new_a, compile_since_trigger_rec<node>(op.first(),  counter, safety_invs, init_conds, unanchored_aux, child_pol));
-		TAU_TRY(tref new_b, compile_since_trigger_rec<node>(op.second(), counter, safety_invs, init_conds, unanchored_aux, child_pol));
-		TAU_TRY(tref new_c, compile_since_trigger_rec<node>(op.third(),  counter, safety_invs, init_conds, unanchored_aux, child_pol));
-		if (new_a == op.first() && new_b == op.second() && new_c == op.third())
-			return r.with_value(fm);
-		// 3-child case: use build_wff_conditional for wff_conditional,
-		// otherwise fall back to initializer_list get.
-		if (nt == tau::wff_conditional)
-			return r.with_value(tau::build_wff_conditional(new_a, new_b, new_c));
-		tref ch3[3] = { new_a, new_b, new_c };
-		return r.with_value(tau::get(tau::wff, tau::get(nt, ch3, 3)));
-	}
-	// Arity > 3: every child, so no S/T below a wider node stays
-	// uncompiled.
 	trefs kids;
 	kids.reserve(nc);
 	for (size_t i = 0; i < nc; ++i) kids.push_back(op.child(i));
@@ -3389,62 +3258,52 @@ static result<tref> compile_since_trigger_rec(
 	new_kids.reserve(nc);
 	bool changed = false;
 	for (tref c : kids) {
-		TAU_TRY(tref nc_, compile_since_trigger_rec<node>(c, counter, safety_invs, init_conds, unanchored_aux, child_pol));
+		TAU_TRY(tref nc_, rec(c));
 		if (nc_ != c) changed = true;
 		new_kids.push_back(nc_);
 	}
 	if (!changed) return r.with_value(fm);
-	return r.with_value(tau::get(tau::wff, tau::get(nt, new_kids.data(), new_kids.size())));
+	if (nt == tau::wff_conditional)
+		return r.with_value(tau::build_wff_conditional(
+			new_kids[0], new_kids[1], new_kids[2]));
+	return r.with_value(tau::get(tau::wff,
+		tau::get(nt, new_kids.data(), new_kids.size())));
 }
 
 // Top-level S/T compilation pass.
-// Returns {compiled_formula, safety_formula, init_formula, unanchored_aux}.
+// Returns {compiled_formula, safety_formula, unanchored_aux}.
 //
 // compiled_formula is fm with every S/T node replaced by its auxiliary atom,
 // and fm unchanged when there are no S/T nodes.  It carries the spec's Boolean
 // structure and nothing else; the per-operator relations travel in
-// safety_formula.  Callers wrap it themselves — `ltl_to_safety_formula_full`
-// conjoins `G(compiled_formula)`.
-//
-// safety_formula: G(outermost_s && rhs) for a positively-asserted top-level S
-//   (always-true requirement), G(¬outermost_s) for a top-level T (which is
-//   ¬S), and G(inner_s ↔ rhs) for every other S (biconditional tracks the
-//   auxiliary without forcing it to 1 at t=0).
-// init_formula: psi_at_0 for an OUTERMOST S/T only (t=0 condition; for T it is
-//   the un-negated psi, since φ T ψ requires ψ at position 0).  An off-spine S
-//   contributes nothing here — its t=0 anchor is the interpreter-side seeding
-//   of `unanchored_aux` (LA-N3; see the anchor note in the S branch).
-// unanchored_aux: the auxiliary names of every INNER (off-spine) S — the ones
-//   whose tracking invariant leaves aux[t-1] free at the first enforced step.
-//   The interpreter seeds each to bv-0 at t = formula_time_point - 1
-//   (seed_since_aux_bits), encoding S(-1) = false / T(-1) = true.
+// safety_formula, G(aux ↔ rhs) for every S (a T is ¬S).  Callers wrap the
+// compiled formula themselves — `ltl_to_safety_formula_full` conjoins
+// `G(compiled_formula)`.
+// unanchored_aux: the auxiliary name of every S, which the interpreter seeds
+//   to bv-0 at t = formula_time_point - 1 (seed_since_aux_bits), encoding
+//   S(-1) = false / T(-1) = true.
 template <NodeType node>
-static result<std::tuple<tref, tref, tref, std::vector<std::string>>>
+static result<std::tuple<tref, tref, std::vector<std::string>>>
 compile_since_trigger(tref fm) {
 	using tau = tree<node>;
-	result<std::tuple<tref, tref, tref, std::vector<std::string>>> r;
+	result<std::tuple<tref, tref, std::vector<std::string>>> r;
 	if (!has_past_operators<node>(fm))
-		return r.with_value(std::tuple{ fm, tau::_T(), tau::_T(),
+		return r.with_value(std::tuple{ fm, tau::_T(),
 			std::vector<std::string>{} });
 
 	std::vector<tref> safety_invs;
-	std::vector<tref> init_conds;
 	std::vector<std::string> unanchored_aux;
 	int counter = 0;
 	TAU_TRY(tref compiled, compile_since_trigger_rec<node>(fm, counter,
-		safety_invs, init_conds, unanchored_aux));
+		safety_invs, unanchored_aux));
 
 	tref safety_fm = tau::_T();
 	for (tref si : safety_invs)
 		safety_fm = tau::build_wff_and(safety_fm, si);
 
-	tref init_fm = tau::_T();
-	for (tref ic : init_conds)
-		init_fm = tau::build_wff_and(init_fm, ic);
-
-	LOG_DEBUG << "[ltl_aba] S/T compile-away: "
-	          << counter << " auxiliary variable(s) introduced";
-	return r.with_value(std::tuple{ compiled, safety_fm, init_fm,
+	LOG_DEBUG << "Past operators S/T compiled away with " << counter
+		<< " auxiliary variables: " << LOG_FM(compiled);
+	return r.with_value(std::tuple{ compiled, safety_fm,
 		std::move(unanchored_aux) });
 }
 

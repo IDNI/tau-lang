@@ -2,6 +2,9 @@
 
 // ltl_aba_helpers.tmpl.h - Helpers, formula analysis, skeleton, io classification
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "ltl_aba"
+
 namespace idni::tau_lang {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -20,37 +23,22 @@ inline bool realizability_needs_game(size_t nt) {
 	return nt == tau_parser::wff_sometimes || sat_needs_ltl_pipeline(nt);
 }
 
-// True if `n` is ANY temporal operator (including safety-fragment ones).
-template <NodeType node>
-static bool is_temporal_op(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (!t.has_child()) return false;
-	auto nt = t[0].value.nt;
-	return nt == tau::wff_always
-	    || nt == tau::wff_sometimes
-	    || nt == tau::wff_until
-	    || nt == tau::wff_release
-	    || nt == tau::wff_weak_until
-	    || nt == tau::wff_since
-	    || nt == tau::wff_trigger
-	    || nt == tau::wff_A
-	    || nt == tau::wff_E;
-}
-
 // True if `n` is one of the ABA comparison predicates (bf_eq, bf_neq, …)
 template <NodeType node>
 static bool is_aba_comparison(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (!t.has_child()) return false;
-	auto nt = t[0].value.nt;
-	return nt == tau::bf_eq  || nt == tau::bf_neq
-	    || nt == tau::bf_lt  || nt == tau::bf_nlt
-	    || nt == tau::bf_lteq|| nt == tau::bf_nlteq
-	    || nt == tau::bf_gt  || nt == tau::bf_ngt
-	    || nt == tau::bf_gteq|| nt == tau::bf_ngteq
-	    || nt == tau::bf_interval;
+	return is_atomic_fm<node>(n)
+		|| tree<node>::get(n).child_is(node::type::bf_interval);
+}
+
+// Whether a node of `fm` meets `pred`, memoised per formula through
+// cached. The closure type of `pred` names the cache, so each predicate
+// keeps its own.
+template <NodeType node, typename Pred>
+static bool cached_find_top(tref fm, const Pred& pred) {
+	static_assert(std::is_class_v<Pred>,
+		"a closure type names the cache of its predicate");
+	return cached<node, bool>(fm, [&] {
+		return tree<node>::get(fm).find_top(pred) != nullptr; });
 }
 
 // True if the formula subtree has at least one io_var node.
@@ -101,12 +89,13 @@ static bool always_body_nests(tref body) {
 template <NodeType node>
 bool sat_has_ltl_operators(tref fm) {
 	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(fm); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(fm).find_top([](tref n) {
+	// over finite traces the system may end the trace at any step, which
+	// only the game decides; read before the cache, which ltl-semantics
+	// does not key
+	if (ltl_finite_routing()
+		&& tau::get(fm).find_top(is_child_temporal_quantifier<node>))
+		return true;
+	return cached_find_top<node>(fm, [](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
 		size_t nt = t[0].value.get_nt();
@@ -122,11 +111,7 @@ bool sat_has_ltl_operators(tref fm) {
 			    || t[0][0].find_top(
 				is<node, tau::wff_always>) != nullptr;
 		return false;
-	}) != nullptr;
-#ifdef TAU_CACHE
-	cache.emplace(fm, result);
-#endif // TAU_CACHE
-	return result;
+	});
 }
 
 /** @internal @copydoc realizability_has_game_operators @endinternal */
@@ -134,23 +119,20 @@ bool sat_has_ltl_operators(tref fm) {
 template <NodeType node>
 bool realizability_has_game_operators(tref fm) {
 	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(fm); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(fm).find_top([](tref n) {
+	// over finite traces the system may end the trace at any step, which
+	// only the game decides; read before the cache, which ltl-semantics
+	// does not key
+	if (ltl_finite_routing()
+		&& tau::get(fm).find_top(is_child_temporal_quantifier<node>))
+		return true;
+	return cached_find_top<node>(fm, [](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
 		auto nt = t[0].value.get_nt();
 		if (realizability_needs_game(nt)) return true;
 		return nt == tau::wff_always
 		    && always_body_nests<node>(t[0].first());
-	}) != nullptr;
-#ifdef TAU_CACHE
-	cache.emplace(fm, result);
-#endif // TAU_CACHE
-	return result;
+	});
 }
 
 // ── extract_data_atoms ────────────────────────────────────────────────────────
@@ -173,7 +155,7 @@ static void collect_atoms(
 	const auto& op = t[0];
 
 	// If this is a temporal operator, mark children as "inside temporal".
-	if (is_temporal_op<node>(n)) {
+	if (is_child_temporal_quantifier<node>(n)) {
 		for (size_t i = 0; i < op.children_size(); ++i)
 			collect_atoms<node>(op.child(i), atoms, true);
 		return;
@@ -272,6 +254,25 @@ static int_t body_max_lookback(tref body) {
 	return get_max_shift<node>(io_vars, false);
 }
 
+// `x[t-k] = x[t-k]` on a stream x of @p fm: the literal that starts an
+// always body at step k. It is built without the hooks, which would fold
+// it. nullptr when @p fm reads fixed steps only.
+template <NodeType node>
+static tref lookback_anchor(tref fm, int_t k) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		const size_t type = tau::get(v).get_ba_type();
+		tref name = get_var_name_node<node>(v);
+		tref x = tau::get(v).is_input_variable()
+			? build_in_var_at_t_minus<node>(name, (size_t)k, type)
+			: build_out_var_at_t_minus<node>(name, (size_t)k, type);
+		return tau::build_bf_eq(x, x);
+	}
+	return nullptr;
+}
+
 // A literal reading lookback k has no value before step k: it is not
 // enforced there where it must hold, and cannot witness there where it
 // must be found (see skel_ctx). Each such k under a temporal operator gets
@@ -280,12 +281,17 @@ template <NodeType node>
 static std::set<int_t> collect_step_guards(tref fm) {
 	using tau = tree<node>;
 	std::set<int_t> ks;
-	for (tref op : tau::get(fm).select_all(is_temporal_op<node>))
+	for (tref op : tau::get(fm).select_all(is_child_temporal_quantifier<node>))
 		for (tref a : tau::get(op).select_all([](tref n) {
 			return is_aba_comparison<node>(n) && has_io_var<node>(n); }))
 			if (int_t k = body_max_lookback<node>(a); k > 0) ks.insert(k);
 	return ks;
 }
+
+// Every step guard of `fm`: its lookbacks' and its time constraints'
+// (defined with time_constraint_skeleton).
+template <NodeType node>
+static std::set<int_t> collect_all_step_guards(tref fm);
 
 // Groups relative-time atoms by (io_var name set, BA type) -- the family a
 // shift-chain constraint can relate. Positional atoms and atoms mixing
@@ -321,7 +327,7 @@ static tref find_positional_under_temporal_op(
 	const auto& t = tau::get(n);
 	if (!t.has_child()) return nullptr;
 	const auto& op = t[0];
-	if (is_temporal_op<node>(n)) {
+	if (is_child_temporal_quantifier<node>(n)) {
 		for (auto& [a, name] : atoms)
 			if (atom_is_positional<node>(a) && contains<node>(n, a))
 				return n;
@@ -453,7 +459,7 @@ static result<std::string> skeleton_str(
 	// ltl_skeleton's callers never drive a __step_ge prop: an undriven one
 	// left in the string is an unbound atomic proposition ltlsynt cannot
 	// parse, so refuse the same way the tester case does.
-	if (!collect_step_guards<node>(n).empty()) {
+	if (!collect_all_step_guards<node>(n).empty()) {
 		return r.with_error(code::solver_error,
 			"skeleton_str: a lookback needing a step guard "
 			"reached the non-driving LTL skeleton");
@@ -510,9 +516,94 @@ inline std::string step_guard_prop(int_t k) {
 inline std::string step_guarded(int_t k, const std::string& p,
 	const skel_ctx& c)
 {
-	if (k <= 0 || !c.temporal) return p;
+	if (k <= 0 || !c.temporal || ltl_skeleton_without_warm_up) return p;
 	std::string g = step_guard_prop(k);
 	return "(" + g + (c.pos == c.univ ? " -> " : " & ") + p + ")";
+}
+
+// Whether an operand of the S or T node @p op holds a future operator.
+template <NodeType node>
+static bool past_operands_read_future(const tree<node>& op) {
+	return tree<node>::get(op.first()).find_top(
+			is_future_temporal_quantifier<node>)
+		|| tree<node>::get(op.second()).find_top(
+			is_future_temporal_quantifier<node>);
+}
+
+// The guard of a whole operand of S or T, which reads lookback k: a witness
+// cannot fire before step k, whatever the polarity of the literals inside it,
+// and an obligation asks nothing there. A plain literal needs none of this:
+// step_guarded reads its polarity.
+template <NodeType node>
+static std::string guarded_past_operand(tref operand, const std::string& p,
+	bool witness)
+{
+	using tau = tree<node>;
+	const int_t k = body_max_lookback<node>(operand);
+	if (k <= 0 || ltl_skeleton_without_warm_up
+		|| !tau::get(operand).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger); })) return p;
+	return "(" + step_guard_prop(k) + (witness ? " & " : " -> ") + p + ")";
+}
+
+// A time constraint over the step guards, which count absolute steps as
+// the clauses' own warm-ups do: `[t > k]` is "step >= k + 1", and so on.
+// Adds each guard it reads to @p ks when given.
+template <NodeType node>
+static std::string time_constraint_skeleton(tref ctn, std::set<int_t>* ks) {
+	using tau = tree<node>;
+	const auto& c = tau::get(ctn);
+	const bool num_left = c[0][0].is(tau::num);
+	const int_t k = get_payload_int<node>(num_left ? c[0][0] : c[0][1]);
+	auto ge = [&](int_t j) -> std::string {
+		if (j <= 0) return "1";
+		if (ks) ks->insert(j);
+		return step_guard_prop(j);
+	};
+	auto nt = c[0].value.nt;
+	if (num_left) { // `k > t` is `t < k`
+		if (nt == tau::ctn_gt) nt = tau::ctn_lt;
+		else if (nt == tau::ctn_lt) nt = tau::ctn_gt;
+		else if (nt == tau::ctn_gteq) nt = tau::ctn_lteq;
+		else if (nt == tau::ctn_lteq) nt = tau::ctn_gteq;
+	}
+	switch (nt) {
+	case tau::ctn_gteq: return ge(k);
+	case tau::ctn_gt:   return ge(k + 1);
+	case tau::ctn_lteq: return "!" + ge(k + 1);
+	case tau::ctn_lt:   return "!" + ge(k);
+	case tau::ctn_eq:   return "(" + ge(k) + " & !" + ge(k + 1) + ")";
+	default:            return "!(" + ge(k) + " & !" + ge(k + 1) + ")";
+	}
+}
+
+// The step guards the time constraints of @p fm read; unlike the lookback
+// guards of collect_step_guards, they give no clause a warm-up.
+template <NodeType node>
+static std::set<int_t> collect_time_guards(tref fm) {
+	using tau = tree<node>;
+	std::set<int_t> ks;
+	for (tref ctn : tau::get(fm).select_all(is<node, tau::constraint>))
+		time_constraint_skeleton<node>(ctn, &ks);
+	return ks;
+}
+
+template <NodeType node>
+static std::set<int_t> collect_all_step_guards(tref fm) {
+	auto ks = collect_step_guards<node>(fm);
+	ks.merge(collect_time_guards<node>(fm));
+	return ks;
+}
+
+// The step guards the skeleton of @p fm drives: under
+// ltl_skeleton_without_warm_up the literals keep no lookback guard, and
+// only the time constraints read one.
+template <NodeType node>
+static std::set<int_t> skeleton_step_guards(tref fm) {
+	return ltl_skeleton_without_warm_up ? collect_time_guards<node>(fm)
+		: collect_all_step_guards<node>(fm);
 }
 
 // Skeleton generation with temporal tester collection.
@@ -666,28 +757,38 @@ static result<std::string> skeleton_wff_with_testers(
 	//
 	// The G(X(s) <-> ...) constraint updates the state variable for
 	// the next step.  !s at t=0 encodes (φ S ψ)(−1) = false.
+	// φ S ψ needs a ψ witness and φ at every step after it; φ T ψ, its
+	// dual, needs ψ at every step back to a φ witness.
 	case tau::wff_since: {
-		TAU_TRY(auto phi_skel, sk(inner.first(), c));
-		TAU_TRY(auto psi_skel, sk(inner.second(), c));
+		TAU_TRY(auto phi_skel, sk(inner.first(), c.scope(true)));
+		TAU_TRY(auto psi_skel, sk(inner.second(), c.scope(false)));
+		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, false);
+		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, true);
 		std::string svar = "__past_s" + std::to_string(testers.size());
 		// Transition: next-step state = current evaluation of the S recurrence
 		std::string eval = "(" + psi_skel + " | (" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, eval, false});
+		testers.push_back({svar, false, eval, false,
+			past_operands_read_future<node>(inner)});
 		// Return the CURRENT-step evaluation (not the state variable)
 		return r.with_value(eval);
 	}
 	case tau::wff_trigger: {
 		// φ T ψ = ¬(¬φ S ¬ψ)
-		TAU_TRY(auto phi_skel, sk(inner.first(), c));
-		TAU_TRY(auto psi_skel, sk(inner.second(), c));
+		TAU_TRY(auto phi_skel, sk(inner.first(), c.scope(false)));
+		TAU_TRY(auto psi_skel, sk(inner.second(), c.scope(true)));
+		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, true);
+		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, false);
 		std::string svar = "__past_t" + std::to_string(testers.size());
 		// State tracks ¬φ S ¬ψ from the previous step
 		std::string neg_eval = "(!" + psi_skel + " | (!" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, neg_eval, true});
+		testers.push_back({svar, false, neg_eval, true,
+			past_operands_read_future<node>(inner)});
 		// T = ¬S(¬,¬): negate the current evaluation of the inner S
 		return r.with_value("(!" + neg_eval + ")");
 	}
 
+	case tau::constraint:
+		return r.with_value(time_constraint_skeleton<node>(t.first(), nullptr));
 	case tau::wff_A:
 	case tau::wff_E:
 	case tau::wff_semantic_neg:
@@ -731,12 +832,44 @@ static result<std::string> skeleton_wff_with_testers(
 	}
 }
 
+// The value of @p fm at a step after the end of a finite trace: an `always`
+// holds there, a witness is missing, and a literal has no value.
+template <NodeType node>
+static std::optional<bool> value_past_trace_end(tref fm) {
+	using tau = tree<node>;
+	using tv = std::optional<bool>;
+	const auto& t = tau::get(fm);
+	if (!t.has_child()) return std::nullopt;
+	const auto& op = t[0];
+	auto sub = [&](size_t i) { return value_past_trace_end<node>(op.child(i)); };
+	auto neg = [](tv a) { return a ? tv(!*a) : a; };
+	auto both = [](tv a, tv b) {
+		if ((a && !*a) || (b && !*b)) return tv(false);
+		return a && b ? tv(true) : tv();
+	};
+	auto either = [&](tv a, tv b) { return neg(both(neg(a), neg(b))); };
+	auto same = [](tv a, tv b) { return a && b ? tv(*a == *b) : tv(); };
+	switch (op.get_type()) {
+	case tau::wff_always: case tau::wff_weak_until: case tau::wff_release:
+		return true;
+	case tau::wff_sometimes: case tau::wff_until: return false;
+	case tau::wff_neg: return neg(sub(0));
+	case tau::wff_and: return both(sub(0), sub(1));
+	case tau::wff_or: return either(sub(0), sub(1));
+	case tau::wff_imply: return either(neg(sub(0)), sub(1));
+	case tau::wff_rimply: return either(sub(0), neg(sub(1)));
+	case tau::wff_equiv: return same(sub(0), sub(1));
+	case tau::wff_xor: return neg(same(sub(0), sub(1)));
+	default: return std::nullopt;
+	}
+}
+
 /** @internal @copydoc ltl_skeleton_with_testers @endinternal */
 // Build the LTL skeleton with temporal testers for past operators.
 // Returns the skeleton string and the list of testers. The caller must:
 //   1. Append the tester constraints to the skeleton
 //   2. Add the tester state variables to the output props
-//   3. Drive collect_step_guards(fm) via append_step_guard_drivers
+//   3. Drive collect_all_step_guards(fm) via append_step_guard_drivers
 template <NodeType node>
 result<std::pair<std::string, std::vector<past_temporal_tester>>>
 ltl_skeleton_with_testers(
@@ -765,9 +898,19 @@ ltl_skeleton_with_testers(
 	std::string skel;
 	for (tref clause : clauses) {
 		TAU_TRY(auto cs, skeleton_str_with_testers<node>(clause, atoms, testers));
+		// a clause with no temporal operator, such as the root witness of
+		// a CTL* E, has no step guard but reads its lookback all the same
 		const auto ks = collect_step_guards<node>(clause);
-		for (int_t i = ks.empty() ? 0 : *ks.rbegin(); i > 0; --i)
-			cs = "X(" + cs + ")";
+		const int_t k = ltl_skeleton_without_warm_up ? 0
+			: std::max(ks.empty() ? 0 : *ks.rbegin(),
+				body_max_lookback<node>(clause));
+		// Spot's `X` is the weak next of LTLf: a trace may end before it. A
+		// clause that cannot hold past the end needs its witness inside the
+		// trace, so it takes the strong one.
+		const std::string next = ltl_finite_decision
+			&& value_past_trace_end<node>(clause) == false ? "X[!](" : "X(";
+		for (int_t i = k; i > 0; --i)
+			cs = next + cs + ")";
 		skel += (skel.empty() ? "(" : " & (") + cs + ")";
 	}
 	return r.with_value(std::make_pair(std::move(skel), std::move(testers)));
@@ -793,21 +936,8 @@ inline void append_tester_constraints(
 // No io_var of `atom` classifies as an output under io_var_direction.
 template <NodeType node>
 bool is_pure_input_atom(tref atom) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(atom); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	// Look for any output io_var.
-	auto has_out = tau::get(atom).find_top([](tref n) {
-		return io_var_direction<node>(n) == 2;
-	});
-	bool result = has_out == nullptr; // no output io_var → pure input
-#ifdef TAU_CACHE
-	cache.emplace(atom, result);
-#endif // TAU_CACHE
-	return result;
+	return !cached_find_top<node>(atom, [](tref n) {
+		return io_var_direction<node>(n) == 2; });
 }
 
 /** @internal @copydoc atom_has_any_input @endinternal */
@@ -815,20 +945,8 @@ bool is_pure_input_atom(tref atom) {
 // Symmetric to is_pure_input_atom (which checks for absence of output vars).
 template <NodeType node>
 bool atom_has_any_input(tref atom) {
-	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(atom); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	auto has_in = tau::get(atom).find_top([](tref n) {
-		return io_var_direction<node>(n) == 1;
-	});
-	bool result = has_in != nullptr;
-#ifdef TAU_CACHE
-	cache.emplace(atom, result);
-#endif // TAU_CACHE
-	return result;
+	return cached_find_top<node>(atom, [](tref n) {
+		return io_var_direction<node>(n) == 1; });
 }
 
 // Recognizes the shape aba_existential_feasible's consistency-pruning callers

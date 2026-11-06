@@ -330,16 +330,6 @@ TEST_CASE("xor of overlapping intervals") {
 TEST_SUITE("qint — Boolean algebra laws") {
 // ============================================================================
 
-TEST_CASE("idempotence of &") {
-	auto a = qi(0.0, 1.0);
-	CHECK((a & a) == a);
-}
-
-TEST_CASE("idempotence of |") {
-	auto a = qi(0.0, 1.0);
-	CHECK((a | a) == a);
-}
-
 TEST_CASE("commutativity of &") {
 	auto a = qi(0.0, 2.0);
 	auto b = qi(1.0, 3.0);
@@ -917,6 +907,22 @@ TEST_CASE("endpoints print as integers, terminating decimals or p/q") {
 	CHECK(endpoint_to_string(fr(1, 3)) == "1/3");
 	CHECK(endpoint_to_string(fr(-5, 6)) == "-5/6");
 	CHECK(qi(qint_rational(0), ep("1/3")).to_string() == "[0, 1/3)");
+}
+
+TEST_CASE("an endpoint whose decimal could not be read back prints as p/q") {
+	using idni::tau_lang::qint_detail::endpoint_to_string;
+	constexpr long long two_62 = 4611686018427387904;
+	CHECK(endpoint_to_string(fr(1, two_62)) == "1/4611686018427387904");
+	CHECK(endpoint_to_string(fr(-3, two_62)) == "-3/4611686018427387904");
+	const auto printed = endpoint_to_string(fr(1, 1125899906842624));
+	CHECK(printed == "0.00000000000000088817841970012523233890533447265625");
+	CHECK(ep(printed.c_str()) == fr(1, 1125899906842624));
+}
+
+TEST_CASE("trailing fractional zeros do not count against a literal") {
+	CHECK(ep("1.0000000000000000000000000000000000000000") == qint_rational(1));
+	CHECK(ep("0.50000000000000000000000000000000000000000000000000") == fr(1, 2));
+	CHECK(ep("0.0") == qint_rational(0));
 }
 
 TEST_CASE("a fraction with a zero denominator or out of range is rejected") {

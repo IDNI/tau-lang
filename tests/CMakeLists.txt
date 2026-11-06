@@ -78,9 +78,6 @@ set(TAU_SKIP_TESTS
 	test_integration-satisfiability-mixed
 	test_ltl_benchmarks
 	test_by_grammar
-	test_integration-solver-qint
-	test_integration-solver-mixed
-	test_integration-solver-sbf
 	test_tau_tree_printers
 	test_integration-quantifiers
 	test_integration-blasting_correctness_check1
@@ -284,9 +281,11 @@ function(_tau_add_test_target N src work_dir)
 	# Heavy adversarial / fuzz suites need more than the ctest default;
 	# their hundred-plus deep LTL+ABA-oracle cases routinely run >600s
 	# on the CI hardware, and test_ltl_fuzz's three property runs take
-	# 400-550 s alone in a -O0 build, so any parallel load tips it over.
+	# 400-550 s alone in a -O0 build, so any parallel load tips it over;
+	# test_pointwise_revision_matrix revises 324 pairs of shapes three
+	# times over, 360 s in a release build.
 	# Everything else gets the default.
-	if("${N}" MATCHES "^test_(ltl_aba|ltl_soundness_regression|ltl_fuzz)$")
+	if("${N}" MATCHES "^test_(ltl_aba|ltl_soundness_regression|ltl_fuzz|pointwise_revision_matrix)$")
 		set(_TAU_TEST_TIMEOUT 1500)
 	else()
 		set(_TAU_TEST_TIMEOUT 600)
@@ -555,6 +554,26 @@ if (TAU_BUILD_REPL_BROWSER_TESTS)
 	set_tests_properties(repl_browser_suite PROPERTIES
 		TIMEOUT 7200
 		LABELS node_only)
+endif ()
+
+#
+# The SDK box carries the license of everything it bundles. The licenses go
+# wherever libTAU.a goes, which every build from the store installs, so the
+# check runs in every test build, not only in the package presets.
+#
+if (TARGET ${TAU_STATIC_LIB_NAME})
+	if ("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
+		set(_tau_sdk_lic_cvc5 ON)
+	else ()
+		set(_tau_sdk_lic_cvc5 OFF)
+	endif ()
+	add_test(NAME test_sdk_licenses
+		COMMAND ${CMAKE_COMMAND}
+			"-DBUILD_DIR=${PROJECT_BINARY_DIR}"
+			"-DPREFIX=${CMAKE_CURRENT_BINARY_DIR}/sdk-licenses"
+			"-DWITH_CVC5=${_tau_sdk_lic_cvc5}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_sdk_licenses.cmake")
+	set_tests_properties(test_sdk_licenses PROPERTIES TIMEOUT 600)
 endif ()
 
 include(tau-cross-test-environment)

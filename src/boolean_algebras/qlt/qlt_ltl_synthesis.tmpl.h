@@ -43,8 +43,11 @@
 #include "ltl_aba_result.h"
 // Generic LTL-over-strings backend (ltlsynt/autfilt/ltlfilt); no tau tree
 // type, so it carries none of normalizer.h's include weight and is safe
-// here. Gives is_tautology(), the ltlfilt fast path below.
+// here. Gives are_tautologies(), the ltlfilt fast path below.
 #include "backends/spot/spot.h"
+
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "qlt"
 
 namespace idni::tau_lang {
 
@@ -98,28 +101,38 @@ inline atom_verdict verdict_from_bool(bool b) {
 // Enumerates T_3 = (memory, input, output) order-types for (ℚ,<), binary-encodes
 // them into ⌈log₂|T_3|⌉ system output Q-bits, and calls ltlsynt on the resulting
 // propositional skeleton. No ABA oracle needed: the T_3 encoding is exact.
-// Restricted to: all atoms qlt-type, single output var, lookback ≤ 1.
+// Restricted to the fragment is_algorithm_a_applicable accepts.
 
 // Role of an io_var in the (m=memory, x=input, y=output) T_3 triple.
 enum class t3_var_role { M, X, Y };
 
-// The T_3 role of an io_var by name and shift: o[t] is Y, i[t] is X, o[t-1]
-// is M; nullopt for any other variable.
+// The declared direction of the stream of @p io_var (the parent of an io_var
+// node): 1 input, 2 output, 0 unknown.
+template <NodeType node>
+static size_t t3_direction_of(tref io_var) {
+	return io_var_direction<node>(tree<node>::trim(io_var));
+}
+
+// The T_3 role of an io_var by declared direction and shift: o[t] is Y, i[t]
+// is X, o[t-1] is M; nullopt for any other variable, a positional one
+// included (its shift reads 0).
 template <NodeType node>
 static std::optional<t3_var_role> t3_role_of(tref io_var) {
-	const std::string& nm = get_var_name<node>(io_var);
-	if (nm.empty()) return std::nullopt;
+	if (is_io_initial<node>(io_var)) return std::nullopt;
+	const size_t dir = t3_direction_of<node>(io_var);
 	int_t shift = get_io_var_shift<node>(io_var);
-	if (nm[0] == 'o' && shift == 0) return t3_var_role::Y;
-	if (nm[0] == 'i' && shift == 0) return t3_var_role::X;
-	if (nm[0] == 'o' && shift == 1) return t3_var_role::M;
+	if (dir == 2 && shift == 0) return t3_var_role::Y;
+	if (dir == 1 && shift == 0) return t3_var_role::X;
+	if (dir == 2 && shift == 1) return t3_var_role::M;
 	return std::nullopt;
 }
 
 // True iff there is at least one atom, no more than the T3-encoding cap
-// (qlt-t3-cap; warns when exceeded), all are qlt-typed, have lookback ≤ 1,
-// and each comparison side has at most one io_var (no compound expressions
-// like o1 & i1).
+// (qlt-t3-cap; warns when exceeded), all are qlt-typed, every io_var has a
+// T_3 role (so none is positional, of unknown direction or an input read
+// with lookback), the atoms name at most one input stream (T_3 has a
+// single input slot X), and each comparison side has at most one io_var
+// (no compound expressions like o1 & i1).
 template <NodeType node>
 static bool is_algorithm_a_applicable(
 	const std::vector<std::pair<tref, std::string>>& atoms)
@@ -137,13 +150,16 @@ static bool is_algorithm_a_applicable(
 			"qlt-t3-cap); falling back to the default ABA-oracle path";
 		return false;
 	}
+	std::set<std::string> inputs;
 	for (auto& [f, _] : atoms) {
 		if (!ba_descriptor<qlt, node>::owns_type(find_ba_type<node>(f))) return false;
-		auto bad = tau::get(f).find_top([](tref n) {
-			if (!is_child<node>(n, tau::io_var)) return false;
-			return get_io_var_shift<node>(n) > 1;
-		});
-		if (bad) return false;
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+			auto role = t3_role_of<node>(v);
+			if (!role) return false;
+			if (*role == t3_var_role::X)
+				inputs.insert(get_var_name<node>(v));
+		}
+		if (inputs.size() > 1) return false;
 		// Reject compound atoms where a comparison side has >1 io_var
 		// (e.g. (o1 & i1) = {c}). T3 encoding only handles single-var sides.
 		const auto& t = tau::get(f);
@@ -208,13 +224,8 @@ static result<atom_verdict> qlt_atom_holds_in_type3(
 	result<atom_verdict> r;
 	const auto& t = tau::get(atom);
 	if (!t.has_child()) return r.with_value(atom_verdict::undecided);
-	size_t op = t[0].value.get_nt();
-	if      (op == tau::bf_nlt)   op = tau::bf_gteq;
-	else if (op == tau::bf_ngt)   op = tau::bf_lteq;
-	else if (op == tau::bf_ngteq) op = tau::bf_lt;
-	else if (op == tau::bf_nlteq) op = tau::bf_gt;
-	if (op != tau::bf_lt  && op != tau::bf_lteq && op != tau::bf_gt &&
-	    op != tau::bf_gteq && op != tau::bf_eq  && op != tau::bf_neq)
+	const size_t op = qlt_positive_op<node>(t[0].value.get_nt());
+	if (!qlt_is_comparison_op<node>(op))
 		return r.with_value(atom_verdict::undecided);
 
 	tref lhs = t[0].first();
@@ -241,6 +252,10 @@ static result<atom_verdict> qlt_atom_holds_in_type3(
 	};
 
 	if (lhs_io && rhs_io) {
+		// Only the order of the two slots is known here, so each side
+		// must be the bare variable: `o1 | {9}` is not o1.
+		if (tau::trim(lhs) != lhs_io || tau::trim(rhs) != rhs_io)
+			return r.with_value(atom_verdict::undecided);
 		auto rl = t3_role_of<node>(lhs_io);
 		auto rr = t3_role_of<node>(rhs_io);
 		if (!rl || !rr) return r.with_value(atom_verdict::undecided);
@@ -284,7 +299,8 @@ static result<atom_verdict> qlt_atom_holds_in_type3(
 // strategy where `α` and `¬α` both hold simultaneously, returning REALIZABLE
 // for direct contradictions like `F(o1={top}) && G(o1!={top})`.
 // Returns whether every atom is decided by at least one T_3 type (false when
-// there is no T_3 type); an error when the constants cannot be collected.
+// there is no T_3 type, or a 1-type has no long long witness); an error when
+// the constants cannot be collected.
 template <NodeType node>
 static result<bool> alg_a_can_classify(
     tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
@@ -293,6 +309,10 @@ static result<bool> alg_a_can_classify(
 	TAU_TRY(auto a_constants, omcat::collect_qlt_constants<node>(fm));
 	auto a_T3        = omcat::enumerate_qlt_T3(a_constants);
 	if (a_T3.empty()) return r.with_value(false);
+	// An atom is judged at a type's witness; a type without one would be
+	// counted as holding every atom (qlt_type_A_bitmasks).
+	for (const auto& t1 : omcat::enumerate_qlt_T1(a_constants))
+		if (!t1.realize()) return r.with_value(false);
 	for (auto& [f, _] : atoms) {
 		bool any_determined = false;
 		for (auto& t : a_T3) {
@@ -308,10 +328,9 @@ static result<bool> alg_a_can_classify(
 // Algorithm A's T_3 encoding has a SINGLE current-output slot (Y) and a SINGLE
 // past-output slot (M).  Two distinct output variables get conflated into the
 // same slot, so `o1[t]>0 && o2[t]<0` becomes "Y>0 && Y<0" — unsatisfiable in
-// any T_3 type — and the encoding returns a spurious verdict.  Multi-input is
-// fine: t3_role_of merges i_k → X but those flow through Algorithm B's P_σ
-// encoding, which is distinguisher-friendly; the conflation is harmful only on
-// the OUTPUT side.
+// any T_3 type — and the encoding returns a spurious verdict.  The single
+// input slot X conflates inputs the same way; is_algorithm_a_applicable
+// declines a second input stream.
 // Returns the number of distinct output streams the atoms' sides name.
 template <NodeType node>
 static size_t count_distinct_output_vars(
@@ -326,8 +345,8 @@ static size_t count_distinct_output_vars(
 			tref iv = tree<node>::get(side).find_top([](tref n) {
 				return is_child<node>(n, tree<node>::io_var); });
 			if (!iv) return;
-			const std::string& nm = get_var_name<node>(iv);
-			if (!nm.empty() && nm[0] == 'o') names.insert(nm);
+			if (t3_direction_of<node>(iv) == 2)
+				names.insert(get_var_name<node>(iv));
 		};
 		add_side(t[0].first());
 		add_side(t[0].second());
@@ -351,13 +370,8 @@ static result<atom_verdict> eval_pure_output_atom_at(
 	if (atom_has_any_input<node>(atom)) return r.with_value(atom_verdict::undecided);
 	const auto& t = tau::get(atom);
 	if (!t.has_child()) return r.with_value(atom_verdict::undecided);
-	size_t op = t[0].value.get_nt();
-	if      (op == tau::bf_nlt)   op = tau::bf_gteq;
-	else if (op == tau::bf_ngt)   op = tau::bf_lteq;
-	else if (op == tau::bf_ngteq) op = tau::bf_lt;
-	else if (op == tau::bf_nlteq) op = tau::bf_gt;
-	if (op != tau::bf_lt  && op != tau::bf_lteq && op != tau::bf_gt &&
-	    op != tau::bf_gteq && op != tau::bf_eq  && op != tau::bf_neq)
+	const size_t op = qlt_positive_op<node>(t[0].value.get_nt());
+	if (!qlt_is_comparison_op<node>(op))
 		return r.with_value(atom_verdict::undecided);
 
 	tref lhs = t[0].first();
@@ -388,18 +402,12 @@ static result<atom_verdict> eval_pure_output_atom_at(
 		auto p1 = lookup(lhs_io);
 		auto p2 = lookup(rhs_io);
 		if (!p1 || !p2) return r.with_value(atom_verdict::undecided);
-		omcat::qlt_type1 t1a{*p1, constants};
-		omcat::qlt_type1 t1b{*p2, constants};
-		omcat::relation rel;
-		if (*p1 == *p2) {
-			// Same T₁ position: constant strategy picks same value → EQ.
-			rel = omcat::relation::EQ;
-		} else {
-			omcat::rational va = t1a.realize();
-			omcat::rational vb = t1b.realize();
-			int c = omcat::cmp(va, vb);
-			rel = c < 0 ? omcat::relation::LT : (c == 0 ? omcat::relation::EQ : omcat::relation::GT);
-		}
+		if (tau::trim(lhs) != lhs_io || tau::trim(rhs) != rhs_io)
+			return r.with_value(atom_verdict::undecided);
+		// The same T₁ position gets the same constant value; distinct
+		// positions are ordered as their cells are.
+		omcat::relation rel = *p1 < *p2 ? omcat::relation::LT
+			: *p1 == *p2 ? omcat::relation::EQ : omcat::relation::GT;
 		return r.with_value(verdict_from_bool(rel_holds(rel, op)));
 	}
 	if (lhs_io || rhs_io) {
@@ -417,14 +425,14 @@ static result<atom_verdict> eval_pure_output_atom_at(
 // Enumerates T₁ positions per output variable; for each combo, substitutes
 // pure-output atom truth values into the LTL skeleton and uses `ltlfilt` to
 // simplify. If any combo reduces to "1" (true), the system wins with that
-// constant output choice. This fast-path avoids the expensive Algorithm B
-// ltlsynt call for formulas with trivially-satisfiable U/W/R right-sides.
+// constant output choice, the first such combo in enumeration order. This
+// fast-path avoids the expensive Algorithm B ltlsynt call.
 template <NodeType node>
 // LA-10: on success, returns the WINNING assignment (output stream name →
 // T1 position of its constant value); the caller materialises it as
 // `always(⋀ o_k = c_k)` so the strategy survives into execution and codegen.
 // nullopt when no combination is proven (an ltlfilt failure only demotes
-// that candidate) or the formula has no output stream.
+// that batch of candidates) or the formula has no output stream.
 static result<std::optional<std::map<std::string, int>>> constant_output_realizable(
 	tref fm,
 	const std::vector<std::pair<tref, std::string>>& atoms)
@@ -434,10 +442,9 @@ static result<std::optional<std::map<std::string, int>>> constant_output_realiza
 	std::set<std::string> out_names;
 	for (auto& [f, _] : atoms) {
 		auto ios = tau::get(f).select_top(is_child<node, tau::io_var>);
-		for (tref io_parent : ios) {
-			const std::string& nm = get_var_name<node>(io_parent);
-			if (!nm.empty() && nm[0] == 'o') out_names.insert(nm);
-		}
+		for (tref io_parent : ios)
+			if (t3_direction_of<node>(io_parent) == 2)
+				out_names.insert(get_var_name<node>(io_parent));
 	}
 	if (out_names.empty()) return r.with_value(std::nullopt);
 
@@ -465,6 +472,27 @@ static result<std::optional<std::map<std::string, int>>> constant_output_realiza
 
 	TAU_TRY(auto phi_star_base, (ltl_skeleton<node>(fm, atoms)));
 
+	// The candidates go to ltlfilt in batches, one process per batch; a
+	// failed batch only leaves its candidates unproven.
+	constexpr size_t batch_size = 64;
+	std::vector<std::map<std::string, int>> batch_pos;
+	std::vector<std::string> batch_phi;
+	auto flush = [&]() -> std::optional<std::map<std::string, int>> {
+		auto taut = are_tautologies(batch_phi, ltl_timeout_sec());
+		std::optional<std::map<std::string, int>> win;
+		if (taut.has_value()) {
+			for (size_t k = 0; k < batch_phi.size(); ++k)
+				if (taut.value()[k]) { win = batch_pos[k]; break; }
+			r.merge(std::move(taut));
+		} else {
+			append_rejected_candidate(r, "ltlfilt did not prove a constant "
+				"output a tautology", batch_phi.front(),
+				std::move(taut).report());
+		}
+		batch_pos.clear();
+		batch_phi.clear();
+		return win;
+	};
 	for (long long combo = 0; combo < total; ++combo) {
 		std::map<std::string, int> var_pos;
 		unsigned long long rem = (unsigned long long)combo;
@@ -492,44 +520,13 @@ static result<std::optional<std::map<std::string, int>>> constant_output_realiza
 				else pos = end;
 			}
 		}
-
-		// Quick pre-filter: a formula with remaining input props can only
-		// be a tautology if temporal operators make those props irrelevant.
-		// The patterns "A U true", "A W true", "A R true" can propagate to 1.
-		// Skip ltlfilt calls where none of these patterns are present.
-		bool has_input_prop = false;
-		for (size_t ci = 0; ci + 1 < phi.size(); ++ci)
-			if (phi[ci] == 'p' && std::isdigit((unsigned char)phi[ci+1])) {
-				has_input_prop = true; break;
-			}
-		if (has_input_prop) {
-			bool maybe_taut = (phi.find("U true") != std::string::npos ||
-			                   phi.find("W true") != std::string::npos ||
-			                   phi.find("R true") != std::string::npos ||
-			                   phi.find("U 1)") != std::string::npos  ||
-			                   phi.find("W 1)") != std::string::npos  ||
-			                   phi.find("R 1)") != std::string::npos);
-			if (!maybe_taut) continue;
-		}
-
-		// This fast path runs up to CAP times on the default
-		// Algorithm-B gate; an ltlfilt failure only leaves this
-		// candidate unproven.
-		auto taut = is_tautology(phi, ltl_timeout_sec());
-		const bool is_taut = taut.has_value() && taut.value();
-		if (taut.has_value()) r.merge(std::move(taut));
-		else {
-			auto sc = r.open("rejected candidate");
-			r.info("ltlfilt did not prove the constant output a "
-				"tautology", {{label::value, truncate_for_message(phi)}});
-			report rep = std::move(taut).report();
-			rep.demote_errors_to_warnings();
-			r.append(std::move(rep));
-		}
-		if (is_taut) {
-			LOG_DEBUG << "[ltl_aba] constant-output fast-path REALIZABLE "
-			          << "(combo=" << combo << ")";
-			return r.with_value(std::move(var_pos));
+		batch_pos.push_back(std::move(var_pos));
+		batch_phi.push_back(std::move(phi));
+		if (batch_phi.size() < batch_size && combo + 1 < total) continue;
+		if (auto win = flush()) {
+			LOG_DEBUG << "Constant outputs reduce the formula to a "
+				"tautology over the inputs: realizable";
+			return r.with_value(std::move(win));
 		}
 	}
 	return r.with_value(std::nullopt);
@@ -597,8 +594,8 @@ solve_ltl_aba_algorithm_a(
 	TAU_TRY(auto constants, omcat::collect_qlt_constants<node>(fm));
 	auto T3 = omcat::enumerate_qlt_T3(constants);
 	const size_t n_types = T3.size();
-	LOG_DEBUG << "[ltl_aba:algA] T3 count=" << n_types
-	          << " constants=" << constants.size();
+	LOG_DEBUG << "Algorithm A: " << n_types << " T_3 types over "
+		<< constants.size() << " qlt constants";
 	if (n_types == 0) return r.with_value(synthesis_declined<node>());
 
 	int K = (int)atoms.size();
@@ -616,8 +613,9 @@ solve_ltl_aba_algorithm_a(
 	std::string phi_star = rename_skeleton_props_to_d(
 		std::move(phi_star_skel), K);
 
-	auto bundle = alg_a::build_algorithm_a_skeleton(T1_size, K, feasible_set, phi_star);
-	LOG_DEBUG << "[ltl_aba:algA] skeleton: " << bundle.formula;
+	auto bundle = alg_a::build_algorithm_a_skeleton(T1_size, K, feasible_set,
+		phi_star, alg_d::initial_memory(constants));
+	LOG_DEBUG << "Algorithm A skeleton for ltlsynt: " << bundle.formula;
 
 	// R-bits + D-bits are system outputs; phi* uses D_i directly as propositions.
 	std::vector<std::string> input_props;
@@ -628,6 +626,7 @@ solve_ltl_aba_algorithm_a(
 	if (!realizable) return r.with_value(synthesis_unrealizable<node>());
 
 	ltl_aba_solution<node> sol;
+	sol.skeleton = bundle.formula;
 	// Populate sol.atoms with the d_i propositions phi_star uses, so
 	// downstream consumers (the codegen witness emitter in
 	// cpp_codegen.tmpl.h, the safety-formula extractor in
@@ -704,17 +703,22 @@ solve_ltl_aba_algorithm_b(
 	std::string phi_star = rename_skeleton_props_to_d(
 		std::move(phi_star_skel), K);
 
+	// No initial memory type is fixed, as A and D fix it: the P_sigma bits
+	// of step 0 are left to the environment. solve_ltl_aba offers this path
+	// no formula with a step guard, so no atom reads o[t-1] and the memory
+	// part of sigma decides no atom.
 	auto bundle = alg_b::build_algorithm_b_skeleton(
 		T1_size, T2_size, K, feasible_set_b, t2_pos_m, phi_star);
-	LOG_DEBUG << "[ltl_aba:algB] T2=" << T2_size << " T1=" << T1_size
-	          << " K=" << K << " n_pbits=" << bundle.n_pbits
-	          << " n_rbits=" << bundle.n_rbits;
+	LOG_DEBUG << "Algorithm B skeleton over " << K << " atoms, |T_2| = "
+		<< T2_size << ", |T_1| = " << T1_size << ", " << bundle.n_pbits
+		<< " P_sigma bits and " << bundle.n_rbits << " R bits";
 
 	TAU_TRY(auto ltlsynt_out, call_ltlsynt(bundle.formula, bundle.ins, bundle.outs));
 	auto& [realizable, hoa_text] = ltlsynt_out;
 	if (!realizable) return r.with_value(synthesis_unrealizable<node>());
 
 	ltl_aba_solution<node> sol;
+	sol.skeleton = bundle.formula;
 	TAU_TRY(sol.aut, parse_hoa(hoa_text));
 	// The strategy is over the P_σ / R bookkeeping bits, not over the user's
 	// data atoms (`sol.atoms` is intentionally left empty), so it cannot be
@@ -741,6 +745,7 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 	tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	result<propositional_synthesis<node>> r;
+	LOG_TRACE << "qlt_try_propositional_synthesis/fm: " << LOG_FM(fm);
 
 	ltl_aba_solution<node> sol;
 	sol.atoms = atoms;
@@ -774,15 +779,17 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 		std::string phi_star = rename_skeleton_props_to_d(
 			std::move(phi_star_skel), K);
 
-		LOG_DEBUG << "[ltl_aba:algD] T3=" << T3.size() << " T1=" << T1_size
-		          << " K=" << K << " phi_star=" << phi_star;
+		LOG_DEBUG << "Algorithm D over " << K << " atoms, " << T3.size()
+			<< " T_3 types, |T_1| = " << T1_size << ", skeleton phi*: "
+			<< phi_star;
 
 		// LG-12: fixed initial memory ρ₀ = type_of(0) — the
 		// interpreter's own lookback-at-t=0 convention.
 		TAU_TRY(auto realizable, alg_d::solve_algorithm_d(phi_star,
 			T1_size, T3, type_A, K,
 			alg_d::initial_memory(constants)));
-		LOG_DEBUG << "[ltl_aba:algD] result=" << (realizable ? "REALIZABLE" : "UNREALIZABLE");
+		LOG_DEBUG << "Algorithm D verdict: "
+			<< (realizable ? "realizable" : "unrealizable");
 
 		if (!realizable) { return r.with_value(synthesis_unrealizable<node>()); }
 
@@ -810,7 +817,8 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 			// Propositional call disagrees: restore the p_i names and fall
 			// through to the selection below, which reaches Algorithm A
 			// (D's applicability implies A's)
-			LOG_DEBUG << "[ltl_aba:algD] ltlsynt disagreed; falling through";
+			LOG_DEBUG << "The ltlsynt strategy call disagrees with "
+				"Algorithm D: falling through to Algorithm A";
 			for (int i = 0; i < K; ++i)
 				sol.atoms[(size_t) i].second = "p" + std::to_string(i);
 		} else {
@@ -820,12 +828,12 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 			return r.with_value(synthesis_solved(sol));
 		}
 	} else if (alg_d_mode) {
-		LOG_DEBUG << "[ltl_aba:algD] not applicable (input variables, non-qlt, "
-		             "large lookback, several outputs or an atom outside T_3);"
-		             " falling through to default";
+		LOG_DEBUG << "Algorithm D not applicable (input variables, non-qlt, "
+			"large lookback, several outputs or an atom outside T_3): "
+			"default routing";
 	}
 
-	// The choice comes from `--ltl-alg` / `set ltlalg` / TAU_LTL_ALG;
+	// The choice comes from `--ltl-alg` / `set ltl-alg` / TAU_LTL_ALG;
 	// ltl_algorithm_choice() (ltl_aba_limits.h) validates it and reports an
 	// unrecognised value once, returning "" for the default routing.
 	const bool alg_b_mode = alg_choice.empty() || alg_choice == "B";
@@ -854,9 +862,8 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 		TAU_TRY(alg_a_can_classify_ok,
 			alg_a_can_classify<node>(fm, sol.atoms));
 		if (!alg_a_can_classify_ok)
-			LOG_DEBUG << "[ltl_aba] atom outside T_3 "
-			             "(top/bot qlt constant?) — "
-			             "skipping Algorithm A";
+			LOG_DEBUG << "An atom no T_3 type classifies (a top/bot "
+				"qlt constant): Algorithms A and B skipped";
 
 		// Algorithm A's T_3 encoding has a SINGLE current-output slot
 		// (Y) and a SINGLE past-output slot (M).  Two distinct output
@@ -866,32 +873,26 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 		// Y<0" — unsatisfiable in any T_3 type — so Algorithm A
 		// returns spurious UNREALIZABLE.  Multi-output specs must
 		// fall through to the default ABA-oracle path which builds
-		// disjoint per-variable constraints.
-		//
-		// (Multi-input is fine: t3_role_of merges i_k → X but those
-		// flow through Algorithm B's P_σ encoding which is
-		// distinguisher-friendly.  The conflation is harmful only on
-		// the OUTPUT side.)
+		// disjoint per-variable constraints.  The single input slot
+		// X is guarded the same way, in is_algorithm_a_applicable.
 		const size_t n_out_vars =
 			count_distinct_output_vars<node>(sol.atoms);
 		if (n_out_vars > 1) {
 			alg_a_can_classify_ok = false;
-			LOG_DEBUG << "[ltl_aba] multiple output vars ("
-			          << n_out_vars
-			          << ") — Algorithm A's single-Y/M slot would "
-			             "conflate them; falling through to default "
-			             "ABA-oracle path";
+			LOG_DEBUG << "Output variables sharing Algorithm A's single "
+				"Y slot: " << n_out_vars << ", Algorithms A and B skipped";
 		}
 
 		if (!any_input && alg_a_can_classify_ok) {
 			// Pure-output: Algorithm A is sound and fast.
-			LOG_DEBUG << "[ltl_aba] using Algorithm A (pure-output)";
+			LOG_DEBUG << "No input variable: Algorithm A synthesises";
 			TAU_TRY(auto alg_a_syn,
 				solve_ltl_aba_algorithm_a<node>(fm, sol.atoms));
 			return r.with_value(std::move(alg_a_syn));
 		}
 		if (alg_a_mode)
-			LOG_DEBUG << "[ltl_aba] algorithm A (ltl-alg) ignored because input variables are present";
+			LOG_DEBUG << "Algorithm A (ltl-alg) ignored: input "
+				"variables are present";
 		// Algorithm B is only sound when the same T_3-classification
 		// holds: it shares the symbolic atom-mask with Algorithm A.
 		// Atoms that don't classify (top/bot qlt constants etc.)
@@ -938,7 +939,9 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 					omcat::qlt_type1 t1;
 					t1.pos = pos;
 					t1.constants = constants;
-					omcat::rational v = t1.realize();
+					auto w = t1.realize();
+					if (!w) { built_ok = false; break; }
+					omcat::rational v = *w;
 					std::string lit = std::to_string(v.p)
 						+ (v.q == 1 ? std::string()
 						   : "/" + std::to_string(v.q));
@@ -948,15 +951,19 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 						+ lit + "}:qlt";
 					typename tree<node>::get_options opts;
 					opts.parse.start = tree<node>::wff;
-					// A failed parse stays inside the
-					// fail-safe fallback below, so merge
-					// the report without an early return.
-					auto eq_opt = r.merge_take(tree<node>::get(
-						expr, std::move(opts)));
-					if (!eq_opt || !*eq_opt) {
+					// A failed parse takes the fail-safe
+					// fallback below: its report is a
+					// rejected candidate, not an error.
+					auto parsed = tree<node>::get(expr,
+						std::move(opts));
+					if (!parsed.has_value() || !parsed.value()) {
+						append_rejected_candidate(r, "the constant-output "
+							"witness did not parse", expr,
+							std::move(parsed).report());
 						built_ok = false; break;
 					}
-					tref eq = *eq_opt;
+					tref eq = parsed.value();
+					r.merge(std::move(parsed));
 					eq = resolve_io_vars<node>(
 						*definitions<node>::instance()
 							.get_io_context(), eq);
@@ -969,6 +976,8 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 					trivial.const_formula =
 						tree<node>::build_wff_always(conj);
 					trivial.executable = true;
+					LOG_DEBUG << "Constant-output strategy: "
+						<< LOG_FM(trivial.const_formula);
 				} else {
 					// Fail-safe: keep the sound verdict, but
 					// the strategy is not executable.
@@ -981,16 +990,26 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 				return r.with_value(synthesis_solved(trivial));
 			}
 			// Has input vars: Algorithm B required for soundness.
-			LOG_DEBUG << "[ltl_aba] using Algorithm B (P_σ binary encoding)";
-			TAU_TRY(auto alg_b_syn,
-				solve_ltl_aba_algorithm_b<node>(fm, sol.atoms));
-			return r.with_value(std::move(alg_b_syn));
+			// An Algorithm B run that gives no verdict (a timeout,
+			// an ltlsynt failure) declines: the default path decides.
+			LOG_DEBUG << "Input variables present: Algorithm B (P_sigma "
+				"binary encoding) synthesises";
+			auto alg_b_syn = solve_ltl_aba_algorithm_b<node>(fm, sol.atoms);
+			if (!alg_b_syn.has_value()) {
+				append_rejected_candidate(r, "Algorithm B gave no verdict; the "
+					"default path decides", tree<node>::get(fm).to_str(),
+					std::move(alg_b_syn).report());
+				return r.with_value(synthesis_declined<node>());
+			}
+			TAU_TRY(auto solved, std::move(alg_b_syn));
+			return r.with_value(std::move(solved));
 		}
 		if (!alg_a_can_classify_ok)
-			LOG_DEBUG << "[ltl_aba] T_3 cannot classify atoms — "
-			             "falling through to default ABA-oracle path";
+			LOG_DEBUG << "Atoms outside the T_3 encoding: the default "
+				"ABA-oracle path decides";
 	} else if (alg_b_mode) {
-		LOG_DEBUG << "[ltl_aba] Alg B not applicable; using default path";
+		LOG_DEBUG << "Algorithm B not applicable: the default ABA-oracle "
+			"path decides";
 	}
 
 	return r.with_value(synthesis_declined<node>());

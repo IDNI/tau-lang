@@ -195,6 +195,29 @@ TEST_SUITE("get_one_zero") {
 	}
 }
 
+TEST_SUITE("get_vars") {
+	// x2 x3 | x2' x3 x4 has two x3 nodes, and only the second has x4 below it.
+	TEST_CASE("the variables below every node of a variable are collected") {
+		bdd_init<Bool>();
+		auto f = (hb::bit(true, 2) & hb::bit(true, 3))
+			| (hb::bit(false, 2) & hb::bit(true, 3) & hb::bit(true, 4));
+		CHECK(f->get_vars() == std::set<int_t>{ 2, 3, 4 });
+	}
+
+	TEST_CASE("every function over three variables gives the variables it depends on") {
+		bdd_init<Bool>();
+		for (unsigned t = 0; t < 256; ++t) {
+			CAPTURE(t);
+			auto f = from_truth_table(t);
+			std::set<int_t> depends;
+			for (int_t v = 1; v <= 3; ++v)
+				if (under(f, { { v, false } }) != under(f, { { v, true } }))
+					depends.insert(v);
+			CHECK(f->get_vars() == depends);
+		}
+	}
+}
+
 TEST_SUITE("Bool engine members") {
 	TEST_CASE("eliminations and evaluation over the two leaves") {
 		bdd_init<Bool>();
@@ -211,6 +234,25 @@ TEST_SUITE("Bool engine members") {
 			std::map<int_t, Bool> m{ { 1, Bool((row & 1u) != 0) },
 				{ 2, Bool((row & 2u) != 0) } };
 			CHECK(f->eval(m) == (row == 1));
+		}
+	}
+
+	TEST_CASE("substitution and conditioning agree with composition") {
+		bdd_init<Bool>();
+		for (unsigned t = 0; t < 256; t += 7) {
+			CAPTURE(t);
+			auto f = from_truth_table(t);
+			auto g = from_truth_table(255 - 3 * t % 256);
+			for (size_t v = 1; v <= 3; ++v) {
+				CAPTURE(v);
+				const int_t iv = static_cast<int_t>(v);
+				CHECK(f->subst(v, g) == f->compose({ { iv, g } }));
+				CHECK(f->sub0(v) == under(f, { { iv, false } }));
+				CHECK(f->sub1(v) == under(f, { { iv, true } }));
+				CHECK(f->condition(v, g)
+					== (f->compose({ { iv, under(g, { { iv, false } }) } })
+					| f->compose({ { iv, ~under(g, { { iv, true } }) } })));
+			}
 		}
 	}
 }

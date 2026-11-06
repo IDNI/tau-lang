@@ -25,7 +25,7 @@ inline static bool use_debug_output_in_sat = false;
 
 /// Cap on the fixpoint searches in `find_fixpoint_phi`/`find_fixpoint_chi`;
 /// 0 = unlimited. A runtime parameter by policy, never a header constant —
-/// set via `--max-fixpoint-steps` or REPL `fixpointsteps`, or
+/// set via `--max-fixpoint-steps` or REPL `set max-fixpoint-steps`, or
 /// `api::set_max_fixpoint_steps`. These searches have no convergence
 /// guarantee, so an unlimited run on a non-converging spec does not
 /// terminate. The shipped default is therefore FINITE (500): reaching it is
@@ -36,7 +36,8 @@ inline size_t max_fixpoint_steps = 500;
 /// Cap on `to_unbounded_continuation`'s eventual-flag search past the flag
 /// boundary; 0 = unlimited. Same convergence caveat as `max_fixpoint_steps`, and
 /// reaching it is likewise an error without a verdict. Shipped default 500
-/// (finite, see above); set via `--max-flag-search-steps`, REPL `flagsteps`,
+/// (finite, see above); set via `--max-flag-search-steps`, REPL
+/// `set max-flag-search-steps`,
 /// or `api::set_max_flag_search_steps`.
 inline size_t max_flag_search_steps = 500;
 
@@ -188,6 +189,49 @@ result<tref> transform_io_var(tref io_var, int_t time_point) {
 
 /**
  * @internal
+ * @brief The shared body of `existentially_quantify_output_streams`
+ * (@p outputs true: `ex` over the output streams) and
+ * `universally_quantify_input_streams` (@p outputs false: `all` over the
+ * input streams).
+ * @endinternal
+ */
+template <NodeType node, bool outputs>
+tref quantify_streams_at(tref fm, const trefs& io_vars, int_t time_point,
+	const auto& initials)
+{
+	using tau = tree<node>;
+	subtree_set<node> cache;
+	for (tref io_var : io_vars) {
+		// An io_var classified as neither (see transform_io_var) would be
+		// quantified as the other direction; make that loud instead of
+		// defaulting silently.
+		DBG(assert(tau::get(io_var)[0].is_input_variable()
+			|| tau::get(io_var)[0].is_output_variable());)
+		// Skip the streams of the other direction
+		if constexpr (outputs) {
+			if (tau::get(io_var)[0].is_input_variable()) continue;
+		} else if (tau::get(io_var)[0].is_output_variable()) continue;
+		// Skip initial conditions
+		if (is_io_initial<node>(io_var)) continue;
+		// Do not quantify time steps which are predefined by initial conditions
+		if (initials.contains({
+			get_var_name<node>(io_var), time_point })) continue;
+		size_t type = tau::get(io_var).get_ba_type();
+		tref name = get_var_name_node<node>(io_var);
+		tref var = tau::trim(outputs
+			? build_out_var_at_n<node>(name, time_point, type)
+			: build_in_var_at_n<node>(name, time_point, type));
+		// Due to the way that phi/chi infinity are build, we do not
+		// rename the bound variables
+		if (cache.emplace(var).second) fm = outputs
+			? tau::build_wff_ex(var, fm, false)
+			: tau::build_wff_all(var, fm, false);
+	}
+	return fm;
+}
+
+/**
+ * @internal
  * @brief Prefix @p fm with `ex` quantifiers over every output stream at
  * @p time_point — the output half of the time-compatible quantification
  * pattern (see README.md, "Satisfiability and execution").
@@ -212,34 +256,7 @@ template <NodeType node>
 tref existentially_quantify_output_streams(tref fm, const trefs& io_vars,
                                 int_t time_point, const auto& initials)
 {
-	using tau = tree<node>;
-	// This map is needed in order to get the minimal shift for streams with same name
-	std::set<size_t> quantifiable_o_vars;
-	for (size_t i = 0; i < io_vars.size(); ++i) {
-		// Skip input streams. An io_var classified as neither (see
-		// transform_io_var) would be quantified existentially below as if it
-		// were an output; make that loud instead of defaulting silently.
-		DBG(assert(tau::get(io_vars[i])[0].is_input_variable()
-			|| tau::get(io_vars[i])[0].is_output_variable());)
-		if (tau::get(io_vars[i])[0].is_input_variable()) continue;
-		// Skip initial conditions
-		if (is_io_initial<node>(io_vars[i])) continue;
-		quantifiable_o_vars.insert(i);
-	}
-	subtree_set<node> cache;
-	for (size_t pos : quantifiable_o_vars) {
-		// Do not quantify time steps which are predefined by initial conditions
-		if (initials.contains({
-			get_var_name<node>(io_vars[pos]), time_point })) continue;
-		size_t type = tau::get(io_vars[pos]).get_ba_type();
-		tref var = tau::trim(build_out_var_at_n<node>(
-			get_var_name_node<node>(io_vars[pos]), time_point, type));
-		auto res = cache.emplace(var);
-		// Due to the way that phi/chi infinity are build, we do not
-		// rename the bound variables
-		if (res.second) fm = tau::build_wff_ex(var, fm, false);
-	}
-	return fm;
+	return quantify_streams_at<node, true>(fm, io_vars, time_point, initials);
 }
 
 /**
@@ -268,34 +285,7 @@ template <NodeType node>
 tref universally_quantify_input_streams(tref fm, const trefs& io_vars,
 					int_t time_point, const auto& initials)
 {
-	using tau = tree<node>;
-	// This map is needed in order to get the minimal shift for streams with same name
-	std::set<size_t> quantifiable_i_vars;
-	for (size_t i = 0; i < io_vars.size(); ++i) {
-		// Fail loudly on an unclassified io_var, like the existential
-		// sibling does.
-		DBG(assert(tau::get(io_vars[i])[0].is_input_variable()
-			|| tau::get(io_vars[i])[0].is_output_variable());)
-		// Skip output streams
-		if (tau::get(io_vars[i])[0].is_output_variable()) continue;
-		// Skip initial conditions
-		if (is_io_initial<node>(io_vars[i])) continue;
-		quantifiable_i_vars.insert(i);
-	}
-	subtree_set<node> cache;
-	for (size_t pos : quantifiable_i_vars) {
-		// Do not quantify time steps which are predefined by initial conditions
-		if (initials.contains({
-			get_var_name<node>(io_vars[pos]), time_point })) continue;
-		size_t type = tau::get(io_vars[pos]).get_ba_type();
-		tref var = tau::trim(build_in_var_at_n<node>(
-			get_var_name_node<node>(io_vars[pos]), time_point, type));
-		auto res = cache.emplace(var);
-		// Due to the way that phi/chi infinity are build, we do not
-		// rename the bound variables
-		if (res.second) fm = tau::build_wff_all(var, fm, false);
-	}
-	return fm;
+	return quantify_streams_at<node, false>(fm, io_vars, time_point, initials);
 }
 
 /**
@@ -410,6 +400,36 @@ void warn_dead_time_constraints(tref fm, R& r) {
 	check(tau::get(fm).select_top(is_child<node, tau::wff_always>));
 	for (tref st : tau::get(fm).select_top(
 		is_child<node, tau::wff_sometimes>)) check({ st });
+}
+
+/**
+ * @brief Warn on a variable named `X` or `Y` in a formula over streams.
+ *
+ * Tau has no next or previous operator, so `G(X o1[t] = 1)` reads `X` as a
+ * variable conjoined with `o1[t]` and is decided as such.
+ * @tparam node Tree node type.
+ * @tparam R A result or report type with a `warning(msg, attrs)` member.
+ * @param fm Formula as written; may be null (nothing is checked).
+ * @param r Receives one warning per name found.
+ */
+template <NodeType node, typename R>
+void warn_next_operator_names(tref fm, R& r) {
+	using tau = tree<node>;
+	if (!fm || !tau::get(fm).find_top(is_child<node, tau::io_var>)) return;
+	bool x = false, y = false;
+	for (tref v : tau::get(fm).select_top(is<node, tau::variable>)) {
+		if (tau::get(v).child_is(tau::io_var)) continue;
+		const std::string& n = get_var_name<node>(v);
+		x = x || n == "X", y = y || n == "Y";
+	}
+	if (x) r.warning("X is not an operator: it is read as a variable, "
+		"conjoined with the term after it; the value of a stream at the "
+		"next step is a forward index such as o1[t+1]",
+		{{label::name, "X"}});
+	if (y) r.warning("Y is not an operator: it is read as a variable, "
+		"conjoined with the term after it; the value of a stream at the "
+		"previous step is a lookback such as o1[t-1]",
+		{{label::name, "Y"}});
 }
 
 /**
@@ -645,9 +665,7 @@ result<bool> is_run_satisfiable(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
 
-	DBG(LOG_TRACE
-		<< "is_run_satisfiable begin\n"
-		<< "is_run_satisfiable[fm]: " << LOG_FM(fm);)
+	LOG_TRACE << "is_run_satisfiable/fm: " << LOG_FM(fm);
 
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -680,15 +698,13 @@ result<bool> is_run_satisfiable(tref fm) {
 		io_vars.pop_back();
 	}
 
-	DBG(LOG_TRACE << "is_run_satisfiable[sat_fm]: " << LOG_FM(sat_fm));
+	LOG_DEBUG << "Run with inputs universally and outputs existentially "
+		"quantified in time order: " << LOG_FM(sat_fm);
 
 	TAU_TRY(tref sat_normed, normalize_non_temp<node>(sat_fm));
 	TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(sat_normed));
 	r = sat;
-
-	DBG(LOG_TRACE
-		<< "is_run_satisfiable[result]: " << r.value() << "\n"
-		<< "is_run_satisfiable end\n");
+	LOG_TRACE << "is_run_satisfiable/result: " << LOG_VAL(sat);
 
 	DBG(assert(r.is_well_formed());)
 	return r;
@@ -823,6 +839,23 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, co
 	return r.with_value(uconst_ctns);
 }
 
+// Whether `a` implies `b`, for a fixpoint search. An undecided implication
+// leaves the step unrolled: it answers false, sets `undecided` when given
+// and joins `r` as a rejected candidate, not a verdict.
+template <NodeType node>
+bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
+	auto ir = is_nso_impl<node>(a, b);
+	if (ir.has_value()) {
+		bool v = ir.value();
+		r.merge(std::move(ir));
+		return v;
+	}
+	if (undecided) *undecided = true;
+	append_rejected_candidate(r, "the fixpoint implication could not be "
+		"decided", TAU_TO_STR(b), std::move(ir).report());
+	return false;
+}
+
 /**
  * @internal
  * @brief Compute the unbounded (infinite-horizon) continuation of an
@@ -865,6 +898,7 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 {
 	using tau = tree<node>;
 	result<std::pair<tref, int_t>> r;
+	LOG_TRACE << "find_fixpoint_phi/base_fm: " << LOG_FM(base_fm);
 	TAU_TRY(tref phi_at_time, fm_at_time_point<node>(base_fm, io_vars, time_point));
 	tref phi_prev = tau::build_wff_and(ctn_initials, phi_at_time);
 	int_t step_num = 1;
@@ -872,7 +906,7 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	TAU_TRY(tref phi, build_step<node>(base_fm, phi_prev, io_vars, initials,
 						step_num, time_point, cache));
 
-	LOG_DEBUG << "Continuation at step " << step_num << ": " << LOG_FM(phi);
+	LOG_DEBUG << "Phi iterate at step " << step_num << ": " << LOG_FM(phi);
 
 	int_t lookback = get_max_shift<node>(io_vars);
 	// Find fix point once all initial conditions have been passed and
@@ -886,22 +920,11 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	// The implication is checked on the RAW iterates on purpose:
 	// normalizing the accumulated telescope at every step costs more wall
 	// time than it saves (it only lowers peak memory).
+	// Each iterate conjoins the previous one, so an implication left
+	// undecided stays undecided at every later step.
+	bool undecided = false;
 	auto impl = [&](tref a, tref b) {
-		auto ir = is_nso_impl<node>(a, b);
-		if (ir.has_value()) {
-			bool v = ir.value();
-			r.merge(std::move(ir));
-			return v;
-		}
-		// an undecided implication leaves the step unrolled: a rejected
-		// candidate, not a verdict
-		auto sc = r.open("rejected candidate");
-		r.info("the fixpoint implication could not be decided",
-			{{label::value, truncate_for_message(TAU_TO_STR(b))}});
-		report cand = std::move(ir).report();
-		cand.demote_errors_to_warnings();
-		r.append(std::move(cand));
-		return false;
+		return fixpoint_implies<node>(r, a, b, &undecided);
 	};
 	while (step_num < lookback || !impl(phi_prev, phi)){
 		// a solver question left without an answer ends the search: no
@@ -910,19 +933,23 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 			return r.with_error(code::solver_error,
 				"the search stopped once a solver question went "
 				"unanswered");
+		if (undecided)
+			return r.with_error(code::solver_error,
+				"the search stopped once a fixpoint implication "
+				"went undecided: every later step asks it again");
 		if (max_fixpoint_steps
 			&& step_num >= (int_t)max_fixpoint_steps) {
 			// A bounded give-up is not a fixpoint: the partial phi
 			// would decide the query with a formula that is neither
 			// the continuation nor a refutation. Surface it as an
 			// error so the caller reports it instead of a verdict
-			// (--max-fixpoint-steps / `set fixpointsteps`;
+			// (--max-fixpoint-steps / `set max-fixpoint-steps`;
 			// 0 = unlimited).
 			return r.with_error(code::solver_error,
 				"find_fixpoint_phi: exceeded "
 				+ std::to_string(max_fixpoint_steps)
 				+ " steps without reaching a fixpoint, giving up; "
-				"raise --max-fixpoint-steps (`set fixpointsteps`, "
+				"raise --max-fixpoint-steps (`set max-fixpoint-steps`, "
 				"0 = unlimited) to decide this specification",
 				{{label::limit, max_fixpoint_steps}});
 		}
@@ -932,11 +959,12 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 		TAU_TRY(phi, build_step<node>(base_fm, phi_prev, io_vars, initials,
 							step_num, time_point, cache));
 
-		LOG_DEBUG << "Continuation at step " << step_num << ": "
+		LOG_DEBUG << "Phi iterate at step " << step_num << ": "
 								<< LOG_FM(phi);
 	}
-	LOG_DEBUG << "Unbounded continuation of Tau formula reached fixpoint"
-		<< " after " << step_num-1 << " steps: " << LOG_FM(phi_prev);
+	LOG_DEBUG << "Fixpoint phi_inf reached after " << step_num - 1
+		<< " steps: the next step implies no more";
+	LOG_TRACE << "find_fixpoint_phi/phi_prev: " << LOG_FM(phi_prev);
 	return r.with_value(std::make_pair(phi_prev, step_num - 1));
 }
 
@@ -992,6 +1020,8 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 {
 	using tau = tree<node>;
 	result<std::pair<tref, int_t>> r;
+	LOG_TRACE << "find_fixpoint_chi/chi_base: " << LOG_FM(chi_base);
+	LOG_TRACE << "find_fixpoint_chi/st: " << LOG_FM(st);
 	const int_t lookback = get_max_shift<node>(io_vars);
 	const int_t first_state = time_point - lookback;
 	const bool weakening = !tau::get(st).equals_T();
@@ -1009,28 +1039,17 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 		return normalize_non_temp<node>(tau::build_wff_and(chi_now, next));
 	};
 	auto impl = [&](tref a, tref b) {
-		auto ir = is_nso_impl<node>(a, b);
-		if (ir.has_value()) {
-			bool v = ir.value();
-			r.merge(std::move(ir));
-			return v;
-		}
-		// an undecided implication leaves the step unrolled: a rejected
-		// candidate, not a verdict
-		auto sc = r.open("rejected candidate");
-		r.info("the fixpoint implication could not be decided",
-			{{label::value, truncate_for_message(TAU_TO_STR(b))}});
-		report cand = std::move(ir).report();
-		cand.demote_errors_to_warnings();
-		r.append(std::move(cand));
-		return false;
+		return fixpoint_implies<node>(r, a, b);
 	};
 
 	TAU_TRY(tref chi_prev, normalize_non_temp<node>(
 					tau::build_wff_and(chi_now, st_now)));
 	int_t step_num = 1;
 	TAU_TRY(tref chi, step(chi_prev));
-	LOG_DEBUG << "Continuation at step " << step_num << ": " << LOG_FM(chi);
+	LOG_DEBUG << "Chi iterate at step " << step_num
+		<< (weakening ? " (states that can force the flags down): "
+			: " (states that keep the always part): ")
+		<< LOG_FM(chi);
 
 	// Same unbounded-search concern as find_fixpoint_phi above, and
 	// the same cap (global max_fixpoint_steps, default 500, 0 = unlimited).
@@ -1046,20 +1065,21 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 			// Same contract as find_fixpoint_phi: a give-up yields no
 			// result rather than a partial chi.
 			return r.with_error(code::solver_error,
-				"find_fixpoint_chi exceeded the fixpoint step limit "
-				"without reaching a fixpoint, giving up; raise "
-				"--max-fixpoint-steps (`set fixpointsteps`, "
+				"find_fixpoint_chi: exceeded "
+				+ std::to_string(max_fixpoint_steps)
+				+ " steps without reaching a fixpoint, giving up; raise "
+				"--max-fixpoint-steps (`set max-fixpoint-steps`, "
 				"0 = unlimited) to decide this specification",
 				{{label::limit, max_fixpoint_steps}});
 		}
 		chi_prev = chi, ++step_num;
 		TAU_TRY(chi, step(chi_prev));
-		LOG_DEBUG << "Continuation at step " << step_num << ": "
+		LOG_DEBUG << "Chi iterate at step " << step_num << ": "
 			<< LOG_FM(chi);
 	}
-	LOG_DEBUG << "Unbounded continuation of Tau formula "
-		<< "reached fixpoint after " << step_num - 1 << " steps: "
-		<< LOG_FM(chi_prev);
+	LOG_DEBUG << "Fixpoint chi_inf reached after " << step_num - 1
+		<< " steps";
+	LOG_TRACE << "find_fixpoint_chi/chi_prev: " << LOG_FM(chi_prev);
 	return r.with_value(std::make_pair(chi_prev, step_num - 1));
 }
 
@@ -1213,10 +1233,9 @@ size_t& ctn_flag_counter() {
  * new flag stream's value at the time points within the constraint's
  * initial phase (see `is_initial_ctn_phase`).
  * @param flag_rules [out] Conjunction of recurrence rules relating each
- * flag's value at one time point to the previous one, taking @p lookback
- * into account.
- * @param lookback Lookback of the surrounding formula, used to pick which
- * previous time point the flag rule refers to.
+ * flag's value at `t` to its value at `t-1`.
+ * @param lookback Lookback of the whole formula: the initial conditions
+ * reach at least `start_time + lookback`.
  * @param start_time Time step at which the run begins (used to seed
  * initial conditions).
  * @param reset_ctn_id When `true`, resets the flag-numbering counter
@@ -1275,14 +1294,17 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 		tref flag_iovar = tau::trim(
 			build_out_var_at_t<node>(var, flag_type, ctnvar));
 
-		// Take lookback of formula into account for constructing rule
+		// The clause reads the flag at its own step, so the rule must reach
+		// that step whatever the lookback: it holds at _fk[t-1] and _fk[t].
 		tref flag_rule1 = build_prev_flag_on_lookback<node>(
-						var, ctnvar, lookback);
-		tref flag_rule2 = build_flag_on_lookback<node>(
-						var, ctnvar, lookback);
+						var, ctnvar, 1);
+		tref flag_rule2 = build_flag_on_lookback<node>(var, ctnvar, 1);
 		changes[ctn] = tau::trim(to_eq_1(tau::get(tau::bf, flag_iovar)));
-		if (ct() | tau::ctn_gt || ct() | tau::ctn_gteq) {
-			// Add flag rule _fk[lookback] != 0 -> _fk[lookback-1] = 1
+		// `k > t` is a "less" constraint: false once t reaches k
+		const bool greater = (ct() | tau::ctn_gt || ct() | tau::ctn_gteq)
+			!= ct[0][0].is(tau::num);
+		if (greater) {
+			// Add flag rule _fk[t-1] != 0 -> _fk[t] = 1
 			auto flag_rule = tau::build_wff_or(
 				tau::build_bf_eq_0(flag_rule1),
 				to_eq_1(flag_rule2));
@@ -1290,23 +1312,19 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 			flag_rules = tau::build_wff_and(flag_rules, flag_rule);
 		} else {
 			// Flag is of type less or less_equal
-			// Add flag rule _fk[lookback] != 1 -> _fk[lookback-1] = 0
+			// Add flag rule _fk[t-1] != 1 -> _fk[t] = 0
 			auto flag_rule = tau::build_wff_or(to_eq_1(flag_rule1),
 						tau::build_bf_eq_0(flag_rule2));
 			// Conjunct flag rule with formula
 			flag_rules = tau::build_wff_and(flag_rules, flag_rule);
 		}
 
-		// Add initial conditions for flag
-		int_t t = start_time;
-		// Check if start_time is higher then initial ctn phase
-		if (is_initial_ctn_phase<node>(ctn, t))
-			while (is_initial_ctn_phase<node>(ctn, t)) {
-				TAU_TRY(tref inits, create_initial(ctn, flag_iovar, t));
-				flag_initials = inits;
-				++t;
-			}
-		else { // The flag needs to be initialized
+		// The rule binds no step before the formula's lookback, so the
+		// initial conditions run at least that far: a free flag there
+		// could carry an expired constraint past it.
+		for (int_t t = start_time; t == start_time || t <= start_time
+			+ lookback || is_initial_ctn_phase<node>(ctn, t); ++t)
+		{
 			TAU_TRY(tref inits, create_initial(ctn, flag_iovar, t));
 			flag_initials = inits;
 		}
@@ -1363,14 +1381,26 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	using tau = tree<node>;
 	result<tref> r;
 
-	DBG(LOG_TRACE
-		<< "always_to_unbounded_continuation begin\n"
-		<< "always_to_unbounded_continuation[fm]: " << LOG_FM(fm) << "\n";)
+	LOG_TRACE << "always_to_unbounded_continuation/fm: " << LOG_FM(fm);
 
 	DBG({ auto nbc = has_no_boolean_combs_of_models<node>(fm);
 		assert(nbc.has_value() && nbc.value()); })
 
 	if (tau::get(fm).child_is(tau::wff_always)) fm = tau::trim2(fm);
+
+	// Each unrolled step of a U, R, W, S or T body puts that operator
+	// under a quantifier, where no implication is decided: the fixpoint
+	// search would unroll a growing formula up to max_fixpoint_steps.
+	if (tau::get(fm).find_top([](tref n) {
+		return is_child<node>(n, tau::wff_until)
+			|| is_child<node>(n, tau::wff_release)
+			|| is_child<node>(n, tau::wff_weak_until)
+			|| is_child<node>(n, tau::wff_since)
+			|| is_child<node>(n, tau::wff_trigger);
+	})) return r.with_error(code::unsupported_operation,
+		"an always-part with U, R, W, S or T has no step-by-step "
+		"continuation; only the LTL pipeline decides it",
+		{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 
 	// Preparation to transform flags to output streams
 	trefs io_vars = tau::get(fm).select_top(is_child<node, tau::io_var>);
@@ -1385,9 +1415,8 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	} else fm = transformed_fm;
 	fm = tau::build_wff_and(fm, flag_rules);
 
-	DBG(LOG_TRACE
-		<< "always_to_unbounded_continuation(removed flags): "
-		<< LOG_FM(tau::build_wff_and(fm, flag_initials)) << "\n";)
+	LOG_DEBUG << "Always-part with time constraints turned into flag "
+		"streams: " << LOG_FM(tau::build_wff_and(fm, flag_initials));
 
 	// TODO (LOW) Maybe is better to compute io_vars separately and merge them
 	io_vars = tau::get(tau::build_wff_and(fm, flag_initials))
@@ -1412,6 +1441,8 @@ result<tref> always_to_unbounded_continuation(tref fm,
 		ubd_ctn = normed;
 	}
 	ubd_ctn = transform_back_non_initials<node>(ubd_ctn, point_after_inits - 1);
+	LOG_DEBUG << "Unbounded continuation phi_inf back in relative time: "
+		<< LOG_FM(ubd_ctn);
 
 	// Run phi_inf until all initial conditions are taken into account
 	io_vars = tau::get(ubd_ctn).select_top(is_child<node, tau::io_var>);
@@ -1428,14 +1459,16 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	for (int_t t = s; t < point_after_inits + lookback; ++t) {
 		TAU_TRY(tref current_step, fm_at_time_point<node>(ubd_ctn, io_vars, t));
 		run = tau::build_wff_and(run, current_step);
-
-		DBG(LOG_TRACE << "always_to_unbounded_continuation[run]: " << LOG_FM(run) << "\n";)
+		LOG_DEBUG << "Run of phi_inf up to time point " << t << ": "
+			<< LOG_FM(run);
 
 		// Check if run is still sat
 		TAU_TRY(auto normed_run, normalize_non_temp<node>(run));
 		run = normed_run;
 		TAU_TRY(auto sat, is_run_satisfiable<node>(run));
 		if (!sat) {
+			LOG_DEBUG << "Run is unsat at time point " << t
+				<< ": the initial conditions contradict phi_inf";
 			print_fixpoint_info(
 				"Temporal normalization of G specification reached fixpoint after "
 				+ std::to_string(steps) +
@@ -1453,19 +1486,19 @@ result<tref> always_to_unbounded_continuation(tref fm,
 		TAU_TO_STR(tau::get(result).child_is(tau::wff_always)
 			? tau::trim2(result) : result), output);
 
-	DBG(LOG_TRACE
-		<< "always_to_unbounded_continuation[result]: " << LOG_FM(result) << "\n"
-		<< "always_to_unbounded_continuation end\n";)
+	LOG_TRACE << "always_to_unbounded_continuation/result: " << LOG_FM(result);
 	return r.with_value(result);
 }
 
-// Conjunction of `i = _<i>_<number>` over the input streams `i` of
-// @p io_vars, each `_<i>_<number>` an uninterpreted constant of the stream's
-// type named after it; `T` when @p io_vars holds no input stream.
+// Each input stream `i` of @p io_vars, in order, with the uninterpreted
+// constant `_<i>_<number>` of its guard, of the stream's type and named
+// after it.
 template <NodeType node>
-tref create_guard(const trefs& io_vars, const int_t number) {
+std::vector<std::pair<tref, tref>> guard_constants(const trefs& io_vars,
+	const int_t number)
+{
 	using tau = tree<node>;
-	tref guard = tau::_T();
+	std::vector<std::pair<tref, tref>> constants;
 	for (tref io_var : io_vars) {
 		// Check if input stream variable. An io_var classified as neither (see
 		// transform_io_var) contributes no conjunct, so the guard silently
@@ -1475,13 +1508,40 @@ tref create_guard(const trefs& io_vars, const int_t number) {
 		if (tau::get(io_var).is_input_variable()) {
 			// Give name of io_var and make it non-user definable with "_"
 			size_t type = tau::get(io_var).get_ba_type();
-			tref uc = tau::build_bf_uconst("_" + TAU_TO_STR(io_var),
-							std::to_string(number), type);
-			tref cdn = tau::build_bf_eq(tau::get(tau::bf, io_var), uc);
-			guard = tau::build_wff_and(guard, cdn);
+			constants.emplace_back(io_var, tau::build_bf_uconst(
+				"_" + TAU_TO_STR(io_var), std::to_string(number),
+				type));
 		}
 	}
+	return constants;
+}
+
+// Conjunction of `i = _<i>_<number>` over the input streams `i` of
+// @p io_vars (see guard_constants); `T` when @p io_vars holds no input
+// stream.
+template <NodeType node>
+tref create_guard(const trefs& io_vars, const int_t number) {
+	using tau = tree<node>;
+	tref guard = tau::_T();
+	for (const auto& [io_var, uc] : guard_constants<node>(io_vars, number))
+		guard = tau::build_wff_and(guard,
+			tau::build_bf_eq(tau::get(tau::bf, io_var), uc));
 	return guard;
+}
+
+// Whether no input stream of @p io_vars is read at two time points.
+template <NodeType node>
+bool reads_each_input_once(const trefs& io_vars) {
+	using tau = tree<node>;
+	std::unordered_map<size_t, tref> seen;
+	for (tref io_var : io_vars) {
+		if (!tau::get(io_var).is_input_variable()) continue;
+		auto [it, added] = seen.emplace(get_var_name_sid<node>(io_var),
+			io_var);
+		if (!added && tau::get(it->second) != tau::get(io_var))
+			return false;
+	}
+	return true;
 }
 
 /**
@@ -1535,6 +1595,7 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 {
 	using tau = tree<node>;
 	result<std::pair<tref, int_t>> r;
+	LOG_TRACE << "transform_to_eventual_variables/fm: " << LOG_FM(fm);
 	const auto& t = tau::get(fm);
 	trefs smt_fms = t.select_top(is_child<node, tau::wff_sometimes>);
 	if (smt_fms.empty()) return r.with_value(std::make_pair(fm, 0));
@@ -1553,7 +1614,6 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 								aw_warm_up);
 	}
 
-	LOG_TRACE << "transforming eventual variables: " << LOG_FM(fm);
 	size_t flag_type = get_ba_type_id<node>(pack_bool_carrier_type<node>());
 	tref ev_assm = tau::_T();
 	tref ev_collection = tau::_0(flag_type);
@@ -1565,8 +1625,9 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		// Transform constant time constraints to io var in sometimes statement
 		tref ctn_initials = tau::_T(), ctn_assm = tau::_T();
 		TAU_TRY(tref transformed_smt, transform_ctn_to_streams<node>(
-			smt_fms[n], ctn_initials, ctn_assm, st_lookback,
-			start_time, reset_ctn_stream));
+			smt_fms[n], ctn_initials, ctn_assm,
+			max_st_lookback + aw_lookback, start_time,
+			reset_ctn_stream && n == 0));
 		smt_fms[n] = transformed_smt;
 		st_io_vars = tau::get(smt_fms[n])
 				.select_top(is_child<node, tau::io_var>);
@@ -1603,9 +1664,31 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		if (inputs == sometimes_inputs::guarded) {
 			st_io_vars = tau::get(shifted_sometimes)
 					.select_top(is_child<node, tau::io_var>);
-			tref guard = create_guard<node>(st_io_vars, static_cast<int_t>(n));
-			shifted_sometimes = tau::build_wff_imply(
+			// With no always part and no other sometimes clause, nothing
+			// ties the outputs to the inputs but the guard, and a guard
+			// over streams read at one time point each holds at every
+			// step of the run whose inputs are the constants. A strategy
+			// then meets psi when the inputs equal the constants iff it
+			// meets psi with the constants in place of the inputs. The
+			// substituted psi leaves the inputs unread, while the guard
+			// keeps every input under a universal quantifier whose
+			// elimination splits on the guard atoms: 2^k clauses for a
+			// condition of k alternatives (GitHub #203).
+			if (aw_fm == nullptr && smt_fms.size() == 1
+				&& reads_each_input_once<node>(st_io_vars))
+			{
+				subtree_map<node, tref> changes;
+				for (const auto& [io_var, uc] : guard_constants<node>(
+						st_io_vars, static_cast<int_t>(n)))
+					changes.emplace(io_var, tau::get(uc).first());
+				shifted_sometimes = rewriter::replace<node>(
+					shifted_sometimes, changes);
+			} else {
+				tref guard = create_guard<node>(st_io_vars,
+					static_cast<int_t>(n));
+				shifted_sometimes = tau::build_wff_imply(
 							guard, shifted_sometimes);
+			}
 		}
 
 		ev_assm = tau::build_wff_and(ev_assm, tau::build_wff_imply(
@@ -1623,7 +1706,9 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		ev_assm = tau::build_wff_and(ev_assm,
 				tau::build_wff_and(ctn_initials, ctn_assm));
 
-		LOG_TRACE << "trans_ev/ev_assm: " << LOG_FM(ev_assm) << "\n";
+		LOG_DEBUG << "Sometimes clause " << LOG_FM(smt_fms[n])
+			<< " replaced by flag " << ss.str()
+			<< ", accumulated flag assumptions: " << LOG_FM(ev_assm);
 
 		ev_collection = tau::build_bf_or(
 			ev_collection, eNt_without_lookback);
@@ -1656,7 +1741,7 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		else return r.with_value(std::make_pair(fm, max_st_lookback));
 	}
 
-	LOG_TRACE << "transformed eventual variables: " << LOG_FM(res);
+	LOG_TRACE << "transform_to_eventual_variables/res: " << LOG_FM(res);
 	return r.with_value(std::make_pair(res, max_st_lookback));
 }
 
@@ -1764,10 +1849,12 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	const int_t max_st_lookback, const bool output,
 	const int_t aw_warm_up = 0)
 {
-	LOG_DEBUG << "Begin to_unbounded_continuation";
-
 	using tau = tree<node>;
 	result<tref> r;
+	LOG_TRACE << "to_unbounded_continuation/ubd_aw_continuation: "
+		<< LOG_FM(ubd_aw_continuation);
+	LOG_TRACE << "to_unbounded_continuation/ev_var_flags: "
+		<< LOG_FM(ev_var_flags);
 	{
 		TAU_TRY(bool nbc, has_no_boolean_combs_of_models<node>(
 			ubd_aw_continuation));
@@ -1804,6 +1891,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	st_flags = shift_io_vars_in_fm<node>(
 					st_flags, st_io_vars, time_point - 1);
 	st_io_vars = tau::get(st_flags).select_top(is_child<node, tau::io_var>);
+	LOG_DEBUG << "Sometimes flags to force down, aligned with the always "
+		"lookback " << time_point << ": " << LOG_FM(st_flags);
 
 	// Create the initial phase of the always part. A failed result (as
 	// opposed to an engaged `T`, which just means "no initial segment",
@@ -1852,8 +1941,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		auto normed = rr.merge_take(normalize_non_temp<node>(
 						tau::build_wff_and(goal)));
 		if (!normed) return rr;
-		LOG_DEBUG << "Flag raised by time point " << i - time_point;
-		LOG_DEBUG << LOG_FM(*normed);
+		LOG_DEBUG << "Flags forced down by time point " << i - time_point
+			<< ", run to execute: " << LOG_FM(*normed);
 		return rr.with_value(tau::build_wff_and(*normed, ori_aw_ctn));
 	};
 	// The flags can most often be forced down at the first step; any
@@ -1867,9 +1956,12 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 				"Tau specification did not rely on fixpoint "
 				"finding, yielding the result: ",
 				TAU_TO_STR(res), output);
+			LOG_TRACE << "to_unbounded_continuation/res: " << LOG_FM(res);
 			return r.with_value(res);
 		}
 	}
+	LOG_DEBUG << "Flags cannot be forced down at the first step: "
+		"computing the fixpoint chi_inf";
 	if (!extend_run(r, flag_boundary)) return r;
 	// Check whether the flags can be forced down at all. To this end we
 	// calculate chi_inf
@@ -1883,7 +1975,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 				get_io_time_point<node>(io_vars[i]));
 
 	// Calculate fix point and get unbound continuation
-	LOG_TRACE << "chi base: " << LOG_FM(tau::build_wff_and(aw, st_flags));
+	LOG_DEBUG << "Chi base (always part and flags): "
+		<< LOG_FM(tau::build_wff_and(aw, st_flags));
 
 	// Find fixpoint of chi after highest initial condition
 	auto chi_fp = r.merge_take(find_fixpoint_chi<node>(aw, st_flags, io_vars,
@@ -1896,8 +1989,9 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	if (!chi_inf) return r.with_error(code::internal_error,
 		messages::non_temp_normalization_produced_no_formula);
 
-	// LOG_TRACE << "Fixpoint chi after normalize: " << chi_inf;
+	LOG_DEBUG << "Normalized chi_inf: " << LOG_FM(chi_inf);
 	if (tau::get(chi_inf).equals_F()) {
+		LOG_DEBUG << "The fixpoint chi_inf is F: the flags can never be forced down";
 		print_fixpoint_info(
 			"Temporal normalization of Tau specification reached "
 			"fixpoint after " + std::to_string(steps) +
@@ -1921,13 +2015,15 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	trefs reach(run.begin(), run.begin() + std::clamp<int_t>(
 		anchor - s + 2, 1, (int_t)run.size()));
 	reach.push_back(chi_inf_anchored);
-	LOG_TRACE << "Fm to check sat: " << LOG_FM(tau::build_wff_and(reach));
+	LOG_DEBUG << "Fm to check sat (run up to the anchor and chi_inf): "
+		<< LOG_FM(tau::build_wff_and(reach));
 	auto run_sat = r.merge_take(is_run_satisfiable_by_steps<node>(reach));
 	// A real failure (as opposed to a legitimate "not satisfiable")
 	// propagates as an error instead of masquerading as the F verdict.
 	if (!run_sat) return r;
 	if (!*run_sat)
 	{
+		LOG_DEBUG << "The run cannot reach a state of chi_inf: unsat";
 		print_fixpoint_info(
 			"Temporal normalization of Tau specification reached "
 			"fixpoint after " + std::to_string(steps) +
@@ -1940,6 +2036,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// the anchor whatever the inputs do, and the search below ends by
 	// then. max_flag_search_steps (default 500; 0 = unlimited) stays as a
 	// bound, and a give-up is an error, not a verdict.
+	LOG_DEBUG << "The run reaches chi_inf: searching the step by which "
+		"the flags are forced down";
 	const bool flag_search_bounded = max_flag_search_steps > 0;
 	const int_t flag_search_limit = flag_boundary + 1
 					+ (int_t)max_flag_search_steps;
@@ -1963,7 +2061,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 				"the flag search step limit; giving up without a "
 				"verdict. This is a bounded failure, not a proof of "
 				"unsatisfiability; raise --max-flag-search-steps "
-				"(`set flagsteps`, 0 = unlimited) to decide this "
+				"(`set max-flag-search-steps`, 0 = unlimited) to decide this "
 				"specification.",
 				{{label::limit, max_flag_search_steps}});
 		}
@@ -2046,7 +2144,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		return tau::get(f)
 			.child_is(tau::wff_always) ? tau::trim2(f) : f;
 	};
-	LOG_DEBUG << "Start transform_to_execution: " << LOG_FM(fm);
+	LOG_TRACE << "transform_to_execution/fm: " << LOG_FM(fm);
 
 	// Several sometimes clauses are decided together, with one flag each,
 	// and that joint search grows quickly with their number. Each clause
@@ -2066,15 +2164,13 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			{
 				// a clause that is not F is no verdict: a rejected
 				// candidate for the joint search below
-				auto sc = r.open("rejected candidate");
-				r.info("the sometimes clause was not refuted alone",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(st))}});
-				report cand = std::move(single).report();
-				cand.demote_errors_to_warnings();
-				r.append(std::move(cand));
+				append_rejected_candidate(r, "the sometimes clause was not "
+					"refuted alone", TAU_TO_STR(st),
+					std::move(single).report());
 				continue;
 			}
+			LOG_DEBUG << "Sometimes clause unsat with the always part "
+				"alone, the whole clause is unsat: " << LOG_FM(st);
 #ifdef TAU_CACHE
 			cache.emplace(std::make_pair(fm, start_time), tau::_F());
 #endif // TAU_CACHE
@@ -2108,6 +2204,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 					"be decided");
 			}
 			ubd_aw_fm = *ubd_res;
+			LOG_DEBUG << "Always part replaced by its unbounded "
+				"continuation: " << LOG_FM(ubd_aw_fm);
 			auto ubd_fm = rewriter::replace<node>(fm, aw_fm,
 						tau::build_wff_always(ubd_aw_fm));
 			TAU_TRY(ev_t, transform_to_eventual_variables<node>(ubd_fm,
@@ -2115,6 +2213,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			// Check if there is a sometimes present
 			if (ev_t.first == ubd_fm) {
 				tref res = elim_aw(ubd_fm);
+				LOG_DEBUG << "No sometimes clause: the unbounded "
+					"continuation is the execution";
+				LOG_TRACE << "transform_to_execution/res: "
+					<< LOG_FM(res);
 #ifdef TAU_CACHE
 				cache.emplace(std::make_pair(
 					elim_aw(ubd_fm), start_time), res);
@@ -2139,6 +2241,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 					code::internal_error,
 					"Failed to determine non-temporal satisfiability");
 				if (!sat) aw_fm = tau::_F();
+				LOG_DEBUG << "Non-temporal formula, decided directly: "
+					<< "sat = " << LOG_VAL(sat);
+				LOG_TRACE << "transform_to_execution/result: "
+					<< LOG_FM(aw_fm);
 #ifdef TAU_CACHE
 				r = cache.emplace(std::make_pair(fm, start_time),
 						     aw_fm).first->second;
@@ -2183,6 +2289,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			{{label::size, st.size()}});
 	}
 
+	LOG_DEBUG << "Sometimes clauses turned into flags of the always part: "
+		<< LOG_FM(ev_t.first);
 	tref res;
 	{
 		auto _s = r.open("unbounded_continuation");
@@ -2199,7 +2307,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		} else res = aw_after_ev;
 	}
 	res = elim_aw(res);
-	LOG_DEBUG << "End transform_to_execution: " << LOG_FM(res);
+	LOG_TRACE << "transform_to_execution/res: " << LOG_FM(res);
 #ifdef TAU_CACHE
 	cache.emplace(std::make_pair(res, start_time), res);
 	r = cache.emplace(std::make_pair(fm, start_time),
@@ -2608,6 +2716,56 @@ bool for_each_path(tref fm, const auto& f) {
 	return true;
 }
 
+// Decides the paths of `fm` with `decide` until one is satisfiable and
+// answers whether one is. `decide` gives the execution of a path, F when the
+// path is unsatisfiable. A path without a verdict does not stop the scan --
+// a later satisfiable one still decides the disjunction -- and each joins
+// the report as a rejected candidate: demoted when a path is satisfiable,
+// as the failure of the answer when none is.
+template <NodeType node>
+result<bool> some_path_sat(tref fm, const auto& decide) {
+	using tau = tree<node>;
+	result<bool> r;
+	std::vector<std::pair<tref, report>> undecided;
+	// true while no path is satisfiable
+	auto unsat_path = [&](tref clause) {
+		auto val = decide(clause);
+		if (!val.has_value()) {
+			undecided.emplace_back(clause, std::move(val).report());
+			return true;
+		}
+		bool unsat = tau::get(val.value()).equals_F();
+		LOG_DEBUG << "Path " << LOG_FM(clause)
+			<< (unsat ? " is unsat" : " is sat");
+		r.merge(std::move(val));
+		return unsat;
+	};
+	const bool sat = !for_each_path<node>(fm, unsat_path);
+	bool failed = false;
+	for (auto& [clause, rep] : undecided) {
+		failed = failed || rep.has_error();
+		append_rejected_candidate(r, "the path has no verdict",
+			TAU_TO_STR(clause), std::move(rep), sat);
+	}
+	if (sat || undecided.empty()) return r.with_assert_check_value(sat);
+	if (!failed) r.error(code::internal_error, "transform_to_execution "
+		"returned neither a value nor an error while deciding a path");
+	return r;
+}
+
+/** @internal @copydoc disjunction_needs_game @endinternal */
+template <NodeType node>
+bool disjunction_needs_game(tref fm, tref normalized) {
+	if (!atom_has_any_input<node>(fm)) return false;
+	size_t paths = 0;
+	for_each_path<node>(normalized, [&paths](tref) { return ++paths < 2; });
+	if (paths < 2) return false;
+	if (realizability_has_game_operators<node>(fm)) return true;
+	// fm is not null, the only failure of the predicate
+	auto nbc = has_no_boolean_combs_of_models<node>(fm);
+	return nbc.has_value() && !nbc.value();
+}
+
 // Keeps the first occurrence of each conjunct within a disjunct and of each
 // disjunct, and drops a disjunct that holds every conjunct of another
 // (A || A && B = A). A disjunct with an io variable is neither dropped nor
@@ -2665,7 +2823,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	const bool output)
 {
 	result<bool> r;
-	using tau = tree<node>;
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -2700,7 +2857,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// Both memos are keyed on (formula, start_time) only, while every
 	// runtime budget (max_fixpoint_steps, max_flag_search_steps, the
 	// LTL(ABA) caps and knobs, the algebras' options) can change the
-	// verdict: `sat φ`, `set fixpointsteps 0`, `sat φ` must not return the
+	// verdict: `sat φ`, `set max-fixpoint-steps 0`, `sat φ` must not return the
 	// first query's answer. Drop the entries whenever the budgets moved.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
@@ -2729,7 +2886,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		r = value;
 	};
 
-	LOG_DEBUG << "Start is_tau_formula_sat: " << LOG_FM(fm);
+	LOG_TRACE << "is_tau_formula_sat/fm: " << LOG_FM(fm);
 	// Merge top-level (G A) && (G B) → G(A && B) up-front.  Direct
 	// callers (the PWR-output → is_realizable path in test_pwr_*,
 	// for example) reach is_tau_formula_sat without going through
@@ -2742,20 +2899,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		auto _s = r.open("ctl_star_reduction");
 		// same reason as in is_ctl_star_realizable: the witness
 		// constraints are decided over the formula's own atoms
-		auto nf = normalize<node>(fm);
-		if (nf.has_value()) {
-			if (nf.value()) fm = nf.value();
-			r.merge(std::move(nf));
-		} else {
-			// the reduction runs on the unnormalized formula: a rejected
-			// candidate, not a verdict
-			auto sc = r.open("rejected candidate");
-			r.info("the CTL* formula could not be normalized",
-				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-			report cand = std::move(nf).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
-		}
+		// the reduction runs on the unnormalized formula when this fails
+		fm = normalize_or_keep<node>(r, fm,
+			"the CTL* formula could not be normalized");
 		auto reduction = reduce_ctl_star_to_ltl<node>(fm);
 		// a backend that gave no verdict leaves satisfiability unknown,
 		// which is not the "not implemented" case mark_undecided states
@@ -2764,6 +2910,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			return r.with_assert_check_error(code::solver_error,
 				messages::unknown_satisfiability_no_verdict);
 		}
+		LOG_DEBUG << "CTL* formula reduced to LTL, sat decided on: "
+			<< LOG_FM(reduction->ltl_formula);
 		// The reduction is plain LTL, so its satisfiability follows the
 		// same rules as any other LTL formula: sat(A χ) = sat(χ). An E
 		// witness encoded without directions strengthens the formula,
@@ -2771,6 +2919,29 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		// one leaves it undecided.
 		auto reduced = is_tau_formula_sat<node>(
 			reduction->ltl_formula, start_time, output);
+		// shared directions only lose: decide again with the tableau
+		if (reduced.has_value() && !reduced.value()
+			&& reduction->shared_directions)
+		{
+			auto again = reduce_ctl_star_to_ltl<node>(fm, true);
+			const bool reduced_again = again.has_value();
+			append_rejected_candidate(r, reduced_again
+				? "one set of directions per E loses"
+				: "the tableau reduction failed", TAU_TO_STR(fm),
+				reduced_again ? std::move(reduced).report()
+					: std::move(again).report());
+			if (reduced_again) {
+				LOG_DEBUG << "Shared E directions lose: deciding "
+					"again with the tableau reduction";
+				reduction = std::move(again);
+				// Decided as realizable() decides it: a safety
+				// formula still goes to the safety pipeline, and a
+				// Boolean combination of models to the game, whose
+				// verdict is the one sat asks for.
+				reduced = is_ltl_aba_realizable<node>(
+					reduction->ltl_formula, start_time, output);
+			}
+		}
 		if (!reduced.has_value()) r.merge(std::move(reduced));
 		else {
 			bool rv = reduced.value();
@@ -2786,24 +2957,13 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		DBG(assert(r.is_well_formed());)
 		return r;
 	}
-	// Route to the full-LTL pipeline whenever the formula has full-LTL
-	// operators OR has Boolean combinations of models that the safety
-	// pipeline can't handle (e.g. (G A) || (G B), !(G A && G B), nested
-	// G inside disjunction).  The flatten pass above has already merged
-	// trivial top-level conjunctions of G into a single G; whatever
-	// survives genuinely needs ltlsynt.
-	//
-	// Exception: formulas whose only temporal operators are wff_always
-	// and wff_sometimes are handled correctly by the safety pipeline
-	// via transform_to_eventual_variables + to_unbounded_continuation.
-	// These should NOT be routed to ltlsynt, which cannot faithfully
-	// encode lookback-atom initial-value semantics as propositional
-	// constraints.
-	if (sat_has_ltl_operators<node>(fm)) {
+	// A specification is satisfiable when it can be executed indefinitely
+	// whatever the inputs (README "Satisfiability"): for full LTL that is
+	// realizability, decided by the game.
+	auto decide_by_game = [&]() -> result<bool> {
 		auto _s = r.open("ltl_realizability");
-		// A specification is satisfiable when it can be executed
-		// indefinitely whatever the inputs (README "Satisfiability"):
-		// for full LTL that is realizability, decided both ways.
+		LOG_DEBUG << "Sat decided as LTL(ABA) realizability (ltlsynt "
+			"game): " << LOG_FM(fm);
 		auto realizable = is_ltl_aba_realizable<node>(fm, start_time, output);
 		if (!realizable.has_value()) {
 			// no verdict at all
@@ -2815,56 +2975,49 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		// the ltlsynt call count, which PWR-R6-01 measures.
 		const bool value = realizable.value();
 		r.merge(std::move(realizable));
+		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
 		memoize(value);
 		DBG(assert(r.is_well_formed());)
-		return r;
+		return std::move(r);
+	};
+	// U, R, W, S, T, a nested sometimes and an always over a temporal body
+	// are beyond the safety pipeline. Formulas whose only temporal
+	// operators are un-nested always and sometimes stay with it: its
+	// unrolling reads the initial values of lookback atoms exactly.
+	if (sat_has_ltl_operators<node>(fm)) {
+		LOG_DEBUG << "Temporal operators beyond un-nested always and "
+			"sometimes: the safety pipeline does not apply";
+		return decide_by_game();
 	}
-	// A "boolean combination of models" that reaches this point can only be
-	// G(...) && sometimes(...) shapes, handled by the safety pipeline's
-	// flag-based unrolling: any F/U/R/W/S/T content already returned via
-	// is_ltl_aba_realizable above. Fall through to the safety pipeline.
 	tref normalized_fm;
 	{
 		auto _s = r.open("normalize");
 		TAU_TRY_OR(normalized_fm, normalize_with_temp_simp<node>(fm),
 			code::internal_error, "Normalization failed");
 	}
+	if (disjunction_needs_game<node>(fm, normalized_fm)) {
+		LOG_DEBUG << "Disjunction over inputs: no single path decides, "
+			"the game must choose between them";
+		return decide_by_game();
+	}
+	LOG_DEBUG << "Normalized formula, each path decided by the Tau "
+		"fixpoints: " << LOG_FM(normalized_fm);
 	{
 		auto _s = r.open("expression_paths");
-		// Convert each disjunct to unbounded continuation. An undecided
-		// disjunct does not stop the scan -- a later satisfiable one
-		// still decides the disjunction -- but it keeps "no disjunct
-		// satisfiable" from reading as F.
-		std::optional<result<tref>> undecided_path;
-		// true while no disjunct is satisfiable
-		auto unsat_path = [&](tref clause) {
-			auto val = transform_to_execution<node>(
-				clause, start_time, output);
-			if (!val.has_value()) {
-				if (!undecided_path) undecided_path.emplace(
-					std::move(val));
-				return true;
-			}
-			bool unsat = tau::get(val.value()).equals_F();
-			r.merge(std::move(val));
-			return unsat;
-		};
-		if (!for_each_path<node>(normalized_fm, unsat_path)) {
-			LOG_DEBUG << "End is_tau_formula_sat: true";
+		// Convert each disjunct to unbounded continuation.
+		TAU_TRY(bool sat, some_path_sat<node>(normalized_fm,
+			[&](tref clause) {
+				return transform_to_execution<node>(
+					clause, start_time, output);
+			}));
+		if (sat) {
+			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(true);
 			memoize(true);
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
-		if (undecided_path) {
-			TAU_TRY_OR(tref unused, std::move(*undecided_path),
-				code::internal_error,
-				"transform_to_execution returned neither a "
-				"value nor an error while checking a "
-				"disjunct's satisfiability");
-			(void)unused;
-		}
 	}
-	LOG_DEBUG << "End is_tau_formula_sat: false";
+	LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(false);
 	memoize(false);
 	DBG(assert(r.is_well_formed());)
 	return r;
@@ -2900,37 +3053,22 @@ result<bool> is_tau_impl(tref f1, tref f2) {
 		TAU_TRY(imp_check, normalize_with_temp_simp<node>(
 			tau::build_wff_neg(tau::build_wff_imply(f1n, f2n))));
 	}
-	// transform_to_execution decides the safety fragment only; anything
-	// sat routes to the LTL pipeline would be misread as unsatisfiable
-	if (sat_has_ltl_operators<node>(imp_check))
-		return r.with_error(code::unsupported_operation,
-			"implication between full-LTL formulas cannot be decided "
-			"by the safety pipeline");
+	// transform_to_execution decides the safety fragment only; what sat
+	// routes to the LTL pipeline is decided there: f1 implies f2 iff
+	// f1 && !f2 has no model
+	if (sat_has_ltl_operators<node>(imp_check)) {
+		TAU_TRY(bool sat, is_tau_formula_sat<node>(imp_check));
+		return r.with_value(!sat);
+	}
 	// Now check that each disjunct is not satisfiable
 	auto _s = r.open("expression_paths");
 	// One satisfiable disjunct refutes the implication even when another
-	// is undecided; an undecided one only matters when no disjunct is
-	// satisfiable, and then it is the result.
-	std::optional<result<tref>> undecided_path;
-	// true while no path is satisfiable
-	auto unsat_path = [&](tref c) {
-		auto val = transform_to_execution<node>(c, 0, false,
+	// is undecided.
+	TAU_TRY(bool sat, some_path_sat<node>(imp_check, [](tref c) {
+		return transform_to_execution<node>(c, 0, false,
 			sometimes_inputs::guarded);
-		if (!val.has_value()) {
-			if (!undecided_path) undecided_path.emplace(std::move(val));
-			return true;
-		}
-		bool unsat = tau::get(val.value()).equals_F();
-		r.merge(std::move(val));
-		return unsat;
-	};
-	if (!for_each_path<node>(imp_check, unsat_path))
-		return r.with_assert_check_value(false);
-	if (undecided_path) {
-		TAU_TRY(tref unused, std::move(*undecided_path));
-		(void)unused;
-	}
-	return r.with_assert_check_value(true);
+	}));
+	return r.with_assert_check_value(!sat);
 }
 
 /** @internal @copydoc are_tau_equivalent @endinternal */
@@ -2968,36 +3106,23 @@ result<bool> are_tau_equivalent(tref f1, tref f2) {
 			code::internal_error,
 			"Normalization of the equivalence check failed");
 	}
-	if (has_ctl_star_operators<node>(equiv_check)
-		|| sat_has_ltl_operators<node>(equiv_check))
+	if (has_ctl_star_operators<node>(equiv_check))
 		return r.with_error(code::unsupported_operation,
-			"equivalence of full-LTL or CTL* formulas cannot be decided "
-			"by the safety pipeline");
+			"equivalence of formulas with CTL* operators cannot be "
+			"decided");
+	// as in is_tau_impl: what sat routes to the LTL pipeline is decided
+	// there, and the formulas are equivalent iff the check has no model
+	if (sat_has_ltl_operators<node>(equiv_check)) {
+		TAU_TRY(bool sat, is_tau_formula_sat<node>(equiv_check));
+		return r.with_value(!sat);
+	}
 	// Now check that each disjunct is not satisfiable
 	auto _s = r.open("expression_paths");
-	// Same undecided-disjunct rule as is_tau_impl.
-	std::optional<result<tref>> undecided_path;
-	for (const auto& c : expression_paths<node>(equiv_check)) {
-		auto val = transform_to_execution<node>(c, 0, false,
+	TAU_TRY(bool sat, some_path_sat<node>(equiv_check, [](tref c) {
+		return transform_to_execution<node>(c, 0, false,
 			sometimes_inputs::guarded);
-		if (!val.has_value()) {
-			if (!undecided_path) undecided_path.emplace(std::move(val));
-			continue;
-		}
-		bool is_f = tau::get(val.value()).equals_F();
-		r.merge(std::move(val));
-		if (!is_f) {
-			return r.with_assert_check_value(false);
-		}
-	}
-	if (undecided_path) {
-		TAU_TRY_OR(tref unused, std::move(*undecided_path),
-			code::internal_error,
-			"transform_to_execution returned neither a value nor "
-			"an error while checking equivalence");
-		(void)unused;
-	}
-	return r.with_assert_check_value(true);
+	}));
+	return r.with_assert_check_value(!sat);
 }
 
 /** @internal @copydoc simp_tau_unsat_valid @endinternal */
@@ -3010,7 +3135,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
-	LOG_DEBUG << "Start simp_tau_unsat_valid: " << LOG_FM(fm);
+	LOG_TRACE << "simp_tau_unsat_valid/fm: " << LOG_FM(fm);
 	// Check if formula is valid. Validity distributes over conjunction, so
 	// where the formula is a conjunction of independent units the unit-wise
 	// verdict is exact and cheap; the monolithic check stays for the rest.
@@ -3027,16 +3152,13 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 		} else {
 			// the monolithic check below decides instead: a rejected
 			// candidate
-			auto sc = r.open("rejected candidate");
-			r.info("the unit-wise validity of the formula could not "
-				"be decided", {{label::value, truncate_for_message(
-					TAU_TO_STR(fm))}});
-			report cand = std::move(fvr).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
+			append_rejected_candidate(r, "the unit-wise validity of the "
+				"formula could not be decided", TAU_TO_STR(fm),
+				std::move(fvr).report());
 		}
 	}
 	if (fv == 1) {
+		LOG_DEBUG << "Every independent unit is valid: simplified to T";
 		return r.with_assert_check_value(tau::_T());
 	}
 	if (fv < 0) {
@@ -3045,17 +3167,15 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 		if (v.has_value()) {
 			bool valid = v.value();
 			r.merge(std::move(v));
-			if (valid) return r.with_assert_check_value(tau::_T());
+			if (valid) {
+				LOG_DEBUG << "Formula is valid: simplified to T";
+				return r.with_assert_check_value(tau::_T());
+			}
 		} else {
 			// the simplification keeps its answer: a rejected
 			// candidate
-			auto sc = r.open("rejected candidate");
-			r.info("the validity of the formula could not be "
-				"decided", {{label::value, truncate_for_message(
-					TAU_TO_STR(fm))}});
-			report cand = std::move(v).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
+			append_rejected_candidate(r, "the validity of the formula could "
+				"not be decided", TAU_TO_STR(fm), std::move(v).report());
 		}
 	}
 	TAU_TRY_OR(tref normalized_fm, normalize_with_temp_simp<node>(fm),
@@ -3066,7 +3186,21 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 		auto _s = r.open("expression_paths");
 		// the report of the first clause that could not be decided
 		std::optional<result<tref>> failed;
+		trefs paths;
+		for_each_path<node>(normalized_fm, [&](tref c) {
+			paths.push_back(c);
+			return true;
+		});
 		auto keep_sat = [&](tref clause) {
+			// A clause that reads an input is zero when it is not
+			// realizable, which does not distribute over a disjunction:
+			// (G o = i) && (F o = 1 || G o = 0) is realizable although
+			// neither disjunct is. Beside another path it is kept, and
+			// the decision of the whole formula judges it.
+			if (paths.size() > 1 && atom_has_any_input<node>(clause)) {
+				clauses.push_back(clause);
+				return true;
+			}
 			if (factor) {
 				auto fs = factored_tau_sat<node>(clause);
 				if (!fs.has_value()) {
@@ -3081,6 +3215,20 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 					return true;
 				}
 			}
+			// the unrolling decides the safety fragment only; a clause
+			// sat routes to the LTL pipeline is decided there
+			if (sat_has_ltl_operators<node>(clause)) {
+				auto sat = is_tau_formula_sat<node>(clause, start_time,
+					output);
+				if (!sat.has_value()) {
+					failed.emplace(result<tref>{});
+					failed->merge(std::move(sat));
+					return false;
+				}
+				if (sat.value()) clauses.push_back(clause);
+				r.merge(std::move(sat));
+				return true;
+			}
 			auto val = transform_to_execution<node>(clause,
 				start_time, output);
 			if (!val.has_value()) {
@@ -3092,7 +3240,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			if (!is_f) clauses.push_back(clause);
 			return true;
 		};
-		for_each_path<node>(normalized_fm, keep_sat);
+		for (tref c : paths) if (!keep_sat(c)) break;
 		if (failed) {
 			TAU_TRY_OR(tref unused, std::move(*failed),
 				code::internal_error,
@@ -3103,7 +3251,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 		}
 	}
 	r = tau::build_wff_or(simplify_dnf_clauses<node>(clauses));
-	LOG_DEBUG << "End simp_tau_unsat_valid: " << LOG_FM(r.value());
+	LOG_TRACE << "simp_tau_unsat_valid/result: " << LOG_FM(r.value());
 	DBG(assert(r.is_well_formed());)
 	return r;
 }

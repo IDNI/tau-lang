@@ -46,18 +46,11 @@ static std::optional<int> qlt_singleton_cmp(
 	auto v2 = c2.get_ba_constant();
 	if (!std::holds_alternative<qlt>(v1) || !std::holds_alternative<qlt>(v2))
 		return {};
-	const auto& q1 = std::get<qlt>(v1);
-	const auto& q2 = std::get<qlt>(v2);
-	if (q1.pieces.size() != 1 || q2.pieces.size() != 1) return {};
-	const auto& p1 = q1.pieces[0];
-	const auto& p2 = q2.pieces[0];
-	if (p1.lo.val != p1.hi.val || p2.lo.val != p2.hi.val) return {};
-	using bound_t = std::remove_cvref_t<decltype(p1.lo.bound)>;
-	if (p1.lo.bound != bound_t::CLOSED || p1.hi.bound != bound_t::CLOSED) return {};
-	if (p2.lo.bound != bound_t::CLOSED || p2.hi.bound != bound_t::CLOSED) return {};
-	if (!p1.lo.val.is_finite() || !p2.lo.val.is_finite()) return {};
-	if (p1.lo.val < p2.lo.val) return -1;
-	if (p1.lo.val > p2.lo.val) return +1;
+	auto x1 = qlt_point_of(std::get<qlt>(v1));
+	auto x2 = qlt_point_of(std::get<qlt>(v2));
+	if (!x1 || !x2) return {};
+	if (*x1 < *x2) return -1;
+	if (*x1 > *x2) return +1;
 	return 0;
 }
 
@@ -76,8 +69,10 @@ struct qlt_order_side {
 /**
  * @brief `a < b` (@p strict) or `a <= b` between two sides: every point of
  * @p a is below (at most) every point of @p b, so an empty side makes it
- * true. nullopt when an end needed is a named endpoint or the two ends
- * do not compare.
+ * true. nullopt when a side is inexact, when the pieces of a side have no
+ * known order (qlt_pieces_unordered: its outermost pieces need not hold its
+ * least and greatest points), when an end needed is a named endpoint or when
+ * the two ends do not compare.
  */
 inline std::optional<bool> qlt_order_holds(const qlt_order_side& a,
 	const qlt_order_side& b, bool strict)
@@ -87,6 +82,9 @@ inline std::optional<bool> qlt_order_holds(const qlt_order_side& a,
 	if (a.end == 1) return b.end == 0 && b.points.is_empty();
 	if (b.end == -1) return a.points.is_empty();
 	if (a.points.is_empty() || b.points.is_empty()) return true;
+	if (a.points.inexact || b.points.inexact
+		|| qlt_pieces_unordered(a.points)
+		|| qlt_pieces_unordered(b.points)) return std::nullopt;
 	const qlt_endpoint& hi = a.points.pieces.back().hi;
 	const qlt_endpoint& lo = b.points.pieces.front().lo;
 	if (hi.val.is_sym() || lo.val.is_sym()) return std::nullopt;

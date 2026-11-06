@@ -9,7 +9,20 @@
 #define bas_pack TAU_PACK_FULL_BAS
 #include "test_helpers.h"
 
+#include <unordered_set>
+
 namespace idni::tau_lang {
+
+// Sweeps the tree store; the Tau-BDD store is never swept and holds raw Tau
+// trefs, so its live references are kept.
+inline void do_gc() {
+	std::unordered_set<tref> keep;
+	tau_term_bdd<node_t>::collect_live_refs(keep);
+	tau::gc(keep);
+}
+
+// Fixture: runs do_gc() before the case.
+struct gc_fixture { gc_fixture() { do_gc(); } };
 
 inline tref normalize_test_tau(const char* sample) {
 	auto nso_rr = get_nso_rr(sample);
@@ -31,6 +44,39 @@ inline std::pair<tref, tref> get_nso_rr_tau_splitter(const char *sample,
 	auto s = tau_splitter<bas_pack>(fm, st);
 	REQUIRE( s.has_value() );
 	return std::make_pair(fm, s.value());
+}
+
+// The main formula of spec @p s; a spec that does not parse fails the test.
+inline tref spec_or_fail(const char* s) {
+	auto nso = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
+	REQUIRE( nso.has_value() );
+	tref fm = nso.value().main->get();
+	REQUIRE( fm );
+	return fm;
+}
+
+// is_tau_formula_sat's verdict; an undecided verdict fails the test instead
+// of reading as false.
+inline bool sat_or_fail(tref fm) {
+	REQUIRE( fm );
+	auto r = is_tau_formula_sat<node_t>(fm);
+	REQUIRE( r.has_value() );
+	return r.value();
+}
+
+inline bool sat_or_fail(const char* s) { return sat_or_fail(spec_or_fail(s)); }
+
+// is_ltl_aba_realizable's verdict; an undecided verdict fails the test
+// instead of reading as false.
+inline bool realizable_or_fail(tref fm) {
+	REQUIRE( fm );
+	auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
+	REQUIRE( r.has_value() );
+	return r.value();
+}
+
+inline bool realizable_or_fail(const char* s) {
+	return realizable_or_fail(spec_or_fail(s));
 }
 
 #ifdef TAU_PACK_HAS_BA_BV

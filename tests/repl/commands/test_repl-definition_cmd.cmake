@@ -21,11 +21,18 @@ add_repl_test(def_list_cmd-with_defs "g(Y):tau := 1. defs" "\\[1\\] g")
 # definition command print
 #
 # no defs
-add_repl_test(def_print_cmd-empty "defs" "Definitions: empty")
+add_repl_test(def_print_cmd-empty "defs 1" "Definition does not exist \\(name=1\\)"
+	NO_FAIL_REGEX)
 
 # printing defs
 add_repl_test(def_print_cmd-1 "g(Y):tau := 1. defs 1" "\\[1\\] g")
 add_repl_test(def_print_cmd-2 "g(Y):tau := 1. f(Y) := T. defs 2" "\\[2\\] f")
+
+# A definition of a head already defined replaces it and keeps its index.
+add_repl_test(def_redefinition-replaces_body "f(x) := x. f(x) := x'. n f(a) = a" ": F")
+add_repl_test(def_redefinition-keeps_index "f(x) := x. f(x) := x'" "\\[1\\] f\\(x\\) := x'" FAIL_REGEX "\\[2\\] [a-z]|Error")
+add_repl_test(def_redefinition-one_listed "f(x) := x. g(x) := T. f(x) := x'. defs"
+	"\\[1\\] f\\(x\\) := x'.*\\[2\\] g" FAIL_REGEX "\\[3\\] [a-z]|Error")
 
 # not existing defs
 add_repl_test(def_print_cmd-0 "g(Y):tau := 1. defs 0" "Definition does not exist.*name=0" NO_FAIL_REGEX)
@@ -173,3 +180,35 @@ add_repl_test(definitions-zero_args_nested_term
 add_repl_test(definitions-undefined_symbol_is_error
 	"sat u() = {7}:bv[8]" "unresolved function or predicate symbol: no definition applies"
 	NO_FAIL_REGEX)
+# A predicate call whose argument names a type the pack does not own is a
+# type error, reported like the same annotation anywhere else.
+add_repl_test(definitions-predicate_call_unknown_type
+	"p(x) := x = 0. n p(y:foo)" "y: the type foo is not one of "
+	FAIL_REGEX "terminate|bad_variant_access")
+add_repl_test(definitions-predicate_call_unknown_type_beside_atom
+	"n p(y:foo) && x = 0" "y: the type foo is not one of "
+	FAIL_REGEX "terminate|bad_variant_access")
+# A parameter annotated with a type the pack does not own names the type,
+# not a constant that failed to parse.
+add_repl_test(definitions-predicate_param_unknown_type
+	"p(x:foo) := q(x)." "x: the type foo is not one of "
+	FAIL_REGEX "terminate|bad_variant_access|as a constant of type")
+
+# a renamed parameter is the same head, so the new body replaces the old one
+add_repl_test(def_renamed_parameter_replaces
+	"f(x) := x = 0. f(y) := y = 1. defs. n f(0). n f(1)"
+	"Definitions:\n *\\[1\\] f\\(y\\) := \\(?y = 1\\)?\\.\n.*%1: F.*%2: T"
+	FLAGS -c false -B false NO_TRACE)
+add_repl_test(def_renamed_function_parameter_replaces
+	"g(x):sbf := x'. g(y):sbf := y. n g({a}:sbf)" "%1: \\{ a \\}:sbf"
+	FLAGS -c false -B false NO_TRACE)
+# a typed head registers twice, and renaming it replaces both registrations
+add_repl_test(def_typed_renamed_parameter_replaces
+	"f(x:sbf) := x = 0. f(y:sbf) := y = 1. defs" "\\[1\\] f\\(y"
+	FAIL_REGEX "\\[2\\] f\\(" FLAGS -c false -B false NO_TRACE)
+# a repeated parameter is another head
+add_repl_test(def_repeated_parameter_is_another_head
+	"h(x, x) := T. h(x, y) := F. defs" "\\[2\\] h\\(x, y\\)" NO_TRACE)
+# a constant in the head is another head
+add_repl_test(def_constant_head_is_another_head
+	"k(0) := T. k(x) := F. defs" "\\[2\\] k\\(x\\)" NO_TRACE)

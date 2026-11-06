@@ -457,6 +457,7 @@ static result<int> factored_tau_valid(tref fm) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
+	if (!nso_rr.main) return result<bool>{}.with_value(true);
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	return cached_tau_ba_predicate(*this, cache,
@@ -478,6 +479,7 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
+	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	return cached_tau_ba_predicate(*this, cache,
@@ -632,6 +634,10 @@ result<bool> is_tau_closed(const tau_ba<BAs...>& fm) {
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
 	using tau = tree<node>;
 	result<bool> r;
+	// The parser decides this with the hooks off, but an indexed
+	// recurrence g[n] := g[n-1] only reaches its base case when the hooks
+	// fold the offset n-1 of each step; unfolded, it rewrites forever.
+	use_hooks_guard<node> hooks_on(true);
 	auto applied = r.merge_take(nso_rr_apply<node>(fm.nso_rr));
 	if (!applied) return r;
 	TAU_TRY(tref simp_fm, apply_defs_to_spec<node>(*applied));

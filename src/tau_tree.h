@@ -1198,6 +1198,30 @@ private:
 
 };
 
+/**
+ * @brief Return `compute()`, memoized on the tree @p key when TAU_CACHE is on.
+ *
+ * The memo is one tree cache (`create_cache`) per instantiation, so per
+ * type of @p compute: give each call site a lambda of its own, never a
+ * function pointer or a `std::function`, which would share one memo
+ * between call sites. @p compute runs before the entry is stored, so it
+ * may create trees and call back into the same memo.
+ */
+template <NodeType node, typename value_t, typename compute_t>
+value_t cached(tref key, compute_t&& compute) {
+#ifdef TAU_CACHE
+	using cache_t = subtree_unordered_map<node, value_t>;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	if (auto it = cache.find(key); it != cache.end()) return it->second;
+	value_t result = compute();
+	cache.emplace(key, result);
+	return result;
+#else
+	(void)key;
+	return compute();
+#endif // TAU_CACHE
+}
+
 /** @brief Return a copy of @p term with its own BA type annotation and
  * `typed` children removed. Shallow: descendants keep their types, and
  * ba_constants keep theirs (their data is a typed pool index). */
@@ -1260,6 +1284,18 @@ std::string to_str(const rewriter::rules& rs);
 /** @brief Return a string representation of recurrence relation @p rr_. */
 template <NodeType node>
 std::string to_str(const rr<node>& rr_);
+
+/**
+ * @brief Return @p x as `LOG_VAL` prints it in a log line.
+ *
+ * A `tref` or `htref` prints as its formula (`null` when empty, its size
+ * when it unfolds to more than `log_max_nodes` nodes), an
+ * optional as its value or `none`, a pair as `(a, b)`, a range of pairs as
+ * `{k := v, ...}`, another range as `{a, b}`, a bool as `true`/`false`,
+ * anything else with its own `operator<<`. Elements print by the same rules.
+ */
+template <NodeType node, typename T>
+std::string log_value(const T& x);
 
 /** @brief Dump rewriter rule @p r to @p os. */
 template <NodeType node>

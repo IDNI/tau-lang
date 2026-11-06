@@ -7,12 +7,6 @@
 #endif
 #include "test_integration-solver_helper.h"
 
-TEST_SUITE("configuration") {
-
-	TEST_CASE("bdd init") {
-		bdd_init<Bool>();
-	}
-}
 
 // A qlt variable is a point and a qlt constant a set of points: `c & x = 0`
 // says that x lies outside c, `c & x != 0` that it lies in c. solve answers
@@ -22,6 +16,9 @@ TEST_SUITE("points") {
 
 	bool test_solve(const std::string& system) {
 		return ::test_solve(system, qlt_type<node_t>());
+	}
+	bool test_no_solution(const std::string& system) {
+		return ::test_no_solution(system, qlt_type<node_t>());
 	}
 
 	// The model of system, each value spelled as its point; empty when
@@ -67,7 +64,7 @@ TEST_SUITE("points") {
 
 	// x would lie in (0, 1) and outside it.
 	TEST_CASE("{(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0.") {
-		CHECK( !test_solve("{(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0.") );
+		CHECK( test_no_solution("{(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0.") );
 	}
 
 	TEST_CASE("{(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0.") {
@@ -93,7 +90,7 @@ TEST_SUITE("points") {
 	// For points x & y' = 0 says x = y, so x & y' | x' & y, the symmetric
 	// difference of {x} and {y}, is 0: no proper inclusion exists.
 	TEST_CASE("x : qlt & y' = 0 is x = y") {
-		CHECK( !test_solve("x : qlt & (y : qlt)' = 0 && "
+		CHECK( test_no_solution("x : qlt & (y : qlt)' = 0 && "
 			"x : qlt & (y : qlt)' | (x : qlt)' & y : qlt != 0.") );
 		CHECK( test_solve("x : qlt & (y : qlt)' = 0 && y : qlt > {2}:qlt.") );
 	}
@@ -102,14 +99,14 @@ TEST_SUITE("points") {
 	TEST_CASE("x : qlt = c needs c to be one point") {
 		CHECK( points("x : qlt != 0 && x : qlt' != 0.")
 			== std::map<std::string, std::string>{ { "x", "0" } } );
-		CHECK( !test_solve("x : qlt = {[0, 1]}:qlt.") );
+		CHECK( test_no_solution("x : qlt = {[0, 1]}:qlt.") );
 		CHECK( points("x : qlt = {1/2}:qlt.")
 			== std::map<std::string, std::string>{ { "x", "1/2" } } );
 	}
 
 	// x is 3 and the interval [2, 4] holds other points.
 	TEST_CASE("membership against a point and an interval") {
-		CHECK( !test_solve("{3}:qlt & x : qlt != 0 && "
+		CHECK( test_no_solution("{3}:qlt & x : qlt != 0 && "
 			"{[2, 4]}:qlt & x : qlt' = 0.") );
 		CHECK( points("{3}:qlt & x : qlt != 0 && {[2, 4]}:qlt & x : qlt' != 0.")
 			== std::map<std::string, std::string>{ { "x", "3" } } );
@@ -120,7 +117,7 @@ TEST_SUITE("points") {
 			"&& x : qlt != {0}:qlt.")
 			== std::map<std::string, std::string>{
 				{ "x", "-1" }, { "y", "0" } } );
-		CHECK( !test_solve("x : qlt > y : qlt && {[0, 1]}:qlt & x : qlt != 0 "
+		CHECK( test_no_solution("x : qlt > y : qlt && {[0, 1]}:qlt & x : qlt != 0 "
 			"&& {[2, 3]}:qlt & y : qlt != 0.") );
 	}
 }
@@ -138,6 +135,15 @@ TEST_SUITE("solve") {
 	}
 	bool test_solve_max(const std::string& system, const tref type = qlt_type<node_t>()) {
 		return ::test_solve_max(system, type);
+	}
+	bool test_no_solution(const std::string& system, const tref type = qlt_type<node_t>()) {
+		return ::test_no_solution(system, type);
+	}
+	bool test_no_extreme_min(const std::string& system, const tref type = qlt_type<node_t>()) {
+		return ::test_no_extreme_min(system, type);
+	}
+	bool test_no_extreme_max(const std::string& system, const tref type = qlt_type<node_t>()) {
+		return ::test_no_extreme_max(system, type);
 	}
 
 	// The typed 0 and 1 are the ends of the order, not points: a variable
@@ -164,7 +170,7 @@ TEST_SUITE("solve") {
 
 	TEST_CASE("unsatisfiable: x : qlt = 0 && x : qlt != 0") {
 		const char* system = "x : qlt = 0 && x : qlt != 0.";
-		CHECK( !test_solve(system) );
+		CHECK( test_no_solution(system) );
 	}
 
 	// Regression: normalization renders <= as a negated ordering atom
@@ -176,6 +182,17 @@ TEST_SUITE("solve") {
 		const char* system = "{0}:qlt <= x:qlt && x:qlt <= {1}:qlt.";
 		CHECK( test_solve(system) );
 	}
+}
+
+// solve's answer for a qlt system in general mode.
+static result<solution<node_t>> solve_qlt(const std::string& system) {
+	return test_solve_result(system,
+		test_solve_options(qlt_type<node_t>(), solver_mode::general));
+}
+
+// Whether solve declines a qlt system with code::unsat and no other error.
+static bool declined(const std::string& system) {
+	return test_no_solution(system, qlt_type<node_t>());
 }
 
 // SO-1: the DLO diversion in solve(const equations&, ...) only fired for a
@@ -191,24 +208,13 @@ TEST_SUITE("solve") {
 // that does not verify.
 TEST_SUITE("SO-1 mixed ordering systems") {
 
-	std::optional<solution<node_t>> solve_mixed(const std::string& system) {
-		tref form = get_nso_rr<node_t>(tau::get(system).value_or(nullptr)).value().main->get();
-		solver_options options = {
-			.splitter_one = node_t::ba::splitter_one(qlt_type<node_t>()),
-			.mode = solver_mode::general
-		};
-		auto r = solve<node_t>(form, options);
-		return r.has_value() ? std::optional<solution<node_t>>(r.value()) : std::nullopt;
-	}
-
 	TEST_CASE("unsat equality/ordering mix is declined, not mis-solved") {
-		CHECK( !solve_mixed(
-			"x : qlt = {1/2}:qlt && x : qlt > {3/4}:qlt.")
-			.has_value() );
+		CHECK( declined(
+			"x : qlt = {1/2}:qlt && x : qlt > {3/4}:qlt.") );
 	}
 
 	TEST_CASE("sat disequality/ordering mix yields a verified solution") {
-		auto sol = solve_mixed(
+		auto sol = solve_qlt(
 			"x : qlt != {0}:qlt && x : qlt > {3/4}:qlt.");
 		REQUIRE( sol.has_value() );
 		REQUIRE( sol.value().size() == 1 );
@@ -227,35 +233,24 @@ TEST_SUITE("SO-1 mixed ordering systems") {
 // solve_qlt_ordering_system, qlt_pick_witness) had zero direct coverage.
 TEST_SUITE("SO-14 qlt ordering systems") {
 
-	std::optional<solution<node_t>> solve_ord(const std::string& system) {
-		tref form = get_nso_rr<node_t>(tau::get(system).value_or(nullptr)).value().main->get();
-		solver_options options = {
-			.splitter_one = node_t::ba::splitter_one(qlt_type<node_t>()),
-			.mode = solver_mode::general
-		};
-		auto r = solve<node_t>(form, options);
-		return r.has_value() ? std::optional<solution<node_t>>(r.value()) : std::nullopt;
-	}
-
 	TEST_CASE("bounded interval yields a witness inside it") {
-		auto sol = solve_ord(
+		auto sol = solve_qlt(
 			"x : qlt > {3/4}:qlt && x : qlt < {7/8}:qlt.");
 		REQUIRE( sol.has_value() );
 		REQUIRE( sol.value().size() == 1 );
 	}
 
 	TEST_CASE("one-sided bound is satisfiable") {
-		CHECK( solve_ord("x : qlt >= {5}:qlt.").has_value() );
+		CHECK( solve_qlt("x : qlt >= {5}:qlt.").has_value() );
 	}
 
 	TEST_CASE("empty interval is declined") {
-		CHECK( !solve_ord(
-			"x : qlt > {7/8}:qlt && x : qlt < {3/4}:qlt.")
-			.has_value() );
+		CHECK( declined(
+			"x : qlt > {7/8}:qlt && x : qlt < {3/4}:qlt.") );
 	}
 
 	TEST_CASE("two independent variables both get witnesses") {
-		auto sol = solve_ord(
+		auto sol = solve_qlt(
 			"x : qlt > {1}:qlt && y : qlt < {0}:qlt.");
 		REQUIRE( sol.has_value() );
 		CHECK( sol.value().size() == 2 );
@@ -266,16 +261,6 @@ TEST_SUITE("SO-14 qlt ordering systems") {
 // must satisfy each atom of its input, and only unsatisfiable systems may be
 // declined.
 TEST_SUITE("relational qlt ordering systems") {
-
-	std::optional<solution<node_t>> solve_rel(const std::string& system) {
-		tref form = get_nso_rr<node_t>(tau::get(system).value_or(nullptr)).value().main->get();
-		solver_options options = {
-			.splitter_one = node_t::ba::splitter_one(qlt_type<node_t>()),
-			.mode = solver_mode::general
-		};
-		auto r = solve<node_t>(form, options);
-		return r.has_value() ? std::optional<solution<node_t>>(r.value()) : std::nullopt;
-	}
 
 	// Substituting the model folds every ground atom; all must be T.
 	bool satisfies(const std::string& system, const solution<node_t>& sol) {
@@ -289,7 +274,7 @@ TEST_SUITE("relational qlt ordering systems") {
 	}
 
 	bool solved_and_satisfied(const std::string& system) {
-		auto sol = solve_rel(system);
+		auto sol = solve_qlt(system);
 		return sol.has_value() && satisfies(system, sol.value());
 	}
 
@@ -334,14 +319,12 @@ TEST_SUITE("relational qlt ordering systems") {
 	}
 
 	TEST_CASE("inconsistent systems are declined") {
-		CHECK( !solve_rel("x : qlt < y : qlt && y : qlt < x : qlt.").has_value() );
-		CHECK( !solve_rel("x : qlt < y : qlt && y : qlt <= x : qlt.").has_value() );
-		CHECK( !solve_rel(
-			"x : qlt <= y : qlt && y : qlt <= x : qlt && x : qlt != y : qlt.")
-			.has_value() );
-		CHECK( !solve_rel(
-			"{1}:qlt < x : qlt && x : qlt < y : qlt && y : qlt < {1}:qlt.")
-			.has_value() );
+		CHECK( declined("x : qlt < y : qlt && y : qlt < x : qlt.") );
+		CHECK( declined("x : qlt < y : qlt && y : qlt <= x : qlt.") );
+		CHECK( declined(
+			"x : qlt <= y : qlt && y : qlt <= x : qlt && x : qlt != y : qlt.") );
+		CHECK( declined(
+			"{1}:qlt < x : qlt && x : qlt < y : qlt && y : qlt < {1}:qlt.") );
 	}
 
 	TEST_CASE("constant-bound controls") {
@@ -479,11 +462,14 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 		auto none = qlt_omcat_solve_inequality_system<node_t>(unsat, options);
 		REQUIRE( none.has_value() );
 		CHECK( !none.value().has_value() );
-		// a compound side of an order atom is not read: an error
-		inequality_system<node_t> unread;
-		unread.insert(atom("(x : qlt & {3}:qlt) < {1}:qlt."));
-		CHECK( !qlt_omcat_solve_inequality_system<node_t>(unread, options)
-			.has_value() );
+		// a compound side of an order atom is the set it denotes
+		inequality_system<node_t> compound;
+		compound.insert(atom("(x : qlt & {3}:qlt) < {1}:qlt."));
+		auto c = qlt_omcat_solve_inequality_system<node_t>(compound, options);
+		REQUIRE( c.has_value() );
+		REQUIRE( c.value().has_value() );
+		for (tref a : compound)
+			CHECK( check_solution<node_t>(a, *c.value()) );
 	}
 
 #ifdef TAU_PACK_HAS_BA_SBF
@@ -670,10 +656,11 @@ TEST_SUITE("qlt interval collector") {
 		return qlt_omcat_qe<node_t>(var_x(), wff(body));
 	}
 
-	// GitHub #187
+	// GitHub #187: a compound term is the set it denotes, not a bound on
+	// the variable: x & {3} is empty above 5, x' holds points above 1.
 	TEST_CASE("a compound term holding the variable is no bound on it") {
-		CHECK( !sat("(x : qlt & {3}:qlt) < {1}:qlt && x : qlt > {5}:qlt.") );
-		CHECK( !sat("x : qlt' < {1}:qlt && x : qlt > {5}:qlt.") );
+		CHECK( sat("(x : qlt & {3}:qlt) < {1}:qlt && x : qlt > {5}:qlt.") == true );
+		CHECK( sat("x : qlt' < {1}:qlt && x : qlt > {5}:qlt.") == false );
 		CHECK( sat("x : qlt < {1}:qlt && x : qlt > {5}:qlt.") == false );
 		CHECK( sat("x : qlt < {7}:qlt && x : qlt > {5}:qlt.") == true );
 	}

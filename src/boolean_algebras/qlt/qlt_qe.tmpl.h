@@ -19,6 +19,52 @@
 
 namespace idni::tau_lang {
 
+/// The positive comparison a negated one `bf_n<op>` stands for (`!<` is
+/// `>=`); any other @p op as is.
+template<NodeType node>
+static size_t qlt_positive_op(size_t op) {
+	using tau = tree<node>;
+	if (op == tau::bf_nlt)   return tau::bf_gteq;
+	if (op == tau::bf_ngt)   return tau::bf_lteq;
+	if (op == tau::bf_ngteq) return tau::bf_lt;
+	if (op == tau::bf_nlteq) return tau::bf_gt;
+	return op;
+}
+
+/// True for the six comparisons <, <=, >, >=, = and !=.
+template<NodeType node>
+static bool qlt_is_comparison_op(size_t op) {
+	using tau = tree<node>;
+	return op == tau::bf_lt || op == tau::bf_lteq || op == tau::bf_gt
+		|| op == tau::bf_gteq || op == tau::bf_eq || op == tau::bf_neq;
+}
+
+/// The comparison with its sides swapped (`a < b` is `b > a`); = and !=
+/// and any other @p op as is.
+template<NodeType node>
+static size_t qlt_swapped_op(size_t op) {
+	using tau = tree<node>;
+	if (op == tau::bf_lt)   return tau::bf_gt;
+	if (op == tau::bf_gt)   return tau::bf_lt;
+	if (op == tau::bf_lteq) return tau::bf_gteq;
+	if (op == tau::bf_gteq) return tau::bf_lteq;
+	return op;
+}
+
+/// The negation of a comparison (`!(a < b)` is `a >= b`); any other @p op
+/// as is.
+template<NodeType node>
+static size_t qlt_negated_op(size_t op) {
+	using tau = tree<node>;
+	if (op == tau::bf_lt)   return tau::bf_gteq;
+	if (op == tau::bf_gt)   return tau::bf_lteq;
+	if (op == tau::bf_lteq) return tau::bf_gt;
+	if (op == tau::bf_gteq) return tau::bf_lt;
+	if (op == tau::bf_eq)   return tau::bf_neq;
+	if (op == tau::bf_neq)  return tau::bf_eq;
+	return op;
+}
+
 // DLO interval computation for (Q,<).
 // Collects the satisfying interval I for ∃var. body where body is a
 // conjunction of DLO comparison atoms "var op {c}:qlt" (c finite singleton).
@@ -27,9 +73,13 @@ namespace idni::tau_lang {
 // declines the whole computation when it has none: a closed conjunct (a
 // nested binder, an unfolded constant atom) may be false.
 //   ∃var. body satisfiable  ↔  !result.is_empty()
-//   ∀var. body tautology    ↔   result.is_full()
+//   ∀var. body tautology    ->  result.is_full()
+// The converse needs *symbolic false: when set, a conjunct bounds var by, or
+// is about, another variable, and the interval does not read it.
 template<NodeType node>
-static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body) {
+static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
+	bool* symbolic = nullptr)
+{
 	using tau = tree<node>;
 	qlt acc = qlt::top();
 	bool undetermined = false;
@@ -57,8 +107,15 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body) {
 		}
 		if (!contains<node>(n, var)) {
 			if (get_free_vars<node>(n).empty()) undetermined = true;
+			else if (symbolic) *symbolic = true;
 			return;
 		}
+		// raw_op read as `var op other`: swapped when var is on the right,
+		// negated under a negation.
+		auto orient = [](size_t raw_op, bool var_in_rhs, bool negate) {
+			size_t op = var_in_rhs ? qlt_swapped_op<node>(raw_op) : raw_op;
+			return negate ? qlt_negated_op<node>(op) : op;
+		};
 		// Helper lambda: given (raw_op, lhs, rhs, negate), accumulate the
 		// corresponding DLO interval into acc. raw_op is the comparison
 		// operator before direction-flip and optional negation.
@@ -106,6 +163,7 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body) {
 				}
 				// ∃x.(x ≠ free_var) ≡ T over DLO for any free_var.
 				// bf_neq is symmetric so direction flip doesn't change it.
+				if (symbolic) *symbolic = true;
 				if (raw_op == tau::bf_neq && !negate) {
 					neq_free.insert(var_in_lhs ? rhs_t
 						: lhs_t);
@@ -118,21 +176,7 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body) {
 				// bounds so we can detect contradictions like a<var && var<a.
 				// Determine effective direction (normalise to var <op> fv).
 				tref fv_tree = var_in_lhs ? rhs_t : lhs_t;
-				auto eff_op = raw_op;
-				if (var_in_rhs) {
-					if      (raw_op == tau::bf_lt)   eff_op = tau::bf_gt;
-					else if (raw_op == tau::bf_gt)   eff_op = tau::bf_lt;
-					else if (raw_op == tau::bf_lteq) eff_op = tau::bf_gteq;
-					else if (raw_op == tau::bf_gteq) eff_op = tau::bf_lteq;
-				}
-				if (negate) {
-					if      (eff_op == tau::bf_lt)   eff_op = tau::bf_gteq;
-					else if (eff_op == tau::bf_gt)   eff_op = tau::bf_lteq;
-					else if (eff_op == tau::bf_lteq) eff_op = tau::bf_gt;
-					else if (eff_op == tau::bf_gteq) eff_op = tau::bf_lt;
-					else if (eff_op == tau::bf_eq)   eff_op = tau::bf_neq;
-					else if (eff_op == tau::bf_neq)  eff_op = tau::bf_eq;
-				}
+				const size_t eff_op = orient(raw_op, var_in_rhs, negate);
 				// eff_op is now in "var <op> fv" form.
 				if      (eff_op == tau::bf_lt)    upper_strict.insert(fv_tree);
 				else if (eff_op == tau::bf_lteq)  upper_nonstrict.insert(fv_tree);
@@ -145,27 +189,10 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body) {
 			}
 			auto cv = cst.get_ba_constant();
 			if (!std::holds_alternative<qlt>(cv)) { undetermined = true; return; }
-			const qlt& qba = std::get<qlt>(cv);
-			if (qba.pieces.size() != 1) { undetermined = true; return; }
-			const auto& piece = qba.pieces[0];
-			if (piece.lo.val != piece.hi.val) { undetermined = true; return; }
-			if (!piece.lo.val.is_finite()) { undetermined = true; return; }
-			const qlt_rational& c = piece.lo.val;
-			auto eff_op = raw_op;
-			if (var_in_rhs) {
-				if      (raw_op == tau::bf_lt)   eff_op = tau::bf_gt;
-				else if (raw_op == tau::bf_gt)   eff_op = tau::bf_lt;
-				else if (raw_op == tau::bf_lteq) eff_op = tau::bf_gteq;
-				else if (raw_op == tau::bf_gteq) eff_op = tau::bf_lteq;
-			}
-			if (negate) {
-				if      (eff_op == tau::bf_lt)   eff_op = tau::bf_gteq;
-				else if (eff_op == tau::bf_gt)   eff_op = tau::bf_lteq;
-				else if (eff_op == tau::bf_lteq) eff_op = tau::bf_gt;
-				else if (eff_op == tau::bf_gteq) eff_op = tau::bf_lt;
-				else if (eff_op == tau::bf_eq)   eff_op = tau::bf_neq;
-				else if (eff_op == tau::bf_neq)  eff_op = tau::bf_eq;
-			}
+			const auto point = qlt_point_of(std::get<qlt>(cv));
+			if (!point) { undetermined = true; return; }
+			const qlt_rational& c = *point;
+			const size_t eff_op = orient(raw_op, var_in_rhs, negate);
 			qlt interval;
 			auto neg_inf = qlt_rational::make_neg_inf();
 			auto pos_inf = qlt_rational::make_pos_inf();
@@ -207,28 +234,16 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body) {
 			if (!ti.is(tau::wff) || !ti.has_child()) {
 				undetermined = true; return;
 			}
-			size_t iop = ti[0].value.get_nt();
-			// Normalize NNF negated-comparison variants (bf_nXxx → positive)
-			if      (iop == tau::bf_ngt)   iop = tau::bf_lteq;
-			else if (iop == tau::bf_nlt)   iop = tau::bf_gteq;
-			else if (iop == tau::bf_ngteq) iop = tau::bf_lt;
-			else if (iop == tau::bf_nlteq) iop = tau::bf_gt;
-			if (iop != tau::bf_lt  && iop != tau::bf_lteq &&
-			    iop != tau::bf_gt  && iop != tau::bf_gteq &&
-			    iop != tau::bf_eq  && iop != tau::bf_neq) {
+			const size_t iop = qlt_positive_op<node>(ti[0].value.get_nt());
+			if (!qlt_is_comparison_op<node>(iop)) {
 				undetermined = true; return;
 			}
 			accumulate_interval(iop, ti[0].first(), ti[0].second(), true);
 			return;
 		}
-		// NNF converts ¬(x op c) to bf_nXxx(x,c). Normalize to positive form.
-		if      (op == tau::bf_ngt)   op = tau::bf_lteq;
-		else if (op == tau::bf_nlt)   op = tau::bf_gteq;
-		else if (op == tau::bf_ngteq) op = tau::bf_lt;
-		else if (op == tau::bf_nlteq) op = tau::bf_gt;
-		if (op != tau::bf_lt  && op != tau::bf_lteq  &&
-		    op != tau::bf_gt  && op != tau::bf_gteq  &&
-		    op != tau::bf_eq  && op != tau::bf_neq) {
+		// NNF converts ¬(x op c) to bf_nXxx(x,c).
+		op = qlt_positive_op<node>(op);
+		if (!qlt_is_comparison_op<node>(op)) {
 			undetermined = true; return;
 		}
 		// Comparison atom: wff(bf_op(lhs_bf, rhs_bf))
@@ -465,40 +480,29 @@ public:
 		bool skip_names = false)
 	{
 		std::vector<qlt_rational> ends;
-		for (tref k : tau::get(fm).select_all(
-			is<node, tau::ba_constant>))
-		{
-			auto v = tau::get(k).get_ba_constant();
-			if (!std::holds_alternative<qlt>(v)) continue;
-			const qlt& q = std::get<qlt>(v);
-			if (q.inexact) return std::nullopt;
+		const bool whole = each_constant(fm, [&](const qlt& q) {
+			if (q.inexact) return false;
 			for (const auto& piece : q.pieces)
 				for (const auto& e : { piece.lo.val, piece.hi.val }) {
-					if (e.is_sym() && !skip_names)
-						return std::nullopt;
+					if (e.is_sym() && !skip_names) return false;
 					if (e.is_finite()) ends.push_back(e);
 				}
-		}
-		std::sort(ends.begin(), ends.end());
-		ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
-		return ends;
+			return true;
+		});
+		if (!whole) return std::nullopt;
+		return sorted_unique(std::move(ends));
 	}
 
 	/// The names of the named endpoints of the qlt constants @p fm holds.
 	static std::vector<std::string> names_of(tref fm) {
 		std::vector<std::string> names;
-		for (tref k : tau::get(fm).select_all(
-			is<node, tau::ba_constant>))
-		{
-			auto v = tau::get(k).get_ba_constant();
-			if (!std::holds_alternative<qlt>(v)) continue;
-			for (const auto& piece : std::get<qlt>(v).pieces)
+		each_constant(fm, [&](const qlt& q) {
+			for (const auto& piece : q.pieces)
 				for (const auto& e : { piece.lo.val, piece.hi.val })
 					if (e.is_sym()) names.push_back(e.sym);
-		}
-		std::sort(names.begin(), names.end());
-		names.erase(std::unique(names.begin(), names.end()), names.end());
-		return names;
+			return true;
+		});
+		return sorted_unique(std::move(names));
 	}
 
 	/// True when @p var is a variable of the qlt type.
@@ -643,17 +647,7 @@ public:
 	bool each_naming(const std::vector<std::string>& names, size_t i,
 		F&& f)
 	{
-		if (i == names.size()) return f();
-		const auto cs = cells();
-		if (exhausted()) return false;
-		for (const auto& c : cs) {
-			if (!spend()) return false;
-			named.emplace_back(names[i], c.point);
-			const bool go = each_naming(names, i + 1, f);
-			named.pop_back();
-			if (!go) return false;
-		}
-		return true;
+		return each_cell(names, i, named, f);
 	}
 
 	/**
@@ -668,20 +662,49 @@ public:
 	 */
 	template <typename F>
 	bool each_position(const trefs& vars, size_t i, F&& f) {
-		if (i == vars.size()) return f();
+		return each_cell(vars, i, env, f);
+	}
+
+private:
+	// Calls f once per joint position of keys[i..] over the cells, each
+	// key bound to a point of its cell in into; see each_naming.
+	template <typename K, typename F>
+	bool each_cell(const std::vector<K>& keys, size_t i,
+		std::vector<std::pair<K, qlt_rational>>& into, F& f)
+	{
+		if (i == keys.size()) return f();
 		const auto cs = cells();
 		if (exhausted()) return false;
 		for (const auto& c : cs) {
 			if (!spend()) return false;
-			env.emplace_back(vars[i], c.point);
-			const bool go = each_position(vars, i + 1, f);
-			env.pop_back();
+			into.emplace_back(keys[i], c.point);
+			const bool go = each_cell(keys, i + 1, into, f);
+			into.pop_back();
 			if (!go) return false;
 		}
 		return true;
 	}
 
-private:
+	// Calls f on each qlt constant of fm; false as soon as f is.
+	template <typename F>
+	static bool each_constant(tref fm, F&& f) {
+		for (tref k : tau::get(fm).select_all(
+			is<node, tau::ba_constant>))
+		{
+			auto v = tau::get(k).get_ba_constant();
+			if (std::holds_alternative<qlt>(v)
+				&& !f(std::get<qlt>(v))) return false;
+		}
+		return true;
+	}
+
+	template <typename T>
+	static std::vector<T> sorted_unique(std::vector<T> xs) {
+		std::sort(xs.begin(), xs.end());
+		xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+		return xs;
+	}
+
 	std::vector<qlt_rational> ends;
 	bool beyond = false;
 	size_t budget = qlt_cells_budget ? qlt_cells_budget
@@ -754,7 +777,9 @@ private:
 	}
 
 	// A side of an order atom: the typed 0 or 1, a variable as the set
-	// holding its point, or a constant with its named endpoints valued.
+	// holding its point, a constant with its named endpoints valued, or any
+	// other term as the set it denotes, the empty and the full set being
+	// the typed 0 and 1 they equal.
 	std::optional<qlt_order_side> operand(tref n) const {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
@@ -766,7 +791,14 @@ private:
 				qlt_cells_detail::point_set(*v) };
 		}
 		auto side = qlt_constant_side<node>(c);
-		if (!side || side->end) return side;
+		if (!side) {
+			auto q = term(n);
+			if (!q) return std::nullopt;
+			if (q->is_empty()) return qlt_order_side{ -1, {} };
+			if (q->is_full()) return qlt_order_side{ 1, {} };
+			return qlt_order_side{ 0, std::move(*q) };
+		}
+		if (side->end) return side;
 		auto q = resolved(side->points);
 		if (!q) return std::nullopt;
 		return qlt_order_side{ 0, std::move(*q) };
@@ -1033,8 +1065,13 @@ static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 		}
 	}
 	inner = qlt_point_meets<node>(inner);
-	if (auto interval = qlt_dlo_qe_interval<node>(var, inner))
-		return universal ? interval->is_full() : !interval->is_empty();
+	bool symbolic = false;
+	if (auto interval = qlt_dlo_qe_interval<node>(var, inner, &symbolic)) {
+		if (!universal) return !interval->is_empty();
+		// An interval short of Q refutes `all` whatever the other variables
+		// are; a full one says nothing about their conjuncts.
+		if (!interval->is_full() || !symbolic) return interval->is_full();
+	}
 	if (auto r = qlt_cells_qe<node>(var, inner, universal)) return r;
 	if (!universal && qlt_only_excludes<node>(var, inner)) return true;
 	return std::nullopt;
@@ -1083,12 +1120,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 		if (!t[0].is_ba_constant()) return false;
 		auto v = t[0].get_ba_constant();
 		if (!std::holds_alternative<qlt>(v)) return false;
-		const qlt& q = std::get<qlt>(v);
-		return !q.inexact && q.pieces.size() == 1
-			&& q.pieces[0].lo.val.is_finite()
-			&& q.pieces[0].lo.val == q.pieces[0].hi.val
-			&& q.pieces[0].lo.bound == qlt_bound::CLOSED
-			&& q.pieces[0].hi.bound == qlt_bound::CLOSED;
+		return qlt_point_of(std::get<qlt>(v)).has_value();
 	};
 	// A bound on var read off one atom, normalised to `var op other` with
 	// op among <, <=, >, >= and =; nullopt for any other atom. A
@@ -1098,20 +1130,17 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	auto read_bound = [&](tref n) -> std::optional<bound> {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
-		auto op = t[0].value.nt;
+		size_t op = t[0].value.get_nt();
 		bool negate = false;
 		const tree<node>* at = &t[0];
 		if (op == tau::wff_neg) {
 			const auto& ti = tau::get(t[0].first());
 			if (!ti.is(tau::wff) || !ti.has_child()) return std::nullopt;
 			at = &ti[0];
-			op = ti[0].value.nt;
+			op = ti[0].value.get_nt();
 			negate = true;
 		}
-		if      (op == tau::bf_ngt)   op = tau::bf_lteq;
-		else if (op == tau::bf_nlt)   op = tau::bf_gteq;
-		else if (op == tau::bf_ngteq) op = tau::bf_lt;
-		else if (op == tau::bf_nlteq) op = tau::bf_gt;
+		op = qlt_positive_op<node>(op);
 		if (op == tau::bf_eq && negate) return std::nullopt;
 		if (op != tau::bf_lt && op != tau::bf_lteq && op != tau::bf_eq
 			&& op != tau::bf_gt && op != tau::bf_gteq) return std::nullopt;
@@ -1123,18 +1152,8 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 		tref other = in_l ? rhs : lhs;
 		if (is_sentinel(other) || !is_point(other)) return std::nullopt;
 		// Normalise to `var op other`.
-		if (in_r) {
-			if      (op == tau::bf_lt)   op = tau::bf_gt;
-			else if (op == tau::bf_gt)   op = tau::bf_lt;
-			else if (op == tau::bf_lteq) op = tau::bf_gteq;
-			else if (op == tau::bf_gteq) op = tau::bf_lteq;
-		}
-		if (negate) {
-			if      (op == tau::bf_lt)   op = tau::bf_gteq;
-			else if (op == tau::bf_gt)   op = tau::bf_lteq;
-			else if (op == tau::bf_lteq) op = tau::bf_gt;
-			else                         op = tau::bf_lt;
-		}
+		if (in_r) op = qlt_swapped_op<node>(op);
+		if (negate) op = qlt_negated_op<node>(op);
 		return bound{ static_cast<size_t>(op), other };
 	};
 	trefs conjs;
@@ -1211,6 +1230,19 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	}
 	if (lower.empty() || upper.empty()) return nullptr;
 	if (!excluded.empty()) {
+		// With every bound of one side strict the interval is open there,
+		// so it is empty or infinite and the excluded points do not matter.
+		const bool open_side = std::ranges::all_of(lower,
+				[](const auto& b) { return b.second; })
+			|| std::ranges::all_of(upper,
+				[](const auto& b) { return b.second; });
+		if (open_side && (lower.size() > 1 || upper.size() > 1)) {
+			trefs out;
+			for (const auto& [l, ls] : lower)
+				for (const auto& [u, us] : upper)
+					out.push_back(tau::build_bf_lt(l, u));
+			return tau::build_wff_and(out);
+		}
 		if (lower.size() != 1 || upper.size() != 1) return nullptr;
 		const auto& [l, ls] = lower.front();
 		const auto& [u, us] = upper.front();

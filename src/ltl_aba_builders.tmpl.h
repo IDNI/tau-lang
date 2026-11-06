@@ -3,6 +3,9 @@
 // ltl_aba_builders.tmpl.h - solve, refine, realize, strategy to safety
 // formula, explain, CTL* reduction
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "ltl_aba"
+
 namespace idni::tau_lang {
 
 
@@ -85,17 +88,66 @@ static void append_step_guard_drivers(ltl_aba_solution<node>& sol,
 		for (int_t i = 0; i < k; ++i)
 			sol.skeleton += " & " + nest_x("!" + g, i);
 		sol.skeleton += " & " + nest_x("G(" + g + ")", k);
-		LOG_DEBUG << "[ltl_aba] step guard " << g << " from step " << k;
+		LOG_DEBUG << "Step guard " << g << " driven true from step " << k;
 	}
 }
 
+// The text of a data atom as a user writes it: the normal form `f' = 0`
+// prints as `f = 1` and `f' != 0` as `f != 1`.
+template <NodeType node>
+static std::string atom_text(tref a) {
+	using tau = tree<node>;
+	const tau& t = tau::get(a);
+	const bool eq = t.child_is(tau::bf_eq), neq = t.child_is(tau::bf_neq);
+	if ((eq || neq) && t[0][0].child_is(tau::bf_neg) && t[0][1].equals_0())
+	{
+		// with hooks on, the built atom folds back to the normal form
+		use_hooks_guard<node> hooks_off(false);
+		tref f = tau::trim2(t[0].first());
+		tref one = tau::_1(find_ba_type<node>(t[0].first()));
+		return tau::get(eq ? tau::build_bf_eq(f, one)
+			: tau::build_bf_neq(f, one)).to_str();
+	}
+	return t.to_str();
+}
+
+// The text of each data atom by its prop, when ltl-witness prints them.
+template <NodeType node>
+static ltlsynt_legend ltlsynt_legend_of(
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	ltlsynt_legend legend;
+	if (!ltl_witness_param && !ltl_witness_into_report) return legend;
+	for (const auto& [a, p] : atoms)
+		legend.emplace_back(p, atom_text<node>(a));
+	return legend;
+}
+
 /** @internal @copydoc solve_ltl_aba @endinternal */
+// Under a decision over finite traces, reads @p skeleton, the formula part
+// of a skeleton, over the finite traces of LTLf: ltlfilt relativises it to
+// ltl_alive_prop, an output, so the system chooses where the trace ends.
+// The constraints appended after it (consistency, shift chains, testers,
+// step guards) hold on every step and are not relativised.
+template <NodeType node>
+static result<void> read_over_finite_traces(std::string& skeleton,
+	ltl_aba_solution<node>& sol)
+{
+	result<void> r;
+	if (!ltl_finite_decision) return r;
+	TAU_TRY(skeleton, from_ltlf(skeleton, ltl_alive_prop,
+		ltl_timeout_sec()));
+	sol.output_props.emplace_back(ltl_alive_prop);
+	return r;
+}
+
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>>
 solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 {
 	using tau = tree<node>;
 	result<std::optional<ltl_aba_solution<node>>> r;
+	LOG_TRACE << "solve_ltl_aba/fm: " << LOG_FM(fm);
 
 	// Past operators (S, T) are handled at skeleton level via DFA temporal
 	// testers (ppLTLTT approach), not by AST-level compile-away.  The
@@ -104,6 +156,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// data atoms).  The skeleton generation intercepts S/T and emits
 	// DFA state variables + constraints instead.
 	ltl_aba_solution<node> sol;
+	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);
 	if (partial_out) partial_out->atoms = sol.atoms;
 
@@ -126,12 +179,14 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// which those fast paths do not have, so they are not offered the formula.
 	// Same for a formula needing a __step_ge guard: ltl_skeleton(), which the
 	// fast paths use, never drives one.
-	if (ltl_propositional_synthesis && !has_past
-		&& collect_step_guards<node>(fm).empty())
+	if (ltl_propositional_synthesis && !has_past && !ltl_finite_decision
+		&& collect_all_step_guards<node>(fm).empty())
 	{
 		TAU_TRY(auto claim, pack_try_propositional_synthesis<node>(
 			fm, sol.atoms));
 		if (claim) {
+			LOG_DEBUG << "Formula synthesised propositionally by its BA, "
+				"strategy found: " << LOG_VAL(claim->has_value());
 			if (!*claim && partial_out) *partial_out = sol;
 			return r.with_value(std::move(*claim));
 		}
@@ -140,24 +195,20 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 
 	if (sol.atoms.empty()) {
 		// Purely propositional: no io_var atoms.
-		if (has_past) {
-			std::vector<past_temporal_tester> testers;
-			TAU_TRY(sol.skeleton, skeleton_str_with_testers<node>(fm, sol.atoms, testers));
-			append_tester_constraints(sol.skeleton, testers);
-			for (const auto& t : testers)
-				sol.output_props.push_back(t.state_var);
-			append_step_guard_drivers<node>(sol, collect_step_guards<node>(fm));
-			TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, {}, sol.output_props));
-			auto& [real, hoa] = ltlsynt_out;
-			if (!real) {
-				if (partial_out) *partial_out = sol;
-				return r.with_value(std::nullopt);
-			}
-			TAU_TRY(sol.aut, parse_hoa(hoa));
-			return r.with_value(std::move(sol));
-		}
-		TAU_TRY(sol.skeleton, ltl_skeleton<node>(fm, sol.atoms));
-		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, {}, {}));
+		LOG_DEBUG << "No data atom: ltlsynt decides the propositional "
+			"skeleton alone";
+		// past testers and the step guards of time constraints are
+		// driven as on the data path
+		std::vector<past_temporal_tester> testers;
+		TAU_TRY(sol.skeleton, skeleton_str_with_testers<node>(fm,
+			sol.atoms, testers));
+		TAU_TRY_VOID(read_over_finite_traces<node>(sol.skeleton, sol));
+		append_tester_constraints(sol.skeleton, testers);
+		for (const auto& t : testers)
+			sol.output_props.push_back(t.state_var);
+		append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm));
+		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, {},
+			sol.output_props));
 		auto& [real, hoa] = ltlsynt_out;
 		if (!real) {
 			if (partial_out) *partial_out = sol;
@@ -167,11 +218,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 		return r.with_value(std::move(sol));
 	}
 
-	for (auto& [f, name] : sol.atoms) {
-		LOG_DEBUG << "[ltl_aba] atom " << name << " = "
-		         << tree<node>::get(f).to_str()
-		         << " lookback=" << (atom_has_lookback<node>(f) ? "yes" : "no");
-	}
+	LOG_DEBUG << "Data atoms abstracted as propositions: "
+		<< LOG_VAL(sol.atoms);
 
 	// Classify atoms as input (only i* vars) or output (has o* var).
 	for (auto& [f, name] : sol.atoms) {
@@ -214,6 +262,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// (G, X, propositional) that ltlsynt handles natively.
 	TAU_TRY(auto skel_and_testers, ltl_skeleton_with_testers<node>(fm_for_skeleton, sol.atoms));
 	auto& [skel, testers] = skel_and_testers;
+	TAU_TRY_VOID(read_over_finite_traces<node>(skel, sol));
 	sol.skeleton = std::move(skel) + step_counter_extra;
 	std::string game_skeleton = sol.skeleton;
 
@@ -235,27 +284,34 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	const size_t constraints_end = sol.skeleton.size();
 
 	// Append DFA tester constraints and register state variables as outputs.
-	append_tester_constraints(sol.skeleton, testers);
-	for (const auto& t : testers) {
+	std::vector<past_temporal_tester> system_testers, environment_testers;
+	for (const auto& t : testers)
+		(ltl_past_testers_by_environment && t.reads_future
+			? environment_testers : system_testers).push_back(t);
+	append_tester_constraints(sol.skeleton, system_testers);
+	for (const auto& t : system_testers)
 		sol.output_props.push_back(t.state_var);
-		LOG_DEBUG << "[ltl_aba] ppLTLTT tester: " << t.state_var
-		          << " init=" << t.initial_value
-		          << " trans=" << t.transition
-		          << " negate=" << t.negate_output;
-	}
-	append_step_guard_drivers<node>(sol, collect_step_guards<node>(fm_for_skeleton));
+	append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm_for_skeleton));
 	if (!ltl_observed_abstraction)
 		sol.game_skeleton = game_skeleton
 			+ sol.skeleton.substr(constraints_end);
+	if (!environment_testers.empty()) {
+		std::string definition = "1";
+		append_tester_constraints(definition, environment_testers);
+		for (const auto& t : environment_testers)
+			sol.input_props.push_back(t.state_var);
+		for (std::string* s : { &sol.skeleton, &sol.game_skeleton })
+			if (!s->empty()) *s = "(" + definition + ") -> (" + *s + ")";
+	}
 
-	LOG_DEBUG << "[ltl_aba] LTL skeleton: " << sol.skeleton;
-	LOG_DEBUG << "[ltl_aba] inputs:  " << [&]{
-		std::string s; for (auto& p : sol.input_props)  s += p + " "; return s; }();
-	LOG_DEBUG << "[ltl_aba] outputs: " << [&]{
-		std::string s; for (auto& p : sol.output_props) s += p + " "; return s; }();
+	LOG_DEBUG << "LTL skeleton (with consistency, shift-chain and "
+		<< testers.size() << " past-operator tester constraints): "
+		<< sol.skeleton;
+	LOG_DEBUG << "Skeleton inputs: " << LOG_VAL(sol.input_props)
+		<< ", outputs: " << LOG_VAL(sol.output_props);
 
-	TAU_TRY(auto ltlsynt_out,
-	    call_ltlsynt(sol.skeleton, sol.input_props, sol.output_props));
+	TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, sol.input_props,
+		sol.output_props, ltlsynt_legend_of<node>(sol.atoms)));
 	auto& [realizable, hoa_text] = ltlsynt_out;
 	if (!realizable) {
 		if (partial_out) *partial_out = sol;
@@ -264,6 +320,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 
 	TAU_TRY(sol.aut, parse_hoa(hoa_text));
 	TAU_TRY_VOID(gate_counter_props<node>(sol));
+	LOG_DEBUG << "Abstract strategy with " << sol.aut.num_states
+		<< " states, to check against the data";
 	return r.with_value(std::move(sol));
 }
 
@@ -283,8 +341,6 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 		return r.with_error(code::solver_error,
 			messages::unknown_realizability_no_verdict);
 	};
-	LOG_DEBUG << "[ltl_aba] atoms=" << sol.atoms.size()
-	          << " states=" << sol.aut.num_states;
 
 	// Trivially realizable: no states produced. parse_hoa refuses a
 	// strategy with fewer than one state (LA-8), so only solutions an
@@ -301,7 +357,9 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 		return r.with_value(true);
 	}
 
-	LOG_DEBUG << "[ltl_aba] strategy has " << sol.aut.num_states << " state(s)";
+	LOG_DEBUG << "Checking each edge of the " << sol.aut.num_states
+		<< "-state strategy against the ABA over " << sol.atoms.size()
+		<< " data atoms";
 
 	// ABA oracle: verify each strategy transition guard is ABA-feasible.
 	// ABA inconsistency between proposition pairs has already been handled
@@ -315,7 +373,6 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 		for (size_t s = 0; s < sol.aut.edges.size(); ++s)
 			for (size_t ei = 0; ei < sol.aut.edges[s].size(); ++ei) {
 				auto& e = sol.aut.edges[s][ei];
-				LOG_DEBUG << "[ltl_aba] checking edge " << s << "->[" << e.guard_label << "]->" << e.dst;
 				auto feas_r = guard_is_aba_feasible<node>(
 				        e.guard_label, sol.aut.aps, sol.atoms);
 				bool feasible = feas_r.has_value() && feas_r.value();
@@ -344,8 +401,9 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 		std::vector<std::string> clauses;
 		if (auto rejected = check_edges()) {
 			auto& e = sol.aut.edges[rejected->first][rejected->second];
-			LOG_DEBUG << "[ltl_aba] ABA infeasible edge " << rejected->first
-			          << "→" << e.dst << " guard=[" << e.guard_label << "]";
+			LOG_DEBUG << "Refinement round " << round << ": edge "
+				<< rejected->first << " -> " << e.dst << " has a guard the "
+				"ABA refuses: " << e.guard_label;
 			TAU_TRY(auto products, guard_infeasible_products<node>(
 					e.guard_label, sol.aut.aps, sol.atoms));
 			for (auto& product : products)
@@ -357,6 +415,8 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			// oracle, then play the strategy against the data.
 			int_t W = 1 + max_atom_lookback<node>(sol.atoms);
 			if (W > 1) {
+				LOG_DEBUG << "Refinement round " << round << ": every edge "
+					"is feasible, checking windows of " << W << " steps";
 				TAU_TRY(auto wres, window_infeasible_paths<node>(sol, W,
 					ltl_window_max_paths()));
 				if (wres.path_cap_reached)
@@ -366,7 +426,11 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			if (clauses.empty()) {
 				size_t rounds = 0;
 				TAU_TRY(auto dverdict, strategy_wins_on_data<node>(sol,
-					max_refinement_rounds, rounds));
+					ltl_data_fixpoint_rounds(), rounds));
+				LOG_DEBUG << "Strategy played against the data: "
+					<< (dverdict == strategy_data_verdict::wins ? "wins"
+					: dverdict == strategy_data_verdict::loses ? "loses"
+					: "undecided");
 				switch (dverdict)
 				{
 				case strategy_data_verdict::wins:
@@ -402,22 +466,30 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			}
 		}
 
+		// A route that keeps no skeleton (Algorithm A) cannot synthesize
+		// again with the edge blocked: its formula and outputs are gone.
+		if (sol.skeleton.empty())
+			return undecided("the strategy takes a step the data "
+				"refuses, and its route keeps no skeleton to "
+				"synthesize again from");
 		if (max_refinement_rounds && round >= max_refinement_rounds)
 			return undecided("ABA refinement bound reached "
-				"(--ltl-refinement-rounds / `set ltlrefinementrounds`, "
+				"(--ltl-refinement-rounds / `set ltl-refinement-rounds`, "
 				"0 = unlimited)");
 		bool added_new = false;
 		for (auto& clause : clauses) {
 			if (sol.skeleton.find(clause) != std::string::npos) continue;
-			LOG_DEBUG << "[ltl_aba] ABA refinement round " << round << ": " << clause;
 			sol.skeleton += " && " + clause;
 			sol.consistency_constraints.push_back(clause);
 			added_new = true;
 		}
 		if (!added_new) return undecided("ABA refinement bound reached");
+		LOG_DEBUG << "Re-synthesising with the blocking clauses: "
+			<< LOG_VAL(clauses);
 
-		auto ltlsynt_opt = r.merge_take(
-			call_ltlsynt(sol.skeleton, sol.input_props, sol.output_props));
+		auto ltlsynt_opt = r.merge_take(call_ltlsynt(sol.skeleton,
+			sol.input_props, sol.output_props,
+			ltlsynt_legend_of<node>(sol.atoms)));
 		if (!ltlsynt_opt) return backend_failed();
 		auto& [ok, hoa] = *ltlsynt_opt;
 		if (!ok) {
@@ -447,13 +519,9 @@ static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
 	auto first = refine_ltl_aba_solution<node>(sol, output, &lost);
 	if (first.has_value() || !lost) return first;
 	{
-		auto sc = r.open("rejected candidate");
-		r.info("the strategy loses against the data; the formula is "
-			"solved again with observations",
-			{{label::value, truncate_for_message(tau::get(fm).to_str())}});
-		report rep = std::move(first).report();
-		rep.demote_errors_to_warnings();
-		r.append(std::move(rep));
+		append_rejected_candidate(r, "the strategy loses against the data; the "
+			"formula is solved again with observations", tau::get(fm).to_str(),
+			std::move(first).report());
 	}
 	std::optional<std::optional<ltl_aba_solution<node>>> second;
 	{
@@ -495,12 +563,15 @@ static bool input_atoms_read_one_step(
 
 // ── is_ltl_aba_realizable ─────────────────────────────────────────────────────
 
-/** @internal @copydoc is_ltl_aba_realizable @endinternal */
+// is_ltl_aba_realizable, with the past testers as they stand.
 template <NodeType node>
-result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
+	bool output)
+{
 	using tau = tree<node>;
 	result<bool> r;
-	LOG_DEBUG << "[ltl_aba] is_ltl_aba_realizable: " << LOG_FM(fm);
+	LOG_TRACE << "is_ltl_aba_realizable/fm: " << LOG_FM(fm);
+	ltl_semantics_scope semantics;
 
 	// This function is called directly by api::realizable as well as by
 	// is_tau_formula_sat, so -- like is_tau_formula_sat does for its own
@@ -522,6 +593,53 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		    "CTL* operators (A / E / semantic negation) reached the LTL "
 		    "realizability check without a CTL* reduction; route the "
 		    "formula through is_tau_formula_sat");
+	}
+
+	// A formula whose only temporal operators are past ones holds at every
+	// step, as `run` executes it (ltl_to_safety_formula_full).
+	if (has_past_operators<node>(fm)
+		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
+		fm = always_of_bare_conjuncts<node>(fm);
+
+	// ltl-compositional: the parts sharing no output are realizable each
+	// for itself exactly when the conjunction is, since each strategy
+	// reads the same inputs and writes its own outputs. Over finite traces
+	// the parts share the end of the trace, which the system chooses once,
+	// so the conjunction is decided whole.
+	if (ltl_compositional_param && !ltl_compositional_part
+		&& !ltl_finite_decision
+		&& realizability_has_game_operators<node>(fm))
+		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
+	{
+		struct part_scope {
+			~part_scope() { ltl_compositional_part = false; }
+		} restore;
+		ltl_compositional_part = true;
+		LOG_DEBUG << "Conjunction split into " << parts.size()
+			<< " parts sharing no output, decided one by one: "
+			<< LOG_VAL(parts);
+		auto sc = r.open("compositional");
+		r.report().count("ltl_compositional_parts", parts.size());
+		std::vector<report> undecided;
+		for (tref part : parts) {
+			auto v = is_ltl_aba_realizable<node>(part, start_time, output);
+			if (!v.has_value()) {
+				undecided.push_back(std::move(v).report());
+				continue;
+			}
+			const bool realizable = v.value();
+			r.merge(std::move(v));
+			if (realizable) continue;
+			// one unrealizable part decides the conjunction
+			for (report& u : undecided) {
+				u.demote_errors_to_warnings();
+				r.append(std::move(u));
+			}
+			return r.with_value(false);
+		}
+		if (undecided.empty()) return r.with_value(true);
+		for (report& u : undecided) r.append(std::move(u));
+		return r;
 	}
 
 	// Safety fast-path: if the formula has no full-LTL operators AND
@@ -546,17 +664,17 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			return v;
 		}
 		// the six-phase pipeline is the fallback: a rejected candidate
-		auto sc = r.open("rejected candidate");
-		r.info("the formula could not be checked for Boolean "
-			"combinations of models");
-		report cand = std::move(nbc).report();
-		cand.demote_errors_to_warnings();
-		r.append(std::move(cand));
+		append_rejected_candidate(r, "the formula could not be checked for "
+			"Boolean combinations of models", TAU_TO_STR(fm),
+			std::move(nbc).report());
 		return false;
 	};
-	if (!realizability_has_game_operators<node>(fm) && no_bool_combs()) {
-		LOG_DEBUG << "[ltl_aba] safety fast-path "
-		             "(no full-LTL operators, single G)";
+	// over finite traces a safety formula is a game too: the system may
+	// end the trace at any step
+	if (!ltl_finite_decision && !realizability_has_game_operators<node>(fm)
+		&& no_bool_combs()) {
+		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
+			"combination of models): decided by the Tau fixpoints";
 		// An error here (e.g. transform_to_execution's multiple-sometimes
 		// refusal) is undecided, not a decided "not realizable" -- do not
 		// let has_value()==false collapse silently into `false`.
@@ -565,31 +683,33 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		return r.with_value(*sat_opt);
 	}
 
-	// a nested call (the safety fast path above) keeps the caller's flag
-	const bool outer_incomplete = ltl_verdict_incomplete;
-	ltl_verdict_incomplete = false;
-	struct restore_flag {
-		bool outer;
-		~restore_flag() { ltl_verdict_incomplete |= outer; }
-	} restore{ outer_incomplete };
+	ltl_verdict_scope verdict_scope;
 	auto unrealizable = [&](const char* how) {
-		if (ltl_verdict_incomplete) {
+		if (auto why = ltl_verdict_unknown_cause()) {
 			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but a consistency cap gave up)";
-			return r.with_error(code::solver_error, std::string(
-				"UNKNOWN: unrealizable only because a consistency cap "
-				"(--max-consistency-subsets / --max-cover-products) "
-				"skipped checks; realizability could not be decided"));
+				<< ", but " << *why << ")";
+			return r.with_error(code::solver_error,
+				ltl_verdict_unknown_message(*why));
 		}
 		if (output) LOG_INFO << "[ltl_aba] UNREALIZABLE (" << how << ")";
 		return r.with_value(false);
 	};
 
 	ltl_aba_solution<node> partial;
-	auto maybe_opt = r.merge_take(solve_ltl_aba<node>(fm, &partial));
-	if (!maybe_opt) return backend_failed();
+	auto maybe_opt = [&] {
+		auto sc = r.open("ltl_abstraction");
+		return r.merge_take(solve_ltl_aba<node>(fm, &partial));
+	}();
+	if (!maybe_opt) {
+		// a refused shape names its cause, which the closing line repeats
+		if (report_has_code(r.report(), code::unsupported_operation))
+			return r.with_error(code::solver_error,
+				messages::unknown_realizability_unsupported_shape);
+		return backend_failed();
+	}
 	auto maybe = std::move(*maybe_opt);
-	LOG_DEBUG << "[ltl_aba] solve_ltl_aba returned: " << maybe.has_value();
+	LOG_DEBUG << "Abstraction solved, winning strategy found: "
+		<< LOG_VAL(maybe.has_value());
 
 	// The data game decides exactly. Over bit sets it runs first; over
 	// formulas, whose quantifier elimination can be slow, it settles an
@@ -599,16 +719,13 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		result<bool>* attempt) -> std::optional<bool>
 	{
 		if (s.game_skeleton.empty()) return std::nullopt;
+		auto sc = r.open("data_game");
+		ltl_data_game_timed_out = false;
 		auto game = solve_data_game<node>(s.game_skeleton, s.atoms,
 			s.input_props, s.output_props, formulas);
 		if (!game.has_value()) {
-			auto sc = r.open("rejected candidate");
-			r.info("the data game could not be built",
-				{{label::value, truncate_for_message(
-					tau::get(fm).to_str())}});
-			report rep = std::move(game).report();
-			rep.demote_errors_to_warnings();
-			r.append(std::move(rep));
+			append_rejected_candidate(r, "the data game could not be built",
+				tau::get(fm).to_str(), std::move(game).report());
 			return std::nullopt;
 		}
 		if (game.value() == data_game_verdict::undecided) {
@@ -616,13 +733,9 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			return std::nullopt;
 		}
 		if (attempt) {
-			auto sc = r.open("rejected candidate");
-			r.info("the abstraction gave no verdict the data confirms",
-				{{label::value, truncate_for_message(
-					tau::get(fm).to_str())}});
-			report rep = std::move(*attempt).report();
-			rep.demote_errors_to_warnings();
-			r.append(std::move(rep));
+			append_rejected_candidate(r, "the abstraction gave no verdict the "
+				"data confirms", tau::get(fm).to_str(),
+				std::move(*attempt).report());
 		}
 		const bool wins = game.value() == data_game_verdict::realizable;
 		r.merge(std::move(game));
@@ -674,8 +787,16 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		return unrealizable(how);
 	};
 
+	auto timed_out = [&]() -> result<bool> {
+		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (ltl-timeout)";
+		return r.with_error(code::solver_error,
+			"UNKNOWN: the data game did not end within ltl-timeout; "
+			"realizability could not be decided");
+	};
+
 	if (!maybe) {
 		if (auto v = on_data(partial, true, nullptr)) return r.with_value(*v);
+		if (ltl_data_game_timed_out) return timed_out();
 		// only the default path has a game skeleton; the others decide
 		// their own abstraction
 		if (partial.game_skeleton.empty())
@@ -683,6 +804,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		return unrealizable_on_sound_abstraction("propositional", partial);
 	}
 	if (auto v = on_data(*maybe, false, nullptr)) return r.with_value(*v);
+	if (ltl_data_game_timed_out) return timed_out();
 
 	const ltl_aba_solution<node> abstraction = *maybe;
 	auto refined = refine_or_observe<node>(fm, *maybe, output);
@@ -692,11 +814,57 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	}
 	if (auto v = on_data(abstraction, true, &refined))
 		return r.with_value(*v);
+	if (ltl_data_game_timed_out) return timed_out();
 	auto verdict = r.merge_take(std::move(refined));
 	if (!verdict) return r;
 	if (!*verdict)
 		return unrealizable_on_sound_abstraction("ABA-refined", abstraction);
 	return r.with_value(true);
+}
+
+/** @internal @copydoc is_ltl_aba_realizable @endinternal */
+// A past tester whose operands read the future is exact only when it reads
+// no input: the system owns it and would have to predict the input, so its
+// win is a win and its loss a lower bound. Given to the environment under
+// `definition -> formula`, the prediction leaks to the system instead, so a
+// loss there is a proof. Between the two the verdict stays open.
+template <NodeType node>
+result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+	using tau = tree<node>;
+	const auto& f = tau::get(fm);
+	const bool bounded = !ltl_past_testers_by_environment
+		&& f.find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+				&& past_operands_read_future<node>(t[0]); })
+		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
+	if (!bounded)
+		return decide_ltl_aba_realizable<node>(fm, start_time, output);
+	auto lower = decide_ltl_aba_realizable<node>(fm, start_time, false);
+	if (!lower.has_value() || lower.value()) {
+		if (output && lower.has_value())
+			LOG_INFO << "[ltl_aba] REALIZABLE (past over future, lower bound)";
+		return lower;
+	}
+	struct environment_scope {
+		environment_scope() { ltl_past_testers_by_environment = true; }
+		~environment_scope() { ltl_past_testers_by_environment = false; }
+	} scope;
+	auto upper = decide_ltl_aba_realizable<node>(fm, start_time, false);
+	if (upper.has_value() && !upper.value()) {
+		if (output)
+			LOG_INFO << "[ltl_aba] UNREALIZABLE (past over future, upper bound)";
+		return lower;
+	}
+	result<bool> r;
+	r.merge(std::move(lower));
+	report bound = std::move(upper).report();
+	bound.demote_errors_to_warnings();
+	r.append(std::move(bound));
+	if (output) LOG_INFO << "[ltl_aba] UNKNOWN (past over future)";
+	return r.with_error(code::solver_error,
+		"UNKNOWN: a past operator over a future operand makes the verdict "
+		"depend on an input not given yet, and its two bounds differ");
 }
 
 // ── Multi-state Mealy → safety formula ───────────────────────────────────────
@@ -749,6 +917,49 @@ static tref mealy_one_hot(const std::vector<std::string>& sv) {
 	return tau::build_wff_and(at_least, at_most);
 }
 
+// The data atoms over an output that every edge of `sol` implies, with the
+// polarity each edge gives them; none when a label passes the cube cap.
+template <NodeType node>
+static result<std::vector<std::pair<tref, bool>>>
+	mealy_common_output_literals(const ltl_aba_solution<node>& sol)
+{
+	using tau = tree<node>;
+	result<std::vector<std::pair<tref, bool>>> r;
+	const auto& aut = sol.aut;
+	std::optional<std::map<size_t, bool>> common;
+	for (const auto& edges : aut.edges) for (const auto& e : edges) {
+		auto cubes = hoa_label::to_dnf(e.guard_label);
+		if (!cubes) return r.with_value({});
+		// the literals of this label: those in every cube of it
+		std::optional<std::map<size_t, bool>> label;
+		for (const auto& c : *cubes) {
+			std::map<size_t, bool> lits;
+			for (const auto& l : c) lits.emplace(l.ap, l.pos);
+			if (!label) { label = std::move(lits); continue; }
+			std::erase_if(*label, [&](const auto& kv) {
+				auto it = lits.find(kv.first);
+				return it == lits.end() || it->second != kv.second; });
+		}
+		if (!label) continue;   // an unsatisfiable label constrains nothing
+		if (!common) { common = std::move(label); continue; }
+		std::erase_if(*common, [&](const auto& kv) {
+			auto it = label->find(kv.first);
+			return it == label->end() || it->second != kv.second; });
+	}
+	std::vector<std::pair<tref, bool>> out;
+	if (!common) return r.with_value(std::move(out));
+	const std::vector<tref> atom = ap_atoms(aut.aps, sol.atoms);
+	for (const auto& [ap, pos] : *common) {
+		if (ap >= atom.size() || !atom[ap]) continue;
+		const bool reads_output = std::ranges::any_of(
+			tau::get(atom[ap]).select_top(is_child<node, tau::io_var>),
+			[](tref v) {
+				return io_var_direction<node>(tau::trim(v)) != 1; });
+		if (reads_output) out.emplace_back(atom[ap], pos);
+	}
+	return r.with_value(std::move(out));
+}
+
 /** @internal @copydoc encode_mealy_as_safety @endinternal */
 template <NodeType node>
 static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol)
@@ -767,6 +978,23 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol)
 	// ── (a) One-hot constraint at the current step ────────────────────────
 	tref one_hot = mealy_one_hot<node>(sv);
 
+	// An output atom every edge asserts with one polarity is a conjunct of
+	// its own: G(c ∧ E') ≡ E, since one rule fires at every step. Left in
+	// the edges, its streams would join the machine's spec part, and a
+	// revision dropping the machine would drop them too (the definition of
+	// the update stream u, say).
+	TAU_TRY(auto common, mealy_common_output_literals<node>(sol));
+	subtree_map<node, tref> hoisted;
+	tref kept = tau::_T();
+	for (const auto& [atom, pos] : common) {
+		hoisted.emplace(atom, pos ? tau::_T() : tau::_F());
+		kept = tau::build_wff_and(kept,
+			pos ? atom : tau::build_wff_neg(atom));
+	}
+	if (!common.empty())
+		LOG_DEBUG << "Output atoms every edge asserts, kept out of the "
+			"transitions: " << LOG_FM(kept);
+
 	// ── (b) Transition rules with lookback-1 ──────────────────────────────
 	// For each source state s:
 	//   si[t-1]=1  →  ∨_edges_from_s (guard_formula ∧ s_{dst}[t]=1)
@@ -781,8 +1009,10 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol)
 					+ std::to_string(e.dst) + ", outside [0, "
 					+ std::to_string(k) + ")",
 					{{label::actual, e.dst}, {label::limit, k}});
-			tref guard_fm = guard_to_aba<node>(
-			    e.guard_label, aut.aps, sol.atoms);
+			TAU_TRY(tref guard_fm, guard_to_aba<node>(
+			    e.guard_label, aut.aps, sol.atoms));
+			if (!hoisted.empty())
+				guard_fm = rewriter::replace<node>(guard_fm, hoisted);
 			tref next_d = build_state_bit_eq<node>(
 				sv[e.dst], 0, true);
 			edges_disj = tau::build_wff_or(edges_disj,
@@ -802,9 +1032,10 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol)
 		}
 	}
 
-	TAU_TRY(tref body, normalize_non_temp<node>(
-		tau::build_wff_and(one_hot, trans)));
-	LOG_DEBUG << "[ltl_aba] multi-state safety body: " << LOG_FM(body);
+	TAU_TRY(tref body, normalize_non_temp<node>(tau::build_wff_and(kept,
+		tau::build_wff_and(one_hot, trans))));
+	LOG_DEBUG << "Strategy of " << k << " states encoded with one-hot "
+		"state bits, always body: " << LOG_FM(body);
 	return r.with_value(tau::build_wff_always(body));
 }
 
@@ -836,27 +1067,31 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 		std::vector<std::pair<tref, std::string>> atoms_t;
 		for (const auto& a : sol.atoms)
 			if (max_atom_lookback<node>({a}) <= t) atoms_t.push_back(a);
-		auto edges_from = [&](size_t s) {
+		auto edges_from = [&](size_t s) -> result<tref> {
+			result<tref> r;
 			tref d = tau::_F();
 			for (const auto& e : aut.edges[s]) {
 				if (e.dst >= k) continue;
-				d = tau::build_wff_or(d, tau::build_wff_and(
-					guard_to_aba<node>(e.guard_label, aut.aps, atoms_t),
-					// e.dst was range-checked against k just
-					// above.
+				TAU_TRY(tref g, guard_to_aba<node>(
+					e.guard_label, aut.aps, atoms_t));
+				// e.dst was range-checked against k just above.
+				d = tau::build_wff_or(d, tau::build_wff_and(g,
 					build_state_bit_eq<node>(
 						sv[e.dst], 0, true)));
 			}
-			return d;
+			return r.with_value(d);
 		};
 		tref step = tau::_T();
 		// init_s was range-checked against k before the loop.
-		if (t == 0) step = edges_from(init_s);
-		else for (size_t s = 0; s < sv.size(); ++s)
+		if (t == 0) {
+			TAU_TRY(step, edges_from(init_s));
+		} else for (size_t s = 0; s < sv.size(); ++s) {
+			TAU_TRY(tref from_s, edges_from(s));
 			step = tau::build_wff_and(step, tau::build_wff_or(
 				tau::build_wff_neg(
 					build_state_bit_eq<node>(sv[s], -1, true)),
-				edges_from(s)));
+				from_s));
+		}
 		TAU_TRY(tref at_t,
 			at(tau::build_wff_and(step, mealy_one_hot<node>(sv)), t));
 		all = tau::build_wff_and(all, at_t);
@@ -882,16 +1117,19 @@ ltl_to_safety_formula_full(tref fm,
 	// A losing candidate whose report folds into the answer another route
 	// gives.
 	auto rejected = [&](std::string_view why, report rep) {
-		auto sc = r.open("rejected candidate");
-		r.info(why, {{label::value, truncate_for_message(
-			tau::get(fm).to_str())}});
-		rep.demote_errors_to_warnings();
-		r.append(std::move(rep));
+		append_rejected_candidate(r, why, tau::get(fm).to_str(),
+			std::move(rep));
 	};
-	LOG_DEBUG << "[ltl_aba] ltl_to_safety_formula_full: " << LOG_FM(fm);
+	LOG_TRACE << "ltl_to_safety_formula_full/fm: " << LOG_FM(fm);
+	if (ltl_finite_routing())
+		return r.with_error(code::invalid_argument, "ltl-semantics finite "
+			"decides a specification over finite traces only; a run or "
+			"a program follows it over infinite traces, so it needs "
+			"ltl-semantics infinite");
+	ltl_verdict_scope verdict_scope;
 
 	// Fast path: if all LTL operators are past (S/T), compile them away and
-	// return G(curr && rhs) safety invariants for each S operator.
+	// return the G(curr <-> rhs) tracking invariant of each S operator.
 	// No Mealy synthesis is needed on this path; the returned solution is empty.
 	// Wraps each top-level conjunct in G unless it already is one.
 	std::function<tref(tref)> wrap_always = [&](tref n) -> tref {
@@ -924,19 +1162,21 @@ ltl_to_safety_formula_full(tref fm,
 
 	TAU_TRY(auto since_trigger, compile_since_trigger<node>(fm));
 	{
-		auto& [compiled_fast, safety_fm, init_fm, unanchored_aux] =
+		auto& [compiled_fast, safety_fm, unanchored_aux] =
 			since_trigger;
-		// The compiled invariants read their auxiliaries at t-1, which
-		// makes step 0 a warm-up step the interpreter does not enforce.
-		// That matches the spec only when it has a lookback of its own;
-		// otherwise the Mealy route, whose past-operator testers start at
-		// step 0, executes it.
+		// The compiled invariants read their auxiliaries at t-1, and the
+		// interpreter seeds each one to 0 at the step before the first
+		// enforced one. The testers of the decision start at step 0 and
+		// read the warm-up steps a lookback leaves, so a spec with past
+		// operators runs on the Mealy route, which plays the strategy the
+		// decision found. Without past operators this is plain safety.
 		if (!synthesize
 			&& !realizability_has_game_operators<node>(compiled_fast)
+			&& !has_past_operators<node>(fm)
 			&& body_max_lookback<node>(fm) > 0)
 		{
-			LOG_DEBUG << "[ltl_aba] ltl_to_safety_formula_full: "
-			          << "pure past-LTL, returning safety formula";
+			LOG_DEBUG << "Pure past LTL: S/T compiled away into a "
+				"safety formula, no synthesis needed";
 			// The compiled formula carries the Boolean structure around
 			// each S. A tau spec must hold at every step, so the obligation
 			// is G(compiled).
@@ -947,8 +1187,7 @@ ltl_to_safety_formula_full(tref fm,
 			// the normalizer would then have to unpick. `wff_and` is N-ary,
 			// so wrap_always reads every child.
 			tref obligation = wrap_always(compiled_fast);
-			tref out = tau::build_wff_and(obligation,
-			           tau::build_wff_and(safety_fm, init_fm));
+			tref out = tau::build_wff_and(obligation, safety_fm);
 			// hand the inner-S auxiliaries to the caller so the
 			// interpreter can seed their t=0 anchor (S(-1) = false)
 			return r.with_value(full_t{ out, std::nullopt,
@@ -1006,32 +1245,30 @@ ltl_to_safety_formula_full(tref fm,
 		data_decided = game.value() != data_game_verdict::undecided;
 		data_unrealizable = game.value() == data_game_verdict::unrealizable;
 		if (unrealizable && data_unrealizable) *unrealizable = true;
-		if (game.has_value()) r.merge(std::move(game));
-		else {
-			// the data game could not be built: a rejected candidate
-			auto sc = r.open("rejected candidate");
-			r.info("the data game could not be built");
-			report cand = std::move(game).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
-		}
+		r.merge(std::move(game));
 		return *data_strategy != nullptr;
 	};
 	// the data game on formulas, the last route to an executable strategy
 	auto none = [&]() { on_data(true); return nothing(); };
 	auto has_data = [&]() { return data_strategy && *data_strategy; };
-	if (on_data(false)) return nothing();
+	if (on_data(false)) {
+		LOG_DEBUG << "The data game on codes gives the strategy to execute";
+		return nothing();
+	}
 	// The data game decides exactly: no strategy of the abstraction is
 	// executed once it has shown that none exists, and refining one can
 	// take minutes.
-	if (data_unrealizable) return nothing();
+	if (data_unrealizable) {
+		LOG_DEBUG << "The data game shows no strategy exists";
+		return nothing();
+	}
 	if (!maybe) {
-		LOG_DEBUG << "[ltl_aba] ltl_to_safety_formula_full: not realizable";
+		LOG_DEBUG << "The abstraction has no winning strategy";
 		// only the default path has a game skeleton; the others decide
 		// their own abstraction exactly, as the realizability check
 		// takes them
 		if (unrealizable && game_source.game_skeleton.empty()
-			&& !ltl_verdict_incomplete)
+			&& !ltl_verdict_incomplete && !ltl_verdict_undecided)
 				*unrealizable = true;
 		return none();
 	}
@@ -1054,15 +1291,12 @@ ltl_to_safety_formula_full(tref fm,
 		const bool survives = refined.value();
 		r.merge(std::move(refined));
 		if (!survives) {
-			LOG_DEBUG << "[ltl_aba] ltl_to_safety_formula_full: no strategy "
-				"survives the ABA refinement";
+			LOG_DEBUG << "No strategy survives the ABA refinement";
 			if (!refined.has_value() && has_data()) {
 				// the data game is the other candidate and it decided
-				auto sc = r.open("rejected candidate");
-				r.info("no strategy survives the ABA refinement");
-				report cand = std::move(refined).report();
-				cand.demote_errors_to_warnings();
-				r.append(std::move(cand));
+				append_rejected_candidate(r, "no strategy survives the "
+					"ABA refinement", TAU_TO_STR(fm),
+					std::move(refined).report());
 			} else r.merge(std::move(refined));
 			return none();
 		}
@@ -1083,8 +1317,10 @@ ltl_to_safety_formula_full(tref fm,
 
 	// Constant-output strategy: the executable form is the materialised
 	// `always(⋀ o_k = c_k)` witness, not `always T`.
-	if (sol.const_formula)
+	if (sol.const_formula) {
+		LOG_DEBUG << "Constant-output strategy: " << LOG_FM(sol.const_formula);
 		return r.with_value(full_t{ sol.const_formula, std::move(sol), {} });
+	}
 
 	// Purely propositional: realizable but no data constraints to encode.
 	if (sol.atoms.empty())
@@ -1097,9 +1333,8 @@ ltl_to_safety_formula_full(tref fm,
 		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
 
 	if (aut.num_states > 1) {
-		LOG_INFO << "[ltl_aba] Multi-state strategy ("
-		         << aut.num_states
-		         << " states) — encoding with auxiliary one-hot state bits";
+		LOG_DEBUG << "Multi-state strategy (" << aut.num_states
+			<< " states): encoding it with auxiliary one-hot state bits";
 		TAU_TRY(tref encoded, encode_mealy_as_safety<node>(sol));
 		return r.with_value(full_t{ encoded, std::move(sol), {} });
 	}
@@ -1120,13 +1355,14 @@ ltl_to_safety_formula_full(tref fm,
 	// Build the disjunction of ABA guard formulas over all edges from state 0.
 	tref combined = tau::_F();
 	for (const auto& e : aut.edges[0]) {
-		tref guard_fm = guard_to_aba<node>(e.guard_label, aut.aps, sol.atoms);
+		TAU_TRY(tref guard_fm, guard_to_aba<node>(
+			e.guard_label, aut.aps, sol.atoms));
 		TAU_TRY(tref norm_guard, normalize_non_temp<node>(guard_fm));
 		combined = tau::build_wff_or(combined, norm_guard);
 	}
 	TAU_TRY(tref simplified, normalize_non_temp<node>(combined));
-	LOG_DEBUG << "[ltl_aba] ltl_to_safety_formula_full result: always("
-	          << LOG_FM(simplified) << ")";
+	LOG_DEBUG << "Single-state strategy: its self-loop guards give the "
+		"always body " << LOG_FM(simplified);
 	return r.with_value(full_t{ tau::build_wff_always(simplified),
 		std::move(sol), {} });
 }
@@ -1168,28 +1404,15 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	// The always statements form one always part with one warm-up, as in
 	// every other decision procedure.
 	fm = flatten_always_conjuncts<node>(fm);
-	{
-		auto nf = normalize<node>(fm);
-		if (nf.has_value()) {
-			if (nf.value()) fm = nf.value();
-			r.merge(std::move(nf));
-		} else {
-			// the explanation goes on with the unnormalized formula
-			auto sc = r.open("rejected candidate");
-			r.info("the formula could not be normalized",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(fm))}});
-			report cand = std::move(nf).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
-		}
-	}
+	// the explanation goes on with the unnormalized formula when this
+	// fails
+	fm = normalize_or_keep<node>(r, fm, "the formula could not be normalized");
 	if (has_ctl_star_operators<node>(fm)) {
-		auto reduction_r = reduce_ctl_star_to_ltl<node>(fm);
+		auto reduction_r = reduce_ctl_star_deciding<node>(fm);
 		if (!reduction_r.has_value()) {
 			r.merge(std::move(reduction_r));
-			return r.with_error(code::solver_error,
-				messages::unknown_realizability_timed_out);
+			return r.with_error(code::unsupported_operation,
+				messages::unknown_ctl_star_no_reduction);
 		}
 		auto& reduction = *reduction_r;
 		out << "CTL* reduced to LTL: "
@@ -1198,7 +1421,20 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		exact_reduction = reduction.exact;
 	}
 
-	if (!realizability_has_game_operators<node>(fm)) {
+	// a disjunction the game decides is traced like full LTL
+	bool by_game = realizability_has_game_operators<node>(fm);
+	if (!by_game) {
+		auto nf = normalize_with_temp_simp<node>(fm);
+		if (nf.has_value()) {
+			by_game = disjunction_needs_game<node>(fm, nf.value());
+			r.merge(std::move(nf));
+		} else {
+			// the formula is traced as an invariant
+			append_rejected_candidate(r, "the formula could not be normalized",
+				TAU_TO_STR(fm), std::move(nf).report());
+		}
+	}
+	if (!by_game) {
 		out << "Formula has no LTL operators (treated as G(phi))\n";
 		// Fall through to the existing safety pipeline. An error here
 		// (e.g. transform_to_execution's multiple-sometimes refusal) is
@@ -1219,8 +1455,12 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	// The trace below is the first ltlsynt round and its per-edge oracle
 	// checks, or the round's refusal; the verdict comes from `decide` when
 	// given, otherwise from is_ltl_aba_realizable, the procedure
-	// `realizable` runs (window oracle, refinement rounds).
-	auto verdict = [&]() -> result<bool> {
+	// `realizable` runs (window oracle, refinement rounds). `round_wins`
+	// tells whether that round alone found a strategy every edge of which
+	// is feasible, when the trace shows it.
+	auto verdict = [&](std::optional<bool> round_wins = std::nullopt)
+		-> result<bool>
+	{
 		auto real = decide ? decide()
 			: is_ltl_aba_realizable<node>(fm, 0, false);
 		if (!real.has_value()) {
@@ -1258,6 +1498,13 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				else out << "\nThe strategy is not executable\n";
 			}
 		}
+		if (round_wins && *round_wins != realizable)
+			out << "\nThe verdict is not the first round's: "
+				<< (realizable ? "refinement rounds, the data game "
+					"or the window oracle found a strategy"
+				: "the strategy loses against the data, or the "
+					"data game or the safety pipeline decided")
+				<< "\n";
 		out << "\n" << (realizable ? "REALIZABLE" : "UNREALIZABLE")
 			<< "\n";
 		return r.with_value(realizable);
@@ -1284,11 +1531,20 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	}
 	maybe = std::move(maybe_r.value());
 	r.merge(std::move(maybe_r));
+	// solve_ltl_aba fills sol.atoms before it solves
+	auto extracted = sol.atoms;
 	if (maybe) sol = std::move(*maybe);
 
-	out << "\nData atoms (" << sol.atoms.size() << "):\n";
-	for (auto& [f, name] : sol.atoms)
-		out << "  " << name << "  :=  " << tau::get(f).to_str() << "\n";
+	// Algorithm B's solution carries no atoms, since its strategy is over
+	// bookkeeping bits; its skeleton names the extracted atoms d_i in order.
+	auto shown = sol.atoms;
+	if (maybe && shown.empty() && !sol.executable)
+		for (size_t i = 0; i < extracted.size(); ++i)
+			shown.emplace_back(extracted[i].first,
+				"d_" + std::to_string(i));
+	out << "\nData atoms (" << shown.size() << "):\n";
+	for (auto& [f, name] : shown)
+		out << "  " << name << "  :=  " << atom_text<node>(f) << "\n";
 
 	out << "\nInput propositions:  ";
 	for (size_t i = 0; i < sol.input_props.size(); ++i) {
@@ -1322,7 +1578,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 
 	if (!maybe) {
 		out << "\nFirst round: ltlsynt found no strategy\n";
-		return verdict();
+		return verdict(false);
 	}
 
 	const hoa_automaton& aut = sol.aut;
@@ -1370,7 +1626,8 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				if (feasible) {
 					out << "feasible\n";
 				} else {
-					tref guard_fm = guard_to_aba<node>(e.guard_label, aut.aps, sol.atoms);
+					TAU_TRY(tref guard_fm, guard_to_aba<node>(
+						e.guard_label, aut.aps, sol.atoms));
 					out << "INFEASIBLE\n";
 					out << "    (formula: " << tau::get(guard_fm).to_str() << ")\n";
 					all_feasible = false;
@@ -1379,11 +1636,11 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		}
 		if (!all_feasible) {
 			out << "\nFirst round: ABA-infeasible transition\n";
-			return verdict();
+			return verdict(false);
 		}
 	}
 
-	return verdict();
+	return verdict(true);
 }
 
 // ── CTL* operators detection ─────────────────────────────────────────────────
@@ -1392,22 +1649,13 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 template <NodeType node>
 bool has_ctl_star_operators(tref fm) {
 	using tau = tree<node>;
-#ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(fm); it != cache.end()) return it->second;
-#endif // TAU_CACHE
-	bool result = tau::get(fm).find_top([](tref n) {
+	return cached_find_top<node>(fm, [](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
 		auto nt = t[0].value.nt;
 		return nt == tau::wff_A || nt == tau::wff_E
 		    || nt == tau::wff_semantic_neg;
-	}) != nullptr;
-#ifdef TAU_CACHE
-	cache.emplace(fm, result);
-#endif // TAU_CACHE
-	return result;
+	});
 }
 
 // ── CTL* → LTL reduction ────────────────────────────────────────────────────
@@ -1426,7 +1674,12 @@ bool has_ctl_star_operators(tref fm) {
 //      instead: it ranges over ALL paths, so w_i asserts `A χ'`, which
 //      implies `E χ` on a non-empty tree; with inputs that is stricter than
 //      E, the reduction is not exact, and an UNREALIZABLE verdict is
-//      undecided.
+//      undecided. An E with inputs that may be opened at more than one step
+//      (under G, ...) has witness paths that meet; with one set of
+//      directions they follow the same one from there, which CTL* does not
+//      ask, so that reduction is exact for a realizable verdict only, and
+//      `by_tableau` keeps one set per state of a tableau of χ instead
+//      (encode_e_by_tableau), which is exact.
 //   3. `A χ` in positive polarity inside a universal context: at the root
 //      state (and at every state reachable only through ∧/G from it)
 //      "all paths satisfy χ" IS the synthesis semantics of χ itself, so
@@ -1458,8 +1711,8 @@ inline std::string fresh_witness_name() {
 }
 
 // Reset counter for each new reduction
-inline void reset_witness_counter() {
-	witness_counter = 0;
+inline void reset_witness_counter(int first = 0) {
+	witness_counter = first;
 }
 
 } // namespace ctl_star_detail
@@ -1553,23 +1806,314 @@ static result<tref> shift_one_step(tref fm) {
 	}
 }
 
+// ── tableau of an E's path formula ──────────────────────────────────────────
+//
+// An E asked at several steps of a path has a witness path from each, and
+// two of them meet wherever one passes the other's start. They can follow
+// the same directions from a meeting node exactly when they owe the same
+// obligations there, so the directions are kept per obligation set, the
+// states of a GPVW tableau of χ (Gerth/Peled/Vardi/Wolper): a chain of
+// witness paths in one state merges, chains in two states do not.
+
+namespace ctl_star_detail {
+
+// One way to meet a set of obligations at a node: the literals it asks
+// there, and the obligations it leaves from the next node on.
+struct tableau_cover {
+	trefs lits;
+	trefs next;
+	trefs expanded; // formulas already unfolded on the way to this cover
+};
+
+// How translate_ctl_star encodes an E asked at several steps: through the
+// tableau of its path formula, or, cheaper, with one set of directions,
+// which `shared` records -- exact for a realizable verdict only.
+struct mode {
+	bool by_tableau = false;
+	bool shared = false;
+};
+
+// The tableau of a path formula χ: its obligation sets other than the
+// empty one, the covers of {χ} and of each set, and its eventualities.
+struct tableau {
+	std::vector<trefs> states;
+	std::vector<tableau_cover> root_covers;
+	std::vector<std::vector<tableau_cover>> covers;
+	trefs eventualities;
+};
+
+} // namespace ctl_star_detail
+
+template <NodeType node>
+static bool contains_tree(const trefs& v, tref f) {
+	return std::ranges::any_of(v, [&](tref g) {
+		return tree<node>::subtree_equals(g, f); });
+}
+
+template <NodeType node>
+static void push_unique_tree(trefs& v, tref f) {
+	if (!contains_tree<node>(v, f)) v.push_back(f);
+}
+
+// The covers of the obligations `todo` on top of `cur`, appended to `out`:
+// a formula without a temporal operator is a literal of the node, and each
+// temporal operator unfolds by its expansion law. F and U are the
+// eventualities: their postponing cover keeps them in `next`. False for a
+// formula the tableau does not read (a past operator, or a quantifier over a
+// temporal one), or past `cap` covers (0 = unlimited).
+template <NodeType node>
+static bool tableau_covers(trefs todo, ctl_star_detail::tableau_cover cur,
+	std::vector<ctl_star_detail::tableau_cover>& out, size_t cap)
+{
+	using tau = tree<node>;
+	while (!todo.empty()) {
+		tref f = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(f);
+		if (t.equals_T()) continue;
+		if (t.equals_F()) return true; // this branch has no cover
+		if (contains_tree<node>(cur.expanded, f)) continue;
+		cur.expanded.push_back(f);
+		if (!t.find_top(is_temporal_quantifier<node>)) {
+			push_unique_tree<node>(cur.lits, f);
+			continue;
+		}
+		if (!t.has_child()) return false;
+		const auto& op = t[0];
+		auto branch = [&](trefs now, trefs later) {
+			trefs td = todo;
+			td.insert(td.end(), now.begin(), now.end());
+			auto c = cur;
+			for (tref x : later) push_unique_tree<node>(c.next, x);
+			return tableau_covers<node>(std::move(td), std::move(c),
+				out, cap);
+		};
+		switch (op.value.nt) {
+		case tau::wff_and:
+			for (size_t i = 0; i < op.children_size(); ++i)
+				todo.push_back(op.child(i));
+			continue;
+		case tau::wff_or:
+			for (size_t i = 0; i < op.children_size(); ++i)
+				if (!branch({ op.child(i) }, {})) return false;
+			return true;
+		case tau::wff_always:       // G φ = φ ∧ X G φ
+			todo.push_back(op.child(0));
+			push_unique_tree<node>(cur.next, f);
+			continue;
+		case tau::wff_sometimes:    // F φ = φ ∨ X F φ
+			return branch({ op.child(0) }, {}) && branch({}, { f });
+		case tau::wff_until:        // φ U ψ = ψ ∨ (φ ∧ X(φ U ψ))
+		case tau::wff_weak_until:
+			return branch({ op.child(1) }, {})
+				&& branch({ op.child(0) }, { f });
+		case tau::wff_release:      // φ R ψ = ψ ∧ (φ ∨ X(φ R ψ))
+			return branch({ op.child(1), op.child(0) }, {})
+				&& branch({ op.child(1) }, { f });
+		default:
+			return false;
+		}
+	}
+	if (cap && out.size() >= cap) return false;
+	out.push_back(std::move(cur));
+	return true;
+}
+
+// Index of the obligation set `s` in `states`; -1 for the empty set, which
+// owes nothing, and for a set not there.
+template <NodeType node>
+static int tableau_index(const std::vector<trefs>& states, const trefs& s) {
+	if (s.empty()) return -1;
+	for (size_t i = 0; i < states.size(); ++i)
+		if (states[i].size() == s.size() && std::ranges::all_of(s,
+			[&](tref f) { return contains_tree<node>(states[i], f); }))
+				return (int)i;
+	return -1;
+}
+
+// tableau_index, adding a new non-empty set.
+template <NodeType node>
+static int tableau_state(std::vector<trefs>& states, const trefs& s) {
+	if (s.empty()) return -1;
+	if (int i = tableau_index<node>(states, s); i >= 0) return i;
+	states.push_back(s);
+	return (int)states.size() - 1;
+}
+
+// The tableau of the NNF path formula `chi`, or nullopt when a formula of it
+// is one the tableau does not read or the states or the covers of a set
+// pass `cap` (0 = unlimited).
+template <NodeType node>
+static std::optional<ctl_star_detail::tableau> build_tableau(tref chi,
+	size_t cap)
+{
+	using tau = tree<node>;
+	ctl_star_detail::tableau tab;
+	if (!tableau_covers<node>({ chi }, {}, tab.root_covers, cap))
+		return std::nullopt;
+	for (const auto& c : tab.root_covers)
+		tableau_state<node>(tab.states, c.next);
+	for (size_t i = 0; i < tab.states.size(); ++i) {
+		if (cap && tab.states.size() > cap) return std::nullopt;
+		std::vector<ctl_star_detail::tableau_cover> cs;
+		if (!tableau_covers<node>(tab.states[i], {}, cs, cap))
+			return std::nullopt;
+		for (const auto& c : cs) tableau_state<node>(tab.states, c.next);
+		tab.covers.push_back(std::move(cs));
+	}
+	if (cap && tab.states.size() > cap) return std::nullopt;
+	for (tref e : tau::get(chi).select_all([](tref n) {
+		const auto& t = tree<node>::get(n);
+		return t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until); }))
+		push_unique_tree<node>(tab.eventualities, e);
+	return tab;
+}
+
+// The constraints of `E χ`, witnessed by `witness` (w at t-lb), through the
+// tableau of χ. A chain is the set of witness paths in one state at a node:
+//   r_i      a chain in state i is here and owes states[i] from the child
+//            it reaches by its directions d_i,<input> on;
+//   start    w → some cover of {χ}: its literals now, its state recorded;
+//   step     a chain in i reaching the child its directions name meets some
+//            cover of states[i] there;
+// and, when χ has eventualities, a Miyano-Hayashi breakpoint over the
+// chains: z_i marks a chain still owing the eventuality of the round (the
+// one-hot k_j), a round starts with every chain when none is left, and
+// G F (none is left) rejects a chain postponing an eventuality forever.
+template <NodeType node>
+static void encode_e_by_tableau(const ctl_star_detail::tableau& tab,
+	const std::string& wname, tref witness, size_t carrier_tid,
+	const std::vector<std::pair<std::string, size_t>>& inputs,
+	std::vector<std::pair<std::string, tref>>& constraints,
+	std::vector<std::string>& witnesses, std::vector<size_t>& witness_types)
+{
+	using tau = tree<node>;
+	const size_t n = tab.states.size(), m = tab.eventualities.size();
+	tref one = build_bf_t_type<node>(carrier_tid);
+	auto bit = [&](const std::string& name, int_t back) {
+		return tau::build_bf_eq(back == 0
+			? build_out_var_at_t<node>(build_var_name<node>(name),
+				carrier_tid, "t")
+			: build_out_var_at_t_minus<node>(name, (size_t)back,
+				carrier_tid), one);
+	};
+	auto output = [&](std::string name, size_t type) {
+		witnesses.push_back(name);
+		witness_types.push_back(type);
+		return name;
+	};
+	std::vector<std::string> r(n), z(n), k(m > 1 ? m : 0);
+	for (size_t i = 0; i < n; ++i) {
+		r[i] = output(wname + "_r" + std::to_string(i), carrier_tid);
+		if (m) z[i] = output(wname + "_z" + std::to_string(i),
+			carrier_tid);
+	}
+	for (size_t j = 0; j < k.size(); ++j)
+		k[j] = output(wname + "_k" + std::to_string(j), carrier_tid);
+	std::vector<tref> follow(n, tau::_T());
+	for (size_t i = 0; i < n; ++i)
+		for (const auto& [iname, itype] : inputs) {
+			std::string d = output(wname + "_d" + std::to_string(i)
+				+ "_" + iname, itype);
+			follow[i] = tau::build_wff_and(follow[i], tau::build_bf_eq(
+				build_in_var_at_t<node>(build_var_name<node>(iname),
+					itype, "t"),
+				build_out_var_at_t_minus<node>(d, 1, itype)));
+		}
+	auto r_at = [&](int i, int_t back) {
+		return i < 0 ? tau::_T() : bit(r[(size_t)i], back);
+	};
+	auto z_at = [&](int i, int_t back) {
+		return i < 0 ? tau::_T() : bit(z[(size_t)i], back);
+	};
+	// the cover meets the eventuality of the round, read at t-1
+	auto meets_round = [&](const ctl_star_detail::tableau_cover& c) {
+		tref any = tau::_F();
+		for (size_t j = 0; j < m; ++j)
+			if (!contains_tree<node>(c.next, tab.eventualities[j]))
+				any = tau::build_wff_or(any,
+					m == 1 ? tau::_T() : bit(k[j], 1));
+		return any;
+	};
+	// some cover of `cs` met here; `from` the state the chain comes from
+	auto some_cover = [&](const std::vector<ctl_star_detail::tableau_cover>&
+		cs, int from)
+	{
+		tref any = tau::_F();
+		for (const auto& c : cs) {
+			const int to = tableau_index<node>(tab.states, c.next);
+			tref e = r_at(to, 0);
+			for (tref l : c.lits) e = tau::build_wff_and(e, l);
+			if (m && from >= 0) e = tau::build_wff_and(e,
+				tau::build_wff_imply(z_at(from, 1), tau::build_wff_or(
+					z_at(to, 0), meets_round(c))));
+			any = tau::build_wff_or(any, e);
+		}
+		return any;
+	};
+	auto always = [&](tref f) {
+		constraints.emplace_back(wname, tau::build_wff_always(f));
+	};
+	always(tau::build_wff_imply(witness, some_cover(tab.root_covers, -1)));
+	for (size_t i = 0; i < n; ++i)
+		always(tau::build_wff_imply(
+			tau::build_wff_and(r_at((int)i, 1), follow[i]),
+			some_cover(tab.covers[i], (int)i)));
+	if (!m || !n) return;
+	auto none_left = [&](int_t back) {
+		tref all = tau::_T();
+		for (size_t i = 0; i < n; ++i)
+			all = tau::build_wff_and(all,
+				tau::build_wff_neg(z_at((int)i, back)));
+		return all;
+	};
+	tref every_chain = tau::_T();
+	for (size_t i = 0; i < n; ++i)
+		every_chain = tau::build_wff_and(every_chain,
+			tau::build_wff_imply(r_at((int)i, 0), z_at((int)i, 0)));
+	always(tau::build_wff_imply(none_left(1), every_chain));
+	if (k.size()) {
+		tref one_hot = tau::_F(), at_most_one = tau::_T();
+		tref advance = tau::_T(), hold = tau::_T();
+		for (size_t j = 0; j < k.size(); ++j) {
+			one_hot = tau::build_wff_or(one_hot, bit(k[j], 0));
+			for (size_t l = j + 1; l < k.size(); ++l)
+				at_most_one = tau::build_wff_and(at_most_one,
+					tau::build_wff_neg(tau::build_wff_and(
+						bit(k[j], 0), bit(k[l], 0))));
+			advance = tau::build_wff_and(advance, tau::build_wff_equiv(
+				bit(k[j], 0), bit(k[(j + k.size() - 1) % k.size()], 1)));
+			hold = tau::build_wff_and(hold, tau::build_wff_equiv(
+				bit(k[j], 0), bit(k[j], 1)));
+		}
+		always(tau::build_wff_and(one_hot, at_most_one));
+		always(tau::build_wff_imply(none_left(1), advance));
+		always(tau::build_wff_imply(tau::build_wff_neg(none_left(1)), hold));
+	}
+	always(tau::build_wff_sometimes(none_left(0)));
+}
+
 // Recursive bottom-up translation of a CTL* state/path formula to LTL.
 // Witness constraints are accumulated in `constraints` (each is a G(w → χ) pair).
 // New witness output names are accumulated in `witnesses`, their types in
 // `witness_types`. `inputs` are the input streams (name, type) a direction
 // output pins an E witness through; `exact` is cleared when an E witness is
-// encoded over all paths, so an UNREALIZABLE verdict is undecided.
+// encoded over all paths, or may be opened at more than one step, so an
+// UNREALIZABLE verdict is undecided.
 // `positive`: polarity of `fm` in the root formula; `universal`: `fm` is
 // reachable from the root only through ∧ / always / A (see the header
-// comment above for why both matter).
+// comment above for why both matter); `recurring`: `fm` may have to hold
+// at more than one step of a path.
 template <NodeType node>
 static result<tref> translate_ctl_star(tref fm,
 		std::vector<std::pair<std::string, tref>>& constraints,
 		std::vector<std::string>& witnesses,
 		std::vector<size_t>& witness_types,
 		const std::vector<std::pair<std::string, size_t>>& inputs,
-		bool& exact,
-		bool positive = true, bool universal = true) {
+		bool& exact, ctl_star_detail::mode& mode,
+		bool positive = true, bool universal = true,
+		bool recurring = false) {
 	using tau = tree<node>;
 	result<tref> r;
 	const auto& t = tau::get(fm);
@@ -1591,7 +2135,7 @@ static result<tref> translate_ctl_star(tref fm,
 		// but no longer a universal context: w marks SOME state).
 		TAU_TRY(auto translated_inner, translate_ctl_star<node>(
 			inner, constraints, witnesses, witness_types, inputs,
-			exact, true, false));
+			exact, mode, true, false, recurring));
 		// Create fresh witness variable
 		std::string wname = ctl_star_detail::fresh_witness_name();
 		// Build witness as a wff: (o_w_i[t] = 1) serves as the
@@ -1602,9 +2146,40 @@ static result<tref> translate_ctl_star(tref fm,
 		witnesses.push_back(wname);
 		witness_types.push_back(carrier_tid);
 		tref bf_one = build_bf_t_type<node>(carrier_tid);
-		tref w_bf = build_out_var_at_t<node>(
-			build_var_name<node>(wname), carrier_tid, "t");
-		tref witness_wff = tau::build_bf_eq(w_bf, bf_one);
+		// χ reading lookback L is first enforced at step L, as the clause
+		// `E χ` would be, so `E χ` at t is stored at w[t-L]: the witness
+		// literal then carries the lookback, which keeps it from firing
+		// (or being asked) before the constraint below can reach it.
+		const int_t lb = body_max_lookback<node>(translated_inner);
+		auto w_at = [&](int_t back) {
+			return tau::build_bf_eq(back == 0
+				? build_out_var_at_t<node>(build_var_name<node>(wname),
+					carrier_tid, "t")
+				: build_out_var_at_t_minus<node>(wname, (size_t)back,
+					carrier_tid), bf_one);
+		};
+		tref witness_wff = w_at(lb);
+
+		// Asked at several steps, with inputs to steer: the directions are
+		// kept per tableau state (see build_tableau), or shared.
+		if (recurring && !inputs.empty() && !mode.by_tableau)
+			mode.shared = true;
+		else if (recurring && !inputs.empty()) {
+			auto tab = build_tableau<node>(to_nnf<node>(translated_inner),
+				ltl_ctl_star_tableau_max_states());
+			if (tab) {
+				encode_e_by_tableau<node>(*tab, wname, witness_wff,
+					carrier_tid, inputs, constraints, witnesses,
+					witness_types);
+				return r.with_value(witness_wff);
+			}
+			append_rejected_candidate(r, "the path formula of an E asked "
+				"at several steps has no tableau within "
+				"--ltl-ctl-star-tableau-max-states; its witness paths "
+				"share one set of directions",
+				TAU_TO_STR(translated_inner), report{});
+			mode.shared = true;
+		}
 
 		// With inputs, the witness path has to be pinned, or the
 		// constraint would range over every input branch and the
@@ -1618,6 +2193,11 @@ static result<tref> translate_ctl_star(tref fm,
 		if (!inputs.empty() && next_r.has_value()) {
 			tref next = next_r.value();
 			r.merge(std::move(next_r));
+			// One direction set per E: the witness paths of two steps
+			// meet at the later one and follow the same directions from
+			// there, which CTL* does not ask, so only a realizable
+			// verdict is exact then.
+			if (recurring) exact = false;
 			tref follow = tau::_T();
 			for (const auto& [iname, itype] : inputs) {
 				std::string dname = wname + "_d_" + iname;
@@ -1631,9 +2211,7 @@ static result<tref> translate_ctl_star(tref fm,
 						build_out_var_at_t_minus<node>(
 							dname, 1, itype)));
 			}
-			tref w_prev = tau::build_bf_eq(
-				build_out_var_at_t_minus<node>(wname, 1, carrier_tid),
-				bf_one);
+			tref w_prev = w_at(lb + 1);
 			constraints.emplace_back(wname, tau::build_wff_always(
 				tau::build_wff_imply(w_prev,
 					tau::build_wff_imply(
@@ -1644,11 +2222,9 @@ static result<tref> translate_ctl_star(tref fm,
 		if (!inputs.empty()) {
 			// the witness path has no one-step unfolding: the
 			// all-paths encoding below is the fallback
-			auto sc = r.open("rejected candidate");
-			r.info("the witness path has no one-step unfolding");
-			report cand = std::move(next_r).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
+			append_rejected_candidate(r, "the witness path has no "
+				"one-step unfolding", TAU_TO_STR(translated_inner),
+				std::move(next_r).report());
 		}
 		// No input to steer (the tree is a single path, so A χ and
 		// E χ agree), or χ has no one-step unfolding (a past operator
@@ -1675,7 +2251,8 @@ static result<tref> translate_ctl_star(tref fm,
 				"refusing rather than answering vacuously");
 		}
 		return translate_ctl_star<node>(t[0].child(0), constraints,
-			witnesses, witness_types, inputs, exact, true, true);
+			witnesses, witness_types, inputs, exact, mode, true, true,
+			recurring);
 	}
 
 	// A `-φ` still here sits under a data quantifier, which
@@ -1706,6 +2283,18 @@ static result<tref> translate_ctl_star(tref fm,
 	// Polarity / context of each child. Both-polarity connectives (↔, ⊕,
 	// a conditional's guard) cannot host A/E soundly at all.
 	std::vector<std::pair<bool,bool>> ctx(nch, {positive, false});
+	// The operands that must hold at every step of a stretch: a G body,
+	// the left of U/W, the right of R, the left of S, the right of T.
+	std::vector<bool> rec(nch, recurring);
+	switch (nt) {
+	case tau::wff_always: rec[0] = true; break;
+	case tau::wff_until: case tau::wff_weak_until: case tau::wff_since:
+		rec[0] = true; break;
+	case tau::wff_release: case tau::wff_trigger:
+		if (nch == 2) rec[1] = true;
+		break;
+	default: break;
+	}
 	switch (nt) {
 	case tau::wff_and:
 	case tau::wff_always:
@@ -1741,7 +2330,7 @@ static result<tref> translate_ctl_star(tref fm,
 	for (size_t i = 0; i < nch; ++i) {
 		TAU_TRY(auto child, translate_ctl_star<node>(op.child(i),
 			constraints, witnesses, witness_types, inputs, exact,
-			ctx[i].first, ctx[i].second));
+			mode, ctx[i].first, ctx[i].second, rec[i]));
 		new_children.push_back(child);
 	}
 
@@ -1836,6 +2425,49 @@ static result<tref> resolve_semantic_negations(tref fm) {
 	return r.with_value(tau::get(t.value, tau::get(op.value, ch)));
 }
 
+/** @internal @copydoc reduce_ctl_star_deciding @endinternal */
+template <NodeType node>
+result<ctl_star_reduction<node>> reduce_ctl_star_deciding(tref fm,
+	int first_witness, int_t start_time, bool output,
+	std::optional<bool>* decided)
+{
+	using tau = tree<node>;
+	result<ctl_star_reduction<node>> r;
+	LOG_TRACE << "reduce_ctl_star_deciding/fm: " << LOG_FM(fm);
+	if (decided) decided->reset();
+	TAU_TRY(auto reduction, reduce_ctl_star_to_ltl<node>(fm, false,
+		first_witness));
+	if (!reduction.shared_directions) return r.with_value(
+		std::move(reduction));
+	auto real = is_ltl_aba_realizable<node>(reduction.ltl_formula,
+		start_time, output);
+	if (!real.has_value()) {
+		// a caller that asks for the verdict gets the failure; any other
+		// keeps the reduction with shared directions
+		if (decided) {
+			r.merge(std::move(real));
+			return r;
+		}
+		append_rejected_candidate(r, "the reduction with one set of "
+			"directions per E is undecided", tau::get(fm).to_str(),
+			std::move(real).report());
+		return r.with_value(std::move(reduction));
+	}
+	if (real.value()) {
+		r.merge(std::move(real));
+		if (decided) *decided = true;
+		return r.with_value(std::move(reduction));
+	}
+	// shared directions only lose: reduce again with the tableau
+	LOG_DEBUG << "Reduction with shared E directions is unrealizable: "
+		"reducing again by tableau";
+	append_rejected_candidate(r, "one set of directions per E loses",
+		tau::get(fm).to_str(), std::move(real).report());
+	TAU_TRY(reduction, reduce_ctl_star_to_ltl<node>(fm, true,
+		first_witness));
+	return r.with_value(std::move(reduction));
+}
+
 /** @internal @copydoc is_ctl_star_realizable @endinternal */
 template <NodeType node>
 result<bool> is_ctl_star_realizable(tref fm, int_t start_time, bool output) {
@@ -1846,25 +2478,16 @@ result<bool> is_ctl_star_realizable(tref fm, int_t start_time, bool output) {
 	// formula has: a contradiction the atoms still spell out separately
 	// (`o1 = i1`, `o1 = 0`, `i1 = 1`) is one the oracle need not catch, so
 	// normalize first, as api::realizable does before calling here.
-	{
-		auto nf = normalize<node>(fm);
-		if (nf.has_value()) {
-			if (nf.value()) fm = nf.value();
-			r.merge(std::move(nf));
-		} else {
-			// the reduction runs on the unnormalized formula
-			auto sc = r.open("rejected candidate");
-			r.info("the formula could not be normalized",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(fm))}});
-			report cand = std::move(nf).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
-		}
+	// the reduction runs on the unnormalized formula when this fails
+	fm = normalize_or_keep<node>(r, fm, "the formula could not be normalized");
+	std::optional<bool> decided;
+	TAU_TRY(auto reduction, reduce_ctl_star_deciding<node>(fm, 0,
+		start_time, output, &decided));
+	bool real = decided.value_or(false);
+	if (!decided) {
+		TAU_TRY(real, is_ltl_aba_realizable<node>(
+			reduction.ltl_formula, start_time, output));
 	}
-	TAU_TRY(auto reduction, reduce_ctl_star_to_ltl<node>(fm));
-	TAU_TRY(bool real, is_ltl_aba_realizable<node>(reduction.ltl_formula,
-		start_time, output));
 	// An E witness encoded without directions forces χ on every path from
 	// its state, which is stricter than E; an unrealizable reduction then
 	// says nothing about fm.
@@ -1877,14 +2500,20 @@ result<bool> is_ctl_star_realizable(tref fm, int_t start_time, bool output) {
 
 /** @internal @copydoc reduce_ctl_star_to_ltl @endinternal */
 template <NodeType node>
-result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm) {
+result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm,
+	bool by_tableau, int first_witness)
+{
 	using tau = tree<node>;
 	result<ctl_star_reduction<node>> r;
+	LOG_TRACE << "reduce_ctl_star_to_ltl/fm: " << LOG_FM(fm);
+	if (ltl_finite_routing())
+		return r.with_error(code::invalid_argument, "ltl-semantics finite "
+			"reads LTLf, which has no path quantifiers A and E");
 
 	// Resolved before the counter reset: deciding a `-ψ` runs a reduction
 	// of its own.
 	TAU_TRY(fm, resolve_semantic_negations<node>(fm));
-	ctl_star_detail::reset_witness_counter();
+	ctl_star_detail::reset_witness_counter(first_witness);
 
 	// One direction output per input stream is what pins an E witness to
 	// one branch; the streams are collected once, by name, so every E
@@ -1892,7 +2521,7 @@ result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm) {
 	std::vector<std::pair<std::string, size_t>> inputs;
 	for (tref v : tau::get(fm).select_all(is_child<node, tau::io_var>)) {
 		tref iov = tau::trim(v);
-		if (!tau::get(iov).is_input_variable()) continue;
+		if (io_var_direction<node>(iov) != 1) continue;
 		std::string name = get_var_name<node>(iov);
 		if (std::ranges::none_of(inputs, [&](const auto& p) {
 			return p.first == name; }))
@@ -1903,31 +2532,37 @@ result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm) {
 	std::vector<std::string> witnesses;
 	std::vector<size_t> witness_types;
 	bool exact = true;
+	ctl_star_detail::mode mode{ by_tableau };
 
 	auto translated_r = translate_ctl_star<node>(fm, constraints, witnesses,
-		witness_types, inputs, exact);
+		witness_types, inputs, exact, mode);
 	if (!translated_r.has_value()) {
 		// A or E in negative polarity has a positive dual (¬A χ = E ¬χ,
 		// ¬E χ = A ¬χ); the NNF form is equivalent, so a successful
 		// translation of it is as sound as one of fm.
 		tref nnf = to_nnf<node>(fm);
 		if (nnf && nnf != fm) {
+			LOG_DEBUG << "No direct translation: translating the NNF "
+				"form instead " << LOG_FM(nnf);
 			constraints.clear();
 			witnesses.clear();
 			witness_types.clear();
 			exact = true;
-			ctl_star_detail::reset_witness_counter();
+			mode = { by_tableau };
+			ctl_star_detail::reset_witness_counter(first_witness);
 			auto nnf_r = translate_ctl_star<node>(nnf, constraints,
-				witnesses, witness_types, inputs, exact);
-			if (nnf_r.has_value()) translated_r = std::move(nnf_r);
-			else {
+				witnesses, witness_types, inputs, exact, mode);
+			if (nnf_r.has_value()) {
+				// the direct translation lost to the NNF form
+				append_rejected_candidate(r, "the formula has no direct "
+					"translation", TAU_TO_STR(fm),
+					std::move(translated_r).report());
+				translated_r = std::move(nnf_r);
+			} else {
 				// the NNF form failed too: a rejected candidate
-				auto sc = r.open("rejected candidate");
-				r.info("the NNF form has no sound reduction "
-					"either");
-				report cand = std::move(nnf_r).report();
-				cand.demote_errors_to_warnings();
-				r.append(std::move(cand));
+				append_rejected_candidate(r, "the NNF form has no sound "
+					"reduction either", TAU_TO_STR(nnf),
+					std::move(nnf_r).report());
 			}
 		}
 	}
@@ -1945,8 +2580,12 @@ result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm) {
 		result = tau::build_wff_and(result, constraint);
 	}
 
+	LOG_DEBUG << "CTL* reduced to LTL with " << witnesses.size()
+		<< " E witnesses (exact: " << LOG_VAL(exact) << ", "
+		<< (by_tableau ? "by tableau" : "by shared directions") << ")";
+	LOG_TRACE << "reduce_ctl_star_to_ltl/result: " << LOG_FM(result);
 	return r.with_value(ctl_star_reduction<node>{result, witnesses,
-		std::move(witness_types), exact});
+		std::move(witness_types), exact, mode.shared});
 }
 
 } // namespace idni::tau_lang

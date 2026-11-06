@@ -11,11 +11,11 @@
 2. [Installing the Tau Language Framework](#installing-the-tau-language-framework)
 	1. [Linux](#linux)
 	2. [Windows](#windows)
-	3. [MacOS (not available yet)](#macos-not-available-yet)
+	3. [MacOS](#macos)
 	4. [Compiling the source code](#compiling-the-source-code)
 3. [Quick start](#quick-start)
    1. [Run a spec with the interpreter (`tau`)](#run-a-spec-with-the-interpreter-tau)
-   2. [Compile a spec to an executable (`tau compile`)](#compile-a-spec-to-an-executable-tau-compile)
+   2. [Generate and compile a spec (`tau gen`, `tau codegen`, `tau compile`)](#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile)
 4. [The Tau Language](#the-tau-language)
     1. [Tau specifications](#tau-specifications)
     2. [Full LTL operators](#full-ltl-operators)
@@ -120,9 +120,20 @@ and also a zip file:
 * Installer: [tau-0.7-win64.exe](https://github.com/IDNI/tau-lang/releases/download/v0.7-alpha/tau-0.7-win64.exe)
 * Zip file: [tau-0.7-win64.zip](https://github.com/IDNI/tau-lang/releases/download/v0.7-alpha/tau-0.7-win64.zip)
 
-## **MacOS (not available yet)**
+To build the installer (NSIS) and the zip archive yourself, on a Windows machine
+with the Visual Studio build tools, use `./dev preset release-msvc-packages` and
+`./dev preset release-msvc-packages-zip`; on an arm64 Windows machine, use
+`./dev preset release-msvc-arm64-packages` and
+`./dev preset release-msvc-arm64-packages-zip`. From Linux, the MinGW
+cross-build gives the same two artifacts with `./dev preset release-w64-packages`
+and `./dev preset release-w64-packages-zip`.
 
-A macOS installer will be available in the future.
+## **MacOS**
+
+The release pipeline builds a `.dmg` installer and a `.zip` archive for Apple
+Silicon (arm64) and Intel (x86_64) Macs; they will be published with the next
+release. Until then, build Tau from source (see below), or build the packages
+yourself with `./dev preset release-packages-macos`.
 
 ## **Compiling the source code**
 
@@ -134,18 +145,18 @@ running binary, with cmake's compiler and a Release build type. `--cxx` or
 `TAU_CXX` names another compiler, and `--preset` targets another platform's SDK
 box.
 The code dependencies are the Boost C++ Libraries (including Boost.Log), CVC5,
-libcurl, and Spot (`ltlsynt`/`ltl2tgba`) for LTL synthesis.
+libcurl, and Spot (`ltlsynt`, `autfilt`, `ltlfilt`) for LTL synthesis.
 CVC5 is used only in order to support the theory of bitvectors within the language.
 The core language and its algorithms are independent of CVC5.
 
-On Ubuntu 22.04, the CI dependency set can be installed with:
+On Ubuntu 24.04, the CI dependency set can be installed with:
 
 ```bash
 ./scripts/setup-ubuntu-ci-deps.sh
 ```
 
 The CI build intentionally uses fixed tools and pinned transient dependencies:
-GCC/G++ 13, Ninja, Spot from the `home:adl` package repository, cvc5 1.3.1, and
+GCC/G++ 13, Ninja, Spot from the LRDE Debian repository, cvc5 1.3.1, and
 doctest `v2.4.11` verified by SHA-256 during CMake configure.  This avoids
 depending on moving upstream defaults when reproducing CI locally.
 
@@ -192,12 +203,10 @@ build scripts:
 ./dev release -DTAU_BUILD_DOC=ON
 ```
 
-To build and run the test suites (please run both, as Debug and Release builds
-enable different assertions):
+To build and run the test suites:
 
 ```bash
-./dev test-release
-./dev test-debug
+./dev preset release-tests run
 ```
 
 To build the Python bindings (see
@@ -214,7 +223,7 @@ with presets).
 
 The same binary also carries the `compile` verb, which turns a realizable
 specification into a standalone executable (see
-[Compile a spec to an executable](#compile-a-spec-to-an-executable-tau-compile)).
+[Generate and compile a spec](#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile)).
 
 ## **Selecting Boolean algebras (`-DTAU_BAS=`)**
 
@@ -275,7 +284,7 @@ tau
 tau spec.tau
 
 # Or evaluate a REPL command inline.
-tau -e "sat G(o1[t]:bv = i1[t]:bv)"
+tau -e "sat G(o1[t]:bv[8] = i1[t]:bv[8])"
 ```
 
 Full [command-line reference](#command-line-interface).  The interpreter is
@@ -286,7 +295,7 @@ results, or run short jobs from the shell.
 
 A spec becomes a standalone program in two steps. `tau gen` (also spelled `tau
 codegen`) parses the spec, prepares its execution exactly as the interpreter
-does, and writes a small CMake project next to the spec (`<spec>.build/`): one
+does, and writes a small CMake project next to the spec (`<spec.tau>.build/`): one
 `main.cpp` that drives the strategy through the same run loop `tau <spec>`
 uses, plus a `CMakeLists.txt` that links the tau SDK and a `CMakePresets.json`
 with one preset per platform. `tau compile` runs `gen` and then configures and
@@ -298,7 +307,7 @@ specification the same way.
 
 ```sh
 # 1. Write a spec (mirror-input example).
-echo 'G(o1[t]:bv = i1[t]:bv).' > spec.tau
+echo 'G(o1[t]:bv[8] = i1[t]:bv[8]).' > spec.tau
 
 # 2. Emit the artifact only, or emit and build in one command.
 tau gen spec.tau          # `tau codegen spec.tau` is the same command
@@ -309,13 +318,48 @@ tau compile spec.tau -o sim
 ./sim
 ```
 
+The program prints its errors and warnings on stderr. Unlike `tau`, it prints
+its benchmarks (the timed report of the run) only with `-b` / `--benchmarks`.
+
 A spec file may be `-`, which reads stdin.  Use `-` once in a `tau gen` or `tau
-codegen` file list.
+codegen` file list. A spec path that names a directory is an error ("Cannot
+open file").
 
 `tau gen <spec.tau>... [-o, --output-dir <dir>]` (also `tau codegen`) takes one or more spec
-files. Each spec writes its own `<spec>.build/`. A spec from stdin has no name,
+files. Each spec writes its own `<spec.tau>.build/`. A spec from stdin has no name,
 so it writes `a.build/`. `-o` (`--output-dir`) names one output directory. It is an error with
 more than one spec file.
+
+`tau gen --aiger <spec.tau>` writes the AIGER circuit (ASCII `aag`) of a
+controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
+path when given). The spec must be LTL over `bv[1]` streams whose atoms
+compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `+`,
+`0` and `1`), with no CTL\* operator (a circuit is one linear-time
+controller) and no update stream `u`. A fixed position `x[k]` is taken, except
+an input after step 0 under a temporal operator, which the circuit would have
+to guess at step 0. Each atom becomes a Boolean formula over the bits of its
+streams, a past read `x[t-k]` a history latch, a fixed position `x[k]` a latch
+that keeps x's value of step k, and `ltlsynt --aiger --verify` synthesizes and
+checks the circuit; the circuit's inputs and outputs are the input and output
+streams by name. It is a correct controller, not necessarily the one `run`
+executes: where the strategy leaves an output free, `run` picks it per step
+and the circuit fixes it. When ltlsynt's verdict on the circuit's formula and
+the verdict of `realizable` differ, nothing is written.
+
+`tau gen --machine <spec.tau>` (also `tau compile --machine`) builds the
+program from the same bit game: `ltlsynt --verify` synthesizes and checks a
+Mealy machine over the stream bits, and the program plays it as a table, with
+the history copies and the bookkeeping as the machine's own state. The program
+neither synthesizes nor solves when it runs, so it needs no Spot and no
+solver at start. Like the circuit, it is a controller of the spec, not
+necessarily the one `run` executes: an output the machine leaves free is 0.
+A spec outside the `--aiger` fragment, a pack whose bit type is not `bv[1]`,
+or a machine with more edges than `--compile-max-table-edges` gets the program
+that follows `run`, with a warning that names the reason. `tau gen` and
+`tau compile` print the warnings of a successful build, with or without
+`--machine`. The tests run each machine program, on fixed and on seeded random
+inputs, and check its trace against the spec
+(`tests/repl/check_compile_machine.cmake`).
 
 `tau compile -` reads the spec from stdin. With no `-o`, it writes the
 artifact to `a.build/` and the program to `a.out` (`a.exe` on Windows). With
@@ -330,6 +374,7 @@ artifact to `a.build/` and the program to `a.out` (`a.exe` on Windows). With
 | `--sdk-dir <dir>` | directory of the tau SDK, the directory that holds `TauConfig.cmake`. The default is `TAU_SDK_DIR`, else the SDK found beside the running tau; `--sdk-dir` wins over `TAU_SDK_DIR` |
 | `-D NAME=VALUE` | cmake cache variable for the emitted project configure (repeat as needed). A value wins over the preset |
 | `-G <generator>` | cmake generator for the emitted project configure |
+| `--machine` | play ltlsynt's verified machine of a `bv[1]` LTL spec as a table (see `tau gen --machine` above) |
 
 The cmake build stops, and the compile fails, after `--compile-build-timeout`
 seconds (`TAU_COMPILE_BUILD_TIMEOUT`, 3600 by default; 0 waits without bound).
@@ -383,8 +428,9 @@ No build, store or source path goes into `tau`.
 
 The exit code is `0` when the program was built and `1` on any failure; the
 reason (parse error, UNREALIZABLE, no verdict from the synthesis backend, a
-`cmake` configure or build failure) is in the `compile failed: …` message,
-not in a dedicated code.  A spec without a strategy is called UNREALIZABLE
+`cmake` configure or build failure) is in the error message
+(`compile: spec is UNREALIZABLE`, a parse error, a `compile failed` line of the
+cmake step), not in a dedicated code.  A spec without a strategy is called UNREALIZABLE
 only when `realizable` would answer F; when realizability is undecided the
 message says UNKNOWN and names the budget or the reason that stopped it.
 The global options, the budgets among them, are given before the verb
@@ -397,7 +443,8 @@ the default path and play the strategy of its abstraction or data game.
 Full worked example: `examples/reactive_program/` (the `Makefile` runs
 `tau compile`; its `main.cpp` documents the shape of the emitted
 `tau_program` class, which the library API `build_program_desc` +
-`emit_program` in `src/cpp_codegen.h` produces).
+`emit_program` in `src/cpp_codegen.h` produces over its `program.tau`, as
+`tests/unit/test_cpp_codegen_program_desc.cpp` does to build and run it).
 
 **Correctness**: synthesis produces a program whose behaviour is consistent
 with the spec on every input trace.  Unrealizable specs are rejected up front.
@@ -593,6 +640,17 @@ first time-step is always 0.
 
 A Tau specification without any temporal wrapper is implicitly assumed to be
 a `G` ("globally") statement.
+The same holds for each top-level conjunct, also beside temporal ones: a
+conjunct with no `always`, `sometimes`, `until`, `release` or `weak_until` (a
+bare formula, or one whose only temporal operators are `since` and
+`trigger`) holds at every step. `o2[t] = 1 && (sometimes o1[t] = 1)` reads as
+`(always o2[t] = 1) && (sometimes o1[t] = 1)`, `o1[1] = 1 && (sometimes
+o2[t] = 1)` as `(always o1[1] = 1) && (sometimes o2[t] = 1)`, and
+`(o1[t] = 1) since (o2[t-1] = 1)` must hold at every step its clause
+enforces, for `sat`, `realizable` and `run` alike. This covers conjuncts only:
+a bare formula joined to a temporal one by `||`, `->`, `<->` or `^^`, such as
+`o1[t] = 1 || (sometimes o2[t] = 1)`, is refused, and each operand needs its
+own temporal operator.
 
 Formally, a specification is a (possibly empty) list of definitions followed by
 a single formula, its *main* formula:
@@ -680,14 +738,15 @@ shorthand for `all x all y all z ...`, and likewise for `ex`.
 
 The precedence of the logical operators/quantifiers is as follows (from higher
 precedence to lower):
-`!` > `&&` > `^^` > `||` > `<->` > `<-` > `->` > `ex ... ...` > `all ... ...` >
-`... ? ... : ...` > `F ...` > `G ...` > `... U ...` > `... R ...` > `... W ...` >
-`... S ...` > `... T ...`.
+`! ...`, `F ...`, `G ...` > `... U ...`, `... R ...`, `... W ...`,
+`... S ...`, `... T ...` > `&&` > `^^` > `||` > `<->` > `<-` > `->` >
+`ex ... ...` > `all ... ...` > `... ? ... : ...` (see
+[Operator precedence](#operator-precedence)).
 
 Using this notation, a slightly bigger example of a Tau spec would be
 
 ```
-    (G o1[t] i1[t] = 0 && (i1[t] != 1 -> o1[t] != 0)) && (F o1[t] = i1[t]')
+    G(o1[t] i1[t] = 0 && (i1[t] != 1 -> o1[t] != 0)) && F o1[t] = i1[t]'
 ```
 
 which reads: at each point of time, the output should be disjoint from the input.
@@ -705,28 +764,56 @@ liveness and until-style operators.
 
 ```
 spec => ...
-      | "F" spec               -- eventually / finally
-      | "G" spec               -- globally
-      | spec "U" spec          -- until
-      | spec "R" spec          -- release
-      | spec "W" spec          -- weak until
-      | spec "S" spec          -- since (past LTL)
-      | spec "T" spec          -- trigger (past LTL)
+      | "F" spec               -- eventually / finally, also `sometimes`, `<>`
+      | "G" spec               -- globally, also `always`, `[]`
+      | spec "U" spec          -- until, also `until`
+      | spec "R" spec          -- release, also `release`
+      | spec "W" spec          -- weak until, also `weak_until`
+      | spec "S" spec          -- since (past LTL), also `since`
+      | spec "T" spec          -- trigger (past LTL), also `trigger`
+      | "O" spec               -- once (past LTL), also `once`
+      | "H" spec               -- historically (past LTL), also `historically`
 ```
+
+Each letter and its word spelling parse to the same operator: `F φ`,
+`sometimes φ` and `<> φ` are one formula, as are `G φ`, `always φ` and
+`[] φ`, and `φ U ψ` and `φ until ψ`.
 
 `G` (globally) and `F` (eventually) are the primary temporal operators.  `U`, `R`,
 `W` extend the language beyond the safety fragment.  `S` (since) and `T` (trigger)
-are the past-LTL duals of `U` and `R` respectively; they are compiled away to
-auxiliary variables before being passed to the synthesis engine.
+are the past-LTL duals of `U` and `R` respectively. `O φ` (once: φ held at
+some step up to now) and `H φ` (historically: φ held at every step up to now)
+are the past duals of `F` and `G`, read as `T S φ` and `!(T S !φ)`; for
+example `G(grant -> once request)` says that every grant follows a request.
+A formula with past operators is decided through temporal testers (the ppLTLTT encoding)
+that carry each `S` and `T` to the synthesis engine as a state proposition.
+`run` executes a pure past formula with a lookback of its own as a safety
+formula, with each `S` compiled to an auxiliary output stream.
 
 The operators `X` (neXt) and `Y` (Yesterday) are *not* provided as explicit
-keywords: they are subsumed by time-indexed stream variables.  For example,
-`o1[t+1]` refers to the next output and `i1[t-1]` refers to the previous input,
-so time shifts serve the role of X/Y directly.
+keywords: they are subsumed by time-indexed stream variables.  `i1[t-1]`
+refers to the previous input and `o1[t+1]` to the next output, so
+`G(o1[t+1] = i1[t])` says that each next output copies the current input.  A
+forward reference is rewritten into lookbacks when the formula is read: each
+top-level clause is read k steps later, k its furthest forward reference, so
+`G(o1[t+1] = i1[t])` is `G(o1[t] = i1[t-1])`, and its time constraints move
+with it (`[t >= 2]` becomes `[t >= 3]`). The `always` clauses whose bodies
+have no temporal operator, which share one start (see
+[Lookback initialization](#lookback-initialization)), move together. Because
+a clause starts at its deepest lookback, the rewrite keeps its meaning, also
+under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
+(o1[t] = 1)` read from step 1. A clause that reads nothing at `t` or before
+keeps its later start too: `G(o1[t+1] = 1)` constrains `o1` from step 1 and
+leaves `o1[0]` free. A forward reference in a clause with `S` or `T`
+is refused, since a past operator reads before the clause starts, and so is
+one in the offsets of a recurrence relation.
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
-an alternative surface syntax that is automatically reduced to such indices.
+an alternative surface syntax. A decision reads each `S` through a tester whose
+state at a step is `ψ ∨ (φ ∧ state one step back)`, and `T` as the dual
+`¬(¬φ S ¬ψ)`. On the `run` path of a pure past formula, each `S` is an
+auxiliary output stream with that definition instead.
 
 ### Semantics
 
@@ -760,6 +847,57 @@ G (F (o1[t] = i1[t]))
 (i1[t] != 0) R (o1[t] = 0)
 ```
 
+### Assume-guarantee specifications
+
+A component that may rely on its environment is written as an implication,
+`assumptions -> guarantees`, with each side a conjunction of temporal clauses
+in parentheses. The system wins every play where an assumption fails, so it
+may wait for the inputs before it settles which side it keeps:
+
+```
+-- the environment never raises both requests; the arbiter answers each one
+((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1)))
+  -> ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1))
+      && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)))
+
+-- requests come infinitely often; every request is granted eventually
+((G (F i1[t]:bv[1] = 1)))
+  -> ((G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)))
+```
+
+Both are realizable. The arbiter is realizable only with its assumption:
+without it the environment raises both requests at once. `sat`,
+`realizable` and `run` decide such an implication by the game, never one side
+at a time. When the assumptions are what makes a specification unrealizable,
+`explain` names the conjuncts that conflict.
+
+### Compositional synthesis
+
+With `ltl-compositional` on (`--ltl-compositional`, `set ltl-compositional
+on`, `TAU_LTL_COMPOSITIONAL`), a conjunction whose parts share no output is
+decided part by part, and `run` plays a strategy for each part. Two parts
+may read the same inputs. The conjunction is realizable exactly when every
+part is: each strategy reads the inputs and writes only its own outputs.
+
+```
+-- two parts: o1 answers each i1; o2 = 1 with o3 = 0 recurs on its own
+(G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1))
+  && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0)))
+```
+
+The conjuncts of an `always` clause are split too. Each one keeps the start
+of its clause, the deepest lookback the clause reads: the part gets the
+tautology `x[t-k] = x[t-k]` on one of its streams. In `run`, a part without
+a temporal game operator, or without an output, joins another part, since the
+data game plays only parts that have both.
+
+An update of such a run revises only the parts that share an output with
+it. The other parts keep their strategies and their states. `run` plays
+every part with the data game, so a revised part that the data game does not
+decide is not updated, and a program from `tau gen` solves each step. The
+option is off by default, since the strategies of the parts can choose other
+values than the strategy of the whole.
+
 ### Synthesis game semantics
 
 Tau realizability is defined as a **two-player reactive synthesis game**:
@@ -777,27 +915,84 @@ A formula `φ` is:
 -- REALIZABLE: system can always echo the input
 G (o1[t] = i1[t]).
 
--- REALIZABLE: system can always output 0 (vacuously satisfies the antecedent)
+-- REALIZABLE: system can always output 1, whatever the input
 G (i1[t] = 1 -> o1[t] = 1).
 
 -- UNREALIZABLE: no output can satisfy both simultaneously
 G (o1[t] = 0) && G (o1[t] = 1).
 
--- UNREALIZABLE: environment can always choose i1=1 to block the condition
-G (o1[t] = 1 -> i1[t] = 0).
+-- UNREALIZABLE: the output must predict the next input
+G (o1[t-1] = i1[t]).
 ```
 
-Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  These names are required — the synthesis engine uses the `o`/`i` prefix to classify variables as system-controlled vs. environment-controlled.
+Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  The declaration of a stream decides whether it is system-controlled (output) or environment-controlled (input); a stream with no declaration takes its direction from the first letter of its name, `i` for an input and `o` for an output.
+
+#### Finite traces (LTLf)
+
+`ltl-semantics finite` reads a temporal specification over finite traces, as
+LTLf does, for `sat`, `unsat`, `valid`, `realizable` and `unrealizable`. The
+system chooses the step at which the trace ends, so a specification is
+realizable when the system can always reach a step where the trace read so
+far meets it. Spot's `ltlfilt --from-ltlf` gives the LTL formula ltlsynt
+decides: an output `__alive` holds up to the last step, and the temporal
+operators read only the steps where it holds. The constraints tau adds to the
+propositional skeleton (between atoms, between the steps of a stream, the
+testers of `S` and `T`) hold on every step.
+
+A clause that reads a lookback starts at that step, and the trace may end
+before it. The clause then holds when it holds past the end of the trace: an
+`always` asks nothing there, and a `sometimes` or `until` has no witness.
+
+```
+-- infinite: T, finite: F (both values would recur up to the last step)
+sat (G(F(o1[t]:bv[1] = 0))) && (G(F(o1[t]:bv[1] = 1)))
+
+-- infinite: F, finite: T (at the last step both read o1)
+valid (G(F(o1[t]:bv[1] = 1))) -> (F(G(o1[t]:bv[1] = 1)))
+
+-- infinite: F, finite: T (the trace ends before an input must be predicted)
+realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])
+
+-- F in both: the witness has to be a step of the trace
+realizable F(i1[t-1]:bv[1] = 1)
+```
+
+Under finite semantics even a safety specification goes through the game,
+since the system may end the trace after any step. A run, a self-check of a
+verdict and `tau gen` follow a strategy over infinite traces, so `run` and
+`gen` refuse a specification while `ltl-semantics` is `finite`, and a
+realizable verdict is not self-checked. CTL\* (`A`, `E`) has no LTLf
+reading and is refused too.
+
+#### Strategy size
+
+`ltl-minimize-strategy` merges the bisimilar states of each strategy ltlsynt
+returns: two states are one when, for every valuation of the propositions,
+they can move to the same states. The quotient plays exactly the runs of the
+strategy it came from. ltlsynt already reduces its strategies by bisimulation
+(`ltl-simplification bisim` or `bwoa`), so the option shrinks mainly the
+strategies of `ltl-simplification no`.
+
+`ltl-strategy-max-states n` bounds the states of a strategy, after that
+minimisation. A larger strategy is asked again with `--simplify=bwoa-sat`, and
+one still above the bound answers UNKNOWN, since a smaller strategy may exist
+that ltlsynt did not find.
 
 ### Realizability algorithm
 
-LTL(ABA) realizability uses an oracle-assisted synthesis algorithm:
+LTL(ABA) realizability uses an oracle-assisted synthesis algorithm. The steps
+are numbered by what each builds on, not by when it runs: the data game of
+step 6 runs before steps 4 and 5 whenever its regions are codes of values.
 
 1. **Data atoms** — maximal temporal-operator-free subformulas involving
    stream variables — are extracted from the formula.
 2. Each data atom is replaced by a propositional variable `d_i`; the result is a
-   pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}).
-3. A type enumeration over the named constants in the formula (T₁ for output
+   pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
+   over the same streams that equal or complement one another share one
+   variable, each read as it or its negation: over `bv[1]`, `x = 0` and
+   `x != 1` are `¬d_i` for the `d_i` of `x = 1`.
+3. For `qlt` specifications only (Algorithms A, B and D), a type enumeration
+   over the named constants in the formula (T₁ for output
    memory, T₂ for (memory, input) pairs) builds a propositional formula that
    encodes which (memory-type, data-pattern) triples are feasible.  The formula
    also adds input propositions (P-bits) that expose the current input's T₁ type
@@ -830,7 +1025,8 @@ LTL(ABA) realizability uses an oracle-assisted synthesis algorithm:
    every stream) computed with Zielonka's algorithm. When every stream has
    a two-valued type (`bv[1]`), is read only through equalities with
    streams of its type, `0` and `1` (in a type with enough elements, such
-   as the default type), possibly with a complement on one side
+   as the default type; a smaller one takes the codes below), possibly with
+   a complement on one side
    (`x = y'`, read on the pairs `{v, v'}` of a Boolean algebra), or has a
    type of at most 16 values (`bv[2]` .. `bv[4]`, read in any way, with
    arithmetic too), has a bitvector type of at most 16 bits (`bv[5]` ..
@@ -841,7 +1037,11 @@ LTL(ABA) realizability uses an oracle-assisted synthesis algorithm:
    type*, how its values and the constants of the formula compare, of
    which there are finitely many; a stream of a dense order takes these
    codes even when only equalities read it, since the order has no
-   element for the codes of `0` and `1` to stand for), a region is a BDD over codes of those
+   element for the codes of `0` and `1` to stand for), or, whatever its
+   type, is read alone at one step back against constants by at most four
+   distinct comparisons (`o2[t]:sbf = {X}:sbf`: a code stands for one
+   satisfiable valuation of those comparisons, its *class*, and an output
+   takes any value of its class), a region is a BDD over codes of those
    values and the game runs before (4) and (5); otherwise, or when the nodes
    the regions still need outgrow its node limit (nodes no region needs any
    more are freed as the table fills), a region is a formula whose
@@ -855,7 +1055,7 @@ LTL(ABA) realizability uses an oracle-assisted synthesis algorithm:
    are played like any other step, their inputs by the environment and
    their outputs by the system. The game answers UNKNOWN only when a
    quantifier cannot be eliminated or decided, or a fixpoint reaches the
-   refinement-round cap; (4) and (5) then keep their answer.
+   `ltl-data-fixpoint-rounds` cap; (4) and (5) then keep their answer.
 
 A formula is **realizable** iff its data game is won; where that game is
 undecided, iff (4) succeeds and the strategy wins in (5).
@@ -873,8 +1073,8 @@ the vertex reached (a value no stream holds when its code says so), and
 follows the edge those outputs take. The values before step 0 are its own:
 every input 0 and outputs for which the start is won. A strategy of the game
 on codes is also a finite Mealy machine over atoms that compare the current
-values with 0, 1, the elements of their type and the last values of the
-streams: a state is a game vertex with what the last values hold for the
+values with 0, 1, the elements of their type, the classes of a class code
+and the last values of the streams: a state is a game vertex with what the last values hold for the
 steps to come, and the machine is minimized. On codes of values and
 equalities, a state holds the pattern of equalities among the last values.
 On the bits of a bitvector wider than 4 bits, it holds the bits a later step
@@ -891,31 +1091,53 @@ a step reads only the inputs its move depends on. A strategy over formulas
 reads an input at a step only when the edge labels of its vertex or the
 moves it can take there name it, and at every step one that any of them
 names at an earlier step. A revision of the
-specification is made as in any run: the running specification is revised
-pointwise by the update, and the data game is solved again for the revised
-specification. The game starts from the values already played when it is
-won from them; otherwise, and when the revision reads a stream the run has
-no values of, it starts from values of its own, as the revised
-specification of any run does (see [Pointwise revision](#pointwise-revision)).
+specification is made as in any run: the parts of the running specification
+that share an output with the update are revised pointwise by it, the other
+parts (the definition of the update stream among them) are kept, and the data
+game is solved again for the revised specification. The game starts from the values already played when it is
+won from them, and its clauses then hold from the revision step on: a
+lookback reads those values, so no clause waits for a warm-up. A stream
+the run never had, input or output, takes the value 0 before the revision
+step. A revision whose game is lost from the values already played is
+skipped, and the next candidate is tried. When that game does not decide
+the revision, the game with the warm-up of its lookbacks starts from the
+values already played if it is won from them. Otherwise, and when the
+revision reads an older step the run has no value of, it starts from values
+of its own, as the revised specification of any run does (see [Pointwise
+revision](#pointwise-revision)).
 When the game shows that the running `sometimes` goals cannot be met along
-the update, they give way to it. The revision is refused only when the game
-does not decide the revised specification or shows that no strategy keeps it.
+the update, they give way to it. A revised specification whose strategy
+another procedure gives as a safety formula (a `qlt` update such as
+`always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
+and which the game does not decide, runs as that formula from the revision
+step on, unless the strategy has more than one state. The revision is
+refused when the game shows that no strategy keeps the revised
+specification ("unsat"), or when nothing decides it ("could not be
+decided").
 Otherwise `run` executes the strategy of (4) and (5), as a safety formula
 (below). A specification whose `always` part reads a fixed step, such as
 `o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
 through that strategy as well: the step counter of the realizability check
-carries the fixed steps. The external tool
-`ltlsynt` (part of Spot ≥ 2.10) must be on the `PATH` for LTL formulas.
+carries the fixed steps. LTL formulas need the external tool `ltlsynt`
+(part of Spot ≥ 2.16). Tau looks for it on the `PATH`, then in the `spot-bin`
+directory, then in the Spot folder of an installed package, which ships its own
+copy. The first one found is used, so an older `ltlsynt` on the `PATH` hides
+the packaged one. A build from source refuses an `ltlsynt` older than 2.16
+at configure; take it off the `PATH` and configure builds Spot 2.16 itself.
 
 #### Synthesis algorithms
 
-The LTL(ABA) implementation currently exposes the following synthesis paths:
+The algorithms below are the `qlt` plugin's propositional synthesis, tried
+first for a formula whose atoms are all `qlt` comparisons that its order types
+encode (the T₃ fragment below). A formula outside it, and a formula over any
+other algebra, goes to the default abstraction and the data game described
+above. The `qlt` paths are:
 
 | Algorithm | `TAU_LTL_ALG` | Description |
 |-----------|--------------|-------------|
 | **Algorithm B** (default for input-bearing `qlt`) | unset or `B` | Adds `⌈log₂\|T₂\|⌉` *input* propositions (P-bits) binary-encoding the T₂ type σ = (pos_m, pos_x, rel_mx). The strategy observes the current input's T₁ type, making it sound for formulas with input variables (e.g. `G(o1 > i1)`). Formula structure: `(Φ_I ∧ Ψ_I) → (Φ_O^R ∧ Φ_δ ∧ φ*)` where Φ_I/Ψ_I are env assumptions about P-bits. |
 | **Algorithm A** | automatic for pure-output formulas, or `A` for pure-output formulas | Uses only R-bits for memory type with no input propositions. Fast for pure-output formulas. When input variables are present, Algorithm A is intentionally bypassed because it cannot observe the environment's T₁ type. |
-| **Algorithm D** | `D` | Output-only direct parity-game construction. Builds the propositional synthesis game for φ*(D_i) via `ltlsynt --print-game-hoa`, then solves the data product game (synthesis game × T₁) using Zielonka's recursive attractor solver. D-patterns are decoded by AP name (`d_i`), not by HOA AP order. Input-variable formulas fall through to Algorithm B. |
+| **Algorithm D** | `D` | Output-only direct parity-game construction. Builds the propositional synthesis game for φ*(D_i) via `ltlsynt --print-game-hoa`, then solves the data product game (synthesis game × T₁) using Zielonka's recursive attractor solver. D-patterns are decoded by AP name (`d_i`), not by HOA AP order. A formula it does not apply to (input variables, several outputs, an atom outside T₃) goes to the default abstraction, not to Algorithm B. |
 
 Algorithm B is the default for formulas over the `qlt` type that contain input
 variables. Pure-output `qlt` formulas route to Algorithm A because no P-bits are
@@ -923,13 +1145,23 @@ needed. Algorithm D is selected by `ltl-alg` set to `D` (`TAU_LTL_ALG=D`), but s
 The algorithm picker follows the same soundness rule: A and D are excluded when
 input variables are present.
 
+A, B and D all run on the T₃ = (memory, input, output) types, which hold one
+input slot, one output slot and one lookback-1 output slot. A formula they
+cannot represent takes the default ABA-oracle path instead: two or more input
+streams, a stream of unknown direction (the declaration decides the direction,
+not the first letter of the name), a positional atom such as `o1[2]`, an input
+read with lookback, a comparison of two streams where a side is more than the
+bare stream (`(o1 | {9}) = i1`), and a constant with no `long long` rational
+in a type next to it (`o1 > {9223372036854775807}`).
+
 **Synthesis timeout**: by default, `ltlsynt` gets 60 seconds to solve the
-propositional skeleton. The option `ltl-timeout` sets the limit, and `0`
-disables it. Give it as `--ltl-timeout 120`, as `set ltl-timeout 120` in the
+propositional skeleton, and the data game tau solves after it gets 60 seconds
+more; a game that does not end in time answers UNKNOWN. The option
+`ltl-timeout` sets the limit, and `0` disables it. Give it as `--ltl-timeout 120`, as `set ltl-timeout 120` in the
 REPL, or as the environment variable `TAU_LTL_TIMEOUT`:
 
 ```bash
-TAU_LTL_TIMEOUT=120 tau "G (F (o1[t] = i1[t]))."
+TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 ```
 
 **LTL synthesis options.** Each row is an option of the options repository
@@ -937,12 +1169,15 @@ TAU_LTL_TIMEOUT=120 tau "G (F (o1[t] = i1[t]))."
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ltl-timeout` | 60 | Wall-clock limit in seconds for each `ltlsynt` call (0 = no limit). |
+| `ltl-timeout` | 60 | Wall-clock limit in seconds for each `ltlsynt` call and each data game (0 = no limit). |
 | `ltl-qe-max-vars` | 2 | Free-variable cap for the omcat (`qlt`) existential quantifier-elimination fast path (0 = off). Values above 2 enable a fast path that is not sound. Keep the default. |
-| `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas (input-bearing formulas still go to B), `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D (input-bearing formulas go to B). Any other word is an error. |
+| `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
-| `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check, fixpoint rounds of its check of a strategy against the data, and rounds of each fixpoint of a data game over formulas (0 = unlimited). On the cap the verdict is UNKNOWN. |
+| `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
+| `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
+| `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
 | `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
 | `ltl-closed-regions-timeout` | 20 | Seconds the data game may spend on regions that keep their quantifiers, all their questions together, each question at most a quarter of it (0 = no such attempt). Past either bound that attempt is undecided. |
 | `ltl-data-game-max-nodes` | 8388608 (2^23) | Live nodes of the BDD a data game over codes builds (0 = unlimited). A full table leaves the game undecided. 2^23 nodes and their tables take about 1 GB. |
@@ -953,12 +1188,18 @@ TAU_LTL_TIMEOUT=120 tau "G (F (o1[t] = i1[t]))."
 | `ltl-max-observations` | 8 | Observation props whose impossible joint values the synthesis skeleton assumes away, at 3^n feasibility checks. Beyond it nothing is assumed, which leaves the environment moves no data produces. At most 30, and 0 means 30. |
 | `ltl-mealy-max-states` | 4096 | States of the Mealy view a data-game strategy is played through. Past it the moves are played directly (0 = no view). |
 | `ltl-mealy-max-edges` | 65536 | Edges of that Mealy view (0 = no view). |
-| `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. |
+| `ltl-ctl-star-tableau-max-states` | 64 | States of the tableau that decides a CTL\* `E` asked at several steps (0 = unlimited). Past it the witness paths share one set of directions, and an unrealizable answer is UNKNOWN. |
+| `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead, such as an ltlsynt older than Spot 2.16. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt` and `ltlfilt` after `PATH` and before the Spot folder of an installed package. |
-| `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplification=` (`bwoa`\|`sat`\|`bisim-sat`\|`none`). |
-| `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table. A larger strategy is solved as the program runs (0 = never a table). |
+| `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
+| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`. Any other word is an error. |
+| `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
+| `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
+| `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
+| `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
+| `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
 | `compile-build-timeout` | 3600 | Seconds the cmake build of `tau compile` may take. Past it the build is stopped and the compile fails (0 = no timeout). On Linux and macOS the whole build is stopped. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
 
 ### Options and the environment
@@ -988,7 +1229,11 @@ encodings accept, default 20, at most 30), `qlt-const-output-max`
 enumerates, default 100), `qlt-cells-budget` (formula instances one decision
 by cells evaluates before it is left open, default 65536) and
 `qlt-cells-max-params` (other free variables, and named endpoints, such a
-decision ranges over, default 2). `nlang` declares `nlang-http-timeout`
+decision ranges over, default 2). `hsb` declares `hsb-max-dimension`
+(dimension of a half-space literal, a variable past it is a parse error,
+default 4096) and `hsb-max-dnf-clauses` (DNF clauses of one normalization or
+split, past it a normalization answers UNKNOWN, default 1048576). `nlang`
+declares `nlang-http-timeout`
 (seconds per LLM request, default 15) and `nlang-max-tokens` (tokens per
 reply of an Anthropic model, default 16000). The options of `bv` are listed
 under [the command line options](#tau--interpreter-and-repl). The tau algebra
@@ -1017,6 +1262,7 @@ The limits of the engine:
 | `max-constant-size` | 2000 |
 | `cache-bound` | 4096 (0 = unbounded) |
 | `bf-dependence-max-nodes` | 65536 |
+| `log-max-nodes` | 10000 |
 | `gc-min-size` | 256 |
 | `gc-growth-factor` | 1.5 (<= 0 disables the growth-triggered sweeps) |
 | `tref-budget` | 0 (unlimited) |
@@ -1076,35 +1322,40 @@ work for any number of states.
 
 ### Operator precedence
 
-The binary temporal operators bind tighter than every propositional
-connective, `!` included; the prefix operators `F` and `G` bind loosest:
+Tau reads temporal formulas as Spot does. The prefix operators bind
+tightest, the binary temporal operators come next, and the propositional
+connectives bind loosest:
 
 ```
-U, R, W, S, T  >  !  >  &&  >  ^^  >  ||  >  <->  >  <-  >  ->  >  ex  >  all  >  ?:  >  F, G
+!, F, G, O, H  >  U, R, W, S, T  >  &&  >  ^^  >  ||  >  <->  >  <-  >  ->  >  ex  >  all  >  ?:
 ```
 
-So `!a U b` is `!(a U b)`, `a && b U c` is `a && (b U c)`, and `G a && b` is
-`G (a && b)`.  Mixing binary temporal operators without parentheses is best
-avoided: `a U b R c` groups as `a U (b R c)` but `a R b U c` as `(a R b) U c`.
-The printer always parenthesises such operands.
+So `G a && b` is `(G a) && b`, `G a -> b` is `(G a) -> b`, `!a U b` is
+`(!a) U b`, `G a U b` is `(G a) U b`, and `a U b && c` is `(a U b) && c`.
+`G(A) && F(B)` is the conjunction of `G(A)` and `F(B)`. Write `G(a && b)` to
+apply `G` to a conjunction.
+
+`U`, `R`, `W`, `S` and `T` share one level and group to the right:
+`a U b U c` is `a U (b U c)`, and `a R b U c` is `a R (b U c)`. The printer
+always parenthesises a binary temporal operand of a binary temporal operator.
 
 In the CTL\* fragment the prefix operators `A`, `E` and `-` sit at the level
-of `F` and `G`.
+of `F` and `G`, so `A G a && b` is `(A G a) && b`.
 
 ### Multi-type LTL formulas
 
-Different LTL sub-formulas may use different BA types (tau, sbf, bv), but each
-*atomic formula* must use exactly one type.  Variables of different types must
+Different LTL sub-formulas may use different BA types (for example tau, sbf
+and bv), but each *atomic formula* must use exactly one type.  Variables of different types must
 be given different stream names (e.g. `o1:tau` and `o2:sbf`).
 
 Verified working patterns:
 
 | Pattern | Result |
 |---------|--------|
-| `F(tau) && F(sbf)` | REALIZABLE |
-| `F(sbf) && F(bv)` | REALIZABLE |
-| `G(sbf) && F(bv)` | REALIZABLE |
-| `G(tau) && F(bv)` | REALIZABLE |
+| `(F(tau)) && (F(sbf))` | REALIZABLE |
+| `(F(sbf)) && (F(bv))` | REALIZABLE |
+| `(G(sbf)) && (F(bv))` | REALIZABLE |
+| `(G(tau)) && (F(bv))` | REALIZABLE |
 | `G(tau) && G(tau)` | Merged to `G(tau && tau)` — works |
 | `G(sbf) && G(sbf)` | Merged to `G(sbf && sbf)` — works |
 | `G(tau) && G(sbf)` | REALIZABLE ✓ (split into independent checks) |
@@ -1119,14 +1370,27 @@ equivalent and tau-lang automatically merges the latter form into a single
 
 When a specification uses lookback stream variables (e.g. `i1[t-k]` or
 `o1[t-k]`), the values they read do not exist for the first `k` steps.  The
-interpreter handles this per *clause*: the `always` part of a specification
-(every `always` or `G` statement merged into one) and each `sometimes`
-statement or other top-level conjunct of a full-LTL formula is enforced from
-the deepest lookback that clause reads, and asks nothing before that.  During
-a clause's warm-up its outputs are unconstrained by it, lookback-free ones
-included; the interpreter picks the bottom element (`0`/`"F"` for tau,
-`0`/`"F"` for sbf, etc.) unless a later step of the run needs another value, so
-`G(o1[t-1] = 1)` starts with `o1[0] = 1`.
+interpreter handles this per *clause*, with these rules:
+
+1. **The clauses.** All the `always` and `G` statements of a specification
+   form *one* clause, its *always part*, however many there are and wherever
+   they are written. Each `sometimes` statement, and each other top-level
+   conjunct of a full-LTL formula, is a clause of its own.
+2. **The start of a clause.** A clause is asked from step `k` on, where `k`
+   is the deepest lookback it reads, and is not asked at all at steps
+   `0`, …, `k-1`: those steps are its *warm-up*. A clause that reads no past
+   starts at step 0.
+3. **One start for the whole always part.** The deepest lookback of *any*
+   `always` or `G` statement sets the start of *every* one of them. A
+   statement that reads only `t-1`, or no past at all, also waits for the
+   deepest one.
+4. **During the warm-up** the outputs are unconstrained by that clause,
+   lookback-free ones included; the interpreter picks the bottom element
+   (`0`/`"F"` for tau, `0`/`"F"` for sbf, etc.) unless a later step of the
+   run needs another value, so `G(o1[t-1] = 1)` starts with `o1[0] = 1`.
+5. **A literal at fixed steps**, such as `o3[0] = o1[0]` or
+   `o3[1] = o3[0] + o1[1]`, holds at the steps it names, warm-up included,
+   whether it is a conjunct of its own or sits inside an `always` statement.
 
 A clause that reads no past starts at step 0 even beside one that does.
 `(always o1[t] = 1) && (sometimes o1[t-2] = 0)` is unsatisfiable: the
@@ -1138,22 +1402,28 @@ for steps 0 and 1, whatever their individual shifts.  The lookback is the
 one the clause is written with, also where a literal carrying it is a
 tautology or is absorbed by another one: `o1[t-2] = o1[t-2]` still gives its
 clause a two-step warm-up, so
-`(always o2[t] = 1 && o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)` is
+`(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)` is
 satisfiable, with `o2[0] = 0`, and so is
 `(always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0)`.
 `sat`, `realizable`, `valid`, `run`, `ltl` and `tau compile` apply the same
 warm-ups: `(G o2[t-1] = 1) && (G o1[t] = 1) && (F o1[t] = 0)` is realizable,
-because its always part reads `o2[t-1]`, so `o1[0]` is free.  A clause read
+because its always part reads `o2[t-1]`, so `o1[0]` is free.  The always
+statements of a clause form one always part however they are written, also
+when one sits under a `||` or has a temporal operator in its body:
+`(G o1[t] = 0) && (G F o2[t-1] = 1) && (F o1[t] != 0)` is satisfiable, as
+`(G(o1[t] = 0 && F o2[t-1] = 1)) && (F o1[t] != 0)` is.  A clause read
 under a negation keeps its warm-up too: `valid φ` asks whether some trace
 violates a clause of `φ` after its warm-up, so `valid !φ` is `T` exactly
 when no trace satisfies `φ`, and
-`valid (always o2[t] = 1 && o1[t-2] = o1[t-2]) -> (always o2[t] = 1)` is
+`valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)` is
 `F`.  The LTL synthesis
 pipeline follows the same rule, so `G(p U q)` with `q` reading the past
 agrees with `G q` when `p` is contradictory. A past value that no clause
-guards, such as the one a top-level `since` reads at step 0, belongs to
-a step before step 0, played like any other step: the environment picks
-its inputs and the system its outputs.
+guards belongs to a step before step 0, played like any other step: the
+environment picks its inputs and the system its outputs. The operands of
+`since` and `trigger` are guarded like those of `until`: a `ψ` reading
+`i1[t-1]` in `always (φ since ψ)` cannot hold before step 1, so the
+environment can keep it false.
 
 A time constraint therefore has no effect before its clause starts:
 in `always ([t = 0] -> o1[t] = i1[t]) && ([t >= 1] -> o1[t] = o1[t-1])` the
@@ -1163,27 +1433,89 @@ time constraint never holds"). A fixed position constrains the warm-up
 steps instead: `always (o1[0] = i1[0]) && ([t >= 1] -> o1[t] = o1[t-1])`
 copies the first input into every step.
 
+#### Pitfall: a deeper rule switches off the early steps of the others
+
+Rule 3 means that adding a rule with a deeper lookback changes what the
+*other* `G` statements say about the first steps. Nothing warns about it,
+and the formula stays well formed; a recurrence simply stops being checked
+where it used to be.
+
+Take a running total `o3` of the payments `o1`, alone:
+
+```
+G(o3[t]:bv[8] = o3[t-1]:bv[8] + o1[t]:bv[8]) && o3[0]:bv[8] = o1[0]:bv[8]
+```
+
+Its always part reads `t-1`, so the recurrence holds from step 1, and with
+`o1[0] = 30`, `o1[1] = 30` the total `o3[1] = 61` is unsatisfiable. Now add a
+rule that reads two steps back:
+
+```
+G((o7[t-2]:bv[1] = {1}:bv[1]) -> o1[t]:bv[8] = {0}:bv[8])
+```
+
+The always part now reads `t-2`, so *both* statements start at step 2. The
+recurrence is no longer asked at step 1, `o3[1]` is free of `o3[0] + o1[1]`,
+and `o3[1] = 61` becomes satisfiable. From step 2 on the recurrence holds
+again, but from whatever `o3[1]` was. The same happens when the deeper rule
+reads only an input: beside `G(i9[t-3]:bv[1] = {1}:bv[1] -> ...)` a counter
+`G(o2[t] = o2[t-1] + 1)` with `o2[0] = 0` leaves `o2[1]` and `o2[2]` free.
+
+You can see it in what `sat` prints: the fixpoint it reaches lists the
+instances of each statement it asks, and the missing steps are absent from it.
+
+**To keep the early steps constrained**, write their instances at fixed
+steps (rule 5). For a statement of lookback `j` in an always part of
+lookback `k > j`, add its instances for the steps `j`, …, `k-1`. For the
+running total (`j = 1`, `k = 2`) that is one conjunct:
+
+```
+... && o3[1]:bv[8] = o3[0]:bv[8] + o1[1]:bv[8]
+```
+
+With it, `o3[1] = 61` is unsatisfiable again and `o3[1] = 60` satisfiable.
+For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
+`o2[1] = o2[0] + 1` and `o2[2] = o2[1] + 1`.
+
 ### Known LTL limitations
 
-- **Spec terminator**: in specification files and in programs passed to the
-  parser every statement ends with `.` (a period), e.g. `G (o1[t] = 1).`; the
-  argument of a single REPL command (`sat G (o1[t] = 1)`) may omit it.
-- **Semantic negation (`-`)**: `- φ` under a temporal operator reads φ as
-  started fresh at that point (see [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation)).
-- **nlang needs an LLM API key**: the oracle reads the `nlang-api-key` option,
-  else `TAU_NLANG_API_KEY`, else the provider's own `OPENAI_API_KEY` or
-  `ANTHROPIC_API_KEY`. The provider (`nlang-provider`: `openai` or
-  `anthropic`), the endpoint and the model are optional, and each HTTP
-  request is capped by the `nlang-http-timeout` option (15 s, or
-  `TAU_NLANG_HTTP_TIMEOUT`). Without a key
-  every emptiness, universality and equivalence question over `nlang`
-  elements is answered `false` (not cached), a warning is printed once, and
-  verdicts over `nlang` are not reliable.
-- **fall/fex BF quantifiers**: these parse correctly but are not supported in
-  LTL synthesis (only in safety/always formulas).
-- **Input-only atoms**: formulas consisting entirely of input constraints (no
-  output variables) are checked for satisfiability but cannot be synthesized
-  (the system has no control over pure-input atoms).
+- **fall/fex over arithmetic**: a functional quantifier that normalization
+  cannot expand, such as `fall x (o1[t]:bv[8] + x:bv[8])`, has no
+  proposition in the LTL skeleton, so the answer is UNKNOWN.
+- **Data quantifiers under temporal operators**: an `ex` or `all` over streams
+  under a temporal operator that the normalizer does not eliminate has no
+  proposition in the skeleton, so the answer is UNKNOWN
+  (`realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))`).
+- **Past over future**: a past operator with a future operator in an operand,
+  in a formula that reads an input, such as `(o1[t] = 1) W (O (G (i1[t] = 1)))`,
+  is read through two bounds: with the operator's value chosen by the system,
+  and with it chosen by the environment. `realizable` answers when the bounds
+  agree and UNKNOWN when they differ, so a formula the system can win may stay
+  UNKNOWN.
+- **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) and
+  relative time (`o1[t]`) mix inside one `G` or under one `F`
+  (`F(o1[0] = 1 && o1[t] = 0)` is satisfiable, and `realizable` answers as
+  `sat` for a formula that reads no input). Two shapes are not
+  supported and answer UNKNOWN: a disjunction of temporal clauses over inputs,
+  such as `(G(i1[0] = 0 && o1[t] = 0)) || (G(i1[0] != 0 && o1[t] = 1))`, and
+  a fixed step under a temporal operator nested in another, such as
+  `F(G(o1[0] = 1) && o1[t] = 0)`. Write the disjunction inside one `G`
+  instead: `G((i1[0] = 0 && o1[t] = 0) || (i1[0] != 0 && o1[t] = 1))`.
+- **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
+  as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
+  for `Y`). A next-step
+  condition is a forward index, `o1[t+1]` (see [Grammar](#grammar)); a
+  forward index in a clause with `S` or `T` is refused, and so is one in a
+  clause with `E` in a formula that reads an input, since the path of `E` is
+  chosen before the input of the next step.
+- **Finite traces decide only**: `ltl-semantics finite` reads a specification
+  over the finite traces of LTLf for `sat`, `unsat`, `valid`, `realizable` and
+  `unrealizable`; `run`, `gen`, `gen --aiger` and CTL\* refuse it, and a
+  realizable verdict is not checked by the `ltl-self-check-steps` run.
+- **CTL\***: `valid` does not decide a formula with `A`, `E` or `-`, and an
+  `A` or `E` with no sound reduction to LTL answers UNKNOWN; see
+  [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation)
+  for which positions reduce.
 - **Nesting depth**: deeply nested formulas may exceed stack or memory limits;
   there is no built-in depth cap.  Use shallower formulas or increase the process
   stack size when needed.
@@ -1220,19 +1552,34 @@ is supported by the encoding:
   the specification has inputs, the witness path is pinned by one *direction*
   output per input stream, which names the value that path takes next, and the
   constraint is read one step later, where "the path follows the directions"
-  is a plain `always`.  The encoding is then exact.  The witness state has
+  is a plain `always`.  The encoding is then exact for an `E` asked at one
+  step.  An `E` asked at several steps of a path (under `always`, on the left
+  of `until`, ...) has a witness path from each, and two of them may have to
+  part where they meet: in `always E ((oc = 0 -> always (oc = 2 -> i1 = 1))
+  && (oc = 1 -> always (oc = 2 -> i1 = 0)))` the paths from `oc = 0` and from
+  `oc = 1` ask opposite inputs.  Such an `E` is decided first with one set of
+  directions, which answers a realizable spec, and when that loses, again
+  through a tableau of χ with one set of directions per set of obligations
+  χ leaves (GPVW), and a breakpoint over the paths for its eventualities.
+  Past `ltl-ctl-star-tableau-max-states` states (64) the tableau is not
+  built and an unrealizable result is reported as UNKNOWN.  The witness
+  state has
   already read its input, so its branch starts with the input the
   environment gave: `E (F i1[t] = 1)` is realizable, `E (always i1[t] = 1)`
   is not, since the first input may be 0.  A past operator (`S`,
   `T`) inside χ has no such form: that witness keeps the all-paths encoding,
   which is stricter than `E`, so an unrealizable result is reported as UNKNOWN.
+  Like any clause, `E χ` is asked from the deepest lookback χ reads:
+  `(always o1[t] = 1) && E (sometimes (o1[t] = 0 && o2[t-1] = 0))` is
+  unrealizable, as it is without the `E`.
 - `A χ` in positive polarity inside a universal context (under `&&`, `G` or
   another `A`) reduces to `χ` itself.
 - `A` or `E` in negative polarity (under `!`, on the left of `->`) is first
   rewritten through its dual (`!A χ = E !χ`, `!E χ = A !χ`).
 - Anything that still has no sound encoding -- `A` under an existential or
   eventual context (`||`, `F`, `U`, ...), `A`/`E` on either side of
-  `<->`/`^^` or in the guard of `?:` -- is refused with an error.
+  `<->`/`^^` or in the guard of `?:` -- has no sound reduction to LTL, and
+  the answer is UNKNOWN.
 
 `sat` of a CTL\* formula is `sat` of its encoding, so `sat A φ` and `sat φ`
 agree.  `valid` does not decide formulas
@@ -1327,6 +1674,14 @@ specification must reach the `sometimes` whatever the inputs do. So
 step, while `sometimes o1[t] = i1[t]` is satisfiable, since the output can
 copy the input at the step it reads it.
 
+The same holds for an input at a fixed step: a conjunct that pins an input
+value is a demand on the environment, which can always choose another value.
+`sat o1[t]:bv[8] = i1[t]:bv[8] && i1[2]:bv[8] = {30}:bv[8]` is `F`. To fix a
+value of a scenario, put it on an output stream instead:
+`sat o1[t]:bv[8] = o9[t]:bv[8] && o9[2]:bv[8] = {30}:bv[8]` is `T`. Writing
+the pin as an assumption, `((G(i1[2] = …))) -> (…)`, beside guarantees over
+`t` answers UNKNOWN (see [Known LTL limitations](#known-ltl-limitations)).
+
 This explanation of satisfiability neglects the fact that a contradiction can, in fact, occur only
 after a specification is executed for a certain number of steps. The entire procedure is, hence, (much) more involved.
 Further resources concerning the details can be found in the [theory section](#the-theory-behind-the-tau-language).
@@ -1338,7 +1693,10 @@ constraint is not decided as a single step, so `o1[t]:bv[2] > o1[t-1]:bv[2]`
 
 For full LTL (`U`, `R`, `W`, `S`, `T`, nested temporal operators) the same
 notion is realizability: `sat` and `realizable` decide it through the LTL(ABA)
-synthesis pipeline and agree in both directions.
+synthesis pipeline and agree in both directions. So does a Boolean combination
+of `always` and `sometimes` clauses that reads an input, such as
+`(G i1[t] = 1) -> (G o1[t] = 1)`: a strategy may wait for the inputs before it
+picks the disjunct it fulfils, so the disjuncts are not decided one by one.
 
 Validity is not quantified over an environment but over traces: `valid φ`
 holds when no trace violates φ. It is `unsat ! φ` with every input stream read
@@ -1354,7 +1712,7 @@ leaves undecided, such as a functional quantifier over arithmetic (see
 [Boolean functions](#boolean-functions)). When one disjunct of a formula is
 satisfiable, the answer is still decided, even if another disjunct is
 undecided. A problem whose decision diagrams outgrow the node table ends with
-the error `bdd node table exhausted: a node did not fit, so the result is
+the error `bdd node table exhausted: a node or variable did not fit, so the result is
 unknown and no answer is given`. The next command runs normally.
 
 ### Execution
@@ -1429,7 +1787,7 @@ and disjunction,
 * `fall` and `fex` are the *functional* (term-level) universal and existential
 quantifiers. Unlike `all` and `ex`, which build a formula, these build a Boolean
 function: `fall x f` denotes the meet and `fex x f` the join of `f` over all
-values of `x`. Over a Boolean body, normalization evaluates them through Boole's
+values of `x`. Over a Boolean body in an atomic formula, normalization evaluates them through Boole's
 expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 `f[x:=0] & f[x:=1]`, innermost first. A body with arithmetic, a cast,
 `min`/`max`, a function reference or a quantifier that remains keeps the functional
@@ -1530,7 +1888,8 @@ in input and in output:
 | `n {255}:bv[8]`            | prints `1`: an all-ones constant is shown as the top  |
 
 Prefer braced constants (`{ #x01 }`, `{1}:bv[8]`) whenever a number is
-intended, and read a bare `1` in bitvector output as "all ones". The
+intended, and read a bare `1` in bitvector output as "all ones". Any other
+bare numeral is a syntax error: write `{255}:bv[8]`, not `255`. The
 saturating idioms below rely on this: `i1'` is `2^w - 1 - i1` because the
 complement is taken against the all-ones top.
 
@@ -1550,7 +1909,7 @@ The `(bv[n])` entry is a cast. It converts its operand to the bitvector type
 of the given width, for example:
 
 ```
-(bv[8]) x = { #x1f } : bv[8]
+(bv[8]) x:bv[4] = { #x1f } : bv[8]
 ```
 
 The cast operand must be a parenthesized term, a constant, a variable, a
@@ -1686,12 +2045,11 @@ with:
 
 * the command line options `--bv-widening` (enable the mode; disabled
   by default) and `--bv-max-width <n>` (cap the width the mode is
-  allowed to compute at; `0` leaves the current cap unchanged, 1024 unless
-  already set). Both apply whether Tau is run as a REPL or given a
+  allowed to compute at; `0` sets the default 1024 again). Both apply whether Tau is run as a REPL or given a
   specification file directly.
 * the matching REPL options `bv-widening` (on/off, `set bv-widening on`) and
-  `bv-max-width` (numeric, `set bv-max-width <n>`; `0` leaves the current
-  cap unchanged) — like `bv-case-split`, a BA-declared option with no
+  `bv-max-width` (numeric, `set bv-max-width <n>`; `0` sets the default 1024
+  again) — like `bv-case-split`, a BA-declared option with no
   dedicated `api<node>` setter of its own.
 
 **Semantics.** For every bitvector atomic formula (an equality, a
@@ -1759,7 +2117,7 @@ pinned with an explicit cast, which the mode leaves untouched:
 `sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4]).` answers
 `F` in both modes. The only construct that keeps its modular meaning on
 its own is the assignment truncation described above:
-`always o1[t]:bv[4] = i1[t]:bv[4] << {4}:bv[4] && o1[t] != {0}:bv[4]` stays
+`always (o1[t]:bv[4] = i1[t]:bv[4] << {4}:bv[4] && o1[t] != {0}:bv[4])` stays
 unsatisfiable with the mode on, because the shifted value is cut back to
 4 bits when it is stored in `o1[t]`.
 
@@ -1775,31 +2133,30 @@ on:
 | `sat`, `unsat`, `valid`                                           | yes     | on formulas and on specifications alike                               |
 | `solve`                                                          | yes     | the assignment is searched for in the widened atoms                   |
 | `run` / `r`, a specification file, runtime updates                | yes     | every execution step normalizes the current specification, see below |
-| `dnf`, `cnf`, `nnf`, `mnf`, `qelim`, `subst`, `inst`              | no      | these transform the tree without normalizing it                       |
+| `qelim`                                                          | yes     | it decides the quantifiers of the widened atoms                       |
+| `dnf`, `cnf`, `nnf`, `mnf`, `subst`, `inst`                       | no      | these transform the tree without normalizing it                       |
 | a bare term, a history entry                                      | no      | there is no atom to widen; the tree is stored as parsed               |
 
 ```
 qelim ex x (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8]).
 
   modular                        ->  T   (x = 16: the product wraps to 0)
-  widened (--bv-widening)        ->  T   (qelim does not normalize, so the same modular answer)
+  widened (--bv-widening)        ->  F   (as sat below)
 
 sat ex x:bv[8] (x * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8]).
 
   modular                        ->  T
   widened (--bv-widening)        ->  F   (the product runs at W = 16 and is never 0 for x != 0)
 
-solve --bv x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8].
+solve --bv (x:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && x != { 0 }:bv[8]).
 
   modular                        ->  x := { 240 }:bv[8]
   widened (--bv-widening)        ->  no solution
 ```
 
-The split matters when commands are chained through the history: whatever a
-non-normalizing command has already decided stays decided in modular
-arithmetic (`qelim` above returns `T`, and `sat %1` can only confirm it),
-while whatever it leaves in place as a formula is widened by the next
-normalizing command that receives it.
+The split matters when commands are chained through the history: a
+non-normalizing command such as `dnf` leaves its atoms in place, in modular
+arithmetic, and the next normalizing command that receives them widens them.
 
 **Normalization.** `n` is the command that shows what the pass did: each
 leaf appears under its zero-extending cast, every operator is retyped, and
@@ -1835,8 +2192,8 @@ always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8].
   modular                        ->  0, 128, 48    (256 and 3200 wrap on the way into o1)
   widened (--bv-widening)        ->  0, 128, 48    (same: the assignment truncates the exact product)
 
-always (   i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] )
-    || (   i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ).
+always ( (   i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] )
+      || (   i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) ).
 
   modular                        ->  0, 128, 48    (the guard compares the wrapped product, so it never fires)
   widened (--bv-widening)        ->  200, 200, 48  (the guard sees 256 and 3200 and clamps)
@@ -1867,7 +2224,7 @@ input that only holds without wrap-around is rejected in the default mode
 and accepted with the mode on:
 
 ```
-always o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8].
+always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8]).
 
   modular                        ->  Tau specification is unsat   (i1 = 128 doubles to 0 < 128)
   widened (--bv-widening)        ->  o1[0] := 1, o1[1] := 1, ...  (the product runs at W = 16, so it always holds)
@@ -1877,7 +2234,7 @@ Conversely a specification that is only satisfiable thanks to a wrap-around
 is rejected with the mode on:
 
 ```
-always o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8].
+always (o1[t]:bv[8] * { 16 }:bv[8] = { 0 }:bv[8] && o1[t]:bv[8] != { 0 }:bv[8]).
 
   modular                        ->  o1[0] := 240                (240 * 16 = 3840 wraps to 0)
   widened (--bv-widening)        ->  Tau specification is unsat  (no nonzero 8-bit value has a zero exact product)
@@ -1960,19 +2317,16 @@ such calls (or rewrite the atom without them) if it must be exact.
 
 **Cap.** `W` is bounded by `--bv-max-width`/`bv-max-width` (default 1024); a
 formula that would need a wider computation fails cleanly instead of
-growing without bound. Exceeding it logs two error lines and the query
-answers conservatively rather than crashing or hanging, e.g.:
+growing without bound. Exceeding it reports one error, and the command gives
+no answer:
 
 ```
-(Error) bv-widening: required width 16 exceeds bv-max-width 8
-(Error) is_tau_formula_sat: normalization failed (bv-widening cap exceeded); answering unsat. This is a conservative fallback, not a proof.
+bv-widening: required width exceeds bv-max-width (limit=8 width=16)
 ```
 
-A satisfiability check answers unsat (`F`), a validity check answers "not
-valid", and constructing or updating a specification that would exceed the
-cap is rejected the same way — in every case this is a conservative
-fallback the cap forces, not a proof that the formula is actually
-unsatisfiable/invalid/unacceptable.
+`sat`, `valid` and the other decisions print no verdict, and a `run` or an
+update of a specification that would exceed the cap is refused with the same
+error.
 
 **Cost.** The mode is inert — identical performance — when off. When on,
 a ground or lightly-quantified spec runs about as fast as the default mode;
@@ -1999,7 +2353,7 @@ The order of *all* term operations, bitvector and Boolean alike, is the
 following (from higher precedence to lower):
 
 ```
-(bv[n]) > ' > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
+' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
 ```
 
 The three groups in braces are shared precedence levels: `%`, `*` and `/` sit
@@ -2142,9 +2496,8 @@ base_boolean_algebra_type => "tau" | "sbf" | "bv" '[' bit_width ']'
 ```
 
 Note that the bit width of a bitvector type is mandatory: `bv[8]` is a type, while
-a bare `bv` is not. Beware that omitting the width is not reported as an error —
-`bv` is simply not recognized as a type name, and the expression is reinterpreted
-as something else (`x:bv = 0` parses as `xv = 0`, a conjunction of two variables).
+a bare `bv` is not. Omitting the width is an error: `x:bv = 0` reports
+"Incomplete type :bv in x:bv = 0. The type needs a parameter."
 
 As mentioned, we can have a Tau specification seen as a Boolean algebra element (you can omit
 the type, since `tau` is the default type). For example, the following is a valid
@@ -2249,7 +2602,12 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 tuple-member path (also discussed there), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
-file from/into which to read/write (in quotes if needed). For example,
+file from/into which to read/write (in quotes if needed). The first read of an
+input file takes its first row, and each step after it has a row of its own,
+skipped when the step does not read the stream. A step reads a stream only when
+its value can matter at that step or at a later one, so a file needs rows only
+up to the last step that reads it; the run ends at a step that reads a stream
+whose file has ended. A run refuses an output on the file of an input. For example,
 ```
 i1 : tau := in console
 ```
@@ -2265,6 +2623,9 @@ or, using an arbitrary stream name,
 ```
 sensor : bv[8] := in file("samples.in")
 ```
+
+Write each file stream definition in a command of its own: two on one line
+mis-parse, because a file name reads to the end of the line.
 
 Stream definitions can be given either as part of a specification's definitions
 (each terminated by `.`) or entered directly in the REPL — see subsection
@@ -2323,7 +2684,7 @@ The Tau Language currently supports the following base types:
 3. `bv[n]`: the type of bitvectors of bit width `n`,
 4. `qlt`: the ω-categorical theory of the rationals under `<` (dense linear order, no endpoints) — ω-categorical and decidable, hence supported,
 5. `qint`: the Boolean algebra of left-closed, right-open rational intervals `[x, y)`; accepts both rational (`1/4`) and decimal (`0.25`) endpoint constants,
-6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [Known LTL limitations](#known-ltl-limitations)), and
+6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [nlang](#nlang--natural-language-boolean-algebra-experimental)), and
 7. `hsb`: the Boolean algebra of lex-half-open polyhedra in ℝ^d — generalizes `qint` from 1D to d dimensions using canonical halfspaces (see [hsb](#hsb--lex-half-open-polyhedra)).
 
 In addition, user-defined type names — aliases of base types and tuple
@@ -2414,6 +2775,9 @@ endpoint, a spent cell budget, a value past the rationals of 64-bit numerator
 and denominator, as in `solve x:qlt > {9223372036854775807}:qlt`) answers
 `UNKNOWN` with the reason, never `no solution`.  Points have
 no least or greatest choice, so `--min` and `--max` give a point as well.
+No point sits at an end of the order, so `x:qlt != 0` and `x:qlt != 1` fold to
+`T`.  A formula that folds to `T` constrains no variable, in any type: `solve`
+prints an empty solution block, and every value is a solution.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` says the specification is unrealizable.
 
@@ -2438,7 +2802,9 @@ order.  Between two constants every point of the left side is compared with
 every point of the right, so `{[0,1]}:qlt <= {[0,1]}:qlt` is `F`.  Such a
 comparison is not total: `x >= c` is not the negation of `x < c`, and core
 keeps the two apart.  An empty constant is the typed `0`, which stays the
-order's lower end.
+order's lower end, and a constant covering all of Q is the typed `1`, which
+stays the order's upper end, however its pieces are written: `{[0,1]}:qlt <
+{(-inf,+inf)}:qlt` and `x <= {(-inf, 5) | [3, +inf)}:qlt` are `T`.
 
 #### `qint` — atomless Boolean algebra of rational intervals
 
@@ -2454,7 +2820,8 @@ decimal (`0.25`, `2e-3`) and integer endpoint syntaxes are accepted, plus
 than rounded.  An endpoint prints as an integer, a terminating decimal or
 `p/q`.  Inside `{...}:qint`, a bare `0` and `1` are the algebraic bottom
 and top; any other bare number is rejected, because `qint` has no points --
-write an interval such as `[n, n+1)` instead.
+write an interval such as `[n, n+1)` instead.  `solve` answers `UNKNOWN`,
+never `no solution`, when the value it needs has an endpoint past 64 bits.
 
 Elements are written as interval expressions inside `{...}:qint`:
 
@@ -2496,10 +2863,15 @@ The canonical halfspace H_{w,b} is:
    `[a, b)` of `qint`.
 
 Elements are formula trees of canonical halfspaces combined with Boolean
-operations (&, |, ~).  Emptiness checking uses Fourier-Motzkin elimination to
-test LP feasibility of each conjunctive cell in the DNF expansion.
+operations (&, |, ~).  Emptiness checking asks cvc5 (QF_LRA) whether each
+conjunctive cell of the DNF expansion is feasible.  The halfspace coefficients
+and biases are exact rationals of unbounded size: a literal is read without
+rounding (`0.1 + 0.2` is exactly `0.3`), cvc5 receives each value as its exact
+fraction, and an element prints each value exactly, as an integer, as a
+decimal when its expansion terminates (`0.3`), and as a fraction otherwise
+(`1/3`), so the printed text parses back to the same element.
 
-`hsb` is registered in the dispatcher pack and `main.cpp` (available as a
+`hsb` is a plugin of the default pack (available as a
 data-sort alongside `sbf`, `bv`, `qint`, `qlt`, and `nlang`).
 
 **Parsed constant syntax.** The `parse_hsb` function accepts:
@@ -2545,7 +2917,7 @@ Inside `{...}:hsb`, `&`, `|` and `~` combine constraints; every `&`/`|`
 combination must be parenthesised.  The same combinations are also available
 through the Boolean algebra operations at the formula level.
 
-The test suite (`src/boolean_algebras/hsb/tests/test_hsb.cpp`) covers Fourier-Motzkin elimination,
+The test suite (`src/boolean_algebras/hsb/tests/test_hsb.cpp`) covers halfspace construction, cell feasibility,
 complement closure, splitter, Boolean combinations, parser, dispatcher
 integration, and LTL(hsb) realizability.
 
@@ -2561,7 +2933,7 @@ connectives:
 
 - `{ A }:nlang | { B }:nlang` produces `"(A) or (B)"`
 - `{ A }:nlang & { B }:nlang` produces `"(A) and (B)"`
-- `~{ A }:nlang` produces `"not (A)"`
+- `{ A }:nlang'` produces `"not (A)"`
 
 An LLM endpoint serves as the semantic oracle for equality, emptiness, and
 universality tests. Two providers are supported: `openai`, any
@@ -2634,12 +3006,15 @@ form the Boolean operations print).  Any other text is a single atom.
 
 **Requirement**: an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or the
 provider's `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must be configured for the
-oracle to answer.
+oracle to answer. Each HTTP request is capped by `nlang-http-timeout` (15 s,
+or `TAU_NLANG_HTTP_TIMEOUT`). Without a key every emptiness, universality and
+equivalence question over `nlang` elements is answered `false` (not cached), a
+warning is printed once, and verdicts over `nlang` are not reliable.
 
 #### `bv` — bit width and unification
 
 The bit width of a bitvector type is mandatory: `x : bv[8]` is well-formed, while
-`x : bv` is not a bitvector annotation at all (see [Constants](#constants)). Each
+`x : bv` is an error (see [Constants](#constants)). Each
 width is a distinct type, so `bv[8]` and `bv[16]` never unify — unifying them is a
 type error, not an implicit widening (use an explicit cast, see
 [Bitvectors](#bitvectors)).
@@ -2747,7 +3122,7 @@ Language supports user-defined types, declared with the keyword `type`. A type
 definition is a definition like any other (see
 [Tau specifications](#tau-specifications)): as part of a specification it is
 terminated by `.`, and it can equally be entered on its own in the REPL, where
-it persists for the session and is listed by `definitions|defs`.
+it persists for the session.
 
 The syntax is:
 
@@ -2881,7 +3256,9 @@ to `F` elsewhere, so it acts as a guard on the rest of the formula. For example:
 [t <= 3] && o1[t] = 0
 ```
 
-only holds during the first four time steps, whereas
+is unsatisfiable: a top-level formula holds at every step, and its first
+conjunct fails from step 4 on. A constraint guards the rest of the formula
+through an implication instead, so
 
 ```
 always ([t < 3] -> o1[t] = 0) && ([t >= 3] -> o1[t] = 1)
@@ -2892,6 +3269,12 @@ writes `0` into `o1` for the first three time steps and `1` afterwards.
 Note that the operand order matters and is *not* normalized: `[t >= 3]` means
 "the current time point is at least 3", whereas `[3 >= t]` means "3 is at least
 the current time point", i.e. at most 3.
+
+A time constraint may also sit under the operators of full LTL, where it
+reads the absolute step: `(o1[t] = 0) until (o1[t] = 1 && [t = 3])` asks `o1`
+to become `1` exactly at step 3, and
+`(always ([t = 0] -> o1[t] = 0)) && (sometimes always o1[t] = 1)` is
+satisfiable.
 
 ## **Pointwise revision**
 
@@ -2929,15 +3312,16 @@ is an example of a very simple unsatisfiable specification.
 
 Finally, in the next step we input `o1[t] = 0` for `i1[2]` as a proposed update. This is a satisfiable specification but contradicts
 the currently running specification (we required `o1[t] = 1`). The pointwise revision algorithm will replace the
-previous specification with the update, yielding just `o1[t] = 0`,
-in order to ensure that the new specification is satisfiable.
+part of the specification that defines `o1` with the update, yielding `o1[t] = 0`,
+in order to ensure that the new specification is satisfiable. The part `u[t] = i1[t]` shares
+no output with the update, so it is kept.
 
 Running this example in REPL (see [The Tau REPL](#the-tau-repl) below) yields:
 ```
 tau> run u[t] = i1[t]
 
 Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-i1[t]u[t]' = 0 && i1[t]'u[t] = 0
+u[t]:tau = i1[t]:tau
 
 -----------------------------------------------------------------------------------------------------------
 Please provide requested input, or press ENTER to terminate                                               |
@@ -2945,35 +3329,43 @@ If no input is requested, press ENTER to continue to the next execution step, or
 -----------------------------------------------------------------------------------------------------------
 
 Execution step: 0
-i1[0] := o1[t] = 1
-u[0] := G o1[t]' = 0
 
-Updated specification:
-G o1[t]' = 0 && i1[t]u[t]' = 0 && i1[t]'u[t] = 0
+i1[0] : tau := o1[t] = 1
+u[0] := always o1[t]:tau' = 0
+
+Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
+o1[t]:tau' = 0
+
+Updated specification (47 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau' = 0)
 
 Execution step: 1
-i1[1] := o2[t] = 0 && o2[t] = 1
+
+i1[1] : tau := o2[t] = 0 && o2[t] = 1
 o1[1] := T
-u[1] := F
+u[1]  := F
+(Warning) An update rule was provided on input stream i1 but the update stream u solved to 0; the rule was not applied
 
 Execution step: 2
-i1[2] := o1[t] = 0
-o1[2] := T
-u[2] := G o1[t] = 0
 
-Updated specification:
-G o1[t] = 0
+i1[2] : tau := o1[t] = 0
+o1[2] := T
+u[2]  := always o1[t]:tau = 0
+Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 0)
 
 Execution step: 3
+
+i1[3] : tau := F
 o1[3] := F
-u[3] := F
+u[3]  := F
 
 Execution step: 4
+
+i1[4] : tau := F
 o1[4] := F
-u[4] := F
+u[4]  := F
 ...
 ```
-Note, in order to interpret the output, that `1` of type `tau` is represented as `T` and `O` as `F`.
+Note, in order to interpret the output, that `1` of type `tau` is represented as `T` and `0` as `F`.
 Furthermore, Tau specifications are always displayed normalized during execution.
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
 
@@ -3002,22 +3394,38 @@ the value at `o1[t-k]`. If no such memory position is present, no update is perf
 `t-k` must not be below 0. After replacing all such streams with
 the respective value from the memory, it is checked again if `update` is satisfiable given these memory references.
 If it is unsatisfiable, no update is performed. Otherwise, we move to the next step:
-2) Let us refer to the currently running specification as `spec`. `spec` is composed of a single `G` statement
-and possibly several `F` statements. We denote the `G` part by `aw_spec` and the collection of
-`F` parts by `st_spec`. In the same way `aw_update` denotes the `G` part of `update`.
-The next candidate for the updated specification, let's call it `U`, is given by <br>
-`U := update && ( (ex [outputs] aw_update && aw_spec) -> aw_spec)`, where `[outputs]` refers to the list of all output streams present
-in `aw_spec` and `aw_update` combined. The meaning is that, whenever possible given the current input at a particular step,
-`update` and `aw_spec` are executed together. The name _pointwise revision_ originates from this behavior.
-Note that it is possible to refine the definition of the new specification
-in more advanced ways. We will explore this aspect in the future. <br>
-If `update` is satisfiable, then `U` is satisfiable,
-unless the `F` part of `update`
-prevents it. If it is prevented, `update` becomes the final updated specification.
-Otherwise, `U` becomes the updated specification and the next step is performed.
-3) As a final step, it is checked if the previous `F` statements `st_spec` are executable along the updated specification `U`.
-If this is the case, they are added to the updated specification. Otherwise,
-`U` is accepted as the final update.
+2) The running specification is stored as **parts**: the clauses that share an output stream
+form one part. Only the parts that share an output with `update` are revised; the others, among them
+the definition of `u`, are kept unchanged. When `update` joins several parts, they are merged first.
+3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
+first alternative that has a solution for the current inputs and memory is executed. Let `aw_update`
+denote the `G` part of `update` and, for each alternative `A_i` of a part, let `b_i` denote its `G` body.
+The clauses of `update` are tried in order, and the first one that yields a revision is taken:
+   - If the clause is not satisfiable from the current step on, the next clause is tried.
+   - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
+   - Each body becomes `b_i && aw_update`, after aligning the lookbacks of both.
+   - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
+   - If `G` of the disjunction of the new bodies, together with the `F` parts of `update`, is not
+     satisfiable, `update` itself is appended as the last alternative. If in that case `update`
+     has no `G` part, it replaces the whole part instead.
+   - Each alternative keeps its own `F` statements when they remain satisfiable with it.
+   - Duplicate alternatives are removed, and the option `max-revision-alts` caps how many are kept
+     (the strongest ones and the last one).
+
+Taking the alternatives in order realizes
+`update && ( (ex [outputs] aw_update && aw_spec) -> aw_spec)`, where `aw_spec` is the `G` part of the
+running specification and `[outputs]` are its output streams and those of `aw_update`:
+at a step where the current input lets `update` and the old specification hold together, both are
+executed, and otherwise only `update` is. The name _pointwise revision_ originates from this behavior.
+The guard formula itself is never built.
+
+When `U`, `R`, `W`, `S` or `T` occurs in the running specification or in `update`, each alternative is
+revised by a temporal procedure instead: the clauses of the running specification that are satisfiable
+together with `update` are kept, and the others are revised operator by operator against the clause of
+`update` with the same temporal operator (the invariant side is revised pointwise, and the commitment of
+the running specification is kept when it stays satisfiable). If the result is not satisfiable,
+the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
+kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
 Note that in the step after an update was successfully applied, the new specification starts
 running as if it was started at time step 0 shifted to the correct time step to match the overall
@@ -3027,7 +3435,32 @@ step `s` with `o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspeci
 To see this, assume we start at step 0. Then `o1[t] = i1[t-1]` will leave `o1[0]` unspecified
 since `i1[-1]` is not defined, since we do not allow defining negative time steps in general. The only
 exception is during pointwise revision in order to allow access to previous stream values,
-as explained in step 1 above.
+as explained in step 1 above. A specification, unlike an update, cannot read a stream at a
+fixed position before step 0: `sat`, `run` and the other formula commands refuse `o1[-1]`
+with "the stream position o1[-1] is before step 0, which no run plays".
+
+The restart applies to the whole revised specification, the parts it keeps from the running one
+included: an always clause that looks back `k` steps holds only from `k` steps after the
+revision, and its current-time conjuncts are not enforced before. In
+`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
+written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
+step 5 on both hold. A run whose
+strategy comes from the data game is revised differently: its game starts from the values
+already played, so its clauses hold from the revision step on (see the data game above).
+
+An update that no clause of a safety run plays, such as a disjunction whose disjunct the
+system must pick by the inputs or a temporal operator nested in another, is handed to the
+data game: when the game of the revised specification is won, the run plays its strategy
+from the revision step on, as a run that started with that specification would. An update
+with `U`, `R`, `W`, `S` or `T` (`O` and `H` read as `S`), under `G` or not, always goes to the
+data game. When the game refutes every alternative of the revision, it plays `update` itself
+with the parts it does not touch.
+
+In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
+universal context is `χ`) before the update is played. An `E` in `update` is played as
+written by a safety run. A run whose strategy comes from the data game plays the LTL
+reduction of each revised candidate. The candidate's witness outputs are numbered past the
+run's own, and like those they are never printed.
 
 ## **Reserved symbols**
 
@@ -3038,6 +3471,10 @@ algebra elements. The names `min` and `max` are reserved for the builtin
 bitvector operations (see [Bitvectors](#bitvectors)): a two-argument call
 `min(x, y)` or `max(x, y)` always denotes the builtin, never a user-defined
 function of the same name.
+
+Tau keeps some stream names for its own outputs, and a specification that uses
+one is refused: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,
+and the name `o__warmup`.
 
 # **Command line interface**
 
@@ -3062,6 +3499,7 @@ The general form of the tau executable command line is:
 ```bash
 tau [ options ] [ <specification file> ]
 tau [ options ] gen|codegen|compile [ command options ] <specification file>
+tau import-tlsf <spec.tlsf> [ -o, --output <spec.tau> ]
 ```
 
 where `[ options ]` are the global options and `[ <specification file> ]` is
@@ -3085,19 +3523,23 @@ The general options are the following:
 | -I, --indenting    | indent formulas in output                               |
 | -H, --highlighting | syntax highlighting                                     |
 | -b, --benchmarks   | print benchmarks (enabled by default)                   |
-| -J, --json         | output in JSON format                                   |
 | -q, --quit         | quit when no input is available (scripted runs)         |
+
+`-e` takes the whole input: `tau -e 'sat T. sat F'` runs both commands, a
+second `-e` is refused with exit code 1, and a command that ends too early
+(`tau -e 'sat (('`) is a syntax error like any other.
 
 Whereas the REPL specific options are:
 
 | Options            | Description                                            |
 |--------------------|--------------------------------------------------------|
-| -e, --evaluate     | REPL command to be evaluated                           |
+| -e, --evaluate     | REPL commands to evaluate, `.`-separated; given once   |
 | -s, --status       | display status (enabled by default)                    |
 | -c, --color        | use colors (enabled by default)                        |
+| --error-quits      | quit at the first line that fails, with exit code 1    |
 | -X, --legacy-repl  | use the legacy terminal REPL instead of the FTXUI one  |
 | -x, --experimental | enable transitioning features                          |
-| -d, --debug        | debug mode (Debug builds only)                         |
+| -d, --debug        | debug mode (builds with `DEBUG`: devel and debug)      |
 
 and the limit options, which bound the engine's iterative searches. The
 table names each default. The two temporal-normalization caps
@@ -3138,12 +3580,16 @@ over the variable:
 | -n, --max-cover-products      | cap the ABA oracle's mixed-type coverage expansion (default 256; 0 = unlimited) |
 | -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 2000; 0 = unlimited) |
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
-| -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call (default 60; 0 = no watchdog) |
+| -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
 | -k, --ltl-qe-max-vars         | free-variable cap of the omcat QE fast path; above 2 is not sound (default 2; 0 = off) |
 | -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
 | -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
 | -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
+|     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
+|     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
+|     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
+|     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
 | -O, --ltl-window-max-paths    | cap the strategy paths the multi-step window oracle examines per check (default 4096; 0 = unlimited) |
 |     --ltl-closed-regions-timeout | cap in seconds the data game's attempt on regions that keep their quantifiers, each question at most a quarter of it (default 20; 0 = no such attempt) |
 |     --ltl-data-game-max-nodes | cap the live nodes of the BDD of a data game over codes; a full table leaves the game undecided (default 8388608; 0 = unlimited) |
@@ -3152,14 +3598,22 @@ over the variable:
 |     --ltl-max-observations    | cap the observation props whose impossible joint values the synthesis skeleton assumes away (default 8; at most 30, 0 = 30) |
 |     --ltl-mealy-max-states    | most states of the Mealy view a data-game strategy is played through (default 4096; 0 = no view) |
 |     --ltl-mealy-max-edges     | most edges of the Mealy view a data-game strategy is played through (default 65536; 0 = no view) |
+|     --ltl-ctl-star-tableau-max-states | most states of the tableau that decides a CTL\* `E` asked at several steps (default 64; 0 = unlimited) |
 |     --ltl-witness             | on UNREALIZABLE, print the environment's winning strategy (HOA) to stderr |
 |     --ltl-export-strategy     | print the winning strategy to stderr: `hoa` or `dot` (empty = off) |
 |     --ltl-export-strategy-file | also write the winning strategy (HOA) to this file (empty = off) |
 |     --phi-delta-crosscheck    | compare the closed form of Phi_Delta against the solver on matching shapes and log a disagreement |
 |     --spot-bin                | directory searched for ltlsynt, autfilt and ltlfilt after PATH (empty = off) |
+|     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
+|     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |
+|     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |
+|     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
+|     --ltl-semantics           | read a temporal formula over infinite traces or over the finite traces of LTLf, whose end the system chooses: infinite or finite (default infinite) |
+|     --output-prefer           | soft output preferences of each step, `stream=value` or `stream=prev`, comma separated, first strongest (empty = none) |
 |     --compile-max-table-edges | most edges of a Mealy view gen/compile carries as a table instead of solving as the program runs (default 400; 0 = none) |
 |     --compile-build-timeout   | seconds the cmake build of `tau compile` may take before it is stopped and the compile fails (default 3600; 0 = no timeout) |
 |     --bf-dependence-max-nodes | cap the BDD nodes built to tell whether a Boolean function depends on a variable (default 65536; 0 = unlimited) |
+|     --log-max-nodes           | most nodes of a formula a debug or trace line prints; a larger one prints as its size (default 10000; 0 = unlimited) |
 |     --lean-decide-crosscheck  | re-decide the lean constant tests through the full normalization and report a disagreement |
 
 Beyond these, each Boolean algebra in the configured pack (`-DTAU_BAS=`, see
@@ -3170,7 +3624,9 @@ blast-block re-entry nesting in anti-prenexing, 0 = unlimited),
 `--bv-case-split` (bitvector case split of quantified variables tested
 against constants, enabled by default), `--bv-case-split-max-tests` (cap
 the constants a quantified bitvector variable may be tested against for the
-case split, 0 = unlimited), `--bv-definitional-elimination` (eliminate
+case split, 0 = unlimited), `--bv-case-split-max-growth` (cap the nodes the
+case split may build, as a multiple of the formula it splits; 16 by default,
+0 = unlimited), `--bv-definitional-elimination` (eliminate
 existentially quantified bitvector variables that a total definition in
 their scope determines, before the case split; on by default) with its
 caps `--bv-defelim-max-clauses`, `--bv-defelim-max-atoms`,
@@ -3200,6 +3656,7 @@ default again); bv blasts only when both `--preprocessing`/`-B`
 and `--bv-blasting` are on. Each option `--bv-<option>` reads
 `TAU_BV_<OPTION>` at start. In a build without bv, `--bv-blasting`,
 `--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
+`--bv-case-split-max-growth`,
 `--bv-definitional-elimination`, the four `--bv-defelim-max-*` caps,
 `--bv-quantifier-free-decision`, `--bv-blasting-max-nodes`,
 `--bv-bitblast-max-width`, `--bv-bitblast-max-nodes`,
@@ -3209,9 +3666,9 @@ recognized options at all.
 ## `tau gen` (`tau codegen`) and `tau compile` — synthesis-to-executable compiler
 
 ```bash
-tau gen <spec.tau>... [ -o, --output-dir <dir> ]
-tau codegen <spec.tau>... [ -o, --output-dir <dir> ]
-tau compile <spec.tau> [ -o, --output <exe> ] [ -c, --cxx <c++ compiler> ] [ --preset <name> ] [ -D NAME=VALUE ]... [ -G <generator> ]
+tau gen <spec.tau>... [ -o, --output-dir <dir> ] [ --aiger | --machine ]
+tau codegen <spec.tau>... [ -o, --output-dir <dir> ] [ --aiger | --machine ]
+tau compile <spec.tau> [ -o, --output <exe> ] [ -c, --cxx <c++ compiler> ] [ --preset <name> ] [ --sdk-dir <dir> ] [ -D, --define NAME=VALUE ]... [ -G, --generator <generator> ] [ --machine ]
 ```
 
 `tau gen` (also spelled `tau codegen`) parses each spec file, prepares its
@@ -3229,7 +3686,7 @@ for stdin).  `tau compile -` writes the artifact to `a.build/`.  `--preset`
 names a platform or a `./dev preset` name.  `-D` and `-G` reach the emitted
 project configure.  The program behaves like `tau <spec.tau>`: it reads inputs,
 prints outputs, and exits when its input closes.  Exit code `0` on success, `1`
-on every failure, with the reason in the `compile failed:` message (see
+on every failure, with the reason in the error message (see
 [Generate and compile a
 spec](#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile)).  The
 program makes the moves `run` makes, because `tau compile` asks the
@@ -3249,7 +3706,7 @@ abstraction only when every claim an edge makes about the outputs can be met
 at that step whatever the inputs and the earlier values are, and the parts of
 the spec all start at the same step; otherwise a value chosen now could break
 the spec later, as `o1[0] = 1` does for
-`always o2[t] = o1[t-1] && o3[t] = o2[t-1] && o3[t-1] = 0`. Such a strategy
+`always (o2[t] = o1[t-1] && o3[t] = o2[t-1] && o3[t-1] = 0)`. Such a strategy
 is refined the way `run` refines it: the data game is solved on the same
 abstraction, and the table plays the Mealy machine of its strategy.
 `playable_table_solution` returns the strategy a table plays. When the data
@@ -3258,6 +3715,22 @@ the spec is executed by `run` (or `tau compile`). `emit_program` also refuses
 a Mealy machine of the data game that reads values before step 0, which its
 standalone class cannot carry; drive such a strategy through the table step
 provider.
+
+## `tau import-tlsf` — TLSF to Tau
+
+```bash
+tau import-tlsf <spec.tlsf> [ -o, --output <spec.tau> ]
+```
+
+`tau import-tlsf` writes the Tau specification of a TLSF basic file (the
+SYNTCOMP format, without parameters) to stdout, or to the `-o` path. Each
+input and output becomes a `bv[1]` console stream of the same name, a
+proposition `a` the atom `a[t]:bv[1] = 1` (`a[0]` outside a temporal
+operator) and `X φ` the formula read one step later. The sections combine as
+the Mealy semantics of TLSF says,
+`INITIALLY -> (PRESET && ((G REQUIRE) -> (ASSUME -> ((G ASSERT) && GUARANTEE))))`,
+with an empty section left out. Strict and Moore semantics are refused, and so is a `TARGET` other than Mealy. The
+result can be decided with `realizable` or given to `tau gen --aiger`.
 
 ## When to use which
 
@@ -3284,6 +3757,10 @@ which is also what you get if the project was configured with
 `-DTAU_DONT_USE_FTXUI=ON`.
 
 ## **Basic REPL commands**
+
+An input may span several lines. While it is incomplete, each further line
+starts with the continuation prompt `...>`, aligned with the end of the
+`tau>` prompt.
 
 The Tau REPL provides a set of basic commands that allow you to obtain help,
 version information, exit the REPL and clear the screen. The syntax of
@@ -3347,6 +3824,9 @@ It is on by default.
 * `status`: Can be on/off. Controls status visibility in the prompt. It is on
 by default.
 
+* `error-quits`: Can be on/off. When on, a line whose command fails ends the
+REPL, and `tau -e` exits with code 1. It is off by default.
+
 * `severity`: `trace`, `debug`, `info` or `error`. The value sets how much
 information the REPL gives. It is `info` by default, and `debug` in a build
 with `DEBUG`.
@@ -3398,7 +3878,8 @@ The other session options are counts. They take a number through
 never wrapped. `0` means unlimited, except where the entry below says
 otherwise: `spec-size-warn` and `ltl-closed-regions-timeout` read `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor, `ltl-qe-max-vars` as
-off, and `ltl-max-observations` as 30. `gc-growth-factor` takes a decimal,
+off, `ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
+`gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the value in force:
 
@@ -3467,6 +3948,19 @@ printed characters. 0 (off) by default.
 * `max-revision-alts`: cap on revision alternatives kept per specification
 part. Unlimited by default.
 
+* `output-prefer`: soft preferences on the outputs of each step, as
+`stream=value` entries separated by commas, the first the strongest. A value
+is written as in an input file, and `prev` asks for the value the stream took
+at the step before. A step keeps all of them when it can, otherwise each one
+in order that still leaves a move. Only the outputs the step solves for are
+chosen this way; an output the strategy fixes, or a stream the step does not
+solve, keeps its value. Every move a step can make keeps the spec, so a
+preference never changes a verdict or whether a step runs. It applies to `run`
+and to programs `tau gen` builds, which read `TAU_OUTPUT_PREFER` when they
+run. An entry without `=`, a name that is not an identifier, or an empty value
+is an error; a value the stream's type does not parse is an error of the run.
+Empty by default.
+
 * `max-consistency-subsets`: cap on the k-ary consistency subset checks per
 atom group in LTL(ABA) synthesis. 4096 by default. A fired cap is sound but
 can answer unrealizable.
@@ -3482,8 +3976,8 @@ from the general solver. 2000 by default, 0 = unlimited.
 * `cache-bound`: bound on the string-keyed synthesis caches, with FIFO
 eviction. 4096 by default. 0 = unbounded.
 
-* `ltl-timeout`: wall-clock cap in seconds on each `ltlsynt` call. 60 by
-default. 0 disables the watchdog.
+* `ltl-timeout`: wall-clock cap in seconds on each `ltlsynt` call and each
+data game. 60 by default. 0 disables the watchdog.
 
 * `ltl-qe-max-vars`: free-variable cap of the omcat quantifier-elimination
 fast path. 2 by default. Values above 2 enable a fast path that is not sound.
@@ -3495,10 +3989,30 @@ strategy. 4194304 by default. 0 = unlimited.
 the Algorithm D product game. 512 by default. 0 = unlimited.
 
 * `ltl-refinement-rounds`: cap on the ABA-oracle refinement rounds of one
-realizability check, and on the fixpoint rounds of its check of a strategy
-against the data. Each round blocks an infeasible strategy edge and runs
+realizability check. Each round blocks an infeasible strategy edge and runs
 `ltlsynt` again. 64 by default. 0 = unlimited. On the cap the verdict is an
 error (UNKNOWN), never a false answer.
+
+* `ltl-self-check-steps`: steps of the run that checks a realizable verdict
+of the LTL pipeline. The specification is run on generated inputs and each
+top-level clause is read on the trace: a violation, which no correct strategy
+produces, turns the verdict into UNKNOWN. A clause the trace leaves open (an
+`always` it does not break, a `sometimes` it does not meet) counts as kept.
+64 by default. 0 = no check.
+
+* `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` may
+keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
+`--simplify=bwoa-sat`, and one still above the bound answers UNKNOWN. 0 by
+default, no bound.
+* `ltl-compositional`: Can be on/off. Decides and runs the parts of a
+conjunction that share no output each for itself (see
+[Compositional synthesis](#compositional-synthesis)). Off by default.
+
+* `ltl-data-fixpoint-rounds`: cap on the rounds of one data fixpoint, the
+check of a strategy against the data and each fixpoint of a data game over
+formulas. After a losing check, at most that many longer windows are searched
+for a blocking clause. 64 by default. At most 4096, and 0 means 4096: a
+fixpoint over formulas need not converge. On the cap the verdict is UNKNOWN.
 
 * `ltl-window-max-paths`: cap on the strategy paths the multi-step window
 oracle examines per check. 4096 by default. 0 = unlimited. A hit cap also
@@ -3531,9 +4045,20 @@ leaves the environment moves no data produces.
 Mealy view a data-game strategy is played through. 4096 and 65536 by default.
 Past either the moves are played directly, and 0 builds no view.
 
+* `ltl-ctl-star-tableau-max-states`: the states of the tableau that decides a
+CTL\* `E` asked at several steps. 64 by default, 0 = unlimited. Past it the
+witness paths share one set of directions, and an unrealizable answer is
+UNKNOWN.
+
 * `ltl-witness`, `ltl-export-strategy`, `ltl-export-strategy-file`,
 `spot-bin`: the LTL synthesis outputs and the Spot directory, as in the
 table of LTL synthesis options. Off or empty by default.
+
+* `ltl-semantics`, `ltl-minimize-strategy`, `ltl-simplification`,
+`ltl-synth-algo`, `ltl-decompose`: how a temporal formula is read and how
+`ltlsynt` builds a strategy, as in the table of
+[LTL synthesis options](#synthesis-algorithms). `infinite`, off and the
+ltlsynt defaults by default.
 
 * `lean-decide-crosscheck`, `phi-delta-crosscheck`: the two diagnostic flags
 of [Options and the environment](#options-and-the-environment). Off by
@@ -3551,6 +4076,12 @@ a bound.
 simplification builds to tell whether a Boolean function depends on a
 variable. 65536 by default. 0 = unlimited. Past it the question stays open,
 and the variable goes to the slower simplifications.
+
+* `log-max-nodes`: most nodes of a formula a debug or trace line prints,
+counting a shared subterm once per occurrence. 10000 by default. 0 =
+unlimited. A larger formula prints as `<formula of more than N nodes>`, so a
+log line over a blasted formula, whose shared subterms unfold exponentially,
+stays fast.
 
 A change of a count, of `preprocessing` or of an option of an algebra between
 two queries drops the verdict memos. The next `sat`/`realizable` is then
@@ -3571,6 +4102,10 @@ by one witness per cell those constants cut the domain into, before any
 quantifier block forms. On by default.
 * `bv-case-split-max-tests`: cap on the constants a quantified bitvector
 variable may be tested against for the case split. Unlimited by default.
+* `bv-case-split-max-growth`: cap on the nodes the case split may build, as a
+multiple of the formula it splits. Variables tested in one shared condition
+multiply each other's cells, so past the cap a variable is left to the rest
+of the pipeline. 16 by default, 0 = unlimited.
 * `bv-definitional-elimination`: substitute an existentially quantified
 bitvector variable that a total definition in its scope determines -- a bare
 equation, or clauses `D_i || x = c_i` whose guards cover every case -- where
@@ -3607,7 +4142,7 @@ relations), types, but also input and output stream variables. The syntax of the
 is the following:
 
 * `definitions|defs`: shows all the definitions of the current session. That
-includes the definitions of functions, predicates, types and the input/output stream variables.
+includes the definitions of functions and predicates and the input/output stream variables.
 
 * `definitions|defs <number>`: shows the definition of the given function or predicate.
 
@@ -3625,7 +4160,9 @@ information.
 
 * `<name> [: <type>] := in console | in file(<filename>)`: defines an input stream
 variable. The input variable can read values from the console or from a provided
-file.
+file. A value is written bare (`3`, `#x01`) or as a specification writes a
+constant (`{ 3 }:qlt`, `{ #x01 }:bv`); the type after the braces must be the
+stream's type or its family.
 
 * `<name> [: <type>] := out console | out file(<filename>)`: defines an output
 stream variable. The output variable can write values to the console or into a
@@ -3727,8 +4264,19 @@ formula cannot be decided.
 by the well-formed formula, computing a single satisfying assignment for its free
 variables. The available options are:
 	* `--min|--minimum`: computes a minimum solution of the system,
-	* `--max|--maximum`: computes a maximum solution of the system,
-	* `--<type>`: uses the given type (`sbf`, `tau`, ...) for the solution.
+	* `--max|--maximum`: computes a maximum solution of the system. A bitvector
+	  variable gets its numerically least or greatest value, and several
+	  variables are settled one after another, bit by bit. When the formula has
+	  solutions but no extreme one is found, as in
+	  `solve --min (x:sbf != 0 && x <= {a}:sbf)`, where every solution has a
+	  smaller one, tau says so instead of answering `no solution`,
+	* `--<type>`: uses the given type (`sbf`, `tau`, `bv[8]`, ...) for what the
+	formula leaves untyped. A formula that names another type is refused, and so
+	is a quantified variable without its own annotation, which is `tau`.
+
+  With an option, put the formula in parentheses: `solve --min (x = y)`.
+  Without them, `--` reads as two semantic negations of the formula, and
+  `solve` reports an error.
 
   Every value in the assignment is a constant: `solve x:bv[2] = y:bv[2]`
   answers `x := { 3 }:bv[2]` and `y := { 3 }:bv[2]`, where `lgrs` gives the
@@ -3738,7 +4286,7 @@ variables. The available options are:
   and its model is checked against every atom before it is printed. A `qlt`
   variable always gets one point (see the `qlt` section).
 
-* `lgrs [--<type>] <repl_memory|tau>`: computes a least general reproductive
+* `lgrs <repl_memory|tau>`: computes a least general reproductive
 solution (LGRS) for the given equation.
 
 * `normalize|n <repl_memory|rr|ref|tau|term>`: normalizes the given expression. See
@@ -3786,23 +4334,39 @@ prints the error.
 
 * `memory`: prints the stored run session's current variable-to-value map.
 
+* `unrealizable_core <repl_memory|tau>`: prints a subset-minimal set of the
+  top-level conjuncts of a specification that is already unrealizable
+  (`always (A && B)` counts as `always A` and `always B`), the REPL form of
+  `api::unsat_core`; it prints `realizable` for a realizable specification.
+  Every subset it checks keeps the start of the always part (see
+  [Lookback initialization](#lookback-initialization)): dropping
+  `always o2[t-1] = 0` does not make `always o1[t] = 1` hold at step 0.
+
+* `explain <repl_memory|tau>`: says why a specification is unrealizable. It
+  prints the unrealizable core, then the environment's counter-strategy
+  against the core: the Moore machine ltlsynt finds for the negated core, over
+  props it names with their atoms (`p0 := i1[t]:bv[1] = 0`). A core the data
+  game or the safety pipeline decides has no counter-strategy to print. When
+  ltlsynt decides the core but does not solve the negated game, it prints
+  `no counter-strategy:` and why: a timeout, or an ltlsynt older than Spot
+  2.16, which lacks the `--semantics=Moore` that game runs.
+
 * `ltl <repl_memory|tau>`: prints the full LTL(ABA) translation pipeline for a
-  formula containing LTL operators (`F`, `G`, `U`, `R`, `W`).  Shows the data
-  atom extraction, propositional skeleton, ltlsynt result, HOA strategy
-  automaton, ABA oracle feasibility checks, and the synthesized safety formula.
-  Useful for understanding how a full-LTL formula is handled step by step.
+  formula containing LTL operators (`F`, `G`, `U`, `R`, `W`, `S`, `T`).  Shows
+  the data atom extraction, propositional skeleton (with the temporal testers
+  of `S` and `T`), the first ltlsynt round, its HOA strategy automaton and the
+  ABA oracle feasibility checks of its edges, and how `run` executes the
+  formula: the synthesized safety formula, or the strategy of the data game.
   It explains the formula `realizable` decides, with the same always part and
-  warm-ups, and prints the verdict `realizable` gives.
+  warm-ups, and prints the verdict `realizable` gives. That verdict may come
+  from the data game or from later refinement rounds; the trace says so when
+  it differs from the first round's.
 
 # **Web IDE**
 
 A full-featured browser-based IDE for composing, navigating, debugging, and
 running Tau programs.  It is a Python local webserver that wraps the `tau`
 binary and exposes every REPL command through a modern editor UI.
-
-![IDE Editor](https://app.devin.ai/attachments/8db0bb57-41bb-467d-8081-a30bb8c67229/ide-editor.png)
-
-![IDE Visualization](https://app.devin.ai/attachments/8f3de213-52a9-4e3b-9674-bdfb2dd5aac7/ide-visualization.png)
 
 ## Running the IDE
 
@@ -3827,6 +4391,7 @@ Then open **http://localhost:8080** in your browser.
 
 | Flag | Effect |
 |------|--------|
+| `--host 0.0.0.0` | Listen beyond this machine (default `127.0.0.1`; PowerShell: `-BindHost`). See [Network access](#network-access) |
 | `--port 9090` | Use a different port |
 | `--jobs 4` | Parallel build jobs (default: half your cores) |
 | `--skip-build` | Skip C++ build (IDE still works for editing, help, grammar, visualization, AI) |
@@ -3843,7 +4408,8 @@ Then open **http://localhost:8080** in your browser.
    - Initializes git submodules
    - Installs build dependencies on Ubuntu (`scripts/setup-ubuntu-ci-deps.sh`)
    - Vendors the `ankerl/unordered_dense` header (avoids network issues)
-   - Runs `release.sh` → produces `build-Release/tau`
+   - Runs `./dev preset release-tau` → produces `build/release/tau`
+     (`run-ide.ps1` runs cmake directly → `build-Release/`)
 3. **Creates a Python venv** at `.venv/` (skipped if it already exists)
 4. **Installs Python deps** from `ide/requirements.txt`
 5. **Starts the IDE server** on the specified port
@@ -3852,23 +4418,35 @@ Then open **http://localhost:8080** in your browser.
 
 If you prefer to build manually:
 
-| Script | Binary location | Use case |
-|--------|----------------|----------|
-| `./release.sh` | `build-Release/tau` | Normal use (fastest) |
-| `./debug.sh` | `build-Debug/tau` | Debugging with symbols |
-| `./relwithdebinfo.sh` | `build-RelWithDebInfo/tau` | Profiling |
+| Command | Binary location | Use case |
+|---------|----------------|----------|
+| `./dev preset release-tau` | `build/release/tau` | Normal use (fastest) |
+| `./dev preset debug-tau` | `build/debug/tau` | Debugging with symbols |
+| `./dev preset relwithdebinfo-tau` | `build/relwithdebinfo/tau` | Profiling |
 
 The IDE server automatically searches all of these directories for the binary.
 
 ### Manual setup (if you prefer not to use the launcher)
 
 ```bash
-cd tau-ltl
+cd tau-lang
 python3 -m venv .venv
 source .venv/bin/activate      # ⬅ MUST activate before pip install
 pip install -r ide/requirements.txt
-python -m uvicorn ide.server:app --host 0.0.0.0 --port 8080
+python -m ide.server --port 8080
 ```
+
+### Network access
+
+The IDE has no authentication, and a spec can overwrite any file the user can
+write through `out file(...)`.  The server listens on `127.0.0.1` unless
+`--host` says otherwise, and it refuses with 403 any request whose `Origin` is
+not its own or whose `Host` is not an allowed name, so a web page open in the
+same browser cannot reach it.  The allowed names are `localhost`, `127.0.0.1`,
+`::1`, the `--host` value, each `--allowed-host NAME` and the comma-separated
+`TAU_IDE_ALLOWED_HOSTS`.  With a wildcard such as `--host 0.0.0.0`, name the
+address browsers use: `python -m ide.server --host 0.0.0.0 --allowed-host
+ide.example.org`.
 
 ### Troubleshooting
 
@@ -3925,6 +4503,9 @@ fragments:
 fragment ltl         # default — standard LTL operators
 fragment ctl_star    # enable CTL* path quantifiers A, E and semantic negation -
 ```
+
+The choice applies to Eval, the REPL panel and the quick actions.  Run does not
+need it: a spec file takes the CTL* operators in any fragment.
 
 ## Grammar Integration
 
@@ -4016,16 +4597,16 @@ tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
 
 | Header | Status | Purpose |
 |--------|--------|---------|
-| `src/algorithm_b_skeleton.h` | **Default path** | Algorithm B: `build_algorithm_b_skeleton(T1_size, T2_size, K, feasible_set_b, t2_pos_m, phi_star)`. Adds ⌈log₂\|T₂\|⌉ input P-bits encoding T₂ = (pos_m, pos_x, rel_mx). Assembles `(Φ_I ∧ Ψ_I) → (Φ_O^R ∧ Φ_δ ∧ φ*)`. Sound for input-variable formulas. Activated by default or `TAU_LTL_ALG=B`. |
+| `src/algorithm_b_skeleton.h` | Default for input-bearing `qlt` formulas over T₃ | Algorithm B: `build_algorithm_b_skeleton(T1_size, T2_size, K, feasible_set_b, t2_pos_m, phi_star)`. Adds ⌈log₂\|T₂\|⌉ input P-bits encoding T₂ = (pos_m, pos_x, rel_mx). Assembles `(Φ_I ∧ Ψ_I) → (Φ_O^R ∧ Φ_δ ∧ φ*)`. Sound for input-variable formulas. Activated by default or `TAU_LTL_ALG=B`. |
 | `src/algorithm_a_skeleton.h` | Available for pure-output formulas | Algorithm A: `build_algorithm_a_skeleton(T1_size, K, feasible_set, phi_star)`. Uses ⌈log₂\|T₁\|⌉ output R-bits for the memory type, no input propositions. Faster for pure-output formulas; bypassed when input variables appear. |
-| `src/algorithm_d_game.h` | Available for output-only formulas (`TAU_LTL_ALG=D`) | Algorithm D: direct parity-game construction. HOA guard evaluator (`eval_guard`); synthesis game parser (`parse_synth_game_hoa`); `build_product_game` (synthesis game × T₁, with T₃ feasibility pruning); `zielonka_win_player1` (recursive attractor + subgame solver, odd priority = system wins). |
-| Algorithm C (deleted) | Not implemented | Oracle-assisted abstract game with `A_{ρ,J}` oracle propositions. Deleted 2026-08-25 (D2): Algorithm D provides the `T1`-product game without the formula blow-up, and C's oracle propositions had no executable strategy; the design write-up is kept outside this repository. |
+| `src/algorithm_d_game.h` | Available for output-only formulas (`TAU_LTL_ALG=D`) | Algorithm D: direct parity-game construction. Synthesis game parser (`parse_synth_game_hoa`); `build_product_game` (synthesis game × T₁, with T₃ feasibility pruning); `zielonka_win_player1` (recursive attractor + subgame solver, odd priority = system wins). |
+| Algorithm C (deleted) | Not implemented | Oracle-assisted abstract game with `A_{ρ,J}` oracle propositions. Deleted 2026-08-25: Algorithm D provides the `T1`-product game without the formula blow-up, and C's oracle propositions had no executable strategy; the design write-up is kept outside this repository. |
 
 ## Type enumeration (ω-categorical theories)
 
 | Header | Purpose |
 |--------|---------|
-| `src/omcat_types.h` | `rational` type (128-bit cross-multiplied comparison). `qlt_type1`/`qlt_type2`/`qlt_type3` structs for 1-/2-/3-types of (ℚ,<,Σ). `enumerate_qlt_T1` (2k+1 types from k constants), `enumerate_qlt_T2` (T₂ = (pos_m, pos_x, rel_mx) with forced-relation filtering), `enumerate_qlt_T3` (T₃ with transitivity filter). `realize()` rational witnesses. |
+| `src/omcat_types.h` | `rational` type (128-bit cross-multiplied comparison). `qlt_type1`/`qlt_type2`/`qlt_type3` structs for 1-/2-/3-types of (ℚ,<,Σ). `enumerate_qlt_T1` (2k+1 types from k constants), `enumerate_qlt_T2` (T₂ = (pos_m, pos_x, rel_mx) with forced-relation filtering), `enumerate_qlt_T3` (T₃ with transitivity filter). `realize()` rational witnesses (none when the witness does not fit a `long long` rational). |
 | `src/boolean_algebras/qlt/omcat_constants.h` | `parse_rat_literal` for rational/decimal strings (at most 18 fractional digits); `collect_qlt_constants(fm)` harvesting named constants from a formula. |
 
 ## Supporting infrastructure
@@ -4038,9 +4619,10 @@ tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
 ## Algorithm A/B soundness rule
 
 Algorithm A has no input propositions, so it is sound only when the formula has
-no input variables. If a `qlt` formula contains input variables, the dispatcher
-uses Algorithm B even if `TAU_LTL_ALG=A` was requested. Algorithm B adds P-bits
-for the current T₂ type, making the synthesized strategy type-aware.
+no input variables. If a `qlt` formula contains input variables, the default
+routing uses Algorithm B, and `TAU_LTL_ALG=A` sends it to the default
+abstraction. Algorithm B adds P-bits for the current T₂ type, making the
+synthesized strategy type-aware.
 
 # **The C++ API and language bindings**
 
@@ -4055,7 +4637,7 @@ subset-minimal set of a specification's top-level conjuncts that is already
 unrealizable (or unsatisfiable), and `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
 `set_charvar`, `set_preprocessing`, `set_ba_component_factoring`,
-`set_indenting`, `set_highlighting`, `set_json` and
+`set_indenting`, `set_highlighting` and
 `set_severity` mirror the command line options, and every runtime limit has a
 setter of the same name as its option (`set_block_max_splits`,
 `set_max_fixpoint_steps`, `set_ba_decision_pins`, ...) and a getter beside it
@@ -4090,7 +4672,9 @@ when the spec does not parse or gets no verdict. `unsat_core(spec,
 realizability=True)` returns a subset-minimal list of the top-level conjuncts
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`. `reset()` returns
-the engine to a fresh state, as the REPL `reset` command does. See
+the engine to a fresh state, as the REPL `reset` command does. An interpreter
+built before the call is released: `interpreter.released` reads `True`, and a
+call on it gives an error. See
 [`docs/tau_result.md`](docs/tau_result.md) for the result type.
 
 ```python
@@ -4118,6 +4702,9 @@ getter for each budget (`tau.get_max_fixpoint_steps()`,
 option by name (`tau.option_names()`, `tau.set_option("bv-widening", "on")`,
 `tau.set_option("nlang-provider", "anthropic")`, `tau.get_option(name)`,
 each returning a `tau.result` that carries the text the option reads).
+`tau.set_severity("error")`, `tau.set_charvar`, `tau.set_indenting`,
+`tau.set_highlighting` and `tau.set_colors` are the output switches of the CLI;
+`set_severity` is how a host silences the lines the engine itself prints.
 
 Further examples are in [`tests/bindings/python`](tests/bindings/python).
 
@@ -4129,7 +4716,11 @@ the gc growth factor, the `ltlsynt` timeout and the synthesis algorithm). Its
 `tau_lang.py` spells them like the nanobind module
 (`tau_lang.set_max_fixpoint_steps(1000)`,
 `tau_lang.get_limit("ltl_hoa_max_states")`). It has no access to the options
-the algebras declare.
+the algebras declare, though it reads their `TAU_*` variables at its first
+call, and a bad value answers every call with an error. `tau_lang.mealy_step`
+returns `{"outputs": {"o1": "..."}, "state": 1}`, `state` being the step count,
+and `tau_lang.reset()` releases every machine. The JavaScript
+`interpreter_step` answers in the same shape, and `reset` there does the same.
 
 The JavaScript module of the WebAssembly build ([`bindings/js`](bindings/js))
 carries the same budgets and switches under the same snake_case names
@@ -4144,7 +4735,11 @@ carries every option by name (`tau.option_names()`,
 with the reason in `tau.get_last_error()` for an unknown name or a bad text).
 The WebAssembly build cannot run `ltlsynt`, so the options of that route and
 of the data game played on its game (`set_ltl_timeout_sec`,
-`set_ltl_algorithm`, `set_ltl_hoa_max_states`, `set_ltl_guard_max_cubes`,
+`set_ltl_algorithm`, `set_ltl_hoa_max_states`,
+`set_ltl_ctl_star_tableau_max_states`, `set_ltl_data_fixpoint_rounds`,
+`set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
+`set_ltl_compositional`, `set_ltl_minimize_strategy`,
+`set_ltl_guard_max_cubes`,
 `set_ltl_window_max_paths`, `set_ltl_closed_regions_timeout`,
 `set_ltl_data_game_max_nodes`, `set_ltl_data_game_max_memo`,
 `set_ltl_data_game_max_combinations`, `set_ltl_max_observations`,
@@ -4170,69 +4765,93 @@ every package platform: Linux x86_64 and arm64, macOS arm64, and Windows x86_64
 
 This is a short list of known issues that will be fixed in a subsequent release:
 
-* Simplification:
-  * Simplification of Boolean equations may take longer time in a few cases.
-  * Path simplification algorithm does not take equalities between variables
-  into account leading to later blow ups.
-* Several procedures are bounded rather than complete, and report an error
-  instead of an answer when the bound is reached. This is the case for the
-  fixpoint enumeration of recurrence relations and for the satisfiability
-  fixpoint search. Such a bound is a limit on the search, not a proof about the
-  input.
+* Simplification and performance:
+  * Normalization can grow exponentially on long chains of `?:` with
+    exclusive guards and on flat `||` conditions with many terms
+    ([#203](https://github.com/IDNI/tau-lang/issues/203)). The answers stay
+    correct; only time and memory grow.
+  * Equalities between variables are propagated only through plain
+    conjunctions and disjunctions, not under quantifiers, temporal operators,
+    `->`, `<->`, `^^` or `?:`, so such formulas can grow before they simplify.
+* Several searches are bounded rather than complete. The satisfiability
+  fixpoint search and the eventual-flag search stop after 500 steps by default
+  and report an error instead of an answer (`--max-fixpoint-steps` /
+  `set max-fixpoint-steps`, `--max-flag-search-steps` /
+  `set max-flag-search-steps`; 0 = unlimited). Such a bound is a limit on the
+  search, not a proof about the input. The fixpoint enumeration of recurrence
+  relations is unbounded by default: a recurrence whose steps keep growing does
+  not terminate unless a cap is set with `--max-enum-steps` /
+  `set max-enum-steps`.
 * Fixpoint calculation is not supported for recurrence relations with more than
   one offset index.
 * The `anf` (algebraic normal form) and `pnf` (prenex normal form) commands are
-  not implemented and are currently not reachable from the REPL grammar.
-* Minor errors in Windows REPL
+  not implemented and are currently not reachable from the REPL grammar; the
+  library function `api::pnf` returns an `unsupported_operation` error.
+* REPL: a statement the parser reads as incomplete gives no error and waits for
+  more input, so the next line is appended to it
+  ([#16](https://github.com/IDNI/tau-lang/issues/16)); for example
+  `test(n) := (n=0) -> 1` followed by `= n` becomes
+  `test(n) := (n = 0 -> 1 = n).`
 * LTL-specific:
-  * Always include time indices `[t]` on io_vars: `G(o1[t]:sbf = i1[t]:sbf)`.
-    Omitting them (e.g. `G(o1:sbf = i1:sbf)`) is a syntax error.
-  * Input variables in the left operand of `U`/`W` cannot be synthesised.
-  * `G(phi_A) && G(phi_B)` with the **same** BA type is automatically merged to
-    `G(phi_A && phi_B)`; with **different** BA types each `G` part is normalized
-    independently — both forms work.
-  * Mealy strategies with any number of states are executable.
-  * `S` (since) and `T` (trigger) past LTL operators are decided through the
-    ppLTLTT temporal-tester encoding on the synthesis path and compiled away
-    to auxiliary output variables for pure-past execution.
-  * `nlang` type requires an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or
-    `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) to be set;
-    without it every oracle question is answered `false` (not cached), so
-    verdicts are not reliable.
-  * **Algorithm A** is intentionally restricted to pure-output formulas. If
-    input variables are present, the dispatcher uses Algorithm B.
+  * Write the time index on every stream: `G(o1[t]:sbf = i1[t]:sbf)`. Without
+    it `o1` and `i1` are ordinary variables, not streams: `G(o1:sbf = i1:sbf)`
+    is accepted, but `run` refuses it ("the specification contains free
+    variables").
+  * An atom at a fixed step, such as `o1[0]`, is not supported under a temporal
+    operator (`F (o1[0] = 1)`) or in the same conjunct as `[t]` atoms
+    (`(o1[0] = 1) U (o2[t] = 1)`); realizability is then reported as UNKNOWN.
+* `tau gen` / `tau compile` do not cover every specification `run` executes.
+  They refuse, among others, a data-game strategy that reads values before
+  step 0, outputs that need witness solving at run time, pointwise revision
+  with data-atom outputs and interval comparison atoms. Such specifications
+  still run in the interpreter.
+* The WebAssembly build has no `bv`, `hsb` or `nlang` type and cannot run
+  `ltlsynt`.
 
 
 # **Future work**
 
-* Enabling efficient data storage and manipulation in Tau specifications using Boolean functions
-* Overcoming performance issues during normalization of formulas and satisfiability checking of Tau specifications
-* Add support for redefinitions of functions or predicates.
-* Support the Boolean algebra of Boolean (not just simple) functions in general.
-* Improve the performance of Boolean function normalization.
-* **Past LTL S/T operators**: currently compiled away to auxiliary variables; full
-  integration with ltlsynt for pure past-LTL fragments is planned.
-* **nlang_ba**: an oracle transport for the WebAssembly build, which has no
-  `nlang` because curl has no wasm port.
-* **qlt/qint synthesis**: further polish of the QE oracle for reactive synthesis
-  over `qlt` (DLO) and `qint` (interval BA) types — decimal and rational constants
-  are supported, qlt's elimination by cells handles the `qlt` ω-categorical theory,
-  and the data oracle is cross-validated against cvc5 LRA in `test_qlt_oracle`.
-* **Algorithm D Phase 2/3**: Algorithm D solves the product game as a parity
-  game (Zielonka's recursive algorithm over priorities derived from the Büchi,
-  co-Büchi or parity acceptance `ltlsynt` prints) for output-only `qlt`
-  formulas; extending D to input-bearing formulas (the T₂ dimension in the
-  environment states) is the open design item.
-* **BA type encoding for Algorithm B**: currently only `qlt` (DLO) types use the
-  T₁/T₂ type-enumeration path.  Extension to other BA types (sbf, bv, tau) requires
-  BDD-based type encoding: the type of a BA element relative to the formula's
-  named constants is determined by which atom of the subalgebra generated by those
-  constants the element falls in — equivalently, the element's BDD restricted to
-  the constant variables.
-* **Term algebras**: support for term algebras (theory of trees) as a concrete domain
-  — decidable ω-categorical theories admitting quantifier elimination.
-* **Explicit template instantiations**: reduce compile times by moving hot function
-  templates into separate `.cpp` files with explicit instantiations.
+* **Performance**: faster normalization and satisfiability checking of Tau
+  specifications, including the normalization of Boolean functions and of
+  Boolean equations, and complete procedures where the fixpoint enumeration of
+  recurrence relations and the satisfiability fixpoint search are bounded today.
+* **General Boolean functions**: a Boolean algebra of Boolean functions over an
+  arbitrary base Boolean algebra; today only simple Boolean functions (`sbf`,
+  functions over {0,1}) are supported.
+* **Term algebras**: support for term algebras (theory of trees) as a concrete
+  domain — decidable ω-categorical theories admitting quantifier elimination.
+* **`qlt` and `qint`**: decide the cases `qlt` leaves open today — constants
+  with named endpoints, order atoms against a constant that is not a single
+  point, and values beyond 64-bit rationals, which answer `UNKNOWN` — and
+  extend the reactive-synthesis oracle over `qint`.
+* **Algorithm D with inputs**: Algorithm D solves the `qlt` product game as a
+  parity game (Zielonka's algorithm over the priorities of the acceptance
+  `ltlsynt` prints) for output-only formulas; under `ltl-alg D` a formula with
+  inputs goes to the default abstraction. Extending D to them (the T₂
+  dimension in the environment states) is open.
+* **Type encoding for other Boolean algebras**: only `qlt` uses the T₁/T₂ type
+  enumeration of Algorithms B and D. Extending it to `sbf`, `bv` and `tau` needs
+  a BDD-based encoding: the type of an element relative to the formula's named
+  constants is the atom of the subalgebra generated by those constants that the
+  element falls in — equivalently, the element's BDD restricted to the constant
+  variables.
+* **CTL\***: decide `valid` for formulas with `A`, `E` or `-`, give `E` an exact
+  encoding when its path formula contains `S` or `T`, and encode the placements
+  of `A`/`E` that are refused today.
+* **Boolean-function quantifiers in LTL synthesis**: `fall` and `fex` over
+  arithmetic inside temporal formulas.
+* **REPL**: interactive work on a selected subformula — convert it to a normal
+  form, eliminate a selected quantifier, substitute a variable or function in
+  it.
+* **Pointwise revision**: more refined ways of building the revised
+  specification.
+* **Error reporting**: report, instead of only logging, the errors that are
+  dropped today, such as malformed tuple-stream input.
+* **`nlang` in WebAssembly**: an HTTP transport for the `nlang` oracle in the
+  WebAssembly build, which leaves `nlang` out because curl has no wasm port.
+* **Compile times**: extend the explicit template instantiations of
+  `src/instantiate_pack.cpp` and `src/instantiate_artifact_pack.cpp` to more of
+  the heavy pipeline templates.
 
 # **Submitting issues**
 
@@ -4243,6 +4862,14 @@ Please submit issues at the following link: [Tau Language issues](https://github
 Tau Language is licensed under the following terms:
 [Tau Language License](https://github.com/IDNI/tau-lang/blob/main/LICENSE.md)
 
+The packages also ship libraries and tools of other projects, each under its
+own license. Every package carries their license texts in a `licenses` folder:
+`share/doc/tau/licenses` in the Linux and Windows packages, `licenses` beside
+`tau` in the macOS one, `licenses` in the SDK, `tau/licenses` in the Python
+wheel and `licenses` in the JavaScript package. The source of the GPL Spot
+tools and of the LGPL GMP library is published with each release;
+`licenses/spot/SOURCE.md` and `licenses/gmp/SOURCE.md` say where.
+
 # **Authors**
 
 The Tau Language has been developed by the following authors:
@@ -4251,3 +4878,17 @@ The Tau Language has been developed by the following authors:
 * David Castro Esteban
 * Tomáš Klapka
 * Lucca Tiemens
+
+# **Contributors**
+
+Thank you to everyone who has improved Tau through a pull request or through code shared in an issue:
+
+- [andrei-idni](https://github.com/andrei-idni)
+- [David Andel](https://github.com/madsurgeon)
+- [Jme-Tau](https://github.com/Jme-Tau)
+- [LEARNTAU](https://github.com/LEARNTAU)
+- [m4nki](https://github.com/m4nki)
+- [Mikolaj Konarski](https://github.com/Mikolaj)
+- [pt7k](https://github.com/pt7k)
+- [Taumorrow](https://github.com/taumorrow)
+- [TheDarkLightX](https://github.com/TheDarkLightX)

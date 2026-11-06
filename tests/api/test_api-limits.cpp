@@ -236,6 +236,12 @@ TEST_SUITE("Tau API - runtime limits") {
 				&ltl_hoa_max_states },
 			{ "TAU_LTL_GUARD_MAX_CUBES", &ltl_guard_max_cubes_param,
 				&ltl_guard_max_cubes },
+			{ "TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES",
+				&ltl_ctl_star_tableau_max_states_param,
+				&ltl_ctl_star_tableau_max_states },
+			{ "TAU_LTL_SELF_CHECK_STEPS",
+				&ltl_self_check_steps_param,
+				&ltl_self_check_steps },
 			{ "TAU_LTL_REFINEMENT_ROUNDS",
 				&ltl_max_refinement_rounds_param,
 				&ltl_max_refinement_rounds },
@@ -375,6 +381,34 @@ TEST_SUITE("Tau API - runtime limits") {
 		tau_api::set_pwr_semantic_fallback(false);
 		CHECK_FALSE( pwr_semantic_fallback );
 		pwr_semantic_fallback = saved;
+	}
+
+	// ltl-compositional ships off, round-trips and moves the fingerprint.
+	TEST_CASE("ltl compositional ships off and round-trips") {
+		const bool saved = ltl_compositional_param;
+		CHECK_FALSE( ltl_compositional_param );
+		const auto base = verdict_budget_fingerprint<node_t>();
+		tau_api::set_ltl_compositional(true);
+		CHECK( ltl_compositional_param );
+		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		tau_api::set_ltl_compositional(false);
+		CHECK_FALSE( ltl_compositional_param );
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_compositional_param = saved;
+	}
+
+	// ltl-minimize-strategy ships off, round-trips and moves the fingerprint.
+	TEST_CASE("ltl minimize strategy ships off and round-trips") {
+		const bool saved = ltl_minimize_strategy_param;
+		CHECK_FALSE( ltl_minimize_strategy_param );
+		const auto base = verdict_budget_fingerprint<node_t>();
+		tau_api::set_ltl_minimize_strategy(true);
+		CHECK( ltl_minimize_strategy_param );
+		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		tau_api::set_ltl_minimize_strategy(false);
+		CHECK_FALSE( ltl_minimize_strategy_param );
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_minimize_strategy_param = saved;
 	}
 
 	// An algebra's options steer how its formulas are decided, and the
@@ -524,6 +558,18 @@ TEST_SUITE("Tau API - runtime limits") {
 			== std::numeric_limits<size_t>::max() );
 		bv_case_split_max_tests = saved;
 	}
+
+	TEST_CASE("bv case split growth cap maps 0 to SIZE_MAX") {
+		auto& repo = idni::options();
+		const size_t saved = bv_case_split_max_growth;
+		REQUIRE( repo.set_text("bv-case-split-max-growth", "3").has_value() );
+		CHECK( bv_case_split_max_growth == 3 );
+		REQUIRE( repo.set_text("bv-case-split-max-growth", "0").has_value() );
+		CHECK( repo.get_text("bv-case-split-max-growth").value() == "0" );
+		CHECK( bv_case_split_max_growth
+			== std::numeric_limits<size_t>::max() );
+		bv_case_split_max_growth = saved;
+	}
 #endif // TAU_PACK_HAS_BA_BV
 
 	TEST_CASE("interpreter statics") {
@@ -666,7 +712,8 @@ TEST_SUITE("Tau API - runtime limits") {
 		for (const char* n : { "max_fixpoint_steps", "ltl_mealy_max_states",
 			"ltl_mealy_max_edges", "compile_max_table_edges",
 			"ltl_max_observations", "ltl_data_game_max_combinations",
-			"bf_dependence_max_nodes", "max_blast_reentry_depth" })
+			"bf_dependence_max_nodes", "max_blast_reentry_depth",
+			"log_max_nodes" })
 		{
 			CAPTURE( n );
 			CHECK( seen.contains(n) );
@@ -686,6 +733,21 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( tau_api::get_ltl_algorithm() == "auto" );
 		ltl_timeout_sec_param = to;
 		ltl_algorithm_param = alg;
+	}
+
+	// The data fixpoint cap is at most its hard bound, and 0 means that
+	// bound, so a fixpoint that does not converge still ends.
+	TEST_CASE("ltl data fixpoint cap clamps to its hard bound") {
+		const size_t saved = ltl_data_fixpoint_rounds_param;
+		tau_api::set_ltl_data_fixpoint_rounds(5);
+		CHECK( tau_api::get_ltl_data_fixpoint_rounds() == 5 );
+		tau_api::set_ltl_data_fixpoint_rounds(0);
+		CHECK( tau_api::get_ltl_data_fixpoint_rounds()
+			== ltl_data_fixpoint_rounds_hard );
+		tau_api::set_ltl_data_fixpoint_rounds(100000);
+		CHECK( tau_api::get_ltl_data_fixpoint_rounds()
+			== ltl_data_fixpoint_rounds_hard );
+		ltl_data_fixpoint_rounds_param = saved;
 	}
 
 	// The observation cap is at most its hard bound, and 0 means that bound.
@@ -737,8 +799,14 @@ TEST_SUITE("Tau API - runtime limits") {
 		check(&tau_api::set_max_cover_products, &max_cover_products_param);
 		check(&tau_api::set_ltl_hoa_max_states, &ltl_hoa_max_states_param);
 		check(&tau_api::set_ltl_guard_max_cubes, &ltl_guard_max_cubes_param);
+		check(&tau_api::set_ltl_ctl_star_tableau_max_states,
+			&ltl_ctl_star_tableau_max_states_param);
 		check(&tau_api::set_ltl_max_refinement_rounds,
 			&ltl_max_refinement_rounds_param);
+		check(&tau_api::set_ltl_data_fixpoint_rounds,
+			&ltl_data_fixpoint_rounds_param);
+		check(&tau_api::set_ltl_self_check_steps,
+			&ltl_self_check_steps_param);
 		check(&tau_api::set_ltl_window_max_paths,
 			&ltl_window_max_paths_param);
 		check(&tau_api::set_ltl_closed_regions_timeout,

@@ -22,11 +22,11 @@
  *
  * Environment variables that affect synthesis:
  *   TAU_LTL_ALG=A|B|D|auto Select the synthesis algorithm (case-insensitive;
- *                          `--ltl-alg` / `set ltlalg` win over it).  Unset
+ *                          `--ltl-alg` / `set ltl-alg` win over it).  Unset
  *                          or `auto` selects the default routing: Algorithm
  *                          B is gated on and the default ABA-oracle path is
  *                          used when B does not apply.  Any other value is
- *                          reported once with a warning and read as `auto`.
+ *                          an error, and tau exits with 1.
  *                          Pure-output qlt formulas take Algorithm A
  *                          unconditionally, whatever this is set to.
  *                          Note: an EXPLICIT `B` is not a no-op
@@ -38,8 +38,10 @@
  *                          0 = none, at most 86400)
  *   TAU_LTL_EXPORT_STRATEGY=hoa|dot  Print synthesized strategy to stderr
  *   `TAU_LTL_EXPORT_STRATEGY_FILE=<path>`  Write strategy HOA to file
- *   TAU_LTL_WITNESS=1       On UNREALIZABLE, print counterexample trace
- *   TAU_LTL_SIMPLIFICATION=bwoa|sat|bisim-sat|none  ltlsynt minimization
+ *   TAU_LTL_WITNESS=1       On UNREALIZABLE, print the environment's
+ *                          counter-strategy (a HOA automaton) to stderr
+ *   TAU_LTL_SIMPLIFICATION=no|bisim|bwoa|sat|bisim-sat|bwoa-sat  ltlsynt
+ *                          --simplify level (none = no)
  *
  * The header declares nothing itself: `is_tau_formula_sat`, `get_nso_rr`
  * and `run` are declared in satisfiability.h, tau_tree.tmpl.h and

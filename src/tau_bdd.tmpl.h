@@ -233,32 +233,6 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref leaf) {
 	return ref(tau_term_bdd::get(bdd_node(leaf), nullptr, nullptr), inv);
 }
 
-/** @internal @copydoc tau_term_bdd::get_node(ref) @endinternal */
-template<NodeType node>
-tau_term_bdd<node> tau_term_bdd<node>::get_node(ref x) {
-	// Check for input inverter
-	const tau_term_bdd& y = get(x.b);
-	const bdd_node& yv = y.value;
-	if (x.inv) {
-		// Check for output inverter
-		if (yv.inv_v) {
-			auto bn = bdd_node(yv.v, !yv.inv_v, !yv.inv_l, !yv.inv_h);
-			return tau_term_bdd(bn, y.r, y.l);
-		} else {
-			auto bn = bdd_node(yv.v, yv.inv_v, !yv.inv_h, !yv.inv_l);
-			return tau_term_bdd(bn, y.l, y.r);
-		}
-	} else {
-		// Check for output inverter
-		if (yv.inv_v) {
-			auto bn = bdd_node(yv.v, !yv.inv_v, yv.inv_l, yv.inv_h);
-			return tau_term_bdd(bn, y.r, y.l);
-		} else {
-			return y;
-		}
-	}
-}
-
 /** @internal @copydoc tau_term_bdd::get_var(ref) @endinternal */
 template<NodeType node>
 tref tau_term_bdd<node>::get_var(ref x) {
@@ -279,40 +253,17 @@ tref tau_term_bdd<node>::get_var_term(ref x) {
 	return tau::get(tau::bf, get_var(x));
 }
 
-/** @internal @copydoc tau_term_bdd::get_high(ref) @endinternal */
+/** @internal @copydoc tau_term_bdd::child(ref, bool) @endinternal */
 template<NodeType node>
-tau_term_bdd<node>::ref tau_term_bdd<node>::get_high(ref x) {
+tau_term_bdd<node>::ref tau_term_bdd<node>::child(ref x, bool high) {
 	const auto& y = tau_term_bdd::get(x.b);
 	const bdd_node& yv = y.value;
-	// Input inverter is automatically passed on
-	// Check output inverter
-	if (yv.inv_v) {
-		x.b = y.r;
-		if (yv.inv_l) x.inv = !x.inv;
-		return x;
-	} else {
-		x.b = y.l;
-		if (yv.inv_h) x.inv = !x.inv;
-		return x;
-	}
-}
-
-/** @internal @copydoc tau_term_bdd::get_low(ref) @endinternal */
-template<NodeType node>
-tau_term_bdd<node>::ref tau_term_bdd<node>::get_low(ref x) {
-	const auto& y = tau_term_bdd::get(x.b);
-	const bdd_node& yv = y.value;
-	// Input inverter is automatically passed on
-	// Check output inverter
-	if (yv.inv_v) {
-		x.b = y.l;
-		if (yv.inv_h) x.inv = !x.inv;
-		return x;
-	} else {
-		x.b = y.r;
-		if (yv.inv_l) x.inv = !x.inv;
-		return x;
-	}
+	// Input inverter is automatically passed on. The output inverter
+	// swaps the stored children: the high child is then r, the low l.
+	const bool right = yv.inv_v == high;
+	x.b = right ? y.r : y.l;
+	if (right ? yv.inv_l : yv.inv_h) x.inv = !x.inv;
+	return x;
 }
 
 /** @internal @copydoc tau_term_bdd::leaf(ref) @endinternal */
@@ -331,8 +282,8 @@ bool tau_term_bdd<node>::visit_nodes(ref x, Fn& fn, std::unordered_set<tref>& se
 	// Keyed on the node, so a node reached under both inverters is one visit.
 	if (!seen.insert(x.b).second) return true;
 	if (leaf(x)) return fn(x, true);
-	return fn(x, false) && visit_nodes(get_high(x), fn, seen)
-		&& visit_nodes(get_low(x), fn, seen);
+	return fn(x, false) && visit_nodes(child(x, true), fn, seen)
+		&& visit_nodes(child(x, false), fn, seen);
 }
 
 /** @internal @copydoc tau_term_bdd::visit_nodes(ref, Fn&) @endinternal */
@@ -360,7 +311,7 @@ bool tau_term_bdd<node>::is_ordered(ref x, std::unordered_set<tref>& seen) {
 	if (!seen.insert(x.b).second) return true;
 	tref v = get_var(x);
 	if (!tau::get(v).is(tau::variable)) return false;
-	for (ref c : { get_high(x), get_low(x) }) {
+	for (ref c : { child(x, true), child(x, false) }) {
 		if (leaf(c)) continue;
 		tref cv = get_var(c);
 		if (!tau::get(cv).is(tau::variable) || !less_then(v, cv)
@@ -668,7 +619,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and(ref x, tref y) {
 		return it->second; }
 #endif
 	tref v = get_var(x);
-	ref r = add(v, bdd_and(get_high(x), y), bdd_and(get_low(x), y));
+	ref r = add(v, bdd_and(child(x, true), y), bdd_and(child(x, false), y));
 #ifdef TAU_CACHE
 	{ ref xc = x, yc = yr; make_canonical(xc, yc);
 	  and_memo.emplace(std::array<ref, 2>{xc, yc}, r); }
@@ -710,15 +661,15 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and(ref x, ref y,
 	tref yv = get_var(y);
 	ref r;
 	if (tree<node>::subtree_equals(xv, yv)) {
-		r = add(xv, bdd_and(get_high(x), get_high(y), memo),
-			bdd_and(get_low(x), get_low(y), memo));
+		r = add(xv, bdd_and(child(x, true), child(y, true), memo),
+			bdd_and(child(x, false), child(y, false), memo));
 	} else if (less_then(xv, yv)) {
 		// var of x is smaller than var of y
-		r = add(xv, bdd_and(get_high(x), y, memo),
-			bdd_and(get_low(x), y, memo));
+		r = add(xv, bdd_and(child(x, true), y, memo),
+			bdd_and(child(x, false), y, memo));
 	} else {
-		r = add(yv, bdd_and(get_high(y), x, memo),
-			bdd_and(get_low(y), x, memo));
+		r = add(yv, bdd_and(child(y, true), x, memo),
+			bdd_and(child(y, false), x, memo));
 	}
 	memo.emplace(std::array<ref, 2>{x, y}, r);
 	return r;
@@ -799,7 +750,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_ite(ref f, ref g, ref h,
 	// Co-factor inline — no temporary BDD allocation
 	auto cof = [&](ref x, bool hi) -> ref {
 		if (leaf(x) || !tau::subtree_equals(get_var(x), top)) return x;
-		return hi ? get_high(x) : get_low(x);
+		return child(x, hi);
 	};
 	ref r = add(top,
 		bdd_ite(cof(f, true),  cof(g, true),  cof(h, true),  memo),
@@ -814,29 +765,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_compose(ref x, tref xi, ref g) {
 	// A terminal g IS a cofactor: child selection, without routing every
 	// node through bdd_ite.
 	if (g == T || g == F) return bdd_cofactor(x, xi, g == T);
-	std::unordered_map<ref, ref> memo;
-	return bdd_compose_impl(x, xi, g, memo);
-}
-
-/** @internal @copydoc tau_term_bdd::bdd_compose_impl(ref, tref, ref, std::unordered_map<ref, ref>&) @endinternal */
-template<NodeType node>
-tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_compose_impl(ref x, tref xi,
-	ref g, std::unordered_map<ref, ref>& memo) {
-	using tau = tree<node>;
-	if (leaf(x)) return x;
-	if (auto it = memo.find(x); it != memo.end()) return it->second;
-	tref var = get_var(x);
-	if (less_then(xi, var)) return x;
-	ref r;
-	if (tau::subtree_equals(xi, var))
-		r = bdd_ite(g,
-			bdd_compose_impl(get_high(x), xi, g, memo),
-			bdd_compose_impl(get_low(x), xi, g, memo));
-	else
-		r = bdd_ite(from_bit(var),
-			bdd_compose_impl(get_high(x), xi, g, memo),
-			bdd_compose_impl(get_low(x), xi, g, memo));
-	return memo.emplace(x, r).first->second;
+	return bdd_compose(x, subs_t{ { xi, g } });
 }
 
 /** @internal @copydoc tau_term_bdd::bdd_compose(ref, subs_t) @endinternal */
@@ -862,12 +791,12 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_compose_impl(ref x,
 	ref r;
 	if (tau::subtree_equals(subs[i].first, var))
 		r = bdd_ite(subs[i].second,
-			bdd_compose_impl(get_high(x), subs, i + 1, memo),
-			bdd_compose_impl(get_low(x), subs, i + 1, memo));
+			bdd_compose_impl(child(x, true), subs, i + 1, memo),
+			bdd_compose_impl(child(x, false), subs, i + 1, memo));
 	else
 		r = bdd_ite(from_bit(var),
-			bdd_compose_impl(get_high(x), subs, i, memo),
-			bdd_compose_impl(get_low(x), subs, i, memo));
+			bdd_compose_impl(child(x, true), subs, i, memo),
+			bdd_compose_impl(child(x, false), subs, i, memo));
 	return memo.emplace(x, r).first->second;
 }
 
@@ -897,9 +826,9 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_cofactor_impl(ref x, tref xi,
 	tref var = get_var(x);
 	if (less_then(xi, var)) return x;
 	ref r;
-	if (tau::subtree_equals(xi, var)) r = bit ? get_high(x) : get_low(x);
-	else r = add(var, bdd_cofactor_impl(get_high(x), xi, bit, memo),
-		bdd_cofactor_impl(get_low(x), xi, bit, memo));
+	if (tau::subtree_equals(xi, var)) r = child(x, bit);
+	else r = add(var, bdd_cofactor_impl(child(x, true), xi, bit, memo),
+		bdd_cofactor_impl(child(x, false), xi, bit, memo));
 	return memo.emplace(x, r).first->second;
 }
 
@@ -925,8 +854,8 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::slide(ref x, const quants& q,
 	};
 	ref r;
 	if (!leaf(x) && !is_subscript(get_var(x)))
-		r = add(get_var(x), slide(get_high(x), q, ys, type, memo, spelled),
-			slide(get_low(x), q, ys, type, memo, spelled));
+		r = add(get_var(x), slide(child(x, true), q, ys, type, memo, spelled),
+			slide(child(x, false), q, ys, type, memo, spelled));
 	else {
 		// Canonical ids put the subscripts at the bottom, so a piece of a
 		// chain over binder variables holds no other decision variable.
@@ -974,13 +903,13 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::map_leaves(ref x, Fn& fn,
 		tref out = fn(in);
 		r = out == in ? x : build_bdd(out);
 	} else {
-		ref h = map_leaves(get_high(x), fn, memo);
-		ref l = map_leaves(get_low(x), fn, memo);
+		ref h = map_leaves(child(x, true), fn, memo);
+		ref l = map_leaves(child(x, false), fn, memo);
 		tref var = get_var(x);
 		auto below = [&](ref c) {
 			return leaf(c) || less_then(var, get_var(c));
 		};
-		if (h == get_high(x) && l == get_low(x)) r = x;
+		if (h == child(x, true) && l == child(x, false)) r = x;
 		else if (below(h) && below(l)) r = add(var, h, l);
 		else r = bdd_ite(from_bit(var), h, l);
 	}
@@ -1056,10 +985,10 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_ex(ref x, const trefs& v,
 	while (i < v.size() && less_then(v[i], var)) ++i;
 	if (i >= v.size()) return x;
 	if (tau::subtree_equals(v[i], var))
-		return bdd_ex(bdd_or(get_high(x), get_low(x)), v, ++i, memo);
+		return bdd_ex(bdd_or(child(x, true), child(x, false)), v, ++i, memo);
 	return memo.emplace(x,
-		add(var, bdd_ex(get_high(x), v, i, memo),
-			bdd_ex(get_low(x), v, i, memo))).first->second;
+		add(var, bdd_ex(child(x, true), v, i, memo),
+			bdd_ex(child(x, false), v, i, memo))).first->second;
 }
 
 /** @internal @copydoc tau_term_bdd::to_tau_term(ref, size_t) @endinternal */
@@ -1089,8 +1018,8 @@ tref tau_term_bdd<node>::to_tau_term(ref x, size_t term_type,
 	tref v = get_var_term(x);
 	if (leaf(x)) return memo.emplace(x, v), v;
 
-	ref h = get_high(x);
-	ref l = get_low(x);
+	ref h = child(x, true);
+	ref l = child(x, false);
 	tref res;
 	// A cofactor 1 makes the node a join with its literal, and complement
 	// cofactors (a pointer test under complement edges) a ring sum; either
@@ -1133,19 +1062,19 @@ size_t tau_term_bdd<node>::bdd_and_many_iter(const refs& v,
 	for (i = 0; i != v.size(); ++i)
 		// m holds the smallest variable, so unequal variables are bigger or leaves
 		if (!tau::subtree_equals(get_var(v[i]), m)) h.push_back(v[i]);
-		else if (get_high(v[i]) == F) { flag = true; break; }
-		else if (get_high(v[i]) != T) h.push_back(get_high(v[i]));
+		else if (child(v[i], true) == F) { flag = true; break; }
+		else if (child(v[i], true) != T) h.push_back(child(v[i], true));
 
 	if (!flag) am_sort(h);
 	for (i = 0; i != v.size(); ++i)
 		// m holds the smallest variable, so unequal variables are bigger or leaves
 		if (!tau::subtree_equals(get_var(v[i]), m)) l.push_back(v[i]);
-		else if (get_low(v[i]) == F) {
+		else if (child(v[i], false) == F) {
 			if (!flag) return 2;
 			res = F;
 			return 1;
 		}
-		else if (get_low(v[i]) != T) l.push_back(get_low(v[i]));
+		else if (child(v[i], false) != T) l.push_back(child(v[i], false));
 
 	am_sort(l);
 	if (!flag) { if (h.size() && h[0] == F) flag = true; }

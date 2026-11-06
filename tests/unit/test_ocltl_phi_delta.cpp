@@ -95,6 +95,18 @@ void check_direct_against_brute(const ocltl_phi_delta_dims& dims,
 	}
 	CHECK(checked == sigma_n * rho_n * delta_n);
 	CHECK(mismatches == 0);
+
+	// the existential form holds for D iff some sigma and rho reach it
+	size_t exists_mismatches = 0;
+	for (size_t d = 0; d < delta_n; ++d) {
+		bool expected = false;
+		for (size_t sigma = 0; sigma < sigma_n && !expected; ++sigma)
+			for (size_t rho = 0; rho < rho_n && !expected; ++rho)
+				expected = reachable.count({ sigma, rho, d }) > 0;
+		if (ocltl_phi_delta_exists(dims, atoms, d) != expected)
+			++exists_mismatches;
+	}
+	CHECK(exists_mismatches == 0);
 }
 
 // A deterministic xorshift bit vector, unrelated to any real spec.
@@ -189,19 +201,9 @@ bool codegen_specs_visible() {
 		|| std::filesystem::is_directory("tests/codegen_specs");
 }
 
-// The same shallow parse solve_ltl_aba's own callers use: a raw parse
-// through get_nso_rr, with no normalizer pass -- extract_data_atoms sees
-// exactly this tree in the real pipeline (ltl_aba_builders.tmpl.h).
-tref parse_spec(const std::string& src) {
-	auto nso_rr = get_nso_rr<node_t>(tau::get(src).value_or(nullptr));
-	if (!nso_rr.has_value()) return nullptr;
-	return nso_rr.value().main->get();
-}
-
 // ── Stage-1 reconstruction: Phi_delta over sigma-mask, rho-mask and D-flag
-// variables only -- never a tau-bit variable. The deleted, never-committed
-// ocltl_symbolic.h has nothing to resurrect from git; this rebuilds its
-// row/col/U-set construction from the already-proved ocltl_phi_delta_direct
+// variables only -- never a tau-bit variable. This builds the row/col/U-set
+// construction from the already-proved ocltl_phi_delta_direct
 // characterization.
 namespace stage1 {
 
@@ -439,6 +441,48 @@ TEST_SUITE("ocltl_phi_delta: correctness") {
 	}
 }
 
+TEST_SUITE("ocltl_phi_delta: shadow crosscheck of the feasibility check") {
+
+	// phi-delta-crosscheck on for the scope, the previous value after it.
+	struct crosscheck_scope {
+		bool saved = phi_delta_crosscheck_param;
+		crosscheck_scope() { phi_delta_crosscheck_param = true; }
+		~crosscheck_scope() { phi_delta_crosscheck_param = saved; }
+	};
+
+	// a feasible conjunction that needs an output nonzero
+	TEST_CASE("a conjunction of sbf atoms is eligible and agrees") {
+		ocltl_phi_delta_bdd_init();
+		tref fm = parse_wff_or_fail("o81[t]:sbf = 0 && o82[t]:sbf != 0");
+		REQUIRE(fm != nullptr);
+		auto& stats = ocltl_swap_stats();
+		const size_t eligible = stats.eligible.load();
+		const size_t agree = stats.agree.load();
+		const size_t disagree = stats.disagree.load();
+		crosscheck_scope on;
+		auto r = aba_existential_feasible<node_t>(fm);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(stats.eligible.load() == eligible + 1);
+		CHECK(stats.agree.load() == agree + 1);
+		CHECK(stats.disagree.load() == disagree);
+	}
+
+	TEST_CASE("a disjunction is ineligible and keeps its answer") {
+		tref fm = parse_wff_or_fail("o83[t]:sbf = 0 || o84[t]:sbf != 0");
+		REQUIRE(fm != nullptr);
+		auto& stats = ocltl_swap_stats();
+		const size_t ineligible = stats.ineligible.load();
+		const size_t eligible = stats.eligible.load();
+		crosscheck_scope on;
+		auto r = aba_existential_feasible<node_t>(fm);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(stats.ineligible.load() == ineligible + 1);
+		CHECK(stats.eligible.load() == eligible);
+	}
+}
+
 TEST_SUITE("ocltl_phi_delta: direct predicate vs brute force") {
 
 	TEST_CASE("atom-free (k_sigma=2, k_rho=1)") {
@@ -539,7 +583,7 @@ TEST_SUITE("ocltl_phi_delta: assumption checks against a real spec") {
 		std::string src = read_codegen_spec("atomless2.tau");
 		REQUIRE_MESSAGE(!src.empty(), "tests/codegen_specs/atomless2.tau not found");
 
-		tref fm = parse_spec(src);
+		tref fm = spec_main(src);
 		REQUIRE(fm != nullptr);
 
 		auto atoms = extract_data_atoms<node_t>(fm);
@@ -810,5 +854,23 @@ TEST_SUITE("ocltl_phi_delta: stage1 measurement (opt-in, TAU_OCLTL_RUN_STAGE1=1)
 
 	TEST_CASE("K=18 (s=2, l=2) atomless2.tau's full real 20 atoms -- headline point") {
 		run_stage1_point("K18-full", 2, 2, 900, 500);
+	}
+}
+
+TEST_SUITE("ocltl_phi_delta: term support") {
+
+	// the support of a term over K coordinates: the minterms where it holds
+	TEST_CASE("the constants hold nowhere and everywhere, a shared subterm is read once") {
+		const std::vector<bool> none(4, false), all(4, true);
+		CHECK(ocltl_term_support(ocltl_term_zero(), 2) == none);
+		CHECK(ocltl_term_support(ocltl_term_one(), 2) == all);
+		ocltl_delta_term_ptr x = ocltl_term_coordinate(1);
+		const std::vector<bool> x_holds{ false, false, true, true };
+		CHECK(ocltl_term_support(ocltl_term_join(ocltl_term_zero(), x), 2)
+			== x_holds);
+		CHECK(ocltl_term_support(ocltl_term_meet(ocltl_term_one(), x), 2)
+			== x_holds);
+		CHECK(ocltl_term_support(ocltl_term_meet(x, ocltl_term_complement(x)),
+			2) == none);
 	}
 }

@@ -826,7 +826,7 @@ tref syntactic_path_simplification(tref fm) {
 	// No entry cache: the sweep's cross-call memo answers at the root
 	// (empty key signature) with one lookup, and the passes before it
 	// carry their own caches.
-	DBG(LOG_DEBUG << "Syntactic_path_simplification on " << LOG_FM(fm) << "\n";)
+	LOG_TRACE << "syntactic_path_simplification/fm: " << LOG_FM(fm);
 	// One sweep with both kinds of assumption in force along every path: a
 	// conjunct is true in its siblings, a disjunct false in its siblings. A
 	// contradictory conjunction folds to F/0, a tautological disjunction to
@@ -842,11 +842,10 @@ tref syntactic_path_simplification(tref fm) {
 			push_negation_in<node, false>(fm), opts);
 	} else {
 		if (tau::get(fm).equals_F() || tau::get(fm).equals_T()) return fm;
-		res = syntactic_path_simplification_simplify_wff<node>(
-			normalize_atomic_formula_operators<node, false>(to_nnf<node>(fm)),
-			opts);
+		res = push_negation_in<node>(syntactic_path_simplification_simplify_wff<node>(
+			normalize_atomic_formula_operators<node, false>(to_nnf<node>(fm)), opts));
 	}
-	DBG(LOG_DEBUG << "Syntactic_path_simplification result: " << LOG_FM(res) << "\n";)
+	LOG_TRACE << "syntactic_path_simplification/res: " << LOG_FM(res);
 	return res;
 }
 

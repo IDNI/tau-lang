@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,7 +69,7 @@ tref adt_flatten_find_child(tref n, size_t nt) {
 	return nullptr;
 }
 
-// The identifying dict id of a variable's head (var_name/io_var/uconst),
+// The identifying dict id of a variable's head (var_name/io_var/uconst_name),
 // ignoring an io_var's offset -- the key scope maps are keyed on, so that
 // e.g. `x` and `x.a` (and `p[t]` and `p[t-1]`) share
 // one scope entry.
@@ -77,7 +78,6 @@ size_t adt_flatten_var_key(tref head) {
 	using tau = tree<node>;
 	auto t = tau::get(head);
 	if (t.is(tau::io_var)) return tau::get(t.first()).get_string_id();
-	if (t.is(tau::uconst)) return tau::get(t.only_child()).get_string_id();
 	return t.get_string_id();
 }
 
@@ -790,7 +790,7 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 // tref) -- called from adt_flatten_rewrite's `definitions`/`spec_multiline`
 // case, which actually drops it, and its `def_input_cmd`/`def_output_cmd`
 // case (the REPL form of the same def), which does NOT: that case keeps the
-// original child for def_input_cmd()/def_output_cmd() (repl_evaluator) to
+// original child for def_stream_cmd() (repl_evaluator) to
 // still store/echo, while this function's registration side effect on
 // `ctx` has already happened by the time it returns.
 // The formula side (`p[t] = 0`, `p[t].a`, ...) is flattened member-wise
@@ -889,6 +889,7 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 
 	adt_stream_layout<node> layout;
 	layout.root_name_sid = root_sid;
+	layout.type_sid = tname;
 	layout.is_input = is_input;
 	layout.stream_id = stream_id;
 
@@ -959,6 +960,19 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 		return adt_flatten_rewrite_equality<node>(n, nt, reg, scopes, ctx);
 	case tau::variable:
 		return adt_flatten_rewrite_variable<node>(n, reg, scopes);
+	case tau::ba_constant: {
+		// An alias on a constant names its base type, as on a variable.
+		tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
+		if (!typed_node) return r.with_value(n);
+		size_t tname = typename tau::traverser(typed_node) | tau::type
+			| tau::traverser::data;
+		if (!reg.defines(tname) || !reg.is_alias(tname))
+			return r.with_value(n);
+		trefs children;
+		for (tref c : t.get_children())
+			children.push_back(c == typed_node ? reg.alias_target(tname) : c);
+		return r.with_value(tau::get_typed(nt, children, t.get_ba_type()));
+	}
 	case tau::ref:
 		// A CALL SITE ref (inside wff_ref/bf_ref, or a rec_relation body
 		// that is itself a bare ref) -- a rec_relation's own HEAD ref is
@@ -1123,6 +1137,19 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	std::map<size_t, adt_scope_entry> global;
 	if (!r.merge_take(adt_flatten_collect_local<node>(spec, reg, global)))
 		return r;
+	// A tuple-typed stream an earlier parse declared (a REPL line) carries
+	// no annotation here; its layout names its type, unless this spec
+	// declares the stream again.
+	if (ctx) {
+		std::set<size_t> declared;
+		for (tref d : tau::get(spec).select_all([](tref n) {
+			return is<node, tau::input_def>(n) || is<node, tau::output_def>(n); }))
+			declared.insert(adt_flatten_var_key<node>(tau::get(d).first()));
+		for (const auto& [root, layout] : ctx->adt_streams)
+			if (layout.type_sid && reg.defines(layout.type_sid)
+				&& !declared.contains(root))
+				global.try_emplace(root, adt_scope_entry{ layout.type_sid });
+	}
 	scopes.push_back(std::move(global));
 
 	// `definitions` (and, within it, type_def erasure) is handled generically

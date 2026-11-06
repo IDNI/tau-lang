@@ -72,7 +72,7 @@ n (bv[16]) {200}:bv[8]
 
 # The precedence of the term operators, loosest last, is
 #
-#   (bv[n]) > ' > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
+#   ' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
 #
 # The groups in braces are shared levels whose operators chain left to right,
 # so the expression below is (20 - 5) + 3 = 18 rather than 20 - (5 + 3) = 12.
@@ -89,7 +89,7 @@ solve x:bv[16] + y:bv[16] = {1}:bv[16]
 
 solve x:bv[16] * y:bv[16] = {512}:bv[16] && x:bv[16] = {8}:bv[16]
 
-# Remainders, and a constraint with a unique answer:
+# Remainders:
 
 solve x:bv[8] % {2}:bv[8] = {1}:bv[8]
 
@@ -105,6 +105,12 @@ solve x:bv[8] = (bv[8]) ( ((bv[16]) {200}:bv[8] * {5}:bv[16]) / {100}:bv[16] )
 # wraps to 0:
 
 sat x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8]
+
+# Division and remainder are total, with the SMT-LIB meaning at a zero divisor:
+# x / 0 is the all-ones value and x % 0 is x:
+
+n {7}:bv[8] / {0}:bv[8]
+n {7}:bv[8] % {0}:bv[8]
 
 # Note that lgrs is a Boolean-equation procedure and does not apply here; see
 # the end of demo_2.1-solver.tau.

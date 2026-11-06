@@ -5,6 +5,11 @@ add_compile_test(compile_verb-echo
 	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau"
 	REQUIRES hostfs)
 
+# The worked example of the README builds as its Makefile builds it.
+add_compile_test(compile_verb-example_reactive_program
+	"${CMAKE_SOURCE_DIR}/examples/reactive_program/spec.tau"
+	REQUIRES hostfs)
+
 # Period-terminated spec: proves compile_spec parses via get_spec, not just
 # the bare-formula get_formula fallback (echo.tau above has no period).
 add_compile_test(compile_verb-echo_dot
@@ -16,6 +21,17 @@ add_compile_test(compile_verb-echo_dot
 # this is the emit_main/table_step_provider path's own smoke test for it.
 add_compile_test(compile_verb-ltl_lookback_under_eventuality
 	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/ltl_lookback_under_eventuality.tau"
+	REQUIRES hostfs)
+
+# The program prints its report only with --benchmarks.
+add_compile_test(compile_verb-run_prints_no_report
+	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/ltl_lookback_under_eventuality.tau"
+	ARGS "-DEXPECT_STDERR=^$"
+	REQUIRES hostfs)
+add_compile_test(compile_verb-benchmarks_print_the_report
+	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/ltl_lookback_under_eventuality.tau"
+	ARGS "-DRUN_ARGS=--benchmarks"
+		"-DEXPECT_STDERR=produce_step_solution:.*run: [0-9.]+ ms"
 	REQUIRES hostfs)
 
 # --cxx names the compiler the nested cmake configure uses: an unusable
@@ -185,4 +201,119 @@ if(EXISTS "${CMAKE_BINARY_DIR}/sdk/TauConfig.cmake")
 	add_raw_repl_test(compile_verb-preset_with_sdk_dir_env
 		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && TAU_SDK_DIR=${CMAKE_BINARY_DIR}/sdk ${TAU_RUN} compile $d/s.tau --preset debug-arm64 -G NoSuchGenerator -o $d/prog; r=$?; rm -rf $d; exit $r"
 		"compile: the cmake build failed" NO_FAIL_REGEX REQUIRES hostfs subprocess)
+endif()
+
+# `tau gen --aiger` writes the verified circuit, its streams by name
+add_raw_repl_test(compile_verb-aiger_arbiter
+	"d=$(mktemp -d) && printf '((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)))\\n' > $d/arb.tau && ${TAU_RUN} gen --aiger $d/arb.tau && cat $d/arb.aag; r=$?; rm -rf $d; exit $r"
+	"aag [0-9]+ 2 [0-9]+ 1 [0-9]+\n.*i[01] i1\n.*o0 o1" REQUIRES hostfs ltlsynt)
+add_raw_repl_test(compile_verb-aiger_history_latch
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/copy.tau && ${TAU_RUN} gen --aiger $d/copy.tau && cat $d/copy.aag; r=$?; rm -rf $d; exit $r"
+	"aag [0-9]+ 1 [0-9]+ 1 [0-9]+\n" REQUIRES hostfs ltlsynt)
+add_raw_repl_test(compile_verb-aiger_refuses_wide_streams
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = { 2 }:bv[2])\\n' > $d/w.tau && ${TAU_RUN} gen --aiger $d/w.tau; r=$?; rm -rf $d; exit $r"
+	"takes bv\\[1\\] streams only" NO_FAIL_REGEX REQUIRES hostfs)
+add_raw_repl_test(compile_verb-aiger_refuses_update_stream
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = u[t]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"does not take the update stream u" NO_FAIL_REGEX REQUIRES hostfs)
+add_raw_repl_test(compile_verb-aiger_refuses_product
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"takes atoms over bits only" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
+# -o names the circuit, and a spec from stdin writes a.aag
+add_raw_repl_test(compile_verb-aiger_output_path
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau -o $d/c.aag && head -1 $d/c.aag; r=$?; rm -rf $d; exit $r"
+	"\naag [0-9]+ 1 [0-9]+ 1 [0-9]+\n" REQUIRES hostfs ltlsynt)
+add_raw_repl_test(compile_verb-aiger_stdin
+	"d=$(mktemp -d) && cd $d && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' | ${TAU_RUN} gen --aiger - && head -1 a.aag; r=$?; cd / && rm -rf $d; exit $r"
+	"generated: a.aag.*\naag [0-9]+ 1 [0-9]+ 1 [0-9]+\n" REQUIRES hostfs ltlsynt)
+add_raw_repl_test(compile_verb-aiger_refuses_unrealizable
+	"d=$(mktemp -d) && printf '(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))\\n' > $d/u.tau && ${TAU_RUN} gen --aiger $d/u.tau; r=$?; rm -rf $d; exit $r"
+	"unrealizable: there is no circuit" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
+
+# `--machine`: the program plays ltlsynt's verified machine of the bit game
+# as a table and runs with no ltlsynt reachable. A delay keeps its history
+# in the machine's state,
+add_compile_machine_test(compile_verb-machine_delay
+	"G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	INPUT "1|0|1|1|0" EXPECT "o1[1] := 1|o1[2] := 0|o1[3] := 1|o1[4] := 1")
+# an arbiter grants the request it sees,
+add_compile_machine_test(compile_verb-machine_arbiter
+	"((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)))"
+	INPUT "1|0|0|1|1|0" EXPECT "o1[0] := 1|o1[1] := 0|o1[2] := 1")
+# and a liveness goal is met beside a safety part.
+add_compile_machine_test(compile_verb-machine_liveness
+	"G(F(o1[t]:bv[1] = 1)) && G(o1[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 0) && G(o2[t]:bv[1] = i1[t]:bv[1])"
+	INPUT "0|1|0|1|0|1" EXPECT "o2[0] := 0|o2[1] := 1|o2[4] := 0|o2[5] := 1"
+	EXPECT_REGEX "o1\\[[0-5]\\] := 1")
+# `tau gen --machine` writes the table main, not the solving one,
+add_raw_repl_test(compile_verb-machine_gen_table
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --machine $d/s.tau -o $d/out && grep -q 'table_step_provider<node_t>>(' $d/out/main.cpp && ! grep -q get_interpreter $d/out/main.cpp && echo TABLE; r=$?; rm -rf $d; exit $r"
+	"TABLE" REQUIRES hostfs bv ltlsynt)
+# a spec outside the bit fragment follows `run`, with the reason,
+add_raw_repl_test(compile_verb-machine_falls_back
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = i1[t]:bv[2])\\n' > $d/s.tau && ${TAU_RUN} gen --machine $d/s.tau -o $d/out && grep -q get_interpreter $d/out/main.cpp && echo SOLVING; r=$?; rm -rf $d; exit $r"
+	"has no bit machine to play.*takes bv\\[1\\] streams only.*SOLVING"
+	REQUIRES hostfs bv ltlsynt)
+# a machine above compile-max-table-edges also follows `run`,
+add_raw_repl_test(compile_verb-machine_above_table_edges
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --machine $d/s.tau -o $d/out && grep -q get_interpreter $d/out/main.cpp && echo SOLVING; r=$?; rm -rf $d; exit $r"
+	"more edges than compile-max-table-edges \\(value=[0-9]+\\).*SOLVING"
+	ENV TAU_COMPILE_MAX_TABLE_EDGES=1 REQUIRES hostfs bv ltlsynt)
+# and an unrealizable spec gets no program.
+add_raw_repl_test(compile_verb-machine_unrealizable
+	"d=$(mktemp -d) && printf '(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))\\n' > $d/u.tau && ${TAU_RUN} gen --machine $d/u.tau -o $d/out; r=$?; rm -rf $d; exit $r"
+	"spec is UNREALIZABLE" NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
+# Each machine program above also has its trace checked against the spec; on
+# seeded random inputs too,
+add_compile_machine_test(compile_verb-machine_delay_random
+	"G(o1[t]:bv[1] = i1[t-1]:bv[1])" STEPS 16 SEED 7)
+add_compile_machine_test(compile_verb-machine_arbiter_random
+	"((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)))"
+	STEPS 16 SEED 11)
+add_compile_machine_test(compile_verb-machine_liveness_random
+	"G(F(o1[t]:bv[1] = 1)) && G(o1[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 0) && G(o2[t]:bv[1] = i1[t]:bv[1])"
+	STEPS 16 SEED 13)
+# a check that rests on `sat` of the spec and the trace: one wrong output
+# makes it F.
+add_repl_test(compile_verb-machine_trace_check_detects_a_violation
+	"sat G(o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0"
+	": F" REQUIRES ltlsynt bv)
+
+# A fixed position: an output's is the machine's to set, the clause beside
+# it starts at its lookback,
+add_compile_machine_test(compile_verb-machine_fixed_output
+	"o1[0]:bv[1] = 1 && G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	INPUT "0|1|1|0" EXPECT "o1[0] := 1|o1[1] := 0|o1[2] := 1|o1[3] := 1")
+# an input's at step 0 is a copy the machine keeps,
+add_compile_machine_test(compile_verb-machine_fixed_input
+	"G(o1[t]:bv[1] = i1[0]:bv[1])"
+	INPUT "1|0|0|1" EXPECT "o1[0] := 1|o1[1] := 1|o1[2] := 1|o1[3] := 1")
+# a conjunct of fixed positions alone reads them at its own step,
+add_compile_machine_test(compile_verb-machine_fixed_conjunct
+	"o1[2]:bv[1] = i1[1]:bv[1]" INPUT "0|1|0" EXPECT "o1[2] := 1")
+# and under a temporal operator an input's after step 0 would have to be
+# guessed at step 0,
+add_raw_repl_test(compile_verb-aiger_refuses_later_fixed_input
+	"d=$(mktemp -d) && printf 'F(o1[t]:bv[1] = i1[1]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"does not take an input at a fixed position after step 0"
+	NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
+# A CTL* path quantifier has no circuit.
+add_raw_repl_test(compile_verb-aiger_refuses_ctl_star
+	"d=$(mktemp -d) && printf 'A G(o1[t]:bv[1] = 1)\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"does not take CTL. operators: a circuit is one linear-time controller"
+	NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
+
+# The machine of a spec with once or historically.
+add_compile_machine_test(compile_verb-machine_once
+	"G(o1[t]:bv[1] = 1 <-> once i1[t]:bv[1] = 1)"
+	INPUT "0|1|0|0" EXPECT "o1[0] := 0|o1[1] := 1|o1[2] := 1|o1[3] := 1")
+add_compile_machine_test(compile_verb-machine_historically
+	"G(o1[t]:bv[1] = 1 <-> historically i1[t]:bv[1] = 1)"
+	INPUT "1|0|1" EXPECT "o1[0] := 1|o1[1] := 0|o1[2] := 0")
+
+# A -D value holding a semicolon reaches the configure whole.
+if(EXISTS "${CMAKE_BINARY_DIR}/sdk/TauConfig.cmake")
+	add_raw_repl_test(compile_verb-define_keeps_semicolon
+		"d=$(mktemp -d) && cp ${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau $d/s.tau && ${TAU_RUN} compile $d/s.tau -o $d/p -D \"TAU_COMPILE_PROBE=/a$(printf '\\073')/b\" > /dev/null 2>&1; grep -h TAU_COMPILE_PROBE $d/s.tau.build/build/*/CMakeCache.txt; rm -rf $d"
+		"TAU_COMPILE_PROBE:[A-Z]*=/a./b\n" NO_FAIL_REGEX REQUIRES hostfs subprocess bv)
 endif()

@@ -32,13 +32,17 @@ set(TAU_ENV_LIMIT_ROWS
 	"gc_growth_factor|TAU_GC_GROWTH_FACTOR|2.5|gc-growth-factor|2.5|gc-growth-factor|3.5"
 	"ltl_data_game_max_combinations|TAU_LTL_DATA_GAME_MAX_COMBINATIONS|7|ltl-data-game-max-combinations|7|ltl-data-game-max-combinations|9"
 	"ltl_max_observations|TAU_LTL_MAX_OBSERVATIONS|7|ltl-max-observations|7|ltl-max-observations|9"
+	"ltl_data_fixpoint_rounds|TAU_LTL_DATA_FIXPOINT_ROUNDS|7|ltl-data-fixpoint-rounds|7|ltl-data-fixpoint-rounds|9"
+	"ltl_self_check_steps|TAU_LTL_SELF_CHECK_STEPS|7|ltl-self-check-steps|7|ltl-self-check-steps|9"
 	"ltl_mealy_max_states|TAU_LTL_MEALY_MAX_STATES|7|ltl-mealy-max-states|7|ltl-mealy-max-states|9"
 	"ltl_mealy_max_edges|TAU_LTL_MEALY_MAX_EDGES|7|ltl-mealy-max-edges|7|ltl-mealy-max-edges|9"
 	"compile_max_table_edges|TAU_COMPILE_MAX_TABLE_EDGES|7|compile-max-table-edges|7|compile-max-table-edges|9"
 	"compile_build_timeout|TAU_COMPILE_BUILD_TIMEOUT|7|compile-build-timeout|7|compile-build-timeout|9"
 	"bf_dependence_max_nodes|TAU_BF_DEPENDENCE_MAX_NODES|7|bf-dependence-max-nodes|7|bf-dependence-max-nodes|9"
+	"log_max_nodes|TAU_LOG_MAX_NODES|7|log-max-nodes|7|log-max-nodes|9"
 	"bv_blastdepth|TAU_BV_BLASTDEPTH|7|bv-blastdepth|7|bv-blastdepth|9"
 	"bv_case_split_max_tests|TAU_BV_CASE_SPLIT_MAX_TESTS|7|bv-case-split-max-tests|7|bv-case-split-max-tests|9"
+	"bv_case_split_max_growth|TAU_BV_CASE_SPLIT_MAX_GROWTH|7|bv-case-split-max-growth|7|bv-case-split-max-growth|9"
 	"bv_defelim_max_clauses|TAU_BV_DEFELIM_MAX_CLAUSES|7|bv-defelim-max-clauses|7|bv-defelim-max-clauses|9"
 	"bv_defelim_max_atoms|TAU_BV_DEFELIM_MAX_ATOMS|7|bv-defelim-max-atoms|7|bv-defelim-max-atoms|9"
 	"bv_defelim_max_subset|TAU_BV_DEFELIM_MAX_SUBSET|7|bv-defelim-max-subset|7|bv-defelim-max-subset|9"
@@ -104,6 +108,9 @@ add_repl_test(limit_env-zero_keeps_the_bv_max_width
 add_repl_test(limit_env-zero_observations_is_the_hard_bound
 	"get ltl-max-observations" "ltl-max-observations: *30"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_MAX_OBSERVATIONS=0)
+add_repl_test(limit_env-zero_data_fixpoint_rounds_is_the_hard_bound
+	"get ltl-data-fixpoint-rounds" "ltl-data-fixpoint-rounds: *4096"
+	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_DATA_FIXPOINT_ROUNDS=0)
 
 # A flag that is not given leaves the variable in force; a garbage flag is an
 # error rather than atoll's 0, which would mean unlimited.

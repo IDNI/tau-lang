@@ -42,11 +42,10 @@ ref_args               => '(' [ (_ bf:ref_arg) (_ ',' _ ref_arg)* ] _ ')'.
 # wff and bf expressions
 #
 wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
-                        | (("sometimes" | "<>" | "F")  _ wff) :wff_sometimes
-                        | (("always"    | "[]"  | "G")  _ wff) :wff_always
-                        | ("A"  _ wff)                       :wff_A
-                        | ("E"  _ wff)                       :wff_E
-                        | ('-'  _ wff)                       :wff_semantic_neg
+                          # an earlier alternative binds looser: the binary
+                          # temporal operators bind tighter than the
+                          # connectives, and the prefix operators tightest,
+                          # as in Spot
                         | (wff _ '?' _ wff _ ':' _ wff)      :wff_conditional
                         | ("all"     __ q_vars  __ wff)      :wff_all
                         | ("ex"      __ q_vars  __ wff)      :wff_ex
@@ -61,7 +60,33 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (wff   _ "||"  _ wff)              :wff_or
                         | (wff   _ "^^"  _ wff)              :wff_xor
                         | (wff   _ "&&"  _ wff)              :wff_and
+                          # one level, grouped to the right: a binary
+                          # temporal left operand needs parentheses
+                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
+                             & ~wff_since & ~wff_trigger)
+                           _ ("U" | "until")      _ wff)     :wff_until
+                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
+                             & ~wff_since & ~wff_trigger)
+                           _ ("R" | "release")    _ wff)     :wff_release
+                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
+                             & ~wff_since & ~wff_trigger)
+                           _ ("W" | "weak_until") _ wff)     :wff_weak_until
+                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
+                             & ~wff_since & ~wff_trigger)
+                           _ ("S" | "since")      _ wff)     :wff_since
+                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
+                             & ~wff_since & ~wff_trigger)
+                           _ ("T" | "trigger")    _ wff)     :wff_trigger
                         | ('!'   _ wff)                      :wff_neg
+                        | (("sometimes" | "<>" | "F")  _ wff) :wff_sometimes
+                        | (("always"    | "[]"  | "G")  _ wff) :wff_always
+                          # past duals of sometimes and always, read as
+                          # T S wff and !(T S !wff)
+                        | (("once"         | "O")  _ wff)     :wff_once
+                        | (("historically" | "H")  _ wff)     :wff_historically
+                        | ("A"  _ wff)                       :wff_A
+                        | ("E"  _ wff)                       :wff_E
+                        | ('-'  _ wff)                       :wff_semantic_neg
                         | 'T'                                :wff_t
                         | 'F'                                :wff_f
                         | (bf    _ "<="  _ bf _ "<=" _ bf)   :bf_interval
@@ -75,11 +100,6 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (bf    _ "!>"  _ bf)               :bf_ngt
                         | (bf    _ ">="  _ bf)               :bf_gteq
                         | (bf    _ "!>=" _ bf)               :bf_ngteq
-                        | (wff   _ ("U" | "until")      _ wff) :wff_until
-                        | (wff   _ ("R" | "release")    _ wff) :wff_release
-                        | (wff   _ ("W" | "weak_until") _ wff) :wff_weak_until
-                        | (wff   _ ("S" | "since")      _ wff) :wff_since
-                        | (wff   _ ("T" | "trigger")    _ wff) :wff_trigger
                         |                                     capture.
 # relational operators for base types
 #
@@ -165,8 +185,12 @@ ctnvar                 => chars.
 
 # offsets
 offsets                => '[' _ offset (_ ',' _ offset)* _ ']'.
-offset                 => integer | capture | shift | (variable & ~io_var).
+offset                 => integer | capture | shift | fwd_shift
+                        | (variable & ~io_var).
 shift                  => (capture | (variable & ~io_var)) _ '-' _ num.
+# a stream read k steps ahead; rewritten into lookbacks after parsing
+# (shift_forward_references), and refused in the offsets of a reference
+fwd_shift              => (capture | (variable & ~io_var)) _ '+' _ num.
 
 # common elements
 chars                  => alpha (alnum | '_')*.
@@ -198,8 +222,6 @@ cli_command            =>
         | ("v" | "version"):version_sym                       :version_cmd
         | ("c" | "clear")  :clear_sym                         :clear_cmd
         | (("h" | "help")  :help_sym   [__ help_arg])         :help_cmd
-# TODO (MEDIUM) remove file command, it is not used
-        | ("file"          :file_sym    __ q_string)          :file_cmd
 # TODO (HIGH) maybe we must also check for validity of wff and bf (the later
 # in the sense that is always 1). Also, what does it means for a spec to be valid?
         | ("valid"         :valid_sym   __ spec_arg)          :valid_cmd
@@ -209,12 +231,16 @@ cli_command            =>
         | ("unsat"         :unsat_sym   __ spec_arg)          :unsat_cmd
         | ("realizable"    :realizable_sym   __ spec_arg)     :realizable_cmd
         | ("unrealizable"  :unrealizable_sym __ spec_arg)     :unrealizable_cmd
+        | ("unrealizable_core" :unrealizable_core_sym __ spec_arg)
+                                                              :unrealizable_core_cmd
+        | ("explain"       :explain_sym __ spec_arg)          :explain_cmd
 # TODO (LOW) maybe we should also include a command lgrs to return the lgrs of
 # a wff if possible.
         | ("solve":solve_sym [solve_options] __ wff_cmd_arg)  :solve_cmd
         | ("lgrs" :lgrs_sym __ wff_cmd_arg)                   :lgrs_cmd
         | (("r" | "run"):run_sym
-                [__ num __ ("steps" | "step")] [__ spec_arg]) :run_cmd
+                [__ num __ ("steps" | "step")]
+                [__ (spec_arg & ~steps_lead)])                :run_cmd
         | ("stop":stop_sym)                                   :stop_cmd
         | ("memory":memory_sym)                               :memory_cmd
         | ("ltl" :ltl_sym __ spec_arg)                         :ltl_cmd
@@ -284,7 +310,7 @@ q_file_name            => '"' file_name '"'.
 file_name              => printable+.
 # '-' separates a BA family from its option (e.g. `bv-blasting`).
 option_name            => (alnum | '-')+.
-# '.' admits decimal values (e.g. `set gcgrowth 1.5`). A text with a '.'
+# '.' admits decimal values (e.g. `set gc-growth-factor 1.5`). A text with a '.'
 # whose tail reads as a command of its own (a host name) needs the quotes:
 # `set nlang-endpoint "https://api.anthropic.com/v1"`. Empty quotes give
 # the empty text.
@@ -308,6 +334,9 @@ nf_cmd_arg             => history | (ref & ~bf_min & ~bf_max) | wff | bf.
 onf_cmd_arg            => history | wff | bf.
 # TODO (MEDIUM) check if we could simplify this as ref give us a bf or a wff
 spec_arg               => history | spec | (ref & ~bf_min & ~bf_max) | wff | bf.
+# `1 steps ...` also reads as a spec over the variables s, t, e, p; the
+# run command takes it as a step count
+steps_lead             => num __ ("steps" | "step") [__ (printable | space)*].
 # one '[ match / replace, ... ]' group of the subst command; the group node is
 # kept in the tree (not inlined) so the evaluator sees the group boundaries
 subst_group            => '[' _ nf_cmd_arg _ '/' _ nf_cmd_arg
@@ -328,17 +357,18 @@ inst_group             => '[' _ bf _ '/' _ bf_cmd_arg
 #
 help_arg               => help_sym | version_sym | quit_sym
                         | clear_sym | get_sym | set_sym
-                        | enable_sym | disable_sym | toggle_sym | file_sym
+                        | enable_sym | disable_sym | toggle_sym
                         | history_sym | abs_history_sym | rel_history_sym
-                        | selection_sym | def_sym
-                        | inst_sym | subst_sym | normalize_sym | execute_sym
+                        | def_sym
+                        | inst_sym | subst_sym | normalize_sym
                         | solve_sym | lgrs_sym | valid_sym | sat_sym | unsat_sym
                         | realizable_sym | unrealizable_sym | run_sym | ltl_sym
+                        | unrealizable_core_sym | explain_sym
                         | stop_sym | memory_sym
                         | dnf_sym | cnf_sym
 # Commented out, not implemented yet
 #                        | anf_sym | pnf_sym
-                        | snf_sym | nnf_sym  | mnf_sym | onf_sym | qelim_sym
+                        | nnf_sym  | mnf_sym | onf_sym | qelim_sym
                         | whatis_sym | reset_sym | fragment_sym
                         | ("example" 's'?):examples_sym.
 

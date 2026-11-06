@@ -29,8 +29,7 @@ struct bv_max_width_scope {
 strings run_forking_spec(bool on) {
 	const bool prev = interpreter<node_t>::definitional_propagation;
 	interpreter<node_t>::definitional_propagation = on;
-	bdd_init<Bool>();
-	auto spec = create_spec(
+	auto spec = spec_or_fail(
 		"(o1[t]:bv[8] = (i1[t]:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8])"
 		" && ((o1[t]:bv[8] + { 40 }:bv[8] > { 42 }:bv[8])"
 		"   ? (o2[t]:bv[8] = { 42 }:bv[8]) : (o2[t]:bv[8] = o1[t]:bv[8] + { 40 }:bv[8]))"
@@ -66,11 +65,11 @@ TEST_SUITE("step definitional propagation (bv)") {
 
 TEST_SUITE("with inputs and outputs (bv)") {
 
-	// Nested conditionals mixing tau and bv streams compile to clauses
-	// neither translator can fully lift alone; this case is slow enough
-	// to exceed the test timeout, so it stays skipped but present.
-	TEST_CASE("nested conditionals over mixed tau/bv streams stay sat"
-		* doctest::skip())
+	// GitHub #107 shape: a `?:` controller over a bitvector command, with
+	// :tau state and a bitvector result code. The reporter's four-line
+	// script is pinned as a REPL test, where the bitvector case split is
+	// what makes the first step budget-independent.
+	TEST_CASE("nested conditionals over mixed tau/bv streams stay sat")
 	{
 		const char* sample =
 			"o0seal[0]:tau = 1 && o0law[0]:tau = 1 && "
@@ -100,8 +99,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// runs; casting the operands up, dividing, and narrowing the
 	// quotient back down keeps the result exact.
 	TEST_CASE("widening a stream through a cast") {
-		bdd_init<Bool>();
-		auto spec = create_spec("o1[t]:bv[16] = (bv[16]) i1[t]:bv[8].");
+		auto spec = spec_or_fail("o1[t]:bv[16] = (bv[16]) i1[t]:bv[8].");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "7" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -116,8 +114,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("percentage via widen-multiply-divide-narrow") {
 		// 200 * 5 = 1000 wraps to 232 at 8 bits (and 232/100 = 2); at 16
 		// bits the product is exact and 1000/100 = 10 fits back into 8 bits.
-		bdd_init<Bool>();
-		auto spec = create_spec("o1[t]:bv[8] = (bv[8]) ( ((bv[16]) i1[t]:bv[8]"
+		auto spec = spec_or_fail("o1[t]:bv[8] = (bv[8]) ( ((bv[16]) i1[t]:bv[8]"
 			" * { 5 }:bv[16]) / { 100 }:bv[16] ).");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "40" };
@@ -135,10 +132,9 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// line) and make_interpreter must report "cannot run" instead of
 	// enumerating the paths of a null spec: i1*i1 at bv[8] needs W = 16.
 	TEST_CASE("spec exceeding the widening cap cannot be run") {
-		bdd_init<Bool>();
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
-		auto spec = create_spec("o1[t]:bv[8] = i1[t]:bv[8] * i1[t]:bv[8].");
+		auto spec = spec_or_fail("o1[t]:bv[8] = i1[t]:bv[8] * i1[t]:bv[8].");
 		io_context<node_t> ctx;
 		strings i1_values = { "3", "4" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -158,10 +154,9 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// the process-wide stream type registry and make a bv-typed o1 update
 	// proposal unparseable when the suite runs in file order.
 	TEST_CASE("update exceeding the widening cap stops the run with the cap error") {
-		bdd_init<Bool>();
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
-		auto spec = create_spec("u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8].");
+		auto spec = spec_or_fail("u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8].");
 		strings i1_values = {
 			"F", "o7[t]:bv[8] = i9[t]:bv[8] * i9[t]:bv[8]", "F"
 		};
@@ -197,9 +192,8 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// bare-storage truncating cast back to bv[8] is lossless (200 <=
 	// 255).
 	TEST_CASE("always o1 = min(i1+i2, 200): wraps to 44 when bv_widening is off") {
-		bdd_init<Bool>();
 		REQUIRE( !bv_widening ); // default; no scope guard turns it on here
-		auto spec = create_spec(
+		auto spec = spec_or_fail(
 			"always o1[t]:bv[8] = min(i1[t] + i2[t], { 200 }:bv[8]).");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "10", "5", "0" };
@@ -216,9 +210,8 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	}
 
 	TEST_CASE("always o1 = min(i1+i2, 200): saturates to 200 when bv_widening is on") {
-		bdd_init<Bool>();
 		bv_widening_scope widen;
-		auto spec = create_spec(
+		auto spec = spec_or_fail(
 			"always o1[t]:bv[8] = min(i1[t] + i2[t], { 200 }:bv[8]).");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "10", "5", "0" };
@@ -273,7 +266,6 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// With bv_widening on for the whole run, o1 must read 100 at steps
 	// 2-3, not 14.
 	TEST_CASE("pwr: an update rule with bv arithmetic is elaborated under bv_widening") {
-		bdd_init<Bool>();
 		// The type of a stream name is global to the process
 		// (definitions<node_t>::instance(), see the same fix and comment
 		// in tests/integration/test_integration-bv_stress_check.cpp).
@@ -290,7 +282,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		// stream-value string).
 		definitions<node_t>::instance().clear();
 		bv_widening_scope widen;
-		auto spec = create_spec("u[t] = i1[t].");
+		auto spec = spec_or_fail("u[t] = i1[t].");
 		strings i1_values = {
 			"F",
 			"always o1[t]:bv[8] = min(i2[t]:bv[8] * { 3 }:bv[8], { 100 }:bv[8])",

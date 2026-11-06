@@ -14,16 +14,35 @@
 
 #include "solver.h"
 #include "ltl_aba.h"
+#include "output_preferences.h"
 #include "tau_memory_budget.h"
 
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 namespace idni::tau_lang {
+
+/**
+ * @brief True for a stream name the interpreter keeps for its own outputs,
+ * which it solves every step and never writes: the LTL state bits, the CTL*
+ * witnesses `w_<n>`, the step counter bits, a clause's warm-up, and the `_e`
+ * and `_f` streams. A specification may not use one.
+ */
+inline bool is_reserved_stream_name(const std::string& name) {
+	return (name.size() > 8 && name.starts_with("o__ltl_s"))
+		|| (name.size() > 9 && name.starts_with("o__ltl_ms"))
+		|| (name.size() > 10 && name.starts_with("o__ltl_ctr"))
+		|| name == "o__warmup"
+		|| (name.size() > 2 && name.starts_with("w_"))
+		|| (name.size() > 1 && (name.starts_with("_e")
+			|| name.starts_with("_f")));
+}
 
 /** @brief Map from variables to their assigned tree values (solution map). */
 template <NodeType node>
@@ -82,6 +101,12 @@ struct step_provider {
 
 	/// @brief False when the provider cannot follow a revised spec.
 	virtual bool revisable() const { return true; }
+
+	/// @brief Adds the trees the provider reads to @p keep, the roots of
+	/// interpreter::maybe_gc.
+	virtual void collect_live_refs(std::unordered_set<tref>& keep) const {
+		(void)keep;
+	}
 };
 
 /// @brief Default step_provider: re-runs the general solver every step. Full
@@ -94,6 +119,55 @@ struct solve_step_provider;
 template <NodeType node>
 struct data_game_step_provider;
 
+/// @brief step_provider playing the data-game strategies of the parts of a
+/// spec that share no output (ltl-compositional); defined in
+/// interpreter.tmpl.h.
+template <NodeType node>
+struct composite_step_provider;
+
+/**
+ * @brief The set of live objects of type @p D.
+ *
+ * The tree store is shared by every interpreter of a process, so a sweep that
+ * one interpreter starts must pin the nodes all of them hold. @p D derives
+ * from this (CRTP); each constructor adds the object and the destructor
+ * removes it, so a copy or a move is in the set at its own address.
+ * @tparam D The registered type.
+ */
+template <typename D>
+struct live_registry {
+	live_registry() { add(); }
+	live_registry(const live_registry&) { add(); }
+	live_registry(live_registry&&) noexcept { add(); }
+	live_registry& operator=(const live_registry&) { return *this; }
+	live_registry& operator=(live_registry&&) noexcept { return *this; }
+	~live_registry() {
+		std::lock_guard lock(mutex());
+		objects().erase(static_cast<D*>(this));
+	}
+
+	/// @brief Call @p f on every live object, under the registry lock.
+	template <typename F>
+	static void for_each(F&& f) {
+		std::lock_guard lock(mutex());
+		for (D* d : objects()) f(*d);
+	}
+
+private:
+	void add() {
+		std::lock_guard lock(mutex());
+		objects().insert(static_cast<D*>(this));
+	}
+	static std::unordered_set<D*>& objects() {
+		static std::unordered_set<D*> set;
+		return set;
+	}
+	static std::mutex& mutex() {
+		static std::mutex m;
+		return m;
+	}
+};
+
 /**
  * @brief Step-by-step interpreter for a normalized Tau specification.
  *
@@ -102,10 +176,15 @@ struct data_game_step_provider;
  * @tparam node Tree node type.
  */
 template <NodeType node>
-struct interpreter {
+struct interpreter : live_registry<interpreter<node>> {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	friend struct api<node>;
+
+	/// api::reset calls so far. An interpreter whose `resets_at_build` is
+	/// behind it holds raw trefs the last sweep freed.
+	static inline size_t resets = 0;
+	size_t resets_at_build = resets;
 
 	/**
 	 * @brief Runtime size guard for updated specifications.
@@ -161,7 +240,7 @@ struct interpreter {
 	 * slow-growing M sweeps rarely. Runtime parameters (defaults kept at
 	 * the tuned 256 / 1.5), public like the two limits above so the REPL
 	 * `get` printers can read them back: set via
-	 * `--gc-min-size`/`--gc-growth-factor`, REPL `gcminsize`/`gcgrowth`,
+	 * `--gc-min-size`/`--gc-growth-factor`, REPL `gc-min-size`/`gc-growth-factor`,
 	 * or `api::set_gc_min_size`/`api::set_gc_growth_factor`. A floor of 0
 	 * leaves the growth factor as the only trigger. A store past its soft
 	 * tref budget sweeps regardless of both.
@@ -171,6 +250,14 @@ struct interpreter {
 	/// next one (default 1.5); <= 0 disables the growth-triggered sweeps
 	/// (see gc_min_size).
 	static inline double gc_growth_factor = 1.5;
+
+	/// Whether a step without outputs says so on the console; a run that
+	/// only checks a verdict keeps it off.
+	bool announce_no_output = true;
+
+	/// Set when a step stops at the end of an input, which is how a run
+	/// ends. A step that stops on a value it rejected leaves it unset.
+	bool input_ended = false;
 
 	/**
 	 * @brief Construct with the given components (prefer `make_interpreter`).
@@ -313,7 +400,9 @@ struct interpreter {
 	/// @brief The current running spec as a tau-syntax string.
 	///
 	/// Reflects whatever the interpreter holds in `original_spec` after any
-	/// pointwise-revision updates -- the "this[t]" view.
+	/// pointwise-revision updates -- the "this[t]" view. A run the data
+	/// game plays reports the spec of its strategy (the conjunction of the
+	/// parts' specs for a compositional run), and `T.` when there is none.
 	///
 	/// IN-M2: a part with several revision alternatives is executed by
 	/// step() as its FIRST solvable alternative, not as their disjunction.
@@ -334,17 +423,17 @@ struct interpreter {
 	///
 	/// Clears `memory`, `time_point`, `formula_time_point` and the step
 	/// state, resets the step provider, recomputes lookback and re-seeds the
-	/// inner-S auxiliary anchors (see seed_since_aux_bits). The spec
+	/// S auxiliary anchors (see seed_since_aux_bits). The spec
 	/// (`original_spec`, `ubt_ctn`, `cached_solution`, IO streams) is
 	/// preserved -- only the execution snapshot is reset.
 	/// @return The re-seeding result.
 	result<void> reset();
 
-	/// @brief Pre-populate `memory` with the strong-past anchors of the inner
+	/// @brief Pre-populate `memory` with the strong-past anchors of the
 	/// Since/Trigger auxiliaries (LA-N3).
 	///
 	/// Sets the Boolean carrier's false (pack_bool_carrier_type) for every
-	/// INNER (off-spine) S/T auxiliary `o__ltl_s<k>__`
+	/// S/T auxiliary `o__ltl_s<k>__`
 	/// in `since_aux_anchor_`, at t = formula_time_point - 1 -- the anchor
 	/// S(-1) = false (equivalently T(-1) = true) that the compile-away pass
 	/// cannot state in the formula without a cross-BA-type or negative-time
@@ -430,6 +519,12 @@ struct interpreter {
 	/// sees: an auxiliary LTL state bit, a CTL* witness, a clause warm-up or
 	/// an `_e`/`_f` output. Input variables are never excluded.
 	static bool is_excluded_output(tref var);
+
+	/// @brief Return `true` if write() puts the output keyed by @p key on
+	/// an output stream. It skips an excluded output, also one keyed by its
+	/// complement, and an unregistered output named with a leading `_`. A
+	/// key that is no io variable counts as written: write() reports it.
+	bool is_written_output(tref key) const;
 
 	// ── Mealy-strategy introspection (cached_solution-dependent) ─────────
 	//
@@ -642,16 +737,32 @@ private:
 	};
 	/// @brief Dry-run the pointwise revision of the running spec by
 	/// @p update: the first update clause that yields an entirely
-	/// executable revised spec (with its streams resolvable) wins.
+	/// executable revised spec (with its streams resolvable) wins. An
+	/// update that no clause plays (several paths, or a game operator) is
+	/// handed to plan_data_game_update.
 	/// @return The plan, or a structured error/warning report when no
 	///         clause does.
 	result<update_plan> plan_update(tref update);
 
-	/// @brief plan_update for a run of the data game's strategy: the
-	/// running spec is revised by @p update as in plan_update, and the
-	/// data game is solved again for the revised spec from the values of
-	/// the steps already played.
+	/// @brief plan_update for a run of the data game's strategy, and for a
+	/// safety run whose update no clause plays: the running spec (the spec
+	/// partition of a safety run) is revised by @p update as in
+	/// plan_update, and the data game is solved again for the revised spec,
+	/// from the values of the steps already played when its game without
+	/// warm-up is won from them. A stream the run never had takes 0 there.
+	/// A revision lost from those values is skipped. A revised spec the
+	/// game does not decide,
+	/// whose strategy another route gives as a safety formula of one
+	/// state, runs as that formula with the solve provider.
 	result<update_plan> plan_data_game_update(tref update);
+
+	/// @brief The update as the step at `time_point` reads it: its fixed
+	/// steps counted from `time_point`, the values in memory substituted,
+	/// normalized.
+	/// @param update The update.
+	/// @return The prepared update; nullptr, with a warning, when the
+	/// update reads a step below 0 or a value memory does not hold.
+	result<tref> prepare_update_at_time_point(tref update);
 
 	/// @brief The index of the first alternative of part @p part whose
 	/// continuation is solvable at the current time point under the

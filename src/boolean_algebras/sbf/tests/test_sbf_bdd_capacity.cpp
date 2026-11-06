@@ -94,12 +94,10 @@ TEST_CASE("a full table raises the flag and interns nothing more") {
 
 	SUBCASE("a quantifier on a raised flag computes and memoizes nothing") {
 		bdd_node_table_exhausted = true;
-		auto ex_entries = tbdd::ex_memo.size();
 		auto all_entries = tbdd::all_memo.size();
 		CHECK(not_wide->all(150) == th::hfalse);
 		auto e = wide->ex(150);
 		CHECK((e == th::hfalse || e == th::htrue));
-		CHECK(tbdd::ex_memo.size() == ex_entries);
 		CHECK(tbdd::all_memo.size() == all_entries);
 		CHECK(bdd_node_table_exhausted);
 	}

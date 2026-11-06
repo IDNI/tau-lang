@@ -15,6 +15,7 @@
 #ifndef __IDNI__TAU__TAU_OPTIONS_H__
 #define __IDNI__TAU__TAU_OPTIONS_H__
 
+#include <array>
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
@@ -25,10 +26,12 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #include "utility/options.h"
 #include "tau_diagnostics.h"
 #include "option_codecs.h"
+#include "output_preferences.h"
 
 namespace idni::tau_lang {
 
@@ -52,10 +55,7 @@ struct real_codec {
 		const double d = std::strtod(first, &end);
 		if (text->empty() || errno == ERANGE
 			|| end != first + text->size() || !std::isfinite(d))
-			return r.with_error(code::invalid_argument,
-				parser_strings::messages::option_bad_value,
-				{ { label::name, name },
-				  { label::value, *text } });
+			return option_bad_value(r, name, *text);
 		return r.with_value(d);
 	}
 };
@@ -71,55 +71,28 @@ struct ltl_algorithm_codec {
 			idni::detail::option_text_of(v, r.report());
 		if (!text) return r;
 		auto alg = ltl_algorithm_name(*text);
-		if (!alg)
-			return r.with_error(code::invalid_argument,
-				parser_strings::messages::option_bad_value,
-				{ { label::name, "ltl-alg" },
-				  { label::value, *text } });
+		if (!alg) return option_bad_value(r, "ltl-alg", *text);
 		return r.with_value(alg->empty() ? std::string("auto") : *alg);
 	}
 };
 
-/// The format word of `ltl-export-strategy`: empty, `hoa` or `dot`.
-struct ltl_export_strategy_codec {
-	option_value to_value(const std::string& fmt) const { return fmt; }
+/// `output-prefer`: `stream=value` entries separated by commas, stored
+/// with the blanks around names and values removed.
+struct output_prefer_codec {
+	option_value to_value(const std::string& text) const { return text; }
 	result<std::string> from_value(const option_value& v) const {
 		result<std::string> r;
 		const std::string* text =
 			idni::detail::option_text_of(v, r.report());
 		if (!text) return r;
-		if (!text->empty() && *text != "hoa" && *text != "dot")
-			return r.with_error(code::invalid_argument,
-				parser_strings::messages::option_bad_value,
-				{ { label::name, "ltl-export-strategy" },
-				  { label::value, *text } });
-		return r.with_value(*text);
-	}
-};
-
-/// `ltl-max-observations` stores the cap the skeleton reads: 0 and a value
-/// above @ref ltl_max_observations_hard are that bound.
-struct ltl_observations_codec {
-	option_value to_value(std::size_t n) const { return n; }
-	result<std::size_t> from_value(const option_value& v) const {
-		result<std::size_t> r;
-		const auto* n = std::get_if<std::size_t>(&v);
-		if (!n) return r.with_error(code::type_error,
-			parser_strings::messages::option_value_kind);
-		return r.with_value(*n == 0 || *n > ltl_max_observations_hard
-			? ltl_max_observations_hard : *n);
-	}
-};
-
-/// `ltl-timeout` clamps at @ref ltl_timeout_sec_max, as its api setter does.
-struct ltl_timeout_codec {
-	option_value to_value(std::size_t s) const { return s; }
-	result<std::size_t> from_value(const option_value& v) const {
-		result<std::size_t> r;
-		const auto* n = std::get_if<std::size_t>(&v);
-		if (!n) return r.with_error(code::type_error,
-			parser_strings::messages::option_value_kind);
-		return r.with_value(std::min(*n, ltl_timeout_sec_max));
+		std::string bad;
+		auto prefs = parse_output_preferences(*text, &bad);
+		if (!prefs) return option_bad_value(r, "output-prefer", bad);
+		std::string joined;
+		for (const auto& p : *prefs)
+			joined += (joined.empty() ? "" : ",") + p.stream + "="
+				+ p.value;
+		return r.with_value(joined);
 	}
 };
 
@@ -177,8 +150,8 @@ inline const option_set tau_core_option_set{ {
 		"cap the ABA oracle's mixed-type coverage expansion "
 		"(0 = unlimited)" },
 	{ "ltl-timeout", "ltl", std::size_t{ ltl_timeout_sec_param },
-		"wall-clock cap in seconds on each ltlsynt call "
-		"(0 = no watchdog)" },
+		"wall-clock cap in seconds on each ltlsynt call and each data "
+		"game (0 = no watchdog)" },
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"omcat synthesis algorithm: A, B, D or auto" },
 	{ "ltl-qe-max-vars", "ltl", std::size_t{ ltl_qe_max_vars_param },
@@ -186,6 +159,11 @@ inline const option_set tau_core_option_set{ {
 		"sound (0 = off)" },
 	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
 		"largest state count accepted from an ltlsynt HOA strategy "
+		"(0 = unlimited)" },
+	{ "ltl-ctl-star-tableau-max-states", "ltl",
+		std::size_t{ ltl_ctl_star_tableau_max_states_param },
+		"cap the states of the tableau that decides a CTL* E asked at "
+		"several steps; past it an unrealizable answer is unknown "
 		"(0 = unlimited)" },
 	{ "ltl-guard-max-cubes", "ltl",
 		std::size_t{ ltl_guard_max_cubes_param },
@@ -195,6 +173,18 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_max_refinement_rounds_param },
 		"cap the ABA-oracle refinement rounds of a realizability check; "
 		"the cap answers UNKNOWN (0 = unlimited)" },
+	{ "ltl-self-check-steps", "ltl",
+		std::size_t{ ltl_self_check_steps_param },
+		"steps of the run that checks a realizable verdict of the LTL "
+		"pipeline; a violated clause answers UNKNOWN (0 = no check)" },
+	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
+		"decide and run the parts of a conjunction that share no output "
+		"each for itself (off by default)" },
+	{ "ltl-data-fixpoint-rounds", "ltl",
+		std::size_t{ ltl_data_fixpoint_rounds_param },
+		"cap the rounds of one data fixpoint (a strategy checked "
+		"against the data, a data game over formulas); the cap answers "
+		"UNKNOWN (at most 4096, 0 = 4096)" },
 	{ "ltl-window-max-paths", "ltl",
 		std::size_t{ ltl_window_max_paths_param },
 		"cap the strategy paths the multi-step window oracle examines "
@@ -243,14 +233,31 @@ inline const option_set tau_core_option_set{ {
 		"directory searched for ltlsynt, autfilt and ltlfilt after "
 		"PATH (empty = off)" },
 	{ "ltl-simplification", "ltl", std::string(),
-		"ltlsynt --simplification: bwoa, sat, bisim-sat or none "
+		"ltlsynt --simplify: no, bisim, bwoa, sat, bisim-sat or "
+		"bwoa-sat; none means no (empty = the ltlsynt default)" },
+	{ "ltl-synth-algo", "ltl", std::string(),
+		"ltlsynt --algo of a verdict: sd, ds, ps, lar, lar.old or acd; "
+		"the data game tries it first (empty = the ltlsynt default)" },
+	{ "ltl-decompose", "ltl", std::string(),
+		"ltlsynt --decompose of a verdict: yes or no "
 		"(empty = the ltlsynt default)" },
+	{ "ltl-minimize-strategy", "ltl", false,
+		"merge the bisimilar states of each strategy ltlsynt returns" },
+	{ "ltl-strategy-max-states", "ltl",
+		std::size_t{ ltl_strategy_max_states_param },
+		"most states of a strategy; above it ltlsynt is asked again with "
+		"--simplify=bwoa-sat, and a strategy still above it answers "
+		"UNKNOWN (0 = no bound)" },
+	{ "ltl-semantics", "ltl", std::string("infinite"),
+		"read a temporal formula over infinite traces or over the "
+		"finite traces of LTLf, whose end the system chooses: "
+		"infinite or finite" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },
 	{ "gc-growth-factor", "gc", std::string("1.5"),
 		"gc triggers when node count grows by this factor since last "
-		"sweep (<= 0 disables gc)" },
+		"sweep (<= 0 disables the growth-triggered sweeps)" },
 	// run
 	{ "preprocessing", "run", bool{ preprocessing },
 		"BA preprocessing, e.g. bv predicate blasting" },
@@ -263,6 +270,9 @@ inline const option_set tau_core_option_set{ {
 	{ "spec-size-warn", "run", std::size_t{ 0 },
 		"warn when an updated specification exceeds this many "
 		"characters (0 = off)" },
+	{ "output-prefer", "run", std::string(),
+		"soft output preferences of each step, stream=value or "
+		"stream=prev, comma separated, first strongest (empty = none)" },
 	{ "max-revision-alts", "run", std::size_t{ 0 },
 		"cap the revision alternatives kept per specification part, "
 		"dropping middle preference tiers (0 = unlimited)" },
@@ -288,6 +298,9 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ bf_dependence_max_nodes },
 		"cap the BDD nodes built to tell whether a Boolean function "
 		"depends on a variable (0 = unlimited)" },
+	{ "log-max-nodes", "run", std::size_t{ log_max_nodes },
+		"most nodes of a formula a debug or trace line prints; a larger "
+		"one prints as its size (0 = unlimited)" },
 } };
 
 namespace api_detail {
@@ -340,16 +353,26 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("max-cover-products", max_cover_products_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-timeout", ltl_timeout_sec_param,
-		ltl_timeout_codec{}, hook));
+		capped_count_codec{ ltl_timeout_sec_max }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
 		ltl_algorithm_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("ltl-qe-max-vars", ltl_qe_max_vars_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-hoa-max-states", ltl_hoa_max_states_param,
 		hook));
+	TAU_TRY_VOID(repo.bind("ltl-ctl-star-tableau-max-states",
+		ltl_ctl_star_tableau_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-guard-max-cubes", ltl_guard_max_cubes_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-refinement-rounds",
 		ltl_max_refinement_rounds_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-self-check-steps",
+		ltl_self_check_steps_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-compositional", ltl_compositional_param,
+		hook));
+	TAU_TRY_VOID(repo.bind("ltl-data-fixpoint-rounds",
+		ltl_data_fixpoint_rounds_param,
+		capped_count_codec{ ltl_data_fixpoint_rounds_hard, true },
+		hook));
 	TAU_TRY_VOID(repo.bind("ltl-window-max-paths",
 		ltl_window_max_paths_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-closed-regions-timeout",
@@ -361,20 +384,34 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-data-game-max-combinations",
 		ltl_data_game_max_combinations_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-max-observations",
-		ltl_max_observations_param, ltl_observations_codec{}, hook));
+		ltl_max_observations_param,
+		capped_count_codec{ ltl_max_observations_hard, true }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-states",
 		data_game_mealy_max_states, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-edges", data_game_mealy_max_edges,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-witness", ltl_witness_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-export-strategy", ltl_export_strategy_param,
-		ltl_export_strategy_codec{}, hook));
+		word_set_codec{ "ltl-export-strategy", { "hoa", "dot" } }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-export-strategy-file",
 		ltl_export_strategy_file_param, hook));
 	TAU_TRY_VOID(repo.bind("phi-delta-crosscheck",
 		phi_delta_crosscheck_param, hook));
 	TAU_TRY_VOID(repo.bind("spot-bin", spot_bin_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-simplification", ltl_simplification_param,
+		word_set_codec{ "ltl-simplification", { "no", "bisim", "bwoa",
+			"sat", "bisim-sat", "bwoa-sat" } }, hook));
+	TAU_TRY_VOID(repo.bind("ltl-synth-algo", ltl_synth_algo_param,
+		word_set_codec{ "ltl-synth-algo", { "sd", "ds", "ps", "lar",
+			"lar.old", "acd" } }, hook));
+	TAU_TRY_VOID(repo.bind("ltl-decompose", ltl_decompose_param,
+		word_set_codec{ "ltl-decompose", { "yes", "no" } }, hook));
+	TAU_TRY_VOID(repo.bind("ltl-minimize-strategy",
+		ltl_minimize_strategy_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-strategy-max-states",
+		ltl_strategy_max_states_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
+		word_set_codec{ "ltl-semantics", { "infinite", "finite" } },
 		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
@@ -385,6 +422,8 @@ result<void> bind_core_options(options_repository& repo) {
 		interp::definitional_propagation, hook));
 	TAU_TRY_VOID(repo.bind("spec-size-warn", interp::spec_size_warn_threshold,
 		hook));
+	TAU_TRY_VOID(repo.bind("output-prefer", output_prefer_param,
+		output_prefer_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("max-revision-alts", interp::max_revision_alts,
 		hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));
@@ -396,6 +435,7 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("bf-dependence-max-nodes",
 		bf_dependence_max_nodes, hook));
+	TAU_TRY_VOID(repo.bind("log-max-nodes", log_max_nodes, hook));
 	return r;
 }
 

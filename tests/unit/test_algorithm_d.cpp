@@ -18,16 +18,9 @@
 
 using namespace idni::tau_lang;
 
-static tref spec(const char* s) {
-	auto nso_rr = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
-	if (!nso_rr.has_value()) return nullptr;
-	return nso_rr.value().main->get();
-}
-
 static bool alg_d_realizable(const char* s) {
 	ltl_algorithm_param = "D";
-	bdd_init<Bool>();
-	tref fm = spec(s);
+	tref fm = spec_main(s);
 	bool result = false;
 	if (fm != nullptr) {
 		// This asks realizability directly: is_tau_formula_sat now
@@ -41,47 +34,56 @@ static bool alg_d_realizable(const char* s) {
 	return result;
 }
 
+// The value of the HOA label @p g when bit `i` of @p bits is AP `i`.
+static bool eval_label(const std::string& g, int bits, int n_aps) {
+	auto e = hoa_label::read(g);
+	REQUIRE(e.has_value());
+	return hoa_label::eval(*e, [&](size_t ap) {
+		return ap < static_cast<size_t>(n_aps) && ((bits >> ap) & 1);
+	});
+}
+
 // ── Phase 1: guard evaluator and HOA game parser (regression) ────────────
 
 TEST_SUITE("[Algorithm D: guard evaluator]") {
 
 	TEST_CASE("[ALG-D-01] 't' guard is always true") {
-		CHECK(alg_d::eval_guard("t", 0, 2));
-		CHECK(alg_d::eval_guard("t", 3, 2));
+		CHECK(eval_label("t", 0, 2));
+		CHECK(eval_label("t", 3, 2));
 	}
 
 	TEST_CASE("[ALG-D-02] 'f' guard is always false") {
-		CHECK_FALSE(alg_d::eval_guard("f", 0, 2));
-		CHECK_FALSE(alg_d::eval_guard("f", 3, 2));
+		CHECK_FALSE(eval_label("f", 0, 2));
+		CHECK_FALSE(eval_label("f", 3, 2));
 	}
 
 	TEST_CASE("[ALG-D-03] single AP guard") {
-		CHECK(     alg_d::eval_guard("0",  1, 2));  // AP0=true
-		CHECK_FALSE(alg_d::eval_guard("0", 2, 2));  // AP0=false
+		CHECK(     eval_label("0",  1, 2));  // AP0=true
+		CHECK_FALSE(eval_label("0", 2, 2));  // AP0=false
 	}
 
 	TEST_CASE("[ALG-D-04] negation") {
-		CHECK(     alg_d::eval_guard("!0", 0, 2));  // !AP0 when AP0=false
-		CHECK_FALSE(alg_d::eval_guard("!0",1, 2));  // !AP0 when AP0=true
+		CHECK(     eval_label("!0", 0, 2));  // !AP0 when AP0=false
+		CHECK_FALSE(eval_label("!0",1, 2));  // !AP0 when AP0=true
 	}
 
 	TEST_CASE("[ALG-D-05] conjunction") {
-		CHECK(     alg_d::eval_guard("0 & 1",  3, 2));  // AP0=AP1=true
-		CHECK_FALSE(alg_d::eval_guard("0 & 1", 1, 2));  // AP1=false
-		CHECK_FALSE(alg_d::eval_guard("0 & 1", 2, 2));  // AP0=false
+		CHECK(     eval_label("0 & 1",  3, 2));  // AP0=AP1=true
+		CHECK_FALSE(eval_label("0 & 1", 1, 2));  // AP1=false
+		CHECK_FALSE(eval_label("0 & 1", 2, 2));  // AP0=false
 	}
 
 	TEST_CASE("[ALG-D-06] disjunction") {
-		CHECK(alg_d::eval_guard("0 | 1", 1, 2));
-		CHECK(alg_d::eval_guard("0 | 1", 2, 2));
-		CHECK_FALSE(alg_d::eval_guard("0 | 1", 0, 2));
+		CHECK(eval_label("0 | 1", 1, 2));
+		CHECK(eval_label("0 | 1", 2, 2));
+		CHECK_FALSE(eval_label("0 | 1", 0, 2));
 	}
 
 	TEST_CASE("[ALG-D-07] complex guard") {
 		// "0 & !1" — AP0 true, AP1 false → only bitmask 01 = 1
-		CHECK(     alg_d::eval_guard("0 & !1", 1, 2));
-		CHECK_FALSE(alg_d::eval_guard("0 & !1", 3, 2));
-		CHECK_FALSE(alg_d::eval_guard("0 & !1", 0, 2));
+		CHECK(     eval_label("0 & !1", 1, 2));
+		CHECK_FALSE(eval_label("0 & !1", 3, 2));
+		CHECK_FALSE(eval_label("0 & !1", 0, 2));
 	}
 
 	TEST_CASE("[ALG-D-08] D-pattern extraction uses AP names, not AP order") {
@@ -215,23 +217,25 @@ State: 0
 		ltl_hoa_max_states_param = saved;
 	}
 
-	TEST_CASE("[ALG-D-32c] more atomic propositions than the game can "
-	          "enumerate are refused") {
+	TEST_CASE("[ALG-D-32c] the parser reads more atomic propositions than "
+	          "the product game enumerates; the product game refuses them") {
 		std::string aps;
 		for (int i = 0; i <= ltl_max_game_aps; ++i)
 			aps += " \"p" + std::to_string(i) + "\"";
 		std::string hoa = "HOA: v1\nStates: 1\nStart: 0\nAP: "
 			+ std::to_string(ltl_max_game_aps + 1) + aps
-			+ "\nacc-name: all\n--BODY--\nState: 0\n[t] 0\n--END--\n";
-		CHECK(alg_d::parse_synth_game_hoa(hoa).has_error());
-		// ltl_max_game_aps itself is accepted.
-		std::string ok = "HOA: v1\nStates: 1\nStart: 0\nAP: "
-			+ std::to_string(ltl_max_game_aps)
-			+ aps.substr(0, aps.rfind(" \""))
-			+ "\nacc-name: all\n--BODY--\nState: 0\n[t] 0\n--END--\n";
-		auto ok_r = alg_d::parse_synth_game_hoa(ok);
-		REQUIRE(ok_r.has_value());
-		CHECK(ok_r.value().num_states == 1);
+			+ "\nspot-state-player: 1\nacc-name: all\nAcceptance: 0 t"
+			"\n--BODY--\nState: 0\n[t] 0\n--END--\n";
+		auto parsed = alg_d::parse_synth_game_hoa(hoa);
+		REQUIRE(parsed.has_value());
+		CHECK(parsed.value().aps.size()
+			== (size_t)ltl_max_game_aps + 1);
+		std::vector<omcat::qlt_type3> T3(1);
+		CHECK(alg_d::build_product_game(parsed.value(), 1, T3, {0}, 0, 0)
+			.has_error());
+		CHECK(alg_d::parse_synth_game_hoa(
+			"HOA: v1\nStates: 1\nStart: 0\nAP: -1\nacc-name: all"
+			"\n--BODY--\nState: 0\n[t] 0\n--END--\n").has_error());
 	}
 
 	TEST_CASE("[ALG-D-32d] a decomposed multi-game text is refused") {
@@ -251,11 +255,26 @@ State: 0
 		CHECK(alg_d::parse_synth_game_hoa(one + one).has_error());
 	}
 
-	TEST_CASE("[ALG-D-32e] a guard with an absurd AP index reads as false, "
-	          "the DNF parser fails it") {
-		CHECK(!alg_d::eval_guard("99999999999", 1, 2));
-		CHECK(!alg_d::hoa_guard::to_dnf("99999999999").has_value());
-		CHECK(alg_d::hoa_guard::to_dnf("0 & 1").has_value());
+	TEST_CASE("[ALG-D-32e] a guard with an absurd AP index is not a label") {
+		CHECK_FALSE(hoa_label::read("99999999999").has_value());
+		CHECK(!hoa_label::to_dnf("99999999999").has_value());
+		CHECK(hoa_label::to_dnf("0 & 1").has_value());
+	}
+
+	TEST_CASE("[ALG-D-32f] a game edge label that is not a label over the "
+	          "AP table is a parse error") {
+		auto game = [](const std::string& label) {
+			return "HOA: v1\nStates: 1\nStart: 0\nAP: 2 \"p0\" \"d_0\"\n"
+				"controllable-AP: 1\nspot-state-player: 0\n"
+				"acc-name: all\n--BODY--\nState: 0\n[" + label
+				+ "] 0\n--END--\n";
+		};
+		CHECK(alg_d::parse_synth_game_hoa(game("0 & !1")).has_value());
+		CHECK(alg_d::parse_synth_game_hoa(game("t")).has_value());
+		for (const char* bad : { "x", "0 &", "(0", "0 1", "2", "!" }) {
+			CAPTURE(bad);
+			CHECK(alg_d::parse_synth_game_hoa(game(bad)).has_error());
+		}
 	}
 
 	TEST_CASE("[ALG-D-33] Buchi acceptance: colored state and edge get priority 1") {
@@ -442,7 +461,7 @@ State: 0
 		std::string hoa = R"(HOA: v1
 States: 2
 Start: 0
-AP: 1 "p0"
+AP: 2 "p0" "p1"
 --BODY--
 State: 0
 [0] 1
@@ -610,16 +629,132 @@ State: 3
 		REQUIRE(g.state_priority.size() == 1);
 		CHECK(g.state_priority[0] == 0);
 	}
+
+	TEST_CASE("[ALG-D-76] a state or an edge with two colours marks the game multi-coloured") {
+		const std::string head = "HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"p0\"\n"
+			"acc-name: parity max odd 2\nAcceptance: 2 Inf(1) | Fin(0)\n--BODY--\n";
+		auto state_r = alg_d::parse_synth_game_hoa(
+			head + "State: 0 {0 1}\n[t] 0\n--END--\n");
+		REQUIRE(state_r.has_value());
+		CHECK(state_r.value().multi_colored);
+		auto edge_r = alg_d::parse_synth_game_hoa(
+			head + "State: 0\n[t] 0 {0 1}\n--END--\n");
+		REQUIRE(edge_r.has_value());
+		CHECK(edge_r.value().multi_colored);
+		auto one_r = alg_d::parse_synth_game_hoa(
+			head + "State: 0 {1}\n[t] 0 {0}\n--END--\n");
+		REQUIRE(one_r.has_value());
+		CHECK_FALSE(one_r.value().multi_colored);
+	}
+
+	TEST_CASE("[ALG-D-77] a negative state number or target is a parse error") {
+		const std::string head = "HOA: v1\nStates: 2\nStart: 0\nAP: 1 \"p0\"\n"
+			"acc-name: all\nAcceptance: 0 t\n--BODY--\n";
+		CHECK(alg_d::parse_synth_game_hoa(
+			head + "State: -1\n[t] 0\n--END--\n").has_error());
+		CHECK(alg_d::parse_synth_game_hoa(
+			head + "State: 0\n[t] -1\n--END--\n").has_error());
+	}
+
+	TEST_CASE("[ALG-D-78] CRLF line ends are read; an edge before any state and an unclosed label are refused") {
+		const std::string head = "HOA: v1\r\nStates: 1\r\nStart: 0\r\nAP: 1 \"p0\"\r\n"
+			"acc-name: all\r\nAcceptance: 0 t\r\n--BODY--\r\n";
+		auto g_r = alg_d::parse_synth_game_hoa(head + "State: 0\r\n[0] 0\r\n--END--\r\n");
+		REQUIRE(g_r.has_value());
+		const auto& g = g_r.value();
+		CHECK(g.num_states == 1);
+		CHECK(g.acc_known);
+		REQUIRE(g.trans.size() == 1u);
+		REQUIRE(g.trans[0].size() == 1u);
+		CHECK(std::get<0>(g.trans[0][0]) == "0");
+		CHECK(alg_d::parse_synth_game_hoa(
+			head + "[t] 0\r\nState: 0\r\n--END--\r\n").has_error());
+		CHECK(alg_d::parse_synth_game_hoa(
+			head + "State: 0\r\n[t 0\r\n--END--\r\n").has_error());
+	}
+
+	TEST_CASE("[ALG-D-83] the game reads a header the way the strategy does") {
+		auto game = [](const std::string& header, const std::string& body
+			= "State: 0\n[t] 0\n")
+		{
+			return alg_d::parse_synth_game_hoa("HOA: v1\nStates: 1\n"
+				+ header + "--BODY--\n" + body + "--END--\n");
+		};
+		// a quoted AP name may hold a blank; a short name list is refused
+		auto quoted = game("AP: 2 \"a b\" c\n");
+		REQUIRE(quoted.has_value());
+		REQUIRE(quoted.value().aps.size() == 2u);
+		CHECK(quoted.value().aps[0] == "a b");
+		CHECK(quoted.value().aps[1] == "c");
+		CHECK(game("AP: 2 \"p0\"\n").has_error());
+		// a start outside the states, a state or a target with a trailing
+		// suffix, a malformed acceptance or player list
+		CHECK(game("Start: 1\n").has_error());
+		CHECK(game("", "State: 0x\n[t] 0\n").has_error());
+		CHECK(game("", "State: 0\n[t] 0x\n").has_error());
+		CHECK(game("Acceptance: x\n").has_error());
+		CHECK(game("spot-state-player: 0 x\n").has_error());
+		CHECK(game("acc-name:\n").has_error());
+		// trans-acc is a property, not a word anywhere in the header
+		CHECK_FALSE(game("name: \"trans-acc\"\n").value().trans_acc);
+		CHECK(game("properties: trans-labels trans-acc\n").value().trans_acc);
+		// an unknown body line is skipped
+		CHECK(game("", "State: 0\nnote\n[t] 0\n").has_value());
+	}
+
+	TEST_CASE("[ALG-D-79] Buchi and co-Buchi edges of another colour take the other priority") {
+		auto buchi_r = alg_d::parse_synth_game_hoa(
+			"HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"p0\"\nacc-name: Buchi\n"
+			"Acceptance: 1 Inf(0)\n--BODY--\nState: 0\n[t] 0 {1}\n--END--\n");
+		REQUIRE(buchi_r.has_value());
+		REQUIRE(buchi_r.value().edge_priority.size() == 1u);
+		REQUIRE(buchi_r.value().edge_priority[0].size() == 1u);
+		CHECK(buchi_r.value().edge_priority[0][0] == 0);
+		auto cobuchi_r = alg_d::parse_synth_game_hoa(
+			"HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"p0\"\nacc-name: co-Buchi\n"
+			"Acceptance: 1 Fin(0)\n--BODY--\nState: 0\n[t] 0 {1}\n--END--\n");
+		REQUIRE(cobuchi_r.has_value());
+		REQUIRE(cobuchi_r.value().edge_priority.size() == 1u);
+		REQUIRE(cobuchi_r.value().edge_priority[0].size() == 1u);
+		CHECK(cobuchi_r.value().edge_priority[0][0] == 1);
+	}
+
+	TEST_CASE("[ALG-D-80] an acceptance with no condition and no acc-name stays unknown") {
+		auto g_r = alg_d::parse_synth_game_hoa(
+			"HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"p0\"\nAcceptance: 0\n"
+			"--BODY--\nState: 0\n[t] 0\n--END--\n");
+		REQUIRE(g_r.has_value());
+		CHECK_FALSE(g_r.value().acc_known);
+		REQUIRE(g_r.value().state_priority.size() == 1u);
+		CHECK(g_r.value().state_priority[0] == 0);
+	}
+
+	TEST_CASE("[ALG-D-81] a HOA: inside a header line starts no second game") {
+		auto g_r = alg_d::parse_synth_game_hoa(
+			"HOA: v1\nname: \"HOA: v1\"\nStates: 1\nStart: 0\nAP: 1 \"p0\"\n"
+			"acc-name: all\nAcceptance: 0 t\n--BODY--\nState: 0\n[t] 0\n--END--\n");
+		REQUIRE(g_r.has_value());
+		CHECK(g_r.value().num_states == 1);
+	}
+
+	TEST_CASE("[ALG-D-82] an unclosed group, an unclosed mark or trailing text is no acceptance") {
+		CHECK_FALSE(alg_d::acceptance_without_colors("(Inf(0)").has_value());
+		CHECK_FALSE(alg_d::acceptance_without_colors("Inf(0").has_value());
+		CHECK_FALSE(alg_d::acceptance_without_colors("Inf(0) Fin(1)").has_value());
+		CHECK_FALSE(alg_d::acceptance_without_colors("").has_value());
+		CHECK(alg_d::acceptance_without_colors("Fin(0) & Fin(1) & t") == true);
+		CHECK(alg_d::acceptance_without_colors("Inf(0) | Inf(1) | f") == false);
+	}
 }
 
-// ── CG-RT6: hoa_guard::to_dnf, the guard parser behind six consumers ─────
+// ── CG-RT6: hoa_label::to_dnf, the DNF of a label ────────────────────────
 
-TEST_SUITE("[Algorithm D: hoa_guard::to_dnf]") {
+TEST_SUITE("[Algorithm D: hoa_label::to_dnf]") {
 
-	using alg_d::hoa_guard::to_dnf;
+	using hoa_label::to_dnf;
 
 	static std::set<std::vector<std::pair<size_t,bool>>> as_set(
-		const std::vector<alg_d::hoa_guard::cube>& d)
+		const std::vector<hoa_label::cube>& d)
 	{
 		std::set<std::vector<std::pair<size_t,bool>>> out;
 		for (const auto& c : d) {
@@ -688,7 +823,7 @@ TEST_SUITE("[Algorithm D: hoa_guard::to_dnf]") {
 		CHECK(as_set(*d) == as_set({{{0,true},{1,true}}, {{0,true},{2,false}}, {{3,true}}}));
 	}
 
-} // TEST_SUITE("[Algorithm D: hoa_guard::to_dnf]")
+} // TEST_SUITE("[Algorithm D: hoa_label::to_dnf]")
 
 // ── Phase 2: product game correctness ────────────────────────────────────
 
@@ -1007,8 +1142,7 @@ State: 1
 		// Non-qlt formula: sbf type — Algorithm D says not applicable, falls through
 		// to default path.  Use a simple formula that the default path handles.
 		ltl_algorithm_param = "D";
-		bdd_init<Bool>();
-		tref fm = spec("G (o1[t]:sbf = 0).");
+		tref fm = spec_main("G (o1[t]:sbf = 0).");
 		REQUIRE(fm != nullptr);
 		auto sat_r = is_tau_formula_sat<node_t>(fm);
 		REQUIRE(sat_r.has_value());
@@ -1293,17 +1427,17 @@ TEST_SUITE("[Algorithm D: guard evaluator and parser edge cases]") {
 
 	TEST_CASE("a parenthesised guard groups a disjunction under a conjunction") {
 		// AP 0 true, AP 2 false
-		CHECK(alg_d::eval_guard("(0 | 1) & !2", 0b001, 3));
+		CHECK(eval_label("(0 | 1) & !2", 0b001, 3));
 		// AP 2 true defeats the conjunction
-		CHECK_FALSE(alg_d::eval_guard("(0 | 1) & !2", 0b101, 3));
+		CHECK_FALSE(eval_label("(0 | 1) & !2", 0b101, 3));
 		// neither disjunct holds
-		CHECK_FALSE(alg_d::eval_guard("(0 | 1) & !2", 0b000, 3));
-		CHECK(alg_d::eval_guard("!(0 & 1)", 0b001, 2));
+		CHECK_FALSE(eval_label("(0 | 1) & !2", 0b000, 3));
+		CHECK(eval_label("!(0 & 1)", 0b001, 2));
 	}
 
-	TEST_CASE("a guard character outside the grammar reads as false") {
-		CHECK_FALSE(alg_d::eval_guard("x", 0b1, 1));
-		CHECK(alg_d::eval_guard("!x", 0b1, 1));
+	TEST_CASE("a guard character outside the grammar is not a label") {
+		CHECK_FALSE(hoa_label::read("x").has_value());
+		CHECK_FALSE(hoa_label::read("!x").has_value());
 	}
 
 	TEST_CASE("a non-integer controllable-AP entry is a parse error") {
@@ -1468,11 +1602,5 @@ TEST_SUITE("[Algorithm D: system choices and product game edge cases]") {
 		CHECK(pg.succs[0].empty());
 		// an env dead end loses for env
 		CHECK(alg_d::zielonka_win_player1(pg).count(0));
-	}
-}
-
-TEST_SUITE("Cleanup") {
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
 	}
 }

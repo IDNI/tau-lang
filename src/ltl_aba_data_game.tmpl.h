@@ -2,6 +2,9 @@
 
 // ltl_aba_data_game.tmpl.h - The synthesis game of the skeleton played on the data
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "ltl_aba"
+
 namespace idni::tau_lang {
 
 // ── The data game ────────────────────────────────────────────────────────────
@@ -33,10 +36,9 @@ namespace idni::tau_lang {
 // of the window's values (code_regions); otherwise it is a formula whose
 // quantifiers
 // the normalizer eliminates (formula_regions), and one it leaves standing
-// makes the game undecided. The formulas over a fixed set of variables and
-// constants are finitely many up to equivalence, so each fixpoint ends; the
-// rounds of a formula fixpoint are still capped by
-// ltl_max_refinement_rounds().
+// makes the game undecided. A formula fixpoint need not converge, since the
+// quantifier elimination of an algebra may introduce constants, so its
+// rounds are capped by ltl_data_fixpoint_rounds().
 
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
@@ -70,10 +72,7 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 	if (game.player.size() != game.num_states || game.init < 0
 		|| game.init >= game.num_states || game.player[game.init] != 0)
 			return false;
-	std::vector<tref> atom_of(game.aps.size(), nullptr);
-	for (size_t i = 0; i < game.aps.size(); ++i)
-		for (auto& [fm, name] : atoms)
-			if (name == game.aps[i]) { atom_of[i] = fm; break; }
+	const std::vector<tref> atom_of = ap_atoms(game.aps, atoms);
 	// Colours sit two above the priority of a run that sees none.
 	const int uncolored = game.acc_accepts_uncolored ? 1 : 0;
 	auto prio = [&](int color, int priority) {
@@ -97,7 +96,10 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 		for (size_t j = 0; j < game.trans[q].size(); ++j) {
 			const auto& [guard, next, color] = game.trans[q][j];
 			if (next >= n) return false;
-			auto cubes = alg_d::hoa_guard::to_dnf(guard);
+			// The step shift assumes env and sys alternate; a move to a
+			// vertex of the same owner would read a step before step 0.
+			if ((game.player[next] == 1 ? 1 : 0) == owner) return false;
+			auto cubes = hoa_label::to_dnf(guard);
 			if (!cubes) return false;
 			tref label = tau::_F();
 			for (const auto& c : *cubes) {
@@ -319,6 +321,15 @@ struct formula_regions {
 // values[c], element 0 being 0. The code then is the value, and each
 // comparison is tabulated over the values of its streams.
 //
+// A stream of a type none of these codes fits, which every comparison
+// reads alone, at one step back, against constants, takes a class code:
+// the comparisons read a value only through which of them it satisfies,
+// so code c stands for one satisfiable valuation of them, classes[c], and
+// every value lies in exactly one class. The codes past the classes
+// repeat them up to a power of two (class_of). A comparison is then true
+// on the codes of the classes it holds in, and an output takes any value
+// of its class (class_code).
+//
 // A stream of a type whose values are the integers below 2^n under
 // modular semantics (pack_modular_width), with no widening active, takes its
 // n bits as its code, and a comparison over such streams becomes a circuit
@@ -352,12 +363,34 @@ struct code_window {
 		std::vector<htref> values;   // a value code: the elements
 		size_t modular = 0;     // the width of a modular type, see above
 		bool order = false;     // read through the order relations
+		// a class code, see above: the comparisons that read the stream,
+		// over class_var; per code, its class, which comparisons hold in
+		// it and the first code of the same class
+		htref class_var;
+		std::vector<htref> shapes, classes;
+		std::vector<std::vector<bool>> holds;
+		std::vector<size_t> class_of;
 		size_t width = 1;
 		size_t tid = 0;
 		size_t reach = 0;       // the deepest step back it is read at
 		// whether the stream's values are the codes themselves
 		bool finite() const {
-			return two || !values.empty() || modular;
+			return two || !values.empty() || modular || !classes.empty();
+		}
+		// the distinct classes of a class code
+		size_t class_count() const {
+			size_t n = 0;
+			for (size_t c = 0; c < class_of.size(); ++c)
+				if (class_of[c] == c) ++n;
+			return n;
+		}
+		// `f` with class_var read as the value or variable `x`
+		template <NodeType node>
+		tref at(tref f, tref x) const {
+			subtree_map<node, tref> m;
+			m.emplace(tree<node>::trim(class_var->get()),
+				tree<node>::trim(x));
+			return rewriter::replace<node>(f, m);
 		}
 	};
 	// A point of the order relations: a slot (stream s, step back k) or a
@@ -649,6 +682,77 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 // The widest modular type whose streams take their bits as codes.
 inline constexpr size_t max_blasted_width = 16;
 
+// The most comparisons a class code tells apart: 2^4 valuations.
+inline constexpr size_t max_class_shapes = 4;
+
+// Gives stream `s` of `w` a class code over the comparisons of `atoms`
+// that read it; false when one also reads another stream or another step
+// back, when more than max_class_shapes distinct comparisons read it, or
+// when the solver leaves a valuation open.
+template <NodeType node>
+static bool class_code(code_window& w, size_t s,
+	const std::vector<std::pair<tref, std::string>>& atoms, report& rep)
+{
+	using tau = tree<node>;
+	auto& x = w.streams[s];
+	tref ph = build_out_var_at_t<node>(build_var_name<node>("o__class"),
+		x.tid);
+	trefs shapes;
+	for (auto& [atom, _] : atoms)
+		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
+			tref slot = nullptr;
+			bool alone = true;
+			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
+			{
+				if (get_var_name<node>(v) != x.name) alone = false;
+				else if (slot && !tau::subtree_equals(slot, v)) alone = false;
+				else slot = v;
+			}
+			if (!slot) continue;
+			if (!alone) return false;
+			subtree_map<node, tref> m;
+			m.emplace(slot, tau::trim(ph));
+			tref shape = rewriter::replace<node>(c, m);
+			if (std::none_of(shapes.begin(), shapes.end(), [&](tref y) {
+				return tau::subtree_equals(y, shape); }))
+					shapes.push_back(shape);
+			if (shapes.size() > max_class_shapes) return false;
+		}
+	std::vector<htref> classes;
+	std::vector<std::vector<bool>> holds;
+	for (size_t val = 0; val < (size_t{1} << shapes.size()); ++val) {
+		tref f = tau::_T();
+		std::vector<bool> h;
+		for (size_t i = 0; i < shapes.size(); ++i) {
+			h.push_back(val >> i & 1);
+			f = tau::build_wff_and(f, h.back() ? shapes[i]
+				: tau::build_wff_neg(shapes[i]));
+		}
+		auto sat = is_non_temp_nso_satisfiable<node>(f);
+		if (!sat.has_value()) {
+			rep.append(std::move(sat).report());
+			return false;
+		}
+		const bool some = sat.value();
+		rep.append(std::move(sat).report());
+		if (!some) continue;
+		classes.push_back(tau::geth(f));
+		holds.push_back(std::move(h));
+	}
+	if (classes.empty()) return false;
+	const size_t n = classes.size();
+	size_t codes = 2;
+	while (codes < n) codes *= 2;
+	x.class_var = tau::geth(ph);
+	for (tref sh : shapes) x.shapes.push_back(tau::geth(sh));
+	for (size_t c = 0; c < codes; ++c) {
+		x.classes.push_back(classes[c % n]);
+		x.holds.push_back(holds[c % n]);
+		x.class_of.push_back(c % n);
+	}
+	return true;
+}
+
 // The point of `w` an operand of an order comparison stands for: a slot of
 // an order stream or a constant of the same type; SIZE_MAX for anything
 // else.
@@ -677,8 +781,9 @@ static size_t order_point(const code_window& w, tref operand) {
 
 // The code window of `atoms`, when every stream has a two-element type, is
 // read only through equalities and complements, has few elements, a
-// modular type of at most max_blasted_width bits, or a dense order read
-// through order comparisons; at most `max_vars` variables.
+// modular type of at most max_blasted_width bits, a dense order read
+// through order comparisons, or is read alone against constants (a class
+// code); at most `max_vars` variables.
 template <NodeType node>
 static std::optional<code_window> make_code_window(
 	const std::vector<std::pair<tref, std::string>>& atoms, size_t max_vars,
@@ -757,9 +862,20 @@ static std::optional<code_window> make_code_window(
 				}
 		} else if (order_types.contains(s.tid)) s.order = true;
 	}
+	// a type with neither few elements nor a code of its own gives its
+	// streams class codes
+	auto class_codes = [&](size_t tid) {
+		for (size_t s = 0; s < w.streams.size(); ++s)
+			if (w.streams[s].tid == tid && !w.streams[s].two
+				&& !class_code<node>(w, s, atoms, rep)) return false;
+		return true;
+	};
 	for (size_t tid : value_types) {
 		auto els = finite_elements<node>(tid, 16, rep);
-		if (!els) return fail();
+		if (!els) {
+			if (!class_codes(tid)) return fail();
+			continue;
+		}
 		for (auto& s : w.streams)
 			if (s.tid == tid && !s.two)
 				for (tref e : *els) s.values.push_back(tau::geth(e));
@@ -801,6 +917,8 @@ static std::optional<code_window> make_code_window(
 			w.fixed[{ p, q }] = *c;
 		}
 	// Each other type needs as many values as a window holds, plus 0 and 1.
+	// A type with too few takes the codes of a modular type, or value
+	// codes, as when a comparison other than an equality reads it.
 	std::map<size_t, size_t> slots;
 	for (auto& s : w.streams)
 		if (!s.finite() && !s.order) slots[s.tid] += w.depth + 1;
@@ -811,12 +929,38 @@ static std::optional<code_window> make_code_window(
 		size_t bits = 1;
 		while ((size_t{1} << bits) < n + (orbits ? 1 : 2)) ++bits;
 		width[tid] = bits + (orbits ? 1 : 0);
-		if (!codes_realized<node>(tid, n, orbits, rep)) return fail();
+		if (codes_realized<node>(tid, n, orbits, rep)) continue;
+		if (const size_t m = pack_modular_width<node>(tid);
+			m && m <= max_blasted_width && !widening)
+		{
+			for (auto& s : w.streams) {
+				if (s.tid != tid || s.two) continue;
+				s.modular = m;
+				if (m <= 4)
+					for (size_t v = 0; v < (size_t{1} << m); ++v) {
+						tref e = pack_value_constant<node>(tid, v);
+						if (!e) return fail();
+						s.values.push_back(tau::geth(e));
+					}
+			}
+			continue;
+		}
+		auto els = finite_elements<node>(tid, 16, rep);
+		if (!els) {
+			if (!class_codes(tid)) return fail();
+			continue;
+		}
+		for (auto& s : w.streams)
+			if (s.tid == tid && !s.two)
+				for (tref e : *els) s.values.push_back(tau::geth(e));
 	}
 	for (auto& x : w.streams) {
 		x.orbit = !x.finite() && !x.order && orbit_types.contains(x.tid);
 		if (x.order) x.width = 0;
 		else if (x.modular) x.width = x.modular;
+		else if (!x.classes.empty())
+			for (x.width = 0; (size_t{1} << x.width) < x.classes.size();)
+				++x.width;
 		else if (x.values.empty()) x.width = x.two ? 1 : width[x.tid];
 		else for (x.width = 0; (size_t{1} << x.width) < x.values.size();)
 			++x.width;
@@ -1046,6 +1190,9 @@ struct code_regions {
 	// substituting each combination of values and normalizing; nullopt
 	// beyond 4096 combinations.
 	std::optional<region> tabulate(tref cmp) {
+		if (auto vs = tau::get(cmp).select_top(is_child<node, tau::io_var>);
+			!vs.empty() && !w.streams[w.index.at(get_var_name<node>(vs[0]))]
+				.classes.empty()) return class_comparison(cmp, vs);
 		struct slot { tref var; size_t s, k; trefs values; };
 		std::vector<slot> vars;
 		size_t combinations = 1;
@@ -1089,6 +1236,32 @@ struct code_regions {
 			const auto& t = tau::get(normed);
 			if (!t.equals_T() && !t.equals_F()) return std::nullopt;
 			if (t.equals_T()) r = bdd.disj(r, cube);
+		}
+		return r;
+	}
+
+	// A comparison reading one slot of a class-coded stream: true on the
+	// codes of the classes it holds in.
+	std::optional<region> class_comparison(tref cmp, const trefs& vs) {
+		for (tref v : vs)
+			if (!tau::subtree_equals(v, vs[0])) return std::nullopt;
+		const size_t s = w.index.at(get_var_name<node>(vs[0]));
+		const size_t k = (size_t)get_io_var_shift<node>(vs[0]);
+		const auto& x = w.streams[s];
+		subtree_map<node, tref> m;
+		m.emplace(vs[0], tau::trim(x.class_var->get()));
+		tref shape = rewriter::replace<node>(cmp, m);
+		size_t i = 0;
+		while (i < x.shapes.size()
+			&& !tau::subtree_equals(x.shapes[i]->get(), shape)) ++i;
+		if (i == x.shapes.size()) return std::nullopt;
+		region r = data_bdd::F;
+		for (size_t c = 0; c < x.classes.size(); ++c) {
+			if (!x.holds[c][i]) continue;
+			region cube = data_bdd::T;
+			for (size_t b = 0; b < x.width; ++b)
+				cube = bdd.conj(cube, bdd.var(w.var(s, k, b), c >> b & 1));
+			r = bdd.disj(r, cube);
 		}
 		return r;
 	}
@@ -1279,10 +1452,25 @@ struct code_regions {
 			if (!x) return std::nullopt;
 			return bdd.neg(*x);
 		}
+		// A label disjoins its cubes one nesting level each, so a chain of
+		// one operator is walked with a stack: recursion on it overflows
+		// the call stack for a game of many props.
 		if (nt == tau::wff_and || nt == tau::wff_or) {
 			region acc = nt == tau::wff_and ? data_bdd::T : data_bdd::F;
-			for (size_t i = 0; i < op.children_size(); ++i) {
-				auto x = sub(i);
+			std::vector<tref> todo;
+			for (size_t i = op.children_size(); i-- > 0; )
+				todo.push_back(op.child(i));
+			while (!todo.empty()) {
+				tref c = todo.back();
+				todo.pop_back();
+				const auto& ct = tau::get(c);
+				if (ct.has_child() && ct[0].value.nt == nt) {
+					const auto& cop = ct[0];
+					for (size_t i = cop.children_size(); i-- > 0; )
+						todo.push_back(cop.child(i));
+					continue;
+				}
+				auto x = eval(c);
 				if (!x) return std::nullopt;
 				acc = nt == tau::wff_and ? bdd.conj(acc, *x)
 					: bdd.disj(acc, *x);
@@ -1419,13 +1607,16 @@ struct data_game_solver {
 	std::vector<std::vector<size_t>> preds;
 	std::vector<int> priority, owner;
 	std::vector<size_t> edges;
+	// past it the regions fail, which leaves the game undecided
+	std::optional<std::chrono::steady_clock::time_point> deadline;
 
 	// `rounds` caps the rounds of each attractor (0: no cap) and
 	// `keep_strategy` records the system's strategy.
 	data_game_solver(R& regions, const auto& arena, size_t rounds,
-		bool keep_strategy = false)
+		bool keep_strategy = false,
+		std::optional<std::chrono::steady_clock::time_point> until = {})
 		: r(regions), n(arena.v.size()), max_rounds(rounds),
-		record(keep_strategy), preds(n)
+		record(keep_strategy), preds(n), deadline(until)
 	{
 		for (size_t i = 0; i < n; ++i) {
 			priority.push_back(arena.v[i].priority);
@@ -1521,6 +1712,12 @@ struct data_game_solver {
 				if (!dirty[i]) continue;
 				dirty[i] = false;
 				if (r.empty(G[i])) continue;
+				if (deadline && std::chrono::steady_clock::now() >= *deadline) {
+					if constexpr (collects) r.declined = true;
+					r.failed = true;
+					ltl_data_game_timed_out = true;
+					break;
+				}
 				const bool recorded = moves && owner[i] == 1;
 				std::vector<region> before;
 				if constexpr (collects) {
@@ -1610,6 +1807,7 @@ struct data_game_solver {
 		held_moves.push_back(&kept);
 		auto B = attractor(1 - p, lost, G,
 			record && !p ? &kept : nullptr);
+		held.push_back(&B);
 		auto rest = solve(minus(G, B));
 		if (r.failed) return { none, none, no_moves() };
 		auto& theirs = p ? rest.env : rest.sys;
@@ -1629,6 +1827,15 @@ struct data_game_solver {
 		return w;
 	}
 };
+
+// The value an input stream of type `tid` takes before step 0: 0, which
+// for a stream read through an order (`order`) is its zero constant, since
+// an order has no 0 below its points.
+template <NodeType node>
+static tref input_before_start(size_t tid, bool order) {
+	tref zero = order ? pack_zero_constant<node>(tid) : nullptr;
+	return zero ? zero : build_bf_f_type<node>(tid);
+}
 
 // ── A strategy of the data game ──────────────────────────────────────────────
 //
@@ -2100,6 +2307,29 @@ protected:
 						bits[w.var(s, k, b)] = (int)(v >> b & 1);
 					continue;
 				}
+				if (!ws.classes.empty()) {
+					// the class: which of its comparisons the value holds
+					std::vector<bool> h;
+					for (const auto& sh : ws.shapes) {
+						auto n = normalize_non_temp<node>(
+							ws.template at<node>(sh->get(), x));
+						if (!n.has_value() || !n.value()) {
+							r.append(std::move(n).report());
+							return r.with_value(std::nullopt);
+						}
+						const auto& t = tau::get(n.value());
+						const bool known = t.equals_T() || t.equals_F();
+						h.push_back(t.equals_T());
+						r.append(std::move(n).report());
+						if (!known) return r.with_value(std::nullopt);
+					}
+					c = 0;
+					while (c < ws.holds.size() && ws.holds[c] != h) ++c;
+					if (c == ws.holds.size()) return r.with_value(std::nullopt);
+					for (size_t b = 0; b < ws.width; ++b)
+						bits[w.var(s, k, b)] = (int)(c >> b & 1);
+					continue;
+				}
 				if (!ws.values.empty()) {
 					c = ws.values.size();
 					for (size_t j = 0; j < ws.values.size(); ++j) {
@@ -2300,6 +2530,11 @@ protected:
 					: tau::_F());
 				continue;
 			}
+			if (!ws.classes.empty()) {
+				f = tau::build_wff_and(f,
+					ws.template at<node>(ws.classes[c]->get(), x));
+				continue;
+			}
 			if (!ws.values.empty()) {
 				f = tau::build_wff_and(f, tau::build_bf_eq(x,
 					ws.values[c]->get()));
@@ -2407,14 +2642,9 @@ protected:
 		window win(n, std::vector<tref>(d + 1, nullptr));
 		for (size_t s = 0; s < n; ++s)
 			for (size_t k = 1; k <= d; ++k)
-				if (streams[s].input) {
-					// an order has no 0 below its points, but a zero
-					// constant among them
-					tref zero = w.streams[s].order
-						? pack_zero_constant<node>(streams[s].tid) : nullptr;
-					win[s][k] = zero ? zero
-						: build_bf_f_type<node>(streams[s].tid);
-				}
+				if (streams[s].input)
+					win[s][k] = input_before_start<node>(streams[s].tid,
+						w.streams[s].order);
 		std::vector<std::tuple<size_t, size_t, tref>> slots;
 		for (size_t s = 0; s < n; ++s)
 			for (size_t k = 1; k <= d; ++k)
@@ -2558,7 +2788,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	auto constant = [&](size_t s, size_t c) -> int {
 		const auto& x = w.streams[s];
 		if (x.two) return (int)c;
-		if (!x.values.empty()) return -1;
+		if (!x.values.empty() || !x.classes.empty()) return -1;
 		if (x.orbit) return (c & pair_mask(s)) ? -1
 			: (int)(c >> (x.width - 1));
 		return c < 2 ? (int)c : -1;
@@ -2684,7 +2914,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			return it->second;
 		const size_t tid = streams[s].tid;
 		tref x = term(s, 0), a;
-		if (kind <= 3) {
+		const auto& ws = w.streams[s];
+		if (kind == 1 && !ws.classes.empty())
+			a = ws.template at<node>(ws.classes[val]->get(), x);
+		else if (kind <= 3) {
 			tref other = kind == 0 ? (val ? one(s) : zero(s))
 				: kind == 1 ? w.streams[s].values[val]->get()
 				: kind == 2 ? term(s2, k2)
@@ -2794,10 +3027,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			for (size_t k = 1; k <= d; ++k)
 				if (!streams[s].input) slots.emplace_back(s, k,
 					this->before_var(s, k, streams[s].tid));
-				else if (tref z = ordered(s)
-					? pack_zero_constant<node>(streams[s].tid) : nullptr)
-						win[s][k] = z;
-				else win[s][k] = build_bf_f_type<node>(streams[s].tid);
+				else win[s][k] = input_before_start<node>(
+					streams[s].tid, ordered(s));
 		auto known = encode(win);
 		const bool have = known.has_value() && known.value();
 		if (have) start = *known.value();
@@ -2958,6 +3189,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					for (size_t a : placed[s]) e.guard[a] = 1;
 				else if (x.two) e.guard[atom(true, 0, s, 0, 0, 1)]
 					= c ? 1 : -1;
+				else if (!x.classes.empty())
+					for (size_t val = 0; val < x.class_count(); ++val)
+						e.guard[atom(true, 1, s, 0, 0, val)]
+							= x.class_of[c] == val ? 1 : -1;
 				else if (!x.values.empty())
 					for (size_t val = 0; val < x.values.size(); ++val)
 						e.guard[atom(true, 1, s, 0, 0, val)]
@@ -3022,6 +3257,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				const size_t c = code_of(full, s, 0);
 				if (blasted(s)) e.out.push_back(atom(true, 5, s, 0, 0, c));
 				else if (x.two) e.out.push_back(atom(true, 0, s, 0, 0, c));
+				else if (!x.classes.empty())
+					e.out.push_back(atom(true, 1, s, 0, 0, x.class_of[c]));
 				else if (!x.values.empty())
 					e.out.push_back(atom(true, 1, s, 0, 0, c));
 				else if (constant(s, c) >= 0)
@@ -3109,6 +3346,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			}
 			std::vector<size_t> codes;
 			if (x.two) codes = { 0, 1 };
+			else if (!x.classes.empty())
+				for (size_t c = 0; c < x.class_count(); ++c)
+					codes.push_back(c);
 			else if (!x.values.empty())
 				for (size_t c = 0; c < x.values.size(); ++c)
 					codes.push_back(c);
@@ -3214,12 +3454,27 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			|| kind == 8;
 		return s1 == s || (slot && k2 == 0 && s2 == s);
 	};
+	// Whether some atom of the machine reads an earlier value of input `s`,
+	// which only a read of that value at its own step can supply.
+	auto read_later = [&](size_t s) {
+		auto back = [&](size_t a) {
+			const auto& [eq, kind, s1, s2, k2, val] = atom_key[a];
+			return k2 > 0 && s2 == s && (kind == 2 || kind == 3
+				|| kind == 6 || kind == 7 || kind == 8);
+		};
+		for (const auto& es : machine)
+			for (const auto& e : es) {
+				for (auto g : e.guard) if (back(g.first)) return true;
+				for (size_t a : e.out) if (back(a)) return true;
+			}
+		return false;
+	};
 	// An input a state's move does not depend on is not read there: its
 	// atoms leave the guards when the edges that differ only in them agree
 	// on the outputs and the next state, and no output is compared with it.
 	for (auto& es : machine)
 		for (size_t s = S; s-- > 0;) {
-			if (!streams[s].input) continue;
+			if (!streams[s].input || read_later(s)) continue;
 			bool read_here = false;
 			for (const auto& e : es)
 				for (size_t a : e.out)
@@ -3312,7 +3567,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				tref e = pack_value_constant<node>(streams[s].tid, c);
 				if (!e) return false;
 				sol.history.push_back(tau::build_bf_eq(v, e));
-			} else if (!x.values.empty())
+			} else if (!x.classes.empty())
+				sol.history.push_back(x.template at<node>(
+					x.classes[c]->get(), v));
+			else if (!x.values.empty())
 				sol.history.push_back(tau::build_bf_eq(v,
 					x.values[c]->get()));
 			else if (constant(s, c) >= 0)
@@ -3488,7 +3746,8 @@ protected:
 			const size_t k = (size_t)get_io_var_shift<node>(x);
 			const size_t tid = streams[s].tid;
 			m.emplace(x, tau::trim(streams[s].input
-				? build_bf_f_type<node>(tid)
+				? input_before_start<node>(tid,
+					pack_type_is_dense_order<node>(tid))
 				: this->before_var(s, k, tid)));
 		}
 		TAU_TRY(auto sol, solve(rewriter::replace<node>(won_init->get(), m), 0));
@@ -3498,7 +3757,8 @@ protected:
 			for (size_t k = 1; k <= this->depth; ++k) {
 				const size_t tid = streams[s].tid;
 				before[s].push_back(tau::geth(streams[s].input
-					? build_bf_f_type<node>(tid)
+					? input_before_start<node>(tid,
+						pack_type_is_dense_order<node>(tid))
 					: this->value_of(*sol, this->before_var(s, k, tid),
 						tid)));
 			}
@@ -3557,7 +3817,8 @@ static std::optional<size_t> closed_decision_type(
 // formula regions only when `formulas` is set. With `strategy`, a won game
 // also gives the system's strategy there.
 template <NodeType node>
-static result<data_game_verdict> solve_data_game(const std::string& skeleton,
+static result<data_game_verdict> solve_data_game_once(
+	const std::string& skeleton,
 	const std::vector<std::pair<tref, std::string>>& atoms,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
@@ -3576,26 +3837,38 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	report drops;
 	const auto window = make_code_window<node>(atoms, 1024, drops);
 	if (!window && !formulas) {
+		LOG_DEBUG << "Data game undecided: the atoms have no code window "
+			"and the formula regions are not asked for";
 		r.append(std::move(drops));
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
-	// ACD usually gives the smallest game and a parity condition, but may
-	// name it Rabin or Streett, which the solver does not read; the
-	// determinized game then comes with a parity condition.
+	// A construction may name the condition Rabin or Streett, which the
+	// solver does not read; the next one is then tried.
 	data_arena<node> arena;
 	bool built = false;
-	for (const char* algo : { "acd", "sd" }) {
+	for (const auto& algo : ltlsynt_game_algorithms()) {
 		TAU_TRY(auto game, alg_d::call_ltlsynt_game(skeleton, input_props,
 			output_props, algo));
 		if ((built = build_data_arena<node>(arena, game, atoms))) break;
 		arena = {};
 	}
 	if (!built) {
+		LOG_DEBUG << "Data game undecided: no ltlsynt game construction "
+			"gives an arena the solver reads";
 		r.append(std::move(drops));
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
+	// ltl-timeout bounds the solving in tau as it bounds the ltlsynt child
+	std::optional<std::chrono::steady_clock::time_point> deadline;
+	if (const int seconds = ltl_timeout_sec(); seconds > 0)
+		deadline = std::chrono::steady_clock::now()
+			+ std::chrono::seconds(seconds);
+	LOG_DEBUG << "Data game arena built from the ltlsynt game: "
+		<< arena.v.size() << " vertices, solved over "
+		<< (window ? "BDD codes" : "formula regions")
+		<< (formulas && window ? ", then formula regions" : "");
 	const bool keep = strategy != nullptr;
 	std::optional<bool> wins;
 	if (window) {
@@ -3603,7 +3876,7 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 			ltl_data_game_max_nodes(), ltl_data_game_max_memo());
 		if (codes.init()) {
 			// a finite lattice: every fixpoint ends without a cap
-			data_game_solver solver(codes, arena, 0, keep);
+			data_game_solver solver(codes, arena, 0, keep, deadline);
 			auto w = solver.solve_all();
 			if (w) wins = codes.reached(w->sys[arena.init]);
 			if (keep && wins && *wins && !codes.failed) {
@@ -3648,7 +3921,7 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 			std::chrono::milliseconds(closed_seconds * 250));
 		formula_regions<node> regions(arena, mode);
 		data_game_solver solver(regions, arena,
-			ltl_max_refinement_rounds(), keep);
+			ltl_data_fixpoint_rounds(), keep, deadline);
 		auto w = solver.solve_all();
 		if (w) wins = regions.reached(w->sys[arena.init]);
 		if (budget && budget->ran_out()) wins.reset();
@@ -3669,7 +3942,7 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 		}
 		drops.append(std::move(regions.rep));
 	}
-	LOG_DEBUG << "[ltl_aba] data game: " << arena.v.size() << " vertices, "
+	LOG_DEBUG << "Data game solved on " << arena.v.size() << " vertices: "
 		<< (wins ? (*wins ? "system wins" : "environment wins")
 			: "undecided");
 	if (!wins) {
@@ -3682,6 +3955,84 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	r.append(std::move(drops));
 	return r.with_value(*wins ? data_game_verdict::realizable
 		: data_game_verdict::unrealizable);
+}
+
+// A won data game and its strategy, kept by a data_game_reuse_scope.
+template <NodeType node>
+struct won_data_game {
+	std::string skeleton;
+	std::vector<std::pair<htref, std::string>> atoms;
+	std::vector<std::string> input_props, output_props;
+	bool formulas = false;
+	std::shared_ptr<data_game_strategy<node>> strategy;
+};
+
+template <NodeType node>
+std::vector<won_data_game<node>>*& won_data_games() {
+	static thread_local std::vector<won_data_game<node>>* games = nullptr;
+	return games;
+}
+
+// While a scope is open, a won data game keeps its strategy, and a later
+// call that asks the same game for its strategy takes it instead of solving
+// the game again. api::realizable opens one, so that its self-check plays
+// the strategy of the verdict. A strategy is handed out once: a run plays
+// it, and a played strategy holds the state of its play.
+template <NodeType node>
+struct data_game_reuse_scope {
+	std::vector<won_data_game<node>> games;
+	std::vector<won_data_game<node>>* outer = won_data_games<node>();
+	data_game_reuse_scope() { won_data_games<node>() = &games; }
+	~data_game_reuse_scope() { won_data_games<node>() = outer; }
+	data_game_reuse_scope(const data_game_reuse_scope&) = delete;
+	data_game_reuse_scope& operator=(const data_game_reuse_scope&) = delete;
+};
+
+// solve_data_game_once, except that inside a data_game_reuse_scope a game
+// won before is not solved again.
+template <NodeType node>
+static result<data_game_verdict> solve_data_game(const std::string& skeleton,
+	const std::vector<std::pair<tref, std::string>>& atoms,
+	const std::vector<std::string>& input_props,
+	const std::vector<std::string>& output_props, bool formulas,
+	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr)
+{
+	auto* games = won_data_games<node>();
+	if (!games) return solve_data_game_once<node>(skeleton, atoms,
+		input_props, output_props, formulas, strategy);
+	auto same = [&](const won_data_game<node>& g) {
+		return g.formulas == formulas && g.skeleton == skeleton
+			&& g.input_props == input_props
+			&& g.output_props == output_props
+			&& std::ranges::equal(g.atoms, atoms,
+				[](const auto& kept, const auto& asked) {
+					return kept.first->get() == asked.first
+						&& kept.second == asked.second;
+				});
+	};
+	if (auto it = std::ranges::find_if(*games, same); it != games->end()) {
+		result<data_game_verdict> r;
+		r.report().count("data_games_reused", (size_t) 1);
+		LOG_DEBUG << "Data game won before in this scope: its strategy "
+			"is reused";
+		if (strategy) {
+			*strategy = std::move(it->strategy);
+			games->erase(it);
+		}
+		return r.with_value(data_game_verdict::realizable);
+	}
+	std::shared_ptr<data_game_strategy<node>> won;
+	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
+		output_props, formulas, &won);
+	if (strategy) *strategy = std::move(won);
+	else if (won) {
+		won_data_game<node> g{ skeleton, {}, input_props, output_props,
+			formulas, std::move(won) };
+		for (const auto& [atom, prop] : atoms)
+			g.atoms.emplace_back(tree<node>::geth(atom), prop);
+		games->push_back(std::move(g));
+	}
+	return verdict;
 }
 
 } // namespace idni::tau_lang

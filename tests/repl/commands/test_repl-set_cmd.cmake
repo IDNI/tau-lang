@@ -52,7 +52,7 @@ add_repl_test(set_cmd-max_rewrite_rounds
 	"set max-rewrite-rounds 21. get max-rewrite-rounds" "max-rewrite-rounds: *21")
 add_repl_test(set_cmd-gc_min_size
 	"set gc-min-size 512. get gc-min-size" "gc-min-size: *512")
-# gcgrowth is the one decimal-valued option; its value exercises the
+# gc-growth-factor is the one decimal-valued option; its value exercises the
 # option_value => (alnum | '.')+ grammar extension.
 add_repl_test(set_cmd-gc_growth_factor_decimal
 	"set gc-growth-factor 2.5. get gc-growth-factor" "gc-growth-factor: *2.5")
@@ -90,6 +90,12 @@ add_repl_test(set_cmd-bv_case_split_max_tests_roundtrip
 add_repl_test(set_cmd-bv_case_split_max_tests_zero_unlimited
 	"set bv-case-split-max-tests 7. set bv-case-split-max-tests 0. get bv-case-split-max-tests"
 	"bv-case-split-max-tests: *0" REQUIRES bv)
+add_repl_test(set_cmd-bv_case_split_max_growth_roundtrip
+	"set bv-case-split-max-growth 7. get bv-case-split-max-growth"
+	"bv-case-split-max-growth: *7" REQUIRES bv)
+add_repl_test(set_cmd-bv_case_split_max_growth_zero_unlimited
+	"set bv-case-split-max-growth 7. set bv-case-split-max-growth 0. get bv-case-split-max-growth"
+	"bv-case-split-max-growth: *0" REQUIRES bv)
 # Numeric options reject flag values and non-numbers.
 add_repl_test(set_cmd-max_fixpoint_steps_flag_value_rejected
 	"set max-fixpoint-steps on" "does not take the value.*name=max-fixpoint-steps" NO_FAIL_REGEX)
@@ -142,10 +148,10 @@ add_repl_test(set_cmd-tref_budget "set tref-budget 5000000"
 add_repl_test(set_cmd-tref_budget_soft "set tref-budget-soft 50" "tref-budget-soft: *50")
 # a flag value that is no on/off spelling leaves the option as it was
 add_repl_test(set_cmd-bool_invalid_value "set status maybe"
-	"does not take the value.*name=status")
+	"does not take the value.*name=status" NO_FAIL_REGEX)
 # std::stod throws on "..", which the grammar admits as a decimal
 add_repl_test(set_cmd-gc_growth_factor_not_a_number "set gc-growth-factor .."
-	"does not take the value.*name=gc-growth-factor")
+	"does not take the value.*name=gc-growth-factor" NO_FAIL_REGEX)
 # a BA flag option refuses a value that is no on/off spelling
 add_repl_test(set_cmd-ba_flag_invalid_value "set bv-blasting maybe"
-	"does not take the value.*name=bv-blasting" REQUIRES bv)
+	"does not take the value.*name=bv-blasting" REQUIRES bv NO_FAIL_REGEX)

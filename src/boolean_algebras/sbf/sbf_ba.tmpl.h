@@ -3,6 +3,7 @@
 #include "boolean_algebras/sbf/sbf_ba.h"
 #include "boolean_algebras/sbf/parser/sbf_parser.generated.h"
 #include "tau_diagnostics.h"
+#include "boolean_algebras/ba_literal_parse.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "sbf_ba"
@@ -39,7 +40,6 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	case type::one:  bdd_init<Bool>(); return r.with_value(bdd_handle<Bool>::htrue);
 	case type::negation: {
 		TAU_TRY(auto e, sbf_eval_node(n | tt::only_child));
-		LOG_TRACE << e << "' = " << ~e;
 		return r.with_value(~e);
 	}
 	case type::variable: {
@@ -62,14 +62,11 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 		TAU_TRY(auto right, sbf_eval_node(o[1]));
 		switch (nt) {
 		case type::disjunction:
-			// LOG_TRACE << l << " | " << right << " -> " << (l | right);
 			return r.with_value(l | right);
 		case type::exclusive_disjunction:
-			// LOG_TRACE << l << " ^ " << right << " -> " << (l ^ right);
 			return r.with_value(l ^ right);
 		case type::conjunction:
 		case type::conjunction_nosep:
-			// LOG_TRACE << l << " & " << right << " -> " << (l & right);
 			return r.with_value(l & right);
 		default:
 			return r.with_error(code::internal_error,
@@ -87,33 +84,23 @@ result<typename node<BAs...>::constant_with_type> parse_sbf(
 	const std::string& src)
 {
 	bdd_init<Bool>(); // ensure BDD is initialized (inline-static initializer may be elided by LTO)
-	static std::map<size_t, std::variant<BAs...>> cache;
+	// A source reads differently in charvar and var mode.
+	static std::map<std::pair<size_t, bool>, std::variant<BAs...>> cache;
 
 	result<typename node<BAs...>::constant_with_type> r;
 
 	// check source cache
-	auto sid = dict(src);
+	auto sid = std::make_pair(dict(src), sbf_charvar);
 	if (auto cn = cache.find(sid); cn != cache.end())
 		return r.with_value(typename node<BAs...>::constant_with_type{
 			cn->second, sbf_type<node<BAs...>>() });
-	//parse the source
-	auto parsed = sbf_parser::instance().parse(src.c_str(), src.size());
-	if (!parsed.found) {
-		r.error(code::parse_error, parsed.parse_error
-			.to_str(sbf_parser::error::info_lvl::INFO_BASIC));
-		return r;
-	}
-	// get the sbf_constant node
-	auto t = sbf_parser::tree::traverser(parsed.get_shaped_tree2())
-							| sbf_parser::sbf;
-	result<sbf_ba> value;
-	if (t.has_value()) value = sbf_eval_node(t);
-	else value = result<sbf_ba>{ bdd_handle<Bool>::hfalse };
-	TAU_TRY(auto v, std::move(value));
+	TAU_TRY(auto v, parse_with<sbf_parser>(src, sbf_parser::sbf, "sbf",
+		[](const sbf_parser::tree::traverser& t) {
+			return sbf_eval_node(t);
+		}));
 	// a constant built on a full bdd node table is not the source's value
 	if (bdd_node_table_exhausted)
-		return r.with_value(typename node<BAs...>::constant_with_type{
-			std::variant<BAs...>{ v }, sbf_type<node<BAs...>>() });
+		return r.with_value(typed_pack_constant<sbf_ba, BAs...>(v));
 	return r.with_value(typename node<BAs...>::constant_with_type{
 		cache.emplace(sid, std::variant<BAs...>{ v }).first->second,
 		sbf_type<node<BAs...>>() });

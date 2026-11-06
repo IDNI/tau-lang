@@ -53,21 +53,7 @@ TEST_SUITE("parsing basic wff nso_rr") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation y2") {
-		const char* sample =
-			"g[0](Y) := T."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation y3") {
-		const char* sample =
-			"g[N](Y) := T."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr wff_rec_relation y4") {
 		const char* sample =
 			"g[N](Y) := T."
 			"T.";
@@ -89,14 +75,6 @@ TEST_SUITE("parsing basic wff nso_rr") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation y7") {
-		const char* sample =
-			"h[0](Y) := T."
-			"g[0](Y) := h[0](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation y8") {
 		const char* sample =
 			"h[0](Y) := T."
@@ -105,23 +83,7 @@ TEST_SUITE("parsing basic wff nso_rr") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation y9") {
-		const char* sample =
-			"h[0](Y) := T."
-			"g[0](Y) := h[N](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation y10") {
-		const char* sample =
-			"h[0](Y) := T."
-			"g[0](Y) := h[N - 1](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr wff_rec_relation y11") {
 		const char* sample =
 			"h[0](Y) := T."
 			"g[0](Y) := h[N - 1](Y)."
@@ -139,21 +101,7 @@ TEST_SUITE("parsing basic bf nso_rr") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation y2") {
-		const char* sample =
-			"g[0](Y):tau := 1."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation y3") {
-		const char* sample =
-			"g[N](Y):tau := 1."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr bf_rec_relation y4") {
 		const char* sample =
 			"g[N](Y):tau := 1."
 			"T.";
@@ -175,14 +123,6 @@ TEST_SUITE("parsing basic bf nso_rr") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation y7") {
-		const char* sample =
-			"h[0](Y):tau := 1."
-			"g[0](Y):tau := h[0](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation y8") {
 		const char* sample =
 			"h[0](Y):tau := 1."
@@ -191,23 +131,7 @@ TEST_SUITE("parsing basic bf nso_rr") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation y9") {
-		const char* sample =
-			"h[0](Y):tau := 1."
-			"g[0](Y):tau := h[N](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation y10") {
-		const char* sample =
-			"h[0](Y):tau := 1."
-			"g[0](Y):tau := h[N - 1](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr bf_rec_relation y11") {
 		const char* sample =
 			"h[0](Y):tau := 1."
 			"g[0](Y):tau := h[N - 1](Y)."
@@ -225,13 +149,6 @@ TEST_SUITE("parsing basic wff nso_rr in main") {
 		CHECK( get_main(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation in main y2") {
-		const char* sample =
-			"g[0](Y) := T."
-			"g[0](Y).";
-		CHECK( get_main(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation in main y3") {
 		const char* sample =
 			"g[0](Y) := T."
@@ -239,21 +156,7 @@ TEST_SUITE("parsing basic wff nso_rr in main") {
 		CHECK( get_main(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation in main y4") {
-		const char* sample =
-			"g[0](Y) := T."
-			"g[N](Y).";
-		CHECK( get_main(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation in main y5") {
-		const char* sample =
-			"g[0](Y) := T."
-			"g[N - 1](Y).";
-		CHECK( get_main(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr wff_rec_relation in main y6") {
 		const char* sample =
 			"g[0](Y) := T."
 			"g[N - 1](Y).";
@@ -269,31 +172,13 @@ TEST_SUITE("parsing basic bf nso_rr in main") {
 		CHECK( get_main(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation in main y2") {
-		const char* sample =
-			"(g[0, 0](Y) = 0:tau).";
-		CHECK( get_main(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation in main y3") {
 		const char* sample =
 			"(g[N, 0](Y) = 0:tau).";
 		CHECK( get_main(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation in main y4") {
-		const char* sample =
-			"(g[N, 0](Y) = 0:tau).";
-		CHECK( get_main(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation in main y5") {
-		const char* sample =
-			"(g[N - 1](Y) = 0:tau).";
-		CHECK( get_main(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr bf_rec_relation in main y6") {
 		const char* sample =
 			"(g[N - 1](Y) = 0:tau).";
 		CHECK( get_main(sample).has_value() );
@@ -310,21 +195,7 @@ TEST_SUITE("parsing basic wff nso_rr (2d): 1th var check") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation y2") {
-		const char* sample =
-			"g[0, 0](Y) := T."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation y3") {
-		const char* sample =
-			"g[N, 0](Y) := T."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr wff_rec_relation y4") {
 		const char* sample =
 			"g[N, 0](Y) := T."
 			"T.";
@@ -346,14 +217,6 @@ TEST_SUITE("parsing basic wff nso_rr (2d): 1th var check") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation y7") {
-		const char* sample =
-			"h[0](Y)    := T."
-			"g[0, 0](Y) := h[0](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation y8") {
 		const char* sample =
 			"h[0](Y)    := T."
@@ -362,23 +225,7 @@ TEST_SUITE("parsing basic wff nso_rr (2d): 1th var check") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr wff_rec_relation y9") {
-		const char* sample =
-			"h[0](Y)    := T."
-			"g[0, 0](Y) := h[N](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr wff_rec_relation y10") {
-		const char* sample =
-			"h[0](Y)    := T."
-			"g[0, 0](Y) := h[N - 1](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr wff_rec_relation y11") {
 		const char* sample =
 			"h[0](Y)    := T."
 			"g[0, 0](Y) := h[N - 1](Y)."
@@ -396,21 +243,7 @@ TEST_SUITE("parsing basic bf nso_rr (2d): 1th var check") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation y2") {
-		const char* sample =
-			"g[0, 0](Y):tau := 1."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation y3") {
-		const char* sample =
-			"g[N, 0](Y):tau := 1."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr bf_rec_relation y4") {
 		const char* sample =
 			"g[N, 0](Y):tau := 1."
 			"T.";
@@ -432,14 +265,6 @@ TEST_SUITE("parsing basic bf nso_rr (2d): 1th var check") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation y7") {
-		const char* sample =
-			"h[0](Y):tau    := 1."
-			"g[0, 0](Y):tau := h[0](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation y8") {
 		const char* sample =
 			"h[0](Y):tau    := 1."
@@ -448,23 +273,7 @@ TEST_SUITE("parsing basic bf nso_rr (2d): 1th var check") {
 		CHECK( get_rec_relation(sample).has_value() );
 	}
 
-	TEST_CASE("nso_rr bf_rec_relation y9") {
-		const char* sample =
-			"h[0](Y):tau    := 1."
-			"g[0, 0](Y):tau := h[N](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
 	TEST_CASE("nso_rr bf_rec_relation y10") {
-		const char* sample =
-			"h[0](Y):tau    := 1."
-			"g[0, 0](Y):tau := h[N - 1](Y)."
-			"T.";
-		CHECK( get_rec_relation(sample).has_value() );
-	}
-
-	TEST_CASE("nso_rr bf_rec_relation y11") {
 		const char* sample =
 			"h[0](Y):tau    := 1."
 			"g[0, 0](Y):tau := h[N - 1](Y)."
@@ -656,9 +465,7 @@ TEST_SUITE("regression/oversized numeric literals") {
 		const char* sample =
 			"g[99999999999999999999999999](Y) := T."
 			"T.";
-		tref n = nullptr;
-		CHECK_NOTHROW( n = tau::get(sample).value_or(nullptr) );
-		CHECK( n == nullptr );
+		CHECK( tau::get(sample).value_or(nullptr) == nullptr );
 	}
 
 	// TT1-1: node::data is a 54-bit bitfield, so a literal in
@@ -716,5 +523,43 @@ TEST_SUITE("regression/get_options reused across calls") {
 		CHECK( a != nullptr );
 		CHECK( b != nullptr );
 		CHECK( opts.parse.dynamic_ctx == nullptr );
+	}
+}
+
+TEST_SUITE("tree::get from a stream, a file and a parse result") {
+
+	static bool has_main(tref n) {
+		return (tt(n) | tau::spec | tau::main).has_value();
+	}
+
+	TEST_CASE("a spec read from a stream") {
+		std::istringstream is("x = 0.");
+		auto r = tau::get(is, tau::get_options{});
+		REQUIRE( r.has_value() );
+		CHECK( has_main(r.value()) );
+	}
+
+	TEST_CASE("a spec read from a file") {
+		auto file = tau_test_tmp("from_parser") / "spec.tau";
+		{
+			std::ofstream os(file);
+			os << "x = 0.";
+		}
+		auto r = tau::get_from_file(file.string(), tau::get_options{});
+		REQUIRE( r.has_value() );
+		CHECK( has_main(r.value()) );
+	}
+
+	TEST_CASE("a parse result and its shaped tree") {
+		const std::string src = "x = 0.";
+		auto presult = tau_parser::instance().parse(src.c_str(), src.size());
+		REQUIRE( presult.found );
+		auto r = tau::get(presult, tau::get_options{});
+		REQUIRE( r.has_value() );
+		CHECK( has_main(r.value()) );
+		const auto& pt = tau_parser::tree::get(presult.get_shaped_tree2());
+		auto r2 = tau::get(pt, tau::get_options{});
+		REQUIRE( r2.has_value() );
+		CHECK( has_main(r2.value()) );
 	}
 }

@@ -367,21 +367,6 @@ template <NodeType node>
 bool is_bv_solvable_formula(tref form);
 
 /**
- * @brief Does @p form carry a constant (or typed `T`/`F`) of a Boolean algebra
- * other than the bitvector family?
- *
- * Such content is invisible to `bv_eval_node`, so no bv scope sharing a
- * formula with it can be decided by cvc5 -- callers use this to tell "the
- * solver owns this bv content" apart from "nothing here will ever decide it".
- * Untyped `T`/`F` carries no algebra of its own and does not count.
- *
- * @param form The formula to scan
- * @return true if a foreign-algebra constant occurs in @p form
- */
-template <NodeType node>
-bool has_foreign_ba_constant(tref form);
-
-/**
  * @brief Does @p form contain the residue of a blasted bitvector predicate?
  *
  * `bit` (bv_predicate_blasting_logic.tmpl.h) extracts bit @e i of an operand as
@@ -464,6 +449,22 @@ bool is_bv_formula_unsat(tref form);
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_bv(tref form);
+
+/**
+ * @brief Finds the greatest or the least model of a bit-vector formula.
+ *
+ * Reads the free variables as one number, in their map order and from the
+ * top bit down, and fixes each bit to the wanted value when a model keeps it.
+ * For one variable that is the numeric extreme. For several it is the
+ * lexicographic one, which no other model lies above (or below) bit by bit.
+ *
+ * @param form The term reference representing the formula to solve.
+ * @param maximum `true` for the greatest model, `false` for the least one.
+ * @return As solve_bv(tref), with an error when a step stays undecided, since
+ * the model found is then not known to be extreme.
+ */
+template <NodeType node>
+result<std::optional<solution<node>>> solve_bv_extreme(tref form, bool maximum);
 
 /**
  * @brief Solves a Boolean algebra problem over bit-vectors.
@@ -589,7 +590,7 @@ template <NodeType node> tref bv_type(size_t bitwidth);
 template <NodeType node> size_t bv_type_id(size_t bitwidth);
 /** @brief Return `true` if type tree @p t is a bitvector type. */
 template <NodeType node> bool is_bv_type_family(tref t);
-/** @brief Return `true` if type id @p ba_type_id is a bitvector type. */
+/** @brief Return `true` if type id @p ba_type_id is a bitvector type; `false` for an invalid id. */
 template <NodeType node> bool is_bv_type_family(size_t ba_type_id);
 /** @brief Return `true` if node @p t carries a bitvector type. */
 template <NodeType node> bool is_tref_bv_type_family(tref t);

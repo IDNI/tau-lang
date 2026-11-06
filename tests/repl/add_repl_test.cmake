@@ -1,24 +1,50 @@
 include(tau_repl_pack)
 
+# What fails a case by default: an error of the log, or a report, which prints
+# red and need not hold the word.
+string(ASCII 27 _tau_repl_esc)
+set(TAU_REPL_DEFAULT_FAIL_REGEX "Error|${_tau_repl_esc}\\[31m")
+
 # The options of every helper here that checks the output of tau.
 set(TAU_REPL_CHECK_OPTIONS NO_FAIL_REGEX)
 set(TAU_REPL_CHECK_ONE_VALUE TIMEOUT)
 set(TAU_REPL_CHECK_MULTI_VALUE ENV FAIL_REGEX REQUIRES)
 
+# An unescaped `||`, or a `|` at an end of a regex or of a group, is an empty
+# branch, which matches any output.
+function(tau_repl_refuse_empty_branch test regex)
+	string(REPLACE "\\\\" "" _branches "${regex}")
+	foreach(_escaped "\\|" "\\(" "\\)" "\\[" "\\]")
+		string(REPLACE "${_escaped}" "" _branches "${_branches}")
+	endforeach()
+	string(REGEX REPLACE "\\[[^]]*\\]" "" _branches "${_branches}")
+	if(_branches MATCHES "^\\||\\|$|\\|\\||\\(\\||\\|\\)")
+		message(FATAL_ERROR "${test}: empty regex branch in \"${regex}\"")
+	endif()
+endfunction()
+
 # The epilogue of a helper that checks the output of tau, over the _tau_<OPTION>
-# values its cmake_parse_arguments sets. The fail pattern is "Error" unless
-# FAIL_REGEX replaces it or NO_FAIL_REGEX drops it.
+# values its cmake_parse_arguments sets. The fail pattern is
+# TAU_REPL_DEFAULT_FAIL_REGEX unless FAIL_REGEX replaces it or NO_FAIL_REGEX
+# drops it.
 function(tau_repl_check_case test regex)
 	if(_tau_FAIL_REGEX AND _tau_NO_FAIL_REGEX)
 		message(FATAL_ERROR "${test}: FAIL_REGEX and NO_FAIL_REGEX exclude each other")
 	endif()
 	if(NOT "${regex}" STREQUAL "")
+		tau_repl_refuse_empty_branch("${test}" "${regex}")
+		# A bare verdict ends its line, or `: F` would pass on a normal form
+		# that starts with the operator F.
+		if("${regex}" MATCHES "^: [TF]$")
+			string(APPEND regex "[\r\n]")
+		endif()
 		set_tests_properties("${test}" PROPERTIES PASS_REGULAR_EXPRESSION "${regex}")
 	endif()
 	if(_tau_FAIL_REGEX)
 		set_tests_properties("${test}" PROPERTIES FAIL_REGULAR_EXPRESSION "${_tau_FAIL_REGEX}")
 	elseif(NOT _tau_NO_FAIL_REGEX)
-		set_tests_properties("${test}" PROPERTIES FAIL_REGULAR_EXPRESSION "Error")
+		set_tests_properties("${test}" PROPERTIES
+			FAIL_REGULAR_EXPRESSION "${TAU_REPL_DEFAULT_FAIL_REGEX}")
 	endif()
 	if(_tau_TIMEOUT)
 		set_tests_properties("${test}" PROPERTIES TIMEOUT "${_tau_TIMEOUT}")

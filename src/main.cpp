@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <iostream>
 #include <fstream>
@@ -22,8 +24,12 @@
 #	include "tau.h"
 #endif // DEBUG
 #include "cli_options.h"
+#include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
+
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "main"
 
 using namespace std;
 using namespace idni;
@@ -43,7 +49,7 @@ int error(const string& s) { TAU_LOG_ERROR << "" << s; return 1; }
 /// @param spec_file Path of the file, or "-" for stdin.
 /// @param src Receives the whole content; untouched when the file cannot be
 /// opened.
-/// @return False when the file cannot be opened.
+/// @return False when @p spec_file names a directory or cannot be opened.
 bool read_spec_file(const std::string& spec_file, std::string& src) {
 	if (spec_file == "-") {
 		std::ostringstream oss;
@@ -51,7 +57,10 @@ bool read_spec_file(const std::string& spec_file, std::string& src) {
 		term::drop_utf8_bom(src);
 		return true;
 	}
-	DBG(TAU_LOG_TRACE << "open file: " << spec_file;)
+	TAU_LOG_TRACE << "read_spec_file/spec_file: " << spec_file;
+	// A directory opens, and on ext4 its end seeks to 2^63 - 1.
+	std::error_code ec;
+	if (std::filesystem::is_directory(spec_file, ec)) return false;
 	std::ifstream ifs(spec_file, std::ios::binary | std::ios::ate);
 	if (!ifs) return false;
 	auto l = ifs.tellg();
@@ -87,6 +96,26 @@ void expand_attached_short_values(std::vector<std::string>& args) {
 			std::move(value));
 		++i;
 	}
+}
+
+/// @brief Count the `-e` / `--evaluate` options of the command line @p args.
+///
+/// A short bundle ending in `e` (`-He`) counts too. The word after each one
+/// is its value, so a command that looks like an option is not counted.
+/// @param args The command line, argv[0] first.
+/// @return The number of evaluate options.
+size_t count_evaluate_options(const std::vector<std::string>& args) {
+	size_t n = 0;
+	for (size_t i = 1; i < args.size(); ++i) {
+		const std::string& a = args[i];
+		if (a == "--") break;
+		if (a.starts_with("--evaluate=")) { ++n; continue; }
+		const bool bundle = a.size() >= 2 && a[0] == '-' && a[1] != '-'
+			&& std::all_of(a.begin() + 1, a.end(), [](char c) {
+				return std::isalpha(static_cast<unsigned char>(c)); });
+		if (a == "--evaluate" || (bundle && a.back() == 'e')) ++n, ++i;
+	}
+	return n;
 }
 
 /// @brief Run the specification in @p spec_file with the interpreter until it
@@ -164,8 +193,7 @@ void welcome() {
 /// `compile` verb, the given spec file, the `--evaluate` REPL command, or the
 /// interactive REPL (FTXUI unless `--legacy-repl`).
 /// @return The exit status: 0 on success, 1 on an error; for `--evaluate`,
-/// the REPL's code (0 done, 1 quit or error with error-quits, 2 incomplete
-/// input).
+/// the REPL's code (0 done, 1 quit or error with error-quits).
 int main(int argc, char** argv) {
 	if (int rc = bounded_child_main(argc, argv); rc >= 0) return rc;
 	enable_bounded_children();
@@ -184,6 +212,11 @@ int main(int argc, char** argv) {
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);
 	expand_attached_short_values(args);
+	// The options repository keeps the last value of a repeated string
+	// option, so a second -e would silently replace the first.
+	if (count_evaluate_options(args) > 1)
+		return error("-e/--evaluate may be given only once; separate "
+			"several REPL commands with '.' in one -e");
 	vector<char*> arg_ptrs;
 	for (auto& a : args) arg_ptrs.push_back(a.data());
 	// a command line never comes near INT_MAX words
@@ -195,19 +228,24 @@ int main(int argc, char** argv) {
 	const string& cmd = pa.command;
 	const vector<string>& files = pa.inputs;
 
-	if (repo.get<bool>("help")) return repo.help(std::cout, cmd), 0;
+	if (repo.get<bool>("help")) {
+		// help prints current values as defaults
+		(void) repo.reset_option("help");
+		return repo.help(std::cout, cmd), 0;
+	}
 	if (repo.get<bool>("version"))
 		return std::cout << full_version << "\n"
 			<< "algebras: " << node_t::ba::types_joined() << "\n", 0;
 	if (repo.get<bool>("license")) return std::cout << license, 0;
 
+	tau_api::set_colors(repo.get<bool>("color"));
 	auto sev = severity_codec{}.from_value(repo.value("severity"));
 	sev.print_pending();
 	if (!sev.has_value()) return 1;
+	tau_api::set_severity(sev.value());
+	tau_api::set_charvar(repo.get<bool>("charvar"));
 	tau_api::set_highlighting(repo.get<bool>("highlighting"));
 	tau_api::set_indenting(repo.get<bool>("indenting"));
-	tau_api::set_json(repo.get<bool>("json"));
-	const bool charvar = repo.get<bool>("charvar");
 
 	if (cmd == "gen" || cmd == "codegen") {
 		if (files.empty())
@@ -229,16 +267,64 @@ int main(int argc, char** argv) {
 				return error("Spec file is empty: " + spec_file);
 			// A spec file names its own dir; stdin has no name, so it uses
 			// the same `a` a compiler gives an unnamed input.
+			if (repo.get<bool>("aiger")) {
+				// spec.tau gives spec.aag; stdin gives a.aag
+				std::string path = !out_dir.empty() ? out_dir
+					: spec_file == "-" ? std::string("a.aag")
+					: (spec_file.size() > 4 && spec_file.ends_with(".tau")
+						? spec_file.substr(0, spec_file.size() - 4)
+						: spec_file) + ".aag";
+				auto circuit = tau_api::aiger(src);
+				if (!circuit.has_value()) {
+					circuit.print();
+					return 1;
+				}
+				circuit.print_pending();
+				// a refused write shows only once the file is closed
+				std::ofstream aag(path);
+				aag << circuit.value();
+				aag.close();
+				if (!aag) return error("Cannot write file: " + path);
+				TAU_LOG_INFO << "generated: " << path;
+				continue;
+			}
 			std::string dir = !out_dir.empty() ? out_dir
 				: (spec_file == "-" ? "a.build" : spec_file + ".build");
 			TAU_LOG_INFO << "tau " << cmd << ": " << spec_file;
-			auto res = gen_spec<node_t>(src, dir, "program", cmd);
+			auto res = gen_spec<node_t>(src, dir, "program", cmd,
+				repo.get<bool>("machine"));
 			if (!res.has_value()) {
 				res.print();
 				return 1;
 			}
+			// a success can carry warnings (why a --machine program
+			// follows `run`, a demoted candidate)
+			res.print_pending();
 			TAU_LOG_INFO << "generated: " << res.value().exe_path;
 		}
+		return 0;
+	}
+
+	if (cmd == "import-tlsf") {
+		if (files.size() != 1)
+			return error("Usage: tau import-tlsf <spec.tlsf> [-o out.tau]");
+		std::string text;
+		if (!read_spec_file(files.front(), text))
+			return error("Cannot open file: " + files.front());
+		auto spec = tlsf_to_tau(text);
+		if (!spec.has_value()) {
+			spec.print();
+			return 1;
+		}
+		const std::string out_file = repo.get<std::string>("output");
+		if (out_file.empty()) {
+			std::cout << spec.value();
+			return 0;
+		}
+		std::ofstream out(out_file);
+		out << spec.value();
+		out.close();
+		if (!out) return error("Cannot write file: " + out_file);
 		return 0;
 	}
 
@@ -299,11 +385,13 @@ int main(int argc, char** argv) {
 		TAU_LOG_INFO << "tau compile: " << spec_file;
 		auto res = compile_spec<node_t>(src, out_exe, build_dir,
 			repo.get<std::string>("cxx"), repo.get<std::string>("preset"),
-			configure_args, repo.get<std::string>("sdk-dir"));
+			configure_args, repo.get<std::string>("sdk-dir"),
+			repo.get<bool>("machine"));
 		if (!res.has_value()) {
 			res.print();
 			return 1;
 		}
+		res.print_pending();
 		TAU_LOG_INFO << "compiled: " << res.value().exe_path;
 		return 0;
 	}
@@ -312,21 +400,22 @@ int main(int argc, char** argv) {
 	// (file spec and REPL) read it from the same "benchmarks" option.
 	rule_counting = repo.get<bool>("benchmarks");
 
+	if (files.size() > 1)
+		return error("exactly one spec file is expected");
 	if (files.size()) {
-		DBG(TAU_LOG_TRACE << "running specification file: "
-			<< files.front();)
-		tau_api::set_severity(sev.value());
-		tau_api::set_charvar(charvar);
+		TAU_LOG_DEBUG << "Running the specification file: "
+			<< files.front();
 		return run_tau_spec(files.front());
 	}
 
 	repl_evaluator<TAU_PACK_BASE_BAS> re;
 	const string e = repo.get<string>("evaluate");
 	if (e.size()) {
-		DBG(TAU_LOG_TRACE << "evaluating REPL command: " << e;)
-		return re.eval(e).value_or(0);
+		TAU_LOG_DEBUG << "Evaluating the REPL command: " << e;
+		const int quit = re.eval_whole(e).value_or(0);
+		return quit == 1 ? re.exit_code() : quit;
 	}
-	DBG(TAU_LOG_TRACE << "running REPL";)
+	TAU_LOG_DEBUG << "No file or command given, starting the REPL";
 	welcome();
 #ifdef TAU_PARSER_HAS_FTXUI
 	bool use_ftxui = !repo.get<bool>("legacy-repl");
@@ -338,11 +427,13 @@ int main(int argc, char** argv) {
 	if (use_ftxui) {
 		repl_ftxui<decltype(re)> rftx(re, "tau> ", ".tau_history");
 		re.reprompt();
-		return rftx.run();
+		const int rc = rftx.run();
+		return rc ? rc : re.exit_code();
 	}
 #endif
 	repl<decltype(re)> r(re, "tau> ", ".tau_history");
 	re.reprompt();
-	return r.run();
+	const int rc = r.run();
+	return rc ? rc : re.exit_code();
 
 }

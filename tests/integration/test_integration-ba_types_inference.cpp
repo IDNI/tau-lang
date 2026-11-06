@@ -6,12 +6,9 @@
 
 #include "ba_types_inference.h"
 
-TEST_SUITE("Configuration") {
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "testing"
 
-	TEST_CASE("bdd init") {
-		bdd_init<Bool>();
-	}
-}
 
 bool check_vars(tref inferred, std::vector<std::pair<std::string, size_t>>& expected) {
 	auto vars = tau::get(inferred).select_top(is<node_t, tau::variable>);
@@ -343,7 +340,7 @@ TEST_SUITE("infer_ba_types: variables and constants") {
 		CHECK( check_vars(inferred, expected) );
 	}
 
-	TEST_CASE("simple case 9 (y2)") {
+	TEST_CASE("simple case 9 (y4)") {
 		tref parsed = tau::get("x = y:bv[8]", parse_opts_wff_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
@@ -629,7 +626,6 @@ TEST_SUITE("infer_ba_types: variables and constants") {
 	}
 
 	TEST_CASE("simple explicit sbf constant") {
-		bdd_init<Bool>();
 		tref parsed = tau::get("x = { x }:sbf", parse_opts_wff_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
@@ -641,7 +637,6 @@ TEST_SUITE("infer_ba_types: variables and constants") {
 	}
 
 	TEST_CASE("simple explicit sbf constant (y2)") {
-		bdd_init<Bool>();
 		tref parsed = tau::get("{ x }:sbf = x", parse_opts_wff_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
@@ -812,7 +807,7 @@ TEST_SUITE("infer_ba_types: variables and constants") {
 		CHECK( check_vars(inferred, expected) );
 	}
 
-	TEST_CASE("complex case:bv[16] chaining") {
+	TEST_CASE("complex case: bv[8] chaining") {
 		tref parsed = tau::get("all x x & y = z && y = { 1 }:bv[8]", parse_opts_wff_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
@@ -832,13 +827,11 @@ TEST_SUITE("infer_ba_types: variables and constants") {
 		CHECK( inferred == nullptr );
 	}
 
-	TEST_CASE("bv specizalization") {
+	TEST_CASE("bv width conflict between a binder and a constant") {
 		tref parsed = tau::get("ex x :bv[16] x = 1 : bv[8]", parse_opts_wff_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
-		auto expected = std::vector<std::pair<std::string, size_t>> {
-			{"x", bv8_type_id<node_t>()},
-		};
+		CHECK( inferred == nullptr );
 	}
 }
 
@@ -1016,7 +1009,7 @@ TEST_SUITE("infer_ba_types: symbols") {
 		CHECK( check_symbol<tau::bf_interval>(inferred, bv16_type_id<node_t>()) );
 	}
 
-	TEST_CASE("tau bf_and symbol") {
+	TEST_CASE("bv bf_and symbol") {
 		tref parsed = tau::get("x:bv[16] & y", parse_opts_bf_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
@@ -1024,7 +1017,7 @@ TEST_SUITE("infer_ba_types: symbols") {
 		CHECK( check_symbol<tau::bf_and>(inferred, bv16_type_id<node_t>()) );
 	}
 
-	TEST_CASE("tau bf_or symbol") {
+	TEST_CASE("bv bf_or symbol") {
 		tref parsed = tau::get("x:bv[16] | y", parse_opts_bf_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
@@ -1032,15 +1025,39 @@ TEST_SUITE("infer_ba_types: symbols") {
 		CHECK( check_symbol<tau::bf_or>(inferred, bv16_type_id<node_t>()) );
 	}
 
-	TEST_CASE("tau bf_xor symbol") {
-		tref parsed = tau::get("x:bv[16] ^ y", parse_opts_bf_no_infer).value_or(nullptr);
+	TEST_CASE("tau bf_and symbol") {
+		tref parsed = tau::get("x:tau & y", parse_opts_bf_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
 		REQUIRE( inferred != nullptr );
-		CHECK( check_symbol<tau::bf_xor>(inferred, bv16_type_id<node_t>()) );
+		CHECK( check_symbol<tau::bf_and>(inferred, tau_type_id<node_t>()) );
+	}
+
+	TEST_CASE("tau bf_or symbol") {
+		tref parsed = tau::get("x:tau | y", parse_opts_bf_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		REQUIRE( inferred != nullptr );
+		CHECK( check_symbol<tau::bf_or>(inferred, tau_type_id<node_t>()) );
+	}
+
+	TEST_CASE("tau bf_xor symbol") {
+		tref parsed = tau::get("x:tau ^ y", parse_opts_bf_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		REQUIRE( inferred != nullptr );
+		CHECK( check_symbol<tau::bf_xor>(inferred, tau_type_id<node_t>()) );
 	}
 
 	TEST_CASE("tau bf_neg symbol") {
+		tref parsed = tau::get("x:tau'", parse_opts_bf_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		REQUIRE( inferred != nullptr );
+		CHECK( check_symbol<tau::bf_neg>(inferred, tau_type_id<node_t>()) );
+	}
+
+	TEST_CASE("bv bf_neg symbol") {
 		tref parsed = tau::get("x:bv[16]'", parse_opts_bf_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
@@ -1386,6 +1403,22 @@ TEST_SUITE("infer_ba_types: definitions") {
 TEST_SUITE("type_inference_options") {
 
 	static auto no_defaults_use = type_inference_options { .use_defaults = false };
+
+	// A bound variable left untyped at the close of its scope is tau with
+	// defaults off too, and so is the free variable it equals.
+	TEST_CASE("no use defaults: Ohad's example (y2) is a type mismatch") {
+		tref parsed = tau::get("(all x x = y) && x = y:sbf", parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed, nullptr, nullptr, no_defaults_use);
+		CHECK( inferred == nullptr );
+	}
+
+	TEST_CASE("no use defaults: a bound variable typed inside its scope") {
+		tref parsed = tau::get("(all x x = y:sbf) && x = y", parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed, nullptr, nullptr, no_defaults_use);
+		CHECK( inferred != nullptr );
+	}
 
 	TEST_CASE("use defaults: x >> y") {
 		tref parsed = tau::get("x >> y", parse_opts_bf_no_infer).value_or(nullptr);
@@ -1735,6 +1768,7 @@ TEST_SUITE("regression tests") {
 			tau_type_id<node_t>()
 		};
 		CHECK( check_vars(inferred, expected) );
+		CHECK( check_bf_ctes(inferred, expected_bf_ctes) );
 	}
 
 	TEST_CASE("nso_rr_fixed_point/loop fallback T") {
@@ -2481,9 +2515,84 @@ TEST_SUITE("ba_types_inference: io definitions, binders and fallbacks") {
 	}
 }
 
-TEST_SUITE("Cleanup") {
+TEST_SUITE("ba_types lookups and buildability") {
 
-	TEST_CASE("ba_constants cleanup") {
-		ba_constants<node_t>::cleanup();
+	// An id past the registered types is reported, not clamped.
+	TEST_CASE("an unregistered type id has no name and no type tree") {
+		const size_t past = ba_types<node_t>::count();
+		CHECK( !ba_types<node_t>::name(past).has_value() );
+		CHECK( !ba_types<node_t>::type_tree(past).has_value() );
+	}
+
+	// Only the binary term operators have a buildability answer.
+	TEST_CASE("a negation is not buildable from two operands") {
+		tref x = tau::get("x", parse_opts_bf_no_infer).value_or(nullptr);
+		REQUIRE( x != nullptr );
+		CHECK( !is_buildable<node_t>(tau::bf_neg, x, x) );
+		CHECK( is_buildable<node_t>(tau::bf_or, x, x) );
+	}
+}
+
+TEST_SUITE("ba_types_inference: leaf updates report what update_tref reports") {
+
+	// The scope types the canonical form of @p leaf as @p scope_type, while
+	// the leaf itself carries its own annotation.
+	std::variant<tref, inference_error, parse_error> update_leaf_in_scope(
+			const char* src, size_t nt, size_t scope_type) {
+		tref parsed = tau::get(src, parse_opts_bf_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		tref leaf = tau::get(parsed).find_top(
+			[nt](tref n) { return tau::get(n).is(nt); });
+		REQUIRE( leaf != nullptr );
+		type_scoped_resolver<node_t> resolver;
+		resolver.open({ { canonize<node_t>(leaf), scope_type } });
+		auto types = resolver.current_types();
+		return nt == tau::ba_constant
+			? update_ba_constant<node_t>(resolver, leaf, types, {})
+			: update_variable<node_t>(resolver, leaf, types, {});
+	}
+
+	TEST_CASE("a variable whose annotation does not unify with its scope") {
+		auto updated = update_leaf_in_scope("x:bv[16]", tau::variable,
+			bv8_type_id<node_t>());
+		CHECK( std::holds_alternative<inference_error>(updated) );
+	}
+
+	TEST_CASE("a constant whose annotation does not unify with its scope") {
+		auto updated = update_leaf_in_scope("{ 1 }:bv[16]", tau::ba_constant,
+			bv8_type_id<node_t>());
+		CHECK( std::holds_alternative<inference_error>(updated) );
+	}
+
+	TEST_CASE("a constant whose annotation unifies with its scope is parsed") {
+		auto updated = update_leaf_in_scope("{ 1 }:bv[16]", tau::ba_constant,
+			bv16_type_id<node_t>());
+		REQUIRE( std::holds_alternative<tref>(updated) );
+		CHECK( tau::get(std::get<tref>(updated)).get_ba_type()
+			== bv16_type_id<node_t>() );
+	}
+}
+
+TEST_SUITE("ba_types_inference: an annotation naming a type the pack does not own") {
+
+	TEST_CASE("in a predicate call") {
+		tref parsed = tau::get("p(y:foo)", parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		CHECK( inferred == nullptr );
+	}
+
+	TEST_CASE("in a predicate call beside an atom") {
+		tref parsed = tau::get("p(y:foo) && x = 0", parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		CHECK( inferred == nullptr );
+	}
+
+	TEST_CASE("in a predicate definition") {
+		tref parsed = tau::get("p(x:foo) := q(x). p(y).", parse_opts_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		CHECK( inferred == nullptr );
 	}
 }

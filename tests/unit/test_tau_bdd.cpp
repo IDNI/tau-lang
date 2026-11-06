@@ -102,10 +102,10 @@ TEST_SUITE("BDD creation terms") {
 		// a leaf under it
 		REQUIRE(!bdd::leaf(xx));
 		CHECK(tau::subtree_equals(bdd::get_var(xx), tx));
-		CHECK(bdd::leaf(bdd::get_high(xx)));
-		CHECK(bdd::get_high(xx) != bdd::T);
-		CHECK(bdd::get_high(xx) != bdd::F);
-		CHECK(bdd::get_low(xx) == bdd::T);
+		CHECK(bdd::leaf(bdd::child(xx, true)));
+		CHECK(bdd::child(xx, true) != bdd::T);
+		CHECK(bdd::child(xx, true) != bdd::F);
+		CHECK(bdd::child(xx, false) == bdd::T);
 		CHECK(bdd::node_count(xx) == 2);
 	}
 	TEST_CASE("xyzqwert is spelled in name order") {
@@ -1279,7 +1279,7 @@ TEST_SUITE("BDD build_bdd functional-quantifier chain") {
 		bdd::ref s = bdd::build_bdd(tau::build_bf_and(pbf("a"), f));
 		REQUIRE(!bdd::leaf(s));
 		CHECK(tau::subtree_equals(bdd::get_var(s), pvar("a")));
-		CHECK(bdd::get_high(s) == r);
+		CHECK(bdd::child(s, true) == r);
 	}
 
 	TEST_CASE("the slide: a piece holding a free variable in a leaf is one chain leaf") {
@@ -1297,8 +1297,8 @@ TEST_SUITE("BDD build_bdd functional-quantifier chain") {
 		CHECK(bdd::is_ordered(r));
 		REQUIRE(!bdd::leaf(r));
 		CHECK(tau::subtree_equals(bdd::get_var(r), pvar("x")));
-		CHECK(bdd::get_low(r) == bdd::from_bit(pvar("z")));
-		bdd::ref hi = bdd::get_high(r);
+		CHECK(bdd::child(r, false) == bdd::from_bit(pvar("z")));
+		bdd::ref hi = bdd::child(r, true);
 		REQUIRE(bdd::leaf(hi));
 		tref lt = bdd::get_var_term(hi);
 		REQUIRE(tau::get(lt).child_is(tau::bf_fall));

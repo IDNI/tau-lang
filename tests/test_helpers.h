@@ -45,7 +45,10 @@ namespace test_init_detail {
 	// grammar or build a tree node, since static init order across
 	// translation units is unordered; main() calls it once that ends.
 	struct _tau_init_registrar {
-		_tau_init_registrar() { test_tau_init_hook = &tau_init<node_t>; }
+		_tau_init_registrar() {
+			test_tau_init_hook = &tau_init<node_t>;
+			test_tau_cleanup_hook = &ba_constants<node_t>::cleanup;
+		}
 	};
 	inline _tau_init_registrar _tau_init_registrar_instance;
 }
@@ -74,6 +77,18 @@ struct option_text_guard {
 	option_text_guard& operator=(const option_text_guard&) = delete;
 };
 
+/// @brief Whether @p rep carries an error tagged @p c and no error of any
+/// other code, so a check expecting that one failure cannot pass on another.
+inline bool report_fails_only_with(const report& rep, code c) {
+	bool found = false;
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != c) return false;
+		found = true;
+	}
+	return found;
+}
+
 inline tau::get_options parse_bf() {
 	static tau::get_options opts{ .parse = { .start = tau::bf } };
 	return opts;
@@ -82,6 +97,30 @@ inline tau::get_options parse_bf() {
 inline tau::get_options parse_wff() {
 	static tau::get_options opts{ .parse = { .start = tau::wff } };
 	return opts;
+}
+
+// @p s parsed with @p opts; a sample that does not parse fails the test.
+inline tref parse_or_fail(const std::string& s, tau::get_options opts) {
+	auto r = tau::get(s, opts);
+	if (!r.has_value()) r.print();
+	REQUIRE( r.has_value() );
+	tref t = r.value();
+	REQUIRE( t != nullptr );
+	return t;
+}
+
+// @p s parsed as a wff, through the hooks unless @p hooks is false; a sample
+// that does not parse fails the test.
+inline tref parse_wff_or_fail(const std::string& s, bool hooks = true) {
+	return parse_or_fail(s, { .parse = { .start = tau::wff },
+		.reget_with_hooks = hooks });
+}
+
+// @p s parsed as a bf, through the hooks unless @p hooks is false; a sample
+// that does not parse fails the test.
+inline tref parse_bf_or_fail(const std::string& s, bool hooks = true) {
+	return parse_or_fail(s, { .parse = { .start = tau::bf },
+		.reget_with_hooks = hooks });
 }
 
 inline tau::get_options parse_rec_relations() {
@@ -117,6 +156,13 @@ inline result<rr<node_t>> get_nso_rr(const char* sample)
 	tref spec = spec_r.value();
 	if (!spec) return {};
 	return get_nso_rr<node_t>(spec);
+}
+
+// The main formula of spec @p s, or nullptr when it does not parse.
+inline tref spec_main(const std::string& s) {
+	auto nso_rr = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
+	if (!nso_rr.has_value()) return nullptr;
+	return nso_rr.value().main->get();
 }
 
 inline bool get_nso_rr_and_check(const char* sample, typename node_t::type nt){

@@ -39,9 +39,6 @@ project("${PROJECT_NAME}"
 # Every supported platform consumes the LOCAL store, which builds a missing
 # package with this preset's compiler. The target value names the platform the
 # package runs on and travels in the id, so one GHCR tag space covers them all.
-option(TAU_DEPS_FROM_STORE
-	"Resolve every dependency from the local store; OFF builds against the in-tree parser"
-	ON)
 if(TAU_BUILD_EMSCRIPTEN)
 	set(TAU_DEPS_TARGET "wasm32-emscripten")
 elseif(APPLE)
@@ -96,15 +93,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # Export compile commands (clangd)
 include(GNUInstallDirs)
 include(FetchContent)
 
-# The parser headers come from the SDK, so the in-tree parser source must not
-# sit on the include path. Without the store the in-tree parser is the source.
-if(TAU_DEPS_FROM_STORE)
-	set(TAU_PARSER_SOURCE_INCLUDE "")
-else()
-	set(TAU_PARSER_SOURCE_INCLUDE
-		"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external/parser/src>")
-endif()
-
 # The vendored shared helpers warn when the parser's copies have moved on.
 include(tau-shared-helpers.provenance)
 tau_shared_helpers_check_provenance()
@@ -150,6 +138,7 @@ else()
 	set(_tau_codegen_tests_default ON)
 endif()
 option(TAU_BUILD_CODEGEN_TESTS     "Build the codegen tests"               ${_tau_codegen_tests_default})
+option(TAU_REQUIRE_LTLSYNT         "Fail a test when ltlsynt cannot be run" OFF)
 option(TAU_BUILD_BENCHMARK         "Build benchmark tests"                 OFF)
 option(TAU_BUILD_PIC               "Build position independent code"       OFF)
 option(TAU_ADDRESS_SANITIZER       "Build with address sanitizer"          OFF)
@@ -430,7 +419,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Coverage")
 	find_program(GENHTML_EXEC genhtml)
 	if(LCOV_EXEC AND GENHTML_EXEC)
 		add_custom_target(coverage
-			COMMAND ${LCOV_EXEC} --directory . --capture --output-file coverage.info
+			COMMAND ${LCOV_EXEC} --directory . --capture --ignore-errors mismatch --output-file coverage.info
 			#COMMAND ${LCOV_EXEC} --remove coverage.info '/usr/*' '*/tests/*' --output-file coverage.info
 			COMMAND ${GENHTML_EXEC} -o coverage coverage.info
 			WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
@@ -520,9 +509,7 @@ tau_registered_ba_ids(TAU_REGISTERED_BA_IDS)
 tau_generate_pack_header()
 message(STATUS "BA pack (TAU_BAS=${TAU_BAS}): node<${TAU_PACK_NODE_ARGS}>")
 
-if(TAU_DEPS_FROM_STORE)
-	include(tau-deps)
-endif()
+include(tau-deps)
 
 #
 # Add cvc5 library, only when a BA of the configured pack requires it.
@@ -541,6 +528,31 @@ if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
 		NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 	message(STATUS "cvc5 found: ${cvc5_FOUND}")
 	message(STATUS "cvc5 version: ${cvc5_VERSION}")
+	# The LGPLv3 source notice of the GMP that ships beside cvc5. The pins come
+	# from the cvc5 recipes, which scripts/gmp-source.sh reads too.
+	file(STRINGS "${PROJECT_SOURCE_DIR}/scripts/dep/common/cvc5.sh" _tau_gmp_entry
+		REGEX "^[ \t]*\"GMP\\|")
+	string(REGEX MATCH "\"GMP\\|([^|]+)\\|([^|]+)\\|([0-9a-f]+)\"" _ "${_tau_gmp_entry}")
+	set(TAU_GMP_VERSION "${CMAKE_MATCH_1}")
+	set(TAU_GMP_URL "${CMAKE_MATCH_2}")
+	set(TAU_GMP_SHA256 "${CMAKE_MATCH_3}")
+	file(STRINGS "${PROJECT_SOURCE_DIR}/scripts/dep/common/cvc5-msvc.sh" _tau_gmp_vcpkg
+		REGEX "^CVC5_MSVC_VCPKG_(REPO|COMMIT)=")
+	string(REGEX MATCH "CVC5_MSVC_VCPKG_REPO=\"([^\"]+)\"" _ "${_tau_gmp_vcpkg}")
+	set(TAU_GMP_VCPKG_REPO "${CMAKE_MATCH_1}")
+	string(REGEX MATCH "CVC5_MSVC_VCPKG_COMMIT=\"([0-9a-f]+)\"" _ "${_tau_gmp_vcpkg}")
+	set(TAU_GMP_VCPKG_COMMIT "${CMAKE_MATCH_1}")
+	string(SUBSTRING "${TAU_GMP_VCPKG_COMMIT}" 0 12 TAU_GMP_VCPKG_SHORT)
+	if(NOT TAU_GMP_VERSION MATCHES "^[0-9.]+$" OR NOT TAU_GMP_URL MATCHES "^https://"
+			OR NOT TAU_GMP_SHA256 MATCHES "^[0-9a-f]+$"
+			OR NOT TAU_GMP_VCPKG_REPO MATCHES "^https://"
+			OR NOT TAU_GMP_VCPKG_COMMIT MATCHES "^[0-9a-f]+$")
+		message(FATAL_ERROR "cannot read the GMP pins from the cvc5 recipes")
+	endif()
+	# One folder holding gmp/SOURCE.md, merged into each licenses folder.
+	set(TAU_GMP_SOURCE_NOTICE_DIR "${CMAKE_BINARY_DIR}/licenses-gmp")
+	configure_file("${PROJECT_SOURCE_DIR}/licenses/gmp/SOURCE.md.in"
+		"${TAU_GMP_SOURCE_NOTICE_DIR}/gmp/SOURCE.md" @ONLY)
 	# Windows loads a DLL from the folder of the executable, and every
 	# executable of this build lands in the build root.
 	if(TAU_DEPS_TARGET MATCHES "^windows-.*-msvc$")
@@ -564,9 +576,7 @@ endif()
 if("CURL" IN_LIST TAU_BA_REQUIRED_PACKAGES)
 	# Linux and macOS ship libcurl, so they use the system one. A Windows target
 	# has none, so it builds the static store curl and defines CURL::libcurl here.
-	if(TAU_DEPS_FROM_STORE)
-		tau_deps_resolve_curl()
-	endif()
+	tau_deps_resolve_curl()
 	if(TAU_HAVE_STORE_CURL)
 		message(STATUS "curl from store: ${TAU_CURL_PREFIX}")
 	else()
@@ -579,15 +589,13 @@ endif()
 #
 # Add Boost log library
 #
-if(TAU_DEPS_FROM_STORE)
-	tau_deps_producer_script(_boost_producer "${PROJECT_SOURCE_DIR}" boost)
-	tau_deps_ensure_prefix(boost "${_boost_producer}" BOOST_STORE_PREFIX)
-	# The installed Boost config lives under lib/cmake and the libraries under
-	# lib, both inside the package prefix.
-	set(BOOST_LIBDIR "${BOOST_STORE_PREFIX}/lib")
-	message(STATUS "Boost from store: BOOST_LIBDIR=${BOOST_LIBDIR}")
-	tau_deps_drop_stale_dirs("${BOOST_STORE_PREFIX}" "^(Boost|boost_[a-z0-9_]+)_DIR$")
-endif()
+tau_deps_producer_script(_boost_producer "${PROJECT_SOURCE_DIR}" boost)
+tau_deps_ensure_prefix(boost "${_boost_producer}" BOOST_STORE_PREFIX)
+# The installed Boost config lives under lib/cmake and the libraries under
+# lib, both inside the package prefix.
+set(BOOST_LIBDIR "${BOOST_STORE_PREFIX}/lib")
+message(STATUS "Boost from store: BOOST_LIBDIR=${BOOST_LIBDIR}")
+tau_deps_drop_stale_dirs("${BOOST_STORE_PREFIX}" "^(Boost|boost_[a-z0-9_]+)_DIR$")
 
 # Newer CMake drops the FindBoost module in favor of Boost's config package,
 # which the store package installs.
@@ -691,15 +699,12 @@ message(STATUS "CMAKE_BUILD_WITH_RPATH: ${CMAKE_BUILD_WITH_RPATH}")
 # generated: nothing is committed any more, so a reduced pack costs less rather
 # than leaving stale files behind.
 #
-# Resolves the tgf binary this build runs: the in-tree target natively, the
-# packaged host tgf when the deps come from the store, a side native build of
-# external/parser under cross-compilation.
-if(TAU_DEPS_FROM_STORE)
-	tau_deps_resolve_parser()
-	include(tau-parser-packages)
-	tau_deps_resolve_spot()
-	tau_deps_evict_store()
-endif()
+# Resolves the parser SDK, the host tgf this build runs and Spot from the
+# store.
+tau_deps_resolve_parser()
+include(tau-parser-packages)
+tau_deps_resolve_spot()
+tau_deps_evict_store()
 include(host-tools)
 include(generate-parser)
 set(TAU_GENERATED_PARSER_HEADERS "")
@@ -774,9 +779,7 @@ include(tau-common)
 
 # The installed SDK is prebuilt, so its LTO tuple must match Tau's instead of
 # being forced. A mismatch is a hard error that names both fixes.
-if(TAU_DEPS_FROM_STORE)
-	tau_parser_packages_check_lto("${TAU_LTO}")
-endif()
+tau_parser_packages_check_lto("${TAU_LTO}")
 
 # external/parser keeps its own compile-option table (it is not LTO'd by
 # default), so when tau LTO-compiles, mixing LTO and non-LTO objects in the
@@ -883,7 +886,9 @@ endif()
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
 set(CPACK_PACKAGE_VENDOR "IDNI")
 set(CPACK_PACKAGE_CONTACT "contact@idni.org")
-set(CPACK_PACKAGE_DIRECTORY "${TAU_SHARED_PREFIX_RESOLVED}/packages")
+# A Windows HOME arrives with backslashes, which CPackConfig.cmake reads as
+# escapes.
+string(REPLACE "\\" "/" CPACK_PACKAGE_DIRECTORY "${TAU_SHARED_PREFIX_RESOLVED}/packages")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://idni.org")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md")
 set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
@@ -950,6 +955,16 @@ install(FILES	"${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md"
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/licenses
 	DESTINATION ${TAU_PKG_DOCS_DESTINATION} COMPONENT ${TAU_PKG_COMPONENT}
 	PATTERN "*.in" EXCLUDE)
+# The licenses of the store libraries tau links: the parser, Boost, FTXUI,
+# unordered_dense and, on Windows, the static curl. cvc5 and Spot install
+# their own below.
+tau_deps_license_dirs(_tau_lic_dirs TAU_PARSER_SDK_PREFIX BOOST_STORE_PREFIX
+	TAU_FTXUI_PREFIX TAU_UNORDERED_DENSE_PREFIX TAU_CURL_PREFIX)
+foreach(_tau_lic_dir IN LISTS _tau_lic_dirs)
+	install(DIRECTORY "${_tau_lic_dir}/"
+		DESTINATION "${TAU_PKG_DOCS_DESTINATION}/licenses"
+		COMPONENT ${TAU_PKG_COMPONENT})
+endforeach()
 
 # tau.exe of an MSVC build needs the Visual C++ runtime DLLs, which a clean
 # Windows install does not always have.
@@ -1063,6 +1078,15 @@ if(TAU_DEB_PACKAGE OR TAU_RPM_PACKAGE)
 	set(CPACK_COMPONENT_LIBRARY_DESCRIPTION
 		"The tau static SDK for one platform: libTAU.a, its headers, TauConfig and the compile script")
 endif()
+# tau links the system libcurl when the pack needs curl (nlang's HTTP oracle).
+# The rpm names the soname, which every rpm distro provides. Ubuntu 24.04
+# renamed the deb to libcurl4t64.
+set(_tau_deb_curl_depends "")
+set(_tau_rpm_curl_requires "")
+if("CURL" IN_LIST TAU_BA_REQUIRED_PACKAGES AND NOT TAU_HAVE_STORE_CURL)
+	set(_tau_deb_curl_depends ", libcurl4t64 | libcurl4")
+	set(_tau_rpm_curl_requires ", libcurl.so.4()(64bit)")
+endif()
 if (TAU_BUILD_EXECUTABLE AND TAU_WINDOWS_PACKAGE)
 	set(CPACK_GENERATOR "NSIS")
 	# The installer puts tau.exe in bin and the SDK box in lib/tau/sdk, where
@@ -1106,7 +1130,7 @@ elseif (TAU_RPM_PACKAGE)
 	set(CPACK_RPM_RUNTIME_PACKAGE_NAME "tau")
 	set(CPACK_RPM_LIBRARY_PACKAGE_NAME "${TAU_SDK_PACKAGE_NAME}")
 	set(CPACK_RPM_RUNTIME_FILE_NAME
-		"${CPACK_PACKAGE_FILE_NAME}.${CPACK_RPM_PACKAGE_ARCHITECTURE}.rpm")
+		"${CPACK_PACKAGE_FILE_NAME}.${TAU_PACKAGE_RPM_ARCH}.rpm")
 	set(CPACK_RPM_PACKAGE_AUTOREQ " no")
 	set(CPACK_RPM_PACKAGE_ARCHITECTURE "${TAU_PACKAGE_RPM_ARCH}")
 	# A cross SDK box for another Linux target ships that target's objects, so
@@ -1128,12 +1152,12 @@ elseif (TAU_RPM_PACKAGE)
 		endif()
 	else()
 		set(CPACK_RPM_LIBRARY_PACKAGE_REQUIRES
-			"tau, glibc >= 2.27, gmp >= 6.2.1, libstdc++ >= 4.9")
+			"tau, glibc >= 2.27, gmp >= 6.2.1, libstdc++ >= 4.9${_tau_rpm_curl_requires}")
 	endif()
 	# cvc5 dependencies: glibc, gmp, libstdc++; the SDK package needs the
 	# runtime package for the `tau` binary its script resolves the SDK from.
 	set(CPACK_RPM_RUNTIME_PACKAGE_REQUIRES
-		"glibc >= 2.27, gmp >= 6.2.1, libstdc++ >= 4.9")
+		"glibc >= 2.27, gmp >= 6.2.1, libstdc++ >= 4.9${_tau_rpm_curl_requires}")
 elseif (TAU_DEB_PACKAGE)
 	set(CPACK_GENERATOR "DEB")
 	# DEB specific settings
@@ -1152,13 +1176,13 @@ elseif (TAU_DEB_PACKAGE)
 	# cvc5 dependencies: libc6, libgmp10 (or libgmp), libstdc++6; tau-sdk
 	# depends on tau, and a cross box on the toolchain that builds against it.
 	set(CPACK_DEBIAN_RUNTIME_PACKAGE_DEPENDS
-		"libc6 (>= 2.27), libgmp10 (>= 2:6.2.1), libstdc++6 (>= 4.9)")
+		"libc6 (>= 2.27), libgmp10 (>= 2:6.2.1), libstdc++6 (>= 4.9)${_tau_deb_curl_depends}")
 	if(TAU_SDK_PACKAGE_SUFFIX)
 		set(CPACK_DEBIAN_LIBRARY_PACKAGE_DEPENDS
 			"tau, ${TAU_SDK_DEB_TOOLCHAIN_DEPENDS}")
 	else()
 		set(CPACK_DEBIAN_LIBRARY_PACKAGE_DEPENDS
-			"tau, libc6 (>= 2.27), libgmp10 (>= 2:6.2.1), libstdc++6 (>= 4.9)")
+			"tau, libc6 (>= 2.27), libgmp10 (>= 2:6.2.1), libstdc++6 (>= 4.9)${_tau_deb_curl_depends}")
 	endif()
 	set(CPACK_DEBIAN_PACKAGE_SECTION "devel")
 	set(CPACK_DEBIAN_RUNTIME_PACKAGE_SECTION "utils")

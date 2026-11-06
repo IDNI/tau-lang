@@ -68,11 +68,16 @@ inline bool lean_decide_crosscheck_param = false;
  * normalized via `normalize_temporal_quantifiers`. Cached per input under
  * `TAU_CACHE`.
  *
+ * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
+ * ba_pack_traits.h) elaborates the formula's atoms first, as
+ * `normalize_non_temp` and `normalize_with_temp_simp` do.
+ *
  * @tparam node Tree node type.
  * @param form The formula to normalize; must not be null.
  * @return Normalized formula; an `invalid_argument` error for a null
- * @p form, `internal_error` when no formula results, or the error of a
- * failing step.
+ * @p form, `internal_error` when no formula results, the error of the
+ * widening (an atom exceeds the width cap), or the error of a failing
+ * step.
  *
  * @par Example
  * @code{.cpp}
@@ -91,6 +96,20 @@ inline bool lean_decide_crosscheck_param = false;
  */
 template <NodeType node>
 result<tref> normalize(tref form);
+
+/**
+ * @brief Normalizes @p fm for a decision procedure that goes on with @p fm
+ * itself when normalization fails.
+ * @tparam node Tree node type.
+ * @param r The report, or result, of the caller; it takes the report of the
+ * normalization, as a rejected candidate saying @p why when it fails.
+ * @param fm The formula to normalize.
+ * @param why Why the candidate is rejected when normalization fails.
+ * @return The normalized formula; @p fm when normalization fails or
+ * gives no formula.
+ */
+template <NodeType node>
+tref normalize_or_keep(auto& r, tref fm, std::string_view why);
 
 /**
  * @brief Fold trivial quantifiers and Boolean identities in a WFF.

@@ -31,6 +31,16 @@ void repl_evaluator<BAs...>::print_error(code c, std::string_view msg,
 	report rep;
 	rep.error(c, msg, extra);
 	rep.print(err);
+	error = true;
+}
+
+/** @internal @copydoc repl_evaluator::fail @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+template <typename T>
+void repl_evaluator<BAs...>::fail(const result<T>& res) const {
+	res.print(err);
+	error = true;
 }
 
 /** @internal @copydoc repl_evaluator::print_warning @endinternal */
@@ -66,9 +76,6 @@ std::optional<size_t> repl_evaluator<BAs...>::get_history_index(
 			? static_cast<size_t>(n)
 			: std::numeric_limits<size_t>::max();
 	}
-	// TAU_LOG_TRACE << "get_history_index idx: " << idx
-	// 	<< "       relative? " << is_relative << "    "
-	// 	<< TAU_LOG_FM(n.value());
 	if ((is_relative && idx >= size)
 		|| (!is_relative && (idx == 0 || idx > size)))
 	{
@@ -80,8 +87,6 @@ std::optional<size_t> repl_evaluator<BAs...>::get_history_index(
 		}
 		return {};
 	}
-	// TAU_LOG_TRACE << "get_history_index result: "
-	// 	<< (is_relative ? size - idx - 1 : idx - 1);
 	return { is_relative ? size - idx - 1 : idx - 1 };
 }
 
@@ -158,7 +163,6 @@ requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 	bool suppress_error) const
 {
-	// TAU_LOG_TRACE << "get_/n: " << node::name(nt) << "        " << TAU_DUMP_TO_STR(n);
 	if (tau::get(n).is(nt)) return n;
 	else if (tau::get(n).is(tau::history)) {
 		if (auto check = history_retrieve(n); check) {
@@ -257,23 +261,35 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
 	return get_any(arg);
 }
 
-/** @internal @copydoc repl_evaluator::get_applied @endinternal */
+/** @internal @copydoc repl_evaluator::is_adt_io_def @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
-	// create a spec from the arg and add io and rr defs
-	tau_spec<node> spec;
-	if (as_written) spec.keep_as_written();
-	spec.add(arg);
-	auto& defs = definitions<node>::instance();
+bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
+	tref head = tt(d) | tt::first | tt::ref;
+	size_t root_sid = head ? tau::get(head).get_string_id() : 0;
+	return root_sid && definitions<node>::instance().get_io_context()
+		->adt_streams.contains(root_sid);
+}
+
+/** @internal @copydoc repl_evaluator::add_session_defs @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
+	tref main, bool gate) const
+{
+	spec.add(main);
 	// type_defs go first: tau_spec::add records each in the spec's own
 	// session type defs. An io/rr def's ADT annotations were already
 	// resolved when make_cli() parsed its declaration with the session's
 	// type_defs, so nothing added here is parsed again.
 	for (const htref& hd : type_defs) spec.add(hd->get());
-	for (const htref& hd : rr_defs) spec.add(hd->get());
+	for (const htref& hd : rr_defs) {
+		if (gate && reject_unsupported_spec(hd->get())) return false;
+		spec.add(hd->get());
+	}
 	for (const htref& hd : io_defs) {
 		tref d = hd->get();
+		if (gate && reject_unsupported_spec(d)) return false;
 		// A tuple-typed (ADT) io def was flattened and registered per
 		// member when it was declared (adt_flatten_rewrite_io_def,
 		// src/adt/adt_flatten.tmpl.h); io_defs keeps its original tree so
@@ -283,36 +299,45 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
 		// which `run` then fails to read or write. So it is skipped; an
 		// ordinary io def is added, since infer_ba_types resolves its type
 		// here.
-		tref head = tt(d) | tt::first | tt::ref;
-		size_t root_sid = head ? tau::get(head).get_string_id() : 0;
-		if (root_sid && defs.get_io_context()->adt_streams.contains(root_sid))
-			continue;
+		if (is_adt_io_def(d)) continue;
 		spec.add(d);
 	}
+	return true;
+}
+
+/** @internal @copydoc repl_evaluator::get_applied @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
+	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
+	tau_spec<node> spec;
+	if (as_written) spec.keep_as_written();
+	add_session_defs(spec, arg, false);
+	auto& defs = definitions<node>::instance();
 	auto maybe_nso_rr = spec.get_nso_rr();
 	if (!maybe_nso_rr.has_value()) {
-		DBG(TAU_LOG_TRACE << "nso_rr has no value";)
-		maybe_nso_rr.print(err);
+		fail(maybe_nso_rr);
 		return nullptr;
 	}
 	tref main = maybe_nso_rr.value().main->get();
 	if (!main) {
-		DBG(TAU_LOG_TRACE << "main is nullptr";)
+		TAU_LOG_DEBUG << "The spec has no main formula";
 		return nullptr;
 	}
 	// add defs to global definitions; the definitions read as written
 	// are the same ones, left unfolded:
 	if (!as_written) for (rewriter::rule& r : maybe_nso_rr.value().rec_relations) {
 		defs.add(r.first, r.second);
-		DBG(TAU_LOG_TRACE << "added def to globals: " << TAU_LOG_RULE(r);)
+		TAU_LOG_DEBUG << "Definition added to the global definitions: "
+			<< TAU_LOG_RULE(r);
 	}
 	auto applied_r = nso_rr_apply(maybe_nso_rr.value());
 	if (!applied_r.has_value()) {
-		applied_r.print(err);
+		fail(applied_r);
 		return nullptr;
 	}
 	tref applied = applied_r.value();
-	DBG(TAU_LOG_TRACE << "applied: " << TAU_LOG_FM_DUMP(applied);)
+	TAU_LOG_TRACE << "get_applied/applied: " << TAU_LOG_FM(applied);
 	return applied;
 }
 
@@ -325,8 +350,7 @@ std::optional<std::pair<size_t, tref>>
 {
 	auto nt = n | tt::nt;
 	tref r = nullptr;
-	DBG(TAU_LOG_TRACE << "get_type_and_arg: " << TAU_LOG_NT(nt);)
-	DBG(TAU_LOG_TRACE << "arg: " << TAU_LOG_FM_DUMP(n | tt::ref);)
+	TAU_LOG_TRACE << "get_type_and_arg/n: " << TAU_LOG_FM(n | tt::ref);
 	switch (nt) {
 		case tau::history:
 			if (auto check = history_retrieve(n); check) {
@@ -366,115 +390,24 @@ void repl_evaluator<BAs...>::print_warnings(const report& rep) const {
 		.error = {}, .warning = &err, .info = {} });
 }
 
-/** @internal @copydoc repl_evaluator::onf_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::nf_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::onf_cmd(const tt& n) {
-	// grammar: "onf" __ variable __ onf_cmd_arg -- n[1] is the variable
-	// itself (must not go through get_any/apply_all_defs, which expect a
-	// formula/history argument), n[2] is the formula.
-	tref var = n[1].get();
-	tref r = nullptr;
-	if (auto value = get_any(n[2].get()); value) {
-		auto res = tau_api::onf(value, var);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		r = res.value();
-	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::dnf_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::dnf_cmd(const tt& n) {
-	tref r = nullptr;
-	if (auto value = get_any(n[1].get()); value) {
-		auto res = tau_api::dnf(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		r = res.value();
-	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::cnf_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::cnf_cmd(const tt& n) {
-	tref r = nullptr;
-	if (auto value = get_any(n[1].get()); value) {
-		auto res = tau_api::cnf(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		r = res.value();
-	}
-	return r;
-}
-
-
-/** @internal @copydoc repl_evaluator::nnf_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::nnf_cmd(const tt& n) {
-	tref r = nullptr;
-	if (auto value = get_any(n[1].get()); value) {
-		auto res = tau_api::nnf(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		r = res.value();
-	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::anf_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::anf_cmd(const tt& n) {
-	tref r = nullptr;
-	if (auto value = get_any(n[1].get()); value) {
-		constexpr size_t bf_type = 0;
-		auto res = anf<node, bf_type>(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		r = res.value();
-	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::pnf_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::pnf_cmd(const tt& n) {
-	tref r = nullptr;
-	if (auto value = get_any(n[1].get()); value) {
-		auto res = tau_api::pnf(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		r = res.value();
-	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::mnf_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::mnf_cmd(const tt& n) {
-	tref r = nullptr;
-	if (auto value = get_any(n[1].get()); value) {
-		auto res = tau_api::mnf(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		r = res.value();
-	}
-	return r;
+template <typename F>
+tref repl_evaluator<BAs...>::nf_cmd(tref arg, F&& convert) {
+	tref value = get_any(arg);
+	if (!value) return nullptr;
+	auto res = convert(value);
+	print_benchmarks(res);
+	if (!res.has_value()) { fail(res); return nullptr; }
+	print_warnings(res.report());
+	return res.value();
 }
 
 /** @internal @copydoc repl_evaluator::subst_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
-	// DBG(TAU_LOG_TRACE << "subst_cmd" << LOG_FM_DUMP(n.value());)
 	// children: [0] the command symbol, [1] the input expression, then one
 	// subst_group per bracket group (issue #99), each holding two children
 	// per comma separated match/replace pair. Groups compose sequentially
@@ -582,8 +515,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		}
 		auto r_res = tau_api::substitute(in,
 			std::map<tref, tref>(changes.begin(), changes.end()));
-		if (!r_res.has_value()) { r_res.print(err); return nullptr; }
 		print_benchmarks(r_res);
+		if (!r_res.has_value()) { fail(r_res); return nullptr; }
+		print_warnings(r_res.report());
 		tref r = r_res.value();
 		// Reject a result that no longer type-checks (e.g. an sbf
 		// subterm replaced by a bv one, or mismatched bv widths)
@@ -596,7 +530,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		if (r && in_typed) {
 			auto inferred_r = tau_api::infer(r);
 			if (!inferred_r.has_value()) {
-				inferred_r.print(err);
+				fail(inferred_r);
 				print_error(code::type_error,
 					"Substitution rejected: the result is not well-typed",
 					{{label::value, truncate_for_message(
@@ -623,16 +557,12 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		tref r = substitute_step(in, false, pairs);
 		report rep;
 		if (r) {
-			auto sc = rep.open("rejected candidate");
-			rep.info("the input could not be type-inferred and was "
-				"substituted as parsed",
-				{{label::value, truncate_for_message(tau::get(in).to_str())}});
-			report cand = std::move(in_inferred_r).report();
-			cand.demote_errors_to_warnings();
-			rep.append(std::move(cand));
+			append_rejected_candidate(rep, "the input could not be "
+				"type-inferred and was substituted as parsed",
+				tau::get(in).to_str(), std::move(in_inferred_r).report());
 		} else rep = std::move(in_inferred_r).report();
 		if (r) print_benchmarks(rep), print_warnings(rep);
-		else rep.print(err);
+		else rep.print(err), error = true;
 		return r;
 	};
 
@@ -647,7 +577,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
-	// DBG(TAU_LOG_TRACE << "inst_cmd" << LOG_FM_DUMP(n.value());)
 	// children: [0] the command symbol, [1] the input expression, then
 	// one inst_group per bracket group, shaped exactly like subst's
 	// groups (issue #99). The only difference to subst is that every
@@ -671,20 +600,22 @@ tref repl_evaluator<BAs...>::normalize_cmd(const tt& n) {
 	auto check = get_type_and_arg(arg);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
-	if (reject_ctl_star_if_disabled(value)) return nullptr;
+	if (reject_unsupported_spec(value)) return nullptr;
 	tref r = nullptr;
 	switch (type) {
 	case tau::wff: {
 		auto res = tau_api::normalize_formula(value);
 		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
+		if (!res.has_value()) { fail(res); return nullptr; }
+		print_warnings(res.report());
 		r = res.value();
 		break;
 	}
 	case tau::bf: {
 		auto res = tau_api::normalize_term(value);
 		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
+		if (!res.has_value()) { fail(res); return nullptr; }
+		print_warnings(res.report());
 		r = res.value();
 		break;
 	}
@@ -699,11 +630,12 @@ requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::qelim_cmd(const tt& n) {
 	tref r = nullptr;
 	if (auto value = get_any(n[1].get());
-		value && !reject_ctl_star_if_disabled(value))
+		value && !reject_unsupported_spec(value))
 	{
 		auto res = tau_api::eliminate_quantifiers(value);
 		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
+		if (!res.has_value()) { fail(res); return nullptr; }
+		print_warnings(res.report());
 		r = res.value();
 	}
 	return r;
@@ -722,6 +654,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
+	opt.fragment = fragment_ltl;
 	const size_t freed = api<node>::reset();
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
@@ -760,8 +693,7 @@ tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::run_cmd(const tt& n) {
-
-	DBG(TAU_LOG_TRACE << "run_cmd: " << TAU_LOG_FM(n.value());)
+	TAU_LOG_TRACE << "run_cmd/n: " << TAU_LOG_FM(n.value());
 
 	// run [N steps] [<fm>]: new or continued session, bounded or natural.
 	auto num_t = n | tau::num;
@@ -774,24 +706,14 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		value = get_spec_as_written(fc | tt::ref);
 
 	if (value) {
-		if (reject_ctl_star_if_disabled(value)) return;
-		DBG(TAU_LOG_TRACE << "run_cmd/value: " << TAU_LOG_FM(value);)
-		// Build a tau_spec from the formula and REPL-defined io/rr defs,
-		// mirroring get_applied(). This uses the tau_spec path which correctly
-		// handles io_var resolution for LTL and safety formulas.
+		if (reject_unsupported_spec(value)) return;
+		TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
+		// The tau_spec path resolves the io_vars of LTL and safety
+		// formulas. IN-N5: the definition bodies are conjoined into the
+		// spec, so they are gated like the main formula, or A/E smuggled
+		// through a def would bypass the fragment check.
 		tau_spec<node> spec;
-		spec.add(value);
-		// IN-N5: definition bodies are conjoined into the spec; gate them
-		// like the main formula, or A/E smuggled through a def bypass the
-		// fragment check.
-		for (const htref& d : rr_defs) {
-			if (reject_ctl_star_if_disabled(d->get())) return;
-			spec.add(d->get());
-		}
-		for (const htref& d : io_defs) {
-			if (reject_ctl_star_if_disabled(d->get())) return;
-			spec.add(d->get());
-		}
+		if (!add_session_defs(spec, value, true)) return;
 
 		report setup_rep;
 		result<interpreter<node>> gi;
@@ -802,7 +724,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		if (!gi.has_value()) {
 			// Surface the setup timing alongside the failure it led to.
 			gi.append(std::move(setup_rep));
-			gi.print(err);
+			fail(gi);
 			return;
 		}
 
@@ -815,7 +737,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		running = std::make_unique<run_session>(std::move(gi).value());
 		running->rep.append(std::move(setup_rep));
 		running->steps_done   = 0;
-		running->steps_to_run = steps; // 0 = natural
+		if (bounded) running->steps_to_run = steps;
 		continue_running();
 		return;
 	}
@@ -828,7 +750,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		return;
 	}
 		// `run N steps` runs N more steps; bare `run` continues naturally.
-	running->steps_to_run = bounded ? running->steps_done + steps : 0;
+	running->steps_to_run = bounded
+		? std::make_optional(running->steps_done + steps) : std::nullopt;
 	continue_running();
 }
 
@@ -845,14 +768,14 @@ void repl_evaluator<BAs...>::stop_cmd() {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
-	DBG(TAU_LOG_TRACE << "ltl_cmd: " << TAU_LOG_FM(n.value());)
+	TAU_LOG_TRACE << "ltl_cmd/n: " << TAU_LOG_FM(n.value());
 
 	tref value = get_spec_as_written(n[1].get());
 	if (!value) return;
 	// IN-N5: `ltl` is fragment-gated like the other formula commands.
-	if (reject_ctl_star_if_disabled(value)) return;
+	if (reject_unsupported_spec(value)) return;
 
-	DBG(TAU_LOG_TRACE << "ltl_cmd/value: " << TAU_LOG_FM(value);)
+	TAU_LOG_DEBUG << "Spec to decide by LTL synthesis: " << TAU_LOG_FM(value);
 
 	report rep;
 	{
@@ -883,10 +806,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 			return r;
 		});
 		if (!table_filled) out << explained.str();
-		if (!explain_r.has_value()) {
-			explain_r.print(err);
-			error = true;
-		}
+		if (!explain_r.has_value()) fail(explain_r);
 	}
 	print_benchmarks(rep);
 }
@@ -907,8 +827,8 @@ void repl_evaluator<BAs...>::continue_running(
 	bool first = true;
 	while (running) {
 		// At budget: stop cleanly but KEEP the session for a later `run`.
-		if (running->steps_to_run != 0
-			&& running->steps_done >= running->steps_to_run) {
+		if (running->steps_to_run
+			&& running->steps_done >= *running->steps_to_run) {
 			return;
 		}
 		// time_point advances iff a step produced output; api::step reports
@@ -928,12 +848,13 @@ void repl_evaluator<BAs...>::continue_running(
 			// "continue?" prompt, mirroring C++ run(fm, ctx, N).
 			// A write or serialization failure also leaves `produced`
 			// set; only an awaiting stop counts the step.
-			if (produced && running->steps_to_run != 0
+			if (produced && running->steps_to_run
 				&& step_awaiting_input(st.report())) {
 				++running->steps_done;
+				hide_step_pause(st.report());
 				if (opt.print_benchmarks) {
 					st.report().print(out);
-				}
+				} else print_warnings(st.report());
 				out << "\n";
 				first = false;
 				continue;
@@ -1002,13 +923,17 @@ void repl_evaluator<BAs...>::continue_running(
 				reprompt();
 				return; // suspend: wait for the answer
 			}
-		// Ended before budget (e.g. input EOF): stop, do not prompt.
-			if (running->steps_to_run != 0) return;
-			// no awaiting stream -> rejected value (re-ask) or end of run
+			// no awaiting stream: a rejected value is asked again, with or
+			// without a step budget
 			if (first && retry) {
 				st.print(out);
 				pending = *retry;
-			} else pending = { pending_request::continue_or_quit,
+				reprompt();
+				return; // suspend: wait for the answer
+			}
+			// Ended before budget (e.g. input EOF): stop, do not prompt.
+			if (running->steps_to_run) return;
+			pending = { pending_request::continue_or_quit,
 				"continue? [Enter]/[q]: ", nullptr };
 			reprompt();
 			return; // suspend: wait for the answer
@@ -1019,7 +944,7 @@ void repl_evaluator<BAs...>::continue_running(
 		++running->steps_done;
 		if (opt.print_benchmarks) {
 			st.report().print(out);
-		}
+		} else print_warnings(st.report());
 		out << "\n";
 		first = false;
 	}
@@ -1098,6 +1023,18 @@ solver_mode get_solver_cmd_mode(tref n) {
 		return (mode == tau::solver_mode_minimum) ? solver_mode::minimum
 							: solver_mode::maximum;
 	} else return solver_mode::general;
+}
+
+/// @brief The type tree the `--<type>` option of the solve command tree @p n
+/// names, or null without one.
+template <NodeType node>
+tref get_solver_cmd_type(tref n) {
+	using tau = tree<node>;
+	tref options = tau::get(n).find_top(is<node, tau::solve_options>);
+	tref type = options ? tau::get(options).find_top(is<node, tau::type>)
+		: nullptr;
+	// the registry keeps a type as its `typed` wrapper
+	return type ? tau::get(tau::typed, type) : nullptr;
 }
 
 /// @brief Print a solve command's result to @p out: "no solution" for
@@ -1188,26 +1125,30 @@ void repl_evaluator<BAs...>::memory_cmd() {
 	print_memory<node>(out, running->interp.memory);
 }
 
-/** @internal @copydoc repl_evaluator::solve_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::solver_cmd_arg @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
-	// setting solver options
+tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n) const {
 	tref arg = n.value_tree().first();
 	while (tau::get(arg).has_right_sibling())
 		arg = tau::get(arg).right_sibling();
-	tref value = get_any(arg);
-	if (!value) return;
-	auto res = tau_api::solve(value, get_solver_cmd_mode<node>(n.value()));
+	return get_any(arg);
+}
+
+/** @internal @copydoc repl_evaluator::print_solver_result @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::print_solver_result(
+	result<subtree_map<node, tref>>& res, tref value)
+{
 	print_benchmarks(res);
 	if (!res.has_value()) {
 		if (report_has_code(res.report(), code::unsat))
 			out << "no solution\n";
-		else
-			res.print(err);
+		else fail(res);
 		return;
 	}
-
+	print_warnings(res.report());
 	// the printer needs the BA type of the solution, not the grammar
 	// nonterminal of the argument that get_type_and_arg also returns
 	std::optional<solution<node>> solution = std::move(res).value();
@@ -1215,111 +1156,140 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 		find_ba_type_or_default<node>(value));
 }
 
+/** @internal @copydoc repl_evaluator::solve_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
+	tref value = solver_cmd_arg(n);
+	if (!value) return;
+	// The grammar gives an unparenthesized argument priority over an
+	// option, so `solve --min x = y` arrives as `- - (m & i & n & x = y)`.
+	// Beside a binary operator (`solve --qlt x < y && y < z`) the negations
+	// sit on its first operand, not at the root.
+	if (tau::get(value).find_top([](tref x) {
+		const auto& v = tau::get(x);
+		return v.child_is(tau::wff_semantic_neg)
+			&& tau::get(v[0].first()).child_is(tau::wff_semantic_neg);
+	})) {
+		print_error(code::invalid_argument, "solve read `--` as two "
+			"semantic negations of its formula; put the formula in "
+			"parentheses to pass an option: solve --min (x = y)");
+		return;
+	}
+	if (tref t = get_solver_cmd_type<node>(n.value())) {
+		const size_t id = get_ba_type_id<node>(t);
+		if (!pack_owns_ba_type<node>(id)) {
+			print_error(code::invalid_argument,
+				"solve names a type this build does not have",
+				{{label::value, tau::get(t)[0].to_str()}});
+			return;
+		}
+		// value already carries the default type, so the option applies to
+		// the argument as parsed; a history entry has its types for good
+		tref arg = n.value_tree().first();
+		while (tau::get(arg).has_right_sibling())
+			arg = tau::get(arg).right_sibling();
+		const bool parsed = !tau::get(arg).is(tau::history);
+		// the option types what the formula leaves untyped, and nothing else
+		if (tref typed = tau::get(parsed ? arg : value).find_top([id](tref x) {
+			const auto& l = tau::get(x);
+			const size_t other = l.get_ba_type();
+			return (l.is(tau::variable) || l.is(tau::ba_constant))
+				&& other != 0 && other != untyped_type_id<node>()
+				&& other != id;
+		})) {
+			print_error(code::invalid_argument,
+				"solve names a type the formula contradicts",
+				{{label::value, tau::get(typed).to_str()}});
+			return;
+		}
+		if (parsed) {
+			auto typed = tau_api::infer(arg, true, id);
+			if (!typed.has_value()) { fail(typed); return; }
+			value = typed.value();
+		}
+	}
+	auto res = tau_api::solve(value, get_solver_cmd_mode<node>(n.value()));
+	print_solver_result(res, value);
+}
+
 /** @internal @copydoc repl_evaluator::lgrs_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
-	tref arg = n.value_tree().first();
-	while (tau::get(arg).has_right_sibling())
-		arg = tau::get(arg).right_sibling();
-	tref value = get_any(arg);
+	tref value = solver_cmd_arg(n);
 	if (!value) return;
 	auto res = tau_api::lgrs(value);
+	print_solver_result(res, value);
+}
+
+/** @internal @copydoc repl_evaluator::verdict_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+template <typename F>
+tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide) {
+	tref value = get_spec_as_written(n[1].get());
+	if (!value || reject_unsupported_spec(value)) return nullptr;
+	auto res = decide(value);
 	print_benchmarks(res);
-	if (!res.has_value()) {
-		if (report_has_code(res.report(), code::unsat))
-			out << "no solution\n";
-		else
-			res.print(err);
-		return;
-	}
-	// trefs vars = tau::get(equations).select_top(is_child<node, tau::variable>);
-	// same as solve_cmd: the printer takes a BA type id, not the grammar
-	// nonterminal that get_type_and_arg also returns
-	std::optional<solution<node>> solution = std::move(res).value();
-	print_solver_cmd_solution<node>(out, solution,
-		find_ba_type_or_default<node>(value));
+	if (!res.has_value()) { fail(res); return nullptr; }
+	print_warnings(res.report());
+	return res.value() ? tau::_T() : tau::_F();
 }
 
-/** @internal @copydoc repl_evaluator::valid_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::unrealizable_core @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::valid_cmd(const tt& n) {
-	tref r = nullptr;
-	if (tref value = get_spec_as_written(n[1].get());
-		value && !reject_ctl_star_if_disabled(value))
-	{
-		auto res = tau_api::valid(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		print_warnings(res.report());
-		r = res.value() ? tau::_T() : tau::_F();
-	}
-	return r;
+std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
+	tref value = get_spec_as_written(n[1].get());
+	if (!value || reject_unsupported_spec(value)) return {};
+	auto core = tau_api::unsat_core(value, true);
+	print_benchmarks(core);
+	if (!core.has_value()) { fail(core); return {}; }
+	print_warnings(core.report());
+	if (core.value().empty()) { out << "realizable\n"; return {}; }
+	return std::move(core).value();
 }
 
-/** @internal @copydoc repl_evaluator::sat_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::unrealizable_core_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::sat_cmd(const tt& n) {
-	tref r = nullptr;
-	if (tref value = get_spec_as_written(n[1].get());
-		value && !reject_ctl_star_if_disabled(value))
-	{
-		auto res = tau_api::sat(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		print_warnings(res.report());
-		r = res.value() ? tau::_T() : tau::_F();
-	}
-	return r;
+void repl_evaluator<BAs...>::unrealizable_core_cmd(const tt& n) {
+	if (auto core = unrealizable_core(n))
+		for (tref c : *core) out << tau::get(c) << "\n";
 }
 
-/** @internal @copydoc repl_evaluator::unsat_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::explain_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::unsat_cmd(const tt& n) {
-	tref r = nullptr;
-	if (tref value = get_spec_as_written(n[1].get());
-		value && !reject_ctl_star_if_disabled(value))
-	{
-		auto res = tau_api::unsat(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		print_warnings(res.report());
-		r = res.value() ? tau::_T() : tau::_F();
+void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
+	auto core = unrealizable_core(n);
+	if (!core) return;
+	out << "unrealizable core:\n";
+	for (tref c : *core) out << "  " << tau::get(c) << "\n";
+	struct capture {
+		~capture() { ltl_witness_into_report = false; }
+	} restore;
+	ltl_witness_into_report = true;
+	auto verdict = tau_api::realizable(tau::build_wff_and(*core));
+	print_benchmarks(verdict);
+	const auto& rep = verdict.report();
+	for (const auto& d : rep.nodes()) {
+		if (rep.str(d.key) == "environment counter-strategy") {
+			out << "environment counter-strategy:\n"
+				<< node_attr_text(rep, d, label::value)
+					.value_or(std::string()) << "\n";
+			return;
+		}
+		if (rep.str(d.key) == "no environment counter-strategy") {
+			out << "no counter-strategy: "
+				<< node_attr_text(rep, d, label::value)
+					.value_or(std::string()) << "\n";
+			return;
+		}
 	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::realizable_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::realizable_cmd(const tt& n) {
-	tref r = nullptr;
-	if (tref value = get_spec_as_written(n[1].get()); value) {
-		auto res = tau_api::realizable(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		print_warnings(res.report());
-		r = res.value() ? tau::_T() : tau::_F();
-	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::unrealizable_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::unrealizable_cmd(const tt& n) {
-	tref r = nullptr;
-	if (tref value = get_spec_as_written(n[1].get()); value) {
-		auto res = tau_api::unrealizable(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { res.print(err); return nullptr; }
-		print_warnings(res.report());
-		r = res.value() ? tau::_T() : tau::_F();
-	}
-	return r;
+	out << "no counter-strategy: ltlsynt did not decide the core (the data "
+		"game or the safety pipeline did)\n";
 }
 
 /** @internal @copydoc repl_evaluator::def_rr_cmd @endinternal */
@@ -1343,8 +1313,14 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			 {label::name, truncate_for_message(tau::get(ref).to_str())}});
 		return;
 	}
-	rr_defs.push_back(tau::geth(def));
-	size_t idx = rr_defs.size() - 1;
+	// A definition of a head already defined replaces it in place, as
+	// definitions::add does: every spec is assembled from rr_defs, so a
+	// kept old rule would still be applied.
+	size_t idx = 0;
+	while (idx < rr_defs.size() && !same_definition_head<node>(
+		tau::get(rr_defs[idx]->get())[0].get(), t[0].get())) ++idx;
+	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
+	else rr_defs[idx] = tau::geth(def);
 	out << "[" << idx + 1 << "] " << tau::get(rr_defs[idx]->get()).to_str() << "\n";
 	// Register definition head early so type inference recognizes it
 	tt rrt(def);
@@ -1390,10 +1366,10 @@ void repl_evaluator<BAs...>::def_print_cmd(const tt& command) {
 	return;
 }
 
-/** @internal @copydoc repl_evaluator::def_input_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::def_stream_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::def_input_cmd(const tt& n) {
+void repl_evaluator<BAs...>::def_stream_cmd(const tt& n) {
 	tref def = n | tt::first | tt::ref;
 	// tree<node>::geth() asserts on a null tref, and the read sites
 	// below would dereference it anyway.
@@ -1406,37 +1382,9 @@ void repl_evaluator<BAs...>::def_input_cmd(const tt& n) {
 	// stream with that prefix would collide with them.
 	if (tref name_node = tau::get(def).first(); name_node) {
 		const std::string sname = tau::get(name_node).to_str();
-		if (sname.rfind("w_", 0) == 0) {
+		if (is_reserved_stream_name(sname)) {
 			print_error(code::invalid_argument,
-				"Stream name uses the reserved witness prefix `w_`",
-				{{label::name, sname}});
-			return;
-		}
-	}
-	io_defs.push_back(tau::geth(def));
-	size_t idx = io_defs.size() - 1;
-	out << "[" << idx + 1 << "] " << tau::get(io_defs[idx]->get()).to_str() << "\n";
-}
-
-/** @internal @copydoc repl_evaluator::def_output_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::def_output_cmd(const tt& n) {
-	tref def = n | tt::first | tt::ref;
-	// tree<node>::geth() asserts on a null tref, and the read sites
-	// below would dereference it anyway.
-	if (!def) {
-		print_error(code::invalid_argument, "Invalid stream definition");
-		return;
-	}
-	// IN-R6: `w_` is the reserved CTL* witness prefix -- an executed E
-	// reduction registers internal output streams named w_<n>, so a user
-	// stream with that prefix would collide with them.
-	if (tref name_node = tau::get(def).first(); name_node) {
-		const std::string sname = tau::get(name_node).to_str();
-		if (sname.rfind("w_", 0) == 0) {
-			print_error(code::invalid_argument,
-				"Stream name uses the reserved witness prefix `w_`",
+				"Stream name uses a reserved internal prefix",
 				{{label::name, sname}});
 			return;
 		}
@@ -1492,7 +1440,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 	if (!result.found) {
 		auto msg = result.parse_error
 			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
-		if (opt.error_quits
+		if (opt.error_quits || whole_input_
 			|| msg.find("Syntax Error: Unexpected end")!=0)
 		{
 			std::string hint = classify_parse_error<node>(filt);
@@ -1529,6 +1477,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		r.print(err);
 		return r;
 	}
+	// a parse that succeeds can still warn
+	r.report().print(idni::diagnostics::sinks{
+		.error = {}, .warning = &err, .info = {} });
 	return r.with_value(bound);
 }
 
@@ -1631,7 +1582,6 @@ void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
 		print_error(code::not_found,
 			parser_strings::messages::option_not_found,
 			{{label::name, *name}});
-		error = true;
 		return;
 	}
 	if (kind_of(*spec) != option_kind::flag) {
@@ -1642,7 +1592,6 @@ void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
 				: "This option takes a value, not a flag: use "
 					"`set <option> <value>`",
 			{{label::name, *name}});
-		error = true;
 		return;
 	}
 	bool v = std::get<bool>(repo.value(*name));
@@ -1664,18 +1613,27 @@ bool repl_evaluator<BAs...>::update_charvar(bool value) {
 	return value;
 }
 
-/** @internal @copydoc repl_evaluator::reject_ctl_star_if_disabled @endinternal */
+/** @internal @copydoc repl_evaluator::reject_unsupported_spec @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::reject_ctl_star_if_disabled(tref fm) {
-	if (opt.fragment == fragment_ctl_star || !fm) return false;
-	if (has_ctl_star_operators<node>(fm)) {
+bool repl_evaluator<BAs...>::reject_unsupported_spec(tref fm) const {
+	if (!fm) return false;
+	if (opt.fragment != fragment_ctl_star && has_ctl_star_operators<node>(fm)) {
 		print_error(code::invalid_argument,
 			"CTL* operators (A/E/-) require the ctl_star "
 			"fragment. Switch with: fragment ctl_star");
-		error = true;
 		return true;
 	}
+	// An update reads o[-1] as the step before the revision; a
+	// specification has no such step, and the constraint would hold of
+	// nothing a run produces.
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0) {
+			print_error(code::invalid_argument, "the stream position "
+				+ tau::get(v).to_str() + " is before step 0, which no "
+				"run plays");
+			return true;
+		}
 	return false;
 }
 
@@ -1686,7 +1644,6 @@ void repl_evaluator<BAs...>::fragment_cmd(const tt& n) {
 	auto fn = n | tau_parser::fragment_name;
 	if (!fn) {
 		print_error(code::invalid_argument, "Missing fragment name");
-		error = true;
 		return;
 	}
 	auto fnt = fn | tt::only_child | tt::nt;
@@ -1699,7 +1656,6 @@ void repl_evaluator<BAs...>::fragment_cmd(const tt& n) {
 	} else {
 		print_error(code::invalid_argument,
 			"Unknown fragment. Available: ltl, ctl_star");
-		error = true;
 	}
 }
 
@@ -1774,24 +1730,42 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::subst_cmd:          result = subst_cmd(command); break;
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
-	case tau::sat_cmd:            result = sat_cmd(command); break;
-	case tau::valid_cmd:          result = valid_cmd(command); break;
-	case tau::unsat_cmd:          result = unsat_cmd(command); break;
-	case tau::realizable_cmd:     result = realizable_cmd(command); break;
-	case tau::unrealizable_cmd:   result = unrealizable_cmd(command); break;
+	case tau::sat_cmd: result = verdict_cmd(command,
+		[](tref v) { return tau_api::sat(v); }); break;
+	case tau::valid_cmd: result = verdict_cmd(command,
+		[](tref v) { return tau_api::valid(v); }); break;
+	case tau::unsat_cmd: result = verdict_cmd(command,
+		[](tref v) { return tau_api::unsat(v); }); break;
+	case tau::realizable_cmd: result = verdict_cmd(command,
+		[](tref v) { return tau_api::realizable(v); }); break;
+	case tau::unrealizable_cmd: result = verdict_cmd(command,
+		[](tref v) { return tau_api::unrealizable(v); }); break;
+	case tau::unrealizable_core_cmd: unrealizable_core_cmd(command); break;
+	case tau::explain_cmd:        explain_cmd(command); break;
 	// normal forms
-	case tau::onf_cmd:            result = onf_cmd(command); break;
-	case tau::dnf_cmd:            result = dnf_cmd(command); break;
-	case tau::cnf_cmd:            result = cnf_cmd(command); break;
-	case tau::nnf_cmd:            result = nnf_cmd(command); break;
-	case tau::mnf_cmd:            result = mnf_cmd(command); break;
+	case tau::onf_cmd: {
+		// grammar: "onf" __ variable __ onf_cmd_arg. The variable is
+		// taken as parsed: get_any expects a formula or a history entry.
+		tref var = command[1].get();
+		result = nf_cmd(command[2].get(),
+			[var](tref v) { return tau_api::onf(v, var); });
+		break;
+	}
+	case tau::dnf_cmd: result = nf_cmd(command[1].get(),
+		[](tref v) { return tau_api::dnf(v); }); break;
+	case tau::cnf_cmd: result = nf_cmd(command[1].get(),
+		[](tref v) { return tau_api::cnf(v); }); break;
+	case tau::nnf_cmd: result = nf_cmd(command[1].get(),
+		[](tref v) { return tau_api::nnf(v); }); break;
+	case tau::mnf_cmd: result = nf_cmd(command[1].get(),
+		[](tref v) { return tau_api::mnf(v); }); break;
 	// definition of rec relations to be included during normalization
 	case tau::def_rr_cmd:         def_rr_cmd(command); break;
 	case tau::def_list_cmd:       def_list_cmd(); break;
 	case tau::def_print_cmd:      def_print_cmd(command); break;
 	// definitions of i/o streams
-	case tau::def_input_cmd:      def_input_cmd(command); break;
-	case tau::def_output_cmd:     def_output_cmd(command); break;
+	case tau::def_input_cmd:
+	case tau::def_output_cmd:     def_stream_cmd(command); break;
 	// definition of ADT types
 	case tau::def_type_cmd:       def_type_cmd(command); break;
 	// qelim
@@ -1871,8 +1845,12 @@ void repl_evaluator<BAs...>::bind_repl_options() {
 	};
 	if (res.merge_ok(repo.declare(tau_cli_option_set))) {
 		bind("status", repo.bind("status", opt.status));
+		bind("error-quits", repo.bind("error-quits", opt.error_quits));
 		bind("color", repo.bind("color", opt.colors,
-			[this] { TC.set(opt.colors); }));
+			[this] {
+				TC.set(opt.colors);
+				tau_api::set_colors(opt.colors);
+			}));
 		bind("charvar", repo.bind("charvar", opt.charvar,
 			[this] { api<node>::set_charvar(opt.charvar); }));
 		bind("benchmarks", repo.bind("benchmarks", opt.print_benchmarks));
@@ -1888,7 +1866,6 @@ void repl_evaluator<BAs...>::bind_repl_options() {
 		bind("highlighting", repo.bind("highlighting",
 			pretty_printer_highlighting));
 		bind("indenting", repo.bind("indenting", pretty_printer_indenting));
-		bind("json", repo.bind("json", print_json));
 	}
 	res.report().print_pending(err);
 }
@@ -1915,9 +1892,21 @@ void repl_evaluator<BAs...>::reprompt() {
 		ss << (error ? TC_ERROR : TC_PROMPT) << "tau>" << TC.CLEAR()
 			<< " ";
 	}
-	if (r) r->set_prompt(ss.str());
+	// Lines after the first of an incomplete input get "...> ", ending
+	// where the prompt ends, so a line awaiting more input is visibly one.
+	std::string prompt = ss.str();
+	size_t width = 0;
+	for (size_t i = 0; i < prompt.size(); ++i)
+		if (prompt[i] == '\033')
+			while (i < prompt.size() && prompt[i] != 'm') ++i;
+		else ++width;
+	std::stringstream cs;
+	cs << std::string(width > 5 ? width - 5 : 0, ' ') << TC_PROMPT << "...>"
+		<< TC.CLEAR() << " ";
+	if (r) r->set_prompt(prompt), r->set_continuation_prompt(cs.str());
 #ifdef TAU_PARSER_HAS_FTXUI
-	if (r_ftx) r_ftx->set_prompt(ss.str());
+	if (r_ftx) r_ftx->set_prompt(prompt),
+		r_ftx->set_continuation_prompt(cs.str());
 #endif
 }
 
@@ -1944,6 +1933,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 					return idni::diagnostics::result<int>(2);
 		auto req = *pending;
 		pending.reset();
+		error = false;
 		// A tuple-typed console stream prompts for whole wire literals
 		// ({ ... }); a bare q/quit can never be one (req.type_tree is null
 		// exactly for tuple prompts -- see continue_running), so accept it
@@ -1972,6 +1962,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			}
 		}
 		out << "\n", out.flush();
+		if (error && opt.error_quits)
+			return idni::diagnostics::result<int>(1);
 		if (!pending) reprompt();
 		return idni::diagnostics::result<int>(0);
 	}
@@ -2003,6 +1995,18 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		return idni::diagnostics::result<int>(quit = 1);
 	if (quit == 0) reprompt();
 	return idni::diagnostics::result<int>(quit);
+}
+
+/** @internal @copydoc repl_evaluator::eval_whole @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+idni::diagnostics::result<int> repl_evaluator<BAs...>::eval_whole(
+	const std::string& src)
+{
+	whole_input_ = true;
+	auto r = eval(src);
+	whole_input_ = false;
+	return r;
 }
 
 /** @internal @copydoc repl_evaluator::version_cmd @endinternal */
@@ -2048,11 +2052,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  help or h               print overview of available commands in Tau repl\n"
 		<< "  quit or q               exit the Tau repl\n"
 		<< "  version or v            print current version\n"
-		<< "  clear                   clear the screen\n"
+		<< "  clear or c              clear the screen\n"
 		<< "\n"
 
 		<< "Run command:\n"
-		<< "  run                     execute a Tau formula as a program\n"
+		<< "  run or r                execute a Tau formula as a program\n"
 		<< "  stop                    clear the stored run session\n"
 		<< "  memory                  print the current run session's memory (variable-to-value map)\n"
 		<< "  ltl                     print the full LTL(ABA) translation pipeline\n"
@@ -2066,6 +2070,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  valid                   check if a Tau formula is valid\n"
 		<< "  realizable              check if a Tau specification is realizable\n"
 		<< "  unrealizable            check if a Tau specification is unrealizable\n"
+		<< "  unrealizable_core       print a minimal unrealizable set of a specification's conjuncts\n"
+		<< "  explain                 explain why a Tau specification is unrealizable\n"
 		<< "  solve                   compute a satisfying assignment for the free variables in a Tau formula\n"
 		<< "  lgrs                    compute a LGRS for a given equation\n"
 		<< "\n"
@@ -2190,13 +2196,15 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "pipeline steps shown:\n"
 		<< "  - data atom extraction: which ABA subformulas map to propositional variables\n"
+		<< "    (S and T are compiled to temporal testers first)\n"
 		<< "  - input/output classification of each proposition\n"
 		<< "  - ABA consistency constraints added to the LTL skeleton\n"
 		<< "  - LTL skeleton sent to ltlsynt\n"
-		<< "  - ltlsynt result (REALIZABLE/UNREALIZABLE)\n"
-		<< "  - HOA strategy automaton (states, edges with guards)\n"
+		<< "  - the first ltlsynt round: the HOA strategy automaton (states, edges with guards)\n"
 		<< "  - ABA oracle feasibility check for each strategy edge\n"
-		<< "  - final synthesized safety formula\n"
+		<< "  - the verdict of `realizable`, which may also come from the data game or later\n"
+		<< "    refinement rounds (the trace says so when it differs from the first round)\n"
+		<< "  - how `run` executes it: the safety formula, or the strategy of the data game\n"
 		<< "\n";
 		break;
 	case tau::run_sym: out
@@ -2261,6 +2269,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  --<type>                           uses the specified type for the solution (sbf or tau)\n"
 		<< "\n"
 		<< "every value of the assignment is a constant (lgrs gives the reproductive solution)\n"
+		<< "with an option, put the formula in parentheses: solve --min (x = y)\n"
 		<< "\n";
 		break;
 	case tau::lgrs_sym: out
@@ -2269,8 +2278,6 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  lgrs <tau_eq>           computes a LGRS for a given equation\n"
 		<< "  lgrs <repl_history>     computes a LGRS for the equation stored at the specified repl history position\n"
-		<< "options:\n"
-		<< "  --<type>                uses the specified type for the solution\n"
 		<< "\n";
 		break;
 	case tau::whatis_sym: out
@@ -2332,7 +2339,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 	case tau::realizable_sym: out
 		<< "the realizable command checks if a Tau specification is realizable and if so prints T and else F\n\n"
 		<< "a tau specification is realizable if there exists a winning system strategy that, for\n"
-		<< "every possible sequence of inputs, produces outputs satisfying the specification at every point in time\n"
+		<< "every possible sequence of inputs, produces outputs whose trace satisfies the specification\n"
+		<< "(an always part at every step, a sometimes part at some step)\n"
+		<< "an undecided specification prints an UNKNOWN error instead of T or F\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  realizable <rr>              checks the given tau formula with additional predicate and function definitions for realizability\n"
@@ -2342,12 +2351,32 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 	case tau::unrealizable_sym: out
 		<< "the unrealizable command checks if a Tau specification is unrealizable and if so prints T and else F\n\n"
 		<< "a tau specification is unrealizable if no system strategy exists that, for every possible\n"
-		<< "sequence of inputs, produces outputs satisfying the specification at every point in time\n"
+		<< "sequence of inputs, produces outputs whose trace satisfies the specification\n"
+		<< "an undecided specification prints an UNKNOWN error instead of T or F\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  unrealizable <rr>              checks the given tau formula with additional predicate and function definitions for unrealizability\n"
 		<< "  unrealizable <tau>             checks the given tau formula for unrealizability\n"
 		<< "  unrealizable <repl_history>    checks the Tau formula stored at the specified repl history position for unrealizability\n";
+		break;
+	case tau::unrealizable_core_sym: out
+		<< "the unrealizable_core command prints a subset-minimal set of the top-level conjuncts\n"
+		<< "of a Tau specification that is already unrealizable (`always (A && B)` counts as\n"
+		<< "`always A` and `always B`); it prints `realizable` when the specification is\n"
+		<< "realizable\n"
+		<< "\n"
+		<< "usage:\n"
+		<< "  unrealizable_core <tau>          prints the core of the given specification\n"
+		<< "  unrealizable_core <repl_history> prints the core of the specification at the given history position\n";
+		break;
+	case tau::explain_sym: out
+		<< "the explain command says why a Tau specification is unrealizable: it prints the\n"
+		<< "unrealizable core, then the environment's winning strategy against the core (the\n"
+		<< "counter-strategy, a Moore machine over the atoms it names), when ltlsynt decided it\n"
+		<< "\n"
+		<< "usage:\n"
+		<< "  explain <tau>                    explains the given specification\n"
+		<< "  explain <repl_history>           explains the specification at the given history position\n";
 		break;
 	case tau::dnf_sym: out
 		<< "dnf converts a Tau expression to disjunctive normal form (DNF)\n"

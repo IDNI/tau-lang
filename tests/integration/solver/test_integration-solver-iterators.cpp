@@ -245,7 +245,7 @@ TEST_SUITE("minterm_inequality_system_range") {
 		CHECK ( count == 7 );
 	}
 
-	TEST_CASE("two inequalities with two vars") {
+	TEST_CASE("two inequalities with one var") {
 		const char* sample1 = "a != 0.";
 		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
 		tref fm1 = nso_rr.value().main->get();
@@ -271,7 +271,7 @@ TEST_SUITE("minterm_inequality_system_range") {
 		CHECK ( count == 9 );
 	}
 
-	TEST_CASE("three inequalities with two vars") {
+	TEST_CASE("two inequalities with three vars") {
 		const char* sample1 = "a | b | c != 0.";
 		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
 		tref fm1 = nso_rr.value().main->get();
@@ -300,5 +300,235 @@ TEST_SUITE("solver guards") {
 		REQUIRE( fm != nullptr );
 		auto r = solve<node_t>(fm, solver_options{});
 		CHECK_FALSE( r.has_value() );
+	}
+}
+
+TEST_SUITE("minterm_iterator boundaries") {
+
+	static tref bf_of(const char* src) {
+		tref n = get_nso_rr<node_t>(tau::get(src).value_or(nullptr)).value().main->get();
+		return tt(n) | tau::bf_eq | tau::bf | tt::ref;
+	}
+
+	TEST_CASE("a variable-free function has no minterm") {
+		tref one = tau::_1(sbf_type_id<node_t>());
+		minterm_iterator<node_t> it(one);
+		CHECK ( it == minterm_iterator<node_t>::end );
+		CHECK ( minterm_range<node_t>(one).empty() );
+	}
+
+	TEST_CASE("the all-negative minterm comes first when it is non-zero") {
+		// (x | y)' = x'y': its only minterm is the first one tried
+		tref f = (~tau::get(bf_of("x | y = 0."))).get();
+		minterm_iterator<node_t> it(f);
+		REQUIRE ( it != minterm_iterator<node_t>::end );
+		CHECK ( ++it == minterm_iterator<node_t>::end );
+	}
+
+	TEST_CASE("a prefix whose cofactor is 0 skips the rest of its choices") {
+		// (x | y | z)' vanishes once any variable is 1
+		tref f = (~tau::get(bf_of("x | y | z = 0."))).get();
+		minterm_range<node_t> rng(f);
+		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
+		CHECK ( count == 1 );
+	}
+}
+
+// solve_minterm_system over sbf, which needs options.type_id to read the
+// coefficients: each minterm system with non-zero coefficients is solvable.
+TEST_SUITE("solve_minterm_system over sbf") {
+
+	static tref sbf_splitter_one_tref() {
+		using node = tau_lang::node<bv, sbf_ba>;
+		using tau = tree<node>;
+		return tau::get(tau::bf, tau::get_ba_constant(typename tau::constant(sbf_splitter_one()), sbf_type<node>()));
+	}
+
+	static minterm_system<node_t> minterms_of(const std::vector<std::string>& src) {
+		minterm_system<node_t> system;
+		for (const auto& mt : src) system.insert(
+			get_nso_rr<node_t>(tau::get(mt).value_or(nullptr)).value().main->get());
+		return system;
+	}
+
+	static bool solves(const std::vector<std::string>& src) {
+		auto system = minterms_of(src);
+		solver_options options = {
+			.splitter_one = sbf_splitter_one_tref(),
+			.mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>()
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		if (!solution_r.has_value() || !solution_r.value().has_value())
+			return false;
+		auto solution = std::move(solution_r).value();
+		bool check = true;
+		for (tref equation : system)
+			check = check && check_solution<node_t>(equation, solution.value());
+		return check;
+	}
+
+	TEST_CASE("same exponent: {a} x and {b} x") {
+		CHECK( solves({ "{a}:sbf x != 0.", "{b}:sbf x != 0." }) );
+	}
+
+	TEST_CASE("overlapping coefficients, one not within the other") {
+		CHECK( solves({ "({a}:sbf | {b}:sbf) x != 0.", "{a}:sbf x' != 0." }) );
+	}
+
+	TEST_CASE("overlapping coefficients, the first within the second") {
+		CHECK( solves({ "{a}:sbf x != 0.", "({a}:sbf | {b}:sbf) x' != 0." }) );
+	}
+
+	TEST_CASE("equal coefficients 1 take the splitter of one") {
+		CHECK( solves({ "x : sbf != 0.", "(x : sbf)' != 0." }) );
+	}
+
+	TEST_CASE("equal coefficients other than 1 take their own splitter") {
+		CHECK( solves({ "{a}:sbf x != 0.", "{a}:sbf x' != 0." }) );
+	}
+
+	TEST_CASE("disjoint coefficients are kept as they are") {
+		CHECK( solves({ "{a}:sbf x != 0.", "{a}:sbf' x' != 0." }) );
+	}
+
+	TEST_CASE("equal coefficients 1 without a splitter of one give no solution") {
+		auto system = minterms_of({ "x : sbf != 0.", "(x : sbf)' != 0." });
+		solver_options options = {
+			.splitter_one = nullptr,
+			.mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>()
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		REQUIRE( solution_r.has_value() );
+		CHECK( !solution_r.value().has_value() );
+	}
+}
+
+TEST_SUITE("find_solution and solve_system edges") {
+
+	static tref eq_of(const char* src) {
+		return get_nso_rr<node_t>(tau::get(src).value_or(nullptr)).value().main->get();
+	}
+
+	TEST_CASE("find_solution of a disequality has no solution") {
+		auto s = find_solution<node_t>(eq_of("x : sbf != 0."));
+		REQUIRE( s.has_value() );
+		CHECK( !s.value().has_value() );
+	}
+
+	TEST_CASE("find_solution of a variable-free equation has no solution") {
+		tref eq;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			eq = tau::get(tau::wff, tau::get(tau::bf_eq, {
+				tau::_1(sbf_type_id<node_t>()),
+				tau::_0(sbf_type_id<node_t>()) }));
+		}
+		REQUIRE( tau::get(eq).child_is(tau::bf_eq) );
+		auto s = find_solution<node_t>(eq);
+		REQUIRE( s.has_value() );
+		CHECK( !s.value().has_value() );
+	}
+
+	static solver_options sbf_options() {
+		return { .mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>() };
+	}
+
+	TEST_CASE("solve_system without an equality solves the inequalities") {
+		equation_system<node_t> system;
+		tref neq = eq_of("x : sbf != 0.");
+		system.second.insert(neq);
+		auto s = solve_system<node_t>(system, sbf_options());
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		CHECK( check_solution<node_t>(neq, s.value().value()) );
+	}
+
+	TEST_CASE("solve_system without inequalities solves the equality") {
+		equation_system<node_t> system;
+		tref eq = eq_of("x : sbf = 0.");
+		system.first = eq;
+		auto s = solve_system<node_t>(system, sbf_options());
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		CHECK( check_solution<node_t>(eq, s.value().value()) );
+	}
+
+	TEST_CASE("solve_system: an inequality the equality makes false") {
+		// x = 0 leaves x != 0 no room
+		equation_system<node_t> system;
+		system.first = eq_of("x : sbf = 0.");
+		system.second.insert(eq_of("x : sbf != 0."));
+		auto s = solve_system<node_t>(system, sbf_options());
+		REQUIRE( s.has_value() );
+		CHECK( !s.value().has_value() );
+	}
+}
+
+TEST_SUITE("atomless_choose_value_ledger declines") {
+
+	static tref sbf_one() {
+		using node = tau_lang::node<bv, sbf_ba>;
+		using tau = tree<node>;
+		return tau::get(tau::bf, tau::get_ba_constant(typename tau::constant(sbf_splitter_one()), sbf_type<node>()));
+	}
+
+	static tref reduced(tref t) {
+		return bf_reduce_canonical<node_t>()(t).value();
+	}
+
+	// The bf node of the constant {a}:sbf, in canonical form.
+	static tref constant_a() {
+		tref eq = get_nso_rr<node_t>(tau::get("x : sbf = {a}:sbf.")
+			.value_or(nullptr)).value().main->get();
+		tref c = tau::get(eq).find_top(is_child<node_t, tau::ba_constant>);
+		REQUIRE( c != nullptr );
+		return reduced(c);
+	}
+
+	static solver_options ledger_options(fresh_element_ledger& ledger) {
+		return { .splitter_one = sbf_one(), .mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>(), .ledger = &ledger };
+	}
+
+	TEST_CASE("a row whose cofactors are not complements") {
+		fresh_element_ledger ledger;
+		const size_t sbf = sbf_type_id<node_t>();
+		std::vector<std::pair<tref, tref>> cofactors{
+			{ tau::_0(sbf), constant_a() } };
+		auto x = atomless_choose_value_ledger<node_t>(cofactors, sbf,
+			ledger_options(ledger));
+		REQUIRE( x.has_value() );
+		CHECK( !x.value().has_value() );
+	}
+
+	TEST_CASE("a region past the constant size budget") {
+		fresh_element_ledger ledger;
+		const size_t sbf = sbf_type_id<node_t>();
+		tref a = constant_a();
+		tref na = reduced((~tau::get(a)).get());
+		std::vector<std::pair<tref, tref>> cofactors{ { a, na } };
+		const size_t saved = max_constant_size;
+		max_constant_size = 1;
+		auto x = atomless_choose_value_ledger<node_t>(cofactors, sbf,
+			ledger_options(ledger));
+		max_constant_size = saved;
+		REQUIRE( x.has_value() );
+		CHECK( !x.value().has_value() );
+	}
+
+	TEST_CASE("exclusions that leave no fresh region") {
+		fresh_element_ledger ledger;
+		const size_t sbf = sbf_type_id<node_t>();
+		tref a = constant_a();
+		tref na = reduced((~tau::get(a)).get());
+		tref nna = reduced((~tau::get(na)).get());
+		std::vector<std::pair<tref, tref>> cofactors{ { a, na }, { na, nna } };
+		auto x = atomless_choose_value_ledger<node_t>(cofactors, sbf,
+			ledger_options(ledger));
+		REQUIRE( x.has_value() );
+		CHECK( !x.value().has_value() );
 	}
 }

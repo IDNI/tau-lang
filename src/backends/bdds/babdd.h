@@ -440,30 +440,33 @@ template<typename B> B get_one() { return B::one(); }
 
 /* The BDD engine over base Boolean algebra B: a hash-consed,
  * multi-terminal BDD whose leaves are elements of B (not just 0/1), so
- * a bdd value is either a decision node or a constant of B.
+ * a bdd value is either a decision node or a constant of B. The
+ * two-element algebra Bool has its own engine, bdd<Bool, o> below.
  *
  * Ownership/interning model: all state is static per (B, o)
- * instantiation. V is the append-only universe owning every node
- * (variable-free node_skeletons when shifters are on, full bdd_nodes
- * otherwise) and every interned leaf constant; Mn and Mb map nodes and
- * constants back to their V index so structurally equal bdds are
- * stored exactly once. Nodes are never freed. All functions are
- * denoted by lightweight bdd_ref values (index + inverter bits +
- * shift, see bdd_reference); T and F are the canonical constants.
- * The universe is seeded once by the static initializer I (bdd_init).
+ * instantiation. V is the append-only universe owning every node (as
+ * a variable-free node_skeleton) and every interned leaf constant; Mn
+ * and Mb map nodes and constants back to their V index so
+ * structurally equal bdds are stored exactly once. Nodes are never
+ * freed. All functions are denoted by lightweight bdd_ref values
+ * (index + inverter bits + shift, see bdd_reference); T and F are the
+ * canonical constants. The universe is seeded once by the static
+ * initializer I (bdd_init).
  *
- * Operation results are memoized in the *_memo caches; with shifters,
- * cache keys are shift-normalized (see check_cache) so entries are
- * shared between uniformly shifted instances of the same structure.
+ * Operation results are memoized in the *_memo caches; cache keys are
+ * shift-normalized (see check_cache) so entries are shared between
+ * uniformly shifted instances of the same structure.
  */
 template<typename B, bdd_options o = bdd_options<>::create()>
 struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order(), o.idW, o.shiftW>>, B> {
 	using bdd_ref = bdd_reference<o.has_varshift(), o.has_inv_order(), o.idW, o.shiftW>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::variant<bdd_node_t, B> base;
-	static_assert(!o.has_node_cap(), "NODE_CAP is implemented for Bool only");
+	static_assert(o.has_inv_in() && o.has_inv_out() && o.has_varshift()
+		&& !o.has_inv_order() && !o.has_node_cap(),
+		"the other option sets are implemented for Bool only");
 
-	// This class is placed into the bdd universe if variable shifters are used
+	// The entry of the bdd universe: a node skeleton or a leaf constant
 	struct bdd_skeleton : std::variant<node_skeleton<bdd_ref>, B> {
 		using base = std::variant<node_skeleton<bdd_ref>, B>;
 		bdd_skeleton(bdd_ref h, bdd_ref l) : base(node_skeleton<bdd_ref>(h, l)) {}
@@ -476,26 +479,21 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	bdd(uint_t v, bdd_ref h, bdd_ref l) : base(bdd_node_t(v, h, l)) {}
 	/// Value holding @p n, a bdd_node_t or a constant of B.
 	explicit bdd(const auto& n) : base(n) {}
-	//bdd(const B& b) : base(b) {}
 
 	// true iff this value / the referenced entry is a leaf constant
 	bool leaf() const { return holds_alternative<B>(*this); }
 	static bool leaf(bdd_ref n) { return holds_alternative<B>(V[n.idx()]); }
 	// Variable-order comparator: var_cmp(a, b) is true when a comes
-	// strictly before b in the BDD order (ascending by default,
-	// descending with INV_ORDER)
-	static bool (*var_cmp)(uint_t, uint_t);
+	// strictly before b in the (ascending) BDD order
+	static bool var_cmp(uint_t vl, uint_t vr) { return vl < vr; }
 
 	// Static-init hook: constructing I runs bdd_init<B, o>() once
 	struct initializer { initializer(); };
 
 	// The node universe: owns every node and interned leaf constant
-	inline static std::conditional<o.has_varshift(),
-			std::vector<bdd_skeleton>, std::vector<bdd>>::type V;
+	inline static std::vector<bdd_skeleton> V;
 	// Interning map: node -> its index in V
-	inline static std::conditional<o.has_varshift(),
-			std::unordered_map<node_skeleton<bdd_ref>, size_t>,
-			std::unordered_map<bdd_node_t, size_t>>::type Mn;
+	inline static std::unordered_map<node_skeleton<bdd_ref>, size_t> Mn;
 	// Interning map: leaf constant of B -> its index in V
 	inline static std::map<B, size_t> Mb;
 	// Canonical references to the constants one and zero
@@ -504,168 +502,80 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 
 	// Caches for bdd operations
 	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> and_memo;
-	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> or_memo;
-	inline static std::unordered_map<bdd_ref, bdd_ref> not_memo;
-	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> ex_memo;
 	inline static std::unordered_map<std::pair<bdd_ref, uint_t>, bdd_ref> all_memo;
 
 	/* Memo lookup/store with shift-normalized keys.
 	 *
-	 * With variable shifters, structurally equal bdds rooted at
-	 * different variables share one skeleton and differ only in the
-	 * shift fields, and the operations below commute with a uniform
-	 * variable shift. Keys (operands, and for ex/all the quantified
-	 * variable) are therefore rebased so the topmost variable of the
-	 * operation becomes canonical, letting a single cache entry serve
-	 * every shifted instance; the cached result is stored rebased the
-	 * same way and is rebased back to the query's level on a hit.
-	 * Variants: (x) rebases by x's own top variable; (x, v) also
-	 * rebases the quantified variable v, in unsigned arithmetic so that
-	 * a v above the top wraps and keeps its own key; (x, y) rebases
-	 * both operands by their common reference level d (the first
-	 * variable in the BDD order: max of the shifts with INV_ORDER, min
-	 * otherwise), so only the operands' relative offset is keyed.
-	 * Without shifters the keys are used as-is. check_cache returns
-	 * true on a hit and replaces x with the (rebased) cached result.
+	 * Structurally equal bdds rooted at different variables share
+	 * one skeleton and differ only in the shift fields, and the
+	 * operations below commute with a uniform variable shift. Keys
+	 * (operands, and for all the quantified variable) are therefore
+	 * rebased so the topmost variable of the operation becomes
+	 * canonical, letting a single cache entry serve every shifted
+	 * instance; the cached result is stored rebased the same way and
+	 * is rebased back to the query's level on a hit. Variants: (x, v)
+	 * rebases by x's own top variable and also rebases the quantified
+	 * variable v; (x, y) rebases both operands by their common
+	 * reference level d (the first variable in the BDD order, the min
+	 * of the shifts), so only the operands' relative offset is keyed.
+	 * check_cache returns true on a hit and replaces x with the
+	 * (rebased) cached result.
 	 */
 	// With a full table every memoized operation answers F at once: the
 	// result is unknown anyway, and without memo writes the recursion
 	// would otherwise not be bounded by the memos.
-	static bool check_cache(bdd_ref& x, const auto& cache) {
-		if (bdd_node_table_exhausted) return x = F, true;
-		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			if (auto it = cache.find(bdd_ref::to_cache_node(x, x.shift));
-				it != cache.end()) {
-				x = bdd_ref::from_cache_node(it->second, x.shift);
-				return true;
-			} else return false;
-		}
-		if constexpr (o.has_varshift()) {
-			if (auto it = cache.find(bdd_ref::to_shift_node(x, x.shift));
-				it != cache.end()){
-				x = bdd_ref::to_bdd_node(it->second, x.shift);
-				return true;
-			} else return false;
-		} else {
-			if (auto it = cache.find(x); it != cache.end())
-				return x = it->second, true;
-			else return false;
-		}
-	}
-
 	static bool check_cache(bdd_ref& x, bdd_ref y, const auto& cache) {
 		if (bdd_node_table_exhausted) return x = F, true;
-		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			auto d = std::max(x.shift, y.shift);
-			if (auto it = cache.find({bdd_ref::to_cache_node(x, d),
-						  bdd_ref::to_cache_node(y, d)});
-				it != cache.end()) {
-				x = bdd_ref::from_cache_node(it->second, d);
-				return true;
-			} else return false;
-		}
-		if constexpr (o.has_varshift()) {
-			uint_t d = std::min(x.shift, y.shift);
-			if (auto it = cache.find({bdd_ref::to_shift_node(x, d),
-						  bdd_ref::to_shift_node(y, d)});
-				it != cache.end()) {
-				x = bdd_ref::to_bdd_node(it->second, d);
-				return true;
-			} else return false;
-		} else {
-			if (auto it = cache.find({x,y}); it != cache.end())
-				return x = it->second, true;
-			else return false;
-		}
+		const auto d = std::min(x.shift, y.shift);
+		if (auto it = cache.find({bdd_ref::to_shift_node(x, d),
+					  bdd_ref::to_shift_node(y, d)});
+			it != cache.end()) {
+			x = bdd_ref::to_bdd_node(it->second, d);
+			return true;
+		} else return false;
 	}
 
 	static bool check_cache(bdd_ref& x, uint_t v, const auto& cache){
 		if (bdd_node_table_exhausted) return x = F, true;
-		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			if (auto it = cache.find(
-					{bdd_ref::to_cache_node(x, x.shift),
-					 x.shift + 1 - v}); it != cache.end()) {
-				x = bdd_ref::from_cache_node(it->second, x.shift);
-				return true;
-			} else return false;
-		}
-		if constexpr (o.has_varshift()) {
-			if (auto it = cache.find(
-					{bdd_ref::to_shift_node(x, x.shift),
-					 v - (x.shift - 1)}); it != cache.end()) {
-				x = bdd_ref::to_bdd_node(it->second, x.shift);
-				return true;
-			} else return false;
-		} else {
-			if (auto it = cache.find({x,v}); it != cache.end())
-				return x = it->second, true;
-			else return false;
-		}
+		if (auto it = cache.find(
+				{bdd_ref::to_shift_node(x, x.shift),
+				 v - (x.shift - 1)}); it != cache.end()) {
+			x = bdd_ref::to_bdd_node(it->second, x.shift);
+			return true;
+		} else return false;
 	}
 
 	// Store result r under the key check_cache looks up for the same
 	// operands, rebased the same way; no write while the node table is
 	// exhausted.
-	static void update_cache(bdd_ref x, bdd_ref r, auto& cache) {
-		if (bdd_node_table_exhausted) return;
-		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			cache.emplace(bdd_ref::to_cache_node(x, x.shift),
-				      bdd_ref::to_cache_node(r, x.shift));
-		} else if constexpr (o.has_varshift()) {
-			cache.emplace(bdd_ref::to_shift_node(x, x.shift),
-				      bdd_ref::to_shift_node(r, x.shift));
-		} else cache.emplace(std::move(x), std::move(r));
-	}
-
 	static void update_cache(bdd_ref x, uint_t v, bdd_ref r, auto& cache) {
 		if (bdd_node_table_exhausted) return;
-		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			cache.emplace(std::pair<bdd_ref, uint_t>{
-					      bdd_ref::to_cache_node(x, x.shift),
-					      x.shift + 1 - v},
-				      bdd_ref::to_cache_node(r, x.shift));
-		} else if constexpr (o.has_varshift()) {
-			cache.emplace(std::pair<bdd_ref, uint_t>{
-					      bdd_ref::to_shift_node(x, x.shift),
-					      v - (x.shift - 1)},
-				      bdd_ref::to_shift_node(r, x.shift));
-		} else cache.emplace(
-			std::pair<bdd_ref, uint_t>{std::move(x), v}, std::move(r));
+		cache.emplace(std::pair<bdd_ref, uint_t>{
+				      bdd_ref::to_shift_node(x, x.shift),
+				      v - (x.shift - 1)},
+			      bdd_ref::to_shift_node(r, x.shift));
 	}
 
 	static void update_cache(bdd_ref x, bdd_ref y, bdd_ref r, auto &cache) {
 		if (bdd_node_table_exhausted) return;
-		if constexpr (o.has_varshift() && o.has_inv_order()) {
-			auto d = std::max(x.shift, y.shift);
-			cache.emplace(std::array<bdd_ref, 2>{
-					      bdd_ref::to_cache_node(x, d),
-					      bdd_ref::to_cache_node(y, d)},
-				      bdd_ref::to_cache_node(r, d));
-		} else if constexpr (o.has_varshift()) {
-			uint_t d = std::min(x.shift, y.shift);
-			cache.emplace(std::array<bdd_ref, 2>{
-					      bdd_ref::to_shift_node(x, d),
-					      bdd_ref::to_shift_node(y, d)},
-				      bdd_ref::to_shift_node(r, d));
-		} else cache.emplace(
-			std::array<bdd_ref, 2>{std::move(x), std::move(y)},
-			std::move(r));
+		const auto d = std::min(x.shift, y.shift);
+		cache.emplace(std::array<bdd_ref, 2>{
+				      bdd_ref::to_shift_node(x, d),
+				      bdd_ref::to_shift_node(y, d)},
+			      bdd_ref::to_shift_node(r, d));
 	}
 
 	// Canonicalize operand order of a commutative operation (sort by
 	// id, then shift) so both argument orders hit one cache entry
 	static void mk_order_canonical(bdd_ref& x, bdd_ref& y) {
-		if constexpr (o.has_varshift())
-			if (x.id == y.id && x.shift > y.shift) std::swap(x, y);
+		if (x.id == y.id && x.shift > y.shift) std::swap(x, y);
 		if(x.id > y.id) std::swap(x,y);
 	}
 
 	// True iff y is x with the output inverter toggled, i.e. its
-	// complement; always false without output inverters
+	// complement
 	static bool negation_of(bdd_ref x, bdd_ref y) {
-		if constexpr (o.has_inv_out()) {
-			return bdd_ref::flip_out(x) == y;
-		} else return false;
+		return bdd_ref::flip_out(x) == y;
 	}
 
 	// Intern the decoded node n, see add(v, h, l)
@@ -678,58 +588,37 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		return bdd_node_table_exhausted = true;
 	}
 
+	// shiftW-bit shifts hold variables below 2^shiftW; the mask of a
+	// bdd_reference would turn a larger one into another variable, or
+	// into the leaf marker 0 (see bdd_node_table_exhausted)
+	static bool shift_full(uint_t v) {
+		if (uint64_t{v} < (uint64_t{1} << o.shiftW)) return false;
+		return bdd_node_table_exhausted = true;
+	}
+
 	// Canonicalizing node constructor ("mk"): returns the unique
-	// reference denoting (v ? h : l). Collapses h == l; with input
-	// inverters orders the children by id, recording a swap in the
-	// reference's in bit; with output inverters normalizes the stored
-	// node so its low child is non-inverted, moving the complement
-	// into the reference's out bit -- so a function and its
-	// complement share one stored node.
+	// reference denoting (v ? h : l). Collapses h == l; orders the
+	// children by id, recording a swap in the reference's in bit;
+	// normalizes the stored node so its low child is non-inverted,
+	// moving the complement into the reference's out bit -- so a
+	// function and its complement share one stored node. The children
+	// are rebased to v-relative form and the variable-free skeleton is
+	// interned; v travels in the returned reference's shift field.
 	static bdd_ref add(uint_t v, bdd_ref h, bdd_ref l) {
-#ifdef DEBUG
-		if constexpr (o.has_varshift()) assert(v < pow(2, o.shiftW));
-#endif
 		if (h == l) return h;
+		if (shift_full(v)) return F;
 #ifdef DEBUG
-		auto p = get(l), q = get(h);
-		if constexpr (!o.has_inv_in()) {
-			if (!p.leaf()) assert(var_cmp(v, std::get<bdd_node_t>(p).v));
-			if (!q.leaf()) assert(var_cmp(v, std::get<bdd_node_t>(q).v));
-		}
+		if (!leaf(l)) assert(var_cmp(v, get_node(l).v));
+		if (!leaf(h)) assert(var_cmp(v, get_node(h).v));
 #endif
 		bool in = false, out = false;
-        	if constexpr (o.has_inv_in())
-			if(h.id < l.id)
-				std::swap(h, l), in = true;
-		if constexpr (o.has_inv_out())
-			if (l.out) {
-				h = bdd_ref::flip_out(h);
-				l = bdd_ref::flip_out(l);
-				out = true;
-			}
-		if constexpr (o.has_varshift()) return add_with_shift(v, h, l, in, out);
-		else return add_without_shift(v, h, l, in, out);
-	}
-
-	// Intern the canonicalized node (v, h, l) in Mn/V and return a
-	// reference carrying the in/out inverter flags computed by add()
-	static bdd_ref
-	add_without_shift(uint_t v, const bdd_ref &h, const bdd_ref &l, bool in,
-			  bool out) {
-		bdd_node_t n(v, h, l);
-		if (auto it = Mn.find(n); it != Mn.end())
-			return bdd_ref(in, out, it->second);
-		if (table_full()) return F;
-		Mn.emplace(n, V.size());
-		V.emplace_back(n);
-		return bdd_ref(in, out, V.size() - 1);
-	}
-
-	// Shifted variant of add_without_shift: rebases the children to
-	// v-relative form and interns the variable-free skeleton; the
-	// variable v travels in the returned reference's shift field
-	static bdd_ref
-	add_with_shift(uint_t v, bdd_ref &h, bdd_ref &l, bool in, bool out) {
+		if(h.id < l.id)
+			std::swap(h, l), in = true;
+		if (l.out) {
+			h = bdd_ref::flip_out(h);
+			l = bdd_ref::flip_out(l);
+			out = true;
+		}
 		h = bdd_ref::to_shift_node(h, v);
 		l = bdd_ref::to_shift_node(l, v);
 		node_skeleton<bdd_ref> n(h, l);
@@ -742,57 +631,44 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	}
 
 	// Intern the leaf constant b and return its reference; false and
-	// true map to F and T, and with output inverters an already
-	// interned ~b is reused via the out bit
+	// true map to F and T, and an already interned ~b is reused via the
+	// out bit
 	static bdd_ref add(const B& b) {
 		if (b == false) return F;
 		if (b == true) return T;
 		if (auto it = Mb.find(b); it != Mb.end()) return bdd_ref(0,0,it->second);
-		else if constexpr (o.has_inv_out())
-			if ((it = Mb.find(~b)) != Mb.end()) return bdd_ref(0,1,it->second);
+		else if ((it = Mb.find(~b)) != Mb.end()) return bdd_ref(0,1,it->second);
 		if (table_full()) return F;
 		Mb.emplace(b, V.size());
 		V.emplace_back(b);
 		return bdd_ref(0, 0, V.size()-1);
 	}
 
-	// Decode a reference into the bdd value it denotes: fetch the
-	// stored entry (restoring the children's absolute variables from
-	// a skeleton), then apply the out inverter (complement the leaf,
-	// or flip the children's out bits) and the in inverter (swap the
-	// children)
-	static bdd get(bdd_ref n) {
-		constexpr auto get_bdd_node = [](const bdd_ref n) {
-			if constexpr (o.has_varshift()) {
-				const bdd_skeleton& s = V[n.idx()];
-				if(s.leaf()) return bdd(std::get<B>(s));
-				const auto& x = std::get<node_skeleton<bdd_ref>>(s);
-				return bdd(n.shift, bdd_ref::to_bdd_node(x.h, n.shift),
-					   bdd_ref::to_bdd_node(x.l, n.shift));
-			} else return V[n.idx()];
-		};
-#ifdef DEBUG
-		if constexpr (!o.has_inv_out()) assert(!n.out);
-		if constexpr (!o.has_inv_in()) assert(!n.in);
-#endif
-		const auto& b = get_bdd_node(n);
-		if constexpr (!o.has_inv_out())
-			if (n.id == 0) return b;
-		if (!n.out) {
-			if constexpr (!o.has_inv_in()) return b;
-			if(leaf(n)) return b;
-			const auto &t = std::get<bdd_node_t>(b);
-			return !n.in ? b : bdd(t.v, t.l, t.h);
-		}
-		if (leaf(n)) return bdd(~std::get<B>(b));
-		const auto& t = std::get<bdd_node_t>(b);
-		return !n.in ? bdd(t.v, bdd_ref::flip_out(t.h), bdd_ref::flip_out(t.l)) :
-		       bdd(t.v, bdd_ref::flip_out(t.l), bdd_ref::flip_out(t.h));
+	// Decode a reference to a decision node: restore the children's
+	// absolute variables from the stored skeleton, then apply the in
+	// inverter (swap the children) and the out inverter (flip the
+	// children's out bits).
+	static bdd_node_t get_node(bdd_ref n) {
+		const node_skeleton<bdd_ref>& s =
+			std::get<node_skeleton<bdd_ref>>(V[n.idx()]);
+		bdd_ref h = bdd_ref::to_bdd_node(s.h, n.shift),
+			l = bdd_ref::to_bdd_node(s.l, n.shift);
+		if (n.in) std::swap(h, l);
+		if (n.out) h = bdd_ref::flip_out(h), l = bdd_ref::flip_out(l);
+		return bdd_node_t(n.shift, h, l);
 	}
 
-	// Decode a reference known to denote a leaf / a decision node
-	static B get_elem(bdd_ref x) { return std::get<B>(get(x)); }
-	static bdd_node_t get_node(bdd_ref x) { return std::get<bdd_node_t>(get(x)); }
+	// Decode a reference known to denote a leaf: its constant,
+	// complemented by the out inverter
+	static B get_elem(bdd_ref n) {
+		const B& b = std::get<B>(V[n.idx()]);
+		return n.out ? ~b : b;
+	}
+
+	// Decode a reference into the bdd value it denotes
+	static bdd get(bdd_ref n) {
+		return leaf(n) ? bdd(get_elem(n)) : bdd(get_node(n));
+	}
 
 	// The literal of variable |v|: positive v gives the function "v",
 	// negative v its complement; registers |v| in var_dict
@@ -804,34 +680,16 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		return v > 0 ? add(av, T, F) : add(av, F, T);
 	}
 
-	// Complement: O(1) out-bit flip with output inverters, otherwise
-	// a memoized recursion negating the leaves in B
-	static bdd_ref bdd_not(bdd_ref x) {
-		if constexpr (o.has_inv_out()) return bdd_ref::flip_out(x);
-		else {
-			if (x == T) return F;
-			if (x == F) return T;
-			if (check_cache(x, not_memo)) return x;
-
-			const bdd& xx = get(x);
-			if(xx.leaf()) {
-				auto r = add(~std::get<B>(xx));
-				return update_cache(x, r, not_memo), r;
-			}
-			const bdd_node_t &nx = std::get<bdd_node_t>(xx);
-			auto r = add(nx.v, bdd_not(nx.h), bdd_not(nx.l));
-			return update_cache(x, r, not_memo), r;
-		}
-	}
+	// Complement: O(1) out-bit flip
+	static bdd_ref bdd_not(bdd_ref x) { return bdd_ref::flip_out(x); }
 
 	// Conjunction with a constant of B, pushed down into the leaves
 	static bdd_ref bdd_and(bdd_ref x, const B& b) {
 		if (x == T) return add(b);
 		if (x == F) return F;
 		if (check_cache(x, add(b), and_memo)) return x;
-		const bdd& xx = get(x);
-		if (xx.leaf()) return add(b & std::get<B>(xx));
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
+		if (leaf(x)) return add(b & get_elem(x));
+		const bdd_node_t nx = get_node(x);
 		bdd_ref y = add(nx.v, bdd_and(nx.h, b), bdd_and(nx.l, b));
 #ifdef DEBUG
 		if (b == true) assert(y == x);
@@ -849,11 +707,9 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		if (negation_of(x, y)) return F;
 		mk_order_canonical(x,y);
 		if (check_cache(x, y, and_memo)) return x;
-		const bdd &xx = get(x), &yy = get(y);
-		if (xx.leaf()) return bdd_and(y, std::get<B>(xx));
-		if (yy.leaf()) return bdd_and(x, std::get<B>(yy));
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
-		const bdd_node_t &ny = std::get<bdd_node_t>(yy);
+		if (leaf(x)) return bdd_and(y, get_elem(x));
+		if (leaf(y)) return bdd_and(x, get_elem(y));
+		const bdd_node_t nx = get_node(x), ny = get_node(y);
 		bdd_ref r;
 		if (nx.v == ny.v)
 			r =	add(nx.v,
@@ -865,75 +721,25 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		return update_cache(x, y, r, and_memo), r;
 	}
 
-	// Disjunction with a constant of B, pushed down into the leaves
-	static bdd_ref bdd_or(bdd_ref x, const B& b) {
-		if (x == T) return T;
-		if (x == F) return add(b);
-		if (check_cache(x, add(b), or_memo)) return x;
-		const bdd& xx = get(x);
-		if (xx.leaf()) {
-			return add(b | std::get<B>(xx));
-		}
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
-		bdd_ref y = add(nx.v, bdd_or(nx.h, b), bdd_or(nx.l, b));
-#ifdef DEBUG
-		if (b == true) assert(y == T);
-#endif
-		return update_cache(x, add(b), y, or_memo), y;
-	}
-
-	// Disjunction: derived from bdd_and by De Morgan when output
-	// inverters make complement free, otherwise the dual of bdd_and
+	// Disjunction: derived from bdd_and by De Morgan, complement being
+	// free
 	static bdd_ref bdd_or(bdd_ref x, bdd_ref y){
-		if constexpr (o.has_inv_out())
-			return bdd_ref::flip_out(
-				bdd_and(bdd_ref::flip_out(x), bdd_ref::flip_out(y)));
-		else {
-			if (x == T || y == T) return T;
-			if (x == F) return y;
-			if (y == F) return x;
-			if (negation_of(x, y)) return T;
-			mk_order_canonical(x,y);
-			if (check_cache(x, y, or_memo)) return x;
-			const bdd &xx = get(x), &yy = get(y);
-			if (xx.leaf()) return bdd_or(y, std::get<B>(xx));
-			if (yy.leaf()) return bdd_or(x, std::get<B>(yy));
-			const bdd_node_t &nx = std::get<bdd_node_t>(xx);
-			const bdd_node_t &ny = std::get<bdd_node_t>(yy);
-			bdd_ref r;
-			if (nx.v == ny.v)
-				r =	add(nx.v,
-					       bdd_or(nx.h, ny.h),
-					       bdd_or(nx.l, ny.l));
-			else if (var_cmp(nx.v, ny.v))
-				r = add(nx.v, bdd_or(nx.h, y), bdd_or(nx.l, y));
-			else r = add(ny.v, bdd_or(ny.h, x), bdd_or(ny.l, x));
-			return update_cache(x, y, r, or_memo), r;
-		}
+		return bdd_ref::flip_out(
+			bdd_and(bdd_ref::flip_out(x), bdd_ref::flip_out(y)));
 	}
 
-	// Existential quantification of variable v: the v node is
-	// replaced by the disjunction of its branches; memoized
+	// Existential quantification of variable v, derived from all() by
+	// De Morgan
 	static bdd_ref ex(bdd_ref x, uint_t v) {
-		if (check_cache(x, v, ex_memo)) return x;
-		const bdd &xx = get(x);
-		if (xx.leaf()) return x;
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
-		bdd_ref r;
-		if (var_cmp(nx.v, v)) r = add(nx.v, ex(nx.h, v), ex(nx.l, v));
-		else if (var_cmp(v, nx.v)) r = x;
-		else r = bdd_or(nx.h, nx.l);
-		update_cache(x, v, r, ex_memo);
-		return r;
+		return bdd_ref::flip_out(all(bdd_ref::flip_out(x), v));
 	}
 
 	// Universal quantification of variable v: the v node is replaced
 	// by the conjunction of its branches; memoized
 	static bdd_ref all(bdd_ref x, uint_t v) {
 		if (check_cache(x, v, all_memo)) return x;
-		const bdd &xx = get(x);
-		if (xx.leaf()) return x;
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
+		if (leaf(x)) return x;
+		const bdd_node_t nx = get_node(x);
 		bdd_ref r;
 		if (var_cmp(nx.v, v)) r = add(nx.v, all(nx.h, v), all(nx.l, v));
 		else if (var_cmp(v, nx.v)) r = x;
@@ -944,56 +750,40 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 
 	// TODO (MEDIUM) memoise get_uelim and get_eelim, as BDD libraries do.
 	// Value of x universally quantified over all of its variables:
-	// the conjunction of all leaf constants (short-circuits at zero)
+	// the conjunction of all leaf constants (short-circuits at zero).
 	static B get_uelim(bdd_ref x) {
-		const bdd &xx = get(x);
-		if (xx.leaf()) return std::get<B>(xx);
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
+		if (leaf(x)) return get_elem(x);
+		const bdd_node_t nx = get_node(x);
 		if (B r = get_uelim(nx.h); r == false) return r;
 		else return r & get_uelim(nx.l);
 	}
 
 	// Value of x existentially quantified over all of its variables:
-	// the disjunction of all leaf constants (short-circuits at one)
+	// the disjunction of all leaf constants (short-circuits at one).
 	static B get_eelim(bdd_ref x) {
-		const bdd &xx = get(x);
-		if (xx.leaf()) return std::get<B>(xx);
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
+		if (leaf(x)) return get_elem(x);
+		const bdd_node_t nx = get_node(x);
 		if (B r = get_eelim(nx.h); r == true) return r;
 		else return r | get_eelim(nx.l);
 	}
 
-	// Substitute the function `with` for variable v: at the v node
-	// returns ite(with, high, low)
+	// Substitute the function `with` for variable v. `with` may hold
+	// variables ordered before v, so the result is the ite of `with`
+	// over the two cofactors of x by v.
 	static bdd_ref subst(bdd_ref x, uint_t v, bdd_ref with) {
-		const bdd& xx = get(x);
-		if (xx.leaf()) return x;
-		const bdd_node_t& nx = std::get<bdd_node_t>(xx);
+		return ite(with, cofactor(x, v, true), cofactor(x, v, false));
+	}
+
+	// Restrict v := 1 (the high cofactor with respect to v) when high
+	// is true, v := 0 (the low cofactor) otherwise
+	static bdd_ref cofactor(bdd_ref x, uint_t v, bool high) {
+		if (leaf(x)) return x;
+		const bdd_node_t nx = get_node(x);
 		if (var_cmp(nx.v, v))
-			return add(nx.v, subst(nx.h, v, with), subst(nx.l, v, with));
+			return add(nx.v, cofactor(nx.h, v, high),
+				cofactor(nx.l, v, high));
 		if (var_cmp(v, nx.v)) return x;
-		return ite(with, nx.h, nx.l);
-	}
-
-	// Restrict v := 0 (the low cofactor with respect to v)
-	static bdd_ref sub0(bdd_ref x, uint_t v) {
-		const bdd &xx = get(x);
-		if (xx.leaf()) return x;
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
-		if (var_cmp(nx.v, v)) return add(nx.v, sub0(nx.h, v), sub0(nx.l, v));
-		if (var_cmp(v, nx.v)) return x;
-		return nx.l;
-
-	}
-
-	// Restrict v := 1 (the high cofactor with respect to v)
-	static bdd_ref sub1(bdd_ref x, uint_t v) {
-		const bdd &xx = get(x);
-		if (xx.leaf()) return x;
-		const bdd_node_t &nx = std::get<bdd_node_t>(xx);
-		if (var_cmp(nx.v, v)) return add(nx.v, sub1(nx.h, v), sub1(nx.l, v));
-		if (var_cmp(v, nx.v)) return x;
-		return nx.h;
+		return high ? nx.h : nx.l;
 	}
 
 	// Enumerate the DNF of x: for every path to a nonzero leaf, call
@@ -1004,13 +794,12 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	static bool dnf(bdd_ref x, std::vector<int_t>& v,
 		std::function<bool(const std::pair<B, std::vector<int_t>>&)> f)
 	{
-		const bdd& xx = get(x);
-		if (xx.leaf()) {
-			if (!(std::get<B>(xx) == false))
-				return f({std::get<B>(xx), v});
+		if (leaf(x)) {
+			const B c = get_elem(x);
+			if (!(c == false)) return f({c, v});
 			return true;
 		}
-		const bdd_node_t& n = std::get<bdd_node_t>(xx);
+		const bdd_node_t n = get_node(x);
 		// Literal indices are non-negative; the sign carries the polarity.
 		v.push_back(signed_lit(n.v, false));
 		if (!dnf(n.h, v, f)) return false;
@@ -1020,16 +809,21 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 		return true;
 	}
 
-	// Collect variables of x into s; a subtree whose root variable is
-	// already in s is not descended
+	// Collect the variables x depends on into s. Each node is read once:
+	// two nodes of one variable can hold different variables below them.
 	static void get_vars(bdd_ref x, std::set<int_t>& s) {
-		const bdd& xx = get(x);
-		if (xx.leaf()) return;
-		const bdd_node_t& n = std::get<bdd_node_t>(xx);
-		// Variable indices are non-negative.
-		const int_t vi = signed_lit(n.v, false);
-		if (s.find(vi) != s.end()) return;
-		s.insert(vi), get_vars(n.h, s), get_vars(n.l, s);
+		std::set<bdd_ref> seen;
+		std::vector<bdd_ref> todo{ x };
+		while (!todo.empty()) {
+			const bdd_ref y = todo.back();
+			todo.pop_back();
+			if (leaf(y) || !seen.insert(y).second) continue;
+			const bdd_node_t n = get_node(y);
+			// Variable indices are non-negative.
+			s.insert(signed_lit(n.v, false));
+			todo.push_back(n.h);
+			todo.push_back(n.l);
+		}
 	}
 
 	// if-then-else: x ? y : z
@@ -1048,20 +842,20 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	// variables, bottom-up; variables absent from m are kept
 	static bdd_ref compose(bdd_ref x, const std::map<int_t, bdd_ref>& m) {
 		if (leaf(x)) return x;
-		const bdd_node_t& n = get_node(x);
+		const bdd_node_t n = get_node(x);
 		bdd_ref a = compose(n.h, m), b = compose(n.l, m);
-		if (auto it = m.find((int_t) n.v); it == m.end())
+		if (auto it = m.find(static_cast<int_t>(n.v)); it == m.end())
 			return ite(add(n.v, T, F), a, b);
 		else return ite(it->second, a, b);
 	}
 
-	// Evaluate x to a constant of B under the total assignment m;
-	// m must include all vars in x, otherwise use compose()
+	// Evaluate x to a constant of B under the assignment m; m must
+	// include all vars in x, otherwise use compose()
 	static B eval(bdd_ref x, const std::map<int_t, B>& m) {
 		if (leaf(x)) return get_elem(x);
-		const bdd_node_t& n = get_node(x);
+		const bdd_node_t n = get_node(x);
 		B a = eval(n.h, m), b = eval(n.l, m);
-		auto it = m.find((int_t) n.v);
+		auto it = m.find(static_cast<int_t>(n.v));
 		assert(it != m.end());
 		return (it->second & a) | (~it->second & b);
 	}
@@ -1069,7 +863,7 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	// remove the leftmost single clause in the bdd
 	static bdd_ref rm_clause(bdd_ref x) {
 		if (leaf(x)) return F;
-		const bdd_node_t& n = get_node(x);
+		const bdd_node_t n = get_node(x);
 		if (n.l == F) return add(n.v, rm_clause(n.h), F);
 		if (leaf(n.h)) return add(n.v, n.h, rm_clause(n.l));
 		return add(n.v, rm_clause(n.h), n.l);
@@ -1078,7 +872,7 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	// remove all except a single clause in the bdd
 	static bdd_ref rm_all_except_one_clause(bdd_ref x) {
 		if (leaf(x)) return F;
-		const bdd_node_t& n = get_node(x);
+		const bdd_node_t n = get_node(x);
 		if (n.h == T) return add(n.v, T, F);
 		if (n.l == T) return add(n.v, F, T);
 		if (n.h == F) return add(n.v, F, rm_all_except_one_clause(n.l));
@@ -1089,33 +883,24 @@ struct bdd : std::variant<bdd_node<bdd_reference<o.has_varshift(), o.has_inv_ord
 	// by simply returning the high node
 	static bdd_ref rm_half_clauses(bdd_ref x) {
 		if (leaf(x)) return F;
-		const bdd_node_t& n = get_node(x);
+		const bdd_node_t n = get_node(x);
 		if (n.l == F) return add(n.v, rm_half_clauses(n.h), n.l);
 		return add(n.v, n.h, F);
 	}
 
 	// Highest variable index in x; 0 for a leaf
 	static uint_t highest_var(bdd_ref x) {
-		const bdd& xx = get(x);
-		if (xx.leaf()) return 0;
-		const bdd_node_t& n = std::get<bdd_node_t>(xx);
+		if (leaf(x)) return 0;
+		const bdd_node_t n = get_node(x);
 		return std::max(n.v, std::max(highest_var(n.h), highest_var(n.l)));
 	}
 
 	// Conjoin x with the positive literal of a variable not present in
-	// x (one past its highest, or past its top variable with INV_ORDER;
-	// variable 1 for a leaf)
+	// x (one past its highest; variable 1 for a leaf)
 	static bdd_ref split_clause(bdd_ref x) {
-		if constexpr (!o.has_inv_order()) {
-			// First variable is smallest; the new variable's index is non-negative.
-			if(leaf(x)) return bdd_and(x, bit(1));
-			return bdd_and(x, bit(signed_lit(highest_var(x) + 1, false)));
-		} else {
-			// First variable is highest; the new variable's index is non-negative.
-			if(leaf(x)) return bdd_and(x, bit(1));
-			const bdd_node_t& n = get_node(x);
-			return bdd_and(x, bit(signed_lit(n.v + 1, false)));
-		}
+		if(leaf(x)) return bdd_and(x, bit(1));
+		// The new variable's index is non-negative.
+		return bdd_and(x, bit(signed_lit(highest_var(x) + 1, false)));
 	}
 };
 
@@ -1138,12 +923,6 @@ result<bool> bdd<B, o>::get_one_zero(bdd_ref x, std::map<int_t, B>& m) {
 	m.emplace((int_t) n.v, eval(n.l, m));
 	return r.with_assert_check_value(true);
 }
-
-template<typename B, bdd_options o>
-bool(*bdd<B, o>::var_cmp)(uint_t, uint_t) = [](uint_t vl, uint_t vr){
-	if constexpr (!o.has_inv_order()) return vl < vr;
-	else return vl > vr;
-};
 
 /* A direct-mapped memo: a key has one slot and a newer entry replaces it, so
  * a result may be recomputed but is never misread. Doubles once half its
@@ -1286,7 +1065,7 @@ struct bdd_node_cap<o, true> {
 
 /* Specialization of the BDD engine for the two-element algebra Bool:
  * a classical BDD. The only constants are T and F, held as sentinel
- * universe entries (see create_universe(Bool)), so a bdd value IS a
+ * universe entries (see bdd_init), so a bdd value IS a
  * decision node (no variant, no Mb leaf map) and leaf(ref) is an id
  * test. Members not commented here follow the contracts documented on
  * the primary template above. Additions over the primary template:
@@ -1502,11 +1281,19 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		} else return false;
 	}
 
+	// shiftW-bit shifts hold variables below 2^shiftW; the mask of a
+	// bdd_reference would turn a larger one into another variable, or
+	// into the leaf marker 0 (see bdd_node_table_exhausted)
+	static bool shift_full(uint_t v) {
+		if constexpr (o.has_varshift()) {
+			if (uint64_t{v} < (uint64_t{1} << o.shiftW)) return false;
+			return bdd_node_table_exhausted = true;
+		} else return false;
+	}
+
 	static bdd_ref add(uint_t v, bdd_ref h, bdd_ref l) {
-#ifdef DEBUG
-		if constexpr (o.has_varshift()) assert(v < pow(2, o.shiftW));
-#endif
 		if (h == l) return h;
+		if (shift_full(v)) return F;
 #ifdef DEBUG
 		if (!leaf(l)) assert(var_cmp(v, get(l).v));
 		if (!leaf(h)) assert(var_cmp(v, get(h).v));
@@ -1954,13 +1741,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	static Bool get_eelim(bdd_ref x) { return Bool(x != F); }
 
 	static bdd_ref subst(bdd_ref x, uint_t v, bdd_ref with) {
-		const bdd& xx = get(x);
-		if (xx.leaf()) return x;
-		const bdd_node_t& nx = std::get<bdd_node_t>(xx);
-		if (var_cmp(nx.v, v))
-			return add(nx.v, subst(nx.h, v, with), subst(nx.l, v, with));
-		if (var_cmp(v, nx.v)) return x;
-		return ite(with, nx.h, nx.l);
+		return ite(with, sub1(x, v), sub0(x, v));
 	}
 
 	static bdd_ref sub0(bdd_ref x, uint_t v) {

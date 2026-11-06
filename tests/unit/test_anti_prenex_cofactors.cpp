@@ -377,9 +377,9 @@ TEST_CASE("D3: a whole-block keep emission is decided at its emission") {
 	REQUIRE(th::is_bdd_backed(kg));
 	const tb::ref kb = th::convert_to_handle(kg).get();
 	CHECK(same(tb::get_var(kb), vr("c")));
-	CHECK(tb::get_high(kb) == tb::T);
-	REQUIRE(tb::leaf(tb::get_low(kb)));
-	CHECK(ap::strip_chain<node_t>(tb::get_var_term(tb::get_low(kb)))
+	CHECK(tb::child(kb, true) == tb::T);
+	REQUIRE(tb::leaf(tb::child(kb, false)));
+	CHECK(ap::strip_chain<node_t>(tb::get_var_term(tb::child(kb, false)))
 		.first.size() == 2);
 
 	// a chain `kf` does not keep is quantified at once

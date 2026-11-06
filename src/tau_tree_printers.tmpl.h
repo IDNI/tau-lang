@@ -275,6 +275,69 @@ std::string to_str(const rr<node>& rr_) {
 	return print<node>(ss, rr_), ss.str();
 }
 
+// Nodes of @p t unfolded as the printer writes it, counted up to just past
+// @p cap: a shared subterm is counted once per occurrence, each distinct
+// node is visited once.
+template <NodeType node>
+size_t log_unfolded_size(tref t, size_t cap) {
+	std::unordered_map<tref, size_t> memo;
+	auto count = [&](auto& self, tref n) -> size_t {
+		if (auto it = memo.find(n); it != memo.end()) return it->second;
+		size_t s = 1;
+		for (tref c : tree<node>::get(n).children())
+			if ((s += self(self, c)) > cap) break;
+		return memo[n] = std::min(s, cap + 1);
+	};
+	return count(count, t);
+}
+
+// A formula as a log line prints it: its text, `null`, or its size past
+// log_max_nodes.
+template <NodeType node>
+std::string log_formula(tref t) {
+	if (!t) return "null";
+	if (log_max_nodes && log_unfolded_size<node>(t, log_max_nodes)
+		> log_max_nodes)
+		return "<formula of more than " + std::to_string(log_max_nodes)
+			+ " nodes>";
+	return tree<node>::get(t).to_str();
+}
+
+/** @internal @copydoc log_value(const T&) @endinternal */
+template <NodeType node, typename T>
+std::string log_value(const T& x) {
+	if constexpr (std::is_convertible_v<const T&, tref>) {
+		return log_formula<node>(x);
+	} else if constexpr (std::is_convertible_v<const T&, htref>) {
+		htref h = x;
+		return log_formula<node>(h ? h->get() : nullptr);
+	} else if constexpr (std::is_same_v<T, bool>) {
+		return x ? "true" : "false";
+	} else if constexpr (std::is_convertible_v<const T&, std::string_view>) {
+		return std::string(std::string_view(x));
+	} else if constexpr (requires { x.has_value(); *x; }) {
+		return x.has_value() ? log_value<node>(*x) : std::string("none");
+	} else if constexpr (requires { x.first; x.second; }) {
+		return "(" + log_value<node>(x.first) + ", "
+			+ log_value<node>(x.second) + ")";
+	} else if constexpr (requires { x.begin(); x.end(); }) {
+		std::string s = "{";
+		bool first = true;
+		for (const auto& e : x) {
+			s += first ? "" : ", ";
+			first = false;
+			if constexpr (requires { e.first; e.second; })
+				s += log_value<node>(e.first) + " := "
+					+ log_value<node>(e.second);
+			else s += log_value<node>(e);
+		}
+		return s + "}";
+	} else {
+		std::stringstream ss;
+		return ss << x, ss.str();
+	}
+}
+
 /** @internal @copydoc dump(std::ostream&, const rewriter::rule&) @endinternal */
 template <NodeType node>
 std::ostream& dump(std::ostream& os, const rewriter::rule& r) {
@@ -390,25 +453,14 @@ int_t get_max_var_name_b_id(tref fm) {
 	// Find all occurrences of bn where n is some number in fm
 	// and return the maximal such n
 	using tau = tree<node>;
-	auto is_number = [](const std::string& s) {
-		if (s.empty()) return false;
-		for (char c : s)
-			if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-		return true;
-	};
 	int_t id = 0;
 	auto f = [&](tref n) {
 		if (tau::get(n).is(tau::variable)) {
-			auto name = get_var_name<node>(n);
-			if (!name.empty() && name[0] == 'b') {
-				// Check if of form bn
-				if (is_number(name.substr(1))) {
-					if (auto v = parse_whole_integer<int_t>(
-						name.substr(1))) id = std::max(id, *v);
-					else // name exceeds int_t: -1 as callers compute id + 1
-						id = std::numeric_limits<int_t>::max() - 1;
-				}
-			}
+			const auto& name = get_var_name<node>(n);
+			if (!name.empty() && name[0] == 'b')
+				if (auto v = bound_var_id(name.substr(1)))
+					id = std::max(id, std::min(*v,
+						std::numeric_limits<int_t>::max() - 1));
 		}
 	};
 	pre_order<node>(fm).visit_unique(f);
@@ -417,13 +469,11 @@ int_t get_max_var_name_b_id(tref fm) {
 
 // pretty printer settings
 // NOTE: These globals are NOT thread-safe. The tau library assumes single-threaded access.
-// Do not call set_highlighting(), set_indenting(), or set_json() concurrently from multiple threads.
+// Do not call set_highlighting() or set_indenting() concurrently from multiple threads.
 /// Syntax-highlight the printed tree (`api::set_highlighting`).
 inline bool pretty_printer_highlighting = false;
 /// Indent the printed tree by nesting (`api::set_indenting`).
 inline bool pretty_printer_indenting    = false;
-/// Print in JSON form (`api::set_json`).
-inline bool print_json                  = false;
 /// Single-character variables (`api::set_charvar`).
 // Without charvar `xy` is one variable, so a conjunction always prints `&`.
 inline bool pretty_printer_charvar      = true;
@@ -439,16 +489,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	std::unordered_set<tref> wraps, indented, highlighted;
 	char last_written_char = 0;
 	bool type_printed = false;
+	// the output position right after the last type, which outlives
+	// type_printed: closing a bf_and clears that one
+	size_t written = 0, type_end = 0;
 	typename node::type last_quant_nt = nul;
 	std::unordered_map<tref, size_t> chpos; // child positions if tracked
 	int_t bound_var_id_offset = get_max_var_name_b_id<node>(get());
 
-	auto is_number = [](const std::string& s) {
-		if (s.empty()) return false;
-		for (char c : s)
-			if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-		return true;
-	};
 	// nt: the child's type, pt: the parent's type, right: the child is the
 	// parent's right operand. A child is wrapped when the parent binds
 	// tighter; a right operand is also wrapped when it sits on the same
@@ -466,7 +513,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		static const std::map<size_t, size_t> prio = {
 			{ start,                0 },
 			{ help_cmd,            50 },
-			{ file_cmd,            50 },
 			{ normalize_cmd,       50 },
 			{ run_cmd,             50 },
 			{ solve_cmd,           50 },
@@ -489,27 +535,28 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ spec,                50 },
 			{ main,                60 },
 			{ ref,                 80 },
-			{ wff_sometimes,      380 },
-			{ wff_A,              377 },
-			{ wff_E,              378 },
-			// `-` binds like A / E / F / G in the grammar, not like `!`
-			{ wff_semantic_neg,   379 },
-			{ wff_always,         390 },
 			{ wff_conditional,    400 },
 			{ wff_ex,             430 },
 			{ wff_all,            430 },
 			{ wff_imply,          450 },
+			{ wff_rimply,         455 },
 			{ wff_equiv,          460 },
 			{ wff_or,             470 },
+			{ wff_xor,            475 },
 			{ wff_and,            480 },
-			{ wff_xor,            490 },
+			// the grammar binds U / R / W / S / T looser than the
+			// prefix operators
+			{ wff_until,          495 },
+			{ wff_release,        495 },
+			{ wff_weak_until,     495 },
+			{ wff_since,          495 },
+			{ wff_trigger,        495 },
 			{ wff_neg,            500 },
-			// the grammar binds U / R / W / S / T tighter than `!`
-			{ wff_until,          501 },
-			{ wff_release,        501 },
-			{ wff_weak_until,     501 },
-			{ wff_since,          501 },
-			{ wff_trigger,        501 },
+			{ wff_sometimes,      500 },
+			{ wff_always,         500 },
+			{ wff_A,              500 },
+			{ wff_E,              500 },
+			{ wff_semantic_neg,   500 },
 			{ bf_interval,        501 },
 			{ bf_eq,              502 },
 			{ bf_neq,             503 },
@@ -563,9 +610,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		auto p_it = prio.find(pt);
 		auto n_it = prio.find(nt);
 		if (p_it == prio.end() || n_it == prio.end()) {
-			DBG(LOG_DEBUG << "No priority set for "
-				<< (p_it == prio.end()  ? node::name(pt)
-							: node::name(nt));)
+			LOG_DEBUG << "No print priority set, not wrapped: "
+				<< (p_it == prio.end() ? node::name(pt)
+							: node::name(nt));
 			return false;
 		}
 		// std::cerr << "\n"
@@ -580,8 +627,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (p_it->second > n_it->second) return true;
 		static const std::set<size_t> left_chaining = {
 			bf_shr, bf_shl, bf_add, bf_sub, bf_mod, bf_mul, bf_div };
-		return right && p_it->second == n_it->second
-			&& left_chaining.contains(pt);
+		// `->` and `<-` group to the right
+		static const std::set<size_t> right_chaining = {
+			wff_imply, wff_rimply };
+		if (p_it->second != n_it->second) return false;
+		return right ? left_chaining.contains(pt)
+			: right_chaining.contains(pt);
 	};
 
 	auto indent = [&depth, &os]() {
@@ -637,6 +688,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	auto out = [&](const auto& what) {
 		std::stringstream ss; std::string str = (ss << what, ss.str());
 		if (str.size()) last_written_char = str[str.size()-1];
+		written += str.size();
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
 		std::cerr << "<" << str << ">";
 #endif
@@ -690,6 +742,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// TODO (HIGH) dropped error: get_ba_type_tree's report -- the printer callback has no channel for the id-validity report.
 				if (ba_type_tree.has_value()) out(tau::get(ba_type_tree.value()));
 				else out(std::string("INVALID"));
+				type_end = written;
 				break;
 			}
 			case typed:
@@ -715,6 +768,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case type_body:         out(" = "); break;
 			case tuple:             out("{"); break;
 			case bf_and:
+				if (type_printed) type_end = written;
 				type_printed = false;
 				break;
 			case stream:
@@ -794,7 +848,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case version_cmd:       out("version "); break;
 			case clear_cmd:         out("clear "); break;
 			case help_cmd:          out("help "); break;
-			case file_cmd:          out("file "); break;
 			case valid_cmd:         out("valid "); break;
 			case sat_cmd:           out("sat "); break;
 			case unsat_cmd:         out("unsat "); break;
@@ -823,10 +876,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			}
 			case var_name:
 				// Only bound variable names are numbers
-				if (is_number(t.get_string())) {
-					int_t id = std::stoi(t.get_string());
+				if (auto bid = bound_var_id(t.get_string())) {
 					// Adjust id to not clash with any free variable name
-					id = id + bound_var_id_offset;
+					const int_t id = *bid > std::numeric_limits<int_t>::max()
+							- bound_var_id_offset
+						? std::numeric_limits<int_t>::max()
+						: *bid + bound_var_id_offset;
 					out("b" + std::to_string(id));
 				} else if (pnt == io_var
 						&& t.get_string().find('.') != std::string::npos) {
@@ -894,7 +949,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		switch (pnt) {
 			case bf_and:
 				if (!pretty_printer_charvar) out("&");
-				else if (type_printed || isdigit(static_cast<unsigned char>(last_written_char))
+				else if (type_printed || (type_end && type_end == written)
+					|| isdigit(static_cast<unsigned char>(last_written_char))
 					|| t.child_is(tau::ba_constant)
 					|| ((isalnum(static_cast<unsigned char>(last_written_char))
 						|| last_written_char == '_')
@@ -953,9 +1009,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 						last_quant_nt = nul; break;
 			case wff_or:            out(" || ");
 						last_quant_nt = nul; break;
-			case wff_xor:           out(" ^ ");
+			case wff_xor:           out(" ^^ ");
 						last_quant_nt = nul; break;
 			case wff_imply:         out(" -> ");
+						last_quant_nt = nul;  break;
+			case wff_rimply:        out(" <- ");
 						last_quant_nt = nul;  break;
 			case wff_equiv:         out(" <-> ");
 						last_quant_nt = nul; break;
@@ -980,6 +1038,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case type_parents:      // ", "-separated type_name list
 			case tuple:             out(", "); break; // ", "-separated member list
 			case shift:             out("-"); break;
+			case fwd_shift:         out("+"); break;
 			case variable:
 			case ba_constant:       break;
 
@@ -1071,6 +1130,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				break;
 			}
 			case bf_and:
+				if (type_printed) type_end = written;
 				type_printed = false;
 				break;
 			case bf:

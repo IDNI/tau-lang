@@ -278,7 +278,7 @@ TEST_SUITE("TauSpecAddAndEof") {
 		CHECK( spec.errors().empty() );
 	}
 
-	// GR-RT6 / TT2-2: operator<< had no call site, so its friend fix was
+	// GR-RT6: operator<< had no call site, so its friend fix was
 	// never compiled into an instantiation.
 	TEST_CASE("[GR-RT6] operator<<(ostream&, const tau_spec&) instantiates") {
 		tau_spec<node_t> spec;
@@ -287,6 +287,20 @@ TEST_SUITE("TauSpecAddAndEof") {
 		std::stringstream ss;
 		ss << spec;
 		CHECK( !ss.str().empty() );
+	}
+}
+
+TEST_SUITE("TauSpecRedefinition") {
+	TEST_CASE("a later definition of the same head replaces the earlier one") {
+		tref fm = get_spec_multiline<node_t>({
+			"f(x) := x.", "g(x) := T.", "f(x) := 0.", "f(x) := x'.",
+			"f(a) = a." });
+		REQUIRE( fm != nullptr );
+		trefs defs = tt(fm) | tau::definitions || tau::rec_relation
+			|| tt::refs;
+		REQUIRE( defs.size() == 2 );
+		CHECK( tau::get(defs[0]).to_str() == "f(x) := x'." );
+		CHECK( tau::get(defs[1]).to_str() == "g(x) := T." );
 	}
 }
 

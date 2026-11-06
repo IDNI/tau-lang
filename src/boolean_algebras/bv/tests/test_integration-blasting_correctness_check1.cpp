@@ -2,16 +2,6 @@
 
 #include "test_integration-blasting_correctness_check.helper.h"
 
-TEST_SUITE("configuration") {
-
-	TEST_CASE("bdd_init") {
-		bdd_init<Bool>();
-	}
-
-	TEST_CASE("logging") {
-		logging::trace();
-	}
-}
 
 // ---------------------------------------------------------------------------
 // blasting-simple-arith (8-bit, 1 variable)
@@ -160,11 +150,6 @@ TEST_SUITE("blasting_128bit_8var") {
 		const char* f = "all a:bv[128] all b:bv[128] all c:bv[128] all d:bv[128] all e:bv[128] all f:bv[128] all g:bv[128] all h:bv[128] ((a & b) | (c ^ d)) + ((e | f) & (g !^ h)) = ((e | f) & (g !^ h)) + ((a & b) | (c ^ d))";
 		check_blasting_correctness(f);
 	}
-
-	// TEST_CASE("shift_mul_div_sat") {
-	// 	const char* f = "ex a:bv[128] ex b:bv[128] ex c:bv[128] ex d:bv[128] ex e:bv[128] ex f:bv[128] ex g:bv[128] ex h:bv[128] a > { 0 }:bv[128] && b = a << { 1 }:bv[128] && b > a && c = b << { 1 }:bv[128] && d = c >> { 1 }:bv[128] && d = b && e = a * { 3 }:bv[128] && f = e / { 3 }:bv[128] && f = a && g = a | b && h = g & c && h > { 0 }:bv[128]";
-	// 	check_blasting_correctness(f);
-	// }
 
 	TEST_CASE("alt_quant_negation") {
 		const char* f = "all a:bv[128] ex b:bv[128] all c:bv[128] ex d:bv[128] all e:bv[128] ex f:bv[128] all g:bv[128] ex h:bv[128] a + b = { 0 }:bv[128] && c + d = { 0 }:bv[128] && e + f = { 0 }:bv[128] && g + h = { 0 }:bv[128]";
