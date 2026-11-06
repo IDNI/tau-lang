@@ -423,9 +423,14 @@ const trefs& leaf_fv(tref f);
  * The shape has a name because it is the literal shape §7's engines decide
  * without a solver; §6's 2a takes only these as its top-level positives, and
  * so does the consistency check.
+ *
+ * @param X when given, the term is read PURE RELATIVE TO @p X (§1): an
+ *        arithmetic subterm free of @p X, of @p type, built from the LINEAR
+ *        operators alone and holding no reference and no cast, is one more
+ *        kind of leaf. A subterm holding a variable of @p X is never one.
  */
 template <NodeType node>
-bool is_pure_term(tref t, ba_type_id type);
+bool is_pure_term(tref t, ba_type_id type, const block* X = nullptr);
 
 /**
  * @brief §1 PURE (¬)equation: an equation, seen through one optional `¬`,
@@ -436,9 +441,12 @@ bool is_pure_term(tref t, ba_type_id type);
  *
  * A `bf_neq` atom is no equation here: after phase 3 a negative leaf is
  * `¬(l = r)` (invariant 4), so none is left where this is asked.
+ *
+ * @param X when given, both sides are read PURE RELATIVE TO @p X
+ *        (`is_pure_term`)
  */
 template <NodeType node>
-bool is_pure_equation(tref literal);
+bool is_pure_equation(tref literal, const block* X = nullptr);
 
 /**
  * @brief §1 PURE, extended to a whole formula as §7's router reads a
@@ -451,9 +459,12 @@ bool is_pure_equation(tref literal);
  * @param types when given, receives the types of a pure @p n: its binders'
  *        and its atoms' value types, which are all the types it holds but a
  *        cast's operand's, of the cast's own algebra (§1 LINEAR)
+ * @param X when given and @p n is no binder unit, its equations are read
+ *        PURE RELATIVE TO @p X (`is_pure_term`); a unit stays strict (§7)
  */
 template <NodeType node>
-bool is_pure_formula(tref n, type_set* types = nullptr);
+bool is_pure_formula(tref n, type_set* types = nullptr,
+	const block* X = nullptr);
 
 /**
  * @brief §7 the types one sweep reads together: finite types of one owning
@@ -482,6 +493,16 @@ private:
  */
 template <NodeType node>
 bool is_linear_arithmetic(tref c);
+
+/**
+ * @brief §1 the LINEAR conjuncts of the block @p X, the set `L` §7's finite
+ * side reads: @p c is LINEAR (`is_linear_arithmetic`) and not PURE RELATIVE
+ * TO @p X, which the squeeze and the tiers read as pure instead.
+ *
+ * Not memoised: the answer depends on @p X.
+ */
+template <NodeType node>
+bool is_accepted_linear(tref c, const block& X);
 
 } // namespace idni::tau_lang::anti_prenexing
 

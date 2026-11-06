@@ -155,11 +155,12 @@ tref rewrapped(const fixture& f) {
 }
 
 /// §7 SPLIT_ARITHMETIC on a fixture: the parts holding a conjunct neither
-/// LINEAR nor PURE, the solver's side, as `hit`; the finite side as `rest`.
+/// LINEAR nor PURE RELATIVE TO the block, the solver's side, as `hit`; the
+/// finite side as `rest`.
 ap::parts_partition<node_t> arithmetic_split(const fixture& f) {
-	return ap::partition_parts<node_t>(f.conjuncts, f.P, [](tref m) {
+	return ap::partition_parts<node_t>(f.conjuncts, f.P, [&f](tref m) {
 		return !ap::is_linear_arithmetic<node_t>(m)
-			&& !ap::is_pure_formula<node_t>(m); });
+			&& !ap::is_pure_formula<node_t>(m, nullptr, &f.P); });
 }
 
 /// The entries of the table `T`; `0` where it does not exist.
@@ -715,6 +716,64 @@ TEST_CASE("V13: a conjunct the guard declines reaches the solver, never the "
 		CHECK(entries<ap::table::solver_memo>() > asked);
 #endif
 		CHECK(tau::get(got).equals_T());
+		check_against_source(got, f);
+	}
+}
+
+// --- PURE RELATIVE TO X -----------------------------------------------------------
+
+TEST_CASE("V15: X-free LINEAR arithmetic is a leaf of PURE RELATIVE TO X") {
+	// Each clause is one positive over `x` beside `x ≠ 0`, over bv[8] and
+	// open in `y` and `z`.
+	auto positive = [](const fixture& f) {
+		const auto it = std::ranges::find_if(f.conjuncts, [](tref m) {
+			return is_child<node_t>(m, tau::bf_eq); });
+		REQUIRE(it != f.conjuncts.end());
+		return *it;
+	};
+	SUBCASE("an X-free sum is a leaf: tiers 0–1, no sweep, no solver") {
+		fixture f = make("ex x (x:bv[8] & (y:bv[8] + z:bv[8]) "
+			"= { 0 }:bv[8] && !(x:bv[8] = { 0 }:bv[8])).");
+		const tref eq = positive(f);
+		CHECK(!ap::is_pure_formula<node_t>(eq));
+		CHECK(ap::is_pure_formula<node_t>(eq, nullptr, &f.P));
+		CHECK(ap::is_pure_equation<node_t>(eq, &f.P));
+		CHECK(ap::is_linear_arithmetic<node_t>(eq));
+		CHECK(!ap::is_accepted_linear<node_t>(eq, f.P));
+		CHECK(!ap::pure_finite_opaque<node_t>(eq, f.P, owner(f)));
+		CHECK(arithmetic_split(f).hit.empty());
+		const size_t asked = entries<ap::table::solver_memo>();
+		const size_t swept = entries<ap::table::qbf_memo>();
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(entries<ap::table::qbf_memo>() == swept);
+		CHECK(entries<ap::table::solver_memo>() == asked);
+		CHECK(binder_count(got) == 0);
+		CHECK(!tau::get(got).equals_T());
+		CHECK(!tau::get(got).equals_F());
+		check_against_source(got, f);
+	}
+	SUBCASE("a product of two variables is no leaf") {
+		fixture f = make("ex x (x:bv[8] & (y:bv[8] * z:bv[8]) "
+			"= { 0 }:bv[8] && !(x:bv[8] = { 0 }:bv[8])).");
+		const tref eq = positive(f);
+		CHECK(!ap::is_pure_formula<node_t>(eq, nullptr, &f.P));
+		CHECK(!ap::is_linear_arithmetic<node_t>(eq));
+		CHECK(same_list(arithmetic_split(f).hit, f.conjuncts));
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		check_against_source(got, f);
+	}
+	SUBCASE("a sum holding the block variable is no leaf") {
+		fixture f = make("ex x ((x:bv[8] + y:bv[8]) & z:bv[8] "
+			"= { 0 }:bv[8] && !(x:bv[8] = { 0 }:bv[8])).");
+		const tref eq = positive(f);
+		CHECK(!ap::is_pure_formula<node_t>(eq, nullptr, &f.P));
+		CHECK(ap::is_linear_arithmetic<node_t>(eq));
+		CHECK(!ap::pure_finite_opaque<node_t>(eq, f.P, owner(f)));
+		CHECK(same_list(arithmetic_split(f).rest, f.conjuncts));
+		const tref got = ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
 		check_against_source(got, f);
 	}
 }

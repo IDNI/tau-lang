@@ -1046,23 +1046,49 @@ const trefs& leaf_fv(tref f) {
 
 // --- the PURE and LINEAR shapes -------------------------------------------------
 
+namespace terms_detail {
 template <NodeType node>
-bool is_pure_term(tref t, ba_type_id type) {
+struct linear_reader;
+} // namespace terms_detail
+
+template <NodeType node>
+bool is_pure_term(tref t, ba_type_id type, const block* X) {
 	using tau = tree<node>;
 	using namespace terms_detail;
+	auto arithmetic = [](tref m) {
+		const tau& b = tau::get(m);
+		return b.is(tau::bf) && is_non_boolean_term<node>(b.first());
+	};
+	// One reader for every leaf of the term: it reads each `bf` node once.
+	std::optional<linear_reader<node>> reader;
+	auto relative_leaf = [&](tref m) {
+		if (!X || fv_meets<node>(m, *X)) return false;
+		if (!reader) reader.emplace();
+		const std::optional<ba_type_id> v = reader->plain(m);
+		return v && (*v == 0 || *v == type) && !reader->cast;
+	};
 	// ONE scan per plain term, stopping at the first node that breaks the
-	// shape: an arithmetic operator or a width cast
-	// (`is_non_boolean_term`), a term-level reference, or a node carrying a
-	// BA type of its own that is not `type` — a foreign-typed subterm. The
-	// untyped id `0` is no claim of its own and passes.
-	auto plain_pure = [type](tref n) {
-		return tau::get(n).find_top([type](tref m) {
+	// shape: a term-level reference, a node carrying a BA type of its own
+	// that is not `type` — a foreign-typed subterm —, or an arithmetic
+	// operator or a width cast (`is_non_boolean_term`) outside a relative
+	// leaf, whose nodes the scan never enters. The untyped id `0` is no
+	// claim of its own and passes.
+	auto plain_pure = [&](tref n) {
+		bool pure = true;
+		auto visit = [&](tref m) {
 			const tau& tm = tau::get(m);
-			if (is_non_boolean_term<node>(m)
-				|| tm.is(tau::bf_ref)) return true;
 			const ba_type_id bt = tm.get_ba_type();
-			return bt != 0 && bt != type;
-		}) == nullptr;
+			if (tm.is(tau::bf_ref) || (bt != 0 && bt != type)
+				|| is_non_boolean_term<node>(m))
+				return pure = false;
+			return !arithmetic(m) || (pure = relative_leaf(m));
+		};
+		auto admit = [&arithmetic](tref, tref parent) {
+			return !parent || !arithmetic(parent);
+		};
+		auto up = [](tref) {};
+		pre_order<node>(n).search_unique(visit, admit, up);
+		return pure;
 	};
 	if (!thandle<node>::is_bdd_backed(t)) return plain_pure(t);
 	// A stored BDD branches on variables alone, so the same scan on every
@@ -1076,7 +1102,7 @@ bool is_pure_term(tref t, ba_type_id type) {
 }
 
 template <NodeType node>
-bool is_pure_equation(tref literal) {
+bool is_pure_equation(tref literal, const block* X) {
 	using tau = tree<node>;
 	const tref a = is_negated_equation<node>(literal)
 		? atom_of<node>(literal) : literal;
@@ -1085,12 +1111,13 @@ bool is_pure_equation(tref literal) {
 	// The sides are read off the atom as `TERM_OF` reads them, each trimmed
 	// of the sibling chain it carries inside the atom.
 	const tau& eq = tau::get(a)[0];
-	return is_pure_term<node>(tau::trim_right_sibling(eq.first()), type)
-		&& is_pure_term<node>(tau::trim_right_sibling(eq.second()), type);
+	return is_pure_term<node>(tau::trim_right_sibling(eq.first()), type, X)
+		&& is_pure_term<node>(tau::trim_right_sibling(eq.second()), type,
+			X);
 }
 
 template <NodeType node>
-bool is_pure_formula(tref n, type_set* types) {
+bool is_pure_formula(tref n, type_set* types, const block* X) {
 	using tau = tree<node>;
 	bool pure = true;
 	auto note = [types](ba_type_id t) {
@@ -1099,10 +1126,11 @@ bool is_pure_formula(tref n, type_set* types) {
 	};
 	// A unit is read whole by the sweep, LINEAR atoms included (§7).
 	const bool unit = is_child_quantifier<node>(n);
+	const block* relative = unit ? nullptr : X;
 	// Decided at every wrapper: a connective, a `¬` or a binder is
 	// entered, a `¬` over an atom by way of the atom, and anything else
 	// must be an accepted atom or ends the walk.
-	auto check = [&pure, &note, unit](tref m) {
+	auto check = [&pure, &note, unit, relative](tref m) {
 		const tau& t = tau::get(m);
 		if (!t.is(tau::wff) || t.equals_T() || t.equals_F()
 			|| t.child_is(tau::wff_and) || t.child_is(tau::wff_or)
@@ -1111,7 +1139,7 @@ bool is_pure_formula(tref n, type_set* types) {
 			note(tau::get(binder_var<node>(m)).get_ba_type());
 			return true;
 		}
-		if (!(pure = is_pure_equation<node>(m)
+		if (!(pure = is_pure_equation<node>(m, relative)
 			|| (unit && is_linear_arithmetic<node>(m))))
 			return false;
 		// A pure atom's nodes are all of its value type (§1).
@@ -1150,6 +1178,7 @@ template <NodeType node>
 struct linear_reader {
 	finite_types<node> types;
 	bool linear = false;
+	bool cast = false;
 	/// The value type of each `bf` node read, `0` for one untyped.
 	subtree_unordered_map<node, ba_type_id> value;
 
@@ -1210,7 +1239,7 @@ std::optional<ba_type_id> linear_reader<node>::plain(tref t) {
 			const ba_type_id u = value_of(op.first());
 			ok = ok && v != 0 && u != 0 && types.admits(v)
 				&& types.admits(u);
-			linear = true;
+			linear = cast = true;
 			break;
 		}
 		case tau::variable: case tau::ba_constant: case tau::bf_t:
@@ -1312,6 +1341,12 @@ bool is_linear_arithmetic(tref c) {
 	const bool r = terms_detail::linear_conjunct<node>(c);
 	store<node, table::linear_memo>(c, r);
 	return r;
+}
+
+template <NodeType node>
+bool is_accepted_linear(tref c, const block& X) {
+	return is_linear_arithmetic<node>(c)
+		&& !is_pure_formula<node>(c, nullptr, &X);
 }
 
 } // namespace idni::tau_lang::anti_prenexing

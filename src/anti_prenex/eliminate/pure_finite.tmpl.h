@@ -65,8 +65,9 @@ bool pure_finite_opaque(tref conjunct, const block& X,
 	if (is_linear_arithmetic<node>(conjunct))
 		return !finite_types<node>(owner).admits(
 			find_ba_type<node>(conjunct));
+	// Arithmetic free of X is a leaf; only arithmetic holding X freezes.
 	auto literal_opaque = [&X](tref l) {
-		return !is_pure_equation<node>(l)
+		return !is_pure_equation<node>(l, &X)
 			|| atomless_opaque<node>(l, X);
 	};
 	if (is_child<node>(atom_of<node>(conjunct), tau::bf_eq))
@@ -222,10 +223,10 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 {
 	using tau = tree<node>;
 	// A LINEAR conjunct is neither a positive nor a negative (§1).
-	auto negative = [](tref m) {
+	auto negative = [&X](tref m) {
 		return (is_negated_equation<node>(m)
 				|| is_negative_tree<node>(m))
-			&& !is_linear_arithmetic<node>(m);
+			&& !is_accepted_linear<node>(m, X);
 	};
 	// The gate counts the literals over the singles and the flat trees.
 	std::vector<trefs> lits(conjuncts.size());
@@ -300,9 +301,9 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c) {
 	// Smallest first by `Σ|conjunct|`, ties in the parts' order.
 	std::vector<std::pair<size_t, size_t>> by_size;
 	for (size_t i = 0; i < ps.size(); ++i) {
-		if (std::ranges::all_of(ps[i].conjuncts, [](tref m) {
+		if (std::ranges::all_of(ps[i].conjuncts, [&X](tref m) {
 			return is_child<node>(m, tau::bf_eq)
-				&& !is_linear_arithmetic<node>(m); })) continue;
+				&& !is_accepted_linear<node>(m, X); })) continue;
 		size_t size = 0;
 		for (tref m : ps[i].conjuncts) size += formula_size<node>(m);
 		by_size.emplace_back(size, i);
@@ -367,9 +368,9 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 	if (tau::get(pos).equals_F()) return _F<node>();
 	// 4. A unit or a LINEAR conjunct does not factor: tier 2 whatever
 	// else.
-	const bool swallowed = std::ranges::any_of(sb.conjuncts, [](tref m) {
+	const bool swallowed = std::ranges::any_of(sb.conjuncts, [&sb](tref m) {
 		return is_child_quantifier<node>(m)
-			|| is_linear_arithmetic<node>(m); });
+			|| is_accepted_linear<node>(m, sb.X); });
 	const trefs& negs = sb.negatives;
 	if (!swallowed && negs.empty())
 		return simplified_and_join<node>(trefs{ fr.frozen, pos });

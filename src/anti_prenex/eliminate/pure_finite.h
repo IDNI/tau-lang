@@ -48,13 +48,14 @@ namespace idni::tau_lang::anti_prenexing {
 
 /**
  * @brief §7 the finite method's `opaque?`: the atomless condition plus
- * anything arithmetic, MINUS a binder unit with a recursively pure body and
+ * arithmetic holding a block variable, MINUS a binder unit with a recursively pure body and
  * MINUS a LINEAR conjunct the guard accepts, both swallowed into the tier-2
  * query.
  *
  * A LINEAR conjunct (`is_linear_arithmetic`) is opaque iff its algebra is
- * not @p owner. Otherwise a (¬)EQUATION is opaque when it is impure
- * (`is_pure_equation`) or when its term hides a block variable in a leaf
+ * not @p owner. Otherwise a (¬)EQUATION is opaque when it is not pure
+ * relative to @p X (`is_pure_equation` given @p X) — only arithmetic holding
+ * a block variable freezes — or when its term hides a block variable in a leaf
  * (`atomless_opaque`). A NEGATIVE TREE is read literal-wise, opaque iff one
  * of its literals is. A BINDER UNIT is opaque iff impure (`is_pure_formula`)
  * or holding a type that is not finite or not owned by @p owner. Anything

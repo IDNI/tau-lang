@@ -96,15 +96,16 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	DBG(assert(std::ranges::none_of(fr.conjuncts, [](tref m) {
 		return holds_anywhere<node>(m, is_functional_quantifier<node>);
 	}));)
-	// 2. L, the LINEAR conjuncts, is the guard's verdict, memoised per
-	// node and read by the split below; nothing is rewritten.
-	// 3. §7 SPLIT_ARITHMETIC: the parts holding a conjunct neither PURE nor
-	// in L are the solver's side `A` over `X_A`, the rest the finite side
-	// `B` over `X_B`.
+	// 2. L, the LINEAR conjuncts not PURE RELATIVE TO X, is the guard's
+	// verdict, memoised per node and read by the split below; nothing is
+	// rewritten.
+	// 3. §7 SPLIT_ARITHMETIC: the parts holding a conjunct neither PURE
+	// RELATIVE TO X nor in L are the solver's side `A` over `X_A`, the rest
+	// the finite side `B` over `X_B`.
 	const parts_partition<node> sp = partition_parts<node>(fr.conjuncts,
-		fr.X, [](tref m) {
+		fr.X, [&fr](tref m) {
 			return !is_linear_arithmetic<node>(m)
-				&& !is_pure_formula<node>(m); });
+				&& !is_pure_formula<node>(m, nullptr, &fr.X); });
 	// 4. The pure side first: its `F` decides before any solver query.
 	const tref b = sp.rest.empty() ? _T<node>()
 		: eliminate_pure_finite_clause<node>(sp.rest, sp.rest_vars, c);

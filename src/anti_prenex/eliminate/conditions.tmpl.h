@@ -107,7 +107,7 @@ squeeze_result<node> squeeze(const trefs& conjuncts, const block& X) {
 	trefs positives;
 	for (tref c : conjuncts) {
 		// No BA polynomial in X: neither a positive nor a negative.
-		if (is_linear_arithmetic<node>(c)) {
+		if (is_accepted_linear<node>(c, X)) {
 			r.conjuncts.push_back(c);
 			continue;
 		}

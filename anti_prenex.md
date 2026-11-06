@@ -115,8 +115,9 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       arithmetic stays the leaf hazard (below). In the backed regime an
       arithmetic leaf is spelled already (§3), so two leaves equal after
       NORMALIZE_ARITH are one node. Read only where the block is known —
-      the router's guard and split and the pure engine's freeze (§7); 2a
-      and the consistency check keep PURE
+      the router's guard and split, the pure engine's freeze, and through
+      LINEAR (below) its squeeze, tier choice, negative subsumption and
+      tier-2 query (§7); 2a and the consistency check keep PURE
     LINEAR conjunct (finite types): a (¬)equation, a (¬)order atom or a
       negative tree whose terms are built from variables, constants, the BA
       operations ∪ · ′ + and the LINEAR operators — the arithmetic sum ⊞ and
@@ -132,7 +133,9 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       arithmetic is the leaf hazard (§7, the router) — so the squeeze takes
       it as neither a positive nor a negative. The router takes one, after
       ISOLATE_ARITHMETIC, only when it is not PURE RELATIVE TO the block and
-      IS_LINEAR_ARITHMETIC accepts it (§3, §7)
+      IS_LINEAR_ARITHMETIC accepts it (§3, §7). For the block X at hand, a
+      conjunct PURE RELATIVE TO X is not LINEAR: the squeeze, the tier
+      choice, the negative subsumption and the tier-2 query read it as pure
     NEGATIVE TREE: an ∨-node all of whose leaves are negated equations —
       ∧-nodes allowed inside; a top-level ∧ of such things is not one tree
       but several conjuncts, each a literal or a tree. The leaf methods take

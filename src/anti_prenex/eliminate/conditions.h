@@ -132,7 +132,7 @@ struct squeeze_result {
  * the process drops out of the clause and one that folds to `F` decides it;
  * a tree that collapses to a conjunction on the way is read as its members.
  * A conjunct that is no atom — a binder unit, say — and a LINEAR conjunct
- * (`is_linear_arithmetic`), no BA polynomial in the block, ride along
+ * (`is_accepted_linear`), no BA polynomial in the block, ride along
  * untouched, neither a positive nor a negative.
  *
  * The positives are grouped on their own, negatives ignored: quantifiers over

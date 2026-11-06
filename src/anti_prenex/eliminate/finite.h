@@ -19,12 +19,14 @@
  *
  * THE SPLIT, `SPLIT_ARITHMETIC`, is `partition_parts` (parts.h) under
  * impurity. A conjunct is impure when it is neither in `L` — the LINEAR
- * conjuncts, `is_linear_arithmetic` — nor PURE, `is_pure_formula`: a pure
- * (¬)equation, functional-quantifier terms included, a negative tree of pure
- * literals, or a binder unit whose body is recursively pure, its LINEAR
- * atoms accepted. A part holding an impure conjunct goes to the solver's
- * side `A` whole and the rest to the finite side `B`; parts share no block
- * variable, so `∃X(A ∧ B) ≡ ∃X_A.A ∧ ∃X_B.B`.
+ * conjuncts not pure relative to the block, `is_accepted_linear` — nor
+ * PURE RELATIVE TO the block, `is_pure_formula` given the block: a
+ * (¬)equation whose X-free LINEAR arithmetic is a leaf, functional-quantifier
+ * terms included, a negative tree of such literals, or a binder unit whose
+ * body is recursively (strictly) pure, its LINEAR atoms accepted. A part
+ * holding an impure conjunct goes to the solver's side `A` whole and the
+ * rest to the finite side `B`; parts share no block variable, so
+ * `∃X(A ∧ B) ≡ ∃X_A.A ∧ ∃X_B.B`.
  *
  * WHAT NEITHER ENGINE READS FREEZES (invariant 3): a reference, a temporal
  * operator, a unit whose body the engines cannot translate, and an impure
