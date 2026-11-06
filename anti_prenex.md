@@ -94,8 +94,10 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
     — equations stay as written (invariant 4); order atoms are never rewritten
       into equations but by SIMPLIFY_ATOM's arithmetic spelling (§3) —
       never split by the push, they ride whole into clauses —
-      consumed only by ELIMINATE_FINITE_CLAUSE — its finite sweep for a
-      LINEAR one, its solver path otherwise
+      consumed only by ELIMINATE_FINITE_CLAUSE — ISOLATE_ARITHMETIC first,
+      which may substitute into one or replace a variable's bounds by
+      X-free order atoms (§7), then its finite sweep for a LINEAR one, its
+      solver path otherwise
     PURE (¬)equation: both terms built from variables, constants, the BA
       operations ∪ · ′ + and functional quantifiers alone — no reference, no
       arithmetic, no foreign-typed subterm (of a type other than the atom's
@@ -103,6 +105,18 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       decide without a solver (the router's split extends it to LINEAR
       conjuncts and pure units); 2a's top-level positives and the
       consistency check (§6) take only these
+    PURE RELATIVE TO X, for the block X at hand: PURE with one more kind of
+      leaf — an X-FREE subterm of the atom's value type holding no reference
+      and no cast, arithmetic included but of the LINEAR operators alone,
+      as a tier-2 query reads every leaf at the bit level (§7) — an opaque
+      element the BA operations act on, so every tier-0 and tier-1
+      identity of §7 holds over it. A
+      subterm holding a variable of X is no leaf: a block variable under
+      arithmetic stays the leaf hazard (below). In the backed regime an
+      arithmetic leaf is spelled already (§3), so two leaves equal after
+      NORMALIZE_ARITH are one node. Read only where the block is known —
+      the router's guard and split and the pure engine's freeze (§7); 2a
+      and the consistency check keep PURE
     LINEAR conjunct (finite types): a (¬)equation, a (¬)order atom or a
       negative tree whose terms are built from variables, constants, the BA
       operations ∪ · ′ + and the LINEAR operators — the arithmetic sum ⊞ and
@@ -116,8 +130,9 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       finite-typed operand. The finite sweep reads it natively
       (§7); no BA-level move reads inside it — a block variable under
       arithmetic is the leaf hazard (§7, the router) — so the squeeze takes
-      it as neither a positive nor a negative. The router takes one only
-      when IS_LINEAR_ARITHMETIC accepts it (§3)
+      it as neither a positive nor a negative. The router takes one, after
+      ISOLATE_ARITHMETIC, only when it is not PURE RELATIVE TO the block and
+      IS_LINEAR_ARITHMETIC accepts it (§3, §7)
     NEGATIVE TREE: an ∨-node all of whose leaves are negated equations —
       ∧-nodes allowed inside; a top-level ∧ of such things is not one tree
       but several conjuncts, each a literal or a tree. The leaf methods take
@@ -163,7 +178,9 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
     Only the sides of EQUATIONS are backed: an order atom is never cofactored
     (cof_memo keys are TERM_OF of equations) and the solver path consumes it
     as written, so it stays plain whatever it touches; reference arguments,
-    inside leaves, stay plain too. A variable-free side is its terminal. One
+    inside leaves, stay plain too. The router's isolation builds the BDD of a
+    plain Boolean atom as a KEY alone, never stored in the formula (§7). A
+    variable-free side is its terminal. One
     BDD is one term node (interned), never reordered; a term of the formula
     is spelled at phase 5 alone.
     Consequences:
@@ -406,7 +423,11 @@ the same cold or warm, with or without them.
    `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
    that rewrites one, apart from `SIMPLIFY_ATOM`'s arithmetic spelling
    through `NORMALIZE_ARITH` and its disequation conversion (§3), neither of
-   which writes an equation in zero form.
+   which writes an equation in zero form. Inside `ELIMINATE_FINITE_CLAUSE`,
+   `ISOLATE_ARITHMETIC` (§7) rewrites a block variable's atoms too: it
+   substitutes into them, turns a ring-linear disequation into a BA one,
+   and replaces the variable's order atoms by X-free order atoms in the one
+   spelling above.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
@@ -1154,8 +1175,9 @@ The remaining primitives are defined by their contracts alone:
   never unite (prop:squeeze-pos; §6, 2b). One type, the common case, gives
   one equation per disjunct.
 - `SPLIT_ARITHMETIC(clause, L, X)` — `(A, X_A), (B, X_B)`: `A` the impure
-  conjuncts — neither PURE nor in the accepted LINEAR set `L` — closed under
-  the variables reaching them, to a fixpoint, with `X_A` those variables;
+  conjuncts — neither PURE RELATIVE TO X nor in the accepted LINEAR set
+  `L` — closed under the variables reaching them, to a fixpoint, with `X_A`
+  those variables;
   `B` and `X_B` the rest, disjoint (§7, the router).
 - `IS_LINEAR_ARITHMETIC(c)` — the router's guard: `c` is a LINEAR conjunct
   (§1) and the cost estimate admits its sweep (§9). Syntactic, one
@@ -2462,15 +2484,21 @@ translatability. The solver is the owning algebra's closed decision (`ASK`).
 A block variable under an arithmetic operator admits no Shannon expansion —
 over `bv[2]`, `f(x) = x ⊞ 1` has `x·f(11) ∪ x′·f(00) = x′·01 ≠ f(x)` — so an
 arithmetic subterm containing a block variable is the §1 leaf hazard: no
-term-BDD move applies, and only the solver and, for LINEAR content, the
-finite sweep see inside it. Order atoms are arithmetic — every `<`, the
+term-BDD move applies, and only `ISOLATE_ARITHMETIC` (below), the solver
+and, for LINEAR content, the finite sweep see inside it. Order atoms are
+arithmetic — every `<`, the
 one order operator phase 3 leaves on an arithmetic type, denotes arithmetic
 comparison today (`NORMALIZE_OPERATORS`, §3). The pure
-remainder — (¬)equations over `∪ · ′ +` and constants — and the accepted
+remainder — (¬)equations over `∪ · ′ +`, constants and X-free leaves, PURE
+RELATIVE TO the block (§1) — and the accepted
 LINEAR conjuncts (§1) are what `ELIMINATE_PURE_FINITE_CLAUSE` decides
 without the solver.
 
-Linear arithmetic moves sides by being read, never rewritten. A LINEAR
+Linear arithmetic is rewritten in one place: `ISOLATE_ARITHMETIC` (step
+1′, next subsection) eliminates or isolates at the word level the block
+variables it can, and keeps its rewrite of a part only when no block
+variable is left under arithmetic there. What it leaves is read, never
+rewritten. A LINEAR
 conjunct has an exact bit-level reading: bit i of a sum is the parity of the
 summands' bits i and the carry into i, the carry the majority of the bits
 below, and every other LINEAR operator reduces to sums, shifts and
@@ -2479,7 +2507,7 @@ LINEAR operator to `LINEAR_ARITHMETIC_TO_BA`, which computes the result's
 bits as Boolean operations on the operands' bits. No helper variable reaches
 the formula and nothing is emitted. Arithmetic stays as written everywhere
 else: the push sees word-level atoms, and a re-wrap or an `ASK` carries the
-original. One guard, `IS_LINEAR_ARITHMETIC(c)`, names the conjuncts the
+original, up to the isolation's safe moves. One guard, `IS_LINEAR_ARITHMETIC(c)`, names the conjuncts the
 finite side takes: it checks the LINEAR shape and estimates the sweep's
 cost, declining what it predicts too wide — a large constant multiplier or
 divisor, a long shift (§9) — which then stays the solver's. No BA-level move
@@ -2510,14 +2538,23 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
     // blocks close it (§4).
     frozen, clause, X ← FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?)
     if X = ∅: return frozen
+ 1′. // Word-level isolation (next subsection): AFTER the freeze, BEFORE the
+    // guard, which reads what it leaves. indep: the conjuncts it left free
+    // of X.
+    indep, clause, X ← ISOLATE_ARITHMETIC(clause, X, ctx)
+    if clause = F: return F
+    if X = ∅: return SIMPLIFIED_AND_JOIN(frozen, indep, clause)
  2. // Linear arithmetic (intro above): AFTER the freeze — a variable
     // reaching a frozen conjunct is gone either way — and BEFORE the split,
     // so a LINEAR conjunct and the pure conjuncts sharing its variables land
-    // on the finite side together. Nothing is rewritten.
-    L ← { c ∈ conjuncts of clause : IS_LINEAR_ARITHMETIC(c) }
- 3. // The split. PURE = a pure (¬)equation (§1 — functional-quantifier
-    // terms count, see above), a negative tree of pure literals (§1), a
-    // conjunct of L, or a binder unit whose body is recursively pure, its
+    // on the finite side together. A conjunct PURE RELATIVE TO X (§1) is
+    // not taken: in L it would force tier 2 for nothing.
+    L ← { c ∈ conjuncts of clause : c not PURE RELATIVE TO X
+                                    and IS_LINEAR_ARITHMETIC(c) }
+ 3. // The split. PURE = PURE RELATIVE TO X (§1): such a (¬)equation
+    // (functional-quantifier terms count, see above), a negative tree of
+    // such literals (§1), a conjunct of L, or a binder unit whose body is
+    // recursively PURE (§1), its
     // LINEAR atoms accepted by the guard; everything else — an order atom or
     // arithmetic outside L, a binder unit with such inside — is the
     // solver's. Same closure discipline as freezing, aimed at the
@@ -2535,7 +2572,7 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
     // excluded: unsat of a sub-conjunction already decides.
     if a is a surviving binder and b ∉ {T, F} and FV(a) ∩ FV(b) ≠ ∅:
         if ASK(∃Z.(a ∧ b), ctx) = unsat: return F
- 7. return SIMPLIFIED_AND_JOIN(frozen, b, a)
+ 7. return SIMPLIFIED_AND_JOIN(frozen, indep, b, a)
 ```
 
 ```
@@ -2580,6 +2617,209 @@ ASK(q, ctx) → sat | unsat | unknown:
     ctx.solver_memo[k] ← r ; return r
 ```
 
+### Finite — arithmetic isolation
+
+The router's step 1′. Over an arithmetic type of width `n` (§1) a block
+variable under arithmetic often has an exact word-level elimination, or a
+change of variable after which it sits at Boolean positions alone, where
+the pure tiers decide it without the sweep: PURE RELATIVE TO X (§1) takes
+the X-free arithmetic left behind as leaves. `ISOLATE_ARITHMETIC` applies
+those moves one variable at a time. Every move is an equivalence of `∃x`
+over the whole clause; none emits a disjunction, a binder or a case, and
+none reads a bit.
+
+Notation: `M_k` is the constant `2ᵏ − 1`, the `k` low bits, `M_k′` its
+complement. For a constant `a ≠ 0` of the type, `v(a)` is its number of
+trailing zero bits (§3, VALUATION), `a = 2^v(a)·u` with `u` odd, and `u⁻¹`
+the inverse of `u` modulo `2ⁿ`. FREE OF x: holding no `x`; other variables
+of `X` may occur.
+
+**The reading.** The router runs in the backed regime (§1). A SIDE of an
+equation reads as a form (§1, arithmetic form):
+- one arithmetic leaf: its form, the leaf spelled already (§3);
+- one decision variable alone: its monomial;
+- the complement of either: `−AF − 1`, the complement bridge;
+- the terminal `0` as `0`, the terminal `1` — every bit set — as `2ⁿ − 1`,
+  any other constant leaf as its value, as the owning algebra answers;
+- any other BDD: ONE Boolean atom, the BDD its key — unless a leaf of it
+  holds `x`, which HIDES `x` there.
+
+An equation `l = r`, under its `¬` or not, reads as its DIFFERENCE
+`p = READ(l) − READ(r)`; an order atom, plain in every phase (§1), reads
+side by side as written, nothing crossing `<`. A plain Boolean atom holding
+a variable of `X` — inside an order atom or an arithmetic leaf — is keyed by
+its BDD under the global order (§1), built as the KEY alone and never
+stored in the clause, so a slot met both as a backed side and as a plain
+atom has one key.
+
+In each literal conjunct holding `x`, the monomials holding `x` — of `p` for
+an equation, of each side for an order atom — give `x` one OCCURRENCE:
+- RING-LINEAR: a (¬)equation whose `p = a·x + q`, the monomial `x` the only
+  one holding `x`, `q` free of `x` — a RING-LINEAR (DIS)EQUATION of `x`, of
+  valuation `v(a)`;
+- AFFINE: an order-atom side of form `c·x + r`, `c` odd, `r` free of `x` —
+  the affine form `(c, r)`;
+- SLOT: a single monomial holding `x`, a Boolean atom `g` with every `x` in
+  it at a Boolean position — the slot `g`, by its key;
+- UNREADABLE otherwise: `x` in a product, under an opaque operator, with an
+  even coefficient in an order atom, or hidden.
+
+An occurrence in a negative tree or a binder unit is UNREAD. Substitution
+enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ` — but every other move
+needs every occurrence of `x` read.
+
+A CANDIDATE is a variable of `X` under an arithmetic operator or in an
+order atom anywhere in the part, its trees and units included.
+`RE_CHECK(x)` holds when no occurrence of `x` is unreadable and its affine
+and slot occurrences carry ONE affine form or ONE slot between them, none
+at all included; a candidate failing it is skipped and the pass goes on
+with the next. PIVOT ORDER: first the candidates whose every occurrence is
+read and ring-linear, the least valuation among their (dis)equations first;
+then the rest; ties in content order (§1). In
+`3 × x ⊞ y = z ∧ x < w` the pivot is `y`: its substitution leaves `x` one
+bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
+
+**The moves**, for a pivot `x`:
+- COUNT — every occurrence of `x` read and in one of `k` ring-linear
+  disequations `¬(aⱼ·x + qⱼ = 0)`, and `Σⱼ 2^v(aⱼ) < 2ⁿ` (`k < 2ⁿ` when every
+  `aⱼ` is odd): the `k` disequations drop and `x` leaves `X`. Each excludes
+  the solutions of `aⱼ·x = −qⱼ`, none or `2^v(aⱼ)` values, so for every value
+  of the other variables — of `X` or not — some `x` is left.
+- SOLVE `e`, a ring-linear equation of `x` of least valuation `v`,
+  `p = a·x + q`, `t` the lone-term spelling (§3) of `q`:
+  - `v = 0`: substitute `x ← w`, `w` the lone-term spelling of `−a⁻¹·q`;
+    `x` leaves `X` — the one-point rule, `e`'s image folding to `T`.
+  - `v > 0`, `a = 2ᵛ·u`: conjoin `t·M_v = 0` and substitute
+    `x ← R·M_{n−v} ∪ x·M_{n−v}′`, `R` the lone-term spelling of
+    `−u⁻¹·(t ≫ v)`. Exact: `2ᵛ·u·x ≡ −t` needs `t·M_v = 0`, and then
+    `x ≡ −u⁻¹·(t ≫ v)` modulo `2ⁿ⁻ᵛ`, so `e ⟺ t·M_v = 0 ∧
+    (x + R)·M_{n−v} = 0`; the `x` meeting the second conjunct are exactly the
+    values of `R·M_{n−v} ∪ y·M_{n−v}′`, the new `x` in `y`'s place. Every
+    ring-linear (dis)equation of `x` of valuation `≥ v` loses `x`,
+    `aⱼ·(x·M_{n−v}′)` being a multiple of `2ⁿ`; the disequations of
+    valuation below `v`, which would lose `x` only in part, are CONVERTED
+    first, so the mask lands in Boolean content alone; `x` stays. Skipped
+    when `x` has an occurrence in an order atom: the mask would put Boolean
+    content into the comparison.
+- CONVERT a ring-linear disequation `¬(a·x + q = 0)` of valuation `v`,
+  `a = 2ᵛ·u`, `t` and `R` read from its `q` as in SOLVE, into ONE pure
+  disequation, `x` at Boolean positions:
+  - `v = 0`: `¬(x = R)`, `R` the lone-term spelling of `−a⁻¹·q`;
+  - `v > 0`: `¬(t·M_v ∪ (x + R)·M_{n−v} = 0)`. Exact: negating SOLVE's
+    equivalence gives `¬(t·M_v = 0) ∨ ¬((x + R)·M_{n−v} = 0)`, and
+    `¬(A = 0) ∨ ¬(B = 0) ⟺ ¬(A ∪ B = 0)` in any BA.
+- RENAME, every occurrence of `x` read — the renamed slot IS `x`, so no
+  binder is added:
+  - one affine form `(c, r) ≠ (1, 0)`: substitute `x ← c⁻¹·(x − r)`, spelled
+    as a lone term. `x ↦ c·x ⊞ r` is a bijection of the type, so
+    `∃x.φ(x) ≡ ∃x.φ(c⁻¹·(x − r))`; every affine occurrence re-spells to `x`,
+    the constants distributing (§1), and a ring-linear (dis)equation stays
+    one.
+  - one slot `g`, every occurrence of `x` inside `g`: every `g` becomes `x`,
+    and the CUBE `x·(g₀ + g₁)′ = g₀·g₁` is conjoined, `g₀`, `g₁` the
+    restricts of `g`'s key at `x`. A BA polynomial fixes each bit of its
+    value or leaves it free, so its range is that cube:
+    `∃x.φ(g(x)) ≡ ∃x.(cube ∧ φ(x))`.
+- FM, every occurrence of `x` read and a BOUND — an order atom one side of
+  which is `x` itself, the other free of `x`, or `¬(x = 0)` and
+  `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
+  the bounds become `FM_BOUNDS`'s conjunction and `x` leaves `X`.
+
+Every atom the step builds stays in the backed regime: an equation's sides
+are BDDs, each arithmetic leaf spelled by `NORMALIZE_ARITH` (§3, the backed
+rule), never through the plain regime's PIN or TWO SIDES spelling, which
+would move an isolated `x` back under `⊞` — `g(x) = z ⊟ y` would become
+`g(x) ⊞ y = z`. An order atom stays plain. A substitution is `[x ← t]` (§3),
+a compose plus the rewrite inside the leaves (§1), as for `TRY_WITNESS`'s
+pins; each move's result is SIMPLIFIED (inv. 6).
+
+**The transaction.** A part that keeps a block variable under arithmetic
+goes to tier 2 or to the solver, which would then read the REWRITTEN
+arithmetic — an inverse multiplier dense where the original was small, a
+mask where there was none — and an open query would re-wrap the rewrite. So
+a part keeps the result of every move only when it leaves the step fully
+pure: every conjunct holding a variable of `X` is a literal or a negative
+tree PURE RELATIVE TO X (§1), or a binder unit with pure atoms alone (§1).
+Otherwise the part is isolated again, from the part as it entered, with the
+SAFE moves alone — COUNT, FM, and SOLVE with `v = 0` and
+`a ∈ {1, 2ⁿ − 1}` — which bring in no new multiplier and no mask. It runs
+from the part as it entered: a safe move after an unsafe one may read its
+terms.
+
+A part whose variables are not of one arithmetic type, or that holds a
+cast, is left as it is: every form here is read at one width.
+
+```
+ISOLATE_ARITHMETIC(clause, X, ctx) → (indep, clause, X):
+    // Per PART (§6): a move on x touches only the conjuncts holding x, so
+    // parts stay apart and each keeps or drops its rewrite alone.
+    indep ← an empty SIMPLIFIED_AND_JOIN ; kept ← an empty SIMPLIFIED_AND_JOIN
+    for part in PARTS(the conjuncts of clause, X):
+        Xp ← X ∩ FV(⋀part), keeping X's order
+        if Xp holds no candidate, or is not of one arithmetic type, or part
+                holds a cast:
+            insert ⋀part into kept ; continue                   // declined
+        r ← ISOLATE_PART(⋀part, Xp, ALL, ctx)
+        if r is not fully pure (the transaction, above):
+            r ← ISOLATE_PART(⋀part, Xp, SAFE, ctx)
+        insert r's conjuncts free of X into indep, the others into kept
+        if indep or kept decided F: return (F, F, ∅)
+    clause ← kept's result
+    return (indep's result, clause, X ∩ FV(clause), keeping X's order)
+
+ISOLATE_PART(φ, X, moves, ctx) → formula:
+    tried ← ∅                                       // each candidate tried at
+    loop:                                           //   most once per pass:
+                                                    //   the pass terminates
+        for x a candidate COUNT takes:              // first: a substitution
+            φ ← COUNT(x, φ) ; X ← X ∖ {x}           //   reaching its disequations
+                                                    //   could spoil the count
+        if φ ∈ {T, F}: return φ
+        x ← the first candidate of X ∖ tried in PIVOT ORDER
+        if none: return φ
+        tried ← tried ∪ {x}
+        if not RE_CHECK(x): continue                // skipped; x stays as it is
+        φ, outcome ← ISOLATE_VARIABLE(x, φ, moves)
+        if outcome = ELIMINATED: X ← X ∖ {x}        // SETTLED or STUCK: x stays
+
+ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
+    // Each move at most once, in this order; SAFE skips RENAME and CONVERT.
+    if moves = ALL and RENAME applies to x: φ ← RENAME(x, φ)
+    if x has a ring-linear equation:
+        e ← one of least valuation v, first in content order ; p = a·x + q
+        if v = 0 and (moves = ALL or a ∈ {1, 2ⁿ − 1}):
+            return (SOLVE(e, φ), ELIMINATED)
+        if v > 0 and moves = ALL and x is in no order atom:
+            φ ← CONVERT every ring-linear disequation of x of valuation < v
+            φ ← SOLVE(e, φ)                         // the mask; x stays
+    else if moves = ALL:
+        φ ← CONVERT every ring-linear disequation of x
+    if FM applies to x: return (FM(x, φ), ELIMINATED)
+    if x is under no arithmetic operator and in no order atom:
+        return (φ, SETTLED)
+    return (φ, STUCK)
+```
+
+```
+FM_BOUNDS(lowers, uppers):
+    // A LOWER bound ℓ: ℓ < x (strict) or ¬(x < ℓ) (non-strict); an UPPER υ:
+    // x < υ (strict) or ¬(υ < x) (non-strict). ¬(x = 0) is the strict lower
+    // 0, ¬(x = 2ⁿ − 1) the strict upper 2ⁿ − 1; CONSTANT RIGHT's
+    // ¬(x < c ⊞ 1), the spelling of c < x (§3), is the non-strict lower
+    // c ⊞ 1. Some x exists iff every lower end lies at or below every upper
+    // end — over the unsigned order, a conjunction over the pairs, no case.
+    PAIR(ℓ, υ):
+        ℓ < x,     x < υ        ↦   ℓ < υ ∧ ℓ ⊞ 1 < υ   // ℓ < υ guards the
+                                                         //   wrap of ℓ ⊞ 1
+        ¬(x < ℓ),  x < υ        ↦   ℓ < υ
+        ℓ < x,     ¬(υ < x)     ↦   ℓ < υ
+        ¬(x < ℓ),  ¬(υ < x)     ↦   ¬(υ < ℓ)
+    LONE, when the other side has no bound:
+        ℓ < x  ↦  ℓ < 2ⁿ − 1        x < υ  ↦  0 < υ        non-strict  ↦  T
+    return ⋀ PAIR(ℓ, υ) over every lower ℓ and upper υ, or ⋀ LONE over the
+           one side present — each atom through SIMPLIFY_ATOM (§3)
+```
+
 ### Finite (pure Boolean)
 
 The pure side of the router, the table's finite row. It also takes the
@@ -2607,7 +2847,8 @@ is never flattened.
 
 ```
 ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
- 1. // opaque? = the atomless step-1 condition plus anything arithmetic — MINUS
+ 1. // opaque? = the atomless step-1 condition plus arithmetic holding a
+    // variable of X — an X-free one is a leaf (PURE RELATIVE TO X, §1) — MINUS
     // binder units with recursively pure bodies and MINUS LINEAR conjuncts
     // the guard accepts, both swallowed into the tier-2 query (§4). A no-op
     // when called from the router, whose split already guarantees it.
@@ -2919,7 +3160,7 @@ inside it.
 | `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of the atom erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit re-wraps `ψ` and recurses no further: it only cuts the case loop short |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause, then at most one joint closing over the surviving re-wraps — rewrites, no recursion; each part decided or re-wrapped exactly once |
@@ -2958,12 +3199,14 @@ how long a caller waits.
   `DECIDE_FINITE` does not fall back to `ASK` on a query holding LINEAR
   content: a sweep past its budget answers `unknown`, which taints and
   re-wraps, so the benchmark shows where the sweep walls.
-- **Word-level arithmetic moves are not specified.** The push reads
-  arithmetic only as whole atoms. An odd coefficient is invertible mod `2ⁿ`,
-  so `a × x ⊞ t = s` pins `x = a⁻¹ × (s ⊟ t)`, and a single occurrence of `x`
-  under one operator has a word-level condition for a solution; both would
-  eliminate a block variable before any bit is read. The shape is layered —
-  word-level moves first, the sweep last.
+- **Word-level moves beyond the isolation are not specified.**
+  `ISOLATE_ARITHMETIC` (§7) solves, converts, renames, counts and takes
+  plain bounds; a part it leaves with a block variable under arithmetic
+  goes to the sweep closed and re-wraps open. Not specified: a bound on an
+  offset `x ⊞ t`, or on a variable that also has Boolean content or a
+  disequation; a variable entering one sum through two slots. The push still reads arithmetic only as whole atoms: its witness
+  steps pin a lone-variable side alone (§3), and an isolable equation is
+  solved at the router.
 - **`SIGN_CENSUS` is not cached.** Its result is a pure function of
   `(node, X ∩ FV)` and could be cached per node the way `atoms_memo` is
   (§1) if profiling shows it hot; it aborts the moment 2a and 2b are both
