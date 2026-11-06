@@ -266,6 +266,26 @@ TEST_SUITE("modular_word") {
 		}
 	}
 
+	TEST_CASE("the inverse of an odd value") {
+		for (size_t n : { 1u, 7u, 8u, 63u, 64u, 65u, 128u }) {
+			const modular_word one = one_of(n);
+			CHECK(one.inverse() == one);
+			CHECK((-one).inverse() == -one);
+			uint64_t s = 0x2545f4914f6cdd1dull + n;
+			for (int k = 0; k < 200; ++k) {
+				string d(n, '0');
+				for (size_t i = 0; i < n; ++i) {
+					s = s * 6364136223846793005ull + 1442695040888963407ull;
+					d[i] = s >> 63 ? '1' : '0';
+				}
+				d.back() = '1';
+				const modular_word a = modular_word::from_bits(d);
+				CHECK(a * a.inverse() == one);
+			}
+		}
+		CHECK(modular_word(8, 3).inverse() == modular_word(8, 171));
+	}
+
 	TEST_CASE("total order and use as a key") {
 		for (size_t n : widths) {
 			const vector<string> vals = sample(n);

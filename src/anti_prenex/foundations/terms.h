@@ -375,6 +375,16 @@ tref term_of(tref atom, regime rg = regime::plain);
 template <NodeType node>
 tref norm_equation(tref atom, regime rg = regime::plain);
 
+/**
+ * @brief §1 `AF(t)`, the ARITHMETIC FORM of the plain term @p t as
+ * `NORMALIZE_ARITH` reads it (normalize_arith.h), its Boolean atoms keyed by
+ * `simplify_term`; nullptr when @p t's own type has a modular width below 2.
+ * Memoised per term in `arith_form_memo`; the form stays valid until a
+ * collection.
+ */
+template <NodeType node>
+const arith_form* arith_form_of(tref t);
+
 // --- in-memory size and the leaf hazard -------------------------------------------
 
 /**

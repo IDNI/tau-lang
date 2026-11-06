@@ -456,4 +456,87 @@ TEST_SUITE("normalize_arith: memo") {
 	}
 }
 
+namespace {
+
+arith_form form_of(tref t) { return normalize_arith_form<node_t>(t, keep); }
+
+/// @p f is the bv[8] form of the monomials @p ms, each its atoms in content
+/// order with a nonzero coefficient, plus @p constant.
+bool form_is(const arith_form& f,
+	std::vector<std::pair<std::vector<tref>, uint8_t>> ms, uint8_t constant)
+{
+	std::ranges::sort(ms, [](const auto& a, const auto& b) {
+		return std::ranges::lexicographical_compare(a.first, b.first,
+			subtree_less<node_t>{});
+	});
+	if (f.constant != modular_word(8, constant)
+		|| f.terms.size() != ms.size()) return false;
+	for (size_t i = 0; i < ms.size(); ++i)
+		if (f.terms[i].c != modular_word(8, ms[i].second)
+			|| !std::ranges::equal(f.terms[i].m, ms[i].first, same))
+				return false;
+	return true;
+}
+
+/// Two forms with the same monomials, coefficients and constant.
+bool same_form(const arith_form& a, const arith_form& b) {
+	return a.constant == b.constant && std::ranges::equal(a.terms, b.terms,
+		[](const arith_summand& s, const arith_summand& t) {
+			return s.c == t.c && std::ranges::equal(s.m, t.m, same); });
+}
+
+} // namespace
+
+TEST_SUITE("normalize_arith_form") {
+
+	TEST_CASE("the form of sums, products and constants") {
+		const tref x = bvvar("x"), y = bvvar("y");
+		CHECK(form_is(form_of(add(sub(x, y), k(3))),
+			{ { { x }, 1 }, { { y }, 255 } }, 3));
+		CHECK(form_is(form_of(add(mul(k(3), x), y)),
+			{ { { x }, 3 }, { { y }, 1 } }, 0));
+		CHECK(form_is(form_of(k(5)), {}, 5));
+		CHECK(form_is(form_of(sub(x, x)), {}, 0));
+		const auto [a, b] = ordered(x, y);
+		CHECK(form_is(form_of(mul(y, mul(k(2), x))), { { { a, b }, 2 } }, 0));
+	}
+
+	TEST_CASE("the complement bridge: x' is -x - 1") {
+		const tref x = bvvar("x");
+		CHECK(form_is(form_of(cmp(x)), { { { x }, 255 } }, 255));
+		CHECK(form_is(form_of(cmp(add(x, k(1)))), { { { x }, 255 } }, 254));
+	}
+
+	TEST_CASE("Boolean atoms in a sum, keyed by the simplifier") {
+		const tref x = bvvar("x"), y = bvvar("y"), z = bvvar("z");
+		const tref g = build_bf_and<node_t>(x, y);
+		CHECK(form_is(form_of(add(add(g, z), g)),
+			{ { { g }, 2 }, { { z }, 1 } }, 0));
+		// The atom's arguments are spelled first.
+		const tref h = build_bf_or<node_t>(x, add(y, y));
+		const tref keyed = build_bf_or<node_t>(x, mul(k(2), y));
+		CHECK(form_is(form_of(sub(h, k(1))), { { { keyed }, 1 } }, 255));
+		CHECK(form_is(form_of(build_bf_div<node_t>(x, y)),
+			{ { { build_bf_div<node_t>(x, y) }, 1 } }, 0));
+	}
+
+	TEST_CASE("the spelling reads back as the same form") {
+		const tref x = bvvar("x"), y = bvvar("y"), z = bvvar("z");
+		const tref g = build_bf_and<node_t>(x, y);
+		for (tref t : { add(sub(x, y), k(3)), add(mul(k(3), x), y),
+			cmp(x), sub(mul(x, k(255)), k(1)), add(add(g, z), g),
+			sub(k(5), mul(k(200), z)), mul(add(x, k(1)), y),
+			shl(add(x, y), k(3)) })
+				CHECK(same_form(form_of(norm(t)), form_of(t)));
+	}
+
+	TEST_CASE("bv[128]") {
+		const tref x = bvvar("x", 128);
+		const arith_form f = form_of(sub(k(0, 128), x));
+		REQUIRE(f.terms.size() == 1);
+		CHECK(f.terms[0].c == -modular_word(128, 1));
+		CHECK(f.constant.is_zero());
+	}
+}
+
 #endif // TAU_PACK_HAS_BA_BV

@@ -1002,6 +1002,19 @@ tref norm_equation(tref atom, regime rg) {
 	return negated ? build_wff_neg<node>(res) : res;
 }
 
+template <NodeType node>
+const arith_form* arith_form_of(tref t) {
+	using tau = tree<node>;
+	using namespace terms_detail;
+	t = tau::trim_right_sibling(t);
+	const tau& x = tau::get(t);
+	const size_t type = x.get_ba_type();
+	if (!x.is(tau::bf) || type == 0 || pack_modular_width<node>(type) < 2)
+		return nullptr;
+	return &memoised<node, table::arith_form_memo>(t, [t] {
+		return normalize_arith_form<node>(t, simplify_plain<node>); });
+}
+
 // --- in-memory size and the leaf hazard -------------------------------------------
 
 template <NodeType node>

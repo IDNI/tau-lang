@@ -811,3 +811,243 @@ TEST_CASE("V14: a closed unit is one query of the engine that reads it") {
 }
 
 } // TEST_SUITE
+
+// --- the arithmetic isolation's reading -------------------------------------------
+
+namespace {
+
+const size_t bv8 = bv_type_id<node_t>(8);
+
+tref v8(const char* name) { return tau::build_bf_variable(name, bv8); }
+tref k8(uint64_t v) {
+	return pack_modular_constant<node_t>(bv8, modular_word(8, v).to_bits());
+}
+tref var8(const char* name) { return tau::trim(v8(name)); }
+
+/// The atoms as written, no hook between them, and prepared: what the
+/// router reads in the backed regime.
+tref eq(tref l, tref r) {
+	return ap::prepare_terms<node_t>(tau::get(tau::wff,
+		tau::get(tau::bf_eq, l, r)));
+}
+tref lt(tref l, tref r) {
+	return ap::prepare_terms<node_t>(tau::get(tau::wff,
+		tau::get(tau::bf_lt, l, r)));
+}
+tref negated(tref a) { return tau::get(tau::wff, tau::get(tau::wff_neg, a)); }
+
+/// The side @p i of the literal @p c.
+tref side(tref c, size_t i) {
+	const auto& t = tau::get(ap::atom_of<node_t>(c))[0];
+	return i ? t.second() : t.first();
+}
+
+/// The only occurrence of @p x in @p r.
+const ap::occurrence& only(const ap::arith_reading<node_t>& r, tref x) {
+	const auto o = r.of(x);
+	REQUIRE(o.size() == 1);
+	return o[0];
+}
+
+bool word_is(const modular_word& w, uint64_t v) {
+	return w == modular_word(8, v);
+}
+
+/// @p rest holds the monomial {@p a} with @p c alone, and @p constant.
+bool rest_is(const ap::form_rest& rest, tref a, uint64_t c,
+	uint64_t constant)
+{
+	return rest.size() == 1 && rest[0].m.size() == 1
+		&& same(rest[0].m[0], a) && word_is(rest[0].c, c)
+		&& word_is(rest.constant(), constant);
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: the reading") {
+
+using kind = ap::occurrence_kind;
+
+TEST_CASE("R1: an arithmetic leaf side reads as its form") {
+	const tref x = v8("x"), y = v8("y"), z = v8("z");
+	// `3 × x ⊞ y = z`: the left side one leaf, the right a decision variable.
+	const tref c = eq(build_bf_add<node_t>(build_bf_mul<node_t>(k8(3), x), y),
+		z);
+	REQUIRE(!term_handle<node_t>::is_bdd_backed(side(c, 0)));
+	REQUIRE(term_handle<node_t>::is_bdd_backed(side(c, 1)));
+	const ap::arith_reading<node_t> r(c, { var8("x"), var8("y") });
+	CHECK(r.is_equation());
+	CHECK(!r.negated());
+	const ap::occurrence& ox = only(r, var8("x"));
+	CHECK(ox.kind == kind::ring_linear);
+	CHECK(word_is(r.coefficient(ox), 3));
+	// p = 3·x + y − z: the rest of x is y − z.
+	const ap::form_rest rest = r.rest(ox);
+	REQUIRE(rest.size() == 2);
+	CHECK(word_is(rest.constant(), 0));
+	const ap::occurrence& oy = only(r, var8("y"));
+	CHECK(oy.kind == kind::ring_linear);
+	CHECK(word_is(r.coefficient(oy), 1));
+	CHECK(r.rest(oy).size() == 2);
+	CHECK(r.form(0).terms.size() == 3);
+	// `z` is no block variable: no occurrence.
+	CHECK(r.of(var8("z")).empty());
+	CHECK(r.occurrences().size() == 2);
+}
+
+TEST_CASE("R2: a lone decision variable reads as its monomial") {
+	const tref x = v8("x"), y = v8("y");
+	const tref c = negated(eq(x, build_bf_add<node_t>(y, k8(1))));
+	REQUIRE(term_handle<node_t>::is_bdd_backed(side(c, 0)));
+	const ap::arith_reading<node_t> r(c, { var8("x") });
+	CHECK(r.negated());
+	const ap::occurrence& o = only(r, var8("x"));
+	CHECK(o.kind == kind::ring_linear);
+	CHECK(word_is(r.coefficient(o), 1));
+	// p = x − y − 1
+	CHECK(rest_is(r.rest(o), y, 255, 255));
+}
+
+TEST_CASE("R3: the complement of either reads as -AF - 1") {
+	const tref x = v8("x"), y = v8("y"), z = v8("z");
+	SUBCASE("of a decision variable") {
+		const tref c = eq(build_bf_neg<node_t>(x), build_bf_add<node_t>(y,
+			k8(1)));
+		REQUIRE(term_handle<node_t>::is_bdd_backed(side(c, 0)));
+		const ap::arith_reading<node_t> r(c, { var8("x") });
+		const ap::occurrence& o = only(r, var8("x"));
+		CHECK(o.kind == kind::ring_linear);
+		CHECK(word_is(r.coefficient(o), 255));
+		// p = −x − 1 − y − 1
+		CHECK(rest_is(r.rest(o), y, 255, 254));
+	}
+	SUBCASE("of an arithmetic leaf") {
+		const tref c = eq(build_bf_neg<node_t>(build_bf_add<node_t>(x, y)),
+			z);
+		const ap::arith_reading<node_t> r(c, { var8("x") });
+		const ap::occurrence& o = only(r, var8("x"));
+		CHECK(o.kind == kind::ring_linear);
+		CHECK(word_is(r.coefficient(o), 255));
+		CHECK(word_is(r.rest(o).constant(), 255));
+	}
+}
+
+TEST_CASE("R4: constants and the terminals") {
+	const tref xy = build_bf_add<node_t>(v8("x"), v8("y"));
+	auto constant_of_rest = [](tref c) {
+		const ap::arith_reading<node_t> r(c, { var8("x") });
+		const ap::occurrence& o = only(r, var8("x"));
+		CHECK(o.kind == kind::ring_linear);
+		return r.rest(o).constant();
+	};
+	CHECK(word_is(constant_of_rest(eq(xy, tau::_0(bv8))), 0));
+	// The terminal 1 is every bit set, 2ⁿ − 1.
+	CHECK(word_is(constant_of_rest(eq(xy, tau::_1(bv8))), 1));
+	CHECK(word_is(constant_of_rest(eq(xy, k8(5))), 251));
+}
+
+TEST_CASE("R5: any other BDD is one Boolean atom, the slot") {
+	const tref x = v8("x"), y = v8("y"), w = v8("w"), z = v8("z");
+	const tref xy = build_bf_and<node_t>(x, y);
+	const tref backed = eq(xy, w);
+	REQUIRE(term_handle<node_t>::is_bdd_backed(side(backed, 0)));
+	const ap::arith_reading<node_t> r(backed, { var8("x"), var8("y") });
+	const ap::occurrence& o = only(r, var8("x"));
+	CHECK(o.kind == kind::slot);
+	CHECK(same(o.key, side(backed, 0)));
+	CHECK(word_is(r.coefficient(o), 1));
+	CHECK(only(r, var8("y")).kind == kind::slot);
+	SUBCASE("the same atom inside a leaf has the same key") {
+		// `x·y ⊞ z = 3`: the leaf's plain Boolean atom is keyed by its BDD.
+		const tref c = eq(build_bf_add<node_t>(xy, z), k8(3));
+		REQUIRE(!term_handle<node_t>::is_bdd_backed(side(c, 0)));
+		const ap::arith_reading<node_t> s(c, { var8("x") });
+		const ap::occurrence& p = only(s, var8("x"));
+		CHECK(p.kind == kind::slot);
+		CHECK(same(p.key, o.key));
+	}
+	SUBCASE("and inside an order atom") {
+		const ap::arith_reading<node_t> s(lt(xy, z), { var8("x") });
+		const ap::occurrence& p = only(s, var8("x"));
+		CHECK(p.kind == kind::slot);
+		CHECK(p.side == 0);
+		CHECK(same(p.key, o.key));
+	}
+}
+
+TEST_CASE("R6: a leaf holding x hides it") {
+	const tref x = v8("x"), y = v8("y");
+	// `x ∪ (x ⊞ 1) = y`: x a decision variable and inside a leaf.
+	const tref c = eq(build_bf_or<node_t>(x, build_bf_add<node_t>(x, k8(1))),
+		y);
+	REQUIRE(term_handle<node_t>::is_bdd_backed(side(c, 0)));
+	const ap::arith_reading<node_t> r(c, { var8("x") });
+	const ap::occurrence& o = only(r, var8("x"));
+	CHECK(o.kind == kind::unreadable);
+	CHECK(o.hidden);
+}
+
+TEST_CASE("R7: unreadable occurrences") {
+	const tref x = v8("x"), y = v8("y"), z = v8("z");
+	auto occurrence_of_x = [](tref c) { return only(ap::arith_reading<node_t>(c,
+		{ var8("x") }), var8("x")); };
+	SUBCASE("in a product") {
+		const ap::occurrence o = occurrence_of_x(eq(build_bf_mul<node_t>(x, y), z));
+		CHECK(o.kind == kind::unreadable);
+		CHECK(!o.hidden);
+	}
+	SUBCASE("under an opaque operator") {
+		CHECK(occurrence_of_x(eq(build_bf_div<node_t>(x, k8(3)), z)).kind
+			== kind::unreadable);
+	}
+	SUBCASE("in two monomials") {
+		// `x·y ⊞ x = z`: the slot and the variable both hold x.
+		CHECK(occurrence_of_x(eq(build_bf_add<node_t>(build_bf_and<node_t>(x, y),
+			x), z)).kind == kind::unreadable);
+	}
+	SUBCASE("with an even coefficient in an order atom") {
+		CHECK(occurrence_of_x(lt(build_bf_mul<node_t>(k8(2), x), z)).kind
+			== kind::unreadable);
+	}
+}
+
+TEST_CASE("R8: an order atom reads side by side") {
+	const tref x = v8("x"), y = v8("y");
+	// `3 × x ⊞ y < x`: one affine form per side.
+	const tref c = negated(lt(build_bf_add<node_t>(build_bf_mul<node_t>(k8(3),
+		x), y), x));
+	const ap::arith_reading<node_t> r(c, { var8("x") });
+	CHECK(r.is_order_atom());
+	CHECK(r.negated());
+	const auto o = r.of(var8("x"));
+	REQUIRE(o.size() == 2);
+	CHECK(o[0].kind == kind::affine);
+	CHECK(o[0].side == 0);
+	CHECK(word_is(r.coefficient(o[0]), 3));
+	CHECK(rest_is(r.rest(o[0]), y, 1, 0));
+	CHECK(o[1].kind == kind::affine);
+	CHECK(o[1].side == 1);
+	CHECK(word_is(r.coefficient(o[1]), 1));
+	CHECK(r.rest(o[1]).size() == 0);
+}
+
+TEST_CASE("R9: a negative tree and a binder unit are unread") {
+	const tref x = v8("x"), y = v8("y"), z = v8("z"), w = v8("w");
+	const tref tree = ap::prepare_terms<node_t>(tau::get(tau::wff,
+		tau::get(tau::wff_or, negated(tau::get(tau::wff, tau::get(
+			tau::bf_eq, build_bf_add<node_t>(x, y), z))), negated(
+			tau::get(tau::wff, tau::get(tau::bf_eq, x, w))))));
+	REQUIRE(ap::is_negative_tree<node_t>(tree));
+	const ap::arith_reading<node_t> r(tree, { var8("x"), var8("w") });
+	CHECK(only(r, var8("x")).kind == kind::unread);
+	CHECK(only(r, var8("w")).kind == kind::unread);
+	const tref unit = tau::build_wff_all(tau::build_variable("w", bv8),
+		eq(build_bf_add<node_t>(x, w), z), false);
+	const ap::arith_reading<node_t> u(unit, { var8("x") });
+	CHECK(only(u, var8("x")).kind == kind::unread);
+	// A conjunct free of the block has no occurrence.
+	CHECK(ap::arith_reading<node_t>(eq(y, z), { var8("x") })
+		.occurrences().empty());
+}
+
+} // TEST_SUITE

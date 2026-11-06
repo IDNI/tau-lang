@@ -52,6 +52,7 @@
 #include "../normalisers/joins.h"
 #include "conditions.h"
 #include "pure_finite.h"
+#include "isolate.h"
 #include "ask.h"
 
 namespace idni::tau_lang::anti_prenexing {

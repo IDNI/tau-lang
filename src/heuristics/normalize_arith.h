@@ -20,11 +20,45 @@
 #define __IDNI__TAU__NORMALIZE_ARITH_H__
 
 #include <optional>
+#include <span>
+#include <vector>
 
 #include "tau_tree.h"
 #include "heuristics/modular_word.h"
 
 namespace idni::tau_lang {
+
+/// A product of atoms in content order; a repeated atom repeats.
+using arith_monomial = std::vector<tref>;
+
+/// A monomial of an arithmetic form with its coefficient.
+struct arith_summand {
+	arith_monomial m;
+	modular_word c;
+};
+
+/// An arithmetic form: its summands in content order of their monomials,
+/// each coefficient nonzero, and the constant, all of one width.
+struct arith_form {
+	std::vector<arith_summand> terms;
+	modular_word constant;
+	explicit arith_form(modular_word c) : constant(std::move(c)) {}
+	/// The atoms, for a garbage-collected cache holding the form.
+	void for_each_tref(auto&& f) const {
+		for (const arith_summand& s : terms) for (tref a : s.m) f(a);
+	}
+};
+
+/// A form summed into a sum, subtracted when `minus`.
+struct arith_signed_form {
+	const arith_form* f;
+	bool minus;
+};
+
+/// The sum of the nonempty @p parts, of one width: their summands gathered,
+/// sorted once and merged, so a chain of k summands costs k log k.
+template <NodeType node>
+arith_form arith_form_sum(std::span<const arith_signed_form> parts);
 
 /// The memo of a caller that keeps none: every call computes.
 struct normalize_arith_no_memo {
@@ -66,6 +100,18 @@ template <NodeType node, typename SimplifyBoolean,
 	typename Memo = normalize_arith_no_memo>
 tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 	const Memo& memo = {});
+
+/**
+ * @brief AF(@p t), the arithmetic form `normalize_arith` spells: the same
+ * pass, so its atoms are spelled and its Boolean atoms keyed by
+ * @p simplify_boolean as in the spelling.
+ *
+ * @param t A `bf` term in the plain regime whose type has modular width at
+ * least 2.
+ */
+template <NodeType node, typename SimplifyBoolean>
+arith_form normalize_arith_form(tref t,
+	const SimplifyBoolean& simplify_boolean);
 
 /// What `normalize_arith_equation` makes of an equation.
 struct arith_equation {

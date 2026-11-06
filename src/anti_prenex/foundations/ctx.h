@@ -44,6 +44,7 @@
 
 #include "fwd.h"
 #include "options.h"
+#include "heuristics/normalize_arith.h"
 
 /// The reference-returning `store` and `memoised` hand back a reference into
 /// a table, never to an argument. GCC's `-Wdangling-reference` heuristic,
@@ -207,6 +208,7 @@ enum class table {
 	neg_memo,      ///< §1 `neg(φ)` (dag.h `neg_of`/`set_neg`; filled by nnf.h)
 	negative_tree_memo, ///< §1 NEGATIVE TREE flag (dag.h `is_negative_tree`)
 	linear_memo,   ///< §3 LINEAR verdict (terms.h `is_linear_arithmetic`)
+	arith_form_memo, ///< §1 plain term → its arithmetic form (terms.h `arith_form_of`)
 	count_         ///< NOT a table: the enumerator count, so `all_tables` sizes itself
 };
 
@@ -222,7 +224,8 @@ all_tables = {
 	table::plain_cof_memo, table::solver_memo, table::qbf_memo,
 	table::term_of_memo, table::mem_size_memo, table::simplify_term_memo,
 	table::normalize_arith_memo, table::atoms_memo, table::size_memo,
-	table::neg_memo, table::negative_tree_memo, table::linear_memo
+	table::neg_memo, table::negative_tree_memo, table::linear_memo,
+	table::arith_form_memo
 };
 static_assert([] {
 		for (size_t i = 0; i < all_tables.size(); ++i)
@@ -399,6 +402,18 @@ struct table_traits<node, table::negative_tree_memo> {
 template <NodeType node>
 struct table_traits<node, table::linear_memo>
 	: table_traits<node, table::negative_tree_memo> {};
+
+/// The atoms of a form are not subtrees of its key: `arith_form` opts into
+/// the collector's introspection, which pins them.
+template <NodeType node>
+struct table_traits<node, table::arith_form_memo> {
+	using key_t   = tref;
+	using value_t = arith_form;
+	using map_t   = subtree_unordered_map<node, value_t>;
+	static constexpr bool gated          = false;
+	static constexpr bool taint_aware    = false;
+	static constexpr bool solver_flushed = false;
+};
 
 /**
  * @brief The table instance, or `nullptr` when it does not exist (a gated

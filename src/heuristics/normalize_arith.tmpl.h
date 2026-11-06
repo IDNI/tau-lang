@@ -18,26 +18,15 @@ namespace idni::tau_lang {
 
 namespace normalize_arith_detail {
 
-/// A product of atoms in content order; a repeated atom repeats.
-using monomial = std::vector<tref>;
+using monomial = arith_monomial;
+using summand = arith_summand;
+using form = arith_form;
+using signed_form = arith_signed_form;
 
 template <NodeType node>
 bool monomial_less(const monomial& a, const monomial& b) {
 	return std::ranges::lexicographical_compare(a, b, subtree_less<node>{});
 }
-
-struct summand {
-	monomial m;
-	modular_word c;
-};
-
-/// An arithmetic form: its summands in content order, each coefficient
-/// nonzero, and the constant.
-struct form {
-	std::vector<summand> terms;
-	modular_word constant;
-	explicit form(modular_word c) : constant(std::move(c)) {}
-};
 
 /// @p f times @p k; a summand whose coefficient vanishes drops.
 inline form scaled(const form& f, const modular_word& k) {
@@ -45,43 +34,6 @@ inline form scaled(const form& f, const modular_word& k) {
 	for (const summand& s : f.terms)
 		if (modular_word c = s.c * k; !c.is_zero())
 			r.terms.push_back({ s.m, std::move(c) });
-	return r;
-}
-
-/// A form summed into a sum, subtracted when `minus`.
-struct signed_form {
-	const form* f;
-	bool minus;
-};
-
-/// The sum of the nonempty @p parts: their summands gathered, sorted once
-/// and merged, so a chain of k summands costs k log k.
-template <NodeType node>
-form sum(std::span<const signed_form> parts) {
-	form r(modular_word(parts.front().f->constant.width()));
-	size_t n = 0;
-	for (const signed_form& p : parts) n += p.f->terms.size();
-	r.terms.reserve(n);
-	for (const auto& [f, minus] : parts) {
-		r.constant = minus ? r.constant - f->constant
-			: r.constant + f->constant;
-		for (const summand& s : f->terms)
-			r.terms.push_back({ s.m, minus ? -s.c : s.c });
-	}
-	std::ranges::sort(r.terms, monomial_less<node>, &summand::m);
-	auto kept = r.terms.begin();
-	for (auto i = r.terms.begin(); i != r.terms.end();) {
-		modular_word c = i->c;
-		auto j = std::next(i);
-		for (; j != r.terms.end() && !monomial_less<node>(i->m, j->m); ++j)
-			c = c + j->c;
-		if (!c.is_zero()) {
-			if (kept != i) kept->m = std::move(i->m);
-			kept++->c = std::move(c);
-		}
-		i = j;
-	}
-	r.terms.erase(kept, r.terms.end());
 	return r;
 }
 
@@ -191,7 +143,7 @@ struct pass {
 	}
 
 	/// AF(@p t) of @p type, its atoms spelled.
-	const form& form_of(tref t, size_t type) {
+	form& form_of(tref t, size_t type) {
 		read_tree(t);
 		return child_form(t, type);
 	}
@@ -327,7 +279,7 @@ struct pass {
 			if (tau::get(c).is(tau::bf)) minus.pop_back();
 		};
 		pre_order<node>(n).visit(visit, all, up);
-		return sum<node>(parts);
+		return arith_form_sum<node>(parts);
 	}
 
 	/// AF of the product of the children @p l and @p r: a constant factor
@@ -356,8 +308,8 @@ struct pass {
 	}
 
 	/// The form of the child @p c of a node of @p type.
-	const form& child_form(tref c, size_t type) {
-		if (const info* i = find_info(c); i && i->type == type)
+	form& child_form(tref c, size_t type) {
+		if (info* i = find_info(c); i && i->type == type)
 			return i->f;
 		return loose.emplace_back(read(out(c), type));
 	}
@@ -453,6 +405,36 @@ struct pass {
 
 } // namespace normalize_arith_detail
 
+template <NodeType node>
+arith_form arith_form_sum(std::span<const arith_signed_form> parts) {
+	using namespace normalize_arith_detail;
+	form r(modular_word(parts.front().f->constant.width()));
+	size_t n = 0;
+	for (const signed_form& p : parts) n += p.f->terms.size();
+	r.terms.reserve(n);
+	for (const auto& [f, minus] : parts) {
+		r.constant = minus ? r.constant - f->constant
+			: r.constant + f->constant;
+		for (const summand& s : f->terms)
+			r.terms.push_back({ s.m, minus ? -s.c : s.c });
+	}
+	std::ranges::sort(r.terms, monomial_less<node>, &summand::m);
+	auto kept = r.terms.begin();
+	for (auto i = r.terms.begin(); i != r.terms.end();) {
+		modular_word c = i->c;
+		auto j = std::next(i);
+		for (; j != r.terms.end() && !monomial_less<node>(i->m, j->m); ++j)
+			c = c + j->c;
+		if (!c.is_zero()) {
+			if (kept != i) kept->m = std::move(i->m);
+			kept++->c = std::move(c);
+		}
+		i = j;
+	}
+	r.terms.erase(kept, r.terms.end());
+	return r;
+}
+
 template <NodeType node, typename SimplifyBoolean, typename Memo>
 tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 	const Memo& memo)
@@ -471,6 +453,21 @@ tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 		return normalize_arith_detail::pass<node, SimplifyBoolean>(
 			simplify_boolean).run(t);
 	});
+}
+
+template <NodeType node, typename SimplifyBoolean>
+arith_form normalize_arith_form(tref t,
+	const SimplifyBoolean& simplify_boolean)
+{
+	using tau = tree<node>;
+	// every node is built through the construction hooks
+	DBG(assert(tau::use_hooks);)
+	t = tau::trim_right_sibling(t);
+	const size_t type = tau::get(t).get_ba_type();
+	DBG(assert(type && pack_modular_width<node>(type) >= 2);)
+	// The pass ends here, so its form is moved out rather than copied.
+	normalize_arith_detail::pass<node, SimplifyBoolean> p(simplify_boolean);
+	return std::move(p.form_of(t, type));
 }
 
 template <NodeType node, typename SimplifyBoolean, typename Memo>
@@ -503,7 +500,7 @@ arith_equation normalize_arith_equation(tref l, tref r,
 	const form& fl = p.form_of(l, type);
 	const signed_form parts[] = { { &fl, false },
 		{ &p.form_of(r, type), true } };
-	form d = sum<node>(parts);
+	form d = arith_form_sum<node>(parts);
 	if (d.terms.empty())
 		return { nullptr, nullptr, d.constant.is_zero() };
 	const modular_word one(width, 1);

@@ -179,6 +179,25 @@ public:
 		return r;
 	}
 
+	/**
+	 * @brief The inverse modulo 2^n of an odd value, by the Newton step
+	 * `y ← y·(2 − a·y)`, which doubles the bits of `y` that are correct.
+	 * The seed `y = a` is correct to 3 bits, as `a·a ≡ 1 (mod 8)`; a wide
+	 * value continues from the inverse of its low word.
+	 */
+	modular_word inverse() const {
+		assert(bit(0));
+		const uint64_t a = words()[0];
+		uint64_t y = a;
+		for (size_t ok = 3; ok < std::min<size_t>(n_, 64); ok *= 2)
+			y *= 2 - a * y;
+		modular_word r(n_, y);
+		if (n_ <= 64) return r;
+		const modular_word two(n_, 2);
+		for (size_t ok = 64; ok < n_; ok *= 2) r = r * (two - *this * r);
+		return r;
+	}
+
 	bool operator==(const modular_word&) const = default;
 
 	/// Width first, then the numeric order.
