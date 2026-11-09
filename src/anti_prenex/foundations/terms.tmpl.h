@@ -1178,17 +1178,17 @@ bool is_pure_formula(tref n, type_set* types, const block* X) {
 		note(find_ba_type<node>(m));
 		return true;
 	};
-	// The skeleton alone: a binder's variable and an atom's terms are
-	// never entered.
-	auto skeleton = [](tref m) {
-		const tau& t = tau::get(m);
-		return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or)
-			|| t.is(tau::wff_neg) || t.is(tau::wff_ex)
-			|| t.is(tau::wff_all);
-	};
 	auto up = [](tref) {};
-	pre_order<node>(n).search_unique(check, skeleton, up);
+	pre_order<node>(n).search_unique(check, is_formula_skeleton<node>, up);
 	return pure;
+}
+
+template <NodeType node>
+bool is_formula_skeleton(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or)
+		|| t.is(tau::wff_neg) || t.is(tau::wff_ex) || t.is(tau::wff_all);
 }
 
 template <NodeType node>

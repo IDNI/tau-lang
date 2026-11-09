@@ -17,6 +17,11 @@ string ref_shl(const string& a, size_t k) {
 	return k >= n ? string(n, '0') : a.substr(k) + string(k, '0');
 }
 
+string ref_shr(const string& a, size_t k) {
+	const size_t n = a.size();
+	return k >= n ? string(n, '0') : string(k, '0') + a.substr(0, n - k);
+}
+
 string ref_add(const string& a, const string& b) {
 	string r(a.size(), '0');
 	int carry = 0;
@@ -161,6 +166,9 @@ TEST_SUITE("modular_word") {
 				for (size_t k : { size_t(0), size_t(1), n - 1, n, n + 1,
 					size_t(64), size_t(1000) })
 						CHECK(x.shl(k).to_bits() == ref_shl(a, k));
+				for (size_t k : { size_t(0), size_t(1), n - 1, n, n + 1,
+					size_t(63), size_t(64), size_t(65), size_t(1000) })
+						CHECK(x.shr(k).to_bits() == ref_shr(a, k));
 				for (const string& b : vals) {
 					modular_word y = modular_word::from_bits(b);
 					CHECK((x + y).to_bits() == ref_add(a, b));

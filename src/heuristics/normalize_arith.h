@@ -60,6 +60,26 @@ struct arith_signed_form {
 template <NodeType node>
 arith_form arith_form_sum(std::span<const arith_signed_form> parts);
 
+/// Is @p nt, the operator under a `bf` node, one a form reads through: `+`,
+/// `-`, `*`, the complement bridge `'` and `<<`? A product of two forms that
+/// are no single monomial, and a `<<` by an amount that is no constant, are
+/// atoms of the form nonetheless.
+template <NodeType node>
+bool is_arith_form_operator(size_t nt);
+
+/// Is @p nt, the operator under a `bf` node, Boolean: `&`, `|`, `^` and
+/// their negated forms? Its term is one atom of the form holding it.
+template <NodeType node>
+bool is_arith_boolean_operator(size_t nt);
+
+/**
+ * @brief The lone-term spelling of the form @p f of @p type, as
+ * `normalize_arith` spells a form (below); its atoms are taken as they are.
+ * Every node is built through the construction hooks.
+ */
+template <NodeType node>
+tref arith_form_term(const arith_form& f, size_t type);
+
 /// The memo of a caller that keeps none: every call computes.
 struct normalize_arith_no_memo {
 	tref operator()(tref, const auto& compute) const { return compute(); }

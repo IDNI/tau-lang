@@ -946,17 +946,17 @@ TEST_CASE("R4: constants and the terminals") {
 	CHECK(word_is(constant_of_rest(eq(xy, k8(5))), 251));
 }
 
-TEST_CASE("R5: any other BDD is one Boolean atom, the slot") {
+TEST_CASE("R5: any other BDD is one Boolean atom, a Boolean side") {
 	const tref x = v8("x"), y = v8("y"), w = v8("w"), z = v8("z");
 	const tref xy = build_bf_and<node_t>(x, y);
 	const tref backed = eq(xy, w);
 	REQUIRE(term_handle<node_t>::is_bdd_backed(side(backed, 0)));
 	const ap::arith_reading<node_t> r(backed, { var8("x"), var8("y") });
 	const ap::occurrence& o = only(r, var8("x"));
-	CHECK(o.kind == kind::slot);
+	CHECK(o.kind == kind::boolean_side);
 	CHECK(same(o.key, side(backed, 0)));
 	CHECK(word_is(r.coefficient(o), 1));
-	CHECK(only(r, var8("y")).kind == kind::slot);
+	CHECK(only(r, var8("y")).kind == kind::boolean_side);
 	SUBCASE("the same atom inside a leaf has the same key") {
 		// `x·y ⊞ z = 3`: the leaf's plain Boolean atom is keyed by its BDD.
 		const tref c = eq(build_bf_add<node_t>(xy, z), k8(3));
@@ -1103,12 +1103,21 @@ TEST_CASE("I1: COUNT drops the disequations of a variable they cannot pin") {
 		CHECK(tau::get(iso.indep).equals_T());
 		check_eliminated(iso, f);
 	}
-	SUBCASE("2 + 2 is not below 2²: nothing drops") {
-		// `a = 0, b = 2` excludes all four values.
+	SUBCASE("2 + 2 is not below 2²: CONVERT, no COUNT") {
+		// `a = 0, b = 2` excludes all four values. Both disequations are
+		// CONVERTED into pure ones, `x` at Boolean positions alone.
 		fixture f = make("ex x (!(x:bv[2] * { 2 }:bv[2] + a:bv[2] "
 			"= { 0 }:bv[2]) && !(x:bv[2] * { 2 }:bv[2] + b:bv[2] "
 			"= { 0 }:bv[2])).");
-		CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+		const auto iso = isolate(f);
+		CHECK(tau::get(iso.indep).equals_T());
+		CHECK(same_list(iso.X, f.P));
+		CHECK(iso.conjuncts.size() == 2);
+		for (tref m : iso.conjuncts) {
+			CHECK(ap::is_literal<node_t>(m));
+			CHECK(ap::is_pure_formula<node_t>(m, nullptr, &iso.X));
+		}
+		check_against_source(isolated(iso), f);
 		check_against_source(ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c), f);
 	}
@@ -1287,6 +1296,382 @@ TEST_CASE("I9: an occurrence in a negative tree or a unit blocks both moves") {
 			return !ap::is_literal<node_t>(m); }));
 		CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
 	}
+}
+
+} // TEST_SUITE
+
+// --- SOLVE, CONVERT, RENAME and the transaction -----------------------------------
+
+namespace {
+
+/// Is @p v still a variable of the isolation's block?
+bool kept_in(const ap::isolation<node_t>& iso, tref v) {
+	return std::ranges::any_of(iso.X, [v](tref x) { return same(x, v); });
+}
+
+/// Every conjunct left is PURE RELATIVE TO what is left of the block: the
+/// part was kept FULLY PURE.
+bool all_pure(const ap::isolation<node_t>& iso) {
+	return std::ranges::all_of(iso.conjuncts, [&iso](tref m) {
+		return ap::is_pure_formula<node_t>(m, nullptr, &iso.X); });
+}
+
+/// The isolation of @p src: no part kept a move.
+void check_declined(const char* src) {
+	CAPTURE(src);
+	fixture f = make(src);
+	CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: SOLVE, CONVERT, RENAME and the "
+	"transaction") {
+
+TEST_CASE("S1: SOLVE with v = 0") {
+	SUBCASE("an odd a, unsafe, kept: the part ends fully pure") {
+		fixture f = make("ex x (x:bv[8] * { 3 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a = 1 and a = 2ⁿ − 1, safe") {
+		for (const char* src : {
+			"ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+				"&& !(x:bv[8] & c:bv[8] = d:bv[8])).",
+			"ex x (x:bv[8] * { 255 }:bv[8] + y:bv[8] = z:bv[8] "
+				"&& x:bv[8] & c:bv[8] = { 0 }:bv[8]).",
+			"ex x (x:bv[3] * { 7 }:bv[3] + y:bv[3] = z:bv[3] "
+				"&& x:bv[3] & c:bv[3] = { 0 }:bv[3])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			check_eliminated(isolate(f), f);
+		}
+	}
+}
+
+TEST_CASE("S2: SOLVE enters negative trees and binder units") {
+	SUBCASE("into a negative tree") {
+		fixture f = make("ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+			"&& (!(x:bv[8] & a:bv[8] = b:bv[8]) "
+			"|| !(x:bv[8] = c:bv[8]))).");
+		REQUIRE(std::ranges::any_of(f.conjuncts,
+			ap::is_negative_tree<node_t>));
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("into a binder unit") {
+		fixture f = make("ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + w:bv[8] = c:bv[8])).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a candidate through a tree alone") {
+		// `x` is under no arithmetic in its equation, only in the tree.
+		fixture f = make("ex x (x:bv[8] = y:bv[8] + { 1 }:bv[8] "
+			"&& (!(x:bv[8] + a:bv[8] = b:bv[8]) "
+			"|| !(x:bv[8] = c:bv[8]))).");
+		check_eliminated(isolate(f), f);
+	}
+}
+
+TEST_CASE("S3: PIVOT ORDER pivots y in 3 × x ⊞ y = z ∧ x < w") {
+	// `y` is ring-linear alone, so it goes first and leaves `x` one bound,
+	// which FM takes: no multiplier is ever brought in.
+	fixture f = make("ex x ex y (x:bv[8] * { 3 }:bv[8] + y:bv[8] = z:bv[8] "
+		"&& x:bv[8] < w:bv[8]).");
+	const auto iso = isolate(f);
+	CHECK(!holds(iso.indep, tau::bf_mul));
+	check_eliminated(iso, f);
+}
+
+TEST_CASE("S4: SOLVE with v > 0, the mask") {
+	SUBCASE("t·M_v = 0 is conjoined and x stays at Boolean positions") {
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(!tau::get(iso.indep).equals_T());
+		CHECK(same_list(iso.X, f.P));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a disequation of lower valuation is CONVERTED first") {
+		fixture f = make("ex x (x:bv[8] * { 4 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& !(x:bv[8] * { 2 }:bv[8] + a:bv[8] = b:bv[8]) "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a disequation of valuation at least v loses x") {
+		// `4·x` reads the mask as `R`: nothing holds `x` afterwards.
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& !(x:bv[8] * { 4 }:bv[8] + a:bv[8] = b:bv[8])).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("skipped when x is in an order atom") {
+		check_declined("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] < w:bv[8]).");
+	}
+	SUBCASE("bv[2] and bv[3], the valuation n − 1") {
+		for (const char* src : {
+			"ex x (x:bv[2] * { 2 }:bv[2] + y:bv[2] = z:bv[2] "
+				"&& x:bv[2] & c:bv[2] = d:bv[2]).",
+			"ex x (x:bv[3] * { 4 }:bv[3] + y:bv[3] = z:bv[3] "
+				"&& x:bv[3] & c:bv[3] = d:bv[3]).",
+			"ex x (x:bv[3] * { 2 }:bv[3] + y:bv[3] = z:bv[3] "
+				"&& !(x:bv[3] + a:bv[3] = b:bv[3]) "
+				"&& x:bv[3] & c:bv[3] = d:bv[3])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = isolate(f);
+			CHECK(same_list(iso.X, f.P));
+			CHECK(all_pure(iso));
+			check_against_source(isolated(iso), f);
+		}
+	}
+}
+
+TEST_CASE("S5: CONVERT") {
+	for (const char* src : {
+		// v = 0: `¬(x = R)`
+		"ex x (!(x:bv[8] * { 3 }:bv[8] + y:bv[8] = z:bv[8]) "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).",
+		// v > 0: `¬(t·M_v ∪ (x + R)·M_{n−v} = 0)`
+		"ex x (!(x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8]) "
+			"&& x:bv[8] & c:bv[8] = d:bv[8])." })
+	{
+		CAPTURE(src);
+		fixture f = make(src);
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(iso.conjuncts.size() == 2);
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("beside an unread occurrence at Boolean positions") {
+		// CONVERT rewrites its literal alone; the tree holds `x` at Boolean
+		// positions, so the part is kept fully pure.
+		fixture f = make("ex x (!(x:bv[8] * { 2 }:bv[8] + a:bv[8] "
+			"= { 0 }:bv[8]) && (!(x:bv[8] & b:bv[8] = { 0 }:bv[8]) "
+			"|| !(x:bv[8] & c:bv[8] = d:bv[8]))).");
+		REQUIRE(std::ranges::any_of(f.conjuncts,
+			ap::is_negative_tree<node_t>));
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(iso.conjuncts.size() == 2);
+		CHECK(std::ranges::any_of(iso.conjuncts,
+			ap::is_negative_tree<node_t>));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("bv[2]: ∃x(x = 0 ∧ ¬(2x ⊞ 1 = 0)) is T") {
+		fixture f = make("ex x (x:bv[2] = { 0 }:bv[2] "
+			"&& !(x:bv[2] * { 2 }:bv[2] + { 1 }:bv[2] = { 0 }:bv[2])).");
+		const auto iso = isolate(f);
+		CHECK(tau::get(iso.indep).equals_T());
+		check_eliminated(iso, f);
+	}
+}
+
+TEST_CASE("S6: RENAME, an affine form") {
+	SUBCASE("c odd, c ≠ 1, then FM") {
+		fixture f = make("ex x (a:bv[8] < x:bv[8] * { 3 }:bv[8] "
+			"&& x:bv[8] * { 3 }:bv[8] < b:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("r ≠ 0, then FM") {
+		fixture f = make("ex x (a:bv[8] < x:bv[8] + c:bv[8] "
+			"&& x:bv[8] + c:bv[8] < b:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("two affine forms fail RE_CHECK") {
+		check_declined("ex x (a:bv[8] < x:bv[8] * { 3 }:bv[8] "
+			"&& x:bv[8] < b:bv[8]).");
+	}
+	SUBCASE("then SOLVE: the renamed equation stays ring-linear") {
+		fixture f = make("ex x (a:bv[8] < x:bv[8] + c:bv[8] "
+			"&& x:bv[8] * { 3 }:bv[8] + y:bv[8] = z:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+}
+
+TEST_CASE("S7: RENAME, a slot") {
+	SUBCASE("(x & a) ⊞ y = z: x ⊞ y = z and the cube x·a′ = 0, then SOLVE") {
+		fixture f = make("ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(!tau::get(iso.indep).equals_T());
+		check_eliminated(iso, f);
+	}
+	SUBCASE("a Boolean side factoring through the slot is rewritten") {
+		for (const char* src : {
+			"ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8] "
+				"&& (x:bv[8] & a:bv[8]) | b:bv[8] = c:bv[8]).",
+			// the Boolean side holds an X-free arithmetic leaf
+			"ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8] "
+				"&& (x:bv[8] & a:bv[8]) | (b:bv[8] + c:bv[8]) "
+				"= d:bv[8])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			check_eliminated(isolate(f), f);
+		}
+	}
+	SUBCASE("a Boolean side that does not factor: RENAME does nothing") {
+		check_declined("ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] | b:bv[8] = c:bv[8]).");
+	}
+	SUBCASE("both sides of one equation Boolean sides of x") {
+		fixture f = make("ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8] "
+			"&& (x:bv[8] & a:bv[8]) | b:bv[8] "
+			"= (x:bv[8] & a:bv[8]) | c:bv[8]).");
+		const auto both = std::ranges::find_if(f.conjuncts, [&f](tref m) {
+			const ap::arith_reading<node_t> r(m, f.P);
+			const auto o = r.of(f.P[0]);
+			return o.size() == 1 && o[0].kind == ap::occurrence_kind
+				::boolean_side && o[0].second_key != nullptr;
+		});
+		REQUIRE(both != f.conjuncts.end());
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a literal whose form cancels x is cancelled first") {
+		// `(x & b) ⊞ y = (x & b) ⊞ w` holds an atom of another key, which
+		// cancels: it becomes `y = w`.
+		fixture f = make("ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8] "
+			"&& (x:bv[8] & b:bv[8]) + y:bv[8] "
+			"= (x:bv[8] & b:bv[8]) + w:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(get_cnf_wff_clauses<node_t>(iso.indep).size() == 2);
+		check_eliminated(iso, f);
+	}
+	SUBCASE("an atom of another key cancelling in p is left as it is") {
+		// The one slot is `x & a`; `x & b`, and the opaque `x ≫ 1`, cancel
+		// between the sides and stay on both. The renamed `x` is
+		// ring-linear, and SOLVE eliminates it.
+		for (const char* src : {
+			"ex x ((x:bv[8] & a:bv[8]) + (x:bv[8] & b:bv[8]) + y:bv[8] "
+				"= (x:bv[8] & b:bv[8]) + z:bv[8]).",
+			"ex x ((x:bv[8] & a:bv[8]) + (x:bv[8] >> { 1 }:bv[8]) "
+				"+ y:bv[8] = (x:bv[8] >> { 1 }:bv[8]) + z:bv[8])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			REQUIRE(f.conjuncts.size() == 1);
+			const ap::arith_reading<node_t> r(f.conjuncts[0], f.P);
+			const auto o = r.of(f.P[0]);
+			REQUIRE(o.size() == 1);
+			REQUIRE(o[0].kind == ap::occurrence_kind::slot);
+			const auto iso = isolate(f);
+			CHECK(!tau::get(iso.indep).equals_T());
+			check_eliminated(iso, f);
+		}
+	}
+	SUBCASE("a bare x blocks it: SOLVE eliminates x directly") {
+		fixture f = make("ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+			"&& (x:bv[8] & a:bv[8]) < w:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("an order atom with d ≠ 1 skips it") {
+		check_declined("ex x ((x:bv[8] & a:bv[8]) < y:bv[8] "
+			"&& z:bv[8] < (x:bv[8] & a:bv[8])).");
+		check_declined("ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8] "
+			"&& (x:bv[8] & a:bv[8]) < w:bv[8]).");
+	}
+	SUBCASE("d = 1: renamed, the cube folds to T, and FM follows") {
+		fixture f = make("ex x ((x:bv[8] ^ b:bv[8]) < y:bv[8] "
+			"&& z:bv[8] < (x:bv[8] ^ b:bv[8])).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a slot met in a leaf and in an order atom at once, d = 1") {
+		fixture f = make("ex x ((x:bv[8] ^ b:bv[8]) + y:bv[8] = z:bv[8] "
+			"&& (x:bv[8] ^ b:bv[8]) < w:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("then the mask: x stays, the part pure") {
+		fixture f = make("ex x ((x:bv[8] & a:bv[8]) * { 2 }:bv[8] "
+			"+ y:bv[8] = z:bv[8] "
+			"&& (x:bv[8] & a:bv[8]) | b:bv[8] = c:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S8: several block variables") {
+	SUBCASE("SOLVE turns another variable's product ring-linear") {
+		// `x ← y·y ⊞ a` cancels `y·y`: `y = a ⊞ b`, which SOLVE takes.
+		fixture f = make("ex x ex y (x:bv[8] = y:bv[8] * y:bv[8] + a:bv[8] "
+			"&& y:bv[8] * y:bv[8] + y:bv[8] = x:bv[8] + b:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("SOLVE leaves the next variable a boundary bound for FM") {
+		// `x ← y ⊞ 1` makes `¬(x = 1)` the strict lower `¬(y = 0)`.
+		fixture f = make("ex x ex y (x:bv[8] = y:bv[8] + { 1 }:bv[8] "
+			"&& !(x:bv[8] = { 1 }:bv[8]) && y:bv[8] < b:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("SOLVE, then RENAME, then FM") {
+		fixture f = make("ex x ex y (x:bv[8] = y:bv[8] + c:bv[8] "
+			"&& a:bv[8] < x:bv[8] - c:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("one candidate skipped by RE_CHECK, the other eliminated") {
+		fixture f = make("ex x ex y (x:bv[8] * x:bv[8] + y:bv[8] = a:bv[8] "
+			"&& y:bv[8] & c:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[0] }));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S9: the transaction") {
+	SUBCASE("an impure ALL pass rolls back to the SAFE pass") {
+		// ALL solves `x` by 3⁻¹, which puts `u·u` under the Boolean side;
+		// SAFE solves `v` alone and leaves `x` as it entered.
+		fixture f = make("ex x ex u ex v (x:bv[8] * { 3 }:bv[8] "
+			"+ u:bv[8] * u:bv[8] = z:bv[8] "
+			"&& x:bv[8] & c:bv[8] = d:bv[8] "
+			"&& v:bv[8] + u:bv[8] = e:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[0], f.P[1] }));
+		CHECK(std::ranges::any_of(iso.conjuncts, [&f](tref m) {
+			return ap::free_in<node_t>(m, f.P[0])
+				&& holds(m, tau::bf_mul); }));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("no unsafe move: kept impure") {
+		fixture f = make("ex x ex u (x:bv[8] + u:bv[8] * u:bv[8] = z:bv[8] "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		CHECK(!all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a unit the split takes to the finite side keeps the mask") {
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& (!(x:bv[8] & a:bv[8] = b:bv[8]) || !(x:bv[8] = c:bv[8])) "
+			"&& all w (!(w:bv[8] & x:bv[8] = { 0 }:bv[8]) "
+			"|| w:bv[8] = c:bv[8] + d:bv[8])).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(std::ranges::any_of(iso.conjuncts,
+			is_child_quantifier<node_t>));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a unit holding x under arithmetic rolls the mask back") {
+		check_declined("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& (!(x:bv[8] & a:bv[8] = b:bv[8]) || !(x:bv[8] = c:bv[8])) "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + w:bv[8] = d:bv[8])).");
+	}
+}
+
+TEST_CASE("S10: a part holding a cast is declined") {
+	check_declined("ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+		"&& (bv[16]) x:bv[8] < w:bv[16]).");
 }
 
 } // TEST_SUITE

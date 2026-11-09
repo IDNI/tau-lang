@@ -179,6 +179,21 @@ public:
 		return r;
 	}
 
+	/// The value divided by 2^@p k, rounded down; zero when @p k >= n.
+	modular_word shr(size_t k) const {
+		modular_word r(n_);
+		if (k >= n_) return r;
+		std::span<const uint64_t> a = words();
+		std::span<uint64_t> d = r.words();
+		const size_t ws = k / 64, bs = k % 64;
+		for (size_t i = 0; i + ws < d.size(); ++i) {
+			d[i] = a[i + ws] >> bs;
+			if (bs && i + ws + 1 < d.size())
+				d[i] |= a[i + ws + 1] << (64 - bs);
+		}
+		return r;
+	}
+
 	/**
 	 * @brief The inverse modulo 2^n of an odd value, by the Newton step
 	 * `y ← y·(2 − a·y)`, which doubles the bits of `y` that are correct.

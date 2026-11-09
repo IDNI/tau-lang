@@ -148,19 +148,6 @@ struct pass {
 		return child_form(t, type);
 	}
 
-	/// The operators whose node is read into its `bf` parent's form.
-	static bool is_form_operator(size_t nt) {
-		return nt == tau::bf_add || nt == tau::bf_sub
-			|| nt == tau::bf_mul || nt == tau::bf_neg
-			|| nt == tau::bf_shl;
-	}
-
-	static bool is_boolean_operator(size_t nt) {
-		return nt == tau::bf_and || nt == tau::bf_or
-			|| nt == tau::bf_xor || nt == tau::bf_nand
-			|| nt == tau::bf_nor || nt == tau::bf_xnor;
-	}
-
 	/// Whether to descend into @p n. A leaf of an arithmetic type and a
 	/// term of another type are finished here.
 	bool enter(tref n) {
@@ -189,7 +176,7 @@ struct pass {
 	void finish(tref n) {
 		const tau& x = tau::get(n);
 		if (!x.is(tau::bf)) {
-			if (is_form_operator(x.get_type())) return;
+			if (is_arith_form_operator<node>(x.get_type())) return;
 			if (const tref r = rebuilt(n); r != n) changed.emplace(n, r);
 			return;
 		}
@@ -219,11 +206,11 @@ struct pass {
 		}
 		// An atom over its spelled arguments; the hooks may fold the
 		// rebuilt node, so it is read back.
-		const tref op_out = is_form_operator(nt) ? rebuilt(op.get())
-			: out(op.get());
+		const tref op_out = is_arith_form_operator<node>(nt)
+			? rebuilt(op.get()) : out(op.get());
 		const tref a = op_out == op.get() ? tau::trim_right_sibling(n)
 			: tau::get(x.value, op_out);
-		if (is_boolean_operator(nt)) booleans.emplace(n, a);
+		if (is_arith_boolean_operator<node>(nt)) booleans.emplace(n, a);
 		else record(read(a, type));
 	}
 
@@ -338,7 +325,8 @@ struct pass {
 	/// operator unkeyed; @p x itself when none differs.
 	tref rebuilt(tref x) {
 		const tau& t = tau::get(x);
-		const bool in_boolean = is_boolean_operator(t.get_type());
+		const bool in_boolean =
+			is_arith_boolean_operator<node>(t.get_type());
 		trefs ch;
 		bool dirty = false;
 		for (tref c : t.children()) {
@@ -360,50 +348,64 @@ struct pass {
 
 	tref spell(info& i) {
 		if (i.spelled == nullptr) {
-			i.spelled = spell_form(i.f, i.type);
+			i.spelled = arith_form_term<node>(i.f, i.type);
 			spelled_forms.emplace(i.spelled, &i.f);
 		}
 		return i.spelled;
 	}
-
-	/// The lone-term spelling of @p f (normalize_arith.h).
-	tref spell_form(const form& f, size_t type) {
-		const modular_word one(f.constant.width(), 1);
-		auto constant = [type](const modular_word& c) {
-			const tref k = pack_modular_constant<node>(type,
-				c.to_bits());
-			DBG(assert(k != nullptr);)
-			return k;
-		};
-		auto monomial = [&](const summand& s, const modular_word& c) {
-			tref acc = c == one ? nullptr : constant(c);
-			for (tref atom : s.m)
-				acc = acc ? build_bf_mul<node>(acc, atom) : atom;
-			return acc;
-		};
-		if (f.terms.empty()) return constant(f.constant);
-		const modular_word minus_one = -one;
-		if (f.terms.size() == 1 && f.terms[0].m.size() == 1
-			&& f.terms[0].c == minus_one && f.constant == minus_one)
-				return build_bf_neg<node>(f.terms[0].m[0]);
-		tref acc = nullptr;
-		for (const summand& s : f.terms) if (s.c.le_half()) {
-			const tref m = monomial(s, s.c);
-			acc = acc ? build_bf_add<node>(acc, m) : m;
-		}
-		const bool constant_leads = acc == nullptr;
-		if (constant_leads) acc = constant(f.constant);
-		for (const summand& s : f.terms) if (!s.c.le_half())
-			acc = build_bf_sub<node>(acc, monomial(s, -s.c));
-		if (!constant_leads && !f.constant.is_zero())
-			acc = f.constant.le_half()
-				? build_bf_add<node>(acc, constant(f.constant))
-				: build_bf_sub<node>(acc, constant(-f.constant));
-		return acc;
-	}
 };
 
 } // namespace normalize_arith_detail
+
+template <NodeType node>
+bool is_arith_form_operator(size_t nt) {
+	using tau = tree<node>;
+	return nt == tau::bf_add || nt == tau::bf_sub || nt == tau::bf_mul
+		|| nt == tau::bf_neg || nt == tau::bf_shl;
+}
+
+template <NodeType node>
+bool is_arith_boolean_operator(size_t nt) {
+	using tau = tree<node>;
+	return nt == tau::bf_and || nt == tau::bf_or || nt == tau::bf_xor
+		|| nt == tau::bf_nand || nt == tau::bf_nor || nt == tau::bf_xnor;
+}
+
+template <NodeType node>
+tref arith_form_term(const arith_form& f, size_t type) {
+	using namespace normalize_arith_detail;
+	const modular_word one(f.constant.width(), 1);
+	auto constant = [type](const modular_word& c) {
+		const tref k = pack_modular_constant<node>(type, c.to_bits());
+		DBG(assert(k != nullptr);)
+		return k;
+	};
+	auto monomial = [&](const summand& s, const modular_word& c) {
+		tref acc = c == one ? nullptr : constant(c);
+		for (tref atom : s.m)
+			acc = acc ? build_bf_mul<node>(acc, atom) : atom;
+		return acc;
+	};
+	if (f.terms.empty()) return constant(f.constant);
+	const modular_word minus_one = -one;
+	if (f.terms.size() == 1 && f.terms[0].m.size() == 1
+		&& f.terms[0].c == minus_one && f.constant == minus_one)
+			return build_bf_neg<node>(f.terms[0].m[0]);
+	tref acc = nullptr;
+	for (const summand& s : f.terms) if (s.c.le_half()) {
+		const tref m = monomial(s, s.c);
+		acc = acc ? build_bf_add<node>(acc, m) : m;
+	}
+	const bool constant_leads = acc == nullptr;
+	if (constant_leads) acc = constant(f.constant);
+	for (const summand& s : f.terms) if (!s.c.le_half())
+		acc = build_bf_sub<node>(acc, monomial(s, -s.c));
+	if (!constant_leads && !f.constant.is_zero())
+		acc = f.constant.le_half()
+			? build_bf_add<node>(acc, constant(f.constant))
+			: build_bf_sub<node>(acc, constant(-f.constant));
+	return acc;
+}
 
 template <NodeType node>
 arith_form arith_form_sum(std::span<const arith_signed_form> parts) {
@@ -515,8 +517,8 @@ arith_equation normalize_arith_equation(tref l, tref r,
 		if (s.c.le_half()) left.terms.push_back(std::move(s));
 		else right.terms.push_back({ std::move(s.m), -s.c });
 	}
-	return { p.spell_form(left, type), p.spell_form(right, type),
-		std::nullopt };
+	return { arith_form_term<node>(left, type),
+		arith_form_term<node>(right, type), std::nullopt };
 }
 
 } // namespace idni::tau_lang

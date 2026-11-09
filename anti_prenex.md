@@ -2653,8 +2653,8 @@ An equation `l = r`, under its `¬` or not, reads as its DIFFERENCE
 side by side as written, nothing crossing `<`. A plain Boolean atom holding
 a variable of `X` — inside an order atom or an arithmetic leaf — is keyed by
 its BDD under the global order (§1), built as the KEY alone and never
-stored in the clause, so a slot met both as a backed side and as a plain
-atom has one key.
+stored in the clause, so its restricts at `x` are read off a BDD, as a
+backed side's are.
 
 In each literal conjunct holding `x`, the monomials holding `x` — of `p` for
 an equation, of each side for an order atom — give `x` one OCCURRENCE:
@@ -2663,14 +2663,20 @@ an equation, of each side for an order atom — give `x` one OCCURRENCE:
   valuation `v(a)`;
 - AFFINE: an order-atom side of form `c·x + r`, `c` odd, `r` free of `x` —
   the affine form `(c, r)`;
-- SLOT: a single monomial holding `x`, a Boolean atom `g` with every `x` in
-  it at a Boolean position — the slot `g`, by its key;
+- SLOT: a single monomial holding `x`, of an arithmetic leaf or an
+  order-atom side, a Boolean atom `g` with every `x` in it at a Boolean
+  position — the slot `g`, by its key;
+- BOOLEAN SIDE: a (¬)equation each side of which holding `x` is read as one
+  Boolean atom (the last case of the side reading) — those sides, by their
+  keys, the BOOLEAN SIDES of `x`;
 - UNREADABLE otherwise: `x` in a product, under an opaque operator, with an
   even coefficient in an order atom, or hidden.
 
 An occurrence in a negative tree or a binder unit is UNREAD. Substitution
-enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ` — but every other move
-needs every occurrence of `x` read.
+enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ` — and CONVERT
+replaces one literal by an equivalent one, so neither reads the other
+occurrences. COUNT, RENAME and FM need every occurrence of `x` read: each
+draws its conclusion from all of them.
 
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
@@ -2719,11 +2725,20 @@ bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
     `∃x.φ(x) ≡ ∃x.φ(c⁻¹·(x − r))`; every affine occurrence re-spells to `x`,
     the constants distributing (§1), and a ring-linear (dis)equation stays
     one.
-  - one slot `g`, every occurrence of `x` inside `g`: every `g` becomes `x`,
-    and the CUBE `x·(g₀ + g₁)′ = g₀·g₁` is conjoined, `g₀`, `g₁` the
-    restricts of `g`'s key at `x`. A BA polynomial fixes each bit of its
-    value or leaves it free, so its range is that cube:
-    `∃x.φ(g(x)) ≡ ∃x.(cube ∧ φ(x))`.
+  - one slot `s`, every occurrence of `x` a slot or a BOOLEAN SIDE one,
+    and every Boolean side `f` FACTORING THROUGH `s`:
+    `(f₀ + f₁)·d′ = 0`, `f₀`, `f₁`, `s₀`, `s₁` the restricts at `x`, `d = s₀ + s₁` the bits where `s` reads
+    `x` — so `f` reads `x` only where `s` does. Every Boolean term `f`
+    holding `x` becomes `f₀ + (x + s₀)·(f₀ + f₁ + d′)`, `s` itself becoming
+    `x`, and the CUBE `x·d′ = s₀·s₁` is conjoined. The terms are each
+    Boolean side, and each Boolean atom holding `x` of the form of every
+    arithmetic leaf and order-atom side, found as the form reads it (§1)
+    and taken by its key, never matched against `s`'s spelling: SIMPLIFY_TERM
+    is not idempotent. Exact: `s = s₀ + x·d`, so the image `h` of `f` has
+    `h(s) = f₀ + x·d·(f₀ + f₁) = f`; `s` takes exactly the values of the
+    cube, so `∃x.φ(f(x), …) ≡ ∃x.(cube ∧ φ(h(x), …))`. Skipped when `x`
+    has an occurrence in an order atom and `d` is not the terminal `1`: the
+    cube is no bound, so FM cannot follow, and SOLVE gains nothing from it.
 - FM, every occurrence of `x` read and a BOUND — an order atom one side of
   which is `x` itself, the other free of `x`, or `¬(x = 0)` and
   `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
@@ -2743,7 +2758,9 @@ arithmetic — an inverse multiplier dense where the original was small, a
 mask where there was none — and an open query would re-wrap the rewrite. So
 a part keeps the result of every move only when it leaves the step fully
 pure: every conjunct holding a variable of `X` is a literal or a negative
-tree PURE RELATIVE TO X (§1), or a binder unit with pure atoms alone (§1).
+tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
+finite side (step 3), with no variable of `X` under arithmetic or in an
+order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
 SAFE moves alone — COUNT, FM, and SOLVE with `v = 0` and
 `a ∈ {1, 2ⁿ − 1}` — which bring in no new multiplier and no mask. It runs

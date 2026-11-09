@@ -10,6 +10,7 @@
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ISOLATE_TMPL_H__
 
 #include <algorithm>
+#include <map>
 #include <tuple>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -49,13 +50,14 @@ const arith_form* read_side(tref s, size_t type, size_t width,
 
 /// The key of the Boolean atom @p a of @p type: its BDD under the global
 /// order, through `term_of` and its memo; nullptr for an atom of another
-/// shape.
+/// shape. An atom a form reads keyed is Boolean (`is_arith_boolean_operator`)
+/// or, spelled by `simplify_term`, a complement.
 template <NodeType node>
 tref boolean_key(tref a, size_t type) {
 	using tau = tree<node>;
 	if (term_handle<node>::is_bdd_backed(a)) return a;
 	const tau& op = tau::get(a)[0];
-	if (!op.is(tau::bf_and) && !op.is(tau::bf_or) && !op.is(tau::bf_xor)
+	if (!is_arith_boolean_operator<node>(op.get_type())
 		&& !op.is(tau::bf_neg)) return nullptr;
 	return term_of<node>(tau::get(tau::wff, tau::get(tau::bf_eq, a,
 		tau::_0(type))), regime::backed);
@@ -115,8 +117,9 @@ arith_reading<node>::arith_reading(tref c, const block& X) {
 	auto in_block = [&xs](tref v) {
 		return std::ranges::binary_search(xs, v, subtree_less<node>{}); };
 
-	// Each variable of the block met in an atom, at its monomial.
-	enum class role : unsigned char { alone, slot, other };
+	// Each variable of the block met in an atom, at its monomial. A stored
+	// BDD among the atoms is a whole side, so `side` is a Boolean side.
+	enum class role : unsigned char { alone, slot, side, other };
 	struct hit {
 		tref x;
 		unsigned char side;
@@ -145,12 +148,13 @@ arith_reading<node>::arith_reading(tref c, const block& X) {
 					if (in_block(v)) met.push_back(v);
 				if (met.empty()) continue;
 				const tref key = boolean_key<node>(a, type);
+				const bool side = term_handle<node>::is_bdd_backed(a);
 				for (tref v : met) {
 					const bool hidden = key && std::ranges::binary_search(
 						leaf_fv<node>(key), v, subtree_less<node>{});
-					hits.push_back({ v, s, i, key && !hidden
-						&& m.size() == 1 ? role::slot : role::other,
-						hidden, key });
+					const role how = !key || hidden || m.size() != 1
+						? role::other : side ? role::side : role::slot;
+					hits.push_back({ v, s, i, how, hidden, key });
 				}
 			}
 		}
@@ -161,8 +165,9 @@ arith_reading<node>::arith_reading(tref c, const block& X) {
 		return std::tie(a.side, a.index) < std::tie(b.side, b.index);
 	};
 	std::ranges::sort(hits, by_place);
-	// One occurrence per variable and form: a lone hit is read by its role,
-	// two hits in one form are unreadable.
+	// One occurrence per variable and form: a lone hit is read by its role;
+	// two hits in one form are unreadable, but for the two sides of one
+	// equation, both Boolean sides.
 	for (auto i = hits.begin(); i != hits.end();) {
 		auto j = std::next(i);
 		bool hidden = i->hidden;
@@ -173,13 +178,20 @@ arith_reading<node>::arith_reading(tref c, const block& X) {
 		if (j == std::next(i)) {
 			if (i->how == role::slot)
 				o.kind = occurrence_kind::slot, o.key = i->key;
+			else if (i->how == role::side)
+				o.kind = occurrence_kind::boolean_side, o.key = i->key;
 			else if (i->how == role::alone && (kind == literal::equation
 				|| form(i->side).terms[i->index].c.valuation() == 0))
 					o.kind = kind == literal::equation
 						? occurrence_kind::ring_linear
 						: occurrence_kind::affine;
-			if (o.kind != occurrence_kind::unreadable) o.index = i->index;
+		} else if (std::distance(i, j) == 2 && i->how == role::side
+			&& std::next(i)->how == role::side)
+		{
+			o.kind = occurrence_kind::boolean_side;
+			o.key = i->key, o.second_key = std::next(i)->key;
 		}
+		if (o.kind != occurrence_kind::unreadable) o.index = i->index;
 		occ.push_back(o);
 		i = j;
 	}
@@ -196,21 +208,52 @@ std::span<const occurrence> arith_reading<node>::of(tref x) const {
 
 namespace isolate_detail {
 
-/// Can the conjunct @p c make a variable of @p X a CANDIDATE? A literal
-/// alone: an order atom holding one, or an equation with a side that is no
-/// stored BDD holding one, a leaf, so the variable sits under its operator.
-template <NodeType node>
-bool candidate_literal(tref c, const block& X) {
+/// The CANDIDATES the atom @p a makes of the sorted block @p xs, each handed
+/// to `hit(v, order)`, `order` set in an order atom; false once `hit` said
+/// stop. Cached sets alone: an order atom's free variables, an equation
+/// side's leaf variables, the variables under its arithmetic.
+template <NodeType node, typename Hit>
+bool atom_candidates(tref a, const block& xs, const Hit& hit) {
 	using tau = tree<node>;
-	if (!is_literal<node>(c)) return false;
-	const tref a = atom_of<node>(c);
-	if (is_order_atom<node>(a)) return fv_meets<node>(a, X);
-	if (!is_child<node>(a, tau::bf_eq)) return false;
-	auto in_leaf = [&X](tref s) {
-		s = tau::trim_right_sibling(s);
-		return !term_handle<node>::is_bdd_backed(s) && fv_meets<node>(s, X);
+	auto each = [&](const trefs& vars, bool order) {
+		for (tref v : vars)
+			if (std::ranges::binary_search(xs, v, subtree_less<node>{})
+				&& !hit(v, order)) return false;
+		return true;
 	};
-	return in_leaf(tau::get(a)[0].first()) || in_leaf(tau::get(a)[0].second());
+	if (is_order_atom<node>(a)) return each(get_free_vars<node>(a), true);
+	if (!is_child<node>(a, tau::bf_eq)) return true;
+	const tau& t = tau::get(a)[0];
+	return each(leaf_fv<node>(tau::trim_right_sibling(t.first())), false)
+		&& each(leaf_fv<node>(tau::trim_right_sibling(t.second())), false);
+}
+
+/// `atom_candidates` over every atom of the conjunct @p c: a literal's, a
+/// negative tree's (`atoms`), and any other conjunct's reached through ∧ ∨ ¬
+/// and its binders, its terms never entered.
+template <NodeType node, typename Hit>
+bool visit_candidates(tref c, const block& xs, const Hit& hit) {
+	if (is_literal<node>(c))
+		return atom_candidates<node>(atom_of<node>(c), xs, hit);
+	if (is_negative_tree<node>(c)) {
+		for (tref a : atoms<node>(c))
+			if (!atom_candidates<node>(a, xs, hit)) return false;
+		return true;
+	}
+	bool go = true;
+	auto check = [&](tref m) {
+		return !is_atomic_fm<node>(m)
+			|| (go = atom_candidates<node>(m, xs, hit));
+	};
+	auto up = [](tref) {};
+	pre_order<node>(c).search_unique(check, is_formula_skeleton<node>, up);
+	return go;
+}
+
+/// Does @p c make a variable of the sorted block @p xs a CANDIDATE?
+template <NodeType node>
+bool has_candidate(tref c, const block& xs) {
+	return !visit_candidates<node>(c, xs, [](tref, bool) { return false; });
 }
 
 /// One conjunct of a part with its reading; `c` is nullptr once dropped.
@@ -221,9 +264,21 @@ struct read_conjunct {
 	std::array<tref, 2> sides{};
 	bool order = false;
 	arith_reading<node> r;
+	/// Its CANDIDATES, and those of them in an order atom, sorted.
+	trefs cand, ordered;
 
-	read_conjunct(tref m, const block& X) : c(m), r(m, X) {
+	read_conjunct(tref m, const block& xs) : c(m), r(m, xs) {
 		using tau = tree<node>;
+		visit_candidates<node>(m, xs, [this](tref v, bool o) {
+			cand.push_back(v);
+			if (o) ordered.push_back(v);
+			return true;
+		});
+		for (trefs* s : { &cand, &ordered }) {
+			std::ranges::sort(*s, subtree_less<node>{});
+			s->erase(std::unique(s->begin(), s->end(),
+				tau::subtree_equals), s->end());
+		}
 		if (!is_literal<node>(m)) return;
 		const tref a = atom_of<node>(m);
 		order = is_order_atom<node>(a);
@@ -240,26 +295,52 @@ struct fm_bound {
 	bool strict;
 };
 
+/// The moves `ISOLATE_PART` may make: ALL, or the SAFE ones, which bring in
+/// no new multiplier and no mask.
+enum class move_set : unsigned char { all, safe };
+
 /// What the stored occurrences say of one variable of a part.
 struct var_facts {
 	bool candidate = false;
+	/// The variable is in an order atom, a tree's or a unit's included.
+	bool in_order = false;
+	/// No occurrence is unread or unreadable.
+	bool read = true;
 	/// Every occurrence read and ring-linear, `least` the least valuation.
 	bool ring_linear = true;
 	size_t least = SIZE_MAX;
 	bool re_check = true;
 	bool count = true;
 	bool fm = true;
+	/// Every occurrence a slot or a Boolean side.
+	bool boolean_only = true;
+	/// SOLVE's equation: a ring-linear one of least valuation, first in
+	/// content order; its conjunct, occurrence and valuation.
+	std::optional<size_t> equation;
+	occurrence equation_at{};
+	size_t valuation = SIZE_MAX;
+	/// RE_CHECK's one affine form or slot: its conjunct and occurrence.
+	std::optional<size_t> held;
+	occurrence held_at{};
 };
 
-/// `ISOLATE_PART` with COUNT and FM over the conjuncts of one part.
+/// `ISOLATE_PART` over the conjuncts of one part.
 template <NodeType node>
 class part_isolation {
 public:
-	part_isolation(const trefs& conjuncts, const block& Xp);
+	part_isolation(const trefs& conjuncts, const block& Xp, move_set moves);
 	/// The part's formula when a move fired, else nothing.
 	std::optional<tref> run();
+	/// An unsafe move fired: one SAFE skips.
+	bool unsafe() const { return unsafe_fired; }
+	/// §7 the transaction's test, after `run`: every conjunct holding a
+	/// variable still in the block is PURE RELATIVE TO it, a binder unit
+	/// read as the router's split reads it and holding no CANDIDATE.
+	bool fully_pure();
 
 private:
+	using bdd = tau_term_bdd<node>;
+	using bref = typename bdd::ref;
 	struct variable {
 		/// The conjuncts holding it; dropped ones until its next scan.
 		std::vector<size_t> holders;
@@ -271,17 +352,26 @@ private:
 		return static_cast<size_t>(std::ranges::lower_bound(xs, x,
 			subtree_less<node>{}) - xs.begin());
 	}
-	/// `0` and `2ⁿ − 1`, built once.
-	tref zero_k() {
-		if (zero == nullptr) zero = pack_modular_constant<node>(type,
-			modular_word(width).to_bits());
-		return zero;
+	/// The constant @p c of the type, built once per part.
+	tref constant(const modular_word& c);
+	/// `M_k`, the `k` low bits.
+	tref low(size_t k) { return constant(one.shl(k) - one); }
+	/// The variable @p x as a term of the type.
+	tref term_of_var(tref x) const {
+		return tree<node>::get_typed(tree<node>::bf, x, type);
 	}
-	tref top_k() {
-		if (all_ones == nullptr) all_ones = pack_modular_constant<node>(
-			type, top.to_bits());
-		return all_ones;
+	/// The term of the BDD @p r of the type, stored when it branches.
+	tref term_of_bdd(bref r) const {
+		return term_handle<node>::convert_to_tau_node_or_term(
+			term_handle<node>(r), type);
 	}
+	/// `k·q`: under an arithmetic operator a term is plain, so a Boolean
+	/// side among @p q's atoms is spelled plainly.
+	arith_form scaled(const form_rest& q, const modular_word& k) const;
+	/// `t` and `R` of the ring-linear `a·x + q` of @p o in @p e, `v(a) > 0`:
+	/// the lone-term spellings of `q` and of `−u⁻¹·(t ≫ v)`, `a = 2ᵛ·u`.
+	std::pair<tref, tref> quotient(const read_conjunct<node>& e,
+		const occurrence& o);
 	/// The bound @p o is in @p e, if it is one.
 	std::optional<fm_bound> bound_of(const read_conjunct<node>& e,
 		const occurrence& o);
@@ -290,33 +380,92 @@ private:
 	void push(tref m);
 	void add(tref m);
 	void drop(size_t k);
+	/// The conjunct @p k rewritten into @p m.
+	void replace(size_t k, tref m);
 	/// `x ← 0` in the conjunct @p k, whose form cancels @p x.
 	void cancel(size_t k, tref x);
 	void count(size_t i);
 	void fm(size_t i);
+	/// `ISOLATE_VARIABLE`; the pivot passed RE_CHECK.
+	void isolate_variable(size_t i);
+	void rename(size_t i);
+	void rename_affine(size_t i, size_t k, const occurrence& o);
+	void rename_slot(size_t i, tref s, bool in_order);
+	/// SOLVE with `v = 0` on the equation @p o in the conjunct @p k.
+	void solve(size_t i, size_t k, const occurrence& o);
+	/// SOLVE with `v > 0`: the mask.
+	void solve_mask(size_t i, size_t k, const occurrence& o, size_t v);
+	/// CONVERT every ring-linear disequation of the variable @p i whose
+	/// valuation is below @p below.
+	void convert(size_t i, size_t below);
+	/// CONVERT's disequation for @p o in the conjunct @p k.
+	tref converted(size_t k, const occurrence& o);
 
 	block xs;  ///< the part's variables in content order
+	move_set moves;
 	size_t type, width;
 	modular_word one, top;
-	tref zero = nullptr, all_ones = nullptr;
+	std::map<modular_word, tref> constants;
 	std::vector<read_conjunct<node>> cs;
 	std::vector<variable> vs;
 	size_t live = 0;
-	bool unsat = false;
+	bool unsat = false, moved = false, unsafe_fired = false;
 	/// The live conjuncts, filled when a move first builds one: a built
 	/// atom already present is not read twice.
 	std::optional<subtree_unordered_set<node>> present;
 };
 
 template <NodeType node>
-part_isolation<node>::part_isolation(const trefs& conjuncts, const block& Xp)
-	: xs(Xp), type(tree<node>::get(Xp.front()).get_ba_type()),
+part_isolation<node>::part_isolation(const trefs& conjuncts, const block& Xp,
+	move_set moves) : xs(Xp), moves(moves),
+	type(tree<node>::get(Xp.front()).get_ba_type()),
 	width(pack_modular_width<node>(type)), one(width, 1), top(-one),
 	vs(Xp.size())
 {
 	std::ranges::sort(xs, subtree_less<node>{});
 	cs.reserve(conjuncts.size());
 	for (tref m : conjuncts) push(tree<node>::trim_right_sibling(m));
+}
+
+template <NodeType node>
+tref part_isolation<node>::constant(const modular_word& c) {
+	auto [it, fresh] = constants.try_emplace(c, nullptr);
+	if (fresh) it->second = pack_modular_constant<node>(type, c.to_bits());
+	return it->second;
+}
+
+template <NodeType node>
+arith_form part_isolation<node>::scaled(const form_rest& q,
+	const modular_word& k) const
+{
+	using th = term_handle<node>;
+	arith_form r(q.constant() * k);
+	for (size_t j = 0; j < q.size(); ++j) {
+		modular_word c = q[j].c * k;
+		if (c.is_zero()) continue;
+		arith_monomial m = q[j].m;
+		for (tref& a : m) if (th::is_bdd_backed(a))
+			a = th::convert_to_handle(a).to_tau_term(type);
+		r.terms.push_back({ std::move(m), std::move(c) });
+	}
+	return r;
+}
+
+template <NodeType node>
+std::pair<tref, tref> part_isolation<node>::quotient(
+	const read_conjunct<node>& e, const occurrence& o)
+{
+	const modular_word& a = e.r.coefficient(o);
+	const size_t v = a.valuation();
+	const form_rest q = e.r.rest(o);
+	const tref t = arith_form_term<node>(scaled(q, one), type);
+	// `a = 2ᵛ·u` fixes `u` modulo `2ⁿ⁻ᵛ` alone, all `R` is read at.
+	const modular_word k = -a.shr(v).inverse();
+	arith_form r{ modular_word(width) };
+	if (q.size() == 0) r.constant = q.constant().shr(v) * k;
+	else r.terms.push_back({ { build_bf_shr<node>(t,
+		constant(modular_word(width, v))) }, k });
+	return { t, arith_form_term<node>(r, type) };
 }
 
 template <NodeType node>
@@ -358,10 +507,17 @@ void part_isolation<node>::drop(size_t k) {
 }
 
 template <NodeType node>
-void part_isolation<node>::cancel(size_t k, tref x) {
-	const tref m = cs[k].c;
+void part_isolation<node>::replace(size_t k, tref m) {
+	if (tree<node>::subtree_equals(m, cs[k].c)) return;
 	drop(k);
-	add(subst_var<node>(m, x, zero_k(), regime::backed));
+	add(m);
+	moved = true;
+}
+
+template <NodeType node>
+void part_isolation<node>::cancel(size_t k, tref x) {
+	replace(k, subst_var<node>(cs[k].c, x, constant(modular_word(width)),
+		regime::backed));
 }
 
 template <NodeType node>
@@ -382,9 +538,9 @@ std::optional<fm_bound> part_isolation<node>::bound_of(
 	if (o.kind != occurrence_kind::ring_linear || !e.r.negated()
 		|| (a != one && a != top)) return std::nullopt;
 	const modular_word at = a == one ? -rest.constant() : rest.constant();
-	if (at.is_zero()) return fm_bound{ zero_k(), true, true };
+	if (at.is_zero()) return fm_bound{ constant(at), true, true };
 	if (at != top) return std::nullopt;
-	return fm_bound{ top_k(), false, true };
+	return fm_bound{ constant(top), false, true };
 }
 
 template <NodeType node>
@@ -400,9 +556,6 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 	// COUNT's `Σ 2^v(aⱼ)`, which stays below 2ⁿ exactly when no addition
 	// wraps.
 	modular_word sum(width);
-	// RE_CHECK's one affine form or slot.
-	const read_conjunct<node>* held = nullptr;
-	const occurrence* first = nullptr;
 	auto same_form = [](const read_conjunct<node>& a, const occurrence& oa,
 		const read_conjunct<node>& b, const occurrence& ob)
 	{
@@ -417,23 +570,27 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 				rb[j].m, tau::subtree_equals)) return false;
 		return true;
 	};
+	auto in = [x](const trefs& s) {
+		return std::ranges::binary_search(s, x, subtree_less<node>{}); };
 	for (size_t k : v.holders) {
 		const read_conjunct<node>& e = cs[k];
-		if (e.sides[0] && !f.candidate)
-			f.candidate = e.order || std::ranges::any_of(e.sides,
-				[x](tref s) {
-					return !term_handle<node>::is_bdd_backed(s)
-						&& free_in<node>(s, x); });
+		f.candidate = f.candidate || in(e.cand);
+		f.in_order = f.in_order || in(e.ordered);
 		const std::span<const occurrence> os = e.r.of(x);
 		if (os.size() > 1) f.fm = false;
 		for (const occurrence& o : os) {
 			if (o.kind != ring_linear) f.ring_linear = f.count = false;
+			if (o.kind != slot && o.kind != boolean_side)
+				f.boolean_only = false;
 			switch (o.kind) {
 			case unread:
-				f.fm = false;
+				f.fm = f.read = false;
 				break;
 			case unreadable:
-				f.fm = f.re_check = false;
+				f.fm = f.re_check = f.read = false;
+				break;
+			case boolean_side:
+				f.fm = false;
 				break;
 			case ring_linear: {
 				const size_t val = e.r.coefficient(o).valuation();
@@ -445,11 +602,15 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 					else sum = std::move(next);
 				}
 				f.fm = f.fm && bound_of(e, o).has_value();
+				if (!e.r.negated() && (!f.equation || val < f.valuation
+					|| (val == f.valuation && subtree_less<node>{}(e.c,
+						cs[*f.equation].c))))
+					f.equation = k, f.equation_at = o, f.valuation = val;
 				break;
 			}
 			case affine: case slot:
-				if (held == nullptr) held = &e, first = &o;
-				else if (!same_form(*held, *first, e, o))
+				if (!f.held) f.held = k, f.held_at = o;
+				else if (!same_form(cs[*f.held], f.held_at, e, o))
 					f.re_check = false;
 				f.fm = f.fm && o.kind == affine
 					&& bound_of(e, o).has_value();
@@ -479,6 +640,8 @@ std::optional<size_t> part_isolation<node>::pivot() {
 
 // COUNT and FM run right after `facts` compacted the pivot's holders, and
 // what they add is free of the pivot, so its holder list stays as it is.
+// Every other move rewrites into conjuncts that may hold the pivot again, so
+// it walks a copy of the list.
 
 template <NodeType node>
 void part_isolation<node>::count(size_t i) {
@@ -489,6 +652,7 @@ void part_isolation<node>::count(size_t i) {
 		if (unsat) return;
 	}
 	vs[i].in_X = false;
+	moved = true;
 }
 
 template <NodeType node>
@@ -507,6 +671,7 @@ void part_isolation<node>::fm(size_t i) {
 		drop(k);
 	}
 	vs[i].in_X = false;
+	moved = true;
 	auto emit = [this](tref a) {
 		add(simplify_atom<node>(a, regime::backed));
 		return !unsat;
@@ -515,11 +680,12 @@ void part_isolation<node>::fm(size_t i) {
 	if (lowers.empty() || uppers.empty()) {
 		// LONE: a non-strict bound alone is T.
 		for (const fm_bound& l : lowers)
-			if (l.strict && !emit(lt(l.term, top_k()))) return;
+			if (l.strict && !emit(lt(l.term, constant(top)))) return;
 		for (const fm_bound& u : uppers)
-			if (u.strict && !emit(lt(zero_k(), u.term))) return;
+			if (u.strict && !emit(lt(constant(modular_word(width)),
+				u.term))) return;
 	} else {
-		const tref one_k = pack_modular_constant<node>(type, one.to_bits());
+		const tref one_k = constant(one);
 		for (const fm_bound& l : lowers) for (const fm_bound& u : uppers) {
 			// `ℓ < υ` guards the wrap of `ℓ ⊞ 1`.
 			const bool ok = !l.strict && !u.strict
@@ -533,8 +699,209 @@ void part_isolation<node>::fm(size_t i) {
 }
 
 template <NodeType node>
+void part_isolation<node>::solve(size_t i, size_t k, const occurrence& o) {
+	const tref x = xs[i];
+	const modular_word a = cs[k].r.coefficient(o);
+	const tref w = arith_form_term<node>(scaled(cs[k].r.rest(o),
+		-a.inverse()), type);
+	if (a != one && a != top) unsafe_fired = true;
+	// The one-point rule: `e`'s image is `T`.
+	const std::vector<size_t> hs = vs[i].holders;
+	drop(k);
+	for (size_t h : hs) {
+		if (cs[h].c == nullptr) continue;
+		replace(h, subst_var<node>(cs[h].c, x, w, regime::backed));
+		if (unsat) return;
+	}
+	vs[i].in_X = false;
+	moved = true;
+}
+
+template <NodeType node>
+void part_isolation<node>::solve_mask(size_t i, size_t k, const occurrence& o,
+	size_t v)
+{
+	using enum occurrence_kind;
+	const tref x = xs[i];
+	const auto [t, R] = quotient(cs[k], o);
+	convert(i, v);
+	if (unsat) return;
+	facts(i);
+	const std::vector<size_t> hs = vs[i].holders;
+	drop(k);
+	add(simplify_atom<node>(build_bf_eq<node>(build_bf_and<node>(t, low(v)),
+		constant(modular_word(width))), regime::backed));
+	if (unsat) return;
+	const tref keep = low(width - v);
+	const tref mask = build_bf_or<node>(build_bf_and<node>(R, keep),
+		build_bf_and<node>(term_of_var(x), constant(top - one.shl(width - v)
+			+ one)));
+	for (size_t h : hs) {
+		if (cs[h].c == nullptr) continue;
+		// A ring-linear (dis)equation of valuation at least `v` reads the
+		// mask as `R`, modulo 2ⁿ, and so loses `x` whole.
+		const std::span<const occurrence> os = cs[h].r.of(x);
+		const bool to_r = os.size() == 1 && os[0].kind == ring_linear
+			&& cs[h].r.coefficient(os[0]).valuation() >= v;
+		replace(h, subst_var<node>(cs[h].c, x, to_r ? R : mask,
+			regime::backed));
+		if (unsat) return;
+	}
+	unsafe_fired = moved = true;
+}
+
+template <NodeType node>
+tref part_isolation<node>::converted(size_t k, const occurrence& o) {
+	const read_conjunct<node>& e = cs[k];
+	const modular_word& a = e.r.coefficient(o);
+	const size_t v = a.valuation();
+	const tref x = term_of_var(o.x);
+	tref eq;
+	if (v == 0) eq = build_bf_eq<node>(x, arith_form_term<node>(
+		scaled(e.r.rest(o), -a.inverse()), type));
+	else {
+		const auto [t, R] = quotient(e, o);
+		eq = build_bf_eq<node>(build_bf_or<node>(
+			build_bf_and<node>(t, low(v)),
+			build_bf_and<node>(build_bf_xor<node>(x, R),
+				low(width - v))), constant(modular_word(width)));
+	}
+	return simplify_atom<node>(build_wff_neg<node>(eq), regime::backed);
+}
+
+template <NodeType node>
+void part_isolation<node>::convert(size_t i, size_t below) {
+	using enum occurrence_kind;
+	const tref x = xs[i];
+	facts(i);
+	const std::vector<size_t> hs = vs[i].holders;
+	for (size_t h : hs) {
+		const read_conjunct<node>& e = cs[h];
+		if (e.c == nullptr || !e.r.negated()) continue;
+		const std::span<const occurrence> os = e.r.of(x);
+		if (os.size() != 1 || os[0].kind != ring_linear
+			|| e.r.coefficient(os[0]).valuation() >= below) continue;
+		const tref m = converted(h, os[0]);
+		if (tree<node>::subtree_equals(m, e.c)) continue;
+		replace(h, m);
+		unsafe_fired = true;
+		if (unsat) return;
+	}
+}
+
+template <NodeType node>
+void part_isolation<node>::rename_affine(size_t i, size_t k,
+	const occurrence& o)
+{
+	const tref x = xs[i];
+	const modular_word c = cs[k].r.coefficient(o);
+	const form_rest r = cs[k].r.rest(o);
+	if (c == one && r.size() == 0 && r.constant().is_zero()) return;
+	// `x ← c⁻¹·(x − r)`: `x ↦ c·x ⊞ r` is a bijection of the type.
+	const modular_word ci = c.inverse();
+	arith_form lone{ modular_word(width) };
+	lone.terms.push_back({ { term_of_var(x) }, ci });
+	const arith_form rest = scaled(r, -ci);
+	const arith_signed_form parts[] = { { &lone, false }, { &rest, false } };
+	const tref t = arith_form_term<node>(arith_form_sum<node>(parts), type);
+	const std::vector<size_t> hs = vs[i].holders;
+	for (size_t h : hs) {
+		replace(h, subst_var<node>(cs[h].c, x, t, regime::backed));
+		if (unsat) return;
+	}
+	unsafe_fired = true;
+}
+
+template <NodeType node>
+void part_isolation<node>::rename_slot(size_t i, tref s, bool in_order) {
+	using tau = tree<node>;
+	using th = term_handle<node>;
+	const tref x = xs[i];
+	const bref sb = terms_detail::bdd_of<node>(s);
+	const bref s0 = bdd::bdd_cofactor(sb, x, false);
+	const bref s1 = bdd::bdd_cofactor(sb, x, true);
+	// `d′`, the bits where `s` does not read `x`.
+	const bref nd = bdd::bdd_not(bdd::bdd_xor(s0, s1));
+	// The cube is no bound, so FM could not follow.
+	if (in_order && nd != bdd::F) return;
+	const bref xb = bdd::from_bit(x);
+	const tref xt = term_of_var(x);
+	// Every Boolean term holding `x` to its image: a Boolean side to
+	// `f₀ + (x + s₀)·(f₀ + f₁ + d′)`, which is exact as `s = s₀ + x·d` and
+	// `f` factors through `s`; a slot, whose image that is, to `x`.
+	subtree_map<node, tref> image;
+	subtree_unordered_set<node> walked;
+	auto atom_of_form = [&](tref n) {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::bf) || is_arith_form_operator<node>(t[0].get_type()))
+			return true;
+		// Any other atom holding `x` cancels between the sides in `p`, so
+		// the literal's value does not read it.
+		if (free_in<node>(n, x))
+			if (const tref k = boolean_key<node>(n, type);
+				k && tau::subtree_equals(k, s))
+					image.emplace(tau::trim_right_sibling(n), xt);
+		return false;
+	};
+	// A literal whose form cancels `x` is equivalent with `x ← 0` and is
+	// cancelled instead: its atoms need not factor through `s`.
+	const std::vector<size_t> hs = vs[i].holders;
+	auto cancels = [&](size_t h) { return cs[h].r.of(x).empty(); };
+	for (size_t h : hs) for (tref side : cs[h].sides) {
+		if (side == nullptr || cancels(h) || !free_in<node>(side, x)
+			|| !walked.insert(side).second) continue;
+		if (!th::is_bdd_backed(side)) {
+			pre_order<node>(side).visit_unique(atom_of_form);
+			continue;
+		}
+		const bref f = th::convert_to_handle(side).get();
+		const bref f0 = bdd::bdd_cofactor(f, x, false);
+		const bref f1 = bdd::bdd_cofactor(f, x, true);
+		const bref df = bdd::bdd_xor(f0, f1);
+		if (bdd::bdd_and(df, nd) != bdd::F) return;
+		image.emplace(side, term_of_bdd(bdd::bdd_xor(f0, bdd::bdd_and(
+			bdd::bdd_xor(xb, s0), bdd::bdd_xor(df, nd)))));
+	}
+	for (size_t h : hs) {
+		if (cs[h].c == nullptr) continue;
+		if (cancels(h)) cancel(h, x);
+		else replace(h, simplify_atom<node>(rewriter::replace<node>(
+			cs[h].c, image), regime::backed));
+		if (unsat) return;
+	}
+	// `s` takes exactly the values of the cube `x·d′ = s₀·s₁`.
+	add(simplify_atom<node>(build_bf_eq<node>(term_of_bdd(bdd::bdd_and(xb,
+		nd)), term_of_bdd(bdd::bdd_and(s0, s1))), regime::backed));
+	unsafe_fired = true;
+}
+
+template <NodeType node>
+void part_isolation<node>::rename(size_t i) {
+	using enum occurrence_kind;
+	const var_facts f = facts(i);
+	if (!f.read || !f.held) return;
+	if (f.held_at.kind == affine) rename_affine(i, *f.held, f.held_at);
+	else if (f.boolean_only) rename_slot(i, f.held_at.key, f.in_order);
+}
+
+template <NodeType node>
+void part_isolation<node>::isolate_variable(size_t i) {
+	const bool all = moves == move_set::all;
+	if (all) rename(i);
+	if (unsat) return;
+	const var_facts f = facts(i);
+	if (f.equation) {
+		const modular_word& a = cs[*f.equation].r.coefficient(f.equation_at);
+		if (f.valuation == 0 && (all || a == one || a == top))
+			return solve(i, *f.equation, f.equation_at);
+		if (f.valuation > 0 && all && !f.in_order)
+			solve_mask(i, *f.equation, f.equation_at, f.valuation);
+	} else if (all) convert(i, SIZE_MAX);
+	if (!unsat && facts(i).fm) fm(i);
+}
+
+template <NodeType node>
 std::optional<tref> part_isolation<node>::run() {
-	bool moved = false;
 	for (;;) {
 		// COUNT first, on every candidate it takes: a substitution reaching
 		// its disequations could spoil the count.
@@ -542,15 +909,14 @@ std::optional<tref> part_isolation<node>::run() {
 			fired = false;
 			for (size_t i = 0; i < vs.size() && !unsat; ++i)
 				if (vs[i].in_X && facts(i).candidate && facts(i).count)
-					count(i), fired = moved = true;
+					count(i), fired = true;
 		}
 		if (unsat || live == 0) break;
 		const std::optional<size_t> p = pivot();
 		if (!p) break;
 		vs[*p].tried = true;
-		if (!facts(*p).re_check || !facts(*p).fm) continue;
-		fm(*p);
-		moved = true;
+		if (!facts(*p).re_check) continue;
+		isolate_variable(*p);
 		if (unsat) break;
 	}
 	if (!moved) return std::nullopt;
@@ -561,18 +927,37 @@ std::optional<tref> part_isolation<node>::run() {
 	return simplified_and_join<node>(out);
 }
 
-/// §7 the parts `ISOLATE_ARITHMETIC` declines: no candidate, or not every
-/// form read at one width.
 template <NodeType node>
-bool takes_part(const part<node>& p) {
+bool part_isolation<node>::fully_pure() {
+	if (unsat) return true;
+	block rest;
+	for (size_t i = 0; i < vs.size(); ++i)
+		if (vs[i].in_X) rest.push_back(xs[i]);
+	auto in_rest = [this](tref v) { return vs[index(v)].in_X; };
+	for (const read_conjunct<node>& e : cs) {
+		if (e.c == nullptr || std::ranges::none_of(e.r.vars(), in_rest))
+			continue;
+		// A unit is read whole by the split, so its arithmetic must hold no
+		// block variable.
+		if (!is_pure_formula<node>(e.c, nullptr, &rest)
+			|| (is_child_quantifier<node>(e.c)
+				&& std::ranges::any_of(e.cand, in_rest))) return false;
+	}
+	return true;
+}
+
+/// §7 the parts `ISOLATE_ARITHMETIC` declines: no candidate of the sorted
+/// block @p xs, or not every form read at one width.
+template <NodeType node>
+bool takes_part(const part<node>& p, const block& xs) {
 	using tau = tree<node>;
 	if (p.vars.empty()) return false;
 	const size_t type = tau::get(p.vars.front()).get_ba_type();
 	if (pack_modular_width<node>(type) < 2
 		|| std::ranges::any_of(p.vars, [type](tref v) {
 			return tau::get(v).get_ba_type() != type; })
-		|| std::ranges::none_of(p.conjuncts, [&p](tref m) {
-			return candidate_literal<node>(m, p.vars); }))
+		|| std::ranges::none_of(p.conjuncts, [&xs](tref m) {
+			return has_candidate<node>(m, xs); }))
 		return false;
 	return std::ranges::none_of(p.conjuncts, [](tref m) {
 		return holds_anywhere<node>(m, [](tref n) {
@@ -596,14 +981,24 @@ std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
 	const block& X)
 {
 	using namespace isolate_detail;
-	if (std::ranges::none_of(conjuncts, [&X](tref m) {
-		return candidate_literal<node>(m, X); })) return std::nullopt;
+	block xs = X;
+	std::ranges::sort(xs, subtree_less<node>{});
+	if (std::ranges::none_of(conjuncts, [&xs](tref m) {
+		return has_candidate<node>(m, xs); })) return std::nullopt;
 	const std::vector<part<node>> ps = parts<node>(conjuncts, X);
 	std::vector<std::optional<tref>> rs(ps.size());
 	bool moved = false;
-	for (size_t i = 0; i < ps.size(); ++i)
-		if (takes_part<node>(ps[i]) && (rs[i] = part_isolation<node>(
-			ps[i].conjuncts, ps[i].vars).run())) moved = true;
+	for (size_t i = 0; i < ps.size(); ++i) {
+		if (!takes_part<node>(ps[i], xs)) continue;
+		part_isolation<node> all(ps[i].conjuncts, ps[i].vars, move_set::all);
+		rs[i] = all.run();
+		// THE TRANSACTION. With no unsafe move fired the SAFE pass would
+		// take the same steps; else it reads the part as it entered.
+		if (rs[i] && all.unsafe() && !all.fully_pure())
+			rs[i] = part_isolation<node>(ps[i].conjuncts, ps[i].vars,
+				move_set::safe).run();
+		moved = moved || rs[i].has_value();
+	}
 	if (!moved) return std::nullopt;
 	join_builder<node, true> indep, kept;
 	for (size_t i = 0; i < ps.size(); ++i) {

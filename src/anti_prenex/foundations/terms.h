@@ -483,6 +483,13 @@ template <NodeType node>
 bool is_pure_formula(tref n, type_set* types = nullptr,
 	const block* X = nullptr);
 
+/// Is @p n a node of a formula's SKELETON: a `wff` wrapper, ∧, ∨, ¬ or a
+/// formula binder? A walk entering these alone reaches every atom, binder
+/// bodies included, and enters neither an atom's terms nor a binder's
+/// variable nor a temporal operator.
+template <NodeType node>
+bool is_formula_skeleton(tref n);
+
 /**
  * @brief §7 the types one sweep reads together: finite types of one owning
  * algebra, `owner`, which the first type admitted fixes unless it is given.
