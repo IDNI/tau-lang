@@ -538,7 +538,8 @@ bool has_arithmetic_operator_leaf(tref t) {
 #endif // DEBUG
 
 /// The side @p t of the backed regime with each arithmetic leaf spelled and
-/// the BDD rebuilt over the spelled leaves, as an open node test rebuilds.
+/// the BDD rebuilt over the spelled leaves, as an open node test rebuilds;
+/// stored whenever that BDD branches.
 template <NodeType node>
 tref spell_arithmetic_leaves(tref t, size_t type) {
 	const bref<node> b = bdd_of<node>(t);
@@ -553,7 +554,9 @@ tref spell_arithmetic_leaves(tref t, size_t type) {
 	};
 	const bref<node> m = tbdd<node>::map_leaves(b, spell);
 	DBG(assert(tbdd<node>::is_ordered(m));)
-	if (m == b) return t;
+	// A plain side a rewrite folded to a branching term is stored here.
+	if (m == b && (thandle<node>::is_bdd_backed(t) || tbdd<node>::leaf(m)))
+		return t;
 	return thandle<node>::convert_to_tau_node_or_term(thandle<node>(m), type);
 }
 
@@ -1055,6 +1058,22 @@ const trefs& leaf_fv(tref f) {
 	if (!thandle<node>::is_bdd_backed(f)) return get_free_vars<node>(f);
 	return thandle<node>::get_free_leaf_vars(
 		thandle<node>::convert_to_handle(f).get().b);
+}
+
+template <NodeType node, typename Hit>
+bool holds_anywhere(tref n, const Hit& hit) {
+	using tau = tree<node>;
+	using namespace terms_detail;
+	auto in_leaf = [&hit](bref<node> x, bool leaf) {
+		return !leaf || tau::get(tbdd<node>::get_var_term(x)).find_top(hit)
+			== nullptr;
+	};
+	auto at = [&hit, &in_leaf](tref m) {
+		return hit(m) || (thandle<node>::is_bdd_backed(m)
+			&& !tbdd<node>::visit_nodes(
+				thandle<node>::convert_to_handle(m).get(), in_leaf));
+	};
+	return tau::get(n).find_top(at) != nullptr;
 }
 
 // --- the PURE and LINEAR shapes -------------------------------------------------

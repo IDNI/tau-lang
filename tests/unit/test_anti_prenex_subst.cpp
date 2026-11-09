@@ -350,6 +350,29 @@ TEST_CASE("subst_var: an order atom the rewrite makes constant folds") {
 		CHECK(tau::get(at_1).equals_F() == below);
 	}
 }
+
+TEST_CASE("subst_var: in the backed regime a leaf the rewrite collapses to a branching side comes back stored") {
+	using th = term_handle<node_t>;
+	const size_t bv8 = bv_type_id<node_t>(8);
+	const tref x = tau::build_bf_variable("x", bv8);
+	const tref y = tau::build_bf_variable("y", bv8);
+	for (const uint64_t c : { 3u, 0u }) {
+		CAPTURE(c);
+		const tref k = pack_modular_constant<node_t>(bv8,
+			modular_word(8, c).to_bits());
+		// `x ⊞ y` is one leaf, so `prepare_terms` leaves the side plain;
+		// `x ← 0` folds it to `y`, a decision variable.
+		const tref phi = ap::prepare_terms<node_t>(
+			build_bf_eq<node_t>(build_bf_add<node_t>(x, y), k));
+		REQUIRE(!th::is_bdd_backed(tau::get(phi)[0].first()));
+		const tref res = ap::subst_var<node_t>(phi, tau::trim(x),
+			_0<node_t>(bv8), ap::regime::backed);
+		REQUIRE(tau::get(res).child_is(tau::bf_eq));
+		CHECK(th::is_bdd_backed(tau::get(res)[0].first()));
+		CHECK(are_nso_equivalent<node_t>(th::convert_to_tau_terms(res),
+			build_bf_eq<node_t>(y, k)));
+	}
+}
 #endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE

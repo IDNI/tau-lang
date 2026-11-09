@@ -338,7 +338,8 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * split into two sides — `i ⊞ 1 = o` becomes `o = i ⊞ 1`, `x ⊟ y = 3`
  * becomes `x = y ⊞ 3`, `2·x = 1` is `F`. In the backed regime it keeps its
  * shape: each arithmetic leaf is spelled by `normalize_arith` and the BDD
- * rebuilt over the spelled leaves; nothing crosses `=`. An order atom, plain
+ * rebuilt over the spelled leaves, a plain side whose BDD branches coming
+ * back stored; nothing crosses `=`. An order atom, plain
  * in both regimes, has each side spelled by `normalize_arith`, and `l < r`
  * then meets CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
  * and BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `t < 2ⁿ − 1` is
@@ -417,6 +418,12 @@ size_t mem_size(tref t);
  */
 template <NodeType node>
 const trefs& leaf_fv(tref f);
+
+/// Does @p hit hold of some node of @p n? One `find_top` walk, stopping at
+/// the first; a BDD-backed term is read leaf by leaf, since what a stored
+/// BDD could hide sits in a leaf.
+template <NodeType node, typename Hit>
+bool holds_anywhere(tref n, const Hit& hit);
 
 // --- the PURE and LINEAR shapes -------------------------------------------------
 

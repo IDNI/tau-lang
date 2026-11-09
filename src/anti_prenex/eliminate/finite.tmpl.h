@@ -5,7 +5,8 @@
  * @brief Template implementations for finite.h. finite.h says what the
  * router means; the comments here say how it is built.
  *
- * The freeze comes from conditions.h, the split from parts.h, the purity
+ * The freeze comes from conditions.h, the word-level isolation from
+ * isolate.h, the split from parts.h, the purity
  * test and the LINEAR guard from terms.h, the finite method and the query
  * closing from pure_finite.h, and the solver's verdict from `ask` (ask.h).
  * What is written here is the router's `opaque?` and the spec's step order
@@ -21,25 +22,6 @@
 namespace idni::tau_lang::anti_prenexing {
 
 namespace finite_detail {
-
-/// Does @p hit hold of some node of @p n? One `find_top` walk, stopping at
-/// the first; a BDD-backed term is read leaf by leaf, as `is_pure_term`
-/// reads it, since what a stored BDD could hide sits in a leaf.
-template <NodeType node, typename Hit>
-bool holds_anywhere(tref n, const Hit& hit) {
-	using tau = tree<node>;
-	using tbdd = tau_term_bdd<node>;
-	using th = term_handle<node>;
-	auto in_leaf = [&hit](typename tbdd::ref x, bool leaf) {
-		return !leaf || tau::get(tbdd::get_var_term(x)).find_top(hit)
-			== nullptr;
-	};
-	auto at = [&hit, &in_leaf](tref m) {
-		return hit(m) || (th::is_bdd_backed(m) && !tbdd::visit_nodes(
-			th::convert_to_handle(m).get(), in_leaf));
-	};
-	return tau::get(n).find_top(at) != nullptr;
-}
 
 /// `ASK`'s verdict as the closing reads it: nothing for `unknown`.
 template <NodeType node>
@@ -96,16 +78,27 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	DBG(assert(std::ranges::none_of(fr.conjuncts, [](tref m) {
 		return holds_anywhere<node>(m, is_functional_quantifier<node>);
 	}));)
+	// 1′. §7 ISOLATE_ARITHMETIC, before the guard, which reads what it
+	// leaves; `indep` is what it left free of the block.
+	const std::optional<isolation<node>> iso = isolate_arithmetic<node>(
+		fr.conjuncts, fr.X);
+	if (iso && tau::get(iso->indep).equals_F()) return _F<node>();
+	const tref indep = iso ? iso->indep : _T<node>();
+	const trefs& clause = iso ? iso->conjuncts : fr.conjuncts;
+	const block& Xc = iso ? iso->X : fr.X;
+	if (Xc.empty())
+		return simplified_and_join<node>(concat(trefs{ fr.frozen, indep },
+			clause));
 	// 2. L, the LINEAR conjuncts not PURE RELATIVE TO X, is the guard's
 	// verdict, memoised per node and read by the split below; nothing is
 	// rewritten.
 	// 3. §7 SPLIT_ARITHMETIC: the parts holding a conjunct neither PURE
 	// RELATIVE TO X nor in L are the solver's side `A` over `X_A`, the rest
 	// the finite side `B` over `X_B`.
-	const parts_partition<node> sp = partition_parts<node>(fr.conjuncts,
-		fr.X, [&fr](tref m) {
+	const parts_partition<node> sp = partition_parts<node>(clause, Xc,
+		[&Xc](tref m) {
 			return !is_linear_arithmetic<node>(m)
-				&& !is_pure_formula<node>(m, nullptr, &fr.X); });
+				&& !is_pure_formula<node>(m, nullptr, &Xc); });
 	// 4. The pure side first: its `F` decides before any solver query.
 	const tref b = sp.rest.empty() ? _T<node>()
 		: eliminate_pure_finite_clause<node>(sp.rest, sp.rest_vars, c);
@@ -128,7 +121,7 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 			== answer::unsat)
 			return _F<node>();
 	}
-	return simplified_and_join<node>(trefs{ fr.frozen, b, a });
+	return simplified_and_join<node>(trefs{ fr.frozen, indep, b, a });
 }
 
 template <NodeType node>

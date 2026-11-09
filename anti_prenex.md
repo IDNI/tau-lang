@@ -1052,7 +1052,8 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
   `x = y ⊞ 3`.
 - In the backed regime an equation keeps its shape: each arithmetic leaf is
   spelled by `NORMALIZE_ARITH` and the BDD rebuilt over the spelled leaves,
-  as an open node test rebuilds over swept ones; nothing crosses `=`.
+  as an open node test rebuilds over swept ones; a plain side whose BDD
+  branches comes back stored; nothing crosses `=`.
 - An ORDER ATOM `l < r`, in both regimes — it is plain in every phase (§1).
   Each side alone gets the lone-term spelling; nothing crosses `<`.
   CONSTANT RIGHT: `c < t ↦ ¬(t < c ⊞ 1)`, and with `c = 2ⁿ − 1`, `c < t` is

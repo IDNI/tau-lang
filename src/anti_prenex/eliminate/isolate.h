@@ -3,7 +3,8 @@
 /**
  * @file isolate.h
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
- * each block variable has in one conjunct.
+ * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
+ * router's step 1′, with the moves COUNT and FM.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -22,6 +23,9 @@
 #include "../foundations/fwd.h"
 #include "../foundations/dag.h"
 #include "../foundations/terms.h"
+#include "../foundations/subst.h"
+#include "../shared/parts.h"
+#include "../normalisers/joins.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -100,6 +104,9 @@ public:
 	std::span<const occurrence> occurrences() const { return occ; }
 	/// The occurrences of the trimmed variable node @p x: binary search.
 	std::span<const occurrence> of(tref x) const;
+	/// The variables of the block free in the conjunct, in content order.
+	/// One without an occurrence sits in a literal whose form cancels it.
+	std::span<const tref> vars() const { return fv; }
 
 	bool is_equation() const { return kind == literal::equation; }
 	bool is_order_atom() const { return kind == literal::order; }
@@ -126,8 +133,50 @@ private:
 	/// A form is owned when built here, else held in `arith_form_memo`.
 	std::array<std::optional<arith_form>, 2> own;
 	std::array<const arith_form*, 2> shared{};
+	block fv;
 	std::vector<occurrence> occ;
 };
+
+/// §7 `ISOLATE_ARITHMETIC`'s answer for a clause it rewrote.
+template <NodeType node>
+struct isolation {
+	/// The conjuncts its moves left free of the block, joined; `F` when the
+	/// clause is unsatisfiable, the other fields then empty.
+	tref indep;
+	/// The clause's conjuncts, holding what is left of the block.
+	trefs conjuncts;
+	/// The block narrowed to the conjuncts, in its order.
+	block X;
+};
+
+/**
+ * @brief §7 `ISOLATE_ARITHMETIC(clause, X)` with the moves COUNT and FM:
+ * the clause rewritten, or nothing when no move fired.
+ *
+ * Per PART (§6). A part is declined, kept as it is, when its variables are
+ * not of one arithmetic type of width at least 2, when it holds a cast, or
+ * when it holds no CANDIDATE. Otherwise `ISOLATE_PART` runs: COUNT on every
+ * candidate it takes, then each candidate tried once in PIVOT ORDER, a pivot
+ * failing `RE_CHECK` skipped, a pivot FM takes eliminated, any other left as
+ * it is. Both moves are SAFE, so a rewritten part is kept as it comes out.
+ *
+ * COUNT and FM need every occurrence read, so only the literals are asked
+ * for candidates: a variable under arithmetic in a negative tree or a unit
+ * alone has an unread occurrence there and could not move.
+ *
+ * Before a variable leaves the block, every literal whose form cancels it
+ * gets `x ← 0`, which leaves its value unchanged: a variable must not stay
+ * free where its binder is gone.
+ *
+ * Cost: when no literal of the clause can give a candidate, one cached test
+ * per conjunct and nothing else. A part taken is read once, each conjunct's
+ * reading kept for the whole loop, and a move reads only the conjuncts it
+ * builds. Every test on a variable is a scan of its stored occurrences,
+ * redone only after a move touched one of its conjuncts.
+ */
+template <NodeType node>
+std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
+	const block& X);
 
 } // namespace idni::tau_lang::anti_prenexing
 

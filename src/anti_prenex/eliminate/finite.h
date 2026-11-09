@@ -81,7 +81,9 @@ bool finite_opaque(tref conjunct, std::optional<size_t> owner);
  * equivalent to `∃X.⋀conjuncts` over a finite type.
  *
  * The method contract (§7) holds on entry. FREEZE what neither engine
- * reads, SPLIT the rest; the pure side, LINEAR conjuncts with it, is
+ * reads, ISOLATE the block variables under arithmetic at the word level
+ * (`isolate_arithmetic`), SPLIT the rest; the pure side, LINEAR conjuncts
+ * with it, is
  * `ELIMINATE_PURE_FINITE_CLAUSE`'s, and its `F` decides; the arithmetic side
  * is `SOLVE_ARITHMETIC`'s — one solver
  * query with its binder units swallowed as written, decided closed as it is

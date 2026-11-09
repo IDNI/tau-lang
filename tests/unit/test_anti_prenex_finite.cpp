@@ -1051,3 +1051,242 @@ TEST_CASE("R9: a negative tree and a binder unit are unread") {
 }
 
 } // TEST_SUITE
+
+// --- the arithmetic isolation's moves ---------------------------------------------
+
+namespace {
+
+/// `∃X′(indep ∧ clause)`, what an isolation claims equivalent to its input.
+tref isolated(const ap::isolation<node_t>& iso) {
+	return ap::rewrap<node_t>(ap::simplified_and_join<node_t>(ap::concat(
+		trefs{ iso.indep }, iso.conjuncts)), iso.X);
+}
+
+/// The isolation of a fixture, required to have rewritten it.
+ap::isolation<node_t> isolate(const fixture& f) {
+	auto iso = ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
+	REQUIRE(iso.has_value());
+	return *iso;
+}
+
+/// The isolation eliminated the whole block: nothing but `indep` is left.
+void check_eliminated(const ap::isolation<node_t>& iso, const fixture& f) {
+	CHECK(iso.X.empty());
+	CHECK(iso.conjuncts.empty());
+	check_against_source(isolated(iso), f);
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: COUNT and FM") {
+
+TEST_CASE("I1: COUNT drops the disequations of a variable they cannot pin") {
+	SUBCASE("odd coefficients, k = 2") {
+		fixture f = make("ex x (!(x:bv[8] + y:bv[8] = z:bv[8]) "
+			"&& !(x:bv[8] * { 3 }:bv[8] + w:bv[8] = { 0 }:bv[8])).");
+		const auto iso = isolate(f);
+		CHECK(tau::get(iso.indep).equals_T());
+		check_eliminated(iso, f);
+	}
+	SUBCASE("odd coefficients, k = 3 of 2² values") {
+		fixture f = make("ex x (!(x:bv[2] + a:bv[2] = b:bv[2]) "
+			"&& !(x:bv[2] + c:bv[2] = d:bv[2]) "
+			"&& !(x:bv[2] * { 3 }:bv[2] + e:bv[2] = { 0 }:bv[2])).");
+		const auto iso = isolate(f);
+		CHECK(tau::get(iso.indep).equals_T());
+		check_eliminated(iso, f);
+	}
+	SUBCASE("an even coefficient: 2 + 1 < 2²") {
+		fixture f = make("ex x (!(x:bv[2] * { 2 }:bv[2] + a:bv[2] "
+			"= { 0 }:bv[2]) && !(x:bv[2] + b:bv[2] = { 0 }:bv[2])).");
+		const auto iso = isolate(f);
+		CHECK(tau::get(iso.indep).equals_T());
+		check_eliminated(iso, f);
+	}
+	SUBCASE("2 + 2 is not below 2²: nothing drops") {
+		// `a = 0, b = 2` excludes all four values.
+		fixture f = make("ex x (!(x:bv[2] * { 2 }:bv[2] + a:bv[2] "
+			"= { 0 }:bv[2]) && !(x:bv[2] * { 2 }:bv[2] + b:bv[2] "
+			"= { 0 }:bv[2])).");
+		CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+		check_against_source(ap::eliminate_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c), f);
+	}
+	SUBCASE("a rest holding another block variable") {
+		// `y` stays in its slot, read by the pure tiers.
+		fixture f = make("ex x ex y (!(x:bv[8] + y:bv[8] = a:bv[8]) "
+			"&& !(x:bv[8] + y:bv[8] * { 3 }:bv[8] = b:bv[8]) "
+			"&& y:bv[8] & a:bv[8] = { 0 }:bv[8]).");
+		const auto iso = isolate(f);
+		REQUIRE(iso.conjuncts.size() == 1);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		CHECK(ap::is_pure_formula<node_t>(iso.conjuncts[0]));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("I2: FM, every PAIR row") {
+	struct row { const char* src; size_t atoms; };
+	const row rows[] = {
+		// ℓ < x, x < υ ↦ ℓ < υ ∧ ℓ ⊞ 1 < υ
+		{ "ex x (a:bv[8] < x:bv[8] && x:bv[8] < b:bv[8]).", 2 },
+		// ¬(x < ℓ), x < υ ↦ ℓ < υ
+		{ "ex x (!(x:bv[8] < a:bv[8]) && x:bv[8] < b:bv[8]).", 1 },
+		// ℓ < x, ¬(υ < x) ↦ ℓ < υ
+		{ "ex x (a:bv[8] < x:bv[8] && !(b:bv[8] < x:bv[8])).", 1 },
+		// ¬(x < ℓ), ¬(υ < x) ↦ ¬(υ < ℓ)
+		{ "ex x (!(x:bv[8] < a:bv[8]) && !(b:bv[8] < x:bv[8])).", 1 } };
+	for (const row& r : rows) {
+		CAPTURE(r.src);
+		fixture f = make(r.src);
+		const auto iso = isolate(f);
+		CHECK(get_cnf_wff_clauses<node_t>(iso.indep).size() == r.atoms);
+		check_eliminated(iso, f);
+	}
+}
+
+TEST_CASE("I3: FM, the LONE rows") {
+	SUBCASE("a strict lower alone: ℓ < 2ⁿ − 1") {
+		fixture f = make("ex x (a:bv[8] < x:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(!tau::get(iso.indep).equals_T());
+		check_eliminated(iso, f);
+	}
+	SUBCASE("a strict upper alone: 0 < υ") {
+		fixture f = make("ex x (x:bv[8] < b:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(!tau::get(iso.indep).equals_T());
+		check_eliminated(iso, f);
+	}
+	SUBCASE("non-strict alone: T") {
+		for (const char* src : { "ex x (!(x:bv[8] < a:bv[8])).",
+			"ex x (!(b:bv[8] < x:bv[8]))." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = isolate(f);
+			CHECK(tau::get(iso.indep).equals_T());
+			check_eliminated(iso, f);
+		}
+	}
+}
+
+TEST_CASE("I4: FM reads the boundary disequations and CONSTANT RIGHT as "
+	"bounds") {
+	SUBCASE("¬(x = 0), the strict lower 0") {
+		fixture f = make("ex x (!(x:bv[8] = { 0 }:bv[8]) "
+			"&& x:bv[8] < b:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("¬(x = 2ⁿ − 1), the strict upper 2ⁿ − 1") {
+		fixture f = make("ex x (!(x:bv[8] = { 255 }:bv[8]) "
+			"&& a:bv[8] < x:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("CONSTANT RIGHT's ¬(x < c ⊞ 1), the non-strict lower c ⊞ 1") {
+		fixture f = make("ex x ({ 3 }:bv[8] < x:bv[8] "
+			"&& x:bv[8] < b:bv[8]).");
+		for (tref& m : f.conjuncts)
+			if (ap::is_order_atom<node_t>(m)
+				&& pack_modular_bits<node_t>(bv8, side(m, 0)))
+					m = ap::simplify_atom<node_t>(m,
+						ap::regime::backed);
+		REQUIRE(std::ranges::any_of(f.conjuncts, [](tref m) {
+			return ap::is_negated_atom<node_t>(m)
+				&& same(side(m, 1), k8(4)); }));
+		check_eliminated(isolate(f), f);
+	}
+}
+
+TEST_CASE("I5: FM over several bounds, holding outer and block variables") {
+	SUBCASE("two lowers and two uppers: four pairs") {
+		fixture f = make("ex x (a:bv[8] < x:bv[8] "
+			"&& !(x:bv[8] < b:bv[8]) && x:bv[8] < c:bv[8] "
+			"&& !(d:bv[8] < x:bv[8])).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a bound holding another block variable") {
+		fixture f = make("ex x ex y (y:bv[8] < x:bv[8] "
+			"&& x:bv[8] < a:bv[8] + y:bv[8] "
+			"&& !(y:bv[8] < b:bv[8])).");
+		const auto iso = isolate(f);
+		CHECK(std::ranges::none_of(iso.X, [&f](tref v) {
+			return same(v, f.P[0]); }));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a chain of bounds eliminates the block") {
+		fixture f = make("ex x ex y (a:bv[8] < y:bv[8] "
+			"&& y:bv[8] < x:bv[8] && x:bv[8] < b:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+}
+
+TEST_CASE("I6: an unreadable candidate is skipped, FM goes on with the next") {
+	// `x` in a product fails RE_CHECK; `y` is bounded alone.
+	fixture f = make("ex x ex y (x:bv[8] * x:bv[8] = a:bv[8] "
+		"&& x:bv[8] < y:bv[8] && y:bv[8] < b:bv[8]).");
+	const auto iso = isolate(f);
+	CHECK(same_list(iso.X, { f.P[0] }));
+	CHECK(std::ranges::none_of(iso.conjuncts, [&f](tref m) {
+		return ap::free_in<node_t>(m, f.P[1]); }));
+	check_against_source(isolated(iso), f);
+}
+
+TEST_CASE("I7: a literal whose form cancels x loses x before x leaves") {
+	auto cancels = [](const fixture& f) {
+		return std::ranges::any_of(f.conjuncts, [&f](tref m) {
+			const ap::arith_reading<node_t> r(m, f.P);
+			return r.is_equation() && r.of(f.P[0]).empty()
+				&& !r.vars().empty();
+		});
+	};
+	SUBCASE("FM") {
+		fixture f = make("ex x (x:bv[8] + y:bv[8] = x:bv[8] "
+			"&& a:bv[8] < x:bv[8]).");
+		REQUIRE(cancels(f));
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("COUNT") {
+		fixture f = make("ex x (x:bv[8] + y:bv[8] = x:bv[8] "
+			"&& !(x:bv[8] + a:bv[8] = b:bv[8])).");
+		REQUIRE(cancels(f));
+		check_eliminated(isolate(f), f);
+	}
+}
+
+TEST_CASE("I8: step 1′ hands the pure tiers what is left: no sweep, no "
+	"solver") {
+	fixture f = make("ex x ex u (a:bv[8] < x:bv[8] && x:bv[8] < b:bv[8] "
+		"&& u:bv[8] & c:bv[8] = { 0 }:bv[8] "
+		"&& !(u:bv[8] = { 0 }:bv[8])).");
+	const size_t asked = entries<ap::table::solver_memo>();
+	const size_t swept = entries<ap::table::qbf_memo>();
+	const tref got = ap::eliminate_finite_clause<node_t>(f.conjuncts, f.P,
+		f.c);
+	CHECK(entries<ap::table::qbf_memo>() == swept);
+	CHECK(entries<ap::table::solver_memo>() == asked);
+	CHECK(binder_count(got) == 0);
+	CHECK(!tau::get(got).equals_T());
+	CHECK(!tau::get(got).equals_F());
+	check_against_source(got, f);
+}
+
+TEST_CASE("I9: an occurrence in a negative tree or a unit blocks both moves") {
+	for (const char* src : {
+		"ex x (a:bv[8] < x:bv[8] && (!(x:bv[8] + b:bv[8] = c:bv[8]) "
+			"|| !(x:bv[8] = d:bv[8]))).",
+		"ex x (!(x:bv[8] + a:bv[8] = b:bv[8]) "
+			"&& all y (!(y:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + y:bv[8] = c:bv[8])).",
+		"ex x (a:bv[8] < x:bv[8] && all y (!(y:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] < y:bv[8]))." })
+	{
+		CAPTURE(src);
+		fixture f = make(src);
+		REQUIRE(std::ranges::any_of(f.conjuncts, [](tref m) {
+			return !ap::is_literal<node_t>(m); }));
+		CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+	}
+}
+
+} // TEST_SUITE
