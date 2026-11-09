@@ -6,9 +6,9 @@
  * router means; the comments here say how it is built.
  *
  * The freeze comes from conditions.h, the word-level isolation from
- * isolate.h, the split from parts.h, the purity
- * test and the LINEAR guard from terms.h, the finite method and the query
- * closing from pure_finite.h, and the solver's verdict from `ask` (ask.h).
+ * isolate.h, the split from parts.h, the purity test, `holds_anywhere` and
+ * the LINEAR guard from terms.h, the finite method and the query closing
+ * from pure_finite.h, and the solver's verdict from `ask` (ask.h).
  * What is written here is the router's `opaque?` and the spec's step order
  * with the joint ask.
  */

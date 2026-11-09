@@ -3,7 +3,7 @@
 /**
  * @file simplify.h
  * @brief §3 `SIMPLIFY` — equality propagation, then the path sweep — and the
- * pin match it shares with `TRY_WITNESS`.
+ * pin match and the width guard it shares with the other pin sites.
  *
  * TWO PASSES over an NNF formula, in this order (§3): EQUALITY PROPAGATION,
  * then the PATH SWEEP. Neither re-spells an atom (invariant 4), and neither
@@ -34,6 +34,11 @@
  * atom that pins nothing, and the fold the strict pin brings is lost. A
  * caller that admits weak pins (`pin_admission`) takes, for an atom without
  * a strict pin, its weak pin with the smallest witness.
+ *
+ * ARITHMETIC PINS ARE WIDTH-GUARDED (§3), per atom, and no rewrite at all
+ * when an entry whose variable the atom mentions is not affine: a refused
+ * atom stays as it stands, a refused candidate pins nothing, and a pin that
+ * may not rewrite a range in force is not admitted.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__SIMPLIFY_H__
@@ -71,6 +76,43 @@ struct pin {
 	tref witness = nullptr;
 	bool strict = false;
 };
+
+/// §3 THE WIDTH GUARD's rule for an affine pin: the rewrite of an atom of
+/// width @p a into one of width @p rewritten is ADMITTED iff
+/// `rewritten ≤ max(a, pin_width_max)`.
+inline bool width_admitted(size_t a, size_t rewritten);
+
+/**
+ * @brief §3 THE WIDTH GUARD on the pin `x ← t`.
+ *
+ * The pin is ARITHMETIC when `t` holds an arithmetic operator or a cast
+ * (`is_non_boolean_term`), inside a leaf included. It is AFFINE when `t` is
+ * ground or built from variables, constants, `+`, `−`, `′`, the bitwise
+ * `&`, `|`, `^` and their negations, and products with a ground factor
+ * alone. A non-affine arithmetic pin admits no rewrite. An affine one
+ * rewrites an atom `a` into one of width `|(FV(a) ∖ {x}) ∪ FV(t)|` at most,
+ * read off the cached free-variable sets before anything is built, and
+ * `width_admitted` decides. A pin that is not arithmetic admits every
+ * rewrite. Widths count free and bound variables alike: they are taken on
+ * the atom, where every variable is free.
+ */
+template <NodeType node>
+struct width_guard {
+	width_guard(tref x, tref t);
+	/// Is the rewrite of every atom of @p atoms that mentions `x` admitted,
+	/// the pinning atom @p own aside?
+	bool admits(const trefs& atoms, tref own = nullptr) const;
+	tref x = nullptr;
+	tref t = nullptr;
+	bool arithmetic = false;
+	bool affine = true;
+};
+
+/// §3 the width guard's scope at a bound-variable pin site: the atoms of
+/// @p phi that mention @p x, units' bodies included, each once. The pin
+/// substitutes every occurrence, so each of them is a rewrite to admit.
+template <NodeType node>
+trefs atoms_mentioning(tref phi, tref x);
 
 /**
  * @brief §3 `TRY_WITNESS`'s PIN TEST in the PLAIN regime, over a pair of

@@ -50,15 +50,15 @@ tref join_of(const trefs& ms, bool conj) {
 }
 
 /// §3 The choice among the pins a conjunct list offers, `match` being the
-/// mode's pin test on ONE conjunct: a STRICT pin first — taken without
-/// comparing witnesses — else the smallest `‖f₁′‖` (`mem_size`), the cost every
-/// later substitution of the witness pays.
+/// mode's pin test on ONE conjunct, given with its index: a STRICT pin first
+/// — taken without comparing witnesses — else the smallest `‖f₁′‖`
+/// (`mem_size`), the cost every later substitution of the witness pays.
 template <NodeType node, typename Match>
 std::optional<pin<node>> best_pin(const trefs& cs, Match&& match) {
 	std::optional<pin<node>> best;
 	size_t best_size = 0;
-	for (tref c : cs) {
-		std::optional<pin<node>> p = match(c);
+	for (size_t i = 0; i < cs.size(); ++i) {
+		std::optional<pin<node>> p = match(cs[i], i);
 		if (!p) continue;
 		if (p->strict) return p;
 		if (const size_t size = mem_size<node>(p->witness);
@@ -68,18 +68,48 @@ std::optional<pin<node>> best_pin(const trefs& cs, Match&& match) {
 	return best;
 }
 
+/**
+ * @brief §3 the WIDTH GUARD's scope at a bound-variable pin site, over a
+ * member list: the atoms that mention `x` in each member, gathered once, on
+ * the first arithmetic pin that asks.
+ */
+template <NodeType node>
+struct width_scope {
+	width_scope(const trefs& parts, tref x)
+		: parts(parts), x(x), atoms(parts.size()) {}
+	/// Does the guard @p g admit every rewrite in the parts but @p skip, the
+	/// pin's own or the one its case sits in?
+	bool admits(const width_guard<node>& g, size_t skip) {
+		if (!g.arithmetic) return true;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			if (i == skip) continue;
+			if (!atoms[i]) atoms[i] = atoms_mentioning<node>(parts[i], x);
+			if (!g.admits(*atoms[i])) return false;
+		}
+		return true;
+	}
+	const trefs& parts;
+	const tref x;
+	std::vector<std::optional<trefs>> atoms;
+};
+
 /// §3 `TRY_WITNESS`'s TAIL, the one both modes run once their own `search`
-/// has picked a pin among `ψ`'s conjuncts: `x` is replaced by that pin's
-/// witness in EVERY conjunct, THE PINNING ONE INCLUDED — its image is the
-/// residual `p = 0`, `T` for a strict pin, so no site emits a residual of its
-/// own — and the result is SIMPLIFIED (invariant 6). One substitution over
-/// `ψ` reaches every conjunct. The regime and `X` are the mode's: plain and
-/// empty for the spelled one, backed and `ctx.P` for the COF one.
+/// has picked a pin among `ψ`'s conjuncts, passing the width guard over
+/// `ψ`: `x` is replaced by that pin's witness in EVERY conjunct, THE
+/// PINNING ONE INCLUDED — its image is the residual `p = 0`, `T` for a strict
+/// pin, so no site emits a residual of its own — and the result is
+/// SIMPLIFIED (invariant 6). One substitution over `ψ` reaches every
+/// conjunct. The regime and `X` are the mode's: plain and empty for the
+/// spelled one, backed and `ctx.P` for the COF one.
 template <NodeType node, typename Search>
 std::optional<tref> witness_with(tref x, tref psi, regime rg, const block& X,
 	Search&& search)
 {
-	const std::optional<pin<node>> best = search(get_cnf_wff_clauses<node>(psi));
+	const trefs cs = get_cnf_wff_clauses<node>(psi);
+	width_scope<node> scope(cs, x);
+	const std::optional<pin<node>> best = search(cs,
+		[&scope, x](const pin<node>& p, size_t at) {
+			return scope.admits(width_guard<node>(x, p.witness), at); });
 	if (!best) return {};
 	return simplify<node>(
 		subst_var<node>(psi, x, best->witness, rg), rg, X);
@@ -138,7 +168,8 @@ struct case_branch {
  * branch has a conjunct pinning `x` strictly with `x ∉ FV(tᵢ)` — all or
  * nothing, since a branch without a pin would keep `∃x` alive inside its copy
  * (§3). For `Q = ∀`, under `¬∃x¬`, the dual: an ∧-node whose branches hold a
- * negated-equation DISJUNCT.
+ * negated-equation DISJUNCT. Each branch's pin passes the width guard over
+ * its own copy: the branch and `outer`'s members but `m`, its index `at_m`.
  *
  * The match stays at `m`'s TOP branches (§3): expanding nested structure
  * into deeper cases would let guard disjunctions that merely CONTAIN solving
@@ -151,7 +182,7 @@ struct case_branch {
  */
 template <NodeType node>
 std::optional<std::vector<case_branch<node>>> case_pin_of(tref m, tref x,
-	quantifier<node> Q)
+	quantifier<node> Q, width_scope<node>& outer, size_t at_m)
 {
 	using tau = tree<node>;
 	const bool ex = Q == tau_term_bdd<node>::ex;
@@ -167,10 +198,17 @@ std::optional<std::vector<case_branch<node>>> case_pin_of(tref m, tref x,
 		// is its own single member, so a lone `x = t` branch qualifies
 		// and a unit branch does not.
 		const trefs ps = members<node>(b);
+		width_scope<node> inner(ps, x);
 		std::optional<pin<node>> hit;
 		size_t at = 0;
-		for (size_t i = 0; i < ps.size() && !hit; ++i)
-			if ((hit = strict_pin_of<node>(ps[i], x, Q))) at = i;
+		for (size_t i = 0; i < ps.size() && !hit; ++i) {
+			hit = strict_pin_of<node>(ps[i], x, Q);
+			if (!hit) continue;
+			const width_guard<node> g(x, hit->witness);
+			if (!inner.admits(g, i) || !outer.admits(g, at_m))
+				hit.reset();
+			else at = i;
+		}
 		if (!hit) return {};      // ALL-OR-NOTHING (§3)
 		DBG(assert(!fv_meets<node>(hit->witness, block{ x }));)
 		trefs rest;
@@ -183,13 +221,20 @@ std::optional<std::vector<case_branch<node>>> case_pin_of(tref m, tref x,
 	return out;
 }
 
-/// §3 The COF-mode pin search over ONE conjunct list: the scan
-/// `TRY_WITNESS` runs over `ψ`'s conjuncts, and the one `TRY_CASE_WITNESS`
-/// runs over a branch's.
-template <NodeType node>
-std::optional<pin<node>> cof_pin_in(const trefs& cs, tref x) {
-	return best_pin<node>(cs,
-		[x](tref m) { return cof_pin<node>(m, x); });
+/// §3 The COF-mode pin search over ONE conjunct list, among the pins
+/// @p admits passes: the scan `TRY_WITNESS` runs over `ψ`'s conjuncts, and
+/// the one `TRY_CASE_WITNESS` runs over a branch's.
+template <NodeType node, typename Admits>
+std::optional<pin<node>> cof_pin_in(const trefs& cs, tref x,
+	Admits&& admits)
+{
+	return best_pin<node>(cs, [x, &admits](tref m, size_t at)
+		-> std::optional<pin<node>>
+	{
+		std::optional<pin<node>> p = cof_pin<node>(m, x);
+		if (p && !admits(*p, at)) return {};
+		return p;
+	});
 }
 
 /**
@@ -204,10 +249,12 @@ std::optional<pin<node>> cof_pin_in(const trefs& cs, tref x) {
  * and a unit branch, being no equation, does not (§4). The match stays at
  * `m`'s TOP branches (§3). Each branch comes back AS IT STANDS, its pinning
  * conjunct included: the pin becomes the branch's residual under `[x ← tᵢ]`.
+ * Each branch's pin passes the width guard over its own copy: the branch and
+ * `outer`'s members but `m`, its index `at_m`.
  */
 template <NodeType node>
 std::optional<std::vector<std::pair<tref, tref>>> cof_case_pin_of(tref m,
-	tref x, ctx<node>& c)
+	tref x, ctx<node>& c, width_scope<node>& outer, size_t at_m)
 {
 	using tau = tree<node>;
 	m = tau::trim_right_sibling(m);
@@ -218,8 +265,13 @@ std::optional<std::vector<std::pair<tref, tref>>> cof_case_pin_of(tref m,
 	out.reserve(bs.size());
 	for (tref b : bs) {
 		b = tau::trim_right_sibling(b);
-		const std::optional<pin<node>> hit =
-			cof_pin_in<node>(members<node>(b), x);
+		const trefs ps = members<node>(b);
+		width_scope<node> inner(ps, x);
+		const std::optional<pin<node>> hit = cof_pin_in<node>(ps, x,
+			[&](const pin<node>& p, size_t at) {
+				const width_guard<node> g(x, p.witness);
+				return inner.admits(g, at) && outer.admits(g, at_m);
+			});
 		if (!hit) return {};      // ALL-OR-NOTHING (§3)
 		// `x ∉ FV(tᵢ)` comes with `usable` (§1, the leaf hazard).
 		DBG(assert(!fv_meets<node>(hit->witness, block{ x }));)
@@ -270,13 +322,17 @@ std::optional<tref> try_witness(tref x, tref psi) {
 	DBG(assert(!terms_detail::holds_bdd_id<node>(psi));)
 	// The SPELLED match on every conjunct: phase 2 is the plain regime,
 	// where nothing is BDD-backed.
-	return witness_with<node>(x, psi, regime::plain, {}, [x](const trefs& cs) {
-		return best_pin<node>(cs, [x](tref m) -> std::optional<pin<node>> {
-			std::optional<pin<node>> p = find_pin_for<node>(m, x);
-			if (p && !witness_admitted<node>(*p)) return {};
-			return p;
+	return witness_with<node>(x, psi, regime::plain, {},
+		[x](const trefs& cs, auto&& admits) {
+			return best_pin<node>(cs, [x, &admits](tref m, size_t at)
+				-> std::optional<pin<node>>
+			{
+				std::optional<pin<node>> p = find_pin_for<node>(m, x);
+				if (p && (!witness_admitted<node>(*p)
+					|| !admits(*p, at))) return {};
+				return p;
+			});
 		});
-	});
 }
 
 // --- TRY_WITNESS, COF mode -------------------------------------------------------
@@ -289,7 +345,8 @@ std::optional<tref> try_witness(tref x, tref psi, ctx<node>& c) {
 	// substitution rewrites a BDD-backed conjunct through the library's
 	// compose, and the pinning conjunct's image is the residual `p = 0`.
 	return witness_with<node>(x, psi, regime::backed, c.P,
-		[x](const trefs& cs) { return cof_pin_in<node>(cs, x); });
+		[x](const trefs& cs, auto&& admits) {
+			return cof_pin_in<node>(cs, x, admits); });
 }
 
 // --- TRY_WITNESS_DEEP, phase 2's deep pass ---------------------------------------
@@ -319,14 +376,17 @@ std::optional<tref> try_witness_deep(quantifier<node> Q, tref x, tref phi) {
 		// siblings. What is left after the pin is then the EMPTY join:
 		// `T` for `∃`, `F` for `∀`.
 		const trefs ms = is_spine ? members<node>(n) : trefs{ n };
+		width_scope<node> scope(ms, x);
 		// A PLAIN PIN: the first member that pins `x` strictly with a
-		// witness clear of `D`. The spine becomes its other members,
-		// each `[x ← t]`, joined in its own connective; the pin itself
-		// is dropped.
+		// witness clear of `D` and passing the width guard over the
+		// spine. The spine becomes its other members, each `[x ← t]`,
+		// joined in its own connective; the pin itself is dropped.
 		for (size_t i = 0; i < ms.size(); ++i) {
 			std::optional<pin<node>> p =
 				strict_pin_of<node>(ms[i], x, Q);
-			if (!p || fv_meets<node>(p->witness, D)) continue;
+			if (!p || fv_meets<node>(p->witness, D)
+				|| !scope.admits(width_guard<node>(x, p->witness), i))
+					continue;
 			// (a) a strict witness is `x`-free by `usable`.
 			DBG(assert(!holds<node>(p->witness, x));)
 			trefs rest;
@@ -345,7 +405,7 @@ std::optional<tref> try_witness_deep(quantifier<node> Q, tref x, tref phi) {
 		// for `∀`; on a one-member spine there is nothing to carry and
 		// it is `⋁ᵢ (dᵢ minus its pin)[x ← tᵢ]`.
 		if (!crossed) for (size_t i = 0; i < ms.size(); ++i) {
-			auto bs = case_pin_of<node>(ms[i], x, Q);
+			auto bs = case_pin_of<node>(ms[i], x, Q, scope, i);
 			if (!bs) continue;
 			trefs cases;
 			cases.reserve(bs->size());
@@ -403,12 +463,14 @@ std::optional<case_witness<node>> try_case_witness(tref x, tref psi) {
 	DBG(assert(psi != nullptr && x != nullptr);)
 	DBG(assert(!terms_detail::holds_bdd_id<node>(psi));)
 	const trefs cs = get_cnf_wff_clauses<node>(psi);
+	width_scope<node> scope(cs, x);
 	// SMALLEST `|D|` FIRST (§3): one scan over the conjuncts, the smallest
 	// case pin kept. `|·|` is `formula_size` (dag.h).
 	std::vector<case_branch<node>> best;
 	size_t at = 0, best_size = 0;
 	for (size_t i = 0; i < cs.size(); ++i) {
-		auto bs = case_pin_of<node>(cs[i], x, tau_term_bdd<node>::ex);
+		auto bs = case_pin_of<node>(cs[i], x, tau_term_bdd<node>::ex,
+			scope, i);
 		if (!bs) continue;
 		const size_t size = formula_size<node>(cs[i]);
 		if (best.empty() || size < best_size)
@@ -438,12 +500,13 @@ std::optional<case_witness<node>> try_case_witness(tref x, tref psi,
 	using namespace witness_detail;
 	DBG(assert(psi != nullptr && x != nullptr);)
 	const trefs cs = get_cnf_wff_clauses<node>(psi);
+	width_scope<node> scope(cs, x);
 	// SMALLEST `|D|` FIRST (§3): one scan over the conjuncts, the smallest
 	// case pin kept. `|·|` is `formula_size` (dag.h).
 	std::optional<std::vector<std::pair<tref, tref>>> best;
 	size_t at = 0, best_size = 0;
 	for (size_t i = 0; i < cs.size(); ++i) {
-		auto bs = cof_case_pin_of<node>(cs[i], x, c);
+		auto bs = cof_case_pin_of<node>(cs[i], x, c, scope, i);
 		if (!bs) continue;
 		const size_t size = formula_size<node>(cs[i]);
 		if (!best || size < best_size)

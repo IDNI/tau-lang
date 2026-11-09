@@ -17,7 +17,11 @@
  *
  * A PIN IS CONSUMED only when its witness denotes a value of `x`'s type
  * (`pack_term_is_domain_element`): every term of a Boolean algebra does, a
- * qlt set constant is no point.
+ * qlt set constant is no point. And only when it passes the WIDTH GUARD
+ * (§3, `width_guard` in simplify.h) over every atom its substitution
+ * rewrites: `ψ` for `TRY_WITNESS`, the spine for the deep pass, and for each
+ * branch of a case pin its own copy `(dᵢ minus its pin) ∧ R`. A pin that
+ * fails it counts as no pin, so the choice is among the passing ones.
  *
  * NO BDD IN THE SPELLED MODE (§3). The entries WITHOUT a `ctx` — phase 2's —
  * Debug-assert that their formula carries no `BDD_ID` anywhere; a backed

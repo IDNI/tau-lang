@@ -300,6 +300,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `accept_growth` | growth factor of the per-component SIZE ACCEPTANCE (§5): a component push whose result exceeds `max(γ·\|input\|, accept_floor)` is discarded for the re-wrapped input (inv. 3). `γ = 16`. Neither taint nor flush attaches (cache scope, below) |
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
 | `propagate_growth` | cap on `SIMPLIFY`'s pin environment (§3): a pin whose admission would push `Σ‖witnesses‖` past this factor times `Σ‖TERM_OF(pinning conjunct)‖` is refused. `4`. Read BARE from the process-wide defaults — `SIMPLIFY` runs in every phase and has no ctx. Precision, never soundness; neither taint nor flush attaches |
+| `pin_width_max` | budget `B` of the WIDTH GUARD on arithmetic pins (§3): an affine pin may rewrite an atom `a` only into one of width `≤ max(|a|, B)`. `10`. Read BARE — `SIMPLIFY` and phase 2 have no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
@@ -318,7 +319,8 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by `DECIDE_FINITE`'s own sweep. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
 
 Every constant above (`K`, `K′`, `K″`, `γ`, the floor, the propagation
-factor and the occurrence limit) is provisional pending benchmarks.
+factor, the width budget and the occurrence limit) is provisional pending
+benchmarks.
 
 COMPONENT STATE — `type`, `prio`, the five component knobs and
 `keep_functional` — is set at component setup (§5) and
@@ -327,8 +329,9 @@ is the same for every component of phase 4: the global order (§1), read
 again by phase 5's two `SIMPLIFY`s (§3), and the caller's callback. GLOBAL —
 `taint_count` and the eleven tables — outlives the call (cache scope, below).
 The component knobs are read from the process-wide defaults at setup, so a
-changed one applies from the next component on; `propagate_growth` and
-`absorb_occ_max` belong to `SIMPLIFY` and the joins, which run in every
+changed one applies from the next component on; `propagate_growth`,
+`pin_width_max` and `absorb_occ_max` belong to `SIMPLIFY`, the pin sites
+and the joins, which run in every
 phase without a ctx, and are read bare at every use.
 
 The two conventions are distinct and cannot be merged: `order` is the global
@@ -624,7 +627,8 @@ TRY_WITNESS(x, ψ, ctx = ⊥) → formula | ⊥:
     // built by substitution, handed to every caller ready to recurse into.
     if some top-level conjunct of ψ pins x — the spelled match, or, with ctx,
             COF(TERM_OF(c), x, ctx).pin on an
-            equation conjunct c — whose witness denotes a value of x's type:
+            equation conjunct c — whose witness denotes a value of x's type
+            and passes the WIDTH GUARD over ψ (below):
         c ← a strict pin among them, else the pin of smallest ‖f₁′‖
         return SIMPLIFY(ψ with x replaced by c's witness in EVERY conjunct,
                         c included)
@@ -662,7 +666,8 @@ TRY_WITNESS_DEEP(Q, x, Φ) → formula | ⊥:             // phase 2 only
     loop:
         S ← the members of n if n is a spine, else [n]   // any other node is
                                                          //   a one-member spine
-        if some member of S is a pin with x ∉ FV(t) and FV(t) ∩ D = ∅:
+        if some member of S is a pin with x ∉ FV(t) and FV(t) ∩ D = ∅
+                that passes the WIDTH GUARD over S (below):
             // (b) holds free of charge: every node the descent visits
             //   contains ALL free occurrences of x
             return Φ with, at n: the pin dropped, x ← t in the members
@@ -701,7 +706,8 @@ every branch of which has a conjunct pinning `x` with witness `tᵢ`
 (`TRY_WITNESS`'s match — spelled at phase 2, COF's at phase 4, read on the
 settled term and choosing among several pins of a branch as `TRY_WITNESS`
 does), `x ∉ FV(tᵢ)` and each `tᵢ` a value of `x`'s type, with at most `K″`
-branches. The match
+branches, and every branch's pin passing the WIDTH GUARD (below) over its
+own copy `(dᵢ minus its pin) ∧ R`. The match
 stays at `D`'s TOP branches deliberately: expanding nested ∧/∨ structure into
 deeper cases lets guard disjunctions that merely CONTAIN solving atoms
 qualify, and their distribution duplicates without telescoping. A member that
@@ -737,6 +743,45 @@ TRY_CASE_WITNESS(x, ψ, ctx) → (branches, R) | ⊥:      // ψ a conjunction; 
     return ⊥
     // Cost: one linear scan per x, only on the expansion-bound path.
 ```
+
+THE WIDTH GUARD, at every pin site, on an ARITHMETIC pin — one whose witness
+`t` holds an arithmetic operator or a cast, inside a leaf included; every
+other pin passes it. The witness is AFFINE when every operator in it is
+`+`, `−`, `′`, a Boolean operator (`&`, `|`, `^`, `nand`, `nor`, `xnor`) or
+a product with a ground factor; `min`, `max`, `/`, `%`, a shift, a cast, a
+product of two non-ground factors, a reference or a functional quantifier
+makes it non-affine. A ground witness counts as affine. The WIDTH `|a|` of an
+atom is `|FV(a)|`, free and bound variables alike: a free variable is
+quantified later as often as not, and the conversion pays for every operand.
+Substituting `t` for `x` turns each atom `a` it rewrites — every atom that
+mentions `x`, inside units included, the pinning conjunct aside — into one of
+width at most `|a′| = |(FV(a) ∖ {x}) ∪ FV(t)|`, read off the cached
+free-variable sets before anything is built. The rewrite of `a` is ADMITTED
+iff
+
+```
+    t is affine  and  |a′| ≤ max(|a|, B)      // B = pin_width_max
+```
+
+WHY: a pin's substitution eliminates a variable, and every atom that mentions
+it takes on the witness's variables. On an unrolled program the state pins
+chain step by step — `x₂ = x₁ ⊞ …`, then `x₃ = x₂ ⊞ …` — and each bound
+becomes a sum over all earlier steps, a growth no per-substitution size cap
+stops, since each step adds a constant. The bound is on the result: an atom
+grows to at most `B` variables, and one already wider never grows, so no
+chain carries a bound past `B`. A non-affine operator costs the conversion
+far more than an operand — a `min` inside a sum over several variables
+multiplies its work, and several such atoms multiply each other's — so a
+non-affine witness rewrites no atom. A ground witness and an affine
+one-variable witness never widen an atom and always pass. Precision, never
+soundness.
+
+A pin of a BOUND variable — `TRY_WITNESS`, `TRY_WITNESS_DEEP`, a case pin,
+`DECOMPOSE_ARMS`'s pin arm — passes only if every rewrite is admitted, and
+counts as no pin otherwise: its elimination must substitute every
+occurrence. A reference is no atom here: its arguments are rewritten
+unguarded. Equality propagation, whose pinning conjunct stays, guards per
+atom instead and keeps a refused atom as it stands (§3).
 
 ```
 NORMALIZE_OPERATORS(φ):
@@ -1351,6 +1396,16 @@ unequal until `y := a` turns `f` into `a`.
   conjunct)‖` over the environment; a pin that would cross the line is
   refused and the match goes on to the next candidate — precision, never
   soundness (§1 ctx table).
+- **Arithmetic pins are WIDTH-GUARDED** (the width guard, §3). In the
+  MATCH stage, a candidate whose rewrite by the pins in force is refused is
+  no candidate and stays a plain conjunct, and a new pin whose rewrite of a
+  range in force — the entry `y ← r` read as the atom `y = r` — is refused
+  is not admitted, so the environment stays idempotent. In the REWRITE stage
+  an atom is rewritten by every entry whose variable it mentions or by none:
+  it is admitted iff every arithmetic one among them is affine and
+  `|a′| ≤ max(|a|, B)`, `a′` the atom under all of them. A refused atom is
+  kept as it stands, the non-arithmetic entries included — sound, since the
+  pinning conjuncts stay and constrain their variables.
 
 A heuristic, not a monotone gain: a `t` larger than `y` enlarges terms, and
 larger terms compare equal less often.
@@ -2056,8 +2111,9 @@ DECOMPOSE_ARMS(a, C_T, C_F, X, ctx):
                                                   // cof_memo's key (§1), formed
                                                   //   by the caller at every
                                                   //   pin site
-    x ← f ≠ ⊥ ? the innermost x ∈ X ∩ FV(f) with COF(f, x, ctx).pin and
-                f₁′ a value of x's type : ⊥       // the pin, if any
+    x ← f ≠ ⊥ ? the innermost x ∈ X ∩ FV(f) with COF(f, x, ctx).pin,
+                f₁′ a value of x's type and the WIDTH GUARD (§3) passed
+                over a ∧ C_T : ⊥                  // the pin, if any
     arm_T ← x = ⊥ ? (a ∧ C_T, X) : ((a ∧ C_T)[x ← f₁′], X ∖ {x})
                                                   // binder deleted; a → p = 0
     arm_F ← (¬a ∧ C_F, X)

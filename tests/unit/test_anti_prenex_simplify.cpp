@@ -89,6 +89,13 @@ struct growth_guard {
 	~growth_guard() { ap::propagate_growth = saved; }
 };
 
+/// `pin_width_max` for the scope of one case, restored on the way out.
+struct width_max_guard {
+	const size_t saved = ap::pin_width_max;
+	explicit width_max_guard(size_t v) { ap::pin_width_max = v; }
+	~width_max_guard() { ap::pin_width_max = saved; }
+};
+
 } // namespace
 
 TEST_SUITE("anti_prenex/normalisers/simplify") {
@@ -526,6 +533,74 @@ TEST_CASE("S9: the cap refuses a pin") {
 	REQUIRE(rest != nullptr);
 	CHECK(!holds_var(rest, "y"));
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S9a: an atom the width guard refuses is kept as it stands") {
+	const tref phi = parse_wff_or_fail("y:bv[8] = a:bv[8] + b:bv[8] "
+		"&& q:bv[8] = y:bv[8] + c:bv[8] + d:bv[8]");
+	// Some member still mentions both variables?
+	auto keeps_y_in_q = [](tref n) {
+		for (tref m : members(n))
+			if (holds_parsed_var(m, "y:bv[8]")
+				&& holds_parsed_var(m, "q:bv[8]")) return true;
+		return false;
+	};
+	{
+		// `y ← a + b` would widen `q = y + c + d` from 4 to 5, past the
+		// budget: the atom stays, and it pins nothing.
+		width_max_guard budget(4);
+		const tref got = simp(phi);
+		CHECK(keeps_y_in_q(got));
+		CHECK(are_nso_equivalent<node_t>(got, phi));
+	}
+	width_max_guard budget(5);
+	const tref got = simp(phi);
+	CHECK(!keeps_y_in_q(got));
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+}
+
+TEST_CASE("S9b: a pin whose rewrite is refused is not admitted") {
+	const tref phi = parse_wff_or_fail("y:bv[8] = a:bv[8] + z:bv[8] "
+		"&& z:bv[8] = c:bv[8] + d:bv[8] + e:bv[8]");
+	auto keeps_z_in_y = [](tref n) {
+		for (tref m : members(n))
+			if (holds_parsed_var(m, "y:bv[8]")
+				&& holds_parsed_var(m, "z:bv[8]")) return true;
+		return false;
+	};
+	{
+		// Whichever conjunct is matched first, `z ← c + d + e` may not
+		// widen `y`'s from 3 to 5: neither as the candidate's
+		// rewrite nor as the rewrite of the range `a + z` in force.
+		width_max_guard budget(4);
+		const tref got = simp(phi);
+		CHECK(keeps_z_in_y(got));
+		CHECK(are_nso_equivalent<node_t>(got, phi));
+	}
+	width_max_guard budget(5);
+	const tref got = simp(phi);
+	CHECK(!keeps_z_in_y(got));
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+}
+
+TEST_CASE("S9c: a non-affine pin leaves every other atom as it stands") {
+	width_max_guard budget(8);
+	const tref phi = parse_wff_or_fail("y:bv[8] = min(a:bv[8], b:bv[8]) "
+		"&& q:bv[8] = y:bv[8] + c:bv[8]");
+	const tref got = simp(phi);
+	auto is = [](size_t nt) {
+		return [nt](tref m) { return tau::get(m).is(nt); }; };
+	bool keeps_y_in_q = false;
+	for (tref m : members(got)) {
+		CHECK(!(tau::get(m).find_top(is(tau::bf_min))
+			&& tau::get(m).find_top(is(tau::bf_add))));
+		keeps_y_in_q = keeps_y_in_q || (holds_parsed_var(m, "y:bv[8]")
+			&& holds_parsed_var(m, "q:bv[8]"));
+	}
+	CHECK(keeps_y_in_q);
+	CHECK(are_nso_equivalent<node_t>(got, phi));
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- the sweep half -------------------------------------------------------------------
 

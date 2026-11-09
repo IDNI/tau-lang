@@ -100,9 +100,10 @@ std::optional<tref> try_guard_split(const trefs& cs, const block& X,
  * substitutes its binder away.
  *
  * THE PIN ARM: when `a` is an equation whose term pins a block variable by
- * `COF` — the witness step's own test (§3) — the innermost such `x` equals
- * the witness `f₁′` under `a`. The T-arm is then `(a ∧ C_T)[x ← f₁′]` under
- * `X ∖ {x}`: the guard becomes its residual `p = 0`, `T` for a strict pin.
+ * `COF` — the witness step's own test (§3), the width guard over `a ∧ C_T`
+ * included — the innermost such `x` equals the witness `f₁′` under `a`. The
+ * T-arm is then `(a ∧ C_T)[x ← f₁′]` under `X ∖ {x}`: the guard becomes its
+ * residual `p = 0`, `T` for a strict pin.
  *
  * An arm that simplifies to a constant is no case and is inserted as it
  * stands; an arm deciding `T` leaves the other unpushed. Each arm pushed

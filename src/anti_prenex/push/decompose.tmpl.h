@@ -14,8 +14,8 @@
  * its arm, `guard_neg` (normalisers/nnf.h) for the guard units,
  * `fold_decided` (push/expand.h) for the probe, `prio_of`
  * (foundations/ctx.h) for the innermost-first order, the result joins
- * (normalisers/joins.h) for every assembly, `simplify`
- * (normalisers/simplify.h) at the arm edge, `call_should_stop`
+ * (normalisers/joins.h) for every assembly, `simplify` and the width guard
+ * (normalisers/simplify.h) at the arm edge and the pin, `call_should_stop`
  * (foundations/ctx.h) per arm pushed with `rewrap` (foundations/prims.h) for
  * its exit, and `push_block` — the hub, `push/push_block.h` — for every arm.
  */
@@ -302,26 +302,30 @@ tref decompose_arms(tref a, tref C_T, tref C_F, const block& X, ctx<node>& c,
 	DBG(assert(!X.empty() && (is_atomic_fm<node>(a) || na != nullptr));)
 	a = tau::trim_right_sibling(a);
 
-	// THE PIN, the innermost block variable first (§1 `prio`). An order
-	// atom is no equation, and `term_of` is asked of an equation alone.
+	// A pin's T-arm keeps its guard, substituted into the residual
+	// `p = 0`, and loses the binder.
+	const tref guarded = simplified_and_join<node>({ a, C_T });
+
+	// THE PIN, the innermost block variable first (§1 `prio`), passing the
+	// width guard over the T-arm (§3). An order atom is no equation, and
+	// `term_of` is asked of an equation alone.
 	tref x = nullptr, w = nullptr;
 	if (is_child<node>(a, tau::bf_eq)) {
 		block vs = fv_intersect<node>(
 			term_of<node>(a, regime::backed), X);
 		std::ranges::sort(vs, [&c](tref l, tref r) {
 			return prio_of<node>(l, c) > prio_of<node>(r, c); });
-		for (tref v : vs)
-			if (const std::optional<pin<node>> p =
-				cof_pin<node>(a, v))
-			{
-				x = v, w = p->witness;
-				break;
-			}
+		for (tref v : vs) {
+			const std::optional<pin<node>> p = cof_pin<node>(a, v);
+			if (!p) continue;
+			const width_guard<node> g(v, p->witness);
+			if (g.arithmetic
+				&& !g.admits(atoms_mentioning<node>(guarded, v), a))
+					continue;
+			x = v, w = p->witness;
+			break;
+		}
 	}
-
-	// A pin's T-arm keeps its guard, substituted into the residual
-	// `p = 0`, and loses the binder.
-	const tref guarded = simplified_and_join<node>({ a, C_T });
 	const tref guarded_neg = simplified_and_join<node>({
 		na != nullptr ? na : complement_of<node>(a), C_F });
 	// Each arm with the formula it was rewritten from.

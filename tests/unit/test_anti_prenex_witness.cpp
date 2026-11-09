@@ -881,3 +881,211 @@ TEST_CASE("WQ4: the whole pipeline leaves a set pin to the theory") {
 
 } // TEST_SUITE
 #endif // TAU_PACK_HAS_BA_QLT
+
+#ifdef TAU_PACK_HAS_BA_BV
+// §3 THE WIDTH GUARD at the bound-variable pin sites: an arithmetic pin
+// rewrites every atom mentioning its variable, or counts as no pin.
+TEST_SUITE("anti_prenex/witness-width") {
+
+namespace {
+
+/// `pin_width_max` for the scope of one case, restored on the way out.
+struct width_max_guard {
+	const size_t saved = ap::pin_width_max;
+	explicit width_max_guard(size_t v) { ap::pin_width_max = v; }
+	~width_max_guard() { ap::pin_width_max = saved; }
+};
+
+/// A parsed `Q₁x₁ … Qₖxₖ.ψ`: the whole, its variables outermost first and the
+/// innermost body.
+struct binders {
+	tref whole, body;
+	trefs vars;
+	explicit binders(const char* src) {
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		whole = body = rr.value().main->get();
+		while (is_child_quantifier<node_t>(body)) {
+			vars.push_back(tau::trim_right_sibling(
+				ap::binder_var<node_t>(body)));
+			body = tau::trim_right_sibling(
+				ap::binder_body<node_t>(body));
+		}
+		REQUIRE(!vars.empty());
+	}
+};
+
+bool holds_v(tref n, tref v) { return ap::fv_meets<node_t>(n, { v }); }
+
+} // namespace
+
+TEST_CASE("WW1: an arithmetic chain of step pins widens up to the budget") {
+	width_max_guard budget(4);
+	const binders f("ex x ex q (x:bv[8] = y:bv[8] + a:bv[8] "
+		"&& q:bv[8] = x:bv[8] + b:bv[8] && s:bv[8] = q:bv[8] + c:bv[8]).");
+	const tref x = f.vars[0], q = f.vars[1];
+	// `x ← y + a` widens `q = x + b` from 3 to 4, within the budget: the
+	// first step is admitted.
+	const auto step1 = ap::try_witness<node_t>(x, f.body);
+	REQUIRE(step1.has_value());
+	CHECK(!holds_v(*step1, x));
+	CHECK(are_nso_equivalent<node_t>(*step1,
+		tau::build_wff_ex(x, f.body, false)));
+	// `q ← y + a + b` would widen `s = q + c` from 3 to 5, past the budget:
+	// refused, at every bound-variable site.
+	CHECK(!ap::try_witness<node_t>(q, *step1).has_value());
+	CHECK(!ap::try_witness_deep<node_t>(EX, q, *step1).has_value());
+	component k({ q }, *step1);
+	CHECK(!ap::try_witness<node_t>(q, k.psi, k.c).has_value());
+	// A budget of 5 lets the same step through.
+	width_max_guard wider(5);
+	const auto step2 = ap::try_witness<node_t>(q, *step1);
+	REQUIRE(step2.has_value());
+	CHECK(!holds_v(*step2, q));
+	CHECK(ap::try_witness_deep<node_t>(EX, q, *step1).has_value());
+	CHECK(ap::try_witness<node_t>(q, k.psi, k.c).has_value());
+}
+
+TEST_CASE("WW2: a one-variable arithmetic witness always passes") {
+	width_max_guard budget(1);
+	// `x ← y + 1` replaces one variable by one: no atom grows, whatever the
+	// budget.
+	const binders f("ex x (x:bv[8] = y:bv[8] + { 1 }:bv[8] "
+		"&& q:bv[8] = x:bv[8] + a:bv[8] + b:bv[8]).");
+	const auto r = ap::try_witness<node_t>(f.vars[0], f.body);
+	REQUIRE(r.has_value());
+	CHECK(!holds_v(*r, f.vars[0]));
+	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	// A ground witness narrows every atom it rewrites.
+	const ap::width_guard<node_t> g(f.vars[0],
+		parse_bf_or_fail("{ 1 }:bv[8] + { 2 }:bv[8]", false));
+	CHECK(g.arithmetic);
+	CHECK(g.admits(ap::atoms_mentioning<node_t>(f.body, f.vars[0])));
+}
+
+TEST_CASE("WW3: a pin that is not arithmetic is not guarded") {
+	width_max_guard budget(1);
+	// `x ← y & a` is a Boolean witness: it widens `q = x + b + d` from 4 to
+	// 5 and is consumed all the same.
+	const binders f("ex x (x:bv[8] = (y:bv[8] & a:bv[8]) "
+		"&& q:bv[8] = x:bv[8] + b:bv[8] + d:bv[8]).");
+	const auto r = ap::try_witness<node_t>(f.vars[0], f.body);
+	REQUIRE(r.has_value());
+	CHECK(!holds_v(*r, f.vars[0]));
+	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	component k({ f.vars[0] }, f.body);
+	CHECK(ap::try_witness<node_t>(f.vars[0], k.psi, k.c).has_value());
+}
+
+TEST_CASE("WW4: a case pin needs every branch's pin to pass over its copy") {
+	// The first branch's `x ← y + a` widens `q = x + b + d` from 4 to 5; the
+	// second's constant passes.
+	const binders f("ex x (((c:bv[8] = { 0 }:bv[8] && x:bv[8] = y:bv[8] "
+		"+ a:bv[8]) || x:bv[8] = { 1 }:bv[8]) "
+		"&& q:bv[8] = x:bv[8] + b:bv[8] + d:bv[8]).");
+	const tref x = f.vars[0];
+	component k({ x }, f.body);
+	{
+		width_max_guard budget(4);
+		CHECK(!ap::try_case_witness<node_t>(x, f.body).has_value());
+		CHECK(!ap::try_case_witness<node_t>(x, k.psi, k.c).has_value());
+		CHECK(!ap::try_witness_deep<node_t>(EX, x, f.body).has_value());
+	}
+	width_max_guard budget(5);
+	CHECK(ap::try_case_witness<node_t>(x, f.body).has_value());
+	CHECK(ap::try_case_witness<node_t>(x, k.psi, k.c).has_value());
+	const auto r = ap::try_witness_deep<node_t>(EX, x, f.body);
+	REQUIRE(r.has_value());
+	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+}
+
+TEST_CASE("WW5: a non-affine witness rewrites no other atom") {
+	// `x ← min(y, a)` would put the min inside the sum `q = x + b`: refused,
+	// at every bound-variable site, whatever the budget.
+	const binders f("ex x (x:bv[8] = min(y:bv[8], a:bv[8]) "
+		"&& q:bv[8] = x:bv[8] + b:bv[8]).");
+	const tref x = f.vars[0];
+	const ap::width_guard<node_t> g(x,
+		parse_bf_or_fail("min(y:bv[8], a:bv[8])", false));
+	CHECK(g.arithmetic);
+	CHECK(!g.affine);
+	width_max_guard budget(8);
+	CHECK(!ap::try_witness<node_t>(x, f.body).has_value());
+	CHECK(!ap::try_witness_deep<node_t>(EX, x, f.body).has_value());
+	component k({ x }, f.body);
+	CHECK(!ap::try_witness<node_t>(x, k.psi, k.c).has_value());
+	// With no other atom mentioning `x`, or a ground witness, it passes.
+	const binders lone("ex x (x:bv[8] = min(y:bv[8], a:bv[8]) "
+		"&& q:bv[8] = b:bv[8] + { 1 }:bv[8]).");
+	const auto r = ap::try_witness<node_t>(lone.vars[0], lone.body);
+	REQUIRE(r.has_value());
+	CHECK(are_nso_equivalent<node_t>(*r, lone.whole));
+	const ap::width_guard<node_t> ground(x,
+		parse_bf_or_fail("min({ 1 }:bv[8], { 2 }:bv[8])", false));
+	CHECK(ground.affine);
+	CHECK(ground.admits(ap::atoms_mentioning<node_t>(f.body, x)));
+}
+
+TEST_CASE("WW5b: a bitwise witness stays affine where min does not") {
+	const binders f("ex x (x:bv[8] = (y:bv[8] & a:bv[8]) + c:bv[8] "
+		"&& q:bv[8] = x:bv[8] + b:bv[8]).");
+	const tref x = f.vars[0];
+	for (const char* t : { "(y:bv[8] & a:bv[8]) + c:bv[8]",
+		"(y:bv[8] ^ a:bv[8]) + c:bv[8]", "(y:bv[8] | a:bv[8]) + c:bv[8]" }) {
+		const ap::width_guard<node_t> g(x, parse_bf_or_fail(t, false));
+		CHECK(g.arithmetic);
+		CHECK(g.affine);
+	}
+	width_max_guard budget(8);
+	const auto r = ap::try_witness<node_t>(x, f.body);
+	REQUIRE(r.has_value());
+	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	const ap::width_guard<node_t> m(x,
+		parse_bf_or_fail("min(y:bv[8], a:bv[8]) + c:bv[8]", false));
+	CHECK(!m.affine);
+}
+
+TEST_CASE("WW6: past the budget an affine pin may not widen a narrow bound") {
+	// `x ← a + b + c + d` would widen `x <= q` from 2 to 5.
+	const binders f("ex x (x:bv[8] = a:bv[8] + b:bv[8] + c:bv[8] "
+		"+ d:bv[8] && x:bv[8] <= q:bv[8]).");
+	const tref x = f.vars[0];
+	component k({ x }, f.body);
+	{
+		width_max_guard budget(4);
+		CHECK(!ap::try_witness<node_t>(x, f.body).has_value());
+		CHECK(!ap::try_witness_deep<node_t>(EX, x, f.body).has_value());
+		CHECK(!ap::try_witness<node_t>(x, k.psi, k.c).has_value());
+	}
+	width_max_guard budget(5);
+	const auto r = ap::try_witness<node_t>(x, f.body);
+	REQUIRE(r.has_value());
+	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	CHECK(ap::try_witness_deep<node_t>(EX, x, f.body).has_value());
+	CHECK(ap::try_witness<node_t>(x, k.psi, k.c).has_value());
+}
+
+TEST_CASE("WW6b: an atom grows up to the budget, and past it only if it was wider") {
+	width_max_guard budget(3);
+	auto admits = [](const char* body, const char* witness) {
+		const binders f(body);
+		return ap::width_guard<node_t>(f.vars[0],
+			parse_bf_or_fail(witness, false)).admits(
+				ap::atoms_mentioning<node_t>(f.body, f.vars[0]));
+	};
+	// `x <= q` (width 2) grows to 3 = B.
+	CHECK(admits("ex x (x:bv[8] = y:bv[8] + a:bv[8] && x:bv[8] <= q:bv[8]).",
+		"y:bv[8] + a:bv[8]"));
+	// `x <= q + b` (3) grows to 4, past B.
+	CHECK(!admits("ex x (x:bv[8] = y:bv[8] + a:bv[8] "
+		"&& x:bv[8] <= q:bv[8] + b:bv[8]).", "y:bv[8] + a:bv[8]"));
+	// `s = x + b + d` (4), wider than B, grows to 5: refused; it passes
+	// when the witness does not grow it.
+	const char* wide = "ex x (x:bv[8] = y:bv[8] + a:bv[8] "
+		"&& s:bv[8] = x:bv[8] + b:bv[8] + d:bv[8]).";
+	CHECK(!admits(wide, "y:bv[8] + a:bv[8]"));
+	CHECK(admits(wide, "y:bv[8] + { 1 }:bv[8]"));
+}
+
+} // TEST_SUITE
+#endif // TAU_PACK_HAS_BA_BV

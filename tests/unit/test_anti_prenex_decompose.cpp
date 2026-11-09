@@ -206,6 +206,13 @@ tref free_member(tref n, const fixture& f) {
 	return nullptr;
 }
 
+/// `pin_width_max` for the scope of one case, restored on the way out.
+struct width_max_guard {
+	const size_t saved = ap::pin_width_max;
+	explicit width_max_guard(size_t v) { ap::pin_width_max = v; }
+	~width_max_guard() { ap::pin_width_max = saved; }
+};
+
 constexpr const char* spanning =
 	"ex x ((a = 0 || xy = 0) && (a != 0 || xz = 0)).";
 
@@ -465,6 +472,29 @@ TEST_CASE("C16: a unit the pin arm closes is decided") {
 			_F<node_t>(), f.P, f.c);
 		CHECK(tau::get(got).equals_T() == truth);
 		CHECK(tau::get(got).equals_F() == !truth);
+	}
+}
+
+TEST_CASE("C17: the pin arm passes the width guard over its T-arm") {
+	// `x ← y + a` widens `q = x + b + d` from 4 to 5: past a budget of 4
+	// the pin arm is withheld and `x` stays bound; a budget of 5 admits it.
+	// The F-arm is `F`, so the result is the T-arm alone.
+	const char* src = "ex x (x:bv[2] = y:bv[2] + a:bv[2] "
+		"&& q:bv[2] = x:bv[2] + b:bv[2] + d:bv[2]).";
+	for (const auto& [budget, admitted] : {
+		std::pair{ size_t(4), false }, std::pair{ size_t(5), true } })
+	{
+		CAPTURE(budget);
+		width_max_guard guard(budget);
+		fixture f = make(src);
+		tref a = nullptr, rest = nullptr;
+		for (tref m : ap::members<node_t>(f.clause))
+			(ap::cof_pin<node_t>(m, f.P[0]) ? a : rest) = m;
+		REQUIRE((a != nullptr && rest != nullptr));
+		const tref got = ap::decompose_arms<node_t>(a, rest,
+			_F<node_t>(), f.P, f.c);
+		check_against_source(got, f);
+		CHECK((binder_count(got) == 0) == admitted);
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV

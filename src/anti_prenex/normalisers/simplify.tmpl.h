@@ -23,7 +23,8 @@
  * `memoised` over `plain_cof_memo` (ctx.h) for the plain one's cofactor
  * records; `tree::substitute` with the argument hook
  * `resimplify_argument` (subst.h) for every rewrite;
- * `get_leaves` for the member view of an open conjunction, with its spine.
+ * `get_leaves` for the member view of an open conjunction, with its spine;
+ * `holds_anywhere` (terms.h) for the width guard's arithmetic test.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__SIMPLIFY_TMPL_H__
@@ -197,6 +198,107 @@ std::optional<pin<node>> find_pin_for(tref atom, tref x, regime rg) {
 	return detail::pin_of_var<node>(f, x, rg);
 }
 
+// --- the width guard -------------------------------------------------------------
+
+inline bool width_admitted(size_t a, size_t rewritten) {
+	return rewritten <= std::max(a, pin_width_max);
+}
+
+namespace detail {
+
+/// `|(FV(a) ∖ {x}) ∪ FV(t)|`, a merge count over the two cached sorted sets.
+template <NodeType node>
+size_t rewritten_width(tref a, tref x, tref t) {
+	using tau = tree<node>;
+	const trefs& fa = get_free_vars<node>(a);
+	const trefs& ft = get_free_vars<node>(t);
+	size_t n = 0, i = 0, j = 0;
+	while (i < fa.size() || j < ft.size()) {
+		if (i < fa.size() && tau::subtree_equals(fa[i], x)) {
+			++i;
+			continue;
+		}
+		++n;
+		if (j == ft.size()
+			|| (i < fa.size() && tau::subtree_less(fa[i], ft[j]))) ++i;
+		else if (i == fa.size() || tau::subtree_less(ft[j], fa[i])) ++j;
+		else ++i, ++j;
+	}
+	return n;
+}
+
+/// Does the term node @p m break the affine shape: a non-ground product, a
+/// division, remainder, shift, `min`, `max`, cast, reference or functional
+/// quantifier? The bitwise operators keep it, as do the `+`, `−` and `′` of
+/// the pins' own spelling.
+template <NodeType node>
+bool breaks_affine(tref m) {
+	using tau = tree<node>;
+	const tau& n = tau::get(m);
+	switch (n.get_type()) {
+	case tau::bf_mul:
+		return !get_free_vars<node>(n.first()).empty()
+			&& !get_free_vars<node>(n.second()).empty();
+	case tau::bf_div: case tau::bf_mod: case tau::bf_shl:
+	case tau::bf_shr: case tau::bf_min: case tau::bf_max:
+	case tau::bf_cast: case tau::bf_ref: case tau::bf_fall:
+	case tau::bf_fex:
+		return true;
+	default:
+		return false;
+	}
+}
+
+} // namespace detail
+
+template <NodeType node>
+width_guard<node>::width_guard(tref x, tref t) : x(x), t(t) {
+	bool broken = false;
+	// TODO (MEDIUM) nand, nor and xnor count as arithmetic here though they
+	// are Boolean; treating them as Boolean needs a review of every site.
+	// One walk for both flags, stopped once both hold.
+	holds_anywhere<node>(t, [this, &broken](tref m) {
+		arithmetic = arithmetic || is_non_boolean_term<node>(m);
+		broken = broken || detail::breaks_affine<node>(m);
+		return arithmetic && broken;
+	});
+	const trefs& ft = get_free_vars<node>(t);
+	affine = !broken || ft.empty();
+}
+
+template <NodeType node>
+bool width_guard<node>::admits(const trefs& atoms, tref own) const {
+	if (!arithmetic) return true;
+	for (tref a : atoms)
+		if (free_in<node>(a, x) && !tree<node>::subtree_equals(a, own)
+			&& (!affine || !width_admitted(
+				get_free_vars<node>(a).size(),
+				detail::rewritten_width<node>(a, x, t))))
+					return false;
+	return true;
+}
+
+template <NodeType node>
+trefs atoms_mentioning(tref phi, tref x) {
+	using tau = tree<node>;
+	trefs out;
+	// A reference is no atom of the width check: its arguments are rewritten
+	// unguarded.
+	// Decided at the wrappers: an operator node has no free-variable set of
+	// its own (dag.h).
+	auto visit = [&out, x](tref m) {
+		if (!tau::get(m).is(tau::wff)) return true;
+		if (!free_in<node>(m, x)) return false;
+		if (!is_atomic_fm<node>(m)) return true;
+		out.push_back(m);
+		return false;
+	};
+	auto up = [](tref) {};
+	pre_order<node>(tau::trim_right_sibling(phi)).visit_unique(visit,
+		while_is_formula<node>, up);
+	return out;
+}
+
 namespace detail {
 
 /**
@@ -251,6 +353,8 @@ private:
 		tref witness = nullptr;
 		bool active = true;
 		size_t size = 0;            ///< `‖witness‖`, for the cap
+		bool arithmetic = false;    ///< the width guard's, of the entry
+		bool affine = true;
 	};
 	/// Undoing one admission: either the pin added last (`added`) or the
 	/// previous range of the pin at `index`.
@@ -259,6 +363,8 @@ private:
 		bool added = false;
 		tref witness = nullptr;
 		size_t size = 0;
+		bool arithmetic = false;
+		bool affine = true;
 	};
 	enum kind_t : std::uint8_t { plain, spine, leaf_, binder_, frame_top };
 	struct marker {
@@ -322,6 +428,9 @@ private:
 	struct environment {
 		std::vector<pin_state> pins;
 		subtree_map<node, tref> changes;
+		/// The index of each ACTIVE pin by its variable, what the width
+		/// guard looks an atom's free variables up in.
+		subtree_unordered_map<node, size_t> entry;
 		size_t witness_sum = 0;   ///< `Σ‖witness‖` over `pins`
 		size_t atom_sum = 0;      ///< `Σ‖TERM_OF(pinning atom)‖`
 		/// A fresh number at every change, live or scratch, so one
@@ -361,9 +470,15 @@ private:
 	/// `ref_args` mode EVERY reference argument inside the atom's terms
 	/// goes through `SIMPLIFY_TERM` besides: a reference is a leaf to the
 	/// atom simplifier, so nothing else reaches them.
-	tref rewrite_under(const environment& e, tref a) {
+	tref rewrite_under(const environment& e, tref a,
+		bool* refused = nullptr)
+	{
 		const tref bare = tau::trim_right_sibling(a);
-		tref res = e.changes.empty() ? bare
+		// §3 the width guard: a refused atom keeps its spelling, sound
+		// since the pinning conjuncts stay and constrain their variables.
+		const bool admitted = e.changes.empty() || width_admits(e, bare);
+		if (refused) *refused = !admitted;
+		tref res = e.changes.empty() || !admitted ? bare
 			: tau::substitute(bare, prepared_for(e),
 				resimplify_argument<node>());
 		if (ref_args) res = simplify_reference_arguments(res);
@@ -375,6 +490,35 @@ private:
 	/// The same under the LIVE environment, which is what every caller
 	/// outside stage 2's exclusion wants.
 	tref rewrite_atom(tref a) { return rewrite_under(env, a); }
+
+	/// §3 the width guard on the rewrite of the atom `a` by `e`; no guard
+	/// unless an entry whose variable `a` mentions is arithmetic.
+	bool width_admits(const environment& e, tref a) const {
+		const trefs& fa = get_free_vars<node>(a);
+		bool arithmetic = false;
+		for (tref v : fa)
+			if (const auto it = e.entry.find(v); it != e.entry.end()) {
+				const pin_state& ps = e.pins[it->second];
+				if (ps.arithmetic && !ps.affine) return false;
+				arithmetic |= ps.arithmetic;
+			}
+		if (!arithmetic) return true;
+		trefs rewritten;
+		for (tref v : fa) {
+			const auto it = e.entry.find(v);
+			if (it == e.entry.end()) {
+				rewritten.push_back(v);
+				continue;
+			}
+			const trefs& ft = get_free_vars<node>(
+				e.pins[it->second].witness);
+			rewritten.insert(rewritten.end(), ft.begin(), ft.end());
+		}
+		std::ranges::sort(rewritten, tau::subtree_less);
+		const auto dup = std::ranges::unique(rewritten,
+			[](tref l, tref r) { return !tau::subtree_less(l, r); });
+		return width_admitted(fa.size(), rewritten.size() - dup.size());
+	}
 
 	/**
 	 * @brief §3: a PINNING conjunct rewritten by every pin but its OWN.
@@ -413,7 +557,9 @@ private:
 			// content-equal candidate at another position is still
 			// a conjunct of the frame.
 			if (c == leaf) continue;
-			admit_into(e, rewrite_under(e, c), nullptr, own_key);
+			bool refused = false;
+			const tref r = rewrite_under(e, c, &refused);
+			if (!refused) admit_into(e, r, nullptr, own_key);
 		}
 		const tref res = rewrite_under(e, leaf);
 		// The scratch versions are never met again.
@@ -499,6 +645,7 @@ private:
 		if (!e.changes.empty()) w = simplify_term<node>(
 			tau::substitute(w, prepared_for(e),
 				resimplify_argument<node>()), rg);
+		const width_guard<node> guard(p->var, w);
 		// and every range in force rewritten by the new pin, prepared
 		// once for all of them.
 		subtree_map<node, tref> one;
@@ -509,6 +656,17 @@ private:
 		for (size_t i = 0; i < e.pins.size(); ++i) {
 			tref r = e.pins[i].witness;
 			if (e.pins[i].active) {
+				// §3 the width guard, the entry `y ← r` read as an
+				// atom: a range it may not rewrite refuses the pin,
+				// so that the environment stays idempotent.
+				if (guard.arithmetic && free_in<node>(r, p->var)
+					&& (!guard.affine || !width_admitted(
+						get_free_vars<node>(r).size()
+							+ !free_in<node>(r, e.pins[i].var),
+						detail::rewritten_width<node>(r,
+							p->var, w)
+						+ !free_in<node>(w, e.pins[i].var))))
+					return {};
 				if (!by_new) by_new = tau::prepare(root, one);
 				r = tau::substitute(r, *by_new,
 					resimplify_argument<node>());
@@ -531,15 +689,20 @@ private:
 			+ mem_size<node>(term_of<node>(atom, rg));
 		if (new_witness_sum > propagate_growth * new_atom_sum) return {};
 		for (const auto& [i, r] : rewritten) {
-			if (rec) rec->push_back({ i, false, e.pins[i].witness,
-				e.pins[i].size });
-			e.pins[i].witness = r;
-			e.pins[i].size = mem_size<node>(r);
-			if (e.pins[i].active) e.changes[e.pins[i].key] = r;
+			pin_state& ps = e.pins[i];
+			if (rec) rec->push_back({ i, false, ps.witness, ps.size,
+				ps.arithmetic, ps.affine });
+			const width_guard<node> now(ps.var, r);
+			ps.witness = r;
+			ps.size = mem_size<node>(r);
+			ps.arithmetic = now.arithmetic;
+			ps.affine = now.affine;
+			if (ps.active) e.changes[ps.key] = r;
 		}
 		if (rec) rec->push_back({ e.pins.size(), true, nullptr, 0 });
+		e.entry[p->var] = e.pins.size();
 		e.pins.push_back(pin_state{ p->var, key, w, true,
-			mem_size<node>(w) });
+			mem_size<node>(w), guard.arithmetic, guard.affine });
 		e.changes[key] = w;
 		e.witness_sum = new_witness_sum;
 		e.atom_sum = new_atom_sum;
@@ -552,13 +715,17 @@ private:
 			const undo_record u = undo.back();
 			undo.pop_back();
 			if (u.added) {
-				if (env.pins.back().active)
+				if (env.pins.back().active) {
 					env.changes.erase(env.pins.back().key);
+					env.entry.erase(env.pins.back().var);
+				}
 				env.pins.pop_back();
 				continue;
 			}
 			env.pins[u.index].witness = u.witness;
 			env.pins[u.index].size = u.size;
+			env.pins[u.index].arithmetic = u.arithmetic;
+			env.pins[u.index].affine = u.affine;
 			if (env.pins[u.index].active)
 				env.changes[env.pins[u.index].key] = u.witness;
 		}
@@ -680,11 +847,13 @@ private:
 		// second time under the pin the first admitted.
 		std::unordered_map<tref, matched_leaf> stage1;
 		for (tref e : candidates) {
-			const tref first = rewrite_atom(e);
+			bool refused = false;
+			const tref first = rewrite_under(env, e, &refused);
 			// A leaf that only BECOMES a pin once rewritten joins
-			// the environment like any other (§3).
-			const std::optional<admission> own =
-				admit_into(env, first, &undo);
+			// the environment like any other (§3); one the width
+			// guard keeps as it stands is no candidate.
+			const std::optional<admission> own = refused
+				? std::nullopt : admit_into(env, first, &undo);
 			stage1.emplace(e, matched_leaf{ first, own,
 				env.pins.size() });
 		}
@@ -727,6 +896,7 @@ private:
 				&& !free_in<node>(env.pins[i].witness, v)) continue;
 			env.pins[i].active = false;
 			env.changes.erase(env.pins[i].key);
+			env.entry.erase(env.pins[i].var);
 			suspended.push_back(i);
 		}
 		if (!suspended.empty()) env.version = ++next_version;
@@ -744,6 +914,7 @@ private:
 			for (size_t i : suspensions.back()) {
 				env.pins[i].active = true;
 				env.changes[env.pins[i].key] = env.pins[i].witness;
+				env.entry[env.pins[i].var] = i;
 			}
 			suspensions.pop_back();
 			env.version = m.version;

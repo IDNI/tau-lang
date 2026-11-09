@@ -2,14 +2,15 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the eight knobs of the §1 ctx table as
+ * @brief Anti-prenexing foundations: the nine knobs of the §1 ctx table as
  * process-wide defaults, plain `inline` globals in a dependency-free header.
  *
  * `ctx::for_component` (ctx.h) copies the first five into a component's ctx
- * when the component is set up. The last three — `propagate_growth`, which
- * belongs to `SIMPLIFY`, and `absorb_occ_max` and `guard_size_max`, which
- * belong to the result joins — are read bare wherever they are used: they
- * run in every phase, with or without a ctx.
+ * when the component is set up. The last four — `propagate_growth`, which
+ * belongs to `SIMPLIFY`, `pin_width_max`, which belongs to the pin sites, and
+ * `absorb_occ_max` and `guard_size_max`, which belong to the result joins —
+ * are read bare wherever they are used: they run in every phase, with or
+ * without a ctx.
  *
  * Every knob is a size or count limit. Exhausting one costs precision, never
  * soundness: the algorithm can always exit gracefully by re-wrapping the
@@ -54,6 +55,11 @@ inline size_t accept_floor = size_t(1) << 20;
 /// conjunct)‖`, the pass admits no further pin. Not a component knob: read
 /// bare, here. Precision, never soundness.
 inline size_t propagate_growth = 4;
+
+/// §1 `pin_width_max`: budget `B` of the width guard on arithmetic pins (§3).
+/// An affine pin rewrites an atom `a` into one of width `≤ max(|a|, B)`. Not a
+/// component knob: read bare, here. Precision, never soundness.
+inline size_t pin_width_max = 10;
 
 /// §1 `absorb_occ_max`: occurrence limit of the result joins' absorption pass
 /// (§3). A part occurring in more members than this is no candidate key, and
