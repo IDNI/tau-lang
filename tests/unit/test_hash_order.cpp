@@ -60,7 +60,7 @@ TEST_SUITE("hash order") {
 #ifdef TAU_PACK_HAS_BA_SBF
 	TEST_CASE("sbf") {
 		check_hashes({
-			{ "x:sbf = {a | b}:sbf && y:sbf = {c & d}:sbf", 1749031699279516309ull },
+			{ "x:sbf = {a | b}:sbf && y:sbf = {c & d}:sbf", 6411380021454244512ull },
 		});
 		check_prints({
 			{ "x:sbf = 0 || y:sbf = 0 || z:sbf = 0 || w:sbf = 0",

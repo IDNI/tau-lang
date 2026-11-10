@@ -276,8 +276,8 @@ struct bdd_reference {
 	/// 64-bit hash of every field of @p x, identical on every platform.
 	static std::uint64_t hash(const bdd_reference x) {
 		std::uint64_t seed = 0;
-		hash_combine(seed, x.id + x.in);
-		hash_combine(seed, x.shift + x.out);
+		hash_combine(seed, std::uint64_t{x.id} ^ (x.in ? grcprime : 0));
+		hash_combine(seed, std::uint64_t{x.shift} ^ (x.out ? grcprime : 0));
 		return seed;
 	}
 };
@@ -335,7 +335,8 @@ struct bdd_reference<false, INV_ORDER, ID_WIDTH, SHIFT_WIDTH> {
 
 	/// 64-bit hash of every field of @p x, identical on every platform.
 	static std::uint64_t hash(const bdd_reference x) {
-		return (std::uint64_t{x.id} + x.in) ^ x.out;
+		return std::uint64_t{x.id} ^ (x.in ? grcprime : 0)
+			^ (x.out ? grcprime >> 1 : 0);
 	}
 };
 
