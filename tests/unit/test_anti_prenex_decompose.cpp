@@ -476,11 +476,11 @@ TEST_CASE("C16: a unit the pin arm closes is decided") {
 }
 
 TEST_CASE("C17: the pin arm passes the width guard over its T-arm") {
-	// `x ← y + a` widens `q = x + b + d` from 4 to 5: past a budget of 4
-	// the pin arm is withheld and `x` stays bound; a budget of 5 admits it.
-	// The F-arm is `F`, so the result is the T-arm alone.
+	// `x ← y + a` widens `q = x * b + d` from 4 to 5: past a budget of 4
+	// the pin arm is withheld, and the product leaves `x` unreadable to the
+	// isolation, so `x` stays bound; a budget of 5 admits it.
 	const char* src = "ex x (x:bv[2] = y:bv[2] + a:bv[2] "
-		"&& q:bv[2] = x:bv[2] + b:bv[2] + d:bv[2]).";
+		"&& q:bv[2] = x:bv[2] * b:bv[2] + d:bv[2]).";
 	for (const auto& [budget, admitted] : {
 		std::pair{ size_t(4), false }, std::pair{ size_t(5), true } })
 	{
