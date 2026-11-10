@@ -1,6 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Unit tests for src/anti_prenex/driver/: §5's one block — the atom
+// Unit tests for src/anti_prenex/driver/: §5's one block — the conjunct
 // connectivity that partitions a block, the ∃ push over the components it
 // gives, and the ∀ run's dualisation onto that push — and §4's pass over a
 // WHOLE FORMULA, which collects every run and eliminates it over a matrix the
@@ -266,8 +266,8 @@ TEST_CASE("C3: connectivity is transitive") {
 }
 
 TEST_CASE("C4: an atom inside a nested binder connects") {
-	// The walk descends through every formula node, units and all, so the
-	// partition is the atom connectivity of the WHOLE body.
+	// The walk descends through every formula node, units and all, so an
+	// atom anywhere inside a conjunct connects.
 	fixture f = split("ex x ex y (all w (x y w = 0)).");
 	REQUIRE(f.blk.vars.size() == 2);
 	REQUIRE(is_child_quantifier<node_t>(f.blk.matrix));
@@ -321,6 +321,80 @@ TEST_CASE("C8: components and members come in X's order") {
 	CHECK(same_block(ps[0], { f.blk.vars[0] }));
 	CHECK(same_block(ps[1], { f.blk.vars[1], f.blk.vars[2] }));
 }
+
+TEST_CASE("C9: a guard sharing a clause but no atom joins the component") {
+	// `x` sits alone in its atom, but the clause `x = 0 || y a = 0` holds
+	// both, so `x` is pushed as a block variable, not split on.
+	fixture f = split("ex x ex y ((x = 0 || y a = 0) && y b = 0).");
+	const std::vector<ap::block> ps =
+		ap::connected_components<node_t>(f.blk.vars, f.blk.matrix);
+	REQUIRE(ps.size() == 1);
+	CHECK(same_block(ps[0], f.blk.vars));
+}
+
+TEST_CASE("C10: two types in one clause without a shared atom stay apart") {
+	fixture f = split("ex x ex y (x:sbf = 0 || y:tau = 0).");
+	const std::vector<ap::block> ps =
+		ap::connected_components<node_t>(f.blk.vars, f.blk.matrix);
+	REQUIRE(ps.size() == 2);
+	CHECK(same_block(ps[0], { f.blk.vars[0] }));
+	CHECK(same_block(ps[1], { f.blk.vars[1] }));
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("C10b: a cast atom joins variables of two types") {
+	fixture f = split("ex x ex y ((bv[16]) x:bv[8] = y:bv[16]).");
+	REQUIRE(f.blk.vars.size() == 2);
+	const std::vector<ap::block> ps =
+		ap::connected_components<node_t>(f.blk.vars, f.blk.matrix);
+	REQUIRE(ps.size() == 1);
+	CHECK(same_block(ps[0], f.blk.vars));
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+TEST_CASE("C11: variables sharing no conjunct stay apart") {
+	fixture f = split("ex x ex y ((x = 0 || a = 0) && (y = 0 || b = 0)).");
+	const std::vector<ap::block> ps =
+		ap::connected_components<node_t>(f.blk.vars, f.blk.matrix);
+	REQUIRE(ps.size() == 2);
+	CHECK(same_block(ps[0], { f.blk.vars[0] }));
+	CHECK(same_block(ps[1], { f.blk.vars[1] }));
+}
+
+TEST_CASE("C12: a reference inside a clause connects nothing") {
+	// The clause mentions `y` only through the reference, so `y` does not
+	// join `x` there.
+	fixture f = split("ex x ex y ((q(x, y) || x = 0) && y = 0).");
+	const std::vector<ap::block> ps =
+		ap::connected_components<node_t>(f.blk.vars, f.blk.matrix);
+	REQUIRE(ps.size() == 2);
+	CHECK(same_block(ps[0], { f.blk.vars[0] }));
+	CHECK(same_block(ps[1], { f.blk.vars[1] }));
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("C13: the variables no arithmetic atom mentions rank outermost") {
+	// `g` occurs in a guard alone; `x` and `y` meet in the sum, so the walk
+	// records both and `prio` puts `g` first, then `x` and `y` in `X`'s
+	// order.
+	fixture f = split("ex x ex y ex g ((g:bv[4] = { 0 }:bv[4] "
+		"|| x:bv[4] + y:bv[4] = { 1 }:bv[4]) "
+		"&& x:bv[4] & y:bv[4] = { 0 }:bv[4]).");
+	REQUIRE(f.blk.vars.size() == 3);
+	subtree_unordered_set<node_t> arithmetic;
+	const std::vector<ap::block> ps = ap::connected_components<node_t>(
+		f.blk.vars, f.blk.matrix, &arithmetic);
+	REQUIRE(ps.size() == 1);
+	CHECK(same_block(ps[0], f.blk.vars));
+	CHECK(arithmetic.size() == 2);
+	CHECK(arithmetic.contains(f.blk.vars[0]));
+	CHECK(arithmetic.contains(f.blk.vars[1]));
+	const auto c = ap::ctx<node_t>::for_component(ps[0], false, arithmetic);
+	CHECK(ap::prio_of<node_t>(f.blk.vars[2], c) == 1);
+	CHECK(ap::prio_of<node_t>(f.blk.vars[0], c) == 2);
+	CHECK(ap::prio_of<node_t>(f.blk.vars[1], c) == 3);
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- §5 PUSH_EX_BLOCK -----------------------------------------------------------------
 

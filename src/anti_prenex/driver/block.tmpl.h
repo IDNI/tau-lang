@@ -6,8 +6,11 @@
  * procedure means; the comments here say how it is built.
  *
  * The pieces come from the files below: `union_find_with_sets`
- * (src/union_find_with_sets.h) for the partition, `is_atomic_fm` and
- * `while_is_formula` (src/tau_tree.h) for the one walk that feeds it,
+ * (src/union_find_with_sets.h) for the partition, `members`
+ * (foundations/dag.h) with `is_atomic_fm` and `while_is_formula`
+ * (src/tau_tree.h) for the per-conjunct walks that feed it, and
+ * `holds_anywhere` (foundations/terms.h) with `is_non_boolean_term`
+ * (src/tau_tree.h) for the arithmetic atoms the same walks record,
  * `ctx::for_component` (ctx.h) for a component's setup, `push_block`
  * (push/push_block.h) for the push itself, `formula_size`, `fv_meets`,
  * `fv_intersect` and `members` (foundations/dag.h) with
@@ -25,6 +28,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <utility>
 
 #include "../../union_find_with_sets.h"
 
@@ -33,7 +37,9 @@ namespace idni::tau_lang::anti_prenexing {
 // --- the partition ----------------------------------------------------------------
 
 template <NodeType node>
-std::vector<block> connected_components(const block& X, tref body) {
+std::vector<block> connected_components(const block& X, tref body,
+	subtree_unordered_set<node>* arithmetic)
+{
 	using tau = tree<node>;
 	// The comparator picks the root of a merged class and is the content
 	// order (§1), so the roots are content-derived; it is held BY
@@ -43,23 +49,55 @@ std::vector<block> connected_components(const block& X, tref body) {
 	// Every block variable is a class from the start, so one that no atom
 	// mentions comes back below as a singleton.
 	for (tref x : X) uf.insert(x);
-	// ONE walk: `while_is_formula` enters ∧, ∨, ¬, binder units and
-	// temporal operators and stops at terms, so an atom under a nested
-	// binder connects like any other. A reference is entered and holds no
-	// atom — `is_atomic_fm` rejects it and its arguments are terms — so it
-	// merges nothing without a special case. An atom has nothing below it
-	// to find, hence the `false`.
-	auto merge_atom = [&uf, &X](tref n) {
+	auto unclassified = [arithmetic](const block& vs) {
+		return arithmetic && std::ranges::any_of(vs,
+			[arithmetic](tref v) { return !arithmetic->contains(v); });
+	};
+	// Per conjunct, the first variable of each type its atoms mention;
+	// every later one of that type merges into it. The variables of one
+	// atom merge whatever their types: a cast is the one way two types
+	// meet in an atom.
+	std::vector<std::pair<ba_type_id, tref>> first_of_type;
+	// `while_is_formula` enters ∧, ∨, ¬, binder units and temporal
+	// operators and stops at terms, so an atom under a nested binder
+	// connects like any other. A reference is entered and holds no atom —
+	// `is_atomic_fm` rejects it and its arguments are terms — so it merges
+	// nothing without a special case. An atom has nothing below it to
+	// find, hence the `false`.
+	auto merge_atom = [&](tref n) {
 		if (!is_atomic_fm<node>(n)) return true;
 		// One intersection of cached sets per atom (§1), never a
 		// descent.
 		const block vs = fv_intersect<node>(n, X);
-		for (size_t i = 1; i < vs.size(); ++i) uf.merge(vs[0], vs[i]);
+		for (tref v : vs) {
+			uf.merge(vs.front(), v);
+			const ba_type_id t = tau::get(v).get_ba_type();
+			auto it = std::ranges::find(first_of_type, t,
+				&std::pair<ba_type_id, tref>::first);
+			if (it == first_of_type.end())
+				first_of_type.emplace_back(t, v);
+			else uf.merge(it->second, v);
+		}
+		if (unclassified(vs) && holds_anywhere<node>(n, [](tref m) {
+			return is_non_boolean_term<node>(m); }))
+				arithmetic->insert(vs.begin(), vs.end());
 		return false;
 	};
 	auto up = [](tref) {};
-	pre_order<node>(body).visit_unique(merge_atom, while_is_formula<node>,
-		up);
+	// One walk per conjunct, each with its own dedup, so a subtree two
+	// conjuncts share connects inside both.
+	const trefs cs = is_child<node>(body, tau::wff_and)
+		? members<node>(body) : trefs{ body };
+	for (tref c : cs) {
+		// At most one variable and none left to classify: nothing to
+		// merge or record, no walk. With two or more, a cast atom may
+		// join them whatever their types, so only the walk tells.
+		const block vs = fv_intersect<node>(c, X);
+		if (vs.size() <= 1 && !unclassified(vs)) continue;
+		first_of_type.clear();
+		pre_order<node>(c).visit_unique(merge_atom,
+			while_is_formula<node>, up);
+	}
 	// `X` in ITS OWN order, one `find` per variable: each variable is
 	// appended to the component of its class, and a component opens on a
 	// root seen first — so members and components both come out in `X`'s
@@ -165,7 +203,10 @@ tref push_ex_block(tref body, const block& X,
 	// set up for it, and the callback's node carries the narrowed block.
 	const block Xc = fv_intersect<node>(body, X);
 	if (Xc.empty()) return body;
-	for (const block& P : connected_components<node>(Xc, body)) {
+	subtree_unordered_set<node> arithmetic;
+	for (const block& P :
+		connected_components<node>(Xc, body, &arithmetic))
+	{
 		// The callback, per component, on the ∃ wrap of the whole
 		// narrowed block over the body AS IT STANDS — a scratch
 		// node, never a memo key.
@@ -173,7 +214,7 @@ tref push_ex_block(tref body, const block& X,
 		// `for_component` is §5's whole ctx setup: `prio` over `P` and
 		// the knobs. The callback rides along for the chains
 		// `DISCHARGE` emits.
-		ctx<node> c = ctx<node>::for_component(P, keep);
+		ctx<node> c = ctx<node>::for_component(P, keep, arithmetic);
 		c.kf = kf;
 		const tref prev = body;
 		body = push_block<node>(body, P, c);

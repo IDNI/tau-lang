@@ -15,8 +15,10 @@
  * (normalisers/simplify.h) at the case edge, `method` over `types_of`
  * (eliminate/eliminate_block.h, foundations/dag.h) for the finite gate and
  * the binder accessors (foundations/dag.h) for the surviving-binder test,
- * `call_should_stop` (foundations/ctx.h) per case with `rewrap`
- * (foundations/prims.h) for both exits, and `push_block` — the hub,
+ * `call_should_stop` per case and `case_budget_scope` per live finite case
+ * (foundations/ctx.h) with `rewrap` (foundations/prims.h) for the three
+ * exits, `decide_closed_finite_unit` (eliminate/finite.h) for a closed
+ * re-wrap at the two finite ones, and `push_block` — the hub,
  * `push/push_block.h` — for every case.
  */
 
@@ -25,6 +27,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <optional>
 #include <utility>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -131,6 +134,21 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 	DBG(assert(!S.empty());)
 	const bool finite =
 		method<node>(types_of<node>(X)) == method_kind::finite;
+	std::optional<case_budget_scope> budget;
+	if (finite) budget.emplace();
+	// A closed re-wrap is decided here, so a stop leaves no closed unit
+	// behind; a decided one is the same under any budget and does not
+	// taint.
+	auto rewrapped = [&](bool past_budget) {
+		const tref u = rewrap<node>(psi, X);
+		const size_t bound = fv_intersect<node>(psi, X).size();
+		if (bound == get_free_vars<node>(psi).size())
+			if (const tref d = decide_closed_finite_unit<node>(u, c);
+				tau::get(d).equals_T() || tau::get(d).equals_F())
+					return d;
+		if (past_budget) taint<node>();
+		return u;
+	};
 
 	// THE DISJUNCT whose innermost variable is outermost, then the fewest
 	// members, then content order.
@@ -173,6 +191,8 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 			simplified_and_join<node>(concat(*E, *dc)),
 			regime::backed, c.P);
 		if (tau::get(cc).equals_F()) continue;
+		// Only a live case spends: the dead ones above push nothing.
+		if (budget && !budget->spend()) return rewrapped(true);
 		// The wrapper narrows `X` and strips what the case decided about
 		// free variables.
 		const tref r = push_block<node>(
@@ -180,7 +200,7 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 		// A case that left a block variable bound has stopped eliminating:
 		// the compact input waits whole for the closed query of §7.
 		if (finite && holds_surviving_binder<node>(r, X))
-			return rewrap<node>(psi, X);
+			return rewrapped(false);
 		// `T` decides the ∨-join (∃'s short-circuit).
 		if (acc.insert(r)) break;
 	}

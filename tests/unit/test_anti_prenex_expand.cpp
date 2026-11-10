@@ -190,6 +190,16 @@ bool bv_equivalent(tref a, tref b) {
 }
 #endif // TAU_PACK_HAS_BA_BV
 
+/// A knob of options.h for the scope of one case, restored on the way out.
+struct knob_guard {
+	size_t& knob;
+	const size_t saved;
+	knob_guard(size_t& knob, size_t v) : knob(knob), saved(knob) {
+		knob = v;
+	}
+	~knob_guard() { knob = saved; }
+};
+
 } // namespace
 
 
@@ -519,6 +529,29 @@ TEST_CASE("X11: a finite expansion whose cases all eliminate is unchanged") {
 	REQUIRE(is_child<node_t>(got, tau::wff_or));
 	CHECK(ap::members<node_t>(got).size() == 2);
 }
+
+TEST_CASE("X13: a surviving-binder exit with a closed re-wrap is decided") {
+	// Each case splits into `x + x = c` and `z·z = 1`. Under a node budget
+	// of zero the LINEAR side's sweep is unknown, so `x` stays bound and the
+	// first case stops the expansion. The closed re-wrap holds a product,
+	// so the solver decides it: `T` at `x = z = 1`.
+	fixture f = make("ex x ex z ((x:bv[3] + x:bv[3] = { 2 }:bv[3] "
+		"|| x:bv[3] + x:bv[3] = { 6 }:bv[3]) "
+		"&& z:bv[3] * z:bv[3] = { 1 }:bv[3]).");
+	REQUIRE(get_free_vars<node_t>(ap::rewrap<node_t>(f.clause, f.P))
+		.empty());
+	// The first case as the floor builds it: its push keeps `x` bound.
+	fixture g = make("ex x ex z (x:bv[3] + x:bv[3] = { 2 }:bv[3] "
+		"&& z:bv[3] * z:bv[3] = { 1 }:bv[3]).");
+	f.c.qbf_node_max = g.c.qbf_node_max = 0;
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	CHECK(binder_count(ap::push_block<node_t>(g.clause, g.P, g.c)) > 0);
+	ap::flush_solver_dependent<node_t>();
+	const tref got = expanded(f);
+	CHECK(tau::get(got).equals_T());
+	CHECK(bv_equivalent(got, f.quantified));
+}
 #endif // TAU_PACK_HAS_BA_BV
 
 TEST_CASE("X12: an atomless case that keeps a binder does not stop the "
@@ -545,6 +578,147 @@ TEST_CASE("X12: an atomless case that keeps a binder does not stop the "
 	CHECK(std::ranges::count_if(ms, [&f](tref m) {
 		return binder_count(m) == 0 && !ap::fv_meets<node_t>(m, f.P);
 	}) == 1);
+}
+
+// --- the case budget ------------------------------------------------------------------
+// Every case starts cold: a push_memo hit spends no case, so a warm table
+// would hide cases from the count.
+
+#ifdef TAU_PACK_HAS_BA_BV
+/// X11's clause: two live cases, each a conjunction of literals that tier 1
+/// eliminates without a nested expansion.
+const char* const two_cases = "ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+	"|| (x:bv[2] & w:bv[2] = { 0 }:bv[2] "
+	"&& x:bv[2] & v:bv[2] = { 0 }:bv[2])) "
+	"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2])).";
+
+/// Two disjunctive conjuncts: each outer case keeps the other one, so its
+/// push reaches the floor again, and the nested expansions add their cases.
+const char* const nested_cases = "ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+	"|| x:bv[2] & w:bv[2] = { 0 }:bv[2]) "
+	"&& (x:bv[2] & z:bv[2] = { 0 }:bv[2] "
+	"|| x:bv[2] & m:bv[2] = { 0 }:bv[2]) "
+	"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2])).";
+
+TEST_CASE("B1: a finite expansion past the case budget re-wraps its input, "
+	"tainted") {
+	// The re-wrap is open in `y`, `w`, `v` and `a`, so nothing decides it.
+	fixture f = make(two_cases);
+	REQUIRE(!get_free_vars<node_t>(ap::rewrap<node_t>(f.clause, f.P))
+		.empty());
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	knob_guard g(ap::expand_case_max, 1);
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	CHECK(same(got, ap::rewrap<node_t>(f.clause, f.P)));
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(ap::taint_count<node_t>() > before);
+	CHECK(!ap::time_limit_expired());
+}
+
+TEST_CASE("B2: a dead case spends no budget") {
+	// X3's clause over `bv[2]`: the case `x·z = 0` meets its complement and
+	// dies, so the one live case fits a budget of one.
+	fixture f = make("ex x ((x:bv[2] & z:bv[2] = { 0 }:bv[2] "
+		"|| x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2] & z:bv[2] = { 0 }:bv[2])).");
+	REQUIRE(disjunctive(f).size() == 1);
+	REQUIRE(ap::members<node_t>(disjunctive(f)[0]).size() == 2);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	knob_guard g(ap::expand_case_max, 1);
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	check_resolved(got, f);
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(ap::taint_count<node_t>() == before);
+}
+
+TEST_CASE("B3: nested finite expansions share one budget, and the outermost "
+	"one opens it afresh") {
+	fixture f = make(nested_cases);
+	REQUIRE(disjunctive(f).size() == 2);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	SUBCASE("each expansion alone fits two cases, all of them together not") {
+		ap::flush_solver_dependent<node_t>();
+		knob_guard g(ap::expand_case_max, 2);
+		const size_t before = ap::taint_count<node_t>();
+		const tref got = expanded(f);
+		CHECK(same(got, ap::rewrap<node_t>(f.clause, f.P)));
+		CHECK(bv_equivalent(got, f.quantified));
+		CHECK(ap::taint_count<node_t>() > before);
+	}
+	SUBCASE("the whole expansion spends six cases") {
+		// Two outer cases and two inner ones under each.
+		ap::flush_solver_dependent<node_t>();
+		knob_guard g(ap::expand_case_max, 5);
+		CHECK(same(expanded(f), ap::rewrap<node_t>(f.clause, f.P)));
+	}
+	SUBCASE("two outermost expansions of one call each spend the whole "
+		"budget") {
+		knob_guard g(ap::expand_case_max, 6);
+		const size_t before = ap::taint_count<node_t>();
+		for (int run = 0; run < 2; ++run) {
+			ap::flush_solver_dependent<node_t>();
+			const tref got = expanded(f);
+			check_resolved(got, f);
+			CHECK(bv_equivalent(got, f.quantified));
+		}
+		CHECK(ap::taint_count<node_t>() == before);
+	}
+}
+
+TEST_CASE("B6: a closed re-wrap past the case budget is decided, untainted") {
+	// B1's clause with every variable bound: the first live case is past a
+	// budget of zero, and the closed re-wrap is decided, `T` at `x = a = 1`,
+	// `y = 0`.
+	fixture f = make("ex x ex y ex w ex v ex a ((x:bv[2] & y:bv[2] = "
+		"{ 0 }:bv[2] || (x:bv[2] & w:bv[2] = { 0 }:bv[2] "
+		"&& x:bv[2] & v:bv[2] = { 0 }:bv[2])) "
+		"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2])).");
+	REQUIRE(get_free_vars<node_t>(ap::rewrap<node_t>(f.clause, f.P))
+		.empty());
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	knob_guard g(ap::expand_case_max, 0);
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	CHECK(tau::get(got).equals_T());
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(ap::taint_count<node_t>() == before);
+}
+
+TEST_CASE("B4: a finite expansion within the budget is unchanged") {
+	fixture f = make(two_cases);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	const size_t before = ap::taint_count<node_t>();
+	const tref unbudgeted = expanded(f);
+	ap::flush_solver_dependent<node_t>();
+	knob_guard g(ap::expand_case_max, 2);
+	const tref got = expanded(f);
+	CHECK(same(got, unbudgeted));
+	check_resolved(got, f);
+	CHECK(ap::taint_count<node_t>() == before);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+TEST_CASE("B5: a non-finite expansion neither spends nor stops on the case "
+	"budget") {
+	// X5b's clause, whose type takes no finite method: its nested expansion
+	// runs under a budget of zero.
+	fixture f = make("ex x ((xy = 0 || xw = 0) "
+		"&& (xz = 0 || xm != 0)).");
+	REQUIRE(disjunctive(f).size() == 2);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	knob_guard g(ap::expand_case_max, 0);
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	check_against_source(got, f);
+	CHECK(tau::get(got).equals_T());
+	CHECK(ap::taint_count<node_t>() == before);
 }
 
 } // TEST_SUITE

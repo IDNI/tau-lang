@@ -2,8 +2,9 @@
 
 /**
  * @file block.h
- * @brief §5 ONE BLOCK: the atom-connectivity partition of a block, the ∃ push
- * over the components it gives, and the ∀ run's dualisation onto that push.
+ * @brief §5 ONE BLOCK: the conjunct-connectivity partition of a block, the ∃
+ * push over the components it gives, and the ∀ run's dualisation onto that
+ * push.
  *
  * WHAT ARRIVES: one quantifier run — a kind, its variables outermost first,
  * and the matrix below them, which is already final (§4).
@@ -33,10 +34,19 @@
 namespace idni::tau_lang::anti_prenexing {
 
 /**
- * @brief §5 `CONNECTED_COMPONENTS(X, body)`: `X` partitioned by ATOM
- * CONNECTIVITY — two block variables land in one component when some ATOM of
- * @p body mentions both, an atom inside a nested binder or under a temporal
- * operator included.
+ * @brief §5 `CONNECTED_COMPONENTS(X, body)`: `X` partitioned by CONJUNCT
+ * CONNECTIVITY — two block variables of ONE TYPE land in one component when
+ * the atoms of some top-level conjunct of @p body mention both, and two block
+ * variables of ANY types when one atom mentions both (through a cast), an
+ * atom inside a nested binder or under a temporal operator included. The
+ * conjuncts are the member view of an ∧-node; any other body is one
+ * conjunct.
+ *
+ * A guard variable that shares a clause but no atom with another variable
+ * joins its component, so the push meets the guard as a block variable rather
+ * than as a free atom to split on. Variables of two types merge only through
+ * an atom that mentions both, so a component of several types is joined by a
+ * cast (invariant 2).
  *
  * A REFERENCE merges nothing: it is no atom and its arguments are terms, so
  * one mentioning two components straddles them harmlessly — a block variable
@@ -47,13 +57,16 @@ namespace idni::tau_lang::anti_prenexing {
  * business (§5). Each component keeps `X`'s order, and the components come in
  * the order of their first variable.
  *
- * Components share no atom, so they push one after the other without
- * interference and may reuse the ranks `1..|P|`. An atom mentions variables of
- * two BA types only through a cast, so a component is type-homogeneous unless
- * casts join it (invariant 2).
+ * Components share no top-level conjunct, so they push one after the other
+ * without interference and may reuse the ranks `1..|P|`.
+ *
+ * @param arithmetic when given, receives on the same walk every variable of
+ *        `X` that an atom holding an arithmetic operator or a cast
+ *        (`is_non_boolean_term`) on either side mentions, a leaf included
  */
 template <NodeType node>
-std::vector<block> connected_components(const block& X, tref body);
+std::vector<block> connected_components(const block& X, tref body,
+	subtree_unordered_set<node>* arithmetic = nullptr);
 
 /**
  * @brief §5 `DELETE_UNATE_BINDERS(body, X)`: every variable of `X` that moves
@@ -83,8 +96,9 @@ tref delete_unate_binders(tref body, const block& X);
  * before the partition and the callback. `X` is then narrowed to
  * `X ∩ FV(body)` — a variable the body does not mention binds nothing and
  * gets no component. Every component of what is left is then set up (ctx.h
- * `for_component`), pushed (§6) and size-checked, and the next component
- * starts from what the previous one left.
+ * `for_component`, its `prio` ranking the variables no arithmetic atom of
+ * the partitioned body mentions outermost), pushed (§6) and size-checked,
+ * and the next component starts from what the previous one left.
  *
  * THE CALLBACK is asked PER COMPONENT, on `REWRAP(body, X)`: the ∃ wrap of
  * the whole narrowed block over the body as that component's setup finds it —

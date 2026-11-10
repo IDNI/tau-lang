@@ -69,6 +69,16 @@ std::optional<trefs> fold_decided(const trefs& C, const block& X,
  * expansion untainted, and the input comes back re-wrapped as one compact
  * unit for §7's closed query. Such a re-wrap stops the enclosing `EXPAND`'s
  * case alike, so the exit climbs to the outermost `EXPAND` of the path.
+ *
+ * THE CASE BUDGET, finite types only: the outermost finite `EXPAND` of a path
+ * opens a budget of `expand_case_max` live cases, shared by every finite
+ * `EXPAND` nested in its cases; a dead case spends none. Past it the input
+ * comes back re-wrapped, tainted. A non-finite `EXPAND` neither spends nor
+ * stops on it.
+ *
+ * THE CLOSED RE-WRAP: at both finite exits, a re-wrap with no free variable
+ * (`FV(ψ) ⊆ X`) is decided by `decide_closed_finite_unit`, and its `T` or
+ * `F` is the result, untainted. An undecided one comes back as above.
  */
 template <NodeType node>
 tref expand(tref psi, const block& X, ctx<node>& c);

@@ -3,10 +3,10 @@
 /**
  * @file ctx.h
  * @brief Anti-prenexing foundations: `ctx` (the §1 ctx table), the call's
- * time limit (§3) and FAIL (§7), the memo tables — the six §1 result tables,
- * the caches of four pure term functions, and the structural per-node facet
- * tables — the memo wrapper with its taint rule (§1 cache scope), and the
- * flush.
+ * time limit (§3), FAIL (§7) and `EXPAND`'s case budget (§6), the memo
+ * tables — the six §1 result tables, the caches of four pure term functions,
+ * and the structural per-node facet tables — the memo wrapper with its taint
+ * rule (§1 cache scope), and the flush.
  *
  * Every table is an entry of `enum class table` with a `table_traits`
  * specialisation and a static GC-registered `create_cache` instance. A
@@ -71,15 +71,16 @@ namespace idni::tau_lang::anti_prenexing {
  * The GLOBAL members of the spec's table — `taint_count` and the memo tables
  * — are not stored here. They are reached through `taint_count<node>()` and
  * the table functions below (§1: "the global tables, cross-run, never
- * reset"). Everything stored here is component-scoped, but for `kf`, the
- * phase's callback.
+ * reset"). The CALL STATE — `expand_depth` and `expand_cases` — is the
+ * call's, shared by its components (`case_budget_scope`). Everything stored
+ * here is component-scoped, but for `kf`, the phase's callback.
  */
 template <NodeType node>
 struct ctx {
 	/// The component's block `P`, outermost first: the block in scope that the
 	/// phase 4 `SIMPLIFY` calls bind (§3 orientation).
 	block P;
-	/// §1 `prio`: variable priority, inner → HIGHER rank; §5 `P[i] ↦ i + 1`.
+	/// §1 `prio`: variable priority, inner → HIGHER rank, over `1..|P|`.
 	/// §1 `order` is the BDD library's own, the same for every component.
 	prio_map<node> prio;
 	/// The five knobs (§1 ctx table), copied from options.h at setup.
@@ -98,11 +99,19 @@ struct ctx {
 		keep_no_functional<node>;
 
 	/**
-	 * @brief §5 setup for one component: `P` itself, `prio` over `P`
-	 * (`P[0]` outermost), the knobs read from options.h AT THIS CALL, and
-	 * `keep_functional`.
+	 * @brief §5 setup for one component: `P` itself, `prio` over `P`, the
+	 * knobs read from options.h AT THIS CALL, and `keep_functional`.
+	 *
+	 * `prio` ranks the variables outside @p arithmetic outermost, then
+	 * those in it, each group in `P`'s order. `EXPAND` expands first the
+	 * disjunct whose innermost variable ranks lowest, so the variables no
+	 * arithmetic atom reads are expanded away before the others.
+	 *
+	 * @param arithmetic the block variables some atom reads together with
+	 *        an arithmetic operator or a cast (`connected_components`)
 	 */
-	static ctx for_component(const block& P, bool keep_functional);
+	static ctx for_component(const block& P, bool keep_functional,
+		const subtree_unordered_set<node>& arithmetic = {});
 };
 
 /// `ctx.prio[x]`, inner → HIGHER (§1). Every block variable is ranked.
@@ -127,7 +136,7 @@ size_t taint_count();
 template <NodeType node>
 void taint();
 
-// --- the call: its time limit and FAIL --------------------------------------------
+// --- the call: its time limit, FAIL and the case budget --------------------------
 
 namespace detail {
 
@@ -138,14 +147,19 @@ struct call_state {
 		std::chrono::steady_clock::time_point::max();
 	bool expired = false;
 	bool failed = false;
+	/// §1 `expand_depth`: the finite `EXPAND`s open on the current path.
+	size_t expand_depth = 0;
+	/// §1 `expand_cases`: the cases spent under the outermost one of them.
+	size_t expand_cases = 0;
 };
 
 } // namespace detail
 
 /**
  * @brief The state of one `anti_prenex` call: §3 `time_limit`, whose
- * deadline is `limit` from construction, and the expired and failed flags,
- * which start lowered; the enclosing call's state comes back at
+ * deadline is `limit` from construction, the expired and failed flags,
+ * which start lowered, and the case budget's state (§6), which starts at
+ * zero; the enclosing call's state comes back at
  * destruction. A limit past the clock's range, such as `anti_prenex`'s
  * default `duration::max()`, is no limit.
  */
@@ -183,6 +197,22 @@ void fail();
 
 /// Has the running call met a FAIL?
 inline bool call_failed();
+
+/**
+ * @brief §6 THE CASE BUDGET: the scope of one finite `EXPAND`, open for all
+ * of it. The outermost one of a path opens a fresh budget of
+ * `expand_case_max` cases, which every finite `EXPAND` nested in its cases
+ * shares; the depth comes back at destruction, on every return.
+ */
+class case_budget_scope {
+public:
+	case_budget_scope();
+	~case_budget_scope();
+	case_budget_scope(const case_budget_scope&) = delete;
+	case_budget_scope& operator=(const case_budget_scope&) = delete;
+	/// Spend one live case: false once the budget is past.
+	bool spend();
+};
 
 // --- the tables -------------------------------------------------------------------
 

@@ -293,7 +293,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | field | meaning |
 |---|---|
 | `order` | the global order (§1), the same for every component and every call — free variables on top, the innermost block at the **bottom** |
-| `prio` | variable priority. inner → **higher** rank — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
+| `prio` | variable priority. inner → **higher** rank; within a component the non-arithmetic variables rank outermost (§5) — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
 | `subsume_max` | threshold on a clause's negative count, above which `SUBSUME_NEGATIVES` (finite method only) skips its O3 scan. `K = 32`. Free to tune: subsumption costs no precision, so neither taint nor flush attaches (cache scope, below) |
 | `qbf_node_max` | node budget for `DECIDE_FINITE`'s BDD sweep — peak live nodes of ONE sweep, checked by allocation high-water mark — past which it falls back to `ASK`. `K′ = 2²⁵` |
 | `case_max` | threshold on a case pin's branch count, above which the case witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines — each branch copies the surrounding spine, repaid only by the deleted binder; past it the conjunct is left to the decomposition and `EXPAND` (§6). `K″ = 16`. Phase 2's `TRY_WITNESS_DEEP` predates any ctx and reads the constant `K″` bare |
@@ -304,6 +304,9 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
+| `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
+| `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
+| `expand_cases` | CALL STATE: the cases pushed under the current outermost finite `EXPAND`, reset to `0` at its entry and counted at each live case over a finite block, before its push (§6) |
 | `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns `⊥` (§3). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
 | `keep_functional` | decided PER COMPONENT by the caller's callback (`ANTI_PRENEX`'s parameter): emit `∀_X`/`∃_X` symbolically instead of discharging them; in the `push_memo`/`elim_memo` keys (cache scope, below). ONE callback on a NODE, a pure function of it, held as `ctx.kf`: per component it is handed `REWRAP(body, X)` — the `∃` wrap of the whole block, its variables outermost first, over the body as that component's setup finds it: the dualised matrix for a `∀` run, the earlier components' results already in place (§5) — and per chain the canonical chain's term node, prefix and body: every chain present at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and ONCE per chain `DISCHARGE` emits in keep mode (§7), a chain not kept quantified at once. A yes ALLOWS keeping, never forces it: a closed piece of the slid chain folds (§1 transparency), and a settled sub-block with block variables still pending below its levels is quantified at once (§7). It sees each emission as built, never a later merged or rewritten chain. It reads what it needs off the node: a prefix or a variable list alone would not let a policy look at what is quantified. CONTRACT: the callback never changes once set — every call passes the same one. Two components of one block may be answered differently; every key carries its component's flag, and by the contract the flag alone, so the tables stay exact (cache scope, below) |
 | `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) |
@@ -319,7 +322,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by `DECIDE_FINITE`'s own sweep. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
 
 Every constant above (`K`, `K′`, `K″`, `γ`, the floor, the propagation
-factor, the width budget and the occurrence limit) is provisional pending
+factor, the width budget, the occurrence limit and the case budget) is provisional pending
 benchmarks.
 
 COMPONENT STATE — `type`, `prio`, the five component knobs and
@@ -328,15 +331,21 @@ lives for that component alone. PHASE STATE — `order` and the callback `kf` �
 is the same for every component of phase 4: the global order (§1), read
 again by phase 5's two `SIMPLIFY`s (§3), and the caller's callback. GLOBAL —
 `taint_count` and the eleven tables — outlives the call (cache scope, below).
+CALL STATE — `expand_depth` and `expand_cases` — is shared by every
+component of the call, since an `EXPAND`'s cases push blocks that set up
+components of their own.
 The component knobs are read from the process-wide defaults at setup, so a
 changed one applies from the next component on; `propagate_growth`,
 `pin_width_max` and `absorb_occ_max` belong to `SIMPLIFY`, the pin sites
 and the joins, which run in every
-phase without a ctx, and are read bare at every use.
+phase without a ctx, and are read bare at every use; `expand_case_max` is
+read bare too, because its budget spans components.
 
 The two conventions are distinct and cannot be merged: `order` is the global
 order over every variable, the innermost block at the bottom, where BDD
-quantification consumes it (§1); `prio` ranks one component's variables and
+quantification consumes it (§1); `prio` ranks one component's variables —
+the order inside one quantifier run is free, so the non-arithmetic ones rank
+outermost (§5) — and
 is read by `EXPAND`'s disjunct key, which expands the disjunct whose latest
 variable is outermost first, by `DECOMPOSE_ARMS`, which substitutes the
 innermost pinned variable of a pin atom, and by `FOLD_DECIDED`, which probes
@@ -358,9 +367,9 @@ table) — while `cof_memo`'s key is the term as it arrives, a kept chain
 included. Every tie-break is the content order (§1), so no entry embeds
 construction history, and every BDD is built under the one global order
 (§1), so a BDD-valued entry — `push_memo`, `elim_memo`, `cof_memo`, `term_of_memo` — holds
-in every call. Five knobs sit in no key — the solver configuration,
-`qbf_node_max`, `accept_growth`, `accept_floor` and the call's `time_limit`
-— and are handled three ways. TAINT: a computation that hit a budget — a
+in every call. Six knobs sit in no key — the solver configuration,
+`qbf_node_max`, `accept_growth`, `accept_floor`, `expand_case_max` and the
+call's `time_limit` — and are handled three ways. TAINT: a computation that hit a budget — a
 `qbf_node_max` sweep abandoned to `ASK` that ended
 `unknown` — returns its result (sound, inv. 3) but writes no
 `push_memo`/`elim_memo` entry, and taint is transitive through every result
@@ -386,10 +395,19 @@ time limit too: a check point past it takes the graceful exit beside it
 entry holds a computation it cut short; `ASK` reads the clock after its
 `solver_memo` lookup and records no query it did not pose, `DECIDE_FINITE`
 records nothing it did not sweep, and no other table's computation reaches
-a check point. So every entry is a completed computation's, and no
-cutoff counts work across computations — a hit costs nothing and changes
-nothing that follows it, so the tables stay caches (§10) and a result is
-the same cold or warm, with or without them.
+a check point. So every entry is a completed computation's, and apart from
+the case budget no cutoff counts work across computations — a hit costs
+nothing and changes nothing that follows it, so the tables stay caches (§10)
+and a result is the same cold or warm, with or without them. TAINT for the
+case budget as well: an `EXPAND` that stops on it and returns its re-wrap
+undecided increments `taint_count`, so every entry is a computation the
+budget never cut short of a verdict; such a computation reads no remaining
+budget, so its entry is exact. A stop whose closed re-wrap is decided (§6)
+does not taint: a closed formula has one truth value, whatever the budget. The budget alone counts
+across computations — the cases of one outermost finite `EXPAND`, nested
+pushes included — and a hit inside it costs no case, so a warm run may finish an
+expansion the cold run stopped: the two results may differ, both sound
+(inv. 3).
 
 ---
 
@@ -405,8 +423,8 @@ the same cold or warm, with or without them.
 2. **Type homogeneity is derived, not required, and only casts break it.** A
    term carries one BA type, its value's; the one way across is a cast, whose
    operand carries its own. So an atom mentions variables of two types only
-   through a cast, and the shared-atom partition in `PUSH_EX_BLOCK` merges
-   types only there: a component is type-homogeneous unless casts join it.
+   through a cast, and the partition in `PUSH_EX_BLOCK` merges types only
+   there: a component is type-homogeneous unless casts join it.
    No procedure assumes one type per component — each reads `types(X)` of the
    block it is handed, or `type` of the atom or term at hand (§1).
    `COLLECT_RUN` does no type test. The partition descends into nested
@@ -1188,9 +1206,10 @@ The remaining primitives are defined by their contracts alone:
   variable.
 - `COLLECT_RUN(h)` — the maximal same-kind quantifier run from `h`, with its
   matrix (§4).
-- `CONNECTED_COMPONENTS(X, body)` — the partition of `X` by atom
-  connectivity, descending into nested binders, references connecting
-  nothing (§5); each component in `X`'s order.
+- `CONNECTED_COMPONENTS(X, body)` — the partition of `X` by conjunct
+  connectivity within a type, joined across types by casts, descending into
+  nested binders, references connecting nothing (§5); each component in
+  `X`'s order.
 - `PREPARE_TERMS(φ)` — phase 4's ONE conversion, at its start (§4): both
   sides of every EQUATION of `φ`, wherever it sits — under binders, under
   temporal operators — built as a BDD under the global order (§1),
@@ -1476,7 +1495,8 @@ it — so a clause that re-wrapped open is decided the moment enough enclosing
 blocks have closed it. Re-running elimination on the unit alone would yield the
 same re-wrap; deciding the LARGER query is new information, not re-examination,
 and each enclosing block makes exactly one such attempt (§8) — still no
-fixpoint. `EXPAND`'s surviving-binder exit (§6) relies on this route.
+fixpoint. `EXPAND`'s re-wrap exits (§6) rely on this route for an open
+re-wrap; a closed one `EXPAND` decides itself.
 
 A rewrite can close a unit as well: a substitution, or `SIMPLIFY`'s pin
 propagation, that replaces the unit's last free variable. The closed unit is a
@@ -1532,18 +1552,27 @@ PUSH_EX_BLOCK(body, X, kf):
                                                   //   and the callback (below):
                                                   //   a unate variable leaves
                                                   //   by substitution
-    // Partition at ENTRY: merge two block variables when some ATOM of `body`
-    // mentions both — an atom inside a nested binder included: the walk
-    // descends through every formula node, units and all, so the partition
-    // is the atom connectivity of the whole body. A REFERENCE merges
-    // nothing: a block variable inside one is frozen by every method (§7),
-    // never resolved, so a reference mentioning two components straddles
-    // them harmlessly. Components then share no atom, push sequentially
-    // without interference, may reuse prio ranks 1..|P|, and are
-    // TYPE-HOMOGENEOUS (inv. 2), which gives ELIMINATE_BLOCK one type to
-    // dispatch on.
+    // Partition at ENTRY: merge two block variables of ONE TYPE when the
+    // atoms of some top-level conjunct of `body` mention both, and two of
+    // any types when one atom mentions both — through a cast, the one way
+    // two types meet in an atom (inv. 2). An atom inside a nested binder
+    // counts: the walk descends through every formula node, units and all.
+    // A REFERENCE merges nothing: a block variable inside one is frozen by
+    // every method (§7), never resolved, so a reference mentioning two
+    // components straddles them harmlessly.
+    // WHY CONJUNCTS: ∃P₁P₂(A ∧ B) = ∃P₁A ∧ ∃P₂B only when no conjunct
+    // mentions both sets. Two components that share a conjunct but no
+    // atom are still exact pushed in turn, but the first push carries the
+    // other's variables as free parameters and splits on them world by
+    // world, with no ∃ short-circuit. Within a type no conjunct is
+    // shared, so same-type components push without interference, may reuse
+    // prio ranks 1..|P|, and are TYPE-HOMOGENEOUS unless casts join them
+    // (inv. 2), which gives ELIMINATE_BLOCK one type to dispatch on.
     // Connectivity only decays during the push — PUSH_OVER_CONJUNCTION
     // narrows scopes on the way.
+    // The same walk marks a block variable ARITHMETIC when some atom
+    // mentioning it holds an arithmetic operator or a cast (the width
+    // guard's test, §3).
     X ← X ∩ FV(body), keeping X's order           // a variable the body does not
                                                   //   mention binds nothing: no
                                                   //   component is set up for it
@@ -1551,7 +1580,11 @@ PUSH_EX_BLOCK(body, X, kf):
                                                   //   0-based: P[0] outermost
         ctx.order ← the global order              // PHASE state (§1): one
                                                   //   order for every component
-        ctx.prio  ← { P[i] ↦ i+1 }                // inner → HIGHER, ranks 1..|P|
+        ctx.prio  ← ranks 1..|P|, inner → HIGHER: first P's non-
+                    arithmetic variables, then the rest, each in P's
+                    order — the non-arithmetic ones rank OUTERMOST, so
+                    EXPAND's disjunct key retires them first and the
+                    arithmetic meets them fixed
         ctx.kf ← kf                               // asked per emitted chain (§7)
         ctx.keep_functional ← kf(REWRAP(body, X)) // the callback, per component,
                                                   //   on ∃X over the body as it
@@ -2139,6 +2172,12 @@ EXPAND(ψ, X, ctx):
     E ← FOLD_DECIDED(the plain conjuncts of ψ, X, ctx)
     if E = F: return F
     finite ← METHOD(types(X)) = ELIMINATE_FINITE_CLAUSE      // §7 type table
+    if finite:
+        if ctx.expand_depth = 0: ctx.expand_cases ← 0  // an outermost finite
+                                                       //   EXPAND: a fresh
+                                                       //   case budget
+        ctx.expand_depth ← ctx.expand_depth + 1        // restored on every
+                                                       //   return
     S ← the disjunctive conjuncts of ψ
     D ← the member of S minimising
           ( max{ ctx.prio[x] : x ∈ FV(D) ∩ X },  member count,  content order )
@@ -2165,6 +2204,10 @@ EXPAND(ψ, X, ctx):
                                   //   where material meets, not per case
                                   //   over the whole ψ
         if c = F: continue                           // dead too
+        if finite:                                   // a live case spends
+            ctx.expand_cases ← ctx.expand_cases + 1  //   one of the budget
+            if ctx.expand_cases > expand_case_max:
+                return EXIT(stopped = yes)           // the case budget
         r ← PUSH_BLOCK(SIMPLIFIED_AND_JOIN(c, ⋀(S ∖ {D})), X, ctx)
                                   // the wrapper narrows X and strips what the
                                   //   case decided about free variables; the
@@ -2172,10 +2215,18 @@ EXPAND(ψ, X, ctx):
                                   //   pins d exposed, settling what d
                                   //   completed, splitting what d disconnected
         if finite and r holds a surviving binder over a variable of X:
-            return REWRAP(ψ, X)                  // the surviving-binder exit
+            return EXIT(stopped = no)            // the surviving-binder exit
         insert r into acc
         if acc decided T: return T                       // ∃'s short-circuit
     return acc's result
+
+    EXIT(stopped):                       // both re-wrap exits (inv. 3)
+        u ← REWRAP(ψ, X)
+        if FV(ψ) ⊆ X:                    // the re-wrap is closed
+            d ← DECIDE_CLOSED_FINITE_UNIT(u, ctx)   // §7
+            if d ∈ {T, F}: return d
+        if stopped: ctx.taint_count ← ctx.taint_count + 1
+        return u
 ```
 
 **The surviving-binder exit** (finite types only). `r` holds a surviving
@@ -2183,13 +2234,38 @@ binder over `X` when a unit reached through its ∧, ∨ and ¬ — never inside
 unit — binds a variable of `X`: the case left that variable undecided, so
 the expansion has stopped eliminating. `EXPAND` re-wraps its input instead (inv. 3): ONE compact unit, which the
 enclosing blocks narrow until it is closed and §7's `FINITE_QUERY` decides it
-whole (§4, final is not untouchable). A stopped inner `EXPAND`'s re-wrap is a
+whole (§4, final is not untouchable) — or which `EXPAND` decides at once
+when it is closed already (the closed re-wrap, below). A stopped inner `EXPAND`'s re-wrap is a
 surviving binder for the enclosing `EXPAND`'s case, so the exit climbs to the
 outermost `EXPAND` of the path; what the ladder split, witnessed or settled
 above it stays. Finite only: a query-based method swallows the unit later,
 while the atomless engine freezes every unit (§7) and its cases still
 eliminate the components they do not freeze. The exit is a function of the
 case results, not a budget event, and taints nothing (§1, cache scope).
+
+**The case budget** (finite types only). On a closed finite block every case
+decides, so the surviving-binder exit never fires, and nested `EXPAND`s
+multiply their cases. The outermost finite `EXPAND` of a path opens a
+budget of `expand_case_max` cases, which every finite `EXPAND` nested in its
+cases shares; each live case spends one before its push, and a dead case
+pushes nothing and spends none. Past the budget a finite `EXPAND`
+re-wraps its input (inv. 3) and taints (§1, cache scope) unless the closed
+re-wrap is decided (below). The enclosing finite
+`EXPAND`s stop at their next case, through the budget or the surviving
+binder their case now holds. A memo hit spends no case. A non-finite
+`EXPAND` neither spends, stops nor opens a budget: its re-wrap would never
+be swept (§7), and a finite block under each of its cases opens a budget of
+its own.
+
+**The closed re-wrap.** A re-wrap whose input has no free variable outside
+`X` is a closed unit, and when it comes from the top-level block's last
+component no enclosing block will meet it (§4). Both exits therefore decide
+a closed re-wrap at once, through `DECIDE_CLOSED_FINITE_UNIT` (§7) — one
+closed query, whose BDD shares the bits of every variable across the cases
+the expansion would have enumerated one by one. `T` or `F` is `EXPAND`'s
+result; an undecided one leaves the re-wrap. An inner `EXPAND` that decides
+returns no binder, so nothing climbs from it; its enclosing `EXPAND`
+continues and, past the budget, stops at its next live case.
 
 ---
 
@@ -3235,7 +3311,7 @@ inside it.
 | `TRY_DECOMPOSE`, binary arms (§6) | the sum, at unchanged `|X|` — `|X|` strictly smaller in a pin atom's T-arm, whose binder is substituted away: both arms lose every occurrence of the atom, so each disjunctive conjunct carrying it strictly shrinks as the constant folds away, the others are untouched, and the guard is a literal, adding nothing to the sum — one-signed, invisible to the both-signs census; the arm-edge `SIMPLIFY` grows nothing (the measure, above) |
 | `TRY_DECOMPOSE`, a guard unit's arms (§6) | the sum, at unchanged `|X|`: the unit and its `neg` sit in two different junctions, and in each arm every junction holding either folds to a constant or loses the group, so each disjunctive conjunct carrying one strictly shrinks or drops and the others — the copies the licence weighs — are untouched. A guard conjoined as an ∨ adds its count, but its own occurrence takes more: an ∨-junction holding it folds to `T` and drops a conjunct strictly containing the group, an ∧-junction loses it with its spine node. The guard and its `neg` are X-free and leave through `PUSH_BLOCK`'s strip, so the unit census never meets them again; the arm-edge `SIMPLIFY` grows nothing (the measure, above). A split the licence refuses is no edge: the ladder goes on to `EXPAND` |
 | `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of the atom erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
-| `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit re-wraps `ψ` and recurses no further: it only cuts the case loop short |
+| `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |

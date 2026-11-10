@@ -22,7 +22,9 @@ namespace idni::tau_lang::anti_prenexing {
 // --- ctx ------------------------------------------------------------------------
 
 template <NodeType node>
-ctx<node> ctx<node>::for_component(const block& P, bool keep_functional) {
+ctx<node> ctx<node>::for_component(const block& P, bool keep_functional,
+	const subtree_unordered_set<node>& arithmetic)
+{
 	// The five knobs are the struct's default member initialisers, which
 	// read options.h HERE, when this `ctx` is constructed, so a knob changed
 	// between two components applies to the second one (§1: the constants
@@ -30,10 +32,9 @@ ctx<node> ctx<node>::for_component(const block& P, bool keep_functional) {
 	ctx c;
 	c.P = P;
 	c.keep_functional = keep_functional;
-	// §5: `ctx.prio ← { P[i] ↦ i+1 }` (inner → HIGHER), with `P[0]` the
-	// OUTERMOST variable.
-	for (size_t i = 0; i < P.size(); ++i)
-		c.prio[P[i]] = static_cast<int_t>(i + 1);
+	int_t rank = 0;
+	for (tref x : P) if (!arithmetic.contains(x)) c.prio[x] = ++rank;
+	for (tref x : P) if (arithmetic.contains(x)) c.prio[x] = ++rank;
 	return c;
 }
 
@@ -84,7 +85,7 @@ size_t taint_count() { return detail::taint_counter<node>(); }
 template <NodeType node>
 void taint() { ++detail::taint_counter<node>(); }
 
-// --- the call: its time limit and FAIL --------------------------------------------
+// --- the call: its time limit, FAIL and the case budget --------------------------
 
 namespace detail {
 
@@ -130,6 +131,17 @@ void fail() {
 }
 
 inline bool call_failed() { return detail::call.failed; }
+
+inline case_budget_scope::case_budget_scope() {
+	if (detail::call.expand_depth == 0) detail::call.expand_cases = 0;
+	++detail::call.expand_depth;
+}
+
+inline case_budget_scope::~case_budget_scope() { --detail::call.expand_depth; }
+
+inline bool case_budget_scope::spend() {
+	return ++detail::call.expand_cases <= expand_case_max;
+}
 
 // --- the tables -------------------------------------------------------------------
 
