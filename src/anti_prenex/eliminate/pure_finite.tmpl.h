@@ -7,9 +7,10 @@
  *
  * The freeze, the squeeze and the three conditions come from conditions.h,
  * the leaf-hazard test from atomless.h, the purity tests from terms.h, the
- * parts from parts.h and the decision from `decide_finite` (blast.h). What
- * is written here is the spec's step order, the subsumption scan, the query
- * closing and the per-part loop of tier 2.
+ * parts from parts.h and the decisions from `decide_finite` and
+ * `decide_finite_open` (blast.h). What is written here is the spec's step
+ * order, the subsumption scan, the query closing and the per-part loop of
+ * tier 2.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_TMPL_H__
@@ -258,8 +259,9 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 
 // --- the closing ------------------------------------------------------------------
 
-template <NodeType node, typename Decide>
-tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide)
+template <NodeType node, typename Decide, typename Close>
+tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
+	Close&& close)
 {
 	using tau = tree<node>;
 	using tbdd = tau_term_bdd<node>;
@@ -279,7 +281,6 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide)
 	// Open: valid under `∀Z`, or unsatisfiable under `∃Z`; detection only.
 	const tref k = canonicalise_binder_ids<node>(
 		rewrap<node>(q, Z, tbdd::all));
-	if (decide(k) == true) return _T<node>();
 	// Ids depend on depth alone, so the `∃Z` key is the `∀Z` one with its
 	// closing binders flipped.
 	block Zk;
@@ -288,7 +289,9 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide)
 		Zk.push_back(tau::trim_right_sibling(binder_var<node>(body)));
 		body = tau::trim_right_sibling(binder_body<node>(body));
 	}
-	if (decide(rewrap<node>(body, Zk, tbdd::ex)) == false) return _F<node>();
+	const closing r = close(k, rewrap<node>(body, Zk, tbdd::ex));
+	if (r == closing::valid) return _T<node>();
+	if (r == closing::unsat) return _F<node>();
 	return rewrap<node>(phi, X);
 }
 
@@ -310,13 +313,15 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c) {
 	}
 	std::ranges::sort(by_size);
 	auto decide = [&c](tref q) { return decide_finite<node>(q, c); };
+	auto close = [&c](tref all, tref ex) {
+		return decide_finite_open<node>(all, ex, c); };
 	join_builder<node, true> acc;
 	trefs open;
 	for (const auto& sized : by_size) {
 		const size_t i = sized.second;
 		// §7 FINITE_QUERY on the part.
 		const tref r = query_or_rewrap<node>(ps[i].conjuncts,
-			ps[i].vars, decide);
+			ps[i].vars, decide, close);
 		if (!tau::get(r).equals_T() && !tau::get(r).equals_F())
 			open.push_back(r);
 		if (acc.insert(r)) return _F<node>();

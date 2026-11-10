@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -154,6 +155,79 @@ struct subsume_max_guard {
 	explicit subsume_max_guard(size_t v) { ap::subsume_max = v; }
 	~subsume_max_guard() { ap::subsume_max = saved; }
 };
+
+/// `qbf_node_max` for the scope of one case, restored on the way out. A ctx
+/// copies the knob at setup, so the guard precedes `make`.
+struct qbf_node_max_guard {
+	const size_t saved = ap::qbf_node_max;
+	explicit qbf_node_max_guard(size_t v) { ap::qbf_node_max = v; }
+	~qbf_node_max_guard() { ap::qbf_node_max = saved; }
+};
+
+using engine = ap::blast_detail::engine;
+
+/// The sweep universe reset and refilled to at least @p n entries, its size
+/// returned. Budgeted at that size, a sweep starts without a reset, and once
+/// it allocated a node every later sweep resets the universe first, which
+/// shrinks it (blast.h): a universe still past the budget saw one sweep.
+size_t universe_at(size_t n) {
+	using handle = ap::blast_detail::handle;
+	{
+		qbf_node_max_guard g(0);
+		ap::ctx<node_t> c;
+		ap::blast_detail::sweep<node_t>(ap::canonicalise_binder_ids<node_t>(
+			parse("ex x (x:bv[1] = { 1 }:bv[1]).")), c);
+	}
+	bdd_init<Bool, ap::sweep_options>();
+	auto var = [](uint_t v) {
+		return handle::get(engine::add(v, engine::T, engine::F));
+	};
+	// `x_i ↔ y_i` with every x above every y, on ids far above any sweep's
+	// own: shifted copies of one variable share a node, these pairs do not.
+	const uint_t base = uint_t(1) << 20, gap = 64;
+	ap::blast_detail::sweep_bdd f = handle::one();
+	for (uint_t i = 0; engine::V.size() < n && i < gap; ++i)
+		f = f & ~(var(base + i) ^ var(base + gap + i));
+	REQUIRE(engine::V.size() >= n);
+	return engine::V.size();
+}
+
+/// One open closing as `query_or_rewrap` asked it.
+struct closing_call {
+	tref all, ex;
+	ap::closing r;
+};
+
+/// `query_or_rewrap` on the sweep's path, each open closing recorded.
+tref recorded_closing(const trefs& conjuncts, const ap::block& X,
+	ap::ctx<node_t>& c, std::vector<closing_call>& calls)
+{
+	return ap::query_or_rewrap<node_t>(conjuncts, X,
+		[&c](tref k) { return ap::decide_finite<node_t>(k, c); },
+		[&c, &calls](tref all, tref ex) {
+			const ap::closing r =
+				ap::decide_finite_open<node_t>(all, ex, c);
+			calls.push_back({ all, ex, r });
+			return r;
+		});
+}
+
+/// What one open closing over a universe at @p budget claims: asked once,
+/// answered @p r, by one sweep, untainted.
+void check_one_projection(const std::vector<closing_call>& calls,
+	ap::closing r, size_t budget, size_t taint_before)
+{
+	REQUIRE(calls.size() == 1);
+	CHECK(calls[0].r == r);
+	CHECK(engine::V.size() > budget);
+	CHECK(ap::taint_count<node_t>() == taint_before);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(calls[0].all)
+		== (r == ap::closing::valid));
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(calls[0].ex)
+		== (r != ap::closing::unsat));
+#endif
+}
 
 /// `x·a = 0 ∧ x·b ≠ 0 ∧ x·a′·b ≠ 0`: modulo `f = x·a` the two negatives are
 /// EQUIVALENT, since `f′·x·b = (x′ ∪ a′)·x·b = x·a′·b`.
@@ -687,6 +761,141 @@ TEST_CASE("F13: a LINEAR conjunct rides through SQUEEZE untouched and forces "
 		CHECK(ap::pure_finite_opaque<node_t>(f.conjuncts[0], f.P,
 			owner(f)));
 	}
+}
+
+// --- the open closings ------------------------------------------------------------
+
+TEST_CASE("F14: one projection answers both closings of an open query") {
+	struct row { const char* q; ap::closing r; };
+	const row rows[] = {
+		// Eight elements, at most two excluded.
+		{ "ex x (!(x:bv[3] = { 0 }:bv[3]) "
+			"&& !(x:bv[3] = a:bv[3])).", ap::closing::valid },
+		// `x ≤ 2` is a single atom, so `x·a` and `x·a′` are not both
+		// nonzero.
+		{ "ex x (!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+			"&& !(x:bv[2] & a:bv[2]' = { 0 }:bv[2]) "
+			"&& x:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]).",
+			ap::closing::unsat },
+		// Not valid (`a = 0`), satisfiable (`a = b = x = 1`).
+		{ "ex x (!(x:bv[3] & a:bv[3] = { 0 }:bv[3]) "
+			"&& !(x:bv[3] & b:bv[3] = { 0 }:bv[3])).",
+			ap::closing::neither } };
+	for (const row& r : rows) {
+		INFO(std::string(r.q));
+		const size_t budget = universe_at(size_t(1) << 12);
+		qbf_node_max_guard g(budget);
+		fixture f = make(r.q);
+		std::vector<closing_call> calls;
+		const size_t before = ap::taint_count<node_t>();
+		const tref got = recorded_closing(f.conjuncts, f.P, f.c, calls);
+		check_one_projection(calls, r.r, budget, before);
+		check_against_source(got, f);
+		if (r.r == ap::closing::neither) CHECK(same(got, ap::rewrap<node_t>(
+			ap::simplified_and_join<node_t>(f.conjuncts), f.P)));
+	}
+}
+
+TEST_CASE("F15: over a junction the projection is built whole") {
+	// No block: the query is the conjunction itself, open in `a` and `b`.
+	struct row { const char* q; ap::closing r; };
+	const row rows[] = {
+		{ "(a:bv[2] ^ b:bv[2]) ^ b:bv[2] = a:bv[2] "
+			"&& (a:bv[2] ^ b:bv[2]) ^ a:bv[2] = b:bv[2].",
+			ap::closing::valid },
+		{ "a:bv[2] & b:bv[2] = { 1 }:bv[2] "
+			"&& a:bv[2] & { 1 }:bv[2] = { 0 }:bv[2].",
+			ap::closing::unsat },
+		{ "a:bv[2] = { 1 }:bv[2] && b:bv[2] = { 2 }:bv[2].",
+			ap::closing::neither } };
+	for (const row& r : rows) {
+		INFO(std::string(r.q));
+		const trefs conjuncts = get_cnf_wff_clauses<node_t>(parse(r.q));
+		REQUIRE(conjuncts.size() == 2);
+		const size_t budget = universe_at(size_t(1) << 12);
+		qbf_node_max_guard g(budget);
+		ap::ctx<node_t> c;
+		std::vector<closing_call> calls;
+		const size_t before = ap::taint_count<node_t>();
+		const tref got = recorded_closing(conjuncts, {}, c, calls);
+		check_one_projection(calls, r.r, budget, before);
+		CHECK(tau::get(got).equals_T() == (r.r == ap::closing::valid));
+		CHECK(tau::get(got).equals_F() == (r.r == ap::closing::unsat));
+	}
+}
+
+TEST_CASE("F16: past the budget a pure query's closings are the solver's") {
+	// `x ≤ b` and `a·b = 0` give `x·a = 0`: unsatisfiable. The stopped
+	// sweep filled the universe to its cap, and no second sweep reset it.
+	constexpr size_t budget = 16;
+	const size_t start = universe_at(2);
+	REQUIRE(start <= budget);
+	qbf_node_max_guard g(budget);
+	fixture f = make("ex x (!(x:bv[4] & a:bv[4] = { 0 }:bv[4]) "
+		"&& !(x:bv[4] & a:bv[4]' = { 0 }:bv[4]) "
+		"&& x:bv[4] & b:bv[4] = x:bv[4] "
+		"&& b:bv[4] & a:bv[4] = { 0 }:bv[4]).");
+	std::vector<closing_call> calls;
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(tau::get(recorded_closing(f.conjuncts, f.P, f.c, calls))
+		.equals_F());
+	REQUIRE(calls.size() == 1);
+	CHECK(calls[0].r == ap::closing::unsat);
+	CHECK(engine::V.size() == start + budget);
+	CHECK(ap::taint_count<node_t>() == before);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(calls[0].all)
+		== ap::answer::unsat);
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(calls[0].ex)
+		== ap::answer::unsat);
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(calls[0].all));
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(calls[0].ex));
+#endif
+}
+
+TEST_CASE("F17: past the budget a LINEAR query re-wraps, asks nothing and "
+	"taints once") {
+	constexpr size_t budget = 16;
+	const size_t start = universe_at(2);
+	REQUIRE(start <= budget);
+	qbf_node_max_guard g(budget);
+	fixture f = make("ex x (x:bv[4] + y:bv[4] = z:bv[4] "
+		"&& !(x:bv[4] & y:bv[4] = { 0 }:bv[4])).");
+	std::vector<closing_call> calls;
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = recorded_closing(f.conjuncts, f.P, f.c, calls);
+	CHECK(same(got, ap::rewrap<node_t>(
+		ap::simplified_and_join<node_t>(f.conjuncts), f.P)));
+	REQUIRE(calls.size() == 1);
+	CHECK(calls[0].r == ap::closing::unknown);
+	CHECK(engine::V.size() == start + budget);
+	CHECK(ap::taint_count<node_t>() == before + 1);
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].all));
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].ex));
+#endif
+}
+
+TEST_CASE("F18: the same open query again is answered by the tables") {
+	const size_t budget = universe_at(size_t(1) << 12);
+	qbf_node_max_guard g(budget);
+	const char* const src = "ex x (!(x:bv[3] & a:bv[3] = { 1 }:bv[3]) "
+		"&& !(x:bv[3] & b:bv[3] = { 2 }:bv[3])).";
+	fixture f = make(src);
+	std::vector<closing_call> calls;
+	const tref first = recorded_closing(f.conjuncts, f.P, f.c, calls);
+	REQUIRE(calls.size() == 1);
+	const size_t swept = engine::V.size();
+	REQUIRE(swept > budget);
+	fixture again = make(src);
+	const tref second = recorded_closing(again.conjuncts, again.P, again.c,
+		calls);
+	REQUIRE(calls.size() == 2);
+	CHECK(calls[1].r == calls[0].r);
+	CHECK(same(second, first));
+#ifdef TAU_CACHE
+	CHECK(engine::V.size() == swept);
+#endif
 }
 
 // --- keep mode --------------------------------------------------------------------

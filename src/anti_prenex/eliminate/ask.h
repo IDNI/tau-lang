@@ -47,6 +47,21 @@ namespace idni::tau_lang::anti_prenexing {
 template <NodeType node>
 answer ask(tref q);
 
+/// The verdict on an open query `q` closed both ways, free variables `Z`:
+/// `∀Z.q` holds, `∃Z.q` fails, neither, or not known.
+enum class closing { valid, unsat, neither, unknown };
+
+/**
+ * @brief §7 the solver's two closings of an open query, `ASK(∀Z.q)` first:
+ * `valid` on `sat`, then `unsat` when `ASK(∃Z.q)` is `unsat`, `neither`
+ * when both answered, else `unknown`.
+ *
+ * @param all `∀Z.q`, canonical
+ * @param ex `∃Z.q`, canonical
+ */
+template <NodeType node>
+closing ask_closings(tref all, tref ex);
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #include "ask.tmpl.h"

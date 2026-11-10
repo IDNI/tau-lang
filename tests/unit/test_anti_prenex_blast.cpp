@@ -65,6 +65,18 @@ std::optional<bool> decide(tref q) {
 	return ap::decide_finite<node_t>(q, c);
 }
 
+/// @p k with its first @p n binders flipped.
+tref dual_of(tref k, size_t n) {
+	ap::block run;
+	tref body = k;
+	const auto kind = ap::binder_kind<node_t>(k);
+	for (size_t i = 0; i < n; ++i) {
+		run.push_back(tau::trim_right_sibling(ap::binder_var<node_t>(body)));
+		body = tau::trim_right_sibling(ap::binder_body<node_t>(body));
+	}
+	return ap::rewrap<node_t>(body, run, kind == tb::all ? tb::ex : tb::all);
+}
+
 /// `qbf_node_max` for the scope of one case, restored on the way out. A ctx
 /// copies the knob at setup, so a ctx made under the guard carries it.
 struct qbf_node_max_guard {
@@ -543,7 +555,7 @@ TEST_CASE("J3: ∀ over ⋀ and ∃ over ⋁ quantify each member alone") {
 }
 
 TEST_CASE("J4: the outermost run of a closed query over a junction reads "
-	"its query alone, over a single BDD the dual too") {
+	"its query alone; read open, one BDD answers the dual too") {
 	// Per row the query's truth. ∃ over ⋀ and ∀ over ⋁ are the relational
 	// product's, the other kind the members' own; the members of the last
 	// four rows are their junction's unit as the BDDs read them.
@@ -571,13 +583,13 @@ TEST_CASE("J4: the outermost run of a closed query over a junction reads "
 		auto c = ctx_of(k);
 		const auto s = ap::blast_detail::sweep<node_t>(k, c);
 		REQUIRE(s.has_value());
-		CHECK(!s->dual);
 		CHECK(s->truth == r.truth);
 		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
 			: ap::answer::unsat));
 		check_runs(k);
 	}
-	// Per row the query's and the dual's truth.
+	// Per row the query's and the dual's truth; the dual flips the run of
+	// two.
 	struct single { const char* q; bool truth, dual; };
 	const single bodies[] = {
 		{ "ex x, y (x:bv[2] & y:bv[2] = { 1 }:bv[2]).", true, false },
@@ -596,17 +608,20 @@ TEST_CASE("J4: the outermost run of a closed query over a junction reads "
 		auto c = ctx_of(k);
 		const auto s = ap::blast_detail::sweep<node_t>(k, c);
 		REQUIRE(s.has_value());
-		REQUIRE(s->dual);
 		CHECK(s->truth == r.truth);
-		CHECK(s->dual_truth == r.dual);
+		const auto o = ap::blast_detail::sweep<node_t>(k, c, 2);
+		REQUIRE(o.has_value());
+		CHECK(o->truth == r.truth);
+		CHECK(o->dual_truth == r.dual);
 		// The dual read as a query of its own.
-		auto cd = ctx_of(s->dual);
-		const auto d = ap::blast_detail::sweep<node_t>(s->dual, cd);
-		REQUIRE(d.has_value());
-		CHECK(d->truth == r.dual);
+		const tref d = dual_of(k, 2);
+		auto cd = ctx_of(d);
+		const auto ds = ap::blast_detail::sweep<node_t>(d, cd);
+		REQUIRE(ds.has_value());
+		CHECK(ds->truth == r.dual);
 		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
 			: ap::answer::unsat));
-		CHECK(ap::ask<node_t>(s->dual) == (r.dual ? ap::answer::sat
+		CHECK(ap::ask<node_t>(d) == (r.dual ? ap::answer::sat
 			: ap::answer::unsat));
 		check_runs(k);
 	}

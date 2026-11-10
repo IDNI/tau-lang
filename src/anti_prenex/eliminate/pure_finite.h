@@ -115,10 +115,14 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
  *
  * @param decide answers a closed query, its binder ids canonical, `true`,
  *        `false`, or nothing, as a `std::optional<bool>(tref)`
+ * @param close answers the two closings of an open one, `∀Z.q` and `∃Z.q`,
+ *        canonical, as a `closing(tref, tref)`: one projection on the
+ *        sweep's path (`decide_finite_open`), two asks on the solver's
+ *        (`ask_closings`)
  */
-template <NodeType node, typename Decide>
+template <NodeType node, typename Decide, typename Close>
 tref query_or_rewrap(const trefs& conjuncts, const block& X,
-	Decide&& decide);
+	Decide&& decide, Close&& close);
 
 /**
  * @brief §7 `FINITE_TIER2(clause, X, ctx)`: one query per variable-disjoint

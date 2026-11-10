@@ -61,6 +61,16 @@ answer ask(tref k) {
 	return a;
 }
 
+template <NodeType node>
+closing ask_closings(tref all, tref ex) {
+	const answer a = ask<node>(all);
+	if (a == answer::sat) return closing::valid;
+	const answer e = ask<node>(ex);
+	if (e == answer::unsat) return closing::unsat;
+	return a == answer::unknown || e == answer::unknown ? closing::unknown
+		: closing::neither;
+}
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #endif // __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ASK_TMPL_H__

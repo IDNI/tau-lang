@@ -2,9 +2,10 @@
 
 /**
  * @file blast.h
- * @brief §7 `BIT_BLAST` and `DECIDE_FINITE`: the truth of a closed pure or
- * LINEAR query over finite types of one algebra, decided by a propositional
- * BDD sweep, with the algebra's closed decision behind it.
+ * @brief §7 `BIT_BLAST`, `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`: the
+ * truth of a closed pure or LINEAR query over finite types of one algebra,
+ * and the two closings of an open one, decided by a propositional BDD
+ * sweep, with the algebra's closed decision behind it.
  *
  * THE BLAST rides the isomorphism `τ ≅ bool^n` of a finite type of `n` atoms
  * (§7; `bv[n]`, for one): every pure operation acts per bit, so a term is
@@ -83,6 +84,25 @@ inline constexpr auto sweep_options =
  */
 template <NodeType node>
 std::optional<bool> decide_finite(tref q, ctx<node>& c);
+
+/**
+ * @brief §7 `DECIDE_FINITE_OPEN(q, ctx)`: the two closings of an OPEN query
+ * `q`, free variables `Z`, from ONE projection — `valid` when `∀Z.q` holds,
+ * `unsat` when `∃Z.q` fails, `neither`, or `unknown`.
+ *
+ * In order: the tables on both keys, as `decide_finite` reads them; one
+ * sweep of @p all with `Z`'s bits free, building `B(Z)`, the BDD of `q`
+ * whatever its shape, read as `B = 1` and `B ≠ 0` and recorded under both
+ * keys in `qbf_memo`; past the budget `ask_closings`, unless `q` holds
+ * LINEAR content (§9). `unknown` is ONE taint source for the query (§1
+ * cache scope). Check points, FAIL and the refused sweeps are as in
+ * `decide_finite`. No closing is ever swept on its own.
+ *
+ * @param all `∀Z.q`, canonical (`canonicalise_binder_ids`)
+ * @param ex @p all with its `Z` binders flipped, which keeps it canonical
+ */
+template <NodeType node>
+closing decide_finite_open(tref all, tref ex, ctx<node>& c);
 
 } // namespace idni::tau_lang::anti_prenexing
 

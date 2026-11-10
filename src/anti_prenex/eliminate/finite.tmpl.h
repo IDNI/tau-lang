@@ -107,7 +107,7 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	// it as written.
 	const tref a = sp.hit.empty() ? _T<node>()
 		: query_or_rewrap<node>(sp.hit, sp.hit_vars,
-			solver_verdict<node>);
+			solver_verdict<node>, ask_closings<node>);
 	// 6. THE JOINT ASK over two open sides that share a free variable.
 	// `frozen` stays out: a sub-conjunction's unsatisfiability decides.
 	if (is_child_quantifier<node>(a) && !tau::get(b).equals_T()
@@ -133,9 +133,12 @@ tref decide_closed_finite_unit(tref unit, ctx<node>& c) {
 	if (finite_opaque<node>(unit, owner)) return unit;
 	const trefs q{ unit };
 	if (!is_pure_formula<node>(unit))
-		return query_or_rewrap<node>(q, {}, solver_verdict<node>);
-	return query_or_rewrap<node>(q, {}, [&c](tref k) {
-		return decide_finite<node>(k, c); });
+		return query_or_rewrap<node>(q, {}, solver_verdict<node>,
+			ask_closings<node>);
+	return query_or_rewrap<node>(q, {},
+		[&c](tref k) { return decide_finite<node>(k, c); },
+		[&c](tref all, tref ex) {
+			return decide_finite_open<node>(all, ex, c); });
 }
 
 } // namespace idni::tau_lang::anti_prenexing

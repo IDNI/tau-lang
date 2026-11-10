@@ -539,20 +539,22 @@ const slices& sweeper<node>::term(tref n, reading& r) {
 	return r.terms.emplace(n, std::move(s)).first->second;
 }
 
-/// A sweep's verdict on its query, and on the query's DUAL: the query with
-/// its outermost run of one binder kind flipped, null when it has none or
-/// the sweep did not read it. `dual_truth` is read only for a dual.
+/// A sweep's verdict on its key and, for an OPEN sweep, on the key's DUAL:
+/// the key with its open run flipped. `dual_truth` is read only for an open
+/// sweep.
 struct swept {
 	bool truth;
-	tref dual;
 	bool dual_truth;
 };
 
-/// The sweep over the canonical query `k`, or nothing when its bits need
-/// more ids than the universe has, it outgrew `ctx.qbf_node_max`, a FAIL
-/// stopped it, or the full-table flag stood.
+/// The sweep over the canonical key `k`, or nothing when its bits need more
+/// ids than the universe has, it outgrew `ctx.qbf_node_max`, a FAIL stopped
+/// it, or the full-table flag stood. An OPEN sweep, `open > 0`, takes the
+/// first `open` binders of `k`, all of one kind, as the run and leaves their
+/// bits free: the body under them is ONE BDD `B`, whatever its shape, read
+/// as `B = 1` and `B ≠ 0` (§7 DECIDE_FINITE_OPEN).
 template <NodeType node>
-std::optional<swept> sweep(tref k, const ctx<node>& c) {
+std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	using tau = tree<node>;
 	// While the full-table flag stands every memoised operation answers F,
 	// so no sweep could be read; a unit-of-work boundary lowers it, never a
@@ -585,28 +587,30 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 	const bool universal = is_child_quantifier<node>(k) && is_all(k);
 	block run;
 	tref body = k;
-	while (is_child_quantifier<node>(body) && is_all(body) == universal) {
+	while (is_child_quantifier<node>(body) && is_all(body) == universal
+		&& (open == 0 || run.size() < open))
+	{
 		run.push_back(tau::trim_right_sibling(binder_var<node>(body)));
 		body = tau::trim_right_sibling(binder_body<node>(body));
 	}
+	DBG(assert(open == 0 || run.size() == open);)
 	const std::vector<uint_t> bits = s.bits_of(run);
 	if (call_failed()) return std::nullopt;
 	const node_cap_scope cap(engine::V.size() + c.qbf_node_max);
-	// `k` is closed, so its outermost run needs no abstraction of its own:
-	// under ∀ it holds iff the body is 1, under ∃ unless the body is 0.
+	// The run needs no abstraction of its own: under ∀ it holds iff the
+	// body is 1, under ∃ unless the body is 0.
 	const bool conj = is_child<node>(body, tau::wff_and);
-	if (run.empty() || (!conj && !is_child<node>(body, tau::wff_or))) {
+	if (open || run.empty() || (!conj && !is_child<node>(body, tau::wff_or)))
+	{
 		const sweep_bdd r = s.formula(body);
 		if (s.stopped()) return std::nullopt;
 		const bool all_reading = r->is_one(), ex_reading = !r->is_zero();
-		if (run.empty()) return swept{ all_reading, nullptr, all_reading };
 		return swept{ universal ? all_reading : ex_reading,
-			rewrap<node>(body, run, universal ? tbdd::ex : tbdd::all),
 			universal ? ex_reading : all_reading };
 	}
-	// Over a junction, ∀ over ⋀ and ∃ over ⋁ read the members alone, and the
-	// other kind the relational product, which a junction of its units (1 for
-	// ⋀, 0 for ⋁) decides without one. Only that reading is made.
+	// Over a closed junction, ∀ over ⋀ and ∃ over ⋁ read the members alone,
+	// and the other kind the relational product, which a junction of its
+	// units (1 for ⋀, 0 for ⋁) decides without one.
 	std::vector<sweep_bdd> bs = s.member_bdds(body);
 	if (s.stopped()) return std::nullopt;
 	const bool units = std::ranges::all_of(bs, [conj](const sweep_bdd& b) {
@@ -619,7 +623,7 @@ std::optional<swept> sweep(tref k, const ctx<node>& c) {
 		if (s.stopped()) return std::nullopt;
 		truth = conj != r->is_zero();
 	}
-	return swept{ truth, nullptr, truth };
+	return swept{ truth, truth };
 }
 
 /// Does the routed query @p k hold LINEAR content (§1)? Every arithmetic
@@ -633,25 +637,28 @@ bool holds_linear(tref k) {
 	}) != nullptr;
 }
 
+/// The verdict the tables hold on the canonical key @p k: `qbf_memo`, then
+/// a `sat` / `unsat` entry of `solver_memo`, so that an earlier fallback's
+/// verdict decides without a sweep (constant before exponential, invariant
+/// 8). A cached `unknown` is a miss, since the sweep may still succeed.
+template <NodeType node>
+std::optional<bool> cached(tref k) {
+	if (const auto r = lookup<node, table::qbf_memo>(k)) return *r;
+	if (const auto a = lookup<node, table::solver_memo>(k);
+		a && *a != answer::unknown) return *a == answer::sat;
+	return std::nullopt;
+}
+
 } // namespace blast_detail
 
 template <NodeType node>
 std::optional<bool> decide_finite(tref k, ctx<node>& c) {
-	if (const auto r = lookup<node, table::qbf_memo>(k)) return *r;
-	// Constant before exponential (invariant 8): an earlier fallback's
-	// verdict decides without a sweep; a cached `unknown` is a miss, since
-	// the sweep may still succeed.
-	if (const auto a = lookup<node, table::solver_memo>(k);
-		a && *a != answer::unknown) return *a == answer::sat;
+	if (const auto r = blast_detail::cached<node>(k)) return *r;
 	// A CHECK POINT (§3): past the limit, or after a FAIL, nothing is swept
 	// or recorded.
 	if (call_should_stop<node>()) return std::nullopt;
 	if (const auto r = blast_detail::sweep<node>(k, c)) {
 		store<node, table::qbf_memo>(k, r->truth);
-		// The key is the dual itself and the value its own truth, so no
-		// lookup can read a wrong answer; it is the `∃` key that
-		// `query_or_rewrap` builds for the closing it asks next.
-		if (r->dual) store<node, table::qbf_memo>(r->dual, r->dual_truth);
 		return r->truth;
 	}
 	// FAIL aborts the call: no budget miss for ASK to make up (§7).
@@ -664,6 +671,43 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	}
 	taint<node>();
 	return std::nullopt;
+}
+
+template <NodeType node>
+closing decide_finite_open(tref all, tref ex, ctx<node>& c) {
+	using tau = tree<node>;
+	using namespace blast_detail;
+	const std::optional<bool> a = cached<node>(all);
+	if (a == true) return closing::valid;
+	const std::optional<bool> e = cached<node>(ex);
+	if (e == false) return closing::unsat;
+	if (a && e) return closing::neither;
+	// A CHECK POINT (§3), as before `decide_finite`'s sweep.
+	if (call_should_stop<node>()) return closing::unknown;
+	// The open run: the leading binders whose kind `ex` flips.
+	size_t open = 0;
+	for (tref m = all, n = ex; is_child_quantifier<node>(m)
+		&& binder_kind<node>(m) != binder_kind<node>(n); ++open)
+	{
+		m = tau::trim_right_sibling(binder_body<node>(m));
+		n = tau::trim_right_sibling(binder_body<node>(n));
+	}
+	if (const auto r = sweep<node>(all, c, open)) {
+		store<node, table::qbf_memo>(all, r->truth);
+		store<node, table::qbf_memo>(ex, r->dual_truth);
+		return r->truth ? closing::valid
+			: !r->dual_truth ? closing::unsat : closing::neither;
+	}
+	// FAIL aborts the call: no budget miss for ASK to make up (§7).
+	if (call_failed()) return closing::unknown;
+	// No solver behind LINEAR content, as in `decide_finite` (§9).
+	if (!holds_linear<node>(all)) {
+		const closing r = ask_closings<node>(all, ex);
+		if (r != closing::unknown) return r;
+	}
+	// One stopped sweep, one taint source, for both closings (§1).
+	taint<node>();
+	return closing::unknown;
 }
 
 } // namespace idni::tau_lang::anti_prenexing
