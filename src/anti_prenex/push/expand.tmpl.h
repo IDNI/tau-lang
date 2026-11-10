@@ -17,8 +17,9 @@
  * the binder accessors (foundations/dag.h) for the surviving-binder test,
  * `call_should_stop` per case and `case_budget_scope` per live finite case
  * (foundations/ctx.h) with `rewrap` (foundations/prims.h) for the three
- * exits, `decide_closed_finite_unit` (eliminate/finite.h) for a closed
- * re-wrap at the two finite ones, and `push_block` — the hub,
+ * exits, `fold_small_units` (eliminate/pure_finite.h) and
+ * `decide_closed_finite_unit` (eliminate/finite.h) at the two finite ones,
+ * and `push_block` — the hub,
  * `push/push_block.h` — for every case.
  */
 
@@ -63,9 +64,10 @@ tref fold_tree(tref t, const block& X, ctx<node>& c) {
 	return t;
 }
 
-/// §6 `EXPAND`'s surviving-binder test: does a unit reached through the ∧, ∨
-/// and `¬` of `r` bind a variable of `X` in its leading binder run? A unit's
-/// body is never entered.
+} // namespace expand_detail
+
+// --- the surviving-binder test ----------------------------------------------------
+
 template <NodeType node>
 bool holds_surviving_binder(tref r, const block& X) {
 	using tau = tree<node>;
@@ -86,8 +88,6 @@ bool holds_surviving_binder(tref r, const block& X) {
 	pre_order<node>(r).search_unique(visit, skeleton, up);
 	return hit;
 }
-
-} // namespace expand_detail
 
 // --- FOLD_DECIDED -----------------------------------------------------------------
 
@@ -140,9 +140,13 @@ tref expand(tref psi, const block& X, ctx<node>& c) {
 	// behind; a decided one is the same under any budget and does not
 	// taint.
 	auto rewrapped = [&](bool past_budget) {
-		const tref u = rewrap<node>(psi, X);
-		const size_t bound = fv_intersect<node>(psi, X).size();
-		if (bound == get_free_vars<node>(psi).size())
+		const tref folded = fold_small_units<node>(psi, c);
+		// A fold can drop a block variable's last use: `∃X ψ = ψ` is exact.
+		const block Xf = fv_intersect<node>(folded, X);
+		if (Xf.empty()) return folded;
+		const tref u = rewrap<node>(folded, Xf);
+		if (tau::get(u).equals_T() || tau::get(u).equals_F()) return u;
+		if (Xf.size() == get_free_vars<node>(folded).size())
 			if (const tref d = decide_closed_finite_unit<node>(u, c);
 				tau::get(d).equals_T() || tau::get(d).equals_F())
 					return d;

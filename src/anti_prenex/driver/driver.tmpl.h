@@ -12,7 +12,9 @@
  * `pre_order::apply_unique_pure` (the parser's tree.h) for the pass itself,
  * `simplified_and_join` / `simplified_or_join` (normalisers/joins.h) for
  * folding a result into the context it stood in, and `process_block`
- * (block.h) for the elimination.
+ * (block.h) for the elimination. §6 `FOLD_SMALL_UNITS`, declared in
+ * eliminate/pure_finite.h, is defined here to run this pass on each small
+ * unit, with `holds_surviving_binder` (push/expand.h) for its keep test.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__DRIVER__DRIVER_TMPL_H__
@@ -124,6 +126,47 @@ run<node> collect_run(tref h) {
 	}
 	blk.matrix = n;
 	return blk;
+}
+
+// --- FOLD_SMALL_UNITS -------------------------------------------------------------
+
+template <NodeType node>
+tref fold_small_units(tref phi, const ctx<node>& c) {
+	using tau = tree<node>;
+	bool folded = false;
+	auto down = [](tref m) { return m; };
+	// ∧, ∨ and ¬ alone. A unit's head `wff` is entered and its binder
+	// node turned away, so the head's `up` fires and its body is never
+	// walked (`process_node`'s convention).
+	auto skeleton = [](tref m) {
+		const tau& t = tau::get(m);
+		return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or)
+			|| t.is(tau::wff_neg);
+	};
+	auto up = [&](tref r) -> tref {
+		if (is_child_quantifier<node>(r)) {
+			if (formula_size<node>(r) > guard_size_max) return r;
+			// `PROCESS_NODE` on a run head is `process_run`, here with
+			// a memo of its own.
+			driver_detail::pass<node> unit{ c.kf.get() };
+			const tref p = unit.process_run(r);
+			// A re-push that keeps a binder of the leading run would
+			// only re-wrap it.
+			if (holds_surviving_binder<node>(p,
+				collect_run<node>(r).vars)) return r;
+			folded = true;
+			return p;
+		}
+		// Post-order: a junction above a folded unit comes after it, and
+		// before the first fold nothing has changed to re-join.
+		if (!folded) return r;
+		if (is_child<node>(r, tau::wff_and))
+			return simplified_and_join<node>(members<node>(r));
+		if (is_child<node>(r, tau::wff_or))
+			return simplified_or_join<node>(members<node>(r));
+		return r;
+	};
+	return pre_order<node>(phi).apply_unique_pure(down, skeleton, up);
 }
 
 // --- the pass ---------------------------------------------------------------------

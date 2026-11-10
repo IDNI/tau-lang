@@ -76,12 +76,22 @@ std::optional<trefs> fold_decided(const trefs& C, const block& X,
  * comes back re-wrapped, tainted. A non-finite `EXPAND` neither spends nor
  * stops on it.
  *
+ * THE SMALL-UNIT FOLD: at both finite exits, `ψ`'s small units are re-pushed
+ * first (`fold_small_units`), and the re-wrap and its closed test read the
+ * folded `ψ`; the re-wrap binds only the variables of `X` it still holds.
+ *
  * THE CLOSED RE-WRAP: at both finite exits, a re-wrap with no free variable
  * (`FV(ψ) ⊆ X`) is decided by `decide_closed_finite_unit`, and its `T` or
  * `F` is the result, untainted. An undecided one comes back as above.
  */
 template <NodeType node>
 tref expand(tref psi, const block& X, ctx<node>& c);
+
+/// §6 the surviving-binder test of `EXPAND` and `FOLD_SMALL_UNITS`: does a
+/// unit reached through the ∧, ∨ and `¬` of @p r bind a variable of @p X in
+/// its leading binder run? A unit's body is never entered.
+template <NodeType node>
+bool holds_surviving_binder(tref r, const block& X);
 
 } // namespace idni::tau_lang::anti_prenexing
 

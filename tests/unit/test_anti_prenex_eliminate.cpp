@@ -25,6 +25,7 @@
 #include "test_tau_helpers.h"
 #include "normalizer.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
+#include "anti_prenex/driver/driver.h"
 
 #include <algorithm>
 #include <utility>

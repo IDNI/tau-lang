@@ -1,8 +1,9 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // Unit tests for src/anti_prenex/push/expand.h: §6's FOLD_DECIDED and
-// EXPAND, the floor of the conjunction's ladder. Spec: anti_prenex.md §6
-// (FOLD_DECIDED, EXPAND), §1 (`prio`), §3 (the result joins), invariant 7.
+// EXPAND, the floor of the conjunction's ladder, and FOLD_SMALL_UNITS at its
+// re-wraps. Spec: anti_prenex.md §6 (FOLD_DECIDED, EXPAND, the small-unit
+// fold), §1 (`prio`), §3 (the result joins), invariant 7.
 //
 // The harness is the junctions suite's: parse `∃P.ψ`, normalise `ψ` the way
 // phases 1 and 3 leave it — no SIMPLIFY, so a shape phase 1 would fold still
@@ -33,6 +34,7 @@
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/push/expand.h"
 #include "anti_prenex/normalisers/nnf.h"
+#include "anti_prenex/driver/driver.h"
 
 #include <algorithm>
 
@@ -141,6 +143,12 @@ fixture make(const char* src) {
 	f.c = ap::ctx<node_t>::for_component(f.P, false);
 	f.clause = ap::prepare_terms<node_t>(normalised(n));
 	return f;
+}
+
+/// A formula as phase 4 meets it, no block split off.
+tref prepared(const char* src) {
+	bdd_init<Bool>();
+	return ap::prepare_terms<node_t>(normalised(parse(src)));
 }
 
 /// EXPAND on the prepared clause.
@@ -689,6 +697,23 @@ TEST_CASE("B6: a closed re-wrap past the case budget is decided, untainted") {
 	CHECK(ap::taint_count<node_t>() == before);
 }
 
+TEST_CASE("B7: a budget exit whose fold leaves no block variable returns the "
+	"folded formula, untainted") {
+	// The trivial unit holds the last use of `x`; folding it to `T` empties
+	// the disjunction, and what is left is `a = 0`.
+	fixture f = make("ex x ((y:bv[2] = { 0 }:bv[2] "
+		"|| (ex u (u:bv[2] = x:bv[2] & z:bv[2]))) "
+		"&& a:bv[2] = { 0 }:bv[2]).");
+	REQUIRE(binder_count(f.clause) == 1);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	knob_guard g(ap::expand_case_max, 0);
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	CHECK(same(got, prepared("a:bv[2] = { 0 }:bv[2].")));
+	CHECK(ap::taint_count<node_t>() == before);
+}
+
 TEST_CASE("B4: a finite expansion within the budget is unchanged") {
 	fixture f = make(two_cases);
 	const ap::call_scope call(std::chrono::steady_clock::duration::max());
@@ -720,5 +745,109 @@ TEST_CASE("B5: a non-finite expansion neither spends nor stops on the case "
 	CHECK(tau::get(got).equals_T());
 	CHECK(ap::taint_count<node_t>() == before);
 }
+
+// --- the small-unit fold ------------------------------------------------------------
+
+TEST_CASE("S1: a trivial small unit folds, and the junction above it re-joins") {
+	const tref phi = prepared("x:sbf & a:sbf = 0 "
+		"&& (ex b (b:sbf = x:sbf & y:sbf)).");
+	REQUIRE(binder_count(phi) == 1);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	const ap::ctx<node_t> c;
+	const tref got = ap::fold_small_units<node_t>(phi, c);
+	CHECK(binder_count(got) == 0);
+	CHECK(same(got, prepared("x:sbf & a:sbf = 0.")));
+}
+
+TEST_CASE("S2: a small unit larger than guard_size_max is untouched") {
+	const tref phi = prepared("x:sbf & a:sbf = 0 "
+		"&& (ex b (b:sbf = x:sbf & y:sbf)).");
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	knob_guard g(ap::guard_size_max, 0);
+	const ap::ctx<node_t> c;
+	CHECK(same(ap::fold_small_units<node_t>(phi, c), phi));
+}
+
+TEST_CASE("S5: a unit's inner run folds first, so the unit folds whole") {
+	// `∀b` eliminates to `a = y` alone, which frees the leading `∃a`.
+	const tref phi = prepared("x:sbf = 0 && (ex a all b "
+		"(!(b:sbf = x:sbf) || a:sbf = y:sbf)).");
+	REQUIRE(binder_count(phi) == 2);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	const ap::ctx<node_t> c;
+	const tref got = ap::fold_small_units<node_t>(phi, c);
+	CHECK(binder_count(got) == 0);
+	CHECK(same(got, prepared("x:sbf = 0.")));
+}
+
+TEST_CASE("S6: FINITE_QUERY's re-wrap binds only the variables its fold "
+	"leaves")
+{
+	// The trivial unit holds the last use of `x`.
+	auto undecided = [](tref) { return std::optional<bool>{}; };
+	auto unclosed = [](tref, tref) { return ap::closing::unknown; };
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	SUBCASE("one variable left") {
+		fixture f = make("ex x ex w ((ex u (u:sbf = x:sbf & z:sbf)) "
+			"&& w:sbf & a:sbf = 0).");
+		const ap::ctx<node_t> c;
+		const tref got = ap::query_or_rewrap<node_t>(
+			ap::members<node_t>(f.clause), f.P, undecided, unclosed,
+			[&c](tref p) { return ap::fold_small_units<node_t>(p, c); });
+		REQUIRE(binder_count(got) == 1);
+		CHECK(same(tau::trim_right_sibling(ap::binder_var<node_t>(got)),
+			f.P[1]));
+	}
+	SUBCASE("none left") {
+		fixture f = make("ex x ((ex u (u:sbf = x:sbf & z:sbf)) "
+			"&& a:sbf = 0).");
+		const ap::ctx<node_t> c;
+		const tref got = ap::query_or_rewrap<node_t>(
+			ap::members<node_t>(f.clause), f.P, undecided, unclosed,
+			[&c](tref p) { return ap::fold_small_units<node_t>(p, c); });
+		CHECK(same(got, prepared("a:sbf = 0.")));
+	}
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S3: a small unit the push cannot eliminate stays as it was") {
+	// X9's tier-2 query, open in `a` and `b` and neither valid nor
+	// unsatisfiable: its re-push re-wraps it over `x`.
+	const tref phi = prepared("y:bv[2] = { 0 }:bv[2] "
+		"&& (ex x (!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & b:bv[2] = { 0 }:bv[2]))).");
+	REQUIRE(binder_count(phi) == 1);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	const ap::ctx<node_t> c;
+	CHECK(same(ap::fold_small_units<node_t>(phi, c), phi));
+}
+
+TEST_CASE("S4: the surviving-binder exit's re-wrap carries no trivial unit") {
+	// X9's clause with a trivial unit over `x` as one more conjunct. The
+	// expansion stops as in X9, and its re-wrap folds the unit to `T`.
+	fixture f = make("ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"|| (x:bv[2] & w:bv[2] = { 0 }:bv[2] "
+		"&& x:bv[2] & v:bv[2] = { 0 }:bv[2])) "
+		"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & b:bv[2] = { 0 }:bv[2]) "
+		"&& (ex u (u:bv[2] = x:bv[2] & z:bv[2]))).");
+	REQUIRE(binder_count(f.clause) == 1);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	{
+		// The unit survives the push without the fold.
+		knob_guard g(ap::guard_size_max, 0);
+		CHECK(binder_count(expanded(f)) == 2);
+	}
+	ap::flush_solver_dependent<node_t>();
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	REQUIRE(is_child_quantifier<node_t>(got));
+	CHECK(binder_count(got) == 1);
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(ap::taint_count<node_t>() == before);
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE

@@ -28,6 +28,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/pure_finite.h"
+#include "anti_prenex/driver/driver.h"
 
 #include <algorithm>
 #include <utility>

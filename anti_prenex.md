@@ -336,7 +336,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `propagate_growth` | cap on `SIMPLIFY`'s pin environment (§3): a pin whose admission would push `Σ‖witnesses‖` past this factor times `Σ‖TERM_OF(pinning conjunct)‖` is refused. `4`. Read BARE from the process-wide defaults — `SIMPLIFY` runs in every phase and has no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `pin_width_max` | budget `B` of the WIDTH GUARD on arithmetic pins (§3): an affine pin may rewrite an atom `a` only into one of width `≤ max(|a|, B)`. `10`. Read BARE — `SIMPLIFY` and phase 2 have no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
-| `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
+| `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), and `FOLD_SMALL_UNITS` as that of a unit (§6). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
@@ -1583,7 +1583,9 @@ an opaque leaf — the census does
 not descend, a unit is never a disjunctive conjunct (`EXPAND` reads no members out of one), and settledness
 (§6) is judged with units opaque. The one whole-unit rewrite is
 §5's dualisation, which flips a unit's quantifiers — temporal ones included
-(§3, `NEG`) — in and back out.
+(§3, `NEG`) — in and back out. The one re-push of a unit is §6's
+small-unit fold, at a re-wrap: a rewrite may have left the body trivial, so
+the earlier re-wrap is no longer what a re-push yields.
 
 ---
 
@@ -2288,7 +2290,9 @@ EXPAND(ψ, X, ctx):
     return acc's result
 
     EXIT(stopped):                       // both re-wrap exits (inv. 3)
-        u ← REWRAP(ψ, X)
+        ψ ← FOLD_SMALL_UNITS(ψ, ctx)     // below
+        if X ∩ FV(ψ) = ∅: return ψ       // ∃X ψ = ψ: exact, untainted
+        u ← REWRAP(ψ, X ∩ FV(ψ))         // a fold may drop a last use
         if FV(ψ) ⊆ X:                    // the re-wrap is closed
             d ← DECIDE_CLOSED_FINITE_UNIT(u, ctx)   // §7
             if d ∈ {T, F}: return d
@@ -2317,7 +2321,8 @@ budget of `expand_case_max` cases, which every finite `EXPAND` nested in its
 cases shares; each live case spends one before its push, and a dead case
 pushes nothing and spends none. Past the budget a finite `EXPAND`
 re-wraps its input (inv. 3) and taints (§1, cache scope) unless the closed
-re-wrap is decided (below). The enclosing finite
+re-wrap is decided (below) or the small-unit fold (below) leaves no
+variable of `X`: the folded input is then the exact result. The enclosing finite
 `EXPAND`s stop at their next case, through the budget or the surviving
 binder their case now holds. A memo hit spends no case. A non-finite
 `EXPAND` neither spends, stops nor opens a budget: its re-wrap would never
@@ -2333,6 +2338,35 @@ the expansion would have enumerated one by one. `T` or `F` is `EXPAND`'s
 result; an undecided one leaves the re-wrap. An inner `EXPAND` that decides
 returns no binder, so nothing climbs from it; its enclosing `EXPAND`
 continues and, past the budget, stops at its next live case.
+
+**The small-unit fold.** A rewrite inside a unit — a substitution, or
+`SIMPLIFY`'s pins (§4) — can leave its body trivial, `∃y (t = y)` say, and
+an opaque unit is copied into every arm and every re-wrap that carries it.
+Each re-wrap therefore re-pushes the small units of what it wraps first:
+
+```
+FOLD_SMALL_UNITS(φ, ctx) → formula:
+    for each distinct unit u reached through φ's ∧, ∨ and ¬ — never
+            inside a unit — with |u| ≤ guard_size_max:
+        Y ← COLLECT_RUN(u).vars          // u's leading run (§4)
+        r ← PROCESS_NODE(u, ctx.kf, ∅)   // §4's pass: every run of u,
+                                         //   innermost first, so an inner
+                                         //   run a rewrite made trivial
+                                         //   folds too; components of their
+                                         //   own (§5). The call state is
+                                         //   shared, so a finite EXPAND
+                                         //   inside spends from the
+                                         //   enclosing case budget
+        if r holds no unit binding a variable of Y: put r for u in φ
+    return φ, rebuilt through the result joins   // a decided unit folds
+```
+
+A unit the push cannot eliminate stays as it was: its re-push would only
+re-wrap it. Each distinct unit is pushed once per walk, and the copies an
+arm carries share it; `push_memo` serves it across walks. A fold can remove the
+last use of a variable of the re-wrapped block, so each re-wrap after a fold
+narrows its block to the variables still used; with none left it is the
+folded formula itself.
 
 ---
 
@@ -3155,13 +3189,15 @@ FINITE_QUERY(clause, X, ctx) → formula:
     if q is closed:
         r ← DECIDE_FINITE(q, ctx)
         if r ≠ unknown: return r
-        return REWRAP(clause, X)                                   // inv. 3
+        clause ← FOLD_SMALL_UNITS(clause, ctx)           // §6
+        return REWRAP(clause, X ∩ FV(clause))            // inv. 3
     // Open: close the free variables Z both ways — detection only, the solver
     // path's shape. Sound and still readable: every variable in a pure or
     // LINEAR clause's terms has a finite type, read at its width (inv. 2).
     r ← DECIDE_FINITE_OPEN(q, ctx)             // T: q valid, F: q unsat
     if r ≠ undecided: return r
-    return REWRAP(clause, X)
+    clause ← FOLD_SMALL_UNITS(clause, ctx)
+    return REWRAP(clause, X ∩ FV(clause))
     // Open and undecided: re-wrap and wait for an enclosing block to close —
     // and then decide — the unit (§4). Exact open elimination (Hall's theorem
     // on the negatives' coefficient minterms; ch. 2 §Distinct Representatives,
@@ -3413,6 +3449,7 @@ inside it.
 | `TRY_DECOMPOSE`, a guard unit's arms (§6) | the sum, at unchanged `|X|`: the unit and its `neg` sit in two different junctions, and in each arm every junction holding either folds to a constant or loses the group, so each disjunctive conjunct carrying one strictly shrinks or drops and the others — the copies the licence weighs — are untouched. A guard conjoined as an ∨ adds its count, but its own occurrence takes more: an ∨-junction holding it folds to `T` and drops a conjunct strictly containing the group, an ∧-junction loses it with its spine node. The guard and its `neg` are X-free and leave through `PUSH_BLOCK`'s strip, so the unit census never meets them again; the arm-edge `SIMPLIFY` grows nothing (the measure, above). A split the licence refuses is no edge: the ladder goes on to `EXPAND` |
 | `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of every spelling of the atom's key erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
+| `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |

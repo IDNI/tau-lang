@@ -31,6 +31,7 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_H__
 
+#include <functional>
 #include <optional>
 
 #include "../foundations/fwd.h"
@@ -107,11 +108,26 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 	const block& X, ctx<node>& c);
 
 /**
+ * @brief §6 `FOLD_SMALL_UNITS(φ, ctx)`: every distinct unit `u` on the
+ * ∧/∨/¬ skeleton of @p phi with `|u| ≤ guard_size_max` re-pushed by §4's
+ * `PROCESS_NODE` under `ctx.kf` with a fresh memo, every run of `u`
+ * innermost first; a result holding no unit that binds a variable of `u`'s
+ * leading run takes the unit's place, and @p phi is rebuilt through the
+ * result joins. A unit the push cannot eliminate stays as it was.
+ *
+ * The re-push shares the call state, so a finite `EXPAND` inside it spends
+ * from the enclosing case budget. Declared here, below the push, for
+ * `FINITE_QUERY`; defined in driver/driver.tmpl.h beside `COLLECT_RUN`.
+ */
+template <NodeType node>
+tref fold_small_units(tref phi, const ctx<node>& c);
+
+/**
  * @brief §7 the closing shared by `FINITE_QUERY` and `SOLVE_ARITHMETIC`:
  * `∃X.clause` as ONE query on finished terms, decided closed as it is, or
  * open by closing its free variables both ways — valid gives `T`,
- * unsatisfiable gives `F` — else re-wrapped over the prepared clause
- * (invariant 3).
+ * unsatisfiable gives `F` — else re-wrapped over the prepared clause as
+ * @p fold leaves it (invariant 3).
  *
  * @param decide answers a closed query, its binder ids canonical, `true`,
  *        `false`, or nothing, as a `std::optional<bool>(tref)`
@@ -119,10 +135,14 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
  *        canonical, as a `closing(tref, tref)`: one projection on the
  *        sweep's path (`decide_finite_open`), two asks on the solver's
  *        (`ask_closings`)
+ * @param fold maps the prepared clause to the one the re-wrap carries:
+ *        `FINITE_QUERY` folds its small units and re-wraps `X ∩ FV` of the
+ *        result; `SOLVE_ARITHMETIC` passes nothing and re-wraps `X`
  */
-template <NodeType node, typename Decide, typename Close>
+template <NodeType node, typename Decide, typename Close,
+	typename Fold = std::identity>
 tref query_or_rewrap(const trefs& conjuncts, const block& X,
-	Decide&& decide, Close&& close);
+	Decide&& decide, Close&& close, Fold&& fold = {});
 
 /**
  * @brief §7 `FINITE_TIER2(clause, X, ctx)`: one query per variable-disjoint

@@ -7,16 +7,18 @@
  *
  * The freeze, the squeeze and the three conditions come from conditions.h,
  * the leaf-hazard test from atomless.h, the purity tests from terms.h, the
- * parts from parts.h and the decisions from `decide_finite` and
- * `decide_finite_open` (blast.h). What is written here is the spec's step
- * order, the subsumption scan, the query closing and the per-part loop of
- * tier 2.
+ * parts from parts.h, the decisions from `decide_finite` and
+ * `decide_finite_open` (blast.h) and the fold of `FINITE_QUERY`'s re-wraps
+ * from `fold_small_units` (driver/driver.h). What is written here is the
+ * spec's step order, the subsumption scan, the query closing and the
+ * per-part loop of tier 2.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_TMPL_H__
 
 #include <algorithm>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -259,15 +261,24 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 
 // --- the closing ------------------------------------------------------------------
 
-template <NodeType node, typename Decide, typename Close>
+template <NodeType node, typename Decide, typename Close, typename Fold>
 tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
-	Close&& close)
+	Close&& close, Fold&& fold)
 {
 	using tau = tree<node>;
 	using tbdd = tau_term_bdd<node>;
 	// The re-wrap goes over the PREPARED clause; the finished form exists
 	// for the query alone.
 	const tref phi = simplified_and_join<node>(conjuncts);
+	// A fold can drop a block variable's last use, so its re-wrap narrows.
+	auto undecided = [&] {
+		if constexpr (std::is_same_v<std::remove_cvref_t<Fold>,
+			std::identity>) return rewrap<node>(phi, X);
+		else {
+			const tref f = fold(phi);
+			return rewrap<node>(f, fv_intersect<node>(f, X));
+		}
+	};
 	const tref q = term_handle<node>::convert_to_tau_terms(
 		rewrap<node>(phi, X));
 	if (tau::get(q).equals_T() || tau::get(q).equals_F()) return q;
@@ -276,7 +287,7 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
 		if (const std::optional<bool> r =
 			decide(canonicalise_binder_ids<node>(q)))
 			return *r ? _T<node>() : _F<node>();
-		return rewrap<node>(phi, X);
+		return undecided();
 	}
 	// Open: valid under `∀Z`, or unsatisfiable under `∃Z`; detection only.
 	const tref k = canonicalise_binder_ids<node>(
@@ -292,7 +303,7 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
 	const closing r = close(k, rewrap<node>(body, Zk, tbdd::ex));
 	if (r == closing::valid) return _T<node>();
 	if (r == closing::unsat) return _F<node>();
-	return rewrap<node>(phi, X);
+	return undecided();
 }
 
 // --- FINITE_TIER2 -----------------------------------------------------------------
@@ -315,13 +326,14 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c) {
 	auto decide = [&c](tref q) { return decide_finite<node>(q, c); };
 	auto close = [&c](tref all, tref ex) {
 		return decide_finite_open<node>(all, ex, c); };
+	auto fold = [&c](tref p) { return fold_small_units<node>(p, c); };
 	join_builder<node, true> acc;
 	trefs open;
 	for (const auto& sized : by_size) {
 		const size_t i = sized.second;
 		// §7 FINITE_QUERY on the part.
 		const tref r = query_or_rewrap<node>(ps[i].conjuncts,
-			ps[i].vars, decide, close);
+			ps[i].vars, decide, close, fold);
 		if (!tau::get(r).equals_T() && !tau::get(r).equals_F())
 			open.push_back(r);
 		if (acc.insert(r)) return _F<node>();

@@ -33,6 +33,7 @@
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/push/junctions.h"
 #include "anti_prenex/normalisers/nnf.h"
+#include "anti_prenex/driver/driver.h"
 
 #include <algorithm>
 

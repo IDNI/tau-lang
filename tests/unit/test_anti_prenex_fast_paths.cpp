@@ -29,6 +29,7 @@
 #include "normalizer.h"
 #include "anti_prenex/push/fast_paths.h"
 #include "anti_prenex/normalisers/nnf.h"
+#include "anti_prenex/driver/driver.h"
 
 #include <algorithm>
 

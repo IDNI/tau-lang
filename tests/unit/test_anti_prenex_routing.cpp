@@ -18,6 +18,7 @@
 #include "normalizer.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
 #include "anti_prenex/normalisers/nnf.h"
+#include "anti_prenex/driver/driver.h"
 
 #include <algorithm>
 
