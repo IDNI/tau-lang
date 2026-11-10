@@ -179,8 +179,8 @@ bool join_builder<node, conj>::insert_member(tref m) {
 	// Rule 4: already a member, in O(1) against the content-keyed set.
 	if (present.contains(m)) return false;
 	// Rule 5: unit elimination. Only a LITERAL decides — `complement_of`
-	// strips or adds one `¬` and is not `NEG`, so nothing deeper is
-	// complemented here.
+	// strips or adds one `¬`, or spells a single-atom equation's complement
+	// literal, and is not `NEG`, so nothing deeper is complemented here.
 	if (is_literal<node>(m) && present.contains(complement_of<node>(m)))
 		return is_decided = true;
 	// Rules 4 and 5 once more on `TERM_OF`: the backed regime keeps the

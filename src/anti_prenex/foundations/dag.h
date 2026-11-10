@@ -196,9 +196,10 @@ tref canonical_and(trefs members);
 template <NodeType node>
 tref canonical_or(trefs members);
 
-/// The complementary literal of `l`: `¬a` for an atom `a`, and `a` for `¬a`.
-/// A `¬` is stripped rather than doubled, so applying this twice gives `l`
-/// back. O(1), one node construction; not `NEG` (nnf.h), which normalises.
+/// The complementary literal of `l`: `a` for `¬a`; for an equation of a
+/// single-atom type its complement literal (§1, `single_atom_complement`);
+/// `¬a` for any other atom. Applying this twice gives an atom back. O(1);
+/// not `NEG` (nnf.h), which normalises.
 template <NodeType node>
 tref complement_of(tref l);
 

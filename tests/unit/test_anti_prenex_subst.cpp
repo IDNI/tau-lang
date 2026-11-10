@@ -325,6 +325,32 @@ TEST_CASE("subst_var: a chain the rewrite closes folds through the constructor")
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("subst_atom: in bv[1] every spelling of the atom's key, by its parity") {
+	const tref a = wff("x:bv[1] = 0"), b = wff("y:bv[1] = 0");
+	// `x = 1` and `x′ = 0` read as `¬a`, `x′ = 1` as `a`
+	CHECK(same(ap::subst_atom<node_t>(wff(
+		"x:bv[1] = 0 && (x:bv[1] = 1 || y:bv[1] = 0)"), a, true), b));
+	CHECK(same(ap::subst_atom<node_t>(wff(
+		"x:bv[1]' = 0 || y:bv[1] = 0"), a, true), b));
+	CHECK(tau::get(ap::subst_atom<node_t>(wff(
+		"x:bv[1]' = 1 || y:bv[1] = 0"), a, true)).equals_T());
+	// the key need not occur: its negative spelling is found and erased
+	const tref one = wff("x:bv[1] = 1 && y:bv[1] = 0");
+	CHECK(ap::has_atom<node_t>(one, a));
+	CHECK(tau::get(ap::subst_atom<node_t>(one, a, true)).equals_F());
+	CHECK(same(ap::subst_atom<node_t>(one, a, false), b));
+	// backed sides, the complement on the other side
+	const tref ba = ap::prepare_terms<node_t>(wff("x:bv[1] & y:bv[1] = 0"));
+	const tref bphi = ap::prepare_terms<node_t>(wff(
+		"(x:bv[1] & y:bv[1])' = 0 && z:bv[1] = 0"));
+	CHECK(same(ap::subst_atom<node_t>(bphi, ba, false),
+		ap::prepare_terms<node_t>(wff("z:bv[1] = 0"))));
+	// no spelling of the key: untouched
+	const tref none = wff("y:bv[1] = 1");
+	CHECK(!ap::has_atom<node_t>(none, a));
+	CHECK(ap::subst_atom<node_t>(none, a, true) == none);
+}
+
 TEST_CASE("subst_var: an order atom the rewrite makes constant folds") {
 	// `0` and `1` are the least and the greatest value of bv[3], and the
 	// construction hooks fold a constant-only atom (§3 `SIMPLIFY_ATOM`).

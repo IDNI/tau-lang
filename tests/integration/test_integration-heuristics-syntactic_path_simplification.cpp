@@ -1013,3 +1013,43 @@ TEST_SUITE("syntactic_path_simplification_asymmetry") {
 	}
 #endif // TAU_PACK_HAS_BA_QLT
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_SUITE("syntactic_path_simplification_single_atom") {
+
+	tref parsed(const char* src) {
+		return get_nso_rr(src).value().main->get();
+	}
+
+	// In bv[1] every term ranges over {0, 1}: `x = 1` is `!(x = 0)`, and
+	// `x' = y` is `!(x = y)`, so the spellings of one key meet.
+	TEST_CASE("the spellings of one key contradict") {
+		for (const char* src : { "x:bv[1] = 0 && x:bv[1] = 1.",
+			"x:bv[1] = y:bv[1] && x:bv[1]' = y:bv[1].",
+			"x:bv[1]' = 1 && x:bv[1] = 1.",
+			"x:bv[1] = y:bv[1]' && !(x:bv[1]' = y:bv[1])." })
+		{
+			CAPTURE(src);
+			CHECK(tau::get(syntactic_path_simplification_unchanged_negations<
+				node_t>(parsed(src))).equals_F());
+			CHECK(tau::get(syntactic_path_simplification<node_t>(
+				parsed(src))).equals_F());
+		}
+		CHECK(tau::get(syntactic_path_simplification_unchanged_negations<
+			node_t>(parsed("x:bv[1] = 0 || x:bv[1] = 1."))).equals_T());
+	}
+
+	TEST_CASE("a key in force decides its other spellings in a sibling") {
+		tref res = syntactic_path_simplification_unchanged_negations<node_t>(
+			parsed("x:bv[1] = 1 && (x:bv[1] = 0 || y:bv[1] = 0)."));
+		CHECK(matches_tree_mod_and_or(res,
+			parsed("x:bv[1] = 1 && y:bv[1] = 0.")));
+	}
+
+	TEST_CASE("at width 2 the spellings are distinct atoms") {
+		tref fm = parsed("x:bv[2] = 0 || x:bv[2] = 1.");
+		CHECK(!tau::get(syntactic_path_simplification_unchanged_negations<
+			node_t>(fm)).equals_T());
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV

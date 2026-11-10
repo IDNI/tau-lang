@@ -523,4 +523,38 @@ TEST_CASE("C15: the pin arm needs a witness of the variable's type") {
 }
 #endif // TAU_PACK_HAS_BA_QLT
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("C18: in bv[1] a guard's two cases are one atom in two signs") {
+	// C1 as the disequation conversion leaves it in bv[1]: the cases carry
+	// `a = 0` and `a = 1`, one key in both signs, and decompose as at
+	// every other width.
+	fixture f = make("ex x ((a:bv[1] = 0 || x:bv[1] & y:bv[1] = 0) "
+		"&& (a:bv[1] = 1 || x:bv[1] & z:bv[1] = 0)).");
+	REQUIRE(std::ranges::none_of(ap::members<node_t>(f.clause), [](tref m) {
+		return is_child<node_t>(m, tau::bf_eq); }));
+	const std::optional<tref> got = decomposed(f);
+	REQUIRE(got.has_value());
+	CHECK(tau::get(*got).equals_T());
+	check_against_source(*got, f);
+}
+
+TEST_CASE("C19: in bv[1] a compound guard meets its other case") {
+	// C11 with the else-case converted: the guard's `neg` is spelled with
+	// complement literals, so it is the group the second conjunct holds.
+	fixture f = make("ex x ((((a:bv[1] = 0 || b:bv[1] = 0) "
+		"&& (c:bv[1] = 0 || d:bv[1] = 0)) || x:bv[1] & y:bv[1] = 0) "
+		"&& ((a:bv[1] = 1 && b:bv[1] = 1) || (c:bv[1] = 1 && d:bv[1] = 1) "
+		"|| x:bv[1] & z:bv[1] = 0)).");
+	const std::optional<tref> got = decomposed(f);
+	REQUIRE(got.has_value());
+	CHECK(tau::get(*got).equals_T());
+	check_against_source(*got, f);
+	const size_t guard_max = ap::guard_size_max;
+	ap::guard_size_max = 0;
+	const std::optional<tref> census_only = decomposed(f);
+	ap::guard_size_max = guard_max;
+	CHECK(!census_only.has_value());
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 } // TEST_SUITE

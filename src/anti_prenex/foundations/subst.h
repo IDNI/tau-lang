@@ -32,7 +32,9 @@ namespace idni::tau_lang::anti_prenexing {
  *
  * `value = true` puts `T`, `false` puts `F`; a negated occurrence `¬atm`
  * receives the complement, because the `¬` folds through the construction
- * hooks. `T`/`F` fold along a chain through the hooks too, so members only
+ * hooks. For an equation of a single-atom type every spelling of its KEY
+ * (§1, `literal_key`) in `φ`'s vocabulary is erased, each with the constant
+ * its parity gives, so `atm` itself need not occur. `T`/`F` fold along a chain through the hooks too, so members only
  * VANISH: a canonical chain stays canonical, and any other input keeps its
  * nesting minus the erased occurrences. No hook exists for a binder, so
  * `∃x.T` stands until `fold_degenerate_binders` or the caller's `simplify`.
@@ -60,7 +62,8 @@ tref subst_atom(tref phi, tref atm, bool value);
 template <NodeType node>
 const trefs& atoms(tref n);
 
-/// `atm ∈ atoms(n)` — the occurrence guard of `subst_atom`.
+/// `atm ∈ atoms(n)`, for an equation of a single-atom type some spelling of
+/// its key (§1) — the occurrence guard of `subst_atom`.
 template <NodeType node>
 bool has_atom(tref n, tref atm);
 

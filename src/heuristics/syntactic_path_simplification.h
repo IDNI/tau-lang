@@ -113,6 +113,46 @@ template <NodeType node>
 tref syntactic_path_simplification_unchanged_negations(tref fm,
 	tref (*compound_neg)(tref) = nullptr);
 
+/// A literal's KEY: the atom it is filed under, and whether the literal is
+/// that atom's complement.
+struct canon_t { tref key; bool flipped; };
+
+/**
+ * @brief The type of the equation @p a when that type has a single atom —
+ * its owner declares modular width 1, so every term ranges over {0, 1} —
+ * and 0 for anything else.
+ */
+template <NodeType node>
+size_t single_atom_equation_type(tref a);
+
+/**
+ * @brief The COMPLEMENT LITERAL of an equation `l = r` of a single-atom
+ * type: the equation with its constant side complemented when it has one,
+ * otherwise with `r` complemented, or nullptr for any other formula.
+ *
+ * A BDD-backed side is complemented by its BDD's complement edge, any other
+ * side through the construction hooks, which fold `0'`, `1'`, a constant's
+ * complement and `t''`; so the complement literal of the result is the
+ * input again.
+ */
+template <NodeType node>
+tref single_atom_complement(tref a);
+
+/**
+ * @brief The KEY of the literal @p n: the atom it is filed under and whether
+ * @p n is that atom's complement.
+ *
+ * `!(l)` toggles. An equation of a single-atom type is filed with the
+ * complement stripped from both sides and the parity of the stripped
+ * complements as the flip, so `l = r` and `l' = r'` share one key with
+ * `l = r'` and `l' = r`, the last two flipped. A side reads as complemented
+ * when it is `1`, the complemented `0`; when it is BDD-backed with the
+ * complement edge; when it is a plain `t'`; and, a BA constant, when its
+ * complement comes first in content order. Anything else is its own key.
+ */
+template <NodeType node>
+canon_t literal_key(tref n);
+
 } // namespace idni::tau_lang
 
 #include "syntactic_path_simplification.tmpl.h"

@@ -107,15 +107,102 @@ struct path_sweep_options {
 	tref (*compound_neg)(tref) = nullptr;
 };
 
+// ── Literal keys ─────────────────────────────────────────────────────────────
+
+template <NodeType node>
+size_t single_atom_equation_type(tref a) {
+	if (!is_child<node>(a, tree<node>::bf_eq)) return 0;
+	const size_t type = find_ba_type<node>(a);
+	return pack_modular_width<node>(type) == 1 ? type : 0;
+}
+
+namespace literal_key_detail {
+
+/// A side of an equation of a single-atom type is a constant, whose
+/// complement is again one.
+template <NodeType node>
+bool is_constant_side(tref s) {
+	const tree<node>& t = tree<node>::get(s);
+	return t.equals_0() || t.equals_1() || t.child_is(tree<node>::ba_constant);
+}
+
+/// The complement of the side @p s of @p type: the complement edge of a
+/// BDD-backed side, the hooked `s'` of any other.
+template <NodeType node>
+tref complement_side(tref s, size_t type) {
+	using th = tau_term_bdd_handle<node>;
+	if (!th::is_bdd_backed(s)) return tree<node>::build_bf_neg(s);
+	return th::convert_to_tau_node_or_term(
+		th::convert_to_handle(s).bdd_not(), type);
+}
+
+/// The side @p s of @p type with its complement stripped, and whether it had
+/// one: `1` is the complemented `0`, a BDD-backed side carries the complement
+/// edge, a plain side is `t'`, and of a constant and its complement the
+/// content-second is the complemented one, as the term BDD files a leaf.
+template <NodeType node>
+std::pair<tref, bool> strip_complement(tref s, size_t type) {
+	using tau = tree<node>;
+	using th = tau_term_bdd_handle<node>;
+	const tau& t = tau::get(s);
+	if (t.equals_1()) return { _0<node>(type), true };
+	if (th::is_bdd_backed(s)) {
+		const auto h = th::convert_to_handle(s);
+		if (!h.get().inv) return { s, false };
+		return { th::convert_to_tau_node_or_term(h.bdd_not(), type), true };
+	}
+	if (t.child_is(tau::bf_neg)) return { tau::trim2(s), true };
+	if (t.child_is(tau::ba_constant)) {
+		const tref c = tau::build_bf_neg(s);
+		if (tau::get(c).child_is(tau::ba_constant) && tau::subtree_less(c, s))
+			return { c, true };
+	}
+	return { s, false };
+}
+
+} // namespace literal_key_detail
+
+template <NodeType node>
+tref single_atom_complement(tref a) {
+	using tau = tree<node>;
+	using namespace literal_key_detail;
+	const size_t type = single_atom_equation_type<node>(a);
+	if (type == 0) return nullptr;
+	const tau& e = tau::get(a)[0];
+	const tref l = tau::trim_right_sibling(e.first());
+	const tref r = tau::trim_right_sibling(e.second());
+	if (is_constant_side<node>(l))
+		return tau::build_bf_eq(complement_side<node>(l, type), r);
+	return tau::build_bf_eq(l, complement_side<node>(r, type));
+}
+
+template <NodeType node>
+canon_t literal_key(tref n) {
+	using tau = tree<node>;
+	using namespace literal_key_detail;
+	if (is_child<node>(n, tau::wff_neg)) {
+		const canon_t in = literal_key<node>(tau::trim2(n));
+		return {in.key, !in.flipped};
+	}
+	const size_t type = single_atom_equation_type<node>(n);
+	if (type == 0) return {n, false};
+	const tau& c = tau::get(n)[0];
+	const auto [l, lc] = strip_complement<node>(
+		tau::trim_right_sibling(c.first()), type);
+	const auto [r, rc] = strip_complement<node>(
+		tau::trim_right_sibling(c.second()), type);
+	if (!lc && !rc) return {n, false};
+	const tref k = tau::build_bf_eq(l, r);
+	// A key the hooks fold is no atom: the equation is then its own.
+	if (!is_child<node>(k, tau::bf_eq)) return {n, false};
+	return {k, lc != rc};
+}
+
 /**
  * @internal
  * @brief Level traits of the sweep: the formula level (`wff`) and the term
  * level (`bf`) differ only in node kinds, constants, builders and order.
  */
-/// A literal's canonical positive key and whether the literal is its
-/// complement.
-struct canon_t { tref key; bool flipped; };
-
 template <NodeType node, bool is_wff> struct path_sweep_level;
 
 template <NodeType node>
@@ -151,12 +238,11 @@ struct path_sweep_level<node, true> {
 	static bool less(tref l, tref r) {
 		return syntactic_path_simplification_wff_comp<node>(l, r);
 	}
-	/// The key a literal is filed under and whether the literal is that
-	/// key's complement: `!(l)` toggles; `l != r` is the complement of
-	/// `l = r`; every ordering spelling is a `<` atom or its complement,
-	/// by the total-order identities (`a <= b` is `!(b < a)`, `a > b` is
-	/// `b < a`, ...). Where `order_is_total` fails (a set constant), `<=`
-	/// is no negated `<`: `<=`, `>=` and their negations take a `<=` key.
+	/// The key a literal is filed under: `literal_key`'s, and with it every
+	/// ordering spelling a `<` atom or its complement by the total-order
+	/// identities (`a <= b` is `!(b < a)`, `a > b` is `b < a`, ...). Where
+	/// `order_is_total` fails (a set constant), `<=` is no negated `<`:
+	/// `<=`, `>=` and their negations take a `<=` key.
 	static canon_t canon(tref n) {
 		const tau& t = tau::get(n);
 		if (!t.is(tau::wff)) return {n, false};
@@ -166,8 +252,11 @@ struct path_sweep_level<node, true> {
 			const canon_t in = canon(c.first());
 			return {in.key, !in.flipped};
 		}
-		case tau::bf_neq:
-			return {tau::build_bf_eq(c.first(), c.second()), true};
+		case tau::bf_neq: {
+			const canon_t in = literal_key<node>(
+				tau::build_bf_eq(c.first(), c.second()));
+			return {in.key, !in.flipped};
+		}
 		case tau::bf_lteq:
 			if (!order_is_total<node>(c.first(), c.second()))
 				return {n, false};
@@ -193,7 +282,7 @@ struct path_sweep_level<node, true> {
 				return {tau::build_bf_lteq(c.second(), c.first()),
 					true};
 			return {tau::build_bf_lt(c.first(), c.second()), false};
-		default: return {n, false};
+		default: return literal_key<node>(n);
 		}
 	}
 };

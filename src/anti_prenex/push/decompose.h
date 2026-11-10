@@ -12,7 +12,7 @@
  *
  * THE IDENTITY, exact for any atom `a` of `ψ` in any BA (invariant 5):
  * `∃X ψ = ∃X (a ∧ ψ[a ↦ T]) ∨ ∃X (¬a ∧ ψ[a ↦ F])`. Both cofactors erase
- * every reachable occurrence of `a`, and an arm keeps at most one
+ * every reachable spelling of `a`'s key (§1), and an arm keeps at most one
  * one-signed guard literal, so the census, which asks for both signs, never
  * selects the same atom again.
  *
@@ -48,7 +48,9 @@ namespace idni::tau_lang::anti_prenexing {
  *
  * THE CENSUS reads MEMBER TOPS only: a literal member of an ∨-conjunct of
  * `ψ`, a negative tree's included, or a literal conjunct of an ∧-member of
- * one, one level deep, counts one occurrence of its atom in its sign. A unit
+ * one, one level deep, counts one occurrence of its KEY (§1, `literal_key`)
+ * in its sign, so in a single-atom type `h = 0` and `h = 1` are one atom in
+ * two signs. A unit
  * and a reference are no member tops. A candidate occurs in both signs; the
  * candidates are ranked by total coverage, then by the weaker side, then
  * content order, and the first three are tried.

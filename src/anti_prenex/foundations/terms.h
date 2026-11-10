@@ -323,9 +323,10 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * atom CARRIES. A NONZERO answer decides `=` as `F`.
  *
  * THE DISEQUATION CONVERSION, in both regimes, of a disequation the
- * decision leaves standing in a type with modular width `n`: `l = r + q`,
- * a side `0` becoming `q`, where `q` is `1` in `bv[1]` (so `l = r′`) and,
- * for `n ≥ 2`, the join of the leaves of `l + r` when that join is an atom.
+ * decision leaves standing in a type with modular width `n`: in `bv[1]` the
+ * complement literal `single_atom_complement` writes, `l = r′` or a constant
+ * side complemented; for `n ≥ 2`, `l = r + q`, a side `0` becoming `q`, the
+ * join of the leaves of `l + r` when that join is an atom `q`.
  * In the plain regime the sum is a
  * TEMPORARY BDD, a test alone that also answers NONZERO (`T`), and the
  * equation is written through the hooks and simplified once; when nothing

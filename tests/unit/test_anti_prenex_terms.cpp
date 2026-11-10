@@ -1226,6 +1226,73 @@ TEST_CASE("simplify_atom: a disequation stays when no atom joins its sum") {
 	const tref e = wff("x:bv[8] & { 4 }:bv[8] = 0");
 	CHECK(ap::simplify_atom<node_t>(e) == e);
 }
+
+TEST_CASE("single_atom_complement: the constant side, else r, and twice the atom") {
+	auto check = [](tref a, tref want) {
+		const tref c = single_atom_complement<node_t>(a);
+		REQUIRE(c != nullptr);
+		CHECK(same_function(sides(c).first, sides(want).first));
+		CHECK(same_function(sides(c).second, sides(want).second));
+		CHECK(tau::subtree_equals(single_atom_complement<node_t>(c), a));
+	};
+	check(wff("x:bv[1] = 0"), wff("x:bv[1] = 1"));
+	check(wff("x:bv[1] = 1"), wff("x:bv[1] = 0"));
+	check(wff("x:bv[1] = y:bv[1]"), wff("x:bv[1] = y:bv[1]'"));
+	check(wff("x:bv[1] & y:bv[1] = z:bv[1]"),
+		wff("x:bv[1] & y:bv[1] = z:bv[1]'"));
+	// backed sides: the complement edge, and the conversion's spelling
+	const tref b = ap::prepare_terms<node_t>(wff("x:bv[1] & y:bv[1] = z:bv[1]"));
+	check(b, wff("x:bv[1] & y:bv[1] = z:bv[1]'"));
+	CHECK(tau::subtree_equals(single_atom_complement<node_t>(b),
+		ap::simplify_atom<node_t>(ap::prepare_terms<node_t>(wff(
+			"!(x:bv[1] & y:bv[1] = z:bv[1])")), ap::regime::backed)));
+	// no complement literal at any other width or type
+	CHECK(single_atom_complement<node_t>(wff("x:bv[2] = y:bv[2]")) == nullptr);
+	CHECK(single_atom_complement<node_t>(wff("x:sbf = y:sbf")) == nullptr);
+	CHECK(single_atom_complement<node_t>(
+		wff("!(x:bv[1] = y:bv[1])")) == nullptr);
+}
+
+TEST_CASE("literal_key: the four spellings of a single-atom equation share one key") {
+	// `l = r` and `l′ = r′` are the key's positives, `l = r′` and `l′ = r`
+	// its negatives, and a `¬` toggles each
+	auto check_four = [](tref pp, tref nn, tref pn, tref np) {
+		const canon_t k = literal_key<node_t>(pp);
+		CHECK(is_child<node_t>(k.key, tau::bf_eq));
+		for (const auto& [s, flip] : { std::pair{ pp, false },
+			std::pair{ nn, false }, std::pair{ pn, true },
+			std::pair{ np, true } })
+		{
+			const canon_t ks = literal_key<node_t>(s);
+			CHECK(tau::subtree_equals(ks.key, k.key));
+			CHECK(ks.flipped == (k.flipped != flip));
+			const canon_t kn = literal_key<node_t>(tau::build_wff_neg(s));
+			CHECK(tau::subtree_equals(kn.key, k.key));
+			CHECK(kn.flipped != ks.flipped);
+		}
+	};
+	const char* constant[] = { "x:bv[1] = 0", "x:bv[1]' = 1",
+		"x:bv[1] = 1", "x:bv[1]' = 0" };
+	const char* plain[] = { "x:bv[1] = y:bv[1]", "x:bv[1]' = y:bv[1]'",
+		"x:bv[1] = y:bv[1]'", "x:bv[1]' = y:bv[1]" };
+	for (const auto& four : { constant, plain }) {
+		check_four(wff(four[0]), wff(four[1]), wff(four[2]), wff(four[3]));
+		check_four(ap::prepare_terms<node_t>(wff(four[0])),
+			ap::prepare_terms<node_t>(wff(four[1])),
+			ap::prepare_terms<node_t>(wff(four[2])),
+			ap::prepare_terms<node_t>(wff(four[3])));
+	}
+	// `t = 0` is the positive of a constant side
+	const tref z = wff("x:bv[1] = 0");
+	CHECK(literal_key<node_t>(z).key == z);
+	CHECK(!literal_key<node_t>(z).flipped);
+	// every other atom is its own key
+	for (const char* s : { "x:bv[2] = y:bv[2]'", "x:sbf = y:sbf'" }) {
+		const tref a = wff(s);
+		CHECK(literal_key<node_t>(a).key == a);
+		CHECK(!literal_key<node_t>(a).flipped);
+	}
+}
 #endif // TAU_PACK_HAS_BA_BV
 
 // 7. term_of, norm_equation ---------------------------------------------------

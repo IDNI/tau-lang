@@ -915,15 +915,14 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 			node_question::zero | node_question::nonzero, cw);
 		if (d.is(node_question::zero)) res = decided(true);
 		else if (d.is(node_question::nonzero)) res = decided(false);
-		else if (cw == 1 || d.atom) {
-			// The one atom of a single-atom type is `1`, and `r + 1` is
-			// `r′`.
-			const tref q = cw == 1 ? _1<node>(type) : d.atom;
-			if (l0) l = q;
-			else if (r0) r = q;
+		// The one atom of a single-atom type is `1`, and `r + 1` is `r′`.
+		else if (cw == 1) return single_atom_complement<node>(res);
+		else if (d.atom) {
+			if (l0) l = d.atom;
+			else if (r0) r = d.atom;
 			else r = thandle<node>::convert_to_tau_node_or_term(
 				thandle<node>(tbdd<node>::bdd_xor(bdd_of<node>(r),
-					tbdd<node>::add(tau::trim(q)))), type);
+					tbdd<node>::add(tau::trim(d.atom)))), type);
 			return tau::get(tau::wff, tau::get(tau::bf_eq, l, r));
 		}
 		return negated ? build_wff_neg<node>(res) : res;
@@ -941,13 +940,13 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 		diseq && !rt.equals_T() && !rt.equals_F())
 	{
 		// A single-atom type converts with `q = 1` and builds no BDD.
+		if (cw == 1) return simplify_atom<node>(
+			single_atom_complement<node>(build_bf_eq<node>(l, r)), rg);
 		// Otherwise the sum is a test alone, never spelled: when nothing
 		// fires, the atom stays as the decision left it.
-		const leaf_bounds b = cw == 1
-			? leaf_bounds{ false, _1<node>(type) }
-			: nonzero_pass<node>(tbdd<node>::bdd_xor(
-				tbdd<node>::build_bdd(l), tbdd<node>::build_bdd(r)),
-				type, cw);
+		const leaf_bounds b = nonzero_pass<node>(tbdd<node>::bdd_xor(
+			tbdd<node>::build_bdd(l), tbdd<node>::build_bdd(r)),
+			type, cw);
 		if (b.nonzero) res = decided(false);
 		else if (b.atom) {
 			const tref nr = l0 ? r : r0 ? b.atom

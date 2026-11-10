@@ -147,10 +147,44 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       (NORMALIZE_OPERATORS), but a ¬ over an order atom does — NEG builds
       one (§3), and over an arithmetic type it is how `≤` is written,
       `a ≤ b` as `¬(b < a)` (inv. 4) — and it is no negated equation: an
-      ∨-node holding one is no tree. FLAT: a tree whose members are all
+      ∨-node holding one is no tree. The class reads spelling, never the
+      KEY (below): a complement literal is an equation, so an ∨-node
+      holding one is no tree either. FLAT: a tree whose members are all
       literals; NESTED otherwise
     PLAIN conjunct: not an ∨-node — a literal, a unit, a reference.
       DISJUNCTIVE conjunct: an ∨-node, a negative tree included
+    SINGLE-ATOM TYPE: an arithmetic type of width 1 (below) — bv[1]. Every
+      term ranges over {0, 1}, so ¬(l = r), l = r′ and l′ = r are one
+      literal. Read off the width the owning algebra declares, never off a
+      BA's name
+    COMPLEMENT LITERAL ā of an equation a = (l = r) of a single-atom type:
+      a with ONE side complemented — the constant side when there is one,
+      so `t = 0` and `t = 1` are each other's, otherwise r — as its regime
+      builds a complement: a BDD-backed side by its BDD's complement edge,
+      one O(1) flip of the interned reference (§1 term representation),
+      any other side through the construction hooks, which fold `0′`, `1′`,
+      a BA constant's complement and `t″`. So the complement literal of ā
+      is a again. It is NEG(a) (§3) and the equation the disequation
+      conversion writes for ¬a (§3). Every other atom has none: its
+      complement is ¬a
+    KEY of a literal: the atom it is filed under, with its SIGN — the
+      literal itself, positive, or the atom under its ¬, negative. An
+      equation l = r of a single-atom type is filed with the complement
+      STRIPPED from both sides: l is l₀ or l₀′, r is r₀ or r₀′, the key is
+      l₀ = r₀, and the sign is the PARITY of the stripped complements — so
+      l = r and l′ = r′ are the key's positives, l = r′ and l′ = r its
+      negatives, and ā has a's key with the other sign. A side reads as
+      complemented when it is `1`, the complement of `0`; a BDD-backed
+      side whose reference carries the complement edge — the BDD stores a
+      function and its complement as one node, and which reference carries
+      the edge is a function of content; a plain side `t′`, the hooks
+      having folded `t″`; of two BA constants, the content-second (§1).
+      O(1) per side, a stripped backed side being its node with the edge
+      flipped. The key need not occur in the formula: the census (§6) and
+      the path sweep (§3) count and match literals by key, and
+      `[atm ↦ T/F]` (§3) erases every spelling of atm's key. So a guard's
+      two cases `h = 0` and `h = 1` are one atom in two signs, as `h = 0`
+      and `¬(h = 0)` are at every other width
 
 discharge (both valid in ANY BA — thm:boole-const):
     ∃X. f = 0   ≡   ∀_X f = 0
@@ -447,7 +481,9 @@ expansion the cold run stopped: the two results may differ, both sound
    `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
    that rewrites one, apart from `SIMPLIFY_ATOM`'s arithmetic spelling
    through `NORMALIZE_ARITH` and its disequation conversion (§3), neither of
-   which writes an equation in zero form. Inside `ELIMINATE_FINITE_CLAUSE`,
+   which writes an equation in zero form. In a single-atom type `NEG` writes
+   the negation of an equation as its complement literal (§1), the
+   conversion's own spelling. Inside `ELIMINATE_FINITE_CLAUSE`,
    `ISOLATE_ARITHMETIC` (§7) rewrites a block variable's atoms too: it
    substitutes into them, turns a ring-linear disequation into a BA one,
    and replaces the variable's order atoms by X-free order atoms in the one
@@ -456,8 +492,11 @@ expansion the cold run stopped: the two results may differ, both sound
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
    contains or splits on an atom it already contains: the decomposition's
-   F-arm conjoins the NEGATION of an atom of ψ while `[a ↦ F]` erases every
-   other occurrence, so the vocabulary never grows.
+   F-arm conjoins the NEGATION of an atom of ψ — `NEG(a)`, in a single-atom
+   type its complement literal (§1) — while `[a ↦ F]` erases every other
+   occurrence of every spelling of its key (§1), so the vocabulary never
+   grows. The key itself need not occur in ψ: it is another spelling of a
+   literal ψ already holds.
    The paper's Boole decomposition is spread over the ladder: a
    pin substitutes out through the witness step (spine level), the case
    witness (all branches of one disjunct), and the decomposition's T-arm
@@ -840,12 +879,17 @@ TO_NNF(φ):
     Qx.ψ′ / always ψ′ / sometimes ψ′ ↦ rebuilt over the normalised body
     // One walk: a ¬ met on the way down is pushed one level and the walk
     // continues into the result; ¬¬ folds, a binder or a temporal operator
-    // under ¬ flips, an atom or a reference under ¬ keeps its ¬ — never a
-    // fused ≠, never a negated order operator (inv. 4).
+    // under ¬ flips, an equation of a single-atom type under ¬ becomes its
+    // complement literal (§1), any other atom or a reference under ¬ keeps
+    // its ¬ — never a fused ≠, never a negated order operator (inv. 4).
 
 NEG(ψ) → the NNF of ¬ψ:                      // neg(ψ): computed once per node
     T ↦ F ; F ↦ T ; ¬ψ′ ↦ TO_NNF(ψ′)
-    an atom, or a reference ↦ its ¬            // as written: no ≠, no negated
+    an equation of a single-atom type ↦ its complement literal ā (§1)
+                                             // the conversion's spelling of
+                                             //   ¬a (§3), so a guard's neg
+                                             //   meets its other case
+    any other atom, or a reference ↦ its ¬     // as written: no ≠, no negated
                                              //   order operator (inv. 4)
     ∃x.ψ′ ↦ ∀x.NEG(ψ′) ; ∀x.ψ′ ↦ ∃x.NEG(ψ′)  // a unit's quantifiers flip in —
                                              //   and back out on the second
@@ -917,9 +961,11 @@ GUARD_SPLIT(m₁, m₂) → the NNF of ¬(m₁ ∨ m₂) | ⊥:
 `TO_NNF`, `SIMPLIFY` (TWO PASSES over an NNF formula, in this order: EQUALITY
 PROPAGATION — see below — then the PATH SWEEP: per-path contradiction, unit
 elimination and the tautology dual, every literal of a junction applied to its
-siblings as ONE simultaneous environment (§10) — a strict atom `a < b` it
-holds TRUE making `b < a`, `a = b` and `b = a` FALSE too, by asymmetry and
-irreflexivity, laws of every strict order, so no type is asked — constants
+siblings as ONE simultaneous environment (§10), each literal keyed by its KEY
+(§1), so that in a single-atom type `l = r′` holds the opposite of `l = r` —
+a strict atom `a < b` it holds TRUE making `b < a`, `a = b` and `b = a` FALSE
+too, by asymmetry and irreflexivity, laws of every strict order, so no type
+is asked — constants
 folding through the construction hooks; a COMPOUND GUARD member of a junction (§1,
 `guard_size_max`) is a key like a literal — `g` holds its frame's value and
 `neg(g)`, demanded and cached, the opposite, each matched as a whole node.
@@ -1056,9 +1102,12 @@ the type — a constant with exactly one atom of the algebra below it, as the
 owning algebra answers. `h` then ranges over `{0, q}`, so `h ≠ 0` is
 `h = q`. The sides stand: a side `0` becomes `q`, otherwise `r` becomes
 `r + q`, one BDD operation; in `bv[8]`, `¬(x·4 = 0)` becomes `x·4 = 4`. In a
-type with a single atom (`bv[1]`) every term ranges over `{0, 1}`, so there
-`q = 1` whatever the leaves, with no pass: `¬(0 = r)` becomes `1 = r` and
-`¬(l = r)` becomes `l = r′`. Otherwise the join rides the decision's
+SINGLE-ATOM TYPE (§1) every term ranges over `{0, 1}`, so there `q = 1`
+whatever the leaves, with no pass, and `¬a` becomes the COMPLEMENT LITERAL
+`ā` (§1): `¬(0 = r)` becomes `1 = r`, `¬(l = 1)` becomes `l = 0`, and
+`¬(l = r)` becomes `l = r′`, one complement edge on a backed `r`. `NEG`
+writes the same `ā` (§3), so the two never disagree on a spelling and
+neither undoes the other. Otherwise the join rides the decision's
 NONZERO pass, which then stops only once the meet is `0` and the join
 holds two atoms. An atomless type has no atom, so its disequations stay. An
 equation is never turned into a disequation.
@@ -1069,9 +1118,9 @@ and the join do not depend on the order. It answers NONZERO, a yes deciding
 the disequation as `T`, and then the conversion. It is a test alone and is
 never spelled: when neither fires, the BDD is dropped and the atom stays
 exactly as the decision left it. A conversion writes its equation plainly,
-`r + q` built through the construction hooks, and that equation goes
-through `SIMPLIFY_ATOM` once, as every new atom does. `bv[1]` builds no
-BDD.
+`r + q` built through the construction hooks — in a single-atom type `ā`
+(§1) — and that equation goes through `SIMPLIFY_ATOM` once, as every new
+atom does. `bv[1]` builds no BDD.
 
 **Arithmetic spelling.** `NORMALIZE_ARITH(t)` is the one spelling of a term
 of an arithmetic type (§1, arithmetic form): one bottom-up pass over `t`,
@@ -1184,7 +1233,10 @@ The remaining primitives are defined by their contracts alone:
   `[x ← t]` descends into units (§4) and re-simplifies what it touches
   (§1), `[atm ↦ T/F]` reaches through ∧, ∨ and ¬ alone — units, references and
   temporal operators are opaque, so a formula argument of a reference is not
-  in its vocabulary — and erases every occurrence it reaches.
+  in its vocabulary — and erases every occurrence it reaches of every
+  spelling of atm's KEY (§1), each taking the constant its sign gives: the
+  spellings are read off φ's `atoms_memo` row in one pass over it, and the
+  one rewrite's occurrence test asks for each.
 
   `[x ← t]` is ONE substitution primitive, shared with the rest of the system.
   It prepares `t` itself: a backed `t` is composed as its own BDD, and
@@ -1272,6 +1324,9 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
         r = ⋁ rⱼ                →  insert each rⱼ       // flatten one level
         r already a member      →  skip                 // O(1), hash-consed (asm. 1)
         r a literal whose complement is a member  →  the join is T   // unit elim
+                                // the complement: the literal with its ¬
+                                //   toggled, or its complement literal
+                                //   (§1) — one node construction, O(1)
         r a literal over an equation of an atomless type (§7) with a
           BDD-backed side, or of a type with a single atom (§3, the
           disequation conversion) in either regime, whose TERM_OF (§3) a
@@ -2047,15 +2102,18 @@ TRY_DECOMPOSE(ψ, X, ctx) → formula | ⊥:
     //     ∃X ψ  =  ∃X (a ∧ ψ[a ↦ T])  ∨  ∃X (¬a ∧ ψ[a ↦ F])      — any BA
     // Exact for ANY atom of ψ (inv. 5); arms by DECOMPOSE_ARMS below, a pin
     // atom's T-arm substituting its binder away. Both cofactors erase every
-    // occurrence and an arm keeps at most one ONE-SIGNED guard literal, so
-    // the census below (both signs required) never re-selects the atom
-    // (inv. 5).
+    // occurrence of every spelling of the atom's key (§1), and an arm keeps
+    // at most one ONE-SIGNED guard literal, so the census below (both signs
+    // required) never re-selects the atom (inv. 5).
 
     // CENSUS, rank order COVER: one pass over the member tops of ψ's
     // disjunctive conjuncts — a literal member, or a literal conjunct of
     // an ∧-member, one level deep (equation and order atoms; a negative
     // tree's members count like any other) — counting signed
-    // coverage; a candidate must occur in BOTH signs; rank by total
+    // coverage by KEY (§1): in a single-atom type a literal counts under
+    // its key with its parity sign, so a guard's two cases `h = 0` and
+    // `h = 1` cover one atom in both signs, the candidate a being the key;
+    // a candidate must occur in BOTH signs; rank by total
     // coverage, ties by the weaker side, then content order. The rank
     // only orders the tries — the licence decides. Ranking by cofactor
     // size instead selects atoms that partition the LEAST structure.
@@ -2149,7 +2207,10 @@ DECOMPOSE_ARMS(a, C_T, C_F, X, ctx):
                 over a ∧ C_T : ⊥                  // the pin, if any
     arm_T ← x = ⊥ ? (a ∧ C_T, X) : ((a ∧ C_T)[x ← f₁′], X ∖ {x})
                                                   // binder deleted; a → p = 0
-    arm_F ← (¬a ∧ C_F, X)
+    arm_F ← (NEG(a) ∧ C_F, X)                     // ¬a, in a single-atom type
+                                                  //   its complement literal
+                                                  //   (§1); a guard unit's
+                                                  //   neg(g)
     acc ← an empty SIMPLIFIED_OR_JOIN
     for (φ, Y) in ⟨arm_T, arm_F⟩, smaller |φ| first:
         b ← SIMPLIFY(φ)                                            // inv. 6
@@ -3308,9 +3369,9 @@ inside it.
 | `TRY_FAST_PATHS` (2a, 2b) | leaves: both go straight to `ELIMINATE_BLOCK` — 2a's as one clause `⋀P ∧ l` per negative leaf plus the one clause `⋀P` — never back into `PUSH_BLOCK` |
 | the witness and case-witness steps (§6) | `X` strictly shrinks — the pin or case pin deletes its binder before re-entry; the residual it leaves is free of that binder |
 | the shared-disjunct step (§6) | the sum, at unchanged `|X|`: the `k ≥ 2` disjunctive conjuncts holding `d` become ONE, `d ∨ (r₁ ∧ … ∧ rₖ)`, which lowers the sum by `(k−1)·|d|₈` at least; the joins only fold, and the factoring-edge `SIMPLIFY` grows nothing (the measure, above) |
-| `TRY_DECOMPOSE`, binary arms (§6) | the sum, at unchanged `|X|` — `|X|` strictly smaller in a pin atom's T-arm, whose binder is substituted away: both arms lose every occurrence of the atom, so each disjunctive conjunct carrying it strictly shrinks as the constant folds away, the others are untouched, and the guard is a literal, adding nothing to the sum — one-signed, invisible to the both-signs census; the arm-edge `SIMPLIFY` grows nothing (the measure, above) |
+| `TRY_DECOMPOSE`, binary arms (§6) | the sum, at unchanged `|X|` — `|X|` strictly smaller in a pin atom's T-arm, whose binder is substituted away: both arms lose every occurrence of every spelling of the atom's key (§1), so each disjunctive conjunct carrying one strictly shrinks as the constant folds away, the others are untouched, and the guard is a literal, adding nothing to the sum — one-signed, invisible to the both-signs census; the arm-edge `SIMPLIFY` grows nothing (the measure, above) |
 | `TRY_DECOMPOSE`, a guard unit's arms (§6) | the sum, at unchanged `|X|`: the unit and its `neg` sit in two different junctions, and in each arm every junction holding either folds to a constant or loses the group, so each disjunctive conjunct carrying one strictly shrinks or drops and the others — the copies the licence weighs — are untouched. A guard conjoined as an ∨ adds its count, but its own occurrence takes more: an ∨-junction holding it folds to `T` and drops a conjunct strictly containing the group, an ∧-junction loses it with its spine node. The guard and its `neg` are X-free and leave through `PUSH_BLOCK`'s strip, so the unit census never meets them again; the arm-edge `SIMPLIFY` grows nothing (the measure, above). A split the licence refuses is no edge: the ladder goes on to `EXPAND` |
-| `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of the atom erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
+| `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of every spelling of the atom's key erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
@@ -3423,7 +3484,8 @@ algorithm's:
   untouched subtree by one cached-FV test; `[atm ↦ T/F]` needs the
   analogous guard — `atoms_memo` (§1), a per-node atom vocabulary with
   exactly the substitution's own reach: ∧, ∨ and ¬ alone, units, references
-  and temporal operators opaque (§4). One memo per rewrite, shared across
+  and temporal operators opaque (§4) — asked for every spelling of atm's
+  key (§1). One memo per rewrite, shared across
   every conjunct of the site: the copies overlap.
 - **Unit elimination sweeps once.** Inside `SIMPLIFY`, the literal
   conjuncts' truth assignments bind DISTINCT atoms — a complement pair has

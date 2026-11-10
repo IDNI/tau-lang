@@ -177,6 +177,9 @@ tref nnf_down(tref n) {
 	// `neg(ψ)` IS the NNF of `¬ψ` (§1), so a hit ends this subtree: the
 	// walk descends into a formula that is already normalised.
 	if (const tref hit = neg_of<node>(psi); hit != nullptr) return hit;
+	// The disequation conversion's own spelling, so a guard's `neg` meets
+	// its other case (§3).
+	if (const tref c = single_atom_complement<node>(psi)) return c;
 	tref r;
 	// A chain handed to the walk is raw: the n-ary builder folds left
 	// through the hooks (the neutral seed folds away on the first step),
@@ -190,9 +193,10 @@ tref nnf_down(tref n) {
 	// The rest is one level of the existing push: `¬¬` folds, a binder
 	// flips (never renaming — its builders pass `calculate_quant_id =
 	// false`), `always` / `sometimes` dualise, a sugar connective
-	// dualises. With `fuse_atoms = false` an ATOM comes back unchanged,
-	// which is invariant 4: no `bf_neq`, no negated or mirrored order
-	// operator is ever built here. A reference falls through the same way.
+	// dualises. With `fuse_atoms = false` any other ATOM comes back
+	// unchanged, which is invariant 4: no `bf_neq`, no negated or mirrored
+	// order operator is ever built here. A reference falls through the same
+	// way.
 	else r = push_negation_one_in<node, true, false>(n);
 	// The walk descends below what `down` returns but never rewrites it, so
 	// a rewrite that folds to a lone negation (a factoring left with one

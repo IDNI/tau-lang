@@ -577,6 +577,30 @@ TEST_CASE("N14: an arithmetic order atom has one spelling") {
 		}
 	}
 }
+
+TEST_CASE("N24: in bv[1] the NEG of an equation is its complement literal") {
+	const size_t bv1 = bv_type_id<node_t>(1);
+	const tref x = tau::build_bf_variable("n24x", bv1);
+	const tref y = tau::build_bf_variable("n24y", bv1);
+	const tref z = tau::build_bf_variable("n24z", bv1);
+	const tref a = tau::build_bf_eq(x, _0<node_t>(bv1));
+	const tref b = tau::build_bf_eq(y, z);
+	// the disequation conversion's spelling, and back on the second NEG
+	CHECK(neg_nnf(a) == single_atom_complement<node_t>(a));
+	CHECK(neg_nnf(neg_nnf(a)) == a);
+	CHECK(nnf(neg(b)) == single_atom_complement<node_t>(b));
+	// a conditional on `x = 0`, whose else-case holds `x = 1`, keeps its
+	// guards: the split pairs them as complements
+	const tref abar = single_atom_complement<node_t>(a);
+	const tref p = tau::build_bf_eq(y, _0<node_t>(bv1));
+	const tref q = tau::build_bf_eq(z, _0<node_t>(bv1));
+	const tref in = disj(conj(a, p), conj(abar, q));
+	const tref got = neg_nnf(nnf(in));
+	CHECK(got == nnf(disj(conj(a, single_atom_complement<node_t>(p)),
+		conj(abar, single_atom_complement<node_t>(q)))));
+	CHECK(no_fused_atoms(got));
+	CHECK(are_nso_equivalent<node_t>(got, neg(in)));
+}
 #endif // TAU_PACK_HAS_BA_BV
 
 TEST_CASE("N15: a lattice order and a non-arithmetic order keep their spelling") {

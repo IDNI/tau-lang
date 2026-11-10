@@ -20,6 +20,7 @@
 #include <algorithm>
 
 #include "ctx.h"
+#include "normal_forms.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -240,6 +241,7 @@ template <NodeType node>
 tref complement_of(tref l) {
 	using tau = tree<node>;
 	if (is_child<node>(l, tau::wff_neg)) return tau::trim2(l);
+	if (const tref c = single_atom_complement<node>(l)) return c;
 	return build_wff_neg<node>(l);
 }
 

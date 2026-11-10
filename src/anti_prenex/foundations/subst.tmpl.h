@@ -29,6 +29,7 @@
 #define __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__SUBST_TMPL_H__
 
 #include <algorithm>
+#include <optional>
 
 #include "ctx.h"
 
@@ -44,6 +45,35 @@ bool reach_structural(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	return t.is(tau::wff_and) || t.is(tau::wff_or) || t.is(tau::wff_neg);
+}
+
+/// `[atm ↦ T/F]`'s descent. A wrapper with a row is entered iff `holds`
+/// finds a target in its vocabulary — one lookup, never a walk (§10). A
+/// wrapper WITHOUT a row is a spine node of the chain being walked (the fill
+/// gave every other wrapper in the reach one) and is entered
+/// unconditionally. Below a wrapper only the reach is entered: ∧, ∨ and ¬
+/// (§4). A unit, a reference and a temporal operator have the empty
+/// vocabulary and stop at their wrapper.
+template <NodeType node, typename Holds>
+auto vocabulary_reach(const Holds& holds) {
+	return [&holds](tref m) -> bool {
+		if (!tree<node>::get(m).is(tree<node>::wff))
+			return reach_structural<node>(m);
+		const tref_set* row = find<node, table::atoms_memo>(m);
+		return row == nullptr || holds(row->items);
+	};
+}
+
+/// Whether the atom @p s spells the KEY @p k of an equation of the
+/// single-atom type @p type (§1), and if so whether it reads as the
+/// complement of the literal @p k was taken from.
+template <NodeType node>
+std::optional<bool> key_spelling(tref s, const canon_t& k, size_t type) {
+	if (!is_child<node>(s, tree<node>::bf_eq)
+		|| find_ba_type<node>(s) != type) return std::nullopt;
+	const canon_t ks = literal_key<node>(s);
+	if (!tree<node>::subtree_equals(ks.key, k.key)) return std::nullopt;
+	return ks.flipped != k.flipped;
 }
 
 } // namespace subst_detail
@@ -105,30 +135,39 @@ tref subst_atom(tref phi, tref atm, bool value) {
 	DBG(assert(phi != nullptr && atm != nullptr);)
 	DBG(assert(is_atomic_fm<node>(atm));)
 	DBG(assert(tau::get(phi).is(tau::wff));)
-	// The guard's first call fills `atoms_memo` for every non-spine wrapper
-	// in the reach below `phi`, so every later guard is a lookup plus a
-	// binary search.
-	if (!has_atom<node>(phi, atm)) return phi;
-	const tref cst = value ? tau::_T() : tau::_F();
-	// Descent. A wrapper with a row is entered iff its vocabulary holds
-	// `atm` — one lookup, never a walk (§10). A wrapper WITHOUT a row is a
-	// spine node of the chain being walked (the fill gave every other
-	// wrapper in the reach one) and is entered unconditionally. Below a
-	// wrapper only the reach is entered: ∧, ∨ and ¬ (§4). A unit, a
-	// reference and a temporal operator have the empty vocabulary and stop
-	// at their wrapper.
-	auto reach = [&](tref m) -> bool {
-		if (!tau::get(m).is(tau::wff)) return reach_structural<node>(m);
-		const tref_set* row = find<node, table::atoms_memo>(m);
-		return row == nullptr || std::binary_search(row->items.begin(),
-			row->items.end(), atm, tau::subtree_less);
+	// The atom row's first query fills `atoms_memo` for every non-spine
+	// wrapper in the reach below `phi`, so every later guard is a lookup.
+	const size_t type = single_atom_equation_type<node>(atm);
+	if (type == 0) {
+		if (!has_atom<node>(phi, atm)) return phi;
+		const tref cst = value ? tau::_T() : tau::_F();
+		auto holds = [atm](const trefs& row) {
+			return std::binary_search(row.begin(), row.end(), atm,
+				tau::subtree_less);
+		};
+		auto reach = vocabulary_reach<node>(holds);
+		// `replace_if`: an occurrence becomes the constant, nothing below
+		// it is entered, and every changed parent is rebuilt through the
+		// hooked constructor, which folds the constant out of a chain or
+		// collapses the chain, and folds `¬T`/`¬F`. A shared subtree is
+		// rewritten once (the traversal's cache).
+		return rewriter::replace_if<node>(phi, atm, cst, reach);
+	}
+	// Every spelling of `atm`'s key the vocabulary holds, each with the
+	// constant its parity gives: the census counted them all as one atom.
+	const canon_t k = literal_key<node>(atm);
+	subtree_map<node, tref> changes;
+	for (tref s : atoms<node>(phi))
+		if (const std::optional<bool> flip = key_spelling<node>(s, k, type))
+			changes.emplace(s, value != *flip ? tau::_T() : tau::_F());
+	if (changes.empty()) return phi;
+	auto holds = [&changes](const trefs& row) {
+		return std::ranges::any_of(changes, [&row](const auto& c) {
+			return std::binary_search(row.begin(), row.end(), c.first,
+				tau::subtree_less); });
 	};
-	// `replace_if`: an occurrence becomes the constant, nothing below it is
-	// entered, and every changed parent is rebuilt through the hooked
-	// constructor, which folds the constant out of a chain or collapses the
-	// chain, and folds `¬T`/`¬F`. A shared subtree is rewritten once (the
-	// traversal's cache).
-	return rewriter::replace_if<node>(phi, atm, cst, reach);
+	auto reach = vocabulary_reach<node>(holds);
+	return rewriter::replace_if<node>(phi, changes, reach);
 }
 
 // --- atoms_memo ----------------------------------------------------------------------
@@ -185,9 +224,16 @@ const trefs& atoms(tref n) {
 
 template <NodeType node>
 bool has_atom(tref n, tref atm) {
-	const trefs& as = atoms<node>(n);
-	return std::binary_search(as.begin(), as.end(), atm,
-		tree<node>::subtree_less);
+	using namespace subst_detail;
+	const size_t type = single_atom_equation_type<node>(atm);
+	if (type == 0) {
+		const trefs& as = atoms<node>(n);
+		return std::binary_search(as.begin(), as.end(), atm,
+			tree<node>::subtree_less);
+	}
+	const canon_t k = literal_key<node>(atm);
+	return std::ranges::any_of(atoms<node>(n), [&k, type](tref s) {
+		return key_spelling<node>(s, k, type).has_value(); });
 }
 
 // --- φ[x ← t] ------------------------------------------------------------------------

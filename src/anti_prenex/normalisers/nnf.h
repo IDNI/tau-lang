@@ -7,7 +7,9 @@
  *
  * NEGATION AT FORMULA LEVEL (invariant 4): no `bf_neq` and no negated or
  * mirrored order operator is ever built here, so `¬(f = 0)` stays spelled
- * that way and an atom under a `¬` keeps it. That is what separates this pass
+ * that way and an atom under a `¬` keeps it — but an equation of a
+ * single-atom type, which becomes its complement literal (§1,
+ * `single_atom_complement`). That is what separates this pass
  * from `tau_lang::to_nnf`, which fuses a negated atom into `!=`, `!<`, … —
  * hence its own memo slot and the `fuse_atoms = false` instantiation of
  * `push_negation_one_in`.
@@ -55,8 +57,9 @@ tref to_canonically_factored_nnf(tref phi);
  * @brief §3 `NEG(ψ)`: the NNF of `¬ψ`, a pure function of the node, computed
  * on first demand and kept in the `neg(φ)` slot (dag.h `neg_of` / `set_neg`).
  *
- * `T ↦ F`, `F ↦ T`, `¬ψ′ ↦ TO_NNF(ψ′)`; an atom or a reference gets its `¬`
- * as written; a binder flips (`∃ ↔ ∀`, never renaming); `always` and
+ * `T ↦ F`, `F ↦ T`, `¬ψ′ ↦ TO_NNF(ψ′)`; an equation of a single-atom type
+ * becomes its complement literal (§1); any other atom or a reference gets
+ * its `¬` as written; a binder flips (`∃ ↔ ∀`, never renaming); `always` and
  * `sometimes` dualise; `⋀ⱼ mⱼ` is De Morgan; `⋁ⱼ mⱼ` is the FACTORED
  * negation — the shared conjuncts pulled out first, so that the enclosing
  * `∃` distributes over a flat disjunction instead of expanding a conjunction

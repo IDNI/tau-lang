@@ -7,7 +7,8 @@
  *
  * The pieces come from the files below: `members`, `formula_size`,
  * `fv_intersect`, `without`, `concat`, `complement_of` and the literal shapes
- * (foundations/dag.h) for the census, the licence and the arms, `has_atom`
+ * (foundations/dag.h) for the census, the licence and the arms, `literal_key`
+ * (heuristics/syntactic_path_simplification.h) for the census's keys, `has_atom`
  * and `subst_atom` (foundations/subst.h) for the touched region and its
  * cofactors, `term_of` (foundations/terms.h) with `cof_pin`
  * (witness/witness.h) for the pin and `subst_var` (foundations/subst.h) for
@@ -96,12 +97,14 @@ std::optional<tref> try_decompose(tref psi, const block& X, ctx<node>& c) {
 
 	// THE CENSUS, one pass over the member tops of the disjunctive
 	// conjuncts; an ∧-member's literal conjuncts count, one level deep, as a
-	// disjunct that is a conjunction holds its case atoms there.
+	// disjunct that is a conjunction holds its case atoms there. A literal
+	// counts under its KEY (§1), so `h = 0` and `h = 1` are one atom.
 	subtree_map<node, coverage> census;
 	auto count = [&census](tref l) {
 		if (!is_literal<node>(l)) return;
-		coverage& k = census[atom_of<node>(l)];
-		++(is_negated_atom<node>(l) ? k.neg : k.pos);
+		const canon_t key = literal_key<node>(l);
+		coverage& k = census[key.key];
+		++(key.flipped ? k.neg : k.pos);
 	};
 	for (tref s : cs) {
 		if (!is_child<node>(s, tau::wff_or)) continue;
