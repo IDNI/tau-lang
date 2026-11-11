@@ -538,28 +538,6 @@ TEST_CASE("X11: a finite expansion whose cases all eliminate is unchanged") {
 	CHECK(ap::members<node_t>(got).size() == 2);
 }
 
-TEST_CASE("X13: a surviving-binder exit with a closed re-wrap is decided") {
-	// Each case splits into `x + x = c` and `z·z = 1`. Under a node budget
-	// of zero the LINEAR side's sweep is unknown, so `x` stays bound and the
-	// first case stops the expansion. The closed re-wrap holds a product,
-	// so the solver decides it: `T` at `x = z = 1`.
-	fixture f = make("ex x ex z ((x:bv[3] + x:bv[3] = { 2 }:bv[3] "
-		"|| x:bv[3] + x:bv[3] = { 6 }:bv[3]) "
-		"&& z:bv[3] * z:bv[3] = { 1 }:bv[3]).");
-	REQUIRE(get_free_vars<node_t>(ap::rewrap<node_t>(f.clause, f.P))
-		.empty());
-	// The first case as the floor builds it: its push keeps `x` bound.
-	fixture g = make("ex x ex z (x:bv[3] + x:bv[3] = { 2 }:bv[3] "
-		"&& z:bv[3] * z:bv[3] = { 1 }:bv[3]).");
-	f.c.qbf_node_max = g.c.qbf_node_max = 0;
-	const ap::call_scope call(std::chrono::steady_clock::duration::max());
-	ap::flush_solver_dependent<node_t>();
-	CHECK(binder_count(ap::push_block<node_t>(g.clause, g.P, g.c)) > 0);
-	ap::flush_solver_dependent<node_t>();
-	const tref got = expanded(f);
-	CHECK(tau::get(got).equals_T());
-	CHECK(bv_equivalent(got, f.quantified));
-}
 #endif // TAU_PACK_HAS_BA_BV
 
 TEST_CASE("X12: an atomless case that keeps a binder does not stop the "

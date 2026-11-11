@@ -146,15 +146,15 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X,
 
 /**
  * @brief §7 `FINITE_TIER2(clause, X, ctx)`: one query per variable-disjoint
- * part holding a non-positive conjunct, smallest first, then one joint
- * closing over the re-wraps once two of them share a free variable.
+ * part holding a non-positive conjunct, smallest first.
  *
  * `∃X` distributes over the parts, and a part of positives alone is its
  * own `pos`, which the caller emits, so it is left out. The per-part
  * closings lose no validity, but UNSATISFIABILITY does not distribute: two
  * open parts may share a free variable satisfiable only under incompatible
- * assignments, and the one joint closing detects that. A part decided `F`
- * decides the clause, and the later parts are never queried (invariant 7).
+ * assignments, which is found when an enclosing block closes the re-wrapped
+ * survivors. A part decided `F` decides the clause, and the later parts are
+ * never queried (invariant 7).
  *
  * A negative the squeeze left free of the block — `¬(x + b = x + c)` gives
  * `¬(b + c = 0)` — is a part of its own over no variable, and its query is

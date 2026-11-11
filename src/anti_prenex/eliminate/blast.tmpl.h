@@ -19,10 +19,11 @@
  *
  * THE BUDGET: the universe `V` is append-only, so its growth since the
  * sweep began is the sweep's allocation count. The universe's node cap
- * stops it at `ctx.qbf_node_max`: the insertion that would pass the cap
- * stores nothing and raises the cap's flag, every memoised operation then
- * answers at once, the walk stops at its next node, and the sweep returns
- * nothing. A FAIL stops the walk the same way.
+ * stops it at its budget, `ctx.qbf_node_max` for a closed sweep and
+ * `ctx.qbf_open_node_max` for an open one: the insertion that would pass
+ * the cap stores nothing and raises the cap's flag, every memoised
+ * operation then answers at once, the walk stops at its next node, and the
+ * sweep returns nothing. A FAIL stops the walk the same way.
  *
  * A BINDER RUN, neighbouring binders of one kind, is quantified in one
  * pass. Over a junction the quantifier meets the members: `∀` over `⋀` and
@@ -548,11 +549,12 @@ struct swept {
 };
 
 /// The sweep over the canonical key `k`, or nothing when its bits need more
-/// ids than the universe has, it outgrew `ctx.qbf_node_max`, a FAIL stopped
-/// it, or the full-table flag stood. An OPEN sweep, `open > 0`, takes the
-/// first `open` binders of `k`, all of one kind, as the run and leaves their
-/// bits free: the body under them is ONE BDD `B`, whatever its shape, read
-/// as `B = 1` and `B ≠ 0` (§7 DECIDE_FINITE_OPEN).
+/// ids than the universe has, it outgrew its budget (`ctx.qbf_node_max`,
+/// `ctx.qbf_open_node_max` when open), a FAIL stopped it, or the full-table
+/// flag stood. An OPEN sweep, `open > 0`, takes the first `open` binders of
+/// `k`, all of one kind, as the run and leaves their bits free: the body
+/// under them is ONE BDD `B`, whatever its shape, read as `B = 1` and
+/// `B ≠ 0` (§7 DECIDE_FINITE_OPEN).
 template <NodeType node>
 std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	using tau = tree<node>;
@@ -596,7 +598,8 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	DBG(assert(open == 0 || run.size() == open);)
 	const std::vector<uint_t> bits = s.bits_of(run);
 	if (call_failed()) return std::nullopt;
-	const node_cap_scope cap(engine::V.size() + c.qbf_node_max);
+	const node_cap_scope cap(engine::V.size()
+		+ (open ? c.qbf_open_node_max : c.qbf_node_max));
 	// The run needs no abstraction of its own: under ∀ it holds iff the
 	// body is 1, under ∃ unless the body is 0.
 	const bool conj = is_child<node>(body, tau::wff_and);
@@ -626,17 +629,6 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	return swept{ truth, truth };
 }
 
-/// Does the routed query @p k hold LINEAR content (§1)? Every arithmetic
-/// operator and order atom the router lets reach the sweep is LINEAR.
-template <NodeType node>
-bool holds_linear(tref k) {
-	using tau = tree<node>;
-	return tau::get(k).find_top([](tref m) {
-		const tau& t = tau::get(m);
-		return t.is(tau::bf_lt) || is_non_boolean_term<node>(m);
-	}) != nullptr;
-}
-
 /// The verdict the tables hold on the canonical key @p k: `qbf_memo`, then
 /// a `sat` / `unsat` entry of `solver_memo`, so that an earlier fallback's
 /// verdict decides without a sweep (constant before exponential, invariant
@@ -663,12 +655,8 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	}
 	// FAIL aborts the call: no budget miss for ASK to make up (§7).
 	if (call_failed()) return std::nullopt;
-	// TODO (HIGH) restore the solver fallback for linear queries once the
-	// guard estimates cost and the sweep's linear reading is optimised.
-	if (!blast_detail::holds_linear<node>(k)) {
-		const answer a = ask<node>(k);
-		if (a != answer::unknown) return a == answer::sat;
-	}
+	if (const answer a = ask<node>(k); a != answer::unknown)
+		return a == answer::sat;
 	taint<node>();
 	return std::nullopt;
 }
@@ -698,14 +686,10 @@ closing decide_finite_open(tref all, tref ex, ctx<node>& c) {
 		return r->truth ? closing::valid
 			: !r->dual_truth ? closing::unsat : closing::neither;
 	}
-	// FAIL aborts the call: no budget miss for ASK to make up (§7).
+	// A FAIL aborts the call and taints already.
 	if (call_failed()) return closing::unknown;
-	// No solver behind LINEAR content, as in `decide_finite` (§9).
-	if (!holds_linear<node>(all)) {
-		const closing r = ask_closings<node>(all, ex);
-		if (r != closing::unknown) return r;
-	}
-	// One stopped sweep, one taint source, for both closings (§1).
+	// No ASK: the enclosing block that closes the re-wrap decides it. One
+	// stopped sweep, one taint source, for both closings (§1).
 	taint<node>();
 	return closing::unknown;
 }

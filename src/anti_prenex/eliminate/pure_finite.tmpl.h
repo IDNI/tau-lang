@@ -328,29 +328,11 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c) {
 		return decide_finite_open<node>(all, ex, c); };
 	auto fold = [&c](tref p) { return fold_small_units<node>(p, c); };
 	join_builder<node, true> acc;
-	trefs open;
 	for (const auto& sized : by_size) {
-		const size_t i = sized.second;
 		// §7 FINITE_QUERY on the part.
-		const tref r = query_or_rewrap<node>(ps[i].conjuncts,
-			ps[i].vars, decide, close, fold);
-		if (!tau::get(r).equals_T() && !tau::get(r).equals_F())
-			open.push_back(r);
-		if (acc.insert(r)) return _F<node>();
-	}
-	// THE JOINT CLOSING, over all survivors once two share a free variable.
-	bool shared = false;
-	for (size_t i = 0; i < open.size() && !shared; ++i)
-		for (size_t j = i + 1; j < open.size() && !shared; ++j)
-			shared = fv_meets<node>(open[i],
-				get_free_vars<node>(open[j]));
-	if (shared) {
-		const tref joint = simplified_and_join<node>(open);
-		const trefs Z = get_free_vars<node>(joint);
-		const tref q = term_handle<node>::convert_to_tau_terms(
-			rewrap<node>(joint, Z));
-		if (decide_finite<node>(canonicalise_binder_ids<node>(q), c)
-			== false) return _F<node>();
+		const part<node>& p = ps[sized.second];
+		if (acc.insert(query_or_rewrap<node>(p.conjuncts, p.vars, decide,
+			close, fold))) return _F<node>();
 	}
 	return acc.result();
 }

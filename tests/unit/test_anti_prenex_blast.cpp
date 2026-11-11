@@ -209,25 +209,36 @@ TEST_CASE("B14: a capped sweep is nothing, and the same query sweeps "
 #endif
 }
 
-TEST_CASE("B17: a LINEAR query past the budget is unknown, never the solver's") {
-	// `11·x = 7` over bv[6] at `x = 53`. No solver stands behind a LINEAR
-	// sweep (§9): the capped call taints and asks nothing, and the same
-	// query sweeps uncapped, where ASK agrees.
-	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
-		"ex x (x:bv[6] * { 11 }:bv[6] = { 7 }:bv[6])."));
-	{
-		qbf_node_max_guard g(0);
-		auto c = ctx_of(k);
-		const size_t before = ap::taint_count<node_t>();
-		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
-		CHECK(ap::taint_count<node_t>() == before + 1);
-	}
+TEST_CASE("B17: a LINEAR query past the budget is the solver's, which decides "
+	"it") {
+	// `11·x = 7` over bv[6] at `x = 53`; `x ⊞ x = 1` over bv[4] never, a
+	// double being even. The capped call asks the solver, untainted, and
+	// the same query sweeps uncapped to the same verdict.
+	struct row { const char* q; bool truth; };
+	const row rows[] = {
+		{ "ex x (x:bv[6] * { 11 }:bv[6] = { 7 }:bv[6]).", true },
+		{ "ex x (x:bv[4] + x:bv[4] = { 1 }:bv[4]).", false } };
+	for (const row& r : rows) {
+		INFO(std::string(r.q));
+		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
+		{
+			qbf_node_max_guard g(0);
+			auto c = ctx_of(k);
+			const size_t before = ap::taint_count<node_t>();
+			CHECK(ap::decide_finite<node_t>(k, c) == r.truth);
+			CHECK(ap::taint_count<node_t>() == before);
+		}
 #ifdef TAU_CACHE
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
-	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+		CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
+			== (r.truth ? ap::answer::sat : ap::answer::unsat));
+		CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
-	CHECK(decide(k) == true);
-	CHECK(ap::ask<node_t>(k) == ap::answer::sat);
+		ap::flush_solver_dependent<node_t>();
+		CHECK(decide(k) == r.truth);
+#ifdef TAU_CACHE
+		CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == r.truth);
+#endif
+	}
 }
 
 TEST_CASE("B15: the full-table flag stops a sweep, which leaves it raised") {

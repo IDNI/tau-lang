@@ -329,7 +329,8 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `order` | the global order (§1), the same for every component and every call — free variables on top, the innermost block at the **bottom** |
 | `prio` | variable priority. inner → **higher** rank; within a component the non-arithmetic variables rank outermost (§5) — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
 | `subsume_max` | threshold on a clause's negative count, above which `SUBSUME_NEGATIVES` (finite method only) skips its O3 scan. `K = 32`. Free to tune: subsumption costs no precision, so neither taint nor flush attaches (cache scope, below) |
-| `qbf_node_max` | node budget for the BDD sweep of `DECIDE_FINITE` and of `DECIDE_FINITE_OPEN` — peak live nodes of ONE sweep, checked by allocation high-water mark — past which it falls back to `ASK`. `K′ = 2²⁵` |
+| `qbf_node_max` | node budget for the BDD sweep of `DECIDE_FINITE` — peak live nodes of ONE sweep, checked by allocation high-water mark — past which it falls back to `ASK`. `K′ = 2²⁵` |
+| `qbf_open_node_max` | node budget for the BDD sweep of `DECIDE_FINITE_OPEN`, counted as `qbf_node_max`'s, past which the open query re-wraps undecided, no `ASK` posed. An open query only detects: the enclosing block that closes the re-wrap decides it, so a smaller budget here spares work that block repeats. `2²⁰` |
 | `case_max` | threshold on a case pin's branch count, above which the case witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines — each branch copies the surrounding spine, repaid only by the deleted binder; past it the conjunct is left to the decomposition and `EXPAND` (§6). `K″ = 16`. Phase 2's `TRY_WITNESS_DEEP` predates any ctx and reads the constant `K″` bare |
 | `accept_growth` | growth factor of the per-component SIZE ACCEPTANCE (§5): a component push whose result exceeds `max(γ·\|input\|, accept_floor)` is discarded for the re-wrapped input (inv. 3). `γ = 16`. Neither taint nor flush attaches (cache scope, below) |
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
@@ -355,11 +356,11 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `solver_memo` | canonical closed query → `sat`/`unsat`/`unknown`, the query's terms in `FINISH_TERMS`' spelling (§3), so its keys are canonical. GLOBAL — valid per solver configuration, flushed when it changes (cache scope, below) |
 | `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by the own sweeps of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
 
-Every constant above (`K`, `K′`, `K″`, `γ`, the floor, the propagation
-factor, the width budget, the occurrence limit and the case budget) is provisional pending
-benchmarks.
+Every constant above (`K`, `K′`, the open budget, `K″`, `γ`, the floor,
+the propagation factor, the width budget, the occurrence limit and the case
+budget) is provisional pending benchmarks.
 
-COMPONENT STATE — `type`, `prio`, the five component knobs and
+COMPONENT STATE — `type`, `prio`, the six component knobs and
 `keep_functional` — is set at component setup (§5) and
 lives for that component alone. PHASE STATE — `order` and the callback `kf` —
 is the same for every component of phase 4: the global order (§1), read
@@ -401,11 +402,13 @@ table) — while `cof_memo`'s key is the term as it arrives, a kept chain
 included. Every tie-break is the content order (§1), so no entry embeds
 construction history, and every BDD is built under the one global order
 (§1), so a BDD-valued entry — `push_memo`, `elim_memo`, `cof_memo`, `term_of_memo` — holds
-in every call. Six knobs sit in no key — the solver configuration,
-`qbf_node_max`, `accept_growth`, `accept_floor`, `expand_case_max` and the
-call's `time_limit` — and are handled three ways. TAINT: a computation that hit a budget — a
+in every call. Seven knobs sit in no key — the solver configuration,
+`qbf_node_max`, `qbf_open_node_max`, `accept_growth`, `accept_floor`,
+`expand_case_max` and the call's `time_limit` — and are handled three ways.
+TAINT: a computation that hit a budget — a
 `qbf_node_max` sweep abandoned to `ASK` that ended
-`unknown`, ONE source per abandoned sweep, so an open query whose one
+`unknown`, or a `qbf_open_node_max` sweep that stopped, ONE source per
+stopped sweep, so an open query whose one
 projection serves both closings counts once — returns its result (sound,
 inv. 3) but writes no `push_memo`/`elim_memo` entry, and taint is
 transitive through every result
@@ -425,8 +428,8 @@ outside every cache (§5) and acts only by re-wrapping a formula that later
 keys contain, so a re-tuned γ or floor re-judges the same pushes. `qbf_memo`
 is exempt from every flush: `DECIDE_FINITE` and `DECIDE_FINITE_OPEN` record
 there only verdicts their own BDD sweeps produced — mathematical truths —
-while verdicts from their `ASK` fallback live in `solver_memo` under that
-table's flush rule. TAINT for the
+while verdicts from `DECIDE_FINITE`'s `ASK` fallback live in `solver_memo`
+under that table's flush rule. TAINT for the
 time limit too: a check point past it takes the graceful exit beside it
 (§3) and increments `taint_count` each time, so no `push_memo`/`elim_memo`
 entry holds a computation it cut short; `ASK` reads the clock after its
@@ -1654,7 +1657,7 @@ PUSH_EX_BLOCK(body, X, kf):
                                                   //   on ∃X over the body as it
                                                   //   stands (§1)
         ctx.subsume_max ← K = 32 ; ctx.qbf_node_max ← K′ = 2²⁵
-        ctx.case_max ← K″ = 16
+        ctx.qbf_open_node_max ← 2²⁰ ; ctx.case_max ← K″ = 16
         ctx.accept_growth ← γ = 16 ; ctx.accept_floor ← 2²⁰
                                                   // constants (§1, ctx table)
         ctx.push_memo, ctx.elim_memo, ctx.cof_memo, ctx.atoms_memo,
@@ -2803,14 +2806,11 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
  4. b ← T if B = ∅ else ELIMINATE_PURE_FINITE_CLAUSE(B, X_B, ctx)
     if b = F: return F                                // one side false decides
  5. a ← T if A = ∅ else SOLVE_ARITHMETIC(A, X_A, ctx)
- 6. // ∀Z distributes over ∧, so the per-side closings lose no VALIDITY; joint
-    // UNSATISFIABILITY does not distribute — the sides may share free
-    // variables satisfiable only under incompatible assignments, and one
-    // joint ask restores the pre-split single-query precision. frozen is
-    // excluded: unsat of a sub-conjunction already decides.
-    if a is a surviving binder and b ∉ {T, F} and FV(a) ∩ FV(b) ≠ ∅:
-        if ASK(∃Z.(a ∧ b), ctx) = unsat: return F
- 7. return SIMPLIFIED_AND_JOIN(frozen, indep, b, a)
+ 6. // ∀Z distributes over ∧, so the per-side closings lose no VALIDITY;
+    // UNSATISFIABILITY does not distribute — two open sides may share free
+    // variables satisfiable only under incompatible assignments. That F is
+    // found when an enclosing block closes them and decides the closed query.
+    return SIMPLIFIED_AND_JOIN(frozen, indep, b, a)
 ```
 
 ```
@@ -3177,8 +3177,8 @@ FINITE_TIER2(clause, X, ctx) → formula:
     // conjuncts, or a nested tree's non-literal members), a swallowed
     // binder unit, or a LINEAR conjunct. NP-complete even closed, so
     // the ladder inside the tier is by representation cost (inv. 8): one
-    // shared BDD sweep, then the solver (inside DECIDE_FINITE and
-    // DECIDE_FINITE_OPEN), then
+    // shared BDD sweep, then the solver on a closed query (inside
+    // DECIDE_FINITE), then
     // surrender — never the 2^k formula expansion. A negative tree blasts
     // as written: BIT_BLAST is compositional.
     // ONE QUERY PER PART. A query needs only what its non-positive
@@ -3192,23 +3192,17 @@ FINITE_TIER2(clause, X, ctx) → formula:
     // NEGATIVE_CONDITION's absorption rule applied to a query instead of
     // a literal: a nested tree's non-literal rest, or several negative
     // conjuncts, touch only some components, and the untouched ones never
-    // enter the blast.
-    acc ← an empty SIMPLIFIED_AND_JOIN ; open ← []
+    // enter the blast. ∀Z distributes over ∧, so the per-part closings
+    // lose no validity; unsatisfiability does not distribute — two open
+    // parts may share free variables satisfiable only under incompatible
+    // assignments. That F is found when an enclosing block closes the
+    // re-wrapped survivors and decides the closed query.
+    acc ← an empty SIMPLIFIED_AND_JOIN
     for part in PARTS(the conjuncts of clause, X) holding a
             non-positive conjunct, smallest first:
         r ← FINITE_QUERY(⋀part, X ∩ FV(⋀part), ctx)
-        if r is a re-wrap: open += r
         insert r into acc
         if acc decided F: break                          // eager F (inv. 7)
-    // JOINT UNSATISFIABILITY — the router's step 6 in kind. ∀Z distributes
-    // over ∧, so the per-part closings lose no validity; unsatisfiability
-    // does not distribute: two open parts may share free variables that
-    // are satisfiable only under incompatible assignments, which the one
-    // query over the whole clause caught. One closing over the survivors
-    // together restores that precision; a part decided T or F needs none,
-    // and survivors sharing no free variable are independent.
-    if |open| ≥ 2 and some free variable occurs in two members of open:
-        if DECIDE_FINITE(∃Z. ⋀open, ctx) = F: return F       // Z = FV(⋀open)
     return acc's result
 
 FINITE_QUERY(clause, X, ctx) → formula:
@@ -3392,17 +3386,13 @@ DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
     if kE reads F: return F
     if kA reads F and kE reads T: return undecided
     B ← the BDD sweep over BIT_BLAST(kA), Z's bits free, budgeted by
-        ctx.qbf_node_max
+        ctx.qbf_open_node_max
     if B was built:                       // mathematical truths — never
         ctx.qbf_memo[kA] ← (B = 1)        //   flushed (§1)
         ctx.qbf_memo[kE] ← (B ≠ 0)
         B = 1 ⇒ return T ; B = 0 ⇒ return F ; else return undecided
-    // The budget stopped B: the solver path's two closings, none for
-    // LINEAR content (§9).
-    if kA holds no LINEAR content:
-        if ASK(kA, ctx) = sat:   return T
-        if ASK(kE, ctx) = unsat: return F
-        if neither ASK answered unknown: return undecided
+    // The budget stopped B: no ASK. The enclosing block that closes the
+    // re-wrap decides it, through DECIDE_FINITE and its ASK.
     ctx.taint_count ← ctx.taint_count + 1   // ONE taint source per query: the
     return undecided                        //   one stopped sweep is its one
                                             //   budget hit (§1, cache scope)
@@ -3481,9 +3471,9 @@ inside it.
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
-| `FINITE_TIER2` | one query per variable-disjoint part of the clause, then at most one joint closing over the surviving re-wraps — rewrites, no recursion; each part decided or re-wrapped exactly once |
+| `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
-| `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max`, then at most two `ASK`s |
+| `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |
 | `PROCESS_ALL_BLOCKS` | one post-order pass over a finite tree; each run is eliminated once |
 | §5 size acceptance | no recursion edge: the test runs on a COMPLETED component push and only replaces its result by a re-wrap (inv. 3) |
 | the consistency check (§6) | no recursion edge: one §7 call on the positives, which never re-enters the push; it returns `F` or the push proceeds on the unchanged body |
@@ -3513,12 +3503,6 @@ how long a caller waits.
   multiply. The estimate's form and its threshold are left to the
   linear-arithmetic benchmark; a declined conjunct stays the solver's, which
   sees the original.
-- **No solver fallback for LINEAR content yet.** Until the sweep's
-  reading of LINEAR content is optimised and the guard's estimate tuned,
-  neither `DECIDE_FINITE` nor `DECIDE_FINITE_OPEN` falls back to `ASK` on a
-  query holding LINEAR content: a sweep past its budget answers `unknown`,
-  or `undecided`, which taints and re-wraps, so the benchmark shows where
-  the sweep walls.
 - **Word-level moves beyond the isolation are not specified.**
   `ISOLATE_ARITHMETIC` (§7) solves, converts, renames, counts and takes
   plain bounds; a part it leaves with a block variable under arithmetic

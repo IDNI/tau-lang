@@ -178,7 +178,7 @@ struct case_branch {
  * here descends into one.
  *
  * `case_max` is read BARE from options.h: phase 2 runs before any component,
- * so there is no ctx (§1, `K″`).
+ * so there is no ctx (§1).
  */
 template <NodeType node>
 std::optional<std::vector<case_branch<node>>> case_pin_of(tref m, tref x,

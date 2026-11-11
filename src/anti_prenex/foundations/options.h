@@ -2,10 +2,10 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the ten knobs of the §1 ctx table as
+ * @brief Anti-prenexing foundations: the eleven knobs of the §1 ctx table as
  * process-wide defaults, plain `inline` globals in a dependency-free header.
  *
- * `ctx::for_component` (ctx.h) copies the first five into a component's ctx
+ * `ctx::for_component` (ctx.h) copies the first six into a component's ctx
  * when the component is set up. The last five are read bare wherever they
  * are used. `propagate_growth`, which belongs to `SIMPLIFY`, `pin_width_max`,
  * which belongs to the pin sites, and `absorb_occ_max` and `guard_size_max`,
@@ -26,23 +26,28 @@
 
 namespace idni::tau_lang::anti_prenexing {
 
-/// §1 `K`: threshold on a clause's negative count above which
+/// §1 `subsume_max`: threshold on a clause's negative count above which
 /// `SUBSUME_NEGATIVES` (finite method only) skips its O4 scan. Neither taint
 /// nor flush attaches: subsumption costs no precision.
 inline size_t subsume_max = 32;
 
-/// §1 `K′`: node budget for `DECIDE_FINITE`'s BDD sweep — peak live nodes of
+/// §1 `qbf_node_max`: node budget for `DECIDE_FINITE`'s BDD sweep — peak live nodes of
 /// ONE sweep — past which it falls back to `ASK`. A sweep abandoned to an
 /// `ASK` that ends `unknown` taints its computation.
 inline size_t qbf_node_max = size_t(1) << 25;
 
-/// §1 `K″`: threshold on a case pin's branch count above which the case
+/// §1 `qbf_open_node_max`: node budget for `DECIDE_FINITE_OPEN`'s BDD sweep,
+/// past which the open query re-wraps undecided and taints, no `ASK` posed:
+/// the enclosing block that closes the re-wrap decides it.
+inline size_t qbf_open_node_max = size_t(1) << 20;
+
+/// §1 `case_max`: threshold on a case pin's branch count above which the case
 /// witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines. Phase 2 reads
 /// this constant directly: it runs before any component, so there is no ctx.
 inline size_t case_max = 16;
 
-/// §1 `γ`: growth factor of the per-component size acceptance (§5). A
-/// component push whose result exceeds `max(γ·|input|, accept_floor)` is
+/// §1 `accept_growth`: growth factor of the per-component size acceptance (§5). A
+/// component push whose result exceeds `max(accept_growth·|input|, accept_floor)` is
 /// discarded in favour of the re-wrapped input. Neither taint nor flush
 /// attaches.
 inline size_t accept_growth = 16;

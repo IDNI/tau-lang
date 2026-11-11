@@ -9,8 +9,8 @@
  * isolate.h, the split from parts.h, the purity test, `holds_anywhere` and
  * the LINEAR guard from terms.h, the finite method and the query closing
  * from pure_finite.h, and the solver's verdict from `ask` (ask.h).
- * What is written here is the router's `opaque?` and the spec's step order
- * with the joint ask.
+ * What is written here is the router's `opaque?` and the spec's step
+ * order.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__
@@ -74,7 +74,7 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	if (fr.X.empty()) return fr.frozen;
 	// The slide folds every closed piece of a chain (§1), so a chain left
 	// holds an impure leaf or sits in an impure conjunct or a unit: it froze
-	// above, and neither the solver side nor the joint ask meets one.
+	// above, and the solver side never meets one.
 	DBG(assert(std::ranges::none_of(fr.conjuncts, [](tref m) {
 		return holds_anywhere<node>(m, is_functional_quantifier<node>);
 	}));)
@@ -108,19 +108,8 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	const tref a = sp.hit.empty() ? _T<node>()
 		: query_or_rewrap<node>(sp.hit, sp.hit_vars,
 			solver_verdict<node>, ask_closings<node>);
-	// 6. THE JOINT ASK over two open sides that share a free variable.
-	// `frozen` stays out: a sub-conjunction's unsatisfiability decides.
-	if (is_child_quantifier<node>(a) && !tau::get(b).equals_T()
-		&& fv_meets<node>(a, get_free_vars<node>(b)))
-	{
-		const tref ab = simplified_and_join<node>(trefs{ a, b });
-		const trefs Z = get_free_vars<node>(ab);
-		const tref j = term_handle<node>::convert_to_tau_terms(
-			rewrap<node>(ab, Z));
-		if (ask<node>(canonicalise_binder_ids<node>(j))
-			== answer::unsat)
-			return _F<node>();
-	}
+	// 6. Two open sides may be jointly unsatisfiable through a shared free
+	// variable: that `F` is found when an enclosing block closes them.
 	return simplified_and_join<node>(trefs{ fr.frozen, indep, b, a });
 }
 

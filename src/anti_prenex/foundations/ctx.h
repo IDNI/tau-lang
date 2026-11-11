@@ -83,12 +83,13 @@ struct ctx {
 	/// §1 `prio`: variable priority, inner → HIGHER rank, over `1..|P|`.
 	/// §1 `order` is the BDD library's own, the same for every component.
 	prio_map<node> prio;
-	/// The five knobs (§1 ctx table), copied from options.h at setup.
-	size_t subsume_max   = anti_prenexing::subsume_max;
-	size_t qbf_node_max  = anti_prenexing::qbf_node_max;
-	size_t case_max      = anti_prenexing::case_max;
-	size_t accept_growth = anti_prenexing::accept_growth;
-	size_t accept_floor  = anti_prenexing::accept_floor;
+	/// The six knobs (§1 ctx table), copied from options.h at setup.
+	size_t subsume_max       = anti_prenexing::subsume_max;
+	size_t qbf_node_max      = anti_prenexing::qbf_node_max;
+	size_t qbf_open_node_max = anti_prenexing::qbf_open_node_max;
+	size_t case_max          = anti_prenexing::case_max;
+	size_t accept_growth     = anti_prenexing::accept_growth;
+	size_t accept_floor      = anti_prenexing::accept_floor;
 	/// §1 `keep_functional`: emit `∀_X`/`∃_X` symbolically instead of
 	/// discharging them. Part of the `push_memo` / `elim_memo` keys.
 	bool keep_functional = false;

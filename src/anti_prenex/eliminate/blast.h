@@ -22,8 +22,8 @@
  *
  * THE UNIVERSE is the sweep's own, `bdd<Bool, sweep_options>`, never the
  * library's default one. It is process-wide and grows across sweeps, one node
- * serving every query of its shape, until a sweep that finds it past
- * `ctx.qbf_node_max` entries resets it.
+ * serving every query of its shape, until a sweep, closed or open, that
+ * finds it past `ctx.qbf_node_max` entries resets it.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_H__
@@ -59,7 +59,7 @@ inline constexpr auto sweep_options =
  * In order: `qbf_memo`; a `sat` / `unsat` entry of `solver_memo`, where
  * `unknown` is a miss; the BDD sweep over `BIT_BLAST(q)` within
  * `ctx.qbf_node_max` new nodes, whose verdict is recorded in `qbf_memo`;
- * then `ASK`, unless @p q holds LINEAR content (§9). Nothing comes back when
+ * then `ASK`. Nothing comes back when
  * the sweep did not finish and no solver answered — the elimination's budget
  * taint source (§1 cache scope). A query whose bits exceed the universe's
  * 2^22 variable ids is not swept at all; neither is any query while the
@@ -91,12 +91,13 @@ std::optional<bool> decide_finite(tref q, ctx<node>& c);
  * `unsat` when `∃Z.q` fails, `neither`, or `unknown`.
  *
  * In order: the tables on both keys, as `decide_finite` reads them; one
- * sweep of @p all with `Z`'s bits free, building `B(Z)`, the BDD of `q`
- * whatever its shape, read as `B = 1` and `B ≠ 0` and recorded under both
- * keys in `qbf_memo`; past the budget `ask_closings`, unless `q` holds
- * LINEAR content (§9). `unknown` is ONE taint source for the query (§1
- * cache scope). Check points, FAIL and the refused sweeps are as in
- * `decide_finite`. No closing is ever swept on its own.
+ * sweep of @p all with `Z`'s bits free within `ctx.qbf_open_node_max` new
+ * nodes, building `B(Z)`, the BDD of `q` whatever its shape, read as
+ * `B = 1` and `B ≠ 0` and recorded under both keys in `qbf_memo`. Past the
+ * budget no solver is asked: `unknown`, ONE taint source for the query (§1
+ * cache scope), and the enclosing block that closes the re-wrap decides it.
+ * Check points, FAIL and the refused sweeps are as in `decide_finite`. No
+ * closing is ever swept on its own.
  *
  * @param all `∀Z.q`, canonical (`canonicalise_binder_ids`)
  * @param ex @p all with its `Z` binders flipped, which keeps it canonical

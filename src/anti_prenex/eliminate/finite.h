@@ -11,7 +11,7 @@
  * (¬)equations over `∪ · ′` and the ring sum, functional quantifiers
  * included — and the LINEAR conjuncts `IS_LINEAR_ARITHMETIC` accepts are the
  * finite method's (pure_finite.h), whose sweep reads LINEAR content bit by
- * bit; it asks the solver only where its sweep gives up on pure content.
+ * bit; it asks the solver only where its sweep of a closed query gives up.
  * The rest is the solver's: a block variable under an arithmetic operator
  * admits no Shannon expansion, so no term-BDD move applies to it (§1 leaf
  * hazard), and an order atom is arithmetic. Tau writes the ring sum `^`; its
@@ -91,7 +91,8 @@ bool finite_opaque(tref conjunct, std::optional<size_t> owner);
  *
  * The per-side closings lose no validity, but UNSATISFIABILITY does not
  * distribute: the two sides may share a free variable satisfiable only
- * under incompatible assignments, and ONE JOINT ASK over both detects that.
+ * under incompatible assignments, which is found when an enclosing block
+ * closes them.
  *
  * `F` comes out only where the clause is unsatisfiable; what no engine
  * decides is re-wrapped, never answered `F` (invariant 3).

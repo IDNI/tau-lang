@@ -3,7 +3,7 @@
 // Unit tests for src/anti_prenex/eliminate/finite.h: §7 "Finite — the
 // router" — its `opaque?`, SPLIT_ARITHMETIC as `partition_parts` under
 // impurity (shared/parts.h), the LINEAR conjuncts it hands the finite side,
-// and ELIMINATE_FINITE_CLAUSE with SOLVE_ARITHMETIC and the joint ask; and a
+// and ELIMINATE_FINITE_CLAUSE with SOLVE_ARITHMETIC; and a
 // block of several finite types, joined by a cast, through ELIMINATE_BLOCK's
 // dispatch. Spec: anti_prenex.md §7, §1 (LINEAR), invariant 2.
 //
@@ -437,7 +437,7 @@ TEST_CASE("V6: both sides decided") {
 	}
 }
 
-TEST_CASE("V7: the joint ask") {
+TEST_CASE("V7: open sides sharing a free variable") {
 	SUBCASE("each side open alone") {
 		// See `joint`: the two sides as clauses of their own.
 		fixture fx = make("ex x (x:bv[2] * x:bv[2] + a:bv[2] "
@@ -454,16 +454,24 @@ TEST_CASE("V7: the joint ask") {
 		CHECK(binder_count(gy) == 0);
 		check_against_source(gy, fy);
 	}
-	SUBCASE("sharing a, together unsatisfiable: F") {
+	SUBCASE("sharing a, together unsatisfiable: the block closing a "
+		"decides F") {
+		// The solver side re-wraps beside the finite side's verdict on
+		// `a`; the enclosing block over `a` closes them and decides `F`.
 		fixture f = make(joint);
 		const tref got = ap::eliminate_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
-		CHECK(tau::get(got).equals_F());
+		CHECK(!tau::get(got).equals_F());
+		CHECK(binder_count(got) == 1);
 		check_against_source(got, f);
+		const ap::block A = get_free_vars<node_t>(got);
+		REQUIRE(A.size() == 1);
+		auto c = ap::ctx<node_t>::for_component(A, false);
+		CHECK(tau::get(ap::eliminate_block<node_t>(got, A, c)).equals_F());
 	}
 	SUBCASE("V7b: no shared variable, two units") {
-		// `b` for `a` on the finite side: the sides are independent and
-		// no joint ask is made; `y` is pinned as in `fy`.
+		// `b` for `a` on the finite side: the sides are independent; `y`
+		// is pinned as in `fy`.
 		fixture f = make("ex x ex y (x:bv[2] * x:bv[2] + a:bv[2] "
 			"= { 1 }:bv[2] && y:bv[2] & b:bv[2]' = { 0 }:bv[2] "
 			"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
@@ -477,12 +485,11 @@ TEST_CASE("V7: the joint ask") {
 
 // --- keep mode --------------------------------------------------------------------
 
-TEST_CASE("V8: keep mode folds the pure side's chain, and the joint ask "
-	"decides F") {
+TEST_CASE("V8: keep mode folds the pure side's chain") {
 	// The callback is asked on the pure side's `pos`, `∀_y (y·a′) = 0`, and
 	// keeps it SLID to y's levels, where every piece is closed and folds
-	// (§1). No chain is left, and each side alone is open (V7), so only the
-	// joint ask can answer `F`.
+	// (§1). No chain is left, and each side alone is open (V7), so the
+	// solver side's unit stays for an enclosing block to close.
 	fixture f = make(joint, true);
 	size_t chains = 0;
 	const ap::keep_functional_fn<node_t> keep_all = [&chains](tref n) {
@@ -495,8 +502,7 @@ TEST_CASE("V8: keep mode folds the pure side's chain, and the joint ask "
 	CHECK(chains > 0);
 	CHECK(!holds(got, tau::bf_fall));
 	CHECK(!holds(got, tau::bf_fex));
-	CHECK(binder_count(got) == 0);
-	CHECK(tau::get(got).equals_F());
+	CHECK(binder_count(got) == 1);
 	check_against_source(got, f);
 }
 

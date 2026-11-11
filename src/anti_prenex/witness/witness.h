@@ -185,7 +185,7 @@ std::optional<case_witness<node>> try_case_witness(tref x, tref psi);
  * mode, and the conjunct with the smallest `|D|` wins.
  *
  * The threshold on the number of branches is `ctx.case_max`, the component's
- * knob, where the spelled mode reads the bare constant (§1 `K″`: phase 2
+ * knob, where the spelled mode reads the bare constant (§1 `case_max`: phase 2
  * predates any ctx).
  */
 template <NodeType node>

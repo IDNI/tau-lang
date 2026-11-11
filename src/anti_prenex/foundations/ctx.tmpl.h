@@ -25,7 +25,7 @@ template <NodeType node>
 ctx<node> ctx<node>::for_component(const block& P, bool keep_functional,
 	const subtree_unordered_set<node>& arithmetic)
 {
-	// The five knobs are the struct's default member initialisers, which
+	// The six knobs are the struct's default member initialisers, which
 	// read options.h HERE, when this `ctx` is constructed, so a knob changed
 	// between two components applies to the second one (§1: the constants
 	// are provisional and tunable).

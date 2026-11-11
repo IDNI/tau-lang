@@ -448,7 +448,7 @@ TEST_CASE("W14: `case_max` refuses a wider case pin, and a unit branch is "
 	const tref psi = conj(disj(conj(eq0(c), eq(x, t1)),
 		conj(neg(eq0(c)), eq(x, t2))), eq0(lor(x, a)));
 	REQUIRE(ap::try_case_witness<node_t>(fvar("x"), psi).has_value());
-	{	// §1 `K″`, read bare at phase 2: with the cap at one branch,
+	{	// §1 `case_max`, read bare at phase 2: with the cap at one branch,
 		// a two-branch pin declines.
 		case_max_guard cap(1);
 		CHECK(!ap::try_case_witness<node_t>(fvar("x"), psi).has_value());
@@ -683,7 +683,7 @@ TEST_CASE("WC9: `ctx.case_max` refuses a wider case pin") {
 		conj(neg(eq0(bvar("c"))), eq(bvar("x"), bvar("t2")))),
 		eq0(lor(bvar("x"), bvar("a")))));
 	REQUIRE(ap::try_case_witness<node_t>(x, k.psi, k.c).has_value());
-	// §1 `K″` per COMPONENT: phase 4 has a ctx, so the threshold is read
+	// §1 `case_max` per COMPONENT: phase 4 has a ctx, so the threshold is read
 	// off it and the bare constant is never touched.
 	k.c.case_max = 1;
 	CHECK(!ap::try_case_witness<node_t>(x, k.psi, k.c).has_value());
