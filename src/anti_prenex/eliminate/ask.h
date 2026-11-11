@@ -31,8 +31,8 @@ namespace idni::tau_lang::anti_prenexing {
  * query @p q, under `solver_memo` keyed by the query's canonical binder ids,
  * so that alpha-variants meet one entry.
  *
- * `unknown` is cached too: the table is valid per solver configuration and
- * is flushed when it changes. A query with no single owner, or one the
+ * An `unknown` the algebra gives is cached too: the table is valid per
+ * solver configuration and is flushed when it changes. A query with no single owner, or one the
  * algebra cannot read, is `unknown`. The owner is found in one walk over
  * the query, on a miss alone.
  * No ctx: nothing component-scoped is read. A free variable in @p q is a
@@ -41,8 +41,12 @@ namespace idni::tau_lang::anti_prenexing {
  *
  * The clock is read before the algebra is asked (§3 time limit); a cached
  * verdict reads none. Past the limit, or after a FAIL (§7), the answer is
- * `unknown`, unposed and unrecorded. The query itself runs unbounded once
- * posed.
+ * `unknown`, unposed and unrecorded. Under a limit the decision ends by the
+ * call's deadline, with no bound of its own, wherever the algebra can bound
+ * it; without one the algebra's own bound applies. A decision cut off — its
+ * time ran out, or its process failed — is `unknown`, recorded nowhere and
+ * one taint (§1 cache scope), and marks the call expired past its deadline;
+ * the next query is posed afresh.
  */
 template <NodeType node>
 answer ask(tref q);

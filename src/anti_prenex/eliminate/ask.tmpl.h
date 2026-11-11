@@ -48,15 +48,31 @@ answer ask(tref k) {
 	// clock: past the limit, or after a FAIL, the query is never posed and
 	// nothing is recorded.
 	if (call_should_stop<node>()) return answer::unknown;
+	// The scope keeps a cut-off from the boundary of the unit of work and
+	// from every later question, and drops its report.
+	const std::optional<question_bound> b = ask_bound();
+	time_budget_handled scope(b ? std::optional(b->per_question)
+		: std::nullopt);
+	// The scope dates its deadline from its own, later clock read.
+	if (b) shared_deadline() = b->deadline;
 	// The owner's decision reads no type of its own, so any type of the
 	// owner names it; `0` names none, which is `unknown`.
 	const std::optional<bool> r = pack_decide_closed<node>(
 		ask_detail::owning_type<node>(k), k);
+	// A cut-off is no verdict on `k`: another route, or a call with more
+	// time, may still decide it.
+	// TODO (MEDIUM) separate a crashed or failed solver process from a timeout once the algebra's closed decision can say why it has no answer.
+	if (scope.ran_out()) {
+		// Past the deadline the check point marks the call expired and is
+		// the one taint.
+		if (!call_should_stop<node>()) taint<node>();
+		return answer::unknown;
+	}
 	// A decision that gave up, or a query it could not read, is `unknown`.
 	const answer a = !r ? answer::unknown
 		: *r ? answer::sat : answer::unsat;
-	// `solver_memo` is not taint-aware: every verdict is recorded, `unknown`
-	// included, and only the flush retires one (§1).
+	// `solver_memo` is not taint-aware: every answer the algebra gives is
+	// recorded, `unknown` included, and only the flush retires one (§1).
 	store<node, table::solver_memo>(k, a);
 	return a;
 }

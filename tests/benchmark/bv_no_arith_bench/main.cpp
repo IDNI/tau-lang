@@ -155,7 +155,7 @@ row judge(const instance& in, const options& opt) {
 			opt.lim.parse_timeout_s },
 			[&] { return oracle_verdict(in.formula); }));
 	const child_run engine = run_in_child(opt.lim,
-		[&] { return engine_verdict(in.formula); });
+		[&] { return engine_verdict(in.formula, opt.lim.timeout_s); });
 	const bool answered = engine.how == child_run::end::answered;
 	r.result = word(engine);
 	r.ms = answered ? engine.answer.ms : engine.ms;

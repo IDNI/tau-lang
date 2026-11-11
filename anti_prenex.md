@@ -342,7 +342,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
 | `expand_cases` | CALL STATE: the cases pushed under the current outermost finite `EXPAND`, reset to `0` at its entry and counted at each live case over a finite block, before its push (§6) |
-| `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns `⊥` (§3). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
+| `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns `⊥` (§3); a solver question posed under it ends by its deadline (§7 `ASK`). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
 | `keep_functional` | decided PER COMPONENT by the caller's callback (`ANTI_PRENEX`'s parameter): emit `∀_X`/`∃_X` symbolically instead of discharging them; in the `push_memo`/`elim_memo` keys (cache scope, below). ONE callback on a NODE, a pure function of it, held as `ctx.kf`: per component it is handed `REWRAP(body, X)` — the `∃` wrap of the whole block, its variables outermost first, over the body as that component's setup finds it: the dualised matrix for a `∀` run, the earlier components' results already in place (§5) — and per chain the canonical chain's term node, prefix and body: every chain present at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and ONCE per chain `DISCHARGE` emits in keep mode (§7), a chain not kept quantified at once. A yes ALLOWS keeping, never forces it: a closed piece of the slid chain folds (§1 transparency), and a settled sub-block with block variables still pending below its levels is quantified at once (§7). It sees each emission as built, never a later merged or rewritten chain. It reads what it needs off the node: a prefix or a variable list alone would not let a policy look at what is quantified. CONTRACT: the callback never changes once set — every call passes the same one. Two components of one block may be answered differently; every key carries its component's flag, and by the contract the flag alone, so the tables stay exact (cache scope, below) |
 | `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) |
 | `elim_memo` | `(REWRAP(clause, X), keep_functional) → formula`, GLOBAL — the wrap node carries the ordered `X`, as in `push_memo`. The key names everything an elimination reads, so it is exact |
@@ -409,7 +409,8 @@ TAINT: a computation that hit a budget — a
 `qbf_node_max` sweep abandoned to `ASK` that ended
 `unknown`, or a `qbf_open_node_max` sweep that stopped, ONE source per
 stopped sweep, so an open query whose one
-projection serves both closings counts once — returns its result (sound,
+projection serves both closings counts once — or an `ASK` cut off before
+its decision ended (§7), ONE source per cut-off — returns its result (sound,
 inv. 3) but writes no `push_memo`/`elim_memo` entry, and taint is
 transitive through every result
 assembled from it; so no entry embeds budget or counter state, and raising a
@@ -433,7 +434,8 @@ under that table's flush rule. TAINT for the
 time limit too: a check point past it takes the graceful exit beside it
 (§3) and increments `taint_count` each time, so no `push_memo`/`elim_memo`
 entry holds a computation it cut short; `ASK` reads the clock after its
-`solver_memo` lookup and records no query it did not pose, `DECIDE_FINITE`
+`solver_memo` lookup and records no query it did not pose or whose decision
+was cut off, `DECIDE_FINITE`
 and `DECIDE_FINITE_OPEN` record nothing they did not sweep, and no other
 table's computation reaches a check point. So every entry is a completed
 computation's, and apart from
@@ -629,8 +631,10 @@ re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown`, and
 on, every later check point exiting the same way, and an expired call
 returns `⊥` once phase 4 ends, skipping phase
 5; a call that passes the limit without reaching a check point returns its
-result. No bound reaches inside the algebra's closed decision (`ASK`): a
-query once posed runs to its end.
+result. A query `ASK` poses ends by the call's deadline, wherever the
+algebra can bound its decision, and may take all the time left; a query cut
+off there marks the call expired (§7). Without a limit the algebra's own
+bound, if any, applies.
 Each exit is a taint source, so nothing it cut short is recorded (§1, cache
 scope). Termination does not rest on the limit: without one, every call ends
 (§8).
@@ -2843,15 +2847,25 @@ SOLVE_ARITHMETIC(clause, X, ctx):                     // the solver path
 ASK(q, ctx) → sat | unsat | unknown:
     // Key = q in FINISH_TERMS' spelling (§3), its binder ids canonicalised:
     // alpha-variants collide across components, blocks, runs, and the two
-    // closings. `unknown` is cached too —
+    // closings. An `unknown` the algebra gives is cached too —
     // the table is valid per solver configuration, flushed when it changes
     // (§1, cache scope). elim_memo cannot subsume this: different (clause, X)
     // can normalise to the same query after freezing.
     k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))
     if ctx.solver_memo[k] exists: return ctx.solver_memo[k]
+    if a CHECK POINT stops the call: return unknown   // unposed (§3)
     r ← the closed decision on k of the one algebra owning every type in k —
         its variables' and its atoms' — T ⇒ sat, F ⇒ unsat, undecided,
-        unreadable or no single owner ⇒ unknown
+        unreadable or no single owner ⇒ unknown; under a time limit it ends
+        by the call's deadline, with no bound of its own, wherever the
+        algebra can bound it
+    if the decision was cut off:          // its time ran out, or the process
+                                          //   deciding it failed
+        // No verdict on k: another route, or a call with more time, may
+        // still decide it, and the next query is posed afresh.
+        if no CHECK POINT stops the call:  // past the deadline the check
+            ctx.taint_count ← ctx.taint_count + 1   //   point is the one
+        return unknown                     //   taint (§1, cache scope)
     ctx.solver_memo[k] ← r ; return r
 ```
 

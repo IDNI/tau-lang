@@ -44,6 +44,7 @@
 
 #include "fwd.h"
 #include "options.h"
+#include "bounded_call.h"
 #include "heuristics/normalize_arith.h"
 
 /// The reference-returning `store` and `memoised` hand back a reference into
@@ -186,6 +187,23 @@ bool call_should_stop();
 
 /// Has a check point of the running call found its deadline reached?
 inline bool time_limit_expired();
+
+/// The bound of a solver question posed in the running call (§7 `ASK`).
+struct question_bound {
+	/// The time the question ends by.
+	std::chrono::steady_clock::time_point deadline;
+	/// The most it may take: the time left to `deadline`, or the enclosing
+	/// shared deadline's cap of one question when that is smaller.
+	std::chrono::steady_clock::duration per_question;
+};
+
+/**
+ * @brief §7 the bound of a solver question posed now: the running call's
+ * deadline, or an enclosing shared deadline (bounded_call.h) when that ends
+ * first, whose cap of one question it keeps; nothing without a limit. One
+ * clock read under a limit, none without one.
+ */
+inline std::optional<question_bound> ask_bound();
 
 /**
  * @brief §7 `FAIL`: the running call met a node its route cannot read, a

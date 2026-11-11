@@ -81,7 +81,8 @@ namespace idni::tau_lang::anti_prenexing {
  *            case `EXPAND` builds, each arm `DECOMPOSE_ARMS` pushes, each
  *            case-witness branch, and before each solver query and finite
  *            sweep, so an input that reaches none of them returns in full
- *            whatever the limit
+ *            whatever the limit. A solver query posed under it ends by the
+ *            deadline where the algebra can bound it (§7 `ASK`)
  * @return the anti-prenexed formula, a `wff` node, or `nullptr` once a
  *         check point found @p time_limit past; an internal error, with
  *         no value, when the call met a FAIL (§7): a node routed to a

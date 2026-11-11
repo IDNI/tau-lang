@@ -285,7 +285,8 @@ row judge(const instance& in, const options& opt) {
 		return r;
 	}
 	const child_run engine = run_in_child(opt.lim, [&] {
-		return engine_verdict(in.formula, open || opt.print_formula);
+		return engine_verdict(in.formula, opt.lim.timeout_s,
+			open || opt.print_formula);
 	});
 	const bool answered = engine.how == child_run::end::answered;
 	r.engine = word(engine);
@@ -297,8 +298,9 @@ row judge(const instance& in, const options& opt) {
 	}
 	r.outcome = outcome(r.oracle, engine, expected);
 	// A parametric answer is judged by the solver, unless the generator is
-	// in doubt.
-	if (!open || !answered || r.outcome == "GENERATOR?") return r;
+	// in doubt or the engine ran out of time.
+	if (!open || !answered || r.outcome == "GENERATOR?"
+		|| r.outcome == "timeout") return r;
 	r.check = word(ask_solver(equivalence(in.parameter, in.range,
 		r.residual, in.condition), opt));
 	if (opt.g.level == tier::tiny) r.full = word(ask_solver(

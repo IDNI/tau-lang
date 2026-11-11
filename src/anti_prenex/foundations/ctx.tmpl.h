@@ -124,6 +124,19 @@ bool call_should_stop() {
 
 inline bool time_limit_expired() { return detail::call.expired; }
 
+inline std::optional<question_bound> ask_bound() {
+	using clock = std::chrono::steady_clock;
+	if (detail::call.deadline == clock::time_point::max()) return std::nullopt;
+	const clock::time_point now = clock::now();
+	question_bound b{ detail::call.deadline, detail::call.deadline - now };
+	if (const auto& outer = shared_deadline()) {
+		b.deadline = std::min(b.deadline, *outer);
+		b.per_question = std::min(b.deadline - now,
+			shared_question_budget());
+	}
+	return b;
+}
+
 template <NodeType node>
 void fail() {
 	taint<node>();

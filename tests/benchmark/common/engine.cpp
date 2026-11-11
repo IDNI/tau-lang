@@ -57,10 +57,17 @@ std::string error_word(const result<tref>& r) {
 
 } // namespace
 
-verdict engine_verdict(const std::string& formula, bool residual) {
+verdict engine_verdict(const std::string& formula, double timeout_s,
+	bool residual)
+{
 	const tref phi = parse(formula);
+	// The call exits by itself before the runner kills the child.
+	const double limit_s = timeout_s - std::min(1.0, timeout_s / 10);
 	const steady::time_point start = steady::now();
-	const auto got = anti_prenexing::anti_prenex<node_t>(phi);
+	const auto got = anti_prenexing::anti_prenex<node_t>(phi,
+		anti_prenexing::keep_no_functional<node_t>,
+		std::chrono::duration_cast<steady::duration>(
+			std::chrono::duration<double>(limit_s)));
 	const double ms = ms_since(start);
 	if (got.has_error()) return { error_word(got), 0, ms };
 	if (!got.value()) return { "timeout", 0, ms };

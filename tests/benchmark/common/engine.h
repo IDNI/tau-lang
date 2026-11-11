@@ -14,9 +14,12 @@
 
 namespace bench {
 
-/// `anti_prenexing::anti_prenex`: `T`, `F`, or `open` with the binders left;
-/// with `residual`, the result as text too.
-verdict engine_verdict(const std::string& formula, bool residual = false);
+/// `anti_prenexing::anti_prenex`: `T`, `F`, `open` with the binders left, or
+/// `timeout` past its time limit; with `residual`, the result as text too.
+/// `timeout_s` is the child's limit (runner.h); the call's own limit ends a
+/// little before it.
+verdict engine_verdict(const std::string& formula, double timeout_s,
+	bool residual = false);
 
 /// `bv_formula_sat_status` on the closed formula: `T` (sat), `F` (unsat),
 /// `unknown`, or `untranslated` when the solver cannot read it.

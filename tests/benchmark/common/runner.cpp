@@ -28,8 +28,10 @@ namespace {
 
 using steady = std::chrono::steady_clock;
 
-// The child's end of the pipe; the new handler takes no argument.
+// The child's end of the pipe and the child itself; the new handler takes
+// no argument.
 int answer_fd = -1;
+pid_t answer_pid = -1;
 
 // The child's `mem_mb` in bytes, for parse_done.
 rlim_t mem_cap = 0;
@@ -48,10 +50,15 @@ void write_all(int fd, const std::string& s) {
 	}
 }
 
-// Called with the heap exhausted, so it must not allocate.
+// Called with the heap exhausted, so it must not allocate. A process the
+// child forks, such as a solver's bounded call, inherits it and the pipe, and
+// must not answer for the child.
 void out_of_memory() {
 	static const char line[] = "M\n";
-	[[maybe_unused]] const ssize_t n = write(answer_fd, line, sizeof line - 1);
+	if (getpid() == answer_pid) {
+		[[maybe_unused]] const ssize_t n =
+			write(answer_fd, line, sizeof line - 1);
+	}
 	_exit(0);
 }
 
@@ -70,6 +77,8 @@ void out_of_memory() {
 	} catch (...) {
 		line = "E unknown exception\n";
 	}
+	// A forked solver child inherits the pipe and must not answer for the runner's child.
+	if (getpid() != answer_pid) _exit(1);
 	write_all(answer_fd, line);
 	// _exit: no static destructors and no flush of buffers the parent also holds.
 	_exit(0);
@@ -118,6 +127,7 @@ child_run run_in_child(const limits& lim,
 	if (pid == 0) {
 		close(fds[0]);
 		answer_fd = fds[1];
+		answer_pid = getpid();
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		mem_cap = static_cast<rlim_t>(lim.mem_mb) << 20;
 		std::set_new_handler(out_of_memory);

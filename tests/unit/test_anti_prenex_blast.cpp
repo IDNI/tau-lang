@@ -736,6 +736,74 @@ TEST_CASE("T2: after a FAIL neither the sweep nor the solver runs") {
 	CHECK(decide(k) == true);
 }
 
+/// `bv_solve_timeout` for the scope of one case, with the bits off so that
+/// cvc5 takes every question; both restored on the way out.
+struct bv_solver_guard {
+	const size_t timeout = bv_solve_timeout;
+	const size_t nodes = bv_bitblast_max_nodes;
+	explicit bv_solver_guard(size_t t) {
+		bv_solve_timeout = t;
+		bv_bitblast_max_nodes = 0;
+	}
+	~bv_solver_guard() {
+		bv_solve_timeout = timeout;
+		bv_bitblast_max_nodes = nodes;
+	}
+};
+
+/// A closed question cvc5 does not decide within seconds.
+tref hard_query() {
+	return ap::canonicalise_binder_ids<node_t>(parse(
+		"all x:bv[16] ex y:bv[16] all z:bv[16] ex u:bv[16] "
+		"(y * x != z * u && z - u < z + y && x * z != y * u + {3}:bv[16])."));
+}
+
+TEST_CASE("T3: a question cut off at the call's deadline is unknown, "
+	"recorded nowhere and one taint, and expires the call") {
+	if (!bounded_calls_available() && !bounded_children_available()) return;
+	using clock = std::chrono::steady_clock;
+	using namespace std::chrono_literals;
+	const bv_solver_guard knobs(bv_solve_timeout);
+	const tref k = hard_query();
+	{
+		const ap::call_scope call(500ms);
+		const size_t before = ap::taint_count<node_t>();
+		const clock::time_point start = clock::now();
+		CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
+		CHECK(clock::now() - start < 10s);
+		CHECK(ap::taint_count<node_t>() == before + 1);
+		CHECK(ap::time_limit_expired());
+		CHECK(!shared_deadline().has_value());
+	}
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+#endif
+	CHECK(time_budget_exhausted().empty());
+}
+
+TEST_CASE("T4: without a limit a question cut off by the algebra's own "
+	"budget is unknown, recorded nowhere and one taint, and the next is "
+	"posed") {
+	if (!bounded_calls_available() && !bounded_children_available()) return;
+	const bv_solver_guard knobs(1);
+	const tref k = hard_query();
+	const tref easy = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[8] = { 197 }:bv[8])."));
+	{
+		const ap::call_scope call(std::chrono::steady_clock::duration::max());
+		const size_t before = ap::taint_count<node_t>();
+		CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
+		CHECK(ap::taint_count<node_t>() == before + 1);
+		CHECK(!ap::time_limit_expired());
+		CHECK(ap::ask<node_t>(easy) == ap::answer::sat);
+		CHECK(ap::taint_count<node_t>() == before + 1);
+	}
+#ifdef TAU_CACHE
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+#endif
+	CHECK(time_budget_exhausted().empty());
+}
+
 // --- the reset ---------------------------------------------------------------------
 
 TEST_CASE("R1: a sweep that finds the universe past its budget resets it, and "

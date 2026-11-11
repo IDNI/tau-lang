@@ -130,6 +130,58 @@ TEST_CASE("time limit: a scope sets the deadline and the expired flag, and "
 	CHECK(!ap::call_should_stop<node_t>());
 }
 
+TEST_CASE("ask_bound: the call's deadline, never past an enclosing shared one "
+	"or its cap") {
+	using clock = std::chrono::steady_clock;
+	using namespace std::chrono_literals;
+	CHECK(!ap::ask_bound().has_value());            // no call, no limit
+	{
+		const ap::call_scope call(1h);
+		const clock::time_point deadline = ap::detail::call.deadline;
+		const auto b = ap::ask_bound();
+		REQUIRE(b.has_value());
+		CHECK(b->deadline == deadline);
+		CHECK(b->per_question <= 1h);
+		CHECK(b->per_question > 59min);
+		{
+			// one that ends first, with a cap of its own
+			const time_budget_handled outer(10s, 2s);
+			const clock::time_point enclosing = *shared_deadline();
+			const auto c = ap::ask_bound();
+			REQUIRE(c.has_value());
+			CHECK(c->deadline == enclosing);
+			CHECK(c->per_question == 2s);
+			CHECK(*shared_deadline() == enclosing);
+			CHECK(shared_question_budget() == 2s);
+		}
+		{
+			// one that ends later: its cap stays, its deadline does not
+			const time_budget_handled outer(2h, 3s);
+			const auto c = ap::ask_bound();
+			REQUIRE(c.has_value());
+			CHECK(c->deadline == deadline);
+			CHECK(c->per_question == 3s);
+		}
+		{
+			// a cap past the call's deadline is the time left
+			const time_budget_handled outer(2h);
+			const auto c = ap::ask_bound();
+			REQUIRE(c.has_value());
+			CHECK(c->deadline == deadline);
+			CHECK(c->per_question <= 1h);
+		}
+		{
+			const ap::call_scope unlimited(clock::duration::max());
+			CHECK(!ap::ask_bound().has_value());
+		}
+		const auto back = ap::ask_bound();
+		REQUIRE(back.has_value());
+		CHECK(back->deadline == deadline);
+	}
+	CHECK(!ap::ask_bound().has_value());
+	CHECK(!shared_deadline().has_value());
+}
+
 // --- FAIL (§7) ---------------------------------------------------------------------
 
 TEST_CASE("FAIL: a scope starts its call unfailed and restores the enclosing "

@@ -66,7 +66,9 @@ std::string outcome(const std::string& oracle, const child_run& engine,
 	if (const std::string got = word(engine); got == "T" || got == "F")
 		return got == want ? "correct" : "WRONG";
 	switch (engine.how) {
-	case child_run::end::answered:      return "undecided";
+	case child_run::end::answered:
+		// the engine's own exit at its limit counts as the runner's kill
+		return engine.answer.value == "timeout" ? "timeout" : "undecided";
 	case child_run::end::timeout:       return "timeout";
 	case child_run::end::parse_timeout: return "parse-timeout";
 	case child_run::end::out_of_memory: return "out-of-memory";
