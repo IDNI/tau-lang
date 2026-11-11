@@ -17,6 +17,13 @@
  * id share its bits, and each quantifies them before the two are combined;
  * an outer id exceeds every id below it, so no scope shadows another.
  *
+ * The same pass gives each rank its WIDTH `w(x)` (§7 NARROWING): bits at or
+ * above it are F and never minted. A run's head reads the bounds its body
+ * states on the run's variables, and `w(x)` is the greatest scope width over
+ * every binder of `x`; a chain's subscript and the open run read the whole
+ * type. Heads are told from the run's inner binders by an explicit set: a
+ * sibling scope sharing an id is ranked before its own head is reached.
+ *
  * THE BUDGET: the universe `V` is append-only, so its growth since the
  * sweep began is the sweep's allocation count. The universe's node cap
  * stops it at `ctx.qbf_node_max`: the insertion that would pass the cap
@@ -54,6 +61,8 @@
 #include <algorithm>
 #include <map>
 #include <numeric>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -86,6 +95,118 @@ struct node_cap_scope {
 /// fold's memoised pairs.
 inline constexpr size_t pairwise_and_max = 4;
 
+/// The canonical query's bound variables as the sweep reads them: the rank of
+/// each and the width it is read at.
+template <NodeType node>
+struct enumeration {
+	subtree_unordered_map<node, size_t> rank;
+	/// Per rank, `w(x)`.
+	std::vector<size_t> width;
+	/// The widest type ranked: no id may pass the universe's.
+	size_t widest = 0;
+};
+
+/// The variable the member @p m of a scope's body bounds, and the width the
+/// bound gives it (§7 NARROWING): @p m read under `∃`, its complement when
+/// @p universal. Nothing for another member.
+template <NodeType node>
+std::optional<std::pair<tref, size_t>> bound_of(tref m, bool universal) {
+	using tau = tree<node>;
+	const tref a = atom_of<node>(m);
+	if (!is_order_atom<node>(a)) return std::nullopt;
+	// `x < k` as it stands, else `¬(c < x)`.
+	const bool upper = is_negated_atom<node>(m) == universal;
+	const tau& lt = tau::get(a)[0];
+	const tref x = upper ? lt.first() : lt.second();
+	const tref c = upper ? lt.second() : lt.first();
+	if (!tau::get(x).child_is(tau::variable)
+		|| !tau::get(c)[0].is_ba_constant()) return std::nullopt;
+	const tref v = tau::get(x).first();
+	const ba_type_id type = tau::get(v).get_ba_type();
+	if (find_ba_type<node>(a) != type) return std::nullopt;
+	const auto bits = pack_modular_bits<node>(type, c);
+	if (!bits) return std::nullopt;
+	// `BL(c)` off the most significant set digit; `BL(k − 1)` is one less
+	// when `k` is a power of two.
+	const size_t p = bits->find('1');
+	if (p == std::string::npos) return std::pair{ v, size_t{ 0 } };
+	const bool power = bits->find('1', p + 1) == std::string::npos;
+	return std::pair{ v, bits->size() - p - (upper && power) };
+}
+
+/// The enumeration of the canonical @p k, whose first @p open binders are
+/// the open run (§7 DECIDE_FINITE_OPEN).
+template <NodeType node>
+enumeration<node> enumerate(tref k, size_t open) {
+	using tau = tree<node>;
+	enumeration<node> e;
+	// Per rank: its type's width, and the last head that ranked it with its
+	// position in that run, so that a bound finds its scope at once.
+	std::vector<size_t> full, stamp, slot;
+	auto rank_of = [&](tref v) {
+		const auto [it, fresh] = e.rank.try_emplace(v, e.rank.size());
+		if (fresh) {
+			full.push_back(pack_modular_width<node>(
+				tau::get(v).get_ba_type()));
+			e.width.push_back(0);
+			stamp.push_back(0);
+			slot.push_back(0);
+			e.widest = std::max(e.widest, full.back());
+		}
+		return it->second;
+	};
+	// A binder in this set is read with its run at the run's head. It only
+	// saves the walk: a binder read twice gives the same width.
+	subtree_unordered_set<node> inner;
+	std::vector<size_t> run, scope;
+	size_t heads = 0;
+	bool root = true;
+	auto visit = [&](tref m) {
+		const bool at_root = std::exchange(root, false);
+		if (is_functional_quantifier<node>(m)) {
+			const size_t r = rank_of(tau::trim(m));
+			e.width[r] = full[r];
+			return true;
+		}
+		// An inner binder still lets the walk descend: the run's nested
+		// scopes lie below it.
+		if (!is_child_quantifier<node>(m) || inner.contains(m)) return true;
+		const auto kind = binder_kind<node>(m);
+		const bool universal = kind == tau_term_bdd<node>::all;
+		++heads;
+		run.clear();
+		scope.clear();
+		tref body = m;
+		for (; is_child_quantifier<node>(body)
+			&& binder_kind<node>(body) == kind;
+			body = binder_body<node>(body))
+		{
+			if (body != m) inner.insert(body);
+			const size_t r = rank_of(binder_var<node>(body));
+			stamp[r] = heads, slot[r] = run.size();
+			run.push_back(r), scope.push_back(full[r]);
+		}
+		// `members` splits either junction: the connective has to match.
+		const trefs ms = is_child<node>(body,
+			universal ? tau::wff_or : tau::wff_and)
+			? members<node>(body) : trefs{ body };
+		for (tref l : ms)
+			if (const auto b = bound_of<node>(l, universal))
+				if (const auto it = e.rank.find(b->first);
+					it != e.rank.end() && stamp[it->second] == heads)
+				{
+					size_t& w = scope[slot[it->second]];
+					w = std::min(w, b->second);
+				}
+		for (size_t j = 0; j < run.size(); ++j)
+			e.width[run[j]] = std::max(e.width[run[j]],
+				at_root && j < open ? full[run[j]] : scope[j]);
+		return true;
+	};
+	pre_order<node>(k).visit_unique(visit);
+	return e;
+}
+
 /// One sweep: its enumeration and the conversion's rules, each memoised per
 /// node.
 template <NodeType node>
@@ -112,15 +233,14 @@ struct sweeper {
 			subtree_pair_equal<node, tref>> comparisons;
 	};
 
-	const subtree_unordered_map<node, size_t>& rank;
+	const enumeration<node>& e;
 	finite_types<node> types;
 	linear_arithmetic<sweep_bdd> arith{ handle::zero(), handle::one() };
 	subtree_unordered_map<node, sweep_bdd> formulas;
 	/// Node-based, so a reading stays put while another one opens.
 	std::unordered_map<ba_type_id, reading> readings;
 
-	explicit sweeper(const subtree_unordered_map<node, size_t>& rank)
-		: rank(rank) {}
+	explicit sweeper(const enumeration<node>& e) : e(e) {}
 
 	/// Is the walk over: a FAIL met the call, the cap is reached, or the
 	/// full-table flag stands? No result of a stopped walk is read.
@@ -153,17 +273,22 @@ struct sweeper {
 		return t != 0 && t != r.type;
 	}
 
+	/// The library variable of bit `i` of the bound variable ranked `k`.
+	uint_t id(size_t k, size_t i) const {
+		return static_cast<uint_t>(i * e.rank.size() + k + 1);
+	}
+
 	/// The library variable of bit `i` of the bound variable `v`. A
 	/// variable the enumeration did not rank is free, which the contract
 	/// excludes: a FAIL, with variable 1 standing in for a result nothing
 	/// reads.
 	uint_t id(tref v, size_t i) const {
-		const auto it = rank.find(v);
-		if (it == rank.end()) {
+		const auto it = e.rank.find(v);
+		if (it == e.rank.end()) {
 			fail<node>();
 			return 1;
 		}
-		return static_cast<uint_t>(i * rank.size() + it->second + 1);
+		return id(it->second, i);
 	}
 
 	/// `BIT_BLAST`'s `FAIL` (§7) at a formula node and at a term node: the
@@ -193,14 +318,17 @@ struct sweeper {
 			arith.less(term(s, r), term(t, r))).first->second;
 	}
 
-	/// The bits of @p vars, variable by variable; a variable of a type the
-	/// sweep does not read is FAIL.
+	/// The bits of @p vars below their widths, variable by variable; a
+	/// variable of a type the sweep does not read, or a free one, is FAIL.
 	std::vector<uint_t> bits_of(const block& vars) {
 		std::vector<uint_t> bits;
 		for (tref v : vars) {
-			const size_t width = width_of(tau::get(v).get_ba_type());
-			if (width == 0) return fail<node>(), std::vector<uint_t>{};
-			for (size_t i = 0; i < width; ++i) bits.push_back(id(v, i));
+			const auto it = e.rank.find(v);
+			if (width_of(tau::get(v).get_ba_type()) == 0
+				|| it == e.rank.end())
+				return fail<node>(), std::vector<uint_t>{};
+			for (size_t i = 0; i < e.width[it->second]; ++i)
+				bits.push_back(id(it->second, i));
 		}
 		return bits;
 	}
@@ -446,9 +574,14 @@ const slices& sweeper<node>::term(tref n, reading& r) {
 	const size_t width = r.width;
 	slices s(width);
 	if (a.is(tau::variable)) {
+		const auto it = e.rank.find(t.first());
+		if (it == e.rank.end()) return fail_term(r);
+		// The whole vector, F at and above the width: the conversion reads
+		// its operands at equal lengths.
 		for (size_t i = 0; i < width; ++i)
-			s[i] = handle::get(engine::add(id(t.first(), i),
-				engine::T, engine::F));
+			s[i] = i < e.width[it->second] ? handle::get(engine::add(
+				id(it->second, i), engine::T, engine::F))
+				: handle::zero();
 	} else if (a.is(tau::bf_t) || a.is(tau::bf_f)) {
 		s.assign(width, a.is(tau::bf_t) ? handle::one() : handle::zero());
 	} else if (a.is_ba_constant()) {
@@ -567,21 +700,11 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 		bdd_reset<Bool, sweep_options>();
 	}
 	bdd_init<Bool, sweep_options>();
-	subtree_unordered_map<node, size_t> rank;
-	size_t widest = 0;
-	auto enumerate = [&rank, &widest](tref m) {
-		if (!is_logical_or_functional_quant<node>(m)) return true;
-		const tref v = tau::trim(m);
-		if (rank.try_emplace(v, rank.size()).second)
-			widest = std::max(widest, pack_modular_width<node>(
-				tau::get(v).get_ba_type()));
-		return true;
-	};
-	pre_order<node>(k).visit_unique(enumerate);
+	const enumeration<node> e = enumerate<node>(k, open);
 	// The library checks an id against the shift width in Debug alone.
-	if (widest * rank.size() >= size_t(1) << sweep_options.shiftW)
+	if (e.widest * e.rank.size() >= size_t(1) << sweep_options.shiftW)
 		return std::nullopt;
-	sweeper<node> s(rank);
+	sweeper<node> s(e);
 	using tbdd = tau_term_bdd<node>;
 	auto is_all = [](tref q) { return binder_kind<node>(q) == tbdd::all; };
 	const bool universal = is_child_quantifier<node>(k) && is_all(k);

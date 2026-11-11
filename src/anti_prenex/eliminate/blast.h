@@ -11,8 +11,9 @@
  * (§7; `bv[n]`, for one): every pure operation acts per bit, so a term is
  * `n` propositional functions, one per SLICE, an equation the conjunction of
  * its slices' equivalences, and a binder the quantification of its
- * variable's `n` bits, each at its own width: a variable at its type's, a
- * term and an atom at their value type's. A LINEAR operator and an order
+ * variable's bits, each at its own width: a term and an atom at their value
+ * type's, a variable at its type's narrowed by the bounds its scopes state
+ * (§7 NARROWING), its bits above that width F. A LINEAR operator and an order
  * atom take their operands' whole slice vectors through
  * `LINEAR_ARITHMETIC_TO_BA` (linear_arithmetic.h). It is compositional, so
  * the blast and the sweep are ONE walk: each formula node yields one BDD,
