@@ -331,7 +331,8 @@ public:
 	part_isolation(const trefs& conjuncts, const block& Xp, move_set moves);
 	/// The part's formula when a move fired, else nothing.
 	std::optional<tref> run();
-	/// An unsafe move fired: one SAFE skips.
+	/// An unsafe move fired: one SAFE skips, a SOLVE its guard would refuse
+	/// included.
 	bool unsafe() const { return unsafe_fired; }
 	/// §7 the transaction's test, after `run`: every conjunct holding a
 	/// variable still in the block is PURE RELATIVE TO it, a binder unit
@@ -391,10 +392,15 @@ private:
 	void rename(size_t i);
 	void rename_affine(size_t i, size_t k, const occurrence& o);
 	void rename_slot(size_t i, tref s, bool in_order);
-	/// SOLVE with `v = 0` on the equation @p o in the conjunct @p k.
-	void solve(size_t i, size_t k, const occurrence& o);
-	/// SOLVE with `v > 0`: the mask.
-	void solve_mask(size_t i, size_t k, const occurrence& o, size_t v);
+	/// §7 the guard on SOLVE: does @p g, the conjunct @p k its pin, admit
+	/// the rewrite of every atom mentioning the variable @p i in its holders
+	/// that are binder units, or with @p units false in its other holders?
+	bool admitted(size_t i, size_t k, const width_guard<node>& g, bool units);
+	/// SOLVE with `v = 0` on the equation @p o in the conjunct @p k; false,
+	/// nothing touched, when the guard on SOLVE refuses it.
+	bool solve(size_t i, size_t k, const occurrence& o);
+	/// SOLVE with `v > 0`: the mask; false as for `solve`.
+	bool solve_mask(size_t i, size_t k, const occurrence& o, size_t v);
 	/// CONVERT every ring-linear disequation of the variable @p i whose
 	/// valuation is below @p below.
 	void convert(size_t i, size_t below);
@@ -699,43 +705,66 @@ void part_isolation<node>::fm(size_t i) {
 }
 
 template <NodeType node>
-void part_isolation<node>::solve(size_t i, size_t k, const occurrence& o) {
+bool part_isolation<node>::admitted(size_t i, size_t k,
+	const width_guard<node>& g, bool units)
+{
+	if (!g.arithmetic) return true;
+	for (size_t h : vs[i].holders) {
+		const tref c = cs[h].c;
+		if (c == nullptr || h == k || is_child_quantifier<node>(c) != units)
+			continue;
+		if (!g.admits(atoms_mentioning<node>(c, g.x))) return false;
+	}
+	return true;
+}
+
+template <NodeType node>
+bool part_isolation<node>::solve(size_t i, size_t k, const occurrence& o) {
 	const tref x = xs[i];
 	const modular_word a = cs[k].r.coefficient(o);
 	const tref w = arith_form_term<node>(scaled(cs[k].r.rest(o),
 		-a.inverse()), type);
-	if (a != one && a != top) unsafe_fired = true;
+	const width_guard<node> g(x, w);
+	if (!admitted(i, k, g, true)) return false;
+	// The ALL pass leaves the part's own atoms unguarded, so a SOLVE that
+	// the SAFE pass would refuse there is an unsafe move.
+	const bool safe = (a == one || a == top) && admitted(i, k, g, false);
+	if (!safe && moves == move_set::safe) return false;
+	if (!safe) unsafe_fired = true;
 	// The one-point rule: `e`'s image is `T`.
 	const std::vector<size_t> hs = vs[i].holders;
 	drop(k);
 	for (size_t h : hs) {
 		if (cs[h].c == nullptr) continue;
 		replace(h, subst_var<node>(cs[h].c, x, w, regime::backed));
-		if (unsat) return;
+		if (unsat) return true;
 	}
 	vs[i].in_X = false;
 	moved = true;
+	return true;
 }
 
 template <NodeType node>
-void part_isolation<node>::solve_mask(size_t i, size_t k, const occurrence& o,
+bool part_isolation<node>::solve_mask(size_t i, size_t k, const occurrence& o,
 	size_t v)
 {
 	using enum occurrence_kind;
 	const tref x = xs[i];
 	const auto [t, R] = quotient(cs[k], o);
+	const tref keep = low(width - v);
+	const tref mask = build_bf_or<node>(build_bf_and<node>(R, keep),
+		build_bf_and<node>(term_of_var(x), constant(top - one.shl(width - v)
+			+ one)));
+	// Only the ALL pass runs the mask, so the part's own atoms go unguarded.
+	if (!admitted(i, k, width_guard<node>(x, mask), true)) return false;
 	convert(i, v);
-	if (unsat) return;
+	if (unsat) return true;
 	facts(i);
 	const std::vector<size_t> hs = vs[i].holders;
 	drop(k);
 	add(simplify_atom<node>(build_bf_eq<node>(build_bf_and<node>(t, low(v)),
 		constant(modular_word(width))), regime::backed));
-	if (unsat) return;
-	const tref keep = low(width - v);
-	const tref mask = build_bf_or<node>(build_bf_and<node>(R, keep),
-		build_bf_and<node>(term_of_var(x), constant(top - one.shl(width - v)
-			+ one)));
+	if (unsat) return true;
 	for (size_t h : hs) {
 		if (cs[h].c == nullptr) continue;
 		// A ring-linear (dis)equation of valuation at least `v` reads the
@@ -745,9 +774,10 @@ void part_isolation<node>::solve_mask(size_t i, size_t k, const occurrence& o,
 			&& cs[h].r.coefficient(os[0]).valuation() >= v;
 		replace(h, subst_var<node>(cs[h].c, x, to_r ? R : mask,
 			regime::backed));
-		if (unsat) return;
+		if (unsat) return true;
 	}
 	unsafe_fired = moved = true;
+	return true;
 }
 
 template <NodeType node>
@@ -890,13 +920,17 @@ void part_isolation<node>::isolate_variable(size_t i) {
 	if (all) rename(i);
 	if (unsat) return;
 	const var_facts f = facts(i);
+	bool refused = false;
 	if (f.equation) {
 		const modular_word& a = cs[*f.equation].r.coefficient(f.equation_at);
-		if (f.valuation == 0 && (all || a == one || a == top))
-			return solve(i, *f.equation, f.equation_at);
-		if (f.valuation > 0 && all && !f.in_order)
-			solve_mask(i, *f.equation, f.equation_at, f.valuation);
-	} else if (all) convert(i, SIZE_MAX);
+		if (f.valuation == 0 && (all || a == one || a == top)) {
+			if (solve(i, *f.equation, f.equation_at)) return;
+			refused = true;
+		} else if (f.valuation > 0 && all && !f.in_order)
+			refused = !solve_mask(i, *f.equation, f.equation_at,
+				f.valuation);
+	}
+	if (all && (!f.equation || refused)) convert(i, SIZE_MAX);
 	if (!unsat && facts(i).fm) fm(i);
 }
 
@@ -992,8 +1026,9 @@ std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
 		if (!takes_part<node>(ps[i], xs)) continue;
 		part_isolation<node> all(ps[i].conjuncts, ps[i].vars, move_set::all);
 		rs[i] = all.run();
-		// THE TRANSACTION. With no unsafe move fired the SAFE pass would
-		// take the same steps; else it reads the part as it entered.
+		// THE TRANSACTION. With no unsafe move fired, a SOLVE the SAFE
+		// pass's guard would refuse included, the SAFE pass would take the
+		// same steps; else it reads the part as it entered.
 		if (rs[i] && all.unsafe() && !all.fully_pure())
 			rs[i] = part_isolation<node>(ps[i].conjuncts, ps[i].vars,
 				move_set::safe).run();

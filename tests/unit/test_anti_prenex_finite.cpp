@@ -1619,7 +1619,8 @@ TEST_CASE("S8: several block variables") {
 		check_eliminated(isolate(f), f);
 	}
 	SUBCASE("one candidate skipped by RE_CHECK, the other eliminated") {
-		fixture f = make("ex x ex y (x:bv[8] * x:bv[8] + y:bv[8] = a:bv[8] "
+		fixture f = make("ex x ex y (x:bv[8] * x:bv[8] + x:bv[8] = a:bv[8] "
+			"&& y:bv[8] + x:bv[8] = b:bv[8] "
 			"&& y:bv[8] & c:bv[8] = d:bv[8]).");
 		const auto iso = isolate(f);
 		CHECK(same_list(iso.X, { f.P[0] }));
@@ -1642,16 +1643,25 @@ TEST_CASE("S9: the transaction") {
 				&& holds(m, tau::bf_mul); }));
 		check_against_source(isolated(iso), f);
 	}
-	SUBCASE("no unsafe move: kept impure") {
-		fixture f = make("ex x ex u (x:bv[8] + u:bv[8] * u:bv[8] = z:bv[8] "
+	SUBCASE("a SOLVE the SAFE guard refuses rolls back: declined") {
+		// `u·u` makes the witness non-affine, and `x & c = d` mentions `x`.
+		check_declined("ex x ex u (x:bv[8] + u:bv[8] * u:bv[8] = z:bv[8] "
 			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
-		const auto iso = isolate(f);
-		CHECK(same_list(iso.X, { f.P[1] }));
-		CHECK(!all_pure(iso));
-		check_against_source(isolated(iso), f);
 	}
-	SUBCASE("a unit the split takes to the finite side keeps the mask") {
-		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+	SUBCASE("a unit at Boolean positions refuses a non-ground mask") {
+		check_declined("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& (!(x:bv[8] & a:bv[8] = b:bv[8]) || !(x:bv[8] = c:bv[8])) "
+			"&& all w (!(w:bv[8] & x:bv[8] = { 0 }:bv[8]) "
+			"|| w:bv[8] = c:bv[8] + d:bv[8])).");
+	}
+	SUBCASE("a unit holding x under arithmetic refuses a non-ground mask") {
+		check_declined("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& (!(x:bv[8] & a:bv[8] = b:bv[8]) || !(x:bv[8] = c:bv[8])) "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + w:bv[8] = d:bv[8])).");
+	}
+	SUBCASE("a unit the split takes to the finite side keeps a ground mask") {
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] = { 4 }:bv[8] "
 			"&& (!(x:bv[8] & a:bv[8] = b:bv[8]) || !(x:bv[8] = c:bv[8])) "
 			"&& all w (!(w:bv[8] & x:bv[8] = { 0 }:bv[8]) "
 			"|| w:bv[8] = c:bv[8] + d:bv[8])).");
@@ -1662,8 +1672,8 @@ TEST_CASE("S9: the transaction") {
 		CHECK(all_pure(iso));
 		check_against_source(isolated(iso), f);
 	}
-	SUBCASE("a unit holding x under arithmetic rolls the mask back") {
-		check_declined("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+	SUBCASE("a unit holding x under arithmetic rolls a ground mask back") {
+		check_declined("ex x (x:bv[8] * { 2 }:bv[8] = { 4 }:bv[8] "
 			"&& (!(x:bv[8] & a:bv[8] = b:bv[8]) || !(x:bv[8] = c:bv[8])) "
 			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
 			"|| x:bv[8] + w:bv[8] = d:bv[8])).");
@@ -1673,6 +1683,76 @@ TEST_CASE("S9: the transaction") {
 TEST_CASE("S10: a part holding a cast is declined") {
 	check_declined("ex x (x:bv[8] + y:bv[8] = z:bv[8] "
 		"&& (bv[16]) x:bv[8] < w:bv[16]).");
+}
+
+TEST_CASE("S11: the guard on SOLVE") {
+	SUBCASE("SAFE keeps x under a min witness, no other unsafe move") {
+		// ALL solves `x` and leaves `u` under `min`; SAFE solves `v` alone.
+		fixture f = make("ex x ex u ex v (x:bv[8] + min(u:bv[8], c:bv[8]) "
+			"= z:bv[8] && x:bv[8] & a:bv[8] = d:bv[8] "
+			"&& v:bv[8] + u:bv[8] = e:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[0], f.P[1] }));
+		CHECK(std::ranges::any_of(iso.conjuncts, [&f](tref m) {
+			return ap::free_in<node_t>(m, f.P[0])
+				&& holds(m, tau::bf_min); }));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("SAFE keeps x under a min witness, beside an unsafe move") {
+		// ALL solves `v` by 3⁻¹ as well; SAFE solves `y` alone.
+		fixture f = make("ex x ex u ex v ex y (x:bv[8] "
+			"+ min(u:bv[8], c:bv[8]) = z:bv[8] "
+			"&& x:bv[8] & a:bv[8] = d:bv[8] "
+			"&& v:bv[8] * { 3 }:bv[8] + u:bv[8] = e:bv[8] "
+			"&& y:bv[8] + u:bv[8] = g:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[0], f.P[1], f.P[2] }));
+		CHECK(std::ranges::any_of(iso.conjuncts, [&f](tref m) {
+			return ap::free_in<node_t>(m, f.P[0])
+				&& holds(m, tau::bf_min); }));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("SAFE solves an affine witness within B") {
+		// ALL solves `v` by 3⁻¹ and leaves `u` under `u·u`.
+		fixture f = make("ex x ex u ex v (x:bv[8] + u:bv[8] = z:bv[8] "
+			"&& x:bv[8] & a:bv[8] = d:bv[8] "
+			"&& v:bv[8] * { 3 }:bv[8] + u:bv[8] = g:bv[8] "
+			"&& u:bv[8] * u:bv[8] = h:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1], f.P[2] }));
+		CHECK(!all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("SAFE refuses an affine witness widening an atom past B") {
+		// `x & u = d` would hold 13 variables.
+		check_declined("ex x ex u (x:bv[8] + a1:bv[8] + a2:bv[8] "
+			"+ a3:bv[8] + a4:bv[8] + a5:bv[8] + a6:bv[8] + a7:bv[8] "
+			"+ a8:bv[8] + a9:bv[8] + a10:bv[8] = z:bv[8] "
+			"&& x:bv[8] & u:bv[8] = d:bv[8] "
+			"&& u:bv[8] * u:bv[8] = g:bv[8]).");
+		fixture f = make("ex x ex u (x:bv[8] + a1:bv[8] + a2:bv[8] "
+			"= z:bv[8] && x:bv[8] & u:bv[8] = d:bv[8] "
+			"&& u:bv[8] * u:bv[8] = g:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("ALL keeps a min witness out of a unit") {
+		check_declined("ex x (x:bv[8] + min(y:bv[8], c:bv[8]) = z:bv[8] "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + w:bv[8] = d:bv[8])).");
+		fixture f = make("ex x (x:bv[8] + min(y:bv[8], c:bv[8]) = z:bv[8] "
+			"&& x:bv[8] & a:bv[8] = d:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a ground witness enters a unit, which ends closed in indep") {
+		fixture f = make("ex x (x:bv[8] = { 5 }:bv[8] "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + w:bv[8] = { 3 }:bv[8])).");
+		const auto iso = isolate(f);
+		CHECK(holds(iso.indep, tau::wff_all));
+		check_eliminated(iso, f);
+	}
 }
 
 } // TEST_SUITE

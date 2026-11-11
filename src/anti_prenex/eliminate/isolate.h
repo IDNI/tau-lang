@@ -27,6 +27,7 @@
 #include "../foundations/subst.h"
 #include "../shared/parts.h"
 #include "../normalisers/joins.h"
+#include "../normalisers/simplify.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -172,10 +173,18 @@ struct isolation {
  * `RE_CHECK` skipped, any other through `ISOLATE_VARIABLE` — RENAME, SOLVE or
  * CONVERT, then FM.
  *
+ * THE GUARD ON SOLVE: its substitution, the mask's included, passes the
+ * WIDTH GUARD (`width_guard`, simplify.h) over the atoms mentioning `x` of
+ * the binder units holding it, all or nothing; in the SAFE pass over the
+ * part's other atoms mentioning `x` too. A refused SOLVE leaves `e` as it
+ * stands, and the ALL pass CONVERTS every ring-linear disequation of `x`.
+ *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
  * it entered, with the SAFE moves alone — COUNT, FM, and SOLVE with `v = 0`
- * and `a ∈ {1, 2ⁿ − 1}`.
+ * and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part. A SOLVE in the ALL
+ * pass that the SAFE pass's guard would refuse counts as an unsafe move, so
+ * the SAFE pass takes the same steps as an ALL pass that fired none.
  *
  * A substitution — SOLVE's, and the mask of SOLVE with `v > 0` — enters
  * negative trees and binder units, and CONVERT rewrites one literal alone,
@@ -190,7 +199,9 @@ struct isolation {
  * conjunct's reading kept for the whole loop, and a move reads only the
  * conjuncts it builds; the SAFE pass reads the part again, its forms and
  * keys memoised. Every test on a variable is a scan of its stored
- * occurrences, redone only after a move touched one of its conjuncts.
+ * occurrences, redone only after a move touched one of its conjuncts. The
+ * guard on SOLVE reads cached free-variable sets of the atoms mentioning
+ * `x` before anything is dropped or substituted.
  */
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,

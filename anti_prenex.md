@@ -840,7 +840,8 @@ one-variable witness never widen an atom and always pass. Precision, never
 soundness.
 
 A pin of a BOUND variable — `TRY_WITNESS`, `TRY_WITNESS_DEEP`, a case pin,
-`DECOMPOSE_ARMS`'s pin arm — passes only if every rewrite is admitted, and
+`DECOMPOSE_ARMS`'s pin arm, and `ISOLATE_ARITHMETIC`'s SOLVE over the atoms
+its pass names (§7) — passes only if every rewrite is admitted, and
 counts as no pin otherwise: its elimination must substitute every
 occurrence. A reference is no atom here: its arguments are rewritten
 unguarded. Equality propagation, whose pinning conjunct stays, guards per
@@ -2977,6 +2978,25 @@ bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
   `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
   the bounds become `FM_BOUNDS`'s conjunction and `x` leaves `X`.
 
+**The guard on SOLVE.** SOLVE's substitution — `x ← w`, or the mask, whose
+witness in a unit's atoms is `R·M_{n−v} ∪ x·M_{n−v}′` — passes the WIDTH
+GUARD (§3), `e` its pin, all or nothing as the pin of a bound variable does.
+The rewrites to admit are those of every atom that mentions `x` inside a
+binder unit of the part, in both passes, and in the SAFE pass also those of
+every other atom of the part that mentions `x`. Refused, SOLVE does not
+apply: `e` stays as it stands, an equation and so no bound and no
+disequation, which leaves `x` to neither FM nor COUNT; the ALL pass CONVERTS
+every ring-linear disequation of `x`, as for a variable without an equation.
+WHY: on an unrolled program each step's state word solves to the previous
+one plus the step's inputs while a sibling word stays under arithmetic, so
+the part re-wraps anyway and every step adds a summand to each atom the
+substitution reaches. A unit's atoms are always swept again — a unit is
+decided wholesale or re-pushed — so a widening there is never free; the ALL
+pass is kept only when the part ends fully pure, so its own atoms are
+guarded in the SAFE pass alone. A non-ground `t` puts `≫` into `R`, so the
+mask never enters a unit; a ground witness always passes, so a substitution
+that closes a unit is never refused.
+
 Every atom the step builds stays in the backed regime: an equation's sides
 are BDDs, each arithmetic leaf spelled by `NORMALIZE_ARITH` (§3, the backed
 rule), never through the plain regime's PIN or TWO SIDES spelling, which
@@ -2996,7 +3016,8 @@ finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
 SAFE moves alone — COUNT, FM, and SOLVE with `v = 0` and
-`a ∈ {1, 2ⁿ − 1}` — which bring in no new multiplier and no mask. It runs
+`a ∈ {1, 2ⁿ − 1}` guarded over the whole part — which bring in no new
+multiplier, no mask and no atom the width guard refuses. It runs
 from the part as it entered: a safe move after an unsafe one may read its
 terms.
 
@@ -3039,14 +3060,20 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
 ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
     // Each move at most once, in this order; SAFE skips RENAME and CONVERT.
     if moves = ALL and RENAME applies to x: φ ← RENAME(x, φ)
+    refused ← false
     if x has a ring-linear equation:
         e ← one of least valuation v, first in content order ; p = a·x + q
         if v = 0 and (moves = ALL or a ∈ {1, 2ⁿ − 1}):
-            return (SOLVE(e, φ), ELIMINATED)
+            if the guard on SOLVE admits it (above):
+                return (SOLVE(e, φ), ELIMINATED)
+            refused ← true
         if v > 0 and moves = ALL and x is in no order atom:
-            φ ← CONVERT every ring-linear disequation of x of valuation < v
-            φ ← SOLVE(e, φ)                         // the mask; x stays
-    else if moves = ALL:
+            if the guard on SOLVE admits it:        // decided before CONVERT
+                φ ← CONVERT every ring-linear disequation of x of
+                        valuation < v
+                φ ← SOLVE(e, φ)                     // the mask; x stays
+            else: refused ← true
+    if moves = ALL and (x has no ring-linear equation or refused):
         φ ← CONVERT every ring-linear disequation of x
     if FM applies to x: return (FM(x, φ), ELIMINATED)
     if x is under no arithmetic operator and in no order atom:
