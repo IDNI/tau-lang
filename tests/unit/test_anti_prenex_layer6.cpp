@@ -261,18 +261,34 @@ TEST_CASE("M7: keep mode on an expanding input stays binder-free") {
 // --- the time limit (§3) -----------------------------------------------------------
 // Each case flushes first: a push the tables answer reaches no check point.
 
+/// Does the call's report carry the timeout warning?
+bool timed_out(const result<tref>& r) {
+	return report_has_code(r.report(), code::warning);
+}
+
 TEST_CASE("T1: past a zero limit an input that reaches the floor comes back "
-	"null") {
+	"partly pushed, with one warning") {
 	// L17 reaches EXPAND (M1) and M3's clause DECOMPOSE_ARMS: the first case
-	// or arm reads the clock past the limit, and the call aborts whole.
+	// or arm reads the clock past the limit and the call takes its graceful
+	// exit; phase 5 still runs.
 	for (const char* src : { l17,
 		"ex x ((a = 0 || xy = 0) && (a != 0 || x'z = 0))." })
 	{
 		CAPTURE(src);
+		const tref phi = parse(src);
 		ap::flush_solver_dependent<node_t>();
-		CHECK(ap::anti_prenex<node_t>(parse(src),
-			ap::keep_no_functional<node_t>, no_time).value()
-			== nullptr);
+		const auto r = ap::anti_prenex<node_t>(phi,
+			ap::keep_no_functional<node_t>, no_time);
+		REQUIRE(r.has_value());
+		REQUIRE(r.value() != nullptr);
+		CHECK(timed_out(r));
+		size_t warnings = 0;
+		for (const auto& n : r.report().nodes())
+			if (n.tag == code::warning) ++warnings;
+		CHECK(warnings == 1);
+		CHECK(are_nso_equivalent<node_t>(r.value(), phi));
+		CHECK(invariant_4(r.value()));
+		CHECK(!holds(r.value(), tau::BDD_ID));
 	}
 }
 
@@ -286,6 +302,8 @@ TEST_CASE("T2: an input that reaches no check point ignores a zero limit") {
 	REQUIRE(got != nullptr);
 	CHECK(got == anti_prenexed(phi));
 	resolved(got);
+	CHECK(!timed_out(ap::anti_prenex<node_t>(phi,
+		ap::keep_no_functional<node_t>, no_time)));
 }
 
 TEST_CASE("T3: an aborted call writes no entry for what it cut short") {
@@ -295,8 +313,11 @@ TEST_CASE("T3: an aborted call writes no entry for what it cut short") {
 	const tref phi = parse("ex x ((xy = 0 || xw = 0) && xz != 0 "
 		"&& (ex u (ux = 0 && uv != 0))).");
 	ap::flush_solver_dependent<node_t>();
-	REQUIRE(ap::anti_prenex<node_t>(phi, ap::keep_no_functional<node_t>,
-		no_time).value() == nullptr);
+	const auto cut = ap::anti_prenex<node_t>(phi,
+		ap::keep_no_functional<node_t>, no_time);
+	REQUIRE(cut.has_value());
+	REQUIRE(cut.value() != nullptr);
+	CHECK(timed_out(cut));
 	const tref after = anti_prenexed(phi);
 	ap::flush_solver_dependent<node_t>();
 	CHECK(after == anti_prenexed(phi));
@@ -308,9 +329,40 @@ TEST_CASE("T4: a limit the call stays within changes nothing") {
 	// clock and lets the push through.
 	const tref phi = parse(l17);
 	ap::flush_solver_dependent<node_t>();
-	const tref got = ap::anti_prenex<node_t>(phi,
-		ap::keep_no_functional<node_t>, std::chrono::hours(1)).value();
-	CHECK(got == anti_prenexed(phi));
+	const auto r = ap::anti_prenex<node_t>(phi,
+		ap::keep_no_functional<node_t>, std::chrono::hours(1));
+	CHECK(!timed_out(r));
+	CHECK(r.value() == anti_prenexed(phi));
+}
+
+TEST_CASE("T5: a call made inside the callback ends by the enclosing call's "
+	"deadline") {
+	// The outer call's deadline is past when the callback runs, so the
+	// nested call, given an hour, reaches the same check points as T1 and
+	// takes its graceful exit.
+	ap::flush_solver_dependent<node_t>();
+	const tref inner = parse("ex x ((a = 0 || xy = 0) "
+		"&& (a != 0 || x'z = 0)).");
+	size_t calls = 0, timed = 0;
+	const ap::keep_functional_fn<node_t> nest = [&](tref) {
+		const auto r = ap::anti_prenex<node_t>(inner,
+			ap::keep_no_functional<node_t>, std::chrono::hours(1));
+		CHECK(r.has_value());
+		++calls;
+		if (timed_out(r)) ++timed;
+		return false;
+	};
+	const auto outer = ap::anti_prenex<node_t>(parse(l17), nest, no_time);
+	REQUIRE(outer.has_value());
+	CHECK(timed_out(outer));
+	CHECK(calls > 0);
+	CHECK(timed == calls);
+	// The nested calls left no state behind.
+	CHECK(!ap::time_limit_expired());
+	CHECK(!ap::call_failed());
+	ap::flush_solver_dependent<node_t>();
+	CHECK(!timed_out(ap::anti_prenex<node_t>(inner,
+		ap::keep_no_functional<node_t>, std::chrono::hours(1))));
 }
 
 // --- FAIL (§7) ---------------------------------------------------------------------

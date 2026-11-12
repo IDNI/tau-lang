@@ -159,11 +159,12 @@ struct call_state {
 
 /**
  * @brief The state of one `anti_prenex` call: §3 `time_limit`, whose
- * deadline is `limit` from construction, the expired and failed flags,
- * which start lowered, and the case budget's state (§6), which starts at
- * zero; the enclosing call's state comes back at
- * destruction. A limit past the clock's range, such as `anti_prenex`'s
- * default `duration::max()`, is no limit.
+ * deadline is `limit` from construction or the enclosing call's deadline,
+ * whichever is earlier, the expired and failed flags, which start lowered,
+ * and the case budget's state (§6), which starts at zero; the enclosing
+ * call's state comes back at destruction, so a nested call's expiry never
+ * marks it. A limit past the clock's range, such as `anti_prenex`'s default
+ * `duration::max()`, is no limit.
  */
 class call_scope {
 public:

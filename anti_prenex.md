@@ -342,7 +342,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
 | `expand_cases` | CALL STATE: the cases pushed under the current outermost finite `EXPAND`, reset to `0` at its entry and counted at each live case over a finite block, before its push (§6) |
-| `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns `⊥` (§3); a solver question posed under it ends by its deadline (§7 `ASK`). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
+| `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns its partly pushed formula with one warning (§3); a solver question posed under it ends by its deadline (§7 `ASK`). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
 | `keep_functional` | decided PER COMPONENT by the caller's callback (`ANTI_PRENEX`'s parameter): emit `∀_X`/`∃_X` symbolically instead of discharging them; in the `push_memo`/`elim_memo` keys (cache scope, below). ONE callback on a NODE, a pure function of it, held as `ctx.kf`: per component it is handed `REWRAP(body, X)` — the `∃` wrap of the whole block, its variables outermost first, over the body as that component's setup finds it: the dualised matrix for a `∀` run, the earlier components' results already in place (§5) — and per chain the canonical chain's term node, prefix and body: every chain present at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and ONCE per chain `DISCHARGE` emits in keep mode (§7), a chain not kept quantified at once. A yes ALLOWS keeping, never forces it: a closed piece of the slid chain folds (§1 transparency), and a settled sub-block with block variables still pending below its levels is quantified at once (§7). It sees each emission as built, never a later merged or rewritten chain. It reads what it needs off the node: a prefix or a variable list alone would not let a policy look at what is quantified. CONTRACT: the callback never changes once set — every call passes the same one. Two components of one block may be answered differently; every key carries its component's flag, and by the contract the flag alone, so the tables stay exact (cache scope, below) |
 | `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) |
 | `elim_memo` | `(REWRAP(clause, X), keep_functional) → formula`, GLOBAL — the wrap node carries the ordered `X`, as in `push_memo`. The key names everything an elimination reads, so it is exact |
@@ -478,9 +478,9 @@ expansion the cold run stopped: the two results may differ, both sound
    translatable for the method's engine, in which case the unit is swallowed
    whole into a query (§7), never opened.
 3. **A surviving quantifier is sound.** Callers read it as *undecided*, never as
-   false. Every graceful exit re-wraps, and a call past its `time_limit`
-   returns `⊥`, leaving the caller its input (§3); no method may answer `F`
-   for "cannot decide".
+   false. Every graceful exit re-wraps, so a call past its `time_limit`
+   returns a formula whose surviving quantifiers are undecided, with a
+   warning (§3); no method may answer `F` for "cannot decide".
 4. **Negation is at formula level** from phase 3 onward — `¬(f = 0)`, never
    `f ≠ 0`, and no fused negated order operator. An ORDER ATOM over an
    arithmetic type has ONE spelling: strict `<`, every other relation
@@ -616,9 +616,8 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
 Phase order is fixed as given: phase 2 runs **before** phase 3.
 
 **Time limit.** Once a check point finds `time_limit` past, the call returns
-`⊥`, the null node — the timeout, told apart from every formula; the caller
-still holds `φ`, sound as it stands (inv. 3). A partly pushed formula is of
-no use to the caller, so nothing partial is returned. The clock is read
+the partly pushed formula, sound as it stands (inv. 3), with one warning
+naming the timeout, which tells it from a call that finished. The clock is read
 wherever work multiplies — each case `EXPAND` builds, each arm
 `DECOMPOSE_ARMS` pushes, each branch the case witness emits — and before each
 `ASK` and each sweep of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`. A check
@@ -628,10 +627,10 @@ once the call met a FAIL (below): `EXPAND`,
 `DECOMPOSE_ARMS` and the case witness stop multiplying and return their input
 re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown`, and
 `DECIDE_FINITE_OPEN` `undecided`, without posing or sweeping. The push runs
-on, every later check point exiting the same way, and an expired call
-returns `⊥` once phase 4 ends, skipping phase
-5; a call that passes the limit without reaching a check point returns its
-result. A query `ASK` poses ends by the call's deadline, wherever the
+on, every later check point exiting the same way; phase 5 runs on the
+partly pushed formula, and an expired call returns it with the warning; a
+call that passes the limit without reaching a check point returns its
+result with no warning. A query `ASK` poses ends by the call's deadline, wherever the
 algebra can bound its decision, and may take all the time left; a query cut
 off there marks the call expired (§7). Without a limit the algebra's own
 bound, if any, applies.
@@ -639,9 +638,15 @@ Each exit is a taint source, so nothing it cut short is recorded (§1, cache
 scope). Termination does not rest on the limit: without one, every call ends
 (§8).
 
-**FAIL.** A call that met a FAIL (§7) returns an error, never `⊥` and never
-a formula, even past its limit: a routing bug is no verdict. It is read with
-the timeout, once phase 4 ends, and phase 5 is skipped.
+**Nested calls.** A call started while another runs ends by the earlier of
+its own deadline and the enclosing call's, so it never outlives the call it
+runs inside. It starts with its expired and failed flags lowered, and when it
+returns the enclosing call's state is back: a nested call's expiry does not
+mark the enclosing call, which is marked by its own next check point.
+
+**FAIL.** A call that met a FAIL (§7) returns an error, never a formula, even
+past its limit: a routing bug is no verdict, and it outranks the timeout. It
+is read with the timeout, once phase 4 ends, and phase 5 is skipped.
 
 ```
 ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
@@ -3527,8 +3532,11 @@ inside it.
 | `TO_NNF`, factored negation (§3) | `NEG(rests)` recurses on a NEW node, not a subformula — but every residue member lost the shared conjuncts, so `\|rests\|` is strictly below the negated disjunction's |
 | `TO_NNF`, `GUARD_SPLIT` (§3) | `NEG` recurses on `SIMPLIFIED_AND_JOIN(P ∖ {p})` and `SIMPLIFIED_AND_JOIN(Q ∖ G)`, NEW nodes — but each lost its guard and the whole other member, so each is strictly below the negated disjunction |
 
-No elimination method re-enters `ANTI_PRENEX`, so the phases of §3 run once per
-call. Every recursion edge of the push strictly decreases the measure: the
+An elimination method does not re-enter `ANTI_PRENEX` itself. The one
+re-entry is the tau algebra's probes on a constant, which run `ANTI_PRENEX` on
+that constant's own formula: a nested call (§3), whose phases run over a
+formula lying inside the enclosing formula. So the nesting is finite, and
+every call's phases run once. Every recursion edge of the push strictly decreases the measure: the
 witness step, the case witness, the settle move and the pin arm shrink `|X|`;
 the shared-disjunct step, the decomposition arms, the fold and `EXPAND`
 lower the sum at unchanged `|X|`; 2d lowers the sum, and the strip and the

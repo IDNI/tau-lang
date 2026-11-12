@@ -20,8 +20,9 @@
  * pure and LINEAR content, the algebra's closed decision for the rest, a
  * freeze for what neither reads — and a non-ABA ω-categorical one to its
  * owner's own elimination; its `⊥` row re-wraps, undecided rather than
- * answered (invariant 3). A call past its time limit returns `nullptr`
- * instead (§3), and a call that met a FAIL an error (§7).
+ * answered (invariant 3). A call past its time limit returns its partly
+ * pushed formula with a warning (§3), and a call that met a FAIL an error
+ * (§7).
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_H__
@@ -74,19 +75,21 @@ namespace idni::tau_lang::anti_prenexing {
  *            resolved, a closed piece of it still folding (§1). The default
  *            keeps nothing
  * @param time_limit §3 `time_limit`, the one cutoff on the call's total
- *            work, none by default. A check point past it ends the call
- *            WHOLE: nothing partial is returned, no computation it cuts
- *            short writes a table entry, and the caller still holds @p phi,
- *            sound as it stands (invariant 3). The clock is read at each
- *            case `EXPAND` builds, each arm `DECOMPOSE_ARMS` pushes, each
- *            case-witness branch, and before each solver query and finite
- *            sweep, so an input that reaches none of them returns in full
- *            whatever the limit. A solver query posed under it ends by the
- *            deadline where the algebra can bound it (§7 `ASK`)
- * @return the anti-prenexed formula, a `wff` node, or `nullptr` once a
- *         check point found @p time_limit past; an internal error, with
- *         no value, when the call met a FAIL (§7): a node routed to a
- *         method that cannot read it, a bug and never a verdict
+ *            work, none by default. A check point past it takes its
+ *            graceful exit and no computation it cuts short writes a table
+ *            entry; the push runs on and the call returns its partly pushed
+ *            formula, sound as it stands (invariant 3). The clock is read
+ *            at each case `EXPAND` builds, each arm `DECOMPOSE_ARMS` pushes,
+ *            each case-witness branch, and before each solver query and
+ *            finite sweep, so an input that reaches none of them returns in
+ *            full whatever the limit. A solver query posed under it ends by
+ *            the deadline where the algebra can bound it (§7 `ASK`). A call
+ *            started inside another ends by the earlier of its own deadline
+ *            and the enclosing call's
+ * @return the anti-prenexed formula, a `wff` node, with one warning in the
+ *         report when a check point found @p time_limit past; an internal
+ *         error, with no value, when the call met a FAIL (§7): a node routed
+ *         to a method that cannot read it, a bug and never a verdict
  */
 template <NodeType node>
 result<tref> anti_prenex(tref phi,

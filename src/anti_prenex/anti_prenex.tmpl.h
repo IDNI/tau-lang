@@ -12,8 +12,8 @@
  * guard is vacuous.
  *
  * The phases run under the call's `call_scope` (ctx.h). Every check point
- * and every FAIL sits inside phase 4, so the call's failed and expired flags
- * are read once, right after it.
+ * and every FAIL sits inside phase 4, so the call's failed flag is read right
+ * after it and its expired flag once phase 5 has run.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
@@ -85,8 +85,6 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 		return r.with_assert_check_error(code::internal_error,
 			"anti-prenexing routed a node outside the pure and "
 			"linear fragment to the finite sweep");
-	// A partly pushed formula is of no use to the caller (§3).
-	if (time_limit_expired()) return r.with_assert_check_value(nullptr);
 	// 5. The close: simplify, the ONE spelling, drop the binders that
 	//    bind nothing, and canonicalise the ids again (§3).
 	phi = simplify<node>(phi, regime::backed);
@@ -100,6 +98,9 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 		return tree<node>::get(m).is(tree<node>::BDD_ID);
 	}) == nullptr);)
 	phi = fold_degenerate_binders<node>(phi);
+	if (time_limit_expired())
+		r.warning("anti-prenexing hit its time limit; the result is "
+			"partly pushed");
 	return r.with_assert_check_value(canonicalise_binder_ids<node>(phi));
 }
 

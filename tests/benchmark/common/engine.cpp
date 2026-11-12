@@ -70,7 +70,8 @@ verdict engine_verdict(const std::string& formula, double timeout_s,
 			std::chrono::duration<double>(limit_s)));
 	const double ms = ms_since(start);
 	if (got.has_error()) return { error_word(got), 0, ms };
-	if (!got.value()) return { "timeout", 0, ms };
+	if (report_has_code(got.report(), code::warning))
+		return { "timeout", 0, ms };
 	const auto& answer = tau::get(got.value());
 	verdict v{ "open", 0, ms, residual ? answer.to_str() : "" };
 	if (answer.equals_T()) v.value = "T";

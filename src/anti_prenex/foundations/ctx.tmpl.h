@@ -101,9 +101,10 @@ inline call_scope::call_scope(std::chrono::steady_clock::duration limit)
 	const clock::time_point now = clock::now();
 	detail::call = {};
 	// `now + limit` would overflow past the clock's range.
-	detail::call.deadline = limit >= clock::time_point::max() - now
+	const clock::time_point own = limit >= clock::time_point::max() - now
 		? clock::time_point::max()
 		: now + std::max(limit, clock::duration::zero());
+	detail::call.deadline = std::min(own, saved.deadline);
 }
 
 inline call_scope::~call_scope() { detail::call = saved; }

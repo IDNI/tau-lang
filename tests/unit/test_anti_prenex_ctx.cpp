@@ -110,9 +110,11 @@ TEST_CASE("time limit: a scope sets the deadline and the expired flag, and "
 		CHECK(ap::call_should_stop<node_t>());
 		CHECK(ap::time_limit_expired());
 		{
+			// no limit of its own: the enclosing deadline, already past
 			const ap::call_scope inner(duration::max());
 			CHECK(!ap::time_limit_expired());
-			CHECK(!ap::call_should_stop<node_t>());
+			CHECK(ap::call_should_stop<node_t>());
+			CHECK(ap::time_limit_expired());
 		}
 		CHECK(ap::time_limit_expired());
 		CHECK(ap::call_should_stop<node_t>());
@@ -121,13 +123,46 @@ TEST_CASE("time limit: a scope sets the deadline and the expired flag, and "
 	CHECK(!ap::call_should_stop<node_t>());
 	// Every hit taints, not only the first; a check point within the limit
 	// does not.
-	CHECK(ap::taint_count<node_t>() == before + 2);
+	CHECK(ap::taint_count<node_t>() == before + 3);
 	// A negative limit is a zero one.
 	{
 		const ap::call_scope past(-duration(1));
 		CHECK(ap::call_should_stop<node_t>());
 	}
 	CHECK(!ap::call_should_stop<node_t>());
+}
+
+TEST_CASE("time limit: a nested scope ends by the earlier of its own and the "
+	"enclosing deadline, and its expiry leaves the enclosing call unmarked") {
+	using clock = std::chrono::steady_clock;
+	using namespace std::chrono_literals;
+	const ap::call_scope outer(1h);
+	const clock::time_point enclosing = ap::detail::call.deadline;
+	{
+		const ap::call_scope inner(clock::duration::max());
+		CHECK(ap::detail::call.deadline == enclosing);
+	}
+	{
+		const ap::call_scope inner(10h);
+		CHECK(ap::detail::call.deadline == enclosing);
+	}
+	{
+		const ap::call_scope inner(1min);
+		CHECK(ap::detail::call.deadline < enclosing);
+		{
+			const ap::call_scope innermost(1h);
+			CHECK(ap::detail::call.deadline < enclosing);
+		}
+	}
+	CHECK(ap::detail::call.deadline == enclosing);
+	{
+		const ap::call_scope inner(clock::duration::zero());
+		CHECK(ap::call_should_stop<node_t>());
+		CHECK(ap::time_limit_expired());
+	}
+	CHECK(!ap::time_limit_expired());
+	CHECK(!ap::call_should_stop<node_t>());
+	CHECK(ap::detail::call.deadline == enclosing);
 }
 
 TEST_CASE("ask_bound: the call's deadline, never past an enclosing shared one "
@@ -171,8 +206,11 @@ TEST_CASE("ask_bound: the call's deadline, never past an enclosing shared one "
 			CHECK(c->per_question <= 1h);
 		}
 		{
+			// no limit of its own: the enclosing call's deadline
 			const ap::call_scope unlimited(clock::duration::max());
-			CHECK(!ap::ask_bound().has_value());
+			const auto c = ap::ask_bound();
+			REQUIRE(c.has_value());
+			CHECK(c->deadline == deadline);
 		}
 		const auto back = ap::ask_bound();
 		REQUIRE(back.has_value());
