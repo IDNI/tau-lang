@@ -4,8 +4,8 @@
  * @file isolate.h
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
- * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME and FM and
- * the transaction that keeps or drops a part's rewrite.
+ * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
+ * RENAME and FM and the transaction that keeps or drops a part's rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -169,27 +169,37 @@ struct isolation {
  * when it holds no CANDIDATE: a variable of the block under an arithmetic
  * operator or in an order atom, a tree's and a unit's atoms included.
  * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
- * it takes, then each candidate tried once in PIVOT ORDER, a pivot failing
- * `RE_CHECK` skipped, any other through `ISOLATE_VARIABLE` — RENAME, SOLVE or
- * CONVERT, then FM.
+ * it takes, then each candidate tried once in PIVOT ORDER, those failing
+ * `RE_CHECK` last: RANGE RENAME first, then `ISOLATE_VARIABLE` — RENAME,
+ * SOLVE or CONVERT, then FM, a pivot failing `RE_CHECK` taking SOLVE with
+ * `v = 0` alone.
+ *
+ * RANGE RENAME: when every occurrence of `x`, trees and units included, lies
+ * inside a copy of one RANGE TERM `g` — `min` or `max` of a bare `x` and a
+ * term free of it, or `x ≫ k`, `x / c`, `x % c` with constant `k` and
+ * nonzero `c` — every copy becomes `x` and `g`'s range is conjoined as a
+ * bound on `x`, in both passes. Declined when `x` occurs elsewhere or a
+ * binder above a copy of `g` binds a variable of `g`.
  *
  * THE GUARD ON SOLVE: its substitution, the mask's included, passes the
  * WIDTH GUARD (`width_guard`, simplify.h) over the atoms mentioning `x` of
  * the binder units holding it, all or nothing; in the SAFE pass over the
  * part's other atoms mentioning `x` too. A refused SOLVE leaves `e` as it
- * stands, and the ALL pass CONVERTS every ring-linear disequation of `x`.
+ * stands, and the ALL pass CONVERTS every ring-linear disequation of `x`
+ * unless `x` fails `RE_CHECK`.
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — COUNT, FM, and SOLVE with `v = 0`
- * and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part. A SOLVE in the ALL
- * pass that the SAFE pass's guard would refuse counts as an unsafe move, so
- * the SAFE pass takes the same steps as an ALL pass that fired none.
+ * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, and SOLVE
+ * with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part. A SOLVE in
+ * the ALL pass that the SAFE pass's guard would refuse counts as an unsafe
+ * move, so the SAFE pass takes the same steps as an ALL pass that fired
+ * none.
  *
- * A substitution — SOLVE's, and the mask of SOLVE with `v > 0` — enters
- * negative trees and binder units, and CONVERT rewrites one literal alone,
- * so neither needs another occurrence read; COUNT, RENAME and FM need every
- * occurrence of their variable read. A literal whose form cancels `x` keeps
+ * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, and RANGE
+ * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
+ * rewrites one literal alone, so none of them needs another occurrence read;
+ * COUNT, RENAME and FM need every occurrence of their variable read. A literal whose form cancels `x` keeps
  * its value under `x ← 0`, and gets it before `x` leaves the block by COUNT
  * or FM, where `x` must not stay free once its binder is gone, and before a
  * slot RENAME, whose atoms it then need not hand over.
@@ -201,7 +211,10 @@ struct isolation {
  * keys memoised. Every test on a variable is a scan of its stored
  * occurrences, redone only after a move touched one of its conjuncts. The
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
- * `x` before anything is dropped or substituted.
+ * `x` before anything is dropped or substituted. RANGE RENAME walks the
+ * holders of a pivot none of whose occurrences is read, once, pruned at
+ * subtrees free of it and at copies of `g`, and collects the binders it
+ * passes for its binder test on the way.
  */
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,

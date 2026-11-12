@@ -495,8 +495,9 @@ expansion the cold run stopped: the two results may differ, both sound
    conversion's own spelling. Inside `ELIMINATE_FINITE_CLAUSE`,
    `ISOLATE_ARITHMETIC` (§7) rewrites a block variable's atoms too: it
    substitutes into them, turns a ring-linear disequation into a BA one,
-   and replaces the variable's order atoms by X-free order atoms in the one
-   spelling above.
+   replaces the variable's order atoms by X-free order atoms, and conjoins
+   the range of a renamed range term as an order atom holding the variable,
+   each in the one spelling above.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
@@ -1264,7 +1265,9 @@ The remaining primitives are defined by their contracts alone:
   phase 4's entry and phase 5 restore depth-canonical ids. The substitution
   is simultaneous and the key is matched by content; a node is entered only
   if `x` is free in it (one cached `FV` test), so a rebound `x` is left
-  alone; a backed term is rewritten leaves first and then by one compose; a
+  alone; a backed term is rewritten leaves first and then by one compose. A
+  TERM key `[g ← t]` is matched the same way, by content, and a node is
+  entered only if a variable of `g` the caller names is free in it. A
   reference argument is rewritten and re-simplified once per changed
   argument; temporal operators are entered. On a backed term a renamed-apart
   subscript stays inside its chain's leaf, slid already (§1), never a
@@ -2924,21 +2927,30 @@ an equation, of each side for an order atom — give `x` one OCCURRENCE:
   even coefficient in an order atom, or hidden.
 
 An occurrence in a negative tree or a binder unit is UNREAD. Substitution
-enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ` — and CONVERT
-replaces one literal by an equivalent one, so neither reads the other
-occurrences. COUNT, RENAME and FM need every occurrence of `x` read: each
-draws its conclusion from all of them.
+enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ`, and RANGE RENAME's
+exchange of a range term for `x` — and CONVERT replaces one literal by an
+equivalent one, so none of them reads the other occurrences: SOLVE with
+`v = 0` reads its equation alone, RANGE RENAME no occurrence at all.
+COUNT, RENAME and FM need every occurrence of `x` read: each draws its
+conclusion from all of them.
 
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
 `RE_CHECK(x)` holds when no occurrence of `x` is unreadable and its affine
 and slot occurrences carry ONE affine form or ONE slot between them, none
-at all included; a candidate failing it is skipped and the pass goes on
-with the next. PIVOT ORDER: first the candidates whose every occurrence is
-read and ring-linear, the least valuation among their (dis)equations first;
-then the rest; ties in content order (§1). In
+at all included. Every candidate is offered RANGE RENAME first, which reads
+nothing; one failing `RE_CHECK` after it takes SOLVE with `v = 0` alone and
+is otherwise skipped, the pass going on with the next. PIVOT ORDER: first
+the candidates whose every occurrence is read and ring-linear, the least
+valuation among their (dis)equations first; then the rest that pass
+`RE_CHECK`; LAST those failing it; ties in content order (§1). In
 `3 × x ⊞ y = z ∧ x < w` the pivot is `y`: its substitution leaves `x` one
 bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
+WHY last: a candidate failing `RE_CHECK` moves only by RANGE RENAME or
+SOLVE, and solving it early can strand a sibling — in
+`x × x ⊞ x = a ∧ y ⊞ x = b`, `x ← b ⊟ y` leaves `y` under the product,
+where pivoting `y` first leaves only `x`, stuck already. A sibling solved
+first can also take the bare occurrence that kept RANGE RENAME from firing.
 
 **The moves**, for a pivot `x`:
 - COUNT — every occurrence of `x` read and in one of `k` ring-linear
@@ -2990,6 +3002,33 @@ bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
     cube, so `∃x.φ(f(x), …) ≡ ∃x.(cube ∧ φ(h(x), …))`. Skipped when `x`
     has an occurrence in an order atom and `d` is not the terminal `1`: the
     cube is no bound, so FM cannot follow, and SOLVE gains nothing from it.
+- RANGE RENAME, every occurrence of `x` in the part — trees and units
+  included, read or not — inside a copy of ONE RANGE TERM `g`, a term of
+  the table with `x` a bare operand and every other argument free of `x`:
+  every copy of `g` becomes `x`, and `g`'s range is conjoined as a bound on
+  `x` in the same move, so that COUNT never counts over the uncut domain.
+  Ends in the unsigned order, `F = 2ⁿ − 1`:
+
+  | `g` | range | conjoined |
+  |---|---|---|
+  | `min(x, t)`, `min(t, x)` | `[0, t]` | `¬(t < x)` |
+  | `max(x, t)`, `max(t, x)` | `[t, F]` | `¬(x < t)` |
+  | `x ≫ k`, `k` a constant | `[0, F ≫ k]`, `{0}` when `k ≥ n` | `¬((F ≫ k) < x)` |
+  | `x / c`, `c` a nonzero constant | `[0, F / c]` | `¬((F / c) < x)` |
+  | `x % c`, `c` a nonzero constant | `[0, c − 1]` | `x < c` |
+
+  Exact: as `x` runs over the type, `g` takes exactly the values of its
+  range, so `∃x.φ(g(x)) ≡ ∃x.(x ∈ range(g) ∧ φ(x))` for any `φ` — a
+  substitution, valid in every context. `x / 0` and `x % 0` take the
+  algebra's convention, so they are no range term. The constant ends are
+  built from constants and folded by the construction hooks; the bound goes
+  through SIMPLIFY_ATOM. Copies are matched by content, never against a
+  re-spelling. The move declines when `x` occurs outside every copy — bare
+  anywhere, a decision variable of a backed side included — or when a
+  binder above a copy of `g` binds a variable of `g`, which the bound would
+  let escape. In a tower, `min(min(x, a), b)`, the inner term alone is
+  renamed. Afterwards `x` is bare in its bound, so the move fires at most
+  once on a variable.
 - FM, every occurrence of `x` read and a BOUND — an order atom one side of
   which is `x` itself, the other free of `x`, or `¬(x = 0)` and
   `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
@@ -3003,9 +3042,10 @@ binder unit of the part, in both passes, and in the SAFE pass also those of
 every other atom of the part that mentions `x`. Refused, SOLVE does not
 apply: `e` stays as it stands, an equation and so no bound and no
 disequation, which leaves `x` to neither FM nor COUNT; the ALL pass CONVERTS
-every ring-linear disequation of `x`, as for a variable without an equation.
-WHY: on an unrolled program each step's state word solves to the previous
-one plus the step's inputs while a sibling word stays under arithmetic, so
+every ring-linear disequation of `x`, as for a variable without an equation,
+unless `x` fails `RE_CHECK`, which leaves it no move at all. WHY: on an
+unrolled program each step's state word solves to the previous one plus
+the step's inputs while a sibling word stays under arithmetic, so
 the part re-wraps anyway and every step adds a summand to each atom the
 substitution reaches. A unit's atoms are always swept again — a unit is
 decided wholesale or re-pushed — so a widening there is never free; the ALL
@@ -3020,7 +3060,8 @@ rule), never through the plain regime's PIN or TWO SIDES spelling, which
 would move an isolated `x` back under `⊞` — `g(x) = z ⊟ y` would become
 `g(x) ⊞ y = z`. An order atom stays plain. A substitution is `[x ← t]` (§3),
 a compose plus the rewrite inside the leaves (§1), as for `TRY_WITNESS`'s
-pins; each move's result is SIMPLIFIED (inv. 6).
+pins, and RANGE RENAME's is `[g ← x]`, the same primitive with a term key;
+each move's result is SIMPLIFIED (inv. 6).
 
 **The transaction.** A part that keeps a block variable under arithmetic
 goes to tier 2 or to the solver, which would then read the REWRITTEN
@@ -3032,9 +3073,11 @@ tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
 finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
-SAFE moves alone — COUNT, FM, and SOLVE with `v = 0` and
+SAFE moves alone — COUNT, FM, RANGE RENAME, and SOLVE with `v = 0` and
 `a ∈ {1, 2ⁿ − 1}` guarded over the whole part — which bring in no new
-multiplier, no mask and no atom the width guard refuses. It runs
+multiplier, no mask and no atom the width guard refuses. RANGE RENAME is
+safe: each atom it rewrites keeps or loses variables, and its bound holds
+only variables of an atom that held `g`. It runs
 from the part as it entered: a safe move after an unsafe one may read its
 terms.
 
@@ -3070,13 +3113,16 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
         x ← the first candidate of X ∖ tried in PIVOT ORDER
         if none: return φ
         tried ← tried ∪ {x}
-        if not RE_CHECK(x): continue                // skipped; x stays as it is
+        if RANGE RENAME applies to x:               // both passes; reads no
+            φ ← RANGE RENAME(x, φ)                  //   occurrence
         φ, outcome ← ISOLATE_VARIABLE(x, φ, moves)
         if outcome = ELIMINATED: X ← X ∖ {x}        // SETTLED or STUCK: x stays
 
 ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
     // Each move at most once, in this order; SAFE skips RENAME and CONVERT.
-    if moves = ALL and RENAME applies to x: φ ← RENAME(x, φ)
+    // Failing RE_CHECK, x takes SOLVE with v = 0 alone.
+    checked ← RE_CHECK(x)
+    if moves = ALL and checked and RENAME applies to x: φ ← RENAME(x, φ)
     refused ← false
     if x has a ring-linear equation:
         e ← one of least valuation v, first in content order ; p = a·x + q
@@ -3084,12 +3130,13 @@ ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
             if the guard on SOLVE admits it (above):
                 return (SOLVE(e, φ), ELIMINATED)
             refused ← true
-        if v > 0 and moves = ALL and x is in no order atom:
+        if v > 0 and moves = ALL and checked and x is in no order atom:
             if the guard on SOLVE admits it:        // decided before CONVERT
                 φ ← CONVERT every ring-linear disequation of x of
                         valuation < v
                 φ ← SOLVE(e, φ)                     // the mask; x stays
             else: refused ← true
+    if not checked: return (φ, STUCK)               // skipped; x stays as it is
     if moves = ALL and (x has no ring-linear equation or refused):
         φ ← CONVERT every ring-linear disequation of x
     if FM applies to x: return (FM(x, φ), ELIMINATED)
@@ -3514,7 +3561,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME included, at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
@@ -3550,13 +3597,15 @@ how long a caller waits.
   linear-arithmetic benchmark; a declined conjunct stays the solver's, which
   sees the original.
 - **Word-level moves beyond the isolation are not specified.**
-  `ISOLATE_ARITHMETIC` (§7) solves, converts, renames, counts and takes
-  plain bounds; a part it leaves with a block variable under arithmetic
+  `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
+  slot, or one range term over a bare variable — counts and takes plain
+  bounds; a part it leaves with a block variable under arithmetic
   goes to the sweep closed and re-wraps open. Not specified: a bound on an
   offset `x ⊞ t`, or on a variable that also has Boolean content or a
-  disequation; a variable entering one sum through two slots. The push still reads arithmetic only as whole atoms: its witness
-  steps pin a lone-variable side alone (§3), and an isolable equation is
-  solved at the router.
+  disequation; a variable entering one sum through two slots; a tower of
+  range terms read as one, with the tower's range. The push still reads
+  arithmetic only as whole atoms: its witness steps pin a lone-variable
+  side alone (§3), and an isolable equation is solved at the router.
 - **`SIGN_CENSUS` is not cached.** Its result is a pure function of
   `(node, X ∩ FV)` and could be cached per node the way `atoms_memo` is
   (§1) if profiling shows it hot; it aborts the moment 2a and 2b are both

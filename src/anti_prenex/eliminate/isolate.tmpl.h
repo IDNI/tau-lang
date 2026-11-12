@@ -296,7 +296,7 @@ struct fm_bound {
 };
 
 /// The moves `ISOLATE_PART` may make: ALL, or the SAFE ones, which bring in
-/// no new multiplier and no mask.
+/// no new multiplier and no mask; RANGE RENAME is among them.
 enum class move_set : unsigned char { all, safe };
 
 /// What the stored occurrences say of one variable of a part.
@@ -314,6 +314,8 @@ struct var_facts {
 	bool fm = true;
 	/// Every occurrence a slot or a Boolean side.
 	bool boolean_only = true;
+	/// Every occurrence unread or unreadable: a read one holds `x` bare.
+	bool opaque = true;
 	/// SOLVE's equation: a ring-linear one of least valuation, first in
 	/// content order; its conjunct, occurrence and valuation.
 	std::optional<size_t> equation;
@@ -387,8 +389,19 @@ private:
 	void cancel(size_t k, tref x);
 	void count(size_t i);
 	void fm(size_t i);
-	/// `ISOLATE_VARIABLE`; the pivot passed RE_CHECK.
+	/// `ISOLATE_VARIABLE`: a pivot failing RE_CHECK takes SOLVE with
+	/// `v = 0` alone.
 	void isolate_variable(size_t i);
+	/// RANGE RENAME of the variable @p i, when it applies.
+	void range_rename(size_t i);
+	/// The range of the RANGE TERM @p n over the bare @p x as a bound on
+	/// `x`, unsimplified; nullptr when @p n is no range term of `x`.
+	tref range_bound(tref n, tref x);
+	/// Does every occurrence of @p x in @p n lie inside a copy of the range
+	/// term @p g? The first range term met becomes @p g, its range @p bound;
+	/// @p binders gets the variable of every binder above an occurrence.
+	bool inside_range_term(tref n, tref x, tref& g, tref& bound,
+		trefs& binders);
 	void rename(size_t i);
 	void rename_affine(size_t i, size_t k, const occurrence& o);
 	void rename_slot(size_t i, tref s, bool in_order);
@@ -588,6 +601,8 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 			if (o.kind != ring_linear) f.ring_linear = f.count = false;
 			if (o.kind != slot && o.kind != boolean_side)
 				f.boolean_only = false;
+			if (o.kind != unread && o.kind != unreadable)
+				f.opaque = false;
 			switch (o.kind) {
 			case unread:
 				f.fm = f.read = false;
@@ -629,16 +644,17 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 
 template <NodeType node>
 std::optional<size_t> part_isolation<node>::pivot() {
-	// The ring-linear candidates first, by least valuation; ties in content
-	// order, the order of `xs`.
+	// The ring-linear candidates first, by least valuation, then the rest
+	// passing RE_CHECK, then those failing it: solved early, one of those can
+	// strand a sibling. Ties in content order, the order of `xs`.
 	std::optional<size_t> best;
-	std::pair<bool, size_t> rank{};
+	std::pair<unsigned, size_t> rank{};
 	for (size_t i = 0; i < vs.size(); ++i) {
 		if (!vs[i].in_X || vs[i].tried) continue;
 		const var_facts& f = facts(i);
 		if (!f.candidate) continue;
-		const std::pair<bool, size_t> r{ !f.ring_linear,
-			f.ring_linear ? f.least : 0 };
+		const std::pair<unsigned, size_t> r{ f.ring_linear ? 0u
+			: f.re_check ? 1u : 2u, f.ring_linear ? f.least : 0 };
 		if (!best || r < rank) best = i, rank = r;
 	}
 	return best;
@@ -915,21 +931,137 @@ void part_isolation<node>::rename(size_t i) {
 }
 
 template <NodeType node>
+tref part_isolation<node>::range_bound(tref n, tref x) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	if (!t.is(tau::bf)) return nullptr;
+	const tau& a = t[0];
+	const bool min = a.is(tau::bf_min), max = a.is(tau::bf_max);
+	if (!min && !max && !a.is(tau::bf_shr) && !a.is(tau::bf_div)
+		&& !a.is(tau::bf_mod)) return nullptr;
+	const tref l = tau::trim_right_sibling(a.first());
+	const tref r = tau::trim_right_sibling(a.second());
+	auto bare = [x](tref s) {
+		return tau::get(s).child_is(tau::variable)
+			&& tau::subtree_equals(tau::trim(s), x);
+	};
+	auto not_lt = [](tref u, tref w) {
+		return build_wff_neg<node>(build_bf_lt<node>(u, w)); };
+	if (min || max) {
+		const bool left = bare(l);
+		if (left == bare(r)) return nullptr;
+		const tref t2 = left ? r : l;
+		if (free_in<node>(t2, x)) return nullptr;
+		return min ? not_lt(t2, term_of_var(x)) : not_lt(term_of_var(x), t2);
+	}
+	if (!bare(l)) return nullptr;
+	const auto bits = pack_modular_bits<node>(type, r);
+	if (!bits) return nullptr;
+	const tref xt = term_of_var(x);
+	// The ends are built from constants, for the hooks to fold.
+	if (a.is(tau::bf_shr))
+		return not_lt(build_bf_shr<node>(constant(top), r), xt);
+	// `x / 0` and `x % 0` take the algebra's convention.
+	if (modular_word::from_bits(*bits).is_zero()) return nullptr;
+	if (a.is(tau::bf_div))
+		return not_lt(build_bf_div<node>(constant(top), r), xt);
+	return build_bf_lt<node>(xt, r);
+}
+
+template <NodeType node>
+bool part_isolation<node>::inside_range_term(tref n, tref x, tref& g,
+	tref& bound, trefs& binders)
+{
+	using tau = tree<node>;
+	using th = term_handle<node>;
+	bool inside = true;
+	// A backed term holds `x` as a decision variable, which is bare, or in
+	// its leaves, each walked the same way.
+	auto in_bdd = [&](bref r, bool leaf) {
+		return inside = leaf ? inside_range_term(bdd::get_var_term(r), x, g,
+			bound, binders) : !tau::subtree_equals(bdd::get_var(r), x);
+	};
+	auto visit = [&](tref m) {
+		if (!inside) return false;
+		const tau& t = tau::get(m);
+		if (t.is(tau::variable)) {
+			inside = !tau::subtree_equals(m, x);
+			return false;
+		}
+		// Entered only when its body holds `x`, so a binder elsewhere in the
+		// conjunct is never recorded.
+		if (is_logical_or_functional_quant<node>(m))
+			binders.push_back(tau::trim_right_sibling(t.first()));
+		if (!t.is(tau::bf) && !t.is(tau::wff)) return true;
+		if (!free_in<node>(m, x)) return false;
+		if (!t.is(tau::bf)) return true;
+		if (g ? tau::subtree_equals(m, g)
+			: (bound = range_bound(m, x)) != nullptr)
+		{
+			if (!g) g = tau::trim_right_sibling(m);
+			return false;
+		}
+		if (!th::is_bdd_backed(m)) return true;
+		bdd::visit_nodes(th::convert_to_handle(m).get(), in_bdd);
+		return false;
+	};
+	pre_order<node>(n).visit_unique(visit);
+	return inside;
+}
+
+template <NodeType node>
+void part_isolation<node>::range_rename(size_t i) {
+	using tau = tree<node>;
+	if (!facts(i).opaque) return;
+	const tref x = xs[i];
+	tref g = nullptr, bound = nullptr;
+	trefs binders;
+	for (size_t k : vs[i].holders)
+		if (!inside_range_term(cs[k].c, x, g, bound, binders)) return;
+	if (g == nullptr) return;
+	// A binder above a copy of `g` binding a variable of `g` would let the
+	// bound take that variable out of its scope. Tested once `g` is fixed.
+	if (std::ranges::any_of(get_free_vars<node>(g), [&binders](tref v) {
+		return std::ranges::any_of(binders, [v](tref b) {
+			return tree<node>::subtree_equals(b, v); }); })) return;
+	// A term key turns off the library's variable fast paths.
+	auto holds_x = [x](tref m) {
+		const tau& t = tau::get(m);
+		return (!t.is(tau::bf) && !t.is(tau::wff)) || free_in<node>(m, x);
+	};
+	const tref xt = term_of_var(x);
+	const std::vector<size_t> hs = vs[i].holders;
+	for (size_t h : hs) {
+		if (cs[h].c == nullptr) continue;
+		replace(h, subst_term<node>(cs[h].c, g, xt, regime::backed,
+			holds_x));
+		if (unsat) return;
+	}
+	// In the same move: COUNT, run next, must not count over the uncut
+	// domain.
+	add(simplify_atom<node>(bound, regime::backed));
+}
+
+template <NodeType node>
 void part_isolation<node>::isolate_variable(size_t i) {
 	const bool all = moves == move_set::all;
-	if (all) rename(i);
+	const bool checked = facts(i).re_check;
+	if (all && checked) rename(i);
 	if (unsat) return;
 	const var_facts f = facts(i);
 	bool refused = false;
 	if (f.equation) {
 		const modular_word& a = cs[*f.equation].r.coefficient(f.equation_at);
+		// The one-point rule needs no reading of the other occurrences:
+		// `q` is free of `x`, two hits in one form being unreadable.
 		if (f.valuation == 0 && (all || a == one || a == top)) {
 			if (solve(i, *f.equation, f.equation_at)) return;
 			refused = true;
-		} else if (f.valuation > 0 && all && !f.in_order)
+		} else if (f.valuation > 0 && all && checked && !f.in_order)
 			refused = !solve_mask(i, *f.equation, f.equation_at,
 				f.valuation);
 	}
+	if (!checked) return;
 	if (all && (!f.equation || refused)) convert(i, SIZE_MAX);
 	if (!unsat && facts(i).fm) fm(i);
 }
@@ -949,7 +1081,8 @@ std::optional<tref> part_isolation<node>::run() {
 		const std::optional<size_t> p = pivot();
 		if (!p) break;
 		vs[*p].tried = true;
-		if (!facts(*p).re_check) continue;
+		range_rename(*p);
+		if (unsat) break;
 		isolate_variable(*p);
 		if (unsat) break;
 	}

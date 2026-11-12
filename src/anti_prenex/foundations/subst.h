@@ -4,7 +4,8 @@
  * @file subst.h
  * @brief Anti-prenexing foundations: the two substitutions of §3 — the
  * formula-level `φ[atm ↦ T/F]` with the occurrence guard of §10 and §1's
- * `atoms_memo` behind it, and the variable substitution `φ[x ← t]`.
+ * `atoms_memo` behind it, and the variable substitution `φ[x ← t]`, with its
+ * term-keyed form `φ[g ← t]`.
  *
  * `φ[x ← t]` IS the library's `tree<node>::substitute` (tau_tree.h), wrapped
  * here with the re-simplifying hook §3 and invariant 6
@@ -85,6 +86,16 @@ bool has_atom(tref n, tref atm);
  */
 template <NodeType node>
 tref subst_var(tref phi, tref x, tref t, regime rg = regime::plain);
+
+/**
+ * @brief §3 `φ[g ← t]` for a TERM key @p that, matched by content, with the
+ * hook above. A term key turns off the library's variable fast paths, so
+ * @p descend, asked of every node before the walk enters it, is the
+ * occurrence guard; an empty one enters everything.
+ */
+template <NodeType node>
+tref subst_term(tref phi, tref that, tref with, regime rg = regime::plain,
+	const typename tree<node>::descent_guard& descend = {});
 
 /// §3 `φ[x ← t]` for several variables in one simultaneous rewrite, with the
 /// hook above; @p by_var maps each VARIABLE node to its term.

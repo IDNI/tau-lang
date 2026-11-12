@@ -239,13 +239,20 @@ bool has_atom(tref n, tref atm) {
 // --- φ[x ← t] ------------------------------------------------------------------------
 
 template <NodeType node>
-tref subst_var(tref phi, tref x, tref t, regime rg) {
+tref subst_term(tref phi, tref that, tref with, regime rg,
+	const typename tree<node>::descent_guard& descend)
+{
 	using tau = tree<node>;
 	const auto h = detail::resimplify_rewritten<node>(rg);
 	// The rewrite happens inside `phi`, so a right sibling it carries as a
 	// chain member is not part of it.
 	return tau::get(tau::trim_right_sibling(phi))
-		.substitute(tau::get(tau::bf, x), t, h.resimplify, {}, h.named);
+		.substitute(that, with, h.resimplify, descend, h.named);
+}
+
+template <NodeType node>
+tref subst_var(tref phi, tref x, tref t, regime rg) {
+	return subst_term<node>(phi, tree<node>::get(tree<node>::bf, x), t, rg);
 }
 
 template <NodeType node>

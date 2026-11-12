@@ -649,7 +649,9 @@ TEST_CASE("V11: a unit whose body mixes two widths is swallowed into the "
 TEST_CASE("V12: each LINEAR operator lands on the finite side, decided without "
 	"the solver") {
 	// Every block is closed, so each answer is `T` or `F`; ASK, cvc5 behind
-	// it, is asked the source afterwards and agrees.
+	// it, is asked the source afterwards and agrees. Beside `≫`, `/`, `%`,
+	// `min` and `max`, `¬(x = 1)` holds `x` bare, so no RANGE RENAME takes
+	// the operator before the sweep reads it.
 	struct row { const char* src; bool truth; };
 	const row rows[] = {
 		// a sum: `x = 6`
@@ -660,14 +662,19 @@ TEST_CASE("V12: each LINEAR operator lands on the finite side, decided without "
 		// a constant multiple: `2x` is even
 		{ "ex x (x:bv[3] * { 2 }:bv[3] = { 3 }:bv[3]).", false },
 		// a shift: `x = 6`
-		{ "ex x (x:bv[3] >> { 1 }:bv[3] = { 3 }:bv[3]).", true },
+		{ "ex x (x:bv[3] >> { 1 }:bv[3] = { 3 }:bv[3] "
+			"&& !(x:bv[3] = { 1 }:bv[3])).", true },
 		// a division: `7 / 3 = 2` is the largest quotient
-		{ "ex x (x:bv[3] / { 3 }:bv[3] = { 3 }:bv[3]).", false },
+		{ "ex x (x:bv[3] / { 3 }:bv[3] = { 3 }:bv[3] "
+			"&& !(x:bv[3] = { 1 }:bv[3])).", false },
 		// a remainder: `x = 4`
-		{ "ex x (x:bv[3] % { 5 }:bv[3] = { 4 }:bv[3]).", true },
+		{ "ex x (x:bv[3] % { 5 }:bv[3] = { 4 }:bv[3] "
+			"&& !(x:bv[3] = { 1 }:bv[3])).", true },
 		// `min` stays at most 2, `max` reaches 3
-		{ "ex x (min(x:bv[3], { 2 }:bv[3]) = { 3 }:bv[3]).", false },
-		{ "ex x (max(x:bv[3], { 2 }:bv[3]) = { 3 }:bv[3]).", true },
+		{ "ex x (min(x:bv[3], { 2 }:bv[3]) = { 3 }:bv[3] "
+			"&& !(x:bv[3] = { 1 }:bv[3])).", false },
+		{ "ex x (max(x:bv[3], { 2 }:bv[3]) = { 3 }:bv[3] "
+			"&& !(x:bv[3] = { 1 }:bv[3])).", true },
 		// a cast across two widths: zero-extended below 4, truncated to
 		// `y = 5`
 		{ "ex x ((bv[4]) x:bv[2] = { 4 }:bv[4]).", false },
@@ -1694,9 +1701,11 @@ TEST_CASE("S10: a part holding a cast is declined") {
 TEST_CASE("S11: the guard on SOLVE") {
 	SUBCASE("SAFE keeps x under a min witness, no other unsafe move") {
 		// ALL solves `x` and leaves `u` under `min`; SAFE solves `v` alone.
+		// `u & b = f` holds `u` bare, so no RANGE RENAME frees it.
 		fixture f = make("ex x ex u ex v (x:bv[8] + min(u:bv[8], c:bv[8]) "
 			"= z:bv[8] && x:bv[8] & a:bv[8] = d:bv[8] "
-			"&& v:bv[8] + u:bv[8] = e:bv[8]).");
+			"&& v:bv[8] + u:bv[8] = e:bv[8] "
+			"&& u:bv[8] & b:bv[8] = f:bv[8]).");
 		const auto iso = isolate(f);
 		CHECK(same_list(iso.X, { f.P[0], f.P[1] }));
 		CHECK(std::ranges::any_of(iso.conjuncts, [&f](tref m) {
@@ -1705,11 +1714,12 @@ TEST_CASE("S11: the guard on SOLVE") {
 		check_against_source(isolated(iso), f);
 	}
 	SUBCASE("SAFE keeps x under a min witness, beside an unsafe move") {
-		// ALL solves `v` by 3⁻¹ as well; SAFE solves `y` alone.
+		// ALL solves `v` by 3⁻¹ as well; SAFE solves `y` alone. `3 × u`
+		// keeps SAFE from solving `u` by `v`'s equation.
 		fixture f = make("ex x ex u ex v ex y (x:bv[8] "
 			"+ min(u:bv[8], c:bv[8]) = z:bv[8] "
 			"&& x:bv[8] & a:bv[8] = d:bv[8] "
-			"&& v:bv[8] * { 3 }:bv[8] + u:bv[8] = e:bv[8] "
+			"&& v:bv[8] * { 3 }:bv[8] + u:bv[8] * { 3 }:bv[8] = e:bv[8] "
 			"&& y:bv[8] + u:bv[8] = g:bv[8]).");
 		const auto iso = isolate(f);
 		CHECK(same_list(iso.X, { f.P[0], f.P[1], f.P[2] }));
@@ -1719,10 +1729,11 @@ TEST_CASE("S11: the guard on SOLVE") {
 		check_against_source(isolated(iso), f);
 	}
 	SUBCASE("SAFE solves an affine witness within B") {
-		// ALL solves `v` by 3⁻¹ and leaves `u` under `u·u`.
+		// ALL solves `v` by 3⁻¹ and leaves `u` under `u·u`. `3 × u` keeps
+		// SAFE from solving `u` by `v`'s equation.
 		fixture f = make("ex x ex u ex v (x:bv[8] + u:bv[8] = z:bv[8] "
 			"&& x:bv[8] & a:bv[8] = d:bv[8] "
-			"&& v:bv[8] * { 3 }:bv[8] + u:bv[8] = g:bv[8] "
+			"&& v:bv[8] * { 3 }:bv[8] + u:bv[8] * { 3 }:bv[8] = g:bv[8] "
 			"&& u:bv[8] * u:bv[8] = h:bv[8]).");
 		const auto iso = isolate(f);
 		CHECK(same_list(iso.X, { f.P[1], f.P[2] }));
@@ -1757,6 +1768,254 @@ TEST_CASE("S11: the guard on SOLVE") {
 			"|| x:bv[8] + w:bv[8] = { 3 }:bv[8])).");
 		const auto iso = isolate(f);
 		CHECK(holds(iso.indep, tau::wff_all));
+		check_eliminated(iso, f);
+	}
+}
+
+} // TEST_SUITE
+
+// --- RANGE RENAME and SOLVE ahead of RE_CHECK ------------------------------------
+
+namespace {
+
+/// Does `indep` or some conjunct the isolation left hold a node of this
+/// kind?
+bool left_holds(const ap::isolation<node_t>& iso, size_t nt) {
+	return holds(iso.indep, nt) || std::ranges::any_of(iso.conjuncts,
+		[nt](tref m) { return holds(m, nt); });
+}
+
+/// The ALL pass alone over a fixture of one part: the part's formula when
+/// a move fired; @p unsafe says whether an unsafe one did.
+std::optional<tref> all_pass(const fixture& f, bool* unsafe = nullptr) {
+	namespace d = ap::isolate_detail;
+	d::part_isolation<node_t> p(f.conjuncts, f.P, d::move_set::all);
+	const std::optional<tref> r = p.run();
+	if (unsafe) *unsafe = p.unsafe();
+	return r;
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: RANGE RENAME and SOLVE ahead of "
+	"RE_CHECK") {
+
+TEST_CASE("S12: RANGE RENAME") {
+	SUBCASE("every row of the table, then SOLVE") {
+		// `g = b` becomes `x = b` beside the range, and SOLVE leaves the
+		// range at `b`.
+		struct row { const char* src; size_t op; };
+		const row rows[] = {
+			{ "ex x (min(x:bv[8], a:bv[8]) = b:bv[8]).", tau::bf_min },
+			{ "ex x (min(a:bv[8], x:bv[8]) = b:bv[8]).", tau::bf_min },
+			{ "ex x (max(x:bv[8], a:bv[8]) = b:bv[8]).", tau::bf_max },
+			{ "ex x (max(a:bv[8], x:bv[8]) = b:bv[8]).", tau::bf_max },
+			{ "ex x (x:bv[8] >> { 3 }:bv[8] = b:bv[8]).", tau::bf_shr },
+			// `k ≥ n`: the range is `{0}`
+			{ "ex x (x:bv[8] >> { 9 }:bv[8] = b:bv[8]).", tau::bf_shr },
+			{ "ex x (x:bv[8] / { 3 }:bv[8] = b:bv[8]).", tau::bf_div },
+			{ "ex x (x:bv[8] / { 1 }:bv[8] = b:bv[8]).", tau::bf_div },
+			{ "ex x (x:bv[8] % { 5 }:bv[8] = b:bv[8]).", tau::bf_mod },
+			{ "ex x (x:bv[8] % { 1 }:bv[8] = b:bv[8]).", tau::bf_mod } };
+		for (const row& r : rows) {
+			CAPTURE(r.src);
+			fixture f = make(r.src);
+			REQUIRE(std::ranges::any_of(f.conjuncts, [&r](tref m) {
+				return holds(m, r.op); }));
+			const auto iso = isolate(f);
+			CHECK(!holds(iso.indep, r.op));
+			check_eliminated(iso, f);
+		}
+	}
+	SUBCASE("t holding another block variable") {
+		fixture f = make("ex x ex y (min(x:bv[8], y:bv[8]) = b:bv[8] "
+			"&& y:bv[8] + c:bv[8] = d:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("g in a backed leaf, in an order atom, and in both at once") {
+		// In a leaf, `x` ends at a Boolean position beside its bound, which
+		// no move takes; the part is kept, as no unsafe move fired.
+		for (const char* src : {
+			"ex x (min(x:bv[8], t:bv[8]) & a:bv[8] = b:bv[8]).",
+			"ex x (min(x:bv[8], t:bv[8]) & a:bv[8] = b:bv[8] "
+				"&& c:bv[8] < min(x:bv[8], t:bv[8]))." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = isolate(f);
+			CHECK(same_list(iso.X, f.P));
+			CHECK(!left_holds(iso, tau::bf_min));
+			check_against_source(isolated(iso), f);
+		}
+		fixture f = make("ex x (min(x:bv[8], t:bv[8]) < c:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("g in a negative tree and in a unit") {
+		for (const char* src : {
+			"ex x (min(x:bv[8], t:bv[8]) = b:bv[8] "
+				"&& (!(min(x:bv[8], t:bv[8]) = c:bv[8]) "
+				"|| !(d:bv[8] = e:bv[8]))).",
+			"ex x (min(x:bv[8], t:bv[8]) = b:bv[8] "
+				"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+				"|| min(x:bv[8], t:bv[8]) + w:bv[8] = c:bv[8]))." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			REQUIRE(std::ranges::any_of(f.conjuncts, [](tref m) {
+				return !ap::is_literal<node_t>(m); }));
+			const auto iso = isolate(f);
+			CHECK(!left_holds(iso, tau::bf_min));
+			check_eliminated(iso, f);
+		}
+	}
+	SUBCASE("a binder of t away from every copy of g: renamed") {
+		// The inner `ex t` holds no `x`, so it captures no copy.
+		fixture f = make("ex x (min(x:bv[8], t:bv[8]) = b:bv[8] "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| min(x:bv[8], t:bv[8]) + w:bv[8] = c:bv[8] "
+			"|| ex t (t:bv[8] + w:bv[8] = d:bv[8]))).");
+		REQUIRE(std::ranges::any_of(f.conjuncts, [](tref m) {
+			return holds(m, tau::wff_ex); }));
+		const auto iso = isolate(f);
+		CHECK(!left_holds(iso, tau::bf_min));
+		check_eliminated(iso, f);
+	}
+	SUBCASE("then FM: a < min(x, t) becomes a < t") {
+		fixture f = make("ex x (a:bv[8] < min(x:bv[8], t:bv[8])).");
+		const auto iso = isolate(f);
+		const trefs out = get_cnf_wff_clauses<node_t>(iso.indep);
+		REQUIRE(out.size() == 1);
+		CHECK(ap::is_order_atom<node_t>(out[0]));
+		CHECK(!holds(iso.indep, tau::bf_min));
+		check_eliminated(iso, f);
+	}
+	SUBCASE("x stuck in the SAFE pass after a rollback: the bound stays") {
+		// ALL solves `y` by 3⁻¹ and leaves `x` at a Boolean position; SAFE
+		// keeps `y`, renames `min(x, t)` and leaves `x` there beside its
+		// bound.
+		fixture f = make("ex x ex y (y:bv[8] * { 3 }:bv[8] + z:bv[8] "
+			"= c:bv[8] && min(x:bv[8], t:bv[8]) & a:bv[8] = b:bv[8] "
+			"&& min(x:bv[8], t:bv[8]) < y:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(!left_holds(iso, tau::bf_min));
+		CHECK(std::ranges::count_if(iso.conjuncts, [&f](tref m) {
+			return ap::is_order_atom<node_t>(ap::atom_of<node_t>(m))
+				&& ap::free_in<node_t>(m, f.P[0]); }) == 2);
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a tower: the inner term alone is renamed") {
+		fixture f = make("ex x (min(min(x:bv[8], a:bv[8]), b:bv[8]) "
+			"= c:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(std::ranges::any_of(iso.conjuncts, [&f](tref m) {
+			return ap::free_in<node_t>(m, f.P[0])
+				&& holds(m, tau::bf_min); }));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("declined") {
+		for (const char* src : {
+			// `x` also bare outside `g`, in arithmetic and at a Boolean
+			// position
+			"ex x (min(x:bv[8], t:bv[8]) + x:bv[8] = b:bv[8]).",
+			"ex x (min(x:bv[8], t:bv[8]) = b:bv[8] "
+				"&& x:bv[8] & a:bv[8] = c:bv[8]).",
+			// two different range terms
+			"ex x (min(x:bv[8], t:bv[8]) = b:bv[8] "
+				"&& max(x:bv[8], u:bv[8]) = c:bv[8]).",
+			// `x` as the divisor
+			"ex x (t:bv[8] / x:bv[8] = b:bv[8]).",
+			// a copy under a binder of `t`
+			"ex x (min(x:bv[8], t:bv[8]) = b:bv[8] "
+				"&& all t (!(t:bv[8] = { 0 }:bv[8]) "
+				"|| min(x:bv[8], t:bv[8]) = c:bv[8]))." })
+		{
+			check_declined(src);
+		}
+		// `x / 0`, built with the hooks off, which would fold it.
+		const tref q = [] {
+			use_hooks_guard<node_t> off(false);
+			return tau::build_wff_ex(var8("x"), tau::get(tau::wff,
+				tau::get(tau::bf_eq, tau::build_bf_div(v8("x"), k8(0)),
+					v8("b"))));
+		}();
+		fixture f = make(q);
+		REQUIRE(std::ranges::any_of(f.conjuncts, [](tref m) {
+			return holds(m, tau::bf_div); }));
+		CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+	}
+}
+
+TEST_CASE("S13: SOLVE ahead of RE_CHECK") {
+	SUBCASE("x = τ beside an unreadable occurrence: solved") {
+		for (const char* src : {
+			"ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+				"&& min(x:bv[8], a:bv[8]) = b:bv[8]).",
+			"ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+				"&& x:bv[8] * x:bv[8] = b:bv[8])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			check_eliminated(isolate(f), f);
+		}
+	}
+	SUBCASE("the SAFE coefficient rule still holds") {
+		// ALL solves `x` by 3⁻¹ and leaves `u` under `u·u`; SAFE does not
+		// solve by 3⁻¹, so nothing is kept.
+		fixture f = make("ex x ex u (x:bv[8] * { 3 }:bv[8] "
+			"+ u:bv[8] * u:bv[8] = z:bv[8] "
+			"&& min(x:bv[8], a:bv[8]) = b:bv[8]).");
+		bool unsafe = false;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(unsafe);
+		CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+	}
+	SUBCASE("the width guard still refuses a min witness into a unit") {
+		check_declined("ex x (x:bv[8] + min(y:bv[8], c:bv[8]) = z:bv[8] "
+			"&& min(x:bv[8], a:bv[8]) = b:bv[8] "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + w:bv[8] = d:bv[8])).");
+	}
+	SUBCASE("a refused SOLVE runs no CONVERT") {
+		fixture f = make("ex x (x:bv[8] + min(y:bv[8], c:bv[8]) = z:bv[8] "
+			"&& !(x:bv[8] * { 3 }:bv[8] + e:bv[8] = g:bv[8]) "
+			"&& min(x:bv[8], a:bv[8]) = b:bv[8] "
+			"&& all w (!(w:bv[8] = { 0 }:bv[8]) "
+			"|| x:bv[8] + w:bv[8] = d:bv[8])).");
+		CHECK(!all_pass(f));
+	}
+	SUBCASE("a v > 0 equation failing RE_CHECK stays untouched") {
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& min(x:bv[8], a:bv[8]) = b:bv[8] "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
+		CHECK(!all_pass(f));
+	}
+	SUBCASE("two affine forms and an equation: solved, no RENAME") {
+		fixture f = make("ex x (a:bv[8] < x:bv[8] * { 3 }:bv[8] "
+			"&& x:bv[8] < b:bv[8] && x:bv[8] + y:bv[8] = z:bv[8]).");
+		bool unsafe = true;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("PIVOT ORDER takes the candidate failing RE_CHECK last") {
+		// Solving `y` first, `y ← b ⊟ x`, would leave `x` in the product;
+		// `x` goes first and `y` alone stays.
+		fixture f = make("ex x ex y (y:bv[8] * y:bv[8] + y:bv[8] = a:bv[8] "
+			"&& x:bv[8] + y:bv[8] = b:bv[8] "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("both moves end to end: x gone") {
+		// RANGE RENAME takes `min(x, w)` to `x` beside `¬(w < x)`; `x` then
+		// fails RE_CHECK under `min(x, 6)`, and SOLVE takes `x = c`.
+		fixture f = make("ex x (min(x:bv[8], w:bv[8]) = c:bv[8] "
+			"&& b:bv[8] = min(min(x:bv[8], w:bv[8]), { 6 }:bv[8])).");
+		const auto iso = isolate(f);
+		CHECK(holds(iso.indep, tau::bf_min));
 		check_eliminated(iso, f);
 	}
 }
