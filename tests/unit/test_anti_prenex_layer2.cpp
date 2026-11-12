@@ -22,8 +22,8 @@
 //     NODE (its prefix read off with `strip_chain`).
 //  6. §3's entry test: a formula with NO QUANTIFIER of either kind — formula
 //     binder or functional — is returned as the same tref.
-//  7. §5 block setup: a block variable the body mentions with no type is an
-//     error of the call, and a binder over a time variable is dropped.
+//  7. §5 block setup: a block variable with no type is an error of the call,
+//     and a binder over a time variable is dropped.
 //
 // Parsing note: a parsed quantifier's body runs to the RIGHT END, and
 // juxtaposition is conjunction, so `ex x (...)` is spelled with its own
@@ -337,6 +337,24 @@ TEST_CASE("P7: a block over an untyped variable is an error of the call") {
 	r.print(os);
 	CHECK(os.str().find("no type") != std::string::npos);
 	CHECK(os.str().find("finite sweep") == std::string::npos);
+}
+
+TEST_CASE("P7b: an untyped unate variable is an error of the call") {
+	const size_t untyped = untyped_type_id<node_t>();
+	auto var = [untyped](const char* n) {
+		return tau::build_bf_variable(n, untyped);
+	};
+	// `x` is unate, so the unate deletion would remove it before any
+	// later check.
+	const tref phi = tau::build_wff_ex(
+		tau::build_variable("x", untyped),
+		neg(eq0(land(var("x"), var("a")))), false);
+	auto r = ap::anti_prenex<node_t>(phi);
+	REQUIRE(r.has_error());
+	CHECK(!ap::call_failed());
+	std::ostringstream os;
+	r.print(os);
+	CHECK(os.str().find("no type") != std::string::npos);
 }
 
 TEST_CASE("P8: a binder over a time variable is dropped") {

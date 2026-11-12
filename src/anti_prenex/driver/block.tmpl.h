@@ -203,18 +203,18 @@ tref push_ex_block(tref body, const block& X,
 	const keep_functional_fn<node>& kf)
 {
 	using tau = tree<node>;
+	if (const type_set ts = types_of<node>(X);
+		std::ranges::find(ts, untyped_type_id<node>()) != ts.end())
+	{
+		fail<node>(untyped_block_failure);
+		return body;
+	}
 	body = delete_unate_binders<node>(body, X);
 	// A variable the body does not mention binds nothing: no component is
 	// set up for it, and the callback's node carries the narrowed block.
 	// A time variable is no free variable, so its binder is dropped here.
 	const block Xc = fv_intersect<node>(body, X);
 	if (Xc.empty()) return body;
-	if (const type_set ts = types_of<node>(Xc);
-		std::ranges::find(ts, untyped_type_id<node>()) != ts.end())
-	{
-		fail<node>(untyped_block_failure);
-		return body;
-	}
 	subtree_unordered_set<node> arithmetic;
 	for (const block& P :
 		connected_components<node>(Xc, body, &arithmetic))

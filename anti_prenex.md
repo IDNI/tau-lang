@@ -1630,6 +1630,10 @@ conditional's two cases `GUARD_SPLIT` keeps the guards in place.
 
 ```
 PUSH_EX_BLOCK(body, X, kf):
+    if some x ∈ X has no type: FAIL               // a caller error: no row of §7's
+                                                  //   table takes an untyped x;
+                                                  //   read on the whole block,
+                                                  //   before the unate deletion
     body ← DELETE_UNATE_BINDERS(body, X)          // first, before the partition
                                                   //   and the callback (below):
                                                   //   a unate variable leaves
@@ -1658,8 +1662,6 @@ PUSH_EX_BLOCK(body, X, kf):
     X ← X ∩ FV(body), keeping X's order           // a variable the body does not
                                                   //   mention binds nothing: no
                                                   //   component is set up for it
-    if some x ∈ X has no type: FAIL               // a caller error: no row of §7's
-                                                  //   table takes an untyped x
     for P in CONNECTED_COMPONENTS(X, body):       // each keeps X's order;
                                                   //   0-based: P[0] outermost
         ctx.order ← the global order              // PHASE state (§1): one
