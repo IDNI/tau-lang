@@ -92,7 +92,8 @@ bool finite_opaque(tref conjunct, std::optional<size_t> owner);
  * The per-side closings lose no validity, but UNSATISFIABILITY does not
  * distribute: the two sides may share a free variable satisfiable only
  * under incompatible assignments, which is found when an enclosing block
- * closes them.
+ * closes them, at the top level by `decide_leftovers` when both are pure
+ * units.
  *
  * `F` comes out only where the clause is unsatisfiable; what no engine
  * decides is re-wrapped, never answered `F` (invariant 3).

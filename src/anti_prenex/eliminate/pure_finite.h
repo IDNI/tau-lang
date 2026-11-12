@@ -153,8 +153,8 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X,
  * closings lose no validity, but UNSATISFIABILITY does not distribute: two
  * open parts may share a free variable satisfiable only under incompatible
  * assignments, which is found when an enclosing block closes the re-wrapped
- * survivors. A part decided `F` decides the clause, and the later parts are
- * never queried (invariant 7).
+ * survivors, at the top level by `decide_leftovers`. A part decided `F`
+ * decides the clause, and the later parts are never queried (invariant 7).
  *
  * A negative the squeeze left free of the block — `¬(x + b = x + c)` gives
  * `¬(b + c = 0)` — is a part of its own over no variable, and its query is

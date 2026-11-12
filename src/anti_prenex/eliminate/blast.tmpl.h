@@ -814,8 +814,9 @@ closing decide_finite_open(tref all, tref ex, ctx<node>& c) {
 	}
 	// A FAIL aborts the call and taints already.
 	if (call_failed()) return closing::unknown;
-	// No ASK: the enclosing block that closes the re-wrap decides it. One
-	// stopped sweep, one taint source, for both closings (§1).
+	// No ASK: the enclosing block that closes the re-wrap decides it; at
+	// the top level `decide_leftovers` closes it once more. One stopped
+	// sweep, one taint source, for both closings (§1).
 	taint<node>();
 	return closing::unknown;
 }

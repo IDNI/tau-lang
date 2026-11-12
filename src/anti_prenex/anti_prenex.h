@@ -65,7 +65,7 @@ namespace idni::tau_lang::anti_prenexing {
  * Phases, in this fixed order: 0 `CANONICALISE_BINDER_IDS`; 1
  * `RESOLVE_FUNCTIONAL_PLAIN`, `TO_NNF` then `SIMPLIFY(φ, ref_args = true)`; 2
  * `ELIMINATE_BY_SUBSTITUTION` then `SIMPLIFY`; 3 `NORMALIZE_OPERATORS`; 4
- * `PROCESS_ALL_BLOCKS`; 5 `SIMPLIFY`, `FINISH_TERMS`,
+ * `PROCESS_ALL_BLOCKS`; 5 `SIMPLIFY`, `DECIDE_LEFTOVERS`, `FINISH_TERMS`,
  * `FOLD_DEGENERATE_BINDERS`, `CANONICALISE_BINDER_IDS`. A formula without a
  * quantifier is returned as is.
  *
@@ -96,6 +96,23 @@ result<tref> anti_prenex(tref phi,
 	const keep_functional_fn<node>& kf = keep_no_functional<node>,
 	std::chrono::steady_clock::duration time_limit =
 		std::chrono::steady_clock::duration::max());
+
+/**
+ * @brief §3 `DECIDE_LEFTOVERS(φ)`, phase 5: the finite units at @p phi's
+ * formula level, which no enclosing block closes, decided where an engine
+ * can.
+ *
+ * The walk passes the connectives and the temporal operators and never
+ * enters a unit. A closed unit takes `decide_closed_finite_unit`. The open
+ * units the sweep reads — not `finite_opaque`, pure or LINEAR — form a
+ * group per ∧-node, and a unit outside an ∧-node one of its own, split by
+ * algebra; each group is one `query_or_rewrap` with the open closing of
+ * `decide_finite_open`, no solver. Valid makes each unit `T`, unsatisfiable
+ * the node the group stands for `F`; else the group stays. With nothing
+ * decided, @p phi comes back as the same node.
+ */
+template <NodeType node>
+tref decide_leftovers(tref phi);
 
 } // namespace idni::tau_lang::anti_prenexing
 

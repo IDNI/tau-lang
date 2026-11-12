@@ -109,7 +109,8 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 		: query_or_rewrap<node>(sp.hit, sp.hit_vars,
 			solver_verdict<node>, ask_closings<node>);
 	// 6. Two open sides may be jointly unsatisfiable through a shared free
-	// variable: that `F` is found when an enclosing block closes them.
+	// variable: that `F` is found when an enclosing block closes them, at
+	// the top level by `decide_leftovers` when both are pure units.
 	return simplified_and_join<node>(trefs{ fr.frozen, indep, b, a });
 }
 

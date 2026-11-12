@@ -97,7 +97,8 @@ std::optional<bool> decide_finite(tref q, ctx<node>& c);
  * nodes, building `B(Z)`, the BDD of `q` whatever its shape, read as
  * `B = 1` and `B ≠ 0` and recorded under both keys in `qbf_memo`. Past the
  * budget no solver is asked: `unknown`, ONE taint source for the query (§1
- * cache scope), and the enclosing block that closes the re-wrap decides it.
+ * cache scope), and the enclosing block that closes the re-wrap decides it;
+ * at the top level `decide_leftovers` closes it once more.
  * Check points, FAIL and the refused sweeps are as in `decide_finite`. No
  * closing is ever swept on its own.
  *

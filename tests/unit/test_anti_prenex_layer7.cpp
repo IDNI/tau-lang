@@ -5,7 +5,7 @@
 // ELIMINATE_PURE_FINITE_CLAUSE through its tiers; DECIDE_FINITE with its node
 // budget; ASK), §6 (the push steps that reach the leaf), §5
 // (the components and the ∀ run's dualisation), §3 (the phases around the
-// push), §1 (`qbf_node_max`, `taint_count`), invariant 3.
+// push, DECIDE_LEFTOVERS), §1 (`qbf_node_max`, `taint_count`), invariant 3.
 //
 // Every case is one whole spec through `anti_prenexing::anti_prenex`, parsed
 // with `get_nso_rr`, every variable and constant typed where it occurs. The
@@ -41,6 +41,7 @@
 #include "anti_prenex/anti_prenex.h"
 
 #include <algorithm>
+#include <chrono>
 #include <optional>
 #include <string>
 
@@ -163,6 +164,29 @@ const char* const f7_bv2 = "ex x (!(x:bv[2] = { 0 }:bv[2]) "
 /// F3's clause, `x·a = 0 ∧ x·b ≠ 0`.
 const char* const f3 = "ex x (x:bv[2] & a:bv[2] = { 0 }:bv[2] "
 	"&& !(x:bv[2] & b:bv[2] = { 0 }:bv[2])).";
+
+/// `∃x (x·a = 1)` needs `a`'s low bit set, and `∃y (y·a′ = 1)` needs it
+/// clear: each alone neither valid nor unsatisfiable, together unsatisfiable.
+const char* const low_set = "ex x (x:bv[2] & a:bv[2] = { 1 }:bv[2]).";
+const char* const low_clear = "ex y (y:bv[2] & a:bv[2]' = { 1 }:bv[2]).";
+const char* const low_both = "(ex x (x:bv[2] & a:bv[2] = { 1 }:bv[2])) "
+	"&& (ex y (y:bv[2] & a:bv[2]' = { 1 }:bv[2])).";
+
+/// §3 DECIDE_LEFTOVERS alone, inside a call with no limit, which meets no
+/// FAIL.
+tref leftovers(tref phi) {
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	const tref got = ap::decide_leftovers<node_t>(phi);
+	CHECK(!ap::call_failed());
+	return got;
+}
+
+/// The entries of the table `T`; `0` where it does not exist.
+template <ap::table T>
+size_t entries() {
+	const auto* m = ap::table_ptr<node_t, T>();
+	return m ? m->size() : 0;
+}
 
 } // namespace
 
@@ -478,6 +502,114 @@ TEST_CASE("N15: F9's pin `a′ = 0` reaches the unit the method leaves open") {
 		resolved(got);
 		CHECK(tau::get(got).equals_F());
 	}
+}
+
+// --- DECIDE_LEFTOVERS (§3) ---------------------------------------------------------
+// A direct case hands the step a formula as phase 5 meets it; `a` is free.
+
+TEST_CASE("N16: an open group the push never saw is decided jointly "
+	"unsatisfiable") {
+	// Each unit alone is open and neither, so it stays as the same node;
+	// the two as one ∧-node are one query, closed both ways: `F`.
+	const tref set = parse(low_set), clear = parse(low_clear);
+	CHECK(leftovers(set) == set);
+	CHECK(leftovers(clear) == clear);
+	const tref both = parse(low_both);
+	const tref got = leftovers(both);
+	CHECK(tau::get(got).equals_F());
+	CHECK(bv_equivalent(got, both));
+}
+
+TEST_CASE("N17: an open unit valid under ∀ is decided T") {
+	// `x = 0` satisfies `x·a = 0` for every `a`.
+	const tref phi = parse("ex x (x:bv[2] & a:bv[2] = { 0 }:bv[2]).");
+	CHECK(tau::get(leftovers(phi)).equals_T());
+}
+
+TEST_CASE("N18: a closed re-wrap the size acceptance leaves is decided") {
+	// With both knobs at 0 every component push outgrows its bound, so the
+	// acceptance re-wraps the closed input, which no enclosing block meets;
+	// the step's closed query decides it.
+	knob_guard growth(ap::accept_growth, 0), floor(ap::accept_floor, 0);
+	const tref got = bv_anti_prenexed(parse("ex x (!(x:bv[3] = { 1 }:bv[3]) "
+		"&& !(x:bv[3] = { 6 }:bv[3]))."));
+	resolved(got);
+	CHECK(tau::get(got).equals_T());
+}
+
+TEST_CASE("N19: V7's joint clause: the unit phase 5's pin closes is decided") {
+	// The push leaves the pin `a′ = 0` beside the open unit over `x`;
+	// phase 5's SIMPLIFY substitutes `a`, which closes the unit, and the step
+	// asks the solver: `x·x + 3 = 1` has no root modulo 4.
+	const tref got = bv_anti_prenexed(parse(
+		"ex x ex y (x:bv[2] * x:bv[2] + a:bv[2] = { 1 }:bv[2] "
+		"&& y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
+		"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
+		"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2]))."));
+	resolved(got);
+	CHECK(tau::get(got).equals_F());
+}
+
+TEST_CASE("N20: what the sweep cannot read stays, with no error") {
+	SUBCASE("a unit holding a foreign type") {
+		// The `sbf` atom makes the unit opaque to bv's engines.
+		const tref phi = parse("ex x (x:bv[2] & a:bv[2] = { 1 }:bv[2] "
+			"|| b:sbf = 0).");
+		CHECK(leftovers(phi) == phi);
+	}
+	SUBCASE("a group whose free variable is a capture") {
+		// N16's group over `$A`: a capture has no binder, so the group is
+		// not closed and no sweep runs.
+		const tref phi = parse("(ex x (x:bv[2] & $A = { 1 }:bv[2])) "
+			"&& (ex y (y:bv[2] & $A' = { 1 }:bv[2])).");
+		REQUIRE(holds(phi, tau::capture));
+		const size_t before = ap::taint_count<node_t>();
+		CHECK(leftovers(phi) == phi);
+		CHECK(ap::taint_count<node_t>() == before);
+	}
+}
+
+TEST_CASE("N21: a unit under ∨ and one under `always` are groups of their "
+	"own") {
+	SUBCASE("under ∨") {
+		// `x·a = 1 ∧ x·a′ = 1` needs `a`'s low bit both set and clear.
+		const tref phi = parse("(ex x (x:bv[2] & a:bv[2] = { 1 }:bv[2] "
+			"&& x:bv[2] & a:bv[2]' = { 1 }:bv[2])) "
+			"|| b:bv[2] = { 1 }:bv[2].");
+		const tref got = leftovers(phi);
+		CHECK(binder_count(got) == 0);
+		CHECK(bv_equivalent(got, parse("b:bv[2] = { 1 }:bv[2].")));
+	}
+	SUBCASE("under always") {
+		const tref phi = parse("always (ex x (x:bv[2] & a:bv[2] "
+			"= { 0 }:bv[2])).");
+		CHECK(binder_count(leftovers(phi)) == 0);
+	}
+}
+
+TEST_CASE("N22: a formula with no unit left comes back as the same node") {
+	const tref phi = parse("x:bv[2] & a:bv[2] = { 1 }:bv[2] "
+		"&& !(b:bv[2] = { 0 }:bv[2]).");
+	CHECK(leftovers(phi) == phi);
+}
+
+TEST_CASE("N23: past a zero limit the step sweeps nothing") {
+	// N18's acceptance re-wrap over a query no other case asks. Every
+	// check point is past the limit, so the unit stays, no table gains an
+	// entry, and the call warns.
+	knob_guard growth(ap::accept_growth, 0), floor(ap::accept_floor, 0);
+	const tref phi = parse("ex x (!(x:bv[3] = { 2 }:bv[3]) "
+		"&& !(x:bv[3] = { 5 }:bv[3])).");
+	const size_t swept = entries<ap::table::qbf_memo>();
+	const size_t asked = entries<ap::table::solver_memo>();
+	const auto r = ap::anti_prenex<node_t>(phi, ap::keep_no_functional<node_t>,
+		std::chrono::steady_clock::duration::zero());
+	REQUIRE(r.has_value());
+	CHECK(report_has_code(r.report(), code::warning));
+	waits(r.value(), 1);
+	CHECK(bv_equivalent(r.value(), phi));
+	CHECK(entries<ap::table::qbf_memo>() == swept);
+	CHECK(entries<ap::table::solver_memo>() == asked);
 }
 
 } // TEST_SUITE

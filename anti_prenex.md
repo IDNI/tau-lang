@@ -337,7 +337,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `prio` | variable priority. inner → **higher** rank; within a component the non-arithmetic variables rank outermost (§5) — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
 | `subsume_max` | threshold on a clause's negative count, above which `SUBSUME_NEGATIVES` (finite method only) skips its O3 scan. `K = 32`. Free to tune: subsumption costs no precision, so neither taint nor flush attaches (cache scope, below) |
 | `qbf_node_max` | node budget for the BDD sweep of `DECIDE_FINITE` — peak live nodes of ONE sweep, checked by allocation high-water mark — past which it falls back to `ASK`. `K′ = 2²⁵` |
-| `qbf_open_node_max` | node budget for the BDD sweep of `DECIDE_FINITE_OPEN`, counted as `qbf_node_max`'s, past which the open query re-wraps undecided, no `ASK` posed. An open query only detects: the enclosing block that closes the re-wrap decides it, so a smaller budget here spares work that block repeats. `2²⁰` |
+| `qbf_open_node_max` | node budget for the BDD sweep of `DECIDE_FINITE_OPEN`, counted as `qbf_node_max`'s, past which the open query re-wraps undecided, no `ASK` posed. An open query only detects: the enclosing block that closes the re-wrap decides it — at the top level `DECIDE_LEFTOVERS` (§3) closes it once more, with the units beside it — so a smaller budget here spares work that block repeats. `2²⁰` |
 | `case_max` | threshold on a case pin's branch count, above which the case witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines — each branch copies the surrounding spine, repaid only by the deleted binder; past it the conjunct is left to the decomposition and `EXPAND` (§6). `K″ = 16`. Phase 2's `TRY_WITNESS_DEEP` predates any ctx and reads the constant `K″` bare |
 | `accept_growth` | growth factor of the per-component SIZE ACCEPTANCE (§5): a component push whose result exceeds `max(γ·\|input\|, accept_floor)` is discarded for the re-wrapped input (inv. 3). `γ = 16`. Neither taint nor flush attaches (cache scope, below) |
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
@@ -607,6 +607,7 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   every equation side backed from
                                        //   here to the spelling
  5. φ ← SIMPLIFY(φ) ; φ ← SIMPLIFY(φ, pin_admission = weak_too)
+    φ ← DECIDE_LEFTOVERS(φ)
     φ ← FINISH_TERMS(φ) ; φ ← FOLD_DEGENERATE_BINDERS(φ)
                                        // SIMPLIFY: the last readers of the
                                        //   backed terms, under the global
@@ -615,6 +616,8 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   pins (§3): on the final result
                                        //   nothing follows a weak pin, so
                                        //   it can only shrink the residual;
+                                       //   DECIDE_LEFTOVERS: the units no
+                                       //   enclosing block meets (below);
                                        //   FINISH_TERMS: the one spelling
                                        //   (§3)
     return CANONICALISE_BINDER_IDS(φ)
@@ -654,7 +657,47 @@ mark the enclosing call, which is marked by its own next check point.
 **FAIL.** A call that met a FAIL (§5, §7) returns an error, never a formula,
 even past its limit: a routing bug or an untyped block variable is no verdict,
 and it outranks the timeout. It is read with the timeout, once phase 4 ends,
-and phase 5 is skipped. The error names the first FAIL's reason.
+and phase 5 is skipped; it is read again after `DECIDE_LEFTOVERS`, whose
+sweeps meet the same FAILs as the push's. The error names the first FAIL's
+reason.
+
+```
+DECIDE_LEFTOVERS(φ):                                   // phase 5
+    // The units at φ's formula level have no enclosing block left to close
+    // and decide them (§4). The walk passes ∧, ∨, ¬ and the temporal
+    // operators and never enters a unit's body, as DECIDE_CLOSED_UNITS'.
+    // Only units whose binder's type has the finite row count.
+    ctx ← the knobs of the ctx table (§1), no block in scope
+    replace each closed unit u by DECIDE_CLOSED_FINITE_UNIT(u, ctx)   // §7
+    for each group G of open units:
+        // G: the open units among the members of one ∧-node; a unit
+        //   anywhere else — the root, under ∨, ¬ or a temporal operator —
+        //   is a group of its own. A unit enters only when opaque?(u) fails
+        //   against the algebra owning its binder's type and u is PURE
+        //   (§7 step 3): no ASK is posed here. G splits by that algebra,
+        //   since one sweep reads the types of one.
+        q ← ⋀G
+        r ← DECIDE_FINITE(q, ctx) if q is closed      // FINITE_QUERY's
+            else DECIDE_FINITE_OPEN(q, ctx)           //   closings, X = ∅;
+                                                      //   a capture in Z
+                                                      //   leaves q undecided
+        T ⇒ every unit of G becomes T        // q valid: so is each unit
+        F ⇒ the node G sits in becomes F     // q unsatisfiable: the ∧-node,
+                                             //   or G's one unit
+        else G stays
+    return φ                     // the construction hooks fold each T and F
+```
+
+A group of several units is a question the push never asked: units sharing a
+free variable can be jointly unsatisfiable, each satisfiable alone (§7, step
+6 of the router, and `FINITE_TIER2`). Each replacement is an equivalence, so a
+unit met in several groups takes any verdict one of them gives. The step sits
+after phase 5's `SIMPLIFY`s, whose propagation can replace a unit's last free
+variable, and before `FINISH_TERMS`, while the terms are still backed;
+nothing simplifies after it. The atomless and non-ABA ω-categorical rows
+pose no query (§7), so the step leaves their units as they stand. Past the
+limit the check points of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN` stop
+their sweeps, and the units they would decide stay (inv. 3).
 
 ```
 ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
@@ -1582,13 +1625,16 @@ it — so a clause that re-wrapped open is decided the moment enough enclosing
 blocks have closed it. Re-running elimination on the unit alone would yield the
 same re-wrap; deciding the LARGER query is new information, not re-examination,
 and each enclosing block makes exactly one such attempt (§8) — still no
-fixpoint. `EXPAND`'s re-wrap exits (§6) rely on this route for an open
-re-wrap; a closed one `EXPAND` decides itself.
+fixpoint. A unit left at the result's formula level, which no enclosing block
+meets, gets one more attempt in phase 5 (`DECIDE_LEFTOVERS`, §3). `EXPAND`'s
+re-wrap exits (§6) rely on this route for an open re-wrap; a closed one
+`EXPAND` decides itself.
 
 A rewrite can close a unit as well: a substitution, or `SIMPLIFY`'s pin
 propagation, that replaces the unit's last free variable. The closed unit is a
 new query, and no enclosing block meets it any more, so the step that rewrote
-it decides it there (`DECIDE_CLOSED_UNITS`, §7).
+it decides it there (`DECIDE_CLOSED_UNITS`, §7); a unit phase 5's `SIMPLIFY`
+closes is decided by `DECIDE_LEFTOVERS` (§3).
 
 **What may touch a unit.** Two classes of REWRITE reach inside a unit's
 body: substitution of a free variable, and `SIMPLIFY`'s two passes. (Reading is different: a
@@ -1719,7 +1765,8 @@ the test is an acceptance run once on the completed push: both sizes are
 unmodified input re-wrapped over the component (inv. 3), sound because
 nothing of the discarded push survives; the P-free conjuncts stay outside
 the wrap, and the unit reaches enclosing blocks as an ordinary opaque leaf
-(§4), decidable once a query-based method swallows it (§7). Not a taint
+(§4), decidable once a query-based method swallows it (§7), or at the top
+level by `DECIDE_LEFTOVERS` (§3). Not a taint
 event (§1, cache scope): the verdict is a pure function of the completed
 pair, and the entries the discarded push wrote remain correct answers to
 their own keys.
@@ -2844,7 +2891,8 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
  6. // ∀Z distributes over ∧, so the per-side closings lose no VALIDITY;
     // UNSATISFIABILITY does not distribute — two open sides may share free
     // variables satisfiable only under incompatible assignments. That F is
-    // found when an enclosing block closes them and decides the closed query.
+    // found when an enclosing block closes them and decides the closed query,
+    // at the top level by DECIDE_LEFTOVERS (§3) when both are PURE units.
     return SIMPLIFIED_AND_JOIN(frozen, indep, b, a)
 ```
 
@@ -3245,7 +3293,8 @@ FINITE_TIER2(clause, X, ctx) → formula:
     // lose no validity; unsatisfiability does not distribute — two open
     // parts may share free variables satisfiable only under incompatible
     // assignments. That F is found when an enclosing block closes the
-    // re-wrapped survivors and decides the closed query.
+    // re-wrapped survivors and decides the closed query, at the top level by
+    // DECIDE_LEFTOVERS (§3).
     acc ← an empty SIMPLIFIED_AND_JOIN
     for part in PARTS(the conjuncts of clause, X) holding a
             non-positive conjunct, smallest first:
@@ -3273,7 +3322,8 @@ FINITE_QUERY(clause, X, ctx) → formula:
     clause ← FOLD_SMALL_UNITS(clause, ctx)
     return REWRAP(clause, X ∩ FV(clause))
     // Open and undecided: re-wrap and wait for an enclosing block to close —
-    // and then decide — the unit (§4). Exact open elimination (Hall's theorem
+    // and then decide — the unit (§4), or for DECIDE_LEFTOVERS (§3) at the
+    // top level. Exact open elimination (Hall's theorem
     // on the negatives' coefficient minterms; ch. 2 §Distinct Representatives,
     // thm:main-ineq) is deliberately not used: 2^k-governed, and its
     // cardinality conditions leave the pure fragment (popcount arithmetic).
@@ -3474,7 +3524,8 @@ DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
         ctx.qbf_memo[kE] ← (B ≠ 0)
         B = 1 ⇒ return T ; B = 0 ⇒ return F ; else return undecided
     // The budget stopped B: no ASK. The enclosing block that closes the
-    // re-wrap decides it, through DECIDE_FINITE and its ASK.
+    // re-wrap decides it, through DECIDE_FINITE and its ASK; at the top
+    // level DECIDE_LEFTOVERS (§3) closes it once more, with no ASK.
     ctx.taint_count ← ctx.taint_count + 1   // ONE taint source per query: the
     return undecided                        //   one stopped sweep is its one
                                             //   budget hit (§1, cache scope)
@@ -3553,6 +3604,7 @@ inside it.
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
+| `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit and one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group; it never re-enters the push |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
 | `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |

@@ -12,14 +12,19 @@
  * guard is vacuous.
  *
  * The phases run under the call's `call_scope` (ctx.h). Every check point
- * and every FAIL sits inside phase 4, so the call's failed flag is read right
- * after it and its expired flag once phase 5 has run.
+ * and every FAIL sits inside phase 4 or `decide_leftovers`, so the call's
+ * failed flag is read right after each and its expired flag once phase 5 has
+ * run.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 
+#include <algorithm>
 #include <cassert>
+#include <optional>
+#include <utility>
+#include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -40,6 +45,89 @@ bool carries_quantifier(tref phi) {
 }
 
 } // namespace anti_prenex_detail
+
+template <NodeType node>
+tref decide_leftovers(tref phi) {
+	using tau = tree<node>;
+	// Stopping one level inside a unit's head keeps the walk off its body.
+	auto skeleton = [](tref m) {
+		return while_is_formula<node>(m) && !is_quantifier<node>(m);
+	};
+	// No block is in scope: the knobs alone.
+	ctx<node> c;
+	subtree_unordered_map<node, tref> decided;
+	// The open units the sweep reads, each with its binder type's algebra.
+	subtree_unordered_map<node, std::optional<size_t>> open;
+	// What a group stands for: an ∧-node, or a unit outside one. The node
+	// above collects it, since the walk meets a shared node from one parent.
+	trefs heads;
+	subtree_unordered_set<node> seen;
+	auto head = [&](tref h) {
+		if ((is_child_quantifier<node>(h) || is_child<node>(h, tau::wff_and))
+			&& seen.insert(h).second) heads.push_back(h);
+	};
+	auto visit = [&](tref m, tref parent) {
+		if (parent == nullptr) head(m);
+		if (is_child_quantifier<node>(m)) {
+			const tref x = binder_var<node>(m);
+			if (method<node>(types_of<node>(block{ x }))
+				!= method_kind::finite) return;
+			if (get_free_vars<node>(m).empty()) {
+				if (const tref d = decide_closed_finite_unit<node>(
+					m, c); d != m) decided.emplace(m, d);
+				return;
+			}
+			const std::optional<size_t> owner = pack_owner_index<node>(
+				tau::get(x).get_ba_type());
+			// The sweep FAILs on what it cannot read.
+			if (!finite_opaque<node>(m, owner)
+				&& is_pure_formula<node>(m)) open.emplace(m, owner);
+		} else if (tau::get(m).is(tau::wff)
+			&& !is_child<node>(m, tau::wff_and))
+		{
+			for (tref o : tau::get(m)[0].children())
+				if (tau::get(o).is(tau::wff)) head(o);
+		}
+	};
+	auto up = [](tref) {};
+	pre_order<node>(phi).visit_unique(visit, skeleton, up);
+	auto decide = [&c](tref q) { return decide_finite<node>(q, c); };
+	auto close = [&c](tref all, tref ex) {
+		return decide_finite_open<node>(all, ex, c); };
+	for (tref h : heads) {
+		// One sweep reads the types of one algebra.
+		std::vector<std::pair<std::optional<size_t>, trefs>> groups;
+		for (tref u : is_child<node>(h, tau::wff_and) ? members<node>(h)
+			: trefs{ h })
+		{
+			const auto it = open.find(u);
+			if (it == open.end()) continue;
+			const auto g = std::ranges::find(groups, it->second,
+				&decltype(groups)::value_type::first);
+			if (g == groups.end()) groups.push_back({ it->second, { u } });
+			else g->second.push_back(u);
+		}
+		for (const auto& g : groups) {
+			const tref r = query_or_rewrap<node>(g.second, {}, decide,
+				close);
+			if (tau::get(r).equals_F()) {
+				decided.insert_or_assign(h, r);
+				break;
+			}
+			if (tau::get(r).equals_T())
+				for (tref u : g.second) decided.emplace(u, r);
+		}
+	}
+	if (decided.empty()) return phi;
+	// Every entry is an equivalence, so it holds wherever its node occurs;
+	// the construction hooks fold each `T` and `F` into its connective.
+	auto replace = [&decided](tref m) {
+		const auto it = decided.find(m);
+		return it == decided.end() ? m : it->second;
+	};
+	auto keep = [](tref m) { return m; };
+	return pre_order<node>(phi).apply_unique_pure(replace, skeleton, keep);
+}
 
 template <NodeType node>
 result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
@@ -84,13 +172,18 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	if (call_failed())
 		return r.with_assert_check_error(call_failure().kind,
 			call_failure().message);
-	// 5. The close: simplify, the ONE spelling, drop the binders that
-	//    bind nothing, and canonicalise the ids again (§3).
+	// 5. The close: simplify, decide the units left, the ONE spelling,
+	//    drop the binders that bind nothing, and canonicalise the ids
+	//    again (§3).
 	phi = simplify<node>(phi, regime::backed);
 	// Inside the push a weak pin can block a strict fold, but on the
 	// final result nothing follows it.
 	phi = simplify<node>(phi, regime::backed, {}, false,
 		pin_admission::weak_too);
+	phi = decide_leftovers<node>(phi);
+	if (call_failed())
+		return r.with_assert_check_error(call_failure().kind,
+			call_failure().message);
 	phi = term_handle<node>::convert_to_tau_terms(phi);
 	// The spelling is total: no stored BDD leaves the call.
 	DBG(assert(tree<node>::get(phi).find_top([](tref m) {
