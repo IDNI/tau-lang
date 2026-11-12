@@ -2,8 +2,9 @@
 
 // Unit tests for src/anti_prenex/eliminate/ask.h and blast.h: §7 ASK, and §7
 // DECIDE_FINITE with BIT_BLAST fused into its BDD sweep. Spec: anti_prenex.md
-// §7 ("Finite — the router" for ASK, "Finite (pure Boolean)" for the blast
-// and the sweep), §1 (`qbf_node_max`, `solver_memo`, `qbf_memo`, cache scope).
+// §7 ("Finite — the router" for ASK, "Finite (pure Boolean)" for the blast,
+// its narrowing and the sweep), §1 (`qbf_node_max`, `solver_memo`,
+// `qbf_memo`, cache scope).
 //
 // Every query is CLOSED and PARSED with `get_nso_rr`, so inference types its
 // variables, and its terms are plain; the chain queries alone are built with
@@ -30,6 +31,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -459,14 +461,7 @@ TEST_CASE("B19: a comparison reads its pair's chain once a subtraction built "
 	const tref q = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x, y (x:bv[4] - y:bv[4] = { 3 }:bv[4] "
 		"&& x:bv[4] < y:bv[4])."));
-	// The sweep's enumeration of the bound variables.
-	subtree_unordered_map<node_t, size_t> rank;
-	auto enumerate = [&rank](tref m) {
-		if (is_logical_or_functional_quant<node_t>(m))
-			rank.try_emplace(tau::trim(m), rank.size());
-		return true;
-	};
-	pre_order<node_t>(q).visit_unique(enumerate);
+	const auto e = ap::blast_detail::enumerate<node_t>(q, 0);
 	const tref lt = tau::get(q).find_top([](tref m) {
 		return ap::is_order_atom<node_t>(m); });
 	const tref sub = tau::get(q).find_top([](tref m) {
@@ -476,18 +471,321 @@ TEST_CASE("B19: a comparison reads its pair's chain once a subtraction built "
 	const size_t bv4 = bv_type_id<node_t>(4);
 	bdd_init<Bool, ap::sweep_options>();
 	// Alone: no chain.
-	sweeper alone(rank);
+	sweeper alone(e);
 	const ap::blast_detail::sweep_bdd lone = alone.formula(lt);
 	CHECK(alone.read_as(bv4)->borrows.empty());
 	CHECK(alone.read_as(bv4)->comparisons.size() == 1);
 	// After the subtraction: its chain's last borrow.
-	sweeper after(rank);
+	sweeper after(e);
 	(void) after.term(sub, *after.read_as(bv4));
 	const ap::blast_detail::sweep_bdd shared = after.formula(lt);
 	REQUIRE(after.read_as(bv4)->borrows.size() == 1);
 	CHECK(after.read_as(bv4)->comparisons.empty());
 	CHECK(shared == after.read_as(bv4)->borrows.begin()->second.back());
 	CHECK(lone == shared);
+	CHECK(!ap::call_failed());
+}
+
+// --- narrowing --------------------------------------------------------------------
+
+namespace {
+
+/// The variables and constants of bv[n], spelled for `parse`.
+struct bv {
+	size_t n;
+	std::string type() const { return ":bv[" + std::to_string(n) + "]"; }
+	std::string operator()(const char* x) const { return x + type(); }
+	/// The constant `v mod 2ⁿ`.
+	std::string c(size_t v) const {
+		return "{ " + std::to_string(v % (size_t(1) << n)) + " }" + type();
+	}
+};
+
+/// The enumeration of @p k with every variable read at its type's width.
+ap::blast_detail::enumeration<node_t> unnarrowed(tref k) {
+	auto e = ap::blast_detail::enumerate<node_t>(k, 0);
+	for (const auto& [v, r] : e.rank)
+		e.width[r] = pack_modular_width<node_t>(tau::get(v).get_ba_type());
+	return e;
+}
+
+/// The width of each formula binder's variable of @p k, in pre-order.
+std::vector<size_t> widths(tref k, size_t open = 0) {
+	const auto e = ap::blast_detail::enumerate<node_t>(k, open);
+	std::vector<size_t> ws;
+	for (tref b : tau::get(k).select_all(is_child_quantifier<node_t>))
+		ws.push_back(e.width[e.rank.at(ap::binder_var<node_t>(b))]);
+	return ws;
+}
+
+/// Over bv[@p n], built with the library's chain constructor:
+/// `∃z ((∃y (y < k ∧ y = z)) ∧ (∃_y (y·z)) = z)`, and when @p detached
+/// `∀z ((∃y (y < k ∧ y·z = y)) ∧ (∃_y (y·z)) = z)`. The subscript shares the
+/// binder's id; read narrowed, its high slices give 0 instead of `z`.
+tref chain_bound_query(size_t n, size_t k, bool detached) {
+	const size_t t = bv_type_id<node_t>(n);
+	std::string bits(n, '0');
+	for (size_t i = 0; i < n; ++i) if (k >> i & 1) bits[n - 1 - i] = '1';
+	const tref kc = pack_modular_constant<node_t>(t, bits);
+	REQUIRE(kc);
+	const tref y = tau::build_variable("y", t);
+	const tref z = tau::build_variable("z", t);
+	const tref by = tau::build_bf_variable("y", t);
+	const tref bz = tau::build_bf_variable("z", t);
+	const tref yz = tau::build_bf_and(by, bz);
+	const tref bounded = tau::build_wff_ex(y, tau::build_wff_and(
+		tau::build_bf_lt(by, kc), detached ? tau::build_bf_eq(yz, by)
+			: tau::build_bf_eq(by, bz)), false);
+	const tref chain = tb::build_functional_quantifiers(
+		{ { y, tb::ex } }, yz);
+	REQUIRE(tau::get(chain).child_is(tau::bf_fex));
+	const tref body = tau::build_wff_and(bounded,
+		tau::build_bf_eq(chain, bz));
+	return detached ? tau::build_wff_all(z, body, false)
+		: tau::build_wff_ex(z, body, false);
+}
+
+/// The narrowed sweep of the canonical @p k, closed and with its first binder
+/// open, against the unnarrowed sweeper and, unless @p chain, ASK; the
+/// closed truth.
+bool check_narrowed(tref k, bool chain) {
+	using sweeper = ap::blast_detail::sweeper<node_t>;
+	bool whole, all_reading, ex_reading;
+	{
+		const auto e = unnarrowed(k);
+		bdd_init<Bool, ap::sweep_options>();
+		sweeper s(e);
+		whole = s.formula(k)->is_one();
+		const ap::blast_detail::sweep_bdd b =
+			s.formula(ap::binder_body<node_t>(k));
+		all_reading = b->is_one();
+		ex_reading = !b->is_zero();
+	}
+	{
+		// The run read through `quantified` as well as at the top.
+		const auto e = ap::blast_detail::enumerate<node_t>(k, 0);
+		sweeper s(e);
+		CHECK(s.formula(k)->is_one() == whole);
+	}
+	auto c = ctx_of(k);
+	const auto closed = ap::blast_detail::sweep<node_t>(k, c);
+	REQUIRE(closed.has_value());
+	CHECK(closed->truth == whole);
+	const bool universal = ap::binder_kind<node_t>(k) == tb::all;
+	const bool dual = universal ? ex_reading : all_reading;
+	const auto open = ap::blast_detail::sweep<node_t>(k, c, 1);
+	REQUIRE(open.has_value());
+	CHECK(open->truth == whole);
+	CHECK(open->dual_truth == dual);
+	CHECK(!ap::call_failed());
+	if (!chain) {
+		CHECK(ap::ask<node_t>(k) == (whole ? ap::answer::sat
+			: ap::answer::unsat));
+		CHECK(ap::ask<node_t>(dual_of(k, 1)) == (dual ? ap::answer::sat
+			: ap::answer::unsat));
+	}
+	return whole;
+}
+
+} // namespace
+
+TEST_CASE("N1: a variable's width is the greatest over its scopes, a scope's "
+	"the least its bounds give") {
+	const bv t{ 4 };
+	const std::string x = t("x"), y = t("y"), z = t("z");
+	auto lt = [](const std::string& l, const std::string& r) {
+		return l + " < " + r;
+	};
+	auto phi = [&t](const std::string& v) {
+		return "!(" + v + " & " + t.c(5) + " = " + t.c(0) + ")";
+	};
+	struct row { std::string q; size_t open; std::vector<size_t> widths; };
+	const std::string sibling_x = "(ex x (" + lt(x, t.c(4)) + " && " + x
+		+ " = " + z + "))";
+	const std::string sibling_y = "(ex y (" + y + " = " + z + " + " + t.c(8)
+		+ "))";
+	const std::string bounded_y = "(ex y (" + lt(y, t.c(8)) + " && " + y
+		+ " = " + z + " + " + t.c(1) + "))";
+	const row rows[] = {
+		// k a power of two, and not
+		{ "ex x (" + lt(x, t.c(8)) + " && " + phi(x) + ").", 0, { 3 } },
+		{ "ex x (" + lt(x, t.c(9)) + " && " + phi(x) + ").", 0, { 4 } },
+		{ "ex x (!(" + lt(t.c(5), x) + ") && " + phi(x) + ").", 0, { 3 } },
+		{ "ex x (!(" + lt(t.c(15), x) + ") && " + phi(x) + ").", 0, { 4 } },
+		{ "ex x (" + lt(x, t.c(1)) + " && " + phi(x) + ").", 0, { 0 } },
+		// a bound in a disjunction, in a nested unit, by a variable
+		{ "ex x ((" + lt(x, t.c(4)) + " && " + phi(x) + ") || " + x + " & "
+			+ t.c(2) + " = " + t.c(2) + ").", 0, { 4 } },
+		{ "ex x (" + phi(x) + " && ex y (" + lt(x, t.c(4)) + " && " + y
+			+ " & " + x + " = " + y + ")).", 0, { 4, 4 } },
+		{ "ex x, y (" + lt(x, y) + " && " + lt(y, t.c(4)) + " && " + phi(x)
+			+ ").", 0, { 4, 2 } },
+		// ∀ reads the complement of a disjunct
+		{ "all x (!(" + lt(x, t.c(4)) + ") || " + phi(x) + ").", 0, { 2 } },
+		{ "all x (" + lt(t.c(4), x) + " || " + phi(x) + ").", 0, { 3 } },
+		{ "all x (" + lt(x, t.c(4)) + " || " + phi(x) + ").", 0, { 4 } },
+		// the wrong kind
+		{ "ex x (!(" + lt(x, t.c(4)) + ") || " + phi(x) + ").", 0, { 4 } },
+		{ "all x (" + lt(x, t.c(4)) + " && " + phi(x) + ").", 0, { 4 } },
+		// the open run
+		{ "ex x (" + lt(x, t.c(4)) + " && " + phi(x) + ").", 0, { 2 } },
+		{ "ex x (" + lt(x, t.c(4)) + " && " + phi(x) + ").", 1, { 4 } },
+		{ "ex x, y (" + lt(x, t.c(4)) + " && " + lt(y, t.c(2)) + " && "
+			+ phi(x) + ").", 1, { 4, 1 } },
+		// sibling scopes sharing an id, in both orders
+		{ "ex z (" + sibling_x + " && " + sibling_y + ").", 0, { 4, 4, 4 } },
+		{ "ex z (" + sibling_y + " && " + sibling_x + ").", 0, { 4, 4, 4 } },
+		{ "ex z (" + sibling_x + " && " + bounded_y + ").", 0, { 4, 3, 3 } },
+		{ "ex z (" + bounded_y + " && " + sibling_x + ").", 0, { 4, 3, 3 } },
+		// lower bounds and a truncating cast are no bounds
+		{ "ex x (" + lt(t.c(4), x) + " && " + phi(x) + ").", 0, { 4 } },
+		{ "ex x (!(" + lt(x, t.c(4)) + ") && " + phi(x) + ").", 0, { 4 } },
+		{ "all x (!(" + lt(t.c(4), x) + ") || " + phi(x) + ").", 0, { 4 } },
+		{ "ex y ((bv[2]) " + y + " < { 2 }:bv[2] && " + phi(y) + ").", 0,
+			{ 4 } } };
+	for (const row& r : rows) {
+		const std::string where = r.q + " open "
+			+ std::to_string(r.open);
+		INFO(where);
+		const tref k = ap::canonicalise_binder_ids<node_t>(
+			parse(r.q.c_str()));
+		CHECK(widths(k, r.open) == r.widths);
+	}
+	// A chain subscript sharing the bounded binder's id: one rank, whole.
+	const tref k = ap::canonicalise_binder_ids<node_t>(
+		chain_bound_query(4, 4, false));
+	CHECK(ap::blast_detail::enumerate<node_t>(k, 0).rank.size() == 2);
+	CHECK(widths(k) == std::vector<size_t>{ 4, 4 });
+}
+
+TEST_CASE("N2: the narrowed sweep agrees with the unnarrowed one and with ASK "
+	"for every constant of bv[3] and bv[4]") {
+	using query = std::string (*)(const bv&, size_t);
+	// Each template's bound constant is `k`; each flips some row when a
+	// width is read too narrow.
+	const query templates[] = {
+		// `⊞` with a wrap
+		[](const bv& t, size_t k) { return "ex x (" + t("x") + " < " + t.c(k)
+			+ " && " + t("x") + " + " + t.c((size_t(1) << t.n) - 3) + " < "
+			+ t.c(2) + ")."; },
+		// true below every `k`: the open run's ∀ reading would hold narrowed
+		[](const bv& t, size_t k) { return "ex x (" + t("x") + " < " + t.c(k)
+			+ " && !(" + t("x") + " + " + t.c(1) + " = " + t.c(0) + "))."; },
+		// `⊟` borrows
+		[](const bv& t, size_t k) { return "ex x, y (" + t("x") + " < "
+			+ t.c(k) + " && " + t("y") + " - " + t("x") + " = " + t.c(3)
+			+ " && " + t("y") + " < " + t.c(3) + ")."; },
+		// shifts, a multiplier, a widening cast
+		[](const bv& t, size_t k) { return "ex x (" + t("x") + " < " + t.c(k)
+			+ " && " + t("x") + " << " + t.c(1) + " = " + t.c(4) + ")."; },
+		[](const bv& t, size_t k) { return "ex x (" + t("x") + " < " + t.c(k)
+			+ " && " + t("x") + " >> " + t.c(1) + " = " + t.c(3) + ")."; },
+		[](const bv& t, size_t k) { return "ex x (" + t("x") + " < " + t.c(k)
+			+ " && " + t("x") + " * " + t.c(3) + " = "
+			+ t.c((size_t(1) << t.n) - 1) + ")."; },
+		[](const bv& t, size_t k) {
+			const bv w{ 2 * t.n };
+			return "ex x (" + t("x") + " < " + t.c(k) + " && ((bv["
+				+ std::to_string(w.n) + "]) " + t("x") + ") * " + w.c(3)
+				+ " = " + w.c(15) + ")."; },
+		// `min` and `max` against another bounded variable
+		[](const bv& t, size_t k) { return "ex x, y (" + t("x") + " < "
+			+ t.c(k) + " && " + t("y") + " < " + t.c(3) + " && max("
+			+ t("x") + ", " + t("y") + ") = " + t.c(4) + ")."; },
+		[](const bv& t, size_t k) { return "ex x, y (" + t("x") + " < "
+			+ t.c(k) + " && " + t("y") + " < " + t.c(3) + " && !(min("
+			+ t("x") + ", " + t("y") + ") < " + t.c(2) + "))."; },
+		// `≤`
+		[](const bv& t, size_t k) { return "ex x (!(" + t.c(k) + " < "
+			+ t("x") + ") && " + t("x") + " + " + t.c(3) + " = " + t.c(1)
+			+ ")."; },
+		// the ∀ disjunct in both spellings
+		[](const bv& t, size_t k) { return "all x (!(" + t("x") + " < "
+			+ t.c(k) + ") || !(" + t("x") + " + " + t.c(3) + " < " + t.c(3)
+			+ "))."; },
+		[](const bv& t, size_t k) { return "all x (" + t.c(k) + " < "
+			+ t("x") + " || !(" + t("x") + " + " + t.c(3) + " < " + t.c(3)
+			+ "))."; },
+		// an alternation
+		[](const bv& t, size_t k) { return "all y ex x (" + t("x") + " < "
+			+ t.c(k) + " && (" + t("x") + " + " + t("y") + ") & " + t.c(1)
+			+ " = " + t.c(1) + ")."; },
+		// sibling scopes sharing an id, the other one unbounded, both orders
+		[](const bv& t, size_t k) { return "ex z ((ex x (" + t("x") + " < "
+			+ t.c(k) + " && " + t("x") + " = " + t("z") + ")) && (ex y ("
+			+ t("y") + " = " + t("z") + " + " + t.c(size_t(1) << (t.n - 1))
+			+ ")))."; },
+		[](const bv& t, size_t k) { return "ex z ((ex y (" + t("y") + " = "
+			+ t("z") + " + " + t.c(size_t(1) << (t.n - 1)) + ")) && (ex x ("
+			+ t("x") + " < " + t.c(k) + " && " + t("x") + " = " + t("z")
+			+ ")))."; },
+		// both bounded, both orders
+		[](const bv& t, size_t k) {
+			const size_t h = size_t(1) << (t.n - 1);
+			return "ex z (!(" + t("z") + " < " + t.c(h) + ") && (ex x ("
+				+ t("x") + " < " + t.c(k) + " && " + t("x") + " = " + t("z")
+				+ ")) && (ex y (" + t("y") + " < " + t.c(h) + " && " + t("y")
+				+ " = " + t("z") + " - " + t.c(h) + ")))."; },
+		[](const bv& t, size_t k) {
+			const size_t h = size_t(1) << (t.n - 1);
+			return "ex z (!(" + t("z") + " < " + t.c(h) + ") && (ex y ("
+				+ t("y") + " < " + t.c(h) + " && " + t("y") + " = " + t("z")
+				+ " - " + t.c(h) + ")) && (ex x (" + t("x") + " < " + t.c(k)
+				+ " && " + t("x") + " = " + t("z") + ")))."; },
+		// lower bounds and a truncating cast are no bounds
+		[](const bv& t, size_t k) { return "ex x (" + t.c(k) + " < " + t("x")
+			+ " && " + t("x") + " & " + t.c(1) + " = " + t.c(0) + ")."; },
+		[](const bv& t, size_t k) { return "ex x (!(" + t("x") + " < "
+			+ t.c(k) + ") && " + t("x") + " & " + t.c(1) + " = " + t.c(0)
+			+ ")."; },
+		[](const bv& t, size_t k) { return "all x (!(" + t.c(k) + " < "
+			+ t("x") + ") || " + t("x") + " & " + t.c(1) + " = " + t.c(1)
+			+ ")."; },
+		[](const bv& t, size_t k) {
+			const bv m{ t.n - 2 };
+			return "ex y ((bv[" + std::to_string(m.n) + "]) " + t("y") + " < "
+				+ m.c(k) + " && !(" + t("y") + " < "
+				+ t.c(size_t(1) << (t.n - 1)) + "))."; } };
+	for (const size_t n : { size_t{ 3 }, size_t{ 4 } }) {
+		const bv t{ n };
+		for (size_t k = 0; k < size_t(1) << n; ++k) {
+			for (const query q : templates) {
+				const std::string s = q(t, k);
+				INFO(s);
+				check_narrowed(ap::canonicalise_binder_ids<node_t>(
+					parse(s.c_str())), false);
+			}
+			// A chain subscript sharing a bounded binder's id: both are
+			// true exactly for k > 0.
+			for (const bool detached : { false, true }) {
+				const std::string where = "chain over bv["
+					+ std::to_string(n) + "], k = " + std::to_string(k)
+					+ (detached ? ", detached" : "");
+				INFO(where);
+				CHECK(check_narrowed(ap::canonicalise_binder_ids<node_t>(
+					chain_bound_query(n, k, detached)), true) == (k > 0));
+			}
+		}
+	}
+}
+
+TEST_CASE("N3: a bound at a power of two reads as 1 over its narrowed "
+	"variable") {
+	using sweeper = ap::blast_detail::sweeper<node_t>;
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[4] < { 8 }:bv[4] "
+		"&& !(x:bv[4] & { 5 }:bv[4] = { 0 }:bv[4]))."));
+	REQUIRE(widths(k) == std::vector<size_t>{ 3 });
+	const tref lt = tau::get(k).find_top([](tref m) {
+		return ap::is_order_atom<node_t>(m); });
+	REQUIRE(lt);
+	bdd_init<Bool, ap::sweep_options>();
+	const auto e = ap::blast_detail::enumerate<node_t>(k, 0);
+	sweeper narrowed(e);
+	CHECK(narrowed.formula(lt)->is_one());
+	const auto full = unnarrowed(k);
+	sweeper whole(full);
+	CHECK(!whole.formula(lt)->is_one());
 	CHECK(!ap::call_failed());
 }
 
@@ -501,13 +799,7 @@ namespace {
 void check_runs(tref q) {
 	using sweeper = ap::blast_detail::sweeper<node_t>;
 	using tbdd = tau_term_bdd<node_t>;
-	subtree_unordered_map<node_t, size_t> rank;
-	auto enumerate = [&rank](tref m) {
-		if (is_logical_or_functional_quant<node_t>(m))
-			rank.try_emplace(tau::trim(m), rank.size());
-		return true;
-	};
-	pre_order<node_t>(q).visit_unique(enumerate);
+	const auto e = ap::blast_detail::enumerate<node_t>(q, 0);
 	bdd_init<Bool, ap::sweep_options>();
 	for (tref n : tau::get(q).select_all(is_child_quantifier<node_t>)) {
 		const auto kind = ap::binder_kind<node_t>(n);
@@ -519,7 +811,7 @@ void check_runs(tref q) {
 			run.push_back(ap::binder_var<node_t>(body));
 			body = ap::binder_body<node_t>(body);
 		}
-		sweeper fast(rank), naive(rank);
+		sweeper fast(e), naive(e);
 		const ap::blast_detail::sweep_bdd expected = naive.formula(body)
 			->quantify(naive.bits_of(run), kind == tbdd::all);
 		CHECK(fast.formula(n) == expected);

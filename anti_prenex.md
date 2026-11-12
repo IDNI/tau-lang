@@ -3256,13 +3256,14 @@ the target's `2ⁿ` — so their bits are computed exactly by `LINEAR_ARITHMETIC
 ```
 BIT_BLAST(φ) → QBF over two-valued variables:
     // ⟦t⟧ᵢ ≜ "bit i of t", i = 1..n, n the width of type(t); per variable x,
-    // n fresh two-valued variables x⁽ⁱ⁾ ≜ (aᵢ ≤ x), n the width of x's type
+    // n two-valued variables x⁽ⁱ⁾ ≜ (aᵢ ≤ x), n the width of x's type, the
+    // first w(x) fresh and the rest F (NARROWING, below)
     // — slice i holds bit i of every variable that wide. Bits of variables
     // and constants are read against ONE atom enumeration per type — mixing
     // two enumerations within a blast misaligns coordinates.
 
     // Terms — coordinatewise, which is the whole translation:
-    ⟦x⟧ᵢ = x⁽ⁱ⁾                      ⟦c⟧ᵢ = bit i of the constant c
+    ⟦x⟧ᵢ = x⁽ⁱ⁾, F for i > w(x)      ⟦c⟧ᵢ = bit i of the constant c
     ⟦s · t⟧ᵢ = ⟦s⟧ᵢ ∧ ⟦t⟧ᵢ           ⟦s ∪ t⟧ᵢ = ⟦s⟧ᵢ ∨ ⟦t⟧ᵢ
     ⟦t′⟧ᵢ    = ¬⟦t⟧ᵢ                 ⟦s + t⟧ᵢ = ⟦s⟧ᵢ ⊕ ⟦t⟧ᵢ
     ⟦∀ₓt⟧ᵢ = ⟦t⟧ᵢ[x⁽ⁱ⁾←F] ∧ ⟦t⟧ᵢ[x⁽ⁱ⁾←T]     // functional-quantifier terms are
@@ -3286,10 +3287,12 @@ BIT_BLAST(φ) → QBF over two-valued variables:
     // expansion appear as n branches of ONE shared BDD, never as n formula
     // copies. Equalities decompose per bit; the negatives' ⋁ᵢ all read the
     // SAME existential bits — that shared coupling IS the k ≥ 2 competition.
-    ∃x.ψ   ↦   ∃x⁽¹⁾ … ∃x⁽ⁿ⁾. BIT_BLAST(ψ)     // n x's width; ∀x dually;
+    ∃x.ψ   ↦   ∃x⁽¹⁾ … ∃x⁽ʷ⁾. BIT_BLAST(ψ)     // w = w(x); ∀x dually;
                                      //   nesting kept.
                                      //   Exact with no guard formulas: every
-                                     //   bit assignment IS an element of bv[n]
+                                     //   bit assignment IS an element of bv[n],
+                                     //   and a narrowed bit drops only values
+                                     //   that make the body F (∃) or T (∀)
 
     anything else ↦ FAIL             // arithmetic or an order atom outside
                                      //   the guard's LINEAR set, a reference:
@@ -3305,6 +3308,30 @@ BIT_BLAST(φ) → QBF over two-valued variables:
                                      //   there would mask the bug as a sound
                                      //   re-wrap
 ```
+
+**Narrowing.** The blast reads a bound variable `x` of width `n` at a WIDTH
+`w(x) ≤ n`: its bits above `w(x)` are `F` and get no variable, and the
+carries, borrows and comparisons over them fold where
+`LINEAR_ARITHMETIC_TO_BA` meets constant operands. A SCOPE of `x` is one
+formula binder of `x` in `q`, its BODY what the binder's run of same-kind
+binders quantifies (`DECIDE_FINITE`). A BOUND on `x` is a literal whose
+other side is a constant of `x`'s type: `x < k` gives the width `BL(k − 1)`,
+`0` for `k = 0`, and `¬(c < x)` the width `BL(c)` — `BL(v)` the bit length
+of `v`, `BL(0) = 0`. A scope's width is the least one given by
+
+    ∃:  a bound among the body's conjuncts — the body itself unless an ∧;
+    ∀:  a disjunct of the body — the body itself unless an ∨ — whose
+        complement is a bound: ¬(x < k) or c < x;
+
+and `n` when none does; a bound anywhere else is not read. `w(x)` is the
+greatest width over `x`'s scopes — sibling scopes sharing an id share its
+bits (§3, `CANONICALISE_BINDER_IDS`) — and `n` when `x` is also a
+functional-quantifier subscript of `q` or a binder of `DECIDE_FINITE_OPEN`'s
+run `Z`. Exact: in each scope a value `x ≥ 2^{w(x)}` falsifies the ∃
+conjunct or satisfies the ∀ disjunct, so the body is `F` under ∃ and `T`
+under ∀ there and the quantifier loses nothing without it. `Z` keeps `n`:
+`B` answers both closings, and a bound would decide one of them alone. The
+formula is never rewritten; the key, a re-wrap and `ASK` stay word-level.
 
 ```
 LINEAR_ARITHMETIC_TO_BA(op, operands) → the result's bits:
@@ -3335,7 +3362,7 @@ LINEAR_ARITHMETIC_TO_BA(op, operands) → the result's bits:
 ```
 DECIDE_FINITE(q, ctx) → T | F | unknown:
     // q: CLOSED, pure or LINEAR, every variable of a finite type, read at its
-    // own type's width.
+    // own type's width, narrowed by its bounds (NARROWING).
     // BIT_BLAST(q) is a QBF; one BDD sweep decides it: abstract each block's
     // bits (∃ = ∨ of cofactors, ∀ = ∧) innermost-out, as early as the body
     // allows, so intermediates stay small — alternation depth (§4) is just
@@ -3399,8 +3426,8 @@ DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
     if kA reads T: return T
     if kE reads F: return F
     if kA reads F and kE reads T: return undecided
-    B ← the BDD sweep over BIT_BLAST(kA), Z's bits free, budgeted by
-        ctx.qbf_open_node_max
+    B ← the BDD sweep over BIT_BLAST(kA), Z's bits free and unnarrowed,
+        budgeted by ctx.qbf_open_node_max
     if B was built:                       // mathematical truths — never
         ctx.qbf_memo[kA] ← (B = 1)        //   flushed (§1)
         ctx.qbf_memo[kE] ← (B ≠ 0)
