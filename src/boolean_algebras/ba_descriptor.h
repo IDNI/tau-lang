@@ -282,6 +282,19 @@ concept ba_has_closed_decision = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::decide_closed(f) }
 			-> std::convertible_to<std::optional<bool>>; };
 
+/// decide_closed_linear decides a closed formula over the type whose
+/// arithmetic is linear, by a decision suited to that content: true when it
+/// holds, false when not, nullopt when undecided.
+template <typename Node, typename BA>
+concept ba_has_closed_linear_decision = ba_has_descriptor_v<Node, BA>
+	&& requires(tref f) {
+		{ ba_descriptor<BA, Node>::decide_closed_linear(f) }
+			-> std::convertible_to<std::optional<bool>>; };
+
+/// Which decision of a closed formula a caller poses: the owner's closed
+/// decision, or its decision for content whose arithmetic is linear.
+enum class closed_decision { plain, linear };
+
 /// decide_ground decides a formula without variables, streams or temporal
 /// operators whose constants are all of the type, which normalization leaves
 /// standing when the type cannot decide its comparisons one at a time: true

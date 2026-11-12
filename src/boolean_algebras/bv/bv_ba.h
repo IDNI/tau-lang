@@ -126,11 +126,36 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
 /**
  * @brief Configures the given cvc5 solver instance for bit-vector logic.
  *
- * Applies the option set selected by `cvc5_options`
+ * Applies an option set, by default the one selected by `cvc5_options`
  * (backends/cvc5/cvc5_options.h -- the considered sets, the measured
  * matrix and the selection rationale live there), then the base
  * configuration: model production, no proofs, logic "BV". Options must be
  * set before `setLogic`, which is where cvc5 resolves its module defaults.
+ *
+ * The alternation gate lets counterexample-guided instantiation consider
+ * outer quantifiers. By default cvc5 only instantiates the *innermost*
+ * quantified subformula (`cegqi-innermost`), which collapses on interleaved
+ * `all`/`ex` over bitvectors: a 4-level alternating chain with a disjunctive
+ * body over `bv[8]` takes ~14s, and the `bv[16]`, `bv[32]`, `bv[64]` and
+ * 6-level variants do not finish at all. Turning it off decides every one of
+ * them in 13-194ms.
+ *
+ * The cost is confined and small: quantified multiplication is unchanged
+ * (1/4/16ms at `bv[8]`/`bv[16]`/`bv[32]`) and quantified division is the
+ * worst case at roughly 1.8x (25ms to 44ms at `bv[16]`, 133ms to 237ms at
+ * `bv[32]`) -- which is why `bv_formula_sat_status` applies this whenever
+ * the quantification actually alternates, rather than trying to also
+ * exclude arithmetic.
+ *
+ * @note `cegqi-nested-qe` needs `incremental=false`: cvc5 switches it off
+ * under incremental solving, its C++ API default.
+ *
+ * @warning Do not pair quantifier-strategy changes with a resource limit
+ * (`rlimit`/`rlimit-per`). A truncated instantiation search can report a
+ * plain `sat` instead of `unknown`: `--cegqi-nested-qe --rlimit-per=2000`
+ * calls the 4-level `bv[16]` chain **sat** when it is unsat (reproducible;
+ * two unbounded strategies agree on unsat). Callers treat a definite answer
+ * as truth, so a bounded run here would silently corrupt results.
  *
  * @param solver Reference to a cvc5::Solver instance to be configured.
  * @param decision_only The caller will only read the checkSat verdict --
@@ -138,12 +163,22 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
  * satisfiability-preserving-only preprocessing (see
  * `cvc5_option_set::decision_no_models`); passing it from a call site that
  * later extracts a model throws in cvc5, and from a `simplify` site would
- * silently corrupt the rewritten term, so it defaults to false.
+ * silently corrupt the rewritten term, so it defaults to false. The set
+ * `nested_qe` applies its options only when it is true.
+ * @param alternating The quantification of the query alternates; applies the
+ * alternation gate (`cegqi-innermost=false`) unless the set of a
+ * decision-only query leaves it out.
+ * @param set The option set to apply.
  */
-inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false) {
-	switch (cvc5_options) {
+inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false,
+	bool alternating = false, cvc5_option_set set = cvc5_options)
+{
+	bool gate = alternating;
+	bool drop_models = false;
+	switch (set) {
 	case cvc5_option_set::baseline: break;
-	case cvc5_option_set::decision_no_models: break; // handled below
+	case cvc5_option_set::decision_no_models:
+		drop_models = decision_only; break;
 	case cvc5_option_set::miniscope_agg:
 		solver.setOption("miniscope-quant", "agg"); break;
 	case cvc5_option_set::ext_rewrite_quant:
@@ -167,16 +202,19 @@ inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false)
 		solver.setOption("incremental", "false"); break;
 	case cvc5_option_set::ext_rewrite_no_models:
 		solver.setOption("incremental", "false");
-		solver.setOption("ext-rewrite-quant", "true"); break;
+		solver.setOption("ext-rewrite-quant", "true");
+		drop_models = decision_only; break;
 	case cvc5_option_set::combined_best:
 		solver.setOption("incremental", "false");
 		solver.setOption("ext-rewrite-quant", "true");
-		solver.setOption("cegqi-bv-ineq", "keep"); break;
+		solver.setOption("cegqi-bv-ineq", "keep");
+		drop_models = decision_only; break;
+	case cvc5_option_set::nested_qe:
+		if (!decision_only) break;
+		drop_models = true;
+		solver.setOption("cegqi-nested-qe", "true"); break;
 	}
-	const bool drop_models = decision_only
-		&& (cvc5_options == cvc5_option_set::decision_no_models
-		|| cvc5_options == cvc5_option_set::ext_rewrite_no_models
-		|| cvc5_options == cvc5_option_set::combined_best);
+	if (gate) solver.setOption("cegqi-innermost", "false");
 	solver.setOption("produce-models", drop_models ? "false" : "true");
 	// NOTE: unconstrained-simp looked like the natural companion here but
 	// cvc5 rejects it outright in any logic admitting quantifiers ("Cannot
@@ -187,43 +225,6 @@ inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false)
 	solver.setOption("produce-proofs", "false");
 	//solver.setOption("incremental", "true");
 	solver.setLogic("BV");
-}
-
-/**
- * @brief Let counterexample-guided instantiation consider outer quantifiers.
- *
- * By default cvc5 only instantiates the *innermost* quantified subformula
- * (`cegqi-innermost`), which collapses on interleaved `all`/`ex` over
- * bitvectors: a 4-level alternating chain with a disjunctive body over
- * `bv[8]` takes ~14s, and the `bv[16]`, `bv[32]`, `bv[64]` and 6-level
- * variants do not finish at all. Turning it off decides every one of them
- * in 13-194ms.
- *
- * The cost is confined and small: quantified multiplication is unchanged
- * (1/4/16ms at `bv[8]`/`bv[16]`/`bv[32]`) and quantified division is the
- * worst case at roughly 1.8x (25ms to 44ms at `bv[16]`, 133ms to 237ms at
- * `bv[32]`) -- which is why `bv_formula_sat_status` applies this whenever
- * the quantification actually alternates, rather than trying to also
- * exclude arithmetic.
- *
- * @note `cegqi-nested-qe` looks like the option for this and is what cvc5's
- * own command line derives a fast configuration from, but it does nothing
- * on its own through the C++ API: setting it leaves the search unchanged
- * (~13s) because the CLI's speedup actually comes from the `pre-skolem-quant`
- * / `prenex-quant-user` defaults cvc5 derives *from* it, and deriving those
- * by hand still only reaches ~200ms and does not scale past `bv[8]`.
- *
- * @warning Do not pair quantifier-strategy changes with a resource limit
- * (`rlimit`/`rlimit-per`). A truncated instantiation search can report a
- * plain `sat` instead of `unknown`: `--cegqi-nested-qe --rlimit-per=2000`
- * calls the 4-level `bv[16]` chain **sat** when it is unsat (reproducible;
- * two unbounded strategies agree on unsat). Callers treat a definite answer
- * as truth, so a bounded run here would silently corrupt results.
- *
- * @param solver Reference to a cvc5::Solver instance to be reconfigured.
- */
-inline void config_cvc5_solver_alternating_quantifiers(cvc5::Solver& solver) {
-	solver.setOption("cegqi-innermost", "false");
 }
 
 /**
@@ -307,12 +308,22 @@ enum class bv_sat_status { sat, unsat, unknown };
  * Obeys `bv_quantifier_free_decision`, `bv_bitblast_max_nodes` and
  * `bv_solve_timeout`; a query killed at the timeout answers unknown.
  *
+ * The `linear` decision asks cvc5 alone, under `cvc5_option_set::nested_qe`:
+ * nested quantifier elimination decides wide quantified linear arithmetic
+ * best, and its caller's BDD sweep already covered what the BDD step would.
+ * Its quantified check is always bounded by `bv_question_deadline`. Both
+ * decisions take the opt-in quantifier-free decision when
+ * `bv_quantifier_free_decision` is on, in the process and unbounded. Each
+ * decision keeps its own memo.
+ *
  * @param form The bit-vector formula to be checked for satisfiability.
+ * @param decision The decision to pose.
  * @return The tri-state result; a value-less optional if translation to cvc5
  * declined; the error of the translation when it failed.
  */
 template <NodeType node>
-result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form);
+result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
+	closed_decision decision = closed_decision::plain);
 
 /**
  * @brief Checks if a given bit-vector formula is satisfiable.

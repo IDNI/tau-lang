@@ -89,6 +89,74 @@ TEST_SUITE("pack_solve routes by the owner of the type") {
 	}
 }
 
+// A pack whose algebras declare both closed decisions, the plain one alone,
+// or neither. The two decisions of `both` answer differently, so a test sees
+// which one the fold reached.
+namespace closed_deciders {
+struct both {};
+struct plain_only {};
+struct neither {};
+struct fake_node {
+	using bas_tuple = std::tuple<both, plain_only, neither>;
+};
+constexpr size_t both_id = 401, plain_id = 402, neither_id = 403;
+}
+
+namespace idni::tau_lang {
+template <>
+struct ba_descriptor<closed_deciders::both, closed_deciders::fake_node> {
+	static constexpr const char* type_name = "both";
+	static bool owns_type(size_t t) { return t == closed_deciders::both_id; }
+	static std::optional<bool> decide_closed(tref) { return true; }
+	static std::optional<bool> decide_closed_linear(tref) { return false; }
+};
+template <>
+struct ba_descriptor<closed_deciders::plain_only, closed_deciders::fake_node> {
+	static constexpr const char* type_name = "plain_only";
+	static bool owns_type(size_t t) { return t == closed_deciders::plain_id; }
+	static std::optional<bool> decide_closed(tref) { return true; }
+};
+template <>
+struct ba_descriptor<closed_deciders::neither, closed_deciders::fake_node> {
+	static constexpr const char* type_name = "neither";
+	static bool owns_type(size_t t) { return t == closed_deciders::neither_id; }
+};
+}
+
+TEST_SUITE("pack_decide_closed poses the decision the caller names") {
+	using namespace closed_deciders;
+	constexpr auto linear = closed_decision::linear;
+
+	TEST_CASE("an owner declaring both answers each decision by its own") {
+		static_assert(ba_has_closed_decision<fake_node, both>
+			&& ba_has_closed_linear_decision<fake_node, both>);
+		CHECK(pack_decide_closed<fake_node>(both_id, nullptr)
+			== std::optional<bool>{ true });
+		CHECK(pack_decide_closed<fake_node>(both_id, nullptr, linear)
+			== std::optional<bool>{ false });
+	}
+
+	TEST_CASE("an owner without the linear decision answers it by its "
+		"closed decision")
+	{
+		static_assert(ba_has_closed_decision<fake_node, plain_only>
+			&& !ba_has_closed_linear_decision<fake_node, plain_only>);
+		CHECK(pack_decide_closed<fake_node>(plain_id, nullptr, linear)
+			== std::optional<bool>{ true });
+	}
+
+	TEST_CASE("an owner with neither and an unowned type answer nullopt") {
+		static_assert(!ba_has_closed_decision<fake_node, neither>
+			&& !ba_has_closed_linear_decision<fake_node, neither>);
+		CHECK_FALSE(pack_decide_closed<fake_node>(neither_id, nullptr)
+			.has_value());
+		CHECK_FALSE(pack_decide_closed<fake_node>(neither_id, nullptr,
+			linear).has_value());
+		CHECK_FALSE(pack_decide_closed<fake_node>(999, nullptr, linear)
+			.has_value());
+	}
+}
+
 TEST_SUITE("pack_owner_apply") {
 	TEST_CASE("stops at the owner and answers nullopt for a type nobody owns") {
 		std::vector<std::string> visited;
@@ -250,6 +318,34 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			== std::optional<bool>{ true });
 		CHECK(closed("ex x:bv[8] all y:bv[8] x * y = {1}:bv[8]")
 			== std::optional<bool>{ false });
+		// The linear decision agrees with the closed one, alternation and
+		// linear arithmetic included.
+		auto both = [&](const char* src) {
+			tref f = tau::get(src, opts).value_or(nullptr);
+			REQUIRE(f != nullptr);
+			const auto plain = pack_decide_closed<node_t>(bv8, f);
+			CHECK(pack_decide_closed<node_t>(bv8, f, closed_decision::linear)
+				== plain);
+			CHECK(ba_descriptor<bv, node_t>::decide_closed_linear(f)
+				== plain);
+			return plain;
+		};
+		CHECK(both("all x:bv[8] ex y:bv[8] x + y = {5}:bv[8]")
+			== std::optional<bool>{ true });
+		CHECK(both("all x:bv[8] ex y:bv[8] y + y = x")
+			== std::optional<bool>{ false });
+		CHECK(both("ex x:bv[8] all y:bv[8] x + y = y")
+			== std::optional<bool>{ true });
+		CHECK(both("ex x:bv[8] all y:bv[8] x * y = {1}:bv[8]")
+			== std::optional<bool>{ false });
+#ifdef TAU_PACK_HAS_BA_SBF
+		// A formula that is not bv's is no question of bv's.
+		tref sbf_f = tau::get("all x:sbf ex y:sbf x = y", opts)
+			.value_or(nullptr);
+		REQUIRE(sbf_f != nullptr);
+		CHECK_FALSE(ba_descriptor<bv, node_t>::decide_closed_linear(sbf_f)
+			.has_value());
+#endif
 #endif
 #ifdef TAU_PACK_HAS_BA_SBF
 		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());

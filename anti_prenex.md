@@ -2844,7 +2844,10 @@ SOLVE_ARITHMETIC(clause, X, ctx):                     // the solver path
 ```
 
 ```
-ASK(q, ctx) → sat | unsat | unknown:
+ASK(q, ctx[, LINEAR]) → sat | unsat | unknown:
+    // A query from DECIDE_FINITE holds no arithmetic beyond LINEAR (§1) and
+    // comes with LINEAR: the owner decides it by its decision for LINEAR
+    // content where it declares one, else by its closed decision.
     // Key = q in FINISH_TERMS' spelling (§3), its binder ids canonicalised:
     // alpha-variants collide across components, blocks, runs, and the two
     // closings. An `unknown` the algebra gives is cached too —
@@ -2854,7 +2857,7 @@ ASK(q, ctx) → sat | unsat | unknown:
     k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))
     if ctx.solver_memo[k] exists: return ctx.solver_memo[k]
     if a CHECK POINT stops the call: return unknown   // unposed (§3)
-    r ← the closed decision on k of the one algebra owning every type in k —
+    r ← the decision on k of the one algebra owning every type in k —
         its variables' and its atoms' — T ⇒ sat, F ⇒ unsat, undecided,
         unreadable or no single owner ⇒ unknown; under a time limit it ends
         by the call's deadline, with no bound of its own, wherever the
@@ -3388,7 +3391,8 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     // order, while a shift by k and a constant multiplier or divisor c widen
     // the sweep by about 2ᵏ and c — what the guard estimates (§9). Past the
     // budget, ASK: sweep and solver blow up on different instances — a
-    // complementary fallback.
+    // complementary fallback. q holds no arithmetic beyond LINEAR, so ASK
+    // poses the owner's decision for LINEAR content.
     k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))      // ASK's key
     if ctx.qbf_memo[k] exists: return ctx.qbf_memo[k]
     if ctx.solver_memo[k] = sat:   return T   // constant before exponential
@@ -3401,7 +3405,8 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     r ← the BDD sweep over BIT_BLAST(q), budgeted by ctx.qbf_node_max
     if r ∈ {T, F}: ctx.qbf_memo[k] ← r ; return r    // mathematical truth —
                                                      //   never flushed (§1)
-    ASK(q, ctx): sat ⇒ return T, unsat ⇒ return F,   // cached in solver_memo
+    ASK(q, ctx, LINEAR):                             // cached in solver_memo
+                 sat ⇒ return T, unsat ⇒ return F,
                  unknown ⇒ ctx.taint_count ← ctx.taint_count + 1 ; return unknown
                                                      //   under ITS flush rule;
                                                      //   the budget bound and

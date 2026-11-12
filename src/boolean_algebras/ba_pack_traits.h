@@ -728,11 +728,20 @@ bool pack_type_decides_closed(size_t ba_type) {
  * @brief The truth of the closed formula @p form over @p ba_type, decided by
  * the BA owning the type with no quantifier eliminated first; nullopt when
  * undecided or when the owner does not decide closed formulas.
+ * @param decision `linear` poses the owner's decide_closed_linear where it
+ * declares one (see ba_has_closed_linear_decision), else its decide_closed.
  */
 template <typename Node>
-std::optional<bool> pack_decide_closed(size_t ba_type, tref form) {
+std::optional<bool> pack_decide_closed(size_t ba_type, tref form,
+	closed_decision decision = closed_decision::plain)
+{
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<bool> {
+			if constexpr (ba_has_closed_linear_decision<Node, BA>) {
+				if (decision == closed_decision::linear)
+					return ba_descriptor<BA, Node>::decide_closed_linear(
+						form);
+			}
 			if constexpr (ba_has_closed_decision<Node, BA>)
 				return ba_descriptor<BA, Node>::decide_closed(form);
 			return std::nullopt;

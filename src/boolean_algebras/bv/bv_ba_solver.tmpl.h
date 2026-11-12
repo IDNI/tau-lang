@@ -609,18 +609,19 @@ inline std::chrono::steady_clock::time_point bv_question_deadline() {
 
 /**
  * @brief The request of a bounded child that decides @p question as a solver
- * set up by `config_cvc5_solver(solver, true)` does.
+ * set up by `config_cvc5_solver(solver, true, alternating, set)` does.
  * @param question The asserted cvc5 term.
- * @param alternating Whether the solver also takes
- * `config_cvc5_solver_alternating_quantifiers`.
+ * @param alternating Whether the quantification of @p question alternates.
+ * @param set The option set of that solver.
  * @return The request, or nullopt when @p question has no text.
  */
 inline std::optional<std::string> bv_check_sat_request(
-	const cvc5::Term& question, bool alternating)
+	const cvc5::Term& question, bool alternating,
+	cvc5_option_set set = cvc5_options)
 {
 	auto text = cvc5_term_to_text(question);
 	if (!text) return std::nullopt;
-	return std::to_string(static_cast<int>(cvc5_options))
+	return std::to_string(static_cast<int>(set))
 		+ (alternating ? " 1\n" : " 0\n") + *text;
 }
 
@@ -635,15 +636,14 @@ inline std::optional<uint8_t> bv_check_sat_child(const std::string& request) {
 	std::istringstream in(request);
 	int options = -1, alternating = -1;
 	if (!(in >> options >> alternating) || options < 0
-		|| options > static_cast<int>(cvc5_option_set::combined_best)
+		|| options > static_cast<int>(cvc5_option_set::nested_qe)
 		|| (alternating != 0 && alternating != 1)) return std::nullopt;
 	auto question = cvc5_term_from_text(std::string(
 		std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
 	if (!question) return std::nullopt;
-	cvc5_options = static_cast<cvc5_option_set>(options);
 	cvc5::Solver solver(cvc5_term_manager);
-	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
-	config_cvc5_solver(solver, true);
+	config_cvc5_solver(solver, true, alternating == 1,
+		static_cast<cvc5_option_set>(options));
 	solver.assertFormula(*question);
 	auto r = solver.checkSat();
 	return static_cast<uint8_t>(r.isSat() ? bv_sat_status::sat
@@ -665,18 +665,19 @@ inline const bool bv_check_sat_child_registered =
  * for the boundary of the unit of work (`note_time_budget_exhausted`).
  * @param solver Solver holding the asserted question.
  * @param question The term asserted in @p solver.
- * @param alternating Whether @p solver took
- * `config_cvc5_solver_alternating_quantifiers` before
- * `config_cvc5_solver(solver, true)`.
+ * @param alternating Whether @p solver was set up by
+ * `config_cvc5_solver(solver, true, alternating, set)` with this value.
  * @param bounded Whether to run the check in a child process.
  * @param deadline When the child is killed; `time_point::max()` runs the
  * check in-process even when @p bounded.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
+ * @param set The option set @p solver was set up with.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
  */
 inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	const cvc5::Term& question, bool alternating, bool bounded,
-	std::chrono::steady_clock::time_point deadline, bool& ran_out)
+	std::chrono::steady_clock::time_point deadline, bool& ran_out,
+	cvc5_option_set set = cvc5_options)
 {
 	auto verdict = [&solver] {
 		auto r = solver.checkSat();
@@ -695,7 +696,7 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 		out = run_bounded([&] { return (uint8_t)verdict(); },
 			(uint64_t)left);
 	else if (left > 0) {
-		auto request = bv_check_sat_request(question, alternating);
+		auto request = bv_check_sat_request(question, alternating, set);
 		if (!request) return verdict();
 		out = run_bounded_child("bv-check-sat", *request, (uint64_t)left);
 	}
@@ -720,25 +721,28 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 
 /** @internal @copydoc bv_formula_sat_status @endinternal */
 template <NodeType node>
-result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
+result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
+	closed_decision decision)
+{
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	using res = result<std::optional<bv_sat_status>>;
 	res rep;
 	LOG_TRACE << "bv_formula_sat_status/form: " << LOG_FM(form);
+	const bool linear = decision == closed_decision::linear;
+	LOG_TRACE << "bv_formula_sat_status/linear: " << LOG_VAL(linear);
 
 #ifdef TAU_CACHE
 	// One cvc5::Solver construction plus one checkSat per call, and the callers
 	// ask repeatedly: resolve_quantifiers is a whole-tree pre_order run at
 	// least three times per eliminate_arithmetic_and_quantifiers, and its open-scope
-	// branch asks twice per scope. The answer depends only on `form`: the one
-	// global config_cvc5_solver reads, `cvc5_options`, is fixed at process
-	// start before the first query (documented at its definition -- flipping
-	// it mid-process would serve verdicts computed under the previous option
-	// set), config_cvc5_solver_alternating_quantifiers reads no global at all,
-	// and the alternation test is a function of the formula -- so the formula
-	// alone is a complete key. Unlike anti_prenex's memo (which had to be
-	// split per `preprocessing` setting) there is nothing else to key on.
+	// branch asks twice per scope. The answer depends only on `form` and the
+	// decision: the one global config_cvc5_solver reads, `cvc5_options`, is
+	// fixed at process start before the first query (documented at its
+	// definition -- flipping it mid-process would serve verdicts computed
+	// under the previous option set), the linear decision's set is fixed, and
+	// the alternation test is a function of the formula -- so the formula is a
+	// complete key within the memo of its decision.
 	// nullopt is cached too: a formula the translator rejects gets rejected the
 	// same way every time, and re-deriving that costs a full tree walk.
 	// An unknown left by a spent time budget is not: it is an answer of that
@@ -746,11 +750,13 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// decide again. While the budget stays spent, the check below answers
 	// without the cache.
 	using cache_t = std::unordered_map<tref, std::optional<bv_sat_status>>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static cache_t& plain_cache = tree<node>::template create_cache<cache_t>();
+	static cache_t& linear_cache = tree<node>::template create_cache<cache_t>();
+	cache_t& cache = linear ? linear_cache : plain_cache;
 	tref key = tau::trim_right_sibling(form);
 	if (auto it = cache.find(key); it != end(cache)) return res{}.with_value(it->second);
 	bool ran_out = false;
-	auto memo = [&key, &ran_out](std::optional<bv_sat_status> r) {
+	auto memo = [&cache, &key, &ran_out](std::optional<bv_sat_status> r) {
 		if (!ran_out) cache.emplace(key, r);
 		return res{}.with_value(r);
 	};
@@ -778,7 +784,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// eagerly, instead of running its quantifier instantiation on a formula
 	// that has no alternation to instantiate. Anything else -- both kinds,
 	// a binder under a negation, a variable bound twice -- takes the path
-	// below unchanged.
+	// below unchanged. Both decisions take it, and its check runs in the
+	// process with no time bound.
 	if (bv_quantifier_free_decision) {
 		const bool has_ex = tau::get(form).find_top(is<node, tau::wff_ex>) != nullptr;
 		const bool has_all = tau::get(form).find_top(is<node, tau::wff_all>) != nullptr;
@@ -861,18 +868,18 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// quantifiers too, not just the innermost one; without that it does not
 	// finish at all past bv[8]. Applied before the logic is fixed, since
 	// cvc5 resolves its quantifier-module defaults at that point.
-	// See config_cvc5_solver_alternating_quantifiers for the measurements.
+	// See config_cvc5_solver for the measurements.
 	// Genuine alternation, not merely "both kinds occur somewhere": a
 	// quantifier of one kind must sit *below* one of the other kind.
 	// Non-alternating shapes such as `(ex x P(x)) && (all y Q(y))` would
-	// pay the strategy change's cost (see
-	// config_cvc5_solver_alternating_quantifiers) for no benefit.
+	// pay the strategy change's cost (see config_cvc5_solver) for no benefit.
 	const bool alternating = has_alternating_quantifiers<node>(form);
-	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
 	// decision_only: this function only ever reads the checkSat verdict,
 	// never a model, so satisfiability-preserving preprocessing is admissible
 	// here (see cvc5_option_set::decision_no_models).
-	config_cvc5_solver(solver, true);
+	const cvc5_option_set set = linear ? cvc5_option_set::nested_qe
+		: cvc5_options;
+	config_cvc5_solver(solver, true, alternating, set);
 
 	auto expr = rep.merge_take(bv_eval_node<node>(tt(form), vars, free_vars));
 	if (rep.has_error()) return rep;
@@ -887,9 +894,10 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// instantiation can run for minutes; what the BDD cannot hold goes on
 	// to cvc5.
 	// The bits and cvc5 share the question's time budget: one they
-	// cannot decide within it is unknown.
+	// cannot decide within it is unknown. The caller of the linear decision
+	// swept the bits already.
 	const auto deadline = bv_question_deadline();
-	if (bv_bitblast_max_nodes) {
+	if (!linear && bv_bitblast_max_nodes) {
 		bool late = false;
 		if (auto v = cvc5_bitblast_sat(expr.value(), bv_bitblast_max_width,
 			bv_bitblast_max_nodes, deadline, &late))
@@ -907,10 +915,11 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 		}
 	}
 	solver.assertFormula(expr.value());
-	// the questions of a scope sharing one budget all count against it
-	auto result = bv_check_sat(solver, expr.value(), alternating,
-		shared_deadline().has_value() || bv_needs_bound(expr.value()),
-		deadline, ran_out);
+	// the questions of a scope sharing one budget all count against it; a
+	// linear decision is bounded even without one
+	auto result = bv_check_sat(solver, expr.value(), alternating, linear
+		|| shared_deadline().has_value() || bv_needs_bound(expr.value()),
+		deadline, ran_out, set);
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
@@ -969,9 +978,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 		&& (shared_deadline().has_value() || bv_needs_bound(expr)))
 	{
 		cvc5::Solver decider(cvc5_term_manager);
-		if (alternating)
-			config_cvc5_solver_alternating_quantifiers(decider);
-		config_cvc5_solver(decider, true);
+		config_cvc5_solver(decider, true, alternating);
 		decider.assertFormula(expr);
 		bool ran_out = false;
 		status = bv_check_sat(decider, expr, alternating, true, deadline,
@@ -985,8 +992,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	// The same quantifier strategy as the decision above, so a question
 	// decided there within its budget is solved here in about that time.
 	cvc5::Solver solver(cvc5_term_manager);
-	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
-	config_cvc5_solver(solver);
+	config_cvc5_solver(solver, false, alternating);
 	solver.assertFormula(expr);
 	auto result = solver.checkSat();
 	if (result.isSat()) {

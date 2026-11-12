@@ -778,7 +778,10 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	}
 	// FAIL aborts the call: no budget miss for ASK to make up (§7).
 	if (call_failed()) return std::nullopt;
-	if (const answer a = ask<node>(k); a != answer::unknown)
+	// A pure or LINEAR query, which the owner's decision for LINEAR content
+	// suits.
+	if (const answer a = ask<node>(k, closed_decision::linear);
+		a != answer::unknown)
 		return a == answer::sat;
 	taint<node>();
 	return std::nullopt;

@@ -2355,7 +2355,7 @@ using tau = tree<node>;
 						// auxiliary quantifiers blasting introduced in a
 						// universal block; that alternation turns on
 						// cegqi-innermost=false (see
-						// config_cvc5_solver_alternating_quantifiers) and
+						// config_cvc5_solver) and
 						// cvc5's counterexample-guided instantiation then
 						// does not terminate -- stack samples show >1300
 						// nested CegInstantiator::constructInstantiation
@@ -2364,7 +2364,7 @@ using tau = tree<node>;
 						// bound and none can be added (a truncated
 						// instantiation search reports a definite wrong
 						// answer: see the warning on
-						// config_cvc5_solver_alternating_quantifiers), so
+						// config_cvc5_solver), so
 						// the whole run hangs with no output. On
 						//
 						//   r always u[t] = i0[t]

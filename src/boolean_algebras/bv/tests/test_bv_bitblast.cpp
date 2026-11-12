@@ -18,8 +18,7 @@ cvc5::Sort bv_sort(size_t w) {
 // cvc5's verdict on a Boolean term, as bv_formula_sat_status configures it
 std::optional<bool> cvc5_sat(const cvc5::Term& f) {
 	cvc5::Solver solver(cvc5_term_manager);
-	config_cvc5_solver_alternating_quantifiers(solver);
-	config_cvc5_solver(solver, true);
+	config_cvc5_solver(solver, true, true);
 	solver.assertFormula(f);
 	auto r = solver.checkSat();
 	if (r.isUnknown()) return std::nullopt;

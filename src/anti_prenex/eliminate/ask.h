@@ -7,7 +7,9 @@
  *
  * The decision is `pack_decide_closed` (ba_pack_traits.h), asked of the one
  * BA that owns every type of the query — its variables' and its atoms': a
- * whole closed formula decided whatever its quantifier prefix. A query with
+ * whole closed formula decided whatever its quantifier prefix. A query of
+ * `decide_finite` holds no arithmetic beyond LINEAR and is posed the owner's
+ * decision for LINEAR content where it declares one. A query with
  * no single owner, or one the algebra cannot read — for bv, one holding a
  * functional quantifier or a reference — is `unknown`, the same answer as a
  * decision that gives up.
@@ -47,9 +49,13 @@ namespace idni::tau_lang::anti_prenexing {
  * time ran out, or its process failed — is `unknown`, recorded nowhere and
  * one taint (§1 cache scope), and marks the call expired past its deadline;
  * the next query is posed afresh.
+ *
+ * @param decision `linear` for a query holding no arithmetic beyond LINEAR
+ * (§1): the owner decides it by its decision for LINEAR content where it
+ * declares one, else by its closed decision.
  */
 template <NodeType node>
-answer ask(tref q);
+answer ask(tref q, closed_decision decision = closed_decision::plain);
 
 /// The verdict on an open query `q` closed both ways, free variables `Z`:
 /// `∀Z.q` holds, `∃Z.q` fails, neither, or not known.

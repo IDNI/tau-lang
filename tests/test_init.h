@@ -95,7 +95,7 @@ inline idni::diagnostics::result<void> apply_tau_experiment_env() {
 			static_cast<int>(solver_placement)));
 	cvc5_options = static_cast<cvc5_option_set>(
 		env_int("TAU_CVC5_OPTIONS", 0,
-			static_cast<int>(cvc5_option_set::combined_best),
+			static_cast<int>(cvc5_option_set::nested_qe),
 			static_cast<int>(cvc5_options)));
 	return r;
 }

@@ -170,7 +170,7 @@ template <NodeType node>
 void api<node>::set_cvc5_options(int set) {
 	option_change_guard<node> guard;
 	cvc5_options = (set >= static_cast<int>(cvc5_option_set::baseline)
-		&& set <= static_cast<int>(cvc5_option_set::combined_best))
+		&& set <= static_cast<int>(cvc5_option_set::nested_qe))
 			? static_cast<cvc5_option_set>(set)
 			: cvc5_option_set::ext_rewrite_no_models;
 	// The anti-prenexing tables that may embed a solver verdict hold for

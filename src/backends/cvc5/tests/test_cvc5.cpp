@@ -337,19 +337,13 @@ TEST_SUITE("bitwise operations with cvc5") {
 TEST_SUITE("config_cvc5_solver option sets") {
 
 	// Configure a fresh solver under `set` and return the value of one
-	// cvc5 option. Restores the global before returning.
+	// cvc5 option.
 	static std::string opt_under(cvc5_option_set set, const char* name,
-		bool decision_only = false)
+		bool decision_only = false, bool alternating = false)
 	{
-		struct cvc5_options_guard {
-			cvc5_option_set saved = cvc5_options;
-			~cvc5_options_guard() { cvc5_options = saved; }
-		} guard;
-		cvc5_options = set;
 		cvc5::Solver s(cvc5_term_manager);
-		config_cvc5_solver(s, decision_only);
-		std::string v = s.getOption(name);
-		return v;
+		config_cvc5_solver(s, decision_only, alternating, set);
+		return s.getOption(name);
 	}
 
 	TEST_CASE("baseline keeps models and proofs off") {
@@ -391,7 +385,7 @@ TEST_SUITE("config_cvc5_solver option sets") {
 		CHECK( opt_under(cvc5_option_set::non_incremental,
 			"incremental") == "false" );
 	}
-	TEST_CASE("ext_rewrite_no_models (the shipped default)") {
+	TEST_CASE("ext_rewrite_no_models") {
 		CHECK( opt_under(cvc5_option_set::ext_rewrite_no_models,
 			"ext-rewrite-quant") == "true" );
 		CHECK( opt_under(cvc5_option_set::ext_rewrite_no_models,
@@ -423,5 +417,53 @@ TEST_SUITE("config_cvc5_solver option sets") {
 		// The no-models demotion also forces non-incremental.
 		CHECK( opt_under(cvc5_option_set::decision_no_models,
 			"incremental", true) == "false" );
+	}
+
+	TEST_CASE("nested_qe") {
+		const auto set = cvc5_option_set::nested_qe;
+		CHECK( opt_under(set, "cegqi-nested-qe", true) == "true" );
+		CHECK( opt_under(set, "produce-models", true) == "false" );
+		CHECK( opt_under(set, "incremental", true) == "false" );
+		CHECK( opt_under(set, "cegqi-innermost", true, true) == "false" );
+		CHECK( opt_under(set, "cegqi-innermost", true, false) == "true" );
+		// not decision-only: the base configuration only
+		CHECK( opt_under(set, "cegqi-nested-qe") == "false" );
+		CHECK( opt_under(set, "produce-models") == "true" );
+	}
+	TEST_CASE("ext_rewrite_no_models is the default") {
+		auto env = test_env("TAU_CVC5_OPTIONS");
+		REQUIRE( env.has_value() );
+		// an experiment override selects another set on purpose
+		if (env.value()) return;
+		CHECK( cvc5_options == cvc5_option_set::ext_rewrite_no_models );
+	}
+	TEST_CASE("the alternation gate applies to the sets 0 to 11") {
+		CHECK( opt_under(cvc5_option_set::ext_rewrite_no_models,
+			"cegqi-innermost", true, true) == "false" );
+		CHECK( opt_under(cvc5_option_set::ext_rewrite_no_models,
+			"cegqi-innermost", true, false) == "true" );
+		CHECK( opt_under(cvc5_option_set::baseline,
+			"cegqi-innermost", false, true) == "false" );
+	}
+
+	// cvc5 derives cegqi-nested-qe off under incremental solving, and the
+	// C++ API is incremental unless told otherwise.
+	static std::string nested_qe_after_check(bool incremental_off) {
+		cvc5::Solver s(cvc5_term_manager);
+		if (incremental_off) s.setOption("incremental", "false");
+		s.setOption("cegqi-nested-qe", "true");
+		s.setLogic("BV");
+		auto bv4 = cvc5_term_manager.mkBitVectorSort(4);
+		auto x = cvc5_term_manager.mkVar(bv4, "x");
+		auto eq = cvc5_term_manager.mkTerm(Kind::EQUAL,
+			{x, cvc5_term_manager.mkBitVector(4, 5)});
+		s.assertFormula(cvc5_term_manager.mkTerm(Kind::EXISTS, {
+			cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, {x}), eq}));
+		s.checkSat();
+		return s.getOption("cegqi-nested-qe");
+	}
+	TEST_CASE("cegqi-nested-qe is derived off under incremental solving") {
+		CHECK( nested_qe_after_check(true) == "true" );
+		CHECK( nested_qe_after_check(false) == "false" );
 	}
 }

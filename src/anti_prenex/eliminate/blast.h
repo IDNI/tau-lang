@@ -5,7 +5,7 @@
  * @brief §7 `BIT_BLAST`, `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`: the
  * truth of a closed pure or LINEAR query over finite types of one algebra,
  * and the two closings of an open one, decided by a propositional BDD
- * sweep, with the algebra's closed decision behind it.
+ * sweep, with the algebra's decision for LINEAR content behind it.
  *
  * THE BLAST rides the isomorphism `τ ≅ bool^n` of a finite type of `n` atoms
  * (§7; `bv[n]`, for one): every pure operation acts per bit, so a term is
@@ -60,7 +60,8 @@ inline constexpr auto sweep_options =
  * In order: `qbf_memo`; a `sat` / `unsat` entry of `solver_memo`, where
  * `unknown` is a miss; the BDD sweep over `BIT_BLAST(q)` within
  * `ctx.qbf_node_max` new nodes, whose verdict is recorded in `qbf_memo`;
- * then `ASK`. Nothing comes back when
+ * then `ASK`, posing the owner's decision for LINEAR content. Nothing comes
+ * back when
  * the sweep did not finish and no solver answered — the elimination's budget
  * taint source (§1 cache scope). A query whose bits exceed the universe's
  * 2^22 variable ids is not swept at all; neither is any query while the

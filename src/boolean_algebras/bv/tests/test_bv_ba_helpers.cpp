@@ -161,6 +161,27 @@ TEST_SUITE("bv solver budgets and declines") {
 		CHECK( !st.has_value() );
 	}
 
+	TEST_CASE("the linear decision takes the quantifier-free decision like the plain one") {
+		struct restore_option {
+			const bool saved = bv_quantifier_free_decision;
+			~restore_option() { bv_quantifier_free_decision = saved; }
+		} restore;
+		bv_quantifier_free_decision = true;
+		auto agree = [](const char* src, bv_sat_status expected) {
+			tref fm = closed_form(src);
+			CHECK( bv_formula_sat_status<node_t>(fm).value() == expected );
+			CHECK( bv_formula_sat_status<node_t>(fm,
+				closed_decision::linear).value() == expected );
+		};
+		agree("ex x:bv[8] (x + { 7 }:bv[8] = { 9 }:bv[8]).",
+			bv_sat_status::sat);
+		agree("ex x:bv[8] (x + x = { 3 }:bv[8]).", bv_sat_status::unsat);
+		agree("all x:bv[8] (x + { 6 }:bv[8] = { 6 }:bv[8] + x).",
+			bv_sat_status::sat);
+		agree("all x:bv[8] (x + { 6 }:bv[8] = { 7 }:bv[8]).",
+			bv_sat_status::unsat);
+	}
+
 	// An undecided question is neither sat, unsat nor valid.
 	TEST_CASE("an untranslatable formula is neither unsat nor valid") {
 		tref fm = closed_form(

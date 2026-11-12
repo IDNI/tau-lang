@@ -41,7 +41,7 @@ ba_type_id owning_type(tref q) {
 } // namespace ask_detail
 
 template <NodeType node>
-answer ask(tref k) {
+answer ask(tref k, closed_decision decision) {
 	DBG(assert(get_free_vars<node>(k).empty());)
 	if (const answer* a = find<node, table::solver_memo>(k)) return *a;
 	// A CHECK POINT (§3), after the lookup so that a cached verdict reads no
@@ -58,7 +58,7 @@ answer ask(tref k) {
 	// The owner's decision reads no type of its own, so any type of the
 	// owner names it; `0` names none, which is `unknown`.
 	const std::optional<bool> r = pack_decide_closed<node>(
-		ask_detail::owning_type<node>(k), k);
+		ask_detail::owning_type<node>(k), k, decision);
 	// A cut-off is no verdict on `k`: another route, or a call with more
 	// time, may still decide it.
 	// TODO (MEDIUM) separate a crashed or failed solver process from a timeout once the algebra's closed decision can say why it has no answer.

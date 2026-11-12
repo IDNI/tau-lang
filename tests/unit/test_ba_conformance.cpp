@@ -448,6 +448,26 @@ void check_options() {
 	}
 }
 
+// An algebra's decision for linear content agrees with its closed decision,
+// on an alternation each way over its own type.
+template <typename BA>
+void check_closed_decisions() {
+	if constexpr (ba_has_closed_linear_decision<node_t, BA>) {
+		const size_t t = ba_types<node_t>::id(
+			ba_descriptor<BA, node_t>::type_tree());
+		const tref eq = tau::build_bf_eq(tau::build_bf_variable("x", t),
+			tau::build_bf_variable("y", t));
+		const tref x = tau::build_variable("x", t);
+		const tref y = tau::build_variable("y", t);
+		for (tref f : { tau::build_wff_all(x, tau::build_wff_ex(y, eq)),
+			tau::build_wff_ex(x, tau::build_wff_all(y, eq)) })
+		{
+			CHECK(pack_decide_closed<node_t>(t, f, closed_decision::linear)
+				== pack_decide_closed<node_t>(t, f));
+		}
+	}
+}
+
 template <typename BA>
 void check_ba() {
 	using desc = ba_descriptor<BA, node_t>;
@@ -460,6 +480,7 @@ void check_ba() {
 		check_domain_elements<BA>();
 		check_rendering<BA>();
 		check_options<BA>();
+		check_closed_decisions<BA>();
 		if constexpr (!ba_uses_oracle_v<node_t, BA>) {
 			check_boolean_laws<BA>();
 			check_splitter<BA>();

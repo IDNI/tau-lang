@@ -231,16 +231,20 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 *
 	 * cvc5 answering unknown, and translation failing, both mean "no definite
 	 * answer" -- never "unsatisfiable".
+	 * @param decision The decision bv_formula_sat_status poses.
 	 */
 	// Exact arithmetic must see the widened atoms before cvc5 does.
 	// A probe: every caller of pack_sat_status reads nullopt as "decide it
 	// the long way", and that way runs solve(), which reports a widening
 	// refusal (bv-max-width) or a translation error. Answering undecided
 	// here loses no failure the user can see.
-	static std::optional<bool> sat_status(tref form) {
+	static std::optional<bool> sat_status(tref form,
+		closed_decision decision = closed_decision::plain)
+	{
 		form = widen_arithmetic(form).value_or(nullptr);
 		if (!form) return std::nullopt;
-		auto status = bv_formula_sat_status<node_t>(form).value_or(std::nullopt);
+		auto status = bv_formula_sat_status<node_t>(form, decision)
+			.value_or(std::nullopt);
 		if (status == bv_sat_status::sat) return true;
 		if (status == bv_sat_status::unsat) return false;
 		return std::nullopt;
@@ -254,6 +258,24 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	static std::optional<bool> decide_closed(tref form) {
 		if (!can_solve(form)) return std::nullopt;
 		return sat_status(form);
+	}
+
+	/**
+	 * @brief The truth of the closed bitvector formula @p form whose
+	 * arithmetic is linear, decided whole by cvc5 under a fixed option set
+	 * with its quantified check always within the question's time budget;
+	 * nullopt when the formula is not bv's or the decision is undecided or
+	 * cut off.
+	 *
+	 * Nested quantifier elimination is the option that decides wide
+	 * quantified linear arithmetic best; there is no BDD step, since the
+	 * caller's sweep covered it. The opt-in quantifier-free decision
+	 * (`bv_quantifier_free_decision`) is taken as on the plain route,
+	 * unbounded (see bv_formula_sat_status).
+	 */
+	static std::optional<bool> decide_closed_linear(tref form) {
+		if (!can_solve(form)) return std::nullopt;
+		return sat_status(form, closed_decision::linear);
 	}
 
 	/**

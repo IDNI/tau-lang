@@ -21,8 +21,9 @@
 // THE BUDGET CASES COME FIRST. The sweep's universe is process-wide and grows
 // across sweeps, and with variable shifters one node serves every query of its
 // shape, so a budget of `0` abandons a sweep only while that sweep still
-// allocates: B7, B8, B14 and B17 run before any other sweep of this binary. A
-// sweep that finds the universe past its budget resets it first (R1).
+// allocates: B7, B8, B14, B17 and B20 run before any other sweep of this
+// binary. A sweep that finds the universe past its budget resets it first
+// (R1).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -240,6 +241,39 @@ TEST_CASE("B17: a LINEAR query past the budget is the solver's, which decides "
 #ifdef TAU_CACHE
 		CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == r.truth);
 #endif
+	}
+}
+
+TEST_CASE("B20: past the budget an alternating LINEAR query is posed the "
+	"owner's decision for LINEAR content") {
+	// Every odd x is no double; `y = 5 ⊟ x` exists for every x. The capped
+	// call's verdict is the linear decision's, and the plain one agrees.
+	struct row { const char* q; bool truth; };
+	const row rows[] = {
+		{ "all x ex y (y:bv[7] + y:bv[7] = x:bv[7]).", false },
+		{ "all x ex y (x:bv[7] + y:bv[7] = { 5 }:bv[7]).", true } };
+	for (const row& r : rows) {
+		INFO(std::string(r.q));
+		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
+		const size_t type = tau::get(ap::binder_var<node_t>(k)).get_ba_type();
+		REQUIRE(pack_decide_closed<node_t>(type, k, closed_decision::linear)
+			== r.truth);
+		{
+			qbf_node_max_guard g(0);
+			auto c = ctx_of(k);
+			const size_t before = ap::taint_count<node_t>();
+			CHECK(ap::decide_finite<node_t>(k, c) == r.truth);
+			CHECK(ap::taint_count<node_t>() == before);
+		}
+#ifdef TAU_CACHE
+		CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
+			== (r.truth ? ap::answer::sat : ap::answer::unsat));
+		CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+		ap::flush_solver_dependent<node_t>();
+		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
+			: ap::answer::unsat));
+		ap::flush_solver_dependent<node_t>();
 	}
 }
 

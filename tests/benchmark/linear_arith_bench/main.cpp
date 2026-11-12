@@ -20,6 +20,7 @@
 // WRONG or GENERATOR?, or some closed form or condition disagrees, 2 on a bad
 // command line, 0 otherwise.
 
+#include "backends/cvc5/cvc5_options.h"
 #include "common/cli.h"
 #include "common/engine.h"
 #include "common/runner.h"
@@ -125,6 +126,8 @@ R"(usage: linear_arith_bench [options]
   --instances LIST       only the instances with these indices, the first
                          CSV column, within each family
   --check-only           ask the solver for every instance, not the engine
+  --cvc5-options N       the cvc5 option set, 0 to 12, of every solver
+                         question (default 10, backends/cvc5/cvc5_options.h)
   --print-formula        print each formula as a `#` line before its row,
                          and the engine's answer after it
   --parametric           the parametric instances of A1 (hi), A2 (W),
@@ -207,6 +210,15 @@ options parse_options(int argc, char** argv) {
 			opt.check_timeout_s = to_seconds(value(), flag);
 		else if (flag == "--instances") opt.picked = to_list(value(), flag);
 		else if (flag == "--check-only") opt.check_only = true;
+		else if (flag == "--cvc5-options") {
+			const unsigned set = to_unsigned(value(), flag);
+			if (set > static_cast<unsigned>(
+				idni::tau_lang::cvc5_option_set::nested_qe))
+				throw std::invalid_argument(
+					"--cvc5-options must be between 0 and 12");
+			idni::tau_lang::cvc5_options =
+				static_cast<idni::tau_lang::cvc5_option_set>(set);
+		}
 		else if (flag == "--print-formula") opt.print_formula = true;
 		else if (flag == "--parametric") opt.g.parametric = true;
 		else if (flag == "--validate") opt.validate = true;
