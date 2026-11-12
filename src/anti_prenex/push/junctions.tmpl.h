@@ -134,7 +134,7 @@ tref push_over_conjunction(tref psi, const block& X, ctx<node>& c) {
 	}
 	if (!inc.settled.empty()) {
 		// THE SETTLE MOVE. `A` is the conjuncts the settled variables
-		// touch — plain conjuncts and negative trees, by the way
+		// touch — plain conjuncts and final negative trees, by the way
 		// `settled` is read off — and `Xs ∩ FV(B) = ∅` for the rest,
 		// so the sub-block `∃Xs.A` is an equivalence.
 		trefs A, others;

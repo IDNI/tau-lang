@@ -32,6 +32,7 @@
 #include "../foundations/dag.h"
 #include "../foundations/prims.h"
 #include "../normalisers/joins.h"
+#include "../shared/parts.h"
 #include "../eliminate/eliminate_block.h"
 
 namespace idni::tau_lang::anti_prenexing {
@@ -73,7 +74,8 @@ tref push_block(tref phi, const block& X, ctx<node>& c);
  * 2. A NEGATIVE TREE (§1) goes whole to the leaf (§7): it is one conjunct,
  *    and pushing per member would hand the elimination one unit per
  *    non-literal member instead of one. Where 2a applies it has taken the
- *    tree above already.
+ *    tree above already. A MIXED tree (`is_mixed_tree`, shared/parts.h)
+ *    takes 3 instead: the leaf's sweep cannot read it whole.
  * 3. A DISJUNCTION is pushed per disjunct (2d, `push/junctions.h`), smallest
  *    first, so a disjunct deciding `T` leaves the dearer ones unpushed.
  * 4. A CONJUNCTION goes through the ladder a conjunction offers

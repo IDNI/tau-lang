@@ -140,8 +140,15 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       ∧-nodes allowed inside; a top-level ∧ of such things is not one tree
       but several conjuncts, each a literal or a tree. The leaf methods take
       a tree whole (§7), so it is FINAL for scope narrowing: it never flags a
-      variable as unsettled (§6). It stays a disjunctive conjunct for
-      EXPAND, which may distribute over it like any other (§6, EXPAND).
+      variable as unsettled (§6). The exception is a MIXED tree: under a
+      finite block X (§7), one holding a literal of a type X's sweep does not
+      read — not finite, or not owned by X's algebra — which is X-free
+      (inv. 2). The sweep cannot read it whole, so it is a disjunctive
+      conjunct like any other: as the whole formula it is pushed per
+      disjunct (2d), as a conjunct it flags its variables and EXPAND
+      distributes it, ∃X((n ∨ c) ∧ R) = ∃X(n ∧ R) ∨ (c ∧ ∃X.R) for an
+      X-free c. Every tree stays a disjunctive conjunct for EXPAND, which
+      may distribute over it like any other (§6, EXPAND).
       Untouched by the classification: SIMPLIFY's literal rules, |·|, h,
       FV. Post phase 3 no FUSED negated order operator exists
       (NORMALIZE_OPERATORS), but a ¬ over an order atom does — NEG builds
@@ -1806,12 +1813,14 @@ PUSH_BLOCK_UNCACHED(φ, X, ctx):                   // dispatcher
                                       //   narrowing
         r ← TRY_FAST_PATHS(φ, X, ctx)                 // 2a / 2b
         if r ≠ ⊥: return r
-    if φ is a negative tree (§1): return ELIMINATE_BLOCK(φ, X, ctx)
+    if φ is a negative tree (§1) and not mixed:
+        return ELIMINATE_BLOCK(φ, X, ctx)
                              // one conjunct, taken whole by the leaf (§7);
                              //   where 2a applies it already took the tree
                              //   above. Pushing per member (2d) would hand
                              //   the finite method one unit per non-literal
-                             //   member instead of one
+                             //   member instead of one. A mixed tree takes
+                             //   2d: the sweep cannot read it whole
     if φ = ⋁ dᵢ:  return PUSH_OVER_DISJUNCTION(φ, X, ctx)
     if φ = ⋀ cᵢ:  return PUSH_OVER_CONJUNCTION(φ, X, ctx)
     if φ is an atom, a negated atom, or a nested binder:
@@ -1947,15 +1956,15 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
     // SPLIT where variable sets are disjoint: ∃X(ψ₁ ∧ ψ₂) = ∃X₁ψ₁ ∧ ∃X₂ψ₂,
     // Xᵢ = X ∩ FV(ψᵢ) — before the fast paths, so 2b's cross product is
     // paid per part (inv. 8). SETTLE where a variable's scope is final — x
-    // in no disjunctive conjunct other than a negative tree (§1), which the
-    // leaf takes whole, so no expansion can add x-material:
+    // in no disjunctive conjunct other than a final negative tree (§1, not
+    // mixed), which the leaf takes whole, so no expansion can add x-material:
     // ∃X(A ∧ B) = ∃(X∖Xs)(∃Xs.A ∧ B), A = the conjuncts touching Xs,
     // Xs ∩ FV(B) = ∅ — the overlapping case A(x, y) ∧ B(y) the split cannot
     // reach. Settling is branch-independent work hoisted above the
     // branching — paid once here, not per case at the leaves — and it is
     // what drains expansion states so they merge (§6). A ψ whose ∨-nodes
-    // are all negative trees, or none, is the degenerate case Xs = X, A = ψ:
-    // the block is pushed home.
+    // are all final negative trees, or none, is the degenerate case Xs = X,
+    // A = ψ: the block is pushed home.
     parts, Xs ← INCIDENCE(the conjuncts, X)
     if |parts| > 1:
         acc ← an empty SIMPLIFIED_AND_JOIN
@@ -1965,7 +1974,8 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
         return acc's result                   // each part settles on re-entry
     if Xs ≠ ∅:
         A ← ⋀ { c ∈ conjuncts of ψ : FV(c) ∩ Xs ≠ ∅ }   // plain conjuncts and
-                                                        //   negative trees, by
+                                                        //   final negative
+                                                        //   trees, by
                                                         //   Xs's definition
         r ← ELIMINATE_BLOCK(A, Xs, ctx)     // a SUB-block: an emission over
         if r = F: return F                  //   variables of X ∖ Xs pending
@@ -2041,8 +2051,9 @@ PARTS(conjuncts, X) → parts:
 
 INCIDENCE(conjuncts, X) → (parts, Xs):
     // PARTS plus one kind test per conjunct: a variable flagged on touching
-    // a disjunctive conjunct that is not a negative tree (§1, one cached
-    // leaf test) → Xs, the unflagged remainder.
+    // a disjunctive conjunct that is not a final negative tree (§1: one
+    // cached leaf test, then for a finite block one type test per atom of
+    // the tree) → Xs, the unflagged remainder.
 
 FACTOR_SHARED_DISJUNCT(ψ, X) → formula | ⊥:
     // Distributivity, any BA:
@@ -2796,6 +2807,8 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
     // A chain in an equation side was SLID (§1 transparency), every closed
     // piece folded, so one left holds a reference, arithmetic or foreign-typed
     // leaf: every chain sits in an impure conjunct or a unit, and freezes.
+    // A unit holding a mixed tree (§1), as an EXPAND exit or the size
+    // acceptance re-wraps one, has a foreign type in its body and freezes.
     // A binder unit with a translatable body is swallowed whole into a query
     // below — how a clause that re-wrapped open gets decided once enclosing
     // blocks close it (§4).
@@ -3251,6 +3264,8 @@ FINITE_QUERY(clause, X, ctx) → formula:
     // Open: close the free variables Z both ways — detection only, the solver
     // path's shape. Sound and still readable: every variable in a pure or
     // LINEAR clause's terms has a finite type, read at its width (inv. 2).
+    // A literal of another type sits in a mixed tree (§1), which the push
+    // never hands the leaf, or in a unit, which the router freezes (step 1).
     // The closing needs every member of Z a variable; a capture has no
     // binder, so a Z holding one is not closed and the query is undecided.
     r ← DECIDE_FINITE_OPEN(q, ctx)             // T: q valid, F: q unsat
@@ -3544,7 +3559,7 @@ inside it.
 | `PROCESS_ALL_BLOCKS` | one post-order pass over a finite tree; each run is eliminated once |
 | §5 size acceptance | no recursion edge: the test runs on a COMPLETED component push and only replaces its result by a re-wrap (inv. 3) |
 | the consistency check (§6) | no recursion edge: one §7 call on the positives, which never re-enters the push; it returns `F` or the push proceeds on the unchanged body |
-| negative trees (§1) | no edge: under every rewrite of the push — substitution, propagation, unit elimination, cofactoring — a tree stays a tree or shrinks; only dualisation flips it, at a block boundary |
+| negative trees (§1) | no edge: under every rewrite of the push — substitution, propagation, unit elimination, cofactoring — a tree stays a tree or shrinks; only dualisation flips it, at a block boundary. No rewrite adds a literal of another type, so a final tree stays final; a mixed tree is a disjunctive conjunct under the rows of 2d and `EXPAND` |
 | `TO_NNF`, factored negation (§3) | `NEG(rests)` recurses on a NEW node, not a subformula — but every residue member lost the shared conjuncts, so `\|rests\|` is strictly below the negated disjunction's |
 | `TO_NNF`, `GUARD_SPLIT` (§3) | `NEG` recurses on `SIMPLIFIED_AND_JOIN(P ∖ {p})` and `SIMPLIFIED_AND_JOIN(Q ∖ G)`, NEW nodes — but each lost its guard and the whole other member, so each is strictly below the negated disjunction |
 
@@ -3610,7 +3625,8 @@ how long a caller waits.
   negative members are not merged into one residual case.** Both were
   tried, on the argument that `∃X` distributes over a disjunction of
   negatives exactly, so it need never be a case, and measured harmful. The
-  tree keeps what costs nothing: finality for scope narrowing, and the leaf.
+  tree keeps what costs nothing: finality for scope narrowing, and the leaf,
+  unless it is mixed (§1).
 - **The consistency check runs every time.** Its memo makes an unchanged
   positive set free, so it is paid once per change of the positives —
   linear, alongside the witness scans. Recorded fallback if that overhead

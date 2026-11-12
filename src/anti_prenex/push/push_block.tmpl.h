@@ -7,6 +7,7 @@
  *
  * The pieces come from the files below: `fv_intersect` / `fv_meets` and the
  * shape predicates (dag.h) for the key canonicalisation and the dispatch,
+ * `is_mixed_tree` (shared/parts.h) for the tree arm,
  * `rewrap` (prims.h) for the key and for every graceful exit,
  * `simplified_and_join` (normalisers/joins.h) for the strip's two joins,
  * `memoised` (ctx.h) for the table, `eliminate_block`
@@ -76,8 +77,9 @@ tref push_block_uncached(tref phi, const block& X, ctx<node>& c) {
 			try_fast_paths<node>(phi, X, c)) return *r;
 	// A negative tree is an ∨-node, so it is classified ahead of the
 	// junctions; the test is cached (§1). Where 2a applies it took the
-	// whole tree above.
-	if (is_negative_tree<node>(phi)) return eliminate_block<node>(phi, X, c);
+	// whole tree above. A mixed tree is pushed per disjunct by 2d.
+	if (is_negative_tree<node>(phi) && !is_mixed_tree<node>(phi, X))
+		return eliminate_block<node>(phi, X, c);
 	// The two junctions, each its own step: 2d per disjunct, and the
 	// conjunction's ladder (push/junctions.h).
 	if (is_child<node>(phi, tau::wff_or))

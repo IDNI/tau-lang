@@ -548,6 +548,42 @@ TEST_CASE("P20: a negative tree of a bitvector block goes whole to the leaf") {
 	CHECK(bv_equivalent(got, parse(
 		"!(y:bv[2] = { 0 }:bv[2]) || !(w:bv[2] = { 0 }:bv[2]).")));
 }
+
+TEST_CASE("P21: a mixed negative tree is pushed per disjunct") {
+	// A `tau` literal is of a type the bitvector sweep does not read, so
+	// the tree is MIXED (§1) and 2d pushes it per disjunct: the leaf meets
+	// `x` and constants alone, and each `tau` literal rides outside.
+	fixture f = make("ex x ((x:bv[8] != { 1 }:bv[8] && a:tau != 0) "
+		"|| (x:bv[8] != { 2 }:bv[8] && b:tau != 0)).");
+	REQUIRE(ap::is_negative_tree<node_t>(f.clause));
+	REQUIRE(ap::is_mixed_tree<node_t>(f.clause, f.P));
+	REQUIRE(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+	const tref got = pushed(f);
+	check_structurally(got, f);
+	check_resolved(got, f);
+	CHECK(are_nso_equivalent<node_t>(finished(got),
+		parse("a:tau != 0 || b:tau != 0.")));
+	// A whole member free of `x`, beside a nested one: some `x` avoids 1
+	// and 2, so the nested member's disjunct is `T`.
+	fixture g = make("ex x ((x:bv[8] != { 1 }:bv[8] "
+		"&& x:bv[8] != { 2 }:bv[8]) || a:tau != 0).");
+	REQUIRE(ap::is_mixed_tree<node_t>(g.clause, g.P));
+	REQUIRE(!ap::try_fast_paths<node_t>(g.clause, g.P, g.c).has_value());
+	CHECK(tau::get(pushed(g)).equals_T());
+}
+
+TEST_CASE("P22: a tree whose X-free literals the sweep reads stays final") {
+	// `y` and `z` are of the block's own algebra, so the tree is no mixed
+	// one and goes whole to the leaf, exactly as the leaf answers it.
+	fixture f = make("ex x ((x:bv[8] != { 1 }:bv[8] "
+		"&& y:bv[8] != { 0 }:bv[8]) "
+		"|| (x:bv[8] != { 2 }:bv[8] && z:bv[8] != { 0 }:bv[8])).");
+	REQUIRE(ap::is_negative_tree<node_t>(f.clause));
+	CHECK(!ap::is_mixed_tree<node_t>(f.clause, f.P));
+	const tref got = pushed(f);
+	check_structurally(got, f);
+	CHECK(same(got, ap::eliminate_block<node_t>(f.clause, f.P, f.c)));
+}
 #endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE

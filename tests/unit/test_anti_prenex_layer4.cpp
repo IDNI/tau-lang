@@ -403,4 +403,20 @@ TEST_CASE("M20: a two-variable clause of one component is pushed home") {
 	CHECK(tau::get(got).equals_T());
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("M21: a ∀ over mixed negative trees is expanded, not swept whole") {
+	// Dualised, the run is `∃x` over three trees `¬(x = k) ∨ ¬(s = 0)`,
+	// each MIXED (§1): `s` is of `tau`, which the bitvector sweep does not
+	// read. EXPAND distributes over them, so the leaf meets `x` and
+	// constants alone; `x := 0` satisfies every tree, giving `T`, and
+	// negated back the run is `F`.
+	const tref phi = parse("all x ((x:bv[8] = { 1 }:bv[8] && a:tau = 0) "
+		"|| (x:bv[8] = { 2 }:bv[8] && b:tau = 0) "
+		"|| (x:bv[8] = { 3 }:bv[8] && c:tau = 0)).");
+	const auto r = ap::anti_prenex<node_t>(phi);
+	REQUIRE(!r.has_error());
+	CHECK(tau::get(r.value()).equals_F());
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 } // TEST_SUITE

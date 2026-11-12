@@ -32,6 +32,7 @@
 
 #include "../foundations/fwd.h"
 #include "../foundations/dag.h"
+#include "../foundations/subst.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -94,12 +95,20 @@ parts_partition<node> partition_parts(const trefs& conjuncts, const block& X,
 	Hit&& hit);
 
 /**
+ * @brief §1 MIXED negative tree: the negative tree @p n holds a literal of a
+ * type the sweep of the finite block @p X does not read (§7). Such a tree is
+ * not FINAL (§6). `false` when `X` is no finite block, with no literal read.
+ */
+template <NodeType node>
+bool is_mixed_tree(tref n, const block& X);
+
+/**
  * @brief §6 `INCIDENCE`'s result: the parts, plus `Xs`, the block variables
  * that are SETTLED.
  *
  * `settled` is `X`'s order, and holds every variable of `X` that no
- * disjunctive conjunct touches — a negative tree excepted, which the leaf
- * methods take whole (§1) and which therefore settles nothing open. A
+ * disjunctive conjunct touches — a final negative tree excepted, which the
+ * leaf methods take whole (§1) and which therefore settles nothing open. A
  * variable outside every conjunct's `X`-intersection is settled too: nothing
  * in the list keeps it open.
  */
@@ -114,10 +123,10 @@ struct incidence_result {
  * conjunct.
  *
  * A variable is FLAGGED when it occurs in a conjunct that is an ∨-node and is
- * not a negative tree (one cached test, dag.h), because such a conjunct still
- * has to be expanded or decomposed before the variable is done. `settled` is
- * what is left of `X`. The parts are exactly `parts(conjuncts, X)`, computed
- * in the same pass.
+ * not a final negative tree (a cached test, dag.h, and `is_mixed_tree`),
+ * because such a conjunct still has to be expanded or decomposed before the
+ * variable is done. `settled` is what is left of `X`. The parts are exactly
+ * `parts(conjuncts, X)`, computed in the same pass.
  */
 template <NodeType node>
 incidence_result<node> incidence(const trefs& conjuncts, const block& X);

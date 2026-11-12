@@ -18,6 +18,7 @@
 #define __IDNI__TAU__ANTI_PRENEX__SHARED__PARTS_TMPL_H__
 
 #include <algorithm>
+#include <cassert>
 #include <vector>
 
 #include "../../union_find_with_sets.h"
@@ -119,18 +120,32 @@ parts_partition<node> partition_parts(const trefs& conjuncts, const block& X,
 }
 
 template <NodeType node>
+bool is_mixed_tree(tref n, const block& X) {
+	using tau = tree<node>;
+	DBG(assert(is_negative_tree<node>(n) && !X.empty());)
+	const ba_type_id t = tau::get(X.front()).get_ba_type();
+	if (!pack_type_is_finite<node>(t)) return false;
+	// A literal holding a block variable is of a readable type (invariant
+	// 2), so every unreadable literal is X-free.
+	finite_types<node> readable(pack_owner_index<node>(t));
+	return std::ranges::any_of(atoms<node>(n), [&readable](tref a) {
+		return !readable.admits(find_ba_type<node>(a)); });
+}
+
+template <NodeType node>
 incidence_result<node> incidence(const trefs& conjuncts, const block& X) {
 	using tau = tree<node>;
 	std::vector<block> vars;
 	incidence_result<node> r{ detail::group_parts<node>(conjuncts, X, vars),
 		{} };
 	// The kind test, once per conjunct, on the intersections the grouping
-	// already took: a disjunctive conjunct that is no negative tree flags
-	// every block variable it holds.
+	// already took: a disjunctive conjunct that is no final negative tree
+	// flags every block variable it holds.
 	subtree_unordered_set<node> flagged;
 	for (size_t i = 0; i < conjuncts.size(); ++i) {
 		if (!is_child<node>(conjuncts[i], tau::wff_or)
-			|| is_negative_tree<node>(conjuncts[i])) continue;
+			|| (is_negative_tree<node>(conjuncts[i])
+				&& !is_mixed_tree<node>(conjuncts[i], X))) continue;
 		for (tref x : vars[i]) flagged.insert(x);
 	}
 	for (tref x : X)
