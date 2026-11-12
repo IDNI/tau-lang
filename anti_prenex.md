@@ -2917,14 +2917,16 @@ an equation, of each side for an order atom — give `x` one OCCURRENCE:
   valuation `v(a)`;
 - AFFINE: an order-atom side of form `c·x + r`, `c` odd, `r` free of `x` —
   the affine form `(c, r)`;
+- SCALED: an order-atom side of form `c·x + r`, `c` even and nonzero, `r`
+  free of `x`;
 - SLOT: a single monomial holding `x`, of an arithmetic leaf or an
   order-atom side, a Boolean atom `g` with every `x` in it at a Boolean
   position — the slot `g`, by its key;
 - BOOLEAN SIDE: a (¬)equation each side of which holding `x` is read as one
   Boolean atom (the last case of the side reading) — those sides, by their
   keys, the BOOLEAN SIDES of `x`;
-- UNREADABLE otherwise: `x` in a product, under an opaque operator, with an
-  even coefficient in an order atom, or hidden.
+- UNREADABLE otherwise: `x` in a product, under an opaque operator, or
+  hidden.
 
 An occurrence in a negative tree or a binder unit is UNREAD. Substitution
 enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ`, and RANGE RENAME's
@@ -2932,18 +2934,20 @@ exchange of a range term for `x` — and CONVERT replaces one literal by an
 equivalent one, so none of them reads the other occurrences: SOLVE with
 `v = 0` reads its equation alone, RANGE RENAME no occurrence at all.
 COUNT, RENAME and FM need every occurrence of `x` read: each draws its
-conclusion from all of them.
+conclusion from all of them. A SCALED occurrence is read for COUNT alone;
+every other move takes it as unreadable.
 
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
-`RE_CHECK(x)` holds when no occurrence of `x` is unreadable and its affine
-and slot occurrences carry ONE affine form or ONE slot between them, none
-at all included. Every candidate is offered RANGE RENAME first, which reads
-nothing; one failing `RE_CHECK` after it takes SOLVE with `v = 0` alone and
-is otherwise skipped, the pass going on with the next. PIVOT ORDER: first
-the candidates whose every occurrence is read and ring-linear, the least
-valuation among their (dis)equations first; then the rest that pass
-`RE_CHECK`; LAST those failing it; ties in content order (§1). In
+`RE_CHECK(x)` holds when no occurrence of `x` is unreadable or scaled and
+its affine and slot occurrences carry ONE affine form or ONE slot between
+them, none at all included. Every candidate is offered RANGE RENAME first,
+which reads nothing; one failing `RE_CHECK` after it takes SOLVE with
+`v = 0` alone and is otherwise skipped, the pass going on with the next.
+PIVOT ORDER: first the candidates whose every occurrence is read and
+ring-linear, the least valuation among their (dis)equations first; then the
+rest that pass `RE_CHECK`; LAST those failing it; ties in content order
+(§1). In
 `3 × x ⊞ y = z ∧ x < w` the pivot is `y`: its substitution leaves `x` one
 bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
 WHY last: a candidate failing `RE_CHECK` moves only by RANGE RENAME or
@@ -2953,11 +2957,66 @@ where pivoting `y` first leaves only `x`, stuck already. A sibling solved
 first can also take the bare occurrence that kept RANGE RENAME from firing.
 
 **The moves**, for a pivot `x`:
-- COUNT — every occurrence of `x` read and in one of `k` ring-linear
-  disequations `¬(aⱼ·x + qⱼ = 0)`, and `Σⱼ 2^v(aⱼ) < 2ⁿ` (`k < 2ⁿ` when every
-  `aⱼ` is odd): the `k` disequations drop and `x` leaves `X`. Each excludes
-  the solutions of `aⱼ·x = −qⱼ`, none or `2^v(aⱼ)` values, so for every value
-  of the other variables — of `X` or not — some `x` is left.
+- COUNT — every occurrence of `x` read, scaled ones included, and each in
+  - a ring-linear disequation `¬(a·x + q = 0)`, of valuation `κ = v(a)`:
+    the set `D`; or
+  - an order atom holding `x` on one side alone, that side affine or scaled,
+    `a·x + w`, the other side free of `x`: the set `I`.
+
+  The atoms of `I` on one form `a·x + w`, its side ignored, make one BOUND
+  GROUP of valuation `k = v(a)`. Each atom gives the group one END, its
+  other side as written: a LOWER end `ℓ` for `ℓ < s` and `¬(s < ℓ)`, an
+  UPPER end `υ` for `s < υ` and `¬(υ < s)`, `s` the form; the plain atom's
+  end is STRICT. The trivial ends `0` (lower) and `2ⁿ − 1` (upper),
+  non-strict, belong to every group. Over the ends, `L(ℓ)` bounds `ℓ` from
+  above and `H(υ)` bounds `υ` from below:
+  - a constant: its value, for both;
+  - a lower term whose coefficients and constant are all multiples of
+    `2^τ`, `τ` the least of their valuations: `L = 2ⁿ − 2^τ`;
+  - an upper term `2^τ·t + c`, `c` its constant, `τ` the least valuation of
+    its coefficients: `H = c mod 2^τ`.
+
+  The group's GUARANTEED WIDTH `δ`, a lower bound on the number of
+  consecutive values `s` can take for every value of the other variables,
+  is the minimum over every pair of a lower and an upper end of
+  `max(0, H(υ) − L(ℓ) + 1 − [ℓ strict] − [υ strict])`, and `0` for a pair of
+  two terms. It factorises: `0` when the group has a lower term and an upper
+  term, else
+  `max(0, minᵤ (H(υ) − [υ strict]) − maxₗ (L(ℓ) + [ℓ strict]) + 1)`. A
+  strict end is never moved by one before `L` or `H` is taken: `∃x (x < z)`
+  would read as `T`, false at `z = 0`.
+
+  The TEST at a threshold `k₀` counts the literals of `D` and `I` of
+  valuation below `k₀`:
+
+  ```
+  prev ← k₀ ; P ← 1
+  for each valuation κ of a counted group, largest first:
+      U ← 2^(prev − κ)
+      for every counted group j with kⱼ ≤ κ:
+          αⱼ ← min(⌊⌊δⱼ / 2^kⱼ⌋ / 2^(n − prev)⌋, U)
+      W ← U − Σⱼ (U − αⱼ)                          // fails when W < 1
+      P ← P·W ; prev ← κ
+  μ_I ← P·2^prev                                   // no counted group: 2^k₀
+  μ_D ← Σ 2^κ over the counted disequations
+  passes when μ_D < μ_I
+  ```
+
+  `k₀` starts at `n`. While the test fails, the literals of the largest
+  valuation below `k₀` are SET ASIDE and `k₀` becomes that valuation; COUNT
+  declines when no literal is left below `k₀`. On a pass every counted
+  literal drops; with `k₀ = n`, nothing set aside, `x` leaves `X` — with
+  every `aⱼ` odd and no bound, the test is `|D| < 2ⁿ`. WHY: a literal of
+  valuation `κ` reads only the `n − κ` low bits of `x`, so the set-aside
+  ones read no bit above the `n − k₀` lowest, and every solution of them
+  can be adapted in the bits above to satisfy the counted ones. A group
+  lets `⌊δ/2^k⌋` distinct values of its `n − k` low bits through; between
+  two levels, the groups at or below a level share at least `W` values of
+  those bits (inclusion–exclusion); so at least `μ_I` adaptations satisfy
+  `I`, and a disequation excludes at most `2^κ` of them, the solutions of
+  `a·x = −q`. So `∃x (S ∧ D′ ∧ I′) ≡ ∃x S`, `S` the set-aside literals and
+  `D′`, `I′` the counted ones, for every value of the other variables, of
+  `X` or not.
 - SOLVE `e`, a ring-linear equation of `x` of least valuation `v`,
   `p = a·x + q`, `t` the lone-term spelling (§3) of `q`:
   - `v = 0`: substitute `x ← w`, `w` the lone-term spelling of `−a⁻¹·q`;
@@ -3075,9 +3134,10 @@ order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
 SAFE moves alone — COUNT, FM, RANGE RENAME, and SOLVE with `v = 0` and
 `a ∈ {1, 2ⁿ − 1}` guarded over the whole part — which bring in no new
-multiplier, no mask and no atom the width guard refuses. RANGE RENAME is
-safe: each atom it rewrites keeps or loses variables, and its bound holds
-only variables of an atom that held `g`. It runs
+multiplier, no mask and no atom the width guard refuses. COUNT only
+removes literals, so a COUNT that sets literals aside is safe too. RANGE
+RENAME is safe: each atom it rewrites keeps or loses variables, and its
+bound holds only variables of an atom that held `g`. It runs
 from the part as it entered: a safe move after an unsafe one may read its
 terms.
 
@@ -3107,8 +3167,10 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
     loop:                                           //   most once per pass:
                                                     //   the pass terminates
         for x a candidate COUNT takes:              // first: a substitution
-            φ ← COUNT(x, φ) ; X ← X ∖ {x}           //   reaching its disequations
-                                                    //   could spoil the count
+            φ ← COUNT(x, φ)                         //   reaching its disequations
+            if COUNT set nothing aside: X ← X ∖ {x} //   could spoil the count;
+                                                    //   x is taken again after
+                                                    //   a drop in part
         if φ ∈ {T, F}: return φ
         x ← the first candidate of X ∖ tried in PIVOT ORDER
         if none: return φ

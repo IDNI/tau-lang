@@ -37,14 +37,16 @@ enum class occurrence_kind : unsigned char {
 	ring_linear,
 	/// An order-atom side `c·x + r`, `c` odd.
 	affine,
+	/// An order-atom side `c·x + r`, `c` even: read by COUNT alone.
+	scaled,
 	/// The one monomial holding `x`, of an arithmetic leaf or an order-atom
 	/// side, is a Boolean atom with every `x` in it at a Boolean position.
 	slot,
 	/// Every atom of a (¬)equation holding `x` is a whole side read as one
 	/// Boolean atom, one side or both.
 	boolean_side,
-	/// `x` in a product, under an opaque operator, with an even coefficient
-	/// in an order atom, in two monomials of one form, or hidden.
+	/// `x` in a product, under an opaque operator, in two monomials of one
+	/// form, or hidden.
 	unreadable,
 	/// `x` in a conjunct that is no literal: a negative tree, a binder unit.
 	unread
@@ -199,10 +201,11 @@ struct isolation {
  * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, and RANGE
  * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
  * rewrites one literal alone, so none of them needs another occurrence read;
- * COUNT, RENAME and FM need every occurrence of their variable read. A literal whose form cancels `x` keeps
- * its value under `x ← 0`, and gets it before `x` leaves the block by COUNT
- * or FM, where `x` must not stay free once its binder is gone, and before a
- * slot RENAME, whose atoms it then need not hand over.
+ * COUNT, RENAME and FM need every occurrence of their variable read, a
+ * scaled one counting as read for COUNT alone. A literal whose form cancels
+ * `x` keeps its value under `x ← 0`, and gets it before `x` leaves the block
+ * by COUNT or FM, where `x` must not stay free once its binder is gone, and
+ * before a slot RENAME, whose atoms it then need not hand over.
  *
  * Cost: when no conjunct of the clause gives a candidate, one walk of cached
  * sets per conjunct and nothing else. A part taken is read once, each

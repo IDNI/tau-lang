@@ -1019,10 +1019,6 @@ TEST_CASE("R7: unreadable occurrences") {
 		CHECK(occurrence_of_x(eq(build_bf_add<node_t>(build_bf_and<node_t>(x, y),
 			x), z)).kind == kind::unreadable);
 	}
-	SUBCASE("with an even coefficient in an order atom") {
-		CHECK(occurrence_of_x(lt(build_bf_mul<node_t>(k8(2), x), z)).kind
-			== kind::unreadable);
-	}
 }
 
 TEST_CASE("R8: an order atom reads side by side") {
@@ -1062,6 +1058,18 @@ TEST_CASE("R9: a negative tree and a binder unit are unread") {
 	// A conjunct free of the block has no occurrence.
 	CHECK(ap::arith_reading<node_t>(eq(y, z), { var8("x") })
 		.occurrences().empty());
+}
+
+TEST_CASE("R10: an even coefficient in an order atom is scaled") {
+	const tref x = v8("x"), y = v8("y"), z = v8("z");
+	// `2 × x ⊞ y < z`
+	const ap::arith_reading<node_t> r(lt(build_bf_add<node_t>(
+		build_bf_mul<node_t>(k8(2), x), y), z), { var8("x") });
+	const ap::occurrence& o = only(r, var8("x"));
+	CHECK(o.kind == kind::scaled);
+	CHECK(o.side == 0);
+	CHECK(word_is(r.coefficient(o), 2));
+	CHECK(rest_is(r.rest(o), y, 1, 0));
 }
 
 } // TEST_SUITE
@@ -1182,6 +1190,7 @@ TEST_CASE("I3: FM, the LONE rows") {
 		check_eliminated(iso, f);
 	}
 	SUBCASE("non-strict alone: T") {
+		// COUNT takes these ahead of FM, with the same answer.
 		for (const char* src : { "ex x (!(x:bv[8] < a:bv[8])).",
 			"ex x (!(b:bv[8] < x:bv[8]))." })
 		{
@@ -2017,6 +2026,246 @@ TEST_CASE("S13: SOLVE ahead of RE_CHECK") {
 		const auto iso = isolate(f);
 		CHECK(holds(iso.indep, tau::bf_min));
 		check_eliminated(iso, f);
+	}
+}
+
+} // TEST_SUITE
+
+// --- COUNT over bound groups ------------------------------------------------------
+
+namespace {
+
+/// COUNT alone takes `x` out: the ALL pass fires no unsafe move and leaves
+/// nothing of the clause. The fixtures bound forms `x ⊞ w`, which FM does
+/// not read and RENAME, unsafe, would.
+void check_counted(const char* src) {
+	CAPTURE(src);
+	fixture f = make(src);
+	bool unsafe = true;
+	CHECK(all_pass(f, &unsafe).has_value());
+	CHECK(!unsafe);
+	const auto iso = isolate(f);
+	CHECK(tau::get(iso.indep).equals_T());
+	check_eliminated(iso, f);
+}
+
+/// No conjunct left is an order atom.
+bool no_order_atom(const ap::isolation<node_t>& iso) {
+	return std::ranges::none_of(iso.conjuncts, [](tref m) {
+		return ap::is_literal<node_t>(m)
+			&& ap::is_order_atom<node_t>(ap::atom_of<node_t>(m)); });
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: COUNT over bound groups") {
+
+TEST_CASE("S14: COUNT counts bound groups beside disequations") {
+	SUBCASE("k groups on k distinct forms, widths above (k − 1)·2ⁿ") {
+		// Widths 12, 12, 12 over 16 values.
+		check_counted("ex x (!(x:bv[4] + a:bv[4] < { 2 }:bv[4]) "
+			"&& !({ 13 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& { 1 }:bv[4] < x:bv[4] + b:bv[4] "
+			"&& x:bv[4] + b:bv[4] < { 14 }:bv[4] "
+			"&& !(x:bv[4] + c:bv[4] < { 3 }:bv[4]) "
+			"&& x:bv[4] + c:bv[4] < { 15 }:bv[4]).");
+	}
+	SUBCASE("disequations of three valuations beside a scaled bound") {
+		// `2·x ⊞ w` has width 13 and valuation 1: μ_I = 6·2 > 2 + 1 + 4.
+		check_counted("ex x (!({ 12 }:bv[4] < x:bv[4] * { 2 }:bv[4] "
+			"+ w:bv[4]) "
+			"&& !(x:bv[4] * { 2 }:bv[4] + a:bv[4] = { 0 }:bv[4]) "
+			"&& !(x:bv[4] + b:bv[4] = c:bv[4]) "
+			"&& !(x:bv[4] * { 4 }:bv[4] + d:bv[4] = e:bv[4])).");
+	}
+	SUBCASE("the guaranteed width, each case of its ends") {
+		for (const char* src : {
+			// two constants: 12 − 3 + 1
+			"ex x (!(x:bv[4] + w:bv[4] < { 3 }:bv[4]) "
+				"&& !({ 12 }:bv[4] < x:bv[4] + w:bv[4]) "
+				"&& !(x:bv[4] = a:bv[4])).",
+			// a lower term, its constant counted: 4·y ⊞ 8 ≤ 12, 14 − 12 + 1
+			"ex x (!(x:bv[4] + w:bv[4] < y:bv[4] * { 4 }:bv[4] "
+				"+ { 8 }:bv[4]) "
+				"&& !({ 14 }:bv[4] < x:bv[4] + w:bv[4]) "
+				"&& !(x:bv[4] = a:bv[4])).",
+			// an upper term, its constant not counted: 4·z ⊞ 7 ≥ 3,
+			// 3 − 1 + 1
+			"ex x (!(x:bv[4] + w:bv[4] < { 1 }:bv[4]) "
+				"&& !(z:bv[4] * { 4 }:bv[4] + { 7 }:bv[4] "
+				"< x:bv[4] + w:bv[4]) "
+				"&& !(x:bv[4] = a:bv[4]))." })
+		{
+			check_counted(src);
+		}
+	}
+	SUBCASE("each order-atom shape, the plain ones strict on a term") {
+		for (const char* src : {
+			"ex x (x:bv[4] + w:bv[4] < y:bv[4] * { 4 }:bv[4] "
+				"+ { 7 }:bv[4] && !(x:bv[4] = a:bv[4])).",
+			"ex x (y:bv[4] * { 4 }:bv[4] < x:bv[4] + w:bv[4] "
+				"&& !(x:bv[4] = a:bv[4])).",
+			"ex x (!(x:bv[4] + w:bv[4] < y:bv[4] * { 4 }:bv[4]) "
+				"&& !(x:bv[4] = a:bv[4])).",
+			"ex x (!(y:bv[4] * { 4 }:bv[4] + { 7 }:bv[4] "
+				"< x:bv[4] + w:bv[4]) && !(x:bv[4] = a:bv[4]))." })
+		{
+			check_counted(src);
+		}
+	}
+	SUBCASE("a raw c < s beside CONSTANT RIGHT, a BOUNDARY disequation") {
+		// `3 < s` and `¬(s < 4)` are one lower end; `¬(s = 0)` counts as a
+		// disequation.
+		check_counted("ex x ({ 3 }:bv[4] < x:bv[4] + w:bv[4] "
+			"&& !(x:bv[4] + w:bv[4] < { 4 }:bv[4]) "
+			"&& x:bv[4] + w:bv[4] < { 12 }:bv[4] "
+			"&& !(x:bv[4] + w:bv[4] = { 0 }:bv[4])).");
+	}
+	SUBCASE("a group with two lowers, one a term") {
+		check_counted("ex x (!(x:bv[4] + w:bv[4] < y:bv[4] * { 8 }:bv[4]) "
+			"&& { 3 }:bv[4] < x:bv[4] + w:bv[4] "
+			"&& !({ 13 }:bv[4] < x:bv[4] + w:bv[4]) "
+			"&& !(x:bv[4] = a:bv[4])).");
+	}
+	SUBCASE("two odd parts at one valuation, three levels") {
+		// `4·x ⊞ t` and `12·x ⊞ s` share the level 2.
+		check_counted("ex x (!({ 13 }:bv[4] < x:bv[4] * { 4 }:bv[4] "
+			"+ t:bv[4]) "
+			"&& !(x:bv[4] * { 12 }:bv[4] + s:bv[4] < { 2 }:bv[4]) "
+			"&& !({ 13 }:bv[4] < x:bv[4] * { 12 }:bv[4] + s:bv[4]) "
+			"&& !(x:bv[4] * { 2 }:bv[4] + u:bv[4] < { 1 }:bv[4]) "
+			"&& !({ 14 }:bv[4] < x:bv[4] * { 2 }:bv[4] + u:bv[4]) "
+			"&& { 0 }:bv[4] < x:bv[4] + w:bv[4] "
+			"&& x:bv[4] + w:bv[4] < { 15 }:bv[4] "
+			"&& !(x:bv[4] * { 3 }:bv[4] + a:bv[4] = b:bv[4])).");
+	}
+	SUBCASE("a lone non-strict bound on a free word") {
+		check_counted("ex x (!(x:bv[4] + w:bv[4] < z:bv[4])).");
+	}
+	SUBCASE("a width above 64") {
+		check_counted("ex x (!(x:bv[72] * { 2 }:bv[72] + w:bv[72] "
+			"< { 4 }:bv[72]) "
+			"&& !(x:bv[72] + c:bv[72] < { 1 }:bv[72]) "
+			"&& !(x:bv[72] + a:bv[72] = b:bv[72])).");
+	}
+}
+
+TEST_CASE("S14: COUNT sets the literals of largest valuation aside") {
+	SUBCASE("a drop in part: the set-aside disequations and x stay") {
+		// `8·x` twice fills 16 values; below them the group alone counts.
+		fixture f = make("ex x (!(x:bv[4] * { 8 }:bv[4] + a:bv[4] "
+			"= { 0 }:bv[4]) "
+			"&& !(x:bv[4] * { 8 }:bv[4] + b:bv[4] = { 0 }:bv[4]) "
+			"&& !(x:bv[4] + w:bv[4] < { 2 }:bv[4]) "
+			"&& !({ 13 }:bv[4] < x:bv[4] + w:bv[4])).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(iso.conjuncts.size() == 2);
+		CHECK(no_order_atom(iso));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a second COUNT takes x out after a drop in part") {
+		check_counted("ex x (!(x:bv[4] * { 8 }:bv[4] + a:bv[4] "
+			"= { 0 }:bv[4]) "
+			"&& !(x:bv[4] + w:bv[4] < { 4 }:bv[4]) "
+			"&& !({ 11 }:bv[4] < x:bv[4] + w:bv[4])).");
+	}
+	SUBCASE("a drop in part survives the rollback to the SAFE pass") {
+		// ALL solves `y` by 3⁻¹, which leaves `u·u` beside `x`; SAFE keeps
+		// the drop and leaves the rest as it entered.
+		fixture f = make("ex x ex y ex u (!(x:bv[4] * { 8 }:bv[4] + y:bv[4] "
+			"= { 0 }:bv[4]) "
+			"&& !(x:bv[4] * { 8 }:bv[4] + a:bv[4] = { 0 }:bv[4]) "
+			"&& !(x:bv[4] + w:bv[4] < { 2 }:bv[4]) "
+			"&& !({ 13 }:bv[4] < x:bv[4] + w:bv[4]) "
+			"&& y:bv[4] * { 3 }:bv[4] + u:bv[4] * u:bv[4] = z:bv[4]).");
+		bool unsafe = false;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(unsafe);
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(iso.conjuncts.size() == 3);
+		CHECK(no_order_atom(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a drop in part of disequations alone") {
+		// The odd disequation drops; CONVERT takes the two `8·x`.
+		fixture f = make("ex x (!(x:bv[4] * { 8 }:bv[4] + a:bv[4] "
+			"= { 0 }:bv[4]) "
+			"&& !(x:bv[4] * { 8 }:bv[4] + b:bv[4] = { 0 }:bv[4]) "
+			"&& !(x:bv[4] + c:bv[4] = d:bv[4])).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(iso.conjuncts.size() == 2);
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S14: COUNT declines") {
+	// Each fixture fails RE_CHECK and holds no equation SOLVE takes, so COUNT
+	// is the only move left.
+	for (const char* src : {
+		// an empty constant interval
+		"ex x (!(x:bv[4] + w:bv[4] < { 9 }:bv[4]) "
+			"&& !({ 5 }:bv[4] < x:bv[4] + w:bv[4]) "
+			"&& !(x:bv[4] + v:bv[4] < { 1 }:bv[4])).",
+		// a free lower and a constant upper
+		"ex x (!(x:bv[4] + w:bv[4] < z:bv[4]) "
+			"&& !({ 5 }:bv[4] < x:bv[4] + w:bv[4]) "
+			"&& !(x:bv[4] + v:bv[4] < { 1 }:bv[4])).",
+		// a lower term and an upper term
+		"ex x (!(x:bv[4] + w:bv[4] < z:bv[4]) "
+			"&& !(y:bv[4] < x:bv[4] + w:bv[4]) "
+			"&& !(x:bv[4] + v:bv[4] < { 1 }:bv[4])).",
+		// widths 12, 12, 8: not above 2·2ⁿ, and nothing to set aside
+		"ex x (!(x:bv[4] + a:bv[4] < { 2 }:bv[4]) "
+			"&& !({ 13 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& { 1 }:bv[4] < x:bv[4] + b:bv[4] "
+			"&& x:bv[4] + b:bv[4] < { 14 }:bv[4] "
+			"&& !(x:bv[4] + v:bv[4] < { 3 }:bv[4]) "
+			"&& x:bv[4] + v:bv[4] < { 11 }:bv[4]).",
+		// the lower term's constant counts: 4·y ⊞ 2 reaches 14
+		"ex x (!(x:bv[4] + w:bv[4] < y:bv[4] * { 4 }:bv[4] "
+			"+ { 2 }:bv[4]) "
+			"&& !({ 14 }:bv[4] < x:bv[4] + w:bv[4]) "
+			"&& !(x:bv[4] = a:bv[4]) "
+			"&& !(x:bv[4] + v:bv[4] < { 1 }:bv[4])).",
+		// a strict upper term whose least value is 0
+		"ex x (x:bv[4] + w:bv[4] < y:bv[4] * { 4 }:bv[4] + { 4 }:bv[4] "
+			"&& !(x:bv[4] = a:bv[4]) "
+			"&& !(x:bv[4] + v:bv[4] < { 1 }:bv[4])).",
+		// a scaled free bound: one value of 2·x ⊞ w pins none of the three
+		// low bits of x
+		"ex x (!(x:bv[4] * { 2 }:bv[4] + w:bv[4] < z:bv[4])).",
+		// x on both sides of one order atom
+		"ex x (x:bv[4] + w:bv[4] < x:bv[4] * { 3 }:bv[4] + v:bv[4]).",
+		// an equation
+		"ex x (x:bv[4] * { 2 }:bv[4] + w:bv[4] = z:bv[4] "
+			"&& !(x:bv[4] + a:bv[4] < { 3 }:bv[4]) "
+			"&& !(x:bv[4] + v:bv[4] < { 3 }:bv[4])).",
+		// a slot
+		"ex x ((x:bv[4] & y:bv[4]) + z:bv[4] = c:bv[4] "
+			"&& !(x:bv[4] + a:bv[4] < { 3 }:bv[4])).",
+		// a Boolean side
+		"ex x (x:bv[4] & y:bv[4] = z:bv[4] "
+			"&& !(x:bv[4] + a:bv[4] < { 3 }:bv[4]) "
+			"&& !(x:bv[4] + v:bv[4] < { 3 }:bv[4]))." })
+	{
+		check_declined(src);
+	}
+}
+
+TEST_CASE("S14: a scaled occurrence elsewhere") {
+	SUBCASE("SOLVE with v = 0 beside it") {
+		fixture f = make("ex x (x:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] * { 2 }:bv[8] + w:bv[8] < c:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("it fails RE_CHECK: no RENAME, no FM") {
+		check_declined("ex x (x:bv[8] * { 2 }:bv[8] + w:bv[8] < z:bv[8] "
+			"&& !(x:bv[8] < y:bv[8])).");
 	}
 }
 

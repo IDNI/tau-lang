@@ -10,6 +10,7 @@
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ISOLATE_TMPL_H__
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <tuple>
 
@@ -180,11 +181,11 @@ arith_reading<node>::arith_reading(tref c, const block& X) {
 				o.kind = occurrence_kind::slot, o.key = i->key;
 			else if (i->how == role::side)
 				o.kind = occurrence_kind::boolean_side, o.key = i->key;
-			else if (i->how == role::alone && (kind == literal::equation
-				|| form(i->side).terms[i->index].c.valuation() == 0))
-					o.kind = kind == literal::equation
-						? occurrence_kind::ring_linear
-						: occurrence_kind::affine;
+			else if (i->how == role::alone)
+				o.kind = kind == literal::equation
+					? occurrence_kind::ring_linear
+					: form(i->side).terms[i->index].c.valuation() == 0
+					? occurrence_kind::affine : occurrence_kind::scaled;
 		} else if (std::distance(i, j) == 2 && i->how == role::side
 			&& std::next(i)->how == role::side)
 		{
@@ -295,6 +296,18 @@ struct fm_bound {
 	bool strict;
 };
 
+/// A BOUND GROUP of COUNT: the order atoms on one form `a·x + w`, `k = v(a)`,
+/// its first atom in `conjunct` at `at`. `lo` is the largest `L(ℓ) + [ℓ
+/// strict]` over its lower ends, `hi` the least `H(υ) − [υ strict]` over its
+/// upper ends, the trivial ends included; `dead` when an end leaves no room.
+struct count_group {
+	size_t conjunct;
+	occurrence at;
+	size_t valuation;
+	modular_word lo, hi;
+	bool lower_term = false, upper_term = false, dead = false;
+};
+
 /// The moves `ISOLATE_PART` may make: ALL, or the SAFE ones, which bring in
 /// no new multiplier and no mask; RANGE RENAME is among them.
 enum class move_set : unsigned char { all, safe };
@@ -310,7 +323,12 @@ struct var_facts {
 	bool ring_linear = true;
 	size_t least = SIZE_MAX;
 	bool re_check = true;
+	/// COUNT fires: every occurrence in a ring-linear disequation or a bound
+	/// group, and its test passes at the threshold `count_below`, every
+	/// literal of valuation below it to drop; the width when none is set
+	/// aside.
 	bool count = true;
+	size_t count_below = 0;
 	bool fm = true;
 	/// Every occurrence a slot or a Boolean side.
 	bool boolean_only = true;
@@ -378,6 +396,18 @@ private:
 	/// The bound @p o is in @p e, if it is one.
 	std::optional<fm_bound> bound_of(const read_conjunct<node>& e,
 		const occurrence& o);
+	/// The end the order atom @p e gives the bound group @p g of @p o.
+	void add_end(count_group& g, const read_conjunct<node>& e,
+		const occurrence& o) const;
+	/// COUNT's threshold `k₀` over the disequation valuations @p diseqs and
+	/// the bound @p groups: the first that passes the test, or nothing.
+	std::optional<size_t> count_threshold(std::span<const size_t> diseqs,
+		std::span<const count_group> groups) const;
+	/// COUNT's test at the threshold @p k0, @p levels the groups' valuations,
+	/// largest first.
+	bool count_passes(size_t k0, std::span<const size_t> diseqs,
+		std::span<const count_group> groups,
+		std::span<const size_t> levels) const;
 	const var_facts& facts(size_t i);
 	std::optional<size_t> pivot();
 	void push(tref m);
@@ -563,6 +593,97 @@ std::optional<fm_bound> part_isolation<node>::bound_of(
 }
 
 template <NodeType node>
+void part_isolation<node>::add_end(count_group& g,
+	const read_conjunct<node>& e, const occurrence& o) const
+{
+	const bool neg = e.r.negated(), lower = (o.side == 0) == neg;
+	const arith_form& end = e.r.form(1 - o.side);
+	modular_word at = end.constant;
+	if (!end.terms.empty()) {
+		// A lower term is at most `2ⁿ − 2^τ`, `τ` counting its constant; an
+		// upper term `2^τ·t + c` at least `c mod 2^τ`.
+		size_t tau = lower ? at.valuation() : width;
+		for (const arith_summand& s : end.terms)
+			tau = std::min(tau, s.c.valuation());
+		at = lower ? -one.shl(tau) : at - at.shr(tau).shl(tau);
+		(lower ? g.lower_term : g.upper_term) = true;
+	}
+	// A strict end takes one off after `L` or `H`, never before: moved by
+	// one first, `x < z` would leave room at `z = 0`.
+	if (lower) {
+		if (!neg && at == top) g.dead = true;
+		else if (!neg) at = at + one;
+		if (g.lo < at) g.lo = std::move(at);
+	} else {
+		if (!neg && at.is_zero()) g.dead = true;
+		else if (!neg) at = at - one;
+		if (at < g.hi) g.hi = std::move(at);
+	}
+}
+
+template <NodeType node>
+bool part_isolation<node>::count_passes(size_t k0,
+	std::span<const size_t> diseqs, std::span<const count_group> groups,
+	std::span<const size_t> levels) const
+{
+	// `δ`, `U`, `W` and `μ_I` are kept minus one, so that 2ⁿ fits the word.
+	modular_word mu_d(width);
+	for (size_t k : diseqs) {
+		if (k >= k0) continue;
+		modular_word next = mu_d + one.shl(k);
+		if (next < mu_d) return false;
+		mu_d = std::move(next);
+	}
+	modular_word p(width);
+	size_t prev = k0;
+	for (size_t kappa : levels) {
+		if (kappa >= k0) continue;
+		const modular_word u = one.shl(prev - kappa) - one;
+		modular_word gap(width);
+		for (const count_group& g : groups) {
+			if (g.valuation > kappa) continue;
+			if (g.dead || (g.lower_term && g.upper_term) || g.hi < g.lo)
+				return false;
+			const size_t s = g.valuation + width - prev;
+			const modular_word m = one.shl(s) - one;
+			const modular_word d = g.hi - g.lo;
+			if (d < m) return false;
+			const modular_word q = (d - m).shr(s);
+			if (!(q < u)) continue;
+			modular_word next = gap + (u - q);
+			if (next < gap || u < next) return false;
+			gap = std::move(next);
+		}
+		const modular_word w = u - gap;
+		p = p * w + p + w;
+		prev = kappa;
+	}
+	return !(p.shl(prev) + (one.shl(prev) - one) < mu_d);
+}
+
+template <NodeType node>
+std::optional<size_t> part_isolation<node>::count_threshold(
+	std::span<const size_t> diseqs, std::span<const count_group> groups) const
+{
+	auto largest_first = [](std::vector<size_t>& s) {
+		std::ranges::sort(s, std::greater{});
+		s.erase(std::unique(s.begin(), s.end()), s.end());
+	};
+	std::vector<size_t> levels;
+	for (const count_group& g : groups) levels.push_back(g.valuation);
+	std::vector<size_t> vals(diseqs.begin(), diseqs.end());
+	vals.insert(vals.end(), levels.begin(), levels.end());
+	largest_first(levels);
+	largest_first(vals);
+	// Every literal holding `x` cancels it: `x` leaves with nothing counted.
+	if (vals.empty()) return width;
+	// The retry: the literals of the largest valuation below `k₀` set aside.
+	for (size_t t = 0, k0 = width; t < vals.size(); k0 = vals[t++])
+		if (count_passes(k0, diseqs, groups, levels)) return k0;
+	return std::nullopt;
+}
+
+template <NodeType node>
 const var_facts& part_isolation<node>::facts(size_t i) {
 	using tau = tree<node>;
 	using enum occurrence_kind;
@@ -572,9 +693,8 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 	std::erase_if(v.holders, [this](size_t k) { return cs[k].c == nullptr; });
 	const tref x = xs[i];
 	var_facts f;
-	// COUNT's `Σ 2^v(aⱼ)`, which stays below 2ⁿ exactly when no addition
-	// wraps.
-	modular_word sum(width);
+	std::vector<size_t> diseqs;
+	std::vector<count_group> groups;
 	auto same_form = [](const read_conjunct<node>& a, const occurrence& oa,
 		const read_conjunct<node>& b, const occurrence& ob)
 	{
@@ -598,16 +718,37 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 		const std::span<const occurrence> os = e.r.of(x);
 		if (os.size() > 1) f.fm = false;
 		for (const occurrence& o : os) {
-			if (o.kind != ring_linear) f.ring_linear = f.count = false;
+			if (o.kind != ring_linear) f.ring_linear = false;
 			if (o.kind != slot && o.kind != boolean_side)
 				f.boolean_only = false;
 			if (o.kind != unread && o.kind != unreadable)
 				f.opaque = false;
+			// COUNT's literals; an order atom holding `x` on both sides has
+			// two occurrences.
+			if (f.count) {
+				if (o.kind == ring_linear && e.r.negated())
+					diseqs.push_back(e.r.coefficient(o).valuation());
+				else if ((o.kind == affine || o.kind == scaled)
+					&& os.size() == 1)
+				{
+					auto g = std::ranges::find_if(groups,
+						[&](const count_group& h) {
+							return same_form(cs[h.conjunct], h.at, e, o);
+						});
+					if (g == groups.end()) {
+						groups.push_back({ k, o,
+							e.r.coefficient(o).valuation(),
+							modular_word(width), top });
+						g = std::prev(groups.end());
+					}
+					add_end(*g, e, o);
+				} else f.count = false;
+			}
 			switch (o.kind) {
 			case unread:
 				f.fm = f.read = false;
 				break;
-			case unreadable:
+			case unreadable: case scaled:
 				f.fm = f.re_check = f.read = false;
 				break;
 			case boolean_side:
@@ -616,12 +757,6 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 			case ring_linear: {
 				const size_t val = e.r.coefficient(o).valuation();
 				f.least = std::min(f.least, val);
-				if (f.count && !e.r.negated()) f.count = false;
-				else if (f.count) {
-					modular_word next = sum + one.shl(val);
-					if (next < sum) f.count = false;
-					else sum = std::move(next);
-				}
 				f.fm = f.fm && bound_of(e, o).has_value();
 				if (!e.r.negated() && (!f.equation || val < f.valuation
 					|| (val == f.valuation && subtree_less<node>{}(e.c,
@@ -638,6 +773,11 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 				break;
 			}
 		}
+	}
+	if (f.count) {
+		const std::optional<size_t> k0 = count_threshold(diseqs, groups);
+		f.count = k0.has_value();
+		if (k0) f.count_below = *k0;
 	}
 	return v.facts = f;
 }
@@ -668,12 +808,17 @@ std::optional<size_t> part_isolation<node>::pivot() {
 template <NodeType node>
 void part_isolation<node>::count(size_t i) {
 	const tref x = xs[i];
+	const size_t below = vs[i].facts.count_below;
+	// With literals set aside `x` stays, so a literal cancelling it stays too.
+	const bool whole = below == width;
 	for (size_t k : vs[i].holders) {
-		if (cs[k].r.of(x).empty()) cancel(k, x);
-		else drop(k);
+		const std::span<const occurrence> os = cs[k].r.of(x);
+		if (os.empty()) {
+			if (whole) cancel(k, x);
+		} else if (cs[k].r.coefficient(os[0]).valuation() < below) drop(k);
 		if (unsat) return;
 	}
-	vs[i].in_X = false;
+	if (whole) vs[i].in_X = false;
 	moved = true;
 }
 
