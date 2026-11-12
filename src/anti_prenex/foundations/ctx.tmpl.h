@@ -139,12 +139,15 @@ inline std::optional<question_bound> ask_bound() {
 }
 
 template <NodeType node>
-void fail() {
+void fail(const failure& why) {
 	taint<node>();
+	if (!detail::call.failed) detail::call.why = why;
 	detail::call.failed = true;
 }
 
 inline bool call_failed() { return detail::call.failed; }
+
+inline const failure& call_failure() { return detail::call.why; }
 
 inline case_budget_scope::case_budget_scope() {
 	if (detail::call.expand_depth == 0) detail::call.expand_cases = 0;

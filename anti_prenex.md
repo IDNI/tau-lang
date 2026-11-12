@@ -644,9 +644,10 @@ runs inside. It starts with its expired and failed flags lowered, and when it
 returns the enclosing call's state is back: a nested call's expiry does not
 mark the enclosing call, which is marked by its own next check point.
 
-**FAIL.** A call that met a FAIL (§7) returns an error, never a formula, even
-past its limit: a routing bug is no verdict, and it outranks the timeout. It
-is read with the timeout, once phase 4 ends, and phase 5 is skipped.
+**FAIL.** A call that met a FAIL (§5, §7) returns an error, never a formula,
+even past its limit: a routing bug or an untyped block variable is no verdict,
+and it outranks the timeout. It is read with the timeout, once phase 4 ends,
+and phase 5 is skipped. The error names the first FAIL's reason.
 
 ```
 ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
@@ -1559,6 +1560,11 @@ COLLECT_RUN(h) → { kind, vars, matrix }:
     // unless casts join them (invariant 2).
 ```
 
+A binder over a time variable binds no free variable: a time variable is an
+offset or the `ctnvar` of a constraint, and `FV` counts neither. Its block
+narrows to nothing (§5), so `ex t [t > 3]` comes back without its binder, and a
+constraint is an X-free formula to every block.
+
 No fixpoint is needed: a run is always eliminated over a final matrix, and a
 binder that survives elimination is final AS A UNIT — its inner structure is
 never re-opened, and one left standing at the top of a processed matrix stays
@@ -1652,6 +1658,8 @@ PUSH_EX_BLOCK(body, X, kf):
     X ← X ∩ FV(body), keeping X's order           // a variable the body does not
                                                   //   mention binds nothing: no
                                                   //   component is set up for it
+    if some x ∈ X has no type: FAIL               // a caller error: no row of §7's
+                                                  //   table takes an untyped x
     for P in CONNECTED_COMPONENTS(X, body):       // each keeps X's order;
                                                   //   0-based: P[0] outermost
         ctx.order ← the global order              // PHASE state (§1): one
@@ -2466,6 +2474,9 @@ owns them all, `⊥` otherwise, and `EX_DISTRIBUTES_OVER_NEGATIVES` is false for
 | non-ABA ω-categorical | `ELIMINATE_OMCAT_CLAUSE` — the owning theory's elimination, one variable at a time | **false** — a variable denotes a point, no BA law applies |
 | anything else | `⊥` → re-wrap | **false** — fail closed |
 
+An untyped variable belongs to no row, not even this one: block setup (§5)
+FAILs on it, so the table is never read for it.
+
 **Method contract.**
 
 - **Given:** a single conjunctive clause — a negative tree (§1) is one
@@ -2842,7 +2853,8 @@ SOLVE_ARITHMETIC(clause, X, ctx):                     // the solver path
                       //   enclosing blocks re-wrapped (§4)
  2. if q is closed:
         ASK(q, ctx):  sat ⇒ return T,  unsat ⇒ return F,  unknown ⇒ step 3
-    else:               // close the free variables Z both ways
+    else if every member of Z is a variable:   // a capture has no binder
+        // close the free variables Z both ways
         if ASK(∀Z.q, ctx) = sat:    return T          // q valid
         if ASK(∃Z.q, ctx) = unsat:  return F          // q unsatisfiable
  3. return REWRAP(clause, X)                          // undecided (inv. 3)
@@ -3237,6 +3249,8 @@ FINITE_QUERY(clause, X, ctx) → formula:
     // Open: close the free variables Z both ways — detection only, the solver
     // path's shape. Sound and still readable: every variable in a pure or
     // LINEAR clause's terms has a finite type, read at its width (inv. 2).
+    // The closing needs every member of Z a variable; a capture has no
+    // binder, so a Z holding one is not closed and the query is undecided.
     r ← DECIDE_FINITE_OPEN(q, ctx)             // T: q valid, F: q unsat
     if r ≠ undecided: return r
     clause ← FOLD_SMALL_UNITS(clause, ctx)

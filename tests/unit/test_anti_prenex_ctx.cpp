@@ -222,6 +222,16 @@ TEST_CASE("ask_bound: the call's deadline, never past an enclosing shared one "
 
 // --- FAIL (§7) ---------------------------------------------------------------------
 
+TEST_CASE("FAIL: the first reason is the one the call keeps") {
+	using duration = std::chrono::steady_clock::duration;
+	const ap::failure typing{ code::missing_type_information, "typing" };
+	const ap::call_scope call(duration::max());
+	ap::fail<node_t>(typing);
+	ap::fail<node_t>();
+	CHECK(ap::call_failure().kind == code::missing_type_information);
+	CHECK(std::string(ap::call_failure().message) == "typing");
+}
+
 TEST_CASE("FAIL: a scope starts its call unfailed and restores the enclosing "
 	"flag; each FAIL taints") {
 	using duration = std::chrono::steady_clock::duration;

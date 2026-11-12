@@ -22,6 +22,8 @@
 //     NODE (its prefix read off with `strip_chain`).
 //  6. §3's entry test: a formula with NO QUANTIFIER of either kind — formula
 //     binder or functional — is returned as the same tref.
+//  7. §5 block setup: a block variable the body mentions with no type is an
+//     error of the call, and a binder over a time variable is dropped.
 //
 // Parsing note: a parsed quantifier's body runs to the RIGHT END, and
 // juxtaposition is conjunction, so `ex x (...)` is spelled with its own
@@ -30,6 +32,8 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
+
+#include <sstream>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -311,6 +315,38 @@ TEST_CASE("P6: a `!=` leaves as a formula negation over an equation") {
 	// The negation survives as one over an atom — invariant 4's shape.
 	CHECK(holds(got, tau::wff_neg));
 	CHECK(holds(got, tau::bf_eq));
+}
+
+// --- 6. block setup: typing and time binders -------------------------------------
+
+TEST_CASE("P7: a block over an untyped variable is an error of the call") {
+	const size_t untyped = untyped_type_id<node_t>();
+	auto var = [untyped](const char* n) {
+		return tau::build_bf_variable(n, untyped);
+	};
+	// `x` is binate, so it reaches the block setup instead of leaving by
+	// the unate deletion.
+	tref x = var("x"), a = var("a"), b = var("b");
+	const tref phi = tau::build_wff_ex(
+		tau::build_variable("x", untyped),
+		conj(eq0(land(x, a)), neg(eq0(land(x, b)))), false);
+	auto r = ap::anti_prenex<node_t>(phi);
+	REQUIRE(r.has_error());
+	CHECK(!ap::call_failed());
+	std::ostringstream os;
+	r.print(os);
+	CHECK(os.str().find("no type") != std::string::npos);
+	CHECK(os.str().find("finite sweep") == std::string::npos);
+}
+
+TEST_CASE("P8: a binder over a time variable is dropped") {
+	// A constraint holds a `ctnvar`, which is no free variable, so the
+	// binder binds nothing.
+	const tref phi = wff("ex t [t > 3]");
+	REQUIRE(holds(phi, tau::wff_ex));
+	const tref got = ap::anti_prenex<node_t>(phi).value();
+	CHECK(!holds(got, tau::wff_ex));
+	CHECK(holds(got, tau::ctn_gt));
 }
 
 } // TEST_SUITE

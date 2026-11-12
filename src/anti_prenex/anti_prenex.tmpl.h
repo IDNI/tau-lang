@@ -80,11 +80,10 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// 4. The one conversion, then every quantifier run pushed inward
 	//    and eliminated over its final matrix (§4, §5).
 	phi = process_all_blocks<node>(phi, kf);
-	// A FAIL is a bug, never a verdict, so it outranks the timeout (§7).
+	// A FAIL is never a verdict, so it outranks the timeout (§3).
 	if (call_failed())
-		return r.with_assert_check_error(code::internal_error,
-			"anti-prenexing routed a node outside the pure and "
-			"linear fragment to the finite sweep");
+		return r.with_assert_check_error(call_failure().kind,
+			call_failure().message);
 	// 5. The close: simplify, the ONE spelling, drop the binders that
 	//    bind nothing, and canonicalise the ids again (§3).
 	phi = simplify<node>(phi, regime::backed);

@@ -191,6 +191,11 @@ tref delete_unate_binders(tref body, const block& X) {
 		regime::backed, X);
 }
 
+/// A block variable with no type has no row in §7's table, so the call is
+/// the caller's mistake and not a routing bug.
+inline constexpr failure untyped_block_failure{ code::missing_type_information,
+	"anti-prenexing met a quantified variable with no type" };
+
 // --- the ∃ push over the components -----------------------------------------------
 
 template <NodeType node>
@@ -201,8 +206,15 @@ tref push_ex_block(tref body, const block& X,
 	body = delete_unate_binders<node>(body, X);
 	// A variable the body does not mention binds nothing: no component is
 	// set up for it, and the callback's node carries the narrowed block.
+	// A time variable is no free variable, so its binder is dropped here.
 	const block Xc = fv_intersect<node>(body, X);
 	if (Xc.empty()) return body;
+	if (const type_set ts = types_of<node>(Xc);
+		std::ranges::find(ts, untyped_type_id<node>()) != ts.end())
+	{
+		fail<node>(untyped_block_failure);
+		return body;
+	}
 	subtree_unordered_set<node> arithmetic;
 	for (const block& P :
 		connected_components<node>(Xc, body, &arithmetic))

@@ -140,6 +140,17 @@ void taint();
 
 // --- the call: its time limit, FAIL and the case budget --------------------------
 
+/// What the entry reports when the call met a FAIL.
+struct failure {
+	code kind;
+	const char* message;
+};
+
+/// §7 `FAIL`'s default reason: a node the route cannot read.
+inline constexpr failure routing_failure{ code::internal_error,
+	"anti-prenexing routed a node outside the pure and linear fragment "
+	"to the finite sweep" };
+
 namespace detail {
 
 /// The state of one `anti_prenex` call, held by `call_scope`.
@@ -149,6 +160,8 @@ struct call_state {
 		std::chrono::steady_clock::time_point::max();
 	bool expired = false;
 	bool failed = false;
+	/// The first FAIL's reason, read once `failed` holds.
+	failure why = routing_failure;
 	/// §1 `expand_depth`: the finite `EXPAND`s open on the current path.
 	size_t expand_depth = 0;
 	/// §1 `expand_cases`: the cases spent under the outermost one of them.
@@ -208,15 +221,19 @@ inline std::optional<question_bound> ask_bound();
 
 /**
  * @brief §7 `FAIL`: the running call met a node its route cannot read, a
- * routing bug and never a verdict. Taints (§1 cache scope) and marks the
- * call failed, so that every later check point exits and the entry returns
- * an error (§3).
+ * routing bug and never a verdict, or a block variable with no type (§5).
+ * Taints (§1 cache scope) and marks the call failed, so that every later
+ * check point exits and the entry returns an error (§3) reading @p why, the
+ * first FAIL's.
  */
 template <NodeType node>
-void fail();
+void fail(const failure& why = routing_failure);
 
 /// Has the running call met a FAIL?
 inline bool call_failed();
+
+/// The reason of the running call's first FAIL; meaningful once it failed.
+inline const failure& call_failure();
 
 /**
  * @brief §6 THE CASE BUDGET: the scope of one finite `EXPAND`, open for all

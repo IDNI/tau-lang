@@ -289,6 +289,10 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
 			return *r ? _T<node>() : _F<node>();
 		return undecided();
 	}
+	// A capture is no variable: a binder over it would be malformed.
+	if (!std::ranges::all_of(Z,
+		[](tref z) { return tau::get(z).is(tau::variable); }))
+		return undecided();
 	// Open: valid under `∀Z`, or unsatisfiable under `∃Z`; detection only.
 	const tref k = canonicalise_binder_ids<node>(
 		rewrap<node>(q, Z, tbdd::all));

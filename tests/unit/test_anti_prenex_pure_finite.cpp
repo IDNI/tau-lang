@@ -809,6 +809,27 @@ TEST_CASE("F14: one projection answers both closings of an open query") {
 	}
 }
 
+TEST_CASE("F14b: a free capture is no variable to close: the query re-wraps") {
+	// A capture has no binder, so the open closing is not formed. The same
+	// clause over a plain `a` asks the sweep once.
+	const size_t before = ap::taint_count<node_t>();
+	std::vector<closing_call> calls;
+	fixture plain = make("ex x (!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2] & b:bv[2] = { 0 }:bv[2])).");
+	recorded_closing(plain.conjuncts, plain.P, plain.c, calls);
+	CHECK(calls.size() == 1);
+	calls.clear();
+	fixture f = make("ex x (!(x:bv[2] & $A = { 0 }:bv[2]) "
+		"&& !(x:bv[2] & b:bv[2] = { 0 }:bv[2])).");
+	REQUIRE(holds(f.quantified, tau::capture));
+	const tref got = recorded_closing(f.conjuncts, f.P, f.c, calls);
+	CHECK(calls.empty());
+	CHECK(!ap::call_failed());
+	CHECK(same(got, ap::rewrap<node_t>(
+		ap::simplified_and_join<node_t>(f.conjuncts), f.P)));
+	CHECK(ap::taint_count<node_t>() == before);
+}
+
 TEST_CASE("F15: over a junction the projection is built whole") {
 	// No block: the query is the conjunction itself, open in `a` and `b`.
 	struct row { const char* q; ap::closing r; };
