@@ -666,6 +666,9 @@ result<interpreter<node>>
 	// and the name heuristic is deterministic.
 	spec = resolve_io_vars<node>(ctx, spec);
 	LOG_TRACE << "make_interpreter/spec: " << LOG_FM(spec);
+	// A tau-typed value is read at the trace level inside the run: the
+	// reading of the pointwise revision checks (ba_complement_program).
+	tau_ba_trace_scope trace_reading;
 	// IN-M9 (found by the IN-RT4 api-level execution tests): CTL* specs
 	// reached this point unreduced.  A/E are not full-LTL operators, so
 	// `A (always phi)` was classified as a plain G spec, normalised as
@@ -2144,6 +2147,8 @@ template <NodeType node>
 result<typename interpreter<node>::step_result>
 interpreter<node>::step(const assignment<node>& values)
 {
+	// the trace reading of tau-typed values, as in make_interpreter
+	tau_ba_trace_scope trace_reading;
 	result<step_result> r;
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
@@ -2651,10 +2656,10 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	// The Tau-BDD store holds raw Tau trefs (variables) and is not swept
 	// by bintree<node>::gc(), so its references must be pinned.
 	tau_term_bdd<node>::collect_live_refs(keep);
-	// ba_constants::T, ba_types::type_trees(), ubt_ctn, original_spec and
-	// the io_context maps hold htrefs — gc() preserves their nodes via M's
-	// non-expired weak_ptr entries, no explicit walk needed. Caches made
-	// with tree<node>::create_cache<>() are filtered by gc_callbacks, and
+	// ba_types::type_trees(), ubt_ctn, original_spec and the io_context
+	// maps hold htrefs — gc() preserves their nodes via M's non-expired
+	// weak_ptr entries, no explicit walk needed. Caches made with
+	// tree<node>::create_cache<>() are filtered by gc_callbacks, and
 	// (under TAU_CACHE) tau_term_bdd's operation tables are cleared by its
 	// own gc_callback.
 	bintree<node>::gc(keep);
@@ -2686,6 +2691,8 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 					it = memo.erase(it);
 				else ++it;
 		});
+		// the constants no survivor names
+		ba_constants<node>::collect(keep);
 	}
 #ifdef __linux__
 	// Return free heap pages to the OS so RSS reflects live allocation
@@ -4199,6 +4206,7 @@ result<typename interpreter<node>::update_plan>
 /** @internal @copydoc interpreter::update @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::update(tref update) {
+	tau_ba_trace_scope trace_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
 	auto plan = r.merge_take(plan_update(update));
@@ -4432,7 +4440,17 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		if (!alts.empty()
 			&& !pwr_contains_arith_content<node>(spec_fm)
 			&& !pwr_contains_arith_content<node>(clause)) {
-			auto impl = is_tau_impl<node>(spec_fm, clause);
+			// A no-op needs the implication on every trace, so the
+			// inputs are read as outputs: under universally read
+			// inputs, an update that differs from the spec only for
+			// some input values would count as implied and be dropped.
+			tref trace_implication;
+			{
+				use_hooks_guard<node> hooks_off(false);
+				trace_implication = inputs_as_outputs<node>(
+					tau::build_wff_imply(spec_fm, clause));
+			}
+			auto impl = is_tau_impl<node>(tau::_T(), trace_implication);
 			spec_implies_clause = impl.has_value() && impl.value();
 			pwr_diag.emplace_back(clause, std::move(impl).report());
 		}

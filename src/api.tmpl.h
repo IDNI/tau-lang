@@ -970,6 +970,9 @@ size_t api<node>::reset() {
 	tau_term_bdd<node>::collect_live_refs(keep);
 	bintree<node>::gc(keep);
 	const size_t after = tref_count();
+	// keep holds every survivor only when the sweep ran (see
+	// interpreter::maybe_gc); the constants no survivor names go then
+	if (keep.size() == after) ba_constants<node>::collect(keep);
 	return before > after ? before - after : 0;
 }
 
@@ -1590,6 +1593,12 @@ template <NodeType node>
 result<tref> api<node>::realizability_target(tref fm) {
 	return with_budget<node>([&] {
 		result<tref> r;
+		// a term of type tau is decided as its compiled expression
+		if (fm && tau::get(fm).is(tau::bf)
+			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
+			TAU_TRY(auto compiled, program_set_compile(fm));
+			fm = compiled.formula;
+		}
 		TAU_TRY(fm, prepare_realizability(fm));
 		TAU_TRY(tref target, realizability_target_of(fm));
 		return r.with_assert_check_value(target);
@@ -1600,6 +1609,14 @@ template <NodeType node>
 result<bool> api<node>::realizable(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a term of type tau is a program-set expression; any other term
+		// is no formula to decide (the shape check below says so)
+		if (fm && tau::get(fm).is(tau::bf)
+			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
+			auto v = r.merge_take(program_set_realizable(fm));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		TAU_TRY(fm, prepare_realizability(fm));
 		// Whole-query BA fast path; falls through when undecided. It decides
 		// SATISFIABILITY (every stream chosen existentially), which equals
@@ -1653,9 +1670,25 @@ result<bool> api<node>::realizable(tref fm) {
 		// formula is realizable exactly when it is satisfiable. A verdict
 		// the LTL(ABA) pipeline does not give, as for a fixed step under
 		// F, is then taken from sat.
+		// The pipeline leaves the closing UNKNOWN line of a refused shape to
+		// this caller, which adds it only when sat gives no verdict either.
+		const bool sat_decides = is_formula(fm)
+					&& !atom_has_any_input<node>(fm);
+		auto pipeline = [&] {
+			ltl_refusal_closed_by_caller_scope closing(sat_decides);
+			return is_ltl_aba_realizable<node>(target, 0, true);
+		};
+		auto closed = [&](result<bool>&& verdict) -> result<bool> {
+			if (!sat_decides || verdict.has_value()
+				|| !report_has_code(verdict.report(),
+					code::unsupported_operation)) return std::move(verdict);
+			result<bool> c;
+			c.merge(std::move(verdict));
+			return c.with_error(code::solver_error,
+				messages::unknown_realizability_unsupported_shape);
+		};
 		auto by_sat = [&](result<bool>& verdict) -> std::optional<bool> {
-			if (verdict.has_value() || !is_formula(fm)
-				|| atom_has_any_input<node>(fm)) return std::nullopt;
+			if (verdict.has_value() || !sat_decides) return std::nullopt;
 			auto s = sat_prepared(fm);
 			if (!s.has_value()) return std::nullopt;
 			append_rejected_candidate(r, "the LTL(ABA) pipeline gave no "
@@ -1670,9 +1703,9 @@ result<bool> api<node>::realizable(tref fm) {
 			// is_tau_formula_sat answers satisfiability, and
 			// realizable() needs realizability, so it asks the
 			// realizability procedure directly.
-			auto verdict = is_ltl_aba_realizable<node>(target, 0, true);
+			auto verdict = pipeline();
 			if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
-			return checked(std::move(verdict));
+			return checked(closed(std::move(verdict)));
 		} else if (auto s = is_formula(fm) ? sat_prepared(fm) : result<bool>();
 			s.has_value() && !s.value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
@@ -1683,10 +1716,57 @@ result<bool> api<node>::realizable(tref fm) {
 		// realizable() needs the real verdict, and only
 		// is_ltl_aba_realizable can report a fragment it has no game
 		// construction for.
-		auto verdict = is_ltl_aba_realizable<node>(target, 0, true);
+		auto verdict = pipeline();
 		if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
+		verdict = closed(std::move(verdict));
 		return realizability_has_game_operators<node>(target)
 			? checked(std::move(verdict)) : adopt(std::move(verdict));
+	});
+}
+
+template <NodeType node>
+result<program_set_compiled<node>> api<node>::program_set_compile(tref term) {
+	return with_budget<node>([&] {
+		result<program_set_compiled<node>> r;
+		TAU_TRY(auto expr, program_set_of_term<node>(term));
+		auto c = r.merge_take(compile_program_set<node>(expr));
+		if (!c) return r;
+		return r.with_value(std::move(*c));
+	});
+}
+
+template <NodeType node>
+result<program_set_compiled<node>> api<node>::program_set_compile(
+	const program_set_expr<node>& expr)
+{
+	return with_budget<node>([&] {
+		return compile_program_set<node>(expr);
+	});
+}
+
+template <NodeType node>
+result<bool> api<node>::program_set_realizable(tref term) {
+	return with_budget<node>([&] {
+		result<bool> r;
+		TAU_TRY(auto expr, program_set_of_term<node>(term));
+		auto v = r.merge_take(program_set_realizable(expr));
+		if (!v) return r;
+		return r.with_assert_check_value(*v);
+	});
+}
+
+template <NodeType node>
+result<bool> api<node>::program_set_realizable(
+	const program_set_expr<node>& expr)
+{
+	return with_budget<node>([&] {
+		result<bool> r;
+		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// The compiled specification is a formula over the visible and
+		// the hidden streams; its realizability is the nonemptiness.
+		auto v = r.merge_take(realizable(compiled.formula));
+		if (!v) return r;
+		return r.with_assert_check_value(*v);
 	});
 }
 
@@ -1808,6 +1888,12 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		result<trefs> r;
 		if (!fm) return r.with_assert_check_error(
 			code::invalid_argument, messages::invalid_arguments);
+		// a term of type tau is read as its compiled expression
+		if (realizability && tau::get(fm).is(tau::bf)
+			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
+			TAU_TRY(auto compiled, program_set_compile(fm));
+			fm = compiled.formula;
+		}
 		// Each checked subset keeps the warm-ups its conjuncts are
 		// written with (sat and realizable read them). Definitions are
 		// matched on the folded spec, so a main formula that calls one
