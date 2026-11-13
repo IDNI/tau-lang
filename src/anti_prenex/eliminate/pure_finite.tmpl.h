@@ -11,13 +11,14 @@
  * `decide_finite_open` (blast.h) and the fold of `FINITE_QUERY`'s re-wraps
  * from `fold_small_units` (driver/driver.h). What is written here is the
  * spec's step order, the subsumption scan, the query closing and the
- * per-part loop of tier 2.
+ * per-part loop of tier 2 with its `gave_up` reads and writes.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__PURE_FINITE_TMPL_H__
 
 #include <algorithm>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -262,15 +263,14 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 // --- the closing ------------------------------------------------------------------
 
 template <NodeType node, typename Decide, typename Close, typename Fold>
-tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
-	Close&& close, Fold&& fold)
+tref query_or_rewrap(tref phi, const block& X, Decide&& decide, Close&& close,
+	Fold&& fold)
 {
 	using tau = tree<node>;
 	using tbdd = tau_term_bdd<node>;
 	// The re-wrap goes over the PREPARED clause; the finished form exists
-	// for the query alone.
-	const tref phi = simplified_and_join<node>(conjuncts);
-	// A fold can drop a block variable's last use, so its re-wrap narrows.
+	// for the query alone. A fold can drop a block variable's last use, so
+	// its re-wrap narrows.
 	auto undecided = [&] {
 		if constexpr (std::is_same_v<std::remove_cvref_t<Fold>,
 			std::identity>) return rewrap<node>(phi, X);
@@ -308,9 +308,41 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
 
 // --- FINITE_TIER2 -----------------------------------------------------------------
 
+namespace pure_finite_detail {
+
+/// The largest cap `gave_up` holds for @p wrap or for a unit on @p phi's
+/// skeleton, units opaque; nothing when it holds none.
+template <NodeType node>
+std::optional<size_t> held_cap(tref phi, tref wrap) {
+	const auto& record = gave_up<node>();
+	if (record.empty()) return std::nullopt;
+	std::optional<size_t> held;
+	auto read = [&record, &held](tref u) {
+		if (const auto it = record.find(u); it != record.end())
+			held = std::max(held.value_or(0), it->second);
+	};
+	read(wrap);
+	auto visit = [&read](tref m) {
+		if (is_child_quantifier<node>(m)) read(m);
+		return true;
+	};
+	auto up = [](tref) {};
+	pre_order<node>(phi).search_unique(visit, unit_skeleton<node>, up);
+	return held;
+}
+
+template <NodeType node>
+void record_gave_up(tref u, size_t cap) {
+	size_t& held = gave_up<node>()[u];
+	held = std::max(held, cap);
+}
+
+} // namespace pure_finite_detail
+
 template <NodeType node>
 tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c) {
 	using tau = tree<node>;
+	using namespace pure_finite_detail;
 	const std::vector<part<node>> ps = parts<node>(conjuncts, X);
 	// Smallest first by `Σ|conjunct|`, ties in the parts' order.
 	std::vector<std::pair<size_t, size_t>> by_size;
@@ -324,15 +356,38 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c) {
 	}
 	std::ranges::sort(by_size);
 	auto decide = [&c](tref q) { return decide_finite<node>(q, c); };
-	auto close = [&c](tref all, tref ex) {
-		return decide_finite_open<node>(all, ex, c); };
 	auto fold = [&c](tref p) { return fold_small_units<node>(p, c); };
 	join_builder<node, true> acc;
 	for (const auto& sized : by_size) {
 		// §7 FINITE_QUERY on the part.
 		const part<node>& p = ps[sized.second];
-		if (acc.insert(query_or_rewrap<node>(p.conjuncts, p.vars, decide,
-			close, fold))) return _F<node>();
+		const tref phi = simplified_and_join<node>(p.conjuncts);
+		// The query's own re-wrap before the fold, as `query_or_rewrap`
+		// builds it.
+		tref wrap = nullptr;
+		bool gave = false;
+		auto close = [&](tref all, tref ex) {
+			wrap = rewrap<node>(phi, p.vars);
+			const open_closing r = decide_finite_open<node>(all, ex,
+				c, held_cap<node>(phi, wrap));
+			gave = r.gave_up;
+			return r.verdict;
+		};
+		const tref r = query_or_rewrap<node>(phi, p.vars, decide, close,
+			fold);
+		// A fold that drops every block variable leaves no re-wrap.
+		if (gave && is_child_quantifier<node>(r)
+			&& subtree_vec_contains<node>(p.vars, binder_var<node>(r)))
+		{
+			// Under an alternation the enclosing clause holds the
+			// negation; the pre-fold re-wrap is the same query asked
+			// again.
+			record_gave_up<node>(r, c.qbf_open_node_max);
+			record_gave_up<node>(canonically_factored_neg<node>(r),
+				c.qbf_open_node_max);
+			if (r != wrap) record_gave_up<node>(wrap, c.qbf_open_node_max);
+		}
+		if (acc.insert(r)) return _F<node>();
 	}
 	return acc.result();
 }

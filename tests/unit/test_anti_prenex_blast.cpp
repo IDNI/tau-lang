@@ -196,7 +196,7 @@ TEST_CASE("B14: a capped sweep is nothing, and the same query sweeps "
 	{
 		qbf_node_max_guard g(0);
 		auto c = ctx_of(k);
-		CHECK(!ap::blast_detail::sweep<node_t>(k, c).has_value());
+		CHECK(!ap::blast_detail::sweep<node_t>(k, c).verdict.has_value());
 		// The sweep's scope leaves the cap's flag lowered.
 		CHECK(!engine::node_cap_reached);
 		// x = 3, y = 7: the solver's verdict, in its own table.
@@ -285,7 +285,8 @@ TEST_CASE("B15: the full-table flag stops a sweep, which leaves it raised") {
 		"&& x:bv[3] & { 1 }:bv[3] = { 0 }:bv[3])."));
 	auto c = ctx_of(k);
 	bdd_node_table_exhausted = true;
-	const bool swept = ap::blast_detail::sweep<node_t>(k, c).has_value();
+	const bool swept =
+		ap::blast_detail::sweep<node_t>(k, c).verdict.has_value();
 	const bool still_raised = bdd_node_table_exhausted;
 	bdd_node_table_exhausted = false;
 	CHECK(!swept);
@@ -315,7 +316,7 @@ TEST_CASE("B13: the budget stops a sweep inside the operation that would pass it
 		// T and F share.
 		const size_t before = engine::V.size() > budget ? 1
 			: engine::V.size();
-		r = ap::blast_detail::sweep<node_t>(q, c);
+		r = ap::blast_detail::sweep<node_t>(q, c).verdict;
 		CHECK(engine::V.size() - before <= budget);
 	}
 	REQUIRE(r.has_value());
@@ -602,12 +603,12 @@ bool check_narrowed(tref k, bool chain) {
 		CHECK(s.formula(k)->is_one() == whole);
 	}
 	auto c = ctx_of(k);
-	const auto closed = ap::blast_detail::sweep<node_t>(k, c);
+	const auto closed = ap::blast_detail::sweep<node_t>(k, c).verdict;
 	REQUIRE(closed.has_value());
 	CHECK(closed->truth == whole);
 	const bool universal = ap::binder_kind<node_t>(k) == tb::all;
 	const bool dual = universal ? ex_reading : all_reading;
-	const auto open = ap::blast_detail::sweep<node_t>(k, c, 1);
+	const auto open = ap::blast_detail::sweep<node_t>(k, c, 1).verdict;
 	REQUIRE(open.has_value());
 	CHECK(open->truth == whole);
 	CHECK(open->dual_truth == dual);
@@ -918,7 +919,7 @@ TEST_CASE("J4: the outermost run of a closed query over a junction reads "
 		INFO(std::string(r.q));
 		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
 		auto c = ctx_of(k);
-		const auto s = ap::blast_detail::sweep<node_t>(k, c);
+		const auto s = ap::blast_detail::sweep<node_t>(k, c).verdict;
 		REQUIRE(s.has_value());
 		CHECK(s->truth == r.truth);
 		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
@@ -943,17 +944,17 @@ TEST_CASE("J4: the outermost run of a closed query over a junction reads "
 		INFO(std::string(r.q));
 		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
 		auto c = ctx_of(k);
-		const auto s = ap::blast_detail::sweep<node_t>(k, c);
+		const auto s = ap::blast_detail::sweep<node_t>(k, c).verdict;
 		REQUIRE(s.has_value());
 		CHECK(s->truth == r.truth);
-		const auto o = ap::blast_detail::sweep<node_t>(k, c, 2);
+		const auto o = ap::blast_detail::sweep<node_t>(k, c, 2).verdict;
 		REQUIRE(o.has_value());
 		CHECK(o->truth == r.truth);
 		CHECK(o->dual_truth == r.dual);
 		// The dual read as a query of its own.
 		const tref d = dual_of(k, 2);
 		auto cd = ctx_of(d);
-		const auto ds = ap::blast_detail::sweep<node_t>(d, cd);
+		const auto ds = ap::blast_detail::sweep<node_t>(d, cd).verdict;
 		REQUIRE(ds.has_value());
 		CHECK(ds->truth == r.dual);
 		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
@@ -1154,7 +1155,7 @@ TEST_CASE("R1: a sweep that finds the universe past its budget resets it, and "
 	auto sweep = [](const char* q) {
 		const tref k = ap::canonicalise_binder_ids<node_t>(parse(q));
 		auto c = ctx_of(k);
-		return ap::blast_detail::sweep<node_t>(k, c);
+		return ap::blast_detail::sweep<node_t>(k, c).verdict;
 	};
 	auto verdicts = [&rows, &sweep]() {
 		std::vector<std::optional<bool>> v;

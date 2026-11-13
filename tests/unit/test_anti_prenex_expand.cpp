@@ -770,7 +770,9 @@ TEST_CASE("S6: FINITE_QUERY's re-wrap binds only the variables its fold "
 			"&& w:sbf & a:sbf = 0).");
 		const ap::ctx<node_t> c;
 		const tref got = ap::query_or_rewrap<node_t>(
-			ap::members<node_t>(f.clause), f.P, undecided, unclosed,
+			ap::simplified_and_join<node_t>(
+				ap::members<node_t>(f.clause)), f.P, undecided,
+			unclosed,
 			[&c](tref p) { return ap::fold_small_units<node_t>(p, c); });
 		REQUIRE(binder_count(got) == 1);
 		CHECK(same(tau::trim_right_sibling(ap::binder_var<node_t>(got)),
@@ -781,7 +783,9 @@ TEST_CASE("S6: FINITE_QUERY's re-wrap binds only the variables its fold "
 			"&& a:sbf = 0).");
 		const ap::ctx<node_t> c;
 		const tref got = ap::query_or_rewrap<node_t>(
-			ap::members<node_t>(f.clause), f.P, undecided, unclosed,
+			ap::simplified_and_join<node_t>(
+				ap::members<node_t>(f.clause)), f.P, undecided,
+			unclosed,
 			[&c](tref p) { return ap::fold_small_units<node_t>(p, c); });
 		CHECK(same(got, prepared("a:sbf = 0.")));
 	}

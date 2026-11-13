@@ -681,20 +681,27 @@ struct swept {
 	bool dual_truth;
 };
 
-/// The sweep over the canonical key `k`, or nothing when its bits need more
-/// ids than the universe has, it outgrew its budget (`ctx.qbf_node_max`,
+/// A sweep's verdict, or none, and then whether the sweep's own node cap
+/// stopped it.
+struct sweep_outcome {
+	std::optional<swept> verdict;
+	bool node_cap = false;
+};
+
+/// The sweep over the canonical key `k`, or no verdict when its bits need
+/// more ids than the universe has, it outgrew its budget (`ctx.qbf_node_max`,
 /// `ctx.qbf_open_node_max` when open), a FAIL stopped it, or the full-table
 /// flag stood. An OPEN sweep, `open > 0`, takes the first `open` binders of
 /// `k`, all of one kind, as the run and leaves their bits free: the body
 /// under them is ONE BDD `B`, whatever its shape, read as `B = 1` and
 /// `B ≠ 0` (§7 DECIDE_FINITE_OPEN).
 template <NodeType node>
-std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
+sweep_outcome sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	using tau = tree<node>;
 	// While the full-table flag stands every memoised operation answers F,
 	// so no sweep could be read; a unit-of-work boundary lowers it, never a
 	// sweep.
-	if (bdd_node_table_exhausted) return std::nullopt;
+	if (bdd_node_table_exhausted) return {};
 	// A sweep hands back no BDD, so between sweeps only the products hold one.
 	if (engine::V.size() > c.qbf_node_max) {
 		relational_products.clear();
@@ -705,7 +712,7 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	const enumeration<node> e = enumerate<node>(k, open);
 	// The library checks an id against the shift width in Debug alone.
 	if (e.widest * e.rank.size() >= size_t(1) << sweep_options.shiftW)
-		return std::nullopt;
+		return {};
 	sweeper<node> s(e);
 	using tbdd = tau_term_bdd<node>;
 	auto is_all = [](tref q) { return binder_kind<node>(q) == tbdd::all; };
@@ -720,25 +727,30 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	}
 	DBG(assert(open == 0 || run.size() == open);)
 	const std::vector<uint_t> bits = s.bits_of(run);
-	if (call_failed()) return std::nullopt;
+	if (call_failed()) return {};
 	const node_cap_scope cap(engine::V.size()
 		+ (open ? c.qbf_open_node_max : c.qbf_node_max));
+	// Read while the scope lives: its end lowers the cap's flag.
+	auto stop = [] {
+		return sweep_outcome{ std::nullopt, engine::node_cap_reached
+			&& !call_failed() && !bdd_node_table_exhausted };
+	};
 	// The run needs no abstraction of its own: under ∀ it holds iff the
 	// body is 1, under ∃ unless the body is 0.
 	const bool conj = is_child<node>(body, tau::wff_and);
 	if (open || run.empty() || (!conj && !is_child<node>(body, tau::wff_or)))
 	{
 		const sweep_bdd r = s.formula(body);
-		if (s.stopped()) return std::nullopt;
+		if (s.stopped()) return stop();
 		const bool all_reading = r->is_one(), ex_reading = !r->is_zero();
-		return swept{ universal ? all_reading : ex_reading,
-			universal ? ex_reading : all_reading };
+		return { swept{ universal ? all_reading : ex_reading,
+			universal ? ex_reading : all_reading } };
 	}
 	// Over a closed junction, ∀ over ⋀ and ∃ over ⋁ read the members alone,
 	// and the other kind the relational product, which a junction of its
 	// units (1 for ⋀, 0 for ⋁) decides without one.
 	std::vector<sweep_bdd> bs = s.member_bdds(body);
-	if (s.stopped()) return std::nullopt;
+	if (s.stopped()) return stop();
 	const bool units = std::ranges::all_of(bs, [conj](const sweep_bdd& b) {
 		return conj ? b->is_one() : b->is_zero(); });
 	bool truth = conj;
@@ -746,10 +758,10 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	else if (!units) {
 		if (!conj) for (sweep_bdd& b : bs) b = ~b;
 		const sweep_bdd r = s.relational_product(bs, bits, true);
-		if (s.stopped()) return std::nullopt;
+		if (s.stopped()) return stop();
 		truth = conj != r->is_zero();
 	}
-	return swept{ truth, truth };
+	return { swept{ truth, truth } };
 }
 
 /// The verdict the tables hold on the canonical key @p k: `qbf_memo`, then
@@ -772,7 +784,7 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	// A CHECK POINT (§3): past the limit, or after a FAIL, nothing is swept
 	// or recorded.
 	if (call_should_stop<node>()) return std::nullopt;
-	if (const auto r = blast_detail::sweep<node>(k, c)) {
+	if (const auto r = blast_detail::sweep<node>(k, c).verdict) {
 		store<node, table::qbf_memo>(k, r->truth);
 		return r->truth;
 	}
@@ -788,16 +800,24 @@ std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 }
 
 template <NodeType node>
-closing decide_finite_open(tref all, tref ex, ctx<node>& c) {
+open_closing decide_finite_open(tref all, tref ex, ctx<node>& c,
+	std::optional<size_t> held)
+{
 	using tau = tree<node>;
 	using namespace blast_detail;
 	const std::optional<bool> a = cached<node>(all);
-	if (a == true) return closing::valid;
+	if (a == true) return { closing::valid };
 	const std::optional<bool> e = cached<node>(ex);
-	if (e == false) return closing::unsat;
-	if (a && e) return closing::neither;
+	if (e == false) return { closing::unsat };
+	if (a && e) return { closing::neither };
 	// A CHECK POINT (§3), as before `decide_finite`'s sweep.
-	if (call_should_stop<node>()) return closing::unknown;
+	if (call_should_stop<node>()) return { closing::unknown };
+	// A held unit gave up under this cap already, and this sweep would
+	// build its projection again.
+	if (held && c.qbf_open_node_max <= *held) {
+		taint<node>();
+		return { closing::unknown, true };
+	}
 	// The open run: the leading binders whose kind `ex` flips.
 	size_t open = 0;
 	for (tref m = all, n = ex; is_child_quantifier<node>(m)
@@ -806,18 +826,19 @@ closing decide_finite_open(tref all, tref ex, ctx<node>& c) {
 		m = tau::trim_right_sibling(binder_body<node>(m));
 		n = tau::trim_right_sibling(binder_body<node>(n));
 	}
-	if (const auto r = sweep<node>(all, c, open)) {
+	const sweep_outcome o = sweep<node>(all, c, open);
+	if (const auto& r = o.verdict) {
 		store<node, table::qbf_memo>(all, r->truth);
 		store<node, table::qbf_memo>(ex, r->dual_truth);
-		return r->truth ? closing::valid
-			: !r->dual_truth ? closing::unsat : closing::neither;
+		return { r->truth ? closing::valid
+			: !r->dual_truth ? closing::unsat : closing::neither };
 	}
 	// A FAIL aborts the call and taints already.
-	if (call_failed()) return closing::unknown;
+	if (call_failed()) return { closing::unknown };
 	// No ASK: the enclosing block that closes the re-wrap decides it. One
 	// stopped sweep, one taint source, for both closings (§1).
 	taint<node>();
-	return closing::unknown;
+	return { closing::unknown, o.node_cap };
 }
 
 } // namespace idni::tau_lang::anti_prenexing

@@ -29,8 +29,11 @@
 #include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/pure_finite.h"
 #include "anti_prenex/driver/driver.h"
+#include "anti_prenex/anti_prenex.h"
 
 #include <algorithm>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -207,11 +210,12 @@ struct closing_call {
 tref recorded_closing(const trefs& conjuncts, const ap::block& X,
 	ap::ctx<node_t>& c, std::vector<closing_call>& calls)
 {
-	return ap::query_or_rewrap<node_t>(conjuncts, X,
+	return ap::query_or_rewrap<node_t>(
+		ap::simplified_and_join<node_t>(conjuncts), X,
 		[&c](tref k) { return ap::decide_finite<node_t>(k, c); },
 		[&c, &calls](tref all, tref ex) {
 			const ap::closing r =
-				ap::decide_finite_open<node_t>(all, ex, c);
+				ap::decide_finite_open<node_t>(all, ex, c).verdict;
 			calls.push_back({ all, ex, r });
 			return r;
 		});
@@ -917,6 +921,192 @@ TEST_CASE("F18: the same open query again is answered by the tables") {
 #ifdef TAU_CACHE
 	CHECK(engine::V.size() == swept);
 #endif
+}
+
+// --- the give-up record -----------------------------------------------------------
+
+/// `gave_up` empty for the scope of one case: it is global, and a skip
+/// changes what a later case sweeps.
+struct gave_up_scope {
+	gave_up_scope() { ap::gave_up<node_t>().clear(); }
+	~gave_up_scope() { ap::gave_up<node_t>().clear(); }
+};
+
+/// The cap `gave_up` holds for @p u, or nothing.
+std::optional<size_t> gave_up_at(tref u) {
+	const auto& record = ap::gave_up<node_t>();
+	const auto it = record.find(u);
+	if (it == record.end()) return std::nullopt;
+	return it->second;
+}
+
+/// Open in `a` and `b`, with no `b·a = 0` to make it unsatisfiable: no
+/// table answers it, and its sweep outgrows a budget of 16.
+const char* const stuck = "ex x (!(x:bv[4] & a:bv[4] = { 0 }:bv[4]) "
+	"&& !(x:bv[4] & a:bv[4]' = { 0 }:bv[4]) "
+	"&& x:bv[4] & b:bv[4] = x:bv[4]).";
+
+/// The universe filled for a budget of 16 to stop a sweep exactly.
+size_t stuck_universe() {
+	const size_t start = universe_at(2);
+	REQUIRE(start <= 16);
+	REQUIRE(start + 16 < ap::qbf_node_max);
+	return start;
+}
+
+TEST_CASE("F19: the same open query asked again after it gave up is "
+	"skipped") {
+	const gave_up_scope clean;
+	const size_t start = stuck_universe();
+	knob_guard g(ap::qbf_open_node_max, 16);
+	fixture f = make(stuck);
+	const size_t before = ap::taint_count<node_t>();
+	const tref first = ap::finite_tier2<node_t>(f.conjuncts, f.P, f.c);
+	REQUIRE(is_child_quantifier<node_t>(first));
+	CHECK(engine::V.size() == start + 16);
+	CHECK(ap::taint_count<node_t>() == before + 1);
+	// The re-wrap and its negation, which an enclosing run holds.
+	CHECK(gave_up_at(first) == 16);
+	CHECK(gave_up_at(ap::canonically_factored_neg<node_t>(first)) == 16);
+	fixture again = make(stuck);
+	const tref second = ap::finite_tier2<node_t>(again.conjuncts, again.P,
+		again.c);
+	CHECK(same(second, first));
+	CHECK(engine::V.size() == start + 16);
+	CHECK(ap::taint_count<node_t>() == before + 2);
+}
+
+/// `∀x.¬stuck` through the pass, which the enclosing block of an alternation
+/// holds: its query stops at a budget of 16 and records the negation of its
+/// re-wrap. The fold's re-push of this unit asks that same query again.
+tref stuck_unit(size_t start) {
+	const tref u = ap::process_all_blocks<node_t>(parse(
+		"all x (x:bv[4] & a:bv[4] = { 0 }:bv[4] "
+		"|| x:bv[4] & a:bv[4]' = { 0 }:bv[4] "
+		"|| !(x:bv[4] & b:bv[4] = x:bv[4]))."),
+		ap::keep_no_functional<node_t>);
+	REQUIRE(is_child_quantifier<node_t>(u));
+	REQUIRE(engine::V.size() == start + 16);
+	REQUIRE(gave_up_at(u) == 16);
+	return u;
+}
+
+TEST_CASE("F20: a query holding a unit that gave up is skipped under its cap "
+	"and swept under a larger one") {
+	const gave_up_scope clean;
+	const size_t start = stuck_universe();
+	knob_guard g(ap::qbf_open_node_max, 16);
+	const tref held = stuck_unit(start);
+	// Over one of the free variables; the other stays free.
+	const trefs fv = get_free_vars<node_t>(held);
+	REQUIRE(fv.size() == 2);
+	const ap::block outer{ fv[0] };
+	SUBCASE("under the same cap: skipped, and its own re-wrap recorded") {
+		auto c = ap::ctx<node_t>::for_component(outer, false);
+		const size_t before = ap::taint_count<node_t>();
+		const tref got = ap::finite_tier2<node_t>({ held }, outer, c);
+		CHECK(engine::V.size() == start + 16);
+		CHECK(ap::taint_count<node_t>() > before);
+		REQUIRE(is_child_quantifier<node_t>(got));
+		CHECK(gave_up_at(got) == 16);
+		CHECK(gave_up_at(ap::canonically_factored_neg<node_t>(got)) == 16);
+	}
+	SUBCASE("under a larger cap: swept and decided") {
+		knob_guard larger(ap::qbf_open_node_max, size_t(1) << 12);
+		auto c = ap::ctx<node_t>::for_component(outer, false);
+		const tref got = ap::finite_tier2<node_t>({ held }, outer, c);
+		CHECK(engine::V.size() > start + 16);
+		// `a = 1111` or `b = 0` leaves no `x`.
+		CHECK(tau::get(got).equals_T());
+	}
+}
+
+TEST_CASE("F21: a closed query holding a unit that gave up is swept and "
+	"decided") {
+	const gave_up_scope clean;
+	const size_t start = stuck_universe();
+	knob_guard g(ap::qbf_open_node_max, 16);
+	const tref held = stuck_unit(start);
+	const trefs fv = get_free_vars<node_t>(held);
+	auto c = ap::ctx<node_t>::for_component(fv, false);
+	const tref got = ap::finite_tier2<node_t>({ held }, fv, c);
+	CHECK(engine::V.size() > start + 16);
+	CHECK(tau::get(got).equals_T());
+}
+
+TEST_CASE("F22: a sweep stopped by anything but its node cap records "
+	"nothing") {
+	const gave_up_scope clean;
+	const auto& record = ap::gave_up<node_t>();
+	SUBCASE("a FAIL") {
+		fixture f = make("ex x (x:bv[2] * a:bv[2] = { 1 }:bv[2] "
+			"&& !(x:bv[2] & b:bv[2] = { 0 }:bv[2])).");
+		{
+			const ap::call_scope call(
+				std::chrono::steady_clock::duration::max());
+			ap::finite_tier2<node_t>(f.conjuncts, f.P, f.c);
+			CHECK(ap::call_failed());
+		}
+		CHECK(record.empty());
+	}
+	SUBCASE("a check point") {
+		stuck_universe();
+		knob_guard g(ap::qbf_open_node_max, 16);
+		fixture f = make(stuck);
+		{
+			const ap::call_scope call(
+				std::chrono::steady_clock::duration::zero());
+			ap::finite_tier2<node_t>(f.conjuncts, f.P, f.c);
+			CHECK(ap::time_limit_expired());
+		}
+		CHECK(record.empty());
+	}
+	SUBCASE("the id width") {
+		// 65 ranked variables of the widest type need more ids than the
+		// universe's 2^22.
+		std::string q = "ex x (!(x:bv[65535] = a0:bv[65535]";
+		for (size_t i = 1; i < 64; ++i)
+			q += " ^ a" + std::to_string(i) + ":bv[65535]";
+		q += ")).";
+		knob_guard g(ap::qbf_open_node_max, 16);
+		fixture f = make(q.c_str());
+		const size_t before = engine::V.size();
+		const tref got = ap::finite_tier2<node_t>(f.conjuncts, f.P, f.c);
+		CHECK(is_child_quantifier<node_t>(got));
+		CHECK(engine::V.size() == before);
+		CHECK(record.empty());
+	}
+	SUBCASE("a sweep that ends neither") {
+		const size_t budget = universe_at(size_t(1) << 12);
+		knob_guard g(ap::qbf_open_node_max, budget);
+		fixture f = make("ex x (!(x:bv[3] & a:bv[3] = { 0 }:bv[3]) "
+			"&& !(x:bv[3] & b:bv[3] = { 0 }:bv[3])).");
+		const tref got = ap::finite_tier2<node_t>(f.conjuncts, f.P, f.c);
+		CHECK(is_child_quantifier<node_t>(got));
+		CHECK(record.empty());
+	}
+}
+
+TEST_CASE("F23: through an all / ex / all nest one open sweep stops and the "
+	"two enclosing queries are skipped") {
+	// The innermost run's query is `stuck` with `¬(x·y = 0)` beside it, so
+	// that `y` stays free and every enclosing query is open.
+	const gave_up_scope clean;
+	const size_t start = stuck_universe();
+	knob_guard g(ap::qbf_open_node_max, 16);
+	const tref phi = parse("all a ex b all x (x:bv[4] & a:bv[4] = { 0 }:bv[4] "
+		"|| x:bv[4] & a:bv[4]' = { 0 }:bv[4] "
+		"|| !(x:bv[4] & b:bv[4] = x:bv[4]) "
+		"|| x:bv[4] & y:bv[4] = { 0 }:bv[4]).");
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = ap::anti_prenex<node_t>(phi).value();
+	// One sweep allocated, the innermost one, up to its cap.
+	CHECK(engine::V.size() == start + 16);
+	CHECK(ap::taint_count<node_t>() >= before + 3);
+	CHECK(binder_count(got) == 3);
+	// One unit per level and its negation.
+	CHECK(ap::gave_up<node_t>().size() >= 6);
+	CHECK(bv_equivalent(got, phi));
 }
 
 // --- keep mode --------------------------------------------------------------------

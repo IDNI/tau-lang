@@ -355,6 +355,14 @@ tref binder_body(tref n) {
 	return tree<node>::get(n)[0].second();
 }
 
+template <NodeType node>
+bool unit_skeleton(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or)
+		|| t.is(tau::wff_neg);
+}
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #endif // __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__DAG_TMPL_H__

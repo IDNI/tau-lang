@@ -106,8 +106,8 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	// 5. §7 SOLVE_ARITHMETIC: `∃X_A.A` as one query, binder units entering
 	// it as written.
 	const tref a = sp.hit.empty() ? _T<node>()
-		: query_or_rewrap<node>(sp.hit, sp.hit_vars,
-			solver_verdict<node>, ask_closings<node>);
+		: query_or_rewrap<node>(simplified_and_join<node>(sp.hit),
+			sp.hit_vars, solver_verdict<node>, ask_closings<node>);
 	// 6. Two open sides may be jointly unsatisfiable through a shared free
 	// variable: that `F` is found when an enclosing block closes them.
 	return simplified_and_join<node>(trefs{ fr.frozen, indep, b, a });
@@ -120,14 +120,14 @@ tref decide_closed_finite_unit(tref unit, ctx<node>& c) {
 	const std::optional<size_t> owner = pack_owner_index<node>(
 		tau::get(binder_var<node>(unit)).get_ba_type());
 	if (finite_opaque<node>(unit, owner)) return unit;
-	const trefs q{ unit };
+	const tref q = tau::trim_right_sibling(unit);
 	if (!is_pure_formula<node>(unit))
 		return query_or_rewrap<node>(q, {}, solver_verdict<node>,
 			ask_closings<node>);
 	return query_or_rewrap<node>(q, {},
 		[&c](tref k) { return decide_finite<node>(k, c); },
 		[&c](tref all, tref ex) {
-			return decide_finite_open<node>(all, ex, c); });
+			return decide_finite_open<node>(all, ex, c).verdict; });
 }
 
 } // namespace idni::tau_lang::anti_prenexing

@@ -70,7 +70,6 @@ tref fold_tree(tref t, const block& X, ctx<node>& c) {
 
 template <NodeType node>
 bool holds_surviving_binder(tref r, const block& X) {
-	using tau = tree<node>;
 	bool hit = false;
 	auto visit = [&hit, &X](tref m) {
 		for (tref u = m; !hit && is_child_quantifier<node>(u);
@@ -79,13 +78,8 @@ bool holds_surviving_binder(tref r, const block& X) {
 					binder_var<node>(u));
 		return !hit;
 	};
-	auto skeleton = [](tref m) {
-		const tau& t = tau::get(m);
-		return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or)
-			|| t.is(tau::wff_neg);
-	};
 	auto up = [](tref) {};
-	pre_order<node>(r).search_unique(visit, skeleton, up);
+	pre_order<node>(r).search_unique(visit, unit_skeleton<node>, up);
 	return hit;
 }
 

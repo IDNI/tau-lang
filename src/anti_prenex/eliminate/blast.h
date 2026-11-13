@@ -87,25 +87,37 @@ inline constexpr auto sweep_options =
 template <NodeType node>
 std::optional<bool> decide_finite(tref q, ctx<node>& c);
 
+/// `DECIDE_FINITE_OPEN`'s verdict, and whether it GAVE UP (§7): its sweep
+/// stopped on its node cap, or it was skipped. Only `unknown` gives up.
+struct open_closing {
+	closing verdict;
+	bool gave_up = false;
+};
+
 /**
  * @brief §7 `DECIDE_FINITE_OPEN(q, ctx)`: the two closings of an OPEN query
  * `q`, free variables `Z`, from ONE projection — `valid` when `∀Z.q` holds,
  * `unsat` when `∃Z.q` fails, `neither`, or `unknown`.
  *
- * In order: the tables on both keys, as `decide_finite` reads them; one
- * sweep of @p all with `Z`'s bits free within `ctx.qbf_open_node_max` new
- * nodes, building `B(Z)`, the BDD of `q` whatever its shape, read as
+ * In order: the tables on both keys, as `decide_finite` reads them; the
+ * check point; the SKIP, when `ctx.qbf_open_node_max` is at most @p held;
+ * one sweep of @p all with `Z`'s bits free within `ctx.qbf_open_node_max`
+ * new nodes, building `B(Z)`, the BDD of `q` whatever its shape, read as
  * `B = 1` and `B ≠ 0` and recorded under both keys in `qbf_memo`. Past the
- * budget no solver is asked: `unknown`, ONE taint source for the query (§1
- * cache scope), and the enclosing block that closes the re-wrap decides it.
- * Check points, FAIL and the refused sweeps are as in `decide_finite`. No
- * closing is ever swept on its own.
+ * budget, or skipped, no solver is asked: `unknown`, given up, ONE taint
+ * source for the query (§1 cache scope), and the enclosing block that
+ * closes the re-wrap decides it. Check points, FAIL and the refused sweeps
+ * are as in `decide_finite`, and none of them gives up. No closing is ever
+ * swept on its own.
  *
  * @param all `∀Z.q`, canonical (`canonicalise_binder_ids`)
  * @param ex @p all with its `Z` binders flipped, which keeps it canonical
+ * @param held the largest cap the `gave_up` record holds for the query's
+ *        units (`finite_tier2`); nothing on every other path
  */
 template <NodeType node>
-closing decide_finite_open(tref all, tref ex, ctx<node>& c);
+open_closing decide_finite_open(tref all, tref ex, ctx<node>& c,
+	std::optional<size_t> held = std::nullopt);
 
 } // namespace idni::tau_lang::anti_prenexing
 

@@ -41,6 +41,7 @@
 #include "../foundations/prims.h"
 #include "../shared/parts.h"
 #include "../normalisers/joins.h"
+#include "../normalisers/nnf.h"
 #include "conditions.h"
 #include "atomless.h"
 #include "blast.h"
@@ -129,6 +130,8 @@ tref fold_small_units(tref phi, const ctx<node>& c);
  * unsatisfiable gives `F` — else re-wrapped over the prepared clause as
  * @p fold leaves it (invariant 3).
  *
+ * @param clause the prepared clause, its conjuncts joined by
+ *        `simplified_and_join`
  * @param decide answers a closed query, its binder ids canonical, `true`,
  *        `false`, or nothing, as a `std::optional<bool>(tref)`
  * @param close answers the two closings of an open one, `∀Z.q` and `∃Z.q`,
@@ -141,8 +144,8 @@ tref fold_small_units(tref phi, const ctx<node>& c);
  */
 template <NodeType node, typename Decide, typename Close,
 	typename Fold = std::identity>
-tref query_or_rewrap(const trefs& conjuncts, const block& X,
-	Decide&& decide, Close&& close, Fold&& fold = {});
+tref query_or_rewrap(tref clause, const block& X, Decide&& decide,
+	Close&& close, Fold&& fold = {});
 
 /**
  * @brief §7 `FINITE_TIER2(clause, X, ctx)`: one query per variable-disjoint
@@ -159,6 +162,12 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X,
  * A negative the squeeze left free of the block — `¬(x + b = x + c)` gives
  * `¬(b + c = 0)` — is a part of its own over no variable, and its query is
  * the conjunct itself.
+ *
+ * An open query is SKIPPED when `ctx.qbf_open_node_max` is at most the cap
+ * `gave_up` (ctx.h) holds for a unit on its clause's ∧/∨/¬ skeleton or for
+ * its own re-wrap: that unit's sweep stopped under this cap already. A query
+ * that GAVE UP and re-wraps records the re-wrap, its `NEG` and the re-wrap
+ * before the fold, each under its cap.
  */
 template <NodeType node>
 tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c);

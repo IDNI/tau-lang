@@ -330,7 +330,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `prio` | variable priority. inner → **higher** rank; within a component the non-arithmetic variables rank outermost (§5) — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
 | `subsume_max` | threshold on a clause's negative count, above which `SUBSUME_NEGATIVES` (finite method only) skips its O3 scan. `K = 32`. Free to tune: subsumption costs no precision, so neither taint nor flush attaches (cache scope, below) |
 | `qbf_node_max` | node budget for the BDD sweep of `DECIDE_FINITE` — peak live nodes of ONE sweep, checked by allocation high-water mark — past which it falls back to `ASK`. `K′ = 2²⁵` |
-| `qbf_open_node_max` | node budget for the BDD sweep of `DECIDE_FINITE_OPEN`, counted as `qbf_node_max`'s, past which the open query re-wraps undecided, no `ASK` posed. An open query only detects: the enclosing block that closes the re-wrap decides it, so a smaller budget here spares work that block repeats. `2²⁰` |
+| `qbf_open_node_max` | node budget for the BDD sweep of `DECIDE_FINITE_OPEN`, counted as `qbf_node_max`'s, past which the open query re-wraps undecided, no `ASK` posed. An open query only detects: the enclosing block that closes the re-wrap decides it, so a smaller budget here spares work that block repeats. A query whose clause holds a unit, or whose own re-wrap is one, that gave up under this budget or a larger one is skipped (`gave_up`, below). `2²⁰` |
 | `case_max` | threshold on a case pin's branch count, above which the case witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines — each branch copies the surrounding spine, repaid only by the deleted binder; past it the conjunct is left to the decomposition and `EXPAND` (§6). `K″ = 16`. Phase 2's `TRY_WITNESS_DEEP` predates any ctx and reads the constant `K″` bare |
 | `accept_growth` | growth factor of the per-component SIZE ACCEPTANCE (§5): a component push whose result exceeds `max(γ·\|input\|, accept_floor)` is discarded for the re-wrapped input (inv. 3). `γ = 16`. Neither taint nor flush attaches (cache scope, below) |
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
@@ -341,6 +341,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `arc_max` | the most arcs `ARCS` takes, after the pair merge (§7, arithmetic isolation); `0` switches `ARCS` off. `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `enum_max` | the most values the constant bounds of `ENUMERATE` may allow (§7, arithmetic isolation); `0` switches `ENUMERATE` off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
+| `gave_up` | STATE, GLOBAL, never reset or flushed: binder unit → the largest `qbf_open_node_max` under which an open query GAVE UP while it held or re-wrapped into that unit, keyed by the unit node itself. Written and read by `FINITE_QUERY` alone (§7), where an open query is skipped when its budget is at most the entry of a unit on its clause's ∧/∨/¬ skeleton, units opaque, or of its own re-wrap. No result table: a hit skips a sweep, so it exists in every build, as `taint_count` does. An entry goes with its unit node, so it holds no more than the live tree. A changed budget needs no flush: the entry holds the budget it was made under |
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
 | `expand_cases` | CALL STATE: the cases pushed under the current outermost finite `EXPAND`, reset to `0` at its entry and counted at each live case over a finite block, before its push (§6) |
@@ -367,10 +368,10 @@ COMPONENT STATE — `type`, `prio`, the six component knobs and
 lives for that component alone. PHASE STATE — `order` and the callback `kf` —
 is the same for every component of phase 4: the global order (§1), read
 again by phase 5's two `SIMPLIFY`s (§3), and the caller's callback. GLOBAL —
-`taint_count` and the eleven tables — outlives the call (cache scope, below).
-CALL STATE — `expand_depth` and `expand_cases` — is shared by every
-component of the call, since an `EXPAND`'s cases push blocks that set up
-components of their own.
+`taint_count`, `gave_up` and the eleven tables — outlives the call (cache
+scope, below). CALL STATE — `expand_depth` and `expand_cases` — is shared by
+every component of the call, since an `EXPAND`'s cases push blocks that set
+up components of their own.
 The component knobs are read from the process-wide defaults at setup, so a
 changed one applies from the next component on; `propagate_growth`,
 `pin_width_max` and `absorb_occ_max` belong to `SIMPLIFY`, the pin sites
@@ -397,7 +398,10 @@ subset (`FV(atm) ∩ P = FV(atm) ∩ X`), and the relative prios; `cof_memo`
 and `plain_cof_memo` carry their variable; `atoms_memo`, `term_of_memo`,
 `mem_size_memo`, `simplify_term_memo` and `normalize_arith_memo` are purely
 structural;
-`solver_memo` and `qbf_memo` involve none. `keep_functional` joins `push_memo`'s and
+`solver_memo` and `qbf_memo` involve none. `gave_up` is no table and
+follows no such rule: an entry records that a sweep stopped, which also
+depends on the nodes the universe held, and it is STATE, like
+`taint_count`. `keep_functional` joins `push_memo`'s and
 `elim_memo`'s keys alone — their entries embed `DISCHARGE`'s output, which
 the flag switches, with `kf`'s answer on each chain it emits (§7), a pure
 function of the chain because the callback never changes once set (§1 ctx
@@ -410,9 +414,9 @@ in every call. Seven knobs sit in no key — the solver configuration,
 `expand_case_max` and the call's `time_limit` — and are handled three ways.
 TAINT: a computation that hit a budget — a
 `qbf_node_max` sweep abandoned to `ASK` that ended
-`unknown`, or a `qbf_open_node_max` sweep that stopped, ONE source per
-stopped sweep, so an open query whose one
-projection serves both closings counts once — or an `ASK` cut off before
+`unknown`, or a `qbf_open_node_max` sweep that stopped or was skipped
+(`gave_up`), ONE source per stopped or skipped sweep, so an open query whose
+one projection serves both closings counts once — or an `ASK` cut off before
 its decision ended (§7), ONE source per cut-off — returns its result (sound,
 inv. 3) but writes no `push_memo`/`elim_memo` entry, and taint is
 transitive through every result
@@ -444,7 +448,12 @@ table's computation reaches a check point. So every entry is a completed
 computation's, and apart from
 the case budget no cutoff counts work across computations — a hit costs
 nothing and changes nothing that follows it, so the tables stay caches (§10)
-and a result is the same cold or warm, with or without them. TAINT for the
+and a result is the same cold or warm, with or without them. `gave_up` is
+the exception, being state and no table: a run that finds an entry skips an
+open sweep a run without it makes, and the two results may differ, both
+sound (inv. 3). A skip gives up at most an early `T`/`F` detection: the
+enclosing block's sweep, with the bounds of its own scope, may narrow the
+widths and finish where the inner one stopped. TAINT for the
 case budget as well: an `EXPAND` that stops on it and returns its re-wrap
 undecided increments `taint_count`, so every entry is a computation the
 budget never cut short of a verdict; such a computation reads no remaining
@@ -559,9 +568,11 @@ expansion the cold run stopped: the two results may differ, both sound
    one traversal (`SIGN_CENSUS`, `TRY_WITNESS`, the incidence pass) before
    anything that multiplies (an expansion, 2b's cross product,
    a solver call). Sound because every step is one-way (§3): it decides or
-   falls through, never approximates. It is why the memo wrappers sit
-   outside the workers, the dispatcher tries the fast paths before 2d and
-   the expansion, `PUSH_OVER_DISJUNCTION` orders its disjuncts
+   falls through, never approximates. A cheap step may also give up instead
+   of falling through: `FINITE_QUERY`'s skip (§7) returns undecided, the
+   answer a stopped sweep gives, never a verdict. It is why the memo
+   wrappers sit outside the workers, the dispatcher tries the fast paths
+   before 2d and the expansion, `PUSH_OVER_DISJUNCTION` orders its disjuncts
    smallest-first, `PUSH_OVER_CONJUNCTION` narrows scopes and checks the
    positives' consistency before anything multiplies, a block deletes its
    unate binders before its partition (§5), elimination tries
@@ -1682,6 +1693,7 @@ PUSH_EX_BLOCK(body, X, kf):
             ctx.solver_memo, ctx.qbf_memo
             ← the global tables                   // cross-run, never reset (§1)
         ctx.taint_count ← the global counter      // likewise (§1, cache scope)
+        ctx.gave_up ← the global record           // likewise (§1)
         prev ← body
         body ← PUSH_BLOCK(body, P, ctx)
         if |body| > max(ctx.accept_growth · |prev|, ctx.accept_floor):
@@ -3567,10 +3579,25 @@ FINITE_QUERY(clause, X, ctx) → formula:
     // Open: close the free variables Z both ways — detection only, the solver
     // path's shape. Sound and still readable: every variable in a pure or
     // LINEAR clause's terms has a finite type, read at its width (inv. 2).
-    r ← DECIDE_FINITE_OPEN(q, ctx)             // T: q valid, F: q unsat
+    // An open query GIVES UP when its sweep stops on the node budget or it
+    // is skipped. Its sweep would build again the projection of a unit that
+    // gave up under this budget or a larger one: a unit on the clause's
+    // skeleton — under an alternation the NEG of an inner query's re-wrap —
+    // or its own re-wrap, asked again. Skipping loses at most an early T/F
+    // detection (§1, cache scope).
+    w ← REWRAP(clause, X)
+    held ← the largest gave_up[u] over u = w and every unit u on clause's
+           ∧/∨/¬ skeleton, units opaque; ⊥ when there is none
+    r ← DECIDE_FINITE_OPEN(q, ctx, held)       // T: q valid, F: q unsat
     if r ≠ undecided: return r
     clause ← FOLD_SMALL_UNITS(clause, ctx)
-    return REWRAP(clause, X ∩ FV(clause))
+    U ← REWRAP(clause, X ∩ FV(clause))
+    if r gave up and X ∩ FV(clause) ≠ ∅:
+        // NEG(U) fills U's neg slot, which the enclosing run's dualisation
+        // reads.
+        for u in {U, NEG(U), w}:
+            gave_up[u] ← max(gave_up[u], ctx.qbf_open_node_max)
+    return U
     // Open and undecided: re-wrap and wait for an enclosing block to close —
     // and then decide — the unit (§4). Exact open elimination (Hall's theorem
     // on the negatives' coefficient minterms; ch. 2 §Distinct Representatives,
@@ -3751,7 +3778,7 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
 ```
 
 ```
-DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
+DECIDE_FINITE_OPEN(q, ctx, held) → T | F | undecided:
     // q: OPEN in Z = FV(q), otherwise as DECIDE_FINITE's. ONE PROJECTION
     // answers both closings: the sweep of ∀Z.q with Z's bits left free
     // builds B(Z), the BDD of q itself — whatever q's shape: a junction is
@@ -3766,6 +3793,12 @@ DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
     if kA reads T: return T
     if kE reads F: return F
     if kA reads F and kE reads T: return undecided
+    // held: FINITE_QUERY's, ⊥ on every other path, so no closed query and
+    // no solver path reads gave_up. A skip comes after the table reads and
+    // the check point (§3), and like a stopped sweep it GIVES UP.
+    if held ≠ ⊥ and ctx.qbf_open_node_max ≤ held:
+        ctx.taint_count ← ctx.taint_count + 1
+        return undecided, given up
     B ← the BDD sweep over BIT_BLAST(kA), Z's bits free and unnarrowed,
         budgeted by ctx.qbf_open_node_max
     if B was built:                       // mathematical truths — never
@@ -3773,9 +3806,11 @@ DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
         ctx.qbf_memo[kE] ← (B ≠ 0)
         B = 1 ⇒ return T ; B = 0 ⇒ return F ; else return undecided
     // The budget stopped B: no ASK. The enclosing block that closes the
-    // re-wrap decides it, through DECIDE_FINITE and its ASK.
+    // re-wrap decides it, through DECIDE_FINITE and its ASK. Only the node
+    // budget gives up: a FAIL, a check point, the full-table flag and the
+    // id width do not.
     ctx.taint_count ← ctx.taint_count + 1   // ONE taint source per query: the
-    return undecided                        //   one stopped sweep is its one
+    return undecided, given up              //   one stopped sweep is its one
                                             //   budget hit (§1, cache scope)
 ```
 
@@ -3851,10 +3886,10 @@ inside it.
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME included, at most once, then one final pass in which each last variable takes FM, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
-| swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
-| `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
+| swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
+| `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
-| `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |
+| `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`, or neither when skipped; no `ASK` |
 | `PROCESS_ALL_BLOCKS` | one post-order pass over a finite tree; each run is eliminated once |
 | §5 size acceptance | no recursion edge: the test runs on a COMPLETED component push and only replaces its result by a re-wrap (inv. 3) |
 | the consistency check (§6) | no recursion edge: one §7 call on the positives, which never re-enters the push; it returns `F` or the push proceeds on the unchanged body |
@@ -3989,4 +4024,6 @@ algorithm's:
   absent altogether — a build without caching, the Debug build — so no result may
   depend on a hit: a miss costs time and nothing else. The structural facets
   are not caches and always exist: `|·|`, `neg`, the negative-tree flag, and
-  `atoms_memo`.
+  `atoms_memo`. Nor is `gave_up` (§1), which is state, like `taint_count`:
+  it exists in every build, so a skip it causes is the same in all of
+  them.

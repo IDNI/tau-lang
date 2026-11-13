@@ -250,6 +250,11 @@ template <NodeType node> tref binder_var(tref n);
 /// The body of a formula binder node (child 1, a `wff`).
 template <NodeType node> tref binder_body(tref n);
 
+/// The ∧/∨/¬ SKELETON with units opaque, as a traversal predicate: a walk
+/// enters a unit's head `wff` and stops at its binder node, so the head is
+/// visited and its body never walked.
+template <NodeType node> bool unit_skeleton(tref n);
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #include "dag.tmpl.h"

@@ -135,14 +135,6 @@ tref fold_small_units(tref phi, const ctx<node>& c) {
 	using tau = tree<node>;
 	bool folded = false;
 	auto down = [](tref m) { return m; };
-	// ∧, ∨ and ¬ alone. A unit's head `wff` is entered and its binder
-	// node turned away, so the head's `up` fires and its body is never
-	// walked (`process_node`'s convention).
-	auto skeleton = [](tref m) {
-		const tau& t = tau::get(m);
-		return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or)
-			|| t.is(tau::wff_neg);
-	};
 	auto up = [&](tref r) -> tref {
 		if (is_child_quantifier<node>(r)) {
 			if (formula_size<node>(r) > guard_size_max) return r;
@@ -166,7 +158,8 @@ tref fold_small_units(tref phi, const ctx<node>& c) {
 			return simplified_or_join<node>(members<node>(r));
 		return r;
 	};
-	return pre_order<node>(phi).apply_unique_pure(down, skeleton, up);
+	return pre_order<node>(phi).apply_unique_pure(down,
+		unit_skeleton<node>, up);
 }
 
 // --- the pass ---------------------------------------------------------------------

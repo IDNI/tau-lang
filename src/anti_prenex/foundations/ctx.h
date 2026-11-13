@@ -69,12 +69,13 @@ namespace idni::tau_lang::anti_prenexing {
 /**
  * @brief §1 `ctx`, the per-component context set up by §5 `PUSH_EX_BLOCK`.
  *
- * The GLOBAL members of the spec's table — `taint_count` and the memo tables
- * — are not stored here. They are reached through `taint_count<node>()` and
- * the table functions below (§1: "the global tables, cross-run, never
- * reset"). The CALL STATE — `expand_depth` and `expand_cases` — is the
- * call's, shared by its components (`case_budget_scope`). Everything stored
- * here is component-scoped, but for `kf`, the phase's callback.
+ * The GLOBAL members of the spec's table — `taint_count`, `gave_up` and the
+ * memo tables — are not stored here. They are reached through
+ * `taint_count<node>()`, `gave_up<node>()` and the table functions below
+ * (§1: "the global tables, cross-run, never reset"). The CALL STATE —
+ * `expand_depth` and `expand_cases` — is the call's, shared by its
+ * components (`case_budget_scope`). Everything stored here is
+ * component-scoped, but for `kf`, the phase's callback.
  */
 template <NodeType node>
 struct ctx {
@@ -137,6 +138,13 @@ size_t taint_count();
 /// FORMULA node type here, the one whose tables the wrapper guards.
 template <NodeType node>
 void taint();
+
+/// §1 `gave_up`: a binder unit → the largest `qbf_open_node_max` under which
+/// an open query that holds or re-wraps into it GAVE UP (§7 `FINITE_QUERY`).
+/// GLOBAL, never reset or flushed, never gated: a hit skips a sweep, so it is
+/// state like `taint_count`, not a cache. An entry dies with its unit node.
+template <NodeType node>
+subtree_unordered_map<node, size_t>& gave_up();
 
 // --- the call: its time limit, FAIL and the case budget --------------------------
 

@@ -85,6 +85,13 @@ size_t taint_count() { return detail::taint_counter<node>(); }
 template <NodeType node>
 void taint() { ++detail::taint_counter<node>(); }
 
+template <NodeType node>
+subtree_unordered_map<node, size_t>& gave_up() {
+	static auto& m = tree<node>::template create_cache<
+		subtree_unordered_map<node, size_t>>();
+	return m;
+}
+
 // --- the call: its time limit, FAIL and the case budget --------------------------
 
 namespace detail {
