@@ -127,7 +127,8 @@ struct pass {
 	size_t width_of(size_t type) {
 		if (type == 0) return 0;
 		auto [it, fresh] = widths.try_emplace(type, 0);
-		if (fresh) it->second = pack_modular_width<node>(type);
+		if (fresh) it->second = pack_type_has_arith_ops<node>(type)
+			? pack_modular_width<node>(type) : 0;
 		return it->second;
 	}
 
@@ -447,9 +448,11 @@ tref normalize_arith(tref t, const SimplifyBoolean& simplify_boolean,
 	t = tau::trim_right_sibling(t);
 	const tau& x = tau::get(t);
 	if (!x.is(tau::bf) || x.get_ba_type() == 0) return t;
-	const size_t width = pack_modular_width<node>(x.get_ba_type());
+	const size_t type = x.get_ba_type();
+	const size_t width = pack_modular_width<node>(type);
 	if (width == 0) return t;
 	return memo(t, [&]() -> tref {
+		if (!pack_type_has_arith_ops<node>(type)) return simplify_boolean(t);
 		if (width == 1) return simplify_boolean(
 			normalize_arith_detail::width_1_boolean<node>(t));
 		return normalize_arith_detail::pass<node, SimplifyBoolean>(
@@ -466,7 +469,8 @@ arith_form normalize_arith_form(tref t,
 	DBG(assert(tau::use_hooks);)
 	t = tau::trim_right_sibling(t);
 	const size_t type = tau::get(t).get_ba_type();
-	DBG(assert(type && pack_modular_width<node>(type) >= 2);)
+	DBG(assert(type && pack_modular_width<node>(type) >= 2
+		&& pack_type_has_arith_ops<node>(type));)
 	// The pass ends here, so its form is moved out rather than copied.
 	normalize_arith_detail::pass<node, SimplifyBoolean> p(simplify_boolean);
 	return std::move(p.form_of(t, type));
@@ -486,7 +490,8 @@ arith_equation normalize_arith_equation(tref l, tref r,
 	size_t type = tau::get(l).get_ba_type();
 	if (type == 0) type = tau::get(r).get_ba_type();
 	const size_t width = type ? pack_modular_width<node>(type) : 0;
-	if (width < 2) return { lone(l), lone(r), std::nullopt };
+	if (width < 2 || !pack_type_has_arith_ops<node>(type))
+		return { lone(l), lone(r), std::nullopt };
 	auto pinned = [](tref v, tref other) {
 		return tau::get(v).child_is(tau::variable)
 			&& !std::ranges::binary_search(get_free_vars<node>(other),

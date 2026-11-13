@@ -169,7 +169,7 @@ tref normalize_atomic_formula_operators(tref fm) {
 }
 
 // The value an equation `v = c` or `v' = c` (either side) pins the variable v
-// to, when v's type has modular semantics (pack_modular_width) and c is a
+// to, when v's type has a modular width (pack_modular_width) and c is a
 // constant of that type; nullopt for any other equation.
 template <NodeType node>
 std::optional<std::pair<tref, uint64_t>> modular_variable_pin(

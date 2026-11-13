@@ -72,6 +72,30 @@ struct ba_descriptor<Bool, node<PackBAs...>>
 		return bf_constant(Bool(value != 0));
 	}
 
+	/// @brief One atom: Bool is a finite Boolean algebra of width 1.
+	static size_t modular_width(size_t) { return 1; }
+
+	/// @brief The one binary digit of the Bool constant @p c, a bf or its
+	/// child; nullopt for anything else.
+	static std::optional<std::string> modular_bits(size_t, tref c) {
+		const tau& t = tau::get(c);
+		const tau& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (x.is(tau::bf_f) || x.is(tau::bf_t))
+			return x.is(tau::bf_t) ? "1" : "0";
+		if (!x.is_ba_constant()) return std::nullopt;
+		const auto v = x.get_ba_constant();
+		const Bool* b = std::get_if<Bool>(&v);
+		if (b == nullptr) return std::nullopt;
+		return b->is_one() ? "1" : "0";
+	}
+
+	/// @brief The Bool constant of the one binary digit @p bits; nullptr
+	/// when it is not one.
+	static tref modular_constant(size_t, std::string_view bits) {
+		if (bits != "0" && bits != "1") return nullptr;
+		return bf_constant(Bool(bits == "1"));
+	}
+
 	/// @brief @p x in normal form, through normalize_bool; never fails.
 	static result<Bool> normalize(const Bool& x) {
 		return result<Bool>{normalize_bool(x)};

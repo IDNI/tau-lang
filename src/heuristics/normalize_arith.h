@@ -5,7 +5,8 @@
  * @brief NORMALIZE_ARITH: the one spelling of a term of an arithmetic type.
  *
  * An ARITHMETIC TYPE of width n is one whose values are the integers
- * 0 .. 2^n - 1 under arithmetic modulo 2^n (`pack_modular_width`). Its terms
+ * 0 .. 2^n - 1 (`pack_modular_width`) and whose arithmetic operators compute
+ * modulo 2^n (`pack_type_has_arith_ops`). Its terms
  * are read as ARITHMETIC FORMS: monomials with coefficients modulo 2^n plus a
  * constant, every coefficient nonzero. A form is read through `+`, `-`, `*`,
  * `<<` by a constant and the complement `f'`, read as `-f - 1`; everything

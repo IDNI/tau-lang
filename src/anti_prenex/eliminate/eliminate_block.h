@@ -56,7 +56,7 @@ enum class method_kind { none, atomless, finite, omcat };
  * every one is finite and one algebra owns them all (`pack_owner_index`),
  * and `none` otherwise.
  *
- * EVERY OTHER SINGLE TYPE — the untyped id `0`, `bool`, `nat` — is OUTSIDE
+ * EVERY OTHER SINGLE TYPE — the untyped id `0`, `nat` — is OUTSIDE
  * the algorithm: not a row but a CALLER BUG, a block of such a type must
  * never reach the push. Debug asserts; Release answers `none`, so that the
  * one graceful exit (a re-wrap, invariant 3) still applies.

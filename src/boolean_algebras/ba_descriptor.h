@@ -252,12 +252,9 @@ concept ba_has_value_constant = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<tref>; };
 
 /// A finite Boolean algebra of n = modular_width atoms (0 for a type that is
-/// not), atom i of weight 2^i: its values are the integers 0 .. 2^n - 1, read
-/// with unsigned modular semantics: the Boolean operators bitwise, + - *
-/// modulo 2^n, / % unsigned, shifts logical, the comparisons unsigned, and a
-/// cast to it keeps the value mod 2^n. The operators compute at the type's
-/// width once an atom is elaborated by widening; a caller reading raw
-/// unelaborated atoms asks pack_widening_active itself.
+/// not), atom i of weight 2^i: its values are the integers 0 .. 2^n - 1, the
+/// Boolean operators acting bitwise. Its arithmetic, where it has any, is
+/// documented at ba_arith_ops_v.
 /// modular_bits reads the value of a constant as n binary digits, most
 /// significant first, so digit n-1-i tells whether atom i lies below it
 /// (nullopt when it holds none); modular_constant builds the constant of such
@@ -450,6 +447,11 @@ concept ba_has_type_tree_for = ba_has_descriptor_v<Node, BA>
  * per-element lambda, and a name is what the conformance test enumerates.
  */
 /// @brief The grammar's arithmetic term operators apply to @p BA's type.
+/// On a type of modular_width n > 0 they compute unsigned modulo 2^n:
+/// + - * modulo 2^n, / % unsigned, shifts logical, the comparisons unsigned,
+/// and a cast to it keeps the value mod 2^n. They compute at the type's width
+/// once an atom is elaborated by widening; a caller reading raw unelaborated
+/// atoms asks pack_widening_active itself.
 template <typename Node, typename BA>
 constexpr bool ba_arith_ops_v = [] {
 	if constexpr (ba_has_descriptor_v<Node, BA> && requires {

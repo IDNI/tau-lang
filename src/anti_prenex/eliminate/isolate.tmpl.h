@@ -96,7 +96,7 @@ arith_reading<node>::arith_reading(tref c, const block& X) {
 	size_t type = tau::get(l).get_ba_type();
 	if (type == 0) type = tau::get(r).get_ba_type();
 	const size_t width = type ? pack_modular_width<node>(type) : 0;
-	if (width < 2) {
+	if (width < 2 || !pack_type_has_arith_ops<node>(type)) {
 		unreadable();
 		return;
 	}
@@ -988,6 +988,7 @@ bool takes_part(const part<node>& p, const block& xs) {
 	if (p.vars.empty()) return false;
 	const size_t type = tau::get(p.vars.front()).get_ba_type();
 	if (pack_modular_width<node>(type) < 2
+		|| !pack_type_has_arith_ops<node>(type)
 		|| std::ranges::any_of(p.vars, [type](tref v) {
 			return tau::get(v).get_ba_type() != type; })
 		|| std::ranges::none_of(p.conjuncts, [&xs](tref m) {

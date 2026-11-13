@@ -693,12 +693,13 @@ tref pack_value_constant(size_t ba_type, size_t value) {
 }
 
 /**
- * @brief The width n when the values of @p ba_type are the integers
- * 0 .. 2^n - 1 under unsigned modular semantics, from the BA that owns it.
+ * @brief The width n when @p ba_type is a finite Boolean algebra of n atoms,
+ * its values the integers 0 .. 2^n - 1 (see ba_has_modular_bits), from the BA
+ * that owns it.
  *
  * 0 when no BA owns the type, its owner does not declare the capability, or
  * the owner answers that the type is not read that way. The answer does not
- * depend on widening (see ba_has_modular_bits).
+ * depend on widening; its arithmetic, if any, is that of ba_arith_ops_v.
  */
 template <typename Node>
 size_t pack_modular_width(size_t ba_type) {
@@ -766,7 +767,7 @@ std::optional<bool> pack_decide_ground(size_t ba_type, tref form) {
 
 /**
  * @brief The value of the constant @p c of @p ba_type as its n binary digits,
- * most significant first, when the type is read with modular semantics (see
+ * most significant first, when the type has a modular width (see
  * pack_modular_width); nullopt otherwise.
  */
 template <typename Node>
@@ -781,8 +782,8 @@ std::optional<std::string> pack_modular_bits(size_t ba_type, tref c) {
 
 /**
  * @brief The constant of @p ba_type whose n binary digits, most significant
- * first, are @p bits; nullptr when the type is not read with modular
- * semantics or @p bits are not n binary digits.
+ * first, are @p bits; nullptr when the type has no modular width or @p bits
+ * are not n binary digits.
  */
 template <typename Node>
 tref pack_modular_constant(size_t ba_type, std::string_view bits) {

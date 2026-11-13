@@ -873,7 +873,7 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 	// which fold a constant-only atom, equal sides and a side against its
 	// complement. In the backed regime `simplify_term` is the identity.
 	tref res = atom;
-	if (width >= 2) {
+	if (width >= 2 && pack_type_has_arith_ops<node>(type)) {
 		res = arithmetic_spelling<node>(atom, l, r, type, width, rg);
 		if (auto [s, flip] = unwrap_neg<node>(res); flip)
 			res = s, negated = !negated;
@@ -1011,7 +1011,8 @@ const arith_form* arith_form_of(tref t) {
 	t = tau::trim_right_sibling(t);
 	const tau& x = tau::get(t);
 	const size_t type = x.get_ba_type();
-	if (!x.is(tau::bf) || type == 0 || pack_modular_width<node>(type) < 2)
+	if (!x.is(tau::bf) || type == 0 || pack_modular_width<node>(type) < 2
+		|| !pack_type_has_arith_ops<node>(type))
 		return nullptr;
 	return &memoised<node, table::arith_form_memo>(t, [t] {
 		return normalize_arith_form<node>(t, simplify_plain<node>); });

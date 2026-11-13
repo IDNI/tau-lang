@@ -305,14 +305,15 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * @brief §3 `SIMPLIFY_ATOM(a, order = ∅)`: ONE recipe in both regimes. `a`
  * is a `wff` atom, optionally under one `¬`, which is folded through.
  *
- * The sides go through `simplify_term` — on a type of modular width at
- * least 2 (`pack_modular_width`) the ARITHMETIC SPELLING below instead, and
- * on width 1 in the plain regime `normalize_arith`, which rewrites `⊞` and
- * `⊟` to `+` and `×` to `·` before `simplify_term` — and the atom is rebuilt
- * through the construction hooks, which fold a constant-only atom and equal
- * sides. For a
- * (¬)equation the joint ring sum `l + r` (`term_of`) then DECIDES the atom
- * and does nothing else: `0` decides `=` as `T`, a nonzero constant as `F`,
+ * The sides go through `simplify_term` — on an arithmetic type
+ * (`pack_type_has_arith_ops`) of modular width at least 2
+ * (`pack_modular_width`) the ARITHMETIC SPELLING below instead, and on width
+ * 1 in the plain regime `normalize_arith`, which on an arithmetic type
+ * rewrites `⊞` and `⊟` to `+` and `×` to `·` before `simplify_term` — and
+ * the atom is rebuilt through the construction hooks, which fold a
+ * constant-only atom and equal sides. For a (¬)equation the joint ring sum
+ * `l + r` (`term_of`) then DECIDES the atom and does nothing else: `0`
+ * decides `=` as `T`, a nonzero constant as `F`,
  * dually for `≠`. It is what sees two sides no hook can compare, two `BDD_ID`
  * nodes above all. In the plain regime the decision is `simplify_term` of
  * the sum, skipped when either simplified side is `0`.
@@ -323,7 +324,7 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * atom CARRIES. A NONZERO answer decides `=` as `F`.
  *
  * THE DISEQUATION CONVERSION, in both regimes, of a disequation the
- * decision leaves standing in a type with modular width `n`: in `bv[1]` the
+ * decision leaves standing in a type with modular width `n`: for `n = 1` the
  * complement literal `single_atom_complement` writes, `l = r′` or a constant
  * side complemented; for `n ≥ 2`, `l = r + q`, a side `0` becoming `q`, the
  * join of the leaves of `l + r` when that join is an atom `q`.
