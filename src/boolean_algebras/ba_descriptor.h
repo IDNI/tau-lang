@@ -536,6 +536,10 @@ concept ba_descriptor_complete =
                    -> std::convertible_to<bool>;                     }
  && requires { { ba_descriptor<BA, Node>::non_aba_omcat }
                    -> std::convertible_to<bool>;                     }
+	// anti-prenexing eliminates a block by its type's row, so every BA takes
+	// exactly one: atomless, finite (modular_bits) or non_aba_omcat
+ && (ba_descriptor<BA, Node>::atomless + ba_descriptor<BA, Node>::non_aba_omcat
+        + ba_has_modular_bits<Node, BA>) == 1
 	// type system
  && requires(tref t) {
         { ba_descriptor<BA, Node>::matches_type(t) }

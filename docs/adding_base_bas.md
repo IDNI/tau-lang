@@ -106,7 +106,9 @@ mandatory members, one `requires` per line, so an omitted member is reported
 against the line naming it:
 
 - **identity and classification** — `type_name`, `default_type_priority`,
-  `atomless`, `non_aba_omcat`
+  `atomless`, `non_aba_omcat`; every algebra takes exactly one row:
+  `atomless`, finite (`modular_bits`, in the optional table) or
+  `non_aba_omcat`
 - **type system** — `matches_type` (by tree), `type_tree`, `owns_type` (by
   id)
 - **constants** — `is_one`, `is_zero`, `is_closed` (each returns a

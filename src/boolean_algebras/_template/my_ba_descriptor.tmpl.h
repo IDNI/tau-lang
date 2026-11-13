@@ -32,10 +32,9 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 	/** @brief Lower wins when core picks a pack's default type. */
 	static constexpr int default_type_priority = 50;
 
-	/** @brief An atomless Boolean algebra? A two-element one is not. */
-	static constexpr bool atomless = false;
-
-	/** @brief An ω-categorical theory that is not a Boolean algebra? */
+	/** @brief Placeholder row: pick exactly one of atomless, finite (declare
+	 * modular_bits) or non_aba_omcat for your algebra. */
+	static constexpr bool atomless = true;
 	static constexpr bool non_aba_omcat = false;
 
 	// ── type system ─────────────────────────────────────────────────────
@@ -57,6 +56,10 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 	static result<my_ba> normalize(const my_ba& x) {
 		return result<my_ba>{x};
 	}
+	static result<my_ba> splitter(const my_ba& x, splitter_type) {
+		return result<my_ba>{x};
+	}
+	static tref splitter_one(tref) { return nullptr; }
 
 	// ── term rewriting owned by this BA ─────────────────────────────────
 	static tref simplify_symbol(tref sym) { return sym; }

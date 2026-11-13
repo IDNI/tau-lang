@@ -16,6 +16,8 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
+#include <variant>
 
 #include "tau_tree.h"
 #include "tau_diagnostics.h"
@@ -155,6 +157,31 @@ struct ba_descriptor<ext_ba, node<PackBAs...>> {
 	static tref zero_constant(size_t) {
 		return tau::get(tau::bf, tau::get_ba_constant(
 			typename tau::constant(ext_ba{ false }), type_tree()));
+	}
+
+	/** @brief Owner-gated: one atom, so ext is finite of width 1. */
+	static size_t modular_width(size_t) { return 1; }
+
+	/// @brief The one binary digit of the ext constant @p c, a bf or its
+	/// child; nullopt for anything else.
+	static std::optional<std::string> modular_bits(size_t, tref c) {
+		const tau& t = tau::get(c);
+		const tau& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (x.is(tau::bf_f) || x.is(tau::bf_t))
+			return x.is(tau::bf_t) ? "1" : "0";
+		if (!x.is_ba_constant()) return std::nullopt;
+		const auto v = x.get_ba_constant();
+		const ext_ba* b = std::get_if<ext_ba>(&v);
+		if (b == nullptr) return std::nullopt;
+		return b->value ? "1" : "0";
+	}
+
+	/// @brief The ext constant of the one binary digit @p bits; nullptr
+	/// when it is not one.
+	static tref modular_constant(size_t, std::string_view bits) {
+		if (bits != "0" && bits != "1") return nullptr;
+		return tau::get(tau::bf, tau::get_ba_constant(
+			typename tau::constant(ext_ba{ bits == "1" }), type_tree()));
 	}
 
 	/**
