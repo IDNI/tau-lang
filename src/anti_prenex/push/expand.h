@@ -29,6 +29,8 @@
 #include "../normalisers/simplify.h"
 #include "../shared/cofactors.h"
 #include "../eliminate/eliminate_block.h"
+#include "../eliminate/isolate.h"
+#include "../witness/witness.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -56,13 +58,26 @@ std::optional<trefs> fold_decided(const trefs& C, const block& X,
  * `E` is the plain conjuncts through `FOLD_DECIDED`, whose `F` is the answer.
  * `D` minimises (the prio of its innermost block variable, its member count,
  * content order), so the expansion order is fixed by content and converging
- * states build equal memo keys. Its members are taken smallest first; each
- * case is `SIMPLIFY`d over `E` and the member alone. The cases need not be
- * disjoint, since `∃X` distributes over `∨`, so none carries the complement
- * of another. A dead case builds nothing; a member proven `T` makes `D` `T`;
- * a case deciding `T` ends the expansion. Each case reads the clock first
- * (§3 time limit); past the limit, or after a FAIL (§7), the input comes
- * back re-wrapped.
+ * states build equal memo keys. Every member of `D` goes through
+ * `FOLD_DECIDED` before any case: a dead one builds nothing, and a member
+ * proven `T` makes `D` `T` before any case is pushed. The live ones are
+ * pushed in THE CASE ORDER below; each case is `SIMPLIFY`d over `E` and the
+ * member alone. The cases need not be disjoint, since `∃X` distributes over
+ * `∨`, so none carries the complement of another. A case deciding `T` ends
+ * the expansion. Each case reads the clock first (§3 time limit); past the
+ * limit, or after a FAIL (§7), the input comes back re-wrapped.
+ *
+ * THE CASE ORDER aims at the first `T`, which ends the expansion. The ∨-join
+ * is a function of the member set, so the order selects only the exit taken.
+ * With two live members or more, one key per member, a pure function of `ψ`
+ * and `X`, compared in turn: a
+ * SURE BINDER's rank (finite and open blocks only), GUARDED (open blocks: a
+ * conjunct free of `X`, so the case is never `T` alone), no PIN (an affine
+ * `cof_pin` on a block variable), a nested ∨ that is no negative tree, the
+ * weight `c·2ʰ`, the size; then content order. `c` sums the conjuncts
+ * touching `X`; `h` sums their bits, each at most `case_literal_bits_max`
+ * and in all at most `case_bits_max`. A sure binder goes last when another
+ * member is unguarded, else first.
  *
  * THE SURVIVING-BINDER EXIT, finite types only: a case whose result holds,
  * on its ∧/∨/¬ skeleton, a unit binding a variable of `X` stops the

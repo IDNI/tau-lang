@@ -340,6 +340,8 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), and `FOLD_SMALL_UNITS` as that of a unit (§6). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `arc_max` | the most arcs `ARCS` takes, after the pair merge (§7, arithmetic isolation); `0` switches `ARCS` off. `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `enum_max` | the most values the constant bounds of `ENUMERATE` may allow (§7, arithmetic isolation); `0` switches `ENUMERATE` off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
+| `case_literal_bits_max` | the most bits `EXPAND`'s case order charges one conjunct of a member, or the constant bounds of one variable (§6, the case order). `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
+| `case_bits_max` | the most bits `EXPAND`'s case order charges one member (§6, the case order). `16`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
 | `gave_up` | STATE, GLOBAL, never reset or flushed: binder unit → the largest `qbf_open_node_max` under which an open query GAVE UP while it held or re-wrapped into that unit, keyed by the unit node itself. Written and read by `FINITE_QUERY` alone (§7), where an open query is skipped when its budget is at most the entry of a unit on its clause's ∧/∨/¬ skeleton, units opaque, or of its own re-wrap. No result table: a hit skips a sweep, so it exists in every build, as `taint_count` does. An entry goes with its unit node, so it holds no more than the live tree. A changed budget needs no flush: the entry holds the budget it was made under |
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
@@ -361,7 +363,8 @@ arithmetic form (NORMALIZE_ARITH, §3):
 
 Every constant above (`K`, `K′`, the open budget, `K″`, `γ`, the floor,
 the propagation factor, the width budget, the occurrence limit, the case
-budget and the arc and value caps) is provisional pending benchmarks.
+budget, the arc and value caps and the case order's bit caps) is
+provisional pending benchmarks.
 
 COMPONENT STATE — `type`, `prio`, the six component knobs and
 `keep_functional` — is set at component setup (§5) and
@@ -378,7 +381,9 @@ changed one applies from the next component on; `propagate_growth`,
 and the joins, which run in every
 phase without a ctx, and are read bare at every use; `expand_case_max` is
 read bare too, because its budget spans components; `arc_max` and
-`enum_max` belong to the arithmetic isolation and are read bare there.
+`enum_max` belong to the arithmetic isolation and are read bare there;
+`case_literal_bits_max` and `case_bits_max` belong to `EXPAND`'s case
+order, a function of the expanded formula alone, and are read bare there.
 
 The two conventions are distinct and cannot be merged: `order` is the global
 order over every variable, the innermost block at the bottom, where BDD
@@ -578,7 +583,9 @@ expansion the cold run stopped: the two results may differ, both sound
    unate binders before its partition (§5), elimination tries
    witnesses before methods, the push kills binders — pin, case pin — then
    factors a shared disjunct, then decomposes licensed before expanding, and
-   `EXPAND` queues cheap members first. A new branch joins the ladder at its
+   `EXPAND` queues its members by expected cost to the first `T`, within a
+   class a member that expands again behind the conjunctions of literals
+   (§6, the case order). A new branch joins the ladder at its
    cost class — never ahead of a cheaper one.
 
 ---
@@ -2292,18 +2299,21 @@ EXPAND(ψ, X, ctx):
         //   Expanding the disjunct whose latest variable is outermost retires
         //   variables in quantifier order — once every disjunct touching x is
         //   expanded, x settles (scope narrowing) and drains.
-    acc ← an empty SIMPLIFIED_OR_JOIN
-    for d in stable_sort(members of D, by |d|):       // 2d's convention: cheap
-                                                      //   deciders first — the
-                                                      //   literals, then the
-                                                      //   rest
+    L ← []                                   // the live members
+    for d in members of D:
         dc ← FOLD_DECIDED(the conjuncts of d, X, ctx)   // a nested tree among
                                                        //   them: literal-wise
         if dc = F: continue                  // dead case: no copy built
         if dc = []:                          // a member proven T makes D T:
             return PUSH_BLOCK(SIMPLIFIED_AND_JOIN(⋀E, ⋀(S ∖ {D})), X, ctx)
-                                             //   ψ is E ∧ S′ — one push, no
-                                             //   cases, the built ones subsumed
+                                             //   ψ is E ∧ S′ — one push,
+                                             //   before any case
+        append (d, dc) to L
+    acc ← an empty SIMPLIFIED_OR_JOIN
+    for (d, dc) in stable_sort(L, by CASE_KEY):   // THE CASE ORDER, below:
+                                                  //   one key per member,
+                                                  //   ties in content order;
+                                                  //   no key when |L| ≤ 1
         c ← SIMPLIFY(⋀E ∧ ⋀dc)          // DEEP, but over E ∪ d alone — the
                                   //   pending disjuncts S∖{D} are NEVER
                                   //   re-simplified: normalization is paid
@@ -2336,6 +2346,70 @@ EXPAND(ψ, X, ctx):
         if stopped: ctx.taint_count ← ctx.taint_count + 1
         return u
 ```
+
+**The case order.** `EXPAND` runs under `∃` alone — a `∀` run is pushed as
+`¬∃¬` — so its loop ends at the first case that comes back `T`, and the live
+members are pushed in the order likeliest to reach that `T` early. The
+∨-join is a function of the member set, so the order selects only the exit
+taken — a `T`, the surviving binder or the case budget — and a refutation
+pushes the same cases in every order. `CASE_KEY` is a pure function of `ψ`
+and `X`: it reads no `prio`, no memo state, no spent case and no clock. It is
+computed once per member, in integers only, and not at all when one member
+at most is live; its parts are compared in turn:
+
+```
+CASE_KEY(d) = ( binder_rank,    // the sure binder, below; 1 for every member
+                                //   outside a finite open block
+                guarded,        // ψ open: d has a conjunct free of X
+                no_pin,         // d has no pin
+                multiplies,     // d has a nested ∨ that is no negative tree
+                c(d) · 2^h(d),  // in 64 bits
+                |d| )
+```
+
+- `ψ` is OPEN when it has a free variable outside `X`. There a conjunct free
+  of `X` is stripped by the wrapper and stays a conjunct of the result, so the
+  case of a GUARDED member is never `T` alone: it goes after the unguarded
+  ones.
+- A PIN is `cof_pin(ℓ, x)` (§3) on a positive equation `ℓ` of `d` and some
+  `x ∈ X ∩ FV(ℓ)` whose witness is AFFINE — the width guard's shape test
+  alone; its test over the case is not run (§3). An odd ring-linear equation
+  is no pin. The next step of a pin member's case deletes a binder, so the pin
+  members form a class ahead of all but the binder rank and `guarded`.
+- `multiplies` keeps a member whose case expands again behind the
+  conjunctions of literals (inv. 8).
+- `c(d)` is the summed size of the top-level conjuncts of `d` that touch `X`.
+  `h(d)`, the bits of the share of the space `d` is estimated to keep, is
+  `min(case_bits_max, Σ b)`: one charge per such conjunct, after
+  `FOLD_DECIDED`, and one per bare block variable for its constant bounds,
+  each at most `case_literal_bits_max`:
+
+| conjunct `ℓ` of `d` touching `X` | `b(ℓ)` |
+|---|---|
+| a negated equation; a negative tree; a nested ∨ that is no negative tree | `0` |
+| a positive equation with a STRICT pin, or with a usable `COF` entry (§1) on a block variable whose residual `p` is `0` | `0` |
+| a positive equation with a WEAK pin, or ring-linear (§7, THE READING) with an odd coefficient on a block variable | `1` |
+| any other positive equation | `case_literal_bits_max` |
+| an order atom bounding a bare block variable `x` against a constant | none of its own: the constant bounds of `x` in `d`, together, are charged `min(case_literal_bits_max, n − ⌊log₂ k⌋)`, `n` the width and `k` the values left by the interval of their ends (`COUNT`'s ends, §7); `case_literal_bits_max` when `k = 0` |
+| any other order atom, an end that is a term included | `1` |
+| a binder unit, a reference, a temporal operator, anything else | `case_literal_bits_max` |
+
+  `E`'s bounds are not counted. In a type without a width every row but the
+  bounds row applies. The estimate decides nothing: an empty interval is
+  charged, never folded.
+- THE SURE BINDER, in a finite open block only. A member is a sure binder
+  when a conjunct of it touching `X` is a reference or a temporal operator,
+  or `¬` over one, or holds a block variable `x` that is an arithmetic
+  CANDIDATE (§7) of that conjunct, read there `unread`, or `unreadable`
+  outside every `min`, `max`, shift, division and remainder, and that nothing
+  in `E ∧ d` takes: no pin on `x`, no positive ring-linear equation with an
+  odd coefficient on `x`, and no constant upper bound on `x` with at most
+  `enum_max` values its constant bounds allow (`ENUMERATE`, §7). `E` is read
+  once per `EXPAND`. A sure binder's case ends the expansion at the
+  surviving-binder exit unless a `T` comes first. When another live member
+  is unguarded a `T` can come, and the sure binder goes last (`binder_rank`
+  `2`); otherwise no case is `T` alone, and it goes first (`binder_rank`
+  `0`), the cheapest way to the re-wrap.
 
 **The surviving-binder exit** (finite types only). `r` holds a surviving
 binder over `X` when a unit reached through its ∧, ∨ and ¬ — never inside a

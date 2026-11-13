@@ -379,10 +379,9 @@ TEST_CASE("X3: a dead case builds no copy") {
 }
 
 TEST_CASE("X4: a member proven T makes D T") {
-	// `D = ¬(f = 0) ∨ x·y = 0` with FD2's `f`. `x·y = 0` is the smaller
-	// member and is expanded first; then `¬(f = 0)` folds to `T`, so `ψ`
-	// is `E` alone: one push of `¬(x·z = 0)`, `z ≠ 0`, which subsumes the
-	// case built before it.
+	// `D = ¬(f = 0) ∨ x·y = 0` with FD2's `f`. Every member is folded
+	// before any case, and `¬(f = 0)` folds to `T`, so `ψ` is `E` alone:
+	// one push of `¬(x·z = 0)`, `z ≠ 0`, and no case is built.
 	fixture f = make("ex x ((((x' & {A}:sbf) | (x & {B}:sbf)) != 0 "
 		"|| x & y = 0) && x & z != 0).");
 	REQUIRE(find_ba_type<node_t>(f.P[0]) == sbf_type_id<node_t>());
@@ -394,8 +393,8 @@ TEST_CASE("X4: a member proven T makes D T") {
 }
 
 TEST_CASE("X5: a case that decides T leaves the later cases unbuilt") {
-	// `x = 0` is the smaller member, and `∃x(x = 0 ∧ x·z = 0)` is `T`: the
-	// ∨-join is decided and `¬(x·w = 0)` is never built.
+	// `x = 0` pins `x`, so its case comes first, and `∃x(x = 0 ∧ x·z = 0)`
+	// is `T`: the ∨-join is decided and `¬(x·w = 0)` is never built.
 	fixture f = make("ex x ((x = 0 || xw != 0) && xz = 0).");
 	REQUIRE(disjunctive(f).size() == 1);
 	REQUIRE(ap::members<node_t>(disjunctive(f)[0]).size() == 2);
@@ -407,11 +406,13 @@ TEST_CASE("X5: a case that decides T leaves the later cases unbuilt") {
 TEST_CASE("X5b: the inner expansion through the floor decides T at its first "
 	"case") {
 	// The two disjunctions tie on prio and member count, so content order
-	// picks `D = x·y = 0 ∨ x·w = 0`. Its first case, `x·y = 0` (`x·w = 0`
-	// alike), pushes `x·y = 0 ∧ (x·z = 0 ∨ ¬(x·m = 0))`, which no cheaper
-	// step takes, back to the floor; there the smaller member `x·z = 0`
-	// gives `∃x(x·y = 0 ∧ x·z = 0)`, `T` at `x := 0`, which decides the
-	// inner ∨-join and then the outer one: two of the four members built.
+	// picks `D = x·y = 0 ∨ x·w = 0`. Its members tie on every part of the
+	// case key, each a residual `0` on `x` and no pin, so content order
+	// pushes `x·y = 0` first: `x·y = 0 ∧ (x·z = 0 ∨ ¬(x·m = 0))`, which no
+	// cheaper step takes, back to the floor. There both members charge no
+	// bits, so the lighter `x·z = 0` goes first and gives
+	// `∃x(x·y = 0 ∧ x·z = 0)`, `T` at `x := 0`, which decides the inner
+	// ∨-join and then the outer one: two of the four members built.
 	fixture f = make("ex x ((xy = 0 || xw = 0) && (xz = 0 || xm != 0)).");
 	const trefs S = disjunctive(f);
 	REQUIRE(S.size() == 2);
@@ -471,11 +472,12 @@ TEST_CASE("X8: each case reads the clock first") {
 #ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("X9: a finite case that leaves the block variable bound stops the "
 	"expansion") {
-	// `D = x·y = 0 ∨ (x·w = 0 ∧ x·v = 0)`, the smaller member first. Its
-	// case `x·y = 0 ∧ ¬(x·a = 0) ∧ ¬(x′·b = 0)` is a tier-2 query open in
-	// `y, a, b`, neither valid (`a = 0`) nor unsatisfiable (`y = 0`,
-	// `x = a = 1`, `b = 2`), so it re-wraps over `x`. The expansion stops
-	// there, untainted, and its input comes back re-wrapped.
+	// `D = x·y = 0 ∨ (x·w = 0 ∧ x·v = 0)`. No member pins `x` and every
+	// equation has the residual `0` on it, so the lighter `x·y = 0` goes
+	// first. Its case `x·y = 0 ∧ ¬(x·a = 0) ∧ ¬(x′·b = 0)` is a tier-2 query
+	// open in `y, a, b`, neither valid (`a = 0`) nor unsatisfiable
+	// (`y = 0`, `x = a = 1`, `b = 2`), so it re-wraps over `x`. The
+	// expansion stops there, untainted, and its input comes back re-wrapped.
 	fixture f = make("ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
 		"|| (x:bv[2] & w:bv[2] = { 0 }:bv[2] "
 		"&& x:bv[2] & v:bv[2] = { 0 }:bv[2])) "
@@ -542,11 +544,10 @@ TEST_CASE("X11: a finite expansion whose cases all eliminate is unchanged") {
 
 TEST_CASE("X12: an atomless case that keeps a binder does not stop the "
 	"expansion") {
-	// `D = ∃z(x·z = 0 ∧ z·w ≠ 0) ∨ (x·u = 0 ∧ x·v = 0 ∧ x·w ≠ 0)`, the
-	// smaller unit first. The atomless method freezes a unit with its
-	// component (§7), so that case comes back a unit over `x`; the exit is
-	// the finite method's alone, so the second case is built and
-	// eliminates.
+	// `D = ∃z(x·z = 0 ∧ z·w ≠ 0) ∨ (x·u = 0 ∧ x·v = 0 ∧ x·w ≠ 0)`. The
+	// atomless method freezes a unit with its component (§7), so the unit's
+	// case comes back a unit over `x`; the exit is the finite method's
+	// alone, so both cases are built and joined, the other one eliminated.
 	fixture f = make("ex x (((ex z (x:sbf & z:sbf = 0 "
 		"&& z:sbf & w:sbf != 0)) "
 		"|| (x:sbf & u:sbf = 0 && x:sbf & v:sbf = 0 "
@@ -723,6 +724,236 @@ TEST_CASE("B5: a non-finite expansion neither spends nor stops on the case "
 	CHECK(tau::get(got).equals_T());
 	CHECK(ap::taint_count<node_t>() == before);
 }
+
+// --- the case order -------------------------------------------------------------------
+// A budget of one live case in a finite open block shows the order: the first
+// case pushed decides `T`, or the second one is past the budget and the input
+// comes back re-wrapped, tainted.
+
+#ifdef TAU_PACK_HAS_BA_BV
+/// EXPAND from a cold table under a budget of @p cases live cases;
+/// @p tainted tells whether it tainted.
+tref expanded_within(fixture& f, size_t cases, bool& tainted) {
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	ap::flush_solver_dependent<node_t>();
+	knob_guard g(ap::expand_case_max, cases);
+	const size_t before = ap::taint_count<node_t>();
+	const tref got = expanded(f);
+	tainted = ap::taint_count<node_t>() != before;
+	return got;
+}
+
+/// The one member of the clause's one disjunctive conjunct @p pick takes.
+template <typename Pick>
+tref the_member(const fixture& f, Pick pick) {
+	const trefs S = disjunctive(f);
+	REQUIRE(S.size() == 1);
+	tref out = nullptr;
+	for (tref m : ap::members<node_t>(S[0])) if (pick(m)) {
+		REQUIRE(out == nullptr);
+		out = m;
+	}
+	REQUIRE(out != nullptr);
+	return out;
+}
+
+size_t size_of(tref n) { return ap::formula_size<node_t>(n); }
+
+TEST_CASE("O1: a larger member that keeps more values goes before a smaller, "
+	"tighter one") {
+	// `x < 2` keeps 2 of the 16 values of `x`: three bits, a weight of eight
+	// times its size. The disequations charge none, so the larger member
+	// goes first, and its case is `T`: four disequations leave a value.
+	fixture f = make("ex x ((x:bv[4] < { 2 }:bv[4] "
+		"|| (x:bv[4] != y:bv[4] && x:bv[4] != z:bv[4])) "
+		"&& x:bv[4] != w:bv[4] && x:bv[4] != v:bv[4]).");
+	const tref bound = the_member(f, ap::is_order_atom<node_t>);
+	const tref wide = the_member(f, [](tref m) {
+		return is_child<node_t>(m, tau::wff_and); });
+	REQUIRE(size_of(bound) < size_of(wide));
+	bool tainted = true;
+	CHECK(tau::get(expanded_within(f, 1, tainted)).equals_T());
+	CHECK(!tainted);
+}
+
+TEST_CASE("O2: a member that pins a block variable goes first") {
+	// `x = w′` pins `x`, and its case `w′ ≠ w ∧ w′·w ≠ 3` is `T`; the
+	// smaller and lighter `x·y = 0` pins nothing and charges no bits.
+	fixture f = make("ex x ((x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"|| (x:bv[2] = w:bv[2]' "
+		"&& !(x:bv[2] & w:bv[2] = { 3 }:bv[2]))) && x:bv[2] != w:bv[2]).");
+	const tref pin = the_member(f, [](tref m) {
+		return is_child<node_t>(m, tau::wff_and); });
+	const tref other = the_member(f, [](tref m) {
+		return !is_child<node_t>(m, tau::wff_and); });
+	REQUIRE(size_of(other) < size_of(pin));
+	bool tainted = true;
+	CHECK(tau::get(expanded_within(f, 1, tainted)).equals_T());
+	CHECK(!tainted);
+}
+
+TEST_CASE("O3: a guarded member goes after an unguarded one in an open "
+	"block") {
+	// `a = 0` is free of `x`, so the first member's case is never `T`
+	// alone, although it is the smaller and the lighter one: its weight
+	// counts `x ≠ u` alone.
+	fixture f = make("ex x (((x:bv[4] != u:bv[4] && a:bv[4] = { 0 }:bv[4]) "
+		"|| (x:bv[4] != y:bv[4] && x:bv[4] != z:bv[4])) "
+		"&& x:bv[4] != w:bv[4]).");
+	const tref guarded = the_member(f, [&f](tref m) {
+		return std::ranges::any_of(ap::members<node_t>(m), [&f](tref l) {
+			return !ap::fv_meets<node_t>(l, f.P); });
+	});
+	const tref loose = the_member(f, [&f](tref m) {
+		return std::ranges::all_of(ap::members<node_t>(m), [&f](tref l) {
+			return ap::fv_meets<node_t>(l, f.P); });
+	});
+	REQUIRE(size_of(guarded) < size_of(loose));
+	bool tainted = true;
+	CHECK(tau::get(expanded_within(f, 1, tainted)).equals_T());
+	CHECK(!tainted);
+}
+
+TEST_CASE("O4: the constant bounds of one variable are counted once") {
+	// `x < 8 ∧ x < 9 ∧ x < 10` leaves 8 of 16 values, one bit for the three
+	// bounds together: a weight of twice their summed size, `2·c`.
+	// `x·y = z` charges three bits, `8·m`; charged one bit each, the bounds
+	// would weigh `8·c`, behind it.
+	fixture f = make("ex x ((x:bv[4] & y:bv[4] = z:bv[4] "
+		"|| (x:bv[4] < { 8 }:bv[4] && x:bv[4] < { 9 }:bv[4] "
+		"&& x:bv[4] < { 10 }:bv[4])) && x:bv[4] != w:bv[4]).");
+	const tref bounds = the_member(f, [](tref m) {
+		return is_child<node_t>(m, tau::wff_and); });
+	const tref other = the_member(f, [](tref m) {
+		return !is_child<node_t>(m, tau::wff_and); });
+	REQUIRE(ap::members<node_t>(bounds).size() == 3);
+	size_t c = 0;
+	for (tref l : ap::members<node_t>(bounds)) c += size_of(l);
+	const size_t m = size_of(other);
+	REQUIRE(m < size_of(bounds));
+	REQUIRE(2 * c < 8 * m);
+	REQUIRE(m < c);
+	bool tainted = true;
+	CHECK(tau::get(expanded_within(f, 1, tainted)).equals_T());
+	CHECK(!tainted);
+}
+
+TEST_CASE("O5: a member proven T by the fold returns with no case pushed") {
+	// FD2's shape over `bv[2]`: `f = x′·3 ∪ x·1` has the residual `1`, so
+	// `¬(f = 0)` folds to `T` and `ψ` is `E` alone, pushed under a budget of
+	// no case at all.
+	fixture f = make("ex x ((((x:bv[2]' & { 3 }:bv[2]) "
+		"| (x:bv[2] & { 1 }:bv[2])) != { 0 }:bv[2] "
+		"|| x:bv[2] & y:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2] & z:bv[2] = { 0 }:bv[2])).");
+	const tref decided = the_member(f, ap::is_negated_equation<node_t>);
+	const auto dc = ap::fold_decided<node_t>(
+		ap::members<node_t>(decided), f.P, f.c);
+	REQUIRE(dc.has_value());
+	REQUIRE(dc->empty());
+	bool tainted = true;
+	const tref got = expanded_within(f, 0, tainted);
+	check_resolved(got, f);
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(!tainted);
+}
+
+TEST_CASE("O6: a sure binder goes last when another member is unguarded") {
+	// `x·y` leaves `x` unreadable, and nothing takes it: the smaller
+	// member's case would keep its binder and stop the expansion. The other
+	// member's case is `T`.
+	fixture f = make("ex x ((!(x:bv[2] * y:bv[2] = z:bv[2]) "
+		"|| (x:bv[2] != u:bv[2] && x:bv[2] != v:bv[2])) "
+		"&& x:bv[2] != w:bv[2]).");
+	const tref binder = the_member(f, [](tref m) {
+		return holds(m, tau::bf_mul); });
+	const tref other = the_member(f, [](tref m) {
+		return !holds(m, tau::bf_mul); });
+	REQUIRE(size_of(binder) < size_of(other));
+	bool tainted = true;
+	CHECK(tau::get(expanded_within(f, 1, tainted)).equals_T());
+	CHECK(!tainted);
+}
+
+TEST_CASE("O7: a sure binder goes first when every other member is "
+	"guarded") {
+	// No case is `T` alone, so the binder's case goes first although it is
+	// the heavier one, and its surviving binder stops the expansion,
+	// untainted, before the budget is spent.
+	fixture f = make("ex x (((!(x:bv[2] * y:bv[2] = z:bv[2]) "
+		"&& x:bv[2] != v:bv[2] && a:bv[2] = { 0 }:bv[2]) "
+		"|| (x:bv[2] != u:bv[2] && b:bv[2] = { 0 }:bv[2])) "
+		"&& x:bv[2] != w:bv[2]).");
+	const tref binder = the_member(f, [](tref m) {
+		return holds(m, tau::bf_mul); });
+	const tref other = the_member(f, [](tref m) {
+		return !holds(m, tau::bf_mul); });
+	REQUIRE(size_of(other) < size_of(binder));
+	bool tainted = true;
+	const tref got = expanded_within(f, 1, tainted);
+	CHECK(same(got, ap::rewrap<node_t>(f.clause, f.P)));
+	CHECK(bv_equivalent(got, f.quantified));
+	CHECK(!tainted);
+}
+
+TEST_CASE("O8: one walk per literal finds the block variables outside every "
+	"range term") {
+	// The block sorted, and what one walk of the clause finds, once each.
+	auto sorted_block = [](const fixture& f) {
+		ap::block xs = f.P;
+		std::ranges::sort(xs, tau::subtree_less);
+		return xs;
+	};
+	auto outside = [&](const fixture& f) {
+		trefs out;
+		ap::expand_detail::outside_range_terms<node_t>(f.clause,
+			sorted_block(f), out);
+		std::ranges::sort(out, tau::subtree_less);
+		out.erase(std::unique(out.begin(), out.end(), tau::subtree_equals),
+			out.end());
+		return out;
+	};
+	auto found = [](const trefs& s, tref v) {
+		return std::ranges::any_of(s, [v](tref w) { return same(w, v); });
+	};
+	SUBCASE("a variable under min, max, a shift, a division or a remainder "
+		"alone is not outside") {
+		fixture f = make("ex x ex y ex z ex u ex v (min(x:bv[4], { 1 }:bv[4]) "
+			"+ max(y:bv[4], { 2 }:bv[4]) + (z:bv[4] >> { 1 }:bv[4]) "
+			"+ (u:bv[4] / { 3 }:bv[4]) + (v:bv[4] % { 3 }:bv[4]) "
+			"= w:bv[4]).");
+		REQUIRE(f.P.size() == 5);
+		CHECK(outside(f).empty());
+	}
+	SUBCASE("a variable that also occurs bare is outside") {
+		fixture f = make("ex x (min(x:bv[4], { 1 }:bv[4]) + x:bv[4] "
+			"= y:bv[4]).");
+		const trefs got = outside(f);
+		REQUIRE(got.size() == 1);
+		CHECK(same(got[0], f.P[0]));
+	}
+	SUBCASE("a variable inside a stored term is found") {
+		fixture f = make("ex x ex y (x:bv[4] & y:bv[4] = z:bv[4]).");
+		REQUIRE(holds(f.clause, tau::BDD_ID));
+		const trefs got = outside(f);
+		CHECK(got.size() == 2);
+		for (tref x : f.P) CHECK(found(got, x));
+	}
+	SUBCASE("two candidates of one literal come back from one walk") {
+		fixture f = make("ex x ex y (x:bv[4] * y:bv[4] = { 3 }:bv[4]).");
+		const ap::block xs = sorted_block(f);
+		trefs cand;
+		ap::isolate_detail::visit_candidates<node_t>(f.clause, xs,
+			[&cand](tref v, bool) { cand.push_back(v); return true; });
+		const trefs got = outside(f);
+		CHECK(got.size() == 2);
+		for (tref x : f.P) {
+			CHECK(found(cand, x));
+			CHECK(found(got, x));
+		}
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- the small-unit fold ------------------------------------------------------------
 

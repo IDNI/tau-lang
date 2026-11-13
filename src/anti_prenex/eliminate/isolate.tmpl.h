@@ -329,6 +329,37 @@ struct count_group {
 	bool lower_term = false, upper_term = false, dead = false;
 };
 
+/// The end the order atom read by @p r gives the bound group @p g of @p o.
+template <NodeType node>
+void add_end(count_group& g, const arith_reading<node>& r,
+	const occurrence& o)
+{
+	const bool neg = r.negated(), lower = (o.side == 0) == neg;
+	const arith_form& end = r.form(1 - o.side);
+	modular_word at = end.constant;
+	const modular_word one(at.width(), 1), top = -one;
+	if (!end.terms.empty()) {
+		// A lower term is at most `2ⁿ − 2^τ`, `τ` counting its constant; an
+		// upper term `2^τ·t + c` at least `c mod 2^τ`.
+		size_t tau = lower ? at.valuation() : at.width();
+		for (const arith_summand& s : end.terms)
+			tau = std::min(tau, s.c.valuation());
+		at = lower ? -one.shl(tau) : at - at.shr(tau).shl(tau);
+		(lower ? g.lower_term : g.upper_term) = true;
+	}
+	// A strict end takes one off after `L` or `H`, never before: moved by
+	// one first, `x < z` would leave room at `z = 0`.
+	if (lower) {
+		if (!neg && at == top) g.dead = true;
+		else if (!neg) at = at + one;
+		if (g.lo < at) g.lo = std::move(at);
+	} else {
+		if (!neg && at.is_zero()) g.dead = true;
+		else if (!neg) at = at - one;
+		if (at < g.hi) g.hi = std::move(at);
+	}
+}
+
 /// The moves `ISOLATE_PART` may make: ALL, or the SAFE ones, which bring in
 /// no new multiplier and no mask; RANGE RENAME is among them.
 enum class move_set : unsigned char { all, safe };
@@ -418,9 +449,6 @@ private:
 	/// The bound @p o is in @p e, if it is one.
 	std::optional<fm_bound> bound_of(const read_conjunct<node>& e,
 		const occurrence& o);
-	/// The end the order atom @p e gives the bound group @p g of @p o.
-	void add_end(count_group& g, const read_conjunct<node>& e,
-		const occurrence& o) const;
 	/// COUNT's threshold `k₀` over the disequation valuations @p diseqs and
 	/// the bound @p groups, from @p start, the width or a pivot's valuation:
 	/// the first that passes the test, or nothing.
@@ -630,35 +658,6 @@ std::optional<fm_bound> part_isolation<node>::bound_of(
 }
 
 template <NodeType node>
-void part_isolation<node>::add_end(count_group& g,
-	const read_conjunct<node>& e, const occurrence& o) const
-{
-	const bool neg = e.r.negated(), lower = (o.side == 0) == neg;
-	const arith_form& end = e.r.form(1 - o.side);
-	modular_word at = end.constant;
-	if (!end.terms.empty()) {
-		// A lower term is at most `2ⁿ − 2^τ`, `τ` counting its constant; an
-		// upper term `2^τ·t + c` at least `c mod 2^τ`.
-		size_t tau = lower ? at.valuation() : width;
-		for (const arith_summand& s : end.terms)
-			tau = std::min(tau, s.c.valuation());
-		at = lower ? -one.shl(tau) : at - at.shr(tau).shl(tau);
-		(lower ? g.lower_term : g.upper_term) = true;
-	}
-	// A strict end takes one off after `L` or `H`, never before: moved by
-	// one first, `x < z` would leave room at `z = 0`.
-	if (lower) {
-		if (!neg && at == top) g.dead = true;
-		else if (!neg) at = at + one;
-		if (g.lo < at) g.lo = std::move(at);
-	} else {
-		if (!neg && at.is_zero()) g.dead = true;
-		else if (!neg) at = at - one;
-		if (at < g.hi) g.hi = std::move(at);
-	}
-}
-
-template <NodeType node>
 bool part_isolation<node>::count_passes(size_t k0,
 	std::span<const size_t> diseqs, std::span<const count_group> groups,
 	std::span<const size_t> levels) const
@@ -773,7 +772,7 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 							modular_word(width), top });
 						g = std::prev(groups.end());
 					}
-					add_end(*g, e, o);
+					add_end(*g, e.r, o);
 				} else f.count = false;
 			}
 			switch (o.kind) {

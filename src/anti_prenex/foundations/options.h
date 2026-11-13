@@ -2,17 +2,19 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the thirteen knobs of the §1 ctx table
+ * @brief Anti-prenexing foundations: the fifteen knobs of the §1 ctx table
  * as process-wide defaults, plain `inline` globals in a dependency-free
  * header.
  *
  * `ctx::for_component` (ctx.h) copies the first six into a component's ctx
- * when the component is set up. The last seven are read bare wherever they
+ * when the component is set up. The last nine are read bare wherever they
  * are used. `propagate_growth`, which belongs to `SIMPLIFY`, `pin_width_max`,
  * which belongs to the pin sites, and `absorb_occ_max` and `guard_size_max`,
  * which belong to the result joins, run in every phase, with or without a
  * ctx; `expand_case_max`'s budget spans the components of a call; `arc_max`
- * and `enum_max` belong to the arithmetic isolation, which has no ctx.
+ * and `enum_max` belong to the arithmetic isolation, which has no ctx;
+ * `case_literal_bits_max` and `case_bits_max` belong to `EXPAND`'s case
+ * order, a pure function of the expanded formula and its block.
  *
  * Every knob is a size or count limit. Exhausting one costs precision, never
  * soundness: the algorithm can always exit gracefully by re-wrapping the
@@ -96,6 +98,16 @@ inline size_t arc_max = 3;
 /// `0` switches it off. Not a component knob: read bare, here. Precision,
 /// never soundness.
 inline size_t enum_max = 4;
+
+/// §1 `case_literal_bits_max`: the most bits `EXPAND`'s case order (§6)
+/// charges one conjunct of a member, or the constant bounds of one variable.
+/// Not a component knob: read bare, here. Precision, never soundness.
+inline size_t case_literal_bits_max = 3;
+
+/// §1 `case_bits_max`: the most bits `EXPAND`'s case order (§6) charges one
+/// member, summed over its conjuncts. Not a component knob: read bare, here.
+/// Precision, never soundness.
+inline size_t case_bits_max = 16;
 
 } // namespace idni::tau_lang::anti_prenexing
 
