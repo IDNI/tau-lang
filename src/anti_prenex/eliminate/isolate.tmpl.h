@@ -345,7 +345,8 @@ struct var_facts {
 	size_t least = SIZE_MAX;
 	bool re_check = true;
 	/// COUNT fires: every occurrence in a ring-linear disequation or a bound
-	/// group, and its test passes at the threshold `count_below`, every
+	/// group — with a pivot also in a literal reading `x` at its valuation or
+	/// above — and its test passes at the threshold `count_below`, every
 	/// literal of valuation below it to drop; the width when none is set
 	/// aside.
 	bool count = true;
@@ -421,9 +422,10 @@ private:
 	void add_end(count_group& g, const read_conjunct<node>& e,
 		const occurrence& o) const;
 	/// COUNT's threshold `k₀` over the disequation valuations @p diseqs and
-	/// the bound @p groups: the first that passes the test, or nothing.
+	/// the bound @p groups, from @p start, the width or a pivot's valuation:
+	/// the first that passes the test, or nothing.
 	std::optional<size_t> count_threshold(std::span<const size_t> diseqs,
-		std::span<const count_group> groups) const;
+		std::span<const count_group> groups, size_t start) const;
 	/// COUNT's test at the threshold @p k0, @p levels the groups' valuations,
 	/// largest first.
 	bool count_passes(size_t k0, std::span<const size_t> diseqs,
@@ -440,8 +442,8 @@ private:
 	void cancel(size_t k, tref x);
 	void count(size_t i);
 	void fm(size_t i);
-	/// `ISOLATE_VARIABLE`: a pivot failing RE_CHECK takes SOLVE with
-	/// `v = 0` alone.
+	/// `ISOLATE_VARIABLE`: a pivot failing RE_CHECK takes SOLVE alone, the
+	/// mask aside.
 	void isolate_variable(size_t i);
 	/// RANGE RENAME of the variable @p i, when it applies.
 	void range_rename(size_t i);
@@ -463,6 +465,10 @@ private:
 	/// SOLVE with `v = 0` on the equation @p o in the conjunct @p k; false,
 	/// nothing touched, when the guard on SOLVE refuses it.
 	bool solve(size_t i, size_t k, const occurrence& o);
+	/// SOLVE with `v > 0`: the MULTIPLE in the literals reading the variable
+	/// @p i at the pivot's valuation or above, then PROP 3 when the pivot
+	/// alone holds it; true when it left the block.
+	bool multiple(size_t i);
 	/// SOLVE with `v > 0`: the mask; false as for `solve`.
 	bool solve_mask(size_t i, size_t k, const occurrence& o, size_t v);
 	/// CONVERT every ring-linear disequation of the variable @p i whose
@@ -694,22 +700,25 @@ bool part_isolation<node>::count_passes(size_t k0,
 
 template <NodeType node>
 std::optional<size_t> part_isolation<node>::count_threshold(
-	std::span<const size_t> diseqs, std::span<const count_group> groups) const
+	std::span<const size_t> diseqs, std::span<const count_group> groups,
+	size_t start) const
 {
 	auto largest_first = [](std::vector<size_t>& s) {
 		std::ranges::sort(s, std::greater{});
 		s.erase(std::unique(s.begin(), s.end()), s.end());
 	};
-	std::vector<size_t> levels;
+	std::vector<size_t> levels, vals;
 	for (const count_group& g : groups) levels.push_back(g.valuation);
-	std::vector<size_t> vals(diseqs.begin(), diseqs.end());
-	vals.insert(vals.end(), levels.begin(), levels.end());
+	for (size_t k : diseqs) if (k < start) vals.push_back(k);
+	for (size_t k : levels) if (k < start) vals.push_back(k);
 	largest_first(levels);
 	largest_first(vals);
 	// Every literal holding `x` cancels it: `x` leaves with nothing counted.
-	if (vals.empty()) return width;
+	// Beside a pivot, nothing below it to drop is no move.
+	if (vals.empty()) return start == width ? std::optional(width)
+		: std::nullopt;
 	// The retry: the literals of the largest valuation below `k₀` set aside.
-	for (size_t t = 0, k0 = width; t < vals.size(); k0 = vals[t++])
+	for (size_t t = 0, k0 = start; t < vals.size(); k0 = vals[t++])
 		if (count_passes(k0, diseqs, groups, levels)) return k0;
 	return std::nullopt;
 }
@@ -725,6 +734,8 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 	var_facts f;
 	std::vector<size_t> diseqs;
 	std::vector<count_group> groups;
+	// The least valuation of an order atom holding `x` on both sides.
+	size_t both = SIZE_MAX;
 	auto in = [x](const trefs& s) {
 		return std::ranges::binary_search(s, x, subtree_less<node>{}); };
 	for (size_t k : v.holders) {
@@ -740,13 +751,17 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 			if (o.kind != unread && o.kind != unreadable)
 				f.opaque = false;
 			// COUNT's literals; an order atom holding `x` on both sides has
-			// two occurrences.
+			// two occurrences. An equation, and such an atom, are read only
+			// at a pivot's valuation or above, set aside.
 			if (f.count) {
-				if (o.kind == ring_linear && e.r.negated())
-					diseqs.push_back(e.r.coefficient(o).valuation());
-				else if ((o.kind == affine || o.kind == scaled)
-					&& os.size() == 1)
-				{
+				if (o.kind == ring_linear) {
+					if (e.r.negated()) diseqs.push_back(
+						e.r.coefficient(o).valuation());
+				} else if ((o.kind == affine || o.kind == scaled)
+					&& os.size() == 2)
+						both = std::min(both,
+							e.r.coefficient(o).valuation());
+				else if (o.kind == affine || o.kind == scaled) {
 					auto g = std::ranges::find_if(groups,
 						[&](const count_group& h) {
 							return same_form<node>(cs[h.conjunct],
@@ -792,7 +807,9 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 		}
 	}
 	if (f.count) {
-		const std::optional<size_t> k0 = count_threshold(diseqs, groups);
+		const size_t start = f.equation ? f.valuation : width;
+		const std::optional<size_t> k0 = both < start ? std::nullopt
+			: count_threshold(diseqs, groups, start);
 		f.count = k0.has_value();
 		if (k0) f.count_below = *k0;
 	}
@@ -926,7 +943,6 @@ template <NodeType node>
 bool part_isolation<node>::solve_mask(size_t i, size_t k, const occurrence& o,
 	size_t v)
 {
-	using enum occurrence_kind;
 	const tref x = xs[i];
 	const auto [t, R] = quotient(cs[k], o);
 	const tref keep = low(width - v);
@@ -945,16 +961,109 @@ bool part_isolation<node>::solve_mask(size_t i, size_t k, const occurrence& o,
 	if (unsat) return true;
 	for (size_t h : hs) {
 		if (cs[h].c == nullptr) continue;
-		// A ring-linear (dis)equation of valuation at least `v` reads the
-		// mask as `R`, modulo 2ⁿ, and so loses `x` whole.
-		const std::span<const occurrence> os = cs[h].r.of(x);
-		const bool to_r = os.size() == 1 && os[0].kind == ring_linear
-			&& cs[h].r.coefficient(os[0]).valuation() >= v;
-		replace(h, subst_var<node>(cs[h].c, x, to_r ? R : mask,
-			regime::backed));
+		replace(h, subst_var<node>(cs[h].c, x, mask, regime::backed));
 		if (unsat) return true;
 	}
 	unsafe_fired = moved = true;
+	return true;
+}
+
+template <NodeType node>
+bool part_isolation<node>::multiple(size_t i) {
+	using kind = occurrence_kind;
+	const tref x = xs[i];
+	const var_facts& f = facts(i);
+	const size_t k = *f.equation, v = f.valuation;
+	const read_conjunct<node>& e = cs[k];
+	const modular_word a = e.r.coefficient(f.equation_at);
+	// Copied out: a rewrite below may move the readings.
+	const arith_form q = scaled(e.r.rest(f.equation_at), one);
+	const form_rest whole_q{ &q, q.terms.size() };
+	const tref t = arith_form_term<node>(q, type);
+	const modular_word ui = a.shr(v).inverse(), mod = one.shl(width - v);
+	// `−(c ≫ v)·u⁻¹` is fixed modulo `2ⁿ⁻ᵛ` alone and every representative
+	// is exact under `e`: the one of least magnitude keeps the term small.
+	auto multiplier = [&](const modular_word& c) {
+		const modular_word m = -(c.shr(v) * ui);
+		const modular_word r = m - m.shr(width - v).shl(width - v);
+		return one.shl(width - v - 1) < r ? r - mod : r;
+	};
+	auto term = [this](const arith_form& s) {
+		return arith_form_term<node>(s, type); };
+	// Each rewritten literal with its image, and the holders whose form
+	// cancels `x`; any other occurrence is the RESIDUE.
+	std::vector<std::pair<size_t, tref>> images;
+	trefs rewritten;
+	std::vector<size_t> cancelled;
+	bool residue = false;
+	for (size_t h : vs[i].holders) {
+		if (h == k) continue;
+		const read_conjunct<node>& c = cs[h];
+		const std::span<const occurrence> os = c.r.of(x);
+		if (os.empty()) {
+			cancelled.push_back(h);
+			continue;
+		}
+		std::array<tref, 2> sides = c.sides;
+		bool hit = false;
+		for (const occurrence& o : os) {
+			if ((o.kind != kind::ring_linear && o.kind != kind::scaled)
+				|| c.r.coefficient(o).valuation() < v)
+			{
+				residue = true;
+				continue;
+			}
+			hit = true;
+			const arith_form mq = scaled(whole_q,
+				multiplier(c.r.coefficient(o)));
+			const arith_form rest = scaled(c.r.rest(o), one);
+			const arith_signed_form parts[] = { { &mq, false },
+				{ &rest, false } };
+			sides[o.side] = term(arith_form_sum<node>(parts));
+		}
+		if (!hit) continue;
+		// An equation's form is its difference, spelled against `0`.
+		tref m = c.order ? build_bf_lt<node>(sides[0], sides[1])
+			: build_bf_eq<node>(sides[0], constant(modular_word(width)));
+		if (c.r.negated()) m = build_wff_neg<node>(m);
+		rewritten.push_back(atom_of<node>(c.c));
+		images.emplace_back(h, simplify_atom<node>(m, regime::backed));
+	}
+	if (!images.empty()) {
+		// A mixed order atom keeps `x`, one variable the guard's width does
+		// not count; with a residue the SAFE pass takes no multiple anyway.
+		const modular_word p = one.shl(v);
+		const bool safe = !residue && (a == p || a == -p)
+			&& width_guard<node>(x, t).admits(rewritten);
+		if (!safe && moves == move_set::safe) return false;
+		if (!safe) unsafe_fired = true;
+		for (const auto& [h, m] : images) {
+			replace(h, m);
+			if (unsat) return true;
+		}
+	}
+	if (residue) return false;
+	// PROP 3: `∃x.e` is `2ⁿ⁻ᵛ·q = 0`, or `t·M_v = 0` for a plain Boolean
+	// `q` or `−q`, whose low zero bits are those of `q`.
+	auto plain = [](tref s) {
+		return !holds_anywhere<node>(s, is_non_boolean_term<node>); };
+	tref b = plain(t) ? t : nullptr;
+	if (!b) {
+		const tref n = term(scaled(whole_q, top));
+		if (plain(n)) b = n;
+	}
+	const tref exists = simplify_atom<node>(build_bf_eq<node>(b
+		? build_bf_and<node>(b, low(v))
+		: term(scaled(whole_q, mod)), constant(modular_word(width))),
+		regime::backed);
+	for (size_t h : cancelled) {
+		cancel(h, x);
+		if (unsat) return true;
+	}
+	drop(k);
+	add(exists);
+	vs[i].in_X = false;
+	moved = true;
 	return true;
 }
 
@@ -1207,10 +1316,10 @@ void part_isolation<node>::range_rename(size_t i) {
 template <NodeType node>
 void part_isolation<node>::isolate_variable(size_t i) {
 	const bool all = moves == move_set::all;
-	const bool checked = facts(i).re_check;
+	bool checked = facts(i).re_check;
 	if (all && checked) rename(i);
 	if (unsat) return;
-	const var_facts f = facts(i);
+	var_facts f = facts(i);
 	bool refused = false;
 	if (f.equation) {
 		const modular_word& a = cs[*f.equation].r.coefficient(f.equation_at);
@@ -1219,9 +1328,18 @@ void part_isolation<node>::isolate_variable(size_t i) {
 		if (f.valuation == 0 && (all || a == one || a == top)) {
 			if (solve(i, *f.equation, f.equation_at)) return;
 			refused = true;
-		} else if (f.valuation > 0 && all && checked && !f.in_order)
-			refused = !solve_mask(i, *f.equation, f.equation_at,
-				f.valuation);
+		} else if (f.valuation > 0) {
+			// COUNT reads every occurrence by its own test; the multiple
+			// and PROP 3 only those they replace.
+			if (f.count) count(i);
+			if (unsat || multiple(i)) return;
+			// The residue path reads the facts the multiple left.
+			f = facts(i);
+			checked = f.re_check;
+			if (all && checked && !f.in_order)
+				refused = !solve_mask(i, *f.equation, f.equation_at,
+					f.valuation);
+		}
 	}
 	if (!checked) return;
 	if (all && (!f.equation || refused)) convert(i, SIZE_MAX);

@@ -1348,6 +1348,33 @@ void check_declined(const char* src) {
 	CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
 }
 
+/// The ALL pass alone over a fixture of one part: the part's formula when
+/// a move fired; @p unsafe says whether an unsafe one did.
+std::optional<tref> all_pass(const fixture& f, bool* unsafe = nullptr) {
+	namespace d = ap::isolate_detail;
+	d::part_isolation<node_t> p(f.conjuncts, f.P, d::move_set::all);
+	const std::optional<tref> r = p.run();
+	if (unsafe) *unsafe = p.unsafe();
+	return r;
+}
+
+/// The SAFE pass alone over a fixture of one part: the part's formula when a
+/// move fired. It has no RENAME to take an offset off `x`.
+std::optional<tref> safe_pass(const fixture& f) {
+	namespace d = ap::isolate_detail;
+	return d::part_isolation<node_t>(f.conjuncts, f.P, d::move_set::safe)
+		.run();
+}
+
+/// The SAFE pass took the whole block out; its formula comes back.
+tref check_safe_eliminated(const fixture& f) {
+	const std::optional<tref> r = safe_pass(f);
+	REQUIRE(r.has_value());
+	for (tref v : f.P) CHECK(!ap::free_in<node_t>(*r, v));
+	check_against_source(*r, f);
+	return *r;
+}
+
 } // namespace
 
 TEST_SUITE("anti_prenex/eliminate/isolate: SOLVE, CONVERT, RENAME and the "
@@ -1428,13 +1455,8 @@ TEST_CASE("S4: SOLVE with v > 0, the mask") {
 		CHECK(all_pure(iso));
 		check_against_source(isolated(iso), f);
 	}
-	SUBCASE("a disequation of valuation at least v loses x") {
-		// `4·x` reads the mask as `R`: nothing holds `x` afterwards.
-		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
-			"&& !(x:bv[8] * { 4 }:bv[8] + a:bv[8] = b:bv[8])).");
-		check_eliminated(isolate(f), f);
-	}
-	SUBCASE("skipped when x is in an order atom") {
+	SUBCASE("skipped when x stays in an order atom") {
+		// `x < w` is below `v`: the multiple leaves it, COUNT cannot drop it.
 		check_declined("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
 			"&& x:bv[8] < w:bv[8]).");
 	}
@@ -1497,6 +1519,288 @@ TEST_CASE("S5: CONVERT") {
 		const auto iso = isolate(f);
 		CHECK(tau::get(iso.indep).equals_T());
 		check_eliminated(iso, f);
+	}
+}
+
+namespace {
+
+/// Is every `bv[8]` constant of @p n within @p max of `0` or of `2⁸`?
+bool small_constants(tref n, uint64_t max) {
+	return tau::get(finished(n)).find_top([max](tref m) {
+		const auto& t = tau::get(m);
+		if (!t.is(tau::bf) || t.get_ba_type() != bv8) return false;
+		const auto bits = pack_modular_bits<node_t>(bv8, m);
+		if (!bits) return false;
+		const uint64_t c = std::stoull(*bits, nullptr, 2);
+		return c > max && 256 - c > max;
+	}) == nullptr;
+}
+
+/// Is @p m a literal on an order atom?
+bool order_literal(tref m) {
+	return ap::is_literal<node_t>(m)
+		&& ap::is_order_atom<node_t>(ap::atom_of<node_t>(m));
+}
+
+/// `∃x (2·x = 2 ∧ ¬(x = 1) ∧ blocker)` over `bv[4]`.
+std::string beside_pivot(const char* blocker) {
+	return std::string("ex x (x:bv[4] * { 2 }:bv[4] = { 2 }:bv[4] "
+		"&& !(x:bv[4] = { 1 }:bv[4]) && ") + blocker + ").";
+}
+
+} // namespace
+
+TEST_CASE("S17: SOLVE with v > 0, the multiple and Prop 3") {
+	SUBCASE("2·x = t ∧ 6·x ⊞ y ≤ 4 is t·1 = 0 ∧ 3·t ⊞ y ≤ 4") {
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] = t:bv[8] "
+			"&& !({ 4 }:bv[8] < x:bv[8] * { 6 }:bv[8] + y:bv[8])).");
+		bool unsafe = true;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		const auto iso = isolate(f);
+		const trefs out = get_cnf_wff_clauses<node_t>(iso.indep);
+		REQUIRE(out.size() == 2);
+		// The order atom holds `3·t`; Prop 3 is the mask, with no product.
+		for (tref m : out)
+			CHECK(holds(finished(m), tau::bf_mul) == order_literal(m));
+		check_eliminated(iso, f);
+	}
+	SUBCASE("a scaled side on either side, x on the right of its equation") {
+		for (const char* src : {
+			"ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+				"&& x:bv[8] * { 6 }:bv[8] + a:bv[8] < b:bv[8]).",
+			"ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+				"&& b:bv[8] < x:bv[8] * { 6 }:bv[8] + a:bv[8]).",
+			"ex x (z:bv[8] = x:bv[8] * { 4 }:bv[8] + y:bv[8] "
+				"&& !(x:bv[8] * { 12 }:bv[8] + a:bv[8] < b:bv[8])).",
+			"ex x (x:bv[16] * { 2 }:bv[16] + y:bv[16] = z:bv[16] "
+				"&& x:bv[16] * { 6 }:bv[16] + a:bv[16] < b:bv[16])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			check_safe_eliminated(f);
+			check_eliminated(isolate(f), f);
+		}
+	}
+	SUBCASE("a = 2ⁿ − 2ᵛ, SAFE: 6·x is 3·(z ⊟ y), never 131·(z ⊟ y)") {
+		fixture f = make("ex x (x:bv[8] * { 254 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] * { 6 }:bv[8] + a:bv[8] < b:bv[8]).");
+		REQUIRE(std::ranges::any_of(f.conjuncts, [&f](tref m) {
+			const ap::arith_reading<node_t> r(m, f.P);
+			return r.is_equation() && word_is(r.coefficient(
+				only(r, f.P[0])), 254); }));
+		const tref r = check_safe_eliminated(f);
+		size_t atoms = 0;
+		for (tref m : get_cnf_wff_clauses<node_t>(r)) if (order_literal(m)) {
+			++atoms;
+			CHECK(small_constants(m, 3));
+		}
+		CHECK(atoms == 1);
+	}
+	SUBCASE("(dis)equations at or above v lose x, two of one valuation") {
+		for (const char* src : {
+			"ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+				"&& !(x:bv[8] * { 4 }:bv[8] + a:bv[8] = b:bv[8])).",
+			"ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+				"&& x:bv[8] * { 4 }:bv[8] + a:bv[8] = b:bv[8] "
+				"&& !(x:bv[8] * { 8 }:bv[8] + c:bv[8] = d:bv[8]))." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			check_safe_eliminated(f);
+			check_eliminated(isolate(f), f);
+		}
+		// The pivot is the first in content order; with `6·x` it is no
+		// SAFE pivot.
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] * { 6 }:bv[8] + a:bv[8] = b:bv[8]).");
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a rewritten literal folding to T and to F") {
+		// `4·x` is `2·y` under `2·x = y`.
+		fixture t = make("ex x (x:bv[8] * { 2 }:bv[8] = y:bv[8] "
+			"&& x:bv[8] * { 4 }:bv[8] = y:bv[8] * { 2 }:bv[8]).");
+		const auto it = isolate(t);
+		CHECK(get_cnf_wff_clauses<node_t>(it.indep).size() == 1);
+		check_eliminated(it, t);
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] = y:bv[8] "
+			"&& !(x:bv[8] * { 4 }:bv[8] = y:bv[8] * { 2 }:bv[8])).");
+		const auto iso = isolate(f);
+		CHECK(tau::get(iso.indep).equals_F());
+		check_eliminated(iso, f);
+	}
+	SUBCASE("Prop 3 linear: q a sum") {
+		fixture f = make("ex x (x:bv[8] * { 4 }:bv[8] + y:bv[8] = z:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(holds(finished(iso.indep), tau::bf_mul));
+		check_eliminated(iso, f);
+	}
+	SUBCASE("Prop 3 linear: a chain over even pivots") {
+		// COUNT against `4·x` drops `¬(x = c)`, so `x` goes first; Prop 3
+		// leaves `2ⁿ⁻¹·y ⊞ 2ⁿ⁻²·a = 0`, which `y` reads beside `8·y = b`.
+		fixture f = make("ex x ex y (x:bv[8] * { 4 }:bv[8] "
+			"= y:bv[8] * { 2 }:bv[8] + a:bv[8] && !(x:bv[8] = c:bv[8]) "
+			"&& y:bv[8] * { 8 }:bv[8] = b:bv[8]).");
+		bool unsafe = true;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("Prop 3 linear: 2ⁿ⁻ᵛ takes a block variable out") {
+		// `128·(2·y ⊞ a)` is `128·a`: `y` is left at Boolean positions.
+		fixture f = make("ex x ex y (x:bv[8] * { 2 }:bv[8] "
+			"= y:bv[8] * { 2 }:bv[8] + a:bv[8] "
+			"&& y:bv[8] & c:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		CHECK(!ap::free_in<node_t>(iso.indep, f.P[1]));
+		CHECK(holds(finished(iso.indep), tau::bf_mul));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("Prop 3 with the mask: q a plain Boolean term") {
+		for (const char* src : {
+			"ex x (x:bv[8] * { 4 }:bv[8] = y:bv[8] & z:bv[8]).",
+			// nothing below the pivot: no COUNT, which would drop it
+			"ex x (x:bv[8] * { 2 }:bv[8] = t:bv[8])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = isolate(f);
+			CHECK(!tau::get(iso.indep).equals_T());
+			CHECK(!holds(finished(iso.indep), tau::bf_mul));
+			check_eliminated(iso, f);
+		}
+	}
+	SUBCASE("a candidate failing RE_CHECK by its scaled sides") {
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] * { 4 }:bv[8] + a:bv[8] < b:bv[8] "
+			"&& c:bv[8] < x:bv[8] * { 6 }:bv[8] + d:bv[8]).");
+		REQUIRE(std::ranges::count_if(f.conjuncts, [&f](tref m) {
+			const ap::arith_reading<node_t> r(m, f.P);
+			const auto o = r.of(f.P[0]);
+			return o.size() == 1
+				&& o[0].kind == ap::occurrence_kind::scaled; }) == 2);
+		check_safe_eliminated(f);
+		check_eliminated(isolate(f), f);
+	}
+}
+
+TEST_CASE("S17: COUNT against the pivot") {
+	SUBCASE("two disequations below v drop, then Prop 3") {
+		fixture f = make("ex x (x:bv[8] * { 4 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& !(x:bv[8] + a:bv[8] = b:bv[8]) "
+			"&& !(x:bv[8] * { 3 }:bv[8] + c:bv[8] = d:bv[8])).");
+		bool unsafe = true;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		const auto iso = isolate(f);
+		CHECK(get_cnf_wff_clauses<node_t>(iso.indep).size() == 1);
+		check_eliminated(iso, f);
+	}
+	SUBCASE("the retry: a drop in part, then CONVERT and the mask") {
+		// At `k₀ = 3`, `4 + 4 + 1` values reach 2³; at `k₀ = 2` the odd
+		// disequation drops.
+		fixture f = make("ex x (x:bv[8] * { 8 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& !(x:bv[8] * { 4 }:bv[8] + a:bv[8] = b:bv[8]) "
+			"&& !(x:bv[8] * { 4 }:bv[8] + c:bv[8] = d:bv[8]) "
+			"&& !(x:bv[8] + u:bv[8] = w:bv[8])).");
+		CHECK(safe_pass(f).has_value());
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(all_pure(iso));
+		CHECK(std::ranges::none_of(iso.conjuncts, [](tref m) {
+			return ap::free_in<node_t>(m, var8("u")); }));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S17: the residue path") {
+	SUBCASE("disequations COUNT cannot drop are CONVERTED, then the mask") {
+		fixture f = make("ex x (x:bv[4] * { 2 }:bv[4] + y:bv[4] = z:bv[4] "
+			"&& !(x:bv[4] + a:bv[4] = b:bv[4]) "
+			"&& !(x:bv[4] + c:bv[4] = d:bv[4])).");
+		CHECK(!safe_pass(f));
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a mixed order atom keeps x, and the part rolls back") {
+		const char* src = "ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] * { 4 }:bv[8] + a:bv[8] < x:bv[8] + b:bv[8]).";
+		fixture f = make(src);
+		bool unsafe = false;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(unsafe);
+		check_declined(src);
+	}
+	SUBCASE("the multiple, then the mask; SAFE takes no multiple") {
+		// `x & c = d` is the residue, so the SAFE pass leaves the order
+		// atom as it is.
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
+			"&& x:bv[8] * { 6 }:bv[8] + a:bv[8] < b:bv[8] "
+			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
+		CHECK(!safe_pass(f));
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(all_pure(iso));
+		CHECK(std::ranges::none_of(iso.conjuncts, [&f](tref m) {
+			return order_literal(m) && ap::free_in<node_t>(m, f.P[0]); }));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S17: declines") {
+	SUBCASE("COUNT against the pivot reads every occurrence") {
+		// The SAFE pass has no other move. Beside `x & 8 = 0` the clause is
+		// `F`, while the count alone would drop `¬(x = 1)`.
+		for (const char* blocker : {
+			"x:bv[4] & { 8 }:bv[4] = { 0 }:bv[4]",
+			"(x:bv[4] & a:bv[4]) + b:bv[4] = c:bv[4]",
+			"(!(x:bv[4] & a:bv[4] = b:bv[4]) || !(x:bv[4] = c:bv[4]))",
+			"all w (!(w:bv[4] = { 0 }:bv[4]) "
+				"|| x:bv[4] + w:bv[4] = d:bv[4])",
+			"x:bv[4] + a:bv[4] < x:bv[4] * { 3 }:bv[4] + b:bv[4]" })
+		{
+			const std::string src = beside_pivot(blocker);
+			CAPTURE(src);
+			fixture f = make(src.c_str());
+			CHECK(!safe_pass(f));
+			if (const auto iso = ap::isolate_arithmetic<node_t>(
+				f.conjuncts, f.P)) check_against_source(isolated(*iso), f);
+		}
+	}
+	SUBCASE("the SAFE pass's guard refuses a wide q into a literal") {
+		// `4·x ⊞ b < c` would hold 14 variables. The ALL pass takes the
+		// multiple, unsafe, and Prop 3, and ends fully pure.
+		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + a1:bv[8] + a2:bv[8] "
+			"+ a3:bv[8] + a4:bv[8] + a5:bv[8] + a6:bv[8] + a7:bv[8] "
+			"+ a8:bv[8] + a9:bv[8] + a10:bv[8] + a11:bv[8] = z:bv[8] "
+			"&& x:bv[8] * { 4 }:bv[8] + b:bv[8] < c:bv[8]).");
+		CHECK(!safe_pass(f));
+		bool unsafe = false;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(unsafe);
+		check_eliminated(isolate(f), f);
+	}
+	SUBCASE("a rollback keeps the sibling's SOLVE and x as it entered") {
+		// ALL rewrites the mixed atom's `4·x`, unsafe, and `x` stays in it;
+		// SAFE solves `u` alone.
+		fixture f = make("ex x ex u (x:bv[8] * { 2 }:bv[8] + y:bv[8] "
+			"= z:bv[8] && x:bv[8] * { 4 }:bv[8] + a:bv[8] < x:bv[8] "
+			"+ b:bv[8] && u:bv[8] + c:bv[8] = d:bv[8] "
+			"&& u:bv[8] & x:bv[8] = g:bv[8]).");
+		bool unsafe = false;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(unsafe);
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[0] }));
+		const auto mixed = std::ranges::find_if(f.conjuncts, order_literal);
+		REQUIRE(mixed != f.conjuncts.end());
+		CHECK(std::ranges::any_of(iso.conjuncts, [&mixed](tref m) {
+			return same(m, *mixed); }));
+		check_against_source(isolated(iso), f);
 	}
 }
 
@@ -1796,16 +2100,6 @@ bool left_holds(const ap::isolation<node_t>& iso, size_t nt) {
 		[nt](tref m) { return holds(m, nt); });
 }
 
-/// The ALL pass alone over a fixture of one part: the part's formula when
-/// a move fired; @p unsafe says whether an unsafe one did.
-std::optional<tref> all_pass(const fixture& f, bool* unsafe = nullptr) {
-	namespace d = ap::isolate_detail;
-	d::part_isolation<node_t> p(f.conjuncts, f.P, d::move_set::all);
-	const std::optional<tref> r = p.run();
-	if (unsafe) *unsafe = p.unsafe();
-	return r;
-}
-
 } // namespace
 
 TEST_SUITE("anti_prenex/eliminate/isolate: RANGE RENAME and SOLVE ahead of "
@@ -1996,7 +2290,8 @@ TEST_CASE("S13: SOLVE ahead of RE_CHECK") {
 			"|| x:bv[8] + w:bv[8] = d:bv[8])).");
 		CHECK(!all_pass(f));
 	}
-	SUBCASE("a v > 0 equation failing RE_CHECK stays untouched") {
+	SUBCASE("a v > 0 equation beside an unreadable occurrence: no move") {
+		// Nothing for the multiple to rewrite, and no mask failing RE_CHECK.
 		fixture f = make("ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] "
 			"&& min(x:bv[8], a:bv[8]) = b:bv[8] "
 			"&& x:bv[8] & c:bv[8] = d:bv[8]).");
@@ -2260,7 +2555,8 @@ TEST_CASE("S14: COUNT and ARCS decline") {
 		"ex x (!(x:bv[4] * { 2 }:bv[4] + w:bv[4] < z:bv[4])).",
 		// x on both sides of one order atom
 		"ex x (x:bv[4] + w:bv[4] < x:bv[4] * { 3 }:bv[4] + v:bv[4]).",
-		// an equation
+		// an equation: COUNT against it cannot drop the two bounds below
+		// it, and they keep `x` from the mask
 		"ex x (x:bv[4] * { 2 }:bv[4] + w:bv[4] = z:bv[4] "
 			"&& !(x:bv[4] + a:bv[4] < { 3 }:bv[4]) "
 			"&& !(x:bv[4] + v:bv[4] < { 3 }:bv[4])).",
@@ -2293,23 +2589,6 @@ TEST_CASE("S14: a scaled occurrence elsewhere") {
 // --- ARCS and ENUMERATE ----------------------------------------------------------
 
 namespace {
-
-/// The SAFE pass alone over a fixture of one part: the part's formula when a
-/// move fired. It has no RENAME to take an offset off `x`.
-std::optional<tref> safe_pass(const fixture& f) {
-	namespace d = ap::isolate_detail;
-	return d::part_isolation<node_t>(f.conjuncts, f.P, d::move_set::safe)
-		.run();
-}
-
-/// The SAFE pass took the whole block out; its formula comes back.
-tref check_safe_eliminated(const fixture& f) {
-	const std::optional<tref> r = safe_pass(f);
-	REQUIRE(r.has_value());
-	for (tref v : f.P) CHECK(!ap::free_in<node_t>(*r, v));
-	check_against_source(*r, f);
-	return *r;
-}
 
 /// `ex x (body).`
 std::string ex_x(const std::string& body) { return "ex x (" + body + ")."; }
@@ -2572,7 +2851,8 @@ TEST_CASE("S15: ARCS declines") {
 		// an odd coefficient other than ±1 in an order atom
 		"ex x (x:bv[8] * { 3 }:bv[8] + a:bv[8] < b:bv[8] "
 			"&& x:bv[8] + c:bv[8] < d:bv[8]).",
-		// an equation
+		// an equation: COUNT against it cannot drop the bounds, a strict
+		// upper term among them, and they keep `x` from the mask
 		"ex x (x:bv[8] * { 2 }:bv[8] + a:bv[8] = b:bv[8] "
 			"&& x:bv[8] + c:bv[8] < d:bv[8] "
 			"&& !(x:bv[8] + e:bv[8] < g:bv[8])).",

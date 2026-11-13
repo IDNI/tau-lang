@@ -2954,19 +2954,25 @@ enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ`, RANGE RENAM
 exchange of a range term for `x`, and ENUMERATE's instances — and CONVERT
 replaces one literal by an equivalent one, so none of them reads the other
 occurrences: SOLVE with `v = 0` reads its equation alone, ENUMERATE its
-constant bounds alone, RANGE RENAME no occurrence at all.
+constant bounds alone, RANGE RENAME no occurrence at all. THE MULTIPLE
+(SOLVE with `v > 0`, below) replaces `c·x` by an equal term under its
+equation, so it reads its equation and the occurrences it replaces, each
+ring-linear or scaled, and leaves every other one as it is; PROP 3 reads
+that none is left beside the equation.
 COUNT, RENAME, FM and ARCS need every occurrence of `x` read: each draws
-its conclusion from all of them. A SCALED occurrence is read for COUNT
-alone; every other move takes it as unreadable.
+its conclusion from all of them. A SCALED occurrence is read for COUNT and
+the MULTIPLE alone; every other move takes it as unreadable.
 
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
 `RE_CHECK(x)` holds when no occurrence of `x` is unreadable or scaled and
 its affine and slot occurrences carry ONE affine form or ONE slot between
 them, none at all included. Every candidate is offered RANGE RENAME first,
-which reads nothing; one failing `RE_CHECK` after it takes SOLVE with
-`v = 0` alone and is otherwise skipped, the pass going on with the next;
-the final pass may still take it by ARCS or ENUMERATE (below).
+which reads nothing; one failing `RE_CHECK` after it takes SOLVE alone —
+with `v = 0`, or with `v > 0` its COUNT against the pivot, which has its
+own condition, its MULTIPLE and PROP 3 — and is otherwise skipped, the pass
+going on with the next; the final pass may still take it by ARCS or
+ENUMERATE (below).
 PIVOT ORDER: first the candidates whose every occurrence is read and
 ring-linear, the least valuation among their (dis)equations first; then the
 rest that pass `RE_CHECK`; LAST those failing it; ties in content order
@@ -2974,7 +2980,7 @@ rest that pass `RE_CHECK`; LAST those failing it; ties in content order
 `3 × x ⊞ y = z ∧ x < w` the pivot is `y`: its substitution leaves `x` one
 bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
 WHY last: a candidate failing `RE_CHECK` moves in the loop only by RANGE
-RENAME or SOLVE, and solving it early can strand a sibling — in
+RENAME or SOLVE's moves, and solving it early can strand a sibling — in
 `x × x ⊞ x = a ∧ y ⊞ x = b`, `x ← b ⊟ y` leaves `y` under the product,
 where pivoting `y` first leaves only `x`, stuck already. A sibling solved
 first can also take the bare occurrence that kept RANGE RENAME from firing.
@@ -2985,6 +2991,15 @@ first can also take the bare occurrence that kept RANGE RENAME from firing.
     the set `D`; or
   - an order atom holding `x` on one side alone, that side affine or scaled,
     `a·x + w`, the other side free of `x`: the set `I`.
+
+  With a PIVOT — a ring-linear equation `e` of `x` of least valuation
+  `v > 0` — an occurrence may also be in a literal reading `x` at valuation
+  `≥ v` alone: a ring-linear equation, `e` among them, or an order atom with
+  `x` on both sides, each of valuation `≥ v`. A slot, a Boolean side, an
+  unread or unreadable occurrence, or `x` on both sides of an order atom
+  below `v`, still makes COUNT decline: `2·x = 2 ∧ ¬(x = 1) ∧ x & 8 = 0`
+  over `bv[4]` is `F`, yet the test at `k₀ = 1` passes — `x & 8` reads the
+  bit the adaptation needs.
 
   The atoms of `I` on one form `a·x + w`, its side ignored, make one BOUND
   GROUP of valuation `k = v(a)`. Each atom gives the group one END, its
@@ -3025,11 +3040,16 @@ first can also take the bare occurrence that kept RANGE RENAME from firing.
   passes when μ_D < μ_I
   ```
 
-  `k₀` starts at `n`. While the test fails, the literals of the largest
-  valuation below `k₀` are SET ASIDE and `k₀` becomes that valuation; COUNT
-  declines when no literal is left below `k₀`. On a pass every counted
-  literal drops; with `k₀ = n`, nothing set aside, `x` leaves `X` — with
-  every `aⱼ` odd and no bound, the test is `|D| < 2ⁿ`. WHY: a literal of
+  `k₀` starts at `n`. With a pivot it starts at `v` — COUNT AGAINST THE
+  PIVOT — the literals of valuation `≥ v` set aside from the start, and no
+  literal below `v` is no move: `x` stays, nothing changes. While the test
+  fails, the literals of the largest valuation below `k₀` are SET ASIDE and
+  `k₀` becomes that valuation; COUNT declines when no literal is left below
+  `k₀`. On a pass every counted literal drops; with `k₀ = n`, nothing set
+  aside, `x` leaves `X` — with every `aⱼ` odd and no bound, the test is
+  `|D| < 2ⁿ`. A pivot is always set aside, so `x` stays beside it. COUNT
+  against the pivot runs in the loop's COUNT phase, as every COUNT does, and
+  again as SOLVE's first step (below). WHY: a literal of
   valuation `κ` reads only the `n − κ` low bits of `x`, so the set-aside
   ones read no bit above the `n − k₀` lowest, and every solution of them
   can be adapted in the bits above to satisfy the counted ones. A group
@@ -3039,23 +3059,57 @@ first can also take the bare occurrence that kept RANGE RENAME from firing.
   `I`, and a disequation excludes at most `2^κ` of them, the solutions of
   `a·x = −q`. So `∃x (S ∧ D′ ∧ I′) ≡ ∃x S`, `S` the set-aside literals and
   `D′`, `I′` the counted ones, for every value of the other variables, of
-  `X` or not.
+  `X` or not. A pivot reads the `n − v` low bits of `x` alone, as every
+  literal of valuation `≥ v` does, so it is one more set-aside literal; a
+  literal reading a bit of `x` above them could forbid every adaptation.
 - SOLVE `e`, a ring-linear equation of `x` of least valuation `v`,
   `p = a·x + q`, `t` the lone-term spelling (§3) of `q`:
   - `v = 0`: substitute `x ← w`, `w` the lone-term spelling of `−a⁻¹·q`;
     `x` leaves `X` — the one-point rule, `e`'s image folding to `T`.
-  - `v > 0`, `a = 2ᵛ·u`: conjoin `t·M_v = 0` and substitute
-    `x ← R·M_{n−v} ∪ x·M_{n−v}′`, `R` the lone-term spelling of
-    `−u⁻¹·(t ≫ v)`. Exact: `2ᵛ·u·x ≡ −t` needs `t·M_v = 0`, and then
-    `x ≡ −u⁻¹·(t ≫ v)` modulo `2ⁿ⁻ᵛ`, so `e ⟺ t·M_v = 0 ∧
-    (x + R)·M_{n−v} = 0`; the `x` meeting the second conjunct are exactly the
-    values of `R·M_{n−v} ∪ y·M_{n−v}′`, the new `x` in `y`'s place. Every
-    ring-linear (dis)equation of `x` of valuation `≥ v` loses `x`,
-    `aⱼ·(x·M_{n−v}′)` being a multiple of `2ⁿ`; the disequations of
-    valuation below `v`, which would lose `x` only in part, are CONVERTED
-    first, so the mask lands in Boolean content alone; `x` stays. Skipped
-    when `x` has an occurrence in an order atom: the mask would put Boolean
-    content into the comparison.
+  - `v > 0`, `a = 2ᵛ·u`, four steps in this order:
+    1. COUNT AGAINST THE PIVOT (COUNT, above, `e` the pivot) drops the
+       literals below `v` it can.
+    2. THE MULTIPLE: in every literal conjunct but `e`, each ring-linear or
+       scaled occurrence `c·x` with `v(c) ≥ v` becomes `m·q`,
+       `m = −(c ≫ v)·u⁻¹` taken modulo `2ⁿ⁻ᵛ` as its representative of
+       least magnitude; `e` stays. Exact: `c·x = (c ≫ v)·2ᵛ·x`, and under
+       `e`, `2ᵛ·x = −u⁻¹·q`; another representative adds `k·2ⁿ⁻ᵛ·q`, which
+       under `e` is `−k·2ⁿ·u·x = 0`. The least keeps the multiplier small:
+       beside `2·x ⊞ y = z`, `6·x` becomes `3·(z ⊟ y)`, not `131·(z ⊟ y)`
+       over `bv[8]`. Each new side is built as a form and spelled as a lone
+       term, each atom through SIMPLIFY_ATOM; a literal whose every
+       occurrence is replaced loses `x`, an order atom included. The RESIDUE
+       keeps `x`: the literals of valuation below `v`, the other side of an
+       order atom mixing both, and the unread occurrences, as the multiple
+       rewrites literal conjuncts alone.
+    3. PROP 3, when `e` alone holds `x`, beside literals whose form cancels
+       it, which take `x ← 0`: `e` gives way to `∃x.e`, the ring-linear
+       equation `2ⁿ⁻ᵛ·q = 0`, and `x` leaves `X`. When `q` or `−q` is a
+       plain Boolean term `t` — its lone-term spelling holds no arithmetic
+       operator — `∃x.e` is spelled `t·M_v = 0` instead. Exact:
+       `2ᵛ·u·x = −q` has a solution iff the `v` low bits of `q` are zero,
+       iff `2ⁿ⁻ᵛ·q = 0`, and `−q` has the low zero bits of `q`.
+    4. Otherwise THE RESIDUE PATH, the MASK, on the facts as the multiple
+       left them: conjoin `t·M_v = 0` and substitute
+       `x ← R·M_{n−v} ∪ x·M_{n−v}′`, `R` the lone-term spelling of
+       `−u⁻¹·(t ≫ v)`. Exact: `2ᵛ·u·x ≡ −t` needs `t·M_v = 0`, and then
+       `x ≡ −u⁻¹·(t ≫ v)` modulo `2ⁿ⁻ᵛ`, so `e ⟺ t·M_v = 0 ∧
+       (x + R)·M_{n−v} = 0`; the `x` meeting the second conjunct are exactly
+       the values of `R·M_{n−v} ∪ y·M_{n−v}′`, the new `x` in `y`'s place.
+       The disequations of valuation below `v`, which would lose `x` only in
+       part, are CONVERTED first, so the mask lands in Boolean content
+       alone; `x` stays. Skipped when `x` is still in an order atom or fails
+       `RE_CHECK`: the mask would put Boolean content into the comparison.
+       `x` then stays STUCK, with fewer literals.
+
+    WHY the multiple ahead of the mask: `R` holds `t ≫ v`, which hides every
+    other block variable of `q`, so a chain over even pivots breaks at the
+    second variable, and the mask is barred from order atoms; the multiple
+    keeps `q` ring-linear and reaches order atoms. WHY Prop 3 linear: a
+    variable of `q`, in the block or outer, stays readable as arithmetic,
+    where `&` would hide it. WHY COUNT first: each disequation it drops is
+    one the residue path would CONVERT into a pure negative, and two of those
+    force tier 2.
 - CONVERT a ring-linear disequation `¬(a·x + q = 0)` of valuation `v`,
   `a = 2ᵛ·u`, `t` and `R` read from its `q` as in SOLVE, into ONE pure
   disequation, `x` at Boolean positions:
@@ -3225,7 +3279,8 @@ The rewrites to admit are those of every atom that mentions `x` inside a
 binder unit of the part, in both passes, and in the SAFE pass also those of
 every other atom of the part that mentions `x`. Refused, SOLVE does not
 apply: `e` stays as it stands, an equation and so no bound and no
-disequation, which leaves `x` to neither FM nor COUNT; the ALL pass CONVERTS
+disequation, which leaves `x` to no FM and to no COUNT that takes it out;
+the ALL pass CONVERTS
 every ring-linear disequation of `x`, as for a variable without an equation,
 unless `x` fails `RE_CHECK`, which leaves it no move at all. WHY: on an
 unrolled program each step's state word solves to the previous one plus
@@ -3237,6 +3292,15 @@ pass is kept only when the part ends fully pure, so its own atoms are
 guarded in the SAFE pass alone. A non-ground `t` puts `≫` into `R`, so the
 mask never enters a unit; a ground witness always passes, so a substitution
 that closes a unit is never refused.
+
+THE MULTIPLE's witness is `t`, the lone-term spelling of `q`, and the
+rewrites to admit are those of the literals it rewrites. They are the
+part's own, so the ALL pass rewrites them unguarded and the SAFE pass guards
+them, all or nothing over the literals of valuation `≥ v`. Refused, there
+is no multiple, and `x` keeps its literals as they stand. An order atom
+mixing a side of valuation `≥ v` with one below keeps `x`, which the
+guard's width does not count. PROP 3 needs no guard: its atom holds the
+variables of `e` but `x`.
 
 Every atom the step builds stays in the backed regime: an equation's sides
 are BDDs, each arithmetic leaf spelled by `NORMALIZE_ARITH` (§3, the backed
@@ -3257,15 +3321,22 @@ tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
 finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
-SAFE moves alone — COUNT, FM, RANGE RENAME, ARCS, ENUMERATE, and SOLVE with
-`v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part — which bring no
-new multiplier, no mask and no atom the width guard refuses into an atom
-holding a variable of `X`. ARCS builds `a⁻¹·q` and new sums and ENUMERATE
+SAFE moves alone — COUNT, FM, RANGE RENAME, ARCS, ENUMERATE, SOLVE with
+`v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part, PROP 3, and the
+MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows, guarded over the
+literals it rewrites — which bring no new multiplier, no mask and no atom
+the width guard refuses into an atom holding a variable of `X`. PROP 3
+replaces `e` by `e` without `x`, scaled by a power of two. A multiple that
+leaves a residue runs in the ALL pass alone. WHY: the SAFE pass keeps only
+what eliminates, as its SOLVE does, and a multiple that leaves `x` would
+widen atoms without removing it. A multiple the SAFE pass would not take
+counts as unsafe in the ALL pass. ARCS builds `a⁻¹·q` and new sums and ENUMERATE
 copies conjuncts, but only into atoms free of `X`, which never reach this
 block's tier 2 or solver; so both run in both passes and neither counts as
 unsafe, and an ALL pass that fired no unsafe move takes the SAFE pass's
 steps. COUNT only
-removes literals, so a COUNT that sets literals aside is safe too. RANGE
+removes literals, so a COUNT that sets literals aside is safe too, COUNT
+against the pivot among them. RANGE
 RENAME is safe: each atom it rewrites keeps or loses variables, and its
 bound holds only variables of an atom that held `g`. It runs
 from the part as it entered: a safe move after an unsafe one may read its
@@ -3300,7 +3371,8 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
             φ ← COUNT(x, φ)                         //   reaching its disequations
             if COUNT set nothing aside: X ← X ∖ {x} //   could spoil the count;
                                                     //   x is taken again after
-                                                    //   a drop in part
+                                                    //   a drop in part; a pivot
+                                                    //   is always set aside
         if φ ∈ {T, F}: return φ
         x ← the first candidate of X ∖ tried in PIVOT ORDER
         if none: exit the loop
@@ -3321,8 +3393,8 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
     return φ                            //   sibling changes, one pass
 
 ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
-    // Each move at most once, in this order; SAFE skips RENAME and CONVERT.
-    // Failing RE_CHECK, x takes SOLVE with v = 0 alone.
+    // Each move at most once, in this order; SAFE skips RENAME, CONVERT and
+    // the mask. Failing RE_CHECK, x takes SOLVE alone, the mask aside.
     checked ← RE_CHECK(x)
     if moves = ALL and checked and RENAME applies to x: φ ← RENAME(x, φ)
     refused ← false
@@ -3332,12 +3404,26 @@ ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
             if the guard on SOLVE admits it (above):
                 return (SOLVE(e, φ), ELIMINATED)
             refused ← true
-        if v > 0 and moves = ALL and checked and x is in no order atom:
-            if the guard on SOLVE admits it:        // decided before CONVERT
-                φ ← CONVERT every ring-linear disequation of x of
-                        valuation < v
-                φ ← SOLVE(e, φ)                     // the mask; x stays
-            else: refused ← true
+        if v > 0:
+            if COUNT against the pivot e takes x: φ ← COUNT(x, φ)
+            H ← the literals but e with an occurrence c·x, v(c) ≥ v
+            prop3 ← every conjunct holding x but e is in H and holds
+                    no other occurrence, or its form cancels x
+            safe ← prop3 and a ∈ {2ᵛ, 2ⁿ − 2ᵛ} and the guard on the
+                    MULTIPLE admits H (above)
+            if H ≠ ∅ and (moves = ALL or safe):
+                φ ← the MULTIPLE in H               // unsafe unless safe
+            else if H ≠ ∅: prop3 ← false
+            if prop3:
+                return (PROP 3(e, φ), ELIMINATED)   // the cancelling ones
+                                                    //   take x ← 0
+            checked ← RE_CHECK(x)                   // the residue, read anew
+            if moves = ALL and checked and x is in no order atom:
+                if the guard on SOLVE admits it:    // decided before CONVERT
+                    φ ← CONVERT every ring-linear disequation of x of
+                            valuation < v
+                    φ ← SOLVE(e, φ)                 // the mask; x stays
+                else: refused ← true
     if not checked: return (φ, STUCK)               // skipped; x stays as it is
     if moves = ALL and (x has no ring-linear equation or refused):
         φ ← CONVERT every ring-linear disequation of x
@@ -3809,7 +3895,9 @@ how long a caller waits.
   range; ARCS and ENUMERATE with several block variables left, which would
   recurse locally on each case under one shared case budget; the coset
   form of ARCS for one common coefficient `2ᵛ` on `x`, which rounds each
-  start up to a multiple of `2ᵛ`; ENUMERATE through binder units. The push still reads
+  start up to a multiple of `2ᵛ`; ENUMERATE through binder units; the
+  MULTIPLE inside negative trees and binder units, whose occurrences are
+  unread, so an even pivot beside one takes the mask. The push still reads
   arithmetic only as whole atoms: its witness steps pin a lone-variable
   side alone (§3), and an isolable equation is solved at the router.
 - **`SIGN_CENSUS` is not cached.** Its result is a pure function of

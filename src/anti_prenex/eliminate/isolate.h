@@ -174,8 +174,15 @@ struct isolation {
  * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
  * it takes, then each candidate tried once in PIVOT ORDER, those failing
  * `RE_CHECK` last: RANGE RENAME first, then `ISOLATE_VARIABLE` — RENAME,
- * SOLVE or CONVERT, then FM, a pivot failing `RE_CHECK` taking SOLVE with
- * `v = 0` alone.
+ * SOLVE or CONVERT, then FM, a pivot failing `RE_CHECK` taking SOLVE alone,
+ * the mask aside.
+ *
+ * SOLVE on an equation `e`, `2ᵛ·u·x + q = 0` with `v > 0`: COUNT against the
+ * pivot, its `k₀` starting at `v`; then THE MULTIPLE, each `c·x` with
+ * `v(c) ≥ v` in a literal but `e` becoming `m·q`, `m = −(c ≫ v)·u⁻¹` of
+ * least magnitude modulo `2ⁿ⁻ᵛ`; then PROP 3 when `e` alone holds `x`, `e`
+ * giving way to `2ⁿ⁻ᵛ·q = 0`, or to `t·M_v = 0` when `q` or `−q` is a plain
+ * Boolean term `t`. A residue left takes the mask, on its fresh facts.
  *
  * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
  * holding it holds no other variable of the block — takes FM, else ARCS,
@@ -204,26 +211,29 @@ struct isolation {
  * the binder units holding it, all or nothing; in the SAFE pass over the
  * part's other atoms mentioning `x` too. A refused SOLVE leaves `e` as it
  * stands, and the ALL pass CONVERTS every ring-linear disequation of `x`
- * unless `x` fails `RE_CHECK`.
+ * unless `x` fails `RE_CHECK`. The MULTIPLE's witness is the lone term of
+ * `q`, guarded over the literals it rewrites in the SAFE pass alone.
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
  * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, ARCS,
  * ENUMERATE, and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the
- * whole part. ARCS and ENUMERATE build only atoms free of the block. A SOLVE in
- * the ALL pass that the SAFE pass's guard would refuse counts as an unsafe
- * move, so the SAFE pass takes the same steps as an ALL pass that fired
- * none.
+ * whole part, PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3
+ * follows. ARCS and ENUMERATE build only atoms free of the block. A SOLVE or
+ * a MULTIPLE in the ALL pass that the SAFE pass would not take counts as an
+ * unsafe move, so the SAFE pass takes the same steps as an ALL pass that
+ * fired none.
  *
  * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, and RANGE
  * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
  * rewrites one literal alone, so none of them needs another occurrence read;
- * ENUMERATE reads its constant bounds alone. COUNT, RENAME, FM and ARCS
- * need every occurrence of their variable read, a scaled one counting as
- * read for COUNT alone. A literal whose form cancels `x` keeps its value under
- * `x ← 0`, and gets it before `x` leaves the block by COUNT, FM, ARCS or
- * ENUMERATE, where `x` must not stay free once its binder is gone, and
- * before a slot RENAME, whose atoms it then need not hand over.
+ * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
+ * the occurrences it replaces. COUNT, RENAME, FM and ARCS need every
+ * occurrence of their variable read, a scaled one counting as read for COUNT
+ * and the MULTIPLE alone. A literal whose form cancels `x` keeps its value
+ * under `x ← 0`, and gets it before `x` leaves the block by COUNT, FM, PROP
+ * 3, ARCS or ENUMERATE, where `x` must not stay free once its binder is
+ * gone, and before a slot RENAME, whose atoms it then need not hand over.
  *
  * Cost: when no conjunct of the clause gives a candidate, one walk of cached
  * sets per conjunct and nothing else. A part taken is read once, each
@@ -232,12 +242,13 @@ struct isolation {
  * keys memoised. Every test on a variable is a scan of its stored
  * occurrences, redone only after a move touched one of its conjuncts. The
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
- * `x` before anything is dropped or substituted. RANGE RENAME walks the
- * holders of a pivot none of whose occurrences is read, once, pruned at
- * subtrees free of it and at copies of `g`, and collects the binders it
- * passes for its binder test on the way. The final pass scans the holders of
- * each last candidate once; ARCS builds `k(k − 1)` atoms over `k` arcs,
- * ENUMERATE one substitution per value and holder.
+ * `x` before anything is dropped or substituted; the MULTIPLE scans the
+ * pivot's holders once and builds one form per side it rewrites. RANGE
+ * RENAME walks the holders of a pivot none of whose occurrences is read,
+ * once, pruned at subtrees free of it and at copies of `g`, and collects the
+ * binders it passes for its binder test on the way. The final pass scans the
+ * holders of each last candidate once; ARCS builds `k(k − 1)` atoms over `k`
+ * arcs, ENUMERATE one substitution per value and holder.
  */
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
