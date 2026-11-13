@@ -66,6 +66,16 @@ bool is_child_quantifier(tref n) {
 		|| tree<node>::get(n).child_is(node::type::wff_ex);
 }
 
+/** @internal @copydoc is_spine @endinternal */
+template <NodeType node>
+bool is_spine(tref n, tref parent) {
+	if (!parent) return false;
+	const auto& p = tree<node>::get(parent);
+	if (p.is(node::type::wff_and)) return is_child<node>(n, node::type::wff_and);
+	if (p.is(node::type::wff_or)) return is_child<node>(n, node::type::wff_or);
+	return false;
+}
+
 /** @internal @copydoc is_temporal_quantifier @endinternal */
 template <NodeType node>
 bool is_temporal_quantifier(tref n) {

@@ -30,17 +30,6 @@ static bool is_aba_comparison(tref n) {
 		|| tree<node>::get(n).child_is(node::type::bf_interval);
 }
 
-// Whether a node of `fm` meets `pred`, memoised per formula through
-// cached. The closure type of `pred` names the cache, so each predicate
-// keeps its own.
-template <NodeType node, typename Pred>
-static bool cached_find_top(tref fm, const Pred& pred) {
-	static_assert(std::is_class_v<Pred>,
-		"a closure type names the cache of its predicate");
-	return cached<node, bool>(fm, [&] {
-		return tree<node>::get(fm).find_top(pred) != nullptr; });
-}
-
 // True if the formula subtree has at least one io_var node.
 template <NodeType node>
 static bool has_io_var(tref n) {

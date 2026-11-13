@@ -1222,6 +1222,19 @@ value_t cached(tref key, compute_t&& compute) {
 #endif // TAU_CACHE
 }
 
+/**
+ * @brief Whether a node of @p fm meets @p pred, memoized per formula through
+ * `cached`. The closure type of @p pred names the cache, so each predicate
+ * keeps its own.
+ */
+template <NodeType node, typename Pred>
+bool cached_find_top(tref fm, const Pred& pred) {
+	static_assert(std::is_class_v<Pred>,
+		"a closure type names the cache of its predicate");
+	return cached<node, bool>(fm, [&] {
+		return tree<node>::get(fm).find_top(pred) != nullptr; });
+}
+
 /** @brief Return a copy of @p term with its own BA type annotation and
  * `typed` children removed. Shallow: descendants keep their types, and
  * ba_constants keep theirs (their data is a typed pool index). */
@@ -1356,6 +1369,13 @@ inline std::function<bool(tref)> is_child(size_t nt);
 /** @brief Return `true` if the first child of @p n is any quantifier. */
 template <NodeType node>
 bool is_child_quantifier(tref n);
+
+/** @brief Return `true` if @p n is a SPINE node: a `wff` wrapping the same
+ * connective (`wff_and` or `wff_or`) as its parent operator node @p parent,
+ * on either nesting side, as `get_leaves` flattens. A null @p parent is no
+ * operator node. */
+template <NodeType node>
+bool is_spine(tref n, tref parent);
 
 /** @brief Return `true` if @p n is a temporal operator: `always`,
  * `sometimes`, the LTL operators F/U/R/W/S/T, or the CTL* nodes A/E and

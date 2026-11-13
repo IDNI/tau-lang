@@ -706,3 +706,101 @@ TEST_SUITE("are_nso_equivalent per component") {
 		CHECK( !are_nso_equivalent<node_t>(d, c) );
 	}
 }
+
+// --- normalize_parts ------------------------------------------------------------
+
+TEST_SUITE("normalize_parts") {
+
+	// Records each part the walk hands over and returns it unchanged.
+	struct part_recorder {
+		trefs parts;
+		result<tref> operator()(tref p) {
+			parts.push_back(p);
+			return result<tref>(p);
+		}
+	};
+
+	// The front end refuses a bare atom beside a future operator, so the
+	// formulas below are built from separately parsed pieces.
+	TEST_CASE("the temporal-free members of a chain are one part") {
+		tref fm = tau::build_wff_or(parse_wff_or_fail("x = 0"),
+			tau::build_wff_or(parse_wff_or_fail("y = 0"),
+				parse_wff_or_fail("always o1[t] = 0")));
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		REQUIRE( rec.parts.size() == 2 );
+		CHECK( matches_wff_mod_and_or(rec.parts[0], "o1[t] = 0") );
+		CHECK( matches_wff_mod_and_or(rec.parts[1], "x = 0 || y = 0") );
+	}
+
+	TEST_CASE("each operand of another operator is a part") {
+		tref fm = parse_wff_or_fail("(x = 0 && y = 0) U (z = 0 || x = 0)");
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		REQUIRE( rec.parts.size() == 2 );
+		CHECK( matches_wff_mod_and_or(rec.parts[0], "x = 0 && y = 0") );
+		CHECK( matches_wff_mod_and_or(rec.parts[1], "z = 0 || x = 0") );
+	}
+
+	TEST_CASE("each part is replaced by its normalized form") {
+		tref fm = tau::build_wff_and(
+			parse_wff_or_fail("ex x (x = 0 && y = 0)"),
+			parse_wff_or_fail("always o1[t] = 0"));
+		auto r = normalize_parts<node_t>(fm, normalize_non_temp<node_t>);
+		REQUIRE( r.has_value() );
+		trefs ms = get_leaves<node_t>(r.value(), tau::wff_and);
+		REQUIRE( ms.size() == 2 );
+		CHECK( matches_wff_mod_and_or(ms[0], "y = 0") );
+		CHECK( matches_wff_mod_and_or(ms[1], "always o1[t] = 0") );
+	}
+
+	TEST_CASE("a binder free in no temporal member is scoped onto the others") {
+		tref a = parse_wff_or_fail("x = y && z = 0");
+		tref x = var_in(a, "x"), y = var_in(a, "y");
+		REQUIRE( x != nullptr );
+		REQUIRE( y != nullptr );
+		auto all_y_ex_x = [&](tref body) {
+			return build_wff_all<node_t>(y,
+				build_wff_ex<node_t>(x, body, false), false);
+		};
+		tref fm = all_y_ex_x(tau::build_wff_and(a,
+			parse_wff_or_fail("always o1[t] = 0")));
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		REQUIRE( rec.parts.size() == 2 );
+		CHECK( matches_wff_mod_and_or(rec.parts[0], "o1[t] = 0") );
+		CHECK( matches_tree_mod_and_or(rec.parts[1], all_y_ex_x(a)) );
+		trefs ms = get_leaves<node_t>(r.value(), tau::wff_and);
+		REQUIRE( ms.size() == 2 );
+		CHECK( matches_tree_mod_and_or(ms[0], all_y_ex_x(a)) );
+		CHECK( matches_wff_mod_and_or(ms[1], "always o1[t] = 0") );
+	}
+
+	// The front end rejects this shape, an internal builder can make it.
+	TEST_CASE("a binder free in a temporal member stays as written") {
+		tref body = parse_wff_or_fail("x = 0 && always o1[t] = x");
+		tref x = var_in(body, "x");
+		REQUIRE( x != nullptr );
+		tref fm = build_wff_ex<node_t>(x, body, false);
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		CHECK( rec.parts.empty() );
+		CHECK( r.value() == fm );
+	}
+
+	// The front end scopes the bare conjuncts of the written formula only;
+	// `p(0)` is no temporal operator until it is expanded.
+	TEST_CASE("a definition expanding to an LTL operator scopes the bare conjunct") {
+		auto nso = get_nso_rr(
+			"p(x) := (o1[t] = x) U (o2[t] = x). o3[t] = 0 && p(0).");
+		REQUIRE( nso.has_value() );
+		auto r = normalizer<node_t>(nso.value());
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always o3[t] = 0) && ((o1[t] = 0) U (o2[t] = 0))") );
+	}
+}

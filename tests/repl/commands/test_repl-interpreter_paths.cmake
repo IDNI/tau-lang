@@ -139,7 +139,7 @@ add_multiline_repl_test(interpreter_paths-compositional_part_without_data_game
 # The weak until the update touches is revised as a whole formula: o3 is 1
 # from step 3, which discharges the weak until at once.
 add_multiline_repl_test(interpreter_paths-data_game_revision_nested_alternative
-	"Updated specification[^\n]* W \\(o2\\[t\\]:bv\\[1\\] = 1 && o3\\[t\\]:bv\\[1\\] = 1\\).*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n"
+	"Updated specification[^\n]* W \\(o2\\[t\\]:bv\\[1\\]' = 0 && o3\\[t\\]:bv\\[1\\]' = 0\\).*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n"
 	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1) && ((o3[t]:bv[1] = 0) weak_until (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1)).\\nF.\\nalways o3[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed" REQUIRES ltlsynt)
 

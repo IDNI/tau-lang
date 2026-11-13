@@ -75,15 +75,15 @@ add_repl_test(temporal_ops-realizable_weak_until_input "realizable (o1[t] = 1) w
 
 # normalize keeps each binary operator and prints its letter
 add_repl_test(temporal_ops-normalize_until_prints_U
-	"normalize (o1[t] = 1) until (o1[t] = 0)" "= 1 U o1")
+	"normalize (o1[t] = 1) until (o1[t] = 0)" "o1\\[t\\]:tau' = 0 U o1\\[t\\]:tau = 0")
 add_repl_test(temporal_ops-normalize_release_prints_R
-	"normalize (o1[t] = 1) release (o1[t] = 0)" "= 1 R o1")
+	"normalize (o1[t] = 1) release (o1[t] = 0)" "o1\\[t\\]:tau' = 0 R o1\\[t\\]:tau = 0")
 add_repl_test(temporal_ops-normalize_weak_until_prints_W
-	"normalize (o1[t] = 1) weak_until (o1[t] = 0)" "= 1 W o1")
+	"normalize (o1[t] = 1) weak_until (o1[t] = 0)" "o1\\[t\\]:tau' = 0 W o1\\[t\\]:tau = 0")
 add_repl_test(temporal_ops-normalize_since_prints_S
-	"normalize (o1[t] = 1) since (o1[t] = 0)" "= 1 S o1")
+	"normalize (o1[t] = 1) since (o1[t] = 0)" "o1\\[t\\]:tau' = 0 S o1\\[t\\]:tau = 0")
 add_repl_test(temporal_ops-normalize_trigger_prints_T
-	"normalize (o1[t] = 1) trigger (o1[t] = 0)" "= 1 T o1")
+	"normalize (o1[t] = 1) trigger (o1[t] = 0)" "o1\\[t\\]:tau' = 0 T o1\\[t\\]:tau = 0")
 
 # nnf carries a negation through each operator to its dual: U and R, S and
 # T, G and F; W becomes R and an F; O is T S _ and H is F T _

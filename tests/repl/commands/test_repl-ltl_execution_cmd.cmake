@@ -237,6 +237,6 @@ add_repl_test(ltl_execution-qlt_algorithm_b_lookback_routed_elsewhere
 # the step formula of a multi-state qlt strategy mixes the state bits' type
 # with qlt; keeping its quantifier block is no warning to the user
 add_multiline_repl_test(ltl_execution-qlt_multi_state_run_no_mixed_type_warning
-	"o1\\[0\\] := -1.*o1\\[1\\] := 2.*o1\\[2\\] := -1.*o1\\[3\\] := 2"
+	"o1\\[0\\] := 2.*o1\\[1\\] := -1.*o1\\[2\\] := 2.*o1\\[3\\] := -1"
 	STDIN "run 4 steps (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt))).\\nq\\nq\\n"
 	FAIL_REGEX "mix BA types|Error" REQUIRES qlt ltlsynt)

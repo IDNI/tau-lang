@@ -57,6 +57,7 @@ namespace idni::tau_lang::anti_prenexing {
 //   binder Qx.ψ            is_child_quantifier<node>(n)
 //   reference              is_child<node>(n, tau::wff_ref)
 //   temporal operator      is_child_temporal_quantifier<node>(n)
+//   spine node             is_spine<node>(n, parent)
 //   T / F                  tau::get(n).equals_T() / .equals_F()
 //   PLAIN conjunct         !is_child<node>(n, tau::wff_or)
 //   DISJUNCTIVE conjunct   is_child<node>(n, tau::wff_or)
@@ -162,11 +163,6 @@ trefs members(tref n);
 /// membership repeatedly builds its own set from `members`.
 template <NodeType node>
 bool is_member(tref n, tref m);
-
-/// `n` is a SPINE node: a `wff` wrapping the same connective as its parent
-/// operator node `parent`, on either nesting side, as `members` flattens.
-template <NodeType node>
-bool is_spine(tref n, tref parent);
 
 /// The lists `ls` concatenated in argument order, duplicates kept; the result
 /// is reserved once, so no insertion reallocates.

@@ -37,8 +37,9 @@ inline bool lean_decide_crosscheck_param = false;
  * @brief Normalize a Tau formula, handling both temporal and non-temporal cases.
  *
  * Functional quantifiers are evaluated first (`eliminate_functional_quantifiers`).
- * For formulas without temporal quantifiers (`always`/`sometimes`), applies
- * `eliminate_arithmetic_and_quantifiers` (see normalizer.tmpl.h), whose steps are:
+ * A formula without temporal operators is one part, normalized by
+ * `normalize_non_temp`, whose `eliminate_arithmetic_and_quantifiers` (see
+ * normalizer.tmpl.h) has these steps:
  *  0. the pack's definitional-existential elimination and case split
  *     (`pack_eliminate_definitional_existentials`,
  *     `pack_case_split_quantifiers`);
@@ -61,10 +62,12 @@ inline bool lean_decide_crosscheck_param = false;
  *     failed translation leaves the formula as it is, quantifiers included,
  *     since "cannot decide" is not "false".
  *
- * For formulas with temporal quantifiers, the same pipeline is applied to
- * each inner formula below an `always`/`sometimes`; a full-LTL or CTL*
- * operator keeps its shape and only has its temporal-free operands folded to
- * `T`/`F` where `normalize_non_temp` decides them. Then the temporal layer is
+ * For formulas with temporal operators, `normalize_parts` brings each
+ * temporal-free part to `normalize_non_temp` and keeps its result; the
+ * temporal operators keep their shape. When the formula then holds a future
+ * operator, each bare top-level conjunct is put under `always`
+ * (`always_of_bare_conjuncts`) and the top-level `always` conjuncts are
+ * merged (`flatten_always_conjuncts`). Then the temporal layer is
  * normalized via `normalize_temporal_quantifiers`. Cached per input under
  * `TAU_CACHE`.
  *
@@ -96,6 +99,35 @@ inline bool lean_decide_crosscheck_param = false;
  */
 template <NodeType node>
 result<tref> normalize(tref form);
+
+/**
+ * @brief Normalize the temporal-free parts of a formula with @p part and keep
+ * the temporal operators as they are.
+ *
+ * A part is a maximal formula without a temporal operator
+ * (`is_temporal_quantifier`):
+ *  - in a `&&` or `||` chain, all temporal-free members together form ONE
+ *    part, and the chain is rebuilt from the normalized part followed by
+ *    its temporal members (`A || (B || always C)`: the part is `A || B`);
+ *  - below any other operator, each temporal-free operand is a part;
+ *  - a temporal-free formula is one part.
+ * A data quantifier whose variable is free in no temporal member of its
+ * scope is scoped onto its temporal-free members first,
+ * `Q x (A && T)` to `(Q x A) && T` and `Q x (A || T)` to `(Q x A) || T`, so
+ * `Q x A` joins a part. One whose variable is free in a temporal member is
+ * left as written. Every node is rebuilt through the construction hooks, so
+ * constant operands fold (`φ U F = F`, ...).
+ *
+ * @tparam node Tree node type.
+ * @param fm The formula; must not be null.
+ * @param part Callable taking a temporal-free formula and returning its
+ * `result<tref>`.
+ * @return The formula with every part replaced by its normalized form; the
+ * report of every part. After the first part that fails, no other part
+ * is normalized and the result is that error.
+ */
+template <NodeType node, typename part_fn_t>
+result<tref> normalize_parts(tref fm, part_fn_t&& part);
 
 /**
  * @brief Normalizes @p fm for a decision procedure that goes on with @p fm
@@ -561,14 +593,15 @@ result<tref> normalizer(tref fm);
  * `always`. Otherwise the temporal layer is converted to DNF and reduced, the
  * `always` parts of each clause are squeezed into one, and the clauses
  * without temporal variables are gathered under one `always`. When
- * `normalize_scopes` is `true`, the formulas below the temporal quantifiers
- * are brought to `term_boole_normal_form`.
+ * `normalize_scopes` is `true`, each formula it puts below a temporal
+ * quantifier, or returns without one, goes through `normalize_parts` with
+ * `normalize_non_temp`.
  *
  * @tparam node Tree node type.
  * @tparam normalize_scopes When `true` (default) also normalize inner formulas.
  * @param fm Formula to normalize.
  * @return Formula with normalized temporal quantifiers, or the error of the
- * DNF conversion or reduction.
+ * DNF conversion, the reduction or a part.
  *
  * @par Example
  * @code{.cpp}
