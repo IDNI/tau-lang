@@ -201,6 +201,15 @@ TEST_SUITE("carriers, solvers and the wrapper: what a pack resolves") {
 		CHECK(pack_value_constant<N>(bid, 2) == nullptr);
 	}
 
+	TEST_CASE("Bool is a finite type of width 1 without arithmetic") {
+		using N = node<bv, Bool>;
+		static_assert(ba_has_modular_bits<N, Bool>);
+		static_assert(!ba_arith_ops_v<N, Bool>);
+		const size_t bid = ba_types<N>::id(ba_descriptor<Bool, N>::type_tree());
+		CHECK(pack_type_is_finite<N>(bid));
+		CHECK(pack_modular_width<N>(bid) == 1);
+	}
+
 	TEST_CASE("the arithmetic pipeline is on exactly when a BA has arith_ops and solve") {
 		static_assert(pack_has_arithmetic_theory_v<conv_node>);
 		static_assert(!pack_has_arithmetic_theory_v<mini_node>);

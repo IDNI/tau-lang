@@ -36,6 +36,7 @@ set(TESTS
 	anti_prenex_layer7
 	anti_prenex_routing
 	anti_prenex_linear_arithmetic
+	anti_prenex_bool
 	adt_flatten
 	adt_parsing
 	adt_types
