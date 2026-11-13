@@ -57,7 +57,8 @@ if (NOT EXISTS "${DOCTEST_HEADER}")
 endif ()
 
 add_library(doctest INTERFACE)
-target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST)
+# doctest falls back to __LINE__ from clang 22 on, which collides when one line registers several cases.
+target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST DOCTEST_COUNTER=__COUNTER__)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	# -Wno-c2y-extensions only exists in newer clang. Probe the positive form:
 	# clang accepts an unknown -Wno-* silently, so -Wno- cannot be probed.
