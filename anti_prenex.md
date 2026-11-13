@@ -160,7 +160,7 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       literals; NESTED otherwise
     PLAIN conjunct: not an ∨-node — a literal, a unit, a reference.
       DISJUNCTIVE conjunct: an ∨-node, a negative tree included
-    SINGLE-ATOM TYPE: an arithmetic type of width 1 (below) — bv[1]. Every
+    SINGLE-ATOM TYPE: a finite type of width 1 (below) — bv[1], bool. Every
       term ranges over {0, 1}, so ¬(l = r), l = r′ and l′ = r are one
       literal. Read off the width the owning algebra declares, never off a
       BA's name
@@ -282,10 +282,14 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
         the methods' `opaque?` (§7)
 
 arithmetic form (NORMALIZE_ARITH, §3):
-    ARITHMETIC TYPE of width n: a finite type whose values are the integers
-      0 .. 2ⁿ − 1 and whose arithmetic operators compute modulo 2ⁿ — bv[n],
-      for one. On any other type no form is read, and its arithmetic
-      operators are opaque
+    FINITE TYPE of width n: a finite BA of n atoms, of weights 2⁰ … 2ⁿ⁻¹,
+      whose constants read as n binary digits, so its values are the
+      integers 0 .. 2ⁿ − 1 — bv[n] and bool (width 1), for two. Read off
+      the width the owning algebra declares, never off a BA's name. A
+      finite type need not be an arithmetic one
+    ARITHMETIC TYPE of width n: a finite type of width n with arithmetic
+      operators, which compute modulo 2ⁿ — bv[n], for one. On any other
+      type no form is read, and its arithmetic operators are opaque
     ELABORATED INPUT: when arithmetic is widened, each atom is elaborated to
       one width — its operators compute at that width, its leaves are cast
       up to it — so every node computes modulo 2ⁿ of its own type's width.
@@ -320,9 +324,9 @@ arithmetic form (NORMALIZE_ARITH, §3):
       elaborated input that is exact (3 ⊟ 5 is 2ⁿ − 2), although the
       construction hooks keep an underflowing constant difference symbolic
       while arithmetic is widened
-    WIDTH 1: on a type of width 1, ⊞ and ⊟ are + and × is ·; NORMALIZE_ARITH
-      rewrites them so, and the term, now Boolean, goes to SIMPLIFY_TERM
-      whole — it has no form. Met in the
+    WIDTH 1: on an arithmetic type of width 1, ⊞ and ⊟ are + and × is ·;
+      NORMALIZE_ARITH rewrites them so, and the term, now Boolean, goes to
+      SIMPLIFY_TERM whole — it has no form. Met in the
       plain regime only: phase 1 simplifies every atom before the first BDD
       is built, and no later substitution carries a width-1 arithmetic
       operator, so the backed regime meets none (asserted) and no BDD is
@@ -1196,7 +1200,7 @@ never spelled: when neither fires, the BDD is dropped and the atom stays
 exactly as the decision left it. A conversion writes its equation plainly,
 `r + q` built through the construction hooks — in a single-atom type `ā`
 (§1) — and that equation goes through `SIMPLIFY_ATOM` once, as every new
-atom does. `bv[1]` builds no BDD.
+atom does. A single-atom type builds no BDD.
 
 **Arithmetic spelling.** `NORMALIZE_ARITH(t)` is the one spelling of a term
 of an arithmetic type (§1, arithmetic form): one bottom-up pass over `t`,
@@ -2806,8 +2810,10 @@ DISCHARGE(∃X.atom, ctx):
 
 ### Finite — the router
 
-Two engines serve a finite type — `bv[n]`, for one — split by
-translatability. The solver is the owning algebra's closed decision (`ASK`).
+Two engines serve a finite type — `bv[n]` and `bool` (§1) — split by
+translatability. `bool` has no arithmetic operators, so its clauses are pure
+and only the pure side serves it. The solver is the owning algebra's closed
+decision (`ASK`); an owner that declares none answers undecided.
 A block variable under an arithmetic operator admits no Shannon expansion —
 over `bv[2]`, `f(x) = x ⊞ 1` has `x·f(11) ∪ x′·f(00) = x′·01 ≠ f(x)` — so an
 arithmetic subterm containing a block variable is the §1 leaf hazard: no
@@ -2945,7 +2951,8 @@ ASK(q, ctx[, LINEAR]) → sat | unsat | unknown:
     if a CHECK POINT stops the call: return unknown   // unposed (§3)
     r ← the decision on k of the one algebra owning every type in k —
         its variables' and its atoms' — T ⇒ sat, F ⇒ unsat, undecided,
-        unreadable or no single owner ⇒ unknown; under a time limit it ends
+        unreadable, no single owner or an owner declaring no closed
+        decision ⇒ unknown; under a time limit it ends
         by the call's deadline, with no bound of its own, wherever the
         algebra can bound it
     if the decision was cut off:          // its time ran out, or the process
@@ -3338,12 +3345,13 @@ FINITE_QUERY(clause, X, ctx) → formula:
     // cardinality conditions leave the pure fragment (popcount arithmetic).
 ```
 
-**The blast.** `bv[n]` is the powerset algebra of its `n` atoms `a₁ … aₙ`, and
-`u ↦ (a₁ ≤ u, …, aₙ ≤ u)` is a BA isomorphism `bv[n] ≅ bool^n`: every PURE
+**The blast.** A finite type `τ` of width `n` (§1) is the powerset algebra of
+its `n` atoms `a₁ … aₙ`, and `u ↦ (a₁ ≤ u, …, aₙ ≤ u)` is a BA isomorphism
+`τ ≅ bool^n`: every PURE
 operation acts per bit, and no operation couples two bit positions — the same
 coordinatewise-ness whose failure under arithmetic (a carry couples bits)
 drives the router's split. `BIT_BLAST` rides the isomorphism compositionally —
-terms, atoms, connectives, quantifiers — so `q` holds in `bv[n]` iff its blast
+terms, atoms, connectives, quantifiers — so `q` holds in `τ` iff its blast
 holds as a QBF over `bool`: soundness is inherited from the isomorphism, not
 argued per case. LINEAR operators (§1) couple positions only through the
 weights the type declares — `aᵢ` of weight `2^(i−1)`, arithmetic unsigned
