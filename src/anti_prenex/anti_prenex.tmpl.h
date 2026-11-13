@@ -193,6 +193,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	if (time_limit_expired())
 		r.warning("anti-prenexing hit its time limit; the result is "
 			"partly pushed");
+	if (!call_cut_off().empty()) r.warning(call_cut_off());
 	return r.with_assert_check_value(canonicalise_binder_ids<node>(phi));
 }
 

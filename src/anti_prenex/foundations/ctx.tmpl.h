@@ -95,11 +95,10 @@ inline call_state call;
 } // namespace detail
 
 inline call_scope::call_scope(std::chrono::steady_clock::duration limit)
-	: saved(detail::call)
+	: saved(std::exchange(detail::call, {}))
 {
 	using clock = std::chrono::steady_clock;
 	const clock::time_point now = clock::now();
-	detail::call = {};
 	// `now + limit` would overflow past the clock's range.
 	const clock::time_point own = limit >= clock::time_point::max() - now
 		? clock::time_point::max()
@@ -107,7 +106,7 @@ inline call_scope::call_scope(std::chrono::steady_clock::duration limit)
 	detail::call.deadline = std::min(own, saved.deadline);
 }
 
-inline call_scope::~call_scope() { detail::call = saved; }
+inline call_scope::~call_scope() { detail::call = std::move(saved); }
 
 template <NodeType node>
 bool call_should_stop() {
@@ -148,6 +147,12 @@ void fail(const failure& why) {
 inline bool call_failed() { return detail::call.failed; }
 
 inline const failure& call_failure() { return detail::call.why; }
+
+inline void note_cut_off(const std::string& message) {
+	if (detail::call.cut_off.empty()) detail::call.cut_off = message;
+}
+
+inline const std::string& call_cut_off() { return detail::call.cut_off; }
 
 inline case_budget_scope::case_budget_scope() {
 	if (detail::call.expand_depth == 0) detail::call.expand_cases = 0;

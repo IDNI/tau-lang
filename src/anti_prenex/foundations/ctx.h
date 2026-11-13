@@ -39,6 +39,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <utility>
 
@@ -162,6 +163,9 @@ struct call_state {
 	bool failed = false;
 	/// The first FAIL's reason, read once `failed` holds.
 	failure why = routing_failure;
+	/// §3 the algebra's message of the first question cut off before the
+	/// deadline; empty when none was.
+	std::string cut_off;
 	/// §1 `expand_depth`: the finite `EXPAND`s open on the current path.
 	size_t expand_depth = 0;
 	/// §1 `expand_cases`: the cases spent under the outermost one of them.
@@ -174,10 +178,11 @@ struct call_state {
  * @brief The state of one `anti_prenex` call: §3 `time_limit`, whose
  * deadline is `limit` from construction or the enclosing call's deadline,
  * whichever is earlier, the expired and failed flags, which start lowered,
- * and the case budget's state (§6), which starts at zero; the enclosing
- * call's state comes back at destruction, so a nested call's expiry never
- * marks it. A limit past the clock's range, such as `anti_prenex`'s default
- * `duration::max()`, is no limit.
+ * the cut-off message, which starts empty, and the case budget's state (§6),
+ * which starts at zero; the enclosing call's state comes back at
+ * destruction, so a nested call's expiry or cut-off never marks it. A limit
+ * past the clock's range, such as `anti_prenex`'s default `duration::max()`,
+ * is no limit.
  */
 class call_scope {
 public:
@@ -234,6 +239,14 @@ inline bool call_failed();
 
 /// The reason of the running call's first FAIL; meaningful once it failed.
 inline const failure& call_failure();
+
+/// §7 `ASK`: keeps @p message as the running call's cut-off message unless
+/// it keeps one already.
+inline void note_cut_off(const std::string& message);
+
+/// The algebra's message of the running call's first question cut off
+/// before its deadline (§3); empty when none was.
+inline const std::string& call_cut_off();
 
 /**
  * @brief §6 THE CASE BUDGET: the scope of one finite `EXPAND`, open for all

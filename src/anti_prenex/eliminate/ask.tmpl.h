@@ -64,8 +64,11 @@ answer ask(tref k, closed_decision decision) {
 	// TODO (MEDIUM) separate a crashed or failed solver process from a timeout once the algebra's closed decision can say why it has no answer.
 	if (scope.ran_out()) {
 		// Past the deadline the check point marks the call expired and is
-		// the one taint.
-		if (!call_should_stop<node>()) taint<node>();
+		// the one taint. The message is read before the scope drops it.
+		if (!call_should_stop<node>()) {
+			taint<node>();
+			note_cut_off(time_budget_exhausted());
+		}
 		return answer::unknown;
 	}
 	// A decision that gave up, or a query it could not read, is `unknown`.

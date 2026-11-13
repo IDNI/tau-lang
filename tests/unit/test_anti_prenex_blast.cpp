@@ -1,7 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Unit tests for src/anti_prenex/eliminate/ask.h and blast.h: §7 ASK, and §7
-// DECIDE_FINITE with BIT_BLAST fused into its BDD sweep. Spec: anti_prenex.md
+// Unit tests for src/anti_prenex/eliminate/ask.h and blast.h: §7 ASK, the
+// entry's warning for its cut-off (§3), and §7 DECIDE_FINITE with BIT_BLAST
+// fused into its BDD sweep. Spec: anti_prenex.md
 // §7 ("Finite — the router" for ASK, "Finite (pure Boolean)" for the blast,
 // its narrowing and the sweep), §1 (`qbf_node_max`, `solver_memo`,
 // `qbf_memo`, cache scope).
@@ -28,6 +29,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/blast.h"
+#include "anti_prenex/anti_prenex.h"
 
 #include <chrono>
 #include <optional>
@@ -1127,6 +1129,22 @@ TEST_CASE("T4: without a limit a question cut off by the algebra's own "
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
 #endif
+	CHECK(time_budget_exhausted().empty());
+}
+
+TEST_CASE("T5: a call whose question the algebra's own budget cut off warns "
+	"once with the algebra's message and leaves the query undecided") {
+	if (!bounded_calls_available() && !bounded_children_available()) return;
+	const bv_solver_guard knobs(1);
+	const auto r = ap::anti_prenex<node_t>(hard_query());
+	REQUIRE(r.has_value());
+	std::vector<std::string> warnings;
+	for (const auto& n : r.report().nodes())
+		if (n.tag == code::warning)
+			warnings.emplace_back(r.report().str(n.key));
+	CHECK(warnings == std::vector{ bv_solve_timeout_message() });
+	CHECK(tau::get(r.value()).find_top(is_child_quantifier<node_t>)
+		!= nullptr);
 	CHECK(time_budget_exhausted().empty());
 }
 

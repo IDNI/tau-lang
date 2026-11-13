@@ -643,16 +643,22 @@ call that passes the limit without reaching a check point returns its
 result with no warning. A query `ASK` poses ends by the call's deadline, wherever the
 algebra can bound its decision, and may take all the time left; a query cut
 off there marks the call expired (§7). Without a limit the algebra's own
-bound, if any, applies.
+bound, if any, applies. A query cut off before the call's deadline — its own
+bound ran out, or the process deciding it failed — answers `unknown` too but
+does not mark the call expired; the call keeps the algebra's message of its
+first such cut-off and returns its result with one warning carrying it,
+beside the timeout's warning when the call expired as well.
 Each exit is a taint source, so nothing it cut short is recorded (§1, cache
 scope). Termination does not rest on the limit: without one, every call ends
 (§8).
 
 **Nested calls.** A call started while another runs ends by the earlier of
 its own deadline and the enclosing call's, so it never outlives the call it
-runs inside. It starts with its expired and failed flags lowered, and when it
-returns the enclosing call's state is back: a nested call's expiry does not
-mark the enclosing call, which is marked by its own next check point.
+runs inside. It starts with its expired and failed flags lowered and no
+cut-off message kept, and when it returns the enclosing call's state is back:
+a nested call's expiry does not mark the enclosing call, which is marked by
+its own next check point, and a nested call's cut-off warns in its own
+result alone.
 
 **FAIL.** A call that met a FAIL (§5, §7) returns an error, never a formula,
 even past its limit: a routing bug or an untyped block variable is no verdict,
@@ -2948,7 +2954,10 @@ ASK(q, ctx[, LINEAR]) → sat | unsat | unknown:
         // still decide it, and the next query is posed afresh.
         if no CHECK POINT stops the call:  // past the deadline the check
             ctx.taint_count ← ctx.taint_count + 1   //   point is the one
-        return unknown                     //   taint (§1, cache scope)
+                                           //   taint (§1, cache scope)
+            if the call keeps no cut-off message:  // its one warning (§3)
+                keep the algebra's message of this cut-off
+        return unknown
     ctx.solver_memo[k] ← r ; return r
 ```
 
