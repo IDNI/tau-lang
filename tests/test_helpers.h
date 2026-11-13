@@ -109,6 +109,21 @@ struct option_text_guard {
 	option_text_guard& operator=(const option_text_guard&) = delete;
 };
 
+/// infer_ba_types with a report of its own, shown when the inference fails.
+inline std::pair<tref, subtree_map<node_t, size_t>> infer_types(tref n,
+	bool use_defaults = true)
+{
+	report rep;
+	auto inferred = infer_ba_types<node_t>(n, nullptr, nullptr,
+		{ .use_defaults = use_defaults, .diagnostics = &rep });
+	if (!inferred.first) {
+		std::stringstream ss;
+		ss << rep;
+		MESSAGE(ss.str());
+	}
+	return inferred;
+}
+
 inline tau::get_options parse_bf() {
 	static tau::get_options opts{ .parse = { .start = tau::bf } };
 	return opts;

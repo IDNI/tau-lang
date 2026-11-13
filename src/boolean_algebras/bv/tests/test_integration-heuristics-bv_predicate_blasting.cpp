@@ -1097,7 +1097,7 @@ static std::string blast_normalize_interval(const std::string& sample) {
 	if (!wff) return "parse_error";
 	if (!tau::get(wff).find_top(is<node_t, tau::bf_interval>))
 		return "no_interval_in_input";
-	auto [typed, _] = infer_ba_types<node_t>(wff);
+	auto [typed, _] = infer_types(wff);
 	if (!typed) return "infer_error";
 	if (!tau::get(typed).find_top(is<node_t, tau::bf_interval>))
 		return "no_interval_after_inference";
@@ -2089,7 +2089,7 @@ TEST_SUITE("bvmul and bvdiv: constants that take the longer paths") {
 static tref blast_typed_no_hooks(const std::string& sample) {
 	auto wff = parse_wff_no_hooks(sample);
 	if (!wff) return nullptr;
-	auto [typed, _] = infer_ba_types<node_t>(wff);
+	auto [typed, _] = infer_types(wff);
 	if (!typed) return nullptr;
 	return bv_predicate_blasting<node_t>(typed).value_or(nullptr);
 }
