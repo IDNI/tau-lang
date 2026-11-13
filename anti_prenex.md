@@ -338,6 +338,8 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `pin_width_max` | budget `B` of the WIDTH GUARD on arithmetic pins (§3): an affine pin may rewrite an atom `a` only into one of width `≤ max(|a|, B)`. `10`. Read BARE — `SIMPLIFY` and phase 2 have no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), and `FOLD_SMALL_UNITS` as that of a unit (§6). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
+| `arc_max` | the most arcs `ARCS` takes, after the pair merge (§7, arithmetic isolation); `0` switches `ARCS` off. `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
+| `enum_max` | the most values the constant bounds of `ENUMERATE` may allow (§7, arithmetic isolation); `0` switches `ENUMERATE` off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
@@ -357,8 +359,8 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by the own sweeps of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
 
 Every constant above (`K`, `K′`, the open budget, `K″`, `γ`, the floor,
-the propagation factor, the width budget, the occurrence limit and the case
-budget) is provisional pending benchmarks.
+the propagation factor, the width budget, the occurrence limit, the case
+budget and the arc and value caps) is provisional pending benchmarks.
 
 COMPONENT STATE — `type`, `prio`, the six component knobs and
 `keep_functional` — is set at component setup (§5) and
@@ -374,7 +376,8 @@ changed one applies from the next component on; `propagate_growth`,
 `pin_width_max` and `absorb_occ_max` belong to `SIMPLIFY`, the pin sites
 and the joins, which run in every
 phase without a ctx, and are read bare at every use; `expand_case_max` is
-read bare too, because its budget spans components.
+read bare too, because its budget spans components; `arc_max` and
+`enum_max` belong to the arithmetic isolation and are read bare there.
 
 The two conventions are distinct and cannot be merged: `order` is the global
 order over every variable, the innermost block at the bottom, where BDD
@@ -495,9 +498,11 @@ expansion the cold run stopped: the two results may differ, both sound
    conversion's own spelling. Inside `ELIMINATE_FINITE_CLAUSE`,
    `ISOLATE_ARITHMETIC` (§7) rewrites a block variable's atoms too: it
    substitutes into them, turns a ring-linear disequation into a BA one,
-   replaces the variable's order atoms by X-free order atoms, and conjoins
+   replaces the variable's order atoms by X-free order atoms, conjoins
    the range of a renamed range term as an order atom holding the variable,
-   each in the one spelling above.
+   and replaces the literals of a last variable by X-free order atoms and
+   (dis)equations under one disjunction (ARCS) or by their instances
+   (ENUMERATE), each in the one spelling above.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
@@ -506,7 +511,13 @@ expansion the cold run stopped: the two results may differ, both sound
    type its complement literal (§1) — while `[a ↦ F]` erases every other
    occurrence of every spelling of its key (§1), so the vocabulary never
    grows. The key itself need not occur in ψ: it is another spelling of a
-   literal ψ already holds.
+   literal ψ already holds. One step builds atoms and a case split outside
+   the vocabulary: the isolation's ARCS and ENUMERATE (§7) take a last
+   block variable out by a disjunction over new atoms — comparisons of the
+   arcs' starts, or the instances `φ[x ← j]` — all free of the block. That
+   disjunction is a result, X-free at its own block; an enclosing block
+   meets it as a disjunctive conjunct and splits on it through 2d or
+   `EXPAND`, whose case budget counts the cases.
    The paper's Boole decomposition is spread over the ladder: a
    pin substitutes out through the witness step (spine level), the case
    witness (all branches of one disjunct), and the decomposition's T-arm
@@ -1960,6 +1971,9 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
                                             //   below its levels is quantified
                                             //   at once (§7 DISCHARGE)
         if Xs = X: return r                                      // pushed home
+        // r may hold a disjunction of the isolation's ARCS or ENUMERATE
+        // (§7), which re-enters this push for X ∖ Xs: |X| shrank first,
+        // and EXPAND counts its cases.
         return PUSH_BLOCK(SIMPLIFIED_AND_JOIN(r, the conjuncts of ψ not in A),
                           X ∖ Xs, ctx)
 
@@ -2744,9 +2758,9 @@ without the solver.
 
 Linear arithmetic is rewritten in one place: `ISOLATE_ARITHMETIC` (step
 1′, next subsection) eliminates or isolates at the word level the block
-variables it can, and keeps its rewrite of a part only when no block
-variable is left under arithmetic there. What it leaves is read, never
-rewritten. A LINEAR
+variables it can — a last stuck one by a disjunction free of the block —
+and keeps its unsafe rewrites of a part only when no block variable is
+left under arithmetic there. What it leaves is read, never rewritten. A LINEAR
 conjunct has an exact bit-level reading: bit i of a sum is the parity of the
 summands' bits i and the carry into i, the carry the majority of the bits
 below, and every other LINEAR operator reduces to sums, shifts and
@@ -2883,8 +2897,15 @@ change of variable after which it sits at Boolean positions alone, where
 the pure tiers decide it without the sweep: PURE RELATIVE TO X (§1) takes
 the X-free arithmetic left behind as leaves. `ISOLATE_ARITHMETIC` applies
 those moves one variable at a time. Every move is an equivalence of `∃x`
-over the whole clause; none emits a disjunction, a binder or a case, and
-none reads a bit.
+over the whole clause; none emits a binder, and none reads a bit. All but
+two emit no disjunction and no case. ARCS and ENUMERATE, the last moves,
+take a variable LAST in its part and stuck after every other move, and
+replace the conjuncts holding it by a disjunction free of the block. WHY:
+one stuck innermost variable makes its part re-wrap, and the re-wrapped
+unit forces every enclosing block that touches it to re-wrap too — a binder
+unit forces tier 2, where an open query only detects — so the whole nest
+waits for the closed outermost block. Eliminating the variable ends that
+cascade at its source.
 
 Notation: `M_k` is the constant `2ᵏ − 1`, the `k` low bits, `M_k′` its
 complement. For a constant `a ≠ 0` of the type, `v(a)` is its number of
@@ -2929,13 +2950,14 @@ an equation, of each side for an order atom — give `x` one OCCURRENCE:
   hidden.
 
 An occurrence in a negative tree or a binder unit is UNREAD. Substitution
-enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ`, and RANGE RENAME's
-exchange of a range term for `x` — and CONVERT replaces one literal by an
-equivalent one, so none of them reads the other occurrences: SOLVE with
-`v = 0` reads its equation alone, RANGE RENAME no occurrence at all.
-COUNT, RENAME and FM need every occurrence of `x` read: each draws its
-conclusion from all of them. A SCALED occurrence is read for COUNT alone;
-every other move takes it as unreadable.
+enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ`, RANGE RENAME's
+exchange of a range term for `x`, and ENUMERATE's instances — and CONVERT
+replaces one literal by an equivalent one, so none of them reads the other
+occurrences: SOLVE with `v = 0` reads its equation alone, ENUMERATE its
+constant bounds alone, RANGE RENAME no occurrence at all.
+COUNT, RENAME, FM and ARCS need every occurrence of `x` read: each draws
+its conclusion from all of them. A SCALED occurrence is read for COUNT
+alone; every other move takes it as unreadable.
 
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
@@ -2943,15 +2965,16 @@ order atom anywhere in the part, its trees and units included.
 its affine and slot occurrences carry ONE affine form or ONE slot between
 them, none at all included. Every candidate is offered RANGE RENAME first,
 which reads nothing; one failing `RE_CHECK` after it takes SOLVE with
-`v = 0` alone and is otherwise skipped, the pass going on with the next.
+`v = 0` alone and is otherwise skipped, the pass going on with the next;
+the final pass may still take it by ARCS or ENUMERATE (below).
 PIVOT ORDER: first the candidates whose every occurrence is read and
 ring-linear, the least valuation among their (dis)equations first; then the
 rest that pass `RE_CHECK`; LAST those failing it; ties in content order
 (§1). In
 `3 × x ⊞ y = z ∧ x < w` the pivot is `y`: its substitution leaves `x` one
 bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
-WHY last: a candidate failing `RE_CHECK` moves only by RANGE RENAME or
-SOLVE, and solving it early can strand a sibling — in
+WHY last: a candidate failing `RE_CHECK` moves in the loop only by RANGE
+RENAME or SOLVE, and solving it early can strand a sibling — in
 `x × x ⊞ x = a ∧ y ⊞ x = b`, `x ← b ⊟ y` leaves `y` under the product,
 where pivoting `y` first leaves only `x`, stuck already. A sibling solved
 first can also take the bare occurrence that kept RANGE RENAME from firing.
@@ -3093,6 +3116,108 @@ first can also take the bare occurrence that kept RANGE RENAME from firing.
   `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
   the bounds become `FM_BOUNDS`'s conjunction and `x` leaves `X`.
 
+The last two moves take a variable `x` LAST in the part: every conjunct
+holding `x` holds no other variable of `X`, which makes their output free
+of `X`. A literal whose form cancels `x` takes `x ← 0` first, as before FM
+and COUNT. Their output is a disjunction, so each has a cap; under an
+enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
+
+- ARCS, every occurrence of `x` read and each in
+  - an order atom with `±x ⊞ t` on one side and a side `u` free of `x` on
+    the other — the affine form `(1, t)` or `(2ⁿ − 1, t)`, the complement
+    `x′` read as `−x − 1` through the complement bridge;
+  - an order atom with `x ⊞ t` on one side and `x ⊞ u` on the other, or
+    `t ⊟ x` and `u ⊟ x`: one sign of `x` on both sides; or
+  - a ring-linear disequation `¬(a·x + q = 0)`, `a` odd, the BOUNDARY
+    disequations `¬(x = 0)` and `¬(x = 2ⁿ − 1)` among them.
+
+  Opposite signs of `x` on the two sides of one atom (`x ⊞ t < u ⊟ x`,
+  `x′ < x`), an even disequation, another odd coefficient in an order atom,
+  a slot, a Boolean side, a scaled occurrence and an equation decline: the
+  values of `x` they leave need not be an arc.
+
+  Each literal is an ARC under an `x`-free GUARD `g`, `g ∧ (x ⊟ s ≤ d)`:
+  the `d ⊞ 1` values `s, s ⊞ 1, …, s ⊞ d` of the cyclic order, start `s`
+  and length `d`. With `F = 2ⁿ − 1`:
+
+  | literal | guard | start `s` | length `d` |
+  |---|---|---|---|
+  | `x ⊞ t < u` | `¬(u = 0)` | `⊟t` | `u ⊟ 1` |
+  | `¬(x ⊞ t < u)` | — | `u ⊟ t` | `F ⊟ u` |
+  | `u < x ⊞ t` | `¬(u = F)` | `u ⊞ 1 ⊟ t` | `F ⊟ u ⊟ 1` |
+  | `¬(u < x ⊞ t)` | — | `⊟t` | `u` |
+  | the same four with `t ⊟ x` | the same | `t ⊟ s₀ ⊟ d`, `s₀` the start of the row at `t = 0` | the same |
+  | `¬(a·x + q = 0)`, `a` odd | — | `τ ⊞ 1`, `τ = −a⁻¹·q` | `F ⊟ 1` |
+  | `x ⊞ t < x ⊞ u` | `¬(u = t)` | `⊟t` | `F ⊟ (u ⊟ t)` |
+  | `¬(x ⊞ t < x ⊞ u)` | — | `⊟u` | `(u ⊟ t) ⊟ 1`, the full circle at `u = t` |
+  | `t ⊟ x < u ⊟ x` | `¬(u = t)` | `u ⊞ 1` | `F ⊟ (u ⊟ t)` |
+  | `¬(t ⊟ x < u ⊟ x)` | — | `t ⊞ 1` | `(u ⊟ t) ⊟ 1` |
+
+  Each order row reads the side `y` holding `x` — the left one when both
+  do — as an interval `[lo, hi]` of the unsigned order:
+  `x ⊞ t ∈ [lo, hi] ⟺ x ⊟ (lo ⊟ t) ≤ hi ⊟ lo` and
+  `t ⊟ x ∈ [lo, hi] ⟺ x ⊟ (t ⊟ hi) ≤ hi ⊟ lo`. The guard keeps out the
+  empty interval, which no arc spells: never drop one. CONSTANT RIGHT's
+  `¬(s < c ⊞ 1)` is the second row with `u = c ⊞ 1`, so it needs no row of
+  its own; a BOUNDARY equation is SOLVE's, never an arc.
+
+  THE PAIR MERGE comes first. A lower and an upper end on ONE form
+  `y = ±x ⊞ t`, the forms compared as COUNT's bound groups compare them,
+  make one arc: `lo* ≤ y ≤ hi*` is `¬(hi* < lo*) ∧ y ⊟ lo* ≤ hi* ⊟ lo*`.
+  `lo*` and `hi*` are the ends after strictness: `ℓ ⊞ 1` for a strict lower
+  `ℓ < y`, guarded by `¬(ℓ = F)`, and `υ ⊟ 1` for a strict upper `y < υ`,
+  guarded by `¬(υ = 0)`. With several lowers or uppers on one form, the
+  first pair in content order merges and the rest stay single arcs. Then,
+  over the `k` arcs,
+
+  ```
+  ∃x ⋀ⱼ (gⱼ ∧ x ⊟ sⱼ ≤ dⱼ)   ⟺   ⋀ⱼ gⱼ  ∧  ⋁ᵢ ⋀_{j≠i} ¬(dⱼ < sᵢ ⊟ sⱼ)
+  ```
+
+  Some point lies in all arcs iff the start of one of them lies in all the
+  others. From a common point, walk down: the walk leaves the intersection
+  just below the start of some arc, and that start is still inside; if it
+  never leaves, every arc is the full circle. `k = 1` gives `g₁`. The
+  output is `k` disjuncts of `k − 1` order atoms beside the guards, each
+  start copied `2(k − 1)` times, every atom through SIMPLIFY_ATOM.
+
+  ARCS declines past `arc_max` arcs after the merge. It declines too when
+  an output atom `¬(dⱼ < sᵢ ⊟ sⱼ)` fails the WIDTH GUARD's rule (§3),
+  `|a′| ≤ max(|a|, B)`, `|a|` the widest literal of arcs `i` and `j` and
+  `|a′|` the variables of their literals but `x`, read off the cached sets.
+  WHY: each output atom merges the variables of two literals, and the next
+  level merges again, the widening the width guard exists to stop. FM keeps
+  its case, every arc anchored at `0` or `F`: there its conjunction over
+  the pairs beats a disjunction. COUNT runs first, and keeps the case it
+  answers `T`.
+- ENUMERATE, `x` with a CONSTANT UPPER BOUND — an upper bound of FM's on
+  `x` itself whose other side is a constant `c`, `x < c` or `¬(c < x)` —
+  and at most `enum_max` values the constant bounds allow: those from the
+  greatest constant lower bound to the least constant upper bound, both
+  ends inclusive after strictness, the lower end `0` when there is no
+  constant lower bound:
+
+  ```
+  ∃x φ   ⟺   ⋁ⱼ φ[x ← j]      over the values j the constant bounds allow
+  ```
+
+  They are built over the
+  conjuncts holding `x` alone, the others untouched, and each is SIMPLIFIED
+  (inv. 6): one that folds to `T` makes the result `T`, one that folds to
+  `F` drops. No other occurrence needs to be read — products, opaque
+  operators and negative trees take the substitution as SOLVE's do — but
+  ENUMERATE declines when `x` is free in a binder unit, a conjunct or one
+  nested inside a conjunct. WHY: every instance
+  would copy the unit, and enclosing blocks then sweep every copy. It is
+  the formula-level twin of the sweep's NARROWING (`BIT_BLAST`, below).
+
+ARCS goes first when both apply: its output is word-level and needs no
+case copy of the other literals. WHY the caps: under an enclosing `∀` the
+disjunction dualises into `k` clauses of `k − 1` literals, which `EXPAND`
+multiplies into `(k − 1)ᵏ` cases — 8 at `k = 3`, so three such results fit
+`expand_case_max` — and ENUMERATE's `v` instances of `m` literals into
+`mᵛ`.
+
 **The guard on SOLVE.** SOLVE's substitution — `x ← w`, or the mask, whose
 witness in a unit's atoms is `R·M_{n−v} ∪ x·M_{n−v}′` — passes the WIDTH
 GUARD (§3), `e` its pin, all or nothing as the pin of a bound variable does.
@@ -3132,9 +3257,14 @@ tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
 finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
-SAFE moves alone — COUNT, FM, RANGE RENAME, and SOLVE with `v = 0` and
-`a ∈ {1, 2ⁿ − 1}` guarded over the whole part — which bring in no new
-multiplier, no mask and no atom the width guard refuses. COUNT only
+SAFE moves alone — COUNT, FM, RANGE RENAME, ARCS, ENUMERATE, and SOLVE with
+`v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part — which bring no
+new multiplier, no mask and no atom the width guard refuses into an atom
+holding a variable of `X`. ARCS builds `a⁻¹·q` and new sums and ENUMERATE
+copies conjuncts, but only into atoms free of `X`, which never reach this
+block's tier 2 or solver; so both run in both passes and neither counts as
+unsafe, and an ALL pass that fired no unsafe move takes the SAFE pass's
+steps. COUNT only
 removes literals, so a COUNT that sets literals aside is safe too. RANGE
 RENAME is safe: each atom it rewrites keeps or loses variables, and its
 bound holds only variables of an atom that held `g`. It runs
@@ -3173,12 +3303,22 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
                                                     //   a drop in part
         if φ ∈ {T, F}: return φ
         x ← the first candidate of X ∖ tried in PIVOT ORDER
-        if none: return φ
+        if none: exit the loop
         tried ← tried ∪ {x}
         if RANGE RENAME applies to x:               // both passes; reads no
             φ ← RANGE RENAME(x, φ)                  //   occurrence
         φ, outcome ← ISOLATE_VARIABLE(x, φ, moves)
         if outcome = ELIMINATED: X ← X ∖ {x}        // SETTLED or STUCK: x stays
+    // The final pass, in both passes: a candidate is tried once, so one a
+    // sibling's later move left LAST is taken up again here.
+    for x a candidate of X, in content order, LAST in φ (every conjunct
+            holding x holds no other variable of X):
+        if FM applies to x:             φ ← FM(x, φ)
+        else if ARCS applies to x:      φ ← ARCS(x, φ)      // ≤ arc_max arcs
+        else if ENUMERATE applies to x: φ ← ENUMERATE(x, φ) // ≤ enum_max values
+        else: continue                                      // x stays STUCK
+        X ← X ∖ {x}                     // the output is free of X: no
+    return φ                            //   sibling changes, one pass
 
 ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
     // Each move at most once, in this order; SAFE skips RENAME and CONVERT.
@@ -3613,7 +3753,7 @@ inside it.
 | edge | measure |
 |---|---|
 | `PUSH_BLOCK` key canonicalisation | the stripped remainder is a proper sub-conjunction at no higher sum, and the strip fires at most once per chain — the remainder holds no X-free conjunct |
-| `PUSH_OVER_DISJUNCTION`, `PUSH_OVER_CONJUNCTION` scope narrowing | a disjunct lowers the sum — its own disjunctive conjuncts lie inside it, below the disjunction's count; one part of the split is a proper sub-conjunction at no higher sum; the settle move strictly shrinks `X`; its replacement may hold one positive per component and a negative tree over the remaining variables (§7), conjuncts like any other to the smaller block |
+| `PUSH_OVER_DISJUNCTION`, `PUSH_OVER_CONJUNCTION` scope narrowing | a disjunct lowers the sum — its own disjunctive conjuncts lie inside it, below the disjunction's count; one part of the split is a proper sub-conjunction at no higher sum; the settle move strictly shrinks `X`; its replacement may hold one positive per component and a negative tree over the remaining variables (§7), conjuncts like any other to the smaller block, and a disjunction of the isolation's ARCS or ENUMERATE, free of the sub-block, which the smaller block takes through 2d or `EXPAND` like any ∨, its cases counted by the case budget |
 | `TRY_FAST_PATHS` (2a, 2b) | leaves: both go straight to `ELIMINATE_BLOCK` — 2a's as one clause `⋀P ∧ l` per negative leaf plus the one clause `⋀P` — never back into `PUSH_BLOCK` |
 | the witness and case-witness steps (§6) | `X` strictly shrinks — the pin or case pin deletes its binder before re-entry; the residual it leaves is free of that binder |
 | the shared-disjunct step (§6) | the sum, at unchanged `|X|`: the `k ≥ 2` disjunctive conjuncts holding `d` become ONE, `d ∨ (r₁ ∧ … ∧ rₖ)`, which lowers the sum by `(k−1)·|d|₈` at least; the joins only fold, and the factoring-edge `SIMPLIFY` grows nothing (the measure, above) |
@@ -3623,7 +3763,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME included, at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME included, at most once, then one final pass in which each last variable takes FM, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
@@ -3660,12 +3800,16 @@ how long a caller waits.
   sees the original.
 - **Word-level moves beyond the isolation are not specified.**
   `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
-  slot, or one range term over a bare variable — counts and takes plain
-  bounds; a part it leaves with a block variable under arithmetic
-  goes to the sweep closed and re-wraps open. Not specified: a bound on an
-  offset `x ⊞ t`, or on a variable that also has Boolean content or a
-  disequation; a variable entering one sum through two slots; a tower of
-  range terms read as one, with the tower's range. The push still reads
+  slot, or one range term over a bare variable — counts, takes plain
+  bounds, and takes a last variable by its arcs or by the values of a small
+  constant range; a part it leaves with a block variable under arithmetic
+  goes to the sweep closed and re-wraps open. Not specified: a bound on a
+  variable that also has Boolean content; a variable entering one sum
+  through two slots; a tower of range terms read as one, with the tower's
+  range; ARCS and ENUMERATE with several block variables left, which would
+  recurse locally on each case under one shared case budget; the coset
+  form of ARCS for one common coefficient `2ᵛ` on `x`, which rounds each
+  start up to a multiple of `2ᵛ`; ENUMERATE through binder units. The push still reads
   arithmetic only as whole atoms: its witness steps pin a lone-variable
   side alone (§3), and an isolable equation is solved at the router.
 - **`SIGN_CENSUS` is not cached.** Its result is a pure function of

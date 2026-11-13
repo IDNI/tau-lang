@@ -5,7 +5,8 @@
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
- * RENAME and FM and the transaction that keeps or drops a part's rewrite.
+ * RENAME, FM, ARCS and ENUMERATE and the transaction that keeps or drops a
+ * part's rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -72,11 +73,11 @@ struct occurrence {
 };
 
 /// A form without one of its summands: the rest of an occurrence, free of
-/// its variable.
+/// its variable; with `skip` past its summands, the whole form.
 struct form_rest {
 	const arith_form* f;
 	size_t skip;
-	size_t size() const { return f->terms.size() - 1; }
+	size_t size() const { return f->terms.size() - (skip < f->terms.size()); }
 	const arith_summand& operator[](size_t i) const {
 		return f->terms[i < skip ? i : i + 1];
 	}
@@ -176,6 +177,21 @@ struct isolation {
  * SOLVE or CONVERT, then FM, a pivot failing `RE_CHECK` taking SOLVE with
  * `v = 0` alone.
  *
+ * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
+ * holding it holds no other variable of the block — takes FM, else ARCS,
+ * else ENUMERATE, in both passes, and leaves the block; the disjunction
+ * ARCS or ENUMERATE emits is free of the block and goes to `indep`. ARCS:
+ * every occurrence an order atom on `±x ⊞ t` against a side free of `x`,
+ * an order atom with one sign of `x` on both sides, or a disequation with
+ * an odd coefficient, each an ARC `x ⊟ s ≤ d` under an `x`-free guard,
+ * the bounds of one form merged pairwise into one; `∃x` of `k` arcs is the
+ * guards and `⋁ᵢ ⋀_{j≠i} sᵢ ⊟ sⱼ ≤ dⱼ`. Declined past `arc_max` arcs or
+ * when an output atom fails the width guard's rule. ENUMERATE: a constant
+ * upper bound on `x` itself, at most `enum_max` values the constant bounds
+ * allow, and no binder unit holding `x`, nested in a holder or not; `∃x` is
+ * the disjunction of the instances `x ← j` of the conjuncts holding `x`,
+ * over those values.
+ *
  * RANGE RENAME: when every occurrence of `x`, trees and units included, lies
  * inside a copy of one RANGE TERM `g` — `min` or `max` of a bare `x` and a
  * term free of it, or `x ≫ k`, `x / c`, `x % c` with constant `k` and
@@ -192,8 +208,9 @@ struct isolation {
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, and SOLVE
- * with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part. A SOLVE in
+ * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, ARCS,
+ * ENUMERATE, and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the
+ * whole part. ARCS and ENUMERATE build only atoms free of the block. A SOLVE in
  * the ALL pass that the SAFE pass's guard would refuse counts as an unsafe
  * move, so the SAFE pass takes the same steps as an ALL pass that fired
  * none.
@@ -201,10 +218,11 @@ struct isolation {
  * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, and RANGE
  * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
  * rewrites one literal alone, so none of them needs another occurrence read;
- * COUNT, RENAME and FM need every occurrence of their variable read, a
- * scaled one counting as read for COUNT alone. A literal whose form cancels
- * `x` keeps its value under `x ← 0`, and gets it before `x` leaves the block
- * by COUNT or FM, where `x` must not stay free once its binder is gone, and
+ * ENUMERATE reads its constant bounds alone. COUNT, RENAME, FM and ARCS
+ * need every occurrence of their variable read, a scaled one counting as
+ * read for COUNT alone. A literal whose form cancels `x` keeps its value under
+ * `x ← 0`, and gets it before `x` leaves the block by COUNT, FM, ARCS or
+ * ENUMERATE, where `x` must not stay free once its binder is gone, and
  * before a slot RENAME, whose atoms it then need not hand over.
  *
  * Cost: when no conjunct of the clause gives a candidate, one walk of cached
@@ -217,7 +235,9 @@ struct isolation {
  * `x` before anything is dropped or substituted. RANGE RENAME walks the
  * holders of a pivot none of whose occurrences is read, once, pruned at
  * subtrees free of it and at copies of `g`, and collects the binders it
- * passes for its binder test on the way.
+ * passes for its binder test on the way. The final pass scans the holders of
+ * each last candidate once; ARCS builds `k(k − 1)` atoms over `k` arcs,
+ * ENUMERATE one substitution per value and holder.
  */
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
