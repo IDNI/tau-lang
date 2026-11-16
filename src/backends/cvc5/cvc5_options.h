@@ -136,19 +136,14 @@ inline cvc5_option_set cvc5_options = cvc5_option_set::ext_rewrite_no_models;
 
 /**
  * @brief Where the cvc5 solver is allowed to be queried.
- *
- * The final closed-formula check at the end of `eliminate_arithmetic_and_quantifiers`
- * is deliberately NOT gated: it is the single "final" solver site that both
- * `per_closed_block` and `per_formula` rely on.
  */
 enum class solver_site {
 	/// Every site: the resolve passes, `blast_block`'s solver-first
-	/// attempt, `leaf_clause`'s bv branch, and the final check.
+	/// attempt and `leaf_clause`'s bv branch.
 	eager = 0,
-	/// Only on a fully-processed, closed quantifier block (plus the final
-	/// check).
+	/// Only on a fully-processed, closed quantifier block.
 	per_closed_block = 1,
-	/// Only the final closed-formula check.
+	/// None of the sites above.
 	per_formula = 2,
 };
 

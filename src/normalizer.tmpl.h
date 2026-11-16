@@ -11,6 +11,7 @@
 #include "normalizer.h"
 #include "normal_forms.h"
 #include "definitions.h"
+#include "anti_prenex/anti_prenex.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normalizer"
@@ -118,209 +119,6 @@ tref scope_out_independent_conjuncts(tref fm) {
 	// enclosing term, which additionally loses inference-assigned bitwidths on
 	// bv-containing scopes.
 	return post_order<node>(fm).apply_unique(lift, while_is_formula<node>);
-}
-
-/**
- * @internal
- * @brief Push/eliminate all quantifiers in `form`, resolving arithmetic
- * content along the way.
- *
- * Sequence: the pack's definitional-existential elimination and case split
- * (both identities on the formula's meaning);
- * `scope_out_independent_conjuncts`; `resolve_quantifiers`, which hands a
- * closed arithmetic (sub-)formula to the owning BA's solver; `anti_prenex`
- * guided by an eliminability analysis that treats arithmetic as solver-owned,
- * and a resolve pass; a second analysis, which lets Boole decomposition take
- * arithmetic scopes when a foreign BA constant means no solver can own them,
- * with another `anti_prenex` and resolve pass. With an arithmetic theory in
- * the pack, an optional whole-formula preprocessing attempt follows
- * (`preprocess_placement == per_formula`), and a closed solvable result
- * collapses to `T`/`F` on a definite solver answer.
- * @tparam node Tree node type.
- * @param form Formula to process.
- * @return Formula with quantifiers pushed/eliminated as far as possible, or
- * the error of a failing resolve, anti-prenex or preprocessing step.
- *
- * @par Example
- * @code{.cpp}
- * // ex x (x|y = 0): x is eliminated entirely, leaving just y = 0
- * tref fm = get_nso_rr("ex x x|y = 0.").value().main->get();
- * tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
- * // tau::get(res).to_str() == "y = 0"
- * CHECK( !tau::get(res).find_top(is<node_t, tau::wff_ex>) );
- * @endcode
- * @endinternal
- */
-template <NodeType node>
-result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
-	using tau = tree<node>;
-	result<tref> r;
-	LOG_TRACE << "eliminate_arithmetic_and_quantifiers/form: " << LOG_FM(form);
-	// Case-split quantifier elimination is an identity on the formula, so
-	// running it unconditionally is always safe. Which BA, if any, can make
-	// progress is for the pack fold to decide, and the owning BA gates it.
-	// Definitional existentials first: an output that a total definition
-	// determines is substituted where it is read -- and dropped where it is
-	// not -- before the case split can copy its definition into every
-	// instance and before the closed formula reaches the solver with the
-	// binders still on it (GitHub #124). Gated by the owning BA, and an
-	// identity on the formula like the case split.
-	form = pack_eliminate_definitional_existentials<node>(form);
-	form = pack_case_split_quantifiers<node>(form);
-	LOG_DEBUG << "After definitional existential elimination and case split: "
-		<< LOG_FM(form);
-
-	// Before anything blasts or decomposes: a foreign-typed sibling conjunct
-	// inside a bitvector quantifier's scope makes the whole scope fail
-	// `is_bv_solvable_formula`, so the solver shortcut below is skipped and
-	// the scope gets blasted instead -- and eliminating the auxiliary bit
-	// variables blasting introduces is itself exponential in the bitwidth.
-	// Scoping those conjuncts out first leaves a closed, purely bitvector
-	// scope the solver decides directly, keeping the common mixed-type case
-	// off the blasting path entirely.
-	form = scope_out_independent_conjuncts<node>(form);
-	TAU_TRY(form, resolve_quantifiers<node>(form));
-	LOG_DEBUG << "After scoping out independent conjuncts and resolving "
-		"quantifiers: " << LOG_FM(form);
-	// Mark variables used as an argument of an unresolved predicate
-	// reference (`wff_ref`), or entangled with one through a shared atom,
-	// so they are not Boole-decomposed.
-	//
-	// NOTE: this is currently a no-op in every case measured. The block
-	// machinery already refuses to eliminate across an unresolved
-	// reference at *conjunct* granularity -- eliminate_block_over_clause
-	// reserves unrecognised conjuncts (and their variables' components)
-	// per conjunct, independent conjuncts are split out before it applies,
-	// and
-	// ex_subs_based_elimination still substitutes a unique witness. So
-	// `ex y ex z (q(y) && z = 0)` already eliminates z and keeps y
-	// without this skip, and all five probe formulas normalize
-	// identically with and without it. It is retained as a guard for
-	// shapes the conjunct-level checks might miss; if it never earns its
-	// keep, drop it and the two traversals it costs per pass.
-	//
-	// Recomputed before each pass: the set is keyed on tref nodes of the
-	// tree being scanned, and `form` is rebuilt in between.
-	//
-	// The two passes are not collapsible into one: either single-pass
-	// variant fails `test_integration-interpreter`'s "nested conditionals
-	// over mixed tau/bv streams stay sat". The second pass depends on the
-	// first having already run, on a formula whose non-bv structure is
-	// resolved. The analysis cannot replace that staging: `blasteable` is
-	// consumed only inside `eliminate_block_over_clause`, whereas which
-	// quantifiers `collect_quantifier_block` treats as transparent, and what
-	// `blast_block` hands to the solver, read only the boolean `el.skip(n)`.
-	{
-		analysis_context<node> ctx1;          // arith_is_solver_owned = true
-		const eliminability<node> el1 = analyse_formula<node>(form, ctx1);
-		TAU_TRY(form, anti_prenex<node>(form, el1));
-	}
-	TAU_TRY(form, resolve_quantifiers<node>(form));
-	LOG_DEBUG << "After anti-prenexing with solver-owned arithmetic "
-		"(pass 1) and resolving: " << LOG_FM(form);
-	// Pass 2: arithmetic floor only where the solver could own the
-	// content; the arithmetic/blasteable seeds still hold
-	// unconditionally.
-	//
-	// Arithmetic-typed content is skipped here as well, not just the
-	// arithmetic residue the `arithmetic` verdict marks. Blasting
-	// rewrites arithmetic into per-bit equality/comparison atoms that
-	// are still arithmetic-typed but no longer arithmetic-tainted, so
-	// that verdict stops applying to them and they become eligible for
-	// generic Boole decomposition -- hundreds of atoms per blasted
-	// operation, each split copying the whole formula, and every BDD
-	// node operation on an arithmetic leaf allocating solver terms
-	// (those leaves are solver-term-backed, so this is never the cheap
-	// path atomless content enjoys). Skipping them leaves the
-	// quantifier in place instead, which is sound; whatever is
-	// closeable has already been decided by the solver via
-	// scope_out_independent_conjuncts and the resolve passes above,
-	// and a genuinely open arithmetic scope (e.g. `ex x (x + y = 0)`
-	// with `y` free) could not be reduced by decomposing it anyway.
-	//
-	// The completeness this gives up is bounded and pinned. "Already
-	// decided by the solver" holds only for a scope `pack_can_solve`
-	// accepts; a *closed* scope it rejects (arithmetic plus an
-	// unresolved wff_ref, say) is neither decided here nor
-	// decomposable afterwards, so it comes back with its quantifier
-	// intact. That is the intended outcome, not an oversight: it is
-	// what `is_non_temp_nso_*`'s check_decided fallback reports rather
-	// than asserts, and it is pinned by
-	// "undecidable closed bv scope keeps its quantifier"
-	// (test_integration-wff_normalization.cpp) together with the
-	// UndecidableNormalizationFallback suite (test_normal_forms.cpp).
-	//
-	// ...but "intended outcome" only holds where the caller can live
-	// with an undecided formula. `interpreter::step` cannot: a
-	// surviving quantifier leaves its step system unsolvable and the
-	// run reports "Tau specification is unexpectedly unsat". So the
-	// blanket arithmetic skip is applied only where its own
-	// justification above holds -- where the solver could own this
-	// arithmetic content. A formula carrying a constant of another
-	// Boolean algebra (a `:tau` spec constant, say, as every `run`
-	// over mixed `:tau` and `:bv[N]` streams produces) is one the
-	// solver cannot translate at all, so neither the resolve passes
-	// nor blasting will ever decide its arithmetic scopes; skipping
-	// them there strands the quantifier for good. Boole decomposition
-	// is the only route left, so let it have them -- the `arithmetic`
-	// verdict still keeps genuinely unsupported arithmetic out of it,
-	// and the atom counts in a mixed formula are the spec's own, not
-	// blasting's per-bit residue.
-	//
-	// The pass is not gated on the pack having an arithmetic theory; only
-	// the solver steps below are. A pack with no BA declaring both
-	// arith_ops and solve -- every pack without bv -- still needs this
-	// second anti-prenex/resolve, because it is what closes a scope like
-	// `ex b (b != 1)`. A quantifier surviving there reaches check_decided
-	// as undecided, and the LTL(ABA) feasibility checks then leave a
-	// realizable spec undecided instead of deciding it. ctx2 needs no gate either -- with no arithmetic-owning BA
-	// has_foreign_arith_constant holds of every constant, which is the
-	// Boole-decomposition branch the paragraph above asks for.
-	analysis_context<node> ctx2;
-	ctx2.arith_is_solver_owned = !has_foreign_arith_constant<node>(form);
-	const eliminability<node> el2 = analyse_formula<node>(form, ctx2);
-	TAU_TRY(form, anti_prenex<node>(form, el2));
-	TAU_TRY(form, resolve_quantifiers<node>(form));
-	LOG_DEBUG << "After anti-prenexing (pass 2, arithmetic solver owned: "
-		<< LOG_VAL(ctx2.arith_is_solver_owned) << ") and resolving: "
-		<< LOG_FM(form);
-	if constexpr (pack_has_arithmetic_theory_v<node>) {
-		// The per-formula preprocessing destination: one attempt on the
-		// whole formula, after the last anti-prenex/resolve pass and before
-		// the final closed-formula check below. Inert at the default
-		// (`preprocess_placement == per_leaf`).
-		//
-		// The final check itself is deliberately NOT gated on
-		// `solver_placement`: it is the single "final" solver site that
-		// both `per_closed_block` and `per_formula` rely on, so it runs
-		// under every setting.
-		if (preprocessing && preprocess_placement == preprocess_site::per_formula) {
-			TAU_TRY(tref pre_val, pack_preprocess<node>(form));
-			if (pre_val != form) {
-				tref blasted = pre_val;
-				if (preprocess_method == preprocess_mode::anti_prenex_result) {
-					TAU_TRY(form, anti_prenex<node>(blasted,
-						eliminability<node>::arith_only()));
-				} else form = blasted;
-				LOG_DEBUG << "After per-formula preprocessing: "
-					<< LOG_FM(form);
-			}
-		}
-		if (get_free_vars<node>(form).empty()
-			&& pack_can_solve<node>(form))
-		{
-			// Only commit to T/F on a definite answer: an unknown
-			// result, or translation failing, means we cannot
-			// decide, not that the formula is false.
-			if (auto sat = pack_sat_status<node>(form)) {
-				LOG_DEBUG << "Closed formula decided by the solver, "
-					"satisfiable: " << LOG_VAL(*sat);
-				return r.with_value(*sat ? tau::_T() : tau::_F());
-			}
-		}
-	}
-	LOG_TRACE << "eliminate_arithmetic_and_quantifiers/form: " << LOG_FM(form);
-	return r.with_value(form);
 }
 
 /** @internal @copydoc normalize_parts @endinternal */
@@ -448,15 +246,6 @@ result<tref> normalize(tref form) {
 	// (is_tau_impl's arguments, a fixed point step). The pass is
 	// idempotent and returns form unchanged when widening is off.
 	TAU_TRY(form, pack_widen_arithmetic<node>(form));
-	form = eliminate_functional_quantifiers<node>(form);
-	// This entry cache (and normalize_non_temp's below) dedupes
-	// whole-formula calls; the leaf passes (to_nnf,
-	// normalize_atomic_formula_operators, syntactic_path_simplification,
-	// ex_subs_based_elimination) carry their own TAU_CACHE-gated caches.
-	// anti_prenex_block / anti_prenex(el) / process_quantifier_blocks stay
-	// deliberately uncached: their key would have to include per-pass
-	// eliminability state and in/out recursion state, which would never
-	// hit.
 #ifdef TAU_CACHE
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
@@ -733,6 +522,7 @@ tref decide_ground_formula(tref fm) {
 /** @internal @copydoc normalize_non_temp @endinternal */
 template <NodeType node>
 result<tref> normalize_non_temp(tref fm) {
+	using tau = tree<node>;
 	result<tref> r;
 	// Guard against a nullptr ARGUMENT, not just a nullptr result: a
 	// growing set of call sites feed one normalization's (possibly null)
@@ -749,12 +539,7 @@ result<tref> normalize_non_temp(tref fm) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::non_temp_normalization_produced_no_formula);
 	}
-	fm = eliminate_functional_quantifiers<node>(fm);
-	// See normalize's cache comment above for the caching architecture
-	// (entry vs. leaf-pass caches, and why anti_prenex_block/anti_prenex(el)
-	// stay uncached).
 #ifdef TAU_CACHE
-	using tau = tree<node>;
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	if (auto it = cache.find(fm); it != cache.end()) {
@@ -762,10 +547,20 @@ result<tref> normalize_non_temp(tref fm) {
 	}
 #endif // TAU_CACHE
 	tref result;
+	// The message of a question the entry's algebra cut off; without a time
+	// limit it is the only warning the entry gives.
+	std::string cut_off;
 	{
-		auto sg = r.open("eliminate_arithmetic_and_quantifiers");
-		TAU_TRY(result, eliminate_arithmetic_and_quantifiers<node>(fm));
+		auto sg = r.open("anti_prenex");
+		auto pushed = anti_prenexing::anti_prenex<node>(fm);
+		for (const auto& n : pushed.report().nodes())
+			if (n.tag == code::warning) {
+				cut_off = pushed.report().str(n.key);
+				break;
+			}
+		TAU_TRY(result, std::move(pushed));
 	}
+	LOG_DEBUG << "Quantifiers pushed and eliminated: " << LOG_FM(result);
 	{
 		auto sg = r.open("term_boole_normal_form");
 		TAU_TRY(result, term_boole_normal_form<node>(result));
@@ -778,24 +573,21 @@ result<tref> normalize_non_temp(tref fm) {
 		<< LOG_FM(result);
 	// NOTE: Do NOT add `tau::reget` here. It strips the explicit bitwidth
 	// subtype from BV-typed nodes (io_vars and BV constants), causing
-	// get_bv_size assertions downstream. `fold_trivial_quantifiers` is a
-	// different matter and IS wanted: it rebuilds only the ancestors of the
-	// nodes it folds, not every node, so it does not have that effect.
-	//
-	// It has to run here, not only in normalize_with_temp_simp. Every
-	// `is_non_temp_nso_*` / `are_nso_equivalent` predicate reads THIS
-	// function's result as T, F or "undecided" via check_decided, before
-	// normalize_with_temp_simp's fold. A residual `all b2, b1 T` -- which the
-	// resolve passes above can leave behind when a scope folds to a constant
-	// after its quantifier prefix was already re-attached -- would otherwise
-	// read as undecided, and `are_nso_equivalent` would answer negatively on
-	// a formula that is plainly T. Pinned by
-	// "a term containing a bf_ref still normalizes"
-	// (test_integration-normalizer_helpers.cpp).
+	// get_bv_size assertions downstream. `fold_trivial_quantifiers` rebuilds
+	// only the ancestors of the nodes it folds, so it does not have that
+	// effect; the `is_non_temp_nso_*` predicates read this result as T, F or
+	// undecided, so a quantifier over a constant must not survive here.
 	result = fold_trivial_quantifiers<node>(result);
 	result = decide_ground_formula<node>(result);
+	// A quantifier left after a cut-off may be one an answer would have
+	// removed: the unit of work ends undecided. With none left, another
+	// route decided the formula.
+	if (!cut_off.empty() && tau::get(result).find_top(
+		is_logical_or_functional_quant<node>))
+			note_time_budget_exhausted(cut_off);
 #ifdef TAU_CACHE
 	cache.emplace(fm, result);
+	cache.emplace(result, result);
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -1962,7 +1754,6 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::temp_normalization_produced_no_formula);
 	}
-	fm = eliminate_functional_quantifiers<node>(fm);
 	// Merge top-level (G A) && (G B) → G(A && B) before any further
 	// processing.  G is universal, so G(A) ∧ G(B) ≡ G(A ∧ B), and the
 	// downstream pipeline (transform_to_execution, ltl_aba) only finds
@@ -1984,76 +1775,6 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// equations, quantifiers over T/F...) may survive; rebuild with hooks
 	// and fold the remaining trivial quantifiers.
 	fm = fold_trivial_quantifiers<node>(tau::reget(fm));
-	// Residual quantified arithmetic subformulas can survive the substitution
-	// based eliminations (the closed formula check in resolve_quantifiers
-	// runs before they are created); resolve them late and fold again.
-	if (tau::get(fm).find_top(is_quantifier<node>)) {
-		TAU_TRY(tref resolved, resolve_quantifiers<node>(fm));
-		if (resolved && resolved != fm)
-			fm = fold_trivial_quantifiers<node>(
-				tau::reget(resolved));
-		// A block that is eliminable in isolation can still be
-		// carrying its binder here: analyse_formula computes verdicts
-		// whole-formula with a flat cross-scope join, so an arithmetic
-		// atom in a SIBLING clause sharing free variables with the
-		// block's atoms lifts those variables above `eliminable` and
-		// the binder is kept.
-		// Re-eliminate each surviving maximal block with block-local
-		// analysis, which sees no sibling content. Do not descend into
-		// terms: tau_ba constants carry their own wff_ex/wff_all over
-		// I/O variables, which must be left intact (the AP-7 guard).
-		if (trefs blocks = rewriter::select_top_until<node>(fm,
-			is_child_quantifier<node>, [](tref n) {
-				return tree<node>::get(n).is_term(); });
-			!blocks.empty())
-		{
-			subtree_map<node, tref> changes;
-			for (tref b : blocks) {
-				TAU_TRY(tref br, eliminate_arithmetic_and_quantifiers<node>(b));
-				if (!br || br == b || tau::get(br).find_top(
-					is_quantifier<node>))
-				{
-					// Dual attempt: the substitution-based
-					// one-point pass inside anti_prenex only
-					// matches EXISTENTIAL scopes, so a
-					// universal block whose vars carry the
-					// `arithmetic` verdict (skipped by the
-					// block core, and blasting is off by
-					// default) never reaches it. Its negation
-					// is the ∃ form; eliminate that and negate
-					// back.
-					TAU_TRY(tref nb, eliminate_arithmetic_and_quantifiers<
-						node>(tau::build_wff_neg(b)));
-					if (nb && !tau::get(nb).find_top(
-						is_quantifier<node>))
-					{
-						auto nbr = normalize_non_temp<node>(
-							tau::build_wff_neg(nb));
-						// TODO (HIGH) dropped error: normalize_non_temp's report -- the negated block is kept as is and only logged.
-						if (nbr.has_value()) br = nbr.value();
-						else LOG_ERROR << "normalize_with_temp_simp: "
-							"normalization of negated block "
-							"failed; keeping the block as is";
-					}
-				}
-				// Adopt only a fully quantifier-free result: a
-				// partially processed block (anti-prenex
-				// distribution with the binders still in
-				// place) is typically LARGER than the
-				// original, and adopting it fattens the
-				// stored spec and multiplies its DNF paths on
-				// every later normalization.
-				if (br && br != b && !tau::get(br).find_top(
-					is_quantifier<node>))
-					changes.emplace(b, br);
-			}
-			if (!changes.empty())
-				fm = fold_trivial_quantifiers<node>(tau::reget(
-					rewriter::replace<node>(fm, changes)));
-		}
-		LOG_DEBUG << "Residual quantifiers resolved late, block by block: "
-			<< LOG_FM(fm);
-	}
 	// Apply present function/predicate definitions
 	{
 		auto sg = r.open("expand_definitions");
@@ -2075,9 +1796,8 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// If after normalization no temporal quantifier is present, the formula
 	// is non-temporal
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>)) {
-		LOG_DEBUG << "No temporal operator left, only a ground formula is "
-			"decided further";
-		return r.with_assert_check_value(decide_ground_formula<node>(fm));
+		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
+		return r.with_assert_check_value(fm);
 	}
 	// A full-LTL or CTL* operator is left untouched above, so a negation
 	// over it is still in place and the temporal layer is not in DNF:

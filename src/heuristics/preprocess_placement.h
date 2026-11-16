@@ -105,8 +105,7 @@ enum class preprocess_site {
 	/// Once per fully-processed quantifier block, and only when that block
 	/// actually displaced blasteable binders.
 	per_block = 1,
-	/// Once per formula, after the final anti-prenex/resolve pass of
-	/// `eliminate_arithmetic_and_quantifiers`.
+	/// No site: the preprocessing never runs.
 	per_formula = 2,
 };
 

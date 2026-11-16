@@ -89,11 +89,11 @@ add_repl_test(ba_paths-bv_literal_prefixes
 # atom keeps its operator
 add_repl_test(ba_paths-bv_blasting_declines_a_shift_by_a_variable
 	"n ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]"
-	"ex b1 x<<b1 = { 4 }:bv\\[8\\]"
+	"ex b1 \\(\\({ 4 }:bv\\[8\\] \\(x<<b1\\)'\\)'&\\({ 251 }:bv\\[8\\] \\(x<<b1\\)\\)'\\)' = 0"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
 add_repl_test(ba_paths-bv_blasting_declines_a_division_by_a_variable
 	"n ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]"
-	"ex b1 x/b1 = { 4 }:bv\\[8\\]"
+	"ex b1 \\(\\(\\(x/b1\\)'{ 4 }:bv\\[8\\]\\)'&\\(\\(x/b1\\){ 251 }:bv\\[8\\]\\)'\\)' = 0"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
 
 # qlt quantifier elimination with 0 and 1 as the ends of the order: no

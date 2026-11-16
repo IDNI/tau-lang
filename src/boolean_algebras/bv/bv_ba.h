@@ -389,10 +389,8 @@ bool is_bv_solvable_formula(tref form);
  *
  * `resolve_quantifiers` uses this to keep its "ask the solver before blasting"
  * rule true across passes: it queries cvc5 for a bv scope because cvc5 handles
- * bitvector arithmetic natively, but `eliminate_arithmetic_and_quantifiers` runs
- * `resolve_quantifiers` three times and is itself re-entered from the
- * interpreter's fixpoint loops, so a later pass can meet a scope an earlier one
- * already blasted. Both of its solver branches screen on this, through
+ * bitvector arithmetic natively, but it runs more than once on one formula,
+ * so a later pass can meet a scope an earlier one already blasted. Both of its solver branches screen on this, through
  * the descriptor's `has_preprocessing_residue`: the open-scope branch because
  * the universal block it synthesises around the auxiliary quantifiers
  * blasting introduced gives cvc5's counterexample-guided instantiation the

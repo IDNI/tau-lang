@@ -4,9 +4,8 @@
 // found to have no direct test at all (report sections 4.1/4.2):
 // denorm_equation, syntactic_variable_simplification,
 // syntactic_atomic_formula_simplification, term_boole_decomposition (both
-// overloads), term_boole_normal_form, is_non_temp_nso_unsat,
-// eliminate_arithmetic_and_quantifiers, is_valid, is_well_founded,
-// calculate_fixed_point, plus the fold_trivial_quantifiers and
+// overloads), term_boole_normal_form, is_non_temp_nso_unsat, is_valid,
+// is_well_founded, calculate_fixed_point, plus the fold_trivial_quantifiers and
 // push_negation_one_in branches added while fixing NZ-9 and NF-13.
 
 #include "test_init.h"
@@ -186,7 +185,7 @@ TEST_SUITE("term Boole decomposition") {
 	}
 }
 
-// --- is_non_temp_nso_unsat / eliminate_arithmetic_and_quantifiers --------------------
+// --- is_non_temp_nso_unsat / anti_prenexing::anti_prenex ---------------------------
 
 TEST_SUITE("non-temporal satisfiability predicates") {
 
@@ -210,22 +209,21 @@ TEST_SUITE("non-temporal satisfiability predicates") {
 		}
 	}
 
-	// The documented example of eliminate_arithmetic_and_quantifiers: ex x (x|y = 0)
-	// eliminates x entirely.
-	TEST_CASE("eliminate_arithmetic_and_quantifiers removes an eliminable binder") {
+	// ex x (x|y = 0) eliminates x entirely.
+	TEST_CASE("anti_prenex removes an eliminable binder") {
 		tref fm = parse_wff_or_fail("ex x x|y = 0");
-		tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
+		tref res = anti_prenexing::anti_prenex<node_t>(fm).value();
 		CHECK( res != nullptr );
 		CHECK( !tau::get(res).find_top(is_quantifier<node_t>) );
 	}
 
-	TEST_CASE("eliminate_arithmetic_and_quantifiers keeps meaning") {
+	TEST_CASE("anti_prenex keeps meaning") {
 		for (const char* s : { "ex x x|y = 0", "all x x y = 0",
 					"ex x (x = 0 && y = 0)",
 					"all x (x = 0 || y != 0)" }) {
 			CAPTURE(s);
 			tref fm = parse_wff_or_fail(s);
-			tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
+			tref res = anti_prenexing::anti_prenex<node_t>(fm).value();
 			CHECK( res != nullptr );
 			CHECK( are_nso_equivalent<node_t>(res, fm) );
 		}

@@ -36,31 +36,10 @@ inline bool lean_decide_crosscheck_param = false;
 /**
  * @brief Normalize a Tau formula, handling both temporal and non-temporal cases.
  *
- * Functional quantifiers are evaluated first (`eliminate_functional_quantifiers`).
  * A formula without temporal operators is one part, normalized by
- * `normalize_non_temp`, whose `eliminate_arithmetic_and_quantifiers` (see
- * normalizer.tmpl.h) has these steps:
- *  0. the pack's definitional-existential elimination and case split
- *     (`pack_eliminate_definitional_existentials`,
- *     `pack_case_split_quantifiers`);
- *  1. `scope_out_independent_conjuncts` -- lift every conjunct that does not
- *     mention a quantified variable out of that variable's scope, so a
- *     foreign-typed sibling conjunct cannot stop an arithmetic scope from
- *     being recognised as closed and solvable;
- *  2. `resolve_quantifiers` -- decide or blast arithmetic-typed scopes;
- *  3. an eliminability analysis of the formula, then `anti_prenex` guided by
- *     it (skipping arithmetic-typed content the analysis marks as the
- *     solver's to decide), then `resolve_quantifiers` again;
- *  4. a second eliminability pass -- narrower where a foreign Boolean
- *     algebra's constant means the solver cannot own the content -- drives
- *     `anti_prenex` and `resolve_quantifiers` once more; when the pack has an
- *     arithmetic theory, an optional whole-formula preprocessing attempt
- *     follows (`preprocess_placement == per_formula`);
- *  5. with an arithmetic theory in the pack, if the result is closed and
- *     solvable, ask the solver for a definite
- *     `sat`/`unsat` and collapse to `T`/`F` on one -- an `unknown` or a
- *     failed translation leaves the formula as it is, quantifiers included,
- *     since "cannot decide" is not "false".
+ * `normalize_non_temp`, which pushes and eliminates its quantifiers,
+ * functional ones included, with `anti_prenexing::anti_prenex`
+ * (anti_prenex/anti_prenex.h).
  *
  * For formulas with temporal operators, `normalize_parts` brings each
  * temporal-free part to `normalize_non_temp` and keeps its result; the
@@ -177,12 +156,16 @@ tref fold_trivial_quantifiers(tref fm);
 /**
  * @brief Normalize a non-temporal formula.
  *
- * Assumes the formula contains no `always`/`sometimes` quantifiers. Evaluates
- * functional quantifiers, applies `eliminate_arithmetic_and_quantifiers` (see
- * `normalize` and normalizer.tmpl.h), then `term_boole_normal_form`, then
- * `fold_trivial_quantifiers`, and finally lets the owning BA decide a formula
- * with no variable whose constants are all of one type
- * (`pack_decide_ground`). Cached under `TAU_CACHE`.
+ * Assumes the formula contains no `always`/`sometimes` quantifiers. Applies
+ * `anti_prenexing::anti_prenex` with no time limit, then
+ * `term_boole_normal_form`, then `fold_trivial_quantifiers`, and finally lets
+ * the owning BA decide a formula with no variable whose constants are all of
+ * one type (`pack_decide_ground`). Cached under `TAU_CACHE`, the result also
+ * as its own key.
+ *
+ * When the algebra cut off a question of the entry and the result still holds
+ * a quantifier, the budget is reported as exhausted
+ * (`note_time_budget_exhausted`, bounded_call.h) with the algebra's message.
  *
  * `tau::reget` is deliberately not applied to the result: it would strip the
  * explicit bitwidth subtypes of bitvector-typed nodes.
@@ -217,9 +200,9 @@ result<tref> normalize_non_temp(tref fm);
  * `f[x:=0] & f[x:=1]` wherever the body is Boolean, and gives every binder it
  * must keep a name that occurs nowhere else in @p fm.
  *
- * Every normalization entry runs it first: the Boole decomposition that
- * follows substitutes a variable without regard to a functional binder of the
- * same name. A body with arithmetic, casts, min/max, function references or
+ * A caller that Boole-decomposes a term runs it first: the decomposition
+ * substitutes a variable without regard to a functional binder of the same
+ * name. A body with arithmetic, casts, min/max, function references or
  * a nested functional quantifier keeps its quantifier; such a binder is
  * renamed (`fq<N>`) only when its name also occurs free in @p fm.
  * @tparam node Tree node type.
@@ -447,22 +430,18 @@ result<bool> is_nso_impl(tref n1, tref n2);
  * @brief Normalize a formula with temporal simplifications.
  *
  * Full normalization pipeline including:
- *   0. `eliminate_functional_quantifiers`, then `flatten_always_conjuncts` —
- *      merges top-level `(G A) && (G B)` into `G(A && B)`; load-bearing
- *      (without it the second G is dropped downstream, which can flip a
- *      satisfiable spec).
+ *   0. `flatten_always_conjuncts` — merges top-level `(G A) && (G B)` into
+ *      `G(A && B)`; load-bearing (without it the second G is dropped
+ *      downstream, which can flip a satisfiable spec).
  *   1. `normalize` (with temporal quantifiers).
  *   2. `fold_trivial_quantifiers` (remove vacuous quantifiers after substitution).
- *   3. Late `resolve_quantifiers` for residual arithmetic sub-formulas, and
- *      a block-local re-elimination of each surviving quantifier block,
- *      adopted only when it leaves no quantifier.
- *   4. Application of registered function/predicate definitions until none
+ *   3. Application of registered function/predicate definitions until none
  *      applies (bounded by `max_def_passes`; an oscillating or unbounded
  *      expansion is an error).
- *   5. A formula left without temporal quantifiers goes to the owning BA's
- *      ground decision; one with a full-LTL or CTL* operator is returned as
- *      is; otherwise temporal layer simplification removes implied
- *      `always`/`sometimes` parts per DNF clause.
+ *   4. A formula left without temporal quantifiers, or with a full-LTL or
+ *      CTL* operator, is returned as is; otherwise temporal layer
+ *      simplification removes implied `always`/`sometimes` parts per DNF
+ *      clause.
  *
  * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
  * ba_pack_traits.h) elaborates the atoms before step 0.

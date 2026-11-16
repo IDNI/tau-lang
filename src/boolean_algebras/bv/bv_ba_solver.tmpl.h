@@ -734,9 +734,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 
 #ifdef TAU_CACHE
 	// One cvc5::Solver construction plus one checkSat per call, and the callers
-	// ask repeatedly: resolve_quantifiers is a whole-tree pre_order run at
-	// least three times per eliminate_arithmetic_and_quantifiers, and its open-scope
-	// branch asks twice per scope. The answer depends only on `form` and the
+	// ask repeatedly: resolve_quantifiers is a whole-tree pre_order run more
+	// than once on one formula, and its open-scope branch asks twice per
+	// scope. The answer depends only on `form` and the
 	// decision: the one global config_cvc5_solver reads, `cvc5_options`, is
 	// fixed at process start before the first query (documented at its
 	// definition -- flipping it mid-process would serve verdicts computed

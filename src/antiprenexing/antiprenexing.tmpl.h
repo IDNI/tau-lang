@@ -2311,15 +2311,11 @@ using tau = tree<node>;
 				// and blasting neither closes a formula nor makes
 				// this check succeed later.
 				//
-				// "Before blasting" holds within one pass only.
-				// eliminate_arithmetic_and_quantifiers calls this function
-				// three times and is itself re-entered from the
-				// interpreter's fixpoint loops, so a later pass meets
-				// scopes an earlier one already blasted -- measured on
-				// the spec below, 15623 scopes reached this point and
-				// only the first 6 predated any blasting, with 1530
-				// blasting rewrites in between. That is why the open
-				// branch below screens for blasting residue; see there.
+				// "Before blasting" holds within one pass only. This
+				// function runs more than once on one formula, so a
+				// later pass meets scopes an earlier one already
+				// blasted. That is why the open branch below screens
+				// for blasting residue; see there.
 				//
 				// The whole solver branch below -- the closed check
 				// and the open-scope closing trick alike -- is gated

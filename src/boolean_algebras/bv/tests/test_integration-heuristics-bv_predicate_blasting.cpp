@@ -1712,9 +1712,8 @@ TEST_SUITE("unsupported blasting cases") {
 }
 
 // Regression: resolve_quantifiers must not hand an already-blasted open bv
-// scope to cvc5. eliminate_arithmetic_and_quantifiers runs resolve_quantifiers three
-// times and the interpreter re-enters it from its fixpoint loops, so a later
-// pass meets scopes an earlier one blasted. Closing such a scope's free
+// scope to cvc5. resolve_quantifiers runs more than once on one formula, so a
+// later pass meets scopes an earlier one blasted. Closing such a scope's free
 // variables wraps blasting's auxiliary quantifiers in a universal block, and
 // cvc5's counterexample-guided instantiation does not terminate on the result:
 // checkSat never returns, with no time or resource bound to stop it, so the

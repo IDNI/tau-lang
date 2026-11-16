@@ -134,10 +134,10 @@ add_repl_test(set_cmd-bvwidening_changes_semantics
 # shows the inner steps) instead of answering from the first one's cache.
 add_repl_test(set_cmd-option_change_drops_normalizer_cache
 	"normalize (x & y) = 0 && x = 0. set max-rewrite-rounds 3. normalize (x & y) = 0 && x = 0"
-	"max-rewrite-rounds: *3[^%]*eliminate_arithmetic_and_quantifiers")
+	"max-rewrite-rounds: *3[^%]*anti_prenex")
 add_repl_test(set_cmd-ba_option_change_drops_normalizer_cache
 	"normalize (x & y) = 0 && x = 0. set bv-definitional-elimination off. normalize (x & y) = 0 && x = 0"
-	"bv-definitional-elimination: *false[^%]*eliminate_arithmetic_and_quantifiers")
+	"bv-definitional-elimination: *false[^%]*anti_prenex")
 
 # set prints the option it changed; these setters had no case.
 add_repl_test(set_cmd-preprocessing_off "set preprocessing off" "preprocessing: *false")

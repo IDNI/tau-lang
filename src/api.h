@@ -181,9 +181,7 @@ struct api {
 	 * @brief Select where the cvc5 solver may be queried (see `solver_site`).
 	 *
 	 * 0 = `eager` (default), 1 = `per_closed_block`,
-	 * 2 = `per_formula`. An out-of-range value clamps to the default. The
-	 * final closed-formula check of `eliminate_arithmetic_and_quantifiers` runs
-	 * under every setting -- it is the "final" site the other two rely on.
+	 * 2 = `per_formula`. An out-of-range value clamps to the default.
 	 */
 	static void set_solver_placement(int site);
 	/**
