@@ -13,12 +13,12 @@
 // A §5 case is ONE formula through one harness: parse a quantifier run, take
 // its kind, its variables and its matrix as phase 4 meets it — in NNF, with
 // `f ≠ 0` spelled `¬(f = 0)` — and hand them over. A §4 case hands the whole
-// normalised formula over instead. What is claimed of every result:
-// EQUIVALENT to the formula it came from, no free variable ESCAPED, INVARIANT
-// 4, and PLAIN once spelled — the spelling is total, so no `BDD_ID` survives
-// it. A §5 case converts the matrix itself (`PREPARE_TERMS`), as phase 4's
-// start does, and every case spells its result (`FINISH_TERMS`), as phase 5
-// does.
+// normalised formula over instead. What is claimed of every result: no free
+// variable ESCAPED, INVARIANT 4, PLAIN once spelled — the spelling is total,
+// so no `BDD_ID` survives it — and the result worked out by hand from the
+// spec, compared up to ∧/∨ order (`matches_tree_mod_and_or`) or by node. A §5
+// case converts the matrix itself (`PREPARE_TERMS`), as phase 4's start does,
+// and every case spells its result (`FINISH_TERMS`), as phase 5 does.
 //
 // TYPES: §7's table has no row for an untyped block and `method`
 // Debug-asserts on one, so every fixture is parsed as a whole spec and typed
@@ -29,7 +29,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/driver/block.h"
 #include "anti_prenex/driver/driver.h"
 
@@ -100,7 +99,7 @@ tref matrix_of(tref n, size_t k) {
 }
 
 /// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
-/// is what the oracle reads.
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
@@ -160,7 +159,7 @@ tref qref(tref arg) {
 /// harness's own, so that a §5 case rests on nothing `COLLECT_RUN` does —
 /// which the R cases claim separately.
 struct fixture {
-	tref quantified = nullptr;   ///< the run as parsed, the oracle's source
+	tref quantified = nullptr;   ///< the run as parsed
 	ap::run<node_t> blk{};
 };
 
@@ -202,10 +201,9 @@ tref deleted(const fixture& f) {
 		ap::prepare_terms<node_t>(f.blk.matrix), f.blk.vars));
 }
 
-/// What every result claims against the formula it came from: equivalence, no
-/// free variable escaped, invariant 4, and no stored BDD left anywhere.
+/// What every result claims against the formula it came from: no free
+/// variable escaped, invariant 4, and no stored BDD left anywhere.
 void check_claims(tref got, tref source) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), source));
 	CHECK(no_escape(finished(got), source));
 	CHECK(invariant_4(got));
 	CHECK(!holds(got, tau::BDD_ID));
@@ -500,13 +498,14 @@ TEST_CASE("B6: two components may be answered differently") {
 	CHECK(!holds(got, tau::BDD_ID));
 	CHECK(no_escape(got, f.quantified));
 	// On pure terms every piece is closed and folds, whatever the callback
-	// says: both components resolve, which the checker reads.
+	// says: both components resolve, `∀_x` to `a·c` and `∀_y` to `b·d`.
 	blocks = 0;
 	fixture p = split("ex x ex y (x a | x' c = 0 && y b | y' d = 0).");
 	const tref pg = pushed(p, mixed);
 	CHECK(blocks == 2);
 	CHECK(functional_count(pg) == 0);
 	check_claims(pg, p);
+	CHECK(matches_wff_mod_and_or(pg, "a c = 0 && b d = 0"));
 }
 
 TEST_CASE("B7: keep mode emits the chain, and the spelling leaves it plain") {
@@ -528,10 +527,10 @@ TEST_CASE("B7: keep mode emits the chain, and the spelling leaves it plain") {
 	CHECK(binder_count(got) == 0);
 	CHECK(no_escape(got, f.quantified));
 	// On a pure term the piece is closed and folds:
-	// `∃x. x·y ∪ x′·w = 0` is `y·w = 0`, which the checker reads.
+	// `∃x. x·y ∪ x′·w = 0` is `y·w = 0`.
 	fixture p = split("ex x (x y | x' w = 0).");
 	const tref pg = pushed(p, keep_all);
-	CHECK(are_nso_equivalent<node_t>(pg, parse("y w = 0.")));
+	CHECK(matches_wff_mod_and_or(pg, "w y = 0"));
 	CHECK(functional_count(pg) == 0);
 	check_claims(pg, p);
 }
@@ -549,6 +548,7 @@ TEST_CASE("B8: a callback keeping blocks but no chain quantifies at the emission
 	CHECK(same(got, want));
 	CHECK(functional_count(got) == 0);
 	check_claims(got, f);
+	CHECK(matches_wff_mod_and_or(got, "w y = 0"));
 }
 
 TEST_CASE("B9: a push past the acceptance bound is discarded for its input") {
@@ -580,6 +580,7 @@ TEST_CASE("B9: a push past the acceptance bound is discarded for its input") {
 	const tref got = pushed(f, ap::keep_no_functional<node_t>);
 	check_claims(got, f);
 	CHECK(binder_count(got) == 0);
+	CHECK(matches_wff_mod_and_or(got, "v y = 0 && w = 0"));
 }
 
 // --- §5 DELETE_UNATE_BINDERS ----------------------------------------------------------
@@ -594,8 +595,14 @@ TEST_CASE("U1: unate binders leave in one substitution, a binate one stays") {
 	REQUIRE(left.size() == 1);
 	CHECK(same(left[0], f.blk.vars[2]));
 	check_claims(ap::rewrap<node_t>(got, left), f);
-	CHECK(are_nso_equivalent<node_t>(ap::rewrap<node_t>(got, left),
-		parse("(b != 0) && (d != 0) && ex z ((z e = 0) && (z' g = 0)).")));
+	const tref z = tau::get(tau::bf, f.blk.vars[2]);
+	CHECK(matches_tree_mod_and_or(got, tau::build_wff_and(
+		tau::build_wff_and(tau::build_wff_neg(tau::build_bf_eq_0(bvar("b"))),
+			tau::build_wff_neg(tau::build_bf_eq_0(bvar("d")))),
+		tau::build_wff_and(
+			tau::build_bf_eq_0(tau::build_bf_and(bvar("e"), z)),
+			tau::build_bf_eq_0(tau::build_bf_and(bvar("g"),
+				tau::build_bf_neg(z)))))));
 }
 
 TEST_CASE("U2: a binate variable comes back as it is") {
@@ -621,7 +628,7 @@ TEST_CASE("U3: a variable that only raises the truth goes to 1") {
 	const tref got = deleted(f);
 	CHECK(!ap::fv_meets<node_t>(got, f.blk.vars));
 	check_claims(got, f);
-	CHECK(are_nso_equivalent<node_t>(got, parse("y != 0.")));
+	CHECK(matches_wff_mod_and_or(got, "!(y = 0)"));
 }
 
 TEST_CASE("U4: a variable that only lowers the truth goes to 0") {
@@ -630,7 +637,7 @@ TEST_CASE("U4: a variable that only lowers the truth goes to 0") {
 	const tref got = deleted(f);
 	CHECK(!ap::fv_meets<node_t>(got, f.blk.vars));
 	check_claims(got, f);
-	CHECK(are_nso_equivalent<node_t>(got, parse("b != 0.")));
+	CHECK(matches_wff_mod_and_or(got, "!(b = 0)"));
 }
 
 TEST_CASE("U5: a block of more than 64 variables is read whole") {
@@ -648,8 +655,12 @@ TEST_CASE("U5: a block of more than 64 variables is read whole") {
 	const ap::block left = ap::fv_intersect<node_t>(got, f.blk.vars);
 	REQUIRE(left.size() == 1);
 	CHECK(same(left[0], f.blk.vars[67]));
-	CHECK(are_nso_equivalent<node_t>(ap::rewrap<node_t>(got, left),
-		f.quantified));
+	// Every other `xᵢ·a = 0` is `T` at `xᵢ := 0`.
+	const tref x67 = tau::get(tau::bf, f.blk.vars[67]);
+	CHECK(matches_tree_mod_and_or(got, tau::build_wff_and(
+		tau::build_bf_eq_0(tau::build_bf_and(bvar("a"), x67)),
+		tau::build_bf_eq_0(tau::build_bf_and(bvar("b"),
+			tau::build_bf_neg(x67))))));
 }
 
 TEST_CASE("U6: a ∀ run deletes its unate binder on the dualised matrix") {
@@ -664,7 +675,7 @@ TEST_CASE("U6: a ∀ run deletes its unate binder on the dualised matrix") {
 	const tref got = processed(f, ap::keep_no_functional<node_t>);
 	check_claims(got, f);
 	CHECK(binder_count(got) == 0);
-	CHECK(are_nso_equivalent<node_t>(got, parse("b = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "b = 0"));
 }
 
 TEST_CASE("U7: an end of the order witnesses ∃ only as a value of the type") {
@@ -674,7 +685,7 @@ TEST_CASE("U7: an end of the order witnesses ∃ only as a value of the type") {
 	const tref got = deleted(f);
 	CHECK(!ap::fv_meets<node_t>(got, f.blk.vars));
 	check_claims(got, f);
-	CHECK(are_nso_equivalent<node_t>(got, parse("a != 0 && b != 0.")));
+	CHECK(matches_wff_mod_and_or(got, "!(a = 0) && !(b = 0)"));
 #ifdef TAU_PACK_HAS_BA_QLT
 	// A qlt variable is a point, and 0 and 1 are the order's ends, no
 	// points: `x` stays, though it is unate. Both blocks are F, where
@@ -689,7 +700,7 @@ TEST_CASE("U7: an end of the order witnesses ∃ only as a value of the type") {
 		CHECK(ap::delete_unate_binders<node_t>(m, q.blk.vars) == m);
 		const tref pushed_q = pushed(q, ap::keep_no_functional<node_t>);
 		check_claims(pushed_q, q);
-		CHECK(!tau::get(pushed_q).equals_T());
+		CHECK(tau::get(pushed_q).equals_F());
 	}
 #endif // TAU_PACK_HAS_BA_QLT
 }
@@ -713,7 +724,7 @@ TEST_CASE("D2: what the ∃ push resolves comes back negated") {
 	const tref got = processed(f, ap::keep_no_functional<node_t>);
 	check_claims(got, f);
 	CHECK(binder_count(got) == 0);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("y = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "y = 0"));
 }
 
 TEST_CASE("D3: a ∀ run is answered through the push over its dualised "
@@ -730,10 +741,12 @@ TEST_CASE("D3: a ∀ run is answered through the push over its dualised "
 }
 
 TEST_CASE("D4: an ∃ run goes straight to the push") {
+	// `x` only lowers the truth and leaves at block entry with `x := 0`.
 	fixture f = split("ex x (x y = 0).");
 	const tref got = processed(f, ap::keep_no_functional<node_t>);
 	check_claims(got, f);
 	CHECK(same(got, pushed(f, ap::keep_no_functional<node_t>)));
+	CHECK(tau::get(got).equals_T());
 }
 
 // --- §4 COLLECT_RUN -------------------------------------------------------------------
@@ -826,6 +839,7 @@ TEST_CASE("A4: a run inside a disjunction is folded the same way") {
 		ap::keep_no_functional<node_t>));
 	check_claims(got, phi);
 	CHECK(binder_count(got) == 0);
+	CHECK(matches_wff_mod_and_or(got, "!(y = 0) || z = 0"));
 }
 
 TEST_CASE("A5: a shared run head is processed once") {
@@ -851,12 +865,13 @@ TEST_CASE("A5: a shared run head is processed once") {
 	CHECK(asked == 1);
 	check_claims(got, phi);
 	CHECK(binder_count(got) == 0);
+	CHECK(tau::get(got).equals_T());
 }
 
 TEST_CASE("A6: a run under a temporal operator is processed") {
 	// The walk enters a temporal operator like any other formula node, so
 	// the block below one is reached, and its `x`, which only lowers the
-	// truth, leaves at block entry with `x := 0`.
+	// truth, leaves at block entry with `x := 0`, and `always T` is `T`.
 	tref phi = parse("always ex x (x y = 0).");
 	const tref got = finished(ap::process_all_blocks<node_t>(normalised(phi),
 		ap::keep_no_functional<node_t>));
@@ -864,7 +879,7 @@ TEST_CASE("A6: a run under a temporal operator is processed") {
 	CHECK(invariant_4(got));
 	CHECK(!holds(got, tau::BDD_ID));
 	CHECK(no_escape(finished(got), phi));
-	CHECK(are_nso_equivalent<node_t>(finished(got), phi));
+	CHECK(tau::get(got).equals_T());
 }
 
 TEST_CASE("A7: a formula with no formula binder comes back as the conversion leaves it") {

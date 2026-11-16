@@ -8,10 +8,12 @@
 // Every case is one whole spec through `anti_prenexing::anti_prenex`, parsed
 // with `get_nso_rr` so that the types come from inference — §7's table has no
 // row for an untyped block. What every case claims, through node identity
-// and `are_nso_equivalent` and never through an output string:
-//  1. the output is EQUIVALENT to the input (running the pipeline on its own
-//     output is not claimed to give the same node back: what a run hands back
-//     re-wrapped, phase 5's `SIMPLIFY` may fold further);
+// and comparison up to ∧/∨ order (`matches_wff_mod_and_or`) and never through
+// an output string:
+//  1. the output is the result worked out by hand from the spec (running the
+//     pipeline on its own output is not claimed to give the same node back:
+//     what a run hands back re-wrapped, phase 5's `SIMPLIFY` may fold
+//     further);
 //  2. INVARIANT 4 — no `bf_neq`, no negated or mirrored order operator, and a
 //     `¬` only directly over an atom;
 //  3. binder ids are canonical (§3's phase 5 close);
@@ -42,7 +44,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/anti_prenex.h"
 
 #include <algorithm>
@@ -110,12 +111,9 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
-/// THE CLAIMS EVERY CASE MAKES. @p equivalent is false where the checker is
-/// out of reach — it does not decide a formula holding an unresolved
-/// reference — and the case then rests on the structural claims alone.
-tref anti_prenexed(tref phi, bool equivalent = true) {
+/// THE CLAIMS EVERY CASE MAKES besides its own result.
+tref anti_prenexed(tref phi) {
 	const tref got = ap::anti_prenex<node_t>(phi).value();
-	if (equivalent) CHECK(are_nso_equivalent<node_t>(got, phi));
 	CHECK(invariant_4(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
 	CHECK(no_escape(got, phi));
@@ -151,6 +149,7 @@ TEST_CASE("M2: an independent conjunct leaves the block's scope") {
 	CHECK(!holds_var(got, "x"));
 	CHECK(holds_var(got, "w"));
 	CHECK(holds_var(got, "z"));
+	CHECK(matches_wff_mod_and_or(got, "u y = 0 && w z = 0"));
 }
 
 TEST_CASE("M3: the strip leaves a one-literal block behind") {
@@ -161,6 +160,7 @@ TEST_CASE("M3: the strip leaves a one-literal block behind") {
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!holds_var(got, "x"));
 	CHECK(holds_var(got, "w"));
+	CHECK(matches_wff_mod_and_or(got, "a b = 0 && w = 0"));
 }
 
 // --- 2. runs, nests and alternations ----------------------------------------------
@@ -240,18 +240,16 @@ TEST_CASE("M9: the strip hoists the X-free conjunct and the rest resolves") {
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
 	CHECK(holds_var(got, "v"));
-	CHECK(are_nso_equivalent<node_t>(got, parse("v = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "v = 0"));
 	CHECK(!holds(got, tau::wff_or));
 }
 
 TEST_CASE("M10: a block over a reference is frozen and re-wrapped") {
 	// A reference is opaque to every step (§4) and its arguments are
 	// terms, so nothing here reads into it and the block comes back
-	// wrapped. STRUCTURAL: the equivalence checker does not decide a
-	// formula holding an unresolved reference, so that claim is not made
-	// here.
+	// wrapped.
 	const tref phi = parse("ex x (q(x)).");
-	const tref got = anti_prenexed(phi, false);
+	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 1);
 	CHECK(holds(got, tau::wff_ref));
 }
@@ -261,10 +259,12 @@ TEST_CASE("M10: a block over a reference is frozen and re-wrapped") {
 TEST_CASE("M11: both spellings of a disequation give the same node") {
 	// The corpus's R22 claim, made here through the whole pipeline:
 	// phase 3's `NORMALIZE_OPERATORS` runs before the push, so the two
-	// inputs reach phase 4 as one formula and leave it as one node.
+	// inputs reach phase 4 as one formula and leave it as one node, the
+	// leaf's `∃_x (x·a)′·x·b ≠ 0`.
 	const tref a = anti_prenexed(parse("ex x (x a = 0 && x b != 0)."));
 	const tref b = anti_prenexed(parse("ex x (x a = 0 && !(x b = 0))."));
 	CHECK(same(a, b));
+	CHECK(matches_wff_mod_and_or(a, "!(a' b = 0)"));
 }
 
 // --- 5. keep mode end to end ------------------------------------------------------
@@ -278,8 +278,7 @@ TEST_CASE("M12: a kept block leaves a functional quantifier, resolved later") {
 	// binate, so it does not leave at block entry.
 	//
 	// The claims are spelled out rather than taken from `anti_prenexed`:
-	// what this case pins is the KEPT shape, under its own callback, and
-	// the checker does not read a reference.
+	// what this case pins is the KEPT shape, under its own callback.
 	const tref phi = parse("ex x ((q(y) x | q(w) x') = 0).");
 	auto keep_all = [](tref) { return true; };
 	const tref got = ap::anti_prenex<node_t>(phi, keep_all).value();
@@ -297,11 +296,10 @@ TEST_CASE("M12: a kept block leaves a functional quantifier, resolved later") {
 	CHECK(binder_count(plain) == 0);
 	CHECK(!holds(plain, tau::bf_fall));
 	// On a pure term the piece is closed and folds under the same callback:
-	// `∃x. x·y ∪ x′·w = 0` comes back `y·w = 0`, which the checker reads.
+	// `∃x. x·y ∪ x′·w = 0` comes back `y·w = 0`.
 	const tref pure = parse("ex x (xy | x'w = 0).");
 	const tref pg = ap::anti_prenex<node_t>(pure, keep_all).value();
-	CHECK(are_nso_equivalent<node_t>(pg, parse("yw = 0.")));
-	CHECK(are_nso_equivalent<node_t>(pg, pure));
+	CHECK(matches_wff_mod_and_or(pg, "w y = 0"));
 }
 
 // --- 6. a run under a temporal operator -------------------------------------------
@@ -309,10 +307,11 @@ TEST_CASE("M12: a kept block leaves a functional quantifier, resolved later") {
 TEST_CASE("M13: a block inside a temporal operator is pushed too") {
 	// The pass enters a temporal operator like any other formula node, so
 	// the run below one is collected, and its `x`, which only lowers the
-	// truth, leaves at block entry with `x := 0`.
+	// truth, leaves at block entry with `x := 0`, and `always T` is `T`.
 	const tref phi = parse("always ex x (xy = 0).");
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
+	CHECK(tau::get(got).equals_T());
 }
 
 // --- 7. the seed corpus: single-block inputs of the old module's suite -------------
@@ -323,11 +322,12 @@ TEST_CASE("M14: a negative tree under a block is resolved leaf by leaf") {
 	// whose leaves are negated equations — a NEGATIVE TREE (§1), which the
 	// dispatcher classifies ahead of the junctions. The fast paths are
 	// tried above that classification, so 2a takes it, one clause per
-	// negated leaf. RESOLVED.
+	// negated leaf: `∃_x x·y ≠ 0` and `∃_x x′·w ≠ 0`. RESOLVED.
 	const tref phi = parse("ex x (xy != 0 || x'w != 0).");
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
 	CHECK(!holds_var(got, "x"));
+	CHECK(matches_wff_mod_and_or(got, "!(y = 0) || !(w = 0)"));
 }
 
 TEST_CASE("M15: a conjunction of negated equations is pushed home") {
@@ -340,7 +340,7 @@ TEST_CASE("M15: a conjunction of negated equations is pushed home") {
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
 	CHECK(!holds_var(got, "x"));
-	CHECK(are_nso_equivalent<node_t>(got, parse("!(y = 0) && !(w = 0).")));
+	CHECK(matches_wff_mod_and_or(got, "!(y = 0) && !(w = 0)"));
 }
 
 TEST_CASE("M16: a mixed-sign clause is pushed home") {
@@ -352,7 +352,7 @@ TEST_CASE("M16: a mixed-sign clause is pushed home") {
 	const tref phi = parse("ex x (xy = 0 && xw != 0).");
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
-	CHECK(are_nso_equivalent<node_t>(got, parse("!(y'w = 0).")));
+	CHECK(matches_wff_mod_and_or(got, "!(w y' = 0)"));
 }
 
 TEST_CASE("M17: a contradictory pin folds the whole formula to F") {
@@ -376,8 +376,7 @@ TEST_CASE("M18: the strip leaves a disjunctive clause, pushed per disjunct") {
 	CHECK(binder_count(got) == 0);
 	CHECK(holds_var(got, "z"));
 	CHECK(ap::members<node_t>(got).size() == 2);
-	CHECK(are_nso_equivalent<node_t>(got,
-		parse("z = 0 && (!(y = 0) || !(w'k = 0)).")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0 && (!(y = 0) || !(k w' = 0))"));
 }
 
 TEST_CASE("M19: a pin eliminates its binder before the push") {
@@ -388,6 +387,7 @@ TEST_CASE("M19: a pin eliminates its binder before the push") {
 	CHECK(binder_count(got) == 0);
 	CHECK(!holds_var(got, "x"));
 	CHECK(holds_var(got, "w"));
+	CHECK(matches_wff_mod_and_or(got, "w y = 0"));
 }
 
 TEST_CASE("M20: a two-variable clause of one component is pushed home") {

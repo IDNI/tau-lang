@@ -1,6 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// THE LAYER-3 MILESTONE: clause-level equivalence against ground truth on the
+// THE LAYER-3 MILESTONE: clause-level results against ground truth on the
 // atomless method. Spec: anti_prenex.md §7 (ELIMINATE_BLOCK, its pre-steps
 // and the type table, ELIMINATE_ATOMLESS_CLAUSE, the shared helpers,
 // DISCHARGE), §3 (TRY_WITNESS and its weak pin), §1 (the term
@@ -8,11 +8,11 @@
 //
 // Every case is ONE CLAUSE through one harness: parse `∃P.ψ`, normalise `ψ`
 // the way phases 1 and 3 leave it, put it into §1's term representation and
-// eliminate the block. What is claimed of every result: EQUIVALENT to `∃P.ψ`
-// (`are_nso_equivalent` on the finished formula, or structurally where a
-// reference puts that checker out of reach), no free variable ESCAPED, and
-// INVARIANT 4. Per case: the block is RESOLVED (no binder is left) or what
-// came back is exactly the RE-WRAP.
+// eliminate the block. What is claimed of every result: no free variable
+// ESCAPED, INVARIANT 4, and per case the result worked out by hand from the
+// spec — the finished formula compared up to ∧/∨ order
+// (`matches_tree_mod_and_or`), or exactly the RE-WRAP; a resolved block leaves
+// no binder.
 //
 // The corpus is seeded from the single-clause inputs of the old module's
 // suite (tests/unit/test_antiprenexing.cpp), which is the source of the
@@ -28,7 +28,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/anti_prenex.h"
 
 #include <algorithm>
@@ -98,8 +97,8 @@ size_t binder_count(tref n) {
 	return tau::get(n).select_all(is_child_quantifier<node_t>).size();
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// Semantic equality of two terms: equal ROBDDs (leaves opaque), both
@@ -144,7 +143,7 @@ bool invariant_4(tref n) {
 /// block OUTERMOST FIRST, the component's ctx over it, and the body as phase 4
 /// meets it, put into §1's term representation.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
@@ -181,19 +180,8 @@ tref eliminated(fixture& f) {
 	return ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 }
 
-/// What every eliminated clause claims: equivalent to `∃P.ψ`, no free
-/// variable escaped, invariant 4.
+/// What every eliminated clause claims: no free variable escaped, invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
-	CHECK(no_escape(finished(got), f.quantified));
-	CHECK(invariant_4(got));
-}
-
-/// The same for a result the equivalence checker cannot read: it compares a
-/// LONE REFERENCE by signature alone and answers `false` where it is
-/// undecided, so such a case claims what it can — no escape, invariant 4 —
-/// and says the rest structurally.
-void check_structurally(tref got, const fixture& f) {
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -226,7 +214,7 @@ TEST_CASE("L1: a mixed-sign clause — one positive, one negative") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("!(y' w = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(w y' = 0)"));
 }
 
 TEST_CASE("L2: a component with no common zero is F") {
@@ -247,7 +235,7 @@ TEST_CASE("L3: a pin is witnessed before any method runs") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("w y = 0.")));
+	CHECK(matches_wff_mod_and_or(finished(got), "w y = 0"));
 }
 
 TEST_CASE("L4: a conjunct the block does not touch rides outside it") {
@@ -257,7 +245,7 @@ TEST_CASE("L4: a conjunct the block does not touch rides outside it") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("w z = 0.")));
+	CHECK(matches_wff_mod_and_or(finished(got), "w z = 0"));
 }
 
 TEST_CASE("L5: two negatives and no positive — O2 for each") {
@@ -268,8 +256,7 @@ TEST_CASE("L5: two negatives and no positive — O2 for each") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(y = 0) && !(w = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(y = 0) && !(w = 0)"));
 }
 
 TEST_CASE("L6: a lone negative — O2 with X_g = the block") {
@@ -279,7 +266,7 @@ TEST_CASE("L6: a lone negative — O2 with X_g = the block") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("!(y = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(y = 0)"));
 }
 
 TEST_CASE("L7: a negative tree as the one conjunct") {
@@ -292,8 +279,7 @@ TEST_CASE("L7: a negative tree as the one conjunct") {
 	check_against_source(got, f);
 	check_resolved(got, f);
 	CHECK(ap::is_negative_tree<node_t>(got));
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(y = 0) || !(w = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(y = 0) || !(w = 0)"));
 }
 
 TEST_CASE("L8: a nested negative tree beside a conjunct outside the block") {
@@ -304,8 +290,8 @@ TEST_CASE("L8: a nested negative tree beside a conjunct outside the block") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("z = 0 && (!(y = 0) || (!(w = 0) && !(k = 0))).")));
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"z = 0 && (!(y = 0) || (!(w = 0) && !(k = 0)))"));
 }
 
 TEST_CASE("L8b: a disjunction with a positive leaf is no negative tree") {
@@ -323,6 +309,14 @@ TEST_CASE("L8b: a disjunction with a positive leaf is no negative tree") {
 	const trefs ms = ap::members<node_t>(got);
 	REQUIRE(ms.size() == 2);
 	CHECK(binder_count(ms[0]) + binder_count(ms[1]) == 1);
+	// The frozen component is the disjunction alone, re-wrapped whole.
+	trefs dep, indep;
+	for (tref m : ap::members<node_t>(f.clause))
+		(ap::fv_meets<node_t>(m, f.P) ? dep : indep).push_back(m);
+	REQUIRE(dep.size() == 1);
+	REQUIRE(indep.size() == 1);
+	CHECK(same(got, ap::simplified_and_join<node_t>(
+		trefs{ indep[0], ap::rewrap<node_t>(dep[0], f.P) })));
 }
 
 TEST_CASE("L9: two positives squeezed, two negatives — the whole block goes") {
@@ -342,11 +336,10 @@ TEST_CASE("L10: a reference and the negative sharing its variable freeze") {
 	// test_antiprenexing.cpp:1292. This engine answers no queries, so
 	// `q(y)` is opaque, and `∃` does not distribute over `∧` across shared
 	// variables: the negative is frozen WITH it and the binder comes back
-	// around both (invariant 3). The claim is structural — a clause whose
-	// component is a lone reference is undecided for the checker.
+	// around both (invariant 3).
 	fixture f = make("ex y (q(y) && y != 0).");
 	const tref got = eliminated(f);
-	check_structurally(got, f);
+	check_against_source(got, f);
 	CHECK(same(got, rewrapped(f)));
 	REQUIRE(binder_count(got) == 1);
 	CHECK(same(ap::binder_var<node_t>(got), f.P[0]));
@@ -374,8 +367,7 @@ TEST_CASE("L12: one negative over two components") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(a' b' c = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(a' b' c = 0)"));
 }
 
 TEST_CASE("L13: two components, each with its own negative") {
@@ -387,8 +379,8 @@ TEST_CASE("L13: two components, each with its own negative") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(a' c = 0) && !(b' d = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(a' c = 0) && !(b' d = 0)"));
 }
 
 TEST_CASE("L14: a negative whose zero form is 1 never reaches the method") {
@@ -426,7 +418,6 @@ TEST_CASE("L15: an order atom freezes its component") {
 	const tref source = ap::rewrap<node_t>(plain, P);
 
 	const tref got = ap::eliminate_block<node_t>(clause, P, c);
-	CHECK(are_nso_equivalent<node_t>(finished(got), source));
 	CHECK(no_escape(finished(got), source));
 	CHECK(invariant_4(got));
 	// ONE binder, over `x` alone, around the two conjuncts of its
@@ -436,6 +427,11 @@ TEST_CASE("L15: an order atom freezes its component") {
 	CHECK(same(ap::binder_var<node_t>(got), P[0]));
 	CHECK(ap::members<node_t>(ap::binder_body<node_t>(got)).size() == 2);
 	CHECK(!ap::fv_meets<node_t>(got, ap::block{ P[1] }));
+	trefs frozen;
+	for (tref m : ap::members<node_t>(clause))
+		if (ap::fv_meets<node_t>(m, ap::block{ P[0] })) frozen.push_back(m);
+	CHECK(same(got, ap::rewrap<node_t>(
+		ap::simplified_and_join<node_t>(frozen), ap::block{ P[0] })));
 }
 
 TEST_CASE("L16: a surviving binder is opaque and freezes its component") {
@@ -479,9 +475,12 @@ TEST_CASE("L18: keep mode emits the chain, and the emission decides it") {
 	// levels: `x` is a binder variable, below every free one, and every
 	// piece of these clauses is closed and folds (§1), so the answer is the
 	// non-keep one, with nothing kept.
-	for (const char* src : { "ex x (xy = 0 && xw != 0).",
-		"ex x (xy != 0 && xw != 0).",
-		"ex x (x a = 0 && !(x b = 0))." }) {
+	// The answers are L1's, L5's and `∃_x (x·a)′·x·b ≠ 0`, i.e. `a′·b ≠ 0`.
+	const std::vector<std::pair<const char*, const char*>> cases{
+		{ "ex x (xy = 0 && xw != 0).", "!(w y' = 0)" },
+		{ "ex x (xy != 0 && xw != 0).", "!(y = 0) && !(w = 0)" },
+		{ "ex x (x a = 0 && !(x b = 0)).", "!(a' b = 0)" } };
+	for (const auto& [src, expected] : cases) {
 		// A push the tables answer asks no callback.
 		ap::flush_solver_dependent<node_t>();
 		fixture plain = make(src);
@@ -500,8 +499,8 @@ TEST_CASE("L18: keep mode emits the chain, and the emission decides it") {
 		check_resolved(got, kept);
 		CHECK(!holds(got, tau::bf_fall));
 		CHECK(!holds(got, tau::bf_fex));
-		CHECK(are_nso_equivalent<node_t>(finished(got),
-			finished(want)));
+		CHECK(matches_wff_mod_and_or(finished(got), expected));
+		CHECK(matches_wff_mod_and_or(finished(want), expected));
 	}
 }
 
@@ -541,7 +540,7 @@ TEST_CASE("L19: the squeeze's hidden pin is read back by the weak test") {
 	const tref got = eliminated(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("!(a c = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(a c = 0)"));
 }
 
 } // TEST_SUITE

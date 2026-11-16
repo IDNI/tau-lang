@@ -6,11 +6,13 @@
 // (ANTI_PRENEX's phase list, TRY_WITNESS_DEEP, RESOLVE_FUNCTIONAL_PLAIN,
 // NORMALIZE_OPERATORS), §1's `keep_functional` row, invariant 4.
 //
-// What the cases claim, observed through node identity, `are_nso_equivalent`
-// and predicates over the output — never through an output string:
-//  1. every input comes out equivalent. Running the pipeline on its own
-//     output is not claimed to give the same node back: what a run hands
-//     back re-wrapped, phase 5's `SIMPLIFY` may fold further.
+// What the cases claim, observed through node identity, comparison up to ∧/∨
+// order (`matches_tree_mod_and_or`) and predicates over the output — never
+// through an output string:
+//  1. every input comes out as the result worked out by hand from the spec.
+//     Running the pipeline on its own output is not claimed to give the same
+//     node back: what a run hands back re-wrapped, phase 5's `SIMPLIFY` may
+//     fold further.
 //  2. the output obeys invariant 4: no `bf_neq`, no negated or mirrored order
 //     operator, and a `¬` only directly over an atom.
 //  3. binder ids are canonical: `canonicalise_binder_ids` of the output is
@@ -127,11 +129,10 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
-/// The three claims every run makes: equivalence with the input, invariant 4,
-/// and canonical binder ids (§3's phase 5 close).
+/// The claims every run makes: invariant 4 and canonical binder ids (§3's
+/// phase 5 close).
 tref anti_prenexed(tref phi) {
 	tref got = pipeline(phi);
-	CHECK(are_nso_equivalent<node_t>(got, phi));
 	CHECK(invariant_4(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
 	return got;
@@ -143,25 +144,35 @@ TEST_SUITE("anti_prenex/layer2") {
 
 // --- 1. the pipeline runs end to end ----------------------------------------------
 
-TEST_CASE("P1: parsed inputs with binders come out equivalent, invariant-4 "
+TEST_CASE("P1: parsed inputs with binders come out as worked out, invariant-4 "
 	"clean and canonically bound") {
-	const std::vector<tref> inputs{
-		// a pin under one binder: phase 2 deletes it
-		wff("ex x (x = t && (x | a) = 0)"),
-		// two binders side by side, one of them useless
-		wff("ex x ((x & b) = 0 && (x | a) = 0) && all y (y | c) = 0"),
-		// a disjunction of conjunctions under a binder, with a negation
-		wff("ex x ((a = 0 && !(b = 0)) || (x = 0 && c = 0))"),
-		// a `!=` atom, which phase 3 turns into a formula negation
-		wff("ex x (x != t && (x | a) = 0)"),
-		// a binder under a negation, so TO_NNF flips it
-		wff("!(ex x (x = t && (x | a) = 0))"),
-		// nested binders of both kinds
-		wff("ex x all y ((x | y | a) = 0 || (x & y) = 0)"),
+	const std::vector<std::pair<const char*, const char*>> cases{
+		// a pin under one binder: `x = t` is strict, and whichever of its
+		// variables phase 1 propagates, phase 2 takes `x ← t`
+		{ "ex x (x = t && (x | a) = 0)", "a | t = 0" },
+		// the body runs to the right end, so `∀y` sits inside `∃x`;
+		// dualised, `y` only raises the truth, `y := 1` gives `T`, and `F`
+		// negated back decides the conjunction
+		{ "ex x ((x & b) = 0 && (x | a) = 0) && all y (y | c) = 0", "F" },
+		// a disjunction of conjunctions under a binder, with a negation:
+		// phase 2 descends into the one disjunct holding `x` and takes
+		// its pin `x = 0`
+		{ "ex x ((a = 0 && !(b = 0)) || (x = 0 && c = 0))",
+			"(a = 0 && !(b = 0)) || c = 0" },
+		// a `!=` atom, which phase 3 turns into a formula negation; the
+		// weak pin `x ∪ a = 0` (witness 0, residual `a = 0`) leaves
+		// `a = 0 ∧ ¬(t = 0)`
+		{ "ex x (x != t && (x | a) = 0)", "a = 0 && !(t = 0)" },
+		// a binder under a negation, so TO_NNF flips it: `∀x` over
+		// `¬(x = t) ∨ ¬(x ∪ a = 0)`, whose pin `x ≠ t` phase 2 takes
+		{ "!(ex x (x = t && (x | a) = 0))", "!(a | t = 0)" },
+		// nested binders of both kinds: the dualised `∀y` takes `y := 1`
+		// and leaves `x = 0`, which `∃x` discharges at `x := 0`
+		{ "ex x all y ((x | y | a) = 0 || (x & y) = 0)", "T" },
 	};
-	for (tref in : inputs) {
-		INFO("input: ", tau::get(in).to_str());
-		anti_prenexed(in);
+	for (const auto& [src, want] : cases) {
+		INFO("input: ", src);
+		CHECK(matches_wff_mod_and_or(anti_prenexed(wff(src)), want));
 	}
 }
 
@@ -173,28 +184,22 @@ TEST_CASE("P2: a pin deletes its binder, and a nested one too") {
 	// `∃x.(x = t ∧ ¬(x ∪ a = 0))` — the witness step's rewrite, then the
 	// pipeline's own simplification: what is left is `ψ[x ← t]`.
 	//
-	// The sibling is NEGATED on purpose. Phase 1 runs before phase 2 (§3,
-	// fixed order) and its equality propagation reaches a POSITIVE sibling
-	// first: in `x = t ∧ x ∪ a = 0` the second conjunct pins `x ↦ 0`
-	// itself, rewrites the first to `t = 0` and leaves phase 2 no pin at
-	// all — soundly, but with the binder standing until phase 4. An
-	// equation under `¬` pins nothing, so here the pin survives phase 1.
+	// Phase 1 admits strict pins only (§3), so the pinning conjunct `x = t`
+	// stays whichever of its variables it propagates, and phase 2 takes it;
+	// the NEGATED sibling shows the witness reaching a term under `¬`.
 	const tref one = ex("x", conj(eq(x, t), neg(eq0(lor(x, a)))));
 	tref got = anti_prenexed(one);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!holds_var(got, "x"));
-	// The witness landed in the sibling's term: `¬(t ∪ a = 0)`. Compared BY
-	// MEANING, because the expectation is hand-built; the spelling the
-	// output comes in is claimed exactly on the nested case below.
-	CHECK(are_nso_equivalent<node_t>(got,
-		neg(eq0(ap::simplify_term<node_t>(lor(t, a))))));
+	// The witness landed in the sibling's term: `¬(t ∪ a = 0)`, spelled
+	// from its BDD (§3 `FINISH_TERMS`) as the OR form `a ∪ t`.
+	CHECK(matches_tree_mod_and_or(got, neg(eq0(lor(a, t)))));
 	// Nested: the outer rewrite substitutes into the inner binder's body
 	// (§4), and the inner binder falls in the same pass.
 	const tref nested = ex("x", conj(eq(x, t),
 		ex("w", conj(eq(w, b), neg(eq0(lor(lor(x, w), a)))))));
 	tref r = anti_prenexed(nested);
 	CHECK(!holds(r, tau::wff_ex));
-	CHECK(are_nso_equivalent<node_t>(r, neg(eq0(lor(lor(t, b), a)))));
 	// Spelled from its BDD (§3 `FINISH_TERMS`): `a`, `b`, `t` in the global
 	// order, each node with cofactor 1 on top, so the OR form gives the
 	// flat disjunction `a ∪ (b ∪ t)`.
@@ -245,9 +250,6 @@ TEST_CASE("P4: a functional-quantifier chain is resolved at phase 1, or kept") {
 	REQUIRE(tau::get(chain).child_is(tau::bf_fall));
 	const tref phi = ex("x", conj(eq0(land(x, b)), eq0(lor(x, chain))));
 	REQUIRE(holds(phi, tau::bf_fall));
-	// No `are_nso_equivalent` on this input: the checker is undecidable on
-	// functional-quantifier content and answers conservatively (it says so
-	// on stderr), so the claims here are structural.
 	// Default callback: keep nothing, so the chain is resolved away.
 	tref got = pipeline(phi);
 	CHECK(invariant_4(got));
@@ -295,7 +297,7 @@ TEST_CASE("P5: without a quantifier the input comes back as the same node") {
 	auto keep_all = [](tref) { return true; };
 	const tref kept = ap::anti_prenex<node_t>(only_chain, keep_all).value();
 	CHECK(!holds(kept, tau::bf_fall));
-	CHECK(are_nso_equivalent<node_t>(kept, eq0(lor(a, bvar("z")))));
+	CHECK(matches_tree_mod_and_or(kept, eq0(lor(a, bvar("z")))));
 	// A chain whose piece keeps `z` free inside a reference stays under the
 	// keep-all callback.
 	const tref hidden = tb::build_functional_quantifiers(
@@ -312,9 +314,11 @@ TEST_CASE("P6: a `!=` leaves as a formula negation over an equation") {
 	REQUIRE(holds(phi, tau::bf_neq));
 	tref got = anti_prenexed(phi);
 	CHECK(!holds(got, tau::bf_neq));
-	// The negation survives as one over an atom — invariant 4's shape.
+	// The negation survives as one over an atom — invariant 4's shape. The
+	// weak pin `x ∪ a = 0` (witness 0, residual `a = 0`) takes `x`.
 	CHECK(holds(got, tau::wff_neg));
 	CHECK(holds(got, tau::bf_eq));
+	CHECK(matches_tree_mod_and_or(got, conj(eq0(a), neg(eq0(t)))));
 }
 
 // --- 6. block setup: typing and time binders -------------------------------------

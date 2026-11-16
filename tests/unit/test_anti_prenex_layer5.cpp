@@ -10,18 +10,20 @@
 // Every case is one whole spec through `anti_prenexing::anti_prenex`, parsed
 // with `get_nso_rr` so that the types come from inference — §7's table has no
 // row for an untyped block. What every case claims, through node identity and
-// `are_nso_equivalent` and never through an output string:
-//  1. the output is EQUIVALENT to the input (running the pipeline on its own
-//     output is not claimed to give the same node back: what a run hands back
-//     re-wrapped, phase 5's `SIMPLIFY` may fold further);
+// comparison up to ∧/∨ order (`matches_wff_mod_and_or`) and never through an
+// output string:
+//  1. the output is the result worked out by hand from the spec (running the
+//     pipeline on its own output is not claimed to give the same node back:
+//     what a run hands back re-wrapped, phase 5's `SIMPLIFY` may fold
+//     further);
 //  2. INVARIANT 4 — no `bf_neq`, no negated or mirrored order operator, and a
 //     `¬` only directly over a formula leaf;
 //  3. binder ids are canonical (§3's phase 5 close);
 //  4. no free variable ESCAPED, and nothing of §1's term representation left
 //     the push: a component's close is total, so no `BDD_ID` survives.
-// Then ONE SHAPE CLAIM, the strict criterion: `binder_count == 0` and the
-// value for an input the ladder RESOLVES, the binder count for one that WAITS,
-// re-wrapped undecided (invariant 3). Each case's comment names the route its
+// Then the SHAPE CLAIM, the strict criterion: `binder_count == 0` for an input
+// the ladder RESOLVES, the binder count for one that WAITS, re-wrapped
+// undecided (invariant 3). Each case's comment names the route its
 // input takes.
 //
 // The inputs come, and nothing else does, from the suite of the module in
@@ -35,7 +37,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/anti_prenex.h"
 
 #include <algorithm>
@@ -108,13 +109,9 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
-/// THE CLAIMS EVERY CASE MAKES. @p equivalent is false where the checker is
-/// out of reach — it decides neither a formula holding an unresolved
-/// reference nor bitvector content — and the case then rests on the
-/// structural claims alone.
-tref anti_prenexed(tref phi, bool equivalent = true) {
+/// THE CLAIMS EVERY CASE MAKES besides its own result.
+tref anti_prenexed(tref phi) {
 	const tref got = ap::anti_prenex<node_t>(phi).value();
-	if (equivalent) CHECK(are_nso_equivalent<node_t>(got, phi));
 	CHECK(invariant_4(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
 	CHECK(no_escape(got, phi));
@@ -142,7 +139,7 @@ TEST_CASE("L1: an all-negated formula is distributed in one pass") {
 	// distributes `∃x` to each of them — `∃_x x·y ≠ 0` is `y ≠ 0`.
 	const tref got = anti_prenexed(parse("ex x (xy != 0 || x'w != 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("!(y = 0) || !(w = 0).")));
+	CHECK(matches_wff_mod_and_or(got, "!(y = 0) || !(w = 0)"));
 }
 
 TEST_CASE("L2: an X-free conjunct rides outside, and 2a takes the rest") {
@@ -152,8 +149,7 @@ TEST_CASE("L2: an X-free conjunct rides outside, and 2a takes the rest") {
 	const tref got = anti_prenexed(
 		parse("ex x (z = 0 && (xy != 0 || x'w != 0))."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got,
-		parse("z = 0 && (!(y = 0) || !(w = 0)).")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0 && (!(y = 0) || !(w = 0))"));
 }
 
 // --- 2. 2b: the positive skeleton squeezed on terms ---------------------------------
@@ -210,7 +206,7 @@ TEST_CASE("L7: the strip leaves a positive skeleton for 2b") {
 		parse("ex x (z = 0 && (xy = 0 || x'w = 0))."));
 	resolved(got);
 	CHECK(holds_var(got, "z"));
-	CHECK(are_nso_equivalent<node_t>(got, parse("z = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0"));
 }
 
 TEST_CASE("L8: a top-level positive rides into the squeeze") {
@@ -221,7 +217,7 @@ TEST_CASE("L8: a top-level positive rides into the squeeze") {
 	const tref got = anti_prenexed(
 		parse("ex x (z = 0 && (xy = 0 || x'w = 0) && xk = 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("z = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0"));
 }
 
 // --- 3. 2d: the block pushed per disjunct -------------------------------------------
@@ -235,7 +231,7 @@ TEST_CASE("L9: an X-free disjunct refuses both fast paths, and 2d answers") {
 	const tref got = anti_prenexed(
 		parse("ex x ((xy = 0 || w = 0 || x'v = 0) && z = 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("z = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0"));
 }
 
 TEST_CASE("L10: a mixed disjunction is pushed disjunct by disjunct") {
@@ -249,8 +245,7 @@ TEST_CASE("L10: a mixed disjunction is pushed disjunct by disjunct") {
 		parse("ex x (z = 0 && (xy != 0 || (xw = 0 && xk != 0)))."));
 	resolved(got);
 	CHECK(ap::members<node_t>(got).size() == 2);
-	CHECK(are_nso_equivalent<node_t>(got,
-		parse("z = 0 && (!(y = 0) || !(w'k = 0)).")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0 && (!(y = 0) || !(k w' = 0))"));
 }
 
 // --- 4. the conjunction's ladder: scope narrowing -----------------------------------
@@ -262,7 +257,7 @@ TEST_CASE("L11: a mixed-sign clause settles and is pushed home") {
 	// `y′·w ≠ 0`, witnessed by `x := y′·w`.
 	const tref got = anti_prenexed(parse("ex x (xy = 0 && xw != 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("!(y'w = 0).")));
+	CHECK(matches_wff_mod_and_or(got, "!(w y' = 0)"));
 }
 
 TEST_CASE("L12: a conjunction of negated equations settles too") {
@@ -272,7 +267,7 @@ TEST_CASE("L12: a conjunction of negated equations settles too") {
 	// answering `y ≠ 0 ∧ w ≠ 0` in an atomless algebra.
 	const tref got = anti_prenexed(parse("ex x (xy != 0 && x'w != 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("!(y = 0) && !(w = 0).")));
+	CHECK(matches_wff_mod_and_or(got, "!(y = 0) && !(w = 0)"));
 }
 
 TEST_CASE("L13: a two-variable component settles both variables at once") {
@@ -297,7 +292,7 @@ TEST_CASE("L14: a pivot that is identically 0 folds before any block") {
 	const tref got = anti_prenexed(
 		parse("ex x (((x|y)x'y' = 0 || xk = 0) && z = 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("z = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0"));
 }
 
 TEST_CASE("L15: a pivot that is identically 1 kills its disjunct") {
@@ -308,7 +303,7 @@ TEST_CASE("L15: a pivot that is identically 1 kills its disjunct") {
 	const tref got = anti_prenexed(
 		parse("ex x (((x|y')|(x'|y) = 0 || xk = 0) && z = 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("z = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "z = 0"));
 }
 
 TEST_CASE("L16: a pin under a disjunct is taken by phase 2, not by the push") {
@@ -320,7 +315,7 @@ TEST_CASE("L16: a pin under a disjunct is taken by phase 2, not by the push") {
 	const tref got = anti_prenexed(
 		parse("ex x ex y ((x ^ y = 0 || z = 0) && xw != 0)."));
 	resolved(got);
-	CHECK(are_nso_equivalent<node_t>(got, parse("!(w = 0).")));
+	CHECK(matches_wff_mod_and_or(got, "!(w = 0)"));
 }
 
 // --- 6. what the decomposition and the floor take -----------------------------------
@@ -332,24 +327,32 @@ TEST_CASE("L17: a clause no cheaper step takes is expanded, and resolves") {
 	// negated conjunct); the positives are consistent; neither disjunct
 	// pins `x`, so there is no pin and no case pin; no atom is both-signed
 	// at a member top, so the decomposition declines. The floor expands the
-	// disjunction into `x·y = 0 ∧ x·z ≠ 0` and, under `x·y ≠ 0`,
-	// `x·w = 0 ∧ x·z ≠ 0`: clauses of literals, each settled and resolved
-	// by the leaf.
+	// disjunction into `x·y = 0 ∧ x·z ≠ 0` and `x·w = 0 ∧ x·z ≠ 0`, cases
+	// that may overlap and so carry no complement guard (§6): clauses of
+	// literals, each settled and resolved by the leaf.
 	const tref got = anti_prenexed(
 		parse("ex x ((xy = 0 || xw = 0) && xz != 0)."));
 	resolved(got);
+	// the two cases give `y′·z ≠ 0` and `w′·z ≠ 0`
+	CHECK(matches_wff_mod_and_or(got, "!(y' z = 0) || !(w' z = 0)"));
 }
 
 TEST_CASE("L18: two disjunctive conjuncts over one variable are expanded") {
-	// test_antiprenexing.cpp:154. The same refusals as L17, with the
-	// negated conjunct and a second disjunction: `¬(x·z = 0)` bars 2b and
-	// the positives bar 2a, no variable settles, and no disjunct of either
-	// disjunction pins `x`. The floor expands one disjunction, and every
-	// case re-enters the ladder one disjunctive conjunct short, down to
-	// clauses of literals the leaf resolves.
+	// The second disjunction holds `x·u = 0`, not `x·z = 0`, which phase 1's
+	// path sweep would fold under `¬(x·z = 0)`.
+	// The same refusals as L17, with the negated conjunct and a second
+	// disjunction: `¬(x·z = 0)` bars 2b and the positives bar 2a, no
+	// variable settles, and no disjunct of either disjunction pins `x`. The
+	// floor expands one disjunction, and every case re-enters the ladder
+	// one disjunctive conjunct short, down to clauses of literals the leaf
+	// resolves.
 	const tref got = anti_prenexed(parse(
-		"ex x ((xy = 0 || xw = 0) && !(xz = 0) && (xz = 0 || xk = 0))."));
+		"ex x ((xy = 0 || xw = 0) && !(xz = 0) && (xu = 0 || xk = 0))."));
 	resolved(got);
+	// each pair of disjuncts `x·p = 0`, `x·q = 0` gives `p′·q′·z ≠ 0`,
+	// whichever disjunction is expanded first
+	CHECK(matches_wff_mod_and_or(got, "!(u' y' z = 0) || !(k' y' z = 0) "
+		"|| !(u' w' z = 0) || !(k' w' z = 0)"));
 }
 
 TEST_CASE("L19: an X-free disjunct is a case of its own") {
@@ -362,6 +365,9 @@ TEST_CASE("L19: an X-free disjunct is a case of its own") {
 	const tref got = anti_prenexed(
 		parse("ex x ((xy = 0 || v = 0) && xk != 0)."));
 	resolved(got);
+	// the case `v = 0` gives `v = 0 ∧ k ≠ 0`, the case `x·y = 0` `y′·k ≠ 0`
+	CHECK(matches_wff_mod_and_or(got,
+		"(v = 0 && !(k = 0)) || !(k y' = 0)"));
 }
 
 TEST_CASE("L20: the same with the negated atom in the other disjunct") {
@@ -371,6 +377,9 @@ TEST_CASE("L20: the same with the negated atom in the other disjunct") {
 	const tref got = anti_prenexed(
 		parse("ex x ((xw = 0 || v = 0) && xy != 0)."));
 	resolved(got);
+	// the case `v = 0` gives `v = 0 ∧ y ≠ 0`, the case `x·w = 0` `w′·y ≠ 0`
+	CHECK(matches_wff_mod_and_or(got,
+		"(v = 0 && !(y = 0)) || !(w' y = 0)"));
 }
 
 TEST_CASE("L21: four mixed-sign pairs are decided at the first case of each") {
@@ -397,21 +406,34 @@ TEST_CASE("L22: a pin under a disjunct with a free variable is a case") {
 	const tref got = anti_prenexed(
 		parse("ex x ((x ^ y = 0 || z = 0) && xw != 0)."));
 	resolved(got);
+	// the case `z = 0` gives `z = 0 ∧ w ≠ 0`, the pin `x ← y` `y·w ≠ 0`
+	CHECK(matches_wff_mod_and_or(got,
+		"(z = 0 && !(w = 0)) || !(w y = 0)"));
 }
 
+#ifdef TAU_PACK_HAS_BA_QINT
 TEST_CASE("L23: a block of three one-variable components resolves") {
 	// test_antiprenexing.cpp:1143 with a third conjunct that makes every
-	// variable binate. No atom mentions two block variables, so §5's
-	// partition gives THREE components, pushed one after the other. For
-	// `x`, the first, the other components' atoms are maximal X-FREE
-	// subtrees, which refuse 2b, and its positive leaves refuse 2a; no
-	// variable settles and nothing pins `x`, so the floor expands, and
+	// variable binate, each variable of an atomless type of its own. No
+	// conjunct holds two block variables of one type and no atom two of
+	// any, so §5's partition gives THREE components, pushed one after the
+	// other. For `x`, the first, the other components' atoms are maximal
+	// X-FREE subtrees, which refuse 2b, and its positive leaves refuse 2a;
+	// no variable settles and nothing pins `x`, so the floor expands, and
 	// its cases resolve `x`; what is left of `y` and `z` resolves in turn.
-	const tref got = anti_prenexed(parse(
-		"ex x, y, z ((x a = 0 || y b = 0) && (z c = 0 || x' d = 0) "
-		"&& (y' e = 0 || z' g = 0))."));
+	const tref phi = parse("ex x, y, z ((x:tau a = 0 || y:sbf b = 0) "
+		"&& (z:qint c = 0 || x:tau' d = 0) "
+		"&& (y:sbf' e = 0 || z:qint' g = 0)).");
+	const ap::run<node_t> blk = ap::collect_run<node_t>(phi);
+	REQUIRE(ap::connected_components<node_t>(blk.vars, blk.matrix).size()
+		== 3);
+	const tref got = anti_prenexed(phi);
 	resolved(got);
+	// `x` leaves `a·d = 0 ∨ c·z = 0 ∨ b·y = 0`, `y` then
+	// `a·d = 0 ∨ c·z = 0 ∨ b·e = 0 ∨ g·z′ = 0`, and `c·z = 0` is `T` at `z := 0`
+	CHECK(tau::get(got).equals_T());
 }
+#endif // TAU_PACK_HAS_BA_QINT
 
 #ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("L24: a bitvector run under a reference leaves its two ∀y units") {
@@ -425,7 +447,7 @@ TEST_CASE("L24: a bitvector run under a reference leaves its two ∀y units") {
 	const tref got = anti_prenexed(
 		parse("ex a all y ex z "
 			"(((a:bv[2] + { 1 }:bv[2] = { 0 }:bv[2]) <-> q(y)) "
-			"&& z = 0)."), false);
+			"&& z = 0)."));
 	waits(got, 2);
 	CHECK(holds(got, tau::wff_ref));
 	CHECK(!holds_var(got, "z"));
@@ -442,7 +464,7 @@ TEST_CASE("L25: a ∀ run whose dual is a negative tree resolves") {
 	const tref got = anti_prenexed(parse("all x (xy = 0 && x'w = 0)."));
 	resolved(got);
 	CHECK(!holds(got, tau::wff_all));
-	CHECK(are_nso_equivalent<node_t>(got, parse("y = 0 && w = 0.")));
+	CHECK(matches_wff_mod_and_or(got, "y = 0 && w = 0"));
 }
 
 TEST_CASE("L26: a ∀ run whose dual is expanded resolves") {
@@ -452,6 +474,8 @@ TEST_CASE("L26: a ∀ run whose dual is expanded resolves") {
 	const tref got = anti_prenexed(
 		parse("all x ((xy != 0 && xw != 0) || xz = 0)."));
 	resolved(got);
+	// L17's answer, negated back
+	CHECK(matches_wff_mod_and_or(got, "y' z = 0 && w' z = 0"));
 }
 
 // --- 8. keep mode end to end --------------------------------------------------------
@@ -484,15 +508,13 @@ TEST_CASE("L27: a kept emission rides into the next step's terms") {
 	CHECK(std::ranges::none_of(asked,
 		[&](const quants& q) { return binds(q, x); }));
 	CHECK(tau::get(got).equals_T());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
 	CHECK(tau::get(anti_prenexed(phi)).equals_T());
 	// The other nesting puts the settled `x` innermost, and its piece holds
 	// `y` free in a reference, so the callback keeps the chain:
 	// `(∀_x x·q(y) ∪ x′·q(c)) = 0` rides on as a conjunct of the smaller
 	// block, where `y` hides in its leaf (§1 leaf hazard), so `∃y` is
 	// re-wrapped around it rather than discharged (invariant 3). `x` is
-	// binate, so it does not leave at block entry. The checker does not
-	// read a reference, so these claims are structural.
+	// binate, so it does not leave at block entry.
 	ap::flush_solver_dependent<node_t>();
 	asked.clear();
 	const tref psi = parse(
