@@ -35,8 +35,13 @@ namespace ap = idni::tau_lang::anti_prenexing;
 
 namespace {
 
-tref bvar(const char* name) { return tau::build_bf_variable(name, 0); }
-tref fvar(const char* name) { return tau::build_variable(name, 0); }
+// Typed tau: `are_nso_equivalent` fails a block holding an untyped variable.
+tref bvar(const char* name) {
+	return tau::build_bf_variable(name, tau_type_id<node_t>());
+}
+tref fvar(const char* name) {
+	return tau::build_variable(name, tau_type_id<node_t>());
+}
 
 tref eq(tref l, tref r)   { return tau::build_bf_eq(l, r); }
 tref eq0(tref t)          { return tau::build_bf_eq_0(t); }
@@ -102,7 +107,6 @@ using tb = tau_term_bdd<node_t>;
 
 /// §5's setup for one component together with the body prepared over it
 /// (§1's term representation): the state phase 4 hands the COF mode.
-/// Untyped variables throughout — nothing on this path consults a type table.
 struct component {
 	ap::block P;
 	ap::ctx<node_t> c;
@@ -274,7 +278,7 @@ TEST_CASE("W6: a pin reached through a Q-kind binder before the flip") {
 	CHECK(!holds_var(*r, "x"));
 	// The rewrite is LOCAL to the spine: the binder it sat under stays.
 	REQUIRE(is_child<node_t>(*r, tau::wff_ex));
-	CHECK(same(ap::binder_body<node_t>(*r), eq0(lor(a, y))));
+	CHECK(same(ap::binder_body<node_t>(*r), eq0(lor(y, a))));
 	CHECK(are_nso_equivalent<node_t>(ex("x", phi), *r));
 }
 

@@ -22,13 +22,18 @@ namespace ap = idni::tau_lang::anti_prenexing;
 
 namespace {
 
-/// The atom `<name> = 0`.
-tref atom(const char* name) {
-	return tau::build_bf_eq_0(tau::build_bf_variable(name, 0));
+// Typed tau: `are_nso_equivalent` fails a block holding an untyped variable.
+tref bvar(const char* name) {
+	return tau::build_bf_variable(name, tau_type_id<node_t>());
 }
 
+/// The atom `<name> = 0`.
+tref atom(const char* name) { return tau::build_bf_eq_0(bvar(name)); }
+
 /// A formula-level variable, for a binder.
-tref fvar(const char* name) { return tau::build_variable(name, 0); }
+tref fvar(const char* name) {
+	return tau::build_variable(name, tau_type_id<node_t>());
+}
 
 tref neg(tref n)          { return tau::build_wff_neg(n); }
 tref conj(tref l, tref r) { return tau::build_wff_and(l, r); }
@@ -489,8 +494,8 @@ TEST_CASE("N23: guards that are not complements give De Morgan") {
 // --- NORMALIZE_OPERATORS -------------------------------------------------------------
 
 TEST_CASE("N12: `≠` is rewritten in every type") {
-	tref x = tau::build_bf_variable("x", 0);
-	tref neq = tau::build_bf_neq(x, tau::build_bf_variable("y", 0));
+	tref x = bvar("x");
+	tref neq = tau::build_bf_neq(x, bvar("y"));
 	REQUIRE(is_child<node_t>(neq, tau::bf_neq));
 	tref got = ap::normalize_operators<node_t>(neq);
 	CHECK(!holds(got, tau::bf_neq));
@@ -507,8 +512,7 @@ TEST_CASE("N13: the order rewrites fire only on an arithmetic type") {
 	// A Boolean order atom never reaches the pass: the construction hooks
 	// rewrite `<`/`<=` over a non-bv type into equations, so
 	// there is nothing left to normalise.
-	tref bool_le = tau::build_bf_lteq(tau::build_bf_variable("x", 0),
-		tau::build_bf_variable("y", 0));
+	tref bool_le = tau::build_bf_lteq(bvar("x"), bvar("y"));
 	CHECK(!holds(bool_le, tau::bf_lteq));
 	CHECK(no_fused_atoms(ap::normalize_operators<node_t>(bool_le)));
 #ifdef TAU_PACK_HAS_BA_BV
@@ -530,8 +534,7 @@ TEST_CASE("N13: the order rewrites fire only on an arithmetic type") {
 	// order (§3).
 	tref lattice_gteq = [] {
 		use_hooks_guard<node_t> g(false);
-		return tau::build_bf_gteq(tau::build_bf_variable("x", 0),
-			tau::build_bf_variable("y", 0));
+		return tau::build_bf_gteq(bvar("x"), bvar("y"));
 	}();
 	REQUIRE(is_child<node_t>(lattice_gteq, tau::bf_gteq));
 	CHECK(ap::normalize_operators<node_t>(lattice_gteq) == lattice_gteq);
@@ -606,8 +609,7 @@ TEST_CASE("N24: in bv[1] the NEG of an equation is its complement literal") {
 TEST_CASE("N15: a lattice order and a non-arithmetic order keep their spelling") {
 	tref lattice_le = [] {
 		use_hooks_guard<node_t> g(false);
-		return tau::build_bf_lteq(tau::build_bf_variable("x", 0),
-			tau::build_bf_variable("y", 0));
+		return tau::build_bf_lteq(bvar("x"), bvar("y"));
 	}();
 	REQUIRE(is_child<node_t>(lattice_le, tau::bf_lteq));
 	CHECK(ap::normalize_operators<node_t>(lattice_le) == lattice_le);

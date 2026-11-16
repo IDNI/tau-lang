@@ -27,8 +27,13 @@ namespace ap = idni::tau_lang::anti_prenexing;
 
 namespace {
 
-tref bvar(const char* name) { return tau::build_bf_variable(name, 0); }
-tref fvar(const char* name) { return tau::build_variable(name, 0); }
+// Typed tau: `are_nso_equivalent` fails a block holding an untyped variable.
+tref bvar(const char* name) {
+	return tau::build_bf_variable(name, tau_type_id<node_t>());
+}
+tref fvar(const char* name) {
+	return tau::build_variable(name, tau_type_id<node_t>());
+}
 
 tref eq(tref l, tref r)   { return tau::build_bf_eq(l, r); }
 tref eq0(tref t)          { return tau::build_bf_eq_0(t); }
@@ -476,14 +481,14 @@ TEST_CASE("S8e: the same equation at two positions of one chain") {
 }
 
 TEST_CASE("S8f: a weak pin never takes the variable of a strict one") {
-	tref a = bvar("a"), k = bvar("k"), x = bvar("x");
-	// `x ↦ 0` turns the first conjunct into `1 = 0`, so the conjunction is
-	// `F`. The first conjunct pins `x` too, but only weakly, with witness
-	// `(a·k)′`; matched first, it would rewrite `x = 0` into an atom that
-	// pins `x` no more, and the conjunction would stay two atoms.
-	const tref weak = eq0(lor(land(a, lor(k, lneg(x))),
-		land(lneg(a), lneg(x))));
-	const tref strict = eq0(x);
+	tref a = bvar("a"), k = bvar("k"), u = bvar("u");
+	// `u ↦ 0` turns the first conjunct into `1 = 0`, so the conjunction is
+	// `F`. The first conjunct pins `u` too, but only weakly, with witness
+	// `(a·k)′`; matched first, it would rewrite `u = 0` into an atom that
+	// pins `u` no more, and the conjunction would stay two atoms.
+	const tref weak = eq0(lor(land(a, lor(k, lneg(u))),
+		land(lneg(a), lneg(u))));
+	const tref strict = eq0(u);
 	// The names put the weak conjunct first in the content order.
 	REQUIRE(tau::subtree_less(weak, strict));
 	const tref phi = conj(weak, strict);

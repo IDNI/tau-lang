@@ -28,7 +28,7 @@ namespace idni::tau_lang {
  */
 struct type_inference_options {
 	bool use_defaults = true; ///< Assign unresolved nodes to the default type if `true`.
-	/// The default type id; the `tau` type when empty.
+	/// The default type id; the pack's default type (`default_type_id`) when empty.
 	std::optional<size_t> default_type = std::nullopt;
 	/// Receives the error of an arithmetic operator over a type without
 	/// arithmetic operations; the error is logged when null.

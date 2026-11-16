@@ -3,7 +3,7 @@
 #ifndef __IDNI__TAU__TESTS__TEST_TAU_HELPERS_H__
 #define __IDNI__TAU__TESTS__TEST_TAU_HELPERS_H__
 
-// helper types and functions for tau with just Bool BA as tree<node<Bool>>
+// helper types and functions for tau on the full pack, TAU_PACK_FULL_BAS
 // tau_pack.h includes the header of every configured BA, so none is named here.
 #include "tau_pack.h"
 #define bas_pack TAU_PACK_FULL_BAS

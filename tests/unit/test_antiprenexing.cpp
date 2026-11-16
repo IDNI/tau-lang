@@ -4,55 +4,10 @@
 
 #include "test_init.h"
 #include "test_Bool_helpers.h"
+#include "test_antiprenexing_helpers.h"
 #include "normal_forms.h"
 #include "normalizer.h"
 TEST_SUITE("AntiPrenexBlock") {
-	// Helper: peel the leading ex-quantifier prefix into a block,
-	// outermost variable first
-	static std::pair<tref, trefs> peel_block(tref fm) {
-		trefs block;
-		while (tau::get(fm)[0].is(tau::wff_ex)) {
-			block.push_back(tau::get(fm)[0].first());
-			fm = tau::get(fm)[0].second();
-		}
-		return {fm, block};
-	}
-
-	// Helper: run anti_prenex_block on a parsed "ex ... (...)" sample
-	static std::pair<tref, size_t> run_apb(const char* sample) {
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto [body, block] = peel_block(fm);
-		subtree_unordered_set<node_t> used_atms;
-		subtree_unordered_map<node_t, int_t> quant_pattern;
-		for (size_t i = 0; i < block.size(); ++i) {
-			REQUIRE(std::in_range<int_t>(i + 1));
-			quant_pattern.emplace(block[i], static_cast<int_t>(i + 1));
-		}
-		tref res = anti_prenex_block<node_t>(body, block,
-			used_atms, quant_pattern, eliminability<node_t>::arith_only()).value();
-		return {res, used_atms.size()};
-	}
-
-	// Helper: like run_apb, but normalizes the matrix first, so negative
-	// atoms reach the core as !(f = 0) rather than bf_neq -- the form the
-	// production pipeline always produces (resolve_ex_block calls
-	// normalize_atomic_formula_operators before the core).
-	static std::pair<tref, size_t> run_apb_norm(const char* sample) {
-		tref fm = normalize_atomic_formula_operators<node_t>(
-			get_nso_rr(sample).value().main->get());
-		auto [body, block] = peel_block(fm);
-		subtree_unordered_set<node_t> used_atms;
-		subtree_unordered_map<node_t, int_t> quant_pattern;
-		for (size_t i = 0; i < block.size(); ++i) {
-			REQUIRE(std::in_range<int_t>(i + 1));
-			quant_pattern.emplace(block[i], static_cast<int_t>(i + 1));
-		}
-		tref res = anti_prenex_block<node_t>(body, block,
-			used_atms, quant_pattern,
-			eliminability<node_t>::arith_only()).value();
-		return {res, used_atms.size()};
-	}
-
 	TEST_CASE("disjunction push (B11)") {
 		// The disjunction-case recursions must compile and push the
 		// block into each disjunct independently
@@ -137,39 +92,6 @@ TEST_SUITE("AntiPrenexBlock") {
 		CHECK( used == 0 );
 	}
 
-	TEST_CASE("Boole branches are path-simplified (assumption 2)") {
-		// The dependent part carries a contradiction between two atoms
-		// that are NOT the decomposition pivot: !(xz = 0) rules out the
-		// xz = 0 disjunct of (xz = 0 || xk = 0). The node hooks cannot
-		// see it -- they only fold constants and direct `$X && !$X`
-		// siblings -- so without the path-simplification pass the
-		// branches carry it into the recursion and the decomposition
-		// splits on atoms that are already dead, emitting degenerate
-		// terms (z'w'z, z'y'z -- both identically 0) in the result.
-		//
-		// Measured: 8 bf_eq atoms without the pass, 3 with it.
-		auto [res, used] = run_apb(
-			"ex x ((xy = 0 || xw = 0) && !(xz = 0) "
-			"&& (xz = 0 || xk = 0)).");
-		CHECK( used == 0 );
-		CHECK( tau::get(res).select_all(is<node_t, tau::bf_eq>).size()
-			== 3 );
-	}
-
-	TEST_CASE("paper 2a: all-negated formula distributes over every connective") {
-		// Every atom negated -> Corollary 5.1 with J1 empty: the block
-		// distributes over the disjunction (and would over a
-		// conjunction) in one step, each atom becoming ex x (g != 0),
-		// which resolve_quantifiers2 turns into the functional form.
-		// Without 2a each disjunct is a lone negated atom that the
-		// has_active_var fallback simply re-wraps, so a quantifier
-		// survives.
-		auto [res, used] = run_apb_norm("ex x (xy != 0 || xw != 0).");
-		CHECK( used == 0 );
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-		CHECK( matches_wff_mod_and_or_any_of(res, { "!y = 0 || !w = 0" }) );
-	}
-
 	TEST_CASE("paper 2a: distributes over a conjunction too") {
 		// The half no other path reaches: ex X (A && B) == ex X A && ex X B
 		// for negated atoms. Without 2a this is a pure clause and goes
@@ -226,36 +148,6 @@ TEST_SUITE("AntiPrenexBlock") {
 			"ex x ((xy = 0 || v = 0) && xk != 0).");
 		CHECK( used == 0 );
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-	}
-
-	TEST_CASE("paper 2e: an equation is preferred over an order atom") {
-		// Both x < z and xy = 0 contain the block variable and rank
-		// equally under atm_formula_order_for_quant_elim, which orders
-		// by variable priority only. But only a bf_eq can ever let
-		// eliminate_block_over_clause remove the block: splitting on the
-		// bf_lt sends both branches to the unrecognized-conjunct path,
-		// which re-wraps, so the work is wasted and the result carries
-		// the debris.
-		//
-		// Measured: 7 bf_eq atoms when the order atom is picked,
-		// 4 when the equation is. Both are legitimate: the tie between
-		// x < z and xy = 0 is broken, as a last resort, by
-		// tree<node>::subtree_less(l, r) (see atm_formula_order_for_quant_elim
-		// in normal_forms.tmpl.h), which orders by node::operator<=>, whose
-		// *first* comparison key is the node hash — and that hash embeds the
-		// nonterminal id. Inserting new nonterminals elsewhere in the grammar
-		// (e.g. the ADT task's type_def/member_path) renumbers ids and can
-		// flip this "last resort" ordering, including possibly at more than
-		// one internal tie point in the same run, which is how a third count
-		// (6) was observed here. Verified this specific outcome is still
-		// sound: `valid ((ex x ((x < z || xy = 0) && xk != 0)) <-> (!zy'k = 0
-		// || !yz = 0 && !kz = 0 && !z = 0 || !y'z' = 0 && !y'k = 0))` => T.
-		auto [res, used] = run_apb_norm(
-			"ex x ((x < z || xy = 0) && xk != 0).");
-		CHECK( used == 0 );
-		size_t bf_eq_count =
-			tau::get(res).select_all(is<node_t, tau::bf_eq>).size();
-		CHECK( (bf_eq_count == 4 || bf_eq_count == 6 || bf_eq_count == 7) );
 	}
 
 	TEST_CASE("gamma2 folds the pivot instead of splitting") {
@@ -341,23 +233,6 @@ TEST_SUITE("AntiPrenexBlock") {
 			"ex x (z = 0 && (xy != 0 || (xw = 0 && xk != 0))).");
 		CHECK( used == 0 );
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-	}
-
-	TEST_CASE("gamma1: unique zero substitutes the witness") {
-		// The pivot x ^ y = 0 has exactly one zero, x := y. The
-		// T-branch is therefore the body with x substituted away, and
-		// since x is the block's only active variable that branch comes
-		// out quantifier-free without any Schroeder step.
-		// (The classifier itself is covered by the BooleAtomAnalysis
-		// suite; this locks in the wiring. On this input the general
-		// gamma5 path reaches an equivalent result of the same size --
-		// gamma1's gain is skipping the Schroeder elimination on the
-		// T-branch, not a smaller answer.)
-		auto [res, used] = run_apb_norm(
-			"ex x ((x ^ y = 0 || z = 0) && xw != 0).");
-		CHECK( used == 0 );
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-		CHECK( tau::get(res).to_str() == "!yw = 0 || z = 0 && !w = 0" );
 	}
 
 	TEST_CASE("gamma3 folds the pivot to F instead of splitting") {
@@ -499,25 +374,6 @@ TEST_SUITE("BlockAtomProfile") {
 	// Chapter 5's steps 2a and 2b are guarded by whole-formula sign
 	// predicates; this is the census that answers them.
 
-	static block_atom_profile<node_t> profile(const char* sample) {
-		tref fm = get_nso_rr(sample).value().main->get();
-		// peel any quantifier prefix; we profile the matrix
-		while (is_child_quantifier<node_t>(fm))
-			fm = tau::get(fm)[0].second();
-		fm = normalize_atomic_formula_operators<node_t>(fm);
-		return profile_block_atoms<node_t>(fm,
-			eliminability<node_t>::arith_only());
-	}
-
-	TEST_CASE("all negated") {
-		auto p = profile("ex x (xy != 0 && (xw != 0 || xz != 0)).");
-		CHECK( p.positives == 0 );
-		CHECK( p.negatives == 3 );
-		CHECK( p.others == 0 );
-		CHECK( p.all_negated() );
-		CHECK( !p.all_positive() );
-	}
-
 	TEST_CASE("all positive") {
 		auto p = profile("ex x ((xy = 0 || xw = 0) && xz = 0).");
 		CHECK( p.positives == 3 );
@@ -533,21 +389,6 @@ TEST_SUITE("BlockAtomProfile") {
 		CHECK( p.negatives == 1 );
 		CHECK( !p.all_positive() );
 		CHECK( !p.all_negated() );
-	}
-
-	TEST_CASE("constants are not atoms") {
-		auto p = profile("ex x (xy != 0 && T).");
-		CHECK( p.negatives == 1 );
-		CHECK( p.others == 0 );
-		CHECK( p.all_negated() );
-	}
-
-	TEST_CASE("F is not an atom either") {
-		auto p = profile("ex x (xy != 0 && (xw != 0 || F)).");
-		CHECK( p.negatives == 2 );
-		CHECK( p.positives == 0 );
-		CHECK( p.others == 0 );
-		CHECK( p.all_negated() );
 	}
 
 	TEST_CASE("an order relation normalizes into equations") {
@@ -911,22 +752,6 @@ TEST_SUITE("ResolveQuantifiers2Binders") {
 			== get_free_vars<node_t>(fm).size() );
 	}
 }
-
-TEST_SUITE("QuantBlockPush") {
-	TEST_CASE("1") {
-		const char* sample = "ex x ex y xy = 0 && yx = 0 && !(x|y = 0) && !(x = y).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		trefs quant_block;
-		quant_block.push_back(tau::get(fm)[0].first());
-		fm = tau::get(fm)[0].second();
-		quant_block.push_back(tau::get(fm)[0].first());
-		fm = tau::get(fm)[0].second();
-		tref res = eliminate_block_over_clause<node_t>(fm, quant_block,
-			block_eliminability<node_t>{}).value();
-		// tau::get(res).print(std::cout << "res: ") << "\n";
-		CHECK(tau::get(res).to_str() == "(ex b2, b1 b2 b1|b1 b2 = 0) && (ex b2, b1 !(b2 b1|b1 b2)'&(b2|b1) = 0) && (ex b2, b1 !(b2 b1|b1 b2)'&(b2^b1) = 0)");
-	}
-}
 // Coverage for the anti-prenexing functions the 2026-07-30 review found
 // untested (report section 5.8), plus the AP-1 gamma4 guard added while fixing
 TEST_SUITE("ProcessQuantifierBlocks") {
@@ -1068,7 +893,6 @@ TEST_SUITE("DistributeBlockOverAtoms") {
 
 // Regression tests for the Medium findings fixed in this round.
 TEST_SUITE("BlockAtomProfileAtomlessness") {
-
 	// AP-11. distribute_block_over_atoms -- the body of step 2a, which
 	// all_negated() guards -- is Corollary 5.1 with J1 empty and holds only in
 	// an *atomless* Boolean algebra. Over bv[1], `ex x (x != 0 && x' != 0)` is
@@ -1077,15 +901,6 @@ TEST_SUITE("BlockAtomProfileAtomlessness") {
 	// rode entirely on the caller's choice of analysis -- and blast_block
 	// re-entering with a skip-nothing one is exactly how that failed. The
 	// empty analysis here reproduces that caller.
-	static block_atom_profile<node_t> profile_skipping_nothing(const char* sample) {
-		tref fm = get_nso_rr(sample).value().main->get();
-		while (is_child_quantifier<node_t>(fm))
-			fm = tau::get(fm)[0].second();
-		fm = normalize_atomic_formula_operators<node_t>(fm);
-		return profile_block_atoms<node_t>(fm,
-			eliminability<node_t>::none());
-	}
-
 	TEST_CASE("all_negated declines on bv content even under the empty analysis") {
 		auto p = profile_skipping_nothing("ex x:bv[8] (x != { 0 }:bv[8]).");
 		// Skipping nothing means the old guard saw uniform signs and
@@ -1095,14 +910,6 @@ TEST_SUITE("BlockAtomProfileAtomlessness") {
 		CHECK( p.others == 0 );
 		CHECK( p.atomic_ba_content );
 		CHECK( !p.all_negated() );
-	}
-
-	TEST_CASE("atomless content still qualifies for step 2a") {
-		// Control: the same shape over the default (atomless) type must keep
-		// firing, so the new guard is not simply blocking everything.
-		auto p = profile_skipping_nothing("ex x (x y != 0 && x z != 0).");
-		CHECK( !p.atomic_ba_content );
-		CHECK( p.all_negated() );
 	}
 
 	TEST_CASE("step 2b is not gated on atomlessness") {

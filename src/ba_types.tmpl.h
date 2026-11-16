@@ -528,6 +528,12 @@ size_t find_ba_type (tref term) {
 }
 
 template <NodeType node>
+inline size_t default_type_id() {
+	static size_t id = ba_types<node>::id(node::ba::default_type());
+	return id;
+}
+
+template <NodeType node>
 size_t find_ba_type_or_default (tref term) {
 	size_t type = find_ba_type<node>(term);
 	return type > 0 ? type : get_ba_type_id<node>(node::ba::default_type());

@@ -460,8 +460,8 @@ tref update_bf_ref(tref n, const subtree_map<node, size_t>& types) {
 
 // Returns the type to assign to @p n: if @p n is already typed, the
 // unification of its effective type with the scope's entry (nullopt on
-// conflict); otherwise the scope's entry itself, or the default tau
-// type when that entry is still untyped and defaults are enabled.
+// conflict); otherwise the scope's entry itself, or the default type
+// when that entry is still untyped and defaults are enabled.
 // Precondition: @p types contains @p canonized.
 template<NodeType node>
 std::optional<size_t> get_inferred_type(tref n,	tref canonized,
@@ -478,7 +478,7 @@ std::optional<size_t> get_inferred_type(tref n,	tref canonized,
 		return unified.value();
 	}
 	return (types.at(canonized) == untyped_type_id<node>()) && options.use_defaults
-		? options.default_type.value_or(tau_type_id<node>())
+		? options.default_type.value_or(default_type_id<node>())
 		: types.at(canonized);
 }
 
@@ -1268,8 +1268,8 @@ std::optional<inference_error> open_function_scope(
 
 // Infers the types of variables and constants in the tree n. It assumes that
 // the types of the scoped variables are known when closing the scope.
-// If a variable or constant remains unassigned, it is assigned to tau when
-// options.use_defaults holds.
+// If a variable or constant remains unassigned, it is assigned the default
+// type when options.use_defaults holds.
 // We assume that the types of the constants could also be propagated across
 // scopes (in the future we will restrict it to equations)
 // If conflicting type information is found, the function returns nullptr.
@@ -1770,9 +1770,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				auto updated = update<node>(resolver, new_n, { tau::variable}, options);
 				if (!take_update(n, updated)) break;
 				// Nothing outside its scope can type a bound variable, so
-				// one still untyped when the scope closes is tau even with
-				// defaults off, and so is every free variable unified with
-				// it: a later type other than tau for one is a mismatch.
+				// one still untyped when the scope closes gets the pack's
+				// default type even with defaults off, and so does every free
+				// variable unified with it: a later different type is a mismatch.
 				// Assigned after the update, the scope's own nodes stay as
 				// they are, to be typed with the defaults.
 				if (!options.use_defaults) {
@@ -1784,7 +1784,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							if (error.has_value()
 								|| resolver.type_id_of(v) != untyped_type_id<node>())
 								continue;
-							auto a = resolver.assign(v, tau_type_id<node>());
+							auto a = resolver.assign(v, default_type_id<node>());
 							if (std::holds_alternative<inference_error>(a))
 								error = std::get<inference_error>(a);
 						}
@@ -2044,7 +2044,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			default: {
 				tref new_n = update_default<node>(n, transformed);
-				// For the root node, we type untyped variables with tau.
+				// For the root node, we type untyped variables with the default type.
 				if (!parent) {
 					auto updated = update<node>(resolver, new_n, { tau::variable }, options);
 					if (take_error(error, updated)) break;
