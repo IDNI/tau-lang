@@ -116,6 +116,19 @@ static size_t bv32_type_id() {
 	return id;
 }
 
+/// A sum of unit monomials, given as source, as the arithmetic spelling
+/// writes it: added in content order (anti_prenex.md §3).
+inline tref sum_in_content_order(std::initializer_list<const char*> monomials) {
+	trefs ms;
+	for (const char* m : monomials) ms.push_back(parse_bf_or_fail(m));
+	std::ranges::sort(ms, [](tref l, tref r) {
+		return tau::subtree_less(l, r); });
+	tref sum = ms[0];
+	for (size_t i = 1; i < ms.size(); ++i)
+		sum = tau::build_bf_add(sum, ms[i]);
+	return sum;
+}
+
 #endif // TAU_PACK_HAS_BA_BV
 
 } // namespace idni::tau_lang

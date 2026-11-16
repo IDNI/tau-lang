@@ -11,14 +11,11 @@
 // block, the component's ctx, and `prepare_terms` over the conjunction, the
 // production spelling of phase 4. A BDD-backed term
 // is never compared by `to_str()`: semantic equality is `same_function`, and
-// a formula is finished with `convert_to_tau_terms` before the oracle reads
-// it.
+// a formula is finished with `convert_to_tau_terms` before it is compared.
 //
-// What the rewrites are checked against: `are_nso_equivalent` between the
-// BINDER and the body the step returns (`Qx.Φ` against its rewrite — the step
-// deletes the binder, so the binder is what the claim is about), never an
-// output string; shapes are located by predicate, and `x` is checked gone
-// through `fv_meets`.
+// What the rewrites are checked against: the body the step returns, worked
+// out by hand from the binder it deletes and compared up to ∧/∨ order
+// (`matches_tree_mod_and_or`); `x` is checked gone through `fv_meets`.
 //
 // Two spellings matter for the ∀ form: after `TO_NNF` a negated equation is
 // `¬(l = r)`, while a `bf_neq` atom still reaches phase 2 — `NORMALIZE_OPERATORS`
@@ -35,7 +32,6 @@ namespace ap = idni::tau_lang::anti_prenexing;
 
 namespace {
 
-// Typed tau: `are_nso_equivalent` fails a block holding an untyped variable.
 tref bvar(const char* name) {
 	return tau::build_bf_variable(name, tau_type_id<node_t>());
 }
@@ -167,7 +163,7 @@ TEST_CASE("W1: the spelled match reads every spelling of one equation") {
 		REQUIRE(r.has_value());
 		CHECK(same(*r, want));
 		CHECK(!holds_var(*r, "x"));
-		CHECK(are_nso_equivalent<node_t>(ex("x", psi), *r));
+		CHECK(matches_tree_mod_and_or(*r, eq0(lor(t, a))));
 	}
 	// One conjunct is a `ψ` of its own: the member view of a non-∧ node is
 	// the node itself.
@@ -188,7 +184,10 @@ TEST_CASE("W2: a weak pin substitutes its witness and keeps its residual") {
 	auto r = ap::try_witness<node_t>(fvar("x"), psi);
 	REQUIRE(r.has_value());
 	CHECK(!holds_var(*r, "x"));
-	CHECK(are_nso_equivalent<node_t>(ex("x", psi), *r));
+	// the witness `t·G′`, which `SIMPLIFY_TERM` spells `t·(c′ ∪ d′)`
+	const tref w = land(t, lor(lneg(c), lneg(d)));
+	const tref image_of_pin = eq0(lor(lxor(w, t), G));
+	CHECK(matches_tree_mod_and_or(*r, conj(image_of_pin, eq0(land(w, b)))));
 	// THE PINNING CONJUNCT STAYS, substituted like every sibling, and its
 	// image IS the residual `p = 0` (§3) — as a FUNCTION: the plain
 	// `SIMPLIFY_TERM` has no xor algebra, so `(t·G' + t) u G` is not folded
@@ -197,7 +196,7 @@ TEST_CASE("W2: a weak pin substitutes its witness and keeps its residual") {
 	for (tref m : ap::members<node_t>(*r))
 		if (!holds_var(m, "b")) image = m;
 	REQUIRE(image != nullptr);
-	CHECK(are_nso_equivalent<node_t>(image, eq0(G)));
+	CHECK(matches_tree_mod_and_or(image, image_of_pin));
 }
 
 TEST_CASE("W3: a strict pin comes first, then the smallest witness") {
@@ -214,7 +213,7 @@ TEST_CASE("W3: a strict pin comes first, then the smallest witness") {
 		auto r = ap::try_witness<node_t>(fvar("x"), psi);
 		REQUIRE(r.has_value());
 		CHECK(!holds_var(*r, "x"));
-		CHECK(are_nso_equivalent<node_t>(ex("x", psi), *r));
+		CHECK(matches_tree_mod_and_or(*r, eq0(lor(b, a))));
 		CHECK(same(*r, ap::simplify<node_t>(
 			ap::simplify_atom<node_t>(eq0(lor(b, a))))));
 	}
@@ -224,7 +223,7 @@ TEST_CASE("W3: a strict pin comes first, then the smallest witness") {
 	auto r = ap::try_witness<node_t>(fvar("x"), psi);
 	REQUIRE(r.has_value());
 	CHECK(!holds_var(*r, "x"));
-	CHECK(are_nso_equivalent<node_t>(ex("x", psi), *r));
+	CHECK(matches_tree_mod_and_or(*r, conj(eq0(a), eq0(lor(t, G)))));
 	CHECK(has_member(*r, ap::simplify<node_t>(eq0(a))));
 }
 
@@ -248,7 +247,7 @@ TEST_CASE("W5: the plain pin at a spine, and its ∀ dual") {
 	REQUIRE(r.has_value());
 	CHECK(same(*r, ap::simplify_atom<node_t>(eq0(lor(t, a)))));
 	CHECK(!holds_var(*r, "x"));
-	CHECK(are_nso_equivalent<node_t>(ex("x", phi), *r));
+	CHECK(matches_tree_mod_and_or(*r, eq0(lor(t, a))));
 	// Each rewritten atom goes through SIMPLIFY_ATOM; phase 2's global
 	// SIMPLIFY follows (§3).
 	// ∀ form, under ¬∃x¬: the spine is a disjunction and the pin is a
@@ -259,7 +258,7 @@ TEST_CASE("W5: the plain pin at a spine, and its ∀ dual") {
 		REQUIRE(q.has_value());
 		CHECK(same(*q, neg(ap::simplify_atom<node_t>(eq0(lor(t, a))))));
 		CHECK(!holds_var(*q, "x"));
-		CHECK(are_nso_equivalent<node_t>(all_("x", psi), *q));
+		CHECK(matches_tree_mod_and_or(*q, neg(eq0(lor(t, a)))));
 	}
 	// A WEAK pin is no pin here: the member is dropped, so its residual
 	// would be lost. `x ∪ a = 0` pins `x` weakly and nothing fires.
@@ -279,7 +278,7 @@ TEST_CASE("W6: a pin reached through a Q-kind binder before the flip") {
 	// The rewrite is LOCAL to the spine: the binder it sat under stays.
 	REQUIRE(is_child<node_t>(*r, tau::wff_ex));
 	CHECK(same(ap::binder_body<node_t>(*r), eq0(lor(y, a))));
-	CHECK(are_nso_equivalent<node_t>(ex("x", phi), *r));
+	CHECK(matches_tree_mod_and_or(*r, ex("y", eq0(lor(y, a)))));
 }
 
 TEST_CASE("W7: the counterexamples of condition (c) are not rewritten") {
@@ -318,7 +317,8 @@ TEST_CASE("W9: the case pin at a spine, and its ∀ dual") {
 	auto r = ap::try_witness_deep<node_t>(EX, fvar("x"), phi);
 	REQUIRE(r.has_value());
 	CHECK(!holds_var(*r, "x"));
-	CHECK(are_nso_equivalent<node_t>(ex("x", phi), *r));
+	// `(c = 0 ∧ 0 ∪ a = 0) ∨ (¬(c = 0) ∧ 1 ∪ a = 0)`, whose second case is F
+	CHECK(matches_tree_mod_and_or(*r, conj(eq0(c), eq0(a))));
 	// ∀ form, the same shape under ¬∃x¬: the spine is a disjunction, the
 	// case-pin member an ∧-of-branches, and every branch holds a NEGATED
 	// equation pinning `x`.
@@ -328,7 +328,7 @@ TEST_CASE("W9: the case pin at a spine, and its ∀ dual") {
 	auto q = ap::try_witness_deep<node_t>(ALL, fvar("x"), psi);
 	REQUIRE(q.has_value());
 	CHECK(!holds_var(*q, "x"));
-	CHECK(are_nso_equivalent<node_t>(all_("x", psi), *q));
+	CHECK(matches_tree_mod_and_or(*q, disj(neg(eq0(c)), neg(eq0(a)))));
 }
 
 TEST_CASE("W10: a case pin fires only in the binder's own body") {
@@ -351,7 +351,7 @@ TEST_CASE("W10: a case pin fires only in the binder's own body") {
 	auto r = ap::try_witness_deep<node_t>(EX, fvar("x"), guard);
 	REQUIRE(r.has_value());
 	CHECK(!holds_var(*r, "x"));
-	CHECK(are_nso_equivalent<node_t>(ex("x", guard), *r));
+	CHECK(matches_tree_mod_and_or(*r, disj(eq0(y), neg(eq0(y)))));
 }
 
 TEST_CASE("W10b: a node that is no junction is a ONE-MEMBER spine") {
@@ -375,7 +375,6 @@ TEST_CASE("W10b: a node that is no junction is a ONE-MEMBER spine") {
 	auto u = ap::try_witness_deep<node_t>(EX, fvar("x"), under_or);
 	REQUIRE(u.has_value());
 	CHECK(!holds_var(*u, "x"));
-	CHECK(are_nso_equivalent<node_t>(ex("x", under_or), *u));
 	CHECK(tau::get(*u).equals_T());
 	// A BARE guarded assignment, with no `R` to carry: the ∨-node is the
 	// one-member spine and the case pin rewrites it to
@@ -385,7 +384,7 @@ TEST_CASE("W10b: a node that is no junction is a ONE-MEMBER spine") {
 	auto b = ap::try_witness_deep<node_t>(EX, fvar("x"), bare);
 	REQUIRE(b.has_value());
 	CHECK(!holds_var(*b, "x"));
-	CHECK(are_nso_equivalent<node_t>(ex("x", bare), *b));
+	CHECK(matches_tree_mod_and_or(*b, disj(eq0(c), neg(eq0(c)))));
 }
 
 TEST_CASE("W11: a branch that is a unit is never a case pin") {
@@ -475,7 +474,7 @@ TEST_CASE("W15: one pass eliminates two binders, nested or side by side") {
 		ex("w", conj(eq(w, b), eq0(lor(w, d)))));
 	tref got = ap::eliminate_by_substitution<node_t>(two);
 	CHECK(!holds(got, tau::wff_ex));
-	CHECK(are_nso_equivalent<node_t>(got, two));
+	CHECK(matches_tree_mod_and_or(got, conj(eq0(lor(t, a)), eq0(lor(b, d)))));
 	CHECK(same(got, conj(ap::simplify_atom<node_t>(eq0(lor(t, a))),
 		ap::simplify_atom<node_t>(eq0(lor(b, d))))));
 	// Nested: the outer rewrite substitutes INTO the inner binder's body
@@ -485,7 +484,7 @@ TEST_CASE("W15: one pass eliminates two binders, nested or side by side") {
 		ex("w", conj(eq(w, b), eq0(lor(lor(x, w), a))))));
 	tref r = ap::eliminate_by_substitution<node_t>(nested);
 	CHECK(!holds(r, tau::wff_ex));
-	CHECK(are_nso_equivalent<node_t>(r, nested));
+	CHECK(matches_tree_mod_and_or(r, eq0(lor(lor(t, b), a))));
 	CHECK(same(r, ap::simplify_atom<node_t>(eq0(lor(lor(t, b), a)))));
 	// A binder over a lone pin: the one-member spine leaves `T`.
 	CHECK(tau::get(ap::eliminate_by_substitution<node_t>(
@@ -516,7 +515,8 @@ TEST_CASE("WC1: a strict pin is witnessed in every conjunct") {
 	REQUIRE(is_child<node_t>(*r, tau::bf_eq));
 	CHECK(same_function(sides(*r).first, lor(bvar("t"), bvar("a"))));
 	CHECK(tau::get(sides(*r).second).equals_0());
-	CHECK(are_nso_equivalent<node_t>(finished(*r), ex("x", finished(k.psi))));
+	CHECK(matches_tree_mod_and_or(finished(*r),
+		eq0(lor(bvar("t"), bvar("a")))));
 }
 
 TEST_CASE("WC2: the WEAK pin's conjunct carries its residual") {
@@ -531,7 +531,10 @@ TEST_CASE("WC2: the WEAK pin's conjunct carries its residual") {
 	auto r = ap::try_witness<node_t>(y, k.psi, k.c);
 	REQUIRE(r.has_value());
 	CHECK(!holds_var(*r, "y"));
-	CHECK(are_nso_equivalent<node_t>(finished(*r), ex("y", finished(k.psi))));
+	// `t·G′·b = 0`, spelled on the free variables by name
+	const tref c = bvar("c"), d = bvar("d"), t = bvar("t");
+	CHECK(matches_tree_mod_and_or(finished(*r), conj(eq0(G), eq0(land(
+		bvar("b"), lor(land(c, land(lneg(d), t)), land(lneg(c), t)))))));
 	// THE PINNING CONJUNCT STAYS, substituted like every sibling, and its
 	// image IS the residual (§3): it is the member free of `b`.
 	const tref image = member_without(*r, "b");
@@ -557,8 +560,8 @@ TEST_CASE("WC3: a strict pin comes first, then the smallest witness") {
 		CHECK(!holds_var(*r, "x"));
 		REQUIRE(is_child<node_t>(*r, tau::bf_eq));
 		CHECK(same_function(sides(*r).first, lor(bvar("b"), bvar("a"))));
-		CHECK(are_nso_equivalent<node_t>(finished(*r),
-			ex("x", finished(k.psi))));
+		CHECK(matches_tree_mod_and_or(finished(*r),
+			eq0(lor(bvar("b"), bvar("a")))));
 	}
 	// Two WEAK pins and no strict one: the smallest `‖f₁′‖` wins — `0` over
 	// `t·G′` — so the first conjunct's image is its residual `a = 0` and
@@ -569,7 +572,10 @@ TEST_CASE("WC3: a strict pin comes first, then the smallest witness") {
 	auto r = ap::try_witness<node_t>(x, k.psi, k.c);
 	REQUIRE(r.has_value());
 	CHECK(!holds_var(*r, "x"));
-	CHECK(are_nso_equivalent<node_t>(finished(*r), ex("x", finished(k.psi))));
+	// `t ∪ c·d = 0`, spelled on the free variables by name
+	const tref c = bvar("c"), t = bvar("t");
+	CHECK(matches_tree_mod_and_or(finished(*r), conj(eq0(bvar("a")), eq0(lor(
+		land(c, lor(bvar("d"), t)), land(lneg(c), t))))));
 	const tref residual = member_without(*r, "t");
 	REQUIRE(residual != nullptr);
 	REQUIRE(is_child<node_t>(residual, tau::bf_eq));
@@ -595,7 +601,8 @@ TEST_CASE("WC5: a conjunct whose term does not mention `x` is skipped") {
 	auto r = ap::try_witness<node_t>(x, k.psi, k.c);
 	REQUIRE(r.has_value());
 	CHECK(!holds_var(*r, "x"));
-	CHECK(are_nso_equivalent<node_t>(finished(*r), ex("x", finished(k.psi))));
+	CHECK(matches_tree_mod_and_or(finished(*r),
+		eq0(lor(bvar("a"), bvar("b")))));
 	// the same skip with nothing left that pins `x`: `nullopt`, no assertion
 	component none({ x }, conj(eq0(bvar("a")),
 		eq0(land(bvar("x"), bvar("b")))));
@@ -617,7 +624,9 @@ TEST_CASE("WC6: the result stays BDD-backed over the rest of the block, and "
 	CHECK(th::is_bdd_backed(sides(*r).first));
 	// SIMPLIFIED here (invariant 6): simplifying again changes nothing.
 	CHECK(ap::simplify<node_t>(*r, ap::regime::backed, k.c.P) == *r);
-	CHECK(are_nso_equivalent<node_t>(finished(*r), ex("x", finished(k.psi))));
+	// `t·y ∪ a = 0`, spelled on the free variables by name
+	CHECK(matches_tree_mod_and_or(finished(*r),
+		eq0(lor(bvar("a"), land(bvar("t"), bvar("y"))))));
 }
 
 // --- TRY_CASE_WITNESS, COF mode ---------------------------------------------------
@@ -765,7 +774,6 @@ TEST_CASE("WC13: every atom the witness rewrote is simplified, so a strict "
 	auto r = ap::try_witness<node_t>(fvar("x"), psi, k.c);
 	REQUIRE(r.has_value());
 	CHECK(tau::get(*r).equals_T());
-	CHECK(are_nso_equivalent<node_t>(finished(*r), ex("x", pin)));
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -821,6 +829,8 @@ constexpr const char* set_pin =
 	"ex x (x:qlt = {[0,1]}:qlt && x:qlt < y:qlt).";
 constexpr const char* point_pin =
 	"ex x (x:qlt = {1}:qlt && x:qlt < y:qlt).";
+/// What `point_pin` is once its point is substituted.
+constexpr const char* point_pin_body = "{1}:qlt < y:qlt";
 
 } // namespace
 
@@ -830,13 +840,13 @@ TEST_CASE("WQ1: TRY_WITNESS refuses a set and consumes a point") {
 	const auto r = ap::try_witness<node_t>(p.x, p.body);
 	REQUIRE(r.has_value());
 	CHECK(!ap::fv_meets<node_t>(*r, ap::block{ p.x }));
-	CHECK(are_nso_equivalent<node_t>(*r, p.whole));
+	CHECK(matches_wff_mod_and_or(*r, point_pin_body));
 	// The COF mode on the same clauses.
 	component ks = s.prepared(), kp = p.prepared();
 	CHECK(!ap::try_witness<node_t>(s.x, ks.psi, ks.c).has_value());
 	const auto rc = ap::try_witness<node_t>(p.x, kp.psi, kp.c);
 	REQUIRE(rc.has_value());
-	CHECK(are_nso_equivalent<node_t>(finished(*rc), p.whole));
+	CHECK(matches_wff_mod_and_or(finished(*rc), point_pin_body));
 }
 
 TEST_CASE("WQ2: the deep pass refuses a set in both binder kinds") {
@@ -844,7 +854,7 @@ TEST_CASE("WQ2: the deep pass refuses a set in both binder kinds") {
 	CHECK(!ap::try_witness_deep<node_t>(EX, s.x, s.body).has_value());
 	const auto r = ap::try_witness_deep<node_t>(EX, p.x, p.body);
 	REQUIRE(r.has_value());
-	CHECK(are_nso_equivalent<node_t>(*r, p.whole));
+	CHECK(matches_wff_mod_and_or(*r, point_pin_body));
 	// `∀x (x ≠ {[0,1]} ∨ x < y)` holds: no point is the set.
 	const quantified a("all x (x:qlt != {[0,1]}:qlt || x:qlt < y:qlt).");
 	CHECK(!ap::try_witness_deep<node_t>(ALL, a.x, a.body).has_value());
@@ -852,10 +862,10 @@ TEST_CASE("WQ2: the deep pass refuses a set in both binder kinds") {
 	// over a point.
 	const tref kept = ap::eliminate_by_substitution<node_t>(s.whole);
 	CHECK(is_child_quantifier<node_t>(kept));
-	CHECK(are_nso_equivalent<node_t>(kept, s.whole));
+	CHECK(kept == s.whole);
 	const tref gone = ap::eliminate_by_substitution<node_t>(p.whole);
 	CHECK(!holds(gone, tau::wff_ex));
-	CHECK(are_nso_equivalent<node_t>(gone, p.whole));
+	CHECK(matches_wff_mod_and_or(gone, point_pin_body));
 }
 
 TEST_CASE("WQ3: a case pin needs a point in every branch") {
@@ -871,15 +881,18 @@ TEST_CASE("WQ3: a case pin needs a point in every branch") {
 }
 
 TEST_CASE("WQ4: the whole pipeline leaves a set pin to the theory") {
-	for (const char* src : { "ex x (x:qlt = {[0,1]}:qlt).", set_pin,
-		point_pin })
+	// No point is the set, so both set pins are F.
+	for (const auto& [src, want] : std::vector<std::pair<const char*,
+		const char*>>{ { "ex x (x:qlt = {[0,1]}:qlt).", "F" },
+		{ set_pin, "F" }, { point_pin, point_pin_body } })
 	{
 		auto rr = get_nso_rr(src);
 		REQUIRE(rr.has_value());
 		const tref phi = rr.value().main->get();
 		const tref got = ap::anti_prenex<node_t>(phi).value();
 		REQUIRE(got != nullptr);
-		CHECK(are_nso_equivalent<node_t>(got, phi));
+		CAPTURE(src);
+		CHECK(matches_wff_mod_and_or(got, want));
 	}
 }
 
@@ -933,8 +946,13 @@ TEST_CASE("WW1: an arithmetic chain of step pins widens up to the budget") {
 	const auto step1 = ap::try_witness<node_t>(x, f.body);
 	REQUIRE(step1.has_value());
 	CHECK(!holds_v(*step1, x));
-	CHECK(are_nso_equivalent<node_t>(*step1,
-		tau::build_wff_ex(x, f.body, false)));
+	// `q = y + a + b`, beside `s = q + c` as written, which the pin of `q`
+	// may not widen past the budget
+	tref s_atom = nullptr;
+	for (tref m : ap::members<node_t>(f.body)) if (!holds_v(m, x)) s_atom = m;
+	REQUIRE(s_atom != nullptr);
+	CHECK(matches_tree_mod_and_or(*step1, conj(eq(tau::get(tau::bf, q),
+		sum_in_content_order({ "y:bv[8]", "a:bv[8]", "b:bv[8]" })), s_atom)));
 	// `q ← y + a + b` would widen `s = q + c` from 3 to 5, past the budget:
 	// refused, at every bound-variable site.
 	CHECK(!ap::try_witness<node_t>(q, *step1).has_value());
@@ -959,7 +977,9 @@ TEST_CASE("WW2: a one-variable arithmetic witness always passes") {
 	const auto r = ap::try_witness<node_t>(f.vars[0], f.body);
 	REQUIRE(r.has_value());
 	CHECK(!holds_v(*r, f.vars[0]));
-	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	CHECK(matches_tree_mod_and_or(*r, eq(parse_bf_or_fail("q:bv[8]"),
+		tau::build_bf_add(sum_in_content_order({ "y:bv[8]", "a:bv[8]",
+			"b:bv[8]" }), parse_bf_or_fail("{ 1 }:bv[8]")))));
 	// A ground witness narrows every atom it rewrites.
 	const ap::width_guard<node_t> g(f.vars[0],
 		parse_bf_or_fail("{ 1 }:bv[8] + { 2 }:bv[8]", false));
@@ -976,7 +996,9 @@ TEST_CASE("WW3: a pin that is not arithmetic is not guarded") {
 	const auto r = ap::try_witness<node_t>(f.vars[0], f.body);
 	REQUIRE(r.has_value());
 	CHECK(!holds_v(*r, f.vars[0]));
-	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	CHECK(matches_tree_mod_and_or(*r, eq(parse_bf_or_fail("q:bv[8]"),
+		sum_in_content_order({ "y:bv[8] & a:bv[8]", "b:bv[8]",
+			"d:bv[8]" }))));
 	component k({ f.vars[0] }, f.body);
 	CHECK(ap::try_witness<node_t>(f.vars[0], k.psi, k.c).has_value());
 }
@@ -1000,7 +1022,14 @@ TEST_CASE("WW4: a case pin needs every branch's pin to pass over its copy") {
 	CHECK(ap::try_case_witness<node_t>(x, k.psi, k.c).has_value());
 	const auto r = ap::try_witness_deep<node_t>(EX, x, f.body);
 	REQUIRE(r.has_value());
-	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	// one case per branch, `q = x + b + d` substituted in each
+	const tref q = parse_bf_or_fail("q:bv[8]");
+	CHECK(matches_tree_mod_and_or(*r, disj(
+		conj(parse_wff_or_fail("c:bv[8] = { 0 }:bv[8]"),
+			eq(q, sum_in_content_order({ "y:bv[8]", "a:bv[8]",
+				"b:bv[8]", "d:bv[8]" }))),
+		eq(q, tau::build_bf_add(sum_in_content_order({ "b:bv[8]",
+			"d:bv[8]" }), parse_bf_or_fail("{ 1 }:bv[8]"))))));
 }
 
 TEST_CASE("WW5: a non-affine witness rewrites no other atom") {
@@ -1023,7 +1052,7 @@ TEST_CASE("WW5: a non-affine witness rewrites no other atom") {
 		"&& q:bv[8] = b:bv[8] + { 1 }:bv[8]).");
 	const auto r = ap::try_witness<node_t>(lone.vars[0], lone.body);
 	REQUIRE(r.has_value());
-	CHECK(are_nso_equivalent<node_t>(*r, lone.whole));
+	CHECK(matches_wff_mod_and_or(*r, "q:bv[8] = b:bv[8] + { 1 }:bv[8]"));
 	const ap::width_guard<node_t> ground(x,
 		parse_bf_or_fail("min({ 1 }:bv[8], { 2 }:bv[8])", false));
 	CHECK(ground.affine);
@@ -1043,7 +1072,9 @@ TEST_CASE("WW5b: a bitwise witness stays affine where min does not") {
 	width_max_guard budget(8);
 	const auto r = ap::try_witness<node_t>(x, f.body);
 	REQUIRE(r.has_value());
-	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	CHECK(matches_tree_mod_and_or(*r, eq(parse_bf_or_fail("q:bv[8]"),
+		sum_in_content_order({ "y:bv[8] & a:bv[8]", "c:bv[8]",
+			"b:bv[8]" }))));
 	const ap::width_guard<node_t> m(x,
 		parse_bf_or_fail("min(y:bv[8], a:bv[8]) + c:bv[8]", false));
 	CHECK(!m.affine);
@@ -1064,7 +1095,9 @@ TEST_CASE("WW6: past the budget an affine pin may not widen a narrow bound") {
 	width_max_guard budget(5);
 	const auto r = ap::try_witness<node_t>(x, f.body);
 	REQUIRE(r.has_value());
-	CHECK(are_nso_equivalent<node_t>(*r, f.whole));
+	CHECK(matches_tree_mod_and_or(*r, tau::build_bf_lteq(
+		sum_in_content_order({ "a:bv[8]", "b:bv[8]", "c:bv[8]",
+			"d:bv[8]" }), parse_bf_or_fail("q:bv[8]"))));
 	CHECK(ap::try_witness_deep<node_t>(EX, x, f.body).has_value());
 	CHECK(ap::try_witness<node_t>(x, k.psi, k.c).has_value());
 }

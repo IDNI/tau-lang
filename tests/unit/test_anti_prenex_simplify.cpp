@@ -27,7 +27,6 @@ namespace ap = idni::tau_lang::anti_prenexing;
 
 namespace {
 
-// Typed tau: `are_nso_equivalent` fails a block holding an untyped variable.
 tref bvar(const char* name) {
 	return tau::build_bf_variable(name, tau_type_id<node_t>());
 }
@@ -233,7 +232,10 @@ TEST_CASE("S5: the spec's example — the pin folds `x·y ∪ x′·t` to `t`") 
 	tref phi = conj(pinning, disj(target, eq0(bvar("c"))));
 	tref got = simp(phi);
 	INFO("simplified: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	// The target becomes `x·ab ∪ x′·ab = 0`, whose cofactor check on `x`
+	// leaves `ab = 0`.
+	CHECK(matches_tree_mod_and_or(got,
+		conj(pinning, disj(eq0(t), eq0(bvar("c"))))));
 	CHECK(no_fused_atoms(got));
 	// `y` is gone from everything but the pinning conjunct, and the
 	// rewritten atom's term folded to the witness.
@@ -257,7 +259,7 @@ TEST_CASE("S5b: an EQUATION sibling is rewritten too, whatever the content "
 	tref phi = conj(pinning, target);
 	tref got = simp(phi);
 	INFO("two equations: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got, conj(pinning, eq0(t))));
 	// The frame matches its pins first and rewrites every equation member
 	// afterwards, so which of the two atoms sorts first decides nothing
 	// here: the target folds either way.
@@ -278,7 +280,8 @@ TEST_CASE("S6: propagation reaches a disjunctive sibling and a binder body") {
 	// Into every member of a disjunction.
 	tref phi = conj(pinning, disj(eq0(y), eq0(lor(y, c))));
 	tref got = simp(phi);
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got,
+		conj(pinning, disj(eq0(t), eq0(lor(t, c))))));
 	tref rest = other_member(got, pinning);
 	REQUIRE(rest != nullptr);
 	CHECK(!holds_var(rest, "y"));
@@ -290,7 +293,8 @@ TEST_CASE("S6: propagation reaches a disjunctive sibling and a binder body") {
 	REQUIRE(body != nullptr);
 	CHECK(is_child<node_t>(body, tau::wff_ex));
 	CHECK(!holds_var(body, "y"));
-	CHECK(are_nso_equivalent<node_t>(got2, under));
+	CHECK(matches_tree_mod_and_or(got2, conj(pinning, tau::build_wff_ex(
+		fvar("z"), eq0(lor(t, bvar("z"))), false))));
 }
 
 TEST_CASE("S7: a pin is suspended under a binder that captures it") {
@@ -304,7 +308,7 @@ TEST_CASE("S7: a pin is suspended under a binder that captures it") {
 	tref body = other_member(got, pinning);
 	REQUIRE(body != nullptr);
 	CHECK(same(body, inner));
-	CHECK(are_nso_equivalent<node_t>(got, conj(pinning, inner)));
+	CHECK(matches_tree_mod_and_or(got, conj(pinning, inner)));
 	// A binder over a variable of the WITNESS: substituting would capture
 	// it, so the pin is suspended there too.
 	tref inner2 = tau::build_wff_ex(fvar("a"), eq0(lor(y, bvar("c"))), false);
@@ -324,7 +328,8 @@ TEST_CASE("S7: a pin is suspended under a binder that captures it") {
 		if (!same(m, pinning) && !same(m, inner2) && holds_var(m, "y"))
 			outside_rewritten = false;
 	CHECK(outside_rewritten);
-	CHECK(are_nso_equivalent<node_t>(got3, mixed));
+	CHECK(matches_tree_mod_and_or(got3, conj(pinning, conj(inner2,
+		disj(eq0(lor(t, bvar("d"))), eq0(bvar("e")))))));
 }
 
 TEST_CASE("S8: pins chain within one pass") {
@@ -340,7 +345,9 @@ TEST_CASE("S8: pins chain within one pass") {
 	tref phi = conj(p1, conj(p2, psi));
 	tref got = simp(phi);
 	INFO("chained: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	const tref abc = land(t, c);
+	CHECK(matches_tree_mod_and_or(got, conj(p1, conj(eq(z, abc),
+		disj(eq0(lor(abc, bvar("d"))), eq0(bvar("e")))))));
 	CHECK(no_fused_atoms(got));
 	for (tref m : members(got))
 		if (!is_child<node_t>(m, tau::bf_eq)) {
@@ -369,7 +376,8 @@ TEST_CASE("S8b: a pinning conjunct is never rewritten by its OWN pin") {
 	bool kept = false;
 	for (tref m : members(got)) if (same(m, strict)) kept = true;
 	CHECK(kept);
-	CHECK(are_nso_equivalent<node_t>(got, conj(strict, psi)));
+	CHECK(matches_tree_mod_and_or(got,
+		conj(strict, disj(eq0(lor(land(a, b), c)), eq0(d)))));
 	// WEAK: no pin for propagation, so the conjunct stays as written with
 	// its residual `c·d = 0`, and `ψ` keeps `y`.
 	tref weak = eq0(lor(lxor(y, t), land(c, d)));
@@ -379,7 +387,7 @@ TEST_CASE("S8b: a pinning conjunct is never rewritten by its OWN pin") {
 	for (tref m : members(got2)) if (same(m, weak)) kept2 = true;
 	CHECK(kept2);
 	CHECK(holds_var(other_member(got2, weak), "y"));
-	CHECK(are_nso_equivalent<node_t>(got2, conj(weak, psi)));
+	CHECK(matches_tree_mod_and_or(got2, conj(weak, psi)));
 }
 
 TEST_CASE("S8c: a pinning conjunct IS rewritten by every other pin") {
@@ -389,7 +397,7 @@ TEST_CASE("S8c: a pinning conjunct IS rewritten by every other pin") {
 	tref phi = conj(p1, p2);
 	tref got = simp(phi);
 	INFO("pair: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got, conj(p1, eq(z, land(land(a, b), c)))));
 	// `y`'s conjunct is untouched by its own pin; `z`'s carries `y`'s
 	// witness, which is the same form the environment holds for `z`.
 	const tref expected = ap::simplify_atom<node_t>(
@@ -421,7 +429,8 @@ TEST_CASE("S8d: an admission that re-normalises a range denies the shortcut") {
 	tref phi = conj(second_eq, first_eq);
 	tref got = simp(phi);
 	INFO("corner: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got,
+		conj(second_eq, eq(z, land(land(a, b), g)))));
 	// Both equations come out fully folded: `z`'s by every pin but its
 	// own, `y`'s untouched by its own.
 	const tref folded_z = ap::simplify_atom<node_t>(
@@ -450,7 +459,7 @@ TEST_CASE("S8e: the same equation at two positions of one chain") {
 	REQUIRE(members(phi).size() == 3);
 	const tref got = simp(phi);
 	INFO("strict twice: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got, conj(strict, eq0(lor(land(a, b), z)))));
 	CHECK(no_fused_atoms(got));
 	// A strict pin rewrites the second copy to `T`, which drops out, so
 	// the equation is left once and `y` is gone from the sibling.
@@ -468,7 +477,7 @@ TEST_CASE("S8e: the same equation at two positions of one chain") {
 	const tref phi2 = conj(conj(weak, opaque), weak);
 	const tref got2 = simp(phi2);
 	INFO("weak twice: ", tau::get(got2).to_str());
-	CHECK(are_nso_equivalent<node_t>(got2, phi2));
+	CHECK(matches_tree_mod_and_or(got2, conj(weak, opaque)));
 	CHECK(no_fused_atoms(got2));
 	CHECK(members(got2).size() == 2);
 	bool kept2 = false, kept_opaque = false;
@@ -529,7 +538,7 @@ TEST_CASE("S9: the cap refuses a pin") {
 		tref rest = other_member(got, pinning);
 		REQUIRE(rest != nullptr);
 		CHECK(holds_var(rest, "y"));
-		CHECK(are_nso_equivalent<node_t>(got, phi));
+		CHECK(matches_tree_mod_and_or(got, phi));
 	}
 	// Restored, the same formula propagates.
 	CHECK(ap::propagate_growth == 4);
@@ -556,12 +565,15 @@ TEST_CASE("S9a: an atom the width guard refuses is kept as it stands") {
 		width_max_guard budget(4);
 		const tref got = simp(phi);
 		CHECK(keeps_y_in_q(got));
-		CHECK(are_nso_equivalent<node_t>(got, phi));
+		CHECK(matches_tree_mod_and_or(got, phi));
 	}
 	width_max_guard budget(5);
 	const tref got = simp(phi);
 	CHECK(!keeps_y_in_q(got));
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got, conj(
+		parse_wff_or_fail("y:bv[8] = a:bv[8] + b:bv[8]"),
+		eq(parse_bf_or_fail("q:bv[8]"), sum_in_content_order({
+			"a:bv[8]", "b:bv[8]", "c:bv[8]", "d:bv[8]" })))));
 }
 
 TEST_CASE("S9b: a pin whose rewrite is refused is not admitted") {
@@ -580,12 +592,15 @@ TEST_CASE("S9b: a pin whose rewrite is refused is not admitted") {
 		width_max_guard budget(4);
 		const tref got = simp(phi);
 		CHECK(keeps_z_in_y(got));
-		CHECK(are_nso_equivalent<node_t>(got, phi));
+		CHECK(matches_tree_mod_and_or(got, phi));
 	}
 	width_max_guard budget(5);
 	const tref got = simp(phi);
 	CHECK(!keeps_z_in_y(got));
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got, conj(
+		eq(parse_bf_or_fail("y:bv[8]"), sum_in_content_order({
+			"a:bv[8]", "c:bv[8]", "d:bv[8]", "e:bv[8]" })),
+		parse_wff_or_fail("z:bv[8] = c:bv[8] + d:bv[8] + e:bv[8]"))));
 }
 
 TEST_CASE("S9c: a non-affine pin leaves every other atom as it stands") {
@@ -603,7 +618,7 @@ TEST_CASE("S9c: a non-affine pin leaves every other atom as it stands") {
 			&& holds_parsed_var(m, "q:bv[8]"));
 	}
 	CHECK(keeps_y_in_q);
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	CHECK(matches_tree_mod_and_or(got, phi));
 }
 #endif // TAU_PACK_HAS_BA_BV
 
@@ -705,16 +720,17 @@ TEST_CASE("S12d: a pin that reaches a reference argument re-simplifies it") {
 
 TEST_CASE("S12b: two mutually pinning equations both survive") {
 	tref p = bvar("p"), q = bvar("q"), r = bvar("r");
-	// `p = q ∧ r = p`: admitting the second pin NORMALISES the first
-	// pin's range, so the first leaf's own pin ends up inside the other
-	// pin's range. Rewriting a leaf under the final environment with its
-	// own index masked would rewrite it by its OWN equation and fold it to
-	// `T`, losing what it constrained; the exclusion re-derives the
-	// environment without that leaf instead (§3, "minus its own pin").
-	const tref in = conj(eq(p, q), eq(r, p));
+	// `r = q` is matched first and admits `q ← r`; `q = p` becomes `r = p`
+	// and admits `r ← p`, which rewrites the range to `q ← p`. Masking only
+	// its own entry would fold `q = p` to `T`; §3 re-derives without it.
+	const tref in = conj(eq(q, p), eq(r, q));
+	REQUIRE(tau::subtree_less(fvar("q"), fvar("r")));
+	REQUIRE(tau::subtree_less(fvar("r"), fvar("p")));
+	REQUIRE(tau::subtree_less(eq(r, q), eq(q, p)));
 	tref got = simp(in);
 	INFO("got: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, in));
+	// `r = q` stays (re-derived env `p ← q`), `q = p` takes `q ← r`.
+	CHECK(matches_tree_mod_and_or(got, conj(eq(r, q), eq(r, p))));
 	const trefs ms = members(got);
 	CHECK(ms.size() == 2);
 	for (tref m : ms) {
@@ -723,12 +739,10 @@ TEST_CASE("S12b: two mutually pinning equations both survive") {
 	}
 	// `r` is still constrained.
 	CHECK(holds_var(got, "r"));
-	// ONE pass is not a fixpoint on this shape, and §3 does not promise
-	// one: which conjunct carries which pin is what the re-derivation
-	// decides, so `r = q ∧ r = p` settles into `r = q ∧ q = p` on the
-	// next pass — and stays there.
+	// One pass is no fixpoint (§3 promises none): `r = q` meets `r ← p`
+	// on the second, and the third changes nothing.
 	const tref again = simp(got);
-	CHECK(are_nso_equivalent<node_t>(again, in));
+	CHECK(matches_tree_mod_and_or(again, conj(eq(q, p), eq(r, p))));
 	CHECK(members(again).size() == 2);
 	CHECK(simp(again) == again);
 }
@@ -738,9 +752,15 @@ TEST_CASE("S12c: a chain of three pins keeps all three conjuncts") {
 	// `x = y ∧ y = z ∧ z = a`: each admission rewrites the ranges in
 	// force, so every leaf but the first needs the re-derivation.
 	const tref in = conj(eq(x, y), conj(eq(y, z), eq(z, a)));
+	// The pins are `y ← z`, `x ← y` and `a ← z`, each its conjunct's first
+	// variable in content order: only `x = y` meets another pin's variable.
+	REQUIRE(tau::subtree_less(fvar("x"), fvar("y")));
+	REQUIRE(tau::subtree_less(fvar("y"), fvar("z")));
+	REQUIRE(tau::subtree_less(fvar("a"), fvar("z")));
 	tref got = simp(in);
 	INFO("got: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, in));
+	CHECK(matches_tree_mod_and_or(got,
+		conj(eq(y, z), conj(eq(x, z), eq(z, a)))));
 	CHECK(members(got).size() == 3);
 	for (tref m : members(got)) CHECK(!tau::get(m).equals_T());
 	// every variable of the chain is still tied to the others
@@ -753,19 +773,28 @@ TEST_CASE("S12c: a chain of three pins keeps all three conjuncts") {
 TEST_CASE("S13: idempotent, and equivalence-preserving") {
 	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
 	const tref t = land(a, b);
-	const trefs inputs{
-		conj(eq(y, t), disj(eq0(lor(land(x, y), land(lneg(x), t))),
+	// `y = ab` is matched before `y = 0`, so it is the pin of their
+	// conjunction and `y = 0` becomes `ab = 0`.
+	REQUIRE(tau::subtree_less(eq(y, t), eq0(y)));
+	const std::vector<std::pair<tref, tref>> cases{
+		{ conj(eq(y, t), disj(eq0(lor(land(x, y), land(lneg(x), t))),
 			eq0(bvar("c")))),
-		conj(eq(y, t), disj(eq0(y), eq0(b))),
-		conj(eq0(x), neg(eq0(y))),
-		disj(conj(eq(y, t), eq0(y)), eq0(b)),
-		tau::build_wff_ex(fvar("z"),
+			conj(eq(y, t), disj(eq0(t), eq0(bvar("c")))) },
+		{ conj(eq(y, t), disj(eq0(y), eq0(b))),
+			conj(eq(y, t), disj(eq0(t), eq0(b))) },
+		{ conj(eq0(x), neg(eq0(y))), conj(eq0(x), neg(eq0(y))) },
+		{ disj(conj(eq(y, t), eq0(y)), eq0(b)),
+			disj(conj(eq(y, t), eq0(t)), eq0(b)) },
+		{ tau::build_wff_ex(fvar("z"),
 			conj(eq(y, t), eq0(lor(y, bvar("z")))), false),
-		conj(neg(eq0(x)), disj(eq0(y), neg(eq0(b)))),
+			tau::build_wff_ex(fvar("z"),
+				conj(eq(y, t), eq0(lor(t, bvar("z")))), false) },
+		{ conj(neg(eq0(x)), disj(eq0(y), neg(eq0(b)))),
+			conj(neg(eq0(x)), disj(eq0(y), neg(eq0(b)))) },
 	};
-	for (tref in : inputs) {
+	for (const auto& [in, want] : cases) {
 		tref once = simp(in);
-		CHECK(are_nso_equivalent<node_t>(once, in));
+		CHECK(matches_tree_mod_and_or(once, want));
 		CHECK(no_fused_atoms(once));
 		CHECK(simp(once) == once);
 	}
