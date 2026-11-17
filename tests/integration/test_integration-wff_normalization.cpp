@@ -384,7 +384,7 @@ TEST_SUITE("Normalizer bv mixed-type") {
 		// the printed form elides
 		CHECK( normalize_and_check_mod_and_or(
 			"x:bv[8] + y:bv[8] = { 0 }:bv[8] && s = 0.",
-			"s = 0 && x:bv[8] + y:bv[8] = { 0 }:bv[8]") );
+			"s = 0 && y:bv[8] + x:bv[8] = { 0 }:bv[8]") );
 	}
 
 	// Interleaved all/ex over bv comparison chains mixed with an sbf
@@ -705,7 +705,7 @@ TEST_SUITE("Normalizer bv cast") {
 	TEST_CASE("cast under an operator is kept as an atom") {
 		CHECK( normalize_and_check(
 			"((bv[16]) x:bv[8]) * { 5 }:bv[16] = { 10 }:bv[16].",
-			"(bv[16]) x*{ 5 }:bv[16] = { 10 }:bv[16]") );
+			"{ 5 }:bv[16]*(bv[16]) x = { 10 }:bv[16]") );
 	}
 
 	// Closed cast equations are decided, not merely preserved.

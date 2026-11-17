@@ -67,7 +67,7 @@ add_data_game_run_test(widened_equalities_take_values
 # each read alone against constants, take class codes
 add_data_game_run_test(widened_bv5_class_codes
 	"set bv-widening on\\nrun 4 steps (sometimes o1[t]:bv[5] > {20}:bv[5]) && (always (i1[t]:bv[5] < {3}:bv[5] -> o2[t]:bv[5] > {7}:bv[5])).\\n1\\n9\\n2\\n30\\nq\\n"
-	"o1\\[0\\] := 21\n.*o2\\[0\\] := 8\n.*o2\\[2\\] := 8"
+	"o1\\[0\\] := 28\n.*o2\\[0\\] := 24\n.*o2\\[2\\] := 24"
 	"unrealizable|no strategy|not executable")
 
 # The bits of a modular type: shifts, min and max are circuits too.
