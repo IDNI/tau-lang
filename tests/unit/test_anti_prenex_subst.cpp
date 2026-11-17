@@ -395,7 +395,8 @@ TEST_CASE("subst_var: in the backed regime a leaf the rewrite collapses to a bra
 			_0<node_t>(bv8), ap::regime::backed);
 		REQUIRE(tau::get(res).child_is(tau::bf_eq));
 		CHECK(th::is_bdd_backed(tau::get(res)[0].first()));
-		CHECK(are_nso_equivalent<node_t>(th::convert_to_tau_terms(res),
+		// `y` spells as itself, its cofactors being `1` and `0`
+		CHECK(matches_tree_mod_and_or(th::convert_to_tau_terms(res),
 			build_bf_eq<node_t>(y, k)));
 	}
 }

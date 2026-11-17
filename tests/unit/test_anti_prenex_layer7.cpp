@@ -37,7 +37,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/anti_prenex.h"
 
 #include <algorithm>

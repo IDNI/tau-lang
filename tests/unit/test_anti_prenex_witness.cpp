@@ -622,7 +622,8 @@ TEST_CASE("WC6: the result stays BDD-backed over the rest of the block, and "
 	CHECK(holds_var(*r, "y"));
 	REQUIRE(is_child<node_t>(*r, tau::bf_eq));
 	CHECK(th::is_bdd_backed(sides(*r).first));
-	// SIMPLIFIED here (invariant 6): simplifying again changes nothing.
+	// SIMPLIFIED here (invariant 6); a second run finds nothing left on this
+	// result, though §3's SIMPLIFY_ATOM is not idempotent in general.
 	CHECK(ap::simplify<node_t>(*r, ap::regime::backed, k.c.P) == *r);
 	// `t·y ∪ a = 0`, spelled on the free variables by name
 	CHECK(matches_tree_mod_and_or(finished(*r),

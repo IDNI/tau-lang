@@ -6,16 +6,16 @@
 // ORDER), invariant 4, invariant 6. Every case crosses at least two of the
 // three headers; the per-header suites are complemented, not duplicated.
 //
-// What the cases claim, observed through node identity and
-// `are_nso_equivalent`:
-//  1. every rewrite of the phase-1/phase-3 pipeline `TO_NNF →
-//     SIMPLIFY(ref_args) → NORMALIZE_OPERATORS` preserves meaning on pure
-//     inputs.
+// What the cases claim, observed through node identity and the result
+// worked out by hand from the spec, compared up to ∧/∨ order:
+//  1. the phase-1/phase-3 pipeline `TO_NNF → SIMPLIFY(ref_args) →
+//     NORMALIZE_OPERATORS` gives on pure inputs the formula §3's rewrites
+//     give.
 //  2. the joins are AC-canonical end to end: spellings of one formula that
 //     differ in nesting, in member order and in how far a negation is pushed
-//     reach ONE hash-consed node through `TO_NNF`, and `SIMPLIFY` of that
-//     node is idempotent — which is what makes a memo key a function of
-//     content (§6).
+//     reach ONE hash-consed node through `TO_NNF` — which is what makes a
+//     memo key a function of content (§6) — and `SIMPLIFY` leaves this node,
+//     whose literals meet no key of each other, as it is.
 //  3. invariant 4 holds over the whole pipeline's output — no `bf_neq`, no
 //     negated or mirrored order operator anywhere, binder bodies included —
 //     even when the input holds both.
@@ -105,34 +105,47 @@ bool holds(tref n, size_t nt) {
 
 TEST_SUITE("anti_prenex/layer1") {
 
-// --- 1. the pipeline preserves meaning ------------------------------------------
+// --- 1. the pipeline's results -------------------------------------------------
 
-TEST_CASE("L1: every rewrite of the pipeline is equivalence-preserving") {
+TEST_CASE("L1: the pipeline's result is the one §3's rewrites give") {
 	tref a = eq0(bvar("a")), b = eq0(bvar("b")), c = eq0(bvar("c"));
 	tref y = bvar("y"), p = bvar("p"), q = bvar("q");
-	const trefs inputs{
+	const std::vector<std::pair<tref, tref>> cases{
 		// De Morgan, through the or-join.
-		neg(conj(a, conj(b, c))),
-		// The factored negation: the members share `a`.
-		neg(disj(conj(a, b), conj(a, c))),
-		// `¬¬`, and a junction that the joins deduplicate.
-		neg(neg(conj(a, conj(b, a)))),
+		{ neg(conj(a, conj(b, c))),
+			parse_wff_or_fail("!(a = 0) || !(b = 0) || !(c = 0)") },
+		// The factored negation: the members share `a`, which is pulled
+		// out; the residue `¬(b = 0 ∨ c = 0)` is plain De Morgan, as
+		// neither member complements the other.
+		{ neg(disj(conj(a, b), conj(a, c))),
+			parse_wff_or_fail("!(a = 0) || (!(b = 0) && !(c = 0))") },
+		// `¬¬`, and a junction that the joins deduplicate. Each conjunct
+		// is a strict pin of its own variable, which no sibling mentions.
+		{ neg(neg(conj(a, conj(b, a)))),
+			parse_wff_or_fail("a = 0 && b = 0") },
 		// A binder whose body is negated, so the binder flips and the
 		// body goes through NEG.
-		neg(ex("x", conj(a, eq0(bvar("x"))))),
+		{ neg(ex("x", conj(a, eq0(bvar("x"))))),
+			all_("x", parse_wff_or_fail("!(a = 0) || !(x = 0)")) },
 		// Propagation under the pipeline: a pin and a NON-equation
 		// target, which the pass rewrites under the whole environment.
-		conj(eq(y, land(p, q)), disj(eq0(lor(y, bvar("d"))), b)),
+		// `y = p·q` is a strict pin of `y` with witness `p·q`, and stays.
+		{ conj(eq(y, land(p, q)), disj(eq0(lor(y, bvar("d"))), b)),
+			parse_wff_or_fail("y = p q && (p q | d = 0 || b = 0)") },
 		// A mixed shape: a disjunction of conjunctions under a binder,
-		// with one negated member.
-		ex("x", disj(conj(a, neg(b)), conj(eq0(bvar("x")), c))),
+		// with one negated member. Every pin's variable occurs in its pin
+		// alone, so nothing is rewritten.
+		{ ex("x", disj(conj(a, neg(b)), conj(eq0(bvar("x")), c))),
+			ex("x", parse_wff_or_fail(
+				"(a = 0 && !(b = 0)) || (x = 0 && c = 0)")) },
 	};
-	for (tref in : inputs) {
+	for (const auto& [in, expected] : cases) {
 		tref got = pipeline(in);
-		CHECK(are_nso_equivalent<node_t>(got, in));
+		INFO("pipeline: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, expected));
 		CHECK(no_fused_atoms(got));
-		// Invariant 6 at the pipeline's end: running it again changes
-		// nothing.
+		// A property of these inputs, not a guarantee: §3's SIMPLIFY_ATOM
+		// is not idempotent, and here nothing is left for a second run.
 		CHECK(pipeline(got) == got);
 	}
 }
@@ -157,11 +170,14 @@ TEST_CASE("L2: three spellings of one formula reach ONE node") {
 	tref dual_right = nnf(neg(disj(c, disj(b, a))));
 	CHECK(dual_left == dual_right);
 	CHECK(dual_left != left);
-	// `SIMPLIFY` of the canonical node is idempotent and keeps it — the
-	// property every memo key downstream depends on (§6).
+	// `SIMPLIFY` keeps this canonical node, so the memo key it hands
+	// downstream is still the one node (§6).
 	tref simplified = ap::simplify<node_t>(left);
 	CHECK(ap::simplify<node_t>(simplified) == simplified);
-	CHECK(are_nso_equivalent<node_t>(simplified, left));
+	// no literal of the disjunction meets another's key, so nothing folds
+	CHECK(simplified == left);
+	CHECK(matches_wff_mod_and_or(simplified,
+		"!(a = 0) || !(b = 0) || !(c = 0)"));
 	// A duplicated member is one member, whichever spelling arrives.
 	CHECK(nnf(neg(conj(conj(a, b), a))) == nnf(neg(conj(b, a))));
 }
@@ -214,7 +230,7 @@ TEST_CASE("L4: `neg(φ)` is filled on demand and the round trip restores the "
 	// NEG(NEG(φ)) is φ again — the same node, binder kind restored.
 	tref back = ap::canonically_factored_neg<node_t>(negated);
 	CHECK(is_child<node_t>(back, tau::wff_ex));
-	CHECK(are_nso_equivalent<node_t>(back, phi));
+	CHECK(matches_tree_mod_and_or(back, phi));
 	CHECK(back == nnf(phi));
 	// A temporal operator dualises and comes back the same way (§3 NEG,
 	// as PROCESS_BLOCK's dualisation uses it).
@@ -244,7 +260,9 @@ TEST_CASE("L5: the spec's `f = xy ∪ x′t` example reaches `t`") {
 	tref phi = conj(pinning, target);
 	tref got = pipeline(phi);
 	INFO("flagship: ", tau::get(got).to_str());
-	CHECK(are_nso_equivalent<node_t>(got, phi));
+	// `y ← a·b` makes the target `x·a·b ∪ x′·a·b`, whose cofactors on `x`
+	// are equal, so the cofactor check folds it to `a·b`
+	CHECK(matches_wff_mod_and_or(got, "y = a b && a b = 0"));
 	CHECK(no_fused_atoms(got));
 	CHECK(pipeline(got) == got);
 	// `y` survives in the pinning conjunct alone — which still constrains

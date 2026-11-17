@@ -768,9 +768,9 @@ TEST_CASE("S12c: a chain of three pins keeps all three conjuncts") {
 	CHECK(simp(got) == got);
 }
 
-// --- shape and idempotence --------------------------------------------------------------
+// --- exact shape, and a second run on these inputs --------------------------------------
 
-TEST_CASE("S13: idempotent, and equivalence-preserving") {
+TEST_CASE("S13: the result worked out by hand, which a second run leaves as it is") {
 	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
 	const tref t = land(a, b);
 	// `y = ab` is matched before `y = 0`, so it is the pin of their

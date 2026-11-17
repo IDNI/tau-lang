@@ -186,14 +186,16 @@ TEST_CASE("prepare_terms: equal sides fold through the hooks on BDD_ID operands 
 
 // 1b. the spelling (FINISH_TERMS) ----------------------------------------------
 
-TEST_CASE("spelling: the round trip of prepare_terms gives an equivalent plain formula") {
+TEST_CASE("spelling: the round trip of prepare_terms gives the plain formula back") {
 	const tref phi = ap::canonical_and<node_t>(trefs{ wff("x & y = 0"),
 		wff("!(x | z = 0)") });
 	const tref prepared = ap::prepare_terms<node_t>(phi);
 	REQUIRE(has_bdd_id(prepared));
 	const tref back = th::convert_to_tau_terms(prepared);
 	CHECK(!has_bdd_id(back));
-	CHECK(are_nso_equivalent<node_t>(back, phi));
+	// the Shannon spelling of `x·y` folds `x′·0` away, and `x ∪ z` takes
+	// the OR form, `x`'s high cofactor being `1`
+	CHECK(matches_wff_mod_and_or(back, "x y = 0 && !(x | z = 0)"));
 	// the spelling builds back into the BDD it spelled, so a second round
 	// trip is the identity node
 	CHECK(ap::prepare_terms<node_t>(back) == prepared);

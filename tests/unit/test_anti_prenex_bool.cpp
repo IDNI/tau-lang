@@ -9,13 +9,11 @@
 // sum is `^`, and a negative literal is spelled `!(l = r)`, the one negative
 // shape the blast reads (invariant 4).
 //
-// THE ORACLE is a truth table: `bool` has two values, so a result is checked
-// by substituting each value for each free variable and normalising the
-// closed instance.
+// A result is compared, up to ∧/∨ order, with the formula worked out by hand
+// from the spec, every stored BDD spelled out first.
 
 #include "test_init.h"
 #include "test_Bool_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/anti_prenex.h"
 #include "anti_prenex/eliminate/blast.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
@@ -48,36 +46,13 @@ size_t binder_count(tref n) {
 	return tau::get(n).select_all(is_child_quantifier<node_t>).size();
 }
 
-/// The named free variable of `fm` as the parser built it.
-tref var_of(tref fm, const char* name) {
-	for (tref v : get_free_vars<node_t>(fm))
-		if (tau::get(v).to_str() == name) return v;
-	return nullptr;
-}
-
-/// GROUND TRUTH of @p res at `y = a`, `z = b`: the closed instance
-/// normalised, every stored BDD spelled out first.
-bool holds_at(tref res, tref y, tref z, bool a, bool b) {
-	const size_t ty = bool_id();
-	auto value = [ty](bool one) {
-		return one ? tau::_1_trimmed(ty) : tau::_0_trimmed(ty); };
-	tref g = th::convert_to_tau_terms(res);
-	g = rewriter::replace<node_t>(g, y, value(a));
-	g = rewriter::replace<node_t>(g, z, value(b));
-	return tau::get(normalize_non_temp<node_t>(tau::reget(g)).value())
-		.equals_T();
-}
-
-/// @p res has no binder left and holds exactly where `y z = 0` does, the
-/// projection of `∃x (x y = 0 ∧ x′ z = 0)`.
-void check_is_yz_zero(tref res, tref in) {
+/// @p res has no binder left and is `y·z = 0`, the projection of
+/// `∃x (x y = 0 ∧ x′ z = 0)`: the squeeze gives `f = x·y ∪ x′·z`, and
+/// POSITIVE_CONDITION's `∀_x f` is `f₀·f₁ = z·y`.
+void check_is_yz_zero(tref res) {
 	CHECK(binder_count(res) == 0);
-	tref y = var_of(in, "y"), z = var_of(in, "z");
-	REQUIRE(y != nullptr);
-	REQUIRE(z != nullptr);
-	for (bool a : { false, true })
-		for (bool b : { false, true })
-			CHECK(holds_at(res, y, z, a, b) == !(a && b));
+	CHECK(matches_tree_mod_and_or(th::convert_to_tau_terms(res),
+		parse("y z = 0.")));
 }
 
 /// The ctx of the query's outermost block — its leading run of binders of
@@ -154,7 +129,7 @@ TEST_CASE("a clause with no pin reaches the pure finite method") {
 	const char* src = "ex x:bool (x y = 0 && x' z = 0).";
 	SUBCASE("through the entry") {
 		const tref in = parse(src);
-		check_is_yz_zero(ap::anti_prenex<node_t>(in).value(), in);
+		check_is_yz_zero(ap::anti_prenex<node_t>(in).value());
 	}
 	SUBCASE("called directly on the prepared clause") {
 		const tref in = parse(src);
@@ -165,7 +140,7 @@ TEST_CASE("a clause with no pin reaches the pure finite method") {
 			ap::prepare_terms<node_t>(tau::trim_right_sibling(
 				ap::binder_body<node_t>(in))));
 		check_is_yz_zero(ap::eliminate_pure_finite_clause<node_t>(
-			conjuncts, P, c), in);
+			conjuncts, P, c));
 	}
 }
 
