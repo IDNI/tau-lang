@@ -3391,7 +3391,10 @@ atom left goes through SIMPLIFY_ATOM.
   ∃x ⋀ⱼ (gⱼ ∧ bⱼ × x ⊟ sⱼ ≤ dⱼ)   ⟺   ⋀ⱼ gⱼ  ∧  ⋀_{ {i,j} } ¬(c_{ij} < bᵢ × sⱼ ⊟ sᵢ ⊞ bᵢ·dⱼ)
   ```
 
-  and `x` leaves `X`. No bound on `b` is needed besides these:
+  and `x` leaves `X`. Over exactly two arcs, `j` a unit arc and
+  `dᵢ ≥ bᵢ − 1`, WINDOW FM also takes `c_{ij} ≥ 2ⁿ − 1`, over the
+  integers: the two arcs ALWAYS MEET, and `∃x` is `gᵢ ∧ gⱼ` alone, with no
+  pair atom and so no pair test. No bound on `b` is needed besides these:
   `dᵢ ≥ bᵢ − 1` and the window's condition give `bᵢ·(c + 1) ≤ 2ⁿ`. Over
   unit arcs the pair atoms are HELLY's, under `c` and the two longest
   other lengths summing to at most `2ⁿ − 1`; where both conditions hold
@@ -3401,7 +3404,9 @@ atom left goes through SIMPLIFY_ATOM.
   `bᵢ`. When `e ≤ c_{ij}` it ends at most `dᵢ`, and its first value at or
   below `dᵢ` is above `dᵢ − bᵢ ≥ −1`, so in `[0, dᵢ]`; when `e > c_{ij}`
   every value lies in `(dᵢ, 2ⁿ)`. So the atom holds iff the two arcs
-  share a point, `c_{ij} < 2ⁿ` being an integer. (2) The family: put
+  share a point, `c_{ij} < 2ⁿ` being an integer. (1) needs no window: two
+  arcs that always meet have `e ≤ 2ⁿ − 1 ≤ c_{ij}`, so they share a point
+  whatever their starts. (2) The family: put
   `x = s_w ⊞ v`. Arc `i` holds `x` iff `bᵢ·v + D` lies in `[0, dᵢ]`
   modulo `2ⁿ`, `D = bᵢ × s_w ⊟ sᵢ`. Over the window, `0 ≤ v ≤ c`,
   `bᵢ·v + D` stays in `[D, D + bᵢ·c]`, which `bᵢ·c + dᵢ < 2ⁿ` lets meet

@@ -1577,6 +1577,24 @@ bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 		if (k > 1 && !a.second.terms.empty()) return false;
 		d.push_back(a.second.constant);
 	}
+	// `u·m + e ≤ 2ⁿ − 1` over the integers.
+	auto below = [](const modular_word& u, const modular_word& m,
+		const modular_word& e)
+	{
+		const std::optional<modular_word> p = u.mul_exact(m);
+		return p && !(*p + e < *p);
+	};
+	// Two arcs, `j` a unit arc, always meet when `dᵢ ≥ bᵢ − 1` and
+	// `bᵢ·dⱼ + dᵢ ≥ 2ⁿ − 1`: the guards alone, no pair atom to test.
+	if (k == 2) {
+		const size_t j = b[1] == one ? 1 : 0, s = 1 - j;
+		if (b[j] == one && !(d[s] < b[s] - one)
+			&& (!below(b[s], d[j], d[s]) || b[s] * d[j] + d[s] == top))
+		{
+			replace_holders(i, r.guards);
+			return true;
+		}
+	}
 	// HELLY: the `m` longest arcs hold at most 2ⁿ points, their lengths
 	// summing to at most `2ⁿ − m` in words without overflow.
 	auto helly_fits = [&] {
@@ -1592,13 +1610,6 @@ bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 			total = std::move(next);
 		}
 		return !(top - modular_word(width, m - 1) < total);
-	};
-	// `u·m + e ≤ 2ⁿ − 1` over the integers.
-	auto below = [](const modular_word& u, const modular_word& m,
-		const modular_word& e)
-	{
-		const std::optional<modular_word> p = u.mul_exact(m);
-		return p && !(*p + e < *p);
 	};
 	// WINDOW FM: the window, a unit arc of least length `c`; `d ≥ b − 1` and
 	// one arc at most with `b > 1`, else a remainder or a floor; at most

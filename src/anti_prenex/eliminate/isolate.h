@@ -204,7 +204,9 @@ struct isolation {
  * WINDOW, a unit arc of least length `c`, with every `bᵢ·c + dᵢ` and, for a
  * pair off the window, `bᵢ·(c + dⱼ) + dᵢ` at most `2ⁿ − 1`, `j` its unit
  * arc; `∃x` is the guards and, per pair, `bᵢ × sⱼ ⊟ sᵢ ⊞ bᵢ·dⱼ ≤ bᵢ·dⱼ + dᵢ`,
- * a conjunction. Over unit arcs these are HELLY's atoms.
+ * a conjunction. Over unit arcs these are HELLY's atoms. Two arcs, `j` a
+ * unit arc, with `dᵢ ≥ bᵢ − 1` and `bᵢ·dⱼ + dᵢ ≥ 2ⁿ − 1` always meet: `∃x`
+ * is the guards alone.
  *
  * The pair atoms of either: two whose forms differ in the constant alone
  * merge into their intersection when they hold at most `2ⁿ + 1` points

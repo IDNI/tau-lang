@@ -3633,11 +3633,16 @@ TEST_CASE("S19: the negative odd and the negative even coefficient") {
 
 TEST_CASE("S19: the boundary of each condition") {
 	SUBCASE("bᵢ·c + dᵢ") {
-		// `3·3 + 6 = 2ⁿ − 1` takes, `3·3 + 7 = 2ⁿ` declines.
+		// `3·3 + 6 = 2ⁿ − 1` takes; at `3·3 + 7 = 2ⁿ` the two arcs always
+		// meet, `T`.
 		check_helly("!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 6 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])", 4);
-		check_no_helly("!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
-			"&& !({ 7 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])");
+		const std::string past = "!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& !({ 7 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])";
+		CHECK(bv_equivalent(brute_ex_x(past, 4), tau::_T()));
+		const auto iso = arcs_off(past);
+		CHECK(conjunctive(iso));
+		CHECK((iso && tau::get(isolated(*iso)).equals_T()));
 	}
 	SUBCASE("bᵢ·(c + dⱼ) + dᵢ") {
 		// `2·(1 + 1) + 11 = 2ⁿ − 1` takes. At `2ⁿ` it declines: the
@@ -3683,6 +3688,80 @@ TEST_CASE("S19: an arc as long as its coefficient less one") {
 	SUBCASE("d = b − 2 declines: a remainder") {
 		check_no_helly("!({ 3 }:bv[5] < x:bv[5] + a:bv[5]) "
 			"&& !({ 1 }:bv[5] < x:bv[5] * { 3 }:bv[5] + t:bv[5])");
+	}
+}
+
+TEST_CASE("S19: two arcs that always meet, against brute force at bv[4] "
+	"and bv[5]")
+{
+	// `a × x ⊞ t ∈ [0, dᵢ]` and the unit `x ⊞ u ∈ [0, dⱼ]`, `t` and `u`
+	// free, every inner length with `dᵢ ≥ bᵢ − 1` and `bᵢ·dⱼ + dᵢ ≥ 2ⁿ − 1`.
+	// Over `y = x ⊞ u` the first is `a·y ⊞ D ∈ [0, dᵢ]`, `D = t ⊟ a·u`: the
+	// brute force runs every `D` and `y`, and at bv[4] the formula's own.
+	for (size_t n : { size_t{ 4 }, size_t{ 5 } }) {
+		const window_rows t{ n };
+		const int64_t N = static_cast<int64_t>(t.N);
+		for (const int64_t a : { 1, -1, 2, -2, 3, -3, 5, -5 })
+			for (int64_t di = 1; di < N - 1; ++di)
+				for (int64_t dj = 1; dj < N - 1; ++dj)
+		{
+			const int64_t b = static_cast<int64_t>(t.b_of(a));
+			if (di < b - 1 || b * dj + di < N - 1) continue;
+			INFO("bv[", n, "] a = ", a, " dᵢ = ", di, " dⱼ = ", dj);
+			bool always = true;
+			for (int64_t D = 0; D < N && always; ++D) {
+				bool meet = false;
+				for (int64_t y = 0; y <= dj && !meet; ++y)
+					meet = (((a * y + D) % N) + N) % N <= di;
+				always = meet;
+			}
+			CHECK(always);
+			auto body = [&](tref xt) {
+				return tau::build_wff_and(t.arc(xt, a, t.var("t"), di),
+					t.arc(xt, 1, t.var("u"), dj));
+			};
+			const auto iso = window_isolate(t.ex_x(body));
+			REQUIRE(conjunctive(iso));
+			CHECK(tau::get(isolated(*iso)).equals_T());
+			if (n == 4) CHECK(bv_equivalent(t.brute(body), tau::_T()));
+		}
+	}
+}
+
+TEST_CASE("S19: two arcs that always meet leave their guards") {
+	// The merged unit `a ≤ x ⊞ t ≤ a ⊞ 3`, its guard `¬(a ⊞ 3 < a)`, beside
+	// `3 × x ⊞ e ∈ [0, 9]`: `3·3 + 9 ≥ 2ⁿ − 1`.
+	const std::string body = "!(x:bv[4] + t:bv[4] < a:bv[4]) "
+		"&& !(a:bv[4] + { 3 }:bv[4] < x:bv[4] + t:bv[4]) "
+		"&& !({ 9 }:bv[4] < x:bv[4] * { 3 }:bv[4] + e:bv[4])";
+	check_helly(body, 4);
+	const auto iso = arcs_off(body);
+	REQUIRE(iso.has_value());
+	CHECK(bv_equivalent(isolated(*iso),
+		parse("!(a:bv[4] + { 3 }:bv[4] < a:bv[4]).")));
+}
+
+TEST_CASE("S19: two arcs one short of always meeting") {
+	SUBCASE("bᵢ·dⱼ + dᵢ = 2ⁿ − 2: WINDOW FM's pair atom") {
+		// `3·3 + 5` and `7 + 7`: the arcs miss at some starts.
+		for (const char* body : {
+			"!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
+				"&& !({ 5 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])",
+			"!({ 7 }:bv[4] < x:bv[4] + a:bv[4]) "
+				"&& !({ 7 }:bv[4] < x:bv[4] + t:bv[4])" })
+		{
+			CAPTURE(body);
+			check_helly(body, 4);
+			CHECK(!bv_equivalent(brute_ex_x(body, 4), tau::_T()));
+		}
+	}
+	SUBCASE("dᵢ = bᵢ − 2 declines: a remainder") {
+		// `3·5 + 1 ≥ 2ⁿ − 1`, yet `3 × x ⊞ 15 ∈ [0, 1]` misses `x ∈ [0, 5]`.
+		check_no_helly("!({ 5 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& !({ 1 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])");
+		CHECK(bv_equivalent(brute_ex_x("!({ 5 }:bv[4] < x:bv[4]) "
+			"&& !({ 1 }:bv[4] < x:bv[4] * { 3 }:bv[4] + { 15 }:bv[4])", 4),
+			tau::_F()));
 	}
 }
 
