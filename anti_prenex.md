@@ -86,7 +86,7 @@ CONTENT ORDER — the canonical total order on nodes: by h, ties broken by
 functional quantifiers (lem:xelim):   ∀ₓf = f₀·f₁      ∃ₓf = f₀ ∪ f₁
   over a block: ∀_X, ∃_X — one BDD quantification, never expanded to 2^|X| terms
 
-atom shapes reaching the core (post phase 3), each optionally under one ¬:
+atom shapes reaching the core (post phase 1), each optionally under one ¬:
     f = g   |   f ≤ g   |   f < g
     — never f ≠ g, and no mirrored/negated order operator (≰ ≮ ≥ > ≱ ≯)
     — over an arithmetic type an order atom is f < g alone: `f ≤ g` is
@@ -150,7 +150,7 @@ atom shapes reaching the core (post phase 3), each optionally under one ¬:
       X-free c. Every tree stays a disjunctive conjunct for EXPAND, which
       may distribute over it like any other (§6, EXPAND).
       Untouched by the classification: SIMPLIFY's literal rules, |·|, h,
-      FV. Post phase 3 no FUSED negated order operator exists
+      FV. Post phase 1 no FUSED negated order operator exists
       (NORMALIZE_OPERATORS), but a ¬ over an order atom does — NEG builds
       one (§3), and over an arithmetic type it is how `≤` is written,
       `a ≤ b` as `¬(b < a)` (inv. 4) — and it is no negated equation: an
@@ -197,7 +197,7 @@ discharge (both valid in ANY BA — thm:boole-const):
     ∃X. f = 0   ≡   ∀_X f = 0
     ∃X. f ≠ 0   ≡   ∃_X f ≠ 0
 
-    ≠ is NOTATION ONLY from phase 3 on: an emitted `h ≠ 0` denotes the
+    ≠ is NOTATION ONLY from phase 1 on: an emitted `h ≠ 0` denotes the
     formula-level ¬(h = 0) (invariant 4) — no fused ≠ atom is ever built.
 
 term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
@@ -492,7 +492,8 @@ expansion the cold run stopped: the two results may differ, both sound
    false. Every graceful exit re-wraps, so a call past its `time_limit`
    returns a formula whose surviving quantifiers are undecided, with a
    warning (§3); no method may answer `F` for "cannot decide".
-4. **Negation is at formula level** from phase 3 onward — `¬(f = 0)`, never
+4. **Negation is at formula level** from phase 1's operator normalisation
+   onward — `¬(f = 0)`, never
    `f ≠ 0`, and no fused negated order operator. An ORDER ATOM over an
    arithmetic type has ONE spelling: strict `<`, every other relation
    through one `¬` (`a ≤ b` is `¬(b < a)`) — written by
@@ -582,7 +583,6 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                                   //   chain's term node (§3,
                                                   //   §7 DISCHARGE)
                                                   //   → bool (§1 ctx table)
-    if φ carries no quantifier: return φ
  0. φ ← CANONICALISE_BINDER_IDS(φ)     // formula binders AND functional-
                                        //   quantifier subscripts: makes every
                                        //   later substitution capture-safe and
@@ -594,16 +594,24 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   the callback asked (§3); from
                                        //   here on a chain is a kept or a
                                        //   stuck one, and it stays
+    φ ← NORMALIZE_OPERATORS(φ)         // first: NEG, the joins and
+                                       //   SIMPLIFY_ATOM meet ONE spelling
+                                       //   of every literal (inv. 4)
     φ ← TO_NNF(φ) ; φ ← SIMPLIFY(φ, ref_args = true)
                                        // the ONE ref_args caller: canonical
                                        //   entry state for reference
                                        //   arguments; from here on only
                                        //   substitution dirties one, and it
                                        //   re-simplifies what it touched (§1)
+    if φ carries no quantifier: return φ
+                                       // neither a formula binder nor a
+                                       //   functional quantifier: nothing
+                                       //   to push — a SIMPLIFICATION, with
+                                       //   no conversion (§4) and no
+                                       //   decision (below)
  2. φ′ ← ELIMINATE_BY_SUBSTITUTION(φ) ; if φ′ ≠ φ: φ ← SIMPLIFY(φ′)
                                        // no witness fired: φ stands as
                                        //   phase 1 simplified it
- 3. φ ← NORMALIZE_OPERATORS(φ)
  4. φ ← PROCESS_ALL_BLOCKS(φ, keep_functional)
                                        // the push: binder ids
                                        //   re-canonicalised and one
@@ -627,7 +635,19 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
     return CANONICALISE_BINDER_IDS(φ)
 ```
 
-Phase order is fixed as given: phase 2 runs **before** phase 3.
+Phase order is fixed as given. `NORMALIZE_OPERATORS` runs first in phase 1,
+so every later step meets `¬(f = 0)` and, on an arithmetic type, `<` alone
+(inv. 4), and every atom is spelled by `SIMPLIFY_ATOM` in that form. No step
+is numbered 3: the operator normalisation is part of phase 1.
+
+**Without a quantifier.** A formula that carries no quantifier after phase 1
+is returned there. The result is equivalent to the input, in NNF and in
+invariant 4's spelling; outside a temporal operator every atom and every
+reference argument is simplified (inv. 6) and `SIMPLIFY`'s two passes have
+run once. Nothing else holds: the form is not canonical, a second call may
+simplify further, a BA constant is not normalised, and a chain `SIMPLIFY`
+rewrote is not re-joined. The path reaches no check point and no FAIL, so
+`time_limit` does not bound it and it returns no warning.
 
 **Time limit.** Once a check point finds `time_limit` past, the call returns
 the partly pushed formula, sound as it stands (inv. 3), with one warning
@@ -723,9 +743,8 @@ TRY_WITNESS(x, ψ, ctx = ⊥) → formula | ⊥:
     // binder — only the caller knows what failure means (x stays in the block
     // in ELIMINATE_BLOCK step 1, its direct caller; phase 2 reaches the same
     // match per spine through TRY_WITNESS_DEEP, with no ctx: nothing is
-    // BDD-backed there, so only the spelled match applies). The call sites
-    // straddle NORMALIZE_OPERATORS, so the SPELLED match is spelling-agnostic:
-    // x = t | t = x | x + t = 0 | …, and g ≠ 0 may still occur at phase 2.
+    // BDD-backed there, so only the spelled match applies). The SPELLED
+    // match is spelling-agnostic: x = t | t = x | x + t = 0 | ….
     // On BDD-backed conjuncts — phase 4, ctx present — the match reads COF
     // (§6) on the conjunct's term, TERM_OF(c)
     // — cof_memo's key (§1), which every pin site forms itself: a
@@ -922,8 +941,10 @@ atom instead and keeps a refused atom as it stands (§3).
 
 ```
 NORMALIZE_OPERATORS(φ):
-    // Formula-level negation, every type:
+    // Formula-level negation, every type. A literal is read with its ¬,
+    // wherever it stands: the input need not be in NNF.
     f ≠ 0     ↦  ¬(f = 0)
+    ¬(f ≠ 0)  ↦  f = 0
 
     // ONE SPELLING for an order atom (inv. 4). Applied ONLY where the operator
     // denotes ARITHMETIC comparison (today bv[n]) and the order is total on
@@ -948,7 +969,7 @@ NORMALIZE_OPERATORS(φ):
 ```
 TO_NNF(φ):
     // ¬ down to the atoms, at most one per atom (inv. 4). Phase 1 rebuilds
-    // the raw input bottom-up in one memoized pass; from phase 3 on every
+    // the raw input bottom-up in one memoized pass; from then on every
     // node is in NNF already and the only work is NEG, cached on the node
     // as neg(φ) (§1) — written by NEG's entry on first demand; the walk
     // keeps each ¬ψ it rewrites in passing in its own per-node memo, so a
@@ -1075,8 +1096,7 @@ constant unless a subscript hides in a leaf — its prefix quantified one
 same-kind run at a time, innermost run first, as every mixed prefix is
 under the global order (§1)), `NORM_EQUATION(atom, order)`
 (`l = r ↦ l + r = 0`, descending through one `¬`), `TERM_OF(atom, order)` (for
-an atom `l = r` — or `l ≠ r`, which phase 1 meets before
-`NORMALIZE_OPERATORS` — the term `l + r`, read through one `¬`) and
+an atom `l = r` the term `l + r`, read through one `¬`) and
 `REWRAP(φ, X, kind = ∃)` (re-attach the block around `φ`, in `X`'s order —
 every graceful exit of invariant 3; the kind defaults to `∃` and the dualised
 `∀` form is available, `X` is duplicate-free, and the set is attached as given
@@ -1109,8 +1129,8 @@ So are the two aggressive normalisers of invariant 6:
   a constant-only atom and equal sides. For a (¬)equation the joint ring sum
   `l + r` — `TERM_OF`'s, a BDD operation on backed terms — then goes through
   `SIMPLIFY_TERM` as a DECISION alone: `0` decides `=` as `T`, a
-  nonzero constant as `F`, dually for `≠` (phase 1 meets it before
-  `NORMALIZE_OPERATORS`); anything else leaves the atom as its sides stand.
+  nonzero constant as `F`, dually for `≠`; anything else leaves the atom as
+  its sides stand.
   On backed terms the decision is a NODE TEST on the canonical sum (below).
   A side that is `0` makes the sum the other side, simplified already. In
   the plain regime that skips the decision, a constant there folded by the
@@ -1174,9 +1194,8 @@ pass over its nodes, each once, and stops at the first leaf that is not a
 constant, or once every question it carries is settled: the meet `0` when
 NONZERO is asked alone.
 
-**Disequation conversion.** A negated equation `¬(l = r)` — `l ≠ r` in
-phase 1 — of a finite type (§7, the type table) that the decision leaves standing
-becomes an equation when its canonical sum `h = l + r` has every leaf a BA
+**Disequation conversion.** A negated equation `¬(l = r)` of a finite type
+(§7, the type table) that the decision leaves standing becomes an equation when its canonical sum `h = l + r` has every leaf a BA
 constant and the join of those leaves, each as reached, is an ATOM `q` of
 the type — a constant with exactly one atom of the algebra below it, as the
 owning algebra answers. `h` then ranges over `{0, q}`, so `h ≠ 0` is
@@ -2820,7 +2839,7 @@ arithmetic subterm containing a block variable is the §1 leaf hazard: no
 term-BDD move applies, and only `ISOLATE_ARITHMETIC` (below), the solver
 and, for LINEAR content, the finite sweep see inside it. Order atoms are
 arithmetic — every `<`, the
-one order operator phase 3 leaves on an arithmetic type, denotes arithmetic
+one order operator phase 1 leaves on an arithmetic type, denotes arithmetic
 comparison today (`NORMALIZE_OPERATORS`, §3). The pure
 remainder — (¬)equations over `∪ · ′ +`, constants and X-free leaves, PURE
 RELATIVE TO the block (§1) — and the accepted
