@@ -11,8 +11,9 @@
 // method hands its helpers. Untyped variables throughout but in S7, whose
 // two widths are its subject: nothing on this path consults a type table. A
 // BDD-backed term is never compared by to_str(): term equality is
-// `same_function` (equal ROBDDs under one order) and formula equivalence is
-// `are_nso_equivalent` on the FINISHED formulas.
+// `same_function` (equal ROBDDs under one order), and a condition is compared
+// FINISHED, up to ∧/∨ order (`matches_wff_mod_and_or`), with the formula
+// worked out by hand from the spec.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -83,8 +84,8 @@ bool same_function(tref a, tref b) {
 		== tb::build_bdd(th::convert_to_tau_terms(b));
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// Is there a node of this kind anywhere in `n`?
@@ -405,8 +406,9 @@ TEST_CASE("S5: a positive whose zero form loses its last block variable") {
 	CHECK(has_member(pos, ap::simplify_atom<node_t>(
 		eq0(r.comps[free_k].F), ap::regime::backed)));
 	CHECK(has_member(pos, ap::prepare_terms<node_t>(eq0(bf("a")))));
-	CHECK(are_nso_equivalent<node_t>(finished(pos),
-		ex("x", finished(k.psi))));
+	// `b` is above `c` in the global order, and `b + c`, written `b ^ c`,
+	// is its ring-sum spelling (§3 `FINISH_TERMS`)
+	CHECK(matches_wff_mod_and_or(finished(pos), "b ^ c = 0 && a = 0"));
 }
 
 TEST_CASE("S6: a tree that collapses while it is rewritten keeps its members") {
@@ -435,9 +437,9 @@ TEST_CASE("S6: a tree that collapses while it is rewritten keeps its members") {
 			: ap::negative_condition<node_t>(
 				ap::term_of<node_t>(n), s.comps, k.P,
 				k.c));
-	CHECK(are_nso_equivalent<node_t>(
-		finished(ap::simplified_and_join<node_t>(conds)),
-		neg(eq0(bf("a")))));
+	// `pos` is `T`, `∃_b b ≠ 0` is `T`, and `¬(a = 0)` is free of `b`
+	CHECK(matches_wff_mod_and_or(
+		finished(ap::simplified_and_join<node_t>(conds)), "!(a = 0)"));
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -506,10 +508,7 @@ TEST_CASE("PC1: one atom per component, each over its own variables") {
 	CHECK(ap::members<node_t>(pos).size() == 2);
 	CHECK(has_member(pos, ap::prepare_terms<node_t>(eq0(bf("a")))));
 	CHECK(has_member(pos, ap::prepare_terms<node_t>(eq0(bf("b")))));
-	CHECK(are_nso_equivalent<node_t>(finished(pos),
-		conj(eq0(bf("a")), eq0(bf("b")))));
-	CHECK(are_nso_equivalent<node_t>(finished(pos),
-		tau::build_wff_ex(x, tau::build_wff_ex(y, finished(k.psi)))));
+	CHECK(matches_wff_mod_and_or(finished(pos), "a = 0 && b = 0"));
 
 	// No component at all: `f = 0` holds vacuously.
 	CHECK(tau::get(ap::positive_condition<node_t>({}, k.c)).equals_T());
@@ -609,9 +608,10 @@ TEST_CASE("NC3: the absorption against the components the negative touches") {
 	CHECK(!ap::fv_meets<node_t>(cond, k.P));
 	CHECK(same_function(sides(ap::atom_of<node_t>(cond)).first,
 		land(bf("a"), bf("b"))));
-	CHECK(are_nso_equivalent<node_t>(
+	// `pos` is `∀_x (x + a) = a′·a = 0`, i.e. `T`
+	CHECK(matches_wff_mod_and_or(
 		finished(ap::simplified_and_join<node_t>(trefs{ pos, cond })),
-		ex("x", finished(k.psi))));
+		"!(a b = 0)"));
 }
 
 // --- TREE_CONDITION -----------------------------------------------------------------
@@ -636,12 +636,12 @@ TEST_CASE("TC1: a flat tree beside a positive") {
 	CHECK(ap::is_negative_tree<node_t>(r));
 	CHECK(!ap::fv_meets<node_t>(r, k.P));
 	CHECK(ap::members<node_t>(r).size() == 2);
-	CHECK(are_nso_equivalent<node_t>(
+	// each literal absorbs `(x·a)′` to `a′`, and `pos` is `T`
+	CHECK(matches_wff_mod_and_or(finished(r),
+		"!(a' c = 0) || !(a' d = 0)"));
+	CHECK(matches_wff_mod_and_or(
 		finished(ap::simplified_and_join<node_t>(trefs{ pos, r })),
-		ex("x", finished(k.psi))));
-	CHECK(are_nso_equivalent<node_t>(finished(r),
-		disj(neg(eq0(land(lneg(bf("a")), bf("c")))),
-			neg(eq0(land(lneg(bf("a")), bf("d")))))));
+		"!(a' c = 0) || !(a' d = 0)"));
 }
 
 TEST_CASE("TC2: a nested tree keeps its own ∧") {
@@ -663,9 +663,10 @@ TEST_CASE("TC2: a nested tree keeps its own ∧") {
 		k.P, k.c);
 	CHECK(ap::is_negative_tree<node_t>(r));
 	CHECK(!ap::is_flat_tree<node_t>(r));
-	CHECK(are_nso_equivalent<node_t>(
+	// TC1's absorption per literal, under the tree's own ∨ and ∧
+	CHECK(matches_wff_mod_and_or(
 		finished(ap::simplified_and_join<node_t>(trefs{ pos, r })),
-		ex("x", finished(k.psi))));
+		"!(a' c = 0) || (!(a' d = 0) && !(a' e = 0))"));
 }
 
 TEST_CASE("TC3: a repeated literal is paid for once") {

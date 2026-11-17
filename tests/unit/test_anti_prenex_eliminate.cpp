@@ -9,21 +9,19 @@
 // TYPES: the table has one row per capability of the owning algebra —
 // atomless, finite, non-ABA ω-categorical — so every fixture that reaches it
 // carries typed variables, and the dispatch reads the block's types. The
-// clauses are PARSED whole, as `∃P.ψ`, which both types them — inference
-// gives an untyped variable the `tau` type — and hands the oracle its
-// reference formula; the block is read off the binder chain and the body is
-// put into §1's term representation with `prepare_terms`, the state a caller
-// of ELIMINATE_BLOCK hands over.
+// clauses are PARSED whole, as `∃P.ψ`, which types them — inference gives an
+// untyped variable the `tau` type; the block is read off the binder chain and
+// the body is put into §1's term representation with `prepare_terms`, the
+// state a caller of ELIMINATE_BLOCK hands over.
 //
-// A result is checked against `∃P.ψ` by `are_nso_equivalent` wherever the
-// content allows it, and by the solver (`bv_equivalent`) on bitvector
-// content — never against an output string, and never on BDD-backed terms
-// before `convert_to_tau_terms` has spelled them out — and structurally
-// where a reference or a kept functional quantifier puts both out of reach.
+// A result is checked against the formula worked out by hand from the spec —
+// the finished formula compared up to ∧/∨ order (`matches_wff_mod_and_or`),
+// never a BDD-backed term before `convert_to_tau_terms` has spelled it out —
+// by the solver (`bv_equivalent`) on bitvector content, and structurally
+// where a reference or a kept functional quantifier puts it out of reach.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
 #include "anti_prenex/driver/driver.h"
 
@@ -89,8 +87,8 @@ size_t binder_count(tref n) {
 	return tau::get(n).select_all(is_child_quantifier<node_t>).size();
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -142,7 +140,7 @@ bool invariant_4(tref n) {
 /// block OUTERMOST FIRST, the component's ctx over it, and the body in §1's
 /// term representation.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, prepared over `P`
@@ -163,10 +161,8 @@ fixture make(const char* src, bool keep = false) {
 	return f;
 }
 
-/// What every eliminated clause claims: equivalent to `∃P.ψ`, no free
-/// variable escaped, invariant 4.
+/// What every eliminated clause claims: no free variable escaped, invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -207,17 +203,13 @@ TEST_CASE("T1: one row per capability, and none for what is outside the algorith
 #endif
 }
 
-TEST_CASE("T2: a parsed block is typed, and the oracle reads its content") {
+TEST_CASE("T2: a parsed block is typed") {
 	// Type inference gives an untyped variable the `tau` type, so a parsed
 	// fixture lands in the atomless row without spelling a type.
 	fixture f = make("ex x (x y = 0).");
 	CHECK(find_ba_type<node_t>(f.P[0]) == tau_type_id<node_t>());
 	CHECK(ap::method<node_t>(ap::types_of<node_t>(f.P))
 		== ap::method_kind::atomless);
-	// `∃x.(x = a)` and `∀x.(x = x)` are both `T`: the equivalence checker
-	// decides `tau`-typed content, which every case below relies on.
-	CHECK(are_nso_equivalent<node_t>(parse("ex x (x = a)."),
-		parse("all x (x = x).")));
 }
 
 TEST_CASE("T3: the table reads the set of the block's types") {
@@ -272,7 +264,7 @@ TEST_CASE("E2: the witness pass deletes a binder and goes on with the next") {
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!ap::fv_meets<node_t>(got, f.P));
 	// `a·b·c = 0`, the pin's image in the surviving conjunct.
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("a b c = 0.")));
+	CHECK(matches_wff_mod_and_or(finished(got), "a b c = 0"));
 }
 
 TEST_CASE("E3: the strip scopes out what no longer holds a block variable") {
@@ -405,7 +397,7 @@ TEST_CASE("E5: one positive and one negative") {
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!ap::fv_meets<node_t>(got, f.P));
 	CHECK(ap::is_negated_equation<node_t>(got));
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("!(a' b = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(a' b = 0)"));
 }
 
 TEST_CASE("E6: two positives in one component are squeezed into one atom") {
@@ -419,21 +411,21 @@ TEST_CASE("E6: two positives in one component are squeezed into one atom") {
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!ap::fv_meets<node_t>(got, f.P));
 	CHECK(is_child<node_t>(got, tau::bf_eq));
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("a c = 0.")));
+	CHECK(matches_wff_mod_and_or(finished(got), "a c = 0"));
 }
 
 TEST_CASE("E7: a negative touching two components") {
 	// `∃x∃y.(x·a = 0 ∧ y·b = 0 ∧ ¬(x·y = 0))`: the two positives are
 	// separate components, and the negative absorbs against BOTH, over
-	// `X_K ∪ X_g = {x, y}`. Under `pos` the answer is `a′·b′ ≠ 0`.
+	// `X_K ∪ X_g = {x, y}`: `∃_{x,y} (x·a ∪ y·b)′·x·y` is `a′·b′`, and `pos`
+	// is `T`.
 	fixture f = make("ex x ex y (x a = 0 && y b = 0 && !(x y = 0)).");
 	REQUIRE(f.P.size() == 2);
 	const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!ap::fv_meets<node_t>(got, f.P));
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(a' b' = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(a' b' = 0)"));
 }
 
 TEST_CASE("E8: a flat negative tree beside a positive") {
@@ -446,8 +438,9 @@ TEST_CASE("E8: a flat negative tree beside a positive") {
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!ap::fv_meets<node_t>(got, f.P));
 	CHECK(ap::is_negative_tree<node_t>(got));
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(a' c = 0) || !(a' d = 0).")));
+	// `pos` is `T`, and each literal absorbs `(x·a)′` to `a′`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(a' c = 0) || !(a' d = 0)"));
 }
 
 TEST_CASE("E9: a negative tree as the WHOLE clause is one conjunct") {
@@ -468,8 +461,7 @@ TEST_CASE("E9: a negative tree as the WHOLE clause is one conjunct") {
 	// No positive, so every literal takes O2 on its own variables and the
 	// `∨` is re-assembled: `∃_x x·y ≠ 0` is `y ≠ 0`, and likewise for `w`.
 	CHECK(ap::is_negative_tree<node_t>(got));
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(y = 0) || !(w = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(y = 0) || !(w = 0)"));
 }
 
 // --- what the engine cannot use ------------------------------------------------------

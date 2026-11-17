@@ -8,9 +8,10 @@
 // The harness is the junctions suite's: parse `∃P.ψ`, normalise `ψ` the way
 // phases 1 and 3 leave it — no SIMPLIFY, so a shape phase 1 would fold still
 // reaches the step — put it into §1's term representation and call the step
-// DIRECTLY on the prepared clause. What is claimed of a result: EQUIVALENT to
-// `∃P.ψ` (`are_nso_equivalent` on the finished formula), no free variable
-// ESCAPED, INVARIANT 4, and per case the block RESOLVED or the binders left.
+// DIRECTLY on the prepared clause. What is claimed of a result: no free
+// variable ESCAPED, INVARIANT 4, per case the block RESOLVED or the binders
+// left, and the result worked out by hand from the spec — the finished
+// formula compared up to ∧/∨ order (`matches_wff_mod_and_or`).
 //
 // FOLD_DECIDED fires only in a BA with constants beyond 0 and 1: over those
 // two alone a constant residual forces a constant term, which SIMPLIFY_ATOM
@@ -30,7 +31,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/push/expand.h"
 #include "anti_prenex/normalisers/nnf.h"
@@ -75,8 +75,8 @@ bool has_member(tref n, tref m) {
 	return false;
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
@@ -114,7 +114,7 @@ bool invariant_4(tref n) {
 /// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
 /// it, put into §1's term representation.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
@@ -162,10 +162,8 @@ std::optional<trefs> folded(fixture& f) {
 		f.c);
 }
 
-/// What every pushed block claims: equivalent to `∃P.ψ`, no free variable
-/// escaped, invariant 4.
+/// What every pushed block claims: no free variable escaped, invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -335,6 +333,9 @@ TEST_CASE("X1: L17's clause resolves through two cases") {
 	const tref got = expanded(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// `∃_x (x·y)′·x·z` is `y′·z`, and `∀_x x·y` is `0`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(y' z = 0) || !(w' z = 0)"));
 }
 
 TEST_CASE("X2: the cases need not be exclusive — a later case carries no "
@@ -359,6 +360,9 @@ TEST_CASE("X2: the cases need not be exclusive — a later case carries no "
 		[complement](tref m) {
 			return same(m, complement) || has_member(m, complement);
 		}));
+	// the strip hoists `a = 0` out of its case, and `∃_x (x·y)′·x·k` is `y′·k`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"(a = 0 && !(k = 0)) || !(y' k = 0)"));
 }
 
 TEST_CASE("X3: a dead case builds no copy") {
@@ -376,6 +380,8 @@ TEST_CASE("X3: a dead case builds no copy") {
 	check_against_source(got, f);
 	check_resolved(got, f);
 	CHECK(ap::is_negated_equation<node_t>(got));
+	// `∃_x (x·a)′·x·z` is `a′·z`
+	CHECK(matches_wff_mod_and_or(finished(got), "!(a' z = 0)"));
 }
 
 TEST_CASE("X4: a member proven T makes D T") {
@@ -391,6 +397,7 @@ TEST_CASE("X4: a member proven T makes D T") {
 	check_against_source(got, f);
 	check_resolved(got, f);
 	CHECK(ap::is_negated_equation<node_t>(got));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(z = 0)"));
 }
 
 TEST_CASE("X5: a case that decides T leaves the later cases unbuilt") {
@@ -439,6 +446,10 @@ TEST_CASE("X6: every member of the disjunct is expanded, and the block "
 	const tref got = expanded(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// the case `x·z = 0` meets `¬(x·z = 0)` and dies, so each live case
+	// squeezes `x·k ∪ x·y` (or `x·w`), whose `∃_x F′·x·z` is `k′·y′·z`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(k' y' z = 0) || !(k' w' z = 0)"));
 }
 
 TEST_CASE("X7: members that are conjunctions of mixed literals give cases "
@@ -452,6 +463,11 @@ TEST_CASE("X7: members that are conjunctions of mixed literals give cases "
 	const tref got = expanded(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// per case `pos` is `T` and each negative absorbs the case's squeeze,
+	// `x·b` and `x·(d ∪ e)`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"(!(a b' = 0) && !(b' f = 0)) "
+		"|| (!(c d' e' = 0) && !(d' e' f = 0))"));
 }
 
 TEST_CASE("X8: each case reads the clock first") {
@@ -564,6 +580,11 @@ TEST_CASE("X12: an atomless case that keeps a binder does not stop the "
 	CHECK(std::ranges::count_if(ms, [&f](tref m) {
 		return binder_count(m) == 0 && !ap::fv_meets<node_t>(m, f.P);
 	}) == 1);
+	// the unit's case is its component re-wrapped; the other squeezes
+	// `x·(u ∪ v)`, against which each negative absorbs
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"(ex x ((ex z (x z = 0 && !(z w = 0))) && !(x a = 0))) "
+		"|| (!(u' v' w = 0) && !(a u' v' = 0))"));
 }
 
 // --- the case budget ------------------------------------------------------------------

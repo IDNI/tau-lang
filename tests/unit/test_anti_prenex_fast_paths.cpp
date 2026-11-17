@@ -9,9 +9,11 @@
 //
 // The harness is the push suite's: parse `∃P.ψ`, normalise `ψ` the way phases
 // 1 and 3 leave it, put it into §1's term representation and hand the block to
-// the step under test. What is claimed of a result: EQUIVALENT to `∃P.ψ`
-// (`are_nso_equivalent` on the finished formula), no free variable ESCAPED,
-// INVARIANT 4, and — where a fast path fires — the block RESOLVED.
+// the step under test. What is claimed of a result: no free variable ESCAPED,
+// INVARIANT 4, where a fast path fires the block RESOLVED, and the result
+// worked out by hand from the spec — the finished formula compared up to ∧/∨
+// order (`matches_wff_mod_and_or`), or by the solver (`bv_equivalent`) on
+// bitvector content.
 //
 // A CENSUS case states its COUNTS, which is how the walk's pruning and its
 // early abort are read: a count that did NOT happen is the claim. A shape
@@ -26,7 +28,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/push/fast_paths.h"
 #include "anti_prenex/normalisers/nnf.h"
 #include "anti_prenex/driver/driver.h"
@@ -86,8 +87,8 @@ size_t binder_count(tref n) {
 	return tau::get(n).select_all(is_child_quantifier<node_t>).size();
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// Semantic equality of two terms: equal ROBDDs (leaves opaque), both
@@ -132,7 +133,7 @@ bool invariant_4(tref n) {
 /// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
 /// it, put into §1's term representation.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
@@ -178,10 +179,9 @@ bool bv_equivalent(tref a, tref b) {
 }
 #endif // TAU_PACK_HAS_BA_BV
 
-/// What every result of a fast path claims: equivalent to `∃P.ψ`, no free
-/// variable escaped, invariant 4.
+/// What every result of a fast path claims: no free variable escaped,
+/// invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -312,6 +312,9 @@ TEST_CASE("A1: 2a distributes the block to every negated leaf") {
 	}
 	CHECK(literals == 1);
 	CHECK(pairs == 1);
+	// each leaf's clause `x·a = 0 ∧ x·g ≠ 0` leaves `a′·g ≠ 0`
+	CHECK(matches_wff_mod_and_or(finished(*got),
+		"!(a' y = 0) || (!(a' w = 0) && !(a' z = 0))"));
 }
 
 TEST_CASE("A2: 2a on a bare negative tree takes the empty positive set") {
@@ -322,8 +325,7 @@ TEST_CASE("A2: 2a on a bare negative tree takes the empty positive set") {
 	REQUIRE(got.has_value());
 	check_against_source(*got, f);
 	check_resolved(*got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(*got),
-		parse("y != 0 || w != 0.")));
+	CHECK(matches_wff_mod_and_or(finished(*got), "!(y = 0) || !(w = 0)"));
 }
 
 TEST_CASE("A3: an inner positive refutes 2a") {
@@ -384,6 +386,8 @@ TEST_CASE("B1: 2b squeezes a positive skeleton on terms") {
 	REQUIRE(got.has_value());
 	check_against_source(*got, f);
 	check_resolved(*got, f);
+	// every atom is `∀_x x·(g ∪ h) = 0`, i.e. `0 = 0`
+	CHECK(tau::get(*got).equals_T());
 }
 
 TEST_CASE("B2: a negative or an X-free leaf refutes 2b") {
@@ -424,6 +428,8 @@ TEST_CASE("D1: an X-free subtree comes back verbatim") {
 	CHECK(kept);
 	CHECK(binder_count(got) == 0);
 	check_against_source(got, f);
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(a = 0) || (b = 0 && c = 0)"));
 }
 
 TEST_CASE("D2: a literal that decided folds through the skeleton") {

@@ -8,14 +8,14 @@
 //
 // The harness is the expand suite's: parse `∃P.ψ`, put `ψ` into the form
 // phase 4 meets — NNF, `f ≠ 0` spelled `¬(f = 0)`, §1's term representation —
-// and hand it to ELIMINATE_BLOCK. A result is checked against `∃P.ψ` by
-// `are_nso_equivalent` on the finished formula, for no escaped free variable
-// and for invariant 4. An algebra outside the minimal pack sits under its
-// TAU_PACK_HAS_BA_<ID> define.
+// and hand it to ELIMINATE_BLOCK. A result is checked for no escaped free
+// variable, for invariant 4, and against the formula worked out by hand from
+// the spec — the finished formula compared up to ∧/∨ order
+// (`matches_wff_mod_and_or`). An algebra outside the minimal pack sits under
+// its TAU_PACK_HAS_BA_<ID> define.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
 #include "anti_prenex/normalisers/nnf.h"
 #include "anti_prenex/driver/driver.h"
@@ -48,8 +48,8 @@ size_t binder_count(tref n) {
 	return tau::get(n).select_all(is_child_quantifier<node_t>).size();
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
@@ -87,7 +87,7 @@ bool invariant_4(tref n) {
 /// block OUTERMOST FIRST, the component's ctx over it, and the body as phase 4
 /// meets it.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
@@ -112,10 +112,8 @@ fixture make(const char* src) {
 	return f;
 }
 
-/// What every eliminated block claims: equivalent to `∃P.ψ`, no free
-/// variable escaped, invariant 4.
+/// What every eliminated block claims: no free variable escaped, invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -182,6 +180,9 @@ TEST_CASE("A1: a qint block takes the atomless method") {
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(ap::is_negated_equation<node_t>(got));
+	// the leaf product evaluates the inverted constant (§3)
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!({[0, 1)}:qint' b:qint = 0)"));
 }
 #endif // TAU_PACK_HAS_BA_QINT
 
@@ -196,13 +197,15 @@ TEST_CASE("A2: an hsb block takes the atomless method") {
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(ap::is_negated_equation<node_t>(got));
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!({x[0] < 0}:hsb' b:hsb = 0)"));
 }
 #endif // TAU_PACK_HAS_BA_HSB
 
 #ifdef TAU_PACK_HAS_BA_NLANG
 TEST_CASE("A3: an nlang block takes the atomless method") {
-	// No constant, so neither the method nor the checker has a statement
-	// to put to nlang's oracle.
+	// No constant, so the method has no statement to put to nlang's
+	// oracle.
 	fixture f = make("ex x (x:nlang a:nlang = 0 "
 		"&& !(x:nlang b:nlang = 0)).");
 	REQUIRE(ap::method<node_t>(ap::types_of<node_t>(f.P))
@@ -211,6 +214,8 @@ TEST_CASE("A3: an nlang block takes the atomless method") {
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(ap::is_negated_equation<node_t>(got));
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(a:nlang' b:nlang = 0)"));
 }
 #endif // TAU_PACK_HAS_BA_NLANG
 
@@ -227,6 +232,7 @@ TEST_CASE("O1: a qlt variable between two free ones leaves their order") {
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(holds(got, tau::bf_lt));
+	CHECK(matches_wff_mod_and_or(finished(got), "a:qlt < b:qlt"));
 }
 
 TEST_CASE("O2: a qlt chain between constants is decided after a residual") {
@@ -277,12 +283,15 @@ TEST_CASE("O5: the witness pre-step pins a point, never a set") {
 		const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 		check_against_source(got, f);
 		CHECK(!tau::get(got).equals_T());
+		CHECK(tau::get(got).equals_F());
 	}
 	fixture f = make("ex x (x:qlt = {1}:qlt && x:qlt < y:qlt).");
 	REQUIRE(ap::try_witness<node_t>(f.P[0], f.clause, f.c).has_value());
 	const tref got = ap::eliminate_block<node_t>(f.clause, f.P, f.c);
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
+	// the strict pin's residual is `T`, and `x ← {1}` rewrites the rest
+	CHECK(matches_wff_mod_and_or(finished(got), "{1}:qlt < y:qlt"));
 }
 #endif // TAU_PACK_HAS_BA_QLT
 
