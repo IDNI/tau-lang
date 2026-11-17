@@ -2511,8 +2511,10 @@ TEST_CASE("S14: COUNT sets the literals of largest valuation aside") {
 
 TEST_CASE("S14: COUNT declines") {
 	// Each fixture fails RE_CHECK and holds no equation SOLVE takes, so COUNT
-	// is the only move left. ARCS would take these six: it is off.
+	// is the only move left. ARCS would take these six: it is off, and HELLY
+	// with it.
 	const knob_guard no_arcs(ap::arc_max, 0);
+	const knob_guard no_helly(ap::window_fm_atoms_max, 0);
 	for (const char* src : {
 		// an empty constant interval
 		"ex x (!(x:bv[4] + w:bv[4] < { 9 }:bv[4]) "
@@ -2734,7 +2736,9 @@ TEST_CASE("S15: a literal whose form cancels x takes x ← 0") {
 
 TEST_CASE("S15: the final pass takes up x after the sibling it waited for") {
 	// In the SAFE pass `x`, one form, goes first and is stuck on `x ⊞ y`;
-	// `y`, under a product, is solved after it.
+	// `y`, under a product, is solved after it. HELLY, which would take the
+	// one arc of `x` in the loop, is off.
+	const knob_guard no_helly(ap::window_fm_atoms_max, 0);
 	fixture f = make("ex x ex y (!(x:bv[8] + y:bv[8] < a:bv[8]) "
 		"&& x:bv[8] + y:bv[8] < b:bv[8] && y:bv[8] * y:bv[8] = c:bv[8] "
 		"&& y:bv[8] = d:bv[8]).");
@@ -2756,12 +2760,20 @@ TEST_CASE("S15: ARCS after an unsafe move on a sibling is kept") {
 }
 
 TEST_CASE("S15: census shapes through the isolation") {
+	// A2 S: two arcs of constant length, which HELLY takes.
 	for (const char* src : {
-		// A2 S
 		"ex b (W:bv[8] - b:bv[8] + { 1 }:bv[8] < { 3 }:bv[8] "
 			"&& !({ 6 }:bv[8] < b:bv[8])).",
 		"ex b (W:bv[72] - b:bv[72] + { 1 }:bv[72] < { 3 }:bv[72] "
-			"&& !({ 6 }:bv[72] < b:bv[72])).",
+			"&& !({ 6 }:bv[72] < b:bv[72]))." })
+	{
+		CAPTURE(src);
+		fixture f = make(src);
+		const auto iso = isolate(f);
+		CHECK(!holds(iso.indep, tau::wff_or));
+		check_eliminated(iso, f);
+	}
+	for (const char* src : {
 		// C1
 		"ex x (x:bv[8]' < W:bv[8] && x:bv[8] < W:bv[8]).",
 		// x on both sides of one atom
@@ -2774,7 +2786,7 @@ TEST_CASE("S15: census shapes through the isolation") {
 	}
 }
 
-TEST_CASE("S15: the router hands the pure tiers an X-free disjunction") {
+TEST_CASE("S15: the router hands the pure tiers an X-free conjunction") {
 	fixture f = make("ex b ex u (W:bv[8] - b:bv[8] + { 1 }:bv[8] "
 		"< { 3 }:bv[8] && !({ 6 }:bv[8] < b:bv[8]) "
 		"&& u:bv[8] & c:bv[8] = { 0 }:bv[8] "
@@ -2786,6 +2798,7 @@ TEST_CASE("S15: the router hands the pure tiers an X-free disjunction") {
 	CHECK(entries<ap::table::qbf_memo>() == swept);
 	CHECK(entries<ap::table::solver_memo>() == asked);
 	CHECK(binder_count(got) == 0);
+	CHECK(!holds(got, tau::wff_or));
 	check_against_source(got, f);
 }
 
@@ -2868,10 +2881,16 @@ TEST_CASE("S15: ARCS declines") {
 		fixture f = make(four);
 		check_eliminated(isolate(f), f);
 	}
-	SUBCASE("arc_max = 0 switches ARCS off") {
+	SUBCASE("arc_max = 0 switches ARCS off, and HELLY takes A2 S") {
+		const char* a2s = "ex b (W:bv[8] - b:bv[8] + { 1 }:bv[8] "
+			"< { 3 }:bv[8] && !({ 6 }:bv[8] < b:bv[8])).";
 		const knob_guard off(ap::arc_max, 0);
-		check_declined("ex b (W:bv[8] - b:bv[8] + { 1 }:bv[8] < { 3 }:bv[8] "
-			"&& !({ 6 }:bv[8] < b:bv[8])).");
+		fixture f = make(a2s);
+		const auto iso = isolate(f);
+		CHECK(!holds(iso.indep, tau::wff_or));
+		check_eliminated(iso, f);
+		const knob_guard no_helly(ap::window_fm_atoms_max, 0);
+		check_declined(a2s);
 	}
 }
 
@@ -3045,6 +3064,350 @@ TEST_CASE("S16: ARCS goes first when both apply") {
 	const auto e = isolate(f);
 	check_eliminated(e, f);
 	CHECK(!same(isolated(e), isolated(both)));
+}
+
+} // TEST_SUITE
+
+// --- HELLY -----------------------------------------------------------------------
+
+namespace {
+
+/// @p body with every `x:bv[n]` replaced by the constant @p v. No other
+/// variable of a fixture ends in `x`.
+std::string at_x(std::string body, size_t n, uint64_t v) {
+	const std::string w = ":bv[" + std::to_string(n) + "]";
+	const std::string var = "x" + w, val = "{ " + std::to_string(v) + " }" + w;
+	for (size_t p = body.find(var); p != std::string::npos;
+		p = body.find(var, p + val.size())) body.replace(p, var.size(), val);
+	return body;
+}
+
+/// BRUTE FORCE: `∃x body` over bv[n] as the disjunction of its 2ⁿ
+/// instances, as text.
+std::string brute_text(const std::string& body, size_t n) {
+	std::string d;
+	for (uint64_t v = 0; v < (uint64_t{1} << n); ++v)
+		d += (v ? " || (" : "(") + at_x(body, n, v) + ")";
+	return d;
+}
+
+/// BRUTE FORCE: `∃x body` over bv[n], parsed.
+tref brute_ex_x(const std::string& body, size_t n) {
+	return parse((brute_text(body, n) + ".").c_str());
+}
+
+/// `ex x (body)` over bv[n] with ARCS and ENUMERATE off: the isolation of a
+/// fixture, if any.
+std::optional<ap::isolation<node_t>> arcs_off(const std::string& body) {
+	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	fixture f = make(ex_x(body).c_str());
+	return ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
+}
+
+/// HELLY takes `x` out of `ex x (body)` over bv[n], ARCS and ENUMERATE off:
+/// nothing is left but a conjunction, which agrees with brute force.
+void check_helly(const std::string& body, size_t n) {
+	CAPTURE(body);
+	const auto iso = arcs_off(body);
+	REQUIRE(iso.has_value());
+	CHECK(iso->X.empty());
+	CHECK(iso->conjuncts.empty());
+	CHECK(!holds(iso->indep, tau::wff_or));
+	CHECK(bv_equivalent(isolated(*iso), brute_ex_x(body, n)));
+}
+
+/// `ex x (body)` over bv[n] declined with ARCS and ENUMERATE off.
+void check_no_helly(const std::string& body) {
+	CAPTURE(body);
+	CHECK(!arcs_off(body).has_value());
+}
+
+/// The literals of the arc table over bv[n] spelling one arc `x ⊟ s ≤ d`,
+/// its start `s` the variable `var` plus `c`, or `c` alone.
+struct arc_rows {
+	size_t n;
+	uint64_t N = uint64_t{1} << n, F = N - 1;
+
+	std::string k(int64_t v) const {
+		const uint64_t m = static_cast<uint64_t>(v) & F;
+		return "{ " + std::to_string(m) + " }:bv[" + std::to_string(n) + "]";
+	}
+	std::string named(const char* v) const {
+		return std::string(v) + ":bv[" + std::to_string(n) + "]";
+	}
+	/// `sx·x ⊞ sv·var ⊞ c`, each sign ±1.
+	std::string term(int sx, const char* var, int sv, int64_t c) const {
+		std::vector<std::string> pos, neg;
+		(sx > 0 ? pos : neg).push_back(named("x"));
+		if (var) (sv > 0 ? pos : neg).push_back(named(var));
+		if ((static_cast<uint64_t>(c) & F) != 0) pos.push_back(k(c));
+		if (pos.empty()) pos.push_back(k(0));
+		std::string r = pos[0];
+		for (size_t i = 1; i < pos.size(); ++i) r += " + " + pos[i];
+		for (const std::string& m : neg) r += " - " + m;
+		return r;
+	}
+	/// The row @p kind of the table, in its order: the four rows on
+	/// `x ⊞ t`, the two on `t ⊟ x` without a mirror, the four with `x` on
+	/// both sides.
+	std::string row(size_t kind, const char* var, int64_t c, int64_t d) const
+	{
+		const int64_t f = static_cast<int64_t>(F);
+		auto lt = [](const std::string& l, const std::string& r) {
+			return l + " < " + r; };
+		auto nlt = [](const std::string& l, const std::string& r) {
+			return "!(" + l + " < " + r + ")"; };
+		switch (kind) {
+		case 0: return lt(term(1, var, -1, -c), k(d + 1));
+		case 1: return nlt(term(1, var, -1, f - d - c), k(f - d));
+		case 2: return lt(k(f - 1 - d), term(1, var, -1, f - d - c));
+		case 3: return nlt(k(d), term(1, var, -1, -c));
+		case 4: return lt(term(-1, var, 1, c + d), k(d + 1));
+		case 5: return nlt(term(-1, var, 1, c - 1), k(f - d));
+		case 6: return lt(term(1, var, -1, -c),
+			term(1, var, -1, -c + f - d));
+		case 7: return nlt(term(1, var, -1, -c - d - 1),
+			term(1, var, -1, -c));
+		case 8: return lt(term(-1, var, 1, c + d), term(-1, var, 1, c - 1));
+		default: return nlt(term(-1, var, 1, c - 1),
+			term(-1, var, 1, c + d));
+		}
+	}
+};
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: HELLY") {
+
+TEST_CASE("S18: HELLY agrees with brute force at bv[3] and bv[4]") {
+	// Unequal lengths in each family, the three longest at most 2ⁿ − 3, none
+	// 0: CONSTANT RIGHT and BOUNDARY make a one-point arc SOLVE's equation.
+	// Each family rotates through the rows, with constant starts, variable
+	// starts or both.
+	const std::vector<std::vector<int64_t>> families = { { 1, 2 },
+		{ 3, 1 }, { 2, 1, 1 }, { 1, 3, 1 }, { 1, 1, 2, 1 },
+		{ 2, 1, 1, 1, 1 } };
+	const char* const vars[] = { "a", "b", "c", "e", "g" };
+	// Five arcs on variable starts make ten pair atoms on ten parts.
+	const knob_guard every_pair(ap::window_fm_atoms_max, 10);
+	for (size_t n : { size_t{ 3 }, size_t{ 4 } }) {
+		const arc_rows t{ n };
+		for (const std::vector<int64_t>& ds : families)
+			for (size_t shift = 0; shift < 10; ++shift)
+		{
+			std::string body;
+			// The form of each end with a constant start, `x ⊞ t` or
+			// `t ⊟ x` by its sign and `t`: a lower and an upper end on one
+			// form would merge into one arc.
+			std::vector<std::pair<bool, uint64_t>> forms;
+			for (size_t j = 0; j < ds.size(); ++j) {
+				const size_t kind = (j + shift) % 10;
+				const bool named = shift % 3 == 1
+					|| (shift % 3 == 2 && j % 2 == 0);
+				const int64_t d = ds[j], f = static_cast<int64_t>(t.F);
+				int64_t c = static_cast<int64_t>(3 * j + 1);
+				auto form = [&] {
+					const int64_t r = kind == 0 || kind == 3 ? -c
+						: kind < 3 ? f - d - c : kind == 4 ? c + d : c - 1;
+					return std::pair{ kind < 4,
+						static_cast<uint64_t>(r) & t.F };
+				};
+				if (!named && kind < 6) {
+					while (std::ranges::find(forms, form()) != forms.end())
+						++c;
+					forms.push_back(form());
+				}
+				if (j) body += " && ";
+				body += t.row(kind, named ? vars[j] : nullptr, c, d);
+			}
+			check_helly(body, n);
+		}
+	}
+}
+
+TEST_CASE("S18: a merged pair with variable ends, strict at 0 and F") {
+	// `y ⊞ 1 ≤ x ⊞ t ≤ y ⊞ 3`, length 2, under the live guards
+	// `¬(y = 15)`, `¬(y ⊞ 4 = 0)` and `¬(y ⊞ 3 < y ⊞ 1)`.
+	check_helly("y:bv[4] < x:bv[4] + t:bv[4] "
+		"&& x:bv[4] + t:bv[4] < y:bv[4] + { 4 }:bv[4] "
+		"&& x:bv[4] + a:bv[4] < { 3 }:bv[4]", 4);
+}
+
+TEST_CASE("S18: k = 1 without LAST") {
+	// `y ⊞ 1 ≤ x ⊞ t ≤ y ⊞ 5`: one arc, its guard alone. The SAFE pass has
+	// no RENAME to take `t` off `x`, and `y`, under its product, stays.
+	fixture f = make("ex x ex y (!(x:bv[8] + t:bv[8] < y:bv[8] + { 1 }:bv[8]) "
+		"&& !(y:bv[8] + { 5 }:bv[8] < x:bv[8] + t:bv[8]) "
+		"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	const std::optional<tref> r = safe_pass(f);
+	REQUIRE(r.has_value());
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(ap::free_in<node_t>(*r, f.P[1]));
+	CHECK(!holds(*r, tau::wff_or));
+	CHECK(bv_equivalent(ap::rewrap<node_t>(*r, ap::block{ f.P[1] }),
+		f.quantified));
+}
+
+TEST_CASE("S18: k = 1 of any length") {
+	// `y < x ⊞ t < z`: one arc of length `z ⊟ y ⊟ 2`, its guards alone. The
+	// SAFE pass has no RENAME to take `t` off `x`.
+	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	SUBCASE("LAST") {
+		const std::string body = "y:bv[4] < x:bv[4] + t:bv[4] "
+			"&& x:bv[4] + t:bv[4] < z:bv[4]";
+		fixture f = make(ex_x(body).c_str());
+		const std::optional<tref> r = safe_pass(f);
+		REQUIRE(r.has_value());
+		CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+		CHECK(!holds(*r, tau::wff_or));
+		CHECK(bv_equivalent(*r, brute_ex_x(body, 4)));
+		const knob_guard off(ap::window_fm_atoms_max, 0);
+		const std::optional<tref> kept = safe_pass(f);
+		CHECK((!kept || ap::free_in<node_t>(*kept, f.P[0])));
+	}
+	SUBCASE("not LAST: the sibling `y` stays under its product") {
+		const std::string body = "y:bv[4] < x:bv[4] + t:bv[4] "
+			"&& x:bv[4] + t:bv[4] < y:bv[4] + z:bv[4] "
+			"&& y:bv[4] * y:bv[4] = c:bv[4]";
+		fixture f = make(("ex x ex y (" + body + ").").c_str());
+		const std::optional<tref> r = safe_pass(f);
+		REQUIRE(r.has_value());
+		CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+		CHECK(ap::free_in<node_t>(*r, f.P[1]));
+		CHECK(!holds(*r, tau::wff_or));
+		CHECK(bv_equivalent(ap::rewrap<node_t>(*r, ap::block{ f.P[1] }),
+			parse(("ex y (" + brute_text(body, 4) + ").").c_str())));
+	}
+}
+
+TEST_CASE("S18: the points of the longest arcs") {
+	SUBCASE("at most 2ⁿ: HELLY") {
+		// lengths 2, 2, 1: 8 points
+		check_helly("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
+			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
+			"&& x:bv[3] + c:bv[3] < { 2 }:bv[3]", 3);
+		// k = 2, lengths 3, 3: 8 points
+		check_helly("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
+			"&& x:bv[3] + b:bv[3] < { 4 }:bv[3]", 3);
+	}
+	SUBCASE("2ⁿ + 1 and 2ⁿ + 2: HELLY declines") {
+		// lengths 2, 2, 2 and 3, 2, 2
+		check_no_helly("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
+			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
+			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]");
+		check_no_helly("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
+			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
+			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]");
+		// k = 2, lengths 3 and 4: `x` on both sides of the first keeps
+		// COUNT, which the pigeonhole would answer `T`, out.
+		check_no_helly("x:bv[3] - a:bv[3] < x:bv[3] - a:bv[3] + { 4 }:bv[3] "
+			"&& x:bv[3] + b:bv[3] < { 5 }:bv[3]");
+	}
+	SUBCASE("2ⁿ + 3, meeting pairwise with no common point: F, not HELLY") {
+		// [0, 3], [3, 6] and [6, 0]
+		const std::string body = "x:bv[3] < { 4 }:bv[3] "
+			"&& x:bv[3] + { 5 }:bv[3] < { 4 }:bv[3] "
+			"&& x:bv[3] + { 2 }:bv[3] < { 3 }:bv[3]";
+		check_no_helly(body);
+		fixture f = make(ex_x(body).c_str());
+		CHECK(tau::get(isolate(f).indep).equals_F());
+	}
+}
+
+TEST_CASE("S18: a sibling in both starts, without LAST") {
+	// `x` fails RE_CHECK, two forms, and `y` stays under its product: HELLY
+	// takes `x` in the loop, `y` getting the sum of its coefficients.
+	fixture f = make("ex x ex y (x:bv[8] + y:bv[8] < { 3 }:bv[8] "
+		"&& x:bv[8] - y:bv[8] < { 3 }:bv[8] "
+		"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+	bool unsafe = true;
+	const std::optional<tref> all = all_pass(f, &unsafe);
+	REQUIRE(all.has_value());
+	CHECK(!unsafe);
+	const std::optional<tref> safe = safe_pass(f);
+	REQUIRE(safe.has_value());
+	CHECK(same(*all, *safe));
+	const auto iso = isolate(f);
+	CHECK(!kept_in(iso, f.P[0]));
+	CHECK(kept_in(iso, f.P[1]));
+	CHECK(!all_pure(iso));
+	// `2·y ⊞ 2 ≤ 4`, over the block's own `y`.
+	const tref y = tau::get_typed(tau::bf, f.P[1], bv8);
+	const tref two_y = negated(lt(k8(4), build_bf_add<node_t>(
+		build_bf_mul<node_t>(k8(2), y), k8(2))));
+	CHECK(std::ranges::any_of(iso.conjuncts, [two_y](tref m) {
+		return bv_equivalent(m, two_y); }));
+	check_against_source(isolated(iso), f);
+}
+
+TEST_CASE("S18: the sibling taken next") {
+	// `y` is LAST once HELLY took `x`, and ENUMERATE takes it.
+	fixture f = make("ex x ex y (x:bv[8] + y:bv[8] < { 3 }:bv[8] "
+		"&& x:bv[8] - y:bv[8] < { 3 }:bv[8] "
+		"&& y:bv[8] * y:bv[8] = c:bv[8] && y:bv[8] < { 3 }:bv[8]).");
+	check_eliminated(isolate(f), f);
+}
+
+TEST_CASE("S18: the merge of the pair atoms") {
+	// The negated row sorts apart from the other two, so the pairs of its
+	// arc share one part. Arcs 2 and 3 are the start `b` shifted.
+	SUBCASE("one arc of the part") {
+		// `P ∈ [−2, 2]` and `P ∈ [−3, 0]`: one atom under the cap of one
+		const knob_guard one_atom(ap::window_fm_atoms_max, 1);
+		check_helly("!(x:bv[4] + { 13 }:bv[4] - a:bv[4] < { 13 }:bv[4]) "
+			"&& x:bv[4] - b:bv[4] < { 3 }:bv[4] "
+			"&& x:bv[4] - b:bv[4] - { 2 }:bv[4] < { 2 }:bv[4]", 4);
+	}
+	SUBCASE("more than 2ⁿ + 1 points: both stay") {
+		const std::string body = "!(x:bv[3] + { 4 }:bv[3] - a:bv[3] "
+			"< { 4 }:bv[3]) && x:bv[3] - b:bv[3] < { 2 }:bv[3] "
+			"&& x:bv[3] - b:bv[3] - { 1 }:bv[3] < { 2 }:bv[3]";
+		{
+			const knob_guard one_atom(ap::window_fm_atoms_max, 1);
+			check_no_helly(body);
+		}
+		const knob_guard two_atoms(ap::window_fm_atoms_max, 2);
+		check_helly(body, 3);
+	}
+	SUBCASE("an empty merge: F") {
+		const std::string body = "!(x:bv[4] + { 14 }:bv[4] - a:bv[4] "
+			"< { 14 }:bv[4]) && x:bv[4] - b:bv[4] < { 2 }:bv[4] "
+			"&& x:bv[4] - b:bv[4] - { 4 }:bv[4] < { 2 }:bv[4]";
+		const auto iso = arcs_off(body);
+		REQUIRE(iso.has_value());
+		CHECK(tau::get(iso->indep).equals_F());
+	}
+}
+
+TEST_CASE("S18: window_fm_atoms_max") {
+	// Four arcs, six pair atoms on six parts.
+	const std::string body = "x:bv[4] - a:bv[4] < { 2 }:bv[4] "
+		"&& x:bv[4] - b:bv[4] < { 3 }:bv[4] "
+		"&& x:bv[4] - c:bv[4] < { 2 }:bv[4] "
+		"&& x:bv[4] - e:bv[4] < { 4 }:bv[4]";
+	SUBCASE("at the cap") {
+		const knob_guard cap(ap::window_fm_atoms_max, 6);
+		check_helly(body, 4);
+	}
+	SUBCASE("one past it") {
+		const knob_guard cap(ap::window_fm_atoms_max, 5);
+		check_no_helly(body);
+	}
+	SUBCASE("0 switches HELLY off") {
+		const knob_guard off(ap::window_fm_atoms_max, 0);
+		check_no_helly(body);
+	}
+}
+
+TEST_CASE("S18: a disequation beside the arcs: HELLY declines, ARCS takes x") {
+	const std::string body = "x:bv[8] + a:bv[8] < { 3 }:bv[8] "
+		"&& x:bv[8] + b:bv[8] < { 2 }:bv[8] && !(x:bv[8] = c:bv[8])";
+	check_no_helly(body);
+	fixture f = make(ex_x(body).c_str());
+	const auto iso = isolate(f);
+	CHECK(holds(iso.indep, tau::wff_or));
+	check_eliminated(iso, f);
 }
 
 } // TEST_SUITE

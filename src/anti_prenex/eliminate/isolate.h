@@ -5,8 +5,8 @@
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
- * RENAME, FM, ARCS and ENUMERATE and the transaction that keeps or drops a
- * part's rewrite.
+ * RENAME, FM, HELLY, ARCS and ENUMERATE and the transaction that keeps or
+ * drops a part's rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -174,8 +174,8 @@ struct isolation {
  * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
  * it takes, then each candidate tried once in PIVOT ORDER, those failing
  * `RE_CHECK` last: RANGE RENAME first, then `ISOLATE_VARIABLE` — RENAME,
- * SOLVE or CONVERT, then FM, a pivot failing `RE_CHECK` taking SOLVE alone,
- * the mask aside.
+ * SOLVE or CONVERT, then FM, then HELLY, a pivot failing `RE_CHECK` taking
+ * SOLVE, the mask aside, then HELLY.
  *
  * SOLVE on an equation `e`, `2ᵛ·u·x + q = 0` with `v > 0`: COUNT against the
  * pivot, its `k₀` starting at `v`; then THE MULTIPLE, each `c·x` with
@@ -184,16 +184,28 @@ struct isolation {
  * giving way to `2ⁿ⁻ᵛ·q = 0`, or to `t·M_v = 0` when `q` or `−q` is a plain
  * Boolean term `t`. A residue left takes the mask, on its fresh facts.
  *
+ * THE ARCS: every occurrence of `x` an order atom on `±x ⊞ t` against a
+ * side free of `x`, an order atom with one sign of `x` on both sides, or a
+ * disequation with an odd coefficient, each an ARC `x ⊟ s ≤ d` under an
+ * `x`-free guard, the bounds of one form merged pairwise into one. A pair
+ * of arcs passes THE PAIR TEST when the width guard's rule admits an atom
+ * holding the variables of both but `x`.
+ *
+ * HELLY: every arc read from an order atom and, over `k ≥ 2` arcs, every
+ * length a constant and the `m = min(k, 3)` longest holding at most `2ⁿ`
+ * points; `∃x` is the guards and `⋀_{i<j} sⱼ ⊟ sᵢ ⊞ dⱼ ≤ dᵢ + dⱼ`, a
+ * conjunction, so `x` need not be LAST. One arc gives the guards alone. Two pair atoms whose forms differ in the
+ * constant alone merge into their intersection when they hold at most
+ * `2ⁿ + 1` points together. Declined past `window_fm_atoms_max` pair atoms
+ * after the merge or when a pair fails the pair test.
+ *
  * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
- * holding it holds no other variable of the block — takes FM, else ARCS,
- * else ENUMERATE, in both passes, and leaves the block; the disjunction
- * ARCS or ENUMERATE emits is free of the block and goes to `indep`. ARCS:
- * every occurrence an order atom on `±x ⊞ t` against a side free of `x`,
- * an order atom with one sign of `x` on both sides, or a disequation with
- * an odd coefficient, each an ARC `x ⊟ s ≤ d` under an `x`-free guard,
- * the bounds of one form merged pairwise into one; `∃x` of `k` arcs is the
- * guards and `⋁ᵢ ⋀_{j≠i} sᵢ ⊟ sⱼ ≤ dⱼ`. Declined past `arc_max` arcs or
- * when an output atom fails the width guard's rule. ENUMERATE: a constant
+ * holding it holds no other variable of the block — takes FM, else HELLY,
+ * else ARCS, else ENUMERATE, in both passes, and leaves the block; the
+ * disjunction ARCS or ENUMERATE emits is free of the block and goes to
+ * `indep`. ARCS: `∃x` of `k` arcs is the guards and
+ * `⋁ᵢ ⋀_{j≠i} sᵢ ⊟ sⱼ ≤ dⱼ`. Declined past `arc_max` arcs or when a pair
+ * fails the pair test. ENUMERATE: a constant
  * upper bound on `x` itself, at most `enum_max` values the constant bounds
  * allow, and no binder unit holding `x`, nested in a holder or not; `∃x` is
  * the disjunction of the instances `x ← j` of the conjuncts holding `x`,
@@ -219,7 +231,9 @@ struct isolation {
  * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, ARCS,
  * ENUMERATE, and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the
  * whole part, PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3
- * follows. ARCS and ENUMERATE build only atoms free of the block. A SOLVE or
+ * follows. ARCS and ENUMERATE build only atoms free of the block; HELLY
+ * brings no inverse and no mask, a sibling in both starts of a pair taking
+ * the sum or difference of its two coefficients there. A SOLVE or
  * a MULTIPLE in the ALL pass that the SAFE pass would not take counts as an
  * unsafe move, so the SAFE pass takes the same steps as an ALL pass that
  * fired none.
@@ -228,12 +242,13 @@ struct isolation {
  * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
  * rewrites one literal alone, so none of them needs another occurrence read;
  * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
- * the occurrences it replaces. COUNT, RENAME, FM and ARCS need every
- * occurrence of their variable read, a scaled one counting as read for COUNT
- * and the MULTIPLE alone. A literal whose form cancels `x` keeps its value
- * under `x ← 0`, and gets it before `x` leaves the block by COUNT, FM, PROP
- * 3, ARCS or ENUMERATE, where `x` must not stay free once its binder is
- * gone, and before a slot RENAME, whose atoms it then need not hand over.
+ * the occurrences it replaces. COUNT, RENAME, FM, HELLY and ARCS need
+ * every occurrence of their variable read, a scaled one counting as read for
+ * COUNT and the MULTIPLE alone. A literal whose form cancels `x` keeps its
+ * value under `x ← 0`, and gets it before `x` leaves the block by COUNT, FM,
+ * PROP 3, HELLY, ARCS or ENUMERATE, where `x` must not stay free once its
+ * binder is gone, and before a slot RENAME, whose atoms it then need not
+ * hand over.
  *
  * Cost: when no conjunct of the clause gives a candidate, one walk of cached
  * sets per conjunct and nothing else. A part taken is read once, each
@@ -246,9 +261,11 @@ struct isolation {
  * pivot's holders once and builds one form per side it rewrites. RANGE
  * RENAME walks the holders of a pivot none of whose occurrences is read,
  * once, pruned at subtrees free of it and at copies of `g`, and collects the
- * binders it passes for its binder test on the way. The final pass scans the
- * holders of each last candidate once; ARCS builds `k(k − 1)` atoms over `k`
- * arcs, ENUMERATE one substitution per value and holder.
+ * binders it passes for its binder test on the way. The arcs of a variable
+ * are read once, with one scan of its holders, for HELLY and ARCS alike;
+ * HELLY builds one form per pair, stopping at the first atom past its cap,
+ * and merges each into those of its form; ARCS builds `k(k − 1)` atoms over
+ * `k` arcs, ENUMERATE one substitution per value and holder.
  */
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
