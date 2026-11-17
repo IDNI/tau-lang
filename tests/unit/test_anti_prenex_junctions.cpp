@@ -667,6 +667,36 @@ TEST_CASE("S3: a tie in count and size goes to the content-first disjunct, "
 	} while (std::next_permutation(cs.begin(), cs.end()));
 }
 
+TEST_CASE("S4: the ladder factors a shared disjunct once 2a and 2b decline") {
+	// The negative refutes 2b and the positives in the disjunctions refute
+	// 2a; no pin and no case pin, so step 6 takes the clause, and the
+	// factored disjunction is pushed on, where nothing is shared any more.
+	fixture f = make("ex x ((x y = 0 || x z = 0) && (x y = 0 || x w = 0) "
+		"&& x v != 0).");
+	REQUIRE(ap::incidence<node_t>(ap::members<node_t>(f.clause),
+		f.P).settled.empty());
+	REQUIRE(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+	REQUIRE(!ap::try_witness<node_t>(f.P[0], f.clause, f.c).has_value());
+	REQUIRE(!ap::try_case_witness<node_t>(f.P[0], f.clause,
+		f.c).has_value());
+	REQUIRE(ap::junctions_detail::factor_shared_disjunct<node_t>(
+		ap::members<node_t>(f.clause), f.P).has_value());
+	fixture g = make("ex x ((x y = 0 || x z = 0) && (x y = 0 || x w = 0) "
+		"&& x v != 0).");
+	REQUIRE(!ap::try_decompose<node_t>(g.clause, g.P, g.c).has_value());
+	const tref got = pushed_and(f);
+	check_against_source(got, f);
+	check_resolved(got, f);
+	// `x·y = 0 ∨ (x·z = 0 ∧ x·w = 0)` beside `x·v ≠ 0` gives `y′·v ≠ 0`
+	// and `(z ∪ w)′·v ≠ 0`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(y' v = 0) || !(z' w' v = 0)"));
+	CHECK(ap::members<node_t>(finished(got)).size() == 2);
+	// the floor alone expands the unfactored clause into three cases
+	CHECK(ap::members<node_t>(finished(
+		ap::expand<node_t>(g.clause, g.P, g.c))).size() == 3);
+}
+
 // --- the floor: the expansion -----------------------------------------------------
 
 TEST_CASE("R1: a conjunction no cheaper step takes is expanded") {
