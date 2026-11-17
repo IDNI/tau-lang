@@ -17,10 +17,10 @@
 // out by hand from the binder it deletes and compared up to ∧/∨ order
 // (`matches_tree_mod_and_or`); `x` is checked gone through `fv_meets`.
 //
-// Two spellings matter for the ∀ form: after `TO_NNF` a negated equation is
-// `¬(l = r)`, while a `bf_neq` atom still reaches phase 2 — `NORMALIZE_OPERATORS`
-// is phase 3 — and both must pin. The module reads a `bf_neq` and never builds
-// one (invariant 4).
+// Two spellings matter for the ∀ form: a negated equation is `¬(l = r)` or a
+// `bf_neq` atom, and both must pin, since the spelled match is
+// spelling-agnostic (§3). The module reads a `bf_neq` and never builds one
+// (invariant 4).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -251,7 +251,7 @@ TEST_CASE("W5: the plain pin at a spine, and its ∀ dual") {
 	// Each rewritten atom goes through SIMPLIFY_ATOM; phase 2's global
 	// SIMPLIFY follows (§3).
 	// ∀ form, under ¬∃x¬: the spine is a disjunction and the pin is a
-	// NEGATED equation, in either spelling still present at phase 2.
+	// NEGATED equation, in either spelling.
 	for (tref pinning : { neg(eq(x, t)), neq(x, t) }) {
 		const tref psi = disj(pinning, neg(eq0(lor(x, a))));
 		auto q = ap::try_witness_deep<node_t>(ALL, fvar("x"), psi);

@@ -458,7 +458,7 @@ bool is_pure_term(tref t, ba_type_id type, const block* X = nullptr);
  * one, and neither is anything that is no equation — a reference, a unit, a
  * temporal operator.
  *
- * A `bf_neq` atom is no equation here: after phase 3 a negative leaf is
+ * A `bf_neq` atom is no equation here: after phase 1 a negative leaf is
  * `¬(l = r)` (invariant 4), so none is left where this is asked.
  *
  * @param X when given, both sides are read PURE RELATIVE TO @p X

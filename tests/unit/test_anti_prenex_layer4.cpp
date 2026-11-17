@@ -258,7 +258,7 @@ TEST_CASE("M10: a block over a reference is frozen and re-wrapped") {
 
 TEST_CASE("M11: both spellings of a disequation give the same node") {
 	// The corpus's R22 claim, made here through the whole pipeline:
-	// phase 3's `NORMALIZE_OPERATORS` runs before the push, so the two
+	// phase 1's `NORMALIZE_OPERATORS` runs before the push, so the two
 	// inputs reach phase 4 as one formula and leave it as one node, the
 	// leaf's `∃_x (x·a)′·x·b ≠ 0`.
 	const tref a = anti_prenexed(parse("ex x (x a = 0 && x b != 0)."));

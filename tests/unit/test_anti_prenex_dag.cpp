@@ -323,7 +323,7 @@ TEST_CASE("T11: the §1 node classification") {
 	CHECK(!ap::is_literal<node_t>(conj(a, b)));
 	CHECK(same(ap::atom_of<node_t>(neg(a)), a));
 	CHECK(same(ap::atom_of<node_t>(a), a));
-	// Post phase 3 a negative leaf is `¬(f = g)`, a `wff_neg` node, so a
+	// Post phase 1 a negative leaf is `¬(f = g)`, a `wff_neg` node, so a
 	// literal is NOT `is_atomic_fm` (inv. 4).
 	CHECK(!is_atomic_fm<node_t>(neg(a)));
 }

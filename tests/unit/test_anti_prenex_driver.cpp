@@ -133,10 +133,10 @@ bool invariant_4(tref n) {
 	return clean;
 }
 
-/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phases 1
-/// and 3, §3). Inputs written with `!=` would break invariant 4 past phase 3,
-/// so the harness runs the two passes the pipeline would have run before the
-/// block is reached.
+/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phase 1,
+/// §3). Inputs written with `!=` would break invariant 4 past phase 1, so the
+/// harness runs the two passes the pipeline would have run before the block
+/// is reached.
 tref normalised(tref body) {
 	return ap::normalize_operators<node_t>(
 		ap::to_canonically_factored_nnf<node_t>(body));

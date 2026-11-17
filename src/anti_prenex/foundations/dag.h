@@ -88,8 +88,9 @@ namespace idni::tau_lang::anti_prenexing {
 // `b` are the same node.
 //
 // The remaining entries, in words. ATOM: the shapes `is_atomic_fm` lists —
-// `f = g`, `f ≤ g`, `f < g` and, before phase 3, the fused negated and
-// mirrored operators. EQUATION: after phase 3 never `f ≠ g` (invariant 4).
+// `f = g`, `f ≤ g`, `f < g` and, before phase 1's operator normalisation,
+// the fused negated and mirrored operators. EQUATION: never `f ≠ g` after it
+// (invariant 4).
 // PLAIN conjunct: a literal, a binder or a reference. DISJUNCTIVE conjunct:
 // an ∨-node, a negative tree included.
 
@@ -213,18 +214,18 @@ void set_neg(tref n, tref negated);
 
 // --- classification (§1 literals and trees) -------------------------------------
 
-/// `f < g`, the one order spelling over an arithmetic type after phase 3
-/// (invariant 4); a `≤` there Debug-asserts as a phase 3 bug. Every order
-/// atom the module builds is a `<`, so of the order-operator construction
-/// hooks it meets that one alone.
+/// `f < g`, the one order spelling over an arithmetic type after phase 1
+/// (invariant 4); a `≤` there Debug-asserts as a normalisation bug. Every
+/// order atom the module builds is a `<`, so of the order-operator
+/// construction hooks it meets that one alone.
 template <NodeType node> bool is_order_atom(tref n);
 /// One `¬` over an atom.
 template <NodeType node> bool is_negated_atom(tref n);
-/// An atom or a negated atom. NOT the same as `is_atomic_fm`: after phase 3
+/// An atom or a negated atom. NOT the same as `is_atomic_fm`: after phase 1
 /// a negative leaf is `¬(f = g)`, a `wff_neg` node (invariant 4), which
 /// `is_atomic_fm` rejects.
 template <NodeType node> bool is_literal(tref n);
-/// `¬(f = g)`. After phase 3 a "negated equation" is every negative leaf (§1).
+/// `¬(f = g)`. After phase 1 a "negated equation" is every negative leaf (§1).
 template <NodeType node> bool is_negated_equation(tref n);
 /// The atom under a literal (the literal itself if it is not negated).
 template <NodeType node> tref atom_of(tref literal);

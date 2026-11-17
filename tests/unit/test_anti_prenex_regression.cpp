@@ -125,11 +125,12 @@ TEST_SUITE("anti_prenex/regression") {
 
 // --- AntiPrenexBlock0Arg: the one-argument pipeline on pure BA ---------------------
 
-TEST_CASE("R1: a formula without a quantifier is returned unchanged") {
+TEST_CASE("R1: a formula without a quantifier leaves phase 1 as simplified") {
 	// AntiPrenexBlock0Arg / "quantifier-free formula is returned
-	// unchanged": §3's entry test.
+	// unchanged": neither equation is a pin and neither sum is constant, so
+	// phase 1 keeps both atoms, up to ∧ order.
 	tref fm = parse("xy = 0 && wz = 0.");
-	CHECK(ap::anti_prenex<node_t>(fm).value() == fm);
+	CHECK(matches_wff_mod_and_or(anti_prenexed(fm), "xy = 0 && wz = 0"));
 }
 
 TEST_CASE("R2: a pin eliminates its binder and lands in the sibling") {
@@ -152,7 +153,7 @@ TEST_CASE("R3: a lone pin leaves T") {
 
 TEST_CASE("R4: excluded middle under a ∀ binder folds to T") {
 	// AntiPrenexBlock0Arg / "all-block dualization: all x (x=0 || x!=0)":
-	// phase 3 spells the disequation as a formula negation and the result
+	// phase 1 spells the disequation as a formula negation and the result
 	// join's complement rule decides the disjunction (§3).
 	tref got = anti_prenexed(parse("all x (x = 0 || x != 0)."));
 	CHECK(tau::get(got).equals_T());
@@ -373,7 +374,7 @@ TEST_CASE("R21: a disequation is not dropped, two-variable block") {
 
 TEST_CASE("R22: both spellings of a disequation give the same answer") {
 	// leaf_clause / "the bf_neq spelling gives the same answer as
-	// !(= 0)": phase 3's `NORMALIZE_OPERATORS` is what makes the two
+	// !(= 0)": phase 1's `NORMALIZE_OPERATORS` is what makes the two
 	// spellings one node (§3, invariant 4).
 	tref a = anti_prenexed(parse("ex x (x a = 0 && x b != 0)."));
 	tref b = anti_prenexed(parse("ex x (x a = 0 && !(x b = 0))."));

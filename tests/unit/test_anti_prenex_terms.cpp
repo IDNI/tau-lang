@@ -1473,7 +1473,7 @@ TEST_CASE("is_pure_equation: an equation through one ¬, never an order atom") {
 	CHECK(!ap::is_pure_equation<node_t>(order_atom(tbf("x"), tbf("y"))));
 	// a reference on a side refuses the equation
 	CHECK(!ap::is_pure_equation<node_t>(wff("x & r(y) = 0")));
-	// a `bf_neq` atom is no equation here: after phase 3 a negative leaf is
+	// a `bf_neq` atom is no equation here: after phase 1 a negative leaf is
 	// `¬(l = r)` (invariant 4) and none of these is left
 	tref neq = wff("x != y");
 	REQUIRE(is_child<node_t>(neq, tau::bf_neq));

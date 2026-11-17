@@ -14,7 +14,7 @@
  * The phases run under the call's `call_scope` (ctx.h). Every check point
  * and every FAIL sits inside phase 4 or `decide_leftovers`, so the call's
  * failed flag is read right after each and its expired flag once phase 5 has
- * run.
+ * run; a formula that leaves after phase 1 reads neither.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
@@ -32,9 +32,9 @@ namespace anti_prenex_detail {
 
 /// Does `phi` carry a quantifier anywhere: a formula binder (`wff_ex` /
 /// `wff_all`) or a term-level functional one (`bf_fex` / `bf_fall`)? Both
-/// count, because phases 0 and 1 work on functional chains too (§3). The
-/// search enters everything, temporal bodies and reference arguments
-/// included.
+/// count, because a chain phase 1 kept still meets phase 4's conversion
+/// (§1, §3). The search enters everything, temporal bodies and reference
+/// arguments included.
 template <NodeType node>
 bool carries_quantifier(tref phi) {
 	using tau = tree<node>;
@@ -139,22 +139,21 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// operand, and the n-ary builders' seed, fold away only while they are on.
 	DBG(assert(tree<node>::use_hooks);)
 	phi = tree<node>::trim_right_sibling(phi);
-	// §3's entry test: with no quantifier of either kind there is nothing
-	// to push and nothing to resolve, so the formula comes back as the
-	// SAME node — no phase runs, and no atom is re-spelled either.
-	if (!anti_prenex_detail::carries_quantifier<node>(phi))
-		return r.with_assert_check_value(phi);
 	const call_scope call(time_limit);
 	// 0. Binder ids by depth: it makes every later substitution
 	//    capture-safe and lets alpha-variants share one node (§3).
 	phi = canonicalise_binder_ids<node>(phi);
-	// 1. Resolve the functional chains the callback does not keep,
-	//    then NNF, then the one `ref_args` simplification of the
-	//    run, which establishes invariant 6 for reference arguments
-	//    (§3).
+	// 1. The operator normalisation precedes NNF, so NEG, the joins and every
+	//    atom's simplification meet one spelling of each literal (invariant
+	//    4); the one `ref_args` simplification gives invariant 6 (§3).
 	phi = resolve_functional_quantifiers_plain<node>(phi, kf);
+	phi = normalize_operators<node>(phi);
 	phi = to_canonically_factored_nnf<node>(phi);
 	phi = simplify<node>(phi, regime::plain, {}, true);
+	// Nothing to push: the formula leaves simplified. Phase 1 reaches no
+	// check point and no FAIL, so no flag of the call is read (§3).
+	if (!anti_prenex_detail::carries_quantifier<node>(phi))
+		return r.with_assert_check_value(phi);
 	// 2. The deep witness pass, then the global simplification it
 	//    leaves to its caller (§3, `TRY_WITNESS_DEEP`).
 	const tref pre_witness = phi;
@@ -162,9 +161,6 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// Nothing rewritten, nothing to clean up after phase 1's
 	// simplification.
 	if (phi != pre_witness) phi = simplify<node>(phi);
-	// 3. `f ≠ 0 ↦ ¬(f = 0)` and the fused comparisons, after phase 2
-	//    by the fixed order (§3).
-	phi = normalize_operators<node>(phi);
 	// 4. The one conversion, then every quantifier run pushed inward
 	//    and eliminated over its final matrix (§4, §5).
 	phi = process_all_blocks<node>(phi, kf);

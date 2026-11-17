@@ -22,8 +22,8 @@
 //  5. phase 1 resolves a functional-quantifier chain under the default
 //     callback and keeps it under a keep-all one, which is handed the chain
 //     NODE (its prefix read off with `strip_chain`).
-//  6. §3's entry test: a formula with NO QUANTIFIER of either kind — formula
-//     binder or functional — is returned as the same tref.
+//  6. a formula with NO QUANTIFIER of either kind after phase 1 — formula
+//     binder or functional — is returned there as phase 1 simplified it.
 //  7. §5 block setup: a block variable with no type is an error of the call,
 //     and a binder over a time variable is dropped.
 //
@@ -159,7 +159,7 @@ TEST_CASE("P1: parsed inputs with binders come out as worked out, invariant-4 "
 		// its pin `x = 0`
 		{ "ex x ((a = 0 && !(b = 0)) || (x = 0 && c = 0))",
 			"(a = 0 && !(b = 0)) || c = 0" },
-		// a `!=` atom, which phase 3 turns into a formula negation; the
+		// a `!=` atom, which phase 1 turns into a formula negation; the
 		// weak pin `x ∪ a = 0` (witness 0, residual `a = 0`) leaves
 		// `a = 0 ∧ ¬(t = 0)`
 		{ "ex x (x != t && (x | a) = 0)", "a = 0 && !(t = 0)" },
@@ -273,24 +273,26 @@ TEST_CASE("P4: a functional-quantifier chain is resolved at phase 1, or kept") {
 	CHECK(tau::get(seen[0][0].first).is(tau::variable));
 }
 
-// --- 4. the entry test ------------------------------------------------------------
+// --- 4. the exit without a quantifier --------------------------------------------
 
-TEST_CASE("P5: without a quantifier the input comes back as the same node") {
-	tref a = bvar("a"), y = tau::trim(bvar("y"));
-	// No quantifier at all — and deliberately a shape SIMPLIFY would
-	// change, to show that no phase ran.
-	const tref plain = conj(eq0(lor(a, a)), neq(a, bvar("b")));
-	CHECK(pipeline(plain) == plain);
-	// A FUNCTIONAL quantifier is a quantifier for §3's entry test: phase 0
-	// canonicalises its subscript and phase 1 resolves its chain, so this
-	// one DOES enter the pipeline and comes out resolved.
+TEST_CASE("P5: without a quantifier the input leaves phase 1 simplified") {
+	tref a = bvar("a"), b = bvar("b"), y = tau::trim(bvar("y"));
+	// `a ∪ a` folds to `a` at construction, so the input is
+	// `a = 0 ∧ a ≠ b`: `≠` becomes `¬(a = b)`, and the strict pin `a = 0`
+	// rewrites it to `¬(0 = b)`, whose sum `b` decides nothing.
+	const tref plain = conj(eq0(lor(a, a)), neq(a, b));
+	const tref got_plain = pipeline(plain);
+	CHECK(invariant_4(got_plain));
+	CHECK(matches_tree_mod_and_or(got_plain,
+		conj(eq0(a), neg(eq(_0<node_t>(tau_type_id<node_t>()), b)))));
+	// A chain phase 1 resolves leaves no quantifier, so this formula leaves
+	// there too: `∀_y(y ∪ z)` is `(0 ∪ z)·(1 ∪ z)`, that is `z`.
 	const tref chain = tb::build_functional_quantifiers(
 		{{ y, tb::all }}, lor(bvar("y"), bvar("z")));
 	const tref only_chain = eq0(lor(a, chain));
 	REQUIRE(holds(only_chain, tau::bf_fall));
 	tref got = pipeline(only_chain);
-	CHECK(got != only_chain);
-	CHECK(!holds(got, tau::bf_fall));
+	CHECK(matches_tree_mod_and_or(got, eq0(lor(a, bvar("z")))));
 	// Under a keep-all callback phase 1 keeps it, and phase 4's conversion
 	// slides it: its piece is closed and folds whatever the callback says
 	// (§1), `∀_y(y ∪ z)` being `z`.
@@ -320,6 +322,18 @@ TEST_CASE("P6: a `!=` leaves as a formula negation over an equation") {
 	CHECK(holds(got, tau::bf_eq));
 	CHECK(matches_tree_mod_and_or(got, conj(eq0(a), neg(eq0(t)))));
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("P6b: a fused order literal meets its complement's spelling in "
+	"phase 1") {
+	// `c ≮ 1` is `¬(c < 1)` before NNF, so phase 1 spells it `¬(c = 0)`
+	// beside `c = 0` from `c < 1`: the disjunction joins to `T`, and the
+	// pin `x = 3` then discharges the binder.
+	const tref phi = wff("ex x (x:bv[8] = { 3 }:bv[8] && (c:bv[8] < { 1 }:bv[8]"
+		" || c:bv[8] !< { 1 }:bv[8]))");
+	CHECK(tau::get(anti_prenexed(phi)).equals_T());
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- 6. block setup: typing and time binders -------------------------------------
 

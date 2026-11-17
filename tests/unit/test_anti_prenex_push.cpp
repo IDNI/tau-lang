@@ -145,10 +145,10 @@ struct fixture {
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
 };
 
-/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phases 1
-/// and 3, §3). Inputs written with `!=` would break invariant 4 past phase 3,
-/// so the harness runs the two passes the pipeline would have run before the
-/// block is reached.
+/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phase 1,
+/// §3). Inputs written with `!=` would break invariant 4 past phase 1, so the
+/// harness runs the two passes the pipeline would have run before the block
+/// is reached.
 tref normalised(tref body) {
 	return ap::normalize_operators<node_t>(
 		ap::to_canonically_factored_nnf<node_t>(body));
@@ -313,7 +313,7 @@ TEST_CASE("P7: an atom is a one-literal clause and resolves") {
 }
 
 TEST_CASE("P8: a negated atom is a one-literal clause and resolves") {
-	// `¬(x·y = 0)` is what phase 3 leaves of `x·y ≠ 0` (invariant 4), and
+	// `¬(x·y = 0)` is what phase 1 leaves of `x·y ≠ 0` (invariant 4), and
 	// `∃_x x·y ≠ 0` is `y ≠ 0`.
 	fixture f = make("ex x (x y != 0).");
 	const tref got = pushed(f);

@@ -891,8 +891,7 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 	if (!eq && !neq) return negated ? build_wff_neg<node>(res) : res;
 	std::tie(l, r) = sides(res);
 	const bool diseq = eq == negated;
-	// `0` decides `=` as `T` and a nonzero constant as `F`, dually for `≠`,
-	// which phase 1 meets before NORMALIZE_OPERATORS.
+	// `0` decides `=` as `T` and a nonzero constant as `F`, dually for `≠`.
 	auto decided = [eq](bool zero) {
 		return zero == eq ? tau::_T() : tau::_F(); };
 	// The conversion's width, `0` when none is asked.

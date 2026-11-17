@@ -117,12 +117,11 @@ std::optional<tref> witness_with(tref x, tref psi, regime rg, const block& X,
 
 /// The POSITIVE EQUATION the pin match reads off a spine member, in `Q`'s
 /// form (§3). For `Q = ∃` the member itself, when it is an equation. For
-/// `Q = ∀`, under `¬∃x¬`, the equation under a NEGATED one — `¬(l = r)` after
-/// `TO_NNF`, or a `bf_neq` atom, which is still a spelling at phase 2, since
-/// `NORMALIZE_OPERATORS` is phase 3. Reading a `bf_neq` is allowed; only
-/// BUILDING one is not (invariant 4), and the equation built here is a
-/// `bf_eq`. `nullptr` for anything else — an atom that cannot pin, a
-/// reference, a unit, a temporal operator.
+/// `Q = ∀`, under `¬∃x¬`, the equation under a NEGATED one — `¬(l = r)`, or
+/// a `bf_neq` atom, since the spelled match is spelling-agnostic (§3).
+/// Reading a `bf_neq` is allowed; only BUILDING one is not (invariant 4), and
+/// the equation built here is a `bf_eq`. `nullptr` for anything else — an
+/// atom that cannot pin, a reference, a unit, a temporal operator.
 template <NodeType node>
 tref pin_equation(tref m, quantifier<node> Q) {
 	using tau = tree<node>;

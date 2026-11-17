@@ -158,7 +158,7 @@ TEST_CASE("N1: a negated atom keeps its `¬`, never a fused operator") {
 		conj(neg(a), tau::build_wff_always(neg(atom("b")))), false);
 	CHECK(no_fused_atoms(nnf(deep)));
 	// TO_NNF never touches an atom at all; rewriting a fused one is
-	// `NORMALIZE_OPERATORS`' job, in phase 3.
+	// `NORMALIZE_OPERATORS`' job, in phase 1.
 	CHECK(no_fused_atoms(nnf(conj(a, atom("b")))));
 }
 

@@ -90,7 +90,8 @@ bool holds_fused_operator(tref phi);
  *
  * The negated rewrites are total-order laws and are unsound for a lattice
  * order, which is why the guard is on the type and not on the operator alone.
- * A comparison is rewritten together with its `¬`. Postcondition for
+ * A comparison is rewritten together with its `¬`, wherever it stands, so the
+ * input need not be in NNF and `¬(f ≠ 0)` becomes `f = 0`. Postcondition for
  * arithmetic-typed content where the order is total: only `<` remains, under
  * at most one `¬` (invariant 4).
  *
