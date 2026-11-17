@@ -520,9 +520,10 @@ TEST_CASE("K3: `ctx.case_max` refuses a wider case pin, and the floor "
 	"expands") {
 	// The knob is read off the component's ctx, which copies it at setup,
 	// so the fixture is made under the guard. With no case pin left, and no
-	// literal member for the decomposition's census, the floor expands the
-	// disjunction: each case holds its branch's pin as a plain conjunct, so
-	// `x` settles and the leaf resolves it.
+	// atom in both signs for the decomposition's census (`c = 0` and
+	// `c′ = 0` are different atoms in an atomless type), the floor expands
+	// the disjunction: each case holds its branch's pin as a plain conjunct,
+	// so `x` settles and the leaf resolves it.
 	case_max_guard cap(1);
 	fixture f = make("ex x (((c = 0 && x = a) || (c' = 0 && x = b)) "
 		"&& x y = 0).");
@@ -579,8 +580,9 @@ TEST_CASE("K4: each case-witness branch reads the clock first") {
 
 TEST_CASE("S1: a disjunct meeting the block that two ∨-conjuncts share is "
 	"factored out") {
-	// `(x·y = 0 ∨ x·z = 0) ∧ (x·y = 0 ∨ x·w = 0)` is
-	// `x·y = 0 ∨ (x·z = 0 ∧ x·w = 0)`, which 2d pushes disjunct by disjunct.
+	// The direct call factors `(x·y = 0 ∨ x·z = 0) ∧ (x·y = 0 ∨ x·w = 0)`
+	// into `x·y = 0 ∨ (x·z = 0 ∧ x·w = 0)`. The ladder takes this
+	// all-positive clause with 2b first, so `pushed_and` checks 2b's result.
 	fixture f = make("ex x ((x y = 0 || x z = 0) && (x y = 0 || x w = 0)).");
 	const trefs cs = ap::members<node_t>(f.clause);
 	REQUIRE(cs.size() == 2);
@@ -673,8 +675,9 @@ TEST_CASE("R1: a conjunction no cheaper step takes is expanded") {
 	// consistent; neither disjunct pins `x`, so there is no pin and no
 	// case pin; no atom is both-signed, so the decomposition declines. The
 	// floor expands the disjunction into two cases, neither dead nor `T`:
-	// `x·y = 0 ∧ x·z ≠ 0`, then `x·w = 0` under `x·y ≠ 0`, each a clause of
-	// literals that settles and resolves at the leaf.
+	// `x·y = 0 ∧ x·z ≠ 0`, then `x·w = 0 ∧ x·z ≠ 0`; the cases may overlap
+	// (§6), and each is a clause of literals that settles and resolves at
+	// the leaf.
 	fixture f = make("ex x ((x y = 0 || x w = 0) && x z != 0).");
 	const ap::incidence_result<node_t> inc =
 		ap::incidence<node_t>(ap::members<node_t>(f.clause), f.P);

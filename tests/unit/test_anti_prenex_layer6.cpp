@@ -27,9 +27,10 @@
 // carries `sbf`, whose constants parse as `{A}:sbf`.
 //
 // A case naming `L`<n> shares its input with that case of
-// tests/unit/test_anti_prenex_layer5.cpp, one naming `C`<n> with
-// tests/unit/test_anti_prenex_decompose.cpp, and one naming `X`<n> with
-// tests/unit/test_anti_prenex_expand.cpp.
+// tests/unit/test_anti_prenex_layer5.cpp, except L18 (its second disjunction
+// holds `x·z = 0` here, `x·u = 0` there) and L23 (untyped here, typed there);
+// one naming `C`<n> shares with tests/unit/test_anti_prenex_decompose.cpp,
+// and one naming `X`<n> with tests/unit/test_anti_prenex_expand.cpp.
 //
 // Parsing note: a parsed quantifier's body runs to the RIGHT END and
 // juxtaposition is conjunction, so every input keeps its parentheses.
@@ -128,10 +129,9 @@ constexpr std::chrono::steady_clock::duration no_time =
 TEST_SUITE("anti_prenex/layer6") {
 
 TEST_CASE("M1: the inputs that reach the conjunction's floor resolve") {
-	// L17–L23 and L26, whose comments give each route: no cheaper step
-	// takes the clause and no atom sits at member tops in both signs, so
-	// TRY_DECOMPOSE declines and EXPAND distributes; every case re-enters
-	// the ladder and resolves.
+	// L17–L23 and L26, whose comments give each route. All but L23 reach
+	// EXPAND (L18 over the clause phase 1 folded); L23, untyped, is one
+	// component with no negative and no X-free leaf, so §6's 2b takes it.
 	// L21's all-positive first case is `T` at `x := 0` and decides every
 	// ∨-join on the way up.
 	// Each case `x·p = 0` beside the negated `x·q = 0` and the positives `P`
