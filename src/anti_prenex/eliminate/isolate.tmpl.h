@@ -314,16 +314,21 @@ bool same_form(const read_conjunct<node>& a, const occurrence& oa,
 		&& ra.constant() == rb.constant() && same_summands<node>(ra, rb);
 }
 
-/// §7 THE ARCS of one variable, read once for HELLY and ARCS: each arc's
-/// start and length, the guards, and for THE PAIR TEST each arc's widest
-/// literal and the variables of its literals but the variable.
+/// §7 THE ARCS of one variable, read once for HELLY, WINDOW FM and ARCS:
+/// each arc `b·x ⊟ s ≤ d` as its start, length and `b`, the guards, and for
+/// THE PAIR TEST each arc's widest literal and the variables of its literals
+/// but the variable.
 struct arc_reading {
 	std::vector<std::pair<arith_form, arith_form>> arc;
+	/// Each arc's `b`.
+	std::vector<modular_word> coefficient;
 	trefs guards;
 	std::vector<size_t> wide;
 	std::vector<trefs> vars;
 	/// An arc read from a disequation.
 	bool diseq = false;
+	/// An arc with `b ≠ 1`, which HELLY and ARCS decline.
+	bool non_unit = false;
 
 	/// THE PAIR TEST of the arcs @p a and @p b.
 	template <NodeType node>
@@ -535,13 +540,14 @@ private:
 	void convert(size_t i, size_t below);
 	/// CONVERT's disequation for @p o in the conjunct @p k.
 	tref converted(size_t k, const occurrence& o);
-	/// The final pass: FM, HELLY, ARCS or ENUMERATE on each LAST candidate.
+	/// The final pass: FM, HELLY or WINDOW FM, ARCS or ENUMERATE on each
+	/// LAST candidate.
 	void last_moves();
 	/// THE ARCS of the variable @p i, its guards built; nothing when an
 	/// occurrence is no arc.
 	std::optional<arc_reading> read_arcs(size_t i);
-	/// HELLY on the variable @p i, its arcs @p r; false, nothing touched,
-	/// when it declines.
+	/// HELLY, else WINDOW FM, on the variable @p i, its arcs @p r; false,
+	/// nothing touched, when both decline.
 	bool helly(size_t i, const arc_reading& r);
 	/// ARCS on the last variable @p i, its arcs @p r; false as for `helly`.
 	bool arcs(size_t i, const arc_reading& r);
@@ -1384,7 +1390,7 @@ void part_isolation<node>::isolate_variable(size_t i) {
 		}
 	}
 	if (unsat || !window_fm_atoms_max) return;
-	// HELLY's own condition stands in for RE_CHECK.
+	// The own conditions of HELLY and WINDOW FM stand in for RE_CHECK.
 	if (const std::optional<arc_reading> r = read_arcs(i)) helly(i, *r);
 }
 
@@ -1416,7 +1422,7 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	for (size_t k : vs[i].holders) if (cs[k].c) hs.push_back(k);
 	std::ranges::sort(hs, [this](size_t a, size_t b) {
 		return subtree_less<node>{}(cs[a].c, cs[b].c); });
-	// An END: an order atom on `±x ⊞ t`, its other side free of `x`.
+	// An END: an order atom on `a·x ⊞ t`, its other side free of `x`.
 	struct end {
 		size_t k;
 		occurrence o;
@@ -1439,7 +1445,8 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			return c == one || c == top;
 		};
 		if (os.empty()) continue;
-		if (e.order && os.size() == 1 && plus_or_minus(os[0]))
+		if (e.order && os.size() == 1 && (os[0].kind == kind::affine
+			|| os[0].kind == kind::scaled))
 			ends.push_back({ k, os[0], (os[0].side == 0) == e.r.negated(),
 				!e.r.negated() });
 		else if ((e.order && os.size() == 2 && plus_or_minus(os[0])
@@ -1512,12 +1519,16 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 		return plus(std::move(u), n.lower ? one : top);
 	};
 	r.arc.reserve(in.size());
-	// The side `c·x ⊞ t` in `[lo, hi]`.
-	auto interval = [&](const modular_word& c, const arith_form& t,
+	r.coefficient.reserve(in.size());
+	// The side `a·x ⊞ t` in `[lo, hi]`, `b` the lesser of `a` and `⊟a`.
+	auto interval = [&](const modular_word& a, const arith_form& t,
 		const arith_form& lo, const arith_form& hi)
 	{
-		r.arc.emplace_back(c == one ? sum(lo, t, true) : sum(t, hi, true),
+		modular_word b = std::min(a, -a);
+		r.arc.emplace_back(a == b ? sum(lo, t, true) : sum(t, hi, true),
 			sum(hi, lo, true));
+		r.non_unit = r.non_unit || b != one;
+		r.coefficient.push_back(std::move(b));
 	};
 	for (const input& h : in) {
 		if (h.other == SIZE_MAX) {
@@ -1538,6 +1549,7 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			r.diseq = true;
 			r.arc.emplace_back(plus(scaled(e.r.rest(os[0]), -c.inverse()),
 				one), arith_form(top - one));
+			r.coefficient.push_back(one);
 			continue;
 		}
 		// The left side `y` against `y ⊞ δ`.
@@ -1556,28 +1568,62 @@ template <NodeType node>
 bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 	if (!window_fm_atoms_max || r.diseq) return false;
 	const size_t k = r.arc.size();
-	// One arc makes no pair, so its length may be any term.
-	if (k > 1) {
-		std::vector<modular_word> lengths;
-		lengths.reserve(k);
-		for (const auto& a : r.arc) {
-			if (!a.second.terms.empty()) return false;
-			lengths.push_back(a.second.constant);
-		}
-		// The `m` longest arcs hold at most 2ⁿ points: their lengths sum to
-		// at most `2ⁿ − m`, in words without overflow.
+	// One unit arc makes no pair, so its length may be any term.
+	if (k == 1 && r.non_unit) return false;
+	const std::vector<modular_word>& b = r.coefficient;
+	std::vector<modular_word> d;
+	d.reserve(k);
+	for (const auto& a : r.arc) {
+		if (k > 1 && !a.second.terms.empty()) return false;
+		d.push_back(a.second.constant);
+	}
+	// HELLY: the `m` longest arcs hold at most 2ⁿ points, their lengths
+	// summing to at most `2ⁿ − m` in words without overflow.
+	auto helly_fits = [&] {
 		const size_t m = std::min<size_t>(k, 3);
-		std::ranges::partial_sort(lengths,
-			lengths.begin() + static_cast<std::ptrdiff_t>(m),
+		std::vector<modular_word> longest = d;
+		std::ranges::partial_sort(longest,
+			longest.begin() + static_cast<std::ptrdiff_t>(m),
 			std::ranges::greater{});
 		modular_word total(width);
 		for (size_t j = 0; j < m; ++j) {
-			modular_word next = total + lengths[j];
+			modular_word next = total + longest[j];
 			if (next < total) return false;
 			total = std::move(next);
 		}
-		if (top - modular_word(width, m - 1) < total) return false;
-	}
+		return !(top - modular_word(width, m - 1) < total);
+	};
+	// `u·m + e ≤ 2ⁿ − 1` over the integers.
+	auto below = [](const modular_word& u, const modular_word& m,
+		const modular_word& e)
+	{
+		const std::optional<modular_word> p = u.mul_exact(m);
+		return p && !(*p + e < *p);
+	};
+	// WINDOW FM: the window, a unit arc of least length `c`; `d ≥ b − 1` and
+	// one arc at most with `b > 1`, else a remainder or a floor; at most
+	// `2ⁿ − 1` each `bᵢ·c + dᵢ` and, off the window, `bᵢ·(c + dⱼ) + dᵢ`.
+	auto window_fits = [&] {
+		std::optional<size_t> w;
+		for (size_t a = 0; a < k; ++a)
+			if (b[a] == one && (!w || d[a] < d[*w])) w = a;
+		if (!w) return false;
+		const modular_word& c = d[*w];
+		for (size_t a = 0; a < k; ++a) {
+			if (a == *w) continue;
+			if (d[a] < b[a] - one || !below(b[a], c, d[a])) return false;
+			for (size_t q = a + 1; q < k; ++q) {
+				if (q == *w) continue;
+				if (b[a] != one && b[q] != one) return false;
+				const size_t j = b[q] == one ? q : a, s = j == q ? a : q;
+				const modular_word m = c + d[j];
+				if (m < c || !below(b[s], m, d[s])) return false;
+			}
+		}
+		return true;
+	};
+	if (k > 1 && (r.non_unit || !helly_fits()) && !window_fits())
+		return false;
 	// Each pair atom `¬(c < f)` as `f` and `c`. An atom on `P ⊞ k₁` merges
 	// one on `P ⊞ k₂` when together they hold at most 2ⁿ + 1 points: as arcs
 	// of `P` they then meet in one arc or none.
@@ -1598,15 +1644,26 @@ bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 		return true;
 	};
 	for (size_t a = 0; a < k && !empty; ++a)
-		for (size_t b = a + 1; b < k && !empty; ++b) {
-			if (!r.admits<node>(a, b)) return false;
-			const modular_word& db = r.arc[b].second.constant;
-			const arith_signed_form parts[] = { { &r.arc[b].first, false },
-				{ &r.arc[a].first, true } };
+		for (size_t q = a + 1; q < k && !empty; ++q) {
+			if (!r.admits<node>(a, q)) return false;
+			// `bᵢ × sⱼ ⊟ sᵢ ⊞ bᵢ·dⱼ ≤ bᵢ·dⱼ + dᵢ`, `j` a unit arc, the
+			// later one of two.
+			const size_t j = b[q] == one ? q : a, s = j == q ? a : q;
+			const modular_word& bi = b[s];
+			const arith_form& sj = r.arc[j].first;
+			std::optional<arith_form> scaled_sj;
+			if (bi != one) scaled_sj = scaled(form_rest{ &sj,
+				sj.terms.size() }, bi);
+			const arith_signed_form parts[] = {
+				{ scaled_sj ? &*scaled_sj : &sj, false },
+				{ &r.arc[s].first, true } };
 			arith_form f = arith_form_sum<node>(parts);
-			f.constant = f.constant + db;
-			// `dᵢ + dⱼ ≤ 2ⁿ − 2`: no wrap.
-			const modular_word c = r.arc[a].second.constant + db;
+			const modular_word bd = bi * d[j];
+			f.constant = f.constant + bd;
+			// The static conditions keep `bᵢ·dⱼ + dᵢ` from wrapping; at
+			// `2ⁿ − 1` the atom is `T`.
+			const modular_word c = bd + d[s];
+			if (c == top) continue;
 			if (f.terms.empty()) {
 				empty = c < f.constant;
 				continue;
@@ -1632,7 +1689,7 @@ bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 template <NodeType node>
 bool part_isolation<node>::arcs(size_t i, const arc_reading& r) {
 	const size_t k = r.arc.size();
-	if (k > arc_max) return false;
+	if (k > arc_max || r.non_unit) return false;
 	for (size_t a = 0; a < k; ++a)
 		for (size_t b = a + 1; b < k; ++b)
 			if (!r.admits<node>(a, b)) return false;

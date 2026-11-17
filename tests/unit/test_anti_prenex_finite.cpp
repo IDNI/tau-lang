@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <string>
 
 using namespace idni::tau_lang;
@@ -3291,18 +3292,19 @@ TEST_CASE("S18: the points of the longest arcs") {
 		check_helly("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 4 }:bv[3]", 3);
 	}
-	SUBCASE("2ⁿ + 1 and 2ⁿ + 2: HELLY declines") {
-		// lengths 2, 2, 2 and 3, 2, 2
-		check_no_helly("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
+	SUBCASE("2ⁿ + 1 and 2ⁿ + 2: past HELLY, inside WINDOW FM") {
+		// lengths 2, 2, 2 and 3, 2, 2: the window `c = 2` and the two
+		// others sum to at most 2ⁿ − 1
+		check_helly("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
-			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]");
-		check_no_helly("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
+			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]", 3);
+		check_helly("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
-			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]");
-		// k = 2, lengths 3 and 4: `x` on both sides of the first keeps
-		// COUNT, which the pigeonhole would answer `T`, out.
-		check_no_helly("x:bv[3] - a:bv[3] < x:bv[3] - a:bv[3] + { 4 }:bv[3] "
-			"&& x:bv[3] + b:bv[3] < { 5 }:bv[3]");
+			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]", 3);
+		// k = 2, lengths 3 and 4, `c + d = 2ⁿ − 1`: `x` on both sides of
+		// the first keeps COUNT, which the pigeonhole would answer `T`, out.
+		check_helly("x:bv[3] - a:bv[3] < x:bv[3] - a:bv[3] + { 4 }:bv[3] "
+			"&& x:bv[3] + b:bv[3] < { 5 }:bv[3]", 3);
 	}
 	SUBCASE("2ⁿ + 3, meeting pairwise with no common point: F, not HELLY") {
 		// [0, 3], [3, 6] and [6, 0]
@@ -3408,6 +3410,399 @@ TEST_CASE("S18: a disequation beside the arcs: HELLY declines, ARCS takes x") {
 	const auto iso = isolate(f);
 	CHECK(holds(iso.indep, tau::wff_or));
 	check_eliminated(iso, f);
+}
+
+} // TEST_SUITE
+
+// --- WINDOW FM -------------------------------------------------------------------
+
+namespace {
+
+/// The arcs `¬(d < a × x ⊞ t)` over bv[n], `a × x ⊞ t` in `[0, d]`, built
+/// as trees: a case is read without a parse.
+struct window_rows {
+	size_t n;
+	size_t type = bv_type_id<node_t>(n);
+	uint64_t N = uint64_t{1} << n, F = N - 1;
+
+	tref k(int64_t v) const {
+		return pack_modular_constant<node_t>(type,
+			modular_word(n, static_cast<uint64_t>(v) & F).to_bits());
+	}
+	tref var(const char* name) const {
+		return tau::build_bf_variable(name, type);
+	}
+	tref x() const { return var("x"); }
+	/// `¬(d < a × xt ⊞ t)`.
+	tref arc(tref xt, int64_t a, tref t, int64_t d) const {
+		const tref ax = (static_cast<uint64_t>(a) & F) == 1 ? xt
+			: build_bf_mul<node_t>(xt, k(a));
+		return tau::build_wff_neg(tau::build_bf_lt(k(d),
+			build_bf_add<node_t>(ax, t)));
+	}
+	/// `∃x body(x)`.
+	tref ex_x(const std::function<tref(tref)>& body) const {
+		return tau::build_wff_ex(tau::build_variable("x", type), body(x()),
+			false);
+	}
+	/// BRUTE FORCE: `∃x body(x)` as the disjunction of its 2ⁿ instances.
+	tref brute(const std::function<tref(tref)>& body) const {
+		tref d = body(k(0));
+		for (uint64_t v = 1; v < N; ++v)
+			d = tau::build_wff_or(d, body(k(static_cast<int64_t>(v))));
+		return d;
+	}
+	/// `b`, the lesser of `a` and `⊟a`.
+	uint64_t b_of(int64_t a) const {
+		const uint64_t m = static_cast<uint64_t>(a) & F;
+		return std::min(m, (N - m) & F);
+	}
+};
+
+/// `∃x body` over bv[n] isolated with ARCS and ENUMERATE off.
+std::optional<ap::isolation<node_t>> window_isolate(tref quantified) {
+	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	fixture f = make(quantified);
+	return ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
+}
+
+/// The isolation took `x` out and left a conjunction alone.
+bool conjunctive(const std::optional<ap::isolation<node_t>>& iso) {
+	return iso && iso->X.empty() && iso->conjuncts.empty()
+		&& !holds(iso->indep, tau::wff_or);
+}
+
+/// The conditions of HELLY or WINDOW FM over the arcs `(b, d)`, the
+/// remainder `d ≥ b − 1` included.
+bool fits(const std::vector<std::pair<uint64_t, uint64_t>>& arcs, uint64_t N)
+{
+	std::vector<uint64_t> unit;
+	for (const auto& [b, d] : arcs) if (b == 1) unit.push_back(d);
+	if (unit.size() == arcs.size()) {
+		std::vector<uint64_t> l = unit;
+		std::ranges::sort(l, std::greater{});
+		const size_t m = std::min<size_t>(l.size(), 3);
+		uint64_t total = 0;
+		for (size_t j = 0; j < m; ++j) total += l[j];
+		if (arcs.size() < 2 || total + m <= N) return true;
+	}
+	if (unit.empty()) return false;
+	const size_t w = static_cast<size_t>(std::ranges::min_element(arcs,
+		[](const auto& p, const auto& q) {
+			return (p.first == 1 ? p.second : UINT64_MAX)
+				< (q.first == 1 ? q.second : UINT64_MAX); })
+		- arcs.begin());
+	const uint64_t c = arcs[w].second;
+	for (size_t i = 0; i < arcs.size(); ++i) {
+		if (i == w) continue;
+		const auto [bi, di] = arcs[i];
+		if (di + 1 < bi || bi * c + di > N - 1) return false;
+		for (size_t j = 0; j < arcs.size(); ++j) {
+			if (j == w || j == i || arcs[j].first != 1) continue;
+			if (bi * (c + arcs[j].second) + di > N - 1) return false;
+		}
+		for (size_t j = i + 1; j < arcs.size(); ++j)
+			if (j != w && bi != 1 && arcs[j].first != 1) return false;
+	}
+	return true;
+}
+
+/// The coefficients the sweeps take, odd and even, both signs.
+const int64_t window_coefficients[] = { 1, -1, 2, -2, 3, -3, 5 };
+
+/// One case of a sweep: the window `x ⊞ t_w ∈ [0, c]`, the literal
+/// `a × x ⊞ t_i ∈ [0, dᵢ]` and, when `dⱼ ≥ 0`, the unit
+/// `x ⊞ t_j ∈ [0, dⱼ]`; `expected` when the conditions hold.
+struct window_case {
+	int64_t a, c, di, dj;
+	bool expected;
+};
+
+/// Every case over bv[n] the conditions take, and the first past them on
+/// `dᵢ`; @p all adds every other one.
+std::vector<window_case> window_cases(const window_rows& t, bool all) {
+	std::vector<window_case> r;
+	const int64_t N = static_cast<int64_t>(t.N);
+	for (const int64_t a : window_coefficients)
+		for (int64_t c = 0; c < N; ++c)
+			for (int64_t di = 0; di < N; ++di)
+				for (int64_t dj = -1; dj < N; ++dj)
+	{
+		auto arcs = [&](int64_t d) {
+			std::vector<std::pair<uint64_t, uint64_t>> v = {
+				{ 1, uint64_t(c) }, { t.b_of(a), uint64_t(d) } };
+			if (dj >= 0) v.push_back({ 1, uint64_t(dj) });
+			return v;
+		};
+		const bool expected = fits(arcs(di), t.N);
+		if (all || expected || (di > 0 && fits(arcs(di - 1), t.N)))
+			r.push_back({ a, c, di, dj, expected });
+	}
+	return r;
+}
+
+/// No arc of the case @p w is one point, which SOLVE's equation takes, or
+/// the full circle, which vanishes.
+bool inner(const window_case& w, int64_t N) {
+	auto in = [N](int64_t d) { return 0 < d && d < N - 1; };
+	return in(w.c) && in(w.di) && (w.dj < 0 || in(w.dj));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: WINDOW FM") {
+
+TEST_CASE("S19: every length, closed, against the integers at bv[4] and "
+	"bv[5]")
+{
+	// Every start a constant: the answer is `T` or `F`, read off the
+	// integers. Every case at bv[4]; at bv[5] those the conditions take and
+	// the first past them.
+	for (size_t n : { size_t{ 4 }, size_t{ 5 } }) {
+		const window_rows t{ n };
+		const int64_t N = static_cast<int64_t>(t.N);
+		size_t index = 0;
+		for (const window_case& w : window_cases(t, n == 4)) {
+			// Starts spread over the circle, the two units apart.
+			++index;
+			const int64_t sw = int64_t(index * 5 % t.N),
+				si = int64_t(index * 11 % t.N),
+				sj = (sw + 1 + int64_t(index * 3 % (t.N - 1))) % N;
+			auto in = [N](int64_t y, int64_t d) {
+				return ((y % N) + N) % N <= d; };
+			bool truth = false;
+			for (int64_t v = 0; v < N && !truth; ++v)
+				truth = in(v + sw, w.c) && in(w.a * v + si, w.di)
+					&& (w.dj < 0 || in(v + sj, w.dj));
+			const tref q = t.ex_x([&](tref xt) {
+				const tref r = tau::build_wff_and(t.arc(xt, 1, t.k(sw), w.c),
+					t.arc(xt, w.a, t.k(si), w.di));
+				return w.dj < 0 ? r : tau::build_wff_and(r,
+					t.arc(xt, 1, t.k(sj), w.dj));
+			});
+			INFO("bv[", n, "] a = ", w.a, " c = ", w.c, " dᵢ = ", w.di,
+				" dⱼ = ", w.dj, " starts ", sw, " ", si, " ", sj);
+			const auto iso = window_isolate(q);
+			if (w.expected && inner(w, N)) CHECK(conjunctive(iso));
+			if (!iso || !iso->X.empty()) continue;
+			const tref r = isolated(*iso);
+			if (tau::get(r).equals_T() || tau::get(r).equals_F())
+				CHECK(tau::get(r).equals_T() == truth);
+			else CHECK(bv_equivalent(r, truth ? tau::_T() : tau::_F()));
+		}
+	}
+}
+
+TEST_CASE("S19: every length, free starts, against brute force at bv[4]") {
+	// `t` and `u` free words in the starts of the literal and of the unit;
+	// over three arcs each coefficient takes every seventh case.
+	const window_rows t{ 4 };
+	const int64_t N = static_cast<int64_t>(t.N);
+	size_t index = 0;
+	for (const window_case& w : window_cases(t, false)) {
+		const size_t k = size_t(std::ranges::find(window_coefficients, w.a)
+			- std::ranges::begin(window_coefficients));
+		if (w.dj >= 0 && size_t(w.c + w.di + w.dj) % 7 != k) continue;
+		const int64_t sw = int64_t(++index * 7 % t.N);
+		auto body = [&](tref xt) {
+			const tref r = tau::build_wff_and(t.arc(xt, 1, t.k(sw), w.c),
+				t.arc(xt, w.a, t.var("t"), w.di));
+			return w.dj < 0 ? r : tau::build_wff_and(r,
+				t.arc(xt, 1, t.var("u"), w.dj));
+		};
+		INFO("a = ", w.a, " c = ", w.c, " dᵢ = ", w.di, " dⱼ = ", w.dj,
+			" t_w = ", sw);
+		const auto iso = window_isolate(t.ex_x(body));
+		if (w.expected && inner(w, N)) CHECK(conjunctive(iso));
+		if (!iso || !iso->X.empty()) continue;
+		CHECK(bv_equivalent(isolated(*iso), t.brute(body)));
+	}
+}
+
+TEST_CASE("S19: the negative odd and the negative even coefficient") {
+	// `−3` is AFFINE, `−2` SCALED; each beside the window `x ≤ 3`.
+	for (const char* body : {
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& !({ 9 }:bv[5] < x:bv[5] * { 29 }:bv[5] + t:bv[5])",
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& !({ 9 }:bv[5] < x:bv[5] * { 30 }:bv[5] + t:bv[5])" })
+	{
+		check_helly(body, 5);
+	}
+}
+
+TEST_CASE("S19: the boundary of each condition") {
+	SUBCASE("bᵢ·c + dᵢ") {
+		// `3·3 + 6 = 2ⁿ − 1` takes, `3·3 + 7 = 2ⁿ` declines.
+		check_helly("!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& !({ 6 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])", 4);
+		check_no_helly("!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& !({ 7 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])");
+	}
+	SUBCASE("bᵢ·(c + dⱼ) + dᵢ") {
+		// `2·(1 + 1) + 11 = 2ⁿ − 1` takes. At `2ⁿ` it declines: the
+		// formula is `F`, where the pair atoms would say `T`.
+		check_helly("!({ 1 }:bv[4] < x:bv[4]) "
+			"&& !({ 11 }:bv[4] < x:bv[4] * { 2 }:bv[4] + { 12 }:bv[4]) "
+			"&& !({ 1 }:bv[4] < x:bv[4] + { 15 }:bv[4])", 4);
+		const std::string past = "!({ 1 }:bv[4] < x:bv[4]) "
+			"&& !({ 12 }:bv[4] < x:bv[4] * { 2 }:bv[4] + { 12 }:bv[4]) "
+			"&& !({ 1 }:bv[4] < x:bv[4] + { 15 }:bv[4])";
+		CHECK(bv_equivalent(brute_ex_x(past, 4), tau::_F()));
+		check_no_helly(past);
+		check_no_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& !({ 12 }:bv[4] < x:bv[4] * { 2 }:bv[4] + t:bv[4]) "
+			"&& !({ 1 }:bv[4] < x:bv[4] + u:bv[4])");
+	}
+	SUBCASE("c + dᵢ + dⱼ, past HELLY") {
+		// `1 + 7 + 7 = 2ⁿ − 1` takes, `1 + 7 + 8 = 2ⁿ` declines.
+		check_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& !({ 7 }:bv[4] < x:bv[4] + b:bv[4]) "
+			"&& !({ 7 }:bv[4] < x:bv[4] + e:bv[4])", 4);
+		check_no_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
+			"&& !({ 7 }:bv[4] < x:bv[4] + b:bv[4]) "
+			"&& !({ 8 }:bv[4] < x:bv[4] + e:bv[4])");
+	}
+}
+
+TEST_CASE("S19: the window is the shortest unit arc") {
+	// Units of lengths 1, 2 and 4 beside `2 × x ⊞ t ∈ [0, 4]`: with the
+	// window at 1 the conditions hold, `2·(1 + 4) + 4 = 14`; with it at 2
+	// they would not, `2·(2 + 4) + 4 = 16`.
+	check_helly("!({ 2 }:bv[4] < x:bv[4] + a:bv[4]) "
+		"&& !({ 1 }:bv[4] < x:bv[4] + b:bv[4]) "
+		"&& !({ 4 }:bv[4] < x:bv[4] + e:bv[4]) "
+		"&& !({ 4 }:bv[4] < x:bv[4] * { 2 }:bv[4] + t:bv[4])", 4);
+}
+
+TEST_CASE("S19: an arc as long as its coefficient less one") {
+	SUBCASE("d = b − 1 takes") {
+		check_helly("!({ 3 }:bv[5] < x:bv[5] + a:bv[5]) "
+			"&& !({ 2 }:bv[5] < x:bv[5] * { 3 }:bv[5] + t:bv[5])", 5);
+	}
+	SUBCASE("d = b − 2 declines: a remainder") {
+		check_no_helly("!({ 3 }:bv[5] < x:bv[5] + a:bv[5]) "
+			"&& !({ 1 }:bv[5] < x:bv[5] * { 3 }:bv[5] + t:bv[5])");
+	}
+}
+
+TEST_CASE("S19: the cube of two block variables") {
+	// `∃u1 u2 (3·u2 ⊞ 3·u1 ⊞ w1 ⊞ w2 ⊟ 3 < 11 ∧ u1 ≤ 2 ∧ u2 ≤ 2 ∧
+	// u1 ⊞ u2 ≤ P)` over bv[7] is one atom on `w1 ⊞ w2`.
+	const char* const atom[] = { "w1:bv[7] + w2:bv[7] < { 14 }:bv[7]",
+		"w1:bv[7] + w2:bv[7] + { 3 }:bv[7] < { 17 }:bv[7]",
+		"w1:bv[7] + w2:bv[7] + { 6 }:bv[7] < { 20 }:bv[7]",
+		"w1:bv[7] + w2:bv[7] + { 9 }:bv[7] < { 23 }:bv[7]" };
+	const size_t conjuncts[] = { 2, 2, 2, 1 };
+	for (size_t p = 1; p <= 4; ++p) {
+		INFO("P = ", p);
+		const std::string src = "ex u1 ex u2 (u2:bv[7] * { 3 }:bv[7] "
+			"+ u1:bv[7] * { 3 }:bv[7] + w1:bv[7] + w2:bv[7] - { 3 }:bv[7] "
+			"< { 11 }:bv[7] && !({ 2 }:bv[7] < u1:bv[7]) "
+			"&& !({ 2 }:bv[7] < u2:bv[7]) && !({ " + std::to_string(p)
+			+ " }:bv[7] < u1:bv[7] + u2:bv[7])).";
+		fixture f = make(src.c_str());
+		const auto iso = isolate(f);
+		CHECK(iso.X.empty());
+		CHECK(iso.conjuncts.empty());
+		CHECK(!holds(iso.indep, tau::wff_or));
+		CHECK(ap::isolate_detail::conjuncts_of<node_t>(iso.indep).size()
+			== conjuncts[p - 1]);
+		CHECK(bv_equivalent(iso.indep, parse((std::string(atom[p - 1])
+			+ ".").c_str())));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S19: WINDOW FM declines") {
+	for (const char* body : {
+		// a disequation beside the window
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& !({ 9 }:bv[5] < x:bv[5] * { 2 }:bv[5] + t:bv[5]) "
+			"&& !(x:bv[5] = u:bv[5])",
+		// an equation beside the window
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& !({ 9 }:bv[5] < x:bv[5] * { 3 }:bv[5] + t:bv[5]) "
+			"&& x:bv[5] * { 2 }:bv[5] = u:bv[5]",
+		// `x` on both sides with a coefficient other than ±1
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& x:bv[5] * { 2 }:bv[5] + t:bv[5] "
+			"< x:bv[5] * { 2 }:bv[5] + t:bv[5] + { 9 }:bv[5]",
+		// ... and with opposite signs
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& x:bv[5] * { 3 }:bv[5] + t:bv[5] "
+			"< u:bv[5] - x:bv[5] * { 3 }:bv[5]",
+		// two coefficients other than ±1
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& !({ 9 }:bv[5] < x:bv[5] * { 2 }:bv[5] + t:bv[5]) "
+			"&& !({ 9 }:bv[5] < x:bv[5] * { 3 }:bv[5] + u:bv[5])",
+		// a length that is no constant
+		"!({ 3 }:bv[5] < x:bv[5]) "
+			"&& !(v:bv[5] < x:bv[5] * { 2 }:bv[5] + t:bv[5])",
+		// no unit arc
+		"!({ 2 }:bv[5] < x:bv[5] * { 4 }:bv[5] + t:bv[5])" })
+	{
+		check_no_helly(body);
+	}
+	SUBCASE("a scaled row WINDOW FM declines: HELLY and ARCS leave it") {
+		// No unit arc of constant length, `x` LAST, ARCS on.
+		const knob_guard no_enum(ap::enum_max, 0);
+		check_declined("ex x (x:bv[4] + a:bv[4] < v:bv[4] "
+			"&& !({ 9 }:bv[4] < x:bv[4] * { 2 }:bv[4] + t:bv[4])).");
+	}
+	SUBCASE("the width guard") {
+		// The pair atom would hold the twelve variables of both literals.
+		const std::string body = "!({ 3 }:bv[8] < x:bv[8] + a1:bv[8] "
+			"+ a2:bv[8] + a3:bv[8] + a4:bv[8] + a5:bv[8] + a6:bv[8]) "
+			"&& !({ 9 }:bv[8] < x:bv[8] * { 2 }:bv[8] + b1:bv[8] "
+			"+ b2:bv[8] + b3:bv[8] + b4:bv[8] + b5:bv[8] + b6:bv[8])";
+		check_no_helly(body);
+		const knob_guard wide(ap::pin_width_max, 12);
+		const auto iso = arcs_off(body);
+		CHECK(conjunctive(iso));
+	}
+}
+
+TEST_CASE("S19: window_fm_atoms_max") {
+	// Three units and `2 × x ⊞ t`, six pair atoms on six parts.
+	const std::string body = "!({ 1 }:bv[5] < x:bv[5] + a:bv[5]) "
+		"&& !({ 2 }:bv[5] < x:bv[5] + b:bv[5]) "
+		"&& !({ 3 }:bv[5] < x:bv[5] + e:bv[5]) "
+		"&& !({ 5 }:bv[5] < x:bv[5] * { 2 }:bv[5] + t:bv[5])";
+	SUBCASE("at the cap") {
+		const knob_guard cap(ap::window_fm_atoms_max, 6);
+		check_helly(body, 5);
+	}
+	SUBCASE("one past it") {
+		const knob_guard cap(ap::window_fm_atoms_max, 5);
+		check_no_helly(body);
+	}
+	SUBCASE("0 switches WINDOW FM off") {
+		const knob_guard off(ap::window_fm_atoms_max, 0);
+		check_no_helly(body);
+	}
+}
+
+TEST_CASE("S19: a sibling in a unit start, scaled, without LAST") {
+	// `y` stays under its product; WINDOW FM takes `x` in the loop, `y`
+	// getting the coefficient `2` of the other arc in their pair atom.
+	fixture f = make("ex x ex y (!({ 3 }:bv[8] < x:bv[8]) "
+		"&& !({ 4 }:bv[8] < x:bv[8] + y:bv[8]) "
+		"&& !({ 9 }:bv[8] < x:bv[8] * { 2 }:bv[8] + t:bv[8]) "
+		"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+	bool unsafe = true;
+	const std::optional<tref> all = all_pass(f, &unsafe);
+	REQUIRE(all.has_value());
+	CHECK(!unsafe);
+	const std::optional<tref> safe = safe_pass(f);
+	REQUIRE(safe.has_value());
+	CHECK(same(*all, *safe));
+	const auto iso = isolate(f);
+	CHECK(!kept_in(iso, f.P[0]));
+	CHECK(kept_in(iso, f.P[1]));
+	CHECK(!all_pure(iso));
+	CHECK(!holds(isolated(iso), tau::wff_or));
+	check_against_source(isolated(iso), f);
 }
 
 } // TEST_SUITE

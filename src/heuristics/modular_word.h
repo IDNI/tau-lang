@@ -14,6 +14,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -161,6 +162,21 @@ public:
 			}
 		}
 		r.trim();
+		return r;
+	}
+
+	/// The product as an integer, when it is below 2^n.
+	std::optional<modular_word> mul_exact(const modular_word& o) const {
+		assert(n_ == o.n_);
+		modular_word r(n_);
+		for (size_t k = 0; k < n_; ++k) {
+			if (!o.bit(k)) continue;
+			// `shl(k)` would push these bits past 2^n.
+			if (!shr(n_ - k).is_zero()) return std::nullopt;
+			modular_word next = r + shl(k);
+			if (next < r) return std::nullopt;
+			r = std::move(next);
+		}
 		return r;
 	}
 

@@ -339,7 +339,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), and `FOLD_SMALL_UNITS` as that of a unit (§6). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `arc_max` | the most arcs `ARCS` takes, after the pair merge (§7, arithmetic isolation); `0` switches `ARCS` off. `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
-| `window_fm_atoms_max` | the most pair atoms `HELLY` leaves after their merge (§7, arithmetic isolation); `0` switches `HELLY` off. `6`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
+| `window_fm_atoms_max` | the most pair atoms `HELLY` and `WINDOW FM` leave after their merge (§7, arithmetic isolation); `0` switches both off. `6`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `enum_max` | the most values the constant bounds of `ENUMERATE` may allow (§7, arithmetic isolation); `0` switches `ENUMERATE` off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `case_literal_bits_max` | the most bits `EXPAND`'s case order charges one conjunct of a member, or the constant bounds of one variable (§6, the case order). `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `case_bits_max` | the most bits `EXPAND`'s case order charges one member (§6, the case order). `16`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
@@ -515,7 +515,8 @@ expansion the cold run stopped: the two results may differ, both sound
    `ISOLATE_ARITHMETIC` (§7) rewrites a block variable's atoms too: it
    substitutes into them, turns a ring-linear disequation into a BA one,
    replaces the variable's order atoms by X-free order atoms, replaces the
-   arcs of a variable by order atoms comparing their starts (HELLY),
+   arcs of a variable by order atoms comparing their starts (HELLY,
+   WINDOW FM),
    conjoins the range of a renamed range term as an order atom holding the
    variable, and replaces the literals of a last variable by X-free order
    atoms and (dis)equations under one disjunction (ARCS) or by their
@@ -528,9 +529,9 @@ expansion the cold run stopped: the two results may differ, both sound
    type its complement literal (§1) — while `[a ↦ F]` erases every other
    occurrence of every spelling of its key (§1), so the vocabulary never
    grows. The key itself need not occur in ψ: it is another spelling of a
-   literal ψ already holds. The isolation's HELLY (§7) builds atoms outside
-   the vocabulary, comparisons of the arcs' starts, but under no case: its
-   output is a conjunction. One step builds atoms and a case split outside
+   literal ψ already holds. The isolation's HELLY and WINDOW FM (§7) build
+   atoms outside the vocabulary, comparisons of the arcs' starts, but under
+   no case: their output is a conjunction. One step builds atoms and a case split outside
    the vocabulary: the isolation's ARCS and ENUMERATE (§7) take a last
    block variable out by a disjunction over new atoms — comparisons of the
    arcs' starts, or the instances `φ[x ← j]` — all free of the block. That
@@ -2993,7 +2994,8 @@ two emit no disjunction and no case. ARCS and ENUMERATE, the last moves,
 take a variable LAST in its part and stuck after every other move, and
 replace the conjuncts holding it by a disjunction free of the block. HELLY,
 the conjunctive twin of ARCS, takes a variable whose occurrences are all
-short arcs, LAST or not. WHY:
+short arcs, LAST or not, and WINDOW FM one whose short arcs scale it by
+small coefficients inside a window. WHY:
 one stuck innermost variable makes its part re-wrap, and the re-wrapped
 unit forces every enclosing block that touches it to re-wrap too — a binder
 unit forces tier 2, where an open query only detects — so the whole nest
@@ -3052,9 +3054,10 @@ constant bounds alone, RANGE RENAME no occurrence at all. THE MULTIPLE
 equation, so it reads its equation and the occurrences it replaces, each
 ring-linear or scaled, and leaves every other one as it is; PROP 3 reads
 that none is left beside the equation.
-COUNT, RENAME, FM, HELLY and ARCS need every occurrence of `x` read: each
-draws its conclusion from all of them. A SCALED occurrence is read for COUNT and
-the MULTIPLE alone; every other move takes it as unreadable.
+COUNT, RENAME, FM, HELLY, WINDOW FM and ARCS need every occurrence of `x`
+read: each draws its conclusion from all of them. A SCALED occurrence is
+read for COUNT, the MULTIPLE and WINDOW FM alone; every other move takes it
+as unreadable.
 
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
@@ -3063,10 +3066,11 @@ its affine and slot occurrences carry ONE affine form or ONE slot between
 them, none at all included. Every candidate is offered RANGE RENAME first,
 which reads nothing; one failing `RE_CHECK` after it takes SOLVE — with
 `v = 0`, or with `v > 0` its COUNT against the pivot, which has its own
-condition, its MULTIPLE and PROP 3 — then HELLY, whose own condition stands
-in for `RE_CHECK`, and is otherwise skipped, the pass going on with the
-next; the final pass may still take it by HELLY, ARCS or ENUMERATE
-(below). One passing `RE_CHECK` takes FM first, then HELLY.
+condition, its MULTIPLE and PROP 3 — then HELLY, then WINDOW FM, whose own
+conditions stand in for `RE_CHECK`, and is otherwise skipped, the pass
+going on with the next; the final pass may still take it by HELLY,
+WINDOW FM, ARCS or ENUMERATE (below). One passing `RE_CHECK` takes FM
+first, then HELLY, then WINDOW FM.
 PIVOT ORDER: first the candidates whose every occurrence is read and
 ring-linear, the least valuation among their (dis)equations first; then the
 rest that pass `RE_CHECK`; LAST those failing it; ties in content order
@@ -3074,7 +3078,7 @@ rest that pass `RE_CHECK`; LAST those failing it; ties in content order
 `3 × x ⊞ y = z ∧ x < w` the pivot is `y`: its substitution leaves `x` one
 bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
 WHY last: a candidate failing `RE_CHECK` moves in the loop only by RANGE
-RENAME, SOLVE's moves or HELLY, and solving it early can strand a
+RENAME, SOLVE's moves, HELLY or WINDOW FM, and solving it early can strand a
 sibling — in `x × x ⊞ x = a ∧ y ⊞ x = b`, `x ← b ⊟ y` leaves `y` under the
 product,
 where pivoting `y` first leaves only `x`, stuck already. A sibling solved
@@ -3265,10 +3269,10 @@ first can also take the bare occurrence that kept RANGE RENAME from firing.
   `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
   the bounds become `FM_BOUNDS`'s conjunction and `x` leaves `X`.
 
-**The arcs**, which HELLY and ARCS read alike: every occurrence of `x`
-read and each in
-- an order atom with `±x ⊞ t` on one side and a side `u` free of `x` on
-  the other — the affine form `(1, t)` or `(2ⁿ − 1, t)`, the complement
+**The arcs**, which HELLY, WINDOW FM and ARCS read alike: every occurrence
+of `x` read and each in
+- an order atom with `a × x ⊞ t` on one side, `a ≠ 0`, and a side `u` free
+  of `x` on the other — the affine or scaled form `(a, t)`, the complement
   `x′` read as `−x − 1` through the complement bridge;
 - an order atom with `x ⊞ t` on one side and `x ⊞ u` on the other, or
   `t ⊟ x` and `u ⊟ x`: one sign of `x` on both sides; or
@@ -3276,13 +3280,15 @@ read and each in
   disequations `¬(x = 0)` and `¬(x = 2ⁿ − 1)` among them.
 
 Opposite signs of `x` on the two sides of one atom (`x ⊞ t < u ⊟ x`,
-`x′ < x`), an even disequation, another odd coefficient in an order atom,
-a slot, a Boolean side, a scaled occurrence and an equation decline: the
-values of `x` they leave need not be an arc.
+`x′ < x`), a coefficient other than `±1` on both sides, an even
+disequation, a slot, a Boolean side and an equation decline: the values of
+`x` they leave need not be an arc.
 
-Each literal is an ARC under an `x`-free GUARD `g`, `g ∧ (x ⊟ s ≤ d)`:
-the `d ⊞ 1` values `s, s ⊞ 1, …, s ⊞ d` of the cyclic order, start `s`
-and length `d`. With `F = 2ⁿ − 1`:
+Each literal is an ARC under an `x`-free GUARD `g`, `g ∧ (b × x ⊟ s ≤ d)`:
+the `x` whose multiple `b·x` is one of the `d ⊞ 1` values
+`s, s ⊞ 1, …, s ⊞ d` of the cyclic order, start `s`, length `d` and
+coefficient `b`. A UNIT arc has `b = 1`, the arcs of the table below; with
+`F = 2ⁿ − 1`:
 
 | literal | guard | start `s` | length `d` |
 |---|---|---|---|
@@ -3297,17 +3303,19 @@ and length `d`. With `F = 2ⁿ − 1`:
 | `t ⊟ x < u ⊟ x` | `¬(u = t)` | `u ⊞ 1` | `F ⊟ (u ⊟ t)` |
 | `¬(t ⊟ x < u ⊟ x)` | — | `t ⊞ 1` | `(u ⊟ t) ⊟ 1` |
 
-Each order row reads the side `y` holding `x` — the left one when both
-do — as an interval `[lo, hi]` of the unsigned order:
-`x ⊞ t ∈ [lo, hi] ⟺ x ⊟ (lo ⊟ t) ≤ hi ⊟ lo` and
-`t ⊟ x ∈ [lo, hi] ⟺ x ⊟ (t ⊟ hi) ≤ hi ⊟ lo`. The guard keeps out the
-empty interval, which no arc spells: never drop one. CONSTANT RIGHT's
-`¬(s < c ⊞ 1)` is the second row with `u = c ⊞ 1`, so it needs no row of
-its own; a BOUNDARY equation is SOLVE's, never an arc. The ORDER ROWS are
-every row but the disequation's.
+Each order row reads the side `y = a × x ⊞ t` holding `x` — the left one
+when both do — as an interval `[lo, hi]` of the unsigned order, in ARC
+TERMS, `b` the lesser of `a` and `⊟a`:
+`a × x ⊞ t ∈ [lo, hi] ⟺ b × x ⊟ s ≤ hi ⊟ lo`, `s = lo ⊟ t` for `a = b`
+and `s = t ⊟ hi` for `a = ⊟b`. A NON-UNIT arc, `b ≠ 1`, is read by the
+first eight rows with `b × x` for `x`; HELLY and ARCS decline it, and
+WINDOW FM reads it. The guard keeps out the empty interval, which no arc
+spells: never drop one. CONSTANT RIGHT's `¬(s < c ⊞ 1)` is the second row
+with `u = c ⊞ 1`, so it needs no row of its own; a BOUNDARY equation is
+SOLVE's, never an arc. The ORDER ROWS are every row but the disequation's.
 
 THE PAIR MERGE comes first. A lower and an upper end on ONE form
-`y = ±x ⊞ t`, the forms compared as COUNT's bound groups compare them,
+`y = a × x ⊞ t`, the forms compared as COUNT's bound groups compare them,
 make one arc: `lo* ≤ y ≤ hi*` is `¬(hi* < lo*) ∧ y ⊟ lo* ≤ hi* ⊟ lo*`.
 `lo*` and `hi*` are the ends after strictness: `ℓ ⊞ 1` for a strict lower
 `ℓ < y`, guarded by `¬(ℓ = F)`, and `υ ⊟ 1` for a strict upper `y < υ`,
@@ -3321,10 +3329,24 @@ the cached sets. WHY: each such atom merges the variables of two literals,
 and the next level merges again, the widening the width guard exists to
 stop.
 
-- HELLY, every occurrence of `x` an order row of the arcs (above) — a
-  disequation of `x` declines: its start holds an inverse — and, over two
-  arcs or more, every arc's LENGTH a constant, read on its form, which
-  holds no monomial:
+THE ATOM MERGE, of HELLY's and WINDOW FM's PAIR ATOMS `¬(c < f)`: before a
+conjunct is touched, the move builds the form `f` of each pair in turn. A
+form with no monomial decides its atom at once, and so does `c = 2ⁿ − 1`:
+`T` drops, `F` makes the result `F`. Two pair atoms whose forms differ in
+the constant alone, `P ⊞ k₁ ≤ c₁` and `P ⊞ k₂ ≤ c₂`, are two arcs of `P`;
+when they hold at most `2ⁿ + 1` points together, `c₁ + c₂ ≤ 2ⁿ − 1`, their
+intersection is one arc or empty, and they MERGE into one atom
+`P ⊟ s ≤ d`, or into `F` when it is empty. Otherwise both stay. Only the
+new pair atoms merge, each into the first earlier one of its form it
+merges with. The move declines when a pair fails the pair test (above), or
+when more than `window_fm_atoms_max` pair atoms are left after the merge,
+the pairs stopping at the first atom past the cap; `x` then stays. Each
+atom left goes through SIMPLIFY_ATOM.
+
+- HELLY, every occurrence of `x` an order row of the arcs (above), each a
+  unit arc — a disequation of `x` declines: its start holds an inverse —
+  and, over two arcs or more, every arc's LENGTH a constant, read on its
+  form, which holds no monomial:
   `x ⊞ t < x ⊞ t ⊞ 3` and a merged pair with variable ends both qualify.
   With `d₁ ≥ d₂ ≥ d₃` the longest lengths, HELLY needs
   `d₁ + d₂ + d₃ ≤ 2ⁿ − 3` over `k ≥ 3` arcs and `d₁ + d₂ ≤ 2ⁿ − 2` over
@@ -3347,20 +3369,54 @@ stop.
   cut there makes each arc an interval of a line, and intervals that meet
   pairwise share a point. The output is a conjunction: no case, so HELLY
   needs no LAST and no cap on its arcs. A literal whose form cancels `x`
-  takes `x ← 0` first, as before FM.
+  takes `x ← 0` first, as before FM. Its pair atoms, of the forms
+  `sⱼ ⊟ sᵢ ⊞ dⱼ`, go through THE ATOM MERGE (above).
+- WINDOW FM, where HELLY declines: every occurrence of `x` an order row of
+  the arcs (above) — a disequation declines — every arc's length a
+  constant, and a WINDOW `w`, a unit arc of least length `c`, the first in
+  content order among them. A non-unit arc `i` needs `dᵢ ≥ bᵢ − 1`, and
+  two non-unit arcs decline: a shorter arc is a remainder condition on
+  `x`, and a pair of two needs a floor. Each pair of arcs `{i, j}`, `j` a
+  unit arc — of two unit arcs the later one — gives the pair atom
 
-  Before a conjunct is touched, HELLY builds the form `sⱼ ⊟ sᵢ ⊞ dⱼ` of
-  each pair in turn. A form with no monomial decides its atom at once:
-  `T` drops, `F` makes the result `F`. Two pair atoms whose forms differ
-  in the constant alone, `P ⊞ k₁ ≤ c₁` and `P ⊞ k₂ ≤ c₂`, are two arcs of
-  `P`; when they hold at most `2ⁿ + 1` points together,
-  `c₁ + c₂ ≤ 2ⁿ − 1`, their intersection is one arc or empty, and they
-  MERGE into one atom `P ⊟ s ≤ d`, or into `F` when it is empty. Otherwise
-  both stay. Only the new pair atoms merge, each into the first earlier
-  one of its form it merges with. HELLY declines when a pair fails the
-  pair test (above), or when more than `window_fm_atoms_max` pair atoms
-  are left after the merge, the pairs stopping at the first atom past the
-  cap; `x` then stays. Each atom left goes through SIMPLIFY_ATOM.
+  ```
+  ¬(c_{ij} < bᵢ × sⱼ ⊟ sᵢ ⊞ bᵢ·dⱼ),   c_{ij} = bᵢ·dⱼ + dᵢ
+  ```
+
+  which says that `bᵢ × sⱼ ⊟ sᵢ` lies in `[⊟bᵢ·dⱼ, dᵢ]`. WINDOW FM needs,
+  computed in words without overflow, `bᵢ·c + dᵢ ≤ 2ⁿ − 1` for every arc
+  `i ≠ w` and `bᵢ·(c + dⱼ) + dᵢ ≤ 2ⁿ − 1` for every pair without `w`. Then
+
+  ```
+  ∃x ⋀ⱼ (gⱼ ∧ bⱼ × x ⊟ sⱼ ≤ dⱼ)   ⟺   ⋀ⱼ gⱼ  ∧  ⋀_{ {i,j} } ¬(c_{ij} < bᵢ × sⱼ ⊟ sᵢ ⊞ bᵢ·dⱼ)
+  ```
+
+  and `x` leaves `X`. No bound on `b` is needed besides these:
+  `dᵢ ≥ bᵢ − 1` and the window's condition give `bᵢ·(c + 1) ≤ 2ⁿ`. Over
+  unit arcs the pair atoms are HELLY's, under `c` and the two longest
+  other lengths summing to at most `2ⁿ − 1`; where both conditions hold
+  the two moves agree. Exact. (1) One pair: with `x = sⱼ ⊞ dⱼ ⊟ z`,
+  `0 ≤ z ≤ dⱼ`, `bᵢ × x ⊟ sᵢ` is `e ⊟ bᵢ·z`, `e` the atom's form. As
+  integers `e − bᵢ·z` runs down from `e < 2ⁿ` to `e − bᵢ·dⱼ` in steps of
+  `bᵢ`. When `e ≤ c_{ij}` it ends at most `dᵢ`, and its first value at or
+  below `dᵢ` is above `dᵢ − bᵢ ≥ −1`, so in `[0, dᵢ]`; when `e > c_{ij}`
+  every value lies in `(dᵢ, 2ⁿ)`. So the atom holds iff the two arcs
+  share a point, `c_{ij} < 2ⁿ` being an integer. (2) The family: put
+  `x = s_w ⊞ v`. Arc `i` holds `x` iff `bᵢ·v + D` lies in `[0, dᵢ]`
+  modulo `2ⁿ`, `D = bᵢ × s_w ⊟ sᵢ`. Over the window, `0 ≤ v ≤ c`,
+  `bᵢ·v + D` stays in `[D, D + bᵢ·c]`, which `bᵢ·c + dᵢ < 2ⁿ` lets meet
+  one copy `[m·2ⁿ, m·2ⁿ + dᵢ]` at most; let `Vᵢ` be the integer interval
+  of the `v`, unbounded, with `bᵢ·v + D` in that copy. By (1) the pair
+  atom of `i` and `w` holds iff `Vᵢ` meets the window; let every such atom
+  hold, or the result is `F` as it must be. A unit arc `j` then has `Vⱼ`
+  in `[−dⱼ, c + dⱼ]`, within `c + dⱼ` of each `v` of the window, so over
+  `Vⱼ` the value `bᵢ·v + D` stays within `bᵢ·(c + dⱼ)` of the copy of
+  `Vᵢ`, and `bᵢ·(c + dⱼ) + dᵢ < 2ⁿ` keeps it off every other copy: by (1)
+  the pair atom of `i` and `j` holds iff `Vᵢ` and `Vⱼ` meet. Integer
+  intervals that meet pairwise share a point, the window `[0, c]` among
+  them, and that point lies on every arc. A literal whose form cancels `x`
+  takes `x ← 0` first, as before FM. Its pair atoms go through THE ATOM
+  MERGE (above), and it needs no LAST.
 
 The last two moves take a variable `x` LAST in the part: every conjunct
 holding `x` holds no other variable of `X`, which makes their output free
@@ -3368,7 +3424,7 @@ of `X`. A literal whose form cancels `x` takes `x ← 0` first, as before FM
 and COUNT. Their output is a disjunction, so each has a cap; under an
 enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
 
-- ARCS, every occurrence of `x` an arc (above), the disequation row
+- ARCS, every occurrence of `x` a unit arc (above), the disequation row
   among them. Over the `k` arcs,
 
   ```
@@ -3408,7 +3464,8 @@ enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
   would copy the unit, and enclosing blocks then sweep every copy. It is
   the formula-level twin of the sweep's NARROWING (`BIT_BLAST`, below).
 
-In the final pass HELLY goes before ARCS: its output is a conjunction.
+In the final pass HELLY and WINDOW FM go before ARCS: their output is a
+conjunction.
 ARCS goes before ENUMERATE when both apply: its output is word-level and
 needs no case copy of the other literals. WHY the caps: under an enclosing `∀` the
 disjunction dualises into `k` clauses of `k − 1` literals, which `EXPAND`
@@ -3465,8 +3522,9 @@ tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
 finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
-SAFE moves alone — COUNT, FM, RANGE RENAME, HELLY, ARCS, ENUMERATE, SOLVE with
-`v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part, PROP 3, and the
+SAFE moves alone — COUNT, FM, RANGE RENAME, HELLY, WINDOW FM, ARCS,
+ENUMERATE, SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole
+part, PROP 3, and the
 MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows, guarded over the
 literals it rewrites — which bring no new multiplier, no mask and no atom
 the width guard refuses into an atom holding a variable of `X`. PROP 3
@@ -3482,7 +3540,9 @@ steps. HELLY brings no inverse and no mask; a block variable in both starts
 of a pair gets the sum or difference of its two coefficients there —
 `x ⊞ y < 3 ∧ x ⊟ y < 3` gives `2·y ⊞ 2 ≤ 4` — so HELLY too runs in both
 passes, does not count as unsafe, and stays in a part that does not end
-fully pure. COUNT only
+fully pure. So does WINDOW FM: a pair atom scaling a form by a coefficient
+of the formula, `bᵢ × sⱼ`, is kept in a part that does not end fully pure.
+COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
 against the pivot among them. RANGE
 RENAME is safe: each atom it rewrites keeps or loses variables, and its
@@ -3536,6 +3596,7 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
         if FM applies to x:             φ ← FM(x, φ)
         else if HELLY applies to x:     φ ← HELLY(x, φ)     // ≤ window_fm_atoms_max
                                                             //   pair atoms
+        else if WINDOW FM applies to x: φ ← WINDOW FM(x, φ) // the same cap
         else if ARCS applies to x:      φ ← ARCS(x, φ)      // ≤ arc_max arcs
         else if ENUMERATE applies to x: φ ← ENUMERATE(x, φ) // ≤ enum_max values
         else: continue                                      // x stays STUCK
@@ -3544,7 +3605,8 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
 
 ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
     // Each move at most once, in this order; SAFE skips RENAME, CONVERT and
-    // the mask. Failing RE_CHECK, x takes SOLVE, the mask aside, then HELLY.
+    // the mask. Failing RE_CHECK, x takes SOLVE, the mask aside, then HELLY,
+    // then WINDOW FM.
     checked ← RE_CHECK(x)
     if moves = ALL and checked and RENAME applies to x: φ ← RENAME(x, φ)
     refused ← false
@@ -3576,11 +3638,13 @@ ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
                 else: refused ← true
     if not checked:
         if HELLY applies to x: return (HELLY(x, φ), ELIMINATED)
+        if WINDOW FM applies to x: return (WINDOW FM(x, φ), ELIMINATED)
         return (φ, STUCK)                           // skipped; x stays as it is
     if moves = ALL and (x has no ring-linear equation or refused):
         φ ← CONVERT every ring-linear disequation of x
     if FM applies to x: return (FM(x, φ), ELIMINATED)
     if HELLY applies to x: return (HELLY(x, φ), ELIMINATED)
+    if WINDOW FM applies to x: return (WINDOW FM(x, φ), ELIMINATED)
     if x is under no arithmetic operator and in no order atom:
         return (φ, SETTLED)
     return (φ, STUCK)
@@ -4025,7 +4089,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME and HELLY included, at most once, then one final pass in which each last variable takes FM, HELLY, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME, HELLY and WINDOW FM included, at most once, then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
@@ -4063,7 +4127,8 @@ how long a caller waits.
 - **Word-level moves beyond the isolation are not specified.**
   `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
   slot, or one range term over a bare variable — counts, takes plain
-  bounds and short arcs of constant length, and takes a last variable by
+  bounds, short arcs of constant length and, inside a window, short arcs
+  with small coefficients, and takes a last variable by
   its arcs or by the values of a small constant range; a part it leaves with a block variable under arithmetic
   goes to the sweep closed and re-wraps open. Not specified: a bound on a
   variable that also has Boolean content; a variable entering one sum

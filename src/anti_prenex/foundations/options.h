@@ -96,9 +96,9 @@ inline size_t guard_size_max = 32;
 inline size_t arc_max = 3;
 
 /// §1 `window_fm_atoms_max`: the most pair atoms the isolation's `HELLY`
-/// (§7) leaves after their merge; `0` switches it off. Its output is a
-/// conjunction, so the cap bounds its size alone. Not a component knob: read
-/// bare, here. Precision, never soundness.
+/// and `WINDOW FM` (§7) leave after their merge; `0` switches both off.
+/// Their output is a conjunction, so the cap bounds its size alone. Not a
+/// component knob: read bare, here. Precision, never soundness.
 inline size_t window_fm_atoms_max = 6;
 
 /// §1 `enum_max`: the most values the isolation's `ENUMERATE` (§7) takes;
