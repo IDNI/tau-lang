@@ -9,9 +9,12 @@
 // The harness is the expansion suite's: parse `∃P.ψ`, normalise `ψ` the way
 // phases 1 and 3 leave it — no SIMPLIFY, so a shape phase 1 would fold still
 // reaches the step — put it into §1's term representation and call the step
-// DIRECTLY on the prepared clause. What is claimed of a result: EQUIVALENT to
-// `∃P.ψ` (`are_nso_equivalent` on the finished formula), no free variable
-// ESCAPED, INVARIANT 4, and per case the block RESOLVED or the binders left.
+// DIRECTLY on the prepared clause. What is claimed of a result: no free
+// variable ESCAPED, INVARIANT 4, and per case the block RESOLVED or the
+// binders left, and the result worked out by hand from the spec — the
+// finished formula compared up to ∧/∨ order (`matches_tree_mod_and_or`), or
+// by node. A bound variable is spelled as the parser names it, `b1` the
+// innermost.
 //
 // SIZES are §1's `|φ|`: an atom is 1, `|¬ψ| = 1 + |ψ|`, and a chain of `k`
 // members costs `k − 1` plus its members. The licence passes iff
@@ -31,7 +34,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/push/decompose.h"
 #include "anti_prenex/normalisers/nnf.h"
@@ -66,8 +68,8 @@ bool has_member(tref n, tref m) {
 	return false;
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
@@ -105,7 +107,7 @@ bool invariant_4(tref n) {
 /// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
 /// it, put into §1's term representation.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
@@ -141,10 +143,8 @@ std::optional<tref> decomposed(fixture& f) {
 	return ap::try_decompose<node_t>(f.clause, f.P, f.c);
 }
 
-/// What every pushed block claims: equivalent to `∃P.ψ`, no free variable
-/// escaped, invariant 4.
+/// What every pushed block claims: no free variable escaped, invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -324,8 +324,7 @@ TEST_CASE("C6: the pin arm deletes its binder") {
 	REQUIRE(got.has_value());
 	check_against_source(*got, f);
 	check_resolved(*got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(*got),
-		parse("y = 0 || z = 0.")));
+	CHECK(matches_wff_mod_and_or(finished(*got), "y = 0 || z = 0"));
 	// The arms alone, on the clause's own `z = 0` and `y = 0`, build the
 	// same node.
 	fixture g = make("ex x ((x = a || y = 0) && (x != a || z = 0)).");
@@ -373,6 +372,8 @@ TEST_CASE("C10: each arm pushed reads the clock first") {
 	CHECK(ap::taint_count<node_t>() > before);
 	CHECK(binder_count(*got) == 1);
 	check_against_source(*got, f);
+	CHECK(matches_wff_mod_and_or(finished(*got),
+		"ex b1 ((a = 0 && b1 z = 0) || (!(a = 0) && b1 y = 0))"));
 }
 
 TEST_CASE("C11: a compound guard is split on as one unit") {
@@ -417,6 +418,9 @@ TEST_CASE("C12: the guard split's licence refuses a split that copies bulk") {
 	const std::optional<tref> got = decomposed(small);
 	REQUIRE(got.has_value());
 	check_against_source(*got, small);
+	// each arm leaves its guard, `x := 0` zeroing the rest, and the guard
+	// and its neg join to `T`
+	CHECK(tau::get(*got).equals_T());
 	CHECK(!decomposed(big).has_value());
 }
 
@@ -434,6 +438,8 @@ TEST_CASE("C13: a guard split that changes every conjunct needs no licence") {
 	const std::optional<tref> got = decomposed(f);
 	REQUIRE(got.has_value());
 	check_against_source(*got, f);
+	// C12's argument: each arm leaves its guard, which join to `T`
+	CHECK(tau::get(*got).equals_T());
 }
 
 TEST_CASE("C14: under one block variable a split that copies bulk is taken") {
@@ -449,6 +455,8 @@ TEST_CASE("C14: under one block variable a split that copies bulk is taken") {
 	const std::optional<tref> got = decomposed(f);
 	REQUIRE(got.has_value());
 	check_against_source(*got, f);
+	// C12's argument: each arm leaves its guard, which join to `T`
+	CHECK(tau::get(*got).equals_T());
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -479,9 +487,20 @@ TEST_CASE("C16: a unit the pin arm closes is decided") {
 TEST_CASE("C17: the pin arm passes the width guard over its T-arm") {
 	// `x ← y + a` widens `q = x * b + d` from 4 to 5: past a budget of 4
 	// the pin arm is withheld, and the product leaves `x` unreadable to the
-	// isolation, so `x` stays bound; a budget of 5 admits it.
+	// isolation, so `x` stays bound and the clause comes back re-wrapped; a
+	// budget of 5 admits it, and its strict pin folds to `T`.
 	const char* src = "ex x (x:bv[2] = y:bv[2] + a:bv[2] "
 		"&& q:bv[2] = x:bv[2] * b:bv[2] + d:bv[2]).";
+	// `q = (y + a)·b + d`: the sum is an atom of the product, factors and
+	// monomials in content order (§3, the arithmetic spelling)
+	trefs factors{ sum_in_content_order({ "y:bv[2]", "a:bv[2]" }),
+		parse_bf_or_fail("b:bv[2]") };
+	std::ranges::sort(factors, tau::subtree_less);
+	trefs monomials{ tau::build_bf_mul(factors[0], factors[1]),
+		parse_bf_or_fail("d:bv[2]") };
+	std::ranges::sort(monomials, tau::subtree_less);
+	const tref substituted = tau::build_bf_eq(parse_bf_or_fail("q:bv[2]"),
+		tau::build_bf_add(monomials[0], monomials[1]));
 	for (const auto& [budget, admitted] : {
 		std::pair{ size_t(4), false }, std::pair{ size_t(5), true } })
 	{
@@ -496,6 +515,9 @@ TEST_CASE("C17: the pin arm passes the width guard over its T-arm") {
 			_F<node_t>(), f.P, f.c);
 		check_against_source(got, f);
 		CHECK((binder_count(got) == 0) == admitted);
+		if (admitted)
+			CHECK(matches_tree_mod_and_or(finished(got), substituted));
+		else CHECK(same(got, ap::rewrap<node_t>(f.clause, f.P)));
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV
@@ -505,12 +527,15 @@ TEST_CASE("C15: the pin arm needs a witness of the variable's type") {
 	// A qlt variable is a point: `x = {[0,1]}` pins nothing, since no point
 	// is the set, and its T-arm keeps the binder; `x = {1}` pins `x`, and
 	// its T-arm deletes the binder, as in C6.
-	const std::pair<const char*, bool> cases[] = {
+	struct row { const char* src; bool point; const char* want; };
+	const row cases[] = {
 		{ "ex x ((x:qlt = {[0,1]}:qlt || y:qlt < {0}:qlt) "
-			"&& (!(x:qlt = {[0,1]}:qlt) || z:qlt < {0}:qlt)).", false },
+			"&& (!(x:qlt = {[0,1]}:qlt) || z:qlt < {0}:qlt)).", false,
+			"y:qlt < {0}:qlt" },
 		{ "ex x ((x:qlt = {1}:qlt || y:qlt < {0}:qlt) "
-			"&& (!(x:qlt = {1}:qlt) || z:qlt < {0}:qlt)).", true } };
-	for (const auto& [src, point] : cases) {
+			"&& (!(x:qlt = {1}:qlt) || z:qlt < {0}:qlt)).", true,
+			"y:qlt < {0}:qlt || z:qlt < {0}:qlt" } };
+	for (const auto& [src, point, want] : cases) {
 		fixture f = make(src);
 		const trefs S = disjunctive(f);
 		REQUIRE(S.size() == 2);
@@ -518,8 +543,11 @@ TEST_CASE("C15: the pin arm needs a witness of the variable's type") {
 		CHECK(ap::cof_pin<node_t>(a, f.P[0]).has_value() == point);
 		const tref y0 = free_member(has_member(S[0], a) ? S[0] : S[1], f);
 		const tref z0 = free_member(has_member(S[0], a) ? S[1] : S[0], f);
-		check_against_source(
-			ap::decompose_arms<node_t>(a, z0, y0, f.P, f.c), f);
+		const tref got = ap::decompose_arms<node_t>(a, z0, y0, f.P, f.c);
+		check_against_source(got, f);
+		// a point is never the set, so that T-arm is `F`; the F-arm's
+		// `∃x ¬(x = c)` is `T` either way
+		CHECK(matches_wff_mod_and_or(finished(got), want));
 	}
 }
 #endif // TAU_PACK_HAS_BA_QLT

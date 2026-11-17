@@ -11,9 +11,11 @@
 // The harness is the push suite's: parse `∃P.ψ`, normalise `ψ` the way phases
 // 1 and 3 leave it, put it into §1's term representation and hand the block
 // to the step under test, which is called DIRECTLY on the prepared clause.
-// What is claimed of a result: EQUIVALENT to `∃P.ψ` (`are_nso_equivalent` on
-// the finished formula), no free variable ESCAPED, INVARIANT 4, and per case
-// the block RESOLVED.
+// What is claimed of a result: no free variable ESCAPED, INVARIANT 4, and per
+// case the block RESOLVED and the result worked out by hand from the spec —
+// the finished formula compared up to ∧/∨ order (`matches_wff_mod_and_or`),
+// or equivalence by the solver (`bv_equivalent`) on bitvector content. A
+// bound variable is spelled as the parser names it, `b1` the innermost.
 //
 // EVERY RE-ENTRY of these steps goes through `push_block`, the hub
 // (`push/push_block.h`), whose `∨` and `∧` arms are these two steps: a
@@ -29,7 +31,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/push/junctions.h"
 #include "anti_prenex/normalisers/nnf.h"
@@ -63,8 +64,8 @@ size_t binder_count(tref n) {
 	return tau::get(n).select_all(is_child_quantifier<node_t>).size();
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
@@ -124,7 +125,7 @@ struct case_max_guard {
 /// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
 /// it, put into §1's term representation.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
@@ -173,10 +174,8 @@ tref pushed_and(fixture& f, tref* emitted = nullptr) {
 		emitted);
 }
 
-/// What every pushed block claims: equivalent to `∃P.ψ`, no free variable
-/// escaped, invariant 4.
+/// What every pushed block claims: no free variable escaped, invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -239,8 +238,7 @@ TEST_CASE("J2: each disjunct is pushed under the block on its own") {
 	size_t literals = 0;
 	for (tref m : ms) if (ap::is_negated_equation<node_t>(m)) ++literals;
 	CHECK(literals == 2);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(y = 0) || !(a'b = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(y = 0) || !(a' b = 0)"));
 }
 
 // --- scope narrowing: the split ---------------------------------------------------
@@ -313,6 +311,7 @@ TEST_CASE("N4: a clause whose ∨-nodes settle nothing is pushed home") {
 	check_against_source(got, f);
 	check_resolved(got, f);
 	CHECK(!same(got, rewrapped(f)));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(w y' = 0)"));
 }
 
 TEST_CASE("N5: in keep mode the settled sub-block is decided at its emission") {
@@ -344,12 +343,12 @@ TEST_CASE("N5: in keep mode the settled sub-block is decided at its emission") {
 	check_against_source(got, kept);
 	CHECK(!holds(got, tau::bf_fall));
 	CHECK(!holds(got, tau::bf_fex));
-	CHECK(are_nso_equivalent<node_t>(finished(got), finished(want)));
+	CHECK(same(got, want));
+	CHECK(tau::get(got).equals_T());
 	// The other nesting puts the settled `x` innermost, and its piece holds
 	// `y` free in a reference, so the callback keeps the chain: the atom
 	// `(∀_x x·q(y)) = 0` rides on as a conjunct of the smaller block, where
-	// `y` hides in its leaf (§1 leaf hazard) and the chain stays. The
-	// checker does not read a reference, so these claims are structural.
+	// `y` hides in its leaf (§1 leaf hazard) and the chain stays.
 	ap::flush_solver_dependent<node_t>();
 	asked.clear();
 	fixture rplain = make(
@@ -385,6 +384,8 @@ TEST_CASE("F1: a narrowed clause that settles nothing goes to the fast paths") {
 	const tref got = pushed_and(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// the clause `x·(a ∪ c) = 0` is `T` at `x := 0`
+	CHECK(tau::get(got).equals_T());
 }
 
 // --- the consistency check --------------------------------------------------------
@@ -410,8 +411,7 @@ TEST_CASE("F2: an X-free member inside a disjunct keeps the variable "
 	const tref got = pushed_and(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(a' y = 0) || c = 0.")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(a' y = 0) || c = 0"));
 }
 
 TEST_CASE("C1: positives with no common zero in the block decide F") {
@@ -453,6 +453,9 @@ TEST_CASE("W1: a pin at spine level substitutes its variable away") {
 	const tref got = pushed_and(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// the cases `a·y = 0` and `y·w = 0` beside `¬(y·b = 0)`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(a' b = 0) || !(b w' = 0)"));
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -496,8 +499,8 @@ TEST_CASE("K1: a guarded assignment is witnessed branch by branch") {
 	const tref got = pushed_and(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("(c = 0 && a y = 0) || (c' = 0 && b y = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"(c = 0 && a y = 0) || (c' = 0 && b y = 0)"));
 }
 
 TEST_CASE("K2: a branch that decides T leaves the later copies unbuilt") {
@@ -529,6 +532,9 @@ TEST_CASE("K3: `ctx.case_max` refuses a wider case pin, and the floor "
 	const tref got = pushed_and(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// K1's answer, each case witnessed by the leaf
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"(c = 0 && a y = 0) || (c' = 0 && b y = 0)"));
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -591,11 +597,13 @@ TEST_CASE("S1: a disjunct meeting the block that two ∨-conjuncts share is "
 	CHECK(ap::is_member<node_t>(*factored, d));
 	for (tref m : ms)
 		if (!same(m, d)) CHECK(ap::members<node_t>(m).size() == 2);
-	CHECK(are_nso_equivalent<node_t>(finished(*factored),
-		finished(f.clause)));
+	CHECK(matches_wff_mod_and_or(finished(*factored),
+		"b1 y = 0 || (b1 z = 0 && b1 w = 0)"));
 	const tref got = pushed_and(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// 2b's squeeze holds `x·(y ∪ z) = 0`, `T` at `x := 0`
+	CHECK(tau::get(got).equals_T());
 }
 
 TEST_CASE("S2: a shared disjunct free of the block is never the one factored") {
@@ -611,8 +619,9 @@ TEST_CASE("S2: a shared disjunct free of the block is never the one factored") {
 		ap::junctions_detail::factor_shared_disjunct<node_t>(
 			ap::members<node_t>(g.clause), g.P);
 	REQUIRE(factored.has_value());
-	CHECK(are_nso_equivalent<node_t>(finished(*factored),
-		finished(g.clause)));
+	CHECK(matches_wff_mod_and_or(finished(*factored),
+		"(a = 0 || b1 v = 0) "
+		"&& (b1 y = 0 || ((a = 0 || b1 z = 0) && (a = 0 || b1 w = 0)))"));
 	CHECK(is_child<node_t>(*factored, tau::wff_and));
 	CHECK(ap::members<node_t>(*factored).size() == 2);
 }
@@ -677,6 +686,9 @@ TEST_CASE("R1: a conjunction no cheaper step takes is expanded") {
 	const tref got = pushed_and(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
+	// the cases give `y′·z ≠ 0` and `w′·z ≠ 0`
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(y' z = 0) || !(w' z = 0)"));
 }
 
 } // TEST_SUITE

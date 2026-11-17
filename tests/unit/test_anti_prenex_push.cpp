@@ -8,11 +8,12 @@
 //
 // Every case is ONE formula through one harness: parse `∃P.ψ`, normalise `ψ`
 // the way phases 1 and 3 leave it, put it into §1's term representation and
-// push the block into it. What is claimed of every result: EQUIVALENT to
-// `∃P.ψ` (`are_nso_equivalent` on the finished formula, the solver
-// (`bv_equivalent`) on bitvector content, or structurally where a reference
-// puts both out of reach), no free variable ESCAPED, and INVARIANT 4. Per
-// case: the block is RESOLVED, or what came back is exactly the RE-WRAP.
+// push the block into it. What is claimed of every result: no free variable
+// ESCAPED, INVARIANT 4, and per case the result worked out by hand from the
+// spec — the finished formula compared up to ∧/∨ order
+// (`matches_tree_mod_and_or`), equivalence by the solver (`bv_equivalent`)
+// on bitvector content, or exactly the RE-WRAP; a resolved block leaves no
+// binder.
 //
 // TYPES: §7's table has no row for an untyped block and `method`
 // Debug-asserts on one, so every fixture carries typed variables — a parsed
@@ -23,7 +24,6 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
-#include "normalizer.h"
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/normalisers/nnf.h"
 #include "anti_prenex/driver/driver.h"
@@ -86,8 +86,8 @@ size_t binder_count(tref n) {
 	return tau::get(n).select_all(is_child_quantifier<node_t>).size();
 }
 
-/// The formula with every stored BDD spelled out, which is what the oracle
-/// reads.
+/// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
+/// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -139,7 +139,7 @@ bool invariant_4(tref n) {
 /// OUTERMOST FIRST, the component's ctx over it, and the body as phase 4 meets
 /// it, put into §1's term representation.
 struct fixture {
-	tref quantified = nullptr;   ///< `∃P.ψ` as parsed, the oracle's reference
+	tref quantified = nullptr;   ///< `∃P.ψ` as parsed
 	ap::block P;
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
@@ -180,19 +180,8 @@ tref pushed(fixture& f) {
 	return ap::push_block<node_t>(f.clause, f.P, f.c);
 }
 
-/// What every pushed block claims: equivalent to `∃P.ψ`, no free variable
-/// escaped, invariant 4.
+/// What every pushed block claims: no free variable escaped, invariant 4.
 void check_against_source(tref got, const fixture& f) {
-	CHECK(are_nso_equivalent<node_t>(finished(got), f.quantified));
-	CHECK(no_escape(finished(got), f.quantified));
-	CHECK(invariant_4(got));
-}
-
-/// The same for a result the equivalence checker cannot read: it does not
-/// decide a formula holding an unresolved reference and answers `false`, so
-/// such a case claims what it can — no escape, invariant 4 — and says the
-/// rest structurally.
-void check_structurally(tref got, const fixture& f) {
 	CHECK(no_escape(finished(got), f.quantified));
 	CHECK(invariant_4(got));
 }
@@ -255,7 +244,7 @@ TEST_CASE("P4: the strip hoists every X-free conjunct outside the block") {
 	const tref got = pushed(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("w z = 0.")));
+	CHECK(matches_wff_mod_and_or(finished(got), "w z = 0"));
 	// `w` and `z` are still free: the strip moves a conjunct, it does not
 	// decide it.
 	CHECK(holds(got, tau::bf_eq));
@@ -273,6 +262,8 @@ TEST_CASE("P5: the key is the wrap node, and the entry is the result") {
 	CHECK(ap::find<node_t, ap::table::push_memo>(key) == nullptr);
 	const tref got = pushed(f);
 	check_against_source(got, f);
+	// `∀_x x·m = 0` is `T`, and `∃_x (x·m)′·x·n` is `m′·n`
+	CHECK(matches_wff_mod_and_or(finished(got), "!(m' n = 0)"));
 #ifdef TAU_CACHE
 	const tref* hit = ap::find<node_t, ap::table::push_memo>(key);
 	REQUIRE(hit != nullptr);
@@ -328,7 +319,7 @@ TEST_CASE("P8: a negated atom is a one-literal clause and resolves") {
 	const tref got = pushed(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("!(y = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(y = 0)"));
 }
 
 TEST_CASE("P9: a negative tree is taken by fast path 2a, one clause per leaf") {
@@ -342,8 +333,7 @@ TEST_CASE("P9: a negative tree is taken by fast path 2a, one clause per leaf") {
 	const tref got = pushed(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(y = 0) || !(w = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(y = 0) || !(w = 0)"));
 }
 
 TEST_CASE("P10: a binder unit is a one-unit clause, and freezes") {
@@ -371,7 +361,7 @@ TEST_CASE("P11: a plain clause is pushed home and resolves") {
 	const tref got = pushed(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got), parse("!(y'w = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(w y' = 0)"));
 }
 
 TEST_CASE("P12: a clause holding a positive disjunctive conjunct is squeezed") {
@@ -398,8 +388,8 @@ TEST_CASE("P13: a clause whose only ∨-member is a negative tree is pushed home
 	const tref got = pushed(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("!(y'w = 0) || !(y'z = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got),
+		"!(w y' = 0) || !(y' z = 0)"));
 }
 
 TEST_CASE("P14: a clause is stripped, and what is left is pushed home") {
@@ -420,8 +410,7 @@ TEST_CASE("P14: a clause is stripped, and what is left is pushed home") {
 	// members' top-level interaction (invariant 6), so the two are not
 	// folded together although `w = 0` refutes `y′·w ≠ 0`.
 	CHECK(ap::members<node_t>(got).size() == 2);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("w = 0 && !(y'w = 0).")));
+	CHECK(matches_wff_mod_and_or(finished(got), "w = 0 && !(w y' = 0)"));
 }
 
 TEST_CASE("P15: a disjunction of positives is taken by 2b, not by 2d") {
@@ -440,12 +429,10 @@ TEST_CASE("P15: a disjunction of positives is taken by 2b, not by 2d") {
 
 TEST_CASE("P16: a reference re-wraps") {
 	// A reference is no atom and no junction: it is pushed as far as it
-	// goes, which is nowhere (invariant 3). The claim is structural: the
-	// equivalence checker does not decide a formula holding an unresolved
-	// reference.
+	// goes, which is nowhere (invariant 3).
 	fixture f = make("ex x (q(x)).");
 	const tref got = pushed(f);
-	check_structurally(got, f);
+	check_against_source(got, f);
 	CHECK(same(got, rewrapped(f)));
 	REQUIRE(binder_count(got) == 1);
 	CHECK(same(ap::binder_var<node_t>(got), f.P[0]));
@@ -465,7 +452,6 @@ TEST_CASE("P17: an order atom is a literal, and comes back re-wrapped") {
 	REQUIRE(ap::is_literal<node_t>(clause));
 
 	const tref got = ap::push_block<node_t>(clause, P, c);
-	CHECK(are_nso_equivalent<node_t>(finished(got), source));
 	CHECK(no_escape(finished(got), source));
 	CHECK(invariant_4(got));
 	CHECK(same(got, ap::rewrap<node_t>(clause, P)));
@@ -481,10 +467,10 @@ TEST_CASE("P18: a sub-block is pushed under the component's full order") {
 	fixture f = make("ex x ex y (x a = 0 && y b = 0).");
 	REQUIRE(f.P.size() == 2);
 	const ap::block sub{ f.P[0] };
-	const tref source = ap::rewrap<node_t>(f.clause, sub);
 	const tref got = ap::push_block<node_t>(f.clause, sub, f.c);
-	CHECK(are_nso_equivalent<node_t>(finished(got), finished(source)));
 	CHECK(invariant_4(got));
+	CHECK(matches_tree_mod_and_or(finished(got), tau::build_bf_eq_0(
+		tau::build_bf_and(tbf("b"), tau::get(tau::bf, f.P[1])))));
 	CHECK(binder_count(got) == 0);
 	CHECK(!ap::fv_meets<node_t>(got, sub));
 	CHECK(ap::fv_meets<node_t>(got, ap::block{ f.P[1] }));
@@ -497,8 +483,6 @@ TEST_CASE("P19: keep mode emits the chain, and a closed piece folds") {
 	// block's chain and keeps it SLID to the block's levels. Its piece holds
 	// `y` free in a reference, so it stays a chain: the one-literal clause
 	// comes back as `(∀_x x·q(y)) = 0`, where the plain run answers `T`.
-	// The checker does not read a reference, so these claims are
-	// structural.
 	const ap::keep_functional_fn<node_t> keep_all = [](tref) { return true; };
 	fixture plain = make("ex x ((q(y) x) = 0).");
 	fixture kept = make("ex x ((q(y) x) = 0).", true);
@@ -511,7 +495,7 @@ TEST_CASE("P19: keep mode emits the chain, and a closed piece folds") {
 	REQUIRE(prefix.size() == 1);
 	CHECK(prefix[0].second == tau_term_bdd<node_t>::all);
 	CHECK(!same(got, want));
-	check_structurally(got, kept);
+	check_against_source(got, kept);
 	CHECK(binder_count(got) == 0);
 	// On a pure term the piece is closed and folds: the kept run gives the
 	// plain answer, with nothing kept.
@@ -525,6 +509,7 @@ TEST_CASE("P19: keep mode emits the chain, and a closed piece folds") {
 	CHECK(!holds(pgot, tau::bf_fall));
 	CHECK(!holds(pgot, tau::bf_fex));
 	CHECK(same(pgot, pwant));
+	CHECK(tau::get(pgot).equals_T());
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -543,7 +528,7 @@ TEST_CASE("P20: a negative tree of a bitvector block goes whole to the leaf") {
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 	const tref got = pushed(f);
 	CHECK(bv_equivalent(got, f.quantified));
-	check_structurally(got, f);
+	check_against_source(got, f);
 	check_resolved(got, f);
 	CHECK(bv_equivalent(got, parse(
 		"!(y:bv[2] = { 0 }:bv[2]) || !(w:bv[2] = { 0 }:bv[2]).")));
@@ -559,10 +544,10 @@ TEST_CASE("P21: a mixed negative tree is pushed per disjunct") {
 	REQUIRE(ap::is_mixed_tree<node_t>(f.clause, f.P));
 	REQUIRE(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 	const tref got = pushed(f);
-	check_structurally(got, f);
+	check_against_source(got, f);
 	check_resolved(got, f);
-	CHECK(are_nso_equivalent<node_t>(finished(got),
-		parse("a:tau != 0 || b:tau != 0.")));
+	// `x := 0` avoids 1 and 2, so each disjunct leaves its `tau` literal
+	CHECK(matches_wff_mod_and_or(finished(got), "!(a = 0) || !(b = 0)"));
 	// A whole member free of `x`, beside a nested one: some `x` avoids 1
 	// and 2, so the nested member's disjunct is `T`.
 	fixture g = make("ex x ((x:bv[8] != { 1 }:bv[8] "
@@ -581,7 +566,7 @@ TEST_CASE("P22: a tree whose X-free literals the sweep reads stays final") {
 	REQUIRE(ap::is_negative_tree<node_t>(f.clause));
 	CHECK(!ap::is_mixed_tree<node_t>(f.clause, f.P));
 	const tref got = pushed(f);
-	check_structurally(got, f);
+	check_against_source(got, f);
 	CHECK(same(got, ap::eliminate_block<node_t>(f.clause, f.P, f.c)));
 }
 #endif // TAU_PACK_HAS_BA_BV
