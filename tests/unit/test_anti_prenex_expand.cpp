@@ -6,7 +6,7 @@
 // fold), §1 (`prio`), §3 (the result joins), invariant 7.
 //
 // The harness is the junctions suite's: parse `∃P.ψ`, normalise `ψ` the way
-// phases 1 and 3 leave it — no SIMPLIFY, so a shape phase 1 would fold still
+// phase 1 leaves it, without its SIMPLIFY — so a shape phase 1 would fold still
 // reaches the step — put it into §1's term representation and call the step
 // DIRECTLY on the prepared clause. What is claimed of a result: no free
 // variable ESCAPED, INVARIANT 4, per case the block RESOLVED or the binders
@@ -35,6 +35,7 @@
 #include "anti_prenex/push/expand.h"
 #include "anti_prenex/normalisers/nnf.h"
 #include "anti_prenex/driver/driver.h"
+#include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
 
@@ -119,13 +120,6 @@ struct fixture {
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
 };
-
-/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phases 1
-/// and 3, §3).
-tref normalised(tref body) {
-	return ap::normalize_operators<node_t>(
-		ap::to_canonically_factored_nnf<node_t>(body));
-}
 
 fixture make(const char* src) {
 	// The engine behind `sbf`'s constants is set up before one is parsed;

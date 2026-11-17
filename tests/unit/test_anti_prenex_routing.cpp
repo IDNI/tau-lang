@@ -19,6 +19,7 @@
 #include "anti_prenex/eliminate/eliminate_block.h"
 #include "anti_prenex/normalisers/nnf.h"
 #include "anti_prenex/driver/driver.h"
+#include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
 
@@ -107,8 +108,7 @@ fixture make(const char* src) {
 	}
 	REQUIRE(!f.P.empty());
 	f.c = ap::ctx<node_t>::for_component(f.P, false);
-	f.clause = ap::prepare_terms<node_t>(ap::normalize_operators<node_t>(
-		ap::to_canonically_factored_nnf<node_t>(n)));
+	f.clause = ap::prepare_terms<node_t>(normalised(n));
 	return f;
 }
 

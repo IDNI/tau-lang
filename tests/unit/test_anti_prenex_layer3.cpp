@@ -7,12 +7,12 @@
 // representation, the leaf hazard, the negative tree).
 //
 // Every case is ONE CLAUSE through one harness: parse `∃P.ψ`, normalise `ψ`
-// the way phases 1 and 3 leave it, put it into §1's term representation and
-// eliminate the block. What is claimed of every result: no free variable
-// ESCAPED, INVARIANT 4, and per case the result worked out by hand from the
-// spec — the finished formula compared up to ∧/∨ order
-// (`matches_tree_mod_and_or`), or exactly the RE-WRAP; a resolved block leaves
-// no binder.
+// the way phase 1 leaves it, without its SIMPLIFY, put it into §1's term
+// representation and eliminate the block. What is claimed of every result:
+// no free variable ESCAPED, INVARIANT 4, and per case the result worked out
+// by hand from the spec — the finished formula compared up to ∧/∨ order
+// (`matches_tree_mod_and_or`), or exactly the RE-WRAP; a resolved block
+// leaves no binder.
 //
 // The corpus is seeded from the single-clause inputs of the old module's
 // suite (tests/unit/test_antiprenexing.cpp), which is the source of the
@@ -29,6 +29,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
+#include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
 
@@ -148,15 +149,6 @@ struct fixture {
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
 };
-
-/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phase 1,
-/// §3). The old suite's inputs are written with `!=`, which invariant 4
-/// forbids past phase 1, so the harness runs the two passes the pipeline
-/// would have run before the block is reached.
-tref normalised(tref body) {
-	return ap::normalize_operators<node_t>(
-		ap::to_canonically_factored_nnf<node_t>(body));
-}
 
 fixture make(const char* src, bool keep = false) {
 	fixture f;

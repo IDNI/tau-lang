@@ -31,6 +31,7 @@
 #include "anti_prenex/push/fast_paths.h"
 #include "anti_prenex/normalisers/nnf.h"
 #include "anti_prenex/driver/driver.h"
+#include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
 
@@ -138,13 +139,6 @@ struct fixture {
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
 };
-
-/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phases 1
-/// and 3, §3).
-tref normalised(tref body) {
-	return ap::normalize_operators<node_t>(
-		ap::to_canonically_factored_nnf<node_t>(body));
-}
 
 /// @p vars caps how many binders of the chain become the BLOCK, the rest
 /// staying part of the body: a nested binder is a UNIT to the census, and the

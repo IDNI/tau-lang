@@ -7,13 +7,13 @@
 // (what the leaves do with a clause), invariants 3 and 8.
 //
 // Every case is ONE formula through one harness: parse `∃P.ψ`, normalise `ψ`
-// the way phases 1 and 3 leave it, put it into §1's term representation and
-// push the block into it. What is claimed of every result: no free variable
-// ESCAPED, INVARIANT 4, and per case the result worked out by hand from the
-// spec — the finished formula compared up to ∧/∨ order
-// (`matches_tree_mod_and_or`), equivalence by the solver (`bv_equivalent`)
-// on bitvector content, or exactly the RE-WRAP; a resolved block leaves no
-// binder.
+// the way phase 1 leaves it, without its SIMPLIFY, put it into §1's term
+// representation and push the block into it. What is claimed of every
+// result: no free variable ESCAPED, INVARIANT 4, and per case the result
+// worked out by hand from the spec — the finished formula compared up to ∧/∨
+// order (`matches_tree_mod_and_or`), equivalence by the solver
+// (`bv_equivalent`) on bitvector content, or exactly the RE-WRAP; a resolved
+// block leaves no binder.
 //
 // TYPES: §7's table has no row for an untyped block and `method`
 // Debug-asserts on one, so every fixture carries typed variables — a parsed
@@ -27,6 +27,7 @@
 #include "anti_prenex/push/push_block.h"
 #include "anti_prenex/normalisers/nnf.h"
 #include "anti_prenex/driver/driver.h"
+#include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
 #include <utility>
@@ -144,15 +145,6 @@ struct fixture {
 	ap::ctx<node_t> c;
 	tref clause = nullptr;       ///< `ψ`, normalised and prepared over `P`
 };
-
-/// `ψ` as PHASE 4 meets it: in NNF, with `f ≠ 0` spelled `¬(f = 0)` (phase 1,
-/// §3). Inputs written with `!=` would break invariant 4 past phase 1, so the
-/// harness runs the two passes the pipeline would have run before the block
-/// is reached.
-tref normalised(tref body) {
-	return ap::normalize_operators<node_t>(
-		ap::to_canonically_factored_nnf<node_t>(body));
-}
 
 /// @p vars caps how many binders of the chain become the BLOCK, the rest
 /// staying part of the body: a nested binder is a UNIT to the push, and the

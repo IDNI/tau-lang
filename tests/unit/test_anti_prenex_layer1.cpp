@@ -8,8 +8,8 @@
 //
 // What the cases claim, observed through node identity and the result
 // worked out by hand from the spec, compared up to ∧/∨ order:
-//  1. the phase-1/phase-3 pipeline `TO_NNF → SIMPLIFY(ref_args) →
-//     NORMALIZE_OPERATORS` gives on pure inputs the formula §3's rewrites
+//  1. the phase-1 pipeline `NORMALIZE_OPERATORS → TO_NNF →
+//     SIMPLIFY(ref_args)` gives on pure inputs the formula §3's rewrites
 //     give.
 //  2. the joins are AC-canonical end to end: spellings of one formula that
 //     differ in nesting, in member order and in how far a negation is pushed
@@ -31,6 +31,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
+#include "test_anti_prenex_helpers.h"
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -61,12 +62,10 @@ bool same(tref a, tref b) { return tau::subtree_equals(a, b); }
 
 tref nnf(tref n) { return ap::to_canonically_factored_nnf<node_t>(n); }
 
-/// Phases 1 and 3 of §3 in one call: `TO_NNF`, then `SIMPLIFY` in phase 1's
-/// entry state (`ref_args = true`, which establishes invariant 6), then
-/// `NORMALIZE_OPERATORS`, in the plain regime phases 1 and 3 run in.
+/// Phase 1 of §3 past the functional chains: `NORMALIZE_OPERATORS`, `TO_NNF`,
+/// then `SIMPLIFY` with `ref_args = true`, which establishes invariant 6.
 tref pipeline(tref phi) {
-	return ap::normalize_operators<node_t>(
-		ap::simplify<node_t>(nnf(phi), ap::regime::plain, {}, true));
+	return ap::simplify<node_t>(normalised(phi), ap::regime::plain, {}, true);
 }
 
 /// Invariant 4 over a whole formula: no `bf_neq` and no negated or mirrored

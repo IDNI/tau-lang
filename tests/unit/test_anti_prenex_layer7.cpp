@@ -38,6 +38,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
+#include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
 #include <chrono>
@@ -424,11 +425,8 @@ TEST_CASE("N13: a compound guard is split on as one unit") {
 	// compound guard admitted the atom census alone has nothing to
 	// decompose on.
 	const ap::block X{ tau::trim_right_sibling(ap::binder_var<node_t>(phi)) };
-	const tref clause = ap::prepare_terms<node_t>(
-		ap::normalize_operators<node_t>(
-			ap::to_canonically_factored_nnf<node_t>(
-				tau::trim_right_sibling(
-					ap::binder_body<node_t>(phi)))));
+	const tref clause = ap::prepare_terms<node_t>(normalised(
+		tau::trim_right_sibling(ap::binder_body<node_t>(phi))));
 	ap::ctx<node_t> c = ap::ctx<node_t>::for_component(X, false);
 	const std::optional<tref> split =
 		ap::try_decompose<node_t>(clause, X, c);
