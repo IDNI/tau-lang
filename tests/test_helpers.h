@@ -427,7 +427,8 @@ inline std::string canonicalize_tref(tref t) {
 				if (cd.value.nt == wrapper
 					&& cd.children_size() == 1)
 						c = cd.only_child();
-				if (auto it = chain.find(c); it != chain.end())
+				if (auto it = chain.find(c); it != chain.end()
+					&& tau::get(c).value.nt == nt)
 					ops.insert(ops.end(),
 						it->second.begin(),
 						it->second.end());
