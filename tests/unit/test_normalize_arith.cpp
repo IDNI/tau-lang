@@ -358,6 +358,138 @@ TEST_SUITE("normalize_arith: atoms") {
 	}
 }
 
+TEST_SUITE("normalize_arith: LATTICE PAIRS") {
+
+	tref bmin(tref l, tref r) { return build_bf_min<node_t>(l, r); }
+	tref bmax(tref l, tref r) { return build_bf_max<node_t>(l, r); }
+
+	/// @p t spelled, and its spelling spelled again unchanged.
+	tref norm2(tref t) {
+		const tref s = norm(t);
+		CHECK(same(norm(s), s));
+		return s;
+	}
+
+	TEST_CASE("max(a, b) ⊟ min(a, b) is a ⊞ b ⊟ 2 × min(a, b)") {
+		const tref a = bvvar("x"), b = bvvar("y");
+		const tref mn = bmin(a, b);
+		CHECK(same(norm2(sub(bmax(a, b), mn)),
+			spelled({ { { a }, 1 }, { { b }, 1 }, { { mn }, 254 } }, 0)));
+		// the operands swapped between max and min; the min stays as written
+		CHECK(same(norm2(sub(bmax(b, a), mn)),
+			spelled({ { { a }, 1 }, { { b }, 1 }, { { mn }, 254 } }, 0)));
+		const tref nm = bmin(b, a);
+		CHECK(same(norm2(sub(bmax(a, b), nm)),
+			spelled({ { { a }, 1 }, { { b }, 1 }, { { nm }, 254 } }, 0)));
+	}
+
+	TEST_CASE("a coefficient k: k × max(a, b) becomes k × (a ⊞ b ⊟ min(a, b))") {
+		const tref a = bvvar("x"), b = bvvar("y");
+		const tref mn = bmin(a, b), mx = bmax(a, b);
+		CHECK(same(norm2(add(mul(k(3), mx), mn)),
+			spelled({ { { a }, 3 }, { { b }, 3 }, { { mn }, 254 } }, 0)));
+		CHECK(same(norm2(sub(mn, mul(k(5), mx))),
+			spelled({ { { a }, 251 }, { { b }, 251 }, { { mn }, 6 } }, 0)));
+	}
+
+	TEST_CASE("the pair under the complement bridge") {
+		const tref a = bvvar("x"), b = bvvar("y");
+		// max(a, b)′ ⊟ min(a, b) is −max − 1 − min, that is −a − b − 1
+		CHECK(same(norm2(sub(cmp(bmax(a, b)), bmin(a, b))),
+			spelled({ { { a }, 255 }, { { b }, 255 } }, 255)));
+	}
+
+	TEST_CASE("in a sum with other monomials") {
+		const tref a = bvvar("x"), b = bvvar("y"), z = bvvar("z");
+		CHECK(same(norm2(add(add(add(bmax(a, b), z), bmin(b, a)), k(4))),
+			spelled({ { { a }, 1 }, { { b }, 1 }, { { z }, 1 } }, 4)));
+		CHECK(same(norm2(sub(sub(z, bmax(a, b)), bmin(a, b))),
+			spelled({ { { a }, 255 }, { { b }, 255 }, { { z }, 1 } }, 0)));
+	}
+
+	TEST_CASE("min(a, b) and min(b, a) both present: the first in content order pairs") {
+		const tref a = bvvar("x"), b = bvvar("y");
+		const auto [m1, m2] = ordered(bmin(a, b), bmin(b, a));
+		CHECK(same(norm2(add(add(bmax(a, b), m2), m1)),
+			spelled({ { { a }, 1 }, { { b }, 1 }, { { m2 }, 1 } }, 0)));
+	}
+
+	TEST_CASE("untouched: a lone max, a max under ×, one of the pair") {
+		const tref a = bvvar("x"), b = bvvar("y"), z = bvvar("z");
+		const tref mx = bmax(a, b), mn = bmin(a, b);
+		CHECK(same(norm2(mx), mx));
+		CHECK(same(norm2(add(mx, k(1))), add(mx, k(1))));
+		const auto [p, q] = ordered(mx, z);
+		CHECK(same(norm2(add(mul(mx, z), mn)),
+			spelled({ { { p, q }, 1 }, { { mn }, 1 } }, 0)));
+		const tref other = bmin(a, z);
+		CHECK(same(norm2(sub(mx, other)),
+			spelled({ { { mx }, 1 }, { { other }, 255 } }, 0)));
+	}
+
+	TEST_CASE("a lattice atom of another type under a cast") {
+		const tref u = bvvar("u", 16), v = bvvar("v", 16);
+		const tref cmx = build_bf_cast<node_t>(bmax(u, v), bvt(8)),
+			cmn = build_bf_cast<node_t>(bmin(u, v), bvt(8));
+		CHECK(same(norm2(sub(cmx, cmn)),
+			spelled({ { { cmx }, 1 }, { { cmn }, 255 } }, 0)));
+		// a pair under the cast is spelled at its own width
+		const auto [p, q] = ordered(u, v);
+		CHECK(same(norm2(build_bf_cast<node_t>(add(bmax(u, v), bmin(u, v)),
+			bvt(8))), build_bf_cast<node_t>(add(p, q), bvt(8))));
+	}
+
+	TEST_CASE("width 2: −2 is 2") {
+		const tref a = bvvar("x", 2), b = bvvar("y", 2);
+		const tref mn = bmin(a, b);
+		std::vector<tref> ms{ a, b, mn };
+		std::ranges::sort(ms, subtree_less<node_t>{});
+		auto mono = [&](tref m) { return m == mn ? mul(k(2, 2), m) : m; };
+		tref expected = mono(ms[0]);
+		for (size_t i = 1; i < ms.size(); ++i)
+			expected = add(expected, mono(ms[i]));
+		CHECK(same(norm2(sub(bmax(a, b), mn)), expected));
+	}
+
+	TEST_CASE("width 1 has no form") {
+		const tref a = bvvar("x", 1), b = bvvar("y", 1);
+		CHECK(same(norm(sub(bmax(a, b), bmin(a, b))),
+			build_bf_xor<node_t>(bmax(a, b), bmin(a, b))));
+	}
+
+	TEST_CASE("one spelling, however the pair is grouped") {
+		const tref a = bvvar("x"), b = bvvar("y"), z = bvvar("z");
+		const tref mx = bmax(a, b), mn = bmin(a, b);
+		const tref two = k(2);
+		CHECK(same(norm2(sub(mul(two, add(mx, mn)), mul(two, mx))),
+			mul(two, mn)));
+		CHECK(same(norm2(sub(add(mul(two, mx), mul(two, mn)),
+			mul(two, mx))), mul(two, mn)));
+		// a lone term alone, and as an opaque argument beside a sibling
+		// holding the pair, read before and after it
+		const tref pair = add(mx, mn), u = sub(pair, mx);
+		CHECK(same(norm2(u), mn));
+		const auto [p, q] = ordered(a, b);
+		const tref g = build_bf_div<node_t>(pair, z),
+			gs = build_bf_div<node_t>(add(p, q), z);
+		CHECK(same(norm2(build_bf_div<node_t>(u, g)),
+			build_bf_div<node_t>(mn, gs)));
+		CHECK(same(norm2(build_bf_div<node_t>(g, u)),
+			build_bf_div<node_t>(gs, mn)));
+		const auto [r, s] = ordered(gs, mn);
+		CHECK(same(norm2(add(g, u)), add(r, s)));
+		CHECK(same(norm2(add(u, g)), add(r, s)));
+	}
+
+	TEST_CASE("a nested pair takes a second round") {
+		const tref b = bvvar("b"), c = bvvar("c"), d = bvvar("d");
+		const tref inner = bmax(c, d);
+		const tref t = add(add(bmax(inner, b), bmin(inner, b)), bmin(c, d));
+		CHECK(same(norm2(t),
+			spelled({ { { b }, 1 }, { { c }, 1 }, { { d }, 1 } }, 0)));
+	}
+}
+
 TEST_SUITE("normalize_arith: widths above 64") {
 
 	TEST_CASE("bv[65]") {

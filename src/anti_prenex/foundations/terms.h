@@ -335,14 +335,17 @@ tref simplify_term(tref t, regime rg = regime::plain);
  *
  * THE ARITHMETIC SPELLING, before the decision. A (¬)equation in the plain
  * regime is spelled by `normalize_arith_equation`: a lone variable pinned
- * left, else the form `AF(l) − AF(r)` signed, decided by its valuation or
- * split into two sides — `i ⊞ 1 = o` becomes `o = i ⊞ 1`, `x ⊟ y = 3`
- * becomes `x = y ⊞ 3`, `2·x = 1` is `F`. In the backed regime it keeps its
- * shape: each arithmetic leaf is spelled by `normalize_arith` and the BDD
+ * left, else the form `AF(l) − AF(r)` read by the lattice equations, its
+ * `max`/`min` pairs rewritten, signed, decided by its valuation or split
+ * into two sides — `i ⊞ 1 = o` becomes `o = i ⊞ 1`, `x ⊟ y = 3` becomes
+ * `x = y ⊞ 3`, `2·x = 1` is `F`, `min(s, 5) = 3` is `s = 3`. In the backed
+ * regime it keeps its shape: each arithmetic leaf is spelled by `normalize_arith` and the BDD
  * rebuilt over the spelled leaves, a plain side whose BDD branches coming
  * back stored; nothing crosses `=`. An order atom, plain
  * in both regimes, has each side spelled by `normalize_arith`, and `l < r`
- * then meets CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
+ * then meets the LATTICE ROWS on a whole side `min` or `max` —
+ * `s < min(s, t)` is `F`, `min(s, t) < max(s, t)` is `¬(s = t)`,
+ * `min(s, 3) < 5` is `T` — then CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
  * and BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `t < 2ⁿ − 1` is
  * `¬(t = 2ⁿ − 1)`, so `0 < t` is `¬(t = 0)`. Such an equation is spelled as
  * an equation of its regime, from the side as written: in `bv[8]`,

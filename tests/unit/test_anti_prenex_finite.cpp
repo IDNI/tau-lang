@@ -679,6 +679,11 @@ TEST_CASE("V12: each LINEAR operator lands on the finite side, decided without "
 			"&& !(x:bv[3] = { 1 }:bv[3])).", false },
 		{ "ex x (max(x:bv[3], { 2 }:bv[3]) = { 3 }:bv[3] "
 			"&& !(x:bv[3] = { 1 }:bv[3])).", true },
+		// beside the two above, rows no lattice row of SIMPLIFY_ATOM takes
+		{ "ex x (min(x:bv[3], { 2 }:bv[3]) = { 2 }:bv[3] "
+			"&& x:bv[3] < { 2 }:bv[3]).", false },
+		{ "ex x (max(x:bv[3], { 2 }:bv[3]) = { 2 }:bv[3] "
+			"&& !(x:bv[3] < { 2 }:bv[3])).", true },
 		// a cast across two widths: zero-extended below 4, truncated to
 		// `y = 5`
 		{ "ex x ((bv[4]) x:bv[2] = { 4 }:bv[4]).", false },

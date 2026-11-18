@@ -469,6 +469,11 @@ TEST_CASE("B18: the sweep reads every LINEAR operator, the solver asked nothing"
 		{ "all x (x:bv[4] % { 5 }:bv[4] < { 5 }:bv[4]).", true },
 		{ "ex x (min(x:bv[4], { 9 }:bv[4]) = { 10 }:bv[4]).", false },
 		{ "all x (!(max(x:bv[4], { 9 }:bv[4]) < { 9 }:bv[4])).", true },
+		// beside the two above, rows no lattice row of SIMPLIFY_ATOM takes
+		{ "ex x (min(x:bv[4], { 9 }:bv[4]) = { 9 }:bv[4] "
+			"&& x:bv[4] < { 9 }:bv[4]).", false },
+		{ "all x (!(max(x:bv[4], { 9 }:bv[4]) < { 10 }:bv[4]) "
+			"|| x:bv[4] < { 10 }:bv[4]).", true },
 		// zero-extended below 16; truncated, `y = 19` gives 3
 		{ "ex x ((bv[8]) x:bv[4] = { 16 }:bv[8]).", false },
 		{ "ex y ((bv[4]) y:bv[8] = { 3 }:bv[4] "

@@ -1194,6 +1194,25 @@ opaque operator's argument, a term outside an atom — is spelled:
 - a form with no monomial as its constant;
 - a monomial as `c × m₁ × … × mₖ`, the coefficient first, `1 ×` omitted.
 
+LATTICE PAIRS is the first step of spelling a form, a lone term's and an
+equation's `p` (below): while the form holds, as monomials of one atom of
+its own type, both `max(a, b)` and `min(a, b)` — the operands equal up to
+their order, compared as the spelled nodes they are — every `k × max(a, b)`
+of such a pair becomes `k × (AF(a) + AF(b) − min(a, b))`, all pairs of a
+round at once, the `min` the pair's first in content order. Exact under
+any wrap: `{min(a, b), max(a, b)} = {a, b}`, so
+`max(a, b) ⊞ min(a, b) = a ⊞ b`. A round removes its `max` atoms and brings
+in forms of their operands only, so the rounds end within the nesting depth
+of the lattice atoms, and a spelled form holds no pair: spelling a spelling
+changes nothing. A node's form stays the plain sum of its children's
+forms, `min` and `max` atoms included, and only its spelling is rewritten:
+rewritten below a sum, the spelling would depend on how the sum is grouped.
+A spelling reads back as the rewritten form. In `bv[8]`,
+`max(a, b) ⊟ min(a, b)` is `a ⊞ b ⊟ 2 × min(a, b)`, and
+`2 × (max(a, b) ⊞ min(a, b)) ⊟ 2 × max(a, b)` is `2 × min(a, b)`. A lone
+`max`, a `max` inside a product monomial and a form holding one of the two
+stay.
+
 On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
 
 - A (¬)EQUATION `l = r`, in the plain regime.
@@ -1203,7 +1222,17 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
   becomes `o = i ⊞ 1`. A cast of a variable is an atom, not a lone
   variable; the truncating assignment of a widened atom, `x = (τ)(…)`, is
   this shape. Otherwise the form `p = AF(l) − AF(r)`, constant `c`:
-  SIGN — the first monomial of `p` in content order whose coefficient is
+  LATTICE EQUATIONS — read on `p` up to its sign, before LATTICE PAIRS,
+  the operands in either order, `k` and `d` constants:
+  `p = max(s, t) − min(s, t)` is `s = t`; `p = min(s, k) − d` is `F` when
+  `d > k`, `s = d` when `d < k`, `T` when `d = k = 0`;
+  `p = max(s, k) − d` is `F` when `d < k`, `s = d` when `d > k`, `T` when
+  `d = k = 2ⁿ − 1`. An equation made here is spelled as every equation.
+  Exact: `{min(s, t), max(s, t)} = {s, t}`, so the two are equal exactly
+  when `s = t`; `min(s, k)` lies in `[0, k]` and is `s` below `k`, `k`
+  otherwise, and dually `max(s, k)` lies in `[k, 2ⁿ − 1]` and is `s` above
+  `k`. BOUNDARY's equations (below) meet them as well. LATTICE PAIRS then
+  rewrites `p`. SIGN — the first monomial of `p` in content order whose coefficient is
   not `2ⁿ⁻¹` decides: a coefficient `> 2ⁿ⁻¹` makes `p ← −p`; when every
   coefficient is `2ⁿ⁻¹` no choice is left, as VALUATION decides the atom
   unless `c` is `0` or `2ⁿ⁻¹`, each its own negative. VALUATION — with `v`
@@ -1217,12 +1246,28 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
 - In the backed regime an equation keeps its shape: each arithmetic leaf is
   spelled by `NORMALIZE_ARITH` and the BDD rebuilt over the spelled leaves,
   as an open node test rebuilds over swept ones; a plain side whose BDD
-  branches comes back stored; nothing crosses `=`.
+  branches comes back stored; nothing crosses `=`. The lattice equations
+  do not run there, so an equation written as such keeps its shape.
 - An ORDER ATOM `l < r`, in both regimes — it is plain in every phase (§1).
   Each side alone gets the lone-term spelling; nothing crosses `<`.
+  LATTICE ROWS, first, a whole side in its lone-term spelling being
+  `min(s, t)` or `max(s, t)`, the operands in either order, `k` and `d`
+  constants: `s < min(s, t)`, `max(s, t) < s` and `max(s, t) < min(s, t)`
+  are `F`, `min(s, t) < max(s, t)` is `¬(s = t)`; CONSTANT OPERAND, the
+  other side a constant: `min(s, k) < d` is `T` when `d > k`,
+  `d < min(s, k)` is `F` when `d ≥ k`, `max(s, k) < d` is `F` when
+  `d ≤ k`, `d < max(s, k)` is `T` when `d < k`. Exact:
+  `min(s, t) ≤ s ≤ max(s, t)`, `{min(s, t), max(s, t)} = {s, t}`, and
+  `min(s, k) ≤ k ≤ max(s, k)`. A side spelled as a complement `m′` is not
+  read. In the plain regime no atom a row or a lattice equation takes is
+  left by CONSTANT RIGHT or BOUNDARY, so an atom comes out the same as
+  written and in their spelling: `k < min(s, k)` and
+  `¬(min(s, k) < k ⊞ 1)` are both `F`, `max(s, 1) < 1` and
+  `max(s, 1) = 0` both `F`.
   CONSTANT RIGHT: `c < t ↦ ¬(t < c ⊞ 1)`, and with `c = 2ⁿ − 1`, `c < t` is
   `F`. BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `0 < t` is
-  `¬(t = 0)`, `t < 2ⁿ − 1` is `¬(t = 2ⁿ − 1)`. An equation made here is
+  `¬(t = 0)`, `t < 2ⁿ − 1` is `¬(t = 2ⁿ − 1)`. An equation made here, by a
+  row or by BOUNDARY, is
   spelled as an equation of its regime (above), as every new atom is: in
   `bv[8]`, `x ⊞ 1 < 1` becomes `x = 255`; in the backed regime its sides are
   first converted to BDDs, as at the push's start (§4).

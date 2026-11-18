@@ -346,14 +346,120 @@ struct pass {
 		return dirty ? tau::get(t.value, ch.data(), ch.size()) : x;
 	}
 
+	/// The spelling of @p i, from its form after LATTICE PAIRS; the form
+	/// before stays the node's form for its parents.
 	tref spell(info& i) {
 		if (i.spelled == nullptr) {
-			i.spelled = arith_form_term<node>(i.f, i.type);
-			spelled_forms.emplace(i.spelled, &i.f);
+			const form* f = &i.f;
+			if (std::optional<form> g = unpaired(i.f, i.type))
+				f = &loose.emplace_back(std::move(*g));
+			i.spelled = arith_form_term<node>(*f, i.type);
+			spelled_forms.emplace(i.spelled, f);
 		}
 		return i.spelled;
 	}
+
+	/// LATTICE PAIRS: @p f of @p type rewritten in rounds until it holds
+	/// no pair; nullopt when it holds none. A round brings in forms of
+	/// operands only, so the rounds end within the lattice nesting depth.
+	std::optional<form> unpaired(const form& f, size_t type) {
+		std::optional<form> r = pair_round(f, type);
+		if (!r) return r;
+		while (std::optional<form> next = pair_round(*r, type))
+			r = std::move(next);
+		return r;
+	}
+
+	/// One round of LATTICE PAIRS: every linear `k × max(a, b)` of @p f
+	/// beside a linear `min(a, b)`, operands up to their order, becomes
+	/// `k × (AF(a) + AF(b) − min(a, b))`, the min the pair's first in
+	/// content order; nullopt when @p f holds no pair.
+	std::optional<form> pair_round(const form& f, size_t type) {
+		// A linear lattice monomial, its operands in content order.
+		struct lattice { tref lo, hi; size_t i; };
+		auto key_less = [](const lattice& x, const lattice& y) {
+			if (x.lo != y.lo) return subtree_less<node>{}(x.lo, y.lo);
+			return subtree_less<node>{}(x.hi, y.hi);
+		};
+		std::vector<lattice> mins, maxs;
+		for (size_t i = 0; i < f.terms.size(); ++i) {
+			if (f.terms[i].m.size() != 1) continue;
+			const auto m = arith_lattice_of<node>(f.terms[i].m[0], type);
+			if (!m) continue;
+			const bool swap = subtree_less<node>{}(m->b, m->a);
+			(m->is_min ? mins : maxs).push_back({ swap ? m->b : m->a,
+				swap ? m->a : m->b, i });
+		}
+		if (mins.empty() || maxs.empty()) return std::nullopt;
+		// Stable, so that of two equal keys the first in content order
+		// stays first.
+		std::ranges::stable_sort(mins, key_less);
+		std::vector<bool> paired(f.terms.size(), false);
+		std::vector<form> pairs;
+		for (const lattice& x : maxs) {
+			const auto it = std::ranges::lower_bound(mins, x, key_less);
+			if (it == mins.end() || key_less(x, *it)) continue;
+			paired[x.i] = true;
+			const form ab[] = { read(x.lo, type), read(x.hi, type),
+				of_summand({ f.terms[it->i].m,
+					-modular_word(width_of(type), 1) }) };
+			const signed_form parts[] = { { &ab[0], false },
+				{ &ab[1], false }, { &ab[2], false } };
+			pairs.push_back(scaled(arith_form_sum<node>(parts),
+				f.terms[x.i].c));
+		}
+		if (pairs.empty()) return std::nullopt;
+		form rest(f.constant);
+		for (size_t i = 0; i < f.terms.size(); ++i)
+			if (!paired[i]) rest.terms.push_back(f.terms[i]);
+		std::vector<signed_form> parts{ { &rest, false } };
+		for (const form& p : pairs) parts.push_back({ &p, false });
+		return arith_form_sum<node>(parts);
+	}
 };
+
+/// The LATTICE EQUATIONS on `p = 0`, @p p of @p type read up to its sign;
+/// an equation they make goes to @p equation. Nullopt when none applies.
+template <NodeType node>
+std::optional<arith_equation> lattice_equation(const form& p, size_t type,
+	const auto& equation)
+{
+	const size_t width = p.constant.width();
+	const modular_word one(width, 1), top = -one;
+	auto unit = [&](const summand& s) {
+		return s.m.size() == 1 && (s.c == one || s.c == top);
+	};
+	auto lattice = [type](const summand& s) {
+		return arith_lattice_of<node>(s.m[0], type); };
+	// `max(s, t) − min(s, t)` is `0` exactly when `s = t`.
+	if (p.terms.size() == 2 && p.constant.is_zero() && unit(p.terms[0])
+		&& p.terms[1].c == -p.terms[0].c && p.terms[1].m.size() == 1)
+		if (const auto x = lattice(p.terms[0]), y = lattice(p.terms[1]);
+			x && y && x->is_min != y->is_min && x->same_operands(*y))
+				return equation(x->a, x->b);
+	if (p.terms.size() != 1 || !unit(p.terms[0])) return std::nullopt;
+	const auto m = lattice(p.terms[0]);
+	if (!m) return std::nullopt;
+	auto value = [type](tref t) -> std::optional<modular_word> {
+		const auto bits = pack_modular_bits<node>(type, t);
+		if (!bits) return std::nullopt;
+		return modular_word::from_bits(*bits);
+	};
+	tref s = m->a;
+	auto c = value(m->b);
+	if (!c) s = m->b, c = value(m->a);
+	if (!c) return std::nullopt;
+	// `p = ±(μ − d)`; `min(s, c)` lies in `[0, c]` and is `s` below `c`,
+	// `max(s, c)` lies in `[c, 2ⁿ − 1]` and is `s` above `c`.
+	const modular_word d = p.terms[0].c == one ? -p.constant : p.constant;
+	if (m->is_min ? *c < d : d < *c)
+		return arith_equation{ nullptr, nullptr, false };
+	if (m->is_min ? d < *c : *c < d) return equation(s,
+		pack_modular_constant<node>(type, d.to_bits()));
+	if (m->is_min ? c->is_zero() : *c == top)
+		return arith_equation{ nullptr, nullptr, true };
+	return std::nullopt;
+}
 
 } // namespace normalize_arith_detail
 
@@ -369,6 +475,17 @@ bool is_arith_boolean_operator(size_t nt) {
 	using tau = tree<node>;
 	return nt == tau::bf_and || nt == tau::bf_or || nt == tau::bf_xor
 		|| nt == tau::bf_nand || nt == tau::bf_nor || nt == tau::bf_xnor;
+}
+
+template <NodeType node>
+std::optional<arith_lattice> arith_lattice_of(tref t, size_t type) {
+	using tau = tree<node>;
+	const tau& x = tau::get(t);
+	if (!x.is(tau::bf) || x.get_ba_type() != type) return std::nullopt;
+	const bool is_min = x.child_is(tau::bf_min);
+	if (!is_min && !x.child_is(tau::bf_max)) return std::nullopt;
+	return arith_lattice{ is_min, tau::trim_right_sibling(x[0].first()),
+		tau::trim_right_sibling(x[0].second()) };
 }
 
 template <NodeType node>
@@ -503,9 +620,13 @@ arith_equation normalize_arith_equation(tref l, tref r,
 	const signed_form parts[] = { { &fl, false },
 		{ &p.form_of(r, type), true } };
 	form d = arith_form_sum<node>(parts);
+	const modular_word one(width, 1);
+	if (auto e = lattice_equation<node>(d, type, [&](tref a, tref b) {
+		return normalize_arith_equation<node>(a, b, simplify_boolean,
+			memo); })) return *e;
+	if (std::optional<form> g = p.unpaired(d, type)) d = std::move(*g);
 	if (d.terms.empty())
 		return { nullptr, nullptr, d.constant.is_zero() };
-	const modular_word one(width, 1);
 	if (const auto s = std::ranges::find_if(d.terms,
 		[](const summand& m) { return !m.c.is_half(); });
 		s != d.terms.end() && !s->c.le_half()) d = scaled(d, -one);

@@ -922,6 +922,136 @@ TEST_CASE("simplify_atom: BOUNDARY in the backed regime backs the sides") {
 		sides(tau::trim_right_sibling(tau::get(n)[0].first())).first));
 }
 
+namespace {
+tref bmin(tref l, tref r) { return build_bf_min<node_t>(l, r); }
+tref bmax(tref l, tref r) { return build_bf_max<node_t>(l, r); }
+bool is_T(tref a) { return tau::get(a).equals_T(); }
+bool is_F(tref a) { return tau::get(a).equals_F(); }
+} // namespace
+
+TEST_CASE("simplify_atom: LATTICE ROWS on a shared operand or the pair") {
+	const tref x = bvv("x"), y = bvv("y");
+	for (tref s : { x, add(x, k(1)) })
+		for (tref t : { y, mul(k(2), y) }) {
+			// both operand orders, the operand on either side
+			CHECK(is_F(simplified(lt(s, bmin(s, t)))));
+			CHECK(is_F(simplified(lt(s, bmin(t, s)))));
+			CHECK(is_T(simplified(neg(lt(s, bmin(t, s))))));
+			CHECK(is_F(simplified(lt(bmax(s, t), s))));
+			CHECK(is_F(simplified(lt(bmax(t, s), s))));
+			CHECK(is_F(simplified(lt(bmax(s, t), bmin(s, t)))));
+			CHECK(is_F(simplified(lt(bmax(s, t), bmin(t, s)))));
+			// `min(s, t) < max(s, t)` is `¬(s = t)`
+			CHECK(simplified(lt(bmin(s, t), bmax(t, s)))
+				== simplified(neg(eq(s, t))));
+			CHECK(simplified(neg(lt(bmin(t, s), bmax(s, t))))
+				== simplified(eq(s, t)));
+		}
+}
+
+TEST_CASE("simplify_atom: CONSTANT OPERAND decides an order atom") {
+	const tref x = bvv("x");
+	for (bool swap : { false, true }) {
+		auto mn = [&](uint64_t c) {
+			return swap ? bmin(k(c), x) : bmin(x, k(c)); };
+		auto mx = [&](uint64_t c) {
+			return swap ? bmax(k(c), x) : bmax(x, k(c)); };
+		CHECK(is_T(simplified(lt(mn(5), k(6)))));
+		CHECK(is_T(simplified(lt(mn(5), k(200)))));
+		CHECK(is_F(simplified(neg(lt(mn(5), k(6))))));
+		CHECK(is_F(simplified(lt(k(5), mn(5)))));
+		CHECK(is_F(simplified(lt(k(9), mn(5)))));
+		CHECK(is_F(simplified(lt(mx(5), k(5)))));
+		CHECK(is_F(simplified(lt(mx(5), k(2)))));
+		CHECK(is_T(simplified(lt(k(4), mx(5)))));
+		CHECK(is_T(simplified(lt(k(0), mx(5)))));
+		CHECK(is_F(simplified(neg(lt(k(4), mx(5))))));
+		// the rows of a bound are not in this spelling
+		CHECK(simplified(lt(mn(5), k(5))) == lt(mn(5), k(5)));
+		CHECK(simplified(lt(k(4), mn(5))) == neg(lt(mn(5), k(5))));
+		CHECK(simplified(lt(mx(5), k(6))) == lt(mx(5), k(6)));
+		CHECK(simplified(lt(k(5), mx(5))) == neg(lt(mx(5), k(6))));
+	}
+}
+
+TEST_CASE("simplify_atom: the lattice equations") {
+	const tref x = bvv("x"), y = bvv("y");
+	const auto [a, b] = ordered(x, y);
+	for (bool swap : { false, true }) {
+		auto mn = [&](uint64_t c) {
+			return swap ? bmin(k(c), x) : bmin(x, k(c)); };
+		auto mx = [&](uint64_t c) {
+			return swap ? bmax(k(c), x) : bmax(x, k(c)); };
+		CHECK(is_F(simplified(eq(mn(5), k(7)))));
+		CHECK(is_F(simplified(eq(k(7), mn(5)))));
+		CHECK(is_T(simplified(build_bf_neq<node_t>(mn(5), k(7)))));
+		CHECK(simplified(eq(mn(5), k(3))) == eq(x, k(3)));
+		CHECK(simplified(eq(k(3), mn(5))) == eq(x, k(3)));
+		CHECK(simplified(neg(eq(mn(5), k(3)))) == neg(eq(x, k(3))));
+		CHECK(is_F(simplified(eq(mx(5), k(3)))));
+		CHECK(simplified(eq(mx(5), k(7))) == eq(x, k(7)));
+		CHECK(simplified(eq(k(7), mx(5))) == eq(x, k(7)));
+		// at the operand a bound, not in this spelling
+		CHECK(simplified(eq(mn(5), k(5))) == eq(mn(5), k(5)));
+	}
+	CHECK(simplified(eq(bmax(x, y), bmin(y, x))) == eq(a, b));
+	CHECK(simplified(eq(bmin(x, y), bmax(x, y))) == eq(a, b));
+	CHECK(simplified(neg(eq(bmax(x, y), bmin(x, y)))) == neg(eq(a, b)));
+	CHECK(simplified(build_bf_neq<node_t>(bmax(x, y), bmin(x, y)))
+		== simplified(build_bf_neq<node_t>(a, b)));
+	// read on the form, however its sides are grouped
+	const tref z = bvv("z");
+	CHECK(simplified(eq(add(bmin(x, k(5)), z), add(z, k(3))))
+		== eq(x, k(3)));
+	CHECK(simplified(eq(sub(z, bmin(x, k(5))), sub(z, k(3))))
+		== eq(x, k(3)));
+	CHECK(simplified(eq(add(bmax(x, y), z), add(bmin(x, y), z)))
+		== eq(a, b));
+	CHECK(simplified(eq(sub(bmax(x, y), bmin(x, y)), k(0))) == eq(a, b));
+	// LATTICE PAIRS on the form
+	CHECK(simplified(eq(bmax(x, y), sub(z, bmin(x, y))))
+		== eq(add(a, b), z));
+	CHECK(is_T(simplified(eq(add(bmax(x, y), bmin(x, y)), add(x, y)))));
+}
+
+TEST_CASE("simplify_atom: an equation BOUNDARY makes meets the lattice equations") {
+	const tref x = bvv("x");
+	// `max(x, 1) < 1` and `max(x, 1) = 0` are both `F`
+	CHECK(is_F(simplified(lt(bmax(x, k(1)), k(1)))));
+	CHECK(is_F(simplified(eq(bmax(x, k(1)), k(0)))));
+	// `min(x, 5) < 1` is `min(x, 5) = 0`, that is `x = 0`
+	CHECK(simplified(lt(bmin(x, k(5)), k(1))) == eq(x, k(0)));
+	// `max(x, 5) < 255` is `¬(max(x, 5) = 255)`, that is `¬(x = 255)`
+	CHECK(simplified(lt(bmax(x, k(5)), k(255))) == neg(eq(x, k(255))));
+	// `5 < min(x, 5)` and `¬(min(x, 5) < 6)` are both `F`
+	CHECK(is_F(simplified(lt(k(5), bmin(x, k(5))))));
+	CHECK(is_F(simplified(neg(lt(bmin(x, k(5)), k(6))))));
+}
+
+TEST_CASE("simplify_atom: the backed regime keeps an equation's shape") {
+	const tref x = bvv("x"), y = bvv("y");
+	const tref a = ap::prepare_terms<node_t>(eq(bmin(x, k(5)), k(3)));
+	CHECK(simplified(a, ap::regime::backed) == a);
+	const tref p = ap::prepare_terms<node_t>(eq(bmax(x, y), bmin(x, y)));
+	CHECK(simplified(p, ap::regime::backed) == p);
+	// an order atom is plain in both regimes: its rows run
+	CHECK(is_F(simplified(lt(x, bmin(x, y)), ap::regime::backed)));
+	CHECK(is_T(simplified(lt(bmin(x, k(5)), k(6)), ap::regime::backed)));
+	const tref r = simplified(lt(bmin(x, y), bmax(x, y)),
+		ap::regime::backed);
+	REQUIRE(tau::get(r).child_is(tau::wff_neg));
+	const tref e = tau::trim_right_sibling(tau::get(r)[0].first());
+	REQUIRE(tau::get(e).child_is(tau::bf_eq));
+	CHECK((th::is_bdd_backed(sides(e).first)
+		|| th::is_bdd_backed(sides(e).second)));
+}
+
+TEST_CASE("simplify_atom: a bound on an operand is left as today") {
+	const tref x = bvv("x"), t = bvv("t");
+	CHECK(simplified(lt(bmin(x, t), t)) == lt(bmin(x, t), t));
+	CHECK(simplified(lt(x, bmax(x, t))) == lt(x, bmax(x, t)));
+}
+
 TEST_CASE("simplify_atom: widths above 64") {
 	const size_t n = 72;
 	const auto [a, b] = ordered(bvv("x", n), bvv("y", n));

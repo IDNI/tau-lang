@@ -597,14 +597,47 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 	auto constant = [type](const modular_word& c) {
 		return pack_modular_constant<node>(type, c.to_bits()); };
 	const modular_word one(width, 1), top = -one;
-	// An equation made here is spelled from the side as written, so that
-	// `t < 1` and `t = 0` spell alike; the backed regime backs it first.
+	// An equation made here is spelled from the sides as written, so that
+	// `t < 1` and `t = 0` spell alike; the backed regime backs them first.
 	auto equation = [&](tref s, tref c) -> tref {
-		const arith_equation e = equation_sides(rg == regime::backed
-			? backed_form<node>(s) : s, c);
+		auto side = [rg](tref x) {
+			return rg == regime::backed ? backed_form<node>(x) : x; };
+		const arith_equation e = equation_sides(side(s), side(c));
 		if (e.holds) return *e.holds ? tau::_T() : tau::_F();
 		return build_bf_eq<node>(e.lhs, e.rhs);
 	};
+	const tref l2 = spelled<node>(l), r2 = spelled<node>(r);
+	// LATTICE ROWS on `l2 < r2`, before CONSTANT RIGHT and BOUNDARY, a
+	// whole side `min` or `max`: `T`, `F`, `¬(s = t)`, or nullptr.
+	auto lattice_row = [&]() -> tref {
+		const auto ml = arith_lattice_of<node>(l2, type),
+			mr = arith_lattice_of<node>(r2, type);
+		// `min(s, t) ≤ s ≤ max(s, t)`, and `{min, max} = {s, t}`.
+		if ((mr && mr->is_min && mr->holds(l2))
+			|| (ml && !ml->is_min && ml->holds(r2))) return tau::_F();
+		if (ml && mr && ml->is_min != mr->is_min
+			&& ml->same_operands(*mr))
+				return ml->is_min ? build_wff_neg<node>(
+					equation(ml->a, ml->b)) : tau::_F();
+		// CONSTANT OPERAND: `min(s, c)` lies in `[0, c]`, `max(s, c)` in
+		// `[c, 2ⁿ − 1]`.
+		auto operand = [&](const arith_lattice& m) {
+			const auto c = value(m.a);
+			return c ? c : value(m.b);
+		};
+		if (const auto d = value(r2); ml && d)
+			if (const auto c = operand(*ml)) {
+				if (ml->is_min && *c < *d) return tau::_T();
+				if (!ml->is_min && *d <= *c) return tau::_F();
+			}
+		if (const auto d = value(l2); mr && d)
+			if (const auto c = operand(*mr)) {
+				if (mr->is_min && *c <= *d) return tau::_F();
+				if (!mr->is_min && *d < *c) return tau::_T();
+			}
+		return nullptr;
+	};
+	if (const tref row = lattice_row()) return row;
 	// BOUNDARY on `s < c`, the constant `c` spelled @p k; nullptr when no
 	// bound applies.
 	auto bounded = [&](tref s, const modular_word& c, tref k) -> tref {
@@ -613,12 +646,10 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		if (c == top) return build_wff_neg<node>(equation(s, k));
 		return nullptr;
 	};
-	const tref r2 = spelled<node>(r);
 	if (const auto cr = value(r2)) {
 		const tref b = bounded(l, *cr, r2);
-		return b ? b : rebuilt(spelled<node>(l), r2);
+		return b ? b : rebuilt(l2, r2);
 	}
-	const tref l2 = spelled<node>(l);
 	// CONSTANT RIGHT: `c < s` is `¬(s < c ⊞ 1)`.
 	if (const auto cl = value(l2)) {
 		if (*cl == top) return tau::_F();

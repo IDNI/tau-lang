@@ -80,6 +80,25 @@ bool is_arith_boolean_operator(size_t nt);
 template <NodeType node>
 tref arith_form_term(const arith_form& f, size_t type);
 
+/// The operator and the operands of a lattice term `min(a, b)` or
+/// `max(a, b)`, each operand without its right sibling, so that equal
+/// operands are one node.
+struct arith_lattice {
+	bool is_min;
+	tref a, b;
+	/// Is @p s, without a right sibling, one of the operands?
+	bool holds(tref s) const { return s == a || s == b; }
+	/// Are the operands those of @p o, up to their order?
+	bool same_operands(const arith_lattice& o) const {
+		return (a == o.a && b == o.b) || (a == o.b && b == o.a);
+	}
+};
+
+/// The lattice term @p t of @p type read as such; nullopt for any other
+/// term.
+template <NodeType node>
+std::optional<arith_lattice> arith_lattice_of(tref t, size_t type);
+
 /// The memo of a caller that keeps none: every call computes.
 struct normalize_arith_no_memo {
 	tref operator()(tref, const auto& compute) const { return compute(); }
@@ -92,7 +111,12 @@ struct normalize_arith_no_memo {
  * its children's forms, a `+`/`-` chain's from all its summands' at once,
  * an atom's arguments are spelled as lone terms first
  * and a maximal Boolean term — one not below a Boolean operator — is then
- * keyed by @p simplify_boolean as a whole. The form is spelled
+ * keyed by @p simplify_boolean as a whole. LATTICE PAIRS rewrites a form
+ * before it is spelled: while it holds, as monomials of one atom, both
+ * `max(a, b)` and `min(a, b)`, operands up to their order, every
+ * `k * max(a, b)` becomes `k * (AF(a) + AF(b) - min(a, b))`, which it is
+ * under any wrap; a node's form for its parents stays as read. The form
+ * is spelled
  * - `-m - 1`, `m` a single atom, as `m'`;
  * - otherwise the monomials with coefficient `c <= 2^(n-1)` added in content
  *   order, then those above subtracted as `(2^n - c) * m`, then the constant,
@@ -149,6 +173,11 @@ struct arith_equation {
  * not free in the other side, `v` goes left and the other side gets the
  * lone-term spelling; of two lone variables the smaller in content order
  * goes left. Otherwise the form `p = AF(l) - AF(r)` with constant `c`:
+ * - LATTICE EQUATIONS, on `p` up to its sign, `k` and `d` constants:
+ *   `max(s, t) - min(s, t)` is `s = t`; `min(s, k) - d` is false for
+ *   `d > k`, `s = d` for `d < k`, true for `d = k = 0`; `max(s, k) - d` is
+ *   false for `d < k`, `s = d` for `d > k`, true for `d = k = 2^n - 1`;
+ * - LATTICE PAIRS, as in `normalize_arith`;
  * - SIGN: the first monomial of `p` whose coefficient is not `2^(n-1)`
  *   decides: a coefficient above `2^(n-1)` makes `p` into `-p`;
  * - VALUATION: a `c` with fewer trailing zero bits than every coefficient

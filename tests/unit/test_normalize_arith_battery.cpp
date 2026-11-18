@@ -223,7 +223,8 @@ struct generator {
 	tref linear() {
 		const tref x = bvvar("x", n), y = bvvar("y", n), z = bvvar("z", n);
 		const tref atoms[] = { x, y, z, x, y, mul(x, y), bdiv(x, y),
-			band(x, z), cast(bvvar("u", n + 1), n), cmp(y) };
+			band(x, z), cast(bvvar("u", n + 1), n), cmp(y), bmin(x, y),
+			bmax(x, y), bmax(y, x) };
 		const auto edges = edge_values(n);
 		tref t = nullptr;
 		for (size_t i = 0, m = 1 + pick(3); i < m; ++i) {
@@ -405,6 +406,74 @@ TEST_SUITE("normalize_arith battery: equivalence") {
 			for (tref r : { z, k(0, 1), k(1, 1), add(z, x) })
 				for (tref a : { eq(t, r), lt(t, r), lt(r, t) })
 					check_atom(a), check_atom(neg(a));
+	}
+}
+
+TEST_SUITE("normalize_arith battery: lattice") {
+
+	TEST_CASE("LATTICE PAIRS keeps the value") {
+		for (size_t n = 2; n <= 4; ++n) {
+			const tref x = bvvar("x", n), y = bvvar("y", n),
+				z = bvvar("z", n), k3 = k(3, n);
+			const tref mx = bmax(x, y), mn = bmin(y, x);
+			for (tref t : { sub(mx, mn), add(mul(k3, mx), mn),
+				sub(cmp(mx), mn), add(add(mx, z), mn),
+				sub(mul(k3, add(mx, mn)), mul(k3, mx)),
+				add(add(bmax(mx, z), bmin(mx, z)), bmin(x, y)) })
+					check_term(t);
+		}
+	}
+
+	TEST_CASE("the rows on two lattice terms or a shared operand") {
+		for (size_t n = 2; n <= 4; ++n) {
+			const tref x = bvvar("x", n), y = bvvar("y", n);
+			for (tref s : { x, add(x, k(1, n)) })
+				for (tref t : { y, mul(k(2, n), y) })
+					for (tref a : { lt(s, bmin(s, t)), lt(s, bmin(t, s)),
+						lt(bmax(s, t), s), lt(bmax(t, s), s),
+						lt(bmax(s, t), bmin(t, s)),
+						lt(bmin(s, t), bmax(t, s)), eq(bmax(s, t),
+						bmin(s, t)), eq(sub(bmax(s, t), bmin(t, s)),
+						k(0, n)), lt(bmin(s, t), t), lt(s, bmax(s, t)) })
+							check_atom(a), check_atom(neg(a));
+		}
+	}
+
+	TEST_CASE("CONSTANT OPERAND: every constant operand against every constant side") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const tref x = bvvar("x", n);
+			const size_t top = (size_t{1} << n) - 1;
+			for (size_t c = 0; c <= top; ++c) {
+				const tref kc = k(c, n);
+				const tref ms[] = { bmin(x, kc), bmin(kc, x), bmax(x, kc),
+					bmax(kc, x) };
+				for (size_t d = 0; d <= top; ++d) {
+					const tref kd = k(d, n);
+					for (tref m : ms)
+						for (tref a : { lt(m, kd), lt(kd, m), eq(m, kd) })
+							check_atom(a);
+					for (tref a : { lt(ms[0], kd), lt(kd, ms[2]),
+						eq(kd, ms[1]), eq(ms[3], kd) }) check_atom(neg(a));
+				}
+			}
+		}
+	}
+
+	TEST_CASE("an atom and its CONSTANT RIGHT or BOUNDARY spelling are one node") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const tref x = bvvar("x", n);
+			const size_t top = (size_t{1} << n) - 1;
+			const tref k0 = k(0, n), k1 = k(1, n), kt = k(top, n);
+			for (size_t c = 0; c <= top; ++c)
+				for (tref m : { bmin(x, k(c, n)), bmax(k(c, n), x) }) {
+					check_one_node(spell, { lt(m, k1), eq(m, k0),
+						eq(k0, m) });
+					check_one_node(spell, { lt(m, kt), neg(eq(m, kt)) });
+					for (size_t d = 0; d < top; ++d)
+						check_one_node(spell, { lt(k(d, n), m),
+							neg(lt(m, k(d + 1, n))) });
+				}
+		}
 	}
 }
 
