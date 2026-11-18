@@ -124,14 +124,24 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return is_bv_syntactic_zero(x);
 	}
 
-	/// Whether @p x is the top element; decided syntactically, never fails.
+	/// Whether @p x is the top element, read off its value; an UNKNOWN error
+	/// when cvc5 does not evaluate @p x to a value.
 	static result<bool> is_one(const bv& x) {
-		return result<bool>{is_bv_syntactic_one(x)};
+		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
+		if (v.isBitVectorValue()) return result<bool>{is_bv_syntactic_one(v)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: a bv constant "
+			"that cvc5 does not evaluate to a value");
 	}
 
-	/// Whether @p x is the bottom element; decided syntactically, never fails.
+	/// Whether @p x is the bottom element, read off its value; an UNKNOWN
+	/// error when cvc5 does not evaluate @p x to a value.
 	static result<bool> is_zero(const bv& x) {
-		return result<bool>{is_bv_syntactic_zero(x)};
+		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
+		if (v.isBitVectorValue()) return result<bool>{is_bv_syntactic_zero(v)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: a bv constant "
+			"that cvc5 does not evaluate to a value");
 	}
 
 	/// Every bv constant is closed.
