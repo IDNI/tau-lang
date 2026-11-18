@@ -681,14 +681,14 @@ add_repl_test(run_cmd-two_outputs_share_an_input_value
 # The values of this run grow with every step; past maxconstantsize the solver
 # gives up with a message instead of overflowing the stack.
 add_repl_test(run_cmd-value_past_constant_size_budget
-	"i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
 	"o1\\[[0-9]\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
-# Over inputs pinned to 0 the values of the same run stay small DNFs: each
+# Over nonzero inputs the values of the same run stay small DNFs: each
 # complement and conjunction drops its repeated and absorbed disjuncts. Which
 # values the solver picks depends on the platform, so the budget is set
 # explicitly above the default; the case above checks the default one.
 add_repl_test(run_cmd-values_stay_within_constant_size_budget
-	"set max-constant-size 4096. i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"set max-constant-size 4096. i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
 	"o1\\[9\\] := " FAIL_REGEX "Error|passed the constant size budget" REQUIRES hostfs)
 
 # a bounded run leaves its session stored: `run N steps` continues it from
