@@ -583,7 +583,10 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_leaves(
 			else k.emplace(*k & v);
 			inverted = inverted || inv;
 		}
-	if (n > 1 || inverted) {
+	const bool evaluated = n > 1 || inverted;
+	// An inexact product is no value of the algebra, so its members stay.
+	const bool kept = evaluated && !folds_exactly<node>(*k);
+	if (evaluated && !kept) {
 		tref c = build_bf_ba_constant<node>(*k, type);
 		if (tau::get(c).equals_0()) return F;
 		std::erase_if(m, [&constant_of](tref t) {
@@ -596,9 +599,10 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_leaves(
 	for (size_t i = 1; i < m.size(); ++i) p = tau::build_bf_and(p, m[i]);
 	ref r = add(tau::trim(p));
 	DBG(trefs rm; get_leaves<node>(get_var_term(r), tau::bf_and, rm);)
-	DBG(assert(std::ranges::count_if(rm, [&constant_of](tref t) {
-		return constant_of(t) != nullptr; }) <= 1);)
-	DBG(assert(std::ranges::none_of(rm, [&constant_of](tref t) {
+	DBG(assert(static_cast<size_t>(std::ranges::count_if(rm,
+		[&constant_of](tref t) { return constant_of(t) != nullptr; }))
+		<= (kept ? n : 1));)
+	DBG(assert(kept || std::ranges::none_of(rm, [&constant_of](tref t) {
 		return constant_of(t) && tau::get(t).child_is(tau::bf_neg); }));)
 	return r;
 }

@@ -261,7 +261,8 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 * `bf_and` members sorted into content order and deduplicated; `F` when
 	 * a member meets its complement, `T` when no member is left. Typed BA
 	 * constant members are evaluated, `{c}′` as `{~c}` and all of them into
-	 * one constant: `F` when it is 0, dropped when it is 1.
+	 * one constant: `F` when it is 0, dropped when it is 1. They stay
+	 * members when their algebra cannot evaluate the product exactly.
 	 */
 	static ref bdd_and_leaves(std::span<const ref> leaves);
 	/**

@@ -201,15 +201,23 @@ leaf_kind kind_of_leaf(tref leaf) {
 }
 
 /// The node-test class of the BDD @p r (`node_question`): a terminal, a
-/// constant leaf, or none.
+/// constant leaf as its BA decides it zero or nonzero, or none.
 template <NodeType node>
 unsigned char class_of(bref<node> r) {
+	using tau = tree<node>;
 	if (r == tbdd<node>::F) return node_question::zero;
 	if (r == tbdd<node>::T) return node_question::one;
-	if (tbdd<node>::leaf(r) && kind_of_leaf<node>(
-		tbdd<node>::get_var_term(r)) == leaf_kind::constant)
-			return node_question::constant;
-	return 0;
+	if (!tbdd<node>::leaf(r)) return 0;
+	const tref leaf = tbdd<node>::get_var_term(r);
+	if (kind_of_leaf<node>(leaf) != leaf_kind::constant) return 0;
+	const tau& u = tau::get(leaf);
+	const bool inverted = u.child_is(tau::bf_neg);
+	const auto c = (inverted ? tau::get(tau::trim2(leaf))[0] : u[0])
+		.get_ba_constant();
+	// A failed decision reads as undecided, as the construction hooks read it.
+	const auto z = node::ba::is_zero(inverted ? ~c : c);
+	if (!z.has_value()) return 0;
+	return z.value() ? node_question::zero : node_question::constant;
 }
 
 /// OPEN for @p asked: every leaf compound or one same asked value, terminals

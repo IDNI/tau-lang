@@ -116,13 +116,23 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	/// @brief `true` when @p x has no piece.
 	static bool is_syntactic_zero(const qlt& x) { return is_qlt_zero(x); }
 
-	/// @brief Same structural test as `is_syntactic_one`; never fails.
+	/// @brief Whether @p x covers Q when it is exact; an UNKNOWN error
+	/// otherwise, its covering Q depending on named endpoints.
 	static result<bool> is_one(const qlt& x) {
-		return result<bool>{is_syntactic_one(x)};
+		if (exact_constant(x)) return result<bool>{is_qlt_one(x)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: whether a qlt "
+			"constant covers Q depends on its named endpoints");
 	}
 
-	/// @brief Same test as `is_syntactic_zero`; never fails.
-	static result<bool> is_zero(const qlt& x) { return result<bool>{is_qlt_zero(x)}; }
+	/// @brief Whether @p x is empty when it is exact; an UNKNOWN error
+	/// otherwise, its emptiness depending on named endpoints.
+	static result<bool> is_zero(const qlt& x) {
+		if (exact_constant(x)) return result<bool>{is_qlt_zero(x)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: the emptiness of "
+			"a qlt constant depends on its named endpoints");
+	}
 
 	/// @brief The literal `top`.
 	static std::string literal_one(tref) { return "top"; }
