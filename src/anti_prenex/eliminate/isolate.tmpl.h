@@ -564,11 +564,11 @@ private:
 	std::optional<arc_reading> read_arcs(size_t i);
 	/// HELLY, else WINDOW FM, on the variable @p i, its arcs @p r; false,
 	/// nothing touched, when both decline.
-	bool helly(size_t i, const arc_reading& r);
+	bool pair_atoms(size_t i, const arc_reading& r);
 	/// ANCHORED ENDS on the variable @p i, its arcs @p r with their split
-	/// pairs; false as for `helly`.
+	/// pairs; false as for `pair_atoms`.
 	bool anchored_ends(size_t i, const arc_reading& r);
-	/// ARCS on the last variable @p i, its arcs @p r; false as for `helly`.
+	/// ARCS on the last variable @p i, its arcs @p r; false as for `pair_atoms`.
 	bool arcs(size_t i, const arc_reading& r);
 	/// ENUMERATE on the last variable @p i; false as for `arcs`.
 	bool enumerate(size_t i);
@@ -1411,7 +1411,7 @@ void part_isolation<node>::isolate_variable(size_t i) {
 	if (unsat || !window_fm_atoms_max) return;
 	// The own conditions of HELLY, WINDOW FM and ANCHORED ENDS stand in for
 	// RE_CHECK.
-	if (const std::optional<arc_reading> r = read_arcs(i); r && !helly(i, *r))
+	if (const std::optional<arc_reading> r = read_arcs(i); r && !pair_atoms(i, *r))
 		anchored_ends(i, *r);
 }
 
@@ -1599,7 +1599,7 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 }
 
 template <NodeType node>
-bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
+bool part_isolation<node>::pair_atoms(size_t i, const arc_reading& r) {
 	if (!window_fm_atoms_max || r.diseq) return false;
 	const size_t k = r.arc.size();
 	// One unit arc makes no pair, so its length may be any term.
@@ -1890,7 +1890,7 @@ void part_isolation<node>::last_moves() {
 		}
 		if (window_fm_atoms_max || arc_max)
 			if (const std::optional<arc_reading> r = read_arcs(i);
-				r && (helly(i, *r) || anchored_ends(i, *r)
+				r && (pair_atoms(i, *r) || anchored_ends(i, *r)
 					|| (arc_max && arcs(i, *r)))) continue;
 		if (enum_max) enumerate(i);
 	}
