@@ -37,6 +37,7 @@
 #include <chrono>
 #include <functional>
 #include <string>
+#include <tuple>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -2951,16 +2952,26 @@ TEST_CASE("S16: x in a binder unit declines") {
 }
 
 TEST_CASE("S16: the census shape A1 S") {
-	fixture f = make("ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8]) "
-		"&& !({ 2 }:bv[8] < b:bv[8]) "
-		"&& !(b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8] < { 4 }:bv[8])).");
+	// ANCHORED ENDS goes first: split from its merged pair, `3 × b ⊞ 5 ≤ hi`
+	// starts `5` before the window `b ≤ 2`, so `b ← 0`.
+	const char* src = "ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] "
+		"+ { 5 }:bv[8]) && !({ 2 }:bv[8] < b:bv[8]) "
+		"&& !(b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8] < { 4 }:bv[8])).";
+	fixture f = make(src);
+	const tref expected = parse("!(hi:bv[8] < { 5 }:bv[8]).");
+	{
+		const knob_guard off(ap::enum_max, 0);
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::wff_or));
+		CHECK(bv_equivalent(isolated(iso), expected));
+	}
+	const knob_guard no_anchored(ap::window_fm_atoms_max, 0);
 	const auto iso = isolate(f);
 	check_eliminated(iso, f);
-	CHECK(bv_equivalent(isolated(iso), parse("!(hi:bv[8] < { 5 }:bv[8]).")));
+	CHECK(bv_equivalent(isolated(iso), expected));
 	const knob_guard off(ap::enum_max, 0);
-	check_declined("ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8]) "
-		"&& !({ 2 }:bv[8] < b:bv[8]) "
-		"&& !(b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8] < { 4 }:bv[8])).");
+	check_declined(src);
 }
 
 TEST_CASE("S16: a range-renamed min(x, 3), then ENUMERATE") {
@@ -3882,6 +3893,339 @@ TEST_CASE("S19: a sibling in a unit start, scaled, without LAST") {
 	CHECK(!all_pure(iso));
 	CHECK(!holds(isolated(iso), tau::wff_or));
 	check_against_source(isolated(iso), f);
+}
+
+} // TEST_SUITE
+
+// --- ANCHORED ENDS ---------------------------------------------------------------
+
+namespace {
+
+/// An end beside the window `x ⊞ z ∈ [0, c]`: `y = a × (x ⊞ z) ⊞ q` against
+/// the free word `h`, spelled `h < y`, `¬(y < h)`, `y < h` or `¬(h < y)` by
+/// `kind`.
+struct anchored_end {
+	int64_t a;
+	size_t kind;
+	int64_t q;
+	const char* h;
+};
+
+/// A case of the sweeps over bv[n]: the window `¬(c < x ⊞ z)`, `z` the
+/// constant `tw` or, without one, the free word `z`, and the ends beside it.
+struct anchored_case {
+	const window_rows& t;
+	int64_t c;
+	std::optional<int64_t> tw;
+	std::vector<anchored_end> ends;
+
+	/// `p ⊟ z`, the point `p` of the window.
+	tref point(int64_t p) const {
+		return tw ? t.k(p - *tw) : build_bf_sub<node_t>(t.k(p), t.var("z"));
+	}
+	tref end(tref xt, const anchored_end& e) const {
+		const bool unit = (static_cast<uint64_t>(e.a) & t.F) == 1;
+		const tref ax = unit ? xt : build_bf_mul<node_t>(xt, t.k(e.a));
+		const tref y = tw ? build_bf_add<node_t>(ax, t.k(e.a * *tw + e.q))
+			: build_bf_add<node_t>(build_bf_add<node_t>(ax, unit ? t.var("z")
+				: build_bf_mul<node_t>(t.var("z"), t.k(e.a))), t.k(e.q));
+		const tref h = t.var(e.h);
+		switch (e.kind) {
+		case 0: return tau::build_bf_lt(h, y);
+		case 1: return tau::build_wff_neg(tau::build_bf_lt(y, h));
+		case 2: return tau::build_bf_lt(y, h);
+		default: return tau::build_wff_neg(tau::build_bf_lt(h, y));
+		}
+	}
+	tref body(tref xt) const {
+		tref r = t.arc(xt, 1, tw ? t.k(*tw) : t.var("z"), c);
+		for (const anchored_end& e : ends)
+			r = tau::build_wff_and(r, end(xt, e));
+		return r;
+	}
+	/// From the integers: `true` when every end is END-ANCHORED, `false`
+	/// when every end is START-ANCHORED, nothing otherwise. A lower end on
+	/// `+b` and an upper end on `−b` end past the window; a static condition
+	/// fails past `2ⁿ − 1`.
+	std::optional<bool> anchored() const {
+		std::optional<bool> dir;
+		const int64_t F = static_cast<int64_t>(t.F);
+		for (const anchored_end& e : ends) {
+			const int64_t b = static_cast<int64_t>(t.b_of(e.a)),
+				q = e.q & F;
+			const bool plus = (e.a & F) == b;
+			if (plus ? q + b * c > F : q < b * c) return std::nullopt;
+			const bool at_end = (e.kind < 2) == plus;
+			if (dir && *dir != at_end) return std::nullopt;
+			dir = at_end;
+		}
+		return dir;
+	}
+};
+
+/// `∃x` of @p w isolated with ARCS and ENUMERATE off: conjunctive when the
+/// integers say ANCHORED ENDS applies, and equal to brute force when `x`
+/// left. Returns whether it applies.
+bool check_anchored(const anchored_case& w) {
+	const tref q = w.t.ex_x([&w](tref xt) { return w.body(xt); });
+	const auto iso = window_isolate(q);
+	const bool applies = w.anchored().has_value();
+	if (applies) CHECK(conjunctive(iso));
+	if (iso && iso->X.empty())
+		CHECK(bv_equivalent(isolated(*iso),
+			w.t.brute([&w](tref xt) { return w.body(xt); })));
+	return applies;
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: ANCHORED ENDS") {
+
+TEST_CASE("S20: one end, every offset and spelling, against brute force at "
+	"bv[4]")
+{
+	// The window rotates through lengths and constant or free starts. On a
+	// rotation of the cases taken, the mutants `φ` at the other end of the
+	// window and `φ` one step inside it must differ from `∃x`.
+	const window_rows t{ 4 };
+	const int64_t lengths[] = { 1, 2, 4, 6, 9, 13 };
+	size_t index = 0, taken = 0, mutated = 0;
+	for (const int64_t a : { 1, -1, 2, 3, -3, 5 })
+		for (size_t kind = 0; kind < 4; ++kind)
+			for (int64_t q = 0; q < 16; ++q)
+	{
+		++index;
+		const int64_t c = lengths[index % 6];
+		const anchored_case w{ t, c, index % 3 == 0 ? std::nullopt
+			: std::optional<int64_t>(int64_t(index * 5 % 16)),
+			{ { a, kind, q, "h" } } };
+		INFO("a = ", a, " kind = ", kind, " q = ", q, " c = ", c,
+			" tw = ", w.tw.value_or(-1));
+		if (!check_anchored(w)) continue;
+		++taken;
+		if (taken % 4) continue;
+		++mutated;
+		const bool at_end = *w.anchored();
+		auto exact = [&w](tref xt) { return w.body(xt); };
+		const tref brute = t.brute(exact);
+		REQUIRE(!bv_equivalent(w.body(w.point(at_end ? 0 : c)), brute));
+		REQUIRE(!bv_equivalent(w.body(w.point(at_end ? c - 1 : 1)), brute));
+	}
+	CHECK(taken > 100);
+	CHECK(mutated > 25);
+}
+
+TEST_CASE("S20: two and three ends, a rotating sample, at bv[4] and bv[5]") {
+	// Directions all lower, all upper or mixed; spellings, coefficients and
+	// own or shared words rotate. Three offsets in four are drawn inside the
+	// static condition, the fourth anywhere.
+	const int64_t coefficients[] = { 1, -1, 1, 2, 3, -1, 5 };
+	const char* const words[] = { "h1", "h2", "h3" };
+	for (size_t n : { size_t{ 4 }, size_t{ 5 } }) {
+		const window_rows t{ n };
+		const int64_t N = static_cast<int64_t>(t.N);
+		size_t taken = 0;
+		for (size_t index = 0; index < 60; ++index) {
+			const size_t k = 2 + index % 2, pattern = index % 3;
+			const int64_t c = 1 + int64_t(index % 5);
+			std::vector<anchored_end> ends;
+			for (size_t j = 0; j < k; ++j) {
+				const bool lower = pattern == 2 ? j % 2 == 0 : pattern == 0;
+				const int64_t a = coefficients[(index + j) % 7],
+					bc = int64_t(t.b_of(a)) * c;
+				int64_t q = int64_t((index * 7 + j * 5) % t.N);
+				if (index % 4 != 3 && bc < N)
+					q = a > 0 ? q % (N - bc) : bc + q % (N - bc);
+				ends.push_back({ a, (lower ? 0 : 2) + (index + j) % 2, q,
+					index % 4 == 0 ? "h" : words[j] });
+			}
+			const anchored_case w{ t, c, index % 2 ? std::nullopt
+				: std::optional<int64_t>(int64_t(index * 3 % t.N)), ends };
+			INFO("bv[", n, "] index = ", index);
+			if (check_anchored(w)) ++taken;
+		}
+		CHECK(taken > 10);
+	}
+}
+
+TEST_CASE("S20: three ends past every window value enum_max allows") {
+	// `hi < b ⊞ 7 ∧ hi < b ⊞ 1 ∧ hi < b ⊞ 4 ∧ b < 5`: every end ends past
+	// the window, so `b ← 4`.
+	const std::string body = "hi:bv[4] < x:bv[4] + { 7 }:bv[4] "
+		"&& hi:bv[4] < x:bv[4] + { 1 }:bv[4] "
+		"&& hi:bv[4] < x:bv[4] + { 4 }:bv[4] && x:bv[4] < { 5 }:bv[4]";
+	const auto iso = arcs_off(body);
+	REQUIRE(conjunctive(iso));
+	CHECK(bv_equivalent(isolated(*iso), brute_ex_x(body, 4)));
+	const trefs got = ap::isolate_detail::conjuncts_of<node_t>(iso->indep);
+	CHECK(got.size() == 3);
+	for (const char* atom : { "hi:bv[4] < { 11 }:bv[4].",
+		"hi:bv[4] < { 5 }:bv[4].", "hi:bv[4] < { 8 }:bv[4]." })
+	{
+		CAPTURE(atom);
+		CHECK(std::ranges::any_of(got, [atom](tref m) {
+			return bv_equivalent(m, parse(atom)); }));
+	}
+	SUBCASE("window_fm_atoms_max = 0 switches it off") {
+		const knob_guard off(ap::window_fm_atoms_max, 0);
+		check_no_helly(body);
+	}
+}
+
+TEST_CASE("S20: the static condition at 2ⁿ − 1 and at 2ⁿ") {
+	// The window `x ≤ 4` and `3 × x ⊞ q`: `q + 3·4 = 15` takes, `16`
+	// declines, where `φ` at the window's end is no longer `∃x`.
+	for (const auto& [taken, past, at] : {
+		std::tuple{ "x:bv[4] * { 3 }:bv[4] + { 3 }:bv[4] < h:bv[4]",
+			"x:bv[4] * { 3 }:bv[4] + { 4 }:bv[4] < h:bv[4]", uint64_t{ 0 } },
+		std::tuple{ "h:bv[4] < x:bv[4] * { 3 }:bv[4] + { 3 }:bv[4]",
+			"h:bv[4] < x:bv[4] * { 3 }:bv[4] + { 4 }:bv[4]", uint64_t{ 4 } } })
+	{
+		const std::string window = " && x:bv[4] < { 5 }:bv[4]";
+		check_helly(taken + window, 4);
+		check_no_helly(past + window);
+		CHECK(!bv_equivalent(parse((at_x(past + window, 4, at) + ".")
+			.c_str()), brute_ex_x(past + window, 4)));
+	}
+	SUBCASE("b·c alone past 2ⁿ − 1") {
+		// `5·4 = 20`: `h < 5 × x` at `x = 4` is `h < 4`, `∃x` is `h < 15`.
+		const std::string body = "h:bv[4] < x:bv[4] * { 5 }:bv[4] "
+			"&& x:bv[4] < { 5 }:bv[4]";
+		check_no_helly(body);
+		CHECK(!bv_equivalent(parse((at_x(body, 4, 4) + ".").c_str()),
+			brute_ex_x(body, 4)));
+	}
+}
+
+TEST_CASE("S20: a window with a live guard") {
+	// The merged window `z ≤ x ≤ z ⊞ 4`, its guard `¬(z ⊞ 4 < z)`, and an end
+	// anchored to its free start.
+	const std::string body = "!(x:bv[4] < z:bv[4]) "
+		"&& !(z:bv[4] + { 4 }:bv[4] < x:bv[4]) "
+		"&& h:bv[4] < x:bv[4] - z:bv[4] + { 7 }:bv[4]";
+	check_helly(body, 4);
+	CHECK(bv_equivalent(isolated(*arcs_off(body)),
+		parse("!(z:bv[4] + { 4 }:bv[4] < z:bv[4]) "
+			"&& h:bv[4] < { 11 }:bv[4].")));
+}
+
+TEST_CASE("S20: anchored both ways: the window's end") {
+	// Two arcs of constant length holding the window, past HELLY, WINDOW FM
+	// and the two arcs that always meet: the window's guard is left.
+	const std::string body = "!(x:bv[4] < z:bv[4]) "
+		"&& !(z:bv[4] + { 4 }:bv[4] < x:bv[4]) "
+		"&& !(x:bv[4] - z:bv[4] + { 5 }:bv[4] < { 2 }:bv[4]) "
+		"&& !(x:bv[4] - z:bv[4] + { 6 }:bv[4] < { 4 }:bv[4])";
+	check_helly(body, 4);
+	CHECK(bv_equivalent(isolated(*arcs_off(body)),
+		parse("!(z:bv[4] + { 4 }:bv[4] < z:bv[4]).")));
+}
+
+TEST_CASE("S20: a merged pair of non-constant length, split") {
+	// `t < x ∧ x < 5` merges into one arc of length `3 ⊟ t`; split, `x < 5`
+	// is the window and `t < x` ends past it. Without the move, ARCS.
+	const char* src = "ex x (t:bv[8] < x:bv[8] && x:bv[8] < { 5 }:bv[8] "
+		"&& u:bv[8] < x:bv[8] + { 3 }:bv[8]).";
+	fixture f = make(src);
+	{
+		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+		const auto iso = isolate(f);
+		CHECK(!holds(iso.indep, tau::wff_or));
+		check_eliminated(iso, f);
+		const trefs got = ap::isolate_detail::conjuncts_of<node_t>(iso.indep);
+		CHECK(got.size() == 2);
+		for (const char* atom : { "t:bv[8] < { 4 }:bv[8].",
+			"u:bv[8] < { 7 }:bv[8]." })
+		{
+			CAPTURE(atom);
+			CHECK(std::ranges::any_of(got, [atom](tref m) {
+				return bv_equivalent(m, parse(atom)); }));
+		}
+	}
+	const knob_guard off(ap::window_fm_atoms_max, 0);
+	CHECK(holds(isolate(f).indep, tau::wff_or));
+}
+
+TEST_CASE("S20: a short arc beside the ends") {
+	SUBCASE("on a free start: declines") {
+		// `x ⊞ z < 3` is the window; `x < 5` holds no constant offset to it.
+		check_no_helly("x:bv[4] < { 5 }:bv[4] "
+			"&& h:bv[4] < x:bv[4] + { 7 }:bv[4] "
+			"&& x:bv[4] + z:bv[4] < { 3 }:bv[4]");
+	}
+	SUBCASE("on a constant start: itself anchored") {
+		const std::string body = "x:bv[4] < { 5 }:bv[4] "
+			"&& h:bv[4] < x:bv[4] + { 7 }:bv[4] "
+			"&& !(x:bv[4] + { 1 }:bv[4] < { 4 }:bv[4])";
+		check_helly(body, 4);
+		CHECK(bv_equivalent(isolated(*arcs_off(body)),
+			parse("h:bv[4] < { 11 }:bv[4].")));
+	}
+}
+
+TEST_CASE("S20: ANCHORED ENDS declines") {
+	for (const char* body : {
+		// both directions
+		"x:bv[4] < { 5 }:bv[4] && h:bv[4] < x:bv[4] + { 7 }:bv[4] "
+			"&& x:bv[4] + { 1 }:bv[4] < g:bv[4]",
+		// a free word in an end's offset
+		"x:bv[4] < { 5 }:bv[4] "
+			"&& h:bv[4] < x:bv[4] + w:bv[4] + { 7 }:bv[4]",
+		// a disequation beside the ends
+		"x:bv[4] < { 5 }:bv[4] && h:bv[4] < x:bv[4] + { 7 }:bv[4] "
+			"&& !(x:bv[4] = g:bv[4])" })
+	{
+		check_no_helly(body);
+	}
+}
+
+TEST_CASE("S20: a sibling in the other side of an end, without LAST") {
+	// `y` stays under its product; `x` leaves at the window's end, `y ⊞ g`
+	// against `11`.
+	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + { 7 }:bv[8] "
+		"&& x:bv[8] < { 5 }:bv[8] && y:bv[8] * y:bv[8] = c:bv[8]).");
+	bool unsafe = true;
+	const std::optional<tref> all = all_pass(f, &unsafe);
+	REQUIRE(all.has_value());
+	CHECK(!unsafe);
+	const std::optional<tref> safe = safe_pass(f);
+	REQUIRE(safe.has_value());
+	CHECK(same(*all, *safe));
+	const auto iso = isolate(f);
+	CHECK(!kept_in(iso, f.P[0]));
+	CHECK(kept_in(iso, f.P[1]));
+	CHECK(!all_pure(iso));
+	CHECK(!holds(isolated(iso), tau::wff_or));
+	// `y ⊞ g < 11`, over the block's own `y`.
+	const tref y = tau::get_typed(tau::bf, f.P[1], bv8);
+	const tref reach = lt(build_bf_add<node_t>(y, v8("g")), k8(11));
+	CHECK(std::ranges::any_of(iso.conjuncts, [reach](tref m) {
+		return bv_equivalent(m, reach); }));
+	check_against_source(isolated(iso), f);
+}
+
+TEST_CASE("S20: the sibling taken next") {
+	// After `x`, `y ⊞ g < 11 ∧ y ⊞ h < 5`: two short arcs, HELLY's.
+	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + { 7 }:bv[8] "
+		"&& y:bv[8] + h:bv[8] < x:bv[8] + { 1 }:bv[8] "
+		"&& x:bv[8] < { 5 }:bv[8]).");
+	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	const auto iso = isolate(f);
+	CHECK(!holds(iso.indep, tau::wff_or));
+	check_eliminated(iso, f);
+}
+
+TEST_CASE("S20: under ∀, through the driver") {
+	// The cube `x < 5 ∧ ¬(hi < x ⊞ 7)` starts past the window: `x ← 0`.
+	const tref phi = parse("all x (!(x:bv[8] < { 5 }:bv[8]) "
+		"|| hi:bv[8] < x:bv[8] + { 7 }:bv[8]).");
+	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	const tref got = ap::anti_prenex<node_t>(phi).value();
+	CHECK(binder_count(got) == 0);
+	CHECK(!holds(got, tau::wff_or));
+	CHECK(bv_equivalent(got, phi));
+	CHECK(bv_equivalent(got, parse("hi:bv[8] < { 7 }:bv[8].")));
+	CHECK(invariant_4(got));
 }
 
 } // TEST_SUITE

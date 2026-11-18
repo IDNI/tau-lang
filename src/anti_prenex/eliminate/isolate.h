@@ -5,8 +5,8 @@
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
- * RENAME, FM, HELLY, WINDOW FM, ARCS and ENUMERATE and the transaction that
- * keeps or drops a part's rewrite.
+ * RENAME, FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS and ENUMERATE and the
+ * transaction that keeps or drops a part's rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -38,8 +38,8 @@ enum class occurrence_kind : unsigned char {
 	ring_linear,
 	/// An order-atom side `c·x + r`, `c` odd.
 	affine,
-	/// An order-atom side `c·x + r`, `c` even: read by COUNT, the MULTIPLE
-	/// and WINDOW FM alone.
+	/// An order-atom side `c·x + r`, `c` even: read by COUNT, the MULTIPLE,
+	/// WINDOW FM and ANCHORED ENDS alone.
 	scaled,
 	/// The one monomial holding `x`, of an arithmetic leaf or an order-atom
 	/// side, is a Boolean atom with every `x` in it at a Boolean position.
@@ -175,8 +175,9 @@ struct isolation {
  * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
  * it takes, then each candidate tried once in PIVOT ORDER, those failing
  * `RE_CHECK` last: RANGE RENAME first, then `ISOLATE_VARIABLE` — RENAME,
- * SOLVE or CONVERT, then FM, then HELLY or WINDOW FM, a pivot failing
- * `RE_CHECK` taking SOLVE, the mask aside, then HELLY or WINDOW FM.
+ * SOLVE or CONVERT, then FM, then HELLY, WINDOW FM or ANCHORED ENDS, a
+ * pivot failing `RE_CHECK` taking SOLVE, the mask aside, then HELLY,
+ * WINDOW FM or ANCHORED ENDS.
  *
  * SOLVE on an equation `e`, `2ᵛ·u·x + q = 0` with `v > 0`: COUNT against the
  * pivot, its `k₀` starting at `v`; then THE MULTIPLE, each `c·x` with
@@ -189,9 +190,11 @@ struct isolation {
  * side free of `x`, an order atom with one sign of `x` on both sides, or a
  * disequation with an odd coefficient, each an ARC `b·x ⊟ s ≤ d` under an
  * `x`-free guard, `b` the lesser of `a` and `⊟a`, `1` in the last two; the
- * bounds of one form merged pairwise into one. A UNIT arc has `b = 1`. A
- * pair of arcs passes THE PAIR TEST when the width guard's rule admits an
- * atom holding the variables of both but `x`.
+ * bounds of one form merged pairwise into one. A merged pair whose length
+ * is no constant is also kept SPLIT into the arcs of its two ends, which
+ * ANCHORED ENDS alone reads. A UNIT arc has `b = 1`. A pair of arcs passes
+ * THE PAIR TEST when the width guard's rule admits an atom holding the
+ * variables of both but `x`.
  *
  * HELLY: every arc a unit arc read from an order atom and, over `k ≥ 2`
  * arcs, every length a constant and the `m = min(k, 3)` longest holding at
@@ -213,9 +216,21 @@ struct isolation {
  * together. Declined past `window_fm_atoms_max` pair atoms after the merge
  * or when a pair fails the pair test.
  *
+ * ANCHORED ENDS, where WINDOW FM declines: every arc read from an order
+ * atom, split pairs as their ends, a WINDOW `w`, the unit arc of least
+ * constant length `c`, and every other arc `j` ANCHORED to it, all in one
+ * direction — START-ANCHORED when `bⱼ × s_w ⊟ sⱼ` is a constant `kⱼ`,
+ * END-ANCHORED when `sⱼ ⊞ dⱼ ⊟ bⱼ × s_w ⊟ bⱼ·c` is, each with
+ * `kⱼ + bⱼ·c ≤ 2ⁿ − 1`; its length may be any term. `∃x` is the literals
+ * holding `x` at the window's end, `x ← s_w ⊞ c`, or at its start,
+ * `x ← s_w`, each its own conjunct; the end when both apply. Each anchored
+ * arc holds a suffix, or a prefix, of the window. A conjunction, so `x`
+ * need not be LAST; `window_fm_atoms_max = 0` switches it off.
+ *
  * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
  * holding it holds no other variable of the block — takes FM, else HELLY
- * or WINDOW FM, else ARCS, else ENUMERATE, in both passes, and leaves the
+ * or WINDOW FM, else ANCHORED ENDS, else ARCS, else ENUMERATE, in both
+ * passes, and leaves the
  * block; the disjunction ARCS or ENUMERATE emits is free of the block and
  * goes to `indep`. ARCS: `∃x` of `k` unit arcs is the guards and
  * `⋁ᵢ ⋀_{j≠i} sᵢ ⊟ sⱼ ≤ dⱼ`. Declined past `arc_max` arcs, on an arc with
@@ -242,13 +257,15 @@ struct isolation {
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, ARCS,
- * ENUMERATE, and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the
- * whole part, PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3
+ * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, HELLY,
+ * WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE, and SOLVE with `v = 0` and
+ * `a ∈ {1, 2ⁿ − 1}` guarded over the whole part, PROP 3, and the MULTIPLE
+ * with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3
  * follows. ARCS and ENUMERATE build only atoms free of the block; HELLY and
  * WINDOW FM bring no inverse and no mask, a sibling in both starts of a
  * pair taking the sum or difference of its two coefficients there, in
- * WINDOW FM after a coefficient of the formula scaled one start. A SOLVE or
+ * WINDOW FM after a coefficient of the formula scaled one start; ANCHORED
+ * ENDS folds `bⱼ × x` into a constant at the window's end. A SOLVE or
  * a MULTIPLE in the ALL pass that the SAFE pass would not take counts as an
  * unsafe move, so the SAFE pass takes the same steps as an ALL pass that
  * fired none.
@@ -257,11 +274,12 @@ struct isolation {
  * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
  * rewrites one literal alone, so none of them needs another occurrence read;
  * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
- * the occurrences it replaces. COUNT, RENAME, FM, HELLY, WINDOW FM and ARCS
- * need every occurrence of their variable read, a scaled one counting as
- * read for COUNT, the MULTIPLE and WINDOW FM alone. A literal whose form
- * cancels `x` keeps its value under `x ← 0`, and gets it before `x` leaves
- * the block by COUNT, FM, PROP 3, HELLY, WINDOW FM, ARCS or ENUMERATE,
+ * the occurrences it replaces. COUNT, RENAME, FM, HELLY, WINDOW FM, ANCHORED
+ * ENDS and ARCS need every occurrence of their variable read, a scaled one
+ * counting as read for COUNT, the MULTIPLE, WINDOW FM and ANCHORED ENDS
+ * alone. A literal whose form cancels `x` keeps its value under `x ← 0`,
+ * and gets it before `x` leaves the block by COUNT, FM, PROP 3, HELLY,
+ * WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE,
  * where `x` must not stay free once its binder is gone, and before a slot
  * RENAME, whose atoms it then need not hand over.
  *
@@ -277,11 +295,13 @@ struct isolation {
  * RENAME walks the holders of a pivot none of whose occurrences is read,
  * once, pruned at subtrees free of it and at copies of `g`, and collects the
  * binders it passes for its binder test on the way. The arcs of a variable
- * are read once, with one scan of its holders, for HELLY, WINDOW FM and
- * ARCS alike; WINDOW FM checks one product per pair, HELLY and WINDOW FM
- * build one form per pair, stopping at the first atom past the cap, and
- * merge each into those of its form; ARCS builds `k(k − 1)` atoms over
- * `k` arcs, ENUMERATE one substitution per value and holder.
+ * are read once, with one scan of its holders, for HELLY, WINDOW FM,
+ * ANCHORED ENDS and ARCS alike; WINDOW FM checks one product per pair,
+ * HELLY and WINDOW FM build one form per pair, stopping at the first atom
+ * past the cap, and merge each into those of its form; ANCHORED ENDS builds
+ * two forms per arc and one substitution per holder; ARCS builds
+ * `k(k − 1)` atoms over `k` arcs, ENUMERATE one substitution per value and
+ * holder.
  */
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,

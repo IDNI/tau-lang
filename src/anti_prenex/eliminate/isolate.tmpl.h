@@ -314,12 +314,28 @@ bool same_form(const read_conjunct<node>& a, const occurrence& oa,
 		&& ra.constant() == rb.constant() && same_summands<node>(ra, rb);
 }
 
-/// §7 THE ARCS of one variable, read once for HELLY, WINDOW FM and ARCS:
-/// each arc `b·x ⊟ s ≤ d` as its start, length and `b`, the guards, and for
-/// THE PAIR TEST each arc's widest literal and the variables of its literals
-/// but the variable.
+/// `u·m + e ≤ 2ⁿ − 1` over the integers.
+inline bool fits_word(const modular_word& u, const modular_word& m,
+	const modular_word& e)
+{
+	const std::optional<modular_word> p = u.mul_exact(m);
+	return p && !(*p + e < *p);
+}
+
+/// §7 THE ARCS of one variable, read once for HELLY, WINDOW FM, ANCHORED
+/// ENDS and ARCS: each arc `b·x ⊟ s ≤ d` as its start, length and `b`, the
+/// guards, and for THE PAIR TEST each arc's widest literal and the variables
+/// of its literals but the variable.
 struct arc_reading {
 	std::vector<std::pair<arith_form, arith_form>> arc;
+	/// A merged pair of non-constant length: its arc and the arcs of its two
+	/// ends alone, in content order. ANCHORED ENDS alone reads them.
+	struct split_pair {
+		size_t arc;
+		std::array<std::pair<arith_form, arith_form>, 2> ends;
+	};
+	/// The split pairs, by arc.
+	std::vector<split_pair> split;
 	/// Each arc's `b`.
 	std::vector<modular_word> coefficient;
 	trefs guards;
@@ -540,8 +556,8 @@ private:
 	void convert(size_t i, size_t below);
 	/// CONVERT's disequation for @p o in the conjunct @p k.
 	tref converted(size_t k, const occurrence& o);
-	/// The final pass: FM, HELLY or WINDOW FM, ARCS or ENUMERATE on each
-	/// LAST candidate.
+	/// The final pass: FM, HELLY or WINDOW FM, ANCHORED ENDS, ARCS or
+	/// ENUMERATE on each LAST candidate.
 	void last_moves();
 	/// THE ARCS of the variable @p i, its guards built; nothing when an
 	/// occurrence is no arc.
@@ -549,6 +565,9 @@ private:
 	/// HELLY, else WINDOW FM, on the variable @p i, its arcs @p r; false,
 	/// nothing touched, when both decline.
 	bool helly(size_t i, const arc_reading& r);
+	/// ANCHORED ENDS on the variable @p i, its arcs @p r with their split
+	/// pairs; false as for `helly`.
+	bool anchored_ends(size_t i, const arc_reading& r);
 	/// ARCS on the last variable @p i, its arcs @p r; false as for `helly`.
 	bool arcs(size_t i, const arc_reading& r);
 	/// ENUMERATE on the last variable @p i; false as for `arcs`.
@@ -1390,8 +1409,10 @@ void part_isolation<node>::isolate_variable(size_t i) {
 		}
 	}
 	if (unsat || !window_fm_atoms_max) return;
-	// The own conditions of HELLY and WINDOW FM stand in for RE_CHECK.
-	if (const std::optional<arc_reading> r = read_arcs(i)) helly(i, *r);
+	// The own conditions of HELLY, WINDOW FM and ANCHORED ENDS stand in for
+	// RE_CHECK.
+	if (const std::optional<arc_reading> r = read_arcs(i); r && !helly(i, *r))
+		anchored_ends(i, *r);
 }
 
 template <NodeType node>
@@ -1520,13 +1541,19 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	};
 	r.arc.reserve(in.size());
 	r.coefficient.reserve(in.size());
-	// The side `a·x ⊞ t` in `[lo, hi]`, `b` the lesser of `a` and `⊟a`.
+	// The side `a·x ⊞ t` in `[lo, hi]` as an arc of `b`, the lesser of `a`
+	// and `⊟a`.
+	auto arc_of = [&](const modular_word& a, const arith_form& t,
+		const arith_form& lo, const arith_form& hi)
+	{
+		return std::pair{ a == std::min(a, -a) ? sum(lo, t, true)
+			: sum(t, hi, true), sum(hi, lo, true) };
+	};
 	auto interval = [&](const modular_word& a, const arith_form& t,
 		const arith_form& lo, const arith_form& hi)
 	{
 		modular_word b = std::min(a, -a);
-		r.arc.emplace_back(a == b ? sum(lo, t, true) : sum(t, hi, true),
-			sum(hi, lo, true));
+		r.arc.push_back(arc_of(a, t, lo, hi));
 		r.non_unit = r.non_unit || b != one;
 		r.coefficient.push_back(std::move(b));
 	};
@@ -1537,8 +1564,15 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			const arith_form hi = h.upper ? bound(ends[*h.upper]) : full;
 			if (h.lower && h.upper) emit(build_wff_neg<node>(
 				build_bf_lt<node>(term(hi), term(lo))));
-			interval(cs[n.k].r.coefficient(n.o),
-				scaled(cs[n.k].r.rest(n.o), one), lo, hi);
+			const modular_word& a = cs[n.k].r.coefficient(n.o);
+			const arith_form t = scaled(cs[n.k].r.rest(n.o), one);
+			interval(a, t, lo, hi);
+			if (h.lower && h.upper && !r.arc.back().second.terms.empty()) {
+				arc_reading::split_pair s{ r.arc.size() - 1,
+					{ arc_of(a, t, lo, full), arc_of(a, t, zero, hi) } };
+				if (*h.upper < *h.lower) std::swap(s.ends[0], s.ends[1]);
+				r.split.push_back(std::move(s));
+			}
 			continue;
 		}
 		const read_conjunct<node>& e = cs[h.other];
@@ -1577,19 +1611,12 @@ bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 		if (k > 1 && !a.second.terms.empty()) return false;
 		d.push_back(a.second.constant);
 	}
-	// `u·m + e ≤ 2ⁿ − 1` over the integers.
-	auto below = [](const modular_word& u, const modular_word& m,
-		const modular_word& e)
-	{
-		const std::optional<modular_word> p = u.mul_exact(m);
-		return p && !(*p + e < *p);
-	};
 	// Two arcs, `j` a unit arc, always meet when `dᵢ ≥ bᵢ − 1` and
 	// `bᵢ·dⱼ + dᵢ ≥ 2ⁿ − 1`: the guards alone, no pair atom to test.
 	if (k == 2) {
 		const size_t j = b[1] == one ? 1 : 0, s = 1 - j;
 		if (b[j] == one && !(d[s] < b[s] - one)
-			&& (!below(b[s], d[j], d[s]) || b[s] * d[j] + d[s] == top))
+			&& (!fits_word(b[s], d[j], d[s]) || b[s] * d[j] + d[s] == top))
 		{
 			replace_holders(i, r.guards);
 			return true;
@@ -1622,13 +1649,13 @@ bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 		const modular_word& c = d[*w];
 		for (size_t a = 0; a < k; ++a) {
 			if (a == *w) continue;
-			if (d[a] < b[a] - one || !below(b[a], c, d[a])) return false;
+			if (d[a] < b[a] - one || !fits_word(b[a], c, d[a])) return false;
 			for (size_t q = a + 1; q < k; ++q) {
 				if (q == *w) continue;
 				if (b[a] != one && b[q] != one) return false;
 				const size_t j = b[q] == one ? q : a, s = j == q ? a : q;
 				const modular_word m = c + d[j];
-				if (m < c || !below(b[s], m, d[s])) return false;
+				if (m < c || !fits_word(b[s], m, d[s])) return false;
 			}
 		}
 		return true;
@@ -1693,6 +1720,59 @@ bool part_isolation<node>::helly(size_t i, const arc_reading& r) {
 		out.push_back(simplify_atom<node>(build_wff_neg<node>(
 			build_bf_lt<node>(constant(c), arith_form_term<node>(f, type))),
 			regime::backed));
+	replace_holders(i, out);
+	return true;
+}
+
+template <NodeType node>
+bool part_isolation<node>::anchored_ends(size_t i, const arc_reading& r) {
+	if (!window_fm_atoms_max || r.diseq) return false;
+	using arc = std::pair<arith_form, arith_form>;
+	// Each arc and its `b`, a split pair as the arcs of its two ends.
+	std::vector<std::pair<const arc*, const modular_word*>> as;
+	auto split = r.split.begin();
+	for (size_t a = 0; a < r.arc.size(); ++a)
+		if (split != r.split.end() && split->arc == a) {
+			for (const arc& e : split->ends)
+				as.emplace_back(&e, &r.coefficient[a]);
+			++split;
+		} else as.emplace_back(&r.arc[a], &r.coefficient[a]);
+	std::optional<size_t> w;
+	for (size_t a = 0; a < as.size(); ++a)
+		if (*as[a].second == one && as[a].first->second.terms.empty()
+			&& (!w || as[a].first->second.constant
+				< as[*w].first->second.constant)) w = a;
+	if (!w) return false;
+	const arith_form& sw = as[*w].first->first;
+	const modular_word& c = as[*w].first->second.constant;
+	bool start = true, end = true;
+	for (size_t a = 0; a < as.size() && (start || end); ++a) {
+		if (a == *w) continue;
+		const auto& [s, d] = *as[a].first;
+		const modular_word& b = *as[a].second;
+		std::optional<arith_form> bsw;
+		if (b != one) bsw = scaled(form_rest{ &sw, sw.terms.size() }, b);
+		const arith_signed_form parts[] = { { bsw ? &*bsw : &sw, false },
+			{ &s, true } };
+		// `bⱼ × s_w ⊟ sⱼ`, and from it `sⱼ ⊞ dⱼ ⊟ bⱼ × s_w ⊟ bⱼ·c`.
+		const arith_form k = arith_form_sum<node>(parts);
+		const arith_signed_form back[] = { { &d, false }, { &k, true } };
+		arith_form e = arith_form_sum<node>(back);
+		e.constant = e.constant - b * c;
+		start = start && k.terms.empty() && fits_word(b, c, k.constant);
+		end = end && e.terms.empty() && fits_word(b, c, e.constant);
+	}
+	if (!start && !end) return false;
+	// Anchored both ways, both ends are exact: the end, one fixed choice.
+	arith_form p = sw;
+	if (end) p.constant = p.constant + c;
+	const tref x = xs[i], t = arith_form_term<node>(p, type);
+	// One conjunct per literal: a joined one would read its variables as
+	// unread and strand a sibling.
+	trefs out;
+	for (size_t h : vs[i].holders)
+		if (cs[h].c && !cs[h].r.of(x).empty())
+			out.push_back(subst_var<node>(cs[h].c, x, t, regime::backed));
 	replace_holders(i, out);
 	return true;
 }
@@ -1810,7 +1890,8 @@ void part_isolation<node>::last_moves() {
 		}
 		if (window_fm_atoms_max || arc_max)
 			if (const std::optional<arc_reading> r = read_arcs(i);
-				r && (helly(i, *r) || (arc_max && arcs(i, *r)))) continue;
+				r && (helly(i, *r) || anchored_ends(i, *r)
+					|| (arc_max && arcs(i, *r)))) continue;
 		if (enum_max) enumerate(i);
 	}
 }
