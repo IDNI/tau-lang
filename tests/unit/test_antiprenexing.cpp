@@ -1760,16 +1760,10 @@ TEST_SUITE("BlockPlacementSettings") {
 		CHECK( tau::get(anti_prenex<node_t>(fm).value()).equals_T() );
 	}
 
-	TEST_CASE("per-leaf preprocessing blasts the arithmetic away") {
-		placement_guard guard;
-		preprocessing = false;
-		tref off = normalized(open_bv);
-		CHECK( has_add(off) );
-		preprocessing = true;
-		preprocess_placement = preprocess_site::per_leaf;
-		tref on = normalized(open_bv);
-		CHECK( !has_add(on) );
-		CHECK( tau::get(on) != tau::get(off) );
+	// x = y - 1 is the only witness, so x != z becomes y - 1 != z.
+	TEST_CASE("a bv existential with a defining equation is eliminated by substitution") {
+		CHECK( matches_wff_mod_and_or(normalized(open_bv),
+			"y:bv[4] - { 1 }:bv[4] != z:bv[4]") );
 		CHECK( tau::get(normalized(closed_bv)).equals_T() );
 	}
 

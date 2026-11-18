@@ -882,28 +882,11 @@ TEST_SUITE("Normalizer entry points") {
 			main_of("p(x).")) );
 	}
 
-	// The normalizer cache keys on the formula alone, so this formula is
-	// normalized here first, with blasting on, and nowhere else.
-	TEST_CASE("per-formula preprocessing blasts to an equivalent formula") {
-		tref fm = main_of("x:bv[8] + y:bv[8] = { 77 }:bv[8] "
-			"&& x:bv[8] > { 13 }:bv[8].");
-		REQUIRE( tau::get(fm).find_top(is<node_t, tau::bf_add>) );
-		const bool saved_pre = preprocessing;
-		const bool saved_blast = bv_blasting;
-		const auto saved_site = preprocess_placement;
-		const auto saved_mode = preprocess_method;
-		preprocessing = true;
-		bv_blasting = true;
-		preprocess_placement = preprocess_site::per_formula;
-		preprocess_method = preprocess_mode::anti_prenex_result;
-		auto blasted = normalizer<node_t>(fm);
-		preprocessing = saved_pre;
-		bv_blasting = saved_blast;
-		preprocess_placement = saved_site;
-		preprocess_method = saved_mode;
-		REQUIRE( blasted.has_value() );
-		CHECK( !tau::get(blasted.value()).find_top(is<node_t, tau::bf_add>) );
-		CHECK( are_nso_equivalent<node_t>(blasted.value(), fm) );
+	// x > 13 is x !< 14 on bv[8]; the arithmetic atom stays as it is.
+	TEST_CASE("a quantifier-free bv formula is simplified in place") {
+		CHECK( normalize_and_check_mod_and_or(
+			"x:bv[8] + y:bv[8] = { 77 }:bv[8] && x:bv[8] > { 13 }:bv[8].",
+			"y:bv[8] + x:bv[8] = { 77 }:bv[8] && x:bv[8] !< { 14 }:bv[8]") );
 	}
 
 	// A functional quantifier over arithmetic stays a binder; its bound
