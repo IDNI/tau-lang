@@ -5,8 +5,8 @@
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
- * RENAME, FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS and ENUMERATE and the
- * transaction that keeps or drops a part's rewrite.
+ * RENAME, SPLIT MIN/MAX, FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS and
+ * ENUMERATE and the transaction that keeps or drops a part's rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -174,7 +174,8 @@ struct isolation {
  * operator or in an order atom, a tree's and a unit's atoms included.
  * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
  * it takes, then each candidate tried once in PIVOT ORDER, those failing
- * `RE_CHECK` last: RANGE RENAME first, then `ISOLATE_VARIABLE` — RENAME,
+ * `RE_CHECK` last: RANGE RENAME first, then SPLIT MIN/MAX of its holders
+ * whose lattice term holds it, then `ISOLATE_VARIABLE` — RENAME,
  * SOLVE or CONVERT, then FM, then HELLY, WINDOW FM or ANCHORED ENDS, a
  * pivot failing `RE_CHECK` taking SOLVE, the mask aside, then HELLY,
  * WINDOW FM or ANCHORED ENDS.
@@ -227,6 +228,19 @@ struct isolation {
  * arc holds a suffix, or a prefix, of the window. A conjunction, so `x`
  * need not be LAST; `window_fm_atoms_max = 0` switches it off.
  *
+ * SPLIT MIN/MAX: a literal one whole side of which, read on its form, is a
+ * lattice term `μ = min(s, t)` or `max(s, t)` or its complement `−μ − 1`,
+ * or an equation whose difference is `±μ` or `±(μ + 1)`, becomes one literal
+ * per arm where its polarity is conjunctive: `max(s, t) < u`,
+ * `u < min(s, t)`, `¬(min(s, t) < u)`, `¬(u < max(s, t))`, `max(s, t) = 0`,
+ * `¬(min(s, t) = 0)`, `min(s, t) = F` and `¬(max(s, t) = F)`, `F = 2ⁿ − 1`;
+ * a complement moves to the other side first, `μ′ < u` being `u′ < μ`. A
+ * half of a row's shape is split again. At the pivot `x` the lattice term
+ * must hold `x`, and a term with a bare operand `y` of the block, untried,
+ * to which RANGE RENAME applies is kept whole, except in the pins
+ * `max(s, t) = 0` and `min(s, t) = F`. Once the loop exits, every literal
+ * whose lattice term holds a variable of the block is split.
+ *
  * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
  * holding it holds no other variable of the block — takes FM, else HELLY
  * or WINDOW FM, else ANCHORED ENDS, else ARCS, else ENUMERATE, in both
@@ -257,11 +271,11 @@ struct isolation {
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, HELLY,
- * WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE, and SOLVE with `v = 0` and
- * `a ∈ {1, 2ⁿ − 1}` guarded over the whole part, PROP 3, and the MULTIPLE
- * with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3
- * follows. ARCS and ENUMERATE build only atoms free of the block; HELLY and
+ * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, SPLIT
+ * MIN/MAX, HELLY, WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE, and SOLVE with
+ * `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part, PROP 3, and the
+ * MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows. ARCS and ENUMERATE
+ * build only atoms free of the block; HELLY and
  * WINDOW FM bring no inverse and no mask, a sibling in both starts of a
  * pair taking the sum or difference of its two coefficients there, in
  * WINDOW FM after a coefficient of the formula scaled one start; ANCHORED
@@ -272,7 +286,8 @@ struct isolation {
  *
  * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, and RANGE
  * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
- * rewrites one literal alone, so none of them needs another occurrence read;
+ * and SPLIT MIN/MAX rewrite one literal alone, so none of them needs another
+ * occurrence read;
  * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
  * the occurrences it replaces. COUNT, RENAME, FM, HELLY, WINDOW FM, ANCHORED
  * ENDS and ARCS need every occurrence of their variable read, a scaled one
@@ -294,7 +309,11 @@ struct isolation {
  * pivot's holders once and builds one form per side it rewrites. RANGE
  * RENAME walks the holders of a pivot none of whose occurrences is read,
  * once, pruned at subtrees free of it and at copies of `g`, and collects the
- * binders it passes for its binder test on the way. The arcs of a variable
+ * binders it passes for its binder test on the way. SPLIT MIN/MAX reads the
+ * forms of the pivot's holders, or once of every conjunct, and builds two
+ * halves per lattice operator it takes; its protection runs RANGE RENAME's
+ * test once per untried bare operand until that variable's holders change.
+ * The arcs of a variable
  * are read once, with one scan of its holders, for HELLY, WINDOW FM,
  * ANCHORED ENDS and ARCS alike; WINDOW FM checks one product per pair,
  * HELLY and WINDOW FM build one form per pair, stopping at the first atom

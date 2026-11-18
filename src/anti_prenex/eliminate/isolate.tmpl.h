@@ -472,6 +472,9 @@ private:
 		std::vector<size_t> holders;
 		var_facts facts;
 		bool in_X = true, tried = false, dirty = true;
+		/// RANGE RENAME's test, cached until the holders change: `facts`
+		/// clears `dirty`, so the cache has a flag of its own.
+		bool renamable = false, rename_stale = true;
 	};
 
 	size_t index(tref x) const {
@@ -525,8 +528,17 @@ private:
 	/// `ISOLATE_VARIABLE`: a pivot failing RE_CHECK takes SOLVE alone, the
 	/// mask aside.
 	void isolate_variable(size_t i);
+	/// RANGE RENAME's test on the variable @p i: its range term, its range
+	/// in @p bound; nullptr when the move does not apply. Reads only.
+	tref range_term(size_t i, tref& bound);
 	/// RANGE RENAME of the variable @p i, when it applies.
 	void range_rename(size_t i);
+	/// SPLIT MIN/MAX at the pivot @p p, of its holders whose lattice term
+	/// holds it; without @p p, after the loop, of every literal whose
+	/// lattice term holds a variable of the block.
+	void split_min_max(std::optional<size_t> p);
+	/// SPLIT MIN/MAX of the conjunct @p k, when it is a row in the scope.
+	void split_literal(size_t k, std::optional<size_t> p);
 	/// The range of the RANGE TERM @p n over the bare @p x as a bound on
 	/// `x`, unsimplified; nullptr when @p n is no range term of `x`.
 	tref range_bound(tref n, tref x);
@@ -651,7 +663,7 @@ void part_isolation<node>::push(tref m) {
 	for (tref v : cs.back().r.vars()) {
 		variable& x = vs[index(v)];
 		x.holders.push_back(k);
-		x.dirty = true;
+		x.dirty = x.rename_stale = true;
 	}
 }
 
@@ -675,7 +687,10 @@ void part_isolation<node>::add(tref m) {
 template <NodeType node>
 void part_isolation<node>::drop(size_t k) {
 	read_conjunct<node>& e = cs[k];
-	for (tref v : e.r.vars()) vs[index(v)].dirty = true;
+	for (tref v : e.r.vars()) {
+		variable& x = vs[index(v)];
+		x.dirty = x.rename_stale = true;
+	}
 	if (present) present->erase(e.c);
 	e.c = nullptr;
 	--live;
@@ -1341,20 +1356,29 @@ bool part_isolation<node>::inside_range_term(tref n, tref x, tref& g,
 }
 
 template <NodeType node>
-void part_isolation<node>::range_rename(size_t i) {
-	using tau = tree<node>;
-	if (!facts(i).opaque) return;
+tref part_isolation<node>::range_term(size_t i, tref& bound) {
+	if (!facts(i).opaque) return nullptr;
 	const tref x = xs[i];
-	tref g = nullptr, bound = nullptr;
+	tref g = nullptr;
 	trefs binders;
 	for (size_t k : vs[i].holders)
-		if (!inside_range_term(cs[k].c, x, g, bound, binders)) return;
-	if (g == nullptr) return;
+		if (!inside_range_term(cs[k].c, x, g, bound, binders)) return nullptr;
+	if (g == nullptr) return nullptr;
 	// A binder above a copy of `g` binding a variable of `g` would let the
 	// bound take that variable out of its scope. Tested once `g` is fixed.
 	if (std::ranges::any_of(get_free_vars<node>(g), [&binders](tref v) {
 		return std::ranges::any_of(binders, [v](tref b) {
-			return tree<node>::subtree_equals(b, v); }); })) return;
+			return tree<node>::subtree_equals(b, v); }); })) return nullptr;
+	return g;
+}
+
+template <NodeType node>
+void part_isolation<node>::range_rename(size_t i) {
+	using tau = tree<node>;
+	tref bound = nullptr;
+	const tref g = range_term(i, bound);
+	if (g == nullptr) return;
+	const tref x = xs[i];
 	// A term key turns off the library's variable fast paths.
 	auto holds_x = [x](tref m) {
 		const tau& t = tau::get(m);
@@ -1371,6 +1395,110 @@ void part_isolation<node>::range_rename(size_t i) {
 	// In the same move: COUNT, run next, must not count over the uncut
 	// domain.
 	add(simplify_atom<node>(bound, regime::backed));
+}
+
+template <NodeType node>
+void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
+	using tau = tree<node>;
+	const read_conjunct<node>& e = cs[k];
+	if (e.c == nullptr || (!e.r.is_order_atom() && !e.r.is_equation()))
+		return;
+	const bool neg = e.r.negated();
+	// `f` as one lattice atom `μ` of coefficient `c`; nothing for any other
+	// form.
+	tref mu = nullptr;
+	auto lattice = [&](const arith_form& f, const modular_word& c)
+		-> std::optional<arith_lattice>
+	{
+		if (f.terms.size() != 1 || f.terms[0].m.size() != 1
+			|| f.terms[0].c != c) return std::nullopt;
+		mu = f.terms[0].m[0];
+		return arith_lattice_of<node>(mu, type);
+	};
+	auto in_scope = [&] {
+		if (p) return free_in<node>(mu, xs[*p]);
+		return std::ranges::any_of(e.r.vars(), [this, mu](tref v) {
+			return vs[index(v)].in_X && free_in<node>(mu, v); });
+	};
+	// A bare operand `y` of the block, untried, whose RANGE RENAME the split
+	// would cost: the term is then `y`'s range term.
+	auto protects = [&](const arith_lattice& m) {
+		if (!p) return false;
+		for (tref s : { m.a, m.b }) {
+			if (!tau::get(s).child_is(tau::variable)) continue;
+			const tref y = tau::trim(s);
+			const size_t j = index(y);
+			if (j == xs.size() || !tau::subtree_equals(xs[j], y)) continue;
+			variable& v = vs[j];
+			if (!v.in_X || v.tried) continue;
+			if (v.rename_stale) {
+				tref bound = nullptr;
+				v.renamable = range_term(j, bound) != nullptr;
+				v.rename_stale = false;
+			}
+			if (v.renamable) return true;
+		}
+		return false;
+	};
+	auto lt = [](tref l, tref r) { return build_bf_lt<node>(l, r); };
+	trefs halves;
+	if (e.r.is_order_atom()) {
+		for (unsigned char s = 0; s < 2 && halves.empty(); ++s) {
+			const arith_form& f = e.r.form(s);
+			// `μ′ < u` is `u′ < μ`, and `u < μ′` is `μ < u′`.
+			const bool complement = f.constant == top;
+			if (!complement && !f.constant.is_zero()) continue;
+			const std::optional<arith_lattice> m =
+				lattice(f, complement ? top : one);
+			if (!m) continue;
+			const bool left = (s == 0) != complement;
+			if (m->is_min != (left == neg) || !in_scope() || protects(*m))
+				continue;
+			const tref u = complement ? build_bf_neg<node>(e.sides[1 - s])
+				: e.sides[1 - s];
+			for (tref arm : { m->a, m->b }) {
+				const tref a = left ? lt(arm, u) : lt(u, arm);
+				halves.push_back(neg ? build_wff_neg<node>(a) : a);
+			}
+		}
+	} else {
+		// `p = c·μ + d` is `μ = −d/c`, `c = ±1`.
+		const arith_form& f = e.r.form(0);
+		const bool minus = f.terms.size() == 1 && f.terms[0].c == top;
+		const std::optional<arith_lattice> m = lattice(f, minus ? top : one);
+		if (!m) return;
+		const modular_word at = minus ? f.constant : -f.constant;
+		const bool zero = at.is_zero();
+		// The pins `max(s, t) = 0` and `min(s, t) = F` take no protection.
+		if ((!zero && at != top) || m->is_min != (zero == neg) || !in_scope()
+			|| (neg && protects(*m))) return;
+		// The order atoms BOUNDARY spells into the equation rows' halves.
+		const tref zero_k = constant(modular_word(width));
+		const tref top_k = constant(top);
+		for (tref arm : { m->a, m->b })
+			halves.push_back(zero
+				? neg ? lt(zero_k, arm) : lt(arm, constant(one))
+				: neg ? lt(arm, top_k)
+				: build_wff_neg<node>(lt(arm, top_k)));
+	}
+	if (halves.empty()) return;
+	drop(k);
+	moved = true;
+	for (tref h : halves) {
+		add(simplify_atom<node>(h, regime::backed));
+		if (unsat) return;
+	}
+}
+
+template <NodeType node>
+void part_isolation<node>::split_min_max(std::optional<size_t> p) {
+	// The halves are pushed at the end of `cs`, and those holding the pivot
+	// at the end of its holders, so the walk by index splits them in turn;
+	// nothing here compacts the pivot's holders.
+	if (p) for (size_t j = 0; j < vs[*p].holders.size() && !unsat; ++j)
+		split_literal(vs[*p].holders[j], p);
+	else for (size_t k = 0; k < cs.size() && !unsat; ++k)
+		split_literal(k, p);
 }
 
 template <NodeType node>
@@ -1910,11 +2038,14 @@ std::optional<tref> part_isolation<node>::run() {
 		if (unsat || live == 0) break;
 		const std::optional<size_t> p = pivot();
 		if (!p) {
-			last_moves();
+			split_min_max(std::nullopt);
+			if (!unsat) last_moves();
 			break;
 		}
 		vs[*p].tried = true;
 		range_rename(*p);
+		if (unsat) break;
+		split_min_max(p);
 		if (unsat) break;
 		isolate_variable(*p);
 		if (unsat) break;

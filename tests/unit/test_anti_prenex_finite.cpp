@@ -4234,3 +4234,352 @@ TEST_CASE("S20: under ∀, through the driver") {
 }
 
 } // TEST_SUITE
+
+// --- SPLIT MIN/MAX ------------------------------------------------------------------
+
+namespace {
+
+/// @p shape over bv[n], `$S`, `$T` and `$U` replaced by @p s, @p t and @p u,
+/// `$0`, `$1` and `$F` by the constants `0`, `1` and `2ⁿ − 1`.
+std::string fill(std::string shape, size_t n, const std::string& s,
+	const std::string& t, const std::string& u)
+{
+	auto k = [n](uint64_t v) {
+		return "{ " + std::to_string(v) + " }:bv[" + std::to_string(n) + "]";
+	};
+	const std::pair<std::string, std::string> subs[] = { { "$S", s },
+		{ "$T", t }, { "$U", u }, { "$0", k(0) }, { "$1", k(1) },
+		{ "$F", k((uint64_t{1} << n) - 1) } };
+	for (const auto& [from, to] : subs)
+		for (size_t p = shape.find(from); p != std::string::npos;
+			p = shape.find(from, p + to.size()))
+				shape.replace(p, from.size(), to);
+	return shape;
+}
+
+/// The ALL pass takes `x` out of `ex x (body)` over bv[n] with no lattice
+/// term left, in agreement with brute force; with @p safe, no unsafe move.
+void check_split(const std::string& body, size_t n, bool safe) {
+	CAPTURE(body);
+	fixture f = make(ex_x(body).c_str());
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(!holds(*r, tau::bf_min));
+	CHECK(!holds(*r, tau::bf_max));
+	if (safe) CHECK(!unsafe);
+	CHECK(bv_equivalent(*r, brute_ex_x(body, n)));
+}
+
+/// The conjuncts of @p r, one for one equivalent to the atoms @p want.
+void check_atoms(tref r, std::initializer_list<const char*> want) {
+	const trefs got = ap::isolate_detail::conjuncts_of<node_t>(r);
+	CHECK(got.size() == want.size());
+	for (const char* atom : want) {
+		CAPTURE(atom);
+		CHECK(std::ranges::any_of(got, [atom](tref m) {
+			return bv_equivalent(m, parse(atom)); }));
+	}
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: SPLIT MIN/MAX") {
+
+TEST_CASE("S21: every row against brute force at bv[3] and bv[4]") {
+	// `b < x` keeps RANGE RENAME off a bare arm. CONVERT rewrites the
+	// disequation half of an arm `x ⊞ 2`, an unsafe move.
+	struct row { const char* shape; bool diseq; };
+	const row order[] = {
+		{ "max($S, $T) < $U", false },
+		{ "$U < min($S, $T)", false },
+		{ "!(min($S, $T) < $U)", false },
+		{ "!($U < max($S, $T))", false },
+		// the complement rows, spelled both ways
+		{ "min($S, $T)' < $U", false },
+		{ "$U < max($S, $T)'", false },
+		{ "!(max($S, $T)' < $U)", false },
+		{ "!($U < min($S, $T)')", false },
+		{ "$F - min($S, $T) < $U", false },
+		{ "$U < $F - max($S, $T)", false },
+		{ "!($F - max($S, $T) < $U)", false },
+		{ "!($U < $F - min($S, $T))", false } };
+	// The equation rows through both arrivals, BOUNDARY's and the equation.
+	const row boundary[] = {
+		{ "max($S, $T) < $1", false }, { "max($S, $T) = $0", false },
+		{ "$0 < min($S, $T)", true }, { "!(min($S, $T) = $0)", true },
+		{ "!(min($S, $T) < $F)", false }, { "min($S, $T) = $F", false },
+		{ "max($S, $T) < $F", true }, { "!(max($S, $T) = $F)", true } };
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const char* v) {
+			return std::string(v) + ":bv[" + std::to_string(n) + "]"; };
+		const std::string k5 = "{ 5 }:bv[" + std::to_string(n) + "]";
+		const std::string k3 = "{ 3 }:bv[" + std::to_string(n) + "]";
+		const std::string side = " && " + w("b") + " < " + w("x");
+		for (const std::string& s : { w("x"), w("x") + " + { 2 }:bv["
+			+ std::to_string(n) + "]" })
+		for (const std::string& t : { w("a"), k5 })
+		for (bool swap : { false, true }) {
+			const std::string& l = swap ? t : s;
+			const std::string& r = swap ? s : t;
+			const bool bare = s == w("x");
+			for (const row& o : order)
+				for (const std::string& u : { w("u"), k3 })
+					check_split(fill(o.shape, n, l, r, u) + side, n, true);
+			for (const row& o : boundary)
+				check_split(fill(o.shape, n, l, r, "") + side, n,
+					bare || !o.diseq);
+		}
+	}
+}
+
+TEST_CASE("S21: the pivot leaves after the split") {
+	SUBCASE("FM") {
+		const std::string body = "max(x:bv[4], a:bv[4]) < u:bv[4] "
+			"&& b:bv[4] < x:bv[4]";
+		fixture f = make(ex_x(body).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(bv_equivalent(isolated(iso), brute_ex_x(body, 4)));
+		check_atoms(iso.indep, { "a:bv[4] < u:bv[4].", "b:bv[4] < u:bv[4].",
+			"b:bv[4] + { 1 }:bv[4] < u:bv[4]." });
+	}
+	SUBCASE("HELLY") {
+		const std::string body = "max(x:bv[4] + a:bv[4], x:bv[4] + b:bv[4]) "
+			"< { 5 }:bv[4]";
+		check_helly(body, 4);
+		check_atoms(arcs_off(body)->indep,
+			{ "!({ 8 }:bv[4] < a:bv[4] - b:bv[4] + { 4 }:bv[4])." });
+	}
+	SUBCASE("WINDOW FM") {
+		const std::string body = "max({ 2 }:bv[4] * x:bv[4] + a:bv[4], "
+			"x:bv[4] + b:bv[4]) < { 3 }:bv[4]";
+		check_helly(body, 4);
+		check_atoms(arcs_off(body)->indep, { "!({ 6 }:bv[4] < { 2 }:bv[4] "
+			"* ({ 0 }:bv[4] - b:bv[4]) - ({ 0 }:bv[4] - a:bv[4]) "
+			"+ { 4 }:bv[4])." });
+	}
+	SUBCASE("ANCHORED ENDS") {
+		const std::string body = "hi:bv[4] < min(x:bv[4] + { 7 }:bv[4], "
+			"t:bv[4]) && x:bv[4] < { 5 }:bv[4]";
+		check_helly(body, 4);
+		const std::string body8 = "hi:bv[8] < min(x:bv[8] + { 7 }:bv[8], "
+			"t:bv[8]) && x:bv[8] < { 5 }:bv[8]";
+		const auto iso = arcs_off(body8);
+		REQUIRE(iso.has_value());
+		CHECK(iso->X.empty());
+		check_atoms(iso->indep, { "hi:bv[8] < { 11 }:bv[8].",
+			"hi:bv[8] < t:bv[8]." });
+	}
+}
+
+TEST_CASE("S21: RANGE RENAME first") {
+	SUBCASE("a tower: the inner term renamed, the outer level split") {
+		fixture f = make("ex x (c:bv[8] < min(min(x:bv[8], a:bv[8]), "
+			"b:bv[8])).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_min));
+		check_atoms(iso.indep, { "c:bv[8] < a:bv[8].",
+			"c:bv[8] < b:bv[8]." });
+	}
+}
+
+TEST_CASE("S21: a lattice term free of the pivot stays whole") {
+	SUBCASE("FM: one atom per lower") {
+		fixture f = make("ex x (x:bv[8] < min(a:bv[8], b:bv[8]) "
+			"&& !(x:bv[8] < c:bv[8])).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "c:bv[8] < min(a:bv[8], b:bv[8])." });
+	}
+	SUBCASE("ARCS within arc_max") {
+		fixture f = make("ex x (x:bv[8] + a:bv[8] < { 3 }:bv[8] "
+			"&& x:bv[8] + b:bv[8] < { 3 }:bv[8] "
+			"&& x:bv[8] + c:bv[8] < min(d:bv[8], e:bv[8])).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(holds(iso.indep, tau::wff_or));
+		CHECK(holds(iso.indep, tau::bf_min));
+	}
+	SUBCASE("HELLY's one arc in the SAFE pass") {
+		fixture f = make("ex x (x:bv[8] + a:bv[8] < min(b:bv[8], c:bv[8])).");
+		const tref r = check_safe_eliminated(f);
+		check_atoms(r, { "!(min(b:bv[8], c:bv[8]) = { 0 }:bv[8])." });
+	}
+}
+
+TEST_CASE("S21: the scope") {
+	SUBCASE("x's bound over min(y, 5) stays whole, y renamed at its turn") {
+		fixture f = make("ex x ex y (!(x:bv[8] < lo:bv[8]) "
+			"&& !(min(y:bv[8], { 5 }:bv[8]) < x:bv[8]) "
+			"&& min(y:bv[8], { 5 }:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_min));
+		check_atoms(iso.indep, { "!(d:bv[8] - v:bv[8] < lo:bv[8]).",
+			"!({ 5 }:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("no rename for y: split at y's turn") {
+		fixture f = make("ex x ex y (!(x:bv[8] < lo:bv[8]) "
+			"&& !(min(y:bv[8], { 5 }:bv[8]) < x:bv[8]) "
+			"&& y:bv[8] < c:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!({ 5 }:bv[8] < lo:bv[8]).",
+			"lo:bv[8] < c:bv[8]." });
+	}
+	SUBCASE("a sibling solved first: x renamed at its turn") {
+		// As S12's backed leaf, `x` is left at a Boolean position beside
+		// its bounds, the part kept as no unsafe move fired.
+		fixture f = make("ex x ex y (y:bv[8] + x:bv[8] = d:bv[8] "
+			"&& c:bv[8] < min(x:bv[8], t:bv[8]) "
+			"&& min(x:bv[8], t:bv[8]) & a:bv[8] = b:bv[8]).");
+		bool unsafe = true;
+		REQUIRE(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		const auto iso = isolate(f);
+		CHECK(kept_in(iso, f.P[0]));
+		CHECK(!kept_in(iso, f.P[1]));
+		CHECK(!left_holds(iso, tau::bf_min));
+		CHECK(iso.conjuncts.size() == 3);
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S21: siblings") {
+	SUBCASE("no rename for either: four bounds") {
+		fixture f = make("ex x ex y (max(x:bv[8], y:bv[8]) < u:bv[8] "
+			"&& x:bv[8] < a:bv[8] && y:bv[8] < b:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+	}
+	SUBCASE("a protected operand: y renamed at its turn") {
+		// The inner binder goes first in content order: `x`.
+		fixture f = make("ex y ex x (max(x:bv[8], y:bv[8]) < u:bv[8] "
+			"&& x:bv[8] < a:bv[8] "
+			"&& max(x:bv[8], y:bv[8]) + z:bv[8] = w:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+	}
+	SUBCASE("both sides split: four literals") {
+		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0),
+			no_window(ap::window_fm_atoms_max, 0);
+		fixture f = make("ex x (max(x:bv[8], a:bv[8]) "
+			"< min(x:bv[8] + { 1 }:bv[8], b:bv[8])).");
+		const std::optional<tref> r = all_pass(f);
+		REQUIRE(r.has_value());
+		CHECK(!holds(*r, tau::bf_min));
+		CHECK(!holds(*r, tau::bf_max));
+		CHECK(ap::isolate_detail::conjuncts_of<node_t>(*r).size() == 4);
+		check_against_source(ap::rewrap<node_t>(*r, f.P), f);
+	}
+	SUBCASE("x stays: the halves stay, its x-free one in indep") {
+		fixture f = make("ex x (max(x:bv[8], a:bv[8]) < u:bv[8] "
+			"&& x:bv[8] * x:bv[8] = c:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(!left_holds(iso, tau::bf_max));
+		check_atoms(iso.indep, { "a:bv[8] < u:bv[8]." });
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("the SAFE pass splits too, after a rollback") {
+		fixture f = make("ex x ex y (x:bv[8] * { 3 }:bv[8] "
+			"+ y:bv[8] * { 5 }:bv[8] = d:bv[8] "
+			"&& max(x:bv[8], a:bv[8]) < u:bv[8] "
+			"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+		bool unsafe = false;
+		REQUIRE(all_pass(f, &unsafe).has_value());
+		CHECK(unsafe);
+		const auto iso = isolate(f);
+		CHECK(!left_holds(iso, tau::bf_max));
+		check_atoms(iso.indep, { "a:bv[8] < u:bv[8]." });
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S21: a literal built after a turn") {
+	SUBCASE("y's SOLVE builds max(x, 3) < u") {
+		fixture f = make("ex x ex y (y:bv[8] = max(x:bv[8], { 3 }:bv[8]) "
+			"&& x:bv[8] < a:bv[8] && max(y:bv[8], { 4 }:bv[8]) < u:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(bv_equivalent(iso.indep, parse("{ 0 }:bv[8] < a:bv[8] "
+			"&& { 4 }:bv[8] < u:bv[8].")));
+	}
+	SUBCASE("before the final pass, the complement row among them") {
+		// The inner binder goes first in content order: `x`, stuck.
+		fixture f = make("ex y ex x (y:bv[8] = max(x:bv[8], { 3 }:bv[8]) "
+			"&& x:bv[8] < a:bv[8] && y:bv[8] < u:bv[8] "
+			"&& w:bv[8] < y:bv[8]').");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+		CHECK(bv_equivalent(iso.indep, parse("{ 0 }:bv[8] < a:bv[8] "
+			"&& { 3 }:bv[8] < u:bv[8] && w:bv[8] < { 252 }:bv[8].")));
+	}
+}
+
+TEST_CASE("S21: under ∀, through the driver") {
+	const tref phi = parse("all x (min(x:bv[8], a:bv[8]) < u:bv[8] "
+		"|| b:bv[8] < x:bv[8]).");
+	const tref got = ap::anti_prenex<node_t>(phi).value();
+	CHECK(binder_count(got) == 0);
+	CHECK(!holds(got, tau::bf_min));
+	CHECK(bv_equivalent(got, phi));
+	CHECK(bv_equivalent(got, parse("a:bv[8] < u:bv[8] "
+		"|| b:bv[8] < u:bv[8].")));
+	CHECK(invariant_4(got));
+	// The dual cube at the isolation.
+	fixture f = make("ex x (!(min(x:bv[8], a:bv[8]) < u:bv[8]) "
+		"&& !(b:bv[8] < x:bv[8])).");
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	check_atoms(iso.indep, { "!(a:bv[8] < u:bv[8]).",
+		"!(b:bv[8] < u:bv[8])." });
+}
+
+TEST_CASE("S21: left whole") {
+	SUBCASE("a chain, split into all its arms") {
+		fixture f = make("ex x (max(max(x:bv[8] + { 1 }:bv[8], a:bv[8]), "
+			"b:bv[8]) < u:bv[8] && c:bv[8] < x:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+		const trefs got = ap::isolate_detail::conjuncts_of<node_t>(iso.indep);
+		for (const char* atom : { "a:bv[8] < u:bv[8].",
+			"b:bv[8] < u:bv[8]." })
+		{
+			CAPTURE(atom);
+			CHECK(std::ranges::any_of(got, [atom](tref m) {
+				return bv_equivalent(m, parse(atom)); }));
+		}
+	}
+	for (const char* src : {
+		// the disjunctive polarity
+		"ex x (min(x:bv[8] + { 1 }:bv[8], a:bv[8]) < u:bv[8] "
+			"&& c:bv[8] < x:bv[8]).",
+		// a lattice term inside a sum
+		"ex x (max(x:bv[8] + { 1 }:bv[8], a:bv[8]) + v:bv[8] < u:bv[8] "
+			"&& c:bv[8] < x:bv[8]).",
+		// a negative tree
+		"ex x ((!(max(x:bv[8] + { 1 }:bv[8], a:bv[8]) < u:bv[8]) "
+			"|| !(d:bv[8] = e:bv[8])) && c:bv[8] < x:bv[8])." })
+	{
+		check_declined(src);
+	}
+	SUBCASE("a literal free of the block") {
+		// FM builds `max(a, b) < u` free of `x`; the final pass leaves it.
+		fixture f = make("ex x (max(a:bv[8], b:bv[8]) < x:bv[8] "
+			"&& x:bv[8] < u:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "max(a:bv[8], b:bv[8]) < u:bv[8].",
+			"max(a:bv[8], b:bv[8]) + { 1 }:bv[8] < u:bv[8]." });
+	}
+}
+
+} // TEST_SUITE
