@@ -314,11 +314,10 @@ TEST_SUITE("satisfiability public API") {
 		CHECK( are_tau_equivalent<node_t>(f1, f2).value() );
 	}
 
-	// The check of (a = 0 || b1 = 0) && ... && (a = 0 || b4 = 0) against
-	// a = 0 || (b1 = 0 && ... && b4 = 0) normalizes to a conjunction whose
-	// eight expression paths each hold a literal and its negation; the
-	// equivalence decides none of them.
-	TEST_CASE("are_tau_equivalent: contradictory paths are not decided") {
+	// (a = 0 || b1 = 0) && ... && (a = 0 || b4 = 0) is
+	// a = 0 || (b1 = 0 && ... && b4 = 0) by distributivity, so the
+	// negated equivalence normalizes to F.
+	TEST_CASE("are_tau_equivalent: distributed pair normalizes to F") {
 		tref f1 = parse_wff_or_fail("(a = 0 || b1 = 0) && (a = 0 || b2 = 0)"
 			" && (a = 0 || b3 = 0) && (a = 0 || b4 = 0)");
 		tref f2 = parse_wff_or_fail("a = 0 || (b1 = 0 && b2 = 0 && b3 = 0"
@@ -328,13 +327,7 @@ TEST_SUITE("satisfiability public API") {
 		auto check = normalize_with_temp_simp<node_t>(
 			tau::build_wff_neg(tau::build_wff_equiv(f1, f2)));
 		REQUIRE( check.has_value() );
-		size_t raw = 0, walked = 0;
-		for ([[maybe_unused]] tref c : expression_paths<node_t>(
-			check.value())) ++raw;
-		for_each_path<node_t>(check.value(),
-			[&](tref) { ++walked; return true; });
-		CHECK( raw == 8 );
-		CHECK( walked == 0 );
+		CHECK( tau::get(check.value()).equals_F() );
 		auto eq = are_tau_equivalent<node_t>(f1, f2);
 		REQUIRE( eq.has_value() );
 		CHECK( eq.value() );

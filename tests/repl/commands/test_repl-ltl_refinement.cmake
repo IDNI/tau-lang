@@ -39,10 +39,11 @@ add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
 	"UNKNOWN \\(the strategy loses against the data and no blocking clause was found\\).*\\[ltl_aba\\] REALIZABLE.*: T"
 	REQUIRES ltlsynt)
 
-# With one k-ary subset checked, the skeleton allows o1 != o2, o2 != o3 and
-# o1 != o3 at once; `ltl` traces the strategy edge the oracle refuses.
+# No pair of o1 != o2, o2 != o3 and o1 != o3 conflicts, and the subset walk
+# checks positive atoms only, so the skeleton allows all three at once; `ltl`
+# traces the strategy edge the oracle refuses.
 add_repl_test(ltl_refinement-ltl_traces_an_infeasible_edge
-	"set max-consistency-subsets 1. set ltl-data-game-max-nodes 1. ltl (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] = o2[t]:bv[1] || (o2[t]:bv[1] != o3[t]:bv[1] && o1[t]:bv[1] != o3[t]:bv[1])))"
+	"set max-consistency-subsets 1. set ltl-data-game-max-nodes 1. ltl (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] = o2[t]:bv[1] || o2[t]:bv[1] != o3[t]:bv[1])) && (G(o1[t]:bv[1] = o2[t]:bv[1] || o1[t]:bv[1] != o3[t]:bv[1]))"
 	": INFEASIBLE.*\\(formula: .*First round: ABA-infeasible transition.*UNREALIZABLE"
 	REQUIRES ltlsynt)
 # without the data game `ltl` shows the safety formula `run` executes
