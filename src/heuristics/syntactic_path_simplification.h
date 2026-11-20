@@ -21,6 +21,8 @@
 #include <utility>
 #include <vector>
 
+#include "modular_word.h"
+
 namespace idni::tau_lang {
 
 /**
@@ -175,8 +177,8 @@ canon_t formula_literal_key(tref n);
  * `b = a` false (irreflexivity); a derived key the hooks fold to a constant
  * is skipped. Each derived key is filed by `formula_literal_key`, with the
  * value adjusted by its flip. This is the one place a further derived key
- * belongs; the bounds a key sets on its term (anti_prenex.md §1 RANGE) are
- * the path sweep's.
+ * belongs; the bound a key sets on its term (anti_prenex.md §1 RANGE) is
+ * `range_source_of`'s.
  */
 template <NodeType node, typename F>
 bool for_each_derived_key(tref key, bool value, F&& f);
@@ -193,6 +195,57 @@ bool for_each_derived_key(tref key, bool value, F&& f);
  */
 template <NodeType node>
 tref formula_literal_handle(tref n);
+
+// ── RANGES (anti_prenex.md §1) ───────────────────────────────────────────────
+//
+// The pieces the path sweep and the ∨-join's ENV share. Each store keeps its
+// own record per term and decides which of its sides are in force.
+
+/// A bound's constant: a word on a type whose constants compare as words,
+/// the constant node on any other (anti_prenex.md §10).
+struct range_point { std::optional<modular_word> word; tref constant = nullptr; };
+
+/// One side of a RANGE: its constant and STRICTNESS.
+struct order_bound { range_point at; bool strict = false; };
+
+/// The RANGE of a term of `type`, each side a `Side`; `words` says whether
+/// its constants are words.
+template <typename Side>
+struct term_range { size_t type; bool words; Side upper, lower; };
+
+/// The side of its term's RANGE a key sets.
+struct range_source {
+	tref term; size_t type; bool words; bool upper; order_bound bound;
+};
+
+/// What the KEY @p key holding @p value sets in its term's RANGE, by the
+/// table of §1 RANGE; nullopt when it sets nothing.
+template <NodeType node>
+std::optional<range_source> range_source_of(tref key, bool value);
+
+/// TIGHTER (§1 RANGE): whether @p a is strictly tighter than @p b as the
+/// upper (@p upper) or the lower bound of a RANGE over @p type; false when
+/// their constants do not compare.
+template <NodeType node>
+bool tighter(size_t type, bool upper, const order_bound& a,
+	const order_bound& b);
+
+/// CROSSES (§1 RANGE): no value of @p type lies within @p upper and @p lower.
+template <NodeType node>
+bool range_crosses(size_t type, const order_bound& upper,
+	const order_bound& lower);
+
+/**
+ * @brief LOOKUP (§1 RANGE): the value the RANGE of its term gives @p key, a
+ * boundary equation read as its order form (`t = 0` as `t < 1`,
+ * `t = 2ⁿ − 1` as `¬(t < 2ⁿ − 1)`); nullopt when open.
+ *
+ * @p find maps a term to its RANGE as a
+ * `std::optional<term_range<const order_bound*>>`, a side in force or
+ * nullptr. The key's constant is read only once its term has a side.
+ */
+template <NodeType node, typename F>
+std::optional<bool> range_lookup(tref key, F&& find);
 
 } // namespace idni::tau_lang
 

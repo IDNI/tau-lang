@@ -216,6 +216,38 @@ modular_word boundary_word(size_t type, bool top) {
 	return top ? -one : one;
 }
 
+/// The ORDER COMPARISON of two bound constants of @p type.
+template <NodeType node>
+std::optional<int> compare(size_t type, const range_point& a,
+	const range_point& b)
+{
+	if (a.word) {
+		const auto c = *a.word <=> *b.word;
+		return (c > 0) - (c < 0);
+	}
+	return pack_order_compare<node>(type, a.constant, b.constant);
+}
+
+/// Whether the constants of @p type compare as the words their binary
+/// digits read (§1 ORDER COMPARISON).
+template <NodeType node>
+bool compares_as_words(size_t type) {
+	const size_t w = pack_modular_width<node>(type);
+	return w == 1 || (w > 0 && pack_type_has_arith_ops<node>(type));
+}
+
+/// The constant @p c as a bound's constant; nullopt when its digits cannot
+/// be read.
+template <NodeType node>
+std::optional<range_point> range_point_of(size_t type, bool words,
+	tref c)
+{
+	if (!words) return range_point{ std::nullopt, c };
+	const auto bits = pack_modular_bits<node>(type, c);
+	if (!bits) return std::nullopt;
+	return range_point{ modular_word::from_bits(*bits), nullptr };
+}
+
 } // namespace literal_key_detail
 
 template <NodeType node>
@@ -327,6 +359,94 @@ tref formula_literal_handle(tref n) {
 		|| boundary_top<node>(*a, find_ba_type<node>(key)))
 			return tree<node>::trim_right_sibling(a->term);
 	return key;
+}
+
+template <NodeType node>
+std::optional<range_source> range_source_of(tref key, bool value) {
+	using namespace literal_key_detail;
+	const auto a = constant_atom_of<node>(key);
+	if (!a) return std::nullopt;
+	const size_t type = find_ba_type<node>(key);
+	if (a->shape == constant_atom::equal) {
+		const auto top = boundary_top<node>(*a, type);
+		if (!top) return std::nullopt;
+		// t = 0 holding is the upper (1, strict), failing the lower
+		// (1, non-strict); t = 2ⁿ − 1 holding is the lower (2ⁿ − 1,
+		// non-strict), failing the upper (2ⁿ − 1, strict).
+		const bool upper = value != *top;
+		return range_source{ tree<node>::trim_right_sibling(a->term),
+			type, true, upper,
+			{ { boundary_word<node>(type, *top), nullptr }, upper } };
+	}
+	const bool words = compares_as_words<node>(type);
+	// Off the word order, ¬(t < k) is k ≤ t only between values of a total
+	// order, and only a constant the type orders is placed.
+	if (!words && (!order_is_total<node>(a->term, a->constant)
+		|| pack_order_compare<node>(type, a->constant, a->constant)
+			!= 0)) return std::nullopt;
+	auto at = range_point_of<node>(type, words, a->constant);
+	if (!at) return std::nullopt;
+	// t < k holding is the upper (k, strict), failing the lower
+	// (k, non-strict); k < t holding the lower (k, strict), failing the
+	// upper (k, non-strict).
+	return range_source{ tree<node>::trim_right_sibling(a->term), type,
+		words, (a->shape == constant_atom::below) == value,
+		{ std::move(*at), value } };
+}
+
+template <NodeType node>
+bool tighter(size_t type, bool upper, const order_bound& a,
+	const order_bound& b)
+{
+	const auto c = literal_key_detail::compare<node>(type, a.at, b.at);
+	if (!c) return false;
+	// The smaller upper, the larger lower, strict first at an equal
+	// constant.
+	const int d = upper ? -*c : *c;
+	return d > 0 || (d == 0 && a.strict && !b.strict);
+}
+
+template <NodeType node>
+bool range_crosses(size_t type, const order_bound& upper,
+	const order_bound& lower)
+{
+	const auto c = literal_key_detail::compare<node>(type, upper.at,
+		lower.at);
+	return c && (*c < 0 || (*c == 0 && (upper.strict || lower.strict)));
+}
+
+template <NodeType node, typename F>
+std::optional<bool> range_lookup(tref key, F&& find) {
+	using namespace literal_key_detail;
+	const auto a = constant_atom_of<node>(key);
+	if (!a) return std::nullopt;
+	const std::optional<term_range<const order_bound*>> r = find(a->term);
+	if (!r || (!r->upper && !r->lower)) return std::nullopt;
+	std::optional<range_point> k;
+	bool top = false;
+	if (a->shape == constant_atom::equal) {
+		const auto t = boundary_top<node>(*a, r->type);
+		if (!t) return std::nullopt;
+		top = *t;
+		k = range_point{ boundary_word<node>(r->type, top), nullptr };
+	} else k = range_point_of<node>(r->type, r->words, a->constant);
+	if (!k) return std::nullopt;
+	const bool below = a->shape != constant_atom::above;
+	// t < k: T when h < k, or h = k strict; F when k ≤ l.
+	// k < t: T when k < l, or k = l strict; F when h ≤ k.
+	const order_bound* near = below ? r->upper : r->lower;
+	const order_bound* far = below ? r->lower : r->upper;
+	if (near) {
+		const auto c = below ? compare<node>(r->type, near->at, *k)
+			: compare<node>(r->type, *k, near->at);
+		if (c && (*c < 0 || (*c == 0 && near->strict))) return !top;
+	}
+	if (far) {
+		const auto c = below ? compare<node>(r->type, *k, far->at)
+			: compare<node>(r->type, far->at, *k);
+		if (c && *c <= 0) return top;
+	}
+	return std::nullopt;
 }
 
 /**
@@ -449,21 +569,10 @@ private:
 	};
 	subtree_unordered_map<node, entry> keys;
 	std::vector<undo_record> undo;
-	/// A bound's constant: a word on a type whose constants compare as
-	/// words, the constant node on any other.
-	struct order_point { std::optional<modular_word> word; tref constant = nullptr; };
 	/// One side of a RANGE and the key, with the value, that set it;
 	/// `key` is nullptr for a side never set.
-	struct range_bound {
-		order_point at; bool strict = false;
-		tref key = nullptr; bool value = false;
-	};
-	struct range { size_t type; bool words; range_bound upper, lower; };
-	/// The side of its term's RANGE a key sets.
-	struct range_source {
-		tref term; size_t type; bool words; bool upper; order_point at;
-		bool strict;
-	};
+	struct range_bound : order_bound { tref key = nullptr; bool value = false; };
+	using range = term_range<range_bound>;
 	struct range_undo { tref term; bool upper; bool fresh; range_bound previous; };
 	/// The RANGE of each term bounded on this path (§1 RANGE).
 	subtree_unordered_map<node, range> ranges;
@@ -528,7 +637,7 @@ private:
 		version = ++next_version;
 		if (!fresh) it->second = e;
 		if constexpr (!is_wff) return false;
-		auto s = range_source_of(key, value);
+		auto s = range_source_of<node>(key, value);
 		if (!s) return false;
 		const bool crossed = bind_range(*s, key, value);
 		if (source) *source = std::move(s);
@@ -560,66 +669,6 @@ private:
 		const entry* e = find_active(b.key);
 		return e && e->value == b.value;
 	}
-	/// The ORDER COMPARISON of two bound constants of @p type.
-	static std::optional<int> compare(size_t type, const order_point& a,
-		const order_point& b)
-	{
-		if (a.word) {
-			const auto c = *a.word <=> *b.word;
-			return (c > 0) - (c < 0);
-		}
-		return pack_order_compare<node>(type, a.constant, b.constant);
-	}
-	/// Whether the constants of @p type compare as the words their binary
-	/// digits read (§1 ORDER COMPARISON).
-	static bool compares_as_words(size_t type) {
-		const size_t w = pack_modular_width<node>(type);
-		return w == 1 || (w > 0 && pack_type_has_arith_ops<node>(type));
-	}
-	/// The constant @p c as a bound's constant; nullopt when its digits
-	/// cannot be read.
-	static std::optional<order_point> point_of(size_t type, bool words,
-		tref c)
-	{
-		if (!words) return order_point{ std::nullopt, c };
-		const auto bits = pack_modular_bits<node>(type, c);
-		if (!bits) return std::nullopt;
-		return order_point{ modular_word::from_bits(*bits), nullptr };
-	}
-
-	/// What @p key holding @p value sets in a RANGE, by the table of §1.
-	static std::optional<range_source> range_source_of(tref key, bool value) {
-		using namespace literal_key_detail;
-		const auto a = constant_atom_of<node>(key);
-		if (!a) return std::nullopt;
-		const size_t type = find_ba_type<node>(key);
-		if (a->shape == constant_atom::equal) {
-			const auto top = boundary_top<node>(*a, type);
-			if (!top) return std::nullopt;
-			// t = 0 holding is the upper (1, strict), failing the
-			// lower (1, non-strict); t = 2ⁿ − 1 holding is the lower
-			// (2ⁿ − 1, non-strict), failing the upper (2ⁿ − 1, strict).
-			const bool upper = value != *top;
-			return range_source{ tau::trim_right_sibling(a->term),
-				type, true, upper,
-				{ boundary_word<node>(type, *top), nullptr }, upper };
-		}
-		const bool words = compares_as_words(type);
-		// Off the word order, ¬(t < k) is k ≤ t only between values of a
-		// total order, and only a constant the type orders is placed.
-		if (!words && (!order_is_total<node>(a->term, a->constant)
-			|| pack_order_compare<node>(type, a->constant, a->constant)
-				!= 0)) return std::nullopt;
-		auto at = point_of(type, words, a->constant);
-		if (!at) return std::nullopt;
-		// t < k holding is the upper (k, strict), failing the lower
-		// (k, non-strict); k < t holding the lower (k, strict), failing
-		// the upper (k, non-strict).
-		return range_source{ tau::trim_right_sibling(a->term), type,
-			words, (a->shape == constant_atom::below) == value,
-			std::move(*at), value };
-	}
-
 	/// Tightens a RANGE by @p s, set by @p key holding @p value; a side no
 	/// longer live is replaced whatever its tightness. `true` when the
 	/// RANGE then crosses.
@@ -628,66 +677,29 @@ private:
 			range{ s.type, s.words, {}, {} });
 		range& r = it->second;
 		range_bound& side = s.upper ? r.upper : r.lower;
-		if (live(side)) {
-			const auto c = compare(r.type, s.at, side.at);
-			if (!c) return false;
-			// TIGHTER: the smaller upper, the larger lower, strict
-			// first at an equal constant.
-			const int d = s.upper ? -*c : *c;
-			if (d < 0 || (d == 0 && (!s.strict || side.strict)))
-				return false;
-		}
+		if (live(side) && !tighter<node>(r.type, s.upper, s.bound, side))
+			return false;
 		range_undos.push_back({ s.term, s.upper, fresh, std::move(side) });
 		undo.back().range_changed = true;
-		side = range_bound{ s.at, s.strict, key, value };
-		return live(s.upper ? r.lower : r.upper) && crosses(r);
-	}
-	bool crosses(const range& r) const {
-		const auto c = compare(r.type, r.upper.at, r.lower.at);
-		return c && (*c < 0
-			|| (*c == 0 && (r.upper.strict || r.lower.strict)));
+		side = range_bound{ s.bound, key, value };
+		return live(s.upper ? r.lower : r.upper)
+			&& range_crosses<node>(r.type, r.upper, r.lower);
 	}
 
-	/// The value the RANGE of its term gives @p key (§1 LOOKUP), a
-	/// boundary equation read as its order form: `t = 0` as `t < 1`,
-	/// `t = 2ⁿ − 1` as `¬(t < 2ⁿ − 1)`. The key's constant is read only
-	/// once its term is found to have a live bound.
+	/// The value the live sides of its term's RANGE give @p key (§1 LOOKUP).
 	std::optional<bool> range_value(tref key) const {
 		if constexpr (!is_wff) return std::nullopt;
 		if (ranges.empty()) return std::nullopt;
-		using namespace literal_key_detail;
-		const auto a = constant_atom_of<node>(key);
-		if (!a) return std::nullopt;
-		const auto it = ranges.find(a->term);
-		if (it == ranges.end()) return std::nullopt;
-		const range& r = it->second;
-		const bool hl = live(r.upper), ll = live(r.lower);
-		if (!hl && !ll) return std::nullopt;
-		std::optional<order_point> k;
-		bool top = false;
-		if (a->shape == constant_atom::equal) {
-			const auto t = boundary_top<node>(*a, r.type);
-			if (!t) return std::nullopt;
-			top = *t;
-			k = order_point{ boundary_word<node>(r.type, top), nullptr };
-		} else k = point_of(r.type, r.words, a->constant);
-		if (!k) return std::nullopt;
-		const bool below = a->shape != constant_atom::above;
-		// t < k: T when h < k, or h = k strict; F when k ≤ l.
-		// k < t: T when k < l, or k = l strict; F when h ≤ k.
-		const range_bound& near = below ? r.upper : r.lower;
-		const range_bound& far = below ? r.lower : r.upper;
-		if (below ? hl : ll) {
-			const auto c = below ? compare(r.type, near.at, *k)
-				: compare(r.type, *k, near.at);
-			if (c && (*c < 0 || (*c == 0 && near.strict))) return !top;
-		}
-		if (below ? ll : hl) {
-			const auto c = below ? compare(r.type, *k, far.at)
-				: compare(r.type, far.at, *k);
-			if (c && *c <= 0) return top;
-		}
-		return std::nullopt;
+		return range_lookup<node>(key, [this](tref term)
+			-> std::optional<term_range<const order_bound*>>
+		{
+			const auto it = ranges.find(term);
+			if (it == ranges.end()) return std::nullopt;
+			const range& r = it->second;
+			return term_range<const order_bound*>{ r.type, r.words,
+				live(r.upper) ? &r.upper : nullptr,
+				live(r.lower) ? &r.lower : nullptr };
+		});
 	}
 	/// The value of @p key on this path: its entry's, else its RANGE's.
 	std::optional<bool> value_of(tref key) const {
@@ -974,10 +986,7 @@ private:
 			if (const auto it = fr.pushed.find(side.key);
 				it == fr.pushed.end() || it->second != side.value)
 					continue;
-			const auto c = compare(r.type, side.at, s.at);
-			if (!c) continue;
-			const int d = s.upper ? -*c : *c;
-			if (d > 0 || (d == 0 && side.strict && !s.strict))
+			if (tighter<node>(r.type, s.upper, side, s.bound))
 				fr.literal_positions.erase(l);
 		}
 		for (tref s : inner)

@@ -6,20 +6,18 @@
  * function means; the comments here say how it is built.
  *
  * The keys come from the path sweep's `formula_literal_key` and
- * `for_each_derived_key` (heuristics/syntactic_path_simplification.h), the
- * literal test from `is_literal` (dag.h), and the walk is one
- * `pre_order::visit`.
+ * `for_each_derived_key`, the RANGEs from its `range_source_of`, `tighter`,
+ * `range_crosses` and `range_lookup`
+ * (heuristics/syntactic_path_simplification.h), the literal test from
+ * `is_literal` (dag.h), and the walk is one `pre_order::visit`.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__EVALUATE_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__NORMALISERS__EVALUATE_TMPL_H__
 #include "evaluate.h"
 
+#include <algorithm>
 #include <cassert>
-
-// `formula_literal_key` and `for_each_derived_key` need what this header
-// assembles before the path sweep.
-#include "normal_forms.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -42,7 +40,8 @@ std::optional<bool> leaf_value(tref n, const key_env<node>& env) {
 	if (t.equals_F()) return false;
 	if (!is_literal<node>(n)) return std::nullopt;
 	const canon_t k = formula_literal_key<node>(n);
-	const std::optional<bool> v = env.value(k.key);
+	std::optional<bool> v = env.value(k.key);
+	if (!v) v = env.range_value(k.key);
 	if (!v) return std::nullopt;
 	return *v != k.flipped;
 }
@@ -57,12 +56,53 @@ std::optional<bool> key_env<node>::value(tref key) const {
 }
 
 template <NodeType node>
+std::optional<bool> key_env<node>::range_value(tref key) const {
+	if (ranges.empty()) return std::nullopt;
+	return range_lookup<node>(key, [this](tref term)
+		-> std::optional<term_range<const order_bound*>>
+	{
+		for (const auto& [t, r] : ranges)
+			if (tree<node>::subtree_equals(t, term))
+				return term_range<const order_bound*>{ r.type, r.words,
+					r.upper ? &*r.upper : nullptr,
+					r.lower ? &*r.lower : nullptr };
+		return std::nullopt;
+	});
+}
+
+template <NodeType node>
+bool key_env<node>::answers(tref handle) const {
+	using tau = tree<node>;
+	if (!tau::get(handle).is(tau::bf)) return value(handle).has_value();
+	return std::ranges::any_of(term_handles, [handle](tref t) {
+		return tau::subtree_equals(t, handle); });
+}
+
+template <NodeType node>
 bool key_env<node>::bind(tref key, bool v) {
+	using tau = tree<node>;
 	if (const std::optional<bool> old = value(key)) {
 		if (*old != v) both_ways = true;
 		return false;
 	}
 	binds.emplace_back(key, v);
+	std::optional<range_source> s = range_source_of<node>(key, v);
+	// A key that sets a RANGE has its term as its HANDLE.
+	const tref h = s ? s->term : formula_literal_handle<node>(key);
+	if (tau::get(h).is(tau::bf) && !answers(h)) term_handles.push_back(h);
+	if (!s) return true;
+	auto it = std::ranges::find_if(ranges, [&s](const auto& tr) {
+		return tau::subtree_equals(tr.first, s->term); });
+	if (it == ranges.end()) it = ranges.insert(it, { s->term,
+		{ s->type, s->words, std::nullopt, std::nullopt } });
+	auto& r = it->second;
+	std::optional<order_bound>& side = s->upper ? r.upper : r.lower;
+	if (side && !tighter<node>(r.type, s->upper, s->bound, *side))
+		return true;
+	side = std::move(s->bound);
+	if (r.upper && r.lower
+		&& range_crosses<node>(r.type, *r.upper, *r.lower))
+			both_ways = true;
 	return true;
 }
 

@@ -604,6 +604,134 @@ TEST_CASE("J26: a derived key over a single atom is filed like a literal") {
 }
 #endif // TAU_PACK_HAS_BA_BV
 
+/// The formula @p src.
+tref parsed(const char* src) {
+	tref fm = tau::get(src, parse_wff()).value_or(nullptr);
+	CAPTURE(src);
+	REQUIRE(fm != nullptr);
+	return fm;
+}
+
+/// The value EVALUATES gives the literal @p l under ENV(@p c); nullopt when
+/// open.
+std::optional<bool> value_under(tref c, tref l) {
+	if (evaluates(c, l)) return true;
+	if (evaluates(c, neg(l))) return false;
+	return std::nullopt;
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("J51: ENV reads an upper bound off a strict order key") {
+	// `c` false: `c < 2` holds.
+	tref c = parsed("c:bv[8] < { 2 }:bv[8]");
+	REQUIRE(is_child<node_t>(c, tau::bf_lt));
+	const auto env = ap::env_of<node_t>(neg(c));
+	CHECK(env.value(c) == std::optional<bool>(true));
+	CHECK(!env.both_ways);
+	CHECK(value_under(neg(c), parsed("c:bv[8] < { 5 }:bv[8]"))
+		== std::optional<bool>(true));
+	CHECK(value_under(neg(c), parsed("!(c:bv[8] < { 5 }:bv[8])"))
+		== std::optional<bool>(false));
+	CHECK(value_under(neg(c), parsed("{ 3 }:bv[8] < c:bv[8]"))
+		== std::optional<bool>(false));
+	CHECK(value_under(neg(c), parsed("c:bv[8] < { 1 }:bv[8]"))
+		== std::nullopt);
+	CHECK(value_under(neg(c), parsed("{ 0 }:bv[8] < c:bv[8]"))
+		== std::nullopt);
+}
+
+TEST_CASE("J52: ENV reads a lower bound off a failing order key") {
+	// `c` false: `c < 5` fails, so 5 ≤ c.
+	tref c = parsed("c:bv[8] < { 5 }:bv[8]");
+	CHECK(value_under(c, parsed("c:bv[8] < { 2 }:bv[8]"))
+		== std::optional<bool>(false));
+	CHECK(value_under(c, parsed("{ 4 }:bv[8] < c:bv[8]"))
+		== std::optional<bool>(true));
+	CHECK(value_under(c, parsed("{ 5 }:bv[8] < c:bv[8]")) == std::nullopt);
+	CHECK(value_under(c, parsed("c:bv[8] < { 9 }:bv[8]")) == std::nullopt);
+}
+
+TEST_CASE("J53: a boundary equation is looked up and bound as its order form") {
+	// `c` false: 6 ≤ c, so `c = 0`, read as `c < 1`, fails.
+	tref c = parsed("c:bv[8] < { 6 }:bv[8]");
+	tref zero = parsed("c:bv[8] = 0");
+	REQUIRE(is_child<node_t>(zero, tau::bf_eq));
+	CHECK(value_under(c, zero) == std::optional<bool>(false));
+	CHECK(value_under(c, parsed("!(c:bv[8] < { 2 }:bv[8])"))
+		== std::optional<bool>(true));
+	CHECK(value_under(c, parsed("c:bv[8] = { 255 }:bv[8]")) == std::nullopt);
+	// `c = 0` false sets the lower (1, non-strict).
+	CHECK(value_under(zero, parsed("c:bv[8] < { 1 }:bv[8]"))
+		== std::optional<bool>(false));
+	CHECK(value_under(zero, parsed("{ 0 }:bv[8] < c:bv[8]"))
+		== std::optional<bool>(true));
+	// `c = 255` holding sets the lower (255, non-strict).
+	CHECK(value_under(parsed("!(c:bv[8] = { 255 }:bv[8])"),
+		parsed("c:bv[8] < { 200 }:bv[8]")) == std::optional<bool>(false));
+}
+
+TEST_CASE("J54: an ENV whose RANGE crosses is reported") {
+	// `c` false: 5 ≤ c and c < 2.
+	tref crossing = disj(parsed("c:bv[8] < { 5 }:bv[8]"),
+		parsed("!(c:bv[8] < { 2 }:bv[8])"));
+	REQUIRE(is_child<node_t>(crossing, tau::wff_or));
+	CHECK(ap::env_of<node_t>(crossing).both_ways);
+	// `c` false: 2 ≤ c and c < 5.
+	tref inside = disj(parsed("c:bv[8] < { 2 }:bv[8]"),
+		parsed("!(c:bv[8] < { 5 }:bv[8])"));
+	REQUIRE(is_child<node_t>(inside, tau::wff_or));
+	const auto env = ap::env_of<node_t>(inside);
+	CHECK(!env.both_ways);
+	CHECK(value_under(inside, parsed("c:bv[8] < { 6 }:bv[8]"))
+		== std::optional<bool>(true));
+	CHECK(value_under(inside, parsed("c:bv[8] = 0"))
+		== std::optional<bool>(false));
+}
+
+TEST_CASE("J55: ENV answers a term for a RANGE and a key for an equation") {
+	auto handle = [](const char* src) {
+		return formula_literal_handle<node_t>(parsed(src));
+	};
+	const auto lt = ap::env_of<node_t>(neg(parsed("c:bv[8] < { 2 }:bv[8]")));
+	tref term_c = handle("{ 7 }:bv[8] < c:bv[8]");
+	REQUIRE(tau::get(term_c).is(tau::bf));
+	CHECK(lt.answers(term_c));
+	CHECK(!lt.answers(handle("{ 7 }:bv[8] < d:bv[8]")));
+	CHECK(!lt.answers(handle("c:bv[8] = { 3 }:bv[8]")));
+	const auto eq = ap::env_of<node_t>(parsed("c:bv[8] = { 3 }:bv[8]"));
+	tref key = handle("!(c:bv[8] = { 3 }:bv[8])");
+	REQUIRE(tau::get(key).is(tau::wff));
+	CHECK(eq.answers(key));
+	CHECK(!eq.answers(handle("c:bv[8] = { 4 }:bv[8]")));
+	CHECK(!eq.answers(term_c));
+	CHECK(eq.ranges.empty());
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+#ifdef TAU_PACK_HAS_BA_QLT
+TEST_CASE("J56: a dense RANGE keeps its constants as nodes") {
+	// `c` false: x < 1 holds.
+	tref c = neg(parsed("x:qlt < {1}:qlt"));
+	CHECK(value_under(c, parsed("x:qlt < {2}:qlt"))
+		== std::optional<bool>(true));
+	CHECK(value_under(c, parsed("{1}:qlt < x:qlt"))
+		== std::optional<bool>(false));
+	CHECK(value_under(c, parsed("{0}:qlt < x:qlt")) == std::nullopt);
+	// `c` false: 1 ≤ x; dense, so `1 < x` stays open.
+	tref d = parsed("x:qlt < {1}:qlt");
+	CHECK(value_under(d, parsed("{0}:qlt < x:qlt"))
+		== std::optional<bool>(true));
+	CHECK(value_under(d, parsed("{1}:qlt < x:qlt")) == std::nullopt);
+	CHECK(value_under(d, parsed("x:qlt < {2}:qlt")) == std::nullopt);
+	// A constant that is no point sets no RANGE; its term is still a handle.
+	tref set = parsed("x:qlt < {[0,1]}:qlt");
+	const auto env = ap::env_of<node_t>(set);
+	CHECK(env.ranges.empty());
+	CHECK(env.answers(formula_literal_handle<node_t>(set)));
+	CHECK(value_under(set, parsed("x:qlt < {1}:qlt")) == std::nullopt);
+}
+#endif // TAU_PACK_HAS_BA_QLT
+
 }
 
 // --- the ∨-join's step 2: MERGE, SHRINK and GUARD SHAPE ---------------------------
