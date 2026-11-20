@@ -9,6 +9,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__LINEAR_ARITHMETIC_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__LINEAR_ARITHMETIC_TMPL_H__
+#include "linear_arithmetic.h"
 
 #include <algorithm>
 #include <utility>

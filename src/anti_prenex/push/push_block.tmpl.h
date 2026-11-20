@@ -19,6 +19,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__PUSH_BLOCK_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__PUSH__PUSH_BLOCK_TMPL_H__
+#include "push_block.h"
 
 #include <cassert>
 #include <optional>

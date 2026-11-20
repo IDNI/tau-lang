@@ -25,6 +25,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__DRIVER__BLOCK_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__DRIVER__BLOCK_TMPL_H__
+#include "block.h"
 
 #include <algorithm>
 #include <cassert>

@@ -19,6 +19,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
+#include "anti_prenex.h"
 
 #include <algorithm>
 #include <cassert>

@@ -23,6 +23,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__WITNESS__WITNESS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__WITNESS__WITNESS_TMPL_H__
+#include "witness.h"
 
 #include <algorithm>
 #include <cassert>

@@ -19,6 +19,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__DRIVER__DRIVER_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__DRIVER__DRIVER_TMPL_H__
+#include "driver.h"
 
 #include <cassert>
 

@@ -11,6 +11,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__CTX_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__CTX_TMPL_H__
+#include "ctx.h"
 
 #include <algorithm>
 #include <cassert>

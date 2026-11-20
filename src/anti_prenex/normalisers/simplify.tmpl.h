@@ -29,6 +29,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__SIMPLIFY_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__NORMALISERS__SIMPLIFY_TMPL_H__
+#include "simplify.h"
 
 #include <algorithm>
 #include <cassert>

@@ -25,6 +25,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__JUNCTIONS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__PUSH__JUNCTIONS_TMPL_H__
+#include "junctions.h"
 
 #include <algorithm>
 #include <cassert>

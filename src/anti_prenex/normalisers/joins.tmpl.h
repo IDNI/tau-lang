@@ -16,6 +16,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__JOINS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__NORMALISERS__JOINS_TMPL_H__
+#include "joins.h"
 
 #include <algorithm>
 #include <cassert>

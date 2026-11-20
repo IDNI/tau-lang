@@ -38,6 +38,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_TMPL_H__
+#include "fast_paths.h"
 
 #include <algorithm>
 #include <cassert>

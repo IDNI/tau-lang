@@ -13,6 +13,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ATOMLESS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ATOMLESS_TMPL_H__
+#include "atomless.h"
 
 #include <algorithm>
 

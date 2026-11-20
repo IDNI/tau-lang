@@ -27,6 +27,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__TERMS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__TERMS_TMPL_H__
+#include "terms.h"
 
 // `syntactic_path_simplification` (heuristics/) is the sweep the plain
 // regime's normalisers and the node test reuse. The heuristics header must be

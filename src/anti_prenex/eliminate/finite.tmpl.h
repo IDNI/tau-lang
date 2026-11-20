@@ -15,6 +15,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__
+#include "finite.h"
 
 #include <algorithm>
 #include <optional>

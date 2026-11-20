@@ -23,6 +23,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__DECOMPOSE_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__PUSH__DECOMPOSE_TMPL_H__
+#include "decompose.h"
 
 #include <algorithm>
 #include <array>

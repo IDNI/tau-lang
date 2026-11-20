@@ -15,6 +15,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__SHARED__COFACTORS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__SHARED__COFACTORS_TMPL_H__
+#include "cofactors.h"
 
 #include <algorithm>
 #include <cassert>

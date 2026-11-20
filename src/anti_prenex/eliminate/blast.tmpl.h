@@ -58,6 +58,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
+#include "blast.h"
 
 #include <algorithm>
 #include <map>

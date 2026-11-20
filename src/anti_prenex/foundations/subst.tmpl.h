@@ -27,6 +27,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__SUBST_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__SUBST_TMPL_H__
+#include "subst.h"
 
 #include <algorithm>
 #include <optional>

@@ -16,6 +16,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__CONDITIONS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__CONDITIONS_TMPL_H__
+#include "conditions.h"
 
 #include <algorithm>
 #include <cassert>

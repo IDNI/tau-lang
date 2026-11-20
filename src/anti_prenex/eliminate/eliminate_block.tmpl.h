@@ -16,6 +16,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ELIMINATE_BLOCK_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ELIMINATE_BLOCK_TMPL_H__
+#include "eliminate_block.h"
 
 #include <algorithm>
 #include <cassert>

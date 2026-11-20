@@ -7,6 +7,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__PRIMS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__PRIMS_TMPL_H__
+#include "prims.h"
 
 
 namespace idni::tau_lang::anti_prenexing {

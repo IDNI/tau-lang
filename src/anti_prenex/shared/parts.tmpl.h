@@ -16,6 +16,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__SHARED__PARTS_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__SHARED__PARTS_TMPL_H__
+#include "parts.h"
 
 #include <algorithm>
 #include <cassert>

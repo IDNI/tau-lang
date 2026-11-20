@@ -12,6 +12,7 @@
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__OMCAT_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__OMCAT_TMPL_H__
+#include "omcat.h"
 
 #include <optional>
 #include <utility>
