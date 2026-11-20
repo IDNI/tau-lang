@@ -4,7 +4,7 @@
  * @file ctx.h
  * @brief Anti-prenexing foundations: `ctx` (the §1 ctx table), the call's
  * time limit (§3), FAIL (§7) and `EXPAND`'s case budget (§6), the memo
- * tables — the six §1 result tables, the caches of four pure term functions,
+ * tables — the six §1 result tables, the caches of five pure functions,
  * and the structural per-node facet tables — the memo wrapper with its taint
  * rule (§1 cache scope), and the flush.
  *
@@ -266,8 +266,8 @@ public:
 
 // --- the tables -------------------------------------------------------------------
 
-/// Every table of the module: the six §1 result tables and the caches of four
-/// pure term functions (gated), and the structural per-node facet tables
+/// Every table of the module: the six §1 result tables and the caches of five
+/// pure functions (gated), and the structural per-node facet tables
 /// (unconditional).
 enum class table {
 	// §1 result tables — gated
@@ -277,15 +277,17 @@ enum class table {
 	plain_cof_memo, ///< `(term, y) → cof_entry`; the plain regime's pin match
 	solver_memo,   ///< canonical closed query → sat / unsat / unknown
 	qbf_memo,      ///< canonical closed pure-Boolean query → T / F; never flushed
-	// caches of pure term functions — gated
+	// caches of pure functions — gated
 	term_of_memo,  ///< equation → its BDD ring sum (`term_of`)
 	mem_size_memo, ///< term → `‖term‖` (`mem_size`)
 	simplify_term_memo, ///< plain term → its `simplify_term`
 	normalize_arith_memo, ///< plain term → its `normalize_arith`
+	shrink_memo,   ///< §3 `(c, d)` → does `d` evaluate to T under `ENV(c)` (evaluate.h)
 	// structural per-node facets — unconditional
 	atoms_memo,    ///< §1: formula node → the atoms occurring in it, units opaque (subst.h)
 	size_memo,     ///< §1 `|φ|` (dag.h `formula_size`, its only writer)
 	neg_memo,      ///< §1 `neg(φ)` (dag.h `neg_of`/`set_neg`; filled by nnf.h)
+	closed_join_memo, ///< §1 `closed_join(φ)` flag (dag.h `is_closed_join`/`set_closed_join`)
 	negative_tree_memo, ///< §1 NEGATIVE TREE flag (dag.h `is_negative_tree`)
 	linear_memo,   ///< §3 LINEAR verdict (terms.h `is_linear_arithmetic`)
 	arith_form_memo, ///< §1 plain term → its arithmetic form (terms.h `arith_form_of`)
@@ -303,9 +305,9 @@ all_tables = {
 	table::push_memo, table::elim_memo, table::cof_memo,
 	table::plain_cof_memo, table::solver_memo, table::qbf_memo,
 	table::term_of_memo, table::mem_size_memo, table::simplify_term_memo,
-	table::normalize_arith_memo, table::atoms_memo, table::size_memo,
-	table::neg_memo, table::negative_tree_memo, table::linear_memo,
-	table::arith_form_memo
+	table::normalize_arith_memo, table::shrink_memo, table::atoms_memo,
+	table::size_memo, table::neg_memo, table::closed_join_memo,
+	table::negative_tree_memo, table::linear_memo, table::arith_form_memo
 };
 static_assert([] {
 		for (size_t i = 0; i < all_tables.size(); ++i)
@@ -440,6 +442,17 @@ struct table_traits<node, table::normalize_arith_memo>
 	: table_traits<node, table::term_of_memo> {};
 
 template <NodeType node>
+struct table_traits<node, table::shrink_memo> {
+	using key_t   = std::pair<tref, tref>;
+	using value_t = bool;
+	using map_t   = std::unordered_map<key_t, value_t, tref_pair_hash<node>,
+		subtree_pair_equal<node, tref>>;
+	static constexpr bool gated          = true;
+	static constexpr bool taint_aware    = false;
+	static constexpr bool solver_flushed = false;
+};
+
+template <NodeType node>
 struct table_traits<node, table::atoms_memo> {
 	using key_t   = tref;
 	using value_t = tref_set; ///< sorted by `subtree_less<node>`, GC-walked (fwd.h)
@@ -481,6 +494,11 @@ struct table_traits<node, table::negative_tree_memo> {
 
 template <NodeType node>
 struct table_traits<node, table::linear_memo>
+	: table_traits<node, table::negative_tree_memo> {};
+
+/// Presence is the facet: only `true` is ever stored.
+template <NodeType node>
+struct table_traits<node, table::closed_join_memo>
 	: table_traits<node, table::negative_tree_memo> {};
 
 /// The atoms of a form are not subtrees of its key: `arith_form` opts into

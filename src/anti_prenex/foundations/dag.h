@@ -5,8 +5,8 @@
  * @brief Anti-prenexing foundations: the formula-DAG facets of §1 and §10
  * that the tree library does not already provide — the formula size `|φ|`,
  * the free-variable intersections, the member view of a connective chain,
- * the raw canonical chain constructors, the `neg(φ)` slot, the literal and
- * tree shapes of §1, and the binder accessors.
+ * the raw canonical chain constructors, the `neg(φ)` and `closed_join(φ)`
+ * slots, the literal and tree shapes of §1, and the binder accessors.
  *
  * A §1 term that IS one library call is not re-declared here. The VOCABULARY
  * block below lists those terms and says which call each one is.
@@ -21,7 +21,8 @@
  * written at construction time. `formula_size` and `is_negative_tree` are the
  * only writers of their tables; `neg_memo` is written by nnf.h through
  * `set_neg`. After the first query a facet is O(1) in every build type (§10:
- * "never recomputed").
+ * "never recomputed"). `closed_join` is no cache: it lives in
+ * `closed_join_memo`, set only on the ∨-nodes the ∨-join built (joins.h).
  *
  * GC HAZARD: a reference into a table — `get_free_vars`' included — is
  * invalidated by a `bintree<node>::gc()` sweep, which rebuilds the tables.
@@ -211,6 +212,18 @@ tref neg_of(tref n);
 /// Record `neg(n) = negated`; nnf.h is the writer.
 template <NodeType node>
 void set_neg(tref n, tref negated);
+
+// --- closed_join(φ) slot --------------------------------------------------------
+
+/// §1 `closed_join(φ)`: `n` is an ∨-node `SIMPLIFIED_OR_JOIN` built and found
+/// nothing more among its members. Exact unless that join hit a cap or refused
+/// a drop; a hint otherwise, whose loss costs precision only.
+template <NodeType node>
+bool is_closed_join(tref n);
+
+/// Record `closed_join(n)`; the ∨-join is the writer.
+template <NodeType node>
+void set_closed_join(tref n);
 
 // --- classification (§1 literals and trees) -------------------------------------
 

@@ -426,4 +426,17 @@ TEST_CASE("T15: the neg slot round-trips and survives a GC sweep") {
 	CHECK(keep_value.get() != nullptr);
 }
 
+TEST_CASE("T16: the closed_join slot is set by content and read by content") {
+	tref n = disj(atom("cj_a"), atom("cj_b"));
+	CHECK(!ap::is_closed_join<node_t>(n));
+	ap::set_closed_join<node_t>(n);
+	CHECK(ap::is_closed_join<node_t>(n));
+	// The same ∨ carrying a right sibling, as a member of a chain does.
+	tref member = tau::get(tau::get(conj(n, atom("cj_c"))).l).l;
+	REQUIRE(member != n);
+	REQUIRE(same(member, n));
+	CHECK(ap::is_closed_join<node_t>(member));
+	CHECK(!ap::is_closed_join<node_t>(disj(atom("cj_a"), atom("cj_c"))));
+}
+
 }

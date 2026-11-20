@@ -14,11 +14,11 @@
  * entry of ctx.h's `enum class table`. The six §1 result tables are caches:
  * they exist under `#ifdef TAU_CACHE` only, which is off in Debug builds, so
  * no result may depend on a hit. The structural per-node tables
- * (`atoms_memo`, `size_memo`, `neg_memo`, `negative_tree_memo`,
- * `linear_memo`, `arith_form_memo`) hold facets of a single node, always
- * exist, and may therefore hand out references, like `get_free_vars`' own
- * table. The `#ifdef` itself appears in exactly one place: ctx.tmpl.h's
- * `table_ptr`.
+ * (`atoms_memo`, `size_memo`, `neg_memo`, `closed_join_memo`,
+ * `negative_tree_memo`, `linear_memo`, `arith_form_memo`) hold facets of a
+ * single node, always exist, and may therefore hand out references, like
+ * `get_free_vars`' own table. The `#ifdef` itself appears in exactly one
+ * place: ctx.tmpl.h's `table_ptr`.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__FWD_H__

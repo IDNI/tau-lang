@@ -249,6 +249,19 @@ void set_neg(tref n, tref negated) {
 	store<node, table::neg_memo>(n, negated);
 }
 
+// --- closed_join(φ) slot --------------------------------------------------------
+
+template <NodeType node>
+bool is_closed_join(tref n) {
+	return find<node, table::closed_join_memo>(n) != nullptr;
+}
+
+template <NodeType node>
+void set_closed_join(tref n) {
+	DBG(assert(is_child<node>(n, tree<node>::wff_or));)
+	store<node, table::closed_join_memo>(n, true);
+}
+
 // --- classification (§1 literals and trees) -------------------------------------
 
 template <NodeType node>

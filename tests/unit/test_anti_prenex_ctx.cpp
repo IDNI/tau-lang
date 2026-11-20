@@ -424,6 +424,28 @@ TEST_CASE("store/lookup on a gated table follow the build type") {
 #endif
 }
 
+TEST_CASE("shrink_memo: a pair key found by content, absent without TAU_CACHE") {
+	tref c = mk_atom("sh_c"), d = mk_atom("sh_d");
+	tref d2 = untrimmed(d, c);            // same content as d, other tref
+	REQUIRE(d2 != d);
+	CHECK(!ap::lookup<node_t, ap::table::shrink_memo>({ c, d }).has_value());
+	ap::store<node_t, ap::table::shrink_memo>({ c, d }, true);
+	auto got = ap::lookup<node_t, ap::table::shrink_memo>({ c, d2 });
+	size_t calls = 0;
+	auto compute = [&] { ++calls; return false; };
+	const bool memo = ap::memoised<node_t, ap::table::shrink_memo>({ d, c }, compute);
+	CHECK(!memo);
+	CHECK(ap::memoised<node_t, ap::table::shrink_memo>({ d, c }, compute) == memo);
+#ifdef TAU_CACHE
+	REQUIRE(got.has_value());
+	CHECK(*got);
+	CHECK(calls == 1);                    // (d, c) is its own entry: ordered
+#else
+	CHECK(!got.has_value());              // no storage, hence no entry
+	CHECK(calls == 2);
+#endif
+}
+
 TEST_CASE("the pure-function caches: one call with the table, two without") {
 	tref k = mk_atom("pf1"), v = mk_atom("pf2");
 	size_t calls = 0;
@@ -447,8 +469,11 @@ TEST_CASE("flush leaves the structural tables alone, gated ones or not") {
 	ap::flush_solver_dependent<node_t>();          // safe with no gated tables
 	tref k = mk_atom("f0");
 	ap::store<node_t, ap::table::size_memo>(k, 3); // structural, untouched
+	tref o = tau::build_wff_or(k, mk_atom("f1"));
+	ap::store<node_t, ap::table::closed_join_memo>(o, true);
 	ap::flush_solver_dependent<node_t>();
 	CHECK(*ap::find<node_t, ap::table::size_memo>(k) == 3);
+	CHECK(ap::find<node_t, ap::table::closed_join_memo>(o) != nullptr);
 }
 
 #ifdef TAU_CACHE
@@ -543,6 +568,7 @@ TEST_CASE("flush clears the solver-dependent tables and nothing else") {
 	ap::store<node_t, ap::table::mem_size_memo>(k, 6);
 	ap::store<node_t, ap::table::simplify_term_memo>(k, v);
 	ap::store<node_t, ap::table::normalize_arith_memo>(k, v);
+	ap::store<node_t, ap::table::shrink_memo>({ k, v }, true);
 
 	ap::flush_solver_dependent<node_t>();
 
@@ -561,6 +587,7 @@ TEST_CASE("flush clears the solver-dependent tables and nothing else") {
 	CHECK(*ap::find<node_t, ap::table::mem_size_memo>(k) == 6);
 	CHECK(*ap::find<node_t, ap::table::simplify_term_memo>(k) == v);
 	CHECK(*ap::find<node_t, ap::table::normalize_arith_memo>(k) == v);
+	CHECK(*ap::find<node_t, ap::table::shrink_memo>({ k, v }) == true);
 }
 
 TEST_CASE("cof_memo pins terms that are not subtrees of its key") {
