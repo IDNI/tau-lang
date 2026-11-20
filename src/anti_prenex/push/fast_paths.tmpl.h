@@ -191,7 +191,7 @@ tref distribute_to_atoms(tref phi, const block& X, ctx<node>& c,
 		if (is_child<node>(r, tau::wff_and))
 			return simplified_and_join<node>(members<node>(r));
 		if (is_child<node>(r, tau::wff_or))
-			return simplified_or_join<node>(members<node>(r));
+			return simplified_or_join<node>(trefs{ r });
 		return r;
 	};
 	// The walk's memo holds the sub-skeletons it entered, so a shared one

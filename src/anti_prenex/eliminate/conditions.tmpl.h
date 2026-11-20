@@ -231,7 +231,7 @@ tref tree_condition(tref t, const std::vector<component<node>>& comps,
 	auto down = [](tref n) { return n; };
 	auto up = [&comps, &X, &c](tref n) -> tref {
 		if (is_child<node>(n, tau::wff_or))
-			return simplified_or_join<node>(members<node>(n));
+			return simplified_or_join<node>(trefs{ n });
 		if (is_child<node>(n, tau::wff_and))
 			return simplified_and_join<node>(members<node>(n));
 		if (!is_negated_equation<node>(n)) return n;

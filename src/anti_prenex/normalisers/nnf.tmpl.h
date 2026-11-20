@@ -203,7 +203,7 @@ tref nnf_up(tref r) {
 	if (is_child<node>(r, tau::wff_and))
 		return simplified_and_join<node>(members<node>(r));
 	if (is_child<node>(r, tau::wff_or))
-		return simplified_or_join<node>(members<node>(r));
+		return simplified_or_join<node>(trefs{ r });
 	return r;
 }
 

@@ -83,7 +83,7 @@ tref pass<node>::process_node(tref n) {
 		if (is_child<node>(r, tau::wff_and))
 			return simplified_and_join<node>(members<node>(r));
 		if (is_child<node>(r, tau::wff_or))
-			return simplified_or_join<node>(members<node>(r));
+			return simplified_or_join<node>(trefs{ r });
 		return r;
 	};
 	return pre_order<node>(n).apply_unique_pure(down, guard, up);
@@ -164,7 +164,7 @@ tref fold_small_units(tref phi, const ctx<node>& c) {
 		if (is_child<node>(r, tau::wff_and))
 			return simplified_and_join<node>(members<node>(r));
 		if (is_child<node>(r, tau::wff_or))
-			return simplified_or_join<node>(members<node>(r));
+			return simplified_or_join<node>(trefs{ r });
 		return r;
 	};
 	return pre_order<node>(phi).apply_unique_pure(down, skeleton, up);
