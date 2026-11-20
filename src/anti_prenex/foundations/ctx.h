@@ -4,7 +4,7 @@
  * @file ctx.h
  * @brief Anti-prenexing foundations: `ctx` (the §1 ctx table), the call's
  * time limit (§3), FAIL (§7) and `EXPAND`'s case budget (§6), the memo
- * tables — the six §1 result tables, the caches of five pure functions,
+ * tables — the six §1 result tables, the caches of six pure functions,
  * and the structural per-node facet tables — the memo wrapper with its taint
  * rule (§1 cache scope), and the flush.
  *
@@ -266,7 +266,7 @@ public:
 
 // --- the tables -------------------------------------------------------------------
 
-/// Every table of the module: the six §1 result tables and the caches of five
+/// Every table of the module: the six §1 result tables and the caches of six
 /// pure functions (gated), and the structural per-node facet tables
 /// (unconditional).
 enum class table {
@@ -283,6 +283,7 @@ enum class table {
 	simplify_term_memo, ///< plain term → its `simplify_term`
 	normalize_arith_memo, ///< plain term → its `normalize_arith`
 	shrink_memo,   ///< §3 `(c, d)` → does `d` evaluate to T under `ENV(c)` (evaluate.h)
+	entail_memo,   ///< §3 `(e, d)` → does `d` evaluate to T under `ENV⁺(e)` (evaluate.h)
 	// structural per-node facets — unconditional
 	atoms_memo,    ///< §1: formula node → the atoms occurring in it, units opaque (subst.h)
 	size_memo,     ///< §1 `|φ|` (dag.h `formula_size`, its only writer)
@@ -305,9 +306,10 @@ all_tables = {
 	table::push_memo, table::elim_memo, table::cof_memo,
 	table::plain_cof_memo, table::solver_memo, table::qbf_memo,
 	table::term_of_memo, table::mem_size_memo, table::simplify_term_memo,
-	table::normalize_arith_memo, table::shrink_memo, table::atoms_memo,
-	table::size_memo, table::neg_memo, table::closed_join_memo,
-	table::negative_tree_memo, table::linear_memo, table::arith_form_memo
+	table::normalize_arith_memo, table::shrink_memo, table::entail_memo,
+	table::atoms_memo, table::size_memo, table::neg_memo,
+	table::closed_join_memo, table::negative_tree_memo, table::linear_memo,
+	table::arith_form_memo
 };
 static_assert([] {
 		for (size_t i = 0; i < all_tables.size(); ++i)
@@ -451,6 +453,10 @@ struct table_traits<node, table::shrink_memo> {
 	static constexpr bool taint_aware    = false;
 	static constexpr bool solver_flushed = false;
 };
+
+template <NodeType node>
+struct table_traits<node, table::entail_memo>
+	: table_traits<node, table::shrink_memo> {};
 
 template <NodeType node>
 struct table_traits<node, table::atoms_memo> {

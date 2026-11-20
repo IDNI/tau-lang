@@ -241,20 +241,18 @@ TEST_CASE("J9: absorption for a conjunction absorber, and the dual") {
 	CHECK(ap::simplified_and_join<node_t>(trefs{ bigger_or, d_or }) == d_or);
 }
 
-TEST_CASE("J10: a member whose parts all exceed absorb_occ_max stays") {
+TEST_CASE("J10: past absorption's occurrence limit, ENTAILMENT absorbs") {
 	tref a = atom("a"), b = atom("b"), c = atom("c");
 	const trefs operands{ a, conj(a, b), conj(a, c) };
 	// With the default limit, `a` absorbs both conjunctions.
 	CHECK(ap::simplified_or_join<node_t>(operands) == a);
 	{
-		// `a` occurs in all three members, so with a limit of 1 it is
-		// no candidate key and `a` absorbs nothing; the rarest part of
-		// either conjunction (`b`, `c`) occurs in that conjunction
-		// alone, which has no member with more parts to absorb. So
-		// every member survives — precision, never soundness.
+		// `a` occurs in all three members, so with a limit of 1 it is no
+		// candidate key and step 1 absorbs nothing. Step 2's ENTAILMENT
+		// examines one candidate per test: `a`, filed under the handle
+		// `a`, is T under each conjunction's literals, and both leave.
 		occ_limit_guard limit(1);
-		CHECK(member_count(
-			ap::simplified_or_join<node_t>(operands)) == 3);
+		CHECK(same(ap::simplified_or_join<node_t>(operands), a));
 	}
 	// The knob is restored, and with it the absorption.
 	CHECK(ap::absorb_occ_max == 32);
@@ -815,16 +813,16 @@ TEST_CASE("J30: SHRINK of a compound conjunct, (A ∧ ¬G) ∨ G = A ∨ G") {
 	joins_to({ land({ a, nG }), G }, chain({ a, G }));
 }
 
-TEST_CASE("J31: the local test declines what it cannot see") {
+TEST_CASE("J31: RESOLUTION drops what the local test cannot see") {
 	tref p = atom("dp"), q = atom("dq"), l = atom("dl");
-	// (P∧l∧Q) ∨ (P∧¬l) = P ∧ (¬l ∨ Q): no member proves ¬l.
-	trefs ms{ land({ p, l, q }), land({ p, neg(l) }) };
-	joins_to(ms, chain(ms));
-	// (g∧X) ∨ (¬g∧A) with A ∧ g ⊨ X: no conjunct is T under the other's
-	// negation alone.
+	// (P∧l∧Q) ∨ (P∧¬l) = (P∧Q) ∨ (P∧¬l): no member is T under ¬l alone,
+	// but P∧¬l shares P with e and its one other part ¬l is T.
+	joins_to({ land({ p, l, q }), land({ p, neg(l) }) },
+		chain({ land({ p, q }), land({ p, neg(l) }) }));
+	// (g∧X) ∨ (¬g∧X∧Y) = (g∧X) ∨ (X∧Y), by g∧X on the conjunct ¬g.
 	tref g = atom("dg"), x = atom("dx"), y = atom("dy");
-	trefs gs{ land({ g, x }), land({ neg(g), x, y }) };
-	joins_to(gs, chain(gs));
+	joins_to({ land({ g, x }), land({ neg(g), x, y }) },
+		chain({ land({ g, x }), land({ x, y }) }));
 }
 
 TEST_CASE("J32: GUARD SHAPE keeps a conditional the shrink would break") {
@@ -844,7 +842,7 @@ TEST_CASE("J32: GUARD SHAPE keeps a conditional the shrink would break") {
 	joins_to({ e1, e2, z }, chain({ e1, e2, z }));
 }
 
-TEST_CASE("J33: GUARD SHAPE reads a closed operand's members") {
+TEST_CASE("J33: ENTAILMENT removes a guarded half, in a closed operand too") {
 	tref g = atom("kg"), a = atom("ka"), b = atom("kb");
 	tref u = atom("ku"), v = atom("kv");
 	tref ga = land({ g, a }), ngb = land({ neg(g), b });
@@ -855,9 +853,10 @@ TEST_CASE("J33: GUARD SHAPE reads a closed operand's members") {
 	tref prover = land({ lor({ g, u }), lor({ g, v }) });
 	// Alone with the prover, ¬g ∧ B shrinks to B.
 	joins_to({ ngb, prover }, chain({ b, prover }));
-	// Beside g ∧ A it is the conditional's other case: refused, as a
-	// closed operand and member by member.
-	const tref want = chain({ ga, ngb, prover });
+	// Beside g ∧ A, which entails the prover and leaves, the drop it
+	// refused is released: the same, as a closed operand and member by
+	// member.
+	const tref want = chain({ b, prover });
 	CHECK(same(lor({ cl, prover }), want));
 	CHECK(same(lor({ prover, cl }), want));
 	joins_to({ ga, ngb, prover }, want);
@@ -1040,15 +1039,16 @@ TEST_CASE("J44: a MERGE whose shared parts join to F leaves the empty join") {
 	CHECK(is_F(lor({ m2, m1 })));
 }
 
-TEST_CASE("J45: GUARD SHAPE refuses an ∨ conjunct that guards a member, and "
-	"walks at most absorb_occ_max of its occurrence list") {
+TEST_CASE("J45: ENTAILMENT removes the member an ∨ conjunct guards, and "
+	"GUARD SHAPE walks at most absorb_occ_max of its occurrence list") {
 	tref x = atom("ux"), y = atom("uy"), u = atom("uu"), v = atom("uv");
 	tref A = atom("uA"), B = atom("uB");
 	tref e = land({ lor({ neg(x), neg(y) }), B });
 	tref prover = land({ lor({ x, u }), lor({ y, v }) });
-	// `¬x ∨ ¬y` guards `x ∧ y ∧ A`: refused.
+	// `¬x ∨ ¬y` guards `x ∧ y ∧ A`, which entails the prover and leaves;
+	// then the conjunct leaves e.
 	tref guarded = land({ x, y, A });
-	joins_to({ e, guarded, prover }, chain({ e, guarded, prover }));
+	joins_to({ e, guarded, prover }, chain({ B, prover }));
 	joins_to({ e, prover }, chain({ B, prover }));
 	// Three members over the limit hold `x`, three hold `y`, none both.
 	trefs holders;
@@ -1168,5 +1168,364 @@ TEST_CASE("J50: an insert after result() joins the members as they stand") {
 	CHECK(!builder.insert(neg(y)));
 	CHECK(same(builder.result(), chain({ x, neg(c), neg(y) })));
 }
+
+
+// --- the ∨-join's step 2: ENTAILMENT, RESOLUTION and the sequential drops -----
+
+/// The formula @p src.
+tref wff(const std::string& src) {
+	CAPTURE(src);
+	tref fm = tau::get(src.c_str(), parse_wff()).value_or(nullptr);
+	REQUIRE(fm != nullptr);
+	return fm;
+}
+
+/// An ∨ of 17 atoms named after @p prefix: over `guard_size_max`.
+tref big_or(const char* prefix) { return lor(atoms(prefix, 17)); }
+
+TEST_CASE("J57: a shrink's drops apply one at a time") {
+	// Dropping p and q from p∧q∧r together leaves r, true where p = q = F;
+	// once p is gone, q has no RESOLUTION prover left.
+	tref p = atom("z57p"), q = atom("z57q"), r = atom("z57r");
+	tref qnp = land({ q, neg(p) }), pnq = land({ p, neg(q) });
+	tref kept = tau::subtree_less(p, q) ? q : p;
+	joins_to({ qnp, pnq, land({ p, q, r }) },
+		chain({ qnp, pnq, land({ kept, r }) }));
+}
+
+TEST_CASE("J58: RESOLUTION over a literal other than c̄") {
+	// (P ∧ ¬A) ∨ (P ∧ A ∧ ¬B) ∨ (P ∧ B): each drop leans on a part the
+	// other member shares.
+	tref P = atom("z58P"), A = atom("z58A"), B = atom("z58B");
+	joins_to({ land({ P, neg(A) }), land({ P, A, neg(B) }), land({ P, B }) },
+		P);
+}
+
+TEST_CASE("J59: RESOLUTION's limits — a non-excepted member refuses, a "
+	"closed pair is not tested") {
+	tref c = atom("z59c"), s = atom("z59s"), r = atom("z59r");
+	tref w = atom("z59w"), z = atom("z59z");
+	tref e = land({ c, s, r }), d = land({ s, neg(c) });
+	// d is the guard's other half, so excepted: c leaves.
+	joins_to({ e, d }, chain({ land({ s, r }), d }));
+	// ¬c ∧ w holds c̄ and w outside e: refused.
+	tref y = land({ neg(c), w });
+	joins_to({ e, d, y }, chain({ e, d, y }));
+	// The pair inside one closed operand is not tested.
+	tref cl = chain({ e, d });
+	ap::set_closed_join<node_t>(cl);
+	CHECK(same(lor({ cl, z }), chain({ e, d, z })));
+	CHECK(same(lor({ z, cl }), chain({ e, d, z })));
+}
+
+TEST_CASE("J60: ENTAILMENT absorbs a member of any size, read by a small "
+	"member only") {
+	tref a = atom("z60a"), b = atom("z60b"), x = atom("z60x");
+	tref y = atom("z60y");
+	tref e = land({ a, b, big_or("z60q") });
+	REQUIRE(ap::formula_size<node_t>(e) > ap::guard_size_max);
+	tref d = land({ lor({ a, x }), lor({ b, y }) });
+	joins_to({ e, d }, d);
+	// The same entailment through a member over the limit is not read.
+	trefs wide = atoms("z60r", 17);
+	wide.push_back(a);
+	tref dw = land({ lor({ a, x }), lor(wide) });
+	REQUIRE(ap::formula_size<node_t>(dw) > ap::guard_size_max);
+	joins_to({ e, dw }, chain({ e, dw }));
+	// Twenty literal conjuncts: ENV⁺ answers through its index.
+	const trefs lits = atoms("z60l", 20);
+	tref dl = land({ lor({ lits[19], x }), lor({ lits[0], y }) });
+	joins_to({ land(lits), dl }, dl);
+}
+
+TEST_CASE("J61: ENTAILMENT examines at most absorb_occ_max candidates, "
+	"filter failures counted") {
+	tref a = atom("z61a"), b = atom("z61b");
+	// ENV⁺(e) binds the content-first of a, b first: three members filed
+	// under it fail the filter on `rᵢ` ahead of the prover, filed under
+	// the other alone.
+	tref first = tau::subtree_less(a, b) ? a : b;
+	tref second = first == a ? b : a;
+	tref e = land({ a, b });
+	tref prover = land({ lor({ second, atom("z61y1") }),
+		lor({ second, atom("z61y2") }) });
+	trefs ms;
+	for (const char* i : { "0", "1", "2" })
+		ms.push_back(land({ lor({ first, atom((std::string("z61x") + i)
+			.c_str()) }), atom((std::string("z61r") + i).c_str()) }));
+	trefs absorbed = ms;
+	absorbed.push_back(prover);
+	ms.insert(ms.end(), { e, prover });
+	{
+		occ_limit_guard limit(3);
+		CHECK(same(lor(ms), chain(ms)));
+	}
+	{
+		occ_limit_guard limit(4);
+		CHECK(same(lor(ms), chain(absorbed)));
+	}
+}
+
+TEST_CASE("J62: ENTAILMENT leaves a pair of one group alone") {
+	tref a = atom("z62a"), b = atom("z62b"), z = atom("z62z");
+	tref e = land({ a, b });
+	tref d = land({ lor({ a, atom("z62x") }), lor({ b, atom("z62y") }) });
+	joins_to({ e, d, z }, chain({ d, z }));
+	tref cl = chain({ e, d });
+	ap::set_closed_join<node_t>(cl);
+	CHECK(same(lor({ cl, z }), chain({ e, d, z })));
+	CHECK(same(lor({ z, cl }), chain({ e, d, z })));
+}
+
+TEST_CASE("J63: ENTAILMENT and LOCAL ask one pair under two memos") {
+	// ¬l ⊨ d, l ⊭ d: LOCAL on the conjunct l says T, ENTAILMENT of the
+	// member l says no; l ∨ d is T by the LOCAL drop alone.
+	for (const bool local_first : { true, false }) {
+		const std::string pre = local_first ? "z63a" : "z63b";
+		tref l = atom((pre + "l").c_str()), A = atom((pre + "A").c_str());
+		tref d = land({ lor({ neg(l), atom((pre + "B").c_str()) }),
+			lor({ neg(l), atom((pre + "C").c_str()) }) });
+		tref le = land({ l, A });
+		if (local_first) {
+			CHECK(same(lor({ le, d }), chain({ A, d })));
+			CHECK(is_T(lor({ l, d })));
+		} else {
+			CHECK(is_T(lor({ l, d })));
+			CHECK(same(lor({ le, d }), chain({ A, d })));
+		}
+	}
+}
+
+TEST_CASE("J64: the exception modulo current parts keeps the pair's NEG") {
+	tref c = atom("z64c"), s = atom("z64s"), r = atom("z64r");
+	tref e = land({ c, s, r }), x = land({ s, neg(c) });
+	const tref raw = chain({ e, x });
+	const tref joined = lor({ e, x });
+	CHECK(same(joined, chain({ land({ s, r }), x })));
+	CHECK(same(ap::canonically_factored_neg<node_t>(raw),
+		ap::canonically_factored_neg<node_t>(joined)));
+}
+
+TEST_CASE("J65: GUARD SHAPE walks at most absorb_occ_max excepted members") {
+	// Every xᵢ = ¬c ∧ three of s₀..s₆ is excepted and a RESOLUTION prover
+	// for c; the 33rd is past the walk.
+	tref c = atom("z65c");
+	const trefs S = atoms("z65s", 7);
+	trefs xs;
+	for (size_t i = 0; i < 7 && xs.size() < 33; ++i)
+		for (size_t j = i + 1; j < 7 && xs.size() < 33; ++j)
+			for (size_t k = j + 1; k < 7 && xs.size() < 33; ++k)
+				xs.push_back(land({ neg(c), S[i], S[j], S[k] }));
+	REQUIRE(xs.size() == 33);
+	trefs ec = S;
+	ec.push_back(c);
+	tref e = land(ec);
+	trefs ms = xs;
+	ms.push_back(e);
+	CHECK(same(lor(ms), chain(ms)));
+	xs.pop_back();
+	ms = xs;
+	ms.push_back(e);
+	trefs shrunk = xs;
+	shrunk.push_back(land(S));
+	CHECK(same(lor(ms), chain(shrunk)));
+}
+
+TEST_CASE("J66: the exception for a clause conjunct") {
+	// ¬a ∧ ¬b ∧ s is the other half of the guard (a ∨ b) beside s: excepted.
+	// It entails the prover, so both sit in one closed operand.
+	tref a = atom("z66a"), b = atom("z66b"), s = atom("z66s");
+	tref r = atom("z66r"), w = atom("z66w");
+	tref e = land({ lor({ a, b }), s, r });
+	tref d = land({ lor({ neg(a), atom("z66u") }),
+		lor({ neg(b), atom("z66v") }) });
+	tref x = land({ neg(a), neg(b), s });
+	tref cl = chain({ x, d });
+	ap::set_closed_join<node_t>(cl);
+	CHECK(same(lor({ e, cl }), chain({ land({ s, r }), x, d })));
+	// With w outside e it is not.
+	tref y = land({ neg(a), neg(b), w });
+	tref cy = chain({ y, d });
+	ap::set_closed_join<node_t>(cy);
+	CHECK(same(lor({ e, cy }), chain({ e, y, d })));
+}
+
+TEST_CASE("J67: two drops of one visit and the exception") {
+	// e = c ∧ c₂ ∧ s ∧ r beside x = c̄ ∧ c₂ ∧ s and the prover ¬c₂, which
+	// sits with x in one closed operand. c₂ dropped first leaves c without
+	// its RESOLUTION prover x; c tried first finds x excepted while c₂
+	// stands, and both go.
+	bool c_first = false, c2_first = false;
+	for (size_t i = 0; i < 16; ++i) {
+		const std::string n = std::to_string(i);
+		tref c = atom(("z67c" + n).c_str()), c2 = atom(("z67k" + n).c_str());
+		tref s = atom("z67s"), r = atom("z67r");
+		tref e = land({ c, c2, s, r }), x = land({ neg(c), c2, s });
+		tref cl = chain({ x, neg(c2) });
+		ap::set_closed_join<node_t>(cl);
+		const bool cf = tau::subtree_less(c, c2);
+		(cf ? c_first : c2_first) = true;
+		tref want = chain({ cf ? land({ s, r }) : land({ c, s, r }), x,
+			neg(c2) });
+		CHECK(same(lor({ e, cl }), want));
+	}
+	CHECK(c_first);
+	CHECK(c2_first);
+}
+
+TEST_CASE("J68: a member whose drop a MERGE released") {
+	// x and x′ refuse the drop of c from e; their MERGE builds c̄ ∧ Q, which
+	// the exception covers, over guard_size_max, so only the release
+	// re-queues e.
+	bool e_first = false;
+	for (const char* name : { "z68a", "z68b", "z68c", "z68d", "z68e",
+		"z68f", "z68g", "z68h" })
+	{
+		tref c = atom(name), s = atom("z68s"), m = atom("z68m");
+		tref Q = big_or("z68q");
+		tref e = land({ c, s, Q }), d = land({ s, neg(c) });
+		tref x = land({ neg(c), Q, m }), x2 = land({ neg(c), Q, neg(m) });
+		e_first = e_first || (tau::subtree_less(e, x)
+			&& tau::subtree_less(e, x2));
+		joins_to({ e, d, x, x2 },
+			chain({ land({ s, Q }), land({ neg(c), Q }), d }));
+	}
+	CHECK(e_first);
+}
+
+TEST_CASE("J69: a member whose drop a SHRINK released") {
+	// x refuses the drop of c from e until ¬m drops m from x.
+	bool e_first = false;
+	for (const char* name : { "z69a", "z69b", "z69c", "z69d", "z69e",
+		"z69f", "z69g", "z69h" })
+	{
+		tref c = atom(name), s = atom("z69s"), m = atom("z69m");
+		tref Q = big_or("z69q");
+		tref e = land({ c, s, Q }), d = land({ s, neg(c) });
+		tref x = land({ neg(c), Q, m });
+		e_first = e_first || tau::subtree_less(e, x);
+		joins_to({ e, d, x, neg(m) },
+			chain({ land({ s, Q }), land({ neg(c), Q }), d, neg(m) }));
+	}
+	CHECK(e_first);
+}
+
+TEST_CASE("J70: dead candidates are erased, not counted") {
+	// Each wᵢ = h ∧ qᵢ leaves by ENTAILMENT through dᵢ, filed under qᵢ
+	// alone; then e = h ∧ g finds the prover behind the dead wᵢ under a
+	// limit of one.
+	occ_limit_guard limit(1);
+	bool tested = false;
+	for (const char* hn : { "z70h0", "z70h1", "z70h2", "z70h3", "z70h4",
+		"z70h5", "z70h6", "z70h7" })
+	{
+		tref h = atom(hn), g = atom("z70g");
+		tref e = land({ h, g });
+		tref p = land({ lor({ h, atom("z70y1") }),
+			lor({ h, atom("z70y2") }) });
+		// Three qᵢ that put wᵢ's own list first and wᵢ ahead of p and e.
+		trefs ws, ds;
+		for (size_t i = 0; i < 64 && ws.size() < 3; ++i) {
+			const std::string qn = std::string(hn) + "q" + std::to_string(i);
+			tref q = atom(qn.c_str()), w = land({ h, q });
+			if (!tau::subtree_less(q, h) || !tau::subtree_less(w, p)
+				|| !tau::subtree_less(w, e)) continue;
+			ws.push_back(w);
+			ds.push_back(land({ lor({ q, atom((qn + "u").c_str()) }),
+				lor({ q, atom((qn + "v").c_str()) }) }));
+		}
+		if (ws.size() < 3) continue;
+		tested = true;
+		trefs ms = ws, want = ds;
+		ms.insert(ms.end(), ds.begin(), ds.end());
+		ms.insert(ms.end(), { e, p });
+		want.push_back(p);
+		CHECK(same(lor(ms), chain(want)));
+		break;
+	}
+	CHECK(tested);
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("J71: RESOLUTION and ENTAILMENT close a cell split by a bound") {
+	// (c<2 ∧ a) ∨ (¬(c<2) ∧ c<5 ∧ a) = c<5 ∧ a, whichever is visited first:
+	// RESOLUTION drops ¬(c<2), then ENTAILMENT removes c<2 ∧ a.
+	tref lt2 = wff("c71:bv[8] < { 2 }:bv[8]");
+	tref lt5 = wff("c71:bv[8] < { 5 }:bv[8]");
+	bool d_first = false, e_first = false;
+	for (const char* name : { "z71a", "z71b", "z71d", "z71e", "z71f",
+		"z71g", "z71h", "z71i" })
+	{
+		tref a = atom(name);
+		tref d = land({ lt2, a }), e = land({ neg(lt2), lt5, a });
+		(tau::subtree_less(d, e) ? d_first : e_first) = true;
+		joins_to({ d, e }, land({ lt5, a }));
+	}
+	CHECK(d_first);
+	CHECK(e_first);
+}
+
+TEST_CASE("J72: ENTAILMENT through a bound, either member visited first") {
+	tref lt2 = wff("c72:bv[8] < { 2 }:bv[8]");
+	tref lt5 = wff("c72:bv[8] < { 5 }:bv[8]");
+	bool d_first = false, e_first = false;
+	for (const char* name : { "z72a", "z72b", "z72d", "z72e", "z72f",
+		"z72g", "z72h", "z72i" })
+	{
+		tref a = atom(name);
+		tref d = land({ lt2, a }), e = land({ lt5, a });
+		(tau::subtree_less(d, e) ? d_first : e_first) = true;
+		joins_to({ d, e }, e);
+	}
+	CHECK(d_first);
+	CHECK(e_first);
+}
+
+TEST_CASE("J73: of two members entailing each other one stays") {
+	tref eq0 = wff("c73:bv[8] = 0");
+	tref lt1 = wff("c73:bv[8] < { 1 }:bv[8]");
+	REQUIRE(is_child<node_t>(eq0, tau::bf_eq));
+	REQUIRE(is_child<node_t>(lt1, tau::bf_lt));
+	tref A = atom("z73A");
+	tref e1 = land({ eq0, A }), e2 = land({ lt1, A });
+	// The content-first is visited first and leaves.
+	joins_to({ e1, e2 }, tau::subtree_less(e1, e2) ? e2 : e1);
+}
+
+TEST_CASE("J74: a member whose ENV⁺ crosses is F and leaves") {
+	tref e = land({ wff("c74:bv[8] < { 2 }:bv[8]"),
+		neg(wff("c74:bv[8] < { 5 }:bv[8]")), atom("z74A") });
+	REQUIRE(member_count(e) == 3);
+	tref z = land({ atom("z74x"), atom("z74y") });
+	joins_to({ e, z }, z);
+}
+
+TEST_CASE("J75: RESOLUTION's prover within guard_size_max") {
+	// (P ∧ t<5) ∨ (P ∧ ¬(t<3)) = P: ¬(t<5) ⊨ ¬(t<3).
+	tref lt5 = wff("t75:bv[8] < { 5 }:bv[8]");
+	tref lt3 = wff("t75:bv[8] < { 3 }:bv[8]");
+	tref P = atom("z75P");
+	joins_to({ land({ P, lt5 }), land({ P, neg(lt3) }) }, P);
+	// Over the limit neither member is a candidate.
+	tref Q = big_or("z75q");
+	trefs wide{ land({ Q, lt5 }), land({ Q, neg(lt3) }) };
+	REQUIRE(ap::formula_size<node_t>(wide[0]) > ap::guard_size_max);
+	joins_to(wide, chain(wide));
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+#ifdef TAU_PACK_HAS_BA_QLT
+TEST_CASE("J76: an order atom whose constant sets no RANGE shrinks by its "
+	"exact key") {
+	// The hooks spell `<` over sbf and tau as lattice equations, so the
+	// case takes a set constant, which is no point of its type.
+	tref lt = wff("x76:qlt < {[0,1]}:qlt");
+	REQUIRE(is_child<node_t>(lt, tau::bf_lt));
+	REQUIRE(tau::get(formula_literal_handle<node_t>(lt)).is(tau::bf));
+	CHECK(ap::env_of<node_t>(lt).ranges.empty());
+	tref A = atom("z76A");
+	joins_to({ land({ neg(lt), A }), lt }, chain({ A, lt }));
+}
+#endif // TAU_PACK_HAS_BA_QLT
 
 }

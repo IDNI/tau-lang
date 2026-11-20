@@ -12,18 +12,19 @@
  *
  * SHALLOW (§3): every operand is already simplified (invariant 6), so only
  * the members' TOP-LEVEL interaction is new — exactly what the insert rules,
- * the absorption pass and the ∨-join's merge and shrink cover. A member is
- * never descended into — save by the shrink, which reads a conjunct of a
- * member and evaluates a member of at most `guard_size_max` nodes, both
- * without rewriting them — and no equality propagation happens between
- * members; that belongs to `SIMPLIFY`.
+ * the absorption pass and the ∨-join's entailment, merge and shrink cover. A
+ * member is never descended into — save by the entailment test and the
+ * shrink, which read a member's literal conjuncts or one conjunct of it,
+ * and evaluate a member of at most `guard_size_max` nodes, all without
+ * rewriting them — and no equality propagation happens between members;
+ * that belongs to `SIMPLIFY`.
  *
  * CANONICAL ASSEMBLY: insertion order drives the short-circuits, but the
  * assembled node is a function of the member set and its grouping —
  * flattening gives associativity, the content-order emission of
  * `canonical_and`/`canonical_or` (dag.h) gives commutativity. Without the
- * ∨-join's merge and shrink that is AC-canonical, so `SIMPLIFIED_AND_JOIN`
- * always is; the merge and shrink are not confluent, so two nestings of one
+ * ∨-join's step 2 that is AC-canonical, so `SIMPLIFIED_AND_JOIN` always is;
+ * the entailment, merge and shrink are not confluent, so two nestings of one
  * disjunction can build two equivalent nodes — memo hits lost, never
  * soundness. Of two spellings of one equation compared by its `TERM_OF` the
  * content-first one stays.
@@ -112,11 +113,12 @@ struct join_builder {
 	 * through the hooked binary builder.
 	 *
 	 * The result pass is the absorption pass, and in the ∨-join steps 2 and
-	 * 3 as well: MERGE and SHRINK to a fixpoint, then absorption once more
-	 * when they changed a member. The pass runs only when the live members
-	 * span at least two groups. Absorption, MERGE and SHRINK test a pair
-	 * only across groups; GUARD SHAPE reads every member. An ∨-node result
-	 * gets the `closed_join` facet.
+	 * 3 as well: ENTAILMENT, MERGE and SHRINK — LOCAL and RESOLUTION — to a
+	 * fixpoint, a shrink's drops applied one at a time, then absorption
+	 * once more when they changed a member. The pass runs only when the
+	 * live members span at least two groups. Absorption, ENTAILMENT, MERGE
+	 * and SHRINK test a pair only across groups; GUARD SHAPE reads every
+	 * member. An ∨-node result gets the `closed_join` facet.
 	 *
 	 * A decided join is the deciding constant (`F` for ∧, `T` for ∨); an
 	 * empty join is the neutral one (`T` for ∧, `F` for ∨); one member is

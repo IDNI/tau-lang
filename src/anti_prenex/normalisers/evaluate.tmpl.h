@@ -46,12 +46,64 @@ std::optional<bool> leaf_value(tref n, const key_env<node>& env) {
 	return *v != k.flipped;
 }
 
+/// Binds the KEY @p k of a literal to the value that makes the literal
+/// equal to @p holds, and the keys derived from it.
+template <NodeType node>
+void bind_literal(key_env<node>& env, const canon_t& k, bool holds) {
+	const bool v = holds != k.flipped;
+	// A key bound already had its derivations bound with it.
+	if (env.bind(k.key, v, true))
+		for_each_derived_key<node>(k.key, v, [&env](tref dk, bool dv) {
+			// The derived `b < a` would set the non-strict twin of the
+			// bound its key just set, never tighter than that bound.
+			env.bind(dk, dv, !is_child<node>(dk, tree<node>::bf_lt));
+			return env.both_ways;
+		});
+}
+
 } // namespace evaluate_detail
 
 template <NodeType node>
+const std::pair<tref, bool>* key_env<node>::find_bind(tref key) const {
+	if (wide) {
+		const auto it = wide->bind_pos.find(key);
+		return it == wide->bind_pos.end() ? nullptr : &binds[it->second];
+	}
+	for (const auto& b : binds)
+		if (tree<node>::subtree_equals(b.first, key)) return &b;
+	return nullptr;
+}
+
+template <NodeType node>
+std::optional<size_t> key_env<node>::range_at(tref term) const {
+	if (wide) {
+		const auto it = wide->range_pos.find(term);
+		if (it == wide->range_pos.end()) return std::nullopt;
+		return it->second;
+	}
+	for (size_t i = 0; i < ranges.size(); ++i)
+		if (tree<node>::subtree_equals(ranges[i].first, term)) return i;
+	return std::nullopt;
+}
+
+template <NodeType node>
+void key_env<node>::sync() {
+	if (!wide) {
+		if (binds.size() <= scan_max) return;
+		wide.emplace();
+	}
+	lookup& w = *wide;
+	for (; w.binds_seen < binds.size(); ++w.binds_seen)
+		w.bind_pos.emplace(binds[w.binds_seen].first, w.binds_seen);
+	for (; w.handles_seen < handles.size(); ++w.handles_seen)
+		w.handle_set.insert(handles[w.handles_seen]);
+	for (; w.ranges_seen < ranges.size(); ++w.ranges_seen)
+		w.range_pos.emplace(ranges[w.ranges_seen].first, w.ranges_seen);
+}
+
+template <NodeType node>
 std::optional<bool> key_env<node>::value(tref key) const {
-	for (const auto& [k, v] : binds)
-		if (tree<node>::subtree_equals(k, key)) return v;
+	if (const auto* b = find_bind(key)) return b->second;
 	return std::nullopt;
 }
 
@@ -61,48 +113,46 @@ std::optional<bool> key_env<node>::range_value(tref key) const {
 	return range_lookup<node>(key, [this](tref term)
 		-> std::optional<term_range<const order_bound*>>
 	{
-		for (const auto& [t, r] : ranges)
-			if (tree<node>::subtree_equals(t, term))
-				return term_range<const order_bound*>{ r.type, r.words,
-					r.upper ? &*r.upper : nullptr,
-					r.lower ? &*r.lower : nullptr };
-		return std::nullopt;
+		const std::optional<size_t> i = range_at(term);
+		if (!i) return std::nullopt;
+		const auto& r = ranges[*i].second;
+		return term_range<const order_bound*>{ r.type, r.words,
+			r.upper ? &*r.upper : nullptr, r.lower ? &*r.lower : nullptr };
 	});
 }
 
 template <NodeType node>
 bool key_env<node>::answers(tref handle) const {
-	using tau = tree<node>;
-	if (!tau::get(handle).is(tau::bf)) return value(handle).has_value();
-	return std::ranges::any_of(term_handles, [handle](tref t) {
-		return tau::subtree_equals(t, handle); });
+	if (wide) return wide->handle_set.contains(handle);
+	return std::ranges::any_of(handles, [handle](tref h) {
+		return tree<node>::subtree_equals(h, handle); });
 }
 
 template <NodeType node>
-bool key_env<node>::bind(tref key, bool v) {
-	using tau = tree<node>;
-	if (const std::optional<bool> old = value(key)) {
-		if (*old != v) both_ways = true;
+bool key_env<node>::bind(tref key, bool v, bool ranged) {
+	if (const auto* b = find_bind(key)) {
+		if (b->second != v) both_ways = true;
 		return false;
 	}
 	binds.emplace_back(key, v);
-	std::optional<range_source> s = range_source_of<node>(key, v);
-	// A key that sets a RANGE has its term as its HANDLE.
-	const tref h = s ? s->term : formula_literal_handle<node>(key);
-	if (tau::get(h).is(tau::bf) && !answers(h)) term_handles.push_back(h);
-	if (!s) return true;
-	auto it = std::ranges::find_if(ranges, [&s](const auto& tr) {
-		return tau::subtree_equals(tr.first, s->term); });
-	if (it == ranges.end()) it = ranges.insert(it, { s->term,
-		{ s->type, s->words, std::nullopt, std::nullopt } });
-	auto& r = it->second;
-	std::optional<order_bound>& side = s->upper ? r.upper : r.lower;
-	if (side && !tighter<node>(r.type, s->upper, s->bound, *side))
-		return true;
-	side = std::move(s->bound);
-	if (r.upper && r.lower
-		&& range_crosses<node>(r.type, *r.upper, *r.lower))
-			both_ways = true;
+	tref h = nullptr;
+	std::optional<range_source> s = range_source_of<node>(key,
+		ranged ? std::optional<bool>(v) : std::nullopt, &h);
+	if (!answers(h)) handles.push_back(h);
+	if (s) {
+		const std::optional<size_t> i = range_at(s->term);
+		auto& r = i ? ranges[*i].second : ranges.emplace_back(s->term,
+			term_range<std::optional<order_bound>>{ s->type, s->words,
+				std::nullopt, std::nullopt }).second;
+		std::optional<order_bound>& side = s->upper ? r.upper : r.lower;
+		if (!side || tighter<node>(r.type, s->upper, s->bound, *side)) {
+			side = std::move(s->bound);
+			if (r.upper && r.lower
+				&& range_crosses<node>(r.type, *r.upper, *r.lower))
+					both_ways = true;
+		}
+	}
+	sync();
 	return true;
 }
 
@@ -112,14 +162,18 @@ key_env<node> env_of(tref c) {
 	key_env<node> env;
 	for (const tref l : members<node>(c)) {
 		DBG(assert(is_literal<node>(l));)
-		const canon_t k = formula_literal_key<node>(l);
-		// A key bound already had its derivations bound with it.
-		if (env.bind(k.key, k.flipped))
-			for_each_derived_key<node>(k.key, k.flipped,
-				[&env](tref dk, bool v) {
-					env.bind(dk, v);
-					return env.both_ways;
-				});
+		evaluate_detail::bind_literal<node>(env,
+			formula_literal_key<node>(l), false);
+		if (env.both_ways) return env;
+	}
+	return env;
+}
+
+template <NodeType node, std::ranges::input_range Keys>
+key_env<node> env_plus_of(Keys&& keys) {
+	key_env<node> env;
+	for (const canon_t& k : keys) {
+		evaluate_detail::bind_literal<node>(env, k, true);
 		if (env.both_ways) return env;
 	}
 	return env;

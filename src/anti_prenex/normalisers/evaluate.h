@@ -2,18 +2,21 @@
 
 /**
  * @file evaluate.h
- * @brief §3 `SIMPLIFIED_OR_JOIN`, step 2 SHRINK: `ENV(c)` and `EVALUATES`,
- * whether a member `d` is `T` wherever a conjunct `c` is false.
+ * @brief §3 `SIMPLIFIED_OR_JOIN`, step 2: `ENV(c)`, `ENV⁺(e)` and
+ * `EVALUATES` — whether a member `d` is `T` wherever a conjunct `c` is
+ * false (SHRINK), or wherever a member `e`'s literal conjuncts hold
+ * (ENTAILMENT).
  *
- * Both read small formulas only — `c` and `d` within `guard_size_max` — so
- * the environment is a few flat lists compared by content, and the
- * evaluation builds no formula node.
+ * `d` stays within `guard_size_max`, and the evaluation builds no formula
+ * node. An ENV keeps flat lists in the order it binds, indexed by content
+ * once it is wide.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__EVALUATE_H__
 #define __IDNI__TAU__ANTI_PRENEX__NORMALISERS__EVALUATE_H__
 
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -25,26 +28,27 @@
 namespace idni::tau_lang::anti_prenexing {
 
 /**
- * @brief §3 `ENV(c)`: KEYs (§1, `formula_literal_key`) bound to a value, and
+ * @brief §3 an ENV: KEYs (§1, `formula_literal_key`) bound to a value, and
  * the RANGEs (§1) they set. A literal filed under the key `k` with flip `f`
  * is true iff `k`'s value differs from `f`.
  *
- * Each literal of a `c` within `guard_size_max` adds at most four keys and
- * one term with its RANGE, so the lists are scanned by content: cheaper than
- * a hash map's allocation and hashing.
+ * The lists keep the order bound, which drives the candidate order. Up to
+ * `scan_max` keys they are scanned by content, cheaper than a hash map's
+ * allocation and hashing; past it they are indexed, so every lookup is
+ * O(1) at any width.
  */
 template <NodeType node>
 struct key_env {
 	/// The keys in the order bound.
 	std::vector<std::pair<tref, bool>> binds;
-	/// The terms that are the HANDLE (§1) of a bound key.
-	trefs term_handles;
+	/// The distinct HANDLEs (§1) of the bound keys, in the order bound.
+	trefs handles;
 	/// The RANGE of each term a bound key sets one in, a side never set
 	/// being nullopt.
 	std::vector<std::pair<tref, term_range<std::optional<order_bound>>>>
 		ranges;
-	/// Some key is bound both ways, or a RANGE crosses: the `c` it was
-	/// built from is `T`.
+	/// Some key is bound both ways, or a RANGE crosses: the ENV is
+	/// contradictory.
 	bool both_ways = false;
 
 	/// The value bound to @p key, compared by content; nullopt when unbound.
@@ -52,13 +56,29 @@ struct key_env {
 	/// The value the RANGE of its term gives @p key (§1 LOOKUP); nullopt
 	/// when open.
 	std::optional<bool> range_value(tref key) const;
-	/// Whether the ENV ANSWERS @p handle (§1): a bound key has it as its
-	/// HANDLE, or, a term, it has a RANGE.
+	/// Whether the ENV ANSWERS @p handle (§1): a bound key, derived ones
+	/// included, has it as its HANDLE — a RANGE is set only by such a key.
 	bool answers(tref handle) const;
-	/// Binds @p key to @p v and tightens the RANGE it sets; `true` when
-	/// @p key was unbound. A key bound the other way, or a RANGE that
-	/// crosses, sets `both_ways`.
-	bool bind(tref key, bool v);
+	/// Binds @p key to @p v and, when @p ranged, tightens the RANGE it
+	/// sets; `true` when @p key was unbound. A key bound the other way, or
+	/// a RANGE that crosses, sets `both_ways`.
+	bool bind(tref key, bool v, bool ranged);
+
+private:
+	static constexpr size_t scan_max = 16;
+	/// Each list's entries by content, to their positions; built once
+	/// `binds` passes `scan_max`, then kept in step with the lists.
+	struct lookup {
+		subtree_unordered_map<node, size_t> bind_pos, range_pos;
+		subtree_unordered_set<node> handle_set;
+		size_t binds_seen = 0, handles_seen = 0, ranges_seen = 0;
+	};
+	std::optional<lookup> wide;
+
+	const std::pair<tref, bool>* find_bind(tref key) const;
+	std::optional<size_t> range_at(tref term) const;
+	/// Indexes what the lists gained since the last call, once wide.
+	void sync();
 };
 
 /**
@@ -71,6 +91,18 @@ struct key_env {
  */
 template <NodeType node>
 key_env<node> env_of(tref c);
+
+/**
+ * @brief §3 `ENV⁺(e)` over @p keys, the KEYs (`canon_t`) of a member's
+ * literal conjuncts in the content order: each with its own sign (`e`
+ * true), the keys `for_each_derived_key` derives from them, and the RANGEs
+ * they set; a literal member is its own one conjunct.
+ *
+ * Stops at the first key bound both ways or RANGE that crosses, with
+ * `both_ways` set: `e` is `F`.
+ */
+template <NodeType node, std::ranges::input_range Keys>
+key_env<node> env_plus_of(Keys&& keys);
 
 /**
  * @brief §3 `EVALUATES`: whether @p d folds to `T` under @p env.
