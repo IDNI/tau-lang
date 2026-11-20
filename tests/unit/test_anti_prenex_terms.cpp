@@ -946,6 +946,74 @@ TEST_CASE("simplify_atom: width 1 spells its arithmetic as Boolean") {
 		== simplified(eq(build_bf_and<node_t>(x, y), z)));
 }
 
+TEST_CASE("simplify_atom: REMAINDER RANGE on a bare remainder") {
+	const tref x = bvv("x");
+	const tref r6 = build_bf_mod<node_t>(x, k(6));
+	CHECK(tau::get(simplified(lt(r6, k(6)))).equals_T());
+	CHECK(tau::get(simplified(lt(r6, k(200)))).equals_T());
+	// ahead of BOUNDARY's `t < 2ⁿ − 1`
+	CHECK(tau::get(simplified(lt(r6, k(255)))).equals_T());
+	CHECK(simplified(lt(r6, k(5))) == lt(r6, k(5)));
+	CHECK(tau::get(simplified(lt(build_bf_mod<node_t>(x, k(1)), k(1))))
+		.equals_T());
+	// the divisor 255 is the terminal `1`
+	CHECK(tau::get(simplified(lt(build_bf_mod<node_t>(x, k(255)), k(255))))
+		.equals_T());
+	// through CONSTANT RIGHT
+	CHECK(tau::get(simplified(lt(k(5), r6))).equals_F());
+	CHECK(simplified(lt(k(4), r6)) == neg(lt(r6, k(5))));
+	CHECK(tau::get(simplified(lt(k(254), r6))).equals_F());
+}
+
+TEST_CASE("simplify_atom: REMAINDER RANGE with a constant offset") {
+	const tref x = bvv("x");
+	const tref r6 = build_bf_mod<node_t>(x, k(6));
+	const tref t = add(r6, k(3));
+	CHECK(tau::get(simplified(lt(t, k(9)))).equals_T());
+	CHECK(tau::get(simplified(lt(t, k(3)))).equals_F());
+	CHECK(simplified(lt(t, k(8))) == lt(t, k(8)));
+	CHECK(tau::get(simplified(lt(k(8), t))).equals_F());
+	CHECK(tau::get(simplified(lt(k(2), t))).equals_T());
+	CHECK(tau::get(simplified(lt(k(0), t))).equals_T());
+	CHECK(tau::get(simplified(lt(t, k(1)))).equals_F());
+	// the range is open, BOUNDARY acts
+	CHECK(simplified(lt(r6, k(1))) == eq(r6, k(0)));
+	// the form, not the syntax
+	CHECK(tau::get(simplified(lt(add(add(r6, k(1)), k(2)), k(9)))).equals_T());
+	CHECK(tau::get(simplified(lt(add(k(3), r6), k(9)))).equals_T());
+}
+
+TEST_CASE("simplify_atom: REMAINDER RANGE at the wrap edge") {
+	const tref x = bvv("x");
+	const tref r6 = build_bf_mod<node_t>(x, k(6));
+	// `[250, 255]`, spelled `(x % 6) ⊟ 6`
+	const tref t = add(r6, k(250));
+	CHECK(simplified(lt(t, k(252))) == lt(sub(r6, k(6)), k(252)));
+	CHECK(tau::get(simplified(lt(t, k(250)))).equals_F());
+	CHECK(tau::get(simplified(lt(k(249), t))).equals_T());
+	// the range wraps: nothing is decided
+	CHECK(simplified(lt(add(r6, k(251)), k(251)))
+		== lt(sub(r6, k(5)), k(251)));
+	CHECK(simplified(lt(add(r6, k(252)), k(255))) == neg(eq(r6, k(3))));
+}
+
+TEST_CASE("simplify_atom: REMAINDER RANGE leaves other sides alone") {
+	const tref x = bvv("x"), y = bvv("y");
+	const tref r6 = build_bf_mod<node_t>(x, k(6));
+	const tref xy = build_bf_mod<node_t>(x, y);
+	CHECK(simplified(lt(xy, k(6))) == lt(xy, k(6)));
+	const auto [p, q] = ordered(r6, y);
+	CHECK(simplified(lt(add(r6, y), k(9))) == lt(add(p, q), k(9)));
+	const tref inv = build_bf_neg<node_t>(r6);
+	CHECK(simplified(lt(inv, k(9))) == lt(inv, k(9)));
+	const tref twice = mul(k(2), r6);
+	CHECK(simplified(lt(twice, k(20))) == lt(twice, k(20)));
+	const tref wide = build_bf_cast<node_t>(r6, bvt(16));
+	CHECK(simplified(lt(wide, k(6, 16))) == lt(wide, k(6, 16)));
+	// `x % 0` folds to `x`
+	CHECK(simplified(lt(build_bf_mod<node_t>(x, k(0)), k(1))) == eq(x, k(0)));
+}
+
 TEST_CASE("simplify_atom: a type without modular arithmetic has no PIN") {
 	const auto [a, b] = ordered(tbf("x"), tbf("y"));
 	CHECK(simplified(eq(b, a)) == eq(b, a));

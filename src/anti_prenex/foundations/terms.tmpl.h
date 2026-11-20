@@ -614,26 +614,61 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		if (e.holds) return *e.holds ? tau::_T() : tau::_F();
 		return build_bf_eq<node>(e.lhs, e.rhs);
 	};
-	// BOUNDARY on `s < c`, the constant `c` spelled @p k; nullptr when no
-	// bound applies.
-	auto bounded = [&](tref s, const modular_word& c, tref k) -> tref {
-		if (c.is_zero()) return tau::_F();
+	// The range `[k, k ⊞ b ⊟ 1]` of the spelled side @p s2 when it is
+	// `u % b`, `(u % b) ⊞ k` or `(u % b) ⊟ (2ⁿ − k)`, `b` a nonzero
+	// constant, and the range does not wrap; nullopt otherwise.
+	auto remainder_range = [&](tref s2)
+		-> std::optional<std::pair<modular_word, modular_word>>
+	{
+		const tau& v = tau::get(s2);
+		const bool plus = v.child_is(tau::bf_add);
+		tref a = s2;
+		modular_word lo(width);
+		if (plus || v.child_is(tau::bf_sub)) {
+			const auto o = value(v[0].second());
+			if (!o) return std::nullopt;
+			a = v[0].first();
+			lo = plus ? *o : -*o;
+		}
+		const tau& m = tau::get(a);
+		if (!m.child_is(tau::bf_mod)) return std::nullopt;
+		const auto b = value(m[0].second());
+		if (!b || b->is_zero()) return std::nullopt;
+		modular_word hi = lo + *b - one;
+		if (hi < lo) return std::nullopt;
+		return std::pair{ std::move(lo), std::move(hi) };
+	};
+	// REMAINDER RANGE, then BOUNDARY, on `s < c`, @p s2 the spelling of @p s
+	// and @p k that of the nonzero constant `c`; nullptr when neither
+	// decides or respells.
+	auto bounded = [&](tref s, tref s2, const modular_word& c, tref k)
+		-> tref
+	{
+		// Values are unsigned and `u % b ≤ b − 1`. The range goes before
+		// BOUNDARY, whose equations near the ends it could no longer read.
+		if (const auto range = remainder_range(s2)) {
+			if (range->second < c) return tau::_T();
+			if (c <= range->first) return tau::_F();
+		}
 		if (c == one) return equation(s, constant(modular_word(width)));
 		if (c == top) return build_wff_neg<node>(equation(s, k));
 		return nullptr;
 	};
 	const tref r2 = spelled<node>(r);
 	if (const auto cr = value(r2)) {
-		const tref b = bounded(l, *cr, r2);
-		return b ? b : rebuilt(spelled<node>(l), r2);
+		// BOUNDARY: `s < 0` is `F`, before any spelling.
+		if (cr->is_zero()) return tau::_F();
+		const tref l2 = spelled<node>(l);
+		const tref b = bounded(l, l2, *cr, r2);
+		return b ? b : rebuilt(l2, r2);
 	}
 	const tref l2 = spelled<node>(l);
-	// CONSTANT RIGHT: `c < s` is `¬(s < c ⊞ 1)`.
+	// CONSTANT RIGHT: `c < s` is `¬(s < c ⊞ 1)`, `c ⊞ 1` nonzero.
 	if (const auto cl = value(l2)) {
 		if (*cl == top) return tau::_F();
 		const modular_word c = *cl + one;
 		const tref k = constant(c);
-		const tref b = bounded(r, c, k);
+		const tref b = bounded(r, r2, c, k);
 		return build_wff_neg<node>(b ? b : build_bf_lt<node>(r2, k));
 	}
 	return rebuilt(l2, r2);
