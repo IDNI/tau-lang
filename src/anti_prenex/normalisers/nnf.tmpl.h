@@ -225,6 +225,13 @@ template <NodeType node>
 tref canonically_factored_neg(tref psi) {
 	DBG(assert(psi != nullptr);)
 	if (const tref hit = neg_of<node>(psi); hit != nullptr) return hit;
+	// A nested NEG reaching its own `ψ` would be a cycle: §8's termination
+	// argument rules it out, and this catches it if it ever happens.
+	DBG(thread_local subtree_unordered_set<node> in_progress;)
+	DBG(assert(!in_progress.contains(psi));)
+	DBG(in_progress.insert(psi);)
+	DBG(struct leave { tref p; ~leave() { in_progress.erase(p); } }
+		on_exit{ psi };)
 	// `build_wff_neg` folds `¬¬ψ′` and the two constants through the hooks
 	// before the walk starts, so the walk gets `TO_NNF(¬ψ)`. This call is
 	// the first demand for `neg(ψ)`, so it fills the slot.
