@@ -198,6 +198,22 @@ canon_t literal_key(tref n) {
 	return {k, lc != rc};
 }
 
+template <NodeType node, typename F>
+bool for_each_derived_key(tref key, bool value, F&& f) {
+	using tau = tree<node>;
+	if (!value || !is_child<node>(key, tau::bf_lt)) return false;
+	const tau& lt = tau::get(key)[0];
+	const tref a = lt.first(), b = lt.second();
+	for (const tref k : { tau::build_bf_lt(b, a),
+		tau::build_bf_eq(a, b), tau::build_bf_eq(b, a) })
+	{
+		// The hooks may decide a key; a constant is no key.
+		if (tau::get(k).equals_T() || tau::get(k).equals_F()) continue;
+		if (f(k, false)) return true;
+	}
+	return false;
+}
+
 /**
  * @internal
  * @brief Level traits of the sweep: the formula level (`wff`) and the term
@@ -697,26 +713,15 @@ private:
 		return markers.push_back(m), n;
 	}
 
-	/// A strict `a < b` key holding true makes `b < a`, `a = b` and `b = a`
-	/// false: every strict order is asymmetric and irreflexive. `true` when
-	/// a key in force says otherwise, which decides the join.
+	/// Pushes the keys `for_each_derived_key` derives from @p key; `true`
+	/// when a key in force says otherwise, which decides the join.
 	bool push_asymmetry(tref key, bool value) {
 		if constexpr (!is_wff) return false;
-		if (!value || !is_child<node>(key, tau::bf_lt)) return false;
-		const tau& lt = tau::get(key)[0];
-		const tref a = lt.first(), b = lt.second();
-		for (const tref k : { tau::build_bf_lt(b, a),
-			tau::build_bf_eq(a, b), tau::build_bf_eq(b, a) })
-		{
-			// The hooks may decide a key; a constant is no key.
-			if (L::is_true(k) || L::is_false(k)) continue;
-			if (const entry* e = find_active(k)) {
-				if (e->value) return true;
-				continue;
-			}
-			push_key(k, false);
-		}
-		return false;
+		return for_each_derived_key<node>(key, value, [this](tref k, bool v) {
+			if (const entry* e = find_active(k)) return e->value != v;
+			push_key(k, v);
+			return false;
+		});
 	}
 
 	/// A compound member `l` and its complement as keys, `l` holding its

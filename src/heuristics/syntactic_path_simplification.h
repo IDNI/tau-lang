@@ -153,6 +153,18 @@ tref single_atom_complement(tref a);
 template <NodeType node>
 canon_t literal_key(tref n);
 
+/**
+ * @brief Calls @p f(k, v) for each key `k` with value `v` that the key
+ * @p key holding @p value entails by the laws of every strict order, in a
+ * fixed order; stops and returns `true` as soon as @p f returns `true`.
+ *
+ * A strict `a < b` holding true makes `b < a` false (asymmetry) and `a = b`,
+ * `b = a` false (irreflexivity); a derived key the hooks fold to a constant
+ * is skipped. This is the one place a further order derivation belongs.
+ */
+template <NodeType node, typename F>
+bool for_each_derived_key(tref key, bool value, F&& f);
+
 } // namespace idni::tau_lang
 
 #include "syntactic_path_simplification.tmpl.h"
