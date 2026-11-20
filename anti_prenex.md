@@ -197,6 +197,53 @@ atom shapes reaching the core (post phase 1), each optionally under one ¬:
       `[atm ↦ T/F]` (§3) erases every spelling of atm's key. So a guard's
       two cases `h = 0` and `h = 1` are one atom in two signs, as `h = 0`
       and `¬(h = 0)` are at every other width
+    ORDER COMPARISON cmp(a, b) of two constants of one type: −1, 0 or 1,
+      or none. On an arithmetic type (below) and on a single-atom type
+      (above) the two compare as the words their binary digits read,
+      unsigned, at any width; on a type whose owning algebra orders its
+      constants, its answer — none for a constant that denotes no single
+      value of its type; on any other type none. A finite type without
+      arithmetic is not compared: its order is its lattice's, under which
+      two constants may be incomparable. Read off what the owning algebra
+      declares, never off a BA's name
+    RANGE of a term t, held along a path by the path sweep and by the
+      ∨-join's ENVs (§3): the interval they know t lies in, an upper bound
+      (h, hs) and a lower bound (l, ls), each optional, a constant with a
+      STRICTNESS flag. A literal SETS one bound of t's RANGE when its KEY
+      is a strict order atom t < k or k < t, k a
+      constant and t none, each denoting a value of its type under every
+      assignment of its free variables (§3, `TRY_WITNESS`), as the owning
+      algebra answers — every term of an arithmetic type does — so that
+      ¬(a < b) is b ≤ a:
+          t < k  T: upper (k, strict)       k < t  F: upper (k, non-strict)
+          k < t  T: lower (k, strict)       t < k  F: lower (k, non-strict)
+      and, on an arithmetic type of width n whose t is plain — not
+      BDD-backed — when it is a BOUNDARY EQUATION t = 0 or t = 2ⁿ − 1,
+      either side written first:
+          t = 0       T: upper (1, strict)            F: lower (1, non-strict)
+          t = 2ⁿ − 1  T: lower (2ⁿ − 1, non-strict)   F: upper (2ⁿ − 1, strict)
+      The path sweep and the ∨-join read a non-strict f ≤ g whose sides
+      both denote a value as above as ¬(g < f), and match it under that
+      KEY: t ≤ k sets the upper bound (k, non-strict), k ≤ t the lower
+      bound (k, non-strict). The KEY above, which the census (§6) and
+      `[atm ↦ T/F]` (§3) share, files f ≤ g as written.
+      A bound keeps the TIGHTER of two: the smaller h, strict before
+      non-strict at equal h; dually the larger l, strict first. The RANGE
+      CROSSES when h < l, or h = l and hs or ls: no value lies within it,
+      as when one key is held both ways. LOOKUP of a key on t, a boundary
+      equation read as its order form — t = 0 as t < 1, t = 2ⁿ − 1 as
+      ¬(t < 2ⁿ − 1):
+          t < k′   T when h < k′, or h = k′ and hs;   F when k′ ≤ l
+          k′ < t   T when k′ < l, or k′ = l and ls;   F when h ≤ k′
+      and open otherwise. These are laws of every total order, dense or
+      discrete. Constants compare by the ORDER COMPARISON; a literal whose
+      constant it cannot place sets nothing
+    HANDLE of a literal: its term t when its KEY is an order atom t < k or
+      k < t against a constant k, t not one, or when it is a boundary
+      equation that sets a RANGE — whatever the type, whether its
+      constants are ordered or not; its KEY otherwise. Purely syntactic.
+      An ENV ANSWERS a handle when it holds a key with that handle, a
+      derived key included, or a RANGE of that term
 
 discharge (both valid in ANY BA — thm:boole-const):
     ∃X. f = 0   ≡   ∀_X f = 0
@@ -352,15 +399,15 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
 | `propagate_growth` | cap on `SIMPLIFY`'s pin environment (§3): a pin whose admission would push `Σ‖witnesses‖` past this factor times `Σ‖TERM_OF(pinning conjunct)‖` is refused. `4`. Read BARE from the process-wide defaults — `SIMPLIFY` runs in every phase and has no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `pin_width_max` | budget `B` of the WIDTH GUARD on arithmetic pins (§3): an affine pin may rewrite an atom `a` only into one of width `≤ max(|a|, B)`. `10`. Read BARE — `SIMPLIFY` and phase 2 have no ctx. Precision, never soundness; neither taint nor flush attaches |
-| `absorb_occ_max` | occurrence limit of the result joins' absorption pass, and of the ∨-join's shrink (§3): a part occurring in more members than this is no candidate key, a member all of whose parts exceed it stays unabsorbed, a shrink EXAMINES at most this many candidates per conjunct, asks GUARD SHAPE of at most this many non-literal parts and walks at most this many entries of the occurrence list GUARD SHAPE reads for a conjunct that is an ∨, and a changed member queues at most this many through its keys. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
-| `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), `FOLD_SMALL_UNITS` as that of a unit (§6), and the ∨-join's shrink as that of a conjunct it drops, of a member it evaluates and of a part its guard test reads (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
+| `absorb_occ_max` | occurrence limit of the result joins' absorption pass, and of the ∨-join's entailment and shrink (§3): a part occurring in more members than this is no candidate key, a member all of whose parts exceed it stays unabsorbed, an entailment test and a shrink each EXAMINE at most this many candidates — per visit and per conjunct —, GUARD SHAPE asks at most this many non-literal parts and walks at most this many live entries of the occurrence list it reads for a conjunct, a changed member queues at most this many through its handles, and a member that leaves or changes queues at most this many whose drop it refused. An index walk counts live entries only. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
+| `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), `FOLD_SMALL_UNITS` as that of a unit (§6), and the ∨-join as that of a conjunct its shrink drops, of a member its handle index files — every prover of its entailment and of its shrink, local or by resolution, is one — and of a part its guard test reads (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
 | `expand_cases` | CALL STATE: the cases pushed under the current outermost finite `EXPAND`, reset to `0` at its entry and counted at each live case over a finite block, before its push (§6) |
 | `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns its partly pushed formula with one warning (§3); a solver question posed under it ends by its deadline (§7 `ASK`). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
 | `keep_functional` | decided PER COMPONENT by the caller's callback (`ANTI_PRENEX`'s parameter): emit `∀_X`/`∃_X` symbolically instead of discharging them; in the `push_memo`/`elim_memo` keys (cache scope, below). ONE callback on a NODE, a pure function of it, held as `ctx.kf`: per component it is handed `REWRAP(body, X)` — the `∃` wrap of the whole block, its variables outermost first, over the body as that component's setup finds it: the dualised matrix for a `∀` run, the earlier components' results already in place (§5) — and per chain the canonical chain's term node, prefix and body: every chain present at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and ONCE per chain `DISCHARGE` emits in keep mode (§7), a chain not kept quantified at once. A yes ALLOWS keeping, never forces it: a closed piece of the slid chain folds (§1 transparency), and a settled sub-block with block variables still pending below its levels is quantified at once (§7). It sees each emission as built, never a later merged or rewritten chain. It reads what it needs off the node: a prefix or a variable list alone would not let a policy look at what is quantified. CONTRACT: the callback never changes once set — every call passes the same one. Two components of one block may be answered differently; every key carries its component's flag, and by the contract the flag alone, so the tables stay exact (cache scope, below) |
-| `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) — the ∨-join's merge and shrink make an ∨'s assembly depend on its grouping too, which costs such convergences, never soundness |
+| `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) — the ∨-join's entailment, merge and shrink make an ∨'s assembly depend on its grouping too, which costs such convergences, never soundness |
 | `elim_memo` | `(REWRAP(clause, X), keep_functional) → formula`, GLOBAL — the wrap node carries the ordered `X`, as in `push_memo`. The key names everything an elimination reads, so it is exact |
 | `cof_memo` | `(term, x) → (f₀, f₁, p, usable, pin)`, GLOBAL. Filled and read by `COF` alone, which `SIMPLIFY`'s equality propagation calls on backed terms (§3) under `(TERM_OF(c), y)` — a free `y` of an `X`-free term, where every other caller asks about a block variable of a BDD-backed term; consumers of `COF`: the phase-4 pin matches — `TRY_WITNESS` in COF mode, the case pin — and `DECOMPOSE_ARMS`'s pin arm, the same test met at a decomposition's atom: pin iff `usable ∧ f₀ ∪ f₁ = 1`, witness `f₁′`, residual `p = 0`, STRICT when `p` folds to `0` (§3, `TRY_WITNESS`); and `FOLD_DECIDED`. Every consumer forms the key itself, `TERM_OF(·)`, before calling `COF`. Pure functions of the key — a chain the term carries is part of it |
 | `plain_cof_memo` | `(term, y) → (f₀, f₁, p, usable, pin)`, GLOBAL. The plain regime's pin records: `SIMPLIFY`'s equality propagation in phases 1 and 2 (§3) records its match under `(TERM_OF(c), y)`, the cofactors taken by substitution. The substitution stops at an arithmetic operator or a cast, where no expansion holds (§7, the router): an occurrence below one stays, and the record is not usable. Apart from `cof_memo`: a term with no decision variable is one node in both regimes, and the two recipes record different cofactors — a substitution reaches into a leaf outside arithmetic, a restrict into none. Read BARE — `SIMPLIFY` has no ctx. Pure functions of the key |
@@ -370,6 +417,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `normalize_arith_memo` | `plain term → NORMALIZE_ARITH(term)` (§3), GLOBAL. Read BARE — `SIMPLIFY_ATOM` has no ctx. Pure function of the key |
 | `atoms_memo` | `formula node → the atoms reachable in it through ∧, ∨ and ¬ alone` — units, references and temporal operators are opaque (§4), so a reference's formula argument contributes none — GLOBAL, purely structural. Read by the occurrence guard of `[atm ↦ T/F]` (§10) |
 | `shrink_memo` | `(c, d) → bool`: whether `d` EVALUATES TO `T` under `ENV(c)` (§3, the ∨-join's shrink), GLOBAL. Read BARE — the joins have no ctx. Pure function of the key |
+| `entail_memo` | `(e, d) → bool`: whether `d` EVALUATES TO `T` under `ENV⁺(e)` (§3, the ∨-join's entailment), GLOBAL. Read BARE — the joins have no ctx. Pure function of the key |
 | `solver_memo` | canonical closed query → `sat`/`unsat`/`unknown`, the query's terms in `FINISH_TERMS`' spelling (§3), so its keys are canonical. GLOBAL — valid per solver configuration, flushed when it changes (cache scope, below) |
 | `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by the own sweeps of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
 
@@ -382,7 +430,7 @@ COMPONENT STATE — `type`, `prio`, the six component knobs and
 lives for that component alone. PHASE STATE — `order` and the callback `kf` —
 is the same for every component of phase 4: the global order (§1), read
 again by phase 5's two `SIMPLIFY`s (§3), and the caller's callback. GLOBAL —
-`taint_count` and the twelve tables — outlives the call (cache scope, below).
+`taint_count` and the thirteen tables — outlives the call (cache scope, below).
 CALL STATE — `expand_depth` and `expand_cases` — is shared by every
 component of the call, since an `EXPAND`'s cases push blocks that set up
 components of their own.
@@ -409,8 +457,8 @@ names everything its entries depend on. The variable set is explicit: the
 ordered `X` of `push_memo`/`elim_memo` fixes the type, every atom's block
 subset (`FV(atm) ∩ P = FV(atm) ∩ X`), and the relative prios; `cof_memo`
 and `plain_cof_memo` carry their variable; `atoms_memo`, `term_of_memo`,
-`mem_size_memo`, `simplify_term_memo`, `normalize_arith_memo` and
-`shrink_memo` are purely structural;
+`mem_size_memo`, `simplify_term_memo`, `normalize_arith_memo`,
+`shrink_memo` and `entail_memo` are purely structural;
 `solver_memo` and `qbf_memo` involve none. `keep_functional` joins `push_memo`'s and
 `elim_memo`'s keys alone — their entries embed `DISCHARGE`'s output, which
 the flag switches, with `kf`'s answer on each chain it emits (§7), a pure
@@ -1084,13 +1132,25 @@ elimination and the tautology dual, every literal of a junction applied to its
 siblings as ONE simultaneous environment (§10), each literal keyed by its KEY
 (§1), so that in a single-atom type `l = r′` holds the opposite of `l = r` —
 a strict atom `a < b` it holds TRUE making `b < a`, `a = b` and `b = a` FALSE
-too, by asymmetry and irreflexivity, laws of every strict order, so no type
-is asked — constants
+too, by asymmetry and irreflexivity, laws of every strict order; a literal
+that sets a RANGE (§1), a derived key included, tightens its term's RANGE,
+which answers every key on that term an exact match misses (§1 LOOKUP) — a
+RANGE that crosses decides the junction as a key held both ways does. Each
+bound of a RANGE lives while the key that set it is in force on the path
+WITH THE VALUE that set it: under a binder over a variable of its term it
+is SUSPENDED with that key (§4), and a key held again inside the binder
+sets its own bound, which replaces a suspended one whatever its tightness;
+leaving a frame restores the RANGES with the keys. Once a junction's
+literals are all applied, a literal STRICTLY looser than its term's RANGE
+on its side folds as one its frame already holds — in a conjunction the
+weaker bound goes, `c < 2 ∧ c < 5` keeping `c < 2`, in a disjunction the
+stronger, `c < 2 ∨ c < 5` keeping `c < 5` — and a tie, `t < 1` beside
+`t = 0`, folds nothing — constants
 folding through the construction hooks; a COMPOUND GUARD member of a junction (§1,
 `guard_size_max`) is a key like a literal — `g` holds its frame's value and
 `neg(g)`, demanded and cached, the opposite, each matched as a whole node.
-Neither pass re-spells an atom (inv. 4). Absorption, the ∨-join's merge
-and shrink, and canonical assembly are NOT `SIMPLIFY`'s: they belong to the
+Neither pass re-spells an atom (inv. 4). Absorption, the ∨-join's entailment,
+merge and shrink, and canonical assembly are NOT `SIMPLIFY`'s: they belong to the
 result joins at the construction sites; `SIMPLIFY` rewrites in place, and a chain keeps its nesting
 minus, or with, its rewritten members. One IMPLICIT parameter, the block `X`
 in scope — bound by the caller (orientation, below) — one option,
@@ -1302,7 +1362,10 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
   spelled side's top. An equation made here is
   spelled as an equation of its regime (above), as every new atom is: in
   `bv[8]`, `x ⊞ 1 < 1` becomes `x = 255`; in the backed regime its sides are
-  first converted to BDDs, as at the push's start (§4).
+  first converted to BDDs, as at the push's start (§4). On a plain side the
+  path sweep and the ∨-join's ENVs read BOUNDARY's equations back as the
+  RANGE they came from (§1): `t = 0` as `t < 1`, `t = 2ⁿ − 1` as
+  `¬(t < 2ⁿ − 1)`.
 
 Then the decision runs as above.
 
@@ -1400,8 +1463,9 @@ The remaining primitives are defined by their contracts alone:
   re-wraps. Every ∧/∨ chain comes back in CANONICAL ORDER, re-joined in the
   content order of its converted members as the joins emit it, so a
   whole-node match against a canonical join — a guard's `neg` — holds after
-  the conversion — unless the re-join's merge or shrink changes a member,
-  which loses the match: precision only. One memoised walk.
+  the conversion — unless the re-join's entailment, merge or shrink removes
+  or changes a member, which loses the match: precision only. One memoised
+  walk.
 - `FINISH_TERMS(φ)` — the call's ONE spelling, at phase 5, after the two
   `SIMPLIFY`s (above): every BDD-backed term of `φ` spelled plain wherever
   it sits — under a binder, a re-wrap's included, under a temporal operator, inside a
@@ -1491,13 +1555,30 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
          member all of whose parts exceed it stays unabsorbed (precision,
          never soundness — EXPAND's cases share nearly every part and are
          skipped for free).
-      2. MERGE AND SHRINK, only when some member is an ∧, to a fixpoint.
+      2. ENTAILMENT, MERGE AND SHRINK, only when some member is an ∧, to a
+         fixpoint.
          A QUEUE of members, first all of them in the content order (§1).
-         A VISIT of e: MERGE first, then SHRINK on each conjunct of e in the
-         content order, every test on the members as they then stand; the
-         visit's drops apply together, and the changed e re-enters once.
-         // the verdict on c reads c and d alone, so one drop changes no
-         //   other conjunct's verdict
+         A VISIT of e: ENTAILMENT first, then MERGE, then SHRINK on each
+         conjunct of e in the content order, every test on the members as
+         they then stand. Drops apply ONE AT A TIME: the visit keeps the set
+         of e's conjuncts dropped so far, every later test reads e's CURRENT
+         parts — its parts minus that set — and the changed e re-enters
+         once, at the end of the visit.
+         // RESOLUTION's verdict on c reads e's other conjuncts: two drops
+         //   that each lean on the other's conjunct are unsound together
+         ENTAILMENT: e, of any size, leaves when another member d with
+           |d| ≤ guard_size_max EVALUATES TO T under ENV⁺(e). An ENV⁺(e)
+           that binds one key both ways, or whose RANGE crosses, means e is
+           F: e leaves. No GUARD SHAPE: a whole member leaves, as in
+           absorption.
+           ENV⁺(e): the KEYs of e's literal conjuncts — a literal member is
+             its own one — each with its own sign, the keys the path sweep
+             derives from them, and the RANGES (§1) they set.
+             // e ∨ d = d when e ⊨ d, any BA; d folding to T under e's
+             //   literal conjuncts proves it. Step 1's d ∨ (d ∧ e′) = d is
+             //   the case where d's parts are literal conjuncts of e;
+             //   absorption through any other part stays step 1's
+           entail_memo (§1) holds the verdict of EVALUATES per (e, d).
          MERGE: a member d whose parts are e's but for one literal part —
            l in e, the literal with l's KEY (§1) and the other sign in d:
            both leave, SIMPLIFIED_AND_JOIN of the shared parts enters.
@@ -1507,49 +1588,75 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
            //   signature hit is confirmed on the part sets
          SHRINK: a conjunct c of e — c a literal or an ∨ of literals, |c| ≤
            guard_size_max; a member that is no ∧ is its own one conjunct —
-           leaves e when another member d with |d| ≤ guard_size_max
-           EVALUATES TO T under ENV(c), and GUARD SHAPE allows it.
-           ENV(c): the KEYs of c's literals, each with the other sign, and
-             the keys the path sweep derives from them (§3 SIMPLIFY: a
-             strict a < b holding T makes b < a, a = b, b = a F). ONE
-             derivation serves the sweep and this step. An ENV(c) that
-             binds one key both ways means c is T: c leaves e.
-             // d ∨ (c ∧ e′) = d ∨ e′ when ¬c ⊨ d, any BA. ENV(c) reads c
-             //   ALONE, never e's other conjuncts: those are e's branch
-           EVALUATES: bottom-up over d, three-valued, building no node (the
-             derived keys of ENV(c) aside) — a literal takes its KEY's value
-             under ENV(c) or stays open; ∧ and ∨ fold; anything else (a
-             binder, a temporal operator, a reference) stays open. T only
-             when d's root folds to T.
-           CANDIDATES: from an index KEY → members over the members with
-             |d| ≤ guard_size_max, keyed by the KEYs of their literals
-             reached through ∧ and ∨ alone; a candidate holds a key of
-             ENV(c), derived ones included, and each of its conjuncts holds
-             one (else d cannot fold to T). The lists are in the content
-             order, and at most absorb_occ_max candidates are EXAMINED per
-             c, filter failures counted.
-           GUARD SHAPE: asked only after EVALUATES gave T. A member x ≠ e
-             whose conjuncts are exactly conjuncts(c̄) is asked nothing: x
-             is the guard's other half and nothing else, the conditional's
-             branch there is T, and GUARD_SPLIT(e, x) = c ∧ NEG(e′) is the
-             De Morgan of e′ ∨ x while e′ is one member. The drop is
-             refused when, for any other member x ≠ e of any size and any
-             group,
+           leaves e when a PROVER holds, another member d with |d| ≤
+           guard_size_max, and GUARD SHAPE allows it:
+             LOCAL — d EVALUATES TO T under ENV(c);
+             RESOLUTION — c a literal, and every part of d lies among e's
+               current parts but c, save exactly one: a literal l that
+               EVALUATES TO T under ENV(c).
+           // LOCAL: d ∨ (c ∧ e′) = d ∨ e′ when ¬c ⊨ d, any BA.
+           //   RESOLUTION: the same when e′ ∧ ¬c ⊨ d — d's other parts lie
+           //   in e′, and ¬c ⊨ l
+           ENV(c): the KEYs of c's literals, each with the other sign, the
+             keys the path sweep derives from them (§3 SIMPLIFY: a strict
+             a < b holding T makes b < a, a = b, b = a F), and the RANGES
+             (§1) they set. ONE derivation and one reading of RANGES serve
+             the sweep and this step. An ENV(c) that binds one key both
+             ways, or whose RANGE crosses, means c is T: c leaves e.
+             // ENV(c) reads c ALONE, never e's other conjuncts: those are
+             //   e's branch
+           EVALUATES, under ENV(c) or ENV⁺(e): bottom-up over d,
+             three-valued, building no node (the derived keys aside) — a
+             literal takes its KEY's value under the ENV, else the value
+             the ENV's RANGE of its term gives its KEY (§1 LOOKUP), or stays
+             open; ∧ and ∨ fold; anything else (a binder, a temporal
+             operator, a reference) stays open. T only when d's root folds
+             to T.
+           CANDIDATES, for ENTAILMENT and both provers: the HANDLE INDEX
+             handle → members, over the members with |d| ≤ guard_size_max,
+             files each literal reached through ∧ and ∨ alone under its
+             HANDLE (§1). An ENV's candidates are the members filed under a
+             handle it ANSWERS (§1), taken handle by handle in the order the
+             ENV binds them — the content order of the literals it reads —
+             each list in the content order. A candidate of ENTAILMENT or
+             LOCAL holds in each of its conjuncts a handle the ENV answers
+             (else d cannot fold to T); a candidate of RESOLUTION has its
+             one part outside e's current parts but c a literal whose handle
+             ENV(c) answers. At most absorb_occ_max candidates are EXAMINED
+             per ENTAILMENT test and per c, one walk serving both provers,
+             filter failures counted. A walk erases each dead entry it meets
+             — one of a member that left or changed — and counts live
+             entries alone.
+           GUARD SHAPE: asked of a SHRINK drop only after its prover held.
+             A member x ≠ e whose parts outside e's current parts are
+             exactly conjuncts(c̄) is asked nothing: x is S ∧ c̄ with S among
+             e's parts, FACTORED NEGATION (TO_NNF) strips S from x and e
+             alike, and on the residues x is the guard's other half and
+             nothing else, the conditional's branch there is T, and
+             GUARD_SPLIT(e, x) = c ∧ NEG(e′) is the De Morgan of e′ ∨ x while
+             e′ is one member. The drop is refused when, for any other member
+             x ≠ e of any size and any group,
                GUARDS(c, conjuncts(x)) ≠ ⊥ — c a part of e that guards x;
                or c ∈ GUARDS(p, conjuncts(e)) for a part p of x — c lies in
                  the complement of a guard of x.
              The parts p asked: those of x reached through ∧ and ∨ alone
-             that hold a KEY of c. A LITERAL part needs no NEG and no list
-             walk: only the part c̄ can guard c, so one look at step 1's
-             occurrence list of c̄ answers for every literal part,
-             uncapped. The NON-LITERAL parts come from an index KEY →
+             that hold a KEY of c. A LITERAL part needs no NEG: only the
+             part c̄ can guard c, so for c a literal the members on step 1's
+             occurrence list of c̄ answer for every literal part — each one
+             the exception above does not cover refuses — at most
+             absorb_occ_max of its live entries walked; past that the drop
+             is refused. The NON-LITERAL parts come from an index KEY →
              (member, part) over every member's top-level non-literal parts
-             of at most guard_size_max nodes, built at the join's first
-             positive evaluation; past absorb_occ_max of them the drop is
-             refused. For c an ∨ of literals, the members x of the first
-             clause — those holding all of conjuncts(c̄) — are sought along
-             the shortest occurrence list among conjuncts(c̄), at most
-             absorb_occ_max of its entries; past that the drop is refused.
+             of at most guard_size_max nodes, built when a shrink prover
+             first held; past absorb_occ_max of them the drop is refused.
+             For c an ∨ of literals, the members x of the first clause —
+             those holding all of conjuncts(c̄) — are sought along the
+             shortest occurrence list among conjuncts(c̄), at most
+             absorb_occ_max of its live entries; past that the drop is
+             refused.
+             A member the exception covers is asked nothing on any of these
+             paths. A refusal is filed under the member x that refused it,
+             in an index refuser → refused members.
              // NEG negates a conditional (g ∧ A) ∨ (ḡ ∧ B) branch-wise only
              //   while GUARD_OF finds it among the join's members; a drop
              //   that hides g from it puts NEG back on De Morgan. A refusal
@@ -1559,17 +1666,22 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
              //   join's absorption
              GUARDS demands p̄ as GUARD_SPLIT does — NEG of a non-literal
              part within guard_size_max, cached (§1 neg).
-           shrink_memo (§1) holds the verdict of EVALUATES per (c, d).
+           shrink_memo (§1) holds the verdict of LOCAL's EVALUATES per
+             (c, d).
          A member a step changed or built re-enters through the insert rules
          above — it may decide the join (T), be a member already, or
          flatten — and the compound-guard rule of the insert rules runs once
          more on it. Then are queued, in the content order: the member
          itself; every member that EXAMINED its earlier self as a candidate
-         (MERGE or SHRINK), filter failures included — a built member has
-         no earlier self; and, when it has at most guard_size_max nodes,
-         the members already visited with a conjunct c whose ENV(c) binds a
-         KEY it holds, from an index ENV key → (member, conjunct) filled as
-         the visits compute ENV(c), under absorb_occ_max.
+         (ENTAILMENT, MERGE or SHRINK), filter failures included — a built
+         member has no earlier self; and, when it has at most
+         guard_size_max nodes, the members already visited with a conjunct
+         c whose ENV(c) answers a HANDLE it holds, from an index ENV handle
+         → (member, conjunct) filled as the visits compute ENV(c), under
+         absorb_occ_max. A member that LEAVES by ENTAILMENT or MERGE, or
+         that SHRINK changed, queues the members whose drop it refused,
+         from the refuser index, under absorb_occ_max; a drop a cap refused
+         has no refuser and is queued by nothing.
          // a member not yet visited needs no re-queue: its visit reads the
          //   members as they then stand
       3. ABSORPTION once more, when step 2 changed a member.
@@ -1581,8 +1693,9 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
     only when the live members span at least two groups. GUARD SHAPE asks
     members of every group. The result gets the closed_join facet.
     // a join flattened into an enclosing one pays for its new pairs only.
-    //   Exact while no cap bit and no drop was refused: MERGE, ABSORPTION
-    //   and EVALUATES read their two members alone. A refusal reads third
+    //   Exact while no cap bit and no drop was refused: ABSORPTION,
+    //   ENTAILMENT, MERGE and both provers of SHRINK read their two members
+    //   alone. A refusal reads third
     //   members, and a pair it refused stays skipped after that member
     //   leaves an enclosing join — precision only, as a cap
     Then ⋁ members EMITTED IN THE CONTENT ORDER (§1): insertion order drives
@@ -1599,21 +1712,22 @@ SIMPLIFIED_AND_JOIN — the dual: empty join T, T skipped, F decides, top-level 
     guard against its cached neg as a member or an ∧-group of members → F,
     absorption d ∧ (d ∨ e) = d under the same index and limit, members emitted
     in the content order.
-    No merge, no shrink, no closed groups: those steps are the ∨-join's
-    alone, and its assembly stays AC-canonical.
+    No entailment, no merge, no shrink, no closed groups: those steps are
+    the ∨-join's alone, and its assembly stays AC-canonical.
 ```
 
 The joins READ `neg(r)` and never demand it — save the ∨-join's GUARD SHAPE
-test, which asks GUARDS after a positive evaluation only: a guard whose
+test, which asks GUARDS only after a shrink prover held: a guard whose
 negation no one has computed takes no part. Negating every small member of
 every join costs more than its folds return.
 
 Shallow by design: every operand is already simplified (invariant 6), so only
 the members' top-level interaction is new — exactly what the insert rules,
-the absorption pass and the ∨-join's merge and shrink cover. A member is
-never descended into — save by the shrink, which reads a conjunct c of a
-member and evaluates a member of at most guard_size_max nodes, both
-without rewriting them — and `SIMPLIFIED_AND_JOIN` does **no equality
+the absorption pass and the ∨-join's entailment, merge and shrink cover.
+A member is never descended into — save by the entailment test and the
+shrink, which read a member's literal conjuncts or one conjunct c of it,
+and evaluate a member of at most guard_size_max nodes, all without
+rewriting them — and `SIMPLIFIED_AND_JOIN` does **no equality
 propagation** between members:
 conjuncts that must interact at term level — every `SIMPLIFY(atm ∧ …)`
 construction of §6 — still go through `SIMPLIFY`.
@@ -1812,7 +1926,8 @@ phase 0) makes the descent capture-safe. `SIMPLIFY`
 DESCENDS into a unit's body with both passes: a pin, or a key, of an
 enclosing conjunction holds throughout that conjunction's scope, so rewriting
 or folding its occurrences inside the unit is sound; a pin or key is SUSPENDED
-under a binder over its variable, or over a variable of the pin's witness;
+under a binder over its variable, or over a variable of the pin's witness,
+and a RANGE's bound (§1) with the key that set it;
 the pinning conjunct remains in place (§3). Everything else treats a unit as
 an opaque leaf — the census does
 not descend, a unit is never a disjunctive conjunct (`EXPAND` reads no members out of one), and settledness
@@ -2299,9 +2414,9 @@ re-enters here for the next disjunct. A case's state is an ordinary push
 key, so SHARING is `push_memo` firing: two cases that converge (same
 surviving dependent conjuncts, same pending disjuncts) are one key, solved
 once. Everything is arranged for that convergence: children assemble in the
-content order (§3, joins) — the ∨-join's merge and shrink make an ∨'s
-assembly depend on its grouping too — X-free material leaves the key at birth
-(`PUSH_BLOCK`) — which also keeps a decomposition's guard residue out of
+content order (§3, joins) — the ∨-join's entailment, merge and shrink make
+an ∨'s assembly depend on its grouping too — X-free material leaves the key
+at birth (`PUSH_BLOCK`) — which also keeps a decomposition's guard residue out of
 sub-push keys — the witness steps and the pin arm substitute pins out, and
 the settle move drains finished variables. Merging is best-effort — a missed
 merge costs time, never soundness. Pending disjuncts are never specialised
@@ -3785,8 +3900,8 @@ inside it.
 | negative trees (§1) | no edge: under every rewrite of the push — substitution, propagation, unit elimination, cofactoring — a tree stays a tree or shrinks; only dualisation flips it, at a block boundary. No rewrite adds a literal of another type, so a final tree stays final; a mixed tree is a disjunctive conjunct under the rows of 2d and `EXPAND` |
 | `TO_NNF`, factored negation (§3) | `NEG(rests)` recurses on a NEW node, not a subformula — but every residue member lost the shared conjuncts, so `\|rests\|` is strictly below the negated disjunction's |
 | `TO_NNF`, `GUARD_SPLIT` (§3) | `NEG` recurses on `SIMPLIFIED_AND_JOIN(P ∖ {p})` and `SIMPLIFIED_AND_JOIN(Q ∖ G)`, NEW nodes — but each lost its guard and the whole other member, so each is strictly below the negated disjunction |
-| `SIMPLIFIED_OR_JOIN`'s merge and shrink (§3) | no recursion edge in the queue: every step removes a member or a conjunct of one, and a re-queue follows a step, so the fixpoint ends within the members' total size; a changed member re-enters through the insert rules only |
-| the shrink's GUARD SHAPE test (§3) | `NEG(p)` for a part `p` of `e` or of another member, `\|p\| ≤ guard_size_max`, demanded only after a positive evaluation. `\|NEG(ψ)\|₈ ≤ \|ψ\|₈`, and every ∨-join built inside `NEG(φ)` has at least two members of total `\|·\|₈ ≤ \|φ\|₈`, so each part its shrink negates is strictly below `\|φ\|₈`: no `NEG` re-enters a node in progress, and the work under one demand is bounded by `guard_size_max` |
+| `SIMPLIFIED_OR_JOIN`'s entailment, merge and shrink (§3) | no recursion edge in the queue: every step removes a member or a conjunct of one — entailment a member, merge two members for one smaller, the shrink, local or by resolution, a conjunct — and a re-queue follows a step, a member that leaves or changes queuing those it refused, so the fixpoint ends within the members' total size; a changed member re-enters through the insert rules only |
+| the shrink's GUARD SHAPE test (§3) | `NEG(p)` for a part `p` of `e` or of another member, `\|p\| ≤ guard_size_max`, demanded only after a shrink prover held. `\|NEG(ψ)\|₈ ≤ \|ψ\|₈`, and every ∨-join built inside `NEG(φ)` has at least two members of total `\|·\|₈ ≤ \|φ\|₈`, so each part its shrink negates is strictly below `\|φ\|₈`: no `NEG` re-enters a node in progress, and the work under one demand is bounded by `guard_size_max` |
 
 An elimination method does not re-enter `ANTI_PRENEX` itself. The one
 re-entry is the tau algebra's probes on a constant, which run `ANTI_PRENEX` on
@@ -3890,24 +4005,36 @@ algorithm's:
   every conjunct of the site: the copies overlap.
 - **Unit elimination sweeps once.** Inside `SIMPLIFY`, the literal
   conjuncts' truth assignments bind DISTINCT atoms — a complement pair has
-  already decided the junction — so they commute: apply them as one
+  already decided the junction — or tighten one term's RANGE (§1), whose
+  bounds keep the tighter of what they are given, a crossing deciding the
+  junction as a complement pair does — so they commute: apply them as one
   simultaneous environment in one sweep over the non-literal siblings, not
-  one literal at a time with a restart per change. A compound guard key
+  one literal at a time with a restart per change; the looser bounds of a
+  junction fold once all its literals are applied. A RANGE's bound holds its
+  constant as a word in [0, 2ⁿ) on an arithmetic type, the boundary
+  constants 1 and 2ⁿ − 1 included, so no node is built, and the constant
+  node on any other; a looked-up constant is read only once its term is
+  found to have a RANGE. A compound guard key
   binds its node as a whole, met before any atom inside it, so it commutes
   with them too.
-- **The ∨-join pays for its new pairs only.** Its merge and shrink test
-  pairs of members, and a join's result is flattened into enclosing joins
-  again and again. The `closed_join` facet lets an enclosing join skip the
-  pairs an earlier join already tested, and `shrink_memo` turns a repeated
-  evaluation into a lookup wherever a join is called. Per join: one sort
-  into the content order, the indices, a hash lookup per literal part for
-  MERGE, at most absorb_occ_max candidates examined per conjunct of at most
-  guard_size_max nodes, and per drop one occurrence lookup for the literal
-  guard parts and at most absorb_occ_max non-literal ones.
+- **The ∨-join pays for its new pairs only.** Its entailment, merge and
+  shrink test pairs of members, and a join's result is flattened into
+  enclosing joins again and again. The `closed_join` facet lets an
+  enclosing join skip the pairs an earlier join already tested, and
+  `shrink_memo` and `entail_memo` turn a repeated evaluation into a lookup
+  wherever a join is called. Per join: one sort into the content order,
+  the indices, a hash lookup per literal part for MERGE, per visit one
+  ENV⁺(e) linear in e's width, every ENV answering a key or a handle in
+  O(1) at any width, at most absorb_occ_max candidates examined per
+  entailment test and per conjunct, each of at most guard_size_max nodes,
+  and per drop at most absorb_occ_max live entries of an occurrence list
+  for the literal guard parts and at most absorb_occ_max non-literal ones.
+  An index walk erases each dead entry it meets, once, so that walk is
+  paid by the entry's insertion.
 - **Both passes of `SIMPLIFY` are context-sensitive.** A node's result
-  depends on the keys, or pins, in force on its path, so their memos are
-  keyed by (node, environment version), and a shared subtree met under two
-  environments is two computations: the first bullet's per-node caching
+  depends on the keys and the RANGES they set (§1), or the pins, in force
+  on its path, so their memos are keyed by (node, environment version), and a
+  shared subtree met under two environments is two computations: the first bullet's per-node caching
   holds per environment, never across. The sweep is the EXISTING path
   simplifier, spelling-preserving; propagation is its own pass before it.
 - **`|φ|` and `FV(φ)` are computed once per node and memoised on it (§1),
@@ -3916,8 +4043,9 @@ algorithm's:
   sort keys, and every `X ∩ FV` test in this document O(1).
 - **The result tables are caches, never premises.** `push_memo`, `elim_memo`,
   `cof_memo`, `plain_cof_memo`, `solver_memo`, `qbf_memo`, `term_of_memo`,
-  `mem_size_memo`, `simplify_term_memo`, `normalize_arith_memo` and
-  `shrink_memo` (§1) may be absent altogether — a build without caching, the
-  Debug build — so no result may depend on a hit: a miss costs time and
-  nothing else. The structural facets are not caches and always exist: `|·|`,
-  `neg`, `closed_join`, the negative-tree flag, and `atoms_memo`.
+  `mem_size_memo`, `simplify_term_memo`, `normalize_arith_memo`,
+  `shrink_memo` and `entail_memo` (§1) may be absent altogether — a build
+  without caching, the Debug build — so no result may depend on a hit: a
+  miss costs time and nothing else. The structural facets are not caches
+  and always exist: `|·|`, `neg`, `closed_join`, the negative-tree flag,
+  and `atoms_memo`.
