@@ -89,6 +89,12 @@ bool syntactic_path_simplification_wff_comp(tref l, tref r) {
 // never for a binder pushed as a compound key that no sibling repeats.
 // Entering a binder advances the environment version, since it changes
 // which keys apply.
+//
+// A key that bounds a term against a constant also tightens that term's
+// RANGE (anti_prenex.md §1), which answers the keys on the term an exact
+// lookup misses. A bound lives while the key that set it is in force with
+// the value that set it, so it is captured with that key; it changes on the
+// key's undo record and version.
 
 /**
  * @brief Modes of the path sweep.
@@ -118,8 +124,7 @@ size_t single_atom_equation_type(tref a) {
 
 namespace literal_key_detail {
 
-/// A side of an equation of a single-atom type is a constant, whose
-/// complement is again one.
+/// A constant side of an atom: `0`, `1` or a BA constant.
 template <NodeType node>
 bool is_constant_side(tref s) {
 	const tree<node>& t = tree<node>::get(s);
@@ -158,6 +163,57 @@ std::pair<tref, bool> strip_complement(tref s, size_t type) {
 			return { c, true };
 	}
 	return { s, false };
+}
+
+/// An atom between a term and a constant: `t < k`, `k < t`, or `t = k` in
+/// either orientation. The sides keep their right siblings: `term` is
+/// trimmed where it is stored.
+struct constant_atom {
+	enum shape_t : uint8_t { below, above, equal }; // t < k, k < t, t = k
+	tref term; tref constant; shape_t shape;
+};
+
+template <NodeType node>
+std::optional<constant_atom> constant_atom_of(tref key) {
+	using tau = tree<node>;
+	const tau& t = tau::get(key);
+	if (!t.is(tau::wff)) return std::nullopt;
+	const tau& c = t[0];
+	const bool lt = c.is(tau::bf_lt);
+	if (!lt && !c.is(tau::bf_eq)) return std::nullopt;
+	const tref l = c.first(), r = c.second();
+	const bool lk = is_constant_side<node>(l), rk = is_constant_side<node>(r);
+	if (lk == rk) return std::nullopt;
+	if (!lt) return constant_atom{ lk ? r : l, lk ? l : r, constant_atom::equal };
+	return rk ? constant_atom{ l, r, constant_atom::below }
+		: constant_atom{ r, l, constant_atom::above };
+}
+
+/// Of a BOUNDARY EQUATION `t = 0` or `t = 2ⁿ − 1` (§1 RANGE), on a type with
+/// arithmetic and a modular width n, `t` not BDD-backed: whether its constant
+/// is the top, `2ⁿ − 1`; nullopt for any other atom.
+template <NodeType node>
+std::optional<bool> boundary_top(const constant_atom& a, size_t type) {
+	using tau = tree<node>;
+	if (a.shape != constant_atom::equal) return std::nullopt;
+	if (tau_term_bdd_handle<node>::is_bdd_backed(a.term)) return std::nullopt;
+	if (pack_modular_width<node>(type) == 0
+		|| !pack_type_has_arith_ops<node>(type)) return std::nullopt;
+	const tau& k = tau::get(a.constant);
+	if (k.equals_0()) return false;
+	if (k.equals_1()) return true;
+	const auto bits = pack_modular_bits<node>(type, a.constant);
+	if (!bits) return std::nullopt;
+	if (bits->find('1') == std::string::npos) return false;
+	if (bits->find('0') == std::string::npos) return true;
+	return std::nullopt;
+}
+
+/// The constant 1 or 2ⁿ − 1 of a boundary equation over @p type, as a word.
+template <NodeType node>
+modular_word boundary_word(size_t type, bool top) {
+	const modular_word one(pack_modular_width<node>(type), 1);
+	return top ? -one : one;
 }
 
 } // namespace literal_key_detail
@@ -259,6 +315,18 @@ bool for_each_derived_key(tref key, bool value, F&& f) {
 		if (f(fk.key, fk.flipped)) return true;
 	}
 	return false;
+}
+
+template <NodeType node>
+tref formula_literal_handle(tref n) {
+	using namespace literal_key_detail;
+	const tref key = formula_literal_key<node>(n).key;
+	const auto a = constant_atom_of<node>(key);
+	if (!a) return key;
+	if (a->shape != constant_atom::equal
+		|| boundary_top<node>(*a, find_ba_type<node>(key)))
+			return tree<node>::trim_right_sibling(a->term);
+	return key;
 }
 
 /**
@@ -363,7 +431,7 @@ struct path_sweep {
 		DBG(assert(tau::use_hooks);) // every fold below is a construction hook
 		tref res = sweep(root);
 		DBG(assert(markers.empty() && frames.empty() && undo.empty()
-			&& bound.empty());)
+			&& bound.empty() && ranges.empty() && range_undos.empty());)
 		return res;
 	}
 
@@ -377,9 +445,30 @@ private:
 	struct undo_record {
 		tref key; bool had_previous; entry previous;
 		uint64_t version_before;
+		bool range_changed = false; // undone with the top of `range_undos`
 	};
 	subtree_unordered_map<node, entry> keys;
 	std::vector<undo_record> undo;
+	/// A bound's constant: a word on a type whose constants compare as
+	/// words, the constant node on any other.
+	struct order_point { std::optional<modular_word> word; tref constant = nullptr; };
+	/// One side of a RANGE and the key, with the value, that set it;
+	/// `key` is nullptr for a side never set.
+	struct range_bound {
+		order_point at; bool strict = false;
+		tref key = nullptr; bool value = false;
+	};
+	struct range { size_t type; bool words; range_bound upper, lower; };
+	/// The side of its term's RANGE a key sets.
+	struct range_source {
+		tref term; size_t type; bool words; bool upper; order_point at;
+		bool strict;
+	};
+	struct range_undo { tref term; bool upper; bool fresh; range_bound previous; };
+	/// The RANGE of each term bounded on this path (§1 RANGE).
+	subtree_unordered_map<node, range> ranges;
+	std::vector<range_undo> range_undos;
+
 	/// The variables of the binders open along the traversal path, and
 	/// each variable's positions on that stack (innermost last). A key
 	/// applies to a node only if none of its free variables is bound by
@@ -427,22 +516,183 @@ private:
 		it->second.pop_back();
 		bound.pop_back();
 	}
-	void push_key(tref key, bool value) {
+	/// `true` when the RANGE the key tightens crosses; @p source, when
+	/// given, receives what the key sets in a RANGE.
+	bool push_key(tref key, bool value,
+		std::optional<range_source>* source = nullptr)
+	{
 		const entry e{value, 0, bound.size()};
 		auto [it, fresh] = keys.try_emplace(key, e);
 		undo.push_back({key, !fresh, fresh ? entry{} : it->second,
 				version});
 		version = ++next_version;
 		if (!fresh) it->second = e;
+		if constexpr (!is_wff) return false;
+		auto s = range_source_of(key, value);
+		if (!s) return false;
+		const bool crossed = bind_range(*s, key, value);
+		if (source) *source = std::move(s);
+		return crossed;
 	}
 	void pop_keys_to(size_t mark) {
 		while (undo.size() > mark) {
 			const undo_record& u = undo.back();
 			if (u.had_previous) keys[u.key] = u.previous;
 			else keys.erase(u.key);
+			if (u.range_changed) {
+				range_undo& ru = range_undos.back();
+				if (ru.fresh) ranges.erase(ru.term);
+				else {
+					range& r = ranges.find(ru.term)->second;
+					(ru.upper ? r.upper : r.lower) =
+						std::move(ru.previous);
+				}
+				range_undos.pop_back();
+			}
 			version = u.version_before;
 			undo.pop_back();
 		}
+	}
+
+	// ── ranges (§1 RANGE) ─────────────────────────────────────────────
+	bool live(const range_bound& b) const {
+		if (b.key == nullptr) return false;
+		const entry* e = find_active(b.key);
+		return e && e->value == b.value;
+	}
+	/// The ORDER COMPARISON of two bound constants of @p type.
+	static std::optional<int> compare(size_t type, const order_point& a,
+		const order_point& b)
+	{
+		if (a.word) {
+			const auto c = *a.word <=> *b.word;
+			return (c > 0) - (c < 0);
+		}
+		return pack_order_compare<node>(type, a.constant, b.constant);
+	}
+	/// Whether the constants of @p type compare as the words their binary
+	/// digits read (§1 ORDER COMPARISON).
+	static bool compares_as_words(size_t type) {
+		const size_t w = pack_modular_width<node>(type);
+		return w == 1 || (w > 0 && pack_type_has_arith_ops<node>(type));
+	}
+	/// The constant @p c as a bound's constant; nullopt when its digits
+	/// cannot be read.
+	static std::optional<order_point> point_of(size_t type, bool words,
+		tref c)
+	{
+		if (!words) return order_point{ std::nullopt, c };
+		const auto bits = pack_modular_bits<node>(type, c);
+		if (!bits) return std::nullopt;
+		return order_point{ modular_word::from_bits(*bits), nullptr };
+	}
+
+	/// What @p key holding @p value sets in a RANGE, by the table of §1.
+	static std::optional<range_source> range_source_of(tref key, bool value) {
+		using namespace literal_key_detail;
+		const auto a = constant_atom_of<node>(key);
+		if (!a) return std::nullopt;
+		const size_t type = find_ba_type<node>(key);
+		if (a->shape == constant_atom::equal) {
+			const auto top = boundary_top<node>(*a, type);
+			if (!top) return std::nullopt;
+			// t = 0 holding is the upper (1, strict), failing the
+			// lower (1, non-strict); t = 2ⁿ − 1 holding is the lower
+			// (2ⁿ − 1, non-strict), failing the upper (2ⁿ − 1, strict).
+			const bool upper = value != *top;
+			return range_source{ tau::trim_right_sibling(a->term),
+				type, true, upper,
+				{ boundary_word<node>(type, *top), nullptr }, upper };
+		}
+		const bool words = compares_as_words(type);
+		// Off the word order, ¬(t < k) is k ≤ t only between values of a
+		// total order, and only a constant the type orders is placed.
+		if (!words && (!order_is_total<node>(a->term, a->constant)
+			|| pack_order_compare<node>(type, a->constant, a->constant)
+				!= 0)) return std::nullopt;
+		auto at = point_of(type, words, a->constant);
+		if (!at) return std::nullopt;
+		// t < k holding is the upper (k, strict), failing the lower
+		// (k, non-strict); k < t holding the lower (k, strict), failing
+		// the upper (k, non-strict).
+		return range_source{ tau::trim_right_sibling(a->term), type,
+			words, (a->shape == constant_atom::below) == value,
+			std::move(*at), value };
+	}
+
+	/// Tightens a RANGE by @p s, set by @p key holding @p value; a side no
+	/// longer live is replaced whatever its tightness. `true` when the
+	/// RANGE then crosses.
+	bool bind_range(const range_source& s, tref key, bool value) {
+		auto [it, fresh] = ranges.try_emplace(s.term,
+			range{ s.type, s.words, {}, {} });
+		range& r = it->second;
+		range_bound& side = s.upper ? r.upper : r.lower;
+		if (live(side)) {
+			const auto c = compare(r.type, s.at, side.at);
+			if (!c) return false;
+			// TIGHTER: the smaller upper, the larger lower, strict
+			// first at an equal constant.
+			const int d = s.upper ? -*c : *c;
+			if (d < 0 || (d == 0 && (!s.strict || side.strict)))
+				return false;
+		}
+		range_undos.push_back({ s.term, s.upper, fresh, std::move(side) });
+		undo.back().range_changed = true;
+		side = range_bound{ s.at, s.strict, key, value };
+		return live(s.upper ? r.lower : r.upper) && crosses(r);
+	}
+	bool crosses(const range& r) const {
+		const auto c = compare(r.type, r.upper.at, r.lower.at);
+		return c && (*c < 0
+			|| (*c == 0 && (r.upper.strict || r.lower.strict)));
+	}
+
+	/// The value the RANGE of its term gives @p key (§1 LOOKUP), a
+	/// boundary equation read as its order form: `t = 0` as `t < 1`,
+	/// `t = 2ⁿ − 1` as `¬(t < 2ⁿ − 1)`. The key's constant is read only
+	/// once its term is found to have a live bound.
+	std::optional<bool> range_value(tref key) const {
+		if constexpr (!is_wff) return std::nullopt;
+		if (ranges.empty()) return std::nullopt;
+		using namespace literal_key_detail;
+		const auto a = constant_atom_of<node>(key);
+		if (!a) return std::nullopt;
+		const auto it = ranges.find(a->term);
+		if (it == ranges.end()) return std::nullopt;
+		const range& r = it->second;
+		const bool hl = live(r.upper), ll = live(r.lower);
+		if (!hl && !ll) return std::nullopt;
+		std::optional<order_point> k;
+		bool top = false;
+		if (a->shape == constant_atom::equal) {
+			const auto t = boundary_top<node>(*a, r.type);
+			if (!t) return std::nullopt;
+			top = *t;
+			k = order_point{ boundary_word<node>(r.type, top), nullptr };
+		} else k = point_of(r.type, r.words, a->constant);
+		if (!k) return std::nullopt;
+		const bool below = a->shape != constant_atom::above;
+		// t < k: T when h < k, or h = k strict; F when k ≤ l.
+		// k < t: T when k < l, or k = l strict; F when h ≤ k.
+		const range_bound& near = below ? r.upper : r.lower;
+		const range_bound& far = below ? r.lower : r.upper;
+		if (below ? hl : ll) {
+			const auto c = below ? compare(r.type, near.at, *k)
+				: compare(r.type, *k, near.at);
+			if (c && (*c < 0 || (*c == 0 && near.strict))) return !top;
+		}
+		if (below ? ll : hl) {
+			const auto c = below ? compare(r.type, *k, far.at)
+				: compare(r.type, far.at, *k);
+			if (c && *c <= 0) return top;
+		}
+		return std::nullopt;
+	}
+	/// The value of @p key on this path: its entry's, else its RANGE's.
+	std::optional<bool> value_of(tref key) const {
+		if (const entry* e = find_active(key)) return e->value;
+		return range_value(key);
 	}
 
 	// ── frames ────────────────────────────────────────────────────────
@@ -634,8 +884,7 @@ private:
 			const bool value = fr.conj != k.flipped;
 			if (auto it = fr.pushed.find(key);
 				it != fr.pushed.end() && it->second == value) continue;
-			if (const entry* e = find_active(key); e && e->value == value)
-				continue;
+			if (const auto v = value_of(key); v && *v == value) continue;
 			return true;
 		}
 		return false;
@@ -661,8 +910,8 @@ private:
 				m.scoped = true;
 			}
 		}
-		if (const canon_t k = L::canon(n); const entry* e = find_active(k.key))
-			return finish(m, L::constant(e->value != k.flipped, n));
+		if (const canon_t k = L::canon(n); const auto v = value_of(k.key))
+			return finish(m, L::constant(*v != k.flipped, n));
 		if (const tref* hit = memo_find(m)) return finish(m, *hit);
 		const tau& c = t[0];
 		if (c.is(L::land)) return open_join(n, m, true);
@@ -678,6 +927,8 @@ private:
 		fr.undo_mark = undo.size();
 		trefs leaves, inner;
 		get_leaves<node>(n, conj ? L::land : L::lor, leaves, &inner);
+		struct bounding { tref literal; tref key; range_source source; };
+		std::vector<bounding> bounding_literals;
 		for (tref l : leaves) {
 			const tau& lt = tau::get(l);
 			if (!lt.is(L::top)) continue;
@@ -693,20 +944,41 @@ private:
 			const canon_t k = L::canon(l);
 			const tref key = k.key;
 			const bool value = conj != k.flipped;
-			if (const entry* e = find_active(key)) {
-				if (e->value == value) continue; // redundant
+			if (const auto held = value_of(key)) {
+				if (*held == value) continue; // redundant
 				// A contradiction (conjunction) or a tautology
 				// (disjunction): the join is decided here.
 				pop_keys_to(fr.undo_mark);
 				return finish(m, L::constant(!conj, n));
 			}
-			push_key(key, value);
-			fr.pushed.emplace(key, value);
-			fr.literal_positions.insert(l);
-			if (push_asymmetry(key, value)) {
+			std::optional<range_source> source;
+			// A crossing RANGE decides the join as a key held both ways.
+			if (push_key(key, value, &source)
+				|| push_asymmetry(key, value))
+			{
 				pop_keys_to(fr.undo_mark);
 				return finish(m, L::constant(!conj, n));
 			}
+			fr.pushed.emplace(key, value);
+			fr.literal_positions.insert(l);
+			if (source) bounding_literals.push_back(
+				{ l, key, std::move(*source) });
+		}
+		// A literal strictly looser than its term's RANGE, as another
+		// literal of this junction set it, folds as a key the frame holds;
+		// a tie folds nothing (§3 PATH SWEEP).
+		for (const auto& [l, key, s] : bounding_literals) {
+			const range& r = ranges.find(s.term)->second;
+			const range_bound& side = s.upper ? r.upper : r.lower;
+			if (tau::subtree_equals(side.key, key)) continue;
+			if (const auto it = fr.pushed.find(side.key);
+				it == fr.pushed.end() || it->second != side.value)
+					continue;
+			const auto c = compare(r.type, side.at, s.at);
+			if (!c) continue;
+			const int d = s.upper ? -*c : *c;
+			if (d > 0 || (d == 0 && side.strict && !s.strict))
+				fr.literal_positions.erase(l);
 		}
 		for (tref s : inner)
 			if (tau::get(s).is(L::top)) fr.spine.insert(s);
@@ -720,9 +992,8 @@ private:
 	bool push_asymmetry(tref key, bool value) {
 		if constexpr (!is_wff) return false;
 		return for_each_derived_key<node>(key, value, [this](tref k, bool v) {
-			if (const entry* e = find_active(k)) return e->value != v;
-			push_key(k, v);
-			return false;
+			if (const auto held = value_of(k)) return *held != v;
+			return push_key(k, v);
 		});
 	}
 
@@ -853,8 +1124,8 @@ private:
 	/// was rewritten still takes the key's value.
 	tref post_check(tref r, const marker& m) const {
 		if (r == m.orig) return r;
-		if (const canon_t k = L::canon(r); const entry* e = find_active(k.key))
-			return L::constant(e->value != k.flipped, r);
+		if (const canon_t k = L::canon(r); const auto v = value_of(k.key))
+			return L::constant(*v != k.flipped, r);
 		return r;
 	}
 };

@@ -1053,3 +1053,233 @@ TEST_SUITE("syntactic_path_simplification_single_atom") {
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV
+
+// ── the RANGE of a term (anti_prenex.md §1, §3 PATH SWEEP) ───────────────────
+
+TEST_SUITE("syntactic_path_simplification_ranges") {
+
+	tref parsed(const char* src) {
+		return get_nso_rr(src).value().main->get();
+	}
+
+	tref swept(tref fm) {
+		return syntactic_path_simplification_unchanged_negations<node_t>(fm);
+	}
+
+	tref swept(const char* src) { return swept(parsed(src)); }
+
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("the weaker bound of a conjunction folds, in either order") {
+		tref a = swept("c:bv[8] < { 2 }:bv[8] && c:bv[8] < { 5 }:bv[8].");
+		tref b = swept("c:bv[8] < { 5 }:bv[8] && c:bv[8] < { 2 }:bv[8].");
+		CHECK(tau::subtree_equals(a, b));
+		CHECK(matches_tree_mod_and_or(a, parsed("c:bv[8] < { 2 }:bv[8].")));
+	}
+
+	TEST_CASE("the stronger bound of a disjunction folds, in either order") {
+		for (const char* src : {
+			"c:bv[8] < { 2 }:bv[8] || c:bv[8] < { 5 }:bv[8].",
+			"c:bv[8] < { 5 }:bv[8] || c:bv[8] < { 2 }:bv[8]." })
+		{
+			CAPTURE(src);
+			CHECK(matches_tree_mod_and_or(swept(src),
+				parsed("c:bv[8] < { 5 }:bv[8].")));
+		}
+	}
+
+	TEST_CASE("three bounds, both sides, and a compound member between") {
+		CHECK(matches_tree_mod_and_or(swept("c:bv[8] < { 7 }:bv[8] "
+			"&& !(c:bv[8] < { 1 }:bv[8]) && (a = 0 || b = 0) "
+			"&& c:bv[8] < { 2 }:bv[8] && c:bv[8] < { 5 }:bv[8]."),
+			parsed("c:bv[8] < { 2 }:bv[8] && !(c:bv[8] < { 1 }:bv[8]) "
+				"&& (a = 0 || b = 0).")));
+	}
+
+	TEST_CASE("a crossing decides the junction") {
+		CHECK(tau::get(swept("c:bv[8] < { 3 }:bv[8] "
+			"&& !(c:bv[8] < { 5 }:bv[8]).")).equals_F());
+		CHECK(tau::get(swept("!(c:bv[8] < { 3 }:bv[8]) "
+			"|| c:bv[8] < { 5 }:bv[8].")).equals_T());
+	}
+
+	TEST_CASE("an outer bound decides an inner literal") {
+		CHECK(matches_tree_mod_and_or(swept("c:bv[8] < { 2 }:bv[8] "
+			"&& (c:bv[8] < { 5 }:bv[8] || a = 0)."),
+			parsed("c:bv[8] < { 2 }:bv[8].")));
+		CHECK(matches_tree_mod_and_or(swept("!(z:bv[8] < { 6 }:bv[8]) "
+			"&& (a = 0 || !(z:bv[8] < { 2 }:bv[8])) "
+			"&& (d = 0 || !(z:bv[8] < { 6 }:bv[8]))."),
+			parsed("!(z:bv[8] < { 6 }:bv[8]).")));
+	}
+
+	TEST_CASE("a member folding to a bound re-sweeps its junction") {
+		// a = 0 is F, so the disjunction is c < 2, which folds c < 5.
+		CHECK(matches_tree_mod_and_or(swept("c:bv[8] < { 5 }:bv[8] "
+			"&& (c:bv[8] < { 2 }:bv[8] || a = 0) && !(a = 0)."),
+			parsed("c:bv[8] < { 2 }:bv[8] && !(a = 0).")));
+	}
+
+	TEST_CASE("both constant sides through the plain entry") {
+		CHECK(tau::get(syntactic_path_simplification<node_t>(parsed(
+			"{ 5 }:bv[8] < c:bv[8] && c:bv[8] < { 3 }:bv[8].")))
+			.equals_F());
+		tref res = syntactic_path_simplification<node_t>(parsed(
+			"c:bv[8] < { 3 }:bv[8] && ({ 5 }:bv[8] < c:bv[8] || a = 0)."));
+		CHECK(matches_tree_mod_and_or(res,
+			parsed("c:bv[8] < { 3 }:bv[8] && a = 0.")));
+	}
+
+	TEST_CASE("leaving a frame restores the range") {
+		// The second disjunct sees c < 5, not the first one's c < 2.
+		tref fm = parsed("c:bv[8] < { 5 }:bv[8] "
+			"&& ((c:bv[8] < { 2 }:bv[8] && a = 0) "
+			"|| (!(c:bv[8] < { 3 }:bv[8]) && b = 0)).");
+		CHECK(matches_tree_mod_and_or(swept(fm), fm));
+	}
+
+	TEST_CASE("one subtree under two ranges gives two results") {
+		CHECK(matches_tree_mod_and_or(swept(
+			"(c:bv[8] < { 2 }:bv[8] && (c:bv[8] < { 5 }:bv[8] || a = 0)) "
+			"|| (!(c:bv[8] < { 3 }:bv[8]) "
+			"&& (c:bv[8] < { 5 }:bv[8] || a = 0))."),
+			parsed("c:bv[8] < { 2 }:bv[8] || (!(c:bv[8] < { 3 }:bv[8]) "
+				"&& (c:bv[8] < { 5 }:bv[8] || a = 0)).")));
+	}
+
+	TEST_CASE("a tie keeps a literal, in either order") {
+		for (const char* src : {
+			"c:bv[8] < { 1 }:bv[8] && c:bv[8] = 0.",
+			"c:bv[8] = 0 && c:bv[8] < { 1 }:bv[8]." })
+		{
+			CAPTURE(src);
+			tref res = swept(src);
+			CHECK(!tau::get(res).equals_T());
+			CHECK((matches_tree_mod_and_or(res,
+					parsed("c:bv[8] < { 1 }:bv[8]."))
+				|| matches_tree_mod_and_or(res,
+					parsed("c:bv[8] = 0."))));
+		}
+	}
+
+	TEST_CASE("boundary equations bound their term") {
+		CHECK(tau::get(swept("c:bv[8] = 0 "
+			"&& !(c:bv[8] < { 5 }:bv[8]).")).equals_F());
+		CHECK(matches_tree_mod_and_or(swept("!(c:bv[8] < { 5 }:bv[8]) "
+			"&& (c:bv[8] = 0 || a = 0)."),
+			parsed("!(c:bv[8] < { 5 }:bv[8]) && a = 0.")));
+		// the top constant 2^8 - 1
+		CHECK(tau::get(swept("c:bv[8] = { 255 }:bv[8] "
+			"&& c:bv[8] < { 200 }:bv[8].")).equals_F());
+		CHECK(matches_tree_mod_and_or(swept("c:bv[8] = { 255 }:bv[8] "
+			"&& (c:bv[8] < { 255 }:bv[8] || a = 0)."),
+			parsed("c:bv[8] = { 255 }:bv[8] && a = 0.")));
+		// width 1, where 1 is the top
+		CHECK(tau::get(swept("x:bv[1] = 0 "
+			"&& !(x:bv[1] < { 1 }:bv[1]).")).equals_F());
+		CHECK(tau::get(swept("x:bv[1] = 1 "
+			"&& x:bv[1] < { 1 }:bv[1].")).equals_F());
+	}
+
+	TEST_CASE("a boundary equation with its constant first") {
+		tref eq = parsed("c:bv[8] = 0.");
+		const tau& e = tau::get(eq)[0];
+		tref flipped = tau::build_bf_eq(e.second(), e.first());
+		tref lower = parsed("!(c:bv[8] < { 5 }:bv[8]).");
+		CHECK(tau::get(swept(tau::build_wff_and(flipped, lower)))
+			.equals_F());
+		CHECK(tau::subtree_equals(formula_literal_handle<node_t>(flipped),
+			formula_literal_handle<node_t>(eq)));
+	}
+
+	TEST_CASE("a BDD-backed side is no boundary equation") {
+		using hbdd = term_handle<node_t>;
+		tref lt = parsed("c:bv[8] & d:bv[8] < { 5 }:bv[8].");
+		const tau& l = tau::get(lt)[0];
+		tref backed = hbdd::convert_to_tau_node(
+			tau::trim_right_sibling(l.first()));
+		REQUIRE(hbdd::is_bdd_backed(backed));
+		tref k = tau::trim_right_sibling(l.second());
+		tref eq = tau::build_bf_eq(backed, _0<node_t>(find_ba_type<node_t>(k)));
+		REQUIRE(tau::get(eq).child_is(tau::bf_eq));
+		tref lower = tau::build_wff_neg(tau::build_bf_lt(backed, k));
+		CHECK(!tau::get(swept(tau::build_wff_and(eq, lower))).equals_F());
+		CHECK(tau::subtree_equals(formula_literal_handle<node_t>(eq), eq));
+	}
+
+	TEST_CASE("constants wider than 64 bits compare whole") {
+		// The low words agree; only the high bit tells 2^76 + 1 from 1.
+		CHECK(tau::get(swept(
+			"c:bv[80] < { #x00000000000000000005 }:bv[80] "
+			"&& !(c:bv[80] < { #x10000000000000000001 }:bv[80]).")).equals_F());
+		CHECK(matches_tree_mod_and_or(swept(
+			"c:bv[80] < { #x10000000000000000001 }:bv[80] "
+			"&& c:bv[80] < { #x00000000000000000005 }:bv[80]."),
+			parsed("c:bv[80] < { #x00000000000000000005 }:bv[80].")));
+	}
+
+	TEST_CASE("a bound is captured with the key that set it") {
+		tref outer = parsed("x:bv[8] < { 5 }:bv[8].");
+		tref x = tau::get(outer).find_top(is<node_t, tau::variable>);
+		REQUIRE(x != nullptr);
+		for (const char* inner_src : { "x:bv[8] < { 5 }:bv[8] || a = 0.",
+			"x:bv[8] < { 5 }:bv[8] "
+				"|| (x:bv[8] < { 7 }:bv[8] && a = 0)." })
+		{
+			CAPTURE(inner_src);
+			// `ex x (x < 5 && ex x (...))`, built by hand so both
+			// binders bind the same variable.
+			tref body = parsed(inner_src);
+			tref fm = tau::build_wff_ex(x, tau::build_wff_and(outer,
+				tau::build_wff_ex(x, body, false)), false);
+			CHECK(matches_tree_mod_and_or(swept(fm), fm));
+		}
+	}
+
+	TEST_CASE("the handle of a literal") {
+		tref c = tau::get(parsed("c:bv[8] = 0.")).find_top(
+			is<node_t, tau::bf>);
+		REQUIRE(c != nullptr);
+		for (const char* src : { "c:bv[8] < { 5 }:bv[8].",
+			"{ 5 }:bv[8] < c:bv[8].", "!(c:bv[8] >= { 5 }:bv[8]).",
+			"c:bv[8] = 0.", "!(c:bv[8] = { 255 }:bv[8])." })
+		{
+			CAPTURE(src);
+			CHECK(tau::subtree_equals(
+				formula_literal_handle<node_t>(parsed(src)), c));
+		}
+		tref eq = parsed("c:bv[8] = { 3 }:bv[8].");
+		CHECK(tau::subtree_equals(formula_literal_handle<node_t>(eq), eq));
+		tref neq = parsed("!(c:bv[8] = { 3 }:bv[8]).");
+		CHECK(tau::subtree_equals(formula_literal_handle<node_t>(neq), eq));
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	TEST_CASE("a dense order: non-strict bounds meet at a point") {
+		tref fm = parsed("x:qlt <= {1}:qlt && x:qlt >= {1}:qlt.");
+		tref res = swept(fm);
+		CHECK(!tau::get(res).equals_F());
+		CHECK(matches_tree_mod_and_or(res, fm));
+		CHECK(tau::get(swept("x:qlt < {1}:qlt && x:qlt >= {1}:qlt."))
+			.equals_F());
+		CHECK(tau::get(swept("x:qlt < {1}:qlt && x:qlt >= {2}:qlt."))
+			.equals_F());
+	}
+
+	TEST_CASE("a dense order: t < k stays open under t <= k") {
+		tref fm = parsed("x:qlt <= {1}:qlt && (x:qlt < {1}:qlt || y = 0).");
+		CHECK(matches_tree_mod_and_or(swept(fm), fm));
+		CHECK(matches_tree_mod_and_or(
+			swept("x:qlt < {1}:qlt && (x:qlt < {2}:qlt || y = 0)."),
+			parsed("x:qlt < {1}:qlt.")));
+	}
+
+	TEST_CASE("a term that is no point has no range") {
+		tref fm = parsed("!((x:qlt | y:qlt) < {3}:qlt) "
+			"&& !({1}:qlt < (x:qlt | y:qlt)).");
+		tref res = swept(fm);
+		CHECK(!tau::get(res).equals_F());
+		CHECK(matches_tree_mod_and_or(res, fm));
+	}
+#endif // TAU_PACK_HAS_BA_QLT
+}

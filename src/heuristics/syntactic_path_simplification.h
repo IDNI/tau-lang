@@ -6,14 +6,16 @@
  *
  * Detects syntactically contradictory or tautological sub-formulas along every
  * conjunction path and replaces them by `F`/`T` (or `0`/`1` for bf). Works
- * purely syntactically (no semantic normalization) and runs in near-linear time
- * in the formula size and the number of paths.
+ * syntactically (no semantic normalization), asking a type only how it orders
+ * its constants, and runs in near-linear time in the formula size and the
+ * number of paths.
  */
 
 #ifndef __IDNI__TAU__SYNTACTIC_PATH_SIMPLIFICATION_H__
 #define __IDNI__TAU__SYNTACTIC_PATH_SIMPLIFICATION_H__
 
 #include <algorithm>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -172,11 +174,25 @@ canon_t formula_literal_key(tref n);
  * A strict `a < b` holding true makes `b < a` false (asymmetry) and `a = b`,
  * `b = a` false (irreflexivity); a derived key the hooks fold to a constant
  * is skipped. Each derived key is filed by `formula_literal_key`, with the
- * value adjusted by its flip. This is the one place a further order
- * derivation belongs.
+ * value adjusted by its flip. This is the one place a further derived key
+ * belongs; the bounds a key sets on its term (anti_prenex.md §1 RANGE) are
+ * the path sweep's.
  */
 template <NodeType node, typename F>
 bool for_each_derived_key(tref key, bool value, F&& f);
+
+/**
+ * @brief The HANDLE of the formula literal @p n (anti_prenex.md §1): the term
+ * `t` when its KEY (`formula_literal_key`) is an order atom `t < k` or
+ * `k < t` against a constant `k`, whatever the type, or a boundary equation
+ * `t = 0` or `t = 2ⁿ − 1`, in either orientation, of an arithmetic type of
+ * width n with `t` not BDD-backed; the KEY itself otherwise.
+ *
+ * Purely syntactic: a term is a `bf` node and a key a `wff` node, so the two
+ * kinds of handle never meet.
+ */
+template <NodeType node>
+tref formula_literal_handle(tref n);
 
 } // namespace idni::tau_lang
 
