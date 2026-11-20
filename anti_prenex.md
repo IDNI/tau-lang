@@ -1287,8 +1287,19 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
 - An ORDER ATOM `l < r`, in both regimes — it is plain in every phase (§1).
   Each side alone gets the lone-term spelling; nothing crosses `<`.
   CONSTANT RIGHT: `c < t ↦ ¬(t < c ⊞ 1)`, and with `c = 2ⁿ − 1`, `c < t` is
-  `F`. BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `0 < t` is
-  `¬(t = 0)`, `t < 2ⁿ − 1` is `¬(t = 2ⁿ − 1)`. An equation made here is
+  `F`. Then, on `t < d` with `d` constant, `t` in its lone-term spelling,
+  in this order: REMAINDER RANGE — when AF(t) (§1) is ONE atom `u % c`, `c`
+  a nonzero constant, with coefficient 1 and a constant `k`, let
+  `h = k ⊞ c ⊟ 1`; when `k ≤ h` (no wrap) `t` lies in `[k, h]`: `t < d` is
+  `T` when `h < d` and `F` when `d ≤ k`; and BOUNDARY: `t < 0` is `F`,
+  `t < 1` is `t = 0`, `0 < t` is `¬(t = 0)`, `t < 2ⁿ − 1` is
+  `¬(t = 2ⁿ − 1)`. Values are `0 … 2ⁿ − 1` and `%` is unsigned (§7), so
+  `u % c ≤ c − 1`, and `k ≤ h` keeps `k + (u % c)` in order. REMAINDER
+  RANGE runs before BOUNDARY, which would respell `t < 2ⁿ − 1` as an
+  equation the range no longer sees; through CONSTANT RIGHT it decides
+  `c′ < t` as `¬(t < c′ ⊞ 1)`. The lone-term spelling of such a form is
+  `u % c`, `(u % c) ⊞ k` or `(u % c) ⊟ (2ⁿ − k)`, so AF(t) is read off the
+  spelled side's top. An equation made here is
   spelled as an equation of its regime (above), as every new atom is: in
   `bv[8]`, `x ⊞ 1 < 1` becomes `x = 255`; in the backed regime its sides are
   first converted to BDDs, as at the push's start (§4).
