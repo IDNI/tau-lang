@@ -841,6 +841,41 @@ tref pack_dense_order_between(size_t ba_type, tref lo, tref hi) {
 }
 
 /**
+ * @brief The order of the constants @p a and @p b of @p ba_type: -1, 0 or 1
+ * (the ORDER COMPARISON of anti_prenex.md §1).
+ *
+ * On a finite type with arith_ops, or of width 1, the unsigned order of
+ * their binary digits (see pack_modular_bits), at any width; nullopt when
+ * either has none. Else, on a dense-order type, the owner's
+ * dense_order_compare. Else nullopt: no BA orders the type. A finite type
+ * of width 2 or more without arith_ops is not compared, since its order is
+ * that of its lattice, under which two constants may be incomparable.
+ */
+template <typename Node>
+std::optional<int> pack_order_compare(size_t ba_type, tref a, tref b) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<int> {
+			using descriptor = ba_descriptor<BA, Node>;
+			if constexpr (ba_has_modular_bits<Node, BA>) {
+				if (ba_arith_ops_v<Node, BA>
+					|| descriptor::modular_width(ba_type) == 1)
+				{
+					const auto x = descriptor::modular_bits(ba_type, a);
+					if (!x) return std::nullopt;
+					const auto y = descriptor::modular_bits(ba_type, b);
+					if (!y) return std::nullopt;
+					// Equally many digits, most significant first.
+					const int c = x->compare(*y);
+					return (c > 0) - (c < 0);
+				}
+			}
+			if constexpr (ba_has_dense_order<Node, BA>)
+				return descriptor::dense_order_compare(ba_type, a, b);
+			return std::nullopt;
+		});
+}
+
+/**
  * @brief `true` when @p ba_type is a finite Boolean algebra whose constants
  * its owner reads bit by bit (see ba_has_modular_bits).
  */

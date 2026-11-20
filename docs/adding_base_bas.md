@@ -276,7 +276,10 @@ Every fold's empty case is deliberate. `pack_zero_constant` and
 `false`, and `pack_solve` returns the value `nullopt` (no owner, or an owner
 without `solve`), because "no BA owns this type" is an ordinary runtime outcome;
 `pack_bool_carrier_type` `static_assert`s, because a pack with nothing to carry
-a bit cannot build core at all. When writing one, test the capability's concept with
+a bit cannot build core at all. `pack_order_compare` orders two constants by
+their `modular_bits` on a type with `arith_ops` or of width 1, else by
+`dense_order_compare`, and returns `nullopt` on any other type: a finite type
+without arithmetic is ordered by its lattice, so it is not compared. When writing one, test the capability's concept with
 `if constexpr` inside `pack_visit_all` or `pack_owner_apply`: a `?:` in a fold
 expression instantiates both arms for every BA, and a `requires`-expression
 nested in the fold's lambda crashes gcc 13.
