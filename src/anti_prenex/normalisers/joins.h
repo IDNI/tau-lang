@@ -40,6 +40,7 @@
 #include "../foundations/options.h"
 #include "../foundations/dag.h"
 #include "../foundations/terms.h"
+#include "evaluate.h"
 
 namespace idni::tau_lang::anti_prenexing {
 

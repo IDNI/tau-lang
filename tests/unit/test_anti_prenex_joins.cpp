@@ -15,6 +15,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/foundations/terms.h"
+#include "anti_prenex/normalisers/evaluate.h"
 #include "anti_prenex/normalisers/joins.h"
 #include "anti_prenex/normalisers/nnf.h"
 
@@ -436,6 +437,169 @@ TEST_CASE("J18: complementary sums decide nothing beyond a single atom") {
 		trefs{ b0, b1 })) == 2);
 	CHECK(member_count(ap::simplified_and_join<node_t>(
 		trefs{ b1, b0 })) == 2);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+}
+
+// --- the shrink's evaluation: ENV(c) and EVALUATES -------------------------------
+
+TEST_SUITE("anti_prenex/normalisers/evaluate") {
+
+/// Whether @p d is `T` wherever @p c is false.
+bool evaluates(tref c, tref d) {
+	return ap::evaluates_true<node_t>(d, ap::env_of<node_t>(c));
+}
+
+/// A formula-level variable, for a binder.
+tref fvar(const char* name) {
+	return tau::build_variable(name, tau_type_id<node_t>());
+}
+
+TEST_CASE("J19: the shape of a member shrunk by an earlier guard") {
+	// `p`, `q`, `r`, `s` stand for `p = 1`, `q = 4`, `r = 3`, `q = 2`.
+	tref p = atom("ep"), q = atom("eq"), r = atom("er"), s = atom("es");
+	tref d = conj(neg(p), disj(q, conj(r, s)));
+	CHECK(evaluates(disj(p, neg(q)), d));
+	CHECK(evaluates(disj(disj(p, neg(r)), neg(s)), d));
+	// One literal of `c` alone leaves `d` open.
+	CHECK(!evaluates(p, d));
+	CHECK(!evaluates(disj(p, neg(r)), d));
+#ifdef TAU_PACK_HAS_BA_BV
+	auto parse = [](const char* src) {
+		tref fm = tau::get(src, parse_wff()).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		return fm;
+	};
+	tref bd = parse("!(p:bv[8] = { 1 }:bv[8]) && (q:bv[8] = { 4 }:bv[8] "
+		"|| (r:bv[8] = { 3 }:bv[8] && q:bv[8] = { 2 }:bv[8]))");
+	CHECK(evaluates(parse("p:bv[8] = { 1 }:bv[8] "
+		"|| !(q:bv[8] = { 4 }:bv[8])"), bd));
+	CHECK(evaluates(parse("p:bv[8] = { 1 }:bv[8] "
+		"|| !(r:bv[8] = { 3 }:bv[8]) || !(q:bv[8] = { 2 }:bv[8])"), bd));
+	CHECK(!evaluates(parse("p:bv[8] = { 1 }:bv[8]"), bd));
+#endif
+}
+
+TEST_CASE("J20: a literal outside ENV stays open, and the connectives fold") {
+	tref p = atom("ep"), q = atom("eq");
+	CHECK(!ap::env_of<node_t>(p).both_ways);
+	CHECK(evaluates(p, neg(p)));
+	CHECK(!evaluates(p, p));
+	CHECK(!evaluates(p, q));
+	CHECK(!evaluates(p, neg(q)));
+	// ∨: one `T` member is enough, the others open.
+	CHECK(evaluates(p, disj(q, neg(p))));
+	CHECK(evaluates(p, disj(neg(p), q)));
+	// ∧: one open or `F` member is not `T`.
+	CHECK(!evaluates(p, conj(neg(p), q)));
+	CHECK(!evaluates(p, conj(q, neg(p))));
+	CHECK(!evaluates(p, conj(neg(p), p)));
+}
+
+TEST_CASE("J21: a binder, a temporal operator and a reference stay open") {
+	tref p = atom("ep"), q = atom("eq");
+	// Each would fold to `T` if it were entered.
+	tref body = disj(neg(p), q);
+	tref ex = tau::build_wff_ex(fvar("ez"), body, false);
+	REQUIRE(is_child<node_t>(ex, tau::wff_ex));
+	tref always = tau::build_wff_always(body);
+	REQUIRE(is_child<node_t>(always, tau::wff_always));
+	tref ref = tau::get("f(x)", parse_wff()).value_or(nullptr);
+	REQUIRE(ref != nullptr);
+	REQUIRE(is_child<node_t>(ref, tau::wff_ref));
+	for (tref opaque : { ex, always, ref }) {
+		CHECK(!evaluates(p, opaque));
+		CHECK(!evaluates(p, conj(neg(p), opaque)));
+		CHECK(evaluates(p, disj(opaque, neg(p))));
+	}
+}
+
+TEST_CASE("J22: T and F are themselves") {
+	tref p = atom("ep"), q = atom("eq");
+	CHECK(evaluates(p, tau::_T()));
+	CHECK(!evaluates(p, tau::_F()));
+	// Inside a connective, where only a raw build keeps them.
+	use_hooks_guard<node_t> raw(false);
+	CHECK(evaluates(p, conj(tau::_T(), neg(p))));
+	CHECK(!evaluates(p, conj(tau::_F(), neg(p))));
+	CHECK(evaluates(p, disj(q, tau::_T())));
+	CHECK(!evaluates(p, disj(q, tau::_F())));
+}
+
+TEST_CASE("J23: ENV binding one key both ways is reported") {
+	tref p = atom("ep"), q = atom("eq");
+	CHECK(!ap::env_of<node_t>(disj(p, q)).both_ways);
+	CHECK(!ap::env_of<node_t>(disj(neg(p), neg(q))).both_ways);
+	// The hooks fold `p ∨ ¬p`; only a raw build holds it.
+	tref taut = [&] {
+		use_hooks_guard<node_t> raw(false);
+		return disj(p, neg(p));
+	}();
+	CHECK(ap::env_of<node_t>(taut).both_ways);
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("J24: ENV holds the keys an order atom derives") {
+	tref a = tau::build_bf_variable("ea", bv_type_id<node_t>(8));
+	tref b = tau::build_bf_variable("eb", bv_type_id<node_t>(8));
+	tref ab = tau::build_bf_lt(a, b), ba = tau::build_bf_lt(b, a);
+	REQUIRE(ap::is_order_atom<node_t>(ab));
+	REQUIRE(ap::is_order_atom<node_t>(ba));
+	tref c = neg(ab);
+	REQUIRE(ap::is_negated_atom<node_t>(c));
+	// `c` false: `a < b` holds, so `b < a`, `a = b` and `b = a` fail.
+	CHECK(evaluates(c, neg(ba)));
+	CHECK(!evaluates(c, ba));
+	CHECK(evaluates(c, neg(tau::build_bf_eq(a, b))));
+	CHECK(evaluates(c, neg(tau::build_bf_eq(b, a))));
+	CHECK(evaluates(c, conj(ab, neg(ba))));
+	// `¬(a < b) ∨ ¬(b < a)` is T by asymmetry, which the hooks do not see.
+	tref both = disj(c, neg(ba));
+	REQUIRE(!tau::get(both).equals_T());
+	CHECK(ap::env_of<node_t>(both).both_ways);
+}
+
+TEST_CASE("J25: every spelling of an order or an equation reads one key") {
+	auto parse = [](const char* src, size_t nt) {
+		tref fm = tau::get(src, parse_wff()).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		CAPTURE(src);
+		REQUIRE(is_child<node_t>(fm, nt));
+		return fm;
+	};
+	// `c` false: `b < a`; the derived keys make `a < b` and `a = b` fail.
+	tref c = parse("ea:bv[8] <= eb:bv[8]", tau::bf_lteq);
+	CHECK(evaluates(c, parse("ea:bv[8] > eb:bv[8]", tau::bf_gt)));
+	CHECK(evaluates(c, parse("ea:bv[8] >= eb:bv[8]", tau::bf_gteq)));
+	CHECK(evaluates(c, parse("ea:bv[8] != eb:bv[8]", tau::bf_neq)));
+	CHECK(evaluates(c, parse("eb:bv[8] <= ea:bv[8]", tau::bf_lteq)));
+	CHECK(evaluates(c, parse("ea:bv[8] !< eb:bv[8]", tau::bf_nlt)));
+	CHECK(evaluates(c, parse("ea:bv[8] !<= eb:bv[8]", tau::bf_nlteq)));
+	CHECK(evaluates(c, parse("eb:bv[8] !> ea:bv[8]", tau::bf_ngt)));
+	CHECK(evaluates(c, parse("eb:bv[8] !>= ea:bv[8]", tau::bf_ngteq)));
+	CHECK(!evaluates(c, parse("ea:bv[8] < eb:bv[8]", tau::bf_lt)));
+	CHECK(!evaluates(c, parse("ea:bv[8] <= eb:bv[8]", tau::bf_lteq)));
+	CHECK(!evaluates(c, parse("eb:bv[8] > ea:bv[8]", tau::bf_gt)));
+	// `c` false: `a = b`.
+	tref ne = parse("ea:bv[8] != eb:bv[8]", tau::bf_neq);
+	CHECK(evaluates(ne, parse("ea:bv[8] = eb:bv[8]", tau::bf_eq)));
+	CHECK(!evaluates(ne, ne));
+}
+
+TEST_CASE("J26: a derived key over a single atom is filed like a literal") {
+	tref x = tau::build_bf_variable("ex", bv_type_id<node_t>(1));
+	tref y = tau::build_bf_variable("ey", bv_type_id<node_t>(1));
+	tref nx = tau::build_bf_neg(x), ny = tau::build_bf_neg(y);
+	// `c` false: `x' < y`, which derives `x' = y` false, filed as
+	// `x = y` with the flip; `x = y'` is that key flipped as well.
+	tref lt = tau::build_bf_lt(nx, y);
+	REQUIRE(ap::is_order_atom<node_t>(lt));
+	tref eq = tau::build_bf_eq(x, ny);
+	REQUIRE(is_child<node_t>(eq, tau::bf_eq));
+	REQUIRE(literal_key<node_t>(eq).key != eq);
+	CHECK(evaluates(neg(lt), neg(eq)));
+	CHECK(!evaluates(neg(lt), eq));
 }
 #endif // TAU_PACK_HAS_BA_BV
 

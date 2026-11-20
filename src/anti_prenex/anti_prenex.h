@@ -39,6 +39,7 @@
 #include "foundations/prims.h"
 #include "foundations/ctx.h"
 // normalisers
+#include "normalisers/evaluate.h"
 #include "normalisers/joins.h"
 #include "normalisers/nnf.h"
 #include "normalisers/simplify.h"
