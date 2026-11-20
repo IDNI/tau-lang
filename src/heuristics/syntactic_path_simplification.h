@@ -154,13 +154,26 @@ template <NodeType node>
 canon_t literal_key(tref n);
 
 /**
+ * @brief The KEY of the formula literal @p n, the one lookup the path sweep
+ * and the ∨-join's shrink share: `literal_key`'s, with every ordering
+ * spelling a `<` atom or its complement by the total-order identities
+ * (`a <= b` is `!(b < a)`, `a > b` is `b < a`, ...) and `l != r` the
+ * complement of `l = r`. Where `order_is_total` fails (a set constant),
+ * `<=` is no negated `<`: `<=`, `>=` and their negations take a `<=` key.
+ */
+template <NodeType node>
+canon_t formula_literal_key(tref n);
+
+/**
  * @brief Calls @p f(k, v) for each key `k` with value `v` that the key
  * @p key holding @p value entails by the laws of every strict order, in a
  * fixed order; stops and returns `true` as soon as @p f returns `true`.
  *
  * A strict `a < b` holding true makes `b < a` false (asymmetry) and `a = b`,
  * `b = a` false (irreflexivity); a derived key the hooks fold to a constant
- * is skipped. This is the one place a further order derivation belongs.
+ * is skipped. Each derived key is filed by `formula_literal_key`, with the
+ * value adjusted by its flip. This is the one place a further order
+ * derivation belongs.
  */
 template <NodeType node, typename F>
 bool for_each_derived_key(tref key, bool value, F&& f);

@@ -198,6 +198,51 @@ canon_t literal_key(tref n) {
 	return {k, lc != rc};
 }
 
+template <NodeType node>
+canon_t formula_literal_key(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	if (!t.is(tau::wff)) return {n, false};
+	const tau& c = t[0];
+	switch (c.value.nt) {
+	case tau::wff_neg: {
+		const canon_t in = formula_literal_key<node>(c.first());
+		return {in.key, !in.flipped};
+	}
+	case tau::bf_neq: {
+		const canon_t in = literal_key<node>(
+			tau::build_bf_eq(c.first(), c.second()));
+		return {in.key, !in.flipped};
+	}
+	case tau::bf_lteq:
+		if (!order_is_total<node>(c.first(), c.second()))
+			return {n, false};
+		return {tau::build_bf_lt(c.second(), c.first()), true};
+	case tau::bf_nlt:
+		return {tau::build_bf_lt(c.first(), c.second()), true};
+	case tau::bf_nlteq:
+		if (!order_is_total<node>(c.first(), c.second()))
+			return {tau::build_bf_lteq(c.first(), c.second()),
+				true};
+		return {tau::build_bf_lt(c.second(), c.first()), false};
+	case tau::bf_gt:
+		return {tau::build_bf_lt(c.second(), c.first()), false};
+	case tau::bf_gteq:
+		if (!order_is_total<node>(c.first(), c.second()))
+			return {tau::build_bf_lteq(c.second(), c.first()),
+				false};
+		return {tau::build_bf_lt(c.first(), c.second()), true};
+	case tau::bf_ngt:
+		return {tau::build_bf_lt(c.second(), c.first()), true};
+	case tau::bf_ngteq:
+		if (!order_is_total<node>(c.first(), c.second()))
+			return {tau::build_bf_lteq(c.second(), c.first()),
+				true};
+		return {tau::build_bf_lt(c.first(), c.second()), false};
+	default: return literal_key<node>(n);
+	}
+}
+
 template <NodeType node, typename F>
 bool for_each_derived_key(tref key, bool value, F&& f) {
 	using tau = tree<node>;
@@ -209,7 +254,9 @@ bool for_each_derived_key(tref key, bool value, F&& f) {
 	{
 		// The hooks may decide a key; a constant is no key.
 		if (tau::get(k).equals_T() || tau::get(k).equals_F()) continue;
-		if (f(k, false)) return true;
+		// `k` fails, so its filed key takes the flip.
+		const canon_t fk = formula_literal_key<node>(k);
+		if (f(fk.key, fk.flipped)) return true;
 	}
 	return false;
 }
@@ -254,53 +301,8 @@ struct path_sweep_level<node, true> {
 	static bool less(tref l, tref r) {
 		return syntactic_path_simplification_wff_comp<node>(l, r);
 	}
-	/// The key a literal is filed under: `literal_key`'s, and with it every
-	/// ordering spelling a `<` atom or its complement by the total-order
-	/// identities (`a <= b` is `!(b < a)`, `a > b` is `b < a`, ...). Where
-	/// `order_is_total` fails (a set constant), `<=` is no negated `<`:
-	/// `<=`, `>=` and their negations take a `<=` key.
-	static canon_t canon(tref n) {
-		const tau& t = tau::get(n);
-		if (!t.is(tau::wff)) return {n, false};
-		const tau& c = t[0];
-		switch (c.value.nt) {
-		case tau::wff_neg: {
-			const canon_t in = canon(c.first());
-			return {in.key, !in.flipped};
-		}
-		case tau::bf_neq: {
-			const canon_t in = literal_key<node>(
-				tau::build_bf_eq(c.first(), c.second()));
-			return {in.key, !in.flipped};
-		}
-		case tau::bf_lteq:
-			if (!order_is_total<node>(c.first(), c.second()))
-				return {n, false};
-			return {tau::build_bf_lt(c.second(), c.first()), true};
-		case tau::bf_nlt:
-			return {tau::build_bf_lt(c.first(), c.second()), true};
-		case tau::bf_nlteq:
-			if (!order_is_total<node>(c.first(), c.second()))
-				return {tau::build_bf_lteq(c.first(), c.second()),
-					true};
-			return {tau::build_bf_lt(c.second(), c.first()), false};
-		case tau::bf_gt:
-			return {tau::build_bf_lt(c.second(), c.first()), false};
-		case tau::bf_gteq:
-			if (!order_is_total<node>(c.first(), c.second()))
-				return {tau::build_bf_lteq(c.second(), c.first()),
-					false};
-			return {tau::build_bf_lt(c.first(), c.second()), true};
-		case tau::bf_ngt:
-			return {tau::build_bf_lt(c.second(), c.first()), true};
-		case tau::bf_ngteq:
-			if (!order_is_total<node>(c.first(), c.second()))
-				return {tau::build_bf_lteq(c.second(), c.first()),
-					true};
-			return {tau::build_bf_lt(c.first(), c.second()), false};
-		default: return literal_key<node>(n);
-		}
-	}
+	/// `formula_literal_key`, named as the level-generic code calls it.
+	static constexpr canon_t (*canon)(tref) = &formula_literal_key<node>;
 };
 
 template <NodeType node>
