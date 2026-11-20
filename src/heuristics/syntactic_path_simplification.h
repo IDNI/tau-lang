@@ -219,9 +219,13 @@ struct range_source {
 };
 
 /// What the KEY @p key holding @p value sets in its term's RANGE, by the
-/// table of §1 RANGE; nullopt when it sets nothing.
+/// table of §1 RANGE; nullopt when it sets nothing or no @p value is given.
+/// @p handle, when given, receives the HANDLE of @p key (§1), read off the
+/// same atom: the term of an order atom against a constant or of a boundary
+/// equation, the key otherwise.
 template <NodeType node>
-std::optional<range_source> range_source_of(tref key, bool value);
+std::optional<range_source> range_source_of(tref key,
+	std::optional<bool> value, tref* handle = nullptr);
 
 /// TIGHTER (§1 RANGE): whether @p a is strictly tighter than @p b as the
 /// upper (@p upper) or the lower bound of a RANGE over @p type; false when

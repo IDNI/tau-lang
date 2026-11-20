@@ -189,6 +189,51 @@ std::optional<constant_atom> constant_atom_of(tref key) {
 		: constant_atom{ r, l, constant_atom::above };
 }
 
+/// What the RANGEs read of a type: its modular width n, and whether it has
+/// arithmetic as well as n > 0.
+struct type_facts { size_t width = 0; bool arith = false; };
+
+/// The facts of @p type, asked of the pack once per type id.
+template <NodeType node>
+type_facts facts_of(size_t type) {
+	// A type id is never reassigned (ba_types::id), so its answer stays true.
+	static thread_local std::vector<std::optional<type_facts>> memo;
+	if (memo.size() <= type) memo.resize(type + 1);
+	if (!memo[type]) {
+		const size_t w = pack_modular_width<node>(type);
+		memo[type] = type_facts{ w,
+			w > 0 && pack_type_has_arith_ops<node>(type) };
+	}
+	return *memo[type];
+}
+
+/// The digits of a constant as a word, and whether they are all 0 (false)
+/// or all 1 (true); both nullopt when the digits cannot be read.
+struct constant_word {
+	std::optional<modular_word> word;
+	std::optional<bool> top;
+};
+
+/// The digits of the constant @p c of @p type, read once per BA constant.
+template <NodeType node>
+constant_word constant_word_of(size_t type, tref c) {
+	using tau = tree<node>;
+	auto decode = [type, c] {
+		const auto bits = pack_modular_bits<node>(type, c);
+		if (!bits) return constant_word{};
+		constant_word w{ modular_word::from_bits(*bits), std::nullopt };
+		if (bits->find('1') == std::string::npos) w.top = false;
+		else if (bits->find('0') == std::string::npos) w.top = true;
+		return w;
+	};
+	// A BA constant's leaf carries its type: read as that type, its digits
+	// are a property of the leaf.
+	const tau& t = tau::get(c);
+	if (!t.child_is(tau::ba_constant) || t[0].get_ba_type() != type)
+		return decode();
+	return cached<node, constant_word>(t.first(), decode);
+}
+
 /// Of a BOUNDARY EQUATION `t = 0` or `t = 2ⁿ − 1` (§1 RANGE), on a type with
 /// arithmetic and a modular width n, `t` not BDD-backed: whether its constant
 /// is the top, `2ⁿ − 1`; nullopt for any other atom.
@@ -197,22 +242,17 @@ std::optional<bool> boundary_top(const constant_atom& a, size_t type) {
 	using tau = tree<node>;
 	if (a.shape != constant_atom::equal) return std::nullopt;
 	if (tau_term_bdd_handle<node>::is_bdd_backed(a.term)) return std::nullopt;
-	if (pack_modular_width<node>(type) == 0
-		|| !pack_type_has_arith_ops<node>(type)) return std::nullopt;
+	if (!facts_of<node>(type).arith) return std::nullopt;
 	const tau& k = tau::get(a.constant);
 	if (k.equals_0()) return false;
 	if (k.equals_1()) return true;
-	const auto bits = pack_modular_bits<node>(type, a.constant);
-	if (!bits) return std::nullopt;
-	if (bits->find('1') == std::string::npos) return false;
-	if (bits->find('0') == std::string::npos) return true;
-	return std::nullopt;
+	return constant_word_of<node>(type, a.constant).top;
 }
 
 /// The constant 1 or 2ⁿ − 1 of a boundary equation over @p type, as a word.
 template <NodeType node>
 modular_word boundary_word(size_t type, bool top) {
-	const modular_word one(pack_modular_width<node>(type), 1);
+	const modular_word one(facts_of<node>(type).width, 1);
 	return top ? -one : one;
 }
 
@@ -232,8 +272,8 @@ std::optional<int> compare(size_t type, const range_point& a,
 /// digits read (§1 ORDER COMPARISON).
 template <NodeType node>
 bool compares_as_words(size_t type) {
-	const size_t w = pack_modular_width<node>(type);
-	return w == 1 || (w > 0 && pack_type_has_arith_ops<node>(type));
+	const type_facts f = facts_of<node>(type);
+	return f.width == 1 || f.arith;
 }
 
 /// The constant @p c as a bound's constant; nullopt when its digits cannot
@@ -243,9 +283,9 @@ std::optional<range_point> range_point_of(size_t type, bool words,
 	tref c)
 {
 	if (!words) return range_point{ std::nullopt, c };
-	const auto bits = pack_modular_bits<node>(type, c);
-	if (!bits) return std::nullopt;
-	return range_point{ modular_word::from_bits(*bits), nullptr };
+	std::optional<modular_word> w = constant_word_of<node>(type, c).word;
+	if (!w) return std::nullopt;
+	return range_point{ std::move(w), nullptr };
 }
 
 } // namespace literal_key_detail
@@ -351,31 +391,34 @@ bool for_each_derived_key(tref key, bool value, F&& f) {
 
 template <NodeType node>
 tref formula_literal_handle(tref n) {
-	using namespace literal_key_detail;
-	const tref key = formula_literal_key<node>(n).key;
-	const auto a = constant_atom_of<node>(key);
-	if (!a) return key;
-	if (a->shape != constant_atom::equal
-		|| boundary_top<node>(*a, find_ba_type<node>(key)))
-			return tree<node>::trim_right_sibling(a->term);
-	return key;
+	tref handle = nullptr;
+	range_source_of<node>(formula_literal_key<node>(n).key, std::nullopt,
+		&handle);
+	return handle;
 }
 
 template <NodeType node>
-std::optional<range_source> range_source_of(tref key, bool value) {
+std::optional<range_source> range_source_of(tref key,
+	std::optional<bool> value, tref* handle)
+{
 	using namespace literal_key_detail;
+	if (handle) *handle = key;
 	const auto a = constant_atom_of<node>(key);
 	if (!a) return std::nullopt;
-	const size_t type = find_ba_type<node>(key);
-	if (a->shape == constant_atom::equal) {
-		const auto top = boundary_top<node>(*a, type);
-		if (!top) return std::nullopt;
+	const bool equal = a->shape == constant_atom::equal;
+	const size_t type = equal || value ? find_ba_type<node>(key) : 0;
+	const std::optional<bool> top = equal
+		? boundary_top<node>(*a, type) : std::nullopt;
+	if (equal && !top) return std::nullopt;
+	const tref term = tree<node>::trim_right_sibling(a->term);
+	if (handle) *handle = term;
+	if (!value) return std::nullopt;
+	if (equal) {
 		// t = 0 holding is the upper (1, strict), failing the lower
 		// (1, non-strict); t = 2ⁿ − 1 holding is the lower (2ⁿ − 1,
 		// non-strict), failing the upper (2ⁿ − 1, strict).
-		const bool upper = value != *top;
-		return range_source{ tree<node>::trim_right_sibling(a->term),
-			type, true, upper,
+		const bool upper = *value != *top;
+		return range_source{ term, type, true, upper,
 			{ { boundary_word<node>(type, *top), nullptr }, upper } };
 	}
 	const bool words = compares_as_words<node>(type);
@@ -389,9 +432,9 @@ std::optional<range_source> range_source_of(tref key, bool value) {
 	// t < k holding is the upper (k, strict), failing the lower
 	// (k, non-strict); k < t holding the lower (k, strict), failing the
 	// upper (k, non-strict).
-	return range_source{ tree<node>::trim_right_sibling(a->term), type,
-		words, (a->shape == constant_atom::below) == value,
-		{ std::move(*at), value } };
+	return range_source{ term, type, words,
+		(a->shape == constant_atom::below) == *value,
+		{ std::move(*at), *value } };
 }
 
 template <NodeType node>
