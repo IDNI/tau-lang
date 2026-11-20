@@ -11,15 +11,21 @@
  * `decided()` in between; the n-ary functions are loops over it.
  *
  * SHALLOW (§3): every operand is already simplified (invariant 6), so only
- * the members' TOP-LEVEL interaction is new — the six insert rules and the
- * one absorption pass. A member is never descended into, and no equality
- * propagation happens between members; that belongs to `SIMPLIFY`.
+ * the members' TOP-LEVEL interaction is new — exactly what the insert rules,
+ * the absorption pass and the ∨-join's merge and shrink cover. A member is
+ * never descended into — save by the shrink, which reads a conjunct of a
+ * member and evaluates a member of at most `guard_size_max` nodes, both
+ * without rewriting them — and no equality propagation happens between
+ * members; that belongs to `SIMPLIFY`.
  *
- * AC-CANONICAL: insertion order drives the short-circuits, but the assembled
- * node is a function of the member SET — flattening gives associativity, the
- * content-order emission of `canonical_and`/`canonical_or` (dag.h) gives
- * commutativity — so equal member sets build equal nodes and equal memo keys.
- * Of two spellings of one equation compared by its `TERM_OF` the
+ * CANONICAL ASSEMBLY: insertion order drives the short-circuits, but the
+ * assembled node is a function of the member set and its grouping —
+ * flattening gives associativity, the content-order emission of
+ * `canonical_and`/`canonical_or` (dag.h) gives commutativity. Without the
+ * ∨-join's merge and shrink that is AC-canonical, so `SIMPLIFIED_AND_JOIN`
+ * always is; the merge and shrink are not confluent, so two nestings of one
+ * disjunction can build two equivalent nodes — memo hits lost, never
+ * soundness. Of two spellings of one equation compared by its `TERM_OF` the
  * content-first one stays.
  *
  * The construction hooks fold `T`/`F`, `X ∧ X` and `X ∧ ¬X`; the insert rules
@@ -54,6 +60,10 @@ template <NodeType node>
 tref canonically_factored_neg(tref psi);
 template <NodeType node>
 std::optional<trefs> guards(tref p, const subtree_unordered_set<node>& Q);
+namespace detail {
+template <NodeType node>
+tref split_complement(tref p);
+}
 
 /**
  * @brief §3 the result joins as one incremental builder: `conj = true` is
@@ -61,7 +71,8 @@ std::optional<trefs> guards(tref p, const subtree_unordered_set<node>& Q);
  * with `T` and `F` swapped.
  *
  * The members are kept in insertion order, which is the order the insert
- * rules see; the emission order is the content order of §1.
+ * rules see; the emission order is the content order of §1. A member that
+ * leaves keeps its position, marked dead, so no position is ever reused.
  *
  * Every operand is a `wff` node. A member taken out of a chain carries its
  * right sibling, so the member set is keyed by CONTENT
@@ -76,7 +87,9 @@ struct join_builder {
 	 * contributes its members, flattened; an operand that is already a
 	 * member is skipped; a LITERAL whose complement is a member decides;
 	 * anything else is added, and decides when it is a compound guard that
-	 * meets its cached `neg`. A backed equation of an atomless type, and
+	 * meets its cached `neg`. In the ∨-join the members of an operand with
+	 * the `closed_join` facet (dag.h) enter as one GROUP, any other member
+	 * as a group of its own. A backed equation of an atomless type, and
 	 * any equation of a single-atom type, is compared by its `TERM_OF` as
 	 * well, so its other spellings count as the member and its complement;
 	 * of two spellings of one member the content-first one stays. Over a
@@ -93,31 +106,53 @@ struct join_builder {
 	bool decided() const;
 
 	/**
-	 * @brief The guard check once more, then the absorption pass, then the
-	 * raw canonical constructor (`canonical_and`/`canonical_or`, dag.h):
-	 * the surviving members in content order, deduplicated, folded through
-	 * the hooked binary builder.
+	 * @brief The guard check once more, then the result pass of §3, then
+	 * the raw canonical constructor (`canonical_and`/`canonical_or`,
+	 * dag.h): the surviving members in content order, deduplicated, folded
+	 * through the hooked binary builder.
+	 *
+	 * The result pass is the absorption pass, and in the ∨-join steps 2 and
+	 * 3 as well: MERGE and SHRINK to a fixpoint, then absorption once more
+	 * when they changed a member. The pass runs only when the live members
+	 * span at least two groups. Absorption, MERGE and SHRINK test a pair
+	 * only across groups; GUARD SHAPE reads every member. An ∨-node result
+	 * gets the `closed_join` facet.
 	 *
 	 * A decided join is the deciding constant (`F` for ∧, `T` for ∨); an
 	 * empty join is the neutral one (`T` for ∧, `F` for ∨); one member is
-	 * that member. Nothing is consumed: two calls answer alike.
+	 * that member. Computed once: a second call returns the same node.
 	 */
 	tref result();
 
 private:
+	/// The indices of the result pass, alive while `result()` runs.
+	struct result_pass;
+
 	/// One operand that is not the join's own connective: rules 1, 2, 4, 5
-	/// and 6. Returns `decided()`.
-	bool insert_member(tref m);
+	/// and 6, the member entering group @p group. Returns `decided()`.
+	bool insert_member(tref m, size_t group);
 
 	/// A compound guard `m` whose CACHED `neg` is a member, or is a chain of
 	/// the join's own connective all of whose members are members.
 	bool meets_complement(tref m) const;
 
-	trefs ms;                             ///< the members, insertion order
-	subtree_unordered_set<node> present;  ///< the same members, by content
+	/// Appends the live member @p m; @p sum is its key in `sums` or nullptr.
+	void add(tref m, size_t group, tref sum);
+	/// Marks the member at @p i dead: it leaves `present`, `sums` and the
+	/// live counts; every other index skips it where it is read.
+	void kill(size_t i);
+
+	trefs ms;                    ///< every member ever added, insertion order
+	std::vector<size_t> groups;  ///< the group of each position
+	std::vector<bool> live;      ///< whether each position is a member still
+	trefs sum_of;                ///< each position's key in `sums`, or nullptr
+	size_t next_group = 0;
+	subtree_unordered_set<node> present;  ///< the live members, by content
 	/// `TERM_OF` of each member compared by it: its index in `ms`, and
 	/// whether it is negated
 	subtree_unordered_map<node, std::pair<size_t, bool>> sums;
+	result_pass* pass = nullptr;
+	tref computed = nullptr;     ///< what `result()` returned, once it has
 	bool is_decided = false;
 };
 

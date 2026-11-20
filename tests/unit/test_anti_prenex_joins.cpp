@@ -285,17 +285,18 @@ TEST_CASE("J11: joining a canonical chain's members gives the chain back") {
 }
 
 TEST_CASE("J12: a compound guard and its cached neg decide, neg spread over "
-	"members") {
+	"members; the join never demands that neg") {
 	tref x = atom("gx"), y = atom("gy"), u = atom("gu"), w = atom("gw");
 	// Canonical members, as every join operand is (invariant 6).
 	tref xy = ap::simplified_and_join<node_t>(trefs{ x, y });
 	tref uw = ap::simplified_and_join<node_t>(trefs{ u, w });
 	tref g = ap::simplified_or_join<node_t>(trefs{ xy, uw });
-	// `(¬x ∨ ¬y) ∧ (¬u ∨ ¬w)`; its own slot is still empty, and a join only
-	// looks a neg up: `g`'s members with it stay open.
+	// `(¬x ∨ ¬y) ∧ (¬u ∨ ¬w)`, whose own slot is empty. The shrink proves
+	// `xy ∨ uw ∨ ng` true from the members alone, and leaves that slot empty.
 	tref ng = ap::canonically_factored_neg<node_t>(g);
-	CHECK(member_count(ap::simplified_or_join<node_t>(
-		trefs{ xy, uw, ng })) == 3);
+	REQUIRE(ap::neg_of<node_t>(ng) == nullptr);
+	CHECK(is_T(ap::simplified_or_join<node_t>(trefs{ xy, uw, ng })));
+	CHECK(ap::neg_of<node_t>(ng) == nullptr);
 	// Once `neg(ng)` is demanded, `xy ∨ uw ∨ ng` is `g ∨ neg(g)`, `g` the
 	// group of two members, in either insertion order.
 	CHECK(same(ap::canonically_factored_neg<node_t>(ng), g));
@@ -602,5 +603,442 @@ TEST_CASE("J26: a derived key over a single atom is filed like a literal") {
 	CHECK(!evaluates(neg(lt), eq));
 }
 #endif // TAU_PACK_HAS_BA_BV
+
+}
+
+// --- the ∨-join's step 2: MERGE, SHRINK and GUARD SHAPE ---------------------------
+
+TEST_SUITE("anti_prenex/normalisers/joins/step2") {
+
+tref land(const trefs& ms) { return ap::simplified_and_join<node_t>(ms); }
+tref lor(const trefs& ms)  { return ap::simplified_or_join<node_t>(ms); }
+/// The ∨-chain the join emits over exactly these members.
+tref chain(const trefs& ms) { return ap::canonical_or<node_t>(ms); }
+
+/// Every insertion order of @p ms joins to @p want.
+void joins_to(trefs ms, tref want) {
+	std::ranges::sort(ms);
+	do {
+		const tref got = lor(ms);
+		CAPTURE(tau::get(got).to_str());
+		CAPTURE(tau::get(want).to_str());
+		CHECK(same(got, want));
+	} while (std::ranges::next_permutation(ms).found);
+}
+
+/// `n` atoms named `<prefix><i>`.
+trefs atoms(const char* prefix, size_t n) {
+	trefs out;
+	for (size_t i = 0; i < n; ++i)
+		out.push_back(atom((prefix + std::to_string(i)).c_str()));
+	return out;
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+tref bvar(const char* name, size_t width) {
+	return tau::build_bf_variable(name, bv_type_id<node_t>(width));
+}
+
+tref parse_wff_or_fail(const char* src) {
+	tref fm = tau::get(src, parse_wff()).value_or(nullptr);
+	REQUIRE(fm != nullptr);
+	return fm;
+}
+#endif
+
+TEST_CASE("J27: MERGE, (P ∧ l) ∨ (P ∧ ¬l) = P") {
+	tref p = atom("mp"), q = atom("mq"), l = atom("ml");
+	joins_to({ land({ p, l }), land({ p, neg(l) }) }, p);
+	joins_to({ land({ p, q, l }), land({ p, q, neg(l) }) }, land({ p, q }));
+	// A third member stays beside the merged one.
+	tref r = atom("mr");
+	joins_to({ land({ p, l }), land({ p, neg(l) }), r }, chain({ p, r }));
+	// Parts that differ beyond the literal are no partner.
+	joins_to({ land({ p, l }), land({ q, neg(l) }) },
+		chain({ land({ p, l }), land({ q, neg(l) }) }));
+}
+
+TEST_CASE("J28: chained MERGE, (P∧l∧m) ∨ (P∧¬l∧m) ∨ (P∧¬m) = P") {
+	tref l = atom("cl"), m = atom("cm");
+	// A small P, and one of 17 conjuncts: MERGE reads no size limit.
+	for (const trefs& P : { atoms("cp", 2), atoms("cp", 17) }) {
+		trefs a = P, b = P, c = P;
+		a.insert(a.end(), { l, m });
+		b.insert(b.end(), { neg(l), m });
+		c.push_back(neg(m));
+		const tref want = land(P);
+		if (P.size() > 2) REQUIRE(ap::formula_size<node_t>(land(a))
+			> ap::guard_size_max);
+		joins_to({ land(a), land(b), land(c) }, want);
+	}
+}
+
+TEST_CASE("J29: SHRINK, (¬l ∧ A) ∨ l = A ∨ l") {
+	tref l = atom("sl"), a = atom("sa");
+	joins_to({ land({ neg(l), a }), l }, chain({ a, l }));
+	joins_to({ land({ l, a }), neg(l) }, chain({ a, neg(l) }));
+}
+
+TEST_CASE("J30: SHRINK of a compound conjunct, (A ∧ ¬G) ∨ G = A ∨ G") {
+	tref a = atom("ga"), g1 = atom("g1"), g2 = atom("g2");
+	tref G = land({ g1, g2 });
+	tref nG = ap::canonically_factored_neg<node_t>(G);
+	REQUIRE(is_child<node_t>(nG, tau::wff_or));
+	joins_to({ land({ a, nG }), G }, chain({ a, G }));
+}
+
+TEST_CASE("J31: the local test declines what it cannot see") {
+	tref p = atom("dp"), q = atom("dq"), l = atom("dl");
+	// (P∧l∧Q) ∨ (P∧¬l) = P ∧ (¬l ∨ Q): no member proves ¬l.
+	trefs ms{ land({ p, l, q }), land({ p, neg(l) }) };
+	joins_to(ms, chain(ms));
+	// (g∧X) ∨ (¬g∧A) with A ∧ g ⊨ X: no conjunct is T under the other's
+	// negation alone.
+	tref g = atom("dg"), x = atom("dx"), y = atom("dy");
+	trefs gs{ land({ g, x }), land({ neg(g), x, y }) };
+	joins_to(gs, chain(gs));
+}
+
+TEST_CASE("J32: GUARD SHAPE keeps a conditional the shrink would break") {
+	tref x = atom("hx"), y = atom("hy"), a = atom("ha"), w = atom("hw");
+	tref nxy = lor({ neg(x), neg(y) });
+	tref e1 = land({ x, y, a });
+	tref e2 = land({ nxy, lor({ neg(x), w }) });
+	// e2 is T under ENV(x), yet x guards the pair: unchanged.
+	const tref r = lor({ e1, e2 });
+	joins_to({ e1, e2 }, chain({ e1, e2 }));
+	// NEG still splits on the guard: (x ∧ y ∧ ¬A) ∨ (¬x∨¬y) ∧ x ∧ ¬w.
+	const tref n = ap::canonically_factored_neg<node_t>(r);
+	CHECK(same(n, lor({ land({ x, y, neg(a) }),
+		land({ nxy, x, neg(w) }) })));
+	// The same pair beside a third member.
+	tref z = atom("hz");
+	joins_to({ e1, e2, z }, chain({ e1, e2, z }));
+}
+
+TEST_CASE("J33: GUARD SHAPE reads a closed operand's members") {
+	tref g = atom("kg"), a = atom("ka"), b = atom("kb");
+	tref u = atom("ku"), v = atom("kv");
+	tref ga = land({ g, a }), ngb = land({ neg(g), b });
+	const tref cl = lor({ ga, ngb });
+	REQUIRE(member_count(cl) == 2);
+	CHECK(ap::is_closed_join<node_t>(cl));
+	// T under ENV(¬g): proves g.
+	tref prover = land({ lor({ g, u }), lor({ g, v }) });
+	// Alone with the prover, ¬g ∧ B shrinks to B.
+	joins_to({ ngb, prover }, chain({ b, prover }));
+	// Beside g ∧ A it is the conditional's other case: refused, as a
+	// closed operand and member by member.
+	const tref want = chain({ ga, ngb, prover });
+	CHECK(same(lor({ cl, prover }), want));
+	CHECK(same(lor({ prover, cl }), want));
+	joins_to({ ga, ngb, prover }, want);
+}
+
+TEST_CASE("J34: GUARD SHAPE reads a small part of a member over the limit") {
+	tref x = atom("px"), y = atom("py"), a = atom("pa");
+	tref e = land({ x, y, a });
+	// Without the partner, x leaves e.
+	joins_to({ e, neg(x) }, chain({ land({ y, a }), neg(x) }));
+	tref big = lor(atoms("pq", 17));
+	tref partner = land({ lor({ neg(x), neg(y) }), big });
+	REQUIRE(ap::formula_size<node_t>(partner) > ap::guard_size_max);
+	joins_to({ e, partner, neg(x) }, chain({ e, partner, neg(x) }));
+}
+
+TEST_CASE("J35: the queue revisits a member whose candidate changed") {
+	// (c ∧ X) ∨ (¬c ∧ y) ∨ ¬y = X ∨ ¬c ∨ ¬y, whichever of the first two is
+	// visited first.
+	bool cx_first = false, ncy_first = false;
+	for (const char* name : { "qc", "qd", "qe", "qf", "qg", "qh", "qi",
+		"qj" })
+	{
+		tref c = atom(name), x = atom("qx"), y = atom("qy");
+		tref cx = land({ c, x }), ncy = land({ neg(c), y });
+		(tau::subtree_less(cx, ncy) ? cx_first : ncy_first) = true;
+		joins_to({ cx, ncy, neg(y) }, chain({ x, neg(c), neg(y) }));
+	}
+	CHECK(cx_first);
+	CHECK(ncy_first);
+}
+
+TEST_CASE("J36: a changed member re-enters through the insert rules") {
+	tref l = atom("rl"), x = atom("rx"), y = atom("ry");
+	tref xy = lor({ x, y });
+	// It flattens.
+	joins_to({ neg(l), land({ l, xy }) }, chain({ neg(l), x, y }));
+	// It decides T.
+	CHECK(is_T(lor({ l, land({ lor({ neg(l), x }), lor({ neg(l), y }) })
+		})));
+	// Part of it is a member already.
+	joins_to({ neg(l), land({ l, xy }), x }, chain({ neg(l), x, y }));
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("J37: MERGE across two spellings of one key over a single atom") {
+	tref h = bvar("mh", 1), p = atom("mp"), q = atom("mq");
+	tref h0 = build_bf_eq_0<node_t>(h);
+	tref h1 = build_bf_eq<node_t>(h, tau::_1(find_ba_type<node_t>(h)));
+	REQUIRE(h0 != h1);
+	joins_to({ land({ p, h0 }), land({ p, h1 }) }, p);
+	joins_to({ land({ p, q, h1 }), land({ p, q, h0 }) }, land({ p, q }));
+}
+
+TEST_CASE("J38: SHRINK on the shape of a member shrunk by an earlier guard") {
+	tref a0 = parse_wff_or_fail("ea:bv[8] = { 0 }:bv[8]");
+	tref c1 = parse_wff_or_fail("p:bv[8] = { 1 }:bv[8] "
+		"|| !(q:bv[8] = { 4 }:bv[8])");
+	tref c2 = parse_wff_or_fail("p:bv[8] = { 1 }:bv[8] "
+		"|| !(r:bv[8] = { 3 }:bv[8]) || !(q:bv[8] = { 2 }:bv[8])");
+	tref G = parse_wff_or_fail("!(p:bv[8] = { 1 }:bv[8]) && "
+		"(q:bv[8] = { 4 }:bv[8] "
+		"|| (r:bv[8] = { 3 }:bv[8] && q:bv[8] = { 2 }:bv[8]))");
+	joins_to({ land({ a0, c1, c2 }), G }, chain({ a0, G }));
+}
+
+TEST_CASE("J39: SHRINK decides an order atom through asymmetry") {
+	tref a = bvar("oa", 8), b = bvar("ob", 8), A = atom("oA");
+	tref nab = neg(tau::build_bf_lt(a, b)), nba = neg(tau::build_bf_lt(b, a));
+	// ¬(a < b) is false where a < b, so b < a is false and ¬(b < a) T.
+	joins_to({ land({ nab, A }), nba }, chain({ A, nba }));
+}
+
+TEST_CASE("J40: at most absorb_occ_max candidates are examined, filter "
+	"failures counted") {
+	tref a = bvar("xa", 8), b = bvar("xb", 8), A = atom("xA");
+	tref ab = tau::build_bf_lt(a, b);
+	tref e = land({ neg(ab), A });
+	tref prover = neg(tau::build_bf_lt(b, a));
+	// Three members holding ENV's own key ahead of the prover's derived
+	// one, each failing the filter on `r`.
+	trefs fails;
+	for (const char* s : { "x1", "x2", "x3" })
+		fails.push_back(land({ lor({ ab, atom(s) }),
+			atom((std::string("r") + s).c_str()) }));
+	trefs ms = fails;
+	ms.insert(ms.end(), { e, prover });
+	trefs shrunk = fails;
+	shrunk.insert(shrunk.end(), { A, prover });
+	{
+		occ_limit_guard limit(3);
+		CHECK(same(lor(ms), chain(ms)));
+	}
+	{
+		occ_limit_guard limit(4);
+		CHECK(same(lor(ms), chain(shrunk)));
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+TEST_CASE("J41: the limits — d and c within guard_size_max, opaque nodes") {
+	tref l = atom("ll"), a = atom("la"), x = atom("lx");
+	tref e = land({ l, a });
+	// d within the limit proves l false; the same d over it is not read.
+	trefs small{ lor({ neg(l), atom("lq0") }), lor({ neg(l), atom("lq1") }) };
+	joins_to({ e, land(small) }, chain({ a, land(small) }));
+	trefs wide;
+	for (tref q : atoms("lq", 9)) wide.push_back(lor({ neg(l), q }));
+	tref d = land(wide);
+	REQUIRE(ap::formula_size<node_t>(d) > ap::guard_size_max);
+	joins_to({ e, d }, chain({ e, d }));
+	// c within the limit leaves; the same c over it stays.
+	tref cs = lor({ neg(x), atom("lr0") });
+	joins_to({ land({ a, cs }), x }, chain({ a, x }));
+	trefs lits{ neg(x) };
+	for (tref q : atoms("lr", 16)) lits.push_back(q);
+	tref cw = lor(lits);
+	REQUIRE(ap::formula_size<node_t>(cw) > ap::guard_size_max);
+	joins_to({ land({ a, cw }), x }, chain({ land({ a, cw }), x }));
+	// A binder, a temporal operator and a reference in d stay open, even
+	// where entering them would give T.
+	tref body = lor({ neg(l), atom("lb") });
+	tref ex = tau::build_wff_ex(
+		tau::build_variable("lz", tau_type_id<node_t>()), body, false);
+	tref always = tau::build_wff_always(body);
+	tref ref = tau::get("f(x)", parse_wff()).value_or(nullptr);
+	REQUIRE(ref != nullptr);
+	for (tref opaque : { ex, always, ref }) {
+		tref od = land({ small[0], opaque });
+		joins_to({ e, od }, chain({ e, od }));
+	}
+}
+
+TEST_CASE("J42: the result is closed: joined again, flat or nested, it stays") {
+	tref c = atom("nc"), x = atom("nx"), y = atom("ny");
+	tref cx = land({ c, x }), ncy = land({ neg(c), y });
+	const tref r = lor({ cx, ncy, neg(y) });
+	REQUIRE(is_child<node_t>(r, tau::wff_or));
+	CHECK(ap::is_closed_join<node_t>(r));
+	CHECK(lor(ap::members<node_t>(r)) == r);
+	CHECK(lor({ r }) == r);
+	// Nested and flat joins of one member set agree where no limit or
+	// refusal is met.
+	CHECK(lor({ lor({ cx, ncy }), neg(y) }) == r);
+	CHECK(lor({ neg(y), lor({ ncy, cx }) }) == r);
+	tref p = atom("np"), l = atom("nl"), m = atom("nm");
+	const tref merged = lor({ land({ p, l }), land({ p, neg(l) }), m });
+	CHECK(lor({ lor({ land({ p, l }), m }), land({ p, neg(l) }) })
+		== merged);
+	// A builder answers twice alike.
+	ap::join_builder<node_t, false> builder;
+	CHECK(!builder.insert(cx));
+	CHECK(!builder.insert(ncy));
+	CHECK(!builder.insert(neg(y)));
+	const tref once = builder.result();
+	CHECK(builder.result() == once);
+	CHECK(once == r);
+}
+
+TEST_CASE("J43: the ∧-join has no merge, no shrink and no closed facet") {
+	tref l = atom("al"), a = atom("aa"), p = atom("ap");
+	// The duals of J29 and J27 stay as they are.
+	const tref s = land({ lor({ neg(l), a }), l });
+	CHECK(member_count(s) == 2);
+	const tref m = land({ lor({ p, l }), lor({ p, neg(l) }) });
+	CHECK(member_count(m) == 2);
+	CHECK(!ap::is_closed_join<node_t>(m));
+}
+
+TEST_CASE("J44: a MERGE whose shared parts join to F leaves the empty join") {
+	tref a = atom("fa"), b = atom("fb"), l = atom("fl");
+	tref ab = lor({ a, b });
+	// Built while `neg(a ∨ b)` is not cached, so the ∧-join keeps them.
+	REQUIRE(ap::neg_of<node_t>(ab) == nullptr);
+	tref m1 = land({ ab, neg(a), neg(b), l });
+	tref m2 = land({ ab, neg(a), neg(b), neg(l) });
+	REQUIRE(member_count(m1) == 4);
+	ap::canonically_factored_neg<node_t>(ab);
+	CHECK(is_F(lor({ m1, m2 })));
+	CHECK(is_F(lor({ m2, m1 })));
+}
+
+TEST_CASE("J45: GUARD SHAPE refuses an ∨ conjunct that guards a member, and "
+	"walks at most absorb_occ_max of its occurrence list") {
+	tref x = atom("ux"), y = atom("uy"), u = atom("uu"), v = atom("uv");
+	tref A = atom("uA"), B = atom("uB");
+	tref e = land({ lor({ neg(x), neg(y) }), B });
+	tref prover = land({ lor({ x, u }), lor({ y, v }) });
+	// `¬x ∨ ¬y` guards `x ∧ y ∧ A`: refused.
+	tref guarded = land({ x, y, A });
+	joins_to({ e, guarded, prover }, chain({ e, guarded, prover }));
+	joins_to({ e, prover }, chain({ B, prover }));
+	// Three members over the limit hold `x`, three hold `y`, none both.
+	trefs holders;
+	for (size_t i = 0; i < 6; ++i) {
+		const std::string pre = "uz" + std::to_string(i) + "_";
+		holders.push_back(land({ i < 3 ? x : y,
+			lor(atoms(pre.c_str(), 17)) }));
+	}
+	trefs ms = holders, shrunk = holders;
+	ms.insert(ms.end(), { e, prover });
+	shrunk.insert(shrunk.end(), { B, prover });
+	{
+		occ_limit_guard limit(3);
+		CHECK(same(lor(ms), chain(shrunk)));
+	}
+	{
+		occ_limit_guard limit(2);
+		CHECK(same(lor(ms), chain(ms)));
+	}
+}
+
+TEST_CASE("J46: the ENV index re-queues a member a MERGE now proves") {
+	// (p ∧ l) ∨ (p ∧ ¬l) ∨ (¬p ∧ a) = p ∨ a. When `¬p ∧ a` is visited before
+	// the merge, only the ENV index brings it back: a built member has no
+	// examiners.
+	bool before = false, after = false;
+	for (const char* name : { "vp", "vq", "vr", "vs", "vt", "vu", "vv",
+		"vw" })
+	{
+		tref p = atom(name), l = atom("vl"), a = atom("va");
+		tref pl = land({ p, l }), pnl = land({ p, neg(l) });
+		tref npa = land({ neg(p), a });
+		const tref first = tau::subtree_less(pl, pnl) ? pl : pnl;
+		(tau::subtree_less(npa, first) ? before : after) = true;
+		joins_to({ pl, pnl, npa }, chain({ p, a }));
+	}
+	CHECK(before);
+	CHECK(after);
+}
+
+TEST_CASE("J47: the ENV index re-queues at most absorb_occ_max members") {
+	// `¬p ∧ aᵢ ∧ bigᵢ` is over the limit, so no candidate; each waits for
+	// the `p` the merge builds. Those visited before the merge come back
+	// through the ENV index alone, the content-first of them under a limit
+	// of one.
+	bool tested = false;
+	for (const char* name : { "wp", "wq", "wr", "ws", "wt", "wu", "wv",
+		"ww", "wx", "wy" })
+	{
+		tref p = atom(name), l = atom("wl");
+		tref pl = land({ p, l }), pnl = land({ p, neg(l) });
+		const tref first = tau::subtree_less(pl, pnl) ? pl : pnl;
+		trefs waiting, shrunk;
+		for (size_t i = 0; i < 5; ++i) {
+			const std::string ai = "wa" + std::to_string(i);
+			const std::string pre = "wz" + std::to_string(i) + "_";
+			tref rest = land({ atom(ai.c_str()),
+				lor(atoms(pre.c_str(), 17)) });
+			waiting.push_back(land({ neg(p), rest }));
+			shrunk.push_back(rest);
+		}
+		std::vector<size_t> ahead;
+		for (size_t i = 0; i < waiting.size(); ++i)
+			if (tau::subtree_less(waiting[i], first)) ahead.push_back(i);
+		if (ahead.size() < 2) continue;
+		tested = true;
+		std::ranges::sort(ahead, [&](size_t i, size_t j) {
+			return tau::subtree_less(waiting[i], waiting[j]); });
+		trefs ms = waiting, all{ p }, capped{ p };
+		ms.insert(ms.end(), { pl, pnl });
+		all.insert(all.end(), shrunk.begin(), shrunk.end());
+		for (size_t i = 0; i < waiting.size(); ++i)
+			capped.push_back(std::ranges::find(ahead, i) == ahead.end()
+				|| i == ahead.front() ? shrunk[i] : waiting[i]);
+		CHECK(same(lor(ms), chain(all)));
+		occ_limit_guard limit(1);
+		CHECK(same(lor(ms), chain(capped)));
+	}
+	CHECK(tested);
+}
+
+TEST_CASE("J48: GUARD SHAPE asks at most absorb_occ_max non-literal parts") {
+	tref l = atom("il"), a = atom("ia");
+	tref e = land({ l, a });
+	tref d = land({ lor({ neg(l), atom("iq0") }),
+		lor({ neg(l), atom("iq1") }) });
+	{
+		occ_limit_guard limit(2);
+		CHECK(same(lor({ e, d }), chain({ a, d })));
+	}
+	{
+		occ_limit_guard limit(1);
+		CHECK(same(lor({ e, d }), chain({ e, d })));
+	}
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("J49: a conjunct whose ENV binds a key both ways is T") {
+	tref a = bvar("ya", 8), b = bvar("yb", 8), A = atom("yA"), z = atom("yz");
+	// ¬(a < b) ∨ ¬(b < a) holds by asymmetry, which the hooks do not see.
+	tref c = lor({ neg(tau::build_bf_lt(a, b)), neg(tau::build_bf_lt(b, a)) });
+	REQUIRE(is_child<node_t>(c, tau::wff_or));
+	tref e = land({ c, A });
+	joins_to({ e, z }, chain({ A, z }));
+	// A join of one group runs no result pass.
+	CHECK(same(lor({ e }), e));
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+TEST_CASE("J50: an insert after result() joins the members as they stand") {
+	tref c = atom("tc"), x = atom("tx"), y = atom("ty");
+	tref cx = land({ c, x }), ncy = land({ neg(c), y });
+	ap::join_builder<node_t, false> builder;
+	CHECK(!builder.insert(cx));
+	CHECK(!builder.insert(ncy));
+	CHECK(same(builder.result(), chain({ cx, ncy })));
+	CHECK(!builder.insert(neg(y)));
+	CHECK(same(builder.result(), chain({ x, neg(c), neg(y) })));
+}
 
 }
