@@ -30,6 +30,8 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__NNF_H__
 #define __IDNI__TAU__ANTI_PRENEX__NORMALISERS__NNF_H__
 
+#include <optional>
+
 #include "../foundations/fwd.h"
 #include "../foundations/dag.h"
 #include "joins.h"
@@ -74,6 +76,38 @@ tref canonically_factored_neg(tref psi);
 /// what `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census demand.
 template <NodeType node>
 tref guard_neg(tref m);
+
+/**
+ * @brief §3 `GUARDS(p, Q)`: `G = conjuncts(p̄)` when `p` takes part and all
+ * of `G` is in `Q`, else `nullopt` (the spec's `⊥`). `Q` is the other
+ * member's parts as a content set.
+ *
+ * The COMPLEMENT `p̄` is `q` for a `p = ¬q` as written, else `NEG(p)`. A
+ * literal always takes part, anything else only within `guard_size_max`,
+ * and its `NEG` is demanded and cached.
+ */
+template <NodeType node>
+std::optional<trefs> guards(tref p, const subtree_unordered_set<node>& Q);
+
+/// §3 `GUARD_OF`'s match `(p, P, Q, G)`: the guard part `p`, its member's
+/// parts `P`, the other member's parts `Q` and `G = GUARDS(p, Q)`.
+struct guard_match {
+	tref p;
+	const trefs& P;
+	const trefs& Q;
+	trefs G;
+};
+
+/**
+ * @brief §3 `GUARD_OF(m₁, m₂)`: the first part `p`, in content order, of
+ * either member that `GUARDS` the other, or `nullopt`.
+ *
+ * Takes the two members' parts and their content sets, as `NEG`'s factored
+ * negation holds them. Sorts `parts` in place; the match refers into it.
+ */
+template <NodeType node>
+std::optional<guard_match> guard_of(std::vector<trefs>& parts,
+	const std::vector<subtree_unordered_set<node>>& in_part);
 
 /**
  * @brief Does `phi` hold a `bf_neq`, or a negated or mirrored order operator

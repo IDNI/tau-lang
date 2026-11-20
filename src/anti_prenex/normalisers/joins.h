@@ -33,6 +33,7 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__JOINS_H__
 #define __IDNI__TAU__ANTI_PRENEX__NORMALISERS__JOINS_H__
 
+#include <optional>
 #include <utility>
 
 #include "../foundations/fwd.h"
@@ -45,6 +46,13 @@ namespace idni::tau_lang::anti_prenexing {
 /// §1 a COMPOUND GUARD: an ∧- or ∨-node of at most `guard_size_max`.
 template <NodeType node>
 bool is_guard(tref m);
+
+// Documented and defined by nnf.h, which includes this header: declared here
+// so that the joins can ask them without a cycle.
+template <NodeType node>
+tref canonically_factored_neg(tref psi);
+template <NodeType node>
+std::optional<trefs> guards(tref p, const subtree_unordered_set<node>& Q);
 
 /**
  * @brief §3 the result joins as one incremental builder: `conj = true` is

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -64,8 +65,7 @@ tref split_complement(tref p) {
  * @brief §3 `GUARD_SPLIT(m₁, m₂)` over the two members' parts, or `nullptr`
  * (the spec's `⊥`).
  *
- * The first `p` in content order, either direction, whose `conjuncts(p̄)` are
- * all in the other member's content set gives
+ * `GUARD_OF`'s match gives
  *
  *     (p ∧ ¬(P ∖ {p}))  ∨  (G ∧ ¬(Q ∖ G))       G = conjuncts(p̄)
  *
@@ -77,32 +77,20 @@ tref guard_split(std::vector<trefs>& parts,
 	const std::vector<subtree_unordered_set<node>>& in_part)
 {
 	using tau = tree<node>;
-	for (trefs& P : parts) std::sort(P.begin(), P.end(), tau::subtree_less);
-	for (size_t i = 0; i < 2; ++i) {
-		const trefs& P = parts[i];
-		const trefs& Q = parts[1 - i];
-		const auto& in_Q = in_part[1 - i];
-		for (tref p : P) {
-			const tref p_bar = split_complement<node>(p);
-			if (p_bar == nullptr) continue;
-			const trefs G = parts_of<node, false>(p_bar);
-			if (!std::ranges::all_of(G, [&in_Q](tref g) {
-				return in_Q.contains(g); })) continue;
-			trefs rest_P;
-			for (tref x : P) if (!tau::subtree_equals(x, p)) rest_P.push_back(x);
-			const subtree_unordered_set<node> in_G(G.begin(), G.end());
-			trefs rest_Q;
-			for (tref x : Q) if (!in_G.contains(x)) rest_Q.push_back(x);
-			trefs side = G;
-			side.push_back(build_wff_neg<node>(
-				simplified_and_join<node>(rest_Q)));
-			return build_wff_or<node>(
-				build_wff_and<node>(p, build_wff_neg<node>(
-					simplified_and_join<node>(rest_P))),
-				build_wff_and<node>(side));
-		}
-	}
-	return nullptr;
+	const std::optional<guard_match> match = guard_of<node>(parts, in_part);
+	if (!match) return nullptr;
+	const auto& [p, P, Q, G] = *match;
+	trefs rest_P;
+	for (tref x : P) if (!tau::subtree_equals(x, p)) rest_P.push_back(x);
+	const subtree_unordered_set<node> in_G(G.begin(), G.end());
+	trefs rest_Q;
+	for (tref x : Q) if (!in_G.contains(x)) rest_Q.push_back(x);
+	trefs side = G;
+	side.push_back(build_wff_neg<node>(simplified_and_join<node>(rest_Q)));
+	return build_wff_or<node>(
+		build_wff_and<node>(p, build_wff_neg<node>(
+			simplified_and_join<node>(rest_P))),
+		build_wff_and<node>(side));
 }
 
 /**
@@ -261,6 +249,30 @@ template <NodeType node>
 tref guard_neg(tref m) {
 	if (!is_guard<node>(m)) return nullptr;
 	return canonically_factored_neg<node>(tree<node>::trim_right_sibling(m));
+}
+
+template <NodeType node>
+std::optional<trefs> guards(tref p, const subtree_unordered_set<node>& Q) {
+	const tref p_bar = detail::split_complement<node>(p);
+	if (p_bar == nullptr) return std::nullopt;
+	trefs G = detail::parts_of<node, false>(p_bar);
+	if (!std::ranges::all_of(G, [&Q](tref g) { return Q.contains(g); }))
+		return std::nullopt;
+	return G;
+}
+
+template <NodeType node>
+std::optional<guard_match> guard_of(std::vector<trefs>& parts,
+	const std::vector<subtree_unordered_set<node>>& in_part)
+{
+	using tau = tree<node>;
+	for (trefs& P : parts) std::sort(P.begin(), P.end(), tau::subtree_less);
+	for (size_t i = 0; i < 2; ++i)
+		for (tref p : parts[i])
+			if (std::optional<trefs> G = guards<node>(p, in_part[1 - i]))
+				return guard_match{ p, parts[i], parts[1 - i],
+					std::move(*G) };
+	return std::nullopt;
 }
 
 template <NodeType node>
