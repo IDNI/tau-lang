@@ -352,7 +352,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
 | `propagate_growth` | cap on `SIMPLIFY`'s pin environment (§3): a pin whose admission would push `Σ‖witnesses‖` past this factor times `Σ‖TERM_OF(pinning conjunct)‖` is refused. `4`. Read BARE from the process-wide defaults — `SIMPLIFY` runs in every phase and has no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `pin_width_max` | budget `B` of the WIDTH GUARD on arithmetic pins (§3): an affine pin may rewrite an atom `a` only into one of width `≤ max(|a|, B)`. `10`. Read BARE — `SIMPLIFY` and phase 2 have no ctx. Precision, never soundness; neither taint nor flush attaches |
-| `absorb_occ_max` | occurrence limit of the result joins' absorption pass, and of the ∨-join's shrink (§3): a part occurring in more members than this is no candidate key, a member all of whose parts exceed it stays unabsorbed, a shrink EXAMINES at most this many candidates per conjunct and asks GUARD SHAPE of at most this many non-literal parts, and a changed member queues at most this many through its keys. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
+| `absorb_occ_max` | occurrence limit of the result joins' absorption pass, and of the ∨-join's shrink (§3): a part occurring in more members than this is no candidate key, a member all of whose parts exceed it stays unabsorbed, a shrink EXAMINES at most this many candidates per conjunct, asks GUARD SHAPE of at most this many non-literal parts and walks at most this many entries of the occurrence list GUARD SHAPE reads for a conjunct that is an ∨, and a changed member queues at most this many through its keys. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), `FOLD_SMALL_UNITS` as that of a unit (§6), and the ∨-join's shrink as that of a conjunct it drops, of a member it evaluates and of a part its guard test reads (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
 | `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
@@ -1535,7 +1535,10 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
              (member, part) over every member's top-level non-literal parts
              of at most guard_size_max nodes, built at the join's first
              positive evaluation; past absorb_occ_max of them the drop is
-             refused.
+             refused. For c an ∨ of literals, the members x of the first
+             clause — those holding all of conjuncts(c̄) — are sought along
+             the shortest occurrence list among conjuncts(c̄), at most
+             absorb_occ_max of its entries; past that the drop is refused.
              // NEG negates a conditional (g ∧ A) ∨ (ḡ ∧ B) branch-wise only
              //   while GUARD_OF finds it among the join's members; a drop
              //   that hides g from it puts NEG back on De Morgan. A refusal
@@ -1563,7 +1566,8 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
     (§1) — an earlier SIMPLIFIED_OR_JOIN's result — had steps 1–3 run on its
     members. They enter as one GROUP, and steps 1–3 test a pair only when its
     two members lie in different groups; a member inserted alone, and a
-    member step 2 changed or built, is a group of its own. GUARD SHAPE asks
+    member step 2 changed or built, is a group of its own. Steps 1–3 run
+    only when the live members span at least two groups. GUARD SHAPE asks
     members of every group. The result gets the closed_join facet.
     // a join flattened into an enclosing one pays for its new pairs only.
     //   Exact while no cap bit and no drop was refused: MERGE, ABSORPTION
