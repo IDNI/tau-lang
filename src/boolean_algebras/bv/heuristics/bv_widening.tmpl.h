@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_WIDENING_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_WIDENING_TMPL_H__
+
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "bv_widening.h"               // Only for IDE resolution, not really needed.
 
@@ -627,3 +630,5 @@ result<tref> widen_bv_arithmetic(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_WIDENING_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BA_TYPES_TMPL_H__
+#define __IDNI__TAU__BA_TYPES_TMPL_H__
+
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -575,3 +578,5 @@ bool is_buildable(size_t op, tref n, tref m) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BA_TYPES_TMPL_H__

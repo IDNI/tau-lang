@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_PREDICATE_BLASTING_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_PREDICATE_BLASTING_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_predicate_blasting"
 
@@ -1692,3 +1695,5 @@ inline result<tref> bv_predicate_blasting(tref term) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_PREDICATE_BLASTING_TMPL_H__

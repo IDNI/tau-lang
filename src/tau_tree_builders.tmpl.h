@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_BUILDERS_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_BUILDERS_TMPL_H__
+
 #include <map>
 #include <numeric>
 
@@ -1946,3 +1949,5 @@ tref tree<node>::build_rr_ref(const std::string& sym_name, const std::string& of
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_BUILDERS_TMPL_H__

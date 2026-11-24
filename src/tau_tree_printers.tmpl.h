@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
+
 #include "tau_tree.h"
 #include "utils.h"
 
@@ -1160,3 +1163,5 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__

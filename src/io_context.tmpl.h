@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__IO_CONTEXT_TMPL_H__
+#define __IDNI__TAU__IO_CONTEXT_TMPL_H__
+
 #include "io_context.h"
 #include "utility/term.h"
 #include "adt_parser.generated.h"
@@ -1023,3 +1026,5 @@ std::string adt_wire_hint(const adt_stream_layout<node>& layout) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__IO_CONTEXT_TMPL_H__

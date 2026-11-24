@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__OCLTL_PHI_DELTA_TMPL_H__
+#define __IDNI__TAU__OCLTL_PHI_DELTA_TMPL_H__
+
 #include <functional>
 #include <unordered_map>
 
@@ -221,3 +224,5 @@ inline size_t ocltl_bdd_node_count(const ocltl_phi_delta_bdd& f) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__OCLTL_PHI_DELTA_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ANTIPRENEXING__BLOCK_ATOM_PROFILE_TMPL_H__
+#define __IDNI__TAU__ANTIPRENEXING__BLOCK_ATOM_PROFILE_TMPL_H__
+
 namespace idni::tau_lang {
 
 namespace detail {
@@ -72,3 +75,5 @@ block_atom_profile<node> profile_block_atoms(tref formula,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ANTIPRENEXING__BLOCK_ATOM_PROFILE_TMPL_H__

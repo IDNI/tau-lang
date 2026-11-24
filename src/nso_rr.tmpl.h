@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__NSO_RR_TMPL_H__
+#define __IDNI__TAU__NSO_RR_TMPL_H__
+
 #include "nso_rr.h"
 #include "execution.h"
 
@@ -424,3 +427,5 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NSO_RR_TMPL_H__

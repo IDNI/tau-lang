@@ -3,6 +3,9 @@
 // normal_forms_boole.tmpl.h - Boole decomposition, anti_prenex, quantifier elimination
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -508,3 +511,5 @@ result<tref> pnf(tref) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_QUERIES_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_QUERIES_TMPL_H__
+
 #include "tau_tree.h"
 
 #undef LOG_CHANNEL_NAME
@@ -410,3 +413,5 @@ bool while_is_boolean_operation(tref n) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_QUERIES_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__HEURISTICS__TRIVIAL_SKOLEM_TMPL_H__
+#define __IDNI__TAU__HEURISTICS__TRIVIAL_SKOLEM_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "trivial_skolem"
 
@@ -331,3 +334,5 @@ tref trivial_skolem_ex(const trefs& vars, tref phi) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__HEURISTICS__TRIVIAL_SKOLEM_TMPL_H__

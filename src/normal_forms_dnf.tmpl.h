@@ -15,6 +15,9 @@
 // dnf_cnf_to_reduced's {paths, vars} result flips both readings when
 // `is_cnf` is set. `reduce` special-cases both empties on exit.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_DNF_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_DNF_TMPL_H__
+
 namespace idni::tau_lang {
 
 
@@ -795,3 +798,5 @@ tref disjunct_cnfs_to_cnf(tref c1, tref c2) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_DNF_TMPL_H__

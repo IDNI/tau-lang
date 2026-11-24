@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TYPE_SCOPED_RESOLVER_TMPL_H__
+#define __IDNI__TAU__TYPE_SCOPED_RESOLVER_TMPL_H__
+
 #include <map>
 #include <memory>
 #include <vector>
@@ -263,3 +266,5 @@ std::variant<size_t, inference_error> unify(const std::map<size_t, subtree_map<n
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TYPE_SCOPED_RESOLVER_TMPL_H__

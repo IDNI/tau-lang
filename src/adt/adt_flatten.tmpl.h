@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ADT__ADT_FLATTEN_TMPL_H__
+#define __IDNI__TAU__ADT__ADT_FLATTEN_TMPL_H__
+
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -1161,3 +1164,5 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ADT__ADT_FLATTEN_TMPL_H__

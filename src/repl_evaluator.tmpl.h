@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__REPL_EVALUATOR_TMPL_H__
+#define __IDNI__TAU__REPL_EVALUATOR_TMPL_H__
+
 #include "repl_evaluator.h"
 
 #undef LOG_CHANNEL_NAME
@@ -2512,3 +2515,5 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 #undef TC_OUTPUT
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__REPL_EVALUATOR_TMPL_H__

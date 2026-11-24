@@ -3,6 +3,9 @@
 // normal_forms_helpers.tmpl.h - Basic NF utilities: comparison-atom
 // normalization, NNF, BA-constant normalization, ONF.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_HELPERS_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_HELPERS_TMPL_H__
+
 namespace idni::tau_lang {
 
 #undef LOG_CHANNEL_NAME
@@ -560,3 +563,5 @@ result<tref> onf(tref n, tref var) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_HELPERS_TMPL_H__

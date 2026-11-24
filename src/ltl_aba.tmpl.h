@@ -8,6 +8,9 @@
 // ltl_aba_normalization.tmpl.h, ltl_aba_data_game.tmpl.h,
 // ltl_aba_builders.tmpl.h and ltl_aba_compositional.tmpl.h.
 
+#ifndef __IDNI__TAU__LTL_ABA_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_TMPL_H__
+
 #include "ltl_aba.h"
 #include "formula_type_set.h"
 #include "algorithm_a_skeleton.h"
@@ -49,3 +52,5 @@
 #include "ltl_aba_data_game.tmpl.h"
 #include "ltl_aba_builders.tmpl.h"
 #include "ltl_aba_compositional.tmpl.h"
+
+#endif // __IDNI__TAU__LTL_ABA_TMPL_H__

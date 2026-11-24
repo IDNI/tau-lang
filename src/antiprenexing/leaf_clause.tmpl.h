@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ANTIPRENEXING__LEAF_CLAUSE_TMPL_H__
+#define __IDNI__TAU__ANTIPRENEXING__LEAF_CLAUSE_TMPL_H__
+
 // `solver_placement`/`solver_site` and the preprocessing-placement knobs
 // (`preprocessing`, `preprocess_placement`, `preprocess_site`,
 // `preprocess_method`, `preprocess_mode`): a dependency-free core header,
@@ -741,3 +744,5 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ANTIPRENEXING__LEAF_CLAUSE_TMPL_H__

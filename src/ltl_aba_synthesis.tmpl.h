@@ -5,6 +5,9 @@
 // live in backends/spot/spot.h, the spawn in spawn_capture.h; call_ltlsynt builds
 // the request, calls the backend, and interprets the verdict.
 
+#ifndef __IDNI__TAU__LTL_ABA_SYNTHESIS_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_SYNTHESIS_TMPL_H__
+
 #include "backends/spot/spot.h"
 #include "reset_hooks.h"
 #include "ltl_strategy_minimize.h"
@@ -368,3 +371,5 @@ inline result<synth_game> call_ltlsynt_game(
 } // namespace alg_d
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_SYNTHESIS_TMPL_H__

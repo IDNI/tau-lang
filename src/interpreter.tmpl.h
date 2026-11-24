@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__INTERPRETER_TMPL_H__
+#define __IDNI__TAU__INTERPRETER_TMPL_H__
+
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -5930,3 +5933,5 @@ std::string interpreter<node>::dump_to_str() const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__INTERPRETER_TMPL_H__

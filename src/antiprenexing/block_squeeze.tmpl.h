@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ANTIPRENEXING__BLOCK_SQUEEZE_TMPL_H__
+#define __IDNI__TAU__ANTIPRENEXING__BLOCK_SQUEEZE_TMPL_H__
+
 namespace idni::tau_lang {
 
 /** @internal @copydoc distribute_block_over_atoms @endinternal */
@@ -67,3 +70,5 @@ std::optional<trefs> squeeze_positive_disjuncts(tref formula, size_t ba_type) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ANTIPRENEXING__BLOCK_SQUEEZE_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_TMPL_H__
+
 #include "tau_tree.h"
 #include "boolean_algebras/ba_pack_traits.h"
 
@@ -1148,3 +1151,5 @@ size_t std::hash<idni::tau_lang::node<BAs...>>::operator()(
 	// A 64-bit hash mixed into a size_t bucket loses bits on purpose.
 	return static_cast<size_t>(n.hash);
 }
+
+#endif // __IDNI__TAU__TAU_TREE_TMPL_H__

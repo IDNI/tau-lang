@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ADT__ADT_TYPES_TMPL_H__
+#define __IDNI__TAU__ADT__ADT_TYPES_TMPL_H__
+
 #include <functional>
 #include <unordered_set>
 #include <utility>
@@ -273,3 +276,5 @@ bool adt_registry<node>::declares_locally() const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ADT__ADT_TYPES_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__
+#define __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__
+
 #include <map>
 #include <memory>
 #include <vector>
@@ -2109,3 +2112,5 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__

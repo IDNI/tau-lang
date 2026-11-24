@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_EXTRACTORS_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_EXTRACTORS_TMPL_H__
+
 #include <algorithm>
 #include <functional>
 #include <iterator>
@@ -1761,3 +1764,5 @@ tref get_temporally_quantified_formula(tref n) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_EXTRACTORS_TMPL_H__

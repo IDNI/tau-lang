@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_SPEC_TMPL_H__
+#define __IDNI__TAU__TAU_SPEC_TMPL_H__
+
 #include "tau_spec.h"
 
 #undef LOG_CHANNEL_NAME
@@ -423,3 +426,5 @@ result<tref> tau_spec<node>::build_parse_tree() {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_SPEC_TMPL_H__

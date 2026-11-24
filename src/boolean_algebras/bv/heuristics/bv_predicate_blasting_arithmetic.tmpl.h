@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_PREDICATE_BLASTING_ARITHMETIC_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_PREDICATE_BLASTING_ARITHMETIC_TMPL_H__
+
 #include <bit>
 
 #undef LOG_CHANNEL_NAME
@@ -435,3 +438,5 @@ result<tref> bvmax(tref left, tref right, tref result) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_PREDICATE_BLASTING_ARITHMETIC_TMPL_H__

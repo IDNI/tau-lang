@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__API_TMPL_H__
+#define __IDNI__TAU__API_TMPL_H__
+
 #include <algorithm>
 #include <limits>
 
@@ -2443,3 +2446,5 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__API_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__RR_TMPL_H__
+#define __IDNI__TAU__RR_TMPL_H__
+
 #include "rr.h"
 
 #undef LOG_CHANNEL_NAME
@@ -109,3 +112,5 @@ std::size_t std::hash<idni::tau_lang::rr<node>>::operator()(
 	const idni::tau_lang::rr<node>& rr) const noexcept {
 	return static_cast<size_t>(idni::tau_lang::rr_hash(rr));
 }
+
+#endif // __IDNI__TAU__RR_TMPL_H__

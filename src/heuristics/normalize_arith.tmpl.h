@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__HEURISTICS__NORMALIZE_ARITH_TMPL_H__
+#define __IDNI__TAU__HEURISTICS__NORMALIZE_ARITH_TMPL_H__
+
 #include <algorithm>
 #include <cstdint>
 #include <deque>
@@ -527,3 +530,5 @@ arith_equation normalize_arith_equation(tref l, tref r,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__HEURISTICS__NORMALIZE_ARITH_TMPL_H__

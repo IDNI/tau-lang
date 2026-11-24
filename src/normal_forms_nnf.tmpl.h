@@ -3,6 +3,9 @@
 // normal_forms_nnf.tmpl.h - Negation normal form, push_negation, to_dnf/to_cnf
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -522,3 +525,5 @@ tref replace_free_vars_by(tref fm, tref val) {
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__

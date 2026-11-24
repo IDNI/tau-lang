@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__SATISFIABILITY_TMPL_H__
+#define __IDNI__TAU__SATISFIABILITY_TMPL_H__
+
 #include "satisfiability.h"
 #include "normalizer.h"
 #include "ltl_aba.h"
@@ -3283,3 +3286,5 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
  */
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__SATISFIABILITY_TMPL_H__

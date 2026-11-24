@@ -2,6 +2,9 @@
 
 // ltl_aba_helpers.tmpl.h - Helpers, formula analysis, skeleton, io classification
 
+#ifndef __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -1146,3 +1149,5 @@ static result<std::optional<ocltl_swap_match>> match_ocltl_swap_shape(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__

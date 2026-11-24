@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BACKENDS__CVC5__CVC5_BUILDERS_TMPL_H__
+#define __IDNI__TAU__BACKENDS__CVC5__CVC5_BUILDERS_TMPL_H__
+
 #include "backends/cvc5/cvc5.h" // Only for IDE resolution, not really needed.
 
 #undef LOG_CHANNEL_NAME
@@ -245,3 +248,5 @@ inline cvc5::Term make_bitvector_one(const size_t size) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BACKENDS__CVC5__CVC5_BUILDERS_TMPL_H__

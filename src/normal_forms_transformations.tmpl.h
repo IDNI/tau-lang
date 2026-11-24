@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_TRANSFORMATIONS_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_TRANSFORMATIONS_TMPL_H__
+
 #include "normal_forms_transformations.h"
 
 #undef LOG_CHANNEL_NAME
@@ -139,3 +142,5 @@ template<NodeType node>
 tref apply_all_xor_def(tref fm) {
 	return pre_order<node>(fm).apply_unique(apply_xor_def<node>);
 }
+
+#endif // __IDNI__TAU__NORMAL_FORMS_TRANSFORMATIONS_TMPL_H__

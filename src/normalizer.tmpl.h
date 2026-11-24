@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__NORMALIZER_TMPL_H__
+#define __IDNI__TAU__NORMALIZER_TMPL_H__
+
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -2684,3 +2687,5 @@ tref normalize_or_keep(auto& r, tref fm, std::string_view why) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMALIZER_TMPL_H__

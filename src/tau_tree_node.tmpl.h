@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_NODE_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_NODE_TMPL_H__
+
 #include "ba_constants.h"
 
 #undef LOG_CHANNEL_NAME
@@ -334,3 +337,5 @@ uint64_t node<BAs...>::hashit() const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_NODE_TMPL_H__

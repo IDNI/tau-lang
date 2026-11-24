@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BACKENDS__CVC5__CVC5_TMPL_H__
+#define __IDNI__TAU__BACKENDS__CVC5__CVC5_TMPL_H__
+
 #include "backends/cvc5/cvc5.h" // Only for IDE resolution, not really needed.
 
 #undef LOG_CHANNEL_NAME
@@ -62,3 +65,5 @@ Term operator>>(const Term& lhs, const Term& rhs) {
 }
 
 } // namespace cvc5
+
+#endif // __IDNI__TAU__BACKENDS__CVC5__CVC5_TMPL_H__

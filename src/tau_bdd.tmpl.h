@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_BDD_TMPL_H__
+#define __IDNI__TAU__TAU_BDD_TMPL_H__
+
 #ifndef TAU_TAU_BDD_TMPL_H
 #define TAU_TAU_BDD_TMPL_H
 
@@ -1624,3 +1627,5 @@ size_t std::hash<std::pair<idni::tau_lang::term_handle<T>, size_t>>::operator()(
 }
 
 #endif //TAU_TAU_BDD_TMPL_H
+
+#endif // __IDNI__TAU__TAU_BDD_TMPL_H__

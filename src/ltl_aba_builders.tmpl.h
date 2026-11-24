@@ -3,6 +3,9 @@
 // ltl_aba_builders.tmpl.h - solve, refine, realize, strategy to safety
 // formula, explain, CTL* reduction
 
+#ifndef __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -2592,3 +2595,5 @@ result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__EXECUTION_TMPL_H__
+#define __IDNI__TAU__EXECUTION_TMPL_H__
+
 #include "execution.h"
 
 #undef LOG_CHANNEL_NAME
@@ -167,3 +170,5 @@ typename tree<node>::traverser operator|(
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__EXECUTION_TMPL_H__

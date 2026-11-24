@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_TMPL_H__
+
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
 #include "tau_diagnostics.h"
@@ -124,3 +127,5 @@ result<tref> simplify_bv_term(tref term) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_TMPL_H__

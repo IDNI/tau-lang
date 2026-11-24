@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BACKENDS__SPOT__SPOT_TMPL_H__
+#define __IDNI__TAU__BACKENDS__SPOT__SPOT_TMPL_H__
+
 #include "backends/spot/spot.h" // Only for IDE resolution, not really needed.
 
 #undef LOG_CHANNEL_NAME
@@ -268,3 +271,5 @@ inline bool available() {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BACKENDS__SPOT__SPOT_TMPL_H__

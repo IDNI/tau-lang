@@ -3,6 +3,9 @@
 // ltl_aba_normalization.tmpl.h - Guard-to-ABA, feasibility, oracle, consistency, S/T compile
 // Split from ltl_aba.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -3308,3 +3311,5 @@ compile_since_trigger(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__

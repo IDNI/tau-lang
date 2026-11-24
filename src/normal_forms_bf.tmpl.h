@@ -3,6 +3,9 @@
 // normal_forms_bf.tmpl.h - BF simplification: syntactic simplification, squeeze_absorb
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
+
 namespace idni::tau_lang {
 
 #undef LOG_CHANNEL_NAME
@@ -989,3 +992,5 @@ tref squeeze_absorb(tref formula, tref var) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__

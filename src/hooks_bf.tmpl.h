@@ -4,6 +4,9 @@
 // Definitions of the `get_hook` members declared in hooks.h that rewrite
 // terms (`bf` nodes) and fold constants.
 
+#ifndef __IDNI__TAU__HOOKS_BF_TMPL_H__
+#define __IDNI__TAU__HOOKS_BF_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "hooks"
 
@@ -621,3 +624,5 @@ tref get_hook<node>::cte_neg(const node& v, const tref* ch, size_t len,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__HOOKS_BF_TMPL_H__

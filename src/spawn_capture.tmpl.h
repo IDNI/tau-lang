@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__SPAWN_CAPTURE_TMPL_H__
+#define __IDNI__TAU__SPAWN_CAPTURE_TMPL_H__
+
 #include "spawn_capture.h" // Only for IDE resolution, not really needed.
 
 #undef LOG_CHANNEL_NAME
@@ -460,3 +463,5 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 #endif // spawn_capture platforms
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__SPAWN_CAPTURE_TMPL_H__
