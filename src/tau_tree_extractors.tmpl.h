@@ -425,9 +425,17 @@ trefs get_cnf_bf_clauses(tref n) {
 	return get_leaves<node>(n, tau::bf_and);
 }
 
-// The path the current decisions select: every or-fork (bf_or/bf_xor for a
-// term, wff_or outside quantifiers for a formula) is replaced by the branch
-// its decision names; a fork met for the first time is pushed as "left".
+// The nodes a term path is read through; the walk stops at any other node.
+template <NodeType node>
+bool is_term_path_node(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or);
+}
+
+// The path the current decisions select: every or-fork (bf_or for a term,
+// wff_or outside quantifiers for a formula) is replaced by the branch its
+// decision names; a fork met for the first time is pushed as "left".
 // nullptr past the end.
 template<NodeType node>
 tref expression_paths<node>::iterator::operator*() {
@@ -440,8 +448,9 @@ tref expression_paths<node>::iterator::operator*() {
 		while (check) {
 			if (term) {
 				if (!tau::get(n).is(tau::bf)) return n;
-				const tau& t = tau::get(n)[0];
-				check = t.is(tau::bf_or) || t.is(tau::bf_xor);
+				n = apply_xor_def<node>(
+					push_negation_one_in<node, false, true>(n));
+				check = tau::get(n).child_is(tau::bf_or);
 			} else {
 				if (!tau::get(n).is(tau::wff)) return n;
 				check = tau::get(n)[0].is(tau::wff_or);
@@ -470,7 +479,8 @@ tref expression_paths<node>::iterator::operator*() {
 		else return is_formula<node>(n);
 	};
 	tref res = nullptr;
-	if (term) res = pre_order<node>(_expr).apply(f);
+	if (term) res = pre_order<node>(_expr).apply(f,
+		is_term_path_node<node>, identity);
 	else res = pre_order<node>(_expr).apply(f, visit, identity);
 	// Remove dangling decisions
 	while (idx < decisions.size()) decisions.pop_back();
@@ -524,8 +534,10 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		bool check;
 		if (term) {
 			if (!tau::get(n).is(tau::bf)) return n;
-			const tau& t = tau::get(n)[0];
-			check = t.is(tau::bf_or) || t.is(tau::bf_xor);
+			// The same step as operator*, so both meet the same forks
+			n = apply_xor_def<node>(
+				push_negation_one_in<node, false, true>(n));
+			check = tau::get(n).child_is(tau::bf_or);
 		} else {
 			if (!tau::get(n).is(tau::wff)) return n;
 			check = tau::get(n)[0].is(tau::wff_or);
@@ -557,7 +569,7 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		if (!term && is_quantifier<node>(n)) return false;
 		if (excluded.contains(n)) return false;
 		else if (!term) return is_formula<node>(n);
-		else return true;
+		else return is_term_path_node<node>(n);
 	};
 	// Remove path from _expr and return res
 	_prev_expr = _expr;

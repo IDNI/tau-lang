@@ -735,7 +735,59 @@ TEST_SUITE("expression_paths: multi-level and term paths") {
 		tref term = tau::get("a^b", bf_opts).value_or(nullptr);
 		REQUIRE(term != nullptr);
 		trefs paths = collect(term);
-		CHECK(paths.size() >= 2);
+		REQUIRE(paths.size() == 2);
+		CHECK(matches_bf_mod_and_or(paths[0], "a&b'"));
+		CHECK(matches_bf_mod_and_or(paths[1], "a'&b"));
+	}
+
+	TEST_CASE("an xor off the removed path survives an accepted apply_only_if") {
+		tref term = parse_bf_or_fail("(a^b)|c");
+		auto drop_c = [](tref path) {
+			return matches_bf_mod_and_or(path, "c") ? tau::_0(0) : path;
+		};
+		auto accept = [](tref) { return true; };
+		tref result = expression_paths<node_t>(term)
+			.apply_only_if(drop_c, accept);
+		REQUIRE(result != nullptr);
+		CHECK(matches_bf_mod_and_or(result, "a^b"));
+	}
+
+	TEST_CASE("a negated disjunction is one path") {
+		trefs paths = collect(parse_bf_or_fail("(a|b)'"));
+		REQUIRE(paths.size() == 1);
+		CHECK(matches_bf_mod_and_or(paths[0], "a'&b'"));
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("a disjunction under arithmetic is one path") {
+		tref term = parse_bf_or_fail("(x:bv[8]|y:bv[8])+z:bv[8]");
+		trefs paths = collect(term);
+		REQUIRE(paths.size() == 1);
+		CHECK(paths[0] == term);
+	}
+#endif
+
+	TEST_CASE("a formula whose atoms hold an xor keeps its atoms") {
+		tref fm = parse_wff_or_fail("(a^b)&d=0||c=0");
+		trefs paths = collect(fm);
+		trefs clauses = get_dnf_wff_clauses<node_t>(fm);
+		REQUIRE(paths.size() == 2);
+		REQUIRE(clauses.size() == 2);
+		for (tref p : paths)
+			CHECK(std::find_if(clauses.begin(), clauses.end(),
+				[p](tref c) { return tau::get(c) == tau::get(p); })
+				!= clauses.end());
+		CHECK(std::any_of(paths.begin(), paths.end(), [](tref p) {
+			return tau::get(p).find_top(is<node_t, tau::bf_xor>)
+				!= nullptr; }));
+	}
+
+	TEST_CASE("apply_only_if over an xor term returns the input when all are rejected") {
+		tref term = parse_bf_or_fail("(a^b)|c");
+		auto reject_all = [](tref) { return false; };
+		auto to_0 = [](tref) { return tau::_0(0); };
+		CHECK(expression_paths<node_t>(term)
+			.apply_only_if(to_0, reject_all) == term);
 	}
 
 	TEST_CASE("apply over a term transforms a path") {

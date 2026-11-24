@@ -14,6 +14,12 @@ template <NodeType node> struct ba_types;
 template <NodeType node> struct ba_constants;
 template <NodeType node> struct get_hook;
 
+// No default arguments here: normal_forms.h declares them.
+template <NodeType node, bool is_wff, bool fuse_atoms>
+tref push_negation_one_in(tref fm);
+template <NodeType node>
+tref apply_xor_def(tref fm);
+
 // -----------------------------------------------------------------------------
 
 /**
@@ -106,11 +112,11 @@ trefs get_cnf_bf_clauses(tref n);
  * into account.
  *
  * Preconditions and contracts:
- * - For terms, `bf_xor` is treated as an or-fork: an xor's operands are
- *   enumerated as if they were disjuncts, and "removing" a path keeps only
- *   the other operand. This is sound only for the DNF-ish normal forms the
- *   consumers (solver, splitter, satisfiability, normalizer) feed it -- do
- *   not hand it arbitrary formulas.
+ * - A term is read through `&` and `|` only; each `bf` node on the way first
+ *   takes one step of negation pushing and xor expansion
+ *   (`A ^ B` as `A B' | A' B`), so removing a path expands the xors on it up
+ *   to the removed fork and leaves every other xor as written. Anything else
+ *   is a literal.
  * - `apply(transform, callback)` invokes `callback(nullptr)` once on its
  *   first iteration before any path result exists.
  * @tparam node Tree node class

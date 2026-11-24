@@ -119,7 +119,7 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 		return splits.has_value() && splits.value();
 	};
 	tref s = split_path<BAs...>(func, true, check_splitter);
-	if (tau::get(s) != tau::get(func)) return r.with_value(new_clause);
+	if (s && tau::get(s) != tau::get(func)) return r.with_value(new_clause);
 	// Find possible coefficient in each disjunct of f
 	tref curr_path = nullptr;
 	auto remove_path = [&](tref path) {
@@ -155,7 +155,7 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 	};
 	tref nfunc = expression_paths<node>(func).apply_only_if(remove_path, split_coeff);
 	if (r.has_error()) return r;
-	if (tau::get(nfunc) != tau::get(func))
+	if (nfunc && tau::get(nfunc) != tau::get(func))
 		return r.with_value(new_clause);
 	return r.with_value(clause);
 }
