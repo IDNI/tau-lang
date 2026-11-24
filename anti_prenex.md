@@ -520,8 +520,8 @@ expansion the cold run stopped: the two results may differ, both sound
    arcs of a variable by order atoms comparing their starts (HELLY,
    WINDOW FM) or its literals by their instances at one end of a window
    (ANCHORED ENDS),
-   conjoins the range of a renamed range term as an order atom holding the
-   variable, and replaces the literals of a last variable by X-free order
+   conjoins the range of a renamed range term, or the variable's bounds
+   mapped through it, as order atoms holding the variable, and replaces the literals of a last variable by X-free order
    atoms and (dis)equations under one disjunction (ARCS) or by their
    instances (ENUMERATE), each in the one spelling above.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
@@ -1230,11 +1230,17 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
   `p = max(s, t) − min(s, t)` is `s = t`; `p = min(s, k) − d` is `F` when
   `d > k`, `s = d` when `d < k`, `T` when `d = k = 0`;
   `p = max(s, k) − d` is `F` when `d < k`, `s = d` when `d > k`, `T` when
-  `d = k = 2ⁿ − 1`. An equation made here is spelled as every equation.
+  `d = k = 2ⁿ − 1`; then `p = ±(μ − AF(s))`, `μ` a monomial `min(s, t)` or
+  `max(s, t)` and `s` either operand, is the ORDER literal `¬(t < s)` for
+  `min`, `¬(s < t)` for `max`, spelled as an order atom (below) under the
+  equation's own negation: `min(s, k) = k` ends `¬(s < k)`. An equation
+  made here is spelled as every equation.
   Exact: `{min(s, t), max(s, t)} = {s, t}`, so the two are equal exactly
   when `s = t`; `min(s, k)` lies in `[0, k]` and is `s` below `k`, `k`
   otherwise, and dually `max(s, k)` lies in `[k, 2ⁿ − 1]` and is `s` above
-  `k`. BOUNDARY's equations (below) meet them as well. LATTICE PAIRS then
+  `k`; `min(s, t) = s` exactly when `s ≤ t`, `max(s, t) = s` when `t ≤ s`,
+  and only a coefficient `±1` is read: `2 × μ = 2 × s` is not `μ = s`.
+  BOUNDARY's equations (below) meet them as well. LATTICE PAIRS then
   rewrites `p`. SIGN — the first monomial of `p` in content order whose coefficient is
   not `2ⁿ⁻¹` decides: a coefficient `> 2ⁿ⁻¹` makes `p ← −p`; when every
   coefficient is `2ⁿ⁻¹` no choice is left, as VALUATION decides the atom
@@ -1256,13 +1262,17 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
   LATTICE ROWS, first, a whole side in its lone-term spelling being
   `min(s, t)` or `max(s, t)`, the operands in either order, `k` and `d`
   constants: `s < min(s, t)`, `max(s, t) < s` and `max(s, t) < min(s, t)`
-  are `F`, `min(s, t) < max(s, t)` is `¬(s = t)`; CONSTANT OPERAND, the
-  other side a constant: `min(s, k) < d` is `T` when `d > k`,
-  `d < min(s, k)` is `F` when `d ≥ k`, `max(s, k) < d` is `F` when
-  `d ≤ k`, `d < max(s, k)` is `T` when `d < k`. Exact:
+  are `F`, `min(s, t) < max(s, t)` is `¬(s = t)`, `min(s, t) < s` is
+  `t < s` and `s < max(s, t)` is `s < t`; CONSTANT OPERAND, the other side
+  a constant: `min(s, k) < d` is `T` when `d > k` and `s < d` otherwise,
+  `d < min(s, k)` is `F` when `d ≥ k` and `d < s` otherwise,
+  `max(s, k) < d` is `F` when `d ≤ k` and `s < d` otherwise,
+  `d < max(s, k)` is `T` when `d < k` and `d < s` otherwise. Exact:
   `min(s, t) ≤ s ≤ max(s, t)`, `{min(s, t), max(s, t)} = {s, t}`, and
-  `min(s, k) ≤ k ≤ max(s, k)`. A side spelled as a complement `m′` is not
-  read. In the plain regime no atom a row or a lattice equation takes is
+  `min(s, k) ≤ k ≤ max(s, k)`, `min(s, k)` being `s` below `k` and
+  `max(s, k)` above it. An order atom a row makes is spelled again, the
+  rows first; it is smaller than its input, so the spelling ends. A side
+  spelled as a complement `m′` is not read. In the plain regime no atom a row or a lattice equation takes is
   left by CONSTANT RIGHT or BOUNDARY, so an atom comes out the same as
   written and in their spelling: `k < min(s, k)` and
   `¬(min(s, k) < k ⊞ 1)` are both `F`, `max(s, 1) < 1` and
@@ -3105,8 +3115,8 @@ exchange of a range term for `x`, and ENUMERATE's instances — CONVERT
 replaces one literal by an equivalent one, and SPLIT MIN/MAX one literal by
 an equivalent conjunction, so none of them reads the other occurrences:
 SOLVE with `v = 0` reads its equation alone, ENUMERATE its constant bounds
-alone, SPLIT MIN/MAX the literal it splits alone, RANGE RENAME no
-occurrence at all. THE MULTIPLE
+alone, SPLIT MIN/MAX the literal it splits alone, RANGE RENAME its bare
+occurrences alone, each as FM reads a bound. THE MULTIPLE
 (SOLVE with `v > 0`, below) replaces `c·x` by an equal term under its
 equation, so it reads its equation and the occurrences it replaces, each
 ring-linear or scaled, and leaves every other one as it is; PROP 3 reads
@@ -3121,8 +3131,8 @@ order atom anywhere in the part, its trees and units included.
 `RE_CHECK(x)` holds when no occurrence of `x` is unreadable or scaled and
 its affine and slot occurrences carry ONE affine form or ONE slot between
 them, none at all included. Every candidate is offered RANGE RENAME first,
-which reads nothing, then SPLIT MIN/MAX, which reads the literals it splits
-alone; `RE_CHECK` is read after both, on the halves. One failing `RE_CHECK`
+which reads its bare occurrences alone, as FM's bounds, then SPLIT MIN/MAX,
+which reads the literals it splits alone; `RE_CHECK` is read after both, on the halves. One failing `RE_CHECK`
 after them takes SOLVE — with
 `v = 0`, or with `v > 0` its COUNT against the pivot, which has its own
 condition, its MULTIPLE and PROP 3 — then HELLY, then WINDOW FM, then
@@ -3142,8 +3152,8 @@ RENAME, SOLVE's moves, HELLY, WINDOW FM or ANCHORED ENDS, and solving it
 early can strand a sibling — in `x × x ⊞ x = a ∧ y ⊞ x = b`, `x ← b ⊟ y`
 leaves `y` under the product,
 where pivoting `y` first leaves only `x`, stuck already. A sibling solved
-first can also take the bare occurrence that kept RANGE RENAME from firing,
-unless SPLIT MIN/MAX has taken the term already. PIVOT ORDER reads the part
+first can also take a bare occurrence outside every plain bound, which kept
+RANGE RENAME from firing, unless SPLIT MIN/MAX has taken the term already. PIVOT ORDER reads the part
 before the pivot's split and does not re-rank after it: a pivot the split
 frees was ranked with those failing `RE_CHECK`, and its moves follow at
 once.
@@ -3303,9 +3313,11 @@ once.
     cube is no bound, so FM cannot follow, and SOLVE gains nothing from it.
 - RANGE RENAME, every occurrence of `x` in the part — trees and units
   included, read or not — inside a copy of ONE RANGE TERM `g`, a term of
-  the table with `x` a bare operand and every other argument free of `x`:
-  every copy of `g` becomes `x`, and `g`'s range is conjoined as a bound on
-  `x` in the same move, so that COUNT never counts over the uncut domain.
+  the table with `x` a bare operand and every other argument free of `x`,
+  or bare in a PLAIN BOUND: a literal conjunct FM reads as a BOUND (below),
+  `x` its one occurrence there. Every copy of `g` becomes `x`, and `g`'s
+  range is conjoined as a bound on `x` in the same move, so that COUNT never
+  counts over the uncut domain.
   Ends in the unsigned order, `F = 2ⁿ − 1`:
 
   | `g` | range | conjoined |
@@ -3322,14 +3334,60 @@ once.
   algebra's convention, so they are no range term. The constant ends are
   built from constants and folded by the construction hooks; the bound goes
   through SIMPLIFY_ATOM. Copies are matched by content, never against a
-  re-spelling. The move declines when `x` occurs outside every copy — bare
-  anywhere, a decision variable of a backed side included — or when a
-  binder above a copy of `g` binds a variable of `g`, which the bound would
-  let escape. In a tower, `min(min(x, a), b)`, the inner term alone is
-  renamed, and SPLIT MIN/MAX takes the outer level where its literal is
-  conjunctive: `c < min(min(x, a), b)` becomes `c < x ∧ c < b` beside the
-  bound `¬(a < x)`. Afterwards `x` is bare in its bound, so the move fires
-  at most once on a variable.
+  re-spelling. The move declines when `x` occurs outside every copy and
+  every plain bound — bare anywhere else, a decision variable of a backed
+  side included — or when a binder above a copy of `g` binds a variable of
+  `g`, which the bound would let escape. In a tower, `min(min(x, a), b)`,
+  the inner term alone is renamed, and SPLIT MIN/MAX takes the outer level
+  where its literal is conjunctive: `c < min(min(x, a), b)` becomes
+  `c < x ∧ c < b` beside the bound `¬(a < x)`. The move is offered once, at
+  the variable's turn.
+
+  THROUGH BOUNDS, when `x` has a plain bound. `g` must be a `min`, `max`,
+  `≫` or `/`: `x % c` is not monotone, and declines. With `ℓ*` the lower
+  ends after strictness, `ℓ ⊞ 1` for `ℓ < x`, and `υ*` the upper ones,
+  `υ ⊟ 1` for `x < υ`:
+
+  ```
+  ∃x (⋀ ℓ ≤ x ∧ ⋀ x ≤ υ ∧ φ(g(x)))
+      ⟺  FM_BOUNDS(lowers, uppers) ∧ ∃x (⋀ g[x ← ℓ*] ≤ x ∧ ⋀ x ≤ g[x ← υ*] ∧ φ(x))
+  ```
+
+  over every lower and upper end, `g(0) ≤ x` or `x ≤ g(F)` where a side has
+  none. Exact: each of the four maps is non-decreasing with steps of `0` or
+  `1`, so it sends the interval `[max ℓ*, min υ*]` ONTO
+  `[g(max ℓ*), g(min υ*)]`, no value skipped, and it commutes with `max`
+  and `min`; FM_BOUNDS holds exactly when the interval is not empty, a
+  wrapping `ℓ ⊞ 1` or `υ ⊟ 1` included.
+  WHAT IS WRITTEN. Each mapped end is built through the hooks, and one that
+  folds to a constant replaces its bound: `x < 3` beside `min(x, 5)` becomes
+  `x ≤ 2`. On the CONJUNCTIVE side — the uppers of `min(x, t)`, the
+  lowers of `max(x, t)` — a mapped end that is no constant is not written:
+  `x ≤ min(υ*, t)` is `x ≤ υ* ∧ x ≤ t`, so the bound stays as it stands,
+  strictness included, and the table's bound is conjoined once. On the
+  other side, and on both sides of `≫` and `/`, the mapped bound replaces
+  its bound, `¬(x < g[x ← ℓ*])` or `¬(g[x ← υ*] < x)`, and the table's
+  bound stands for a side with none; for `min` and `max` that side's
+  `g(0) = 0` or `g(F) = F` adds nothing. Of FM_BOUNDS only what guards a
+  replaced end is conjoined: its PAIR atoms when both sides have a bound,
+  and the LONE atom of a strict end whose bound is replaced; a bound that
+  stays implies its own. A mapped end is free of `x`; over a symbolic
+  operand it is a lattice term in the polarity SPLIT MIN/MAX never splits,
+  so it stays one bound of `x`. In `∃x (¬(x < lo) ∧ x < c ∧ min(x, t) ⊞ v = d)`
+  the move leaves `lo < c ∧ ¬(x < min(lo, t)) ∧ x < c ∧ ¬(t < x) ∧ x ⊞ v = d`.
+  Through bounds STANDS BACK when every copy of `g` is the lattice term of
+  a literal conjunct SPLIT MIN/MAX reads as a row — its polarity, `g` or
+  `g′` the whole side, the other side free of `x`: the split then leaves
+  `x` in plain bounds, with no lattice end. It declines when a constant end
+  would give way to an end that is no constant while ENUMERATE's count
+  holds on the bounds as they stand — a constant upper bound, at most
+  `enum_max` values (below) — so `∃x (x < 3 ∧ max(x, a) × max(x, a) = b)`
+  stays ENUMERATE's. THE WIDTH RULE, tested before a conjunct is touched:
+  each mapped bound written passes the WIDTH GUARD's rule (§3),
+  `|a′| ≤ max(|a|, B)`, `|a′| = |FV(ℓ) ∪ FV(g)|` and `|a|` the larger of
+  its bound's literal width and `|FV(g)|`; each PAIR atom passes THE PAIR
+  TEST (the arcs, below) of its two bounds. A bound that stays and the
+  table's bound need none. A failure declines, and `x` stays.
 - SPLIT MIN/MAX of a literal conjunct `ℓ` one WHOLE side of which is a
   LATTICE TERM `μ = min(s, t)` or `max(s, t)`, in CONJUNCTIVE polarity.
   It is read on the forms of the reading, not on the written sides: an
@@ -3383,8 +3441,9 @@ once.
   add an arc toward `arc_max` and cost HELLY its one-arc case. A PROTECTED
   OPERAND keeps its term whole too: an operand that is a bare variable `y`
   of `X`, `y ≠ x`, not yet tried in the pass, to which RANGE RENAME
-  applies. The term is then `y`'s range term, and a half would hold `y`
-  bare outside every copy. In a chain that level stays and the levels above
+  applies. The term is then `y`'s range term, and the rename takes the
+  literal as it stands, where a half would be one more bound to map through
+  the term. In a chain that level stays and the levels above
   it split. The equation rows `max(s, t) = 0` and `min(s, t) = F` are
   exempt: their halves are the pins `y = 0`, `y = F`, which SOLVE takes
   whatever else holds `y`. A tried variable is never protected: RANGE
@@ -3751,8 +3810,10 @@ end.
 COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
 against the pivot among them. RANGE
-RENAME is safe: each atom it rewrites keeps or loses variables, and its
-bound holds only variables of an atom that held `g`. SPLIT MIN/MAX is
+RENAME is safe: each atom it rewrites keeps or loses variables, its range
+bound holds only variables of an atom that held `g`, and an atom it builds
+through bounds holds those of `g` and one bound, or of two bounds, under
+the width rule. SPLIT MIN/MAX is
 safe: each half is its literal with one side narrowed to an arm, so it
 brings no multiplier, no mask and no wider atom, and needs no width test.
 The SAFE pass runs from the part as it entered: a safe move after an
@@ -3795,8 +3856,8 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
         x ← the first candidate of X ∖ tried in PIVOT ORDER
         if none: exit the loop
         tried ← tried ∪ {x}
-        if RANGE RENAME applies to x:               // both passes; reads no
-            φ ← RANGE RENAME(x, φ)                  //   occurrence
+        if RANGE RENAME applies to x:               // both passes; reads the
+            φ ← RANGE RENAME(x, φ)                  //   plain bounds alone
         φ ← SPLIT MIN/MAX(φ) of the literals        // both passes; no COUNT
                 holding x whose lattice term holds  //   before ISOLATE_VARIABLE
                 x, a protected operand's term kept
@@ -4312,7 +4373,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME, HELLY, WINDOW FM and ANCHORED ENDS included, at most once; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, RANGE RENAME building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
@@ -4349,7 +4410,8 @@ how long a caller waits.
   sees the original.
 - **Word-level moves beyond the isolation are not specified.**
   `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
-  slot, or one range term over a bare variable — counts, takes plain
+  slot, or one range term over a bare variable, through its plain
+  bounds — counts, takes plain
   bounds, short arcs of constant length and, inside a window, short arcs
   with small coefficients or ends anchored at a constant offset from it,
   and takes a last variable by

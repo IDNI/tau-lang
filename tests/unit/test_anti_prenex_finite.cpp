@@ -2921,8 +2921,9 @@ TEST_CASE("S16: ENUMERATE reads its bound alone") {
 		// x in a product
 		"ex x (x:bv[8] < { 3 }:bv[8] "
 			"&& x:bv[8] * x:bv[8] + a:bv[8] = b:bv[8]).",
-		// under min, beside a bare x
-		"ex x (x:bv[8] < { 3 }:bv[8] && min(x:bv[8], a:bv[8]) = b:bv[8]).",
+		// under min, beside a bare x in arithmetic
+		"ex x (x:bv[8] < { 3 }:bv[8] "
+			"&& min(x:bv[8], a:bv[8]) + x:bv[8] = b:bv[8]).",
 		// in a negative tree
 		"ex x (x:bv[8] < { 3 }:bv[8] "
 			"&& (!(x:bv[8] * x:bv[8] = a:bv[8]) "
@@ -4288,8 +4289,9 @@ void check_atoms(tref r, std::initializer_list<const char*> want) {
 TEST_SUITE("anti_prenex/eliminate/isolate: SPLIT MIN/MAX") {
 
 TEST_CASE("S21: every row against brute force at bv[3] and bv[4]") {
-	// `b < x` keeps RANGE RENAME off a bare arm. CONVERT rewrites the
-	// disequation half of an arm `x ⊞ 2`, an unsafe move.
+	// RANGE RENAME stands back for the split; through `b < x` and `x < c` it
+	// would leave a lattice end, which `check_split` rules out. CONVERT
+	// rewrites the disequation half of an arm `x ⊞ 2`, an unsafe move.
 	struct row { const char* shape; bool diseq; };
 	const row order[] = {
 		{ "max($S, $T) < $U", false },
@@ -4316,7 +4318,8 @@ TEST_CASE("S21: every row against brute force at bv[3] and bv[4]") {
 			return std::string(v) + ":bv[" + std::to_string(n) + "]"; };
 		const std::string k5 = "{ 5 }:bv[" + std::to_string(n) + "]";
 		const std::string k3 = "{ 3 }:bv[" + std::to_string(n) + "]";
-		const std::string side = " && " + w("b") + " < " + w("x");
+		const std::string side = " && " + w("b") + " < " + w("x") + " && "
+			+ w("x") + " < " + w("c");
 		for (const std::string& s : { w("x"), w("x") + " + { 2 }:bv["
 			+ std::to_string(n) + "]" })
 		for (const std::string& t : { w("a"), k5 })
@@ -4456,8 +4459,9 @@ TEST_CASE("S21: siblings") {
 		check_eliminated(iso, f);
 		CHECK(!holds(iso.indep, tau::bf_max));
 	}
-	SUBCASE("a protected operand: y renamed at its turn") {
-		// The inner binder goes first in content order: `x`.
+	SUBCASE("a copy outside every row: x renamed through its bound") {
+		// The inner binder goes first in content order: `x`, whose rename
+		// maps `x < a` through `max(x, y)`.
 		fixture f = make("ex y ex x (max(x:bv[8], y:bv[8]) < u:bv[8] "
 			"&& x:bv[8] < a:bv[8] "
 			"&& max(x:bv[8], y:bv[8]) + z:bv[8] = w:bv[8]).");
@@ -4579,6 +4583,209 @@ TEST_CASE("S21: left whole") {
 		check_eliminated(iso, f);
 		check_atoms(iso.indep, { "max(a:bv[8], b:bv[8]) < u:bv[8].",
 			"max(a:bv[8], b:bv[8]) + { 1 }:bv[8] < u:bv[8]." });
+	}
+}
+
+} // TEST_SUITE
+
+// --- RANGE RENAME through bounds ---------------------------------------------------
+
+namespace {
+
+/// The ALL pass takes `x` out of `ex x (body)` over bv[n], ENUMERATE off, by
+/// safe moves alone, in agreement with brute force. `x` is bare in a bound and
+/// under a range term in a sum, so only RANGE RENAME through bounds frees it.
+void check_through(const std::string& body, size_t n) {
+	CAPTURE(body);
+	const knob_guard no_enum(ap::enum_max, 0);
+	fixture f = make(ex_x(body).c_str());
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(!unsafe);
+	CHECK(bv_equivalent(*r, brute_ex_x(body, n)));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: RANGE RENAME through bounds") {
+
+TEST_CASE("S22: every range term of the class, every shape of bounds") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		auto k = [n](uint64_t v) {
+			return "{ " + std::to_string(v) + " }:bv["
+				+ std::to_string(n) + "]";
+		};
+		const std::string x = w("x");
+		const std::string terms[] = { "min(" + x + ", " + w("a") + ")",
+			"min(" + w("a") + ", " + x + ")",
+			"max(" + x + ", " + w("a") + ")",
+			"max(" + w("a") + ", " + x + ")",
+			"min(" + x + ", " + k(5) + ")", "max(" + k(5) + ", " + x + ")",
+			x + " >> " + k(1), x + " / " + k(3) };
+		// None, one strict or non-strict end, free or constant, and two.
+		const std::string lowers[] = { "", w("lo") + " < " + x,
+			"!(" + x + " < " + w("lo") + ")", k(2) + " < " + x,
+			w("lo") + " < " + x + " && !(" + x + " < " + k(2) + ")" };
+		const std::string uppers[] = { "", x + " < " + w("hi"),
+			"!(" + w("hi") + " < " + x + ")", x + " < " + k(6),
+			x + " < " + w("hi") + " && !(" + k(5) + " < " + x + ")" };
+		for (const std::string& g : terms)
+			for (const std::string& lo : lowers)
+				for (const std::string& hi : uppers) {
+					std::string body = "(" + g + ") + " + w("v") + " = "
+						+ w("d");
+					for (const std::string* b : { &lo, &hi })
+						if (!b->empty()) body = *b + " && " + body;
+					check_through(body, n);
+				}
+	}
+}
+
+TEST_CASE("S22: what is written") {
+	SUBCASE("min: a mapped lower, the upper kept beside the range bound") {
+		const std::string body = "!(x:bv[8] < lo:bv[8]) && x:bv[8] "
+			"< c:bv[8] && min(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]";
+		check_through("!(x:bv[3] < lo:bv[3]) && x:bv[3] < c:bv[3] "
+			"&& min(x:bv[3], t:bv[3]) + v:bv[3] = d:bv[3]", 3);
+		fixture f = make(ex_x(body).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < c:bv[8].",
+			"!(d:bv[8] - v:bv[8] < min(lo:bv[8], t:bv[8])).",
+			"d:bv[8] - v:bv[8] < c:bv[8].",
+			"!(t:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("max: a mapped upper, the range bound on the empty lower side") {
+		fixture f = make("ex x (x:bv[8] < c:bv[8] "
+			"&& max(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < c:bv[8].",
+			"!(d:bv[8] - v:bv[8] < t:bv[8]).",
+			"!(max(c:bv[8] - { 1 }:bv[8], t:bv[8]) < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("a shift: both ends mapped, a strict lower after strictness") {
+		fixture f = make("ex x (lo:bv[8] < x:bv[8] && !(hi:bv[8] < x:bv[8]) "
+			"&& (x:bv[8] >> { 1 }:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < hi:bv[8].",
+			"!(d:bv[8] - v:bv[8] < (lo:bv[8] + { 1 }:bv[8]) >> { 1 }:bv[8]).",
+			"!(hi:bv[8] >> { 1 }:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("a clamp against its own bound: the mapped end folds") {
+		fixture f = make("ex i (i:bv[8] < { 5 }:bv[8] "
+			"&& min(i:bv[8], { 5 }:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_min));
+		check_atoms(iso.indep, { "d:bv[8] - v:bv[8] < { 5 }:bv[8]." });
+		// Through the driver, whose SIMPLIFY unwraps `min(i, 5) < 5` first.
+		const tref phi = parse("ex i (min(i:bv[8], { 5 }:bv[8]) "
+			"< { 5 }:bv[8] && min(i:bv[8], { 5 }:bv[8]) + v:bv[8] "
+			"= d:bv[8]).");
+		const tref got = ap::anti_prenex<node_t>(phi).value();
+		CHECK(binder_count(got) == 0);
+		CHECK(!holds(got, tau::bf_min));
+		CHECK(bv_equivalent(got, parse("d:bv[8] - v:bv[8] < { 5 }:bv[8].")));
+		CHECK(invariant_4(got));
+	}
+	SUBCASE("a sibling's bound: x leaves by FM, y is renamed through it") {
+		fixture f = make("ex x ex y (!(x:bv[8] < lo:bv[8]) "
+			"&& !(y:bv[8] < x:bv[8]) && !({ 5 }:bv[8] < x:bv[8]) "
+			"&& min(y:bv[8], { 5 }:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!({ 5 }:bv[8] < lo:bv[8]).",
+			"!(d:bv[8] - v:bv[8] < min(lo:bv[8], { 5 }:bv[8])).",
+			"!({ 5 }:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("ENUMERATE's former row: renamed and solved") {
+		fixture f = make("ex x (x:bv[8] < { 3 }:bv[8] "
+			"&& min(x:bv[8], a:bv[8]) = b:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::wff_or));
+		check_atoms(iso.indep, { "b:bv[8] < { 3 }:bv[8].",
+			"!(a:bv[8] < b:bv[8])." });
+	}
+}
+
+TEST_CASE("S22: the stand-back, ENUMERATE's bound and the declines") {
+	SUBCASE("every copy a row of the split: the split, not the rename") {
+		fixture f = make("ex x (b:bv[8] < x:bv[8] && x:bv[8] < a:bv[8] "
+			"&& max(x:bv[8], t:bv[8]) < u:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+		check_atoms(iso.indep, { "b:bv[8] < a:bv[8].",
+			"b:bv[8] + { 1 }:bv[8] < a:bv[8].", "t:bv[8] < u:bv[8].",
+			"b:bv[8] < u:bv[8].", "b:bv[8] + { 1 }:bv[8] < u:bv[8]." });
+	}
+	SUBCASE("a protected operand: its rename through a bound comes first") {
+		// The inner binder goes first in content order: `x`, stuck under its
+		// product. `y`'s rename takes `max(x, y) < u` whole, so one bound of
+		// `y` is mapped through the term, `y < b`.
+		fixture f = make("ex y ex x (max(x:bv[8], y:bv[8]) < u:bv[8] "
+			"&& y:bv[8] < b:bv[8] "
+			"&& max(x:bv[8], y:bv[8]) + z:bv[8] = w:bv[8] "
+			"&& x:bv[8] * x:bv[8] = c:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		CHECK(std::ranges::count_if(iso.conjuncts, [](tref m) {
+			return holds(m, tau::bf_max); }) == 1);
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("ENUMERATE keeps its constant bound") {
+		fixture f = make("ex x (x:bv[8] < { 3 }:bv[8] "
+			"&& max(x:bv[8], a:bv[8]) * max(x:bv[8], a:bv[8]) = b:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(holds(iso.indep, tau::wff_or));
+		// Past `enum_max` values the rename goes on.
+		fixture g = make("ex x (x:bv[8] < { 9 }:bv[8] "
+			"&& max(x:bv[8], a:bv[8]) * y:bv[8] = b:bv[8]).");
+		const auto renamed = isolate(g);
+		CHECK(same_list(renamed.X, g.P));
+		CHECK(std::ranges::any_of(renamed.conjuncts, [](tref m) {
+			return holds(m, tau::bf_mul) && !holds(m, tau::bf_max); }));
+		check_against_source(isolated(renamed), g);
+	}
+	SUBCASE("the width rule on a mapped bound") {
+		auto sum = [](size_t k) {
+			std::string s = "a1:bv[8]";
+			for (size_t j = 2; j <= k; ++j)
+				s += " + a" + std::to_string(j) + ":bv[8]";
+			return s;
+		};
+		// `min(Σ, t) ≤ x` holds `k + 2` variables beside a bound of `k + 1`.
+		auto src = [&](size_t k) {
+			return "ex x (!(x:bv[8] < " + sum(k) + ") "
+				"&& min(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]).";
+		};
+		fixture f = make(src(8).c_str());
+		check_eliminated(isolate(f), f);
+		check_declined(src(9).c_str());
+	}
+	SUBCASE("the pair test on two bounds") {
+		auto sum = [](const char* a, size_t k) {
+			std::string s;
+			for (size_t j = 1; j <= k; ++j)
+				s += (j > 1 ? " + " : "") + std::string(a)
+					+ std::to_string(j) + ":bv[8]";
+			return s;
+		};
+		check_declined(("ex x (!(x:bv[8] < " + sum("a", 6) + ") "
+			"&& x:bv[8] < " + sum("b", 6) + " "
+			"&& min(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]).").c_str());
+	}
+	SUBCASE("x % c beside a bound") {
+		check_declined("ex x (x:bv[8] < c:bv[8] "
+			"&& x:bv[8] % { 5 }:bv[8] + v:bv[8] = d:bv[8]).");
 	}
 }
 

@@ -966,11 +966,17 @@ TEST_CASE("simplify_atom: CONSTANT OPERAND decides an order atom") {
 		CHECK(is_T(simplified(lt(k(4), mx(5)))));
 		CHECK(is_T(simplified(lt(k(0), mx(5)))));
 		CHECK(is_F(simplified(neg(lt(k(4), mx(5))))));
-		// the rows of a bound are not in this spelling
-		CHECK(simplified(lt(mn(5), k(5))) == lt(mn(5), k(5)));
-		CHECK(simplified(lt(k(4), mn(5))) == neg(lt(mn(5), k(5))));
-		CHECK(simplified(lt(mx(5), k(6))) == lt(mx(5), k(6)));
-		CHECK(simplified(lt(k(5), mx(5))) == neg(lt(mx(5), k(6))));
+		// the rows of a bound unwrap the operand, spelled again
+		CHECK(simplified(lt(mn(5), k(5))) == lt(x, k(5)));
+		CHECK(simplified(lt(mn(5), k(2))) == lt(x, k(2)));
+		CHECK(simplified(neg(lt(mn(5), k(2)))) == neg(lt(x, k(2))));
+		CHECK(simplified(lt(k(4), mn(5))) == neg(lt(x, k(5))));
+		CHECK(simplified(lt(k(0), mn(5))) == neg(eq(x, k(0))));
+		CHECK(simplified(lt(mx(5), k(6))) == lt(x, k(6)));
+		CHECK(simplified(lt(mx(5), k(255))) == neg(eq(x, k(255))));
+		CHECK(simplified(lt(k(5), mx(5))) == neg(lt(x, k(6))));
+		CHECK(simplified(lt(k(9), mx(5))) == neg(lt(x, k(10))));
+		CHECK(simplified(lt(k(254), mx(5))) == eq(x, k(255)));
 	}
 }
 
@@ -991,8 +997,11 @@ TEST_CASE("simplify_atom: the lattice equations") {
 		CHECK(is_F(simplified(eq(mx(5), k(3)))));
 		CHECK(simplified(eq(mx(5), k(7))) == eq(x, k(7)));
 		CHECK(simplified(eq(k(7), mx(5))) == eq(x, k(7)));
-		// at the operand a bound, not in this spelling
-		CHECK(simplified(eq(mn(5), k(5))) == eq(mn(5), k(5)));
+		// at the operand an order literal: `min(x, 5) = 5` is `5 ≤ x`
+		CHECK(simplified(eq(mn(5), k(5))) == neg(lt(x, k(5))));
+		CHECK(simplified(build_bf_neq<node_t>(mn(5), k(5))) == lt(x, k(5)));
+		CHECK(simplified(eq(mx(5), k(5))) == lt(x, k(6)));
+		CHECK(simplified(neg(eq(k(5), mx(5)))) == neg(lt(x, k(6))));
 	}
 	CHECK(simplified(eq(bmax(x, y), bmin(y, x))) == eq(a, b));
 	CHECK(simplified(eq(bmin(x, y), bmax(x, y))) == eq(a, b));
@@ -1046,10 +1055,42 @@ TEST_CASE("simplify_atom: the backed regime keeps an equation's shape") {
 		|| th::is_bdd_backed(sides(e).second)));
 }
 
-TEST_CASE("simplify_atom: a bound on an operand is left as today") {
+TEST_CASE("simplify_atom: a shared operand unwraps into an order atom") {
 	const tref x = bvv("x"), t = bvv("t");
-	CHECK(simplified(lt(bmin(x, t), t)) == lt(bmin(x, t), t));
-	CHECK(simplified(lt(x, bmax(x, t))) == lt(x, bmax(x, t)));
+	for (bool swap : { false, true }) {
+		auto mn = [&](tref a, tref b) { return swap ? bmin(b, a) : bmin(a, b); };
+		auto mx = [&](tref a, tref b) { return swap ? bmax(b, a) : bmax(a, b); };
+		CHECK(simplified(lt(mn(x, t), t)) == lt(x, t));
+		CHECK(simplified(lt(mn(x, t), x)) == lt(t, x));
+		CHECK(simplified(neg(lt(mn(x, t), x))) == neg(lt(t, x)));
+		CHECK(simplified(lt(x, mx(x, t))) == lt(x, t));
+		CHECK(simplified(lt(t, mx(x, t))) == lt(t, x));
+		// the equation rows, an order literal under the atom's negation
+		CHECK(simplified(eq(mn(x, t), x)) == neg(lt(t, x)));
+		CHECK(simplified(eq(x, mn(x, t))) == neg(lt(t, x)));
+		CHECK(simplified(neg(eq(mn(x, t), x))) == lt(t, x));
+		CHECK(simplified(build_bf_neq<node_t>(mn(x, t), x)) == lt(t, x));
+		CHECK(simplified(eq(mx(x, t), t)) == neg(lt(t, x)));
+		CHECK(simplified(eq(mx(x, t), x)) == neg(lt(x, t)));
+		// read on the form, however its sides are grouped
+		const tref z = bvv("z");
+		CHECK(simplified(eq(add(mn(x, t), z), add(x, z))) == neg(lt(t, x)));
+		CHECK(simplified(eq(sub(mn(x, t), x), k(0))) == neg(lt(t, x)));
+		CHECK(simplified(eq(sub(k(0), mx(x, t)), sub(k(0), x)))
+			== neg(lt(x, t)));
+		// BOUNDARY's arrival: `min(x, t) ⊟ x < 1` is the equation
+		CHECK(simplified(lt(sub(mn(x, t), x), k(1))) == neg(lt(t, x)));
+		// a coefficient other than `±1` is no row: `2·μ = 2·x` is not `μ = x`
+		const tref two = simplified(eq(mul(k(2), mn(x, t)), mul(k(2), x)));
+		CHECK(tau::get(two).child_is(tau::bf_eq));
+		// the operand an order atom spells again: `t < s` is CONSTANT RIGHT's
+		CHECK(simplified(lt(mn(x, k(3)), k(3))) == lt(x, k(3)));
+		CHECK(simplified(lt(mn(k(3), x), x)) == neg(lt(x, k(4))));
+	}
+	// the backed regime keeps an equation's shape
+	const tref a = ap::prepare_terms<node_t>(eq(bmin(x, t), x));
+	CHECK(simplified(a, ap::regime::backed) == a);
+	CHECK(simplified(lt(bmin(x, t), t), ap::regime::backed) == lt(x, t));
 }
 
 TEST_CASE("simplify_atom: widths above 64") {

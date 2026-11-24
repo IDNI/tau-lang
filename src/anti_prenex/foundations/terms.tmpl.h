@@ -581,10 +581,25 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		return normalize_arith_equation<node>(lhs, rhs,
 			simplify_plain<node>, normalize_arith_table<node>{});
 	};
+	// An order atom a row makes, spelled again, the rows first: it is
+	// smaller than the atom it comes from, so the spelling ends.
+	auto order = [&](tref a, tref b) {
+		const tref o = build_bf_lt<node>(a, b);
+		if (!tau::get(o).child_is(tau::bf_lt)) return o;
+		const tau& x = tau::get(o)[0];
+		return arithmetic_spelling<node>(o, tau::trim_right_sibling(
+			x.first()), tau::trim_right_sibling(x.second()), type, width,
+			rg);
+	};
 	const bool eq = t.child_is(tau::bf_eq);
 	if (eq || t.child_is(tau::bf_neq)) {
 		const arith_equation e = equation_sides(l, r);
 		if (e.holds) return *e.holds == eq ? tau::_T() : tau::_F();
+		// `¬(lhs < rhs)`, under the atom's own negation.
+		if (e.order) {
+			const tref o = order(e.lhs, e.rhs);
+			return eq ? build_wff_neg<node>(o) : o;
+		}
 		return rebuilt(e.lhs, e.rhs);
 	}
 	if (!t.child_is(tau::bf_lt))
@@ -604,11 +619,12 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 			return rg == regime::backed ? backed_form<node>(x) : x; };
 		const arith_equation e = equation_sides(side(s), side(c));
 		if (e.holds) return *e.holds ? tau::_T() : tau::_F();
+		if (e.order) return build_wff_neg<node>(order(e.lhs, e.rhs));
 		return build_bf_eq<node>(e.lhs, e.rhs);
 	};
 	const tref l2 = spelled<node>(l), r2 = spelled<node>(r);
 	// LATTICE ROWS on `l2 < r2`, before CONSTANT RIGHT and BOUNDARY, a
-	// whole side `min` or `max`: `T`, `F`, `¬(s = t)`, or nullptr.
+	// whole side `min` or `max`: `T`, `F`, a literal, or nullptr.
 	auto lattice_row = [&]() -> tref {
 		const auto ml = arith_lattice_of<node>(l2, type),
 			mr = arith_lattice_of<node>(r2, type);
@@ -619,21 +635,33 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 			&& ml->same_operands(*mr))
 				return ml->is_min ? build_wff_neg<node>(
 					equation(ml->a, ml->b)) : tau::_F();
-		// CONSTANT OPERAND: `min(s, c)` lies in `[0, c]`, `max(s, c)` in
-		// `[c, 2ⁿ − 1]`.
-		auto operand = [&](const arith_lattice& m) {
-			const auto c = value(m.a);
-			return c ? c : value(m.b);
+		auto other = [](const arith_lattice& m, tref s) {
+			return s == m.a ? m.b : m.a; };
+		// `min(s, t) < s` is `t < s`, and `s < max(s, t)` is `s < t`.
+		if (ml && ml->is_min && ml->holds(r2))
+			return order(other(*ml, r2), r2);
+		if (mr && !mr->is_min && mr->holds(l2))
+			return order(l2, other(*mr, l2));
+		// CONSTANT OPERAND: `min(s, c)` lies in `[0, c]` and is `s` below
+		// `c`, `max(s, c)` lies in `[c, 2ⁿ − 1]` and is `s` above `c`.
+		auto operand = [&](const arith_lattice& m)
+			-> std::optional<std::pair<modular_word, tref>>
+		{
+			if (const auto c = value(m.a)) return std::pair{ *c, m.b };
+			if (const auto c = value(m.b)) return std::pair{ *c, m.a };
+			return std::nullopt;
 		};
 		if (const auto d = value(r2); ml && d)
 			if (const auto c = operand(*ml)) {
-				if (ml->is_min && *c < *d) return tau::_T();
-				if (!ml->is_min && *d <= *c) return tau::_F();
+				if (ml->is_min && c->first < *d) return tau::_T();
+				if (!ml->is_min && *d <= c->first) return tau::_F();
+				return order(c->second, r2);
 			}
 		if (const auto d = value(l2); mr && d)
 			if (const auto c = operand(*mr)) {
-				if (mr->is_min && *c <= *d) return tau::_F();
-				if (!mr->is_min && *d < *c) return tau::_T();
+				if (mr->is_min && c->first <= *d) return tau::_F();
+				if (!mr->is_min && *d < c->first) return tau::_T();
+				return order(l2, c->second);
 			}
 		return nullptr;
 	};

@@ -419,10 +419,11 @@ struct pass {
 };
 
 /// The LATTICE EQUATIONS on `p = 0`, @p p of @p type read up to its sign;
-/// an equation they make goes to @p equation. Nullopt when none applies.
+/// an equation they make goes to @p equation, and @p operand reads the form
+/// of an operand. Nullopt when none applies.
 template <NodeType node>
 std::optional<arith_equation> lattice_equation(const form& p, size_t type,
-	const auto& equation)
+	const auto& equation, const auto& operand)
 {
 	const size_t width = p.constant.width();
 	const modular_word one(width, 1), top = -one;
@@ -437,27 +438,51 @@ std::optional<arith_equation> lattice_equation(const form& p, size_t type,
 		if (const auto x = lattice(p.terms[0]), y = lattice(p.terms[1]);
 			x && y && x->is_min != y->is_min && x->same_operands(*y))
 				return equation(x->a, x->b);
-	if (p.terms.size() != 1 || !unit(p.terms[0])) return std::nullopt;
-	const auto m = lattice(p.terms[0]);
-	if (!m) return std::nullopt;
 	auto value = [type](tref t) -> std::optional<modular_word> {
 		const auto bits = pack_modular_bits<node>(type, t);
 		if (!bits) return std::nullopt;
 		return modular_word::from_bits(*bits);
 	};
-	tref s = m->a;
-	auto c = value(m->b);
-	if (!c) s = m->b, c = value(m->a);
-	if (!c) return std::nullopt;
-	// `p = ±(μ − d)`; `min(s, c)` lies in `[0, c]` and is `s` below `c`,
-	// `max(s, c)` lies in `[c, 2ⁿ − 1]` and is `s` above `c`.
-	const modular_word d = p.terms[0].c == one ? -p.constant : p.constant;
-	if (m->is_min ? *c < d : d < *c)
-		return arith_equation{ nullptr, nullptr, false };
-	if (m->is_min ? d < *c : *c < d) return equation(s,
-		pack_modular_constant<node>(type, d.to_bits()));
-	if (m->is_min ? c->is_zero() : *c == top)
-		return arith_equation{ nullptr, nullptr, true };
+	if (p.terms.size() == 1 && unit(p.terms[0]))
+		if (const auto m = lattice(p.terms[0])) {
+			tref s = m->a;
+			auto c = value(m->b);
+			if (!c) s = m->b, c = value(m->a);
+			// `p = ±(μ − d)`; `min(s, c)` lies in `[0, c]` and is `s` below
+			// `c`, `max(s, c)` lies in `[c, 2ⁿ − 1]` and is `s` above `c`.
+			const modular_word d = p.terms[0].c == one ? -p.constant
+				: p.constant;
+			if (c && (m->is_min ? *c < d : d < *c))
+				return arith_equation{ nullptr, nullptr, false };
+			if (c && (m->is_min ? d < *c : *c < d)) return equation(s,
+				pack_modular_constant<node>(type, d.to_bits()));
+			if (c && (m->is_min ? c->is_zero() : *c == top))
+				return arith_equation{ nullptr, nullptr, true };
+		}
+	// `p = c·μ − c·AF(s)`, `c = ±1`: `min(s, t) = s` is `s ≤ t`, and
+	// `max(s, t) = s` is `t ≤ s`.
+	for (size_t i = 0; i < p.terms.size(); ++i) {
+		if (!unit(p.terms[i])) continue;
+		const auto m = lattice(p.terms[i]);
+		if (!m) continue;
+		const modular_word& c = p.terms[i].c;
+		for (tref s : { m->a, m->b }) {
+			const form af = operand(s);
+			if (af.terms.size() + 1 != p.terms.size()
+				|| p.constant != -(c * af.constant)) continue;
+			bool same = true;
+			for (size_t j = 0, k = 0; same && j < p.terms.size(); ++j) {
+				if (j == i) continue;
+				const summand& r = af.terms[k++];
+				same = p.terms[j].c == -(c * r.c) && std::ranges::equal(
+					p.terms[j].m, r.m, tree<node>::subtree_equals);
+			}
+			if (!same) continue;
+			const tref t = s == m->a ? m->b : m->a;
+			return m->is_min ? arith_equation{ t, s, std::nullopt, true }
+				: arith_equation{ s, t, std::nullopt, true };
+		}
+	}
 	return std::nullopt;
 }
 
@@ -623,7 +648,7 @@ arith_equation normalize_arith_equation(tref l, tref r,
 	const modular_word one(width, 1);
 	if (auto e = lattice_equation<node>(d, type, [&](tref a, tref b) {
 		return normalize_arith_equation<node>(a, b, simplify_boolean,
-			memo); })) return *e;
+			memo); }, [&](tref o) { return p.read(o, type); })) return *e;
 	if (std::optional<form> g = p.unpaired(d, type)) d = std::move(*g);
 	if (d.terms.empty())
 		return { nullptr, nullptr, d.constant.is_zero() };

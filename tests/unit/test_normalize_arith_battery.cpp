@@ -434,8 +434,29 @@ TEST_SUITE("normalize_arith battery: lattice") {
 						lt(bmax(s, t), bmin(t, s)),
 						lt(bmin(s, t), bmax(t, s)), eq(bmax(s, t),
 						bmin(s, t)), eq(sub(bmax(s, t), bmin(t, s)),
-						k(0, n)), lt(bmin(s, t), t), lt(s, bmax(s, t)) })
+						k(0, n)), lt(bmin(s, t), t), lt(s, bmax(s, t)),
+						lt(bmin(t, s), s), lt(t, bmax(t, s)),
+						eq(bmin(s, t), s), eq(t, bmin(s, t)),
+						eq(bmax(t, s), s), eq(add(bmin(s, t), y), add(s, y)),
+						eq(mul(k(2, n), bmin(s, t)), mul(k(2, n), s)) })
 							check_atom(a), check_atom(neg(a));
+		}
+	}
+
+	TEST_CASE("a shared operand: the equation, its order literal and BOUNDARY's arrival are one node") {
+		for (size_t n = 2; n <= 4; ++n) {
+			const tref x = bvvar("x", n), y = bvvar("y", n);
+			const tref k1 = k(1, n);
+			for (tref s : { x, add(x, k1) })
+				for (tref t : { y, mul(k(2, n), y), k(2, n) }) {
+					check_one_node(spell, { eq(bmin(s, t), s),
+						eq(s, bmin(t, s)), neg(lt(t, s)),
+						lt(sub(bmin(s, t), s), k1) });
+					check_one_node(spell, { eq(bmax(s, t), s),
+						neg(lt(s, t)), lt(sub(s, bmax(t, s)), k1) });
+					check_one_node(spell, { lt(bmin(s, t), s), lt(t, s) });
+					check_one_node(spell, { lt(s, bmax(t, s)), lt(s, t) });
+				}
 		}
 	}
 

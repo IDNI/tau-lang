@@ -437,8 +437,9 @@ struct var_facts {
 	bool fm = true;
 	/// Every occurrence a slot or a Boolean side.
 	bool boolean_only = true;
-	/// Every occurrence unread or unreadable: a read one holds `x` bare.
-	bool opaque = true;
+	/// RANGE RENAME's reading: every occurrence unread, unreadable or a
+	/// PLAIN BOUND, a literal FM reads as a bound holding `x` once.
+	bool range_read = true;
 	/// SOLVE's equation: a ring-linear one of least valuation, first in
 	/// content order; its conjunct, occurrence and valuation.
 	std::optional<size_t> equation;
@@ -504,6 +505,10 @@ private:
 	/// The bound @p o is in @p e, if it is one.
 	std::optional<fm_bound> bound_of(const read_conjunct<node>& e,
 		const occurrence& o);
+	/// @p e as a PLAIN BOUND of the variable whose occurrences are @p os: a
+	/// literal FM reads as a bound, the variable occurring there once.
+	std::optional<fm_bound> plain_bound(const read_conjunct<node>& e,
+		std::span<const occurrence> os);
 	/// COUNT's threshold `k₀` over the disequation valuations @p diseqs and
 	/// the bound @p groups, from @p start, the width or a pivot's valuation:
 	/// the first that passes the test, or nothing.
@@ -524,15 +529,47 @@ private:
 	/// `x ← 0` in the conjunct @p k, whose form cancels @p x.
 	void cancel(size_t k, tref x);
 	void count(size_t i);
+	/// `FM_BOUNDS(lowers, uppers)`, its atoms unsimplified: PAIR over every
+	/// lower and upper when both sides hold one, else LONE.
+	trefs fm_bounds(std::span<const fm_bound> lowers,
+		std::span<const fm_bound> uppers);
 	void fm(size_t i);
 	/// `ISOLATE_VARIABLE`: a pivot failing RE_CHECK takes SOLVE alone, the
 	/// mask aside.
 	void isolate_variable(size_t i);
-	/// RANGE RENAME's test on the variable @p i: its range term, its range
-	/// in @p bound; nullptr when the move does not apply. Reads only.
-	tref range_term(size_t i, tref& bound);
+	/// RANGE RENAME of one variable as its test builds it: the range term
+	/// `g`; the range bound, nullptr where the mapped ends imply it; and
+	/// through bounds the conjuncts it replaces and the atoms it adds.
+	struct range_move {
+		tref g = nullptr, bound = nullptr;
+		std::vector<size_t> replaced;
+		trefs atoms;
+	};
+	/// RANGE RENAME's test on the variable @p i, its move built in @p mv
+	/// before any conjunct is touched; false when the move does not apply.
+	bool range_term(size_t i, range_move& mv);
+	/// THROUGH BOUNDS, the part of `range_term` past `g`: the plain bounds
+	/// @p bounds mapped through `g` into @p mv, the variable's other holders
+	/// @p others; false when it stands back or declines.
+	bool through_bounds(size_t i, std::span<const size_t> bounds,
+		std::span<const size_t> others, range_move& mv);
 	/// RANGE RENAME of the variable @p i, when it applies.
 	void range_rename(size_t i);
+	/// A ROW of SPLIT MIN/MAX: a literal one whole side of which, read on
+	/// its form, is the lattice term `mu`, in conjunctive polarity.
+	struct split_row {
+		tref mu;
+		arith_lattice m;
+		/// An order atom's: `μ` left of `<` once a complement `μ′` has
+		/// moved to the other side, and whether it had to.
+		bool left = false, complement = false;
+		/// An equation's: `μ = 0`, else `μ = F`.
+		bool zero = false;
+	};
+	/// The row of the order atom @p e on its side @p s, or of the equation
+	/// @p e; nothing when @p e is no row there.
+	std::optional<split_row> row_of(const read_conjunct<node>& e,
+		unsigned char s) const;
 	/// SPLIT MIN/MAX at the pivot @p p, of its holders whose lattice term
 	/// holds it; without @p p, after the loop, of every literal whose
 	/// lattice term holds a variable of the block.
@@ -582,6 +619,16 @@ private:
 	bool anchored_ends(size_t i, const arc_reading& r);
 	/// ARCS on the last variable @p i, its arcs @p r; false as for `pair_atoms`.
 	bool arcs(size_t i, const arc_reading& r);
+	/// The values `[lo, hi]` ENUMERATE takes, `empty` when the constant
+	/// bounds leave none.
+	struct enum_values {
+		modular_word lo, hi;
+		bool empty;
+	};
+	/// ENUMERATE's count on the constant bounds of the variable @p i as they
+	/// stand: nothing without a constant upper bound or past `enum_max`
+	/// values.
+	std::optional<enum_values> enumerable(size_t i);
 	/// ENUMERATE on the last variable @p i; false as for `arcs`.
 	bool enumerate(size_t i);
 	/// The last variable @p i leaves the block for the conjuncts @p out:
@@ -734,6 +781,17 @@ std::optional<fm_bound> part_isolation<node>::bound_of(
 }
 
 template <NodeType node>
+std::optional<fm_bound> part_isolation<node>::plain_bound(
+	const read_conjunct<node>& e, std::span<const occurrence> os)
+{
+	using enum occurrence_kind;
+	// `bound_of` does not test the other side; the count does.
+	if (os.size() != 1 || (os[0].kind != affine && os[0].kind != ring_linear))
+		return std::nullopt;
+	return bound_of(e, os[0]);
+}
+
+template <NodeType node>
 bool part_isolation<node>::count_passes(size_t k0,
 	std::span<const size_t> diseqs, std::span<const count_group> groups,
 	std::span<const size_t> levels) const
@@ -819,12 +877,13 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 		f.in_order = f.in_order || in(e.ordered);
 		const std::span<const occurrence> os = e.r.of(x);
 		if (os.size() > 1) f.fm = false;
+		const bool bound = plain_bound(e, os).has_value();
 		for (const occurrence& o : os) {
 			if (o.kind != ring_linear) f.ring_linear = false;
 			if (o.kind != slot && o.kind != boolean_side)
 				f.boolean_only = false;
-			if (o.kind != unread && o.kind != unreadable)
-				f.opaque = false;
+			if (o.kind != unread && o.kind != unreadable && !bound)
+				f.range_read = false;
 			// COUNT's literals; an order atom holding `x` on both sides has
 			// two occurrences. An equation, and such an atom, are read only
 			// at a pivot's valuation or above, set aside.
@@ -864,7 +923,7 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 			case ring_linear: {
 				const size_t val = e.r.coefficient(o).valuation();
 				f.least = std::min(f.least, val);
-				f.fm = f.fm && bound_of(e, o).has_value();
+				f.fm = f.fm && bound;
 				if (!e.r.negated() && (!f.equation || val < f.valuation
 					|| (val == f.valuation && subtree_less<node>{}(e.c,
 						cs[*f.equation].c))))
@@ -875,8 +934,7 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 				if (!f.held) f.held = k, f.held_at = o;
 				else if (!same_form<node>(cs[*f.held], f.held_at, e, o))
 					f.re_check = false;
-				f.fm = f.fm && o.kind == affine
-					&& bound_of(e, o).has_value();
+				f.fm = f.fm && bound;
 				break;
 			}
 		}
@@ -948,30 +1006,39 @@ void part_isolation<node>::fm(size_t i) {
 	}
 	vs[i].in_X = false;
 	moved = true;
-	auto emit = [this](tref a) {
+	for (tref a : fm_bounds(lowers, uppers)) {
 		add(simplify_atom<node>(a, regime::backed));
-		return !unsat;
-	};
+		if (unsat) return;
+	}
+}
+
+template <NodeType node>
+trefs part_isolation<node>::fm_bounds(std::span<const fm_bound> lowers,
+	std::span<const fm_bound> uppers)
+{
 	auto lt = [](tref l, tref r) { return build_bf_lt<node>(l, r); };
+	trefs out;
 	if (lowers.empty() || uppers.empty()) {
 		// LONE: a non-strict bound alone is T.
 		for (const fm_bound& l : lowers)
-			if (l.strict && !emit(lt(l.term, constant(top)))) return;
+			if (l.strict) out.push_back(lt(l.term, constant(top)));
 		for (const fm_bound& u : uppers)
-			if (u.strict && !emit(lt(constant(modular_word(width)),
-				u.term))) return;
-	} else {
-		const tref one_k = constant(one);
-		for (const fm_bound& l : lowers) for (const fm_bound& u : uppers) {
-			// `ℓ < υ` guards the wrap of `ℓ ⊞ 1`.
-			const bool ok = !l.strict && !u.strict
-				? emit(build_wff_neg<node>(lt(u.term, l.term)))
-				: emit(lt(l.term, u.term)) && (!l.strict || !u.strict
-					|| emit(lt(build_bf_add<node>(l.term, one_k),
-						u.term)));
-			if (!ok) return;
-		}
+			if (u.strict) out.push_back(lt(constant(modular_word(width)),
+				u.term));
+		return out;
 	}
+	const tref one_k = constant(one);
+	for (const fm_bound& l : lowers) for (const fm_bound& u : uppers) {
+		if (!l.strict && !u.strict) {
+			out.push_back(build_wff_neg<node>(lt(u.term, l.term)));
+			continue;
+		}
+		out.push_back(lt(l.term, u.term));
+		// `ℓ < υ` guards the wrap of `ℓ ⊞ 1`.
+		if (l.strict && u.strict)
+			out.push_back(lt(build_bf_add<node>(l.term, one_k), u.term));
+	}
+	return out;
 }
 
 template <NodeType node>
@@ -1356,29 +1423,139 @@ bool part_isolation<node>::inside_range_term(tref n, tref x, tref& g,
 }
 
 template <NodeType node>
-tref part_isolation<node>::range_term(size_t i, tref& bound) {
-	if (!facts(i).opaque) return nullptr;
+bool part_isolation<node>::range_term(size_t i, range_move& mv) {
+	if (!facts(i).range_read) return false;
 	const tref x = xs[i];
-	tref g = nullptr;
+	tref g = nullptr, bound = nullptr;
 	trefs binders;
-	for (size_t k : vs[i].holders)
-		if (!inside_range_term(cs[k].c, x, g, bound, binders)) return nullptr;
-	if (g == nullptr) return nullptr;
+	std::vector<size_t> bounds, others;
+	for (size_t k : vs[i].holders) {
+		if (plain_bound(cs[k], cs[k].r.of(x))) {
+			bounds.push_back(k);
+			continue;
+		}
+		if (!inside_range_term(cs[k].c, x, g, bound, binders)) return false;
+		others.push_back(k);
+	}
+	if (g == nullptr) return false;
 	// A binder above a copy of `g` binding a variable of `g` would let the
 	// bound take that variable out of its scope. Tested once `g` is fixed.
 	if (std::ranges::any_of(get_free_vars<node>(g), [&binders](tref v) {
 		return std::ranges::any_of(binders, [v](tref b) {
-			return tree<node>::subtree_equals(b, v); }); })) return nullptr;
-	return g;
+			return tree<node>::subtree_equals(b, v); }); })) return false;
+	mv = { g, bound, {}, {} };
+	return bounds.empty() || through_bounds(i, bounds, others, mv);
+}
+
+template <NodeType node>
+bool part_isolation<node>::through_bounds(size_t i,
+	std::span<const size_t> bounds, std::span<const size_t> others,
+	range_move& mv)
+{
+	using tau = tree<node>;
+	const tref x = xs[i], g = mv.g;
+	const tau& op = tau::get(g)[0];
+	const bool min = op.is(tau::bf_min), max = op.is(tau::bf_max);
+	// `x % c` is not monotone.
+	if (op.is(tau::bf_mod)) return false;
+	// STAND-BACK: the split leaves `x` in plain bounds, with no lattice end.
+	auto split_reads = [&](size_t k) {
+		const read_conjunct<node>& e = cs[k];
+		if (e.r.is_equation()) {
+			const std::optional<split_row> r = row_of(e, 0);
+			return r && tau::subtree_equals(r->mu, g);
+		}
+		for (unsigned char s = 0; s < 2 && e.r.is_order_atom(); ++s)
+			if (const std::optional<split_row> r = row_of(e, s);
+				r && tau::subtree_equals(r->mu, g))
+					return !free_in<node>(e.sides[1 - s], x);
+		return false;
+	};
+	if ((min || max) && std::ranges::all_of(others, split_reads))
+		return false;
+	auto bare = [x](tref s) {
+		return tau::get(s).child_is(tau::variable)
+			&& tau::subtree_equals(tau::trim(s), x);
+	};
+	const tref l = tau::trim_right_sibling(op.first());
+	const tref r = tau::trim_right_sibling(op.second());
+	// `g[x ← e]`, built through the hooks, which fold constants.
+	auto mapped = [&](tref e) {
+		return tau::get(tau::bf, tau::get(op.value.nt, bare(l) ? e : l,
+			bare(r) ? e : r));
+	};
+	auto value = [this](tref t) -> std::optional<modular_word> {
+		const auto bits = pack_modular_bits<node>(type, t);
+		if (!bits) return std::nullopt;
+		return modular_word::from_bits(*bits);
+	};
+	// An end after strictness, `ℓ ⊞ 1` or `υ ⊟ 1`.
+	auto end = [&](const fm_bound& b) {
+		if (!b.strict) return b.term;
+		if (const auto c = value(b.term))
+			return constant(b.lower ? *c + one : *c - one);
+		return b.lower ? build_bf_add<node>(b.term, constant(one))
+			: build_bf_sub<node>(b.term, constant(one));
+	};
+	auto not_lt = [](tref u, tref w) {
+		return build_wff_neg<node>(build_bf_lt<node>(u, w)); };
+	const tref xt = term_of_var(x);
+	const size_t g_width = get_free_vars<node>(g).size();
+	// Each side's bounds, with their conjuncts for THE PAIR TEST.
+	std::vector<fm_bound> lowers, uppers, lone_lowers, lone_uppers;
+	std::vector<size_t> lower_at, upper_at;
+	bool kept = false, enum_cost = false;
+	for (size_t k : bounds) {
+		const fm_bound b = *plain_bound(cs[k], cs[k].r.of(x));
+		(b.lower ? lowers : uppers).push_back(b);
+		(b.lower ? lower_at : upper_at).push_back(k);
+		const tref m = mapped(end(b));
+		const bool folded = value(m).has_value();
+		// On the conjunctive side `x ≤ min(υ*, t)` is `x ≤ υ* ∧ x ≤ t`.
+		if (!folded && (b.lower ? max : min)) {
+			kept = true;
+			continue;
+		}
+		if (!folded) {
+			const tref c = cs[k].c;
+			if (!width_admitted(std::max(get_free_vars<node>(c).size(),
+				g_width), detail::rewritten_width<node>(c, x, g)))
+					return false;
+			enum_cost = enum_cost || value(b.term).has_value();
+		}
+		mv.replaced.push_back(k);
+		mv.atoms.push_back(b.lower ? not_lt(xt, m) : not_lt(m, xt));
+		(b.lower ? lone_lowers : lone_uppers).push_back(b);
+	}
+	if (enum_cost && enumerable(i)) return false;
+	const bool pairs = !lowers.empty() && !uppers.empty();
+	// THE PAIR TEST: a pair atom holds `FV(ℓ) ∪ FV(υ)`.
+	if (pairs) for (size_t kl : lower_at) for (size_t u = 0;
+		u < uppers.size(); ++u)
+	{
+		const tref cl = cs[kl].c;
+		if (!width_admitted(std::max(get_free_vars<node>(cl).size(),
+			get_free_vars<node>(cs[upper_at[u]].c).size()),
+			detail::rewritten_width<node>(cl, x, uppers[u].term)))
+				return false;
+	}
+	const trefs guards = pairs ? fm_bounds(lowers, uppers)
+		: fm_bounds(lone_lowers, lone_uppers);
+	mv.atoms.insert(mv.atoms.end(), guards.begin(), guards.end());
+	// The range bound lies on the conjunctive side of `min` and `max`, on
+	// the upper one of `≫` and `/`; a mapped end there implies it.
+	if (!(max ? lowers : uppers).empty() && !kept) mv.bound = nullptr;
+	return true;
 }
 
 template <NodeType node>
 void part_isolation<node>::range_rename(size_t i) {
 	using tau = tree<node>;
-	tref bound = nullptr;
-	const tref g = range_term(i, bound);
-	if (g == nullptr) return;
+	range_move mv;
+	if (!range_term(i, mv)) return;
 	const tref x = xs[i];
+	for (size_t k : mv.replaced) drop(k);
+	moved = true;
 	// A term key turns off the library's variable fast paths.
 	auto holds_x = [x](tref m) {
 		const tau& t = tau::get(m);
@@ -1388,13 +1565,56 @@ void part_isolation<node>::range_rename(size_t i) {
 	const std::vector<size_t> hs = vs[i].holders;
 	for (size_t h : hs) {
 		if (cs[h].c == nullptr) continue;
-		replace(h, subst_term<node>(cs[h].c, g, xt, regime::backed,
+		replace(h, subst_term<node>(cs[h].c, mv.g, xt, regime::backed,
 			holds_x));
 		if (unsat) return;
 	}
 	// In the same move: COUNT, run next, must not count over the uncut
 	// domain.
-	add(simplify_atom<node>(bound, regime::backed));
+	if (mv.bound) mv.atoms.push_back(mv.bound);
+	for (tref a : mv.atoms) {
+		add(simplify_atom<node>(a, regime::backed));
+		if (unsat) return;
+	}
+}
+
+template <NodeType node>
+std::optional<typename part_isolation<node>::split_row>
+	part_isolation<node>::row_of(const read_conjunct<node>& e,
+		unsigned char s) const
+{
+	const bool neg = e.r.negated();
+	const arith_form& f = e.r.form(e.r.is_order_atom() ? s : 0);
+	// `f` as one lattice atom of coefficient `c`.
+	auto lattice = [&](const modular_word& c) -> std::optional<split_row> {
+		if (f.terms.size() != 1 || f.terms[0].m.size() != 1
+			|| f.terms[0].c != c) return std::nullopt;
+		const tref mu = f.terms[0].m[0];
+		const std::optional<arith_lattice> m = arith_lattice_of<node>(mu,
+			type);
+		if (!m) return std::nullopt;
+		return split_row{ mu, *m };
+	};
+	if (e.r.is_order_atom()) {
+		// `μ′ < u` is `u′ < μ`, and `u < μ′` is `μ < u′`.
+		const bool complement = f.constant == top;
+		if (!complement && !f.constant.is_zero()) return std::nullopt;
+		std::optional<split_row> r = lattice(complement ? top : one);
+		if (!r) return r;
+		r->complement = complement;
+		r->left = (s == 0) != complement;
+		if (r->m.is_min != (r->left == neg)) return std::nullopt;
+		return r;
+	}
+	// `p = c·μ + d` is `μ = −d/c`, `c = ±1`.
+	const bool minus = f.terms.size() == 1 && f.terms[0].c == top;
+	std::optional<split_row> r = lattice(minus ? top : one);
+	if (!r) return r;
+	const modular_word at = minus ? f.constant : -f.constant;
+	r->zero = at.is_zero();
+	if ((!r->zero && at != top) || r->m.is_min != (r->zero == neg))
+		return std::nullopt;
+	return r;
 }
 
 template <NodeType node>
@@ -1404,18 +1624,7 @@ void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
 	if (e.c == nullptr || (!e.r.is_order_atom() && !e.r.is_equation()))
 		return;
 	const bool neg = e.r.negated();
-	// `f` as one lattice atom `μ` of coefficient `c`; nothing for any other
-	// form.
-	tref mu = nullptr;
-	auto lattice = [&](const arith_form& f, const modular_word& c)
-		-> std::optional<arith_lattice>
-	{
-		if (f.terms.size() != 1 || f.terms[0].m.size() != 1
-			|| f.terms[0].c != c) return std::nullopt;
-		mu = f.terms[0].m[0];
-		return arith_lattice_of<node>(mu, type);
-	};
-	auto in_scope = [&] {
+	auto in_scope = [&](tref mu) {
 		if (p) return free_in<node>(mu, xs[*p]);
 		return std::ranges::any_of(e.r.vars(), [this, mu](tref v) {
 			return vs[index(v)].in_X && free_in<node>(mu, v); });
@@ -1432,8 +1641,8 @@ void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
 			variable& v = vs[j];
 			if (!v.in_X || v.tried) continue;
 			if (v.rename_stale) {
-				tref bound = nullptr;
-				v.renamable = range_term(j, bound) != nullptr;
+				range_move mv;
+				v.renamable = range_term(j, mv);
 				v.rename_stale = false;
 			}
 			if (v.renamable) return true;
@@ -1444,39 +1653,24 @@ void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
 	trefs halves;
 	if (e.r.is_order_atom()) {
 		for (unsigned char s = 0; s < 2 && halves.empty(); ++s) {
-			const arith_form& f = e.r.form(s);
-			// `μ′ < u` is `u′ < μ`, and `u < μ′` is `μ < u′`.
-			const bool complement = f.constant == top;
-			if (!complement && !f.constant.is_zero()) continue;
-			const std::optional<arith_lattice> m =
-				lattice(f, complement ? top : one);
-			if (!m) continue;
-			const bool left = (s == 0) != complement;
-			if (m->is_min != (left == neg) || !in_scope() || protects(*m))
-				continue;
-			const tref u = complement ? build_bf_neg<node>(e.sides[1 - s])
-				: e.sides[1 - s];
-			for (tref arm : { m->a, m->b }) {
-				const tref a = left ? lt(arm, u) : lt(u, arm);
+			const std::optional<split_row> r = row_of(e, s);
+			if (!r || !in_scope(r->mu) || protects(r->m)) continue;
+			const tref u = r->complement
+				? build_bf_neg<node>(e.sides[1 - s]) : e.sides[1 - s];
+			for (tref arm : { r->m.a, r->m.b }) {
+				const tref a = r->left ? lt(arm, u) : lt(u, arm);
 				halves.push_back(neg ? build_wff_neg<node>(a) : a);
 			}
 		}
 	} else {
-		// `p = c·μ + d` is `μ = −d/c`, `c = ±1`.
-		const arith_form& f = e.r.form(0);
-		const bool minus = f.terms.size() == 1 && f.terms[0].c == top;
-		const std::optional<arith_lattice> m = lattice(f, minus ? top : one);
-		if (!m) return;
-		const modular_word at = minus ? f.constant : -f.constant;
-		const bool zero = at.is_zero();
+		const std::optional<split_row> r = row_of(e, 0);
 		// The pins `max(s, t) = 0` and `min(s, t) = F` take no protection.
-		if ((!zero && at != top) || m->is_min != (zero == neg) || !in_scope()
-			|| (neg && protects(*m))) return;
+		if (!r || !in_scope(r->mu) || (neg && protects(r->m))) return;
 		// The order atoms BOUNDARY spells into the equation rows' halves.
 		const tref zero_k = constant(modular_word(width));
 		const tref top_k = constant(top);
-		for (tref arm : { m->a, m->b })
-			halves.push_back(zero
+		for (tref arm : { r->m.a, r->m.b })
+			halves.push_back(r->zero
 				? neg ? lt(zero_k, arm) : lt(arm, constant(one))
 				: neg ? lt(arm, top_k)
 				: build_wff_neg<node>(lt(arm, top_k)));
@@ -1937,24 +2131,16 @@ bool part_isolation<node>::arcs(size_t i, const arc_reading& r) {
 }
 
 template <NodeType node>
-bool part_isolation<node>::enumerate(size_t i) {
-	using tau = tree<node>;
-	using enum occurrence_kind;
+auto part_isolation<node>::enumerable(size_t i)
+	-> std::optional<enum_values>
+{
+	if (!enum_max) return std::nullopt;
 	const tref x = xs[i];
 	// The least and the largest value the constant bounds allow.
 	std::optional<modular_word> lo, hi;
 	bool upper = false, empty = false;
-	// Each instance would copy a unit holding `x`, nested or not.
-	auto unit_of_x = [x](tref m) {
-		return is_child_quantifier<node>(m) && free_in<node>(m, x); };
 	for (size_t k : vs[i].holders) {
-		const read_conjunct<node>& e = cs[k];
-		if (!is_literal<node>(e.c) && holds_anywhere<node>(e.c, unit_of_x))
-			return false;
-		const std::span<const occurrence> os = e.r.of(x);
-		if (os.size() != 1 || (os[0].kind != affine
-			&& os[0].kind != ring_linear)) continue;
-		const std::optional<fm_bound> b = bound_of(e, os[0]);
+		const std::optional<fm_bound> b = plain_bound(cs[k], cs[k].r.of(x));
 		if (!b) continue;
 		const auto bits = pack_modular_bits<node>(type, b->term);
 		if (!bits) continue;
@@ -1974,20 +2160,36 @@ bool part_isolation<node>::enumerate(size_t i) {
 			if (!hi || c < *hi) hi = std::move(c);
 		}
 	}
-	if (!upper) return false;
+	if (!upper) return std::nullopt;
 	empty = empty || !hi || (lo && *hi < *lo);
+	if (empty) return enum_values{ modular_word(width), modular_word(width),
+		true };
+	enum_values r{ lo.value_or(modular_word(width)), *hi, false };
 	// At most `enum_max` values the bounds allow: all of a type that has no
 	// more, else `hi ⊟ lo < enum_max` as words, which cannot overflow.
-	if (!empty && !(width < 64 && (uint64_t{1} << width) <= enum_max)
-		&& !(*hi - lo.value_or(modular_word(width))
-			< modular_word(width, enum_max))) return false;
+	if (!(width < 64 && (uint64_t{1} << width) <= enum_max)
+		&& !(r.hi - r.lo < modular_word(width, enum_max)))
+			return std::nullopt;
+	return r;
+}
+
+template <NodeType node>
+bool part_isolation<node>::enumerate(size_t i) {
+	using tau = tree<node>;
+	const tref x = xs[i];
+	// Each instance would copy a unit holding `x`, nested or not.
+	auto unit_of_x = [x](tref m) {
+		return is_child_quantifier<node>(m) && free_in<node>(m, x); };
+	for (size_t k : vs[i].holders)
+		if (!is_literal<node>(cs[k].c) && holds_anywhere<node>(cs[k].c,
+			unit_of_x)) return false;
+	const std::optional<enum_values> values = enumerable(i);
+	if (!values) return false;
 	std::vector<size_t> body;
 	for (size_t k : vs[i].holders)
 		if (!cs[k].r.of(x).empty()) body.push_back(k);
 	trefs disjuncts, instance;
-	if (!empty) for (modular_word j = lo.value_or(modular_word(width));;
-		j = j + one)
-	{
+	if (!values->empty) for (modular_word j = values->lo;; j = j + one) {
 		const tref v = constant(j);
 		instance.clear();
 		for (size_t k : body) instance.push_back(subst_var<node>(cs[k].c, x,
@@ -1998,7 +2200,7 @@ bool part_isolation<node>::enumerate(size_t i) {
 			break;
 		}
 		if (!tau::get(r).equals_F()) disjuncts.push_back(r);
-		if (j == *hi) break;
+		if (j == values->hi) break;
 	}
 	replace_holders(i, { simplified_or_join<node>(disjuncts) });
 	return true;

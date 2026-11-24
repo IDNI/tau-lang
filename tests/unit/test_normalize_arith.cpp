@@ -546,6 +546,28 @@ TEST_SUITE("normalize_arith_equation") {
 		CHECK(same(z.rhs, k(0)));
 	}
 
+	TEST_CASE("a lattice term against its own operand is an order literal") {
+		const auto [a, b] = ordered(bvvar("x"), bvvar("y"));
+		const tref mn = build_bf_min<node_t>(a, b);
+		const tref mx = build_bf_max<node_t>(b, a);
+		// `min(a, b) = a` is `¬(b < a)`
+		const arith_equation e = spell(mn, a);
+		CHECK(e.order);
+		CHECK(!e.holds);
+		CHECK(same(e.lhs, b));
+		CHECK(same(e.rhs, a));
+		// `max(b, a) = b` is `¬(b < a)`, read on `p` up to its sign
+		const arith_equation f = spell(sub(k(0), mx), sub(k(0), b));
+		CHECK(f.order);
+		CHECK(same(f.lhs, b));
+		CHECK(same(f.rhs, a));
+		CHECK(!spell(mul(k(2), mn), mul(k(2), a)).order);
+		const arith_equation g = spell(mn, b);
+		CHECK(g.order);
+		CHECK(same(g.lhs, a));
+		CHECK(same(g.rhs, b));
+	}
+
 	TEST_CASE("a type of width 1 or none gets normalize_arith per side") {
 		const tref x = bvvar("x", 1), y = bvvar("y", 1);
 		std::vector<tref> seen;

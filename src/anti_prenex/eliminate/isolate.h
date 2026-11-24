@@ -257,9 +257,21 @@ struct isolation {
  * RANGE RENAME: when every occurrence of `x`, trees and units included, lies
  * inside a copy of one RANGE TERM `g` — `min` or `max` of a bare `x` and a
  * term free of it, or `x ≫ k`, `x / c`, `x % c` with constant `k` and
- * nonzero `c` — every copy becomes `x` and `g`'s range is conjoined as a
- * bound on `x`, in both passes. Declined when `x` occurs elsewhere or a
- * binder above a copy of `g` binds a variable of `g`.
+ * nonzero `c` — or in a PLAIN BOUND, a literal FM reads as a bound holding
+ * `x` once, every copy becomes `x` and `g`'s range is conjoined as a bound
+ * on `x`, in both passes. Declined when `x` occurs elsewhere or a binder
+ * above a copy of `g` binds a variable of `g`. THROUGH BOUNDS, beside a
+ * plain bound, `g` is no `%`, and each bound is mapped through `g`: a
+ * mapped end that folds to a constant replaces its bound; on the
+ * conjunctive side, the uppers of `min` and the lowers of `max`, any other
+ * end leaves its bound as it stands; elsewhere the mapped bound replaces
+ * it. FM_BOUNDS's PAIR atoms, or the LONE atoms of the replaced strict
+ * ends, are conjoined, and the range bound only where its side keeps a
+ * bound or has none. It stands back when every copy of `g` is the lattice
+ * term of a literal SPLIT MIN/MAX reads as a row, the other side free of
+ * `x`; it declines when a mapped bound or a pair atom fails the width rule,
+ * or when a constant end would give way to a term while ENUMERATE's count
+ * holds.
  *
  * THE GUARD ON SOLVE: its substitution, the mask's included, passes the
  * WIDTH GUARD (`width_guard`, simplify.h) over the atoms mentioning `x` of
@@ -287,7 +299,7 @@ struct isolation {
  * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, and RANGE
  * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
  * and SPLIT MIN/MAX rewrite one literal alone, so none of them needs another
- * occurrence read;
+ * occurrence read, but for RANGE RENAME's plain bounds;
  * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
  * the occurrences it replaces. COUNT, RENAME, FM, HELLY, WINDOW FM, ANCHORED
  * ENDS and ARCS need every occurrence of their variable read, a scaled one
@@ -307,9 +319,11 @@ struct isolation {
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
  * `x` before anything is dropped or substituted; the MULTIPLE scans the
  * pivot's holders once and builds one form per side it rewrites. RANGE
- * RENAME walks the holders of a pivot none of whose occurrences is read,
- * once, pruned at subtrees free of it and at copies of `g`, and collects the
- * binders it passes for its binder test on the way. SPLIT MIN/MAX reads the
+ * RENAME walks the holders of a pivot whose occurrences are unread,
+ * unreadable or plain bounds, once, pruned at subtrees free of it and at
+ * copies of `g`, and collects the binders it passes for its binder test on
+ * the way; through bounds it builds one mapped end per bound and tests the
+ * width of each pair of bounds off the cached sets. SPLIT MIN/MAX reads the
  * forms of the pivot's holders, or once of every conjunct, and builds two
  * halves per lattice operator it takes; its protection runs RANGE RENAME's
  * test once per untried bare operand until that variable's holders change.

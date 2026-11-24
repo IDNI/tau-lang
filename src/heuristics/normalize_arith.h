@@ -163,6 +163,8 @@ struct arith_equation {
 	tref lhs = nullptr, rhs = nullptr;
 	/// Whether the equation holds, when its spelling decides it.
 	std::optional<bool> holds;
+	/// The equation is the order literal `¬(lhs < rhs)`.
+	bool order = false;
 };
 
 /**
@@ -177,6 +179,9 @@ struct arith_equation {
  *   `max(s, t) - min(s, t)` is `s = t`; `min(s, k) - d` is false for
  *   `d > k`, `s = d` for `d < k`, true for `d = k = 0`; `max(s, k) - d` is
  *   false for `d < k`, `s = d` for `d > k`, true for `d = k = 2^n - 1`;
+ *   then `±(μ - AF(s))`, `μ` a monomial `min(s, t)` or `max(s, t)` and `s`
+ *   either operand, is the order literal `¬(t < s)` for `min`, `¬(s < t)`
+ *   for `max` (`order`);
  * - LATTICE PAIRS, as in `normalize_arith`;
  * - SIGN: the first monomial of `p` whose coefficient is not `2^(n-1)`
  *   decides: a coefficient above `2^(n-1)` makes `p` into `-p`;
