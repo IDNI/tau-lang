@@ -43,12 +43,9 @@ inline bool lean_decide_crosscheck_param = false;
  *
  * For formulas with temporal operators, `normalize_parts` brings each
  * temporal-free part to `normalize_non_temp` and keeps its result; the
- * temporal operators keep their shape. When the formula then holds a future
- * operator, each bare top-level conjunct is put under `always`
- * (`always_of_bare_conjuncts`) and the top-level `always` conjuncts are
- * merged (`flatten_always_conjuncts`). Then the temporal layer is
- * normalized via `normalize_temporal_quantifiers`. Cached per input under
- * `TAU_CACHE`.
+ * temporal operators keep their shape. Then the implicit `always` is made
+ * explicit (`place_implicit_always`) and the temporal layer is normalized
+ * via `normalize_temporal_quantifiers`. Cached per input under `TAU_CACHE`.
  *
  * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
  * ba_pack_traits.h) elaborates the formula's atoms first, as
@@ -94,10 +91,20 @@ result<tref> normalize(tref form);
  * scope is scoped onto its temporal-free members first,
  * `Q x (A && T)` to `(Q x A) && T` and `Q x (A || T)` to `(Q x A) || T`, so
  * `Q x A` joins a part. One whose variable is free in a temporal member is
- * left as written. Every node is rebuilt through the construction hooks, so
+ * an error. Every node is rebuilt through the construction hooks, so
  * constant operands fold (`φ U F = F`, ...).
  *
+ * With @p explicit_always, the walk of `place_implicit_always`: a part is
+ * a maximal formula without a future operator
+ * (`is_future_temporal_quantifier`), so a member holding only `S`/`T` joins
+ * the part of its chain. Only a chain
+ * with a future member has a part, no part is taken below a temporal
+ * operator, and the `always` members of each `&&` chain above one are
+ * merged as `flatten_always_conjuncts` merges them.
+ *
  * @tparam node Tree node type.
+ * @tparam explicit_always Whether the walk is the one of
+ * `place_implicit_always`.
  * @param fm The formula; must not be null.
  * @param part Callable taking a temporal-free formula and returning its
  * `result<tref>`.
@@ -105,8 +112,28 @@ result<tref> normalize(tref form);
  * report of every part. After the first part that fails, no other part
  * is normalized and the result is that error.
  */
-template <NodeType node, typename part_fn_t>
+template <NodeType node, bool explicit_always = false, typename part_fn_t>
 result<tref> normalize_parts(tref fm, part_fn_t&& part);
+
+/**
+ * @brief Make the implicit `always` of @p fm explicit.
+ *
+ * A formula without a temporal variable and without an LTL or CTL*
+ * operator loses its `always`/`sometimes` wrappers. Otherwise one without a
+ * future operator, plain or holding only `S`/`T`, goes under one `always` as
+ * a whole, and in one with a future operator each part beside a future
+ * member of its chain goes under one `always` (`normalize_parts` with
+ * `explicit_always`), and the `always` members of each `&&` chain are
+ * merged.
+ *
+ * @tparam node Tree node type.
+ * @param fm The formula; must not be null.
+ * @return @p fm with its implicit `always` explicit, @p fm itself when there
+ * is nothing to place or merge; an error for a data quantifier whose
+ * variable is free in a temporal member of its scope.
+ */
+template <NodeType node>
+result<tref> place_implicit_always(tref fm);
 
 /**
  * @brief Normalizes @p fm for a decision procedure that goes on with @p fm
@@ -430,10 +457,10 @@ result<bool> is_nso_impl(tref n1, tref n2);
  * @brief Normalize a formula with temporal simplifications.
  *
  * Full normalization pipeline including:
- *   0. `flatten_always_conjuncts` — merges top-level `(G A) && (G B)` into
- *      `G(A && B)`; load-bearing (without it the second G is dropped
- *      downstream, which can flip a satisfiable spec).
- *   1. `normalize` (with temporal quantifiers).
+ *   1. `normalize` (with temporal quantifiers); its `always` placement
+ *      merges `(G A) && (G B)` into `G(A && B)`, load-bearing (without it
+ *      the second G is dropped downstream, which can flip a satisfiable
+ *      spec).
  *   2. `fold_trivial_quantifiers` (remove vacuous quantifiers after substitution).
  *   3. Application of registered function/predicate definitions until none
  *      applies (bounded by `max_def_passes`; an oscillating or unbounded

@@ -124,8 +124,11 @@ tref scope_out_independent_conjuncts(tref fm) {
 	return post_order<node>(fm).apply_unique(lift, while_is_formula<node>);
 }
 
+template <NodeType node>
+inline tref flatten_always_conjuncts(tref fm);
+
 /** @internal @copydoc normalize_parts @endinternal */
-template <NodeType node, typename part_fn_t>
+template <NodeType node, bool explicit_always, typename part_fn_t>
 result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 	using tau = tree<node>;
 	result<tref> r;
@@ -133,6 +136,10 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 	auto temporal = [](tref n) {
 		return cached_find_top<node>(n, [](tref x) {
 			return is_temporal_quantifier<node>(x); });
+	};
+	auto future = [](tref n) {
+		return cached_find_top<node>(n, [](tref x) {
+			return is_future_temporal_quantifier<node>(x); });
 	};
 	auto norm = [&](tref p) {
 		if (r.has_error()) return p;
@@ -150,8 +157,8 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 		LOG_TRACE << "normalize_parts/res: " << LOG_FM(res);
 		return r.with_value(res);
 	}
-	// The binder that scoping leaves in place; the walk does not enter it.
-	tref kept = nullptr;
+	// The temporal operators above the visited node.
+	size_t depth = 0;
 	// Q x (A ∘ T) is (Q x A) ∘ T when x is free in no member of T, the
 	// members holding a temporal operator. A prefix is scoped innermost
 	// first, so an inner binder is out of the way of an outer one.
@@ -173,7 +180,11 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 				else if (hasbc(get_free_vars<node>(m), var,
 					tau::subtree_less))
 				{
-					kept = n;
+					r.error(code::invalid_argument,
+						"a quantified variable is free in a "
+						"temporal operator of its scope",
+						{{label::value, truncate_for_message(
+							TAU_TO_STR(q))}});
 					return n;
 				} else outside.push_back(m);
 			}
@@ -188,14 +199,27 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 		}
 		return body;
 	};
+	auto f = [&](tref n) -> tref {
+		n = scope(n);
+		if constexpr (explicit_always)
+			if (is_temporal_quantifier<node>(n)) ++depth;
+		return n;
+	};
 	auto enter = [&](tref n, tref parent) {
-		if (r.has_error() || n == kept) return false;
+		if (r.has_error()) return false;
 		if (!tau::get(n).is(tau::wff))
 			return parent && tau::get(parent).is(tau::wff);
 		return is_spine<node>(n, parent) || temporal(n);
 	};
 	auto up = [&](tref n, tref parent) -> tref {
 		if (r.has_error()) return n;
+		if constexpr (explicit_always) {
+			if (is_temporal_quantifier<node>(n)) {
+				--depth;
+				return n;
+			}
+			if (depth) return n;
+		}
 		const auto& t = tau::get(n);
 		if (t.is(tau::wff)) {
 			const bool is_and = is_child<node>(n, tau::wff_and);
@@ -205,14 +229,29 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 				is_and ? tau::wff_and : tau::wff_or;
 			trefs ms, temps;
 			for (tref m : get_leaves<node>(n, nt))
-				(temporal(m) ? temps : ms).push_back(m);
-			if (ms.empty()) return n;
-			// A chain left temporal-free by the hooks is a part of
-			// its parent, or the root's one part.
-			if (temps.empty()) return parent ? n : norm(n);
-			ms = { norm(chain(nt, ms)) };
-			ms.insert(ms.end(), temps.begin(), temps.end());
-			return chain(nt, ms);
+				((explicit_always ? future(m) : temporal(m))
+					? temps : ms).push_back(m);
+			if constexpr (explicit_always) {
+				// A chain without a future member is in the part
+				// of its parent.
+				if (temps.empty()) return n;
+				tref res = n;
+				if (!ms.empty()) {
+					ms = { norm(chain(nt, ms)) };
+					ms.insert(ms.end(), temps.begin(), temps.end());
+					res = chain(nt, ms);
+				}
+				return is_and ? flatten_always_conjuncts<node>(res)
+					: res;
+			} else {
+				if (ms.empty()) return n;
+				// A chain left temporal-free by the hooks is a part
+				// of its parent, or the root's one part.
+				if (temps.empty()) return parent ? n : norm(n);
+				ms = { norm(chain(nt, ms)) };
+				ms.insert(ms.end(), temps.begin(), temps.end());
+				return chain(nt, ms);
+			}
 		}
 		// a chain is rebuilt at its head
 		if (t.is(tau::wff_and) || t.is(tau::wff_or)) return n;
@@ -226,14 +265,46 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 		}
 		return changed ? tau::get(t.value, ch) : n;
 	};
-	tref res = pre_order<node>(fm).apply(scope, enter, up);
+	tref res = pre_order<node>(fm).apply(f, enter, up);
 	if (r.has_error()) return r;
 	LOG_TRACE << "normalize_parts/res: " << LOG_FM(res);
 	return r.with_value(res);
 }
 
+/** @internal @copydoc place_implicit_always @endinternal */
 template <NodeType node>
-inline tref flatten_always_conjuncts(tref fm);
+result<tref> place_implicit_always(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	LOG_TRACE << "place_implicit_always/fm: " << LOG_FM(fm);
+	tref res = fm;
+	// An LTL or CTL* operator keeps its own temporal scope.
+	if (!has_temp_var<node>(fm) && !tau::get(fm).find_top([](tref n) {
+		return is_temporal_quantifier<node>(n)
+			&& !tau::get(n).is(tau::wff_always)
+			&& !tau::get(n).is(tau::wff_sometimes); }))
+	{
+		LOG_DEBUG << "No temporal variable: temporal quantifiers dropped";
+		auto strip = [](tref n) {
+			return is_child<node>(n, tau::wff_always)
+				|| is_child<node>(n, tau::wff_sometimes)
+				? tau::trim2(n) : n;
+		};
+		res = pre_order<node>(fm).apply_unique(strip);
+	} else if (!tau::get(fm).find_top(is_future_temporal_quantifier<node>)) {
+		LOG_DEBUG << "No future operator: the formula holds at every step";
+		res = tau::build_wff_always(fm);
+	} else {
+		auto always = [](tref p) {
+			return result<tref>(tau::build_wff_always(p));
+		};
+		TAU_TRY(res, (normalize_parts<node, true>(fm, always)));
+		LOG_DEBUG << "Each part beside a future operator under always: "
+			<< LOG_FM(res);
+	}
+	LOG_TRACE << "place_implicit_always/res: " << LOG_FM(res);
+	return r.with_value(res);
+}
 
 // IDEA (HIGH) rewrite steps as a tuple to optimize the execution
 /** @internal @copydoc normalize @endinternal */
@@ -263,13 +334,11 @@ result<tref> normalize(tref form) {
 		TAU_TRY(form, normalize_parts<node>(form, normalize_non_temp<node>));
 	}
 	LOG_DEBUG << "Temporal-free parts normalized: " << LOG_FM(form);
-	// A bare conjunct beside a future operator holds at every step, as the
-	// front end reads it; a definition expanded since can bring that
-	// operator. No caller negates a formula before this point.
-	form = flatten_always_conjuncts<node>(
-		scope_bare_clauses_of_wff<node>(form));
-	LOG_DEBUG << "Bare conjuncts beside a future operator under always: "
-		<< LOG_FM(form);
+	// A part beside a future operator holds at every step, as the front
+	// end reads it; a definition expanded since can bring that operator.
+	// No caller negates a formula before this point.
+	TAU_TRY(form, place_implicit_always<node>(form));
+	LOG_DEBUG << "Implicit always made explicit: " << LOG_FM(form);
 	tref result;
 	{
 		auto sg = r.open("normalize_temporal_quantifiers");
@@ -1757,13 +1826,6 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::temp_normalization_produced_no_formula);
 	}
-	// Merge top-level (G A) && (G B) → G(A && B) before any further
-	// processing.  G is universal, so G(A) ∧ G(B) ≡ G(A ∧ B), and the
-	// downstream pipeline (transform_to_execution, ltl_aba) only finds
-	// the FIRST wff_always in the formula tree — without this merge, the
-	// second G is silently dropped from the satisfiability check, which
-	// can flip a satisfiable spec to UNSAT.
-	fm = flatten_always_conjuncts<node>(fm);
 	tref normalized_fm = nullptr;
 	{
 		auto sg = r.open("normalize");

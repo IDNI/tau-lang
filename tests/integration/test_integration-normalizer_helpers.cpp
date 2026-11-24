@@ -779,16 +779,15 @@ TEST_SUITE("normalize_parts") {
 	}
 
 	// The front end rejects this shape, an internal builder can make it.
-	TEST_CASE("a binder free in a temporal member stays as written") {
+	TEST_CASE("a binder free in a temporal member is an error") {
 		tref body = parse_wff_or_fail("x = 0 && always o1[t] = x");
 		tref x = var_in(body, "x");
 		REQUIRE( x != nullptr );
 		tref fm = build_wff_ex<node_t>(x, body, false);
 		part_recorder rec;
 		auto r = normalize_parts<node_t>(fm, rec);
-		REQUIRE( r.has_value() );
+		CHECK( r.has_error() );
 		CHECK( rec.parts.empty() );
-		CHECK( r.value() == fm );
 	}
 
 	// The front end scopes the bare conjuncts of the written formula only;
@@ -801,5 +800,107 @@ TEST_SUITE("normalize_parts") {
 		REQUIRE( r.has_value() );
 		CHECK( matches_wff_mod_and_or(r.value(),
 			"(always o3[t] = 0) && ((o1[t] = 0) U (o2[t] = 0))") );
+	}
+}
+
+// --- place_implicit_always ------------------------------------------------------
+
+TEST_SUITE("place_implicit_always") {
+
+	// The front end refuses a bare atom beside a future operator, so the
+	// formulas below are built from separately parsed pieces.
+	TEST_CASE("a time-free conjunct beside a future operator gets its always") {
+		tref fm = tau::build_wff_and(parse_wff_or_fail("x = 0"),
+			parse_wff_or_fail("sometimes o1[t] = 0"));
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always x = 0) && (sometimes o1[t] = 0)") );
+	}
+
+	TEST_CASE("the members of a chain beside a future one share one always") {
+		tref fm = tau::build_wff_or(parse_wff_or_fail("o2[t] = 0"),
+			tau::build_wff_or(parse_wff_or_fail("o3[t] = 0"),
+				parse_wff_or_fail("sometimes o1[t] = 0")));
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o2[t] = 0 || o3[t] = 0)) || (sometimes o1[t] = 0)") );
+	}
+
+	TEST_CASE("the always members of a conjunction are merged") {
+		tref fm = parse_wff_or_fail("(always o1[t] = 0) && "
+			"(always o2[t] = 0) && ((o3[t] = 0) U (o4[t] = 0))");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o1[t] = 0 && o2[t] = 0))"
+			" && ((o3[t] = 0) U (o4[t] = 0))") );
+	}
+
+	TEST_CASE("the always members of a nested conjunction are merged") {
+		tref fm = parse_wff_or_fail("((always o1[t] = 0) && "
+			"(always o2[t] = 0) && ((o3[t] = 0) U (o4[t] = 0)))"
+			" || (sometimes o5[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"((always (o1[t] = 0 && o2[t] = 0))"
+			" && ((o3[t] = 0) U (o4[t] = 0)))"
+			" || (sometimes o5[t] = 0)") );
+	}
+
+	TEST_CASE("an always over a temporal operator is not merged") {
+		tref fm = parse_wff_or_fail(
+			"(always o1[t] = 0) && (always sometimes o2[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() == fm );
+	}
+
+	TEST_CASE("nothing is placed below a temporal operator") {
+		tref below = parse_wff_or_fail(
+			"sometimes (x = 0 && sometimes o1[t] = 0)");
+		auto r = place_implicit_always<node_t>(below);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() == below );
+		tref fm = tau::build_wff_and(parse_wff_or_fail("y = 0"), below);
+		r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(), "(always y = 0) && "
+			"(sometimes (x = 0 && sometimes o1[t] = 0))") );
+	}
+
+	TEST_CASE("a formula without a future operator is under one always") {
+		tref fm = parse_wff_or_fail("(o1[t] = 0) S (o2[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"always ((o1[t] = 0) S (o2[t] = 0))") );
+	}
+
+	TEST_CASE("a formula without a temporal variable stays bare") {
+		tref fm = parse_wff_or_fail("(always x = 0) && (sometimes y = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(), "x = 0 && y = 0") );
+	}
+
+	TEST_CASE("a formula without a temporal variable keeps an LTL operator") {
+		tref fm = tau::build_wff_and(parse_wff_or_fail("x = 0"),
+			parse_wff_or_fail("(y = 0) U (z = 0)"));
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always x = 0) && ((y = 0) U (z = 0))") );
+	}
+
+	TEST_CASE("a binder free in a temporal member is an error") {
+		tref body = parse_wff_or_fail("x = 0 && sometimes o1[t] = x");
+		tref x = var_in(body, "x");
+		REQUIRE( x != nullptr );
+		auto r = place_implicit_always<node_t>(
+			build_wff_ex<node_t>(x, body, false));
+		CHECK( r.has_error() );
 	}
 }

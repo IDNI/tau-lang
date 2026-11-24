@@ -602,7 +602,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// step, as `run` executes it (ltl_to_safety_formula_full).
 	if (has_past_operators<node>(fm)
 		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
-		fm = always_of_bare_conjuncts<node>(fm);
+	{
+		TAU_TRY(fm, place_implicit_always<node>(fm));
+	}
 
 	// ltl-compositional: the parts sharing no output are realizable each
 	// for itself exactly when the conjunction is, since each strategy

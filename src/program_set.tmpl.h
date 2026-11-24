@@ -205,7 +205,7 @@ result<tref> prepare_literal(tref spec) {
 	if (has_program_set_stream<node>(spec))
 		return refuse("a hidden stream of a program-set expression");
 	tref prepared = unnest_nested_always<node>(spec);
-	prepared = scope_bare_clauses<node>(prepared);
+	TAU_TRY(prepared, place_implicit_always<node>(prepared));
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }

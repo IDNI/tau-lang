@@ -288,6 +288,48 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 	}
 }
 
+// The front end refuses the shapes below written directly, so they reach
+// normalize through the specification's own definitions.
+TEST_SUITE("Normalizer implicit always") {
+	tref applied(const char* sample) {
+		auto nso = get_nso_rr(sample);
+		REQUIRE( nso.has_value() );
+		auto fm = nso_rr_apply<node_t>(nso.value());
+		REQUIRE( fm.has_value() );
+		return fm.value();
+	}
+
+	TEST_CASE("the members of a chain beside a future one share one always") {
+		auto r = normalize<node_t>(applied(
+			"p() := o2[t] = 0 || o3[t] = 0. "
+			"q() := sometimes o1[t] = 0. p() || q()."));
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o2[t] = 0 || o3[t] = 0)) || (sometimes o1[t] = 0)") );
+	}
+
+	TEST_CASE("a formula with only past operators is under one always") {
+		auto r = normalize<node_t>(applied("(o1[t] = 0) S (o2[t] = 0)."));
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"always ((o1[t] = 0) S (o2[t] = 0))") );
+	}
+
+	TEST_CASE("the always members beside an LTL operator are merged") {
+		auto r = normalize<node_t>(applied("(always o1[t] = 0) && "
+			"(always o2[t] = 0) && ((o3[t] = 0) U (o4[t] = 0))."));
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o1[t] = 0 && o2[t] = 0))"
+			" && ((o3[t] = 0) U (o4[t] = 0))") );
+	}
+
+	TEST_CASE("a binder free in a temporal member is an error") {
+		CHECK( normalize<node_t>(applied("p(y) := always o1[t] = y. "
+			"ex y (y = 0 && p(y)).")).has_error() );
+	}
+}
+
 // Bitvector content sharing a formula with a foreign-typed (sbf) conjunct.
 //
 // A foreign-typed sibling conjunct inside a bv quantifier's scope makes the
