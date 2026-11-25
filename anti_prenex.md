@@ -731,7 +731,7 @@ once the call met a FAIL (below): `EXPAND`,
 `DECOMPOSE_ARMS` and the case witness stop multiplying and return their input
 re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown`, and
 `DECIDE_FINITE_OPEN` `undecided`, without posing or sweeping;
-`DECIDE_LEFTOVERS` poses no ground decision, and its group stays. The push runs
+`DECIDE_LEFTOVERS` poses no ground decision, and its piece stays. The push runs
 on, every later check point exiting the same way; phase 5 runs on the
 partly pushed formula, and an expired call returns it with the warning; a
 call that passes the limit without reaching a check point returns its
@@ -770,13 +770,10 @@ DECIDE_LEFTOVERS(φ):                   // phase 5, and the phase 1 exit
     // and decide them (§4). The walk passes ∧, ∨, ¬ and the temporal
     // operators and never enters a unit's body, as DECIDE_CLOSED_UNITS'.
     // Only units whose binder's type has the finite row count.
-    // A CONSTANT-ONLY PIECE: a node at φ's formula level, under no temporal
-    // operator and outside every unit's body, that holds no variable, no
-    // capture, no stream, no reference and no temporal operator, holds a
-    // BA constant, and whose BA constants are all of one type whose owner
-    // declares a ground decision. The walk does not descend into a piece:
-    // the whole node is the piece, so an ∨ of two comparisons of such
-    // constants is one.
+    // A CONSTANT-ONLY PIECE: a node at φ's formula level, outside every
+    // unit's body, that holds no variable, no capture, no stream, no
+    // reference and no temporal operator, holds a BA constant, and whose BA
+    // constants are all of one type whose owner declares a ground decision.
     ctx ← the knobs of the ctx table (§1), no block in scope
     replace each closed unit u by DECIDE_CLOSED_FINITE_UNIT(u, ctx)   // §7
     for each group G of open units:
@@ -795,38 +792,30 @@ DECIDE_LEFTOVERS(φ):                   // phase 5, and the phase 1 exit
         F ⇒ the node G sits in becomes F     // q unsatisfiable: the ∧-node,
                                              //   or G's one unit
         else G stays
-    for each group P of pieces:
-        // P: the pieces of one type among the members of one ∧- or ∨-node;
-        //   a piece at the root is a group of its own.
-        q ← the members of P joined by that node's connective
-        if a CHECK POINT stops the call: P stays ; next P   // unposed (§3)
-        r ← the ground decision on q of the owner of P's type
+    for each piece p:
+        if a CHECK POINT stops the call: p stays ; next p   // unposed (§3)
+        r ← the ground decision on p of the owner of its type
                                      // the owner reads plain terms: in
-                                     //   phase 5 q is handed over in
+                                     //   phase 5 p is handed over in
                                      //   FINISH_TERMS' spelling (§3), as
                                      //   ASK's key is (§7)
-        root:    T or F ⇒ φ becomes r
-        ∧-node:  T ⇒ every piece of P becomes T ;  F ⇒ the ∧-node becomes F
-        ∨-node:  F ⇒ every piece of P becomes F ;  T ⇒ the ∨-node becomes T
-        undecided ⇒ P stays
+        T or F ⇒ p becomes r
+        else p stays
     return φ                     // the construction hooks fold each T and F
 ```
 
 A group of several units is a question the push never asked: units sharing a
 free variable can be jointly unsatisfiable, each satisfiable alone (§7, step
 6 of the router, and `FINITE_TIER2`). Each replacement is an equivalence, so a
-unit met in several groups takes any verdict one of them gives. A group of
-pieces is one ground decision on the pieces of one type that sit together,
-which the owner may decide where it decides no piece alone; the pieces of
-an ∨-node group as well, the units of one do not. In phase 5 the step sits
-after the `SIMPLIFY`s, whose propagation can replace a unit's last free
-variable, and before `FINISH_TERMS`, while the terms are still backed; on
-the phase 1 exit it meets plain terms and no unit. Nothing simplifies after
-it. The atomless and non-ABA ω-categorical rows pose no query (§7), so the
-step leaves their units as they stand. Past the limit the check points of
-`DECIDE_FINITE` and `DECIDE_FINITE_OPEN` stop their sweeps and the one
-before each ground decision stops it, and the units and pieces they would
-decide stay (inv. 3).
+unit met in several groups takes any verdict one of them gives. In phase 5
+the step sits after the `SIMPLIFY`s, whose propagation can replace a unit's
+last free variable, and before `FINISH_TERMS`, while the terms are still
+backed; on the phase 1 exit it meets plain terms and no unit. Nothing
+simplifies after it. The atomless and non-ABA ω-categorical rows pose no
+query (§7), so the step leaves their units as they stand. Past the limit the
+check points of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN` stop their sweeps
+and the one before each ground decision stops it, and the units and pieces
+they would decide stay (inv. 3).
 
 ```
 ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
@@ -3934,7 +3923,7 @@ inside it.
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
-| `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit, one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group of units and one ground decision per group of pieces; it never re-enters the push |
+| `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit, one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group of units and one ground decision per piece; it never re-enters the push |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
 | `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |
