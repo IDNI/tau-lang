@@ -255,13 +255,18 @@ struct isolation {
  * over those values.
  *
  * RANGE RENAME: when every occurrence of `x`, trees and units included, lies
- * inside a copy of one RANGE TERM `g` — `min` or `max` of a bare `x` and a
- * term free of it, or `x ≫ k`, `x / c`, `x % c` with constant `k` and
- * nonzero `c` — or in a PLAIN BOUND, a literal FM reads as a bound holding
- * `x` once, every copy becomes `x` and `g`'s range is conjoined as a bound
- * on `x`, in both passes. Declined when `x` occurs elsewhere or a binder
- * above a copy of `g` binds a variable of `g`. THROUGH BOUNDS, beside a
- * plain bound, `g` is no `%`, and each bound is mapped through `g`: a
+ * inside a copy of one RANGE TERM `g` — `min` or `max` of an operand `p`
+ * and a term free of `x`, or `p ≫ k`, `p / c`, `p % c` with constant `k`
+ * and nonzero `c`, `p` the bare `x` or a bijection in it: a form `c·x + r`,
+ * `c` odd, or the ring sum `x + r`, `r` free of `x` — or in a PLAIN BOUND
+ * on `p`, a literal FM reads as a bound holding `x` once, or for a
+ * bijection an order literal on `p`'s form, every copy becomes `x` and
+ * `g`'s range is conjoined as a bound on `x`, in both passes. It repeats
+ * at the pivot's turn while it applies, one level of a tower each time.
+ * Declined when `x` occurs elsewhere or a binder above a copy of `g` binds
+ * a variable of `g`. THROUGH BOUNDS, beside a plain bound, `g` is no `%`,
+ * and each bound is mapped through `g`, a kept bound on a bijection being
+ * written with `x` for `p`: a
  * mapped end that folds to a constant replaces its bound; on the
  * conjunctive side, the uppers of `min` and the lowers of `max`, any other
  * end leaves its bound as it stands; elsewhere the mapped bound replaces
@@ -318,12 +323,13 @@ struct isolation {
  * occurrences, redone only after a move touched one of its conjuncts. The
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
  * `x` before anything is dropped or substituted; the MULTIPLE scans the
- * pivot's holders once and builds one form per side it rewrites. RANGE
- * RENAME walks the holders of a pivot whose occurrences are unread,
- * unreadable or plain bounds, once, pruned at subtrees free of it and at
- * copies of `g`, and collects the binders it passes for its binder test on
- * the way; through bounds it builds one mapped end per bound and tests the
- * width of each pair of bounds off the cached sets. SPLIT MIN/MAX reads the
+ * pivot's holders once and builds one form per side it rewrites. Each
+ * firing of RANGE RENAME walks the holders of a pivot whose occurrences are
+ * unread, unreadable or may bound its operand, once, pruned at subtrees free
+ * of it and at copies of `g`, reading the memoised form of each operand it
+ * tries, and collects the binders it passes for its binder test on the way;
+ * through bounds it builds one mapped end per bound and tests the width of
+ * each pair of bounds off the cached sets. SPLIT MIN/MAX reads the
  * forms of the pivot's holders, or once of every conjunct, and builds two
  * halves per lattice operator it takes; its protection runs RANGE RENAME's
  * test once per untried bare operand until that variable's holders change.

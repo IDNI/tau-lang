@@ -3115,8 +3115,9 @@ exchange of a range term for `x`, and ENUMERATE's instances — CONVERT
 replaces one literal by an equivalent one, and SPLIT MIN/MAX one literal by
 an equivalent conjunction, so none of them reads the other occurrences:
 SOLVE with `v = 0` reads its equation alone, ENUMERATE its constant bounds
-alone, SPLIT MIN/MAX the literal it splits alone, RANGE RENAME its bare
-occurrences alone, each as FM reads a bound. THE MULTIPLE
+alone, SPLIT MIN/MAX the literal it splits alone, RANGE RENAME its
+occurrences outside the copies alone, each as FM reads a bound, on `x` or
+on the operand. THE MULTIPLE
 (SOLVE with `v > 0`, below) replaces `c·x` by an equal term under its
 equation, so it reads its equation and the occurrences it replaces, each
 ring-linear or scaled, and leaves every other one as it is; PROP 3 reads
@@ -3131,7 +3132,7 @@ order atom anywhere in the part, its trees and units included.
 `RE_CHECK(x)` holds when no occurrence of `x` is unreadable or scaled and
 its affine and slot occurrences carry ONE affine form or ONE slot between
 them, none at all included. Every candidate is offered RANGE RENAME first,
-which reads its bare occurrences alone, as FM's bounds, then SPLIT MIN/MAX,
+which reads its occurrences outside the copies alone, as bounds, then SPLIT MIN/MAX,
 which reads the literals it splits alone; `RE_CHECK` is read after both, on the halves. One failing `RE_CHECK`
 after them takes SOLVE — with
 `v = 0`, or with `v > 0` its COUNT against the pivot, which has its own
@@ -3313,12 +3314,15 @@ once.
     cube is no bound, so FM cannot follow, and SOLVE gains nothing from it.
 - RANGE RENAME, every occurrence of `x` in the part — trees and units
   included, read or not — inside a copy of ONE RANGE TERM `g`, a term of
-  the table with `x` a bare operand and every other argument free of `x`,
-  or bare in a PLAIN BOUND: a literal conjunct FM reads as a BOUND (below),
-  `x` its one occurrence there. Every copy of `g` becomes `x`, and `g`'s
+  the table whose OPERAND `p` is `x` itself or ONE BIJECTION of the type in
+  `x` (below), every other argument free of `x`, or in a PLAIN BOUND on
+  `p`: for `p = x` a literal conjunct FM reads as a BOUND (below), `x` its
+  one occurrence there; for a bijection an order literal one side of which
+  has `p`'s form, compared as COUNT compares the forms of a bound group,
+  the other side free of `x`. Every copy of `g` becomes `x`, and `g`'s
   range is conjoined as a bound on `x` in the same move, so that COUNT never
   counts over the uncut domain.
-  Ends in the unsigned order, `F = 2ⁿ − 1`:
+  Ends in the unsigned order, `F = 2ⁿ − 1`, the table written for `p = x`:
 
   | `g` | range | conjoined |
   |---|---|---|
@@ -3337,14 +3341,37 @@ once.
   re-spelling. The move declines when `x` occurs outside every copy and
   every plain bound — bare anywhere else, a decision variable of a backed
   side included — or when a binder above a copy of `g` binds a variable of
-  `g`, which the bound would let escape. In a tower, `min(min(x, a), b)`,
-  the inner term alone is renamed, and SPLIT MIN/MAX takes the outer level
-  where its literal is conjunctive: `c < min(min(x, a), b)` becomes
-  `c < x ∧ c < b` beside the bound `¬(a < x)`. The move is offered once, at
-  the variable's turn.
+  `g`, which the bound would let escape.
 
-  THROUGH BOUNDS, when `x` has a plain bound. `g` must be a `min`, `max`,
-  `≫` or `/`: `x % c` is not monotone, and declines. With `ℓ*` the lower
+  THE OPERAND. A bijection of the type in `x` is a term whose form holds
+  `x` in one linear monomial `c·x`, `c` odd, the rest free of `x` —
+  `c × x ⊞ r`, `x ⊞ r`, `r ⊟ x`, `x′` — or a ring sum `x + r`, that node,
+  `r` free of `x`. As `x` runs over the type so does `p`, so `g` takes the
+  table's range; every occurrence of `x` lies inside a `p`, so `x` leaves
+  with the term and no inverse is written. Exact: `∃x ψ(p(x)) ≡ ∃x ψ(x)`.
+  A plain bound on a bijection is mapped THROUGH BOUNDS (below) with `p` in
+  `x`'s place, and one that stays is written with `x` for `p`: beside
+  `min(3 × x ⊞ r, t)`, `3 × x ⊞ r < t` becomes `x < t`. A ring sum's bounds
+  are not read.
+
+  LEVEL BY LEVEL. The move REPEATS at the variable's turn while it applies.
+  Each firing takes the range term every occurrence shares, the first met
+  whose operand is `x` or a bijection, through the bounds the earlier
+  firings left, so a tower — `min(min(x, a), b)`, `min(x, M) ≫ k`,
+  `max(min(x, c), u)` — loses every level, the largest tower all copies
+  share found without reading it whole. Each firing removes one operator
+  above `x` in every copy and adds none, so the firings end, at most one
+  per operator above `x`. Exact: each firing is, and the four monotone
+  rows are closed under composition. `x % c` is only ever the first level: it
+  declines under bounds, as does a bijection above a level that left a
+  bound on `x`. The stand-back, ENUMERATE's bound and the width rule
+  (below) are read anew at each firing: `c < min(min(x, a), b)` becomes
+  `c < min(x, b)` beside the bound `¬(a < x)`, the second level stands back,
+  and SPLIT MIN/MAX leaves `c < x ∧ c < b`.
+
+  THROUGH BOUNDS, when `p` has a plain bound, read below for `p = x`. `g`
+  must be a `min`, `max`, `≫` or `/`: `x % c` is not monotone, and
+  declines. With `ℓ*` the lower
   ends after strictness, `ℓ ⊞ 1` for `ℓ < x`, and `υ*` the upper ones,
   `υ ⊟ 1` for `x < υ`:
 
@@ -3433,7 +3460,7 @@ once.
   and a conjunct that is no literal. A part of width 1 has no form (§1),
   and the isolation declines it (below).
 
-  THE SCOPE. At the pivot `x`, after its RANGE RENAME attempt, fired or
+  THE SCOPE. At the pivot `x`, after its RANGE RENAME attempts, fired or
   not, the move takes the literals holding `x` whose lattice term holds
   `x`, in either arm. A lattice term free of `x`, as in `x < min(a, b)`,
   stays whole: the literal is one bound or arc of `x` already, which FM
@@ -3811,7 +3838,8 @@ COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
 against the pivot among them. RANGE
 RENAME is safe: each atom it rewrites keeps or loses variables, its range
-bound holds only variables of an atom that held `g`, and an atom it builds
+bound holds only variables of an atom that held `g`, a bound on an operand
+written with `x` holds only variables of that bound, and an atom it builds
 through bounds holds those of `g` and one bound, or of two bounds, under
 the width rule. SPLIT MIN/MAX is
 safe: each half is its literal with one side narrowed to an arm, so it
@@ -3856,7 +3884,7 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
         x ← the first candidate of X ∖ tried in PIVOT ORDER
         if none: exit the loop
         tried ← tried ∪ {x}
-        if RANGE RENAME applies to x:               // both passes; reads the
+        while RANGE RENAME applies to x:            // both passes; reads the
             φ ← RANGE RENAME(x, φ)                  //   plain bounds alone
         φ ← SPLIT MIN/MAX(φ) of the literals        // both passes; no COUNT
                 holding x whose lattice term holds  //   before ISOLATE_VARIABLE
@@ -4373,7 +4401,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, RANGE RENAME, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, RANGE RENAME building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, RANGE RENAME at most once per operator above the candidate, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
@@ -4410,16 +4438,17 @@ how long a caller waits.
   sees the original.
 - **Word-level moves beyond the isolation are not specified.**
   `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
-  slot, or one range term over a bare variable, through its plain
-  bounds — counts, takes plain
+  slot, or a range term over a variable or one bijection in it, through
+  its plain bounds and level by level — counts, takes plain
   bounds, short arcs of constant length and, inside a window, short arcs
   with small coefficients or ends anchored at a constant offset from it,
   and takes a last variable by
   its arcs or by the values of a small constant range; a part it leaves with a block variable under arithmetic
   goes to the sweep closed and re-wraps open. Not specified: a bound on a
   variable that also has Boolean content; a variable entering one sum
-  through two slots; a tower of range terms read as one, with the tower's
-  range; ARCS and ENUMERATE with several block variables left, which would
+  through two slots; a complement, a `⊞ k` or an `|p − E|` level of a
+  range term above a level that left a bound, which is not monotone in the
+  bare variable; ARCS and ENUMERATE with several block variables left, which would
   recurse locally on each case under one shared case budget; the coset
   form of ARCS for one common coefficient `2ᵛ` on `x`, which rounds each
   start up to a multiple of `2ᵛ`; ENUMERATE through binder units; the

@@ -2216,15 +2216,18 @@ TEST_CASE("S12: RANGE RENAME") {
 				&& ap::free_in<node_t>(m, f.P[0]); }) == 2);
 		check_against_source(isolated(iso), f);
 	}
-	SUBCASE("a tower: the inner term alone is renamed") {
+	SUBCASE("a tower: renamed level by level, then SOLVE") {
+		// The outer level is renamed through the bound `¬(a < x)` the inner
+		// one left, which stays beside `¬(b < x)`.
 		fixture f = make("ex x (min(min(x:bv[8], a:bv[8]), b:bv[8]) "
 			"= c:bv[8]).");
 		const auto iso = isolate(f);
-		CHECK(same_list(iso.X, f.P));
-		CHECK(std::ranges::any_of(iso.conjuncts, [&f](tref m) {
-			return ap::free_in<node_t>(m, f.P[0])
-				&& holds(m, tau::bf_min); }));
-		check_against_source(isolated(iso), f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_min));
+		CHECK(ap::isolate_detail::conjuncts_of<node_t>(iso.indep).size()
+			== 2);
+		CHECK(bv_equivalent(iso.indep, parse("!(a:bv[8] < c:bv[8]) "
+			"&& !(b:bv[8] < c:bv[8]).")));
 	}
 	SUBCASE("declined") {
 		for (const char* src : {
@@ -2323,8 +2326,9 @@ TEST_CASE("S13: SOLVE ahead of RE_CHECK") {
 		check_against_source(isolated(iso), f);
 	}
 	SUBCASE("both moves end to end: x gone") {
-		// RANGE RENAME takes `min(x, w)` to `x` beside `¬(w < x)`; `x` then
-		// fails RE_CHECK under `min(x, 6)`, and SOLVE takes `x = c`.
+		// RANGE RENAME takes `min(x, w)` to `x` beside `¬(w < x)`, and not
+		// `min(x, 6)`, as `x = c` holds `x` bare; `x` then fails RE_CHECK, and
+		// SOLVE takes `x = c`.
 		fixture f = make("ex x (min(x:bv[8], w:bv[8]) = c:bv[8] "
 			"&& b:bv[8] = min(min(x:bv[8], w:bv[8]), { 6 }:bv[8])).");
 		const auto iso = isolate(f);
@@ -4593,8 +4597,9 @@ TEST_CASE("S21: left whole") {
 namespace {
 
 /// The ALL pass takes `x` out of `ex x (body)` over bv[n], ENUMERATE off, by
-/// safe moves alone, in agreement with brute force. `x` is bare in a bound and
-/// under a range term in a sum, so only RANGE RENAME through bounds frees it.
+/// safe moves alone, in agreement with brute force. `x` stands under range
+/// terms in a sum and otherwise in bounds alone, so only RANGE RENAME frees
+/// it.
 void check_through(const std::string& body, size_t n) {
 	CAPTURE(body);
 	const knob_guard no_enum(ap::enum_max, 0);
@@ -4786,6 +4791,162 @@ TEST_CASE("S22: the stand-back, ENUMERATE's bound and the declines") {
 	SUBCASE("x % c beside a bound") {
 		check_declined("ex x (x:bv[8] < c:bv[8] "
 			"&& x:bv[8] % { 5 }:bv[8] + v:bv[8] = d:bv[8]).");
+	}
+}
+
+} // TEST_SUITE
+
+TEST_SUITE("anti_prenex/eliminate/isolate: RANGE RENAME level by level") {
+
+TEST_CASE("S23: towers and inner bijections against brute force") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		auto k = [n](uint64_t v) {
+			return "{ " + std::to_string(v) + " }:bv["
+				+ std::to_string(n) + "]";
+		};
+		const std::string x = w("x"), sum = " + " + w("v") + " = " + w("d");
+		// A tower, the median, a remainder below a shift, two heights.
+		check_through("min(min(" + x + ", " + w("a") + "), " + w("b") + ")"
+			+ sum, n);
+		check_through("(min(" + x + ", " + k(5) + ") >> " + k(1) + ")" + sum,
+			n);
+		check_through("max(min(" + x + ", " + w("a") + "), " + w("b") + ")"
+			+ sum, n);
+		check_through("((" + x + " % " + k(5) + ") >> " + k(1) + ")" + sum,
+			n);
+		check_through("(min(" + x + ", " + w("t") + ") >> " + k(1) + ")"
+			+ sum + " && min(" + x + ", " + w("t") + ") < " + w("u"), n);
+		// An inner bijection, alone and under its own bounds.
+		const std::string ops[] = { k(3) + " * " + x + " + " + w("r"),
+			x + "'", w("r") + " - " + x, x + " + " + k(1) };
+		for (const std::string& p : ops) {
+			const std::string g = "min(" + p + ", " + w("t") + ")";
+			check_through(g + sum, n);
+			check_through("max(" + p + ", " + w("t") + ")" + sum, n);
+			check_through("((" + p + ") >> " + k(1) + ")" + sum, n);
+			check_through("((" + p + ") % " + k(5) + ")" + sum, n);
+			check_through(p + " < " + w("t") + " && " + g + sum, n);
+			check_through(w("lo") + " < " + p + " && !(" + w("hi") + " < "
+				+ p + ") && " + g + sum, n);
+			check_through(w("lo") + " < " + p + " && ((" + p + ") >> "
+				+ k(1) + ")" + sum, n);
+		}
+		// The ring sum: its copies alone, as its bounds are not read.
+		check_through("min(" + x + " ^ " + w("r") + ", " + w("t") + ")" + sum,
+			n);
+	}
+}
+
+TEST_CASE("S23: what each level writes") {
+	SUBCASE("a tower: both uppers kept") {
+		fixture f = make("ex x (min(min(x:bv[8], a:bv[8]), b:bv[8]) "
+			"+ v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(a:bv[8] < d:bv[8] - v:bv[8]).",
+			"!(b:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("a shift above a clamp: the mapped end folds") {
+		fixture f = make("ex x ((min(x:bv[8], { 9 }:bv[8]) >> { 1 }:bv[8]) "
+			"+ v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!({ 4 }:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("the median: the range bound below, a mapped upper") {
+		fixture f = make("ex x (max(min(x:bv[8], a:bv[8]), b:bv[8]) "
+			"+ v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(d:bv[8] - v:bv[8] < b:bv[8]).",
+			"!(max(a:bv[8], b:bv[8]) < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("a remainder below a shift") {
+		fixture f = make("ex x (((x:bv[8] % { 5 }:bv[8]) >> { 1 }:bv[8]) "
+			"+ v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!({ 2 }:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("a remainder above a level stops there") {
+		// `x % 5` declines beside the bound `¬(a < x)`.
+		fixture f = make("ex x ((min(x:bv[8], a:bv[8]) % { 5 }:bv[8]) "
+			"+ v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(!left_holds(iso, tau::bf_min));
+		CHECK(left_holds(iso, tau::bf_mod));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("copies of two heights") {
+		// The shared `min(x, t)` first, then `x ≫ 1` through `x < u` and
+		// `¬(t < x)`.
+		fixture f = make("ex x ((min(x:bv[8], t:bv[8]) >> { 1 }:bv[8]) "
+			"+ v:bv[8] = d:bv[8] && min(x:bv[8], t:bv[8]) < u:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < u:bv[8].",
+			"!((u:bv[8] - { 1 }:bv[8]) >> { 1 }:bv[8] "
+				"< d:bv[8] - v:bv[8]).",
+			"!(t:bv[8] >> { 1 }:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("an inner bijection: x leaves with the operand") {
+		for (const char* src : {
+			"ex x (min({ 3 }:bv[8] * x:bv[8] + r:bv[8], t:bv[8]) "
+				"+ v:bv[8] = d:bv[8]).",
+			"ex x (min(x:bv[8]', t:bv[8]) + v:bv[8] = d:bv[8]).",
+			"ex x (min(r:bv[8] - x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = isolate(f);
+			check_eliminated(iso, f);
+			check_atoms(iso.indep, { "!(t:bv[8] < d:bv[8] - v:bv[8])." });
+		}
+	}
+	SUBCASE("a bound on the operand stays, with x for the operand") {
+		fixture f = make("ex x ({ 3 }:bv[8] * x:bv[8] + r:bv[8] < t:bv[8] "
+			"&& min({ 3 }:bv[8] * x:bv[8] + r:bv[8], t:bv[8]) + v:bv[8] "
+			"= d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(bv_equivalent(iso.indep, parse("d:bv[8] - v:bv[8] "
+			"< t:bv[8].")));
+	}
+	SUBCASE("a bound on the operand mapped") {
+		fixture f = make("ex x (lo:bv[8] < { 3 }:bv[8] * x:bv[8] + r:bv[8] "
+			"&& min({ 3 }:bv[8] * x:bv[8] + r:bv[8], t:bv[8]) + v:bv[8] "
+			"= d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < { 255 }:bv[8].",
+			"!(d:bv[8] - v:bv[8] < min(lo:bv[8] + { 1 }:bv[8], t:bv[8])).",
+			"!(t:bv[8] < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("a clamp of an offset against its own bound") {
+		fixture f = make("ex i (i:bv[8] + { 1 }:bv[8] < { 5 }:bv[8] "
+			"&& min(i:bv[8] + { 1 }:bv[8], { 5 }:bv[8]) + v:bv[8] "
+			"= d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!({ 4 }:bv[8] < d:bv[8] - v:bv[8])." });
+		// Through the driver, whose SIMPLIFY unwraps `min(i ⊞ 1, 5) < 5`
+		// into `i ⊞ 1 < 5` first.
+		const tref phi = parse("ex i (min(i:bv[8] + { 1 }:bv[8], "
+			"{ 5 }:bv[8]) < { 5 }:bv[8] && min(i:bv[8] + { 1 }:bv[8], "
+			"{ 5 }:bv[8]) + v:bv[8] = d:bv[8]).");
+		const tref got = ap::anti_prenex<node_t>(phi).value();
+		CHECK(binder_count(got) == 0);
+		CHECK(!holds(got, tau::bf_min));
+		CHECK(bv_equivalent(got, parse("d:bv[8] - v:bv[8] < { 5 }:bv[8].")));
+		CHECK(invariant_4(got));
+	}
+	SUBCASE("a bound on the bare x beside an inner bijection") {
+		check_declined("ex x (x:bv[8] < c:bv[8] "
+			"&& min({ 3 }:bv[8] * x:bv[8] + r:bv[8], t:bv[8]) + v:bv[8] "
+			"= d:bv[8]).");
 	}
 }
 

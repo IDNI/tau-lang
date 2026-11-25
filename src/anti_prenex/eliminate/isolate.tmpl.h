@@ -314,6 +314,48 @@ bool same_form(const read_conjunct<node>& a, const occurrence& oa,
 		&& ra.constant() == rb.constant() && same_summands<node>(ra, rb);
 }
 
+/// Is the term @p s the variable @p x itself?
+template <NodeType node>
+bool is_bare(tref s, tref x) {
+	using tau = tree<node>;
+	return tau::get(s).child_is(tau::variable)
+		&& tau::subtree_equals(tau::trim(s), x);
+}
+
+/// The summand `c·x` of @p f, `c` odd, when it is the one summand holding
+/// @p x: @p f is then a bijection of the type in `x`.
+template <NodeType node>
+std::optional<size_t> bijective_summand(const arith_form& f, tref x) {
+	std::optional<size_t> at;
+	for (size_t j = 0; j < f.terms.size(); ++j) {
+		const arith_monomial& m = f.terms[j].m;
+		if (std::ranges::none_of(m, [x](tref a) {
+			return free_in<node>(a, x); })) continue;
+		if (at || m.size() != 1 || !is_bare<node>(m[0], x)
+			|| f.terms[j].c.valuation() != 0) return std::nullopt;
+		at = j;
+	}
+	return at;
+}
+
+/// Is @p p an OPERAND of a range term over @p x: `x` itself, or ONE
+/// BIJECTION of the type in `x`, a form `bijective_summand` reads or the
+/// ring sum `x + r`, `r` free of `x`?
+template <NodeType node>
+bool range_operand(tref p, tref x) {
+	using tau = tree<node>;
+	if (is_bare<node>(p, x)) return true;
+	const tau& t = tau::get(p)[0];
+	if (t.is(tau::bf_xor)) {
+		const tref a = tau::trim_right_sibling(t.first());
+		const tref b = tau::trim_right_sibling(t.second());
+		return is_bare<node>(a, x) ? !free_in<node>(b, x)
+			: is_bare<node>(b, x) && !free_in<node>(a, x);
+	}
+	const arith_form* f = arith_form_of<node>(p);
+	return f && bijective_summand<node>(*f, x).has_value();
+}
+
 /// `u·m + e ≤ 2ⁿ − 1` over the integers.
 inline bool fits_word(const modular_word& u, const modular_word& m,
 	const modular_word& e)
@@ -437,8 +479,10 @@ struct var_facts {
 	bool fm = true;
 	/// Every occurrence a slot or a Boolean side.
 	bool boolean_only = true;
-	/// RANGE RENAME's reading: every occurrence unread, unreadable or a
-	/// PLAIN BOUND, a literal FM reads as a bound holding `x` once.
+	/// RANGE RENAME's reading: every occurrence unread, unreadable, a PLAIN
+	/// BOUND, a literal FM reads as a bound holding `x` once, or an order
+	/// literal holding `x` once, affine, which may bound a range term's
+	/// operand.
 	bool range_read = true;
 	/// SOLVE's equation: a ring-linear one of least valuation, first in
 	/// content order; its conjunct, occurrence and valuation.
@@ -502,13 +546,16 @@ private:
 	/// the lone-term spellings of `q` and of `−u⁻¹·(t ≫ v)`, `a = 2ᵛ·u`.
 	std::pair<tref, tref> quotient(const read_conjunct<node>& e,
 		const occurrence& o);
-	/// The bound @p o is in @p e, if it is one.
+	/// The bound @p o is in @p e, if it is one; with @p p a bound on a range
+	/// term's operand, the form `p` less its summand of the variable: an
+	/// order literal one side of which reads that form.
 	std::optional<fm_bound> bound_of(const read_conjunct<node>& e,
-		const occurrence& o);
-	/// @p e as a PLAIN BOUND of the variable whose occurrences are @p os: a
-	/// literal FM reads as a bound, the variable occurring there once.
+		const occurrence& o, const form_rest* p = nullptr);
+	/// @p e as a PLAIN BOUND of the variable whose occurrences are @p os, on
+	/// @p p as for `bound_of`: a literal FM reads as a bound, the variable
+	/// occurring there once.
 	std::optional<fm_bound> plain_bound(const read_conjunct<node>& e,
-		std::span<const occurrence> os);
+		std::span<const occurrence> os, const form_rest* p = nullptr);
 	/// COUNT's threshold `k₀` over the disequation valuations @p diseqs and
 	/// the bound @p groups, from @p start, the width or a pivot's valuation:
 	/// the first that passes the test, or nothing.
@@ -553,8 +600,9 @@ private:
 	/// @p others; false when it stands back or declines.
 	bool through_bounds(size_t i, std::span<const size_t> bounds,
 		std::span<const size_t> others, range_move& mv);
-	/// RANGE RENAME of the variable @p i, when it applies.
-	void range_rename(size_t i);
+	/// RANGE RENAME of the variable @p i, when it applies; true when it
+	/// fired and replaced a copy of its range term.
+	bool range_rename(size_t i);
 	/// A ROW of SPLIT MIN/MAX: a literal one whole side of which, read on
 	/// its form, is the lattice term `mu`, in conjunctive polarity.
 	struct split_row {
@@ -576,8 +624,9 @@ private:
 	void split_min_max(std::optional<size_t> p);
 	/// SPLIT MIN/MAX of the conjunct @p k, when it is a row in the scope.
 	void split_literal(size_t k, std::optional<size_t> p);
-	/// The range of the RANGE TERM @p n over the bare @p x as a bound on
-	/// `x`, unsimplified; nullptr when @p n is no range term of `x`.
+	/// The range of the RANGE TERM @p n over @p x, its operand `x` or a
+	/// bijection in it (`range_operand`), as a bound on `x`, unsimplified;
+	/// nullptr when @p n is no range term of `x`.
 	tref range_bound(tref n, tref x);
 	/// Does every occurrence of @p x in @p n lie inside a copy of the range
 	/// term @p g? The first range term met becomes @p g, its range @p bound;
@@ -759,14 +808,21 @@ void part_isolation<node>::cancel(size_t k, tref x) {
 
 template <NodeType node>
 std::optional<fm_bound> part_isolation<node>::bound_of(
-	const read_conjunct<node>& e, const occurrence& o)
+	const read_conjunct<node>& e, const occurrence& o, const form_rest* p)
 {
 	const modular_word& a = e.r.coefficient(o);
 	const form_rest rest = e.r.rest(o);
-	if (rest.size() != 0) return std::nullopt;
+	if (p) {
+		// One side has the operand's form, compared as COUNT's bound groups
+		// compare forms.
+		if (!e.order || a != p->f->terms[p->skip].c
+			|| rest.constant() != p->constant()
+			|| !same_summands<node>(rest, *p)) return std::nullopt;
+	} else if (rest.size() != 0) return std::nullopt;
 	if (e.order) {
 		// One side is x itself.
-		if (a != one || !rest.constant().is_zero()) return std::nullopt;
+		if (!p && (a != one || !rest.constant().is_zero()))
+			return std::nullopt;
 		const bool left = o.side == 0, neg = e.r.negated();
 		return fm_bound{ e.sides[left ? 1 : 0], left == neg, !neg };
 	}
@@ -782,13 +838,14 @@ std::optional<fm_bound> part_isolation<node>::bound_of(
 
 template <NodeType node>
 std::optional<fm_bound> part_isolation<node>::plain_bound(
-	const read_conjunct<node>& e, std::span<const occurrence> os)
+	const read_conjunct<node>& e, std::span<const occurrence> os,
+	const form_rest* p)
 {
 	using enum occurrence_kind;
 	// `bound_of` does not test the other side; the count does.
 	if (os.size() != 1 || (os[0].kind != affine && os[0].kind != ring_linear))
 		return std::nullopt;
-	return bound_of(e, os[0]);
+	return bound_of(e, os[0], p);
 }
 
 template <NodeType node>
@@ -878,11 +935,13 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 		const std::span<const occurrence> os = e.r.of(x);
 		if (os.size() > 1) f.fm = false;
 		const bool bound = plain_bound(e, os).has_value();
+		const bool operand = bound
+			|| (e.order && os.size() == 1 && os[0].kind == affine);
 		for (const occurrence& o : os) {
 			if (o.kind != ring_linear) f.ring_linear = false;
 			if (o.kind != slot && o.kind != boolean_side)
 				f.boolean_only = false;
-			if (o.kind != unread && o.kind != unreadable && !bound)
+			if (o.kind != unread && o.kind != unreadable && !operand)
 				f.range_read = false;
 			// COUNT's literals; an order atom holding `x` on both sides has
 			// two occurrences. An equation, and such an atom, are read only
@@ -1354,20 +1413,16 @@ tref part_isolation<node>::range_bound(tref n, tref x) {
 		&& !a.is(tau::bf_mod)) return nullptr;
 	const tref l = tau::trim_right_sibling(a.first());
 	const tref r = tau::trim_right_sibling(a.second());
-	auto bare = [x](tref s) {
-		return tau::get(s).child_is(tau::variable)
-			&& tau::subtree_equals(tau::trim(s), x);
-	};
 	auto not_lt = [](tref u, tref w) {
 		return build_wff_neg<node>(build_bf_lt<node>(u, w)); };
 	if (min || max) {
-		const bool left = bare(l);
-		if (left == bare(r)) return nullptr;
+		const bool left = free_in<node>(l, x);
+		if (left == free_in<node>(r, x)
+			|| !range_operand<node>(left ? l : r, x)) return nullptr;
 		const tref t2 = left ? r : l;
-		if (free_in<node>(t2, x)) return nullptr;
 		return min ? not_lt(t2, term_of_var(x)) : not_lt(term_of_var(x), t2);
 	}
-	if (!bare(l)) return nullptr;
+	if (!free_in<node>(l, x) || !range_operand<node>(l, x)) return nullptr;
 	const auto bits = pack_modular_bits<node>(type, r);
 	if (!bits) return nullptr;
 	const tref xt = term_of_var(x);
@@ -1430,7 +1485,12 @@ bool part_isolation<node>::range_term(size_t i, range_move& mv) {
 	trefs binders;
 	std::vector<size_t> bounds, others;
 	for (size_t k : vs[i].holders) {
-		if (plain_bound(cs[k], cs[k].r.of(x))) {
+		// A literal that may bound the operand, read once `g` is known.
+		const std::span<const occurrence> os = cs[k].r.of(x);
+		if ((cs[k].order && os.size() == 1
+			&& os[0].kind == occurrence_kind::affine)
+			|| plain_bound(cs[k], os))
+		{
 			bounds.push_back(k);
 			continue;
 		}
@@ -1473,16 +1533,24 @@ bool part_isolation<node>::through_bounds(size_t i,
 	};
 	if ((min || max) && std::ranges::all_of(others, split_reads))
 		return false;
-	auto bare = [x](tref s) {
-		return tau::get(s).child_is(tau::variable)
-			&& tau::subtree_equals(tau::trim(s), x);
-	};
 	const tref l = tau::trim_right_sibling(op.first());
 	const tref r = tau::trim_right_sibling(op.second());
-	// `g[x ← e]`, built through the hooks, which fold constants.
+	const bool left = free_in<node>(l, x);
+	// The operand: `x`, bounded as FM reads it, or a bijection, bounded by
+	// order literals on its form; a ring sum's are not read.
+	const tref p = left ? l : r;
+	std::optional<form_rest> on;
+	if (!is_bare<node>(p, x)) {
+		const arith_form* f = arith_form_of<node>(p);
+		const std::optional<size_t> at = f
+			? bijective_summand<node>(*f, x) : std::nullopt;
+		if (!at) return false;
+		on = form_rest{ f, *at };
+	}
+	// `g[p ← e]`, built through the hooks, which fold constants.
 	auto mapped = [&](tref e) {
-		return tau::get(tau::bf, tau::get(op.value.nt, bare(l) ? e : l,
-			bare(r) ? e : r));
+		return tau::get(tau::bf, tau::get(op.value.nt, left ? e : l,
+			left ? r : e));
 	};
 	auto value = [this](tref t) -> std::optional<modular_word> {
 		const auto bits = pack_modular_bits<node>(type, t);
@@ -1497,8 +1565,9 @@ bool part_isolation<node>::through_bounds(size_t i,
 		return b.lower ? build_bf_add<node>(b.term, constant(one))
 			: build_bf_sub<node>(b.term, constant(one));
 	};
-	auto not_lt = [](tref u, tref w) {
-		return build_wff_neg<node>(build_bf_lt<node>(u, w)); };
+	auto lt = [](tref u, tref w) { return build_bf_lt<node>(u, w); };
+	auto not_lt = [&lt](tref u, tref w) {
+		return build_wff_neg<node>(lt(u, w)); };
 	const tref xt = term_of_var(x);
 	const size_t g_width = get_free_vars<node>(g).size();
 	// Each side's bounds, with their conjuncts for THE PAIR TEST.
@@ -1506,7 +1575,10 @@ bool part_isolation<node>::through_bounds(size_t i,
 	std::vector<size_t> lower_at, upper_at;
 	bool kept = false, enum_cost = false;
 	for (size_t k : bounds) {
-		const fm_bound b = *plain_bound(cs[k], cs[k].r.of(x));
+		const std::optional<fm_bound> ob = plain_bound(cs[k], cs[k].r.of(x),
+			on ? &*on : nullptr);
+		if (!ob) return false;
+		const fm_bound& b = *ob;
 		(b.lower ? lowers : uppers).push_back(b);
 		(b.lower ? lower_at : upper_at).push_back(k);
 		const tref m = mapped(end(b));
@@ -1514,6 +1586,13 @@ bool part_isolation<node>::through_bounds(size_t i,
 		// On the conjunctive side `x ≤ min(υ*, t)` is `x ≤ υ* ∧ x ≤ t`.
 		if (!folded && (b.lower ? max : min)) {
 			kept = true;
+			// A bound on a bijection is rewritten with `x` for the operand.
+			if (on) {
+				mv.replaced.push_back(k);
+				mv.atoms.push_back(b.lower
+					? b.strict ? lt(b.term, xt) : not_lt(xt, b.term)
+					: b.strict ? lt(xt, b.term) : not_lt(b.term, xt));
+			}
 			continue;
 		}
 		if (!folded) {
@@ -1549,10 +1628,10 @@ bool part_isolation<node>::through_bounds(size_t i,
 }
 
 template <NodeType node>
-void part_isolation<node>::range_rename(size_t i) {
+bool part_isolation<node>::range_rename(size_t i) {
 	using tau = tree<node>;
 	range_move mv;
-	if (!range_term(i, mv)) return;
+	if (!range_term(i, mv)) return false;
 	const tref x = xs[i];
 	for (size_t k : mv.replaced) drop(k);
 	moved = true;
@@ -1563,19 +1642,24 @@ void part_isolation<node>::range_rename(size_t i) {
 	};
 	const tref xt = term_of_var(x);
 	const std::vector<size_t> hs = vs[i].holders;
+	bool progress = false;
 	for (size_t h : hs) {
 		if (cs[h].c == nullptr) continue;
-		replace(h, subst_term<node>(cs[h].c, mv.g, xt, regime::backed,
-			holds_x));
-		if (unsat) return;
+		const tref m = subst_term<node>(cs[h].c, mv.g, xt, regime::backed,
+			holds_x);
+		progress = progress || !tau::subtree_equals(m, cs[h].c);
+		replace(h, m);
+		if (unsat) return true;
 	}
 	// In the same move: COUNT, run next, must not count over the uncut
 	// domain.
 	if (mv.bound) mv.atoms.push_back(mv.bound);
 	for (tref a : mv.atoms) {
 		add(simplify_atom<node>(a, regime::backed));
-		if (unsat) return;
+		if (unsat) break;
 	}
+	// The repeat at the turn ends only while each firing removes a copy.
+	return progress;
 }
 
 template <NodeType node>
@@ -2245,7 +2329,8 @@ std::optional<tref> part_isolation<node>::run() {
 			break;
 		}
 		vs[*p].tried = true;
-		range_rename(*p);
+		// Each firing takes one operator above `x` out of every copy.
+		while (!unsat && range_rename(*p)) {}
 		if (unsat) break;
 		split_min_max(p);
 		if (unsat) break;
