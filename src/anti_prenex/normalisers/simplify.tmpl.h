@@ -62,13 +62,8 @@ bool is_positive_equation(tref n) {
 namespace detail {
 
 /// The term the pin match reads off an atom: `TERM_OF` in the regime @p rg.
-/// In the plain regime its ring sum is SPELLED OUT first: `TERM_OF` builds
-/// `l + r` as a `bf_xor` node there, and the plain `SIMPLIFY_TERM` knows no
-/// xor algebra: it leaves `0 + a` and `1 + a` as they are, so no cofactor
-/// folds and no atom pins. `A + B ↦ A·B′ ∪ A′·B` puts the term in the ∧/∨/′
-/// algebra the cofactors, the union test and the witness need. `nullptr`
-/// when the atom cannot pin at all: it is no positive equation, or it touches
-/// `X`.
+/// `nullptr` when the atom cannot pin at all: it is no positive equation, or
+/// it touches `X`.
 template <NodeType node>
 tref pin_term(tref atom, const block& X, regime rg) {
 	if (atom == nullptr || !is_positive_equation<node>(atom)) return nullptr;
@@ -78,9 +73,7 @@ tref pin_term(tref atom, const block& X, regime rg) {
 	// also makes every free variable below `X`-free, so the scan needs no
 	// second guard.
 	if (fv_meets<node>(atom, X)) return nullptr;
-	const tref f = term_of<node>(atom, rg);
-	if (f == nullptr || rg == regime::backed) return f;
-	return apply_all_xor_def<node>(f);
+	return term_of<node>(atom, rg);
 }
 
 /// The pin a FREE variable `y` has in the term `f`, or `nullopt` (§3): the
