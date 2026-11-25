@@ -122,7 +122,8 @@ atom shapes reaching the core (post phase 1), each optionally under one ¬:
       NORMALIZE_ARITH are one node. Read only where the block is known —
       the router's guard and split, the pure engine's freeze, and through
       LINEAR (below) its squeeze, tier choice, negative subsumption and
-      tier-2 query (§7); 2a and the consistency check keep PURE
+      tier-2 query (§7), and 2b's census (§6); 2a and the consistency check
+      keep PURE
     LINEAR conjunct (finite types): a (¬)equation, a (¬)order atom or a
       negative tree whose terms are built from variables, constants, the BA
       operations ∪ · ′ + and the LINEAR operators — the arithmetic sum ⊞ and
@@ -2184,11 +2185,15 @@ SIGN_CENSUS(φ, X, p) → (pos, neg, other, free):
     // NEUTRAL: a constant under ∃X, counted once in free, not descended.
     // An X-touching node:
     //     ∧ / ∨                ↦  sum the children's counts
-    //     equation             ↦  pos += 1
+    //     equation PURE RELATIVE TO X (§1)  ↦  pos += 1
     //     ¬ over an equation   ↦  neg += 1
     //     anything else        ↦  other += 1, not descended — an order
-    //                             atom, a unit (§4), a reference, a temporal
+    //                             atom, an equation not PURE RELATIVE TO
+    //                             X, a unit (§4), a reference, a temporal
     //                             operator, or ¬ over one of these
+    //   WHY the impure equation: 2b's squeeze would turn its arithmetic into
+    //   the Boolean spelling of l + r = 0, which the router's arithmetic
+    //   steps and the solver cannot read as written (§7).
     // EARLY ABORT (inv. 8): the walk stops the moment the counts refute 2a
     // and 2b at once — other > 0, or pos > p together with neg > 0 or
     // free > 0. Per state, uncached (§9).
