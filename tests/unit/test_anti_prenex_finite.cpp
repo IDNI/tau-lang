@@ -2651,7 +2651,6 @@ TEST_CASE("S15: ARCS, each row of the table") {
 
 TEST_CASE("S15: ARCS declines opposite signs of x on the two sides") {
 	check_declined("ex x (x:bv[4] + t:bv[4] < u:bv[4] - x:bv[4]).");
-	check_declined("ex x (x:bv[4]' < x:bv[4]).");
 }
 
 TEST_CASE("S15: the guards decide") {
@@ -5300,6 +5299,297 @@ TEST_CASE("S25: declined") {
 			"= d:bv[8])." })
 	{
 		check_declined(src);
+	}
+}
+
+} // TEST_SUITE
+
+// --- THE MONOTONE MOVE -------------------------------------------------------------
+
+namespace {
+
+/// The arc moves, HELLY's family and ENUMERATE off for the scope of a case.
+struct monotone_only {
+	knob_guard no_arcs{ ap::arc_max, 0 }, no_enum{ ap::enum_max, 0 },
+		no_pairs{ ap::window_fm_atoms_max, 0 };
+};
+
+/// THE MONOTONE MOVE takes `x` out of `ex x (body)` over bv[n], in the SAFE
+/// pass and in the ALL pass, with no unsafe move and no disjunction, in
+/// agreement with brute force. `x` stands under two operators, so RANGE
+/// RENAME declines.
+void check_monotone(const std::string& body, size_t n) {
+	CAPTURE(body);
+	const monotone_only only;
+	fixture f = make(ex_x(body).c_str());
+	const std::optional<tref> s = safe_pass(f);
+	REQUIRE(s.has_value());
+	CHECK(!ap::free_in<node_t>(*s, f.P[0]));
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(!unsafe);
+	CHECK(!holds(*r, tau::wff_or));
+	CHECK(bv_equivalent(*r, brute_ex_x(body, n)));
+}
+
+/// The isolation of @p f, THE MONOTONE MOVE the only move left for `x`.
+ap::isolation<node_t> monotone_isolate(const fixture& f) {
+	const monotone_only only;
+	return isolate(f);
+}
+
+/// `ex x (body)` over bv[8], the same moves off: no part kept a move.
+void check_no_monotone(const std::string& body) {
+	CAPTURE(body);
+	const monotone_only only;
+	fixture f = make(ex_x(body).c_str());
+	CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: THE MONOTONE MOVE") {
+
+TEST_CASE("S26: both directions against brute force at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		auto k = [n](uint64_t v) {
+			return "{ " + std::to_string(v) + " }:bv["
+				+ std::to_string(n) + "]";
+		};
+		const std::string x = w("x"), u = w("u"), v = w("w");
+		// Pairs of literals under two operators: DOWN, then UP.
+		const std::string down[] = { "min(" + x + ", " + w("a") + ") < " + u,
+			"(" + x + " >> " + k(1) + ") < " + v,
+			"!(" + u + " < " + x + " / " + k(3) + ")", u + " < " + x + "'",
+			x + " - min(" + x + ", " + w("t") + ") < " + u,
+			"!(" + v + " < min(" + x + ", " + w("a") + "))" };
+		const std::string up[] = { u + " < max(" + x + ", " + w("a") + ")",
+			v + " < (" + x + " >> " + k(1) + ")",
+			"!(" + x + " / " + k(3) + " < " + u + ")", x + "' < " + u,
+			u + " < " + x + " - min(" + x + ", " + w("t") + ")",
+			"!(max(" + x + ", " + w("a") + ") < " + v + ")" };
+		const std::string lowers[] = { "", w("lo") + " < " + x,
+			"!(" + x + " < " + w("lo") + ")", k(2) + " < " + x };
+		const std::string uppers[] = { "", x + " < " + w("hi"),
+			"!(" + w("hi") + " < " + x + ")", x + " < " + k(6) };
+		for (const auto* ds : { &down, &up })
+			for (size_t p = 0; p < 6; p += 2)
+				for (const std::string& lo : lowers)
+					for (const std::string& hi : uppers) {
+						std::string body = (*ds)[p] + " && " + (*ds)[p + 1];
+						for (const std::string* b : { &lo, &hi })
+							if (!b->empty()) body = *b + " && " + body;
+						check_monotone(body, n);
+					}
+	}
+}
+
+TEST_CASE("S26: what is written") {
+	SUBCASE("no lower: every literal at the terminal 0") {
+		fixture f = make("ex x (min(x:bv[8], a:bv[8]) < u:bv[8] "
+			"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_min));
+		CHECK(!holds(iso.indep, tau::bf_shr));
+		check_atoms(iso.indep, { "!(u:bv[8] = { 0 }:bv[8]).",
+			"!(w:bv[8] = { 0 }:bv[8])." });
+	}
+	SUBCASE("no upper: every UP literal at the terminal 1") {
+		fixture f = make("ex x (u:bv[8] < max(x:bv[8], a:bv[8]) "
+			"&& w:bv[8] < (x:bv[8] >> { 1 }:bv[8]) && !(x:bv[8] < t:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+		CHECK(!holds(iso.indep, tau::bf_shr));
+		check_atoms(iso.indep, { "!(u:bv[8] = { 255 }:bv[8]).",
+			"w:bv[8] < { 127 }:bv[8]." });
+	}
+	SUBCASE("strict and non-strict ends") {
+		fixture f = make("ex x (lo:bv[8] < x:bv[8] && !(x:bv[8] < c:bv[8]) "
+			"&& x:bv[8] < hi:bv[8] && min(x:bv[8], a:bv[8]) < u:bv[8] "
+			"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < hi:bv[8].",
+			"lo:bv[8] + { 1 }:bv[8] < hi:bv[8].", "c:bv[8] < hi:bv[8].",
+			"min(lo:bv[8] + { 1 }:bv[8], a:bv[8]) < u:bv[8].",
+			"(lo:bv[8] + { 1 }:bv[8]) >> { 1 }:bv[8] < w:bv[8].",
+			"min(c:bv[8], a:bv[8]) < u:bv[8].",
+			"c:bv[8] >> { 1 }:bv[8] < w:bv[8]." });
+	}
+	SUBCASE("BOUNDARY: min(x, t) = 0 is DOWN") {
+		fixture f = make("ex x (min(x:bv[8], t:bv[8]) = { 0 }:bv[8] "
+			"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8] "
+			"&& !(x:bv[8] < lo:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "min(lo:bv[8], t:bv[8]) = { 0 }:bv[8].",
+			"lo:bv[8] >> { 1 }:bv[8] < w:bv[8]." });
+	}
+	SUBCASE("x on both sides: max(x, a)′ < min(x, t) is UP") {
+		fixture f = make("ex x (max(x:bv[8], a:bv[8])' < min(x:bv[8], "
+			"t:bv[8]) && x:bv[8] < hi:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		// SPLIT MIN/MAX takes `u < min(x, t)` first; both halves are UP.
+		check_atoms(iso.indep, { "!(hi:bv[8] = { 0 }:bv[8]).",
+			"max(hi:bv[8] - { 1 }:bv[8], a:bv[8])' < hi:bv[8] - { 1 }:bv[8].",
+			"max(hi:bv[8] - { 1 }:bv[8], a:bv[8])' < t:bv[8]." });
+	}
+	SUBCASE("x′ < x is UP: x ← 1 makes it T") {
+		fixture f = make("ex x (x:bv[4]' < x:bv[4]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(tau::get(iso.indep).equals_T());
+	}
+	SUBCASE("the monus spellings, increasing and decreasing") {
+		for (const char* src : {
+			"ex x (x:bv[8] - min(x:bv[8], t:bv[8]) < u:bv[8] "
+				"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8]).",
+			"ex x (x:bv[8] - min(t:bv[8], x:bv[8]) < u:bv[8] "
+				"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8]).",
+			"ex x (max(x:bv[8], t:bv[8]) - t:bv[8] < u:bv[8] "
+				"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = monotone_isolate(f);
+			check_eliminated(iso, f);
+			check_atoms(iso.indep, { "!(u:bv[8] = { 0 }:bv[8]).",
+				"!(w:bv[8] = { 0 }:bv[8])." });
+		}
+		for (const char* src : {
+			"ex x (t:bv[8] - min(t:bv[8], x:bv[8]) < u:bv[8] "
+				"&& w:bv[8] < (x:bv[8] >> { 1 }:bv[8])).",
+			"ex x (max(t:bv[8], x:bv[8]) - x:bv[8] < u:bv[8] "
+				"&& w:bv[8] < (x:bv[8] >> { 1 }:bv[8]))." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = monotone_isolate(f);
+			check_eliminated(iso, f);
+			check_atoms(iso.indep, { "!(u:bv[8] = { 0 }:bv[8]).",
+				"w:bv[8] < { 127 }:bv[8]." });
+		}
+	}
+	SUBCASE("the stand-back: through bounds leaves x to the move") {
+		fixture f = make("ex x (b:bv[8] < x:bv[8] && x:bv[8] < a:bv[8] "
+			"&& min(x:bv[8], t:bv[8]) < u:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "b:bv[8] < a:bv[8].",
+			"b:bv[8] + { 1 }:bv[8] < a:bv[8].",
+			"min(b:bv[8] + { 1 }:bv[8], t:bv[8]) < u:bv[8]." });
+	}
+	SUBCASE("an instance past the width rule: through bounds renames x") {
+		// At `pin_width_max = 4` the instance `min(a1 ⊞ a2, t) < u1 ⊞ u2`
+		// holds five variables beside literals of four and three, where the
+		// mapped bound `¬(x < min(a1 ⊞ a2, t))` holds four. The move would
+		// write the first two atoms below; the rename and FM add the third.
+		const knob_guard narrow(ap::pin_width_max, 4);
+		const monotone_only only;
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			const std::string body = "!(x" + w + " < a1" + w + " + a2" + w
+				+ ") && x" + w + " < c" + w + " && min(x" + w + ", t" + w
+				+ ") < u1" + w + " + u2" + w;
+			CAPTURE(body);
+			fixture f = make(ex_x(body).c_str());
+			bool unsafe = true;
+			const std::optional<tref> r = all_pass(f, &unsafe);
+			REQUIRE(r.has_value());
+			CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+			CHECK(!unsafe);
+			CHECK(bv_equivalent(*r, brute_ex_x(body, n)));
+		}
+		fixture f = make("ex x (!(x:bv[8] < a1:bv[8] + a2:bv[8]) "
+			"&& x:bv[8] < c:bv[8] "
+			"&& min(x:bv[8], t:bv[8]) < u1:bv[8] + u2:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "a1:bv[8] + a2:bv[8] < c:bv[8].",
+			"min(a1:bv[8] + a2:bv[8], t:bv[8]) < u1:bv[8] + u2:bv[8].",
+			"min(a1:bv[8] + a2:bv[8], t:bv[8]) < c:bv[8]." });
+	}
+	SUBCASE("a sibling in an end, outside LAST") {
+		fixture f = make("ex x ex y (y:bv[8] < x:bv[8] "
+			"&& min(x:bv[8], a:bv[8]) < u:bv[8] "
+			"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8] "
+			"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		// `y < F`, `min(y ⊞ 1, a) < u`, `(y ⊞ 1) ≫ 1 < w` and the product.
+		CHECK(same_list(iso.X, { f.P[1] }));
+		CHECK(tau::get(iso.indep).equals_T());
+		CHECK(iso.conjuncts.size() == 4);
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("the final pass, after a sibling's move") {
+		// The inner binder `x` is tried first and stuck on the tree; `y`'s
+		// SOLVE folds it.
+		fixture f = make("ex y ex x (min(x:bv[8], a:bv[8]) < u:bv[8] "
+			"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8] "
+			"&& (x:bv[8] < v:bv[8] || y:bv[8] = d:bv[8]) "
+			"&& y:bv[8] * y:bv[8] = e:bv[8] && y:bv[8] = d:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(u:bv[8] = { 0 }:bv[8]).",
+			"!(w:bv[8] = { 0 }:bv[8]).", "d:bv[8] * d:bv[8] = e:bv[8]." });
+	}
+	SUBCASE("under ∀, through the driver: the dual cube") {
+		const monotone_only only;
+		const tref phi = parse("all x (x:bv[8] < lo:bv[8] "
+			"|| u:bv[8] < min(x:bv[8], a:bv[8]) "
+			"|| w:bv[8] < (x:bv[8] >> { 1 }:bv[8])).");
+		const tref got = ap::anti_prenex<node_t>(phi).value();
+		CHECK(binder_count(got) == 0);
+		CHECK(bv_equivalent(got, phi));
+		CHECK(bv_equivalent(got, parse("u:bv[8] < min(lo:bv[8], a:bv[8]) "
+			"|| w:bv[8] < lo:bv[8] >> { 1 }:bv[8].")));
+		CHECK(invariant_4(got));
+	}
+}
+
+TEST_CASE("S26: declined") {
+	for (const char* body : {
+		// both directions
+		"min(x:bv[8], a:bv[8]) < u:bv[8] && w:bv[8] < (x:bv[8] >> { 1 }:bv[8])",
+		// a literal with no direction
+		"min(x:bv[8], a:bv[8]) < u:bv[8] && (x:bv[8] >> { 1 }:bv[8]) < w:bv[8] "
+			"&& x:bv[8] + b:bv[8] < c:bv[8]",
+		// a conjunct that is no literal
+		"min(x:bv[8], a:bv[8]) < u:bv[8] && (x:bv[8] >> { 1 }:bv[8]) < w:bv[8] "
+			"&& (x:bv[8] < v:bv[8] || b:bv[8] = c:bv[8])" })
+	{
+		check_no_monotone(body);
+	}
+	auto sum = [](const char* a, size_t k) {
+		std::string s;
+		for (size_t j = 1; j <= k; ++j)
+			s += (j > 1 ? " + " : "") + std::string(a) + std::to_string(j)
+				+ ":bv[8]";
+		return s;
+	};
+	SUBCASE("the width rule on an instance") {
+		// `min(ℓ, Σb) < u` holds `2k + 1` variables beside literals of
+		// `k + 2` and `k + 1`.
+		auto body = [&](size_t k) {
+			return "!(x:bv[8] < " + sum("a", k) + ") && min(x:bv[8], "
+				+ sum("b", k) + ") < u:bv[8] && (x:bv[8] >> { 1 }:bv[8]) "
+				"< w:bv[8]";
+		};
+		fixture f = make(ex_x(body(4)).c_str());
+		check_eliminated(monotone_isolate(f), f);
+		check_no_monotone(body(5));
+	}
+	SUBCASE("the width rule on a pair atom") {
+		check_no_monotone("!(x:bv[8] < " + sum("a", 6) + ") && x:bv[8] < "
+			+ sum("b", 6) + " && min(x:bv[8], c:bv[8]) < u:bv[8] "
+			"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8]");
 	}
 }
 

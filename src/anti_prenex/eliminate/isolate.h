@@ -5,9 +5,9 @@
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
- * RENAME, THE PAIR RULE, SPLIT MIN/MAX, FM, HELLY, WINDOW FM, ANCHORED ENDS,
- * ARCS and ENUMERATE and the transaction that keeps or drops a part's
- * rewrite.
+ * RENAME, THE PAIR RULE, SPLIT MIN/MAX, FM, THE MONOTONE MOVE, HELLY,
+ * WINDOW FM, ANCHORED ENDS, ARCS and ENUMERATE and the transaction that
+ * keeps or drops a part's rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -178,9 +178,27 @@ struct isolation {
  * `RE_CHECK` last: RANGE RENAME first, then THE PAIR RULE, then SPLIT
  * MIN/MAX of its holders whose lattice term holds it, then
  * `ISOLATE_VARIABLE` — RENAME,
- * SOLVE or CONVERT, then FM, then HELLY, WINDOW FM or ANCHORED ENDS, a
- * pivot failing `RE_CHECK` taking SOLVE, the mask aside, then HELLY,
- * WINDOW FM or ANCHORED ENDS.
+ * SOLVE or CONVERT, then FM, then THE MONOTONE MOVE, then HELLY, WINDOW FM
+ * or ANCHORED ENDS, a pivot failing `RE_CHECK` taking SOLVE, the mask
+ * aside, then THE MONOTONE MOVE, then HELLY, WINDOW FM or ANCHORED ENDS.
+ *
+ * THE MONOTONE MOVE: every literal holding `x` a plain bound of FM's or a
+ * literal with a DIRECTION, read on demand from the literal and never
+ * stored, at least one and all of one direction. A term is INCREASING in
+ * `x` when it is `x`; `min` or `max` of increasing terms and terms free of
+ * `x`, one increasing; `p ≫ k` or `p / c` over an increasing `p`, `k` a
+ * constant and `c` a nonzero one; or a sum read on its form as a monus
+ * `s ∸ t` (`form_row_of`, `k = 1`, no rest), `s` increasing or free of `x`
+ * and `t` decreasing or free of `x`. DECREASING swaps the two words, and a
+ * complement `p′` swaps them for `p`; any other sum has none. `l < r` is
+ * DOWN when `l` increases or `r` decreases and neither moves the other way,
+ * UP the other way round; an equation reads its difference up to its sign
+ * as `T = 0`, DOWN for an increasing `T`; `¬` swaps. With every such
+ * literal DOWN, `∃x` is FM_BOUNDS and each literal at each lower end after
+ * strictness, at the terminal `0` when there is none; with every one UP, at
+ * each upper end, at the terminal `1` when there is none. Each instance is
+ * its own conjunct; every instance and every pair atom passes THE PAIR
+ * TEST, else the move declines. No cap and no LAST.
  *
  * SOLVE on an equation `e`, `2ᵛ·u·x + q = 0` with `v > 0`: COUNT against the
  * pivot, its `k₀` starting at `v`; then THE MULTIPLE, each `c·x` with
@@ -244,9 +262,9 @@ struct isolation {
  * whose lattice term holds a variable of the block is split.
  *
  * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
- * holding it holds no other variable of the block — takes FM, else HELLY
- * or WINDOW FM, else ANCHORED ENDS, else ARCS, else ENUMERATE, in both
- * passes, and leaves the
+ * holding it holds no other variable of the block — takes FM, else THE
+ * MONOTONE MOVE, else HELLY or WINDOW FM, else ANCHORED ENDS, else ARCS,
+ * else ENUMERATE, in both passes, and leaves the
  * block; the disjunction ARCS or ENUMERATE emits is free of the block and
  * goes to `indep`. ARCS: `∃x` of `k` unit arcs is the guards and
  * `⋁ᵢ ⋀_{j≠i} sᵢ ⊟ sⱼ ≤ dⱼ`. Declined past `arc_max` arcs, on an arc with
@@ -285,9 +303,10 @@ struct isolation {
  * ends, are conjoined, and the range bound only where its side keeps a
  * bound or has none. It stands back when every copy of `g` is the lattice
  * term of a literal SPLIT MIN/MAX reads as a row, the other side free of
- * `x`; it declines when a mapped bound or a pair atom fails the width rule,
- * or when a constant end would give way to a term while ENUMERATE's count
- * holds.
+ * `x`, or when THE MONOTONE MOVE applies to `x`, its width rule
+ * included; it declines when a mapped
+ * bound or a pair atom fails the width rule, or when a constant end would
+ * give way to a term while ENUMERATE's count holds.
  *
  * THE PAIR RULE, once RANGE RENAME no longer applies to `x`: `x` and one
  * other variable `y` of the block, the other operand of the first copy met,
@@ -309,8 +328,9 @@ struct isolation {
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, THE PAIR
- * RULE, SPLIT MIN/MAX, HELLY, WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE,
+ * it entered, with the SAFE moves alone — COUNT, FM, THE MONOTONE MOVE,
+ * RANGE RENAME, THE PAIR RULE, SPLIT MIN/MAX, HELLY, WINDOW FM, ANCHORED
+ * ENDS, ARCS, ENUMERATE,
  * and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part,
  * PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows.
  * ARCS and ENUMERATE build only atoms free of the block; HELLY and

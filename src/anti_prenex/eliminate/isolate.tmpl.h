@@ -376,6 +376,129 @@ bool holds_bare(const arith_form& f, tref x) {
 	});
 }
 
+/// How a term moves as `x` grows, for THE DIRECTION: `constant` when it is
+/// free of `x`, `none` when it is not monotone by the syntactic test.
+enum class trend : unsigned char { constant, increasing, decreasing, none };
+
+/// The trend of a term growing with two terms of trends @p a and @p b, as
+/// `min` and `max` do.
+inline trend meet(trend a, trend b) {
+	if (a == trend::constant) return b;
+	if (b == trend::constant || a == b) return a;
+	return trend::none;
+}
+
+inline trend reversed(trend a) {
+	return a == trend::increasing ? trend::decreasing
+		: a == trend::decreasing ? trend::increasing : a;
+}
+
+template <NodeType node>
+trend form_trend(const arith_form& f, tref x);
+
+/// THE DIRECTION's test on the plain term @p t in @p x.
+template <NodeType node>
+trend term_trend(tref t, tref x) {
+	using tau = tree<node>;
+	t = tau::trim_right_sibling(t);
+	if (!free_in<node>(t, x)) return trend::constant;
+	if (is_bare<node>(t, x)) return trend::increasing;
+	const tau& n = tau::get(t);
+	if (!n.is(tau::bf) || term_handle<node>::is_bdd_backed(t))
+		return trend::none;
+	const tau& op = n[0];
+	if (op.is(tau::bf_min) || op.is(tau::bf_max))
+		return meet(term_trend<node>(op.first(), x),
+			term_trend<node>(op.second(), x));
+	if (op.is(tau::bf_shr) || op.is(tau::bf_div)) {
+		const auto bits = pack_modular_bits<node>(n.get_ba_type(),
+			tau::trim_right_sibling(op.second()));
+		// `x / 0` takes the algebra's convention.
+		if (!bits || (op.is(tau::bf_div)
+			&& modular_word::from_bits(*bits).is_zero())) return trend::none;
+		return term_trend<node>(op.first(), x);
+	}
+	if (!is_arith_form_operator<node>(op.get_type())) return trend::none;
+	const arith_form* f = arith_form_of<node>(t);
+	return f ? form_trend<node>(*f, x) : trend::none;
+}
+
+/// The trend of the monus `s ∸ t` the whole form @p f is, read by
+/// `form_row_of` with `k = 1` and no rest; nothing when it is none.
+template <NodeType node>
+std::optional<trend> monus_trend(const arith_form& f, tref x) {
+	using tau = tree<node>;
+	const modular_word one(f.constant.width(), 1);
+	for (size_t j = 0; j < f.terms.size(); ++j) {
+		const arith_summand& s = f.terms[j];
+		if (s.m.size() != 1 || !tau::get(s.m[0]).is(tau::bf)) continue;
+		const tau& op = tau::get(s.m[0])[0];
+		if (!(op.is(tau::bf_min) && s.c == -one)
+			&& !(op.is(tau::bf_max) && s.c == one)) continue;
+		for (tref o : { op.first(), op.second() }) {
+			const std::optional<form_row> r = form_row_of<node>(f, j, o, one);
+			if (r && r->row == form_row::kind::monus && r->rest.terms.empty()
+				&& r->rest.constant.is_zero())
+					return meet(term_trend<node>(r->a, x),
+						reversed(term_trend<node>(r->b, x)));
+		}
+	}
+	return std::nullopt;
+}
+
+/// THE DIRECTION's test on a term read as its form @p f: one atom, its
+/// complement `−T − 1`, a monus with no rest, or the complement of one.
+template <NodeType node>
+trend form_trend(const arith_form& f, tref x) {
+	if (std::ranges::none_of(f.terms, [x](const arith_summand& s) {
+		return std::ranges::any_of(s.m, [x](tref a) {
+			return free_in<node>(a, x); }); })) return trend::constant;
+	const modular_word one(f.constant.width(), 1);
+	if (f.terms.size() == 1 && f.terms[0].m.size() == 1) {
+		const arith_summand& s = f.terms[0];
+		if (s.c == one && f.constant.is_zero())
+			return term_trend<node>(s.m[0], x);
+		if (s.c == -one && f.constant == -one)
+			return reversed(term_trend<node>(s.m[0], x));
+	}
+	if (const std::optional<trend> t = monus_trend<node>(f, x)) return *t;
+	arith_form c = arith_form_scaled(f, -one);
+	c.constant = c.constant - one;
+	return reversed(monus_trend<node>(c, x).value_or(trend::none));
+}
+
+/// THE DIRECTION of a literal in `x`: DOWN when the values of `x` it holds
+/// at are closed downward, UP when closed upward.
+enum class direction : unsigned char { down, up };
+
+/// THE DIRECTION of the literal read by @p r in @p x; nothing when it has
+/// none. An equation's difference `p` is read up to its sign as `T = 0`.
+template <NodeType node>
+std::optional<direction> literal_direction(const arith_reading<node>& r,
+	tref x)
+{
+	trend t = trend::none;
+	if (r.is_order_atom()) t = meet(form_trend<node>(r.form(0), x),
+		reversed(form_trend<node>(r.form(1), x)));
+	else if (r.is_equation()) {
+		const arith_form& p = r.form(0);
+		t = form_trend<node>(p, x);
+		if (t == trend::none) t = form_trend<node>(arith_form_scaled(p,
+			-modular_word(p.constant.width(), 1)), x);
+	}
+	if (t != trend::increasing && t != trend::decreasing) return std::nullopt;
+	return (t == trend::increasing) != r.negated() ? direction::down
+		: direction::up;
+}
+
+/// THE PAIR TEST of an atom built from the literals @p a and @p b: @p a
+/// with @p x replaced by the term @p t of @p b's variables.
+template <NodeType node>
+bool merge_admitted(tref a, tref b, tref x, tref t) {
+	return width_admitted(std::max(get_free_vars<node>(a).size(),
+		get_free_vars<node>(b).size()), detail::rewritten_width<node>(a, x, t));
+}
+
 /// `u·m + e ≤ 2ⁿ − 1` over the integers.
 inline bool fits_word(const modular_word& u, const modular_word& m,
 	const modular_word& e)
@@ -601,6 +724,24 @@ private:
 	trefs fm_bounds(std::span<const fm_bound> lowers,
 		std::span<const fm_bound> uppers);
 	void fm(size_t i);
+	/// The end of the bound @p b after strictness, `ℓ ⊞ 1` for a strict
+	/// lower and `υ ⊟ 1` for a strict upper, a constant one folded.
+	tref end_of(const fm_bound& b);
+	/// THE MONOTONE MOVE's reading of a variable: its plain bounds, each
+	/// with its conjunct, and its other literals, all of one DIRECTION.
+	struct monotone_reading {
+		std::vector<fm_bound> lowers, uppers;
+		std::vector<size_t> lower_at, upper_at, literals;
+		bool up = false;
+	};
+	/// The reading of the variable @p i when THE MONOTONE MOVE applies;
+	/// nothing when a holder is neither a plain bound nor a literal with a
+	/// direction, when both directions occur, when every holder is a plain
+	/// bound, or when an instance or a pair atom fails the width rule.
+	std::optional<monotone_reading> read_monotone(size_t i);
+	/// THE MONOTONE MOVE on the variable @p i; false, nothing touched, when
+	/// it declines.
+	bool monotone_move(size_t i);
 	/// `ISOLATE_VARIABLE`: a pivot failing RE_CHECK takes SOLVE alone, the
 	/// mask aside.
 	void isolate_variable(size_t i);
@@ -1154,6 +1295,80 @@ trefs part_isolation<node>::fm_bounds(std::span<const fm_bound> lowers,
 			out.push_back(lt(build_bf_add<node>(l.term, one_k), u.term));
 	}
 	return out;
+}
+
+template <NodeType node>
+tref part_isolation<node>::end_of(const fm_bound& b) {
+	if (!b.strict) return b.term;
+	if (const auto bits = pack_modular_bits<node>(type, b.term)) {
+		const modular_word c = modular_word::from_bits(*bits);
+		return constant(b.lower ? c + one : c - one);
+	}
+	return b.lower ? build_bf_add<node>(b.term, constant(one))
+		: build_bf_sub<node>(b.term, constant(one));
+}
+
+template <NodeType node>
+auto part_isolation<node>::read_monotone(size_t i)
+	-> std::optional<monotone_reading>
+{
+	const tref x = xs[i];
+	monotone_reading r;
+	std::optional<direction> dir;
+	for (size_t k : vs[i].holders) {
+		const read_conjunct<node>& e = cs[k];
+		if (e.c == nullptr) continue;
+		const std::span<const occurrence> os = e.r.of(x);
+		// A literal whose form cancels `x` takes `x ← 0`.
+		if (os.empty()) continue;
+		if (const std::optional<fm_bound> b = plain_bound(e, os)) {
+			(b->lower ? r.lowers : r.uppers).push_back(*b);
+			(b->lower ? r.lower_at : r.upper_at).push_back(k);
+			continue;
+		}
+		const std::optional<direction> d = literal_direction<node>(e.r, x);
+		if (!d || (dir && *d != *dir)) return std::nullopt;
+		dir = d;
+		r.literals.push_back(k);
+	}
+	if (!dir) return std::nullopt;
+	r.up = *dir == direction::up;
+	// DOWN literals are taken at the lower ends, UP ones at the upper ends.
+	const std::vector<fm_bound>& side = r.up ? r.uppers : r.lowers;
+	const std::vector<size_t>& at = r.up ? r.upper_at : r.lower_at;
+	// THE WIDTH RULE: each instance merges a literal and a bound, each pair
+	// atom two bounds.
+	for (size_t b = 0; b < side.size(); ++b)
+		for (size_t k : r.literals)
+			if (!merge_admitted<node>(cs[k].c, cs[at[b]].c, x, side[b].term))
+				return std::nullopt;
+	for (size_t kl : r.lower_at)
+		for (size_t u = 0; u < r.uppers.size(); ++u)
+			if (!merge_admitted<node>(cs[kl].c, cs[r.upper_at[u]].c, x,
+				r.uppers[u].term)) return std::nullopt;
+	return r;
+}
+
+template <NodeType node>
+bool part_isolation<node>::monotone_move(size_t i) {
+	using tau = tree<node>;
+	const std::optional<monotone_reading> r = read_monotone(i);
+	if (!r) return false;
+	const tref x = xs[i];
+	const std::vector<fm_bound>& side = r->up ? r->uppers : r->lowers;
+	// With no bound on its side, the instance is at the type's end, the
+	// terminal, against which the hooks fold `min` and `max`.
+	trefs ends;
+	for (const fm_bound& b : side) ends.push_back(end_of(b));
+	if (ends.empty()) ends.push_back(r->up ? tau::_1(type) : tau::_0(type));
+	trefs out;
+	for (tref a : fm_bounds(r->lowers, r->uppers))
+		out.push_back(simplify_atom<node>(a, regime::backed));
+	// One conjunct per instance: a joined one reads its variables as unread.
+	for (tref e : ends) for (size_t k : r->literals)
+		out.push_back(subst_var<node>(cs[k].c, x, e, regime::backed));
+	replace_holders(i, out);
+	return true;
 }
 
 template <NodeType node>
@@ -1714,6 +1929,9 @@ bool part_isolation<node>::through_bounds(size_t i,
 	};
 	if ((min || max) && std::ranges::all_of(others, split_reads))
 		return false;
+	// And where THE MONOTONE MOVE applies, its width rule included: it
+	// leaves the same atoms without the range bound's pair.
+	if (read_monotone(i)) return false;
 	const tref l = tau::trim_right_sibling(op.first());
 	const tref r = tau::trim_right_sibling(op.second());
 	const bool left = free_in<node>(l, x);
@@ -1739,14 +1957,6 @@ bool part_isolation<node>::through_bounds(size_t i,
 		if (!bits) return std::nullopt;
 		return modular_word::from_bits(*bits);
 	};
-	// An end after strictness, `ℓ ⊞ 1` or `υ ⊟ 1`.
-	auto end = [&](const fm_bound& b) {
-		if (!b.strict) return b.term;
-		if (const auto c = value(b.term))
-			return constant(b.lower ? *c + one : *c - one);
-		return b.lower ? build_bf_add<node>(b.term, constant(one))
-			: build_bf_sub<node>(b.term, constant(one));
-	};
 	auto lt = [](tref u, tref w) { return build_bf_lt<node>(u, w); };
 	auto not_lt = [&lt](tref u, tref w) {
 		return build_wff_neg<node>(lt(u, w)); };
@@ -1763,7 +1973,7 @@ bool part_isolation<node>::through_bounds(size_t i,
 		const fm_bound& b = *ob;
 		(b.lower ? lowers : uppers).push_back(b);
 		(b.lower ? lower_at : upper_at).push_back(k);
-		const tref m = mapped(end(b));
+		const tref m = mapped(end_of(b));
 		const bool folded = value(m).has_value();
 		// On the conjunctive side `x ≤ min(υ*, t)` is `x ≤ υ* ∧ x ≤ t`.
 		if (!folded && (b.lower ? max : min)) {
@@ -1791,15 +2001,10 @@ bool part_isolation<node>::through_bounds(size_t i,
 	if (enum_cost && enumerable(i)) return false;
 	const bool pairs = !lowers.empty() && !uppers.empty();
 	// THE PAIR TEST: a pair atom holds `FV(ℓ) ∪ FV(υ)`.
-	if (pairs) for (size_t kl : lower_at) for (size_t u = 0;
-		u < uppers.size(); ++u)
-	{
-		const tref cl = cs[kl].c;
-		if (!width_admitted(std::max(get_free_vars<node>(cl).size(),
-			get_free_vars<node>(cs[upper_at[u]].c).size()),
-			detail::rewritten_width<node>(cl, x, uppers[u].term)))
-				return false;
-	}
+	if (pairs) for (size_t kl : lower_at)
+		for (size_t u = 0; u < uppers.size(); ++u)
+			if (!merge_admitted<node>(cs[kl].c, cs[upper_at[u]].c, x,
+				uppers[u].term)) return false;
 	const trefs guards = pairs ? fm_bounds(lowers, uppers)
 		: fm_bounds(lone_lowers, lone_uppers);
 	mv.atoms.insert(mv.atoms.end(), guards.begin(), guards.end());
@@ -2128,9 +2333,9 @@ void part_isolation<node>::isolate_variable(size_t i) {
 			return;
 		}
 	}
-	if (unsat || !window_fm_atoms_max) return;
-	// The own conditions of HELLY, WINDOW FM and ANCHORED ENDS stand in for
-	// RE_CHECK.
+	// THE MONOTONE MOVE, then HELLY, WINDOW FM and ANCHORED ENDS: their own
+	// conditions stand in for RE_CHECK.
+	if (unsat || monotone_move(i) || !window_fm_atoms_max) return;
 	if (const std::optional<arc_reading> r = read_arcs(i); r && !pair_atoms(i, *r))
 		anchored_ends(i, *r);
 }
@@ -2616,6 +2821,7 @@ void part_isolation<node>::last_moves() {
 			fm(i);
 			continue;
 		}
+		if (monotone_move(i)) continue;
 		if (window_fm_atoms_max || arc_max)
 			if (const std::optional<arc_reading> r = read_arcs(i);
 				r && (pair_atoms(i, *r) || anchored_ends(i, *r)
