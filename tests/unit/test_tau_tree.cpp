@@ -228,6 +228,41 @@ TEST_SUITE("canonize_quantifier_ids") {
 			false);
 		CHECK(got == expected);
 	}
+
+	TEST_CASE("a formula part without binders is renamed whole") {
+		// The binder-free part `(x=0 && y=0) || z=0` sits beside an inner
+		// binder, so the walk renames it in one piece under `ex x`.
+		tref x = tau::build_variable(std::string("x"), tau_type_id<node_t>());
+		tref y = tau::build_variable(std::string("y"), tau_type_id<node_t>());
+		tref part = tau::build_wff_or(
+			tau::build_wff_and(x_eq_0("x"), x_eq_0("y")), x_eq_0("z"));
+		tref inner = tau::build_wff_ex(y,
+			tau::build_wff_and(x_eq_0("y"), x_eq_0("x")), false);
+		tref raw = tau::build_wff_ex(x,
+			tau::build_wff_and(part, inner), false);
+
+		tref expected = tau::build_wff_ex(x, tau::build_wff_and(part,
+			tau::build_wff_ex(y, tau::build_wff_and(x_eq_0("y"),
+				x_eq_0("x")), true)), true);
+
+		CHECK(canonize_quantifier_ids<node_t>(raw) == expected);
+	}
+
+	TEST_CASE("a shared binder-free formula under a binder is renamed once per node") {
+		// Each level uses the previous one twice, so the tree doubles per
+		// level while the shared nodes stay few.
+		tref x = tau::build_variable(std::string("x"), tau_type_id<node_t>());
+		tref body = tau::build_wff_or(x_eq_0("x"), x_eq_0("y"));
+		for (size_t i = 0; i < 12; ++i)
+			body = tau::build_wff_or(
+				tau::build_wff_and(body, x_eq_0("x")),
+				tau::build_wff_and(body, x_eq_0("y")));
+		tref raw = tau::build_wff_ex(x, body, false);
+
+		tref expected = tau::build_wff_ex(x, body, true);
+
+		CHECK(canonize_quantifier_ids<node_t>(raw) == expected);
+	}
 }
 
 // ── build_binder: fresh ids ──────────────────────────────────────────────────

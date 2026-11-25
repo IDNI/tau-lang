@@ -118,7 +118,26 @@ tref canonize_quantifier_ids(tref fm) {
 		}
 		return update_var_up(n);
 	};
-	fm = pre_order<node>(fm).apply(update_var, descend, up);
+	// A formula part with no binder below sees one fixed `var_to_id`, so a
+	// memoized run of the same callbacks renames it whole; the one-shot flag
+	// keeps the main walk from entering it or running `up` on it again.
+	auto binder_free_formula = [&height](tref n) {
+		if (tau::get(n).is_term()) return false;
+		auto it = height.find(n);
+		return it != height.end() && it->second == 0;
+	};
+	bool whole = false;
+	auto down = [&](tref n) -> tref {
+		if (!binder_free_formula(n)) return update_var(n);
+		whole = true;
+		return var_to_id.empty() ? n : pre_order<node>(n)
+			.apply_unique_pure(update_var, descend, up);
+	};
+	auto enter = [&](tref n) { return !whole && descend(n); };
+	auto finish = [&](tref n) {
+		return std::exchange(whole, false) ? n : up(n);
+	};
+	fm = pre_order<node>(fm).apply(down, enter, finish);
 	LOG_TRACE << "canonize_quantifier_ids/fm: " << LOG_FM(fm);
 	return fm;
 }
