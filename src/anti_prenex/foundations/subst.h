@@ -97,6 +97,13 @@ template <NodeType node>
 tref subst_term(tref phi, tref that, tref with, regime rg = regime::plain,
 	const typename tree<node>::descent_guard& descend = {});
 
+/// `subst_term` for several TERM keys in one simultaneous rewrite; @p changes
+/// maps each key to its term.
+template <NodeType node>
+tref subst_term(tref phi, const subtree_map<node, tref>& changes,
+	regime rg = regime::plain,
+	const typename tree<node>::descent_guard& descend = {});
+
 /// §3 `φ[x ← t]` for several variables in one simultaneous rewrite, with the
 /// hook above; @p by_var maps each VARIABLE node to its term.
 template <NodeType node>

@@ -3094,22 +3094,27 @@ TEST_CASE("S16: ARCS goes first when both apply") {
 
 namespace {
 
-/// @p body with every `x:bv[n]` replaced by the constant @p v. No other
-/// variable of a fixture ends in `x`.
-std::string at_x(std::string body, size_t n, uint64_t v) {
+/// @p body with every `x:bv[n]`, or @p name for `x`, replaced by the
+/// constant @p v. No other variable of a fixture ends in that name.
+std::string at_x(std::string body, size_t n, uint64_t v,
+	const std::string& name = "x")
+{
 	const std::string w = ":bv[" + std::to_string(n) + "]";
-	const std::string var = "x" + w, val = "{ " + std::to_string(v) + " }" + w;
+	const std::string var = name + w;
+	const std::string val = "{ " + std::to_string(v) + " }" + w;
 	for (size_t p = body.find(var); p != std::string::npos;
 		p = body.find(var, p + val.size())) body.replace(p, var.size(), val);
 	return body;
 }
 
-/// BRUTE FORCE: `∃x body` over bv[n] as the disjunction of its 2ⁿ
-/// instances, as text.
-std::string brute_text(const std::string& body, size_t n) {
+/// BRUTE FORCE: `∃x body` over bv[n], or `∃name body`, as the disjunction
+/// of its 2ⁿ instances, as text.
+std::string brute_text(const std::string& body, size_t n,
+	const std::string& name = "x")
+{
 	std::string d;
 	for (uint64_t v = 0; v < (uint64_t{1} << n); ++v)
-		d += (v ? " || (" : "(") + at_x(body, n, v) + ")";
+		d += (v ? " || (" : "(") + at_x(body, n, v, name) + ")";
 	return d;
 }
 
@@ -4947,6 +4952,143 @@ TEST_CASE("S23: what each level writes") {
 		check_declined("ex x (x:bv[8] < c:bv[8] "
 			"&& min({ 3 }:bv[8] * x:bv[8] + r:bv[8], t:bv[8]) + v:bv[8] "
 			"= d:bv[8]).");
+	}
+}
+
+} // TEST_SUITE
+
+// --- THE PAIR RULE ---------------------------------------------------------------
+
+namespace {
+
+/// BRUTE FORCE: `∃x ∃y body` over bv[n], parsed.
+tref brute_ex_xy(const std::string& body, size_t n) {
+	return parse((brute_text(brute_text(body, n), n, "y") + ".").c_str());
+}
+
+/// The ALL pass takes `x` and `y` out of `ex x ex y (body)` over bv[n] with
+/// no lattice term left, in agreement with brute force; with @p safe, no
+/// unsafe move. RANGE RENAME declines on both, and SPLIT MIN/MAX leaves
+/// each in an unreadable literal, so only THE PAIR RULE frees them.
+void check_pair(const std::string& body, size_t n, bool safe = true) {
+	CAPTURE(body);
+	fixture f = make(("ex x ex y (" + body + ").").c_str());
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	for (tref v : f.P) CHECK(!ap::free_in<node_t>(*r, v));
+	CHECK(!holds(*r, tau::bf_min));
+	CHECK(!holds(*r, tau::bf_max));
+	if (safe) CHECK(!unsafe);
+	CHECK(bv_equivalent(*r, brute_ex_xy(body, n)));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: THE PAIR RULE") {
+
+TEST_CASE("S24: against brute force at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		auto k = [n](uint64_t v) {
+			return "{ " + std::to_string(v) + " }:bv["
+				+ std::to_string(n) + "]";
+		};
+		const std::string x = w("x"), y = w("y");
+		const std::string lo = "min(" + x + ", " + y + ")";
+		const std::string hi = "max(" + y + ", " + x + ")";
+		const std::string at_d = " + " + w("v") + " = " + w("d");
+		const std::string below_u = hi + " < " + w("u");
+		const std::string sum = x + " + " + y + " = " + w("e");
+		// `min` alone and `max` alone beside `x ⊞ y`, both, and the pair
+		// compared with itself.
+		check_pair(lo + at_d + " && " + sum, n);
+		check_pair(hi + at_d + " && " + sum, n);
+		check_pair(lo + at_d + " && " + hi + " + " + w("w") + " = "
+			+ w("e"), n);
+		check_pair("!(" + x + " = " + y + ") && " + lo + at_d, n);
+		// `max ⊟ min`, as written and as LATTICE PAIRS spells it.
+		check_pair(hi + " - " + lo + " = " + w("d") + " && " + below_u, n);
+		check_pair(x + " + " + y + " - " + k(2) + " * " + lo + " = "
+			+ w("d") + " && " + below_u, n);
+		// Equal coefficients; SOLVE by `3⁻¹` follows.
+		check_pair(k(3) + " * " + x + " + " + k(3) + " * " + y + " = "
+			+ w("e") + " && " + lo + at_d, n, false);
+		// Unequal coefficients: declined, `min` stays.
+		const std::string body = x + " + " + k(2) + " * " + y + " = "
+			+ w("e") + " && " + lo + at_d;
+		CAPTURE(body);
+		fixture f = make(("ex x ex y (" + body + ").").c_str());
+		const auto iso = isolate(f);
+		CHECK(left_holds(iso, tau::bf_min));
+		CHECK(bv_equivalent(isolated(iso), brute_ex_xy(body, n)));
+	}
+}
+
+TEST_CASE("S24: what is written") {
+	SUBCASE("min and max beside each other") {
+		fixture f = make("ex x ex y (min(x:bv[8], y:bv[8]) + v:bv[8] "
+			"= d:bv[8] && max(y:bv[8], x:bv[8]) + w:bv[8] = e:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(e:bv[8] - w:bv[8] "
+			"< d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("min beside x ⊞ y") {
+		fixture f = make("ex x ex y (min(x:bv[8], y:bv[8]) + v:bv[8] "
+			"= d:bv[8] && x:bv[8] + y:bv[8] = e:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(e:bv[8] - (d:bv[8] - v:bv[8]) "
+			"< d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("LATTICE PAIRS's spelling of max ⊟ min becomes y ⊟ x") {
+		fixture f = make("ex x ex y (x:bv[8] + y:bv[8] - { 2 }:bv[8] "
+			"* min(x:bv[8], y:bv[8]) = d:bv[8] "
+			"&& max(x:bv[8], y:bv[8]) < u:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(u:bv[8] = { 0 }:bv[8]).",
+			"d:bv[8] = { 0 }:bv[8] "
+				"|| !(u:bv[8] - { 1 }:bv[8] < d:bv[8])." });
+	}
+	SUBCASE("the pair compared with itself: x ≠ y stays") {
+		// The fixture is prepared, not simplified: LATTICE ROWS's
+		// `¬(x = y)` is written.
+		fixture f = make("ex x ex y (!(x:bv[8] = y:bv[8]) "
+			"&& min(x:bv[8], y:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(d:bv[8] - v:bv[8] = { 255 }:bv[8])." });
+		// Through the driver, whose SIMPLIFY spells
+		// `min(x, y) < max(x, y)` as `¬(x = y)` first.
+		const tref phi = parse("ex x ex y (min(x:bv[8], y:bv[8]) "
+			"< max(x:bv[8], y:bv[8]) && min(x:bv[8], y:bv[8]) + v:bv[8] "
+			"= d:bv[8]).");
+		const tref got = ap::anti_prenex<node_t>(phi).value();
+		CHECK(binder_count(got) == 0);
+		CHECK(!holds(got, tau::bf_min));
+		CHECK(bv_equivalent(got, parse("!(d:bv[8] - v:bv[8] "
+			"= { 255 }:bv[8]).")));
+		CHECK(invariant_4(got));
+	}
+}
+
+TEST_CASE("S24: declined") {
+	SUBCASE("unequal coefficients: y stays under min") {
+		fixture f = make("ex x ex y (x:bv[8] + { 2 }:bv[8] * y:bv[8] "
+			"= e:bv[8] && min(x:bv[8], y:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		CHECK(left_holds(iso, tau::bf_min));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a third variable in an operand") {
+		// Two range terms of each variable, and no bare partner.
+		check_declined("ex x ex y ex z (min(x:bv[8], y:bv[8] + z:bv[8]) "
+			"+ v:bv[8] = d:bv[8] && max(x:bv[8], y:bv[8] + z:bv[8]) "
+			"+ w:bv[8] = e:bv[8]).");
 	}
 }
 

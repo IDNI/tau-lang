@@ -256,13 +256,21 @@ tref subst_var(tref phi, tref x, tref t, regime rg) {
 }
 
 template <NodeType node>
+tref subst_term(tref phi, const subtree_map<node, tref>& changes, regime rg,
+	const typename tree<node>::descent_guard& descend)
+{
+	using tau = tree<node>;
+	const auto h = detail::resimplify_rewritten<node>(rg);
+	return tau::get(tau::trim_right_sibling(phi))
+		.substitute(changes, h.resimplify, descend, h.named);
+}
+
+template <NodeType node>
 tref subst_var(tref phi, const subtree_map<node, tref>& by_var, regime rg) {
 	using tau = tree<node>;
 	subtree_map<node, tref> changes;
 	for (const auto& [x, t] : by_var) changes.emplace(tau::get(tau::bf, x), t);
-	const auto h = detail::resimplify_rewritten<node>(rg);
-	return tau::get(tau::trim_right_sibling(phi))
-		.substitute(changes, h.resimplify, {}, h.named);
+	return subst_term<node>(phi, changes, rg);
 }
 
 } // namespace idni::tau_lang::anti_prenexing

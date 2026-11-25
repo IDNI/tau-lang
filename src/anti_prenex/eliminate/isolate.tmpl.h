@@ -322,6 +322,17 @@ bool is_bare(tref s, tref x) {
 		&& tau::subtree_equals(tau::trim(s), x);
 }
 
+/// The occurrence guard of a substitution whose every key holds @p x: a term
+/// key turns off the library's variable fast paths.
+template <NodeType node>
+auto holding(tref x) {
+	return [x](tref m) {
+		const tree<node>& t = tree<node>::get(m);
+		return (!t.is(tree<node>::bf) && !t.is(tree<node>::wff))
+			|| free_in<node>(m, x);
+	};
+}
+
 /// The summand `c·x` of @p f, `c` odd, when it is the one summand holding
 /// @p x: @p f is then a bijection of the type in `x`.
 template <NodeType node>
@@ -603,6 +614,21 @@ private:
 	/// RANGE RENAME of the variable @p i, when it applies; true when it
 	/// fired and replaced a copy of its range term.
 	bool range_rename(size_t i);
+	/// THE PAIR RULE's reading of the pair `x`, `y`: the variable the copies
+	/// of `min(x, y)` become, the first in content order, the one the copies
+	/// of `max(x, y)` become, and every copy met, keyed to its variable.
+	struct pair_reading {
+		tref x, y, first, second;
+		subtree_map<node, tref> copies;
+	};
+	/// Does every occurrence of `x` and `y` in @p n lie inside a copy of
+	/// `min(x, y)` or `max(x, y)`, or in a sum whose form holds them as `k·x`
+	/// and `k·y`, the same `k`? Each copy met goes into @p r.
+	bool pair_inside(tref n, pair_reading& r);
+	/// `pair_inside` of the form @p f, its monomials `x` and `y` read here.
+	bool pair_form(const arith_form& f, pair_reading& r);
+	/// THE PAIR RULE at the variable @p i, when it applies.
+	void pair_rename(size_t i);
 	/// A ROW of SPLIT MIN/MAX: a literal one whole side of which, read on
 	/// its form, is the lattice term `mu`, in conjunctive polarity.
 	struct split_row {
@@ -1635,18 +1661,14 @@ bool part_isolation<node>::range_rename(size_t i) {
 	const tref x = xs[i];
 	for (size_t k : mv.replaced) drop(k);
 	moved = true;
-	// A term key turns off the library's variable fast paths.
-	auto holds_x = [x](tref m) {
-		const tau& t = tau::get(m);
-		return (!t.is(tau::bf) && !t.is(tau::wff)) || free_in<node>(m, x);
-	};
 	const tref xt = term_of_var(x);
+	const typename tau::descent_guard guard = holding<node>(x);
 	const std::vector<size_t> hs = vs[i].holders;
 	bool progress = false;
 	for (size_t h : hs) {
 		if (cs[h].c == nullptr) continue;
 		const tref m = subst_term<node>(cs[h].c, mv.g, xt, regime::backed,
-			holds_x);
+			guard);
 		progress = progress || !tau::subtree_equals(m, cs[h].c);
 		replace(h, m);
 		if (unsat) return true;
@@ -1660,6 +1682,127 @@ bool part_isolation<node>::range_rename(size_t i) {
 	}
 	// The repeat at the turn ends only while each firing removes a copy.
 	return progress;
+}
+
+template <NodeType node>
+bool part_isolation<node>::pair_inside(tref n, pair_reading& r) {
+	using tau = tree<node>;
+	using th = term_handle<node>;
+	bool inside = true;
+	auto neither = [&r](tref v) {
+		return !tau::subtree_equals(v, r.x) && !tau::subtree_equals(v, r.y);
+	};
+	auto in_bdd = [&](bref b, bool leaf) {
+		return inside = leaf ? pair_inside(bdd::get_var_term(b), r)
+			: neither(bdd::get_var(b));
+	};
+	auto visit = [&](tref m) {
+		if (!inside) return false;
+		const tau& t = tau::get(m);
+		if (t.is(tau::variable)) {
+			inside = neither(m);
+			return false;
+		}
+		if (!t.is(tau::bf) && !t.is(tau::wff)) return true;
+		if (!free_in<node>(m, r.x) && !free_in<node>(m, r.y)) return false;
+		if (!t.is(tau::bf)) return true;
+		if (const std::optional<arith_lattice> l = arith_lattice_of<node>(m,
+			type); l && ((is_bare<node>(l->a, r.x) && is_bare<node>(l->b, r.y))
+				|| (is_bare<node>(l->a, r.y) && is_bare<node>(l->b, r.x))))
+		{
+			r.copies.emplace(tau::trim_right_sibling(m),
+				l->is_min ? r.first : r.second);
+			return false;
+		}
+		if (th::is_bdd_backed(m)) {
+			bdd::visit_nodes(th::convert_to_handle(m).get(), in_bdd);
+			return false;
+		}
+		// A maximal sum is read on its form.
+		if (t[0].is(tau::bf_add) || t[0].is(tau::bf_sub)) {
+			const arith_form* f = arith_form_of<node>(m);
+			inside = f && pair_form(*f, r);
+			return false;
+		}
+		return true;
+	};
+	pre_order<node>(n).visit_unique(visit);
+	return inside;
+}
+
+template <NodeType node>
+bool part_isolation<node>::pair_form(const arith_form& f, pair_reading& r) {
+	std::optional<modular_word> kx, ky;
+	for (const arith_summand& s : f.terms)
+		for (tref a : s.m) {
+			const bool is_x = is_bare<node>(a, r.x);
+			if (is_x || is_bare<node>(a, r.y)) {
+				if (s.m.size() != 1) return false;
+				(is_x ? kx : ky) = s.c;
+			} else if (!pair_inside(a, r)) return false;
+		}
+	// `k·x + k·y` is a function of `{min(x, y), max(x, y)}`.
+	return kx == ky;
+}
+
+template <NodeType node>
+void part_isolation<node>::pair_rename(size_t i) {
+	using tau = tree<node>;
+	const tref x = xs[i];
+	// The partner `y`: the other operand of the first copy met.
+	std::optional<size_t> partner;
+	auto copy = [&](tref m) {
+		const std::optional<arith_lattice> l = arith_lattice_of<node>(m, type);
+		if (!l) return false;
+		const tref o = is_bare<node>(l->a, x) ? l->b
+			: is_bare<node>(l->b, x) ? l->a : nullptr;
+		if (o == nullptr || !tau::get(o).child_is(tau::variable)) return false;
+		const tref y = tau::trim(o);
+		const size_t j = index(y);
+		if (j == xs.size() || j == i || !tau::subtree_equals(xs[j], y)
+			|| !vs[j].in_X) return false;
+		partner = j;
+		return true;
+	};
+	for (size_t k : vs[i].holders)
+		if (cs[k].c && holds_anywhere<node>(cs[k].c, copy)) break;
+	if (!partner) return;
+	const size_t j = *partner;
+	pair_reading r{ x, xs[j], term_of_var(xs[std::min(i, j)]),
+		term_of_var(xs[std::max(i, j)]), {} };
+	std::vector<size_t> hs;
+	std::ranges::set_union(vs[i].holders, vs[j].holders,
+		std::back_inserter(hs));
+	for (size_t k : hs) {
+		const read_conjunct<node>& e = cs[k];
+		if (e.c == nullptr) continue;
+		if (!e.r.is_equation()) {
+			if (!pair_inside(e.c, r)) return;
+			continue;
+		}
+		// A literal equation reads on its difference `p`; `x = y` is one as
+		// a whole, which LATTICE EQUATIONS make of `max(x, y) = min(x, y)`.
+		const arith_form& p = e.r.form(0);
+		const bool same = p.terms.size() == 2 && p.constant.is_zero()
+			&& (p.terms[0].c == one || p.terms[0].c == top)
+			&& p.terms[1].c == -p.terms[0].c
+			&& p.terms[0].m.size() == 1 && p.terms[1].m.size() == 1
+			&& ((is_bare<node>(p.terms[0].m[0], r.x)
+					&& is_bare<node>(p.terms[1].m[0], r.y))
+				|| (is_bare<node>(p.terms[0].m[0], r.y)
+					&& is_bare<node>(p.terms[1].m[0], r.x)));
+		if (!same && !pair_form(p, r)) return;
+	}
+	moved = true;
+	const typename tau::descent_guard guard = holding<node>(x);
+	for (size_t h : hs) {
+		if (cs[h].c == nullptr) continue;
+		replace(h, subst_term<node>(cs[h].c, r.copies, regime::backed,
+			guard));
+		if (unsat) return;
+	}
+	add(simplify_atom<node>(build_wff_neg<node>(build_bf_lt<node>(r.second,
+		r.first)), regime::backed));
 }
 
 template <NodeType node>
@@ -2331,6 +2474,8 @@ std::optional<tref> part_isolation<node>::run() {
 		vs[*p].tried = true;
 		// Each firing takes one operator above `x` out of every copy.
 		while (!unsat && range_rename(*p)) {}
+		if (unsat) break;
+		pair_rename(*p);
 		if (unsat) break;
 		split_min_max(p);
 		if (unsat) break;

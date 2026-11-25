@@ -521,7 +521,8 @@ expansion the cold run stopped: the two results may differ, both sound
    WINDOW FM) or its literals by their instances at one end of a window
    (ANCHORED ENDS),
    conjoins the range of a renamed range term, or the variable's bounds
-   mapped through it, as order atoms holding the variable, and replaces the literals of a last variable by X-free order
+   mapped through it, as order atoms holding the variable, conjoins the
+   order of a renamed pair of variables as one order atom, and replaces the literals of a last variable by X-free order
    atoms and (dis)equations under one disjunction (ARCS) or by their
    instances (ENUMERATE), each in the one spelling above.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
@@ -3111,13 +3112,15 @@ an equation, of each side for an order atom — give `x` one OCCURRENCE:
 
 An occurrence in a negative tree or a binder unit is UNREAD. Substitution
 enters both — `∃x(x = τ ∧ φ) ≡ φ[x ← τ]` for any `φ`, RANGE RENAME's
-exchange of a range term for `x`, and ENUMERATE's instances — CONVERT
+exchange of a range term for `x`, THE PAIR RULE's exchange of `min(x, y)`
+and `max(x, y)` for `x` and `y`, and ENUMERATE's instances — CONVERT
 replaces one literal by an equivalent one, and SPLIT MIN/MAX one literal by
 an equivalent conjunction, so none of them reads the other occurrences:
 SOLVE with `v = 0` reads its equation alone, ENUMERATE its constant bounds
 alone, SPLIT MIN/MAX the literal it splits alone, RANGE RENAME its
 occurrences outside the copies alone, each as FM reads a bound, on `x` or
-on the operand. THE MULTIPLE
+on the operand, and THE PAIR RULE those of its two variables outside the
+copies alone, each on the form of a sum or as the literal `x = y`. THE MULTIPLE
 (SOLVE with `v > 0`, below) replaces `c·x` by an equal term under its
 equation, so it reads its equation and the occurrences it replaces, each
 ring-linear or scaled, and leaves every other one as it is; PROP 3 reads
@@ -3132,8 +3135,9 @@ order atom anywhere in the part, its trees and units included.
 `RE_CHECK(x)` holds when no occurrence of `x` is unreadable or scaled and
 its affine and slot occurrences carry ONE affine form or ONE slot between
 them, none at all included. Every candidate is offered RANGE RENAME first,
-which reads its occurrences outside the copies alone, as bounds, then SPLIT MIN/MAX,
-which reads the literals it splits alone; `RE_CHECK` is read after both, on the halves. One failing `RE_CHECK`
+which reads its occurrences outside the copies alone, as bounds, then THE
+PAIR RULE, then SPLIT MIN/MAX,
+which reads the literals it splits alone; `RE_CHECK` is read after them, on the halves. One failing `RE_CHECK`
 after them takes SOLVE — with
 `v = 0`, or with `v > 0` its COUNT against the pivot, which has its own
 condition, its MULTIPLE and PROP 3 — then HELLY, then WINDOW FM, then
@@ -3149,8 +3153,8 @@ rest that pass `RE_CHECK`; LAST those failing it; ties in content order
 `3 × x ⊞ y = z ∧ x < w` the pivot is `y`: its substitution leaves `x` one
 bound, where pivoting `x` would put `3⁻¹` on `y` inside the order atom.
 WHY last: a candidate failing `RE_CHECK` moves in the loop only by RANGE
-RENAME, SOLVE's moves, HELLY, WINDOW FM or ANCHORED ENDS, and solving it
-early can strand a sibling — in `x × x ⊞ x = a ∧ y ⊞ x = b`, `x ← b ⊟ y`
+RENAME, THE PAIR RULE, SOLVE's moves, HELLY, WINDOW FM or ANCHORED ENDS,
+and solving it early can strand a sibling — in `x × x ⊞ x = a ∧ y ⊞ x = b`, `x ← b ⊟ y`
 leaves `y` under the product,
 where pivoting `y` first leaves only `x`, stuck already. A sibling solved
 first can also take a bare occurrence outside every plain bound, which kept
@@ -3415,6 +3419,33 @@ once.
   its bound's literal width and `|FV(g)|`; each PAIR atom passes THE PAIR
   TEST (the arcs, below) of its two bounds. A bound that stays and the
   table's bound need none. A failure declines, and `x` stays.
+- THE PAIR RULE, once RANGE RENAME no longer applies to `x`: `x` and ONE
+  other variable `y` of `X`, every occurrence of each in the part — trees
+  and units included, read or not — either
+  - inside a copy of `min(x, y)` or `max(x, y)`, its operands in either
+    order;
+  - one of the monomials `k·x`, `k·y` of one form, the SAME `k` on both: of
+    `p` in a literal equation, and elsewhere of the form of each maximal
+    sum, as in `x ⊞ y ⊟ 2 × min(x, y)`, LATTICE PAIRS's spelling (§3) of
+    `max(x, y) ⊟ min(x, y)`; or
+  - the literal `x = y` or `¬(x = y)`, an equation whose `p` is
+    `±(x − y)` — as LATTICE EQUATIONS and LATTICE ROWS (§3) spell
+    `max(x, y) = min(x, y)` and `min(x, y) < max(x, y)`.
+
+  The partner `y` is the other operand of the first copy met. With `u` the
+  first of the two in content order and `w` the other, every copy of `min`
+  becomes `u`, every copy of `max` becomes `w`, and `¬(w < u)` is
+  conjoined; the sums and the literal stay as they are. Exact: the image of
+  `(x, y) ↦ (min(x, y), max(x, y))` is `{(a, b) : a ≤ b}`, and every
+  occurrence is a function of that image — `k·x + k·y` is
+  `k·(min(x, y) + max(x, y))`, `x = y` is `min(x, y) = max(x, y)` — so
+  `∃x ∃y.φ` holds exactly when `φ`, `min(x, y)` read as `u` and
+  `max(x, y)` as `w`, holds at some `u ≤ w`. Both stay in `X`, and the
+  partner's turn is its own: an untried `y` is still offered every move,
+  with no copy left. The sums are
+  re-simplified, so `x ⊞ y ⊟ 2 × min(x, y)` becomes `w ⊟ u`. The bound
+  holds `x` and `y` alone, so no binder above a copy captures a variable of
+  it, and no width test applies.
 - SPLIT MIN/MAX of a literal conjunct `ℓ` one WHOLE side of which is a
   LATTICE TERM `μ = min(s, t)` or `max(s, t)`, in CONJUNCTIVE polarity.
   It is read on the forms of the reading, not on the written sides: an
@@ -3460,10 +3491,10 @@ once.
   and a conjunct that is no literal. A part of width 1 has no form (§1),
   and the isolation declines it (below).
 
-  THE SCOPE. At the pivot `x`, after its RANGE RENAME attempts, fired or
-  not, the move takes the literals holding `x` whose lattice term holds
-  `x`, in either arm. A lattice term free of `x`, as in `x < min(a, b)`,
-  stays whole: the literal is one bound or arc of `x` already, which FM
+  THE SCOPE. At the pivot `x`, after its RANGE RENAME attempts and THE
+  PAIR RULE, fired or not, the move takes the literals holding `x` whose
+  lattice term holds `x`, in either arm. A lattice term free of `x`, as in
+  `x < min(a, b)`, stays whole: the literal is one bound or arc of `x` already, which FM
   and the arc moves read whole, and its halves would enlarge FM's output,
   add an arc toward `arc_max` and cost HELLY its one-arc case. A PROTECTED
   OPERAND keeps its term whole too: an operand that is a bare variable `y`
@@ -3810,8 +3841,8 @@ tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
 finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
-SAFE moves alone — COUNT, FM, RANGE RENAME, SPLIT MIN/MAX, HELLY,
-WINDOW FM, ANCHORED ENDS, ARCS,
+SAFE moves alone — COUNT, FM, RANGE RENAME, THE PAIR RULE, SPLIT MIN/MAX,
+HELLY, WINDOW FM, ANCHORED ENDS, ARCS,
 ENUMERATE, SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole
 part, PROP 3, and the
 MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows, guarded over the
@@ -3841,8 +3872,9 @@ RENAME is safe: each atom it rewrites keeps or loses variables, its range
 bound holds only variables of an atom that held `g`, a bound on an operand
 written with `x` holds only variables of that bound, and an atom it builds
 through bounds holds those of `g` and one bound, or of two bounds, under
-the width rule. SPLIT MIN/MAX is
-safe: each half is its literal with one side narrowed to an arm, so it
+the width rule. THE PAIR RULE is safe: each atom it rewrites keeps or
+loses variables, and its bound holds its two variables alone. SPLIT
+MIN/MAX is safe: each half is its literal with one side narrowed to an arm, so it
 brings no multiplier, no mask and no wider atom, and needs no width test.
 The SAFE pass runs from the part as it entered: a safe move after an
 unsafe one may read its terms. It starts with no candidate tried, so it
@@ -3886,6 +3918,8 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
         tried ← tried ∪ {x}
         while RANGE RENAME applies to x:            // both passes; reads the
             φ ← RANGE RENAME(x, φ)                  //   plain bounds alone
+        if THE PAIR RULE applies to x:              // both passes; the
+            φ ← THE PAIR RULE(x, φ)                 //   partner's turn stays
         φ ← SPLIT MIN/MAX(φ) of the literals        // both passes; no COUNT
                 holding x whose lattice term holds  //   before ISOLATE_VARIABLE
                 x, a protected operand's term kept
@@ -4401,7 +4435,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, RANGE RENAME at most once per operator above the candidate, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, RANGE RENAME at most once per operator above the candidate, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
@@ -4438,8 +4472,9 @@ how long a caller waits.
   sees the original.
 - **Word-level moves beyond the isolation are not specified.**
   `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
-  slot, or a range term over a variable or one bijection in it, through
-  its plain bounds and level by level — counts, takes plain
+  slot, a range term over a variable or one bijection in it, through
+  its plain bounds and level by level, or a pair of variables entering
+  through their `min` and `max` — counts, takes plain
   bounds, short arcs of constant length and, inside a window, short arcs
   with small coefficients or ends anchored at a constant offset from it,
   and takes a last variable by

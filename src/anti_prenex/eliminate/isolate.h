@@ -5,8 +5,9 @@
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
- * RENAME, SPLIT MIN/MAX, FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS and
- * ENUMERATE and the transaction that keeps or drops a part's rewrite.
+ * RENAME, THE PAIR RULE, SPLIT MIN/MAX, FM, HELLY, WINDOW FM, ANCHORED ENDS,
+ * ARCS and ENUMERATE and the transaction that keeps or drops a part's
+ * rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
  * forms of its sides, and from them every block variable's occurrence.
@@ -174,8 +175,9 @@ struct isolation {
  * operator or in an order atom, a tree's and a unit's atoms included.
  * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
  * it takes, then each candidate tried once in PIVOT ORDER, those failing
- * `RE_CHECK` last: RANGE RENAME first, then SPLIT MIN/MAX of its holders
- * whose lattice term holds it, then `ISOLATE_VARIABLE` — RENAME,
+ * `RE_CHECK` last: RANGE RENAME first, then THE PAIR RULE, then SPLIT
+ * MIN/MAX of its holders whose lattice term holds it, then
+ * `ISOLATE_VARIABLE` — RENAME,
  * SOLVE or CONVERT, then FM, then HELLY, WINDOW FM or ANCHORED ENDS, a
  * pivot failing `RE_CHECK` taking SOLVE, the mask aside, then HELLY,
  * WINDOW FM or ANCHORED ENDS.
@@ -278,6 +280,16 @@ struct isolation {
  * or when a constant end would give way to a term while ENUMERATE's count
  * holds.
  *
+ * THE PAIR RULE, once RANGE RENAME no longer applies to `x`: `x` and one
+ * other variable `y` of the block, the other operand of the first copy met,
+ * every occurrence of each, trees and units included, inside a copy of
+ * `min(x, y)` or `max(x, y)`, operands in either order, a monomial `k·x` or
+ * `k·y` of a form holding both with the same `k` — the difference of a
+ * literal equation, else the form of a maximal sum — or the literal `x = y`
+ * or `¬(x = y)`. Every copy of `min` becomes the first of the two in
+ * content order, every copy of `max` the other, and `¬(other < first)` is
+ * conjoined, in both passes; both stay in the block.
+ *
  * THE GUARD ON SOLVE: its substitution, the mask's included, passes the
  * WIDTH GUARD (`width_guard`, simplify.h) over the atoms mentioning `x` of
  * the binder units holding it, all or nothing; in the SAFE pass over the
@@ -288,11 +300,11 @@ struct isolation {
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, SPLIT
- * MIN/MAX, HELLY, WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE, and SOLVE with
- * `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part, PROP 3, and the
- * MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows. ARCS and ENUMERATE
- * build only atoms free of the block; HELLY and
+ * it entered, with the SAFE moves alone — COUNT, FM, RANGE RENAME, THE PAIR
+ * RULE, SPLIT MIN/MAX, HELLY, WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE,
+ * and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part,
+ * PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows.
+ * ARCS and ENUMERATE build only atoms free of the block; HELLY and
  * WINDOW FM bring no inverse and no mask, a sibling in both starts of a
  * pair taking the sum or difference of its two coefficients there, in
  * WINDOW FM after a coefficient of the formula scaled one start; ANCHORED
@@ -301,10 +313,12 @@ struct isolation {
  * unsafe move, so the SAFE pass takes the same steps as an ALL pass that
  * fired none.
  *
- * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, and RANGE
- * RENAME's `[g ← x]` — enters negative trees and binder units, and CONVERT
+ * A substitution — SOLVE's, the mask of SOLVE with `v > 0`, RANGE
+ * RENAME's `[g ← x]` and THE PAIR RULE's — enters negative trees and binder
+ * units, and CONVERT
  * and SPLIT MIN/MAX rewrite one literal alone, so none of them needs another
- * occurrence read, but for RANGE RENAME's plain bounds;
+ * occurrence read, but for RANGE RENAME's plain bounds and THE PAIR RULE's
+ * sums and literal;
  * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
  * the occurrences it replaces. COUNT, RENAME, FM, HELLY, WINDOW FM, ANCHORED
  * ENDS and ARCS need every occurrence of their variable read, a scaled one
@@ -329,7 +343,11 @@ struct isolation {
  * of it and at copies of `g`, reading the memoised form of each operand it
  * tries, and collects the binders it passes for its binder test on the way;
  * through bounds it builds one mapped end per bound and tests the width of
- * each pair of bounds off the cached sets. SPLIT MIN/MAX reads the
+ * each pair of bounds off the cached sets. THE PAIR RULE searches the
+ * pivot's holders for its first copy, then walks the holders of the pair
+ * once, pruned as RANGE RENAME's walk, reading the memoised form of each
+ * maximal sum, and substitutes every copy in one rewrite per holder. SPLIT
+ * MIN/MAX reads the
  * forms of the pivot's holders, or once of every conjunct, and builds two
  * halves per lattice operator it takes; its protection runs RANGE RENAME's
  * test once per untried bare operand until that variable's holders change.
