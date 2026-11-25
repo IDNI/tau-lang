@@ -5594,3 +5594,111 @@ TEST_CASE("S26: declined") {
 }
 
 } // TEST_SUITE
+
+// --- SPLIT MIN/MAX's abs row --------------------------------------------------------
+
+namespace {
+
+/// Does a term of @p r hold a DISTANCE, a `min` summand FORM ROW reads as
+/// ABS?
+bool holds_distance(tref r) {
+	return tau::get(finished(r)).find_top([](tref m) {
+		if (!tau::get(m).is(tau::bf)) return false;
+		const arith_form* f = ap::arith_form_of<node_t>(m);
+		if (f == nullptr) return false;
+		const modular_word one(f->constant.width(), 1);
+		for (size_t j = 0; j < f->terms.size(); ++j) {
+			if (f->terms[j].m.size() != 1) continue;
+			const std::optional<arith_lattice> l = arith_lattice_of<node_t>(
+				f->terms[j].m[0], tau::get(m).get_ba_type());
+			if (!l) continue;
+			const std::optional<ap::form_row> row = ap::form_row_of<node_t>(
+				*f, j, l->a, one);
+			if (row && row->row == ap::form_row::kind::abs) return true;
+		}
+		return false;
+	}) != nullptr;
+}
+
+/// The ALL pass leaves no distance in `ex x (body)` over bv[n], with no
+/// unsafe move, in agreement with brute force; with @p out, `x` is taken.
+void check_abs_split(const std::string& body, size_t n, bool out) {
+	CAPTURE(body);
+	fixture f = make(ex_x(body).c_str());
+	REQUIRE(std::ranges::any_of(f.conjuncts, holds_distance));
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	CHECK(ap::free_in<node_t>(*r, f.P[0]) != out);
+	CHECK(!unsafe);
+	CHECK(!holds_distance(*r));
+	CHECK(bv_equivalent(ap::rewrap<node_t>(*r, f.P), brute_ex_x(body, n)));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: SPLIT MIN/MAX's abs row") {
+
+TEST_CASE("S27: the abs row against brute force at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		auto k = [n](uint64_t v) {
+			return "{ " + std::to_string(v) + " }:bv["
+				+ std::to_string(n) + "]";
+		};
+		const std::string side = " && " + w("b") + " < " + w("x") + " && "
+			+ w("x") + " < " + w("c");
+		// Over `x ⊞ 2` the halves are an arc and a monus no move reads, and
+		// `x` stays.
+		for (const std::string& s : { w("x"), w("x") + " + " + k(2) })
+		for (bool swap : { false, true })
+		for (const std::string& d : { w("d"), k(3) }) {
+			const std::string& l = swap ? w("z") : s;
+			const std::string& r = swap ? s : w("z");
+			check_abs_split("!(" + d + " < " + l + " + " + r + " - " + k(2)
+				+ " * min(" + l + ", " + r + "))" + side, n, s == w("x"));
+		}
+	}
+}
+
+TEST_CASE("S27: what is written") {
+	SUBCASE("the abs ball: a plain bound and a DOWN half") {
+		const std::string body = "!(d:bv[4] < x:bv[4] + z:bv[4] - { 2 }:bv[4] "
+			"* min(x:bv[4], z:bv[4])) && !(x:bv[4] < l:bv[4]) "
+			"&& !(v:bv[4] < x:bv[4])";
+		check_abs_split(body, 4, true);
+		fixture f = make("ex x (!(d:bv[8] < x:bv[8] + z:bv[8] - { 2 }:bv[8] "
+			"* min(x:bv[8], z:bv[8])) && !(x:bv[8] < l:bv[8]) "
+			"&& !(v:bv[8] < x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		CHECK(bv_equivalent(iso.indep, parse("!(v:bv[8] < l:bv[8]) "
+			"&& !(v:bv[8] < z:bv[8] - min(z:bv[8], d:bv[8])) "
+			"&& !(z:bv[8] < l:bv[8] - min(l:bv[8], d:bv[8])).")));
+		check_atoms(iso.indep, { "!(v:bv[8] < l:bv[8]).",
+			"!(v:bv[8] < z:bv[8] - min(z:bv[8], d:bv[8])).",
+			"!(z:bv[8] < l:bv[8] - min(l:bv[8], d:bv[8])).",
+			"!(z:bv[8] < z:bv[8] - min(z:bv[8], d:bv[8]) - min(z:bv[8] "
+				"- min(z:bv[8], d:bv[8]), d:bv[8]))." });
+	}
+	SUBCASE("alone, |x − z| ≤ d is RANGE RENAME's: T") {
+		fixture f = make("ex x (!(d:bv[8] < x:bv[8] + z:bv[8] - { 2 }:bv[8] "
+			"* min(x:bv[8], z:bv[8]))).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(tau::get(iso.indep).equals_T());
+	}
+	SUBCASE("the protection: y's rename keeps the term whole") {
+		// The inner binder goes first in content order: `x`. Split there, the
+		// term would leave `y` a literal with no direction.
+		fixture f = make("ex y ex x (!(x:bv[8] < l:bv[8]) "
+			"&& !(v:bv[8] < x:bv[8]) && !(d:bv[8] < x:bv[8] + y:bv[8] "
+			"- { 2 }:bv[8] * min(x:bv[8], y:bv[8]))).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(v:bv[8] < l:bv[8])." });
+	}
+}
+
+} // TEST_SUITE

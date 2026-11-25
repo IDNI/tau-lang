@@ -535,8 +535,9 @@ expansion the cold run stopped: the two results may differ, both sound
    `ISOLATE_ARITHMETIC` (§7) rewrites a block variable's atoms too: it
    substitutes into them, turns a ring-linear disequation into a BA one,
    replaces the variable's order atoms by X-free order atoms, splits a
-   literal over a `min` or `max` side into one literal per arm
-   (SPLIT MIN/MAX), replaces the
+   literal over a `min` or `max` side into one literal per arm, and
+   `|s − t| ≤ d` into `s ∸ d ≤ t ∧ t ∸ d ≤ s`, `|s − t| < k` likewise at
+   `d = k − 1` (SPLIT MIN/MAX), replaces the
    arcs of a variable by order atoms comparing their starts (HELLY,
    WINDOW FM) or its literals by their instances at one end of a window
    (ANCHORED ENDS) or at the ends of its bounds beside FM_BOUNDS (THE
@@ -558,7 +559,8 @@ expansion the cold run stopped: the two results may differ, both sound
    atoms outside the vocabulary, comparisons of the arcs' starts,
    ANCHORED ENDS the instances `φ[x ← p]` at one end of a window, THE
    MONOTONE MOVE the instances `d[x ← ℓ*]` at the ends of the bounds, and
-   SPLIT MIN/MAX one literal per arm of a `min` or `max` side, but under
+   SPLIT MIN/MAX one literal per arm of a `min` or `max` side and the
+   halves `s ∸ d ≤ t` and `t ∸ d ≤ s` of `|s − t| ≤ d`, but under
    no case: their output is a conjunction. One step builds atoms and a case split outside
    the vocabulary: the isolation's ARCS and ENUMERATE (§7) take a last
    block variable out by a disjunction over new atoms — comparisons of the
@@ -3076,7 +3078,8 @@ over the whole clause; none emits a binder, and none reads a bit. All but
 two emit no disjunction and no case. SPLIT MIN/MAX, at a pivot's turn and
 once before the final pass, replaces a literal one whole side of which is
 a `min` or `max` holding a block variable by one literal per arm, where its
-polarity makes that a conjunction. ARCS and ENUMERATE, the last moves,
+polarity makes that a conjunction, and `|s − t| ≤ d`, in either spelling, by
+`s ∸ d ≤ t ∧ t ∸ d ≤ s`. ARCS and ENUMERATE, the last moves,
 take a variable LAST in its part and stuck after every other move, and
 replace the conjuncts holding it by a disjunction free of the block. HELLY,
 the conjunctive twin of ARCS, takes a variable whose occurrences are all
@@ -3557,7 +3560,8 @@ once.
   holds `x` and `y` alone, so no binder above a copy captures a variable of
   it, and no width test applies.
 - SPLIT MIN/MAX of a literal conjunct `ℓ` one WHOLE side of which is a
-  LATTICE TERM `μ = min(s, t)` or `max(s, t)`, in CONJUNCTIVE polarity.
+  LATTICE TERM `μ = min(s, t)` or `max(s, t)`, in CONJUNCTIVE polarity,
+  or the DISTANCE `|s − t|` (THE ABS ROW, below).
   It is read on the forms of the reading, not on the written sides: an
   order-atom side is `μ` when its form is the one monomial `μ`, a single
   `min` or `max` atom with coefficient `1` and constant `0`, and `μ′` when
@@ -3601,9 +3605,28 @@ once.
   and a conjunct that is no literal. A part of width 1 has no form (§1),
   and the isolation declines it (below).
 
+  THE ABS ROW. An order atom one whole side of which, read on its form, is
+  the DISTANCE `|s − t|` — FORM ROW (§1) at a `min` summand and one
+  operand of it, `k = 1`, ABS with a REST of 0, so that every spelling of
+  `|s − t|` reads alike, on any operands:
+
+  | `ℓ` | becomes |
+  |---|---|
+  | `¬(d < \|s − t\|)` | `¬(t < s ∸ d) ∧ ¬(s < t ∸ d)` |
+  | `\|s − t\| < k`, `k` a nonzero constant | the same at `d = k − 1` |
+
+  the second being CONSTANT RIGHT's spelling (§3) of the first at a
+  constant `d`. Each monus `s ∸ d` is built as `s ⊟ min(s, d)`, and each
+  half goes through SIMPLIFY_ATOM. Exact under any wrap, with no window: a
+  monus never wraps, `s ∸ d ≤ t` holds iff `s ≤ t + d` over the integers,
+  and the two halves together say `|s − t| ≤ d`. The other polarity,
+  `d < |s − t|`, is a disjunction and is never split, nor is
+  `|s − t| < u` for a `u` that is no constant.
+
   THE SCOPE. At the pivot `x`, after its RANGE RENAME attempts and THE
   PAIR RULE, fired or not, the move takes the literals holding `x` whose
-  lattice term holds `x`, in either arm. A lattice term free of `x`, as in
+  lattice term holds `x`, in either arm, the lattice term of THE ABS ROW
+  being the `min(s, t)` of its side. A lattice term free of `x`, as in
   `x < min(a, b)`, stays whole: the literal is one bound or arc of `x` already, which FM
   and the arc moves read whole, and its halves would enlarge FM's output,
   add an arc toward `arc_max` and cost HELLY its one-arc case. A PROTECTED
@@ -3611,7 +3634,8 @@ once.
   of `X`, `y ≠ x`, not yet tried in the pass, to which RANGE RENAME
   applies. The term is then `y`'s range term, and the rename takes the
   literal as it stands, where a half would be one more bound to map through
-  the term. In a chain that level stays and the levels above
+  the term. THE ABS ROW reads the two operands of `|s − t|` as those of a
+  lattice term. In a chain that level stays and the levels above
   it split. The equation rows `max(s, t) = 0` and `min(s, t) = F` are
   exempt: their halves are the pins `y = 0`, `y = F`, which SOLVE takes
   whatever else holds `y`. A tried variable is never protected: RANGE
@@ -3626,9 +3650,13 @@ once.
 
   WHY: a lattice term holding `x` hides it, so the literal was unreadable;
   each half is a bound or an arc of `x` where its arm is one, so the split
-  only gains. When no move follows, the halves stay, an equivalent and
-  narrower spelling whose `x`-free halves leave for `indep`. Each half is
-  strictly smaller than its literal, so the splits end.
+  only gains. THE ABS ROW's halves where an operand is `x` are the plain
+  bound `¬(x < t ∸ d)` and the DOWN literal `¬(t < x ∸ d)`, which THE
+  MONOTONE MOVE takes. When no move follows, the halves stay, an
+  equivalent and narrower spelling whose `x`-free halves leave for
+  `indep`. Each half of a lattice row is strictly smaller than its literal;
+  THE ABS ROW takes its term off a whole side and its halves hold no new
+  one. So the splits end.
 - FM, every occurrence of `x` read and a BOUND — an order atom one side of
   which is `x` itself, the other free of `x`, or `¬(x = 0)` and
   `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
@@ -4024,8 +4052,10 @@ form, `k` a coefficient that form held, and for `|x − E|` subtracts
 `k·AF(E)`, whose variables the form held, so it brings no inverse and no
 mask. THE PAIR RULE is safe: each atom it rewrites keeps or
 loses variables, and its bound holds its two variables alone. SPLIT
-MIN/MAX is safe: each half is its literal with one side narrowed to an arm, so it
-brings no multiplier, no mask and no wider atom, and needs no width test.
+MIN/MAX is safe: a half of a lattice row is its literal with one side
+narrowed to an arm, and a half of THE ABS ROW holds no variable its literal
+did not and no multiplier but `−1`; neither brings a mask or a wider atom,
+and neither needs a width test.
 The SAFE pass runs from the part as it entered: a safe move after an
 unsafe one may read its terms. It starts with no candidate tried, so it
 splits at each turn too.
@@ -4591,7 +4621,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, THE MONOTONE MOVE, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, THE MONOTONE MOVE, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |

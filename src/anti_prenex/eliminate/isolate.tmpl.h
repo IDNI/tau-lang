@@ -815,6 +815,10 @@ private:
 	/// @p e; nothing when @p e is no row there.
 	std::optional<split_row> row_of(const read_conjunct<node>& e,
 		unsigned char s) const;
+	/// THE ABS ROW of the order atom @p e: `¬(d < |s − t|)` or
+	/// `|s − t| < k`, `k` a nonzero constant, `mu` the `min(s, t)` of the
+	/// side; nothing when @p e is neither.
+	std::optional<split_row> abs_row_of(const read_conjunct<node>& e) const;
 	/// SPLIT MIN/MAX at the pivot @p p, of its holders whose lattice term
 	/// holds it; without @p p, after the loop, of every literal whose
 	/// lattice term holds a variable of the block.
@@ -2221,6 +2225,31 @@ std::optional<typename part_isolation<node>::split_row>
 }
 
 template <NodeType node>
+std::optional<typename part_isolation<node>::split_row>
+	part_isolation<node>::abs_row_of(const read_conjunct<node>& e) const
+{
+	if (!e.r.is_order_atom()) return std::nullopt;
+	const bool neg = e.r.negated();
+	if (!neg) {
+		const arith_form& k = e.r.form(1);
+		if (!k.terms.empty() || k.constant.is_zero()) return std::nullopt;
+	}
+	const arith_form& f = e.r.form(neg ? 1 : 0);
+	const modular_word minus_two = -(one + one);
+	for (size_t j = 0; j < f.terms.size(); ++j) {
+		const arith_summand& a = f.terms[j];
+		if (a.m.size() != 1 || a.c != minus_two) continue;
+		const std::optional<arith_lattice> m = arith_lattice_of<node>(a.m[0],
+			type);
+		if (!m || !m->is_min) continue;
+		const std::optional<form_row> r = form_row_of<node>(f, j, m->a, one);
+		if (r && r->row == form_row::kind::abs && r->rest.terms.empty()
+			&& r->rest.constant.is_zero()) return split_row{ a.m[0], *m };
+	}
+	return std::nullopt;
+}
+
+template <NodeType node>
 void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
 	using tau = tree<node>;
 	const read_conjunct<node>& e = cs[k];
@@ -2264,6 +2293,17 @@ void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
 				const tref a = r->left ? lt(arm, u) : lt(u, arm);
 				halves.push_back(neg ? build_wff_neg<node>(a) : a);
 			}
+		}
+		const std::optional<split_row> r = halves.empty() ? abs_row_of(e)
+			: std::nullopt;
+		if (r && in_scope(r->mu) && !protects(r->m)) {
+			const tref d = neg ? e.sides[0]
+				: constant(e.r.form(1).constant - one);
+			// `|s − t| ≤ d` is `s ∸ d ≤ t ∧ t ∸ d ≤ s`.
+			for (auto [s, t] : { std::pair{ r->m.a, r->m.b },
+				std::pair{ r->m.b, r->m.a } })
+					halves.push_back(build_wff_neg<node>(lt(t,
+						build_bf_sub<node>(s, build_bf_min<node>(s, d)))));
 		}
 	} else {
 		const std::optional<split_row> r = row_of(e, 0);
