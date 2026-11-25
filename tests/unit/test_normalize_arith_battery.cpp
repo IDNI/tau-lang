@@ -480,6 +480,31 @@ TEST_SUITE("normalize_arith battery: lattice") {
 		}
 	}
 
+	TEST_CASE("THE MINUEND ROW keeps the truth value") {
+		for (size_t n = 2; n <= 4; ++n) {
+			const tref x = bvvar("x", n), y = bvvar("y", n),
+				z = bvvar("z", n);
+			const size_t top = (size_t{1} << n) - 1;
+			auto monuses = [](tref s, tref t) {
+				return std::vector<tref>{ sub(s, bmin(s, t)),
+					sub(s, bmin(t, s)), sub(bmax(s, t), t) };
+			};
+			std::vector<tref> ss{ x, add(x, k(1, n)) };
+			for (const modular_word& w : edge_values(n)) ss.push_back(k(w));
+			for (tref s : ss)
+				for (tref m : monuses(s, y))
+					for (tref E : { m, sub(m, bmin(m, z)),
+						sub(bmax(m, z), z) })
+					{
+						for (tref a : { lt(s, E), lt(m, E), lt(E, s) })
+							check_atom(a), check_atom(neg(a));
+						for (size_t c = 0; c <= top; ++c)
+							check_atom(lt(E, k(c, n))),
+							check_atom(lt(k(c, n), E));
+					}
+		}
+	}
+
 	TEST_CASE("an atom and its CONSTANT RIGHT or BOUNDARY spelling are one node") {
 		for (size_t n : { size_t{3}, size_t{4} }) {
 			const tref x = bvvar("x", n);

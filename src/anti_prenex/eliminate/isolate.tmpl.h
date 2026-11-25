@@ -423,27 +423,14 @@ trend term_trend(tref t, tref x) {
 	return f ? form_trend<node>(*f, x) : trend::none;
 }
 
-/// The trend of the monus `s ∸ t` the whole form @p f is, read by
-/// `form_row_of` with `k = 1` and no rest; nothing when it is none.
+/// The trend of the monus `s ∸ t` the whole form @p f is; nothing when it
+/// is none.
 template <NodeType node>
 std::optional<trend> monus_trend(const arith_form& f, tref x) {
-	using tau = tree<node>;
-	const modular_word one(f.constant.width(), 1);
-	for (size_t j = 0; j < f.terms.size(); ++j) {
-		const arith_summand& s = f.terms[j];
-		if (s.m.size() != 1 || !tau::get(s.m[0]).is(tau::bf)) continue;
-		const tau& op = tau::get(s.m[0])[0];
-		if (!(op.is(tau::bf_min) && s.c == -one)
-			&& !(op.is(tau::bf_max) && s.c == one)) continue;
-		for (tref o : { op.first(), op.second() }) {
-			const std::optional<form_row> r = form_row_of<node>(f, j, o, one);
-			if (r && r->row == form_row::kind::monus && r->rest.terms.empty()
-				&& r->rest.constant.is_zero())
-					return meet(term_trend<node>(r->a, x),
-						reversed(term_trend<node>(r->b, x)));
-		}
-	}
-	return std::nullopt;
+	const std::optional<form_row> r = monus_of<node>(f);
+	if (!r) return std::nullopt;
+	return meet(term_trend<node>(r->a, x),
+		reversed(term_trend<node>(r->b, x)));
 }
 
 /// THE DIRECTION's test on a term read as its form @p f: one atom, its

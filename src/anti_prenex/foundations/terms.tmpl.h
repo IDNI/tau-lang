@@ -666,6 +666,22 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		return nullptr;
 	};
 	if (const tref row = lattice_row()) return row;
+	const std::optional<modular_word> cr = value(r2), cl = value(l2);
+	// THE MINUEND ROW: a monus never exceeds its minuend. Does the chain of
+	// minuends of `e` hold `s`, a constant by its value `c`?
+	auto in_chain = [&](tref e, tref s, const std::optional<modular_word>& c) {
+		for (const arith_form* f = arith_form_of<node>(e); f;) {
+			const std::optional<form_row> m = monus_of<node>(*f);
+			if (!m) return false;
+			if (c ? value(m->a) == c : tau::subtree_equals(m->a, s))
+				return true;
+			f = arith_form_of<node>(m->a);
+		}
+		return false;
+	};
+	if (cr ? !cr->is_zero() && in_chain(l2, nullptr, *cr - one)
+		: in_chain(r2, tau::trim_right_sibling(l2), cl))
+			return cr ? tau::_T() : tau::_F();
 	// BOUNDARY on `s < c`, the constant `c` spelled @p k; nullptr when no
 	// bound applies.
 	auto bounded = [&](tref s, const modular_word& c, tref k) -> tref {
@@ -674,12 +690,12 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		if (c == top) return build_wff_neg<node>(equation(s, k));
 		return nullptr;
 	};
-	if (const auto cr = value(r2)) {
+	if (cr) {
 		const tref b = bounded(l, *cr, r2);
 		return b ? b : rebuilt(l2, r2);
 	}
 	// CONSTANT RIGHT: `c < s` is `¬(s < c ⊞ 1)`.
-	if (const auto cl = value(l2)) {
+	if (cl) {
 		if (*cl == top) return tau::_F();
 		const modular_word c = *cl + one;
 		const tref k = constant(c);
@@ -1119,6 +1135,25 @@ std::optional<form_row> form_row_of(const arith_form& f, size_t at, tref s,
 	return form_row{ shift ? kind::shift : abs ? kind::abs : kind::monus,
 		max ? o : s, max ? s : o,
 		arith_form_sum<node>(std::span(parts, n)) };
+}
+
+template <NodeType node>
+std::optional<form_row> monus_of(const arith_form& f) {
+	using tau = tree<node>;
+	const modular_word one(f.constant.width(), 1);
+	for (size_t j = 0; j < f.terms.size(); ++j) {
+		const arith_summand& s = f.terms[j];
+		if (s.m.size() != 1 || !tau::get(s.m[0]).is(tau::bf)) continue;
+		const tau& op = tau::get(s.m[0])[0];
+		if (!(op.is(tau::bf_min) && s.c == -one)
+			&& !(op.is(tau::bf_max) && s.c == one)) continue;
+		for (tref o : { op.first(), op.second() }) {
+			std::optional<form_row> r = form_row_of<node>(f, j, o, one);
+			if (r && r->row == form_row::kind::monus && r->rest.terms.empty()
+				&& r->rest.constant.is_zero()) return r;
+		}
+	}
+	return std::nullopt;
 }
 
 // --- in-memory size and the leaf hazard -------------------------------------------

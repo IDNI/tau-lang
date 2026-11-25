@@ -5678,9 +5678,29 @@ TEST_CASE("S27: what is written") {
 			"&& !(z:bv[8] < l:bv[8] - min(l:bv[8], d:bv[8])).")));
 		check_atoms(iso.indep, { "!(v:bv[8] < l:bv[8]).",
 			"!(v:bv[8] < z:bv[8] - min(z:bv[8], d:bv[8])).",
-			"!(z:bv[8] < l:bv[8] - min(l:bv[8], d:bv[8])).",
-			"!(z:bv[8] < z:bv[8] - min(z:bv[8], d:bv[8]) - min(z:bv[8] "
-				"- min(z:bv[8], d:bv[8]), d:bv[8]))." });
+			"!(z:bv[8] < l:bv[8] - min(l:bv[8], d:bv[8]))." });
+	}
+	SUBCASE("beside the ball, z is taken after x") {
+		// With a bound of its own `z` is no range term, so the split is not
+		// held back for it: `x` leaves first, and THE MINUEND ROW folds the
+		// instance `(z ∸ d) ∸ d ≤ z` that would leave `z` no direction.
+		const std::string body = "!(d:bv[4] < x:bv[4] + z:bv[4] - { 2 }:bv[4] "
+			"* min(x:bv[4], z:bv[4])) && !(x:bv[4] < l:bv[4]) "
+			"&& !(v:bv[4] < x:bv[4]) && !(u:bv[4] < z:bv[4])";
+		fixture f4 = make(("ex z ex x (" + body + ").").c_str());
+		const auto iso4 = isolate(f4);
+		check_eliminated(iso4, f4);
+		CHECK(bv_equivalent(iso4.indep, parse((brute_text(brute_text(body,
+			4), 4, "z") + ".").c_str())));
+		fixture f = make("ex z ex x (!(d:bv[8] < x:bv[8] + z:bv[8] "
+			"- { 2 }:bv[8] * min(x:bv[8], z:bv[8])) && !(x:bv[8] < l:bv[8]) "
+			"&& !(v:bv[8] < x:bv[8]) && !(u:bv[8] < z:bv[8])).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(v:bv[8] < l:bv[8]).",
+			"!(u:bv[8] < l:bv[8] - min(l:bv[8], d:bv[8])).",
+			"!(v:bv[8] < l:bv[8] - min(l:bv[8], d:bv[8]) - min(l:bv[8] "
+				"- min(l:bv[8], d:bv[8]), d:bv[8]))." });
 	}
 	SUBCASE("alone, |x − z| ≤ d is RANGE RENAME's: T") {
 		fixture f = make("ex x (!(d:bv[8] < x:bv[8] + z:bv[8] - { 2 }:bv[8] "

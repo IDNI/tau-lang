@@ -980,6 +980,40 @@ TEST_CASE("simplify_atom: CONSTANT OPERAND decides an order atom") {
 	}
 }
 
+TEST_CASE("simplify_atom: THE MINUEND ROW on a monus and its chain") {
+	const tref y = bvv("y"), e = bvv("e");
+	// each spelling of `s ∸ t`, and of `m ∸ e` over it
+	auto monuses = [](tref s, tref t) {
+		return std::vector<tref>{ sub(s, bmin(s, t)), sub(s, bmin(t, s)),
+			sub(bmax(s, t), t) };
+	};
+	for (tref s : { bvv("z"), add(bvv("z"), k(1)), k(5) })
+		for (tref d : { y, k(3) }) {
+			// `5 ∸ 3` folds to a constant
+			if (s == k(5) && d != y) continue;
+			for (tref m : monuses(s, d)) {
+				for (tref E : monuses(m, e)) {
+					CHECK(is_F(simplified(lt(s, E))));
+					CHECK(is_T(simplified(neg(lt(s, E)))));
+					CHECK(is_F(simplified(lt(m, E))));
+				}
+				CHECK(is_F(simplified(lt(s, m))));
+				// below the minuend, nothing is decided
+				CHECK(!is_T(simplified(lt(m, s))));
+				CHECK(!is_F(simplified(lt(m, s))));
+			}
+		}
+	// CONSTANT RIGHT's spelling `E < k`, the chain holding `k ⊟ 1`
+	for (uint64_t c : { uint64_t{5}, uint64_t{254} })
+		for (tref m : monuses(k(c), y)) {
+			CHECK(is_T(simplified(lt(m, k(c + 1)))));
+			CHECK(is_F(simplified(neg(lt(m, k(c + 1))))));
+			for (tref E : monuses(m, e))
+				CHECK(is_T(simplified(lt(E, k(c + 1)))));
+			CHECK(!is_T(simplified(lt(m, k(c)))));
+		}
+}
+
 TEST_CASE("simplify_atom: the lattice equations") {
 	const tref x = bvv("x"), y = bvv("y");
 	const auto [a, b] = ordered(x, y);

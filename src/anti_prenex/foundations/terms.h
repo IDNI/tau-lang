@@ -349,7 +349,9 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * then meets the LATTICE ROWS on a whole side `min` or `max` —
  * `s < min(s, t)` is `F`, `min(s, t) < max(s, t)` is `¬(s = t)`,
  * `min(s, 3) < 5` is `T`, `min(s, t) < s` is `t < s`, `min(s, 5) < 3` is
- * `s < 3`, an order atom a row makes spelled again — then CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
+ * `s < 3`, an order atom a row makes spelled again — then THE MINUEND
+ * ROW on a side whose form is a monus, `z < (z ∸ d) ∸ d` is `F` and
+ * `(5 ∸ d) ∸ e < 6` is `T`, then CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
  * and BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `t < 2ⁿ − 1` is
  * `¬(t = 2ⁿ − 1)`, so `0 < t` is `¬(t = 0)`. Such an equation is spelled as
  * an equation of its regime, from the side as written: in `bv[8]`,
@@ -422,6 +424,12 @@ struct form_row {
 template <NodeType node>
 std::optional<form_row> form_row_of(const arith_form& f, size_t at, tref s,
 	const modular_word& k);
+
+/// §1 the MONUS `a ∸ b` the whole form @p f is: its FORM ROW with `k = 1`
+/// and no rest, at the first `min` or `max` summand and operand that read
+/// so; nothing when none does.
+template <NodeType node>
+std::optional<form_row> monus_of(const arith_form& f);
 
 // --- in-memory size and the leaf hazard -------------------------------------------
 

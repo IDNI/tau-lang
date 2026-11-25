@@ -1297,7 +1297,20 @@ On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
   `min(s, k) ≤ k ≤ max(s, k)`, `min(s, k)` being `s` below `k` and
   `max(s, k)` above it. An order atom a row makes is spelled again, the
   rows first; it is smaller than its input, so the spelling ends. A side
-  spelled as a complement `m′` is not read. In the plain regime no atom a row or a lattice equation takes is
+  spelled as a complement `m′` is not read.
+  THE MINUEND ROW, beside them, before CONSTANT RIGHT and BOUNDARY: a
+  side `E` whose form is a MONUS — FORM ROW (§1) at one of its `min` or
+  `max` summands and one operand of it, `k = 1`, with a REST of 0 — has
+  as its CHAIN its minuend `m` and, while `m` is again such a monus, the
+  chain of `m`. `s < E` is `F` when the chain of `E` holds `s`, compared
+  as the spelled nodes they are and a constant by its value; CONSTANT
+  RIGHT's spelling of it, `E < k`, `k` a nonzero constant, is `T` when
+  the chain holds `k ⊟ 1`. BOUNDARY's spelling is not read. In `bv[8]`,
+  `¬(z < (z ∸ d) ∸ d)` is `T`, and `(5 ∸ d) ∸ e < 6` is `T`. Exact: a
+  monus never exceeds its minuend, `a ∸ b ≤ a` over the integers in
+  `[0, 2ⁿ)`, so `E` lies at or below every member of its chain, and
+  `E ≤ k ⊟ 1` is `E < k` for `k ≠ 0`.
+  In the plain regime no atom a lattice row or a lattice equation takes is
   left by CONSTANT RIGHT or BOUNDARY, so an atom comes out the same as
   written and in their spelling: `k < min(s, k)` and
   `¬(min(s, k) < k ⊞ 1)` are both `F`, `max(s, 1) < 1` and
