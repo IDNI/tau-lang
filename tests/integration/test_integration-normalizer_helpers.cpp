@@ -904,3 +904,169 @@ TEST_SUITE("place_implicit_always") {
 		CHECK( r.has_error() );
 	}
 }
+
+// --- normalize_temporal_quantifiers ---------------------------------------------
+
+TEST_SUITE("normalize_temporal_quantifiers") {
+
+	tref walk(tref fm) {
+		auto r = normalize_temporal_quantifiers<node_t>(fm);
+		REQUIRE( r.has_value() );
+		return r.value();
+	}
+
+	tref walk(const char* fm) { return walk(parse_wff_or_fail(fm)); }
+
+	TEST_CASE("an always member and the sometimes of its complement are F") {
+		CHECK( tau::get(walk("(always o1[t] = 0) && "
+			"(sometimes o1[t] != 0)")).equals_F() );
+	}
+
+	TEST_CASE("an always member or the sometimes of its complement is T") {
+		CHECK( tau::get(walk("(always o1[t] = 0) || "
+			"(sometimes o1[t] != 0)")).equals_T() );
+	}
+
+	TEST_CASE("a member of the other connective holding an equal unit is absorbed") {
+		CHECK( matches_wff_mod_and_or(walk("(always o1[t] = 0) && "
+			"((always o1[t] = 0) || (sometimes o2[t] = 0))"),
+			"always o1[t] = 0") );
+		CHECK( matches_wff_mod_and_or(walk("(sometimes o1[t] = 0) || "
+			"((sometimes o1[t] = 0) && (always o2[t] = 0))"),
+			"sometimes o1[t] = 0") );
+	}
+
+	TEST_CASE("a time-free sometimes member joins the always member") {
+		tref fm = tau::build_wff_and(parse_wff_or_fail("sometimes x = 0"),
+			parse_wff_or_fail("always o1[t] = 0"));
+		CHECK( matches_wff_mod_and_or(walk(fm),
+			"always (x = 0 && o1[t] = 0)") );
+	}
+
+	TEST_CASE("sometimes members of equal lookback are merged") {
+		CHECK( matches_wff_mod_and_or(walk("(sometimes o1[t] = 0) || "
+			"(sometimes o2[t] = 0)"),
+			"sometimes (o1[t] = 0 || o2[t] = 0)") );
+	}
+
+	TEST_CASE("sometimes members of different lookback are not merged") {
+		CHECK( matches_wff_mod_and_or(walk("(sometimes o1[t] = 0) || "
+			"(sometimes o2[t-2] = 0)"),
+			"(sometimes o1[t] = 0) || (sometimes o2[t-2] = 0)") );
+	}
+
+	TEST_CASE("a sometimes member implied by the always member is dropped") {
+		CHECK( matches_wff_mod_and_or(walk(
+			"(always (o1[t] = 0 && o2[t] = 0)) && (sometimes o1[t] = 0)"),
+			"always (o1[t] = 0 && o2[t] = 0)") );
+	}
+
+	TEST_CASE("a sometimes member contradicting the always member is F") {
+		CHECK( tau::get(walk("(always (o1[t] = 0 && o2[t] = 0)) && "
+			"(sometimes (o1[t] != 0 && o3[t] = 0))")).equals_F() );
+	}
+
+	TEST_CASE("a sometimes member equal to a compound always member is dropped") {
+		CHECK( matches_wff_mod_and_or(walk(
+			"(always (o1[t] = 0 || o2[t] = 0)) && "
+			"(sometimes (o1[t] = 0 || o2[t] = 0))"),
+			"always (o1[t] = 0 || o2[t] = 0)") );
+	}
+
+	TEST_CASE("an always member reading further back is no context") {
+		const char* fm = "(always (o2[t] = 0 && o1[t-1] = 0)) && "
+			"(sometimes o2[t] != 0)";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("a sometimes member keeps its warm-up pin") {
+		const char* fm = "(always (o1[t-1] = 0 && o__warmup[t-1] = 0)) && "
+			"(sometimes (o2[t] = 0 && o__warmup[t-1] = 0))";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("a sometimes member entailed by another is dropped") {
+		CHECK( matches_wff_mod_and_or(walk("(sometimes (o1[t] = 0 && "
+			"o2[t] = 0)) && (sometimes o1[t] = 0)"),
+			"sometimes (o1[t] = 0 && o2[t] = 0)") );
+	}
+
+	TEST_CASE("an entailed sometimes member reading further back stays") {
+		const char* fm = "(sometimes o1[t] = 0) && "
+			"(sometimes (o1[t] = 0 || o2[t-2] = 0))";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("an always member entailing another is dropped") {
+		CHECK( matches_wff_mod_and_or(walk("(always (o1[t] = 0 && "
+			"o2[t] = 0)) || (always o1[t] = 0)"), "always o1[t] = 0") );
+	}
+
+	TEST_CASE("an entailing always member reading further back stays") {
+		const char* fm = "(always (o1[t] = 0 && o2[t-2] = 0)) || "
+			"(always o1[t] = 0)";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("an always member reading further back keeps the formula satisfiable") {
+		CHECK( sat_or_fail("(always (o2[t] = 0 && o1[t-1] = 0)) && "
+			"(sometimes o2[t] != 0).") );
+		CHECK( sat_or_fail("(always (o1[t-1] = 0 && o2[t] = 0)) && "
+			"(sometimes o2[t-3] != 0).") );
+	}
+
+	// The spec's rules are applied before normalize, so `p` reaches the
+	// placement expanded and each `o1` literal gets its own always.
+	TEST_CASE("an always member is no literal to resolve on") {
+		auto nso = get_nso_rr("p(x) := sometimes o2[t] = x. "
+			"(o1[t] = 0 && p(0)) || (o1[t] != 0 && p(0)).");
+		REQUIRE( nso.has_value() );
+		auto r = normalizer<node_t>(nso.value());
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"((always o1[t] = 0) && (sometimes o2[t] = 0)) || "
+			"((always o1[t] != 0) && (sometimes o2[t] = 0))") );
+	}
+
+	TEST_CASE("each path of the temporal layer has one always member") {
+		tref fm = spec_or_fail("(always o1[t] = 0) && "
+			"((always o2[t] = 0) || (sometimes o3[t] = 0)).");
+		auto r = normalize_with_temp_simp<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o1[t] = 0 && o2[t] = 0)) || "
+			"((always o1[t] = 0) && (sometimes o3[t] = 0))") );
+		CHECK( sat_or_fail(fm) );
+	}
+
+	// The front end refuses a bare formula beside an LTL operator.
+	TEST_CASE("a formula with an LTL operator gets its temporal-free parts normalized") {
+		tref fm = tau::build_wff_and(
+			parse_wff_or_fail("ex x (x = 0 && y = 0)"),
+			parse_wff_or_fail("(o1[t] = 0) U (o2[t] = 0)"));
+		CHECK( matches_wff_mod_and_or(walk(fm),
+			"(always y = 0) && ((o1[t] = 0) U (o2[t] = 0))") );
+	}
+
+	TEST_CASE("a result without a temporal variable comes back without always") {
+		tref fm = tau::build_wff_and(
+			parse_wff_or_fail("always (ex y o1[t] = y)"),
+			parse_wff_or_fail("x = 0"));
+		CHECK( matches_wff_mod_and_or(walk(fm), "x = 0") );
+	}
+
+	TEST_CASE("a nested wrapper is dropped with the last temporal variable") {
+		tref fm = tau::build_wff_always(tau::build_wff_and(
+			parse_wff_or_fail("ex y o1[t] = y"),
+			parse_wff_or_fail("sometimes x = 0")));
+		CHECK( matches_wff_mod_and_or(walk(fm), "x = 0") );
+	}
+
+	TEST_CASE("without normalized scopes a result without a temporal variable comes back without always") {
+		auto r = normalize_temporal_quantifiers<node_t, false>(
+			parse_wff_or_fail("(always x = 0) && "
+				"((always o1[t] = 0) || (sometimes o1[t] != 0))"));
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(), "x = 0") );
+	}
+}

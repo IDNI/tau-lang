@@ -634,8 +634,6 @@ result<tref> pointwise_revision_temporal(
 	// NOTE: We do NOT call normalizer<node>() here.
 	// The interpreter (make_interpreter / step) has already normalized
 	// the spec and the update before calling pointwise_revision.
-	// Calling normalizer on an already-normalized safety formula crashes
-	// in always_conjunction → build_wff_and (pre-existing codebase bug).
 
 	// Trivial cases
 	if (tau::get(update).equals_T()) return r.with_value(spec);

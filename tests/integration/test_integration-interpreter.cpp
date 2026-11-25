@@ -1418,7 +1418,7 @@ TEST_SUITE("with inputs and outputs") {
 	// Regression tests for GitHub #100: a guarded update with an initial
 	// condition was reported unsat. create_spec_partition splits the single
 	// always body into one always per clause and unsqueeze_always re-folded
-	// them through always_conjunction, which shifted the clause with the
+	// them with a shift, which moved the clause with the
 	// smaller lookback (the set branch, lookback 0) one step into the past.
 	// Instantiated at the start point, that clause constrained the input at
 	// time 0 -- an input the run never reads -- and for-all-inputs collapsed

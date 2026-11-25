@@ -262,6 +262,12 @@ int_t get_io_var_shift(tref io_var);
 template <NodeType node>
 int_t get_max_shift(const trefs& io_vars, bool ignore_temps = false);
 /**
+ * @brief Return the deepest lookback of @p fm: the largest get_io_var_shift
+ * over every io variable in it, nested temporal operators included.
+ */
+template <NodeType node>
+int_t get_deepest_lookback(tref fm);
+/**
  * @brief Return the largest absolute time point among the
  * initial-position variables of @p io_vars, or -1 when there is none.
  */

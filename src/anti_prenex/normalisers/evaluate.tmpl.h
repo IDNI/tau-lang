@@ -222,6 +222,18 @@ bool evaluates_true(tref d, const key_env<node>& env) {
 	return root == true;
 }
 
+template <NodeType node>
+bool literal_conjuncts_entail(tref e, tref d) {
+	if (formula_size<node>(d) > guard_size_max) return false;
+	return memoised<node, table::entail_memo>({ e, d }, [&] {
+		const key_env<node> env = env_plus_of<node>(
+			get_cnf_wff_clauses<node>(e)
+			| std::views::filter(is_literal<node>)
+			| std::views::transform(formula_literal_key<node>));
+		return env.both_ways || evaluates_true<node>(d, env);
+	});
+}
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #endif // __IDNI__TAU__ANTI_PRENEX__NORMALISERS__EVALUATE_TMPL_H__

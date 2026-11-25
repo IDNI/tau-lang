@@ -601,6 +601,17 @@ struct path_sweep {
 		return res;
 	}
 
+	/// @p root swept with the conjuncts of @p context in force; nullptr
+	/// when they contradict.
+	tref run_under(tref context, tref root) {
+		DBG(assert(tau::use_hooks);)
+		tref res = push_context(context) ? sweep(root) : nullptr;
+		pop_keys_to(0);
+		DBG(assert(markers.empty() && frames.empty() && undo.empty()
+			&& bound.empty() && ranges.empty() && range_undos.empty());)
+		return res;
+	}
+
 private:
 	// ── environment ───────────────────────────────────────────────────
 	/// `bound_mark`: the bound stack's depth when the key was pushed;
@@ -1042,6 +1053,30 @@ private:
 		return markers.push_back(m), n;
 	}
 
+	/// The keys of `open_join`'s loop for the conjuncts of @p context,
+	/// without a frame, a compound conjunct keyed as itself; `false` when
+	/// they contradict.
+	bool push_context(tref context) {
+		for (tref l : get_leaves<node>(context, L::land)) {
+			if (L::is_true(l)) continue;
+			if (L::is_false(l)) return false;
+			const tau& lc = tau::get(l)[0];
+			if (lc.is(L::land) || L::is_or_like(lc)) {
+				if (!find_active(l)) push_key(l, true);
+				continue;
+			}
+			const canon_t k = L::canon(l);
+			const bool value = !k.flipped;
+			if (const auto held = value_of(k.key)) {
+				if (*held != value) return false;
+				continue;
+			}
+			if (push_key(k.key, value)
+				|| push_asymmetry(k.key, value)) return false;
+		}
+		return true;
+	}
+
 	/// Pushes the keys `for_each_derived_key` derives from @p key; `true`
 	/// when a key in force says otherwise, which decides the join.
 	bool push_asymmetry(tref key, bool value) {
@@ -1285,6 +1320,27 @@ tref syntactic_path_simplification_unsat_on_unchanged_negations(tref fm) {
 		return syntactic_path_simplification_simplify_bf<node>(fm);
 	}
 	return syntactic_path_simplification_simplify_wff<node>(fm);
+}
+
+template <NodeType node>
+tref syntactic_path_simplification_under(tref context, tref fm) {
+	auto prepare = [](tref f) {
+		return normalize_atomic_formula_operators<node, false>(
+			to_nnf<node>(f));
+	};
+	LOG_TRACE << "syntactic_path_simplification_under/context: "
+		<< LOG_FM(context);
+	LOG_TRACE << "syntactic_path_simplification_under/fm: " << LOG_FM(fm);
+	path_sweep_options opts;
+	opts.tautologies = true;
+	const tref prepared = prepare(fm);
+	tref res = path_sweep<node, true>(opts).run_under(
+		prepare(context), prepared);
+	// The preparation alone is no simplification.
+	if (res == prepared) res = fm;
+	else if (res) res = push_negation_in<node>(res);
+	LOG_TRACE << "syntactic_path_simplification_under/res: " << LOG_FM(res);
+	return res;
 }
 
 template <NodeType node>

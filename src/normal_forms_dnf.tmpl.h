@@ -587,6 +587,17 @@ tref build_reduced_formula(const auto& paths, const auto& vars, bool is_cnf,
 	return not_equal_to_unequal<node>(reduced_fm);
 }
 
+/** @internal @copydoc sometimes_as_negated_always @endinternal */
+template <NodeType node>
+result<tref> sometimes_as_negated_always(tref n) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!is_child<node>(n, tau::wff_sometimes)) return r.with_value(n);
+	TAU_TRY(tref simp, syntactic_formula_simplification<node>(
+		tau::build_wff_neg(tau::trim2(n))));
+	return r.with_value(tau::build_wff_neg(tau::build_wff_always(simp)));
+}
+
 //TODO: decide if to treat xor in bf case
 // The reduced path representation of a DNF (CNF when is_cnf) formula or
 // term: its BDD variables and the joined, resolved paths over them, in the
@@ -600,18 +611,12 @@ dnf_cnf_to_reduced(tref fm, bool is_cnf) {
 	using tau = tree<node>;
 	result<std::pair<std::vector<std::vector<int_t>>, trefs>> r;
 	auto smt_replace = [&](tref n) -> tref {
-		if (is_child<node>(n, tau::wff_sometimes)) {
-			n = tau::trim2(n); // Remove quantifier
-			n = tau::build_wff_neg(n);
-			auto simp = syntactic_formula_simplification<node>(n);
-			if (!simp.has_value()) {
-				r.merge(std::move(simp));
-				return nullptr;
-			}
-			n = simp.value();
-			n = tau::build_wff_neg(tau::build_wff_always(n));
-			return n;
-		} else return n;
+		auto d = sometimes_as_negated_always<node>(n);
+		if (!d.has_value()) {
+			r.merge(std::move(d));
+			return nullptr;
+		}
+		return d.value();
 	};
 	LOG_TRACE << "dnf_cnf_to_reduced/fm: " << LOG_FM(fm);
 	bool is_wff = !tau::get(fm).is_term();

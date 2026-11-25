@@ -42,12 +42,6 @@ template <NodeType node>
 tref shift_const_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift);
 
 template <NodeType node>
-tref always_conjunction(tref fm1_aw, tref fm2_aw);
-
-template <NodeType node>
-tref merge_clause_always_statements(tref fm);
-
-template <NodeType node>
 tref squeeze_positives(tref n, size_t type_id);
 
 template <NodeType node>
@@ -268,6 +262,19 @@ result<tref> onf(tref n, tref var);
  */
 template <NodeType node, bool is_cnf = false>
 result<tref> reduce(tref fm);
+
+/**
+ * @brief Read a `sometimes` statement by the duality `sometimes φ` ≡
+ * `!always !φ`, the key under which reduce and the temporal walk compare it
+ * with `always` statements.
+ * @tparam node Tree node type.
+ * @param n A formula.
+ * @return `!always ψ`, ψ the `syntactic_formula_simplification` of `!φ`,
+ * when @p n is `sometimes φ`; @p n itself otherwise; or the error of the
+ * simplification.
+ */
+template <NodeType node>
+result<tref> sometimes_as_negated_always(tref n);
 
 /**
  * @brief Compute the reduced DNF of a Boolean function.

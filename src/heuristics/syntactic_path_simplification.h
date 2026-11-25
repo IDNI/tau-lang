@@ -117,6 +117,24 @@ template <NodeType node>
 tref syntactic_path_simplification_unchanged_negations(tref fm,
 	tref (*compound_neg)(tref) = nullptr);
 
+/**
+ * @brief `syntactic_path_simplification` of the formula @p fm with the
+ * conjuncts of @p context in force, as a conjunct is in force in its
+ * siblings: @p fm under the assumption that @p context holds. A compound
+ * conjunct is in force as itself only, so an identical subtree folds to T.
+ *
+ * Both are prepared as the plain entry prepares its input; when the sweep
+ * changes nothing, @p fm itself is returned.
+ *
+ * @tparam node Tree node type.
+ * @param context The formula whose conjuncts are assumed.
+ * @param fm The formula to simplify.
+ * @return @p fm simplified under @p context, or nullptr when the literal
+ * conjuncts of @p context contradict.
+ */
+template <NodeType node>
+tref syntactic_path_simplification_under(tref context, tref fm);
+
 /// A literal's KEY: the atom it is filed under, and whether the literal is
 /// that atom's complement.
 struct canon_t { tref key; bool flipped; };

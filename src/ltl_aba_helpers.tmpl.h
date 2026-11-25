@@ -238,16 +238,6 @@ static std::optional<int_t> atom_uniform_shift(tref atom) {
 	return shift;
 }
 
-// The deepest lookback anywhere in @p body, nested operators included:
-// the steps before the first one the body can be read at, which sizes the
-// window of the data game.
-template <NodeType node>
-static int_t body_max_shift(tref body) {
-	using tau = tree<node>;
-	auto io_vars = tau::get(body).select_top(is_child<node, tau::io_var>);
-	return get_max_shift<node>(io_vars, false);
-}
-
 // A rule whose body reads a past that does not exist yet is inactive, so
 // the guard depth is the deepest lookback anywhere in the body, nested
 // operators included -- see step_guard_prop. A lag on a program-set stream

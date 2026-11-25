@@ -189,9 +189,8 @@ tref push_negation_in(tref fm) {
 
 // The distribution step of to_dnf (an `&` of two DNFs at n) or to_cnf (cnf:
 // an `|` of two CNFs), followed by a reduce: n when distributing changes
-// nothing, nullptr with the reduce error merged into r. merge_always merges
-// the always statements of each clause before the reduce.
-template <NodeType node, bool cnf, bool merge_always = false>
+// nothing, nullptr with the reduce error merged into r.
+template <NodeType node, bool cnf>
 tref distribute_normal_form_layer(tref n, result<tref>& r) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
@@ -201,7 +200,6 @@ tref distribute_normal_form_layer(tref n, result<tref>& r) {
 	// "changed" even for a no-op distribution and pays a full reduce for
 	// nothing.
 	if (tau::get(d) == tau::get(n)) return n;
-	if constexpr (merge_always) d = merge_clause_always_statements<node>(d);
 	auto red = reduce<node, cnf>(d);
 	if (!red.has_value()) {
 		r.merge(std::move(red));
@@ -240,50 +238,6 @@ result<tref> to_dnf(tref fm) {
 		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, all, layer_to_dnf);
 	LOG_TRACE << "to_dnf/out: " << LOG_FM(out);
-	return r.with_value(out);
-}
-
-// The temporal layer of fm in DNF: like to_dnf, but the descent stops at
-// every temporal quantifier, whose body is left as it is. The always
-// statements of each clause are merged before every reduce (see
-// merge_clause_always_statements). A failed reduce travels in the returned
-// result.
-template <NodeType node>
-result<tref> temporal_layer_to_dnf(tref fm) {
-	using tau = tree<node>;
-	result<tref> r;
-	auto layer_to_dnf = [&](tref n) -> tref {
-		if (tau::get(n).child_is(tau::wff_and))
-			return distribute_normal_form_layer<node, false, true>(
-									n, r);
-		return n;
-	};
-	// Pushing `!` over `&&` splits a conjunction of always statements, so
-	// its operand is first put in DNF with each clause merged: the negation
-	// then reads the clause's always part as a whole.
-	auto pn = [&](tref n) {
-		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_neg) && tau::get(t[0].first())
-				.child_is(tau::wff_and))
-		{
-			tref c = t[0].first();
-			auto d = temporal_layer_to_dnf<node>(c);
-			if (!d.has_value()) {
-				r.merge(std::move(d));
-				return n;
-			}
-			if (tref m = merge_clause_always_statements<node>(
-				d.value()); m != c)
-					n = tau::build_wff_neg(m);
-		}
-		return push_negation_one_in<node>(n);
-	};
-	auto visit = [](tref n){
-		if (is_temporal_quantifier<node>(n)) return false;
-		return true;
-	};
-	tref out = pre_order<node>(fm).apply_unique_pure(pn, visit, layer_to_dnf);
-	if (r.has_error()) return r;
 	return r.with_value(out);
 }
 
@@ -381,75 +335,6 @@ tref shift_const_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift){
 				get_var_name_node<node>(io_var), tp + shift, type)));
 	}
 	return rewriter::replace<node>(fm, changes);
-}
-
-/**
- * @brief Conjunction of the bodies of two always statements.
- *
- * They form one always part, enforced from its deepest lookback (README
- * "Lookback initialization"), so the bodies are conjoined as they stand.
- * @param fm1_aw An always statement or its body.
- * @param fm2_aw An always statement or its body.
- * @return The conjunction of the two bodies, without the `always` wrapper;
- *         `T` and `F` operands are folded.
- */
-template <NodeType node>
-tref always_conjunction(tref fm1_aw, tref fm2_aw) {
-	using tau = tree<node>;
-	// Trim the always node if present
-	auto fm1 = is_child<node>(fm1_aw, tau::wff_always)
-				? tau::trim2(fm1_aw) : fm1_aw;
-	auto fm2 = is_child<node>(fm2_aw, tau::wff_always)
-				? tau::trim2(fm2_aw) : fm2_aw;
-	// Short-circuit identity: T ∧ x = x
-	// _T() returns a hash-wrapped node, so use address comparison.
-	if (fm1 == tau::_T()) return fm2;
-	if (fm2 == tau::_T()) return fm1;
-	if (fm1 == tau::_F()) return fm1;
-	if (fm2 == tau::_F()) return fm2;
-	return tau::build_wff_and(fm1, fm2);
-}
-
-/**
- * @brief Merge the always statements of each clause of a temporal DNF.
- *
- * A clause keeps its other conjuncts; every conjunct with a temporal
- * variable that is not a `sometimes` statement joins one always statement,
- * as normalize_temporal_quantifiers merges them after reduce.
- * @param fm A formula whose temporal layer is in DNF.
- * @return @p fm with at most one such always statement per clause.
- */
-template <NodeType node>
-tref merge_clause_always_statements(tref fm) {
-	using tau = tree<node>;
-	LOG_TRACE << "merge_clause_always_statements/fm: " << LOG_FM(fm);
-	tref res = tau::_F();
-	bool changed = false;
-	for (tref clause : get_dnf_wff_clauses<node>(fm)) {
-		tref always_part = tau::_T();
-		tref rest = tau::_T();
-		size_t merged = 0;
-		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
-			if (has_temp_var<node>(conj)
-				&& !is_child<node>(conj, tau::wff_sometimes))
-			{
-				always_part = always_conjunction<node>(
-					always_part, conj);
-				++merged;
-			} else rest = tau::build_wff_and(rest, conj);
-		}
-		if (merged > 1) {
-			clause = tau::build_wff_and(
-				tau::build_wff_always(always_part), rest);
-			changed = true;
-		}
-		res = tau::build_wff_or(res, clause);
-	}
-	if (!changed) res = fm;
-	else LOG_DEBUG << "Always statements of each clause merged before"
-		" reduce: " << LOG_FM(res);
-	LOG_TRACE << "merge_clause_always_statements/res: " << LOG_FM(res);
-	return res;
 }
 
 /**

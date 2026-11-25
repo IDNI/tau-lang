@@ -2197,8 +2197,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// (README "Lookback initialization"); its unbounded continuation can
 	// read less far back, so the sometimes transformation is given this
 	// lookback explicitly.
-	const int_t aw_warm_up = aw_fm ? get_max_shift<node>(tau::get(aw_fm)
-			.select_top(is_child<node, tau::io_var>)) : 0;
+	const int_t aw_warm_up = aw_fm ? get_deepest_lookback<node>(aw_fm) : 0;
 	std::pair<tref, int_t> ev_t;
 	tref ubd_aw_fm = nullptr;
 	{

@@ -36,16 +36,16 @@ inline bool lean_decide_crosscheck_param = false;
 /**
  * @brief Normalize a Tau formula, handling both temporal and non-temporal cases.
  *
- * A formula without temporal operators is one part, normalized by
+ * Every formula goes through `normalize_temporal_quantifiers`. A formula
+ * without temporal operators is one part, normalized by
  * `normalize_non_temp`, which pushes and eliminates its quantifiers,
  * functional ones included, with `anti_prenexing::anti_prenex`
  * (anti_prenex/anti_prenex.h).
  *
- * For formulas with temporal operators, `normalize_parts` brings each
- * temporal-free part to `normalize_non_temp` and keeps its result; the
- * temporal operators keep their shape. Then the implicit `always` is made
- * explicit (`place_implicit_always`) and the temporal layer is normalized
- * via `normalize_temporal_quantifiers`. Cached per input under `TAU_CACHE`.
+ * In a formula with temporal operators the implicit `always` is made
+ * explicit first; then each temporal-free part goes once to
+ * `normalize_non_temp` (`normalize_parts`) and the temporal layer is
+ * normalized. Cached per input under `TAU_CACHE`.
  *
  * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
  * ba_pack_traits.h) elaborates the formula's atoms first, as
@@ -94,17 +94,7 @@ result<tref> normalize(tref form);
  * an error. Every node is rebuilt through the construction hooks, so
  * constant operands fold (`φ U F = F`, ...).
  *
- * With @p explicit_always, the walk of `place_implicit_always`: a part is
- * a maximal formula without a future operator
- * (`is_future_temporal_quantifier`), so a member holding only `S`/`T` joins
- * the part of its chain. Only a chain
- * with a future member has a part, no part is taken below a temporal
- * operator, and the `always` members of each `&&` chain above one are
- * merged as `flatten_always_conjuncts` merges them.
- *
  * @tparam node Tree node type.
- * @tparam explicit_always Whether the walk is the one of
- * `place_implicit_always`.
  * @param fm The formula; must not be null.
  * @param part Callable taking a temporal-free formula and returning its
  * `result<tref>`.
@@ -112,7 +102,7 @@ result<tref> normalize(tref form);
  * report of every part. After the first part that fails, no other part
  * is normalized and the result is that error.
  */
-template <NodeType node, bool explicit_always = false, typename part_fn_t>
+template <NodeType node, typename part_fn_t>
 result<tref> normalize_parts(tref fm, part_fn_t&& part);
 
 /**
@@ -121,10 +111,13 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part);
  * A formula without a temporal variable and without an LTL or CTL*
  * operator loses its `always`/`sometimes` wrappers. Otherwise one without a
  * future operator, plain or holding only `S`/`T`, goes under one `always` as
- * a whole, and in one with a future operator each part beside a future
- * member of its chain goes under one `always` (`normalize_parts` with
- * `explicit_always`), and the `always` members of each `&&` chain are
- * merged.
+ * a whole. In one with a future operator, data quantifiers are scoped first
+ * as `normalize_parts` scopes them; then, in each `&&`/`||` chain with a
+ * future member (`is_future_temporal_quantifier`) and no temporal operator
+ * above it, the members without a future operator go together under one
+ * `always`, so a member holding only `S`/`T` joins them, and the `always`
+ * members of each such `&&` chain are merged as `flatten_always_conjuncts`
+ * merges them.
  *
  * @tparam node Tree node type.
  * @param fm The formula; must not be null.
@@ -466,9 +459,10 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      applies (bounded by `max_def_passes`; an oscillating or unbounded
  *      expansion is an error).
  *   4. A formula left without temporal quantifiers, or with a full-LTL or
- *      CTL* operator, is returned as is; otherwise temporal layer
- *      simplification removes implied `always`/`sometimes` parts per DNF
- *      clause.
+ *      CTL* operator, is returned as is; otherwise each path of the
+ *      temporal layer (`expression_paths`) gets its `always` members merged
+ *      into one and its implied `always`/`sometimes` parts removed, and the
+ *      result is the disjunction of the paths.
  *
  * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
  * ba_pack_traits.h) elaborates the atoms before step 0.
@@ -593,31 +587,58 @@ result<tref> normalizer(tref fm);
 /**
  * @brief Normalize temporal quantifiers (`always`/`sometimes`) in a formula.
  *
- * A formula holding a full-LTL or CTL* operator is returned unchanged. One
- * without temporal variables loses its `always`/`sometimes` wrappers; one
- * with temporal variables but no temporal quantifier is wrapped in
- * `always`. Otherwise the temporal layer is converted to DNF and reduced, the
- * `always` parts of each clause are squeezed into one, and the clauses
- * without temporal variables are gathered under one `always`. When
- * `normalize_scopes` is `true`, each formula it puts below a temporal
- * quantifier, or returns without one, goes through `normalize_parts` with
- * `normalize_non_temp`.
+ * The implicit `always` is made explicit first (`place_implicit_always`). A
+ * formula holding a full-LTL or CTL* operator then has its temporal-free
+ * parts normalized and is returned with its temporal layer as it is, unless
+ * that removed its last such operator. A formula without temporal variables
+ * is one temporal-free part, without `always`/`sometimes` wrappers.
+ *
+ * Otherwise one walk goes up the temporal layer, the `&&`/`||` structure
+ * above the temporal quantifiers, with negations pushed onto the
+ * quantifiers (`!always φ` is `sometimes !φ`). A `sometimes` over a
+ * time-free body becomes `always`. At each `&&`/`||` chain, with `k` the
+ * deepest lookback of a member (`get_deepest_lookback`):
+ *  - equal members, by the key `sometimes β` ≡ `!always !β`
+ *    (`sometimes_as_negated_always`), are one; a member beside its dual
+ *    decides the chain; a member of the other connective holding a member
+ *    of the chain is absorbed;
+ *  - in a `&&` chain the `always` members merge into one
+ *    (`flatten_always_conjuncts`); in a `||` chain the `sometimes` members of
+ *    equal `k` merge into one; neither merges when one body of its kind
+ *    holds `always` or `sometimes`;
+ *  - in a `&&` chain the body of each `sometimes` member is simplified with
+ *    the conjuncts of an `always` body of no greater `k` in force
+ *    (`syntactic_path_simplification_under`), kept only when its `k` stays;
+ *    `sometimes a && sometimes b` drops `sometimes b` when `a ⊨ b` and
+ *    `k_b ≤ k_a`; in a `||` chain `always a || always b` drops `always a`
+ *    when `a ⊨ b` and `k_b ≥ k_a` (`literal_conjuncts_entail`).
+ *
+ * A result left without temporal variables loses every `always` and
+ * `sometimes`. The wrappers at its root are peeled off without another
+ * normalization, since the walk normalized the body below them; when a
+ * wrapper below them is dropped too, the result is one temporal-free part.
+ *
+ * When `normalize_scopes` is `true`, the temporal-free parts of a formula
+ * with an LTL or CTL* operator, each body below a temporal quantifier,
+ * merged ones included, a formula without temporal variables and the
+ * temporal-free part of the drop go through `normalize_parts` with
+ * `normalize_non_temp`; when `false` they stay as they are, and the
+ * wrappers are dropped all the same.
  *
  * @tparam node Tree node type.
  * @tparam normalize_scopes When `true` (default) also normalize inner formulas.
  * @param fm Formula to normalize.
  * @return Formula with normalized temporal quantifiers, or the error of the
- * DNF conversion, the reduction or a part.
+ * placement, a key or a part.
  *
  * @par Example
  * @code{.cpp}
- * // "(always x=0) && (always x=0)": the duplicate always-clauses squeeze
- * // together and the (now redundant) temporal wrapper is dropped entirely.
+ * // "(always o1[t] = 0) && (sometimes o1[t] != 0)": the sometimes member is
+ * // the dual of the always member, so the conjunction is F.
  * tref fm = get_nso_rr(
- *     "(always x = 0) && (always x = 0).").value().main->get();
+ *     "(always o1[t] = 0) && (sometimes o1[t] != 0).").value().main->get();
  * tref res = normalize_temporal_quantifiers<node_t>(fm).value();
- * // tau::get(res).to_str() == "x = 0"
- * CHECK( !tau::get(res).child_is(tau::wff_always) );
+ * CHECK( tau::get(res).equals_F() );
  * @endcode
  */
 template <NodeType node, bool normalize_scopes = true>

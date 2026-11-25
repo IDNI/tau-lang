@@ -841,6 +841,14 @@ int_t get_max_shift(const trefs& io_vars, bool ignore_temps) {
 	return max_shift;
 }
 
+/** @internal @copydoc get_deepest_lookback @endinternal */
+template <NodeType node>
+int_t get_deepest_lookback(tref fm) {
+	using tau = tree<node>;
+	return get_max_shift<node>(
+		tau::get(fm).select_top(is_child<node, tau::io_var>));
+}
+
 /** @internal @copydoc get_max_initial @endinternal */
 template <NodeType node>
 int_t get_max_initial(const trefs& io_vars) {

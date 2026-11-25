@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../foundations/fwd.h"
+#include "../foundations/options.h"
 #include "../foundations/dag.h"
 // The KEYs and RANGEs come from the path sweep, which this header assembles.
 #include "normal_forms.h"
@@ -115,6 +116,17 @@ key_env<node> env_plus_of(Keys&& keys);
  */
 template <NodeType node>
 bool evaluates_true(tref d, const key_env<node>& env);
+
+/**
+ * @brief Whether @p e ⊨ @p d by §3 ENTAILMENT's test: @p d folds to `T`
+ * under `ENV⁺(e)`, the KEYs of @p e's literal conjuncts, or `ENV⁺(e)` is
+ * contradictory. A verdict lives in `entail_memo`.
+ *
+ * Asked with the construction hooks on. `false` when @p d exceeds
+ * `guard_size_max`.
+ */
+template <NodeType node>
+bool literal_conjuncts_entail(tref e, tref d);
 
 } // namespace idni::tau_lang::anti_prenexing
 
