@@ -865,14 +865,14 @@ result<tref> normalize_non_temp(tref fm) {
 	}
 #endif // TAU_CACHE
 	tref result;
-	// The message of a question the entry's algebra cut off; without a time
-	// limit it is the only warning the entry gives.
 	std::string cut_off;
 	{
 		auto sg = r.open("anti_prenex");
 		auto pushed = anti_prenexing::anti_prenex<node>(fm);
 		for (const auto& n : pushed.report().nodes())
-			if (n.tag == code::warning) {
+			if (n.tag == code::warning && node_attr_value(
+				pushed.report(), n, label::timeout))
+			{
 				cut_off = pushed.report().str(n.key);
 				break;
 			}

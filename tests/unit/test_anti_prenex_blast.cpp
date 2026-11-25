@@ -1143,6 +1143,7 @@ TEST_CASE("T5: a call whose question the algebra's own budget cut off warns "
 		if (n.tag == code::warning)
 			warnings.emplace_back(r.report().str(n.key));
 	CHECK(warnings == std::vector{ bv_solve_timeout_message() });
+	CHECK(report_has_attr(r.report(), label::timeout));
 	CHECK(tau::get(r.value()).find_top(is_child_quantifier<node_t>)
 		!= nullptr);
 	CHECK(time_budget_exhausted().empty());
