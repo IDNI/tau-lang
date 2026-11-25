@@ -663,12 +663,17 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   arguments; from here on only
                                        //   substitution dirties one, and it
                                        //   re-simplifies what it touched (§1)
-    if φ carries no quantifier: return φ
+    if φ carries no quantifier: return DECIDE_LEFTOVERS(φ)
                                        // neither a formula binder nor a
                                        //   functional quantifier: nothing
                                        //   to push — a SIMPLIFICATION, with
-                                       //   no conversion (§4) and no
-                                       //   decision (below)
+                                       //   no conversion (§4); nothing that
+                                       //   holds a free variable is asked
+                                       //   for T or F, the one question
+                                       //   posed is an owner's ground
+                                       //   decision on a constant-only
+                                       //   piece, behind a check point
+                                       //   (below)
  2. φ′ ← ELIMINATE_BY_SUBSTITUTION(φ) ; if φ′ ≠ φ: φ ← SIMPLIFY(φ′)
                                        // no witness fired: φ stands as
                                        //   phase 1 simplified it
@@ -689,7 +694,8 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   nothing follows a weak pin, so
                                        //   it can only shrink the residual;
                                        //   DECIDE_LEFTOVERS: the units no
-                                       //   enclosing block meets (below);
+                                       //   enclosing block meets and the
+                                       //   constant-only pieces (below);
                                        //   FINISH_TERMS: the one spelling
                                        //   (§3)
     return CANONICALISE_BINDER_IDS(φ)
@@ -701,33 +707,39 @@ so every later step meets `¬(f = 0)` and, on an arithmetic type, `<` alone
 is numbered 3: the operator normalisation is part of phase 1.
 
 **Without a quantifier.** A formula that carries no quantifier after phase 1
-is returned there. The result is equivalent to the input, in NNF and in
-invariant 4's spelling; outside a temporal operator every atom and every
-reference argument is simplified (inv. 6) and `SIMPLIFY`'s two passes have
-run once. Nothing else holds: the form is not canonical, a second call may
-simplify further, a BA constant is not normalised, and a chain `SIMPLIFY`
-rewrote is not re-joined. The path reaches no check point and no FAIL, so
-`time_limit` does not bound it and it returns no warning.
+leaves there through `DECIDE_LEFTOVERS`, which meets no unit in it and
+decides its constant-only pieces alone. The result is equivalent to the
+input, in NNF and in invariant 4's spelling; outside a temporal operator
+every atom and every reference argument is simplified (inv. 6) and
+`SIMPLIFY`'s two passes have run once. Nothing else holds: the form is not
+canonical, a second call may simplify further, a BA constant is not
+normalised, and a chain `SIMPLIFY` rewrote is not re-joined. The path
+reaches no FAIL. Its one check point sits before each ground decision: a
+call that finds the limit past there returns its formula with the
+timeout's warning, like every other call.
 
 **Time limit.** Once a check point finds `time_limit` past, the call returns
 the partly pushed formula, sound as it stands (inv. 3), with one warning
 naming the timeout, which tells it from a call that finished. The clock is read
 wherever work multiplies — each case `EXPAND` builds, each arm
 `DECOMPOSE_ARMS` pushes, each branch the case witness emits — and before each
-`ASK` and each sweep of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`. A check
+`ASK`, each sweep of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`, and each
+ground decision of `DECIDE_LEFTOVERS`. A check
 point past the limit marks the call expired and takes the graceful exit
 beside it, as does every check point
 once the call met a FAIL (below): `EXPAND`,
 `DECOMPOSE_ARMS` and the case witness stop multiplying and return their input
 re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown`, and
-`DECIDE_FINITE_OPEN` `undecided`, without posing or sweeping. The push runs
+`DECIDE_FINITE_OPEN` `undecided`, without posing or sweeping;
+`DECIDE_LEFTOVERS` poses no ground decision, and its group stays. The push runs
 on, every later check point exiting the same way; phase 5 runs on the
 partly pushed formula, and an expired call returns it with the warning; a
 call that passes the limit without reaching a check point returns its
 result with no warning. A query `ASK` poses ends by the call's deadline, wherever the
 algebra can bound its decision, and may take all the time left; a query cut
 off there marks the call expired (§7). Without a limit the algebra's own
-bound, if any, applies. A query cut off before the call's deadline — its own
+bound, if any, applies. A ground decision reads no clock: once posed, the
+deadline does not bound it. A query cut off before the call's deadline — its own
 bound ran out, or the process deciding it failed — answers `unknown` too but
 does not mark the call expired; the call keeps the algebra's message of its
 first such cut-off and returns its result with one warning carrying it,
@@ -748,16 +760,23 @@ result alone.
 **FAIL.** A call that met a FAIL (§5, §7) returns an error, never a formula,
 even past its limit: a routing bug or an untyped block variable is no verdict,
 and it outranks the timeout. It is read with the timeout, once phase 4 ends,
-and phase 5 is skipped; it is read again after `DECIDE_LEFTOVERS`, whose
-sweeps meet the same FAILs as the push's. The error names the first FAIL's
-reason.
+and phase 5 is skipped; it is read again after phase 5's `DECIDE_LEFTOVERS`,
+whose sweeps meet the same FAILs as the push's. The error names the first
+FAIL's reason.
 
 ```
-DECIDE_LEFTOVERS(φ):                                   // phase 5
+DECIDE_LEFTOVERS(φ):                   // phase 5, and the phase 1 exit
     // The units at φ's formula level have no enclosing block left to close
     // and decide them (§4). The walk passes ∧, ∨, ¬ and the temporal
     // operators and never enters a unit's body, as DECIDE_CLOSED_UNITS'.
     // Only units whose binder's type has the finite row count.
+    // A CONSTANT-ONLY PIECE: a node at φ's formula level, under no temporal
+    // operator and outside every unit's body, that holds no variable, no
+    // capture, no stream, no reference and no temporal operator, holds a
+    // BA constant, and whose BA constants are all of one type whose owner
+    // declares a ground decision. The walk does not descend into a piece:
+    // the whole node is the piece, so an ∨ of two comparisons of such
+    // constants is one.
     ctx ← the knobs of the ctx table (§1), no block in scope
     replace each closed unit u by DECIDE_CLOSED_FINITE_UNIT(u, ctx)   // §7
     for each group G of open units:
@@ -776,19 +795,38 @@ DECIDE_LEFTOVERS(φ):                                   // phase 5
         F ⇒ the node G sits in becomes F     // q unsatisfiable: the ∧-node,
                                              //   or G's one unit
         else G stays
+    for each group P of pieces:
+        // P: the pieces of one type among the members of one ∧- or ∨-node;
+        //   a piece at the root is a group of its own.
+        q ← the members of P joined by that node's connective
+        if a CHECK POINT stops the call: P stays ; next P   // unposed (§3)
+        r ← the ground decision on q of the owner of P's type
+                                     // the owner reads plain terms: in
+                                     //   phase 5 q is handed over in
+                                     //   FINISH_TERMS' spelling (§3), as
+                                     //   ASK's key is (§7)
+        root:    T or F ⇒ φ becomes r
+        ∧-node:  T ⇒ every piece of P becomes T ;  F ⇒ the ∧-node becomes F
+        ∨-node:  F ⇒ every piece of P becomes F ;  T ⇒ the ∨-node becomes T
+        undecided ⇒ P stays
     return φ                     // the construction hooks fold each T and F
 ```
 
 A group of several units is a question the push never asked: units sharing a
 free variable can be jointly unsatisfiable, each satisfiable alone (§7, step
 6 of the router, and `FINITE_TIER2`). Each replacement is an equivalence, so a
-unit met in several groups takes any verdict one of them gives. The step sits
-after phase 5's `SIMPLIFY`s, whose propagation can replace a unit's last free
-variable, and before `FINISH_TERMS`, while the terms are still backed;
-nothing simplifies after it. The atomless and non-ABA ω-categorical rows
-pose no query (§7), so the step leaves their units as they stand. Past the
-limit the check points of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN` stop
-their sweeps, and the units they would decide stay (inv. 3).
+unit met in several groups takes any verdict one of them gives. A group of
+pieces is one ground decision on the pieces of one type that sit together,
+which the owner may decide where it decides no piece alone; the pieces of
+an ∨-node group as well, the units of one do not. In phase 5 the step sits
+after the `SIMPLIFY`s, whose propagation can replace a unit's last free
+variable, and before `FINISH_TERMS`, while the terms are still backed; on
+the phase 1 exit it meets plain terms and no unit. Nothing simplifies after
+it. The atomless and non-ABA ω-categorical rows pose no query (§7), so the
+step leaves their units as they stand. Past the limit the check points of
+`DECIDE_FINITE` and `DECIDE_FINITE_OPEN` stop their sweeps and the one
+before each ground decision stops it, and the units and pieces they would
+decide stay (inv. 3).
 
 ```
 ELIMINATE_BY_SUBSTITUTION(φ):                        // one global pass
@@ -3896,7 +3934,7 @@ inside it.
 | `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
-| `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit and one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group; it never re-enters the push |
+| `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit, one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group of units and one ground decision per group of pieces; it never re-enters the push |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
 | `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |
