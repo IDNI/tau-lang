@@ -731,7 +731,8 @@ bound, if any, applies. A query cut off before the call's deadline — its own
 bound ran out, or the process deciding it failed — answers `unknown` too but
 does not mark the call expired; the call keeps the algebra's message of its
 first such cut-off and returns its result with one warning carrying it,
-beside the timeout's warning when the call expired as well.
+tagged as a timeout (`label::timeout`), beside the timeout's warning when
+the call expired as well.
 Each exit is a taint source, so nothing it cut short is recorded (§1, cache
 scope). Termination does not rest on the limit: without one, every call ends
 (§8).
