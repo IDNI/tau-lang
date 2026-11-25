@@ -2341,8 +2341,8 @@ interpreter<node>::step(const assignment<node>& values)
 			// the general solve()'s unbounded growth on a repeated disequality
 			// system. Eligibility is checked on the raw, still-symbolic atom
 			// (grounding is pure substitution and preserves the bf_neq shape,
-			// but normalize_non_temp's boole-normal-form pass on direct_conj
-			// above can reshape it), so the fast path grounds its own copy.
+			// but normalize_non_temp on direct_conj above can reshape it),
+			// so the fast path grounds its own copy.
 			if (std::ranges::all_of(raw_atoms,
 					[](tref a) { return atomless_disequality_shaped<node>(a); })) {
 				trefs grounded_atoms;

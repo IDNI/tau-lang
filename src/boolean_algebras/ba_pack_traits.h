@@ -70,6 +70,21 @@ inline constexpr bool pack_has_arithmetic_theory_v =
 		std::make_index_sequence<
 			std::tuple_size_v<typename Node::bas_tuple>>{});
 
+/** @internal @brief Fold of @ref ba_has_ground_decision over a pack. */
+template <typename Node, std::size_t... Is>
+constexpr bool pack_has_ground_decision_impl(std::index_sequence<Is...>) {
+	using pack = typename Node::bas_tuple;
+	return (ba_has_ground_decision<Node, std::tuple_element_t<Is, pack>>
+		|| ...);
+}
+
+/** @brief `true` when any BA of @p Node's pack declares a ground decision. */
+template <typename Node>
+inline constexpr bool pack_has_ground_decision_v =
+	pack_has_ground_decision_impl<Node>(
+		std::make_index_sequence<
+			std::tuple_size_v<typename Node::bas_tuple>>{});
+
 /**
  * @brief Result of @p probe on the first BA of @p Node's pack that returns one.
  *

@@ -293,7 +293,7 @@ concept ba_has_closed_linear_decision = ba_has_descriptor_v<Node, BA>
 enum class closed_decision { plain, linear };
 
 /// decide_ground decides a formula without variables, streams or temporal
-/// operators whose constants are all of the type, which normalization leaves
+/// operators whose constants are all of the type, which simplification leaves
 /// standing when the type cannot decide its comparisons one at a time: true
 /// when it holds, false when not, nullopt when undecided.
 template <typename Node, typename BA>

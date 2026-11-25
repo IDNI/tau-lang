@@ -806,35 +806,6 @@ tref eliminate_functional_quantifiers(tref fm) {
 	return res;
 }
 
-// fm decided by the owner of its type when it has no variable, stream,
-// reference or temporal operator and its constants are all of one type
-// (pack_decide_ground); fm itself otherwise, including when the owner
-// cannot decide it.
-template <NodeType node>
-tref decide_ground_formula(tref fm) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.equals_T() || t.equals_F()) return fm;
-	if (t.find_top([](tref n) {
-		const auto& m = tau::get(n);
-		return m.is(tau::variable) || m.is(tau::capture)
-			|| m.is(tau::io_var) || m.is(tau::ref)
-			|| is_temporal_quantifier<node>(n);
-	})) return fm;
-	std::optional<size_t> type;
-	for (tref k : t.select_all(is<node, tau::ba_constant>)) {
-		const size_t ty = tau::get(k).get_ba_type();
-		if (type && *type != ty) return fm;
-		type = ty;
-	}
-	if (!type) return fm;
-	auto v = pack_decide_ground<node>(*type, fm);
-	if (!v) return fm;
-	LOG_DEBUG << "Ground formula decided by the owner of its type: "
-		<< LOG_FM(fm) << " is " << LOG_VAL(*v);
-	return *v ? tau::_T() : tau::_F();
-}
-
 // Assumes that the formula passed does not have temporal quantifiers
 // This normalization will not perform the temporal normalization
 /** @internal @copydoc normalize_non_temp @endinternal */
@@ -879,24 +850,9 @@ result<tref> normalize_non_temp(tref fm) {
 		TAU_TRY(result, std::move(pushed));
 	}
 	LOG_DEBUG << "Quantifiers pushed and eliminated: " << LOG_FM(result);
-	{
-		auto sg = r.open("term_boole_normal_form");
-		TAU_TRY(result, term_boole_normal_form<node>(result));
-	}
-	if (!result) {
-		return r.with_assert_check_error(code::internal_error,
-			"Boole normal form reduction produced no formula");
-	}
-	LOG_DEBUG << "Boole normal form of the quantifier-eliminated formula: "
-		<< LOG_FM(result);
 	// NOTE: Do NOT add `tau::reget` here. It strips the explicit bitwidth
 	// subtype from BV-typed nodes (io_vars and BV constants), causing
-	// get_bv_size assertions downstream. `fold_trivial_quantifiers` rebuilds
-	// only the ancestors of the nodes it folds, so it does not have that
-	// effect; the `is_non_temp_nso_*` predicates read this result as T, F or
-	// undecided, so a quantifier over a constant must not survive here.
-	result = fold_trivial_quantifiers<node>(result);
-	result = decide_ground_formula<node>(result);
+	// get_bv_size assertions downstream.
 	// A quantifier left after a cut-off may be one an answer would have
 	// removed: the unit of work ends undecided. With none left, another
 	// route decided the formula.

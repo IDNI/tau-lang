@@ -69,7 +69,7 @@ namespace idni::tau_lang::anti_prenexing {
  * `SIMPLIFY`; 4 `PROCESS_ALL_BLOCKS`; 5 `SIMPLIFY`, `DECIDE_LEFTOVERS`,
  * `FINISH_TERMS`, `FOLD_DEGENERATE_BINDERS`, `CANONICALISE_BINDER_IDS`. A
  * formula without a quantifier after phase 1 is returned there, simplified
- * and with no warning.
+ * and its constant-only pieces decided (`DECIDE_LEFTOVERS`).
  *
  * @param phi a `wff` node
  * @param kf  §1 `keep_functional` (fwd.h `keep_functional_fn`): a yes allows
@@ -82,10 +82,11 @@ namespace idni::tau_lang::anti_prenexing {
  *            entry; the push runs on and the call returns its partly pushed
  *            formula, sound as it stands (invariant 3). The clock is read
  *            at each case `EXPAND` builds, each arm `DECOMPOSE_ARMS` pushes,
- *            each case-witness branch, and before each solver query and
- *            finite sweep, so an input that reaches none of them returns in
- *            full whatever the limit. A solver query posed under it ends by
- *            the deadline where the algebra can bound it (§7 `ASK`). A call
+ *            each case-witness branch, and before each solver query,
+ *            finite sweep and ground decision, so an input that reaches none
+ *            of them returns in full whatever the limit. A solver query
+ *            posed under it ends by the deadline where the algebra can
+ *            bound it (§7 `ASK`); a ground decision reads no clock. A call
  *            started inside another ends by the earlier of its own deadline
  *            and the enclosing call's
  * @return the anti-prenexed formula, a `wff` node, with one warning in the
@@ -100,18 +101,26 @@ result<tref> anti_prenex(tref phi,
 		std::chrono::steady_clock::duration::max());
 
 /**
- * @brief §3 `DECIDE_LEFTOVERS(φ)`, phase 5: the finite units at @p phi's
- * formula level, which no enclosing block closes, decided where an engine
- * can.
+ * @brief §3 `DECIDE_LEFTOVERS(φ)`, phase 5 and the phase 1 exit: the finite
+ * units at @p phi's formula level, which no enclosing block closes, and its
+ * constant-only pieces, decided where an engine or an owner can.
  *
  * The walk passes the connectives and the temporal operators and never
- * enters a unit. A closed unit takes `decide_closed_finite_unit`. The open
- * units the sweep reads — not `finite_opaque`, pure or LINEAR — form a
- * group per ∧-node, and a unit outside an ∧-node one of its own, split by
- * algebra; each group is one `query_or_rewrap` with the open closing of
- * `decide_finite_open`, no solver. Valid makes each unit `T`, unsatisfiable
- * the node the group stands for `F`; else the group stays. With nothing
- * decided, @p phi comes back as the same node.
+ * enters a unit; it reads a node's terms only when the node has no free
+ * variable. A closed unit takes `decide_closed_finite_unit`. The open units
+ * the sweep reads — not `finite_opaque`, pure — form a group per ∧-node, and
+ * a unit outside an ∧-node one of its own, split by algebra; each group is
+ * one `query_or_rewrap` with the open closing of `decide_finite_open`, no
+ * solver. Valid makes each unit `T`, unsatisfiable the node the group stands
+ * for `F`; else the group stays.
+ *
+ * Every other `wff` node the walk meets with no free variable is a piece
+ * when it holds no variable, capture, stream, reference or temporal operator
+ * and holds BA constants, all of one type: `pack_decide_ground`, behind a
+ * check point, makes it `T` or `F`; undecided, or past the limit, it stays.
+ * A piece inside another is asked too. A pack whose owners declare no ground
+ * decision asks none. With nothing decided, @p phi comes back as the same
+ * node.
  */
 template <NodeType node>
 tref decide_leftovers(tref phi);

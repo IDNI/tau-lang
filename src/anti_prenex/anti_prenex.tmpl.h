@@ -13,8 +13,9 @@
  *
  * The phases run under the call's `call_scope` (ctx.h). Every check point
  * and every FAIL sits inside phase 4 or `decide_leftovers`, so the call's
- * failed flag is read right after each and its expired flag once phase 5 has
- * run; a formula that leaves after phase 1 reads neither.
+ * failed flag is read right after phase 4 and phase 5's `decide_leftovers`,
+ * and its expired flag once phase 5 has run. A formula that leaves after
+ * phase 1 holds no unit, so it meets no FAIL and reads the expired flag alone.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
@@ -43,6 +44,35 @@ bool carries_quantifier(tref phi) {
 		return is_child_quantifier<node>(n)
 			|| is_functional_quantifier<node>(n);
 	}) != nullptr;
+}
+
+/// §3 `DECIDE_LEFTOVERS` on a constant-only piece: @p fm decided by the
+/// owner's ground decision (`pack_decide_ground`) when it holds no variable,
+/// capture, stream, reference or temporal operator and its BA constants are
+/// all of one type; @p fm itself otherwise, when the owner leaves it
+/// undecided, or when a check point stops the call.
+template <NodeType node>
+tref decide_ground_formula(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.equals_T() || t.equals_F()) return fm;
+	if (t.find_top([](tref n) {
+		const auto& m = tau::get(n);
+		return m.is(tau::variable) || m.is(tau::capture)
+			|| m.is(tau::io_var) || m.is(tau::ref)
+			|| is_temporal_quantifier<node>(n);
+	})) return fm;
+	std::optional<size_t> type;
+	for (tref k : t.select_all(is<node, tau::ba_constant>)) {
+		const size_t ty = tau::get(k).get_ba_type();
+		if (type && *type != ty) return fm;
+		type = ty;
+	}
+	if (!type) return fm;
+	if (call_should_stop<node>()) return fm;
+	auto v = pack_decide_ground<node>(*type, fm);
+	if (!v) return fm;
+	return *v ? tau::_T() : tau::_F();
 }
 
 } // namespace anti_prenex_detail
@@ -89,9 +119,15 @@ tref decide_leftovers(tref phi) {
 			for (tref o : tau::get(m)[0].children())
 				if (tau::get(o).is(tau::wff)) head(o);
 		}
+		if constexpr (pack_has_ground_decision_v<node>)
+			if (tau::get(m).is(tau::wff) && !is_child_quantifier<node>(m)
+				&& get_free_vars<node>(m).empty())
+				if (const tref d = anti_prenex_detail::decide_ground_formula<
+					node>(m); d != m) decided.emplace(m, d);
 	};
 	auto up = [](tref) {};
 	pre_order<node>(phi).visit_unique(visit, skeleton, up);
+	if (decided.empty() && open.empty()) return phi;
 	auto decide = [&c](tref q) { return decide_finite<node>(q, c); };
 	auto close = [&c](tref all, tref ex) {
 		return decide_finite_open<node>(all, ex, c); };
@@ -141,6 +177,11 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	DBG(assert(tree<node>::use_hooks);)
 	phi = tree<node>::trim_right_sibling(phi);
 	const call_scope call(time_limit);
+	auto warn_if_expired = [&r] {
+		if (time_limit_expired())
+			r.warning("anti-prenexing hit its time limit; the result is "
+				"partly pushed");
+	};
 	// 0. Binder ids by depth: it makes every later substitution
 	//    capture-safe and lets alpha-variants share one node (§3).
 	phi = canonicalise_binder_ids<node>(phi);
@@ -151,10 +192,14 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	phi = normalize_operators<node>(phi);
 	phi = to_canonically_factored_nnf<node>(phi);
 	phi = simplify<node>(phi, regime::plain, {}, true);
-	// Nothing to push: the formula leaves simplified. Phase 1 reaches no
-	// check point and no FAIL, so no flag of the call is read (§3).
-	if (!anti_prenex_detail::carries_quantifier<node>(phi))
+	// Nothing to push: the formula leaves simplified, its constant-only
+	// pieces decided. With no unit it meets no FAIL, so only the expired
+	// flag is read (§3).
+	if (!anti_prenex_detail::carries_quantifier<node>(phi)) {
+		phi = decide_leftovers<node>(phi);
+		warn_if_expired();
 		return r.with_assert_check_value(phi);
+	}
 	// 2. The deep witness pass, then the global simplification it
 	//    leaves to its caller (§3, `TRY_WITNESS_DEEP`).
 	const tref pre_witness = phi;
@@ -169,9 +214,9 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	if (call_failed())
 		return r.with_assert_check_error(call_failure().kind,
 			call_failure().message);
-	// 5. The close: simplify, decide the units left, the ONE spelling,
-	//    drop the binders that bind nothing, and canonicalise the ids
-	//    again (§3).
+	// 5. The close: simplify, decide the units and the constant-only
+	//    pieces left, the ONE spelling, drop the binders that bind nothing,
+	//    and canonicalise the ids again (§3).
 	phi = simplify<node>(phi, regime::backed);
 	// Inside the push a weak pin can block a strict fold, but on the
 	// final result nothing follows it.
@@ -187,9 +232,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 		return tree<node>::get(m).is(tree<node>::BDD_ID);
 	}) == nullptr);)
 	phi = fold_degenerate_binders<node>(phi);
-	if (time_limit_expired())
-		r.warning("anti-prenexing hit its time limit; the result is "
-			"partly pushed");
+	warn_if_expired();
 	// The tag marks the cut-off for callers; its value is unused.
 	if (!call_cut_off().empty())
 		r.warning(call_cut_off(), {{ label::timeout, size_t{0} }});

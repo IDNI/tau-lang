@@ -177,11 +177,8 @@ tref fold_trivial_quantifiers(tref fm);
  * @brief Normalize a non-temporal formula.
  *
  * Assumes the formula contains no `always`/`sometimes` quantifiers. Applies
- * `anti_prenexing::anti_prenex` with no time limit, then
- * `term_boole_normal_form`, then `fold_trivial_quantifiers`, and finally lets
- * the owning BA decide a formula with no variable whose constants are all of
- * one type (`pack_decide_ground`). Cached under `TAU_CACHE`, the result also
- * as its own key.
+ * `anti_prenexing::anti_prenex` with no time limit. Cached under
+ * `TAU_CACHE`, the result also as its own key.
  *
  * When the algebra cut off a question of the entry and the result still holds
  * a quantifier, the budget is reported as exhausted
@@ -198,8 +195,7 @@ tref fold_trivial_quantifiers(tref fm);
  * @param fm Non-temporal formula to normalize; must not be null.
  * @return Normalized formula; an `invalid_argument` error for a null @p fm,
  * an `internal_error` when the widening answers no formula (an atom exceeds
- * the width cap) or the Boole normal form produces none, or the error of a
- * failing step.
+ * the width cap), or the error of a failing step.
  *
  * @par Example
  * @code{.cpp}
