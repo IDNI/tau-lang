@@ -84,7 +84,8 @@ census sign_census(tref phi, const block& X, size_t p) {
 		bool descend = false;
 		if (!fv_meets<node>(n, X)) ++k.free;
 		else if (is_junction<node>(n)) descend = true;
-		else if (is_child<node>(n, tau::bf_eq)) ++k.pos;
+		else if (is_child<node>(n, tau::bf_eq)
+			&& is_pure_equation<node>(n, &X)) ++k.pos;
 		else if (is_negated_equation<node>(n)) ++k.neg;
 		else ++k.other;
 		refuted = k.other > 0

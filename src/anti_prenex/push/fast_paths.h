@@ -37,10 +37,11 @@ namespace idni::tau_lang::anti_prenexing {
 /// §6 `SIGN_CENSUS`'s counts: one per X-touching leaf, one per maximal
 /// X-free subtree.
 struct census {
-	size_t pos   = 0;  ///< equations
+	size_t pos   = 0;  ///< equations PURE RELATIVE TO `X` (§1)
 	size_t neg   = 0;  ///< negated equations
-	size_t other = 0;  ///< an order atom, a unit, a reference, a temporal
-	                   ///< operator, or `¬` over one of these
+	size_t other = 0;  ///< an order atom, an impure equation, a unit, a
+	                   ///< reference, a temporal operator, or `¬` over one
+	                   ///< of these
 	size_t free  = 0;  ///< maximal subtrees `X` does not touch
 };
 
@@ -52,6 +53,9 @@ struct census {
  * A maximal X-free subtree is NEUTRAL: counted once in `free` and not
  * descended. An X-touching ∧/∨ is descended and counts nothing; every other
  * X-touching node is a leaf of the classification and is not descended.
+ * An equation not PURE RELATIVE TO `X` counts as `other`: 2b's squeeze
+ * would spell its arithmetic as a Boolean `l + r = 0` the router's
+ * arithmetic steps and the solver cannot read as written (§7).
  *
  * EARLY ABORT (invariant 8): the walk stops classifying the moment the counts
  * refute 2a and 2b at once — `other > 0`, or `pos > p` together with
