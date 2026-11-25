@@ -313,6 +313,26 @@ arithmetic form (NORMALIZE_ARITH, §3):
       elaborated input that is exact (3 ⊟ 5 is 2ⁿ − 2), although the
       construction hooks keep an underflowing constant difference symbolic
       while arithmetic is widened
+    s ∸ t, |s − t|  the MONUS, s − t when t < s and 0 otherwise, and the
+      DISTANCE of s and t, both over the integers in [0, 2ⁿ)
+    FORM ROW of a form f at one of its summands c·L, L a single min, max or
+      ≫ atom, against ONE operand s of L and a coefficient k ≠ 0:
+        L = min(s, t), c = −k   MONUS, minuend s, subtrahend t:
+                                f holds k × (s ∸ t) as k·AF(s) − k·L
+        L = max(s, t), c = k    MONUS, minuend t, subtrahend s:
+                                k × (t ∸ s) as k·L − k·AF(s)
+        L = s ≫ j, j a constant, c = −k
+                                SHIFT: k × (s ⊟ (s ≫ j)) as k·AF(s) − k·L
+        L = min(s, t), c = −2k  ABS: k × |s − t| as k·AF(s) + k·AF(t) − 2k·L
+      The row, its operands and its REST, f less the row's summands; none
+      when c fits no row. It reads only and builds no term, and s may be
+      any operand: what s, t and the rest must be is the caller's
+      condition. With k = 1 and a REST of 0 the whole form is s ∸ t or
+      |s − t|, in each of its spellings s ⊟ min(s, t), max(s, t) ⊟ t and
+      s ⊞ t ⊟ 2 × min(s, t). Exact under any wrap: over the integers
+      s − min(s, t) = s ∸ t, max(s, t) − s = t ∸ s, s − (s ≫ j) ≥ 0 and
+      s + t − 2·min(s, t) = |s − t|, so each row's summands are k times its
+      term modulo 2ⁿ
     WIDTH 1: on a type of width 1, ⊞ and ⊟ are + and × is ·; NORMALIZE_ARITH
       rewrites them so, and the term, now Boolean, goes to SIMPLIFY_TERM
       whole — it has no form. Met in the
@@ -3373,9 +3393,54 @@ once.
   `c < min(x, b)` beside the bound `¬(a < x)`, the second level stands back,
   and SPLIT MIN/MAX leaves `c < x ∧ c < b`.
 
+  FORM-LEVEL RANGE TERMS, read when no term of the table takes every
+  occurrence. A form holds `x` in one when its monomials holding `x` are
+  exactly the two of one FORM ROW (§1), read at the lattice or shift
+  summand holding `x` against the bare `x` as `s`, with `k` the
+  coefficient of the monomial `x` for a `min` or a shift and its negative
+  for a `max`, the other operand `t`, `j` or `E` and the REST free of `x`;
+  the forms are read after LATTICE PAIRS (§3), so a spelled form holds no
+  pair:
+
+  | monomials holding `x` | is | range of the renamed `x` | conjoined |
+  |---|---|---|---|
+  | `k·x`, `−k·min(x, t)` | `k × (x ∸ t)` | `[0, t′]` | `¬(t′ < x)` |
+  | `k·x`, `−k·(x ≫ j)` | `k × (x ⊟ (x ≫ j))` | `[0, F ⊟ (F ≫ j)]` | `¬((F ⊟ (F ≫ j)) < x)` |
+  | `−k·x`, `k·max(x, t)` | `k × (t ∸ x)` | `[0, t]` | `¬(t < x)` |
+  | `k·x`, `−2k·min(x, E)` | `k × \|x − E\| − k·E` | `[0, max(E, E′)]` | `¬(max(E, E′) < x)` |
+
+  WHERE: in a literal equation, on its difference `p`, so a pattern may
+  lie across `=`; anywhere else — an order-atom side, an operand of an
+  operator, a negative tree, a unit — on the form of each MAXIMAL SUM
+  holding `x` as a monomial, the topmost node read through `⊞ ⊟ × ≪ ′`
+  whose form holds the monomial `x`, the walk going on below one whose
+  form holds `x` only inside its atoms. Every form holding `x` must show
+  the same row with the same `t`, `j` or `E`; `k` may differ from form to
+  form. Every occurrence of `x` must lie in such a form or in a plain bound:
+  a lone copy of a table term beside the pattern, a third monomial holding
+  `x` and a pattern lying across `=` inside a tree or a unit decline. The
+  test reads every holder before a conjunct is touched, and the binder
+  test reads `t`, `j` or `E` as it reads `g`'s operands. The rename writes
+  each form as `k·x` plus its REST, which for the last row holds `−k·AF(E)`:
+  a literal equation is rebuilt as THE MULTIPLE rebuilds its own, the new
+  difference spelled against `0` through SIMPLIFY_ATOM; a maximal sum is
+  replaced, by content, by the term of its new form. Exact: each form is
+  `k·g(x)` plus a rest free of `x`, `g` the row's term, and as `x` runs
+  over the type `g` takes exactly the values of its range, so
+  `∃x.φ(g(x)) ≡ ∃x.(x ∈ range(g) ∧ φ(x))`, as for the table.
+  `max(x, t) ⊟ t` and `u ⊟ min(u, x)` hold `x` in one lattice atom, and are
+  the table's `max` and `min` rows. A firing removes the lattice or shift
+  atom from every form, so a tower of both kinds goes level by level, the
+  innermost level first: `min(x ⊟ (x ≫ 1), u)` loses `x ⊟ (x ≫ 1)` and
+  then its `min`, `min(x, t) ⊟ (min(x, t) ≫ 1)` its `min` and then the
+  shift. The first two rows go THROUGH BOUNDS (below) as `≫` does; the
+  last two are not monotone in `x` and decline beside any plain bound. The
+  range bounds are built through the hooks, so over a constant `E` the
+  last one folds.
+
   THROUGH BOUNDS, when `p` has a plain bound, read below for `p = x`. `g`
-  must be a `min`, `max`, `≫` or `/`: `x % c` is not monotone, and
-  declines. With `ℓ*` the lower
+  must be a `min`, `max`, `≫` or `/`, or a form-level `x ∸ t` or
+  `x ⊟ (x ≫ j)`: `x % c` is not monotone, and declines. With `ℓ*` the lower
   ends after strictness, `ℓ ⊞ 1` for `ℓ < x`, and `υ*` the upper ones,
   `υ ⊟ 1` for `x < υ`:
 
@@ -3385,7 +3450,7 @@ once.
   ```
 
   over every lower and upper end, `g(0) ≤ x` or `x ≤ g(F)` where a side has
-  none. Exact: each of the four maps is non-decreasing with steps of `0` or
+  none. Exact: each of the six maps is non-decreasing with steps of `0` or
   `1`, so it sends the interval `[max ℓ*, min υ*]` ONTO
   `[g(max ℓ*), g(min υ*)]`, no value skipped, and it commutes with `max`
   and `min`; FM_BOUNDS holds exactly when the interval is not empty, a
@@ -3396,9 +3461,11 @@ once.
   lowers of `max(x, t)` — a mapped end that is no constant is not written:
   `x ≤ min(υ*, t)` is `x ≤ υ* ∧ x ≤ t`, so the bound stays as it stands,
   strictness included, and the table's bound is conjoined once. On the
-  other side, and on both sides of `≫` and `/`, the mapped bound replaces
-  its bound, `¬(x < g[x ← ℓ*])` or `¬(g[x ← υ*] < x)`, and the table's
-  bound stands for a side with none; for `min` and `max` that side's
+  other side, and on both sides of `≫`, `/` and the two form-level rows,
+  the mapped bound replaces its bound, `¬(x < g[x ← ℓ*])` or
+  `¬(g[x ← υ*] < x)`, `g[x ← e]` of a form-level row being
+  `e ⊟ min(e, t)` or `e ⊟ (e ≫ j)`, and the table's bound stands for a
+  side with none; for `min` and `max` that side's
   `g(0) = 0` or `g(F) = F` adds nothing. Of FM_BOUNDS only what guards a
   replaced end is conjoined: its PAIR atoms when both sides have a bound,
   and the LONE atom of a strict end whose bound is replaced; a bound that
@@ -3416,7 +3483,8 @@ once.
   stays ENUMERATE's. THE WIDTH RULE, tested before a conjunct is touched:
   each mapped bound written passes the WIDTH GUARD's rule (§3),
   `|a′| ≤ max(|a|, B)`, `|a′| = |FV(ℓ) ∪ FV(g)|` and `|a|` the larger of
-  its bound's literal width and `|FV(g)|`; each PAIR atom passes THE PAIR
+  its bound's literal width and `|FV(g)|`, `FV(g)` of a form-level row
+  `{x} ∪ FV(t)`; each PAIR atom passes THE PAIR
   TEST (the arcs, below) of its two bounds. A bound that stays and the
   table's bound need none. A failure declines, and `x` stays.
 - THE PAIR RULE, once RANGE RENAME no longer applies to `x`: `x` and ONE
@@ -3872,7 +3940,10 @@ RENAME is safe: each atom it rewrites keeps or loses variables, its range
 bound holds only variables of an atom that held `g`, a bound on an operand
 written with `x` holds only variables of that bound, and an atom it builds
 through bounds holds those of `g` and one bound, or of two bounds, under
-the width rule. THE PAIR RULE is safe: each atom it rewrites keeps or
+the width rule; a form-level rename writes `k·x` for two monomials of one
+form, `k` a coefficient that form held, and for `|x − E|` subtracts
+`k·AF(E)`, whose variables the form held, so it brings no inverse and no
+mask. THE PAIR RULE is safe: each atom it rewrites keeps or
 loses variables, and its bound holds its two variables alone. SPLIT
 MIN/MAX is safe: each half is its literal with one side narrowed to an arm, so it
 brings no multiplier, no mask and no wider atom, and needs no width test.
@@ -4435,7 +4506,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, RANGE RENAME at most once per operator above the candidate, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half strictly smaller than its literal, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
@@ -4472,9 +4543,9 @@ how long a caller waits.
   sees the original.
 - **Word-level moves beyond the isolation are not specified.**
   `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
-  slot, a range term over a variable or one bijection in it, through
-  its plain bounds and level by level, or a pair of variables entering
-  through their `min` and `max` — counts, takes plain
+  slot, a range term over a variable or one bijection in it, or a
+  form-level one, through its plain bounds and level by level, or a pair
+  of variables entering through their `min` and `max` — counts, takes plain
   bounds, short arcs of constant length and, inside a window, short arcs
   with small coefficients or ends anchored at a constant offset from it,
   and takes a last variable by
@@ -4483,7 +4554,8 @@ how long a caller waits.
   variable that also has Boolean content; a variable entering one sum
   through two slots; a complement, a `⊞ k` or an `|p − E|` level of a
   range term above a level that left a bound, which is not monotone in the
-  bare variable; ARCS and ENUMERATE with several block variables left, which would
+  bare variable, and likewise the form-level `t ∸ x` and `|x − E|` beside a
+  plain bound; ARCS and ENUMERATE with several block variables left, which would
   recurse locally on each case under one shared case budget; the coset
   form of ARCS for one common coefficient `2ᵛ` on `x`, which rounds each
   start up to a multiple of `2ᵛ`; ENUMERATE through binder units; the

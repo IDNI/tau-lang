@@ -16,6 +16,16 @@
 
 namespace idni::tau_lang {
 
+inline arith_form arith_form_scaled(const arith_form& f,
+	const modular_word& k)
+{
+	arith_form r(f.constant * k);
+	for (const arith_summand& s : f.terms)
+		if (modular_word c = s.c * k; !c.is_zero())
+			r.terms.push_back({ s.m, std::move(c) });
+	return r;
+}
+
 namespace normalize_arith_detail {
 
 using monomial = arith_monomial;
@@ -28,19 +38,10 @@ bool monomial_less(const monomial& a, const monomial& b) {
 	return std::ranges::lexicographical_compare(a, b, subtree_less<node>{});
 }
 
-/// @p f times @p k; a summand whose coefficient vanishes drops.
-inline form scaled(const form& f, const modular_word& k) {
-	form r(f.constant * k);
-	for (const summand& s : f.terms)
-		if (modular_word c = s.c * k; !c.is_zero())
-			r.terms.push_back({ s.m, std::move(c) });
-	return r;
-}
-
 /// The complement bridge: `f'` is `-f - 1`.
 inline form complement(const form& f) {
 	const modular_word one(f.constant.width(), 1);
-	form r = scaled(f, -one);
+	form r = arith_form_scaled(f, -one);
 	r.constant = r.constant - one;
 	return r;
 }
@@ -197,7 +198,7 @@ struct pass {
 			if (const info* i = find_info(op.second()))
 				if (const auto k = shift_amount(i->f)) {
 					const modular_word one(width_of(type), 1);
-					return record(scaled(
+					return record(arith_form_scaled(
 						child_form(op.first(), type),
 						one.shl(*k)));
 				}
@@ -275,8 +276,8 @@ struct pass {
 	form product(tref l, tref r, size_t type) {
 		const form& a = child_form(l, type);
 		const form& b = child_form(r, type);
-		if (a.terms.empty()) return scaled(b, a.constant);
-		if (b.terms.empty()) return scaled(a, b.constant);
+		if (a.terms.empty()) return arith_form_scaled(b, a.constant);
+		if (b.terms.empty()) return arith_form_scaled(a, b.constant);
 		const modular_word one(width_of(type), 1);
 		auto factor = [&](const form& f, tref c) {
 			return f.terms.size() == 1 && f.constant.is_zero()
@@ -405,7 +406,7 @@ struct pass {
 					-modular_word(width_of(type), 1) }) };
 			const signed_form parts[] = { { &ab[0], false },
 				{ &ab[1], false }, { &ab[2], false } };
-			pairs.push_back(scaled(arith_form_sum<node>(parts),
+			pairs.push_back(arith_form_scaled(arith_form_sum<node>(parts),
 				f.terms[x.i].c));
 		}
 		if (pairs.empty()) return std::nullopt;
@@ -654,7 +655,7 @@ arith_equation normalize_arith_equation(tref l, tref r,
 		return { nullptr, nullptr, d.constant.is_zero() };
 	if (const auto s = std::ranges::find_if(d.terms,
 		[](const summand& m) { return !m.c.is_half(); });
-		s != d.terms.end() && !s->c.le_half()) d = scaled(d, -one);
+		s != d.terms.end() && !s->c.le_half()) d = arith_form_scaled(d, -one);
 	size_t v = width;
 	for (const summand& s : d.terms) v = std::min(v, s.c.valuation());
 	if (d.constant.valuation() < v) return { nullptr, nullptr, false };

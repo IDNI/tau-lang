@@ -367,6 +367,15 @@ bool range_operand(tref p, tref x) {
 	return f && bijective_summand<node>(*f, x).has_value();
 }
 
+/// Does the form @p f hold the variable @p x bare in a monomial?
+template <NodeType node>
+bool holds_bare(const arith_form& f, tref x) {
+	return std::ranges::any_of(f.terms, [x](const arith_summand& s) {
+		return std::ranges::any_of(s.m, [x](tref a) {
+			return is_bare<node>(a, x); });
+	});
+}
+
 /// `u·m + e ≤ 2ⁿ − 1` over the integers.
 inline bool fits_word(const modular_word& u, const modular_word& m,
 	const modular_word& e)
@@ -602,10 +611,31 @@ private:
 		tref g = nullptr, bound = nullptr;
 		std::vector<size_t> replaced;
 		trefs atoms;
+		/// A FORM-LEVEL range term: its row, `g` its lattice or shift atom
+		/// and `t` that atom's other operand; each literal equation's new
+		/// difference, by conjunct in holder order, and each maximal sum's
+		/// new form.
+		std::optional<form_row::kind> row;
+		tref t = nullptr;
+		std::vector<std::pair<size_t, arith_form>> differences;
+		std::vector<std::pair<tref, arith_form>> sums;
 	};
 	/// RANGE RENAME's test on the variable @p i, its move built in @p mv
 	/// before any conjunct is touched; false when the move does not apply.
 	bool range_term(size_t i, range_move& mv);
+	/// FORM-LEVEL RANGE TERMS' test on the variable @p i, its holders
+	/// @p others outside the plain bounds, into @p mv and @p binders.
+	bool form_term(size_t i, std::span<const size_t> others, range_move& mv,
+		trefs& binders);
+	/// Does every occurrence of @p x in @p n lie in a maximal sum holding a
+	/// form-level range term of @p mv's row? Each sum met goes into @p mv,
+	/// the first fixing the row; @p binders as for `inside_range_term`.
+	bool form_inside(tref n, tref x, range_move& mv, trefs& binders);
+	/// The new form of @p f, which holds the monomial @p x, when its
+	/// monomials holding it are exactly the two of @p mv's row; the first
+	/// fixes the row.
+	std::optional<arith_form> form_copy(const arith_form& f, tref x,
+		range_move& mv) const;
 	/// THROUGH BOUNDS, the part of `range_term` past `g`: the plain bounds
 	/// @p bounds mapped through `g` into @p mv, the variable's other holders
 	/// @p others; false when it stands back or declines.
@@ -1507,30 +1537,152 @@ template <NodeType node>
 bool part_isolation<node>::range_term(size_t i, range_move& mv) {
 	if (!facts(i).range_read) return false;
 	const tref x = xs[i];
-	tref g = nullptr, bound = nullptr;
-	trefs binders;
 	std::vector<size_t> bounds, others;
 	for (size_t k : vs[i].holders) {
 		// A literal that may bound the operand, read once `g` is known.
 		const std::span<const occurrence> os = cs[k].r.of(x);
 		if ((cs[k].order && os.size() == 1
 			&& os[0].kind == occurrence_kind::affine)
-			|| plain_bound(cs[k], os))
-		{
-			bounds.push_back(k);
-			continue;
-		}
-		if (!inside_range_term(cs[k].c, x, g, bound, binders)) return false;
-		others.push_back(k);
+			|| plain_bound(cs[k], os)) bounds.push_back(k);
+		else others.push_back(k);
 	}
-	if (g == nullptr) return false;
+	mv = {};
+	trefs binders;
+	if (!std::ranges::all_of(others, [&](size_t k) {
+			return inside_range_term(cs[k].c, x, mv.g, mv.bound, binders); })
+		|| mv.g == nullptr)
+	{
+		mv = {};
+		binders.clear();
+		if (!form_term(i, others, mv, binders)) return false;
+	}
 	// A binder above a copy of `g` binding a variable of `g` would let the
 	// bound take that variable out of its scope. Tested once `g` is fixed.
-	if (std::ranges::any_of(get_free_vars<node>(g), [&binders](tref v) {
+	if (std::ranges::any_of(get_free_vars<node>(mv.g), [&binders](tref v) {
 		return std::ranges::any_of(binders, [v](tref b) {
 			return tree<node>::subtree_equals(b, v); }); })) return false;
-	mv = { g, bound, {}, {} };
+	// `t ∸ x` and `|x − E|` are not monotone in `x`.
+	if (!bounds.empty() && mv.row && (*mv.row == form_row::kind::abs
+		|| tau::get(mv.g)[0].is(tau::bf_max))) return false;
 	return bounds.empty() || through_bounds(i, bounds, others, mv);
+}
+
+template <NodeType node>
+bool part_isolation<node>::form_term(size_t i, std::span<const size_t> others,
+	range_move& mv, trefs& binders)
+{
+	using tau = tree<node>;
+	using kind = form_row::kind;
+	const tref x = xs[i];
+	for (size_t k : others) {
+		const read_conjunct<node>& e = cs[k];
+		// A literal equation is read on its difference, across `=`.
+		if (e.r.is_equation() && holds_bare<node>(e.r.form(0), x)) {
+			std::optional<arith_form> f = form_copy(e.r.form(0), x, mv);
+			if (!f) return false;
+			mv.differences.emplace_back(k, std::move(*f));
+			continue;
+		}
+		if (!form_inside(e.c, x, mv, binders)) return false;
+	}
+	if (!mv.row) return false;
+	const tref xt = term_of_var(x);
+	auto not_lt = [](tref u, tref w) {
+		return build_wff_neg<node>(build_bf_lt<node>(u, w)); };
+	// The range of the renamed `x`, built through the hooks.
+	switch (*mv.row) {
+	case kind::monus:
+		mv.bound = not_lt(tau::get(mv.g)[0].is(tau::bf_max) ? mv.t
+			: build_bf_neg<node>(mv.t), xt);
+		break;
+	case kind::shift:
+		mv.bound = not_lt(build_bf_sub<node>(constant(top),
+			build_bf_shr<node>(constant(top), mv.t)), xt);
+		break;
+	case kind::abs:
+		mv.bound = not_lt(build_bf_max<node>(mv.t,
+			build_bf_neg<node>(mv.t)), xt);
+		break;
+	}
+	return true;
+}
+
+template <NodeType node>
+bool part_isolation<node>::form_inside(tref n, tref x, range_move& mv,
+	trefs& binders)
+{
+	using tau = tree<node>;
+	using th = term_handle<node>;
+	bool inside = true;
+	auto in_bdd = [&](bref r, bool leaf) {
+		return inside = leaf ? form_inside(bdd::get_var_term(r), x, mv,
+			binders) : !tau::subtree_equals(bdd::get_var(r), x);
+	};
+	auto visit = [&](tref m) {
+		if (!inside) return false;
+		const tau& t = tau::get(m);
+		if (t.is(tau::variable)) {
+			inside = !tau::subtree_equals(m, x);
+			return false;
+		}
+		if (is_logical_or_functional_quant<node>(m))
+			binders.push_back(tau::trim_right_sibling(t.first()));
+		if (!t.is(tau::bf) && !t.is(tau::wff)) return true;
+		if (!free_in<node>(m, x)) return false;
+		if (!t.is(tau::bf)) return true;
+		if (th::is_bdd_backed(m)) {
+			bdd::visit_nodes(th::convert_to_handle(m).get(), in_bdd);
+			return false;
+		}
+		if (!is_arith_form_operator<node>(t[0].get_type())) return true;
+		// The topmost sum holding the monomial `x`; below one holding `x`
+		// only inside its atoms the walk goes on.
+		const arith_form* f = arith_form_of<node>(m);
+		if (!f || !holds_bare<node>(*f, x)) return true;
+		std::optional<arith_form> nf = form_copy(*f, x, mv);
+		if (!nf) inside = false;
+		else mv.sums.emplace_back(tau::trim_right_sibling(m), std::move(*nf));
+		return false;
+	};
+	pre_order<node>(n).visit_unique(visit);
+	return inside;
+}
+
+template <NodeType node>
+std::optional<arith_form> part_isolation<node>::form_copy(const arith_form& f,
+	tref x, range_move& mv) const
+{
+	using tau = tree<node>;
+	// The monomial `x` and the one other monomial holding `x`.
+	std::optional<size_t> bare, at;
+	for (size_t j = 0; j < f.terms.size(); ++j) {
+		const arith_monomial& m = f.terms[j].m;
+		if (std::ranges::none_of(m, [x](tref a) { return free_in<node>(a, x); }))
+			continue;
+		if (!bare && m.size() == 1 && is_bare<node>(m[0], x)) bare = j;
+		else if (!at) at = j;
+		else return std::nullopt;
+	}
+	if (!bare || !at) return std::nullopt;
+	const arith_summand& sx = f.terms[*bare];
+	const tref l = f.terms[*at].m[0];
+	const bool max = tau::get(l).child_is(tau::bf_max);
+	const modular_word k = max ? -sx.c : sx.c;
+	std::optional<form_row> r = form_row_of<node>(f, *at, sx.m[0], k);
+	if (!r) return std::nullopt;
+	const tref t = is_bare<node>(r->a, x) ? r->b : r->a;
+	if (free_in<node>(t, x) || std::ranges::any_of(r->rest.terms,
+		[x](const arith_summand& s) {
+			return std::ranges::any_of(s.m, [x](tref a) {
+				return free_in<node>(a, x); }); })) return std::nullopt;
+	// Every form shows one row, its operator and its operand.
+	if (!mv.row) mv.row = r->row, mv.g = tau::trim_right_sibling(l), mv.t = t;
+	else if (*mv.row != r->row || max != tau::get(mv.g).child_is(tau::bf_max)
+		|| !tau::subtree_equals(t, mv.t)) return std::nullopt;
+	arith_form kx{ modular_word(width) };
+	kx.terms.push_back({ sx.m, k });
+	const arith_signed_form parts[] = { { &r->rest, false }, { &kx, false } };
+	return arith_form_sum<node>(parts);
 }
 
 template <NodeType node>
@@ -1541,7 +1693,10 @@ bool part_isolation<node>::through_bounds(size_t i,
 	using tau = tree<node>;
 	const tref x = xs[i], g = mv.g;
 	const tau& op = tau::get(g)[0];
-	const bool min = op.is(tau::bf_min), max = op.is(tau::bf_max);
+	// A form-level row maps through `x ⊟ g`, with no conjunctive side.
+	const bool form = mv.row.has_value();
+	const bool min = !form && op.is(tau::bf_min);
+	const bool max = !form && op.is(tau::bf_max);
 	// `x % c` is not monotone.
 	if (op.is(tau::bf_mod)) return false;
 	// STAND-BACK: the split leaves `x` in plain bounds, with no lattice end.
@@ -1575,8 +1730,9 @@ bool part_isolation<node>::through_bounds(size_t i,
 	}
 	// `g[p ← e]`, built through the hooks, which fold constants.
 	auto mapped = [&](tref e) {
-		return tau::get(tau::bf, tau::get(op.value.nt, left ? e : l,
+		const tref m = tau::get(tau::bf, tau::get(op.value.nt, left ? e : l,
 			left ? r : e));
+		return form ? build_bf_sub<node>(e, m) : m;
 	};
 	auto value = [this](tref t) -> std::optional<modular_word> {
 		const auto bits = pack_modular_bits<node>(type, t);
@@ -1664,11 +1820,26 @@ bool part_isolation<node>::range_rename(size_t i) {
 	const tref xt = term_of_var(x);
 	const typename tau::descent_guard guard = holding<node>(x);
 	const std::vector<size_t> hs = vs[i].holders;
+	auto term = [this](const arith_form& f) {
+		return arith_form_term<node>(scaled({ &f, f.terms.size() }, one),
+			type);
+	};
+	subtree_map<node, tref> image;
+	for (const auto& [n, f] : mv.sums) image.emplace(n, term(f));
+	auto d = mv.differences.begin();
 	bool progress = false;
 	for (size_t h : hs) {
 		if (cs[h].c == nullptr) continue;
-		const tref m = subst_term<node>(cs[h].c, mv.g, xt, regime::backed,
-			guard);
+		tref m;
+		if (d != mv.differences.end() && d->first == h) {
+			// As THE MULTIPLE rebuilds its literals.
+			m = build_bf_eq<node>(term(d++->second),
+				constant(modular_word(width)));
+			if (cs[h].r.negated()) m = build_wff_neg<node>(m);
+			m = simplify_atom<node>(m, regime::backed);
+		} else m = mv.row
+			? subst_term<node>(cs[h].c, image, regime::backed, guard)
+			: subst_term<node>(cs[h].c, mv.g, xt, regime::backed, guard);
 		progress = progress || !tau::subtree_equals(m, cs[h].c);
 		replace(h, m);
 		if (unsat) return true;

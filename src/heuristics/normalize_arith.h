@@ -55,6 +55,10 @@ struct arith_signed_form {
 	bool minus;
 };
 
+/// @p f times @p k; a summand whose coefficient vanishes drops.
+inline arith_form arith_form_scaled(const arith_form& f,
+	const modular_word& k);
+
 /// The sum of the nonempty @p parts, of one width: their summands gathered,
 /// sorted once and merged, so a chain of k summands costs k log k.
 template <NodeType node>

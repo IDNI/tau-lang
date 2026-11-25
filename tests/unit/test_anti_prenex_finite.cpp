@@ -5093,3 +5093,214 @@ TEST_CASE("S24: declined") {
 }
 
 } // TEST_SUITE
+
+// --- RANGE RENAME's form-level rows ------------------------------------------------
+
+namespace {
+
+/// Is @p x free in a `min`, `max` or `≫` of @p n?
+bool under_lattice_or_shift(tref n, tref x) {
+	return tau::get(finished(n)).find_top([x](tref m) {
+		const tau& t = tau::get(m);
+		return (t.is(tau::bf_min) || t.is(tau::bf_max) || t.is(tau::bf_shr))
+			&& ap::free_in<node_t>(m, x);
+	}) != nullptr;
+}
+
+/// The form-level rows free `x` of every `min`, `max` and `≫` in
+/// `ex x (body)` over bv[n], ENUMERATE off, in the SAFE pass and in the ALL
+/// pass, which agrees with brute force; with @p safe it takes `x` out by
+/// safe moves alone.
+void check_form(const std::string& body, size_t n, bool safe) {
+	CAPTURE(body);
+	const knob_guard no_enum(ap::enum_max, 0);
+	fixture f = make(ex_x(body).c_str());
+	const std::optional<tref> s = safe_pass(f);
+	REQUIRE(s.has_value());
+	CHECK(!under_lattice_or_shift(*s, f.P[0]));
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	CHECK(!under_lattice_or_shift(*r, f.P[0]));
+	if (safe) {
+		CHECK(!unsafe);
+		CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	}
+	CHECK(bv_equivalent(ap::rewrap<node_t>(*r, f.P), brute_ex_x(body, n)));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: RANGE RENAME form-level") {
+
+TEST_CASE("S25: every row and coefficient against brute force at bv[3] and "
+	"bv[4]")
+{
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		auto k = [n](uint64_t v) {
+			return "{ " + std::to_string(v) + " }:bv["
+				+ std::to_string(n) + "]";
+		};
+		const std::string x = w("x"), t = w("t");
+		const uint64_t half = uint64_t{1} << (n - 1);
+		// `k·g` for the row `g` of each coefficient; the abs row's `−2k`
+		// vanishes at `2ⁿ⁻¹`.
+		auto rows = [&](uint64_t c, bool abs) {
+			const std::string kx = c == 1 ? x : k(c) + " * " + x;
+			auto times = [&](uint64_t d, const std::string& a) {
+				return d == 1 ? a : k(d) + " * " + a; };
+			if (abs) return std::vector<std::string>{ kx + " - "
+				+ times(2 * c, "min(" + x + ", " + w("e") + ")") };
+			return std::vector<std::string>{
+				kx + " - " + times(c, "min(" + x + ", " + t + ")"),
+				kx + " - " + times(c, "(" + x + " >> " + k(1) + ")"),
+				times(c, "max(" + t + ", " + x + ")") + " - " + kx };
+		};
+		for (uint64_t c : { uint64_t{1}, uint64_t{3}, half })
+			for (const std::string& g : rows(c, false)) {
+				check_form(g + " + " + w("v") + " = " + w("d"), n, c == 1);
+				check_form(g + " < " + w("u"), n, false);
+			}
+		for (uint64_t c : { uint64_t{1}, uint64_t{3}, half / 2 }) {
+			const std::string g = rows(c, true)[0];
+			check_form(g + " + " + w("v") + " = " + w("d"), n, c == 1);
+			check_form(g + " < " + w("u"), n, false);
+		}
+		// Across `=`, inside `≫`, two forms of different `k`.
+		check_form(x + " + " + w("v") + " = min(" + x + ", " + t + ") + "
+			+ w("d"), n, true);
+		check_form("((" + x + " - min(" + x + ", " + t + ")) >> " + k(1)
+			+ ") + " + w("v") + " = " + w("d"), n, true);
+		check_form(x + " - min(" + x + ", " + t + ") + " + w("v") + " = "
+			+ w("d") + " && " + k(3) + " * " + x + " - " + k(3)
+			+ " * min(" + x + ", " + t + ") < " + w("u"), n, false);
+		// A tower with a table level above and below.
+		check_form("min(" + x + " - (" + x + " >> " + k(1) + "), " + w("u")
+			+ ") + " + w("v") + " = " + w("d"), n, true);
+		check_form("min(" + x + ", " + t + ") - (min(" + x + ", " + t
+			+ ") >> " + k(1) + ") + " + w("v") + " = " + w("d"), n, true);
+		// A maximal sum in a negative tree and in a unit.
+		const std::string at_d = x + " - min(" + x + ", " + t + ") + "
+			+ w("v") + " = " + w("d");
+		check_form(at_d + " && (" + x + " - min(" + x + ", " + t + ") < "
+			+ w("u") + " || " + w("a") + " = " + w("b") + ")", n, false);
+		check_form(at_d + " && all y (!(y:bv[" + std::to_string(n)
+			+ "] = " + k(0) + ") || " + x + " - min(" + x + ", " + t
+			+ ") < y:bv[" + std::to_string(n) + "])", n, false);
+	}
+}
+
+TEST_CASE("S25: the first two rows through bounds against brute force") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		auto k = [n](uint64_t v) {
+			return "{ " + std::to_string(v) + " }:bv["
+				+ std::to_string(n) + "]";
+		};
+		const std::string x = w("x");
+		const std::string terms[] = { x + " - min(" + x + ", " + w("t") + ")",
+			x + " - min(" + k(5) + ", " + x + ")",
+			x + " - (" + x + " >> " + k(1) + ")" };
+		const std::string lowers[] = { "", w("lo") + " < " + x,
+			"!(" + x + " < " + w("lo") + ")", k(2) + " < " + x };
+		const std::string uppers[] = { "", x + " < " + w("hi"),
+			"!(" + w("hi") + " < " + x + ")", x + " < " + k(6) };
+		for (const std::string& g : terms)
+			for (const std::string& lo : lowers)
+				for (const std::string& hi : uppers) {
+					std::string body = g + " + " + w("v") + " = " + w("d");
+					for (const std::string* b : { &lo, &hi })
+						if (!b->empty()) body = *b + " && " + body;
+					check_form(body, n, true);
+				}
+	}
+}
+
+TEST_CASE("S25: what is written") {
+	SUBCASE("each row alone, then SOLVE") {
+		struct row { const char* src; const char* bound; };
+		const row rows[] = {
+			{ "ex x (x:bv[8] - min(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]).",
+				"!(t:bv[8]' < d:bv[8] - v:bv[8])." },
+			{ "ex x (x:bv[8] - (x:bv[8] >> { 1 }:bv[8]) + v:bv[8] "
+				"= d:bv[8]).", "!({ 128 }:bv[8] < d:bv[8] - v:bv[8])." },
+			{ "ex x (max(x:bv[8], t:bv[8]) - x:bv[8] + v:bv[8] = d:bv[8]).",
+				"!(t:bv[8] < d:bv[8] - v:bv[8])." },
+			{ "ex x (x:bv[8] + e:bv[8] - { 2 }:bv[8] * min(x:bv[8], e:bv[8]) "
+				"+ v:bv[8] = d:bv[8]).",
+				"!(max(e:bv[8], e:bv[8]') < d:bv[8] - v:bv[8])." } };
+		for (const row& r : rows) {
+			CAPTURE(r.src);
+			fixture f = make(r.src);
+			const auto iso = isolate(f);
+			check_eliminated(iso, f);
+			check_atoms(iso.indep, { r.bound });
+		}
+	}
+	SUBCASE("the abs term over a constant: its range bound folds") {
+		fixture f = make("ex x (x:bv[8] - { 2 }:bv[8] "
+			"* min(x:bv[8], { 5 }:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+		check_atoms(iso.indep, { "!({ 250 }:bv[8] < d:bv[8] - v:bv[8] "
+			"+ { 5 }:bv[8])." });
+	}
+	SUBCASE("x ∸ t through a strict lower, the range bound above") {
+		fixture f = make("ex x (lo:bv[8] < x:bv[8] && x:bv[8] "
+			"- min(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < { 255 }:bv[8].",
+			"!(d:bv[8] - v:bv[8] < lo:bv[8] + { 1 }:bv[8] "
+				"- min(lo:bv[8] + { 1 }:bv[8], t:bv[8])).",
+			"!(t:bv[8]' < d:bv[8] - v:bv[8])." });
+	}
+	SUBCASE("in a backed leaf: x left at a Boolean position") {
+		fixture f = make("ex x ((x:bv[8] - min(x:bv[8], t:bv[8])) & a:bv[8] "
+			"= b:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(!left_holds(iso, tau::bf_min));
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("a shift row through both bounds") {
+		fixture f = make("ex x (!(x:bv[8] < lo:bv[8]) && x:bv[8] < hi:bv[8] "
+			"&& x:bv[8] - (x:bv[8] >> { 1 }:bv[8]) + v:bv[8] = d:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < hi:bv[8].",
+			"!(d:bv[8] - v:bv[8] < lo:bv[8] - (lo:bv[8] >> { 1 }:bv[8])).",
+			"!(hi:bv[8] - { 1 }:bv[8] - ((hi:bv[8] - { 1 }:bv[8]) "
+				">> { 1 }:bv[8]) < d:bv[8] - v:bv[8])." });
+	}
+}
+
+TEST_CASE("S25: declined") {
+	for (const char* src : {
+		// two forms of different `t`
+		"ex x (x:bv[8] - min(x:bv[8], a:bv[8]) + v:bv[8] = d:bv[8] "
+			"&& x:bv[8] - min(x:bv[8], b:bv[8]) < u:bv[8]).",
+		// a lone copy of `min(x, t)` beside the pattern
+		"ex x (x:bv[8] - min(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8] "
+			"&& min(x:bv[8], t:bv[8]) < u:bv[8]).",
+		// `t ∸ x` and `|x − E|` beside a bound
+		"ex x (x:bv[8] < c:bv[8] "
+			"&& max(x:bv[8], t:bv[8]) - x:bv[8] + v:bv[8] = d:bv[8]).",
+		"ex x (!(x:bv[8] < c:bv[8]) && x:bv[8] - { 2 }:bv[8] "
+			"* min(x:bv[8], e:bv[8]) + v:bv[8] = d:bv[8]).",
+		// the pattern across `=` inside a tree
+		"ex x (x:bv[8] + v:bv[8] = min(x:bv[8], t:bv[8]) + d:bv[8] "
+			"|| w:bv[8] = e:bv[8]).",
+		// a third monomial holding `x`
+		"ex x (x:bv[8] - min(x:bv[8], t:bv[8]) + (x:bv[8] >> { 1 }:bv[8]) "
+			"= d:bv[8])." })
+	{
+		check_declined(src);
+	}
+}
+
+} // TEST_SUITE

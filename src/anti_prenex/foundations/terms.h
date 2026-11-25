@@ -43,6 +43,7 @@
 
 #include "fwd.h"
 #include "dag.h"
+#include "heuristics/normalize_arith.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -392,6 +393,35 @@ tref norm_equation(tref atom, regime rg = regime::plain);
  */
 template <NodeType node>
 const arith_form* arith_form_of(tref t);
+
+/// §1 a FORM ROW: what a form holds at one lattice or shift summand.
+struct form_row {
+	enum class kind : unsigned char {
+		/// `k × (a ∸ b)`, minuend `a`, subtrahend `b`.
+		monus,
+		/// `k × (a ⊟ (a ≫ b))`, `b` a constant.
+		shift,
+		/// `k × |a − b|`.
+		abs
+	};
+	kind row;
+	tref a, b;
+	/// The form less the row's summands.
+	arith_form rest;
+};
+
+/**
+ * @brief §1 the FORM ROW of the form @p f at its summand @p at, `c·L`,
+ * against the operand @p s of `L` and the coefficient @p k: MONUS for
+ * `L = min(s, t)`, `c = −k` and for `L = max(s, t)`, `c = k`; SHIFT for
+ * `L = s ≫ j`, `j` a constant, `c = −k`; ABS for `L = min(s, t)`,
+ * `c = −2k`. Nothing when `L` is no single such atom, @p s none of its
+ * operands, or `c` fits no row. Reads only: @p s may be any operand, and
+ * what it, the other operand and the rest must be is the caller's test.
+ */
+template <NodeType node>
+std::optional<form_row> form_row_of(const arith_form& f, size_t at, tref s,
+	const modular_word& k);
 
 // --- in-memory size and the leaf hazard -------------------------------------------
 

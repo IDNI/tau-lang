@@ -266,13 +266,22 @@ struct isolation {
  * `g`'s range is conjoined as a bound on `x`, in both passes. It repeats
  * at the pivot's turn while it applies, one level of a tower each time.
  * Declined when `x` occurs elsewhere or a binder above a copy of `g` binds
- * a variable of `g`. THROUGH BOUNDS, beside a plain bound, `g` is no `%`,
+ * a variable of `g`. When no table term takes every occurrence, FORM-LEVEL
+ * copies are read instead: forms — a literal equation's difference, else
+ * the form of each maximal sum holding the monomial `x` — whose monomials
+ * holding `x` are the two of one FORM ROW (`form_row_of`) over the bare
+ * `x`, all one row with one other operand `t`, `j` or `E`: `k × (x ∸ t)`,
+ * `k × (x ⊟ (x ≫ j))`, `k × (t ∸ x)` or `k × |x − E| − k·E`. Each form
+ * becomes `k·x` plus its rest, and the range `[0, t′]`, `[0, F ⊟ (F ≫ j)]`,
+ * `[0, t]` or `[0, max(E, E′)]` is conjoined; the last two decline beside a
+ * plain bound. THROUGH BOUNDS, beside a plain bound, `g` is no `%`,
  * and each bound is mapped through `g`, a kept bound on a bijection being
  * written with `x` for `p`: a
  * mapped end that folds to a constant replaces its bound; on the
  * conjunctive side, the uppers of `min` and the lowers of `max`, any other
- * end leaves its bound as it stands; elsewhere the mapped bound replaces
- * it. FM_BOUNDS's PAIR atoms, or the LONE atoms of the replaced strict
+ * end leaves its bound as it stands; elsewhere, a form-level row's
+ * `e ⊟ g[x ← e]` included, the mapped bound replaces it. FM_BOUNDS's PAIR
+ * atoms, or the LONE atoms of the replaced strict
  * ends, are conjoined, and the range bound only where its side keeps a
  * bound or has none. It stands back when every copy of `g` is the lattice
  * term of a literal SPLIT MIN/MAX reads as a row, the other side free of
@@ -342,6 +351,8 @@ struct isolation {
  * unread, unreadable or may bound its operand, once, pruned at subtrees free
  * of it and at copies of `g`, reading the memoised form of each operand it
  * tries, and collects the binders it passes for its binder test on the way;
+ * when that walk fails, a second one reads the memoised form of each
+ * maximal sum and builds one rest per form;
  * through bounds it builds one mapped end per bound and tests the width of
  * each pair of bounds off the cached sets. THE PAIR RULE searches the
  * pivot's holders for its first copy, then walks the holders of the pair

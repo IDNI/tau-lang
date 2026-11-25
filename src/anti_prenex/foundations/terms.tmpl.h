@@ -1076,6 +1076,51 @@ const arith_form* arith_form_of(tref t) {
 		return normalize_arith_form<node>(t, simplify_plain<node>); });
 }
 
+template <NodeType node>
+std::optional<form_row> form_row_of(const arith_form& f, size_t at, tref s,
+	const modular_word& k)
+{
+	using tau = tree<node>;
+	using kind = form_row::kind;
+	const arith_summand& l = f.terms[at];
+	if (l.m.size() != 1 || k.is_zero()) return std::nullopt;
+	const tau& t = tau::get(l.m[0]);
+	if (!t.is(tau::bf)) return std::nullopt;
+	const tau& op = t[0];
+	const bool min = op.is(tau::bf_min), shift = op.is(tau::bf_shr);
+	if (!min && !shift && !op.is(tau::bf_max)) return std::nullopt;
+	const tref a = tau::trim_right_sibling(op.first());
+	const tref b = tau::trim_right_sibling(op.second());
+	s = tau::trim_right_sibling(s);
+	// The other operand, or the shift's constant amount.
+	tref o = nullptr;
+	if (shift) {
+		if (tau::subtree_equals(a, s)
+			&& pack_modular_bits<node>(t.get_ba_type(), b)) o = b;
+	} else if (tau::subtree_equals(a, s)) o = b;
+	else if (tau::subtree_equals(b, s)) o = a;
+	const arith_form* fs = o ? arith_form_of<node>(s) : nullptr;
+	if (!fs) return std::nullopt;
+	const bool max = !min && !shift;
+	const bool abs = min && l.c == -(k + k);
+	if (!abs && l.c != (max ? k : -k)) return std::nullopt;
+	const arith_form* ft = abs ? arith_form_of<node>(o) : nullptr;
+	if (abs && !ft) return std::nullopt;
+	// The rest: `f` less `c·L`, less `k·AF(s)` (plus it for a `max`), and
+	// for ABS less `k·AF(t)`.
+	arith_form lone(modular_word(k.width()));
+	lone.terms.push_back(l);
+	const arith_form ks = arith_form_scaled(*fs, k);
+	std::optional<arith_form> kt;
+	arith_signed_form parts[4] = { { &f, false }, { &lone, true },
+		{ &ks, !max }, {} };
+	size_t n = 3;
+	if (abs) parts[n++] = { &kt.emplace(arith_form_scaled(*ft, k)), true };
+	return form_row{ shift ? kind::shift : abs ? kind::abs : kind::monus,
+		max ? o : s, max ? s : o,
+		arith_form_sum<node>(std::span(parts, n)) };
+}
+
 // --- in-memory size and the leaf hazard -------------------------------------------
 
 template <NodeType node>
