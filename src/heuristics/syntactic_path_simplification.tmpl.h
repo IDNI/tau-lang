@@ -640,10 +640,9 @@ private:
 	/// applies to a node only if none of its free variables is bound by
 	/// a binder entered since the key was pushed -- a binder entered
 	/// before it binds the very variable the key talks about. The test
-	/// runs at a match, so a key's free variables are asked for (once;
-	/// `get_free_vars` caches them) only when the key matches something:
-	/// a binder pushed as a compound key never has its body's variables
-	/// collected unless an identical binder occurs among its siblings.
+	/// runs at a match, and `narrow_relevance` asks no compound key for its
+	/// free variables, so a binder pushed as a compound key has its body's
+	/// variables collected only if an identical binder is matched or checked.
 	trefs bound;
 	subtree_unordered_map<node, std::vector<size_t>> bound_at;
 	/// The id of the environment's current state and the source of the
@@ -781,8 +780,15 @@ private:
 	};
 	std::vector<frame> frames;
 
-	frame* innermost_join() {
-		if (frames.empty() || frames.back().kind != frame::join) return nullptr;
+	/// The innermost join when the node entered is one of its members or
+	/// inner wrappers: its grandparent in this sweep's walk is the join's
+	/// top or a spine wrapper. A deeper node equal to a position is no position.
+	frame* member_join() {
+		const size_t s = markers.size();
+		if (s < sweep_base + 2) return nullptr;
+		if (const kind_t k = markers[s - 2].kind; k != join_top && k != spine)
+			return nullptr;
+		DBG(assert(frames.back().kind == frame::join);)
 		return &frames.back();
 	}
 	void open_scope(trefs suspended) {
@@ -809,14 +815,26 @@ private:
 		binder_,     // put its variable on the bound stack
 		literal_pos, // a literal conjunct's position; may hold a scope / a bound variable
 	};
+	/// The keys in force that may fire inside a node: `relevant[begin, end)`
+	/// and the keys `undo` holds from `undo_depth` on. A node not checked
+	/// itself hands on its parent's.
+	struct relevance {
+		size_t begin = 0, end = 0, undo_depth = 0;
+		bool independent = false; // no key in force is relevant to it
+	};
 	struct marker {
 		tref orig; kind_t kind; bool scoped;
 		/// The environment's version when the node was entered. `up`
 		/// is back at that state by the time it memoises.
 		uint64_t version;
 		bool bound; // the node's binder variable is on the bound stack
+		relevance rel{};
 	};
 	std::vector<marker> markers;
+	/// The stack the markers' `relevance` ranges index.
+	trefs relevant;
+	/// The markers below it belong to the walk this re-sweep runs inside.
+	size_t sweep_base = 0;
 	bool no_descend = false;
 
 	tref finish(marker m, tref result) {
@@ -827,14 +845,12 @@ private:
 	}
 
 	// ── memo: (node, environment version) -> result ───────────────────
-	// Per call while any key is in force; across calls (GC-swept,
-	// TAU_CACHE-gated) when none is, where the result depends on the node
-	// alone -- at the root of every call this is the entry cache, and at
-	// every subtree outside any conjunction's reach it is what makes a
-	// near-repeat call cost only its touched paths. A suspended key still
-	// counts as in force: the gate is `undo.empty()`, which is the cheap
-	// and conservative side.
+	// An independent node has its result under no keys, kept under
+	// `keyless` and across calls (GC-swept, TAU_CACHE-gated); any other
+	// node's result is kept under the environment's version.
 	struct memo_key { tref orig; uint64_t version; };
+	/// The version of the environment without keys, the one a sweep starts at.
+	static constexpr uint64_t keyless = 0;
 	struct memo_hash {
 		size_t operator()(const memo_key& k) const {
 			std::uint64_t seed = 0;
@@ -871,12 +887,12 @@ private:
 	}
 
 	const tref* memo_find(const marker& m) const {
-		if (undo.empty()) {
-			if (auto* g = global_memo(opts)) if (auto it = g->find(m.orig); it != g->end())
-				return &it->second;
-			return nullptr;
-		}
-		if (auto it = memo.find(memo_key{m.orig, m.version}); it != memo.end())
+		const bool node_only = m.rel.independent;
+		if (auto it = memo.find(memo_key{m.orig,
+				node_only ? keyless : m.version}); it != memo.end())
+			return &it->second;
+		if (!node_only) return nullptr;
+		if (auto* g = global_memo(opts)) if (auto it = g->find(m.orig); it != g->end())
 			return &it->second;
 		return nullptr;
 	}
@@ -885,14 +901,41 @@ private:
 		// environment is the one `down` saw -- the state the marker's
 		// version names.
 		DBG(assert(m.version == version);)
-		if (undo.empty()) {
-			// Stored trimmed: a value shared across calls must not carry
-			// the sibling of the position that first produced it.
-			if (auto* g = global_memo(opts))
-				g->emplace(m.orig, tau::trim_right_sibling(res));
+		if (!m.rel.independent) {
+			memo.emplace(memo_key{m.orig, m.version}, res);
 			return;
 		}
-		memo.emplace(memo_key{m.orig, m.version}, res);
+		memo.emplace(memo_key{m.orig, keyless}, res);
+		// Stored trimmed: a value shared across calls must not carry
+		// the sibling of the position that first produced it.
+		if (auto* g = global_memo(opts))
+			g->emplace(m.orig, tau::trim_right_sibling(res));
+	}
+
+	/// Keeps the candidate keys whose free variables are all `m.orig`'s; a
+	/// suspended or compound key is kept unasked. A key dropped here is
+	/// captured wherever below it could fire.
+	void narrow_relevance(marker& m) {
+		const relevance from = m.rel;
+		DBG(assert(relevant.size() >= from.end);)
+		relevant.resize(from.end); // the rest belongs to finished subtrees
+		const trefs* fv = nullptr;
+		auto keep = [&](tref k) {
+			DBG(assert(keys.contains(k));)
+			if (!keys.find(k)->second.suspended
+				&& !L::is_connective(tau::get(k)[0]))
+			{
+				if (fv == nullptr) fv = &get_free_vars<node>(m.orig);
+				if (!std::ranges::includes(*fv, get_free_vars<node>(k),
+					tau::subtree_less)) return;
+			}
+			relevant.push_back(k);
+		};
+		for (size_t i = from.begin; i < from.end; ++i) keep(relevant[i]);
+		for (size_t i = from.undo_depth; i < undo.size(); ++i)
+			keep(undo[i].key);
+		m.rel = { from.end, relevant.size(), undo.size(),
+			relevant.size() == from.end };
 	}
 
 	const path_sweep_options opts;
@@ -908,7 +951,11 @@ private:
 			return L::visit(m);
 		};
 		auto up = [this](tref r) { return this->up(r); };
-		return pre_order<node>(n).apply(f, visit, up);
+		const size_t base = sweep_base;
+		sweep_base = markers.size();
+		tref res = pre_order<node>(n).apply(f, visit, up);
+		sweep_base = base;
+		return res;
 	}
 
 	/// A binder over a constant body is that constant: ∃x.T ≡ T, ∃x.F ≡ F,
@@ -964,8 +1011,9 @@ private:
 		DBG(assert(!no_descend);)
 		const tau& t = tau::get(n);
 		marker m{n, plain, false, version, false};
+		if (!markers.empty()) m.rel = markers.back().rel;
 		if (!t.is(L::top)) return markers.push_back(m), n;
-		if (frame* fr = innermost_join()) {
+		if (frame* fr = member_join()) {
 			if (fr->literal_positions.contains(n)) return enter_literal(n, m);
 			if (fr->spine.contains(n)) {
 				m.kind = spine;
@@ -981,12 +1029,26 @@ private:
 		}
 		if (const canon_t k = L::canon(n); const auto v = value_of(k.key))
 			return finish(m, L::constant(*v != k.flipped, n));
-		if (const tref* hit = memo_find(m)) return finish(m, *hit);
 		const tau& c = t[0];
+		// Never memoised: its result is itself.
+		if (!L::is_connective(c) || (opts.units_opaque && L::is_binder(c)))
+			return finish(m, n);
+		// A link below a dependent node of its own connective takes that
+		// node's keys unchecked: asking every link of a chain for its free
+		// variables is quadratic in the chain.
+		const bool link = !m.rel.independent && !markers.empty()
+			&& tau::get(markers.back().orig).is(c.value.nt);
+		m.rel.independent = false;
+		if (!undo.empty()) if (const tref* hit = memo_find(m))
+			return finish(m, *hit);
+		if (!link) {
+			narrow_relevance(m);
+			if (m.rel.independent) if (const tref* hit = memo_find(m))
+				return finish(m, *hit);
+		}
 		if (c.is(L::land)) return open_join(n, m, true);
 		if (opts.tautologies && c.is(L::lor)) return open_join(n, m, false);
 		if (L::is_binder(c)) return enter_binder(n, m);
-		if (!L::is_connective(c)) return finish(m, n);
 		return markers.push_back(m), n;
 	}
 
@@ -1112,7 +1174,6 @@ private:
 	}
 
 	tref enter_binder(tref n, marker m) {
-		if (opts.units_opaque) return finish(m, n);
 		push_bound(tau::get(n)[0].first());
 		m.kind = binder_; m.bound = true;
 		return markers.push_back(m), n;

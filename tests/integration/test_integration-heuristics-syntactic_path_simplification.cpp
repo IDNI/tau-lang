@@ -919,6 +919,127 @@ TEST_SUITE("syntactic_path_simplification_stage5") {
 	}
 }
 
+// ── positions: only a join's own members are its positions ──────────────────
+
+TEST_SUITE("syntactic_path_simplification_positions") {
+
+	// A binder body equal to a literal of the enclosing join, last child in
+	// both places, is the same node; it is no position of that join, so the
+	// capture guard decides it. Built by hand so the bound name clashes.
+	TEST_CASE("a binder body equal to a literal is no position: all") {
+		tref a = get_nso_rr("a = 0.").value().main->get();
+		tref X = get_nso_rr("x = 0.").value().main->get();
+		tref x = tau::get(X).find_top(is<node_t, tau::variable>);
+		REQUIRE(x != nullptr);
+		tref binder = tau::build_wff_all(x, X, false);
+		tref fm = tau::build_wff_and(tau::build_wff_or(a, binder), X);
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		// `all x (x = 0)` is false, so the formula is `a = 0 && x = 0`.
+		CHECK(!tau::subtree_equals(res, X));
+		CHECK(tau::get(res).find_top([&](tref n) {
+			return tau::subtree_equals(n, binder); }) != nullptr);
+	}
+
+	TEST_CASE("a binder body equal to a literal is no position: negated body") {
+		tref a = get_nso_rr("a = 0.").value().main->get();
+		tref X = get_nso_rr("x = 0.").value().main->get();
+		tref x = tau::get(X).find_top(is<node_t, tau::variable>);
+		REQUIRE(x != nullptr);
+		tref binder = tau::build_wff_ex(x, tau::build_wff_neg(X), false);
+		tref fm = tau::build_wff_and(tau::build_wff_or(a, binder), X);
+		tref res = syntactic_path_simplification_unsat_on_unchanged_negations<node_t>(fm);
+		// `ex x !(x = 0)` is true, so the formula is `x = 0`.
+		tref wrong = tau::build_wff_and(a, X);
+		CHECK(tau::get(canonical(res)) != tau::get(canonical(wrong)));
+		CHECK(tau::get(res).find_top([&](tref n) {
+			return tau::subtree_equals(n, binder); }) != nullptr);
+	}
+
+	TEST_CASE("a binder body equal to a literal is no position: term disjunction") {
+		tref A = get_bf_nso_rr("", "a").value().main->get();
+		tref X = get_bf_nso_rr("", "x").value().main->get();
+		tref x = tau::get(X).find_top(is<node_t, tau::variable>);
+		REQUIRE(x != nullptr);
+		tref binder = tau::build_bf_fex(x, X, false);
+		tref fm = tau::build_bf_or(tau::build_bf_xor(A, binder), X);
+		tref res = syntactic_path_simplification<node_t>(fm);
+		// `fex x x` is 1, so the term is `a' | x`.
+		tref wrong = tau::build_bf_or(A, X);
+		CHECK(tau::get(canonical(res)) != tau::get(canonical(wrong)));
+		CHECK(tau::get(res).find_top([&](tref n) {
+			return tau::subtree_equals(n, binder); }) != nullptr);
+	}
+
+	// A copy of a literal under a plain connective takes the literal's
+	// value as a key, in either order of the conjuncts.
+	TEST_CASE("a literal copy under a term xor folds by its key") {
+		tref a = get_bf_nso_rr("", "a").value().main->get();
+		tref y = get_bf_nso_rr("", "y").value().main->get();
+		tref ay = tau::build_bf_xor(a, y);
+		for (tref fm : { tau::build_bf_and(y, ay), tau::build_bf_and(ay, y) })
+			CHECK(matches_bf_mod_and_or(
+				syntactic_path_simplification<node_t>(fm), "a' & y"));
+	}
+}
+
+// ── independence: a node no key in force is relevant to ─────────────────────
+
+TEST_SUITE("syntactic_path_simplification_independence") {
+
+	// P_k = x_k & P_k+1 | x_k' & N_k+1 and N_k = x_k & N_k+1 | x_k' & P_k+1:
+	// every cofactor has two parents, so the ladder has 2^n paths.
+	tref ladder(const trefs& xs) {
+		tref p = xs.back(), q = tau::build_bf_neg(xs.back());
+		for (size_t i = xs.size() - 1; i-- > 0; ) {
+			const tref x = xs[i], nx = tau::build_bf_neg(x);
+			const tref np = tau::build_bf_or(tau::build_bf_and(x, p),
+				tau::build_bf_and(nx, q));
+			q = tau::build_bf_or(tau::build_bf_and(x, q),
+				tau::build_bf_and(nx, p));
+			p = np;
+		}
+		return p;
+	}
+
+	trefs ladder_vars(size_t n) {
+		trefs xs;
+		for (size_t i = 1; i <= n; ++i)
+			xs.push_back(get_bf_nso_rr("",
+				("x" + std::to_string(i)).c_str()).value().main->get());
+		return xs;
+	}
+
+	tref swept_bf(tref fm) {
+		path_sweep_options opts;
+		opts.tautologies = true;
+		return syntactic_path_simplification_simplify_bf<node_t>(fm, opts);
+	}
+
+	// No key on a path folds anything below it: the ladder comes back as it
+	// went in, under its own keys and an unrelated one.
+	TEST_CASE("a shared ladder under keys is unchanged") {
+		tref z = get_bf_nso_rr("", "z").value().main->get();
+		tref fm = tau::build_bf_and(z, ladder(ladder_vars(12)));
+		CHECK(tau::get(canonical(swept_bf(fm))) == tau::get(canonical(fm)));
+	}
+
+	// The first member sweeps the ladder under an irrelevant key; the
+	// second reaches the same cofactors under `x6`, which must still fold
+	// every level that mentions it.
+	TEST_CASE("a relevant key still folds a shared node") {
+		const trefs xs = ladder_vars(12);
+		tref y = get_bf_nso_rr("", "y").value().main->get();
+		tref l = ladder(xs);
+		tref fm = tau::build_bf_or(tau::build_bf_and(y, l),
+			tau::build_bf_and(xs[5], l));
+		trefs rest = xs;
+		rest.erase(rest.begin() + 5);
+		tref expected = tau::build_bf_or(tau::build_bf_and(y, l),
+			tau::build_bf_and(xs[5], ladder(rest)));
+		CHECK(tau::get(canonical(swept_bf(fm))) == tau::get(canonical(expected)));
+	}
+}
+
 // ── the asymmetry of `<` ─────────────────────────────────────────────────────
 
 TEST_SUITE("syntactic_path_simplification_asymmetry") {
