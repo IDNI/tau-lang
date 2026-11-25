@@ -154,16 +154,16 @@ struct tau_ba {
 	 * is outside a specification when one input path breaks it; the term is
 	 * compiled when the element is decided, where the inputs of the whole
 	 * expression are known. Under `ba-complement=trace`, the NNF of
-	 * `¬main`, with the temporal quantifiers of `main` normalized; the
+	 * `¬main`, with the implicit `always` of `main` made explicit; the
 	 * recurrence relations are kept.
 	 *
-	 * Total: a failed normalization falls back to the unnormalized main.
+	 * Total: a failed placement falls back to the unplaced main.
 	 * @return The complement element.
 	 */
 	tau_ba<BAs...> operator~() const;
 
 	/**
-	 * @brief Conjunction of the (temporally normalized) main formulas, with
+	 * @brief Conjunction of the main formulas (implicit `always` explicit), with
 	 * the recurrence relations of both operands merged: the intersection
 	 * of the two sets of programs. When an operand is an expression
 	 * element, the expression element of the term `a & b`.
@@ -177,8 +177,8 @@ struct tau_ba {
 	 * @brief Union. The expression element of the term `a | b`
 	 * (program_set.h): a program is in the union when it is in one operand
 	 * for every input, which the disjunction does not say. Under
-	 * `ba-complement=trace`, the disjunction of the (temporally normalized)
-	 * main formulas, with the recurrence relations of both operands merged.
+	 * `ba-complement=trace`, the disjunction of the main formulas (implicit
+	 * `always` explicit), with the recurrence relations of both operands merged.
 	 *
 	 * @param other The right operand.
 	 * @return The join of the two elements.
@@ -187,7 +187,7 @@ struct tau_ba {
 
 	/**
 	 * @brief Symmetric difference (exclusive or): like `operator|`, the
-	 * exclusive or of the (temporally normalized) main formulas, with the
+	 * exclusive or of the main formulas (implicit `always` explicit), with the
 	 * recurrence relations merged, or the expression element of `a ^ b`.
 	 *
 	 * @param other The right operand.

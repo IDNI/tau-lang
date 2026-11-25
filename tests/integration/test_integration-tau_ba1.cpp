@@ -270,3 +270,87 @@ TEST_SUITE("tau_ba constants: sugar connectives") {
 		CHECK (normalize_and_check(sample, tau::wff_f));
 	}
 }
+
+// The Boolean operators make the implicit `always` of each operand explicit
+// and combine the operands without normalizing them.
+TEST_SUITE("operators: implicit always of the operands") {
+
+	using tau_t = tau_ba<TAU_PACK_BASE_BAS>;
+
+	tref main_of(const tau_t& x) { return x.nso_rr.main->get(); }
+
+	// Both readings of `ba-complement`: the program reading is the default,
+	// the trace reading holds inside an interpreter activity.
+	const bool readings[] = { true, false };
+
+	TEST_CASE("an operator does not normalize its operands") {
+		tau_t x(parse_wff_or_fail("(o1[t] = 0 || o2[t] = 0) && o3[t] = 0"));
+		tau_t y(parse_wff_or_fail(
+			"(always o4[t] = 0) || (sometimes o5[t] = 0)"));
+		CHECK( matches_wff_mod_and_or(main_of(x & y),
+			"(always ((o1[t] = 0 || o2[t] = 0) && o3[t] = 0))"
+			" && ((always o4[t] = 0) || (sometimes o5[t] = 0))") );
+		tau_t a(parse_wff_or_fail("always o1[t] = 0"));
+		tau_t b(parse_wff_or_fail("sometimes o1[t] != 0"));
+		CHECK( matches_wff_mod_and_or(main_of(a & b),
+			"(always o1[t] = 0) && (sometimes o1[t] != 0)") );
+	}
+
+	TEST_CASE("an operand holding only since is under one always") {
+		tau_t s(parse_wff_or_fail("(o1[t] = 0) S (o2[t] = 0)"));
+		tau_t f(parse_wff_or_fail("sometimes o3[t] = 0"));
+		tref placed = parse_wff_or_fail(
+			"always ((o1[t] = 0) S (o2[t] = 0))");
+		for (bool program : readings) {
+			CAPTURE( program );
+			std::optional<tau_ba_trace_scope> trace;
+			if (!program) trace.emplace();
+			REQUIRE( ba_complement_program() == program );
+			CHECK( matches_wff_mod_and_or(main_of(~s),
+				"sometimes ((o1[t] != 0) trigger (o2[t] != 0))") );
+			CHECK( matches_wff_mod_and_or(main_of(s | f),
+				"(always ((o1[t] = 0) S (o2[t] = 0)))"
+				" || (sometimes o3[t] = 0)") );
+			// the program reading builds the exclusive or with the
+			// hooks off
+			tref xored = nullptr;
+			{
+				use_hooks_guard<node_t> hooks(!program);
+				xored = tau::build_wff_xor(placed, main_of(f));
+			}
+			CHECK( matches_tree_mod_and_or(main_of(s + f), xored) );
+		}
+	}
+
+	TEST_CASE("a bare operand beside a sometimes operand gets its always") {
+		tau_t o(parse_wff_or_fail("o1[t] = 0"));
+		tau_t f(parse_wff_or_fail("sometimes o2[t] = 0"));
+		CHECK( matches_wff_mod_and_or(main_of(o & f),
+			"(always o1[t] = 0) && (sometimes o2[t] = 0)") );
+		for (bool program : readings) {
+			CAPTURE( program );
+			std::optional<tau_ba_trace_scope> trace;
+			if (!program) trace.emplace();
+			REQUIRE( ba_complement_program() == program );
+			CHECK( matches_wff_mod_and_or(main_of(o | f),
+				"(always o1[t] = 0) || (sometimes o2[t] = 0)") );
+		}
+	}
+
+	TEST_CASE("a main without a temporal variable gets no temporal operator") {
+		tau_t x(parse_wff_or_fail("always x = 0"));
+		tau_t y(parse_wff_or_fail("sometimes y = 0"));
+		for (bool program : readings) {
+			CAPTURE( program );
+			std::optional<tau_ba_trace_scope> trace;
+			if (!program) trace.emplace();
+			REQUIRE( ba_complement_program() == program );
+			tref n = main_of(~x);
+			CHECK( !tau::get(n).find_top(is_temporal_quantifier<node_t>) );
+			CHECK( matches_wff_mod_and_or(n, "x != 0") );
+		}
+		tref c = main_of(x & y);
+		CHECK( !tau::get(c).find_top(is_temporal_quantifier<node_t>) );
+		CHECK( matches_wff_mod_and_or(c, "x = 0 && y = 0") );
+	}
+}

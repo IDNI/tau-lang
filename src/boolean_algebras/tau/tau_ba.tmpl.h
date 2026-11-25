@@ -41,37 +41,6 @@ struct tau_decision_cache {
 
 } // namespace detail
 
-// Main formula of `fm` with its temporal quantifiers normalized;
-// normalize_scopes=false leaves the formulas below the temporal
-// quantifiers as they are. Used by ~, &, |, ^ below so newly combined
-// mains stay in a comparable form; the rec relations are left untouched.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
-	using node = typename tau_ba<BAs...>::node;
-	// Memoised per main tree: every Boolean operation on constants
-	// (~, &, |, +) normalises the temporal layer of its operands, and the
-	// same constants are operands over and over. Same key discipline as
-	// cached_tau_ba_predicate: the main tree identifies the element only
-	// when it carries no recurrence relations.
-	result<tref> r;
-	if (!fm.nso_rr.rec_relations.empty()) {
-		tref main = fm.nso_rr.main->get();
-		TAU_TRY(tref normalized,
-			(normalize_temporal_quantifiers<node, false>(main)));
-		return r.with_value(normalized);
-	}
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	tref key = fm.nso_rr.main->get();
-	if (auto it = cache.find(key); it != cache.end())
-		return r.with_value(it->second);
-	// compute before emplace: normalisation can create new trees, and a
-	// rehash of `cache` must not happen with a half-built entry in it.
-	TAU_TRY(tref res, (normalize_temporal_quantifiers<node, false>(key)));
-	return r.with_value(cache.insert_or_assign(key, res).first->second);
-}
-
 // The API decides a program-set expression (api::program_set_realizable);
 // api.h is included after the algebras, and the call resolves when the
 // member is instantiated.
@@ -206,15 +175,15 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 		tref t = tau_ba_detail::complement_term(*this);
 		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
 		auto nmain = to_nnf<node>(tau::build_wff_neg(
-			normalized_tau_ba_main(*this).value_or(main)));
+			place_implicit_always<node>(main).value_or(main)));
 		return tau_ba<BAs...>(nso_rr.rec_relations, nmain, t);
 	}
-	// The Boolean operator contract is total: a failed normalization
-	// falls back to the unnormalized main by definition, not as a
+	// The Boolean operator contract is total: a failed placement
+	// falls back to the unplaced main by definition, not as a
 	// dropped report.
-	// TODO (HIGH) dropped error: the operand's normalization report -- operator~ returns a plain tau_ba, which cannot carry it.
+	// TODO (HIGH) dropped error: the operand's placement report -- operator~ returns a plain tau_ba, which cannot carry it.
 	auto nmain = tau::geth(to_nnf<node>(tau::build_wff_neg(
-		normalized_tau_ba_main(*this).value_or(main))));
+		place_implicit_always<node>(main).value_or(main))));
 	auto nrec_relations = nso_rr.rec_relations;
 	return tau_ba<BAs...>(nrec_relations, nmain);
 }
@@ -222,13 +191,13 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
-	// The Boolean operator contract is total: a failed normalization
-	// falls back to the unnormalized main by definition, not as a
+	// The Boolean operator contract is total: a failed placement
+	// falls back to the unplaced main by definition, not as a
 	// dropped report.
-	// TODO (HIGH) dropped error: the left operand's normalization report -- operator& returns a plain tau_ba, which cannot carry it.
-	auto lhs = normalized_tau_ba_main(*this).value_or(nso_rr.main->get());
-	// TODO (HIGH) dropped error: the right operand's normalization report -- operator& returns a plain tau_ba, which cannot carry it.
-	auto rhs = normalized_tau_ba_main(other).value_or(other.nso_rr.main->get());
+	// TODO (HIGH) dropped error: the left operand's placement report -- operator& returns a plain tau_ba, which cannot carry it.
+	auto lhs = place_implicit_always<node>(nso_rr.main->get()).value_or(nso_rr.main->get());
+	// TODO (HIGH) dropped error: the right operand's placement report -- operator& returns a plain tau_ba, which cannot carry it.
+	auto rhs = place_implicit_always<node>(other.nso_rr.main->get()).value_or(other.nso_rr.main->get());
 	// The intersection of two sets of programs is the conjunction of the
 	// specifications; an operand that came from a term keeps the term.
 	if (ba_complement_program() && (term || other.term)) {
@@ -247,13 +216,13 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
-	// The Boolean operator contract is total: a failed normalization
-	// falls back to the unnormalized main by definition, not as a
+	// The Boolean operator contract is total: a failed placement
+	// falls back to the unplaced main by definition, not as a
 	// dropped report.
-	// TODO (HIGH) dropped error: the left operand's normalization report -- operator| returns a plain tau_ba, which cannot carry it.
-	auto lhs = normalized_tau_ba_main(*this).value_or(nso_rr.main->get());
-	// TODO (HIGH) dropped error: the right operand's normalization report -- operator| returns a plain tau_ba, which cannot carry it.
-	auto rhs = normalized_tau_ba_main(other).value_or(other.nso_rr.main->get());
+	// TODO (HIGH) dropped error: the left operand's placement report -- operator| returns a plain tau_ba, which cannot carry it.
+	auto lhs = place_implicit_always<node>(nso_rr.main->get()).value_or(nso_rr.main->get());
+	// TODO (HIGH) dropped error: the right operand's placement report -- operator| returns a plain tau_ba, which cannot carry it.
+	auto rhs = place_implicit_always<node>(other.nso_rr.main->get()).value_or(other.nso_rr.main->get());
 	// A program of the union is in one operand for every input, which the
 	// disjunction of the specifications does not say: the term is kept
 	// beside the disjunction, compiled with a selector when it decides
@@ -274,13 +243,13 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
-	// The Boolean operator contract is total: a failed normalization
-	// falls back to the unnormalized main by definition, not as a
+	// The Boolean operator contract is total: a failed placement
+	// falls back to the unplaced main by definition, not as a
 	// dropped report.
-	// TODO (HIGH) dropped error: the left operand's normalization report -- operator+ returns a plain tau_ba, which cannot carry it.
-	auto lhs = normalized_tau_ba_main(*this).value_or(nso_rr.main->get());
-	// TODO (HIGH) dropped error: the right operand's normalization report -- operator+ returns a plain tau_ba, which cannot carry it.
-	auto rhs = normalized_tau_ba_main(other).value_or(other.nso_rr.main->get());
+	// TODO (HIGH) dropped error: the left operand's placement report -- operator+ returns a plain tau_ba, which cannot carry it.
+	auto lhs = place_implicit_always<node>(nso_rr.main->get()).value_or(nso_rr.main->get());
+	// TODO (HIGH) dropped error: the right operand's placement report -- operator+ returns a plain tau_ba, which cannot carry it.
+	auto rhs = place_implicit_always<node>(other.nso_rr.main->get()).value_or(other.nso_rr.main->get());
 	// The symmetric difference holds a complement and a union: the term
 	// is kept beside it like theirs (program_set.h).
 	if (ba_complement_program()) {
