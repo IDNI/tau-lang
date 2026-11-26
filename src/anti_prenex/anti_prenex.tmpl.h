@@ -197,6 +197,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	// flag is read (§3).
 	if (!anti_prenex_detail::carries_quantifier<node>(phi)) {
 		phi = decide_leftovers<node>(phi);
+		phi = tau_lang::to_nnf<node>(phi);
 		warn_if_expired();
 		return r.with_assert_check_value(phi);
 	}
@@ -216,7 +217,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 			call_failure().message);
 	// 5. The close: simplify, decide the units and the constant-only
 	//    pieces left, the ONE spelling, drop the binders that bind nothing,
-	//    and canonicalise the ids again (§3).
+	//    fuse the negations, and canonicalise the ids again (§3).
 	phi = simplify<node>(phi, regime::backed);
 	// Inside the push a weak pin can block a strict fold, but on the
 	// final result nothing follows it.
@@ -232,6 +233,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 		return tree<node>::get(m).is(tree<node>::BDD_ID);
 	}) == nullptr);)
 	phi = fold_degenerate_binders<node>(phi);
+	phi = tau_lang::to_nnf<node>(phi);
 	warn_if_expired();
 	// The tag marks the cut-off for callers; its value is unused.
 	if (!call_cut_off().empty())

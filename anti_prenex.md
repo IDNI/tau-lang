@@ -553,7 +553,7 @@ expansion the cold run stopped: the two results may differ, both sound
    returns a formula whose surviving quantifiers are undecided, with a
    warning (§3); no method may answer `F` for "cannot decide".
 4. **Negation is at formula level** from phase 1's operator normalisation
-   onward — `¬(f = 0)`, never
+   up to the exit's `FUSE_NEGATIONS` — `¬(f = 0)`, never
    `f ≠ 0`, and no fused negated order operator. An ORDER ATOM over an
    arithmetic type has ONE spelling: strict `<`, every other relation
    through one `¬` (`a ≤ b` is `¬(b < a)`) — written by
@@ -663,7 +663,7 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   arguments; from here on only
                                        //   substitution dirties one, and it
                                        //   re-simplifies what it touched (§1)
-    if φ carries no quantifier: return DECIDE_LEFTOVERS(φ)
+    if φ carries no quantifier: return FUSE_NEGATIONS(DECIDE_LEFTOVERS(φ))
                                        // neither a formula binder nor a
                                        //   functional quantifier: nothing
                                        //   to push — a SIMPLIFICATION, with
@@ -698,6 +698,11 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   constant-only pieces (below);
                                        //   FINISH_TERMS: the one spelling
                                        //   (§3)
+    φ ← FUSE_NEGATIONS(φ)              // every formula-level ¬ over an atom
+                                       //   fused into its negated operator
+                                       //   (≠, ≮, …), the spelling callers
+                                       //   read; nothing inside the call
+                                       //   sees it
     return CANONICALISE_BINDER_IDS(φ)
 ```
 
@@ -709,8 +714,9 @@ is numbered 3: the operator normalisation is part of phase 1.
 **Without a quantifier.** A formula that carries no quantifier after phase 1
 leaves there through `DECIDE_LEFTOVERS`, which meets no unit in it and
 decides its constant-only pieces alone. The result is equivalent to the
-input, in NNF and in invariant 4's spelling; outside a temporal operator
-every atom and every reference argument is simplified (inv. 6) and
+input, in NNF with the negations fused at the exit (`FUSE_NEGATIONS`);
+outside a temporal operator every atom and every reference argument is
+simplified (inv. 6) and
 `SIMPLIFY`'s two passes have run once. Nothing else holds: the form is not
 canonical, a second call may simplify further, a BA constant is not
 normalised, and a chain `SIMPLIFY` rewrote is not re-joined. The path
@@ -1507,6 +1513,10 @@ The remaining primitives are defined by their contracts alone:
   check nothing to do, and phase 5's two `SIMPLIFY`s, run just before, are
   the last readers of the backed terms. A SOLVER QUERY is built in the same
   spelling (§7 `ASK`), so `solver_memo` keys are canonical.
+- `FUSE_NEGATIONS(φ)` — the codebase's NNF pass `to_nnf`: pushes every `¬` to
+  the atoms and fuses a negated atom into its negated operator (`≠`, `≮`, …).
+  Run at each exit of the entry, after which nothing inside the call reads the
+  result.
 - `LEAF_FV(t)` — the free variables the LEAVES of `t` contribute: for a
   BDD-backed term the union over its leaves, for a plain term its whole `FV`.
   The leaf-hazard test (§1) is `LEAF_FV(t) ∩ X ≠ ∅`, read behind `usable`
