@@ -357,15 +357,13 @@ tref denorm_equation(tref eq) {
 
 // -----------------------------------------------------------------------------
 
-// Normalize every BA constant of the term @p fm (a `bf`, DBG-asserted): push
-// negations in (into constants too), then pass each constant through its
-// algebra's normalize. Returns the term, or the error of a failed normalize.
+// The term @p fm with every complement pushed inward and into the BA
+// constants, `{c}'` becoming the algebra's own complement of c unless that is
+// inexact.
 template <NodeType node>
-result<tref> normalize_ba(tref fm) {
+tref push_negation_into_constants(tref fm) {
 	using tau = tree<node>;
-	LOG_TRACE << "normalize_ba/fm: " << LOG_FM(fm);
-	DBG(assert(tau::get(fm).is(tau::bf));)
-	result<tref> r;
+	LOG_TRACE << "push_negation_into_constants/fm: " << LOG_FM(fm);
 	auto push_negation = [&](tref n) {
 		const tau& t = tau::get(n);
 		// Push negation into constants
@@ -378,6 +376,100 @@ result<tref> normalize_ba(tref fm) {
 		n = push_negation_one_in<node, false>(n);
 		return n;
 	};
+	tref res = pre_order<node>(fm).apply_unique(push_negation);
+	LOG_TRACE << "push_negation_into_constants/result: " << LOG_FM(res);
+	return res;
+}
+
+// The formula or term @p fm with each term's complements pushed in and the BA
+// constants of one type in each `&`, `|`, `^` chain merged by that operator (an
+// inexact merge keeps its members); nothing is normalized or decided.
+template <NodeType node>
+tref fuse_constants(tref fm) {
+	using tau = tree<node>;
+	using constant = typename node::constant;
+	LOG_TRACE << "fuse_constants/fm: " << LOG_FM(fm);
+	// The constants of one type in one chain, merged left to right; a
+	// constant is not assignable, so the merge is re-emplaced.
+	struct group {
+		size_t type;
+		std::optional<constant> value;
+		size_t count;
+		bool merged;
+		bool emitted;
+	};
+	auto fuse = [](tref n, tref parent) -> tref {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()) return n;
+		const typename node::type op = t[0].get_type();
+		if (op != tau::bf_and && op != tau::bf_or && op != tau::bf_xor)
+			return n;
+		// Only at its top, so each chain is collected once.
+		if (parent != nullptr && tau::get(parent).is(op)) return n;
+		const trefs members = get_leaves<node>(n, op);
+		auto combine = [op](const constant& a, const constant& b) {
+			if (op == tau::bf_and) return a & b;
+			if (op == tau::bf_or) return a | b;
+			return a ^ b;
+		};
+		auto type_of_constant = [](tref m) -> size_t {
+			const tau& x = tau::get(m);
+			return x.child_is(tau::ba_constant) ? x[0].get_ba_type() : 0;
+		};
+		std::vector<group> groups;
+		for (tref m : members) {
+			const size_t type = type_of_constant(m);
+			if (type == 0) continue;
+			const constant c = tau::get(m)[0].get_ba_constant();
+			auto it = std::ranges::find(groups, type, &group::type);
+			if (it == groups.end())
+				groups.push_back({ type, c, 1, false, false });
+			else {
+				it->value.emplace(combine(*it->value, c));
+				++it->count;
+			}
+		}
+		bool any = false;
+		for (group& g : groups) any |= g.merged =
+			g.count > 1 && folds_exactly<node>(*g.value);
+		if (!any) return n;
+		tref chain = nullptr;
+		for (tref m : members) {
+			tref x = m;
+			if (auto it = std::ranges::find(groups, type_of_constant(m),
+				&group::type); it != groups.end() && it->merged)
+			{
+				if (it->emitted) continue;
+				it->emitted = true;
+				x = tau::build_bf_ba_constant(*it->value, it->type);
+			}
+			chain = chain ? build_bf_binary<node>(op, chain, x) : x;
+		}
+		return chain;
+	};
+	auto fuse_term = [&fuse](tref n) -> tref {
+		if (!tau::get(n).is(tau::bf)) return n;
+		return pre_order<node>(push_negation_into_constants<node>(n))
+			.apply_unique(identity, all, fuse);
+	};
+	// Stops at the root of each term, so fuse_term sees every term whole.
+	auto outside_terms = [](tref, tref parent) {
+		return parent == nullptr || !tau::get(parent).is_term();
+	};
+	tref res = pre_order<node>(fm).apply_unique(fuse_term, outside_terms);
+	LOG_TRACE << "fuse_constants/result: " << LOG_FM(res);
+	return res;
+}
+
+// Normalize every BA constant of the term @p fm (a `bf`, DBG-asserted): push
+// negations in (into constants too), then pass each constant through its
+// algebra's normalize. Returns the term, or the error of a failed normalize.
+template <NodeType node>
+result<tref> normalize_ba(tref fm) {
+	using tau = tree<node>;
+	LOG_TRACE << "normalize_ba/fm: " << LOG_FM(fm);
+	DBG(assert(tau::get(fm).is(tau::bf));)
+	result<tref> r;
 	// pre_order::apply_unique_if has no report channel, so the lambda keeps a
 	// tref and hands a failed normalization's report to the ambient result.
 	auto norm_ba = [&](tref n) {
@@ -394,7 +486,7 @@ result<tref> normalize_ba(tref fm) {
 		if (c == nc.value()) return n;
 		return tau::get_ba_constant(nc.value(), t.get_ba_type());
 	};
-	fm = pre_order<node>(fm).apply_unique(push_negation);
+	fm = push_negation_into_constants<node>(fm);
 	// A result that carries a failed normalize must not be memoized: the
 	// lambda returned the constant unnormalized, and caching it would record
 	// that as the node's answer. The predicate refuses every node once the

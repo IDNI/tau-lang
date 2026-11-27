@@ -1652,3 +1652,115 @@ TEST_SUITE("HasNoBooleanCombsOfModels without hooks") {
 		CHECK( !res.value() );
 	}
 }
+
+TEST_SUITE("fuse_constants") {
+
+	TEST_CASE("two constants of one type around a variable merge") {
+		tref t = parse_bf_or_fail("{a}:sbf & x:sbf & {b}:sbf");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{a & b}:sbf & x:sbf") );
+	}
+
+	// 3' = 252 and 5' = 250, joined to 254.
+	TEST_CASE("a complemented meet becomes a join with one constant") {
+		tref t = parse_bf_or_fail("({3}:bv[8] & y:bv[8] & {5}:bv[8])'");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{254}:bv[8] | y:bv[8]'") );
+	}
+
+	// The hooks keep `{c}:tau'` as written, so only the push complements it.
+	TEST_CASE("the complement of a tau constant is pushed into it") {
+		tref c = parse_bf_or_fail("{o5[t] = 0.}:tau");
+		tref t = parse_bf_or_fail("{o5[t] = 0.}:tau'");
+		REQUIRE( tau::get(t).child_is(tau::bf_neg) );
+		const tau& k = tau::get(c)[0];
+		REQUIRE( k.is(tau::ba_constant) );
+		tref res = fuse_constants<node_t>(t);
+		REQUIRE( tau::get(res).child_is(tau::ba_constant) );
+		CHECK( tau::get(res)[0].get() == tau::get_ba_constant(
+			~k.get_ba_constant(), k.get_ba_type()) );
+	}
+
+	// 12 | 10 = 14
+	TEST_CASE("a join chain merges its constants") {
+		tref t = parse_bf_or_fail("{12}:bv[8] | x:bv[8] | {10}:bv[8]");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{14}:bv[8] | x:bv[8]") );
+	}
+
+	// 12 ^ 10 = 6
+	TEST_CASE("a ring-sum chain merges its constants") {
+		tref t = parse_bf_or_fail("{12}:bv[8] ^ x:bv[8] ^ {10}:bv[8]");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{6}:bv[8] ^ x:bv[8]") );
+	}
+
+	// 12 & 10 = 8 in the chain below the sum.
+	TEST_CASE("arithmetic is no chain, a chain below it still merges") {
+		tref sum = parse_bf_or_fail("{3}:bv[8] + x:bv[8] + {5}:bv[8]");
+		CHECK( fuse_constants<node_t>(sum) == sum );
+		tref t = parse_bf_or_fail(
+			"({3}:bv[8] + x:bv[8]) + ({12}:bv[8] & y:bv[8] & {10}:bv[8])");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"({3}:bv[8] + x:bv[8]) + ({8}:bv[8] & y:bv[8])") );
+	}
+
+	// Typing rejects this chain, so it is built directly: 12 & 6 = 4 in
+	// bv[8] and 10 & 3 = 2 in bv[16].
+	TEST_CASE("constants of two types merge per type only") {
+		tref x = parse_bf_or_fail("x:bv[8]");
+		tref c12 = parse_bf_or_fail("{12}:bv[8]");
+		tref c6 = parse_bf_or_fail("{6}:bv[8]");
+		tref c10 = parse_bf_or_fail("{10}:bv[16]");
+		tref c3 = parse_bf_or_fail("{3}:bv[16]");
+		tref t = tau::build_bf_and(tau::build_bf_and(tau::build_bf_and(
+			tau::build_bf_and(c12, x), c10), c6), c3);
+		tref expected = tau::build_bf_and(tau::build_bf_and(
+			parse_bf_or_fail("{4}:bv[8]"), x),
+			parse_bf_or_fail("{2}:bv[16]"));
+		tref res = fuse_constants<node_t>(t);
+		CHECK( matches_tree_mod_and_or(res, expected) );
+		auto constants = [](tref n) {
+			trefs cs = tau::get(n).select_all(is<node_t, tau::ba_constant>);
+			std::ranges::sort(cs);
+			return cs;
+		};
+		CHECK( constants(res) == constants(expected) );
+	}
+
+	TEST_CASE("a formula fuses every atom") {
+		tref fm = parse_wff_or_fail(
+			"({12}:bv[8] & x:bv[8] & {10}:bv[8]) = y:bv[8]"
+			" && (z:bv[8] | {12}:bv[8] | {10}:bv[8]) != 0");
+		CHECK( matches_wff_mod_and_or(
+			fuse_constants<node_t>(fm),
+			"{8}:bv[8] & x:bv[8] = y:bv[8]"
+			" && z:bv[8] | {14}:bv[8] != 0") );
+	}
+
+	// 12 & 10 = 8 in the argument of a reference.
+	TEST_CASE("a reference argument fuses") {
+		tref fm = parse_wff_or_fail("f({12}:bv[8] & x:bv[8] & {10}:bv[8])");
+		CHECK( matches_wff_mod_and_or(
+			fuse_constants<node_t>(fm),
+			"f({8}:bv[8] & x:bv[8])") );
+	}
+
+	TEST_CASE("nothing to fuse returns the same node") {
+		tref t = parse_bf_or_fail("(x:bv[8] & y:bv[8]) | {12}:bv[8] | z:bv[8]'");
+		CHECK( fuse_constants<node_t>(t) == t );
+		tref fm = parse_wff_or_fail("x:bv[8] & {12}:bv[8] = y:bv[8] && z:bv[8] != 0");
+		CHECK( fuse_constants<node_t>(fm) == fm );
+	}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	// {c} & [0,1] over-approximates (c is named), [0,2] & [1,3] does not.
+	TEST_CASE("an inexact merge keeps its members") {
+		tref t = parse_bf_or_fail("{c}:qlt & x:qlt & {[0,1]}:qlt");
+		CHECK( fuse_constants<node_t>(t) == t );
+		tref exact = parse_bf_or_fail("{[0,2]}:qlt & x:qlt & {[1,3]}:qlt");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(exact),
+			"{[1,2]}:qlt & x:qlt") );
+	}
+#endif // TAU_PACK_HAS_BA_QLT
+}
