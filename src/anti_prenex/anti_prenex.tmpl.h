@@ -193,10 +193,11 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	phi = to_canonically_factored_nnf<node>(phi);
 	phi = simplify<node>(phi, regime::plain, {}, true);
 	// Nothing to push: the formula leaves simplified, its constant-only
-	// pieces decided. With no unit it meets no FAIL, so only the expired
-	// flag is read (§3).
+	// pieces decided and its BA constants fused. With no unit it meets no
+	// FAIL, so only the expired flag is read (§3).
 	if (!anti_prenex_detail::carries_quantifier<node>(phi)) {
 		phi = decide_leftovers<node>(phi);
+		phi = fuse_constants<node>(phi);
 		phi = tau_lang::to_nnf<node>(phi);
 		warn_if_expired();
 		return r.with_assert_check_value(phi);
@@ -216,8 +217,9 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 		return r.with_assert_check_error(call_failure().kind,
 			call_failure().message);
 	// 5. The close: simplify, decide the units and the constant-only
-	//    pieces left, the ONE spelling, drop the binders that bind nothing,
-	//    fuse the negations, and canonicalise the ids again (§3).
+	//    pieces left, the ONE spelling, fuse the BA constants, drop the
+	//    binders that bind nothing, fuse the negations, and canonicalise the
+	//    ids again (§3).
 	phi = simplify<node>(phi, regime::backed);
 	// Inside the push a weak pin can block a strict fold, but on the
 	// final result nothing follows it.
@@ -232,6 +234,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	DBG(assert(tree<node>::get(phi).find_top([](tref m) {
 		return tree<node>::get(m).is(tree<node>::BDD_ID);
 	}) == nullptr);)
+	phi = fuse_constants<node>(phi);
 	phi = fold_degenerate_binders<node>(phi);
 	phi = tau_lang::to_nnf<node>(phi);
 	warn_if_expired();

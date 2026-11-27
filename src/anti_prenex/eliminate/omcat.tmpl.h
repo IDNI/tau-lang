@@ -34,7 +34,8 @@ tref eliminate_omcat_clause(const trefs& conjuncts, const block& X,
 		return r;
 	};
 	auto spelled = [](tref phi) {
-		return term_handle<node>::convert_to_tau_terms(phi);
+		return fuse_constants<node>(
+			term_handle<node>::convert_to_tau_terms(phi));
 	};
 	// 1. Every variable the theory decides outright, until none is left:
 	// existentials commute, and a variable two-sided between others is

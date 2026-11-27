@@ -281,7 +281,7 @@ enum class table {
 	term_of_memo,  ///< equation → its BDD ring sum (`term_of`)
 	mem_size_memo, ///< term → `‖term‖` (`mem_size`)
 	simplify_term_memo, ///< plain term → its `simplify_term`
-	normalize_arith_memo, ///< plain term → its `normalize_arith`
+	normalize_arith_memo, ///< plain term → its lone-term spelling (`spelled`)
 	shrink_memo,   ///< §3 `(c, d)` → does `d` evaluate to T under `ENV(c)` (evaluate.h)
 	entail_memo,   ///< §3 `(e, d)` → does `d` evaluate to T under `ENV⁺(e)` (evaluate.h)
 	// structural per-node facets — unconditional

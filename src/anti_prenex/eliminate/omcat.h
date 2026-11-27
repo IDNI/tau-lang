@@ -26,7 +26,8 @@
  * turn, which nests the surviving binders in the block's order.
  *
  * THE THEORY READS PLAIN TERMS: what it is handed is spelled out first
- * (`FINISH_TERMS`), and a conjunct the method keeps goes out as it came in.
+ * (`FINISH_TERMS`), its BA constants then fused (`FUSE_CONSTANTS`), and a
+ * conjunct the method keeps goes out as it came in.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__OMCAT_H__

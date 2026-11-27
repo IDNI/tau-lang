@@ -67,9 +67,10 @@ namespace idni::tau_lang::anti_prenexing {
  * `RESOLVE_FUNCTIONAL_PLAIN`, `NORMALIZE_OPERATORS`, `TO_NNF` then
  * `SIMPLIFY(φ, ref_args = true)`; 2 `ELIMINATE_BY_SUBSTITUTION` then
  * `SIMPLIFY`; 4 `PROCESS_ALL_BLOCKS`; 5 `SIMPLIFY`, `DECIDE_LEFTOVERS`,
- * `FINISH_TERMS`, `FOLD_DEGENERATE_BINDERS`, `CANONICALISE_BINDER_IDS`. A
- * formula without a quantifier after phase 1 is returned there, simplified
- * and its constant-only pieces decided (`DECIDE_LEFTOVERS`).
+ * `FINISH_TERMS`, `FUSE_CONSTANTS`, `FOLD_DEGENERATE_BINDERS`,
+ * `CANONICALISE_BINDER_IDS`. A formula without a quantifier after phase 1 is
+ * returned there, simplified, its constant-only pieces decided
+ * (`DECIDE_LEFTOVERS`) and its BA constants fused (`FUSE_CONSTANTS`).
  *
  * @param phi a `wff` node
  * @param kf  §1 `keep_functional` (fwd.h `keep_functional_fn`): a yes allows

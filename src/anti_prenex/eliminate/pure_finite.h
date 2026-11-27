@@ -124,7 +124,8 @@ tref fold_small_units(tref phi, const ctx<node>& c);
 
 /**
  * @brief §7 the closing shared by `FINITE_QUERY` and `SOLVE_ARITHMETIC`:
- * `∃X.clause` as ONE query on finished terms, decided closed as it is, or
+ * `∃X.clause` as ONE query on finished terms, their BA constants fused
+ * (`fuse_constants`), decided closed as it is, or
  * open by closing its free variables both ways — valid gives `T`,
  * unsatisfiable gives `F` — else re-wrapped over the prepared clause as
  * @p fold leaves it (invariant 3).

@@ -280,8 +280,8 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
 			return rewrap<node>(f, fv_intersect<node>(f, X));
 		}
 	};
-	const tref q = term_handle<node>::convert_to_tau_terms(
-		rewrap<node>(phi, X));
+	const tref q = fuse_constants<node>(
+		term_handle<node>::convert_to_tau_terms(rewrap<node>(phi, X)));
 	if (tau::get(q).equals_T() || tau::get(q).equals_F()) return q;
 	const trefs Z = get_free_vars<node>(q);
 	if (Z.empty()) {

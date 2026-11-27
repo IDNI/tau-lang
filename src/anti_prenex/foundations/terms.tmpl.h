@@ -507,11 +507,18 @@ struct normalize_arith_table {
 	}
 };
 
-/// The lone-term spelling of @p t.
+/// The lone-term spelling of @p t, read fused on an arithmetic type (§3).
+/// The memo is keyed by @p t as written, so a hit skips the fuse too.
 template <NodeType node>
 tref spelled(tref t) {
-	return normalize_arith<node>(t, simplify_plain<node>,
-		normalize_arith_table<node>{});
+	using tau = tree<node>;
+	t = tau::trim_right_sibling(t);
+	return memoised<node, table::normalize_arith_memo>(t, [t] {
+		const bool arith = pack_type_has_arith_ops<node>(
+			tau::get(t).get_ba_type());
+		return normalize_arith<node>(arith ? fuse_constants<node>(t) : t,
+			simplify_plain<node>);
+	});
 }
 
 /// The `bf` term of the BDD leaf @p leaf, its inverter aside, when its
@@ -587,8 +594,10 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 			return { spell_arithmetic_leaves<node>(lhs, type),
 				spell_arithmetic_leaves<node>(rhs, type),
 				std::nullopt };
-		return normalize_arith_equation<node>(lhs, rhs,
-			simplify_plain<node>, normalize_arith_table<node>{});
+		// No memo spans an equation, so its sides are fused here (§3).
+		return normalize_arith_equation<node>(fuse_constants<node>(lhs),
+			fuse_constants<node>(rhs), simplify_plain<node>,
+			normalize_arith_table<node>{});
 	};
 	const bool eq = t.child_is(tau::bf_eq);
 	if (eq || t.child_is(tau::bf_neq)) {

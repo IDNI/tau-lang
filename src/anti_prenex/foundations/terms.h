@@ -309,7 +309,8 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * (`pack_type_has_arith_ops`) of modular width at least 2
  * (`pack_modular_width`) the ARITHMETIC SPELLING below instead, and on width
  * 1 in the plain regime `normalize_arith`, which on an arithmetic type
- * rewrites `⊞` and `⊟` to `+` and `×` to `·` before `simplify_term` — and
+ * reads the side fused (`fuse_constants`) and rewrites `⊞` and `⊟` to `+`
+ * and `×` to `·` before `simplify_term` — and
  * the atom is rebuilt through the construction hooks, which fold a
  * constant-only atom and equal sides. For a (¬)equation the joint ring sum
  * `l + r` (`term_of`) then DECIDES the atom and does nothing else: `0`
@@ -334,7 +335,8 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * fires the atom comes back as the decision left it. With @p convert false
  * the decision runs and the conversion does not.
  *
- * THE ARITHMETIC SPELLING, before the decision. A (¬)equation in the plain
+ * THE ARITHMETIC SPELLING, before the decision, reads every term fused
+ * first (`fuse_constants`, §3). A (¬)equation in the plain
  * regime is spelled by `normalize_arith_equation`: a lone variable pinned
  * left, else the form `AF(l) − AF(r)` signed, decided by its valuation or
  * split into two sides — `i ⊞ 1 = o` becomes `o = i ⊞ 1`, `x ⊟ y = 3`
