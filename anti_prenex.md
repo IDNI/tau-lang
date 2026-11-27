@@ -28,8 +28,11 @@ Two assumptions from the paper (`taba0.5.tex:2881–2887`):
    times without blowup. `EXPAND`'s state merging depends on it — equal states
    are equal hash-consed nodes — and it makes the memo tables hit and the
    result joins' membership test O(1).
-2. `0x = 0`, `0 ∪ x = x`, `1x = x`, `1 ∪ x = 1` and constant-only atoms fold
-   automatically — subsumed by `SIMPLIFY_TERM`/`SIMPLIFY_ATOM` (invariant 6).
+2. `0x = 0`, `0 ∪ x = x`, `1x = x` and `1 ∪ x = 1` fold automatically —
+   subsumed by `SIMPLIFY_TERM`/`SIMPLIFY_ATOM` (invariant 6). Constant-only
+   atoms fold through the node test's evaluation on demand where the terms
+   are backed, and through `FUSE_CONSTANTS` and the construction hooks at the
+   exits (§3).
 
 Pseudocode only; baseline for further changes.
 
@@ -175,10 +178,11 @@ atom shapes reaching the core (post phase 1), each optionally under one ¬:
       so `t = 0` and `t = 1` are each other's, otherwise r — as its regime
       builds a complement: a BDD-backed side by its BDD's complement edge,
       one O(1) flip of the interned reference (§1 term representation),
-      any other side through the construction hooks, which fold `0′`, `1′`,
-      a BA constant's complement and `t″`. So the complement literal of ā
-      is a again. It is NEG(a) (§3) and the equation the disequation
-      conversion writes for ¬a (§3). Every other atom has none: its
+      any other side through the construction hooks, which fold `0′`, `1′`
+      and `t″` and keep a BA constant's complement `{c}′` spelled. So the
+      complement literal of ā is a again. It is NEG(a) (§3) and the
+      equation the disequation conversion writes for ¬a (§3). Every other
+      atom has none: its
       complement is ¬a
     KEY of a literal: the atom it is filed under, with its SIGN — the
       literal itself, positive, or the atom under its ¬, negative. An
@@ -191,7 +195,11 @@ atom shapes reaching the core (post phase 1), each optionally under one ¬:
       side whose reference carries the complement edge — the BDD stores a
       function and its complement as one node, and which reference carries
       the edge is a function of content; a plain side `t′`, the hooks
-      having folded `t″`; of two BA constants, the content-second (§1).
+      having folded `t″`; of a BA constant and the algebra's own complement
+      of it, the content-second (§1). A side `{c}′` strips its prime, and
+      the constant rule then applies to `{c}` as well, each strip counting
+      in the parity, so `{c}′` and `{~c}` are filed under the
+      content-first of `c` and `~c`.
       O(1) per side, a stripped backed side being its node with the edge
       flipped. The key need not occur in the formula: the census (§6) and
       the path sweep (§3) count and match literals by key, and
@@ -261,6 +269,10 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
     Every DECISION VARIABLE is a formula variable, free or bound; the LEAVES
     (terminals) hold everything else: BA constants, references,
     functional-quantifier chains, foreign-typed and arithmetic subterms.
+    A constant leaf and its complement constant are ONE node, reached with
+    or without the inverter, the content-first of the two the stored one;
+    the complement is the algebra's own complement of the constant, not a
+    fold of the construction hooks.
     This is thm:mnf over every variable,
     f(x⃗) = ⋃_{a ∈ 2^|x⃗|} f(a) · x⃗^a, the leaves its BA coefficients.
     THE ORDER is ONE GLOBAL COMPARATOR, the same for every call: the free
@@ -419,7 +431,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `atoms_memo` | `formula node → the atoms reachable in it through ∧, ∨ and ¬ alone` — units, references and temporal operators are opaque (§4), so a reference's formula argument contributes none — GLOBAL, purely structural. Read by the occurrence guard of `[atm ↦ T/F]` (§10) |
 | `shrink_memo` | `(c, d) → bool`: whether `d` EVALUATES TO `T` under `ENV(c)` (§3, the ∨-join's shrink), GLOBAL. Read BARE — the joins have no ctx. Pure function of the key |
 | `entail_memo` | `(e, d) → bool`: whether `d` EVALUATES TO `T` under `ENV⁺(e)` (§3, the ∨-join's entailment), GLOBAL. Read BARE — the joins have no ctx. Pure function of the key |
-| `solver_memo` | canonical closed query → `sat`/`unsat`/`unknown`, the query's terms in `FINISH_TERMS`' spelling (§3), so its keys are canonical. GLOBAL — valid per solver configuration, flushed when it changes (cache scope, below) |
+| `solver_memo` | canonical closed query → `sat`/`unsat`/`unknown`, the query's terms in `FINISH_TERMS`' spelling, then `FUSE_CONSTANTS`' (§3), so its keys are canonical. GLOBAL — valid per solver configuration, flushed when it changes (cache scope, below) |
 | `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by the own sweeps of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
 
 Every constant above (`K`, `K′`, the open budget, `K″`, `γ`, the floor,
@@ -663,17 +675,20 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   arguments; from here on only
                                        //   substitution dirties one, and it
                                        //   re-simplifies what it touched (§1)
-    if φ carries no quantifier: return FUSE_NEGATIONS(DECIDE_LEFTOVERS(φ))
+    if φ carries no quantifier:
+        return FUSE_NEGATIONS(FUSE_CONSTANTS(DECIDE_LEFTOVERS(φ)))
                                        // neither a formula binder nor a
                                        //   functional quantifier: nothing
                                        //   to push — a SIMPLIFICATION, with
                                        //   no conversion (§4); nothing that
                                        //   holds a free variable is asked
-                                       //   for T or F, the one question
-                                       //   posed is an owner's ground
-                                       //   decision on a constant-only
-                                       //   piece, behind a check point
-                                       //   (below)
+                                       //   for T or F, the questions posed
+                                       //   are an owner's ground decision
+                                       //   on a constant-only piece, behind
+                                       //   a check point (below), and the
+                                       //   owner's zero test through which
+                                       //   the hooks fold a constant-only
+                                       //   atom FUSE_CONSTANTS rebuilds
  2. φ′ ← ELIMINATE_BY_SUBSTITUTION(φ) ; if φ′ ≠ φ: φ ← SIMPLIFY(φ′)
                                        // no witness fired: φ stands as
                                        //   phase 1 simplified it
@@ -685,7 +700,8 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   here to the spelling
  5. φ ← SIMPLIFY(φ) ; φ ← SIMPLIFY(φ, pin_admission = weak_too)
     φ ← DECIDE_LEFTOVERS(φ)
-    φ ← FINISH_TERMS(φ) ; φ ← FOLD_DEGENERATE_BINDERS(φ)
+    φ ← FINISH_TERMS(φ) ; φ ← FUSE_CONSTANTS(φ)
+    φ ← FOLD_DEGENERATE_BINDERS(φ)
                                        // SIMPLIFY: the last readers of the
                                        //   backed terms, under the global
                                        //   order, the empty block in
@@ -697,7 +713,10 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   enclosing block meets and the
                                        //   constant-only pieces (below);
                                        //   FINISH_TERMS: the one spelling
-                                       //   (§3)
+                                       //   (§3); FUSE_CONSTANTS: the
+                                       //   complements pushed into the
+                                       //   constants and each chain's
+                                       //   constants merged (§3)
     φ ← FUSE_NEGATIONS(φ)              // every formula-level ¬ over an atom
                                        //   fused into its negated operator
                                        //   (≠, ≮, …), the spelling callers
@@ -713,8 +732,11 @@ is numbered 3: the operator normalisation is part of phase 1.
 
 **Without a quantifier.** A formula that carries no quantifier after phase 1
 leaves there through `DECIDE_LEFTOVERS`, which meets no unit in it and
-decides its constant-only pieces alone. The result is equivalent to the
-input, in NNF with the negations fused at the exit (`FUSE_NEGATIONS`);
+decides its constant-only pieces alone, and then `FUSE_CONSTANTS`, whose
+rebuilt atoms the construction hooks fold when they are constant-only. The
+result is equivalent to the input, in NNF with the complements pushed into
+the constants and the constants of each chain merged (`FUSE_CONSTANTS`) and
+the negations fused at the exit (`FUSE_NEGATIONS`);
 outside a temporal operator every atom and every reference argument is
 simplified (inv. 6) and
 `SIMPLIFY`'s two passes have run once. Nothing else holds: the form is not
@@ -803,8 +825,8 @@ DECIDE_LEFTOVERS(φ):                   // phase 5, and the phase 1 exit
         r ← the ground decision on p of the owner of its type
                                      // the owner reads plain terms: in
                                      //   phase 5 p is handed over in
-                                     //   FINISH_TERMS' spelling (§3), as
-                                     //   ASK's key is (§7)
+                                     //   FINISH_TERMS' spelling (§3), the
+                                     //   one ASK's key starts from (§7)
         T or F ⇒ p becomes r
         else p stays
     return φ                     // the construction hooks fold each T and F
@@ -817,7 +839,8 @@ unit met in several groups takes any verdict one of them gives. In phase 5
 the step sits after the `SIMPLIFY`s, whose propagation can replace a unit's
 last free variable, and before `FINISH_TERMS`, while the terms are still
 backed; on the phase 1 exit it meets plain terms and no unit. Nothing
-simplifies after it. The atomless and non-ABA ω-categorical rows pose no
+simplifies after it but `FUSE_CONSTANTS` (§3), whose rebuilt atoms the
+construction hooks fold. The atomless and non-ABA ω-categorical rows pose no
 query (§7), so the step leaves their units as they stand. Past the limit the
 check points of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN` stop their sweeps
 and the one before each ground decision stops it, and the units and pieces
@@ -1269,22 +1292,32 @@ cofactor check find nothing the reduced BDD has not decided: `SIMPLIFY_TERM`
 is the IDENTITY. A leaf is simplified where it is made — inside its term by
 phases 1 and 2, by the argument hook after a substitution, by the
 constructor for a chain — and never re-spelled after but by an open node
-test (below) or, for an arithmetic leaf, by the arithmetic spelling (below); a term holding references is canonical only up to leaf
-spelling (below). Where an operation meets two leaves, the library's LEAF
-PRODUCT puts the members in content order, drops duplicates, takes a
-complement pair to `0` and EVALUATES BA CONSTANTS: a product of constants,
-an inverted constant.
+test (below), for an arithmetic leaf by the arithmetic spelling (below),
+or, for a leaf of constants (below), by the arithmetic isolation (§7); a
+term holding references is canonical only up to leaf spelling (below).
+Where an operation meets two leaves, the library's LEAF
+PRODUCT puts the members in content order, drops duplicates and takes a
+complement pair to `0`. It evaluates nothing: a product of BA constants
+stays a product of its members, and an inverted constant stays inverted.
 
 A NODE TEST asks of a backed term whether every leaf is `0`, or every leaf
 is `1`, and every decision on a term is one: `SIMPLIFY_ATOM`'s, on the
 canonical sum (`0` decides `=` as `T`; a NONZERO answer, below, as `F`)
 or on `s` for `s = 0`, `COF`'s pin and strict tests and
-`FOLD_DECIDED`'s probe (§6), and `NEGATIVE_CONDITION`'s O1 (§7). A test is
-answered at once unless each leaf is the asked constant or COMPOUND — a
-product or complement of leaves — and one at least is compound: a constant
-leaf answers it, and a single non-constant reference, chain, foreign-typed
-or arithmetic leaf answers "no", as no sweep can change it. A test not
-answered at once is OPEN, and only then does the path sweep run, on its
+`FOLD_DECIDED`'s probe (§6), and `NEGATIVE_CONDITION`'s O1 (§7). A LEAF OF
+CONSTANTS — a leaf whose members are all BA constants, each possibly
+complemented — is EVALUATED by the test that asks about it: `{c}′` as the
+algebra's complement of `c`, all members with the meet. The evaluated
+constant answers the test as a constant leaf does; the leaf in the BDD is
+not changed. In a backed term only the arithmetic isolation merges one, in
+the conjuncts it takes in and installs (§7, arithmetic isolation). A test
+is answered at once unless each leaf is the asked constant or COMPOUND — a
+product or complement of leaves that is not a leaf of constants — and one
+at least is compound: a constant leaf answers it, a leaf of constants read
+as its evaluated constant, and a single non-constant reference, chain,
+foreign-typed or arithmetic leaf answers "no", as no sweep can change it;
+in `bv[8]`, `{3}·{5} = 0` is `F` with no sweep. A test not answered at
+once is OPEN, and only then does the path sweep run, on its
 compound leaves alone and with no memo: `∃x. x·(r ∪ s) ∪ x′·r′·s′·t = 0`
 discharges to `(r ∪ s)·r′·s′·t = 0`, a product the leaf product cannot see,
 and the open test sweeps it to `0`, the atom to `T`. A leaf the sweep
@@ -1297,20 +1330,24 @@ Nodes are immutable and the rebuild is part of the test's result, so no
 result depends on history.
 
 The NONZERO question asks whether a backed term is never `0`. A constant
-answers it at once: `1` or a nonzero constant leaf yes, `0` no. A term that
-branches answers yes when every leaf is a BA constant and the MEET of its
+answers it at once, a leaf of constants as the node test evaluates it: `1`
+or a nonzero constant leaf yes, `0` no. A term that branches answers yes
+when every leaf is a BA constant or a leaf of constants and the MEET of its
 leaves, each as reached (under an inverter its complement, a terminal as
-itself), is nonzero: a term whose leaves are constants ranges over the
-interval from the meet to the JOIN of its leaves, so a nonzero meet keeps
-it off `0` under every assignment. In `bv[8]`, `x·3 ∪ x′·5 = 0` is `F`, the
-meet being `1`. The test reads the term the node test hands back, in one
-pass over its nodes, each once, and stops at the first leaf that is not a
-constant, or once every question it carries is settled: the meet `0` when
-NONZERO is asked alone.
+itself, a leaf of constants as its evaluated constant), is nonzero: a term
+whose leaves are constants ranges over the interval from the meet to the
+JOIN of its leaves, so a nonzero meet keeps it off `0` under every
+assignment. In `bv[8]`, `x·3 ∪ x′·5 = 0` is `F`, the meet being `1`. The
+pass evaluates its meet and its join as the node test evaluates a leaf of
+constants and reads each leaf of constants as its evaluated constant. The
+test reads the term the node test hands back, in one pass over its nodes,
+each once, and stops at the first leaf that is neither a constant nor a
+leaf of constants, or once every question it carries is settled: the meet
+`0` when NONZERO is asked alone.
 
 **Disequation conversion.** A negated equation `¬(l = r)` of a finite type
 (§7, the type table) that the decision leaves standing becomes an equation when its canonical sum `h = l + r` has every leaf a BA
-constant and the join of those leaves, each as reached, is an ATOM `q` of
+constant or a leaf of constants and the join of those leaves, each as reached, is an ATOM `q` of
 the type — a constant with exactly one atom of the algebra below it, as the
 owning algebra answers. `h` then ranges over `{0, q}`, so `h ≠ 0` is
 `h = q`. The sides stand: a side `0` becomes `q`, otherwise `r` becomes
@@ -1340,8 +1377,9 @@ of an arithmetic type (§1, arithmetic form): one bottom-up pass over `t`,
 each node once, its form read from its children's finished forms, no
 fixpoint loop, memoised in `normalize_arith_memo`. It runs in the plain
 regime and never fails. The rebuild goes through the construction hooks,
-which fold every operator on constant operands, so a constant subexpression
-of any operator folds as it is built; every node it builds — `×`, `⊟`, a
+which fold every operator on constant operands but a BA constant's
+complement, which `FUSE_CONSTANTS` takes in on entry (below), so a
+constant subexpression of any operator folds as it is built; every node it builds — `×`, `⊟`, a
 coefficient — has the type of the form it spells. A LONE TERM — a side, an
 opaque operator's argument, a term outside an atom — is spelled:
 - the form `−m − 1`, `m` a single atom, as `m′`;
@@ -1355,7 +1393,8 @@ opaque operator's argument, a term outside an atom — is spelled:
 - a form with no monomial as its constant;
 - a monomial as `c × m₁ × … × mₖ`, the coefficient first, `1 ×` omitted.
 
-On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells:
+On an atom of an arithmetic type, `SIMPLIFY_ATOM` spells, every term it
+reads first passed through `FUSE_CONSTANTS` (below):
 
 - A (¬)EQUATION `l = r`, in the plain regime.
   PIN: when one side is a lone variable `v` not occurring on the other
@@ -1508,11 +1547,28 @@ The remaining primitives are defined by their contracts alone:
       x·f₁ ∪ x′·f₀,   or the OR FORM  x ∪ f₀  wherever f₁ = 1  and
       x′ ∪ f₁  wherever f₀ = 1,   else the RING SUM  x + f₀  wherever f₁ = f₀′
   memoised per node, so shared nodes stay shared and the output is linear in
-  the BDD; constants fold through the construction hooks. No `SIMPLIFY_TERM`
-  follows: a reduced BDD's spelling leaves the path sweep and the cofactor
+  the BDD; two bare constants joined by one Boolean operator fold through
+  the construction hooks, and `FUSE_CONSTANTS`, which follows, merges the
+  rest. No `SIMPLIFY_TERM` follows: a reduced BDD's spelling leaves the path sweep and the cofactor
   check nothing to do, and phase 5's two `SIMPLIFY`s, run just before, are
   the last readers of the backed terms. A SOLVER QUERY is built in the same
-  spelling (§7 `ASK`), so `solver_memo` keys are canonical.
+  spelling, then passes `FUSE_CONSTANTS` (§7 `ASK`), so `solver_memo` keys
+  are canonical.
+- `FUSE_CONSTANTS(φ)` — on the plain terms of `φ`, a formula or one term:
+  pushes every complement of a term inward and into the BA constants, `{c}′`
+  becoming the algebra's own complement of `c`; then, for each CHAIN of one
+  Boolean operator — meet, join or ring sum — merges the typed BA constant
+  members of one type with that operator, as their algebra computes it.
+  An arithmetic operator is no chain. It normalises no constant and decides
+  nothing itself: an atom it rebuilds passes the construction hooks, which
+  fold a constant-only atom through its owner's zero test, as they do
+  everywhere. One walk, each node once. Run at the exit without a
+  quantifier after `DECIDE_LEFTOVERS`, in phase 5 after `FINISH_TERMS`
+  (above), on entry to the arithmetic spelling on the terms it reads
+  (above), and on every query handed to an algebra after its `FINISH_TERMS`
+  spelling and before its key is taken (§7 `ASK`, `DECIDE_FINITE`,
+  `DECIDE_FINITE_OPEN`, the omcat row), so equal queries share one memo
+  entry.
 - `FUSE_NEGATIONS(φ)` — the codebase's NNF pass `to_nnf`: pushes every `¬` to
   the atoms and fuses a negated atom into its negated operator (`≠`, `≮`, …).
   Run at each exit of the entry, after which nothing inside the call reads the
@@ -3252,13 +3308,14 @@ ASK(q, ctx[, LINEAR]) → sat | unsat | unknown:
     // A query from DECIDE_FINITE holds no arithmetic beyond LINEAR (§1) and
     // comes with LINEAR: the owner decides it by its decision for LINEAR
     // content where it declares one, else by its closed decision.
-    // Key = q in FINISH_TERMS' spelling (§3), its binder ids canonicalised:
+    // Key = q in FINISH_TERMS' spelling, then FUSE_CONSTANTS' (§3), its
+    // binder ids canonicalised:
     // alpha-variants collide across components, blocks, runs, and the two
     // closings. An `unknown` the algebra gives is cached too —
     // the table is valid per solver configuration, flushed when it changes
     // (§1, cache scope). elim_memo cannot subsume this: different (clause, X)
     // can normalise to the same query after freezing.
-    k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))
+    k ← CANONICALISE_BINDER_IDS(FUSE_CONSTANTS(FINISH_TERMS(q)))
     if ctx.solver_memo[k] exists: return ctx.solver_memo[k]
     if a CHECK POINT stops the call: return unknown   // unposed (§3)
     r ← the decision on k of the one algebra owning every type in k —
@@ -3428,7 +3485,11 @@ rule), never through the plain regime's PIN or TWO SIDES spelling, which
 would move an isolated `x` back under `⊞` — `g(x) = z ⊟ y` would become
 `g(x) ⊞ y = z`. An order atom stays plain. A substitution is `[x ← t]` (§3),
 a compose plus the rewrite inside the leaves (§1), as for `TRY_WITNESS`'s
-pins; each move's result is SIMPLIFIED (inv. 6).
+pins; each move's result is SIMPLIFIED (inv. 6). Every conjunct the step
+takes in, and every conjunct it installs after a move, has each leaf of
+constants (§3) of its backed terms replaced by its evaluated constant: in
+`bv[8]`, SOLVE on `x + 5 = 0` substitutes `x ← 251` into `x·{3}′·y = 0`,
+and the conjunct installed is `{248}·y = 0`, not `({251}·{3}′)·y = 0`.
 
 **The transaction.** A part that keeps a block variable under arithmetic
 goes to tier 2 or to the solver, which would then read the REWRITTEN
@@ -3808,7 +3869,7 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     // budget, ASK: sweep and solver blow up on different instances — a
     // complementary fallback. q holds no arithmetic beyond LINEAR, so ASK
     // poses the owner's decision for LINEAR content.
-    k ← CANONICALISE_BINDER_IDS(FINISH_TERMS(q))      // ASK's key
+    k ← CANONICALISE_BINDER_IDS(FUSE_CONSTANTS(FINISH_TERMS(q)))   // ASK's key
     if ctx.qbf_memo[k] exists: return ctx.qbf_memo[k]
     if ctx.solver_memo[k] = sat:   return T   // constant before exponential
     if ctx.solver_memo[k] = unsat: return F   //   (inv. 8): a verdict from an
@@ -3838,7 +3899,7 @@ DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
     // built whole, as the relational product or the conjunction of its
     // members, its own block's bits abstracted and Z's kept — and then
     // ∀Z.q holds iff B = 1 and ∃Z.q iff B ≠ 0. No closing sweeps on its own.
-    kA ← CANONICALISE_BINDER_IDS(FINISH_TERMS(∀Z.q))
+    kA ← CANONICALISE_BINDER_IDS(FUSE_CONSTANTS(FINISH_TERMS(∀Z.q)))
     kE ← kA with its Z binders flipped    // canonical: ids depend on depth
                                           //   alone
     // DECIDE_FINITE's table reads, per key: qbf_memo, then a sat/unsat
@@ -3874,7 +3935,7 @@ makes it decline, and the variable keeps its binder.
 
 ```
 ELIMINATE_OMCAT_CLAUSE(clause, X, ctx):
-    // The theory reads ψ in FINISH_TERMS' spelling.
+    // The theory reads ψ in FINISH_TERMS' spelling, then FUSE_CONSTANTS'.
  1. // Existentials commute: drop, in any order and until none drops, every
     // variable the theory decides outright. A variable two-sided between
     // others is one-sided once they are gone.
@@ -3934,6 +3995,7 @@ inside it.
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit, one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group of units and one ground decision per piece; it never re-enters the push |
+| `FUSE_CONSTANTS` (§3) | no recursion edge: one walk over the plain terms it is handed, each node once; an atom it rebuilds passes the construction hooks, and it never re-enters the push |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
 | `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |
