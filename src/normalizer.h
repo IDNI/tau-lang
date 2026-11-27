@@ -47,9 +47,10 @@ inline bool lean_decide_crosscheck_param = false;
  * `normalize_non_temp` (`normalize_parts`) and the temporal layer is
  * normalized. Cached per input under `TAU_CACHE`.
  *
- * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
- * ba_pack_traits.h) elaborates the formula's atoms first, as
- * `normalize_non_temp` and `normalize_with_temp_simp` do.
+ * The BA constants are fused (`fuse_constants`), then a BA offering
+ * arithmetic widening (see `pack_widen_arithmetic`, ba_pack_traits.h)
+ * elaborates the formula's atoms, as `normalize_non_temp` and
+ * `normalize_with_temp_simp` do.
  *
  * @tparam node Tree node type.
  * @param form The formula to normalize; must not be null.
@@ -187,9 +188,10 @@ tref fold_trivial_quantifiers(tref fm);
  * `tau::reget` is deliberately not applied to the result: it would strip the
  * explicit bitwidth subtypes of bitvector-typed nodes.
  *
- * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
- * ba_pack_traits.h) elaborates the formula's atoms first, so the cache
- * is keyed on the already-widened formula.
+ * The BA constants are fused (`fuse_constants`), then a BA offering
+ * arithmetic widening (see `pack_widen_arithmetic`, ba_pack_traits.h)
+ * elaborates the formula's atoms, so the cache is keyed on the
+ * already-widened formula.
  *
  * @tparam node Tree node type.
  * @param fm Non-temporal formula to normalize; must not be null.
@@ -460,8 +462,9 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      into one and its implied `always`/`sometimes` parts removed, and the
  *      result is the disjunction of the paths.
  *
- * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
- * ba_pack_traits.h) elaborates the atoms before step 0.
+ * The BA constants are fused (`fuse_constants`), then a BA offering
+ * arithmetic widening (see `pack_widen_arithmetic`, ba_pack_traits.h)
+ * elaborates the atoms, all before step 0.
  *
  * @tparam node Tree node type.
  * @param fm Formula to normalize; must not be null.

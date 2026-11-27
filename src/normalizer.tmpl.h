@@ -340,6 +340,9 @@ result<tref> normalize(tref form) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize/form: " << LOG_FM(form);
+	// Widening reads only a bare constant, so complements go into the
+	// constants first.
+	form = fuse_constants<node>(form);
 	// Callers outside normalize_with_temp_simp pass formulas nobody widened
 	// (is_tau_impl's arguments, a fixed point step). The pass is
 	// idempotent and returns form unchanged when widening is off.
@@ -820,6 +823,9 @@ result<tref> normalize_non_temp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_non_temp/fm: " << LOG_FM(fm);
+	// Widening reads only a bare constant, so complements go into the
+	// constants first.
+	fm = fuse_constants<node>(fm);
 	// Widen before the cache lookup, so a cached result is keyed on the
 	// widened formula; a BA's own width-cap violation returns nullptr
 	// here and must propagate rather than crash downstream.
@@ -2018,8 +2024,12 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
-	// Widen before anything else runs; a BA's own width-cap violation
-	// returns nullptr and must propagate rather than crash downstream.
+	// Widening reads only a bare constant, so complements go into the
+	// constants first.
+	fm = fuse_constants<node>(fm);
+	// Widen right after, before anything else runs; a BA's own width-cap
+	// violation returns nullptr and must propagate rather than crash
+	// downstream.
 	TAU_TRY(fm, pack_widen_arithmetic<node>(fm));
 	if (!fm) {
 		return r.with_assert_check_error(code::internal_error,
