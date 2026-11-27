@@ -3189,7 +3189,8 @@ A term is INCREASING in `x` when it is
 
 DECREASING is the same with the two words swapped, `p′` decreasing for an
 increasing `p`. Any other sum holding `x` has no direction, `p ⊞ r` and
-`c × p` among them, nor has `x` under any other operator. An order atom
+`c × p` among them, but LOCAL's (below), nor has `x` under any other
+operator. An order atom
 `l < r` is DOWN when `l` is increasing and `r` decreasing, either one free
 of `x` instead, UP when `l` is decreasing and `r` increasing, either one
 free of `x` instead; an equation reads its difference `p`, or `−p`, as
@@ -3200,6 +3201,19 @@ increasing operand and non-increasing in a decreasing one, `s ∸ t`
 non-increasing in `t`, `′` reversing the order; so a DOWN literal holding
 at `x` holds at every `y ≤ x`, an UP one at every `y ≥ x`, and
 `T = 0` is `T ≤ 0`. `⊞` and `×` wrap, which breaks the order.
+
+LOCAL. A sum whose form is `x − r` — the summand `x` with coefficient
+`1`, the rest `−AF(r)` — is INCREASING BETWEEN THE BOUNDS when `x` has a
+plain lower bound, `r < x` or `¬(x < r)`, whose end has the form `AF(r)`:
+from `r` up the difference does not wrap. A sum whose form is `r − x` is
+DECREASING BETWEEN THE BOUNDS when `x` has a plain upper bound, `x < r` or
+`¬(r < x)`, whose end has the form `AF(r)`. The certificate compares
+forms, never spellings. Such a term enters the test above as any
+increasing or decreasing term, and a literal whose direction rests on one
+is LOCAL, ANCHORED BELOW or ABOVE by its certificate's bound. Exact as
+above, between the anchor and the type's end on the other side: a DOWN
+literal anchored below holding at `x` holds at every `y` from `r` to `x`,
+one anchored above at every `y ≤ x`, and dually for UP.
 
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
@@ -3531,7 +3545,8 @@ once.
   `g′` the whole side, the other side free of `x`: the split then leaves
   `x` in plain bounds, with no lattice end. It stands back too when THE
   MONOTONE MOVE applies to `x` — every literal conjunct holding it a plain
-  bound or a literal with a direction, all of one direction, and every
+  bound or a literal with a direction, all of one direction, a LOCAL one
+  anchored on its own side beside the one bound there, and every
   instance and PAIR atom passing the move's width rule, all tested before
   anything is built: the move then leaves the same atoms without the range
   bound's pair. It declines when a constant end
@@ -3693,7 +3708,18 @@ once.
   `x` lies at or above `λ`, so every `d`, being DOWN, holds at `λ` and at
   every `ℓ*` below it; conversely FM_BOUNDS puts `λ` within every bound, a
   wrapping `ℓ ⊞ 1` included, so `x = λ` meets every bound and every `d`.
-  With no lower `λ = 0`, the pure-literal rule at the word level. FM_BOUNDS
+  With no lower `λ = 0`, the pure-literal rule at the word level. A LOCAL
+  literal anchored on the side it is taken at, DOWN anchored below or UP
+  anchored above, is taken ONCE, at the anchoring bound's end, and only
+  when that bound is the one bound on its side: a further end there may
+  lie beyond the anchor, where the literal has no direction, so with one
+  the move declines. `ℓ ≤ x ∧ x ≤ r ∧ r ⊟ x ≤ B` gives `ℓ ≤ r`, the
+  instance `r ⊟ r ≤ B` folding; `x ≤ r ∧ x ≤ c ∧ r ⊟ x ≤ B` declines. A
+  LOCAL literal anchored on the other side is taken at every end, as any
+  literal of its direction: FM_BOUNDS puts each end beyond the anchor, so
+  `t < x ∧ u < x ⊟ t ∧ x ≤ a ∧ x ≤ b` gives `u < a ⊟ t ∧ u < b ⊟ t`
+  beside FM_BOUNDS. Exact as above, every end taken lying between the
+  anchor and `x`. FM_BOUNDS
   is the whole guard of a wrapping end: no other is written. The instance
   at the type's end is built at the terminal, not at a typed constant: the
   construction hooks fold `min` and `max` against the terminals alone.
@@ -4052,8 +4078,9 @@ end.
 COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
 against the pivot among them. THE MONOTONE MOVE is safe: a direction
-never passes `⊞` or `×`, so `x` stands only under `min`, `max`, `≫`, `/`,
-`′` and a monus, and an end enters there with coefficient `±1`, bringing
+never passes `×`, nor `⊞` but in LOCAL's `x − r` and `r − x`, so `x`
+stands only under `min`, `max`, `≫`, `/`, `′`, a monus and those two
+sums, and an end enters there with coefficient `±1`, bringing
 no inverse and no mask; an instance holds the variables of one literal
 and one bound, a PAIR atom those of two bounds, under the width rule. RANGE
 RENAME is safe: each atom it rewrites keeps or loses variables, its range
@@ -4685,8 +4712,9 @@ how long a caller waits.
   range term above a level that left a bound, which is not monotone in the
   bare variable, and likewise the form-level `t ∸ x` and `|x − E|` beside a
   plain bound; literals of both directions beside each other, whose pairs
-  need a clause, and a literal monotone only between the bounds, as
-  `r ⊟ x` beside `x ≤ r`; ARCS and ENUMERATE with several block variables left, which would
+  need a clause, and a LOCAL literal anchored on the side it is taken at
+  beside a second bound there, as `r ⊟ x ≤ B` beside `x ≤ r` and `x ≤ c`,
+  whose one end would be a lattice term of the ends; ARCS and ENUMERATE with several block variables left, which would
   recurse locally on each case under one shared case budget; the coset
   form of ARCS for one common coefficient `2ᵛ` on `x`, which rounds each
   start up to a multiple of `2ᵛ`; ENUMERATE through binder units; the

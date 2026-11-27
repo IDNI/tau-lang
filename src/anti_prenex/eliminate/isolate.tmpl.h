@@ -290,12 +290,14 @@ struct read_conjunct {
 };
 
 /// Do the summands @p a and @p b, each a `form_rest` or a form's terms,
-/// match one for one, the constants aside?
+/// match one for one, the constants aside; with @p negated, `a`'s
+/// coefficients those of `b` negated?
 template <NodeType node, typename A, typename B>
-bool same_summands(const A& a, const B& b) {
+bool same_summands(const A& a, const B& b, bool negated = false) {
 	if (a.size() != b.size()) return false;
 	for (size_t j = 0; j < a.size(); ++j)
-		if (a[j].c != b[j].c || !std::ranges::equal(a[j].m, b[j].m,
+		if (a[j].c != (negated ? -b[j].c : b[j].c)
+			|| !std::ranges::equal(a[j].m, b[j].m,
 			tree<node>::subtree_equals)) return false;
 	return true;
 }
@@ -393,12 +395,20 @@ inline trend reversed(trend a) {
 		: a == trend::decreasing ? trend::increasing : a;
 }
 
-template <NodeType node>
-trend form_trend(const arith_form& f, tref x);
+/// LOCAL's certificates: the forms of the ends of the plain order bounds of
+/// `x`, lower and upper, and whether a trend rested on one of each side.
+struct local_anchors {
+	std::vector<const arith_form*> lowers, uppers;
+	bool below = false, above = false;
+};
 
-/// THE DIRECTION's test on the plain term @p t in @p x.
 template <NodeType node>
-trend term_trend(tref t, tref x) {
+trend form_trend(const arith_form& f, tref x, local_anchors& a);
+
+/// THE DIRECTION's test on the plain term @p t in @p x, @p a as for
+/// `form_trend`.
+template <NodeType node>
+trend term_trend(tref t, tref x, local_anchors& a) {
 	using tau = tree<node>;
 	t = tau::trim_right_sibling(t);
 	if (!free_in<node>(t, x)) return trend::constant;
@@ -408,35 +418,63 @@ trend term_trend(tref t, tref x) {
 		return trend::none;
 	const tau& op = n[0];
 	if (op.is(tau::bf_min) || op.is(tau::bf_max))
-		return meet(term_trend<node>(op.first(), x),
-			term_trend<node>(op.second(), x));
+		return meet(term_trend<node>(op.first(), x, a),
+			term_trend<node>(op.second(), x, a));
 	if (op.is(tau::bf_shr) || op.is(tau::bf_div)) {
 		const auto bits = pack_modular_bits<node>(n.get_ba_type(),
 			tau::trim_right_sibling(op.second()));
 		// `x / 0` takes the algebra's convention.
 		if (!bits || (op.is(tau::bf_div)
 			&& modular_word::from_bits(*bits).is_zero())) return trend::none;
-		return term_trend<node>(op.first(), x);
+		return term_trend<node>(op.first(), x, a);
 	}
 	if (!is_arith_form_operator<node>(op.get_type())) return trend::none;
 	const arith_form* f = arith_form_of<node>(t);
-	return f ? form_trend<node>(*f, x) : trend::none;
+	return f ? form_trend<node>(*f, x, a) : trend::none;
 }
 
 /// The trend of the monus `s ∸ t` the whole form @p f is; nothing when it
 /// is none.
 template <NodeType node>
-std::optional<trend> monus_trend(const arith_form& f, tref x) {
+std::optional<trend> monus_trend(const arith_form& f, tref x,
+	local_anchors& a)
+{
 	const std::optional<form_row> r = monus_of<node>(f);
 	if (!r) return std::nullopt;
-	return meet(term_trend<node>(r->a, x),
-		reversed(term_trend<node>(r->b, x)));
+	return meet(term_trend<node>(r->a, x, a),
+		reversed(term_trend<node>(r->b, x, a)));
+}
+
+/// LOCAL: the form @p f as `x − r` over the end `r` of a lower bound in
+/// @p a, increasing from `r` up, or as `r − x` over an upper bound's end,
+/// decreasing up to `r`; nothing otherwise.
+template <NodeType node>
+std::optional<trend> local_trend(const arith_form& f, tref x,
+	local_anchors& a)
+{
+	const modular_word one(f.constant.width(), 1);
+	const auto at = std::ranges::find_if(f.terms, [x](const arith_summand& s)
+		{ return s.m.size() == 1 && is_bare<node>(s.m[0], x); });
+	if (at == f.terms.end()) return std::nullopt;
+	const bool below = at->c == one;
+	if (!below && at->c != -one) return std::nullopt;
+	const form_rest rest{ &f, static_cast<size_t>(at - f.terms.begin()) };
+	// The rest is `−AF(r)` over a lower end, `AF(r)` over an upper one.
+	for (const arith_form* r : below ? a.lowers : a.uppers)
+		if (rest.constant() == (below ? -r->constant : r->constant)
+			&& same_summands<node>(rest, r->terms, below))
+		{
+			(below ? a.below : a.above) = true;
+			return below ? trend::increasing : trend::decreasing;
+		}
+	return std::nullopt;
 }
 
 /// THE DIRECTION's test on a term read as its form @p f: one atom, its
-/// complement `−T − 1`, a monus with no rest, or the complement of one.
+/// complement `−T − 1`, a monus with no rest, the complement of one, or
+/// LOCAL's form over a certificate of @p a, whose side @p a records.
 template <NodeType node>
-trend form_trend(const arith_form& f, tref x) {
+trend form_trend(const arith_form& f, tref x, local_anchors& a) {
 	if (std::ranges::none_of(f.terms, [x](const arith_summand& s) {
 		return std::ranges::any_of(s.m, [x](tref a) {
 			return free_in<node>(a, x); }); })) return trend::constant;
@@ -444,34 +482,42 @@ trend form_trend(const arith_form& f, tref x) {
 	if (f.terms.size() == 1 && f.terms[0].m.size() == 1) {
 		const arith_summand& s = f.terms[0];
 		if (s.c == one && f.constant.is_zero())
-			return term_trend<node>(s.m[0], x);
+			return term_trend<node>(s.m[0], x, a);
 		if (s.c == -one && f.constant == -one)
-			return reversed(term_trend<node>(s.m[0], x));
+			return reversed(term_trend<node>(s.m[0], x, a));
 	}
-	if (const std::optional<trend> t = monus_trend<node>(f, x)) return *t;
+	if (const std::optional<trend> t = monus_trend<node>(f, x, a)) return *t;
+	if (const std::optional<trend> t = local_trend<node>(f, x, a)) return *t;
 	arith_form c = arith_form_scaled(f, -one);
 	c.constant = c.constant - one;
-	return reversed(monus_trend<node>(c, x).value_or(trend::none));
+	return reversed(monus_trend<node>(c, x, a).value_or(trend::none));
 }
 
 /// THE DIRECTION of a literal in `x`: DOWN when the values of `x` it holds
 /// at are closed downward, UP when closed upward.
 enum class direction : unsigned char { down, up };
 
-/// THE DIRECTION of the literal read by @p r in @p x; nothing when it has
-/// none. An equation's difference `p` is read up to its sign as `T = 0`.
+/// THE DIRECTION of the literal read by @p r in @p x, @p a as for
+/// `form_trend`; nothing when it has none. An equation's difference `p` is
+/// read up to its sign as `T = 0`.
 template <NodeType node>
 std::optional<direction> literal_direction(const arith_reading<node>& r,
-	tref x)
+	tref x, local_anchors& a)
 {
 	trend t = trend::none;
-	if (r.is_order_atom()) t = meet(form_trend<node>(r.form(0), x),
-		reversed(form_trend<node>(r.form(1), x)));
+	if (r.is_order_atom()) t = meet(form_trend<node>(r.form(0), x, a),
+		reversed(form_trend<node>(r.form(1), x, a)));
 	else if (r.is_equation()) {
 		const arith_form& p = r.form(0);
-		t = form_trend<node>(p, x);
-		if (t == trend::none) t = form_trend<node>(arith_form_scaled(p,
-			-modular_word(p.constant.width(), 1)), x);
+		const bool below = a.below, above = a.above;
+		t = form_trend<node>(p, x, a);
+		if (t == trend::none) {
+			// `−p` rests on its own certificates.
+			a.below = below;
+			a.above = above;
+			t = form_trend<node>(arith_form_scaled(p,
+				-modular_word(p.constant.width(), 1)), x, a);
+		}
 	}
 	if (t != trend::increasing && t != trend::decreasing) return std::nullopt;
 	return (t == trend::increasing) != r.negated() ? direction::down
@@ -724,7 +770,9 @@ private:
 	/// The reading of the variable @p i when THE MONOTONE MOVE applies;
 	/// nothing when a holder is neither a plain bound nor a literal with a
 	/// direction, when both directions occur, when every holder is a plain
-	/// bound, or when an instance or a pair atom fails the width rule.
+	/// bound, when a LOCAL literal is anchored on the side it is taken at
+	/// beside a second bound there, or when an instance or a pair atom fails
+	/// the width rule.
 	std::optional<monotone_reading> read_monotone(size_t i);
 	/// THE MONOTONE MOVE on the variable @p i; false, nothing touched, when
 	/// it declines.
@@ -1305,7 +1353,7 @@ auto part_isolation<node>::read_monotone(size_t i)
 {
 	const tref x = xs[i];
 	monotone_reading r;
-	std::optional<direction> dir;
+	local_anchors a;
 	for (size_t k : vs[i].holders) {
 		const read_conjunct<node>& e = cs[k];
 		if (e.c == nullptr) continue;
@@ -1315,18 +1363,28 @@ auto part_isolation<node>::read_monotone(size_t i)
 		if (const std::optional<fm_bound> b = plain_bound(e, os)) {
 			(b->lower ? r.lowers : r.uppers).push_back(*b);
 			(b->lower ? r.lower_at : r.upper_at).push_back(k);
+			if (e.order) (b->lower ? a.lowers : a.uppers).push_back(
+				&e.r.form(os[0].side == 0 ? 1 : 0));
 			continue;
 		}
-		const std::optional<direction> d = literal_direction<node>(e.r, x);
+		r.literals.push_back(k);
+	}
+	// Read after every bound: LOCAL's certificates are bounds.
+	std::optional<direction> dir;
+	for (size_t k : r.literals) {
+		const std::optional<direction> d =
+			literal_direction<node>(cs[k].r, x, a);
 		if (!d || (dir && *d != *dir)) return std::nullopt;
 		dir = d;
-		r.literals.push_back(k);
 	}
 	if (!dir) return std::nullopt;
 	r.up = *dir == direction::up;
 	// DOWN literals are taken at the lower ends, UP ones at the upper ends.
 	const std::vector<fm_bound>& side = r.up ? r.uppers : r.lowers;
 	const std::vector<size_t>& at = r.up ? r.upper_at : r.lower_at;
+	// LOCAL anchored on this side: a second end there may lie beyond the
+	// anchor, where the literal has no direction.
+	if ((r.up ? a.above : a.below) && side.size() != 1) return std::nullopt;
 	// THE WIDTH RULE: each instance merges a literal and a bound, each pair
 	// atom two bounds.
 	for (size_t b = 0; b < side.size(); ++b)

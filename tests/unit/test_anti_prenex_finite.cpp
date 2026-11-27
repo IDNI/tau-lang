@@ -5722,3 +5722,165 @@ TEST_CASE("S27: what is written") {
 }
 
 } // TEST_SUITE
+
+// --- THE MONOTONE MOVE: LOCAL ------------------------------------------------------
+
+TEST_SUITE("anti_prenex/eliminate/isolate: THE MONOTONE MOVE, LOCAL") {
+
+TEST_CASE("S28: LOCAL against brute force at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		auto w = [n](const std::string& v) {
+			return v + ":bv[" + std::to_string(n) + "]"; };
+		const std::string x = w("x"), u = w("u"), d = w("d");
+		const std::string lower_r[] = { w("r") + " < " + x,
+			"!(" + x + " < " + w("r") + ")" };
+		const std::string upper_r[] = { x + " < " + w("r"),
+			"!(" + w("r") + " < " + x + ")" };
+		const std::string x_r = x + " - " + w("r"), r_x = w("r") + " - " + x;
+		// The literals over `x − r` beside a lower bound on `r`, and over
+		// `r − x` beside an upper one: DOWN, then UP.
+		const std::string below_down[] = { x_r + " < " + u,
+			"!(" + d + " < " + x_r + ")" };
+		const std::string below_up[] = { u + " < " + x_r,
+			"!(" + x_r + " < " + d + ")" };
+		const std::string above_down[] = { u + " < " + r_x,
+			"!(" + r_x + " < " + d + ")" };
+		const std::string above_up[] = { r_x + " < " + u,
+			"!(" + d + " < " + r_x + ")" };
+		const std::string lowers[] = { "", w("a") + " < " + x,
+			"!(" + x + " < " + w("a") + ") && " + w("b") + " < " + x };
+		const std::string uppers[] = { "", x + " < " + w("a"),
+			"!(" + w("a") + " < " + x + ") && " + x + " < " + w("b") };
+		auto body = [](const std::string& anchor, const std::string& lit,
+			const std::string& other)
+		{
+			return anchor + " && " + lit + (other.empty() ? "" : " && ")
+				+ other;
+		};
+		// Anchored on the side it is taken at: the anchor alone there.
+		for (const std::string& a : lower_r)
+			for (const std::string& l : below_down)
+				for (size_t o = 0; o < 2; ++o)
+					check_monotone(body(a, l, uppers[o]), n);
+		for (const std::string& a : upper_r)
+			for (const std::string& l : above_up)
+				for (size_t o = 0; o < 2; ++o)
+					check_monotone(body(a, l, lowers[o]), n);
+		// Anchored on the other side: every end, none, one or two.
+		for (const std::string& a : lower_r)
+			for (const std::string& l : below_up)
+				for (const std::string& o : uppers)
+					check_monotone(body(a, l, o), n);
+		for (const std::string& a : upper_r)
+			for (const std::string& l : above_down)
+				for (const std::string& o : lowers)
+					check_monotone(body(a, l, o), n);
+		// The offset window and the pair rule's `w ⊟ u ≤ d ∧ u ≤ w`.
+		check_monotone("!(" + x + " < " + w("lo") + ") && !(" + d + " < "
+			+ x + " - " + w("lo") + ") && " + x + " < " + w("hi"), n);
+		check_monotone("!(" + x + " < " + w("v") + ") && !(" + d + " < "
+			+ x + " - " + w("v") + ") && " + x + " < " + w("c"), n);
+		check_monotone("!(" + w("v") + " < " + x + ") && !(" + d + " < "
+			+ w("v") + " - " + x + ") && " + w("a") + " < " + x, n);
+	}
+}
+
+TEST_CASE("S28: what is written") {
+	SUBCASE("anchored above, taken there: one end") {
+		fixture f = make("ex x (!(x:bv[8] < l:bv[8]) && !(r:bv[8] < x:bv[8]) "
+			"&& !(b:bv[8] < r:bv[8] - x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(r:bv[8] < l:bv[8])." });
+	}
+	SUBCASE("anchored below, taken there, a strict end") {
+		fixture f = make("ex x (lo:bv[8] < x:bv[8] && x:bv[8] - lo:bv[8] "
+			"< u:bv[8] && x:bv[8] < hi:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < hi:bv[8].",
+			"lo:bv[8] + { 1 }:bv[8] < hi:bv[8].",
+			"{ 1 }:bv[8] < u:bv[8]." });
+	}
+	SUBCASE("anchored below, taken above: every end") {
+		fixture f = make("ex x (t:bv[8] < x:bv[8] && u:bv[8] < x:bv[8] "
+			"- t:bv[8] && !(a:bv[8] < x:bv[8]) && !(b:bv[8] < x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "t:bv[8] < a:bv[8].", "t:bv[8] < b:bv[8].",
+			"u:bv[8] < a:bv[8] - t:bv[8].", "u:bv[8] < b:bv[8] - t:bv[8]." });
+	}
+	SUBCASE("anchored below, taken above, no upper: the terminal 1") {
+		fixture f = make("ex x (t:bv[8] < x:bv[8] && u:bv[8] < x:bv[8] "
+			"- t:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "t:bv[8] < { 255 }:bv[8].",
+			"u:bv[8] < t:bv[8]'." });
+	}
+	SUBCASE("beside a literal of its direction that is not LOCAL") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("!(x" + w + " < l" + w + ") && !(r" + w + " < x" + w
+				+ ") && !(b" + w + " < r" + w + " - x" + w + ") && u" + w
+				+ " < max(x" + w + ", a" + w + ")", n);
+		}
+		fixture f = make("ex x (!(x:bv[8] < l:bv[8]) && !(r:bv[8] < x:bv[8]) "
+			"&& !(b:bv[8] < r:bv[8] - x:bv[8]) "
+			"&& u:bv[8] < max(x:bv[8], a:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(r:bv[8] < l:bv[8]).",
+			"u:bv[8] < max(r:bv[8], a:bv[8])." });
+	}
+	SUBCASE("the offset window") {
+		fixture f = make("ex x (!(x:bv[8] < lo:bv[8]) && !(d:bv[8] < x:bv[8] "
+			"- lo:bv[8]) && x:bv[8] < hi:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < hi:bv[8]." });
+	}
+	SUBCASE("the pair rule's w ⊟ u ≤ d ∧ u ≤ w") {
+		fixture f = make("ex u ex w (!(d:bv[8] < w:bv[8] - u:bv[8]) "
+			"&& !(w:bv[8] < u:bv[8]) && w:bv[8] < c:bv[8] "
+			"&& a:bv[8] < u:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "a:bv[8] < c:bv[8].",
+			"a:bv[8] + { 1 }:bv[8] < c:bv[8]." });
+	}
+	SUBCASE("through the pair rule") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			auto w = [n](const std::string& v) {
+				return v + ":bv[" + std::to_string(n) + "]"; };
+			const std::string lo = "min(" + w("x") + ", " + w("y") + ")";
+			const std::string hi = "max(" + w("x") + ", " + w("y") + ")";
+			const std::string body = "!(" + w("d") + " < " + hi + " - " + lo
+				+ ") && " + hi + " < " + w("c") + " && " + w("a") + " < " + lo;
+			CAPTURE(body);
+			const monotone_only only;
+			fixture f = make(("ex x ex y (" + body + ").").c_str());
+			bool unsafe = true;
+			const std::optional<tref> r = all_pass(f, &unsafe);
+			REQUIRE(r.has_value());
+			for (tref v : f.P) CHECK(!ap::free_in<node_t>(*r, v));
+			CHECK(!unsafe);
+			CHECK(bv_equivalent(*r, brute_ex_xy(body, n)));
+		}
+	}
+}
+
+TEST_CASE("S28: declined") {
+	SUBCASE("anchored on the side it is taken at, beside a second bound") {
+		check_no_monotone("!(r:bv[8] < x:bv[8]) && !(c:bv[8] < x:bv[8]) "
+			"&& !(b:bv[8] < r:bv[8] - x:bv[8])");
+		check_no_monotone("lo:bv[8] < x:bv[8] && !(x:bv[8] < a:bv[8]) "
+			"&& x:bv[8] - lo:bv[8] < u:bv[8]");
+	}
+	SUBCASE("no bound on r: r ⊟ x has no direction") {
+		check_no_monotone("!(r:bv[8] < x:bv[8] + { 1 }:bv[8]) "
+			"&& !(b:bv[8] < r:bv[8] - x:bv[8])");
+	}
+}
+
+} // TEST_SUITE
