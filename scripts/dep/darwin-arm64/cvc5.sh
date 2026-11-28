@@ -26,11 +26,36 @@ _dep_cvc5_target_setup() {
 	_DEP_CVC5_COMPILER_ENV=(CC="$DEP_CVC5_CC" CXX="$DEP_CVC5_CXX")
 }
 
+# Replaces each build path in <file> with an equal-length run of '@', as the
+# common recipe's rewrite does after the post-install step. Exits 10 when
+# the file changed.
+_dep_cvc5_scrub_build_paths() {
+	"$DEP_PYTHON" - "$@" <<'PY'
+import sys
+path, *olds = sys.argv[1:]
+olds = sorted({p.encode() for p in olds if p}, key=len, reverse=True)
+with open(path, 'rb') as fh:
+	data = fh.read()
+new = data
+for old in olds:
+	new = new.replace(old, b'@' * len(old))
+if new != data:
+	with open(path, 'wb') as fh:
+		fh.write(new)
+	sys.exit(10)
+PY
+}
+
 # GMP installs with its build path as install name, and cvc5 records that path.
 # @rpath makes the package relocatable. The edit breaks the ad-hoc signature,
-# which arm64 requires, so each changed library is signed again.
+# which arm64 requires, so each changed library is signed again. The common
+# recipe rewrites the build paths of every file after this step, and GMP
+# embeds its build path, so the paths are scrubbed here, before the signing:
+# the rewrite then finds nothing left to change in a signed library.
 _dep_cvc5_target_postinstall() {
-	local prefix="$1" work="$2" lib dep changed
+	local prefix="$1" work="$2" lib dep changed rc
+	local staging
+	staging="$(dirname "$prefix")"
 	for lib in "$prefix"/lib/*.dylib; do
 		[ -f "$lib" ] && [ ! -L "$lib" ] || continue
 		changed=0
@@ -52,6 +77,13 @@ _dep_cvc5_target_postinstall() {
 					changed=1
 				fi
 				;;
+		esac
+		_dep_cvc5_scrub_build_paths "$lib" "$staging" "$work" "${work}/build"
+		rc=$?
+		case "$rc" in
+			0) ;;
+			10) changed=1 ;;
+			*) return 1 ;;
 		esac
 		if [ "$changed" = 1 ]; then
 			codesign --force --sign - "$lib" || return 1
