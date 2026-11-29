@@ -3575,20 +3575,22 @@ result<typename interpreter<node>::update_plan>
 		input_streams<node>  new_inputs;
 		subtree_map<node, size_t> new_output_sources;
 		subtree_map<node, size_t> new_input_sources;
-		auto built_outputs = build_outputs(out_stream_ids, this->outputs,
-			this->output_stream_sources, new_outputs,
-			new_output_sources);
-		if (!built_outputs.has_value()) {
-			update_failures.emplace_back(clause,
-				std::move(built_outputs).report());
-			continue;
-		}
+		// Inputs first: opening an output file truncates it, and a
+		// candidate whose input is missing must leave it alone.
 		auto built_inputs = build_inputs(in_stream_ids, this->inputs,
 			this->input_stream_sources, new_inputs,
 			new_input_sources);
 		if (!built_inputs.has_value()) {
 			update_failures.emplace_back(clause,
 				std::move(built_inputs).report());
+			continue;
+		}
+		auto built_outputs = build_outputs(out_stream_ids, this->outputs,
+			this->output_stream_sources, new_outputs,
+			new_output_sources);
+		if (!built_outputs.has_value()) {
+			update_failures.emplace_back(clause,
+				std::move(built_outputs).report());
 			continue;
 		}
 		tref updated_spec = spec_partition_fm(current_spec);
@@ -3917,14 +3919,16 @@ result<typename interpreter<node>::update_plan>
 			stream_step(collect_output_streams(clause, out_ids));
 			if (streams_ok)
 				stream_step(collect_input_streams(clause, in_ids));
-			if (streams_ok)
-				stream_step(build_outputs(out_ids, this->outputs,
-					this->output_stream_sources, new_outputs,
-					new_output_sources));
+			// inputs first, as in plan_update: an output file is
+			// truncated when it opens
 			if (streams_ok)
 				stream_step(build_inputs(in_ids, this->inputs,
 					this->input_stream_sources, new_inputs,
 					new_input_sources));
+			if (streams_ok)
+				stream_step(build_outputs(out_ids, this->outputs,
+					this->output_stream_sources, new_outputs,
+					new_output_sources));
 			if (!streams_ok) continue;
 			update_plan plan(std::move(ubt), std::move(parts),
 				std::move(uf), std::move(new_inputs),
@@ -4202,14 +4206,16 @@ result<typename interpreter<node>::update_plan>
 		stream_step_failed(collect_output_streams(revised, out_ids));
 		if (streams_ok)
 			stream_step_failed(collect_input_streams(revised, in_ids));
-		if (streams_ok)
-			stream_step_failed(build_outputs(out_ids, this->outputs,
-				this->output_stream_sources, new_outputs,
-				new_output_sources));
+		// inputs first, as in plan_update: an output file is truncated
+		// when it opens
 		if (streams_ok)
 			stream_step_failed(build_inputs(in_ids, this->inputs,
 				this->input_stream_sources, new_inputs,
 				new_input_sources));
+		if (streams_ok)
+			stream_step_failed(build_outputs(out_ids, this->outputs,
+				this->output_stream_sources, new_outputs,
+				new_output_sources));
 		if (!streams_ok)
 		{
 			undecided = true;
