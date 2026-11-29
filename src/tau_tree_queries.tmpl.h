@@ -216,15 +216,19 @@ bool is_point_term(size_t ba_type, tref term) {
 template <NodeType node>
 bool order_is_total(tref a, tref b) {
 	using tau = tree<node>;
-	auto set_constant = [](tref t, size_t type) {
+	// A side that is not one point and not an end of the order: a constant
+	// of several points, or a term such as x' built from a variable (all
+	// points but x). Its comparison reads every point of it, so a <= a
+	// holds only when a has at most one point.
+	auto set_term = [](tref t, size_t type) {
 		const auto& x = tau::get(t);
-		return x.has_child() && x[0].is_ba_constant()
-			&& !is_point_term<node>(type, t);
+		if (x.child_is(tau::bf_t) || x.child_is(tau::bf_f)) return false;
+		return !is_point_term<node>(type, t);
 	};
 	for (tref t : { a, b }) {
 		const size_t type = tau::get(t).get_ba_type();
 		if (type && pack_type_is_non_aba_omcat<node>(type)
-			&& (set_constant(a, type) || set_constant(b, type)))
+			&& (set_term(a, type) || set_term(b, type)))
 			return false;
 	}
 	return true;
