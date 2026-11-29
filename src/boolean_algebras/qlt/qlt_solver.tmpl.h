@@ -111,11 +111,21 @@ inline std::optional<qlt_rational> pick_between(
 		if (!is_used(*c)) return c;
 	// An unbounded side yields a free integer unless it runs past the
 	// representation; bounded on both sides, take the simplest rational of
-	// the gap, and of the part below it while it is in use.
+	// the gap, and when it is in use the simplest of each part beside it,
+	// breadth first: a part that holds no rational the representation fits
+	// leaves the other. Each value in use splits one gap, so at most
+	// 2 |used| + 1 gaps are looked at.
 	if (!lo || !hi) return std::nullopt;
-	auto m = lo->between(*hi);
-	while (m && is_used(*m)) m = lo->between(*m);
-	return m;
+	std::vector<std::pair<qlt_rational, qlt_rational>> gaps{ { *lo, *hi } };
+	for (size_t k = 0; k < gaps.size(); ++k) {
+		const auto [a, b] = gaps[k];
+		auto m = a.between(b);
+		if (!m) continue;
+		if (!is_used(*m)) return m;
+		gaps.push_back({ a, *m });
+		gaps.push_back({ *m, b });
+	}
+	return std::nullopt;
 }
 
 } // namespace qlt_dlo_detail
@@ -406,7 +416,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	std::function<bool(size_t)> search = [&](size_t i) {
 		if (i == vars.size()) return true;
 		std::vector<qlt_rational> pts;
-		for (const auto& c : ev.cells()) pts.push_back(c.point);
+		for (const auto& c : ev.witness_cells()) pts.push_back(c.point);
 		std::stable_sort(pts.begin(), pts.end(), qlt_cells_detail::simpler);
 		for (const auto& p : pts) {
 			if (!ev.spend()) return false;
@@ -417,7 +427,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		return false;
 	};
 	if (!check(0) || !search(0)) {
-		if (ev.out_of_range())
+		if (ev.out_of_range() || ev.skipped_gap)
 			return undecided("a value lies past the rationals of "
 				"64-bit numerator and denominator", all);
 		if (ev.exhausted())
