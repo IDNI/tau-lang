@@ -1506,13 +1506,23 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	auto is_input_stream = [](tref n) {
 		return io_var_direction<node>(n) == 1;
 	};
+	auto reads_relative_stream = [](tref c) {
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(v)) return true;
+		return false;
+	};
 	int_t always_ahead = 0;
 	bool always_now = false;
+	// The always clause that carries the anchor of the shared start. It
+	// must read a relative stream: anchor_at_now puts its literal on one,
+	// and an always clause of fixed steps only (`o1[0] = 0`, which
+	// scope_bare_clauses wraps in always) has none, so the anchor was lost
+	// when such a clause came first.
 	tref first_always = nullptr;
 	for (tref c : conjuncts) if (is_always(c)) {
 		always_ahead = std::max(always_ahead, ahead(c));
 		always_now = always_now || reads_now_or_before<node>(c);
-		if (!first_always) first_always = c;
+		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);

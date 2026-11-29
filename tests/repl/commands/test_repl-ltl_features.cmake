@@ -50,6 +50,25 @@ add_repl_test(ltl_features-forward_reference_time_constraint_unsat
 add_repl_test(ltl_features-forward_reference_time_constraint_sat
 	"sat (G([t >= 2] -> o1[t+1]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0 && [t = 2]))"
 	": T")
+# The order of the conjuncts does not matter: an always clause that reads
+# fixed steps only, written first, took the anchor of the shared start and
+# the forward reference then held at step 0 too.
+add_repl_test(ltl_features-forward_reference_after_fixed_step_sat
+	"sat (o1[0]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1))"
+	": T" FAIL_REGEX ": F")
+add_repl_test(ltl_features-forward_reference_before_fixed_step_sat
+	"sat (G(o1[t+1]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
+	": T" FAIL_REGEX ": F")
+add_repl_test(ltl_features-forward_reference_after_fixed_step_unsat
+	"sat (o1[1]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1))"
+	": F" FAIL_REGEX ": T")
+add_repl_test(ltl_features-forward_reference_after_fixed_step_realizable
+	"realizable (o1[0]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1))"
+	": T" FAIL_REGEX ": F")
+add_multiline_repl_test(ltl_features-forward_reference_after_fixed_step_run
+	"o1\\[0\\] := 0\n.*o1\\[1\\] := 1"
+	STDIN "run 2 steps (o1[0]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1)).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|Error")
 add_repl_test(ltl_features-forward_reference_under_until_realizable
 	"realizable (o1[t]:bv[1] = 0) U (o1[t+1]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
