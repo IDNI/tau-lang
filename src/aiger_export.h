@@ -255,6 +255,29 @@ inline result<std::optional<std::string>> synthesize_aiger(
 	return r.with_value(std::move(v.hoa));
 }
 
+// @p skel with each proposition of @p subst replaced by its value, in one
+// pass. A value names streams, and a stream may spell another proposition
+// of the skeleton (a stream named p1): replaced one proposition at a time,
+// that name was replaced again.
+inline std::string replace_propositions(const std::string& skel,
+	const std::map<std::string, std::string>& subst)
+{
+	static const std::regex ident("[A-Za-z_][A-Za-z0-9_]*");
+	std::string out;
+	size_t last = 0;
+	for (auto it = std::sregex_iterator(skel.begin(), skel.end(), ident);
+		it != std::sregex_iterator(); ++it)
+	{
+		const size_t at = (size_t) it->position();
+		out.append(skel, last, at - last);
+		auto s = subst.find(it->str());
+		out += s == subst.end() ? it->str() : s->second;
+		last = at + (size_t) it->length();
+	}
+	out.append(skel, last, std::string::npos);
+	return out;
+}
+
 // The skeleton of a formula over the bits of its streams, with the names
 // ltlsynt reads and the streams a controller drives.
 struct bit_game {
@@ -298,12 +321,18 @@ result<bit_game> bit_game_of(tref fm) {
 	std::string skel = sol.game_skeleton.empty() ? sol.skeleton
 		: sol.game_skeleton;
 	std::set<std::string> atom_props;
+	std::map<std::string, std::string> subst;
 	for (const auto& [atom, prop] : sol.atoms) {
 		TAU_TRY(auto f, bit_atom<node>(atom, b));
 		atom_props.insert(prop);
-		skel = std::regex_replace(skel,
-			std::regex("\\b" + prop + "\\b"), "(" + f + ")");
+		subst[prop] = "(" + f + ")";
 	}
+	// a proposition that is no atom, an output of the skeleton's own, gets
+	// a name no stream spells, as the history bits do
+	auto own = [](const std::string& p) { return "__s_" + p; };
+	for (const auto& p : sol.output_props)
+		if (!atom_props.contains(p)) subst[p] = own(p);
+	skel = replace_propositions(skel, subst);
 	for (const auto& p : sol.input_props)
 		if (!atom_props.contains(p))
 			return r.with_error(code::unsupported_operation,
@@ -329,7 +358,7 @@ result<bit_game> bit_game_of(tref fm) {
 	for (const auto& [_, h] : b.history) outset.insert(h);
 	for (const auto& [_, f] : b.fixed) outset.insert(f);
 	for (const auto& p : sol.output_props)
-		if (!atom_props.contains(p)) outset.insert(p);
+		if (!atom_props.contains(p)) outset.insert(own(p));
 	// a stream no atom reads is still an output of the circuit
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		if (!tau::get(v).is_input_variable()) {
