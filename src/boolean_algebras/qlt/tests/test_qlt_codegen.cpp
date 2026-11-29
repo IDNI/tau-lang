@@ -106,24 +106,33 @@ TEST_SUITE("qlt_codegen") {
 	}
 
 	// No rational the representation fits lies below the least long long,
-	// nor strictly between these two reciprocals, whose midpoint has a
-	// denominator past long long: the witness is declined, never a value
-	// outside the constraint.
+	// nor strictly between the two neighbours 1/(2^62 + 1) and 1/2^62,
+	// whose simplest inner fraction has the denominator 2^63 + 1: the
+	// witness is declined, never a value outside the constraint.
 	TEST_CASE("an open ray below the least long long has no witness") {
 		auto w = witness_of("o1[t]:qlt < {-9223372036854775808}:qlt");
 		CHECK_MESSAGE(!w.has_value(), w.value_or(""));
 	}
 
-	TEST_CASE("a gap whose midpoint does not fit has no witness") {
+	// The witness of a gap is its simplest rational, which fits where the
+	// midpoint does not.
+	TEST_CASE("a gap whose midpoint does not fit has a witness") {
 		auto w = witness_of("o1[t]:qlt > {1/4000000009}:qlt "
 			"&& o1[t]:qlt < {1/4000000007}:qlt");
+		REQUIRE(w.has_value());
+		CHECK(has(*w, "qlt_rational(1LL, 4000000008LL)"));
+	}
+
+	TEST_CASE("a gap no rational fits in has no witness") {
+		auto w = witness_of("o1[t]:qlt > {1/4611686018427387905}:qlt "
+			"&& o1[t]:qlt < {1/4611686018427387904}:qlt");
 		CHECK_MESSAGE(!w.has_value(), w.value_or(""));
 	}
 
 	TEST_CASE("an output with no witness is unsupported, not a wrong value"
 		* doctest::skip(!ltlsynt_available())) {
-		auto sol = synth("G(o1[t]:qlt > {1/4000000009}:qlt "
-			"&& o1[t]:qlt < {1/4000000007}:qlt)");
+		auto sol = synth("G(o1[t]:qlt > {1/4611686018427387905}:qlt "
+			"&& o1[t]:qlt < {1/4611686018427387904}:qlt)");
 		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol);
 		CHECK_FALSE(d.has_value());
