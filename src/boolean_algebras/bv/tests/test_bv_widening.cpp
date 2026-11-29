@@ -277,33 +277,17 @@ struct bv_widening_scope {
 	~bv_widening_scope() { bv_widening = prev; }
 };
 
-// Structural check for the "truncating assignment" atom shape (widen_atom
-// step 4, exactly-one-bare-storage-side): exactly one side of `w` must be
-// the untouched bare variable, structurally identical (subtree_equals --
-// NOT raw tref ==, see the first assignment-truncation test's long comment
-// for why: rebuilding a parent with one sibling replaced changes the
-// untouched child's own hash-consed tref in this codebase's
-// left-child/right-sibling storage, even though nothing about the child
-// itself changed) to `bare_ref`; found position-agnostically since neither
-// rule nor test should assume which side stays bare. The other side must
-// be a single outer bf_cast to `base_w`. Checks the atom's own type resets
-// to `base_w` too (auto-propagated from the untouched bare side).
-void check_truncating_assignment_shape(tref w, tref bare_ref, size_t base_w) {
+// Structural check for an equation: widen_atom extends every side, an
+// equation's included, so the atom is typed bv[W] and every cast in it is
+// to bv[W] -- nothing is cut back down to the operands' width.
+void check_exact_equation_shape(tref w, size_t W) {
 	const auto& wn = tree<node_t>::get(w);
 	INFO("elaborated atom: " << wn.to_str());
-	const bool child0_is_var =
-		tree<node_t>::get(wn.child(0))[0].value.nt == tau::variable;
-	const bool child1_is_var =
-		tree<node_t>::get(wn.child(1))[0].value.nt == tau::variable;
-	REQUIRE(child0_is_var != child1_is_var); // exactly one bare side
-	tref bare_side = child0_is_var ? wn.child(0) : wn.child(1);
-	tref cast_side = child0_is_var ? wn.child(1) : wn.child(0);
-	CHECK(tree<node_t>::subtree_equals(bare_side, bare_ref)); // untouched
-
-	const auto& rhs_op = tree<node_t>::get(cast_side)[0];
-	CHECK(rhs_op.value.nt == tau::bf_cast);
-	CHECK(get_bv_width<node_t>(rhs_op.get_ba_type()).value() == base_w);
-	CHECK(wn.get_ba_type() == bv_type_id<node_t>(base_w));
+	CHECK(wn.get_ba_type() == bv_type_id<node_t>(W));
+	std::vector<size_t> widths_found;
+	collect_cast_widths(w, widths_found);
+	CHECK(!widths_found.empty());
+	for (size_t cw : widths_found) CHECK(cw == W);
 }
 
 } // namespace
@@ -314,9 +298,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		// x*y <= z at bv[8]: needed W = 16 (mul: 8+8; z stays bare at 8).
 		// Comparisons never truncate: expect casts to bv[16] on x, y and z,
 		// the mul node itself typed bv[16], and the whole atom typed
-		// bv[16] too (no reset back to base_w -- see the idempotency case
-		// below for why that only happens for the truncating-assignment
-		// shape).
+		// bv[16] too (no reset back to base_w).
 		tref src = parse_wff_or_fail("x:bv[8] * y <= z");
 		tref atom = find_atom(src, tau::bf_lteq);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
@@ -339,83 +321,30 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 			!= std::string::npos);
 	}
 
-	TEST_CASE("assignment truncation: o = min(x*y, k)") {
+	TEST_CASE("an equation is exact: o = min(x*y, k)") {
 		// o:bv[8] = min(x*y, {200}): needed W = 16 (mul: 8+8; min keeps
-		// max(16, 8) = 16). o is bare storage -- untouched; the RHS is
-		// elaborated at 16 and wrapped in one truncating (bv[8]) cast.
-		// Exact elaborated shape (pinned):
-		//   o = (bv[8]) min((bv[16]) x * (bv[16]) y, {200})
-		// {200} is NOT printed with a "(bv[16])" cast prefix: it is a
-		// compile-time-constant operand, and the construction-time
-		// term_cast hook folds "(bv[16]) {200}" directly into a plain
-		// ba_constant re-typed to bv[16] (numeric value unchanged by
-		// zero-extension) rather than leaving a literal bf_cast wrapper
-		// node around it -- so only x and y (genuine variables, which
-		// cannot be constant-folded) keep a visible upcast.
+		// max(16, 8) = 16). An equation is an equality, not an
+		// assignment: o is extended like every other leaf and compared
+		// with the exact value,
+		//   (bv[16]) o = min((bv[16]) x * (bv[16]) y, {200}:bv[16])
+		// {200} carries no cast: the construction-time term_cast hook
+		// folds a cast of a constant into the constant, retyped.
 		tref src = parse_wff_or_fail("o:bv[8] = min(x * y, {200})");
 		tref atom = find_atom(src, tau::bf_eq);
-		tref o_side = tree<node_t>::get(atom).child(0);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
 		REQUIRE(w != nullptr);
 		CHECK(w != atom);
-
-		const auto& wn = tree<node_t>::get(w);
-		INFO("elaborated atom: " << wn.to_str());
-
-		// Exactly one side must be the untouched bare variable o
-		// (structurally identical to o_side); the other must be the
-		// outer truncating (bv[8]) cast. Checked position-agnostically
-		// (rather than assuming o stays at child(0)) so a genuine
-		// reordering elsewhere in the pipeline can't produce a false
-		// failure here.
-		//
-		// Structural (subtree_equals), not raw tref (==): confirmed via
-		// a controller run that the elaborated shape is exactly right
-		// (o = (bv[8]) min(((bv[16]) x*(bv[16]) y), { 200 }:bv[16])) but
-		// o_side, captured from `atom` before widen_atom ran, is not
-		// pointer-identical to the untouched `o` found inside `w` even
-		// though both are semantically "the same o" -- tree<node>'s
-		// hash-consing normally guarantees pointer identity for
-		// structurally-equal nodes, but apparently doesn't here.
-		// subtree_equals is the codebase's own answer to exactly this:
-		// compare by structure, not by address.
-		const bool child0_is_var =
-			tree<node_t>::get(wn.child(0))[0].value.nt == tau::variable;
-		const bool child1_is_var =
-			tree<node_t>::get(wn.child(1))[0].value.nt == tau::variable;
-		REQUIRE(child0_is_var != child1_is_var); // exactly one bare side
-		tref bare_side = child0_is_var ? wn.child(0) : wn.child(1);
-		tref cast_side = child0_is_var ? wn.child(1) : wn.child(0);
-		CHECK(tree<node_t>::subtree_equals(bare_side, o_side)); // untouched
-
-		const auto& rhs_op = tree<node_t>::get(cast_side)[0];
-		CHECK(rhs_op.value.nt == tau::bf_cast);
-		CHECK(get_bv_width<node_t>(rhs_op.get_ba_type()).value() == 8);
-		// the atom itself resets to bv[8] (base_w), via auto-propagation
-		// from the untouched, still-bv[8] bare side
-		CHECK(wn.get_ba_type() == bv_type_id<node_t>(8));
-
+		check_exact_equation_shape(w, 16);
 		std::vector<size_t> widths_found;
 		collect_cast_widths(w, widths_found);
-		// 1 truncating cast (bv[8]) + 2 leaf upcasts (x, y at bv[16]).
-		// {200} is NOT wrapped in a persisting bf_cast: term_cast's
-		// construction-time hook folds a cast of a constant into a
-		// directly re-typed bv[16] ba_constant (the same constant-folding
-		// this module's Trap 1 documents), so it never shows up as a
-		// bf_cast node here.
-		CHECK(widths_found.size() == 3);
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 8) == 1);
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 16) == 2);
-
-		std::string printed = wn.to_str();
-		CHECK(printed.find("(bv[8])") != std::string::npos);
-		CHECK(printed.find("(bv[16])") != std::string::npos);
+		CHECK(widths_found.size() == 3); // o, x and y, each at bv[16]
+		CHECK(tree<node_t>::get(w).to_str().find("(bv[8])")
+			== std::string::npos);
 	}
 
 	TEST_CASE("both-compound equality: exact, no truncating cast") {
-		// x*y = z*k at bv[8]: neither side is bare storage, so the
-		// truncating-assignment rule never applies even though the atom
-		// is a bf_eq -- both sides are extended exactly, like a comparison.
+		// x*y = z*k at bv[8]: both sides are extended exactly, like a
+		// comparison, as every equation is.
 		tref src = parse_wff_or_fail("x:bv[8] * y = z * k");
 		tref atom = find_atom(src, tau::bf_eq);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
@@ -469,16 +398,9 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		CHECK(oss.str().find("exceeds") != std::string::npos);
 	}
 
-	TEST_CASE("idempotent (assignment shape): widen_atom(widen_atom(a)) == widen_atom(a)") {
-		// Uses the truncating-assignment shape: needed_width on the
-		// rebuilt RHS sees only the outer (bv[8]) cast (a boundary, per
-		// the cast rule) and never descends into the wide internals, so
-		// the second call recomputes W == base_w == 8 and is a no-op --
-		// see the doc comment on widen_atom for why this specifically
-		// relies on the truncating cast resetting the atom's own type
-		// (rather than the is_side_saturated_at guard, which never
-		// matches this shape at all -- the untouched bare side always
-		// fails it).
+	TEST_CASE("idempotent (equation): widen_atom(widen_atom(a)) == widen_atom(a)") {
+		// An equation has the extend-all shape too, so the saturation
+		// guard (is_side_saturated_at) makes the second call a no-op.
 		tref src = parse_wff_or_fail("o:bv[8] = min(x * y, {200})");
 		tref atom = find_atom(src, tau::bf_eq);
 		tref w1 = widen_atom<node_t>(atom).value_or(nullptr);
@@ -490,10 +412,9 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 	}
 
 	TEST_CASE("idempotent (extend-all shape): widen_atom(widen_atom(a)) == widen_atom(a)") {
-		// Regression test for a Critical review finding: comparisons (and
-		// bf_interval, and both-compound equality) never truncate, so
-		// nothing resets the atom's own type back to base_w the way the
-		// assignment shape's outer cast does -- re-running needed_width
+		// Regression test for a Critical review finding: no atom is
+		// truncated, so nothing resets the atom's own type back to
+		// base_w -- re-running needed_width
 		// naively on an already-widened "x*y <= z" would see two
 		// already-(bv[16])-cast mul operands and recompute 16+16=32,
 		// inflating W without bound on every re-application. The pipeline calls
@@ -630,42 +551,29 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		for (size_t cw : widths_found) CHECK(cw == 16);
 	}
 
-	TEST_CASE("assignment truncation, bare side on the right: min(x*y, k) = o") {
-		// Same rule as "assignment truncation" above, but the bare storage
-		// side is written on the RIGHT this time (min(x*y,{200}) = o,
-		// rather than o = min(x*y,{200})) -- is_bare_storage_side is
-		// checked on both sides independently and the truncating cast is
-		// placed on whichever side is NOT bare, so orientation must not
-		// matter. check_truncating_assignment_shape finds the bare side
-		// position-agnostically, so this pins that guarantee explicitly.
+	TEST_CASE("an equation is exact, the variable on the right: min(x*y, k) = o") {
+		// The side a variable is written on does not matter: both sides
+		// are extended.
 		tref src = parse_wff_or_fail("min(x * y, {200}) = o:bv[8]");
 		tref atom = find_atom(src, tau::bf_eq);
-		tref o_side = tree<node_t>::get(atom).child(1); // o is written second
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
 		REQUIRE(w != nullptr);
 		CHECK(w != atom);
-		check_truncating_assignment_shape(w, o_side, 8);
-
+		check_exact_equation_shape(w, 16);
 		std::vector<size_t> widths_found;
 		collect_cast_widths(w, widths_found);
-		CHECK(widths_found.size() == 3); // x, y at bv[16] + 1 truncating bv[8]
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 8) == 1);
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 16) == 2);
+		CHECK(widths_found.size() == 3); // o, x and y, each at bv[16]
 	}
 
-	TEST_CASE("assignment truncation, bf_neq: o != min(x*y, k)") {
-		// Same rule, bf_neq instead of bf_eq -- widen_atom's step-4 guard
-		// checks `nt == bf_eq || nt == bf_neq` explicitly; this pins that
-		// bf_neq is not accidentally left out, and that the rebuilt atom
-		// keeps its own nt (bf_neq, not silently turned into bf_eq).
+	TEST_CASE("an inequality is exact: o != min(x*y, k)") {
+		// bf_neq like bf_eq, and the rebuilt atom keeps its own nt.
 		tref src = parse_wff_or_fail("o:bv[8] != min(x * y, {200})");
 		tref atom = find_atom(src, tau::bf_neq);
-		tref o_side = tree<node_t>::get(atom).child(0);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
 		REQUIRE(w != nullptr);
 		CHECK(w != atom);
 		CHECK(tree<node_t>::get(w).is(tau::bf_neq)); // nt preserved
-		check_truncating_assignment_shape(w, o_side, 8);
+		check_exact_equation_shape(w, 16);
 	}
 
 	TEST_CASE("shl atom: constant shift amount is upcast, value preserved") {
@@ -695,8 +603,8 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		// The shift amount: find the ba_constant wherever it ended up --
 		// either still wrapped in a literal bf_cast (if not folded) or
 		// directly re-typed (if term_cast's constant-folding hook folded
-		// it away, as it did for {200} in the assignment-truncation
-		// tests above) -- either way its VALUE must still read "3".
+		// it away, as it did for {200} in the equation tests above) --
+		// either way its VALUE must still read "3".
 		tref amt_const = tree<node_t>::get(shl.child(1))
 			.find_top(is<node_t>(tau::ba_constant));
 		REQUIRE(amt_const != nullptr);
@@ -877,10 +785,9 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		for (size_t cw : widths_found) CHECK(cw == 16);
 	}
 
-	TEST_CASE("compound against a constant: extend-all, not assignment") {
-		// x*y = {200}: a constant side is not bare storage, so this is an
-		// exact equality at W = 16 -- the constant is retyped bv[16] (its
-		// cast folds, see the assignment-truncation case) and the product
+	TEST_CASE("compound against a constant: extend-all") {
+		// x*y = {200}: an exact equality at W = 16 -- the constant is
+		// retyped bv[16] (its cast folds, see the equation case) and the product
 		// is never cut back to 8 bits.
 		tref src = parse_wff_or_fail("x:bv[8] * y = { 200 }:bv[8]");
 		tref atom = find_atom(src, tau::bf_eq);
@@ -897,43 +804,32 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		CHECK(get_bv_width<node_t>(tree<node_t>::get(c).get_ba_type()).value() == 16);
 	}
 
-	TEST_CASE("assignment truncation with an io_var as the bare side") {
-		// o1[t] = i1[t] * i2[t]: an io_var parses into `variable` like any
-		// other name (parser/tau.tgf:149), so the stream is bare storage
-		// and the product is truncated back to its 8 bits.
+	TEST_CASE("an equation over an io_var is exact") {
+		// o1[t] = i1[t] * i2[t]: the stream is extended like the product's
+		// operands and compared with the exact product.
 		tref src = parse_wff_or_fail("o1[t]:bv[8] = i1[t] * i2[t]");
 		tref atom = find_atom(src, tau::bf_eq);
-		const auto& a = tree<node_t>::get(atom);
-		tref bare = tree<node_t>::get(a.child(0))[0].value.nt == tau::variable
-			? a.child(0) : a.child(1);
-		REQUIRE(tree<node_t>::get(bare).find_top(is<node_t>(tau::io_var)) != nullptr);
+		REQUIRE(tree<node_t>::get(atom).find_top(is<node_t>(tau::io_var)) != nullptr);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
 		REQUIRE(w != nullptr);
 		CHECK(w != atom);
-		check_truncating_assignment_shape(w, bare, 8);
+		check_exact_equation_shape(w, 16);
 	}
 
-	TEST_CASE("assignment truncation with an uninterpreted constant as the bare side") {
+	TEST_CASE("an equation over an uninterpreted constant is exact") {
 		tref src = parse_wff_or_fail("<:c>:bv[8] = x * y");
 		tref atom = find_atom(src, tau::bf_eq);
-		const auto& a = tree<node_t>::get(atom);
-		tref bare = tree<node_t>::get(a.child(0))[0].value.nt == tau::variable
-			? a.child(0) : a.child(1);
-		REQUIRE(tree<node_t>::get(bare).find_top(is<node_t>(tau::uconst_name)) != nullptr);
+		REQUIRE(tree<node_t>::get(atom).find_top(is<node_t>(tau::uconst_name)) != nullptr);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
 		REQUIRE(w != nullptr);
 		CHECK(w != atom);
-		check_truncating_assignment_shape(w, bare, 8);
+		check_exact_equation_shape(w, 16);
 	}
 
-	TEST_CASE("parenthesised bare side still counts as storage") {
-		// (o) = x*y, hooks OFF so nothing but the parser itself decides
-		// whether the parentheses around o survive as a bf_parenthesis
-		// node (the parser inlines the wrapper around a bare variable, so
-		// in practice o arrives as a plain `variable`; is_bare_storage_side
-		// looks through the wrapper either way). Whichever shape the
-		// parser hands over, this is the truncating-assignment shape with
-		// the o side untouched.
+	TEST_CASE("a parenthesised variable side is extended too") {
+		// (o) = x*y, hooks OFF so nothing but the parser decides whether
+		// the parentheses around o survive as a bf_parenthesis node;
+		// either way o is extended like x and y.
 		auto opts = tau::get_options{
 			.parse = { .start = tau::wff },
 			.reget_with_hooks = false
@@ -941,32 +837,18 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		tref src = tree<node_t>::get("(o:bv[8]) = x * y", opts).value_or(nullptr);
 		REQUIRE(src != nullptr);
 		tref atom = find_atom(src, tau::bf_eq);
-		const auto& a = tree<node_t>::get(atom);
-		auto is_o_side = [](tref side) {
-			const auto nt = tree<node_t>::get(side)[0].value.nt;
-			return nt == tau::variable || nt == tau::bf_parenthesis;
-		};
-		REQUIRE(is_o_side(a.child(0)) != is_o_side(a.child(1)));
-		const size_t o_i = is_o_side(a.child(0)) ? 0 : 1;
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
 		REQUIRE(w != nullptr);
 		CHECK(w != atom);
-		const auto& wn = tree<node_t>::get(w);
-		INFO("elaborated atom: " << wn.to_str());
-		CHECK(tree<node_t>::subtree_equals(wn.child(o_i), a.child(o_i))); // untouched
-		const auto& rhs_op = tree<node_t>::get(wn.child(1 - o_i))[0];
-		CHECK(rhs_op.value.nt == tau::bf_cast);
-		CHECK(get_bv_width<node_t>(rhs_op.get_ba_type()).value() == 8);
+		check_exact_equation_shape(w, 16);
 		std::vector<size_t> widths_found;
 		collect_cast_widths(w, widths_found);
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 16) == 2);
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 8) == 1);
+		CHECK(widths_found.size() == 3); // o, x and y, each at bv[16]
 	}
 
 	TEST_CASE("a cast side is not bare storage: exact equality, no truncation") {
 		// (bv[8]) p:bv[4] = q:bv[8] * r: per the design a user cast is an
-		// independent sub-computation boundary, not the storage target, so
-		// the assignment rule does not apply -- both sides are extended to
+		// independent sub-computation boundary: both sides are extended to
 		// 16 and equated exactly. The widened tree carries the pass's
 		// (bv[16]) cast around the user's (bv[8]) one, plus q's and r's.
 		tref src = parse_wff_or_fail("((bv[8]) p:bv[4]) = q:bv[8] * r");
@@ -1038,8 +920,7 @@ TEST_SUITE("bv widening - whole formula pass") {
 		// here -- widen_bv_arithmetic must be a pure pass-through no-op,
 		// checked by pointer identity (hash-consing makes this a valid
 		// check for an UNTOUCHED tree: no rewrite means no rebuild at all,
-		// so there is no rebuilt-sibling tref-mismatch pitfall here the way
-		// there is for widen_atom's own truncating-assignment tests).
+		// so there is no rebuilt-sibling tref-mismatch pitfall here).
 		REQUIRE(!bv_widening);
 		tref src = parse_wff_or_fail("o:bv[8] = min(x * y, {200})"); // would genuinely widen if ON
 		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
@@ -1169,7 +1050,7 @@ TEST_SUITE("bv widening - whole formula pass") {
 		tref cmp = tree<node_t>::get(w).find_top(is<node_t>(tau::bf_lteq));
 		REQUIRE(cmp != nullptr);
 		CHECK(tree<node_t>::get(cmp).get_ba_type() == bv_type_id<node_t>(16));
-		// o = a + b: assignment, W = 9 inside one truncating (bv[8]) cast;
+		// o = a + b: an equation at W = 9, o, a and b each cast to 9;
 		// p = q: left byte-identical.
 		trefs eqs = tree<node_t>::get(w).select_top(is<node_t>(tau::bf_eq));
 		REQUIRE(eqs.size() == 2);
@@ -1182,8 +1063,8 @@ TEST_SUITE("bv widening - whole formula pass") {
 				CHECK(tree<node_t>::subtree_equals(e, pq));
 			} else {
 				++widened_eqs;
-				CHECK(std::count(widths_found.begin(), widths_found.end(), 8) == 1);
-				CHECK(std::count(widths_found.begin(), widths_found.end(), 9) == 2);
+				CHECK(widths_found.size() == 3);
+				CHECK(std::count(widths_found.begin(), widths_found.end(), 9) == 3);
 			}
 		}
 		CHECK(widened_eqs == 1);
@@ -1205,13 +1086,14 @@ TEST_SUITE("bv widening - whole formula pass") {
 			tau::bf_gt, tau::bf_ngt, tau::bf_gteq, tau::bf_ngteq }));
 		REQUIRE(cmp != nullptr);
 		CHECK(tree<node_t>::get(cmp).get_ba_type() == bv_type_id<node_t>(16));
-		// ... and the inequality assignment truncates back to 8.
+		// ... and so is the inequality: o, a and b each at 16, nothing
+		// cut back to 8.
 		tref neq = tree<node_t>::get(w).find_top(is<node_t>(tau::bf_neq));
 		REQUIRE(neq != nullptr);
 		std::vector<size_t> widths_found;
 		collect_cast_widths(neq, widths_found);
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 8) == 1);
-		CHECK(std::count(widths_found.begin(), widths_found.end(), 16) == 2);
+		CHECK(std::count(widths_found.begin(), widths_found.end(), 8) == 0);
+		CHECK(std::count(widths_found.begin(), widths_found.end(), 16) == 3);
 	}
 
 	TEST_CASE("nullptr propagation: any atom hitting the D4 cap aborts the whole pass") {
@@ -1272,8 +1154,8 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 
 	TEST_CASE("guard-free checked multiply") {
 		bv_widening_scope widen;
-		// o:bv[8] = min({16}*{16}, {200}): exact min(256,200)=200 ->
-		// the truncating (bv[8]) cast is lossless and o solves to 200.
+		// o:bv[8] = min({16}*{16}, {200}): exact min(256,200)=200, which
+		// fits o, so o solves to 200.
 		auto fm = parse_wff_or_fail("o = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])");
 		auto sol = solve_bv<node_t>(widen_bv_arithmetic<node_t>(fm).value_or(nullptr)).value();
 		REQUIRE(sol.has_value());
@@ -1582,7 +1464,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 	// satisfiability) and transform_to_execution (the actual gate
 	// get_executable_spec/compute_part_continuations uses to decide
 	// whether an interpreter can run a spec part) -- confirming no defect
-	// in the widened temporal/QE path for this update-shaped assignment.
+	// in the widened temporal/QE path for this update-shaped equation.
 	//
 	// Fresh stream names o9/i9, unused elsewhere in this file, sidestep
 	// the global stream-name-type registry trap documented in
@@ -1593,7 +1475,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 	// classifier's recognized prefixes -- 'i'/'o'/'u'/'this' -- an
 	// arbitrary name like p1/q2 is rejected by update_types before
 	// parsing even gets to the formula itself.
-	TEST_CASE("pwr minimal repro: update-shaped bv assignment is satisfiable and executable") {
+	TEST_CASE("pwr minimal repro: update-shaped bv equation is satisfiable and executable") {
 		definitions<node_t>::instance().clear();
 		bv_widening_scope widen;
 		const char* sample = "always o9[t]:bv[8] = "
@@ -1631,13 +1513,12 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 // rule widens EVERY operator uniformly to the atom's own final W, so the
 // atom's type and every subterm's type are the same value again.
 //
-// It breaks for the widened "truncating assignment" shape (o = ...): the
-// outer cast resets the ATOM's own type back to base_w, while everything
-// INSIDE that cast still runs at the wider, genuinely different W -- see
-// widen_atom's own "assignment truncation" tests above. These cases build
-// exactly that shape with a real (non-constant-folded) bf_mul/bf_add and
-// bf_min node inside it, so the hoisted intermediates' widths actually
-// matter to the final bit-level constraints.
+// It broke for the former truncating shape of an equation (o = ...), whose
+// outer cast reset the ATOM's own type back to base_w while everything
+// inside it ran at the wider W. Every equation is extended now; these
+// cases keep a real (non-constant-folded) bf_mul/bf_add and bf_min node in
+// an equation, so the hoisted intermediates' widths still matter to the
+// final bit-level constraints.
 //
 // Literal-constant-only analogues of the pipeline suite's end-to-end samples (e.g.
 // "o = min({16}*{16}, {200})") do NOT exercise this: with both operands
@@ -1683,17 +1564,17 @@ std::string widen_blast_normalize(tref fm) {
 
 TEST_SUITE("bv widening - blasting backend (Task 7)") {
 
-	TEST_CASE("checked multiply under truncating assignment: per-subterm width required") {
+	TEST_CASE("checked multiply in an equation: per-subterm width required") {
 		// o:bv[8] = min(x * {16}, {200}): needed_width(mul) = 8+8 = 16;
 		// min keeps max(16,8) = 16 -- both the mul AND the min node end up
-		// typed bv[16], while the atom itself resets to bv[8] (truncating
-		// assignment). x is pinned to 16 via a separate equality conjunct
+		// typed bv[16], and so is the atom, o included. x is pinned to 16
+		// via a separate equality conjunct
 		// so the mul survives blasting as a genuine bf_mul node (a literal
 		// "{16}*{16}" would instead fold away to a plain 256:bv[16]
 		// constant before blasting ever ran -- see the block comment
 		// above). Exact: 16*16 = 256 (fits in 16 bits); min(256,200) =
-		// 200; truncating cast to bv[8] is lossless (200 <= 255) -> o
-		// must equal 200 for the whole conjunction to hold.
+		// 200, which fits o -> o must equal 200 for the whole conjunction
+		// to hold.
 		//
 		// Under the pre-fix code, the hoisted "product" (mul) and "result"
 		// (min) aux variables are wrongly typed bv[8] instead of bv[16] --
@@ -2022,13 +1903,14 @@ TEST_SUITE("bv widening - mixed shapes end-to-end (cvc5)") {
 			== modular_only);
 	}
 
-	TEST_CASE("plain assignment keeps the modular result: o = x*y stores 0") {
-		// The truncating cast makes an assignment of a bare product mean
-		// exactly what it means in the default mode -- 256 cut back to 8
-		// bits is 0 either way (the README's `o1[t] = i1[t] + i2[t]`
-		// promise, for `*`).
+	TEST_CASE("an equation is an equality: no 8-bit o is x*y = 256") {
+		// Under widening x*y is 256 exactly, which no 8-bit o equals; the
+		// default mode wraps it to 0. A store that wraps is written with
+		// its cast, and then holds in both modes.
 		CHECK(sat_both("ex x ex y ex o (x = { 16 }:bv[8] && y = { 16 }:bv[8] "
-			"&& o:bv[8] = x * y && o = { 0 }:bv[8])") == both);
+			"&& o:bv[8] = x * y && o = { 0 }:bv[8])") == modular_only);
+		CHECK(sat_both("ex x ex y ex o (x = { 16 }:bv[8] && y = { 16 }:bv[8] "
+			"&& o:bv[8] = (bv[8]) (x * y) && o = { 0 }:bv[8])") == both);
 	}
 
 	TEST_CASE("assignment of a remainder: o = (x*y) % 7") {
