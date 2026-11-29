@@ -25,16 +25,13 @@ static std::optional<std::set<std::string>> rigid_names(tref fm) {
 		const std::string text = tau::get(c).to_str();
 		if (text.find("<") != std::string::npos
 			&& text.find(":") != std::string::npos) return std::nullopt;
-		if (!pack_type_is_dense_order<node>(tau::get(c).get_ba_type()))
-			continue;
-		// a name, not a number: some letter between the braces
-		const size_t from = text.find('{'), to = text.rfind('}');
-		const std::string value = from == std::string::npos
-			|| to == std::string::npos || to <= from ? text
-			: text.substr(from + 1, to - from - 1);
-		if (std::any_of(value.begin(), value.end(), [](unsigned char ch) {
-			return std::isalpha(ch) || ch == '_'; }))
-				names.insert(value);
+		const size_t type = tau::get(c).get_ba_type();
+		if (!pack_type_is_dense_order<node>(type)) continue;
+		// its named endpoints, read from the value: {[0,+inf)} names
+		// none, and {a} and {[a,+inf)} both name a
+		auto named = pack_constant_names<node>(type, c);
+		if (!named) return std::nullopt;
+		names.insert(named->begin(), named->end());
 	}
 	return names;
 }
