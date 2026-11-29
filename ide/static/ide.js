@@ -343,24 +343,7 @@ const IDE = {
 
     this.setStatus('busy', 'Evaluating...');
     this.appendRepl(cmd, 'cmd');
-
-    try {
-      const resp = await fetch('/api/eval', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: cmd, fragment: this.fragment }),
-      });
-      const data = await resp.json();
-
-      if (data.output) this.appendRepl(data.output.trim(), 'result');
-      if (data.error) this.appendRepl(data.error.trim(), 'error');
-      if (data.exit_code !== 0 && !data.error && !data.output) {
-        this.appendRepl('(no output, exit code ' + data.exit_code + ')', 'info');
-      }
-    } catch (e) {
-      this.appendRepl('Error: ' + e.message, 'error');
-    }
-    this.setStatus('ready', 'Ready');
+    this.replSend(cmd);
   },
 
   async runProgram() {
@@ -468,8 +451,8 @@ const IDE = {
   // -----------------------------------------------------------------------
   // Fragment selection
   // -----------------------------------------------------------------------
-  // Each one-shot command is a new tau process, so the fragment stays here and
-  // goes with every command.
+  // The fragment stays here: a one-shot command takes it along, and the REPL
+  // session is sent `fragment ...` before its next command (replSend).
   setFragment(frag) {
     this.fragment = frag;
     document.getElementById('fragment-select').value = frag;
@@ -533,7 +516,106 @@ const IDE = {
 
     this.appendRepl(cmd, 'cmd');
     this.setStatus('busy', 'Evaluating...');
+    this.replSend(cmd);
+  },
 
+  // -----------------------------------------------------------------------
+  // The REPL session
+  // -----------------------------------------------------------------------
+  // The REPL pane talks to one tau REPL for the page, over /ws/repl, so the
+  // history (%1, %2, ...) and the definitions of one command are there for
+  // the next; a one-shot /api/eval per command forgot them. The REPL prints
+  // a banner, then each prompt with the echo of its command and then the
+  // command's output: the pane shows the command itself, so the banner and
+  // every prompt line are dropped and the rest is shown. The prompt that
+  // ends an output says the REPL is ready again. If the socket cannot open,
+  // a command runs one-shot as before.
+  repl: { ws: null, open: false, started: false, queue: [], buffer: '',
+    fragment: 'ltl', timer: null },
+  replPrompt: /^(\[ %\d+ \] )?tau> /,
+
+  replSocket() {
+    const s = this.repl;
+    if (s.ws && s.ws.readyState <= 1) return s.ws;
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://')
+      + location.host + '/ws/repl');
+    Object.assign(s, { ws, open: false, started: false, buffer: '', fragment: 'ltl' });
+    ws.onopen = () => {
+      s.open = true;
+      const queued = s.queue;
+      s.queue = [];
+      for (const c of queued) ws.send(JSON.stringify({ type: 'command', data: c }));
+    };
+    ws.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'output') this.replOutput(m.data);
+      else if (m.type === 'error') {
+        this.appendRepl(m.data, 'error');
+        this.setStatus('ready', 'Ready');
+      } else if (m.type === 'exit') {
+        this.appendRepl('(the REPL ended; the next command starts a new one)', 'info');
+        this.setStatus('ready', 'Ready');
+      }
+    };
+    ws.onerror = () => {
+      if (s.open) return;
+      const queued = s.queue;
+      s.queue = [];
+      s.ws = null;
+      for (const c of queued) this.evalOneShot(c);
+    };
+    ws.onclose = () => { if (s.ws === ws) s.ws = null; };
+    return ws;
+  },
+
+  replSend(cmd) {
+    const s = this.repl;
+    const ws = this.replSocket();
+    const lines = [];
+    if (s.fragment !== this.fragment) {
+      lines.push(`fragment ${this.fragment}.`);
+      s.fragment = this.fragment;
+    }
+    lines.push(cmd);
+    for (const l of lines) {
+      if (s.open && ws.readyState === 1) ws.send(JSON.stringify({ type: 'command', data: l }));
+      else s.queue.push(l);
+    }
+  },
+
+  replOutput(text) {
+    const s = this.repl;
+    s.buffer += text;
+    if (!s.started) {
+      const i = s.buffer.search(this.replPrompt.source.replace('^', ''));
+      if (i < 0) return;
+      s.started = true;
+      s.buffer = s.buffer.slice(i);
+    }
+    const lines = s.buffer.split('\n');
+    s.buffer = lines.pop();
+    const shown = lines.filter(l => l.trim() !== '' && !this.replPrompt.test(l));
+    if (shown.length) this.appendRepl(shown.join('\n'), 'result');
+    clearTimeout(s.timer);
+    if (this.replPrompt.test(s.buffer) && s.buffer.replace(this.replPrompt, '') === '') {
+      this.setStatus('ready', 'Ready');
+    } else if (s.buffer !== '') {
+      // a line with no newline that is no prompt, e.g. the value a run asks
+      // for: show it once no more output follows
+      s.timer = setTimeout(() => {
+        if (s.buffer !== '' && !this.replPrompt.test(s.buffer)) {
+          this.appendRepl(s.buffer, 'result');
+          s.buffer = '';
+          this.setStatus('ready', 'Ready');
+        }
+      }, 200);
+    }
+  },
+
+  // One command in a new tau process (/api/eval): the fallback when the
+  // REPL socket cannot open.
+  async evalOneShot(cmd) {
     try {
       const resp = await fetch('/api/eval', {
         method: 'POST',
@@ -541,7 +623,6 @@ const IDE = {
         body: JSON.stringify({ command: cmd, fragment: this.fragment }),
       });
       const data = await resp.json();
-
       if (data.output) this.appendRepl(data.output.trim(), 'result');
       if (data.error) this.appendRepl(data.error.trim(), 'error');
       if (data.exit_code !== 0 && !data.output && !data.error) {
