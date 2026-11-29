@@ -319,6 +319,12 @@ add_compile_machine_test(compile_verb-machine_historically
 	"G(o1[t]:bv[1] = 1 <-> historically i1[t]:bv[1] = 1)"
 	INPUT "1|0|1" EXPECT "o1[0] := 1|o1[1] := 0|o1[2] := 0")
 
+# A spec named <output>.tau-build is the temporary its build writes and first
+# removes: the compile is refused and the spec kept. It was deleted.
+add_raw_repl_test(compile_verb-spec_named_like_the_temporary_is_kept
+	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > $d/c.tau-build && ${TAU_RUN} compile $d/c.tau-build; r=$?; cat $d/c.tau-build; rm -rf $d; exit $r"
+	"the build writes the spec path[^~]*o1\\[t\\] = 1" NO_FAIL_REGEX REQUIRES hostfs)
+
 # A -D value holding a semicolon reaches the configure whole.
 if(EXISTS "${CMAKE_BINARY_DIR}/sdk/TauConfig.cmake")
 	add_raw_repl_test(compile_verb-define_keeps_semicolon

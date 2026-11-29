@@ -368,17 +368,31 @@ int main(int argc, char** argv) {
 		if (src.empty()) return error("Spec file is empty: " + spec_file);
 
 		// A spec with no extension is its own default output; never build a
-		// spec over itself.
+		// spec over itself. The build also writes <output>.tau-build, its
+		// .js and .wasm, and the .js and .wasm of a wasm program, and
+		// removes the first three before it starts (run_compile_script):
+		// a spec named controller.tau-build was deleted.
 		if (spec_file != "-") {
-			std::error_code sec, oec;
+			std::error_code sec;
 			auto spec_abs = std::filesystem::absolute(spec_file, sec)
 				.lexically_normal();
-			auto out_abs = std::filesystem::absolute(out_exe, oec)
-				.lexically_normal();
-			if (!sec && !oec && spec_abs == out_abs)
-				return error("tau compile: the output path is the spec "
-					"path: " + spec_file + " and " + out_exe
-					+ "; pass -o <path> to name a different output");
+			for (const char* suffix : { "", ".js", ".wasm", ".tau-build",
+				".tau-build.js", ".tau-build.wasm" })
+			{
+				std::error_code oec;
+				const std::string path = out_exe + suffix;
+				auto out_abs = std::filesystem::absolute(path, oec)
+					.lexically_normal();
+				if (sec || oec || spec_abs != out_abs) continue;
+				if (!*suffix)
+					return error("tau compile: the output path is the "
+						"spec path: " + spec_file + " and " + out_exe
+						+ "; pass -o <path> to name a different output");
+				return error("tau compile: the build writes the spec path: "
+					+ spec_file + " is the file " + path + " of the output "
+					+ out_exe + "; pass -o <path> to name a different "
+					"output");
+			}
 		}
 
 		std::vector<std::string> configure_args;
