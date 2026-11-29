@@ -297,7 +297,9 @@ inline vector_input_stream::vector_input_stream(
 inline std::shared_ptr<serialized_constant_input_stream>
 	vector_input_stream::rebuild()
 {
-	return std::make_shared<vector_input_stream>(values, current);
+	auto copy = std::make_shared<vector_input_stream>(values, current);
+	copy->delivered = delivered;
+	return copy;
 }
 
 inline std::optional<std::string> vector_input_stream::get() {
@@ -308,6 +310,18 @@ inline std::optional<std::string> vector_input_stream::get() {
 	if (*current >= values->size()) return std::string{};
 	LOG_TRACE << "get/result: " << values->at(*current);
 	return values->at((*current)++);
+}
+
+inline std::optional<std::string> vector_input_stream::get(size_t time_point) {
+	// interpreter::read() stops a step at the first stream with no value,
+	// and the step is entered again once it has one: the value this step
+	// took then is its value again, and the next one belongs to the next
+	// step (as repl_pending_input_stream does for the REPL's console)
+	if (*delivered && (*delivered)->first == time_point)
+		return (*delivered)->second;
+	auto value = get();
+	if (value && !value->empty()) *delivered = std::make_pair(time_point, *value);
+	return value;
 }
 
 inline void vector_input_stream::put(const std::string& value) {

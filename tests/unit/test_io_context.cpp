@@ -180,6 +180,33 @@ TEST_SUITE("vector_input_stream") {
 		CHECK(rebuilt->get() == std::optional<std::string>("v"));
 		CHECK(s.get() == std::optional<std::string>(std::string{}));
 	}
+
+	// A step entered again (another stream had no value yet) reads its
+	// value again; the next step gets the next value.
+	TEST_CASE("a time point read again gets the value it took") {
+		vector_input_stream s(std::vector<std::string>{"1", "0"});
+		CHECK(s.get(0) == std::optional<std::string>("1"));
+		CHECK(s.get(0) == std::optional<std::string>("1"));
+		CHECK(s.get(1) == std::optional<std::string>("0"));
+		CHECK(s.get(1) == std::optional<std::string>("0"));
+		CHECK(s.get(2) == std::optional<std::string>(std::string{}));
+	}
+
+	TEST_CASE("an exhausted time point takes a value put later") {
+		vector_input_stream s;
+		CHECK(s.get(0) == std::optional<std::string>(std::string{}));
+		s.put("x");
+		CHECK(s.get(0) == std::optional<std::string>("x"));
+		CHECK(s.get(0) == std::optional<std::string>("x"));
+	}
+
+	TEST_CASE("a rebuilt copy reads the same time point's value again") {
+		vector_input_stream s(std::vector<std::string>{"a", "b"});
+		CHECK(s.get(3) == std::optional<std::string>("a"));
+		auto rebuilt = s.rebuild();
+		CHECK(rebuilt->get(3) == std::optional<std::string>("a"));
+		CHECK(rebuilt->get(4) == std::optional<std::string>("b"));
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -320,12 +320,20 @@ struct vector_input_stream : public serialized_constant_input_stream {
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	/** @brief Return the next value, or "" when exhausted (never nullopt). */
 	virtual std::optional<std::string> get() override;
+	/** @brief Return the next value for @p time_point, as `get()`. A step
+	 *  entered again for the same @p time_point, as after another stream had
+	 *  no value yet, gets the value it already took. */
+	virtual std::optional<std::string> get(size_t time_point) override;
 	/** @brief Append @p value to the backing store, visible to every stream
 	 *  sharing it. */
 	virtual void put(const std::string& value);
 protected:
 	std::shared_ptr<std::vector<std::string>> values;
 	std::shared_ptr<size_t> current;
+	/// The value last taken by `get(time_point)`, and its step; shared
+	/// with every rebuilt copy, as the cursor is.
+	std::shared_ptr<std::optional<std::pair<size_t, std::string>>> delivered
+		= std::make_shared<std::optional<std::pair<size_t, std::string>>>();
 };
 
 /**
