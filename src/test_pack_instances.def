@@ -373,7 +373,6 @@ TAU_TEST_PACK_INST(1, void simplify_using_equality_sort_atms<test_node_t, std::v
 #if defined(TAU_PACK_HAS_BA_BV)
 TAU_TEST_PACK_INST(1, bool bv_tighten_model<test_node_t >(bv, std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > const&, bool, bool, std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > >&))
 TAU_TEST_PACK_INST(0, bool has_alternating_quantifiers<test_node_t >(tref))
-TAU_TEST_PACK_INST(4, bool is_bare_storage_side<test_node_t >(tref))
 TAU_TEST_PACK_INST(7, bool is_bv_constant<test_node_t >(tref))
 TAU_TEST_PACK_INST(4, bool is_bv_solvable_formula<test_node_t >(tref, bv_unsolvable_reason&))
 TAU_TEST_PACK_INST(5, idni::diagnostics::result<bool> is_side_saturated_at<test_node_t >(tref, size_t, bool&))
