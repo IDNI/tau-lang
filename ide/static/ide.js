@@ -530,16 +530,22 @@ const IDE = {
   // every prompt line are dropped and the rest is shown. The prompt that
   // ends an output says the REPL is ready again. If the socket cannot open,
   // a command runs one-shot as before.
-  repl: { ws: null, open: false, started: false, queue: [], buffer: '',
-    fragment: 'ltl', timer: null },
+  //
+  // A session ends at `quit` and when its REPL exits: the next command opens
+  // a new one, and is never sent to a REPL that is exiting. A session that
+  // ended still shows the output of the commands it was sent before.
+  repl: { session: null },
   replPrompt: /^(\[ %\d+ \] )?tau> /,
 
-  replSocket() {
-    const s = this.repl;
-    if (s.ws && s.ws.readyState <= 1) return s.ws;
+  // The current session, opened if there is none.
+  replSession() {
+    const r = this.repl;
+    if (r.session && r.session.ws.readyState <= 1) return r.session;
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://')
       + location.host + '/ws/repl');
-    Object.assign(s, { ws, open: false, started: false, buffer: '', fragment: 'ltl' });
+    const s = { ws, open: false, started: false, queue: [], buffer: '',
+      fragment: 'ltl', timer: null };
+    r.session = s;
     ws.onopen = () => {
       s.open = true;
       const queued = s.queue;
@@ -549,29 +555,47 @@ const IDE = {
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.type === 'output') this.replOutput(m.data);
+      if (m.type === 'output') this.replOutput(s, m.data);
       else if (m.type === 'error') {
         this.appendRepl(m.data, 'error');
-        this.setStatus('ready', 'Ready');
+        this.replReady(s);
       } else if (m.type === 'exit') {
         this.appendRepl('(the REPL ended; the next command starts a new one)', 'info');
-        this.setStatus('ready', 'Ready');
+        this.replReady(s);
+        this.replEnd(s);
+        ws.close();
       }
     };
     ws.onerror = () => {
       if (s.open) return;
       const queued = s.queue;
       s.queue = [];
-      s.ws = null;
-      for (const c of queued) this.evalOneShot(c);
+      this.replEnd(s);
+      for (const c of queued) if (!this.replQuits(c)) this.evalOneShot(c);
     };
-    ws.onclose = () => { if (s.ws === ws) s.ws = null; };
-    return ws;
+    ws.onclose = () => this.replEnd(s);
+    return s;
+  },
+
+  // A command that ends the REPL.
+  replQuits(cmd) {
+    return /^(q|quit)\.?$/.test(cmd.trim());
+  },
+
+  // The session is no longer the one commands go to.
+  replEnd(s) {
+    if (this.repl.session === s) this.repl.session = null;
+  },
+
+  // The status bar follows the session commands go to: a session that
+  // ended does not mark a newer one's command as done.
+  replReady(s) {
+    const current = this.repl.session;
+    if (!current || current === s) this.setStatus('ready', 'Ready');
   },
 
   replSend(cmd) {
-    const s = this.repl;
-    const ws = this.replSocket();
+    const s = this.replSession();
     const lines = [];
     if (s.fragment !== this.fragment) {
       lines.push(`fragment ${this.fragment}.`);
@@ -579,13 +603,13 @@ const IDE = {
     }
     lines.push(cmd);
     for (const l of lines) {
-      if (s.open && ws.readyState === 1) ws.send(JSON.stringify({ type: 'command', data: l }));
+      if (s.open && s.ws.readyState === 1) s.ws.send(JSON.stringify({ type: 'command', data: l }));
       else s.queue.push(l);
     }
+    if (this.replQuits(cmd)) this.replEnd(s);
   },
 
-  replOutput(text) {
-    const s = this.repl;
+  replOutput(s, text) {
     s.buffer += text;
     if (!s.started) {
       const i = s.buffer.search(this.replPrompt.source.replace('^', ''));
@@ -599,7 +623,7 @@ const IDE = {
     if (shown.length) this.appendRepl(shown.join('\n'), 'result');
     clearTimeout(s.timer);
     if (this.replPrompt.test(s.buffer) && s.buffer.replace(this.replPrompt, '') === '') {
-      this.setStatus('ready', 'Ready');
+      this.replReady(s);
     } else if (s.buffer !== '') {
       // a line with no newline that is no prompt, e.g. the value a run asks
       // for: show it once no more output follows
@@ -607,7 +631,7 @@ const IDE = {
         if (s.buffer !== '' && !this.replPrompt.test(s.buffer)) {
           this.appendRepl(s.buffer, 'result');
           s.buffer = '';
-          this.setStatus('ready', 'Ready');
+          this.replReady(s);
         }
       }, 200);
     }
