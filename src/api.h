@@ -1186,6 +1186,20 @@ struct api {
 	static result<bool> unrealizable(const std::string& spec);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(tref spec);
+
+	/// Append to @p r, the result of a realizability check of @p spec,
+	/// one warning per operation without an exact value that a run of
+	/// @p spec reaches: a division or remainder by 0, and under bv
+	/// widening a subtraction below 0 or a shift by a variable amount that
+	/// pushes bits out. A run reaches it when some trace of @p spec has a
+	/// step where the case holds and the atom the operation stands in is
+	/// true, so the atom reads the value Tau gives the operation there; a
+	/// guarded operation (`i2 != 0 && o1 = i1 / i2 || ...`) does not warn.
+	/// For a realizable @p spec the warning says whether a controller can
+	/// avoid the case. Off with `overflow-warnings`; at most
+	/// overflow_warnings_max operations are checked. The REPL's
+	/// `realizable` and `unrealizable` and the string API call it.
+	static void add_overflow_warnings(tref spec, result<bool>& r);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1490,5 +1504,6 @@ private:
 #include "api.tmpl.h"
 #include "api.tmpl.htref.h"
 #include "api.tmpl.string.h"
+#include "api.tmpl.overflow.h"
 
 #endif // __IDNI__TAU__API_H__

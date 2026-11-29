@@ -364,8 +364,11 @@ result<tref> api<node>::parse_as_written(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::realizable(const std::string& expr) {
 	return with_budget<node>([&] {
-		return parse_as_written(expr).and_then(
-			[](tref e) { return realizable(e); });
+		return parse_as_written(expr).and_then([](tref e) {
+			auto r = realizable(e);
+			add_overflow_warnings(e, r);
+			return r;
+		});
 	});
 }
 
@@ -393,8 +396,12 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::unrealizable(const std::string& expr) {
 	return with_budget<node>([&] {
-		return parse_as_written(expr).and_then(
-			[](tref e) { return unrealizable(e); });
+		return parse_as_written(expr).and_then([](tref e) {
+			auto r = realizable(e);
+			add_overflow_warnings(e, r);
+			if (r.has_value()) r = !r.value();
+			return r;
+		});
 	});
 }
 

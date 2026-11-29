@@ -182,6 +182,11 @@ inline const option_set tau_core_option_set{ {
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
 		"decide and run the parts of a conjunction that share no output "
 		"each for itself (off by default)" },
+	{ "overflow-warnings", "ltl", bool{ overflow_warnings_param },
+		"warn after a realizability check where a run reaches an "
+		"operation without an exact value: a division by 0, and with "
+		"bv-widening a subtraction below 0 or a shift that loses bits "
+		"(on by default)" },
 	{ "ltl-data-fixpoint-rounds", "ltl",
 		std::size_t{ ltl_data_fixpoint_rounds_param },
 		"cap the rounds of one data fixpoint (a strategy checked "
@@ -392,6 +397,8 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-self-check-steps",
 		ltl_self_check_steps_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-compositional", ltl_compositional_param,
+		hook));
+	TAU_TRY_VOID(repo.bind("overflow-warnings", overflow_warnings_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-data-fixpoint-rounds",
 		ltl_data_fixpoint_rounds_param,
