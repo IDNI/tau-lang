@@ -2316,8 +2316,9 @@ exactly this restriction, for callers willing to opt in.
 Everything above is *modular*: intermediate results wrap silently at the
 operands' declared width, so a computation that must not overflow has to be
 reasoned about with the guard patterns above, or, for addition and
-subtraction only, with the `min`/`max` idiom that closes this section. Tau
-also offers an opt-in **exact (widened) arithmetic mode** that instead
+subtraction only, with the `min`/`max` idiom that closes this section. That
+is what Tau computes with `--bv-widening false`. By default Tau computes in
+the **exact (widened) arithmetic mode**, which instead
 computes each atomic formula's arithmetic exactly, as over the naturals, at
 whatever width is needed to avoid any overflow, and cuts nothing down
 unless a cast says so: an equation compares its two sides exactly, like a
@@ -2325,11 +2326,11 @@ comparison. Under this mode the
 checked-multiplication gap admitted just above disappears: `min(i1*i2, K)`
 becomes a correct, guard-free saturating multiplication.
 
-The mode is off by default and changes nothing when disabled. Turn it on
-with:
+The mode is on by default. Turn it off, for the modular arithmetic above,
+with `--bv-widening false` or `set bv-widening off`. The options:
 
-* the command line options `--bv-widening` (enable the mode; disabled
-  by default) and `--bv-max-width <n>` (cap the width the mode is
+* the command line options `--bv-widening` (the mode; enabled by
+  default) and `--bv-max-width <n>` (cap the width the mode is
   allowed to compute at; `0` sets the default 1024 again). Both apply whether Tau is run as a REPL or given a
   specification file directly.
 * the matching REPL options `bv-widening` (on/off, `set bv-widening on`) and
