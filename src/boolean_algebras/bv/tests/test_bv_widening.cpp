@@ -1392,6 +1392,22 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		}
 	}
 
+	TEST_CASE("a complement runs at its operand's width, not the atom's") {
+		// ex x (x' + {2} <= {1}): the sum makes the atom 9 bits wide, and
+		// x' is still 255 - x, so the exact sum is at least 2: UNSAT.
+		// Taken at W = 9 the complement was 511 - x, the sum wrapped (x = 0
+		// gives 1) and the formula was SAT. Modular bv[8] wraps too: SAT.
+		auto fm = parse_wff_or_fail("ex x (x:bv[8]' + { 2 }:bv[8] <= { 1 }:bv[8])");
+		CHECK( is_bv_formula_sat<node_t>(fm) ); // modular
+		{
+			bv_widening_scope widen;
+			tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+			REQUIRE(widened != nullptr);
+			INFO("widened formula: " << tree<node_t>::get(widened).to_str());
+			CHECK( !is_bv_formula_sat<node_t>(widened) ); // exact
+		}
+	}
+
 	// Defs-expansion probe: `normalizer<node_t>` is the SAME shared pipeline
 	// entry `normalizer(rr)` reaches after `nso_rr_apply` has already
 	// expanded `fn`'s definition (normalizer.tmpl.h: normalizer(const

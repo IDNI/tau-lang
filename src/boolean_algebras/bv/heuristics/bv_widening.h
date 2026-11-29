@@ -117,12 +117,14 @@ result<size_t> needed_width(tref bf, size_t base_w, size_t& maxW);
  * cast.
  *
  * Every other operator node (`bf_add`, `bf_sub`, `bf_mul`, `bf_div`,
- * `bf_mod`, `bf_min`, `bf_max`, `bf_and`, `bf_or`, `bf_xor`, `bf_nand`,
- * `bf_nor`, `bf_xnor`, `bf_neg`, `bf_shl`, `bf_shr` -- the bitwise ops and
- * both shift operands included: ALL operators run at `W`) is rebuilt
- * with its children widened first, then
- * retyped `bv[W]` via `tree<node>::get_typed`. There are no interior
- * truncations anywhere.
+ * `bf_mod`, `bf_min`, `bf_max`, `bf_and`, `bf_or`, `bf_xor`, `bf_shl`,
+ * `bf_shr`, both shift operands included) is rebuilt with its children
+ * widened first, then retyped `bv[W]` via `tree<node>::get_typed`. A
+ * negating bitwise operator (`bf_neg`, `bf_nand`, `bf_nor`, `bf_xnor`)
+ * narrower than `W` is rebuilt at its own needed width instead and wrapped
+ * in one zero-extending `(bv[W])` cast: every operation returns a result as
+ * wide as its operands need, and at `W` a complement would fill all `W`
+ * bits. There are no interior truncations anywhere.
  *
  * `bf_parenthesis` needs no special case: like `bf_neg` it wraps a single
  * child, so it falls into the same generic rebuild and is simply retyped

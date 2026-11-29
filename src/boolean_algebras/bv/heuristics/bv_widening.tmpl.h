@@ -256,9 +256,25 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 	// nand/nor/xnor/neg/shl/shr, and the purely transparent
 	// bf_parenthesis wrapper, which needs no special case since it has
 	// one child just like bf_neg) is rebuilt with widened children and
-	// retyped bv[W]. No interior truncations anywhere:
-	// bitwise ops and both shift operands run at W like everything else.
+	// retyped bv[W]. No interior truncations anywhere.
 	default: {
+		// Every operation returns a result as wide as its operands need,
+		// so a negating bitwise operator (', !&, !|, !^) runs at its
+		// operands' own width and its value is zero-extended to W. At W
+		// the complement of a narrower value fills all W bits, and the
+		// operation around it could overflow W after all: x:bv[8]' + 2
+		// runs at W = 9, where 511 - x + 2 wraps. &, | and ^ give the same
+		// value at W as zero-extended, and stay at W.
+		const auto nt = op.get_type();
+		if (nt == tau::bf_neg || nt == tau::bf_nand || nt == tau::bf_nor
+			|| nt == tau::bf_xnor)
+		{
+			size_t scratch = 0;
+			auto own = needed_width<node>(bf_node, base_w, scratch);
+			if (own.has_value() && own.value() > 0 && own.value() < W)
+				return build_bf_cast<node>(widen_term<node>(bf_node,
+					base_w, own.value()), wide_tid);
+		}
 		tref l = widen_term<node>(op.child(0), base_w, W);
 		tref r = (op.children_size() > 1)
 			? widen_term<node>(op.child(1), base_w, W) : nullptr;

@@ -440,3 +440,7 @@ add_repl_test(sat_cmd-bv_successor_wraps
 	"sat all x x + { 1 } > x:bv[4]" ": F" REQUIRES bv)
 add_repl_test(sat_cmd-bv_successor_widened
 	"sat all x x + { 1 } > x:bv[4]" ": T" FLAGS --bv-widening REQUIRES bv)
+# A complement keeps its operand's width inside a wider sum: 255 - x + 2 is
+# at least 2. At the sum's 9 bits the complement was 511 - x and wrapped.
+add_repl_test(sat_cmd-bv_complement_widened_keeps_its_width
+	"sat ex x (x:bv[8]' + { 2 }:bv[8] <= { 1 }:bv[8])" ": F" FLAGS --bv-widening REQUIRES bv)
