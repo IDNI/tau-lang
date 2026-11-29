@@ -472,17 +472,24 @@ result<bool> interpreter<node>::build_outputs(
 	const output_streams<node>& previous_outputs,
 	const subtree_map<node, size_t>& previous_sources,
 	output_streams<node>& out_outputs,
-	subtree_map<node, size_t>& out_sources) const
+	subtree_map<node, size_t>& out_sources,
+	const subtree_map<node, size_t>* candidate_inputs) const
 {
 	result<bool> r;
-	// Opening the output would truncate the input the run reads.
-	auto read_as_input = [&](size_t stream_id) {
-		for (const auto& [_, in_id] : input_stream_sources) {
+	// Opening the output would truncate the input the run reads: an
+	// active one, or one the update candidate adds (opened after the
+	// outputs, so not in input_stream_sources yet).
+	auto reads = [&](const subtree_map<node, size_t>& ins, size_t stream_id) {
+		for (const auto& [_, in_id] : ins) {
 			std::error_code ec;
 			if (in_id == stream_id || std::filesystem::equivalent(
 				dict(in_id), dict(stream_id), ec)) return true;
 		}
 		return false;
+	};
+	auto read_as_input = [&](size_t stream_id) {
+		return reads(input_stream_sources, stream_id)
+			|| (candidate_inputs && reads(*candidate_inputs, stream_id));
 	};
 	// Same grouping as build_inputs above, mirrored for the output side.
 	// Called both from rebuild_outputs (construction) and directly from
@@ -3577,7 +3584,7 @@ result<typename interpreter<node>::update_plan>
 		subtree_map<node, size_t> new_input_sources;
 		auto built_outputs = build_outputs(out_stream_ids, this->outputs,
 			this->output_stream_sources, new_outputs,
-			new_output_sources);
+			new_output_sources, &in_stream_ids);
 		if (!built_outputs.has_value()) {
 			update_failures.emplace_back(clause,
 				std::move(built_outputs).report());
@@ -3920,7 +3927,7 @@ result<typename interpreter<node>::update_plan>
 			if (streams_ok)
 				stream_step(build_outputs(out_ids, this->outputs,
 					this->output_stream_sources, new_outputs,
-					new_output_sources));
+					new_output_sources, &in_ids));
 			if (streams_ok)
 				stream_step(build_inputs(in_ids, this->inputs,
 					this->input_stream_sources, new_inputs,

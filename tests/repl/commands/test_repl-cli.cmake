@@ -127,6 +127,12 @@ add_raw_repl_test(cli-missing_input_keeps_output_file
 add_raw_repl_test(cli-input_and_output_on_one_file_refused
 	"echo 1 > cli_io.txt && printf 'i1 : bv[8] := in file(\"cli_io.txt\").\\no1 : bv[8] := out file(\"./cli_io.txt\").\\nalways o1[t] = i1[t].\\n' > cli_io.tau && ${TAU_RUN} cli_io.tau -q < /dev/null; cat cli_io.txt; rm -f cli_io.txt cli_io.tau"
 	"an input and an output stream name the same file[^~]*1" NO_FAIL_REGEX REQUIRES hostfs)
+# An update that adds an input and an output on one file is refused, and
+# the file keeps its contents: the check reads the update's own inputs, not
+# only the run's.
+add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
+	"printf 'keep me\\n' > cli_upd_io.txt && printf 'i5 : bv[8] := in file(\"cli_upd_io.txt\").\\no5 : bv[8] := out file(\"cli_upd_io.txt\").\\nrun 2 steps u[t] = i1[t]\\n(o5[t]:bv[8] = i5[t]:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io.txt); rm -f cli_upd_io.txt"
+	"no update was performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
 
 # The first read of an input file takes its first row, and each step after it
 # has a row of its own: step 1 ignores i1, so row 1 is skipped with it.
