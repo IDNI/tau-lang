@@ -113,9 +113,13 @@ tref term_add(tref symbol) {
 		}
 		return build_bv_constant<node>(res, type_id);
 	};
-	// 0 + X and X + 0
-	if (lhs_value<node>(symbol).is(tau::bf_f)) return rhs<node>(symbol);
-	if (rhs_value<node>(symbol).is(tau::bf_f)) return lhs<node>(symbol);
+	// 0 + X and X + 0. Under bv_widening the sum stays: it is one bit
+	// wider than X, which a complement of it reads ((x + 0)' is 511 - x
+	// for x:bv[8], as with any other sum), and the widening computes it.
+	if (!bv_widening) {
+		if (lhs_value<node>(symbol).is(tau::bf_f)) return rhs<node>(symbol);
+		if (rhs_value<node>(symbol).is(tau::bf_f)) return lhs<node>(symbol);
+	}
 	return fold_bv_operands<node>(symbol, add_consts);
 }
 
@@ -213,8 +217,12 @@ tref term_mul(tref symbol) {
 		const bv cc = std::get<bv>(c.get_ba_constant());
 		return cc.isBitVectorValue() && cc.getBitVectorValue(10) == "1";
 	};
-	if (is_one(c1)) return rhs<node>(symbol);
-	if (is_one(c2)) return lhs<node>(symbol);
+	// Under bv_widening the product stays, as 0 + X does in term_add: it is
+	// as wide as its two operands together.
+	if (!bv_widening) {
+		if (is_one(c1)) return rhs<node>(symbol);
+		if (is_one(c2)) return lhs<node>(symbol);
+	}
 	return fold_bv_operands<node>(symbol, mul_consts);
 }
 
