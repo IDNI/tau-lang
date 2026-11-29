@@ -41,16 +41,26 @@ struct trace {
 	int_t length = 0;
 };
 
-// fm's value at step t of tr.
+// The values eval has given, by formula and step, for one trace. A past
+// operator reads every step before its own, so without them a nesting of
+// depth d under an `always` costs length^(d+1) evaluations.
+using eval_memo = std::map<std::pair<tref, int_t>, tv>;
+
 template <NodeType node>
-tv eval(tref fm, int_t t, const trace<node>& tr) {
+tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo);
+
+// fm's value at step t of tr, computed.
+template <NodeType node>
+tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	using tau = tree<node>;
 	const auto& n = tau::get(fm);
 	if (n.equals_T()) return tv::t;
 	if (n.equals_F()) return tv::f;
 	if (!n.has_child()) return tv::open;
 	const auto& op = n[0];
-	auto sub = [&](size_t i, int_t at) { return eval<node>(op.child(i), at, tr); };
+	auto sub = [&](size_t i, int_t at) {
+		return eval<node>(op.child(i), at, tr, memo);
+	};
 	// The disjunction over the steps u of "left up to u, right at u", of the
 	// negated operands when @p negated. A step whose right side is open may
 	// already meet it, so a later failure of the left side decides nothing.
@@ -112,9 +122,19 @@ tv eval(tref fm, int_t t, const trace<node>& tr) {
 			tv v = sub(i, at);
 			return trig ? tv_not(v) : v;
 		};
+		// the value at a step follows from the value one step before:
+		// start after the latest step the memo holds, and keep each one
 		tv s = tv::f;
-		for (int_t u = 0; u <= t; ++u)
+		int_t u = t;
+		while (u > 0 && !memo.contains({ fm, u - 1 })) --u;
+		if (u > 0) {
+			const tv prev = memo.at({ fm, u - 1 });
+			s = trig ? tv_not(prev) : prev;
+		}
+		for (; u <= t; ++u) {
 			s = tv_or(lit(1, u), tv_and(lit(0, u), s));
+			memo[{ fm, u }] = trig ? tv_not(s) : s;
+		}
 		return trig ? tv_not(s) : s;
 	}
 	default: break;
@@ -138,6 +158,15 @@ tv eval(tref fm, int_t t, const trace<node>& tr) {
 	auto sat = is_non_temp_nso_satisfiable<node>(ground);
 	if (!sat.has_value()) return tv::open;
 	return sat.value() ? tv::t : tv::f;
+}
+
+// fm's value at step t of tr.
+template <NodeType node>
+tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
+	if (auto it = memo.find({ fm, t }); it != memo.end()) return it->second;
+	const tv v = eval_step<node>(fm, t, tr, memo);
+	memo[{ fm, t }] = v;
+	return v;
 }
 
 } // namespace self_check_detail
@@ -250,12 +279,13 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	int_t always_start = 0;
 	for (tref c : clauses)
 		if (is_always(c)) always_start = std::max(always_start, lookback(c));
+	eval_memo memo;
 	for (tref c : clauses) {
 		tref clause = is_always(c) && !tau::get(c).child_is(tau::wff_always)
 			? tau::build_wff_always(c) : c;
 		const int_t start = is_always(c) ? always_start : lookback(c);
 		if (start >= tr.length) continue;
-		if (eval<node>(clause, start, tr) == tv::f)
+		if (eval<node>(clause, start, tr, memo) == tv::f)
 			return r.with_value(std::string("the run of ")
 				+ std::to_string(tr.length) + " steps violates "
 				+ truncate_for_message(TAU_TO_STR(c)));

@@ -120,6 +120,11 @@ add_repl_test(ltl_features-self_check_open_right_side
 add_repl_test(ltl_features-self_check_open_right_side_weak
 	"set ltl-self-check-steps 64. realizable (o1[t+1]:bv[1] = 1) W (o2[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
+# The check reads nested past operators in time linear in its steps: this one
+# took minutes at 64 steps when each `since` read its whole past again.
+add_repl_test(ltl_features-self_check_nested_since_is_fast
+	"set ltl-self-check-steps 64. realizable always ((O (((i1[t]:bv[1] = 0) S (i1[t]:bv[1] = 1)) S (i1[t]:bv[1] = 1))) T ((((i1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)) T ((o2[t]:bv[1] = 1) S (i1[t]:bv[1] = 1))) S (((i1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)) S (!(o1[t]:bv[1] = 0)))))"
+	": T" REQUIRES ltlsynt TIMEOUT 30)
 add_repl_test(ltl_features-self_check_prints_no_step_line
 	"realizable F([t >= 3])"
 	": T" FAIL_REGEX "currently no output" REQUIRES ltlsynt)
