@@ -1028,3 +1028,44 @@ add_repl_test(realizable_cmd-data_game_small_type_equalities
 add_repl_test(realizable_cmd-data_game_many_props
 	"realizable G(F(o1[t]:bv[8] = i1[t]:bv[8])) && G(i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {1}:bv[8]) && G(i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] != {2}:bv[8]) && G(i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] != {3}:bv[8]) && G(i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] != {4}:bv[8]) && G(i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] != {5}:bv[8]) && G(i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] != {6}:bv[8]) && G(i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] != {7}:bv[8]) && G(i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] != {8}:bv[8]) && G(i1[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] != {9}:bv[8]) && G(i1[t]:bv[8] = {10}:bv[8] -> o1[t]:bv[8] != {10}:bv[8]) && G(i1[t]:bv[8] = {11}:bv[8] -> o1[t]:bv[8] != {11}:bv[8]) && G(i1[t]:bv[8] = {12}:bv[8] -> o1[t]:bv[8] != {12}:bv[8]) && G(i1[t]:bv[8] = {13}:bv[8] -> o1[t]:bv[8] != {13}:bv[8]) && G(i1[t]:bv[8] = {14}:bv[8] -> o1[t]:bv[8] != {14}:bv[8]) && G(i1[t]:bv[8] = {15}:bv[8] -> o1[t]:bv[8] != {15}:bv[8]) && G(i1[t]:bv[8] = {16}:bv[8] -> o1[t]:bv[8] != {16}:bv[8])"
 	"UNREALIZABLE \\(data game\\)" ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt)
+
+# An uninterpreted constant is one value for the whole run, chosen before
+# the first input (README "Parameters"). Under a liveness part the game
+# chose it anew at every step, and these were answered T.
+add_repl_test(realizable_cmd-constant_is_one_value
+	"realizable (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_is_one_value_under_sometimes
+	"realizable (always o1[t]:sbf = <:c>) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_cannot_alternate
+	"realizable (G (o1[t]:sbf = <:c>)) && (G (F (o1[t]:sbf = 0))) && (G (F (o1[t]:sbf != 0)))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_of_type_tau_is_one_value
+	"realizable (G (o1[t]:tau = <:c>)) && (F (o1[t]:tau = 0)) && (F (o1[t]:tau = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-two_constants_are_one_value_each
+	"realizable (G (o1[t]:sbf = <:c>)) && (G (o2[t]:sbf = <:d>)) && (F (o1[t]:sbf = 0)) && (F (o2[t]:sbf = 1)) && (F (o1[t]:sbf = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# a lookback elsewhere starts the always part at step 1; the constant is
+# still one value from before step 0
+add_repl_test(realizable_cmd-constant_is_one_value_beside_a_lookback
+	"realizable (G (o2[t]:sbf = o2[t-1]:sbf)) && (F ((o1[t]:sbf = <:c>) && (<:c> = 0))) && (F ((o1[t]:sbf = <:c>) && (<:c> = 1)))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# what one value can do is still realizable
+add_repl_test(realizable_cmd-constant_one_value_suffices
+	"realizable (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
+	": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-two_constants_may_differ
+	"realizable (G (o1[t]:sbf = <:c>)) && (G (o2[t]:sbf = <:d>)) && (F (o1[t]:sbf != o2[t]:sbf))"
+	": T" REQUIRES ltlsynt)
+# the value is chosen before the first input
+add_repl_test(realizable_cmd-constant_is_chosen_before_the_input
+	"realizable (G (o1[t]:sbf = <:c>)) && (o1[0]:sbf = i1[0]:sbf) && (F (o1[t]:sbf = 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# run plays the constant too; it stopped at step 0 with "write: the output
+# key is not an io variable"
+add_repl_test(realizable_cmd-run_holds_the_constant
+	"o1:sbf := out console. run 3 steps (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))."
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
+	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)

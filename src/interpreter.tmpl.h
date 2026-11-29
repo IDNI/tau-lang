@@ -769,8 +769,29 @@ result<interpreter<node>>
 		}
 		LOG_DEBUG << "CTL* spec reduced to LTL: " << LOG_FM(spec);
 	}
-	const io_context<node>& ctx_eff =
-		witness_ltl_route ? ctx_with_witnesses : ctx;
+	// The game plays a specification whose uninterpreted constants are
+	// chosen once, before the first input, as `realizable` decides it
+	// (freeze_uninterpreted_constants). Their hidden outputs are
+	// registered like the witnesses above and never printed.
+	bool frozen_constants = false;
+	if (realizability_has_game_operators<node>(spec)) {
+		std::vector<std::pair<std::string, size_t>> frozen;
+		tref held = freeze_uninterpreted_constants<node>(spec, &frozen);
+		if (!frozen.empty()) {
+			if (!witness_ltl_route) ctx_with_witnesses = ctx;
+			frozen_constants = true;
+			auto& gctx = *definitions<node>::instance().get_io_context();
+			for (const auto& [name, type] : frozen) {
+				ctx_with_witnesses.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+				gctx.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+			}
+			spec = resolve_io_vars<node>(ctx_with_witnesses, held);
+		}
+	}
+	const io_context<node>& ctx_eff = witness_ltl_route || frozen_constants
+		? ctx_with_witnesses : ctx;
 	// A spec whose temporal parts read a fixed step (o1[3] = 1) that the
 	// safety pipeline below cannot execute goes, as written, through the
 	// LTL pipeline instead: the step-counter encoding there turns the

@@ -512,6 +512,64 @@ static int_t body_max_lookback(tref body) {
 	return get_max_shift<node>(io_vars, false);
 }
 
+/** @internal @copydoc freeze_uninterpreted_constants @endinternal */
+template <NodeType node>
+tref freeze_uninterpreted_constants(tref fm,
+	std::vector<std::pair<std::string, size_t>>* hidden)
+{
+	using tau = tree<node>;
+	// a constant as a formula holds it: a `bf` over a variable named by a
+	// uconst_name (is_parameter_constant of program_set.tmpl.h)
+	auto is_constant = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
+	};
+	const trefs found = tau::get(fm).select_all(is_constant);
+	if (found.empty()) return fm;
+	// one hidden output per name and type, in the order they are met
+	struct frozen { std::string name; size_t type; std::string stream; };
+	std::vector<frozen> streams;
+	subtree_map<node, tref> changes;
+	for (tref c : found) {
+		if (changes.contains(c)) continue;
+		tref var = tau::trim(c);
+		const size_t type = tau::get(var).get_ba_type();
+		if (!type) continue;
+		const std::string name = tau::get(tau::trim(var)).get_string();
+		auto it = std::ranges::find_if(streams, [&](const frozen& s) {
+			return s.name == name && s.type == type; });
+		if (it == streams.end()) {
+			// the type in the name: the REPL registers the stream for
+			// the session, and another spec may hold a constant of
+			// another type
+			streams.push_back({ name, type, "w_psc" + std::to_string(type)
+				+ "_" + std::to_string(streams.size()) });
+			it = std::prev(streams.end());
+		}
+		changes[c] = build_out_var_at_t_minus<node>(it->stream, 1, type);
+	}
+	if (streams.empty()) return fm;
+	const int_t start = body_max_lookback<node>(fm);
+	tref out = substitute<node>(fm, changes);
+	for (const frozen& s : streams) {
+		tref kept = tau::build_bf_eq(build_out_var_at_t<node>(
+			tau::build_var_name(s.stream), s.type),
+			build_out_var_at_t_minus<node>(s.stream, 1, s.type));
+		for (int_t j = 1; j <= start; ++j)
+			kept = tau::build_wff_and(kept, tau::build_bf_eq(
+				build_out_var_at_t_minus<node>(s.stream, (size_t)j,
+					s.type),
+				build_out_var_at_t_minus<node>(s.stream, (size_t)j + 1,
+					s.type)));
+		out = tau::build_wff_and(tau::build_wff_always(kept), out);
+		if (hidden) hidden->emplace_back(s.stream, s.type);
+	}
+	LOG_DEBUG << "Uninterpreted constants held from before step 0: "
+		<< LOG_FM(out);
+	return out;
+}
+
 // `x[t-k] = x[t-k]` on a stream x of @p fm: the literal that starts an
 // always body at step k. It is built without the hooks, which would fold
 // it. nullptr when @p fm reads fixed steps only.
