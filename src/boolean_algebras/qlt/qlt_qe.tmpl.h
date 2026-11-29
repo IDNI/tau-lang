@@ -376,9 +376,9 @@ inline qlt_rational ceil_of(const qlt_rational& r) {
 }
 
 // A point strictly between lo and hi, either of which may be missing: 0 when
-// it lies there, else the integer nearest to 0, else the midpoint; nullopt
-// when an unbounded side holds no rational the representation fits, or the
-// midpoint does not fit.
+// it lies there, else the integer nearest to 0, else the simplest rational
+// of the gap (qlt_rational::between); nullopt when an unbounded side or the
+// gap holds no rational the representation fits.
 inline std::optional<qlt_rational> between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi)
@@ -393,7 +393,7 @@ inline std::optional<qlt_rational> between(
 		: ceil_of(*hi).add(qlt_rational(-1, 1));
 	if (c && inside(*c)) return c;
 	if (!lo || !hi) return std::nullopt;
-	return lo->midpoint(*hi);
+	return lo->between(*hi);
 }
 
 // One cell: an endpoint, an open gap or a ray, with a representative point.

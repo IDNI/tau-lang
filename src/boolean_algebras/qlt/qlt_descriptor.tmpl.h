@@ -210,14 +210,15 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
-	 * @brief The rational halfway between @p lo and @p hi, one above
-	 * @p lo or below @p hi when only one is given, 0 when neither is.
+	 * @brief The simplest rational between @p lo and @p hi
+	 * (qlt_rational::between), one above @p lo or below @p hi when only
+	 * one is given, 0 when neither is.
 	 * @param ba_type Type id the returned constant carries.
 	 * @param lo Lower singleton constant, or nullptr.
 	 * @param hi Upper singleton constant, or nullptr.
 	 * @return The singleton as a bf constant; nullptr when a given bound is
-	 * not a finite closed singleton, or when the midpoint, one above @p lo
-	 * or one below @p hi does not fit the representation.
+	 * not a finite closed singleton, or when no rational between them, one
+	 * above @p lo or one below @p hi fits the representation.
 	 */
 	static tref dense_order_between(size_t ba_type, tref lo, tref hi) {
 		auto point = [](tref c) -> std::optional<qlt_rational> {
@@ -232,7 +233,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		if (lo && hi) {
 			auto a = point(lo), b = point(hi);
 			if (!a || !b) return nullptr;
-			auto m = a->midpoint(*b);
+			auto m = a->between(*b);
 			if (!m) return nullptr;
 			v = *m;
 		} else if (lo || hi) {

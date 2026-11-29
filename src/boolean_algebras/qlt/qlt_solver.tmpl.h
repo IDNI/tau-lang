@@ -44,7 +44,9 @@ std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
 				return lo;
 			continue; // empty degenerate interval
 		}
-		if (auto m = lo.midpoint(hi); m) return m;
+		// the simplest rational of the gap: a value picked again and
+		// again from a gap that narrows must not double in size
+		if (auto m = lo.between(hi); m) return m;
 	}
 	return {};
 }
@@ -82,8 +84,12 @@ inline qlt_rational floor_int(const qlt_rational& r) {
 
 // A rational strictly inside (lo, hi) -- either side optional (unbounded) --
 // not contained in `used`. Integers are preferred for readable models.
-// nullopt when no free rational the representation fits is found: past an
-// unbounded side, or at a midpoint whose reduced form does not fit.
+// Past the integers it is the simplest rational of the gap
+// (qlt_rational::between), so a value that keeps moving towards a bound grows
+// by one in its denominator and not by one bit: with midpoints a run left
+// the 64-bit rationals after 62 steps. nullopt when no free rational the
+// representation fits is found: past an unbounded side, or in a gap none
+// lies in.
 inline std::optional<qlt_rational> pick_between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi,
@@ -104,10 +110,11 @@ inline std::optional<qlt_rational> pick_between(
 		++i, c = c->add(step))
 		if (!is_used(*c)) return c;
 	// An unbounded side yields a free integer unless it runs past the
-	// representation; bounded on both sides, bisect towards lo.
+	// representation; bounded on both sides, take the simplest rational of
+	// the gap, and of the part below it while it is in use.
 	if (!lo || !hi) return std::nullopt;
-	auto m = lo->midpoint(*hi);
-	while (m && is_used(*m)) m = lo->midpoint(*m);
+	auto m = lo->between(*hi);
+	while (m && is_used(*m)) m = lo->between(*m);
 	return m;
 }
 
