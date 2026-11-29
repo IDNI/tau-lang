@@ -40,7 +40,8 @@ function(_tau_deps_toolchain_args out)
 		if(NOT _clang OR NOT _clangxx)
 			message(FATAL_ERROR "a gcc configure on Linux builds its packages "
 				"with clang and clang++, and they are not both on PATH. "
-				"Install Clang 19 or newer, or use a clang preset.")
+				"Install Clang 19 or newer and put both clang and clang++ "
+				"on PATH (a clang preset needs them too).")
 		endif()
 		set(_cc "${_clang}")
 		set(_cxx "${_clangxx}")
