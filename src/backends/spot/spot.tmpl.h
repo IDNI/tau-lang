@@ -227,6 +227,36 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	return r.with_value(count == "0");
 }
 
+inline result<bool> strategy_answers_every_input(const std::string& hoa,
+	const std::vector<std::string>& outs, int timeout_sec)
+{
+	result<bool> r;
+	auto zero = [](int c) { return c == 0; };
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
+	// Two calls: autfilt tests --is-complete on the automaton it reads,
+	// before its transformations, so the projection is made first.
+	std::vector<std::string> argv{ "autfilt", "--remove-unreachable-states" };
+	if (!outs.empty()) {
+		std::string list;
+		for (const auto& o : outs) list += (list.empty() ? "" : ",") + o;
+		argv.push_back("--remove-ap=" + list);
+	}
+	argv.push_back(stmp.path());
+	TAU_TRY(auto projected, spawn_capture(argv, timeout_sec, zero));
+	TAU_TRY(auto ptmp, fs::temp_file::create("tau_strategy", projected));
+	// --is-complete keeps a complete automaton; -c counts, and exits 1
+	// when none is kept
+	TAU_TRY(auto count, spawn_capture({ "autfilt", "--is-complete", "-c",
+		ptmp.path() }, timeout_sec, [](int c) { return c == 0 || c == 1; }));
+	while (!count.empty() && std::isspace((unsigned char) count.back()))
+		count.pop_back();
+	if (count != "0" && count != "1")
+		return r.with_error(code::solver_error,
+			"autfilt printed no count of automata",
+			{{label::value, truncate_for_message(count)}});
+	return r.with_value(count == "1");
+}
+
 // The constructions of ltlsynt (`--algo=`) in the order they are asked for
 // a strategy that satisfies its formula: @p first, the one of the call,
 // then the others. An empty name is the default of ltlsynt, which is `lar`.
@@ -342,6 +372,8 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	for (size_t k = 0; k < algos.size(); ++k) {
 		synthesis_options now = opts;
 		now.algo = algos[k];
+		// each further construction is one more launch of ltlsynt
+		if (k > 0) r.report().count("ltlsynt_relaunches", (size_t) 1);
 		auto got = k == 0 ? std::move(first) : synthesize_once(formula,
 			ins, outs, timeout_sec, now);
 		if (!got.has_value() || !got.value().realizable) {
@@ -364,8 +396,22 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 				"(ltl-verify-strategy; false uses it unchecked); the "
 				"realizability of this specification is UNKNOWN");
 		}
-		const bool satisfies = checked.value();
+		bool satisfies = checked.value();
 		r.append(std::move(checked).report());
+		// its runs satisfy the formula, and it has a run for every input
+		if (satisfies) {
+			auto answers = strategy_answers_every_input(
+				got.value().hoa, outs, timeout_sec);
+			if (!answers.has_value()) {
+				r.append(std::move(got).report());
+				r.merge(std::move(answers));
+				return r.with_error(code::solver_error, "the strategy of "
+					"ltlsynt could not be checked against its inputs "
+					"(ltl-verify-strategy; false uses it unchecked); the "
+					"realizability of this specification is UNKNOWN");
+			}
+			satisfies = answers.value();
+		}
 		if (satisfies) {
 			synthesis_verdict v = std::move(got.value());
 			r.append(std::move(got).report());

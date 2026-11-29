@@ -359,6 +359,34 @@ TEST_SUITE("ltlsynt strategy check") {
 			.has_value());
 	}
 
+	TEST_CASE("[CHECK-05] a strategy without an answer to an input is told apart" * doctest::skip(!ltlsynt_available())) {
+		// G(i <-> o): one state whose only transition is !i & !o. Every
+		// run it has satisfies the formula, and it has none for i.
+		const std::string partial = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n--END--\n";
+		const std::string whole = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n[0&1] 0\n--END--\n";
+		auto satisfies = strategy_satisfies("G (i <-> o)", partial, 60);
+		REQUIRE(satisfies.has_value());
+		CHECK(satisfies.value());
+		auto answers = strategy_answers_every_input(partial, { "o" }, 60);
+		REQUIRE(answers.has_value());
+		CHECK_FALSE(answers.value());
+		auto both = strategy_answers_every_input(whole, { "o" }, 60);
+		REQUIRE(both.has_value());
+		CHECK(both.value());
+		// an unreachable state does not count
+		const std::string unreachable = "HOA: v1\nStates: 2\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n[0&1] 0\nState: 1\n"
+			"[!0&!1] 1\n--END--\n";
+		auto reach = strategy_answers_every_input(unreachable, { "o" }, 60);
+		REQUIRE(reach.has_value());
+		CHECK(reach.value());
+	}
+
 	// For this formula the default construction of Spot 2.16 answers
 	// REALIZABLE with a strategy that keeps b false and leaves a and c
 	// free, whose run !a !b !c for ever violates it. Whatever a later Spot

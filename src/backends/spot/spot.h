@@ -71,6 +71,20 @@ struct synthesis_verdict {
 result<bool> strategy_satisfies(const std::string& formula,
 	const std::string& hoa, int timeout_sec);
 
+/// Whether the strategy @p hoa answers every input at every reachable
+/// state: with its outputs @p outs projected away (`autfilt --remove-ap`,
+/// existential) it is complete over the inputs. strategy_satisfies judges
+/// the runs a strategy has; a state without a transition for some input
+/// has no run for it, so a strategy can satisfy its formula and still have
+/// no answer to a legal input.
+/// @param hoa The strategy as ltlsynt prints it.
+/// @param outs The output propositions.
+/// @param timeout_sec Cap on each tool, `<= 0` for none.
+/// @return Whether every reachable state answers every input, or an error
+/// when the check could not be made.
+result<bool> strategy_answers_every_input(const std::string& hoa,
+	const std::vector<std::string>& outs, int timeout_sec);
+
 /// Run ltlsynt on a propositional LTL formula in Spot syntax over the given
 /// input/output proposition names and return its verdict.
 ///
