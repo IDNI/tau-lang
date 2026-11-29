@@ -152,9 +152,9 @@ ENV PATH=${PATH}:/root/.tau/py314/bin
 
 
 # ------------------------------------------------------------
-# Resolve every Linux store package once: the default pack is a superset of
-# the others, and a gcc configure takes the same clang-built packages. The
-# later Linux stages start from here, so their configure finds only local hits.
+# Resolve every clang Linux store package once: the default pack is a superset
+# of the others. The later clang stages start from here, so their configure
+# finds only local hits. The gcc packages resolve in linux-gcc-resolve.
 
 FROM deps AS linux-resolve
 
@@ -479,10 +479,30 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	ccache --show-stats
 
 # ------------------------------------------------------------
-# Build the library with gcc, which no other Linux stage uses. The gcc
-# configure takes the clang-built packages, so it finds only local hits.
+# Resolve the store packages of the gcc build, which no other Linux stage
+# uses: a gcc configure builds its packages with gcc, so their ids differ from
+# the clang ones. The launchers and the preset match linux-gcc, so the ids
+# match there. The store_publish secret publishes each entry it builds.
 
-FROM linux-resolve AS linux-gcc
+FROM linux-resolve AS linux-gcc-resolve
+
+ARG BUILD_JOBS=5
+# Argument GCC_PRESET=debug-gcc builds the debugging version
+ARG GCC_PRESET=devel-gcc
+
+RUN --mount=type=secret,id=gh_token \
+	--mount=type=secret,id=store_publish \
+	echo "(BUILD) -- Resolving the gcc store packages: ${GCC_PRESET}" && \
+	scripts/with-gh-token ./dev preset ${GCC_PRESET} --configure-only \
+		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+# ------------------------------------------------------------
+# Build the library with gcc. Its packages resolved in linux-gcc-resolve, so
+# this configure finds only local hits.
+
+FROM linux-gcc-resolve AS linux-gcc
 
 ARG BUILD_JOBS=5
 # Argument GCC_PRESET=debug-gcc builds the debugging version

@@ -465,17 +465,20 @@ jobs:
           scripts/ci/ccache-remote.sh push linux-devel ccache
 
   # Every other Linux job builds with clang. This job builds the library with
-  # gcc, so a gcc error shows in a job of its own. It pulls the packages the
-  # environment published, so it builds none and publishes nothing.
+  # gcc, so a gcc error shows in a job of its own. Its packages are built with
+  # gcc, which no other job resolves: it pulls them from the remote store, and
+  # builds and publishes the ones it misses (a cvc5 build takes most of an
+  # hour on this runner).
   linux-gcc:
     name: Linux x86_64 · tests (gcc)
     needs: [guard, linux-resolve]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 60 || 20 }}
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 120 || 90 }}
     permissions:
       contents: read
       packages: write
     env:
+      TAU_STORE_PUBLISH: ${{ needs.guard.outputs.allowed == 'true' && 'ON' || 'OFF' }}
       # ubuntu-24.04 runners are 4-core with 16 GB. Four uncached gcc -ggdb3
       # compiles of the library exhaust the memory and the runner is lost, so
       # the debug build compiles two at a time.
@@ -517,6 +520,7 @@ jobs:
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --secret id=gh_token,env=GH_TOKEN \
+            --secret id=store_publish,env=TAU_STORE_PUBLISH \
             --cache-from type=gha,scope=tau-deps \
             --cache-from type=gha,scope=tau-base
         env:
