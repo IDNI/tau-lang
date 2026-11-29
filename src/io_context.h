@@ -244,13 +244,18 @@ struct file_input_stream : public serialized_constant_input_stream {
 	virtual std::optional<std::string> get() override;
 	/** @brief Read the row of @p time_point: the first read takes the first
 	 *  row, and each step after it has a row of its own, skipped when the
-	 *  step reads nothing; as `get()`. */
+	 *  step reads nothing; as `get()`. A step entered again for the same
+	 *  @p time_point, as the REPL does after prompting for a console value,
+	 *  reads the row it already read. */
 	virtual std::optional<std::string> get(size_t time_point) override;
 protected:
 	const std::string filename;
 	std::ifstream file;
 	/// The step the next row belongs to, once a read has set it.
 	std::optional<size_t> next_row;
+	/// The row last read by `get(time_point)`, and its step.
+	std::optional<std::string> delivered;
+	size_t delivered_time_point = 0;
 };
 
 /**

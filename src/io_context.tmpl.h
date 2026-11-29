@@ -209,12 +209,21 @@ inline std::optional<std::string> file_input_stream::get() {
 }
 
 inline std::optional<std::string> file_input_stream::get(size_t time_point) {
+	// interpreter::read() stops a step at the first console stream with no
+	// value, and the REPL enters the step again once it has one: the row of
+	// this step was read then, and the next row belongs to the next step
+	if (delivered && delivered_time_point == time_point) return delivered;
 	if (!next_row) next_row = time_point;
 	while (*next_row < time_point) {
 		auto skipped = get();
 		if (!skipped || skipped->empty()) return skipped;
 	}
-	return get();
+	auto line = get();
+	if (line && !line->empty()) {
+		delivered = line;
+		delivered_time_point = time_point;
+	}
+	return line;
 }
 
 // -- file_output_stream --
