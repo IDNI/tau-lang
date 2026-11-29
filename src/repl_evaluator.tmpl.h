@@ -1346,8 +1346,11 @@ std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::unrealizable_core_cmd(const tt& n) {
-	if (auto core = unrealizable_core(n))
+	if (auto core = unrealizable_core(n)) {
+		// printed so that it reads back with its types
+		print_all_types_scope typed;
 		for (tref c : *core) out << tau::get(c) << "\n";
+	}
 }
 
 /** @internal @copydoc repl_evaluator::explain_cmd @endinternal */
@@ -1357,7 +1360,10 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 	auto core = unrealizable_core(n);
 	if (!core) return;
 	out << "unrealizable core:\n";
-	for (tref c : *core) out << "  " << tau::get(c) << "\n";
+	{
+		print_all_types_scope typed;
+		for (tref c : *core) out << "  " << tau::get(c) << "\n";
+	}
 	struct capture {
 		~capture() { ltl_witness_into_report = false; }
 	} restore;

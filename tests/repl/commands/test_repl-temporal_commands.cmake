@@ -69,3 +69,13 @@ temporal_core(until "(${_o}) U (${_i})" "${_oa} U ${_ia}")
 temporal_core(release "(${_o}) R (${_i})" "${_oa} R ${_ia}")
 temporal_core(since "G ((${_o}) S (${_i}))" "always \\(${_oa} S ${_ia}\\)")
 temporal_core(trigger "G ((${_o}) T (${_i}))" "always \\(${_oa} T ${_ia}\\)")
+
+# A core prints the type of each variable that is not a stream, so it reads
+# back as it was decided: printed without it, the renamed bound variable of
+# this core read as tau, and sat of the printed core answered T.
+add_repl_test(temporal_commands-unrealizable_core_types_its_variables
+	"unrealizable_core ex x (x:bv[1] != 0 && x:bv[1] != 1)"
+	"ex [a-z0-9]+(:bv\\[1\\])? [a-z0-9]+:bv\\[1\\] != 0" REQUIRES bv)
+add_raw_repl_test(temporal_commands-unrealizable_core_reads_back
+	"c=$(${TAU_RUN} -e 'unrealizable_core ex x (x:bv[1] != 0 && x:bv[1] != 1)' 2>&1 | grep '^ex '); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
+	"core=ex [a-z0-9]+(:bv\\[1\\])? [^~]*%1: F" FAIL_REGEX "%1: T" REQUIRES bv)

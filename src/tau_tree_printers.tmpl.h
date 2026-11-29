@@ -471,6 +471,18 @@ inline bool pretty_printer_indenting    = false;
 /// Single-character variables (`api::set_charvar`).
 // Without charvar `xy` is one variable, so a conjunction always prints `&`.
 inline bool pretty_printer_charvar      = true;
+/// Print the type of every variable that is not a stream (`ex b1:bv[1] ...`),
+/// so that the text reads back with the types it has: an unsat core handed
+/// to a caller. A stream prints its type anyway.
+inline bool pretty_printer_all_types   = false;
+/// Turns pretty_printer_all_types on for its scope.
+struct print_all_types_scope {
+	bool saved = pretty_printer_all_types;
+	print_all_types_scope() { pretty_printer_all_types = true; }
+	~print_all_types_scope() { pretty_printer_all_types = saved; }
+	print_all_types_scope(const print_all_types_scope&) = delete;
+	print_all_types_scope& operator=(const print_all_types_scope&) = delete;
+};
 
 /** @internal @copydoc tree::print @endinternal */
 template <NodeType node>
@@ -1092,6 +1104,24 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case ref_args:
 			case bf_min:
 			case bf_max:            out(")"); break;
+			case variable: {
+				// pretty_printer_all_types: the type of a variable that is
+				// not a stream, which inference keeps in the node and not in
+				// a `typed` child. The default type, tau, needs none.
+				if (!pretty_printer_all_types || !t.has_child()
+					|| get(t.first()).is(io_var)) break;
+				bool annotated = false;
+				for (tref c : t.children())
+					if (get(c).is(typed)) annotated = true;
+				const size_t ty = t.get_ba_type();
+				if (annotated || !ty || is_untyped<node>(ty)
+					|| is_tau_type<node>(ty)) break;
+				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
+					out(get(type_tree));
+					type_printed = true;
+				}
+				break;
+			}
 			case io_var: {
 				// Counterpart to the var_name case in on_enter above: print
 				// the dotted member suffix (if any) now that the offset
