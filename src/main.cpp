@@ -368,23 +368,39 @@ int main(int argc, char** argv) {
 		if (src.empty()) return error("Spec file is empty: " + spec_file);
 
 		// A spec with no extension is its own default output; never build a
-		// spec over itself. The build also writes <output>.tau-build, its
-		// .js and .wasm, and the .js and .wasm of a wasm program, and
-		// removes the first three before it starts (run_compile_script):
-		// a spec named controller.tau-build was deleted.
+		// spec over itself. Every build first removes the temporaries
+		// <output>.tau-build, .tau-build.js and .tau-build.wasm and writes
+		// one or two of them (run_compile_script): a spec named
+		// controller.tau-build was deleted. A wasm build then writes
+		// <output>.js and <output>.wasm, any other <output> itself. Paths
+		// are compared as the file system resolves them, so a symbolic or
+		// hard link to the spec, or a directory reached through a link, is
+		// the spec too.
 		if (spec_file != "-") {
-			std::error_code sec;
-			auto spec_abs = std::filesystem::absolute(spec_file, sec)
-				.lexically_normal();
-			for (const char* suffix : { "", ".js", ".wasm", ".tau-build",
-				".tau-build.js", ".tau-build.wasm" })
-			{
-				std::error_code oec;
+			namespace fs = std::filesystem;
+			auto same_file = [](const fs::path& a, const fs::path& b) {
+				std::error_code ec;
+				if (fs::exists(a, ec) && fs::exists(b, ec))
+					return fs::equivalent(a, b, ec) && !ec;
+				std::error_code ea, eb;
+				auto ca = fs::weakly_canonical(a, ea);
+				auto cb = fs::weakly_canonical(b, eb);
+				return !ea && !eb && ca == cb;
+			};
+			const std::string preset = repo.get<std::string>("preset");
+			bool wasm = false;
+			if (!preset.empty())
+				if (auto pl = compile_detail::preset_platform(preset);
+					pl.has_value())
+						wasm = pl.value().find("wasm") != std::string::npos;
+			std::vector<std::string> suffixes = { ".tau-build",
+				".tau-build.js", ".tau-build.wasm" };
+			if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
+			else suffixes.insert(suffixes.begin(), "");
+			for (const auto& suffix : suffixes) {
 				const std::string path = out_exe + suffix;
-				auto out_abs = std::filesystem::absolute(path, oec)
-					.lexically_normal();
-				if (sec || oec || spec_abs != out_abs) continue;
-				if (!*suffix)
+				if (!same_file(spec_file, path)) continue;
+				if (suffix.empty())
 					return error("tau compile: the output path is the "
 						"spec path: " + spec_file + " and " + out_exe
 						+ "; pass -o <path> to name a different output");
