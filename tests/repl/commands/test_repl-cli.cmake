@@ -119,6 +119,12 @@ add_raw_repl_test(cli-stream_file_bad_value_fails
 add_raw_repl_test(cli-repl_run_file_bad_value_fails
 	"printf '5\\nxyz\\n7\\n' > cli_bad_in2.txt && printf 'i1 : bv[8] := in file(\"cli_bad_in2.txt\").\\no1 : bv[8] := out console.\\nrun 3 steps always o1[t] = i1[t]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_bad_in2.txt; echo rc=$r"
 	"failed to parse the input value[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
+# Also when a console value was asked in the same step: the bad row is the
+# file's, so the console value is not asked again. It was, and the file's
+# next row was read in place of the bad one: o1[0] := 7, rc=0.
+add_raw_repl_test(cli-repl_run_file_bad_value_beside_a_console_input_fails
+	"printf 'bad\\n2\\n' > cli_bad_in3.txt && printf 'i2 : bv[8] := in file(\"cli_bad_in3.txt\").\\nrun 2 steps always o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8]\\n5\\n5\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_bad_in3.txt; echo rc=$r"
+	"failed to parse the input value[^~]*rc=1" FAIL_REGEX "o1\\[0\\] := " REQUIRES hostfs bv)
 
 # A file holds a value that reads back as an input, whatever the console shows.
 add_raw_repl_test(cli-highlighting_stays_out_of_output_files
