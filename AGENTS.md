@@ -57,7 +57,7 @@ Boost from cl.exe and cvc5 from the Visual Studio clang-cl),
 Windows targets build their static curl from the store; Linux and macOS use the
 system curl. Spot is a host tool, never linked: a host with `ltlsynt` on `PATH`
 keeps it, and configure fails when that `ltlsynt` is older than Spot 2.16, the
-version the `ltl-witness` game needs. Otherwise the store package supplies `ltlsynt`/`autfilt`/`ltlfilt` and
+version the `ltl-witness` game needs. Otherwise the store package supplies `ltlsynt`/`autfilt`/`ltlfilt`/`ltl2tgba` and
 configure publishes its `bin` as `TAU_SPOT_BIN` (the tests set it too). A package
 build always takes the store package and installs the three tools and their
 licenses. The tools go to `libexec/tau/spot`, where tau looks after `PATH` and
@@ -443,7 +443,7 @@ What algebras stand on, and no algebra itself — no manifest, no descriptor, no
   symbol table; core's `tau_bdd.h` uses it directly, so it is in `tau.h`
 - `cvc5/` — the CVC5 wrapper bv and hsb share; deliberately **out** of `tau.h`,
   so an out-of-tree BA needs no CVC5 headers to include it
-- `spot/` — the Spot wrapper for `ltlsynt`, `autfilt` and `ltlfilt`. LTL
+- `spot/` — the Spot wrapper for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba`. LTL
   synthesis runs these tools as processes, so this backend links no library
 
 A backend is compiled and linked only when a pack member asks for it, through

@@ -11,6 +11,9 @@
 #   machine_unverified  for `--verify` alone, a machine without its
 #                       verification
 #   edgeless            for a strategy, REALIZABLE with one state and no edge
+#   wrong_strategy_default  for a strategy asked without `--algo=`,
+#                       REALIZABLE with a machine that allows every letter
+#   wrong_strategy_always   the same for every `--algo=`
 # The other names make `--print-game-hoa` print a game over the props p0
 # (input), p1 and p2 (outputs):
 #   streett    an acceptance that is no parity condition
@@ -27,11 +30,13 @@ game=no
 d_outs=no
 aiger=no
 verify=no
+algo=no
 for a in "$@"; do
 	case "$a" in
 		--print-game-hoa) game=yes ;;
 		--aiger) aiger=yes ;;
 		--verify) verify=yes ;;
+		--algo=*) algo=yes ;;
 		--outs=d_*) case "$a" in *,[!d]*) ;; *) d_outs=yes ;; esac ;;
 	esac
 done
@@ -39,6 +44,19 @@ if [ "$TAU_STUB_LTLSYNT" = d_unrealizable ] && [ $game = no ] \
 	&& [ $d_outs = yes ]; then
 	echo UNREALIZABLE
 	exit 1
+fi
+if [ $game = no ] && [ $aiger = no ]; then
+	wrong=no
+	case "$TAU_STUB_LTLSYNT" in
+		wrong_strategy_default) [ $algo = no ] && wrong=yes ;;
+		wrong_strategy_always) wrong=yes ;;
+	esac
+	if [ $wrong = yes ]; then
+		printf 'REALIZABLE\nHOA: v1\nStates: 1\nStart: 0\nAP: 0\n'
+		printf 'acc-name: all\nAcceptance: 0 t\n--BODY--\nState: 0\n'
+		printf '[t] 0\n--END--\n'
+		exit 0
+	fi
 fi
 if [ $aiger = yes ]; then
 	case "$TAU_STUB_LTLSYNT" in

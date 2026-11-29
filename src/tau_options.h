@@ -232,7 +232,7 @@ inline const option_set tau_core_option_set{ {
 		"compare the closed form of Phi_Delta against the solver on "
 		"matching shapes and log a disagreement" },
 	{ "spot-bin", "ltl", std::string(),
-		"directory searched for ltlsynt, autfilt and ltlfilt after "
+		"directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba after "
 		"PATH (empty = off)" },
 	{ "ltl-simplification", "ltl", std::string(),
 		"ltlsynt --simplify: no, bisim, bwoa, sat, bisim-sat or "
@@ -245,6 +245,9 @@ inline const option_set tau_core_option_set{ {
 		"(empty = the ltlsynt default)" },
 	{ "ltl-minimize-strategy", "ltl", false,
 		"merge the bisimilar states of each strategy ltlsynt returns" },
+	{ "ltl-verify-strategy", "ltl", true,
+		"check each strategy ltlsynt returns against its formula, and "
+		"ask its other constructions when it does not satisfy it" },
 	{ "ltl-strategy-max-states", "ltl",
 		std::size_t{ ltl_strategy_max_states_param },
 		"most states of a strategy; above it ltlsynt is asked again with "
@@ -432,6 +435,8 @@ result<void> bind_core_options(options_repository& repo) {
 		word_set_codec{ "ltl-decompose", { "yes", "no" } }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-minimize-strategy",
 		ltl_minimize_strategy_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-verify-strategy",
+		ltl_verify_strategy_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-strategy-max-states",
 		ltl_strategy_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",

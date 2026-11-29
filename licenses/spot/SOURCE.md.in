@@ -1,6 +1,6 @@
 # Spot source
 
-This package holds three Spot tools: ltlsynt, autfilt and ltlfilt. They
+This package holds four Spot tools: ltlsynt, autfilt, ltlfilt and ltl2tgba. They
 come from Spot version @TAU_SPOT_VERSION@.
 
 Spot is free software under the GNU General Public License, version 3

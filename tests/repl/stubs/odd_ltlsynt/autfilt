@@ -1,10 +1,14 @@
 #!/bin/sh
 # Test stub standing in for Spot's autfilt: with TAU_STUB_LTLSYNT set to
-# autfilt_fails it fails every call; otherwise every call goes to the real
-# autfilt, the next one on PATH or in TAU_SPOT_BIN.
+# autfilt_fails it fails every `--dot` call; every other call goes to the
+# real autfilt, the next one on PATH or in TAU_SPOT_BIN.
 if [ "$TAU_STUB_LTLSYNT" = autfilt_fails ]; then
-	echo "autfilt: stub failure" >&2
-	exit 2
+	for a in "$@"; do
+		if [ "$a" = --dot ]; then
+			echo "autfilt: stub failure" >&2
+			exit 2
+		fi
+	done
 fi
 self=$(cd "$(dirname "$0")" && pwd)
 old_ifs=$IFS

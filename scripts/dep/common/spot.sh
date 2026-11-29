@@ -6,7 +6,7 @@
 #       -DTAU_DEP_CXX=clang++ -DTAU_BUILD_JOBS=8
 #   ./dev dep-spot -DTAU_DEP_TARGET=windows-x86_64-msvc -DTAU_BUILD_JOBS=8
 #
-# Tau never links Spot: it only execs ltlsynt, autfilt and ltlfilt, the way a
+# Tau never links Spot: it only execs ltlsynt, autfilt, ltlfilt and ltl2tgba, the way a
 # Linux install gets them from the distro `spot` package. This producer builds
 # the pinned official tarball for the host that runs those tools.
 #

@@ -177,7 +177,7 @@ libraries the module needs.
 Nightly builds of `main` are published as prereleases tagged
 `nightly-<date>`, with the same packages and wheels as a release.
 
-Spot (the `ltlsynt`, `autfilt` and `ltlfilt` tools the packages ship) and GMP
+Spot (the `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` tools the packages ship) and GMP
 are under the GPL and the LGPL, so each release carries their sources and the
 scripts that built them: `spot-<version>.tar.gz`,
 `spot-build-scripts-<version>.tar.gz`, `gmp-<version>.tar.bz2`,
@@ -193,7 +193,7 @@ running binary, with the compiler that built that SDK and a Release build
 type. `--cxx` or `TAU_CXX` names another compiler, and `--preset` targets another platform's SDK
 box.
 The code dependencies are the Boost C++ Libraries (including Boost.Log), CVC5,
-libcurl, and Spot (`ltlsynt`, `autfilt`, `ltlfilt`) for LTL synthesis.
+libcurl, and Spot (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`) for LTL synthesis.
 CVC5 is used only in order to support the theory of bitvectors within the language.
 The core language and its algorithms are independent of CVC5.
 
@@ -1024,6 +1024,29 @@ verdict and `tau gen` follow a strategy over infinite traces, so `run` and
 realizable verdict is not self-checked. CTL\* (`A`, `E`) has no LTLf
 reading and is refused too.
 
+#### Strategy verification
+
+A strategy ltlsynt returns is one Tau runs, and one a decision over data
+relies on, so Tau checks each against the formula it asked for: no run of
+the strategy may violate it. For a formula `A -> (C1 && ... && Cm)` that
+is, for each i, that no run of the strategy satisfies `A && !Ci`
+(`ltlfilt` splits the formula, `ltl2tgba` translates each part and
+`autfilt` intersects it with the strategy). This is the property
+`ltlsynt --verify` checks, but it does not build the automaton of the whole
+negated formula, which for a large one takes far longer than synthesis.
+
+A strategy that fails is not used: ltlsynt is asked again with its other
+constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), the
+first strategy that satisfies the formula is taken, and when none does the
+answer is UNKNOWN. So is the answer when the check cannot be made, for
+instance within `ltl-timeout`. Spot 2.16 does return such strategies: for
+some formulas its default construction answers REALIZABLE, which is right,
+with a strategy that does not satisfy the formula. The report counts them
+as `ltlsynt_rejected_strategies`. The check is made once, when a strategy
+is built, never while a specification runs. The counter-strategy that
+`ltl-witness` prints is not checked. `ltl-verify-strategy false` switches
+the check off.
+
 #### Strategy size
 
 `ltl-minimize-strategy` merges the bisimilar states of each strategy ltlsynt
@@ -1285,11 +1308,12 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead, such as an ltlsynt older than Spot 2.16. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
-| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt` and `ltlfilt` after `PATH` and before the Spot folder of an installed package. |
+| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` after `PATH` and before the Spot folder of an installed package. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
+| `ltl-verify-strategy` | true | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases, and a wider one answers UNKNOWN (0 = never split, read as at most 16). |
@@ -1406,8 +1430,8 @@ only, never a verdict: `lean-decide-crosscheck`
 the full path and reports disagreements, and `phi-delta-crosscheck`
 (`TAU_PHI_DELTA_CROSSCHECK=1`) shadows the ABA oracle with the closed-form
 Φ_Δ of the atomless algebra on matching shapes. `spot-bin`
-(`TAU_SPOT_BIN`) names a directory searched for `ltlsynt`, `autfilt` and
-`ltlfilt` after `PATH` and before the Spot folder of an installed package.
+(`TAU_SPOT_BIN`) names a directory searched for `ltlsynt`, `autfilt`,
+`ltlfilt` and `ltl2tgba` after `PATH` and before the Spot folder of an installed package.
 `TAU_CODEGEN_RUN_SDK_LINK_TEST`
 opts the codegen test suite into a minutes-long real `cmake` build.
 
@@ -3893,8 +3917,9 @@ over the variable:
 |     --ltl-export-strategy     | print the winning strategy to stderr: `hoa` or `dot` (empty = off) |
 |     --ltl-export-strategy-file | also write the winning strategy (HOA) to this file (empty = off) |
 |     --phi-delta-crosscheck    | compare the closed form of Phi_Delta against the solver on matching shapes and log a disagreement |
-|     --spot-bin                | directory searched for ltlsynt, autfilt and ltlfilt after PATH (empty = off) |
+|     --spot-bin                | directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba after PATH (empty = off) |
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
+|     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: true) |
 |     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |
 |     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |
 |     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
@@ -4373,10 +4398,10 @@ UNKNOWN.
 `spot-bin`: the LTL synthesis outputs and the Spot directory, as in the
 table of LTL synthesis options. Off or empty by default.
 
-* `ltl-semantics`, `ltl-minimize-strategy`, `ltl-simplification`,
-`ltl-synth-algo`, `ltl-decompose`: how a temporal formula is read and how
-`ltlsynt` builds a strategy, as in the table of
-[LTL synthesis options](#synthesis-algorithms). `infinite`, off and the
+* `ltl-semantics`, `ltl-minimize-strategy`, `ltl-verify-strategy`,
+`ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`: how a temporal
+formula is read and how `ltlsynt` builds a strategy, as in the table of
+[LTL synthesis options](#synthesis-algorithms). `infinite`, off, on and the
 ltlsynt defaults by default.
 
 * `ltl-parameters`: `existential` or `universal`, how the uninterpreted
@@ -5107,6 +5132,7 @@ of the data game played on its game (`set_ltl_timeout_sec`,
 `set_ltl_ctl_star_tableau_max_states`, `set_ltl_data_fixpoint_rounds`,
 `set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
 `set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
+`set_ltl_verify_strategy`,
 `set_ltl_guard_max_cubes`,
 `set_ltl_window_max_paths`, `set_ltl_closed_regions_timeout`,
 `set_ltl_data_game_max_nodes`, `set_ltl_data_game_max_memo`,

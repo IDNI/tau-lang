@@ -61,7 +61,7 @@ Shipped beside Tau, not linked
 ------------------------------
 
 Spot 2.16 (GNU GPL version 3)
-  The tools ltlsynt, autfilt and ltlfilt, installed under libexec/tau/spot.
+  The tools ltlsynt, autfilt, ltlfilt and ltl2tgba, installed under libexec/tau/spot.
   Tau runs them as separate programs and does not link Spot. They contain
   BuDDy, PicoSAT and utfcpp, each under its own permissive license. Their
   source, and the scripts that build them, are attached to the GitHub release

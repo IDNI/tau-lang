@@ -350,7 +350,7 @@ struct api {
 	static void set_max_constant_size(size_t n);
 	/**
 	 * @brief Wall-clock cap in seconds on each external Spot call
-	 * (`ltlsynt`, `autfilt`, `ltlfilt`; `ltl_timeout_sec_param`); 0 disables
+	 * (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`; `ltl_timeout_sec_param`); 0 disables
 	 * the watchdog,
 	 * a negative value restores the default 60. Values above one day
 	 * (86400) clamp.
@@ -535,6 +535,12 @@ struct api {
 	 * (`ltl_minimize_strategy_param`); OFF by default.
 	 */
 	static void set_ltl_minimize_strategy(bool on);
+	/**
+	 * @brief Check each strategy ltlsynt returns against its formula and
+	 * ask its other constructions when it does not satisfy it
+	 * (`ltl_verify_strategy_param`); ON by default.
+	 */
+	static void set_ltl_verify_strategy(bool on);
 	/**
 	 * @brief Propagate the constants a step formula determines before its
 	 * paths are enumerated (`interpreter::definitional_propagation`); ON

@@ -370,7 +370,7 @@ function(tau_deps_resolve_curl)
 	set(TAU_HAVE_STORE_CURL TRUE PARENT_SCOPE)
 endfunction()
 
-# Spot is a host tool Tau only execs (ltlsynt, autfilt, ltlfilt); nothing
+# Spot is a host tool Tau only execs (ltlsynt, autfilt, ltlfilt, ltl2tgba); nothing
 # links it. A host that already has ltlsynt on PATH -- apt, brew, conda --
 # uses that, except in a package build, and configure fails when it is older
 # than Spot 2.16. Otherwise the store package supplies

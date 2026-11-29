@@ -37,7 +37,7 @@ struct spawn_options {
 /// Spawn `argv` directly (no shell), capture its stdout, and decide the
 /// outcome right here -- the raw exit code never leaves this function.
 /// `exit_ok` names which exit codes count as success for the tool being
-/// spawned (ltlsynt: 0 realizable or 1 unrealizable; autfilt/ltlfilt: 0).
+/// spawned (ltlsynt: 0 realizable or 1 unrealizable; autfilt/ltlfilt/ltl2tgba: 0).
 /// `timeout_sec <= 0` disables the SIGTERM watchdog; a fired watchdog is
 /// reported as a signal death with `label::timeout` attached. A failed
 /// report carries the captured output as `label::value`.
