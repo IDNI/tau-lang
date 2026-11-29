@@ -78,6 +78,7 @@ struct adt_shared_physical_output_stream : serialized_constant_output_stream {
 	bool put(const std::string& value, size_t time_point) override {
 		return inner->put(value, time_point);
 	}
+	void open_deferred() override { inner->open_deferred(); }
 };
 
 /** @internal @copydoc find_repl_pending_input @endinternal */
@@ -459,10 +460,20 @@ template<NodeType node>
 result<bool> interpreter<node>::rebuild_outputs(
 	const subtree_map<node, size_t>& current_outputs)
 {
-	return rebuild_streams(outputs, output_stream_sources,
+	auto r = rebuild_streams(outputs, output_stream_sources,
 		[&](auto&... args) {
 			return build_outputs(current_outputs, args...);
 		});
+	// build_outputs defers opening a file; an interpreter being built
+	// starts with its output files emptied, as before.
+	if (r.has_value()) open_deferred_outputs();
+	return r;
+}
+
+/** @internal @copydoc interpreter::open_deferred_outputs @endinternal */
+template<NodeType node>
+void interpreter<node>::open_deferred_outputs() {
+	for (auto& [_, stream] : outputs) if (stream) stream->open_deferred();
 }
 
 /** @internal @copydoc interpreter::build_outputs @endinternal */
@@ -488,6 +499,10 @@ result<bool> interpreter<node>::build_outputs(
 	// Called both from rebuild_outputs (construction) and directly from
 	// interpreter::update, so this is rebuilt fresh each call rather than
 	// cached -- ctx.adt_streams can change between calls.
+	// A new file stream is built deferred: its file is opened, and so
+	// emptied, by open_deferred_outputs when the plan it belongs to
+	// commits (update(), construction), never for a plan that is dropped
+	// (a rejected candidate, can_extend).
 	subtree_map<node, size_t> adt_member_root; // member io var -> root_name_sid
 	for (auto& [root_sid, layout] : ctx.adt_streams)
 		if (!layout.is_input)
@@ -557,7 +572,7 @@ result<bool> interpreter<node>::build_outputs(
 								{{label::name, dict(layout.stream_id)}});
 						auto f = r.merge_take(
 							file_output_stream::make(
-								dict(layout.stream_id)));
+								dict(layout.stream_id), true));
 						if (!f) return r;
 						physical = std::make_unique<
 							adt_shared_physical_output_stream>(
@@ -604,7 +619,7 @@ result<bool> interpreter<node>::build_outputs(
 							{{label::name, dict(stream_id)}});
 					auto f = r.merge_take(
 						file_output_stream::make(
-							dict(stream_id)));
+							dict(stream_id), true));
 					if (!f) return r;
 					out_outputs.emplace(var, std::move(*f));
 				}
@@ -4282,6 +4297,9 @@ result<bool> interpreter<node>::update(tref update) {
 	++spec_revision_;
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
+	// The files of new outputs are opened, and so emptied, only now
+	// (build_outputs defers them), so a plan that is dropped leaves them.
+	open_deferred_outputs();
 	inputs = std::move(plan->inputs);
 	output_stream_sources = std::move(plan->output_sources);
 	input_stream_sources = std::move(plan->input_sources);

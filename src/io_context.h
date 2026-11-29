@@ -111,6 +111,13 @@ struct serialized_constant_output_stream {
 		// DBG(LOG_TRACE << "serialized_constant_output_stream::put(value: " << value << ", time_point: " << time_point << ")";)
 		return this->put(value);
 	}
+	/**
+	 * @brief Do what opening the stream postponed: a file output built for
+	 * a planned update is opened, and so emptied, only when the update
+	 * commits (file_output_stream). A no-op for every other stream and for
+	 * a stream already open.
+	 */
+	virtual void open_deferred() {}
 };
 
 /** @brief Map from IO variable tree nodes to their input stream instances. */
@@ -272,29 +279,47 @@ protected:
  * files still rely on (a fresh run should start with a fresh file).
  */
 struct file_output_stream : public serialized_constant_output_stream {
-	/** @brief Open the file at @p filename for writing. */
-	file_output_stream(const std::string& filename);
+	/**
+	 * @brief Open the file at @p filename for writing, which empties it.
+	 *
+	 * With @p deferred the file is not opened here but by `open_deferred()`
+	 * or the first `put()`, so a stream built for an update that is then
+	 * rejected, or for a dry run (`interpreter::can_extend`), leaves the
+	 * file as it was.
+	 */
+	file_output_stream(const std::string& filename, bool deferred = false);
 	/**
 	 * @brief Open @p filename for writing, or return the failure.
 	 *
 	 * The constructor keeps a failed open on the stream, where `put()`
-	 * reports failure; this factory reports it instead.
+	 * reports failure; this factory reports it instead. With @p deferred
+	 * the check opens the file for appending, which changes no content, and
+	 * removes a file it created; the stream opens the file later, as the
+	 * constructor says. A path that exists and is not a regular file (a
+	 * pipe, a device) is opened at once: opening it empties nothing, and a
+	 * second open would end the stream for its reader.
 	 */
 	static result<std::shared_ptr<file_output_stream>> make(
-		const std::string& filename);
+		const std::string& filename, bool deferred = false);
 	virtual ~file_output_stream();
 	/** @brief Rebuild by reopening (and so truncating) the file; a failed
 	 *  reopen is not reported. */
 	virtual std::shared_ptr<serialized_constant_output_stream> rebuild() override;
-	/** @brief Write @p value followed by a newline to the file.
+	/** @brief Write @p value followed by a newline to the file, opening a
+	 *  deferred file first.
 	 *  @return false when the file is not open or the write fails. */
 	virtual bool put(const std::string& value) override;
+	/** @brief Open, and so empty, the file of a deferred stream; a failed
+	 *  open stays on the stream, as in the constructor. */
+	virtual void open_deferred() override;
 protected:
 	const std::string filename;
 	std::ofstream file;
 	/// Non-null (aliasing `std::cout`/`std::cerr`, never owned) when
 	/// `filename` is `/dev/stdout`/`/dev/stderr`; `file` stays closed then.
 	std::ostream* shared_stream = nullptr;
+	/// The file is still to be opened (constructed with `deferred`).
+	bool deferred = false;
 };
 
 /**
@@ -683,6 +708,10 @@ struct adt_member_output_stream : public serialized_constant_output_stream {
 	virtual bool put(const std::string& value, size_t time_point) override;
 	/** @brief Sequential variant: writes at an internally tracked, self-advancing time point. */
 	virtual bool put(const std::string& value) override;
+	/** @brief Open the group's physical stream if it was deferred. */
+	virtual void open_deferred() override {
+		if (writer) if (auto p = writer->physical_stream()) p->open_deferred();
+	}
 private:
 	size_t next_time_point = 0;
 };

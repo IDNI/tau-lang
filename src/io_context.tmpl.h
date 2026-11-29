@@ -4,6 +4,8 @@
 #include "utility/term.h"
 #include "adt_parser.generated.h"
 
+#include <filesystem>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "io_context"
 
@@ -219,7 +221,8 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 
 // -- file_output_stream --
 
-inline file_output_stream::file_output_stream(const std::string& filename)
+inline file_output_stream::file_output_stream(const std::string& filename,
+	bool deferred)
 	: serialized_constant_output_stream(), filename(filename)
 {
 	// See the class doc comment (io_context.h) for why /dev/stdout and
@@ -227,14 +230,43 @@ inline file_output_stream::file_output_stream(const std::string& filename)
 	// std::cerr instead of opening a private, same-file ofstream.
 	if (filename == "/dev/stdout") { shared_stream = &std::cout; return; }
 	if (filename == "/dev/stderr") { shared_stream = &std::cerr; return; }
+	if (deferred) { this->deferred = true; return; }
 	// A failed open stays on the stream: put() reports failure. make()
 	// turns that state into a report.
 	file.open(filename);
 }
 
 inline result<std::shared_ptr<file_output_stream>>
-	file_output_stream::make(const std::string& filename)
+	file_output_stream::make(const std::string& filename, bool deferred)
 {
+	namespace fs = std::filesystem;
+	// The error codes are not read: a path that does not exist sets one
+	// (libstdc++) and its type says not_found; any other failure leaves
+	// the type none or unknown, which is not deferred.
+	std::error_code ec;
+	const auto target = fs::status(filename, ec).type();
+	const auto link = fs::symlink_status(filename, ec).type();
+	// Deferred only where the check below leaves nothing behind: a regular
+	// file, or a path where nothing exists, not even a dangling link (the
+	// check would create the link's target and remove only the link).
+	const bool absent = target == fs::file_type::not_found
+		&& link == fs::file_type::not_found;
+	if (deferred && filename != "/dev/stdout" && filename != "/dev/stderr"
+		&& (absent || target == fs::file_type::regular))
+	{
+		// Opening for appending changes no content.
+		bool opened = false;
+		{
+			std::ofstream check(filename, std::ios::app);
+			opened = check.is_open();
+		}
+		if (opened && absent) fs::remove(filename, ec);
+		result<std::shared_ptr<file_output_stream>> r;
+		if (!opened) return r.with_error(code::io_error,
+			"failed to open file", {{label::name, filename}});
+		return r.with_value(
+			std::make_shared<file_output_stream>(filename, true));
+	}
 	auto stream = std::make_shared<file_output_stream>(filename);
 	if (!stream->file.is_open() && !stream->shared_stream) {
 		result<std::shared_ptr<file_output_stream>> r;
@@ -265,6 +297,7 @@ inline bool file_output_stream::put(const std::string& value) {
 		*shared_stream << value << std::endl;
 		return shared_stream->good();
 	}
+	open_deferred();
 	// the cause waits for the writer, which drains the pending report
 	if (!file.is_open()) {
 		report rep;
@@ -275,6 +308,13 @@ inline bool file_output_stream::put(const std::string& value) {
 	}
 	file << value << std::endl;
 	return file.good();
+}
+
+inline void file_output_stream::open_deferred() {
+	if (!deferred) return;
+	deferred = false;
+	// A failed open stays on the stream: put() reports failure.
+	file.open(filename);
 }
 
 // -- vector_input_stream --
