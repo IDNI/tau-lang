@@ -488,7 +488,7 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_verify_strategy,
 			"Check each strategy ltlsynt returns against its formula "
 			"and ask its other constructions when it does not satisfy "
-			"it (--ltl-verify-strategy); on by default." },
+			"it (--ltl-verify-strategy); off by default." },
 		{ "set_step_definitional_propagation",
 			&tau_api::set_step_definitional_propagation,
 			"Propagate the constants a step formula determines "

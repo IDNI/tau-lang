@@ -538,7 +538,7 @@ struct api {
 	/**
 	 * @brief Check each strategy ltlsynt returns against its formula and
 	 * ask its other constructions when it does not satisfy it
-	 * (`ltl_verify_strategy_param`); ON by default.
+	 * (`ltl_verify_strategy_param`); OFF by default.
 	 */
 	static void set_ltl_verify_strategy(bool on);
 	/**

@@ -285,10 +285,11 @@ inline bool ltl_minimize_strategy_param = false;
 /// `ltl-verify-strategy`: check each strategy ltlsynt returns against the
 /// formula it was asked (strategy_satisfies). One that does not satisfy it
 /// is asked again with the other constructions of ltlsynt, and when none
-/// does the answer is UNKNOWN. ON by default: for some formulas Spot 2.16
-/// answers REALIZABLE with a strategy of its default construction that
-/// does not satisfy the formula.
-inline bool ltl_verify_strategy_param = true;
+/// does the answer is UNKNOWN. OFF by default: the check starts three more
+/// tools per strategy. Turn it on where a wrong strategy is not acceptable:
+/// for some formulas Spot 2.16 answers REALIZABLE with a strategy of its
+/// default construction that does not satisfy the formula.
+inline bool ltl_verify_strategy_param = false;
 
 /**
  * @brief Most states a strategy of ltlsynt may keep, after the

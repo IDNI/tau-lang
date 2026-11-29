@@ -245,7 +245,7 @@ inline const option_set tau_core_option_set{ {
 		"(empty = the ltlsynt default)" },
 	{ "ltl-minimize-strategy", "ltl", false,
 		"merge the bisimilar states of each strategy ltlsynt returns" },
-	{ "ltl-verify-strategy", "ltl", true,
+	{ "ltl-verify-strategy", "ltl", false,
 		"check each strategy ltlsynt returns against its formula, and "
 		"ask its other constructions when it does not satisfy it" },
 	{ "ltl-strategy-max-states", "ltl",

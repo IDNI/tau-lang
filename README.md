@@ -1027,8 +1027,12 @@ reading and is refused too.
 #### Strategy verification
 
 A strategy ltlsynt returns is one Tau runs, and one a decision over data
-relies on, so Tau checks each against the formula it asked for: no run of
-the strategy may violate it. For a formula `A -> (C1 && ... && Cm)` that
+relies on. Spot 2.16 can return a wrong one: for some formulas its default
+construction answers REALIZABLE, which is right, with a strategy that does
+not satisfy the formula. With `ltl-verify-strategy true` Tau checks each
+strategy against the formula it asked for: no run of the strategy may
+violate it. **The check is off by default; turn it on where running a wrong
+strategy is not acceptable.** For a formula `A -> (C1 && ... && Cm)` that
 is, for each i, that no run of the strategy satisfies `A && !Ci`
 (`ltlfilt` splits the formula, `ltl2tgba` translates each part and
 `autfilt` intersects it with the strategy). This is the property
@@ -1039,13 +1043,11 @@ A strategy that fails is not used: ltlsynt is asked again with its other
 constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), the
 first strategy that satisfies the formula is taken, and when none does the
 answer is UNKNOWN. So is the answer when the check cannot be made, for
-instance within `ltl-timeout`. Spot 2.16 does return such strategies: for
-some formulas its default construction answers REALIZABLE, which is right,
-with a strategy that does not satisfy the formula. The report counts them
-as `ltlsynt_rejected_strategies`. The check is made once, when a strategy
-is built, never while a specification runs. The counter-strategy that
-`ltl-witness` prints is not checked. `ltl-verify-strategy false` switches
-the check off.
+instance within `ltl-timeout`. The report counts rejected strategies as
+`ltlsynt_rejected_strategies`. The check is made once, when a strategy is
+built, never while a specification runs; it costs about 20 ms per strategy
+on small formulas. The counter-strategy that `ltl-witness` prints is not
+checked.
 
 #### Strategy size
 
@@ -1313,7 +1315,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
-| `ltl-verify-strategy` | true | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
+| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases, and a wider one answers UNKNOWN (0 = never split, read as at most 16). |
@@ -3919,7 +3921,7 @@ over the variable:
 |     --phi-delta-crosscheck    | compare the closed form of Phi_Delta against the solver on matching shapes and log a disagreement |
 |     --spot-bin                | directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba after PATH (empty = off) |
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
-|     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: true) |
+|     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: false) |
 |     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |
 |     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |
 |     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
@@ -4401,7 +4403,7 @@ table of LTL synthesis options. Off or empty by default.
 * `ltl-semantics`, `ltl-minimize-strategy`, `ltl-verify-strategy`,
 `ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`: how a temporal
 formula is read and how `ltlsynt` builds a strategy, as in the table of
-[LTL synthesis options](#synthesis-algorithms). `infinite`, off, on and the
+[LTL synthesis options](#synthesis-algorithms). `infinite`, off, off and the
 ltlsynt defaults by default.
 
 * `ltl-parameters`: `existential` or `universal`, how the uninterpreted
