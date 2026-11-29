@@ -83,6 +83,23 @@ add_repl_test(sat_cmd-issue137_bare_equal "sat o1[t]:bv[2] = o1[t-1]:bv[2]." ": 
 add_repl_test(sat_cmd-issue137_bare_input_geq "sat o1[t]:bv[2] >= i1[t]:bv[2]." ": T" TIMEOUT 60)
 add_repl_test(sat_cmd-issue137_bare_unsat_fast "sat o1[t]:bv[2] > {3}:bv[2]." ": F" TIMEOUT 60)
 
+# Under bv-widening the all-ones value of bv[8] is not the top of a sum,
+# which is computed at 9 bits: x + x = 256 for x = 128, and 256 & 255 is 0.
+# The laws that read {255}:bv[8] as the top (X & 1 = X, X | 1 = 1,
+# X ^ 1 = X') folded these to F. Each holds modularly as well.
+add_repl_test(sat_cmd-bv_widened_sum_and_all_ones
+	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) & {255}:bv[8]) <= {0}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_sum_all_ones_and
+	"sat ex x (x:bv[8] = {128}:bv[8] && (({255}:bv[8] & (x:bv[8] + x:bv[8])) <= {0}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_sum_or_all_ones
+	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) | {255}:bv[8]) = (x:bv[8] + x:bv[8]) + {255}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_sum_all_ones_or
+	"sat ex x (x:bv[8] = {128}:bv[8] && (({255}:bv[8] | (x:bv[8] + x:bv[8])) = (x:bv[8] + x:bv[8]) + {255}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_sum_xor_all_ones
+	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) ^ {255}:bv[8]) = (x:bv[8] + x:bv[8]) + {255}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_sum_and_all_ones_modular
+	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) & {255}:bv[8]) <= {0}:bv[8]))" ": T" FAIL_REGEX ": F" REQUIRES bv)
+
 # issue #130: equality substitution looped forever on a representative that
 # contained its own class member and ended in std::bad_alloc
 add_repl_test(sat_cmd-issue130_self_absorbing_x "sat x = x & y' && x' != 0" ": T" TIMEOUT 30)
