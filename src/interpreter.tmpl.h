@@ -4002,6 +4002,25 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
+		// An uninterpreted constant is chosen once, before the first input
+		// (freeze_uninterpreted_constants, make_interpreter). A revision has
+		// no step before it at which the game could choose the constants
+		// of its update: the hidden stream holding one would start at the
+		// value 0 of a stream the run never had, and played unheld it
+		// changed from step to step. Such an alternative is skipped; the
+		// running spec's own constants are held streams already.
+		if (tau::get(alt).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
+		{
+			undecided = true;
+			r.info("the revision holds an uninterpreted constant, which a "
+				"run of the data game cannot choose at a revision; the "
+				"alternative is skipped",
+				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+			continue;
+		}
 		// The data game plays the LTL reduction of a CTL* candidate;
 		// its witnesses are internal output streams of the run.
 		bool witnessed = false;

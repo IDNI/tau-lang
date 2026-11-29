@@ -1059,13 +1059,23 @@ add_repl_test(realizable_cmd-constant_one_value_suffices
 add_repl_test(realizable_cmd-two_constants_may_differ
 	"realizable (G (o1[t]:sbf = <:c>)) && (G (o2[t]:sbf = <:d>)) && (F (o1[t]:sbf != o2[t]:sbf))"
 	": T" REQUIRES ltlsynt)
-# the value is chosen before the first input
+# the value is chosen before the first input: o1[0] = i1[0] needs it
+# after; F over another output only sends the spec to the game
 add_repl_test(realizable_cmd-constant_is_chosen_before_the_input
-	"realizable (G (o1[t]:sbf = <:c>)) && (o1[0]:sbf = i1[0]:sbf) && (F (o1[t]:sbf = 0))"
+	"realizable (G (o1[t]:sbf = <:c>)) && (o1[0]:sbf = i1[0]:sbf) && (F (o2[t]:sbf = 1))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_after_the_input_control
+	"realizable (G (o1[t]:sbf = i1[t]:sbf)) && (F (o2[t]:sbf = 1))"
+	": T" REQUIRES ltlsynt)
 # run plays the constant too; it stopped at step 0 with "write: the output
 # key is not an io variable"
 add_repl_test(realizable_cmd-run_holds_the_constant
 	"o1:sbf := out console. run 3 steps (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))."
 	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
 	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
+# A revision of a run the data game plays cannot choose a constant of its
+# own: it is skipped. Accepted, o91 changed value: 1, 0, 0.
+add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped
+	"no update was performed"
+	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o91\\[[0-9]+\\] :=|rror" REQUIRES ltlsynt)
