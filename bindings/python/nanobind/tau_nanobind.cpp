@@ -947,7 +947,12 @@ NB_MODULE(tau, m) {
 		{
 			raise_if_init_failed();
 			if (tau_api::released(i)) return released_result();
-			return to_py_result(tau_api::step(i, inputs));
+			// interactive=false, as the ctypes and JS bindings pass: the
+			// pause when auto_continue is off is for the CLI's prompt. A
+			// caller of this binding runs its own loop, and the paused
+			// step had advanced time and dropped its outputs.
+			return to_py_result(tau_api::step(i, inputs,
+				/*interactive=*/false));
 		}, "interpreter"_a, "inputs"_a,
 		"Step the interpreter with given inputs. "
 		"Returns a result carrying the value and report.");
