@@ -187,7 +187,10 @@ scripts that built them: `spot-<version>.tar.gz`,
 
 To compile the source code you need a C++ compiler supporting C++23: GCC 13.3
 or newer, or Clang 19 or newer (Clang 18 crashes while instantiating the tree
-pack in `src/instantiate_pack.cpp`). You also need at least cmake version 3.22.1
+pack in `src/instantiate_pack.cpp`). A GCC build on Linux needs `clang` and
+`clang++` on the `PATH` as well, in the same version: its dependency packages
+(Boost, CVC5, the parser SDK) are built with clang, so that the GCC and the
+clang presets share them. You also need at least cmake version 3.22.1
 installed in your system. `tau compile` builds against the tau SDK of the
 running binary, with the compiler that built that SDK and a Release build
 type. `--cxx` or `TAU_CXX` names another compiler, and `--preset` targets another platform's SDK

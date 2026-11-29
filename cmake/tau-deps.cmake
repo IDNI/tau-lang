@@ -38,7 +38,9 @@ function(_tau_deps_toolchain_args out)
 		find_program(_clang clang NO_CACHE)
 		find_program(_clangxx clang++ NO_CACHE)
 		if(NOT _clang OR NOT _clangxx)
-			message(FATAL_ERROR "a gcc configure on Linux builds its packages with clang and clang++")
+			message(FATAL_ERROR "a gcc configure on Linux builds its packages "
+				"with clang and clang++, and they are not both on PATH. "
+				"Install Clang 19 or newer, or use a clang preset.")
 		endif()
 		set(_cc "${_clang}")
 		set(_cxx "${_clangxx}")
