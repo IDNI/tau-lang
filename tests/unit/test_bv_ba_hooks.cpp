@@ -29,8 +29,20 @@
 
 #include "boolean_algebras/bv/bv_ba.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"
+#include <utility>
 
 using tau_api = api<node_t>;
+
+// The library computes bitvector arithmetic without overflow by default
+// (bv_widening is true). The cases of this file start from modular
+// arithmetic, and each widened case turns the flag on with
+// bv_widening_scope, so the binary starts with it off; the default itself
+// is checked below.
+static const bool library_default_widening = std::exchange(bv_widening, false);
+
+TEST_CASE("the library computes bitvector arithmetic without overflow by default") {
+	CHECK(library_default_widening);
+}
 
 
 namespace {
@@ -491,7 +503,7 @@ TEST_SUITE("bv term_min/term_max: constant folding") {
 // With bv_widening on, term_add/sub/mul/shl must decline to fold a constant
 // operation whose exact result does not fit the operands' width -- the node
 // is left symbolic (the operator survives) for the later elaboration pass to
-// widen. With bv_widening off (the default), folding is bit-identical to
+// widen. With bv_widening off (as this file starts), folding is bit-identical to
 // today: it always happens, wrapping/truncating modularly.
 //
 // Every case that turns bv_widening on does so through bv_widening_scope

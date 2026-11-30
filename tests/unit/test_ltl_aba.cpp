@@ -38,6 +38,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "boolean_algebras/bv/heuristics/bv_widening.h"
 #ifdef DEBUG
 #  include "interpreter.h"
 #endif
@@ -111,6 +112,15 @@ static result<tref> safety_formula(tref fm) {
 }
 
 // ── 1. Parser tests ───────────────────────────────────────────────────────────
+
+// Modular bitvector arithmetic for the lifetime of the enclosing scope: the
+// cases that read the games of wrapping arithmetic, which the library no
+// longer computes by default (bv_widening).
+struct modular_bv_scope {
+	bool prev = bv_widening;
+	modular_bv_scope() { bv_widening = false; }
+	~modular_bv_scope() { bv_widening = prev; }
+};
 
 TEST_SUITE("LTL parser") {
 
@@ -4848,6 +4858,7 @@ TEST_SUITE("Data game strategy") {
 	// machine too: its guards read the bits of i1 its moves depend on, and
 	// its outputs are values of the type.
 	TEST_CASE("a strategy on bits has a Mealy view over the bits it reads") {
+		modular_bv_scope modular;
 		tref fm = spec_main("(always (i1[t]:bv[8] > {100}:bv[8] "
 			"-> o1[t]:bv[8] = {7}:bv[8])) && (sometimes (i1[t]:bv[8] "
 			"> {100}:bv[8] || o1[t]:bv[8] = {200}:bv[8])).");
@@ -5012,6 +5023,7 @@ TEST_SUITE("Data game node collection") {
 	}
 
 	TEST_CASE("an unrealizable game over 8-bit squares in 2^15 nodes") {
+		modular_bv_scope modular;
 		CHECK(realizable_in(size_t{1} << 15,
 			"(G (o83[t-2]:bv[8] < (o83[t-2]:bv[8] - o83[t]:bv[8]))) "
 			"&& (F ((o83[t]:bv[8] <= (o83[t-1]:bv[8] * o83[t-1]:bv[8])) "
@@ -5020,6 +5032,7 @@ TEST_SUITE("Data game node collection") {
 	}
 
 	TEST_CASE("a realizable game over 8-bit products in 2^16 nodes") {
+		modular_bv_scope modular;
 		CHECK(realizable_in(size_t{1} << 16,
 			"(G (({1}:bv[8] <= (o84[t-2]:bv[8] * o84[t-1]:bv[8])) "
 			"&& (({3}:bv[8] + o85[t-1]:bv[8]) "
