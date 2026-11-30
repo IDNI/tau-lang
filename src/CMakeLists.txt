@@ -401,12 +401,15 @@ if(TAU_BUILD_STATIC_LIBRARY)
 			"-ffile-prefix-map=${_tau_store_real}=")
 	endif()
 
-	# Public headers: the whole src/ tree, minus the test-only doctest header.
+	# Public headers: the whole src/ tree, minus the test-only doctest header,
+	# with the .def lists the headers include (artifact_pack_extern.h reads
+	# pack_core.def).
 	install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/include
 		COMPONENT "Library"
 		FILES_MATCHING
 			PATTERN "*.h"
+			PATTERN "*.def"
 			PATTERN "doctest.h" EXCLUDE
 			PATTERN "CMakeFiles" EXCLUDE
 			PATTERN "*.cmake" EXCLUDE)
