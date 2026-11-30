@@ -474,12 +474,9 @@ const IDE = {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        const cmd = input.value.trim();
-        if (!cmd) return;
-        this.replHistory.push(cmd);
-        this.replHistoryIdx = this.replHistory.length;
+        const line = input.value;
         input.value = '';
-        this.evalReplCommand(cmd);
+        this.replEnter(line);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (this.replHistoryIdx > 0) {
@@ -503,6 +500,36 @@ const IDE = {
 
     // Welcome message
     this.appendRepl('Tau-lang IDE REPL. Type commands ending with "." (e.g., "help.")', 'info');
+  },
+
+  // A line typed into the REPL pane (Enter). At the prompt of a run (a
+  // stream value, `continue?`) it is that prompt's reply, sent as typed:
+  // an empty line continues the run, `5` is a value (with a period added it
+  // is refused), and `q` ends the run, not the REPL, so nothing typed after
+  // it is held. Anywhere else it is a REPL command.
+  replEnter(line) {
+    const text = line.trim();
+    const s = this.repl.session;
+    if (s && s.atRunPrompt && s.ws.readyState === 1) {
+      if (text) {
+        this.replHistory.push(text);
+        this.replHistoryIdx = this.replHistory.length;
+      }
+      this.replReply(s, text);
+      return;
+    }
+    if (!text) return;
+    this.replHistory.push(text);
+    this.replHistoryIdx = this.replHistory.length;
+    this.evalReplCommand(text);
+  },
+
+  // The reply to a run's prompt: no period, no fragment line, no hold.
+  replReply(s, text) {
+    this.appendRepl(text === '' ? '(continue)' : text, 'cmd');
+    if (s.held) { s.held.push(text); return; }
+    s.atRunPrompt = false;
+    s.ws.send(JSON.stringify({ type: 'command', data: text }));
   },
 
   async evalReplCommand(cmd) {

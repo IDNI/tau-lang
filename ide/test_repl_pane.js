@@ -225,6 +225,57 @@ const tests = {
     assert.strictEqual(sockets.length, 2);
   },
 
+  // Through the Enter handler (replEnter): a reply to a run's prompt is
+  // sent as typed, a line at the REPL's prompt is a command.
+  async 'Enter with nothing typed at continue? continues the run'() {
+    runAtContinue();
+    IDE.replEnter('');
+    assert.deepStrictEqual(sockets[0].sent, ['T.', 'run always o1[t]:sbf = 1.', '']);
+  },
+
+  async 'a value typed at a stream prompt is sent without a period'() {
+    IDE.replSend('T.');
+    const ws = sockets[0];
+    ws.open();
+    ws.banner();
+    ws.answer('T.', '%1: T', 1);
+    IDE.replSend('run always o2[t]:bv[8] = i1[t]:bv[8].');
+    ws.message('output', 'run always o2[t]:bv[8] = i1[t]:bv[8].\n\n'
+      + 'Execution step: 0\ni1[0] : bv[8] := ');
+    IDE.replEnter('5');
+    assert.deepStrictEqual(ws.sent.slice(-1), ['5']);
+  },
+
+  async 'q typed as the value of two qlt inputs is sent, and nothing is held'() {
+    IDE.replSend('T.');
+    const ws = sockets[0];
+    ws.open();
+    ws.banner();
+    ws.answer('T.', '%1: T', 1);
+    IDE.replSend('run always o1[t]:qlt = i1[t]:qlt && o2[t]:qlt = i2[t]:qlt.');
+    ws.message('output', 'run always o1[t]:qlt = i1[t]:qlt && o2[t]:qlt = i2[t]:qlt.\n\n'
+      + 'Execution step: 0\ni1[0] : qlt := ');
+    IDE.replEnter('q');
+    // the echo of the first value and the second prompt in one chunk
+    ws.message('output', 'q\ni2[0] : qlt := ');
+    IDE.replEnter('q');
+    ws.message('output', 'q\no1[0] := q\no2[0] := q\n\n[ %1 ] tau> ');
+    IDE.replEnter('F');
+    assert.deepStrictEqual(ws.sent.slice(-3), ['q', 'q', 'F.']);
+    assert.strictEqual(sockets.length, 1);
+  },
+
+  async 'a line at the REPL prompt is a command, and an empty one is not sent'() {
+    IDE.replSend('T.');
+    const ws = sockets[0];
+    ws.open();
+    ws.banner();
+    ws.answer('T.', '%1: T', 1);
+    IDE.replEnter('');
+    IDE.replEnter('F');
+    assert.deepStrictEqual(ws.sent, ['T.', 'F.']);
+  },
+
   async 'one session keeps every command until it ends'() {
     IDE.replSend('T.');
     sockets[0].open();
