@@ -236,6 +236,11 @@ add_repl_test(ltl_temporal-bare_conjunct_holds_at_every_step
 add_repl_test(ltl_temporal-bare_disjunct_beside_once_refused
 	"sat (o1[t]:bv[1] = 1) || (O (o2[t]:bv[1] = 1))" "must be scoped"
 	REQUIRES ltlsynt bv NO_FAIL_REGEX)
+# The reason is a message, not a metric: no value column before its value.
+add_repl_test(ltl_temporal-unscoped_atom_reason_is_a_message
+	"sat (o1[t]:bv[1] = 1) || (F (o2[t]:bv[1] = 1))"
+	"must be scoped by a temporal quantifier \\(value=o1\\[t\\]"
+	FAIL_REGEX "quantifier: +0|transformed formula" REQUIRES bv)
 
 # An operand of a past operator that holds a past operator reads lookback k as
 # a whole: it cannot witness, or be asked, before step k.

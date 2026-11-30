@@ -1157,7 +1157,7 @@ result<bool> missing_temp_quants(tref fm) {
 				continue;
 			if (tref a = tau::get(c).find_top_until(atom,
 				is_temporal_quantifier<node>); a) {
-				r.info("the formula must be scoped by a temporal quantifier",
+				r.warning("the formula must be scoped by a temporal quantifier",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});
 				return r.with_value(true);
@@ -1180,7 +1180,7 @@ result<bool> invalid_nesting_of_quants(tref fm) {
 		for (tref tq : temp_quants) {
 			// Check that the non-temp quantified variable doesn't appear free
 			if (subtree_vec_contains<node>(get_free_vars<node>(tq), var)) {
-				r.info("the variable is captured outside of the temporal quantifier",
+				r.warning("the variable is captured outside of the temporal quantifier",
 					{{label::name, get_var_name<node>(var)},
 					 {label::value, truncate_for_message(
 						TAU_TO_STR(tq))}});
@@ -1208,7 +1208,7 @@ result<bool> has_negative_offset(tref fm) {
 		for (tref i : tau::get(offsets | tt::ref).select_top(is<node, tau::integer>)) {
 			// Check that each integer is positive
 			if (tau::get(i).get_integer() < 0) {
-				r.info("Index in recurrence relation is negative",
+				r.warning("Index in recurrence relation is negative",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(ref))}});
 				return r.with_value(true);
@@ -1245,6 +1245,9 @@ bool has_missplaced_fallback(tref fm) {
 }
 
 /** @internal @copydoc has_semantic_error @endinternal */
+// Each check records its reason as a warning: an info entry is a metric,
+// printed with a value column ("...:      0 (value=...)"), and the caller
+// adds the error itself.
 template<NodeType node>
 result<bool> has_semantic_error(tref fm) {
 	result<bool> r;

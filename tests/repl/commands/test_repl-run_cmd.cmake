@@ -722,6 +722,11 @@ add_multiline_repl_test(run_cmd-one_step_count_singular
 	"o1\\[0\\] := 5"
 	FAIL_REGEX "must be quantified"
 	STDIN "run 1 step G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nq\\n")
+# A free variable is refused with its reason as a message, not a metric.
+add_repl_test(run_cmd-free_variable_reason_is_a_message
+	"run o1[t]:bv[8] = x:bv[8]"
+	"cannot appear free \\(value=x"
+	FAIL_REGEX "free: +0" REQUIRES bv)
 
 # `run 0 steps` runs no step, and a bare `run` then starts the session
 add_repl_test(run_cmd-0_steps_runs_no_step

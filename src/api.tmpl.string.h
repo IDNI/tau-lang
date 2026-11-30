@@ -353,7 +353,7 @@ result<tref> api<node>::parse_as_written(const std::string& expr) {
 	tref parsed = spec.value();
 	r.merge(std::move(spec));
 	auto sc = r.open("rejected candidate");
-	r.info("the input is not a single formula or term",
+	r.warning("the input is not a single formula or term",
 		{{label::value, truncate_for_message(expr)}});
 	report cand = std::move(fot).report();
 	cand.demote_errors_to_warnings();
