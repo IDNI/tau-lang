@@ -31,13 +31,21 @@ rule_inspection describe(const std::string& source) {
     if (source.empty() || source.size() > 4096 || source.find('\0') != source.npos
         || std::any_of(source.begin(),source.end(),[](unsigned char ch){ return ch > 127; }))
         return unsupported("source envelope");
-    const auto raw = describe_detail::describe_source(source);
+    // Arm the definitions guard only after source shape matches, but
+    // declare it first so the prepared spec dies before restoration.
+    std::optional<tl::compile_detail::scoped_clean_definitions<node_t>> guard;
+    tl::tau_spec<node_t> spec;
+    const bool single_line = source.find('\n') == source.npos;
+    const auto raw = single_line
+        ? spec.observe_initial_line(source, [&](tref& shaped, tau_dynamic_context& names) {
+            return describe_detail::describe_source(source, &shaped, &names);
+        })
+        : describe_detail::describe_source(source);
     if (raw.status == describe_detail::source_status::parse_error) return unsupported("syntax");
     if (raw.status != describe_detail::source_status::matched) return unsupported("source shape");
-		tl::compile_detail::scoped_clean_definitions<node_t> guard;
-		tl::tau_spec<node_t> spec;
+		guard.emplace();
 		spec.keep_as_written();
-		spec.parse(source);
+		if (!single_line) spec.parse(source);
 		auto typed = spec.get();
 		if (!typed.has_value() || typed.report().has_error()) return unsupported("typing", std::move(typed).report());
         auto outside = [&](const char* reason) { return unsupported(reason, std::move(typed).report()); };

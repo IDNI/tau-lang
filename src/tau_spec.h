@@ -16,6 +16,9 @@
 
 namespace idni::tau_lang {
 
+struct rule_inspection;
+rule_inspection describe(const std::string& source);
+
 /**
  * @brief Incremental parser for a Tau specification.
  *
@@ -94,6 +97,23 @@ struct tau_spec {
 	tref main() const { return main_; }
 
 private:
+	friend rule_inspection describe(const std::string& source);
+	/// Internal prepare/observe seam for the initial, single source line.
+	/// The observer uses the fresh name context to parse that line and may
+	/// supply its already-checked shaped tree. No other parse-session state
+	/// may exist; a declined observation leaves no part to build.
+	template <class Observer>
+	auto observe_initial_line(const std::string& source, Observer observe) {
+		DBG(assert(parts_.empty() && parsed_.empty()
+			&& !source.empty() && source.find('\n') == source.npos);)
+		tref shared = nullptr;
+		auto observation = observe(shared, names_);
+		if (shared) {
+			parts_.push_back(source);
+			parsed_.push_back(shared);
+		}
+		return observation;
+	}
 	/// @brief Build tree-get options from current parser state.
 	typename tau::get_options get_options() const;
 	/// @brief Record @p error_msg as the pending end-of-input message and

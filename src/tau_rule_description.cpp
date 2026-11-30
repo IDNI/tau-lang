@@ -167,12 +167,14 @@ struct walk {
 
 } // namespace
 
-source_facts describe_source(std::string_view source) {
+source_facts describe_source(std::string_view source, tref* shared, tau_dynamic_context* names) {
 	parser local;
-	auto p = local.parse(source.data(), source.size(), {.start=parser::spec_multiline});
+	auto p = local.parse(source.data(), source.size(), {.start=parser::spec_multiline, .dynamic_ctx=names});
 	if (!p.found) return {source_status::parse_error, {}, {}};
 	walk reader;
-	if (!reader.run(p.get_shaped_tree2())) return {};
+	auto tree = p.get_shaped_tree2();
+	if (!reader.run(tree)) return {};
+	if (shared) *shared = tree;
 	reader.facts.status = source_status::matched;
 	return std::move(reader.facts);
 }
