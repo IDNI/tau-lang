@@ -10,7 +10,7 @@
    "run_id": "46456432579",
    "run_url": "https://github.com/IDNI/tau-lang/actions/runs/46456432579",
    "level": "none",
-   "cpu_factor": 0.9228,
+   "cpu_factor": 0.9122,
    "totals": {
     "tests": 76,
     "failed": 0,
@@ -3422,5 +3422,5 @@
    }
   }
  ],
- "updated": "2026-11-30T16:28:35Z"
+ "updated": "2026-11-30T19:06:21Z"
 }
