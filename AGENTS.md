@@ -120,6 +120,10 @@ only), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-package
 build on an arm64 Windows host only.
 Every preset has its `release-`, `devel-` and `debug-` twins — the
 `-DTAU_BAS` variants and the MSVC, w64, python and ninja-test families included.
+A native Linux/macOS preset (clang or gcc) also has a `relwithdebinfo-` twin; the
+cross, MSVC and wasm families have none. Every configure preset outside the
+package presets has a build preset of the same name, and every test configure
+preset a test preset.
 Default preset is `release` if omitted. macOS uses the `release`/`debug` family as-is,
 where `clang`/`clang++` resolve to AppleClang. The wasm family is documented
 under [WebAssembly](#webassembly) below.

@@ -1424,6 +1424,76 @@
 			"inherits": ["relwithdebinfo", "_build-all"]
 		},
 		{
+			"name": "relwithdebinfo-make-clang",
+			"inherits": ["_build_dir-relwithdebinfo", "_generator-make", "_toolchain-clang", "_build-type-relwithdebinfo"]
+		},
+		{
+			"name": "relwithdebinfo-clang",
+			"inherits": ["relwithdebinfo-ninja-clang"]
+		},
+		{
+			"name": "relwithdebinfo-ninja",
+			"inherits": ["relwithdebinfo-ninja-clang"]
+		},
+		{
+			"name": "relwithdebinfo-ninja-tests",
+			"inherits": ["relwithdebinfo-ninja-clang", "_build-tests"]
+		},
+		{
+			"name": "relwithdebinfo-unit-tests",
+			"inherits": ["relwithdebinfo", "_build-unit-tests"]
+		},
+		{
+			"name": "relwithdebinfo-integration-tests",
+			"inherits": ["relwithdebinfo", "_build-integration-tests"]
+		},
+		{
+			"name": "relwithdebinfo-api-tests",
+			"inherits": ["relwithdebinfo", "_build-api-tests"]
+		},
+		{
+			"name": "relwithdebinfo-repl-tests",
+			"inherits": ["relwithdebinfo", "_build-repl-tests"]
+		},
+		{
+			"name": "relwithdebinfo-tests-nobv",
+			"inherits": ["relwithdebinfo-tests"],
+			"binaryDir": "${sourceDir}/build/relwithdebinfo-nobv",
+			"cacheVariables": { "TAU_BAS": "sbf,tau,qint" }
+		},
+		{
+			"name": "relwithdebinfo-tests-bvonly",
+			"inherits": ["relwithdebinfo-tests"],
+			"binaryDir": "${sourceDir}/build/relwithdebinfo-bvonly",
+			"cacheVariables": { "TAU_BAS": "sbf,tau,bv" }
+		},
+		{
+			"name": "relwithdebinfo-asan",
+			"inherits": ["relwithdebinfo", "_sanitize-address", "_build-type-relwithdebinfo"],
+			"cacheVariables": { "TAU_LTO": "OFF" }
+		},
+		{
+			"name": "relwithdebinfo-asan-tests",
+			"inherits": ["relwithdebinfo-asan", "_build-tests"]
+		},
+		{
+			"name": "relwithdebinfo-binding-python",
+			"inherits": ["relwithdebinfo", "_build-binding-python"],
+			"cacheVariables": { "TAU_BUILD_BINDING_PYTHON_CTYPE": "ON" }
+		},
+		{
+			"name": "relwithdebinfo-binding-python-tests",
+			"inherits": ["relwithdebinfo-binding-python"]
+		},
+		{
+			"name": "relwithdebinfo-ninja-gcc",
+			"inherits": ["_build_dir-relwithdebinfo-gcc", "_generator-ninja", "_toolchain-gcc", "_build-type-relwithdebinfo"]
+		},
+		{
+			"name": "relwithdebinfo-gcc",
+			"inherits": ["relwithdebinfo-ninja-gcc"]
+		},
+		{
 			"name": "coverage",
 			"inherits": ["coverage-make-gcc"]
 		},
@@ -2215,6 +2285,102 @@
 			"configurePreset": "relwithdebinfo-all"
 		},
 		{
+			"name": "relwithdebinfo-make-clang",
+			"configurePreset": "relwithdebinfo-make-clang"
+		},
+		{
+			"name": "relwithdebinfo-clang",
+			"configurePreset": "relwithdebinfo-clang"
+		},
+		{
+			"name": "relwithdebinfo-ninja",
+			"configurePreset": "relwithdebinfo-ninja"
+		},
+		{
+			"name": "relwithdebinfo-ninja-tests",
+			"configurePreset": "relwithdebinfo-ninja-tests"
+		},
+		{
+			"name": "relwithdebinfo-unit-tests",
+			"configurePreset": "relwithdebinfo-unit-tests"
+		},
+		{
+			"name": "relwithdebinfo-integration-tests",
+			"configurePreset": "relwithdebinfo-integration-tests"
+		},
+		{
+			"name": "relwithdebinfo-api-tests",
+			"configurePreset": "relwithdebinfo-api-tests"
+		},
+		{
+			"name": "relwithdebinfo-repl-tests",
+			"configurePreset": "relwithdebinfo-repl-tests"
+		},
+		{
+			"name": "relwithdebinfo-tests-nobv",
+			"configurePreset": "relwithdebinfo-tests-nobv"
+		},
+		{
+			"name": "relwithdebinfo-tests-bvonly",
+			"configurePreset": "relwithdebinfo-tests-bvonly"
+		},
+		{
+			"name": "relwithdebinfo-asan",
+			"configurePreset": "relwithdebinfo-asan"
+		},
+		{
+			"name": "relwithdebinfo-asan-tests",
+			"configurePreset": "relwithdebinfo-asan-tests"
+		},
+		{
+			"name": "relwithdebinfo-binding-python",
+			"configurePreset": "relwithdebinfo-binding-python"
+		},
+		{
+			"name": "relwithdebinfo-binding-python-tests",
+			"configurePreset": "relwithdebinfo-binding-python-tests"
+		},
+		{
+			"name": "relwithdebinfo-ninja-gcc",
+			"configurePreset": "relwithdebinfo-ninja-gcc"
+		},
+		{
+			"name": "relwithdebinfo-gcc",
+			"configurePreset": "relwithdebinfo-gcc"
+		},
+		{
+			"name": "release-make-clang",
+			"configurePreset": "release-make-clang"
+		},
+		{
+			"name": "debug-make-clang",
+			"configurePreset": "debug-make-clang"
+		},
+		{
+			"name": "devel-make-clang",
+			"configurePreset": "devel-make-clang"
+		},
+		{
+			"name": "release-ninja-clang",
+			"configurePreset": "release-ninja-clang"
+		},
+		{
+			"name": "debug-ninja-clang",
+			"configurePreset": "debug-ninja-clang"
+		},
+		{
+			"name": "devel-ninja-clang",
+			"configurePreset": "devel-ninja-clang"
+		},
+		{
+			"name": "relwithdebinfo-ninja-clang",
+			"configurePreset": "relwithdebinfo-ninja-clang"
+		},
+		{
+			"name": "devel-clang",
+			"configurePreset": "devel-clang"
+		},
+		{
 			"name": "coverage",
 			"configurePreset": "coverage"
 		},
@@ -2528,6 +2694,47 @@
 		{
 			"name": "relwithdebinfo-all",
 			"configurePreset": "relwithdebinfo-all"
+		},
+		{
+			"name": "relwithdebinfo-ninja-tests",
+			"configurePreset": "relwithdebinfo-ninja-tests"
+		},
+		{
+			"name": "relwithdebinfo-unit-tests",
+			"configurePreset": "relwithdebinfo-unit-tests"
+		},
+		{
+			"name": "relwithdebinfo-integration-tests",
+			"configurePreset": "relwithdebinfo-integration-tests"
+		},
+		{
+			"name": "relwithdebinfo-api-tests",
+			"configurePreset": "relwithdebinfo-api-tests"
+		},
+		{
+			"name": "relwithdebinfo-repl-tests",
+			"configurePreset": "relwithdebinfo-repl-tests"
+		},
+		{
+			"name": "relwithdebinfo-tests-nobv",
+			"configurePreset": "relwithdebinfo-tests-nobv"
+		},
+		{
+			"name": "relwithdebinfo-tests-bvonly",
+			"configurePreset": "relwithdebinfo-tests-bvonly"
+		},
+		{
+			"name": "relwithdebinfo-asan-tests",
+			"configurePreset": "relwithdebinfo-asan-tests"
+		},
+		{
+			"name": "relwithdebinfo-binding-python-tests",
+			"configurePreset": "relwithdebinfo-binding-python-tests",
+			"filter": {
+				"include": {
+					"name": "binding-python"
+				}
+			}
 		},
 		{
 			"name": "release-arm64-tests",
