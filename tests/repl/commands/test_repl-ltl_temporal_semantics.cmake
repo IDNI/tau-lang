@@ -106,6 +106,18 @@ add_repl_test(ltl_temporal-bare_atom_contradicts_eventually
 add_repl_test(ltl_temporal-bare_input_atom_beside_eventually
 	"realizable (i1[t]:bv[1] = 0) && (F(o2[t]:bv[1] = 1))"
 	": F" REQUIRES ltlsynt)
+# A bare conjunct beside a top-level until is an always statement too
+# (README, "Lookback initialization", rule 1), and it joins the always part:
+# it waits with that part for its deepest lookback.
+add_repl_test(ltl_temporal-bare_atom_beside_top_level_until
+	"sat ((o1[t]:bv[1] = 0) U (o1[t]:bv[1] = 1)) && (o1[t]:bv[1] = 0)"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_holds_from_step_0_beside_until
+	"sat (o1[t]:bv[1] = 1) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_waits_with_the_always_part
+	"sat (o1[t]:bv[1] = 1) && (G(o2[t-1]:bv[1] = 1)) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
+	": T" REQUIRES ltlsynt)
 
 # A constant left operand leaves ψ read at the first step only: `T R ψ`,
 # `F U ψ` and `F W ψ` are weaker than the always that a bare ψ means, so the
