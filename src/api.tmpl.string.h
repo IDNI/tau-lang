@@ -752,13 +752,27 @@ template <NodeType node>
 result<std::map<stream_at, std::string>> api<node>::step(
 	interpreter<node>& i)
 {
+	return step_from_streams(i, true);
+}
+
+template <NodeType node>
+result<std::map<stream_at, std::string>> api<node>::step_noninteractive(
+	interpreter<node>& i)
+{
+	return step_from_streams(i, false);
+}
+
+template <NodeType node>
+result<std::map<stream_at, std::string>> api<node>::step_from_streams(
+	interpreter<node>& i, bool pause)
+{
 	return with_budget<node>([&] {
 		result<std::map<stream_at, std::string>> r;
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
 		}
 
-		return finish_step(i, std::move(r), i.step(), true);
+		return finish_step(i, std::move(r), i.step(), pause);
 	});
 }
 

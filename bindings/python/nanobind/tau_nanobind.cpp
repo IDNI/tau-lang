@@ -961,7 +961,10 @@ NB_MODULE(tau, m) {
 		[](interpreter_t& i) {
 			raise_if_init_failed();
 			if (tau_api::released(i)) return released_result();
-			return to_py_result(tau_api::step(i));
+			// noninteractive, as the overload with inputs: it reads the
+			// inputs from the remapped streams, and a pause would drop
+			// the outputs of a step that had advanced time
+			return to_py_result(tau_api::step_noninteractive(i));
 		}, "interpreter"_a,
 		"Step the interpreter without inputs (uses remapped streams). "
 		"Returns a result carrying the value and report.");

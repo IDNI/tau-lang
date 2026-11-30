@@ -27,5 +27,19 @@ def main():
 	]
 	assert observed == expected, f"expected {expected}, got {observed}"
 
+	# the overload without inputs, which reads the remapped streams, returns
+	# the same outputs on a fresh interpreter
+	r = tau.get_interpreter("always o312[t]:sbf = 1.")
+	assert r, f"Failed to create interpreter: {r.report.errors}"
+	i = r.value
+	observed = []
+	for _ in range(2):
+		res = tau.step(i)
+		values = None if res.value is None else {
+			(key.name, key.time_point): str(v) for key, v in res.value.items()
+		}
+		observed.append((i.time_point, values, res.report.awaiting_input))
+	assert observed == expected, f"no-map step: expected {expected}, got {observed}"
+
 if __name__ == "__main__":
 	main()
