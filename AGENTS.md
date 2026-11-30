@@ -69,11 +69,11 @@ that target only. `./dev dep-<dep>` (for example `./dev dep-cvc5`) runs the scri
 the `-DTAU_DEP_TARGET` target, else of the host.
 
 `windows-x86_64-msvc` builds the full pack from the store, cvc5 included.
-clang-cl is the default MSVC toolchain. The `<type>-msvc` presets are aliases of
-`<type>-msvc-clang-cl` and build in `build/<type>-msvc`. The `<type>-msvc-cl`
+clang-cl is the default MSVC toolchain. The `<type>-msvc` presets build with
+clang-cl in `build/<type>-msvc`. The `<type>-msvc-cl`
 presets build with cl.exe in `build/<type>-msvc-cl` and use the default pack. CI
 builds MSVC with cl.exe (`release-msvc-cl-all`) and with clang-cl
-(`release-msvc-all-clang-cl`), both with the MSVC shell from
+(`release-msvc-all`), both with the MSVC shell from
 `ilammy/msvc-dev-cmd`; a producer's `vcvars64.bat` search is
 only a local fallback. Boost builds with cl.exe for every MSVC preset. cvc5 does not
 build with cl.exe, so its producer builds it with the Visual Studio clang-cl for every
@@ -92,7 +92,7 @@ memory per platform. A suite that needs an isolated case re-executes its own
 binary as a worker and lets the parent bound it with `spawn_capture`'s
 `timeout_sec`, so the same case runs on Linux, macOS, MinGW and MSVC.
 
-Debug (`-O0`) presets (`debug`, `debug-tests`, `debug-clang`, `debug-asan`, …)
+Debug (`-O0`) presets (`debug`, `debug-tests`, `debug-gcc`, `debug-asan`, …)
 exist but are ONLY for gdb debugging sessions — never use them for building,
 verification, or test runs.
 
@@ -102,12 +102,20 @@ to catch an assert, not to measure or to verify. The `release` family builds
 with `-O3 -DNDEBUG`, which removes every `DBG(...)` block, so an assert never
 fires there. The `debug` family adds `-ggdb3` for a gdb session.
 
-Other presets: `{release,devel,debug}-{tests,tau,all}`, `relwithdebinfo-{tests,tau,all}`,
-`coverage`, `release-packages-{deb,rpm,macos}` (the package presets stay release
-only), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-packages-zip`,
+A preset name is `<type>[-<platform>][-<content>]`. The type is `release`,
+`devel`, `debug`, `relwithdebinfo` or `coverage`. The platform is the suffix
+of the build folder and names the compiler: none for clang (AppleClang on
+macOS), `gcc`, `arm64`, `w64`, `msvc` (clang-cl), `msvc-cl` (cl.exe),
+`msvc-arm64`, `msvc-cl-arm64`, `wasm` and `wasm-nothreads`. The content is what
+it builds (`tests`, `tau`, `all`, `asan`, `binding-python`, a pack, a package).
+No name spells the generator: `coverage` and the `arm64`, `w64` and wasm
+families use Makefiles, every other preset Ninja, and `-G` picks another.
+
+Other presets: `{release,devel,debug,relwithdebinfo}-{tests,tau,all}`,
+`{release,devel,debug,relwithdebinfo}-gcc` and `-gcc-{tests,tau,all}`, `coverage` (gcc),
+`release-packages-{deb,rpm,macos}` (the package presets stay release only), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-packages-zip`,
 `{release,devel,debug}-arm64-{tests,all}`,
-`{release,devel,debug}-msvc-{tau,tests,all,binding-python}` (aliases on clang-cl),
-`{release,devel,debug}-msvc-clang-cl`, `{release,devel,debug}-msvc-all-clang-cl`,
+`{release,devel,debug}-msvc` and `{release,devel,debug}-msvc-{tau,tests,all,binding-python}` (clang-cl),
 `{release,devel,debug}-msvc-cl` and `{release,devel,debug}-msvc-cl-{tau,tests,all}` (cl.exe),
 `release-msvc-packages` (NSIS installer with the SDK box), `release-msvc-packages-zip`,
 `{release,devel,debug}-msvc-arm64` and `{release,devel,debug}-msvc-arm64-{tau,tests,all,binding-python}`
@@ -115,11 +123,11 @@ only), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-package
 `{release,devel,debug}-msvc-cl-arm64-{tau,tests,all}` (cl.exe, arm64),
 `release-msvc-arm64-packages`, `release-msvc-arm64-packages-zip`,
 `{release,devel,debug}-binding-python`,
-`{release,devel,debug}-asan`, `{release,devel,debug}-ninja-tests`, `all` (alias of
+`{release,devel,debug}-asan`, `all` (alias of
 `release-all`), `msvc-all` (alias of `release-msvc-all`). The arm64 MSVC presets
 build on an arm64 Windows host only.
 Every preset has its `release-`, `devel-` and `debug-` twins — the
-`-DTAU_BAS` variants and the MSVC, w64, python and ninja-test families included.
+`-DTAU_BAS` variants and the gcc, MSVC, w64 and python families included.
 A native Linux/macOS preset (clang or gcc) also has a `relwithdebinfo-` twin; the
 cross, MSVC and wasm families have none. Every configure preset outside the
 package presets has a build preset of the same name, and every test configure
@@ -223,7 +231,7 @@ A slow C++ suite can run as several tests, `<suite>-1` … `<suite>-k`, each on 
 
 A test that builds an emitted artifact (the `compile_verb`, `ba_compile` and `codegen_cli` compile cases, and `gen_verb`) counts as several of ctest's `-j` slots (`PROCESSORS`, `tau_test_mark_compile` in `tests/CMakeLists.txt`). Configure sizes the weight so that `-j TAU_TEST_JOBS` runs as many of them at once as the logical cores and the memory hold (`TAU_COMPILE_TEST_CORES`, `TAU_COMPILE_TEST_MEMORY_MB`, `cmake/tau-jobs.cmake`): 8 cores and 3500 MiB each with gcc, whose `-flto=auto` link runs on several cores, 1 core and 1700 MiB with clang, whose link runs on one, but never more than half of `TAU_TEST_JOBS`, so the other tests keep the remaining slots. A machine with room for only one runs them one at a time.
 
-CI (`.github/workflows/test-release.yml`) scales each run to its trigger. A push to `feature/**` or `issue/**` builds Linux x86_64 (default pack, devel, gcc), macOS arm64 and Windows x86_64 clang-cl. A push to `devel` builds every platform and pack except the two cl.exe builds. A manual run and the nightly run of `devel` build everything. Every run runs the slow tests too, and no workflow runs on a pull request. The compiler caches live in the registry of `TAU_STORE_REMOTE`, one tag per job (`scripts/ci/ccache-remote.sh`): every run reads them, and a writer's push or manual run on `devel` or `main` and the nightly run write them. The LTL sweep (`ltl-sweep.yml`) runs nightly on `devel` and by hand. Test Debug (`test-debug.yml`, by hand only) calls the same workflow with `build_type: debug`: every job of the full tier with its debug preset (the `devel` job as it is, gcc with `debug-ninja-gcc`, ASan with `debug-asan-tests`), and compiler caches tagged `ccache-<job>-debug`. Every run is named `<workflow>: <commit message>`. A push run takes the whole message from its event (an expression cannot cut it at the first line). A manual or scheduled run is named `<workflow>: <first line>` (` on <sha>` when the commit is not the head of the branch) by `scripts/ci/name-run.sh`: a run without a `title` input starts itself again with one and cancels itself, and the titled run deletes it. A workflow that starts another passes the title itself (`name-run.sh dispatch`).
+CI (`.github/workflows/test-release.yml`) scales each run to its trigger. A push to `feature/**` or `issue/**` builds Linux x86_64 (default pack, devel, gcc), macOS arm64 and Windows x86_64 clang-cl. A push to `devel` builds every platform and pack except the two cl.exe builds. A manual run and the nightly run of `devel` build everything. Every run runs the slow tests too, and no workflow runs on a pull request. The compiler caches live in the registry of `TAU_STORE_REMOTE`, one tag per job (`scripts/ci/ccache-remote.sh`): every run reads them, and a writer's push or manual run on `devel` or `main` and the nightly run write them. The LTL sweep (`ltl-sweep.yml`) runs nightly on `devel` and by hand. Test Debug (`test-debug.yml`, by hand only) calls the same workflow with `build_type: debug`: every job of the full tier with its debug preset (the `devel` job as it is, gcc with `debug-gcc`, ASan with `debug-asan-tests`), and compiler caches tagged `ccache-<job>-debug`. Every run is named `<workflow>: <commit message>`. A push run takes the whole message from its event (an expression cannot cut it at the first line). A manual or scheduled run is named `<workflow>: <first line>` (` on <sha>` when the commit is not the head of the branch) by `scripts/ci/name-run.sh`: a run without a `title` input starts itself again with one and cancels itself, and the titled run deletes it. A workflow that starts another passes the title itself (`name-run.sh dispatch`).
 
 Always follow those guidelines using `./dev` and `ctest` to run tests.
 Workflow: `devel` is only for a quick build check and for iterating during

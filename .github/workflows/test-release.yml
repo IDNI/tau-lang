@@ -513,7 +513,7 @@ jobs:
         run: |
           ./dev docker linux-gcc \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
-            --build-arg GCC_PRESET=${{ inputs.build_type == 'debug' && 'debug-ninja-gcc' || 'devel-ninja-gcc' }} \
+            --build-arg GCC_PRESET=${{ inputs.build_type == 'debug' && 'debug-gcc' || 'devel-gcc' }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --secret id=gh_token,env=GH_TOKEN \
@@ -1156,7 +1156,7 @@ jobs:
         run: ./dev preset release-msvc-cl-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       - name: Resolve the clang-cl store packages
-        run: ./dev preset release-msvc-all-clang-cl --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
+        run: ./dev preset release-msvc-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       # Saved even after a failure, so the next run keeps what did resolve.
       - name: Save the dependency store (~/.tau/store)
@@ -1188,7 +1188,7 @@ jobs:
       TAU_BUILD_JOBS: 4
       # the objects of one compiler, with their CodeView info
       CCACHE_MAXSIZE: 3G
-      PRESET: ${{ format(matrix.compiler == 'clang-cl' && '{0}-msvc-all-clang-cl' || '{0}-msvc-cl-all', inputs.build_type || 'release') }}
+      PRESET: ${{ format(matrix.compiler == 'clang-cl' && '{0}-msvc-all' || '{0}-msvc-cl-all', inputs.build_type || 'release') }}
       BUILD_DIR: ${{ format(matrix.compiler == 'clang-cl' && 'build/{0}-msvc' || 'build/{0}-msvc-cl', inputs.build_type || 'release') }}
     strategy:
       fail-fast: false
