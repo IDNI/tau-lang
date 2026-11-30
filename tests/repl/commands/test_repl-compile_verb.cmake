@@ -220,7 +220,7 @@ add_raw_repl_test(compile_verb-sdk_dir_flag_wins
 	REQUIRES hostfs subprocess)
 # a platform with no SDK names the package to install
 foreach(_case "debug-arm64|-linux-arm64" "debug-wasm-nothreads|-wasm32-emscripten"
-		"debug-w64|-windows-x86_64-mingw" "debug-msvc|")
+		"debug-w64|-windows-x86_64-mingw" "debug-msvc|" "debug-gcc|-gcc")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _platform)
 	list(LENGTH _case _n)

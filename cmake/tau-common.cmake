@@ -295,7 +295,15 @@ elseif(TAU_DEPS_TARGET STREQUAL "wasm32-emscripten")
 elseif(TAU_DEPS_TARGET STREQUAL "linux-arm64" AND CMAKE_CROSSCOMPILING)
 	set(TAU_SDK_PACKAGE_SUFFIX "-linux-arm64")
 endif()
-set(TAU_SDK_PACKAGE_NAME "tau-sdk${TAU_SDK_PACKAGE_SUFFIX}")
+# Native Linux packages come in two compiler families, since an SDK links only
+# code of its own compiler's family: clang builds `tau` and `tau-sdk`, gcc
+# builds `tau-gcc` and `tau-sdk-gcc`, whose box is the release-gcc platform.
+set(TAU_PACKAGE_FAMILY_SUFFIX "")
+if(TAU_DEPS_TARGET MATCHES "^linux-" AND NOT CMAKE_CROSSCOMPILING
+		AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	set(TAU_PACKAGE_FAMILY_SUFFIX "-gcc")
+endif()
+set(TAU_SDK_PACKAGE_NAME "tau-sdk${TAU_SDK_PACKAGE_SUFFIX}${TAU_PACKAGE_FAMILY_SUFFIX}")
 
 include(tau-platform-map)
 

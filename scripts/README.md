@@ -188,11 +188,15 @@ Presets whose name contains **`package`** run `cpack -C Release` after build.
 - `packages` — legacy: DEB then RPM in `build-Release/packages`
 - `w64-packages` — legacy: Windows NSIS and ZIP
 - Preset: `./dev preset release-packages-deb`, `./dev preset release-packages-rpm`,
+  `./dev preset release-packages-deb-gcc`, `./dev preset release-packages-rpm-gcc`,
   `./dev preset release-w64-packages`, `./dev preset release-msvc-packages`,
   `./dev preset release-msvc-packages-zip`
 
 The deb and rpm packages split in two. `tau` runs and interprets specs.
-`tau-sdk` compiles specs into programs and links against Tau.
+`tau-sdk` compiles specs into programs and links against Tau. A gcc build
+names them `tau-gcc` and `tau-sdk-gcc` (box `release-gcc`): an SDK links only
+code of its own compiler family, so Linux ships a clang family and a gcc one,
+and `tau-gcc` conflicts with `tau`.
 
 A cross platform has its own SDK package: `tau-sdk-windows-x86_64-mingw`,
 `tau-sdk-wasm32-emscripten` and `tau-sdk-linux-arm64`, one box each, no

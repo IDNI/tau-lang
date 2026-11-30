@@ -126,7 +126,11 @@ families use Makefiles, every other preset Ninja, and `-G` picks another.
 
 Other presets: `{release,devel,debug,relwithdebinfo}-{tests,tau,all}`,
 `{release,devel,debug,relwithdebinfo}-gcc` and `-gcc-{tests,tau,all}`, `coverage` (gcc),
-`release-packages-{deb,rpm,macos}` (the package presets stay release only), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-packages-zip`,
+`release-packages-{deb,rpm,macos}` (the package presets stay release only),
+`release-packages-{deb,rpm}-gcc` (the gcc family of the Linux packages, `tau-gcc`
+and `tau-sdk-gcc`, which Nightly and Release Packages build for x86_64 and arm64
+beside the clang `tau` and `tau-sdk`; the name ends in `-gcc` so `./dev` packs
+`build/release-gcc`), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-packages-zip`,
 `{release,devel,debug}-arm64-{tests,all}`,
 `{release,devel,debug}-msvc` and `{release,devel,debug}-msvc-{tau,tests,all,binding-python}` (clang-cl),
 `release-msvc-packages` (NSIS installer with the SDK box), `release-msvc-packages-zip`,

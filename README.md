@@ -118,6 +118,12 @@ ARM64 architectures):
 
 - `tau` runs and interprets specs.
 - `tau-sdk` compiles native specs into programs and links against Tau.
+- Both come in two compiler families, since an SDK links only code built by
+  its own compiler family: `tau` and `tau-sdk` are built with clang, and
+  `tau-gcc` and `tau-sdk-gcc` with GCC (box `release-gcc`), for each
+  architecture. Install the family of the compiler you build programs with;
+  `tau` and `tau-gcc` conflict, since both install `/usr/bin/tau`. Build the
+  GCC packages with `./dev preset release-packages-deb-gcc` (or `-rpm`).
 - `tau-sdk-windows-x86_64-mingw` is the same box for the Windows (MinGW)
   target. It is not a release package. Build it with
   `./dev preset release-w64-sdk-packages-deb` (or `-rpm`).

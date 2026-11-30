@@ -1185,6 +1185,16 @@
 			"inherits": ["release", "_rpm-package"]
 		},
 		{
+			"name": "release-packages-deb-gcc",
+			"displayName": "DEB packages of the gcc family (tau-gcc, tau-sdk-gcc)",
+			"inherits": ["release-gcc", "_deb-package"]
+		},
+		{
+			"name": "release-packages-rpm-gcc",
+			"displayName": "RPM packages of the gcc family (tau-gcc, tau-sdk-gcc)",
+			"inherits": ["release-gcc", "_rpm-package"]
+		},
+		{
 			"name": "release-packages-macos",
 			"inherits": ["release", "_macos-package"]
 		},
@@ -1864,6 +1874,14 @@
 		{
 			"name": "release-packages-rpm",
 			"configurePreset": "release-packages-rpm"
+		},
+		{
+			"name": "release-packages-deb-gcc",
+			"configurePreset": "release-packages-deb-gcc"
+		},
+		{
+			"name": "release-packages-rpm-gcc",
+			"configurePreset": "release-packages-rpm-gcc"
 		},
 		{
 			"name": "release-packages-macos",
