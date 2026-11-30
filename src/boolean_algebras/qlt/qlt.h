@@ -402,8 +402,14 @@ inline std::uint64_t qlt_rational_hash(const qlt_rational& r) {
 	if (!r.sym.empty()) return tau_string_hash(r.sym) * 17239ULL;
 	if (r.pos_inf) return UINT64_MAX;
 	if (r.neg_inf) return UINT64_MAX - 1;
-	std::uint64_t h = r.p.hash64();
-	h ^= r.q.hash64() * 2654435761ULL;
+	// a part that fits a long long hashes as the 64-bit endpoints did, so
+	// the orders that follow hashes stay as they were
+	auto part = [](const big_int& v) {
+		return v.fits_long_long() ? idni::portable_hash(v.to_long_long())
+			: v.hash();
+	};
+	std::uint64_t h = part(r.p);
+	h ^= part(r.q) * 2654435761ULL;
 	return h;
 }
 
