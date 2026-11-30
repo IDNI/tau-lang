@@ -68,6 +68,28 @@ Named external files and ambient oracle services are not admitted in
 this profile. It does not lift a live account cap, authorize untrusted
 interpreter artifacts, or claim to close requests 1, 2 or 4.
 
+## Reuse blank reactor initialization
+
+On a new interpreter build, the host can restore a saved copy of the
+reactor immediately after `_initialize`, before any rule or inputs enter
+the guest. Each build still gets a fresh Wasmtime store and pays the
+original initialization charge. If the remaining cap cannot cover that
+charge, the original initialization path reports the actual stopping
+site. The authenticated images and profile ID are unchanged.
+
+On Linux x86-64, a paired benchmark across 217 completed builds measured
+43.4% less total build time with the candidate running first and 46.7%
+less with it running second. These timings exclude engine loading and JIT
+compilation. Other calls took 1.9–2.6% longer in aggregate in the same run.
+The cached linear-memory payload is 3.31 MiB per engine, plus bookkeeping.
+
+The standalone change reproduced 923 archived receipts and 60 held-out
+receipts byte for byte. The paired test also compared committed states.
+Concurrent cold callers captured one snapshot, and two injected
+allocation failures fell back with matching results. The installed SDK
+replay below passed on x86-64 with the pinned images. The earlier AArch64
+replay predates this change.
+
 ## Replay the installed SDK
 
 From this directory, with `/path/to/install` the relocated MeteredSDK
