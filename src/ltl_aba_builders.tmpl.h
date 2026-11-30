@@ -620,6 +620,65 @@ static bool input_atoms_read_one_step(
 	return true;
 }
 
+// The stream an atom tests on its own, or nullptr: the atom reads one
+// stream at step t and nothing else, by an equation or inequation of the
+// stream, or of its complement, with a constant. Such an atom holds for some
+// value of its stream and fails for another.
+template <NodeType node>
+static tref independent_atom_stream(tref atom) {
+	using tau = tree<node>;
+	auto strip = [](tref b) {
+		while (tau::get(b).child_is(tau::bf_parenthesis))
+			b = tau::get(b)[0].first();
+		return b;
+	};
+	auto is_constant = [&](tref b) {
+		const auto& t = tau::get(strip(b));
+		return t.has_child() && (t[0].is_ba_constant()
+			|| t[0].is(tau::bf_t) || t[0].is(tau::bf_f));
+	};
+	auto stream = [&](tref b) -> tref {
+		tref x = strip(b);
+		if (tau::get(x).child_is(tau::bf_neg))
+			x = strip(tau::get(x)[0].first());
+		const auto& t = tau::get(x);
+		if (!t.child_is(tau::variable)) return nullptr;
+		tref v = t.first();
+		return is_child<node, tau::io_var>(v) ? v : nullptr;
+	};
+	tref eq = tau::get(atom).is(tau::wff) ? tau::get(atom).first() : atom;
+	const auto& e = tau::get(eq);
+	if (!e.is(tau::bf_eq) && !e.is(tau::bf_neq)) return nullptr;
+	tref v = is_constant(e.second()) ? stream(e.first())
+		: is_constant(e.first()) ? stream(e.second()) : nullptr;
+	if (!v || is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+		return nullptr;
+	return v;
+}
+
+// Whether the abstraction of `s` is exact: its atoms are independent
+// propositions, each testing a stream of its own (independent_atom_stream),
+// and its skeleton has no consistency, shift, observation, step-guard or
+// counter constraint. Every valuation of the props is then the image of some
+// data, step by step, so the verdict of ltlsynt on the props, realizable or
+// not, is the verdict on the data.
+template <NodeType node>
+static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
+	if (s.atoms.empty() || !s.consistency_constraints.empty()
+		|| !s.shift_chain_constraints.empty()
+		|| !s.observation_props.empty() || !s.step_guard_ks.empty()
+		|| !s.counter_bits.empty() || !s.counter_gated_props.empty()
+		|| s.observed || s.data_game || s.counter_highest_initial_pos >= 0)
+			return false;
+	std::set<std::string> streams;
+	for (const auto& [atom, _] : s.atoms) {
+		tref v = independent_atom_stream<node>(atom);
+		if (!v || !streams.insert(get_var_name<node>(v)).second)
+			return false;
+	}
+	return true;
+}
+
 // ── is_ltl_aba_realizable ─────────────────────────────────────────────────────
 
 // is_ltl_aba_realizable, with the past testers as they stand.
@@ -772,6 +831,17 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	auto maybe = std::move(*maybe_opt);
 	LOG_DEBUG << "Abstraction solved, winning strategy found: "
 		<< LOG_VAL(maybe.has_value());
+
+	// Over independent propositions the abstraction is exact, and its
+	// verdict needs no data game, whose regions grow with every atom: a
+	// conjunction of n response properties G(a -> F b) took seconds from
+	// n = 6 on, minutes from n = 7, all of it in the data game.
+	if (abstraction_is_exact<node>(maybe ? *maybe : partial)) {
+		if (!maybe) return unrealizable("independent propositions");
+		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
+			"propositions)";
+		return r.with_value(true);
+	}
 
 	// The data game decides exactly. Over bit sets it runs first; over
 	// formulas, whose quantifier elimination can be slow, it settles an
