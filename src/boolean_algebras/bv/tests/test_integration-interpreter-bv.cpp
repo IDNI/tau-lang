@@ -11,7 +11,9 @@ namespace {
 // unwind.
 struct bv_widening_scope {
 	bool prev;
-	bv_widening_scope() : prev(bv_widening) { bv_widening = true; }
+	explicit bv_widening_scope(bool on = true) : prev(bv_widening) {
+		bv_widening = on;
+	}
 	~bv_widening_scope() { bv_widening = prev; }
 };
 
@@ -192,7 +194,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// bare-storage truncating cast back to bv[8] is lossless (200 <=
 	// 255).
 	TEST_CASE("always o1 = min(i1+i2, 200): wraps to 44 when bv_widening is off") {
-		REQUIRE( !bv_widening ); // default; no scope guard turns it on here
+		bv_widening_scope modular(false);
 		auto spec = spec_or_fail(
 			"always o1[t]:bv[8] = min(i1[t] + i2[t], { 200 }:bv[8]).");
 		io_context<node_t> ctx;
