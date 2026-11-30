@@ -64,17 +64,12 @@ if (TAU_LTO AND (TAU_BUILD_EXECUTABLE OR TAU_BUILD_SHARED_EXECUTABLE
 		set(TAU_LTO_COMPILE_FLAGS "-flto=auto${TAU_FAT_LTO}")
 		set(TAU_LTO_COMPILE ";${TAU_LTO_COMPILE_FLAGS}")
 		set(TAU_LTO_LINK "-flto=auto")
-	# clang-cl sets MSVC too, but it ignores /GL with a warning.
-	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-		set(TAU_LTO_COMPILE_FLAGS "/GL")
-		set(TAU_LTO_COMPILE ";${TAU_LTO_COMPILE_FLAGS}")
-		set(TAU_LTO_LINK "/LTCG")
 	endif()
 else()
 	message(STATUS "LTO off")
 endif()
 
-# cl.exe spells the same optimization levels and debug flags differently.
+# clang-cl takes the MSVC spelling of the optimization levels and debug flags.
 if(MSVC)
 	set(TAU_DEVEL_OPTIONS "/Od;/DDEBUG;/Zi")
 	set(TAU_DEBUG_OPTIONS "/Od;/DDEBUG;/Zi")

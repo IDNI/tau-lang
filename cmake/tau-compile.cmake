@@ -215,15 +215,15 @@ if(NOT _native)
 		tau_exit(2)
 	endif()
 
-	# Only the MSVC developer shell puts cl on PATH, so cl proves that shell.
-	# A clang-cl platform needs clang-cl from the same shell too.
+	# Only the MSVC developer shell puts cl on PATH, so cl proves that shell,
+	# whose clang-cl the platform builds with.
 	string(FIND "${_platform}" "msvc" _msvc_pos)
 	if(NOT _msvc_pos EQUAL -1)
 		set(_tau_msvc_missing "")
 		find_program(_tau_msvc_cl cl)
 		if(NOT _tau_msvc_cl)
 			set(_tau_msvc_missing cl)
-		elseif(NOT _platform MATCHES "-msvc-cl(-arm64)?$")
+		else()
 			find_program(_tau_msvc_clang_cl clang-cl)
 			if(NOT _tau_msvc_clang_cl)
 				set(_tau_msvc_missing clang-cl)

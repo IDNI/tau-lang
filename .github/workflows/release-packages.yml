@@ -683,7 +683,7 @@ jobs:
 
       - uses: seanmiddleditch/gha-setup-ninja@v6
 
-      # cl.exe is on PATH only inside a developer command prompt.
+      # The MSVC headers and libraries come from the developer command prompt.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -758,7 +758,7 @@ jobs:
             ${{ env.PKG_DIR }}/*.zip
           if-no-files-found: error
 
-  # The MSVC wheel needs the developer command prompt for cl.exe and the MSVC
+  # The MSVC wheel needs the developer command prompt for clang-cl and the MSVC
   # dependency store. delvewheel bundles the cvc5 DLLs into the wheel.
   windows-msvc-wheel:
     needs: run-name
@@ -782,7 +782,7 @@ jobs:
       - name: Create the wheel venv
         run: ./dev dep-python-venv
 
-      # cl.exe is on PATH only inside a developer command prompt.
+      # The MSVC headers and libraries come from the developer command prompt.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -878,8 +878,9 @@ jobs:
 
       - uses: seanmiddleditch/gha-setup-ninja@v6
 
-      # cl.exe is on PATH only inside a developer command prompt. The action
-      # passes arch to vcvarsall.bat, which selects the native arm64 tools.
+      # The MSVC headers and libraries come from the developer command
+      # prompt. The action passes arch to vcvarsall.bat, which selects the
+      # native arm64 tools.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: arm64
@@ -977,8 +978,9 @@ jobs:
       - name: Create the wheel venv
         run: ./dev dep-python-venv
 
-      # cl.exe is on PATH only inside a developer command prompt. The action
-      # passes arch to vcvarsall.bat, which selects the native arm64 tools.
+      # The MSVC headers and libraries come from the developer command
+      # prompt. The action passes arch to vcvarsall.bat, which selects the
+      # native arm64 tools.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: arm64

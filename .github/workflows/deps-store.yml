@@ -221,9 +221,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # cl.exe and clang-cl build the MSVC packages, so they cannot come from the
-  # Linux job. Both compilers share the Boost, cvc5 and Spot packages. Only the
-  # curl package records the compiler.
+  # The MSVC packages build in the MSVC developer shell, so they cannot come
+  # from the Linux job.
   publish-windows:
     needs: run-name
     runs-on: windows-latest
@@ -266,7 +265,6 @@ jobs:
 
       - name: Resolve and publish the MSVC store packages
         run: |
-          ./dev preset release-msvc-cl-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev preset release-msvc-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev store-publish
         env:
@@ -289,7 +287,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           submodules: recursive
 
-      # cl.exe and clang-cl use the MSVC headers and libraries. The action
+      # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -319,7 +317,6 @@ jobs:
 
       - name: Resolve and publish the MSVC store packages
         run: |
-          ./dev preset release-msvc-cl-arm64-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev preset release-msvc-arm64-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev store-publish
         env:

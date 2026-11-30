@@ -199,7 +199,8 @@ or `TAU_CXX` names another executable of the same compiler family (another
 install, version or a wrapper such as `ccache`). The SDK refuses a compiler of
 another family: GCC and clang mangle C++20 constrained templates differently,
 and cl.exe and clang-cl return a `std::strong_ordering` differently, so the
-artifact would not link or would not run. `--preset` targets another
+artifact would not link or would not run. On Windows the SDK is built by
+clang-cl, so an artifact builds with clang-cl too. `--preset` targets another
 platform's SDK box.
 The code dependencies are the Boost C++ Libraries (including Boost.Log), CVC5,
 libcurl, and Spot (`ltlsynt`, `autfilt`, `ltlfilt`) for LTL synthesis.
@@ -240,7 +241,7 @@ uploads the local entries the remote lacks.
 To build the binaries, use the CMake presets declared in
 [`CMakePresets.json`](CMakePresets.json). They build into `build/<build type>`
 (for example `build/release`); a non-default toolchain adds `-gcc`, `-w64`,
-`-arm64`, `-msvc` or `-msvc-cl`, and the wasm family `-wasm`:
+`-arm64` or `-msvc`, and the wasm family `-wasm`:
 
 ```bash
 ./dev preset release-tau               # the tau executable -> build/release/
@@ -451,25 +452,20 @@ the artifact. The build type is `Release`, unless a
 
 With `--preset <name>`, `tau compile` targets another platform. A platform is
 the build folder name `./dev preset` uses: `release`, `devel`, `debug`, and
-their `-gcc`, `-w64`, `-arm64`, `-msvc`, `-msvc-cl`, `-msvc-arm64`,
-`-msvc-cl-arm64`, `-wasm` and `-wasm-nothreads` twins. `-msvc` is the clang-cl
-build, the default MSVC toolchain. `-msvc-cl` is the cl.exe build. The
-`*-msvc-cl` presets use the default pack. `-msvc-arm64` and `-msvc-cl-arm64`
-are the same two builds for Windows arm64, and they build on an arm64 Windows
-host only.
+their `-gcc`, `-w64`, `-arm64`, `-msvc`, `-msvc-arm64`, `-wasm` and
+`-wasm-nothreads` twins. `-msvc` is the clang-cl build for the MSVC ABI; tau
+does not build with cl.exe, which cannot compile cvc5. `-msvc-arm64` is the
+same build for Windows arm64, and it builds on an arm64 Windows host only.
 
 Any other `./dev preset` name maps to the platform of its build folder, so
-`--preset release-msvc-all` builds with the `release-msvc` platform, and
-`--preset release-msvc-cl-all` with the `release-msvc-cl` platform. An unknown
+`--preset release-msvc-all` builds with the `release-msvc` platform. An unknown
 name fails and lists the platforms before any SDK lookup.
 
 Each platform has an SDK at `build/<platform>/sdk/`. Build that platform first
 with `./dev preset <platform>`. An installed box lives at
 `<prefix>/lib/tau/sdk/<platform>/`; install `tau-sdk`,
 `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
-`tau-sdk-linux-arm64` for the platform you target. An MSVC SDK with `bv` needs
-clang-cl as the compiler of the artifact: cl.exe cannot compile the tau
-headers of a pack with `bv`.
+`tau-sdk-linux-arm64` for the platform you target.
 
 The build runs the SDK script `cmake/tau-compile.cmake`. The same script serves
 the CLI and `./dev compile <dir>`. Without a preset both build natively: the

@@ -50,7 +50,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 # ccache counts every clang-cl call that carries a -clang: option as
 # uncacheable. CMake passes two by default: the C++23 flag, -clang:-std=c++23,
 # for which clang-cl has its own spelling, and, with Ninja, the gcc depfile
-# flags -clang:-MD/-MT/-MF, which the /showIncludes deps of cl.exe replace.
+# flags -clang:-MD/-MT/-MF, which the /showIncludes deps of the MSVC style replace.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
 		AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
 	include(CheckCXXCompilerFlag)
@@ -139,7 +139,7 @@ option(TAU_LTO "Build the library and the executables with link time optimizatio
 # size; /GL has no fat objects that would let the artifact link without it.
 # clang-cl rejects -flto=auto and has no fat objects either.
 if(TAU_LTO AND MSVC)
-	message(STATUS "LTO off: not used with cl.exe or clang-cl")
+	message(STATUS "LTO off: not used with clang-cl")
 	set(TAU_LTO OFF CACHE BOOL
 		"Build the library and the executables with link time optimization"
 		FORCE)

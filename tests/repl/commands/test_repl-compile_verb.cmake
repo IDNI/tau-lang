@@ -52,8 +52,6 @@ if(NOT CMAKE_CROSSCOMPILING)
 	unset(_other_family_cxx)
 	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 		find_program(_other_family_cxx NAMES clang++ NO_CACHE)
-	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-		find_program(_other_family_cxx NAMES clang-cl NO_CACHE)
 	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
 			AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
 		find_program(_other_family_cxx NAMES cl NO_CACHE)
