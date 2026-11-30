@@ -99,6 +99,18 @@ add_repl_test(sat_cmd-bv_widened_sum_xor_all_ones
 	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) ^ {255}:bv[8]) = (x:bv[8] + x:bv[8]) + {255}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
 add_repl_test(sat_cmd-bv_sum_and_all_ones_modular
 	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) & {255}:bv[8]) <= {0}:bv[8]))" ": T" FAIL_REGEX ": F" REQUIRES bv)
+# The XOR with all ones folded to a complement even where its operand has no
+# sum: x ^ 255 is 127 for x = 128, but the complement x' was computed at the
+# 9 bits of the other side, x + x = 256, where it is 383. The literal and
+# the bound-value forms agree.
+add_repl_test(sat_cmd-bv_widened_all_ones_xor_beside_wider_sum
+	"sat ex x (x:bv[8] = {128}:bv[8] && (x:bv[8] ^ {255}:bv[8]) <= (x:bv[8] + x:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_all_ones_xor_first_beside_wider_sum
+	"sat ex x (x:bv[8] = {128}:bv[8] && ({255}:bv[8] ^ x:bv[8]) <= (x:bv[8] + x:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_bound_all_ones_xor_beside_wider_sum
+	"sat ex x ex z (x:bv[8] = {128}:bv[8] && z:bv[8] = {255}:bv[8] && (x:bv[8] ^ z:bv[8]) <= (x:bv[8] + x:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_all_ones_xor_modular
+	"sat ex x (x:bv[8] = {128}:bv[8] && (x:bv[8] ^ {255}:bv[8]) = {127}:bv[8])" ": T" FAIL_REGEX ": F" REQUIRES bv)
 
 # issue #130: equality substitution looped forever on a representative that
 # contained its own class member and ended in std::bad_alloc
