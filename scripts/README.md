@@ -119,9 +119,9 @@ Legacy wrappers are unchanged. Prefer presets for new work.
   `windows-x86_64-msvc` builds with the Visual Studio clang-cl, not the preset's
   compiler, with CaDiCaL from `cmake/cvc5-msvc/cadical.cmake` and GMP from a
   pinned vcpkg, and packages the cvc5 library without cvc5's parser library and
-  binary. `dep-boost` on `windows-x86_64-msvc` builds with cl.exe of the MSVC
-  shell: Boost is built as C++17, which has neither divergence between cl.exe
-  and clang-cl (no `<=>`, no class-type template parameters).
+  binary; vcpkg builds GMP with the same clang-cl, through the overlay
+  triplets of `cmake/cvc5-msvc/triplets/`. `dep-boost` on `windows-x86_64-msvc`
+  builds with that clang-cl too, with b2's `clang-win` toolset.
 - `dep-emsdk` — Emscripten SDK into `$TAU_SHARED_PREFIX/emsdk`; a wrapper around
   the parser's own script, so one install serves both repos
 - `dep-chrome`, `dep-js-test-deps` — pinned Chrome for Testing and

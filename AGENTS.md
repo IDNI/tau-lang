@@ -51,8 +51,8 @@ and `cxxflags`, so a configure for one target never evicts the package of anothe
 The target in the id names the platform the package runs on: `linux-x86_64`
 (Linux x86_64), `linux-arm64` (Linux arm64, native or cross from x86),
 `windows-x86_64-mingw` (MinGW), `wasm32-emscripten`,
-`darwin-arm64`/`darwin-x86_64` (AppleClang), `windows-x86_64-msvc` (clang-cl, with
-Boost from cl.exe and cvc5 from the Visual Studio clang-cl),
+`darwin-arm64`/`darwin-x86_64` (AppleClang), `windows-x86_64-msvc` (clang-cl;
+Boost, GMP and cvc5 from the Visual Studio clang-cl),
 `windows-arm64-msvc` (Windows arm64, MSVC, native on an arm64 host). The
 Windows targets build their static curl from the store; Linux and macOS use the
 system curl. Spot is a host tool, never linked. Configure keeps an `ltlsynt` of
@@ -85,15 +85,18 @@ cl.exe: cvc5 does not compile with it (GNU named variadic macros in its
 `src/base/check.h`), and an SDK links only code of its own compiler family. CI
 builds MSVC with clang-cl (`release-msvc-all`) in the MSVC shell from
 `ilammy/msvc-dev-cmd`; a producer's `vcvars64.bat` search is
-only a local fallback. Boost builds with cl.exe of that shell: it is built as
-C++17, which has neither divergence between cl.exe and clang-cl (no `<=>`, no
-class-type template parameters). cvc5 builds with the Visual Studio clang-cl, with CaDiCaL from `cmake/cvc5-msvc/cadical.cmake`, GMP from a pinned vcpkg
-and the empty toolchain file `cmake/cvc5-msvc/toolchain.cmake`, which CMake 4.5 needs
+only a local fallback. Every linked dependency builds with clang-cl: the
+preset's for curl, FTXUI and the parser, and the Visual Studio clang-cl for
+Boost (b2's `clang-win` toolset), cvc5, CaDiCaL (`cmake/cvc5-msvc/cadical.cmake`)
+and GMP, from a pinned vcpkg whose overlay triplets
+(`cmake/cvc5-msvc/triplets/`) chainload `cmake/cvc5-msvc/vcpkg-clang-cl.cmake`.
+Spot alone is built by MSYS2 (UCRT64 g++, CLANGARM64 clang on arm64): tau only
+runs its tools, and Spot does not build for the MSVC ABI. cvc5's configure takes
+the empty toolchain file `cmake/cvc5-msvc/toolchain.cmake`, which CMake 4.5 needs
 for the compile checks of cvc5's configure.
 That package holds the cvc5 library only: cvc5's parser library does not link as a DLL
 of its own there, and tau uses neither it nor the cvc5 binary.
-The ids record these builders, so the cl and clang-cl presets share one Boost package
-and one cvc5 package.
+The ids record these builders.
 Configure copies `cvc5.dll` into the build root, where the executables are. The suites
 carry no platform skip of their own: `tests/test_helpers.h` gives every
 platform a scratch directory, a host-compiler probe and `tau_test_run` over
