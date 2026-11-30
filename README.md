@@ -1052,7 +1052,9 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
      or its negation, is a comparison of another proposition is split into
      its comparisons: in `G(o1[t] != 1 || o2[t] != 1) && G F(o1[t] = 1)` the
      exclusion splits into `o1[t] != 1` and `o2[t] != 1`, the first the
-     negation of the goal `o1[t] = 1`.
+     negation of the goal `o1[t] = 1`. Comparisons of one term with
+     constants are matched by what they mean in the term's algebra: over
+     `bv[1]`, `o1[t] = 0` is the negation of `o1[t] = 1` too.
    - `subformulas`: every data subformula, never split.
    - `atoms`: every comparison over a stream.
 

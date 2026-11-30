@@ -146,6 +146,12 @@ add_repl_test(ltl_features-assume_guarantee_response_realizable
 add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients
 	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G(!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
 	": T" REQUIRES ltlsynt TIMEOUT 30)
+# The same arbiter with its exclusion written o_a = 0 || o_b = 0: over bv[1]
+# o_a = 0 is the negation of the grants' o_a = 1, and the hybrid split takes
+# it apart as it does !(o_a = 1 && o_b = 1). Kept whole, it took 86 s.
+add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spelling
+	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G((o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o4[t]:bv[1] = 0 || o5[t]:bv[1] = 0))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
+	": T" REQUIRES ltlsynt TIMEOUT 30)
 
 # `x = 0`, `x != 1` and `x = 1` of one bv[1] stream form one class, which one
 # proposition stands for: the skeleton has one proposition per stream and

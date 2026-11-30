@@ -6491,6 +6491,45 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(extract_data_atoms<node_t>(fm).size() == 2);
 	}
 
+	// The exclusion spelled with the other value of each bv[1] stream: its
+	// o1 = 0 is the negation of the grants' o1 = 1, so it is split as the
+	// spelling with !(o1 = 1 && o2 = 1) is. Kept whole, the five-client
+	// arbiter in this spelling took 86 s.
+	TEST_CASE("hybrid splits a subformula holding the other value of a "
+		"one-bit stream")
+	{
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) "
+			"&& G(F(o1[t]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 1))");
+		REQUIRE(fm != nullptr);
+		// o1 = 0, o2 = 0, o1 = 1 and o2 = 1, never the exclusion whole
+		CHECK(extract_data_atoms<node_t>(fm).size() == 4);
+	}
+
+	// The same, the goals spelled as the normalizer keeps them: `o1 = 1` is
+	// `o1' = 0`, an operand that is not the exclusion's `o1`.
+	TEST_CASE("hybrid splits a subformula holding the complement of another "
+		"proposition's one-bit stream")
+	{
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) "
+			"&& G(F(o1[t]:bv[1]' = 0)) && G(F(o2[t]:bv[1]' = 0))");
+		REQUIRE(fm != nullptr);
+		CHECK(extract_data_atoms<node_t>(fm).size() == 4);
+	}
+
+	TEST_CASE("hybrid keeps a subformula holding another value of a wider "
+		"stream")
+	{
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(o1[t]:bv[8] = {0}:bv[8] || "
+			"o2[t]:bv[8] = {0}:bv[8]) && G(F(o1[t]:bv[8] = {1}:bv[8])) && "
+			"G(F(o2[t]:bv[8] = {1}:bv[8]))");
+		REQUIRE(fm != nullptr);
+		// over bv[8] o1 = 0 and o1 = 1 are neither equal nor complementary
+		CHECK(extract_data_atoms<node_t>(fm).size() == 3);
+	}
+
 	TEST_CASE("hybrid keeps a subformula that only shares streams") {
 		propositions_scope mode("hybrid");
 		tref fm = parse_wff_or_fail("G(F(o1[t]:bv[8] = i1[t]:bv[8])) && "
