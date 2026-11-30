@@ -64,6 +64,7 @@ struct adt_shared_physical_input_stream : serialized_constant_input_stream {
 	std::optional<std::string> get(size_t time_point) override {
 		return inner->get(time_point);
 	}
+	void reject(size_t time_point) override { inner->reject(time_point); }
 };
 
 struct adt_shared_physical_output_stream : serialized_constant_output_stream {
@@ -162,7 +163,10 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		}
 		auto cnst = r.merge_take(ba_constants<node>::get_input(line,
 				get_ba_type_tree<node>(type)));
+		// A refused value is not read again when the step is entered
+		// again (continue_running re-prompts for it): the next one is.
 		if (!cnst) {
+			it->second->reject(stream_pos(time_step));
 			auto type_name = r.merge_take(get_ba_type_name<node>(type));
 			return r.with_assert_check_error(code::parse_error,
 				"failed to parse the input value for the stream",
@@ -182,6 +186,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			LOG_DEBUG << "Input for " << LOG_FM(var)
 				<< " is an open Tau formula, rejected: "
 				<< LOG_FM(wrapped_const);
+			it->second->reject(stream_pos(time_step));
 			return r;
 		}
 		value[var] = wrapped_const;

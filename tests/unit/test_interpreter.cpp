@@ -317,6 +317,22 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		CHECK(run_with(true) == at_once);
 	}
 
+	// A value the step refuses (one that does not parse) is not read again
+	// when the step is entered again: the next value is, as a correction.
+	TEST_CASE("a refused input value gives way to the next one") {
+		interpreter_options opts;
+		auto o1 = std::make_shared<vector_output_stream>();
+		opts.input_remaps["i1"] = std::make_shared<vector_input_stream>(
+			std::vector<std::string>{ "((", "T" });
+		opts.output_remaps["o1"] = o1;
+		auto maybe_i = tau_api::get_interpreter("o1[t] = i1[t].", opts);
+		REQUIRE(maybe_i.has_value());
+		CHECK(!tau_api::step(maybe_i.value()).has_value());
+		CHECK(maybe_i.value().time_point == 0);
+		CHECK(tau_api::step(maybe_i.value()).has_value());
+		CHECK(o1->get_values().size() == 1);
+	}
+
 	TEST_CASE("an output stream that refuses the write makes the step fail") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(

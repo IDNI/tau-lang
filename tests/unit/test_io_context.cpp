@@ -200,6 +200,19 @@ TEST_SUITE("vector_input_stream") {
 		CHECK(s.get(0) == std::optional<std::string>("x"));
 	}
 
+	// A refused value is not read again: the time point takes the next
+	// one, a correction; refusing another time point keeps the value.
+	TEST_CASE("a refused value gives way to the next one") {
+		vector_input_stream s(std::vector<std::string>{"x", "1", "0"});
+		CHECK(s.get(0) == std::optional<std::string>("x"));
+		s.reject(1);
+		CHECK(s.get(0) == std::optional<std::string>("x"));
+		s.reject(0);
+		CHECK(s.get(0) == std::optional<std::string>("1"));
+		CHECK(s.get(0) == std::optional<std::string>("1"));
+		CHECK(s.get(1) == std::optional<std::string>("0"));
+	}
+
 	TEST_CASE("a rebuilt copy reads the same time point's value again") {
 		vector_input_stream s(std::vector<std::string>{"a", "b"});
 		CHECK(s.get(3) == std::optional<std::string>("a"));

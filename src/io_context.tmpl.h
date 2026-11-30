@@ -324,6 +324,10 @@ inline std::optional<std::string> vector_input_stream::get(size_t time_point) {
 	return value;
 }
 
+inline void vector_input_stream::reject(size_t time_point) {
+	if (*delivered && (*delivered)->first == time_point) delivered->reset();
+}
+
 inline void vector_input_stream::put(const std::string& value) {
 	LOG_TRACE << "put/value: " << value;
 	values->push_back(value);
@@ -851,7 +855,10 @@ typename adt_tuple_reader<node>::read_status
 	// line (a correction) -- falls through to parse fresh.
 	if (memo_time_point && *memo_time_point == time_point && !memo_ok
 		&& *line == memo_raw_line)
+	{
+		physical->reject(time_point);
 		return read_status::failed;
+	}
 
 	memo_time_point = time_point;
 	memo_raw_line = *line;
@@ -859,14 +866,19 @@ typename adt_tuple_reader<node>::read_status
 	memo_ok = false;
 	memo_report = report{};
 	auto wv = adt_parse_wire(*line);
+	// A line that fails is refused, so that a physical stream keeping a
+	// step's value for the step entered again (vector_input_stream) hands
+	// out the next line, a correction, instead.
 	if (!wv.has_value()) {
 		memo_report = std::move(wv).report();
+		physical->reject(time_point);
 		return read_status::failed;
 	}
 	std::vector<size_t> path;
 	auto valid = adt_validate_collect(shape, wv.value(), path, memo_leaves);
 	if (!valid.has_value()) {
 		memo_report = std::move(valid).report();
+		physical->reject(time_point);
 		return read_status::failed;
 	}
 	memo_ok = true;

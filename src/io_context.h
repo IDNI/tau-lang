@@ -80,6 +80,14 @@ struct serialized_constant_input_stream {
 		// DBG(LOG_TRACE << "serialized_constant_input_stream::get(time_point: " << time_point << ")";)
 		return this->get();
 	}
+	/**
+	 * @brief The value last read for @p time_point was refused (it does not
+	 * parse, or the step cannot take it): a step entered again for
+	 * @p time_point reads the next value, a correction, not this one. A
+	 * stream that hands out each value once has nothing to do.
+	 * @param time_point Simulation step number.
+	 */
+	virtual void reject(size_t /*time_point*/) {}
 };
 
 /**
@@ -324,6 +332,9 @@ struct vector_input_stream : public serialized_constant_input_stream {
 	 *  entered again for the same @p time_point, as after another stream had
 	 *  no value yet, gets the value it already took. */
 	virtual std::optional<std::string> get(size_t time_point) override;
+	/** @brief The value @p time_point took was refused: the step entered
+	 *  again reads the next value. */
+	virtual void reject(size_t time_point) override;
 	/** @brief Append @p value to the backing store, visible to every stream
 	 *  sharing it. */
 	virtual void put(const std::string& value);
