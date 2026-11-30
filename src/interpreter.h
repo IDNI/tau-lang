@@ -833,10 +833,12 @@ private:
 	/// The report says which stream could not be opened; interpretation
 	/// should stop on a valueless result.
 	result<bool> rebuild_outputs(const subtree_map<node, size_t>& current_outputs);
-	/// @brief Open the file of every output stream that build_outputs
-	/// deferred, which empties it; called when the streams are committed
-	/// (construction and update()).
-	void open_deferred_outputs();
+	/// @brief Hold the file of every output stream of @p outs that
+	/// build_outputs deferred, then empty them all. When one cannot be
+	/// opened, those held are released (a file holding created is
+	/// removed) and the failure is reported: every file is as it was.
+	/// Called before the streams are committed (construction, update()).
+	result<bool> open_deferred_outputs(output_streams<node>& outs);
 	/// @brief Build the input stream map for @p current_inputs into
 	/// @p out_inputs/@p out_sources, reusing a stream from
 	/// @p previous_inputs when @p previous_sources says the same file

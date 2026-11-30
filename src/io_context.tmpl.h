@@ -251,6 +251,25 @@ inline result<std::shared_ptr<file_output_stream>>
 	// check would create the link's target and remove only the link).
 	const bool absent = target == fs::file_type::not_found
 		&& link == fs::file_type::not_found;
+	// A dangling link: the check below would create its target and remove
+	// only the link. Nothing is opened; the directory the target goes in
+	// must exist, and the update that commits the stream opens the file.
+	if (deferred && link == fs::file_type::symlink
+		&& target == fs::file_type::not_found)
+	{
+		result<std::shared_ptr<file_output_stream>> r;
+		fs::path to = fs::read_symlink(filename, ec);
+		if (!ec && to.is_relative())
+			to = fs::path(filename).parent_path() / to;
+		const fs::path dir = to.parent_path().empty()
+			? fs::path(".") : to.parent_path();
+		std::error_code dir_ec;
+		if (ec || !fs::is_directory(dir, dir_ec))
+			return r.with_error(code::io_error, "failed to open file",
+				{{label::name, filename}});
+		return r.with_value(
+			std::make_shared<file_output_stream>(filename, true));
+	}
 	if (deferred && filename != "/dev/stdout" && filename != "/dev/stderr"
 		&& (absent || target == fs::file_type::regular))
 	{
@@ -310,11 +329,54 @@ inline bool file_output_stream::put(const std::string& value) {
 	return file.good();
 }
 
+inline bool file_output_stream::prepare_deferred() {
+	if (!deferred || prepared) return true;
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	// the file holding the stream may create: the target of a link
+	fs::path target = filename;
+	if (fs::is_symlink(filename, ec)) {
+		fs::path to = fs::read_symlink(filename, ec);
+		if (!ec) target = to.is_relative()
+			? fs::path(filename).parent_path() / to : to;
+	}
+	const bool existed = fs::exists(target, ec);
+	// appending changes no content
+	file.open(filename, std::ios::app);
+	if (!file.is_open()) {
+		file.clear();
+		return false;
+	}
+	if (!existed) created_path = target.string();
+	prepared = true;
+	return true;
+}
+
+inline void file_output_stream::commit_deferred() {
+	if (!deferred || !prepared) return;
+	std::error_code ec;
+	std::filesystem::resize_file(filename, 0, ec);
+	// not resizable (it is held, so it exists): reopen, which empties it
+	if (ec) { file.close(); file.clear(); file.open(filename); }
+	deferred = prepared = false;
+	created_path.clear();
+}
+
+inline void file_output_stream::abandon_deferred() {
+	if (!prepared) return;
+	file.close();
+	file.clear();
+	std::error_code ec;
+	if (!created_path.empty()) std::filesystem::remove(created_path, ec);
+	created_path.clear();
+	prepared = false;
+}
+
 inline void file_output_stream::open_deferred() {
 	if (!deferred) return;
-	deferred = false;
 	// A failed open stays on the stream: put() reports failure.
-	file.open(filename);
+	if (prepare_deferred()) commit_deferred();
+	else deferred = false;
 }
 
 // -- vector_input_stream --

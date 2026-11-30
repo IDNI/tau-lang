@@ -78,7 +78,9 @@ struct adt_shared_physical_output_stream : serialized_constant_output_stream {
 	bool put(const std::string& value, size_t time_point) override {
 		return inner->put(value, time_point);
 	}
-	void open_deferred() override { inner->open_deferred(); }
+	bool prepare_deferred() override { return inner->prepare_deferred(); }
+	void commit_deferred() override { inner->commit_deferred(); }
+	void abandon_deferred() override { inner->abandon_deferred(); }
 };
 
 /** @internal @copydoc find_repl_pending_input @endinternal */
@@ -465,15 +467,34 @@ result<bool> interpreter<node>::rebuild_outputs(
 			return build_outputs(current_outputs, args...);
 		});
 	// build_outputs defers opening a file; an interpreter being built
-	// starts with its output files emptied, as before.
-	if (r.has_value()) open_deferred_outputs();
+	// starts with its output files emptied, as before, and reports one it
+	// cannot open.
+	if (!r.has_value()) return r;
+	auto opened = open_deferred_outputs(outputs);
+	if (!opened.has_value()) return opened;
 	return r;
 }
 
 /** @internal @copydoc interpreter::open_deferred_outputs @endinternal */
 template<NodeType node>
-void interpreter<node>::open_deferred_outputs() {
-	for (auto& [_, stream] : outputs) if (stream) stream->open_deferred();
+result<bool> interpreter<node>::open_deferred_outputs(
+	output_streams<node>& outs)
+{
+	result<bool> r;
+	std::vector<serialized_constant_output_stream*> held;
+	for (auto& [var, stream] : outs) {
+		if (!stream) continue;
+		if (!stream->prepare_deferred()) {
+			for (auto* s : held) s->abandon_deferred();
+			return r.with_error(code::io_error,
+				"the file of an output stream could not be opened, "
+				"so no file was emptied",
+				{{label::name, get_var_name<node>(var)}});
+		}
+		held.push_back(stream.get());
+	}
+	for (auto* s : held) s->commit_deferred();
+	return r.with_value(true);
 }
 
 /** @internal @copydoc interpreter::build_outputs @endinternal */
@@ -4290,6 +4311,16 @@ result<bool> interpreter<node>::update(tref update) {
 			<< plan->spec_str.size() << " chars exceeds the "
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
+	// The files of new outputs are held open, and only then emptied,
+	// before anything changes (build_outputs defers them): a file that
+	// cannot be opened leaves the interpreter and every file as they were,
+	// and a plan that is dropped leaves the files.
+	if (auto opened = open_deferred_outputs(plan->outputs);
+		!opened.has_value())
+	{
+		r.merge(std::move(opened));
+		return r;
+	}
 	// Commit: every component was validated by plan_update, so nothing
 	// below can fail and leave the interpreter half-updated.
 	ubt_ctn = std::move(plan->ubt_ctn);
@@ -4297,9 +4328,6 @@ result<bool> interpreter<node>::update(tref update) {
 	++spec_revision_;
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
-	// The files of new outputs are opened, and so emptied, only now
-	// (build_outputs defers them), so a plan that is dropped leaves them.
-	open_deferred_outputs();
 	inputs = std::move(plan->inputs);
 	output_stream_sources = std::move(plan->output_sources);
 	input_stream_sources = std::move(plan->input_sources);

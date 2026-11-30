@@ -112,12 +112,21 @@ struct serialized_constant_output_stream {
 		return this->put(value);
 	}
 	/**
-	 * @brief Do what opening the stream postponed: a file output built for
-	 * a planned update is opened, and so emptied, only when the update
-	 * commits (file_output_stream). A no-op for every other stream and for
-	 * a stream already open.
+	 * @brief Hold a file whose opening was postponed (file_output_stream,
+	 * built for a planned update) open without emptying it. An update
+	 * holds every new output this way before it changes anything, empties
+	 * them with commit_deferred() once all are held, and releases them
+	 * with abandon_deferred() when one cannot be opened.
+	 * @return false when the file cannot be opened; true, with nothing
+	 * done, for every other stream and for a stream already open.
 	 */
-	virtual void open_deferred() {}
+	virtual bool prepare_deferred() { return true; }
+	/** @brief Empty a file held by prepare_deferred(); the stream is then
+	 *  open as usual. */
+	virtual void commit_deferred() {}
+	/** @brief Release a file held by prepare_deferred(), removing it if
+	 *  holding it created it; the stream stays deferred. */
+	virtual void abandon_deferred() {}
 };
 
 /** @brief Map from IO variable tree nodes to their input stream instances. */
@@ -282,10 +291,10 @@ struct file_output_stream : public serialized_constant_output_stream {
 	/**
 	 * @brief Open the file at @p filename for writing, which empties it.
 	 *
-	 * With @p deferred the file is not opened here but by `open_deferred()`
-	 * or the first `put()`, so a stream built for an update that is then
-	 * rejected, or for a dry run (`interpreter::can_extend`), leaves the
-	 * file as it was.
+	 * With @p deferred the file is not opened here but by
+	 * `prepare_deferred()` and `commit_deferred()`, or the first `put()`,
+	 * so a stream built for an update that is then rejected, or for a dry
+	 * run (`interpreter::can_extend`), leaves the file as it was.
 	 */
 	file_output_stream(const std::string& filename, bool deferred = false);
 	/**
@@ -295,9 +304,11 @@ struct file_output_stream : public serialized_constant_output_stream {
 	 * reports failure; this factory reports it instead. With @p deferred
 	 * the check opens the file for appending, which changes no content, and
 	 * removes a file it created; the stream opens the file later, as the
-	 * constructor says. A path that exists and is not a regular file (a
-	 * pipe, a device) is opened at once: opening it empties nothing, and a
-	 * second open would end the stream for its reader.
+	 * constructor says. A dangling link is not opened by the check, which
+	 * would create its target: the directory of the target must exist. A
+	 * path that exists and is not a regular file (a pipe, a device) is
+	 * opened at once: opening it empties nothing, and a second open would
+	 * end the stream for its reader.
 	 */
 	static result<std::shared_ptr<file_output_stream>> make(
 		const std::string& filename, bool deferred = false);
@@ -309,10 +320,19 @@ struct file_output_stream : public serialized_constant_output_stream {
 	 *  deferred file first.
 	 *  @return false when the file is not open or the write fails. */
 	virtual bool put(const std::string& value) override;
-	/** @brief Open, and so empty, the file of a deferred stream; a failed
-	 *  open stays on the stream, as in the constructor. */
-	virtual void open_deferred() override;
+	/** @brief Hold the file of a deferred stream open for appending,
+	 *  which changes no content. */
+	virtual bool prepare_deferred() override;
+	/** @brief Empty the held file of a deferred stream through its path;
+	 *  the held handle appends, so it then writes from the start. */
+	virtual void commit_deferred() override;
+	/** @brief Close the held file, removing the file holding it created. */
+	virtual void abandon_deferred() override;
 protected:
+	/** @brief Hold and empty a deferred file at once (a first put() of a
+	 *  stream no update held); a failed open stays on the stream, as in
+	 *  the constructor. */
+	void open_deferred();
 	const std::string filename;
 	std::ofstream file;
 	/// Non-null (aliasing `std::cout`/`std::cerr`, never owned) when
@@ -320,6 +340,11 @@ protected:
 	std::ostream* shared_stream = nullptr;
 	/// The file is still to be opened (constructed with `deferred`).
 	bool deferred = false;
+	/// prepare_deferred() holds the file, which commit_deferred() empties.
+	bool prepared = false;
+	/// The file prepare_deferred() created (the target of a link), which
+	/// abandon_deferred() removes; empty when it existed.
+	std::string created_path;
 };
 
 /**
@@ -708,9 +733,20 @@ struct adt_member_output_stream : public serialized_constant_output_stream {
 	virtual bool put(const std::string& value, size_t time_point) override;
 	/** @brief Sequential variant: writes at an internally tracked, self-advancing time point. */
 	virtual bool put(const std::string& value) override;
-	/** @brief Open the group's physical stream if it was deferred. */
-	virtual void open_deferred() override {
-		if (writer) if (auto p = writer->physical_stream()) p->open_deferred();
+	/** @brief Hold, empty or release the group's physical stream if it
+	 *  was deferred. */
+	virtual bool prepare_deferred() override {
+		if (writer) if (auto p = writer->physical_stream())
+			return p->prepare_deferred();
+		return true;
+	}
+	virtual void commit_deferred() override {
+		if (writer) if (auto p = writer->physical_stream())
+			p->commit_deferred();
+	}
+	virtual void abandon_deferred() override {
+		if (writer) if (auto p = writer->physical_stream())
+			p->abandon_deferred();
 	}
 private:
 	size_t next_time_point = 0;
