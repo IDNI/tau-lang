@@ -2106,8 +2106,12 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				if (!is_value) return rr;
 				auto term = rr.merge_take(parse(constant, tau::bf));
 				if (!term) return rr;
+				// v is the stream's variable, whose parent is a bf: the
+				// value takes its place, not the bf around the value,
+				// which would leave a bf inside a bf
+				const tref value_node = tau::get(*term).first();
 				for (tref cs : cases) {
-					subtree_map<node, tref> m{ { v, *term } };
+					subtree_map<node, tref> m{ { v, value_node } };
 					next.push_back(tau::build_wff_and(*is_value,
 						rewriter::replace<node>(cs, m)));
 				}
