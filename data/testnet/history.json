@@ -263,6 +263,39 @@
     "cpus": 4,
     "jobs": 1
    }
+  },
+  {
+   "date": "2026-11-08T18:32:03Z",
+   "commit_date": "2026-11-08T17:58:24Z",
+   "sha": "43144c56a1ab6521b2d86338ad0d564088dc14db",
+   "branch": "devel",
+   "run_id": "42507599395",
+   "run_url": "https://github.com/IDNI/tau-lang/actions/runs/42507599395",
+   "level": "warn",
+   "cpu_factor": 0.8018,
+   "totals": {
+    "tests": 3349,
+    "failed": 0,
+    "pytest_s": 539.301,
+    "run_wall_s": 546.41,
+    "run_cpu_s": 317.94,
+    "run_rss_max_kb": 246788,
+    "status": 0
+   },
+   "groups": {
+    "testnet": {
+     "tests": 3349,
+     "failed": 0,
+     "wall_s": 539.301,
+     "rss_max_kb": 246788
+    }
+   },
+   "host": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cpus": 4,
+    "jobs": 1
+   }
   }
  ]
 }
