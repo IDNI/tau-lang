@@ -146,7 +146,7 @@ TEST_SUITE("bounded child") {
 		const auto set = cvc5_option_set::ext_rewrite_no_models;
 		const auto before = cvc5_options;
 		for (const auto& [q, alternating] : questions()) {
-			auto request = bv_check_sat_request(q, alternating, set);
+			auto request = bv_check_sat_request(q, alternating, false, set);
 			REQUIRE( request.has_value() );
 			CHECK( request->starts_with("10 ") );
 			auto v = bv_check_sat_child(*request);

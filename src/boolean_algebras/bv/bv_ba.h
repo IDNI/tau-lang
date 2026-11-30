@@ -330,9 +330,10 @@ enum class bv_sat_status { sat, unsat, unknown };
  * nested quantifier elimination decides wide quantified linear arithmetic
  * best, and its caller's BDD sweep already covered what the BDD step would.
  * Its quantified check is always bounded by `bv_question_deadline`. Both
- * decisions take the opt-in quantifier-free decision when
- * `bv_quantifier_free_decision` is on, in the process and unbounded. Each
- * decision keeps its own memo.
+ * decisions take the quantifier-free decision (`bv_quantifier_free_decision`,
+ * on by default): the matrix on its bits within `bv_bitblast_qf_max_nodes`,
+ * then cvc5 in QF_BV, bounded as the plain decision is. Each decision keeps
+ * its own memo.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @param decision The decision to pose.

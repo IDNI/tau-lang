@@ -113,7 +113,6 @@ set(TAU_SLOW_TESTS
 	test_repl-ba_compile-nlang
 	test_repl-ba_hsb-fold_of_two_constants
 	test_integration-heuristics-bv_predicate_blasting
-	test_integration-heuristics-bv_ba_custom_simplification_equivalence
 	test_integration-program_set_crosscheck)
 option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 
