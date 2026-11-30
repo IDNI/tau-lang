@@ -97,6 +97,17 @@ add_repl_test(sat_cmd-bv_widened_sum_all_ones_or
 	"sat ex x (x:bv[8] = {128}:bv[8] && (({255}:bv[8] | (x:bv[8] + x:bv[8])) = (x:bv[8] + x:bv[8]) + {255}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
 add_repl_test(sat_cmd-bv_widened_sum_xor_all_ones
 	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) ^ {255}:bv[8]) = (x:bv[8] + x:bv[8]) + {255}:bv[8]))" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+# max(1, X) = 1 and min(1, X) = X read the typed 1 as the greatest value,
+# which a widened sum passes: max(1:bv[1], 1 + x) is 2 for x = 1, so it is
+# 1 only for x = 0, and min(1:bv[1], 1 + x) is 1 + x only for x = 0.
+add_repl_test(sat_cmd-bv_widened_max_with_top
+	"valid (max(1:bv[1], {1}:bv[1] + x:bv[1]) = 1:bv[1]) <-> (x:bv[1] = 0)" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_top_max
+	"valid (max({1}:bv[1] + x:bv[1], 1:bv[1]) = 1:bv[1]) <-> (x:bv[1] = 0)" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_min_with_top
+	"valid (min(1:bv[1], {1}:bv[1] + x:bv[1]) = {1}:bv[1] + x:bv[1]) <-> (x:bv[1] = 0)" ": T" FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_max_with_top_modular
+	"valid max(1:bv[1], {1}:bv[1] + x:bv[1]) = 1:bv[1]" ": T" FAIL_REGEX ": F" FLAGS --bv-widening false REQUIRES bv)
 add_repl_test(sat_cmd-bv_sum_and_all_ones_modular
 	"sat ex x (x:bv[8] = {128}:bv[8] && (((x:bv[8] + x:bv[8]) & {255}:bv[8]) <= {0}:bv[8]))" ": T" FAIL_REGEX ": F" REQUIRES bv)
 # The XOR with all ones folded to a complement even where its operand has no
