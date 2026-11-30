@@ -44,6 +44,7 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_WIDENING_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_WIDENING_H__
 
+#include <unordered_map>
 #include <cstddef>
 
 #include "tau_tree.h"
@@ -66,6 +67,11 @@ inline constexpr size_t bv_max_width_default = 1024;
 /// @copydoc bv_max_width_default
 inline size_t bv_max_width = bv_max_width_default;
 
+/// The widths of measured `bf` subtrees, for one leaf width `base_w`: the
+/// exact-result width `needed_width` returns, and the widest width any node
+/// of the subtree needs (what it adds to `maxW`).
+using bv_width_memo = std::unordered_map<tref, std::pair<size_t, size_t>>;
+
 /**
  * @brief Compute the exact-result bitwidth needed to evaluate a `bf` subtree
  * without silently wrapping/overflowing, updating the running maximum.
@@ -80,6 +86,8 @@ inline size_t bv_max_width = bv_max_width_default;
  * @param maxW [in,out] Running maximum width seen while descending the
  *   subtree; the caller initializes it (typically to `0`) before the
  *   top-level call.
+ * @param memo The widths of the subtrees already measured, for one `base_w`
+ *   (`widen_term` measures each operand of a complement again), or null.
  * @return The subtree's exact-result width, or `0` if `bf` (or any
  *   descendant) is an opaque subterm (e.g. `bf_ref`, `capture`) that the
  *   elaboration pass cannot reason about -- the caller should then skip the
@@ -99,7 +107,8 @@ inline size_t bv_max_width = bv_max_width_default;
  * @endcode
  */
 template <NodeType node>
-result<size_t> needed_width(tref bf, size_t base_w, size_t& maxW);
+result<size_t> needed_width(tref bf, size_t base_w, size_t& maxW,
+	bv_width_memo* memo = nullptr);
 
 /**
  * @brief Rebuild a `bf` subtree at width `W`, upcasting leaves and
@@ -121,10 +130,13 @@ result<size_t> needed_width(tref bf, size_t base_w, size_t& maxW);
  * `bf_shr`, both shift operands included) is rebuilt with its children
  * widened first, then retyped `bv[W]` via `tree<node>::get_typed`. A
  * negating bitwise operator (`bf_neg`, `bf_nand`, `bf_nor`, `bf_xnor`)
- * narrower than `W` is rebuilt at its own needed width instead and wrapped
- * in one zero-extending `(bv[W])` cast: every operation returns a result as
- * wide as its operands need, and at `W` a complement would fill all `W`
- * bits. There are no interior truncations anywhere.
+ * whose value is narrower than `W` runs at the width of its operands' value
+ * instead and is wrapped in one zero-extending `(bv[W])` cast: every
+ * operation returns a result as wide as its operands need, and at `W` a
+ * complement would fill all `W` bits. Each of its operands is computed
+ * exactly first, at the widest width its own subterms need (`x >> (y + y)`
+ * has an 8-bit value, but `y + y` needs 9 bits), then narrowed to the width
+ * of its value, which keeps the value. There are no other truncations.
  *
  * `bf_parenthesis` needs no special case: like `bf_neg` it wraps a single
  * child, so it falls into the same generic rebuild and is simply retyped
@@ -158,7 +170,8 @@ result<size_t> needed_width(tref bf, size_t base_w, size_t& maxW);
  * @endcode
  */
 template <NodeType node>
-tref widen_term(tref bf_node, size_t base_w, size_t W);
+tref widen_term(tref bf_node, size_t base_w, size_t W,
+	bv_width_memo* memo = nullptr);
 
 /**
  * @brief Elaborate one bv-family atomic formula per the `bv_widening`
