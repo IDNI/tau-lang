@@ -104,19 +104,18 @@ inline bool cut_at_note(std::string& text, std::string_view note) {
 
 // ── public surface ───────────────────────────────────────────────────────
 
-inline result<synthesis_verdict> synthesize(const std::string& formula,
+// One ltlsynt call of `synthesize`, on the formula in the file @p path.
+// @p exited_without_verdict is set when ltlsynt ran and exited with an
+// error code, neither missing from PATH nor killed by the watchdog.
+inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
-	const synthesis_options& opts)
+	const synthesis_options& opts, bool& exited_without_verdict)
 {
 	result<synthesis_verdict> r;
+	exited_without_verdict = false;
 
-	// -F path avoids both shell-escaping and the Linux MAX_ARG_STRLEN
-	// limit (131072) that an inline --formula="..." argument hits once a
-	// formula grows (Algorithm B with many constants).
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
-
-	std::vector<std::string> argv = {"ltlsynt", "-F", tmp.path()};
+	std::vector<std::string> argv = {"ltlsynt", "-F", path};
 	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the realizability of this specification is UNKNOWN");
@@ -143,6 +142,7 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		// realizability request, on top of the merged child report.
 		bool not_found = report_has_code(spawned.report(), code::not_found);
 		bool timed_out = report_has_attr(spawned.report(), label::timeout);
+		exited_without_verdict = !not_found && !timed_out;
 		r.merge(std::move(spawned));
 		if (not_found)
 			return r.with_error(code::solver_error,
@@ -177,6 +177,40 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 				{{label::value, truncate_for_message(verdict->body)}});
 	}
 	return r.with_value(synthesis_verdict{true, std::move(verdict->body)});
+}
+
+inline result<synthesis_verdict> synthesize(const std::string& formula,
+	const std::vector<std::string>& ins,
+	const std::vector<std::string>& outs, int timeout_sec,
+	const synthesis_options& opts)
+{
+	result<synthesis_verdict> r;
+
+	// -F path avoids both shell-escaping and the Linux MAX_ARG_STRLEN
+	// limit (131072) that an inline --formula="..." argument hits once a
+	// formula grows (Algorithm B with many constants).
+	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
+
+	bool exited = false;
+	auto first = synthesize_once(tmp.path(), ins, outs, timeout_sec, opts,
+		exited);
+	// ltlsynt's default construction, lar, can need more acceptance sets
+	// than Spot allows (32), also for a small formula such as
+	// FG p0 | (GF p0 <-> (F p1 <-> G p2)): ltlsynt then prints "Too many
+	// acceptance sets used" and exits 2 without a verdict. acd and sd build
+	// the automaton another way and decide it; the parity game of the data
+	// game is asked the same way (ltlsynt_game_algorithms). A construction
+	// asked for (ltl-synth-algo) is kept, and a call the watchdog killed is
+	// not repeated.
+	if (first.has_value() || !exited || !opts.algo.empty()) return first;
+	for (const char* algo : { "acd", "sd" }) {
+		synthesis_options again = opts;
+		again.algo = algo;
+		auto next = synthesize_once(tmp.path(), ins, outs, timeout_sec,
+			again, exited);
+		if (next.has_value() || !exited) return next;
+	}
+	return first;
 }
 
 inline result<std::string> synthesize_game(const std::string& formula,

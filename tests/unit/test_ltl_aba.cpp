@@ -6079,6 +6079,60 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 #endif
 	}
 
+	// ltlsynt's default construction can run out of acceptance sets and
+	// exit 2 without a verdict; the stub answers only under --algo=acd.
+	TEST_CASE("[LX-07] no verdict under the default construction asks acd"
+	          * doctest::skip(!has_posix_stub_path)) {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+		char tmpl[] = "/tmp/tau_ltl_lx07_XXXXXX";
+		char* dir = mkdtemp(tmpl);
+		REQUIRE(dir != nullptr);
+		const std::string stub = std::string(dir) + "/ltlsynt";
+		const std::string calls = std::string(dir) + "/calls";
+		{
+			std::ofstream s(stub);
+			s << "#!/bin/sh\necho \"$*\" >> " << calls << "\n"
+				"for a in \"$@\"; do\n"
+				"  if [ \"$a\" = --algo=acd ]; then echo UNREALIZABLE; exit 1; fi\n"
+				"done\nexit 2\n";
+		}
+		chmod(stub.c_str(), 0755);
+
+		auto old_path = test_env("PATH");
+		old_path.print_pending();
+		REQUIRE(old_path.has_value());
+		REQUIRE(old_path.value().has_value());
+		struct restore_path {
+			std::string p;
+			~restore_path() { setenv("PATH", p.c_str(), 1); }
+		} restore{*old_path.value()};
+		setenv("PATH", (std::string(dir) + ":" + restore.p).c_str(), 1);
+		auto lines = [&] {
+			std::ifstream in(calls);
+			size_t n = 0;
+			for (std::string l; std::getline(in, l);) ++n;
+			return n;
+		};
+
+		auto r = synthesize("F(p0)", {}, {"p0"}, 0);
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value().realizable);
+		CHECK(lines() == 2);
+
+		// a construction asked for is kept: no second call
+		synthesis_options lar;
+		lar.algo = "lar";
+		auto kept = synthesize("F(p0)", {}, {"p0"}, 0, lar);
+		CHECK(!kept.has_value());
+		CHECK(report_has_code(kept.report(), code::solver_error));
+		CHECK(lines() == 3);
+
+		std::remove(calls.c_str());
+		std::remove(stub.c_str());
+		rmdir(dir);
+#endif
+	}
+
 }
 
 TEST_SUITE("safety encoding of a Mealy strategy") {
