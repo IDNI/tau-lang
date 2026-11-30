@@ -38,8 +38,10 @@
 # gcc's -flto=auto link runs on several (4, 3700 MiB: 4 and 8 at once took
 # 2.3 to 3 cores and 3.4 to 3.6 GB each), clang's on one (1, 1700 MiB). They
 # take at most half of the test jobs. The compiler is CMAKE_CXX_COMPILER_ID at configure; TAU_JOBS_COMPILER
-# (gcc or clang) overrides it, and in script mode, where there is none, the
-# basename of $CXX decides, gcc when it is not clang.
+# (gcc or clang) overrides it. In script mode, where there is none, the
+# compiler of the configure preset TAU_JOBS_PRESET decides (its own or a
+# parent's CMAKE_CXX_COMPILER or toolchain file), else the basename of $CXX,
+# gcc when it is not clang.
 #
 # TAU_JOBS_CORES and TAU_BUILD_MEMORY_MB replace the detected logical cores
 # and available memory, to compute the values of another machine.
@@ -54,7 +56,7 @@
 # TAU_BUILD_JOBS_RESOLVED. As a script it prints "<build> <heavy> <test>" for
 # scripts/preset.sh:
 #
-#   cmake [-DTAU_BUILD_JOBS=N] [-DTAU_HEAVY_JOBS=N] [-DTAU_TEST_JOBS=N] -P cmake/tau-jobs.cmake
+#   cmake [-DTAU_JOBS_PRESET=<preset>] [-DTAU_BUILD_JOBS=N] [-DTAU_HEAVY_JOBS=N] [-DTAU_TEST_JOBS=N] -P cmake/tau-jobs.cmake
 include_guard(GLOBAL)
 cmake_policy(PUSH)
 cmake_policy(VERSION 3.10...3.31)
@@ -100,16 +102,94 @@ function(_tau_jobs_vm_stat_mb text out)
 	set(${out} "${mb}" PARENT_SCOPE)
 endfunction()
 
+# Records every configure preset of <file> and of the files it includes as the
+# global property _tau_jobs_preset_<name>
+function(_tau_jobs_load_presets file)
+	file(READ "${file}" json)
+	get_filename_component(dir "${file}" DIRECTORY)
+	string(JSON n ERROR_VARIABLE err LENGTH "${json}" include)
+	if(NOT err AND n GREATER 0)
+		math(EXPR last "${n} - 1")
+		foreach(i RANGE ${last})
+			string(JSON inc GET "${json}" include ${i})
+			_tau_jobs_load_presets("${dir}/${inc}")
+		endforeach()
+	endif()
+	string(JSON n ERROR_VARIABLE err LENGTH "${json}" configurePresets)
+	if(NOT err AND n GREATER 0)
+		math(EXPR last "${n} - 1")
+		foreach(i RANGE ${last})
+			string(JSON p GET "${json}" configurePresets ${i})
+			string(JSON name GET "${p}" name)
+			set_property(GLOBAL PROPERTY _tau_jobs_preset_${name} "${p}")
+		endforeach()
+	endif()
+endfunction()
+
+# The C++ compiler configure preset <name> names, "" when none: its own
+# CMAKE_CXX_COMPILER or toolchain file, else that of its parents in order; a
+# wasm preset gives emcc
+function(_tau_jobs_preset_compiler name out)
+	get_property(p GLOBAL PROPERTY _tau_jobs_preset_${name})
+	set(id "")
+	if(p)
+		string(JSON id ERROR_VARIABLE err GET "${p}" cacheVariables CMAKE_CXX_COMPILER)
+		if(err)
+			set(id "")
+		elseif(id MATCHES "^{")
+			string(JSON id GET "${id}" value)
+		endif()
+		string(JSON tc ERROR_VARIABLE err GET "${p}" toolchainFile)
+		if(id STREQUAL "" AND NOT err)
+			get_filename_component(tc "${tc}" NAME)
+			set(tc "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/toolchains/${tc}")
+			if(EXISTS "${tc}")
+				file(STRINGS "${tc}" line REGEX "set\\(CMAKE_CXX_COMPILER ")
+				if(line MATCHES "set\\(CMAKE_CXX_COMPILER ([^)]+)\\)")
+					set(id "${CMAKE_MATCH_1}")
+				endif()
+			endif()
+		endif()
+		string(JSON wasm ERROR_VARIABLE err GET "${p}" cacheVariables TAU_BUILD_EMSCRIPTEN)
+		if(id STREQUAL "" AND NOT err AND wasm)
+			set(id emcc)
+		endif()
+		string(JSON n ERROR_VARIABLE err LENGTH "${p}" inherits)
+		if(id STREQUAL "" AND NOT err AND n GREATER 0)
+			math(EXPR last "${n} - 1")
+			foreach(i RANGE ${last})
+				string(JSON parent GET "${p}" inherits ${i})
+				_tau_jobs_preset_compiler("${parent}" id)
+				if(NOT id STREQUAL "")
+					break()
+				endif()
+			endforeach()
+		elseif(id STREQUAL "" AND NOT err)
+			# "inherits" is a single name
+			string(JSON parent GET "${p}" inherits)
+			_tau_jobs_preset_compiler("${parent}" id)
+		endif()
+	endif()
+	set(${out} "${id}" PARENT_SCOPE)
+endfunction()
+
 # gcc or clang: whose per-job figures apply
 function(_tau_jobs_compiler out)
 	_tau_jobs_input(TAU_JOBS_COMPILER "" compiler)
+	_tau_jobs_input(TAU_JOBS_PRESET "" preset)
 	if(compiler STREQUAL "")
+		set(id "")
+		set(presets "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../CMakePresets.json")
 		if(CMAKE_CXX_COMPILER_ID)
 			set(id "${CMAKE_CXX_COMPILER_ID}")
-		elseif(DEFINED ENV{CXX})
+		elseif(NOT preset STREQUAL "" AND EXISTS "${presets}")
+			# a preset's compiler wins over $CXX at its configure
+			_tau_jobs_load_presets("${presets}")
+			_tau_jobs_preset_compiler("${preset}" id)
+			get_filename_component(id "${id}" NAME)
+		endif()
+		if(id STREQUAL "" AND DEFINED ENV{CXX})
 			get_filename_component(id "$ENV{CXX}" NAME)
-		else()
-			set(id "")
 		endif()
 		# Clang, AppleClang, clang-cl, emcc; GNU, MSVC and an unknown one take
 		# the gcc figures, the larger
