@@ -531,9 +531,14 @@ const IDE = {
   // ends an output says the REPL is ready again. If the socket cannot open,
   // a command runs one-shot as before.
   //
-  // A session ends at `quit` and when its REPL exits: the next command opens
-  // a new one, and is never sent to a REPL that is exiting. A session that
-  // ended still shows the output of the commands it was sent before.
+  // A session ends when its REPL exits: the next command opens a new one. A
+  // `q` or `quit` ends the REPL only at the REPL's own prompt; at a prompt
+  // of a `run` (`continue?`, a stream value) it ends the run. So after one is
+  // sent, later commands are held until the REPL's echo shows which prompt
+  // read it: at its own prompt they go to a new session once the REPL has
+  // exited, never to the REPL that is exiting; at a run's prompt they go to
+  // the same REPL, which keeps its history. A session that ended still shows
+  // the output of the commands it was sent before.
   repl: { session: null },
   replPrompt: /^(\[ %\d+ \] )?tau> /,
 
@@ -543,8 +548,10 @@ const IDE = {
     if (r.session && r.session.ws.readyState <= 1) return r.session;
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://')
       + location.host + '/ws/repl');
+    // held: the commands typed after a quit whose prompt is not known yet
     const s = { ws, open: false, started: false, queue: [], buffer: '',
-      fragment: 'ltl', timer: null };
+      fragment: 'ltl', timer: null, held: null, quitting: false,
+      atRunPrompt: false, heldTimer: null };
     r.session = s;
     ws.onopen = () => {
       s.open = true;
@@ -561,20 +568,56 @@ const IDE = {
         this.replReady(s);
       } else if (m.type === 'exit') {
         this.appendRepl('(the REPL ended; the next command starts a new one)', 'info');
+        // the commands held after its quit start the next session first,
+        // and the status follows them
+        this.replGone(s);
         this.replReady(s);
-        this.replEnd(s);
         ws.close();
       }
     };
     ws.onerror = () => {
       if (s.open) return;
-      const queued = s.queue;
+      const queued = s.queue.concat(s.held || []);
       s.queue = [];
+      s.held = null;
       this.replEnd(s);
       for (const c of queued) if (!this.replQuits(c)) this.evalOneShot(c);
     };
-    ws.onclose = () => this.replEnd(s);
+    ws.onclose = () => this.replGone(s);
     return s;
+  },
+
+  // The session's REPL is gone: the commands held after its quit go to a
+  // new session.
+  replGone(s) {
+    const held = s.held || [];
+    s.held = null;
+    clearTimeout(s.heldTimer);
+    this.replEnd(s);
+    for (const c of held) this.replSend(c);
+  },
+
+  // A run's prompt read the quit, so the REPL lives on: the held commands go
+  // to it, in order.
+  replRelease(s) {
+    const held = s.held || [];
+    s.held = null;
+    s.quitting = false;
+    clearTimeout(s.heldTimer);
+    for (const c of held) this.replSendOn(s, c);
+  },
+
+  // A complete output line, read for the echo of a held quit: the REPL's own
+  // prompt followed by it (the REPL exits), or the input line of a run's
+  // prompt (the run ends). The run's prompt may have been shown and cleared
+  // already, leaving the echo alone on its line.
+  replWatchQuit(s, line, afterRunPrompt) {
+    if (!s.held || s.quitting) return;
+    if (this.replPrompt.test(line)) {
+      if (this.replQuits(line.replace(this.replPrompt, ''))) s.quitting = true;
+    } else if (afterRunPrompt && /(^|[:=]\s*)(q|quit)\.?\s*$/.test(line)) {
+      this.replRelease(s);
+    }
   },
 
   // A command that ends the REPL.
@@ -595,7 +638,14 @@ const IDE = {
   },
 
   replSend(cmd) {
-    const s = this.replSession();
+    this.replSendOn(this.replSession(), cmd);
+  },
+
+  replSendOn(s, cmd) {
+    if (s.held) {
+      s.held.push(cmd);
+      return;
+    }
     const lines = [];
     if (s.fragment !== this.fragment) {
       lines.push(`fragment ${this.fragment}.`);
@@ -606,7 +656,7 @@ const IDE = {
       if (s.open && s.ws.readyState === 1) s.ws.send(JSON.stringify({ type: 'command', data: l }));
       else s.queue.push(l);
     }
-    if (this.replQuits(cmd)) this.replEnd(s);
+    if (this.replQuits(cmd)) s.held = [];
   },
 
   replOutput(s, text) {
@@ -621,9 +671,24 @@ const IDE = {
     s.buffer = lines.pop();
     const shown = lines.filter(l => l.trim() !== '' && !this.replPrompt.test(l));
     if (shown.length) this.appendRepl(shown.join('\n'), 'result');
+    let afterRunPrompt = s.atRunPrompt;
+    for (const l of lines) {
+      this.replWatchQuit(s, l, afterRunPrompt);
+      afterRunPrompt = false;
+    }
+    if (lines.length) s.atRunPrompt = false;
+    if (s.buffer !== '') s.atRunPrompt = !this.replPrompt.test(s.buffer);
     clearTimeout(s.timer);
+    clearTimeout(s.heldTimer);
     if (this.replPrompt.test(s.buffer) && s.buffer.replace(this.replPrompt, '') === '') {
       this.replReady(s);
+      // no echo shows which prompt read the quit, and the REPL waits at its
+      // own prompt without exiting: it lives on
+      if (s.held && !s.quitting)
+        s.heldTimer = setTimeout(() => {
+          if (s.held && !s.quitting && this.replPrompt.test(s.buffer))
+            this.replRelease(s);
+        }, 1000);
     } else if (s.buffer !== '') {
       // a line with no newline that is no prompt, e.g. the value a run asks
       // for: show it once no more output follows
