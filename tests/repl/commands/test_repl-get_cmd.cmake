@@ -74,7 +74,7 @@ add_repl_test(get_cmd-spec_size_warn_off_roundtrip
 # as a plain number: unlike the limits above, 0 is never a valid value).
 # The bare-`get` cases below name no BA in their own command text, so the pack
 # gate names bv through REQUIRES.
-add_repl_test(get_cmd-all_lists_bv-widening "get" "bv-widening: *false" REQUIRES bv)
+add_repl_test(get_cmd-all_lists_bv-widening "get" "bv-widening: *true" REQUIRES bv)
 add_repl_test(get_cmd-all_lists_bv-max-width "get" "bv-max-width: *1024" REQUIRES bv)
-add_repl_test(get_cmd-bv-widening "get bv-widening" "bv-widening: *false")
+add_repl_test(get_cmd-bv-widening "get bv-widening" "bv-widening: *true")
 add_repl_test(get_cmd-bv-max-width "get bv-max-width" "bv-max-width: *1024")

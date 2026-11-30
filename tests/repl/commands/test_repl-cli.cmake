@@ -289,7 +289,7 @@ add_repl_test(cli-blasting_default_off
 
 add_multiline_repl_test(cli-issue74_bv_accumulator_default_flags
 	"o0s\\[2\\] := 8"
-	NO_FAIL_REGEX STDIN "i1:bv[8] := in console.\\nrun (o0s[0]:bv[8] = {#x05}:bv[8]) && (o0s[t]:bv[8] = o0s[t-1]:bv[8] + i1[t]:bv[8]).\\n3\\n0\\nq\\nq\\n"
+	NO_FAIL_REGEX STDIN "i1:bv[8] := in console.\\nrun (o0s[0]:bv[8] = {#x05}:bv[8]) && (o0s[t]:bv[8] = (bv[8]) (o0s[t-1]:bv[8] + i1[t]:bv[8])).\\n3\\n0\\nq\\nq\\n"
 	TIMEOUT 120)
 
 # --- bv widening flags -------------------------------------------------------
