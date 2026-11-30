@@ -1635,8 +1635,24 @@
 			"configurePreset": "debug-ninja-gcc"
 		},
 		{
+			"name": "release-ninja-gcc",
+			"configurePreset": "release-ninja-gcc"
+		},
+		{
 			"name": "devel-make-gcc",
 			"configurePreset": "devel-make-gcc"
+		},
+		{
+			"name": "release-gcc",
+			"configurePreset": "release-gcc"
+		},
+		{
+			"name": "devel-gcc",
+			"configurePreset": "devel-gcc"
+		},
+		{
+			"name": "debug-gcc",
+			"configurePreset": "debug-gcc"
 		},
 		{
 			"name": "release-clang",
