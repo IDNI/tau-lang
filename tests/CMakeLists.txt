@@ -99,6 +99,135 @@ if(EMSCRIPTEN)
 	set(TAU_SKIP_TESTS "")
 endif()
 
+# The tests that take minutes each on a 4-core CI runner. ctest starts them
+# first, so none of them is left to run alone at the end. A push to a feature
+# or issue branch configures with TAU_TEST_SKIP_SLOW=ON: the C++ suites of
+# the list are not built and the other entries register disabled.
+set(TAU_SLOW_TESTS
+	test_repl-ltl_sweep
+	test_pointwise_revision_matrix
+	test_ltl_aba
+	test_ltl_fuzz
+	test_repl-ba_compile-hsb
+	test_repl-ba_compile-qint
+	test_repl-ba_compile-nlang
+	test_repl-ba_hsb-fold_of_two_constants
+	test_integration-heuristics-bv_predicate_blasting
+	test_integration-heuristics-bv_ba_custom_simplification_equivalence
+	test_integration-program_set_crosscheck)
+option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
+
+# The slow suites that run as several tests, <suite>-1 ... <suite>-k, one per
+# range of their doctest cases (--dt-first/--dt-last, counted in file order
+# among the cases that are not skipped), so their cases run in parallel. The
+# ranges must be contiguous from 1 and the last one open, so that every case
+# runs once. test_ltl_aba: the second test starts at "smaller tables never
+# change the verdict", which takes over half of the suite's release time.
+set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-)
+
+# _tau_test_shards(<suite> <out_names> <out_args>): the tests <suite> registers
+# and, for each, its doctest arguments joined by commas.
+function(_tau_test_shards suite out_names out_args)
+	if(NOT DEFINED TAU_TEST_SHARDS_${suite})
+		set(${out_names} "${suite}" PARENT_SCOPE)
+		set(${out_args} "" PARENT_SCOPE)
+		return()
+	endif()
+	set(_names "")
+	set(_args "")
+	set(_next 1)
+	set(_i 0)
+	foreach(_range ${TAU_TEST_SHARDS_${suite}})
+		if(NOT _range MATCHES "^([0-9]+)-([0-9]*)$" OR NOT CMAKE_MATCH_1 EQUAL _next)
+			message(FATAL_ERROR "TAU_TEST_SHARDS_${suite}: '${_range}' does not "
+				"follow on from the previous range; the ranges must be contiguous "
+				"from 1 and only the last one open")
+		endif()
+		math(EXPR _i "${_i} + 1")
+		list(APPEND _names "${suite}-${_i}")
+		if(CMAKE_MATCH_2 STREQUAL "")
+			list(APPEND _args "--dt-first=${CMAKE_MATCH_1}")
+			set(_next "")
+		else()
+			list(APPEND _args "--dt-first=${CMAKE_MATCH_1},--dt-last=${CMAKE_MATCH_2}")
+			math(EXPR _next "${CMAKE_MATCH_2} + 1")
+		endif()
+	endforeach()
+	if(NOT "${_next}" STREQUAL "")
+		message(FATAL_ERROR "TAU_TEST_SHARDS_${suite}: the last range must be open")
+	endif()
+	set(${out_names} "${_names}" PARENT_SCOPE)
+	set(${out_args} "${_args}" PARENT_SCOPE)
+endfunction()
+
+# The suites whose translation unit takes 3 GB or more to compile (gcc -O3,
+# measured with the shared test instantiations of TAU_test_pack). They compile
+# in the tau_heavy job pool (cmake/tau-heavy-pool.cmake), TAU_HEAVY_JOBS at a
+# time, so a parallel build does not start several of them at once.
+set(TAU_HEAVY_TESTS
+	test_antiprenexing
+	test_ba_descriptor_pack
+	test_ba_descriptor_pack_full
+	test_base_ba_dispatcher
+	test_cpp_codegen_program_desc
+	test_integration-solver-iterators
+	test_integration-solver-sbf
+	test_integration-tau_ba1
+	test_integration-tau_ba3
+	test_ltl_aba
+	test_normal_forms
+	test_platform_macros
+	test_sbf
+	test_sbf_ba_parsing)
+
+# A test that builds an emitted artifact with a nested cmake project, or writes
+# one with `tau gen`, counts as TAU_COMPILE_TEST_PROCESSORS of ctest's slots
+# (cmake/tau-jobs.cmake), so -j TAU_TEST_JOBS runs TAU_COMPILE_TEST_SLOTS of
+# them at once and leaves the other slots to the rest. Each takes 150 to 175 s,
+# and with gcc its -flto=auto link takes every core for a while: run without a limit,
+# three of them beside a dozen other tests ran past their own timeout and
+# starved the ltlsynt-heavy suites into watchdog kills.
+function(tau_test_mark_compile test)
+	set_tests_properties("${test}" PROPERTIES PROCESSORS ${TAU_COMPILE_TEST_PROCESSORS})
+endfunction()
+
+# Sets <out> to TRUE when TAU_TEST_SKIP_SLOW leaves the C++ suite <name> out,
+# so its executable is not built either.
+function(tau_test_skip_slow name out)
+	if(TAU_TEST_SKIP_SLOW AND name IN_LIST TAU_SLOW_TESTS)
+		message(STATUS "Skipping ${name}: TAU_TEST_SKIP_SLOW")
+		set(${out} TRUE PARENT_SCOPE)
+	else()
+		set(${out} FALSE PARENT_SCOPE)
+	endif()
+endfunction()
+
+# Called after the last set_tests_properties() of <test>: a test of
+# TAU_SLOW_TESTS gets a high COST, the label slow, and under
+# TAU_TEST_SKIP_SLOW the property DISABLED. The COST grows with the test's
+# PROCESSORS, so the widest slow test starts first: started after others, it
+# waits until that many slots are free at once, which may be the end of the run.
+# tau_test_mark_slow(<test> [<suite>]): a shard is slow when its suite is.
+function(tau_test_mark_slow test)
+	set(_name "${test}")
+	if(ARGC GREATER 1)
+		set(_name "${ARGV1}")
+	endif()
+	if(NOT _name IN_LIST TAU_SLOW_TESTS)
+		return()
+	endif()
+	get_property(_processors TEST "${test}" PROPERTY PROCESSORS)
+	if(NOT _processors)
+		set(_processors 1)
+	endif()
+	math(EXPR _cost "1000 * ${_processors}")
+	set_property(TEST "${test}" PROPERTY COST ${_cost})
+	set_property(TEST "${test}" APPEND PROPERTY LABELS slow)
+	if(TAU_TEST_SKIP_SLOW)
+		set_property(TEST "${test}" PROPERTY DISABLED TRUE)
+	endif()
+endfunction()
+
 #
 # Which BAs a central suite needs.
 #
@@ -150,10 +279,13 @@ set(TAU_TEST_REQUIRES_test_integration-heuristics-trivial_skolem bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_stress_check bv)
 set(TAU_TEST_REQUIRES_test_integration-interpreter sbf)
 set(TAU_TEST_REQUIRES_test_integration-ltl_aba_execution bv sbf)
+set(TAU_TEST_REQUIRES_test_integration-ltl_past_over_future sbf)
 set(TAU_TEST_REQUIRES_test_integration-order_atoms_reduce bv)
 set(TAU_TEST_REQUIRES_test_integration-placement_matrix bv)
 set(TAU_TEST_REQUIRES_test_integration-pointwise_revision sbf)
 set(TAU_TEST_REQUIRES_test_integration-program_set sbf)
+set(TAU_TEST_REQUIRES_test_integration-program_set_execution sbf)
+set(TAU_TEST_REQUIRES_test_integration-program_set_crosscheck sbf)
 set(TAU_TEST_REQUIRES_test_program_set sbf)
 set(TAU_TEST_REQUIRES_test_integration-satisfiability-mixed bv hsb qint qlt sbf)
 set(TAU_TEST_REQUIRES_test_integration-solver-iterators bv sbf)
@@ -161,6 +293,7 @@ set(TAU_TEST_REQUIRES_test_integration-solver-mixed hsb qint qlt)
 set(TAU_TEST_REQUIRES_test_integration-splitter bv sbf)
 set(TAU_TEST_REQUIRES_test_integration-tau_ba1 bv sbf)
 set(TAU_TEST_REQUIRES_test_integration-tau_ba3 bv sbf)
+set(TAU_TEST_REQUIRES_test_integration-tau_constant_trace_checks bv)
 set(TAU_TEST_REQUIRES_test_integration-type_scoped_resolver sbf)
 set(TAU_TEST_REQUIRES_test_integration-wff_hooks sbf)
 set(TAU_TEST_REQUIRES_test_integration-wff_normalization bv)
@@ -210,6 +343,10 @@ function(add test_name)
 		message(STATUS "Skipping C++ test ${test_name} (covered by REPL test)")
 		return()
 	endif()
+	tau_test_skip_slow("${test_name}" _skip)
+	if(_skip)
+		return()
+	endif()
 	if(NOT TAU_BUILD_CODEGEN_TESTS AND test_name IN_LIST TAU_CODEGEN_TESTS)
 		message(STATUS "Skipping ${test_name}: TAU_BUILD_CODEGEN_TESTS is OFF")
 		return()
@@ -238,6 +375,27 @@ function(add test_name)
 		"${CMAKE_CURRENT_SOURCE_DIR}/..")
 endfunction()
 
+# The function templates every test TU declares extern
+# (src/extern_template_test_pack.h), instantiated once here instead of in each
+# suite. Eight TUs, the shards of scripts/gen-test-pack-instances.py, so no one
+# compile carries the whole list.
+set(_test_pack_sources "")
+foreach(_shard RANGE 7)
+	list(APPEND _test_pack_sources
+		${PROJECT_SOURCE_DIR}/src/instantiate_test_pack_${_shard}.cpp)
+endforeach()
+add_library(TAU_test_pack STATIC ${_test_pack_sources})
+target_setup(TAU_test_pack)
+target_link_libraries(TAU_test_pack PUBLIC ${TAU_STATIC_LIB_NAME} ${TAU_BA_LINK_LIBS})
+add_dependencies(TAU_test_pack tau_header)
+if(TAU_IS_GNU_OR_CLANG)
+	# the tests link without LTO, so an LTO object here is only extra work
+	target_compile_options(TAU_test_pack PRIVATE -fno-lto)
+endif()
+# Each shard takes about 4 GB to compile and none waits on another, so Ninja
+# would otherwise start all eight at once.
+tau_heavy_pool(TAU_test_pack)
+
 # Build and register one test target from an explicit source path, so a suite
 # can live outside the directory that adds it -- a BA's own tests do.
 function(_tau_add_test_target N src work_dir)
@@ -257,7 +415,10 @@ function(_tau_add_test_target N src work_dir)
 				-include ${PROJECT_SOURCE_DIR}/src/extern_template_test_pack.h)
 		endif()
 	endif()
-	target_link_libraries(${N} ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
+	target_link_libraries(${N} TAU_test_pack ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
+	if("${N}" IN_LIST TAU_HEAVY_TESTS)
+		tau_heavy_pool(${N})
+	endif()
 	# GetProcessMemoryInfo for the blasting suite's current-VM query.
 	if(WIN32)
 		target_link_libraries(${N} psapi)
@@ -286,7 +447,6 @@ function(_tau_add_test_target N src work_dir)
 			"SHELL:-s GROWABLE_ARRAYBUFFERS=1"
 			"-Wno-pthreads-mem-growth")
 	endif()
-	add_test(NAME ${N} COMMAND ${TEST_RUNNER} "${PROJECT_BINARY_DIR}/${N}${TEST_SUFFIX}")
 	# Heavy adversarial / fuzz suites need more than the ctest default;
 	# their hundred-plus deep LTL+ABA-oracle cases routinely run >600s
 	# on the CI hardware, and test_ltl_fuzz's three property runs take
@@ -301,10 +461,6 @@ function(_tau_add_test_target N src work_dir)
 	endif()
 	set(_tau_test_env
 		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}")
-	# The listener's file, one per suite, and the name the launcher files
-	# the process under.
-	tau_test_measure_environment(_tau_measure_env "${N}")
-	list(APPEND _tau_test_env ${_tau_measure_env})
 	# The Spot store package's bin dir, when configure had to build one; the
 	# suite helpers probe TAU_SPOT_BIN after PATH.
 	if(TAU_SPOT_BIN)
@@ -314,10 +470,20 @@ function(_tau_add_test_target N src work_dir)
 		endif()
 		list(APPEND _tau_test_env "TAU_SPOT_BIN=${_tau_spot_bin}")
 	endif()
-	set_tests_properties(${N}
-		PROPERTIES WORKING_DIRECTORY ${work_dir}
-		ENVIRONMENT "${_tau_test_env}"
-		TIMEOUT ${_TAU_TEST_TIMEOUT})
+	_tau_test_shards("${N}" _tau_shard_names _tau_shard_args)
+	foreach(_tau_test _tau_args IN ZIP_LISTS _tau_shard_names _tau_shard_args)
+		string(REPLACE "," ";" _tau_args "${_tau_args}")
+		add_test(NAME ${_tau_test} COMMAND ${TEST_RUNNER}
+			"${PROJECT_BINARY_DIR}/${N}${TEST_SUFFIX}" ${_tau_args})
+		# The listener's file, one per test, and the name the launcher files
+		# the process under.
+		tau_test_measure_environment(_tau_measure_env "${_tau_test}")
+		set_tests_properties(${_tau_test}
+			PROPERTIES WORKING_DIRECTORY ${work_dir}
+			ENVIRONMENT "${_tau_test_env};${_tau_measure_env}"
+			TIMEOUT ${_TAU_TEST_TIMEOUT})
+		tau_test_mark_slow(${_tau_test} ${N})
+	endforeach()
 endfunction()
 
 # Register a backend's own suites, e.g. the cvc5 smoke tests. A backend serves
@@ -338,6 +504,10 @@ function(_tau_add_owned_test src)
 	get_filename_component(_n "${src}" NAME_WE)
 	if(_n IN_LIST TAU_SKIP_TESTS)
 		message(STATUS "Skipping C++ test ${_n} (covered by REPL test)")
+		return()
+	endif()
+	tau_test_skip_slow("${_n}" _skip)
+	if(_skip)
 		return()
 	endif()
 	if(NOT TAU_BUILD_CODEGEN_TESTS AND _n IN_LIST TAU_CODEGEN_TESTS)
@@ -409,8 +579,10 @@ endif ()
 # Suites owned by the pack's BAs
 #
 # One registration for both kinds: a manifest lists what the algebra owns, not
-# where it used to live.
-if (TAU_BUILD_UNIT_TESTS OR TAU_BUILD_INTEGRATION)
+# where it used to live. TAU_BUILD_BA_TESTS=OFF leaves them to another build
+# of the same tree, as the macOS CI shards split the suite.
+set_property(CACHE TAU_BUILD_BA_TESTS PROPERTY STRINGS "OFF" "ON")
+if ((TAU_BUILD_UNIT_TESTS OR TAU_BUILD_INTEGRATION) AND TAU_BUILD_BA_TESTS)
 	enable_testing()
 	tau_add_owned_ba_tests()
 	tau_add_backend_tests()

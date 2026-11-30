@@ -170,12 +170,13 @@ returns a result. Wrap the value with `result<bool>{...}`,
 `result<your_ba>{...}` or `result<tref>{...}` and add no report.
 
 Every other mandatory member keeps a fixed, non-`result` signature, such
-as `type_name`. A BA that meets a failure there cannot
-return a report, because the signature has no channel for one. Name the
-operation that failed and the blocking contract instead:
+as `type_name`. A BA that meets a failure there cannot return a report,
+because the signature has no channel for one. Hand the report to the pending
+report of `src/tau_diagnostics.h` instead, on the failure path only, as
+`docs/tau_result.md` describes:
 
 ```cpp
-// TODO (HIGH) dropped error: <what fails> -- <the contract that blocks the report>.
+if (!r.has_value()) return note_pending_failure(std::move(r)), fallback;
 ```
 
 Assert a whole pack at its first instantiation site:
@@ -230,7 +231,7 @@ need solver or LTL types, which sit beside their single consumer:
 | `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when simplification leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Anti-prenexing then asks such a formula of constants alone as a whole at the end of its run and replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
 | `dense_order_compare(ba_type, a, b)` | that the type's values form a dense linear order without endpoints, read by `=` and the order comparisons, and the order (-1, 0, 1) of two constants, `nullopt` for one that is no point of the order. The data game then codes such streams by the order type of their window (qlt declares it) | owner |
 | `term_is_domain_element(ba_type, t)` | that the term `t` denotes a value of the type's variables for every assignment of its free variables, so that `x = t` has a witness. Anti-prenexing then substitutes `t` for `x` and drops the binder only for such a `t`, and `order_is_total` reads a comparison with the laws of a total order only between such terms. Absent means every term qualifies, as in any Boolean algebra (qlt declares it: a variable, or an exact constant of one point) | owner; `true` when no BA owns the type or the owner does not declare it |
-| `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break |
+| `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break, among the carriers the formula decided holds (`formula_bool_carrier_type`); the pack's when it holds none |
 | `exact_constant(x)` | false when a constant over-approximates its value (one depending on an unknown part, such as qlt's named endpoints); a fold of two constants into such a value keeps its term instead, and its comparison with 0 or 1 is left to your `=`/`!=` hooks, kept when they decline (qlt declares it) | the constant's own alternative |
 | `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |
 | `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && {[0,1]}:qlt & x != 0)` into `{ (-inf, 1) }:qlt & y != 0`); `nullptr` keeps the binder | owner |
@@ -276,10 +277,13 @@ Every fold's empty case is deliberate. `pack_zero_constant` and
 `false`, and `pack_solve` returns the value `nullopt` (no owner, or an owner
 without `solve`), because "no BA owns this type" is an ordinary runtime outcome;
 `pack_bool_carrier_type` `static_assert`s, because a pack with nothing to carry
-a bit cannot build core at all. `pack_order_compare` orders two constants by
-their `modular_bits` on a type with `arith_ops` or of width 1, else by
-`dense_order_compare`, and returns `nullopt` on any other type: a finite type
-without arithmetic is ordered by its lattice, so it is not compared. When writing one, test the capability's concept with
+a bit cannot build core at all (`pack_bool_carrier_type_among`, which a
+decision narrows it with, answers null for no candidate instead).
+`pack_order_compare` orders two constants by their `modular_bits` on a type
+with `arith_ops` or of width 1, else by `dense_order_compare`, and returns
+`nullopt` on any other type: a finite type without arithmetic is ordered by
+its lattice, so it is not compared. When writing one, test the capability's
+concept with
 `if constexpr` inside `pack_visit_all` or `pack_owner_apply`: a `?:` in a fold
 expression instantiates both arms for every BA, and a `requires`-expression
 nested in the fold's lambda crashes gcc 13.

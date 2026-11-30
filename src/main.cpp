@@ -2,13 +2,19 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <fstream>
 #include <sstream>
 
-#ifdef TAU_WASM_NODE_CLI
+#if defined(_WIN32) && !defined(__CYGWIN__)
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
+#ifdef TAU_WASM_NODE_CLI
+#include <emscripten.h>
 #endif
 
 #include "tau_pack.h"
@@ -416,6 +422,26 @@ int main(int argc, char** argv) {
 		return quit == 1 ? re.exit_code() : quit;
 	}
 	TAU_LOG_DEBUG << "No file or command given, starting the REPL";
+	// A REPL writing to a terminal is the one place colors are on by
+	// default; a --color on the command line or TAU_COLOR still decides.
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	const bool terminal = _isatty(_fileno(stdout));
+#elif defined(TAU_WASM_NODE_CLI)
+	// Emscripten's isatty is true for its stdout even when node writes to
+	// a pipe, so node answers.
+	const bool terminal = EM_ASM_INT({
+		return (typeof process !== 'undefined' && process.stdout
+			&& process.stdout.isTTY) ? 1 : 0; });
+#else
+	const bool terminal = isatty(STDOUT_FILENO);
+#endif
+	if (terminal && std::ranges::none_of(pa.values,
+			[](const auto& v) { return v.first == "color"; })
+		&& !std::getenv("TAU_COLOR"))
+	{
+		auto on = repo.set_text("color", "true");
+		on.print_pending();
+	}
 	welcome();
 #ifdef TAU_PARSER_HAS_FTXUI
 	bool use_ftxui = !repo.get<bool>("legacy-repl");

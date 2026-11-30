@@ -129,12 +129,186 @@ bool realizability_has_game_operators(tref fm) {
 	});
 }
 
+// ── propositions: atoms or data subformulas ──────────────────────────────────
+//
+// Under `ltl-propositions atoms` a proposition of the skeleton stands for one
+// comparison over a stream. Under `subformulas` it stands for a data
+// subformula: a largest subformula that reads a stream and holds no node the
+// skeleton keeps (a temporal operator, a path quantifier, a semantic
+// negation, a time constraint). The Boolean structure inside it is decided
+// on the data, never by ltlsynt. Inside a temporal operator, the data
+// operands of a conjunction or a disjunction join one subformula; outside
+// every temporal operator they stay apart, because each top-level clause
+// starts at its own lookback (ltl_skeleton_with_testers).
+
+// The names the value of @p f depends on: its streams, its other free
+// variables and its uninterpreted constants.
+template <NodeType node>
+static std::set<std::string> formula_value_names(tref f) {
+	using tau = tree<node>;
+	std::set<std::string> names;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		names.insert("s:" + get_var_name<node>(v));
+	for (tref v : tau::get(f).get_free_vars())
+		if (!tau::get(v).child_is(tau::io_var))
+			names.insert("v:" + tau::get(v).to_str());
+	for (tref u : tau::get(f).select_all(is_uconst<node>))
+		names.insert("c:" + tau::get(u).to_str());
+	return names;
+}
+
+// The data subformulas `ltl-propositions hybrid` splits into their
+// comparisons, as the last extract_data_atoms of this thread found them: the
+// skeleton walk that follows the extraction reads them too.
+template <NodeType node>
+inline thread_local trefs split_subformulas;
+
+// A node the skeleton keeps.
+template <NodeType node>
+static bool is_skeleton_operator(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::constraint) || t.child_is(tau::constraint)
+		|| is_child_temporal_quantifier<node>(n);
+}
+
+// Whether an io_var of @p n reads a fixed step. Such a comparison stays a
+// proposition of its own: the step counter hoists or latches it
+// (collect_hoist_conjuncts, apply_step_counter_encoding).
+template <NodeType node>
+static bool reads_fixed_step(tref n) {
+	using tau = tree<node>;
+	for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v)) return true;
+	return false;
+}
+
+// Whether @p n reads one fixed step and nothing else: the step counter
+// relativizes such a proposition whole, at the step it reads, where every
+// value it reads is known.
+template <NodeType node>
+static bool reads_one_fixed_step(tref n) {
+	using tau = tree<node>;
+	std::optional<int_t> step;
+	for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) return false;
+		const int_t j = get_io_time_point<node>(v);
+		if (step && *step != j) return false;
+		step = j;
+	}
+	return step.has_value();
+}
+
+// Whether @p n is one proposition of the skeleton. A quantifier and a
+// definition call keep their comparisons apart: the data game encodes
+// streams, not bound variables, and a call is no formula yet. A negation
+// stays in the skeleton, so `δ` and `!δ` are one proposition. A subformula
+// reading one fixed step only is one (reads_one_fixed_step); one reading
+// any other fixed step is not.
+template <NodeType node>
+static bool is_data_proposition(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.has_child() || !has_io_var<node>(n)) return false;
+	if (is_aba_comparison<node>(n)) return true;
+	if (!ltl_subformula_propositions() || !t.is(tau::wff)
+		|| t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
+			return false;
+	for (tref s : split_subformulas<node>)
+		if (tau::subtree_equals(s, n)) return false;
+	return !t.find_top([](tref m) {
+		const auto& x = tau::get(m);
+		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ex)
+			|| x.child_is(tau::wff_all) || x.child_is(tau::wff_ref);
+	}) && (!reads_fixed_step<node>(n) || reads_one_fixed_step<node>(n));
+}
+
+// Whether the operand @p n of a conjunction or a disjunction joins the data
+// operands of its parent: a proposition reading no fixed step, or a
+// subformula that reads no stream and holds no node the skeleton keeps. A
+// comparison reading a fixed step stays apart, since the step counter may
+// erase it (collect_hoist_conjuncts) or latch it, and the group must not
+// change then.
+template <NodeType node>
+static bool is_data_operand(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
+		return is_data_operand<node>(t[0].first());
+	return (is_data_proposition<node>(n) && !reads_fixed_step<node>(n))
+		|| (!has_io_var<node>(n) && !t.find_top(is_skeleton_operator<node>));
+}
+
+// The operands of the conjunction or the disjunction @p n, through nested
+// nodes of the same operator: the parser nests `a || b || F(c)` as
+// `a || (b || F(c))`, and the group must not depend on that nesting.
+template <NodeType node>
+static trefs same_operator_operands(tref n) {
+	using tau = tree<node>;
+	const size_t nt = tau::get(n)[0].value.get_nt();
+	trefs out;
+	auto add = [&](auto& self, tref x) -> void {
+		const auto& t = tau::get(x);
+		tref y = t.child_is(tau::wff_parenthesis) ? t[0].first() : x;
+		if (tau::get(y).child_is(nt)) {
+			const auto& op = tau::get(y)[0];
+			for (size_t i = 0; i < op.children_size(); ++i)
+				self(self, op.child(i));
+		} else out.push_back(x);
+	};
+	const auto& op = tau::get(n)[0];
+	for (size_t i = 0; i < op.children_size(); ++i) add(add, op.child(i));
+	return out;
+}
+
+// The data operands of the conjunction or the disjunction @p n joined into
+// one proposition, or nullptr when @p n has fewer than two of them, none
+// reading a stream, or no other operand (@p n is then a proposition, or
+// none, of its own). The skeleton walker and the extraction both ask this,
+// so they agree on the tree.
+template <NodeType node>
+static tref data_operand_group(tref n) {
+	using tau = tree<node>;
+	if (!ltl_subformula_propositions()) return nullptr;
+	const auto& t = tau::get(n);
+	const bool conj = t.child_is(tau::wff_and);
+	if (!conj && !t.child_is(tau::wff_or)) return nullptr;
+	trefs data;
+	bool reads_stream = false, other = false;
+	for (tref c : same_operator_operands<node>(n)) {
+		if (!is_data_operand<node>(c)) { other = true; continue; }
+		data.push_back(c);
+		reads_stream = reads_stream || has_io_var<node>(c);
+	}
+	if (!other || !reads_stream || data.size() < 2) return nullptr;
+	// built as written: the hooks would simplify the group, and the
+	// walker must build the very same tree
+	use_hooks_guard<node> hooks_off(false);
+	tref g = data[0];
+	for (size_t i = 1; i < data.size(); ++i)
+		g = conj ? tau::build_wff_and(g, data[i])
+			: tau::build_wff_or(g, data[i]);
+	return is_data_proposition<node>(g) ? g : nullptr;
+}
+
 // ── extract_data_atoms ────────────────────────────────────────────────────────
 
-// Recursive helper: walk the AST.  Any ABA comparison that contains an io_var
-// is recorded as a data atom, whether or not it is inside a temporal operator
-// (`inside_temporal` does not gate it), so the atoms the S/T compile-away
-// pass puts at the top level of the conjunction reach the skeleton too.
+// Records @p n as a proposition unless an equal one is recorded.
+template <NodeType node>
+static void record_proposition(tref n,
+	std::vector<std::pair<tref, std::string>>& atoms)
+{
+	for (auto& [existing, _] : atoms)
+		if (tree<node>::subtree_equals(existing, n)) return;
+	atoms.emplace_back(n, "p" + std::to_string(atoms.size()));
+}
+
+// Recursive helper: walk the AST and record each proposition
+// (is_data_proposition), whether or not it is inside a temporal operator,
+// so the atoms the S/T compile-away pass puts at the top level of the
+// conjunction reach the skeleton too. Inside a temporal operator the data
+// operands of a conjunction or a disjunction join one proposition
+// (data_operand_group), as the skeleton walker reads them.
 template <NodeType node>
 static void collect_atoms(
     tref n,
@@ -155,12 +329,22 @@ static void collect_atoms(
 		return;
 	}
 
-	// If this is an ABA comparison with io_vars, record it as a data atom.
-	if (is_aba_comparison<node>(n) && has_io_var<node>(n)) {
-		for (auto& [existing, _] : atoms)
-			if (tau::subtree_equals(existing, n)) return; // deduplicate
-		std::string name = "p" + std::to_string(atoms.size());
-		atoms.emplace_back(n, std::move(name));
+	// Outside every temporal operator a conjunction or a disjunction is
+	// split into its clauses, as ltl_skeleton_with_testers splits it: each
+	// clause starts at its own lookback.
+	const bool clause_split = !inside_temporal
+		&& (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)
+			|| t.child_is(tau::wff_parenthesis));
+	if (!clause_split && is_data_proposition<node>(n)) {
+		record_proposition<node>(n, atoms);
+		return;
+	}
+
+	if (inside_temporal) if (tref g = data_operand_group<node>(n)) {
+		record_proposition<node>(g, atoms);
+		for (tref c : same_operator_operands<node>(n))
+			if (!is_data_operand<node>(c))
+				collect_atoms<node>(c, atoms, true);
 		return;
 	}
 
@@ -170,11 +354,67 @@ static void collect_atoms(
 }
 
 /** @internal @copydoc extract_data_atoms @endinternal */
-// Every ABA comparison over an io_var, under a temporal operator or not.
+// Every proposition (is_data_proposition), under a temporal operator or not.
 template <NodeType node>
 std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	std::vector<std::pair<tref, std::string>> atoms;
+	split_subformulas<node>.clear();
 	collect_atoms<node>(fm, atoms, false);
+	if (!ltl_hybrid_propositions()) return atoms;
+	using tau = tree<node>;
+	auto comparisons = [](tref f) {
+		return tau::get(f).select_all([](tref x) {
+			return is_aba_comparison<node>(x) && has_io_var<node>(x); });
+	};
+	// whether the comparisons @p a and @p b are one comparison or one the
+	// negation of the other: equal operands under the same or a
+	// complementary operator
+	auto overlap = [](tref a, tref b) {
+		if (tau::subtree_equals(a, b)) return true;
+		const auto& x = tau::get(a)[0];
+		const auto& y = tau::get(b)[0];
+		if (x.children_size() != 2 || y.children_size() != 2) return false;
+		static const std::pair<size_t, size_t> pairs[] = {
+			{ tau::bf_eq, tau::bf_neq }, { tau::bf_lt, tau::bf_nlt },
+			{ tau::bf_lteq, tau::bf_nlteq }, { tau::bf_gt, tau::bf_ngt },
+			{ tau::bf_gteq, tau::bf_ngteq } };
+		const size_t nx = x.value.nt, ny = y.value.nt;
+		bool complementary = false;
+		for (auto [p, q] : pairs)
+			if ((nx == p && ny == q) || (nx == q && ny == p))
+				complementary = true;
+		return complementary && tau::subtree_equals(x.child(0), y.child(0))
+			&& tau::subtree_equals(x.child(1), y.child(1));
+	};
+	// Each round splits a data subformula one of whose comparisons, or its
+	// negation, is a comparison of another proposition: the skeleton would
+	// lose what ties them, which the consistency constraints then rebuild
+	// at a higher cost. Splitting adds only comparisons the split one held,
+	// so the rounds end.
+	for (bool split = true; split; ) {
+		split = false;
+		std::vector<trefs> cmps;
+		for (const auto& [a, _] : atoms) cmps.push_back(comparisons(a));
+		for (size_t i = 0; i < atoms.size() && !split; ++i) {
+			if (is_aba_comparison<node>(atoms[i].first)) continue;
+			for (tref c : cmps[i]) {
+				for (size_t j = 0; j < atoms.size() && !split; ++j)
+					if (j != i) for (tref d : cmps[j])
+						if (overlap(c, d)) { split = true; break; }
+				if (split) break;
+			}
+			if (split) {
+				LOG_DEBUG << "Data subformula split, a comparison of it "
+					"belongs to another proposition: "
+					<< LOG_FM(atoms[i].first);
+				split_subformulas<node>.push_back(atoms[i].first);
+			}
+		}
+		if (split) {
+			atoms.clear();
+			collect_atoms<node>(fm, atoms, false);
+		}
+	}
 	return atoms;
 }
 
@@ -314,96 +554,89 @@ group_shift_families(const std::vector<std::pair<tref, std::string>>& atoms)
 	return families;
 }
 
-// Returns the temporal operator (F/U/R/W/S/T/G/...) enclosing a positional
-// atom of `atoms` within `n`'s subtree, or nullptr if none -- a temporal
-// operator gives a fixed-position fact ambiguous recurring semantics, so
-// hoisting refuses it.
-template <NodeType node>
-static tref find_positional_under_temporal_op(
-    tref n,
-    const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (!t.has_child()) return nullptr;
-	const auto& op = t[0];
-	if (is_child_temporal_quantifier<node>(n)) {
-		for (auto& [a, name] : atoms)
-			if (atom_is_positional<node>(a) && contains<node>(n, a))
-				return n;
-		return nullptr;
-	}
-	for (size_t i = 0; i < op.children_size(); ++i)
-		if (tref found = find_positional_under_temporal_op<node>(op.child(i), atoms))
-			return found;
-	return nullptr;
-}
-
 // Splits `fm` into maximal top-level conjuncts, descending through wff_and
 // and unconditionally through a wff_always's body -- G is transparent
 // scaffolding here, not a temporal wrapper of its own, so leaf classification
 // below does the real positional/relative split.
-// A leaf conjunct with a positional atom must be hoistable alone: mixing it
-// with relative-time content is fine as long as each ends up its own leaf
-// (a wff_and body under G splits into separate conjuncts); reaching a
-// positional atom through F/U/R/W/S/T is refused (an error); conjuncts
-// without positional content are left untouched.
+// A leaf conjunct whose atoms are all positional, with no F/U/R/W/S/T in
+// it, is hoisted; conjuncts without positional content are left
+// untouched. A conjunct that cannot be hoisted (it mixes a positional atom
+// with relative-time content, or holds a temporal operator) puts its
+// positional atoms in @p latched, and so does a hoistable conjunct sharing
+// one of them, since a hoisted conjunct's atoms leave the propositions:
+// each gets a latch (apply_step_counter_encoding).
 // Returns the conjuncts to hoist, in discovery order.
 template <NodeType node>
-static result<std::vector<tref>> collect_hoist_conjuncts(
+static std::vector<tref> collect_hoist_conjuncts(
     tref fm,
-    const std::vector<std::pair<tref, std::string>>& atoms)
+    const std::vector<std::pair<tref, std::string>>& atoms,
+    trefs& latched)
 {
 	using tau = tree<node>;
-	result<std::vector<tref>> r;
+	latched.clear();
 	bool any_positional = false;
 	for (auto& [a, name] : atoms)
 		if (atom_is_positional<node>(a)) { any_positional = true; break; }
-	if (!any_positional)
-		return r.with_assert_check_value(std::vector<tref>{});
+	if (!any_positional) return {};
 
-	std::vector<tref> hoist;
-	std::string fail_msg;
-	std::function<bool(tref)> walk = [&](tref n) -> bool {
+	auto is_atom = [&](tref n) {
+		for (auto& [a, name] : atoms)
+			if (tau::subtree_equals(a, n)) return true;
+		return false;
+	};
+	// the leaf conjuncts holding a positional atom, each with its atoms and
+	// whether it can be hoisted
+	struct leaf { tref n; trefs positional; bool hoistable; };
+	std::vector<leaf> leaves;
+	std::function<void(tref)> walk = [&](tref n) {
 		const auto& t = tau::get(n);
-		if (t.has_child()) {
+		// a conjunction that is one proposition is one leaf
+		if (t.has_child() && !is_atom(n)) {
 			const auto& op = t[0];
 			if (op.value.nt == tau::wff_and) {
-				if (!walk(op.first())) return false;
-				return walk(op.second());
+				walk(op.first());
+				walk(op.second());
+				return;
 			}
-			if (op.value.nt == tau::wff_always)
-				return walk(op.first());
+			if (op.value.nt == tau::wff_always) {
+				walk(op.first());
+				return;
+			}
 		}
-		// n is a leaf (maximal) top-level conjunct.
-		bool has_pos = false, has_nonpos = false;
+		leaf l{ n, {}, true };
 		for (auto& [a, name] : atoms) {
 			if (!contains<node>(n, a)) continue;
-			if (atom_is_positional<node>(a)) has_pos = true;
-			else has_nonpos = true;
+			if (atom_is_positional<node>(a)) l.positional.push_back(a);
+			else l.hoistable = false;
 		}
-		if (!has_pos) return true; // no positional content -- not this pass's concern
-		if (has_nonpos) {
-			fail_msg = "conjunct '" + tau::get(n).to_str() + "' mixes a positional "
-				"atom with relative-time content in the same conjunct; not "
-				"yet supported (no single evaluation step is defined for "
-				"the mix)";
-			return false;
-		}
-		if (tref bad = find_positional_under_temporal_op<node>(n, atoms)) {
-			fail_msg = "positional atom under '" + tau::get(bad).to_str() + "' "
-				"is not yet supported (a temporal operator gives a "
-				"fixed-position fact recurring semantics that has not "
-				"been derived from the interpreter yet)";
-			return false;
-		}
-		hoist.push_back(n);
-		return true;
+		if (l.positional.empty()) return;
+		// the guard of a hoisted conjunct reads its Boolean shape at one
+		// step, so a temporal operator anywhere in it latches instead
+		if (t.find_top(is_child_temporal_quantifier<node>))
+			l.hoistable = false;
+		leaves.push_back(std::move(l));
 	};
-	if (!walk(fm))
-		return r.with_assert_check_error(code::unsupported_operation,
-			fail_msg);
-	return r.with_assert_check_value(std::move(hoist));
+	walk(fm);
+	auto is_latched = [&](tref a) {
+		return std::any_of(latched.begin(), latched.end(),
+			[&](tref b) { return tau::subtree_equals(a, b); });
+	};
+	for (bool grew = true; grew; ) {
+		grew = false;
+		for (auto& l : leaves) {
+			if (l.hoistable && std::any_of(l.positional.begin(),
+				l.positional.end(), is_latched)) l.hoistable = false;
+			if (l.hoistable) continue;
+			for (tref a : l.positional)
+				if (!is_latched(a)) { latched.push_back(a); grew = true; }
+		}
+	}
+	std::vector<tref> hoist;
+	for (auto& l : leaves)
+		if (l.hoistable) hoist.push_back(l.n);
+		else LOG_DEBUG << "Conjunct not hoistable, its positional atoms "
+			"get a latch: " << LOG_FM(l.n);
+	return hoist;
 }
 
 // ── Propositional LTL skeleton (one walker) ─────────────────────────────────
@@ -519,6 +752,191 @@ inline std::string step_guarded(int_t k, const std::string& p,
 	if (k <= 0 || !c.temporal || ltl_skeleton_without_warm_up) return p;
 	std::string g = step_guard_prop(k);
 	return "(" + g + (c.pos == c.univ ? " -> " : " & ") + p + ")";
+}
+
+// The propositions the skeleton walker adds while it walks: the warm-up
+// variants of a data subformula (guarded_proposition). solve_ltl_aba sets
+// it for its walk; without it a variant that is no constant is refused.
+template <NodeType node>
+inline thread_local std::vector<std::pair<tref, std::string>>*
+	skeleton_added_props = nullptr;
+
+// The positional atoms apply_step_counter_encoding latched, each with the
+// skeleton text that stands for it at every occurrence. solve_ltl_aba sets
+// it for its walk.
+template <NodeType node>
+inline thread_local std::vector<std::pair<tref, std::string>>*
+	skeleton_latched_atoms = nullptr;
+
+// Whether the equalities @p a and @p b, each of one variable and one BA
+// constant, compare the same variable with different constants, so no run
+// makes both true: the values of one fixed step that
+// hold_fixed_steps_beside_relative splits a comparison into.
+template <NodeType node>
+static bool latched_atoms_exclusive(tref a, tref b) {
+	using tau = tree<node>;
+	auto parts = [](tref atom) -> std::pair<tref, tref> {
+		const auto& t = tau::get(atom);
+		if (!t.has_child() || t[0].value.nt != tau::bf_eq
+			|| t[0].children_size() != 2) return { nullptr, nullptr };
+		auto is_var = [](tref s) {
+			const auto& sd = tau::get(s);
+			return sd.child_is(tau::variable) && sd[0].child_is(tau::io_var);
+		};
+		auto is_const = [](tref s) {
+			return tau::get(s).child_is(tau::ba_constant);
+		};
+		tref l = t[0].child(0), r = t[0].child(1);
+		if (is_var(l) && is_const(r)) return { l, r };
+		if (is_const(l) && is_var(r)) return { r, l };
+		return { nullptr, nullptr };
+	};
+	auto [va, ca] = parts(a);
+	auto [vb, cb] = parts(b);
+	return va && vb && tau::subtree_equals(va, vb)
+		&& !tau::subtree_equals(tau::get(ca).first(), tau::get(cb).first());
+}
+
+// @p n with each comparison reading lookback @p L or more replaced by a
+// constant: @p value where the comparison sits under an even number of
+// negations, its complement under an odd one. nullptr for a node the
+// replacement does not cross.
+template <NodeType node>
+static tref inactive_variant(tref n, int_t L, bool value) {
+	using tau = tree<node>;
+	auto inactive = [L](tref m) {
+		return is_aba_comparison<node>(m) && has_io_var<node>(m)
+			&& body_max_lookback<node>(m) >= L;
+	};
+	if (inactive(n)) return value ? tau::_T() : tau::_F();
+	const auto& t = tau::get(n);
+	if (!t.has_child() || !t.find_top(inactive)) return n;
+	const auto& op = t[0];
+	auto var = [&](tref x, bool v) { return inactive_variant<node>(x, L, v); };
+	auto both = [](tref a, tref b) { return a && b; };
+	switch (op.value.nt) {
+	case tau::wff_parenthesis: return var(op.first(), value);
+	case tau::wff_neg: {
+		tref x = var(op.first(), !value);
+		return x ? tau::build_wff_neg(x) : nullptr;
+	}
+	case tau::wff_and:
+	case tau::wff_or: {
+		tref out = nullptr;
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			tref x = var(op.child(i), value);
+			if (!x) return nullptr;
+			out = !out ? x : op.value.nt == tau::wff_and
+				? tau::build_wff_and(out, x) : tau::build_wff_or(out, x);
+		}
+		return out;
+	}
+	case tau::wff_imply: {
+		tref a = var(op.first(), !value), b = var(op.second(), value);
+		return both(a, b) ? tau::build_wff_or(tau::build_wff_neg(a), b)
+			: nullptr;
+	}
+	case tau::wff_rimply: {
+		tref a = var(op.second(), !value), b = var(op.first(), value);
+		return both(a, b) ? tau::build_wff_or(tau::build_wff_neg(a), b)
+			: nullptr;
+	}
+	// both polarities: expanded, then each occurrence replaced on its own
+	case tau::wff_equiv:
+	case tau::wff_xor: {
+		tref a = op.first(), b = op.second();
+		tref na = tau::build_wff_neg(a), nb = tau::build_wff_neg(b);
+		tref e = op.value.nt == tau::wff_equiv
+			? tau::build_wff_or(tau::build_wff_and(a, b),
+				tau::build_wff_and(na, nb))
+			: tau::build_wff_or(tau::build_wff_and(a, nb),
+				tau::build_wff_and(na, b));
+		return var(e, value);
+	}
+	case tau::wff_conditional: {
+		tref cnd = op.first();
+		return var(tau::build_wff_or(
+			tau::build_wff_and(cnd, op.second()),
+			tau::build_wff_and(tau::build_wff_neg(cnd), op.third())),
+			value);
+	}
+	default: return nullptr;
+	}
+}
+
+// The name of the proposition for @p f, added through skeleton_added_props
+// when no proposition of @p atoms or of the added ones is equal to it; ""
+// when it has to be added and no walk collects added propositions.
+template <NodeType node>
+static std::string proposition_for(tref f,
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	using props = std::vector<std::pair<tref, std::string>>;
+	auto* added = skeleton_added_props<node>;
+	const std::initializer_list<const props*> lists = { &atoms, added };
+	for (const auto* list : lists)
+		if (list) for (const auto& [a, name] : *list)
+			if (tree<node>::subtree_equals(a, f)) return name;
+	if (!added) return "";
+	size_t next = 0;
+	for (const auto* list : lists)
+		if (list) for (const auto& [_, name] : *list)
+			if (name.size() > 1 && name[0] == 'p'
+				&& std::all_of(name.begin() + 1, name.end(), ::isdigit))
+					next = std::max(next,
+						(size_t) std::stoull(name.substr(1)) + 1);
+	std::string name = "p" + std::to_string(next);
+	added->emplace_back(f, name);
+	LOG_DEBUG << "Warm-up variant of a data subformula added as " << name
+		<< ": " << LOG_FM(f);
+	return name;
+}
+
+// The skeleton of the proposition @p p for the data subformula @p n in
+// context @p c. A comparison reading lookback k is inactive before step k,
+// as step_guarded reads it. A subformula whose comparisons read lookbacks
+// L1 < … < Lm stands, before step Lj, for its variant with the comparisons
+// reading Lj or more inactive (inactive_variant): each such variant is a
+// proposition of its own, or a constant, under the guard of its step.
+template <NodeType node>
+static result<std::string> guarded_proposition(tref n, const std::string& p,
+	const skel_ctx& c,
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	using tau = tree<node>;
+	result<std::string> r;
+	if (is_aba_comparison<node>(n))
+		return r.with_value(step_guarded(body_max_lookback<node>(n), p, c));
+	if (!c.temporal || ltl_skeleton_without_warm_up) return r.with_value(p);
+	std::set<int_t> levels;
+	for (tref m : tau::get(n).select_all([](tref x) {
+		return is_aba_comparison<node>(x) && has_io_var<node>(x); }))
+			if (int_t k = body_max_lookback<node>(m); k > 0)
+				levels.insert(k);
+	// the value an inactive comparison takes makes its literal hold where
+	// it is asked for and fail where it would witness
+	const bool value = c.pos == c.univ;
+	std::string out = p;
+	for (auto it = levels.rbegin(); it != levels.rend(); ++it) {
+		const std::string g = step_guard_prop(*it);
+		tref v = inactive_variant<node>(n, *it, value);
+		if (!v) return r.with_error(code::unsupported_operation,
+			"the LTL skeleton cannot start a data subformula whose "
+			"comparisons read different lookbacks across this operator; "
+			"realizability could not be decided",
+			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
+		TAU_TRY(tref nv, normalize_non_temp<node>(v));
+		if (tau::get(nv).equals_T()) { out = "(" + g + " -> " + out + ")"; continue; }
+		if (tau::get(nv).equals_F()) { out = "(" + g + " & " + out + ")"; continue; }
+		std::string q = proposition_for<node>(v, atoms);
+		if (q.empty()) return r.with_error(code::unsupported_operation,
+			"a data subformula whose comparisons read different lookbacks "
+			"needs a proposition for its warm-up, and this skeleton adds "
+			"none; realizability could not be decided",
+			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
+		out = "((" + g + " & " + out + ") | (!" + g + " & " + q + "))";
+	}
+	return r.with_value(out);
 }
 
 // Whether an operand of the S or T node @p op holds a future operator.
@@ -643,9 +1061,13 @@ static result<std::string> skeleton_wff_with_testers(
 	auto nt = t[0].value.nt;
 	const auto& inner = t[0];
 
+	if (const auto* latched = skeleton_latched_atoms<node>)
+		for (const auto& [a, text] : *latched)
+			if (tau::subtree_equals(a, n)) return r.with_value(text);
+
 	auto prop = find_prop<node>(n, atoms);
 	if (!prop.empty())
-		return r.with_value(step_guarded(body_max_lookback<node>(n), prop, c));
+		return guarded_proposition<node>(n, prop, c, atoms);
 
 	auto sk = [&](tref x, skel_ctx cx) {
 		return skeleton_str_with_testers<node>(x, atoms, testers, cx);
@@ -657,6 +1079,71 @@ static result<std::string> skeleton_wff_with_testers(
 			return is_aba_comparison<node>(m) && has_io_var<node>(m)
 				&& body_max_lookback<node>(m) > 0; }) != nullptr;
 	};
+
+	// A latched atom of a later step reads the future (F(...)), which would
+	// make a past operand read the future. It has one value on the run, so
+	// S or T is the disjunction over the values of its latched atoms, read
+	// once at the operator's step. Only the assignments a run can give are
+	// written: the values of one split fixed step are exclusive, so w bits
+	// give 2^w + 1 cases and not 2^(2^w).
+	if (auto* latched = skeleton_latched_atoms<node>;
+		latched && (nt == tau::wff_since || nt == tau::wff_trigger))
+	{
+		std::vector<size_t> read;
+		for (size_t i = 0; i < latched->size(); ++i)
+			if ((*latched)[i].second.find("F(") != std::string::npos
+				&& contains<node>(n, (*latched)[i].first))
+					read.push_back(i);
+		if (!read.empty()) {
+			std::vector<std::string> texts;
+			for (size_t i : read) texts.push_back((*latched)[i].second);
+			auto restore = [&]() {
+				for (size_t j = 0; j < read.size(); ++j)
+					(*latched)[read[j]].second = texts[j];
+			};
+			auto exclusive = [&](size_t x, size_t y) {
+				return latched_atoms_exclusive<node>(
+					(*latched)[read[x]].first, (*latched)[read[y]].first);
+			};
+			// every assignment with no two exclusive atoms true
+			std::vector<std::vector<bool>> assignments{ {} };
+			for (size_t j = 0; j < read.size(); ++j) {
+				std::vector<std::vector<bool>> next;
+				for (auto& on : assignments) {
+					bool can = true;
+					for (size_t o = 0; o < j && can; ++o)
+						can = !(on[o] && exclusive(o, j));
+					if (can) {
+						next.push_back(on);
+						next.back().push_back(true);
+					}
+					on.push_back(false);
+					next.push_back(std::move(on));
+				}
+				assignments = std::move(next);
+			}
+			std::string cases;
+			for (const auto& on : assignments) {
+				std::string lits;
+				for (size_t i = 0; i < read.size(); ++i) {
+					(*latched)[read[i]].second = on[i] ? "1" : "0";
+					// false beside an exclusive true atom goes unsaid
+					bool implied = false;
+					for (size_t o = 0; o < read.size() && !on[i]; ++o)
+						implied = implied || (on[o] && exclusive(o, i));
+					if (!implied) lits += std::string(on[i] ? "" : "!")
+						+ texts[i] + " & ";
+				}
+				auto rv = skeleton_wff_with_testers<node>(n, atoms, testers,
+					c);
+				restore();
+				TAU_TRY(auto with, std::move(rv));
+				cases += std::string(cases.empty() ? "" : " | ") + "("
+					+ lits + with + ")";
+			}
+			return r.with_value("(" + cases + ")");
+		}
+	}
 
 	switch (nt) {
 	case tau::wff_t: return r.with_value("1");
@@ -670,9 +1157,26 @@ static result<std::string> skeleton_wff_with_testers(
 		// N-ary: every child, not only the first two
 		const std::string op = nt == tau::wff_and ? " & " : " | ";
 		std::string out;
-		for (size_t i = 0; i < inner.children_size(); ++i) {
-			TAU_TRY(auto x, sk(inner.child(i), c));
-			out += (i ? op : "") + x;
+		// inside a temporal operator the data operands are one proposition
+		tref group = c.temporal ? data_operand_group<node>(n) : nullptr;
+		if (group) {
+			// a rewrite after the extraction can leave a group the
+			// extraction did not see; it joins the propositions then
+			auto name = proposition_for<node>(group, atoms);
+			if (name.empty()) return r.with_error(code::unsupported_operation,
+				"the LTL skeleton has no proposition for a group of data "
+				"operands; realizability could not be decided",
+				{{label::value, truncate_for_message(TAU_TO_STR(group))}});
+			TAU_TRY(out, guarded_proposition<node>(group, name, c, atoms));
+		}
+		trefs operands;
+		if (group) operands = same_operator_operands<node>(n);
+		else for (size_t i = 0; i < inner.children_size(); ++i)
+			operands.push_back(inner.child(i));
+		for (tref x : operands) {
+			if (group && is_data_operand<node>(x)) continue;
+			TAU_TRY(auto sx, sk(x, c));
+			out += (out.empty() ? "" : op) + sx;
 		}
 		return r.with_value("(" + out + ")");
 	}
@@ -801,8 +1305,8 @@ static result<std::string> skeleton_wff_with_testers(
 	default: {
 		if (has_io_var<node>(n)) {
 			auto p2 = find_prop<node>(n, atoms);
-			if (!p2.empty()) return r.with_value(step_guarded(
-				body_max_lookback<node>(n), p2, c));
+			if (!p2.empty())
+				return guarded_proposition<node>(n, p2, c, atoms);
 			// e.g. a data quantifier under a temporal operator: no
 			// proposition stands for it, and a constant would decide it
 			return r.with_error(code::unsupported_operation,
@@ -886,33 +1390,47 @@ ltl_skeleton_with_testers(
 	// whole by X^k, which the per-literal guards alone cannot express for
 	// an until (its blocked witness would still demand the left arm). A
 	// clause that reads no past starts at step 0, so an always beside a
-	// sometimes with a lookback keeps its full reach.
-	trefs clauses;
-	std::function<void(tref)> split = [&](tref n) {
-		if (const auto& t = tau::get(n); t.child_is(tau::wff_and)) {
-			split(t[0].first());
-			split(t[0].second());
-		} else clauses.push_back(n);
-	};
-	split(fm);
-	std::string skel;
-	for (tref clause : clauses) {
-		TAU_TRY(auto cs, skeleton_str_with_testers<node>(clause, atoms, testers));
+	// sometimes with a lookback keeps its full reach. The normal form
+	// distributes a conjunction over a disjunction, so the clauses are
+	// read through the top-level disjunctions as well, each shifted by
+	// its own lookback: `always A && (sometimes B || sometimes C)` keeps B
+	// and C from step 0 whatever A reads, as it does before the
+	// distribution.
+	std::function<result<std::string>(tref, bool)> clauses =
+		[&](tref n, bool top) -> result<std::string>
+	{
+		result<std::string> r;
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis))
+			return clauses(t[0].first(), top);
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			const bool conj = t.child_is(tau::wff_and);
+			const std::string op = conj ? " & " : " | ";
+			std::string out;
+			for (size_t i = 0; i < t[0].children_size(); ++i) {
+				TAU_TRY(auto x, clauses(t[0].child(i), false));
+				out += (i ? op : "") + x;
+			}
+			// the top-level conjunction is the skeleton, written bare
+			return r.with_value(top && conj ? out : "(" + out + ")");
+		}
+		TAU_TRY(auto cs, skeleton_str_with_testers<node>(n, atoms, testers));
 		// a clause with no temporal operator, such as the root witness of
 		// a CTL* E, has no step guard but reads its lookback all the same
-		const auto ks = collect_step_guards<node>(clause);
+		const auto ks = collect_step_guards<node>(n);
 		const int_t k = ltl_skeleton_without_warm_up ? 0
 			: std::max(ks.empty() ? 0 : *ks.rbegin(),
-				body_max_lookback<node>(clause));
+				body_max_lookback<node>(n));
 		// Spot's `X` is the weak next of LTLf: a trace may end before it. A
 		// clause that cannot hold past the end needs its witness inside the
 		// trace, so it takes the strong one.
 		const std::string next = ltl_finite_decision
-			&& value_past_trace_end<node>(clause) == false ? "X[!](" : "X(";
+			&& value_past_trace_end<node>(n) == false ? "X[!](" : "X(";
 		for (int_t i = k; i > 0; --i)
 			cs = next + cs + ")";
-		skel += (skel.empty() ? "(" : " & (") + cs + ")";
-	}
+		return r.with_value("(" + cs + ")");
+	};
+	TAU_TRY(std::string skel, clauses(fm, true));
 	return r.with_value(std::make_pair(std::move(skel), std::move(testers)));
 }
 

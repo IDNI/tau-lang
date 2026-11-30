@@ -6,9 +6,11 @@
 // of which can stand for one bit (`o1[t] = 1`, `o1[t] = 0`), and over
 // atoms that read the past. Here each atom becomes a Boolean formula over
 // the bits of its streams, a past read `x[t-k]` a history output tied by
-// `G(x <-> X h)`, a read `x[k]` of a fixed position an output that holds
-// x's value at step k from step 0 on, and ltlsynt synthesizes and verifies a circuit
-// (`--aiger --verify`). The bookkeeping outputs (history and fixed copies,
+// `G(x <-> X h)`, and ltlsynt synthesizes and verifies a circuit
+// (`--aiger --verify`). The pipeline reads a fixed position `x[k]` at step
+// k (step counter, latches, held copies); one left in an atom becomes an
+// output that holds x's value at step k from step 0 on, so it must be no
+// input of a later step. The bookkeeping outputs (history and fixed copies,
 // step guards, step counters, temporal testers) are removed from it, which changes no other
 // output, so the circuit shipped is the one Spot checked. The same game
 // gives the Mealy machine a table program plays (bit_machine_of).
@@ -113,12 +115,58 @@ result<std::string> bit_term(tref n, bits& b) {
 		{{label::value, truncate_for_message(TAU_TO_STR(n))}});
 }
 
-// A comparison of bv[1] terms as a Boolean formula.
+// A comparison of bv[1] terms, or a data subformula over such comparisons
+// (ltl-propositions subformulas), as a Boolean formula.
 template <NodeType node>
 result<std::string> bit_atom(tref atom, bits& b) {
 	using tau = tree<node>;
 	result<std::string> r;
 	const auto& t = tau::get(atom);
+	if (t.has_child()) {
+		const auto& op = t[0];
+		auto sub = [&](size_t i) { return bit_atom<node>(op.child(i), b); };
+		auto nary = [&](const char* s) -> result<std::string> {
+			result<std::string> r;
+			std::string out;
+			for (size_t i = 0; i < op.children_size(); ++i) {
+				TAU_TRY(auto x, sub(i));
+				out += (i ? s : "") + x;
+			}
+			return r.with_value("(" + out + ")");
+		};
+		auto bin = [&](size_t a, const char* s, size_t c, bool neg_a)
+			-> result<std::string>
+		{
+			result<std::string> r;
+			TAU_TRY(auto x, sub(a));
+			TAU_TRY(auto y, sub(c));
+			return r.with_value("(" + std::string(neg_a ? "!" : "") + x
+				+ s + y + ")");
+		};
+		switch (op.get_type()) {
+		case tau::wff_t: return r.with_value("1");
+		case tau::wff_f: return r.with_value("0");
+		case tau::wff_parenthesis: return sub(0);
+		case tau::wff_neg: {
+			TAU_TRY(auto x, sub(0));
+			return r.with_value("!" + x);
+		}
+		case tau::wff_and: return nary(" & ");
+		case tau::wff_or: return nary(" | ");
+		case tau::wff_imply: return bin(0, " | ", 1, true);
+		case tau::wff_rimply: return bin(1, " | ", 0, true);
+		case tau::wff_equiv: return bin(0, " <-> ", 1, false);
+		case tau::wff_xor: return bin(0, " xor ", 1, false);
+		case tau::wff_conditional: {
+			TAU_TRY(auto c, sub(0));
+			TAU_TRY(auto x, sub(1));
+			TAU_TRY(auto y, sub(2));
+			return r.with_value("((" + c + " & " + x + ") | (!" + c
+				+ " & " + y + "))");
+		}
+		default: break;
+		}
+	}
 	if (!t.has_child() || t[0].children_size() != 2)
 		return r.with_error(code::unsupported_operation,
 			"the AIGER export takes comparisons of bits only",
@@ -322,8 +370,8 @@ result<bool> same_verdict(tref fm, bool realizable) {
  * where the strategy leaves an output free, `run` picks it per step and the
  * circuit fixes it.
  * @return The circuit; an error for a formula outside the fragment (a
- * non-bv[1] stream, an input at a fixed position after step 0 under a
- * temporal operator, a CTL* operator, the update stream, an atom that is
+ * non-bv[1] stream, an input at a fixed position after step 0 left in an
+ * atom, a CTL* operator, the update stream, an atom that is
  * not a comparison of bits), for an unrealizable formula, and when
  * ltlsynt's verdict on the circuit's formula differs from the one
  * `realizable` gives.

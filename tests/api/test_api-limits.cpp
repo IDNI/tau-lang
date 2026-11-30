@@ -151,6 +151,28 @@ TEST_SUITE("Tau API - runtime limits") {
 		ltl_algorithm_param = saved;
 	}
 
+	TEST_CASE("ltl propositions: the setter, the getter and the option "
+		"write one value") {
+		const std::string saved = ltl_propositions_param;
+		CHECK( tau_api::get_ltl_propositions() == "hybrid" );
+		for (const char* mode : { "atoms", "subformulas", "hybrid" }) {
+			REQUIRE( tau_api::set_ltl_propositions(mode).has_value() );
+			CHECK( tau_api::get_ltl_propositions() == mode );
+			CHECK( idni::options().get_text("ltl-propositions").value()
+				== mode );
+		}
+		REQUIRE( idni::options().set_text("ltl-propositions", "atoms")
+			.has_value() );
+		CHECK( tau_api::get_ltl_propositions() == "atoms" );
+		CHECK_FALSE( ltl_subformula_propositions() );
+		CHECK_FALSE( tau_api::set_ltl_propositions("terms").has_value() );
+		CHECK( tau_api::get_ltl_propositions() == "atoms" );
+		CHECK_FALSE( idni::options().set_text("ltl-propositions", "terms")
+			.has_value() );
+		CHECK( tau_api::get_ltl_propositions() == "atoms" );
+		ltl_propositions_param = saved;
+	}
+
 	TEST_CASE("ltl QE cap: environment and setter write one value") {
 		const size_t saved = ltl_qe_max_vars_param;
 		CHECK( ltl_qe_max_vars() == saved );
@@ -242,6 +264,9 @@ TEST_SUITE("Tau API - runtime limits") {
 			{ "TAU_LTL_SELF_CHECK_STEPS",
 				&ltl_self_check_steps_param,
 				&ltl_self_check_steps },
+			{ "TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS",
+				&ltl_fixed_step_split_max_bits_param,
+				&ltl_fixed_step_split_max_bits },
 			{ "TAU_LTL_REFINEMENT_ROUNDS",
 				&ltl_max_refinement_rounds_param,
 				&ltl_max_refinement_rounds },
@@ -807,6 +832,25 @@ TEST_SUITE("Tau API - runtime limits") {
 			&ltl_data_fixpoint_rounds_param);
 		check(&tau_api::set_ltl_self_check_steps,
 			&ltl_self_check_steps_param);
+		check(&tau_api::set_ltl_fixed_step_split_max_bits,
+			&ltl_fixed_step_split_max_bits_param);
+		{
+			// each bit doubles the cases of the split, so it reads at most 16
+			const size_t saved = ltl_fixed_step_split_max_bits_param;
+			tau_api::set_ltl_fixed_step_split_max_bits(20);
+			CHECK( tau_api::get_ltl_fixed_step_split_max_bits() == 16 );
+			tau_api::set_ltl_fixed_step_split_max_bits(saved);
+		}
+		check(&tau_api::set_ltl_max_game_aps, &ltl_max_game_aps_param);
+		{
+			// the game enumerates 1 << n assignments, so it reads at most 30
+			const size_t saved = ltl_max_game_aps_param;
+			tau_api::set_ltl_max_game_aps(40);
+			CHECK( tau_api::get_ltl_max_game_aps() == 30 );
+			tau_api::set_ltl_max_game_aps(12);
+			CHECK( tau_api::get_ltl_max_game_aps() == 12 );
+			tau_api::set_ltl_max_game_aps(saved);
+		}
 		check(&tau_api::set_ltl_window_max_paths,
 			&ltl_window_max_paths_param);
 		check(&tau_api::set_ltl_closed_regions_timeout,

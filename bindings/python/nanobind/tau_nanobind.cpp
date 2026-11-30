@@ -343,6 +343,17 @@ NB_MODULE(tau, m) {
 			"ltl-minimize-strategy (--ltl-strategy-max-states); "
 			"above it ltlsynt is asked again with SAT minimisation, "
 			"then the verdict is UNKNOWN. Default 0 = no bound." },
+		{ "set_ltl_fixed_step_split_max_bits",
+			&tau_api::set_ltl_fixed_step_split_max_bits,
+			"Widest bitvector whose later fixed step, compared with "
+			"step t under since or trigger, is split into its values "
+			"(--ltl-fixed-step-split-max-bits); a wider one answers "
+			"UNKNOWN. Default 2, 0 = never split, at most 16." },
+		{ "set_ltl_max_game_aps",
+			&tau_api::set_ltl_max_game_aps,
+			"Most atomic propositions of the product game of "
+			"Algorithm D (--ltl-max-game-aps); a larger game answers "
+			"UNKNOWN. Default 30, at most 30, 0 = 30." },
 		{ "set_ltl_data_fixpoint_rounds",
 			&tau_api::set_ltl_data_fixpoint_rounds,
 			"Rounds of one data fixpoint: a strategy checked against "
@@ -435,6 +446,12 @@ NB_MODULE(tau, m) {
 		"The ltlsynt watchdog in seconds in force; 0 = off.");
 	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
 		"The omcat synthesis algorithm in force: A, B, D or auto.");
+	m.def("get_ltl_parameters", &tau_api::get_ltl_parameters,
+		"The reading of the parameters of a program-set expression in "
+		"force: existential or universal.");
+	m.def("get_ltl_propositions", &tau_api::get_ltl_propositions,
+		"What one proposition of an LTL skeleton stands for: atoms, "
+		"subformulas or hybrid.");
 
 	struct flag_setter {
 		const char* name;
@@ -482,6 +499,27 @@ NB_MODULE(tau, m) {
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
 		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
 		"(--ltl-alg); the empty string reads as auto.");
+	m.def("set_ltl_parameters",
+		[](const std::string& reading) {
+			raise_if_init_failed();
+			return to_py_result(tau_api::set_ltl_parameters(reading));
+		}, "reading"_a,
+		"How the uninterpreted constants of a program-set expression are "
+		"read (--ltl-parameters): existential, the program chooses each "
+		"value once, or universal, the expression must be nonempty for "
+		"every value, which the program may read. Returns a result; any "
+		"other word is an error that leaves the reading as it was.");
+	m.def("set_ltl_propositions",
+		[](const std::string& mode) {
+			raise_if_init_failed();
+			return to_py_result(tau_api::set_ltl_propositions(mode));
+		}, "mode"_a,
+		"What one proposition of an LTL skeleton stands for "
+		"(--ltl-propositions): atoms, one comparison over a stream; "
+		"subformulas, one data subformula; or hybrid, a data subformula "
+		"that shares no comparison with another proposition and its "
+		"comparisons otherwise. Returns a result; any other word is an "
+		"error that leaves the mode as it was.");
 	m.def("tref_count", &tau_api::tref_count,
 		"Live interned tree node count, what set_tref_budget caps.");
 

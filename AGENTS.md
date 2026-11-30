@@ -77,7 +77,9 @@ builds MSVC with cl.exe (`release-msvc-cl-all`) and with clang-cl
 `ilammy/msvc-dev-cmd`; a producer's `vcvars64.bat` search is
 only a local fallback. Boost builds with cl.exe for every MSVC preset. cvc5 does not
 build with cl.exe, so its producer builds it with the Visual Studio clang-cl for every
-MSVC preset, with CaDiCaL from `cmake/cvc5-msvc/cadical.cmake` and GMP from a pinned vcpkg.
+MSVC preset, with CaDiCaL from `cmake/cvc5-msvc/cadical.cmake`, GMP from a pinned vcpkg
+and the empty toolchain file `cmake/cvc5-msvc/toolchain.cmake`, which CMake 4.5 needs
+for the compile checks of cvc5's configure.
 That package holds the cvc5 library only: cvc5's parser library does not link as a DLL
 of its own there, and tau uses neither it nor the cvc5 binary.
 The ids record these builders, so the cl and clang-cl presets share one Boost package
@@ -136,8 +138,11 @@ Notes:
 `tau gen` (also spelled `tau codegen`) writes an artifact folder with its own
 `CMakePresets.json`. `tau compile` builds it. Without `--preset` the build is
 native: it uses the SDK of the running tau (`<build>/sdk` for a build tree,
-else the installed box beside the binary), cmake's compiler and a `Release`
-build type unless a `-DCMAKE_BUILD_TYPE` is given. `./dev compile <dir>`
+else the installed box beside the binary), the compiler that built that SDK
+and a `Release` build type unless a `-DCMAKE_BUILD_TYPE` is given. A host
+platform's preset (`release`, `devel`, `debug` and their `-gcc` twins) also
+builds with the compiler of its SDK, since only that compiler links the
+archive's explicit instantiations. `./dev compile <dir>`
 builds an artifact the same way, native without `--preset` from
 `build/release/sdk`. `--cxx` or `TAU_CXX` names the compiler, and the flag
 wins. `--preset` takes a platform name or any `./dev preset` name, which maps
@@ -153,16 +158,17 @@ Key CMake options (forwarded from anywhere on the command line):
 - `-DTAU_BUILD_TESTS=ON` — build all test types (already ON in `*-tests`/`*-all` presets)
 - `-DTAU_BUILD_UNIT_TESTS=ON` — unit tests only
 - `-DTAU_BUILD_INTEGRATION=ON` — integration tests only
+- `-DTAU_BUILD_BA_TESTS=OFF` — leave out the suites the pack's algebras and backends own, which the unit and the integration tests otherwise bring (the macOS CI jobs split the suite in two shards with it)
 - `-DTAU_BUILD_EXECUTABLE=ON` — build the `tau` CLI (already ON in `*-tau`/`*-all` presets)
 - `-DTAU_ARTIFACT_PREINST=ON` — pre-instantiate the artifact pack in libTAU.a for faster `tau compile` (defaults to `TAU_BUILD_EXECUTABLE`, sticky once set)
 - `-DTAU_BUILD_STATIC_LIBRARY=ON` — install the tau SDK (libTAU.a, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>`. The `*-packages-*` presets set it
 - `-DTAU_LOG_CHANNELS=ON` — enable debug/trace logging
 - `-DTAU_REQUIRE_LTLSYNT=ON` — register a test that fails when `ltlsynt` cannot run, so a build without it does not pass with the LTL suites skipped
-- `-DTAU_TEST_MEASURE=ON` — run every test process through `scripts/ci/measure-test.sh`, which records its wall, user and system time and its peak memory in `<build>/measure/<test>.jsonl` (needs GNU time). The doctest listener writes the time and peak memory of every case to `<build>/benchmarks/<suite>.json` in every build, and the `release-tests`/`release-all` test presets write ctest's junit to `<build>/Testing/junit.xml`; `scripts/ci/benchmark-collect.py` merges the three into one record. The Benchmarks workflow (`.github/workflows/benchmarks.yml`) does this on every push to `devel` and `main`, and by hand for any commit (`gh workflow run benchmarks.yml -f commit=<sha>`; a commit before 24b497ff gets the measuring build as `scripts/ci/measuring-backport.patch`, as far back as it applies; Test Release, Test Debug and tau-testnet take the same `commit` input), for the Linux release suite, the tau-testnet suite and the tau-overload benchmarks (`tests/benchmark/testnet/run_overload.py`: the load of growing keyed rules through the CLI, the build and first step of guarded-comparison clauses through the Python binding, a stream of seeded bitvector rules, and one rule per account through the Python binding (`tau_account_rules_repro.py`: the rules as the parts of one specification, and interpreters built and dropped in one process), one row per point with its time and peak memory; `-f suites=tau-overload` measures only these, to add a commit to that series alone), compares each record with the median of the five records of its series before the commit (`scripts/ci/benchmark-compare.py`, thresholds in `scripts/ci/benchmark-thresholds.json`), comments on the commit when a test is over a threshold, and stores the record on the `benchmarks-data` branch, ordered by commit date with one record per commit, which the dashboard at `docs/benchmarks/` (<https://idni.github.io/tau-lang/benchmarks/>) reads
+- `-DTAU_TEST_MEASURE=ON` — run every test process through `scripts/ci/measure-test.sh`, which records its wall, user and system time and its peak memory in `<build>/measure/<test>.jsonl` (needs GNU time). The doctest listener writes the time and peak memory of every case to `<build>/benchmarks/<suite>.json` in every build, and the `release-tests`/`release-all` test presets write ctest's junit to `<build>/Testing/junit.xml`; `scripts/ci/benchmark-collect.py` merges the three into one record. The Benchmarks workflow (`.github/workflows/benchmarks.yml`) does this on every push to `devel` (a push to `main` measures nothing), and by hand for any commit, branch or tag (`gh workflow run benchmarks.yml -f commit=<sha|branch|tag>`; a commit before 24b497ff gets the measuring build as `scripts/ci/measuring-backport.patch`, as far back as it applies; Test Release, Test Debug and tau-testnet take the same `commit` input), for the Linux release suite, the tau-testnet suite and the tau-overload benchmarks (`tests/benchmark/testnet/run_overload.py`: the load of growing keyed rules through the CLI, the build and first step of guarded-comparison clauses through the Python binding, a stream of seeded bitvector rules, and one rule per account through the Python binding (`tau_account_rules_repro.py`: the rules as the parts of one specification, and interpreters built and dropped in one process), one row per point with its time and peak memory; `-f suites=tau-overload` measures only these, to add a commit to that series alone), compares each record with the median of the five records of its series before the commit, a test process only with the records among them that ran the same doctest cases (`scripts/ci/benchmark-compare.py`, thresholds in `scripts/ci/benchmark-thresholds.json`), comments on the commit when a test is over a threshold, and stores the record on the `benchmarks-data` branch, ordered by commit date with one record per commit, which the dashboard at `docs/benchmarks/` (<https://idni.github.io/tau-lang/benchmarks/>) reads
 - `-DTAU_LTO=OFF` — build without link time optimization (default ON where an executable or shared library is built)
-- `-DTAU_BUILD_JOBS=N` — parallel build jobs (resolution: `-D` flag > env var > half of CPU cores)
-- `-DTAU_PYTHON_VERSION=<ver>` — Python version the nanobind binding builds against (default `3.12`, matched `EXACT`)
-- `TAU_PYTHON=<path>` — interpreter for the binding. The interpreter must be that version and carry nanobind. `./dev dep-python-venv` builds one (e.g. `$HOME/.tau/py312/bin/python3`) and hands it to a CI job through `$GITHUB_ENV`
+- `-DTAU_BUILD_JOBS=N`, `-DTAU_HEAVY_JOBS=N`, `-DTAU_TEST_JOBS=N` — the parallel build jobs, how many of them may be heavy compiles (the depth of the Ninja pool `tau_heavy`, `0` for no pool), and the parallel tests of `./dev preset <preset> run`. `cmake/tau-jobs.cmake` computes the three from the logical cores less `TAU_HOST_RESERVE_CORES` (default 4 under WSL, whose VM holds every thread of the Windows host, else 0), the available memory (on macOS the free, speculative and inactive pages of `vm_stat`, since CMake counts the free pages only there) less a tenth, at least 2 GiB, and the compiler. The peak memory of J build jobs, H of them heavy, is the lower of `H × TAU_HEAVY_JOB_MEMORY_MB + (J − H) × TAU_LIGHT_JOB_MEMORY_MB` (every job at its worst: 6000/2000 MiB with gcc, 2800/1500 with clang) and `TAU_BUILD_PEAK_BASE_MB + J × TAU_BUILD_PEAK_JOB_MB` (12000 + 750 J, measured on 20 to 32 jobs with both compilers, since the peaks of different translation units do not coincide). The build jobs are the most that fit with one heavy job, the heavy jobs the most that fit beside them up to half, and the tests as many as fit at `TAU_TEST_JOB_MEMORY_MB` (1000) each, up to the cores left. The compiler is `CMAKE_CXX_COMPILER_ID` at configure, the basename of `$CXX` in script mode, gcc's figures for anything not clang; `TAU_JOBS_COMPILER=gcc|clang` overrides it. A `-D` or the environment variable of the same name keeps its value and the others are computed around it. `TAU_JOBS_CORES` and `TAU_BUILD_MEMORY_MB` replace the detected cores and memory (to compute another machine's values), and `TAU_JOBS_MAX` caps the build and test jobs on a shared machine. `./dev preset` prints the three numbers (`Jobs: build …, heavy …, test …`), and so does the configure. The heavy targets take 3 GB or more per translation unit: libTAU, the `tau` CLI (its LTO link too), the `TAU_test_pack` shards and the suites of `TAU_HEAVY_TESTS` in `tests/CMakeLists.txt` (`cmake/tau-heavy-pool.cmake`)
+- `-DTAU_PYTHON_VERSION=<ver>` — Python version the nanobind binding builds against (default `3.14`, matched `EXACT`)
+- `TAU_PYTHON=<path>` — interpreter for the binding. The interpreter must be that version and carry nanobind. `./dev dep-python-venv` builds one (e.g. `$HOME/.tau/py314/bin/python3`) and hands it to a CI job through `$GITHUB_ENV`
 - WebAssembly-only options are listed under [WebAssembly](#webassembly).
 
 Hashing is done in `uint64_t` regardless of the platform's `size_t` width
@@ -204,6 +210,16 @@ ctest --preset release-tests -R <pattern> --output-on-failure
 Tests use the **doctest** framework (`src/doctest.h`). Test organization uses `TEST_SUITE` / `TEST_CASE` macros. Test helper headers live in `tests/` and its subfolders (e.g., `test_helpers.h`, `test_tau_helpers.h`, `integration/satisfiability/test_integration-satisfiability_helper.h`).
 
 `tests/CMakeLists.txt` keeps a `TAU_SKIP_TESTS` cache list of C++ suites that are not built by default because REPL tests cover the same ground; pass `-DTAU_SKIP_TESTS=` (empty) to build and run them too.
+
+A `Debug` build multiplies every ctest `TIMEOUT` by `TAU_TEST_TIME_SCALE` (default 10 there, 1 elsewhere) and runs the REPL cases with `TAU_LTL_TIMEOUT` at 60 s times the scale, unless a case sets it (`cmake/tau-test-time-scale.cmake`).
+
+`TAU_SLOW_TESTS` in the same file lists the tests that take minutes each. ctest starts them first, and `-DTAU_TEST_SKIP_SLOW=ON` leaves them out: their C++ suites are not built and their other entries register disabled.
+
+A slow C++ suite can run as several tests, `<suite>-1` … `<suite>-k`, each on one range of its doctest cases: `TAU_TEST_SHARDS_<suite>` in the same file lists the ranges (`1-496 497-`), contiguous from 1 with the last one open, and configure refuses any other list. A shard is slow when its suite is in `TAU_SLOW_TESTS`.
+
+A test that builds an emitted artifact (the `compile_verb`, `ba_compile` and `codegen_cli` compile cases, and `gen_verb`) counts as several of ctest's `-j` slots (`PROCESSORS`, `tau_test_mark_compile` in `tests/CMakeLists.txt`). Configure sizes the weight so that `-j TAU_TEST_JOBS` runs as many of them at once as the logical cores and the memory hold (`TAU_COMPILE_TEST_CORES`, `TAU_COMPILE_TEST_MEMORY_MB`, `cmake/tau-jobs.cmake`): 8 cores and 3500 MiB each with gcc, whose `-flto=auto` link runs on several cores, 1 core and 1700 MiB with clang, whose link runs on one, but never more than half of `TAU_TEST_JOBS`, so the other tests keep the remaining slots. A machine with room for only one runs them one at a time.
+
+CI (`.github/workflows/test-release.yml`) scales each run to its trigger. A push to `feature/**` or `issue/**` builds Linux x86_64 (default pack, devel, gcc), macOS arm64 and Windows x86_64 clang-cl. A push to `devel` builds every platform and pack except the two cl.exe builds. A manual run and the nightly run of `devel` build everything. Every run runs the slow tests too, and no workflow runs on a pull request. The compiler caches live in the registry of `TAU_STORE_REMOTE`, one tag per job (`scripts/ci/ccache-remote.sh`): every run reads them, and a writer's push or manual run on `devel` or `main` and the nightly run write them. The LTL sweep (`ltl-sweep.yml`) runs nightly on `devel` and by hand. Test Debug (`test-debug.yml`, by hand only) calls the same workflow with `build_type: debug`: every job of the full tier with its debug preset (the `devel` job as it is, gcc with `debug-ninja-gcc`, ASan with `debug-asan-tests`), and compiler caches tagged `ccache-<job>-debug`. Every run is named `<workflow>: <commit message>`. A push run takes the whole message from its event (an expression cannot cut it at the first line). A manual or scheduled run is named `<workflow>: <first line>` (` on <sha>` when the commit is not the head of the branch) by `scripts/ci/name-run.sh`: a run without a `title` input starts itself again with one and cancels itself, and the titled run deletes it. A workflow that starts another passes the title itself (`name-run.sh dispatch`).
 
 Always follow those guidelines using `./dev` and `ctest` to run tests.
 Workflow: `devel` is only for a quick build check and for iterating during
@@ -473,7 +489,16 @@ hooks in `hooks_wff.tmpl.h`. The carrier pair feeds
 a CTL* witness): `can_host_bool` marks a candidate (bv, sbf, Bool),
 `bool_carrier_type` names *which* of its types when that is not `type_tree()`
 (bv answers `bv[1]`), and the winner is resolved per pack from the
-`-DTAU_BOOL_CARRIERS=bv,sbf,bool` preference order. The same carrier renders a
+`-DTAU_BOOL_CARRIERS=bv,sbf,bool` preference order. A decision narrows it to
+the candidates whose types its formula holds (`formula_bool_carrier_type`,
+`bool_carrier_scope` at the entry of `is_tau_formula_sat`,
+`is_ltl_aba_realizable`, `compile_program_set`, `make_interpreter`,
+`build_program_desc` and `make_table_provider`), so a formula over sbf alone
+gets its hidden bits in sbf and never brings up the bitvector solver; core
+builds a hidden 0/1 stream with `bool_carrier_type`, which reads the
+innermost live scope, and `pack_bool_carrier_type` only where no decision is
+in progress (the literal fallback of the dispatcher, the bit machine's
+type). The same carrier renders a
 type no BA owns, asked about its own type — do not add a second capability for
 that, `bv[1]`'s literals already are `1`/`0`. `print_constant` is how a BA whose
 own `operator<<` formats a constant unhelpfully (bv prints SMT-LIB) says how Tau
