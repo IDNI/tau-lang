@@ -150,6 +150,16 @@ struct profile {
     std::unique_ptr<wasm_engine_t,decltype(&wasm_engine_delete)> engine{nullptr,&wasm_engine_delete};
     module core,child,ltlfilt,autfilt;
     uint64_t boot=0;
+    // Blank reactor after successful initialization, before any request is
+    // written. Specific to this authenticated profile, never persisted.
+    struct initial_seed {
+        bytes memory;
+        uint32_t stack;
+        uint64_t charge;
+        receipt init_receipt;
+    };
+    std::mutex initial_lock;
+    std::shared_ptr<const initial_seed> initial;
     answer solve(const spot_query&,uint64_t);
     answer filters(const spot_query&,uint64_t);
     outcome<void> load_filters(const std::filesystem::path&);
@@ -242,6 +252,9 @@ struct machine {
     outcome<void> restore(const snapshot& prev) {
         const auto mem=prev.memory_bytes();
         M_TRY(spend(2+blocks(mem.size())));
+        return restore_bytes(mem,prev.stack);
+    }
+    outcome<void> restore_bytes(view mem,uint32_t saved_stack) {
         auto n=size();
         M_REQUIRE(mem.size()>=n&&((mem.size()-n)%65536)==0,"restore length");
         if (mem.size()>n) {
@@ -252,7 +265,7 @@ struct machine {
             }
         }
         M_TRY(write(0,mem));
-        M_GET(stack,get("__stack_pointer"));auto v=i32(prev.stack);
+        M_GET(stack,get("__stack_pointer"));auto v=i32(saved_stack);
         return err(wasmtime_global_set(ctx,&stack.of.global,&v));
     }
     outcome<uint32_t> bridge(uint32_t p,uint32_t n,uint32_t out,uint32_t limit) {
@@ -613,7 +626,52 @@ receipt profile::invoke(op command,view args,uint64_t budget,std::optional<snaps
         if(active){
             g.stage="restore";M_TRY(g.restore(*active));
         }else {
-            g.stage="reactor_init";M_TRY(g.wasm("_initialize",{},false));
+            g.stage="reactor_init";
+            std::shared_ptr<const initial_seed> seed;
+            {
+                std::lock_guard lock(initial_lock);
+                seed=initial;
+            }
+            if(seed && g.left()>=seed->charge && seed->memory.size()==g.size()){
+                // Copying the ledger prefix is optional. No debit or guest
+                // state has changed if copying fails.
+                bool staged=false;
+                try { g.r=seed->init_receipt; staged=true; }
+                catch(const std::bad_alloc&) { g.r=receipt{}; }
+                if(staged){
+                    M_TRY(g.spend(seed->charge));
+                    M_TRY(g.restore_bytes(seed->memory,seed->stack));
+                }else M_TRY(g.wasm("_initialize",{},false));
+            }else{
+                const auto before=g.left();
+                const auto before_extent=g.size();
+                // Insufficient caps use the actual guest to retain the exact
+                // stopping site instead of synthesizing a refusal.
+                M_TRY(g.wasm("_initialize",{},false));
+                const auto known_init_import=[](const auto& p) {
+                    const auto& k=p.first;
+                    return k=="env_sizes"||k=="env_get"||k=="fd_fdstat_get";
+                };
+                if(!seed && !g.stopped && !g.exited && !g.capacity_failed() &&
+                        g.stage=="reactor_init" && g.r.solvers.empty() && !g.r.attempts.contains("spot") &&
+                        g.stdout_bytes.empty() && g.stdin_bytes.empty() && g.argv.empty() && g.room==child_limit &&
+                        g.read_at==0 && g.size()==before_extent && g.size()<=8*1024*1024 &&
+                        g.r.trace.empty() && std::all_of(g.r.attempts.begin(),g.r.attempts.end(),known_init_import) &&
+                        g.glob("tau_meter_stopped").value_or(1)==0 && g.glob("tau_meter_stop_site").value_or(1)==0){
+                    try {
+                        const auto stack=g.glob("__stack_pointer");
+                        const auto charge=before-g.left();
+                        const auto memory=g.slice(0,g.size());
+                        if(charge && stack && memory){
+                            std::lock_guard lock(initial_lock);
+                            if(!initial){
+                                initial=std::make_shared<const initial_seed>(initial_seed{
+                                    bytes(memory->begin(),memory->end()),*stack,charge,g.r});
+                            }
+                        }
+                    } catch(const std::bad_alloc&) {}
+                }
+            }
         }
         g.stage="ingress";
         M_TRY(g.spend(1+blocks(args.size())));
@@ -792,4 +850,5 @@ admission engine::get_interpreter(std::string_view s,uint64_t cap) const {
         return {std::move(r),std::nullopt};
     }
 }
+
 }
