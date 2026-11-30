@@ -88,9 +88,15 @@ result<size_t> bf_shl_shift_amount(const tree<node>& op) {
 }
 
 template <NodeType node>
-result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
+result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW,
+	bv_width_memo* memo)
+{
 	using tau = tree<node>;
 	result<size_t> r;
+	if (memo) if (auto it = memo->find(bf_node); it != memo->end()) {
+		maxW = std::max(maxW, it->second.second);
+		return r.with_value(it->second.first);
+	}
 
 	const tau& n = tau::get(bf_node);
 	DBG(assert(n.is(tau::bf));)
@@ -100,8 +106,13 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	// bv_ba_hooks.tmpl.h:29-30, for the same one-level-under-`bf` access).
 	const tau& op = n[0];
 
+	size_t sub = 0; // the widest width under this node
+	// maxW takes each child's widths as it is computed, also where the
+	// node then turns out opaque and returns 0 (`$X + y` still records y)
 	auto rec = [&](size_t i) -> result<size_t> {
-		return needed_width<node>(op.child(i), base_w, maxW);
+		auto w_i = needed_width<node>(op.child(i), base_w, sub, memo);
+		maxW = std::max(maxW, sub);
+		return w_i;
 	};
 
 	size_t w = 0;
@@ -202,7 +213,9 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	default:
 		return r.with_value(0); // opaque subterm (bf_ref, capture, ...): caller skips the atom
 	}
-	maxW = std::max(maxW, w);
+	const size_t inner = std::max(sub, w);
+	maxW = std::max(maxW, inner);
+	if (memo) memo->emplace(bf_node, std::pair{ w, inner });
 	return r.with_value(w);
 }
 
@@ -235,10 +248,12 @@ tref rebuild_bf_op(typename node::type nt, tref l, tref r, size_t wide_tid) {
 }
 
 template <NodeType node>
-tref widen_term(tref bf_node, size_t base_w, size_t W) {
+tref widen_term(tref bf_node, size_t base_w, size_t W, bv_width_memo* memo) {
 	using tau = tree<node>;
 
 	if (W == base_w) return bf_node;
+	bv_width_memo local;
+	if (!memo) memo = &local;
 	const tau& op = tau::get(bf_node)[0];
 	const size_t wide_tid = bv_type_id<node>(W);
 	switch (op.value.nt) {
@@ -265,19 +280,44 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 		// operation around it could overflow W after all: x:bv[8]' + 2
 		// runs at W = 9, where 511 - x + 2 wraps. &, | and ^ give the same
 		// value at W as zero-extended, and stay at W.
+		//
+		// The operands of the complement are computed exactly, each at
+		// the widest width its own subterms need, and then narrowed to
+		// the width of the complement's value: x >> (y + y) has an 8-bit
+		// value, but y + y needs 9 bits, and at 8 it wraps (y = 128 gives
+		// a shift by 0). The narrowing keeps the operand's value, which
+		// fits that width. The widths of a subtree are measured once
+		// (memo): a nested complement measures its operands again.
 		const auto nt = op.get_type();
 		if (nt == tau::bf_neg || nt == tau::bf_nand || nt == tau::bf_nor
 			|| nt == tau::bf_xnor)
 		{
 			size_t scratch = 0;
-			auto own = needed_width<node>(bf_node, base_w, scratch);
-			if (own.has_value() && own.value() > 0 && own.value() < W)
-				return build_bf_cast<node>(widen_term<node>(bf_node,
-					base_w, own.value()), wide_tid);
+			auto own = needed_width<node>(bf_node, base_w, scratch, memo);
+			if (own.has_value() && own.value() > 0 && own.value() < W) {
+				const size_t ow = own.value();
+				const size_t own_tid = bv_type_id<node>(ow);
+				bool changed = false;
+				auto operand = [&](tref c) {
+					size_t inner = 0;
+					(void) needed_width<node>(c, base_w, inner, memo);
+					const size_t at = std::max(inner, ow);
+					tref wide = widen_term<node>(c, base_w, at, memo);
+					if (wide != c) changed = true;
+					if (at == ow) return wide;
+					return build_bf_cast<node>(wide, own_tid);
+				};
+				tref l = operand(op.child(0));
+				tref r = (op.children_size() > 1)
+					? operand(op.child(1)) : nullptr;
+				tref at_own = changed
+					? rebuild_bf_op<node>(nt, l, r, own_tid) : bf_node;
+				return build_bf_cast<node>(at_own, wide_tid);
+			}
 		}
-		tref l = widen_term<node>(op.child(0), base_w, W);
+		tref l = widen_term<node>(op.child(0), base_w, W, memo);
 		tref r = (op.children_size() > 1)
-			? widen_term<node>(op.child(1), base_w, W) : nullptr;
+			? widen_term<node>(op.child(1), base_w, W, memo) : nullptr;
 		// op.value.nt is the raw size_t bitfield (tau_tree.h: `const T nt :
 		// nt_bits`); get_type() is the proper accessor that static_casts it
 		// to node::type (tau_tree.tmpl.h) -- required here since
@@ -555,9 +595,10 @@ result<tref> widen_atom(tref atom) {
 	// e.g. bf_ref/capture) -- skip the atom entirely, unchanged.
 	tref sides[3];
 	size_t maxW = 0;
+	bv_width_memo memo; // the widths of this atom's subtrees, at base_w
 	for (size_t i = 0; i < nsides; ++i) {
 		sides[i] = n.child(i);
-		TAU_TRY(size_t w, needed_width<node>(sides[i], base_w, maxW));
+		TAU_TRY(size_t w, needed_width<node>(sides[i], base_w, maxW, &memo));
 		if (w == 0) return r.with_value(atom);
 	}
 
@@ -579,7 +620,7 @@ result<tref> widen_atom(tref atom) {
 		const bool bare1 = is_bare_storage_side<node>(sides[1]);
 		if (bare0 != bare1) {
 			const size_t other_i = bare0 ? 1 : 0;
-			tref wide_other = widen_term<node>(sides[other_i], base_w, W);
+			tref wide_other = widen_term<node>(sides[other_i], base_w, W, &memo);
 			tref truncated = build_bf_cast<node>(wide_other,
 				bv_type_id<node>(base_w));
 			tref l = bare0 ? sides[0] : truncated;
@@ -593,7 +634,7 @@ result<tref> widen_atom(tref atom) {
 	trefs new_sides;
 	new_sides.reserve(nsides);
 	for (size_t i = 0; i < nsides; ++i)
-		new_sides.push_back(widen_term<node>(sides[i], base_w, W));
+		new_sides.push_back(widen_term<node>(sides[i], base_w, W, &memo));
 	if (is_interval) return r.with_value(tau::get(n.get_type(), new_sides));
 	return r.with_value(tau::get(n.get_type(), new_sides[0], new_sides[1]));
 }
