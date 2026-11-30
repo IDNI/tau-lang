@@ -387,8 +387,11 @@ if(TAU_IS_GNU_OR_CLANG)
 	target_compile_options(TAU_test_pack PRIVATE -fno-lto)
 endif()
 # Each shard takes about 4 GB to compile and none waits on another, so Ninja
-# would otherwise start all eight at once.
-tau_heavy_pool(TAU_test_pack)
+# would otherwise start all eight at once. In a layered build
+# (cmake/tau-pack-shards.cmake) a shard compiles its own entries only.
+if(NOT TAU_PACK_LAYERED)
+	tau_heavy_pool(TAU_test_pack)
+endif()
 
 # Build and register one test target from an explicit source path, so a suite
 # can live outside the directory that adds it -- a BA's own tests do.

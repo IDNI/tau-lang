@@ -121,6 +121,10 @@ extern template idni::char_class_fns<char> idni::predefined_char_classes<char, c
 	const std::vector<std::string>&, const std::map<std::string, std::string>&,
 	idni::nonterminals<char, char>&, idni::diagnostics::report*);
 
+// A layered build (-DTAU_PACK_SHARDS) instantiates the whole template closure
+// of the pack in libTAU: src/pack_instances.def, declared extern here.
+#include "pack_extern.h"
+
 #endif // TAU_USE_DOCTEST
 
 #endif // __IDNI__TAU__EXTERN_TEMPLATE_TEST_PACK_H__

@@ -172,6 +172,7 @@ Key CMake options (forwarded from anywhere on the command line):
 - `-DTAU_BUILD_INTEGRATION=ON` — integration tests only
 - `-DTAU_BUILD_BA_TESTS=OFF` — leave out the suites the pack's algebras and backends own, which the unit and the integration tests otherwise bring (the macOS CI jobs split the suite in two shards with it)
 - `-DTAU_BUILD_EXECUTABLE=ON` — build the `tau` CLI (already ON in `*-tau`/`*-all` presets)
+- `-DTAU_PACK_SHARDS=N` — instantiate the pack's templates once, in N balanced translation units of libTAU, and declare them extern everywhere else (main.cpp, the test pack, the suites), instead of in `instantiate_pack.cpp` and again in every unit that uses them (default 0: off). Clang on 64-bit Linux with the default pack only; the list is `src/pack_instances.def`, regenerated with `scripts/gen-pack-instances.py <build>` from a release build with `TAU_PACK_SHARDS=0` (`cmake/tau-pack-shards.cmake`)
 - `-DTAU_ARTIFACT_PREINST=ON` — pre-instantiate the artifact pack in libTAU.a for faster `tau compile` (defaults to `TAU_BUILD_EXECUTABLE`, sticky once set)
 - `-DTAU_BUILD_STATIC_LIBRARY=ON` — install the tau SDK (libTAU.a, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>`. The `*-packages-*` presets set it
 - `-DTAU_LOG_CHANNELS=ON` — enable debug/trace logging

@@ -812,6 +812,8 @@ tau_finalize_pack_compile_definitions()
 include(tau-common)
 # the Ninja job pool of the heavy compiles: tau_heavy_pool()
 include(tau-heavy-pool)
+# the layered instantiation of the pack's templates: -DTAU_PACK_SHARDS=N
+include(tau-pack-shards)
 
 # The installed SDK is prebuilt, so its LTO tuple must match Tau's instead of
 # being forced. A mismatch is a hard error that names both fixes.

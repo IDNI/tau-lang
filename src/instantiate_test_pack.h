@@ -13,6 +13,8 @@
 #include "api.h"
 #include "tau_spec.h"
 #include "tau_pack.h"
+// a layered build instantiates the closure below these in libTAU
+#include "pack_extern.h"
 
 #ifndef TAU_TEST_PACK_IN_0
 #define TAU_TEST_PACK_IN_0(...)

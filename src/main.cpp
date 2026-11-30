@@ -33,6 +33,8 @@
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
+// a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
+#include "pack_extern.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "main"
