@@ -79,3 +79,11 @@ add_repl_test(temporal_commands-unrealizable_core_types_its_variables
 add_raw_repl_test(temporal_commands-unrealizable_core_reads_back
 	"c=$(${TAU_RUN} -e 'unrealizable_core ex x (x:bv[1] != 0 && x:bv[1] != 1)' 2>&1 | grep '^ex '); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
 	"core=ex [a-z0-9]+(:bv\\[1\\])? [^~]*%1: F" FAIL_REGEX "%1: T" REQUIRES bv)
+# A core of typed constants only keeps their types too: printed as
+# `1+1 = 0`, it read back as tau, which has no arithmetic.
+add_repl_test(temporal_commands-unrealizable_core_types_its_constants
+	"unrealizable_core (1:bv[2] + 1:bv[2]) = 0:bv[2]"
+	"1:bv\\[2\\] *\\+ *1:bv\\[2\\][^\n]*= *0:bv\\[2\\]" REQUIRES bv)
+add_raw_repl_test(temporal_commands-unrealizable_core_of_constants_reads_back
+	"c=$(${TAU_RUN} -e 'unrealizable_core (1:bv[2] + 1:bv[2]) = 0:bv[2]' 2>&1 | grep 'bv.2.*='); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
+	"core=[^~]*%1: F" FAIL_REGEX "%1: T|no arithmetic" REQUIRES bv)

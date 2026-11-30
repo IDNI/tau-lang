@@ -1104,6 +1104,23 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case ref_args:
 			case bf_min:
 			case bf_max:            out(")"); break;
+			case bf_f:
+			case bf_t: {
+				// pretty_printer_all_types: the type of a typed 0 or 1
+				// (`1:bv[2]`), which inference keeps in the node as it does
+				// for a variable. Printed without it, a core of constants
+				// only, `1+1 = 0`, reads back as tau, which has no
+				// arithmetic. The default type, tau, needs none.
+				if (!pretty_printer_all_types) break;
+				const size_t ty = t.get_ba_type();
+				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
+					break;
+				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
+					out(get(type_tree));
+					type_printed = true;
+				}
+				break;
+			}
 			case variable: {
 				// pretty_printer_all_types: the type of a variable that is
 				// not a stream, which inference keeps in the node and not in
