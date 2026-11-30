@@ -297,8 +297,8 @@ add_raw_repl_test(evaluator_paths-gen_charvar_false
 	"exit=0" REQUIRES hostfs subprocess)
 # The generated program replays what it was generated under, and only that.
 add_raw_repl_test(evaluator_paths-gen_replays_options
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} --bv-widening true --charvar false gen $d/s.tau -o $d/out > /dev/null && grep -E 'set_text|set_charvar' $d/out/main.cpp; rm -rf $d"
-	"set_text\\(\"bv-widening\", \"true\"\\).*set_charvar\\(false\\)" NO_FAIL_REGEX REQUIRES hostfs bv subprocess)
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} --bv-widening false --charvar false gen $d/s.tau -o $d/out > /dev/null && grep -E 'set_text|set_charvar' $d/out/main.cpp; rm -rf $d"
+	"set_text\\(\"bv-widening\", \"false\"\\).*set_charvar\\(false\\)" NO_FAIL_REGEX REQUIRES hostfs bv subprocess)
 add_raw_repl_test(evaluator_paths-gen_replays_no_default_option
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o $d/out > /dev/null; grep -c -E 'set_text|set_charvar' $d/out/main.cpp; rm -rf $d; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES hostfs bv subprocess)

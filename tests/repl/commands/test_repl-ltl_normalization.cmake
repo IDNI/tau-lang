@@ -50,9 +50,11 @@ add_repl_test(ltl_normalization-fixed_position_inside_longer_name
 	": T" REQUIRES ltlsynt)
 
 # `tau gen --aiger` writes the circuit of `spec`, then the case prints it.
+# Any further arguments are options of tau, given before `gen`.
 function(add_aiger_circuit_test name spec expected)
+	string(JOIN " " options ${ARGN})
 	add_raw_repl_test(aiger-${name}
-		"d=$(mktemp -d) && printf '${spec}\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && cat $d/s.aag; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf '${spec}\\n' > $d/s.tau && ${TAU_RUN} ${options} gen --aiger $d/s.tau && cat $d/s.aag; r=$?; rm -rf $d; exit $r"
 		"${expected}" REQUIRES hostfs bv ltlsynt)
 endfunction()
 
@@ -73,10 +75,12 @@ add_aiger_circuit_test(lteq
 add_aiger_circuit_test(lt_unless_zero
 	"G(o1[t]:bv[1] < i1[t]:bv[1] || i1[t]:bv[1] = 0)"
 	"\naag 1 1 0 1 0\n2\n0\n")
-# o1 = i1 + i2 is the exclusive or of the inputs: no constant output.
+# o1 = i1 + i2 in modular arithmetic is the exclusive or of the inputs: no
+# constant output. (Without overflow, the default, the sum of two bits takes
+# the values 0 to 2, and the AIGER export takes no cast back to one bit.)
 add_aiger_circuit_test(xor
-	"G(o1[t]:bv[1] = (i1[t]:bv[1] + i2[t]:bv[1]))"
-	"\naag [0-9]+ 2 0 1 [1-9][0-9]*\n.*o0 o1\n")
+	"G(o1[t]:bv[1] = i1[t]:bv[1] + i2[t]:bv[1])"
+	"\naag [0-9]+ 2 0 1 [1-9][0-9]*\n.*o0 o1\n" --bv-widening false)
 
 # More than 22 atoms of one type: the k-ary consistency pass walks their
 # positive subsets instead of enumerating minimal ones. o1 = o2, o2 = {1}
