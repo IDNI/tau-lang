@@ -1643,6 +1643,22 @@
 			"configurePreset": "devel-make-gcc"
 		},
 		{
+			"name": "release-make-gcc",
+			"configurePreset": "release-make-gcc"
+		},
+		{
+			"name": "debug-make-gcc",
+			"configurePreset": "debug-make-gcc"
+		},
+		{
+			"name": "relwithdebinfo-make-gcc",
+			"configurePreset": "relwithdebinfo-make-gcc"
+		},
+		{
+			"name": "coverage-make-gcc",
+			"configurePreset": "coverage-make-gcc"
+		},
+		{
 			"name": "release-gcc",
 			"configurePreset": "release-gcc"
 		},
