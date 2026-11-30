@@ -44,6 +44,54 @@ add_compile_test(compile_verb-cxx_override_is_used
 	CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_cxx_override.cmake"
 	PASS_REGEX "nonexistent/c\\+\\+")
 
+# --cxx naming a compiler of another family than the SDK's: TauConfig refuses
+# it at the configure, before anything is built. The case needs a compiler of
+# another family on this machine (on macOS g++ is Apple clang).
+if(NOT CMAKE_CROSSCOMPILING)
+	# find_program skips its search when the variable already holds a value
+	unset(_other_family_cxx)
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+		find_program(_other_family_cxx NAMES clang++ NO_CACHE)
+	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+		find_program(_other_family_cxx NAMES clang-cl NO_CACHE)
+	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+			AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		find_program(_other_family_cxx NAMES cl NO_CACHE)
+	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT APPLE)
+		find_program(_other_family_cxx NAMES g++ NO_CACHE)
+	endif()
+	if(_other_family_cxx)
+		add_compile_test(compile_verb-cxx_other_family_refused
+			"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo_untyped.tau"
+			CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_cxx_override.cmake"
+			ARGS "-DCXX=${_other_family_cxx}"
+			PASS_REGEX "own[ \n]+compiler[ \n]+family")
+	endif()
+endif()
+
+# An SDK whose recorded compiler is gone, as an installed SDK built on
+# another machine: the compile script takes the same compiler from PATH, and
+# with none there it fails naming --cxx. The first case needs this build's
+# compiler on PATH under its own name, the second a PATH of cmake alone.
+get_filename_component(_sdk_cxx_name "${CMAKE_CXX_COMPILER}" NAME)
+find_program(_sdk_cxx_on_path NAMES "${_sdk_cxx_name}" NO_CACHE)
+if(_sdk_cxx_on_path AND NOT CMAKE_CROSSCOMPILING)
+	add_compile_test(compile_verb-sdk_compiler_moved
+		"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau"
+		CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_sdk_compiler_moved.cmake"
+		NO_PRESET NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"
+		ARGS "-DMODE=found"
+		PASS_REGEX "is not on this machine; using ")
+endif()
+if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
+	add_compile_test(compile_verb-sdk_compiler_missing
+		"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo_untyped.tau"
+		CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_sdk_compiler_moved.cmake"
+		NO_PRESET NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"
+		ARGS "-DMODE=missing"
+		PASS_REGEX "which is not on this machine, and no .* is on PATH")
+endif()
+
 # A tautological literal still gives its clause a two-step warm-up, so the
 # spec is realizable and compiles (o2 may be 0 at steps 0 and 1).
 add_compile_test(compile_verb-warm_up_tautology

@@ -193,8 +193,14 @@ or newer, or Clang 19 or newer (Clang 18 crashes while instantiating the tree
 pack in `src/instantiate_pack.cpp`). You also need at least cmake version 3.22.1
 installed in your system. `tau compile` builds against the tau SDK of the
 running binary, with the compiler that built that SDK and a Release build
-type. `--cxx` or `TAU_CXX` names another compiler, and `--preset` targets another platform's SDK
-box.
+type. When that compiler is not at the path the SDK records, as with an SDK
+built on another machine, it takes the same compiler from the `PATH`. `--cxx`
+or `TAU_CXX` names another executable of the same compiler family (another
+install, version or a wrapper such as `ccache`). The SDK refuses a compiler of
+another family: GCC and clang mangle C++20 constrained templates differently,
+and cl.exe and clang-cl return a `std::strong_ordering` differently, so the
+artifact would not link or would not run. `--preset` targets another
+platform's SDK box.
 The code dependencies are the Boost C++ Libraries (including Boost.Log), CVC5,
 libcurl, and Spot (`ltlsynt`, `autfilt`, `ltlfilt`) for LTL synthesis.
 CVC5 is used only in order to support the theory of bitvectors within the language.
@@ -425,7 +431,7 @@ artifact to `a.build/` and the program to `a.out` (`a.exe` on Windows). With
 | `tau compile` option | Description |
 |--------|-------------|
 | `-o, --output <path>` | executable path. The default is the spec file path without extension, or `a.out` / `a.exe` for stdin |
-| `-c, --cxx <compiler>` | C++ compiler for the emitted project. The default is `TAU_CXX`, else the compiler that built the SDK for a build on this machine, or the toolchain of a cross `--preset` platform; `--cxx` wins over `TAU_CXX` |
+| `-c, --cxx <compiler>` | C++ compiler for the emitted project, of the compiler family that built the SDK (another family is refused at the configure). The default is `TAU_CXX`, else the compiler that built the SDK for a build on this machine (found on the `PATH` by its name when it is not at its recorded path), or the toolchain of a cross `--preset` platform; `--cxx` wins over `TAU_CXX` |
 | `--preset <name>` | target platform or `./dev preset` name. Without it the build is native and uses the SDK of the running tau |
 | `--sdk-dir <dir>` | directory of the tau SDK, the directory that holds `TauConfig.cmake`. The default is `TAU_SDK_DIR`, else the SDK found beside the running tau; `--sdk-dir` wins over `TAU_SDK_DIR` |
 | `-D NAME=VALUE` | cmake cache variable for the emitted project configure (repeat as needed). A value wins over the preset |

@@ -163,11 +163,18 @@ native: it uses the SDK of the running tau (`<build>/sdk` for a build tree,
 else the installed box beside the binary), the compiler that built that SDK
 and a `Release` build type unless a `-DCMAKE_BUILD_TYPE` is given. A host
 platform's preset (`release`, `devel`, `debug` and their `-gcc` twins) also
-builds with the compiler of its SDK, since only that compiler links the
-archive's explicit instantiations. `./dev compile <dir>`
+builds with the compiler of its SDK, since only that compiler family links
+the archive and runs with it: GCC and clang mangle C++20 constrained
+templates differently, and cl.exe and clang-cl return a `std::strong_ordering`
+differently. `TauConfig.cmake` refuses a project compiled by another family
+(gcc, clang, clang-cl and cl.exe, by `CMAKE_CXX_COMPILER_ID` and
+`CMAKE_CXX_SIMULATE_ID`) and warns on another major version. When the SDK's
+compiler is not at its recorded path (`tau-toolchain.txt`), the compile script
+takes the same name, then the family's usual name, from `PATH`, and fails
+naming `--cxx` when neither is there. `./dev compile <dir>`
 builds an artifact the same way, native without `--preset` from
-`build/release/sdk`. `--cxx` or `TAU_CXX` names the compiler, and the flag
-wins. `--preset` takes a platform name or any `./dev preset` name, which maps
+`build/release/sdk`. `--cxx` or `TAU_CXX` names another executable of the
+SDK's compiler family, and the flag wins. `--preset` takes a platform name or any `./dev preset` name, which maps
 to the platform of its build folder, and builds with that platform's SDK box
 and toolchain. A **platform** is the build folder name `./dev preset`
 uses: `release`, `devel`, `debug` and their `-gcc`, `-w64`, `-arm64`, `-msvc`,
