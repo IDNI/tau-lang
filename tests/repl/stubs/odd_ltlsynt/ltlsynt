@@ -21,9 +21,8 @@
 #   bad_label  a label that does not parse
 #   lying      a game over the outputs p0 and p1 that the system wins with
 #              p0 false, which no strategy of the data plays out
-#   lying_input  a game over the first input of --ins= and the first two
-#              outputs of --outs= that the system wins with the first output
-#              false and the second true, whatever the input is
+#   lying_input  a game over the input p0 and the outputs p1 and p2 that
+#              the system wins with p1 false and p2 true, whatever p0 is
 game=no
 d_outs=no
 aiger=no
@@ -84,19 +83,11 @@ HOA
 	exit 0
 fi
 if [ $game = yes ] && [ "$TAU_STUB_LTLSYNT" = lying_input ]; then
-	in=p0 out1=p1 out2=p2
-	for a in "$@"; do
-		case "$a" in
-			--ins=*) in=${a#--ins=}; in=${in%%,*} ;;
-			--outs=*) outs=${a#--outs=}; out1=${outs%%,*}
-				outs=${outs#*,}; out2=${outs%%,*} ;;
-		esac
-	done
 	cat <<HOA
 HOA: v1
 States: 2
 Start: 0
-AP: 3 "$in" "$out1" "$out2"
+AP: 3 "p0" "p1" "p2"
 acc-name: Buchi
 Acceptance: 1 Inf(0)
 spot-state-player: 0 1
