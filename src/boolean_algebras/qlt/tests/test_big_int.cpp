@@ -127,12 +127,31 @@ TEST_SUITE("big_int") {
 			}
 	}
 
-	TEST_CASE("the hash of a long long is the value, as portable_hash gives") {
-		CHECK(big_int(-5).hash64() == idni::portable_hash(-5ll));
-		CHECK(big_int(LLONG_MIN).hash64() == idni::portable_hash(LLONG_MIN));
-		CHECK((big_int(LLONG_MAX) + 1).hash64()
-			== (big_int(LLONG_MAX) + 2 - 1).hash64());
-		CHECK((big_int(LLONG_MAX) + 1).hash64()
-			!= (-(big_int(LLONG_MAX) + 1)).hash64());
+	TEST_CASE("the hash is of the sign, the limb count and the limbs") {
+		// as hsb's integer hashed before it became big_int
+		auto limb_hash = [](bool neg, std::vector<std::uint64_t> limbs) {
+			std::uint64_t seed = neg ? 1 : 0;
+			idni::hash_combine(seed, (std::uint64_t) limbs.size());
+			for (auto l : limbs) idni::hash_combine(seed, l);
+			return seed;
+		};
+		CHECK(big_int(0).hash() == limb_hash(false, {}));
+		CHECK(big_int(-5).hash() == limb_hash(true, { 5 }));
+		CHECK(big_int(LLONG_MIN).hash() == limb_hash(true, { 0, 0x80000000u }));
+		CHECK(B("18446744073709551616").hash() == limb_hash(false, { 0, 0, 1 }));
+		CHECK((big_int(LLONG_MAX) + 1).hash()
+			== (big_int(LLONG_MAX) + 2 - 1).hash());
+	}
+
+	TEST_CASE("the members hsb reads its literals and prints with") {
+		CHECK(big_int::from_digits("0123")->to_string() == "123");
+		for (const char* bad : { "", "-1", "+1", "1-" })
+			CHECK_FALSE(big_int::from_digits(bad).has_value());
+		CHECK(big_int::pow10(20).to_string() == "100000000000000000000");
+		CHECK(big_int(-3).is_odd());
+		CHECK_FALSE(big_int(LLONG_MIN).is_odd());
+		CHECK((big_int(LLONG_MAX) + 2).is_odd());
+		CHECK(big_int(-7).to_double() == -7.0);
+		CHECK(big_int::pow(2, 70).to_double() == 1180591620717411303424.0);
 	}
 }

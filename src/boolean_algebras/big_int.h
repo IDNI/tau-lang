@@ -2,7 +2,8 @@
 
 /**
  * @file big_int.h
- * @brief A signed integer of any size, for the exact rationals of qlt.
+ * @brief A signed integer of any size, for the exact rationals of qlt and
+ * hsb.
  *
  * A value that fits a long long (all but its least value) is held in one,
  * without allocation, and its arithmetic is the machine's while the result
@@ -28,6 +29,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "utility/hashing.h"
 
 namespace idni::tau_lang {
 
@@ -82,6 +85,13 @@ public:
 		return make(neg, std::move(m));
 	}
 
+	/// A non-empty string of decimal digits, without a sign; nullopt for
+	/// any other text.
+	static std::optional<big_int> from_digits(std::string_view s) {
+		if (s.empty() || s[0] < '0' || s[0] > '9') return std::nullopt;
+		return from_string(s);
+	}
+
 	/// The decimal digits, with a '-' when negative.
 	std::string to_string() const {
 		if (mag_.empty()) return std::to_string(small_);
@@ -121,14 +131,27 @@ public:
 		return neg_ ? -1 : 1;
 	}
 	bool is_zero() const { return mag_.empty() && small_ == 0; }
+	bool is_odd() const {
+		return mag_.empty() ? (small_ & 1) != 0 : (mag_[0] & 1u) != 0;
+	}
 
-	/// A 64-bit hash, the same on every platform; the value itself for a
-	/// value that fits a long long, as idni::portable_hash gives for one.
-	std::uint64_t hash64() const {
-		if (fits_long_long()) return (std::uint64_t) to_long_long();
-		std::uint64_t h = neg_ ? 0x9e3779b97f4a7c15ull : 0xc70f6907ull;
-		for (limb x : mag_) h = (h ^ x) * 0x100000001b3ull, h ^= h >> 29;
-		return h;
+	/// The nearest double; +-inf beyond the range of double.
+	double to_double() const {
+		if (mag_.empty()) return (double) small_;
+		double r = 0.0;
+		for (std::size_t i = mag_.size(); i-- > 0;)
+			r = r * 4294967296.0 + (double) mag_[i];
+		return neg_ ? -r : r;
+	}
+
+	/// A content hash, the same on every platform: of the sign, the number
+	/// of limbs and the limbs of the magnitude.
+	std::uint64_t hash() const {
+		std::uint64_t seed = negative() ? 1 : 0;
+		const limbs m = magnitude();
+		idni::hash_combine(seed, (std::uint64_t) m.size());
+		for (limb l : m) idni::hash_combine(seed, (std::uint64_t) l);
+		return seed;
 	}
 
 	friend big_int operator-(const big_int& a) {
@@ -200,6 +223,9 @@ public:
 		}
 		return a;
 	}
+
+	/// 10 to the power @p k.
+	static big_int pow10(std::size_t k) { return pow(10, (unsigned) k); }
 
 	/// @p base to the power @p e.
 	static big_int pow(big_int base, unsigned e) {
