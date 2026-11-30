@@ -1277,6 +1277,24 @@ TEST_CASE("J62: ENTAILMENT leaves a pair of one group alone") {
 	CHECK(same(lor({ z, cl }), chain({ e, d, z })));
 }
 
+TEST_CASE("J62b: a closed chain inside an operand's spine is one group") {
+	// J62's pair as a link of the operand: TO_NNF re-emits each link of a
+	// left-nested chain, which reaches the join as `closed prefix ∨ m`.
+	tref a = atom("z62ba"), b = atom("z62bb");
+	tref z = atom("z62bz"), w = atom("z62bw");
+	tref e = land({ a, b });
+	tref d = land({ lor({ a, atom("z62bx") }), lor({ b, atom("z62by") }) });
+	joins_to({ e, d, z }, chain({ d, z }));
+	tref cl = chain({ e, d });
+	ap::set_closed_join<node_t>(cl);
+	const tref link = disj(cl, z);
+	REQUIRE_FALSE(ap::is_closed_join<node_t>(link));
+	CHECK(same(lor({ link }), chain({ e, d, z })));
+	CHECK(same(lor({ disj(z, cl) }), chain({ e, d, z })));
+	CHECK(same(lor({ disj(disj(cl, z), w) }), chain({ e, d, z, w })));
+	CHECK(same(lor({ disj(w, disj(z, cl)) }), chain({ e, d, z, w })));
+}
+
 TEST_CASE("J63: ENTAILMENT and LOCAL ask one pair under two memos") {
 	// ¬l ⊨ d, l ⊭ d: LOCAL on the conjunct l says T, ENTAILMENT of the
 	// member l says no; l ∨ d is T by the LOCAL drop alone.
