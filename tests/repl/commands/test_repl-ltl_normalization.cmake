@@ -148,3 +148,19 @@ if(NOT WIN32)
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endif()
+
+# Nested G and F stay as written: in DNF these fairness pairs needed more
+# acceptance sets than ltlsynt allows, and the answer was UNKNOWN.
+add_repl_test(ltl_normalization-fairness_pairs_stay_as_written
+	"realizable (((((!(G (F (i1[t]:bv[1] = {0}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1])))) && ((!(F (G ((i1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1]))))) || (G (F ((o1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1])))))) && (((!(G (F ((i2[t]:bv[1] = {0}:bv[1]) && (i2[t]:bv[1] = {1}:bv[1]))))) || (G (F (o2[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (o2[t]:bv[1] = {0}:bv[1])))) || (G (F (!(o2[t]:bv[1] = {0}:bv[1]))))))) && (((!(G (F (!(o1[t]:bv[1] = {1}:bv[1]))))) || (G (F (o1[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (i1[t]:bv[1] = {1}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1]))))))"
+	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv)
+
+# Left as written, a formula with nested G and F keeps its negations: the
+# LTL pipeline pushes them. Read as a DNF by expression_paths, !(X || Y)
+# became !X || !Y and these answers flipped.
+add_repl_test(ltl_normalization-negated_nested_disjunction_kept_whole
+	"sat !((G (F (o1[t]:bv[1] = {1}:bv[1]))) || (F (o1[t]:bv[1] = {0}:bv[1])))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt bv)
+add_repl_test(ltl_normalization-nested_implication_kept_whole
+	"valid (G ((F (o1[t]:bv[1] = {1}:bv[1])) && (o1[t]:bv[1] = {1}:bv[1]))) -> (G (o1[t]:bv[1] = {1}:bv[1]))"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
