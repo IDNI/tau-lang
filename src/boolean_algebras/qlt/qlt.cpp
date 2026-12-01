@@ -87,7 +87,9 @@ std::optional<wide_fraction> simplest_wide(const wide_fraction& lo,
 		// the integers f + 1, ..., top lie inside
 		int128 top = floor_of_wide(hi);
 		if (top * hi.q == hi.p) --top;
-		return wide_fraction{ f + 1 > 0 ? f + 1 : top < 0 ? top : 0, 1 };
+		// f >= 0, not f + 1 > 0: gcc folds the latter to the former and
+		// says so under -Wstrict-overflow, an error in the Devel build
+		return wide_fraction{ f >= 0 ? f + 1 : top < 0 ? top : 0, 1 };
 	}
 	const wide_fraction lo_part{ lo.p - f * lo.q, lo.q };   // in [0, 1)
 	const wide_fraction hi_part{ hi.p - f * hi.q, hi.q };   // in (0, 1]
