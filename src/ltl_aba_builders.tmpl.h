@@ -817,10 +817,23 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		&& no_bool_combs()) {
 		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
 			"combination of models): decided by the Tau fixpoints";
+		// A part of a split conjunction starts at the lookback its
+		// anchor reads (ltl_output_groups), a tautology the Tau fixpoints
+		// fold before they read the lookback: the part would start at
+		// its own lookback, and a time constraint or a fixed step in it
+		// be asked too early. Its warm-up is pinned as that of a written
+		// formula is.
+		tref decided = fm;
+		if (ltl_compositional_part) {
+			auto pinned = r.merge_take(pin_written_warm_ups<node>(fm));
+			if (!pinned) return backend_failed();
+			decided = *pinned;
+		}
 		// An error here (e.g. transform_to_execution's multiple-sometimes
 		// refusal) is undecided, not a decided "not realizable" -- do not
 		// let has_value()==false collapse silently into `false`.
-		auto sat_opt = r.merge_take(is_tau_formula_sat<node>(fm, start_time, output));
+		auto sat_opt = r.merge_take(is_tau_formula_sat<node>(decided,
+			start_time, output));
 		if (!sat_opt) return backend_failed();
 		return r.with_value(*sat_opt);
 	}
