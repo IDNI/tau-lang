@@ -20,6 +20,9 @@
 #include "interpreter.h"
 #include "preferences.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <sstream>
 
@@ -675,6 +678,45 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		CHECK(i->current_spec() == before);
 	}
 
+
+	// An update whose new input and new output name one file is refused,
+	// and the file keeps its contents: opening the output would empty the
+	// file the input reads. Neither stream is in the run yet, so the check
+	// reads the update's own inputs as well as the run's.
+	TEST_CASE("[IAX-PWR-14] an update reading and writing one new file "
+		"is refused")
+	{
+		namespace fs = std::filesystem;
+		const std::string path = (fs::temp_directory_path()
+			/ "iax_pwr_14_alias.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		auto contents = [&] {
+			std::ifstream f(path);
+			return std::string(std::istreambuf_iterator<char>(f),
+				std::istreambuf_iterator<char>());
+		};
+		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+		io_context<node_t> ctx;
+		ctx.add_input_file("i5", tid, path);
+		ctx.add_output_file("o5", tid, path);
+		auto nso_rr = get_nso_rr<node_t>(ctx,
+			tau::get("o1[t] = 1.").value_or(nullptr));
+		REQUIRE(nso_rr.has_value());
+		auto i = interpreter<node_t>::make_interpreter(
+			nso_rr.value().main->get(), ctx);
+		REQUIRE(i.has_value());
+		tref psi = parse_formula("always o5[t]:tau = i5[t]:tau");
+		REQUIRE(psi != nullptr);
+		auto ce = i.value().can_extend(psi);
+		CHECK_FALSE((ce.has_value() && ce.value()));
+		CHECK(contents() == "keep me\n");
+		auto up = i.value().update(psi);
+		CHECK_FALSE((up.has_value() && up.value()));
+		CHECK(report_text(up).find("name the same file")
+			!= std::string::npos);
+		CHECK(contents() == "keep me\n");
+		fs::remove(path);
+	}
 }
 
 // ============================================================================

@@ -842,11 +842,15 @@ private:
 		subtree_map<node, size_t>& out_sources) const;
 	/// @brief Build the output stream map for @p current_outputs; see
 	/// build_inputs for the continuity/side-effect contract.
+	/// A new output file is refused when an input of the run reads it:
+	/// one in input_stream_sources, or, for an update, one of the
+	/// candidate's own inputs @p candidate_inputs, not yet opened.
 	result<bool> build_outputs(const subtree_map<node, size_t>& current_outputs,
 		const output_streams<node>& previous_outputs,
 		const subtree_map<node, size_t>& previous_sources,
 		output_streams<node>& out_outputs,
-		subtree_map<node, size_t>& out_sources) const;
+		subtree_map<node, size_t>& out_sources,
+		const subtree_map<node, size_t>* candidate_inputs = nullptr) const;
 
 	/// @brief Collect all input stream variables from @p dnf into @p current_inputs.
 	/// The report names an input stream that must be typed.
