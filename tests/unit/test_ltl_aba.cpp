@@ -115,11 +115,13 @@ static result<tref> safety_formula(tref fm) {
 
 // Modular bitvector arithmetic for the lifetime of the enclosing scope: the
 // cases that read the games of wrapping arithmetic, which the library no
-// longer computes by default (bv_widening).
+// longer computes by default (bv_widening). It sets the option, as
+// `set bv-widening off` does, so the memos keyed on the options drop what
+// the other setting decided.
 struct modular_bv_scope {
 	bool prev = bv_widening;
-	modular_bv_scope() { bv_widening = false; }
-	~modular_bv_scope() { bv_widening = prev; }
+	modular_bv_scope() { idni::options().set("bv-widening", false); }
+	~modular_bv_scope() { idni::options().set("bv-widening", prev); }
 };
 
 TEST_SUITE("LTL parser") {
