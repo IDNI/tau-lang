@@ -466,8 +466,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// routes a run of the data game's strategy to plan_data_game_update(),
 	/// for both. The one side
 	/// effect both share is that unknown console streams named by @p psi get
-	/// registered in the io_context during stream collection. Non-const
-	/// because the dry run copies the output_partition union-find.
+	/// registered in the io_context during stream collection. A file
+	/// output that @p psi names is opened, and so emptied, only when
+	/// update(psi) commits: the dry run leaves the file as it was (a
+	/// remapped stream, interpreter_options::output_remaps, is rebuilt as
+	/// before). Non-const because the dry run copies the output_partition
+	/// union-find.
 	/// @param psi Normalized update formula; null is trivially accepted.
 	/// @return The verdict; the report carries the rejection reason, and
 	/// no value means an internal invariant broke.
@@ -829,6 +833,12 @@ private:
 	/// The report says which stream could not be opened; interpretation
 	/// should stop on a valueless result.
 	result<bool> rebuild_outputs(const subtree_map<node, size_t>& current_outputs);
+	/// @brief Hold the file of every output stream of @p outs that
+	/// build_outputs deferred, then empty them all. When one cannot be
+	/// opened, those held are released (a file holding created is
+	/// removed) and the failure is reported: every file is as it was.
+	/// Called before the streams are committed (construction, update()).
+	result<bool> open_deferred_outputs(output_streams<node>& outs);
 	/// @brief Build the input stream map for @p current_inputs into
 	/// @p out_inputs/@p out_sources, reusing a stream from
 	/// @p previous_inputs when @p previous_sources says the same file

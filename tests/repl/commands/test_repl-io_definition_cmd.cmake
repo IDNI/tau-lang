@@ -41,6 +41,13 @@ add_repl_test(io_def_reserved_prefix-state_bit "o__ltl_ms0__ := out console."
 	"reserved internal prefix" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(io_def_reserved_prefix-bare_in_run "run always o__warmup[t]:bv[8] = 1"
 	"reserved internal prefix" NO_FAIL_REGEX NO_TRACE)
+# A rejected update leaves the file of each of its new outputs as it was:
+# o3's file cannot be opened, and o2's file, opened before it, was emptied.
+add_raw_repl_test(io_definition_cmd-rejected_update_keeps_every_output_file
+	"printf 'keep me\\n' > io_def_kept2.txt && rm -rf io_def_no_such_dir && printf 'o2 : bv[8] := out file(\"io_def_kept2.txt\").\\no3 : bv[8] := out file(\"io_def_no_such_dir/x.txt\").\\nrun 2 steps u[t] = i1[t]\\n(o2[t]:bv[8] = {3}:bv[8]) && (o3[t]:bv[8] = {4}:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat io_def_kept2.txt); rm -f io_def_kept2.txt"
+	"no update was performed[^~]*kept=keep me"
+	NO_FAIL_REGEX REQUIRES hostfs bv)
+
 add_raw_repl_test(io_def_reserved_prefix-spec_file
 	"d=$(mktemp -d) && printf 'w_1 : bv[8] := out console.\\nalways w_1[t] = {7}:bv[8].\\n' > $d/s.tau && ${TAU_RUN} $d/s.tau < /dev/null; r=$?; rm -rf $d; echo exit=$r"
 	"reserved internal prefix.*exit=1" NO_FAIL_REGEX REQUIRES hostfs bv)

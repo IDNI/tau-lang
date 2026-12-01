@@ -79,6 +79,9 @@ struct adt_shared_physical_output_stream : serialized_constant_output_stream {
 	bool put(const std::string& value, size_t time_point) override {
 		return inner->put(value, time_point);
 	}
+	bool prepare_deferred() override { return inner->prepare_deferred(); }
+	void commit_deferred() override { inner->commit_deferred(); }
+	void abandon_deferred() override { inner->abandon_deferred(); }
 };
 
 /** @internal @copydoc find_repl_pending_input @endinternal */
@@ -464,10 +467,39 @@ template<NodeType node>
 result<bool> interpreter<node>::rebuild_outputs(
 	const subtree_map<node, size_t>& current_outputs)
 {
-	return rebuild_streams(outputs, output_stream_sources,
+	auto r = rebuild_streams(outputs, output_stream_sources,
 		[&](auto&... args) {
 			return build_outputs(current_outputs, args...);
 		});
+	// build_outputs defers opening a file; an interpreter being built
+	// starts with its output files emptied, as before, and reports one it
+	// cannot open.
+	if (!r.has_value()) return r;
+	auto opened = open_deferred_outputs(outputs);
+	if (!opened.has_value()) return opened;
+	return r;
+}
+
+/** @internal @copydoc interpreter::open_deferred_outputs @endinternal */
+template<NodeType node>
+result<bool> interpreter<node>::open_deferred_outputs(
+	output_streams<node>& outs)
+{
+	result<bool> r;
+	std::vector<serialized_constant_output_stream*> held;
+	for (auto& [var, stream] : outs) {
+		if (!stream) continue;
+		if (!stream->prepare_deferred()) {
+			for (auto* s : held) s->abandon_deferred();
+			return r.with_error(code::io_error,
+				"the file of an output stream could not be opened, "
+				"so no file was emptied",
+				{{label::name, get_var_name<node>(var)}});
+		}
+		held.push_back(stream.get());
+	}
+	for (auto* s : held) s->commit_deferred();
+	return r.with_value(true);
 }
 
 /** @internal @copydoc interpreter::build_outputs @endinternal */
@@ -500,6 +532,10 @@ result<bool> interpreter<node>::build_outputs(
 	// Called both from rebuild_outputs (construction) and directly from
 	// interpreter::update, so this is rebuilt fresh each call rather than
 	// cached -- ctx.adt_streams can change between calls.
+	// A new file stream is built deferred: its file is opened, and so
+	// emptied, by open_deferred_outputs when the plan it belongs to
+	// commits (update(), construction), never for a plan that is dropped
+	// (a rejected candidate, can_extend).
 	subtree_map<node, size_t> adt_member_root; // member io var -> root_name_sid
 	for (auto& [root_sid, layout] : ctx.adt_streams)
 		if (!layout.is_input)
@@ -569,7 +605,7 @@ result<bool> interpreter<node>::build_outputs(
 								{{label::name, dict(layout.stream_id)}});
 						auto f = r.merge_take(
 							file_output_stream::make(
-								dict(layout.stream_id)));
+								dict(layout.stream_id), true));
 						if (!f) return r;
 						physical = std::make_unique<
 							adt_shared_physical_output_stream>(
@@ -616,7 +652,7 @@ result<bool> interpreter<node>::build_outputs(
 							{{label::name, dict(stream_id)}});
 					auto f = r.merge_take(
 						file_output_stream::make(
-							dict(stream_id)));
+							dict(stream_id), true));
 					if (!f) return r;
 					out_outputs.emplace(var, std::move(*f));
 				}
@@ -4293,6 +4329,16 @@ result<bool> interpreter<node>::update(tref update) {
 			<< plan->spec_str.size() << " chars exceeds the "
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
+	// The files of new outputs are held open, and only then emptied,
+	// before anything changes (build_outputs defers them): a file that
+	// cannot be opened leaves the interpreter and every file as they were,
+	// and a plan that is dropped leaves the files.
+	if (auto opened = open_deferred_outputs(plan->outputs);
+		!opened.has_value())
+	{
+		r.merge(std::move(opened));
+		return r;
+	}
 	// Commit: every component was validated by plan_update, so nothing
 	// below can fail and leave the interpreter half-updated.
 	ubt_ctn = std::move(plan->ubt_ctn);
