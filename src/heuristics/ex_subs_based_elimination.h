@@ -26,7 +26,11 @@ namespace idni::tau_lang {
  * @p ex_clause (capture-check). An equation whose `t` reads a stream at the
  * current step (`o1[t]`) offers no witness when @p var occurs under a
  * temporal operator of @p ex_clause, which binds the time anew: there `t`
- * names another step. With `TAU_CACHE` the result is memoized per
+ * names another step. Nor does one whose `t` reads any stream (`i1[1]`)
+ * when @p var occurs under a path quantifier (`A`, `E`), where the stream
+ * is read on another path, and none does when @p var occurs under a
+ * semantic negation (`-`), whose operand is its own game (see
+ * moves_witness_out_of_context). With `TAU_CACHE` the result is memoized per
  * (var, ex_clause) content.
  *
  * @tparam node Tree node type.
