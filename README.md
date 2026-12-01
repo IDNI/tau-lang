@@ -118,6 +118,12 @@ ARM64 architectures):
 
 - `tau` runs and interprets specs.
 - `tau-sdk` compiles native specs into programs and links against Tau.
+- Both come in two compiler families, since an SDK links only code built by
+  its own compiler family: `tau` and `tau-sdk` are built with clang, and
+  `tau-gcc` and `tau-sdk-gcc` with GCC (box `release-gcc`), for each
+  architecture. Install the family of the compiler you build programs with;
+  `tau` and `tau-gcc` conflict, since both install `/usr/bin/tau`. Build the
+  GCC packages with `./dev preset release-packages-deb-gcc` (or `-rpm`).
 - `tau-sdk-windows-x86_64-mingw` is the same box for the Windows (MinGW)
   target. It is not a release package. Build it with
   `./dev preset release-w64-sdk-packages-deb` (or `-rpm`).
@@ -182,6 +188,9 @@ are under the GPL and the LGPL, so each release carries their sources and the
 scripts that built them: `spot-<version>.tar.gz`,
 `spot-build-scripts-<version>.tar.gz`, `gmp-<version>.tar.bz2`,
 `gmp-build-scripts-<version>.tar.gz` and `gmp-vcpkg-port-<id>.tar.gz`.
+The Spot tools are built with a few patches on top of the Spot release; the
+patch files are in `spot-build-scripts-<version>.tar.gz`, and
+`licenses/spot/PATCHES.md` of a package names them.
 
 ## **Compiling the source code**
 
@@ -190,8 +199,15 @@ or newer, or Clang 19 or newer (Clang 18 crashes while instantiating the tree
 pack in `src/instantiate_pack.cpp`). You also need at least cmake version 3.22.1
 installed in your system. `tau compile` builds against the tau SDK of the
 running binary, with the compiler that built that SDK and a Release build
-type. `--cxx` or `TAU_CXX` names another compiler, and `--preset` targets another platform's SDK
-box.
+type. When that compiler is not at the path the SDK records, as with an SDK
+built on another machine, it takes the same compiler from the `PATH`. `--cxx`
+or `TAU_CXX` names another executable of the same compiler family (another
+install, version or a wrapper such as `ccache`). The SDK refuses a compiler of
+another family: GCC and clang mangle C++20 constrained templates differently,
+and cl.exe and clang-cl return a `std::strong_ordering` differently, so the
+artifact would not link or would not run. On Windows the SDK is built by
+clang-cl, so an artifact builds with clang-cl too. `--preset` targets another
+platform's SDK box.
 The code dependencies are the Boost C++ Libraries (including Boost.Log), CVC5,
 libcurl, and Spot (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`) for LTL synthesis.
 CVC5 is used only in order to support the theory of bitvectors within the language.
@@ -231,7 +247,7 @@ uploads the local entries the remote lacks.
 To build the binaries, use the CMake presets declared in
 [`CMakePresets.json`](CMakePresets.json). They build into `build/<build type>`
 (for example `build/release`); a non-default toolchain adds `-gcc`, `-w64`,
-`-arm64`, `-msvc` or `-msvc-cl`, and the wasm family `-wasm`:
+`-arm64` or `-msvc`, and the wasm family `-wasm`:
 
 ```bash
 ./dev preset release-tau               # the tau executable -> build/release/
@@ -422,7 +438,7 @@ artifact to `a.build/` and the program to `a.out` (`a.exe` on Windows). With
 | `tau compile` option | Description |
 |--------|-------------|
 | `-o, --output <path>` | executable path. The default is the spec file path without extension, or `a.out` / `a.exe` for stdin |
-| `-c, --cxx <compiler>` | C++ compiler for the emitted project. The default is `TAU_CXX`, else the compiler that built the SDK for a build on this machine, or the toolchain of a cross `--preset` platform; `--cxx` wins over `TAU_CXX` |
+| `-c, --cxx <compiler>` | C++ compiler for the emitted project, of the compiler family that built the SDK (another family is refused at the configure). The default is `TAU_CXX`, else the compiler that built the SDK for a build on this machine (found on the `PATH` by its name when it is not at its recorded path), or the toolchain of a cross `--preset` platform; `--cxx` wins over `TAU_CXX` |
 | `--preset <name>` | target platform or `./dev preset` name. Without it the build is native and uses the SDK of the running tau |
 | `--sdk-dir <dir>` | directory of the tau SDK, the directory that holds `TauConfig.cmake`. The default is `TAU_SDK_DIR`, else the SDK found beside the running tau; `--sdk-dir` wins over `TAU_SDK_DIR` |
 | `-D NAME=VALUE` | cmake cache variable for the emitted project configure (repeat as needed). A value wins over the preset |
@@ -442,25 +458,20 @@ the artifact. The build type is `Release`, unless a
 
 With `--preset <name>`, `tau compile` targets another platform. A platform is
 the build folder name `./dev preset` uses: `release`, `devel`, `debug`, and
-their `-gcc`, `-w64`, `-arm64`, `-msvc`, `-msvc-cl`, `-msvc-arm64`,
-`-msvc-cl-arm64`, `-wasm` and `-wasm-nothreads` twins. `-msvc` is the clang-cl
-build, the default MSVC toolchain. `-msvc-cl` is the cl.exe build. The
-`*-msvc-cl` presets use the default pack. `-msvc-arm64` and `-msvc-cl-arm64`
-are the same two builds for Windows arm64, and they build on an arm64 Windows
-host only.
+their `-gcc`, `-w64`, `-arm64`, `-msvc`, `-msvc-arm64`, `-wasm` and
+`-wasm-nothreads` twins. `-msvc` is the clang-cl build for the MSVC ABI; tau
+does not build with cl.exe, which cannot compile cvc5. `-msvc-arm64` is the
+same build for Windows arm64, and it builds on an arm64 Windows host only.
 
 Any other `./dev preset` name maps to the platform of its build folder, so
-`--preset release-msvc-all` builds with the `release-msvc` platform, and
-`--preset release-msvc-cl-all` with the `release-msvc-cl` platform. An unknown
+`--preset release-msvc-all` builds with the `release-msvc` platform. An unknown
 name fails and lists the platforms before any SDK lookup.
 
 Each platform has an SDK at `build/<platform>/sdk/`. Build that platform first
 with `./dev preset <platform>`. An installed box lives at
 `<prefix>/lib/tau/sdk/<platform>/`; install `tau-sdk`,
 `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
-`tau-sdk-linux-arm64` for the platform you target. An MSVC SDK with `bv` needs
-clang-cl as the compiler of the artifact: cl.exe cannot compile the tau
-headers of a pack with `bv`.
+`tau-sdk-linux-arm64` for the platform you target.
 
 The build runs the SDK script `cmake/tau-compile.cmake`. The same script serves
 the CLI and `./dev compile <dir>`. Without a preset both build natively: the
@@ -1217,11 +1228,20 @@ Otherwise `run` executes the strategy of (4) and (5), as a safety formula
 `o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
 through that strategy as well: the step counter of the realizability check
 carries the fixed steps. LTL formulas need the external tool `ltlsynt`
-(part of Spot ≥ 2.16). Tau looks for it on the `PATH`, then in the `spot-bin`
-directory, then in the Spot folder of an installed package, which ships its own
-copy. The first one found is used, so an older `ltlsynt` on the `PATH` hides
-the packaged one. A build from source refuses an `ltlsynt` older than 2.16
-at configure; take it off the `PATH` and configure builds Spot 2.16 itself.
+(part of Spot ≥ 2.16). Tau looks for it in the `spot-bin` directory, then in
+the Spot folder of an installed package, which ships its own copy, then on the
+`PATH`. The first one found is used, so the packaged `ltlsynt` is used even
+when another one is on the `PATH`, and `spot-bin` names a different one.
+
+The packaged `ltlsynt` is Spot 2.16.3 with a fix that the Spot release does
+not have. Without it, `ltlsynt` returns for some formulas a strategy that
+breaks the formula (a defect of `to_parity()`, which its default construction
+uses), and a `run` that plays this strategy violates its specification. An
+`ltlsynt` of Spot 2.16 to 2.16.3 from another source has the defect. A build
+from source keeps an `ltlsynt` of the `PATH` only when it is Spot 2.16 or later
+and does not have the defect; otherwise configure builds the patched Spot
+2.16.3 and the build uses it through `spot-bin`. With an unpatched `ltlsynt`,
+`set ltl-synth-algo acd` avoids the faulty construction.
 
 #### Synthesis algorithms
 
@@ -1310,7 +1330,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead, such as an ltlsynt older than Spot 2.16. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
-| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` after `PATH` and before the Spot folder of an installed package. |
+| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
@@ -1433,7 +1453,7 @@ the full path and reports disagreements, and `phi-delta-crosscheck`
 (`TAU_PHI_DELTA_CROSSCHECK=1`) shadows the ABA oracle with the closed-form
 Φ_Δ of the atomless algebra on matching shapes. `spot-bin`
 (`TAU_SPOT_BIN`) names a directory searched for `ltlsynt`, `autfilt`,
-`ltlfilt` and `ltl2tgba` after `PATH` and before the Spot folder of an installed package.
+`ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`.
 `TAU_CODEGEN_RUN_SDK_LINK_TEST`
 opts the codegen test suite into a minutes-long real `cmake` build.
 
@@ -3919,7 +3939,7 @@ over the variable:
 |     --ltl-export-strategy     | print the winning strategy to stderr: `hoa` or `dot` (empty = off) |
 |     --ltl-export-strategy-file | also write the winning strategy (HOA) to this file (empty = off) |
 |     --phi-delta-crosscheck    | compare the closed form of Phi_Delta against the solver on matching shapes and log a disagreement |
-|     --spot-bin                | directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba after PATH (empty = off) |
+|     --spot-bin                | directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba before PATH (empty = off)|
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
 |     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: false) |
 |     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |

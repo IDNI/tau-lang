@@ -6,7 +6,7 @@
 #       -DTAU_DEP_CXX=clang++ -DTAU_BUILD_JOBS=8
 #   ./dev dep-spot -DTAU_DEP_TARGET=windows-x86_64-msvc -DTAU_BUILD_JOBS=8
 #
-# Tau never links Spot: it only execs ltlsynt, autfilt, ltlfilt and ltl2tgba, the way a
+# Tau never links Spot: it only execs ltlsynt, autfilt and ltlfilt, the way a
 # Linux install gets them from the distro `spot` package. This producer builds
 # the pinned official tarball for the host that runs those tools.
 #
@@ -23,9 +23,72 @@ DEV_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 source "${DEV_ROOT}/scripts/devrc"
 
 DEP_RECIPE_COMMON="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-# Digest of the Spot 2.16 release tarball from the URL below. The package keeps
-# that tarball as src/spot-<version>.tar.gz, the copy a release attaches.
-SPOT_SHA256="688463cb2fa393c51d9cf938fb01a716b91e4c8122aeb52fd116a3bbfddab869"
+# Digest of the Spot 2.16.3 release tarball from the URL below. The package
+# keeps that tarball as src/spot-<version>.tar.gz, the copy a release attaches.
+SPOT_SHA256="c17eb7f3d7634c8b4e1587ab37303a118805bbf5740bdd28e90589db3c7d2034"
+
+# Every *.patch of this folder is applied to the extracted source, in name
+# order, before any target builds it. The package keeps them in src/patches
+# and lists them in share/licenses/spot/PATCHES.md. A patch must not change
+# configure.ac or a Makefile.am: the build would then ask for automake.
+DEP_SPOT_PATCH_DIR="$(dirname "$DEP_RECIPE_COMMON")/spot/patches"
+
+# Prints the patch files, one per line, in the order they are applied.
+_dep_spot_patch_files() {
+	local f
+	for f in "$DEP_SPOT_PATCH_DIR"/*.patch; do
+		[ -f "$f" ] && printf '%s\n' "$f"
+	done | LC_ALL=C sort
+}
+
+# Prints "<name>:<sha256>" of every patch, comma separated, for the id.
+_dep_spot_patch_field() {
+	local f hash out=""
+	while IFS= read -r f; do
+		hash="$(dep_sha256 "$f")" || return 1
+		out="${out:+${out},}$(basename "$f"):${hash}"
+	done < <(_dep_spot_patch_files)
+	printf '%s' "$out"
+}
+
+# _dep_spot_apply_patches <src> applies the patches to the extracted source.
+_dep_spot_apply_patches() {
+	local src="$1" f
+	while IFS= read -r f; do
+		if command -v patch > /dev/null 2>&1; then
+			( cd "$src" && patch -p1 -N < "$f" > /dev/null )
+		elif command -v git > /dev/null 2>&1; then
+			# Inside a repository git apply skips the paths outside the
+			# current folder, so git must not find one above the source.
+			( cd "$src" && GIT_CEILING_DIRECTORIES="$(dirname "$src")" \
+				git apply -p1 "$f" )
+		else
+			echo "dep-spot: neither patch nor git found" >&2
+			return 1
+		fi || { echo "dep-spot: $(basename "$f") does not apply" >&2; return 1; }
+	done < <(_dep_spot_patch_files)
+}
+
+# _dep_spot_keep_patches <staging prefix> copies the patches into the package
+# and writes the notice that names them.
+_dep_spot_keep_patches() {
+	local staging_prefix="$1" f notice
+	notice="${staging_prefix}/share/licenses/spot/PATCHES.md"
+	[ -n "$(_dep_spot_patch_files)" ] || return 0
+	mkdir -p "${staging_prefix}/src/patches" "$(dirname "$notice")" || return 1
+	{
+		printf '# Changes to Spot\n\n'
+		printf 'The Spot tools of this package are not the tools of the Spot %s\n' "$SPOT_VERSION"
+		printf 'release: they were built from its source with the patches below applied,\n'
+		printf 'in this order. Each patch file says what it changes, why and when.\n\n'
+		printf '| Patch | sha256 |\n|---|---|\n'
+	} > "$notice" || return 1
+	while IFS= read -r f; do
+		cp "$f" "${staging_prefix}/src/patches/" || return 1
+		printf '| `%s` | `%s` |\n' "$(basename "$f")" "$(dep_sha256 "$f")" >> "$notice" \
+			|| return 1
+	done < <(_dep_spot_patch_files)
+}
 
 # A target file overrides the ones it needs before it sources this file.
 # _dep_spot_target_setup sets the builder and its flags.
@@ -66,6 +129,7 @@ fi
 _dep_spot_field_block() {
 	local build_helper publish_helper manifest store
 	local recipe_hash recipe_common_hash build_hash publish_hash manifest_hash store_hash
+	local patches
 	build_helper="${__devrc_dir}/dep-build"
 	publish_helper="${__devrc_dir}/devrc"
 	manifest="${__devrc_dir}/../cmake/tau-manifest.cmake"
@@ -76,12 +140,14 @@ _dep_spot_field_block() {
 	publish_hash="$(dep_sha256 "$publish_helper")" || return 1
 	manifest_hash="$(dep_sha256 "$manifest")" || return 1
 	store_hash="$(dep_sha256 "$store")" || return 1
+	patches="$(_dep_spot_patch_field)" || return 1
 	printf '%s\n' \
 		"dep=spot" \
 		"target=${DEP_SPOT_TARGET:-$(dep_host_target)}" \
 		"version=${SPOT_VERSION}" \
 		"url=${SPOT_URL}" \
 		"sha256=${DEP_SPOT_SHA256}" \
+		"patches=${patches}" \
 		"recipe_hash=${recipe_hash}" \
 		"recipe_common_hash=${recipe_common_hash}" \
 		"helper_build_hash=${build_hash}" \
@@ -135,6 +201,8 @@ _dep_spot_producer() {
 		rm -rf "$work"
 		return 1
 	fi
+
+	_dep_spot_apply_patches "$src" || { rm -rf "$work"; return 1; }
 
 	_dep_spot_target_build "$src" "$staging_prefix" || { rm -rf "$work"; return 1; }
 
@@ -198,6 +266,8 @@ PY
 	mkdir -p "$staging_prefix/src"
 	cp "$tarball" "$staging_prefix/src/spot-${SPOT_VERSION}.tar.gz" \
 		|| { echo "dep-spot: cannot keep the source tarball" >&2; rm -rf "$work"; return 1; }
+	_dep_spot_keep_patches "$staging_prefix" \
+		|| { echo "dep-spot: cannot keep the patches" >&2; rm -rf "$work"; return 1; }
 	rm -rf "$work"
 	return 0
 }
@@ -205,7 +275,7 @@ PY
 dep_entry "$@"
 DEP_PYTHON="$(dep_python)" || exit 2
 
-SPOT_VERSION="$(dep_var SPOT_VERSION 2.16)"
+SPOT_VERSION="$(dep_var SPOT_VERSION 2.16.3)"
 SPOT_URL="$(dep_var SPOT_URL \
 	"https://www.lre.epita.fr/dload/spot/spot-${SPOT_VERSION}.tar.gz")"
 

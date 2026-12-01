@@ -1,5 +1,63 @@
 @PACKAGE_INIT@
 
+# The archive links and runs only with code built by its own compiler family:
+# gcc and clang mangle C++20 constrained templates differently, and cl.exe
+# returns a std::strong_ordering in a register where clang-cl returns it in
+# memory. A project compiled by another family fails to link or misbehaves at
+# run time, so it is refused here. Another version of the same family only
+# warns.
+set(_tau_sdk_cxx_id "@TAU_SDK_CXX_ID@")
+set(_tau_sdk_cxx_simulate_id "@TAU_SDK_CXX_SIMULATE_ID@")
+set(_tau_sdk_cxx_version "@TAU_SDK_CXX_VERSION@")
+set(_tau_sdk_cxx "@TAU_SDK_CXX@")
+# The ABI family of a compiler: clang with the MSVC ABI (clang-cl, or clang++
+# targeting MSVC) is one family, clang elsewhere (AppleClang too) another.
+function(_tau_sdk_cxx_family id simulate_id out)
+	if(id STREQUAL "GNU")
+		set(${out} "gcc" PARENT_SCOPE)
+	elseif(id STREQUAL "MSVC")
+		set(${out} "cl.exe" PARENT_SCOPE)
+	elseif(id MATCHES "Clang$" AND simulate_id STREQUAL "MSVC")
+		set(${out} "clang-cl" PARENT_SCOPE)
+	elseif(id MATCHES "Clang$")
+		set(${out} "clang" PARENT_SCOPE)
+	else()
+		set(${out} "${id}" PARENT_SCOPE)
+	endif()
+endfunction()
+if(DEFINED CMAKE_CXX_COMPILER_ID AND NOT _tau_sdk_cxx_id STREQUAL "")
+	_tau_sdk_cxx_family("${_tau_sdk_cxx_id}" "${_tau_sdk_cxx_simulate_id}"
+		_tau_sdk_family)
+	_tau_sdk_cxx_family("${CMAKE_CXX_COMPILER_ID}" "${CMAKE_CXX_SIMULATE_ID}"
+		_tau_project_family)
+	if(NOT _tau_sdk_family STREQUAL _tau_project_family)
+		set(Tau_FOUND FALSE)
+		string(CONCAT Tau_NOT_FOUND_MESSAGE "this SDK was built with "
+			"${_tau_sdk_cxx_id} ${_tau_sdk_cxx_version} (${_tau_sdk_cxx}), "
+			"but this project compiles with ${CMAKE_CXX_COMPILER_ID} "
+			"${CMAKE_CXX_COMPILER_VERSION} (${CMAKE_CXX_COMPILER}). The SDK "
+			"links only code built by its own compiler family, "
+			"${_tau_sdk_family}: gcc and clang mangle C++20 constrained "
+			"templates differently, and cl.exe and clang-cl return a "
+			"std::strong_ordering differently. Configure with a "
+			"${_tau_sdk_family} compiler (tau compile --cxx, TAU_CXX or "
+			"CMAKE_CXX_COMPILER).")
+		return()
+	endif()
+	string(REGEX MATCH "^[0-9]+" _tau_sdk_major "${_tau_sdk_cxx_version}")
+	string(REGEX MATCH "^[0-9]+" _tau_project_major
+		"${CMAKE_CXX_COMPILER_VERSION}")
+	if(NOT _tau_sdk_cxx_id STREQUAL CMAKE_CXX_COMPILER_ID
+			OR NOT _tau_sdk_major STREQUAL _tau_project_major)
+		message(WARNING "Tau: this SDK was built with ${_tau_sdk_cxx_id} "
+			"${_tau_sdk_cxx_version}, and this project compiles with "
+			"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}. The same "
+			"compiler family usually links, but another version or standard "
+			"library can change the ABI; if the link or the program fails, "
+			"build with ${_tau_sdk_cxx_id} ${_tau_sdk_major}.")
+	endif()
+endif()
+
 # Every dependency whose headers appear in the public tau.h closure is declared
 # here. An installed tau-sdk bundles each one under this prefix, so the prefix
 # goes first on the search path; a build-tree SDK leaves them to the caller,

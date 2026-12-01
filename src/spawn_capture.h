@@ -15,7 +15,7 @@
 
 namespace idni::tau_lang {
 
-/// `spot-bin`: a directory searched for the Spot tools after PATH. Empty
+/// `spot-bin`: a directory searched for the Spot tools before PATH. Empty
 /// skips it.
 inline std::string spot_bin_param;
 
@@ -42,8 +42,8 @@ struct spawn_options {
 /// reported as a signal death with `label::timeout` attached. A failed
 /// report carries the captured output as `label::value`.
 ///
-/// A bare `argv[0]` is looked up on PATH, then in `spot-bin`, then in
-/// the Spot folder of an installed package (`libexec/tau/spot`); a tool
+/// A bare `argv[0]` is looked up in `spot-bin`, then in the Spot folder of
+/// an installed package (`libexec/tau/spot`), then on PATH; a tool
 /// found nowhere is a `code::not_found` error. An empty `argv` is a
 /// `code::invalid_argument` error. Under Emscripten every call is a
 /// `code::not_found` error. On success the value is the captured stdout.

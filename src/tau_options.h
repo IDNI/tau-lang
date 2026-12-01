@@ -232,7 +232,7 @@ inline const option_set tau_core_option_set{ {
 		"compare the closed form of Phi_Delta against the solver on "
 		"matching shapes and log a disagreement" },
 	{ "spot-bin", "ltl", std::string(),
-		"directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba after "
+		"directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba before "
 		"PATH (empty = off)" },
 	{ "ltl-simplification", "ltl", std::string(),
 		"ltlsynt --simplify: no, bisim, bwoa, sat, bisim-sat or "

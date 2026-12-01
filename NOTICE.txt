@@ -60,12 +60,14 @@ GMP 6.3.0 (GNU LGPL version 3, or GNU GPL version 2)
 Shipped beside Tau, not linked
 ------------------------------
 
-Spot 2.16 (GNU GPL version 3)
+Spot 2.16.3, with changes (GNU GPL version 3)
   The tools ltlsynt, autfilt, ltlfilt and ltl2tgba, installed under libexec/tau/spot.
   Tau runs them as separate programs and does not link Spot. They contain
-  BuDDy, PicoSAT and utfcpp, each under its own permissive license. Their
-  source, and the scripts that build them, are attached to the GitHub release
-  of every package that carries them; licenses/spot/SOURCE.md says where.
+  BuDDy, PicoSAT and utfcpp, each under its own permissive license. They are
+  built from the Spot source with the patches that licenses/spot/PATCHES.md
+  names. That source, the patches and the scripts that build the tools are
+  attached to the GitHub release of every package that carries them;
+  licenses/spot/SOURCE.md says where.
   https://spot.lre.epita.fr/
 
 

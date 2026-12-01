@@ -318,8 +318,8 @@ using ltlsynt_legend = std::vector<std::pair<std::string, std::string>>;
  * hoa_strategy_text is non-empty only when realizable == true.
  *
  * The result carries an error (code::solver_error) when the subprocess
- * produced no verdict, and when ltlsynt cannot be found (PATH, then
- * `spot-bin`, then the Spot folder of a package).
+ * produced no verdict, and when ltlsynt cannot be found (`spot-bin`, then
+ * the Spot folder of a package, then PATH).
  * Every caller merges that error into its own result rather than reading it
  * as a definite UNREALIZABLE.
  * @param ltl_formula Propositional LTL formula in Spot syntax.

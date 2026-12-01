@@ -5,14 +5,14 @@
 # scripts/dep/common/cvc5.sh.
 #
 # cvc5 does not build with cl.exe, so the clang-cl of the Visual Studio install
-# builds it for both MSVC presets. The id records that builder and its own
-# flags, not the preset compiler, so the cl and clang-cl presets share one
-# package. Both sides use the MSVC ABI, the VS STL and the /MD runtime.
+# builds it, with the MSVC ABI, the VS STL and the /MD runtime. The id records
+# that builder and its own flags.
 #
 # cvc5 downloads neither CaDiCaL nor GMP here. CaDiCaL builds from the pinned
 # closure archive with cmake/cvc5-msvc/cadical.cmake, and GMP comes from vcpkg
-# at a pinned commit, because gmpxx must have the MSVC ABI. GMP is a DLL, never
-# a static library in cvc5.dll, and it ships in bin beside cvc5.dll.
+# at a pinned commit, built by the same clang-cl, because gmpxx is C++ of the
+# MSVC ABI. GMP is a DLL, never a static library in cvc5.dll, and it ships in
+# bin beside cvc5.dll.
 
 if [ -z "${DEP_CVC5_MSVC_LLVM_ARCH:-}" ] || [ -z "${DEP_CVC5_MSVC_GMP_TRIPLET:-}" ]; then
 	echo "dep-cvc5: the target script sets no DEP_CVC5_MSVC_LLVM_ARCH or DEP_CVC5_MSVC_GMP_TRIPLET" >&2
@@ -86,14 +86,12 @@ _dep_cvc5_target_setup() {
 }
 
 # The builder, the vcpkg pin and the files of cmake/cvc5-msvc/ change the
-# package, so each is an id field. An overlay triplet replaces the one of
-# vcpkg, so its hash is a field when the target has one.
+# package, so each is an id field, the overlay triplet of the target and the
+# clang-cl toolchain it chainloads included.
 _dep_cvc5_target_fields() {
-	local compat unistd getopt cadical toolchain triplet_field=""
-	local triplet="${CVC5_MSVC_DIR}/triplets/${DEP_CVC5_MSVC_GMP_TRIPLET}.cmake"
-	if [ -f "$triplet" ]; then
-		triplet_field="msvc_gmp_triplet_hash=$(dep_sha256 "$triplet")" || return 1
-	fi
+	local compat unistd getopt cadical toolchain triplet gmp_toolchain
+	triplet="$(dep_sha256 "${CVC5_MSVC_DIR}/triplets/${DEP_CVC5_MSVC_GMP_TRIPLET}.cmake")" || return 1
+	gmp_toolchain="$(dep_sha256 "${CVC5_MSVC_DIR}/vcpkg-clang-cl.cmake")" || return 1
 	compat="$(dep_sha256 "${CVC5_MSVC_DIR}/compat.h")" || return 1
 	unistd="$(dep_sha256 "${CVC5_MSVC_DIR}/include/unistd.h")" || return 1
 	getopt="$(dep_sha256 "${CVC5_MSVC_DIR}/include/getopt.h")" || return 1
@@ -109,7 +107,8 @@ _dep_cvc5_target_fields() {
 		"msvc_getopt_h_hash=${getopt}" \
 		"msvc_cadical_cmake_hash=${cadical}" \
 		"msvc_toolchain_cmake_hash=${toolchain}" \
-		${triplet_field:+"$triplet_field"}
+		"msvc_gmp_triplet_hash=${triplet}" \
+		"msvc_gmp_toolchain_hash=${gmp_toolchain}"
 }
 
 # A unique folder with a short path for the vcpkg tree and the CaDiCaL build.
@@ -149,8 +148,9 @@ for dirpath, _dirs, files in os.walk(top):
 PY
 }
 
-# GMP from vcpkg into <deps>, with the vcpkg checkout in <vcpkg>. The vcpkg
-# build uses cl.exe of the MSVC shell, so it runs before CL is set for clang-cl.
+# GMP from vcpkg into <deps>, with the vcpkg checkout in <vcpkg>. The overlay
+# triplets of cmake/cvc5-msvc/triplets build it with the Visual Studio
+# clang-cl; it runs before CL is set for the cvc5 build.
 _dep_cvc5_msvc_gmp() {
 	local vcpkg="$1" deps="$2" installed lib
 	# Git for Windows refuses a path over 260 characters without core.longpaths.
@@ -166,8 +166,8 @@ _dep_cvc5_msvc_gmp() {
 	# Git Bash must not rewrite the port:triplet argument as a path list. A
 	# GMP from vcpkg's binary cache carries the paths of the build that made it.
 	# The gmp port needs itself as a host tool. The same host triplet builds it once.
-	# vcpkg ships no release-only arm64 triplet, so cmake/cvc5-msvc/triplets
-	# gives it, and every MSVC target reads that folder.
+	# The overlay triplets replace vcpkg's x64 one and give the release-only
+	# arm64 one vcpkg lacks, both with the clang-cl toolchain.
 	( cd "$vcpkg" && env -u VCPKG_ROOT VCPKG_DISABLE_METRICS=1 MSYS2_ARG_CONV_EXCL='*' \
 		VCPKG_BINARY_SOURCES=clear ./vcpkg.exe install "$CVC5_MSVC_GMP_PORT" \
 		--host-triplet="${CVC5_MSVC_GMP_PORT#*:}" \

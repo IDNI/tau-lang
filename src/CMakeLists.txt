@@ -256,6 +256,12 @@ else()
 	set(TAU_SDK_FIND_CURL
 		"# curl is not required by TAU_BAS=${TAU_BAS}; this SDK does not need it")
 endif()
+# The compiler that built the archive: TauConfig refuses a project compiled by
+# another family (cmake/TauConfig.cmake.in).
+set(TAU_SDK_CXX_ID "${CMAKE_CXX_COMPILER_ID}")
+set(TAU_SDK_CXX_SIMULATE_ID "${CMAKE_CXX_SIMULATE_ID}")
+set(TAU_SDK_CXX_VERSION "${CMAKE_CXX_COMPILER_VERSION}")
+set(TAU_SDK_CXX "${CMAKE_CXX_COMPILER}")
 # Every box installs under its own root, so two platforms' SDKs coexist in one
 # prefix instead of overwriting each other's headers and libraries. The
 # platform is the build folder name, the same value `./dev preset` names.
@@ -395,12 +401,15 @@ if(TAU_BUILD_STATIC_LIBRARY)
 			"-ffile-prefix-map=${_tau_store_real}=")
 	endif()
 
-	# Public headers: the whole src/ tree, minus the test-only doctest header.
+	# Public headers: the whole src/ tree, minus the test-only doctest header,
+	# with the .def lists the headers include (artifact_pack_extern.h reads
+	# pack_core.def).
 	install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/include
 		COMPONENT "Library"
 		FILES_MATCHING
 			PATTERN "*.h"
+			PATTERN "*.def"
 			PATTERN "doctest.h" EXCLUDE
 			PATTERN "CMakeFiles" EXCLUDE
 			PATTERN "*.cmake" EXCLUDE)

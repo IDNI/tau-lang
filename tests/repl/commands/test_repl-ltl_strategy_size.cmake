@@ -36,7 +36,7 @@ add_repl_test(ltl_size-verify_set_get
 # (tests/repl/stubs/odd_ltlsynt): another construction is asked, and when
 # none gives one that does, the verdict is unknown.
 if(NOT WIN32)
-	set(_odd_ltlsynt "PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH")
+	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	set(_recur "realizable G(F(o1[t]:bv[1] = 1))")
 	add_raw_repl_test(ltl_size-wrong_default_strategy_takes_another
 		"TAU_STUB_LTLSYNT=wrong_strategy_default ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\""

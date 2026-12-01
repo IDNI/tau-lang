@@ -19,6 +19,15 @@
 # resolved when no ltlsynt was on PATH.
 find_program(TAU_LTLSYNT_PROGRAM ltlsynt HINTS "${TAU_SPOT_BIN}")
 
+# tau searches spot-bin before PATH, so a case with stub tools names their
+# folder as TAU_SPOT_BIN and puts this prefix before $PATH, where the tools
+# the folder does not hold are still found.
+if(TAU_SPOT_BIN)
+	set(TAU_STORE_SPOT_PATH "${TAU_SPOT_BIN}:")
+else()
+	set(TAU_STORE_SPOT_PATH "")
+endif()
+
 # A wasm module and tau.exe under wine cannot start the host ltlsynt, so a
 # host ltlsynt found on PATH does not count as usable there.
 if(TAU_LTLSYNT_PROGRAM AND NOT EMSCRIPTEN AND NOT (WIN32 AND NOT CMAKE_HOST_WIN32))
