@@ -2475,3 +2475,31 @@ TEST_SUITE("tree printers") {
 		CHECK( ss.str() == tau::get(rr_.main).dump_to_str() );
 	}
 }
+
+// Last in the file: the sweep reaches every cache.
+TEST_SUITE("free variables across a garbage collection") {
+
+	// The answer of get_free_vars is cached, and its variables are stored
+	// without right siblings. The k of f[k-1] has the shift beside it, so
+	// its stored copy is a node only the cache holds. A sweep freed that
+	// node while the entry of the live formula stayed, until the cached
+	// value named its nodes to the collector.
+	TEST_CASE("the cached free variables of a live formula outlive a sweep") {
+		for (const char* src : { "f[k-1](x) = 0", "g[k-1](x)" }) {
+			const htref fm = tau::geth(parse_wff_or_fail(src));
+			REQUIRE( get_free_vars<node_t>(fm->get()).size() == 2 );
+			// A sweep leaves every node it kept in its argument; the
+			// sizes agree when it ran.
+			std::unordered_set<tref> kept;
+			tau_term_bdd<node_t>::collect_live_refs(kept);
+			tau::gc(kept);
+			REQUIRE( kept.size() == tau::m_size() );
+			// pointers are compared, no node is read
+			const trefs* cached = cached_free_vars<node_t>(fm->get());
+			if (cached) for (tref v : *cached) CHECK( kept.contains(v) );
+			const trefs& again = get_free_vars<node_t>(fm->get());
+			CHECK( again.size() == 2 );
+			for (tref v : again) CHECK( kept.contains(v) );
+		}
+	}
+}
