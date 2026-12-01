@@ -44,3 +44,10 @@ add_repl_test(io_def_reserved_prefix-bare_in_run "run always o__warmup[t]:bv[8] 
 add_raw_repl_test(io_def_reserved_prefix-spec_file
 	"d=$(mktemp -d) && printf 'w_1 : bv[8] := out console.\\nalways w_1[t] = {7}:bv[8].\\n' > $d/s.tau && ${TAU_RUN} $d/s.tau < /dev/null; r=$?; rm -rf $d; echo exit=$r"
 	"reserved internal prefix.*exit=1" NO_FAIL_REGEX REQUIRES hostfs bv)
+
+# An update whose new input cannot be opened is rejected and leaves the file
+# of its new output as it was; the file was emptied.
+add_raw_repl_test(io_definition_cmd-rejected_update_keeps_output_file
+	"printf 'keep me\\n' > io_def_kept.txt && rm -f io_def_no_such_input.txt && printf 'o2 : bv[8] := out file(\"io_def_kept.txt\").\\ni2 : bv[8] := in file(\"io_def_no_such_input.txt\").\\nrun 2 steps u[t] = i1[t]\\no2[t]:bv[8] = i2[t]:bv[8]\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat io_def_kept.txt); rm -f io_def_kept.txt"
+	"no update was performed[^~]*kept=keep me"
+	NO_FAIL_REGEX REQUIRES hostfs bv)
