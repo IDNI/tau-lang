@@ -1071,8 +1071,8 @@ post_normalization:
 		};
 		// ltl-compositional: the parts that share no output each play
 		// their own data-game strategy, when every part has one.
-		if (ltl_compositional_param && !witness_ltl_route && !counter_route
-			&& !disjunction_route)
+		if ((ltl_compositional_param || ltl_run_by_parts) && !witness_ltl_route
+			&& !counter_route && !disjunction_route)
 			if (trefs parts = ltl_output_groups<node>(spec);
 				!parts.empty())
 		{

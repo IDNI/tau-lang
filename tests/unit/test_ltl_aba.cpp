@@ -112,6 +112,24 @@ static result<tref> safety_formula(tref fm) {
 
 // ── 1. Parser tests ───────────────────────────────────────────────────────────
 
+TEST_SUITE("compositional output groups") {
+
+	// A dense order's constants keep parts together by the endpoints they
+	// name, read from their values: a numeric ray names none, and {a} and
+	// {[a, +inf)} name the same a.
+	TEST_CASE("named endpoints, not the letters of a printed constant") {
+		auto groups = [](const char* s) {
+			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
+		};
+		CHECK(groups("(G (o1[t]:qlt < {[0,+inf)}:qlt)) && "
+			"(G (o2[t]:qlt < {[0,+inf)}:qlt))") == 2);
+		CHECK(groups("(G (o1[t]:qlt = {a}:qlt)) && "
+			"(G (o2[t]:qlt < {[a,+inf)}:qlt))") == 0);
+		CHECK(groups("(G (o1[t]:qlt = {a}:qlt)) && "
+			"(G (o2[t]:qlt < {[b,+inf)}:qlt))") == 2);
+	}
+}
+
 TEST_SUITE("LTL parser") {
 
 	TEST_CASE("F operator parses as wff_sometimes") {

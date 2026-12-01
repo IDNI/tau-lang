@@ -721,6 +721,16 @@ inline thread_local bool ltl_skeleton_without_warm_up = false;
  */
 inline thread_local bool ltl_compositional_part = false;
 
+/// A formula reading more than this many stream positions has its verdict
+/// decided part by part where it splits, also without `ltl-compositional`:
+/// one game over all of them grows exponentially with the parts.
+inline constexpr size_t ltl_split_verdict_above = 8;
+
+/// Set when a verdict was reached part by part without `ltl-compositional`,
+/// and while the run that checks it plays the parts.
+inline thread_local bool ltl_verdict_was_split = false;
+inline thread_local bool ltl_run_by_parts = false;
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__LTL_ABA_LIMITS_H__

@@ -1700,6 +1700,7 @@ result<bool> api<node>::realizable(tref fm) {
 		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
 		// it through r below, same as any other error.
 		TAU_TRY(tref target, realizability_target_of(fm));
+		ltl_verdict_was_split = false;
 		// the self-check plays the strategy of the verdict's data game
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
@@ -1720,6 +1721,13 @@ result<bool> api<node>::realizable(tref fm) {
 				// The scope closes before any return: a report leaving
 				// with r must hold no open scope.
 				auto sc = r.open("self-check");
+				// a verdict decided part by part is checked on a run
+				// of the parts: one game over the whole formula is
+				// what the split avoided
+				struct by_parts {
+					~by_parts() { ltl_run_by_parts = false; }
+				} restore;
+				ltl_run_by_parts = ltl_verdict_was_split;
 				auto violated = r.merge_take(ltl_self_check<node>(fm,
 					ltl_self_check_steps()));
 				sc.close();

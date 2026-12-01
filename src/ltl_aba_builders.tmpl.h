@@ -622,6 +622,16 @@ static bool input_atoms_read_one_step(
 
 // ── is_ltl_aba_realizable ─────────────────────────────────────────────────────
 
+// How many stream positions @p fm reads: streams at steps.
+template <NodeType node>
+static size_t stream_positions(tref fm) {
+	using tau = tree<node>;
+	std::set<std::string> seen;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		seen.insert(tau::get(v).to_str());
+	return seen.size();
+}
+
 // is_ltl_aba_realizable, with the past testers as they stand.
 template <NodeType node>
 static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
@@ -665,9 +675,13 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// reads the same inputs and writes its own outputs. Over finite traces
 	// the parts share the end of the trace, which the system chooses once,
 	// so the conjunction is decided whole.
-	if (ltl_compositional_param && !ltl_compositional_part
-		&& !ltl_finite_decision
-		&& realizability_has_game_operators<node>(fm))
+	// Without the option a verdict is split all the same once the formula
+	// reads many stream positions: it is the same verdict, and only a run
+	// could pick other output values.
+	if (!ltl_compositional_part && !ltl_finite_decision
+		&& realizability_has_game_operators<node>(fm)
+		&& (ltl_compositional_param
+			|| stream_positions<node>(fm) > ltl_split_verdict_above))
 		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
 	{
 		struct part_scope {
@@ -696,9 +710,19 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			}
 			return r.with_value(false);
 		}
-		if (undecided.empty()) return r.with_value(true);
-		for (report& u : undecided) r.append(std::move(u));
-		return r;
+		if (undecided.empty()) {
+			if (!ltl_compositional_param) ltl_verdict_was_split = true;
+			return r.with_value(true);
+		}
+		if (ltl_compositional_param) {
+			for (report& u : undecided) r.append(std::move(u));
+			return r;
+		}
+		// without the option the whole formula may still be decided
+		for (report& u : undecided) {
+			u.demote_errors_to_warnings();
+			r.append(std::move(u));
+		}
 	}
 
 	// Safety fast-path: if the formula has no full-LTL operators AND
