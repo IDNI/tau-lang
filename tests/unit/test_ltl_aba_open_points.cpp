@@ -1354,7 +1354,7 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		auto r = raw_bit_atom("(o36[t]:bv[1]) <= {1}:bv[1]");
 		INFO(report_text(r.report()));
 		REQUIRE(r.has_value());
-		CHECK(r.value() == "(!o36 | 1)");
+		CHECK(r.value() == "(!\"o36\" | 1)");
 	}
 
 	// the printed constant carries its type, bv[1], so its value is
@@ -1363,7 +1363,7 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		auto r = raw_bit_atom("o36[t]:bv[1] = {0}:bv[1]");
 		INFO(report_text(r.report()));
 		REQUIRE(r.has_value());
-		CHECK(r.value() == "(o36 <-> 0)");
+		CHECK(r.value() == "(\"o36\" <-> 0)");
 	}
 
 	TEST_CASE("the order comparisons of bits as written") {
@@ -1373,9 +1373,9 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		REQUIRE(gt.has_value());
 		REQUIRE(gteq.has_value());
 		REQUIRE(nlteq.has_value());
-		CHECK(gt.value() == "(o36 & !i36)");
-		CHECK(gteq.value() == "(o36 | !i36)");
-		CHECK(nlteq.value() == "(o36 & !i36)");
+		CHECK(gt.value() == "(\"o36\" & !\"i36\")");
+		CHECK(gteq.value() == "(\"o36\" | !\"i36\")");
+		CHECK(nlteq.value() == "(\"o36\" & !\"i36\")");
 	}
 
 	TEST_CASE("an interval of bits is refused") {

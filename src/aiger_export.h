@@ -32,6 +32,13 @@ namespace aiger_detail {
 // The bits read by the atoms, and the history and frozen outputs they
 // need.
 struct bits {
+	/// A stream's name as a proposition of Spot's formula language, where
+	/// a stream named `true` or `false` would read as a constant: double
+	/// quotes make any name a proposition. ltlsynt's --ins and --outs and
+	/// the circuit's symbols take the name itself.
+	static std::string quoted(const std::string& name) {
+		return "\"" + name + "\"";
+	}
 	std::set<std::string> inputs, outputs;
 	std::map<std::pair<std::string, int_t>, std::string> history;
 	/// x[k] at a fixed position: an output that holds x's value at step k
@@ -40,7 +47,7 @@ struct bits {
 
 	std::string at(const std::string& name, int_t back, bool input) {
 		(input ? inputs : outputs).insert(name);
-		if (back == 0) return name;
+		if (back == 0) return quoted(name);
 		for (int_t k = 1; k <= back; ++k)
 			history.emplace(std::make_pair(name, k),
 				"__h_" + name + "_" + std::to_string(k));
@@ -341,12 +348,13 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, p}});
 	for (const auto& [key, h] : b.history) {
 		const auto& [name, k] = key;
-		const std::string prev = k == 1 ? name : b.history.at({ name, k - 1 });
+		const std::string prev = k == 1 ? bits::quoted(name)
+			: b.history.at({ name, k - 1 });
 		skel = "(" + skel + ") & G(" + prev + " <-> X(" + h + "))";
 	}
 	for (const auto& [key, f] : b.fixed) {
 		const auto& [name, k] = key;
-		std::string at_k = "(" + f + " <-> " + name + ")";
+		std::string at_k = "(" + f + " <-> " + bits::quoted(name) + ")";
 		for (int_t j = 0; j < k; ++j) at_k = "X" + at_k;
 		skel = "(" + skel + ") & " + at_k + " & G(" + f + " <-> X(" + f
 			+ "))";
