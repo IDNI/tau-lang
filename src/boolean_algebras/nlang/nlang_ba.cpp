@@ -134,70 +134,49 @@ static std::string extract_balanced(const std::string& json, size_t start) {
 // is malformed. A node is {"op":"atom","text":T} with T not blank,
 // {"op":"not","inner":N}, or {"op":"and"|"or","left":L,"right":R} with N,
 // L and R nodes; anything else (another op, a missing or non-object
-// operand) is malformed. Iterative, as the walks over a formula are.
-static nlang_ba::fptr formula_from_json(const json::value& root) {
+// operand) is malformed. An inner object is read before its parent.
+static nlang_ba::fptr formula_from_json(tref root) {
 	using F = nlang_ba::formula;
-	auto text = [](const json::value& v, const char* key)
-		-> const std::string*
-	{
-		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_string() ? &m->as_string() : nullptr;
-	};
-	auto child = [](const json::value& v, const char* key)
-		-> const json::value*
-	{
-		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_object() ? m : nullptr;
-	};
-	// A work item reads a node, or (once the formulas of its operands are
-	// on `done`) builds a negation, conjunction or disjunction.
-	enum class step { read, mk_not, mk_and, mk_or };
-	std::vector<std::pair<const json::value*, step>> todo;
-	std::vector<nlang_ba::fptr> done;
-	todo.emplace_back(&root, step::read);
-	while (!todo.empty()) {
-		const auto [v, s] = todo.back();
-		todo.pop_back();
-		switch (s) {
-		case step::mk_not:
-			done.back() = F::mk_not(std::move(done.back()));
-			continue;
-		case step::mk_and:
-		case step::mk_or: {
-			auto r = std::move(done.back());
-			done.pop_back();
-			auto l = std::move(done.back());
-			done.back() = s == step::mk_and
+	// the formula of each object, null for a malformed one
+	std::unordered_map<tref, nlang_ba::fptr> formulas;
+	auto visit = [&](tref n, tref) {
+		const json::tree& v = json::tree::get(n);
+		if (!v.is_object()) return true;
+		auto text = [&](const char* key) -> const std::string* {
+			tref m = v.find(key);
+			return m && json::tree::get(m).is_string()
+				? &json::tree::get(m).get_string() : nullptr;
+		};
+		auto child = [&](const char* key) -> nlang_ba::fptr {
+			tref m = v.find(key);
+			return m && json::tree::get(m).is_object()
+				? formulas.at(m) : nullptr;
+		};
+		const std::string* op = text("op");
+		nlang_ba::fptr f;
+		if (!op) {
+			formulas.insert_or_assign(n, nullptr);
+			return true;
+		}
+		if (*op == "atom") {
+			const std::string* t = text("text");
+			if (t && t->find_first_not_of(" \t\n\r") != std::string::npos)
+				f = F::mk_atom(*t);
+		} else if (*op == "not") {
+			if (auto inner = child("inner")) f = F::mk_not(std::move(inner));
+		} else if (*op == "and" || *op == "or") {
+			auto l = child("left");
+			auto r = child("right");
+			if (l && r) f = *op == "and"
 				? F::mk_and(std::move(l), std::move(r))
 				: F::mk_or(std::move(l), std::move(r));
-			continue;
 		}
-		case step::read: break;
-		}
-		const std::string* op = text(*v, "op");
-		if (!op) return nullptr;
-		if (*op == "atom") {
-			const std::string* t = text(*v, "text");
-			if (!t || t->find_first_not_of(" \t\n\r") == std::string::npos)
-				return nullptr;
-			done.push_back(F::mk_atom(*t));
-		} else if (*op == "not") {
-			const json::value* inner = child(*v, "inner");
-			if (!inner) return nullptr;
-			todo.emplace_back(nullptr, step::mk_not);
-			todo.emplace_back(inner, step::read);
-		} else if (*op == "and" || *op == "or") {
-			const json::value* left = child(*v, "left");
-			const json::value* right = child(*v, "right");
-			if (!left || !right) return nullptr;
-			todo.emplace_back(nullptr,
-				*op == "and" ? step::mk_and : step::mk_or);
-			// the right operand is pushed first, so the left is read first
-			todo.emplace_back(right, step::read);
-			todo.emplace_back(left, step::read);
-		} else return nullptr;
-	}
-	return std::move(done.back());
+		formulas.insert_or_assign(n, std::move(f));
+		return true;
+	};
+	post_order<json::node>(root).search(visit);
+	auto it = formulas.find(root);
+	return it != formulas.end() ? it->second : nullptr;
 }
 
 } // namespace
@@ -222,7 +201,7 @@ nlang_ba::fptr llm_parse_decomposition(const std::string& response) {
 		const std::string object = extract_balanced(response, from);
 		if (object.empty()) { ++from; continue; }
 		from += object.size();
-		auto parsed = json::parse(object);
+		auto parsed = json::tree::get(std::string_view(object));
 		if (parsed.has_error() || !parsed.has_value()) continue;
 		if (auto f = formula_from_json(parsed.value())) return f;
 	}
