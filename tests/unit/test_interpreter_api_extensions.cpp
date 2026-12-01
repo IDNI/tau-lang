@@ -548,10 +548,20 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		namespace fs = std::filesystem;
 		const fs::path dir = tau_test_tmp("iax_pwr_15");
 		REQUIRE(fs::is_directory(dir));
+		// The directory takes a file, so a link refused below is the link's
+		// own doing, not a broken directory.
+		{ std::ofstream probe(dir / "probe"); REQUIRE(probe.good()); }
 		const fs::path link = dir / "out_link", target = dir / "out_target";
 		std::error_code ec;
 		fs::create_symlink(target, link, ec);
-		if (ec) { fs::remove_all(dir, ec); return; } // no symbolic links here
+		if (ec) {
+			// Not every platform makes a symbolic link (Windows wants a
+			// privilege for it). Nothing below ran, and the log says so.
+			MESSAGE("[IAX-PWR-15] skipped, no symbolic link could be made in ",
+				dir.string(), ": ", ec.message());
+			fs::remove_all(dir, ec);
+			return;
+		}
 		// The interpreter holds the target open from the commit on. It goes
 		// out of scope before the directory is removed: Windows removes no
 		// open file.
