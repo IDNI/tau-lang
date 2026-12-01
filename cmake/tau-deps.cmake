@@ -373,7 +373,8 @@ endfunction()
 # Spot is a host tool Tau only execs (ltlsynt, autfilt, ltlfilt); nothing
 # links it. A host that already has ltlsynt on PATH -- apt, brew, conda --
 # uses that, except in a package build, and configure fails when it is older
-# than Spot 2.16. Otherwise the store package supplies
+# than Spot 2.16 and warns when it has the to_parity() defect that the store
+# package is patched for. Otherwise the store package supplies
 # the tools, and configure publishes its bin directory as TAU_SPOT_BIN. The Windows targets always take
 # the package: a host PATH tool cannot carry the runtime DLLs of the PE, and wine
 # cannot load an ELF.
@@ -423,6 +424,20 @@ function(tau_deps_resolve_spot)
 				"tau needs Spot >= ${_spot_min_version}. " ${_spot_fix})
 		endif()
 		message(STATUS "Spot ${CMAKE_MATCH_1} from PATH: ${TAU_HOST_LTLSYNT}")
+		# The store package is built with the patches of
+		# scripts/dep/common/spot/patches; a host Spot is not. --verify exits
+		# with 2 on this formula when to_parity() has the defect that
+		# 0001-to_parity-prefix-after-degeneralization.patch fixes.
+		execute_process(COMMAND "${TAU_HOST_LTLSYNT}"
+				-f "!b & (FGb | (GFc & FG!a) | G(Fa & F!c))" --outs=a,b,c --verify
+			OUTPUT_QUIET ERROR_QUIET TIMEOUT 60
+			RESULT_VARIABLE _ltlsynt_verify_rc)
+		if(NOT _ltlsynt_verify_rc EQUAL 0)
+			message(WARNING "${TAU_HOST_LTLSYNT} returns a strategy that breaks "
+				"its formula (a defect of to_parity() in Spot ${CMAKE_MATCH_1}), "
+				"so a run of tau can violate its specification. Take ltlsynt "
+				"off PATH so that configure builds the patched store package.")
+		endif()
 		return()
 	endif()
 	if(TAU_DEPS_TARGET STREQUAL "windows-x86_64-mingw")

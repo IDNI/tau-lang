@@ -182,6 +182,9 @@ are under the GPL and the LGPL, so each release carries their sources and the
 scripts that built them: `spot-<version>.tar.gz`,
 `spot-build-scripts-<version>.tar.gz`, `gmp-<version>.tar.bz2`,
 `gmp-build-scripts-<version>.tar.gz` and `gmp-vcpkg-port-<id>.tar.gz`.
+The Spot tools are built with a few patches on top of the Spot release; the
+patch files are in `spot-build-scripts-<version>.tar.gz`, and
+`licenses/spot/PATCHES.md` of a package names them.
 
 ## **Compiling the source code**
 
@@ -1196,7 +1199,15 @@ carries the fixed steps. LTL formulas need the external tool `ltlsynt`
 directory, then in the Spot folder of an installed package, which ships its own
 copy. The first one found is used, so an older `ltlsynt` on the `PATH` hides
 the packaged one. A build from source refuses an `ltlsynt` older than 2.16
-at configure; take it off the `PATH` and configure builds Spot 2.16 itself.
+at configure; take it off the `PATH` and configure builds Spot 2.16.3 itself.
+
+The packaged `ltlsynt` is Spot 2.16.3 with a fix that the Spot release does
+not have. Without it, `ltlsynt` returns for some formulas a strategy that
+breaks the formula (a defect of `to_parity()`, which its default construction
+uses), and a `run` that plays this strategy violates its specification. An
+`ltlsynt` of Spot 2.16 to 2.16.3 on the `PATH` has the defect and hides the
+packaged one; a build from source warns about it at configure. Take it off the
+`PATH`, or `set ltl-synth-algo acd`, which avoids the faulty construction.
 
 #### Synthesis algorithms
 

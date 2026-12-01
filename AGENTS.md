@@ -62,6 +62,16 @@ configure publishes its `bin` as `TAU_SPOT_BIN` (the tests set it too). A packag
 build always takes the store package and installs the three tools and their
 licenses. The tools go to `libexec/tau/spot`, where tau looks after `PATH` and
 `TAU_SPOT_BIN`.
+The store package is Spot 2.16.3 with the patches of
+`scripts/dep/common/spot/patches` applied in name order before the build. The
+id records the name and the sha256 of each patch, so a changed patch gives a new
+package. The package keeps the patches in `src/patches`, beside the release
+tarball, and names them in `share/licenses/spot/PATCHES.md`, which a tau package
+installs; `scripts/spot-source.sh` puts them in the build scripts archive of a
+release. `test_spot_package` checks all of it in a build that took the store
+package. A host `ltlsynt` is not patched: configure warns when it has the
+`to_parity()` defect that `0001-to_parity-prefix-after-degeneralization.patch`
+fixes. A patch must not change `configure.ac` or a `Makefile.am`.
 Each store producer has one script per target, `scripts/dep/<target>/<dep>.sh`, and
 one shared recipe, `scripts/dep/common/<dep>.sh` (the parser has the same layout).
 The id records the hash of both files, so a change to a target script moves the id of

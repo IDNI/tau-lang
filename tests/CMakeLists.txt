@@ -755,5 +755,20 @@ if (TARGET ${TAU_STATIC_LIB_NAME})
 	set_tests_properties(test_sdk_licenses PROPERTIES TIMEOUT 600)
 endif ()
 
+#
+# The Spot store package is built with the patches of
+# scripts/dep/common/spot/patches and carries them. A host that runs the tools
+# of another platform has no ltlsynt to ask.
+#
+if (TAU_SPOT_PREFIX AND NOT CMAKE_CROSSCOMPILING)
+	add_test(NAME test_spot_package
+		COMMAND ${CMAKE_COMMAND}
+			"-DPREFIX=${TAU_SPOT_PREFIX}"
+			"-DPATCH_DIR=${PROJECT_SOURCE_DIR}/scripts/dep/common/spot/patches"
+			"-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_spot_package.cmake")
+	set_tests_properties(test_spot_package PROPERTIES TIMEOUT 600)
+endif ()
+
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
