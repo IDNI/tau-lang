@@ -148,6 +148,18 @@ add_repl_test(realizable_cmd-fixed_step_under_f-g_contradicts
 add_repl_test(realizable_cmd-fixed_step_under_f-g_agrees
 	"realizable F(o1[2]:sbf = 1) && G(o1[t]:sbf = 1)" ": T"
 	FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
+# ltlsynt's default construction (lar) needs more acceptance sets than Spot
+# allows for this formula, which goes to ltlsynt as written (it has U), and
+# exits without a verdict; asked again with acd, ltlsynt decides it. A
+# construction asked for with ltl-synth-algo is kept.
+set(_overflow "((T U (G (o1[t]:bv[1] = {0}:bv[1]))) || ((G (T U (o1[t]:bv[1] = {1}:bv[1]))) <-> ((T U (o2[t]:bv[1] = {0}:bv[1])) <-> (G (o2[t]:bv[1] = o1[t]:bv[1])))))")
+add_repl_test(realizable_cmd-default_construction_overflow
+	"realizable ${_overflow}" ": T" FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-default_construction_overflow-sat
+	"sat ${_overflow}" ": T" FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-default_construction_overflow-lar_kept
+	"set ltl-synth-algo lar. realizable ${_overflow}" "UNKNOWN"
+	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_no_loopback "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t] = 0))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_tau "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv "realizable (sometimes (o1[t]:bv[4] = o1[t-2] || o2[t] = 0))." ": T" REQUIRES ltlsynt)
