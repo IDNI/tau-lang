@@ -364,9 +364,27 @@ result<bool> interpreter<node>::build_inputs(
 				std::unique_ptr<serialized_constant_input_stream> physical;
 				if (auto remap = ctx.input_remaps.find(root_name);
 					remap != ctx.input_remaps.end())
+				{
+					// Continuity, as for a plain remap: the group's
+					// previous physical stream, through a previous member
+					// adapter of this root.
+					std::shared_ptr<serialized_constant_input_stream>
+						old_physical;
+					for (auto& c : layout.components) {
+						auto pv = previous_inputs.find(c.io_var->get());
+						if (pv == previous_inputs.end()) continue;
+						if (auto m = std::dynamic_pointer_cast<
+							adt_member_input_stream<node>>(pv->second))
+						{
+							old_physical = m->reader->physical_stream();
+							break;
+						}
+					}
 					physical = std::make_unique<
-						adt_shared_physical_input_stream>(
-							remap->second->rebuild());
+						adt_shared_physical_input_stream>(old_physical
+							? std::move(old_physical)
+							: remap->second->rebuild());
+				}
 				else if (layout.stream_id != 0) {
 					// Same continuity rule as the plain file branch
 					// below: reuse the group's previous physical file
@@ -432,7 +450,15 @@ result<bool> interpreter<node>::build_inputs(
 		}
 
 		if (auto it = ctx.input_remaps.find(vn); it != ctx.input_remaps.end()) {
-			out_inputs.emplace(var, std::move(it->second->rebuild()));
+			// Continuity across update rebuilds, as for a file below: a
+			// variable that already read from its remapped stream keeps
+			// that stream. rebuild() makes one for a variable new to the
+			// run only: a file_input_stream's rebuild() opens its file
+			// again at the first row.
+			if (auto pv = previous_inputs.find(var);
+				pv != previous_inputs.end())
+				out_inputs.emplace(var, pv->second);
+			else out_inputs.emplace(var, std::move(it->second->rebuild()));
 		} else {
 			if (stream_id == 0) out_inputs.emplace(var,
 				ctx.console_input_factory
@@ -565,9 +591,25 @@ result<bool> interpreter<node>::build_outputs(
 				std::unique_ptr<serialized_constant_output_stream> physical;
 				if (auto remap = ctx.output_remaps.find(root_name);
 					remap != ctx.output_remaps.end())
+				{
+					// Continuity, as for the inputs.
+					std::shared_ptr<serialized_constant_output_stream>
+						old_physical;
+					for (auto& c : layout.components) {
+						auto pv = previous_outputs.find(c.io_var->get());
+						if (pv == previous_outputs.end()) continue;
+						if (auto m = std::dynamic_pointer_cast<
+							adt_member_output_stream<node>>(pv->second))
+						{
+							old_physical = m->writer->physical_stream();
+							break;
+						}
+					}
 					physical = std::make_unique<
-						adt_shared_physical_output_stream>(
-							remap->second->rebuild());
+						adt_shared_physical_output_stream>(old_physical
+							? std::move(old_physical)
+							: remap->second->rebuild());
+				}
 				else if (layout.stream_id == 0)
 					physical = std::make_unique<
 						console_prompt_output_stream>(root_name);
@@ -629,9 +671,14 @@ result<bool> interpreter<node>::build_outputs(
 			continue;
 		}
 
-		if (auto it = ctx.output_remaps.find(vn); it != ctx.output_remaps.end())
-			out_outputs.emplace(var, std::move(it->second->rebuild()));
-		else {
+		if (auto it = ctx.output_remaps.find(vn); it != ctx.output_remaps.end()) {
+			// Continuity, as for the inputs: a file_output_stream's
+			// rebuild() opens, and so empties, its file again.
+			if (auto pv = previous_outputs.find(var);
+				pv != previous_outputs.end())
+				out_outputs.emplace(var, pv->second);
+			else out_outputs.emplace(var, std::move(it->second->rebuild()));
+		} else {
 			if (stream_id == 0) out_outputs.emplace(var,
 				std::make_shared<console_prompt_output_stream>(vn));
 			else {
