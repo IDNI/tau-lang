@@ -74,19 +74,21 @@ tref tree<node>::rename_apart(tref n, tref t) {
 	if (changes.empty()) return t;
 	// `rewriter::replace`, entering the leaves of every BDD-backed term as
 	// well: `map_leaves` builds a changed leaf again through `build_bdd`.
-	auto rename = [&changes](this const auto& self, tref u) -> tref {
+	// The lambda takes itself as its first argument, not as an explicit
+	// object parameter (`this const auto& self`), which gcc 13 lacks.
+	auto rename = [&changes](const auto& self, tref u) -> tref {
 		auto f = [&](tref m) -> tref {
 			if (const tref r = get_cached<node>(m, changes); r != m)
 				return r;
 			if (!handle::is_bdd_backed(m)) return m;
-			auto leaf = [&self](tref l) { return self(l); };
+			auto leaf = [&self](tref l) { return self(self, l); };
 			return handle::convert_to_tau_node_or_term(handle(
 				tbdd::map_leaves(handle::convert_to_handle(m).get(),
 					leaf)), find_ba_type<node>(m));
 		};
 		return pre_order<node>(u).apply_unique_until_change(f);
 	};
-	return rename(t);
+	return rename(rename, t);
 }
 
 /** @internal @copydoc tree::prepare(substitution&, tref, tref, tref) @endinternal */

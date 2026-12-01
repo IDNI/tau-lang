@@ -1493,7 +1493,12 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 			if (!leaf(b.l)) l.push_back(b.l);
 			else low_false = low_false || b.l == F;
 		}
-		if (low_false) return high_false ? res = F, 1 : 2;
+		// two returns: gcc reads `c ? res = F, 1 : 2` as an int converted to
+		// size_t (-Wsign-conversion)
+		if (low_false) {
+			if (high_false) return res = F, 1;
+			return 2;
+		}
 		am_sort(h), am_sort(l);
 		high_false = high_false || (h.size() && h[0] == F);
 		if (l.size() && l[0] == F) return high_false ? 3 : 2;
