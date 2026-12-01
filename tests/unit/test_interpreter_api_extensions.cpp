@@ -660,6 +660,11 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		std::error_code ec;
 		fs::remove_all(dir, ec);
 		CHECK_MESSAGE(!ec, ec.message());
+#else
+		// Leaving exactly one free descriptor takes /proc/self/fd,
+		// /dev/null and RLIMIT_NOFILE. Elsewhere nothing is checked, and
+		// the log says so.
+		MESSAGE("[IAX-PWR-16] runs on Linux only: nothing was checked here");
 #endif
 	}
 
