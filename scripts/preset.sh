@@ -5,11 +5,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/env"
 PRESET_RUN_BIN="tau"
 cd "${REPO_ROOT}"
 
+normalize_args "$@"
+[[ -z $PRESET ]] && PRESET="release"
+
 # The build, heavy and test jobs, from the cores and the memory
 # (cmake/tau-jobs.cmake); a -D on the command line or the environment variable
-# keeps its value. The build jobs reach devrc through TAU_BUILD_JOBS and the
-# configure computes the same heavy jobs from them; the test jobs run ctest
-# below.
+# keeps its value, and the compiler of the preset picks the per-job figures.
+# The build jobs reach devrc through TAU_BUILD_JOBS and the configure computes
+# the same heavy jobs from them; the test jobs run ctest below.
 jobs_args=()
 for arg in "$@"; do
 	[[ $arg == -- ]] && break
@@ -17,7 +20,8 @@ for arg in "$@"; do
 		-DTAU_BUILD_JOBS=*|-DTAU_HEAVY_JOBS=*|-DTAU_TEST_JOBS=*) jobs_args+=("$arg") ;;
 	esac
 done
-read -r build_jobs heavy_jobs test_jobs < <(cmake ${jobs_args[@]+"${jobs_args[@]}"} \
+read -r build_jobs heavy_jobs test_jobs < <(cmake "-DTAU_JOBS_PRESET=${PRESET}" \
+	${jobs_args[@]+"${jobs_args[@]}"} \
 	-P "${REPO_ROOT}/cmake/tau-jobs.cmake")
 if [[ -z ${test_jobs:-} ]]; then
 	echo "cmake/tau-jobs.cmake gave no job counts" >&2
@@ -31,8 +35,6 @@ export TAU_BUILD_JOBS="${build_jobs}"
 # re-resolves the count. The typed spelling survives that drop and is cached.
 # A test preset's `run` is taken out here: the tests run below with the test
 # jobs, where devrc would run them with the build jobs.
-normalize_args "$@"
-[[ -z $PRESET ]] && PRESET="release"
 run_tests=0
 if [[ $RUN == run ]] && { [[ $PRESET == *test* ]] || [[ $PRESET == *-all ]] \
 		|| [[ $PRESET == *-all-* ]] || [[ $PRESET == all ]]; }; then

@@ -1022,6 +1022,18 @@ void repl_evaluator<BAs...>::continue_running(
 				reprompt();
 				return; // suspend: wait for the answer
 			}
+			// A value no prompt can ask again, such as a row of a file that
+			// does not parse, is an error of the run and not the end of its
+			// input: report it and end the run.
+			if (!running->interp.input_ended
+				&& step_read_failed(st.report()))
+			{
+				st.print(err);
+				s.close();
+				running.reset();
+				error = true;
+				return;
+			}
 			// Ended before budget (e.g. input EOF): stop, do not prompt.
 			if (running->steps_to_run) return;
 			pending = { pending_request::continue_or_quit,

@@ -121,6 +121,76 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # The gcc build takes packages built with gcc, from its own stage of the
+  # Linux image, with the GCC_PRESET of the linux-gcc job of Test Release. It
+  # runs beside the clang job, since both build cvc5 and Boost.
+  publish-linux-gcc:
+    needs: run-name
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      # ubuntu-24.04 runners are 4-core
+      TAU_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          submodules: recursive
+
+      # A full producer build log passes the BuildKit step log limits.
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: |
+            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
+            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
+
+      - uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Resolve and publish the gcc Linux store packages
+        run: |
+          ./dev docker linux-gcc-resolve \
+            --build-arg BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
+            --secret id=gh_token,env=GH_TOKEN \
+            --secret id=store_publish,env=TAU_STORE_PUBLISH \
+            --cache-from type=gha,scope=tau-deps
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The gcc packages of linux-arm64, for the arm64 packages of the gcc family,
+  # built on an arm host like the clang ones.
+  publish-linux-arm64-gcc:
+    needs: run-name
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 100
+    env:
+      TAU_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          submodules: recursive
+
+      # A full producer build log passes the BuildKit step log limits.
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: |
+            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
+            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
+
+      - uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Resolve and publish the gcc Linux arm64 store packages
+        run: |
+          ./dev docker linux-gcc-resolve \
+            --build-arg BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
+            --secret id=gh_token,env=GH_TOKEN \
+            --secret id=store_publish,env=TAU_STORE_PUBLISH \
+            --cache-from type=gha,scope=tau-deps
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   # The arm64 packages are built on an arm host: the linux-arm64 target names
   # the machine arch, and the arm container is the compiler their consumers
   # use.
@@ -185,9 +255,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # cl.exe and clang-cl build the MSVC packages, so they cannot come from the
-  # Linux job. Both compilers share the Boost, cvc5 and Spot packages. Only the
-  # curl package records the compiler.
+  # The MSVC packages build in the MSVC developer shell, so they cannot come
+  # from the Linux job.
   publish-windows:
     needs: run-name
     runs-on: windows-latest
@@ -230,7 +299,6 @@ jobs:
 
       - name: Resolve and publish the MSVC store packages
         run: |
-          ./dev preset release-msvc-cl-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev preset release-msvc-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev store-publish
         env:
@@ -253,7 +321,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           submodules: recursive
 
-      # cl.exe and clang-cl use the MSVC headers and libraries. The action
+      # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -283,7 +351,6 @@ jobs:
 
       - name: Resolve and publish the MSVC store packages
         run: |
-          ./dev preset release-msvc-cl-arm64-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev preset release-msvc-arm64-tau -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
           ./dev store-publish
         env:

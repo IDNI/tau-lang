@@ -81,17 +81,6 @@ inline result<rational> parse_rat_literal(const std::string& src) {
 		// is subtracted: |ival| does not fit long long for LLONG_MIN.
 		const bool negative = ipart.size() && ipart[0] == '-';
 		long long num = 0;
-#if defined(_MSC_VER) && !defined(__clang__)
-		// MSVC has no __builtin_*_overflow; widen through 128-bit.
-		omcat_int128_ num128 = (omcat_int128_) ival * denom;
-		num128 = negative ? num128 - fval : num128 + fval;
-		if (num128 > LLONG_MAX || num128 < LLONG_MIN)
-			return r.with_error(code::invalid_argument,
-				"rational parse: '" + src + "' does not fit an "
-				"exact rational literal",
-				{{label::value, src}});
-		num = (long long) num128;
-#else
 		long long scaled = 0;
 		if (__builtin_mul_overflow(ival, denom, &scaled)
 			|| (negative
@@ -103,7 +92,6 @@ inline result<rational> parse_rat_literal(const std::string& src) {
 				"exact rational literal",
 				{{label::value, src}});
 		}
-#endif
 		return r.with_value(rational(num, denom));
 	}
 	// Plain integer.

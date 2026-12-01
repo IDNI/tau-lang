@@ -6045,7 +6045,7 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 #endif
 
 	// synthesize() spawns "ltlsynt" by name, so driving it needs a real
-	// stub on PATH; Windows lacks mkdtemp/chmod, and Emscripten's
+	// stub in spot-bin; Windows lacks mkdtemp/chmod, and Emscripten's
 	// spawn_capture never runs a spawned command at all.
 	TEST_CASE("[LX-06] an accepted exit code with empty stdout is still no verdict"
 	          * doctest::skip(!has_posix_stub_path)) {
@@ -6060,15 +6060,11 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 		}
 		chmod(stub.c_str(), 0755);
 
-		auto old_path = test_env("PATH");
-		old_path.print_pending();
-		REQUIRE(old_path.has_value());
-		REQUIRE(old_path.value().has_value());
-		struct restore_path {
+		struct restore_spot_bin {
 			std::string p;
-			~restore_path() { setenv("PATH", p.c_str(), 1); }
-		} restore{*old_path.value()};
-		setenv("PATH", (std::string(dir) + ":" + restore.p).c_str(), 1);
+			~restore_spot_bin() { spot_bin_param = p; }
+		} restore{spot_bin_param};
+		spot_bin_param = dir;
 
 		auto r = synthesize("F(p0)", {}, {"p0"}, 0);
 		CHECK(!r.has_value());

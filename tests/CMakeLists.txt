@@ -456,7 +456,7 @@ function(_tau_add_test_target N src work_dir)
 	set(_tau_test_env
 		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}")
 	# The Spot store package's bin dir, when configure had to build one; the
-	# suite helpers probe TAU_SPOT_BIN after PATH.
+	# suite helpers probe TAU_SPOT_BIN before PATH.
 	if(TAU_SPOT_BIN)
 		set(_tau_spot_bin "${TAU_SPOT_BIN}")
 		if(CMAKE_CROSSCOMPILING_EMULATOR AND TAU_DEPS_TARGET MATCHES "^windows-")
@@ -753,6 +753,21 @@ if (TARGET ${TAU_STATIC_LIB_NAME})
 			"-DWITH_CVC5=${_tau_sdk_lic_cvc5}"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_sdk_licenses.cmake")
 	set_tests_properties(test_sdk_licenses PROPERTIES TIMEOUT 600)
+endif ()
+
+#
+# The Spot store package is built with the patches of
+# scripts/dep/common/spot/patches and carries them. A host that runs the tools
+# of another platform has no ltlsynt to ask.
+#
+if (TAU_SPOT_PREFIX AND NOT CMAKE_CROSSCOMPILING)
+	add_test(NAME test_spot_package
+		COMMAND ${CMAKE_COMMAND}
+			"-DPREFIX=${TAU_SPOT_PREFIX}"
+			"-DPATCH_DIR=${PROJECT_SOURCE_DIR}/scripts/dep/common/spot/patches"
+			"-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_spot_package.cmake")
+	set_tests_properties(test_spot_package PROPERTIES TIMEOUT 600)
 endif ()
 
 #
