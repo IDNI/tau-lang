@@ -39,6 +39,18 @@ foreach(_patch ${_patches})
 	endif()
 endforeach()
 
+# The tools of a Linux package are stripped. With its debug information
+# ltlsynt alone is 69 MB from clang and 131 MB from gcc, and the 18 tools are
+# 1 to 2 GB; stripped it is about 7 MB.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND EXE_SUFFIX STREQUAL "")
+	file(SIZE "${PREFIX}/bin/ltlsynt" _ltlsynt_size)
+	if(_ltlsynt_size GREATER 33554432)
+		message(FATAL_ERROR "check_spot_package: ${PREFIX}/bin/ltlsynt is "
+			"${_ltlsynt_size} bytes, more than 32 MB: the package's tools "
+			"are not stripped")
+	endif()
+endif()
+
 # 0001-to_parity-prefix-after-degeneralization.patch: without it the default
 # construction returns a strategy that --verify rejects (exit code 2) for the
 # first two formulas, and no verdict for the third ("Too many acceptance sets
