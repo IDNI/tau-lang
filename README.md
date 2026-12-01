@@ -2137,21 +2137,24 @@ term => (term _ '+' _ term) | (term _ '-' _ term) | (term _ '*' _ term)
 where `term` is as above and
 the new operators meaning is given in the following table:
 
-| Symbol            | Meaning                                                |
-|-------------------|--------------------------------------------------------|
-| `*`               | modular multiplication of bitvectors                   |
-| `/`               | modular division of bitvectors                         |
-| `%`               | modular remainder of bitvectors                        |
-| `+`               | modular addition of bitvectors                         |
-| `-`               | modular subtraction of bitvectors                      |
-| `!&`              | bitwise nand of bitvectors                             |
-| `!\|`             | bitwise nor of bitvectors                              |
-| `!^`              | bitwise xnor of bitvectors                             |
-| `<<`              | left shift of bitvector by a number of bits            |
-| `>>`              | right shift of bitvector by a number of bits           |
-| `(bv[n])`         | cast of a term to a bitvector of width `n`             |
-| `min(x, y)`       | unsigned minimum of two bitvectors                     |
-| `max(x, y)`       | unsigned maximum of two bitvectors                     |
+| Symbol            | Meaning                                                                 |
+|-------------------|-------------------------------------------------------------------------|
+| `*`               | multiplication of bitvectors: exact, or modular with `bv-widening` off  |
+| `/`               | unsigned division of bitvectors                                         |
+| `%`               | unsigned remainder of bitvectors                                        |
+| `+`               | addition of bitvectors: exact, or modular with `bv-widening` off        |
+| `-`               | subtraction of bitvectors, wrapping below 0                             |
+| `!&`              | bitwise nand of bitvectors                                              |
+| `!\|`             | bitwise nor of bitvectors                                               |
+| `!^`              | bitwise xnor of bitvectors                                              |
+| `<<`              | left shift of bitvector by a number of bits                             |
+| `>>`              | right shift of bitvector by a number of bits                            |
+| `(bv[n])`         | cast of a term to a bitvector of width `n`                              |
+| `min(x, y)`       | unsigned minimum of two bitvectors                                      |
+| `max(x, y)`       | unsigned maximum of two bitvectors                                      |
+
+Exact means computed at a width at which the result cannot overflow; see
+[Overflow: checked and saturating arithmetic](#overflow-checked-and-saturating-arithmetic).
 
 ### `0` and `1` in bitvectors
 
@@ -2236,24 +2239,59 @@ spec author's own choice — instead of the inherited `16777215`.
 
 ### Overflow: checked and saturating arithmetic
 
-`+`, `-`, `*` and `<<` are modular, with the SMT-LIB semantics of `bvadd`,
-`bvsub`, `bvmul` and `bvshl`: results wrap around at the bit width silently —
-there is no error, no flag and no carry bit. A wrapped value looks like any
-other value, so a specification that must not wrap has to say so itself. Since
-Tau is a constraint language, the overflow condition is expressible with the
-ordinary operators, and a specification can branch on it. The patterns below
-are the recommended forms; all examples use `bv[24]`, whose maximum is
-`{ #xffffff }` (16777215), but nothing in them is width-specific.
-
-**Saturating addition.** Unsigned addition overflowed iff the sum is smaller
-than an operand:
+By default `+`, `*` and a left shift by a constant never overflow: each
+computes its exact result, at a width wide enough to hold it, and `=` and
+the order comparisons compare exact values (see
+[Exact (widened) arithmetic mode](#exact-widened-arithmetic-mode)). A result
+therefore never wraps silently. Where it does not fit the type of the stream
+it is equated with, the equation is false, and a specification that demands
+such a value cannot be met. Inputs are universally quantified, so one input
+that leads there rejects the whole specification:
 
 ```
-always ( ( ( i1[t]:bv[24] + i2[t]:bv[24] ) >= i1[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] + i2[t]:bv[24] ) )
-      || ( ( i1[t]:bv[24] + i2[t]:bv[24] ) <  i1[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) ).
+always o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8].
+
+  widened (default)              ->  Tau specification is unsat   (i1 = 200, i2 = 100 would need o1 = 300)
+  modular (--bv-widening false)  ->  200 + 100  ->  44            (the sum wraps)
+```
+
+To wrap, say so with a cast: `(bv[8]) e` keeps the low 8 bits of `e`, in
+both modes:
+
+```
+always o1[t]:bv[8] = (bv[8]) (i1[t]:bv[8] + i2[t]:bv[8]).
+
+  200 + 100  ->  44   (both modes)
+```
+
+A subtraction below 0 still wraps, in both modes; the saturating (monus)
+subtraction below guards it:
+
+```
+always o1[t]:bv[24] = i1[t]:bv[24] - i2[t]:bv[24].
+
+  100 - 1000  ->  16776316   (both modes)
+```
+
+With `--bv-widening false` (modular arithmetic), `+`, `-`, `*` and `<<` have
+the SMT-LIB semantics of `bvadd`, `bvsub`, `bvmul` and `bvshl`: results wrap
+around at the bit width silently — there is no error, no flag and no carry
+bit — so a specification that must not wrap has to say so itself.
+
+The patterns below are the recommended forms, and each works in both modes:
+it gives the same outputs with `--bv-widening false`. All examples use
+`bv[24]`, whose maximum is `{ #xffffff }` (16777215), but nothing in them is
+width-specific.
+
+**Saturating addition.** The sum fits exactly when `i2` is at most `i1'`,
+the bitwise complement `2^w - 1 - i1`:
+
+```
+always ( ( i2[t]:bv[24] <= i1[t]:bv[24]' && o1[t]:bv[24] = ( i1[t]:bv[24] + i2[t]:bv[24] ) )
+      || ( i2[t]:bv[24] >  i1[t]:bv[24]' && o1[t]:bv[24] = { #xffffff }:bv[24] ) ).
 
   16777115 + 100  ->  16777215   (exact sum, no clamp needed)
-  16777215 + 100  ->  16777215   (clamped instead of wrapping to 99)
+  16777215 + 100  ->  16777215   (clamped)
 ```
 
 **Checked multiplication by a constant.** The largest safe operand
@@ -2266,22 +2304,23 @@ always ( ( i1[t]:bv[24] <= { #x333333 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] 
       || ( i1[t]:bv[24] >  { #x333333 }:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) ).
 
   3355443  ->  16777215   (largest exact product)
-  3355444  ->  16777215   (clamped instead of wrapping to 4)
+  3355444  ->  16777215   (clamped)
 ```
 
-**Checked multiplication by a variable.** When the multiplier is itself a
-stream there is no precomputable threshold; the round-trip test
-`(a * b) / b = a` detects the wrap (guard the divisor per
-[Division and remainder by zero](#division-and-remainder-by-zero)):
+**Checked multiplication by a variable.** The same threshold, computed by a
+division: a quotient never overflows, so the guard is exact in both modes.
+A zero multiplier needs no case of its own: `{ #xffffff } / 0` is the
+maximum (see
+[Division and remainder by zero](#division-and-remainder-by-zero)), so it
+takes the first branch, with the product 0:
 
 ```
-always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) =  i1[t]:bv[24]
-           && o1[t]:bv[24] = ( i1[t]:bv[24] * i2[t]:bv[24] ) )
-      || ( i2[t]:bv[24] != { #x000000 }:bv[24] && ( ( i1[t]:bv[24] * i2[t]:bv[24] ) / i2[t]:bv[24] ) != i1[t]:bv[24]
-           && o1[t]:bv[24] = { #xffffff }:bv[24] )
-      || ( i2[t]:bv[24] =  { #x000000 }:bv[24] && o1[t]:bv[24] = { #x000000 }:bv[24] ) ).
+always ( ( i1[t]:bv[24] <= { #xffffff }:bv[24] / i2[t]:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] * i2[t]:bv[24] ) )
+      || ( i1[t]:bv[24] >  { #xffffff }:bv[24] / i2[t]:bv[24] && o1[t]:bv[24] = { #xffffff }:bv[24] ) ).
 
-  4000000 * 5  ->  16777215   (detected; the raw product wraps)
+  4000000 * 5  ->  16777215   (clamped)
+  1000 * 5     ->  5000
+  7 * 0        ->  0
 ```
 
 **Saturating (monus) subtraction.** Underflow is an ordering comparison:
@@ -2304,21 +2343,22 @@ past the maximum:
 ```
 always o1[t]:bv[24] = ( i1[t]:bv[24] + min(i2[t]:bv[24], i1[t]:bv[24]') ).   # saturating +
 always o1[t]:bv[24] = ( i1[t]:bv[24] - min(i1[t]:bv[24], i2[t]:bv[24]) ).    # saturating (monus) -
+
+  16777215 + 100  ->  16777215
+  100 - 1000      ->  0
 ```
 
-The checked-multiplication patterns keep their branches: the product itself
-wraps, so no post-hoc `min` can recover it. The
-[exact (widened) arithmetic mode](#exact-widened-arithmetic-mode) below, the
-default, lifts exactly this restriction.
+The checked multiplications keep their branches: in modular arithmetic the
+product wraps before any `min` sees it, so no post-hoc `min` can recover it.
+The [exact (widened) arithmetic mode](#exact-widened-arithmetic-mode) below,
+the default, lifts exactly this restriction.
 
 ### Exact (widened) arithmetic mode
 
-Everything above is *modular*: intermediate results wrap silently at the
-operands' declared width, so a computation that must not overflow has to be
-reasoned about with the guard patterns above, or, for addition and
-subtraction only, with the `min`/`max` idiom that closes this section. That
-is what Tau computes with `--bv-widening false`. By default Tau computes in
-the **exact (widened) arithmetic mode**, which instead
+In modular arithmetic intermediate results wrap silently at the operands'
+declared width, so a computation that must not overflow has to be guarded,
+as above. That is what Tau computes with `--bv-widening false`. By default
+Tau computes in the **exact (widened) arithmetic mode**, which instead
 computes each atomic formula's arithmetic exactly, as over the naturals, at
 whatever width is needed to avoid any overflow, and cuts nothing down
 unless a cast says so: an equation compares its two sides exactly, like a
@@ -2326,8 +2366,8 @@ comparison. Under this mode the
 checked-multiplication gap admitted just above disappears: `min(i1*i2, K)`
 becomes a correct, guard-free saturating multiplication.
 
-The mode is on by default. Turn it off, for the modular arithmetic above,
-with `--bv-widening false` or `set bv-widening off`. The options:
+The mode is on by default. Turn it off, for modular arithmetic, with
+`--bv-widening false` or `set bv-widening off`. The options:
 
 * the command line options `--bv-widening` (the mode; enabled by
   default) and `--bv-max-width <n>` (cap the width the mode is
@@ -2663,14 +2703,9 @@ specs and ground or lightly-quantified reasoning; deep quantified nonlinear
 arithmetic may need the cap, or restructuring the specification, to stay
 tractable.
 
-The guard idioms of the previous section are written for modular
-arithmetic. With the mode on, the checked multiplication by a constant, the
-saturating subtraction and the two `min` forms give the same outputs, but
-the saturating addition and the checked multiplication by a variable do
-not: their first branch asks `o1` for the exact sum or product, which does
-not fit `o1` where it would have wrapped, and their wrap test never holds,
-so the specification is unsat (`Tau specification is unsat`). With the mode
-on, write those two with `min`, as under **Payoff** above. [`demos/demo_2.4-exact_bitvector_arithmetic.tau`](demos/demo_2.4-exact_bitvector_arithmetic.tau)
+The guard idioms of the
+[previous section](#overflow-checked-and-saturating-arithmetic) work in
+both modes. [`demos/demo_2.4-exact_bitvector_arithmetic.tau`](demos/demo_2.4-exact_bitvector_arithmetic.tau)
 walks through the mode interactively, including the cap and a saturating
 stream accumulator.
 
