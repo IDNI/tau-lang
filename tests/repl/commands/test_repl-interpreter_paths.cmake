@@ -5,7 +5,8 @@
 # atomless decode of a warm-up step before outputs that must differ, streams a
 # run cannot open or write, a compositional part without a data-game
 # strategy, an update that joins two parts of the running specification,
-# revisions of a data-game or compositional run (a new stream, a nested
+# revisions after a garbage collection of the run, revisions of a data-game
+# or compositional run (a new stream, a nested
 # temporal clause, a second revision reading values of the first or an
 # input the run never read, a fixed input step, a stream that cannot be
 # opened), the largest value of the update stream, the this stream after a
@@ -74,6 +75,17 @@ add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
 	"Updated specification[^\n]*o2\\[t\\]:tau = o1\\[t\\]:tau.*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
 	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0 && o2[t] = 1.\\nF.\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed")
+# The revision of step 3 comes after a garbage collection of the run and
+# normalizes the temporal units of the specification again. The memo of
+# their keys (temporal_unit_key) built the key of a sometimes unit, a node
+# only the memo held, and the collector freed it while the entry stayed: the
+# revision hashed the freed node and crashed in about three runs of ten.
+# Thirty runs, each to step 7 with the revision of step 3; a build with the
+# bug passes all thirty with a probability below 1e-4.
+set(_tau_revision_after_gc "run 8 steps u[t] = i1[t] && o1[t] = i2[t].\\nF.\\nF.\\no1[t] = 1.\\nF.\\nF.\\nT.\\no1[t] = i2[t]\\x27.\\nF.\\nF.\\nF.\\no1[t] = 1.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
+add_raw_repl_test(interpreter_paths-revisions_after_gc_thirty_runs
+	"n=0; for k in $(seq 30); do out=$(printf '${_tau_revision_after_gc}' | ${TAU_RUN} -X 2>&1); rc=$?; if [ $rc -eq 0 ] && grep -qF \"|| always o1[t]:tau = i2[t]:tau')\" <<< \"$out\" && grep -qF 'o1[7] := T' <<< \"$out\"; then n=$((n+1)); else echo \"run $k: exit $rc\"; fi; done; echo \"runs to step 7: $n of 30\""
+	"runs to step 7: 30 of 30")
 
 # A revision of a data-game run that adds a qlt stream holds from the step
 # after the update, its lookback reading the values already played: o1 keeps

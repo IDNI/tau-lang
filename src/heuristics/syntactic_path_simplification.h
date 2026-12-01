@@ -137,7 +137,15 @@ tref syntactic_path_simplification_under(tref context, tref fm);
 
 /// A literal's KEY: the atom it is filed under, and whether the literal is
 /// that atom's complement.
-struct canon_t { tref key; bool flipped; };
+struct canon_t {
+	tref key;
+	bool flipped;
+	/// The atom, for a garbage-collected cache holding the KEY: the atom can
+	/// be a node built for the KEY that nothing else holds (the memo of
+	/// `temporal_unit_key`), which a sweep would otherwise free under the
+	/// entry.
+	void for_each_tref(auto&& f) const { if (key) f(key); }
+};
 
 /**
  * @brief The type of the equation @p a when that type has a single atom —
