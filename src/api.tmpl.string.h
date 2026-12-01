@@ -439,6 +439,10 @@ result<std::vector<std::string>> api<node>::unsat_core(
 		return get_spec_as_written(spec).and_then([&](tref e) {
 			return unsat_core(e, realizability);
 		}).transform([](const trefs& core) {
+			// each conjunct reads back with its types: a renamed bound
+			// variable has none in the text otherwise, and `ex b1 b1 != 0
+			// && b1 != 1` over bv[1] would read as tau
+			print_all_types_scope typed;
 			std::vector<std::string> out;
 			for (tref c : core) out.push_back(to_str(c));
 			return out;
