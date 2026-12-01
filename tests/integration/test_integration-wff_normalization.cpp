@@ -192,6 +192,165 @@ TEST_SUITE("boole_normal_form") {
 		CHECK( res.find_top(is<node_t, tau::wff_sometimes>) == nullptr );
 		CHECK( res.find_top(is<node_t, tau::bf_eq>) != nullptr );
 	}
+	// Nor is an atom over a fixed step split below a path quantifier, which
+	// reads it on other paths, or below a semantic negation, which reads it
+	// in its own game: splitting `G(o1[0] != 0 || -(o1[0] != 0))` on
+	// `o1[0] = 0` everywhere made the operand of `-` the constant F in one
+	// branch, and the formula T.
+	TEST_CASE("an atom over a fixed step is not split below - or a path quantifier") {
+		for (const char* sample : {
+			"G(o1[0]:sbf != 0 || -(o1[0]:sbf != 0)).",
+			"G(o1[0]:sbf != 0 || A(o1[0]:sbf = 0)).",
+			"G(o1[0]:sbf != 0 || E(o1[0]:sbf = 0)).",
+		}) {
+			tref fm = get_nso_rr(sample).value().main->get();
+			auto res_r = boole_normal_form<node_t>(fm);
+			REQUIRE( res_r.has_value() );
+			CHECK( tau::get(res_r.value()).find_top([](tref n) {
+				return is<node_t, tau::wff_A>(n)
+					|| is<node_t, tau::wff_E>(n)
+					|| is<node_t, tau::wff_semantic_neg>(n);
+			}) != nullptr );
+		}
+	}
+	// An atom over a variable has one value on every path, so it is still
+	// split below a path quantifier: `G(x != 0 || A(x = 0))` is T.
+	TEST_CASE("an atom over a variable is split below a path quantifier") {
+		const char* sample = "G(x:sbf != 0 || A(x:sbf = 0)).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = boole_normal_form<node_t>(fm);
+		REQUIRE( res_r.has_value() );
+		CHECK( tau::get(res_r.value()).find_top(is<node_t, tau::wff_A>)
+			== nullptr );
+	}
+}
+
+// ── replace_at_current_step ─────────────────────────────────────────────────
+
+TEST_SUITE("replace_at_current_step") {
+
+	static tref parse(const char* sample) {
+		return get_nso_rr(sample).value().main->get();
+	}
+
+	// The one atom of a sample.
+	static tref atom_of(const char* sample) {
+		return tau::get(parse(sample)).find_top(is_atomic_fm<node_t>);
+	}
+
+	TEST_CASE("how far a value carries") {
+		CHECK( reach_of_value<node_t>(atom_of("G(x:sbf = 0)."))
+			== value_reach::every_path );
+		CHECK( reach_of_value<node_t>(atom_of("G(o1[0]:sbf = 0)."))
+			== value_reach::one_path );
+		CHECK( reach_of_value<node_t>(atom_of("G(o1[t]:sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(atom_of("G(o1[t-1]:sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( !reads_current_step<node_t>(atom_of("G(o1[0]:sbf = 0).")) );
+		CHECK( reads_current_step<node_t>(atom_of("G(o1[t]:sbf = 0).")) );
+		// What a path quantifier says depends on the state it is asked
+		// at, also over a fixed step or over no stream.
+		CHECK( reach_of_value<node_t>(parse("G(E(o1[0]:sbf = 0))."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(parse("G(A(x:sbf = 0))."))
+			== value_reach::one_step );
+		// A stream term built without an offset names no step.
+		for (tref v : { build_out_var<node_t>(build_var_name<node_t>("o1"),
+				tau_type_id<node_t>()),
+			build_in_var<node_t>(build_var_name<node_t>("i1"),
+				tau_type_id<node_t>()) })
+			CHECK( reach_of_value<node_t>(v) == value_reach::one_step );
+	}
+
+	// One formula with every operator: F reads at other steps of the path,
+	// A on other paths, - in another game.
+	static const char* everywhere() {
+		return "G(o3[t]:sbf = 0"
+			" || F(o1[t]:sbf = 0 || o1[0]:sbf = 0 || x:sbf = 0)"
+			" || A(o1[0]:sbf = 0 || x:sbf = 0)"
+			" || -(x:sbf = 0 || o2[t]:sbf = 0)).";
+	}
+
+	static void check_everywhere(tref res, tref relative, tref fixed,
+		tref rigid)
+	{
+		const tref f = tau::get(res).find_top(is<node_t, tau::wff_sometimes>);
+		const tref a = tau::get(res).find_top(is<node_t, tau::wff_A>);
+		const tref n = tau::get(res).find_top(
+			is<node_t, tau::wff_semantic_neg>);
+		REQUIRE( f != nullptr );
+		REQUIRE( a != nullptr );
+		REQUIRE( n != nullptr );
+		// below F: what holds at every step of the path
+		CHECK( contains<node_t>(f, relative) );
+		CHECK( !contains<node_t>(f, fixed) );
+		CHECK( !contains<node_t>(f, rigid) );
+		// below A: what reads no stream
+		CHECK( contains<node_t>(a, fixed) );
+		CHECK( !contains<node_t>(a, rigid) );
+		// below -: nothing
+		CHECK( contains<node_t>(n, rigid) );
+	}
+
+	TEST_CASE("a set of keys, each replaced as far as its value carries") {
+		const tref relative = atom_of("G(o1[t]:sbf = 0).");
+		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
+		const tref rigid = atom_of("G(x:sbf = 0).");
+		subtree_map<node_t, tref> changes;
+		for (tref key : { relative, fixed, rigid })
+			changes.emplace(key, tau::_F());
+		const tref fm = parse(everywhere());
+		check_everywhere(replace_at_current_step<node_t>(fm, changes),
+			relative, fixed, rigid);
+	}
+
+	TEST_CASE("one key at a time") {
+		const tref relative = atom_of("G(o1[t]:sbf = 0).");
+		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
+		const tref rigid = atom_of("G(x:sbf = 0).");
+		tref fm = parse(everywhere());
+		for (tref key : { relative, fixed, rigid })
+			fm = replace_at_current_step<node_t>(fm, key, tau::_F());
+		check_everywhere(fm, relative, fixed, rigid);
+	}
+
+	TEST_CASE("no operator that reads elsewhere: every key everywhere") {
+		const tref relative = atom_of("G(o1[t]:sbf = 0).");
+		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
+		const tref fm = tau::build_wff_and(
+			tau::build_wff_or(relative, fixed), atom_of("G(y:sbf = 0)."));
+		subtree_map<node_t, tref> changes;
+		for (tref key : { relative, fixed })
+			changes.emplace(key, tau::_F());
+		const tref res = replace_at_current_step<node_t>(fm, changes);
+		CHECK( !contains<node_t>(res, relative) );
+		CHECK( !contains<node_t>(res, fixed) );
+		CHECK( !contains<node_t>(
+			replace_at_current_step<node_t>(fm, relative, tau::_F()),
+			relative) );
+	}
+
+	// The path simplification itself: the conjunct `o1[0] = 0` is no fact
+	// of the game below `-`, nor of the paths below `A`.
+	TEST_CASE("a conjunct is not assumed below - or A") {
+		for (const char* sample : {
+			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || -(o1[0]:sbf != 0))).",
+			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || A(o1[0]:sbf = 0))).",
+			"G(x:sbf = 0 && (o2[t]:sbf = 0 || -(x:sbf != 0))).",
+		}) {
+			const tref res = syntactic_path_simplification<node_t>(
+				parse(sample));
+			CHECK( tau::get(res).find_top([](tref n) {
+				return is<node_t, tau::wff_A>(n)
+					|| is<node_t, tau::wff_semantic_neg>(n);
+			}) != nullptr );
+		}
+		// a variable has one value on every path
+		const tref res = syntactic_path_simplification<node_t>(parse(
+			"G(x:sbf = 0 && (o2[t]:sbf = 0 || A(x:sbf != 0)))."));
+		CHECK( tau::get(res).find_top(is<node_t, tau::wff_A>) == nullptr );
+	}
 }
 
 // Helper: returns true if `n` is a wff(wff_always(wff_f)) node — i.e. always(F).
