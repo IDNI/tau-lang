@@ -58,3 +58,20 @@ add_repl_test(history_store_cmd-quantifiers-ex_all_02_ex_xy_all_wz_x_eq_w_and_y_
 # "all ex" TEST_CASE, all_ex_cases (test_integration-quantifiers.cpp:30-34, 69)
 add_repl_test(history_store_cmd-quantifiers-all_ex_01_all_x_ex_y_x_eq_y "all x ex y x=y."                ": all b2 ex b1 b2 = b1")
 add_repl_test(history_store_cmd-quantifiers-all_ex_02_all_xy_ex_wz_x_eq_w_and_y_eq_z "all x,y ex w,z x=w && y=z." ": all b4, b3 ex b2, b1 b4 = b2 && b3 = b1")
+
+# A history reference stands for the formula it holds inside a formula too,
+# not only as a whole command argument; it may name what an earlier command
+# of the same line stored. `x % 3` stays the remainder.
+add_repl_test(history_ref_in_formula-conjunction
+	"G (o1[t]:sbf = 1). sat (%1) && (F (o2[t]:sbf = 0))." "%2: T")
+add_repl_test(history_ref_in_formula-equivalence
+	"G (o1[t]:sbf = 1). valid (%1) <-> (G (o1[t]:sbf = 1))." "%2: T")
+add_repl_test(history_ref_in_formula-relative
+	"G (o1[t]:sbf = 1). F (o1[t]:sbf = 0). sat (%-1) && (%)." "%3: F")
+add_repl_test(history_ref_in_formula-missing "T. sat (%5) && T."
+	"%5[^ ]* does not exist" NO_FAIL_REGEX)
+add_repl_test(history_ref_in_formula-remainder_kept
+	"solve x:bv[8] % {3}:bv[8] = {1}:bv[8] && x:bv[8] < {5}:bv[8]."
+	"x := \\{ [14] \\}:bv\\[8\\]")
+add_repl_test(history_ref_in_formula-whole_argument_term "ab cd. n %1."
+	"%2: [abcd]+")
