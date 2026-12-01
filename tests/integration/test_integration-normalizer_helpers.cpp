@@ -1069,4 +1069,27 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 		REQUIRE( r.has_value() );
 		CHECK( matches_wff_mod_and_or(r.value(), "x = 0") );
 	}
+
+	// The key of a sometimes unit, `always !β`, is a node temporal_unit_key
+	// builds and only its memo holds. A sweep freed it while the entry of
+	// the live unit stayed, until the memo's value type named the key to the
+	// collector; the interpreter's next revision then hashed the freed node.
+	// Last in the file: the sweep reaches every cache.
+	TEST_CASE("the key of a sometimes unit outlives a garbage collection") {
+		const htref unit = tau::geth(
+			parse_wff_or_fail("sometimes o1[t] = 0"));
+		const auto k = temporal_unit_key<node_t>(unit->get());
+		REQUIRE( k.has_value() );
+		REQUIRE( k.value().key != unit->get() );
+		CHECK( k.value().flipped );
+		// A sweep leaves every node it kept in its argument; the sizes
+		// agree when it ran (interpreter::maybe_gc reads them so).
+		std::unordered_set<tref> kept;
+		tau_term_bdd<node_t>::collect_live_refs(kept);
+		tau::gc(kept);
+		REQUIRE( kept.size() == tau::m_size() );
+		const auto again = temporal_unit_key<node_t>(unit->get());
+		REQUIRE( again.has_value() );
+		CHECK( kept.contains(again.value().key) );
+	}
 }
