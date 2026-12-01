@@ -1366,6 +1366,14 @@ struct api {
 	static result<std::map<stream_at, std::string>> step(
 		interpreter<node>& i);
 
+	/// step(i), reading its inputs from the remapped streams as step(i)
+	/// does, but never pausing: the outputs are always returned, as by
+	/// step(i, inputs, false). For a caller that runs its own loop, such
+	/// as a binding; a separate name, since an overload step(i, bool)
+	/// would take over a call step(i, {}).
+	static result<std::map<stream_at, std::string>> step_noninteractive(
+		interpreter<node>& i);
+
 	/**
 	 * @brief Return @p i's current specification, serialized.
 	 *
@@ -1469,6 +1477,10 @@ private:
 		result<std::map<stream_at, std::string>>&& r,
 		result<typename interpreter<node>::step_result>&& stepped,
 		bool pause);
+	/// The body of step(i) and step_noninteractive(i): a step whose
+	/// inputs come from the remapped streams; @p pause as finish_step's.
+	static result<std::map<stream_at, std::string>> step_from_streams(
+		interpreter<node>& i, bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().
 	static result<tref> get_spec(const std::string& spec, bool as_written);
 	/// get_formula_or_term() without the construction hooks, for the
