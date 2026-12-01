@@ -1,7 +1,9 @@
 # Spot source
 
 This package holds three Spot tools: ltlsynt, autfilt and ltlfilt. They
-come from Spot version @TAU_SPOT_VERSION@.
+come from Spot version @TAU_SPOT_VERSION@, changed by the patches that
+`PATCHES.md` in this folder names. These tools are therefore not the tools
+of the Spot release.
 
 Spot is free software under the GNU General Public License, version 3
 (GPLv3). The license text is in the file COPYING in this folder. Tau runs
@@ -14,7 +16,8 @@ The source of these tools is in the same GitHub release as this package:
 
 - `spot-@TAU_SPOT_VERSION@.tar.gz` is the Spot source release.
 - `spot-build-scripts-@TAU_SPOT_VERSION@.tar.gz` holds the scripts that
-  build the tools from that source.
+  build the tools from that source, and in `scripts/dep/common/spot/patches`
+  the patches that every build script applies to it first.
 
 Before it builds, the Windows arm64 build script changes one line of
 `spot/misc/common.hh` and adds `#include <algorithm>`, for C++ only, to the

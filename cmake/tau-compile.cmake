@@ -215,15 +215,15 @@ if(NOT _native)
 		tau_exit(2)
 	endif()
 
-	# Only the MSVC developer shell puts cl on PATH, so cl proves that shell.
-	# A clang-cl platform needs clang-cl from the same shell too.
+	# Only the MSVC developer shell puts cl on PATH, so cl proves that shell,
+	# whose clang-cl the platform builds with.
 	string(FIND "${_platform}" "msvc" _msvc_pos)
 	if(NOT _msvc_pos EQUAL -1)
 		set(_tau_msvc_missing "")
 		find_program(_tau_msvc_cl cl)
 		if(NOT _tau_msvc_cl)
 			set(_tau_msvc_missing cl)
-		elseif(NOT _platform MATCHES "-msvc-cl(-arm64)?$")
+		else()
 			find_program(_tau_msvc_clang_cl clang-cl)
 			if(NOT _tau_msvc_clang_cl)
 				set(_tau_msvc_missing clang-cl)
@@ -349,14 +349,48 @@ if(_native OR NOT _platform MATCHES "(-msvc|-w64|wasm|-arm64)")
 	set(_host_platform TRUE)
 endif()
 if(NOT TAU_CXX AND _host_platform AND EXISTS "${_sdk}/tau-toolchain.txt")
-	# An artifact for this machine links the SDK's archive, whose explicit
-	# instantiations mangle C++20 constrained templates per compiler. Only
-	# the compiler that built the archive resolves them, so it is the
+	# An artifact for this machine links the SDK's archive, which only code
+	# built by the same compiler family links and runs with (TauConfig
+	# refuses another family). The compiler that built the archive is the
 	# default here, over a preset's compiler too; an explicit TAU_CXX still
 	# wins.
 	include("${_sdk}/tau-toolchain.txt")
 	if(TAU_SDK_TOOLCHAIN_CXX AND EXISTS "${TAU_SDK_TOOLCHAIN_CXX}")
 		set(TAU_CXX "${TAU_SDK_TOOLCHAIN_CXX}")
+	elseif(TAU_SDK_TOOLCHAIN_CXX)
+		# An installed SDK records the compiler of the machine that built
+		# it. Another install of that compiler is looked up by its name, then
+		# by the usual name of its family; cmake's default compiler may be of
+		# another family, so it is never taken in its place.
+		get_filename_component(_sdk_cxx_name "${TAU_SDK_TOOLCHAIN_CXX}" NAME)
+		set(_sdk_cxx_names "${_sdk_cxx_name}")
+		if(TAU_SDK_TOOLCHAIN_ID STREQUAL "GNU")
+			list(APPEND _sdk_cxx_names g++)
+		elseif(TAU_SDK_TOOLCHAIN_ID MATCHES "Clang$"
+				AND _sdk_cxx_name MATCHES "^clang-cl")
+			list(APPEND _sdk_cxx_names clang-cl)
+		elseif(TAU_SDK_TOOLCHAIN_ID MATCHES "Clang$")
+			list(APPEND _sdk_cxx_names clang++)
+		elseif(TAU_SDK_TOOLCHAIN_ID STREQUAL "MSVC")
+			list(APPEND _sdk_cxx_names cl)
+		endif()
+		list(REMOVE_DUPLICATES _sdk_cxx_names)
+		find_program(_sdk_cxx_found NAMES ${_sdk_cxx_names} NO_CACHE)
+		if(_sdk_cxx_found)
+			message("tau-compile: the SDK's compiler ${TAU_SDK_TOOLCHAIN_CXX} "
+				"is not on this machine; using ${_sdk_cxx_found}")
+			set(TAU_CXX "${_sdk_cxx_found}")
+		else()
+			string(REPLACE ";" ", " _sdk_cxx_names_text "${_sdk_cxx_names}")
+			file(WRITE "${_configure_log}" "this SDK was built with "
+				"${TAU_SDK_TOOLCHAIN_ID} ${TAU_SDK_TOOLCHAIN_VERSION} "
+				"(${TAU_SDK_TOOLCHAIN_CXX}), which is not on this machine, and "
+				"no ${_sdk_cxx_names_text} is on PATH. Install that compiler, "
+				"or name one of its family with --cxx (or TAU_CXX).\n")
+			message("tau-compile: configure failed")
+			tau_print_log_tail("${_configure_log}")
+			tau_exit(3)
+		endif()
 	endif()
 endif()
 if(TAU_CXX)
@@ -365,7 +399,8 @@ if(TAU_CXX)
 endif()
 # The Visual Studio generator, cmake's default on Windows, builds with cl
 # unless a toolset is named, whatever CMAKE_CXX_COMPILER says. An SDK built by
-# clang-cl links only what clang-cl compiles. Unless the caller chose a
+# clang-cl links only what clang-cl compiles: cl.exe returns a
+# std::strong_ordering in a register, clang-cl in memory. Unless the caller chose a
 # generator or a toolset, Ninja builds with the compiler named above; without
 # Ninja the ClangCL toolset of Visual Studio is named.
 if(_native AND CMAKE_HOST_WIN32 AND TAU_CXX MATCHES "clang-cl(\\.exe)?$"

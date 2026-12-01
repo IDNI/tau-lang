@@ -221,7 +221,7 @@ if(BUILD_TESTING)
 		"${CMAKE_SOURCE_DIR}/tests/bindings/python/test_*.py")
 	set(_tau_python_test_env
 		"TAU_PYTHON_MODULE_DIR=$<TARGET_FILE_DIR:${TAU_PYTHON_BINDING_MODULE}>")
-	# The library probes TAU_SPOT_BIN after PATH, and a store Spot is only there.
+	# The library probes TAU_SPOT_BIN before PATH, and a store Spot is only there.
 	if(TAU_SPOT_BIN)
 		list(APPEND _tau_python_test_env "TAU_SPOT_BIN=${TAU_SPOT_BIN}")
 	endif()

@@ -20,8 +20,8 @@ set(TAU_CODEGEN_CLI_CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_codegen_cli.cmak
 # `tau compile` writes its spec to a host path and spawns a host compiler
 # (src/tau_compile.tmpl.h), so a wasm node host cannot run these even with the
 # NODEFS filesystem. NO_LTLSYNT points PATH and TAU_SPOT_BIN at an empty folder.
-# STUB_PATH puts a stub in front of PATH. TAU_FLAGS goes before the verb, so a
-# budget option reaches the synthesis. PROGRAM_STDIN feeds the built program.
+# STUB_PATH makes a stub folder the spot-bin folder. TAU_FLAGS goes before the
+# verb, so a budget option reaches the synthesis. PROGRAM_STDIN feeds the built program.
 function(add_codegen_cli_test test_name spec_text scratch_stem pass_regex)
 	cmake_parse_arguments(PARSE_ARGV 4 _tau "NO_FAIL_REGEX;COMPILES"
 		"NO_LTLSYNT;STUB_PATH;TAU_FLAGS;PROGRAM_STDIN;TIMEOUT"

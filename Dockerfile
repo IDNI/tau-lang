@@ -41,6 +41,7 @@
 
 # use --build-arg BUILD_JOBS=N to set the number of build jobs (default is 5, 0 is for half of the available logical CPU cores)
 # use --build-arg BUILD_PRESET="debug" for building of the debugging version (build stage)
+# use --build-arg PRESET_FAMILY="-gcc" to build and package the gcc family (build and packages stages)
 # use --build-arg TESTS="no" to skip running tests (build, w64-build, wasm-node, wasm-browser)
 # use --build-arg NIGHTLY="yes" to build a nightly package (packages and w64-packages stages)
 
@@ -152,9 +153,9 @@ ENV PATH=${PATH}:/root/.tau/py314/bin
 
 
 # ------------------------------------------------------------
-# Resolve every Linux store package once: the default pack is a superset of
-# the others, and a gcc configure takes the same clang-built packages. The
-# later Linux stages start from here, so their configure finds only local hits.
+# Resolve every clang Linux store package once: the default pack is a superset
+# of the others. The later clang stages start from here, so their configure
+# finds only local hits. The gcc packages resolve in linux-gcc-resolve.
 
 FROM deps AS linux-resolve
 
@@ -182,6 +183,9 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 RUN apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev
 
 ARG BUILD_JOBS=5
+# Argument PRESET_FAMILY=-gcc builds and packages the gcc family (the
+# release-*-gcc presets: tau-gcc, tau-sdk-gcc); empty keeps clang
+ARG PRESET_FAMILY=
 
 # Argument BUILD_PRESET=release/debug picks the CMake preset family
 ARG BUILD_PRESET=release
@@ -205,7 +209,7 @@ ENV CCACHE_DIR=/root/.ccache CCACHE_MAXSIZE=3G
 RUN --mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	echo "(BUILD) -- Resolving the Linux store: $(head -n 1 VERSION)" && \
-	scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all --configure-only \
+	scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all --configure-only \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -226,6 +230,7 @@ RUN if [ "$NIGHTLY" = "yes" ]; then \
 fi
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 
 # Argument BUILD_PRESET=release/debug picks the CMake preset family
 ARG BUILD_PRESET=release
@@ -252,7 +257,7 @@ RUN --mount=type=secret,id=gh_token \
 	echo "(BUILD) -- Resolving ${BUILD_PRESET} dependencies: $(head -n 1 VERSION)" && \
 	echo " (BUILD) -- Tests: $TESTS" && \
 	if [ "$TESTS" = "yes" ]; then \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all --configure-only \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all --configure-only \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DTAU_REQUIRE_LTLSYNT=ON \
 			${TAU_BAS:+-DTAU_BAS=${TAU_BAS}} \
@@ -261,7 +266,7 @@ RUN --mount=type=secret,id=gh_token \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
 	else \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-tau --configure-only \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-tau --configure-only \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
@@ -272,6 +277,7 @@ RUN --mount=type=secret,id=gh_token \
 FROM build-resolve AS build-compile
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 ARG TESTS=yes
 ARG TAU_BAS=
@@ -285,7 +291,7 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	echo "(BUILD) -- Building ${BUILD_PRESET} version: $(head -n 1 VERSION)" && \
 	echo " (BUILD) -- Building tests: $TESTS" && \
 	if [ "$TESTS" = "yes" ]; then \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all -DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all -DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DTAU_REQUIRE_LTLSYNT=ON \
 			${TAU_BAS:+-DTAU_BAS=${TAU_BAS}} \
 			${TAU_TEST_MEASURE:+-DTAU_TEST_MEASURE=${TAU_TEST_MEASURE}} \
@@ -293,7 +299,7 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
 	else \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-tau -DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-tau -DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
 	fi && \
@@ -303,16 +309,17 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 FROM build-compile AS build
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 ARG TESTS=yes
 
 RUN if [ "$TESTS" = "yes" ]; then \
-	echo "(BUILD) -- Running tests: ${BUILD_PRESET}-all" && \
-	ctest --preset ${BUILD_PRESET}-all -j ${BUILD_JOBS} --output-on-failure; \
+	echo "(BUILD) -- Running tests: ${BUILD_PRESET}${PRESET_FAMILY}-all" && \
+	ctest --preset ${BUILD_PRESET}${PRESET_FAMILY}-all -j ${BUILD_JOBS} --output-on-failure; \
 fi
 
 # Set the entrypoint to the tau executable
-WORKDIR /tau-lang/build/${BUILD_PRESET}
+WORKDIR /tau-lang/build/${BUILD_PRESET}${PRESET_FAMILY}
 ENTRYPOINT [ "./tau" ]
 CMD []
 
@@ -324,14 +331,15 @@ CMD []
 FROM build-compile AS build-measured
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 
 RUN mkdir -p /test-results && \
-	echo "(BUILD) -- Running the measured tests: ${BUILD_PRESET}-all" && \
-	{ ctest --preset ${BUILD_PRESET}-all -j ${BUILD_JOBS} --output-on-failure; \
+	echo "(BUILD) -- Running the measured tests: ${BUILD_PRESET}${PRESET_FAMILY}-all" && \
+	{ ctest --preset ${BUILD_PRESET}${PRESET_FAMILY}-all -j ${BUILD_JOBS} --output-on-failure; \
 	  echo $? > /test-results/ctest-status; } && \
-	cp build/${BUILD_PRESET}/Testing/junit.xml /test-results/ && \
-	cp -r build/${BUILD_PRESET}/benchmarks build/${BUILD_PRESET}/measure /test-results/ && \
+	cp build/${BUILD_PRESET}${PRESET_FAMILY}/Testing/junit.xml /test-results/ && \
+	cp -r build/${BUILD_PRESET}${PRESET_FAMILY}/benchmarks build/${BUILD_PRESET}${PRESET_FAMILY}/measure /test-results/ && \
 	echo "(BUILD) -- ctest exit status: $(cat /test-results/ctest-status)"
 
 # Only the results, for an --output type=local export.
@@ -344,15 +352,16 @@ COPY --from=build-measured /test-results/ /
 FROM build AS packages
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 
 # Argument TESTS=no is used to skip running tests
 ARG TESTS=yes
 
 WORKDIR /tau-lang
 
-RUN echo "(BUILD) -- Building packages" && \
-	./dev preset release-packages-deb -DTAU_BUILD_JOBS=${BUILD_JOBS} && \
-	./dev preset release-packages-rpm -DTAU_BUILD_JOBS=${BUILD_JOBS}
+RUN echo "(BUILD) -- Building packages${PRESET_FAMILY}" && \
+	./dev preset release-packages-deb${PRESET_FAMILY} -DTAU_BUILD_JOBS=${BUILD_JOBS} && \
+	./dev preset release-packages-rpm${PRESET_FAMILY} -DTAU_BUILD_JOBS=${BUILD_JOBS}
 
 
 # ------------------------------------------------------------
@@ -363,6 +372,7 @@ RUN echo "(BUILD) -- Building packages" && \
 FROM build-compile AS tau-wheel-build
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 # The zip time of the wheel. An empty value takes the zip epoch. The name is
 # not SOURCE_DATE_EPOCH, which BuildKit also applies to the image.
@@ -372,14 +382,14 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	SOURCE_DATE_EPOCH="${TAU_WHEEL_EPOCH}" \
-	scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all --keep-cache --target tau_wheel \
+	scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all --keep-cache --target tau_wheel \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
 	mkdir -p /tau-wheel && \
-	whl="$(ls build/${BUILD_PRESET}/bindings/python/nanobind/wheel/tau_nanobind-*.whl)" && \
+	whl="$(ls build/${BUILD_PRESET}${PRESET_FAMILY}/bindings/python/nanobind/wheel/tau_nanobind-*.whl)" && \
 	cp "$whl" /tau-wheel/ && \
-	cp build/${BUILD_PRESET}/bindings/python/nanobind/tau-wheel-store-id /tau-wheel/store-id && \
+	cp build/${BUILD_PRESET}${PRESET_FAMILY}/bindings/python/nanobind/tau-wheel-store-id /tau-wheel/store-id && \
 	test -s /tau-wheel/store-id
 
 # Only the wheel and its store id, for an --output type=local export.
@@ -479,16 +489,34 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	ccache --show-stats
 
 # ------------------------------------------------------------
-# Build the library with gcc, which no other Linux stage uses. The gcc
-# configure takes the clang-built packages, so it finds only local hits.
-# devel-gcc has no build preset, so this uses its parent devel-ninja-gcc, or
-# debug-ninja-gcc for the debugging version.
+# Resolve the store packages of the gcc build, which no other Linux stage
+# uses: a gcc configure builds its packages with gcc, so their ids differ from
+# the clang ones. The launchers and the preset match linux-gcc, so the ids
+# match there. The store_publish secret publishes each entry it builds.
 
-FROM linux-resolve AS linux-gcc
+FROM linux-resolve AS linux-gcc-resolve
 
 ARG BUILD_JOBS=5
-# Argument GCC_PRESET=debug-ninja-gcc builds the debugging version
-ARG GCC_PRESET=devel-ninja-gcc
+# Argument GCC_PRESET=debug-gcc builds the debugging version
+ARG GCC_PRESET=devel-gcc
+
+RUN --mount=type=secret,id=gh_token \
+	--mount=type=secret,id=store_publish \
+	echo "(BUILD) -- Resolving the gcc store packages: ${GCC_PRESET}" && \
+	scripts/with-gh-token ./dev preset ${GCC_PRESET} --configure-only \
+		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+# ------------------------------------------------------------
+# Build the library with gcc. Its packages resolved in linux-gcc-resolve, so
+# this configure finds only local hits.
+
+FROM linux-gcc-resolve AS linux-gcc
+
+ARG BUILD_JOBS=5
+# Argument GCC_PRESET=debug-gcc builds the debugging version
+ARG GCC_PRESET=devel-gcc
 
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
