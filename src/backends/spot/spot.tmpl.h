@@ -114,8 +114,10 @@ inline std::vector<std::string> lbt_tokens(const std::string& text) {
 		if (std::isspace((unsigned char) text[i])) { ++i; continue; }
 		size_t j = i + 1;
 		if (text[i] == '"') {
+			// size_t steps: gcc takes `? 2 : 1` for an int that may be
+			// negative and reports the += under -Wsign-conversion
 			while (j < text.size() && text[j] != '"')
-				j += text[j] == '\\' ? 2 : 1;
+				j += text[j] == '\\' ? size_t{ 2 } : size_t{ 1 };
 			j = std::min(j + 1, text.size());
 		} else while (j < text.size()
 			&& !std::isspace((unsigned char) text[j])) ++j;
