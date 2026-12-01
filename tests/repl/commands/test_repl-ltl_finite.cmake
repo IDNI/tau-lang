@@ -85,10 +85,10 @@ add_repl_test(ltl_finite-run_is_refused
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 # a program and a circuit follow a strategy over infinite traces too
 add_raw_repl_test(ltl_finite-gen_is_refused
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > $d/s.tau && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen $d/s.tau -o $d/out; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > \"$d/s.tau\" && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"over finite traces only" NO_FAIL_REGEX REQUIRES hostfs bv)
 add_raw_repl_test(ltl_finite-aiger_is_refused
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > $d/s.tau && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen --aiger $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > \"$d/s.tau\" && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"needs ltl-semantics infinite" NO_FAIL_REGEX REQUIRES hostfs bv)
 # CTL* has no LTLf reading
 add_repl_test(ltl_finite-ctl_star_is_refused
