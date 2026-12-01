@@ -51,7 +51,7 @@ std::string quoted(std::string_view text) {
 }
 
 // A JSON object written member by member. A count is written as an integer:
-// json::value holds a double, which prints 100000 as 1e+05.
+// a JSON number is a double, which prints 100000 as 1e+05.
 struct json_object {
 	std::string text = "{";
 	json_object& raw(std::string_view key, const std::string& value) {
@@ -73,13 +73,14 @@ std::string user_message(const std::string& prompt) {
 		.string("content", prompt).close() + ']';
 }
 
-const json::value* member(const json::value& v, std::string_view key) {
-	return v.is_object() ? v.find(key) : nullptr;
+const json::tree* member(const json::tree& v, std::string_view key) {
+	tref m = v.find(key);
+	return m ? &json::tree::get(m) : nullptr;
 }
 
-const std::string* string_member(const json::value& v, std::string_view key) {
-	const json::value* m = member(v, key);
-	return m && m->is_string() ? &m->as_string() : nullptr;
+const std::string* string_member(const json::tree& v, std::string_view key) {
+	const json::tree* m = member(v, key);
+	return m && m->is_string() ? &m->get_string() : nullptr;
 }
 
 std::string no_answer(std::string* why, std::string reason) {
@@ -89,24 +90,24 @@ std::string no_answer(std::string* why, std::string reason) {
 
 // Both providers report a failure as {"error":{"message":..}}; anthropic
 // also marks the object with "type":"error".
-std::optional<std::string> error_of(const json::value& reply) {
-	const json::value* err = member(reply, "error");
+std::optional<std::string> error_of(const json::tree& reply) {
+	const json::tree* err = member(reply, "error");
 	if (err && err->is_null()) err = nullptr;
 	const std::string* type = string_member(reply, "type");
 	if (!err && !(type && *type == "error")) return std::nullopt;
 	if (err) {
-		if (err->is_string()) return err->as_string();
+		if (err->is_string()) return err->get_string();
 		if (const std::string* m = string_member(*err, "message"))
 			return *m;
 	}
 	return "the endpoint reported an error";
 }
 
-std::string extract_openai(const json::value& reply, std::string* why) {
-	const json::value* choices = member(reply, "choices");
-	if (!choices || !choices->is_array() || choices->size() == 0)
+std::string extract_openai(const json::tree& reply, std::string* why) {
+	const json::tree* choices = member(reply, "choices");
+	if (!choices || !choices->is_array() || !choices->has_child())
 		return no_answer(why, "the reply has no choices");
-	const json::value* message = member((*choices)[0], "message");
+	const json::tree* message = member((*choices)[0], "message");
 	const std::string* content = message
 		? string_member(*message, "content") : nullptr;
 	if (!content || content->empty())
@@ -114,15 +115,15 @@ std::string extract_openai(const json::value& reply, std::string* why) {
 	return *content;
 }
 
-std::string extract_anthropic(const json::value& reply, std::string* why) {
+std::string extract_anthropic(const json::tree& reply, std::string* why) {
 	if (const std::string* stop = string_member(reply, "stop_reason");
 		stop && (*stop == "refusal" || *stop == "max_tokens"))
 			return no_answer(why, "the reply stopped with " + *stop);
-	const json::value* content = member(reply, "content");
+	const json::tree* content = member(reply, "content");
 	if (!content || !content->is_array())
 		return no_answer(why, "the reply has no content blocks");
 	std::string text;
-	for (const json::value& block : *content) {
+	for (const json::tree& block : content->children_trees()) {
 		const std::string* type = string_member(block, "type");
 		const std::string* t = string_member(block, "text");
 		if (type && *type == "text" && t) text += *t;
@@ -211,10 +212,10 @@ llm_http_request llm_build_request(const llm_config& cfg,
 std::string llm_extract_text(llm_provider provider,
 	const std::string& response, std::string* why)
 {
-	auto parsed = json::parse(response);
+	auto parsed = json::tree::get(std::string_view(response));
 	if (parsed.has_error() || !parsed.has_value())
 		return no_answer(why, "the reply is not JSON");
-	const json::value& reply = parsed.value();
+	const json::tree& reply = json::tree::get(parsed.value());
 	if (!reply.is_object())
 		return no_answer(why, "the reply is not a JSON object");
 	if (auto err = error_of(reply)) return no_answer(why, *err);
