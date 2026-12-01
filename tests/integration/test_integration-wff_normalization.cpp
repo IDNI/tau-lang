@@ -166,6 +166,32 @@ TEST_SUITE("boole_normal_form") {
 		REQUIRE( res_r.has_value() );
 		CHECK(tau::get(res_r.value()).equals_T());
 	}
+	// The decomposition replaces an atom by T and by F at the step the
+	// formula is read at. Below a temporal operator `o1[t]` names other
+	// steps, so there the atom stays: splitting on it everywhere made
+	// `G(o1[t] = 0 || F(o1[t] = 0))` the bare atom `o1[t] = 0`.
+	TEST_CASE("an atom over a relative step is not split below a temporal operator") {
+		const char* sample = "G(o1[t]:sbf = 0 || F(o1[t]:sbf = 0)).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = boole_normal_form<node_t>(fm);
+		REQUIRE( res_r.has_value() );
+		const auto& res = tau::get(res_r.value());
+		CHECK( res.find_top(is<node_t, tau::wff_always>) != nullptr );
+		CHECK( res.find_top(is<node_t, tau::wff_sometimes>) != nullptr );
+	}
+	// An atom over a fixed step has one value at every step, so it is still
+	// split below the operators: `G(o1[0] = 0 || F(o1[0] = 0))` is
+	// `o1[0] = 0`.
+	TEST_CASE("an atom over a fixed step is split below a temporal operator") {
+		const char* sample = "G(o1[0]:sbf = 0 || F(o1[0]:sbf = 0)).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = boole_normal_form<node_t>(fm);
+		REQUIRE( res_r.has_value() );
+		const auto& res = tau::get(res_r.value());
+		CHECK( res.find_top(is<node_t, tau::wff_always>) == nullptr );
+		CHECK( res.find_top(is<node_t, tau::wff_sometimes>) == nullptr );
+		CHECK( res.find_top(is<node_t, tau::bf_eq>) != nullptr );
+	}
 }
 
 // Helper: returns true if `n` is a wff(wff_always(wff_f)) node — i.e. always(F).
