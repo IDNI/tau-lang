@@ -1861,9 +1861,18 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::unsat_cmd: result = verdict_cmd(command,
 		[](tref v) { return tau_api::unsat(v); }); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::realizable(v); }); break;
+		[](tref v) {
+			auto r = tau_api::realizable(v);
+			tau_api::add_overflow_warnings(v, r);
+			return r;
+		}); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::unrealizable(v); }); break;
+		[](tref v) {
+			auto r = tau_api::realizable(v);
+			tau_api::add_overflow_warnings(v, r);
+			if (r.has_value()) r = !r.value();
+			return r;
+		}); break;
 	case tau::unrealizable_core_cmd: unrealizable_core_cmd(command); break;
 	case tau::explain_cmd:        explain_cmd(command); break;
 	// normal forms

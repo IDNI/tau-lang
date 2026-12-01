@@ -103,6 +103,22 @@ inline size_t ltl_self_check_steps_param = 64;
 inline bool ltl_compositional_param = false;
 
 /**
+ * @brief Warn after a realizability check where a run of the specification
+ * reaches an operation without an exact value: a division or remainder by
+ * 0, and under bv widening a subtraction below 0 or a shift by a variable
+ * amount that pushes bits out (api::add_overflow_warnings, README
+ * "Overflow warnings").
+ *
+ * Runtime parameter by policy (`--overflow-warnings`, REPL
+ * `set overflow-warnings`). On by default.
+ */
+inline bool overflow_warnings_param = true;
+
+/// The most operations of one specification the overflow warnings check;
+/// each costs a satisfiability and a realizability question.
+inline constexpr size_t overflow_warnings_max = 8;
+
+/**
  * @brief Cap on the strategy paths the window oracle examines per check
  * (`window_infeasible_paths`); a hit cap yields UNKNOWN, never a verdict.
  *

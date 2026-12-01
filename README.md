@@ -1290,6 +1290,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
+| `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
 | `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
 | `ltl-closed-regions-timeout` | 20 | Seconds the data game may spend on regions that keep their quantifiers, all their questions together, each question at most a quarter of it (0 = no such attempt). Past either bound that attempt is undecided. |
@@ -2253,6 +2254,34 @@ always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] 
 
 Here `1200 / 3` gives `400` as usual, while a zero divisor gives `0` — the
 spec author's own choice — instead of the inherited `16777215`.
+
+### Overflow warnings
+
+A value without an exact meaning is never an error, but a specification
+that relies on one is flagged. After `realizable` or `unrealizable` (and the
+string API's `realizable`, which the Python binding uses), Tau warns once per
+operation of the specification that a run reaches without an exact value:
+
+* a division or a remainder whose divisor is 0;
+* with `bv-widening` on, a subtraction that goes below 0 and a shift by a
+  variable amount that pushes bits out (see "Exact (widened) arithmetic
+  mode" below).
+
+A run reaches the operation when some trace of the specification has a step
+where that case holds and the atom the operation stands in is true there,
+so the atom reads the fallback value. A guarded operation is silent:
+the example above gives no warning, while `always o1[t]:bv[24] =
+i1[t]:bv[24] / i2[t]:bv[24]` gives
+
+```
+overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it (for example ...); the inputs can force it on every controller (value=i1[t]:bv[24] / i2[t]:bv[24])
+```
+
+For a realizable specification the warning says whether a controller can
+avoid the case or the inputs can force it. Each operation costs a
+satisfiability and a realizability question; at most 8 operations of a
+specification are checked, and `set overflow-warnings off`
+(`--overflow-warnings false`) turns the warnings off.
 
 ### Overflow: checked and saturating arithmetic
 
@@ -3899,6 +3928,7 @@ over the variable:
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one answers UNKNOWN (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
+|     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 |     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
 | -O, --ltl-window-max-paths    | cap the strategy paths the multi-step window oracle examines per check (default 4096; 0 = unlimited) |
 |     --ltl-closed-regions-timeout | cap in seconds the data game's attempt on regions that keep their quantifiers, each question at most a quarter of it (default 20; 0 = no such attempt) |
