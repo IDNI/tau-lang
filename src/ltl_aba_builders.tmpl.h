@@ -825,6 +825,15 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return r.with_value(*sat_opt);
 	}
 
+	// From here on the game decides, and it asks one question per step: a
+	// constant left in the formula would be chosen anew in each, and after
+	// the inputs of that step. is_ltl_aba_realizable holds the constants
+	// of a formula with a game operator; a formula that comes to the game
+	// for another reason (a disjunction of invariants over inputs, which
+	// no single path of the safety pipeline decides, or a decision over
+	// finite traces) has its constants held here.
+	fm = freeze_uninterpreted_constants<node>(fm);
+
 	ltl_verdict_scope verdict_scope;
 	auto unrealizable = [&](const char* how) {
 		if (auto why = ltl_verdict_unknown_cause()) {
@@ -989,7 +998,11 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	using tau = tree<node>;
-	// a constant is one value for the whole play, chosen before it
+	// A constant is one value for the whole play, chosen before it. Held
+	// here, before the conjunction is split into the parts that share no
+	// output: two parts reading one constant then share its hidden output.
+	// A formula without a game operator that the game still decides is
+	// held where it leaves the safety path (decide_ltl_aba_realizable).
 	if (realizability_has_game_operators<node>(fm))
 		fm = freeze_uninterpreted_constants<node>(fm);
 	// the hidden 0/1 streams of this decision, in the carrier its types name
