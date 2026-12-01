@@ -298,10 +298,10 @@ tref rec_boole_decomposition_step(tref formula, const trefs& vars, const size_t 
 	// on an order atom treats it as an opaque Boolean variable, which is
 	// sound.
 	DBG(assert(is_atomic_bdd_var<node>(vars[idx]));)
-	tref p1 = tau::get(formula).replace(vars[idx], tau::_T());
+	tref p1 = replace_at_current_step<node>(formula, vars[idx], tau::_T());
 	// Ensure early detection of F
 	p1 = syntactic_path_simplification_unsat_on_unchanged_negations<node>(p1);
-	tref p2 = tau::get(formula).replace(vars[idx], tau::_F());
+	tref p2 = replace_at_current_step<node>(formula, vars[idx], tau::_F());
 	// Ensure early detection of F
 	p2 = syntactic_path_simplification_unsat_on_unchanged_negations<node>(p2);
 	if (tau::get(p1) == tau::get(p2)) {

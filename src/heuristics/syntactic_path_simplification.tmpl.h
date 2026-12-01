@@ -124,7 +124,9 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
 			else assignments.emplace( l, _T<node>());
 		}
 		if (assignments.empty()) mark_spine(mark_spine, n);
-		tref simp = rewriter::replace(n, assignments);
+		// Each assumption holds at the step of n, not below a temporal
+		// operator that reads its atoms at other steps.
+		tref simp = replace_at_current_step<node>(n, assignments);
 		// If simp is false, current branch is not sat
 		if (tau::get(simp).equals_F()) {
 			// Remove branch
