@@ -14,8 +14,11 @@ namespace idni::tau_lang {
  * returning that other term as the witness. When @p var has a non-ABA
  * omega-categorical type the term must also denote a point. A term reading a
  * stream at the current step (`o1[t]`) is no witness when @p var occurs under
- * a temporal operator of @p ex_clause, where `t` names another step (see
- * moves_relative_read_under_temporal). Descent goes
+ * a temporal operator of @p ex_clause, where `t` names another step, a term
+ * reading any stream is none when @p var occurs under `A` or `E`, where the
+ * stream is read on another path, and no term is one when @p var occurs under
+ * `-`, whose operand is its own game (see moves_witness_out_of_context).
+ * Descent goes
  * through `wff`, `wff_and` and `bf_eq` only, so a witness is never taken from
  * under a `wff_or`, a `wff_neg` or a quantifier; the first witness found
  * ends the search.
@@ -46,7 +49,7 @@ tref preorder(tref var, tref ex_clause) {
 		return !contains<node>(t, var)
 			&& (!point || is_point_term<node>(type,
 				tau::get(tau::bf, t)))
-			&& !moves_relative_read_under_temporal<node>(var, t,
+			&& !moves_witness_out_of_context<node>(var, t,
 				ex_clause);
 	};
 
@@ -212,8 +215,10 @@ tref ex_subs_based_elimination(tref fm) {
 		// captured by a binder inside the scope (capture-check in the
 		// two-argument overload, which declines the substitution outright),
 		// and `t` must not read a stream at the current step when `x` occurs
-		// under a temporal operator of the scope, which binds the time anew
-		// (also in `preorder`).
+		// under a temporal operator of the scope, which binds the time anew,
+		// nor any stream when `x` occurs under `A` or `E`, which read it on
+		// another path, and `x` must not occur under `-`, whose operand is
+		// its own game (also in `preorder`).
 		tref elim = ex_subs_based_elimination<node>(var, scope);
 		return elim != scope ? elim : n;
 	};

@@ -1169,7 +1169,9 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	// The pin must not be rebound inside the scope, or substituting it there
 	// would capture it. Nor may it read a stream at the current step (`o1[t]`)
 	// when var occurs under a temporal operator of the scope, which binds the
-	// time anew: there `t` names another step.
+	// time anew: there `t` names another step. Nor any stream when var occurs
+	// under `A` or `E`, which read it on another path, and no pin is put
+	// under `-`, whose operand is its own game.
 	auto rebinds = [&](tref term) {
 		for (tref v : get_free_vars<node>(term))
 			if (tau::get(inner).find_top([&](tref m) {
@@ -1193,7 +1195,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 			ge.push_back(b->other);
 		}
 		if (pin && is_point(pin) && !rebinds(pin)
-			&& !moves_relative_read_under_temporal<node>(var, pin, inner))
+			&& !moves_witness_out_of_context<node>(var, pin, inner))
 		{
 			subtree_map<node, tref> changes;
 			for (tref occ : tau::get(inner).select_all(is_bare_var))

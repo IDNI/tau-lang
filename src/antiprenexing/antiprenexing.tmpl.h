@@ -859,9 +859,11 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 				&& active_vars == 1
 				// A witness reading a stream at the current step
 				// (`o1[t]`) means another step under a temporal
-				// operator, which binds the time anew: the general
-				// split below takes such an atom instead.
-				&& !moves_relative_read_under_temporal<node>(
+				// operator, which binds the time anew, one reading
+				// any stream means another path under `A` or `E`,
+				// and no witness goes under `-`: the general split
+				// below takes such an atom instead.
+				&& !moves_witness_out_of_context<node>(
 					pivot_var, an.cofactor_0, formula))
 			{
 				LOG_DEBUG << "Step 2h gamma1, the pivot's term has a unique"
