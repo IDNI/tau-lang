@@ -327,33 +327,38 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		const std::string out_path =
 			(fs::temp_directory_path() / "tau_remap_rows_out.txt").string();
 		{ std::ofstream f(in_path); f << "1\n2\n3\n4\n"; }
-		auto spec = spec_or_fail(
-			"u[t] = i1[t] && o9[t]:bv[8] = i9[t]:bv[8].");
-		strings i1_values = {
-			"F", "always o9[t]:bv[8] = i9[t]:bv[8]", "F", "F"
-		};
-		io_context<node_t> ctx;
-		ctx.add_input("i1", tau_type_id<node_t>(),
-			std::make_shared<vector_input_stream>(i1_values));
-		auto in = file_input_stream::make(in_path);
-		REQUIRE( in.has_value() );
-		ctx.add_input("i9", bv_type_id<node_t>(8), in.value());
-		auto out = file_output_stream::make(out_path);
-		REQUIRE( out.has_value() );
-		ctx.add_output("o9", bv_type_id<node_t>(8), out.value());
-		auto u = std::make_shared<vector_output_stream>();
-		ctx.add_output("u", tau_type_id<node_t>(), u);
-		auto maybe_i = run<node_t>(spec, ctx, 4);
-		CHECK( maybe_i.has_value() );
-		// every row is flushed as it is written (std::endl)
+		// The run holds both files open until it goes out of scope, before the
+		// output is read and the files removed: Windows removes no open file,
+		// and fs::remove(path) throws there.
+		{
+			auto spec = spec_or_fail(
+				"u[t] = i1[t] && o9[t]:bv[8] = i9[t]:bv[8].");
+			strings i1_values = {
+				"F", "always o9[t]:bv[8] = i9[t]:bv[8]", "F", "F"
+			};
+			io_context<node_t> ctx;
+			ctx.add_input("i1", tau_type_id<node_t>(),
+				std::make_shared<vector_input_stream>(i1_values));
+			auto in = file_input_stream::make(in_path);
+			REQUIRE( in.has_value() );
+			ctx.add_input("i9", bv_type_id<node_t>(8), in.value());
+			auto out = file_output_stream::make(out_path);
+			REQUIRE( out.has_value() );
+			ctx.add_output("o9", bv_type_id<node_t>(8), out.value());
+			auto u = std::make_shared<vector_output_stream>();
+			ctx.add_output("u", tau_type_id<node_t>(), u);
+			auto maybe_i = run<node_t>(spec, ctx, 4);
+			CHECK( maybe_i.has_value() );
+		}
 		strings rows;
 		{
 			std::ifstream f(out_path);
 			for (std::string l; std::getline(f, l); ) rows.push_back(l);
 		}
 		CHECK( rows == strings{ "1", "2", "3", "4" } );
-		fs::remove(in_path);
-		fs::remove(out_path);
+		std::error_code ec;
+		fs::remove(in_path, ec);
+		fs::remove(out_path, ec);
 	}
 
 }
