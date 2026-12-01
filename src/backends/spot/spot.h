@@ -83,6 +83,9 @@ result<bool> strategy_satisfies(const std::string& formula,
 /// the runs a strategy has; a state without a transition for some input
 /// has no run for it, so a strategy can satisfy its formula and still have
 /// no answer to a legal input.
+/// The outputs reach autfilt under short names of its own, in as many
+/// calls as their list needs to fit a command line, so neither the number
+/// of outputs nor the length of their names keeps the check from running.
 /// @param hoa The strategy as ltlsynt prints it.
 /// @param outs The output propositions.
 /// @param timeout_sec Cap on each tool, `<= 0` for none.

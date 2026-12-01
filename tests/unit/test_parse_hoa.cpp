@@ -496,6 +496,107 @@ TEST_SUITE("ltlsynt proposition lists") {
 		CHECK(os.str().find("too many propositions for ltlsynt")
 			!= std::string::npos);
 	}
+
+	// The check that a strategy answers every input names the outputs on
+	// the command line of autfilt. Pure parts first: the names autfilt is
+	// given and the arguments that hold them.
+	TEST_CASE("the outputs of a strategy check go under short names, in lists that fit") {
+		using v = std::vector<std::string>;
+		// the AP item may be wrapped; only it changes
+		const std::string hoa = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 3 \"in\" \"out one\"\n \"out2\"\nacc-name: all\n"
+			"Acceptance: 0 t\n--BODY--\nState: 0\n[0&1&!2] 0\n--END--\n";
+		auto in = short_output_names(hoa, { "out2", "absent", "out one" });
+		CHECK(in.hoa == "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 3 \"a0\" \"a1\" \"a2\"\nacc-name: all\n"
+			"Acceptance: 0 t\n--BODY--\nState: 0\n[0&1&!2] 0\n--END--\n");
+		CHECK(in.remove == v{ "a1", "a2" });
+		// CRLF line ends, and an AP line after --BODY-- is none
+		auto crlf = short_output_names("HOA: v1\r\nAP: 1 \"o\"\r\n"
+			"--BODY--\r\n", { "o" });
+		CHECK(crlf.hoa == "HOA: v1\r\nAP: 1 \"a0\"\n--BODY--\r\n");
+		CHECK(crlf.remove == v{ "a0" });
+		const std::string none = "HOA: v1\n--BODY--\nAP: 1 \"o\"\n";
+		auto as_is = short_output_names(none, { "o" });
+		CHECK(as_is.hoa == none);
+		CHECK(as_is.remove == v{ "o" });
+		// an item that cannot be read leaves the text and the names
+		const std::string odd = "HOA: v1\nAP: 2 \"o\"\n--BODY--\n";
+		CHECK(short_output_names(odd, { "o" }).hoa == odd);
+
+		CHECK(remove_ap_arguments({}).empty());
+		CHECK(remove_ap_arguments({ "a1", "a2", "a3" }, 18)
+			== v{ "--remove-ap=a1,a2", "--remove-ap=a3" });
+		CHECK(remove_ap_arguments({ "a1", "a2", "a3" }, 1)
+			== v{ "--remove-ap=a1", "--remove-ap=a2", "--remove-ap=a3" });
+		// the many outputs of the test above, had a strategy them all
+		const auto args = remove_ap_arguments(
+			names(ltlsynt_max_list_chars / 4, "a"));
+		CHECK(args.size() > 1);
+		for (const auto& a : args) CHECK(a.size() <= ltlsynt_max_list_chars);
+	}
+
+	// One `--remove-ap=` argument with every output name did not start on
+	// Linux (E2BIG) once the names took more than MAX_ARG_STRLEN, and the
+	// strategy that synthesis had found was lost to UNKNOWN.
+	TEST_CASE("many or long output names do not keep a strategy from being checked" * doctest::skip(!ltlsynt_available())) {
+		auto machine = [](const std::string& out, bool whole) {
+			return "HOA: v1\nStates: 1\nStart: 0\nAP: 2 \"i0\" \"" + out
+				+ "\"\nacc-name: all\nAcceptance: 0 t\n--BODY--\n"
+				"State: 0\n[!0&!1] 0\n" + (whole ? "[0&1] 0\n" : "")
+				+ "--END--\n";
+		};
+		// the many outputs of the test above, one of them in the strategy
+		const auto outs = names(ltlsynt_max_list_chars / 4, "o");
+		auto many = strategy_answers_every_input(machine("o0", true),
+			outs, 60);
+		REQUIRE(many.has_value());
+		CHECK(many.value());
+		auto partial = strategy_answers_every_input(machine("o0", false),
+			outs, 60);
+		REQUIRE(partial.has_value());
+		CHECK_FALSE(partial.value());
+		// one output with a name longer than an argument may be
+		const std::string long_name(ltlsynt_max_list_chars + 1000, 'o');
+		auto one = strategy_answers_every_input(machine(long_name, true),
+			{ long_name }, 60);
+		REQUIRE(one.has_value());
+		CHECK(one.value());
+		auto one_partial = strategy_answers_every_input(
+			machine(long_name, false), { long_name }, 60);
+		REQUIRE(one_partial.has_value());
+		CHECK_FALSE(one_partial.value());
+		// a list that takes several calls: 40 outputs, 20 characters each
+		const auto forty = names(40, "o");
+		std::string ap = "AP: 41 \"i0\"", all = "0", no = "!0";
+		for (size_t k = 0; k < forty.size(); ++k) {
+			ap += " \"" + forty[k] + "\"";
+			all += "&" + std::to_string(k + 1);
+			no += "&!" + std::to_string(k + 1);
+		}
+		const std::string head = "HOA: v1\nStates: 1\nStart: 0\n" + ap
+			+ "\nacc-name: all\nAcceptance: 0 t\n--BODY--\nState: 0\n";
+		auto calls = strategy_answers_every_input(head + "[" + all
+			+ "] 0\n[" + no + "] 0\n--END--\n", forty, 60, 20);
+		REQUIRE(calls.has_value());
+		CHECK(calls.value());
+		auto calls_partial = strategy_answers_every_input(head + "[" + all
+			+ "] 0\n--END--\n", forty, 60, 20);
+		REQUIRE(calls_partial.has_value());
+		CHECK_FALSE(calls_partial.value());
+		// an output left in the graph is an input no edge answers
+		auto left = strategy_answers_every_input(head + "[" + all
+			+ "] 0\n[" + no + "] 0\n--END--\n", names(39, "o"), 60, 20);
+		REQUIRE(left.has_value());
+		CHECK_FALSE(left.value());
+		// and the whole call: synthesis gets the shorter list, the check
+		// the outputs the strategy has
+		synthesis_options opts;
+		opts.check = true;
+		auto got = synthesize("G (i0 <-> o0)", { "i0" }, outs, 60, opts);
+		REQUIRE(got.has_value());
+		CHECK(got.value().realizable);
+	}
 }
 
 // ── SY-RT2: spawn_capture contract ──────────────────────────────────────────
