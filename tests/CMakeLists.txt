@@ -755,5 +755,15 @@ if (TARGET ${TAU_STATIC_LIB_NAME})
 	set_tests_properties(test_sdk_licenses PROPERTIES TIMEOUT 600)
 endif ()
 
+#
+# The cvc5 store recipe hands its producer the configure options its identity
+# records, and installs the libraries under lib on every host. A check of the
+# recipe text, so it runs in every test build, with or without cvc5.
+#
+add_test(NAME test_cvc5_recipe_args
+	COMMAND ${CMAKE_COMMAND}
+		"-DRECIPE=${PROJECT_SOURCE_DIR}/scripts/dep/common/cvc5.sh"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_cvc5_recipe_args.cmake")
+
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
