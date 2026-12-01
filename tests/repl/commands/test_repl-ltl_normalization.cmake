@@ -77,6 +77,12 @@ add_aiger_circuit_test(lt_unless_zero
 add_aiger_circuit_test(xor
 	"G(o1[t]:bv[1] = (i1[t]:bv[1] + i2[t]:bv[1]))"
 	"\naag [0-9]+ 2 0 1 [1-9][0-9]*\n.*o0 o1\n")
+# Streams named like the skeleton's propositions: the bit formula of the
+# atom p0 names the stream p1, which the replacement of p1 rewrote, and the
+# export lost the output p1.
+add_aiger_circuit_test(streams_named_like_propositions
+	"p0 : bv[1] := in console.\\np1 : bv[1] := out console.\\n(G (p1[t]:bv[1] = 1)) && (G ((p0[t]:bv[1] = 1) -> (F (p1[t]:bv[1] = 1))))"
+	"\naag 1 1 0 1 0\n2\n1\ni0 p0\no0 p1\n")
 
 # More than 22 atoms of one type: the k-ary consistency pass walks their
 # positive subsets instead of enumerating minimal ones. o1 = o2, o2 = {1}
