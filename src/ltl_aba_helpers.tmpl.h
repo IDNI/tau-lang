@@ -361,6 +361,65 @@ static void collect_atoms(
 		collect_atoms<node>(op.child(i), atoms, inside_temporal);
 }
 
+// Defined in ltl_aba_normalization.tmpl.h.
+template <NodeType node>
+static result<std::optional<bool>> aba_existential_feasibility(tref fm);
+
+// The operand of the equation or disequation @p c that holds a variable or a
+// stream when the other operand holds neither, else nullptr. The comparison
+// may be spelled with the complement, as the normalizer keeps a bv[1]
+// `x = 1`: `x' = 0`.
+template <NodeType node>
+static tref ground_comparison_term(tref c) {
+	using tau = tree<node>;
+	const auto& x = tau::get(c)[0];
+	if (x.value.nt != tau::bf_eq && x.value.nt != tau::bf_neq) return nullptr;
+	if (x.children_size() != 2) return nullptr;
+	auto ground = [](tref t) {
+		return !tau::get(t).find_top(is<node, tau::io_var>)
+			&& !tau::get(t).find_top(is<node, tau::variable>);
+	};
+	const tref l = x.child(0), rr = x.child(1);
+	if (ground(rr) && !ground(l)) return l;
+	if (ground(l) && !ground(rr)) return rr;
+	return nullptr;
+}
+
+// Whether the equations or disequations @p a and @p b, each of a term
+// against a ground term, the two terms over the same streams, are one
+// comparison, or one the negation of the other, in their algebra: no data
+// meets one without the other, or no data meets both and none meets
+// neither. Over a type of two values, such as bv[1], `x = 0`, `x != 1`,
+// `x = 1` and `x' = 0` are; over a larger one they are not. A question the
+// algebra leaves open is no overlap, and marks no verdict.
+template <NodeType node>
+static bool ground_comparisons_overlap(tref a, tref b) {
+	using tau = tree<node>;
+	const tref s = ground_comparison_term<node>(a);
+	if (!s) return false;
+	const tref t = ground_comparison_term<node>(b);
+	if (!t) return false;
+	// the streams each term reads, compared as sets: `x` and `x'` read one
+	auto streams = [](tref x) {
+		trefs v = tau::get(x).select_top(is_child<node, tau::io_var>);
+		std::ranges::sort(v, tau::subtree_less);
+		return v;
+	};
+	if (!tau::subtree_equals(s, t)) {
+		const trefs vs = streams(s), vt = streams(t);
+		if (vs.empty() || vs.size() != vt.size()) return false;
+		for (size_t i = 0; i < vs.size(); ++i)
+			if (!tau::subtree_equals(vs[i], vt[i])) return false;
+	}
+	auto never = [](tref x, tref y) {
+		const auto v = aba_existential_feasibility<node>(
+			tau::build_wff_and(x, y));
+		return v.has_value() && v.value().has_value() && !*v.value();
+	};
+	const tref na = tau::build_wff_neg(a), nb = tau::build_wff_neg(b);
+	return (never(a, nb) && never(na, b)) || (never(a, b) && never(na, nb));
+}
+
 /** @internal @copydoc extract_data_atoms @endinternal */
 // Every proposition (is_data_proposition), under a temporal operator or not.
 template <NodeType node>
@@ -376,7 +435,8 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	};
 	// whether the comparisons @p a and @p b are one comparison or one the
 	// negation of the other: equal operands under the same or a
-	// complementary operator
+	// complementary operator, or one term against ground terms its algebra
+	// shows equal or complementary (`x = 0` and `x = 1` over bv[1])
 	auto overlap = [](tref a, tref b) {
 		if (tau::subtree_equals(a, b)) return true;
 		const auto& x = tau::get(a)[0];
@@ -391,8 +451,9 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 		for (auto [p, q] : pairs)
 			if ((nx == p && ny == q) || (nx == q && ny == p))
 				complementary = true;
-		return complementary && tau::subtree_equals(x.child(0), y.child(0))
-			&& tau::subtree_equals(x.child(1), y.child(1));
+		if (complementary && tau::subtree_equals(x.child(0), y.child(0))
+			&& tau::subtree_equals(x.child(1), y.child(1))) return true;
+		return ground_comparisons_overlap<node>(a, b);
 	};
 	// Each round splits a data subformula one of whose comparisons, or its
 	// negation, is a comparison of another proposition: the skeleton would
