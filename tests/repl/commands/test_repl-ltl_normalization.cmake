@@ -52,7 +52,7 @@ add_repl_test(ltl_normalization-fixed_position_inside_longer_name
 # `tau gen --aiger` writes the circuit of `spec`, then the case prints it.
 function(add_aiger_circuit_test name spec expected)
 	add_raw_repl_test(aiger-${name}
-		"d=$(mktemp -d) && printf '${spec}\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && cat $d/s.aag; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf '${spec}\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 		"${expected}" REQUIRES hostfs bv ltlsynt)
 endfunction()
 
@@ -117,7 +117,7 @@ if(NOT WIN32)
 	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	function(add_odd_aiger_test name expected)
 		add_raw_repl_test(aiger-${name}
-			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > $d/s.tau && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger $d/s.tau; r=$?; ls $d; rm -rf $d; exit $r"
+			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 			"${expected}" FAIL_REGEX "s\\.aag|Aborted|core dumped"
 			REQUIRES hostfs bv ltlsynt)
 	endfunction()
@@ -126,7 +126,7 @@ if(NOT WIN32)
 	add_odd_aiger_test(aiger_unverified "ltlsynt did not verify the AIGER circuit")
 	add_odd_aiger_test(aiger_unrealizable "the AIGER export and `realizable` disagree on this specification; nothing is emitted \\(value=realizable says T\\)")
 	add_raw_repl_test(aiger-machine_unverified_follows_run
-		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/s.tau && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine $d/s.tau -o $d/out && grep -q get_interpreter $d/out/main.cpp && echo SOLVING; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endif()
