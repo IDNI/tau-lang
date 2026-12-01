@@ -5824,13 +5824,13 @@ result<bool> has_free_vars(tref fm) {
 			if (       !io_var_node.is_input_variable()
 				&& !io_var_node.is_output_variable()) {
 				found = true;
-				r.info("the stream is not defined as an input or "
+				r.warning("the stream is not defined as an input or "
 					"output stream",
 					{{label::name, io_var_node.to_str()}});
 			}
 		} else if (!is_child<node>(v, tau::uconst_name)) {
 			found = true;
-			r.info("the variable must be quantified and cannot "
+			r.warning("the variable must be quantified and cannot "
 				"appear free",
 				{{label::value, truncate_for_message(TAU_TO_STR(v))}});
 		}
