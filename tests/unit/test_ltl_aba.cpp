@@ -4243,6 +4243,57 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		CHECK(held);
 	}
 
+	// Under since, a comparison of a later fixed step with step t is split
+	// into the values of the fixed step. Each value takes the place of the
+	// variable under its bf: a whole bf put there made bf(bf(..)), which no
+	// hook folds, and the data game was left an atom it could not decide.
+	TEST_CASE("a fixed step split into its values nests no bf in a bf") {
+		auto nested_bf = [](tref n) {
+			return tau::get(n).is(tau::bf) && tau::get(n).child_is(tau::bf);
+		};
+		for (const char* src : {
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))",
+			"G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(tau::get(fm).find_top(nested_bf) == nullptr);
+			auto split = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(split.has_value());
+			CHECK(split.value() != fm);
+			CHECK(tau::get(split.value()).find_top(nested_bf) == nullptr);
+		}
+	}
+
+	// Under since, a comparison of a later fixed step of a few bits with
+	// step t is split into the values of the fixed step. Each value stands
+	// where the fixed step was read, inside the term that read it, so no
+	// term holds another term directly. A term inside a term hid the values
+	// from the atom classes, whose solver call then met 1 = 0 with both
+	// sides such a term, and the bv-widening pass crashed walking into it.
+	TEST_CASE("a fixed step split under since puts each value inside its term") {
+		tref fm = parse_wff_or_fail(
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))");
+		REQUIRE(fm != nullptr);
+		auto split = hold_fixed_steps_beside_relative<node_t>(fm);
+		REQUIRE(split.has_value());
+		tref out = split.value();
+		// split into the values, not read through a held copy
+		CHECK(out != fm);
+		CHECK(tau::get(out).to_str().find("o__ltl_ctr_hold")
+			== std::string::npos);
+		CHECK(tau::get(out).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::bf);
+		}) == nullptr);
+		// the atom classes are formed with bv-widening on
+		const bool widening = bv_widening;
+		bv_widening = true;
+		auto merged = merge_complementary_atoms<node_t>(out);
+		bv_widening = widening;
+		CHECK(merged.has_value());
+	}
+
 	TEST_CASE("a positional atom at step 0 latches without an eventually"
 		* doctest::skip(!ltlsynt_available()))
 	{
