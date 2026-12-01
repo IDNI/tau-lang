@@ -294,9 +294,7 @@
 		{
 			"name": "_bas-msvc",
 			"hidden": true,
-			"cacheVariables": {
-				"TAU_BAS": "tau,qint,qlt,nlang,bv,sbf,hsb"
-			}
+			"cacheVariables": { "TAU_BAS": "tau,qint,qlt,nlang,bv,sbf,hsb" }
 		},
 		{
 			"name": "_sanitize-address",
@@ -370,123 +368,6 @@
 				"TAU_BUILD_EXECUTABLE": "ON",
 				"TAU_WINDOWS_ZIP_PACKAGE": "ON"
 			}
-		},
-		{
-			"name": "release-make-gcc",
-			"inherits": [
-				"_build_dir-release-gcc",
-				"_generator-make",
-				"_toolchain-gcc",
-				"_build-type-release"
-			]
-		},
-		{
-			"name": "debug-make-gcc",
-			"inherits": [
-				"_build_dir-debug-gcc",
-				"_generator-make",
-				"_toolchain-gcc",
-				"_build-type-debug"
-			]
-		},
-		{
-			"name": "devel-make-gcc",
-			"inherits": [
-				"_build_dir-devel-gcc",
-				"_generator-make",
-				"_toolchain-gcc",
-				"_build-type-devel"
-			]
-		},
-		{
-			"name": "devel-ninja-gcc",
-			"inherits": [
-				"_build_dir-devel-gcc",
-				"_generator-ninja",
-				"_toolchain-gcc",
-				"_build-type-devel"
-			]
-		},
-		{
-			"name": "release-ninja-gcc",
-			"inherits": [
-				"_build_dir-release-gcc",
-				"_generator-ninja",
-				"_toolchain-gcc",
-				"_build-type-release"
-			]
-		},
-		{
-			"name": "debug-ninja-gcc",
-			"inherits": [
-				"_build_dir-debug-gcc",
-				"_generator-ninja",
-				"_toolchain-gcc",
-				"_build-type-debug"
-			]
-		},
-		{
-			"name": "release-make-clang",
-			"inherits": [
-				"_build_dir-release",
-				"_generator-make",
-				"_toolchain-clang",
-				"_build-type-release"
-			]
-		},
-		{
-			"name": "debug-make-clang",
-			"inherits": [
-				"_build_dir-debug",
-				"_generator-make",
-				"_toolchain-clang",
-				"_build-type-debug"
-			]
-		},
-		{
-			"name": "release-ninja-clang",
-			"inherits": [
-				"_build_dir-release",
-				"_generator-ninja",
-				"_toolchain-clang",
-				"_build-type-release"
-			]
-		},
-		{
-			"name": "debug-ninja-clang",
-			"inherits": [
-				"_build_dir-debug",
-				"_generator-ninja",
-				"_toolchain-clang",
-				"_build-type-debug"
-			]
-		},
-		{
-			"name": "devel-ninja-clang",
-			"inherits": [
-				"_build_dir-devel",
-				"_generator-ninja",
-				"_toolchain-clang",
-				"_build-type-devel"
-			]
-		},
-		{
-			"name": "devel-make-clang",
-			"inherits": [
-				"_build_dir-devel",
-				"_generator-make",
-				"_toolchain-clang",
-				"_build-type-devel"
-			]
-		},
-		{
-			"name": "relwithdebinfo-ninja-clang",
-			"inherits": [
-				"_build_dir-relwithdebinfo",
-				"_generator-ninja",
-				"_toolchain-clang",
-				"_build-type-relwithdebinfo"
-			]
 		},
 		{
 			"name": "release-w64",
@@ -588,7 +469,7 @@
 			"inherits": ["debug-arm64", "_build-arm64-all"]
 		},
 		{
-			"name": "release-msvc-clang-cl",
+			"name": "release-msvc",
 			"inherits": [
 				"_build_dir-release-msvc",
 				"_generator-ninja",
@@ -602,7 +483,7 @@
 			}
 		},
 		{
-			"name": "debug-msvc-clang-cl",
+			"name": "debug-msvc",
 			"inherits": [
 				"_build_dir-debug-msvc",
 				"_generator-ninja",
@@ -616,7 +497,7 @@
 			}
 		},
 		{
-			"name": "devel-msvc-clang-cl",
+			"name": "devel-msvc",
 			"inherits": [
 				"_build_dir-devel-msvc",
 				"_generator-ninja",
@@ -628,33 +509,6 @@
 				"TAU_USE_CCACHE": "OFF",
 				"TAU_MSVC_ARCH": "x64"
 			}
-		},
-		{
-			"name": "release-msvc-all-clang-cl",
-			"displayName": "Release tests + tau (clang-cl)",
-			"inherits": ["release-msvc-clang-cl", "_build-msvc-all"]
-		},
-		{
-			"name": "debug-msvc-all-clang-cl",
-			"displayName": "Debug tests + tau (clang-cl)",
-			"inherits": ["debug-msvc-clang-cl", "_build-msvc-all"]
-		},
-		{
-			"name": "devel-msvc-all-clang-cl",
-			"displayName": "Devel tests + tau (clang-cl)",
-			"inherits": ["devel-msvc-clang-cl", "_build-msvc-all"]
-		},
-		{
-			"name": "release-msvc",
-			"inherits": ["release-msvc-clang-cl"]
-		},
-		{
-			"name": "debug-msvc",
-			"inherits": ["debug-msvc-clang-cl"]
-		},
-		{
-			"name": "devel-msvc",
-			"inherits": ["devel-msvc-clang-cl"]
 		},
 		{
 			"name": "release-msvc-tau",
@@ -694,7 +548,8 @@
 		},
 		{
 			"name": "release-msvc-all",
-			"inherits": ["release-msvc-all-clang-cl"]
+			"displayName": "Release tests + tau (clang-cl)",
+			"inherits": ["release-msvc", "_build-msvc-all"]
 		},
 		{
 			"name": "msvc-all",
@@ -703,11 +558,13 @@
 		},
 		{
 			"name": "debug-msvc-all",
-			"inherits": ["debug-msvc-all-clang-cl"]
+			"displayName": "Debug tests + tau (clang-cl)",
+			"inherits": ["debug-msvc", "_build-msvc-all"]
 		},
 		{
 			"name": "devel-msvc-all",
-			"inherits": ["devel-msvc-all-clang-cl"]
+			"displayName": "Devel tests + tau (clang-cl)",
+			"inherits": ["devel-msvc", "_build-msvc-all"]
 		},
 		{
 			"name": "release-msvc-cl",
@@ -1158,34 +1015,31 @@
 			"inherits": ["_build_dir-debug-wasm-nothreads", "_build-type-debug", "release-wasm-nothreads-all-tests-browser"]
 		},
 		{
-			"name": "relwithdebinfo-make-gcc",
-			"inherits": [
-				"_build_dir-relwithdebinfo-gcc",
-				"_generator-make",
-				"_toolchain-gcc",
-				"_build-type-relwithdebinfo"
-			]
-		},
-		{
-			"name": "coverage-make-gcc",
-			"inherits": [
-				"_build_dir-coverage-gcc",
-				"_generator-make",
-				"_toolchain-gcc",
-				"_build-type-coverage"
-			]
-		},
-		{
 			"name": "release",
-			"inherits": ["release-ninja-clang"]
+			"inherits": [
+				"_build_dir-release",
+				"_generator-ninja",
+				"_toolchain-clang",
+				"_build-type-release"
+			]
 		},
 		{
 			"name": "debug",
-			"inherits": ["debug-ninja-clang"]
+			"inherits": [
+				"_build_dir-debug",
+				"_generator-ninja",
+				"_toolchain-clang",
+				"_build-type-debug"
+			]
 		},
 		{
 			"name": "devel",
-			"inherits": ["devel-ninja-clang"]
+			"inherits": [
+				"_build_dir-devel",
+				"_generator-ninja",
+				"_toolchain-clang",
+				"_build-type-devel"
+			]
 		},
 		{
 			"name": "devel-tests",
@@ -1216,52 +1070,70 @@
 			"inherits": ["devel", "_build-all"]
 		},
 		{
-			"name": "release-ninja",
-			"inherits": ["release-ninja-clang"]
-		},
-		{
-			"name": "devel-ninja",
-			"inherits": ["devel-ninja-clang"]
-		},
-		{
-			"name": "release-ninja-tests",
-			"inherits": ["release-ninja-clang", "_build-tests"]
-		},
-		{
-			"name": "devel-ninja-tests",
-			"inherits": ["devel-ninja-clang", "_build-tests"]
-		},
-		{
-			"name": "debug-ninja-tests",
-			"inherits": ["debug-ninja-clang", "_build-tests"]
-		},
-		{
-			"name": "debug-ninja",
-			"inherits": ["debug-ninja-clang"]
-		},
-		{
 			"name": "release-gcc",
-			"inherits": ["release-ninja-gcc"]
+			"inherits": [
+				"_build_dir-release-gcc",
+				"_generator-ninja",
+				"_toolchain-gcc",
+				"_build-type-release"
+			]
+		},
+		{
+			"name": "release-gcc-tests",
+			"inherits": ["release-gcc", "_build-tests"]
+		},
+		{
+			"name": "release-gcc-tau",
+			"inherits": ["release-gcc", "_build-executable"]
+		},
+		{
+			"name": "release-gcc-all",
+			"inherits": ["release-gcc", "_build-all"],
+			"cacheVariables": {
+				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
+			}
 		},
 		{
 			"name": "debug-gcc",
-			"inherits": ["debug-ninja-gcc"]
+			"inherits": [
+				"_build_dir-debug-gcc",
+				"_generator-ninja",
+				"_toolchain-gcc",
+				"_build-type-debug"
+			]
+		},
+		{
+			"name": "debug-gcc-tests",
+			"inherits": ["debug-gcc", "_build-tests", "_build-type-debug"]
+		},
+		{
+			"name": "debug-gcc-tau",
+			"inherits": ["debug-gcc", "_build-executable", "_build-type-debug"]
+		},
+		{
+			"name": "debug-gcc-all",
+			"inherits": ["debug-gcc", "_build-all", "_build-type-debug"]
 		},
 		{
 			"name": "devel-gcc",
-			"inherits": ["devel-ninja-gcc"]
+			"inherits": [
+				"_build_dir-devel-gcc",
+				"_generator-ninja",
+				"_toolchain-gcc",
+				"_build-type-devel"
+			]
 		},
 		{
-			"name": "devel-clang",
-			"inherits": ["devel-ninja-clang"]
+			"name": "devel-gcc-tests",
+			"inherits": ["devel-gcc", "_build-tests"]
 		},
 		{
-			"name": "release-clang",
-			"inherits": ["release-ninja-clang"]
+			"name": "devel-gcc-tau",
+			"inherits": ["devel-gcc", "_build-executable"]
 		},
 		{
-			"name": "debug-clang",
-			"inherits": ["debug-ninja-clang"]
+			"name": "devel-gcc-all",
+			"inherits": ["devel-gcc", "_build-all"]
 		},
 		{
 			"name": "release-tests",
@@ -1364,33 +1236,21 @@
 		},
 		{
 			"name": "debug-asan",
-			"inherits": [
-				"debug",
-				"_sanitize-address",
-				"_build-type-debug"
-			],
+			"inherits": ["debug", "_sanitize-address", "_build-type-debug"],
 			"cacheVariables": {
 				"TAU_LTO": "OFF"
 			}
 		},
 		{
 			"name": "release-asan",
-			"inherits": [
-				"release",
-				"_sanitize-address",
-				"_build-type-release"
-			],
+			"inherits": ["release", "_sanitize-address", "_build-type-release"],
 			"cacheVariables": {
 				"TAU_LTO": "OFF"
 			}
 		},
 		{
 			"name": "devel-asan",
-			"inherits": [
-				"devel",
-				"_sanitize-address",
-				"_build-type-devel"
-			],
+			"inherits": ["devel", "_sanitize-address", "_build-type-devel"],
 			"cacheVariables": {
 				"TAU_LTO": "OFF"
 			}
@@ -1409,7 +1269,12 @@
 		},
 		{
 			"name": "relwithdebinfo",
-			"inherits": ["relwithdebinfo-ninja-clang"]
+			"inherits": [
+				"_build_dir-relwithdebinfo",
+				"_generator-ninja",
+				"_toolchain-clang",
+				"_build-type-relwithdebinfo"
+			]
 		},
 		{
 			"name": "relwithdebinfo-tests",
@@ -1424,8 +1289,84 @@
 			"inherits": ["relwithdebinfo", "_build-all"]
 		},
 		{
+			"name": "relwithdebinfo-unit-tests",
+			"inherits": ["relwithdebinfo", "_build-unit-tests"]
+		},
+		{
+			"name": "relwithdebinfo-integration-tests",
+			"inherits": ["relwithdebinfo", "_build-integration-tests"]
+		},
+		{
+			"name": "relwithdebinfo-api-tests",
+			"inherits": ["relwithdebinfo", "_build-api-tests"]
+		},
+		{
+			"name": "relwithdebinfo-repl-tests",
+			"inherits": ["relwithdebinfo", "_build-repl-tests"]
+		},
+		{
+			"name": "relwithdebinfo-tests-nobv",
+			"inherits": ["relwithdebinfo-tests"],
+			"binaryDir": "${sourceDir}/build/relwithdebinfo-nobv",
+			"cacheVariables": { "TAU_BAS": "sbf,tau,qint" }
+		},
+		{
+			"name": "relwithdebinfo-tests-bvonly",
+			"inherits": ["relwithdebinfo-tests"],
+			"binaryDir": "${sourceDir}/build/relwithdebinfo-bvonly",
+			"cacheVariables": { "TAU_BAS": "sbf,tau,bv" }
+		},
+		{
+			"name": "relwithdebinfo-asan",
+			"inherits": ["relwithdebinfo", "_sanitize-address", "_build-type-relwithdebinfo"],
+			"cacheVariables": {
+				"TAU_LTO": "OFF"
+			}
+		},
+		{
+			"name": "relwithdebinfo-asan-tests",
+			"inherits": ["relwithdebinfo-asan", "_build-tests"]
+		},
+		{
+			"name": "relwithdebinfo-binding-python",
+			"inherits": ["relwithdebinfo", "_build-binding-python"],
+			"cacheVariables": {
+				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
+			}
+		},
+		{
+			"name": "relwithdebinfo-binding-python-tests",
+			"inherits": ["relwithdebinfo-binding-python"]
+		},
+		{
+			"name": "relwithdebinfo-gcc",
+			"inherits": [
+				"_build_dir-relwithdebinfo-gcc",
+				"_generator-ninja",
+				"_toolchain-gcc",
+				"_build-type-relwithdebinfo"
+			]
+		},
+		{
+			"name": "relwithdebinfo-gcc-tests",
+			"inherits": ["relwithdebinfo-gcc", "_build-tests"]
+		},
+		{
+			"name": "relwithdebinfo-gcc-tau",
+			"inherits": ["relwithdebinfo-gcc", "_build-executable"]
+		},
+		{
+			"name": "relwithdebinfo-gcc-all",
+			"inherits": ["relwithdebinfo-gcc", "_build-all"]
+		},
+		{
 			"name": "coverage",
-			"inherits": ["coverage-make-gcc"]
+			"inherits": [
+				"_build_dir-coverage-gcc",
+				"_generator-make",
+				"_toolchain-gcc",
+				"_build-type-coverage"
+			]
 		},
 		{
 			"name": "release-packages-deb",
@@ -1468,25 +1409,16 @@
 		},
 		{
 			"name": "release-w64-packages",
-			"inherits": [
-				"release-w64",
-				"_windows-package"
-			]
+			"inherits": ["release-w64", "_windows-package"]
 		},
 		{
 			"name": "release-w64-packages-zip",
-			"inherits": [
-				"release-w64",
-				"_windows-zip-package"
-			]
+			"inherits": ["release-w64", "_windows-zip-package"]
 		},
 		{
 			"name": "release-msvc-packages",
 			"displayName": "MSVC NSIS installer with the SDK box",
-			"inherits": [
-				"release-msvc",
-				"_windows-package"
-			],
+			"inherits": ["release-msvc", "_windows-package"],
 			"cacheVariables": {
 				"TAU_BUILD_STATIC_LIBRARY": "ON"
 			}
@@ -1494,10 +1426,7 @@
 		{
 			"name": "release-msvc-packages-zip",
 			"displayName": "MSVC zip package with the SDK box",
-			"inherits": [
-				"release-msvc",
-				"_windows-zip-package"
-			],
+			"inherits": ["release-msvc", "_windows-zip-package"],
 			"cacheVariables": {
 				"TAU_BUILD_STATIC_LIBRARY": "ON"
 			}
@@ -1505,10 +1434,7 @@
 		{
 			"name": "release-msvc-arm64-packages",
 			"displayName": "MSVC arm64 NSIS installer with the SDK box",
-			"inherits": [
-				"release-msvc-arm64",
-				"_windows-package"
-			],
+			"inherits": ["release-msvc-arm64", "_windows-package"],
 			"cacheVariables": {
 				"TAU_BUILD_STATIC_LIBRARY": "ON"
 			}
@@ -1516,10 +1442,7 @@
 		{
 			"name": "release-msvc-arm64-packages-zip",
 			"displayName": "MSVC arm64 zip package with the SDK box",
-			"inherits": [
-				"release-msvc-arm64",
-				"_windows-zip-package"
-			],
+			"inherits": ["release-msvc-arm64", "_windows-zip-package"],
 			"cacheVariables": {
 				"TAU_BUILD_STATIC_LIBRARY": "ON"
 			}
@@ -1603,48 +1526,52 @@
 			"configurePreset": "release"
 		},
 		{
-			"name": "release-ninja",
-			"configurePreset": "release-ninja"
+			"name": "release-gcc",
+			"configurePreset": "release-gcc"
 		},
 		{
-			"name": "devel-ninja",
-			"configurePreset": "devel-ninja"
+			"name": "release-gcc-tests",
+			"configurePreset": "release-gcc-tests"
 		},
 		{
-			"name": "release-ninja-tests",
-			"configurePreset": "release-ninja-tests"
+			"name": "release-gcc-tau",
+			"configurePreset": "release-gcc-tau"
 		},
 		{
-			"name": "devel-ninja-tests",
-			"configurePreset": "devel-ninja-tests"
+			"name": "release-gcc-all",
+			"configurePreset": "release-gcc-all"
 		},
 		{
-			"name": "debug-ninja-tests",
-			"configurePreset": "debug-ninja-tests"
+			"name": "devel-gcc",
+			"configurePreset": "devel-gcc"
 		},
 		{
-			"name": "debug-ninja",
-			"configurePreset": "debug-ninja"
+			"name": "devel-gcc-tests",
+			"configurePreset": "devel-gcc-tests"
 		},
 		{
-			"name": "devel-ninja-gcc",
-			"configurePreset": "devel-ninja-gcc"
+			"name": "devel-gcc-tau",
+			"configurePreset": "devel-gcc-tau"
 		},
 		{
-			"name": "debug-ninja-gcc",
-			"configurePreset": "debug-ninja-gcc"
+			"name": "devel-gcc-all",
+			"configurePreset": "devel-gcc-all"
 		},
 		{
-			"name": "devel-make-gcc",
-			"configurePreset": "devel-make-gcc"
+			"name": "debug-gcc",
+			"configurePreset": "debug-gcc"
 		},
 		{
-			"name": "release-clang",
-			"configurePreset": "release-clang"
+			"name": "debug-gcc-tests",
+			"configurePreset": "debug-gcc-tests"
 		},
 		{
-			"name": "debug-clang",
-			"configurePreset": "debug-clang"
+			"name": "debug-gcc-tau",
+			"configurePreset": "debug-gcc-tau"
+		},
+		{
+			"name": "debug-gcc-all",
+			"configurePreset": "debug-gcc-all"
 		},
 		{
 			"name": "debug-tests",
@@ -1815,18 +1742,6 @@
 			"configurePreset": "devel-msvc"
 		},
 		{
-			"name": "release-msvc-clang-cl",
-			"configurePreset": "release-msvc-clang-cl"
-		},
-		{
-			"name": "debug-msvc-clang-cl",
-			"configurePreset": "debug-msvc-clang-cl"
-		},
-		{
-			"name": "devel-msvc-clang-cl",
-			"configurePreset": "devel-msvc-clang-cl"
-		},
-		{
 			"name": "release-msvc-tau",
 			"configurePreset": "release-msvc-tau"
 		},
@@ -1877,18 +1792,6 @@
 		{
 			"name": "devel-msvc-all",
 			"configurePreset": "devel-msvc-all"
-		},
-		{
-			"name": "release-msvc-all-clang-cl",
-			"configurePreset": "release-msvc-all-clang-cl"
-		},
-		{
-			"name": "debug-msvc-all-clang-cl",
-			"configurePreset": "debug-msvc-all-clang-cl"
-		},
-		{
-			"name": "devel-msvc-all-clang-cl",
-			"configurePreset": "devel-msvc-all-clang-cl"
 		},
 		{
 			"name": "release-msvc-cl",
@@ -2183,6 +2086,62 @@
 			"configurePreset": "relwithdebinfo-all"
 		},
 		{
+			"name": "relwithdebinfo-unit-tests",
+			"configurePreset": "relwithdebinfo-unit-tests"
+		},
+		{
+			"name": "relwithdebinfo-integration-tests",
+			"configurePreset": "relwithdebinfo-integration-tests"
+		},
+		{
+			"name": "relwithdebinfo-api-tests",
+			"configurePreset": "relwithdebinfo-api-tests"
+		},
+		{
+			"name": "relwithdebinfo-repl-tests",
+			"configurePreset": "relwithdebinfo-repl-tests"
+		},
+		{
+			"name": "relwithdebinfo-tests-nobv",
+			"configurePreset": "relwithdebinfo-tests-nobv"
+		},
+		{
+			"name": "relwithdebinfo-tests-bvonly",
+			"configurePreset": "relwithdebinfo-tests-bvonly"
+		},
+		{
+			"name": "relwithdebinfo-asan",
+			"configurePreset": "relwithdebinfo-asan"
+		},
+		{
+			"name": "relwithdebinfo-asan-tests",
+			"configurePreset": "relwithdebinfo-asan-tests"
+		},
+		{
+			"name": "relwithdebinfo-binding-python",
+			"configurePreset": "relwithdebinfo-binding-python"
+		},
+		{
+			"name": "relwithdebinfo-binding-python-tests",
+			"configurePreset": "relwithdebinfo-binding-python-tests"
+		},
+		{
+			"name": "relwithdebinfo-gcc",
+			"configurePreset": "relwithdebinfo-gcc"
+		},
+		{
+			"name": "relwithdebinfo-gcc-tests",
+			"configurePreset": "relwithdebinfo-gcc-tests"
+		},
+		{
+			"name": "relwithdebinfo-gcc-tau",
+			"configurePreset": "relwithdebinfo-gcc-tau"
+		},
+		{
+			"name": "relwithdebinfo-gcc-all",
+			"configurePreset": "relwithdebinfo-gcc-all"
+		},
+		{
 			"name": "coverage",
 			"configurePreset": "coverage"
 		},
@@ -2301,16 +2260,12 @@
 			"configurePreset": "devel-all"
 		},
 		{
-			"name": "release-ninja-tests",
-			"configurePreset": "release-ninja-tests"
+			"name": "devel-gcc-tests",
+			"configurePreset": "devel-gcc-tests"
 		},
 		{
-			"name": "devel-ninja-tests",
-			"configurePreset": "devel-ninja-tests"
-		},
-		{
-			"name": "debug-ninja-tests",
-			"configurePreset": "debug-ninja-tests"
+			"name": "devel-gcc-all",
+			"configurePreset": "devel-gcc-all"
 		},
 		{
 			"name": "release-tests",
@@ -2482,8 +2437,30 @@
 			}
 		},
 		{
+			"name": "release-gcc-tests",
+			"configurePreset": "release-gcc-tests",
+			"output": {
+				"outputJUnitFile": "${sourceDir}/build/release-gcc/Testing/junit.xml"
+			}
+		},
+		{
+			"name": "release-gcc-all",
+			"configurePreset": "release-gcc-all",
+			"output": {
+				"outputJUnitFile": "${sourceDir}/build/release-gcc/Testing/junit.xml"
+			}
+		},
+		{
 			"name": "debug-all",
 			"configurePreset": "debug-all"
+		},
+		{
+			"name": "debug-gcc-tests",
+			"configurePreset": "debug-gcc-tests"
+		},
+		{
+			"name": "debug-gcc-all",
+			"configurePreset": "debug-gcc-all"
 		},
 		{
 			"name": "all",
@@ -2496,6 +2473,51 @@
 		{
 			"name": "relwithdebinfo-all",
 			"configurePreset": "relwithdebinfo-all"
+		},
+		{
+			"name": "relwithdebinfo-gcc-tests",
+			"configurePreset": "relwithdebinfo-gcc-tests"
+		},
+		{
+			"name": "relwithdebinfo-gcc-all",
+			"configurePreset": "relwithdebinfo-gcc-all"
+		},
+		{
+			"name": "relwithdebinfo-unit-tests",
+			"configurePreset": "relwithdebinfo-unit-tests"
+		},
+		{
+			"name": "relwithdebinfo-integration-tests",
+			"configurePreset": "relwithdebinfo-integration-tests"
+		},
+		{
+			"name": "relwithdebinfo-api-tests",
+			"configurePreset": "relwithdebinfo-api-tests"
+		},
+		{
+			"name": "relwithdebinfo-repl-tests",
+			"configurePreset": "relwithdebinfo-repl-tests"
+		},
+		{
+			"name": "relwithdebinfo-tests-nobv",
+			"configurePreset": "relwithdebinfo-tests-nobv"
+		},
+		{
+			"name": "relwithdebinfo-tests-bvonly",
+			"configurePreset": "relwithdebinfo-tests-bvonly"
+		},
+		{
+			"name": "relwithdebinfo-asan-tests",
+			"configurePreset": "relwithdebinfo-asan-tests"
+		},
+		{
+			"name": "relwithdebinfo-binding-python-tests",
+			"configurePreset": "relwithdebinfo-binding-python-tests",
+			"filter": {
+				"include": {
+					"name": "binding-python"
+				}
+			}
 		},
 		{
 			"name": "release-arm64-tests",
@@ -2622,14 +2644,6 @@
 			"configurePreset": "devel-msvc-cl-arm64-all"
 		},
 		{
-			"name": "release-msvc-all-clang-cl",
-			"configurePreset": "release-msvc-all-clang-cl"
-		},
-		{
-			"name": "debug-msvc-all-clang-cl",
-			"configurePreset": "debug-msvc-all-clang-cl"
-		},
-		{
 			"name": "debug-asan-tests",
 			"configurePreset": "debug-asan-tests"
 		},
@@ -2640,10 +2654,6 @@
 		{
 			"name": "release-asan-tests",
 			"configurePreset": "release-asan-tests"
-		},
-		{
-			"name": "devel-msvc-all-clang-cl",
-			"configurePreset": "devel-msvc-all-clang-cl"
 		},
 		{
 			"name": "coverage",
