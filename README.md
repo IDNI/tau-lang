@@ -1530,8 +1530,17 @@ interpreter handles this per *clause*, with these rules:
 
 1. **The clauses.** All the `always` and `G` statements of a specification
    form *one* clause, its *always part*, however many there are and wherever
-   they are written. Each `sometimes` statement, and each other top-level
-   conjunct of a full-LTL formula, is a clause of its own.
+   they are written. A top-level conjunct with no `always`, `sometimes`,
+   `until`, `release` or `weak_until` is an `always` statement (see
+   [Tau specifications](#tau-specifications)), also beside temporal
+   conjuncts, so it belongs to the always part. Each `sometimes` statement,
+   and each other top-level conjunct of a full-LTL formula, such as an
+   `until`, is a clause of its own. So
+   `((o1[t] = 0) until (o1[t] = 1)) && o1[t] = 0` is unsatisfiable, since
+   `o1[t] = 0` holds at every step; and in
+   `o1[t] = 1 && (always o2[t-1] = 1) && ((o3[t] = 0) until (o1[t] = 0))`
+   the bare conjunct waits with the always part for step 1 (rule 3), so the
+   `until` is met at step 0 and the specification is satisfiable.
 2. **The start of a clause.** A clause is asked from step `k` on, where `k`
    is the deepest lookback it reads, and is not asked at all at steps
    `0`, …, `k-1`: those steps are its *warm-up*. A clause that reads no past
