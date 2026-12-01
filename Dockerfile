@@ -481,14 +481,12 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 # ------------------------------------------------------------
 # Build the library with gcc, which no other Linux stage uses. The gcc
 # configure takes the clang-built packages, so it finds only local hits.
-# devel-gcc has no build preset, so this uses its parent devel-ninja-gcc, or
-# debug-ninja-gcc for the debugging version.
 
 FROM linux-resolve AS linux-gcc
 
 ARG BUILD_JOBS=5
-# Argument GCC_PRESET=debug-ninja-gcc builds the debugging version
-ARG GCC_PRESET=devel-ninja-gcc
+# Argument GCC_PRESET=debug-gcc builds the debugging version
+ARG GCC_PRESET=devel-gcc
 
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
