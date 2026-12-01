@@ -799,7 +799,9 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 			: platform) + "; install tau-sdk"
 		+ compile_detail::sdk_package_suffix(platform)
 		+ " or build it with ./dev preset "
-		+ (platform.empty() ? std::string("release") : platform));
+		+ (platform.empty()
+			? "release" + compile_detail::sdk_package_suffix(platform)
+			: platform));
 #endif
 }
 
