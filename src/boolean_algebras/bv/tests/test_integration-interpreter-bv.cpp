@@ -8,13 +8,14 @@ namespace {
 
 // Sets bv_widening for the lifetime of the enclosing scope and restores
 // whatever value it had before, even on a REQUIRE/CHECK-failure stack
-// unwind.
+// unwind. It sets the option, as `set bv-widening` does, so the memos keyed
+// on the options drop what the other setting decided.
 struct bv_widening_scope {
 	bool prev;
 	explicit bv_widening_scope(bool on = true) : prev(bv_widening) {
-		bv_widening = on;
+		idni::options().set("bv-widening", on);
 	}
-	~bv_widening_scope() { bv_widening = prev; }
+	~bv_widening_scope() { idni::options().set("bv-widening", prev); }
 };
 
 // Same RAII shape for bv_max_width (the widening cap).
