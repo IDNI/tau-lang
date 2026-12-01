@@ -823,11 +823,14 @@ TEST_CASE("V14: a closed unit is one query of the engine that reads it") {
 
 namespace {
 
-const size_t bv8 = bv_type_id<node_t>(8);
+// Computed at its first call, as bv8_type_id is: a type id needs the parser
+// tables and the dictionary, which a variable initialized before main may
+// not find built yet.
+size_t bv8() { return bv8_type_id<node_t>(); }
 
-tref v8(const char* name) { return tau::build_bf_variable(name, bv8); }
+tref v8(const char* name) { return tau::build_bf_variable(name, bv8()); }
 tref k8(uint64_t v) {
-	return pack_modular_constant<node_t>(bv8, modular_word(8, v).to_bits());
+	return pack_modular_constant<node_t>(bv8(), modular_word(8, v).to_bits());
 }
 tref var8(const char* name) { return tau::trim(v8(name)); }
 
@@ -947,9 +950,9 @@ TEST_CASE("R4: constants and the terminals") {
 		CHECK(o.kind == kind::ring_linear);
 		return r.rest(o).constant();
 	};
-	CHECK(word_is(constant_of_rest(eq(xy, tau::_0(bv8))), 0));
+	CHECK(word_is(constant_of_rest(eq(xy, tau::_0(bv8()))), 0));
 	// The terminal 1 is every bit set, 2ⁿ − 1.
-	CHECK(word_is(constant_of_rest(eq(xy, tau::_1(bv8))), 1));
+	CHECK(word_is(constant_of_rest(eq(xy, tau::_1(bv8()))), 1));
 	CHECK(word_is(constant_of_rest(eq(xy, k8(5))), 251));
 }
 
@@ -1048,7 +1051,7 @@ TEST_CASE("R9: a negative tree and a binder unit are unread") {
 	const ap::arith_reading<node_t> r(tree, { var8("x"), var8("w") });
 	CHECK(only(r, var8("x")).kind == kind::unread);
 	CHECK(only(r, var8("w")).kind == kind::unread);
-	const tref unit = tau::build_wff_all(tau::build_variable("w", bv8),
+	const tref unit = tau::build_wff_all(tau::build_variable("w", bv8()),
 		eq(build_bf_add<node_t>(x, w), z), false);
 	const ap::arith_reading<node_t> u(unit, { var8("x") });
 	CHECK(only(u, var8("x")).kind == kind::unread);
@@ -1204,7 +1207,7 @@ TEST_CASE("I4: FM reads the boundary disequations and CONSTANT RIGHT as "
 			"&& x:bv[8] < b:bv[8]).");
 		for (tref& m : f.conjuncts)
 			if (ap::is_order_atom<node_t>(m)
-				&& pack_modular_bits<node_t>(bv8, side(m, 0)))
+				&& pack_modular_bits<node_t>(bv8(), side(m, 0)))
 					m = ap::simplify_atom<node_t>(m,
 						ap::regime::backed);
 		REQUIRE(std::ranges::any_of(f.conjuncts, [](tref m) {
