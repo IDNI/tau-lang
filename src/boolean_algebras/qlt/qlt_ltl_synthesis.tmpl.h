@@ -127,6 +127,84 @@ static std::optional<t3_var_role> t3_role_of(tref io_var) {
 	return std::nullopt;
 }
 
+// The comparisons of the proposition @p f: @p f itself when it is one, the
+// comparisons inside it when it is a data subformula.
+template <NodeType node>
+static trefs qlt_comparisons_of(tref f) {
+	using tau = tree<node>;
+	return tau::get(f).select_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && t.has_child()
+			&& qlt_is_comparison_op<node>(
+				qlt_positive_op<node>(t[0].value.get_nt()));
+	});
+}
+
+// The verdict of the proposition @p f in three-valued logic: each comparison
+// is judged by @p judge, and the Boolean structure of a data subformula
+// combines the verdicts. A node of any other kind is left to @p judge.
+template <NodeType node, typename J>
+static result<atom_verdict> qlt_lift_verdict(tref f, J& judge) {
+	using tau = tree<node>;
+	using V = atom_verdict;
+	result<V> r;
+	const auto& t = tau::get(f);
+	if (!t.has_child()) return judge(f);
+	const auto& op = t[0];
+	auto neg = [](V v) {
+		return v == V::holds ? V::fails : v == V::fails ? V::holds : v; };
+	auto conj = [](V a, V b) {
+		if (a == V::fails || b == V::fails) return V::fails;
+		if (a == V::holds && b == V::holds) return V::holds;
+		return V::undecided; };
+	auto disj = [&](V a, V b) { return neg(conj(neg(a), neg(b))); };
+	auto sub = [&](tref x) { return qlt_lift_verdict<node>(x, judge); };
+	switch (op.value.nt) {
+	case tau::wff_t: return r.with_value(V::holds);
+	case tau::wff_f: return r.with_value(V::fails);
+	case tau::wff_parenthesis: return sub(op.first());
+	case tau::wff_neg: {
+		TAU_TRY(V a, sub(op.first()));
+		return r.with_value(neg(a));
+	}
+	case tau::wff_and:
+	case tau::wff_or: {
+		const bool is_and = op.value.nt == tau::wff_and;
+		V acc = is_and ? V::holds : V::fails;
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			TAU_TRY(V a, sub(op.child(i)));
+			acc = is_and ? conj(acc, a) : disj(acc, a);
+		}
+		return r.with_value(acc);
+	}
+	case tau::wff_imply:
+	case tau::wff_rimply: {
+		const bool right = op.value.nt == tau::wff_rimply;
+		TAU_TRY(V a, sub(right ? op.second() : op.first()));
+		TAU_TRY(V b, sub(right ? op.first() : op.second()));
+		return r.with_value(disj(neg(a), b));
+	}
+	case tau::wff_equiv:
+	case tau::wff_xor: {
+		TAU_TRY(V a, sub(op.first()));
+		TAU_TRY(V b, sub(op.second()));
+		if (a == V::undecided || b == V::undecided)
+			return r.with_value(V::undecided);
+		return r.with_value(verdict_from_bool(
+			(a == b) == (op.value.nt == tau::wff_equiv)));
+	}
+	case tau::wff_conditional: {
+		TAU_TRY(V c, sub(op.first()));
+		TAU_TRY(V x, sub(op.second()));
+		TAU_TRY(V y, sub(op.third()));
+		if (c == V::holds) return r.with_value(x);
+		if (c == V::fails) return r.with_value(y);
+		return r.with_value(x == y ? x : V::undecided);
+	}
+	default: return judge(f);
+	}
+}
+
 // True iff there is at least one atom, no more than the T3-encoding cap
 // (qlt-t3-cap; warns when exceeded), all are qlt-typed, every io_var has a
 // T_3 role (so none is positional, of unknown direction or an input read
@@ -151,7 +229,11 @@ static bool is_algorithm_a_applicable(
 		return false;
 	}
 	std::set<std::string> inputs;
-	for (auto& [f, _] : atoms) {
+	for (auto& [p, _] : atoms) {
+		// a data subformula is judged comparison by comparison
+		const trefs comparisons = qlt_comparisons_of<node>(p);
+		if (comparisons.empty()) return false;
+		for (tref f : comparisons) {
 		if (!ba_descriptor<qlt, node>::owns_type(find_ba_type<node>(f))) return false;
 		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
 			auto role = t3_role_of<node>(v);
@@ -170,6 +252,7 @@ static bool is_algorithm_a_applicable(
 				return false;
 			if (rhs && tau::get(rhs).select_top(is_child<node, tau::io_var>).size() > 1)
 				return false;
+		}
 		}
 	}
 	return true;
@@ -215,7 +298,7 @@ static atom_verdict qlt_atom_at_points(tref atom, size_t op,
 // path can evaluate. @p constants are the formula's qlt constants, the cut
 // points of T3.
 template <NodeType node>
-static result<atom_verdict> qlt_atom_holds_in_type3(
+static result<atom_verdict> qlt_comparison_holds_in_type3(
 	tref atom,
 	const omcat::qlt_type3& T3,
 	const std::vector<omcat::rational>& constants)
@@ -285,22 +368,34 @@ static result<atom_verdict> qlt_atom_holds_in_type3(
 	return r.with_value(atom_verdict::undecided);
 }
 
+// The verdict in T3 of the proposition @p atom, a comparison or a data
+// subformula over them (qlt_lift_verdict).
+template <NodeType node>
+static result<atom_verdict> qlt_atom_holds_in_type3(
+	tref atom,
+	const omcat::qlt_type3& T3,
+	const std::vector<omcat::rational>& constants)
+{
+	auto judge = [&](tref c) {
+		return qlt_comparison_holds_in_type3<node>(c, T3, constants); };
+	return qlt_lift_verdict<node>(atom, judge);
+}
+
 // ── Algorithm A/B soundness guards (shared with semantic_pwr_optimal) ────────
 //
 // Both guards below gate the T_3 symbolic encoding, here and in the
 // semantic PWR, which runs the same encoding (LS-2).
 
-// Algorithm A's T_3 encoding only handles atoms whose truth value is decidable
-// from a T_3 type plus the formula's named rational constants.  Atoms
-// involving the qlt extremes `{top}:qlt` / `{bot}:qlt` — or any constant whose
-// finite-rational witness is empty — yield `qlt_atom_holds_in_type3 ==
-// atom_verdict::undecided` for every type, leaving the atom unconstrained
-// in the symbolic encoding.  Without this guard ltlsynt happily synthesises a
-// strategy where `α` and `¬α` both hold simultaneously, returning REALIZABLE
-// for direct contradictions like `F(o1={top}) && G(o1!={top})`.
-// Returns whether every atom is decided by at least one T_3 type (false when
-// there is no T_3 type, or a 1-type has no long long witness); an error when
-// the constants cannot be collected.
+// The T_3 encoding reads the truth of each atom off a T_3 type, so every type
+// has to decide every atom. A comparison no type decides (a named endpoint, a
+// compound side when both sides read a stream) leaves a data subformula decided
+// where its other comparisons settle it and open elsewhere: `a && u` fails
+// where `a` fails and is open where `a` holds. qlt_type_A_bitmasks counts an
+// open atom as holding, so the encoding would win `F(a && u)` wherever `a`
+// alone holds, and Algorithm B has no later check of its strategy on the data.
+// Returns whether every T_3 type decides every atom (false when there is no
+// T_3 type, or a 1-type has no long long witness); an error when the
+// constants cannot be collected.
 template <NodeType node>
 static result<bool> alg_a_can_classify(
     tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
@@ -313,15 +408,12 @@ static result<bool> alg_a_can_classify(
 	// counted as holding every atom (qlt_type_A_bitmasks).
 	for (const auto& t1 : omcat::enumerate_qlt_T1(a_constants))
 		if (!t1.realize()) return r.with_value(false);
-	for (auto& [f, _] : atoms) {
-		bool any_determined = false;
+	for (auto& [f, _] : atoms)
 		for (auto& t : a_T3) {
 			TAU_TRY(auto h,
 				qlt_atom_holds_in_type3<node>(f, t, a_constants));
-			if (h != atom_verdict::undecided) { any_determined = true; break; }
+			if (h == atom_verdict::undecided) return r.with_value(false);
 		}
-		if (!any_determined) return r.with_value(false);
-	}
 	return r.with_value(true);
 }
 
@@ -337,7 +429,7 @@ static size_t count_distinct_output_vars(
     const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	std::set<std::string> names;
-	for (auto& [f, _] : atoms) {
+	for (auto& [p, _] : atoms) for (tref f : qlt_comparisons_of<node>(p)) {
 		const auto& t = tree<node>::get(f);
 		if (!t.has_child()) continue;
 		auto add_side = [&](tref side) {
@@ -360,14 +452,33 @@ static size_t count_distinct_output_vars(
 // shift) as aliasing to o_k, since the strategy is constant over time.
 // Returns `undecided` if the atom involves an input variable or can't be evaluated.
 template <NodeType node>
+static result<atom_verdict> eval_pure_output_comparison_at(
+	tref atom,
+	const std::map<std::string, int>& var_pos,
+	const std::vector<omcat::rational>& constants);
+
+template <NodeType node>
 static result<atom_verdict> eval_pure_output_atom_at(
+	tref atom,
+	const std::map<std::string, int>& var_pos,
+	const std::vector<omcat::rational>& constants)
+{
+	result<atom_verdict> r;
+	if (atom_has_any_input<node>(atom)) return r.with_value(atom_verdict::undecided);
+	auto judge = [&](tref c) {
+		return eval_pure_output_comparison_at<node>(c, var_pos, constants); };
+	return qlt_lift_verdict<node>(atom, judge);
+}
+
+// eval_pure_output_atom_at for one comparison.
+template <NodeType node>
+static result<atom_verdict> eval_pure_output_comparison_at(
 	tref atom,
 	const std::map<std::string, int>& var_pos,
 	const std::vector<omcat::rational>& constants)
 {
 	using tau = tree<node>;
 	result<atom_verdict> r;
-	if (atom_has_any_input<node>(atom)) return r.with_value(atom_verdict::undecided);
 	const auto& t = tau::get(atom);
 	if (!t.has_child()) return r.with_value(atom_verdict::undecided);
 	const size_t op = qlt_positive_op<node>(t[0].value.get_nt());
@@ -419,6 +530,80 @@ static result<atom_verdict> eval_pure_output_atom_at(
 			}));
 	}
 	return r.with_value(atom_verdict::undecided);
+}
+
+// The data subformula @p f under constant outputs, as an LTL formula:
+// each comparison of outputs alone is evaluated at @p var_pos, and every
+// other comparison is a proposition of its own, named in @p leaves (equal
+// comparisons share one name), so that ltlfilt sees the Boolean structure
+// a skeleton over its comparisons would give it.
+template <NodeType node>
+static result<std::string> output_subformula_at(tref f,
+	const std::map<std::string, int>& var_pos,
+	const std::vector<omcat::rational>& constants,
+	std::vector<std::pair<tref, std::string>>& leaves)
+{
+	using tau = tree<node>;
+	result<std::string> r;
+	auto leaf = [&](tref c) {
+		for (const auto& [x, name] : leaves)
+			if (tau::subtree_equals(x, c)) return name;
+		leaves.emplace_back(c, "q_" + std::to_string(leaves.size()));
+		return leaves.back().second;
+	};
+	const auto& t = tau::get(f);
+	if (!t.has_child()) return r.with_value(leaf(f));
+	const auto& op = t[0];
+	if (qlt_is_comparison_op<node>(qlt_positive_op<node>(op.value.get_nt()))) {
+		if (atom_has_any_input<node>(f)) return r.with_value(leaf(f));
+		TAU_TRY(auto v, eval_pure_output_comparison_at<node>(f, var_pos,
+			constants));
+		return r.with_value(v == atom_verdict::holds ? std::string("true")
+			: v == atom_verdict::fails ? std::string("false") : leaf(f));
+	}
+	auto sub = [&](tref x) {
+		return output_subformula_at<node>(x, var_pos, constants, leaves); };
+	switch (op.value.nt) {
+	case tau::wff_t: return r.with_value("true");
+	case tau::wff_f: return r.with_value("false");
+	case tau::wff_parenthesis: return sub(op.first());
+	case tau::wff_neg: {
+		TAU_TRY(auto a, sub(op.first()));
+		return r.with_value("!(" + a + ")");
+	}
+	case tau::wff_and:
+	case tau::wff_or: {
+		const char* sep = op.value.nt == tau::wff_and ? " & " : " | ";
+		std::string out;
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			TAU_TRY(auto a, sub(op.child(i)));
+			out += (i ? sep : "") + ("(" + a + ")");
+		}
+		return r.with_value(out);
+	}
+	case tau::wff_imply:
+	case tau::wff_rimply: {
+		const bool right = op.value.nt == tau::wff_rimply;
+		TAU_TRY(auto a, sub(right ? op.second() : op.first()));
+		TAU_TRY(auto b, sub(right ? op.first() : op.second()));
+		return r.with_value("(" + a + ") -> (" + b + ")");
+	}
+	case tau::wff_equiv:
+	case tau::wff_xor: {
+		TAU_TRY(auto a, sub(op.first()));
+		TAU_TRY(auto b, sub(op.second()));
+		return r.with_value("(" + a + (op.value.nt == tau::wff_equiv
+			? ") <-> (" : ") xor (") + b + ")");
+	}
+	case tau::wff_conditional: {
+		TAU_TRY(auto c, sub(op.first()));
+		TAU_TRY(auto a, sub(op.second()));
+		TAU_TRY(auto b, sub(op.child(2)));
+		return r.with_value("((" + c + ") & (" + a + ")) | (!(" + c
+			+ ") & (" + b + "))");
+	}
+	default: return r.with_value(leaf(f));
+	}
 }
 
 // Pre-check: is the formula REALIZABLE via a constant-output strategy?
@@ -502,12 +687,23 @@ static result<std::optional<std::map<std::string, int>>> constant_output_realiza
 		}
 
 		std::string phi = phi_star_base;
+		std::vector<std::pair<tref, std::string>> leaves;
 		for (size_t i = atoms.size(); i-- > 0; ) {
-			TAU_TRY(auto val, eval_pure_output_atom_at<node>(
-				atoms[i].first, var_pos, constants));
-			if (val == atom_verdict::undecided) continue;
+			std::string rep;
+			if (qlt_comparisons_of<node>(atoms[i].first).size() == 1
+				&& qlt_comparisons_of<node>(atoms[i].first)[0]
+					== atoms[i].first)
+			{
+				TAU_TRY(auto val, eval_pure_output_atom_at<node>(
+					atoms[i].first, var_pos, constants));
+				if (val == atom_verdict::undecided) continue;
+				rep = val == atom_verdict::holds ? "true" : "false";
+			} else {
+				TAU_TRY(auto text, output_subformula_at<node>(
+					atoms[i].first, var_pos, constants, leaves));
+				rep = "(" + text + ")";
+			}
 			std::string fp = "p" + std::to_string(i);
-			std::string rep = val == atom_verdict::holds ? "true" : "false";
 			size_t pos = 0;
 			while ((pos = phi.find(fp, pos)) != std::string::npos) {
 				size_t end = pos + fp.size();
@@ -535,8 +731,9 @@ static result<std::optional<std::map<std::string, int>>> constant_output_realiza
 // Shared by Algorithms A, B and D and the semantic PWR
 // (qlt_semantic_pwr.tmpl.h).
 //
-// Per-T3-type D-bitmask: bit i of type_A[t] is set iff atom i holds (true or
-// undetermined) in T3 type t.
+// Per-T3-type D-bitmask: bit i of type_A[t] is set iff atom i does not fail in
+// T3 type t. Every caller asks alg_a_can_classify first, so no type leaves an
+// atom undecided and the bit is the truth of the atom there.
 template <NodeType node>
 static result<std::vector<int>> qlt_type_A_bitmasks(
 	const std::vector<std::pair<tref, std::string>>& atoms,
@@ -756,7 +953,7 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 	for (auto& [f, _] : sol.atoms)
 		if (atom_has_any_input<node>(f)) { alg_d_has_input = true; break; }
 	// D shares A's T_3 encoding, so it needs A's guards too: one output
-	// slot, and every atom decided by some T_3 type
+	// slot, and every atom decided by every T_3 type
 	bool alg_d_classifiable = false;
 	if (alg_d_mode && !alg_d_has_input
 	    && is_algorithm_a_applicable<node>(sol.atoms)
@@ -844,26 +1041,16 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 		for (auto& [f, _] : sol.atoms)
 			if (atom_has_any_input<node>(f)) { any_input = true; break; }
 
-		// Algorithm A's T_3 encoding only handles atoms whose
-		// truth value is decidable from a T_3 type plus the
-		// formula's named rational constants.  Atoms involving
-		// the qlt boolean-algebra extremes `{top}:qlt` /
-		// `{bot}:qlt` (or any constant whose finite-rational
-		// witness is empty) yield qlt_atom_holds_in_type3 ==
-		// atom_verdict::undecided for every type, leaving the atom completely
-		// unconstrained in the symbolic encoding.  Without this
-		// guard, ltlsynt happily synthesises a strategy where
-		// `α` and `¬α` both hold simultaneously, returning
-		// REALIZABLE for direct contradictions like
-		// `F(o1={top}) && G(o1!={top})`.  Falling through to
-		// the default add_consistency_constraints + ABA-oracle
-		// path catches these correctly.
+		// The T_3 encoding is exact only when every T_3 type decides
+		// every atom (alg_a_can_classify). Any other formula falls
+		// through to the default add_consistency_constraints +
+		// ABA-oracle path.
 		bool alg_a_can_classify_ok = false;
 		TAU_TRY(alg_a_can_classify_ok,
 			alg_a_can_classify<node>(fm, sol.atoms));
 		if (!alg_a_can_classify_ok)
-			LOG_DEBUG << "An atom no T_3 type classifies (a top/bot "
-				"qlt constant): Algorithms A and B skipped";
+			LOG_DEBUG << "An atom some T_3 type does not decide: "
+				"Algorithms A and B skipped";
 
 		// Algorithm A's T_3 encoding has a SINGLE current-output slot
 		// (Y) and a SINGLE past-output slot (M).  Two distinct output
@@ -895,10 +1082,10 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 				"variables are present";
 		// Algorithm B is only sound when the same T_3-classification
 		// holds: it shares the symbolic atom-mask with Algorithm A.
-		// Atoms that don't classify (top/bot qlt constants etc.)
-		// must fall through to the default add_consistency_constraints
-		// path, which uses the ABA oracle directly and catches the
-		// pairwise-infeasibility constraints those atoms induce.
+		// Atoms that don't classify must fall through to the default
+		// add_consistency_constraints path, which uses the ABA oracle
+		// directly and catches the pairwise-infeasibility constraints
+		// those atoms induce.
 		if (alg_b_mode && alg_a_can_classify_ok) {
 			// Fast-path: constant-output strategy check. If the system
 			// can pick fixed output values that reduce the formula to a

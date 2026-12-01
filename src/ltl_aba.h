@@ -135,8 +135,12 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
 	mix(std::hash<std::string>{}(ltl_simplification_param));
+	mix(std::hash<std::string>{}(ltl_parameters_param));
+	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
+	mix(ltl_fixed_step_split_max_bits());
+	mix((size_t) ltl_max_game_aps());
 	// the routing, not the option: a check inside a decision over finite
 	// traces reads infinite ones, and its memo entries must not answer
 	// the decision
@@ -422,7 +426,7 @@ struct ctl_star_reduction {
     /// Witness output variable names.
     std::vector<std::string> witnesses;  // witness output variable names
     /// BA type id per witness (index-aligned with `witnesses`): the pack's
-    /// Boolean carrier (pack_bool_carrier_type), or the input's type for a
+    /// Boolean carrier (bool_carrier_type), or the input's type for a
     /// direction output. The interpreter registers each witness as an
     /// internal output stream.
     std::vector<size_t> witness_types;
@@ -587,6 +591,36 @@ template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
 
 /**
+ * @brief Remove the past operators over future operands of @p fm that a
+ * language-preserving identity covers.
+ *
+ * The identities, applied bottom-up to a fixpoint and only to a `S` or `T`
+ * whose operand holds a future operator (`O ψ` is `T S ψ`, `H ψ` is
+ * `!(T S !ψ)`):
+ * - `φ S ψ` is ψ when ψ is persistent (true from some step on once true:
+ *   `G χ`, `F χ` with χ persistent, and their Boolean combinations), and
+ *   `φ T ψ` is ψ when ψ is antipersistent (`F χ`, `G χ` with χ
+ *   antipersistent, and their combinations). So `O (G χ)`, `H (F χ)`,
+ *   `φ S (G χ)` and `φ T (F χ)` are `G χ`, `F χ`, `G χ` and `F χ`.
+ * - At the root of the formula, or under its root-level Boolean
+ *   connectives, `φ S ψ`, `φ T ψ`, `O ψ` and `H ψ` are ψ: time starts at
+ *   step 0, and ψ is spelled so that it is read at one step.
+ * - Under a root-level `always`, `G(β || O ψ)` is `β W ψ` and
+ *   `G(β || !O ψ)` is `G(ψ -> G β)`, for past-free β; so
+ *   `G(α -> O F χ)` is `(!α) W (F χ)` and `G(α -> H G χ)` is
+ *   `G((F α) -> G χ)`.
+ * A past operator over a future operand that no identity covers stays, and
+ * is_ltl_aba_realizable decides it through its two bounds.
+ * @tparam node Tree node type.
+ * @param fm Formula to rewrite.
+ * @param at_start Whether @p fm is read from step 0, which lets the root
+ * identities apply.
+ * @return The rewritten formula, @p fm itself when no identity applies.
+ */
+template <NodeType node>
+tref rewrite_past_over_future(tref fm, bool at_start);
+
+/**
  * @brief The parts of a conjunction that share no output, for
  * ltl-compositional.
  *
@@ -720,8 +754,8 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * was synthesised.
  *
  * Strategy:
- *   - Pure past-LTL formulas: compiled away to safety + init invariants
- *     (no Mealy synthesis needed; the solution is nullopt).
+ *   - A formula with past operators is synthesized like any other, and the
+ *     strategy the decision found is encoded below.
  *   - Single-state Mealy strategies: extract the self-loop output constraint,
  *     wrap in always().
  *   - Multi-state Mealy strategies: encoded as a safety formula with auxiliary
@@ -730,18 +764,17 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * The interpreter caches the solution to introspect the Mealy state at
  * runtime.
  *
- * The optional is empty when:
- *   - the formula was unrealizable (returned nullptr),
- *   - the formula was pure past-LTL (no synthesis needed).
+ * The optional is empty when the formula was unrealizable (returned
+ * nullptr), or when it has no future operator and @p synthesize is false.
  *
  * On the multi-state encoding path, the caller can read sol.aut.num_states,
  * sol.aut.edges, sol.atoms etc. without re-running synthesis.
  *
- * The third element is the pure-past compile-away's list of UNANCHORED
- * auxiliary output names (`o__ltl_s<k>__` of every S):
- * the interpreter must seed each to bv-0 at t = formula_time_point - 1
- * (seed_since_aux_bits) to enforce S(-1) = false (LA-N3).  Empty on every
- * other path (the ppLTLTT tester encoding anchors inside the skeleton).
+ * The third element lists the auxiliary outputs `o__ltl_s<k>__` of a
+ * compiled S that the interpreter seeds to 0 at t = formula_time_point - 1
+ * (seed_since_aux_bits). compile_since_trigger runs only on a formula
+ * without past operators, so the list is empty: the ppLTLTT testers anchor
+ * S(-1) = false inside the skeleton instead.
  * @tparam node Tree node type.
  * With @p data_strategy, a formula the data game decides gets that game's
  * strategy there instead, and the first element is nullptr.

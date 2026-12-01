@@ -10,6 +10,7 @@
 
 namespace idni::tau_lang {
 
+/** @internal @copydoc program_set_expr::literal @endinternal */
 template <NodeType node>
 program_set_expr<node> program_set_expr<node>::literal(tref spec) {
 	program_set_expr e;
@@ -18,6 +19,7 @@ program_set_expr<node> program_set_expr<node>::literal(tref spec) {
 	return e;
 }
 
+/** @internal @copydoc program_set_expr::complement @endinternal */
 template <NodeType node>
 program_set_expr<node> program_set_expr<node>::complement(program_set_expr e) {
 	program_set_expr c;
@@ -26,6 +28,7 @@ program_set_expr<node> program_set_expr<node>::complement(program_set_expr e) {
 	return c;
 }
 
+/** @internal @copydoc program_set_expr::intersection @endinternal */
 template <NodeType node>
 program_set_expr<node> program_set_expr<node>::intersection(
 	program_set_expr a, program_set_expr b)
@@ -37,6 +40,7 @@ program_set_expr<node> program_set_expr<node>::intersection(
 	return c;
 }
 
+/** @internal @copydoc program_set_expr::set_union @endinternal */
 template <NodeType node>
 program_set_expr<node> program_set_expr<node>::set_union(
 	program_set_expr a, program_set_expr b)
@@ -194,8 +198,6 @@ result<tref> prepare_literal(tref spec) {
 				"this one holds ") + what,
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	};
-	if (has_ctl_star_operators<node>(spec))
-		return refuse("a CTL* operator (A, E or -)");
 	if (tau::get(spec).find_top(is<node, tau::ref>))
 		return refuse("a reference to a definition");
 	if (tau::get(spec).find_top([](tref n) {
@@ -205,6 +207,10 @@ result<tref> prepare_literal(tref spec) {
 	if (has_program_set_stream<node>(spec))
 		return refuse("a hidden stream of a program-set expression");
 	tref prepared = unnest_nested_always<node>(spec);
+	// The implicit `always` is made explicit, so that the literal keeps that
+	// reading beside the clauses of a complement or a union, and under the
+	// negation of the input-free combination, where `!ψ` would be the
+	// invariant `always !ψ` and not `sometimes !ψ`.
 	TAU_TRY(prepared, place_implicit_always<node>(prepared));
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
@@ -227,6 +233,51 @@ void collect_inputs(tref fm,
 	}
 }
 
+// Whether @p n is an uninterpreted constant as a literal holds it: a `bf`
+// over a variable named by a uconst_name.
+template <NodeType node>
+bool is_parameter_constant(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::bf) && t.child_is(tau::variable)
+		&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
+}
+
+// The parameters of @p fm (is_parameter_constant), appended to @p params
+// in the order they are first met; one entry per name.
+template <NodeType node>
+void collect_parameters(tref fm,
+	std::vector<program_set_parameter<node>>& params)
+{
+	using tau = tree<node>;
+	for (tref c : tau::get(fm).select_all(is_parameter_constant<node>)) {
+		tref var = tau::trim(c);
+		std::string name = tau::get(tau::trim(var)).get_string();
+		if (std::ranges::none_of(params, [&](const auto& p) {
+			return p.name == name; }))
+			params.push_back({ name, tau::get(var).get_ba_type(), c });
+	}
+}
+
+// The part of a stream name that spells the parameter @p name: its
+// letters and digits, every other character as `_`, no leading `_`.
+inline std::string parameter_stream_suffix(const std::string& name) {
+	std::string s;
+	for (char ch : name)
+		if (std::isalnum((unsigned char) ch)) s += ch;
+		else if (!s.empty()) s += '_';
+	return s;
+}
+
+// The variable of a value key: the key itself, or the variable under a
+// `bf` (program_set_parameter::constant, build_bf_uconst).
+template <NodeType node>
+tref value_key_variable(tref key) {
+	using tau = tree<node>;
+	return tau::get(key).is(tau::bf) && tau::get(key).has_child()
+		? tau::trim(key) : key;
+}
+
 // The top-level conjuncts of @p fm.
 template <NodeType node>
 void split_clauses(tref fm, trefs& out) {
@@ -237,6 +288,65 @@ void split_clauses(tref fm, trefs& out) {
 	} else out.push_back(fm);
 }
 
+// The body of @p clause when it is an `always` with no temporal operator
+// inside, a statement of the always part of its specification; nullptr
+// otherwise. A parenthesis around the statement is read through.
+template <NodeType node>
+tref always_part_body(tref clause) {
+	using tau = tree<node>;
+	while (tau::get(clause).child_is(tau::wff_parenthesis))
+		clause = tau::get(clause)[0].first();
+	const auto& t = tau::get(clause);
+	if (!t.child_is(tau::wff_always)) return nullptr;
+	tref body = t[0].first();
+	return tau::get(body).find_top(is_temporal_quantifier<node>)
+		? nullptr : body;
+}
+
+// The start of the always part of the prepared literal @p spec: the
+// deepest lookback among its statements, which a decision merges into
+// one clause.
+template <NodeType node>
+int_t always_part_lookback(tref spec) {
+	trefs clauses;
+	split_clauses<node>(spec, clauses);
+	int_t l = 0;
+	for (tref c : clauses)
+		if (tref b = always_part_body<node>(c))
+			l = std::max(l, body_max_lookback<node>(b));
+	return l;
+}
+
+// The prepared literal @p spec with each statement of its always part
+// read at the step and at the 1..d previous ones (delay_part): the part
+// then reads lookback d deeper and starts d steps later, where its copies
+// reach back to the steps the written part started at. The decision
+// merges the always parts of the literals into one clause with one start,
+// and so written each literal keeps its own.
+template <NodeType node>
+tref delay_always_part(tref spec, int_t d) {
+	using tau = tree<node>;
+	if (d <= 0) return spec;
+	// the written literals must reach the decision procedures unfolded
+	use_hooks_guard<node> hooks_off(false);
+	trefs clauses;
+	split_clauses<node>(spec, clauses);
+	tref out = nullptr;
+	for (tref c : clauses) {
+		tref n = c;
+		if (tref b = always_part_body<node>(c)) {
+			tref body = b;
+			for (int_t j = 1; j <= d; ++j)
+				body = tau::build_wff_and(body, delay_part<node>(b, j));
+			n = tau::build_wff_always(body);
+		}
+		out = out ? tau::build_wff_and(out, n) : n;
+	}
+	return out;
+}
+
+// Compiles an expression in negation normal form into one specification
+// over the visible streams and the hidden ones (compile_program_set).
 template <NodeType node>
 struct compiler {
 	using tau = tree<node>;
@@ -244,16 +354,25 @@ struct compiler {
 	using kind = typename expr::kind;
 
 	program_set_compiled<node>& out;
+	// The deepest start of an always part among the positive literals:
+	// every always part of the compiled specification starts there.
+	int_t start = 0;
 	size_t next = 0;
 
 	std::string fresh() { return "w_ps" + std::to_string(next++); }
 
+	// The positive literal @p spec, its always part started at `start`.
+	tref positive(tref spec) {
+		return delay_always_part<node>(spec,
+			start - always_part_lookback<node>(spec));
+	}
+
 	// The plain Boolean combination of the literals: the input-free case.
 	tref plain(const expr& e) {
 		switch (e.op) {
-		case kind::literal: return e.spec;
+		case kind::literal: return positive(e.spec);
 		case kind::complement:
-			return tau::build_wff_neg(plain(e.args[0]));
+			return tau::build_wff_neg(e.args[0].spec);
 		case kind::intersection:
 			return tau::build_wff_and(plain(e.args[0]), plain(e.args[1]));
 		case kind::set_union:
@@ -291,16 +410,22 @@ struct compiler {
 	}
 
 	// The clauses of a union: a selector constant from before step 0
-	// chooses the operand whose clauses hold.
+	// chooses the operand whose clauses hold. Its constancy is a statement
+	// of the always part, so it is written back to `start` like a literal.
 	tref set_union(const expr& e) {
 		const std::string b = fresh() + "_b";
-		const size_t type = get_ba_type_id<node>(pack_bool_carrier_type<node>());
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		out.selectors.push_back(b);
 		out.hidden.emplace_back(b, type);
 		tref bname = tau::build_var_name(b);
 		tref b_prev = build_out_var_at_t_minus<node>(b, 1, type);
-		tref fm = tau::build_wff_always(tau::build_bf_eq(
-			build_out_var_at_t<node>(bname, type), b_prev));
+		tref constant = tau::build_bf_eq(
+			build_out_var_at_t<node>(bname, type), b_prev);
+		for (int_t j = 1; j <= start; ++j)
+			constant = tau::build_wff_and(constant, tau::build_bf_eq(
+				build_out_var_at_t_minus<node>(b, (size_t)j, type),
+				build_out_var_at_t_minus<node>(b, (size_t)j + 1, type)));
+		tref fm = tau::build_wff_always(constant);
 		// `always (b[t-1] = 0)` is `b = 0`, b being constant, and keeps
 		// the relative step under a temporal operator.
 		for (size_t i = 0; i < 2; ++i) {
@@ -317,7 +442,7 @@ struct compiler {
 
 	tref emit(const expr& e) {
 		switch (e.op) {
-		case kind::literal: return e.spec;
+		case kind::literal: return positive(e.spec);
 		case kind::complement: return negative(e.args[0].spec);
 		case kind::intersection:
 			return tau::build_wff_and(emit(e.args[0]), emit(e.args[1]));
@@ -346,6 +471,29 @@ result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 	return r.with_value(std::move(out));
 }
 
+// A complemented literal holding a CTL* operator is refused: a tree
+// property has no per-path negation, so the guard construction does not
+// apply. A positive one is conjoined like any clause.
+template <NodeType node>
+result<void> refuse_complemented_ctl_star(const program_set_expr<node>& e) {
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	result<void> r;
+	if (e.op == expr::kind::complement
+		&& e.args.front().op == expr::kind::literal
+		&& has_ctl_star_operators<node>(e.args.front().spec))
+		return r.with_error(code::unsupported_operation,
+			"a complemented program-set literal is a plain specification; "
+			"this one holds a CTL* operator (A, E or -)",
+			{{label::value, truncate_for_message(
+				tau::get(e.args.front().spec).to_str())}});
+	for (const auto& a : e.args)
+		TAU_TRY_VOID(refuse_complemented_ctl_star<node>(a));
+	return r;
+}
+
+// Appends to @p inputs the input streams the literals of @p e read, each
+// once, in the order they are first met.
 template <NodeType node>
 void collect_literal_inputs(const program_set_expr<node>& e,
 	std::vector<std::pair<std::string, size_t>>& inputs)
@@ -355,23 +503,122 @@ void collect_literal_inputs(const program_set_expr<node>& e,
 	for (const auto& a : e.args) collect_literal_inputs<node>(a, inputs);
 }
 
+// The deepest start of an always part among the positive literals of the
+// NNF @p e.
+template <NodeType node>
+int_t positive_literals_start(const program_set_expr<node>& e) {
+	using kind = typename program_set_expr<node>::kind;
+	if (e.op == kind::literal) return always_part_lookback<node>(e.spec);
+	if (e.op == kind::complement) return 0;
+	int_t k = 0;
+	for (const auto& a : e.args)
+		k = std::max(k, positive_literals_start<node>(a));
+	return k;
+}
+
 } // namespace program_set_detail
+
+/** @internal @copydoc program_set_parameters @endinternal */
+template <NodeType node>
+std::vector<program_set_parameter<node>> program_set_parameters(
+	const program_set_expr<node>& e)
+{
+	std::vector<program_set_parameter<node>> params;
+	std::function<void(const program_set_expr<node>&)> walk =
+		[&](const program_set_expr<node>& x)
+	{
+		if (x.op == program_set_expr<node>::kind::literal)
+			program_set_detail::collect_parameters<node>(x.spec, params);
+		for (const auto& a : x.args) walk(a);
+	};
+	walk(e);
+	return params;
+}
+
+/** @internal @copydoc program_set_with_values @endinternal */
+template <NodeType node>
+program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
+	const subtree_map<node, tref>& values)
+{
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	expr out;
+	out.op = e.op;
+	if (e.op == expr::kind::literal) {
+		// The keys are the constants as this literal holds them, matched
+		// by their variable: a key built elsewhere may differ in its `bf`.
+		subtree_map<node, tref> changes;
+		for (tref c : tau::get(e.spec).select_all(
+			program_set_detail::is_parameter_constant<node>))
+		{
+			tref var = tau::trim(c);
+			for (const auto& [key, value] : values)
+				if (program_set_detail::value_key_variable<node>(key)
+					== var) { changes[c] = value; break; }
+		}
+		out.spec = changes.empty() ? e.spec
+			: substitute<node>(e.spec, changes);
+		return out;
+	}
+	for (const auto& a : e.args)
+		out.args.push_back(program_set_with_values<node>(a, values));
+	return out;
+}
 
 /** @internal @copydoc compile_program_set @endinternal */
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
-	const program_set_expr<node>& e)
+	const program_set_expr<node>& e, bool universal_parameters)
 {
+	using tau = tree<node>;
 	result<program_set_compiled<node>> r;
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
+	// the selectors in the carrier the literals' types name
+	trefs literal_specs;
+	auto collect = [&](const auto& self, const program_set_expr<node>& x)
+		-> void {
+		if (x.op == program_set_expr<node>::kind::literal)
+			literal_specs.push_back(x.spec);
+		for (const auto& a : x.args) self(self, a);
+	};
+	collect(collect, prepared);
+	bool_carrier_scope<node> carrier(literal_specs);
 	program_set_compiled<node> out;
 	program_set_detail::collect_literal_inputs<node>(prepared, out.inputs);
+	out.parameters = program_set_parameters<node>(prepared);
 	auto nnf = nnf_program_set<node>(prepared);
-	program_set_detail::compiler<node> c{ out };
+	TAU_TRY_VOID(program_set_detail::refuse_complemented_ctl_star<node>(nnf));
+	program_set_detail::compiler<node> c{ out,
+		program_set_detail::positive_literals_start<node>(nnf) };
+	// The hidden input of each parameter stands where the constant stood,
+	// kept at the value the environment picks at step 0. The lag is read
+	// from step 1 on: a lag on a hidden stream gives no warm-up
+	// (body_max_lookback), and a value before step 0 would be the
+	// system's to choose, as a hidden output's is.
+	tref kept = nullptr;
+	if (universal_parameters && !out.parameters.empty()) {
+		subtree_map<node, tref> to_stream;
+		tref step_positive = tau::build_wff_ctn_gt(
+			tau::get(tau::ctnvar, "t"), tau::get(node(tau::num, (size_t) 0)));
+		for (const auto& p : out.parameters) {
+			const std::string w = c.fresh() + "_p_"
+				+ program_set_detail::parameter_stream_suffix(p.name);
+			out.parameter_inputs.push_back(w);
+			tref wname = tau::build_var_name(w);
+			to_stream[p.constant] = build_in_var_at_t<node>(wname, p.type);
+			tref keep = tau::build_wff_always(tau::build_wff_imply(
+				step_positive, tau::build_bf_eq(
+					build_in_var_at_t<node>(wname, p.type),
+					build_in_var_at_t_minus<node>(wname, 1, p.type))));
+			kept = kept ? tau::build_wff_and(kept, keep) : keep;
+		}
+		nnf = program_set_with_values<node>(nnf, to_stream);
+	}
 	if (out.inputs.empty()) {
 		out.input_free = true;
 		out.formula = c.plain(nnf);
 	} else out.formula = c.emit(nnf);
+	if (kept) out.formula = tau::build_wff_imply(kept, out.formula);
 	LOG_DEBUG << "Program-set expression compiled: " << LOG_FM(out.formula);
 	return r.with_value(std::move(out));
 }

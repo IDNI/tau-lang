@@ -32,6 +32,9 @@ result<void> tau_init() {
 	auto& g = tau_parser::instance().get_grammar();
 	TAU_TRY_VOID(g.add_dynamic("type_name", names));
 	registered = true;
+	// Plain text until a caller asks for colors: the interactive REPL,
+	// --color or set_colors.
+	idni::TC.set(false);
 	// lets a declared type name parse as type_name for the rest of the spec
 	auto type_name_l = g.nt("type_name");
 	tau_parser::instance().set_dynamic_grow(
@@ -329,6 +332,30 @@ void api<node>::set_ltl_algorithm(const std::string& alg) {
 }
 
 template <NodeType node>
+result<void> api<node>::set_ltl_parameters(const std::string& reading) {
+	result<void> r;
+	if (reading != "existential" && reading != "universal")
+		return r.with_error(code::invalid_argument,
+			"ltl-parameters takes existential or universal",
+			{{label::value, reading}});
+	option_change_guard<node> guard;
+	ltl_parameters_param = reading;
+	return r;
+}
+
+template <NodeType node>
+result<void> api<node>::set_ltl_propositions(const std::string& mode) {
+	result<void> r;
+	if (mode != "atoms" && mode != "subformulas" && mode != "hybrid")
+		return r.with_error(code::invalid_argument,
+			"ltl-propositions takes atoms, subformulas or hybrid",
+			{{label::value, mode}});
+	option_change_guard<node> guard;
+	ltl_propositions_param = mode;
+	return r;
+}
+
+template <NodeType node>
 void api<node>::set_ltl_qe_max_vars(size_t n) {
 	option_change_guard<node> guard;
 	ltl_qe_max_vars_param = n;
@@ -368,6 +395,18 @@ template <NodeType node>
 void api<node>::set_ltl_strategy_max_states(size_t n) {
 	option_change_guard<node> guard;
 	ltl_strategy_max_states_param = api_count_param(n);
+}
+
+template <NodeType node>
+void api<node>::set_ltl_fixed_step_split_max_bits(size_t n) {
+	option_change_guard<node> guard;
+	ltl_fixed_step_split_max_bits_param = api_count_param(n);
+}
+
+template <NodeType node>
+void api<node>::set_ltl_max_game_aps(size_t n) {
+	option_change_guard<node> guard;
+	ltl_max_game_aps_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -593,6 +632,16 @@ std::string api<node>::get_ltl_algorithm() {
 }
 
 template <NodeType node>
+std::string api<node>::get_ltl_parameters() {
+	return ltl_parameters_param;
+}
+
+template <NodeType node>
+std::string api<node>::get_ltl_propositions() {
+	return ltl_propositions_param;
+}
+
+template <NodeType node>
 size_t api<node>::get_ltl_qe_max_vars() { return ltl_qe_max_vars(); }
 
 template <NodeType node>
@@ -619,6 +668,16 @@ size_t api<node>::get_ltl_self_check_steps() {
 template <NodeType node>
 size_t api<node>::get_ltl_strategy_max_states() {
 	return ltl_strategy_max_states();
+}
+
+template <NodeType node>
+size_t api<node>::get_ltl_fixed_step_split_max_bits() {
+	return ltl_fixed_step_split_max_bits();
+}
+
+template <NodeType node>
+size_t api<node>::get_ltl_max_game_aps() {
+	return (size_t) ltl_max_game_aps();
 }
 
 template <NodeType node>
@@ -745,6 +804,11 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_self_check_steps },
 		{ "ltl_strategy_max_states", &a::set_ltl_strategy_max_states,
 			&a::get_ltl_strategy_max_states },
+		{ "ltl_fixed_step_split_max_bits",
+			&a::set_ltl_fixed_step_split_max_bits,
+			&a::get_ltl_fixed_step_split_max_bits },
+		{ "ltl_max_game_aps", &a::set_ltl_max_game_aps,
+			&a::get_ltl_max_game_aps },
 		{ "ltl_data_fixpoint_rounds", &a::set_ltl_data_fixpoint_rounds,
 			&a::get_ltl_data_fixpoint_rounds },
 		{ "ltl_window_max_paths", &a::set_ltl_window_max_paths,
@@ -1530,8 +1594,10 @@ bool is_formula_or_spec_root(tref fm) {
 	using tt = tau::traverser;
 	if (!fm) return false;
 	const auto& t = tau::get(fm);
+	// a spec whose main is a term of type tau is a program-set expression
 	return t.is(tau::wff)
-		|| (t.is(tau::spec) && (tt(fm) | tau::main | tau::wff | tt::ref));
+		|| (t.is(tau::spec) && ((tt(fm) | tau::main | tau::wff | tt::ref)
+			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
 }
 
 /// Fast path for validity: fm is valid iff !fm is unsat.
@@ -1770,6 +1836,30 @@ result<bool> api<node>::program_set_realizable(
 		auto v = r.merge_take(realizable(compiled.formula));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
+	});
+}
+
+template <NodeType node>
+result<bool> api<node>::program_set_realizable(tref term,
+	const subtree_map<node, tref>& values)
+{
+	return with_budget<node>([&] {
+		result<bool> r;
+		TAU_TRY(auto expr, program_set_of_term<node>(term));
+		auto v = r.merge_take(program_set_realizable(expr, values));
+		if (!v) return r;
+		return r.with_assert_check_value(*v);
+	});
+}
+
+template <NodeType node>
+result<bool> api<node>::program_set_realizable(
+	const program_set_expr<node>& expr,
+	const subtree_map<node, tref>& values)
+{
+	return with_budget<node>([&] {
+		return program_set_realizable(
+			program_set_with_values<node>(expr, values));
 	});
 }
 

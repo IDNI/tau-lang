@@ -167,6 +167,8 @@ endif()
 set_target_properties(${TAU_STATIC_LIB_NAME} PROPERTIES
 	OUTPUT_NAME ${PROJECT_LIB_NAME})
 add_dependencies(${TAU_STATIC_LIB_NAME} tau_header)
+# instantiate_pack.cpp and instantiate_artifact_pack.cpp take 5 to 7 GB each
+tau_heavy_pool(${TAU_STATIC_LIB_NAME})
 
 if(NOT TAU_BUILD_STATIC_LIBRARY)
 	exclude(${TAU_STATIC_LIB_NAME})
@@ -281,7 +283,7 @@ if(TARGET ${TAU_STATIC_LIB_NAME})
 	# The licenses of everything the box carries. A cross box is packaged
 	# without the runtime component, so it has no other copy of them. They go
 	# wherever libTAU.a goes; tests/packaging/check_sdk_licenses.cmake checks them.
-	install(FILES "${PROJECT_SOURCE_DIR}/LICENSE.md"
+	install(FILES "${PROJECT_SOURCE_DIR}/LICENSE.md" "${PROJECT_SOURCE_DIR}/NOTICE.txt"
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/licenses
 		COMPONENT "Library")
 	tau_deps_license_dirs(_tau_lic_dirs TAU_PARSER_SDK_PREFIX
@@ -292,11 +294,11 @@ if(TARGET ${TAU_STATIC_LIB_NAME})
 			COMPONENT "Library")
 	endforeach()
 	if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
-		# cvc5, CaDiCaL, SymFPU, GMP, and where to get the GMP source.
+		# cvc5, CaDiCaL, SymFPU, MiniSat, GMP, and where to get the GMP source.
 		install(DIRECTORY "${CVC5_STORE_PREFIX}/share/licenses/"
 			DESTINATION ${TAU_SDK_INSTALL_ROOT}/licenses
 			COMPONENT "Library")
-		install(DIRECTORY "${TAU_GMP_SOURCE_NOTICE_DIR}/"
+		install(DIRECTORY "${TAU_CVC5_NOTICE_DIR}/"
 			DESTINATION ${TAU_SDK_INSTALL_ROOT}/licenses
 			COMPONENT "Library")
 	endif()
@@ -521,6 +523,7 @@ set_target_properties(${TAU_SHARED_LIB_NAME} PROPERTIES
 	PUBLIC_HEADER "${TAU_HEADERS}"
 )
 add_dependencies(${TAU_SHARED_LIB_NAME} tau_header)
+tau_heavy_pool(${TAU_SHARED_LIB_NAME})
 
 if(NOT TAU_BUILD_SHARED_LIBRARY)
 	exclude(${TAU_SHARED_LIB_NAME})
@@ -542,6 +545,8 @@ if(TAU_BUILD_EXECUTABLE)
 		$<BUILD_INTERFACE:${TAU}/parser>
 	)
 	add_dependencies(${TAU_EXECUTABLE_NAME} tau_header)
+	# main.cpp and the LTO link of the CLI take about 5 GB each
+	tau_heavy_pool(${TAU_EXECUTABLE_NAME} LINK)
 	if(EMSCRIPTEN)
 		# the JS binding owns tau.js, so the CLI emits tau_repl.js to
 		# share the build dir.

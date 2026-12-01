@@ -80,11 +80,11 @@ add_repl_test(ltl_routing-witness_names_atoms
 	"set ltl-witness on. realizable (G (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] = 1))"
 	"ENV COUNTER-STRATEGY.*\n.*p[0-9] := [^\n]*i1\\[t\\]" REQUIRES ltlsynt)
 
-# The `ltl` trace prints each atom as written, not in its normal form
-# `o1[t]:bv[1]' = 0`
+# The `ltl` trace prints each proposition as written, not in its normal
+# form `o1[t]:bv[1]' = 0`
 add_repl_test(ltl_routing-ltl_atoms_as_written
 	"ltl G(F(o1[t]:bv[1] = 1 && i1[t]:bv[1] = 0))"
-	"p[0-9]  :=  o1\\[t\\]:bv\\[1\\] = 1\n"
+	"p[0-9]  :=  [^\n]*o1\\[t\\]:bv\\[1\\] = 1[^\n]*\n"
 	FAIL_REGEX "Error|:=  [^\n]*'" NO_TRACE REQUIRES ltlsynt)
 # The witness legend prints each atom as the normalizer spells it, here the
 # implication's `o1 != 1` as `o1 = 0`, never in the complement form

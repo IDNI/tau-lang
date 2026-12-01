@@ -35,10 +35,14 @@ size_t count(const std::string& s, const std::string& part) {
 	return n;
 }
 
-// The skeleton of @p fm, as ltl_skeleton_with_testers builds it.
+// The skeleton of @p fm, as ltl_skeleton_with_testers builds it, with the
+// warm-up variants it adds collected as solve_ltl_aba collects them.
 std::string skeleton_of(tref fm) {
 	auto atoms = extract_data_atoms<node_t>(fm);
+	std::vector<std::pair<tref, std::string>> added;
+	skeleton_added_props<node_t> = &added;
 	auto r = ltl_skeleton_with_testers<node_t>(fm, atoms);
+	skeleton_added_props<node_t> = nullptr;
 	REQUIRE( r.has_value() );
 	return r.value().first;
 }
@@ -139,10 +143,34 @@ TEST_SUITE("program_set compile") {
 
 TEST_SUITE("program_set refusals") {
 
-	TEST_CASE("a literal with a CTL* operator is refused") {
+	TEST_CASE("a complemented literal with a CTL* operator is refused") {
 		auto r = compile_program_set<node_t>(expr::complement(
 			set_of("E (always o1[t]:sbf = i1[t]:sbf).")));
 		CHECK_FALSE( r.has_value() );
+	}
+
+	TEST_CASE("a CTL* literal under a complemented intersection is refused") {
+		auto r = compile_program_set<node_t>(expr::complement(
+			expr::intersection(
+				set_of("E (always o1[t]:sbf = i1[t]:sbf)."),
+				set_of("always o1[t]:sbf = 0."))));
+		CHECK_FALSE( r.has_value() );
+	}
+
+	TEST_CASE("a positive literal with a CTL* operator is conjoined") {
+		auto c = compiled_or_fail(expr::intersection(
+			set_of("E (sometimes i1[t]:sbf = 1)."),
+			expr::complement(set_of("always o1[t]:sbf = 0."))));
+		CHECK( contains(text(c.formula), "E ") );
+		CHECK( c.hidden.size() == 1 );
+	}
+
+	TEST_CASE("a CTL* literal in a union stays under the selector guard") {
+		auto c = compiled_or_fail(expr::set_union(
+			set_of("E (sometimes i1[t]:sbf = 1)."),
+			set_of("always o1[t]:sbf = 0.")));
+		CHECK( contains(text(c.formula), "E ") );
+		CHECK( c.selectors.size() == 1 );
 	}
 
 	TEST_CASE("a literal holding a tau constant is refused") {
@@ -215,12 +243,15 @@ TEST_SUITE("program_set warm-up") {
 		CHECK_FALSE( contains(skel, "__step_ge") );
 	}
 
+	// The clause is the disjunction of the guard's failure and the
+	// literal's, each shifted by the literal's lookback of 1.
 	TEST_CASE("the warm-up of a complemented literal is the literal's own") {
 		auto c = compiled_or_fail(expr::complement(
 			set_of("always o1[t]:sbf = i1[t-1]:sbf.")));
 		CHECK( body_max_lookback<node_t>(c.formula) == 1 );
 		const std::string skel = skeleton_of(c.formula);
-		CHECK( count(skel, "X(") == 1 );
+		CHECK( count(skel, "X(") == 2 );
+		CHECK_FALSE( contains(skel, "X(X(") );
 		CHECK_FALSE( contains(skel, "__step_ge2") );
 	}
 

@@ -18,9 +18,6 @@
  */
 
 // TODO (LOW) add non string api for execution?
-// TODO (HIGH) tests for the htref surface (the tref/string surfaces are
-//             covered by tests/api)
-// TODO (HIGH) decide which parsing get_* methods or other methods will go private if any
 // TODO (MEDIUM) parsing with `bool simplify = true` argument
 
 #ifndef __IDNI__TAU__API_H__
@@ -359,6 +356,29 @@ struct api {
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
 	/**
+	 * @brief Choose how the uninterpreted constants of a program-set
+	 * expression are read (`ltl_parameters_param`, option
+	 * `ltl-parameters`): `"existential"`, the default, lets the program
+	 * choose each value once, before the first input; `"universal"` asks
+	 * the expression to be nonempty for every value, which the program
+	 * may read. See program_set.h.
+	 * @param reading `"existential"` or `"universal"`.
+	 * @return An error for any other word, which leaves the reading as
+	 * it was.
+	 */
+	static result<void> set_ltl_parameters(const std::string& reading);
+	/**
+	 * @brief Choose what one proposition of an LTL skeleton stands for
+	 * (`ltl_propositions_param`, option `ltl-propositions`): `"atoms"`, one
+	 * comparison over a stream; `"subformulas"`, one data subformula, a
+	 * largest subformula without a temporal operator; `"hybrid"`, the
+	 * default, a data subformula none of whose comparisons, or their
+	 * negations, another proposition holds, and its comparisons otherwise.
+	 * @param mode `"atoms"`, `"subformulas"` or `"hybrid"`.
+	 * @return An error for any other word, which leaves the mode as it was.
+	 */
+	static result<void> set_ltl_propositions(const std::string& mode);
+	/**
 	 * @brief Free-variable cap of the omcat quantifier-elimination fast
 	 * path (`ltl_qe_max_vars_param`); values above 2 re-enable a fast path
 	 * that is not sound. Default 2, and 0 turns the fast path off.
@@ -407,6 +427,19 @@ struct api {
 	 * still above it answers UNKNOWN. Default 0 = no bound.
 	 */
 	static void set_ltl_strategy_max_states(size_t n);
+	/**
+	 * @brief Widest bitvector whose later fixed step, compared with step t
+	 * in a formula with since or trigger, is split into its values
+	 * (`ltl_fixed_step_split_max_bits_param`); a wider one answers
+	 * UNKNOWN. Default 2, 0 = never split, read as at most 16.
+	 */
+	static void set_ltl_fixed_step_split_max_bits(size_t n);
+	/**
+	 * @brief Most atomic propositions of the product game of Algorithm D
+	 * (`ltl_max_game_aps_param`); a larger game answers UNKNOWN.
+	 * Default 30, which is also the most; 0 reads 30.
+	 */
+	static void set_ltl_max_game_aps(size_t n);
 	/**
 	 * @brief Cap on the strategy paths the multi-step window oracle
 	 * examines per check (`ltl_window_max_paths_param`); a hit cap yields
@@ -592,6 +625,12 @@ struct api {
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
+	/// The reading of the parameters of a program-set expression in
+	/// force: `"existential"` (default) or `"universal"`.
+	static std::string get_ltl_parameters();
+	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
+	/// `"subformulas"` or `"hybrid"` (default).
+	static std::string get_ltl_propositions();
 	/// The effective free-variable cap of the omcat QE fast path
 	/// (default 2, 0 = off).
 	static size_t get_ltl_qe_max_vars();
@@ -612,6 +651,10 @@ struct api {
 	static size_t get_ltl_self_check_steps();
 	/// The bound on the states of a strategy (default 0 = no bound).
 	static size_t get_ltl_strategy_max_states();
+	/// The widest bitvector a fixed step is split for (default 2).
+	static size_t get_ltl_fixed_step_split_max_bits();
+	/// The most atomic propositions of an Algorithm D game (default 30).
+	static size_t get_ltl_max_game_aps();
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
@@ -1108,6 +1151,24 @@ struct api {
 	/// @copydoc program_set_realizable(tref)
 	static result<bool> program_set_realizable(
 		const program_set_expr<node>& expr);
+	/**
+	 * @brief program_set_realizable with the parameters in @p values
+	 * fixed to them (program_set_with_values): the fixed reading. A
+	 * parameter without a value keeps the reading of `ltl-parameters`.
+	 * @param term A `bf` of type tau, built with the hooks off.
+	 * @param values The value of each fixed parameter, keyed by its
+	 * constant (program_set_parameter::constant, or the `bf` that
+	 * `build_bf_uconst` builds for the name and type).
+	 * @return `true` iff the set has a program under those values, or an
+	 * error when the expression is refused or the verdict could not be
+	 * obtained.
+	 */
+	static result<bool> program_set_realizable(tref term,
+		const subtree_map<node, tref>& values);
+	/// @copydoc program_set_realizable(tref, const subtree_map<node, tref>&)
+	static result<bool> program_set_realizable(
+		const program_set_expr<node>& expr,
+		const subtree_map<node, tref>& values);
 
 	/// Check if a specification is unrealizable.  Equivalent to
 	/// negating realizable(spec).

@@ -10,6 +10,7 @@
 #include "tau_spec.h"
 #include "tau_diagnostics.h"
 #include "reset_hooks.h"
+#include "ltl_aba_limits.h"
 
 #include <deque>
 
@@ -33,6 +34,13 @@ struct tau_decision_cache {
 	}
 	/// Memo of `normalize_for_splitter`: main tree -> normalized formula.
 	static auto& splitter_normalize_memo() {
+		using cache_t = subtree_unordered_map<node, tref>;
+		static cache_t& m = tree<node>::template create_cache<cache_t>();
+		return m;
+	}
+	/// The main of a complement built by `operator~` -> the main of the
+	/// element it negates (`negates_realizable`).
+	static auto& complement_bases() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& m = tree<node>::template create_cache<cache_t>();
 		return m;
@@ -62,13 +70,26 @@ static tref element_term_tree(const tau_ba<BAs...>& x) {
 	return x.term ? x.term->get() : nullptr;
 }
 
-// Whether a literal of the term or formula @p t reads an input stream.
+// Whether @p t holds a parameter read universally (ltl-parameters): then
+// it is decided as a set of programs, which its trace-level decision
+// does not say (program_set.h).
+template <typename... BAs>
+static bool has_universal_parameter(tref t) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	return ltl_universal_parameters() && t
+		&& tau::get(t).find_top(is_child<node, tau::uconst_name>);
+}
+
+// Whether a literal of the term or formula @p t reads an input stream, or
+// a parameter read universally.
 template <typename... BAs>
 static bool reads_input(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!t) return false;
-	if (tau::get(t).is(tau::wff)) return atom_has_any_input<node>(t);
+	if (tau::get(t).is(tau::wff)) return atom_has_any_input<node>(t)
+		|| has_universal_parameter<BAs...>(t);
 	for (tref c : tau::get(t).select_all([](tref n) {
 		return tau::get(n).is_ba_constant(); }))
 	{
@@ -127,6 +148,21 @@ static tref complement_term(const tau_ba<BAs...>& x) {
 	return tau::build_bf_neg(t);
 }
 
+// The main of @p x with its implicit `always` made explicit
+// (place_implicit_always), for a Boolean operator, which is total: a main
+// whose placement fails is used as it is, and the report of the failure
+// waits for the next boundary.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static tref placed_main_or_own(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	tref main = x.nso_rr.main->get();
+	auto placed = place_implicit_always<node>(main);
+	if (placed.has_value()) return placed.value();
+	note_pending_failure(std::move(placed));
+	return main;
+}
+
 } // namespace tau_ba_detail
 
 template <typename... BAs>
@@ -165,8 +201,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 	// Push the negation in at the end in order to keep normalized forms
-	// after double negation of formulas
-	tref main = nso_rr.main->get();
+	// after double negation of formulas.
 	// The negation of the specification is not the complement of its set
 	// of programs: one input path breaking it puts a program outside. The
 	// term `{x}:tau'` is kept beside the negation, and decides once the
@@ -175,32 +210,61 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 		tref t = tau_ba_detail::complement_term(*this);
 		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
 		auto nmain = to_nnf<node>(tau::build_wff_neg(
-			place_implicit_always<node>(main).value_or(main)));
+			tau_ba_detail::placed_main_or_own(*this)));
 		return tau_ba<BAs...>(nso_rr.rec_relations, nmain, t);
 	}
-	// The Boolean operator contract is total: a failed placement
-	// falls back to the unplaced main by definition, not as a
-	// dropped report.
-	// TODO (HIGH) dropped error: the operand's placement report -- operator~ returns a plain tau_ba, which cannot carry it.
 	auto nmain = tau::geth(to_nnf<node>(tau::build_wff_neg(
-		place_implicit_always<node>(main).value_or(main))));
+		tau_ba_detail::placed_main_or_own(*this))));
+	// The main identifies the element only without rec relations.
+	if (nso_rr.rec_relations.empty())
+		detail::tau_decision_cache<node>::complement_bases()
+			.insert_or_assign(nmain->get(), nso_rr.main->get());
 	auto nrec_relations = nso_rr.rec_relations;
 	return tau_ba<BAs...>(nrec_relations, nmain);
+}
+
+/**
+ * @internal
+ * @brief Whether @p fm is the negation of a specification that is
+ * realizable as written (`operator~` records the specification it
+ * negates). A program that realizes a specification produces a trace of
+ * it, and that trace violates the negation: the negation is not valid
+ * over traces, and `is_one` and the validity pass of `normalize_tau` need
+ * no trace decision of it. The base's realizability is its own memoized
+ * `is_zero`, computed when it is not known yet; an undecided or
+ * unrealizable base says nothing about the negation.
+ * @endinternal
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+static bool negates_realizable(const tau_ba<BAs...>& fm) {
+	using node = typename tau_ba<BAs...>::node;
+	if (!fm.nso_rr.main || !fm.nso_rr.rec_relations.empty()) return false;
+	auto& bases = detail::tau_decision_cache<node>::complement_bases();
+	auto it = bases.find(fm.nso_rr.main->get());
+	if (it == bases.end()) return false;
+	auto zero = tau_ba<BAs...>(tree<node>::geth(it->second)).is_zero();
+	const bool realizable = zero.has_value() && !zero.value();
+	if (realizable)
+		LOG_DEBUG << "Negation of a realizable specification, not valid "
+			"over traces: " << LOG_FM(fm.nso_rr.main->get());
+	return realizable;
 }
 
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
-	// The Boolean operator contract is total: a failed placement
-	// falls back to the unplaced main by definition, not as a
-	// dropped report.
-	// TODO (HIGH) dropped error: the left operand's placement report -- operator& returns a plain tau_ba, which cannot carry it.
-	auto lhs = place_implicit_always<node>(nso_rr.main->get()).value_or(nso_rr.main->get());
-	// TODO (HIGH) dropped error: the right operand's placement report -- operator& returns a plain tau_ba, which cannot carry it.
-	auto rhs = place_implicit_always<node>(other.nso_rr.main->get()).value_or(other.nso_rr.main->get());
+	auto lhs = tau_ba_detail::placed_main_or_own(*this);
+	auto rhs = tau_ba_detail::placed_main_or_own(other);
 	// The intersection of two sets of programs is the conjunction of the
-	// specifications; an operand that came from a term keeps the term.
-	if (ba_complement_program() && (term || other.term)) {
+	// specifications, but each operand keeps its own warm-up, which the
+	// one always part of the conjunction does not: an operand that came
+	// from a term or reads an input keeps the term (program_set.h).
+	using tau_ba_detail::element_main, tau_ba_detail::reads_input;
+	if (ba_complement_program() && (term || other.term
+		|| reads_input<BAs...>(element_main(*this))
+		|| reads_input<BAs...>(element_main(other))))
+	{
 		use_hooks_guard<node> hooks_off(false);
 		return tau_ba<BAs...>(rewriter::merge(nso_rr.rec_relations,
 			other.nso_rr.rec_relations), tau::build_wff_and(lhs, rhs),
@@ -216,13 +280,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
-	// The Boolean operator contract is total: a failed placement
-	// falls back to the unplaced main by definition, not as a
-	// dropped report.
-	// TODO (HIGH) dropped error: the left operand's placement report -- operator| returns a plain tau_ba, which cannot carry it.
-	auto lhs = place_implicit_always<node>(nso_rr.main->get()).value_or(nso_rr.main->get());
-	// TODO (HIGH) dropped error: the right operand's placement report -- operator| returns a plain tau_ba, which cannot carry it.
-	auto rhs = place_implicit_always<node>(other.nso_rr.main->get()).value_or(other.nso_rr.main->get());
+	auto lhs = tau_ba_detail::placed_main_or_own(*this);
+	auto rhs = tau_ba_detail::placed_main_or_own(other);
 	// A program of the union is in one operand for every input, which the
 	// disjunction of the specifications does not say: the term is kept
 	// beside the disjunction, compiled with a selector when it decides
@@ -243,13 +302,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
-	// The Boolean operator contract is total: a failed placement
-	// falls back to the unplaced main by definition, not as a
-	// dropped report.
-	// TODO (HIGH) dropped error: the left operand's placement report -- operator+ returns a plain tau_ba, which cannot carry it.
-	auto lhs = place_implicit_always<node>(nso_rr.main->get()).value_or(nso_rr.main->get());
-	// TODO (HIGH) dropped error: the right operand's placement report -- operator+ returns a plain tau_ba, which cannot carry it.
-	auto rhs = place_implicit_always<node>(other.nso_rr.main->get()).value_or(other.nso_rr.main->get());
+	auto lhs = tau_ba_detail::placed_main_or_own(*this);
+	auto rhs = tau_ba_detail::placed_main_or_own(other);
 	// The symmetric difference holds a complement and a union: the term
 	// is kept beside it like theirs (program_set.h).
 	if (ba_complement_program()) {
@@ -520,6 +574,7 @@ static result<int> factored_tau_sat(tref fm) {
 		}
 		// compute() before emplace: it can create new trees, and a
 		// rehash of `cache` must not happen with a half-built entry.
+		LOG_DEBUG << "Satisfiability of the component: " << LOG_FM(f);
 		auto sat = r.merge_take(is_tau_formula_sat<node>(f));
 		if (!sat) return r;
 		pin_decided_key<node>(f);
@@ -552,6 +607,7 @@ static result<int> factored_tau_valid(tref fm) {
 		// and neither is the conjunction.
 		if (refers_to_absolute_time<node>(units[i]))
 			return r.with_value(-1);
+		LOG_DEBUG << "Validity of the unit: " << LOG_FM(units[i]);
 		auto imp = r.merge_take(is_tau_impl<node>(tau::_T(), units[i]));
 		if (!imp) return r;
 		pin_decided_key<node>(units[i]);
@@ -603,6 +659,10 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			}
 		return term_is_zero<BAs...>(t);
 	}
+	// a constant with a parameter read universally is its set of programs
+	if (ba_complement_program() && tau_ba_detail::has_universal_parameter<
+		BAs...>(nso_rr.main->get()))
+		return term_is_zero<BAs...>(tau_ba_detail::element_term(*this));
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	return cached_tau_ba_predicate(*this, cache,
@@ -614,6 +674,8 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 				if (!f) return r;
 				if (*f >= 0) return r.with_value(*f == 0);
 			}
+			LOG_DEBUG << "Satisfiability of the whole constant: "
+				<< LOG_FM(normalized);
 			auto sat = r.merge_take(
 				is_tau_formula_sat<node>(normalized));
 			if (!sat) return r;
@@ -626,8 +688,11 @@ requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	// every program is in the set when none is in its complement
-	if (tau_ba_detail::has_input_term(*this))
+	if (tau_ba_detail::has_input_term(*this)
+		|| (ba_complement_program() && tau_ba_detail::
+			has_universal_parameter<BAs...>(nso_rr.main->get())))
 		return term_is_zero<BAs...>(tau_ba_detail::complement_term(*this));
+	if (negates_realizable(*this)) return result<bool>{}.with_value(false);
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	return cached_tau_ba_predicate(*this, cache,
@@ -639,6 +704,8 @@ result<bool> tau_ba<BAs...>::is_one() const {
 				if (!f) return r;
 				if (*f >= 0) return r.with_value(*f == 1);
 			}
+			LOG_DEBUG << "Validity of the whole constant: "
+				<< LOG_FM(normalized);
 			auto valid = r.merge_take(
 				is_tau_impl<node>(tau::_T(), normalized));
 			if (!valid) return r;
@@ -724,8 +791,11 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 				tau_ba<BAs...>(tree<node>::geth(it->second))};
 	}
 	result<tau_ba<BAs...>> r;
+	const bool may_be_valid = !negates_realizable(fm);
 	TAU_TRY(tref applied, nso_rr_apply<node>(fm.nso_rr));
-	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied));
+	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
+	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
+		may_be_valid));
 	tau_ba<BAs...> out(tree<node>::geth(simplified));
 	if (memoize && !bdd_node_table_exhausted)
 		memo.insert_or_assign(key, out.nso_rr.main->get());
@@ -856,28 +926,33 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 {
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
 	result<typename node::constant_with_type> r;
-	// parse source
+	using tau = tree<node>;
+	using out_t = result<typename node::constant_with_type>;
+	auto element = [&](tau_ba<BAs...> e) -> out_t {
+		return r.with_value(typename node::constant_with_type{
+			std::variant<tau_ba<BAs...>, BAs...>(std::move(e)),
+			tau_type<node>() });
+	};
+	// A term of type tau is a program-set expression over constants,
+	// folded through the operators of the algebra.
+	auto of_term = [&](tref t) -> out_t {
+		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t))
+			return element(*c);
+		auto expr = r.merge_take(program_set_of_term<node>(t));
+		if (!expr) return std::move(r);
+		return element(tau_ba_detail::element_of_expr<BAs...>(*expr));
+	};
+	auto is_tau_term = [](tref t) {
+		return t && tau::get(t).is(tau::bf)
+			&& is_tau_type<node>(tau::get(t).get_ba_type());
+	};
 	tau_spec<node> s;
 	if (!s.parse(src)) {
-		// A term of type tau is a program-set expression over constants,
-		// folded through the operators of the algebra.
-		typename tree<node>::get_options term_opts{
-			.parse = { .start = tree<node>::bf } };
-		if (auto term = tree<node>::get(src, term_opts);
-			term.has_value() && term.value()
-			&& is_tau_type<node>(tree<node>::get(term.value()).get_ba_type()))
-		{
-			tref t = term.value();
-			if (auto c = tau_ba_detail::constant_of_term<BAs...>(t))
-				return r.with_value(typename node::constant_with_type{
-					std::variant<tau_ba<BAs...>, BAs...>(*c),
-					tau_type<node>() });
-			TAU_TRY(auto expr, program_set_of_term<node>(t));
-			return r.with_value(typename node::constant_with_type{
-				std::variant<tau_ba<BAs...>, BAs...>(
-					tau_ba_detail::element_of_expr<BAs...>(expr)),
-				tau_type<node>() });
-		}
+		typename tau::get_options term_opts{
+			.parse = { .start = tau::bf } };
+		if (auto term = tau::get(src, term_opts);
+			term.has_value() && is_tau_term(term.value()))
+			return of_term(term.value());
 		for (const auto& error : s.errors())
 			r.error(code::parse_error, error);
 		if (!r.has_error())
@@ -885,12 +960,15 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		return r;
 	}
 	TAU_TRY(auto nso_rr, s.get_nso_rr());
-	// compute final result
-	return r.with_value(typename node::constant_with_type{
-		std::variant<tau_ba<BAs...>, BAs...>(
-			tau_ba<BAs...>(nso_rr.rec_relations,
-				       nso_rr.main)),
-		tau_type<node>() });
+	// a source that is a term parses as a specification whose main is
+	// that term: its element is the program-set expression, not a formula
+	if (nso_rr.main && is_tau_term(nso_rr.main->get())) {
+		if (nso_rr.rec_relations.empty())
+			return of_term(nso_rr.main->get());
+		TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+		if (is_tau_term(applied)) return of_term(applied);
+	}
+	return element(tau_ba<BAs...>(nso_rr.rec_relations, nso_rr.main));
 }
 
 template <typename... BAs>

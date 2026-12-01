@@ -219,6 +219,8 @@ set(TAU_CLI_LIMIT_ROWS
 	"ltl_max_observations|ltl-max-observations||5|ltl-max-observations|5"
 	"ltl_data_fixpoint_rounds|ltl-data-fixpoint-rounds||5|ltl-data-fixpoint-rounds|5"
 	"ltl_self_check_steps|ltl-self-check-steps||5|ltl-self-check-steps|5"
+	"ltl_fixed_step_split_max_bits|ltl-fixed-step-split-max-bits||5|ltl-fixed-step-split-max-bits|5"
+	"ltl_max_game_aps|ltl-max-game-aps||5|ltl-max-game-aps|5"
 	"ltl_mealy_max_states|ltl-mealy-max-states||77|ltl-mealy-max-states|77"
 	"ltl_mealy_max_edges|ltl-mealy-max-edges||99|ltl-mealy-max-edges|99"
 	"compile_max_table_edges|compile-max-table-edges||50|compile-max-table-edges|50"
@@ -346,6 +348,31 @@ add_raw_repl_test(cli-color_false_reaches_reports
 	"^0\nend" NO_FAIL_REGEX)
 add_raw_repl_test(cli-set_color_off_reaches_reports
 	"printf 'set color off\\nget nosuch\\nquit\\n' | ${TAU_RUN} -X --benchmarks false 2>&1 | grep 'Unknown option' | grep -c \"$(printf '\\033')\"; echo end"
+	"^0\nend" NO_FAIL_REGEX)
+
+# Colors are on by default in a REPL writing to a terminal only; --color and
+# TAU_COLOR decide everywhere.
+add_repl_test(cli-color_default_off_in_evaluate "get color" "color: *false")
+add_raw_repl_test(cli-color_default_plain_in_evaluate
+	"${TAU_RUN} --benchmarks false -e 'get nosuch' 2>&1 | grep -c \"$(printf '\\033')\"; echo end"
+	"^0\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_true_in_evaluate
+	"${TAU_RUN} --color true --benchmarks false -e 'get nosuch' 2>&1 | grep -c \"$(printf '\\033')\"; echo end"
+	"^[1-9][0-9]*\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_default_plain_in_piped_repl
+	"printf 'get color\\nget nosuch\\nquit\\n' | ${TAU_RUN} -X --benchmarks false 2>&1 | grep 'Unknown option' | grep -c \"$(printf '\\033')\"; echo end"
+	"^0\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_true_env_in_piped_repl
+	"printf 'get nosuch\\nquit\\n' | TAU_COLOR=true ${TAU_RUN} -X --benchmarks false 2>&1 | grep 'Unknown option' | grep -c \"$(printf '\\033')\"; echo end"
+	"^[1-9][0-9]*\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_true_env_in_evaluate
+	"TAU_COLOR=true ${TAU_RUN} --benchmarks false -e 'get nosuch' 2>&1 | grep -c \"$(printf '\\033')\"; echo end"
+	"^[1-9][0-9]*\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_false_flag_in_repl
+	"printf 'get nosuch\\nquit\\n' | ${TAU_RUN} -X --color false --benchmarks false 2>&1 | grep 'Unknown option' | grep -c \"$(printf '\\033')\"; echo end"
+	"^0\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_false_env_in_repl
+	"printf 'get nosuch\\nquit\\n' | TAU_COLOR=false ${TAU_RUN} -X --benchmarks false 2>&1 | grep 'Unknown option' | grep -c \"$(printf '\\033')\"; echo end"
 	"^0\nend" NO_FAIL_REGEX)
 
 # a second spec file is an error, not silently dropped

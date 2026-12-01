@@ -57,6 +57,13 @@ Resolution order:
 2. `TAU_BUILD_JOBS` already in the environment
 3. Half of detected logical CPU cores (auto)
 
+`./dev preset` replaces step 3: [`cmake/tau-jobs.cmake`](../cmake/tau-jobs.cmake)
+computes the build jobs, the heavy jobs (`TAU_HEAVY_JOBS`, the depth of the
+Ninja pool `tau_heavy`) and the test jobs of `run` (`TAU_TEST_JOBS`) from the
+cores, the available memory and the compiler, and exports the build jobs as
+`TAU_BUILD_JOBS`. Each of the three keeps a `-D` or environment value, and
+`TAU_JOBS_MAX` caps the build and the test jobs.
+
 `-DTAU_BUILD_JOBS` is stripped before `cmake --preset`; the value is applied via
 the exported environment. The typed spelling `-DTAU_BUILD_JOBS:STRING=N` is not
 stripped, so it also lands in the configure cache. CMake reads
@@ -90,10 +97,10 @@ Legacy wrappers are unchanged. Prefer presets for new work.
 - `clang <SCRIPT> …` — prefix any build script with clang compilers
 - `dep-oras` — the pinned oras client, verified by sha256, for reading the remote
   store. CI runs it; a local build needs it only with `TAU_STORE_REMOTE` set.
-- `dep-python-venv [-DTAU_PYTHON_ARCH=<arch>]` — the shared Python 3.12.14
+- `dep-python-venv [-DTAU_PYTHON_ARCH=<arch>]` — the shared Python 3.14.7
   venv the nanobind binding builds against, on Linux, macOS and Windows (Git
   Bash). uv fetches the interpreter, the venv lands in
-  `$TAU_SHARED_PREFIX/py312`, and nanobind plus the platform's wheel repair
+  `$TAU_SHARED_PREFIX/py314`, and nanobind plus the platform's wheel repair
   tool (auditwheel, delocate or delvewheel) install into it with the venv's
   own pip. The script exports the interpreter as `TAU_PYTHON` to a CI job
   through `$GITHUB_ENV`. A target arch needs a binfmt handler for that arch
@@ -218,8 +225,8 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 
   `TAU_TESTNET_DIR` reuses an existing checkout instead of cloning into
   `./tau-testnet`. `TAU_TESTNET_PYTHON` picks the interpreter the venv is
-  built from — tau-testnet pins exact dependency versions, and several pin
-  no wheel past cp312, so the newest interpreter on the box may not work.
+  built from (default `TAU_PYTHON`, else `python3`); it must be Python 3.14,
+  the version the binding is built for.
 
   The image runs the same script with `--build-arg TEST_TAU_TESTNET=yes`,
   after its own test suite. The release workflow sets it for the default
@@ -229,7 +236,7 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
   ./dev test-with-tau-testnet
   ./dev test-with-tau-testnet devel-binding-python-tests -DTAU_BUILD_JOBS=10
   ./dev test-with-tau-testnet -- -k test_consensus_time
-  TAU_TESTNET_PYTHON=$(uv python find 3.12) ./dev test-with-tau-testnet
+  TAU_TESTNET_PYTHON=$(uv python find 3.14) ./dev test-with-tau-testnet
   ```
 
 ## Benchmarking
@@ -261,7 +268,9 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
   test-with-testnet-measured` produce both inputs.
 - `ci/benchmark-compare.py` — compares a record with the records of its
   series before its commit (the median of the 5 before it is the baseline,
-  the thresholds are in `ci/benchmark-thresholds.json`), writes the markdown
+  the thresholds are in `ci/benchmark-thresholds.json`; a test process is
+  compared only with the records in which it ran the same cases, so a suite
+  that gains a case is judged by its cases), writes the markdown
   summary, the commit comment, the flags with their streaks and the GitHub
   annotations, and exits 2 at failure level. `ci/benchmark-store.py` stores a
   record on the `benchmarks-data` branch: the record, the series index with
@@ -270,7 +279,7 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
   its records, not by the date they were measured, and holds one record per
   commit. `ci/tests/` holds their unit tests over synthetic records.
 - The Benchmarks workflow (`.github/workflows/benchmarks.yml`) runs all of this
-  on every push to `devel` and `main`, and by hand (`gh workflow run
+  on every push to `devel` (not on pushes to `main`), and by hand (`gh workflow run
   benchmarks.yml -f commit=<sha|branch|tag>`) on any commit, whose record
   takes the commit's place in the series. A commit before 24b497ff, the first
   with the measuring build, gets it as `ci/measuring-backport.patch` (the

@@ -62,6 +62,8 @@ struct synthesis_verdict {
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty).
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
+/// When the two lists exceed a command line, only the shorter goes; when
+/// even that one does, ltlsynt is not started and the result is an error.
 /// @param timeout_sec Watchdog limit in seconds; `<= 0` disables it.
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
@@ -93,8 +95,9 @@ result<std::string> synthesize_game(const std::string& formula,
 /// (`timeout_sec <= 0` disables the watchdog) or exits non-zero.
 result<std::string> to_dot(const std::string& hoa_text, int timeout_sec);
 
-/// Run `ltlfilt -F` on a formula (written to a temporary file) and report whether it printed "1" (the
-/// formula is a propositional tautology). A caller using this as an
+/// Run `ltlfilt -r -F` on a formula (written to a temporary file) and report
+/// whether it printed "1": the simplifications of -r reduce `q | !q` across
+/// clauses, which the basic rewriting alone leaves. A caller using this as an
 /// optimization fast path treats any error the same as "not proven".
 result<bool> is_tautology(const std::string& formula, int timeout_sec);
 
@@ -107,7 +110,7 @@ result<bool> is_tautology(const std::string& formula, int timeout_sec);
 result<std::string> from_ltlf(const std::string& formula,
 	const std::string& alive, int timeout_sec);
 
-/// is_tautology over several formulas in one `ltlfilt -F` run, one formula
+/// is_tautology over several formulas in one `ltlfilt -r -F` run, one formula
 /// per line: element i is true iff formula i printed "1". An error when
 /// ltlfilt is missing, times out or prints a line count other than the
 /// number of formulas.

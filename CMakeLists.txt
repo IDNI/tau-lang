@@ -36,6 +36,40 @@ project("${PROJECT_NAME}"
 	DESCRIPTION "IDNI's tau language"
 )
 
+# The store packages build with the release flags for every build type, so
+# an MSVC Debug build links the release runtime too: the debug runtime of
+# /MDd, and the _ITERATOR_DEBUG_LEVEL it sets, do not match the Boost and
+# cvc5 packages.
+if(MSVC)
+	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
+
+# Tau has no C++ modules, so no source needs a clang-scan-deps pass.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+# ccache counts every clang-cl call that carries a -clang: option as
+# uncacheable. CMake passes two by default: the C++23 flag, -clang:-std=c++23,
+# for which clang-cl has its own spelling, and, with Ninja, the gcc depfile
+# flags -clang:-MD/-MT/-MF, which the /showIncludes deps of cl.exe replace.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+		AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+	include(CheckCXXCompilerFlag)
+	check_cxx_compiler_flag("/std:c++23preview" TAU_CLANG_CL_HAS_STD_CXX23PREVIEW)
+	if(TAU_CLANG_CL_HAS_STD_CXX23PREVIEW)
+		set(CMAKE_CXX23_STANDARD_COMPILE_OPTION "/std:c++23preview")
+		set(CMAKE_CXX23_EXTENSION_COMPILE_OPTION "/std:c++23preview")
+	endif()
+endif()
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	foreach(_tau_lang C CXX)
+		if(CMAKE_${_tau_lang}_COMPILER_ID STREQUAL "Clang"
+				AND CMAKE_${_tau_lang}_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+			set(CMAKE_DEPFILE_FLAGS_${_tau_lang} "/showIncludes")
+			set(CMAKE_${_tau_lang}_DEPFILE_FORMAT msvc)
+		endif()
+	endforeach()
+endif()
+
 # Every supported platform consumes the LOCAL store, which builds a missing
 # package with this preset's compiler. The target value names the platform the
 # package runs on and travels in the id, so one GHCR tag space covers them all.
@@ -131,6 +165,7 @@ option(TAU_BUILD_UNIT_TESTS        "Build unit tests"                      OFF)
 option(TAU_BUILD_INTEGRATION       "Build integration tests"               OFF)
 option(TAU_BUILD_API_TESTS         "Build API tests"                       OFF)
 option(TAU_BUILD_REPL_TESTS        "Build repl tests"                      OFF)
+option(TAU_BUILD_BA_TESTS          "Build the suites the pack's algebras and backends own, with the unit or the integration tests" ON)
 # The environment gives the default, so CI sets it with no change to each configure.
 if(NOT "$ENV{TAU_BUILD_CODEGEN_TESTS}" STREQUAL "")
 	set(_tau_codegen_tests_default "$ENV{TAU_BUILD_CODEGEN_TESTS}")
@@ -459,6 +494,7 @@ message(STATUS "TAU_BUILD_UNIT_TESTS: ${TAU_BUILD_UNIT_TESTS}")
 message(STATUS "TAU_BUILD_INTEGRATION: ${TAU_BUILD_INTEGRATION}")
 message(STATUS "TAU_BUILD_API_TESTS: ${TAU_BUILD_API_TESTS}")
 message(STATUS "TAU_BUILD_REPL_TESTS: ${TAU_BUILD_REPL_TESTS}")
+message(STATUS "TAU_BUILD_BA_TESTS: ${TAU_BUILD_BA_TESTS}")
 message(STATUS "TAU_BUILD_BENCHMARK: ${TAU_BUILD_BENCHMARK}")
 message(STATUS "TAU_TEST_MEASURE: ${TAU_TEST_MEASURE}")
 # TAU_BUILD_JOBS_REASON is only set when TAU_BUILD_JOBS_RESOLVED came from
@@ -551,10 +587,14 @@ if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
 			OR NOT TAU_GMP_VCPKG_COMMIT MATCHES "^[0-9a-f]+$")
 		message(FATAL_ERROR "cannot read the GMP pins from the cvc5 recipes")
 	endif()
-	# One folder holding gmp/SOURCE.md, merged into each licenses folder.
-	set(TAU_GMP_SOURCE_NOTICE_DIR "${CMAKE_BINARY_DIR}/licenses-gmp")
+	# One folder merged into every licenses folder that holds the cvc5 package
+	# ones: gmp/SOURCE.md and the MiniSat license, which cvc5/COPYING refers to
+	# and the cvc5 package does not carry.
+	set(TAU_CVC5_NOTICE_DIR "${CMAKE_BINARY_DIR}/licenses-cvc5")
 	configure_file("${PROJECT_SOURCE_DIR}/licenses/gmp/SOURCE.md.in"
-		"${TAU_GMP_SOURCE_NOTICE_DIR}/gmp/SOURCE.md" @ONLY)
+		"${TAU_CVC5_NOTICE_DIR}/gmp/SOURCE.md" @ONLY)
+	configure_file("${PROJECT_SOURCE_DIR}/licenses/minisat-LICENSE.txt"
+		"${TAU_CVC5_NOTICE_DIR}/minisat/LICENSE" COPYONLY)
 	# Windows loads a DLL from the folder of the executable, and every
 	# executable of this build lands in the build root.
 	if(TAU_DEPS_TARGET MATCHES "^windows-.*-msvc$")
@@ -770,6 +810,8 @@ tau_finalize_pack_compile_definitions()
 # load common cmake settings and load functions
 # 		target_setup(), target_compile_definitions_if() and exclude()
 include(tau-common)
+# the Ninja job pool of the heavy compiles: tau_heavy_pool()
+include(tau-heavy-pool)
 
 # The installed SDK is prebuilt, so its LTO tuple must match Tau's instead of
 # being forced. A mismatch is a hard error that names both fixes.
@@ -945,6 +987,7 @@ if (TAU_BUILD_EXECUTABLE)
 		RUNTIME DESTINATION ${TAU_PKG_DESTINATION} COMPONENT ${TAU_PKG_COMPONENT})
 endif()
 install(FILES	"${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md"
+		"${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.txt"
 		"${CMAKE_CURRENT_SOURCE_DIR}/README.md"
 	DESTINATION ${TAU_PKG_DOCS_DESTINATION} COMPONENT ${TAU_PKG_COMPONENT})
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/licenses
