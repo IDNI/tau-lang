@@ -399,11 +399,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 
 	/**
 	 * @brief The width of `bv[n]`: its values are read as unsigned
-	 * integers modulo 2^n. 0 while widening is on, since the operators then
-	 * compute at a wider width than the type's.
+	 * integers modulo 2^n.
 	 */
 	static size_t modular_width(size_t ba_type) {
-		if (bv_widening) return 0;
 		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
 		// Advisory drop: a type without a width is not read modularly.
 		return width.has_value() ? width.value() : 0;

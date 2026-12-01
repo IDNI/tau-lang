@@ -330,10 +330,10 @@ struct formula_regions {
 // on the codes of the classes it holds in, and an output takes any value
 // of its class (class_code).
 //
-// A stream of a type whose values are the integers below 2^n under
-// modular semantics (pack_modular_width) takes its n bits as its code, and
-// a comparison over such streams becomes a circuit on the bits
-// (code_regions::blast): the code is the value.
+// A stream of an arithmetic type (pack_type_has_arith_ops) whose values are
+// the integers below 2^n (pack_modular_width), with no widening active, takes
+// its n bits as its code, and a comparison over such streams becomes a circuit
+// on the bits (code_regions::blast): the code is the value.
 //
 // A stream of a dense linear order without endpoints (pack_type_is_dense_
 // order) read through order comparisons takes no bits of its own. What the
@@ -819,6 +819,9 @@ static std::optional<code_window> make_code_window(
 	// elements, a modular type or a dense order; the types some complement
 	// relates take orbit codes.
 	std::set<size_t> orbit_types, value_types, modular_types, order_types;
+	// The circuits compute at the type's width, which raw atoms under
+	// widening do not.
+	const bool widening = pack_widening_active<node>();
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
@@ -834,8 +837,9 @@ static std::optional<code_window> make_code_window(
 					const size_t n = pack_modular_width<node>(s.tid);
 					if (pack_type_is_dense_order<node>(s.tid))
 						order_types.insert(s.tid);
-					else if (n && n <= max_blasted_width)
-						modular_types.insert(s.tid);
+					else if (n && n <= max_blasted_width && !widening
+						&& pack_type_has_arith_ops<node>(s.tid))
+							modular_types.insert(s.tid);
 					else value_types.insert(s.tid);
 				}
 			} else if (flip) orbit_types.insert(find_ba_type<node>(vars[0]));
@@ -928,7 +932,8 @@ static std::optional<code_window> make_code_window(
 		width[tid] = bits + (orbits ? 1 : 0);
 		if (codes_realized<node>(tid, n, orbits, rep)) continue;
 		if (const size_t m = pack_modular_width<node>(tid);
-			m && m <= max_blasted_width)
+			m && m <= max_blasted_width && !widening
+				&& pack_type_has_arith_ops<node>(tid))
 		{
 			for (auto& s : w.streams) {
 				if (s.tid != tid || s.two) continue;
