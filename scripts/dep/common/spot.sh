@@ -56,10 +56,12 @@ _dep_spot_apply_patches() {
 	local src="$1" f
 	while IFS= read -r f; do
 		if command -v patch > /dev/null 2>&1; then
-			( cd "$src" && patch -p1 --forward --no-backup-if-mismatch \
-				< "$f" > /dev/null )
+			( cd "$src" && patch -p1 -N < "$f" > /dev/null )
 		elif command -v git > /dev/null 2>&1; then
-			( cd "$src" && git apply -p1 "$f" )
+			# Inside a repository git apply skips the paths outside the
+			# current folder, so git must not find one above the source.
+			( cd "$src" && GIT_CEILING_DIRECTORIES="$(dirname "$src")" \
+				git apply -p1 "$f" )
 		else
 			echo "dep-spot: neither patch nor git found" >&2
 			return 1

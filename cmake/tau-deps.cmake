@@ -371,11 +371,11 @@ function(tau_deps_resolve_curl)
 endfunction()
 
 # Spot is a host tool Tau only execs (ltlsynt, autfilt, ltlfilt); nothing
-# links it. A host that already has ltlsynt on PATH -- apt, brew, conda --
-# uses that, except in a package build, and configure fails when it is older
-# than Spot 2.16 and warns when it has the to_parity() defect that the store
-# package is patched for. Otherwise the store package supplies
-# the tools, and configure publishes its bin directory as TAU_SPOT_BIN. The Windows targets always take
+# links it. A host ltlsynt on PATH -- apt, brew, conda -- is kept when it is
+# Spot 2.16 or later and passes the probe of the to_parity() defect that the
+# store package is patched for, except in a package build. Otherwise the store
+# package supplies the tools, and configure publishes its bin directory as
+# TAU_SPOT_BIN, which tau searches before PATH. The Windows targets always take
 # the package: a host PATH tool cannot carry the runtime DLLs of the PE, and wine
 # cannot load an ELF.
 #
@@ -405,40 +405,35 @@ function(tau_deps_resolve_spot)
 	find_program(TAU_HOST_LTLSYNT ltlsynt NO_CACHE)
 	if(TAU_HOST_LTLSYNT AND NOT TAU_DEPS_TARGET IN_LIST _windows_targets
 			AND NOT _package_ships_spot)
-		# tau execs the PATH ltlsynt before TAU_SPOT_BIN, so the store package
-		# cannot stand in for an old one: refuse it. The ltl-witness game runs
-		# `--semantics=Moore`, which Spot has since 2.16.
+		# The ltl-witness game runs `--semantics=Moore`, which Spot has since
+		# 2.16. --verify exits with 2 on the probe formula when to_parity()
+		# has the defect that
+		# 0001-to_parity-prefix-after-degeneralization.patch fixes.
 		set(_spot_min_version 2.16)
-		set(_spot_fix "Install Spot >= ${_spot_min_version}, or take "
-			"ltlsynt off PATH so that configure builds the store package")
+		set(_host_spot_refused "")
 		execute_process(COMMAND "${TAU_HOST_LTLSYNT}" --version
 			OUTPUT_VARIABLE _ltlsynt_version ERROR_QUIET
 			RESULT_VARIABLE _ltlsynt_rc)
 		if(NOT _ltlsynt_rc EQUAL 0
 				OR NOT _ltlsynt_version MATCHES "\\(spot\\) ([0-9]+\\.[0-9]+(\\.[0-9]+)?)")
-			message(FATAL_ERROR "${TAU_HOST_LTLSYNT} --version gives no Spot "
-				"version. " ${_spot_fix})
+			set(_host_spot_refused "gives no Spot version")
+		elseif(CMAKE_MATCH_1 VERSION_LESS _spot_min_version)
+			set(_host_spot_refused "is Spot ${CMAKE_MATCH_1}, older than ${_spot_min_version}")
+		else()
+			set(_host_spot_version "${CMAKE_MATCH_1}")
+			execute_process(COMMAND "${TAU_HOST_LTLSYNT}"
+					-f "!b & (FGb | (GFc & FG!a) | G(Fa & F!c))" --outs=a,b,c --verify
+				OUTPUT_QUIET ERROR_QUIET TIMEOUT 60
+				RESULT_VARIABLE _ltlsynt_verify_rc)
+			if(NOT _ltlsynt_verify_rc EQUAL 0)
+				set(_host_spot_refused "is Spot ${_host_spot_version}, whose to_parity() returns a strategy that breaks its formula")
+			endif()
 		endif()
-		if(CMAKE_MATCH_1 VERSION_LESS _spot_min_version)
-			message(FATAL_ERROR "${TAU_HOST_LTLSYNT} is Spot ${CMAKE_MATCH_1}; "
-				"tau needs Spot >= ${_spot_min_version}. " ${_spot_fix})
+		if(NOT _host_spot_refused)
+			message(STATUS "Spot ${_host_spot_version} from PATH: ${TAU_HOST_LTLSYNT}")
+			return()
 		endif()
-		message(STATUS "Spot ${CMAKE_MATCH_1} from PATH: ${TAU_HOST_LTLSYNT}")
-		# The store package is built with the patches of
-		# scripts/dep/common/spot/patches; a host Spot is not. --verify exits
-		# with 2 on this formula when to_parity() has the defect that
-		# 0001-to_parity-prefix-after-degeneralization.patch fixes.
-		execute_process(COMMAND "${TAU_HOST_LTLSYNT}"
-				-f "!b & (FGb | (GFc & FG!a) | G(Fa & F!c))" --outs=a,b,c --verify
-			OUTPUT_QUIET ERROR_QUIET TIMEOUT 60
-			RESULT_VARIABLE _ltlsynt_verify_rc)
-		if(NOT _ltlsynt_verify_rc EQUAL 0)
-			message(WARNING "${TAU_HOST_LTLSYNT} returns a strategy that breaks "
-				"its formula (a defect of to_parity() in Spot ${CMAKE_MATCH_1}), "
-				"so a run of tau can violate its specification. Take ltlsynt "
-				"off PATH so that configure builds the patched store package.")
-		endif()
-		return()
+		message(STATUS "${TAU_HOST_LTLSYNT} ${_host_spot_refused}: taking the store package")
 	endif()
 	if(TAU_DEPS_TARGET STREQUAL "windows-x86_64-mingw")
 		tau_deps_producer_script(_spot_producer "${PROJECT_SOURCE_DIR}" spot

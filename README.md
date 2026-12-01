@@ -1195,19 +1195,20 @@ Otherwise `run` executes the strategy of (4) and (5), as a safety formula
 `o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
 through that strategy as well: the step counter of the realizability check
 carries the fixed steps. LTL formulas need the external tool `ltlsynt`
-(part of Spot ≥ 2.16). Tau looks for it on the `PATH`, then in the `spot-bin`
-directory, then in the Spot folder of an installed package, which ships its own
-copy. The first one found is used, so an older `ltlsynt` on the `PATH` hides
-the packaged one. A build from source refuses an `ltlsynt` older than 2.16
-at configure; take it off the `PATH` and configure builds Spot 2.16.3 itself.
+(part of Spot ≥ 2.16). Tau looks for it in the `spot-bin` directory, then in
+the Spot folder of an installed package, which ships its own copy, then on the
+`PATH`. The first one found is used, so the packaged `ltlsynt` is used even
+when another one is on the `PATH`, and `spot-bin` names a different one.
 
 The packaged `ltlsynt` is Spot 2.16.3 with a fix that the Spot release does
 not have. Without it, `ltlsynt` returns for some formulas a strategy that
 breaks the formula (a defect of `to_parity()`, which its default construction
 uses), and a `run` that plays this strategy violates its specification. An
-`ltlsynt` of Spot 2.16 to 2.16.3 on the `PATH` has the defect and hides the
-packaged one; a build from source warns about it at configure. Take it off the
-`PATH`, or `set ltl-synth-algo acd`, which avoids the faulty construction.
+`ltlsynt` of Spot 2.16 to 2.16.3 from another source has the defect. A build
+from source keeps an `ltlsynt` of the `PATH` only when it is Spot 2.16 or later
+and does not have the defect; otherwise configure builds the patched Spot
+2.16.3 and the build uses it through `spot-bin`. With an unpatched `ltlsynt`,
+`set ltl-synth-algo acd` avoids the faulty construction.
 
 #### Synthesis algorithms
 
@@ -1296,7 +1297,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead, such as an ltlsynt older than Spot 2.16. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
-| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt` and `ltlfilt` after `PATH` and before the Spot folder of an installed package. |
+| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt` and `ltlfilt` before the Spot folder of an installed package and the `PATH`. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
@@ -1418,7 +1419,7 @@ the full path and reports disagreements, and `phi-delta-crosscheck`
 (`TAU_PHI_DELTA_CROSSCHECK=1`) shadows the ABA oracle with the closed-form
 Φ_Δ of the atomless algebra on matching shapes. `spot-bin`
 (`TAU_SPOT_BIN`) names a directory searched for `ltlsynt`, `autfilt` and
-`ltlfilt` after `PATH` and before the Spot folder of an installed package.
+`ltlfilt` before the Spot folder of an installed package and the `PATH`.
 `TAU_CODEGEN_RUN_SDK_LINK_TEST`
 opts the codegen test suite into a minutes-long real `cmake` build.
 
@@ -3904,7 +3905,7 @@ over the variable:
 |     --ltl-export-strategy     | print the winning strategy to stderr: `hoa` or `dot` (empty = off) |
 |     --ltl-export-strategy-file | also write the winning strategy (HOA) to this file (empty = off) |
 |     --phi-delta-crosscheck    | compare the closed form of Phi_Delta against the solver on matching shapes and log a disagreement |
-|     --spot-bin                | directory searched for ltlsynt, autfilt and ltlfilt after PATH (empty = off) |
+|     --spot-bin                | directory searched for ltlsynt, autfilt and ltlfilt before PATH (empty = off)|
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
 |     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |
 |     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |

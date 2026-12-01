@@ -55,13 +55,15 @@ The target in the id names the platform the package runs on: `linux-x86_64`
 Boost from cl.exe and cvc5 from the Visual Studio clang-cl),
 `windows-arm64-msvc` (Windows arm64, MSVC, native on an arm64 host). The
 Windows targets build their static curl from the store; Linux and macOS use the
-system curl. Spot is a host tool, never linked: a host with `ltlsynt` on `PATH`
-keeps it, and configure fails when that `ltlsynt` is older than Spot 2.16, the
-version the `ltl-witness` game needs. Otherwise the store package supplies `ltlsynt`/`autfilt`/`ltlfilt` and
-configure publishes its `bin` as `TAU_SPOT_BIN` (the tests set it too). A package
-build always takes the store package and installs the three tools and their
-licenses. The tools go to `libexec/tau/spot`, where tau looks after `PATH` and
-`TAU_SPOT_BIN`.
+system curl. Spot is a host tool, never linked. Configure keeps an `ltlsynt` of
+the `PATH` only when it is Spot 2.16 or later, the version the `ltl-witness`
+game needs, and passes the probe of the `to_parity()` defect that
+`0001-to_parity-prefix-after-degeneralization.patch` fixes. Otherwise the store
+package supplies `ltlsynt`/`autfilt`/`ltlfilt` and configure publishes its `bin`
+as `TAU_SPOT_BIN` (the tests set it too). A package build always takes the store
+package and installs the three tools and their licenses in `libexec/tau/spot`.
+tau looks in `TAU_SPOT_BIN` (the `spot-bin` option), then in that folder, then
+on `PATH`, so a test with stub tools names their folder as `TAU_SPOT_BIN`.
 The store package is Spot 2.16.3 with the patches of
 `scripts/dep/common/spot/patches` applied in name order before the build. The
 id records the name and the sha256 of each patch, so a changed patch gives a new
@@ -69,9 +71,7 @@ package. The package keeps the patches in `src/patches`, beside the release
 tarball, and names them in `share/licenses/spot/PATCHES.md`, which a tau package
 installs; `scripts/spot-source.sh` puts them in the build scripts archive of a
 release. `test_spot_package` checks all of it in a build that took the store
-package. A host `ltlsynt` is not patched: configure warns when it has the
-`to_parity()` defect that `0001-to_parity-prefix-after-degeneralization.patch`
-fixes. A patch must not change `configure.ac` or a `Makefile.am`.
+package. A patch must not change `configure.ac` or a `Makefile.am`.
 Each store producer has one script per target, `scripts/dep/<target>/<dep>.sh`, and
 one shared recipe, `scripts/dep/common/<dep>.sh` (the parser has the same layout).
 The id records the hash of both files, so a change to a target script moves the id of

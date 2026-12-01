@@ -179,7 +179,7 @@ add_repl_test(ltl_data_game-complementary_atoms_meet_the_goal
 if(NOT WIN32)
 	foreach(_game streett multi env_start foreign ap_index bad_label)
 		add_raw_repl_test(ltl_data_game-unreadable_game_${_game}
-			"TAU_STUB_LTLSYNT=${_game} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+			"TAU_STUB_LTLSYNT=${_game} TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
 			"\\[ltl_aba\\] REALIZABLE\n.*: T"
 			FAIL_REGEX "REALIZABLE \\(data game\\)|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	endforeach()

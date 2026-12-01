@@ -120,13 +120,12 @@ from tau import *
 import shutil
 
 def ltlsynt():
-	"""The path of the ltlsynt on PATH or in TAU_SPOT_BIN, else None."""
-	found = shutil.which("ltlsynt")
-	if found:
-		return found
+	"""The path of the ltlsynt in TAU_SPOT_BIN or on PATH, else None."""
 	spot_bin = os.environ.get("TAU_SPOT_BIN", "")
 	candidate = os.path.join(spot_bin, "ltlsynt") if spot_bin else ""
-	return candidate if candidate and os.access(candidate, os.X_OK) else None
+	if candidate and os.access(candidate, os.X_OK):
+		return candidate
+	return shutil.which("ltlsynt")
 
 def skip(why):
 	"""Report the test as skipped: ctest reads this exit code, not a pass."""

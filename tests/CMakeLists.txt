@@ -456,7 +456,7 @@ function(_tau_add_test_target N src work_dir)
 	set(_tau_test_env
 		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}")
 	# The Spot store package's bin dir, when configure had to build one; the
-	# suite helpers probe TAU_SPOT_BIN after PATH.
+	# suite helpers probe TAU_SPOT_BIN before PATH.
 	if(TAU_SPOT_BIN)
 		set(_tau_spot_bin "${TAU_SPOT_BIN}")
 		if(CMAKE_CROSSCOMPILING_EMULATOR AND TAU_DEPS_TARGET MATCHES "^windows-")
