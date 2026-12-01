@@ -87,3 +87,71 @@ add_repl_test(path_simplification_under_temporal-fixed_step_unsat
 add_repl_test(path_simplification_under_temporal-variable_simplified_under_eventually
 	"normalize G(x = 0 && (o2[t]:sbf = 0 || F(x != 0 && o3[t]:sbf = 0)))"
 	"%1: always \\(o2\\[t\\]:sbf = 0 && x = 0\\)[\r\n]" NO_TRACE)
+
+#
+# A path quantifier (`A`, `E`) reads its operand on the other paths from the
+# current state, and a semantic negation (`-`) reads it in its own game,
+# started fresh. A stream value of the current path is no fact there, one at
+# a fixed step included: before step 1 the paths still differ in `i1[1]`, and
+# `- φ` is the same statement wherever it sits. What reads no stream, a
+# variable, has one value on every path and is still replaced below `A` and
+# `E`; the game below `-` chooses its variables anew, so nothing is replaced
+# there. The cases enter the CTL* fragment first.
+#
+
+# `o1[0] != 0` is realizable, so `-(o1[0] != 0)` is F and so is the formula.
+# The quantifier sends the body through the path simplification of
+# anti-prenexing, which replaced `o1[0] = 0` by T below `-` as well: the
+# operand became F, `-F` is T, and qelim answered `always o1[0]:sbf = 0`,
+# which is satisfiable.
+add_repl_test(path_simplification_under_temporal-semantic_negation_sat
+	"fragment ctl_star. sat G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0))"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
+add_repl_test(path_simplification_under_temporal-semantic_negation_qelim_keeps_operand
+	"fragment ctl_star. qelim G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0))"
+	"%1: always \\(o1\\[0\\]:sbf = 0 && -\\(o1\\[0\\]:sbf != 0\\)\\)[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: always o1\\[0\\]:sbf = 0[\r\n]" "Error")
+add_repl_test(path_simplification_under_temporal-semantic_negation_qelim_stays_unsat
+	"fragment ctl_star. qelim G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0)). sat %"
+	"%2: F[\r\n]" NO_TRACE FAIL_REGEX "%2: T" "Error" REQUIRES ltlsynt)
+# The same with a variable: `x != 0` is realizable, whatever x is outside.
+add_repl_test(path_simplification_under_temporal-semantic_negation_variable_sat
+	"fragment ctl_star. sat G(ex y:sbf (x:sbf = 0 && (x:sbf != 0 || -(x:sbf != 0)) && y = 0))"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
+add_repl_test(path_simplification_under_temporal-semantic_negation_variable_qelim_stays_unsat
+	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (x:sbf != 0 || -(x:sbf != 0)) && y = 0)). sat %"
+	"%2: F[\r\n]" NO_TRACE FAIL_REGEX "%2: T" "Error" REQUIRES ltlsynt)
+
+# At step 0 a path with i1[1] = 0 has a sibling with i1[1] != 0, so the
+# first disjunct holds there, and the system wins at once. Replacing the
+# `i1[1] = 0` under E by T left `F(i1[1] != 0)`, which the environment
+# refuses, and the answer was F.
+add_repl_test(path_simplification_under_temporal-some_path_realizable
+	"fragment ctl_star. realizable F(ex x:sbf (((i1[1]:sbf = 0 && E(i1[1]:sbf != 0)) || i1[1]:sbf != 0) && x = 0))"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F" "Error" REQUIRES ltlsynt)
+# The same formula without the quantifier never went through that pass.
+add_repl_test(path_simplification_under_temporal-some_path_realizable_no_quantifier
+	"fragment ctl_star. realizable F((i1[1]:sbf = 0 && E(i1[1]:sbf != 0)) || i1[1]:sbf != 0)"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F" "Error" REQUIRES ltlsynt)
+# The operand of a path quantifier keeps its atom over a fixed step.
+add_repl_test(path_simplification_under_temporal-fixed_step_kept_under_some_path
+	"fragment ctl_star. qelim G(ex x:sbf (i1[1]:sbf = 0 && (o1[t]:sbf = 0 || E(i1[1]:sbf != 0)) && x = 0))"
+	"%1: always \\(i1\\[1\\]:sbf = 0 && \\(o1\\[t\\]:sbf = 0 \\|\\| E i1\\[1\\]:sbf != 0\\)\\)[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: always \\(i1\\[1\\]:sbf = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" "Error")
+add_repl_test(path_simplification_under_temporal-fixed_step_kept_under_all_paths
+	"fragment ctl_star. qelim G(ex x:sbf (i1[1]:sbf = 0 && (o1[t]:sbf = 0 || A(i1[1]:sbf = 0)) && x = 0))"
+	"%1: always \\(i1\\[1\\]:sbf = 0 && \\(o1\\[t\\]:sbf = 0 \\|\\| A i1\\[1\\]:sbf = 0\\)\\)[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: always i1\\[1\\]:sbf = 0[\r\n]" "Error")
+
+# Controls: what the operator does not change is still replaced below it.
+# A fixed step below F, up to the path quantifier under it.
+add_repl_test(path_simplification_under_temporal-fixed_step_simplified_down_to_all_paths
+	"fragment ctl_star. qelim G(ex x:sbf (o1[0]:sbf = 0 && (o2[t]:sbf = 0 || F(o1[0]:sbf != 0 || A(o1[0]:sbf = 0))) && x = 0))"
+	"%1: always \\(o1\\[0\\]:sbf = 0 && \\(o2\\[t\\]:sbf = 0 \\|\\| F A o1\\[0\\]:sbf = 0\\)\\)[\r\n]" NO_TRACE)
+# A variable below a path quantifier.
+add_repl_test(path_simplification_under_temporal-variable_simplified_under_all_paths
+	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (o1[t]:sbf = 0 || A(x:sbf != 0 && o2[t]:sbf = 0)) && y = 0))"
+	"%1: always \\(x = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
+add_repl_test(path_simplification_under_temporal-variable_simplified_under_some_path
+	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (o1[t]:sbf = 0 || E(x:sbf != 0 && o2[t]:sbf = 0)) && y = 0))"
+	"%1: always \\(x = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
