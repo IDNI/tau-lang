@@ -285,6 +285,54 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		CHECK(oss.str().find("must be closed") != std::string::npos);
 	}
 
+	// A step stops at the first input with no value yet, and is entered
+	// again once it has one: an input that had a value keeps it, and its
+	// next value is for the next step. The run gives what it gives when
+	// i2 had its values from the start.
+	TEST_CASE("a step entered again keeps the values its inputs had") {
+		auto run_with = [](bool i2_late) {
+			interpreter_options opts;
+			auto i2 = std::make_shared<vector_input_stream>();
+			auto o1 = std::make_shared<vector_output_stream>();
+			opts.input_remaps["i1"] = std::make_shared<vector_input_stream>(
+				std::vector<std::string>{ "T", "F" });
+			opts.input_remaps["i2"] = i2;
+			opts.output_remaps["o1"] = o1;
+			auto maybe_i = tau_api::get_interpreter(
+				"o1[t] = i1[t] & i2[t].", opts);
+			REQUIRE(maybe_i.has_value());
+			if (i2_late) {
+				CHECK(!tau_api::step(maybe_i.value()).has_value());
+				CHECK(maybe_i.value().time_point == 0);
+			}
+			i2->put("T");
+			i2->put("T");
+			for (int k = 0; k < 2; ++k)
+				CHECK(tau_api::step(maybe_i.value()).has_value());
+			return o1->get_values();
+		};
+		const strings at_once = run_with(false);
+		REQUIRE(at_once.size() == 2);
+		CHECK(at_once[0] != at_once[1]);
+		CHECK(run_with(true) == at_once);
+	}
+
+	// A value the step refuses (one that does not parse) is not read again
+	// when the step is entered again: the next value is, as a correction.
+	TEST_CASE("a refused input value gives way to the next one") {
+		interpreter_options opts;
+		auto o1 = std::make_shared<vector_output_stream>();
+		opts.input_remaps["i1"] = std::make_shared<vector_input_stream>(
+			std::vector<std::string>{ "((", "T" });
+		opts.output_remaps["o1"] = o1;
+		auto maybe_i = tau_api::get_interpreter("o1[t] = i1[t].", opts);
+		REQUIRE(maybe_i.has_value());
+		CHECK(!tau_api::step(maybe_i.value()).has_value());
+		CHECK(maybe_i.value().time_point == 0);
+		CHECK(tau_api::step(maybe_i.value()).has_value());
+		CHECK(o1->get_values().size() == 1);
+	}
+
 	TEST_CASE("an output stream that refuses the write makes the step fail") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(

@@ -306,7 +306,9 @@ inline vector_input_stream::vector_input_stream(
 inline std::shared_ptr<serialized_constant_input_stream>
 	vector_input_stream::rebuild()
 {
-	return std::make_shared<vector_input_stream>(values, current);
+	auto copy = std::make_shared<vector_input_stream>(values, current);
+	copy->delivered = delivered;
+	return copy;
 }
 
 inline std::optional<std::string> vector_input_stream::get() {
@@ -317,6 +319,22 @@ inline std::optional<std::string> vector_input_stream::get() {
 	if (*current >= values->size()) return std::string{};
 	LOG_TRACE << "get/result: " << values->at(*current);
 	return values->at((*current)++);
+}
+
+inline std::optional<std::string> vector_input_stream::get(size_t time_point) {
+	// interpreter::read() stops a step at the first stream with no value,
+	// and the step is entered again once it has one: the value this step
+	// took then is its value again, and the next one belongs to the next
+	// step (as repl_pending_input_stream does for the REPL's console)
+	if (*delivered && (*delivered)->first == time_point)
+		return (*delivered)->second;
+	auto value = get();
+	if (value && !value->empty()) *delivered = std::make_pair(time_point, *value);
+	return value;
+}
+
+inline void vector_input_stream::reject(size_t time_point) {
+	if (*delivered && (*delivered)->first == time_point) delivered->reset();
 }
 
 inline void vector_input_stream::put(const std::string& value) {
@@ -846,7 +864,10 @@ typename adt_tuple_reader<node>::read_status
 	// line (a correction) -- falls through to parse fresh.
 	if (memo_time_point && *memo_time_point == time_point && !memo_ok
 		&& *line == memo_raw_line)
+	{
+		physical->reject(time_point);
 		return read_status::failed;
+	}
 
 	memo_time_point = time_point;
 	memo_raw_line = *line;
@@ -854,14 +875,19 @@ typename adt_tuple_reader<node>::read_status
 	memo_ok = false;
 	memo_report = report{};
 	auto wv = adt_parse_wire(*line);
+	// A line that fails is refused, so that a physical stream keeping a
+	// step's value for the step entered again (vector_input_stream) hands
+	// out the next line, a correction, instead.
 	if (!wv.has_value()) {
 		memo_report = std::move(wv).report();
+		physical->reject(time_point);
 		return read_status::failed;
 	}
 	std::vector<size_t> path;
 	auto valid = adt_validate_collect(shape, wv.value(), path, memo_leaves);
 	if (!valid.has_value()) {
 		memo_report = std::move(valid).report();
+		physical->reject(time_point);
 		return read_status::failed;
 	}
 	memo_ok = true;
