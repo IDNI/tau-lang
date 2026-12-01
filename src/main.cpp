@@ -56,6 +56,7 @@
 #include "repl_evaluator.h"
 #include "tau_compile.h"
 #include "repl_history_file.h"
+#include "utility/repl_run.h"
 // a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
 #include "pack_extern.h"
 
@@ -883,29 +884,23 @@ int tau_main(int argc, char** argv) {
 	const string history = typed ? ".tau_history" : "";
 	if (typed) trim_history_file(history, repl_history_max_entries);
 	welcome();
-#ifdef TAU_PARSER_HAS_FTXUI
-	bool use_ftxui = !repo.get<bool>("legacy-repl");
+	bool legacy = repo.get<bool>("legacy-repl");
 #ifdef TAU_WASM_NODE_CLI
 	// repl_ftxui runs interactive under Emscripten whatever stdin is, and
 	// waits forever after the first line of a piped stdin.
-	if (!typed) use_ftxui = false;
+	if (!typed) legacy = true;
 #endif
-	if (use_ftxui) {
-		repl_ftxui<decltype(re)> rftx(re, "tau> ", history);
-		re.reprompt();
-		const int rc = rftx.run();
-		// a command a piped input left incomplete at its end; one typed
-		// at the terminal was abandoned
-		if (!rc && !typed) re.end_input();
-		return rc ? rc : re.exit_code();
+	auto ran = run_repl(re, legacy, { history });
+	if (!ran.has_value()) {
+		ran.print(std::cerr);
+		return 1;
 	}
-#endif
-	repl<decltype(re)> r(re, "tau> ", history);
-	re.reprompt();
-	const int rc = r.run();
-	if (!rc && !typed) re.end_input();
-	return rc ? rc : re.exit_code();
-
+	ran.report().print(idni::diagnostics::sinks{
+		.error = {}, .warning = &std::cerr, .info = {} });
+	// a command a piped input left incomplete at its end; one typed
+	// at the terminal was abandoned
+	if (!ran.value() && !typed) re.end_input();
+	return ran.value() ? ran.value() : re.exit_code();
 }
 
 #ifdef TAU_MAIN_ON_OWN_STACK

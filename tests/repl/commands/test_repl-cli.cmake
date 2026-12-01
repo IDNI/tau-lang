@@ -650,11 +650,11 @@ add_raw_repl_test(cli-evaluate_long_form_with_separate_value_given_twice_is_refu
 add_raw_repl_test(cli-evaluate_in_a_bundle_given_twice_is_refused
 	"out=$(${TAU_RUN} -c false -He 'sat T' -e 'sat F' 2>&1); echo \"exit=$? $out\""
 	"exit=1 .*-e/--evaluate may be given only once" NO_FAIL_REGEX)
-# the count stops at --, so the -e after it is not counted (tau itself
-# refuses -- as an unknown option)
+# the count stops at --, and -- ends the options: the words after it are
+# file names, so -e is refused beside a file
 add_raw_repl_test(cli-evaluate_after_double_dash_is_not_counted
 	"out=$(${TAU_RUN} -c false -e 'sat T' -- -e 'sat F' 2>&1); echo \"exit=$? $out\""
-	"exit=1 .*Unknown option \\(name=--\\)" FAIL_REGEX "may be given only once")
+	"exit=1 .*-e/--evaluate takes the whole input and cannot be combined" FAIL_REGEX "may be given only once")
 # The -e options are counted only of a command line the options parser
 # accepted: a mistyped option is reported as what it is. `-license` reads
 # as a bundle ending in e, and was refused as a second -e.
