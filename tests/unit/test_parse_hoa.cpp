@@ -387,6 +387,49 @@ TEST_SUITE("ltlsynt strategy check") {
 		CHECK(reach.value());
 	}
 
+	// tau runs a strategy as its graph: parse_hoa reads no `Acceptance:`
+	// line and the executed formula follows every edge. The machine
+	// `forced` has one state over the input p0 and the output p1: p0 with
+	// !p1, or !p0 with p1 on a marked edge, under `Inf(0)`. Spot accepts
+	// only its runs that take the marked edge again and again, which all
+	// satisfy G(p0 | p1) & F p1; with p0 held true the only transition
+	// there is never gives p1. `harmless` has the same condition, which
+	// rejects its runs with p0 for ever too, and every run of its graph
+	// satisfies the formula.
+	TEST_CASE("[CHECK-06] a run the acceptance condition rejects is still a run" * doctest::skip(!ltlsynt_available())) {
+		const std::string head = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"p0\" \"p1\"\nacc-name: Buchi\n"
+			"Acceptance: 1 Inf(0)\n--BODY--\nState: 0\n";
+		const std::string forced = head
+			+ "[0&!1] 0\n[!0&1] 0 {0}\n--END--\n";
+		const std::string harmless = head
+			+ "[0&1] 0\n[!0&1] 0 {0}\n--END--\n";
+		const std::string f = "(G((p0 | p1))) & (F(p1))";
+		// the reader takes both edges of either machine
+		auto read = parse_hoa(forced);
+		REQUIRE(read.has_value());
+		CHECK(read.value().edges[0].size() == 2);
+		for (const auto& hoa : { forced, harmless }) {
+			auto answers = strategy_answers_every_input(hoa, { "p1" }, 60);
+			REQUIRE(answers.has_value());
+			CHECK(answers.value());
+		}
+		auto bad = strategy_satisfies(f, forced, 60);
+		REQUIRE(bad.has_value());
+		CHECK_FALSE(bad.value());
+		auto good = strategy_satisfies(f, harmless, 60);
+		REQUIRE(good.has_value());
+		CHECK(good.value());
+		// a state-based mark is no different
+		const std::string state_marks = "HOA: v1\nStates: 2\nStart: 0\n"
+			"AP: 2 \"p0\" \"p1\"\nacc-name: Buchi\n"
+			"Acceptance: 1 Inf(0)\n--BODY--\nState: 0\n[0&!1] 0\n"
+			"[!0&1] 1\nState: 1 {0}\n[1] 1\n--END--\n";
+		auto marks = strategy_satisfies(f, state_marks, 60);
+		REQUIRE(marks.has_value());
+		CHECK_FALSE(marks.value());
+	}
+
 	// For this formula the default construction of Spot 2.16 answers
 	// REALIZABLE with a strategy that keeps b false and leaves a and c
 	// free, whose run !a !b !c for ever violates it. Whatever a later Spot
