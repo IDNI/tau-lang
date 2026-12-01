@@ -1367,8 +1367,12 @@ ltl_to_safety_formula_full(tref fm,
 	}
 
 	// A pure-past spec rerouted here (no lookback of its own) is an
-	// invariant, as on the fast path: every step, not only step 0.
-	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger)))
+	// invariant, as on the fast path: every step, not only step 0. A past
+	// operator over a future one, as in `H (F a)`, compiles to a tree
+	// without game operators but is not pure past: it is asked at its
+	// start, as the decision reads it (decide_ltl_aba_realizable).
+	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger))
+		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
 		fm = wrap_always(fm);
 	ltl_aba_solution<node> partial;
 	auto maybe_r = solve_ltl_aba<node>(fm, &partial);
