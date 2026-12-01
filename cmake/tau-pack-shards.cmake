@@ -19,7 +19,9 @@
 #
 # The list holds the spellings one compiler gives one pack, so the layered
 # build needs clang on 64-bit Linux and the pack the list was generated for;
-# elsewhere the option falls back to 0 with a message. A list that has gone
+# elsewhere the option falls back to 0 with a message. So it does when the
+# shared library is built: src/CMakeLists.txt compiles its sources without
+# target_setup(), so its shards would miss TAU_PACK_LAYERED. A list that has gone
 # stale (a listed function renamed or removed) fails to compile in a shard:
 # rerun scripts/gen-pack-instances.py on a build with -DTAU_PACK_SHARDS=0.
 #
@@ -45,6 +47,10 @@ if(TAU_PACK_SHARDS GREATER 0)
 		set(_why "it is generated for clang")
 	elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 		set(_why "it is generated for 64-bit Linux")
+	elseif(TAU_BUILD_SHARED_LIBRARY OR TAU_BUILD_SHARED_EXECUTABLE)
+		# src/CMakeLists.txt compiles TAU_SOURCES into the shared library
+		# without target_setup(), so its shards would miss TAU_PACK_LAYERED
+		set(_why "the shared library compiles the instantiation units without target_setup()")
 	else()
 		file(STRINGS "${_tau_pack_def}" _list_pack
 			REGEX "^// TAU_PACK_INSTANCES_PACK ")

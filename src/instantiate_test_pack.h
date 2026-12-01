@@ -60,9 +60,19 @@ using test_node_t = tau_pack::node_t;
 
 #define TAU_TEST_PACK_INST(shard, ...) \
 	TAU_TEST_PACK_IN_##shard(template __VA_ARGS__;)
+// A line src/pack_instances.def lists too (scripts/mark-test-pack-owners.py):
+// a layered build instantiates it in a shard of libTAU and pack_extern.h
+// declared it extern above, so it has one owner; without the layered build
+// it is instantiated here like any other line.
+#ifdef TAU_PACK_LAYERED
+#define TAU_TEST_PACK_LIB(shard, ...)
+#else
+#define TAU_TEST_PACK_LIB(shard, ...) TAU_TEST_PACK_INST(shard, __VA_ARGS__)
+#endif
 
 #include "test_pack_instances.def"
 
 #undef TAU_TEST_PACK_INST
+#undef TAU_TEST_PACK_LIB
 
 } // namespace idni::tau_lang

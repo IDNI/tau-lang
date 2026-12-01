@@ -15,6 +15,9 @@
 #include "table_step_provider.h"
 #include "pack_extern.h"
 
+// what instantiate_pack.cpp, which the shards replace, asserts of the pack
+static_assert(sizeof(idni::tau_lang::tau_pack::node_t) == 24);
+
 #define TAU_PACK_INST(id, weight, ...) \
 	TAU_PACK_CAT(TAU_PACK_IF_, TAU_PACK_OWN(id))(template __VA_ARGS__;)
 #define TAU_PACK_INST_CG(id, weight, ...) TAU_PACK_INST(id, weight, __VA_ARGS__)

@@ -33,6 +33,10 @@
 #   and `tau compile` artifacts declare them extern. A lambda's code counts
 #   toward the weight of the function that encloses it.
 #
+# Then it runs scripts/mark-test-pack-owners.py on the same build, which marks
+# the rows of src/test_pack_instances.def that name a specialization of this
+# list, so that a layered build has one owner for each (libTAU).
+#
 # The demangler must read the constrained template parameters of C++20
 # (`TkNS0_8NodeType...`): llvm-cxxfilt 17 or newer does, binutils' c++filt
 # 2.42 does not.
@@ -340,3 +344,7 @@ print(f"{len(entries)} entries ({len(classes)} classes, "
 	f"{attributed >> 10} KB of lambdas counted with their functions", file=sys.stderr)
 for why, k in skipped.most_common():
 	print(f"  skipped {k:5d} symbols, {skipped_bytes[why] >> 10:6d} KB: {why}", file=sys.stderr)
+
+# the test pack must not instantiate what this list makes libTAU instantiate
+subprocess.run([sys.executable, os.path.join(root, "scripts", "mark-test-pack-owners.py"),
+	a.build], check=True)
