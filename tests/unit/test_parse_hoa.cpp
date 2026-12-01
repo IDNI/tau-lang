@@ -11,6 +11,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -18,6 +19,8 @@
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <thread>
+#include <utility>
 
 using namespace idni::tau_lang;
 
@@ -380,28 +383,86 @@ TEST_SUITE("spawn_capture") {
 		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
 	}
 
-	// The caller joins the watchdog before it reaps the child, so a watchdog
-	// that only noticed the end of the child at its next poll would add up
-	// to a poll interval to every spawn. Compared with the same spawns
-	// without a watchdog, so a slow spawn on a loaded machine cancels out.
-	TEST_CASE("[SPAWN-08] the watchdog lets a fast child return at once" * doctest::skip(!can_spawn_subprocess())) {
+	// The caller joins the watchdog before it reaps the child, so every spawn
+	// with a timeout waits until the watchdog has noticed that the child is
+	// done. The watchdog waits on a spawn_watchdog_stop, and stop() ends
+	// that wait by a notification, where a poll would add up to its interval
+	// to every spawn.
+	//
+	// These two cases check that mechanism and bound no latency. On a loaded
+	// machine the scheduling of the watchdog thread alone can take as long
+	// as a poll interval, so a bound that tells the two apart also fails
+	// there. Each wait gets a deadline it must not reach. The one time that
+	// is checked tells a wait that stop() ended from a wait that the
+	// deadline ended: a stop() that sets its flag and wakes nobody also
+	// answers "stopped", but only once the deadline is over.
+	TEST_CASE("[SPAWN-08] stop() ends the watchdog's wait, before it or during it" * doctest::skip(!can_spawn_subprocess())) {
+		using namespace std::chrono;
+		const seconds deadline(60);
+		const long long hang_ms = 20'000;
+		// { the wait ran out, the milliseconds it took }
+		auto wait = [&](spawn_watchdog_stop& s) {
+			const auto t0 = steady_clock::now();
+			const bool timed_out = s.wait_for(deadline);
+			return std::pair<bool, long long>(timed_out,
+				duration_cast<milliseconds>(
+					steady_clock::now() - t0).count());
+		};
+		// with no stop() the wait runs out: the answer nothing below may get
+		{
+			spawn_watchdog_stop idle;
+			CHECK(idle.wait_for(milliseconds(1)));
+		}
+		// stop() before the wait: the wait does not start
+		{
+			spawn_watchdog_stop done;
+			done.stop();
+			const auto first = wait(done);
+			CHECK_FALSE(first.first);
+			CHECK(first.second < hang_ms);
+			// It stays stopped. The POSIX watchdog waits a second time,
+			// between SIGTERM and SIGKILL.
+			const auto second = wait(done);
+			CHECK_FALSE(second.first);
+			CHECK(second.second < hang_ms);
+		}
+		// stop() during the wait: the waiter wakes
+		{
+			spawn_watchdog_stop done;
+			std::atomic<bool> started{false};
+			std::pair<bool, long long> waited{true, 0};
+			std::thread waiter([&] {
+				started.store(true);
+				waited = wait(done);
+			});
+			while (!started.load()) std::this_thread::yield();
+			// Time for the waiter to block. When stop() still comes first,
+			// this is the case above again, and the checks are the same.
+			std::this_thread::sleep_for(milliseconds(50));
+			done.stop();
+			waiter.join();
+			CHECK_FALSE(waited.first);
+			CHECK(waited.second < hang_ms);
+		}
+	}
+
+	// The whole path once: a child that exits at once, under a watchdog whose
+	// deadline is a minute away, hands back its result long before that
+	// deadline. A watchdog that nothing stopped would hold the caller until
+	// the deadline and then report a timeout.
+	TEST_CASE("[SPAWN-09] a fast child does not wait out its watchdog" * doctest::skip(!can_spawn_subprocess())) {
 #ifdef _WIN32
 		const std::vector<std::string> cmd{"cmd", "/c", "exit", "0"};
 #else
 		const std::vector<std::string> cmd{"true"};
 #endif
-		constexpr int n = 30;
-		auto time_spawns = [&](int timeout_sec) {
-			auto t0 = std::chrono::steady_clock::now();
-			for (int i = 0; i < n; ++i)
-				REQUIRE(spawn_capture(cmd, timeout_sec).has_value());
-			return std::chrono::duration_cast<std::chrono::milliseconds>(
-				std::chrono::steady_clock::now() - t0).count();
-		};
-		const auto without = time_spawns(0);
-		const auto with = time_spawns(60);
-		// a 100 ms poll would add 1500 ms on average here
-		CHECK(with - without < 20 * n);
+		const auto t0 = std::chrono::steady_clock::now();
+		auto r = spawn_capture(cmd, 60);
+		const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+			std::chrono::steady_clock::now() - t0).count();
+		CHECK(r.has_value());
+		CHECK_FALSE(report_has_attr(r.report(), tau_lang::label::timeout));
+		CHECK(elapsed < 20);
 	}
 
 	TEST_CASE("[SPAWN-02] a nonexistent binary is not_found") {
