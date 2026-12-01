@@ -204,6 +204,24 @@ bool contains(tref fm, tref sub_fm) {
 	return is_contained;
 }
 
+/** @internal @copydoc reads_stream_at_relative_time @endinternal */
+template <NodeType node>
+bool reads_stream_at_relative_time(tref term) {
+	return tree<node>::get(term).find_top([](tref n) {
+		return tree<node>::get(n).is(node::type::io_var)
+			&& !is_io_initial<node>(n);
+	}) != nullptr;
+}
+
+/** @internal @copydoc moves_relative_read_under_temporal @endinternal */
+template <NodeType node>
+bool moves_relative_read_under_temporal(tref var, tref term, tref scope) {
+	if (!reads_stream_at_relative_time<node>(term)) return false;
+	return tree<node>::get(scope).find_top([var](tref n) {
+		return is_temporal_quantifier<node>(n) && contains<node>(n, var);
+	}) != nullptr;
+}
+
 /** @internal @copydoc is_point_term @endinternal */
 template <NodeType node>
 bool is_point_term(size_t ba_type, tref term) {

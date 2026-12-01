@@ -1256,6 +1256,27 @@ bool is_logical_or_functional_quant(tref n);
 template <NodeType node>
 bool contains(tref fm, tref sub_fm);
 
+/**
+ * @brief Return `true` if @p term reads a stream at a time relative to the
+ * current step: it holds a stream reference whose offset is not an integer,
+ * such as `o1[t]` or `o1[t-1]`.
+ */
+template <NodeType node>
+bool reads_stream_at_relative_time(tref term);
+
+/**
+ * @brief Return `true` if putting @p term in place of @p var in @p scope
+ * moves a read of a stream at a relative time under a temporal operator:
+ * @p term reads one (`o1[t]`, `o1[t-1]`) and @p var occurs under a temporal
+ * operator of @p scope. The operator binds the time anew, so there `t` names
+ * another step, and `o1[t]` no longer denotes the value @p var stood for. A
+ * substitution `ex var (var = term && phi) == phi[var := term]` is then not
+ * an identity, and every pass that eliminates a quantifier by a witness
+ * declines such a term.
+ */
+template <NodeType node>
+bool moves_relative_read_under_temporal(tref var, tref term, tref scope);
+
 /** @brief Return `true` if @p n is a `wff` whose child is an (in)equality or order comparison. */
 template <NodeType node>
 bool is_atomic_fm(tref n);

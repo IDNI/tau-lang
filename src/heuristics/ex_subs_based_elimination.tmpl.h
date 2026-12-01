@@ -12,7 +12,10 @@ namespace idni::tau_lang {
  * Pre-order-visits @p ex_clause looking for a `bf_eq` node with @p var on
  * one side and a term not containing @p var (occurs-check) on the other,
  * returning that other term as the witness. When @p var has a non-ABA
- * omega-categorical type the term must also denote a point. Descent goes
+ * omega-categorical type the term must also denote a point. A term reading a
+ * stream at the current step (`o1[t]`) is no witness when @p var occurs under
+ * a temporal operator of @p ex_clause, where `t` names another step (see
+ * moves_relative_read_under_temporal). Descent goes
  * through `wff`, `wff_and` and `bf_eq` only, so a witness is never taken from
  * under a `wff_or`, a `wff_neg` or a quantifier; the first witness found
  * ends the search.
@@ -42,7 +45,9 @@ tref preorder(tref var, tref ex_clause) {
 	auto witness = [&](tref t) {
 		return !contains<node>(t, var)
 			&& (!point || is_point_term<node>(type,
-				tau::get(tau::bf, t)));
+				tau::get(tau::bf, t)))
+			&& !moves_relative_read_under_temporal<node>(var, t,
+				ex_clause);
 	};
 
 	auto visit = [&](tref n) {
@@ -198,14 +203,17 @@ tref ex_subs_based_elimination(tref fm) {
 		// the Boole-decomposition stage, which is exponential in the number of
 		// atoms and has no total budget once `block_boole_max_splits` is spent.
 		//
-		// `ex x (x = t && phi)` == `phi[x := t]` needs three things, all
+		// `ex x (x = t && phi)` == `phi[x := t]` needs four things, all
 		// checked where they belong and none of them a property of `phi`'s
 		// connectives: the witness must come from a conjunctive obligation
 		// (`preorder`'s visit_subtree descends only through wff/wff_and/bf_eq,
 		// so it never takes one from under a wff_or or a wff_neg), `x` must
-		// not occur in `t` (occurs-check in `preorder`), and `t` must not be
+		// not occur in `t` (occurs-check in `preorder`), `t` must not be
 		// captured by a binder inside the scope (capture-check in the
-		// two-argument overload, which declines the substitution outright).
+		// two-argument overload, which declines the substitution outright),
+		// and `t` must not read a stream at the current step when `x` occurs
+		// under a temporal operator of the scope, which binds the time anew
+		// (also in `preorder`).
 		tref elim = ex_subs_based_elimination<node>(var, scope);
 		return elim != scope ? elim : n;
 	};
