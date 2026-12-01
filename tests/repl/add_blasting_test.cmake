@@ -14,7 +14,7 @@ function(add_blasting_equiv_test test_name formula)
 	tau_repl_gate_case("test_repl-${test_name}" formula)
 	add_test(NAME "test_repl-${test_name}"
 		COMMAND bash "${TAU_BLASTING_CHECKER}"
-			"${TAU_RUN}" "${formula}")
+			"${TAU_RUN_FILE}" "${formula}")
 	# No PASS_REGULAR_EXPRESSION: the script's EXIT CODE is the verdict.
 	set_tests_properties("test_repl-${test_name}" PROPERTIES
 		TIMEOUT ${TAU_BLASTING_TEST_TIMEOUT})

@@ -12,7 +12,7 @@ function(add_strategy_export_test test_name test_cmd)
 	tau_repl_gate_case("test_repl-${test_name}" test_cmd)
 	add_test(NAME "test_repl-${test_name}"
 		COMMAND bash "${TAU_STRATEGY_EXPORT_CHECKER}"
-			"${TAU_RUN}" "${test_cmd}")
+			"${TAU_RUN_FILE}" "${test_cmd}")
 	# The script's EXIT CODE is the verdict, not a pattern.
 	set_tests_properties("test_repl-${test_name}" PROPERTIES TIMEOUT 300)
 	tau_repl_measure_case("test_repl-${test_name}")
