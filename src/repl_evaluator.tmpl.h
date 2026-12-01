@@ -1580,9 +1580,11 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		const std::string digits = ref.substr(relative
 			? std::min<size_t>(2, ref.size()) : 1);
 		size_t k = 0;
+		// c is a digit (history_id => digits), so c - '0' is 0 to 9
 		for (char c : digits)
 			k = k > (std::numeric_limits<size_t>::max() - 9) / 10
-				? std::numeric_limits<size_t>::max() : k * 10 + (c - '0');
+				? std::numeric_limits<size_t>::max()
+				: k * 10 + static_cast<size_t>(c - '0');
 		const size_t size = H.size();
 		if ((relative && k >= size) || (!relative && (k == 0 || k > size))) {
 			out_history_missing(ref);
