@@ -213,7 +213,16 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	TAU_TRY(auto automata, spawn_capture({"ltl2tgba", "--any", "--low",
 		"--lbt-input", "-F", ctmp.path()}, timeout_sec, zero));
 	TAU_TRY(auto atmp, fs::temp_file::create("tau_check", automata));
-	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
+	// The strategy is run as its graph: parse_hoa keeps the states and the
+	// edges and reads no `Acceptance:` line, and the formula tau executes
+	// follows every edge. So every run of the graph must satisfy the
+	// formula, and the check is made with the acceptance condition
+	// removed. Under a condition such as `Inf(0)` Spot would leave out the
+	// runs that the condition rejects, which an input can force.
+	TAU_TRY(auto rtmp, fs::temp_file::create("tau_strategy", hoa));
+	TAU_TRY(auto graph, spawn_capture({"autfilt", "--strip-acceptance",
+		rtmp.path()}, timeout_sec, zero));
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph));
 	// --intersect keeps the automata that share a word with the strategy;
 	// -c counts them, and exits 1 when there are none
 	TAU_TRY(auto count, spawn_capture({"autfilt",
