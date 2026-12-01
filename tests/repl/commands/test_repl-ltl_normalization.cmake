@@ -114,7 +114,7 @@ add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
 # did not verify, an UNREALIZABLE answer `realizable` contradicts, and an
 # unverified machine, after which `--machine` follows `run`.
 if(NOT WIN32)
-	set(_odd_ltlsynt "PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH")
+	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	function(add_odd_aiger_test name expected)
 		add_raw_repl_test(aiger-${name}
 			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > $d/s.tau && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger $d/s.tau; r=$?; ls $d; rm -rf $d; exit $r"

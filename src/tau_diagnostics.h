@@ -247,6 +247,18 @@ inline bool step_awaiting_input(const report& rep) {
 	return report_has_code(rep, code::invalid_state);
 }
 
+/// @brief Whether a step stopped on an input it could not read or parse.
+/// Such a step carries code::invalid_state too, so that a console prompt can
+/// ask for the value again. A stream with no prompt, such as a file, cannot.
+/// @param rep The step's report.
+/// @return True when @p rep carries the error of a failed read.
+inline bool step_read_failed(const report& rep) {
+	return report_has_code(rep, code::parse_error)
+		|| report_has_code(rep, code::io_error)
+		|| report_has_code(rep, code::invalid_input_stream)
+		|| report_has_code(rep, code::missing_type_information);
+}
+
 /// @brief Keep the pause marker of a step out of the next print of @p rep.
 ///
 /// A step that pauses with auto continue off fails with

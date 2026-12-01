@@ -18,20 +18,30 @@
 # of two bounds, in MiB:
 #
 #   every job at its worst   H * TAU_HEAVY_JOB_MEMORY_MB + (J - H) * TAU_LIGHT_JOB_MEMORY_MB
-#   measured on 20-32 jobs   TAU_BUILD_PEAK_BASE_MB + J * TAU_BUILD_PEAK_JOB_MB  (12000 + 750 J)
+#   measured on 20-32 jobs   TAU_BUILD_PEAK_BASE_MB + J * TAU_BUILD_PEAK_JOB_MB  (clang: 12000 + 750 J)
 #
-# The worst translation units take 6000 MiB with gcc and 2800 MiB with clang,
-# the light ones 2000 and 1500, but the peaks of different units do not
-# coincide: with many jobs the second bound, the same for both compilers, is
-# the lower one. The build jobs are the most that fit with one heavy job, and
-# the heavy jobs the most that fit beside them, up to half of them. The test
+# The worst translation units take 7500 MiB with gcc and 2800 MiB with clang,
+# the light ones 2500 and 1500. With clang the peaks of different units do not
+# coincide, so with many jobs the second bound is the lower one. With gcc they
+# do: 12 jobs, 3 of them heavy, peaked at 37 GB (the first bound, 40 GB) and 16
+# jobs, 8 heavy, passed 54 GB where the clang line gives 24 GB. gcc has no
+# second bound, and TAU_BUILD_PEAK_BASE_MB and TAU_BUILD_PEAK_JOB_MB, given
+# both, set one for either compiler.
+#
+# The build jobs are the most that fit with a quarter of them heavy, and the
+# heavy jobs the most that fit beside them, up to half of them. The heavy units
+# are a tenth of the build but its critical path: with gcc, 19 jobs with one
+# heavy took 2900 s, where 12 jobs with 3 heavy took 1130 s. The test
 # jobs are as many as fit at TAU_TEST_JOB_MEMORY_MB each, up to the cores the
 # jobs may use. A test that builds an artifact takes
 # TAU_COMPILE_TEST_MEMORY_MB and TAU_COMPILE_TEST_CORES of the logical cores:
-# gcc's -flto=auto link runs on several (8, 3500 MiB), clang's on one (1,
-# 1700 MiB). They take at most half of the test jobs. The compiler is CMAKE_CXX_COMPILER_ID at configure; TAU_JOBS_COMPILER
-# (gcc or clang) overrides it, and in script mode, where there is none, the
-# basename of $CXX decides, gcc when it is not clang.
+# gcc's -flto=auto link runs on several (4, 3700 MiB: 4 and 8 at once took
+# 2.3 to 3 cores and 3.4 to 3.6 GB each), clang's on one (1, 1700 MiB). They
+# take at most half of the test jobs. The compiler is CMAKE_CXX_COMPILER_ID at configure; TAU_JOBS_COMPILER
+# (gcc or clang) overrides it. In script mode, where there is none, the
+# compiler of the configure preset TAU_JOBS_PRESET decides (its own or a
+# parent's CMAKE_CXX_COMPILER or toolchain file), else the basename of $CXX,
+# gcc when it is not clang.
 #
 # TAU_JOBS_CORES and TAU_BUILD_MEMORY_MB replace the detected logical cores
 # and available memory, to compute the values of another machine.
@@ -46,7 +56,7 @@
 # TAU_BUILD_JOBS_RESOLVED. As a script it prints "<build> <heavy> <test>" for
 # scripts/preset.sh:
 #
-#   cmake [-DTAU_BUILD_JOBS=N] [-DTAU_HEAVY_JOBS=N] [-DTAU_TEST_JOBS=N] -P cmake/tau-jobs.cmake
+#   cmake [-DTAU_JOBS_PRESET=<preset>] [-DTAU_BUILD_JOBS=N] [-DTAU_HEAVY_JOBS=N] [-DTAU_TEST_JOBS=N] -P cmake/tau-jobs.cmake
 include_guard(GLOBAL)
 cmake_policy(PUSH)
 cmake_policy(VERSION 3.10...3.31)
@@ -92,16 +102,94 @@ function(_tau_jobs_vm_stat_mb text out)
 	set(${out} "${mb}" PARENT_SCOPE)
 endfunction()
 
+# Records every configure preset of <file> and of the files it includes as the
+# global property _tau_jobs_preset_<name>
+function(_tau_jobs_load_presets file)
+	file(READ "${file}" json)
+	get_filename_component(dir "${file}" DIRECTORY)
+	string(JSON n ERROR_VARIABLE err LENGTH "${json}" include)
+	if(NOT err AND n GREATER 0)
+		math(EXPR last "${n} - 1")
+		foreach(i RANGE ${last})
+			string(JSON inc GET "${json}" include ${i})
+			_tau_jobs_load_presets("${dir}/${inc}")
+		endforeach()
+	endif()
+	string(JSON n ERROR_VARIABLE err LENGTH "${json}" configurePresets)
+	if(NOT err AND n GREATER 0)
+		math(EXPR last "${n} - 1")
+		foreach(i RANGE ${last})
+			string(JSON p GET "${json}" configurePresets ${i})
+			string(JSON name GET "${p}" name)
+			set_property(GLOBAL PROPERTY _tau_jobs_preset_${name} "${p}")
+		endforeach()
+	endif()
+endfunction()
+
+# The C++ compiler configure preset <name> names, "" when none: its own
+# CMAKE_CXX_COMPILER or toolchain file, else that of its parents in order; a
+# wasm preset gives emcc
+function(_tau_jobs_preset_compiler name out)
+	get_property(p GLOBAL PROPERTY _tau_jobs_preset_${name})
+	set(id "")
+	if(p)
+		string(JSON id ERROR_VARIABLE err GET "${p}" cacheVariables CMAKE_CXX_COMPILER)
+		if(err)
+			set(id "")
+		elseif(id MATCHES "^{")
+			string(JSON id GET "${id}" value)
+		endif()
+		string(JSON tc ERROR_VARIABLE err GET "${p}" toolchainFile)
+		if(id STREQUAL "" AND NOT err)
+			get_filename_component(tc "${tc}" NAME)
+			set(tc "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/toolchains/${tc}")
+			if(EXISTS "${tc}")
+				file(STRINGS "${tc}" line REGEX "set\\(CMAKE_CXX_COMPILER ")
+				if(line MATCHES "set\\(CMAKE_CXX_COMPILER ([^)]+)\\)")
+					set(id "${CMAKE_MATCH_1}")
+				endif()
+			endif()
+		endif()
+		string(JSON wasm ERROR_VARIABLE err GET "${p}" cacheVariables TAU_BUILD_EMSCRIPTEN)
+		if(id STREQUAL "" AND NOT err AND wasm)
+			set(id emcc)
+		endif()
+		string(JSON n ERROR_VARIABLE err LENGTH "${p}" inherits)
+		if(id STREQUAL "" AND NOT err AND n GREATER 0)
+			math(EXPR last "${n} - 1")
+			foreach(i RANGE ${last})
+				string(JSON parent GET "${p}" inherits ${i})
+				_tau_jobs_preset_compiler("${parent}" id)
+				if(NOT id STREQUAL "")
+					break()
+				endif()
+			endforeach()
+		elseif(id STREQUAL "" AND NOT err)
+			# "inherits" is a single name
+			string(JSON parent GET "${p}" inherits)
+			_tau_jobs_preset_compiler("${parent}" id)
+		endif()
+	endif()
+	set(${out} "${id}" PARENT_SCOPE)
+endfunction()
+
 # gcc or clang: whose per-job figures apply
 function(_tau_jobs_compiler out)
 	_tau_jobs_input(TAU_JOBS_COMPILER "" compiler)
+	_tau_jobs_input(TAU_JOBS_PRESET "" preset)
 	if(compiler STREQUAL "")
+		set(id "")
+		set(presets "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../CMakePresets.json")
 		if(CMAKE_CXX_COMPILER_ID)
 			set(id "${CMAKE_CXX_COMPILER_ID}")
-		elseif(DEFINED ENV{CXX})
+		elseif(NOT preset STREQUAL "" AND EXISTS "${presets}")
+			# a preset's compiler wins over $CXX at its configure
+			_tau_jobs_load_presets("${presets}")
+			_tau_jobs_preset_compiler("${preset}" id)
+			get_filename_component(id "${id}" NAME)
+		endif()
+		if(id STREQUAL "" AND DEFINED ENV{CXX})
 			get_filename_component(id "$ENV{CXX}" NAME)
-		else()
-			set(id "")
 		endif()
 		# Clang, AppleClang, clang-cl, emcc; GNU, MSVC and an unknown one take
 		# the gcc figures, the larger
@@ -186,12 +274,14 @@ function(_tau_jobs_machine out_cores out_max out_mem out_budget)
 endfunction()
 
 # The peak MiB of <j> build jobs with <h> heavy ones, the lower of the two
-# bounds in the header.
+# bounds in the header; an empty <base_mb> leaves the second one out.
 function(_tau_jobs_peak j h heavy_mb light_mb base_mb job_mb out)
 	math(EXPR worst "${h} * ${heavy_mb} + (${j} - ${h}) * ${light_mb}")
-	math(EXPR measured "${base_mb} + ${j} * ${job_mb}")
-	if(measured LESS worst)
-		set(worst ${measured})
+	if(NOT "${base_mb}" STREQUAL "")
+		math(EXPR measured "${base_mb} + ${j} * ${job_mb}")
+		if(measured LESS worst)
+			set(worst ${measured})
+		endif()
 	endif()
 	set(${out} ${worst} PARENT_SCOPE)
 endfunction()
@@ -205,14 +295,21 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 	if(compiler STREQUAL "clang")
 		set(heavy_default 2800)
 		set(light_default 1500)
+		set(base_default 12000)
+		set(job_default 750)
 	else()
-		set(heavy_default 6000)
-		set(light_default 2000)
+		set(heavy_default 7500)
+		set(light_default 2500)
+		set(base_default "")
+		set(job_default "")
 	endif()
 	_tau_jobs_input(TAU_HEAVY_JOB_MEMORY_MB ${heavy_default} heavy_mb)
 	_tau_jobs_input(TAU_LIGHT_JOB_MEMORY_MB ${light_default} light_mb)
-	_tau_jobs_input(TAU_BUILD_PEAK_BASE_MB 12000 base_mb)
-	_tau_jobs_input(TAU_BUILD_PEAK_JOB_MB 750 job_mb)
+	_tau_jobs_input(TAU_BUILD_PEAK_BASE_MB "${base_default}" base_mb)
+	_tau_jobs_input(TAU_BUILD_PEAK_JOB_MB "${job_default}" job_mb)
+	if("${base_mb}" STREQUAL "" OR "${job_mb}" STREQUAL "")
+		set(base_mb "")
+	endif()
 	_tau_jobs_input(TAU_TEST_JOB_MEMORY_MB 1000 test_mb)
 
 	_tau_jobs_positive("${req_build}" fixed_build)
@@ -222,14 +319,14 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 		set(no_pool TRUE)
 	endif()
 
-	# the build jobs: the most that fit with the fewest heavy jobs allowed
+	# the build jobs: the most that fit with a quarter of them heavy
 	set(fits TRUE)
 	if(fixed_build)
 		set(best_j ${req_build})
 	else()
 		set(best_j 0)
 		foreach(j RANGE 1 ${max_jobs})
-			set(h 1)
+			math(EXPR h "(${j} + 3) / 4")
 			if(fixed_heavy)
 				set(h ${req_heavy})
 			elseif(no_pool)
@@ -238,7 +335,7 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 			if(h GREATER j)
 				set(h ${j})
 			endif()
-			_tau_jobs_peak(${j} ${h} ${heavy_mb} ${light_mb} ${base_mb} ${job_mb} need)
+			_tau_jobs_peak(${j} ${h} ${heavy_mb} ${light_mb} "${base_mb}" "${job_mb}" need)
 			if(NOT need GREATER budget)
 				set(best_j ${j})
 			endif()
@@ -258,7 +355,7 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 		math(EXPR h_hi "(${best_j} + 1) / 2")
 		set(best_h 0)
 		foreach(h RANGE 1 ${h_hi})
-			_tau_jobs_peak(${best_j} ${h} ${heavy_mb} ${light_mb} ${base_mb} ${job_mb} need)
+			_tau_jobs_peak(${best_j} ${h} ${heavy_mb} ${light_mb} "${base_mb}" "${job_mb}" need)
 			if(NOT need GREATER budget)
 				set(best_h ${h})
 			endif()
@@ -310,8 +407,8 @@ function(tau_compute_compile_test_slots test_jobs out_slots out_processors)
 		set(cores_default 1)
 		set(mb_default 1700)
 	else()
-		set(cores_default 8)
-		set(mb_default 3500)
+		set(cores_default 4)
+		set(mb_default 3700)
 	endif()
 	_tau_jobs_input(TAU_COMPILE_TEST_MEMORY_MB ${mb_default} compile_mb)
 	_tau_jobs_input(TAU_COMPILE_TEST_CORES ${cores_default} compile_cores)

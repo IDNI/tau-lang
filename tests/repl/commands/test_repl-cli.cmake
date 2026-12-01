@@ -114,6 +114,12 @@ add_raw_repl_test(cli-stream_file_bad_value_fails
 	"printf 'xyz\\n' > cli_bad_in.txt && printf 'i1 : bv[8] := in file(\"cli_bad_in.txt\").\\no1 : bv[8] := out console.\\nalways o1[t] = i1[t].\\n' > cli_bad_in.tau && ${TAU_RUN} cli_bad_in.tau -q < /dev/null; r=$?; rm -f cli_bad_in.txt cli_bad_in.tau; echo rc=$r"
 	"failed to parse the input value[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
 
+# The same holds for a run of the REPL, where no prompt can ask a file for
+# the value again: the error is printed, and --error-quits exits with 1.
+add_raw_repl_test(cli-repl_run_file_bad_value_fails
+	"printf '5\\nxyz\\n7\\n' > cli_bad_in2.txt && printf 'i1 : bv[8] := in file(\"cli_bad_in2.txt\").\\no1 : bv[8] := out console.\\nrun 3 steps always o1[t] = i1[t]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_bad_in2.txt; echo rc=$r"
+	"failed to parse the input value[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
+
 # A file holds a value that reads back as an input, whatever the console shows.
 add_raw_repl_test(cli-highlighting_stays_out_of_output_files
 	"printf 'F.\\n' > cli_hl_in.txt && printf 'i1 : tau := in file(\"cli_hl_in.txt\").\\no1 : tau := out file(\"cli_hl_out.txt\").\\nalways o1[t] = i1[t].\\n' > cli_hl.tau && ${TAU_RUN} --highlighting on cli_hl.tau -q < /dev/null > /dev/null 2>&1; cat -v cli_hl_out.txt; rm -f cli_hl_in.txt cli_hl_out.txt cli_hl.tau"

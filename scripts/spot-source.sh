@@ -1,7 +1,8 @@
 #!/bin/bash
 # Write the Corresponding Source (GPLv3 section 6) of the Spot tools that the
-# tau packages ship: the upstream tarball, the scripts that build it and, for
-# the Windows packages in <out-dir>, the MSYS2 source of their runtime DLLs.
+# tau packages ship: the upstream tarball, the scripts that build it with the
+# patches they apply and, for the Windows packages in <out-dir>, the MSYS2
+# source of their runtime DLLs.
 #
 #   scripts/spot-source.sh <out-dir>
 #
@@ -99,12 +100,14 @@ for u in $(printf '%s\n' ${runtime_urls[@]+"${runtime_urls[@]}"} | sort -u); do
 	echo "spot-source: $OUT/${u##*/}"
 done
 
-# The recipes, and every helper that they source or run with cmake -P.
+# The recipes, the patches, and every helper that they source or run with
+# cmake -P.
 cd "$TOP"
 files=(
 	dev
 	scripts/devrc
 	scripts/dep/*/spot.sh
+	scripts/dep/common/spot/patches/*.patch
 	external/parser/scripts/devrc
 	external/parser/scripts/dep-build
 	external/parser/scripts/store-remote.sh
