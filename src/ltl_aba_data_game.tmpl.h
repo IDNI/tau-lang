@@ -1618,10 +1618,12 @@ struct data_game_solver {
 			priority.push_back(arena.v[i].priority);
 			owner.push_back(arena.v[i].owner);
 			edges.push_back(arena.v[i].edges.size());
+			// i grows, so a repeated edge of i can only have left i as
+			// the last entry; a scan of the whole list was quadratic in a
+			// target many states share
 			for (const auto& e : arena.v[i].edges)
-				if (std::find(preds[e.dst].begin(), preds[e.dst].end(),
-					i) == preds[e.dst].end())
-						preds[e.dst].push_back(i);
+				if (preds[e.dst].empty() || preds[e.dst].back() != i)
+					preds[e.dst].push_back(i);
 		}
 	}
 
