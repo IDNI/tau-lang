@@ -25,6 +25,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
+from starlette.websockets import WebSocketState
 
 from ide.grammar import get_grammar, grammar_to_autocomplete, grammar_to_help_sections
 from ide.llm import (PROVIDERS, nl_to_tau, provider_label, resolve_settings,
@@ -702,12 +703,32 @@ async def ws_repl(ws: WebSocket):
 
     try:
         while True:
-            msg = await ws.receive_json()
+            # the session ends when the REPL exits (the reader has then
+            # sent `exit`), as well as when the client leaves
+            receive = asyncio.ensure_future(ws.receive_json())
+            await asyncio.wait({receive, reader_task},
+                               return_when=asyncio.FIRST_COMPLETED)
+            if not receive.done():
+                receive.cancel()
+                break
+            msg = receive.result()
             if msg.get("type") == "command":
                 cmd = msg.get("data", "")
-                if process.stdin:
+                # A REPL that takes no more input has a command nowhere to
+                # go: say so and end the session, rather than fail on the
+                # closed pipe and drop the connection.
+                try:
+                    if (process.returncode is not None or not process.stdin
+                            or process.stdin.is_closing()):
+                        raise ConnectionResetError
                     process.stdin.write((cmd + "\n").encode())
                     await process.stdin.drain()
+                except (BrokenPipeError, ConnectionResetError):
+                    await ws.send_json({
+                        "type": "error",
+                        "data": "the REPL has ended, so the command was not "
+                                "run; the next command starts a new one"})
+                    break
             elif msg.get("type") == "interrupt":
                 process.send_signal(signal.SIGINT)
             elif msg.get("type") == "close":
@@ -722,6 +743,14 @@ async def ws_repl(ws: WebSocket):
                 await asyncio.wait_for(process.wait(), timeout=3)
             except asyncio.TimeoutError:
                 process.kill()
+        # a session the server ends (its REPL exited, or `close`) closes
+        # normally; one the client ended is closed already
+        if (ws.client_state == WebSocketState.CONNECTED
+                and ws.application_state == WebSocketState.CONNECTED):
+            try:
+                await ws.close()
+            except (RuntimeError, OSError):
+                pass  # the client went away meanwhile
 
 
 async def read_output_loop(process, ws: WebSocket):
