@@ -511,26 +511,32 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 			return std::string(std::istreambuf_iterator<char>(f),
 				std::istreambuf_iterator<char>());
 		};
-		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
-		io_context<node_t> ctx;
-		ctx.add_output_file("o2", tid, path);
-		auto nso_rr = get_nso_rr<node_t>(ctx,
-			tau::get("o1[t] = 1.").value_or(nullptr));
-		REQUIRE(nso_rr.has_value());
-		auto i = interpreter<node_t>::make_interpreter(
-			nso_rr.value().main->get(), ctx);
-		REQUIRE(i.has_value());
-		tref psi = parse_formula("always o2[t]:tau = 1");
-		REQUIRE(psi != nullptr);
-		auto ce = i.value().can_extend(psi);
-		REQUIRE(ce.has_value());
-		CHECK(ce.value());
-		CHECK(contents() == "keep me\n");
-		auto up = i.value().update(psi);
-		REQUIRE(up.has_value());
-		CHECK(up.value());
-		CHECK(contents().empty());
-		fs::remove(path);
+		// The interpreter holds the file open from the commit on. It goes
+		// out of scope before the file is removed: Windows removes no open
+		// file, and fs::remove(path) throws there.
+		{
+			const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+			io_context<node_t> ctx;
+			ctx.add_output_file("o2", tid, path);
+			auto nso_rr = get_nso_rr<node_t>(ctx,
+				tau::get("o1[t] = 1.").value_or(nullptr));
+			REQUIRE(nso_rr.has_value());
+			auto i = interpreter<node_t>::make_interpreter(
+				nso_rr.value().main->get(), ctx);
+			REQUIRE(i.has_value());
+			tref psi = parse_formula("always o2[t]:tau = 1");
+			REQUIRE(psi != nullptr);
+			auto ce = i.value().can_extend(psi);
+			REQUIRE(ce.has_value());
+			CHECK(ce.value());
+			CHECK(contents() == "keep me\n");
+			auto up = i.value().update(psi);
+			REQUIRE(up.has_value());
+			CHECK(up.value());
+			CHECK(contents().empty());
+		}
+		std::error_code ec;
+		fs::remove(path, ec);
 	}
 
 	// A dangling link as the file of a new output: the dry run creates no
