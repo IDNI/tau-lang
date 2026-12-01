@@ -501,6 +501,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// 1 in such an atom is printed without its type, since inference gives
 	// it the type of the rest of the atom: `o1[t]:bv[1] = 1`, not
 	// `o1[t]:bv[1] = 1:bv[1]`.
+	// The operand of a cast is a typing scope of its own: inference types
+	// its 0s and 1s from their own annotations and from nothing around the
+	// cast, so they keep their type there, `(bv[3]) 1:bv[2] = { 7 }:bv[3]`.
+	// To the atom around it the cast is one member, of its target type.
 	std::vector<bool> atom_typed;
 	auto is_atom = [](size_t nt) {
 		switch (nt) {
@@ -515,7 +519,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		while (!todo.empty()) {
 			const auto& n = get(todo.back());
 			todo.pop_back();
-			if (n.is(ba_constant) || n.is(typed)) return true;
+			if (n.is(ba_constant) || n.is(typed) || n.is(bf_cast))
+				return true;
 			if (n.is(variable)) {
 				const size_t ty = n.get_ba_type();
 				if (ty && !is_untyped<node>(ty)
@@ -744,6 +749,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (inc_indent(nt)) indented.insert(ref);
 		if (pretty_printer_all_types && is_atom(nt))
 			atom_typed.push_back(carries_type(ref));
+		if (pretty_printer_all_types && nt == bf_cast)
+			atom_typed.push_back(false);
 		if (syntax_highlight(nt)) highlighted.insert(ref);
 
 		// track the position of the child for on_between
@@ -1117,7 +1124,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			  << " "      << node::name(pnt) << "]";
 #endif
 		// t.print_tree( << "leaving: ") << "\n";
-		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
+		if (pretty_printer_all_types && (is_atom(nt) || nt == bf_cast))
+			atom_typed.pop_back();
 		switch (nt) {
 			case bf_neg:            out("'");
 						last_quant_nt = nul; break;
