@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <thread>
 
@@ -102,9 +103,179 @@ inline bool cut_at_note(std::string& text, std::string_view note) {
 	return false;
 }
 
+// ── checking a strategy against its formula ──────────────────────────────
+
+// The tokens of `ltlfilt --lbt` output: prefix notation, a quoted atom one
+// token.
+inline std::vector<std::string> lbt_tokens(const std::string& text) {
+	std::vector<std::string> tokens;
+	size_t i = 0;
+	while (i < text.size()) {
+		if (std::isspace((unsigned char) text[i])) { ++i; continue; }
+		size_t j = i + 1;
+		if (text[i] == '"') {
+			// size_t steps: gcc takes `? 2 : 1` for an int that may be
+			// negative and reports the += under -Wsign-conversion
+			while (j < text.size() && text[j] != '"')
+				j += text[j] == '\\' ? size_t{ 2 } : size_t{ 1 };
+			j = std::min(j + 1, text.size());
+		} else while (j < text.size()
+			&& !std::isspace((unsigned char) text[j])) ++j;
+		tokens.push_back(text.substr(i, j - i));
+		i = j;
+	}
+	return tokens;
+}
+
+// How many operands the LBT token takes; nullopt when it is no token.
+inline std::optional<int> lbt_arity(const std::string& t) {
+	if (t == "!" || t == "X" || t == "F" || t == "G") return 1;
+	if (t == "&" || t == "|" || t == "i" || t == "e" || t == "^"
+		|| t == "U" || t == "V" || t == "W" || t == "M") return 2;
+	if (t == "t" || t == "f") return 0;
+	if (t.size() >= 2 && t.front() == '"' && t.back() == '"') return 0;
+	if (t.size() >= 2 && t.front() == 'p' && std::all_of(t.begin() + 1,
+		t.end(), [](unsigned char c) { return std::isdigit(c); }))
+			return 0;
+	return std::nullopt;
+}
+
+// The formulas no run of a strategy may satisfy, in LBT syntax: for the
+// formula of the tokens, read as `A1 -> (... (Ak -> (C1 & ... & Cm)))`,
+// one `A1 & ... & Ak & !Ci` per conjunct, a G over a conjunction giving one
+// G per conjunct of it. nullopt when the tokens are not one formula.
+inline std::optional<std::vector<std::string>> violation_formulas(
+	const std::vector<std::string>& tokens)
+{
+	const size_t n = tokens.size();
+	// end[i]: the token after the subformula that starts at i
+	std::vector<size_t> end(n);
+	for (size_t i = n; i-- > 0; ) {
+		const auto arity = lbt_arity(tokens[i]);
+		if (!arity) return std::nullopt;
+		end[i] = i + 1;
+		for (int k = 0; k < *arity; ++k) {
+			if (end[i] >= n) return std::nullopt;
+			end[i] = end[end[i]];
+		}
+	}
+	if (n == 0 || end[0] != n) return std::nullopt;
+	auto span = [&](size_t i) {
+		std::string s = tokens[i];
+		for (size_t j = i + 1; j < end[i]; ++j) s += " " + tokens[j];
+		return s;
+	};
+	std::string assumed;
+	size_t goal = 0;
+	while (tokens[goal] == "i") {
+		assumed += "& " + span(goal + 1) + " ";
+		goal = end[goal + 1];
+	}
+	std::vector<std::string> out;
+	std::set<std::string> seen;
+	// subformulas still to split, with whether a G stands over them
+	std::vector<std::pair<size_t, bool>> todo{ { goal, false } };
+	while (!todo.empty()) {
+		const auto [i, under_g] = todo.back();
+		todo.pop_back();
+		if (tokens[i] == "&") {
+			todo.emplace_back(end[i + 1], under_g);
+			todo.emplace_back(i + 1, under_g);
+		} else if (tokens[i] == "G"
+			&& (tokens[i + 1] == "&" || tokens[i + 1] == "G")) {
+			todo.emplace_back(i + 1, true);
+		} else {
+			std::string f = assumed + "! "
+				+ (under_g ? "G " : "") + span(i);
+			if (seen.insert(f).second) out.push_back(std::move(f));
+		}
+	}
+	return out;
+}
+
+inline result<bool> strategy_satisfies(const std::string& formula,
+	const std::string& hoa, int timeout_sec)
+{
+	result<bool> r;
+	auto zero = [](int c) { return c == 0; };
+	TAU_TRY(auto ftmp, fs::temp_file::create("tau_lang", formula + "\n"));
+	TAU_TRY(auto lbt, spawn_capture({"ltlfilt", "--lbt", "-F",
+		ftmp.path()}, timeout_sec, zero));
+	const auto checks = violation_formulas(lbt_tokens(lbt));
+	if (!checks)
+		return r.with_error(code::solver_error, "ltlfilt printed no "
+			"formula the strategy check can take apart",
+			{{label::value, truncate_for_message(lbt)}});
+	std::string text;
+	for (const auto& c : *checks) text += c + "\n";
+	TAU_TRY(auto ctmp, fs::temp_file::create("tau_lang", text));
+	// any automaton of the language will do, so the cheapest translation
+	TAU_TRY(auto automata, spawn_capture({"ltl2tgba", "--any", "--low",
+		"--lbt-input", "-F", ctmp.path()}, timeout_sec, zero));
+	TAU_TRY(auto atmp, fs::temp_file::create("tau_check", automata));
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
+	// --intersect keeps the automata that share a word with the strategy;
+	// -c counts them, and exits 1 when there are none
+	TAU_TRY(auto count, spawn_capture({"autfilt",
+		"--intersect=" + stmp.path(), "-c", atmp.path()}, timeout_sec,
+		[](int c) { return c == 0 || c == 1; }));
+	while (!count.empty() && std::isspace((unsigned char) count.back()))
+		count.pop_back();
+	if (count.empty() || !std::all_of(count.begin(), count.end(),
+		[](unsigned char c) { return std::isdigit(c); }))
+			return r.with_error(code::solver_error,
+				"autfilt printed no count of automata",
+				{{label::value, truncate_for_message(count)}});
+	return r.with_value(count == "0");
+}
+
+inline result<bool> strategy_answers_every_input(const std::string& hoa,
+	const std::vector<std::string>& outs, int timeout_sec)
+{
+	result<bool> r;
+	auto zero = [](int c) { return c == 0; };
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
+	// Two calls: autfilt tests --is-complete on the automaton it reads,
+	// before its transformations, so the projection is made first.
+	std::vector<std::string> argv{ "autfilt", "--remove-unreachable-states" };
+	if (!outs.empty()) {
+		std::string list;
+		for (const auto& o : outs) list += (list.empty() ? "" : ",") + o;
+		argv.push_back("--remove-ap=" + list);
+	}
+	argv.push_back(stmp.path());
+	TAU_TRY(auto projected, spawn_capture(argv, timeout_sec, zero));
+	TAU_TRY(auto ptmp, fs::temp_file::create("tau_strategy", projected));
+	// --is-complete keeps a complete automaton; -c counts, and exits 1
+	// when none is kept
+	TAU_TRY(auto count, spawn_capture({ "autfilt", "--is-complete", "-c",
+		ptmp.path() }, timeout_sec, [](int c) { return c == 0 || c == 1; }));
+	while (!count.empty() && std::isspace((unsigned char) count.back()))
+		count.pop_back();
+	if (count != "0" && count != "1")
+		return r.with_error(code::solver_error,
+			"autfilt printed no count of automata",
+			{{label::value, truncate_for_message(count)}});
+	return r.with_value(count == "1");
+}
+
+// The constructions of ltlsynt (`--algo=`) in the order they are asked for
+// a strategy that satisfies its formula: @p first, the one of the call,
+// then the others. An empty name is the default of ltlsynt, which is `lar`.
+inline std::vector<std::string> strategy_constructions(
+	const std::string& first)
+{
+	std::vector<std::string> algos{ first };
+	const std::string asked = first.empty() ? "lar" : first;
+	for (const char* a : { "acd", "ps", "ds", "sd", "lar.old", "lar" })
+		if (asked != a) algos.emplace_back(a);
+	return algos;
+}
+
 // ── public surface ───────────────────────────────────────────────────────
 
-inline result<synthesis_verdict> synthesize(const std::string& formula,
+// One ltlsynt call of `synthesize`, without the check of `opts.check`.
+inline result<synthesis_verdict> synthesize_once(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
 	const synthesis_options& opts)
@@ -177,6 +348,85 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 				{{label::value, truncate_for_message(verdict->body)}});
 	}
 	return r.with_value(synthesis_verdict{true, std::move(verdict->body)});
+}
+
+inline result<synthesis_verdict> synthesize(const std::string& formula,
+	const std::vector<std::string>& ins,
+	const std::vector<std::string>& outs, int timeout_sec,
+	const synthesis_options& opts)
+{
+	auto first = synthesize_once(formula, ins, outs, timeout_sec, opts);
+	// ltlsynt checks an AIGER circuit, and a strategy asked with --verify,
+	// itself; an unrealizable answer has no strategy
+	if (!opts.check || opts.aiger || opts.verify || !first.has_value()
+		|| !first.value().realizable) return first;
+	// The verdict is ltlsynt's, and its strategy is used only when it
+	// satisfies the formula: Spot 2.16 answers some formulas REALIZABLE,
+	// rightly, with a strategy of its default construction that does not.
+	// A wrong strategy would be run, and the check of a strategy against
+	// the data would trust it.
+	result<synthesis_verdict> r;
+	const auto algos = strategy_constructions(opts.algo);
+	auto name = [](const std::string& a) {
+		return a.empty() ? std::string("the default construction")
+			: "--algo=" + a;
+	};
+	for (size_t k = 0; k < algos.size(); ++k) {
+		synthesis_options now = opts;
+		now.algo = algos[k];
+		// each further construction is one more launch of ltlsynt
+		if (k > 0) r.report().count("ltlsynt_relaunches", (size_t) 1);
+		auto got = k == 0 ? std::move(first) : synthesize_once(formula,
+			ins, outs, timeout_sec, now);
+		if (!got.has_value() || !got.value().realizable) {
+			const bool answered = got.has_value();
+			append_rejected_candidate(r, answered
+				? "ltlsynt answered UNREALIZABLE after REALIZABLE"
+				: "ltlsynt gave no strategy", name(algos[k]),
+				std::move(got).report());
+			continue;
+		}
+		auto checked = strategy_satisfies(formula, got.value().hoa,
+			timeout_sec);
+		if (!checked.has_value()) {
+			// no rejection: the same tools would fail on the strategy
+			// of another construction
+			r.append(std::move(got).report());
+			r.merge(std::move(checked));
+			return r.with_error(code::solver_error, "the strategy of "
+				"ltlsynt could not be checked against its formula "
+				"(ltl-verify-strategy; false uses it unchecked); the "
+				"realizability of this specification is UNKNOWN");
+		}
+		bool satisfies = checked.value();
+		r.append(std::move(checked).report());
+		// its runs satisfy the formula, and it has a run for every input
+		if (satisfies) {
+			auto answers = strategy_answers_every_input(
+				got.value().hoa, outs, timeout_sec);
+			if (!answers.has_value()) {
+				r.append(std::move(got).report());
+				r.merge(std::move(answers));
+				return r.with_error(code::solver_error, "the strategy of "
+					"ltlsynt could not be checked against its inputs "
+					"(ltl-verify-strategy; false uses it unchecked); the "
+					"realizability of this specification is UNKNOWN");
+			}
+			satisfies = answers.value();
+		}
+		if (satisfies) {
+			synthesis_verdict v = std::move(got.value());
+			r.append(std::move(got).report());
+			return r.with_value(std::move(v));
+		}
+		r.report().count("ltlsynt_rejected_strategies", (size_t) 1);
+		append_rejected_candidate(r, "the strategy does not satisfy the "
+			"formula", name(algos[k]), std::move(got).report());
+	}
+	return r.with_error(code::solver_error, "ltlsynt answered REALIZABLE, "
+		"and no construction of it gave a strategy that satisfies the "
+		"formula (ltl-verify-strategy); the realizability of this "
+		"specification is UNKNOWN");
 }
 
 inline result<std::string> synthesize_game(const std::string& formula,

@@ -1085,6 +1085,7 @@ if(TAU_BUILD_EXECUTABLE AND TAU_SPOT_PREFIX)
 			"${TAU_SPOT_PREFIX}/bin/ltlsynt${_tau_spot_exe}"
 			"${TAU_SPOT_PREFIX}/bin/autfilt${_tau_spot_exe}"
 			"${TAU_SPOT_PREFIX}/bin/ltlfilt${_tau_spot_exe}"
+			"${TAU_SPOT_PREFIX}/bin/ltl2tgba${_tau_spot_exe}"
 		DESTINATION "libexec/tau/spot" COMPONENT ${TAU_PKG_COMPONENT})
 	install(DIRECTORY "${TAU_SPOT_PREFIX}/share/licenses/"
 		DESTINATION "${TAU_PKG_DOCS_DESTINATION}/licenses"

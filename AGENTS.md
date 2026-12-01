@@ -59,9 +59,9 @@ system curl. Spot is a host tool, never linked. Configure keeps an `ltlsynt` of
 the `PATH` only when it is Spot 2.16 or later, the version the `ltl-witness`
 game needs, and passes the probe of the `to_parity()` defect that
 `0001-to_parity-prefix-after-degeneralization.patch` fixes. Otherwise the store
-package supplies `ltlsynt`/`autfilt`/`ltlfilt` and configure publishes its `bin`
+package supplies `ltlsynt`/`autfilt`/`ltlfilt`/`ltl2tgba` and configure publishes its `bin`
 as `TAU_SPOT_BIN` (the tests set it too). A package build always takes the store
-package and installs the three tools and their licenses in `libexec/tau/spot`.
+package and installs the four tools and their licenses in `libexec/tau/spot`.
 tau looks in `TAU_SPOT_BIN` (the `spot-bin` option), then in that folder, then
 on `PATH`, so a test with stub tools names their folder as `TAU_SPOT_BIN`.
 The store package is Spot 2.16.3 with the patches of
@@ -478,7 +478,7 @@ What algebras stand on, and no algebra itself — no manifest, no descriptor, no
   symbol table; core's `tau_bdd.h` uses it directly, so it is in `tau.h`
 - `cvc5/` — the CVC5 wrapper bv and hsb share; deliberately **out** of `tau.h`,
   so an out-of-tree BA needs no CVC5 headers to include it
-- `spot/` — the Spot wrapper for `ltlsynt`, `autfilt` and `ltlfilt`. LTL
+- `spot/` — the Spot wrapper for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba`. LTL
   synthesis runs these tools as processes, so this backend links no library
 
 A backend is compiled and linked only when a pack member asks for it, through

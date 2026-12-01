@@ -484,6 +484,11 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_minimize_strategy,
 			"Merge the bisimilar states of each strategy ltlsynt "
 			"returns (--ltl-minimize-strategy); off by default." },
+		{ "set_ltl_verify_strategy",
+			&tau_api::set_ltl_verify_strategy,
+			"Check each strategy ltlsynt returns against its formula "
+			"and ask its other constructions when it does not satisfy "
+			"it (--ltl-verify-strategy); off by default." },
 		{ "set_step_definitional_propagation",
 			&tau_api::set_step_definitional_propagation,
 			"Propagate the constants a step formula determines "

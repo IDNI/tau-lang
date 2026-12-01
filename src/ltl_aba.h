@@ -137,6 +137,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_parameters_param));
 	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(ltl_minimize_strategy_param ? 1 : 0);
+	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
 	mix(ltl_fixed_step_split_max_bits());
 	mix((size_t) ltl_max_game_aps());

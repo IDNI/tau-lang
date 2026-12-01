@@ -437,6 +437,22 @@ TEST_SUITE("Tau API - runtime limits") {
 		ltl_minimize_strategy_param = saved;
 	}
 
+	// ltl-verify-strategy ships off, round-trips and moves the fingerprint.
+	TEST_CASE("ltl verify strategy ships off and round-trips") {
+		const bool saved = ltl_verify_strategy_param;
+		CHECK_FALSE( ltl_verify_strategy_param );
+		CHECK_FALSE( ltlsynt_options().check );
+		const auto base = verdict_budget_fingerprint<node_t>();
+		tau_api::set_ltl_verify_strategy(true);
+		CHECK( ltl_verify_strategy_param );
+		CHECK( ltlsynt_options().check );
+		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		tau_api::set_ltl_verify_strategy(false);
+		CHECK_FALSE( ltl_verify_strategy_param );
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_verify_strategy_param = saved;
+	}
+
 	// An algebra's options steer how its formulas are decided, and the
 	// memos are keyed on the formula alone, so each write moves it.
 	TEST_CASE("BA options and preprocessing are part of the budget fingerprint") {

@@ -121,7 +121,7 @@ inline std::string win_quote_arg(const std::string& arg) {
 
 // spot-bin first (the store package's bin dir, set by configure), then the
 // Spot folder of a package, then PATH. Never link Spot; only exec
-// ltlsynt/autfilt/ltlfilt. SearchPathA with a null base searches the current
+// ltlsynt/autfilt/ltlfilt/ltl2tgba. SearchPathA with a null base searches the current
 // directory before PATH, so the walk is explicit: an ltlsynt.exe dropped
 // beside tau must not be picked up. A @p name with a path separator is
 // taken as is. Writes the full path into @p exe (size @p exe_sz) and returns
