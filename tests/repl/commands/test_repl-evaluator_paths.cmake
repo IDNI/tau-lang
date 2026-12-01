@@ -236,14 +236,14 @@ foreach(_case IN LISTS _ep_cases)
 	list(GET _case 1 _script)
 	list(GET _case 2 _regex)
 	add_raw_repl_test(evaluator_paths-compile_${_what}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/sdk/cmake && touch $d/sdk/TauConfig.cmake $d/sdk/tau-sdk-deps.cmake && cp ${_ep_scripts}/${_script}.cmake $d/sdk/cmake/tau-compile.cmake && ${TAU_RUN} compile --sdk-dir $d/sdk $d/s.tau -o $d/prog; r=$?; cat $d/s.tau.build/compile.log; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/sdk/cmake && touch $d/sdk/TauConfig.cmake $d/sdk/tau-sdk-deps.cmake && cp \"${_ep_scripts}/${_script}.cmake\" $d/sdk/cmake/tau-compile.cmake && ${TAU_RUN} compile --sdk-dir $d/sdk $d/s.tau -o $d/prog; r=$?; cat $d/s.tau.build/compile.log; rm -rf $d; exit $r"
 		"${_regex}" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 endforeach()
 
 # A program that cannot replace the output (a directory with content there)
 # stays beside it under its temporary name, and compile says so.
 add_raw_repl_test(evaluator_paths-compile_output_is_a_directory
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/sdk/cmake $d/prog/keep && touch $d/sdk/TauConfig.cmake && cp ${_ep_scripts}/native.cmake $d/sdk/cmake/tau-compile.cmake && ${TAU_RUN} compile --sdk-dir $d/sdk $d/s.tau -o $d/prog; [ -f $d/prog.tau-build ] && echo BUILT_LEFT_BESIDE; rm -rf $d"
+	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/sdk/cmake $d/prog/keep && touch $d/sdk/TauConfig.cmake && cp \"${_ep_scripts}/native.cmake\" $d/sdk/cmake/tau-compile.cmake && ${TAU_RUN} compile --sdk-dir $d/sdk $d/s.tau -o $d/prog; [ -f $d/prog.tau-build ] && echo BUILT_LEFT_BESIDE; rm -rf $d"
 	"compile: cannot move [^\n]*prog\\.tau-build to [^\n]*prog .*the program is left there.*BUILT_LEFT_BESIDE"
 	FAIL_REGEX "produced no" REQUIRES hostfs subprocess)
 
@@ -275,7 +275,7 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 		list(GET _case 3 _marker)
 		list(GET _case 4 _regex)
 		add_raw_repl_test(evaluator_paths-compile_${_what}
-			"d=$(mktemp -d ${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX) && mkdir $d/bin && { ln ${_ep_tau} $d/bin/tau 2>/dev/null || cp ${_ep_tau} $d/bin/tau; } && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/${_box}/cmake && touch $d/${_box}/TauConfig.cmake && cp ${_ep_scripts}/native.cmake $d/${_box}/cmake/tau-compile.cmake && ${_marker} && $d/bin/tau compile ${_preset} $d/s.tau -o $d/prog; r=$?; cat $d/s.tau.build/compile.log; rm -rf $d; exit $r"
+			"d=$(mktemp -d \"${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX\") && mkdir $d/bin && { ln \"${_ep_tau}\" $d/bin/tau 2>/dev/null || cp \"${_ep_tau}\" $d/bin/tau; } && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/${_box}/cmake && touch $d/${_box}/TauConfig.cmake && cp \"${_ep_scripts}/native.cmake\" $d/${_box}/cmake/tau-compile.cmake && ${_marker} && $d/bin/tau compile ${_preset} $d/s.tau -o $d/prog; r=$?; cat $d/s.tau.build/compile.log; rm -rf $d; exit $r"
 			"${_regex}" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 	endforeach()
 endif()

@@ -245,7 +245,7 @@ if(EXISTS "${CMAKE_BINARY_DIR}/sdk/TauConfig.cmake")
 	# with --preset and TAU_SDK_DIR, the SDK of the environment drives a
 	# cross configure, which the unknown generator fails the same way
 	add_raw_repl_test(compile_verb-preset_with_sdk_dir_env
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && TAU_SDK_DIR=${CMAKE_BINARY_DIR}/sdk ${TAU_RUN} compile $d/s.tau --preset debug-arm64 -G NoSuchGenerator -o $d/prog; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && TAU_SDK_DIR=\"${CMAKE_BINARY_DIR}/sdk\" ${TAU_RUN} compile $d/s.tau --preset debug-arm64 -G NoSuchGenerator -o $d/prog; r=$?; rm -rf $d; exit $r"
 		"compile: the cmake build failed" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 endif()
 
