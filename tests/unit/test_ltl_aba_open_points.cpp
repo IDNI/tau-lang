@@ -26,8 +26,8 @@
 
 using namespace idni::tau_lang;
 
-// The cases spawn processes and put stub tools on PATH (mkdtemp, chmod,
-// setenv), which neither Windows nor Emscripten offers.
+// The cases spawn processes and put stub tools in spot-bin (mkdtemp,
+// chmod, setenv), which neither Windows nor Emscripten offers.
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 
 #include <sys/stat.h>
@@ -61,10 +61,13 @@ double seconds_since(std::chrono::steady_clock::time_point t0) {
 		std::chrono::steady_clock::now() - t0).count();
 }
 
-// The path of `tool` where tau finds it: on the current PATH, else in
-// spot-bin, the bin folder of the Spot store package. Empty when it is in
-// neither.
+// The path of `tool` where tau finds it: in spot-bin, the bin folder of the
+// Spot store package, else on the current PATH. Empty when it is in neither.
 std::string tool_path(const std::string& tool) {
+	if (!spot_bin_param.empty()) {
+		const std::string full = spot_bin_param + "/" + tool;
+		if (access(full.c_str(), X_OK) == 0) return full;
+	}
 	std::string out;
 	if (FILE* p = popen(("command -v " + tool).c_str(), "r")) {
 		char buf[4096];
@@ -73,11 +76,6 @@ std::string tool_path(const std::string& tool) {
 	}
 	while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
 		out.pop_back();
-	if (!out.empty()) return out;
-	if (!spot_bin_param.empty()) {
-		const std::string full = spot_bin_param + "/" + tool;
-		if (access(full.c_str(), X_OK) == 0) return full;
-	}
 	return out;
 }
 
@@ -95,10 +93,12 @@ std::vector<std::string> read_lines(const std::string& path) {
 	return out;
 }
 
-// Scripts put first on PATH for the lifetime of the object. `@REAL_x@` in a
-// script is replaced by the path `x` had before, `@DIR@` by the directory.
+// Scripts in a folder that is spot-bin for the lifetime of the object, so tau
+// finds them first; the folder spot-bin named before goes first on PATH.
+// `@REAL_x@` in a script is replaced by the path `x` had before, `@DIR@` by
+// the directory.
 struct path_stubs {
-	std::string dir, saved_path;
+	std::string dir, saved_path, saved_spot_bin;
 	explicit path_stubs(const std::map<std::string, std::string>& scripts) {
 		char tmpl[] = "/tmp/tau_ltl_op_XXXXXX";
 		char* d = mkdtemp(tmpl);
@@ -121,9 +121,13 @@ struct path_stubs {
 			std::ofstream(f) << text;
 			chmod(f.c_str(), 0755);
 		}
-		setenv("PATH", (dir + ":" + saved_path).c_str(), 1);
+		saved_spot_bin = spot_bin_param;
+		if (!saved_spot_bin.empty()) setenv("PATH",
+			(saved_spot_bin + ":" + saved_path).c_str(), 1);
+		spot_bin_param = dir;
 	}
 	~path_stubs() {
+		spot_bin_param = saved_spot_bin;
 		setenv("PATH", saved_path.c_str(), 1);
 		std::error_code ec;
 		std::filesystem::remove_all(dir, ec);
@@ -436,7 +440,7 @@ TEST_SUITE("spawn_capture failures") {
 			[](int) { return true; });
 		REQUIRE_FALSE(r.has_value());
 		const auto text = report_text(r.report());
-		CHECK(text.find("was not found on PATH") != std::string::npos);
+		CHECK(text.find("was not found") != std::string::npos);
 		CHECK(text.find("tau-no-such-binary") != std::string::npos);
 	}
 

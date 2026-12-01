@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test stub standing in for Spot's ltlsynt. TAU_STUB_LTLSYNT names what it
 # answers that real ltlsynt never does; every other call goes to the real
-# ltlsynt, the next one on PATH or in TAU_SPOT_BIN.
+# ltlsynt, the next one on PATH.
 #   d_unrealizable      UNREALIZABLE for a strategy whose outputs are d_
 #                       props only (Algorithm D's strategy call)
 #   aiger_no_circuit    for `--aiger`, a verified text that is no circuit
@@ -149,7 +149,5 @@ for d in $PATH; do
 	if [ -x "$d/ltlsynt" ]; then IFS=$old_ifs; exec "$d/ltlsynt" "$@"; fi
 done
 IFS=$old_ifs
-[ -n "$TAU_SPOT_BIN" ] && [ -x "$TAU_SPOT_BIN/ltlsynt" ] \
-	&& exec "$TAU_SPOT_BIN/ltlsynt" "$@"
 echo "odd_ltlsynt stub: no real ltlsynt found" >&2
 exit 2

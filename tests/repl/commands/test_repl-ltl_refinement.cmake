@@ -156,7 +156,7 @@ add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
 # An ltlfilt that prints no LTLf translation, and answers each tautology
 # question `0 ` with a trailing blank (tests/repl/stubs/odd_ltlfilt).
 if(NOT WIN32)
-	set(_odd_ltlfilt "PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt:$PATH")
+	set(_odd_ltlfilt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"set ltl-semantics finite. realizable F(o1[t]:bv[1] = 1)\""
 		"ltlfilt printed no formula for an LTLf formula.*UNKNOWN"
@@ -169,7 +169,7 @@ if(NOT WIN32)
 	# an ltlfilt answering one line for several formulas is an error, not a
 	# verdict (tests/repl/stubs/short_ltlfilt)
 	add_raw_repl_test(ltl_refinement-ltlfilt_line_count_mismatch_is_an_error
-		"PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/short_ltlfilt:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\""
+		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/short_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\""
 		"ltlfilt printed a line count other than the number of formulas"
 		FAIL_REGEX "Aborted|core dumped|Assertion" REQUIRES ltlsynt)
 endif()
@@ -224,7 +224,7 @@ add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
 # leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-algorithm_d_strategy_refused_falls_to_algorithm_a
-		"TAU_STUB_LTLSYNT=d_unrealizable PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
+		"TAU_STUB_LTLSYNT=d_unrealizable TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
 		"\\[ltl_aba\\] REALIZABLE\n.*: T"
 		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
 endif()
@@ -260,7 +260,7 @@ add_repl_test(ltl_refinement-qlt_join_side_is_a_conjunction
 # be written, or not flushed, is a warning that keeps the verdict.
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-export_strategy_dot_without_autfilt
-		"TAU_STUB_LTLSYNT=autfilt_fails PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
+		"TAU_STUB_LTLSYNT=autfilt_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
 		"=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1.*: T|: T.*=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1"
 		FAIL_REGEX "STRATEGY DOT|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	add_repl_test(ltl_refinement-export_strategy_file_flush_failure
@@ -277,18 +277,18 @@ add_repl_test(ltl_refinement-export_strategy_file_unwritable
 # than Spot prints (tests/repl/stubs/odd_ltlsynt).
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-ltl_traces_an_edgeless_strategy_state
-		"TAU_STUB_LTLSYNT=edgeless PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"set ltl-data-game-max-nodes 1. ltl F(o1[t]:bv[1] = 1)\""
+		"TAU_STUB_LTLSYNT=edgeless TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-data-game-max-nodes 1. ltl F(o1[t]:bv[1] = 1)\""
 		"Strategy: 1 state\\(s\\), initial state 0\n[^\n]*\n  state 0:\n    \\(no outgoing edges\\)"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES ltlsynt)
 	# a strategy the run shows to violate the spec makes the verdict unknown,
 	# and the report closes its self-check scope before it leaves; an input
 	# the strategy never reads is drawn, so a clause over it is checked too
 	add_raw_repl_test(ltl_refinement-self_check_catches_a_lying_game
-		"TAU_STUB_LTLSYNT=lying PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 1))\""
+		"TAU_STUB_LTLSYNT=lying TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 1))\""
 		"UNKNOWN: the strategy found for this specification violates it when run"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	add_raw_repl_test(ltl_refinement-self_check_draws_unread_inputs
-		"TAU_STUB_LTLSYNT=lying_input PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"TAU_STUB_LTLSYNT=lying_input TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
 		"violates always \\(!i1\\[t\\]:bv\\[1\\] = 1 \\|\\| o1"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 endif()

@@ -8,16 +8,6 @@ include_guard(GLOBAL)
 # decides when a producer runs.
 include("${CMAKE_CURRENT_LIST_DIR}/../external/parser/cmake/tau-store.cmake")
 
-# A gcc configure on Linux takes the packages of the clang one: both share
-# libstdc++, and the parser SDK carries fat LTO objects gcc can link.
-function(tau_deps_gcc_takes_clang_packages out)
-	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND TAU_DEPS_TARGET MATCHES "^linux-")
-		set(${out} TRUE PARENT_SCOPE)
-	else()
-		set(${out} FALSE PARENT_SCOPE)
-	endif()
-endfunction()
-
 # Compiler and flag arguments every producer receives, so no producer reads a
 # compiler from the environment. Every build type passes the release flags, so
 # a devel or debug configure uses the packages of the release one. An optional
@@ -31,21 +21,9 @@ function(_tau_deps_toolchain_args out)
 	# same store id, as the host producer command.
 	string(STRIP "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}" _cflags)
 	string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}" _cxxflags)
-	set(_cc "${CMAKE_C_COMPILER}")
-	set(_cxx "${CMAKE_CXX_COMPILER}")
-	tau_deps_gcc_takes_clang_packages(_clang_packages)
-	if(_clang_packages)
-		find_program(_clang clang NO_CACHE)
-		find_program(_clangxx clang++ NO_CACHE)
-		if(NOT _clang OR NOT _clangxx)
-			message(FATAL_ERROR "a gcc configure on Linux builds its packages with clang and clang++")
-		endif()
-		set(_cc "${_clang}")
-		set(_cxx "${_clangxx}")
-	endif()
 	set(_args
-		"-DTAU_DEP_CC=${_cc}"
-		"-DTAU_DEP_CXX=${_cxx}"
+		"-DTAU_DEP_CC=${CMAKE_C_COMPILER}"
+		"-DTAU_DEP_CXX=${CMAKE_CXX_COMPILER}"
 		"-DTAU_DEP_CFLAGS=${_cflags}"
 		"-DTAU_DEP_CXXFLAGS=${_cxxflags}"
 		"-DTAU_DEP_TARGET=${_target}")
@@ -371,10 +349,11 @@ function(tau_deps_resolve_curl)
 endfunction()
 
 # Spot is a host tool Tau only execs (ltlsynt, autfilt, ltlfilt); nothing
-# links it. A host that already has ltlsynt on PATH -- apt, brew, conda --
-# uses that, except in a package build, and configure fails when it is older
-# than Spot 2.16. Otherwise the store package supplies
-# the tools, and configure publishes its bin directory as TAU_SPOT_BIN. The Windows targets always take
+# links it. A host ltlsynt on PATH -- apt, brew, conda -- is kept when it is
+# Spot 2.16 or later and passes the probe of the to_parity() defect that the
+# store package is patched for, except in a package build. Otherwise the store
+# package supplies the tools, and configure publishes its bin directory as
+# TAU_SPOT_BIN, which tau searches before PATH. The Windows targets always take
 # the package: a host PATH tool cannot carry the runtime DLLs of the PE, and wine
 # cannot load an ELF.
 #
@@ -404,26 +383,35 @@ function(tau_deps_resolve_spot)
 	find_program(TAU_HOST_LTLSYNT ltlsynt NO_CACHE)
 	if(TAU_HOST_LTLSYNT AND NOT TAU_DEPS_TARGET IN_LIST _windows_targets
 			AND NOT _package_ships_spot)
-		# tau execs the PATH ltlsynt before TAU_SPOT_BIN, so the store package
-		# cannot stand in for an old one: refuse it. The ltl-witness game runs
-		# `--semantics=Moore`, which Spot has since 2.16.
+		# The ltl-witness game runs `--semantics=Moore`, which Spot has since
+		# 2.16. --verify exits with 2 on the probe formula when to_parity()
+		# has the defect that
+		# 0001-to_parity-prefix-after-degeneralization.patch fixes.
 		set(_spot_min_version 2.16)
-		set(_spot_fix "Install Spot >= ${_spot_min_version}, or take "
-			"ltlsynt off PATH so that configure builds the store package")
+		set(_host_spot_refused "")
 		execute_process(COMMAND "${TAU_HOST_LTLSYNT}" --version
 			OUTPUT_VARIABLE _ltlsynt_version ERROR_QUIET
 			RESULT_VARIABLE _ltlsynt_rc)
 		if(NOT _ltlsynt_rc EQUAL 0
 				OR NOT _ltlsynt_version MATCHES "\\(spot\\) ([0-9]+\\.[0-9]+(\\.[0-9]+)?)")
-			message(FATAL_ERROR "${TAU_HOST_LTLSYNT} --version gives no Spot "
-				"version. " ${_spot_fix})
+			set(_host_spot_refused "gives no Spot version")
+		elseif(CMAKE_MATCH_1 VERSION_LESS _spot_min_version)
+			set(_host_spot_refused "is Spot ${CMAKE_MATCH_1}, older than ${_spot_min_version}")
+		else()
+			set(_host_spot_version "${CMAKE_MATCH_1}")
+			execute_process(COMMAND "${TAU_HOST_LTLSYNT}"
+					-f "!b & (FGb | (GFc & FG!a) | G(Fa & F!c))" --outs=a,b,c --verify
+				OUTPUT_QUIET ERROR_QUIET TIMEOUT 60
+				RESULT_VARIABLE _ltlsynt_verify_rc)
+			if(NOT _ltlsynt_verify_rc EQUAL 0)
+				set(_host_spot_refused "is Spot ${_host_spot_version}, whose to_parity() returns a strategy that breaks its formula")
+			endif()
 		endif()
-		if(CMAKE_MATCH_1 VERSION_LESS _spot_min_version)
-			message(FATAL_ERROR "${TAU_HOST_LTLSYNT} is Spot ${CMAKE_MATCH_1}; "
-				"tau needs Spot >= ${_spot_min_version}. " ${_spot_fix})
+		if(NOT _host_spot_refused)
+			message(STATUS "Spot ${_host_spot_version} from PATH: ${TAU_HOST_LTLSYNT}")
+			return()
 		endif()
-		message(STATUS "Spot ${CMAKE_MATCH_1} from PATH: ${TAU_HOST_LTLSYNT}")
-		return()
+		message(STATUS "${TAU_HOST_LTLSYNT} ${_host_spot_refused}: taking the store package")
 	endif()
 	if(TAU_DEPS_TARGET STREQUAL "windows-x86_64-mingw")
 		tau_deps_producer_script(_spot_producer "${PROJECT_SOURCE_DIR}" spot

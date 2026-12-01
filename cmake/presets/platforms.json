@@ -45,22 +45,6 @@
 			}
 		},
 		{
-			"name": "_toolchain-msvc",
-			"hidden": true,
-			"cacheVariables": {
-				"CMAKE_C_COMPILER": "cl",
-				"CMAKE_CXX_COMPILER": "cl"
-			}
-		},
-		{
-			"name": "_toolchain-msvc-arm64",
-			"hidden": true,
-			"cacheVariables": {
-				"CMAKE_C_COMPILER": "cl",
-				"CMAKE_CXX_COMPILER": "cl"
-			}
-		},
-		{
 			"name": "_toolchain-clang-cl",
 			"hidden": true,
 			"generator": "Ninja",

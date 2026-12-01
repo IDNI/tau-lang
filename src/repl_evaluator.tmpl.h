@@ -1014,13 +1014,40 @@ void repl_evaluator<BAs...>::continue_running(
 				reprompt();
 				return; // suspend: wait for the answer
 			}
+			// A read that failed on a stream reading a file: no prompt can
+			// ask a file again, and asking the console value again would
+			// read the file's next row in its place.
+			auto file_read_failed = [&](const report& rep) {
+				if (!step_read_failed(rep)) return false;
+				for (const auto& nd : rep.nodes()) {
+					auto name = node_attr_text(rep, nd, label::name);
+					if (!name) continue;
+					for (const auto& [v, sid] : running->interp.ctx.inputs)
+						if (sid != 0
+							&& get_var_name<node>(v->get()) == *name)
+								return true;
+				}
+				return false;
+			};
 			// no awaiting stream: a rejected value is asked again, with or
 			// without a step budget
-			if (first && retry) {
+			if (first && retry && !file_read_failed(st.report())) {
 				st.print(out);
 				pending = *retry;
 				reprompt();
 				return; // suspend: wait for the answer
+			}
+			// A value no prompt can ask again, such as a row of a file that
+			// does not parse, is an error of the run and not the end of its
+			// input: report it and end the run.
+			if (!running->interp.input_ended
+				&& step_read_failed(st.report()))
+			{
+				st.print(err);
+				s.close();
+				running.reset();
+				error = true;
+				return;
 			}
 			// Ended before budget (e.g. input EOF): stop, do not prompt.
 			if (running->steps_to_run) return;

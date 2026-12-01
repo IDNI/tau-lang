@@ -60,14 +60,15 @@ def test_timeout_is_unknown(real):
 				f'case "$1" in --version) exec "{real}" "$@";; esac\n'
 				"sleep 30\n")
 		os.chmod(slow, stat.S_IRWXU)
-		saved_path = os.environ["PATH"]
+		# spot-bin is searched before PATH
+		saved_bin = tau.get_option("spot-bin").value
 		saved_timeout = tau.get_option("ltl-timeout").value
-		os.environ["PATH"] = d + os.pathsep + saved_path
+		assert tau.set_option("spot-bin", d)
 		try:
 			assert tau.set_option("ltl-timeout", "1")
 			r = tau.realizable("F(o3[t] = 1).")
 		finally:
-			os.environ["PATH"] = saved_path
+			assert tau.set_option("spot-bin", saved_bin)
 			assert tau.set_option("ltl-timeout", saved_timeout)
 		assert not r, f"a verdict: {r.value!r}"
 		assert any("UNKNOWN" in e for e in r.report.errors), r.report.errors
