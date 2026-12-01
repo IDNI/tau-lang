@@ -154,7 +154,22 @@ void repl_evaluator<BAs...>::history_store(tref o) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
-	history_store(command | tt::first | tt::ref);
+	tref stored = command | tt::first | tt::ref;
+	// A line that a command word begins, but whose argument the command does
+	// not take (`help nonexistent`, `fragment foo`), parses as a term: the
+	// product of its letters, each a variable. It is stored, but said so.
+	std::string text = tau::get(stored).to_str();
+	std::erase_if(text, [](unsigned char c) { return std::isspace(c); });
+	if (auto w = command_word_prefix(text); !w.empty()
+		&& text.size() > w.size()
+		&& std::isalpha(static_cast<unsigned char>(text[w.size()])))
+	{
+		const std::string cmd(w);
+		print_warning("read as a term of single-letter variables, not as "
+			"the command `" + cmd + "`, whose argument does not fit; `help "
+			+ cmd + "` shows its usage");
+	}
+	history_store(stored);
 }
 
 /** @internal @copydoc repl_evaluator::get_ @endinternal */
