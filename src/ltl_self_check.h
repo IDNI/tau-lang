@@ -238,7 +238,12 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		auto stepped = i.step(values);
 		if (!stepped.has_value() || !stepped.value().first) break;
 		for (const auto& [out, val] : *stepped.value().first) {
-			const int_t at = get_io_time_point<node>(tau::trim(out));
+			// a step also gives the uninterpreted constants it solved:
+			// they are no value of a stream at a step
+			tref key = tau::trim(out);
+			if (!is_io_var<node>(key) || !is_io_initial<node>(key))
+				continue;
+			const int_t at = get_io_time_point<node>(key);
 			if (at >= 0) tr.values[{ get_var_name<node>(out), at }]
 				= tau::geth(val);
 		}
