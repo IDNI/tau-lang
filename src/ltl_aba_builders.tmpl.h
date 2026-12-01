@@ -895,6 +895,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	using tau = tree<node>;
+	// a constant is one value for the whole play, chosen before it
+	if (realizability_has_game_operators<node>(fm))
+		fm = freeze_uninterpreted_constants<node>(fm);
 	// the hidden 0/1 streams of this decision, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite) {

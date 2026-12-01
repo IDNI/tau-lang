@@ -864,8 +864,29 @@ result<interpreter<node>>
 		}
 		LOG_DEBUG << "CTL* spec reduced to LTL: " << LOG_FM(spec);
 	}
-	const io_context<node>& ctx_eff =
-		witness_ltl_route ? ctx_with_witnesses : ctx;
+	// The game plays a specification whose uninterpreted constants are
+	// chosen once, before the first input, as `realizable` decides it
+	// (freeze_uninterpreted_constants). Their hidden outputs are
+	// registered like the witnesses above and never printed.
+	bool frozen_constants = false;
+	if (realizability_has_game_operators<node>(spec)) {
+		std::vector<std::pair<std::string, size_t>> frozen;
+		tref held = freeze_uninterpreted_constants<node>(spec, &frozen);
+		if (!frozen.empty()) {
+			if (!witness_ltl_route) ctx_with_witnesses = ctx;
+			frozen_constants = true;
+			auto& gctx = *definitions<node>::instance().get_io_context();
+			for (const auto& [name, type] : frozen) {
+				ctx_with_witnesses.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+				gctx.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+			}
+			spec = resolve_io_vars<node>(ctx_with_witnesses, held);
+		}
+	}
+	const io_context<node>& ctx_eff = witness_ltl_route || frozen_constants
+		? ctx_with_witnesses : ctx;
 	// A spec whose temporal parts read a fixed step (o1[3] = 1) that the
 	// safety pipeline below cannot execute goes, as written, through the
 	// LTL pipeline instead: the step-counter encoding there turns the
@@ -4077,6 +4098,25 @@ result<typename interpreter<node>::update_plan>
 			r.info("the running goals are kept: the data game does not "
 				"show that the revision keeping them is unrealizable; "
 				"the alternative without them is skipped",
+				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+			continue;
+		}
+		// An uninterpreted constant is chosen once, before the first input
+		// (freeze_uninterpreted_constants, make_interpreter). A revision has
+		// no step before it at which the game could choose the constants
+		// of its update: the hidden stream holding one would start at the
+		// value 0 of a stream the run never had, and played unheld it
+		// changed from step to step. Such an alternative is skipped; the
+		// running spec's own constants are held streams already.
+		if (tau::get(alt).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
+		{
+			undecided = true;
+			r.info("the revision holds an uninterpreted constant, which a "
+				"run of the data game cannot choose at a revision; the "
+				"alternative is skipped",
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}

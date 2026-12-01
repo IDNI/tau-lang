@@ -28,7 +28,9 @@ namespace idni::tau_lang {
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
  * `w_ps<n>_b` that compile_program_set adds (program_set.h), and the
  * parameter inputs `w_ps<n>_p_<c>` of its universal reading
- * (is_program_set_parameter_stream). The outputs are solved by the system
+ * (is_program_set_parameter_stream); also the outputs `w_psc<type>_<k>` that hold
+ * the uninterpreted constants of a game specification
+ * (freeze_uninterpreted_constants). The outputs are solved by the system
  * and never written. A lag on such a stream gives no clause a warm-up (see
  * body_max_lookback): an output was chosen before the step it is read at,
  * and a parameter input is read with a lag from step 1 on only.
