@@ -2225,6 +2225,88 @@ TEST_SUITE("G(A) && G(B) same-type merging") {
 	}
 }
 
+// ── Compositional parts: the start of a clause ───────────────────────────────
+//
+// A conjunct of an always clause is asked from the deepest lookback of the
+// clause on (README "Lookback initialization"), also as a part of its own.
+
+// Sets ltl-compositional for one scope.
+struct compositional_scope {
+	bool saved = ltl_compositional_param;
+	explicit compositional_scope(bool on) { ltl_compositional_param = on; }
+	~compositional_scope() { ltl_compositional_param = saved; }
+};
+
+// The verdict of `spec` decided whole and decided part by part; nullopt
+// for an undecided one.
+static std::pair<std::optional<bool>, std::optional<bool>> whole_and_split(
+	const char* spec)
+{
+	auto verdict = [&](bool split) -> std::optional<bool> {
+		compositional_scope scope(split);
+		tref fm = parse_wff_or_fail(spec);
+		REQUIRE(fm != nullptr);
+		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
+		if (!r.has_value()) return std::nullopt;
+		return r.value();
+	};
+	const auto whole = verdict(false);
+	return { whole, verdict(true) };
+}
+
+TEST_SUITE("Compositional parts keep the start of their clause") {
+
+	TEST_CASE("a time constraint with no stream to anchor keeps the "
+		"conjunction whole")
+	{
+		auto parts = [](const char* s) {
+			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
+		};
+		// the clause starts at step 1, and `[t >= 1]` reads no stream
+		CHECK(parts("G ([t >= 1] && F (o1[t-1] = 1))") == 0);
+		CHECK(parts("G ([t >= 1] && o1[t] = o1[t-1] && F (o2[t] = 1))")
+			== 0);
+		// fixed steps beside the constraint give no anchor either
+		CHECK(parts("G (([t >= 1] || o2[0] = 1) && F (o1[t-1] = 1))") == 0);
+		// with a stream at step t the piece gets the anchor
+		CHECK(parts("G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))") == 2);
+		// a clause that reads no past starts at step 0, as its pieces do
+		CHECK(parts("G ([t >= 1] && F (o1[t] = 1))") == 2);
+		// a piece of fixed steps only holds at every step or at none
+		CHECK(parts("G (o2[0] = 1 && F (o1[t-1] = 1))") == 2);
+	}
+
+	TEST_CASE("the split agrees with the whole on time constraints"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct sample { const char* spec; bool realizable; };
+		for (const sample& c : std::initializer_list<sample>{
+			// decided whole: the guard has no stream of its own
+			{ "G ([t >= 1] && F (o1[t-1] = 1))", true },
+			{ "G ([t > 0] && F (o1[t-1] = 1))", true },
+			{ "G ([t >= 2] && o1[t] = o1[t-2] && F (o2[t] = 1))", true },
+			{ "G ([t >= 2] && F (o1[t-1] = 1))", false },
+			// a part the Tau fixpoints decide, started by its anchor
+			{ "G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))", true },
+			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))", true },
+			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))", false },
+			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
+				" && F (o1[t-1] = 1))", true },
+			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
+				" && F (o1[t] = 1))", false },
+			// parts the game decides, started by their anchors
+			{ "G ((o2[t] = i1[t] || [t >= 1]) && "
+				"(o2[t] = i1[t]' || [t >= 1]) && F (o1[t-1] = 1))", true },
+			{ "G ((o2[t] = i1[t] || [t >= 2]) && "
+				"(o2[t] = i1[t]' || [t >= 2]) && F (o1[t-1] = 1))", false },
+		}) {
+			const auto [whole, split] = whole_and_split(c.spec);
+			CHECK_MESSAGE(whole == std::optional<bool>(c.realizable), c.spec);
+			CHECK_MESSAGE(split == std::optional<bool>(c.realizable), c.spec);
+		}
+	}
+}
+
 // ── 28. Since (S) and Trigger (T) past-LTL operators ──────────────────────────
 //
 // S = past dual of U:  (p S q) means q held at some past k≤t, and p held at
