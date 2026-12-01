@@ -131,10 +131,12 @@ add_env_error_test(ltl_env-decompose_garbage_is_an_error
 	TAU_LTL_DECOMPOSE=maybe)
 
 # A game is cached with the caps it was parsed under: after the state cap
-# is lowered below the 4 states of this arena, the cached game is not
-# served and the data game refuses the arena.
+# is lowered below the states of this arena, the cached game is not served
+# and the data game refuses the arena. The formula needs the data game: one
+# whose propositions are independent, such as F (o1[t] = 0), is decided by
+# its abstraction and builds no game.
 add_repl_test(ltl_env-game_cache_follows_hoa_state_cap
-	"realizable F (o1[t] = 0). set ltl-hoa-max-states 1. realizable F (o1[t] = 0)."
+	"realizable G F (o1[t] = i1[t]). set ltl-hoa-max-states 1. realizable G F (o1[t] = i1[t])."
 	"REALIZABLE \\(data game\\).*ltl-hoa-max-states: *1.*malformed state count"
 	NO_TRACE FAIL_REGEX "ltl-hoa-max-states: *1[^[]*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
 	REQUIRES ltlsynt)
