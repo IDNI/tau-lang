@@ -733,3 +733,10 @@ add_repl_test(run_cmd-0_steps_then_1_step
 # the default fail regex fails the case on any red line.
 add_repl_test(run_cmd-pause_prints_no_error
 	"run 3 steps G(o1[t] = 1)." "o1\\[2\\] := T")
+
+# A console prompt enters the step again; a file stream of the same step
+# keeps its row. The first row was skipped: o1[0] was 2.
+add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
+	"printf '1\\n2\\n3\\n' > run_cmd_rows.txt && printf 'i1 : bv[8] := in file(\"run_cmd_rows.txt\").\\ni2 : bv[8] := in console.\\no1 : bv[8] := out console.\\no2 : bv[8] := out console.\\nrun 2 steps (o1[t] = i1[t]) && (o2[t] = i2[t])\\n7\\n8\\nquit\\n' | ${TAU_RUN} -X; rm -f run_cmd_rows.txt"
+	"o1\\[0\\] := 1[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
+	FAIL_REGEX "stream has ended" REQUIRES hostfs bv)
