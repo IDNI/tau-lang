@@ -74,6 +74,30 @@ TEST_SUITE("bv term helpers") {
 	}
 }
 
+TEST_SUITE("bv memos stay bounded") {
+
+	// A run builds new bv terms at every step, and cvc5 gives a term it
+	// builds again a new id: memos keyed by terms must not grow with the
+	// length of the run.
+	TEST_CASE("hash_bv_constant and normalize_bv keep at most bv_memo_limit entries") {
+		const size_t n = bv_memo_limit + 1000;
+		for (size_t i = 0; i < n; ++i) {
+			cvc5::Term v = cvc5_term_manager.mkBitVector(32, (uint64_t) i);
+			CHECK( hash_bv_constant(v) == hash_bv_constant(v) );
+			CHECK( normalize_bv(v) == v );
+		}
+		CHECK( bv_hash_memo().size() <= bv_memo_limit );
+#ifdef TAU_CACHE
+		CHECK( bv_normalize_cache().size() <= bv_memo_limit );
+#endif // TAU_CACHE
+		// an emptied memo still gives the same hash
+		cvc5::Term w = cvc5_term_manager.mkBitVector(32, (uint64_t) 7);
+		const auto h = hash_bv_constant(w);
+		bv_hash_memo().clear();
+		CHECK( hash_bv_constant(w) == h );
+	}
+}
+
 TEST_SUITE("bv width completion") {
 
 	// x:bv = {5}:bv[8] propagates the constant's width to the variable via unify()'s children_size()==1 branch.
