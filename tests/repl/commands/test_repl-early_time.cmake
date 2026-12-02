@@ -98,3 +98,22 @@ add_repl_test(early_time-valid_verdict_today
 add_repl_test(early_time-explicit_past_operator
 	"explicit G (o1[t] = 1 -> O (o2[t-1] = 1))"
 	"T S \\(\\[t > 0\\] && o2\\[t-1\\] = 1\\)" NO_TRACE)
+
+# shapes whose verdicts the rewrite cannot keep are refused
+add_repl_test(early_time-explicit_refuses_a_definition_that_reads_back
+	"explicit p(x) := (o1[t-1] = x && o1[t-1] != x). G O p(0)"
+	"not rewritten: a definition that reads back" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(early_time-explicit_refuses_a_statement_under_equiv
+	"explicit (G [t>0]) <-> (G ([t=0] && o2[t-1]=0))"
+	"not rewritten: a statement under <->" NO_FAIL_REGEX NO_TRACE)
+
+# each alternative of a disjunction starts at its own lookback: the left
+# one is not guarded (sat stays F)
+add_repl_test(early_time-explicit_disjunction
+	"explicit (G [t>0]) || (G ([t=0] && o2[t-1]=0))"
+	"always \\[t > 0\\] \\|\\| always \\(\\[t > 0\\] -> " NO_TRACE)
+
+# finite traces: guarded, not shifted
+add_repl_test(early_time-explicit_finite_guards
+	"explicit G i1[t-1]:bv[1]=0"
+	"always \\(\\[t > 0\\] -> i1\\[t-1\\]" FLAGS --ltl-semantics finite NO_TRACE)

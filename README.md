@@ -3678,7 +3678,7 @@ A read does not depend on that choice when the formula *covers* it: on the
 way from the top of the formula to the read, a time constraint makes sure
 that `t >= k` wherever the read matters. `G ([t > 0] -> o1[t-1] = 0)`
 covers its read, and so do `G ([t > 0] && ...)`, `G ([t < 1] || ...)` and
-`[t > 0] -> G o1[t-1] = 0`, since a future operator, `A`, `E` and a
+`always ([t > 0] -> sometimes o1[t-1] = 0)`, since a future operator, `A`, `E` and a
 quantifier keep the bound. A past operator does not keep it, because its
 operand is read at earlier steps: write the guard inside it, as in
 `G H ([t > 0] -> o1[t-1] = 0)`. Fixed positions (`o1[3]`), reads at `t`
@@ -3696,19 +3696,31 @@ tau> explicit (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
 always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1]).
 ```
 
-The always statements start together at the deepest lookback `K` of any of
-them: each is shifted forward by `K` (every stream offset `+ K`) when none
-has a time constraint, a fixed position, a past operator, `A`, `E` or a
-definition call, and is otherwise guarded: `always ([t > K-1] -> ...)`,
-also for a bare conjunct. A `sometimes` statement reading `k` back becomes
-`sometimes ([t > k-1] && ...)` or is shifted forward by `k`, and another
-statement, such as an `until`, is asked at step `k`:
-`sometimes ([t = k] && ...)`. Under a negation and on the left of `->` the
-roles swap, as `valid` reads them: an `always` there starts at its own
-lookback, a `sometimes` there with the always part. `valid` reads a
-formula by the clauses of its negation, so for a formula given to `valid`
-use `explicit_valid`, which swaps every polarity. A read under a past
-operator gets its own guard inside the operator.
+The statements a formula joins with `&&` form one clause. Its `always`
+statements and bare conjuncts start together at the deepest lookback `K` of
+any of them. Each is shifted forward by `K` (every stream offset `+ K`) when
+none has a time constraint, a fixed position, a past operator, `A`, `E` or a
+definition call. Otherwise each is guarded with `always ([t > K-1] -> ...)`,
+also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
+relative stream, keeps an `always` of its own. A `sometimes` statement that
+reads `k` back becomes `sometimes ([t > k-1] && ...)` or is shifted forward
+by `k`. Another statement, such as an `until`, is asked at step `k`:
+`sometimes ([t = k] && ...)`. Each alternative of a disjunction is a clause
+of its own and starts at its own lookback, always in the guarded form.
+Under a negation and on the left of `->` the roles swap: an `always` there
+starts at its own lookback, and a `sometimes` there starts with the always
+part. `valid` reads a formula by the clauses of its negation, so a formula
+given to `valid` takes `explicit_valid`, which swaps every polarity. The
+operand of a past operator is asked from its own deepest lookback on, and
+gets its own guard. Under `--ltl-semantics finite` nothing is shifted.
+
+`explicit` refuses, with "not rewritten: ...", every shape where it cannot
+keep the verdicts: a definition that reads back or holds a past operator, a
+call of a definition the specification does not hold, a `{ }` constant that
+reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
+a past operator, two statements in one alternative of a disjunction, a read
+back outside every statement but beside one, and, on finite traces, an
+`until`, `release` or `weak_until` that reads back.
 
 ## **Pointwise revision**
 
