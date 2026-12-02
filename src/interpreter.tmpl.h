@@ -873,8 +873,12 @@ inline thread_local tref constant_choice_text = nullptr;
 template <NodeType node>
 struct constant_choice_text_scope {
 	tref outer = constant_choice_text<node>;
-	explicit constant_choice_text_scope(tref text) {
-		if (text) constant_choice_text<node> = text;
+	// The text as the user wrote it wins: an outer scope (the REPL's run,
+	// before the specification is normalized) is kept, and an inner one
+	// only fills in when there is none.
+	explicit constant_choice_text_scope(tref text, bool as_written = false) {
+		if (text && (as_written || !constant_choice_text<node>))
+			constant_choice_text<node> = text;
 	}
 	~constant_choice_text_scope() { constant_choice_text<node> = outer; }
 };
@@ -1002,10 +1006,12 @@ result<interpreter<node>>
 	}
 	// the order the constants occur in as written, the order their values
 	// are printed in
-	const std::vector<std::string> constant_order =
-		constants_in_text_order<node>(spec);
-	// the values of the constants are chosen from this text
+	// the values of the constants are chosen from this text: the
+	// specification as written when the caller gave it (the REPL's run),
+	// else as it reaches here
 	constant_choice_text_scope<node> choice_text(spec);
+	const std::vector<std::string> constant_order =
+		constants_in_text_order<node>(constant_choice_text<node>);
 	// Every io_var must carry its input/output classification before the
 	// spec is stepped: transform_io_var refuses an unclassified one. The
 	// spec entry points resolve against ctx before reaching here, but the
