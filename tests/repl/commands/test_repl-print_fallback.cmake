@@ -1,0 +1,20 @@
+#
+# A call with a fallback that is a formula or a term keeps its parentheses
+# when it is an operand: the fallback extends as far right as it can.
+#
+
+include(add_repl_test)
+
+add_repl_test(print_fallback-formula_operand
+	"r[0]() := T. r[n]() := T. (r() fallback T) && F"
+	"%1: [(]r[(][)] fallback T[)] && F")
+add_repl_test(print_fallback-term_operand
+	"r[0]():tau := 1. r[n]():tau := 1. (r() fallback 0) & c"
+	"%1: [(]r[(][)] fallback 0[)]c")
+add_repl_test(print_fallback-alone_keeps_none
+	"r[0]() := T. r[n]() := T. r() fallback T" "%1: r[(][)] fallback T")
+add_repl_test(print_fallback-first_keeps_none
+	"r[0]() := T. r[n]() := T. (r() fallback first) && F"
+	"%1: r[(][)] fallback first && F")
+add_repl_test(print_fallback-history_reads_it
+	"r[0]() := T. r[n]() := T. (r() fallback T) && F. sat (%1)" "%2: F")
