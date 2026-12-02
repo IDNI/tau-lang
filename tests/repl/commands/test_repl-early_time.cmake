@@ -205,6 +205,14 @@ add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
 	"not rewritten: always statements that share a clause across a disjunction" NO_FAIL_REGEX NO_TRACE)
 
+# second review: a negated sometimes nested in a G statement beside an until
+# (F today; the rewrite that guarded the G statements gave T)
+add_repl_test(early_time-nested_negated_sometimes_verdict_today
+	"sat (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)"
+	": F" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_nested_negated_sometimes
+	"explicit (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)"
+	"not rewritten: a negated sometimes beside an until" NO_FAIL_REGEX NO_TRACE)
 # each alternative of a disjunction starts at its own lookback: the left
 # one is not guarded (sat stays F)
 add_repl_test(early_time-explicit_disjunction

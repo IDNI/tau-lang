@@ -22,3 +22,5 @@ sat F refused | !(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0)) && (G o3[t] = 0)
 # a clause starts its always statements together across a disjunction
 sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
 sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && ((G o1[t-2] = 0) || (G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
+# second review: a negated sometimes nested in a statement
+sat F refused | (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)

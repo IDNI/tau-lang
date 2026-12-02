@@ -352,7 +352,11 @@ TEST_SUITE("rewrite_explicit_time") {
 			"!(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0))",
 			"!(F o1[t-2] = 0) && G ((o2[t] = 1) R (o2[t] = 0))",
 			"!(F o1[t-2] = 0) && G H o2[t] = 1",
-			"(F ((o1[t-2] = 0) U (o2[t] = 1))) -> F o1[t] = 1" })
+			"(F ((o1[t-2] = 0) U (o2[t] = 1))) -> F o1[t] = 1",
+			// nested in a statement (second review): F today, T after a
+			// rewrite that guards the G statements
+			"(G !F ((o1[t-1] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
+				"(F ([t = 0] && o3[t] = 1))" })
 		{
 			CAPTURE(src);
 			auto r = rewrite_explicit_time<node_t>(written(src));
