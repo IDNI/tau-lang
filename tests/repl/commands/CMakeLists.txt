@@ -110,6 +110,9 @@ include(test_repl-nnf_cmd.cmake)
 include(test_repl-mnf_cmd.cmake)
 include(test_repl-onf_cmd-crash_regression.cmake)
 
+# what the commands print reads back as what they printed
+include(test_repl-print_roundtrip.cmake)
+
 # history and definitions commands
 include(test_repl-history_cmd.cmake)
 include(test_repl-definition_cmd.cmake)

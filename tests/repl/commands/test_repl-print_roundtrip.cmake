@@ -1,0 +1,50 @@
+#
+# The printer's round trip: every formula of print_roundtrip.tsv, printed by
+# the echo, `n` and `dnf`, reads back as itself (check_print_roundtrip.cmake
+# says how this is checked). The corpus holds commands of the REPL tests and
+# the cases of the printer reviews; a line marked `known <cause>` prints a
+# text that does not read back yet, and fails when it does.
+#
+
+include(add_repl_test)
+
+set(_rt_corpus "${CMAKE_CURRENT_LIST_DIR}/../print_roundtrip.tsv")
+set(_rt_checker "${CMAKE_CURRENT_LIST_DIR}/../check_print_roundtrip.cmake")
+# reconfigure when the corpus changes, so the number of parts follows it
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_rt_corpus}")
+file(READ "${_rt_corpus}" _rt_text)
+tau_repl_skip_reason(_rt_reason "${_rt_text}" "")
+if(NOT _rt_reason)
+	# the number of corpus lines (not comments, not empty), checked in
+	# parts of 40; no list commands, which do not leave brackets alone
+	set(_rt_n 0)
+	string(APPEND _rt_text "\n")
+	while(TRUE)
+		string(FIND "${_rt_text}" "\n" _rt_eol)
+		if(_rt_eol EQUAL -1)
+			break()
+		endif()
+		string(SUBSTRING "${_rt_text}" 0 ${_rt_eol} _rt_row)
+		math(EXPR _rt_eol "${_rt_eol} + 1")
+		string(SUBSTRING "${_rt_text}" ${_rt_eol} -1 _rt_text)
+		if(NOT _rt_row STREQUAL "" AND NOT _rt_row MATCHES "^#")
+			math(EXPR _rt_n "${_rt_n} + 1")
+		endif()
+	endwhile()
+	set(_rt_first 1)
+	set(_rt_part 1)
+	while(NOT _rt_first GREATER _rt_n)
+		math(EXPR _rt_last "${_rt_first} + 39")
+		add_test(NAME "test_repl-print_roundtrip-${_rt_part}"
+			COMMAND "${CMAKE_COMMAND}" "-DTAU=${TAU_LAUNCHER}"
+				"-DCORPUS=${_rt_corpus}" "-DFIRST=${_rt_first}"
+				"-DLAST=${_rt_last}" -P "${_rt_checker}")
+		set_tests_properties("test_repl-print_roundtrip-${_rt_part}"
+			PROPERTIES FAIL_REGULAR_EXPRESSION "CMake Error")
+		tau_repl_measure_case("test_repl-print_roundtrip-${_rt_part}")
+		math(EXPR _rt_first "${_rt_last} + 1")
+		math(EXPR _rt_part "${_rt_part} + 1")
+	endwhile()
+else()
+	tau_repl_record_skip("test_repl-print_roundtrip" ${_rt_reason})
+endif()
