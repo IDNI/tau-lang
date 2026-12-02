@@ -294,18 +294,15 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		auto [fm, s] = get_nso_rr_tau_splitter(src, splitter_type::upper, true);
 		CHECK(fm != nullptr);
 		CHECK(s != nullptr);
-		// The minted uconst's exact numeral depends on how many other
-		// "split"-family constants earlier test cases in this same process
-		// already minted (get_new_uninterpreted_constant's numbering is a
-		// process-wide floor, normalizer.tmpl.h) -- pin the shape, not the
-		// number.
+		// The bad splitter conjoins a test of an output stream the
+		// formula does not read, never a fresh uninterpreted constant: a
+		// constant is one value of the signature, and a test of it holds
+		// of every program or of none.
 		auto s_str = tau::get(s).to_str();
-		CHECK(s_str.starts_with("<:split1> = 0 && <:split"));
-		CHECK(s_str.ends_with("> != 0"));
+		CHECK(s_str.starts_with("<:split1> = 0 && o1[t]"));
 		trefs names = tau::get(s).select_top(is<node_t, tau::uconst_name>);
-		REQUIRE(names.size() == 2);
+		REQUIRE(names.size() == 1);
 		CHECK(tau::get(names[0]).get_string() == ":split1");
-		CHECK(tau::get(names[1]).get_string() != ":split1");
 	}
 
 	// Regression: the temporal single-clause bad-splitter fallback
@@ -336,6 +333,9 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		std::set<std::string> unique_names;
 		for (tref n : names) unique_names.insert(tau::get(n).get_string());
 		CHECK(names.size() == unique_names.size());
+		// and the stream it tests is none the formula reads anywhere
+		CHECK(names.size() == 1);
+		CHECK(tau::get(s).to_str().find("o2[t]") != std::string::npos);
 	}
 }
 
