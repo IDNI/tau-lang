@@ -1586,9 +1586,12 @@ TEST_SUITE("tree printers") {
 	TEST_CASE("bound-variable names start past the largest b<n> in the formula") {
 		CHECK( raw("all x b3x = 0.") == "all b4 b3 b4 = 0." );
 		CHECK( raw("all x bxx = 0.") == "all b1 bb1 b1 = 0." );
-		// a name too long for int_t saturates the fresh id
+		// a name too long for int_t: the fresh id is the exact sum, in
+		// decimal digits; it saturated at the int_t maximum before, which
+		// gave two variables one name when the sum passed it twice
 		CHECK( raw("all x b99999999999999999999x = 0.")
-			== "all b2147483647 b99999999999999999999 b2147483647 = 0." );
+			== "all b100000000000000000000 b99999999999999999999 "
+				"b100000000000000000000 = 0." );
 	}
 
 	TEST_CASE("highlighting and indenting decorate the output") {
