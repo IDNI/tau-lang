@@ -1,0 +1,146 @@
+# The corpus of the printer round trip (check_print_roundtrip.cmake):
+# expectation <TAB> kind (w formula, b term) <TAB> setup <TAB> formula.
+# Lines marked known print a text that does not read back yet; the fix of
+# that cause removes its marks. The ok lines are commands of the REPL
+# tests whose printed texts read back.
+# products: a conjunction printed without a sign that reads back as one name
+known products	w		a & 0 = 0
+known products	b		i & o1[0]:tau
+known products	b		x & 1
+known products	w		G (o & i[t]:sbf = 0)
+known products	w		G (x & i[t]:sbf = 0)
+known products	w		x' & 0 = 0
+known products	w		x & 0' = 0
+known products	w		x & 1 = 0
+known products	w		i & o1[0]:sbf = 0
+known products	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
+known products	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
+# a complement of a cast printed as the cast of a complement
+known cast-complement	b		((bv[4]) i[0]:bv[2])'
+known cast-complement	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
+# a binder printed without its type quantifies over tau
+known binder-types	w		all x:bv[1] (x = 0 || x = 1)
+known binder-types	b		{ { all x:bv[1] (x = 0 || x = 1) }:tau' }:tau
+known binder-types	w		ex x:bv[1] (x != 0 && x != 1)
+# a printed binder name that captures a free variable or another binder
+known binder-names	w		ex x x != b2147483647
+known binder-names	w		all x ex y (b2147483646 = 0 || x != y)
+# a name at the start of a formula read as a prefix operator
+known operator-letters	w		(G & x) = 0
+known operator-letters	w		(G1) = 0
+known operator-letters	w		(G1) x = 0
+known operator-letters	w		(A x) = 0
+known operator-letters	w		(E x) = 0
+known operator-letters	w		(O x) = 0
+known operator-letters	w		(H x) = 0
+known operator-letters	w		a l w a y s x = 0
+known operator-letters	w		o n c e x = 0
+known operator-letters	w		ex x (G x) = 0
+known operator-letters	w		x G = 0 && x != 0
+# a fallback that takes in the text after it
+known fallback	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
+known fallback	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
+# a right operand of a non-associative operator, a conditional as condition
+known grouping	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
+known grouping	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
+known grouping	w		(x = 0 ? T : F) ? F : T
+known grouping	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
+# left open: the type of a free variable or of a cast operand is not printed
+known types	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
+known types	w		x:bv[1] != 1 && x:bv[1] != 0
+known types	b		(bv[16]) x:bv[8]
+known types	w		((bv[8]) y:bv[4]) x = 0
+# left open: a binder that normalization names fq1 reads back as f and q1
+known generated-binder	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
+# commands of the REPL tests
+ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
+ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
+ok	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
+ok	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
+ok	w		x:bv[8] = {0x1F}:bv[8]
+ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
+ok	w		ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]
+ok	w		y:bv[8] = {0b101}:bv[8]
+ok	w		{16}:bv[8] * {16}:bv[8] = {0}:bv[8]
+ok	w		o:bv[8] = x * y
+ok	w		G(o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
+ok	w		(o1[t] = 1) until (o1[t] = 0)
+ok	w		(o1[t] = 1) until (o1[t] = 0 && o1[t] = 1)
+ok	w	f(x) := x = 0. f(y) := y = 1.	f(0)
+ok	w	f(x) := x. f(x) := x'.	f(a) = a
+ok	w	f(x) := x = 0. f(y) := y = 1.	f(1)
+ok	w	g(x:sbf) := x:sbf.	g({a}:sbf) = {a}:sbf
+ok	w	t(a) := (ex c (a = c)).	all x (t(x))
+ok	w		always (always o1[t] = 0 && always o2[t] = 0)
+ok	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
+ok	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
+ok	w		always (always o1[t] = 0 && always o1[t] != 0)
+ok	w		((fall y (x | y)) & y) = x & y
+ok	w		(fex x (fall x (x | y))) = y
+ok	w		(fex p p) = 1
+ok	w		(fex x (x & a | x' & b)) = a | b
+ok	b		ab cd
+ok	w		ex x all y x=y
+ok	w		(a|b)x = 0
+ok	w		x^ba != 0
+ok	w		ex x ex y xy=0
+ok	b		y & z
+ok	w		ex x x=0 && y=0
+ok	b		y&z
+ok	b		ax ^ bx'
+ok	w	g[n](x) := g[n-1](x) || x = 0. g[0](x) := F.	g(y)
+ok	w		always o1[t] = o1[t-2]
+ok	w		((o1[t] = 1) until (o2[t] = 1)) -> (F (o2[t] = 1))
+ok	w		G(o1[t] = 0 U o2[t] = 1)
+ok	w		(F U (o1[t]:bv[1] = 0)) -> (G (o1[t]:bv[1] = 0))
+ok	w		(o1[t] = 1) until (i1[t] = 1)
+ok	w		((X=0 && Y=0) || Z=0)
+ok	b		(x:bv[8] ^ y:bv[8])
+ok	w		(X=0 && (Y=0 || Z=0))
+ok	b		((X | Y) & Z)
+ok	w		x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]
+ok	w	g[n](y) := g[n-1](y)'.	g[0](1)
+ok	w		x < x
+ok	w	g[0](x) := 0. g[n](x) := g[n-1](x)'.	g(y) fallback last
+ok	w		x:sbf > (x' & {a}:sbf)
+ok	w		{ always i1[t]:sbf = 0 }:tau' = 1
+ok	w		{ o1[t]:sbf = 1 }:tau' = { sometimes o1[t]:sbf != 1 }:tau
+ok	w		{ F. }:tau' = 0
+ok	w		{ always (sometimes i1[t]:sbf = 1) }:tau = 0
+ok	w		(G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))
+ok	w		x = 0 && y = 0
+ok	w		x = 0 && x != 0
+ok	w		!(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)
+ok	w		!((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))
+ok	w		!(sometimes o1[t] = 1)
+ok	w		(sometimes [t > 2]) && (sometimes ([t = 1] && o1[t]:bv[1] = 0))
+ok	w		x = 0 && ex y (y = 0 && x = 1)
+ok	w		(x & y) = 0 && x = 0
+ok	w		(always o1[t] = 1) <- (always o1[t] = 0)
+ok	w		(always o1[t] = 0) <- (always (o1[t] = 0 && o1[t-1] = 0))
+ok	w		x !> y
+ok	w		0 !<= x
+ok	w		F (G (o1[t] = 0))
+ok	b		x & (y | z)
+ok	w		x = 0 && ex y (y = 0 || x = 1)
+ok	b		(X Y) | Z
+ok	b		(X | Y) & Z
+ok	w		a=0 && x=0 ^^ b=0 && !x=0
+ok	w		y=0 && z=0
+ok	w		!(F(o1[t] = 1))
+ok	w		O(o1[t] = 1)
+ok	w		(o1[t] = 1) weak_until (o1[t] = 0)
+ok	w		(always o1[t] = 1) && T
+ok	b		(x & y) | z
+ok	w		(G (o1[t] = 0)) && (G (o2[t] = 1)) && (G (o1[t] = 1))
+ok	w		(G (o1[t] = 0)) && (o1[t] = 1)
+ok	w	p(X) := X = 0 && X != 0.	p(t)
+ok	w		x=0 && !x=0
+ok	w		! (all x x + { 1 } = { 1 }:bv[4])
+ok	w		((x = 0) <-> F) <-> (!(x = 0))
+ok	w		sometimes (i1[t] = 0 || i1[t] != 0)
+ok	w		! (all x x > { 0 }:bv[4])
+ok	w		(X = 0) U (Y = 0)
+ok	w		(X = 0) W (Y = 0)
+ok	w		(X = 0) since (Y = 0)
+ok	w		(X = 0) R (Y = 0)
