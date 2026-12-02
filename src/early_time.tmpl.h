@@ -785,8 +785,14 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	// o2[t] = 1)` every written lookback is 0, yet the clause starts later
 	// today (T), and the formula kept as it is means F from step 0. How far
 	// the forward reads move the start of each clause is not read here.
-	if (!p.alternatives.empty() && tau::get(fm).find_top(
-		is<node, tau::fwd_shift>))
+	// Only where an always statement can share its clause with another:
+	// `(G o1[t+1] = 0) || (G o2[t] = 0)` keeps its meaning.
+	bool shared = !members.empty() && !p.alternatives.empty();
+	for (size_t x = 0; !shared && x < p.alternatives.size(); ++x)
+		for (size_t y = x + 1; !shared && y < p.alternatives.size(); ++y)
+			shared = share(p.alternatives[x].path,
+				p.alternatives[y].path);
+	if (shared && tau::get(fm).find_top(is<node, tau::fwd_shift>))
 		return { fm, "a forward read beside an always statement in an "
 			"alternative of a disjunction: today's engine moves the start "
 			"of the clause" };
