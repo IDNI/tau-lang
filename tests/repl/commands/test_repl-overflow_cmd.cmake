@@ -620,6 +620,11 @@ add_repl_test(overflow_cmd-review6_cube_width
 add_repl_test(overflow_cmd-review6_binder_width_out_of_range
 	"overflow off. n (fex x:bv[65536] (x & {1}:bv[2])) + {1}:bv[2]"
 	"whose width is not a width the type can have" ${_err} REQUIRES bv)
+# the cap from the command line: a `set` on the same line runs after the
+# line is typed
+add_repl_test(overflow_cmd-review6_shift_amount_over_the_cap
+	"overflow off. valid x:bv[2] >> 0:bv[3] = x"
+	"over the cap bv-max-width = 2" FLAGS --bv-max-width 2 ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
 	"overflow off. sat x:bv[2] << {0X2} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T" REQUIRES bv)
