@@ -116,11 +116,21 @@ inline size_t sat_add(size_t a, size_t b) {
 } // namespace off_detail
 
 /// True when @p n holds, outside offsets, a node a rewrite rule matches on
-/// (a capture): such trees are rules, typed under `overflow on`.
+/// (a capture): such trees are rules, typed under `overflow on`. A capture
+/// in a stream offset (`i1[$k]`, in an indexed definition) is an index,
+/// not a term, and does not count.
 template <NodeType node>
 bool off_has_capture(tref n) {
 	using tau = tree<node>;
-	return tau::get(n).find_top(is<node, tau::capture>) != nullptr;
+	std::vector<tref> todo{ n };
+	while (!todo.empty()) {
+		const auto& t = tau::get(todo.back());
+		todo.pop_back();
+		if (t.is(tau::offset) || t.is(tau::offsets)) continue;
+		if (t.is(tau::capture)) return true;
+		for (tref c : t.children()) todo.push_back(c);
+	}
+	return false;
 }
 
 /// True when @p n holds an arithmetic operator or a call with arguments in
