@@ -1131,8 +1131,10 @@ TEST_SUITE("bv widening - whole formula pass") {
 		tref t = parse_wff_or_fail("T");
 		CHECK(widen_bv_arithmetic<node_t>(t).value_or(nullptr) == t);
 		// A formula whose only atom folded away at parse time has none
-		// left for the pass either: X <= top is T by a BA identity.
-		tref folded = parse_wff_or_fail("x:bv[8] * y <= { 255 }:bv[8]");
+		// left for the pass either: X <= top is T by a BA identity. (Not
+		// for a product: under widening x * y is 16 bits wide and the
+		// fold waits for the pass.)
+		tref folded = parse_wff_or_fail("x:bv[8] <= { 255 }:bv[8]");
 		CHECK(widen_bv_arithmetic<node_t>(folded).value_or(nullptr) == folded);
 	}
 
@@ -1329,23 +1331,16 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		CHECK( is_bv_formula_valid<node_t>(fm) );
 	}
 
-	TEST_CASE("complement fold: X <= top element is a trivial BA identity (unaffected by widening)") {
-		// This was the original "complement at W" pin. The controller's
-		// run showed the widened formula prints as the bare constant `T`
-		// -- re-deriving by hand from the spec rules (not just re-running)
-		// shows T is actually CORRECT here, for a reason that has nothing
-		// to do with exact-vs-modular semantics: {255} is bv[8]'s all-ones
-		// value, so it parses directly as `bf_t` (test_bv_ba_hooks.cpp's
-		// own "an all-ones literal is the top element" fact), and
-		// `wff_lteq`'s own comparison-folding hook has a standing BA law,
-		// unrelated to bv_widening, "$X <= 1 ::= T." (hooks.tmpl.h:1288-
-		// 1291, where "1" is the BA's top element) -- X <= top is TRUE for
-		// ANY X, so the WHOLE atom folds to `wff_t` at parse time, before
-		// widen_bv_arithmetic ever runs (there is no bf_lteq atom left for
-		// select_top to find, so the pass is correctly a no-op on an
-		// already-constant formula). T is therefore correct regardless of
-		// widening; this sample never actually exercised the amended D3
-		// complement-at-W rule at all -- see the next case for that.
+	TEST_CASE("an order against the top element waits for widening") {
+		// {255} is bv[8]'s all-ones value, so it parses as `bf_t`
+		// (test_bv_ba_hooks.cpp, "an all-ones literal is the top
+		// element"), and `X <= 1` is T for an X of bv[8]'s own width.
+		// Under bv_widening (16 * 16)' is not of that width: the product
+		// is computed at 16 bits, 256, and its complement is 65279, above
+		// 255. The comparison hook therefore leaves `X <= 1` to
+		// widen_bv_arithmetic when X holds a sum, a difference, a product
+		// or a left shift, and the widened atom is F. Modular arithmetic
+		// keeps the fold: 16 * 16 wraps to 0, whose complement is 255.
 		tref fm = nullptr;
 		{
 			bv_widening_scope widen;
@@ -1353,8 +1348,8 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 				"({ 16 }:bv[8] * { 16 }:bv[8])' <= { 255 }:bv[8]");
 			tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 			REQUIRE(widened != nullptr);
-			CHECK(widened == fm); // already fully folded at parse time: no-op
-			CHECK( is_bv_formula_valid<node_t>(widened) );
+			CHECK(widened != fm);
+			CHECK( !is_bv_formula_valid<node_t>(widened) );
 		}
 		REQUIRE(!bv_widening);
 		CHECK( is_bv_formula_valid<node_t>(fm) );
