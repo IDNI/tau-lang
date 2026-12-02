@@ -2,17 +2,17 @@
  "series": [
   {
    "name": "tau-lang",
-   "latest": "2026-11-30T15:58:18Z",
+   "latest": "2026-12-02T10:06:20Z",
    "records": 60
   },
   {
    "name": "tau-overload",
-   "latest": "2026-11-30T15:58:18Z",
+   "latest": "2026-12-02T10:06:20Z",
    "records": 60
   },
   {
    "name": "testnet",
-   "latest": "2026-11-30T15:58:18Z",
+   "latest": "2026-12-02T10:06:20Z",
    "records": 60
   }
  ]
