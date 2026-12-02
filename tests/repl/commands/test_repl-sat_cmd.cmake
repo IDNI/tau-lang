@@ -538,3 +538,9 @@ add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"UNKNOWN" FAIL_REGEX "%1: T" REQUIRES ltlsynt qlt)
+# Determinism: the second query of the redefinition case, alone in a fresh
+# session, answers as it does after the history above.
+add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
+	"%1: T"
+	STDIN "p(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
+	FAIL_REGEX "%1: F|rror" REQUIRES sbf)
