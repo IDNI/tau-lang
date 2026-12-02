@@ -763,9 +763,35 @@ static bool reads_uconst(tref t) {
 	return false;
 }
 
+// The main of @p x with its own rules and the session's definitions
+// applied: a constant read only in a definition's body is read by the
+// element. The main itself when it calls no definition; the main as it is
+// when the application fails (its report waits for the next boundary).
+template <typename... BAs>
+static tref expanded_main(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	tref m = element_main(x);
+	if (!m || (x.nso_rr.rec_relations.empty()
+		&& !tau::get(m).find_top(is<node, tau::ref>))) return m;
+	use_hooks_guard<node> hooks_on(true);
+	auto applied = nso_rr_apply<node>(x.nso_rr);
+	if (!applied.has_value()) {
+		note_pending_failure(std::move(applied));
+		return m;
+	}
+	tref a = applied.value();
+	auto simp = apply_defs_to_spec<node>(a);
+	if (!simp.has_value()) {
+		note_pending_failure(std::move(simp));
+		return a;
+	}
+	return simp.value();
+}
+
 template <typename... BAs>
 static bool element_reads_uconst(const tau_ba<BAs...>& x) {
-	if (reads_uconst<BAs...>(element_main(x))
+	if (reads_uconst<BAs...>(expanded_main(x))
 		|| reads_uconst<BAs...>(element_term_tree(x))) return true;
 	for (const auto& [head, body] : x.nso_rr.rec_relations)
 		if (reads_uconst<BAs...>(head->get())
@@ -884,11 +910,12 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (!x.nso_rr.main || ltl_universal_parameters()
 		|| run_values_depth > 0 || !element_reads_uconst<BAs...>(x))
 		return r.with_value(std::nullopt);
-	// Memoized by main tree when the element is a plain constant.
+	// Memoized by the main with its definitions applied, when the element
+	// is a plain constant.
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	const bool memoize = x.nso_rr.rec_relations.empty() && !x.term;
-	tref key = x.nso_rr.main->get();
+	const bool memoize = !x.term;
+	tref key = expanded_main(x);
 	if (memoize)
 		if (auto it = cache.find(key); it != cache.end())
 			return r.with_value(std::optional<tref>(it->second));
@@ -999,14 +1026,15 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 		|| run_values_depth > 0 || has_input_term(x)
 		|| !element_reads_uconst<BAs...>(x))
 		return r.with_value(std::nullopt);
-	// Memoized by main tree for a plain constant; an element that is not
-	// 0 or 1 by a condition is kept apart, as the caches hold no null tree.
+	// Memoized by the main with its definitions applied, for a plain
+	// constant; an element that is not 0 or 1 by a condition is kept
+	// apart, as the caches hold no null tree.
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	using flag_cache_t = subtree_unordered_map<node, bool>;
 	static flag_cache_t& other = tau::template create_cache<flag_cache_t>();
-	const bool memoize = x.nso_rr.rec_relations.empty() && !x.term;
-	tref key = x.nso_rr.main->get();
+	const bool memoize = !x.term;
+	tref key = expanded_main(x);
 	if (memoize) {
 		if (auto it = cache.find(key); it != cache.end())
 			return r.with_value(std::optional<tref>(it->second));

@@ -511,3 +511,14 @@ add_repl_test(solver_cmd-block_condition_chooses_the_constant
 add_repl_test(run_cmd-block_condition_refuses_the_run
 	"run 2 steps G(o1[t]:sbf = <:c>:sbf && <:c> = 1 && {<:c>:sbf = 0}:tau != 0)"
 	"unsat" NO_FAIL_REGEX REQUIRES sbf)
+
+# A constant read in the body of a session definition is read by the block
+# that calls it, and a changed definition gives the block its new condition.
+add_multiline_repl_test(sat_cmd-block_condition_through_a_definition
+	"%1: F"
+	STDIN "p(x:sbf) := x = <:c>:sbf.\\nsat {p(0:sbf)}:tau != 0 && {<:c>:sbf = 0}:tau = 0\\nq\\n"
+	FAIL_REGEX "%1: T|rror" REQUIRES sbf)
+add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
+	"%1: T.*%2: T"
+	STDIN "p(x:sbf) := x != 0.\\nsat <:c>:sbf = 1 && {p(<:c>:sbf)}:tau != 0\\np(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
+	FAIL_REGEX "%[12]: F|rror" REQUIRES sbf)
