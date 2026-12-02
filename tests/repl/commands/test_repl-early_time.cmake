@@ -80,6 +80,13 @@ add_repl_test(early_time-normalize_warns
 add_repl_test(early_time-run_warns
 	"run 1 steps G o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
 
+# an update the data game plays (it holds a U) keeps its warning (review
+# c13b-05: plan_update returned the game's result without its own report)
+add_multiline_repl_test(early_time-update_with_until_warns
+	"the update: o1\\[t-1\\] is read at step 0"
+	STDIN "run 3 steps u[t] = i1[t].\\n(o1[t-1]:sbf = 0) U (o1[t]:sbf = 1).\\nF.\\nF.\\nq\\nq\\n"
+	${_early})
+
 add_repl_test(early_time-help
 	"help explicit" "the explicit command prints a specification" NO_TRACE)
 
