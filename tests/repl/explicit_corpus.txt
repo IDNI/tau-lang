@@ -1,0 +1,24 @@
+# The corpus of check_explicit_verdicts.cmake: `<command> <verdict today>
+# [refused] | <formula>`. Each verdict was read from devel a67e8080a.
+sat T | G o1[t-1] = 0
+sat T | (G o1[t] = 1) && (G o2[t] = o2[t-2])
+sat T | (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
+sat T | (G o1[t] = o1[t-1]) && (F o2[t-2] = 1)
+sat F | (G o1[t-1] = 0) && (G o1[t] = 1)
+sat T | (G o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat T | !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat F | (G [t > 0]) || (G ([t = 0] && o2[t-1] = 0))
+sat T | G (o2[0] = 0 && o2[t] = o2[t-1])
+sat F | (G (o2[0] = 0 && o2[t] = o2[t-1])) && (F ([t = 0] && o2[t] = 1))
+sat T | G (o1[t] = 1 -> O (o2[t-1] = 1))
+sat T | G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))
+sat F | !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat F | ((G o1[t-2] = 1) || (G o2[t-2] = 1)) && (G o3[t-2] = 0) && (F ([t = 0] && o3[t] = 1))
+valid F | ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))
+# review c14-04: the engine does not start a negated sometimes with the
+# always part beside U, R, W or a past operator
+sat F refused | !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat F refused | !(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+# a clause starts its always statements together across a disjunction
+sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
+sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && ((G o1[t-2] = 0) || (G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))

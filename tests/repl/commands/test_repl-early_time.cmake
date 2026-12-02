@@ -215,3 +215,14 @@ add_repl_test(early_time-explicit_disjunction
 add_repl_test(early_time-explicit_finite_guards
 	"explicit G i1[t-1]:bv[1]=0"
 	"always \\(\\[t > 0\\] -> i1\\[t-1\\]" FLAGS --ltl-semantics finite NO_TRACE)
+
+# The verdicts of explicit over a corpus (review c14-13): today's verdict of
+# each formula, and either a refusal or a rewrite with the same verdict that
+# a second rewrite keeps (tests/repl/check_explicit_verdicts.cmake)
+add_test(NAME test_repl-early_time-explicit_corpus
+	COMMAND ${CMAKE_COMMAND} "-DTAU=${TAU_LAUNCHER}"
+		"-DCORPUS=${CMAKE_CURRENT_LIST_DIR}/../explicit_corpus.txt"
+		-P "${CMAKE_CURRENT_LIST_DIR}/../check_explicit_verdicts.cmake")
+set_tests_properties(test_repl-early_time-explicit_corpus PROPERTIES TIMEOUT 1800)
+tau_test_mark_slow(test_repl-early_time-explicit_corpus)
+tau_repl_disable_skipped(test_repl-early_time-explicit_corpus)
