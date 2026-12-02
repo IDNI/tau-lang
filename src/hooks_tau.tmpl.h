@@ -23,6 +23,20 @@ tref get_hook<node>::unary_cte(const tref* ch, tref r, bool keeps) {
 	return nullptr;
 }
 
+// Whether @p f has the same value at every step of every trace: it reads no
+// stream, no time point, no definition (which may read either) and no
+// temporal operator. An uninterpreted constant is rigid: one value for the
+// whole query.
+template <NodeType node>
+static bool is_rigid_wff(tref f) {
+	using tau = tree<node>;
+	return !tau::get(f).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::io_var) || t.is(tau::constraint)
+			|| t.is(tau::ref) || is_temporal_quantifier<node>(n);
+	});
+}
+
 /** @internal @copydoc get_hook::wff_unary_cte @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
@@ -36,6 +50,12 @@ tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
 	// `A`, `E` alike; `-T ::= F` and `-F ::= T`.
 	if (tref c = unary_cte(ch, r,
 		!logic_operator(ch).is(tau::wff_semantic_neg))) return c;
+	// `always ψ` and `sometimes ψ` of a rigid ψ are ψ, also at the top
+	// level, where a bare ψ holds at every step.
+	if ((logic_operator(ch).is(tau::wff_always)
+		|| logic_operator(ch).is(tau::wff_sometimes))
+		&& is_rigid_wff<node>(arg1_fm(ch).get()))
+		return tau::get(arg1_fm(ch).get(), r);
 	return tau::get_raw(v, ch, len, r);
 }
 
@@ -54,6 +74,16 @@ tref get_hook<node>::wff_binary_temporal(const node& v, const tref* ch,
 	const bool l_t = arg1(ch).is(tau::wff_t), l_f = arg1(ch).is(tau::wff_f);
 	const bool r_t = arg2(ch).is(tau::wff_t), r_f = arg2(ch).is(tau::wff_f);
 	auto rhs = [&]() { return tau::get(arg2_fm(ch).get(), r); };
+	// Rigid operands have one value at every step: `φ U ψ`, `φ R ψ`,
+	// `φ S ψ` and `φ T ψ` are ψ, and `φ W ψ` is `φ || ψ`. So a game never
+	// sees a constant's test as a temporal goal (`T U (<:c>:qlt = {2}:qlt)`
+	// is `<:c>:qlt = {2}:qlt`).
+	if (is_rigid_wff<node>(arg1_fm(ch).get())
+		&& is_rigid_wff<node>(arg2_fm(ch).get()))
+		return nt == tau::wff_weak_until
+			? tau::get(tau::build_wff_or(arg1_fm(ch).get(),
+				arg2_fm(ch).get()), r)
+			: rhs();
 	switch (nt) {
 	case tau::wff_until:      // φ U T = T, φ U F = F
 	case tau::wff_release:    // φ R T = T, φ R F = F
