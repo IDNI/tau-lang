@@ -374,6 +374,33 @@ struct off_typer {
 		return off_detail::numeral(ss.str());
 	}
 
+	/// A written shift amount with a type must be a value of that type,
+	/// and of an algebra with arithmetic.
+	bool amount_well_typed(tref bfn) {
+		const auto& l = tau::get(bfn).first_tree();
+		size_t own = get_effective_ba_type<node>(l.get());
+		if (!own || is_untyped<node>(own)) return true;
+		if (bad_width(own, l.get())) return false;
+		if (!off_arith_type<node>(own)) {
+			fail("Incompatible type information in " + off_str<node>(l.get())
+				+ ": a shift amount is a bitvector, found "
+				+ ba_types<node>::name_or_invalid(own));
+			return false;
+		}
+		if (type_needs_param<node>(own) || !l.is(tau::ba_constant)
+			|| l.data() != 0) return true;
+		auto saved_hooks = tau::use_hooks;
+		tau::use_hooks = true;
+		auto parsed = tau::get_ba_constant_from_source(
+			l.first_tree().get_string_id(), own);
+		tau::use_hooks = saved_hooks;
+		if (parsed.has_value() && parsed.value()) return true;
+		note_pending_failure(std::move(parsed));
+		fail("Unable to parse " + off_str<node>(l.get())
+			+ " as a constant of type " + off_type_name<node>(own));
+		return false;
+	}
+
 	/// Whether the constant @p c is a written nonzero number.
 	bool nonzero_constant(tref bfn) {
 		const auto& b = tau::get(bfn);
@@ -550,6 +577,7 @@ struct off_typer {
 			size_t a = nt == tau::bf_shl ? new_seg() : s;
 			it.ch.push_back(read(in.child(0), a));
 			auto k = literal_amount(in.child(1));
+			if (k && !amount_well_typed(in.child(1))) return -1;
 			if (!k) {
 				fail("`" + off_str<node>(bfn) + "` shifts by `"
 					+ off_str<node>(in.child(1)) + "`: under overflow off "

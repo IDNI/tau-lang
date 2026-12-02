@@ -480,6 +480,12 @@ endif()
 add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
 	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review4_shift_amount_fits_its_type
+	"overflow off. n {1}:bv[2] << {4}:bv[2]"
+	"Unable to parse [{] 4 [}].*bv\\[2\\]" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review4_shift_amount_is_a_bitvector
+	"overflow off. sat x:bv[2] << 0:sbf = x"
+	"a shift amount is a bitvector" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review4_written_width_out_of_range
 	"overflow off. sat x:bv[65536] / {1}:bv[2] = {3}:bv[2]"
 	"whose width is not a width the type can have" ${_err} REQUIRES bv)
