@@ -204,7 +204,11 @@ TEST_SUITE("path_expressions") {
 	// A disjunction below a negation is no fork: !(X || Y) is one conjunct
 	// of every path, and the two paths !X and !Y would make it !X || !Y.
 	TEST_CASE("5") {
-		const char* sample = "!((G x = 0) || (F y = 0)) && (a = 0 || b = 0).";
+		// the second conjunct is a disjunction of two always statements:
+		// a bare `(a = 0 || b = 0)` would be read as one always
+		// statement, whose body is no fork
+		const char* sample =
+			"!((G x = 0) || (F y = 0)) && ((G a = 0) || (G b = 0)).";
 		tref fm = get_nso_rr(sample).value().main->get();
 		auto negated_disjunction = [](tref c) {
 			const auto& t = tau::get(c);
@@ -222,7 +226,11 @@ TEST_SUITE("path_expressions") {
 	}
 	// apply() erases the same two paths, and the formula is then F
 	TEST_CASE("6") {
-		const char* sample = "!((G x = 0) || (F y = 0)) && (a = 0 || b = 0).";
+		// the second conjunct is a disjunction of two always statements:
+		// a bare `(a = 0 || b = 0)` would be read as one always
+		// statement, whose body is no fork
+		const char* sample =
+			"!((G x = 0) || (F y = 0)) && ((G a = 0) || (G b = 0)).";
 		tref fm = get_nso_rr(sample).value().main->get();
 		size_t calls = 0;
 		auto to_T = [&](tref) { ++calls; return tau::_T(); };
