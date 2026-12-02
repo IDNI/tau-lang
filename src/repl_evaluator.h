@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "boolean_algebras/ba_pack_traits.h"
+#include "overflow_mode.h"
 #include "boolean_algebras/tau/tau_ba.h"
 #include "api.h"
 #include "io_context.h"
@@ -94,6 +95,9 @@ struct repl_evaluator {
 #endif // DEBUG
 		bool experimental        = false; ///< Enable experimental features.
 		logic_fragment fragment   = fragment_ltl; ///< Active logic fragment (LTL or CTL*).
+		/// The session's arithmetic: true after `overflow off` (typed
+		/// widths, no wrap), false after `overflow on` (overflow_mode.h).
+		bool overflow_off = !overflow_on_by_default;
 	};
 
 	/**
@@ -403,6 +407,15 @@ private:
 
 	/// @brief Execute `fragment ltl|ctl_star` from @p n.
 	void fragment_cmd(const tt& n);
+
+	/// @brief Execute `overflow on|off` from @p n: the arithmetic of what
+	/// the session reads next (overflow_mode.h).
+	void overflow_cmd(const tt& n);
+
+	/// @brief Turn bv-widening off again, with an error, when an option
+	/// command turned it on under `overflow off`: the two exclude each
+	/// other, whichever comes second is refused.
+	void overflow_widening_guard();
 
 	// history
 	/// @brief Retrieve the history entry @p n references.

@@ -475,6 +475,27 @@ inline bool pretty_printer_charvar      = true;
 /// so that the text reads back with the types it has: an unsat core handed
 /// to a caller. A stream prints its type anyway.
 inline bool pretty_printer_all_types   = false;
+/// Print a typed arithmetic operator (`+`, `*`, `/`, `%`, a shift, min,
+/// max) as a cast to its own type, `(bv[9]) (x:bv[8] + y:bv[8])`: the text
+/// then reads back with the same value under `overflow on` and under
+/// `overflow off` (a REPL history entry put into a formula).
+inline bool pretty_printer_cast_arith = false;
+/// Turns pretty_printer_cast_arith (and pretty_printer_all_types) on for
+/// its scope.
+struct print_portable_arith_scope {
+	bool saved = pretty_printer_cast_arith;
+	bool saved_types = pretty_printer_all_types;
+	print_portable_arith_scope() {
+		pretty_printer_cast_arith = true;
+		pretty_printer_all_types = true;
+	}
+	~print_portable_arith_scope() {
+		pretty_printer_cast_arith = saved;
+		pretty_printer_all_types = saved_types;
+	}
+	print_portable_arith_scope(const print_portable_arith_scope&) = delete;
+	print_portable_arith_scope& operator=(const print_portable_arith_scope&) = delete;
+};
 /// Turns pretty_printer_all_types on for its scope.
 struct print_all_types_scope {
 	bool saved = pretty_printer_all_types;
@@ -509,6 +530,22 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case bf_ngt: case bf_gteq: case bf_ngteq: return true;
 			default: return false;
 		}
+	};
+	// pretty_printer_cast_arith: a typed arithmetic operator of a type
+	// with a parameter (a width)
+	auto is_cast_arith = [](tref r) {
+		const auto& n = get(r);
+		switch (n.get_type()) {
+			case bf_add: case bf_sub: case bf_mul: case bf_div:
+			case bf_mod: case bf_shl: case bf_shr: case bf_min:
+			case bf_max: break;
+			default: return false;
+		}
+		const size_t ty = n.get_ba_type();
+		if (!ty || is_untyped<node>(ty)) return false;
+		tref tt_ = ba_types<node>::type_tree_or_null(ty);
+		return tt_ && get(tt_).find_top([](tref x) {
+			return get(x).get_type() == subtype; }) != nullptr;
 	};
 	auto carries_type = [&](tref r) {
 		std::vector<tref> todo{ r };
@@ -744,6 +781,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (inc_indent(nt)) indented.insert(ref);
 		if (pretty_printer_all_types && is_atom(nt))
 			atom_typed.push_back(carries_type(ref));
+		if (pretty_printer_cast_arith && is_cast_arith(ref)) {
+			out("(");
+			for (tref c : get(ba_types<node>::type_tree_or_null(
+					t.get_ba_type())).children())
+				out(get(c));
+			out(") (");
+		}
 		if (syntax_highlight(nt)) highlighted.insert(ref);
 
 		// track the position of the child for on_between
@@ -1118,6 +1162,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 #endif
 		// t.print_tree( << "leaving: ") << "\n";
 		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
+		const bool cast_arith = pretty_printer_cast_arith
+			&& is_cast_arith(ref);
 		switch (nt) {
 			case bf_neg:            out("'");
 						last_quant_nt = nul; break;
@@ -1217,6 +1263,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				}
 				break;
 		}
+		if (cast_arith) out(")");
 		if (pretty_printer_highlighting
 			&& highlighted.find(ref) != highlighted.end())
 		{
@@ -1229,6 +1276,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				depth--, indented.erase(ref);
 	};
 	auto visit_all = [](tref) { return true; };
+	(void)is_cast_arith;
 	pre_order<node>(this->get()).visit(on_enter, visit_all,
 						on_leave, on_between);
 	return os;

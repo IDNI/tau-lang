@@ -499,6 +499,48 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				thiz = tau::trim(thiz), with = tau::trim(with),
 				raw = tau::trim(raw);
 			auto add_change = [&](tref key, tref val) {
+				// Under `overflow off` a term has one type: a typed
+				// replacement of another type is refused here, before a
+				// cast in the rebuilt formula can hide or fold the
+				// mismatch away; and a replacement that divides by a
+				// term would bring a division whose atom has no
+				// condition `d != 0`.
+				if (opt.overflow_off) {
+					const size_t kt = find_ba_type<node>(key),
+						vt = find_ba_type<node>(val);
+					bool mismatch = false;
+					if (kt && vt && !is_untyped<node>(kt)
+						&& !is_untyped<node>(vt) && kt != vt)
+					{
+						auto u = unify<node>(kt, vt);
+						mismatch = !u.has_value()
+							|| u.value() != kt;
+						if (!u.has_value()) note_pending_failure(
+							std::move(u));
+					}
+					if (mismatch) {
+						print_error(code::type_error,
+							"Substitution rejected: the result is not "
+							"well-typed: the replacement's type differs "
+							"from the type of what it replaces",
+							{{label::value, truncate_for_message(
+								tau::get(val).to_str())}});
+						return false;
+					}
+					if (tau::get(val).find_top([](tref x) {
+						return tau::get(x).is(tau::bf_div)
+							|| tau::get(x).is(tau::bf_mod); }))
+					{
+						print_error(code::type_error,
+							"Substitution rejected: under overflow off "
+							"a replacement may not divide, since the "
+							"formula it goes into has no condition "
+							"that the divisor is not 0",
+							{{label::value, truncate_for_message(
+								tau::get(val).to_str())}});
+						return false;
+					}
+				}
 				if (!changes.emplace(key, val).second) {
 					print_error(code::invalid_argument,
 						"Duplicate match pattern in substitution",
@@ -737,6 +779,9 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	type_defs.clear();
 	names = {};
 	opt.fragment = fragment_ltl;
+	opt.overflow_off = !overflow_on_by_default;
+	arith_overflow_off = opt.overflow_off;
+	off_domains<node>().clear();
 	const size_t freed = api<node>::reset();
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
@@ -1639,7 +1684,15 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
-		out.replace(b, e - b, "(" + tau::get(H[pos]->get()).to_str() + ")");
+		// Under `overflow off` the entry is printed so that it reads
+		// back with its own meaning whatever mode it was typed in: every
+		// type written, every arithmetic operator cast to its own width.
+		std::string text;
+		if (opt.overflow_off) {
+			print_portable_arith_scope portable;
+			text = tau::get(H[pos]->get()).to_str();
+		} else text = tau::get(H[pos]->get()).to_str();
+		out.replace(b, e - b, "(" + text + ")");
 	}
 	return out;
 }
@@ -1660,6 +1713,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 			filt += src[i++];
 		}
 	}
+	// The line is typed under the session's arithmetic; an `overflow`
+	// directive on it changes it for the commands after it.
+	arith_overflow_off = opt.overflow_off;
 	tau_parser::result result = tau_parser::instance()
 		.parse(filt.c_str(), filt.size(),
 			{ .start = tau::cli, .dynamic_ctx = &names });
@@ -1885,6 +1941,36 @@ void repl_evaluator<BAs...>::fragment_cmd(const tt& n) {
 	}
 }
 
+/** @internal @copydoc repl_evaluator::overflow_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::overflow_cmd(const tt& n) {
+	const bool off = (bool)(n | tau_parser::overflow_directive
+		| tau_parser::overflow_mode | tau_parser::overflow_off);
+	if (off && pack_widening_active<node>()) {
+		print_error(code::invalid_argument, "`overflow off` cannot be used "
+			"while the option bv-widening is true, which widens the "
+			"arithmetic by itself. Turn it off with `set bv-widening off`, "
+			"or keep `overflow on`");
+		return;
+	}
+	opt.overflow_off = off;
+	arith_overflow_off = off;
+	out << "overflow: " << (off ? "off" : "on") << "\n";
+}
+
+/** @internal @copydoc repl_evaluator::overflow_widening_guard @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::overflow_widening_guard() {
+	if (!opt.overflow_off || !pack_widening_active<node>()) return;
+	print_error(code::invalid_argument, "the option bv-widening cannot be "
+		"on under `overflow off`, which types the widths itself; it is "
+		"off again. Write `overflow on` first");
+	auto off = idni::options().set_text("bv-widening", "false");
+	off.print_pending();
+}
+
 /** @internal @copydoc repl_evaluator::eval_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -1932,14 +2018,18 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::help_cmd:           help_cmd(command); break;
 	case tau::version_cmd:        version_cmd(); break;
 	case tau::get_cmd:            get_cmd(command); break;
-	case tau::set_cmd:            set_cmd(command); break;
+	case tau::set_cmd:            set_cmd(command);
+					overflow_widening_guard(); break;
 	case tau::enable_cmd:         update_bool_opt_cmd(command,
-					[](bool& b){ return b = true; }); break;
+					[](bool& b){ return b = true; });
+					overflow_widening_guard(); break;
 	case tau::disable_cmd:        update_bool_opt_cmd(command,
 					[](bool& b){ return b = false; });break;
 	case tau::toggle_cmd:         update_bool_opt_cmd(command,
-					[](bool& b){ return b = !b; }); break;
+					[](bool& b){ return b = !b; });
+					overflow_widening_guard(); break;
 	case tau::fragment_cmd:       fragment_cmd(command); break;
+	case tau::overflow_cmd:       overflow_cmd(command); break;
 	case tau::history_list_cmd:   history_list_cmd(); break;
 	case tau::history_print_cmd:  history_print_cmd(command); break;
 	case tau::history_store_cmd:  history_store_cmd(command); break;
@@ -2063,6 +2153,9 @@ repl_evaluator<BAs...>::repl_evaluator(options opt, std::ostream& out,
 template <typename... BAs>
 requires BAsPack<BAs...>
 repl_evaluator<BAs...>::~repl_evaluator() {
+	// the mode is the process's: a later parse outside this session reads
+	// with the default
+	arith_overflow_off = !overflow_on_by_default;
 	auto& repo = idni::options();
 	// the unbind leaves the last field value, which the reset clears, so a
 	// later evaluator starts from its own options
@@ -2385,6 +2478,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  fragment ctl_star       enable CTL* fragment (adds A, E, - operators)\n"
 		<< "\n"
 
+		<< "Arithmetic:\n"
+		<< "  overflow on             bitvector arithmetic wraps at the declared width (default for now)\n"
+		<< "  overflow off            typed widths: no wrap, arithmetic gives a wider type\n"
+		<< "\n"
+
 		<< "Settings commands:\n"
 		<< "  get                     show option values\n"
 		<< "  set                     set option's value\n"
@@ -2551,6 +2649,17 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  fragment ltl            default LTL fragment (F, G, U, R, W, S, T)\n"
 		<< "  fragment ctl_star       CTL* fragment, adds the A, E and - operators\n";
+		break;
+	case tau::overflow_sym: out
+		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
+		<< "usage:\n"
+		<< "  overflow on             arithmetic wraps at the declared width (1 + 3 = 0 in bv[2])\n"
+		<< "  overflow off            typed widths: a sum is one bit wider than its widest\n"
+		<< "                          operand, a product as wide as its operands together,\n"
+		<< "                          nothing wraps, comparing different widths is a type\n"
+		<< "                          error and every change of width is a written cast\n\n"
+		<< "it holds from where it stands until the next overflow directive, on a line,\n"
+		<< "in a session and in a specification file\n";
 		break;
 	case tau::memory_sym: out
 		<< "the memory command prints the running interpreter's current\n"
