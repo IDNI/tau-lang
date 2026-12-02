@@ -528,6 +528,27 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// the output position right after the last type, which outlives
 	// type_printed: closing a bf_and clears that one
 	size_t written = 0, type_end = 0;
+	// The text written since the innermost formula (wff) began: its length
+	// and its first characters. The grammar reads a formula that starts
+	// with `G`, `A`, `E`, `O`, `H`, `F`, `always`, `sometimes`, `once` or
+	// `historically` as that prefix operator, with or without a space
+	// after it, so a term written at the start of a formula must not begin
+	// with one of these words followed by more of the term: `Gx = 0` and
+	// `G1 = 0` read as `always x = 0` and `always 1 = 0`. A whole printed
+	// term or command starts a formula too.
+	size_t since_wff = 0;
+	std::string since_wff_head;
+	auto is_prefix_word = [](const std::string& s) {
+		static const std::set<std::string> words = { "G", "A", "E", "O",
+			"H", "F", "always", "sometimes", "once", "historically" };
+		return words.contains(s);
+	};
+	// whether @p name begins with a prefix word and goes on after it
+	auto starts_with_prefix_word = [&](const std::string& name) {
+		for (size_t k = 1; k < name.size(); ++k)
+			if (is_prefix_word(name.substr(0, k))) return true;
+		return false;
+	};
 	typename node::type last_quant_nt = nul;
 	std::unordered_map<tref, size_t> chpos; // child positions if tracked
 	int_t bound_var_id_offset = get_max_var_name_b_id<node>(get());
@@ -725,10 +746,48 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		std::stringstream ss; std::string str = (ss << what, ss.str());
 		if (str.size()) last_written_char = str[str.size()-1];
 		written += str.size();
+		since_wff += str.size();
+		if (since_wff_head.size() < 16) since_wff_head += str.substr(0,
+			std::min(str.size(), 16 - since_wff_head.size()));
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
 		std::cerr << "<" << str << ">";
 #endif
 		os << str;
+	};
+
+	// The name that the text of the wff or bf node @p n starts with when
+	// that node is a plain variable (no stream, no constant) or a call; ""
+	// otherwise. @p call tells a call, whose name a '(' follows.
+	auto leading_name = [&](tref n, bool& call) -> std::string {
+		call = false;
+		const auto& c = get(n);
+		if (!c.has_child()) return "";
+		const auto& f = c[0];
+		if (f.is(variable)) {
+			if (!f.has_child() || !f[0].is(var_name)) return "";
+			const std::string& s = f[0].get_string();
+			// a bound variable prints as b<digits>
+			return is_bound_var_name(s) ? std::string("b") : s;
+		}
+		if ((f.is(bf_ref) || f.is(wff_ref)) && f.has_child()) {
+			const auto& r = f[0];
+			if (!r.has_child() || !r[0].is(sym)) return "";
+			call = true;
+			return r[0].get_string();
+		}
+		return "";
+	};
+	// Whether the wff or bf node @p n, of type @p nt, is a variable or a
+	// call written at the start of a formula whose name would read as a
+	// prefix operator applied to the rest (`G1 = 0`, `G(x) = 0`, `Gp(x)`):
+	// it is then written in parentheses.
+	auto reads_as_prefix = [&](tref n, size_t nt) {
+		if (nt == bf && since_wff != 0) return false;
+		bool call = false;
+		const std::string name = leading_name(n, call);
+		if (name.empty()) return false;
+		return starts_with_prefix_word(name)
+			|| (call && is_prefix_word(name));
 	};
 
 	auto on_enter = [&](tref ref, tref parent) {
@@ -814,15 +873,19 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				break;
 			case wff:
 			case bf:
-				if (parent && is_to_wrap(t.first_tree().get_type(),
+				if (parent && (is_to_wrap(t.first_tree().get_type(),
 					pnt, get(parent).children_size() == 2
-						&& get(parent)[1].get() == ref))
+						&& get(parent)[1].get() == ref)
+					|| reads_as_prefix(ref, nt)))
 				{
 					wraps.insert(ref), out("(");
 					last_quant_nt = nul;
 					if (static_cast<node::type>(nt) == wff)
 							depth++, break_line();
 				}
+				// a formula begins here, after its parenthesis
+				if (static_cast<node::type>(nt) == wff)
+					since_wff = 0, since_wff_head.clear();
 				break;
 
 			case wff_all:
@@ -984,7 +1047,15 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 		switch (pnt) {
 			case bf_and:
-				if (!pretty_printer_charvar) out("&");
+				// Text that starts a formula and is a prefix word so far
+				// (`G` in `Gx = 0`, `always` spelled by the variables a,
+				// l, w, a, y, s) reads as that prefix operator whatever
+				// follows, a space included: such a conjunction keeps
+				// its sign.
+				if (!pretty_printer_charvar
+					|| (is_prefix_word(since_wff_head)
+						&& since_wff == since_wff_head.size()))
+						out("&");
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
 					|| t.child_is(tau::ba_constant)

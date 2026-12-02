@@ -1,0 +1,31 @@
+#
+# A variable named G, A, E, O or H, a run of one-letter variables spelling
+# always, sometimes, once or historically, or a name that starts with such a
+# word, printed at the start of a formula, does not read back as the prefix
+# operator: the conjunction after such a word keeps its `&`, and a longer
+# name is written in parentheses.
+#
+
+include(add_repl_test)
+
+add_repl_test(print_operator_letters-G_and_name "(G x) = 0" "%1: G&x = 0")
+add_repl_test(print_operator_letters-A_and_name "(A x) = 0" "%1: A&x = 0")
+add_repl_test(print_operator_letters-E_and_name "(E x) = 0" "%1: E&x = 0")
+add_repl_test(print_operator_letters-O_and_name "(O x) = 0" "%1: O&x = 0")
+add_repl_test(print_operator_letters-H_and_name "(H x) = 0" "%1: H&x = 0")
+add_repl_test(print_operator_letters-G_and_1 "(G 1) = 0" "%1: G&1 = 0")
+add_repl_test(print_operator_letters-name_after_G "(G1) = 0" "%1: [(]G1[)] = 0")
+add_repl_test(print_operator_letters-name_after_G_and_name "(G1) x = 0"
+	"%1: [(]G1[)]x = 0")
+add_repl_test(print_operator_letters-spelled_always "a l w a y s x = 0"
+	"%1: always&x = 0")
+add_repl_test(print_operator_letters-spelled_once "o n c e x = 0"
+	"%1: once&x = 0")
+add_repl_test(print_operator_letters-under_a_quantifier "ex x (G x) = 0"
+	"%1: ex b1 G&b1 = 0")
+add_repl_test(print_operator_letters-not_at_the_start "x = G y" "%1: x = Gy")
+# the normal form sorts G first; the history reference reads it back
+add_repl_test(print_operator_letters-history_reads_the_normal_form
+	"n x G = 0 && x != 0. sat (%1)" "%2: T")
+add_repl_test(print_operator_letters-history_reads_the_name
+	"(G1) = 0. valid (%1) <-> ((G1) = 0)" "%2: T")
