@@ -539,6 +539,9 @@ struct off_typer {
 				return self;
 			}
 			for (tref g : sub.guards_out) extra_guards.push_back(g);
+			// a constant 0 divisor inside the cast makes the term
+			// valueless, cast or not
+			if (sub.zero_divisor) zero_divisor = true;
 			size_t ot = tau::get(typed).get_ba_type();
 			it.operand = typed, it.operand_type = ot;
 			// a bare family cast takes the width of its operand
@@ -715,6 +718,9 @@ struct off_typer {
 			if (sub.err) { fail(*sub.err); return; }
 			if (!ok) { pending_cast = true; continue; }
 			for (tref g : sub.guards_out) extra_guards.push_back(g);
+			// a constant 0 divisor inside the cast makes the term
+			// valueless, cast or not
+			if (sub.zero_divisor) zero_divisor = true;
 			size_t ot = tau::get(typed).get_ba_type();
 			if (!ct || type_needs_param<node>(ct)) {
 				if (ct && ot) {
