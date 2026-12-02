@@ -83,3 +83,26 @@ TEST_SUITE("tau_ba dispatcher helpers") {
 		CHECK(!is_tau_closed(tau_ba<bv, sbf_ba>(nso->main->get())).value());
 	}
 }
+
+// A block that reads an uninterpreted constant is empty or not by the
+// constant's value. Its emptiness as a verdict is that condition only when
+// the condition is T or F; otherwise it is undecided, and an undecided
+// element equals neither false nor not false.
+TEST_SUITE("emptiness that depends on a constant") {
+	TEST_CASE("a block whose emptiness is a condition is no verdict") {
+		auto nso = small_get_nso_rr("<:c>:sbf != 0.");
+		REQUIRE(nso.has_value());
+		tau_ba<bv, sbf_ba> x(nso->main->get());
+		CHECK(!x.is_zero().has_value());
+		CHECK(!(x == false));
+		CHECK(!(x != false));
+	}
+	TEST_CASE("a block whose emptiness is undecided is not nonzero") {
+		auto nso = small_get_nso_rr("always (i1[t]:sbf & <:c>:sbf = 0).");
+		REQUIRE(nso.has_value());
+		tau_ba<bv, sbf_ba> x(nso->main->get());
+		CHECK(!x.is_zero().has_value());
+		CHECK(!(x != false));
+	}
+}
+
