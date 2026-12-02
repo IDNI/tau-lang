@@ -552,6 +552,13 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 	"%1: T"
 	STDIN "p(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%1: F|rror" REQUIRES sbf)
+# A definition that reads an input inside a block makes the block's
+# complement a set of programs over inputs: at c = 0 no program forces
+# G(i1 = 0), so the complement holds every program (formula negation: a
+# trace starting with i1 = 1 witnesses it too).
+add_repl_test(sat_cmd-block_condition_definition_reads_an_input
+	"sat <:c>:sbf = 0 && {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau' != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort" REQUIRES ltlsynt sbf)
 # Determinism: a block that calls a definition is decided with the
 # definition as it is now, after a redefinition as in a fresh session.
 add_multiline_repl_test(sat_cmd-block_emptiness_after_a_redefinition
