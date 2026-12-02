@@ -809,6 +809,7 @@ struct off_typer {
 					// a term quantifier ranges over the type of its body
 					tref k = key_of(v);
 					size_t own = get_effective_ba_type<node>(v);
+					if (bad_width(own, v)) return -1;
 					bound_map[k] = s;
 					if (own && !type_needs_param<node>(own))
 						set_type(s, own, v);

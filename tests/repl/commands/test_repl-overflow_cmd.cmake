@@ -617,6 +617,9 @@ add_repl_test(overflow_cmd-review6_shift_of_a_shift
 	"overflow off. sat (x << {1}) << {1} = {4}:bv[4]" "%1: T" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_cube_width
 	"overflow off. sat (x*x)*x = {27}:bv[6]" "%1: T" REQUIRES bv)
+add_repl_test(overflow_cmd-review6_binder_width_out_of_range
+	"overflow off. n (fex x:bv[65536] (x & {1}:bv[2])) + {1}:bv[2]"
+	"whose width is not a width the type can have" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
 	"overflow off. sat x:bv[2] << {0X2} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T" REQUIRES bv)
