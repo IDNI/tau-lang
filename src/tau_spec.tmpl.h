@@ -37,6 +37,8 @@ const std::vector<std::string>& tau_spec<node>::errors() const {
 template <NodeType node>
 result<tref> tau_spec<node>::get() {
 	result<tref> r;
+	// never the tree of an earlier get()
+	as_written_ = {};
 	auto fail = [&](std::string_view msg) -> result<tref> {
 		TAU_LOG_DEBUG << "Spec not built, parse errors: "
 			<< LOG_VAL(errors_);
@@ -74,7 +76,10 @@ result<tref> tau_spec<node>::get() {
 	tref as_written = nullptr;
 	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));
-	if (as_written) as_written_ = tau::geth(as_written);
+	// a main or a definition given by add() has no tree as written, so a
+	// parsed tree without it is not the specification: none then
+	if (as_written && !main_ && defs_.empty())
+		as_written_ = tau::geth(as_written);
 	if (!parsed) {
 		// tau::get already attached its own error to r via merge;
 		// errors_ still gets a matching entry for tau_spec's own

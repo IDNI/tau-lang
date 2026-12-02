@@ -93,8 +93,10 @@ struct tau_spec {
 	/// parsed spec is built.
 	tref main() const { return main_; }
 	/// @brief The parsed specification as written (before type inference
-	/// and the forward-reference shift), or `nullptr` until a parsed spec
-	/// is built by get(). Read by the early-time analysis.
+	/// and the forward-reference shift), built by the last get(); `nullptr`
+	/// before, when that get() failed before the transform, and when a
+	/// part was given by add() (it has no tree as written). Read by the
+	/// early-time analysis.
 	tref as_written() const { return as_written_ ? as_written_->get() : nullptr; }
 
 private:
