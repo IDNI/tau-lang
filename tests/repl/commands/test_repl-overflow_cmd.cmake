@@ -477,6 +477,9 @@ if(NOT CMAKE_HOST_WIN32)
 endif()
 # exact trees are not widened again by the legacy pass
 # on one line the constant is typed before `set` runs: the option is refused
+add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
+	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
+	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
 # 2. widths
 # 3. zero divisors
 add_repl_test(overflow_cmd-review4_zero_width_side_keeps_its_guard

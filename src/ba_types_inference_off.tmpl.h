@@ -921,11 +921,15 @@ struct off_typer {
 						fam, c);
 					break;
 				case c_mul:
+					// backward only into an operand that is not just the
+					// literal 0, whose width is 0 whatever the product's
 					if (wa && wb) changed |= set_width(r,
 						off_detail::sat_add(*wa, *wb), fam, c);
-					else if (wr && *wr > 0 && wa && !wb && *wa <= *wr)
+					else if (wr && *wr > 0 && wa && !wb && *wa <= *wr
+						&& segs[b].nonzero_leaf)
 						changed |= set_width(b, *wr - *wa, fam, c);
-					else if (wr && *wr > 0 && wb && !wa && *wb <= *wr)
+					else if (wr && *wr > 0 && wb && !wa && *wb <= *wr
+						&& segs[a].nonzero_leaf)
 						changed |= set_width(a, *wr - *wb, fam, c);
 					break;
 				case c_max:
@@ -935,7 +939,8 @@ struct off_typer {
 				case c_shl:
 					if (wa) changed |= set_width(r,
 						off_detail::sat_add(*wa, c.amount), fam, c);
-					else if (wr && *wr >= c.amount && *wr > 0)
+					else if (wr && *wr >= c.amount && *wr > 0
+						&& segs[a].nonzero_leaf)
 						changed |= set_width(a, *wr - c.amount, fam, c);
 					break;
 				case c_same_family: break;
