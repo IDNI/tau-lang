@@ -97,15 +97,6 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return qlt_bind_options<node_t>(repo);
 	}
 
-	/**
-	 * @brief False for a constant that over-approximates its value, which
-	 * an operation on a named endpoint can produce (`{c} & {0}`), or whose
-	 * pieces have an unknown order (`{c} | {0}`).
-	 */
-	static bool exact_constant(const qlt& x) {
-		return !x.inexact && !qlt_pieces_unordered(x);
-	}
-
 	/// @brief `true` when @p x is held as the single piece covering Q; a
 	/// value covering Q in several pieces of unknown order is not recognised,
 	/// and an inexact `top` stands for an unknown set.
@@ -124,11 +115,11 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	/// @brief Same test as `is_syntactic_zero`; never fails.
 	static result<bool> is_zero(const qlt& x) { return result<bool>{is_qlt_zero(x)}; }
 
-	/// @brief The literal `top`.
-	static std::string literal_one(tref) { return "top"; }
+	/// @brief The literal `1`: the typed 1 of qlt is the rational 1.
+	static std::string literal_one(tref) { return "1"; }
 
-	/// @brief The literal `bot`.
-	static std::string literal_zero(tref) { return "bot"; }
+	/// @brief The literal `0`: the typed 0 of qlt is the rational 0.
+	static std::string literal_zero(tref) { return "0"; }
 
 	/// @brief Return @p x: a qlt is normalised at construction.
 	static result<qlt> normalize(const qlt& x) {
@@ -141,9 +132,13 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return result<qlt>{qlt_splitter(x, st)};
 	}
 
-	/// @brief The `bf` constant `(0, 1)`, a nonempty proper part of `top`.
+	/// @brief The point `{1/2}` as a `bf` constant: a qlt value is one
+	/// rational, so no set is interned even here (qlt is no Boolean
+	/// algebra, and the point solver does not split).
 	static tref splitter_one(tref) {
-		return bf_constant(qlt_splitter_one());
+		const size_t ba_type = ba_types<node_t>::id(qlt_type<node_t>());
+		return tau::get(tau::bf, point_constant(ba_type,
+			qlt_rational(1, 2)));
 	}
 
 	/// @brief Return @p sym unchanged: qlt has no symbol simplification.
@@ -188,6 +183,40 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		z.pieces.push_back(p);
 		return tau::get(tau::bf, { tau::get_ba_constant(
 			typename node_t::constant(z), ba_type) });
+	}
+
+	/**
+	 * @brief What a bare `0` (@p one false) or `1` written in a qlt term
+	 * stands for: the rational 0 or 1, the same value as `{0}:qlt` and
+	 * `{1}:qlt` (ruling of the language owner, 2 December 2026: "0 is just
+	 * another rational"). The type check replaces it before any hook sees
+	 * it, so no later step reads it as an end of the order.
+	 *
+	 * The one place of that decision: returning nullptr makes the type
+	 * check refuse a bare 0 or 1 in a qlt term instead.
+	 */
+	static tref bare_end_point(size_t ba_type, bool one) {
+		return point_constant(ba_type, qlt_rational(one ? 1 : 0, 1));
+	}
+
+	/**
+	 * @brief The point a numeral written without braces stands for in a
+	 * qlt position (`x:qlt < 1/2`), as a ba_constant node typed @p ba_type:
+	 * an integer, a fraction, a decimal or an exponent form, exact at any
+	 * size (qlt_rational_from_numeral). nullptr for any other text, a name
+	 * or an infinity included.
+	 */
+	static tref point_from_numeral(size_t ba_type, const std::string& text) {
+		auto v = qlt_rational_from_numeral(text);
+		return v ? point_constant(ba_type, *v) : nullptr;
+	}
+
+	/// @brief The ba_constant node of the point @p v, typed @p ba_type.
+	static tref point_constant(size_t ba_type, const qlt_rational& v) {
+		qlt z;
+		z.pieces.push_back(qlt_piece{ qlt_endpoint{ v, qlt_bound::CLOSED },
+			qlt_endpoint{ v, qlt_bound::CLOSED } });
+		return tau::get_ba_constant(typename node_t::constant(z), ba_type);
 	}
 
 	/**

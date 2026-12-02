@@ -845,6 +845,25 @@ bool pack_type_is_non_aba_omcat(size_t ba_type) {
 }
 
 /**
+ * @brief The point a bare `0` (@p one false) or `1` written in a term of
+ * @p ba_type stands for, when the type's descriptor reads it as one of its
+ * points (`bare_end_point`); nullptr when the type refuses it or has no
+ * such member.
+ */
+template <typename Node>
+tref pack_bare_end_point(size_t ba_type, bool one) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (requires(size_t t, bool b) {
+				{ ba_descriptor<BA, Node>::bare_end_point(t, b) }
+					-> std::convertible_to<tref>; })
+				return ba_descriptor<BA, Node>::bare_end_point(
+					ba_type, one);
+			else return std::optional<tref>{ nullptr };
+		}).value_or(nullptr);
+}
+
+/**
  * @brief Defines `pack_ba_type_has_<mem>_hook<Node>(ba_type)` for one operator.
  *
  * Answers "does the BA owning this type define this comparison at all", which

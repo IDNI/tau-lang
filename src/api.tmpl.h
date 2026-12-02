@@ -2240,6 +2240,24 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		using tt = tau::traverser;
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
+		// A reproductive solution is a construction of Boolean algebras:
+		// a variable whose values are the points of an order (qlt) has
+		// none, and the BA one would bind it to a set (`x|y`).
+		trefs typed_parts = get_free_vars<node>(a);
+		for (tref k : tau::get(a).select_all(
+			is<node, tau::ba_constant>)) typed_parts.push_back(k);
+		for (tref v : typed_parts)
+			if (size_t ty = tau::get(v).get_ba_type();
+				pack_type_is_non_aba_omcat<node>(ty))
+			{
+				auto nm = ba_types<node>::name(ty);
+				return r.with_error(code::invalid_argument,
+					"lgrs solves equations of a Boolean algebra, "
+					"and the type " + (nm.has_value() ? nm.value()
+						: std::string("INVALID"))
+					+ " is not one", {{ label::value,
+						TAU_TO_STR(v) }});
+			}
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
 		if (!eq || !equality)

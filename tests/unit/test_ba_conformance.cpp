@@ -63,6 +63,18 @@ template <typename BA>
 void check_literals_and_predicates() {
 	using desc = ba_descriptor<BA, node_t>;
 	tref type = desc::type_tree();
+	// A type whose values are the points of an order (qlt) is no Boolean
+	// algebra: its 0 and 1 are two distinct points, read back as such.
+	if constexpr (desc::non_aba_omcat) {
+		auto one = parsed_literal<BA>(desc::literal_one(type), type);
+		auto zero = parsed_literal<BA>(desc::literal_zero(type), type);
+		REQUIRE(one.has_value());
+		REQUIRE(zero.has_value());
+		CHECK_FALSE(one.value() == zero.value());
+		CHECK_FALSE(desc::is_one(one.value()).value());
+		CHECK_FALSE(desc::is_zero(zero.value()).value());
+		return;
+	}
 	const std::string one_src = desc::literal_one(type);
 	const std::string zero_src = desc::literal_zero(type);
 	CHECK(one_src.size() > 0);
@@ -102,6 +114,8 @@ void check_literals_and_predicates() {
 template <typename BA>
 void check_boolean_laws() {
 	using desc = ba_descriptor<BA, node_t>;
+	// the points of an order (qlt) obey no Boolean law
+	if constexpr (desc::non_aba_omcat) return;
 	tref type = desc::type_tree();
 	auto one_opt = parsed_literal<BA>(desc::literal_one(type), type);
 	auto zero_opt = parsed_literal<BA>(desc::literal_zero(type), type);

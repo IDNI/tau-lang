@@ -134,200 +134,85 @@ TEST_CASE("qlt: parse union with extra whitespace around |") { CHECK(grammar_par
 TEST_CASE("qlt: parse top with surrounding whitespace") { CHECK(grammar_parses<qlt_parser>("  top  ")); }
 
 // ===========================================================================
-// Integration with parse_qlt dispatcher
+// Integration with parse_qlt dispatcher: a qlt value is one rational or one
+// name. The grammar still reads the set forms of the earlier language, and
+// the evaluator refuses them with a hint to qint.
 // ===========================================================================
 
-TEST_CASE("qlt: dispatcher parse_qlt with top") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{top}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.is_full());
+// The parse of @p src as a qlt constant is refused with the qint hint.
+static bool refused_as_a_set(const std::string& src) {
+	auto r = parse_qlt<TAU_PACK_BASE_BAS>(src);
+	if (r.has_value()) return false;
+	for (auto& n : r.report().nodes())
+		if (r.report().str(n.key).find("A qlt constant holds one rational")
+			!= std::string::npos) return true;
+	return false;
 }
 
-TEST_CASE("qlt: dispatcher parse_qlt with bottom") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{bot}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.is_empty());
+TEST_CASE("qlt: dispatcher refuses top, bot and bottom") {
+	CHECK(refused_as_a_set("{top}"));
+	CHECK(refused_as_a_set("{bot}"));
+	CHECK(refused_as_a_set("{bottom}"));
 }
 
-TEST_CASE("qlt: dispatcher parse_qlt with bottom keyword") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{bottom}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.is_empty());
+TEST_CASE("qlt: dispatcher refuses every interval") {
+	for (std::string src : { "{[0, 1)}", "{(0, 1]}", "{[0, 1]}", "{(0, 1)}",
+		"{[3, 3]}", "{[c, c]}", "{[a, b]}", "{(-inf, +inf)}", "{[-inf, 0]}",
+		"[0, 1)", "{[1/3, 2/3)}", "{[0.1, 0.9)}", "{[+5, +13/2]}" })
+	{
+		CAPTURE(src);
+		CHECK(refused_as_a_set(src));
+	}
 }
 
-TEST_CASE("qlt: dispatcher parse_qlt closed-open interval") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[0, 1)}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK_FALSE(val.is_empty());
-	CHECK_FALSE(val.is_full());
-	CHECK(val.pieces.size() == 1);
-	CHECK(val.pieces[0].lo.bound == qlt_bound::CLOSED);
-	CHECK(val.pieces[0].hi.bound == qlt_bound::OPEN);
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt open-closed interval") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{(0, 1]}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK_FALSE(val.is_empty());
-	CHECK(val.pieces.size() == 1);
-	CHECK(val.pieces[0].lo.bound == qlt_bound::OPEN);
-	CHECK(val.pieces[0].hi.bound == qlt_bound::CLOSED);
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt closed-closed interval") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[0, 1]}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK_FALSE(val.is_empty());
-	CHECK(val.pieces.size() == 1);
-	CHECK(val.pieces[0].lo.bound == qlt_bound::CLOSED);
-	CHECK(val.pieces[0].hi.bound == qlt_bound::CLOSED);
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt open-open interval") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{(0, 1)}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK_FALSE(val.is_empty());
-	CHECK(val.pieces.size() == 1);
-	CHECK(val.pieces[0].lo.bound == qlt_bound::OPEN);
-	CHECK(val.pieces[0].hi.bound == qlt_bound::OPEN);
+TEST_CASE("qlt: dispatcher refuses every union, also one of points") {
+	for (std::string src : { "{[0, 1) | [2, 3)}", "{1 | 2}", "{c | (1, 2)}",
+		"{0 | (1, 2)}", "{top | 1/0}", "{bot | (1, 2)}" })
+	{
+		CAPTURE(src);
+		CHECK(refused_as_a_set(src));
+	}
 }
 
 TEST_CASE("qlt: dispatcher parse_qlt singleton integer") {
 	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{3}");
-	CHECK(result.has_value());
+	REQUIRE(result.has_value());
 	auto val = std::get<qlt>(result->first);
-	CHECK_FALSE(val.is_empty());
-	CHECK(val.pieces.size() == 1);
-	// singleton [3, 3]
-	CHECK(val.pieces[0].lo.bound == qlt_bound::CLOSED);
-	CHECK(val.pieces[0].hi.bound == qlt_bound::CLOSED);
-	CHECK(val.pieces[0].lo.val == val.pieces[0].hi.val);
+	auto p = qlt_point_of(val);
+	REQUIRE(p.has_value());
+	CHECK(*p == qlt_rational(3, 1));
 }
 
 TEST_CASE("qlt: dispatcher parse_qlt singleton fraction") {
 	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{1/3}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.pieces.size() == 1);
-	CHECK(val.pieces[0].lo.bound == qlt_bound::CLOSED);
-	CHECK(val.pieces[0].hi.bound == qlt_bound::CLOSED);
+	REQUIRE(result.has_value());
+	auto p = qlt_point_of(std::get<qlt>(result->first));
+	REQUIRE(p.has_value());
+	CHECK(*p == qlt_rational(1, 3));
 }
 
 TEST_CASE("qlt: dispatcher parse_qlt singleton identifier") {
 	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{myconst}");
-	CHECK(result.has_value());
+	REQUIRE(result.has_value());
 	auto val = std::get<qlt>(result->first);
 	CHECK(val.pieces.size() == 1);
 	CHECK(val.pieces[0].lo.val.is_sym());
 	CHECK(val.pieces[0].lo.val.sym == "myconst");
+	CHECK(val.pieces[0].lo == val.pieces[0].hi);
 }
 
-TEST_CASE("qlt: dispatcher parse_qlt union two intervals") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>(
-		"{[0, 1) | [2, 3)}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK_FALSE(val.is_empty());
-	CHECK(val.pieces.size() == 2);
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt without braces") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("[0, 1)");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.pieces.size() == 1);
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt non-dyadic fraction 1/3") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[1/3, 2/3)}");
-	// qlt accepts any rational denominator (unlike qint)
-	CHECK(result.has_value());
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt fractional interval [1/3, 2/3]") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[1/3, 2/3]}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.pieces.size() == 1);
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt decimal interval [0.1, 0.9)") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[0.1, 0.9)}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.pieces.size() == 1);
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt with infinity (-inf, +inf)") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{(-inf, +inf)}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.is_full());
-}
-
-TEST_CASE("qlt: a closed bracket at an infinity reads as open") {
-	auto closed = parse_qlt<TAU_PACK_BASE_BAS>("{[-inf, 0]}");
-	auto open = parse_qlt<TAU_PACK_BASE_BAS>("{(-inf, 0]}");
-	REQUIRE(closed.has_value());
-	REQUIRE(open.has_value());
-	auto c = std::get<qlt>(closed->first), o = std::get<qlt>(open->first);
-	CHECK(c == o);
-	CHECK(qlt_hash(c) == qlt_hash(o));
-	CHECK(c.to_string() == o.to_string());
-	auto full = parse_qlt<TAU_PACK_BASE_BAS>("{[-inf, +inf]}");
-	REQUIRE(full.has_value());
-	CHECK(std::get<qlt>(full->first).is_full());
-	CHECK(std::get<qlt>(full->first) == qlt::top());
-}
-
-TEST_CASE("qlt: an endpoint may carry a leading +") {
-	auto plus = parse_qlt<TAU_PACK_BASE_BAS>("{[+5, +13/2]}");
-	auto bare = parse_qlt<TAU_PACK_BASE_BAS>("{[5, 13/2]}");
+TEST_CASE("qlt: a point may carry a leading +") {
+	auto plus = parse_qlt<TAU_PACK_BASE_BAS>("{+5}");
+	auto bare = parse_qlt<TAU_PACK_BASE_BAS>("{5}");
 	REQUIRE(plus.has_value());
 	REQUIRE(bare.has_value());
 	CHECK(std::get<qlt>(plus->first) == std::get<qlt>(bare->first));
-	CHECK(parse_qlt<TAU_PACK_BASE_BAS>("{+5}").has_value());
-	CHECK_FALSE(parse_qlt<TAU_PACK_BASE_BAS>("{[+-5, 6]}").has_value());
-}
-
-TEST_CASE("qlt: reject the interval [+inf, +inf]") {
-	CHECK_FALSE(parse_qlt<TAU_PACK_BASE_BAS>("{[+inf, +inf]}").has_value());
-}
-
-TEST_CASE("qlt: dispatcher parse_qlt symbolic closed-closed [a, b]") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[a, b]}");
-	CHECK(result.has_value());
-	auto val = std::get<qlt>(result->first);
-	CHECK(val.pieces.size() == 1);
-	CHECK(val.pieces[0].lo.val.is_sym());
-	CHECK(val.pieces[0].hi.val.is_sym());
+	CHECK_FALSE(parse_qlt<TAU_PACK_BASE_BAS>("{+-5}").has_value());
 }
 
 // ===========================================================================
 // Error cases
 // ===========================================================================
-
-TEST_CASE("qlt: reject interval with lo > hi") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[1, 0)}");
-	CHECK_FALSE(result.has_value());
-}
-
-TEST_CASE("qlt: reject open singleton (3, 3) — empty interval") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{(3, 3)}");
-	CHECK_FALSE(result.has_value());
-}
-
-TEST_CASE("qlt: reject half-open singleton [3, 3)") {
-	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{[3, 3)}");
-	CHECK_FALSE(result.has_value());
-}
 
 TEST_CASE("qlt: reject bare +inf as singleton") {
 	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{+inf}");
@@ -342,7 +227,7 @@ TEST_CASE("qlt: reject bare -inf as singleton") {
 // A literal that parses but has no value carries the reason as an error.
 TEST_CASE("qlt: an invalid literal is an error of qlt_eval_parse_tree") {
 	for (std::string src : { "[1, 0)", "(3, 3)", "+inf", "1/0",
-		"[0, 1] | [1, 0)", "[0, 1/0]" })
+		"[0, 1] | [1, 0)", "[0, 1/0]", "[0, 1]", "top", "bot" })
 	{
 		CAPTURE(src);
 		auto parsed = qlt_parser::instance().parse(src.c_str(), src.size());

@@ -187,6 +187,26 @@ std::weak_ordering node<BAs...>::operator<=>(const node& that) const {
 	if (tree<node>::is_string_nt(nt)) {
 		return dict(get_string_id()) <=> dict(that.get_string_id());
 	}
+	// Two constants whose hashes collide: order them by value where their
+	// algebra orders its values (qlt does), so the order does not depend
+	// on which was interned first. Otherwise the pool index below.
+	if (nt == tree<node>::ba_constant && data != that.data) {
+		auto a = ba_constants<node>::get(static_cast<size_t>(data));
+		auto b = ba_constants<node>::get(static_cast<size_t>(that.data));
+		if (a.has_value() && b.has_value()
+			&& a.value().index() == b.value().index())
+		{
+			std::optional<std::weak_ordering> o;
+			std::visit([&](const auto& x) {
+				using X = std::decay_t<decltype(x)>;
+				if constexpr (requires(const X& u, const X& w) {
+					{ u <=> w } -> std::convertible_to<
+						std::weak_ordering>; })
+					o = x <=> std::get<X>(b.value());
+			}, a.value());
+			if (o && *o != 0) return *o;
+		}
+	}
 	return NODE_CAST(data) <=> NODE_CAST(that.data);
 }
 #undef NODE_CAST

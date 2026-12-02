@@ -153,12 +153,8 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
 		const auto& c = t[0];
 		if (c.is(tau::variable)) return var_node(s);
-		if (c.is(tau::bf_f)) return NEG_INF;
-		if (c.is(tau::bf_t)) return POS_INF;
-		if (!c.is_ba_constant()) return std::nullopt;
-		auto cv = c.get_ba_constant();
-		if (!std::holds_alternative<qlt>(cv)) return std::nullopt;
-		auto x = qlt_point_of(std::get<qlt>(cv));
+		// the typed 0 and 1 are the rationals 0 and 1
+		auto x = qlt_rational_of<node>(c);
 		if (!x) return std::nullopt;
 		return cst_node(*x);
 	};
@@ -352,8 +348,8 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	};
 	const tref all = tau::build_wff_and(trefs(sys.begin(), sys.end()));
 	auto ends = eval::ends_of(all);
-	if (!ends) return undecided("a constant has a named or inexact "
-		"endpoint", all);
+	if (!ends) return undecided("a constant is a named point, whose "
+		"value is not known", all);
 	trefs vars;
 	auto index_of = [&](tref v) {
 		for (size_t i = 0; i < vars.size(); ++i)

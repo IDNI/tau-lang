@@ -548,21 +548,9 @@ tref get_hook<node>::cte(const node& v, const tref* ch, size_t len, tref right){
 	return tau::get_raw(v, ch, len, right);
 }
 
-// False when the owning BA reports the folded constant @p c as inexact; the
-// fold then keeps its term (see ba_has_exact_constant).
-template <NodeType node>
-static bool folds_exactly(const auto& c) {
-	return std::visit([](const auto& a) {
-		using BA = std::decay_t<decltype(a)>;
-		if constexpr (ba_has_exact_constant<node, BA>)
-			return static_cast<bool>(
-				ba_descriptor<BA, node>::exact_constant(a));
-		else return true;
-	}, c);
-}
-
 // Fold the constant @p c, built from the operand constants, to one
-// normalized constant of type @p type; an inexact result keeps the raw node.
+// normalized constant of type @p type; for a non-aba omega-categorical type
+// (qlt) the raw node is kept instead.
 template <NodeType node>
 tref get_hook<node>::cte_fold(const node& v, const tref* ch, size_t len,
 	tref right, const typename node::constant& c, size_t type)
@@ -579,7 +567,11 @@ tref get_hook<node>::cte_fold(const node& v, const tref* ch, size_t len,
 	auto nr = node::ba::normalize(c);
 	if (!nr.has_value()) note_pending_failure(std::move(nr));
 	auto n = nr.has_value() ? nr.value() : c;
-	if (!folds_exactly<node>(n)) return tau::get_raw(v, ch, len, right);
+	// The points of an order that is no Boolean algebra (qlt) are never
+	// folded into a set: the operation stays a term, which the type check
+	// refuses where it is written and elimination reads where it is built.
+	if (pack_type_is_non_aba_omcat<node>(type))
+		return tau::get_raw(v, ch, len, right);
 	return build_bf_ba_constant<node>(n, type, right);
 }
 

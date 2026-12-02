@@ -313,7 +313,6 @@ result<tref> normalize_ba(tref fm) {
 		// Push negation into constants
 		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)) {
 			const auto c = ~t[0][0].get_ba_constant();
-			if (!folds_exactly<node>(c)) return n;
 			return tau::get_ba_constant(c, t.get_ba_type());
 		}
 		// Push negations in
@@ -443,6 +442,31 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 	subtree_map<node, tref> changes;
 	// Search both operands (not just the LHS) for the target variable, so
 	// "y = x" (variable on the RHS) is transformed the same way as "x = y".
+	// Points of a dense order (qlt) are no Boolean algebra: `a = b` is
+	// `a <= b && b <= a` and `a != b` is `a < b || b < a`, the var's own
+	// side last, with no xor against 0.
+	const bool points = pack_type_is_non_aba_omcat<node>(
+		find_ba_type<node>(var));
+	auto var_last = [&](tref a, tref b) {
+		return tau::get(a).find_top(has_var) && !tau::get(b).find_top(has_var)
+			? std::pair{ b, a } : std::pair{ a, b };
+	};
+	if (points) {
+		if (eq && tau::get(eq).find_top(has_var)) {
+			auto [k, x] = var_last(tau::get(eq).first(),
+				tau::get(eq).second());
+			changes[eq] = tau::trim(tau::build_wff_and(
+				tau::build_bf_lteq(k, x), tau::build_bf_lteq(x, k)));
+		}
+		for (tref neq_ref : t.select_all(is<node, tau::bf_neq>)) {
+			if (!tau::get(neq_ref).find_top(has_var)) continue;
+			auto [k, x] = var_last(tau::get(neq_ref).first(),
+				tau::get(neq_ref).second());
+			changes[neq_ref] = tau::trim(tau::build_wff_or(
+				tau::build_bf_lt(x, k), tau::build_bf_lt(k, x)));
+		}
+		return r.with_value(rewriter::replace<node>(n, changes));
+	}
 	if (eq && tau::get(eq).find_top(has_var)) {
 		// Key the replacement by the ORIGINAL (pre-normalization) equation
 		// node, since that is the node that actually occurs as a subtree of

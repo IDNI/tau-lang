@@ -144,7 +144,10 @@ when neither decides.
 
 Declare `non_aba_omcat = true` only for a theory whose variables denote
 points of an ω-categorical structure rather than elements of a Boolean
-algebra, its constants being sets of such points (qlt). Core then hands every
+algebra, its constants being such points too (qlt). The type check then
+refuses `&`, `|`, `'` and `^` on terms of your type, and replaces a bare `0`
+or `1` by the point your `bare_end_point(ba_type, one)` returns, or refuses
+it when you return `nullptr` or have no such member. Core then hands every
 binder of your type to `omcat_qe` and `omcat_qe_residual`, and keeps the
 binder when both decline: no Boolean-algebra law reaches it, since
 `ex x (x = c)`, for one, holds only when `c` is a point. `solve` asks your
@@ -227,9 +230,8 @@ need solver or LTL types, which sit beside their single consumer:
 | `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when normalization leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Normalization then replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
 | `dense_order_compare(ba_type, a, b)` | that the type's values form a dense linear order without endpoints, read by `=` and the order comparisons, and the order (-1, 0, 1) of two constants, `nullopt` for one that is no point of the order. The data game then codes such streams by the order type of their window (qlt declares it) | owner |
 | `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break, among the carriers the formula decided holds (`formula_bool_carrier_type`); the pack's when it holds none |
-| `exact_constant(x)` | false when a constant over-approximates its value (one depending on an unknown part, such as qlt's named endpoints); a fold of two constants into such a value keeps its term instead, and its comparison with 0 or 1 is left to your `=`/`!=` hooks, kept when they decline (qlt declares it) | the constant's own alternative |
 | `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |
-| `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && {[0,1]}:qlt & x != 0)` into `{ (-inf, 1) }:qlt & y != 0`); `nullptr` keeps the binder | owner |
+| `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && x <= {1}:qlt)` into `y < { 1 }:qlt`); `nullptr` keeps the binder | owner |
 | `omcat_solve_inequality_system(sys, opts)` | a model of a system over your theory, every one of a `non_aba_omcat` type (qlt answers with one point per variable), as a `result<std::optional<solution>>`: `nullopt` when no model exists, an error when the system cannot be decided | owner |
 | `try_propositional_synthesis(fm, atoms)` | synthesise a propositional strategy for your own atoms | the single declarer |
 | `semantic_pwr_optimal(clause, update)` | revise a clause through your winning region | first declarer that answers |

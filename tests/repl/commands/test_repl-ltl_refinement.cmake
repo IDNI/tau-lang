@@ -229,30 +229,23 @@ if(NOT WIN32)
 		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
 endif()
 
-# A qlt atom whose side joins two streams has no T3 encoding; over a dense
-# order o1 below o2 | o3 is always reachable, so the spec is realizable.
-# `a < b` holds when every point of a is below every point of b, so a join
-# on either side is the conjunction of the comparisons with its parts.
-add_repl_test(ltl_refinement-qlt_join_side_is_realizable
+# A join of qlt streams is a type error: qlt is no Boolean algebra. The old
+# reading (a join below or above a point is the conjunction of the
+# comparisons with its parts) is written as that conjunction.
+add_repl_test(ltl_refinement-qlt_join_side_is_refused
 	"realizable F(o1[t]:qlt < (o2[t]:qlt | o3[t]:qlt))"
+	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE REQUIRES qlt)
+add_repl_test(ltl_refinement-qlt_two_bounds_is_realizable
+	"realizable F(o1[t]:qlt < o2[t]:qlt && o1[t]:qlt < o3[t]:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_side_lteq_is_realizable
-	"realizable F(o1[t]:qlt <= (o2[t]:qlt | o3[t]:qlt))"
+add_repl_test(ltl_refinement-qlt_two_lower_bounds_lteq_is_realizable
+	"realizable F(o1[t]:qlt <= o2[t]:qlt && o1[t]:qlt <= o3[t]:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_left_side_is_realizable
-	"realizable F((o1[t]:qlt | o2[t]:qlt) < o3[t]:qlt)"
-	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_below_its_part_is_unrealizable
-	"realizable F((o1[t]:qlt | o2[t]:qlt) < o1[t]:qlt)"
+add_repl_test(ltl_refinement-qlt_below_itself_is_unrealizable
+	"realizable F(o1[t]:qlt < o3[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < o1[t]:qlt)"
 	": F" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_side_sat
-	"sat ex x ex y ex z x:qlt < y:qlt | z:qlt"
-	": T" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
-add_repl_test(ltl_refinement-qlt_join_below_its_part_unsat
-	"sat ex x ex y (x:qlt | y:qlt) < x"
-	": F" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
-add_repl_test(ltl_refinement-qlt_join_side_is_a_conjunction
-	"valid all x all y all z (x:qlt < (y:qlt | z:qlt)) <-> (x < y && x < z)"
+add_repl_test(ltl_refinement-qlt_two_bounds_sat
+	"sat ex x ex y ex z (x:qlt < y:qlt && x < z:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
 
 # `ltl-export-strategy dot` with an autfilt that fails prints the HOA text
