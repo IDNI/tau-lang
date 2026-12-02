@@ -521,6 +521,12 @@ add_repl_test(overflow_cmd-review4_cast_keeps_the_undefined_term
 	"overflow off. n (bv[2]) ({5}:bv[3] % {0}:bv[3]). n x:bv[2]={1}:bv[2]. i %2 [x / %1]"
 	"divides by 0, so it has no value" FAIL_REGEX "%3:" REQUIRES bv)
 # 4. history keeps the mode it was computed in
+add_repl_test(overflow_cmd-review4_history_division_from_on_refused
+	"n x:bv[2]/y:bv[2]={3}:bv[2]. overflow off. sat (%1) && y:bv[2]=0"
+	"was computed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
+add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
+	"overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. overflow on. sat (%1) && z={7}:bv[3]"
+	"%2: F" REQUIRES bv)
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
 # `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows

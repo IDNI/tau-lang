@@ -154,8 +154,9 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o) {
 	auto v = tau::geth(o);
 	// do not add into history if the last history value is the same
+	// (an equal entry keeps the mode it was first stored in)
 	if (!(H.size() && H.back() == v))
-		H.push_back(v);
+		H.push_back(v), H_off.push_back(opt.overflow_off);
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -774,6 +775,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	const bool was_running = (bool)running;
 	finish_running();
 	H.clear();
+	H_off.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -1684,11 +1686,26 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
-		// Under `overflow off` the entry is printed so that it reads
-		// back with its own meaning whatever mode it was typed in: every
-		// type written, every arithmetic operator cast to its own width.
+		// An entry read under the other mode, or under `overflow off`, is
+		// printed so that it reads back with its own meaning: every type
+		// written, every arithmetic operator cast to its own width. A
+		// division typed under `overflow on` has a value at a zero divisor
+		// and none under `overflow off`: such an entry is refused there.
+		const bool entry_off = pos < H_off.size() && H_off[pos];
+		if (opt.overflow_off && !entry_off
+			&& tau::get(H[pos]->get()).find_top([](tref x) {
+				return tau::get(x).is(tau::bf_div)
+					|| tau::get(x).is(tau::bf_mod); }))
+		{
+			print_error(code::type_error, "the history entry " + ref
+				+ " was computed under `overflow on`, where a division by "
+				"0 has a value; under `overflow off` it has none, so the "
+				"entry cannot be read here. Use it under `overflow on`, or "
+				"write the formula again");
+			return std::nullopt;
+		}
 		std::string text;
-		if (opt.overflow_off) {
+		if (opt.overflow_off || entry_off) {
 			print_portable_arith_scope portable;
 			text = tau::get(H[pos]->get()).to_str();
 		} else text = tau::get(H[pos]->get()).to_str();
