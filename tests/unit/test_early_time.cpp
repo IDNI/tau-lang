@@ -79,6 +79,8 @@ TEST_SUITE("early_time_guard_bound") {
 		CHECK( bound("[t <= 3]") == 0 );
 		CHECK( bound("[3 >= t]") == 0 );
 		CHECK( bound("[t < 0]") == never );
+		CHECK( bound("[t != 0] && [t != 1]") == 2 );
+		CHECK( bound("[t != 1] && [t > 0]") == 2 );
 	}
 
 	TEST_CASE("each constraint form, false") {
@@ -135,6 +137,8 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("G (!([t > 0] -> o1[t-1] = 0))").empty() );
 		CHECK( uncovered("G ([t != 0] -> o1[t-1] = 0)").empty() );
 		CHECK( uncovered("G ([t = 2] -> o1[t-2] = 0)").empty() );
+		CHECK( uncovered("G (([t != 0] && [t != 1]) -> o1[t-2] = 0)")
+			.empty() );
 		CHECK( uncovered("G ([t > 0] ? o1[t-1] = 0 : o1[t] = 0)").empty() );
 	}
 
@@ -276,8 +280,7 @@ TEST_SUITE("rewrite_explicit_time") {
 			"G H (o1[t-2] = 0)",
 			"(G o1[0] = 1) && (G o2[t] = o2[t-1])",
 			"!(G o1[t-1] = 0)",
-			"(F o1[t-1] = 1) || (F o2[t-2] = 1)",
-			"p(x) := o1[t-1] = x. G p(0)" })
+			"(F o1[t-1] = 1) || (F o2[t-2] = 1)" })
 		{
 			CAPTURE(src);
 			CHECK( rewrite_round_trips(src) );
@@ -291,10 +294,12 @@ TEST_SUITE("rewrite_explicit_time") {
 			"((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))")
 			== "always ([t > 0] -> o1[t] = 0) && always ([t > 0] -> "
 			"o2[t-1] = 1) -> always o1[t] = 0." );
-		// as sat reads it, the sides swap roles
+		// as sat reads it, `->` is a disjunction: each alternative starts
+		// at its own lookback, guarded
 		CHECK( rewritten(
 			"((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))")
-			== "always o1[t] = 0 && always o2[t] = 1 -> always o1[t] = 0." );
+			== "always o1[t] = 0 && always ([t > 0] -> o2[t-1] = 1) -> "
+			"always o1[t] = 0." );
 	}
 
 	TEST_CASE("past operands are asked from their own lookback") {
@@ -304,6 +309,59 @@ TEST_SUITE("rewrite_explicit_time") {
 		// O: at some step, so the guard is `&&`
 		CHECK( rewritten("G (o1[t] = 1 -> O (o2[t-1] = 1))").find(
 			"T S ([t > 0] && o2[t-1] = 1)") != std::string::npos );
+	}
+
+	TEST_CASE("each alternative of a disjunction starts on its own") {
+		CHECK( rewritten("(G [t > 0]) || (G ([t = 0] && o2[t-1] = 0))")
+			== "always [t > 0] || always ([t > 0] -> [t = 0] && "
+			"o2[t-1] = 0)." );
+	}
+
+	TEST_CASE("shapes that are refused") {
+		for (const char* src : {
+			"p(x) := o1[t-1] = x. G p(0)",
+			"p(x) := (o1[t-1] = x && o1[t-1] != x). G O p(0)",
+			"p(x:sbf) := H (x = 0). G ([t > 0] -> p(o1[t-1]:sbf))",
+			"G q(o1[t-1])",
+			"(G [t > 0]) <-> (G ([t = 0] && o2[t-1] = 0))",
+			"(G [t > 0]) ^^ (G o2[t-1] = 0)",
+			"((G o1[t] = 0) && (G o2[t-1] = 1)) || (F o3[t] = 1)",
+			"G O (G o1[t-1] = 0)" })
+		{
+			CAPTURE(src);
+			CHECK( rewritten(src) == "ERROR" );
+		}
+	}
+
+	TEST_CASE("finite traces: guarded, never shifted") {
+		const std::string saved = ltl_semantics_param;
+		struct restore { std::string s; ~restore() {
+			ltl_semantics_param = s; } } r{ saved };
+		ltl_semantics_param = "finite";
+		CHECK( rewritten("G i1[t-1] = 0")
+			== "always ([t > 0] -> i1[t-1] = 0)." );
+		CHECK( rewritten("F o1[t-1] = 1") == "F ([t > 0] && o1[t-1] = 1)." );
+		CHECK( rewritten("(o1[t] = 0) U (o1[t-1] = 1)") == "ERROR" );
+	}
+
+	TEST_CASE("the operand of H is guarded as well as the witness of O") {
+		std::string r = rewritten("H (O (o1[t-1] = 1))");
+		CAPTURE(r);
+		CHECK( r.find("T S ([t > 0] && o1[t-1] = 1)") != std::string::npos );
+		CHECK( r.find("[t > 0] && !(T S") != std::string::npos );
+	}
+
+	TEST_CASE("a fixed initializer keeps a G of its own") {
+		std::string r = rewritten("(G (o2[0] = 0 && o2[t] = o2[t-1])) "
+			"&& (G ([t != 3] -> o1[t] = 0))");
+		CAPTURE(r);
+		CHECK( r.find("always o2[0] = 0 && always ([t > 0] -> o2[t] = "
+			"o2[t-1])") != std::string::npos );
+	}
+
+	TEST_CASE("a constant named <:untyped> is printed as it is") {
+		CHECK( rewritten("G o1[t-1]:sbf = <:untyped>:sbf").find(
+			"<:untyped>") != std::string::npos );
 	}
 
 	TEST_CASE("the rewrite is idempotent") {

@@ -18,7 +18,8 @@
  * A read `x[t-k]` with k > 0 is *covered* when, on the path from the root
  * to the read, the formula guarantees t >= k, so that the value the rule
  * gives its atom before step k never matters. The analysis computes a
- * lower bound L on t top-down, L = 0 at the root:
+ * set of steps top-down (a lower bound L on t in the list below), all
+ * steps at the root:
  *
  * - a time constraint that must hold for the read to matter raises L. A
  *   conjunct matters only where its sibling conjuncts hold, a disjunct
@@ -54,6 +55,7 @@
 #include <vector>
 
 #include "tau_tree.h"
+#include "ltl_aba_limits.h"
 
 namespace idni::tau_lang {
 
@@ -92,13 +94,10 @@ struct early_time_read {
 };
 
 /**
- * @brief The lower bound on t that @p fm being true (@p holds) or false
- * (`!holds`) implies; @ref early_time_never when that cannot happen, 0
- * when nothing is known. @p fm is a `wff` node.
- *
- * `[t >= n]`, `[n <= t]`: n. `[t > n]`, `[n < t]`: n + 1. `[t = n]`: n.
- * `[t != n]`: 1 when n = 0, else 0. `[t < n]`, `[t <= n]`: 0 (`[t < 0]`:
- * never). False, each gives the bound of its complement.
+ * @brief The first step at which @p fm can be true (@p holds) or false
+ * (`!holds`) as far as its time constraints say; @ref early_time_never
+ * when it cannot be, 0 when nothing is known. @p fm is a `wff` node. The
+ * steps are computed as sets, so `[t != 0] && [t != 1]` gives 2.
  */
 template <NodeType node>
 size_t early_time_guard_bound(tref fm, bool holds = true);
@@ -125,42 +124,49 @@ std::string early_time_warning(tref spec);
 /**
  * @brief @p spec with the start each statement has today written into it,
  * so that every read of the result is covered (it has the same meaning
- * under the early-time rule) and the result has the verdicts the input has
- * today. This is the migration tool to the early-time rule.
+ * under the early-time rule) and `sat`, `valid` and `realizable` give the
+ * verdicts they give the input today; or an error "not rewritten: ..."
+ * for a shape where that is not certain. This is the migration tool to
+ * the early-time rule.
  *
- * Today (README "Lookback initialization") the always part (the `G`
- * statements and the bare conjuncts) starts at the deepest lookback K of
- * any of its statements, and each other top-level statement at its own
- * deepest lookback k. The rewrite spells these out:
+ * Today (README "Lookback initialization") the statements a formula
+ * reaches through conjunctions (with negations pushed inward) form one
+ * clause: its `G` statements (an `F` under a negation) and its bare
+ * top-level conjuncts are the always part, which starts at the deepest
+ * lookback K of any of them, and each other statement starts at its own
+ * deepest lookback k. Each alternative of a disjunction (`||`, `->`, a
+ * negated `&&`) is a clause of its own, starting at its own lookback.
  * - the always part with K > 0: when each of its statements is a top-level
  *   bare conjunct or `G B` with a body free of temporal operators, and none
  *   has a time constraint, a fixed position, a past operator, `A`, `E` or a
- *   definition call, every one is shifted forward by K (every stream
- *   offset + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`,
- *   also a bare B. A statement whose body already holds before K is kept.
- *   Under a negation (and on the left of `->`) the roles swap, as `valid`
- *   reads them today: a `G` there starts at its own lookback, an `F` there
- *   belongs to the always part (`F ([t > K-1] && B)`). Shifting some and guarding others would change the
- *   meaning today, since forward reads move the shared start.
- * - another statement S with k > 0: shifted forward by k under the same
- *   conditions, else `F ([t > k-1] && B)` for `S = F B`,
- *   `G ([t > k-1] -> B)` for `S = G B`, else `F ([t = k] && S)` (S asked
- *   at step k).
- * - reads still uncovered afterwards (under past operators, outside any
- *   statement, in definition bodies) get a guard of their own as low as
- *   the past operator allows: `[t > k-1] -> ...` where the operand is
- *   asked at every step (left of `S`, right of `T`, `H`), `[t > k-1] && ...`
- *   where at some step (right of `S`, left of `T`, `O`). Today a past
- *   operator asks its operand only from the operand's deepest lookback on,
- *   which these guards spell out. A read outside every statement and a
- *   definition body (whose call sites are not seen) are guarded the same
- *   way from the top; there the result may disagree with today.
+ *   definition call, every one is shifted forward by K (every stream offset
+ *   + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`, also a bare
+ *   B, with the conjuncts of B that read no relative stream (`o2[0] = 0`)
+ *   kept in a `G` of their own; `F ([t > K-1] && B)` for an `F` there. A
+ *   statement that already holds before K is kept. Shifting some and
+ *   guarding others would change today's meaning: forward reads move the
+ *   shared start.
+ * - a top-level statement of its own: shifted forward by k under the same
+ *   conditions; otherwise, and inside a disjunction always,
+ *   `G ([t > k-1] -> B)`, `F ([t > k-1] && B)`, or `F ([t = k] && S)` for
+ *   U, R and W (S asked at step k).
+ * - the operand of a past operator is asked from its deepest lookback k on:
+ *   `[t > k-1] -> x` on the left of `S`, the right of `T` and under `H`,
+ *   `[t > k-1] && x` on the right of `S`, the left of `T` and under `O`.
+ * - under `--ltl-semantics finite` nothing is shifted (a trace can end
+ *   before the shifted obligation), and U, R and W that read back are
+ *   refused.
+ *
+ * Refused: a definition that reads back or holds a past operator (it would
+ * have to be rewritten at each call site), a call of a definition the
+ * specification does not hold, a `{ }` constant that reads back, a
+ * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
+ * operator, two statements in one alternative of a disjunction, and a read
+ * back outside every statement beside one.
  *
  * @p as_valid reads the formula as `valid` does: by the clauses of its
- * negation, so every polarity above is swapped (`valid (G a) -> G b`
- * starts the `G` on the left with the always part, the one on the right
- * at its own lookback). `sat`, `unsat`, `realizable`, `unrealizable` and
- * `run` read it as it stands.
+ * negation, so every polarity above is swapped. `sat`, `unsat`,
+ * `realizable`, `unrealizable` and `run` read it as it stands.
  *
  * The rewrite of a formula that needs none is the formula itself.
  */
@@ -176,7 +182,8 @@ std::string early_time_warning_if_on(tref spec) {
 }
 
 /// The text of @p n, a tree as written, without the `:untyped` mark its
-/// constants carry before type inference, so that it parses again.
+/// `{ }` constants carry before type inference (`{ c }:untyped:T`), so
+/// that it parses again.
 template <NodeType node>
 std::string early_time_str(tref n);
 
