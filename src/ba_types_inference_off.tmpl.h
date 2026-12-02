@@ -1,0 +1,1505 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// Typing under `overflow off` (overflow_mode.h), part of infer_ba_types.
+//
+// Under `overflow on` an atom is one type scope: every member of it gets one
+// type. Under `overflow off` that is wrong for arithmetic: `x:bv[8] + y:bv[8]
+// = z` makes z nine bits wide while x and y stay eight. So, under `overflow
+// off`, infer_ba_types types an atom (and a top level term, a predicate
+// argument, a cast operand) that holds arithmetic or a call through
+// off_typer below instead of its single scope:
+//
+// - the term is cut into SEGMENTS: positions that must have one type. The
+//   sides of a comparison, the operands of a Boolean operator and the
+//   operator itself are one segment; each operand of `+`, `*`, `<<`, min,
+//   max, the divisor of `/`, the dividend of `%`, the amount of `>>`, the
+//   argument of a call starts a segment of its own;
+// - a segment's type is the unification of what its members say: annotated
+//   leaves, typed constants, casts, the result type of a called function,
+//   the type the resolver (the inference's scopes) already knows for a
+//   variable, the parameter type for a call argument;
+// - the arithmetic operators link the segments by WIDTH CONSTRAINTS: W(a+b)
+//   = max(W(a), W(b)) + 1 (no bit added by an operand of width 0, the
+//   literal `0`), W(a*b) = W(a) + W(b), W(a << k) = W(a) + k, min/max the
+//   wider operand, `/` and `>>` the width of the left operand, `%` the
+//   width of the divisor. They are solved by propagation to a fixed point,
+//   with the resolver's knowledge of the variables;
+// - a segment of nothing but untyped `0` has width 0: it is the zero of
+//   whatever it meets;
+// - when every segment is typed, the term is rebuilt at those types and
+//   every operator is computed at a width that cannot wrap: its operands
+//   are zero-extended by casts, and a result narrower than that width (of
+//   `/`, `%`, `>>`) is cut back by a cast that loses nothing. The variables
+//   learned here are assigned in the resolver, so the other atoms see them;
+// - when a segment stays untyped the term is left as it is (nothing of it
+//   is typed at a guessed width) and counted as pending. infer_ba_types
+//   types the tree again while that makes progress, and on its last round a
+//   term still pending is a type error. Nothing else types an arithmetic
+//   operator under `overflow off`: the generic retyping of operators skips
+//   them, and an arithmetic operator still untyped is an error.
+//
+// Division and remainder: under `overflow off` `a / b` and `a % b` have no
+// value when b is 0, so the atom holding them is false and its negation
+// true. The atom gets the conjunct `b != 0` for each divisor it holds (and
+// for each divisor of a function it calls, from the function's domain
+// condition), placed by the enclosing formula node.
+
+#include <algorithm>
+#include <charconv>
+#include <functional>
+#include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "overflow_mode.h"
+
+namespace idni::tau_lang {
+
+/// The signature of a definition: <symbol, offset arity, argument arity>.
+using off_signature = std::tuple<size_t, int_t, int_t>;
+
+/// The domain condition of a function typed under `overflow off` whose body
+/// divides: the head (its parameters are the variables of the condition) and
+/// the condition, a conjunction of `d != 0`. A call under `overflow off`
+/// adds the condition, with the arguments for the parameters, to its atom.
+struct off_domain {
+	htref head;
+	htref condition;
+};
+
+/// The domain conditions of the functions defined so far, by signature. A
+/// definition typed under `overflow on` erases its entry. Cleared by a REPL
+/// `reset`.
+template <NodeType node>
+std::map<off_signature, off_domain>& off_domains() {
+	static std::map<off_signature, off_domain> m;
+	return m;
+}
+
+/// The state of the `overflow off` typing of one part of a tree, shared by
+/// the rounds infer_ba_types makes over it.
+template <NodeType node>
+struct overflow_off_state {
+	/// This round is the last: a term still pending is an error.
+	bool final_round = false;
+	/// Terms left untyped in this round.
+	size_t pending = 0;
+	/// The first width error; the round stops on it.
+	std::optional<std::string> error;
+	/// The parameter types of the definitions known so far.
+	std::map<off_signature, std::vector<size_t>> params;
+	/// The conjuncts `d != 0` waiting for the formula node of the atom or
+	/// predicate call they belong to, by that node's rebuilt tref.
+	std::map<tref, trefs> guards;
+	/// The domain condition of a function body typed in this round, by
+	/// the rebuilt body.
+	std::map<tref, tref> body_conditions;
+	/// Function bodies typed for the first time in this round (their
+	/// arithmetic was untyped): their definition records or erases its
+	/// domain condition.
+	std::set<tref> fresh_bodies;
+};
+
+namespace off_detail {
+
+/// The arithmetic operators, whose widths the rule decides.
+inline bool is_arith_nt(size_t nt, size_t add, size_t sub, size_t mul,
+	size_t div, size_t mod, size_t shl, size_t shr, size_t min, size_t max)
+{
+	return nt == add || nt == sub || nt == mul || nt == div || nt == mod
+		|| nt == shl || nt == shr || nt == min || nt == max;
+}
+
+/// The value of a written natural number: decimal, `#x...` or `#b...`;
+/// nullopt for anything else or a value past size_t.
+inline std::optional<size_t> numeral(const std::string& s) {
+	std::string_view v = s;
+	while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
+	while (!v.empty() && v.back() == ' ') v.remove_suffix(1);
+	int base = 10;
+	if (v.starts_with("#x")) base = 16, v.remove_prefix(2);
+	else if (v.starts_with("#b")) base = 2, v.remove_prefix(2);
+	if (v.empty()) return std::nullopt;
+	size_t k = 0;
+	auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), k, base);
+	if (ec != std::errc{} || p != v.data() + v.size()) return std::nullopt;
+	return k;
+}
+
+inline size_t sat_add(size_t a, size_t b) {
+	return a > std::numeric_limits<size_t>::max() - b
+		? std::numeric_limits<size_t>::max() : a + b;
+}
+
+} // namespace off_detail
+
+/// True when @p n holds, outside offsets, a node a rewrite rule matches on
+/// (a capture): such trees are rules, typed under `overflow on`.
+template <NodeType node>
+bool off_has_capture(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top(is<node, tau::capture>) != nullptr;
+}
+
+/// True when @p n holds an arithmetic operator or a call with arguments in
+/// term position: the atoms `overflow off` types by its own rule.
+template <NodeType node>
+bool off_needs_typing(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		const size_t nt = t.get_type();
+		return off_detail::is_arith_nt(nt, tau::bf_add, tau::bf_sub,
+				tau::bf_mul, tau::bf_div, tau::bf_mod, tau::bf_shl,
+				tau::bf_shr, tau::bf_min, tau::bf_max)
+			|| t.is(tau::bf_ref);
+	}) != nullptr;
+}
+
+/// The width of the type @p type: nullopt when it names no width (no
+/// parameterized family, or its bare family).
+template <NodeType node>
+std::optional<size_t> off_width(size_t type) {
+	if (!type || is_untyped<node>(type)) return std::nullopt;
+	auto tt = ba_types<node>::type_tree(type);
+	if (!tt.has_value() || !tt.value()) return std::nullopt;
+	auto w = pack_type_width<node>(type, tt.value());
+	if (!w) return std::nullopt;
+	return static_cast<size_t>(*w);
+}
+
+/// True when the type @p type is of a family with arithmetic (bv).
+template <NodeType node>
+bool off_arith_type(size_t type) {
+	return type && !is_untyped<node>(type) && pack_type_has_arith_ops<node>(type);
+}
+
+/// The type name of @p type without its leading ':'.
+template <NodeType node>
+std::string off_type_name(size_t type) {
+	std::string s = ba_types<node>::name_or_invalid(type);
+	if (!s.empty() && s.front() == ':') s.erase(0, 1);
+	return s;
+}
+
+/// The printed form of @p t for a message, without untyped markers.
+template <NodeType node>
+std::string off_str(tref t) {
+	std::string s = truncate_for_message(TAU_TO_STR(t));
+	for (const std::string& u : { std::string(":untyped") })
+		for (size_t p; (p = s.find(u)) != std::string::npos; )
+			s.erase(p, u.size());
+	return s;
+}
+
+/**
+ * @brief The `overflow off` typing of one term or atom (see the head of
+ * this file).
+ */
+template <NodeType node>
+struct off_typer {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+
+	type_scoped_resolver<node>& resolver;
+	const std::map<off_signature, size_t>& fsyms;
+	overflow_off_state<node>& st;
+	/// A cast operand: its variables take their types from their own
+	/// annotations and the open scopes, and nothing is assigned back.
+	bool read_only = false;
+
+	off_typer(type_scoped_resolver<node>& r,
+		const std::map<off_signature, size_t>& f,
+		overflow_off_state<node>& s, bool ro = false)
+		: resolver(r), fsyms(f), st(s), read_only(ro) {}
+
+	// ---- segments ---------------------------------------------------
+
+	struct seg_t {
+		/// 0 (nothing known), a family (`bv`), or a full type.
+		size_t type = 0;
+		/// Width 0: the zero of whatever it meets.
+		bool zero = false;
+		/// A leaf of it is not the untyped literal `0`.
+		bool nonzero_leaf = false;
+		/// A member whose type is not known yet, for the message.
+		tref culprit = nullptr;
+	};
+	std::vector<size_t> up;
+	std::vector<seg_t> segs;
+
+	size_t new_seg() {
+		up.push_back(up.size());
+		segs.push_back({});
+		return up.size() - 1;
+	}
+	size_t find(size_t s) {
+		while (up[s] != s) s = up[s] = up[up[s]];
+		return s;
+	}
+
+	enum ck { c_add, c_mul, c_max, c_shl, c_vshl, c_same_family };
+	struct con { ck k; size_t r, a, b; size_t amount; int item; };
+	std::vector<con> cons;
+
+	/// The segment of each variable met, by its key (canonize).
+	subtree_map<node, size_t> var_seg;
+	/// The variables met, for writing their types back.
+	std::vector<std::pair<tref, size_t>> var_keys;
+
+	// ---- items: one per term position --------------------------------
+
+	enum ik { i_var, i_const, i_top, i_bottom, i_typed, i_bool, i_arith,
+		i_cast, i_call, i_quant, i_amount };
+	struct item {
+		ik kind = i_typed;
+		tref bf = nullptr;    // the `bf` node of the position
+		tref inner = nullptr; // its single child
+		size_t nt = 0;        // the kind of the inner node
+		size_t seg = 0;
+		std::vector<int> ch;  // the items of the operands
+		size_t amount = 0;    // a literal shift amount
+		/// i_cast: the typed operand, its type and the cast's type.
+		tref operand = nullptr;
+		size_t operand_type = 0, cast_type = 0;
+		/// i_call: the ref, the arguments' items and the fallback item.
+		std::vector<int> args;
+		int fallback = -1;
+		off_signature sig{};
+		bool sig_known = false;
+		/// i_quant: the bound variables (bf-less variable nodes).
+		trefs bound;
+		/// the divisor of / and % (an index in ch), else -1
+		int divisor = -1;
+	};
+	std::vector<item> items;
+	/// Guards from cast operands and calls, in emitted form.
+	trefs extra_guards;
+	/// The variables bound by the term quantifiers we are under.
+	std::vector<subtree_set<node>> bound_stack;
+	/// The width rule of the top position of a cast operand: `(bv[n]) (x
+	/// << y)` may shift by a variable amount.
+	size_t cast_target = 0;
+	/// The term type_term types.
+	tref top_bf = nullptr;
+	/// A divisor that is the constant 0 was met.
+	bool zero_divisor = false;
+	/// The type given to a segment nothing types and no arithmetic
+	/// touches, in the last round with defaults on; 0 for none.
+	size_t default_type = 0;
+
+	std::optional<std::string> err;
+	void fail(const std::string& m) { if (!err) err = m; }
+
+	/// Unifies the segment @p s with the type @p t; a conflict is an
+	/// error, worded by @p what.
+	void set_type(size_t s, size_t t, tref what) {
+		if (!t || is_untyped<node>(t)) return;
+		s = find(s);
+		size_t cur = segs[s].type;
+		if (!cur) { segs[s].type = t; return; }
+		auto u = unify<node>(cur, t);
+		if (!u.has_value()) {
+			note_pending_failure(std::move(u));
+			fail("Incompatible type information in " + off_str<node>(what)
+				+ ", expected " + ba_types<node>::name_or_invalid(cur)
+				+ ", found " + ba_types<node>::name_or_invalid(t));
+			return;
+		}
+		segs[s].type = u.value();
+	}
+
+	void merge(size_t a, size_t b, tref what) {
+		a = find(a), b = find(b);
+		if (a == b) return;
+		up[b] = a;
+		segs[a].zero = segs[a].zero && segs[b].zero;
+		segs[a].nonzero_leaf = segs[a].nonzero_leaf || segs[b].nonzero_leaf;
+		if (!segs[a].culprit) segs[a].culprit = segs[b].culprit;
+		set_type(a, segs[b].type, what);
+	}
+
+	// ---- reading the term ------------------------------------------
+
+	/// The canonical key of the variable node @p v.
+	static tref key_of(tref v) { return canonize<node>(v); }
+
+	/// The literal amount of a shift: an untyped or typed number, or 0.
+	std::optional<size_t> literal_amount(tref bfn) {
+		const auto& b = tau::get(bfn);
+		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
+		const auto& l = b.first_tree();
+		if (l.is(tau::bf_f)) return 0;
+		if (l.is(tau::bf_cast)) {
+			// a written constant cast to a width: its value at that width
+			auto v = literal_amount(l.first());
+			auto w = off_width<node>(l.get_ba_type());
+			if (!v || !w) return std::nullopt;
+			if (*w < 63) return *v & ((size_t{ 1 } << *w) - 1);
+			return v;
+		}
+		if (l.is(tau::bf_t)) {
+			// a typed 1 is all ones of its width
+			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
+			if (!w) return std::nullopt;
+			if (*w >= 63) return std::numeric_limits<size_t>::max() / 2;
+			return (size_t{ 1 } << *w) - 1;
+		}
+		if (!l.is(tau::ba_constant)) return std::nullopt;
+		if (l.data() == 0) {
+			if (tref src = tt(l.get()) | tau::source | tt::ref; src)
+				return off_detail::numeral(tau::get(src).get_string());
+			if (l.children_size() > 0)
+				return off_detail::numeral(
+					l.first_tree().get_string());
+			return std::nullopt;
+		}
+		std::stringstream ss;
+		ss << l.get_ba_constant();
+		return off_detail::numeral(ss.str());
+	}
+
+	/// Whether the constant @p c is a written nonzero number.
+	bool nonzero_constant(tref bfn) {
+		const auto& b = tau::get(bfn);
+		if (!b.is(tau::bf) || b.children_size() != 1) return false;
+		const auto& l = b.first_tree();
+		if (!l.is(tau::ba_constant)) return false;
+		auto v = literal_amount(bfn);
+		return v && *v != 0;
+	}
+
+	/// Whether the term @p bfn is a written 0.
+	bool zero_constant(tref bfn) {
+		const auto& b = tau::get(bfn);
+		if (!b.is(tau::bf) || b.children_size() != 1) return false;
+		const auto& l = b.first_tree();
+		if (l.is(tau::bf_f)) return true;
+		if (!l.is(tau::ba_constant)) return false;
+		auto v = literal_amount(bfn);
+		return v && *v == 0;
+	}
+
+	item& itm(int i) { return items[static_cast<size_t>(i)]; }
+
+	int add_item(item it) {
+		items.push_back(std::move(it));
+		return (int)items.size() - 1;
+	}
+
+	/// Reads the term @p bfn (a `bf` node) into items, in segment @p s.
+	int read(tref bfn, size_t s) {
+		if (err) return -1;
+		const auto& b = tau::get(bfn);
+		if (!b.is(tau::bf) || b.children_size() != 1) {
+			fail("unexpected term " + off_str<node>(bfn)
+				+ " under overflow off");
+			return -1;
+		}
+		tref inner = b.first();
+		const auto& in = tau::get(inner);
+		const size_t nt = in.get_type();
+		item it;
+		it.bf = bfn, it.inner = inner, it.nt = nt, it.seg = s;
+		auto is_arith = off_detail::is_arith_nt(nt, tau::bf_add,
+			tau::bf_sub, tau::bf_mul, tau::bf_div, tau::bf_mod,
+			tau::bf_shl, tau::bf_shr, tau::bf_min, tau::bf_max);
+		// an operator typed by an earlier inference keeps its type: it
+		// was typed by the rule of the mode it was written in
+		if ((is_arith || nt == tau::bf_and || nt == tau::bf_or
+			|| nt == tau::bf_xor || nt == tau::bf_neg
+			|| nt == tau::bf_nand || nt == tau::bf_nor
+			|| nt == tau::bf_xnor || nt == tau::bf_fall
+			|| nt == tau::bf_fex) && in.get_ba_type() != 0)
+		{
+			it.kind = i_typed;
+			set_type(s, in.get_ba_type(), bfn);
+			segs[find(s)].nonzero_leaf = true;
+			return add_item(std::move(it));
+		}
+		switch (nt) {
+		case tau::variable: {
+			it.kind = i_var;
+			tref k = key_of(inner);
+			size_t own = get_effective_ba_type<node>(inner);
+			if (own && type_needs_param<node>(own)) own = 0;
+			segs[find(s)].nonzero_leaf = true;
+			if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
+			if (auto f = var_seg.find(k); f != var_seg.end())
+				merge(f->second, s, inner);
+			else {
+				var_seg.emplace(k, s);
+				var_keys.emplace_back(k, s);
+				size_t known = resolver.type_id_of(k);
+				if (known && !is_untyped<node>(known))
+					set_type(s, known, inner);
+			}
+			if (own) set_type(s, own, inner);
+			return add_item(std::move(it));
+		}
+		case tau::ba_constant: {
+			it.kind = i_const;
+			size_t own = get_effective_ba_type<node>(inner);
+			segs[find(s)].nonzero_leaf = true;
+			if (own && !type_needs_param<node>(own)) set_type(s, own, inner);
+			else if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
+			return add_item(std::move(it));
+		}
+		case tau::bf_t: case tau::bf_f: {
+			it.kind = nt == tau::bf_t ? i_top : i_bottom;
+			size_t own = get_effective_ba_type<node>(inner);
+			if (own && !type_needs_param<node>(own)) {
+				set_type(s, own, inner);
+				segs[find(s)].nonzero_leaf = true;
+			} else if (nt == tau::bf_t) {
+				segs[find(s)].nonzero_leaf = true;
+				if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
+			}
+			return add_item(std::move(it));
+		}
+		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor:
+		case tau::bf_neg: {
+			it.kind = i_bool;
+			// a complement is all ones: its value depends on its width,
+			// so it is not the zero of width 0
+			if (nt == tau::bf_nand || nt == tau::bf_nor
+				|| nt == tau::bf_xnor || nt == tau::bf_neg)
+			{
+				segs[find(s)].nonzero_leaf = true;
+				if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
+			}
+			for (tref c : in.children()) it.ch.push_back(read(c, s));
+			return add_item(std::move(it));
+		}
+		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
+		case tau::bf_max: {
+			it.kind = i_arith;
+			size_t a = new_seg(), bb = new_seg();
+			it.ch.push_back(read(in.child(0), a));
+			it.ch.push_back(read(in.child(1), bb));
+			int self = add_item(std::move(it));
+			cons.push_back({ nt == tau::bf_add ? c_add
+				: nt == tau::bf_mul ? c_mul : c_max,
+				s, a, bb, 0, self });
+			return self;
+		}
+		case tau::bf_sub: {
+			fail("`" + off_str<node>(bfn) + "` is a difference of "
+				"unsigned bitvectors, which can be negative: signed "
+				"integer types are not available yet, so `overflow off` "
+				"refuses `-`. Write the sum instead: `x = y + d` for "
+				"`x - y = d`, with the widths made equal by casts");
+			return -1;
+		}
+		case tau::bf_div: case tau::bf_mod: {
+			it.kind = i_arith;
+			// `/` has the width of the dividend, `%` of the divisor
+			size_t other = new_seg();
+			if (nt == tau::bf_div) {
+				it.ch.push_back(read(in.child(0), s));
+				it.ch.push_back(read(in.child(1), other));
+			} else {
+				it.ch.push_back(read(in.child(0), other));
+				it.ch.push_back(read(in.child(1), s));
+			}
+			it.divisor = 1;
+			check_bound_divisor(in.child(1), bfn);
+			int self = add_item(std::move(it));
+			cons.push_back({ c_same_family, s, other, other, 0, self });
+			return self;
+		}
+		case tau::bf_shr: {
+			it.kind = i_arith;
+			size_t amt = new_seg();
+			it.ch.push_back(read(in.child(0), s));
+			it.ch.push_back(read(in.child(1), amt));
+			int self = add_item(std::move(it));
+			cons.push_back({ c_same_family, s, amt, amt, 0, self });
+			return self;
+		}
+		case tau::bf_shl: {
+			it.kind = i_arith;
+			size_t a = new_seg();
+			it.ch.push_back(read(in.child(0), a));
+			auto k = literal_amount(in.child(1));
+			if (k) {
+				item am;
+				am.kind = i_amount, am.bf = in.child(1);
+				am.inner = tau::get(in.child(1)).first();
+				am.nt = tau::get(in.child(1)).first_tree().get_type();
+				am.seg = a, am.amount = *k;
+				it.ch.push_back(add_item(std::move(am)));
+				it.amount = *k;
+				int self = add_item(std::move(it));
+				cons.push_back({ c_shl, s, a, a, *k, self });
+				return self;
+			}
+			// a variable amount: only directly under a cast, which
+			// says how many bits of the result are wanted
+			if (!(cast_target && bfn == top_bf)) {
+				fail("`" + off_str<node>(bfn) + "` shifts by a variable "
+					"amount, so its width is not known: cast the result "
+					"to the width you want, as in `(bv[16]) ("
+					+ off_str<node>(bfn) + ")`");
+				return -1;
+			}
+			size_t amt = new_seg();
+			it.ch.push_back(read(in.child(1), amt));
+			it.amount = std::numeric_limits<size_t>::max();
+			int self = add_item(std::move(it));
+			cons.push_back({ c_vshl, s, a, amt, 0, self });
+			return self;
+		}
+		case tau::bf_cast: {
+			it.kind = i_cast;
+			size_t ct = in.get_ba_type();
+			tref operand = in.first();
+			off_typer sub(resolver, fsyms, st);
+			sub.bound_stack = bound_stack;
+			if (auto w = off_width<node>(ct); w) sub.cast_target = *w;
+			auto [typed, ok] = sub.type_term(operand, 0);
+			if (sub.err) { fail(*sub.err); return -1; }
+			if (!ok) {
+				// the operand's width is not known yet: when the cast
+				// names its width, the operand is typed again once the
+				// rest of the term has typed its variables
+				it.operand = nullptr;
+				it.cast_type = ct;
+				segs[find(s)].nonzero_leaf = true;
+				if (!segs[find(s)].culprit)
+					segs[find(s)].culprit = sub.culprit_or(operand);
+				if (ct && !type_needs_param<node>(ct)) set_type(s, ct, bfn);
+				int self = add_item(std::move(it));
+				deferred_casts.push_back(self);
+				return self;
+			}
+			for (tref g : sub.guards_out) extra_guards.push_back(g);
+			size_t ot = tau::get(typed).get_ba_type();
+			it.operand = typed, it.operand_type = ot;
+			// a bare family cast takes the width of its operand
+			if (!ct || type_needs_param<node>(ct)) {
+				if (ct && ot) {
+					auto u = unify<node>(ct, ot);
+					if (u.has_value()) ct = u.value();
+					else note_pending_failure(std::move(u));
+				} else ct = ot;
+			}
+			if (ct && ot && !sub.operand_zero) {
+				auto ctt = ba_types<node>::type_tree(ct);
+				auto ott = ba_types<node>::type_tree(ot);
+				auto cf = ctt.has_value()
+					? pack_type_family_param<node>(ctt.value())
+					: std::nullopt;
+				auto of = ott.has_value()
+					? pack_type_family_param<node>(ott.value())
+					: std::nullopt;
+				if (!cf || !of || cf->first != of->first) {
+					fail("Incompatible type information in "
+						+ off_str<node>(operand) + ", expected "
+						+ ba_types<node>::name_or_invalid(ct)
+						+ ", found "
+						+ ba_types<node>::name_or_invalid(ot));
+					return -1;
+				}
+			}
+			it.cast_type = ct;
+			it.operand_type = sub.operand_zero ? 0 : ot;
+			set_type(s, ct, bfn);
+			segs[find(s)].nonzero_leaf = true;
+			return add_item(std::move(it));
+		}
+		case tau::bf_ref: {
+			it.kind = i_call;
+			tref ref = in.first();
+			const auto& r = tau::get(ref);
+			it.sig = get_function_signature<node>(ref);
+			segs[find(s)].nonzero_leaf = true;
+			// an offset-free call of an indexed function recurrence is
+			// the call of its fixed point (is_functional_ref)
+			off_signature lookup = it.sig;
+			auto typed_sym = [&](const off_signature& sg) {
+				auto f = fsyms.find(sg);
+				return f != fsyms.end() && f->second
+					&& !is_untyped<node>(f->second);
+			};
+			if (std::get<1>(lookup) == 0 && !typed_sym(lookup))
+				for (const auto& [fs, fty] : fsyms)
+					if (std::get<0>(fs) == std::get<0>(lookup)
+						&& std::get<2>(fs) == std::get<2>(lookup)
+						&& std::get<1>(fs) > 0 && fty
+						&& !is_untyped<node>(fty))
+					{
+						lookup = fs;
+						break;
+					}
+			if (auto f = fsyms.find(lookup); f != fsyms.end()
+				&& f->second && !is_untyped<node>(f->second))
+			{
+				it.sig_known = true;
+				set_type(s, f->second, bfn);
+			} else if (size_t own = in.get_ba_type(); own
+				&& !is_untyped<node>(own))
+				set_type(s, own, bfn);
+			else if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
+			const std::vector<size_t>* ps = nullptr;
+			if (auto p = st.params.find(lookup); p != st.params.end())
+				ps = &p->second;
+			size_t i = 0;
+			if (tref args = tt(ref) | tau::ref_args | tt::ref; args)
+				for (tref a : tau::get(args).children()) {
+					const auto& at = tau::get(a);
+					if (!at.is(tau::ref_arg) || at.children_size() != 1) {
+						fail("unexpected argument "
+							+ off_str<node>(a) + " under overflow off");
+						return -1;
+					}
+					size_t as = new_seg();
+					if (ps && i < ps->size() && (*ps)[i]
+						&& !is_untyped<node>((*ps)[i]))
+					{
+						param_of[as] = { (*ps)[i], it.sig, i, a };
+						set_type(as, (*ps)[i], a);
+					}
+					it.args.push_back(read(at.first(), as));
+					++i;
+				}
+			if (tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
+				fb && tau::get(fb).is(tau::bf))
+			{
+				if (tau::get(fb).find_top([](tref x) {
+					return tau::get(x).is(tau::bf_div)
+						|| tau::get(x).is(tau::bf_mod); }))
+				{
+					fail("a fallback that divides is not supported "
+						"under overflow off yet: "
+						+ off_str<node>(fb));
+					return -1;
+				}
+				it.fallback = read(fb, s);
+			}
+			(void)r;
+			return add_item(std::move(it));
+		}
+		case tau::bf_fall: case tau::bf_fex: {
+			it.kind = i_quant;
+			subtree_set<node> bound;
+			const size_t n_ch = in.children_size();
+			for (size_t i = 0; i + 1 < n_ch; ++i)
+				for (tref v : tau::get(in.child(i)).select_all_until(
+						is<node, tau::variable>, is<node, tau::offset>))
+				{
+					it.bound.push_back(v);
+					bound.insert(key_of(v));
+					// a term quantifier ranges over the type of its body
+					tref k = key_of(v);
+					size_t own = get_effective_ba_type<node>(v);
+					if (auto f = var_seg.find(k); f != var_seg.end())
+						merge(f->second, s, v);
+					else var_seg.emplace(k, s), var_keys.emplace_back(k, s);
+					if (own && !type_needs_param<node>(own))
+						set_type(s, own, v);
+				}
+			bound_stack.push_back(std::move(bound));
+			it.ch.push_back(read(in.child(n_ch - 1), s));
+			bound_stack.pop_back();
+			return add_item(std::move(it));
+		}
+		default:
+			fail("`" + off_str<node>(bfn) + "` is not supported under "
+				"overflow off");
+			return -1;
+		}
+	}
+
+	/// A divisor depending on a variable bound by a term quantifier: its
+	/// condition cannot be put outside the quantifier.
+	void check_bound_divisor(tref divisor, tref where) {
+		if (bound_stack.empty()) return;
+		for (tref v : tau::get(divisor).select_all_until(
+				is<node, tau::variable>, is<node, tau::offset>))
+			for (const auto& bs : bound_stack)
+				if (bs.contains(key_of(v))) {
+					fail("`" + off_str<node>(where) + "` divides by a "
+						"term that depends on the variable of a term "
+						"quantifier (fall/fex). Under overflow off a "
+						"division by 0 has no value, and what that means "
+						"inside a term quantifier is not decided yet");
+					return;
+				}
+	}
+
+	/// A call argument's segment and the parameter it must match.
+	struct param_req { size_t type; off_signature sig; size_t index; tref arg; };
+	std::map<size_t, param_req> param_of;
+
+	bool pending_cast = false;
+	/// Casts whose operand could not be typed when it was read.
+	std::vector<int> deferred_casts;
+
+	/// Types again the operands of the deferred casts, now that the
+	/// variables of the term are known to the resolver.
+	void retype_deferred_casts() {
+		for (int i : deferred_casts) {
+			if (err) return;
+			item& it = itm(i);
+			tref operand = tau::get(it.inner).first();
+			off_typer sub(resolver, fsyms, st);
+			sub.bound_stack = bound_stack;
+			size_t ct = it.cast_type;
+			if (auto w = off_width<node>(ct); w) sub.cast_target = *w;
+			auto [typed, ok] = sub.type_term(operand, 0);
+			if (sub.err) { fail(*sub.err); return; }
+			if (!ok) { pending_cast = true; continue; }
+			for (tref g : sub.guards_out) extra_guards.push_back(g);
+			size_t ot = tau::get(typed).get_ba_type();
+			if (!ct || type_needs_param<node>(ct)) {
+				if (ct && ot) {
+					auto u = unify<node>(ct, ot);
+					if (u.has_value()) ct = u.value();
+					else note_pending_failure(std::move(u));
+				} else ct = ot;
+				set_type(it.seg, ct, it.bf);
+			}
+			it.operand = typed;
+			it.cast_type = ct;
+			it.operand_type = sub.operand_zero ? 0 : ot;
+		}
+		deferred_casts.clear();
+	}
+
+	tref culprit_or(tref fallback) {
+		for (size_t s = 0; s < segs.size(); ++s)
+			if (find(s) == s && !resolved(s) && segs[s].culprit)
+				return segs[s].culprit;
+		return fallback;
+	}
+
+	// ---- solving ----------------------------------------------------
+
+	bool resolved(size_t s) {
+		s = find(s);
+		if (segs[s].zero) return true;
+		size_t t = segs[s].type;
+		if (!t) return false;
+		if (type_needs_param<node>(t)) return false;
+		return true;
+	}
+
+	/// The width of a resolved segment: 0 for zero, nullopt when its type
+	/// has no width.
+	std::optional<size_t> width(size_t s) {
+		s = find(s);
+		if (segs[s].type && !type_needs_param<node>(segs[s].type))
+			return off_width<node>(segs[s].type);
+		if (segs[s].zero) return 0;
+		return std::nullopt;
+	}
+
+	/// The family of the arithmetic of segment @p s, if known.
+	size_t family_hint(size_t s) {
+		s = find(s);
+		return segs[s].type;
+	}
+
+	/// Sets segment @p s to width @p w of the family @p fam; a conflict
+	/// with a width it already has is the error of @p c.
+	bool set_width(size_t s, size_t w, size_t fam, const con& c) {
+		s = find(s);
+		if (w == 0) {
+			// the zero fits any width
+			if (!segs[s].type || type_needs_param<node>(segs[s].type)) {
+				if (!segs[s].nonzero_leaf && !segs[s].zero)
+					return segs[s].zero = true, true;
+			}
+			return false;
+		}
+		const size_t cap = pack_type_max_width<node>(fam);
+		if (w > cap) {
+			fail("`" + off_str<node>(itm(c.item).bf) + "` needs width "
+				+ std::to_string(w) + ", over the cap bv-max-width = "
+				+ std::to_string(cap));
+			return false;
+		}
+		auto t = pack_type_with_width<node>(fam,
+			static_cast<unsigned short>(w));
+		if (!t) return false;
+		if (auto cw = width(s); cw && segs[s].type) {
+			if (*cw == w) return false;
+			width_conflict(s, w, *cw, c);
+			return false;
+		}
+		set_type(s, *t, itm(c.item).bf);
+		return true;
+	}
+
+	/// The segment of the top of the scope: an atom's sides.
+	size_t top_seg = 0;
+	/// The atom being typed, for the message of a width conflict.
+	tref atom = nullptr;
+
+	void width_conflict(size_t s, size_t computed, size_t have, const con& c) {
+		const std::string t = off_str<node>(itm(c.item).bf);
+		bool at_side = false;
+		if (atom) for (tref side : tau::get(atom).children())
+			if (side == itm(c.item).bf) at_side = true;
+		if (atom && at_side && find(s) == find(top_seg)) {
+			// order the widths as the sides are written
+			std::vector<std::string> ws;
+			for (tref side : tau::get(atom).children()) {
+				bool is_this = side == itm(c.item).bf;
+				ws.push_back(std::to_string(is_this ? computed : have));
+			}
+			std::string list;
+			for (size_t i = 0; i < ws.size(); ++i)
+				list += (i == 0 ? "" : i + 1 == ws.size() ? " and " : ", ")
+					+ ws[i];
+			std::string msg = "the sides of `" + off_str<node>(atom)
+				+ "` have widths " + list + ".";
+			if (tau::get(atom).children_size() == 2) {
+				const std::string l = off_str<node>(
+					tau::get(atom).child(0));
+				const std::string r = off_str<node>(
+					tau::get(atom).child(1));
+				const std::string op = atom_op_str();
+				const bool left = tau::get(atom).child(0)
+					== itm(c.item).bf;
+				const size_t lw = left ? computed : have;
+				const size_t rw = left ? have : computed;
+				const size_t lo = std::min(lw, rw), hi = std::max(lw, rw);
+				auto narrow = [&](const std::string& x, size_t w) {
+					return "(bv[" + std::to_string(lo) + "]) ("
+						+ x + ")" + (w == lo ? "" : "");
+				};
+				auto wide = [&](const std::string& x) {
+					return "(bv[" + std::to_string(hi) + "]) " + x;
+				};
+				const std::string mod = lw > rw
+					? narrow(l, lw) + " " + op + " " + r
+					: l + " " + op + " " + narrow(r, rw);
+				const std::string exact = lw > rw
+					? l + " " + op + " " + wide(r)
+					: wide(l) + " " + op + " " + r;
+				msg += "\n  Write `" + mod + "` to compare modulo 2^"
+					+ std::to_string(lo) + ", or `" + exact
+					+ "` to compare exactly.";
+			}
+			fail(msg);
+			return;
+		}
+		for (auto& [ps, req] : param_of)
+			if (find(ps) == find(s)) {
+				fail("the argument `" + off_str<node>(
+					tau::get(req.arg).first()) + "` has width "
+					+ std::to_string(computed) + ", but the parameter of "
+					+ sym_name(req.sig) + " has width "
+					+ std::to_string(have) + ": cast the argument");
+				return;
+			}
+		fail("`" + t + "` has width " + std::to_string(computed)
+			+ ", but its position needs width " + std::to_string(have)
+			+ ": a width changes only at a cast you write");
+	}
+
+	std::string atom_op_str() {
+		switch (tau::get(atom).get_type()) {
+		case tau::bf_eq: return "=";
+		case tau::bf_neq: return "!=";
+		case tau::bf_lt: return "<";
+		case tau::bf_nlt: return "!<";
+		case tau::bf_lteq: return "<=";
+		case tau::bf_nlteq: return "!<=";
+		case tau::bf_gt: return ">";
+		case tau::bf_ngt: return "!>";
+		case tau::bf_gteq: return ">=";
+		case tau::bf_ngteq: return "!>=";
+		default: return "?";
+		}
+	}
+
+	/// Propagates the constraints to a fixed point.
+	void solve() {
+		bool changed = true;
+		size_t rounds = 0;
+		while (changed && !err && rounds++ < 4 * (cons.size() + 2)) {
+			changed = false;
+			for (const auto& c : cons) {
+				if (err) return;
+				size_t r = find(c.r), a = find(c.a), b = find(c.b);
+				// one family for all three
+				size_t fam = 0;
+				for (size_t x : { r, a, b })
+					if (segs[x].type) { fam = segs[x].type; break; }
+				if (!fam) continue;
+				if (!off_arith_type<node>(fam)) {
+					fail("The type " + ba_types<node>::name_or_invalid(fam)
+						+ " has no arithmetic operations (value="
+						+ off_str<node>(itm(c.item).bf) + ")");
+					return;
+				}
+				// the family reaches the operands without a type
+				for (size_t x : { r, a, b }) {
+					if (!segs[x].type) {
+						size_t bare = family_of(fam);
+						if (bare) segs[x].type = bare, changed = true;
+					}
+				}
+				auto wa = width(a), wb = width(b), wr = width(r);
+				switch (c.k) {
+				case c_add:
+					if (wa && wb) changed |= set_width(r,
+						std::max(*wa, *wb) + ((*wa > 0 && *wb > 0) ? 1 : 0),
+						fam, c);
+					break;
+				case c_mul:
+					if (wa && wb) changed |= set_width(r,
+						off_detail::sat_add(*wa, *wb), fam, c);
+					else if (wr && *wr > 0 && wa && !wb && *wa <= *wr)
+						changed |= set_width(b, *wr - *wa, fam, c);
+					else if (wr && *wr > 0 && wb && !wa && *wb <= *wr)
+						changed |= set_width(a, *wr - *wb, fam, c);
+					break;
+				case c_max:
+					if (wa && wb) changed |= set_width(r,
+						std::max(*wa, *wb), fam, c);
+					break;
+				case c_shl:
+					if (wa) changed |= set_width(r,
+						off_detail::sat_add(*wa, c.amount), fam, c);
+					else if (wr && *wr >= c.amount && *wr > 0)
+						changed |= set_width(a, *wr - c.amount, fam, c);
+					break;
+				case c_vshl: {
+					auto wm = width(c.b);
+					if (wa && wm) changed |= set_width(r, std::max({
+						*wa, *wm, cast_target, size_t{ 1 } }), fam, c);
+					break;
+				}
+				case c_same_family: break;
+				}
+			}
+			if (!changed && !err) {
+				// a segment of nothing but untyped zeros is width 0,
+				// once its family is known to have arithmetic
+				for (size_t s = 0; s < segs.size(); ++s) {
+					if (find(s) != s || resolved(s)) continue;
+					if (segs[s].nonzero_leaf) continue;
+					if (!segs[s].type || !off_arith_type<node>(segs[s].type))
+						continue;
+					if (produced(s)) continue;
+					segs[s].zero = true, changed = true;
+				}
+			}
+		}
+	}
+
+	/// Whether segment @p s is the result of a constraint (its width then
+	/// comes from that constraint, not from being all zeros).
+	bool produced(size_t s) {
+		for (const auto& c : cons)
+			if (c.k != c_same_family && find(c.r) == find(s)) return true;
+		return false;
+	}
+
+	/// The bare family of the type @p t, or @p t when it has none.
+	static size_t family_of(size_t t) {
+		auto tree_of = ba_types<node>::type_tree(t);
+		if (!tree_of.has_value() || !tree_of.value()) return t;
+		tref ty = tt(tree_of.value()) | tau::type | tt::ref;
+		if (!ty) return t;
+		tref bare = tau::get(tau::typed, tau::get(tau::get(ty).value));
+		return ba_types<node>::id(bare);
+	}
+
+	// ---- building the typed term -------------------------------------
+
+	size_t type_of(int i) { return segs[find(itm(i).seg)].type; }
+	bool zero_of(int i) {
+		size_t s = find(itm(i).seg);
+		return segs[s].zero
+			&& (!segs[s].type || type_needs_param<node>(segs[s].type));
+	}
+
+	static tref wrap(tref inner, size_t t) {
+		return tau::get_typed(tau::bf, inner, t);
+	}
+	static tref cast_to(tref bfn, size_t t) {
+		return wrap(tau::get_typed(tau::bf_cast, bfn, t), t);
+	}
+
+	/// Item @p i at the type @p t: zero-extended by a cast, or the zero of
+	/// @p t for a term of width 0.
+	tref fit(int i, size_t t) {
+		if (zero_of(i)) {
+			zero_guards(i);
+			return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+		}
+		tref e = emit(i);
+		if (!e) return nullptr;
+		if (tau::get(e).get_ba_type() == t) return e;
+		return cast_to(e, t);
+	}
+
+	/// The divisors met, at their working type, for the guards.
+	trefs guards_out;
+
+	/// Item @p i built at the type of its segment.
+	tref emit(int i) {
+		if (err) return nullptr;
+		item& it = itm(i);
+		const size_t t = type_of(i);
+		switch (it.kind) {
+		case i_typed: return it.bf;
+		case i_var: {
+			tref v = update_tref<node>(it.inner, t);
+			return wrap(v, t);
+		}
+		case i_const: {
+			if (tau::get(it.inner).get_ba_type() != 0
+				&& tau::get(it.inner).data() != 0)
+				return wrap(it.inner, tau::get(it.inner).get_ba_type());
+			tref c = it.inner;
+			if (tau::get(c).data() == 0) {
+				auto saved_hooks = tau::use_hooks;
+				tau::use_hooks = true;
+				auto parsed = tau::get_ba_constant_from_source(
+					tau::get(c).first_tree().get_string_id(), t);
+				tau::use_hooks = saved_hooks;
+				if (!parsed.has_value() || parsed.value() == nullptr) {
+					note_pending_failure(std::move(parsed));
+					fail("Unable to parse " + off_str<node>(it.inner)
+						+ " as a constant of type " + off_type_name<node>(t));
+					return nullptr;
+				}
+				c = parsed.value();
+			}
+			return wrap(update_tref<node>(c, t), t);
+		}
+		case i_top: case i_bottom: {
+			if (size_t own = tau::get(it.inner).get_ba_type(); own == t)
+				return wrap(it.inner, t);
+			return wrap(tau::get(node::ba_typed(
+				it.kind == i_top ? tau::bf_t : tau::bf_f, t)), t);
+		}
+		case i_bool: {
+			trefs ch;
+			for (int c : it.ch) {
+				tref e = fit(c, t);
+				if (!e) return nullptr;
+				ch.push_back(e);
+			}
+			return wrap(tau::get_typed(static_cast<typename node::type>(
+				it.nt), ch, t), t);
+		}
+		case i_amount: return nullptr; // built by its shift
+		case i_arith: return emit_arith(i, t);
+		case i_cast: {
+			tref op = it.operand;
+			if (!it.operand_type)
+				op = wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+			return cast_to(op, t);
+		}
+		case i_call: return emit_call(i, t);
+		case i_quant: {
+			const auto& in = tau::get(it.inner);
+			trefs ch;
+			for (size_t c = 0; c + 1 < in.children_size(); ++c) {
+				subtree_map<node, tref> vs;
+				for (tref v : tau::get(in.child(c)).select_all_until(
+						is<node, tau::variable>, is<node, tau::offset>))
+					vs.emplace(v, update_tref<node>(v, t));
+				ch.push_back(vs.empty() ? in.child(c)
+					: rewriter::replace<node>(in.child(c), vs));
+			}
+			tref body = fit(it.ch[0], t);
+			if (!body) return nullptr;
+			ch.push_back(body);
+			return wrap(tau::get_typed(static_cast<typename node::type>(
+				it.nt), ch, t), t);
+		}
+		}
+		return nullptr;
+	}
+
+	/// An arithmetic operator at a width it cannot wrap at.
+	tref emit_arith(int i, size_t t) {
+		item& it = itm(i);
+		const auto ty = static_cast<typename node::type>(it.nt);
+		auto w_of = [&](int c) -> size_t {
+			if (zero_of(c)) return 0;
+			return width(itm(c).seg).value_or(0);
+		};
+		const size_t rw = width(it.seg).value_or(0);
+		auto at = [&](size_t w) {
+			return *pack_type_with_width<node>(t,
+				static_cast<unsigned short>(w));
+		};
+		switch (it.nt) {
+		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
+		case tau::bf_max: {
+			tref a = fit(it.ch[0], t), b = fit(it.ch[1], t);
+			if (!a || !b) return nullptr;
+			return wrap(tau::get_typed(ty, a, b, t), t);
+		}
+		case tau::bf_shl: {
+			if (it.amount != std::numeric_limits<size_t>::max()) {
+				tref a = fit(it.ch[0], t);
+				if (!a) return nullptr;
+				tref k = amount_at(it.amount, t);
+				if (!k) return nullptr;
+				return wrap(tau::get_typed(ty, a, k, t), t);
+			}
+			// under a cast: computed at the widest of the operands and
+			// the cast, which keeps the low bits the cast takes
+			const size_t m = std::max({ w_of(it.ch[0]), w_of(it.ch[1]),
+				cast_target, size_t{ 1 } });
+			const size_t mt = at(m);
+			tref a = fit(it.ch[0], mt), b = fit(it.ch[1], mt);
+			if (!a || !b) return nullptr;
+			return wrap(tau::get_typed(ty, a, b, mt), mt);
+		}
+		case tau::bf_div: case tau::bf_mod: case tau::bf_shr: {
+			// computed at the wider operand, then cut back to the
+			// result's width, which loses nothing: a quotient is at most
+			// the dividend, a remainder below the divisor, a right shift
+			// at most its operand
+			const size_t m = std::max({ w_of(it.ch[0]), w_of(it.ch[1]),
+				rw, size_t{ 1 } });
+			const size_t mt = at(m);
+			tref a = fit(it.ch[0], mt), b = fit(it.ch[1], mt);
+			if (!a || !b) return nullptr;
+			if (it.divisor >= 0) add_guard(it.ch[static_cast<size_t>(it.divisor)], b, mt);
+			tref op = wrap(tau::get_typed(ty, a, b, mt), mt);
+			return mt == t ? op : cast_to(op, t);
+		}
+		}
+		return nullptr;
+	}
+
+	/// A term of width 0 is built as the zero, but a division in it still
+	/// has no value when its divisor is 0.
+	void zero_guards(int i) {
+		if (i < 0) return;
+		const item& it = itm(i);
+		if (it.kind == i_arith && it.divisor >= 0) {
+			int d = it.ch[static_cast<size_t>(it.divisor)];
+			if (zero_of(d) || zero_constant(itm(d).bf)) {
+				zero_divisor = true;
+				guards_out.push_back(tau::_F());
+			} else if (!nonzero_constant(itm(d).bf)) {
+				size_t dt = type_of(d);
+				if (tref b = emit(d); b) guards_out.push_back(
+					tau::get(tau::wff, tau::get(tau::bf_neq, b, wrap(
+						tau::get(node::ba_typed(tau::bf_f, dt)), dt))));
+			}
+		}
+		for (int c : it.ch) if (c >= 0 && itm(c).kind != i_amount)
+			zero_guards(c);
+		for (int a : it.args) zero_guards(a);
+	}
+
+	/// The divisor @p b (item @p d, built at @p mt) must not be 0.
+	void add_guard(int d, tref b, size_t mt) {
+		if (!zero_of(d) && nonzero_constant(itm(d).bf)) return;
+		if (zero_of(d) || zero_constant(itm(d).bf)) zero_divisor = true;
+		guards_out.push_back(tau::get(tau::wff, tau::get(tau::bf_neq, b,
+			wrap(tau::get(node::ba_typed(tau::bf_f, mt)), mt))));
+	}
+
+	/// The written amount @p k of a shift as a constant of type @p t.
+	tref amount_at(size_t k, size_t t) {
+		if (k == 0) return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+		auto saved_hooks = tau::use_hooks;
+		tau::use_hooks = true;
+		auto parsed = tau::get_ba_constant_from_source(
+			dict(std::to_string(k)), t);
+		tau::use_hooks = saved_hooks;
+		if (!parsed.has_value() || !parsed.value()) {
+			note_pending_failure(std::move(parsed));
+			fail("the shift amount " + std::to_string(k)
+				+ " does not fit " + off_type_name<node>(t));
+			return nullptr;
+		}
+		return wrap(update_tref<node>(parsed.value(), t), t);
+	}
+
+	/// A call: its arguments at their parameters' types, its type the
+	/// function's, and the function's domain condition for the atom.
+	tref emit_call(int i, size_t t) {
+		item& it = itm(i);
+		tref bfref = it.inner;
+		tref ref = tau::get(bfref).first();
+		const auto& r = tau::get(ref);
+		subtree_map<node, tref> arg_map;
+		trefs args_built;
+		for (int a : it.args) {
+			size_t at = type_of(a);
+			tref e = zero_of(a) ? nullptr : emit(a);
+			if (zero_of(a)) {
+				fail("the width of the argument `"
+					+ off_str<node>(itm(a).bf) + "` of `"
+					+ off_str<node>(it.bf) + "` is not determined: write "
+					"its type");
+				return nullptr;
+			}
+			if (!e) return nullptr;
+			args_built.push_back(tau::get_typed(tau::ref_arg, e, at));
+		}
+		trefs ch;
+		for (tref c : r.children()) {
+			const auto& ct = tau::get(c);
+			if (ct.is(tau::ref_args))
+				ch.push_back(tau::get(tau::ref_args, args_built));
+			else if (ct.is(tau::fp_fallback) && it.fallback >= 0) {
+				tref fb = fit(it.fallback, t);
+				if (!fb) return nullptr;
+				ch.push_back(tau::get(tau::fp_fallback, fb));
+			} else ch.push_back(c);
+		}
+		tref new_ref = untype<node>(tau::get(r.value, ch));
+		// the called function's domain condition, for the arguments
+		if (auto d = off_domains<node>().find(it.sig);
+			d != off_domains<node>().end())
+		{
+			tref head = d->second.head->get();
+			tref hargs = tt(unwrap_to_ref<node>(head)) | tau::ref_args
+				| tt::ref;
+			// parameter (by its key) -> the argument built here
+			subtree_map<node, tref> by_key;
+			if (hargs) {
+				size_t k = 0;
+				for (tref ha : tau::get(hargs).children()) {
+					if (k >= args_built.size()) break;
+					tref v = tau::get(ha).find_top(is<node, tau::variable>);
+					if (v) by_key.emplace(key_of(v),
+						tau::get(args_built[k]).first());
+					++k;
+				}
+			}
+			tref cond = d->second.condition->get();
+			subtree_map<node, tref> sub;
+			for (tref x : tau::get(cond).select_all([](tref y) {
+					const auto& yt = tau::get(y);
+					return yt.is(tau::bf) && yt.children_size() == 1
+						&& yt.first_tree().is(tau::variable); }))
+				if (auto f = by_key.find(key_of(tau::get(x).first()));
+					f != by_key.end()) sub.emplace(x, f->second);
+			extra_guards.push_back(rewriter::replace<node>(cond, sub));
+		}
+		return wrap(tau::get_typed(tau::bf_ref, new_ref, t), t);
+	}
+
+	// ---- entry points ------------------------------------------------
+
+	/// Whether the last type_term saw a top of width 0.
+	bool operand_zero = false;
+
+	/// Types the term @p bfn, whose type must be @p required when given.
+	/// Returns the typed term and true, or the term as it is and false
+	/// when a width is still unknown (err set on an error).
+	std::pair<tref, bool> type_term(tref bfn, size_t required) {
+		top_bf = bfn;
+		top_seg = new_seg();
+		if (required) set_type(top_seg, required, bfn);
+		int top = read(bfn, top_seg);
+		if (err || top < 0) return { bfn, false };
+		solve();
+		if (err) return { bfn, false };
+		check_params();
+		if (err) return { bfn, false };
+		write_back();
+		if (err) return { bfn, false };
+		if (!deferred_casts.empty()) {
+			retype_deferred_casts();
+			if (err) return { bfn, false };
+			solve();
+			if (err) return { bfn, false };
+			write_back();
+			if (err) return { bfn, false };
+		}
+		apply_defaults();
+		for (size_t s = 0; s < segs.size(); ++s)
+			if (!resolved(s)) return { bfn, false };
+		if (pending_cast) return { bfn, false };
+		check_arith_types();
+		if (err) return { bfn, false };
+		write_back();
+		operand_zero = zero_of(top);
+		if (operand_zero) zero_guards(top);
+		tref e = operand_zero
+			? wrap(tau::get(node::ba_typed(tau::bf_f, top_zero_type())),
+				top_zero_type())
+			: emit(top);
+		if (!e || err) return { bfn, false };
+		for (tref g : extra_guards) guards_out.push_back(g);
+		return { e, true };
+	}
+
+	/// The type a term of width 0 at the top is built at: one bit of its
+	/// family.
+	size_t top_zero_type() {
+		size_t fam = segs[find(top_seg)].type;
+		if (!fam) for (auto& s : segs) if (s.type) { fam = s.type; break; }
+		if (!fam) return 0;
+		return pack_type_with_width<node>(fam, 1).value_or(fam);
+	}
+
+	/// Types the atom @p a (a comparison or an interval). Returns the
+	/// typed atom and true, or the atom as it is and false.
+	std::pair<tref, bool> type_atom(tref a) {
+		atom = a;
+		top_seg = new_seg();
+		std::vector<int> sides;
+		for (tref side : tau::get(a).children()) {
+			int s = read(side, top_seg);
+			if (err) return { a, false };
+			sides.push_back(s);
+		}
+		solve();
+		if (err) return { a, false };
+		check_params();
+		if (err) return { a, false };
+		write_back();
+		if (err) return { a, false };
+		if (!deferred_casts.empty()) {
+			retype_deferred_casts();
+			if (err) return { a, false };
+			solve();
+			if (err) return { a, false };
+			write_back();
+			if (err) return { a, false };
+		}
+		apply_defaults();
+		for (size_t s = 0; s < segs.size(); ++s)
+			if (!resolved(s)) return { a, false };
+		if (pending_cast) return { a, false };
+		check_arith_types();
+		if (err) return { a, false };
+		write_back();
+		size_t t = segs[find(top_seg)].type;
+		const bool zero = segs[find(top_seg)].zero
+			&& (!t || type_needs_param<node>(t));
+		if (zero) t = top_zero_type();
+		trefs ch;
+		for (int s : sides) {
+			tref e = zero
+				? wrap(tau::get(node::ba_typed(tau::bf_f, t)), t)
+				: fit(s, t);
+			if (!e) return { a, false };
+			ch.push_back(e);
+		}
+		for (tref g : extra_guards) guards_out.push_back(g);
+		return { tau::get(tau::get(a).value, ch), true };
+	}
+
+	/// With defaults on: a segment nothing types and no arithmetic touches
+	/// gets the default type, as under `overflow on`.
+	void apply_defaults() {
+		if (!default_type) return;
+		for (size_t s = 0; s < segs.size(); ++s) {
+			if (find(s) != s || segs[s].type || segs[s].zero) continue;
+			bool arith = false;
+			for (const auto& c : cons)
+				for (size_t x : { c.r, c.a, c.b })
+					if (find(x) == s) arith = true;
+			if (!arith) segs[s].type = default_type;
+		}
+	}
+
+	/// The arguments match their parameters' types: a wider (or other)
+	/// argument is an error, not a silent cast.
+	void check_params() {
+		for (auto& [s, req] : param_of) {
+			if (err) return;
+			size_t st_ = find(s);
+			if (segs[st_].zero) continue;
+			size_t at = segs[st_].type;
+			if (!at) { set_type(st_, req.type, req.arg); continue; }
+			auto u = unify<node>(at, req.type);
+			if (u.has_value()) { segs[st_].type = u.value(); continue; }
+			note_pending_failure(std::move(u));
+			auto aw = off_width<node>(at), pw = off_width<node>(req.type);
+			if (aw && pw)
+				fail("the argument `" + off_str<node>(
+					tau::get(req.arg).first()) + "` has width "
+					+ std::to_string(*aw) + ", but the parameter of "
+					+ sym_name(req.sig) + " has width "
+					+ std::to_string(*pw) + ": cast the argument");
+			else fail("Incompatible type information in "
+				+ off_str<node>(req.arg) + ", expected "
+				+ ba_types<node>::name_or_invalid(req.type) + ", found "
+				+ ba_types<node>::name_or_invalid(at));
+		}
+		// the parameters may have typed what the solving left open
+		if (!err) solve();
+	}
+
+	static std::string sym_name(const off_signature& sig) {
+		return std::string(dict(std::get<0>(sig)));
+	}
+
+	/// Every arithmetic operator is of a family with arithmetic.
+	void check_arith_types() {
+		for (const auto& c : cons) {
+			size_t t = segs[find(c.r)].type;
+			if (!t || segs[find(c.r)].zero) continue;
+			if (!off_arith_type<node>(t)) {
+				fail("The type " + ba_types<node>::name_or_invalid(t)
+					+ " has no arithmetic operations (value="
+					+ off_str<node>(itm(c.item).bf) + ")");
+				return;
+			}
+		}
+	}
+
+	/// Whether a segment still untyped takes part in arithmetic (or a cast
+	/// operand is untyped): no default can type it.
+	bool arith_unresolved() {
+		if (pending_cast) return true;
+		for (const auto& c : cons)
+			for (size_t x : { c.r, c.a, c.b })
+				if (!resolved(x)) return true;
+		return false;
+	}
+
+	/// The variables' types, for the other atoms of the scope.
+	void write_back() {
+		if (read_only) return;
+		for (auto& [k, s] : var_keys) {
+			size_t t = segs[find(s)].type;
+			if (!t || segs[find(s)].zero || type_needs_param<node>(t))
+				continue;
+			auto a = resolver.assign(k, t);
+			if (auto e = std::get_if<inference_error>(&a)) {
+				fail("Incompatible type information in "
+					+ off_str<node>(e->element) + ", expected "
+					+ ba_types<node>::name_or_invalid(e->expected)
+					+ ", found " + ba_types<node>::name_or_invalid(e->found));
+				return;
+			}
+		}
+	}
+
+	/// The message for a term whose width is still unknown.
+	std::string undetermined(tref where) {
+		tref c = culprit_or(where);
+		if (c && tau::get(c).is(tau::ba_constant))
+			return "the width of `" + off_str<node>(c) + "` is not "
+				"determined: write its type, as in `"
+				+ off_str<node>(c) + ":bv[8]`, or use it where a width "
+				"is known (overflow off)";
+		return "the width of `" + off_str<node>(c) + "` in `"
+			+ off_str<node>(where) + "` is not determined: write its "
+			"type (overflow off)";
+	}
+};
+
+// Helper used by off_typer::solve: a segment that is only made of zeros.
+// (declared out of line to keep the struct readable)
+
+} // namespace idni::tau_lang

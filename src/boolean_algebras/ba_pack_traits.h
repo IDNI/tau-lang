@@ -1149,6 +1149,49 @@ bool pack_type_family_incomplete(size_t ba_type, tref type_tree) {
 }
 
 /**
+ * @brief The parameter (width) of the type @p ba_type whose tree is
+ * @p type_tree: nullopt when the owner has no parameterized family or the
+ * type is its bare family.
+ */
+template <typename Node>
+std::optional<unsigned short> pack_type_width(size_t ba_type, tref type_tree) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<unsigned short> {
+			if constexpr (ba_has_type_tree_for<Node, BA>)
+				return ba_descriptor<BA, Node>::type_param(type_tree);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief The type id of the member of width @p width of the family of
+ * @p ba_type; nullopt when the owner has no parameterized family.
+ */
+template <typename Node>
+std::optional<size_t> pack_type_with_width(size_t ba_type, unsigned short width) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_type_tree_for<Node, BA>)
+				return ba_descriptor<BA, Node>::type_id_for(width);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief The largest width the owner of @p ba_type allows a term under
+ * `overflow off` (ba_has_max_width), 0xffff when it sets none.
+ */
+template <typename Node>
+size_t pack_type_max_width(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_max_width<Node, BA>)
+				return ba_descriptor<BA, Node>::max_width();
+			return std::nullopt;
+		}).value_or(0xffff);
+}
+
+/**
  * @brief The pack family name and parameter of @p type_tree, from its owner.
  *
  * The inverse of @c pack_type_tree, used at emission time to spell a
