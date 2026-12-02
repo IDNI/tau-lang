@@ -97,6 +97,10 @@ add_repl_test(early_time-run_warns
 add_multiline_repl_test(early_time-explicit_reads_session_definitions
 	"always \\(\\[t > 0\\] -> g\\(o1\\[t-1\\]\\)\\)\\."
 	"g(y) := y = 0" "explicit G g(o1[t-1])")
+# a local g/2 does not hide the stored g/1 that reads back (second review)
+add_multiline_repl_test(early_time-explicit_resolves_session_definition_by_arity
+	"not rewritten: a definition that reads back, g"
+	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. G g(0)" NO_FAIL_REGEX)
 add_multiline_repl_test(early_time-explicit_refuses_session_definition_that_reads_back
 	"not rewritten: a definition that reads back, h"
 	"h(y) := o1[t-1] = y" "explicit G h(0)" NO_FAIL_REGEX)
