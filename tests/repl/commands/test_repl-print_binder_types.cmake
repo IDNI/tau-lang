@@ -9,8 +9,11 @@ add_repl_test(print_binder_types-all "all x:bv[1] (x = 0 || x = 1)"
 	"%1: all b1:bv\\[1\\] b1 = 0 [|][|] b1 = 1")
 add_repl_test(print_binder_types-two_binders "all x:bv[2] ex y:bv[2] x + y = 0"
 	"%1: all b2:bv\\[2\\] ex b1:bv\\[2\\] b2[+]b1 = 0")
-add_repl_test(print_binder_types-sbf "ex x:sbf x = { a }:sbf"
-	"%1: ex b1:sbf b1 = { a }:sbf")
+add_repl_test(print_binder_types-sbf "ex x:sbf x y = 0"
+	"%1: ex b1:sbf b1 ?y = 0")
+# the body gives the type back: a constant beside the bound variable
+add_repl_test(print_binder_types-typed_by_a_constant "ex x:sbf x = { a }:sbf"
+	"%1: ex b1 b1 = { a }:sbf")
 add_repl_test(print_binder_types-tau_needs_none "ex x x = 0" "%1: ex b1 b1 = 0")
 add_repl_test(print_binder_types-history_reads_it
 	"all x:bv[1] (x = 0 || x = 1). valid (%1)" "%2: T")

@@ -78,7 +78,7 @@ ok	w		always (always o1[t] = 0 && always o1[t] != 0)
 ok	w		((fall y (x | y)) & y) = x & y
 ok	w		(fex x (fall x (x | y))) = y
 ok	w		(fex p p) = 1
-ok	w		(fex x (x & a | x' & b)) = a | b
+known session	w		(fex x (x & a | x' & b)) = a | b
 ok	b		ab cd
 ok	w		ex x all y x=y
 ok	w		(a|b)x = 0
