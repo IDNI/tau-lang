@@ -519,9 +519,9 @@ add_multiline_repl_test(sat_cmd-block_condition_through_a_definition
 	STDIN "p(x:sbf) := x = <:c>:sbf.\\nsat {p(0:sbf)}:tau != 0 && {<:c>:sbf = 0}:tau = 0\\nq\\n"
 	FAIL_REGEX "%1: T|rror" REQUIRES sbf)
 add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
-	"%1: T.*%2: T"
+	"%[0-9]+: T.*%[0-9]+: T"
 	STDIN "p(x:sbf) := x != 0.\\nsat <:c>:sbf = 1 && {p(<:c>:sbf)}:tau != 0\\np(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
-	FAIL_REGEX "%[12]: F|rror" REQUIRES sbf)
+	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES sbf)
 # Over finite traces the program may end the trace before an always part
 # that reads one step back starts, for every value of c: the block is never
 # empty, and c != 0 is no condition taken out of it.
