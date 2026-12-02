@@ -168,7 +168,7 @@ add_multiline_repl_test(ctl_star-run_E_executes
 # game, one move per step; its tableau outputs stay internal.
 add_multiline_repl_test(ctl_star-run_tableau_plays_data_game
 	"oc\\[3\\] :="
-	STDIN "fragment ctl_star.\\nrun 4 steps (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2]={0}:bv[2] -> always (oc[t]:bv[2]={2}:bv[2] -> i1[t]:bv[1]=1)) && (oc[t]:bv[2]={1}:bv[2] -> always (oc[t]:bv[2]={2}:bv[2] -> i1[t]:bv[1]=0)))).\\n1\\n0\\n1\\n0\\nq\\n"
+	STDIN "set bv-widening off.\\nfragment ctl_star.\\nrun 4 steps (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2]={0}:bv[2] -> always (oc[t]:bv[2]={2}:bv[2] -> i1[t]:bv[1]=1)) && (oc[t]:bv[2]={1}:bv[2] -> always (oc[t]:bv[2]={2}:bv[2] -> i1[t]:bv[1]=0)))).\\n1\\n0\\n1\\n0\\nq\\n"
 	FAIL_REGEX "w_0|unsat|not executable" TIMEOUT 120 REQUIRES ltlsynt bv)
 
 # path quantifiers over sbf and qlt, and a conjunction of A and E: with no

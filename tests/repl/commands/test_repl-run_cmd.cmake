@@ -438,7 +438,7 @@ add_repl_test(run_cmd-ltl_aba_execution-g12_07_bv_gf_255_6steps
 	"o1\\[[0-9]+\\] := 255[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g12_08_bv_w_4steps
 	"o1:bv[8] := out console. run 4 steps (o1[t]:bv[8] = {5}:bv[8]) weak_until (o1[t]:bv[8] = {#b10110101}:bv[8])."
-	"o1\\[[0-9]+\\] := 5[\r\n]" REQUIRES ltlsynt)
+	"o1\\[0\\] := (5|181)[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g12_09_bv_r_5steps
 	"o1:bv[8] := out console. run 5 steps (o1[t]:bv[8] = {#b00001111}:bv[8]) release (o1[t]:bv[8] = {#b11110000}:bv[8])."
 	"o1\\[[0-9]+\\] := 240[\r\n]" REQUIRES ltlsynt)

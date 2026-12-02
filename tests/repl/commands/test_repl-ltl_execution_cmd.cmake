@@ -72,7 +72,7 @@ add_ltl_run_test(data_game_strategy_complement_codes
 # the strategy of a game on the values of bv[2]: against odd inputs o2 takes
 # the value 2
 add_ltl_run_test(data_game_strategy_bv_values
-	"run (always o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && (sometimes (o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2])).\\n3\\n1\\n3\\n3\\n1\\n1\\nq\\nq\\n"
+	"set bv-widening off.\\nrun (always o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && (sometimes (o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2])).\\n3\\n1\\n3\\n3\\n1\\n1\\nq\\nq\\n"
 	"o2\\[[0-3]\\] := 2"
 	"no strategy|not executable|unsat")
 
@@ -86,7 +86,7 @@ add_ltl_run_test(data_game_strategy_merged_warm_up
 # the strategy of a game on the bits of bv[16]: 3 is invertible, so o2
 # meets its goal at step 0, 3 * 335 = 1000 + 5
 add_ltl_run_test(data_game_strategy_bv_bits
-	"run (always o2[t]:bv[16] = o1[t-1]:bv[16] + i1[t]:bv[16]) && (sometimes o2[t]:bv[16] * {3}:bv[16] = {1000}:bv[16] + i1[t]:bv[16]).\\n5\\n7\\n9\\nq\\nq\\n"
+	"set bv-widening off.\\nrun (always o2[t]:bv[16] = o1[t-1]:bv[16] + i1[t]:bv[16]) && (sometimes o2[t]:bv[16] * {3}:bv[16] = {1000}:bv[16] + i1[t]:bv[16]).\\n5\\n7\\n9\\nq\\nq\\n"
 	"o2\\[0\\] := 335"
 	"no strategy|not executable|unsat|cannot")
 

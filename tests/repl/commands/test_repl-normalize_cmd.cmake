@@ -29,9 +29,12 @@ add_repl_test(normalize_cmd_wff_mem_rel "T. normalize %-0" "%1[^:]*: T.*%[0-9]+[
 add_repl_test(normalize_cmd_wff_mem_abs "T. normalize %1" "%1[^:]*: T.*%[0-9]+[^:]*: T")
 
 # bv[1] has two values, so pinning a variable to both is a tautology
-add_repl_test(normalize_cmd-bv1_excluded_middle "normalize x:bv[1] = 1 || x:bv[1] = 0" ": T")
-add_repl_test(normalize_cmd-bv1_excluded_middle_stream "normalize o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1" ": T")
-add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && x:bv[1] != 0" ": F")
+add_repl_test(normalize_cmd-bv1_excluded_middle "normalize x:bv[1] = 1 || x:bv[1] = 0" ": T" FLAGS --bv-widening false)
+add_repl_test(normalize_cmd-bv1_excluded_middle_stream "normalize o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1" ": T" FLAGS --bv-widening false)
+add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && x:bv[1] != 0" ": F" FLAGS --bv-widening false)
+# Under widening the normal form keeps x = 0 || x' = 0, which is still valid
+add_repl_test(normalize_cmd-bv1_excluded_middle_widened_valid
+	"valid x:bv[1] = 1 || x:bv[1] = 0" ": T" REQUIRES bv)
 
 # AP-N3 regression: get_type_and_arg() used to deref a null child.
 add_repl_test(normalize_cmd-multiindex_fixed_point_call
@@ -196,8 +199,8 @@ add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 # GitHub #120: a chain of bitvector definitions read by two guards folds to
 # constants in either conjunct order (the equality propagation orders the
 # assignments by dependency).
-add_repl_test(normalize_cmd_definition_chain_forward  "n (s:bv[8] = { 215 }:bv[8] ^ { 24 }:bv[8] ^ { 53 }:bv[8] ^ { 55 }:bv[8]) && (l:bv[8] = { 0 }:bv[8] + s:bv[8]) && (n:bv[8] = (l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) ^ ((l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) >> { 5 }:bv[8])) && (d:bv[8] = (n:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8]) && (({ 53 }:bv[8] + d:bv[8] > { 42 }:bv[8]) || (w:bv[8] = { 42 }:bv[8])) && (({ 53 }:bv[8] + d:bv[8] !> { 42 }:bv[8]) || (w:bv[8] = { 53 }:bv[8] + d:bv[8]))" "w = { 58 }:bv")
-add_repl_test(normalize_cmd_definition_chain_reversed "n (d:bv[8] = (n:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8]) && (n:bv[8] = (l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) ^ ((l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) >> { 5 }:bv[8])) && (l:bv[8] = { 0 }:bv[8] + s:bv[8]) && (s:bv[8] = { 215 }:bv[8] ^ { 24 }:bv[8] ^ { 53 }:bv[8] ^ { 55 }:bv[8]) && (({ 53 }:bv[8] + d:bv[8] > { 42 }:bv[8]) || (w:bv[8] = { 42 }:bv[8])) && (({ 53 }:bv[8] + d:bv[8] !> { 42 }:bv[8]) || (w:bv[8] = { 53 }:bv[8] + d:bv[8]))" "w = { 58 }:bv")
+add_repl_test(normalize_cmd_definition_chain_forward  "set bv-widening off. n (s:bv[8] = { 215 }:bv[8] ^ { 24 }:bv[8] ^ { 53 }:bv[8] ^ { 55 }:bv[8]) && (l:bv[8] = { 0 }:bv[8] + s:bv[8]) && (n:bv[8] = (l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) ^ ((l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) >> { 5 }:bv[8])) && (d:bv[8] = (n:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8]) && (({ 53 }:bv[8] + d:bv[8] > { 42 }:bv[8]) || (w:bv[8] = { 42 }:bv[8])) && (({ 53 }:bv[8] + d:bv[8] !> { 42 }:bv[8]) || (w:bv[8] = { 53 }:bv[8] + d:bv[8]))" "w = { 58 }:bv")
+add_repl_test(normalize_cmd_definition_chain_reversed "set bv-widening off. n (d:bv[8] = (n:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8]) && (n:bv[8] = (l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) ^ ((l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) >> { 5 }:bv[8])) && (l:bv[8] = { 0 }:bv[8] + s:bv[8]) && (s:bv[8] = { 215 }:bv[8] ^ { 24 }:bv[8] ^ { 53 }:bv[8] ^ { 55 }:bv[8]) && (({ 53 }:bv[8] + d:bv[8] > { 42 }:bv[8]) || (w:bv[8] = { 42 }:bv[8])) && (({ 53 }:bv[8] + d:bv[8] !> { 42 }:bv[8]) || (w:bv[8] = { 53 }:bv[8] + d:bv[8]))" "w = { 58 }:bv")
 
 # GitHub #188: the typed 0 and 1 of qlt are the ends of the order, not points,
 # so a point variable never equals either; every path (the equality hook, the

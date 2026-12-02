@@ -19,15 +19,18 @@ o1:bv[16] := out console.
 r o1[t] = (bv[16]) i1[t]
 q
 
-# Arithmetic in a specification is modular, wrapping at the stream's width. The
-# accumulator below sums its inputs in 8 bits: 200, then 200+100 = 300, which
-# wraps to 44, then 44+7 = 51. Note the initial condition pinning o2[0]; the
+# Arithmetic in a specification does not overflow: a sum is computed at the
+# width it needs, and an equation is an equality, so o2 = o2 + i2 with a sum
+# past 255 has no 8-bit o2. An accumulator that wraps at its stream's width
+# says so with a cast: below it sums its inputs in 8 bits, 200, then
+# 200+100 = 300, which the cast wraps to 44, then 44+7 = 51. Note the initial
+# condition pinning o2[0]; the
 # recurrence with its t-1 lookback only binds from step 1 onwards. A file
 # stream is not rewound, so reading the same file again takes a fresh stream:
 
 i2:bv[8] := in file("fixture/bv8-length_3.in").
 o2:bv[8] := out console.
-r o2[0] = i2[0] && o2[t] = o2[t-1] + i2[t]
+r o2[0] = i2[0] && o2[t] = (bv[8]) (o2[t-1] + i2[t])
 q
 
 # The wrap above is silent. To saturate instead -- clamp at 255 and stay
