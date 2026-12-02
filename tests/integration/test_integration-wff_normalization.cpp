@@ -1025,6 +1025,24 @@ TEST_SUITE("Normalizer modular value cover") {
 	TEST_CASE("a type without modular semantics") {
 		CHECK( kept("x:sbf = 1 || x:sbf = 0.") );
 	}
+	// Widening changes what bv's operators compute, not the values a
+	// variable of bv[n] takes, so the cover folds with it on as well.
+	TEST_CASE("bv widening on: the values of the type are the same") {
+		// set as `set bv-widening on` does, so the memos keyed on the
+		// options drop what the cases above decided without it
+		struct widening_on {
+			bool prev = bv_widening;
+			widening_on() { idni::options().set("bv-widening", true); }
+			~widening_on() { idni::options().set("bv-widening", prev); }
+		} on;
+		CHECK( is_T("x:bv[1] = 1 || x:bv[1] = 0.") );
+		CHECK( is_T("o1[t]:bv[1] = 1 || o1[t]:bv[1] = 0.") );
+		CHECK( is_F("x:bv[1] != 1 && x:bv[1] != 0.") );
+		CHECK( is_T("x:bv[2] = { 0 }:bv[2] || x:bv[2] = { 1 }:bv[2]"
+			" || x:bv[2] = { 2 }:bv[2] || x:bv[2] = { 3 }:bv[2].") );
+		CHECK( is_T("x:bv[8] != { 1 }:bv[8] || x:bv[8] != { 2 }:bv[8].") );
+		CHECK( kept("x:bv[8] = 1 || x:bv[8] = 0.") );
+	}
 }
 
 TEST_SUITE("Normalizer entry points") {

@@ -569,3 +569,13 @@ add_repl_test(normalize_cmd-cycle_within_a_round_wff
 
 # A reference no definition rewrites is a settled answer.
 add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TIMEOUT 30)
+
+# Widening changes what bv's operators compute, not the values of bv[n]: the
+# cover of every value is still a tautology with it on.
+add_repl_test(normalize_cmd-bv1_excluded_middle_widened
+	"normalize x:bv[1] = 1 || x:bv[1] = 0" ": T" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv1_excluded_middle_dual_widened
+	"normalize x:bv[1] != 1 && x:bv[1] != 0" ": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv8_two_exclusions_widened
+	"normalize x:bv[8] != { 1 }:bv[8] || x:bv[8] != { 2 }:bv[8]" ": T"
+	FLAGS --bv-widening REQUIRES bv)
