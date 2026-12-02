@@ -124,8 +124,8 @@ add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:
 # A two-stream comparison reads its whole sides, not only the slot order.
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_unsat "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_meet_unsat "realizable F((o1[t]:qlt & {[0,1]}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
-# A type with no long long witness (above LLONG_MAX, or between two
-# adjacent integers at the top) is not judged at a wrong witness.
+# A type whose witness is past long long (above LLONG_MAX, or between two
+# adjacent integers at the top) is judged at that exact witness.
 foreach(_alg A D B)
 	add_repl_test(realizable_cmd-qlt-fast_path-above_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 	add_repl_test(realizable_cmd-qlt-fast_path-below_minus_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt < {-9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)

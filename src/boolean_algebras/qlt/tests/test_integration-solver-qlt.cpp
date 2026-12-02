@@ -727,7 +727,9 @@ TEST_SUITE("pick witness") {
 
 	TEST_CASE("below the least long long") {
 		auto op = interval(neg_inf, qlt_bound::OPEN, least, qlt_bound::OPEN);
-		CHECK(!qlt_pick_witness<node_t>(op));
+		auto wo = qlt_pick_witness<node_t>(op);
+		REQUIRE(wo);
+		CHECK(inside(op, *wo));
 		auto closed = interval(neg_inf, qlt_bound::OPEN,
 			least, qlt_bound::CLOSED);
 		auto w = qlt_pick_witness<node_t>(closed);
@@ -737,7 +739,9 @@ TEST_SUITE("pick witness") {
 
 	TEST_CASE("above the greatest long long") {
 		auto op = interval(greatest, qlt_bound::OPEN, pos_inf, qlt_bound::OPEN);
-		CHECK(!qlt_pick_witness<node_t>(op));
+		auto wo = qlt_pick_witness<node_t>(op);
+		REQUIRE(wo);
+		CHECK(inside(op, *wo));
 		auto closed = interval(greatest, qlt_bound::CLOSED,
 			pos_inf, qlt_bound::OPEN);
 		auto w = qlt_pick_witness<node_t>(closed);
@@ -749,7 +753,8 @@ TEST_SUITE("pick witness") {
 		// The midpoint's reduced denominator exceeds long long.
 		auto q = interval(qlt_rational(1, 4000000009), qlt_bound::OPEN,
 			qlt_rational(1, 4000000007), qlt_bound::OPEN);
-		if (auto w = qlt_pick_witness<node_t>(q); w)
-			CHECK(inside(q, *w));
+		auto w = qlt_pick_witness<node_t>(q);
+		REQUIRE(w);
+		CHECK(inside(q, *w));
 	}
 }
