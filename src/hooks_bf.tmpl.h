@@ -11,6 +11,22 @@ namespace idni::tau_lang {
 
 namespace hooks_detail {
 
+// Under arithmetic widening (pack_widening_active) a sum, a difference, a
+// product or a left shift is computed at a width above its type's. There
+// the typed 1, the type's all-ones value, is not the top: the laws that
+// read 1 as the top (X & 1 = X, X | 1 = 1) do not hold for such an X, and
+// its term waits for the widening, which computes it at the wider width.
+// X ^ 1 = X' is not folded under widening for any X (term_xor): the
+// complement it gives is then computed at the width of the comparison it
+// stands in, which the other side can make wider than X's type, while the
+// XOR of X with the all-ones value of X's type is not.
+template <NodeType node>
+bool widened_past_top(const tree<node>& x) {
+	using tau = tree<node>;
+	return pack_widening_active<node>() && x.find_top(is<node>({
+		tau::bf_add, tau::bf_sub, tau::bf_mul, tau::bf_shl })) != nullptr;
+}
+
 /**
  * @brief Cast @p symbol to @p ba_type through the BA owning that type.
  *
@@ -253,12 +269,16 @@ tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 		return _1(v, ch, len, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_0, "1 | $X := 1.")
-	if (arg1(ch).is(tau::bf_t)) {
+	if (arg1(ch).is(tau::bf_t)
+		&& !hooks_detail::widened_past_top<node>(arg2_fm(ch)))
+	{
 		HOOK_LOGGING(applied("1 | $X := 1.");)
 		return tau::get(arg1_fm(ch).get(), r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_1, "$X | 1 := 1.")
-	if (arg2(ch).is(tau::bf_t)) {
+	if (arg2(ch).is(tau::bf_t)
+		&& !hooks_detail::widened_past_top<node>(arg1_fm(ch)))
+	{
 		HOOK_LOGGING(applied("$X | 1 := 1.");)
 		return tau::get(arg2_fm(ch).get(), r);
 	}
@@ -332,12 +352,16 @@ tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 		return _0(v, ch, len, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_2, "1 & $X := $X.")
-	if (arg1(ch).is(tau::bf_t)) {
+	if (arg1(ch).is(tau::bf_t)
+		&& !hooks_detail::widened_past_top<node>(arg2_fm(ch)))
+	{
 		HOOK_LOGGING(applied("1 & $X := $X.");)
 		return tau::get(arg2_fm(ch).get(), r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_3, "$X & 1 := $X.")
-	if (arg2(ch).is(tau::bf_t)) {
+	if (arg2(ch).is(tau::bf_t)
+		&& !hooks_detail::widened_past_top<node>(arg1_fm(ch)))
+	{
 		HOOK_LOGGING(applied("$X & 1 := $X.");)
 		return tau::get(arg1_fm(ch).get(), r);
 	}
@@ -454,12 +478,14 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 		return _1(v, ch, len, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_N, "1 ^ $X := $X'.")
-	if (arg1(ch).is(tau::bf_t)) {
+	// Not under widening: in (x ^ {255}:bv[8]) <= x + x the comparison is
+	// computed at 9 bits, where x' is 511 - x, while x ^ 255 is 255 - x.
+	if (arg1(ch).is(tau::bf_t) && !pack_widening_active<node>()) {
 		HOOK_LOGGING(applied("1 ^ $X := $X'.");)
 		return tau::get(tau::build_bf_neg(arg2_fm(ch).get()), r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_N, "$X ^ 1 := $X'.")
-	if (arg2(ch).is(tau::bf_t)) {
+	if (arg2(ch).is(tau::bf_t) && !pack_widening_active<node>()) {
 		HOOK_LOGGING(applied("$X ^ 1 := $X'.");)
 		return tau::get(tau::build_bf_neg(arg1_fm(ch).get()), r);
 	}
