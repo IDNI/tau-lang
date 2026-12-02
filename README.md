@@ -3082,11 +3082,14 @@ they are currently assigned a default value in a suitable way and the specificat
 is then executed with those assignments.
 
 A constant is one value for the whole run, which the program chooses once,
-before the first input. In a specification the game decides, one with a
-liveness part or another full LTL operator, each constant is held in a
-hidden output chosen before step 0 and never written:
+before the first input. In a specification the game decides (one with a
+liveness part or another full LTL operator, or a disjunction of always
+statements among which the program picks by the inputs), each constant is
+held in a hidden output chosen before step 0 and never written:
 `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)` is
-unrealizable, since no one value is both 0 and 1.
+unrealizable, since no one value is both 0 and 1, and so is
+`(G o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))`,
+whose constant would have to follow the first input.
 
 ## **Type system**
 
