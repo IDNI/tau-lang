@@ -1293,9 +1293,9 @@ is the IDENTITY. A leaf is simplified where it is made — inside its term by
 phases 1 and 2, by the argument hook after a substitution, by the
 constructor for a chain — and never re-spelled after but by an open node
 test (below), for an arithmetic leaf by the arithmetic spelling (below),
-or, for a leaf of constants (below), by the arithmetic isolation (§7); a
-term holding references is canonical only up to leaf spelling (below).
-Where an operation meets two leaves, the library's LEAF
+or by the arithmetic isolation (§7), which fuses the BA constants of a
+leaf (below); a term holding references is canonical only up to leaf
+spelling (below). Where an operation meets two leaves, the library's LEAF
 PRODUCT puts the members in content order, drops duplicates and takes a
 complement pair to `0`. It evaluates nothing: a product of BA constants
 stays a product of its members, and an inverted constant stays inverted.
@@ -1305,12 +1305,14 @@ is `1`, and every decision on a term is one: `SIMPLIFY_ATOM`'s, on the
 canonical sum (`0` decides `=` as `T`; a NONZERO answer, below, as `F`)
 or on `s` for `s = 0`, `COF`'s pin and strict tests and
 `FOLD_DECIDED`'s probe (§6), and `NEGATIVE_CONDITION`'s O1 (§7). A LEAF OF
-CONSTANTS — a leaf whose members are all BA constants, each possibly
-complemented — is EVALUATED by the test that asks about it: `{c}′` as the
-algebra's complement of `c`, all members with the meet. The evaluated
-constant answers the test as a constant leaf does; the leaf in the BDD is
-not changed. In a backed term only the arithmetic isolation merges one, in
-the conjuncts it takes in and installs (§7, arithmetic isolation). A test
+CONSTANTS — a leaf whose term holds nothing but BA constants under product
+and complement, at any depth of nesting — is EVALUATED by the test that
+asks about it: `FUSE_CONSTANTS` on the leaf's term gives one constant. The
+evaluated constant answers the test as a constant leaf does; the leaf in
+the BDD is not changed. In a backed term only the arithmetic isolation
+fuses the constants of a leaf: every leaf of the conjuncts it takes in and
+installs passes `FUSE_CONSTANTS`, a leaf of constants so becoming its
+evaluated constant (§7, arithmetic isolation). A test
 is answered at once unless each leaf is the asked constant or COMPOUND — a
 product or complement of leaves that is not a leaf of constants — and one
 at least is compound: a constant leaf answers it, a leaf of constants read
@@ -1337,10 +1339,12 @@ leaves, each as reached (under an inverter its complement, a terminal as
 itself, a leaf of constants as its evaluated constant), is nonzero: a term
 whose leaves are constants ranges over the interval from the meet to the
 JOIN of its leaves, so a nonzero meet keeps it off `0` under every
-assignment. In `bv[8]`, `x·3 ∪ x′·5 = 0` is `F`, the meet being `1`. The
-pass evaluates its meet and its join as the node test evaluates a leaf of
-constants and reads each leaf of constants as its evaluated constant. The
-test reads the term the node test hands back, in one pass over its nodes,
+assignment. In `bv[8]`, `x·3 ∪ x′·5 = 0` is `F`, the meet being `1`, and
+`x·3 ∪ x′·5 = 4` is `F`: the canonical sum's leaves `3 + 4` and `5 + 4` are
+leaves of constants, evaluated `7` and `1`, and their meet `1` is nonzero.
+The pass reads each leaf of constants as its evaluated constant and
+computes its running meet and join with the algebra's own meet and join.
+The test reads the term the node test hands back, in one pass over its nodes,
 each once, and stops at the first leaf that is neither a constant nor a
 leaf of constants, or once every question it carries is settled: the meet
 `0` when NONZERO is asked alone.
@@ -1565,7 +1569,10 @@ The remaining primitives are defined by their contracts alone:
   everywhere. One walk, each node once. Run at the exit without a
   quantifier after `DECIDE_LEFTOVERS`, in phase 5 after `FINISH_TERMS`
   (above), on entry to the arithmetic spelling on the terms it reads
-  (above), and on every query handed to an algebra after its `FINISH_TERMS`
+  (above), on the term of a leaf of constants when a test asks about it
+  (above), in the arithmetic isolation on every leaf of the conjuncts it
+  takes in and installs (§7), and on every query handed to an algebra
+  after its `FINISH_TERMS`
   spelling and before its key is taken (§7 `ASK`, `DECIDE_FINITE`,
   `DECIDE_FINITE_OPEN`, the omcat row), so equal queries share one memo
   entry.
@@ -3487,9 +3494,10 @@ would move an isolated `x` back under `⊞` — `g(x) = z ⊟ y` would become
 a compose plus the rewrite inside the leaves (§1), as for `TRY_WITNESS`'s
 pins; each move's result is SIMPLIFIED (inv. 6). Every conjunct the step
 takes in, and every conjunct it installs after a move, has each leaf of
-constants (§3) of its backed terms replaced by its evaluated constant: in
+its backed terms passed through `FUSE_CONSTANTS` (§3): in
 `bv[8]`, SOLVE on `x + 5 = 0` substitutes `x ← 251` into `x·{3}′·y = 0`,
-and the conjunct installed is `{248}·y = 0`, not `({251}·{3}′)·y = 0`.
+and the conjunct installed is `{248}·y = 0`, not `({251}·{3}′)·y = 0`;
+into `x·{3}′·(z ⊞ 1)·y = 0` it installs `{248}·(z ⊞ 1)·y = 0`.
 
 **The transaction.** A part that keeps a block variable under arithmetic
 goes to tier 2 or to the solver, which would then read the REWRITTEN
