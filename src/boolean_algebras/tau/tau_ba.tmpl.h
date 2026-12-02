@@ -664,8 +664,32 @@ static result<bool> term_is_zero(tref key) {
 
 template <typename... BAs>
 requires BAsPack<BAs...>
+result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x);
+
+namespace tau_ba_detail {
+/// Depth of tau_zero_condition in progress: inside it the decisions of
+/// the parts of an element are the plain ones.
+inline thread_local unsigned zero_condition_depth = 0;
+} // namespace tau_ba_detail
+
+template <typename... BAs>
+requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
+	// An element that reads an uninterpreted constant is empty or not
+	// according to the constant's value: deciding it with a value chosen
+	// for it alone answers another question. Where no condition on the
+	// value can be given, its emptiness is undecided, whichever route
+	// asks (the comparison hooks put the condition in place where one is
+	// given).
+	if (tau_ba_detail::zero_condition_depth == 0) {
+		auto zc = tau_zero_condition<BAs...>(*this);
+		if (!zc.has_value()) {
+			result<bool> r;
+			(void)r.merge_take(std::move(zc));
+			return r;
+		}
+	}
 	if (tau_ba_detail::has_input_term(*this)) {
 		// The complement of one specification is empty when every program
 		// is in it, that is when every trace satisfies it: a causal program
@@ -930,6 +954,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (!x.nso_rr.main || ltl_universal_parameters()
 		|| run_values_depth > 0 || !element_reads_uconst<BAs...>(x))
 		return r.with_value(std::nullopt);
+	// the decisions below are those of the parts, read plainly
+	++zero_condition_depth;
+	struct depth_guard { ~depth_guard() { --zero_condition_depth; } } dg;
 	// Memoized by the main with its definitions applied, when the element
 	// is a plain constant, apart for finite traces.
 	using cache_t = subtree_unordered_map<node, tref>;
@@ -1168,6 +1195,12 @@ requires BAsPack<BAs...>
 result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	using node = typename tau_ba<BAs...>::node;
 	using cache = detail::tau_decision_cache<node>;
+	// A qlt constant under a temporal operator: the decisions that would
+	// simplify the element can find no program for a value that has one
+	// (omcat_constant_in_time); the element is kept as it is.
+	if (fm.nso_rr.main && tau_ba_detail::omcat_constant_in_time<node>(
+		tau_ba_detail::expanded_main(fm)))
+		return result<tau_ba<BAs...>>{}.with_value(fm);
 	// An element whose term reads an input folds to F or T when its set
 	// of programs is empty or everything; an undecided set stays as it
 	// is, with the decision's report as a warning. The main of an
