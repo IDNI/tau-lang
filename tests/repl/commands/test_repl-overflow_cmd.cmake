@@ -482,6 +482,9 @@ endif()
 add_repl_test(overflow_cmd-review4_zero_width_side_keeps_its_guard
 	"overflow off. sat 0 / {0}:bv[2] = 0. sat !(0 / {0}:bv[2] = 0). sat {2}:bv[2] % 0 = 0"
 	"%1: F.*%2: T.*%3: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review4_cast_keeps_the_undefined_term
+	"overflow off. n (bv[2]) ({5}:bv[3] % {0}:bv[3]). n x:bv[2]={1}:bv[2]. i %2 [x / %1]"
+	"divides by 0, so it has no value" FAIL_REGEX "%3:" REQUIRES bv)
 # 4. history keeps the mode it was computed in
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
