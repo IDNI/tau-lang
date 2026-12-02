@@ -721,6 +721,7 @@ template <NodeType node>
 std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	bool game_route)
 {
+	using tau = tree<node>;
 	plan<node> p;
 	p.finite = ltl_finite_semantics();
 	std::vector<std::pair<tref, bool>> members;
@@ -769,6 +770,16 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 			"across a disjunction and read back to different steps: today "
 			"they start together" };
 	}
+	// A forward read moves the start of today's clause: in `((G o3[t] = 0)
+	// || (G o2[t] = 0)) && (G o1[t+2] = 0) && F ([t = 0] && o3[t] = 1 &&
+	// o2[t] = 1)` every written lookback is 0, yet the clause starts later
+	// today (T), and the formula kept as it is means F from step 0. How far
+	// the forward reads move the start of each clause is not read here.
+	if (!p.alternatives.empty() && tau::get(fm).find_top(
+		is<node, tau::fwd_shift>))
+		return { fm, "a forward read beside an always statement in an "
+			"alternative of a disjunction: today's engine moves the start "
+			"of the clause" };
 	// a shifted top-level statement beside a guarded alternative would
 	// still start with it today
 	if (!members.empty() && !p.alternatives.empty()) p.all_shift = false;
