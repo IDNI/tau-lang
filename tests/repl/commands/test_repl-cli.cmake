@@ -131,6 +131,12 @@ add_raw_repl_test(cli-highlighting_stays_out_of_output_files
 	"printf 'F.\\n' > cli_hl_in.txt && printf 'i1 : tau := in file(\"cli_hl_in.txt\").\\no1 : tau := out file(\"cli_hl_out.txt\").\\nalways o1[t] = i1[t].\\n' > cli_hl.tau && ${TAU_RUN} --highlighting on cli_hl.tau -q < /dev/null > /dev/null 2>&1; cat -v cli_hl_out.txt; rm -f cli_hl_in.txt cli_hl_out.txt cli_hl.tau"
 	"^F" FAIL_REGEX "\\^\\[" REQUIRES hostfs)
 
+# A tau value is one row of an output file, whatever the console indents:
+# a reader of the file takes each line for one value.
+add_raw_repl_test(cli-indenting_stays_out_of_output_files
+	"printf 'o1 : tau := out file(\"cli_ind_out.txt\").\\nalways o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau.\\n' > cli_ind.tau && ${TAU_RUN} --indenting true cli_ind.tau -q < /dev/null > /dev/null 2>&1; echo rows=$(wc -l < cli_ind_out.txt); rm -f cli_ind_out.txt cli_ind.tau"
+	"rows= *1[^0-9]" REQUIRES hostfs)
+
 # A run that cannot start leaves its output file as it was, and the one file
 # cannot be both streams.
 add_raw_repl_test(cli-missing_input_keeps_output_file

@@ -240,9 +240,15 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 		const bool highlighting = pretty_printer_highlighting;
 		pretty_printer_highlighting = highlighting
 			&& it->second->shows_highlighting();
+		// a value is one row of the stream, whatever the console shows:
+		// indenting would break a tau value over several lines, which a
+		// reader of the stream takes for several values
+		const bool indenting = pretty_printer_indenting;
+		pretty_printer_indenting = false;
 		auto ser = r.merge_take(serialize_constant<node>(ss,
 			output_values.find(io_var)->second, ctx.type_of(vn)));
 		pretty_printer_highlighting = highlighting;
+		pretty_printer_indenting = indenting;
 		if (!ser) return r;
 		if (!*ser) {
 			return r.with_assert_check_error(code::invalid_output_stream,
