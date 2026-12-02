@@ -37,6 +37,12 @@ inline constexpr bool overflow_on_by_default = true;
 /// thread-safe, as the other modes.
 inline bool arith_overflow_off = !overflow_on_by_default;
 
+/// Set once a part has been typed under `overflow off` in this process (a
+/// REPL session clears it on `reset`): its trees are exact, and a later pass
+/// that widens arithmetic by itself (the option bv-widening) would change
+/// them, so the REPL refuses that option from then on.
+inline bool arith_exact_typed = false;
+
 /// Sets the mode for its lifetime and restores the previous one after.
 struct overflow_mode_scope {
 	bool saved = arith_overflow_off;

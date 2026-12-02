@@ -476,7 +476,19 @@ if(NOT CMAKE_HOST_WIN32)
 		"%1: F" REQUIRES bv)
 endif()
 # exact trees are not widened again by the legacy pass
+add_repl_test(overflow_cmd-review4_no_widening_after_exact_typing
+	"overflow off. p(x:bv[2],y:bv[2],z:bv[3]) := (x+y)' <= z. overflow on. set bv-widening on. valid all a:bv[2] all b:bv[2] ex c:bv[3] p(a,b,c)"
+	"cannot be on in a session that has typed under `overflow off`.*%1: T"
+	FAIL_REGEX "%1: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review4_no_widening_in_a_constant
+	"n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
+	"`overflow off` cannot be used while the option bv-widening is true"
+	FLAGS --bv-widening true ${_err} REQUIRES bv)
 # on one line the constant is typed before `set` runs: the option is refused
+add_repl_test(overflow_cmd-review4_no_widening_after_a_constant
+	"set bv-widening on. n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
+	"cannot be on in a session that has typed under `overflow off`.*%1: 1"
+	FAIL_REGEX "%1: 0" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
 	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
