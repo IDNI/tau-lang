@@ -54,6 +54,73 @@ std::optional<qlt_rational> qlt_rational::midpoint(const qlt_rational& o) const 
 		(int128) 2 * q * o.q);
 }
 
+namespace {
+
+// p/q with q > 0, in 128 bits.
+struct wide_fraction { int128 p, q; };
+
+// The greatest integer not above x.
+int128 floor_of_wide(const wide_fraction& x) {
+	int128 f = x.p / x.q;
+	if (x.p % x.q != 0 && x.p < 0) --f;
+	return f;
+}
+
+// Whether v has left the range of long long: no result holding it fits, and
+// the products below stay within 128 bits as long as their factors have not.
+bool past_long_long(int128 v) {
+	return v > std::numeric_limits<long long>::max()
+		|| v < std::numeric_limits<long long>::min();
+}
+
+// The fraction of least denominator strictly between lo and hi, lo < hi,
+// their components within long long. An integer strictly inside is that
+// fraction, the nearest to 0 when there are several. With none, both ends lie
+// in [f, f + 1] for f = floor(lo), and the fraction is f + 1/y for the
+// simplest y between 1/(hi - f) and 1/(lo - f): the continued fraction of the
+// gap, which ends as Euclid's algorithm does. The result is in lowest terms.
+std::optional<wide_fraction> simplest_wide(const wide_fraction& lo,
+	const wide_fraction& hi)
+{
+	const int128 f = floor_of_wide(lo);
+	if ((f + 1) * hi.q < hi.p) {
+		// the integers f + 1, ..., top lie inside
+		int128 top = floor_of_wide(hi);
+		if (top * hi.q == hi.p) --top;
+		// f >= 0, not f + 1 > 0: gcc folds the latter to the former and
+		// says so under -Wstrict-overflow, an error in the Devel build
+		return wide_fraction{ f >= 0 ? f + 1 : top < 0 ? top : 0, 1 };
+	}
+	const wide_fraction lo_part{ lo.p - f * lo.q, lo.q };   // in [0, 1)
+	const wide_fraction hi_part{ hi.p - f * hi.q, hi.q };   // in (0, 1]
+	const wide_fraction y_lo{ hi_part.q, hi_part.p };
+	wide_fraction y{ 0, 1 };
+	if (lo_part.p == 0) y = { floor_of_wide(y_lo) + 1, 1 };
+	else {
+		auto inner = simplest_wide(y_lo, { lo_part.q, lo_part.p });
+		if (!inner) return std::nullopt;
+		y = *inner;
+	}
+	if (past_long_long(y.p) || past_long_long(y.q)) return std::nullopt;
+	return wide_fraction{ f * y.p + y.q, y.p };
+}
+
+} // namespace
+
+std::optional<qlt_rational> qlt_rational::simplest_between(
+	const qlt_rational& o) const
+{
+	if (!is_finite() || !o.is_finite() || !(*this < o)) return std::nullopt;
+	auto s = simplest_wide({ p, q }, { o.p, o.q });
+	if (!s) return std::nullopt;
+	return qlt_from_wide(s->p, s->q);
+}
+
+std::optional<qlt_rational> qlt_rational::between(const qlt_rational& o) const {
+	if (auto s = simplest_between(o); s) return s;
+	return midpoint(o);
+}
+
 std::optional<qlt_rational> qlt_rational::add(const qlt_rational& o) const {
 	return qlt_from_wide((int128) p * o.q + (int128) o.p * q,
 		(int128) q * o.q);

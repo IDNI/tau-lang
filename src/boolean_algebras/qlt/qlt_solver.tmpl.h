@@ -44,7 +44,9 @@ std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
 				return lo;
 			continue; // empty degenerate interval
 		}
-		if (auto m = lo.midpoint(hi); m) return m;
+		// the simplest rational of the gap: a value picked again and
+		// again from a gap that narrows must not double in size
+		if (auto m = lo.between(hi); m) return m;
 	}
 	return {};
 }
@@ -82,8 +84,12 @@ inline qlt_rational floor_int(const qlt_rational& r) {
 
 // A rational strictly inside (lo, hi) -- either side optional (unbounded) --
 // not contained in `used`. Integers are preferred for readable models.
-// nullopt when no free rational the representation fits is found: past an
-// unbounded side, or at a midpoint whose reduced form does not fit.
+// Past the integers it is the simplest rational of the gap
+// (qlt_rational::between), so a value that keeps moving towards a bound grows
+// by one in its denominator and not by one bit: with midpoints a run left
+// the 64-bit rationals after 62 steps. nullopt when no free rational the
+// representation fits is found: past an unbounded side, or in a gap none
+// lies in.
 inline std::optional<qlt_rational> pick_between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi,
@@ -104,11 +110,22 @@ inline std::optional<qlt_rational> pick_between(
 		++i, c = c->add(step))
 		if (!is_used(*c)) return c;
 	// An unbounded side yields a free integer unless it runs past the
-	// representation; bounded on both sides, bisect towards lo.
+	// representation; bounded on both sides, take the simplest rational of
+	// the gap, and when it is in use the simplest of each part beside it,
+	// breadth first: a part that holds no rational the representation fits
+	// leaves the other. Each value in use splits one gap, so at most
+	// 2 |used| + 1 gaps are looked at.
 	if (!lo || !hi) return std::nullopt;
-	auto m = lo->midpoint(*hi);
-	while (m && is_used(*m)) m = lo->midpoint(*m);
-	return m;
+	std::vector<std::pair<qlt_rational, qlt_rational>> gaps{ { *lo, *hi } };
+	for (size_t k = 0; k < gaps.size(); ++k) {
+		const auto [a, b] = gaps[k];
+		auto m = a.between(b);
+		if (!m) continue;
+		if (!is_used(*m)) return m;
+		gaps.push_back({ a, *m });
+		gaps.push_back({ *m, b });
+	}
+	return std::nullopt;
 }
 
 } // namespace qlt_dlo_detail
@@ -399,7 +416,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	std::function<bool(size_t)> search = [&](size_t i) {
 		if (i == vars.size()) return true;
 		std::vector<qlt_rational> pts;
-		for (const auto& c : ev.cells()) pts.push_back(c.point);
+		for (const auto& c : ev.witness_cells()) pts.push_back(c.point);
 		std::stable_sort(pts.begin(), pts.end(), qlt_cells_detail::simpler);
 		for (const auto& p : pts) {
 			if (!ev.spend()) return false;
@@ -410,7 +427,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		return false;
 	};
 	if (!check(0) || !search(0)) {
-		if (ev.out_of_range())
+		if (ev.out_of_range() || ev.skipped_gap)
 			return undecided("a value lies past the rationals of "
 				"64-bit numerator and denominator", all);
 		if (ev.exhausted())
