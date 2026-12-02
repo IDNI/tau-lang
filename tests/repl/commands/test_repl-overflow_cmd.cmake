@@ -478,17 +478,14 @@ endif()
 # exact trees are not widened again by the legacy pass
 add_repl_test(overflow_cmd-review4_no_widening_after_exact_typing
 	"overflow off. p(x:bv[2],y:bv[2],z:bv[3]) := (x+y)' <= z. overflow on. set bv-widening on. valid all a:bv[2] all b:bv[2] ex c:bv[3] p(a,b,c)"
-	"cannot be on in a session that has typed under `overflow off`.*%1: T"
-	FAIL_REGEX "%1: F" REQUIRES bv)
+	"%1: T" FAIL_REGEX "%1: F|cannot be on" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_no_widening_in_a_constant
 	"n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
-	"`overflow off` cannot be used while the option bv-widening is true"
-	FLAGS --bv-widening true ${_err} REQUIRES bv)
+	"%1: 1" FLAGS --bv-widening true FAIL_REGEX "%1: 0|cannot be" REQUIRES bv)
 # on one line the constant is typed before `set` runs: the option is refused
 add_repl_test(overflow_cmd-review4_no_widening_after_a_constant
 	"set bv-widening on. n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
-	"cannot be on in a session that has typed under `overflow off`.*%1: 1"
-	FAIL_REGEX "%1: 0" REQUIRES bv)
+	"%1: 1" FAIL_REGEX "%1: 0" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
 	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
@@ -584,3 +581,11 @@ add_repl_test(overflow_cmd-review6_malformed_literal_at_width_zero
 add_repl_test(overflow_cmd-review6_deferred_cast_under_a_binder
 	"overflow off. valid (fex x:bv[3] (bv[3]) (x | x')) + (x:bv[2] & 0:bv[2]) = {7}:bv[4]"
 	"%1: T" REQUIRES bv)
+# exact trees carry their mark: the legacy widening leaves them alone, with
+# no session-wide latch either way
+add_repl_test(overflow_cmd-review6_widening_after_a_same_line_reset
+	"reset. overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z). overflow on. set bv-widening on. valid %1"
+	"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review6_widening_after_an_independent_block
+	"overflow off. T. overflow on. set bv-widening on. get bv-widening"
+	"bv-widening: *true" FAIL_REGEX "cannot be on" REQUIRES bv)

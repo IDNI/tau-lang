@@ -1434,20 +1434,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 						off_head_params<node>(h));
 		return r;
 	}
-	// The legacy widening pass would widen the exact trees once more:
-	// `overflow off` is refused while it is on, wherever the directive
-	// stands (a REPL line, a file, a tau constant).
-	if (pack_widening_active<node>()) {
-		const std::string msg = "`overflow off` cannot be used while the "
-			"option bv-widening is true, which widens the arithmetic by "
-			"itself. Turn it off with `set bv-widening off`, or keep "
-			"`overflow on`";
-		if (options.diagnostics)
-			options.diagnostics->error(code::invalid_argument, msg);
-		else LOG_ERROR << msg << "\n";
-		return { nullptr, subtree_map<node, size_t>{} };
-	}
-	arith_exact_typed = true;
 	overflow_off_state<node> st;
 	st.params = params;
 	auto new_round = [&](bool final_round) {
