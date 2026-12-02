@@ -50,8 +50,7 @@ std::string quoted(std::string_view text) {
 	return os.str();
 }
 
-// A JSON object written member by member. A count is written as an integer:
-// a JSON number is a double, which prints 100000 as 1e+05.
+// A JSON object written member by member.
 struct json_object {
 	std::string text = "{";
 	json_object& raw(std::string_view key, const std::string& value) {

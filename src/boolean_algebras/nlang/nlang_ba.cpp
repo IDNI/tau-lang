@@ -148,8 +148,9 @@ static nlang_ba::fptr formula_from_json(tref root,
 		};
 		auto child = [&](const char* key) -> nlang_ba::fptr {
 			tref m = v.find(key);
-			return m && json::tree::get(m).is_object()
-				? formulas.at(m) : nullptr;
+			if (!m || !json::tree::get(m).is_object()) return nullptr;
+			auto it = formulas.find(m);
+			return it != formulas.end() ? it->second : nullptr;
 		};
 		const std::string op = text("op");
 		nlang_ba::fptr f;
