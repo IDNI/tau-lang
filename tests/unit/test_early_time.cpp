@@ -384,15 +384,20 @@ TEST_SUITE("rewrite_explicit_time") {
 			"((G o3[t] = 0) || (G o2[t] = 0)) && ((G o1[t-2] = 0) || "
 				"(G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && "
 				"(F ([t = 0] && o2[t] = 1))",
-			"((G o1[t-2] = 1) || (G o2[t] = 1)) && (G o3[t] = 0)" })
+			"((G o1[t-2] = 1) || (G o2[t] = 1)) && (G o3[t] = 0)",
+			// a forward read beside the alternatives moves today's start
+			// (second review): T today, F for the formula kept as it is
+			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t+2] = 0) && "
+				"F ([t = 0] && o3[t] = 1 && o2[t] = 1)" })
 		{
 			CAPTURE(src);
 			auto r = rewrite_explicit_time<node_t>(written(src));
 			REQUIRE( !r.has_value() );
 			std::stringstream os;
 			r.report().print(os);
-			CHECK( os.str().find("share a clause across a disjunction")
-				!= std::string::npos );
+			CHECK( (os.str().find("share a clause across a disjunction")
+				!= std::string::npos || os.str().find("a forward read "
+				"beside an always statement") != std::string::npos) );
 		}
 		// alternatives that start where the always part starts: guarded
 		// together, nothing shifted

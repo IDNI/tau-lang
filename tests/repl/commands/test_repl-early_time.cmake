@@ -213,6 +213,15 @@ add_repl_test(early_time-nested_negated_sometimes_verdict_today
 add_repl_test(early_time-explicit_refuses_nested_negated_sometimes
 	"explicit (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)"
 	"not rewritten: a negated sometimes beside an until" NO_FAIL_REGEX NO_TRACE)
+# second review: a forward read beside the alternatives of a disjunction
+# moves today's start (T today; the formula kept as it is means F from step 0)
+add_repl_test(early_time-forward_read_beside_alternatives_verdict_today
+	"sat ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)"
+	": T" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
+	"explicit ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)"
+	"not rewritten: a forward read beside an always statement" NO_FAIL_REGEX NO_TRACE)
+
 # each alternative of a disjunction starts at its own lookback: the left
 # one is not guarded (sat stays F)
 add_repl_test(early_time-explicit_disjunction
