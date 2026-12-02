@@ -18,6 +18,7 @@
 #define __IDNI__TAU__TAU_TREE_H__
 
 #include <concepts>
+#include <functional>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -598,6 +599,11 @@ struct
 		// earlier `type` statement's name via adt_flatten's registry. The
 		// parser's own resolution of that name is parse.dynamic_ctx's job.
 		const std::vector<htref>* session_type_defs = nullptr;
+		// The tree a REPL history reference that stands as a formula
+		// (`sat (%1) && ...`) stands for, spliced in before type inference
+		// so that it keeps the types it has; nullptr refuses the reference
+		// (the callee reports why). Null: such a reference stays as parsed.
+		const std::function<tref(tref)>* history_lookup = nullptr;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
