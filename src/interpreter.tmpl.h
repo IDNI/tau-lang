@@ -4508,6 +4508,32 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	return r.with_assert_check_value(true);
 }
 
+// The always part of a clause of the pointwise revision: its always
+// statement, or, when the clause conjoins several (`G A && G B`, which the
+// normalizer keeps apart when a body nests a temporal operator, as in
+// `(G F A) && G B`), one always over the conjunction of their bodies, as
+// sat and realizable read them. nullptr without one. The revision rebuilds
+// each clause from this one always part and the sometimes clauses, so
+// reading only the first statement dropped the others.
+template <NodeType node>
+static tref pwr_always_part(tref clause) {
+	using tau = tree<node>;
+	trefs alws;
+	std::function<void(tref)> collect = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_and)) {
+			collect(t[0].first());
+			collect(t[0].second());
+		} else if (t.child_is(tau::wff_always)) alws.push_back(n);
+	};
+	collect(clause);
+	if (alws.size() < 2) return tau::get(clause).find_top(
+		is_child<node, tau::wff_always>);
+	trefs bodies;
+	for (tref a : alws) bodies.push_back(tau::trim2(a));
+	return build_wff_always<node>(build_wff_and<node>(bodies));
+}
+
 /** @internal @copydoc interpreter::pointwise_revision @endinternal */
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
@@ -4646,8 +4672,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	// content (see pointwise_revision.h for the delegated-path twin).
 	pwr_sat_memo memo;
 	for (tref clause : expression_paths<node>(update)) {
-		tref upd_always = tau::get(clause).find_top(
-			is_child<node, tau::wff_always>);
+		tref upd_always = pwr_always_part<node>(clause);
 		trefs upd_sometime = tau::get(clause).select_top(
 			is_child<node, tau::wff_sometimes>);
 
@@ -4671,8 +4696,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		// minutes.
 		trefs spec_always;
 		for (tref alt : alts) {
-			tref aw = tau::get(alt).find_top(
-				is_child<node, tau::wff_always>);
+			tref aw = pwr_always_part<node>(alt);
 			spec_always.push_back(aw ? aw : tau::_T());
 		}
 		tref spec_fm = tau::build_wff_or(spec_always);
@@ -4712,8 +4736,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		std::vector<trefs> alt_sometimes(n);
 		bool any_always = false;
 		for (size_t i = 0; i < n; ++i) {
-			if (tref aw = tau::get(alts[i]).find_top(
-				is_child<node, tau::wff_always>); aw)
+			if (tref aw = pwr_always_part<node>(alts[i]); aw)
 			{
 				bodies[i] = tau::trim2(aw);
 				any_always = true;
