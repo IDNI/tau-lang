@@ -466,3 +466,10 @@ add_repl_test(solver_cmd-tau_constant_between_0_and_1_tests_a_stream
 	"solve <:c>:tau != 0 && <:c> != 1" "<:c> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
 add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
 	"solve <:split2>:tau != 0 && <:split2> != 1" "<:split2> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split2> = 0|rror")
+# The stream the value tests is none the session has declared: after
+# `o1:sbf := out console.` the value reads o2, and so it reads back as a tau
+# constant (o1 would be :sbf there).
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_reads_back
+	"x := \\{[^\r\n]*o2\\[t\\]:tau"
+	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nq\\n"
+	FAIL_REGEX "o1\\[t\\]:tau|<:split|rror")
