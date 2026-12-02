@@ -176,6 +176,11 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("G (o1[t-2] = 0 S o1[t] = 1)").size() == 1 );
 		CHECK( uncovered("G (o1[t-2] = 0 T o1[t] = 1)").size() == 1 );
 		CHECK( uncovered("G (o1[t] = 1 S o1[t-1] = 0)").size() == 1 );
+		// an S asked only at step 0 asks only its right operand
+		CHECK( uncovered("G ([t = 0] -> (o1[t-2] = 0 S o2[t] = 1))")
+			.empty() );
+		CHECK( uncovered("G ([t = 1] -> (o1[t-2] = 0 S o2[t] = 1))")
+			.size() == 1 );
 		CHECK( uncovered("G (o1[t] = 0 T ([t > 0] && o1[t-1] = 0))")
 			.empty() );
 	}
