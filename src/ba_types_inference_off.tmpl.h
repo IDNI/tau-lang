@@ -94,17 +94,23 @@ inline bool is_arith_nt(size_t nt, size_t add, size_t sub, size_t mul,
 
 /// The value of a written natural number: decimal, `#x...` or `#b...`;
 /// nullopt for anything else or a value past size_t.
+/// The value of a written natural number: decimal, `#x...`/`0x...` or
+/// `#b...`/`0b...`; nullopt for anything else; a value past size_t reads
+/// as the largest size_t (an amount past any width).
 inline std::optional<size_t> numeral(const std::string& s) {
 	std::string_view v = s;
 	while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
 	while (!v.empty() && v.back() == ' ') v.remove_suffix(1);
 	int base = 10;
-	if (v.starts_with("#x")) base = 16, v.remove_prefix(2);
-	else if (v.starts_with("#b")) base = 2, v.remove_prefix(2);
+	if (v.starts_with("#x") || v.starts_with("0x")) base = 16, v.remove_prefix(2);
+	else if (v.starts_with("#b") || v.starts_with("0b")) base = 2, v.remove_prefix(2);
 	if (v.empty()) return std::nullopt;
 	size_t k = 0;
 	auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), k, base);
-	if (ec != std::errc{} || p != v.data() + v.size()) return std::nullopt;
+	if (p != v.data() + v.size()) return std::nullopt;
+	if (ec == std::errc::result_out_of_range)
+		return std::numeric_limits<size_t>::max();
+	if (ec != std::errc{}) return std::nullopt;
 	return k;
 }
 
@@ -357,7 +363,9 @@ struct off_typer {
 			// a typed 1 is all ones of its width
 			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
 			if (!w) return std::nullopt;
-			if (*w >= 63) return std::numeric_limits<size_t>::max() / 2;
+			// past the host word: larger than any width, saturated
+			if (*w >= static_cast<size_t>(std::numeric_limits<size_t>::digits))
+				return std::numeric_limits<size_t>::max();
 			return (size_t{ 1 } << *w) - 1;
 		}
 		if (!l.is(tau::ba_constant)) return std::nullopt;
@@ -593,9 +601,11 @@ struct off_typer {
 			it.ch.push_back(add_item(std::move(am)));
 			it.amount = *k;
 			int self = add_item(std::move(it));
-			// `<<` widens by the amount, `>>` keeps the operand's width
+			// `<<` widens by the amount, `>>` keeps the operand's width;
+			// both need a family with arithmetic
 			if (nt == tau::bf_shl)
 				cons.push_back({ c_shl, s, a, a, *k, self });
+			else cons.push_back({ c_same_family, s, s, s, 0, self });
 			return self;
 		}
 		case tau::bf_cast: {
@@ -1206,6 +1216,14 @@ struct off_typer {
 			return wrap(tau::get_typed(ty, x, k, t), t);
 		}
 		case tau::bf_shr: {
+			// an amount at least the width shifts every bit out: the zero
+			// of the operand's width (the operand is still built, for the
+			// conditions of the divisions in it)
+			if (it.amount >= rw) {
+				if (!zero_of(it.ch[0]) && !emit(it.ch[0])) return nullptr;
+				if (zero_of(it.ch[0])) zero_guards(it.ch[0]);
+				return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+			}
 			// at a width that holds the amount, cut back to the
 			// operand's width, which loses nothing
 			size_t m = std::max(rw, size_t{ 1 });

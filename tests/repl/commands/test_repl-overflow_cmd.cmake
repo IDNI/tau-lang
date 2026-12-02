@@ -529,6 +529,21 @@ add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"%2: F" REQUIRES bv)
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
+add_repl_test(overflow_cmd-review5_shift_amount_spellings
+	"overflow off. sat x:bv[2] << {0x2} = {12}:bv[4] && x = {3}:bv[2]. sat x:bv[2] << {0b10} = {12}:bv[4] && x = {3}:bv[2]"
+	"%1: T.*%1: T" REQUIRES bv)
+add_repl_test(overflow_cmd-review5_huge_left_shift_over_the_cap
+	"overflow off. n x:bv[2] << {99999999999999999999999}"
+	"over the cap bv-max-width" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review5_huge_right_shift_is_zero
+	"overflow off. valid x:bv[2] >> {99999999999999999999999} = 0" "%1: T"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-review5_right_shift_needs_arithmetic
+	"overflow off. n x:sbf >> {1}" "has no arithmetic operations" ${_err}
+	REQUIRES bv)
+add_repl_test(overflow_cmd-review5_right_shift_past_the_cap
+	"set bv-max-width 2. overflow off. valid x:bv[2] >> {4} = 0" "%1: T"
+	REQUIRES bv)
 # `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
 # host has no shell to unescape it
 if(NOT CMAKE_HOST_WIN32)
