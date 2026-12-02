@@ -1094,14 +1094,14 @@ struct off_typer {
 						off_detail::sat_add(*wa, *wb), fam, c);
 					else if (wr && *wr > 0 && a == b && !wa) {
 						// x * x: both operands one width, 2 W = W(r)
-						if (*wr % 2 == 0 && segs[a].nonzero_leaf)
+						if (*wr % 2 == 0 && not_zero_only(a))
 							changed |= set_width(a, *wr / 2, fam, c);
 					}
 					else if (wr && *wr > 0 && wa && !wb && *wa <= *wr
-						&& segs[b].nonzero_leaf)
+						&& not_zero_only(b))
 						changed |= set_width(b, *wr - *wa, fam, c);
 					else if (wr && *wr > 0 && wb && !wa && *wb <= *wr
-						&& segs[a].nonzero_leaf)
+						&& not_zero_only(a))
 						changed |= set_width(a, *wr - *wb, fam, c);
 					break;
 				case c_max:
@@ -1112,7 +1112,7 @@ struct off_typer {
 					if (wa) changed |= set_width(r,
 						off_detail::sat_add(*wa, c.amount), fam, c);
 					else if (wr && *wr >= c.amount && *wr > 0
-						&& segs[a].nonzero_leaf)
+						&& not_zero_only(a))
 						changed |= set_width(a, *wr - c.amount, fam, c);
 					break;
 				case c_same_family: break;
@@ -1131,6 +1131,13 @@ struct off_typer {
 				}
 			}
 		}
+	}
+
+	/// Whether segment @p s is more than the literal 0: it has another
+	/// leaf, or an operator computes it. Backward inference gives a width
+	/// only to such a segment.
+	bool not_zero_only(size_t s) {
+		return segs[find(s)].nonzero_leaf || produced(s);
 	}
 
 	/// Whether segment @p s is the result of a constraint (its width then
