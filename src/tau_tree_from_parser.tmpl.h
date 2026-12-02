@@ -131,13 +131,30 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			return x;
 		};
 
+		// A step, an offset, an index, a width or a count is read back as
+		// an int_t (get_payload_int, get_integer) and added to others, as
+		// a lookback to a step. A larger literal used to be cut to 32 bits
+		// without a word: `F [t = 2147483648]` was asked at step
+		// -2147483648. Half the range keeps the sum of two of them exact.
+		// Returns the value, or 0 after reporting the literal.
+		auto checked_count = [&r](uint64_t value) -> uint64_t {
+			static constexpr uint64_t max_count = static_cast<uint64_t>(
+				std::numeric_limits<int_t>::max() / 2);
+			if (value <= max_count) return value;
+			r.error(code::out_of_range,
+				"a step, offset, index, width or count is at most "
+				+ std::to_string(max_count),
+				{{label::value, std::to_string(value)}});
+			return 0;
+		};
+
 		// takes data value from a preprocessed digit subnode
 		// and negates if '-' sign is parsed (if children size == 2)
-		auto process_integer = [&ptr, &m_get]() -> int_t {
+		auto process_integer = [&ptr, &m_get, &checked_count]() -> int_t {
 			trefs ch = ptr.get_children(); // 1 or 2
 			bool neg = ch.size() == 2;
-			int_t i = get_payload_int<node>( // get data from child 0 or 1
-				m_get(ch[neg]));
+			int_t i = static_cast<int_t>(checked_count(
+				m_get(ch[neg]).data())); // data of child 0 or 1
 			return neg ? -i : i;
 		};
 
@@ -205,6 +222,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 			// digital terminals (same as is_digital_nt())
 			case num:
+				x = getx_data(checked_count(
+					m_get(ptr.only_child()).data()));
+				break;
 			case history_id:
 				x = getx_data(m_get(ptr.only_child()).data());
 				break;
