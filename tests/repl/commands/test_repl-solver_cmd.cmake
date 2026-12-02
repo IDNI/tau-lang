@@ -127,7 +127,12 @@ add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
 	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt")
 add_repl_test(solver_cmd-qlt-solve-between_close_reciprocals
 	"solve x:qlt > {1/4000000009}:qlt && x < {1/4000000007}:qlt."
-	"x := \\{ 4000000008/16000000064000000063 \\}:qlt")
+	"x := \\{ 1/4000000008 \\}:qlt")
+# 1/2 is excluded: the simplest rational of the gap is in use, so the
+# simplest of a part beside it is taken.
+add_repl_test(solver_cmd-qlt-excluded_value_takes_a_part_beside_it
+	"solve x:qlt > {4611686018427387903/9223372036854775807}:qlt && x < {1}:qlt && x != {1/2}:qlt."
+	"x := \\{ [0-9]+/[0-9]+ \\}:qlt" FAIL_REGEX "UNKNOWN|no solution|rror|x := \\{ 1/2 \\}")
 add_repl_test(solver_cmd-qlt-solve-gteq_point
 	"solve x:qlt >= {1}:qlt && x < {2}:qlt." "x := \\{ (1|3/2) \\}:qlt")
 add_repl_test(solver_cmd-qlt-solve-gteq_and_lteq

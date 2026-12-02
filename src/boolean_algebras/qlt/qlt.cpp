@@ -46,6 +46,60 @@ qlt_rational qlt_rational::midpoint(const qlt_rational& o) const {
 	return qlt_rational(p * o.q + o.p * q, 2 * q * o.q);
 }
 
+// The greatest integer not above p/q, q > 0.
+static big_int qlt_floor_div(const big_int& p, const big_int& q) {
+	big_int f = p / q;
+	if (p.sign() < 0 && !(p % q).is_zero()) f -= 1;
+	return f;
+}
+
+std::optional<qlt_rational> qlt_rational::simplest_between(
+	const qlt_rational& o) const
+{
+	if (!is_finite() || !o.is_finite() || !(*this < o)) return std::nullopt;
+	// lo = lp/lq < hi = hp/hq, denominators positive. Each round either
+	// finds an integer strictly inside, or writes the gap as f + 1/y with
+	// y strictly between 1/(hi - f) and 1/(lo - f) and goes on with y: the
+	// partial quotients of the continued fraction, as in Euclid's
+	// algorithm, kept unreduced until the end.
+	big_int lp = p, lq = q, hp = o.p, hq = o.q;
+	std::vector<big_int> parts;
+	big_int last;
+	for (bool top = true;; top = false) {
+		const big_int f = qlt_floor_div(lp, lq);
+		const big_int f1 = f + 1;
+		if (f1 * hq < hp) {
+			// integers lie strictly inside; at the top the one nearest
+			// to 0, inside a quotient (always positive) the least
+			if (top && f.sign() < 0) {
+				big_int t = qlt_floor_div(hp, hq);
+				if (t * hq == hp) t -= 1;
+				last = t.sign() < 0 ? t : big_int(0);
+			} else last = f1;
+			break;
+		}
+		parts.push_back(f);
+		const big_int lr = lp - f * lq; // lo - f = lr/lq in [0, 1)
+		const big_int hr = hp - f * hq; // hi - f = hr/hq in (0, 1]
+		if (lr.is_zero()) {
+			// y above hq/hr only: the least integer above it
+			last = qlt_floor_div(hq, hr) + 1;
+			break;
+		}
+		// y strictly between hq/hr and lq/lr
+		big_int nlp = hq, nlq = hr, nhp = lq, nhq = lr;
+		lp = std::move(nlp), lq = std::move(nlq);
+		hp = std::move(nhp), hq = std::move(nhq);
+	}
+	big_int P = std::move(last), Q = 1;
+	for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+		big_int np = *it * P + Q;
+		Q = std::move(P);
+		P = std::move(np);
+	}
+	return qlt_rational(std::move(P), std::move(Q));
+}
+
 qlt_rational qlt_rational::add(const qlt_rational& o) const {
 	if (q == o.q) return qlt_rational(p + o.p, q);
 	return qlt_rational(p * o.q + o.p * q, q * o.q);
@@ -149,6 +203,48 @@ std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text)
 	if (!qlt_rational::parse(text, r) || !r.is_finite()) return std::nullopt;
 	return r;
 }
+
+// The greatest integer not above r (r.q > 0).
+static qlt_rational qlt_floor_int(const qlt_rational& r) {
+	return qlt_rational(qlt_floor_div(r.p, r.q), 1);
+}
+
+std::optional<qlt_rational> qlt_pick_point(
+	const std::optional<qlt_rational>& lo,
+	const std::optional<qlt_rational>& hi,
+	const std::vector<qlt_rational>& used)
+{
+	auto is_used = [&](const qlt_rational& r) {
+		return std::find(used.begin(), used.end(), r) != used.end();
+	};
+	auto inside = [&](const qlt_rational& r) {
+		return (!lo || *lo < r) && (!hi || r < *hi);
+	};
+	qlt_rational c = lo
+		? qlt_floor_int(*lo).add(qlt_rational(1, 1))
+		: hi ? qlt_floor_int(*hi).add(qlt_rational(hi->q == 1 ? -1 : 0, 1))
+		: qlt_rational(0, 1);
+	const qlt_rational step(lo || !hi ? 1 : -1, 1);
+	for (size_t i = 0; i <= used.size() && inside(c); ++i, c = c.add(step))
+		if (!is_used(c)) return c;
+	// An unbounded side has a free integer among the first ones past it;
+	// bounded on both sides, take the simplest rational of the gap, and
+	// when it is in use the simplest of each part beside it, breadth
+	// first. Each value in use splits one gap, so at most 2 |used| + 1
+	// gaps are looked at.
+	if (!lo || !hi) return std::nullopt;
+	std::vector<std::pair<qlt_rational, qlt_rational>> gaps{ { *lo, *hi } };
+	for (size_t k = 0; k < gaps.size(); ++k) {
+		const auto [a, b] = gaps[k];
+		auto m = a.simplest_between(b);
+		if (!m) continue;
+		if (!is_used(*m)) return m;
+		gaps.push_back({ a, *m });
+		gaps.push_back({ *m, b });
+	}
+	return std::nullopt;
+}
+
 
 // --- semantic endpoint comparison ---
 

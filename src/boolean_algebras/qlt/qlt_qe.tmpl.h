@@ -362,7 +362,7 @@ inline qlt_rational between(const std::optional<qlt_rational>& lo,
 		: ceil_of(*hi).add(qlt_rational(-1, 1));
 	if (inside(c)) return c;
 	// c is outside only when the other side is given too
-	return lo->midpoint(*hi);
+	return *lo->simplest_between(*hi);
 }
 
 // One cell: an endpoint, an open gap or a ray, with a representative point.

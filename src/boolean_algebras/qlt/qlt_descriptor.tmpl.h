@@ -261,13 +261,13 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
-	 * @brief The rational halfway between @p lo and @p hi, one above
-	 * @p lo or below @p hi when only one is given, 0 when neither is.
+	 * @brief The point qlt_pick_point gives strictly between @p lo and
+	 * @p hi (either may be missing): the same pick as the order solver's.
 	 * @param ba_type Type id the returned constant carries.
 	 * @param lo Lower singleton constant, or nullptr.
 	 * @param hi Upper singleton constant, or nullptr.
 	 * @return The singleton as a bf constant; nullptr when a given bound is
-	 * not a finite closed singleton.
+	 * not a finite closed singleton or no point lies between them.
 	 */
 	static tref dense_order_between(size_t ba_type, tref lo, tref hi) {
 		auto point = [](tref c) -> std::optional<qlt_rational> {
@@ -278,16 +278,14 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 			if (!std::holds_alternative<qlt>(v)) return std::nullopt;
 			return qlt_point_of(std::get<qlt>(v));
 		};
-		qlt_rational v(0, 1);
-		if (lo && hi) {
-			auto a = point(lo), b = point(hi);
-			if (!a || !b) return nullptr;
-			v = a->midpoint(*b);
-		} else if (lo || hi) {
-			auto a = point(lo ? lo : hi);
-			if (!a) return nullptr;
-			v = a->add(qlt_rational(lo ? 1 : -1, 1));
-		}
+		std::optional<qlt_rational> a, b;
+		if (lo && !(a = point(lo))) return nullptr;
+		if (hi && !(b = point(hi))) return nullptr;
+		// the solvers' own pick, so a run and solve agree; nullptr
+		// when no point lies between (ends not in order)
+		auto picked = qlt_pick_point(a, b);
+		if (!picked) return nullptr;
+		const qlt_rational v = *picked;
 		qlt z;
 		qlt_piece p;
 		p.lo = qlt_endpoint{ v, qlt_bound::CLOSED };
