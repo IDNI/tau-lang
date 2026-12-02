@@ -332,18 +332,6 @@ void api<node>::set_ltl_algorithm(const std::string& alg) {
 }
 
 template <NodeType node>
-result<void> api<node>::set_ltl_parameters(const std::string& reading) {
-	result<void> r;
-	if (reading != "existential" && reading != "universal")
-		return r.with_error(code::invalid_argument,
-			"ltl-parameters takes existential or universal",
-			{{label::value, reading}});
-	option_change_guard<node> guard;
-	ltl_parameters_param = reading;
-	return r;
-}
-
-template <NodeType node>
 result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 	result<void> r;
 	if (mode != "atoms" && mode != "subformulas" && mode != "hybrid")
@@ -638,11 +626,6 @@ template <NodeType node>
 std::string api<node>::get_ltl_algorithm() {
 	const std::string a = ltl_algorithm_choice();
 	return a.empty() ? "auto" : a;
-}
-
-template <NodeType node>
-std::string api<node>::get_ltl_parameters() {
-	return ltl_parameters_param;
 }
 
 template <NodeType node>
