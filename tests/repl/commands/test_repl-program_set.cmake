@@ -122,7 +122,7 @@ add_repl_test(program_set-ltl_names_the_hidden_streams
 # them: they get a vector output, no console label. printf spells the
 # complement's quote as \x27, since the command sits in single quotes.
 add_raw_repl_test(program_set-gen_keeps_the_hidden_streams_silent
-	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau\\x27.\\n' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o $d/g && grep add_output $d/g/main.cpp; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau\\x27.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
 	"ctx.add_output[(]\"w_ps0_d_i1\", [0-9]+, make_shared<vector_output_stream>[(][)][)]"
 	FAIL_REGEX "add_output_console[(]\"w_ps" REQUIRES hostfs ltlsynt sbf)
 
