@@ -552,3 +552,14 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 	"%1: T"
 	STDIN "p(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%1: F|rror" REQUIRES sbf)
+# Determinism: a block that calls a definition is decided with the
+# definition as it is now, after a redefinition as in a fresh session.
+add_multiline_repl_test(sat_cmd-block_emptiness_after_a_redefinition
+	"%[0-9]+: F[\r\n].*%[0-9]+: T[\r\n]"
+	STDIN "p(x:sbf) := x = 0.\\nsat {p(0:sbf)}:tau = 0\\np(x:sbf) := F.\\nsat {p(0:sbf)}:tau = 0\\nq\\n"
+	FAIL_REGEX "rror|Assert|Abort" REQUIRES sbf)
+add_multiline_repl_test(sat_cmd-block_emptiness_definition_fresh_session
+	"%[0-9]+: T[\r\n]"
+	STDIN "p(x:sbf) := F.\\nsat {p(0:sbf)}:tau = 0\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort" REQUIRES sbf)
+

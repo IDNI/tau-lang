@@ -109,6 +109,26 @@ static bool has_universal_parameter(tref t) {
 		&& tau::get(t).find_top(is_child<node, tau::uconst_name>);
 }
 
+// Whether @p t calls a definition, also inside the tau constants it holds.
+// Its meaning then depends on the session's definitions, and a memo keyed
+// by the tree would outlive a redefinition: the same query would answer
+// differently after other commands (determinism).
+template <typename node>
+static bool reads_definitions(tref t) {
+	using tau = tree<node>;
+	if (!t) return false;
+	if (tau::get(t).find_top(is<node, tau::ref>)) return true;
+	for (tref c : tau::get(t).select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		const auto& tc = tau::get(c);
+		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (reads_definitions<node>(
+			node::ba::unpack_tau_ba(tc.get_ba_constant()))) return true;
+	}
+	return false;
+}
+
 // Whether a literal of the term or formula @p t reads an input stream, or
 // a parameter read universally.
 template <typename... BAs>
@@ -420,7 +440,9 @@ static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
 {
 	using node = typename tau_ba<BAs...>::node;
 	result<bool> r;
-	if (!fm.nso_rr.rec_relations.empty()) {
+	if (!fm.nso_rr.rec_relations.empty()
+		|| tau_ba_detail::reads_definitions<node>(fm.nso_rr.main->get()))
+	{
 		auto normalized = r.merge_take(normalizer<node>(fm.nso_rr));
 		if (!normalized) return r;
 		auto res = r.merge_take(compute(*normalized));
@@ -978,8 +1000,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	const bool finite = ltl_finite_routing();
 	cache_t& cache = finite ? cache_fin : cache_inf;
-	const bool memoize = !x.term;
 	tref key = expanded_main(x);
+	const bool memoize = !x.term && !reads_definitions<node>(key);
 	if (memoize)
 		if (auto it = cache.find(key); it != cache.end())
 			return r.with_value(std::optional<tref>(it->second));
@@ -1134,8 +1156,8 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 	const bool finite = ltl_finite_routing();
 	cache_t& cache = finite ? cache_fin : cache_inf;
 	flag_cache_t& other = finite ? other_fin : other_inf;
-	const bool memoize = !x.term;
 	tref key = expanded_main(x);
+	const bool memoize = !x.term && !reads_definitions<node>(key);
 	if (memoize) {
 		if (auto it = cache.find(key); it != cache.end())
 			return r.with_value(std::optional<tref>(it->second));
@@ -1238,8 +1260,9 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 		return r.with_value(fm);
 	}
 	// The main tref identifies the constant only when it carries no rec
-	// relations, so only that case may use the memo.
-	bool memoize = fm.nso_rr.rec_relations.empty();
+	// relations and calls no definition, so only that case may use the memo.
+	bool memoize = fm.nso_rr.rec_relations.empty()
+		&& !tau_ba_detail::reads_definitions<node>(fm.nso_rr.main->get());
 	auto& memo = cache::normalize_memo();
 	tref key = fm.nso_rr.main->get();
 	if (memoize) {
@@ -1270,8 +1293,9 @@ template <typename node>
 result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
 	using cache = detail::tau_decision_cache<node>;
 	// The main tref identifies the rr only when it carries no rec
-	// relations, so only that case may use the memo.
-	bool memoize = nso_rr.rec_relations.empty();
+	// relations and calls no definition, so only that case may use the memo.
+	bool memoize = nso_rr.rec_relations.empty()
+		&& !tau_ba_detail::reads_definitions<node>(nso_rr.main->get());
 	auto& memo = cache::splitter_normalize_memo();
 	tref key = nso_rr.main->get();
 	if (memoize) {
