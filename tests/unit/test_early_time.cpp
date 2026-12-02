@@ -396,10 +396,19 @@ TEST_SUITE("rewrite_explicit_time") {
 	TEST_CASE("the rewrite is idempotent") {
 		for (const char* src : { "G o1[t-1] = 0",
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])",
-			"F ([t != 4] && o1[t-2] = 1)" })
+			"F ([t != 4] && o1[t-2] = 1)",
+			// review c14-05: the split fixed initializer, and a negated
+			// until (its rewrite was a negated sometimes, which the second
+			// pass took into the always part)
+			"G (o2[0] = 0 && o2[t] = o2[t-1])",
+			"(G (o2[0] = 0 && o2[t] = o2[t-1])) && (G ([t != 3] -> o1[t] = 0))",
+			"!((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && "
+				"(F ([t = 0] && o3[t] = 1))",
+			"!((o1[t-1] = 0) R (o2[t] = 1))" })
 		{
 			CAPTURE(src);
 			std::string once = rewritten(src);
+			REQUIRE( once != "ERROR" );
 			CHECK( rewritten(once) == once );
 		}
 	}
