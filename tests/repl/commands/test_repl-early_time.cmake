@@ -129,6 +129,25 @@ add_repl_test(early_time-negated_sometimes_alone_rewrite_verdict
 	"sat !F ([t > 1] && o1[t-2] = 0) && always ([t > 1] -> o3[t] = 0) && F ([t = 0] && o3[t] = 1)"
 	": T" NO_TRACE)
 
+# a negated until asked at its own lookback is written `!always ([t = 2] ->
+# ...)`, a sometimes again, so a second rewrite keeps it and the verdict F of
+# today (review c14-05: `!F ([t = 2] && ...)` was taken into the always part
+# by the second rewrite, which guarded `G o3` and gave T)
+add_repl_test(early_time-negated_until_verdict_today
+	"sat !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
+	": F" NO_TRACE)
+add_multiline_repl_test(early_time-explicit_negated_until_twice
+	"!always \\(\\[t = 2\\] -> o1\\[t-2\\] = 0 U o2\\[t\\] = 1\\) && always o3\\[t\\] = 0 && F \\(\\[t = 0\\] && o3\\[t\\] = 1\\)\\..*!always \\(\\[t = 2\\] -> o1\\[t-2\\] = 0 U o2\\[t\\] = 1\\) && always o3\\[t\\] = 0 && F \\(\\[t = 0\\] && o3\\[t\\] = 1\\)\\."
+	"explicit !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
+	"explicit !always ([t = 2] -> o1[t-2] = 0 U o2[t] = 1) && always o3[t] = 0 && F ([t = 0] && o3[t] = 1)")
+add_repl_test(early_time-negated_until_rewrite_verdict
+	"sat !always ([t = 2] -> o1[t-2] = 0 U o2[t] = 1) && always o3[t] = 0 && F ([t = 0] && o3[t] = 1)"
+	": F" NO_TRACE)
+# a fixed initializer split off is kept by a second rewrite, not guarded
+add_repl_test(early_time-explicit_split_initializer_kept
+	"explicit always o2[0] = 0 && always ([t > 0] -> o2[t] = o2[t-1])"
+	"always o2\\[0\\] = 0 && always \\(\\[t > 0\\] -> o2\\[t\\] = o2\\[t-1\\]\\)\\." NO_TRACE)
+
 # each alternative of a disjunction starts at its own lookback: the left
 # one is not guarded (sat stays F)
 add_repl_test(early_time-explicit_disjunction

@@ -489,7 +489,10 @@ tref always_from(tref s, size_t k, bool split = false) {
 		trefs cs, fixed, rest;
 		conjuncts<node>(b, cs);
 		for (tref c : cs) (step_free<node>(c) ? fixed : rest).push_back(c);
-		if (!fixed.empty() && !rest.empty()) {
+		// all of it says the same at every step: kept, so that the
+		// rewrite of the split form is the split form
+		if (rest.empty()) return s;
+		if (!fixed.empty()) {
 			auto all = [](const trefs& xs) {
 				tref r = xs[0];
 				for (size_t i = 1; i < xs.size(); ++i)
@@ -539,9 +542,9 @@ struct plan {
 	void refuse(const std::string& why) { if (refused.empty()) refused = why; }
 };
 
-// s started as today.
+// s started as today; pos is the polarity s is read with.
 template <NodeType node>
-tref start(tref s, start_kind kind, bool top, plan<node>& p) {
+tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 	using tau = tree<node>;
 	const bool is_g = op_is<node>(s, tau::wff_always) || !has_future_op<node>(s);
 	const bool is_f = op_is<node>(s, tau::wff_sometimes);
@@ -565,8 +568,16 @@ tref start(tref s, start_kind kind, bool top, plan<node>& p) {
 			" under finite semantics");
 		return s;
 	}
+	// S asked at step k. Read with negative polarity it is written
+	// `G ([t = k] -> S)`, so that the negation around it gives a sometimes
+	// (`!G ...`), as the U it replaces is: `!F ([t = k] && S)` would be a
+	// negated sometimes, which a second rewrite would take into the always
+	// part (review c14-05).
+	tref at_k = ctn<node>(tau::ctn_eq, time_var<node>(s), k);
+	if (!pos) return wff_of<node>(tau::wff_always, {
+		wff_of<node>(tau::wff_imply, { at_k, s }) });
 	return wff_of<node>(tau::wff_sometimes, { wff_of<node>(tau::wff_and,
-		{ ctn<node>(tau::ctn_eq, time_var<node>(s), k), s }) });
+		{ at_k, s }) });
 }
 
 // One pass over w, read with polarity pos. conj: every operator above w is
@@ -590,7 +601,7 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 				always_members.push_back({ w, true });
 				return w;
 			}
-			return start<node>(w, start_kind::always, true, p);
+			return start<node>(w, start_kind::always, true, pos, p);
 		}
 		if (deepest_lookback<node>(w) > 0)
 			p.refuse("a read back beside a statement, outside it");
@@ -608,7 +619,7 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 					ot.first()) });
 			return w;
 		}
-		return start<node>(w, kind, top, p);
+		return start<node>(w, kind, top, pos, p);
 	}
 	if (is_past_op<node>(ot)) {
 		p.refuse("a statement under a past operator");

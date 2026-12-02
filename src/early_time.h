@@ -149,7 +149,8 @@ std::string early_time_warning(tref spec);
  * - a top-level statement of its own: shifted forward by k under the same
  *   conditions; otherwise, and inside a disjunction always,
  *   `G ([t > k-1] -> B)`, `F ([t > k-1] && B)`, or `F ([t = k] && S)` for
- *   U, R and W (S asked at step k).
+ *   U, R and W (S asked at step k; `G ([t = k] -> S)` under a negation,
+ *   so that the negated statement stays a sometimes).
  * - the operand of a past operator is asked from its deepest lookback k on:
  *   `[t > k-1] -> x` on the left of `S`, the right of `T` and under `H`,
  *   `[t > k-1] && x` on the right of `S`, the left of `T` and under `O`.
