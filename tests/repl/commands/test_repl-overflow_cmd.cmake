@@ -581,3 +581,6 @@ add_repl_test(overflow_cmd-review6_equal_lowered_atoms_keep_their_guards
 add_repl_test(overflow_cmd-review6_malformed_literal_at_width_zero
 	"overflow off. sat 0 / {4}:bv[2] = 0"
 	"Unable to parse [{] 4 [}].*bv\\[2\\]" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review6_deferred_cast_under_a_binder
+	"overflow off. valid (fex x:bv[3] (bv[3]) (x | x')) + (x:bv[2] & 0:bv[2]) = {7}:bv[4]"
+	"%1: T" REQUIRES bv)

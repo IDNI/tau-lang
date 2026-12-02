@@ -283,6 +283,9 @@ struct off_typer {
 		trefs bound;
 		/// the divisor of / and % (an index in ch), else -1
 		int divisor = -1;
+		/// i_cast: the binders around the cast and their groups.
+		std::vector<subtree_set<node>> bstack;
+		subtree_map<node, size_t> bsegs;
 	};
 	std::vector<item> items;
 	/// Guards from cast operands and calls, in emitted form.
@@ -293,6 +296,8 @@ struct off_typer {
 	/// knows the names only: it gives each a group of its own.
 	std::vector<subtree_map<node, size_t>> bound_segs;
 	subtree_map<node, size_t> outer_bound;
+	/// The types of those, as the typer of the enclosing term knows them.
+	subtree_map<node, size_t> outer_bound_types;
 	static constexpr size_t npos = std::numeric_limits<size_t>::max();
 
 	/// The group of @p k when a term quantifier around binds it, else npos.
@@ -305,6 +310,9 @@ struct off_typer {
 					return f->second;
 				size_t s = new_seg();
 				outer_bound.emplace(k, s);
+				if (auto t = outer_bound_types.find(k);
+					t != outer_bound_types.end())
+					set_type(s, t->second, k);
 				return s;
 			}
 		return npos;
@@ -629,8 +637,12 @@ struct off_typer {
 			size_t ct = in.get_ba_type();
 			if (bad_width(ct, bfn)) return -1;
 			tref operand = in.first();
+			// the binders around the cast, as they are here: a retry
+			// after the binder has closed must not read the free variable
+			it.bstack = bound_stack;
+			it.bsegs = bound_snapshot();
 			off_typer sub(resolver, fsyms, st);
-			sub.bound_stack = bound_stack;
+			setup_cast_typer(sub, it);
 			auto [typed, ok] = sub.type_term(operand, 0);
 			if (sub.err) { fail(*sub.err); return -1; }
 			if (!ok) {
@@ -814,6 +826,25 @@ struct off_typer {
 	/// Casts whose operand could not be typed when it was read.
 	std::vector<int> deferred_casts;
 
+	/// The groups of the variables the term quantifiers around bind, by
+	/// key, innermost binding winning.
+	subtree_map<node, size_t> bound_snapshot() {
+		subtree_map<node, size_t> m;
+		for (const auto& level : bound_segs)
+			for (const auto& [k, g] : level) m.insert_or_assign(k, g);
+		return m;
+	}
+
+	/// A typer for the operand of the cast item @p it: the binders around
+	/// the cast where it stands, each with the type its group has now.
+	void setup_cast_typer(off_typer& sub, const item& it) {
+		sub.bound_stack = it.bstack;
+		for (const auto& [k, g] : it.bsegs)
+			if (size_t t = segs[find(g)].type; t
+				&& !type_needs_param<node>(t))
+				sub.outer_bound_types.insert_or_assign(k, t);
+	}
+
 	/// Types again the operands of the deferred casts, now that the
 	/// variables of the term are known to the resolver.
 	void retype_deferred_casts() {
@@ -822,7 +853,7 @@ struct off_typer {
 			item& it = itm(i);
 			tref operand = tau::get(it.inner).first();
 			off_typer sub(resolver, fsyms, st);
-			sub.bound_stack = bound_stack;
+			setup_cast_typer(sub, it);
 			size_t ct = it.cast_type;
 			auto [typed, ok] = sub.type_term(operand, 0);
 			if (sub.err) { fail(*sub.err); return; }
