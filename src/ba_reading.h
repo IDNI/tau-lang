@@ -30,7 +30,7 @@ struct tau_ba_trace_scope {
  * by the condition it places on the value (tau_zero_condition), since the
  * run does not hand the values it has chosen to its inputs yet.
  */
-inline unsigned run_values_depth = 0;
+inline thread_local unsigned run_values_depth = 0;
 
 /// Marks a run's step or update for its lifetime (run_values_depth).
 struct run_values_scope {
