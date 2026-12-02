@@ -333,6 +333,35 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
+	// Beside U, R, W or a past operator the engine does not start a
+	// negated sometimes with the always part (review c14-04): `sat` of the
+	// first formula is F today, and a rewrite that guards `G o3` from step 2
+	// makes it T. Without such an operator the negated sometimes is an
+	// always statement and the rewrite stays.
+	TEST_CASE("a negated sometimes beside an until is refused") {
+		for (const char* src : {
+			"!(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
+				"(F ([t = 0] && o3[t] = 1))",
+			"!(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0))",
+			"!(F o1[t-2] = 0) && G ((o2[t] = 1) R (o2[t] = 0))",
+			"!(F o1[t-2] = 0) && G H o2[t] = 1",
+			"(F ((o1[t-2] = 0) U (o2[t] = 1))) -> F o1[t] = 1" })
+		{
+			CAPTURE(src);
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			REQUIRE( !r.has_value() );
+			std::stringstream os;
+			r.report().print(os);
+			CHECK( os.str().find("a negated sometimes beside an until")
+				!= std::string::npos );
+		}
+		CHECK( rewritten("!(F o1[t-2] = 0) && (G o3[t] = 0) && "
+			"(F ([t = 0] && o3[t] = 1))") == "!F ([t > 1] && o1[t-2] = 0) "
+			"&& always ([t > 1] -> o3[t] = 0) && F ([t = 0] && o3[t] = 1)." );
+		CHECK( rewritten("!(F ((o2[t] = 1) U (o2[t] = 0))) && (G o3[t] = 0)")
+			!= "ERROR" );
+	}
+
 	TEST_CASE("finite traces: guarded, never shifted") {
 		const std::string saved = ltl_semantics_param;
 		struct restore { std::string s; ~restore() {

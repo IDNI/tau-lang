@@ -161,8 +161,11 @@ std::string early_time_warning(tref spec);
  * have to be rewritten at each call site), a call of a definition the
  * specification does not hold, a `{ }` constant that reads back, a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
- * operator, two statements in one alternative of a disjunction, and a read
- * back outside every statement beside one.
+ * operator, two statements in one alternative of a disjunction, a read
+ * back outside every statement beside one, and a negated sometimes in a
+ * formula that reads back and holds `U`, `R`, `W` or a past operator
+ * anywhere: there the engine does not start the negated sometimes with the
+ * always part, and where it does start it is not read here.
  *
  * @p as_valid reads the formula as `valid` does: by the clauses of its
  * negation, so every polarity above is swapped. `sat`, `unsat`,

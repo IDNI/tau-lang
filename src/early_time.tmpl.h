@@ -123,6 +123,22 @@ bool has_past_op(tref n) {
 		return is_past_op<node>(tree<node>::get(x)); }) != nullptr;
 }
 
+// Whether n holds an until, release, weak_until or a past operator. With
+// one anywhere in the specification, the engine does not start a negated
+// sometimes with the always part: `!(F (o1[t-2] = 0 U o2[t] = 1)) &&
+// G o3[t] = 0` starts `G o3` at step 0, `!(F o1[t-2] = 0) && G o3[t] = 0`
+// at step 2, and so does `!(F o1[t-2] = 0) && G o3[t] = 0` beside any
+// `U`, `R`, `W`, `S`, `T`, `H` or `O`.
+template <NodeType node>
+bool has_game_route_op(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::wff_until) || t.is(tau::wff_release)
+			|| t.is(tau::wff_weak_until) || is_past_op<node>(t);
+	}) != nullptr;
+}
+
 // The steps where the constraint `[a rel b]` holds.
 template <NodeType node>
 step_set constraint_steps(tref constraint) {
@@ -516,6 +532,9 @@ struct plan {
 	bool rebuild = false;   // the second pass: build the result
 	size_t K = 0;           // the start of the always part
 	bool all_shift = true;  // every member of the always part shifts
+	// a sometimes read with negative polarity: the rewrite puts it into
+	// the always part
+	bool negated_sometimes = false;
 	std::string refused;    // why the formula is not rewritten
 	void refuse(const std::string& why) { if (refused.empty()) refused = why; }
 };
@@ -578,6 +597,7 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 		return w;
 	}
 	if (is_future_op<node>(ot)) {
+		if (!pos && ot.is(tau::wff_sometimes)) p.negated_sometimes = true;
 		const bool always = !disj && (pos ? ot.is(tau::wff_always)
 			: ot.is(tau::wff_sometimes));
 		const start_kind kind = disj ? start_kind::alternative
@@ -632,14 +652,26 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 
 // fm with the start of each statement written in, or the reason it is not
 // rewritten.
+// game_route: the specification holds an operator of has_game_route_op.
 template <NodeType node>
-std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid) {
+std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
+	bool game_route)
+{
 	plan<node> p;
 	p.finite = ltl_finite_semantics();
 	std::vector<std::pair<tref, bool>> members;
 	const bool pos = !as_valid;
 	visit<node>(fm, pos, false, pos, p, members);
 	if (!p.refused.empty()) return { fm, p.refused };
+	// The rewrite reads a negated sometimes as an always statement (README
+	// "Lookback initialization"); beside an operator of the game route the
+	// engine does not, and where it starts it there is not read here. So
+	// such a formula is refused, not guessed: the rewrite must keep the
+	// verdicts of today.
+	if (game_route && p.negated_sometimes && deepest_lookback<node>(fm) > 0)
+		return { fm, "a negated sometimes beside an until, release, "
+			"weak_until or past operator, in a formula that reads back: "
+			"today's engine does not start it with the always part" };
 	for (const auto& [m, simple] : members) {
 		p.K = std::max(p.K, deepest_lookback<node>(m));
 		p.all_shift = p.all_shift && simple && shiftable<node>(m);
@@ -775,10 +807,13 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid) {
 			"not rewritten: " + why);
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms);
+	// a definition is expanded into the main formula, so an operator of the
+	// game route in its body counts too
+	const bool game_route = has_game_route_op<node>(spec);
 	subtree_map<node, tref> m;
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
-		auto [n, why] = rewrite_main<node>(fm, as_valid);
+		auto [n, why] = rewrite_main<node>(fm, as_valid, game_route);
 		if (!why.empty()) return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);
 		if (n != fm) m[fm] = n;
