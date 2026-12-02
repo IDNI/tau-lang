@@ -20,10 +20,10 @@ namespace idni::tau_lang {
 /**
  * @brief Return a "bad" splitter for @p fm.
  *
- * Conjoins `o<n>[t]:tau = 0`, for an output stream `o<n>` that @p fm does
- * not read, to the left disjunct of the first `wff_or` found in post-order,
- * or to @p fm as a whole when it has no disjunction. The result implies @p fm but is only trivially
- * smaller. Assumes @p fm is fully normalized by the normalizer.
+ * Conjoins `o<n>[t]:tau = 0` to @p fm, for an output stream `o<n>` that @p fm
+ * does not read and the session has not declared. The result implies @p fm
+ * but is only trivially smaller. Assumes @p fm is fully normalized by the
+ * normalizer.
  * @tparam BAs Boolean-algebra type pack.
  * @param fm Formula to produce a bad splitter for (defaults to `T`).
  * @return The bad splitter; never `nullptr`.

@@ -236,11 +236,13 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	return r.with_value(clause);
 }
 
-// The atom `o<n>[t]:tau = 0` of an output stream no formula of @p avoid
-// reads. A tau constant is a closed specification: its streams are its own,
-// so a stream it does not read splits it. An uninterpreted constant does
-// not: it is one symbol of the signature in every constant, and once its
-// value is fixed a test of it holds of every program or of none.
+// The atom `o<n>[t]:tau = 0` of an output stream that no formula of
+// @p avoid reads and that the session has not declared (a declared stream
+// has its own type, and the value would not read back). A tau constant is a
+// closed specification: its streams are its own, so a stream it does not
+// read splits it. An uninterpreted constant does not: it is one symbol of
+// the signature in every constant, and once its value is fixed a test of it
+// holds of every program or of none.
 template <NodeType node>
 tref fresh_split_atom(const trefs& avoid) {
 	using tau = tree<node>;
@@ -248,6 +250,10 @@ tref fresh_split_atom(const trefs& avoid) {
 	for (tref f : avoid)
 		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
 			names.insert(get_var_name<node>(v));
+	const auto& ctx = *definitions<node>::instance().get_io_context();
+	for (const auto* streams : { &ctx.types, &ctx.inputs, &ctx.outputs })
+		for (const auto& [v, _] : *streams)
+			names.insert(get_var_name<node>(v->get()));
 	size_t n = 1;
 	while (names.contains("o" + std::to_string(n))) ++n;
 	return tau::build_bf_eq_0(build_out_var_at_t<node>(
@@ -255,36 +261,17 @@ tref fresh_split_atom(const trefs& avoid) {
 		get_ba_type_id<node>(tau_type<node>())));
 }
 
-// The bad splitter of @p fm with a stream that neither @p fm nor @p avoid
-// reads: conjuncts `o<n>[t]:tau = 0` into the left disjunct of the first
-// wff_or met in post-order (or into fm as a whole when it has no
-// disjunction), so the result strictly implies fm but is only trivially
-// smaller. We assume the formula is fully normalized by normalizer
+// The bad splitter of @p fm: `fm && o<n>[t]:tau = 0` for a stream that
+// neither @p fm nor @p avoid reads. The whole formula is guarded, not one of
+// its disjuncts: another disjunct may hold on every model of fm, and the
+// guarded formula would then be fm again. The fresh stream is free in fm,
+// so the result is a nonempty part of a nonempty fm, and a proper one.
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref tau_bad_splitter_avoiding(tref fm, tref avoid) {
 	using node = tau_lang::node<BAs...>;
 	using tau = tree<node>;
-	tref new_atom = fresh_split_atom<node>({ fm, avoid });
-	// Find bottom wff_or and conjunct with left child
-	bool added = false;
-	auto f = [&added, &new_atom](tref n) {
-		if (!added && tau::get(n).is(tau::wff_or)) {
-			added = true;  // Mark that we have added the atom
-			return tau::trim(tau::build_wff_or(
-				tau::build_wff_and(tau::get(n).first(), new_atom),
-				tau::get(n).second()));
-		}
-		return n;
-	};
-	auto visit = [&added](tref n) {
-		if (added) return false;
-		else return is_formula<node>(n);
-	};
-	tref split_fm = post_order<node>(fm).apply_unique(f, visit);
-	if (tau::subtree_equals(split_fm, fm))
-		return tau::build_wff_and(fm, new_atom);
-	else return split_fm;
+	return tau::build_wff_and(fm, fresh_split_atom<node>({ fm, avoid }));
 }
 
 /** @internal @copydoc tau_bad_splitter @endinternal */

@@ -305,6 +305,19 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		CHECK(tau::get(names[0]).get_string() == ":split1");
 	}
 
+	// The bad splitter guards the whole clause: guarding only its first
+	// disjunct gives the clause again when the other disjunct holds on
+	// every model of it (here o1 and o2 are 0 and kept).
+	TEST_CASE("bad splitter of a clause whose second disjunct always holds") {
+		const char *src = "always (o2[0]:sbf = 0 && o1[t]:sbf = "
+			"o1[t-1]:sbf && o1[0]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf "
+			"&& (o1[t-1]:sbf = 0 || o2[t-1]:sbf = 0)).";
+		auto [fm, s] = get_nso_rr_tau_splitter(src, splitter_type::bad, true);
+		CHECK(fm != nullptr);
+		CHECK(s != nullptr);
+		CHECK(is_splitter<bas_pack>(fm, s, fm).value());
+	}
+
 	// Regression: the temporal single-clause bad-splitter fallback
 	// (splitter.tmpl.h ~:429-439, documented at solver.tmpl.h's
 	// atomless_bad_splitter wrapper) finds `aw` -- the always-clause to
