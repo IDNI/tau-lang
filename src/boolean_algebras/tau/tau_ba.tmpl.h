@@ -867,6 +867,23 @@ static std::set<std::string> plain_free_vars(tref f, trefs* vars = nullptr) {
 	return names;
 }
 
+// Whether @p f reads a constant of a non-aba omega-categorical type (qlt)
+// together with a temporal operator. Its decision goes through a game that
+// sets the initial point itself and can find no program for a value that
+// has one (`T U (<:c>:qlt = {2}:qlt)` normalizes to F), so no condition
+// on the constant is drawn from it.
+template <typename node>
+static bool omcat_constant_in_time(tref f) {
+	using tau = tree<node>;
+	return tau::get(f).find_top(is_temporal_quantifier<node>)
+		&& tau::get(f).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::variable)
+				&& t.child_is(tau::uconst_name)
+				&& pack_type_is_non_aba_omcat<node>(
+					t.get_ba_type()); });
+}
+
 } // namespace tau_ba_detail
 
 /**
@@ -950,6 +967,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	};
 	// An element whose term reads an input is decided by its term: its
 	// condition is that of a set of programs, decided below as R.
+	if (omcat_constant_in_time<node>(key)) return unsupported_error();
 	trefs p, rest;
 	if (has_input_term(x)) rest.push_back(nullptr);
 	else {
@@ -1082,6 +1100,8 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 			return r.with_value(std::optional<tref>(it->second));
 		if (other.contains(key)) return r.with_value(std::nullopt);
 	}
+	if (omcat_constant_in_time<node>(key))
+		return r.with_value(std::nullopt);
 	TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
 	trefs units;
 	time_conjuncts<node>(phi, units);
