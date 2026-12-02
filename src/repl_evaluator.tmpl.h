@@ -1286,7 +1286,10 @@ void repl_evaluator<BAs...>::print_solver_result(
 {
 	print_benchmarks(res);
 	if (!res.has_value()) {
-		if (report_has_code(res.report(), code::unsat))
+		// a part the solver could not decide is no proof of unsat
+		if (report_has_code(res.report(), code::unsat)
+			&& !report_has_code(res.report(),
+				code::unsupported_operation))
 			out << "no solution\n";
 		else fail(res);
 		return;

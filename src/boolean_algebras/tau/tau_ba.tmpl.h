@@ -738,6 +738,298 @@ result<bool> tau_ba<BAs...>::is_one() const {
 		});
 }
 
+namespace tau_ba_detail {
+
+template <typename... BAs>
+static bool element_reads_uconst(const tau_ba<BAs...>& x);
+
+// Whether the tree @p t reads an uninterpreted constant, also through the
+// tau constants it holds.
+template <typename... BAs>
+static bool reads_uconst(tref t) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (!t) return false;
+	if (tau::get(t).find_top(is_uconst<node>)) return true;
+	for (tref c : tau::get(t).select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		const auto& tc = tau::get(c);
+		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		auto cst = tc.get_ba_constant();
+		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
+			e && element_reads_uconst<BAs...>(*e)) return true;
+	}
+	return false;
+}
+
+template <typename... BAs>
+static bool element_reads_uconst(const tau_ba<BAs...>& x) {
+	if (reads_uconst<BAs...>(element_main(x))
+		|| reads_uconst<BAs...>(element_term_tree(x))) return true;
+	for (const auto& [head, body] : x.nso_rr.rec_relations)
+		if (reads_uconst<BAs...>(head->get())
+			|| reads_uconst<BAs...>(body->get())) return true;
+	return false;
+}
+
+// Whether @p f reads no stream, no time point and no temporal operator.
+template <typename node>
+static bool without_time(tref f) {
+	using tau = tree<node>;
+	return !tau::get(f).find_top([](tref n) {
+		return is_io_var<node>(n) || tau::get(n).is(tau::constraint)
+			|| is_temporal_quantifier<node>(n);
+	});
+}
+
+// The conjuncts of @p f, an `always` or `sometimes` of a formula without
+// time read as that formula, an `always` of a conjunction as a conjunction
+// of `always`.
+template <typename node>
+static void time_conjuncts(tref f, trefs& out) {
+	using tau = tree<node>;
+	const auto& t = tau::get(f);
+	if (t.child_is(tau::wff_and)) {
+		time_conjuncts<node>(t[0].first(), out);
+		time_conjuncts<node>(t[0].second(), out);
+		return;
+	}
+	if (t.child_is(tau::wff_always) || t.child_is(tau::wff_sometimes)) {
+		tref body = tau::trim2(f);
+		if (without_time<node>(body)) {
+			time_conjuncts<node>(body, out);
+			return;
+		}
+		if (t.child_is(tau::wff_always)
+			&& tau::get(body).child_is(tau::wff_and))
+		{
+			trefs parts;
+			time_conjuncts<node>(body, parts);
+			for (tref p : parts)
+				if (without_time<node>(p)) out.push_back(p);
+				else out.push_back(tau::build_wff_always(p));
+			return;
+		}
+	}
+	out.push_back(f);
+}
+
+template <typename node>
+static tref conjunction(const trefs& fs) {
+	using tau = tree<node>;
+	if (fs.empty()) return tau::_T();
+	tref f = fs[0];
+	for (size_t i = 1; i < fs.size(); ++i) f = tau::build_wff_and(f, fs[i]);
+	return f;
+}
+
+// The names of the free variables of @p f that are no uninterpreted
+// constant, and those variables.
+template <typename node>
+static std::set<std::string> plain_free_vars(tref f, trefs* vars = nullptr) {
+	using tau = tree<node>;
+	std::set<std::string> names;
+	for (tref v : tau::get(f).get_free_vars()) {
+		if (tau::get(v).find_top(is_uconst<node>)) continue;
+		names.insert(get_var_name<node>(v));
+		if (vars) vars->push_back(v);
+	}
+	return names;
+}
+
+} // namespace tau_ba_detail
+
+/**
+ * @internal
+ * @brief The condition on the uninterpreted constants under which the
+ * element @p x is the empty set of programs, or nullopt when the element
+ * reads no uninterpreted constant.
+ *
+ * An uninterpreted constant `<:c>` is one symbol of the signature: inside a
+ * tau constant it denotes the value it denotes outside. So, once the value
+ * is fixed, a constant that reads it is either empty or not, and its
+ * emptiness is a condition on the value, which belongs to the formula the
+ * constant appears in. Deciding the emptiness with the constant chosen
+ * afresh would let the block and the formula around it read two values
+ * (`<:c> = 0 && { <:c> != 0 }:tau != 0` would be satisfiable).
+ *
+ * The normalized spec is split into its conjuncts; an `always` or a
+ * `sometimes` of a formula without streams is that formula, and an `always`
+ * of a conjunction is a conjunction of `always`. The conjuncts without
+ * streams, time constraints or temporal operators make the part P, the
+ * others the part R. Then, with the other free variables xs of P closed
+ * existentially:
+ * - R empty: the element is empty iff `!(ex xs P)`;
+ * - R reads no uninterpreted constant: the element is empty iff R is
+ *   unsatisfiable, else iff `!(ex xs P)`;
+ * - R reads one: if R is unsatisfiable for every value it is empty (`T`);
+ *   if R is nonempty for every value (the universal reading of the
+ *   parameters, program_set.h) it is empty iff `!(ex xs P)`; otherwise the
+ *   condition is not expressed and the result is an error.
+ * P and R sharing a free variable other than a constant makes P empty and R
+ * the whole spec. Under `ltl-parameters universal` a constant reads its
+ * parameters universally and this returns nullopt: that reading decides the
+ * element as a set of programs. So it does inside a run's step or update
+ * (run_values_depth).
+ * @endinternal
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	using namespace tau_ba_detail;
+	result<std::optional<tref>> r;
+	if (!x.nso_rr.main || ltl_universal_parameters()
+		|| run_values_depth > 0 || !element_reads_uconst<BAs...>(x))
+		return r.with_value(std::nullopt);
+	// Memoized by main tree when the element is a plain constant.
+	using cache_t = subtree_unordered_map<node, tref>;
+	static cache_t& cache = tau::template create_cache<cache_t>();
+	const bool memoize = x.nso_rr.rec_relations.empty() && !x.term;
+	tref key = x.nso_rr.main->get();
+	if (memoize)
+		if (auto it = cache.find(key); it != cache.end())
+			return r.with_value(std::optional<tref>(it->second));
+	// the elements whose condition is not supported
+	using flag_cache_t = subtree_unordered_map<node, bool>;
+	static flag_cache_t& unsupported =
+		tau::template create_cache<flag_cache_t>();
+	auto unsupported_error = [&]() {
+		std::stringstream ss;
+		ss << "the set of programs of " << tau::get(element_term(x))
+			<< " depends on the "
+			"value of an uninterpreted constant it reads together "
+			"with streams; this condition on the constant is not "
+			"supported yet";
+		return r.with_error(code::unsupported_operation, ss.str());
+	};
+	auto done = [&](tref cond) {
+		if (memoize) {
+			pin_decided_key<node>(key);
+			cache.insert_or_assign(key, cond);
+		}
+		return std::optional<tref>(cond);
+	};
+	// An element whose term reads an input is decided by its term: its
+	// condition is that of a set of programs, decided below as R.
+	trefs p, rest;
+	if (has_input_term(x)) rest.push_back(nullptr);
+	else {
+		TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
+		trefs units;
+		time_conjuncts<node>(phi, units);
+		for (tref u : units)
+			(without_time<node>(u) ? p : rest).push_back(u);
+		if (!p.empty() && !rest.empty()) {
+			auto pv = plain_free_vars<node>(conjunction<node>(p));
+			auto rv = plain_free_vars<node>(conjunction<node>(rest));
+			for (const auto& n : pv) if (rv.contains(n)) {
+				p.clear();
+				rest = { phi };
+				break;
+			}
+		}
+	}
+	// the condition under which P is false
+	auto p_false = [&]() {
+		tref pf = conjunction<node>(p);
+		trefs vars;
+		plain_free_vars<node>(pf, &vars);
+		if (!vars.empty()) pf = tau::build_wff_ex_many(vars, pf);
+		return tau::build_wff_neg(pf);
+	};
+	if (rest.empty()) return r.with_value(done(p_false()));
+	// the element R stands for
+	std::optional<tau_ba<BAs...>> re;
+	if (rest.size() == 1 && rest[0] == nullptr) re.emplace(x);
+	else re.emplace(conjunction<node>(rest));
+	auto zero = r.merge_take(re->is_zero());
+	if (!zero) return r;
+	if (*zero) return r.with_value(done(tau::_T()));
+	if (!element_reads_uconst<BAs...>(*re)) return r.with_value(done(p_false()));
+	// R is nonempty for some value; it is for every value when the
+	// expression is nonempty under the universal reading of its parameters.
+	// Only the verdict of that question is kept, not its warnings.
+	if (memoize && unsupported.contains(key)) return unsupported_error();
+	auto every_value = [&]() -> result<bool> {
+		result<bool> r;
+		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
+		TAU_TRY(auto compiled, compile_program_set<node>(expr, true));
+		TAU_TRY(bool v, api<node>::realizable(compiled.formula));
+		return r.with_value(v);
+	};
+	auto every = every_value();
+	if (!every.has_value()) {
+		(void)r.merge_take(std::move(every));
+		return r;
+	}
+	if (every.value()) return r.with_value(done(p_false()));
+	if (memoize) {
+		pin_decided_key<node>(key);
+		unsupported.insert_or_assign(key, true);
+	}
+	return unsupported_error();
+}
+
+/**
+ * @internal
+ * @brief The condition on the uninterpreted constants under which the
+ * element @p x is 1, when @p x is 0 or 1 for every value of them: its spec,
+ * once normalized, reads no stream, no time point and no temporal operator,
+ * so it holds on every trace or on none. Nullopt for any other element, and
+ * where tau_zero_condition gives nullopt.
+ *
+ * The block is then the case split on that condition P: a comparison
+ * A[{x}] that reads the block is `(P && A[1]) || (!P && A[0])`, decided in
+ * the formula around the block, where its conditions on the constants
+ * apply (`<:c>:tau = { <:c>:tau = 0 }:tau` is F: at c = 0 the block is 1,
+ * at c != 0 it is 0).
+ * @endinternal
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	using namespace tau_ba_detail;
+	result<std::optional<tref>> r;
+	if (!x.nso_rr.main || ltl_universal_parameters()
+		|| run_values_depth > 0 || has_input_term(x)
+		|| !element_reads_uconst<BAs...>(x))
+		return r.with_value(std::nullopt);
+	// Memoized by main tree for a plain constant; an element that is not
+	// 0 or 1 by a condition is kept apart, as the caches hold no null tree.
+	using cache_t = subtree_unordered_map<node, tref>;
+	static cache_t& cache = tau::template create_cache<cache_t>();
+	using flag_cache_t = subtree_unordered_map<node, bool>;
+	static flag_cache_t& other = tau::template create_cache<flag_cache_t>();
+	const bool memoize = x.nso_rr.rec_relations.empty() && !x.term;
+	tref key = x.nso_rr.main->get();
+	if (memoize) {
+		if (auto it = cache.find(key); it != cache.end())
+			return r.with_value(std::optional<tref>(it->second));
+		if (other.contains(key)) return r.with_value(std::nullopt);
+	}
+	TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
+	trefs units;
+	time_conjuncts<node>(phi, units);
+	tref cond = nullptr;
+	if (std::ranges::all_of(units, without_time<node>)) {
+		cond = conjunction<node>(units);
+		trefs vars;
+		plain_free_vars<node>(cond, &vars);
+		if (!vars.empty()) cond = tau::build_wff_ex_many(vars, cond);
+	}
+	if (memoize) {
+		pin_decided_key<node>(key);
+		if (cond) cache.insert_or_assign(key, cond);
+		else other.insert_or_assign(key, true);
+	}
+	return r.with_value(cond ? std::optional<tref>(cond) : std::nullopt);
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator==(const tau_ba<BAs...>& other, const bool& b) {
