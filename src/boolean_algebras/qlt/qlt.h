@@ -174,6 +174,17 @@ struct qlt_rational {
 	/// in 128 bits and reduced; nullopt when the reduced result does not fit
 	/// `long long`.
 	std::optional<qlt_rational> midpoint(const qlt_rational& o) const;
+	/// The simplest rational strictly between two finite rationals, this
+	/// one below @p o: the one of least denominator, which is the integer
+	/// nearest to 0 when integers lie there and else the fraction their
+	/// continued fractions give. A point taken this way stays small when
+	/// a gap is narrowed step after step, where a midpoint doubles its
+	/// denominator each time. nullopt when this is not below @p o or the
+	/// result does not fit `long long`.
+	std::optional<qlt_rational> simplest_between(const qlt_rational& o) const;
+	/// A rational strictly between two distinct finite rationals:
+	/// simplest_between(), or the midpoint when that one gives none.
+	std::optional<qlt_rational> between(const qlt_rational& o) const;
 	/// Sum of two finite rationals, computed in 128 bits and reduced;
 	/// nullopt when the sum does not fit `long long`.
 	std::optional<qlt_rational> add(const qlt_rational& o) const;

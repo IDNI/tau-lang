@@ -376,9 +376,9 @@ inline qlt_rational ceil_of(const qlt_rational& r) {
 }
 
 // A point strictly between lo and hi, either of which may be missing: 0 when
-// it lies there, else the integer nearest to 0, else the midpoint; nullopt
-// when an unbounded side holds no rational the representation fits, or the
-// midpoint does not fit.
+// it lies there, else the integer nearest to 0, else the simplest rational
+// of the gap (qlt_rational::between); nullopt when an unbounded side or the
+// gap holds no rational the representation fits.
 inline std::optional<qlt_rational> between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi)
@@ -393,7 +393,7 @@ inline std::optional<qlt_rational> between(
 		: ceil_of(*hi).add(qlt_rational(-1, 1));
 	if (c && inside(*c)) return c;
 	if (!lo || !hi) return std::nullopt;
-	return lo->midpoint(*hi);
+	return lo->between(*hi);
 }
 
 // One cell: an endpoint, an open gap or a ray, with a representative point.
@@ -403,9 +403,12 @@ struct cell {
 };
 
 // The cells of Q cut by pts, which is sorted and free of repeats; nullopt
-// when a cell holds no rational the representation fits (see between).
+// when a cell holds no rational the representation fits (see between). With
+// @p skipped the search for a witness leaves such an open gap out instead
+// and sets *skipped: no value it could give lies there, while a decision
+// over all cells must not lose one.
 inline std::optional<std::vector<cell>> cells_of(
-	const std::vector<qlt_rational>& pts)
+	const std::vector<qlt_rational>& pts, bool* skipped = nullptr)
 {
 	const qlt_endpoint below{ qlt_rational::make_neg_inf(), qlt_bound::OPEN };
 	const qlt_endpoint above{ qlt_rational::make_pos_inf(), qlt_bound::OPEN };
@@ -413,6 +416,7 @@ inline std::optional<std::vector<cell>> cells_of(
 	std::optional<qlt_rational> lo;
 	auto gap = [&](const std::optional<qlt_rational>& hi) {
 		auto point = between(lo, hi);
+		if (!point && skipped) { *skipped = true; return true; }
 		if (!point) return false;
 		out.push_back({ { lo ? qlt_endpoint{ *lo, qlt_bound::OPEN } : below,
 			hi ? qlt_endpoint{ *hi, qlt_bound::OPEN } : above },
@@ -545,6 +549,22 @@ public:
 		if (!cs) beyond = true;
 		return cs ? std::move(*cs) : std::vector<qlt_cells_detail::cell>{};
 	}
+
+	/// The cells a witness can take a point of: as cells, but an open gap
+	/// that holds no rational the representation fits is left out, and
+	/// skipped_gap set, instead of ending the search.
+	std::vector<qlt_cells_detail::cell> witness_cells() {
+		std::vector<qlt_rational> pts(ends);
+		for (const auto& [_, v] : env) pts.push_back(v);
+		for (const auto& [_, v] : named) pts.push_back(v);
+		std::sort(pts.begin(), pts.end());
+		pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+		auto cs = qlt_cells_detail::cells_of(pts, &skipped_gap);
+		return cs ? std::move(*cs) : std::vector<qlt_cells_detail::cell>{};
+	}
+	/// Set once witness_cells left a gap out: a search that finds no model
+	/// then says nothing about the system.
+	bool skipped_gap = false;
 
 	/// The truth of @p fm under @ref env and @ref named; nullopt when a
 	/// part of it is not read (see the class comment) or the evaluator is
