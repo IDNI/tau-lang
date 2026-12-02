@@ -1920,7 +1920,11 @@ void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
 		if (!v) { error = true; return; }
 		arg = v.value().first->get();
 	}
-	auto res = rewrite_explicit_time<node>(arg, as_valid);
+	// the definitions stored in the session are part of the specification,
+	// as for sat, realizable and run
+	trefs session_defs;
+	for (const htref& hd : rr_defs) session_defs.push_back(hd->get());
+	auto res = rewrite_explicit_time<node>(arg, as_valid, session_defs);
 	if (!res.has_value()) { fail(res); return; }
 	out << early_time_str<node>(res.value()) << "\n";
 }

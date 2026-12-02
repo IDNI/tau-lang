@@ -782,10 +782,12 @@ std::string ref_name(tref r) {
 // so is a `{ }` constant that reads back, whose formula is text here, and
 // a future operator under a past one.
 template <NodeType node>
-std::string refusal_of(tref spec) {
+std::string refusal_of(tref spec, const trefs& session_defs) {
 	using tau = tree<node>;
 	std::set<std::string> defined;
-	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
+	trefs defs = tau::get(spec).select_all(is<node, tau::rec_relation>);
+	defs.insert(defs.end(), session_defs.begin(), session_defs.end());
+	for (tref d : defs) {
 		const auto& t = tau::get(d);
 		if (t.children_size() < 2) continue;
 		if (deepest_lookback<node>(t.child(1)) > 0)
@@ -796,7 +798,12 @@ std::string refusal_of(tref spec) {
 				+ ref_name<node>(t.child(0));
 		defined.insert(ref_name<node>(t.child(0)));
 	}
-	for (tref r : tau::get(spec).select_all(is<node, tau::ref>))
+	trefs refs = tau::get(spec).select_all(is<node, tau::ref>);
+	for (tref d : session_defs) {
+		trefs more = tau::get(d).select_all(is<node, tau::ref>);
+		refs.insert(refs.end(), more.begin(), more.end());
+	}
+	for (tref r : refs)
 		if (!defined.contains(ref_name<node>(r)))
 			return "a call of " + ref_name<node>(r)
 				+ ", whose definition is not in the specification";
@@ -809,6 +816,34 @@ std::string refusal_of(tref spec) {
 		if (std::regex_search(tau::get(c).to_str(), lag))
 			return "a { } constant that reads back";
 	return {};
+}
+
+// The definitions of session_defs that spec calls, directly or through
+// another of them, and that spec does not define itself.
+template <NodeType node>
+trefs called_session_defs(tref spec, const trefs& session_defs) {
+	using tau = tree<node>;
+	std::set<std::string> own;
+	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>))
+		if (tau::get(d).children_size()) own.insert(
+			ref_name<node>(tau::get(d).child(0)));
+	trefs out;
+	std::set<std::string> seen;
+	trefs todo = tau::get(spec).select_all(is<node, tau::ref>);
+	while (!todo.empty()) {
+		const std::string name = ref_name<node>(todo.back());
+		todo.pop_back();
+		if (own.contains(name) || !seen.insert(name).second) continue;
+		for (tref d : session_defs) {
+			const auto& t = tau::get(d);
+			if (!t.is(tau::rec_relation) || t.children_size() < 2
+				|| ref_name<node>(t.child(0)) != name) continue;
+			out.push_back(d);
+			trefs more = tau::get(t.child(1)).select_all(is<node, tau::ref>);
+			todo.insert(todo.end(), more.begin(), more.end());
+		}
+	}
+	return out;
 }
 
 } // namespace early_time_detail
@@ -864,19 +899,23 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec) {
 }
 
 template <NodeType node>
-result<tref> rewrite_explicit_time(tref spec, bool as_valid) {
+result<tref> rewrite_explicit_time(tref spec, bool as_valid,
+	const trefs& session_defs)
+{
 	using namespace early_time_detail;
 	result<tref> r;
 	if (!spec) return r.with_value(spec);
 	use_hooks_guard<node> hooks_off(false);
-	if (auto why = refusal_of<node>(spec); !why.empty())
+	const trefs used = called_session_defs<node>(spec, session_defs);
+	if (auto why = refusal_of<node>(spec, used); !why.empty())
 		return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms);
 	// a definition is expanded into the main formula, so an operator of the
 	// game route in its body counts too
-	const bool game_route = has_game_route_op<node>(spec);
+	bool game_route = has_game_route_op<node>(spec);
+	for (tref d : used) game_route = game_route || has_game_route_op<node>(d);
 	subtree_map<node, tref> m;
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;

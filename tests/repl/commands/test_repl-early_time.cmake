@@ -80,6 +80,16 @@ add_repl_test(early_time-normalize_warns
 add_repl_test(early_time-run_warns
 	"run 1 steps G o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
 
+# a definition stored in the session is part of the specification, as for
+# sat (review c16-16: explicit refused "a call of g, whose definition is not
+# in the specification"); one that reads back is still refused
+add_multiline_repl_test(early_time-explicit_reads_session_definitions
+	"always \\(\\[t > 0\\] -> g\\(o1\\[t-1\\]\\)\\)\\."
+	"g(y) := y = 0" "explicit G g(o1[t-1])")
+add_multiline_repl_test(early_time-explicit_refuses_session_definition_that_reads_back
+	"not rewritten: a definition that reads back, h"
+	"h(y) := o1[t-1] = y" "explicit G h(0)" NO_FAIL_REGEX)
+
 # an update the data game plays (it holds a U) keeps its warning (review
 # c13b-05: plan_update returned the game's result without its own report)
 add_multiline_repl_test(early_time-update_with_until_warns
