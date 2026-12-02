@@ -801,6 +801,10 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		result<interpreter<node>> gi;
 		{
 			auto s = setup_rep.open("setup");
+			// the values of the uninterpreted constants are chosen
+			// from the specification as written (determinism: the
+			// text decides, not the order normalization leaves)
+			constant_choice_text_scope<node> choice_text(value, true);
 			gi = tau_api::get_interpreter(spec);
 		}
 		if (!gi.has_value()) {
