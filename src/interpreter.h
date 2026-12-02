@@ -709,6 +709,11 @@ private:
 	/// before the first step from the values the game is won for
 	/// (make_interpreter, ltl_constants_condition).
 	std::vector<std::pair<htref, htref>> constants_;
+	/// The names of the uninterpreted constants in the order they first
+	/// occur in the text of the specification and of its updates: the
+	/// order the chosen values are printed in, whatever order the solver
+	/// or a partition of the specification gives them.
+	std::vector<std::string> constant_order_;
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
@@ -741,6 +746,9 @@ private:
 		// Mealy view.
 		std::shared_ptr<step_provider<node>> provider;
 		std::optional<ltl_aba_solution<node>> solution;
+		// The constants chosen once the update is applied: those the
+		// run had chosen, and the ones the update brought.
+		std::vector<std::pair<htref, htref>> constants;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -926,8 +934,11 @@ private:
 	/// model into both the clause and the result.
 	/// @param clause The clause; rewritten in place with that model.
 	/// @param start_time Time point the clause starts at.
-	/// @param chosen When not null, gets each constant solved here with
-	/// its value.
+	/// @param chosen When not null, the constants chosen so far with their
+	/// values: they are substituted in @p clause before it is solved, so a
+	/// constant keeps the value it has, and each constant solved here is
+	/// added. The caller then prints the values (print_chosen_constants);
+	/// without @p chosen they are printed here.
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
@@ -941,7 +952,15 @@ private:
 	/// @return An error when no alternative survives; the report carries
 	/// why each dropped alternative was rejected either way.
 	static result<bool> compute_part_continuations(htrefs& alts, htrefs& ctns,
-		const int_t start_time);
+		const int_t start_time,
+		std::vector<std::pair<htref, htref>>* chosen = nullptr);
+
+	/// @brief Add the streams the run has to the streams of a revision. A
+	/// revision does not end a stream: the specification it builds on reads
+	/// the constants at their values, and a value can drop a stream from a
+	/// formula (G(o1[t] & <:c> = 0) at <:c> := 0 is T).
+	void keep_run_streams(subtree_map<node, size_t>& outs,
+		subtree_map<node, size_t>& ins) const;
 
 	/// @brief Apply the pointwise revision algorithm to a part's ordered
 	/// alternatives (I1). Conjoins @p update into every alternative; when

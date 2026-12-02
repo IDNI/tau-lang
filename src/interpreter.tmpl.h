@@ -747,6 +747,73 @@ static bool reads_fixed_step_in_temporal_part(tref fm) {
 	return false;
 }
 
+// The names of the uninterpreted constants of @p fm in the order they first
+// occur in it, which is the order of its text: the order a run prints the
+// values it chose, so that the same input prints the same text.
+template <NodeType node>
+static std::vector<std::string> constants_in_text_order(tref fm) {
+	using tau = tree<node>;
+	std::vector<std::string> names;
+	if (!fm) return names;
+	for (tref u : tau::get(fm).select_all(is_uconst<node>)) {
+		std::string name = tau::get(u).get_string();
+		if (std::ranges::find(names, name) == names.end())
+			names.push_back(std::move(name));
+	}
+	return names;
+}
+
+// Prints `<:c> := v` for each of @p values, in the order of @p order (the
+// constants as they occur in the text), a constant @p order does not name
+// after the others, by its name.
+template <NodeType node>
+static void print_chosen_constants(
+	std::vector<std::pair<htref, htref>> values,
+	const std::vector<std::string>& order)
+{
+	using tau = tree<node>;
+	auto name_of = [](const htref& c) -> std::string {
+		tref u = tau::get(c->get()).find_top(is_uconst<node>);
+		return u ? tau::get(u).get_string() : std::string{};
+	};
+	auto rank = [&](const htref& c) {
+		const std::string n = name_of(c);
+		auto it = std::ranges::find(order, n);
+		return std::pair{ (size_t)(it - order.begin()), n };
+	};
+	std::ranges::stable_sort(values, [&](const auto& a, const auto& b) {
+		return rank(a.first) < rank(b.first); });
+	for (const auto& [c, v] : values)
+		LOG_INFO << TAU_TO_STR(c->get()) << " := " << TAU_TO_STR(v->get());
+}
+
+// @p fm with each constant of @p chosen at its value; @p read gets the
+// constants @p fm held.
+template <NodeType node>
+static tref read_chosen_constants(tref fm, const assignment<node>& chosen,
+	std::vector<std::pair<tref, tref>>* read = nullptr)
+{
+	using tau = tree<node>;
+	assignment<node> held;
+	for (const auto& [c, v] : chosen) {
+		tref constant = c;
+		if (!tau::get(fm).find_top([&](tref n) {
+			return tau::subtree_equals(n, constant); })) continue;
+		held.emplace(c, v);
+		if (read) read->emplace_back(c, v);
+	}
+	return held.empty() ? fm : rewriter::replace<node>(fm, held);
+}
+
+template <NodeType node>
+static tref read_chosen_constants(tref fm,
+	const std::vector<std::pair<htref, htref>>& chosen)
+{
+	assignment<node> values;
+	for (const auto& [c, v] : chosen) values.emplace(c->get(), v->get());
+	return read_chosen_constants<node>(fm, values);
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -757,6 +824,10 @@ result<interpreter<node>>
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// the order the constants occur in as written, the order their values
+	// are printed in
+	const std::vector<std::string> constant_order =
+		constants_in_text_order<node>(spec);
 	// Every io_var must carry its input/output classification before the
 	// spec is stepped: transform_io_var refuses an unclassified one. The
 	// spec entry points resolve against ctx before reaching here, but the
@@ -1031,10 +1102,9 @@ post_normalization:
 				"the game is won for");
 			LOG_INFO << "The uninterpreted constants are chosen before "
 				"the first step: ";
-			for (const auto& [uc, v] : model) {
-				LOG_INFO << TAU_TO_STR(uc) << " := " << TAU_TO_STR(v);
+			for (const auto& [uc, v] : model)
 				game_constants.emplace_back(tau::geth(uc), tau::geth(v));
-			}
+			print_chosen_constants<node>(game_constants, constant_order);
 		}
 		// also when the step-counter route comes back with the
 		// specification as given
@@ -1101,6 +1171,7 @@ post_normalization:
 				ctx_eff };
 			i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 			i.constants_ = game_constants;
+			i.constant_order_ = constant_order;
 			// the Mealy view, when the strategy plays one
 			if (view) i.cached_solution = std::move(view);
 			i.provider_ = std::move(provider);
@@ -1278,7 +1349,12 @@ post_normalization:
 		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
 			memory, ctx_eff };
 		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
+		// the values the parts chose, in the order of the text
+		print_chosen_constants<node>({ clause_constants.begin()
+			+ (std::ptrdiff_t)game_constants.size(),
+			clause_constants.end() }, constant_order);
 		i.constants_ = std::move(clause_constants);
+		i.constant_order_ = constant_order;
 
 		// Cache the LTL synthesis solution (if any) for downstream
 		// introspection of the Mealy strategy. Empty for pure-safety /
@@ -3208,6 +3284,10 @@ result<tref> interpreter<node>::get_executable_spec(
 	if (!clause) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// a constant chosen before keeps its value: only the others are
+	// solved below
+	if (chosen && !chosen->empty())
+		clause = read_chosen_constants<node>(clause, *chosen);
 	LOG_TRACE << "get_executable_spec/clause: " << LOG_FM(clause);
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
 
@@ -3255,10 +3335,15 @@ result<tref> interpreter<node>::get_executable_spec(
 		TAU_TRY_OR(auto model, solve<node>(constraints, options),
 			code::unsat, "No model for the part's uninterpreted constants");
 
-		LOG_INFO << "Tau specification part " << tau::get(clause) << " is executed setting ";
-		for (const auto& [uc, v] : model) {
-			LOG_INFO << TAU_TO_STR(uc) << " := " << TAU_TO_STR(v);
-			if (chosen) chosen->emplace_back(tau::geth(uc), tau::geth(v));
+		if (chosen) for (const auto& [uc, v] : model)
+			chosen->emplace_back(tau::geth(uc), tau::geth(v));
+		else {
+			LOG_INFO << "Tau specification part " << tau::get(clause) << " is executed setting ";
+			std::vector<std::pair<htref, htref>> values;
+			for (const auto& [uc, v] : model)
+				values.emplace_back(tau::geth(uc), tau::geth(v));
+			print_chosen_constants<node>(values,
+				constants_in_text_order<node>(clause));
 		}
 
 		executable = rewriter::replace<node>(executable, model);
@@ -3272,7 +3357,7 @@ result<tref> interpreter<node>::get_executable_spec(
 /** @internal @copydoc interpreter::compute_part_continuations @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs& ctns,
-	const int_t start_time)
+	const int_t start_time, std::vector<std::pair<htref, htref>>* chosen)
 {
 	result<bool> r;
 	LOG_TRACE << "compute_part_continuations/alts: " << LOG_VAL(alts);
@@ -3328,7 +3413,9 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			}
 		}
 		tref clause_t = alt->get();
-		auto ctn_r = get_executable_spec(clause_t, start_time);
+		// With @p chosen a constant solved in an earlier alternative is
+		// read at its value here: one value for the whole run.
+		auto ctn_r = get_executable_spec(clause_t, start_time, chosen);
 		if (!ctn_r.has_value()) {
 			// The executability transform judges universal
 			// executability over all inputs, so it rejects a
@@ -3403,6 +3490,80 @@ static bool pwr_contains_arith_content(tref f) {
 	}) != nullptr;
 }
 
+/** @internal @copydoc interpreter::keep_run_streams @endinternal */
+template <NodeType node>
+void interpreter<node>::keep_run_streams(subtree_map<node, size_t>& outs,
+	subtree_map<node, size_t>& ins) const
+{
+	// a console stream has no source: its id is the one of its context
+	for (const auto& [v, _] : outputs)
+		if (auto it = ctx.outputs.find(v); it != ctx.outputs.end())
+			outs.emplace(v, it->second);
+	for (const auto& [v, _] : inputs)
+		if (auto it = ctx.inputs.find(v); it != ctx.inputs.end())
+			ins.emplace(v, it->second);
+}
+
+// The name and type of an uninterpreted constant, given as a `bf` over it
+// or as its variable; an empty name for anything else.
+template <NodeType node>
+static std::pair<std::string, size_t> uconst_name_and_type(tref n) {
+	using tau = tree<node>;
+	tref var = tau::get(n).is(tau::bf) ? tau::trim(n) : n;
+	if (!var) return {};
+	tref u = tau::get(var).find_top(is_uconst<node>);
+	if (!u) return {};
+	return { tau::get(u).get_string(), tau::get(var).get_ba_type() };
+}
+
+// The constants of @p fm that have the name of one the run has chosen
+// (@p chosen) but another type, each with the type the run gave it. A name
+// is one constant of one type: in one specification such a pair is a type
+// error. An update is typed by itself, and a constant whose type it does not
+// determine gets the default type, so this is how such a constant shows.
+template <NodeType node>
+static std::vector<std::pair<tref, size_t>> constants_of_other_type(
+	tref fm, const assignment<node>& chosen)
+{
+	using tau = tree<node>;
+	std::vector<std::pair<tref, size_t>> other;
+	if (chosen.empty()) return other;
+	auto is_constant = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
+	};
+	for (tref c : tau::get(fm).select_all(is_constant)) {
+		const auto [name, type] = uconst_name_and_type<node>(c);
+		if (name.empty()) continue;
+		std::optional<size_t> same_name, same_type;
+		for (const auto& [k, _] : chosen) {
+			const auto [kname, ktype] = uconst_name_and_type<node>(k);
+			if (kname != name) continue;
+			if (ktype == type) same_type = ktype;
+			else same_name = ktype;
+		}
+		if (same_name && !same_type
+			&& std::ranges::none_of(other, [&](const auto& o) {
+				return tau::subtree_equals(o.first, c); }))
+			other.emplace_back(c, *same_name);
+	}
+	return other;
+}
+
+// The line an update gets for a constant it reads at the value the run
+// chose.
+template <NodeType node>
+static void report_read_constants(auto& r,
+	const std::vector<std::pair<tref, tref>>& read)
+{
+	for (const auto& [c, v] : read)
+		r.info("the update reads an uninterpreted constant the run has "
+			"chosen; a constant is one value for the whole run, so "
+			"the update is read with that value",
+			{{label::value, TAU_TO_STR(c) + " = " + TAU_TO_STR(v)}});
+}
+
 /** @internal @copydoc interpreter::plan_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -3431,8 +3592,45 @@ result<typename interpreter<node>::update_plan>
 			r.merge(std::move(reduction_r));
 		}
 	}
+	// A constant is one value for the whole run, chosen once: the update
+	// reads each constant the run has chosen at its value. An update that
+	// agrees with the value is applied; one that contradicts it finds no
+	// revision and is declined. Left as a name, the constant was solved
+	// again with the update and the run went on with another value.
+	const assignment<node> bound = chosen_constants();
+	// The update as given: its streams are streams of the revised run even
+	// where a value drops one from a formula.
+	const tref update_as_given = update;
+	// A constant of the run named in the update with another type: the
+	// update does not determine the type the run gave it (one without an
+	// annotation gets the default type tau), and Tau does not guess it.
+	if (auto other = constants_of_other_type<node>(update, bound);
+		!other.empty())
+	{
+		auto type_name = [](size_t t) {
+			auto n = get_ba_type_name<node>(t);
+			return n.has_value() ? n.value() : std::string("none");
+		};
+		for (const auto& [c, type] : other)
+			r.warning("the update names an uninterpreted constant the "
+				"run has chosen, with another type than the run's; "
+				"annotate the constant in the update with its type; "
+				"no update was performed",
+				{{label::value, TAU_TO_STR(c)
+					+ type_name(tau::get(tau::trim(c)).get_ba_type())
+					+ " in the update, " + TAU_TO_STR(c)
+					+ type_name(type) + " in the run"}});
+		return r;
+	}
+	{
+		std::vector<std::pair<tref, tref>> read;
+		update = read_chosen_constants<node>(update, bound, &read);
+		report_read_constants<node>(r, read);
+		if (!read.empty()) LOG_DEBUG << "Update with the constants the run "
+			"has chosen at their values: " << LOG_FM(update);
+	}
 	if (plays_data_game()) {
-		auto by_game = plan_data_game_update(update);
+		auto by_game = plan_data_game_update(update_as_given);
 		r.append(std::move(by_game).report());
 		if (!by_game.has_value()) return r;
 		return r.with_assert_check_value(std::move(by_game.value()));
@@ -3456,7 +3654,7 @@ result<typename interpreter<node>::update_plan>
 	})) {
 		LOG_DEBUG << "The update has a U, R, W, S or T: ask the data game "
 			"of the revised spec";
-		return plan_data_game_update(update);
+		return plan_data_game_update(update_as_given);
 	}
 
 	// The constant time positions in original_spec need to be replaced by
@@ -3467,9 +3665,13 @@ result<typename interpreter<node>::update_plan>
 	for (auto& [alts, rep] : memory_spec) {
 		// update current spec part with memory
 		// TODO: maybe update constant time positions to current time point in order to avoid loosing initial conditions on restarting updated specification
+		// and with the constants at the values the run chose: the
+		// revision decides with them (G(o1[t] = <:c>) at <:c> := 0 is
+		// G(o1[t] = 0), which the update G(o1[t] = 1) replaces). The
+		// streams a value drops are kept by the run (keep_run_streams).
 		for (htref& alt : alts) {
-			alt = tree<node>::geth(rewriter::replace<node>(
-				alt->get(), memory));
+			alt = tree<node>::geth(read_chosen_constants<node>(
+				rewriter::replace<node>(alt->get(), memory), bound));
 		}
 		LOG_DEBUG << "Running spec part with memory substituted: "
 			<< LOG_VAL(alts);
@@ -3487,6 +3689,10 @@ result<typename interpreter<node>::update_plan>
 		LOG_DEBUG << "Update clause to apply: " << LOG_FM(clause);
 		auto current_spec = memory_spec;
 		auto current_ubd_ctn = ubt_ctn;
+		// The constants chosen once this clause is applied: those of the
+		// run, and the ones the clause brings, each solved in the first
+		// part and alternative that reads it.
+		std::vector<std::pair<htref, htref>> chosen = constants_;
 		// IN-N11: the two partitions are parallel by construction
 		// (make_interpreter pairs every ubt_ctn entry, including the
 		// Mealy initial-output part). Keep the check loud in both
@@ -3677,7 +3883,7 @@ result<typename interpreter<node>::update_plan>
 			if (!need_recompute) continue;
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
 			auto cpc_r = compute_part_continuations(current_spec[i].first,
-				current_ubd_ctn[i], time_point);
+				current_ubd_ctn[i], time_point, &chosen);
 			update_failures.emplace_back(part_before_cpc,
 				std::move(cpc_r).report());
 			if (!cpc_r.has_value()) {
@@ -3692,7 +3898,8 @@ result<typename interpreter<node>::update_plan>
 		// We now add the remaining update parts left in upd_partition
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
-			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point);
+			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point,
+				&chosen);
 			upd.first = tree<node>::geth(clause_t);
 			if (!new_ubd_ctn_r.has_value()) {
 				LOG_DEBUG << "New update part is not executable: the "
@@ -3750,7 +3957,19 @@ result<typename interpreter<node>::update_plan>
 			}
 			if (!streams_ok) break;
 		}
+		if (streams_ok) {
+			auto collected = collect_output_streams(update_as_given,
+				out_stream_ids);
+			if (collected.has_value()) collected = collect_input_streams(
+				update_as_given, in_stream_ids);
+			if (!collected.has_value()) {
+				update_failures.emplace_back(clause,
+					std::move(collected).report());
+				streams_ok = false;
+			}
+		}
 		if (!streams_ok) continue;
+		keep_run_streams(out_stream_ids, in_stream_ids);
 
 		// Open the revised streams into locals BEFORE anything is
 		// committed, reading this->inputs/input_stream_sources only
@@ -3788,12 +4007,13 @@ result<typename interpreter<node>::update_plan>
 			append_rejected_candidate(r, "the update candidate was "
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
 		}
-		return r.with_assert_check_value(update_plan(
-			std::move(current_ubd_ctn),
+		update_plan plan(std::move(current_ubd_ctn),
 			std::move(current_spec), std::move(uf),
 			std::move(new_inputs), std::move(new_outputs),
 			std::move(new_input_sources), std::move(new_output_sources),
-			TAU_TO_STR(updated_spec)));
+			TAU_TO_STR(updated_spec));
+		plan.constants = std::move(chosen);
+		return r.with_assert_check_value(std::move(plan));
 	}
 	// No more clause left in update and all clauses are not realizable.
 	// Demote like the accepted-clause path above: no candidate accepted
@@ -3814,7 +4034,7 @@ result<typename interpreter<node>::update_plan>
 	{
 		LOG_DEBUG << "No update clause accepted: ask the data game of the "
 			"revised spec";
-		auto by_game = plan_data_game_update(update);
+		auto by_game = plan_data_game_update(update_as_given);
 		if (by_game.has_value()) {
 			r.append(std::move(by_game).report());
 			return r.with_assert_check_value(std::move(by_game.value()));
@@ -3869,8 +4089,14 @@ result<typename interpreter<node>::update_plan>
 	// A compositional run revises only the parts sharing an output with
 	// the update; the others keep playing their strategies.
 	std::vector<std::shared_ptr<data_game_step_provider<node>>> kept_parts;
+	// The constants the run has chosen; a revision reads them at their
+	// values. A run of the game played its specification with the values
+	// in it already (make_interpreter); a safety run kept its parts as
+	// written.
+	const assignment<node> chosen = chosen_constants();
 	tref running_spec = dg ? dg->spec->get()
-		: safety_run ? spec_partition_fm(original_spec) : tau::_T();
+		: safety_run ? read_chosen_constants<node>(
+			spec_partition_fm(original_spec), chosen) : tau::_T();
 	tref all_parts = running_spec;
 	if (comp) {
 		std::set<std::string> update_outputs;
@@ -3916,6 +4142,13 @@ result<typename interpreter<node>::update_plan>
 			return r;
 		}
 		update = typed;
+	}
+	// a constant that took its type from a running stream just now reads
+	// its value like the ones plan_update found
+	{
+		std::vector<std::pair<tref, tref>> read;
+		update = read_chosen_constants<node>(update, chosen, &read);
+		report_read_constants<node>(r, read);
 	}
 	TAU_TRY(tref shifted_update, prepare_update_at_time_point(update));
 	if (!shifted_update) return r;
@@ -4183,9 +4416,9 @@ result<typename interpreter<node>::update_plan>
 				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
 		{
 			undecided = true;
-			r.info("the revision holds an uninterpreted constant, which a "
-				"run of the data game cannot choose at a revision; the "
-				"alternative is skipped",
+			r.info("the revision holds an uninterpreted constant the run "
+				"has not chosen, which a run of the data game cannot "
+				"choose at a revision; the alternative is skipped",
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
@@ -4499,6 +4732,19 @@ result<bool> interpreter<node>::update(tref update) {
 	// below can fail and leave the interpreter half-updated.
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
+	// the constants the update brought, printed in the order of the text
+	for (const std::string& name : constants_in_text_order<node>(update))
+		if (std::ranges::find(constant_order_, name)
+			== constant_order_.end()) constant_order_.push_back(name);
+	if (!plan->constants.empty()) {
+		std::vector<std::pair<htref, htref>> brought;
+		for (const auto& cv : plan->constants)
+			if (std::ranges::none_of(constants_, [&](const auto& old) {
+				return tree<node>::subtree_equals(old.first->get(),
+					cv.first->get()); })) brought.push_back(cv);
+		print_chosen_constants<node>(brought, constant_order_);
+		constants_ = std::move(plan->constants);
+	}
 	++spec_revision_;
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
