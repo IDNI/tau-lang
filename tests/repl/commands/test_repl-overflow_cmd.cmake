@@ -532,6 +532,9 @@ add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
 	"overflow off. p(y:bv[2]) := T. q(x:bv[2]) := p({2}:bv[2] % x). sat q(0:bv[2])"
 	"%1: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review5_dividing_head_pattern_refused
+	"overflow off. p({2}:bv[2] % 0:bv[2]) := T"
+	"a definition head may not divide" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
 add_repl_test(overflow_cmd-review5_shift_amount_spellings
 	"overflow off. sat x:bv[2] << {0x2} = {12}:bv[4] && x = {3}:bv[2]. sat x:bv[2] << {0b10} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T.*%1: T" REQUIRES bv)

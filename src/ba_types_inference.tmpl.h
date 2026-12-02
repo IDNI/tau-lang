@@ -1873,7 +1873,20 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					break;
 				}
 				// Otherwise, we have a predicate relation. We create a new scope
-				// with all the variables in the header.
+				// with all the variables in the header. Under `overflow off` a
+				// head pattern may not divide: a pattern has no formula a
+				// condition `d != 0` could go in.
+				if (off) if (tref d = t[0].find_top([](tref x) {
+						const auto& xt = tau::get(x);
+						return xt.get_ba_type() == 0
+							&& (xt.is(tau::bf_div) || xt.is(tau::bf_mod)); }); d)
+				{
+					error = width_error{ "under overflow off a definition head "
+						"may not divide: `" + off_str<node>(d) + "` in `"
+						+ off_str<node>(t[0].get()) + "`. A pattern has no "
+						"formula to say that the divisor is not 0" };
+					break;
+				}
 				if (off) if (tref h = unwrap_to_ref<node>(t[0].get()); h)
 					off_head_refs.insert(h);
 				open<node>(resolver, arguments_map);
