@@ -111,6 +111,30 @@ bool is_future_op(const tree<node>& t) {
 		|| t.is(tau::wff_weak_until);
 }
 
+// Whether a sometimes is read with negative polarity anywhere in w,
+// inside temporal operators and quantifiers too, w read with polarity pos:
+// `G !F B` holds one. Under `<->`, `^^` and the condition of `?:` both
+// polarities are read.
+template <NodeType node>
+bool has_negated_sometimes(tref w, bool pos) {
+	using tau = tree<node>;
+	const auto& t = tau::get(w);
+	if (t.is(tau::wff_sometimes) && !pos) return true;
+	if (t.is(tau::io_var) || t.is(tau::bf) || t.is(tau::ba_constant)
+		|| t.is(tau::constraint)) return false;
+	for (size_t i = 0; i < t.children_size(); ++i) {
+		tref c = t.child(i);
+		const bool both = t.is(tau::wff_equiv) || t.is(tau::wff_xor)
+			|| (t.is(tau::wff_conditional) && i == 0);
+		const bool flip = t.is(tau::wff_neg)
+			|| (t.is(tau::wff_imply) && i == 0)
+			|| (t.is(tau::wff_rimply) && i == 1);
+		if (has_negated_sometimes<node>(c, flip ? !pos : pos)) return true;
+		if (both && has_negated_sometimes<node>(c, !pos)) return true;
+	}
+	return false;
+}
+
 template <NodeType node>
 bool has_future_op(tref n) {
 	return tree<node>::get(n).find_top([](tref x) {
@@ -708,7 +732,12 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	// engine does not, and where it starts it there is not read here. So
 	// such a formula is refused, not guessed: the rewrite must keep the
 	// verdicts of today.
-	if (game_route && p.negated_sometimes && deepest_lookback<node>(fm) > 0)
+	// A negated sometimes nested in a statement counts too: `(G !F B) &&
+	// (G o3[t] = 0) && F ([t = 0] && o3[t] = 1)`, B with U and a read
+	// back, is F today and T after a rewrite that guards the G statements.
+	if (game_route && (p.negated_sometimes
+			|| has_negated_sometimes<node>(fm, pos))
+		&& deepest_lookback<node>(fm) > 0)
 		return { fm, "a negated sometimes beside an until, release, "
 			"weak_until or past operator, in a formula that reads back: "
 			"today's engine does not start it with the always part" };
@@ -902,6 +931,7 @@ template <NodeType node>
 result<tref> rewrite_explicit_time(tref spec, bool as_valid,
 	const trefs& session_defs)
 {
+	using tau = tree<node>;
 	using namespace early_time_detail;
 	result<tref> r;
 	if (!spec) return r.with_value(spec);
@@ -916,9 +946,21 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid,
 	// game route in its body counts too
 	bool game_route = has_game_route_op<node>(spec);
 	for (tref d : used) game_route = game_route || has_game_route_op<node>(d);
+	// a sometimes in a definition body has the polarity of its call, which
+	// is not read here: beside the game route it may be a negated one
+	trefs defs = tau::get(spec).select_all(is<node, tau::rec_relation>);
+	defs.insert(defs.end(), used.begin(), used.end());
+	const bool def_sometimes = game_route && std::any_of(defs.begin(),
+		defs.end(), [](tref d) { return tau::get(d).find_top(
+			is<node, tau::wff_sometimes>) != nullptr; });
 	subtree_map<node, tref> m;
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
+		if (def_sometimes && deepest_lookback<node>(fm) > 0)
+			return r.with_error(code::unsupported_operation,
+				"not rewritten: a negated sometimes beside an until, "
+				"release, weak_until or past operator, in a formula that "
+				"reads back: a definition holds a sometimes");
 		auto [n, why] = rewrite_main<node>(fm, as_valid, game_route);
 		if (!why.empty()) return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);
