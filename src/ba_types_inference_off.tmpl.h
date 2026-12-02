@@ -269,6 +269,26 @@ struct off_typer {
 	trefs extra_guards;
 	/// The variables bound by the term quantifiers we are under.
 	std::vector<subtree_set<node>> bound_stack;
+	/// Their groups, innermost last. A cast operand (a typer of its own)
+	/// knows the names only: it gives each a group of its own.
+	std::vector<subtree_map<node, size_t>> bound_segs;
+	subtree_map<node, size_t> outer_bound;
+	static constexpr size_t npos = std::numeric_limits<size_t>::max();
+
+	/// The group of @p k when a term quantifier around binds it, else npos.
+	size_t bound_seg(tref k) {
+		for (auto it = bound_segs.rbegin(); it != bound_segs.rend(); ++it)
+			if (auto f = it->find(k); f != it->end()) return f->second;
+		for (const auto& bs : bound_stack)
+			if (bs.contains(k)) {
+				if (auto f = outer_bound.find(k); f != outer_bound.end())
+					return f->second;
+				size_t s = new_seg();
+				outer_bound.emplace(k, s);
+				return s;
+			}
+		return npos;
+	}
 	/// The term type_term types.
 	tref top_bf = nullptr;
 	/// A divisor that is the constant 0 was met.
@@ -406,6 +426,14 @@ struct off_typer {
 			if (own && type_needs_param<node>(own)) own = 0;
 			segs[find(s)].nonzero_leaf = true;
 			if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
+			// a variable bound by a term quantifier of this term is its
+			// own variable: it shares no group with a free one of the
+			// same name, and the scopes of the walk do not know it
+			if (size_t bs = bound_seg(k); bs != npos) {
+				merge(bs, s, inner);
+				if (own) set_type(s, own, inner);
+				return add_item(std::move(it));
+			}
 			if (auto f = var_seg.find(k); f != var_seg.end())
 				merge(f->second, s, inner);
 			else {
@@ -651,6 +679,7 @@ struct off_typer {
 		case tau::bf_fall: case tau::bf_fex: {
 			it.kind = i_quant;
 			subtree_set<node> bound;
+			subtree_map<node, size_t> bound_map;
 			const size_t n_ch = in.children_size();
 			for (size_t i = 0; i + 1 < n_ch; ++i)
 				for (tref v : tau::get(in.child(i)).select_all_until(
@@ -661,14 +690,14 @@ struct off_typer {
 					// a term quantifier ranges over the type of its body
 					tref k = key_of(v);
 					size_t own = get_effective_ba_type<node>(v);
-					if (auto f = var_seg.find(k); f != var_seg.end())
-						merge(f->second, s, v);
-					else var_seg.emplace(k, s), var_keys.emplace_back(k, s);
+					bound_map[k] = s;
 					if (own && !type_needs_param<node>(own))
 						set_type(s, own, v);
 				}
 			bound_stack.push_back(std::move(bound));
+			bound_segs.push_back(std::move(bound_map));
 			it.ch.push_back(read(in.child(n_ch - 1), s));
+			bound_segs.pop_back();
 			bound_stack.pop_back();
 			return add_item(std::move(it));
 		}
