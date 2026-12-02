@@ -1688,7 +1688,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				+ off_str<node>(n) + "` divides by 0, so it has no "
 				"value (overflow off)" };
 		} else if (!ty.guards_out.empty()) {
-			auto& gs = off->guards[typed];
+			// keyed by the source occurrence: two different atoms that
+			// are typed to one tree do not share their conditions
+			auto& gs = off->guards[tau::trim_right_sibling(n)];
 			gs.insert(gs.end(), ty.guards_out.begin(), ty.guards_out.end());
 		}
 	};
@@ -1771,28 +1773,27 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto u = untype<node>(std::get<tref>(updated));
 		return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, u, rt), rt);
 	};
-	// The conjuncts `d != 0` of the children of @p n reach its rebuilt
-	// node, and are added to it when it is a formula node.
+	// The conjuncts `d != 0` of the children of @p n, keyed by the
+	// source occurrences (never by a rebuilt tree, which another
+	// occurrence can share), go up the source tree to the first formula
+	// node, which gets them.
 	auto off_place_guards = [&](tref n) {
 		if (!off || error || off->guards.empty()) return;
-		tref cur = transformed.contains(n) ? transformed[n] : n;
 		trefs gs;
 		// a child linked to its right sibling is another tref than the
-		// child built on its own, which the guards are keyed by
-		for (tref c : tau::get(cur).children()) {
-			auto it = off->guards.find(c);
-			if (it == off->guards.end())
-				it = off->guards.find(tau::trim_right_sibling(c));
-			if (it != off->guards.end())
+		// child on its own, which the guards are keyed by
+		for (tref c : tau::get(n).children())
+			if (auto it = off->guards.find(tau::trim_right_sibling(c));
+				it != off->guards.end())
 				gs.insert(gs.end(), it->second.begin(), it->second.end());
-		}
 		if (gs.empty()) return;
+		tref cur = transformed.contains(n) ? transformed[n] : n;
 		if (tau::get(cur).is(tau::wff)) {
 			tref w = cur;
 			for (tref g : gs) w = tau::build_wff_and(w, g);
 			transformed.insert_or_assign(n, w);
 		} else {
-			auto& v = off->guards[tau::trim_right_sibling(cur)];
+			auto& v = off->guards[tau::trim_right_sibling(n)];
 			v.insert(v.end(), gs.begin(), gs.end());
 		}
 	};
@@ -2243,13 +2244,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// the conditions of the divisions in its arguments wait for
 				// the formula update_predicate_rr wraps it in
 				trefs body_guards;
-				if (off) {
-					tref b = tau::get(new_n).child(1);
-					auto it = off->guards.find(b);
-					if (it == off->guards.end())
-						it = off->guards.find(tau::trim_right_sibling(b));
-					if (it != off->guards.end()) body_guards = it->second;
-				}
+				if (off)
+					if (auto it = off->guards.find(tau::trim_right_sibling(
+						tau::get(n).child(1))); it != off->guards.end())
+						body_guards = it->second;
 				auto updated = is_functional_relation<node>(new_n, available_function_symbols)
 					? update_functional_rr<node>(resolver, new_n, available_function_symbols, options)
 					: update_predicate_rr<node>(resolver, new_n, options);

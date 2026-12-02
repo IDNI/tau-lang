@@ -509,6 +509,22 @@ struct off_typer {
 			it.kind = i_const;
 			size_t own = get_effective_ba_type<node>(inner);
 			if (bad_width(own, inner)) return -1;
+			// a written constant is a value of its written type, whatever
+			// its position does with it (a width-0 position builds no
+			// constant, so this is checked here)
+			if (own && !type_needs_param<node>(own) && in.data() == 0) {
+				auto saved_hooks = tau::use_hooks;
+				tau::use_hooks = true;
+				auto parsed = tau::get_ba_constant_from_source(
+					in.first_tree().get_string_id(), own);
+				tau::use_hooks = saved_hooks;
+				if (!parsed.has_value() || !parsed.value()) {
+					note_pending_failure(std::move(parsed));
+					fail("Unable to parse " + off_str<node>(inner)
+						+ " as a constant of type " + off_type_name<node>(own));
+					return -1;
+				}
+			}
 			segs[find(s)].nonzero_leaf = true;
 			if (own && !type_needs_param<node>(own)) set_type(s, own, inner);
 			else if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
@@ -1273,8 +1289,13 @@ struct off_typer {
 						tau::get(node::ba_typed(tau::bf_f, dt)), dt))));
 			}
 		}
-		for (int c : it.ch) if (c >= 0 && itm(c).kind != i_amount)
-			zero_guards(c);
+		// a divisor built above has the conditions of its own divisions
+		// already: it is not visited again
+		const int built = it.kind == i_arith && it.divisor >= 0
+			&& !zero_of(it.ch[static_cast<size_t>(it.divisor)])
+			? it.ch[static_cast<size_t>(it.divisor)] : -1;
+		for (int c : it.ch) if (c >= 0 && c != built
+			&& itm(c).kind != i_amount) zero_guards(c);
 		for (int a : it.args) zero_guards(a);
 	}
 
