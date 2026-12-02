@@ -522,6 +522,18 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// formula, they give it as the run reads it.
 	assignment<node> chosen_constants() const;
 
+	/// @brief The value of an input as the run reads it: each
+	/// uninterpreted constant it names, inside its `{ }` blocks too, at
+	/// the value the run chose. A constant the run has not chosen is chosen
+	/// first (choose_constant_at_first_sight).
+	result<tref> read_input_constants(tref value);
+
+	/// @brief Choose a value for @p var, an uninterpreted constant an input
+	/// names before the run has chosen it, and keep it. The owner has not
+	/// ruled on this case; the value is 0 of its type, as for a constant
+	/// a specification leaves free. The one place that choice is made.
+	result<bool> choose_constant_at_first_sight(tref var);
+
 	/// @brief Whether the data game's strategy chooses this run's outputs.
 	/// Its Mealy view, when it has one, is then `cached_solution`.
 	bool plays_data_game() const;

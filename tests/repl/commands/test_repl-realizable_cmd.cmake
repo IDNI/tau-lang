@@ -1474,3 +1474,19 @@ add_multiline_repl_test(realizable_cmd-control_weak_until_past_tester_run_refuse
 	"not executable"
 	STDIN "run 1 steps (o1[t]:bv[1] = <:c>) W (O (G (i1[t]:bv[1] = 1))).\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no choice of the uninterpreted constants" REQUIRES ltlsynt)
+# A run reads its tau-valued inputs with the constants at the values it
+# chose, inside the blocks too. The run chose <:c> := 0, so the first input
+# { <:c> != 0 } is 0 and the second { <:c> = 0 } is 1: o1 = 1, 0, 1, 0.
+# Each input was decided with the constant free: 0, 0, 1, 0.
+add_multiline_repl_test(realizable_cmd-run_input_reads_the_chosen_constant
+	"<:c> := 0.*o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0"
+	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
+	FAIL_REGEX "rror")
+# A constant an input names before the run has chosen it is chosen there,
+# once, and kept (not ruled by the owner: 0 of its type, as a constant the
+# specification leaves free): { <:a> = 0 } is 1, then { <:a> != 0 } is 0.
+add_multiline_repl_test(realizable_cmd-run_input_chooses_a_new_constant_once
+	"<:a> := 0.*o1\\[0\\] := 0.*o1\\[1\\] := 1"
+	STDIN "run 2 steps G ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))\\n<:a>:sbf = 0.\\n<:a>:sbf != 0.\\nq\\n"
+	FAIL_REGEX "rror|<:a> := .*<:a> := ")
+
