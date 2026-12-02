@@ -470,3 +470,25 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 }
+
+// review c15-api-20: the warning was added by the string overload of
+// get_interpreter only; a caller holding a tau_spec got none
+TEST_SUITE("early_time_api") {
+	TEST_CASE("get_interpreter from a tau_spec warns") {
+#ifdef _WIN32
+		REQUIRE( _putenv_s("TAU_EARLY_TIME_WARNINGS_TEMPORARY", "1") == 0 );
+#else
+		REQUIRE( setenv("TAU_EARLY_TIME_WARNINGS_TEMPORARY", "1", 1) == 0 );
+#endif
+		// read once: nothing in this suite asks it before
+		REQUIRE( early_time_warnings_on() );
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("always o1[t-1]:sbf = 0.") );
+		auto r = api<node_t>::get_interpreter(spec);
+		REQUIRE( r.has_value() );
+		std::stringstream os;
+		r.report().print(os);
+		CHECK( os.str().find("o1[t-1] is read at step 0")
+			!= std::string::npos );
+	}
+}
