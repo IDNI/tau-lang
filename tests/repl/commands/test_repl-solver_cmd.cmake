@@ -434,7 +434,10 @@ add_repl_test(solver_cmd-bv_min_disequation "solve --min (x:bv[3] != 0)"
 add_repl_test(solver_cmd-bv_max_below "solve --max (x:bv[3] <= {5}:bv[3])"
 	"x := \\{ 5 \\}:bv\\[3\\]")
 add_repl_test(solver_cmd-bv_max_product "solve --max (x:bv[3] * {2}:bv[3] = {4}:bv[3])"
-	"x := \\{ 6 \\}:bv\\[3\\]")
+	"x := \\{ 6 \\}:bv\\[3\\]" FLAGS --bv-widening false)
+# without the wrap only x = 2 doubles to 4
+add_repl_test(solver_cmd-bv_max_product_widened "solve --max (x:bv[3] * {2}:bv[3] = {4}:bv[3])"
+	"x := \\{ 2 \\}:bv\\[3\\]")
 add_repl_test(solver_cmd-bv_min_above "solve --min (x:bv[8] >= {7}:bv[8])"
 	"x := \\{ 7 \\}:bv\\[8\\]")
 add_repl_test(solver_cmd-bv_max_shift "solve --max ((x:bv[8] >> {1}:bv[8]) = {0}:bv[8])"
@@ -448,7 +451,10 @@ add_repl_test(solver_cmd-bv_min_over_paths "solve --min (x:bv[3] = {6}:bv[3] || 
 add_repl_test(solver_cmd-bv_max_over_paths "solve --max (x:bv[3] = {4}:bv[3] || x:bv[3] <= {6}:bv[3] && x:bv[3] != {6}:bv[3])"
 	"x := \\{ 5 \\}:bv\\[3\\]")
 add_repl_test(solver_cmd-bv_max_two_variables "solve --max (x:bv[4] + y:bv[4] = {3}:bv[4])"
-	"x := \\{ 15 \\}:bv\\[4\\]")
+	"x := \\{ 15 \\}:bv\\[4\\]" FLAGS --bv-widening false)
+# without the wrap x + y = 3 bounds x by 3
+add_repl_test(solver_cmd-bv_max_two_variables_widened "solve --max (x:bv[4] + y:bv[4] = {3}:bv[4])"
+	"x := \\{ 3 \\}:bv\\[4\\]")
 add_repl_test(solver_cmd-bv_min_type_option "solve --min --bv[3] (x != 0)"
 	"x := \\{ 1 \\}:bv\\[3\\]" REQUIRES bv)
 add_repl_test(solver_cmd-bv_min_unsat "solve --min (x:bv[3] = {1}:bv[3] && x:bv[3] = {2}:bv[3])"
