@@ -873,26 +873,26 @@ std::string refusal_of(tref spec, const trefs& session_defs) {
 	return {};
 }
 
-// The definitions of session_defs that spec calls, directly or through
-// another of them, and that spec does not define itself.
+// The definitions of session_defs that spec may call, directly or through
+// another of them: every one whose head has the name of a call. Which head
+// a call matches depends on its offsets and argument patterns (`g[0](y)`,
+// `h(0)`), and a definition of the specification does not hide a stored
+// one of another head (`g(y)` beside a stored `g[0](y)`); that match is
+// not decided here, so every candidate is inspected.
 template <NodeType node>
 trefs called_session_defs(tref spec, const trefs& session_defs) {
 	using tau = tree<node>;
-	std::set<std::string> own;
-	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>))
-		if (tau::get(d).children_size()) own.insert(
-			ref_key<node>(tau::get(d).child(0)));
 	trefs out;
 	std::set<std::string> seen;
 	trefs todo = tau::get(spec).select_all(is<node, tau::ref>);
 	while (!todo.empty()) {
-		const std::string name = ref_key<node>(todo.back());
+		const std::string name = ref_name<node>(todo.back());
 		todo.pop_back();
-		if (own.contains(name) || !seen.insert(name).second) continue;
+		if (!seen.insert(name).second) continue;
 		for (tref d : session_defs) {
 			const auto& t = tau::get(d);
 			if (!t.is(tau::rec_relation) || t.children_size() < 2
-				|| ref_key<node>(t.child(0)) != name) continue;
+				|| ref_name<node>(t.child(0)) != name) continue;
 			out.push_back(d);
 			trefs more = tau::get(t.child(1)).select_all(is<node, tau::ref>);
 			todo.insert(todo.end(), more.begin(), more.end());

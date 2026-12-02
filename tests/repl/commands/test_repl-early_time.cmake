@@ -105,6 +105,14 @@ add_multiline_repl_test(early_time-explicit_reads_session_definitions
 add_multiline_repl_test(early_time-explicit_resolves_session_definition_by_arity
 	"not rewritten: a definition that reads back, g"
 	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. G g(0)" NO_FAIL_REGEX)
+# nor do g(y) and h(1) hide a stored g[0](y) or h(0) (third review: the
+# formula was printed unchanged, T today and F from step 0)
+add_multiline_repl_test(early_time-explicit_sees_indexed_session_head
+	"not rewritten: a definition that reads back, g"
+	"g[0](y) := o1[t-1] = y" "explicit g(y) := y = 0. G g[0](0)" NO_FAIL_REGEX)
+add_multiline_repl_test(early_time-explicit_sees_pattern_session_head
+	"not rewritten: a definition that reads back, h"
+	"h(0) := o1[t-1] = 0" "explicit h(1) := T. G h(0)" NO_FAIL_REGEX)
 add_multiline_repl_test(early_time-explicit_refuses_session_definition_that_reads_back
 	"not rewritten: a definition that reads back, h"
 	"h(y) := o1[t-1] = y" "explicit G h(0)" NO_FAIL_REGEX)

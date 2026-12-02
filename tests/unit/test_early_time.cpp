@@ -433,6 +433,16 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( !rewrite_explicit_time<node_t>(written("g(x, z) := x = z. "
 			"G g(0)"), false, trefs{ tau::get(written("g(y) := o1[t-1] = y. "
 			"T")).find_top(is<node_t, tau::rec_relation>) }).has_value() );
+		// a stored indexed head and a stored head with an argument pattern
+		// are not hidden by a definition of the same name either (third
+		// review): both read back, both are refused
+		CHECK( !rewrite_explicit_time<node_t>(written("g(y) := y = 0. "
+			"G g[0](0)"), false, trefs{ tau::get(written("g[0](y) := "
+			"o1[t-1] = y. T")).find_top(is<node_t, tau::rec_relation>) })
+			.has_value() );
+		CHECK( !rewrite_explicit_time<node_t>(written("h(1) := T. G h(0)"),
+			false, trefs{ tau::get(written("h(0) := o1[t-1] = 0. T"))
+			.find_top(is<node_t, tau::rec_relation>) }).has_value() );
 		// without them the call is refused, as before
 		CHECK( !rewrite_explicit_time<node_t>(written("G g(o1[t-1])"))
 			.has_value() );
