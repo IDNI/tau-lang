@@ -534,7 +534,7 @@ add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
 # the initial point itself. UNKNOWN, never the T these gave.
 add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 	"fragment ctl_star. sat { <:c>:sbf = 1 && E(F(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0"
-	"UNKNOWN|%1: F" FAIL_REGEX "%1: T" REQUIRES ltlsynt sbf)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
