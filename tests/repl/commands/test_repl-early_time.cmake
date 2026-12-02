@@ -1,0 +1,100 @@
+#
+# The early-time rule (src/early_time.h): the warning about a stream read
+# asked before the step it exists, behind its temporary switch, and the
+# `explicit` command, which writes today's start of each statement into a
+# specification.
+#
+
+include(add_repl_test)
+
+set(_early ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=1)
+set(_warn "o1\\[t-1\\] is read at step 0, where it does not exist; the atom is false there")
+
+# the always part shifted forward
+add_repl_test(early_time-explicit_shifts
+	"explicit G o1[t-1] = 0"
+	"always o1\\[t\\] = 0" NO_TRACE)
+
+# its statements start together, at the deepest lookback
+add_repl_test(early_time-explicit_always_part_together
+	"explicit (G o1[t] = 1) && (G o2[t] = o2[t-2])"
+	"always o1\\[t\\+2\\] = 1 && always o2\\[t\\+2\\] = o2\\[t\\]" NO_TRACE)
+
+# a time constraint in one of them: every one guarded
+add_repl_test(early_time-explicit_guards_together
+	"explicit (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])"
+	"always \\(\\[t > 0\\] && \\[t != 5\\] -> o1\\[t\\] = 1\\) && always \\(\\[t > 0\\] -> o2\\[t\\] = o2\\[t-1\\]\\)"
+	NO_TRACE)
+
+# a sometimes statement at its own lookback
+add_repl_test(early_time-explicit_sometimes
+	"explicit (G o1[t] = o1[t-1]) && (F o2[t-2] = 1)"
+	"always o1\\[t\\+1\\] = o1\\[t\\] && F o2\\[t\\] = 1" NO_TRACE)
+
+# the printed rewrite of explicit_guards_together read back: no warning
+add_repl_test(early_time-explicit_round_trip
+	"sat always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1])"
+	": T" FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
+
+# the warning, with both forms, while switched on
+add_repl_test(early_time-warning_when_switched_on
+	"sat G o1[t-1] = 0"
+	"${_warn}\\.\n  If you mean it from step 1 on, write: always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\)\n  or shifted forward: always o1\\[t\\] = 0"
+	NO_TRACE ${_early})
+
+# the warning changes no verdict
+add_repl_test(early_time-same_verdict_switched_on
+	"sat (G o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early})
+add_repl_test(early_time-same_unsat_verdict_switched_on
+	"sat (G o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early})
+
+# off by default
+add_repl_test(early_time-no_warning_by_default
+	"sat G o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE)
+
+# covered reads: no warning
+add_repl_test(early_time-guarded_read_no_warning
+	"sat G ([t > 0] -> o1[t-1] = 0)" ": T"
+	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
+add_repl_test(early_time-forward_read_no_warning
+	"sat G o1[t+1] = o1[t]" ": T"
+	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
+
+# a past operator does not keep the bound
+add_repl_test(early_time-past_operator_needs_its_own_guard
+	"sat G ([t > 0] -> H (o1[t-1] = 0))"
+	"o1\\[t-1\\] is read at step 0" NO_TRACE ${_early})
+
+# a definition body, and the other commands that take a specification
+add_multiline_repl_test(early_time-definition_warns
+	"o1\\[t-1\\] is read at step 0"
+	"p(x) := o1[t-1] = x" ${_early})
+add_repl_test(early_time-normalize_warns
+	"normalize G o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
+add_repl_test(early_time-run_warns
+	"run 1 steps G o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
+
+add_repl_test(early_time-help
+	"help explicit" "the explicit command prints a specification" NO_TRACE)
+
+# valid reads a formula by the clauses of its negation: explicit_valid
+# swaps the polarities, so the G on the left starts with the always part
+# and the one on the right at its own lookback (0)
+add_repl_test(early_time-explicit_valid_swaps
+	"explicit_valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))"
+	"always \\(\\[t > 0\\] -> o1\\[t\\] = 0\\) && always \\(\\[t > 0\\] -> o2\\[t-1\\] = 1\\) -> always o1\\[t\\] = 0"
+	NO_TRACE)
+# and the rewrite keeps the verdict valid gives today (F: o1[0] is free on
+# the left, not on the right)
+add_repl_test(early_time-explicit_valid_same_verdict
+	"valid always ([t > 0] -> o1[t] = 0) && always ([t > 0] -> o2[t-1] = 1) -> always o1[t] = 0"
+	": F" NO_TRACE)
+add_repl_test(early_time-valid_verdict_today
+	"valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))"
+	": F" NO_TRACE)
+
+# a read under a past operator: its own guard, read as if the system chose
+# the value before step 0
+add_repl_test(early_time-explicit_past_operator
+	"explicit G (o1[t] = 1 -> O (o2[t-1] = 1))"
+	"T S \\(\\[t > 0\\] && o2\\[t-1\\] = 1\\)" NO_TRACE)
