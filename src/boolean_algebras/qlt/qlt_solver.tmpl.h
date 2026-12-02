@@ -37,7 +37,10 @@ std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
 				return lo;
 			continue; // empty degenerate interval
 		}
-		return lo.midpoint(hi);
+		// the simplest rational of the gap: a value picked again and
+		// again from a gap that narrows must not double in size
+		if (auto m = lo.simplest_between(hi)) return m;
+		continue;
 	}
 	return {};
 }
@@ -68,37 +71,13 @@ namespace qlt_dlo_detail {
 // stronger, so the closure keeps the max.
 enum class rel : uint8_t { none = 0, le = 1, lt = 2 };
 
-// The greatest integer not above r (r.q > 0).
-inline qlt_rational floor_int(const qlt_rational& r) {
-	return qlt_rational(r.p / r.q - (r.p < 0 && r.p % r.q != 0 ? 1 : 0), 1);
-}
-
-// A rational strictly inside (lo, hi) -- either side optional (unbounded) --
-// not contained in `used`. Integers are preferred for readable models.
+// A rational strictly inside (lo, hi), not in `used`: qlt_pick_point.
 inline std::optional<qlt_rational> pick_between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi,
 	const std::vector<qlt_rational>& used)
 {
-	auto is_used = [&](const qlt_rational& r) {
-		return std::find(used.begin(), used.end(), r) != used.end();
-	};
-	auto inside = [&](const qlt_rational& r) {
-		return (!lo || *lo < r) && (!hi || r < *hi);
-	};
-	qlt_rational c = lo
-		? floor_int(*lo).add(qlt_rational(1, 1))
-		: hi ? floor_int(*hi).add(qlt_rational(hi->q == 1 ? -1 : 0, 1))
-		: qlt_rational(0, 1);
-	const qlt_rational step(lo || !hi ? 1 : -1, 1);
-	for (size_t i = 0; i <= used.size() && inside(c); ++i, c = c.add(step))
-		if (!is_used(c)) return c;
-	// An unbounded side has a free integer among the first ones past it;
-	// bounded on both sides, bisect towards lo.
-	if (!lo || !hi) return std::nullopt;
-	auto m = lo->midpoint(*hi);
-	while (is_used(m)) m = lo->midpoint(m);
-	return m;
+	return qlt_pick_point(lo, hi, used);
 }
 
 } // namespace qlt_dlo_detail

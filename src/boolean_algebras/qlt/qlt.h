@@ -175,6 +175,14 @@ struct qlt_rational {
 
 	/// Midpoint between two finite rationals: (p1/q1 + p2/q2) / 2, exactly.
 	qlt_rational midpoint(const qlt_rational& o) const;
+	/// The simplest rational strictly between two finite rationals, this
+	/// one below @p o: the one of least denominator, which is the integer
+	/// nearest to 0 when integers lie there and else the fraction their
+	/// continued fractions give. A point taken this way stays small when a
+	/// gap is narrowed step after step, where a midpoint doubles its
+	/// denominator each time. Iterative, one division per partial quotient.
+	/// nullopt when this is not below @p o or either is not finite.
+	std::optional<qlt_rational> simplest_between(const qlt_rational& o) const;
 	/// Sum of two finite rationals, exactly.
 	qlt_rational add(const qlt_rational& o) const;
 
@@ -366,6 +374,19 @@ std::ostream& operator<<(std::ostream& os, const qlt& q);
 /// (`3`, `-1/2`, `0.45`, `2e-3`); nullopt for any other text, a name or an
 /// infinity included. The entry point for a numeral written without braces.
 std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text);
+
+/// The point the qlt solvers give a variable strictly inside (lo, hi),
+/// either side optional, that is not in @p used: the first integer past
+/// lo (or, with hi alone, the last one before hi; 0 with neither) that is
+/// inside and free, else the simplest rational of the gap
+/// (qlt_rational::simplest_between) and, when that is in use, of each part
+/// beside it, breadth first. nullopt when the gap is empty or every
+/// candidate is used. The one function that picks a qlt value: the order
+/// solver and the data game (dense_order_between) both call it.
+std::optional<qlt_rational> qlt_pick_point(
+	const std::optional<qlt_rational>& lo,
+	const std::optional<qlt_rational>& hi,
+	const std::vector<qlt_rational>& used = {});
 
 /// Why a literal that is not one rational (an interval, a union, top or
 /// bot) is refused as a qlt constant.

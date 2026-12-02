@@ -105,9 +105,10 @@ TEST_SUITE("qlt_codegen") {
 		CHECK(has(*w, "qlt_rational(-9223372036854775807LL, 1LL)"));
 	}
 
-	// The point below the least long long, and the midpoint of these two
-	// reciprocals, whose denominator is past long long, are exact: a part
-	// that does not fit a long long literal is read from its digits.
+	// The point below the least long long, and the simplest rational
+	// between the neighbours 1/(2^62 + 1) and 1/2^62, 2/(2^63 + 1), whose
+	// denominator is past long long, are exact: a part that does not fit a
+	// long long literal is read from its digits.
 	TEST_CASE("an open ray below the least long long has a witness past it") {
 		auto w = witness_of("o1[t]:qlt < {-9223372036854775808}:qlt");
 		REQUIRE(w.has_value());
@@ -115,24 +116,31 @@ TEST_SUITE("qlt_codegen") {
 			"\"-9223372036854775809\"), 1LL)"));
 	}
 
-	TEST_CASE("a gap whose midpoint is past long long has it as a witness") {
+	TEST_CASE("a gap is witnessed by its simplest rational") {
 		auto w = witness_of("o1[t]:qlt > {1/4000000009}:qlt "
 			"&& o1[t]:qlt < {1/4000000007}:qlt");
 		REQUIRE(w.has_value());
-		CHECK(has(*w, "qlt_rational(4000000008LL, "
+		CHECK(has(*w, "qlt_rational(1LL, 4000000008LL)"));
+	}
+
+	TEST_CASE("a gap whose simplest rational is past long long has it as a witness") {
+		auto w = witness_of("o1[t]:qlt > {1/4611686018427387905}:qlt "
+			"&& o1[t]:qlt < {1/4611686018427387904}:qlt");
+		REQUIRE(w.has_value());
+		CHECK(has(*w, "qlt_rational(2LL, "
 			"*::idni::tau_lang::big_int::from_string("
-			"\"16000000064000000063\"))"));
+			"\"9223372036854775809\"))"));
 	}
 
 	TEST_CASE("an output whose witness is past long long gets it exactly"
 		* doctest::skip(!ltlsynt_available())) {
-		auto sol = synth("G(o1[t]:qlt > {1/4000000009}:qlt "
-			"&& o1[t]:qlt < {1/4000000007}:qlt)");
+		auto sol = synth("G(o1[t]:qlt > {1/4611686018427387905}:qlt "
+			"&& o1[t]:qlt < {1/4611686018427387904}:qlt)");
 		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol);
 		REQUIRE(d.has_value());
 		std::ostringstream os;
 		emit_program(*d, os);
-		CHECK(has(os.str(), "16000000064000000063"));
+		CHECK(has(os.str(), "9223372036854775809"));
 	}
 }

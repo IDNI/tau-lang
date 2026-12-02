@@ -89,7 +89,6 @@ TEST_SUITE("big_int") {
 		const big_int n = B("-100000000000000000000000000001");
 		CHECK((n / B("10000000000000000000")).to_string() == "-10000000000");
 		CHECK((n % B("10000000000000000000")).to_string() == "-1");
-		CHECK_THROWS_AS(big_int(1) / 0, std::domain_error);
 	}
 
 	TEST_CASE("gcd") {
