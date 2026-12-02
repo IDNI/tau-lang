@@ -50,12 +50,6 @@ tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
 	// `A`, `E` alike; `-T ::= F` and `-F ::= T`.
 	if (tref c = unary_cte(ch, r,
 		!logic_operator(ch).is(tau::wff_semantic_neg))) return c;
-	// `always ψ` and `sometimes ψ` of a rigid ψ are ψ, also at the top
-	// level, where a bare ψ holds at every step.
-	if ((logic_operator(ch).is(tau::wff_always)
-		|| logic_operator(ch).is(tau::wff_sometimes))
-		&& is_rigid_wff<node>(arg1_fm(ch).get()))
-		return tau::get(arg1_fm(ch).get(), r);
 	return tau::get_raw(v, ch, len, r);
 }
 
