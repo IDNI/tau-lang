@@ -7,9 +7,13 @@
 // relations `t = c`, `t < c` and `lo <= t <= hi`:
 // - Tau decides `ex x ex y (t R c)` and `all x all y (t R c)`, compared
 //   with enumerating every value of x and y;
-// - for every fourth term, Tau also decides `x = a && y = b && t R c` for
-//   every value a, b, so that a wrong value at one assignment cannot hide
-//   behind the aggregates.
+// - Tau decides, in one valid formula per term, its exact value (or that
+//   it has none) at every assignment, with the binders as written and
+//   renamed, so a wrong value at one assignment cannot hide behind the
+//   aggregates;
+// - for terms that divide, two partial atoms (the second at x') under
+//   `||`, `&&` and negation, and as arguments of a predicate;
+// - malformed literals and impossible widths are refused.
 // The arithmetic is:
 // - `overflow off`: exact integer arithmetic, each term of the width the
 //   typing rule gives it (the untyped literal `0` adds no width), a division
@@ -19,6 +23,7 @@
 
 #include "test_integration-satisfiability_helper.h"
 
+#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -223,49 +228,64 @@ std::vector<term> terms() {
 
 enum class rel { eq, lt, interval };
 
+/// The bound variables' names: `x y`, or renamed (alpha) `u v`.
+struct names { std::string x = "x", y = "y"; };
+
+std::string rename(const std::string& s, const names& n) {
+	if (n.x == "x") return s;
+	std::string o;
+	for (size_t i = 0; i < s.size(); ++i) {
+		const bool word = (i == 0 || !std::isalnum(static_cast<unsigned char>(s[i - 1])))
+			&& (i + 1 == s.size() || !std::isalnum(static_cast<unsigned char>(s[i + 1])));
+		if (word && s[i] == 'x') o += n.x;
+		else if (word && s[i] == 'y') o += n.y;
+		else o += s[i];
+	}
+	return o;
+}
+
+/// The value of @p t at x, y in the mode @p off; nullopt when undefined.
+std::optional<u64> value_at(const term& t, u64 x, u64 y, widths W, bool off) {
+	if (off) return eval_off(t, x, y, W);
+	return eval_on(t, x, y, W.x);
+}
+
+/// A constant of width @p w, or the untyped 0 for width 0.
+std::string cst(u64 v, size_t w) {
+	if (w == 0) return "0";
+	return "{" + std::to_string(v) + "}:bv[" + std::to_string(w) + "]";
+}
+
 // Checks Tau against enumeration for the term @p t at the widths @p W, under
-// @p off, with the relation @p r; @p each also checks every assignment.
-void check(const term& t, widths W, bool off, rel r, bool each) {
+// @p off, with the relation @p r.
+void check(const term& t, widths W, bool off, rel r) {
 	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
 	if (!wo || *wo == 0 || *wo > 12) return;
 	const size_t w = *wo;
 	const u64 lo = 1, hi = u64{ 1 } << (w - 1);
 	auto holds_at = [&](u64 x, u64 y) {
-		u64 v;
-		if (off) {
-			auto e = eval_off(t, x, y, W);
-			if (!e) return false;
-			v = *e;
-		} else v = eval_on(t, x, y, W.x);
+		auto v = value_at(t, x, y, W, off);
+		if (!v) return false;
 		switch (r) {
-		case rel::eq: return v == lo;
-		case rel::lt: return v < hi;
-		case rel::interval: return lo <= v && v <= hi;
+		case rel::eq: return *v == lo;
+		case rel::lt: return *v < hi;
+		case rel::interval: return lo <= *v && *v <= hi;
 		}
 		return false;
 	};
-	auto c = [&](u64 v) {
-		return "{" + std::to_string(v) + "}:bv[" + std::to_string(w) + "]";
-	};
 	const std::string ts = "(" + str(t, W) + ")";
-	const std::string atom = r == rel::eq ? ts + " = " + c(lo)
-		: r == rel::lt ? ts + " < " + c(hi)
-		: c(lo) + " <= " + ts + " <= " + c(hi);
+	const std::string atom = r == rel::eq ? ts + " = " + cst(lo, w)
+		: r == rel::lt ? ts + " < " + cst(hi, w)
+		: cst(lo, w) + " <= " + ts + " <= " + cst(hi, w);
 	const std::string wx = std::to_string(W.x), wy = std::to_string(W.y);
 	bool exists = false, forall = true;
-	idni::tau_lang::overflow_mode_scope mode(off);
-	CAPTURE(off);
 	for (u64 x = 0; x <= mask(W.x); ++x) for (u64 y = 0; y <= mask(W.y); ++y) {
 		const bool h = holds_at(x, y);
 		exists = exists || h;
 		forall = forall && h;
-		if (!each) continue;
-		const std::string one = "x:bv[" + wx + "] = {" + std::to_string(x)
-			+ "}:bv[" + wx + "] && y:bv[" + wy + "] = {" + std::to_string(y)
-			+ "}:bv[" + wy + "] && " + atom + ".";
-		CAPTURE(one);
-		CHECK(sat_or_fail(one.c_str()) == h);
 	}
+	idni::tau_lang::overflow_mode_scope mode(off);
+	CAPTURE(off);
 	const std::string ex = "ex x:bv[" + wx + "] ex y:bv[" + wy + "] ("
 		+ atom + ").";
 	const std::string all = "all x:bv[" + wx + "] all y:bv[" + wy + "] ("
@@ -276,28 +296,213 @@ void check(const term& t, widths W, bool off, rel r, bool each) {
 	CHECK(sat_or_fail(all.c_str()) == forall);
 }
 
-void run(bool off) {
-	size_t i = 0;
-	for (const auto& t : terms()) {
-		const bool each = i % 4 == 0;
-		for (size_t W : { size_t{ 2 }, size_t{ 3 } }) {
-			check(t, { W, W }, off, rel::eq, each && W == 2);
-			check(t, { W, W }, off, rel::lt, false);
-			check(t, { W, W }, off, rel::interval, false);
+// The value of @p t at every assignment, one valid formula per value of x:
+// for each y the term has its exact value, or no value (an undefined term
+// makes both `t = 0` and `t != 0` false). Checked with the binders as
+// written and renamed. A formula per row keeps each one small: a single
+// table of all assignments took minutes per term in a Devel build.
+void check_values(const term& t, widths W, bool off) {
+	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
+	if (!wo || *wo > 12) return;
+	const size_t w = *wo;
+	const std::string wx = std::to_string(W.x), wy = std::to_string(W.y);
+	idni::tau_lang::overflow_mode_scope mode(off);
+	CAPTURE(off);
+	for (const names& n : { names{}, names{ "u", "v" } }) {
+		const std::string ts = "(" + rename(str(t, W), n) + ")";
+		for (u64 x = 0; x <= mask(W.x); ++x) {
+			std::string row;
+			for (u64 y = 0; y <= mask(W.y); ++y) {
+				auto v = value_at(t, x, y, W, off);
+				const std::string at = n.y + " = {" + std::to_string(y)
+					+ "}:bv[" + wy + "]";
+				const std::string val = v
+					? ts + " = " + cst(*v, w)
+					: "!(" + ts + " = " + cst(0, w) + ") && !(" + ts
+						+ " != " + cst(0, w) + ")";
+				row += (row.empty() ? "" : " || ") + ("(" + at + " && " + val + ")");
+			}
+			const std::string f = "all " + n.x + ":bv[" + wx + "] all " + n.y
+				+ ":bv[" + wy + "] (" + n.x + " != {" + std::to_string(x)
+				+ "}:bv[" + wx + "] || " + row + ").";
+			CAPTURE(f);
+			CHECK(sat_or_fail(f.c_str()));
 		}
-		// inputs of different widths: only `overflow off` types them
-		if (off) check(t, { 2, 3 }, off, i % 2 ? rel::lt : rel::eq, false);
-		++i;
+	}
+}
+
+// Satisfiability of a spec whose main formula calls its own definitions:
+// the definitions are applied first (spec_or_fail keeps the main formula
+// only).
+bool sat_with_definitions(const std::string& s) {
+	auto parsed = tau::get(s.c_str());
+	REQUIRE( parsed.has_value() );
+	auto nso = get_nso_rr<node_t>(parsed.value());
+	REQUIRE( nso.has_value() );
+	auto fm = nso_rr_apply<node_t>(nso.value());
+	REQUIRE( fm.has_value() );
+	return sat_or_fail(fm.value());
+}
+
+// Two partial atoms, `t = c` and `t2 = c` with t2 the term at x' in place
+// of x, under `||`, `&&` and negation, and as arguments of a predicate:
+// each atom is false where its term has no value, its negation true.
+void check_pairs(const term& t, widths W, bool off) {
+	if (W.x != W.y) return;
+	const term t2 = [&] {
+		std::function<term(const term&)> sub = [&](const term& a) -> term {
+			if (a.o == op::x) return un(op::neg, leaf(op::x));
+			term b{ a.o, {} };
+			for (const auto& c : a.ch) b.ch.push_back(sub(c));
+			return b;
+		};
+		return sub(t);
+	}();
+	auto w1 = off ? width_off(t, W) : std::optional<size_t>{ W.x };
+	auto w2 = off ? width_off(t2, W) : std::optional<size_t>{ W.x };
+	if (!w1 || !w2 || *w1 > 12 || *w2 > 12) return;
+	const std::string ws = std::to_string(W.x);
+	const std::string a1 = "(" + str(t, W) + ") = " + cst(0, *w1);
+	const std::string a2 = "(" + str(t2, W) + ") = " + cst(0, *w2);
+	auto atom_at = [&](const term& tt, u64 x, u64 y) {
+		auto v = value_at(tt, x, y, W, off);
+		return v && *v == 0;
+	};
+	auto defined_at = [&](const term& tt, u64 x, u64 y) {
+		return value_at(tt, x, y, W, off).has_value();
+	};
+	struct form { std::string text; std::function<bool(u64, u64)> holds; };
+	std::vector<form> forms = {
+		{ "(" + a1 + ") || (" + a2 + ")",
+			[&](u64 x, u64 y) { return atom_at(t, x, y) || atom_at(t2, x, y); } },
+		{ "!(" + a1 + ") && (" + a2 + ")",
+			[&](u64 x, u64 y) { return !atom_at(t, x, y) && atom_at(t2, x, y); } },
+		{ "!((" + a1 + ") && (" + a2 + "))",
+			[&](u64 x, u64 y) { return !(atom_at(t, x, y) && atom_at(t2, x, y)); } },
+	};
+	// a predicate argument has a value or makes its call false
+	if (*w1 > 0 && *w1 == *w2) {
+		const std::string pw = std::to_string(*w1);
+		forms.push_back({ "q" + pw + "(" + str(t, W) + ") || q" + pw
+			+ "(" + str(t2, W) + ")",
+			[&](u64 x, u64 y) { return defined_at(t, x, y) || defined_at(t2, x, y); } });
+	}
+	idni::tau_lang::overflow_mode_scope mode(off);
+	CAPTURE(off);
+	for (const auto& f : forms) {
+		bool exists = false, forall = true;
+		for (u64 x = 0; x <= mask(W.x); ++x) for (u64 y = 0; y <= mask(W.y); ++y) {
+			const bool h = f.holds(x, y);
+			exists = exists || h;
+			forall = forall && h;
+		}
+		const std::string defs = *w1 > 0
+			? "q" + std::to_string(*w1) + "(a:bv[" + std::to_string(*w1)
+				+ "]) := T. " : "";
+		const std::string ex = defs + "ex x:bv[" + ws + "] ex y:bv[" + ws
+			+ "] (" + f.text + ").";
+		const std::string all = defs + "all x:bv[" + ws + "] all y:bv[" + ws
+			+ "] (" + f.text + ").";
+		CAPTURE(ex);
+		CHECK(sat_with_definitions(ex) == exists);
+		CAPTURE(all);
+		CHECK(sat_with_definitions(all) == forall);
+	}
+}
+
+/// Whether @p s is refused: it does not parse, or does not type.
+bool refused(const char* s) {
+	auto parsed = tau::get(s);
+	if (!parsed.has_value() || !parsed.value()) return true;
+	auto nso = get_nso_rr<node_t>(parsed.value());
+	return !nso.has_value();
+}
+
+bool has_division(const term& t) {
+	if (t.o == op::div || t.o == op::mod) return true;
+	for (const auto& c : t.ch) if (has_division(c)) return true;
+	return false;
+}
+
+// The parts of the oracle, one doctest case each (see TEST_SUITE below).
+// Verdicts and pairs run at the widths (2,2) and (3,3); values run at the
+// widths @p W only. Inputs of different widths (x and y of different
+// widths) are typed by `overflow off` only.
+enum class part { verdicts, values, pairs };
+
+void run(bool off, part p, widths W = { 0, 0 }) {
+	const bool mixed = W.x != W.y;
+	for (const auto& t : terms()) switch (p) {
+	case part::verdicts:
+		for (size_t w : { size_t{ 2 }, size_t{ 3 } }) {
+			check(t, { w, w }, off, rel::eq);
+			check(t, { w, w }, off, rel::lt);
+			check(t, { w, w }, off, rel::interval);
+		}
+		break;
+	case part::values:
+		if (mixed) check(t, W, off, rel::eq);
+		check_values(t, W, off);
+		break;
+	case part::pairs:
+		if (has_division(t))
+			for (size_t w : { size_t{ 2 }, size_t{ 3 } })
+				check_pairs(t, { w, w }, off);
+		break;
 	}
 }
 
 } // namespace
 
+// The cases run as separate ctest shards (TAU_TEST_SHARDS_ in
+// tests/CMakeLists.txt): one per case, in this order.
 TEST_SUITE("overflow oracle") {
-	TEST_CASE("overflow off: exact arithmetic over bv[2] and bv[3]") {
-		run(true);
+	TEST_CASE("overflow off: verdicts over bv[2] and bv[3]") {
+		run(true, part::verdicts);
 	}
-	TEST_CASE("overflow on: modular arithmetic over bv[2] and bv[3]") {
-		run(false);
+	TEST_CASE("overflow off: the value at every assignment, bv[2]") {
+		run(true, part::values, { 2, 2 });
+	}
+	TEST_CASE("overflow off: the value at every assignment, bv[3]") {
+		run(true, part::values, { 3, 3 });
+	}
+	TEST_CASE("overflow off: partial atom pairs") {
+		run(true, part::pairs);
+	}
+	TEST_CASE("overflow off: mixed input widths, x:bv[2] and y:bv[3]") {
+		run(true, part::values, { 2, 3 });
+	}
+	TEST_CASE("overflow off: mixed input widths, x:bv[3] and y:bv[2]") {
+		run(true, part::values, { 3, 2 });
+	}
+	TEST_CASE("overflow on: verdicts over bv[2] and bv[3]") {
+		run(false, part::verdicts);
+	}
+	TEST_CASE("overflow on: the value at every assignment, bv[2]") {
+		run(false, part::values, { 2, 2 });
+	}
+	TEST_CASE("overflow on: the value at every assignment, bv[3]") {
+		run(false, part::values, { 3, 3 });
+	}
+	TEST_CASE("overflow on: partial atom pairs") {
+		run(false, part::pairs);
+	}
+	TEST_CASE("overflow off: malformed literals and impossible widths are refused") {
+		idni::tau_lang::overflow_mode_scope mode(true);
+		for (const char* s : {
+			"ex x:bv[2] (x / {4}:bv[2] = 0).",
+			"ex x:bv[2] (0 / {4}:bv[2] = 0).",
+			"ex x:bv[2] ex y:bv[3] ((x & y) = {1}:bv[2]).",
+			"ex x:bv[2] ex y:bv[2] (x + y = {1}:bv[2]).",
+			"ex x:bv[2] ex y:bv[2] (x * y = {1}:bv[3]).",
+			"ex x:bv[2] ex y:bv[2] (x << y = {1}:bv[2]).",
+			"ex x:bv[2] (x << {4}:bv[2] = {1}:bv[6]).",
+			"ex x:bv[2] (x - {1}:bv[2] = {1}:bv[3]).",
+			"ex x:bv[2] ((0 !& 0) * x = {1}:bv[2]).",
+			"ex x:bv[65536] (x = {1}:bv[2]).",
+		}) {
+			CAPTURE(s);
+			CHECK(refused(s));
+		}
 	}
 }
