@@ -236,32 +236,45 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	return r.with_value(clause);
 }
 
-// The atom `o<n>[t]:tau = 0` of an output stream that no formula of
-// @p avoid reads and that the session has not declared (a declared stream
-// has its own type, and the value would not read back). A tau constant is a
-// closed specification: its streams are its own, so a stream it does not
-// read splits it. An uninterpreted constant does not: it is one symbol of
-// the signature in every constant, and once its value is fixed a test of it
-// holds of every program or of none.
+// The names of the streams @p f reads, also inside the tau constants it
+// holds (a nested constant is read back with the same type scope).
+template <NodeType node>
+void stream_names_read(tref f, std::set<std::string>& names) {
+	using tau = tree<node>;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		names.insert(get_var_name<node>(v));
+	for (tref c : tau::get(f).select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		const auto& tc = tau::get(c);
+		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (tref m = node::ba::unpack_tau_ba(tc.get_ba_constant()))
+			stream_names_read<node>(m, names);
+	}
+}
+
+// The atom `o_split<n>[t]:tau = 0` of an output stream that no formula of
+// @p avoid reads, n the least such. A tau constant is a closed
+// specification: its streams are its own, so a stream it does not read
+// splits it. An uninterpreted constant does not: it is one symbol of the
+// signature in every constant, and once its value is fixed a test of it
+// holds of every program or of none. The name is a function of @p avoid
+// alone, never of what the session declared or read before (determinism):
+// the `o_split` family is the engine's, and the value it is printed in reads
+// back unless the session declared an `o_split` stream of another type.
 template <NodeType node>
 tref fresh_split_atom(const trefs& avoid) {
 	using tau = tree<node>;
 	std::set<std::string> names;
-	for (tref f : avoid)
-		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-			names.insert(get_var_name<node>(v));
-	const auto& ctx = *definitions<node>::instance().get_io_context();
-	for (const auto* streams : { &ctx.types, &ctx.inputs, &ctx.outputs })
-		for (const auto& [v, _] : *streams)
-			names.insert(get_var_name<node>(v->get()));
+	for (tref f : avoid) stream_names_read<node>(f, names);
 	size_t n = 1;
-	while (names.contains("o" + std::to_string(n))) ++n;
+	while (names.contains("o_split" + std::to_string(n))) ++n;
 	return tau::build_bf_eq_0(build_out_var_at_t<node>(
-		tau::build_var_name("o" + std::to_string(n)),
+		tau::build_var_name("o_split" + std::to_string(n)),
 		get_ba_type_id<node>(tau_type<node>())));
 }
 
-// The bad splitter of @p fm: `fm && o<n>[t]:tau = 0` for a stream that
+// The bad splitter of @p fm: `fm && o_split<n>[t]:tau = 0` for a stream that
 // neither @p fm nor @p avoid reads. The whole formula is guarded, not one of
 // its disjuncts: another disjunct may hold on every model of fm, and the
 // guarded formula would then be fm again. The fresh stream is free in fm,
@@ -565,13 +578,10 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 		LOG_DEBUG << "No clause splits, bad splitter on the always part";
 		// Conjunct always part with bad splitter
 		// If there is no always part, create one
-		tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
-		if (aw != nullptr) {
-			tref aw_bad_splitter = tau_bad_splitter_avoiding<BAs...>(
-						tau::get(aw)[0].first(), fm);
-			return r.with_value(rewriter::replace<node>(fm, aw,
-				tau::build_wff_always(aw_bad_splitter)));
-		} else return r.with_value(tau::build_wff_and(
+		// The guard goes on the complete formula, not into one always
+		// part: another part may cover every model on its own, and the
+		// guarded formula would be fm again.
+		return r.with_value(tau::build_wff_and(
 			tau::build_wff_always(tau_bad_splitter_avoiding<BAs...>(
 			tau::_T(), fm)), fm));
 	}
