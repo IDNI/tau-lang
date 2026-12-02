@@ -483,6 +483,9 @@ add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 add_repl_test(overflow_cmd-review4_written_width_out_of_range
 	"overflow off. sat x:bv[65536] / {1}:bv[2] = {3}:bv[2]"
 	"whose width is not a width the type can have" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review4_cap_on_every_width
+	"set bv-max-width 2. overflow off. sat {3}:bv[3] / {1}:bv[3] = {3}:bv[3]"
+	"over the cap bv-max-width = 2" ${_err} REQUIRES bv)
 # 2. widths
 add_repl_test(overflow_cmd-review4_square_width
 	"overflow off. sat x * x = {9}:bv[4]" "%1: T" REQUIRES bv)
