@@ -63,26 +63,34 @@
 namespace idni::tau_lang {
 
 /**
- * @brief TEMPORARY development switch of the early-time warnings.
+ * @brief Whether the early-time warnings are on: the TEMPORARY development
+ * switch, the environment variable `TAU_EARLY_TIME_WARNINGS_TEMPORARY`.
  *
- * When true, the REPL commands that take a specification, a spec file, `tau
+ * When on, the REPL commands that take a specification, a spec file, `tau
  * compile` and the updates of a run warn about each specification with a
  * read the early-time rule makes false (early_time_warning). Off by
  * default and on no option, help text or README table, because the engine
  * does not apply the rule yet: the step that does turns the warnings on
- * for good and deletes this switch. Tests set it directly or through the
- * environment variable `TAU_EARLY_TIME_WARNINGS_TEMPORARY=1`, read once.
+ * for good and deletes this switch. It is not an option of the options
+ * repository on purpose: the language owner allows one obviously temporary
+ * internal switch per development branch (December 2026), and a
+ * new option would change the option set that hosts such as the testnet
+ * pin. The variable is read once, so nothing writes the switch while it is
+ * read: `1` turns it on, unset, empty or `0` leaves it off, and any other
+ * value leaves it off with a warning (review c14-03, c16-08: `true` was off
+ * silently).
  */
-inline bool early_time_warnings_temporary = false;
-
-/// Whether the check is on: the switch, or the environment variable
-/// `TAU_EARLY_TIME_WARNINGS_TEMPORARY=1` (read once).
 inline bool early_time_warnings_on() {
-	static const bool env = [] {
+	static const bool on = [] {
 		const char* e = std::getenv("TAU_EARLY_TIME_WARNINGS_TEMPORARY");
-		return e && std::string(e) == "1";
+		const std::string v = e ? e : "";
+		if (v == "1") return true;
+		if (!v.empty() && v != "0") TAU_LOG_WARNING
+			<< "TAU_EARLY_TIME_WARNINGS_TEMPORARY=" << v << " is neither "
+			"1 nor 0; the early-time warnings stay off";
+		return false;
 	}();
-	return early_time_warnings_temporary || env;
+	return on;
 }
 
 /// The bound of a guard that cannot be met: everything under it is covered.

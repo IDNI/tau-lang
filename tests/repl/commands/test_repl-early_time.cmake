@@ -52,6 +52,17 @@ add_repl_test(early_time-same_unsat_verdict_switched_on
 add_repl_test(early_time-no_warning_by_default
 	"sat G o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE)
 
+# a value of the switch other than 1 or 0 is reported, not silently off
+# (review c14-03, c16-08)
+add_repl_test(early_time-switch_bad_value_reported
+	"sat G o1[t-1] = 0"
+	"TAU_EARLY_TIME_WARNINGS_TEMPORARY=true is neither 1 nor 0" NO_TRACE
+	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=true)
+add_repl_test(early_time-switch_zero_is_off
+	"sat G o1[t-1] = 0" ": T"
+	FAIL_REGEX "does not exist|neither 1 nor 0|Error" NO_TRACE
+	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=0)
+
 # covered reads: no warning
 add_repl_test(early_time-guarded_read_no_warning
 	"sat G ([t > 0] -> o1[t-1] = 0)" ": T"
