@@ -815,6 +815,17 @@ std::string ref_name(tref r) {
 	return s ? tau::get(s).get_string() : std::string();
 }
 
+// The signature a `ref` node calls or defines: its name and its number of
+// arguments, `g/1`. Definitions are told apart by it: a definition of
+// `g(x, z)` does not hide one of `g(y)`.
+template <NodeType node>
+std::string ref_key(tref r) {
+	using tau = tree<node>;
+	tref a = tau::get(r).find_top(is<node, tau::ref_args>);
+	return ref_name<node>(r) + "/" + std::to_string(
+		a ? tau::get(a).children_size() : 0);
+}
+
 // Why spec cannot be rewritten as a whole, "" when it can: a definition
 // is rewritten only at its call sites, after expansion, which this rewrite
 // does not see, so a definition that reads back or holds a past operator,
@@ -836,7 +847,7 @@ std::string refusal_of(tref spec, const trefs& session_defs) {
 		if (has_past_op<node>(t.child(1)))
 			return "a definition with a past operator, "
 				+ ref_name<node>(t.child(0));
-		defined.insert(ref_name<node>(t.child(0)));
+		defined.insert(ref_key<node>(t.child(0)));
 	}
 	trefs refs = tau::get(spec).select_all(is<node, tau::ref>);
 	for (tref d : session_defs) {
@@ -844,7 +855,7 @@ std::string refusal_of(tref spec, const trefs& session_defs) {
 		refs.insert(refs.end(), more.begin(), more.end());
 	}
 	for (tref r : refs)
-		if (!defined.contains(ref_name<node>(r)))
+		if (!defined.contains(ref_key<node>(r)))
 			return "a call of " + ref_name<node>(r)
 				+ ", whose definition is not in the specification";
 	for (tref x : tau::get(spec).select_all([](tref y) {
@@ -866,18 +877,18 @@ trefs called_session_defs(tref spec, const trefs& session_defs) {
 	std::set<std::string> own;
 	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>))
 		if (tau::get(d).children_size()) own.insert(
-			ref_name<node>(tau::get(d).child(0)));
+			ref_key<node>(tau::get(d).child(0)));
 	trefs out;
 	std::set<std::string> seen;
 	trefs todo = tau::get(spec).select_all(is<node, tau::ref>);
 	while (!todo.empty()) {
-		const std::string name = ref_name<node>(todo.back());
+		const std::string name = ref_key<node>(todo.back());
 		todo.pop_back();
 		if (own.contains(name) || !seen.insert(name).second) continue;
 		for (tref d : session_defs) {
 			const auto& t = tau::get(d);
 			if (!t.is(tau::rec_relation) || t.children_size() < 2
-				|| ref_name<node>(t.child(0)) != name) continue;
+				|| ref_key<node>(t.child(0)) != name) continue;
 			out.push_back(d);
 			trefs more = tau::get(t.child(1)).select_all(is<node, tau::ref>);
 			todo.insert(todo.end(), more.begin(), more.end());

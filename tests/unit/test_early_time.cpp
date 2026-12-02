@@ -423,6 +423,11 @@ TEST_SUITE("rewrite_explicit_time") {
 			== "always ([t > 0] -> g(o1[t-1]))." );
 		CHECK( !rewrite_explicit_time<node_t>(written("G h(0)"), false,
 			defs).has_value() );
+		// a definition of g with two arguments does not hide the stored
+		// g with one, which reads back (second review)
+		CHECK( !rewrite_explicit_time<node_t>(written("g(x, z) := x = z. "
+			"G g(0)"), false, trefs{ tau::get(written("g(y) := o1[t-1] = y. "
+			"T")).find_top(is<node_t, tau::rec_relation>) }).has_value() );
 		// without them the call is refused, as before
 		CHECK( !rewrite_explicit_time<node_t>(written("G g(o1[t-1])"))
 			.has_value() );
