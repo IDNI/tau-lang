@@ -257,6 +257,42 @@ _dep_cvc5_verify_closure() {
 	return 0
 }
 
+# Fetch the archives of the closure into <build>/deps/src before the build,
+# with retries. cvc5 downloads them during the build through CMake's
+# ExternalProject, which tries again after a network error but not after an
+# HTTP error: one 503 from the host fails the whole package. ExternalProject
+# skips its download when the archive is already there with the hash it
+# expects, and _dep_cvc5_verify_closure hashes every archive afterwards as
+# before. Nothing here fails the build: an archive that cannot be fetched, or
+# that hashes otherwise, is left to cvc5's own download.
+_dep_cvc5_prefetch_closure() {
+	local build="$1" entry name version url sha archive dir file got
+	command -v curl > /dev/null 2>&1 || return 0
+	dir="${build}/deps/src"
+	mkdir -p "$dir" 2>/dev/null || return 0
+	for entry in "${CVC5_EXPECTED_CLOSURE[@]}"; do
+		IFS='|' read -r name version url sha <<< "$entry"
+		if [ "$name" = "GMP" ] && [ "${DEP_CVC5_GMP_SOURCE}" != "download" ]; then
+			continue
+		fi
+		archive="$(_dep_cvc5_url_archive "$url")"
+		# A target that fetched the archive itself keeps its copy.
+		[ -z "$(find "$build" -type f -name "$archive" 2>/dev/null | head -n1)" ] || continue
+		file="${dir}/${archive}"
+		if curl -fsSL --retry 6 --retry-delay 5 --retry-max-time 300 \
+				--connect-timeout 20 --max-time 120 \
+				"$url" -o "${file}.part" 2>/dev/null \
+				&& got="$(dep_sha256 "${file}.part")" && [ "$got" = "$sha" ] \
+				&& mv "${file}.part" "$file"; then
+			echo "dep-cvc5: fetched ${archive} ahead of the build"
+		else
+			rm -f "${file}.part" "$file"
+			echo "dep-cvc5: ${archive} not fetched ahead of the build; cvc5 downloads it"
+		fi
+	done
+	return 0
+}
+
 # Print the enabled/disabled feature set from the build's own CMake cache.
 # Print the CMake logs of <build> that no command writes to the output: the
 # configure checks and every ExternalProject step.
@@ -413,6 +449,7 @@ _dep_cvc5_producer() {
 			rm -rf "$work"; return 1; }
 	echo "dep-cvc5: feature set (CMakeCache USE_/ENABLE_):"
 	_dep_cvc5_features "${build}/CMakeCache.txt" | sed 's/^/  /' >&2
+	_dep_cvc5_prefetch_closure "$build" >&2
 	env -u CPPFLAGS -u CXXFLAGS -u CFLAGS -u LDFLAGS \
 		${_DEP_CVC5_BUILD_ENV[@]+"${_DEP_CVC5_BUILD_ENV[@]}"} \
 		"$DEP_CVC5_CMAKE" --build "$build" \
