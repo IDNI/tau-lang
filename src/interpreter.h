@@ -17,6 +17,7 @@
 #include "ba_reading.h"
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
+#include "early_time.h"
 
 #include <functional>
 #include <map>

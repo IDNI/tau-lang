@@ -71,7 +71,10 @@ result<tref> tau_spec<node>::get() {
 	std::optional<use_hooks_guard<node>> hooks_off;
 	if (mode_ != build_mode::folded) hooks_off.emplace(false);
 	auto opts = get_options(); // transform to tau tree
+	tref as_written = nullptr;
+	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));
+	if (as_written) as_written_ = tau::geth(as_written);
 	if (!parsed) {
 		// tau::get already attached its own error to r via merge;
 		// errors_ still gets a matching entry for tau_spec's own

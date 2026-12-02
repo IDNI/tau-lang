@@ -324,6 +324,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (r.has_error()) return r;
 		if (m.find(ptr.get()) == m.end()) return r.with_value(nullptr);
 		transformed = m_ref(ptr.get());
+		if (options.as_written) *options.as_written = transformed;
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
 
 		if (options.flatten_adts) {

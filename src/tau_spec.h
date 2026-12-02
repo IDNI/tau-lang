@@ -92,6 +92,10 @@ struct tau_spec {
 	/// @brief The main formula as it was added, or `nullptr` until a
 	/// parsed spec is built.
 	tref main() const { return main_; }
+	/// @brief The parsed specification as written (before type inference
+	/// and the forward-reference shift), or `nullptr` until a parsed spec
+	/// is built by get(). Read by the early-time analysis.
+	tref as_written() const { return as_written_ ? as_written_->get() : nullptr; }
 
 private:
 	/// @brief Build tree-get options from current parser state.
@@ -125,6 +129,7 @@ private:
 	std::vector<std::string> errors_{};
 	trefs defs_{};
 	tref main_ = nullptr;
+	htref as_written_{};
 	enum class build_mode { folded, as_written, pinned };
 	build_mode mode_ = build_mode::folded;
 	// span a spec's parts, since a type declared in one part must stay

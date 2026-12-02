@@ -1540,7 +1540,9 @@ equivalent and tau-lang automatically merges the latter form into a single
 
 When a specification uses lookback stream variables (e.g. `i1[t-k]` or
 `o1[t-k]`), the values they read do not exist for the first `k` steps.  The
-interpreter handles this per *clause*, with these rules:
+interpreter handles this per *clause*, with these rules (the `explicit`
+command writes the start they give into a specification, see
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)):
 
 1. **The clauses.** All the `always` and `G` statements of a specification
    form *one* clause, its *always part*, however many there are and wherever
@@ -3701,6 +3703,65 @@ to become `1` exactly at step 3, and
 `(always ([t = 0] -> o1[t] = 0)) && (sometimes always o1[t] = 1)` is
 satisfiable.
 
+### Reads before step 0 and the `explicit` command
+
+A read `x[t-k]` at a step `t < k` asks for a value before step 0, which
+does not exist. Today a clause is started at its deepest lookback instead
+(see [Lookback initialization](#lookback-initialization)). This is
+being replaced by the *early-time rule*: every specification starts at
+`t = 0`, and a data atom that reads `k` steps back is false at every step
+`t < k`, as a whole, so `x[t-1] != 0` is false at step 0 while
+`!(x[t-1] = 0)` is true there. The engine does not decide by the
+early-time rule yet.
+
+A read does not depend on that choice when the formula *covers* it: on the
+way from the top of the formula to the read, a time constraint makes sure
+that `t >= k` wherever the read matters. `G ([t > 0] -> o1[t-1] = 0)`
+covers its read, and so do `G ([t > 0] && ...)`, `G ([t < 1] || ...)` and
+`always ([t > 0] -> sometimes o1[t-1] = 0)`, since a future operator, `A`, `E` and a
+quantifier keep the bound. A past operator does not keep it, because its
+operand is read at earlier steps: write the guard inside it, as in
+`G H ([t > 0] -> o1[t-1] = 0)`. Fixed positions (`o1[3]`), reads at `t`
+and forward reads (`o1[t+1]`) need no cover. All time variables name the
+same step, so `[s > 0]` covers `o1[t-1]` too.
+
+The command `explicit <spec>` prints a specification with the start each of
+its statements has today written into it, so that every read is covered
+and the meaning is the same today and under the early-time rule:
+
+```
+tau> explicit G o1[t-1] = 0
+always o1[t] = 0.
+tau> explicit (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
+always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1]).
+```
+
+The statements a formula joins with `&&` form one clause. Its `always`
+statements and bare conjuncts start together at the deepest lookback `K` of
+any of them. Each is shifted forward by `K` (every stream offset `+ K`) when
+none has a time constraint, a fixed position, a past operator, `A`, `E` or a
+definition call. Otherwise each is guarded with `always ([t > K-1] -> ...)`,
+also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
+relative stream, keeps an `always` of its own. A `sometimes` statement that
+reads `k` back becomes `sometimes ([t > k-1] && ...)` or is shifted forward
+by `k`. Another statement, such as an `until`, is asked at step `k`:
+`sometimes ([t = k] && ...)`. Each alternative of a disjunction is a clause
+of its own and starts at its own lookback, always in the guarded form.
+Under a negation and on the left of `->` the roles swap: an `always` there
+starts at its own lookback, and a `sometimes` there starts with the always
+part. `valid` reads a formula by the clauses of its negation, so a formula
+given to `valid` takes `explicit_valid`, which swaps every polarity. The
+operand of a past operator is asked from its own deepest lookback on, and
+gets its own guard. Under `--ltl-semantics finite` nothing is shifted.
+
+`explicit` refuses, with "not rewritten: ...", every shape where it cannot
+keep the verdicts: a definition that reads back or holds a past operator, a
+call of a definition the specification does not hold, a `{ }` constant that
+reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
+a past operator, two statements in one alternative of a disjunction, a read
+back outside every statement but beside one, and, on finite traces, an
+`until`, `release` or `weak_until` that reads back.
+
 ## **Pointwise revision**
 
 As mentioned in the beginning, pointwise revision refers to the feature to incorporate
@@ -4220,6 +4281,10 @@ corresponds to the repo commit.
 * `clear|c`: clears the screen.
 
 * `whatis <tau|term|repl_history>`: shows the inferred type of an expression.
+* `explicit <tau|repl_history>`: prints the specification with the start
+  each of its statements has today written into it; `explicit_valid` reads
+  it as `valid` does (see
+  [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 
 * `reset`: returns the session to the state it started in. It stops a run in
   progress, clears the history, the definitions, the input/output streams and
