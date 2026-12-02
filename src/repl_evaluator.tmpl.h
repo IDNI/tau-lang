@@ -603,6 +603,13 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// delegates here) rewrites the previous group's result
 	for (size_t g = 2; in && g < sz; ++g)
 		in = step(in, tau::get(t.child(g)).get_children());
+	// a substitution must not put a constant where a variable is bound
+	if (auto [c, where] = in ? bound_uconst<node>(in)
+		: std::pair<tref, const char*>{}; c)
+	{
+		print_error(code::type_error, bound_uconst_message<node>(c, where));
+		return nullptr;
+	}
 	return in;
 }
 
@@ -621,6 +628,14 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2)
 			if (!tau::get(pairs[i])[0].is(tau::variable))
 				return invalid_argument();
+			// a constant is not a variable to instantiate
+			else if (tau::get(pairs[i])[0].child_is(tau::uconst_name)) {
+				print_error(code::invalid_argument, "inst replaces a "
+					"variable; " + TAU_TO_STR(tau::get(tau::variable,
+					tau::get(pairs[i])[0].first())) + " is a constant. "
+					"Use subst to replace a constant.");
+				return nullptr;
+			}
 	}
 	return subst_cmd(n);
 }
