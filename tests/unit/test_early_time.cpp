@@ -490,7 +490,11 @@ TEST_SUITE("rewrite_explicit_time") {
 			"(G (o2[0] = 0 && o2[t] = o2[t-1])) && (G ([t != 3] -> o1[t] = 0))",
 			"!((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && "
 				"(F ([t = 0] && o3[t] = 1))",
-			"!((o1[t-1] = 0) R (o2[t] = 1))" })
+			"!((o1[t-1] = 0) R (o2[t] = 1))",
+			// third review: shifted to F (o1[t] = o1[t+1]), the second
+			// rewrite refused its own output (a forward read beside the
+			// alternatives); now guarded
+			"F (o1[t-1] = o1[t]) && ((G o3[t] = 0) || (G o2[t] = 0))" })
 		{
 			CAPTURE(src);
 			std::string once = rewritten(src);
