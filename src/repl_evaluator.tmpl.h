@@ -781,6 +781,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	opt.fragment = fragment_ltl;
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
+	arith_exact_typed = false;
 	const size_t freed = api<node>::reset();
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
@@ -1962,10 +1963,15 @@ void repl_evaluator<BAs...>::overflow_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::overflow_widening_guard() {
-	if (!opt.overflow_off || !pack_widening_active<node>()) return;
-	print_error(code::invalid_argument, "the option bv-widening cannot be "
-		"on under `overflow off`, which types the widths itself; it is "
-		"off again. Write `overflow on` first");
+	if (!pack_widening_active<node>()) return;
+	if (!opt.overflow_off && !arith_exact_typed) return;
+	print_error(code::invalid_argument, opt.overflow_off
+		? "the option bv-widening cannot be on under `overflow off`, which "
+			"types the widths itself; it is off again. Write `overflow on` "
+			"first"
+		: "the option bv-widening cannot be on in a session that has typed "
+			"under `overflow off`: it would widen those exact formulas "
+			"again. It is off again; `reset` the session first");
 	auto off = idni::options().set_text("bv-widening", "false");
 	off.print_pending();
 }
