@@ -1368,3 +1368,64 @@ add_multiline_repl_test(realizable_cmd-patch_false_at_the_chosen_constant_is_dec
 	"<:c> := 0.*no update.*o\\[2\\] := 0"
 	STDIN "run 3 steps u[t] = i[t] && o[t]:sbf = <:c>.\\nF.\\no[t]:sbf & <:c> != 0.\\nF.\\nq\\n"
 	FAIL_REGEX "<:c> := 1|pdated specification")
+
+# Review of the named values (Astra, 2 December). 1: an undecided data game
+# must not become F through an abstraction that lets the environment set a
+# comparison with a constant step by step; c = 0 wins.
+add_repl_test(realizable_cmd-capped_game_with_a_constant_is_no_proof
+	"set ltl-self-check-steps 0. set ltl-closed-regions-timeout 0. set ltl-data-fixpoint-rounds 1. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
+	"UNKNOWN|: T" FAIL_REGEX ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-input_and_constant_comparison_is_realizable
+	"set ltl-self-check-steps 0. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt)
+# 2: the solver returns a partial model of c = 0 || d = 0; the values are
+# completed after solving and checked against the condition.
+add_multiline_repl_test(realizable_cmd-run_completes_a_partial_model
+	"o1\\[1\\] := 0.*o2\\[1\\] := 0"
+	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf) && G(o2[t]:bv[1] = <:d>:bv[1]) && F(o3[t]:sbf = 1 && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
+	FAIL_REGEX "UNKNOWN|rror|unsat" REQUIRES ltlsynt)
+add_multiline_repl_test(realizable_cmd-safety_run_completes_a_partial_model
+	"o1\\[1\\] := .*o2\\[1\\] := "
+	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf && o2[t]:bv[1] = <:d>:bv[1] && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
+	FAIL_REGEX "not an io variable|UNKNOWN|rror|unsat")
+# 3: the default value is typed: {0} is a rational, the Boolean 0 is none
+add_multiline_repl_test(realizable_cmd-run_gives_a_rational_constant_a_rational
+	"o1\\[1\\] := "
+	STDIN "run 2 steps G(o1[t]:qlt = <:c>:qlt).\\nq\\n"
+	FAIL_REGEX "unsat|UNKNOWN|rror")
+add_multiline_repl_test(realizable_cmd-game_run_gives_a_rational_constant_a_rational
+	"o1\\[1\\] := .*o2\\[1\\] := "
+	STDIN "run 2 steps G(o1[t]:qlt = <:c>:qlt) && F(o2[t]:bv[1] != 0).\\nq\\n"
+	FAIL_REGEX "unsat|UNKNOWN|rror" REQUIRES ltlsynt)
+# 3: the values are chosen on the formula the decision reads (past over
+# future rewritten, bounds as in is_ltl_aba_realizable): writing c for ever
+# wins, and the run was refused as unrealizable
+add_multiline_repl_test(realizable_cmd-run_chooses_a_constant_under_a_past_tester
+	"o1\\[0\\] := "
+	STDIN "run 1 steps (o1[t]:bv[1] = <:c>) W (O (G (i1[t]:bv[1] = 1))).\\n1\\nq\\n"
+	FAIL_REGEX "not executable|unrealizable|rror" REQUIRES ltlsynt)
+# 4: a value is printed once the run accepts it; the first disjunct chose
+# a value and was then rejected, after the value had been printed
+add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
+	"<:c> := "
+	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
+	FAIL_REGEX "<:c> := 1.*<:c> := 0|<:c> := 0.*<:c> := 1|rror")
+# 5: the value is a function of the text: the first written value that
+# meets the condition, fresh, after other commands, whatever the order of
+# independent conjuncts and the names of the constants.
+add_multiline_repl_test(realizable_cmd-constant_value_fresh
+	"<:c> := \\{ a \\}.*o\\[0\\] := a"
+	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
+	FAIL_REGEX "rror")
+add_multiline_repl_test(realizable_cmd-constant_value_primed
+	"<:c> := \\{ a \\}.*o\\[0\\] := a"
+	STDIN "{de}:sbf.\\n{b}:sbf.\\nrun 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
+	FAIL_REGEX "rror")
+add_multiline_repl_test(realizable_cmd-constant_value_conjunct_order
+	"o1\\[0\\] := a.*o1\\[0\\] := a"
+	STDIN "run 1 steps G((o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})) && o2[t]:sbf = {de}:sbf).\\nrun 1 steps G(o2[t]:sbf = {de}:sbf && (o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b}))).\\nq\\n"
+	FAIL_REGEX "rror")
+add_multiline_repl_test(realizable_cmd-constant_value_renamed
+	"o\\[0\\] := 0.*o\\[0\\] := 0"
+	STDIN "run 1 steps G(o[t]:sbf = <:a>:sbf && <:a> != <:b>:sbf).\\nrun 1 steps G(o[t]:sbf = <:b>:sbf && <:b> != <:a>:sbf).\\nq\\n"
+	FAIL_REGEX "o\\[0\\] := 1|rror")

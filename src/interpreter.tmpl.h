@@ -814,6 +814,144 @@ static tref read_chosen_constants(tref fm,
 	return read_chosen_constants<node>(fm, values);
 }
 
+// The value a constant of type @p tid gets when nothing asks for another:
+// the type's own zero constant ({0} of a dense order, which has no Boolean
+// bottom among its points), else its 0.
+template <NodeType node>
+static tref typed_default_constant(size_t tid) {
+	if (tref z = pack_zero_constant<node>(tid)) return z;
+	return build_bf_f_type<node>(tid);
+}
+
+// The constants @p fm reads, each once, as `bf` nodes over their typed
+// names, in the order they first occur in @p fm.
+template <NodeType node>
+static trefs constants_of(tref fm) {
+	using tau = tree<node>;
+	trefs out;
+	if (!fm) return out;
+	for (tref b : tau::get(fm).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
+		if (std::ranges::none_of(out, [&](tref c) {
+			return tau::subtree_equals(c, b); })) out.push_back(b);
+	return out;
+}
+
+// The text the values of the constants are chosen from: the specification
+// or the update as given (make_interpreter, plan_update). Its order of
+// constants and its written values make the choice a function of the text.
+template <NodeType node>
+inline thread_local tref constant_choice_text = nullptr;
+
+template <NodeType node>
+struct constant_choice_text_scope {
+	tref outer = constant_choice_text<node>;
+	explicit constant_choice_text_scope(tref text) {
+		if (text) constant_choice_text<node> = text;
+	}
+	~constant_choice_text_scope() { constant_choice_text<node> = outer; }
+};
+
+// THE ONE PLACE a run chooses the values of its uninterpreted constants:
+// at setup from the condition the game is won for (make_interpreter), for
+// a part of a safety run from its constraints (get_executable_spec), and
+// for a constant an input names first (choose_constant_at_first_sight).
+//
+// Each constant of @p constants, @p cond and @p text, in the order it first
+// occurs in the text (constant_choice_text), then in @p cond, takes the
+// first of these values that leaves @p cond satisfiable for the others:
+// the typed default, the constants of its type written in the text in
+// their order, 1. Only when none does is Tau's solver asked, and its value
+// depends on the solver's order of solutions (for sbf, the order its
+// atoms were met in the session: see the report). The values are then
+// checked: @p cond with all of them in it must be true.
+template <NodeType node>
+static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
+	tref cond, const trefs& constants)
+{
+	using tau = tree<node>;
+	result<std::vector<std::pair<htref, htref>>> r;
+	tref text = constant_choice_text<node>;
+	trefs order;
+	auto add = [&](tref c) {
+		if (std::ranges::none_of(order, [&](tref o) {
+			return tau::subtree_equals(o, c); })) order.push_back(c);
+	};
+	auto present = [](tref fm, tref c) {
+		return fm && tau::get(fm).find_top([&](tref n) {
+			return tau::subtree_equals(n, c); }) != nullptr;
+	};
+	trefs wanted = constants;
+	for (tref c : constants_of<node>(cond)) wanted.push_back(c);
+	for (tref c : constants_of<node>(text))
+		if (std::ranges::any_of(wanted, [&](tref w) {
+			return tau::subtree_equals(w, c); })) add(c);
+	for (tref c : wanted) add(c);
+	auto written = [&](size_t tid) {
+		trefs vals;
+		if (!text) return vals;
+		for (tref b : tau::get(text).select_all([&](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant()
+				&& t.get_ba_type() == tid; }))
+			if (std::ranges::none_of(vals, [&](tref v) {
+				return tau::subtree_equals(v, b); })) vals.push_back(b);
+		return vals;
+	};
+	subtree_map<node, tref> model;
+	std::vector<std::pair<htref, htref>> chosen;
+	tref cur = cond;
+	for (tref c : order) {
+		const size_t tid = tau::get(c).get_ba_type();
+		tref value = nullptr;
+		if (present(cur, c)) {
+			trefs candidates{ typed_default_constant<node>(tid) };
+			for (tref w : written(tid)) candidates.push_back(w);
+			candidates.push_back(build_bf_t_type<node>(tid));
+			for (tref v : candidates) {
+				if (!v) continue;
+				tref t = rewriter::replace<node>(cur,
+					subtree_map<node, tref>{ { c, v } });
+				auto sat = is_non_temp_nso_satisfiable<node>(t);
+				if (sat.has_value() && sat.value()) { value = v; break; }
+			}
+			if (!value) {
+				solver_options options = {
+					.splitter_one = node::ba::splitter_one(
+						tau_type<node>()),
+					.mode = solver_mode::general
+				};
+				auto solved = solve<node>(cur, options);
+				if (solved.has_value()) for (const auto& [k, v] : solved.value()) {
+					tref kb = tau::get(k).is(tau::bf) ? k : tau::get(tau::bf, k);
+					if (!tau::subtree_equals(kb, c)) continue;
+					value = tau::get(v).is(tau::bf) ? v : tau::get(tau::bf, v);
+				}
+			}
+			if (!value) return r.with_error(code::solver_error,
+				"UNKNOWN: no value of an uninterpreted constant could be "
+				"chosen from those the specification is won for",
+				{{label::value, TAU_TO_STR(c)}});
+		} else value = typed_default_constant<node>(tid);
+		model.emplace(c, value);
+		chosen.emplace_back(tau::geth(c), tau::geth(value));
+		cur = rewriter::replace<node>(cur,
+			subtree_map<node, tref>{ { c, value } });
+	}
+	// the values together meet the condition
+	if (cond && !tau::get(cond).equals_T()) {
+		auto n = normalize_non_temp<node>(rewriter::replace<node>(cond, model));
+		if (!n.has_value() || !n.value() || !tau::get(n.value()).equals_T())
+			return r.with_error(code::solver_error,
+				"UNKNOWN: the values chosen for the uninterpreted constants "
+				"do not meet the condition they were chosen from");
+	}
+	return r.with_value(std::move(chosen));
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -828,6 +966,8 @@ result<interpreter<node>>
 	// are printed in
 	const std::vector<std::string> constant_order =
 		constants_in_text_order<node>(spec);
+	// the values of the constants are chosen from this text
+	constant_choice_text_scope<node> choice_text(spec);
 	// Every io_var must carry its input/output classification before the
 	// spec is stepped: transform_io_var refuses an unclassified one. The
 	// spec entry points resolve against ctx before reaching here, but the
@@ -1084,27 +1224,10 @@ post_normalization:
 				rep.demote_errors_to_warnings();
 				r.append(std::move(rep));
 			}
-			// a constant the condition leaves free is 0, as
-			// get_uninterpreted_constants_constraints sets it
-			for (tref v : get_free_vars<node>(spec))
-				if (tau::get(v).child_is(tau::uconst_name)
-					&& !tau::get(cond).find_top([&](tref n) {
-						return tau::subtree_equals(n, v); }))
-					cond = tau::build_wff_and(cond,
-						tau::build_bf_eq_0(tau::get(tau::bf, v)));
-			solver_options options = {
-				.splitter_one = node::ba::splitter_one(tau_type<node>()),
-				.mode = solver_mode::general
-			};
-			TAU_TRY_OR(auto model, solve<node>(cond, options),
-				code::solver_error, "UNKNOWN: no values of the "
-				"uninterpreted constants could be chosen from those "
-				"the game is won for");
-			LOG_INFO << "The uninterpreted constants are chosen before "
-				"the first step: ";
-			for (const auto& [uc, v] : model)
-				game_constants.emplace_back(tau::geth(uc), tau::geth(v));
-			print_chosen_constants<node>(game_constants, constant_order);
+			// every constant of the specification gets a value; one the
+			// condition leaves free gets its type's default
+			TAU_TRY(game_constants, choose_constant_values<node>(cond,
+				constants_of<node>(spec)));
 		}
 		// also when the step-counter route comes back with the
 		// specification as given
@@ -1192,6 +1315,8 @@ post_normalization:
 				i.rebuild_outputs(output_streams)); !rebuilt)
 					return std::move(r);
 			fold_rejected(safety_failures, true);
+			// the values, printed once the run is accepted
+			print_chosen_constants<node>(i.constants_, constant_order);
 			return r.with_assert_check_value(std::move(i));
 		};
 		// ltl-compositional: the parts that share no output each play
@@ -1349,10 +1474,8 @@ post_normalization:
 		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
 			memory, ctx_eff };
 		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
-		// the values the parts chose, in the order of the text
-		print_chosen_constants<node>({ clause_constants.begin()
-			+ (std::ptrdiff_t)game_constants.size(),
-			clause_constants.end() }, constant_order);
+		// the values the run chose, in the order of the text, printed
+		// once the run is accepted
 		i.constants_ = std::move(clause_constants);
 		i.constant_order_ = constant_order;
 
@@ -1423,6 +1546,7 @@ post_normalization:
 		// as a failure.
 		fold_rejected(safety_failures, true);
 		fold_rejected(clause_failures, true);
+		print_chosen_constants<node>(i.constants_, constant_order);
 		return r.with_assert_check_value(std::move(i));
 	}
 	if (!counter_route && !ltl_sol
@@ -3332,8 +3456,12 @@ result<tref> interpreter<node>::get_executable_spec(
 			.mode = solver_mode::general
 		};
 		auto sc = r.open("solve_uninterpreted_constants");
-		TAU_TRY_OR(auto model, solve<node>(constraints, options),
+		(void)options;
+		TAU_TRY_OR(auto values, choose_constant_values<node>(constraints,
+			constants_of<node>(constraints)),
 			code::unsat, "No model for the part's uninterpreted constants");
+		subtree_map<node, tref> model;
+		for (const auto& [c, v] : values) model.emplace(c->get(), v->get());
 
 		if (chosen) for (const auto& [uc, v] : model)
 			chosen->emplace_back(tau::geth(uc), tau::geth(v));
@@ -3601,6 +3729,7 @@ result<typename interpreter<node>::update_plan>
 	// The update as given: its streams are streams of the revised run even
 	// where a value drops one from a formula.
 	const tref update_as_given = update;
+	constant_choice_text_scope<node> choice_text(update_as_given);
 	// A constant of the run named in the update with another type: the
 	// update does not determine the type the run gave it (one without an
 	// annotation gets the default type tau), and Tau does not guess it.
