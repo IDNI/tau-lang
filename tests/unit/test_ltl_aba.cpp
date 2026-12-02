@@ -2244,7 +2244,13 @@ static std::pair<std::optional<bool>, std::optional<bool>> whole_and_split(
 {
 	auto verdict = [&](bool split) -> std::optional<bool> {
 		compositional_scope scope(split);
-		tref fm = parse_wff_or_fail(spec);
+		// parsed as a specification: a part the Tau fixpoints decide
+		// reads which streams are inputs and which outputs, and only
+		// the parse of a specification records that
+		io_context<node_t> ctx;
+		auto nso = get_nso_rr<node_t>(ctx, tau::get(spec).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
 		REQUIRE(fm != nullptr);
 		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
 		if (!r.has_value()) return std::nullopt;
