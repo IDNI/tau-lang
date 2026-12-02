@@ -3088,9 +3088,9 @@ an always part is kept whole, since the program may end the trace before
 it starts.
 
 A formula that reads no stream, no time point and no definition, only
-constants, has one value at every step: a temporal operator of such
-operands is its operand (`T U (<:c>:qlt = {2}:qlt)` is
-`<:c>:qlt = {2}:qlt`, `always ψ` is `ψ`, `φ W ψ` is `φ || ψ`).
+constants, has one value at every step: `U`, `R`, `S` and `T` of such
+operands are their right operand (`T U (<:c>:qlt = {2}:qlt)` is
+`<:c>:qlt = {2}:qlt`), and `φ W ψ` is `φ || ψ`.
 
 A constant is one value for the whole run, which the program chooses once,
 before the first input. In a specification the game decides, one with a
