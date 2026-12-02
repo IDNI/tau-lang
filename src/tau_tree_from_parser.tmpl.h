@@ -7,6 +7,38 @@
 
 namespace idni::tau_lang {
 
+// The uninterpreted constant <:c> that @p root puts in a binding position,
+// with a description of that position, or nullptr when there is none. A
+// constant is a symbol of the signature: binding it would make a second
+// object of the same name, so a quantifier (ex, all, fex, fall) or a
+// definition parameter that names one is refused, typed or not.
+template <NodeType node>
+std::pair<tref, const char*> bound_uconst(tref root) {
+	using tau = tree<node>;
+	auto uconst_in = [](tref t) {
+		return tau::get(t).find_top([](tref c) {
+			return tau::get(c).is(tau::variable)
+				&& tau::get(c).child_is(tau::uconst_name);
+		});
+	};
+	auto binders = tau::get(root).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff_all) || t.is(tau::wff_ex)
+			|| t.is(tau::bf_fall) || t.is(tau::bf_fex)
+			|| t.is(tau::rec_relation);
+	});
+	for (tref b : binders) {
+		const auto& t = tau::get(b);
+		// a quantifier binds its first child, a definition every
+		// parameter of its head
+		if (tref c = uconst_in(t.first()))
+			return { c, t.is(tau::rec_relation)
+				? "as a parameter of a definition"
+				: "by a quantifier" };
+	}
+	return { nullptr, nullptr };
+}
+
 //------------------------------------------------------------------------------
 // Transformer from tau_parser::tree
 //
@@ -325,6 +357,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (m.find(ptr.get()) == m.end()) return r.with_value(nullptr);
 		transformed = m_ref(ptr.get());
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
+
+		if (auto [c, where] = bound_uconst<node>(transformed); c) {
+			r.error(code::type_error, "The constant "
+				+ TAU_TO_STR(get(variable, get(c).first()))
+				+ " cannot be bound " + where
+				+ ": a constant is a symbol of the signature and "
+				"names one object everywhere. Use a variable.");
+			return r;
+		}
 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,

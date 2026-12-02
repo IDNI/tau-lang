@@ -183,7 +183,7 @@ uconst                 => '<' _ ([ chars _ ] ':' _ chars):uconst_name _ '>'.
 
 # quantifier variables
 q_vars                 => q_var (_ ',' _ q_var)*.
-q_var                  => capture | variable & ~uconst.
+q_var                  => capture | variable.
 
 # constraint variables
 ctnvar                 => chars.
