@@ -1053,8 +1053,50 @@ struct off_typer {
 		}
 	}
 
-	/// Propagates the constraints to a fixed point.
+	/// Propagates the constraints to a fixed point; then, when one free
+	/// group is left without a width and the constraints allow exactly one
+	/// width for it, takes that width (`(x*x)*x = {27}:bv[6]`: 3 W(x) = 6).
+	/// Several allowed widths, or none, stay undetermined: an error later.
 	void solve() {
+		propagate();
+		if (err || searching) return;
+		std::vector<size_t> free;
+		for (size_t g = 0; g < segs.size(); ++g)
+			if (find(g) == g && !resolved(g) && segs[g].type
+				&& off_arith_type<node>(segs[g].type)
+				&& segs[g].nonzero_leaf && !produced(g))
+				free.push_back(g);
+		if (free.size() != 1) return;
+		const size_t g = free[0];
+		const size_t fam = segs[g].type;
+		const size_t cap = std::min<size_t>(pack_type_max_width<node>(fam), 256);
+		std::optional<size_t> found;
+		size_t count = 0;
+		const auto saved_up = up;
+		const auto saved_segs = segs;
+		searching = true;
+		for (size_t w = 1; w <= cap && count < 2; ++w) {
+			auto t = pack_type_with_width<node>(fam,
+				static_cast<unsigned short>(w));
+			if (!t) break;
+			segs[g].type = *t;
+			propagate();
+			bool ok = !err;
+			if (ok) for (size_t h = 0; h < segs.size(); ++h)
+				if (find(h) == h && !resolved(h)) { ok = false; break; }
+			if (ok) { found = w; ++count; }
+			up = saved_up, segs = saved_segs, err.reset();
+		}
+		searching = false;
+		if (count != 1) return;
+		segs[g].type = *pack_type_with_width<node>(fam,
+			static_cast<unsigned short>(*found));
+		propagate();
+	}
+	bool searching = false;
+
+	/// Propagates the constraints to a fixed point.
+	void propagate() {
 		bool changed = true;
 		size_t rounds = 0;
 		while (changed && !err && rounds++ < 4 * (cons.size() + 2)) {
