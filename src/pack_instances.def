@@ -212,7 +212,7 @@ TAU_PACK_INST(193, 7025, idni::diagnostics::result<long const*> idni::tau_lang::
 TAU_PACK_INST(194, 6925, idni::diagnostics::result<long const*> idni::tau_lang::to_cnf<idni::tau_lang::tau_pack::node_t, false>(long const*))
 TAU_PACK_INST(195, 6925, idni::diagnostics::result<long const*> idni::tau_lang::to_dnf<idni::tau_lang::node<idni::tau_lang::Bool>, false>(long const*))
 TAU_PACK_INST(196, 6925, idni::diagnostics::result<long const*> idni::tau_lang::to_dnf<idni::tau_lang::tau_pack::node_t, false>(long const*))
-TAU_PACK_INST(197, 6912, idni::diagnostics::result<idni::tau_lang::program_set_compiled<idni::tau_lang::tau_pack::node_t>> idni::tau_lang::compile_program_set<idni::tau_lang::tau_pack::node_t>(idni::tau_lang::program_set_expr<idni::tau_lang::tau_pack::node_t> const&, bool))
+TAU_PACK_INST(197, 6912, idni::diagnostics::result<idni::tau_lang::program_set_compiled<idni::tau_lang::tau_pack::node_t>> idni::tau_lang::compile_program_set<idni::tau_lang::tau_pack::node_t>(idni::tau_lang::program_set_expr<idni::tau_lang::tau_pack::node_t> const&))
 TAU_PACK_INST(198, 6910, idni::char_class_fns<char> idni::predefined_char_classes<char, char>(std::vector<std::string, std::allocator<std::string>> const&, std::map<std::string, std::string, std::less<std::string>, std::allocator<std::pair<std::string const, std::string>>> const&, idni::nonterminals<char, char>&, idni::diagnostics::report*))
 TAU_PACK_INST(199, 6826, idni::diagnostics::result<long const*> idni::tau_lang::pointwise_revision_temporal<idni::tau_lang::tau_pack::node_t>(long const*, long const*, int))
 TAU_PACK_INST(200, 6791, long const* idni::tau_lang::squeeze_positives<idni::tau_lang::node<idni::tau_lang::Bool>>(long const*, unsigned long))

@@ -42,8 +42,6 @@ char short_letter(const std::string& name, const std::string& command) {
 const idni::option_set core_sample{ {
 	{ "max-fixpoint-steps", "solver", std::size_t{ 500 }, "fixpoint cap" },
 	{ "ltl-max-observations", "ltl", std::size_t{ 8 }, "observation cap" },
-	{ "ltl-parameters", "ltl", std::string("existential"),
-		"parameters reading" },
 	{ "ltl-propositions", "ltl", std::string("hybrid"),
 		"what a proposition stands for" },
 } };
@@ -230,9 +228,6 @@ TEST_SUITE("cli_options") {
 		REQUIRE(parse(repo, { "tau", "--ltl-max-observations", "5" })
 			.has_value());
 		CHECK(repo.get<std::size_t>("ltl-max-observations") == 5);
-		REQUIRE(parse(repo, { "tau", "--ltl-parameters", "universal" })
-			.has_value());
-		CHECK(repo.get<std::string>("ltl-parameters") == "universal");
 		REQUIRE(parse(repo, { "tau", "--ltl-propositions", "atoms" })
 			.has_value());
 		CHECK(repo.get<std::string>("ltl-propositions") == "atoms");
