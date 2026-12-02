@@ -837,6 +837,21 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 
 	ltl_verdict_scope verdict_scope;
 	auto unrealizable = [&](const char* how) {
+		// The abstractions read a comparison of an input with a constant
+		// as the environment's proposition, set step by step: their loss
+		// is no proof when the system chooses the constant. Only the data
+		// game, which keeps the constant one symbol, refutes such a
+		// formula (on_data returns its verdict itself).
+		if (reads_constant<node>(fm)) {
+			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
+				<< ", but the formula reads an uninterpreted constant the "
+				"abstraction does not hold at one value)";
+			return r.with_error(code::solver_error, std::string(
+				"UNKNOWN: the abstraction has no winning strategy, but it "
+				"lets the environment set a comparison with an "
+				"uninterpreted constant step by step, and the data game "
+				"did not decide; realizability could not be decided"));
+		}
 		if (auto why = ltl_verdict_unknown_cause()) {
 			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
 				<< ", but " << *why << ")";
@@ -1065,20 +1080,60 @@ result<tref> ltl_constants_condition(tref fm) {
 	if (has_past_operators<node>(fm)
 		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
 		fm = always_of_bare_conjuncts<node>(fm);
-	ltl_aba_solution<node> partial;
-	auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
-	if (!solved) return r;
-	const ltl_aba_solution<node>& s = *solved ? **solved : partial;
-	if (s.game_skeleton.empty()) return r.with_value(nullptr);
-	std::shared_ptr<data_game_strategy<node>> won;
-	auto game = r.merge_take(solve_data_game_once<node>(s.game_skeleton,
-		s.atoms, s.input_props, s.output_props, true, &won));
-	if (!game) return r;
-	if (*game == data_game_verdict::unrealizable)
-		return r.with_value(tau::_F());
-	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
-	if (*game != data_game_verdict::realizable || !st || !st->won_init)
+	// the identities is_ltl_aba_realizable applies first
+	bool_carrier_scope<node> carrier(fm);
+	if (ltl_past_over_future_rewrite)
+		fm = rewrite_past_over_future<node>(fm, true);
+	// A past tester over a future operand that reads an input is exact
+	// only for the system (the lower bound); given to the environment
+	// it gives the upper bound. As in is_ltl_aba_realizable, a loss of
+	// the lower bound is no proof: the condition is then undecided
+	// unless the upper bound loses too.
+	const auto& f = tau::get(fm);
+	const bool bounded = !ltl_past_testers_by_environment
+		&& f.find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+				&& past_operands_read_future<node>(t[0]); })
+		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
+	auto play = [&]() -> std::optional<std::pair<data_game_verdict,
+		std::shared_ptr<data_game_strategy<node>>>>
+	{
+		ltl_aba_solution<node> partial;
+		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
+		if (!solved) return std::nullopt;
+		const ltl_aba_solution<node>& s = *solved ? **solved : partial;
+		if (s.game_skeleton.empty()) return std::pair{
+			data_game_verdict::undecided,
+			std::shared_ptr<data_game_strategy<node>>{} };
+		// atoms without a constant: any value wins where the game is won
+		std::shared_ptr<data_game_strategy<node>> won;
+		auto game = r.merge_take(solve_data_game_once<node>(s.game_skeleton,
+			s.atoms, s.input_props, s.output_props, true, &won));
+		if (!game) return std::nullopt;
+		return std::pair{ *game, std::move(won) };
+	};
+	auto lower = play();
+	if (!lower) return r;
+	if (lower->first == data_game_verdict::unrealizable) {
+		if (!bounded) return r.with_value(tau::_F());
+		struct environment_scope {
+			environment_scope() { ltl_past_testers_by_environment = true; }
+			~environment_scope() { ltl_past_testers_by_environment = false; }
+		} scope;
+		auto upper = play();
+		if (upper && upper->first == data_game_verdict::unrealizable)
+			return r.with_value(tau::_F());
 		return r.with_value(nullptr);
+	}
+	auto& [verdict, won] = *lower;
+	if (verdict != data_game_verdict::realizable)
+		return r.with_value(nullptr);
+	// won over BDD codes: no atom reads a constant (codes decline one), so
+	// the game is won for every value of the constants
+	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
+	if (!st) return r.with_value(tau::_T());
+	if (!st->won_init) return r.with_value(nullptr);
 	data_quantifier<node> dq;
 	tref q = dq.before_start(st->won_init->get());
 	tref condition = q ? dq.eliminate(q) : nullptr;
