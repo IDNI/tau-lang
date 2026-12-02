@@ -107,6 +107,28 @@ add_repl_test(early_time-explicit_refuses_a_statement_under_equiv
 	"explicit (G [t>0]) <-> (G ([t=0] && o2[t-1]=0))"
 	"not rewritten: a statement under <->" NO_FAIL_REGEX NO_TRACE)
 
+# beside U, R, W or a past operator the engine does not start a negated
+# sometimes with the always part: `G o3` starts at step 0 and the verdict is
+# F today. A rewrite that guarded `G o3` from step 2 made it T, so the shape
+# is refused (review c14-04)
+add_repl_test(early_time-negated_sometimes_beside_until_verdict_today
+	"sat !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
+	": F" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_negated_sometimes_beside_until
+	"explicit !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
+	"not rewritten: a negated sometimes beside an until" NO_FAIL_REGEX NO_TRACE)
+# without such an operator the negated sometimes is an always statement:
+# rewritten, and the rewrite keeps the verdict T of today
+add_repl_test(early_time-negated_sometimes_alone_verdict_today
+	"sat !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
+	": T" NO_TRACE)
+add_repl_test(early_time-explicit_negated_sometimes_alone
+	"explicit !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
+	"!F \\(\\[t > 1\\] && o1\\[t-2\\] = 0\\) && always \\(\\[t > 1\\] -> o3\\[t\\] = 0\\)" NO_TRACE)
+add_repl_test(early_time-negated_sometimes_alone_rewrite_verdict
+	"sat !F ([t > 1] && o1[t-2] = 0) && always ([t > 1] -> o3[t] = 0) && F ([t = 0] && o3[t] = 1)"
+	": T" NO_TRACE)
+
 # each alternative of a disjunction starts at its own lookback: the left
 # one is not guarded (sat stays F)
 add_repl_test(early_time-explicit_disjunction
