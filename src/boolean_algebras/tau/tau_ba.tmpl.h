@@ -689,6 +689,20 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			(void)r.merge_take(std::move(zc));
 			return r;
 		}
+		// A condition on a constant's value is a verdict only when it is
+		// T or F; otherwise the emptiness is undecided here, and the
+		// comparison hooks put the condition in place.
+		if (tref cond = zc.value().value_or(nullptr)) {
+			result<bool> r;
+			if (tau::get(cond).equals_T()) return r.with_value(true);
+			if (tau::get(cond).equals_F()) return r.with_value(false);
+			std::stringstream ss;
+			ss << "the emptiness of " << tau::get(tau_ba_detail::
+				element_term(*this)) << " depends on the value of an "
+				"uninterpreted constant: it is empty exactly when "
+				<< tau::get(cond);
+			return r.with_error(code::unsupported_operation, ss.str());
+		}
 	}
 	if (tau_ba_detail::has_input_term(*this)) {
 		// The complement of one specification is empty when every program
@@ -1175,13 +1189,16 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const tau_ba<BAs...>& other, const bool& b) {
-	return !(other == b);
+	// Decided and not b: an undecided element is neither b nor not b, as
+	// for operator== (a failed decision answers false both ways).
+	auto d = b ? other.is_one() : other.is_zero();
+	return d.has_value() && !d.value();
 }
 
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
-	return !(other == b);
+	return other != b;
 }
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
