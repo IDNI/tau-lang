@@ -299,7 +299,7 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		// constant is one value of the signature, and a test of it holds
 		// of every program or of none.
 		auto s_str = tau::get(s).to_str();
-		CHECK(s_str.starts_with("<:split1> = 0 && o1[t]"));
+		CHECK(s_str.starts_with("<:split1> = 0 && o_split1[t]"));
 		trefs names = tau::get(s).select_top(is<node_t, tau::uconst_name>);
 		REQUIRE(names.size() == 1);
 		CHECK(tau::get(names[0]).get_string() == ":split1");
@@ -348,7 +348,7 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		CHECK(names.size() == unique_names.size());
 		// and the stream it tests is none the formula reads anywhere
 		CHECK(names.size() == 1);
-		CHECK(tau::get(s).to_str().find("o2[t]") != std::string::npos);
+		CHECK(tau::get(s).to_str().find("o_split1[t]") != std::string::npos);
 	}
 }
 
@@ -396,9 +396,11 @@ TEST_SUITE("Tau_splitter clause paths") {
 		CHECK( tau::get(s).find_top(is<node_t, tau::wff_or>) == nullptr );
 	}
 
-	// The atomic conjunct is not temporal-wrapped and is passed over; the
-	// always conjunct carries the split. A spec cannot spell an unscoped
-	// atom, so the clause is assembled directly.
+	// The atomic conjunct is not temporal-wrapped and is passed over; no
+	// clause splits, and the guard is a new always conjunct on the complete
+	// formula, beside the bare conjunct and the always clause, both kept.
+	// A spec cannot spell an unscoped atom, so the clause is assembled
+	// directly.
 	TEST_CASE("a bare conjunct beside an always clause is passed over") {
 		auto nso_rr = get_nso_rr("G o1[t] = 0.");
 		REQUIRE( nso_rr.has_value() );
@@ -412,18 +414,19 @@ TEST_SUITE("Tau_splitter clause paths") {
 		tref s = s_r.value();
 		REQUIRE( s != nullptr );
 		CHECK( tau::get(s) != tau::get(fm) );
+		CHECK( is_tau_impl<node_t>(s, fm).value() );
 		trefs conjs = get_cnf_wff_clauses<node_t>(s);
-		REQUIRE( conjs.size() == 2 );
-		bool kept_bare = false, split_aw = false;
+		bool kept_bare = false, kept_aw = false, guard = false;
 		for (tref c : conjs) {
 			if (tau::get(c) == tau::get(bare)) kept_bare = true;
-			else if (is_child<node_t>(c, tau::wff_always)) {
-				split_aw = tau::get(c) != tau::get(aw);
-				CHECK( is_tau_impl<node_t>(c, aw).value() );
-			}
+			else if (tau::get(c) == tau::get(aw)) kept_aw = true;
+			else if (is_child<node_t>(c, tau::wff_always)) guard =
+				tau::get(c).to_str().find("o_split1[t]")
+					!= std::string::npos;
 		}
 		CHECK( kept_bare );
-		CHECK( split_aw );
+		CHECK( kept_aw );
+		CHECK( guard );
 	}
 
 	// Every clause reports a bad splitter when bad is asked for, so the
