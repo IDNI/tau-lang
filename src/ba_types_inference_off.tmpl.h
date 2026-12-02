@@ -1447,8 +1447,23 @@ struct off_typer {
 		return std::string(dict(std::get<0>(sig)));
 	}
 
-	/// Every arithmetic operator is of a family with arithmetic.
+	/// Every arithmetic operator is of a family with arithmetic, and no
+	/// width of the term is over the cap (bv-max-width), whether written or
+	/// computed.
 	void check_arith_types() {
+		for (size_t g = 0; g < segs.size(); ++g) {
+			if (find(g) != g || !segs[g].type) continue;
+			auto w = off_width<node>(segs[g].type);
+			if (!w || !off_arith_type<node>(segs[g].type)) continue;
+			const size_t cap = pack_type_max_width<node>(segs[g].type);
+			if (*w <= cap) continue;
+			tref where = segs[g].culprit ? segs[g].culprit
+				: (top_bf ? top_bf : atom);
+			fail("`" + off_str<node>(where) + "` has width "
+				+ std::to_string(*w) + ", over the cap bv-max-width = "
+				+ std::to_string(cap));
+			return;
+		}
 		for (const auto& c : cons) {
 			size_t t = segs[find(c.r)].type;
 			if (!t || segs[find(c.r)].zero) continue;
