@@ -3184,7 +3184,10 @@ An order atom against a constant reads every point of it: `x < c` holds when
 hold it), `x <= c` when `x` is at most every point, and `x > c`, `x >= c`
 dually against `sup c`; for a constant that is one point this is the usual
 order.  Between two constants every point of the left side is compared with
-every point of the right, so `{[0,1]}:qlt <= {[0,1]}:qlt` is `F`.  Such a
+every point of the right, so `{[0,1]}:qlt <= {[0,1]}:qlt` is `F`.  The same
+holds for a term built from variables that is not one point: `x'` holds every
+point but `x`, so `x' <= x'` is `F` for every `x`, and
+`always (o1[t]:qlt)' <= (o1[t]:qlt)'` is unrealizable.  Such a
 comparison is not total: `x >= c` is not the negation of `x < c`, and core
 keeps the two apart.  An empty constant is the typed `0`, which stays the
 order's lower end, and a constant covering all of Q is the typed `1`, which
