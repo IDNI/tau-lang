@@ -622,8 +622,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ bf_or,              721 },
 			{ bf_xor,             730 },
 			{ bf_and,             740 },
+			// a cast takes a complement as its operand and a
+			// complement takes no cast (bf_cast_oprnd lists bf_neg,
+			// bf_neg_oprnd does not list bf_cast): `(bv[2]) x'` casts
+			// `x'`, and the complement of a cast is `((bv[2]) x)'`
+			{ bf_cast,            745 },
 			{ bf_neg,             750 },
-			{ bf_cast,            755 },
 			{ bf,                 790 },
 			{ rec_relation,       900 },
 			{ ref_args,           900 },
@@ -955,9 +959,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			while (get(tmp).child_is(bf_and)) tmp = get(tmp)[0][0].get();
 			// Check if node is wrapped
 			if (is_to_wrap(get(tmp)[0].get_type(), bf_and)) return true;
-			// Check if node is a wrapped negation
+			// Check if node is a wrapped negation, however many
+			// complements follow its parenthesis
 			else if (get(tmp).child_is(bf_neg)) {
-				return is_to_wrap(get(tmp)[0][0][0].get_type(), bf_neg);
+				while (get(tmp).child_is(bf_neg))
+					tmp = get(tmp)[0][0].get();
+				return is_to_wrap(get(tmp)[0].get_type(), bf_neg);
 			} else return false;
 		};
 		// `x min(y, z)` printed without a separator reads back as a call

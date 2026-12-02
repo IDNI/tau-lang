@@ -55,6 +55,7 @@ endif()
 # after codegen_cli: its undecided cases reuse the slow_game stub built there
 include(test_repl-ltl_command_matrix.cmake)
 include(test_repl-ba_constants_cmd.cmake)
+include(test_repl-print_cast_complement.cmake)
 # enable_disable_cmd.cmake supersedes main's separate enable_cmd/disable_cmd
 # files: it covers every option they did (and more) under the same test names,
 # so including all three would collide on duplicate ctest names.
