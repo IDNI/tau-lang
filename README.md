@@ -789,7 +789,7 @@ The symbols used have the following meaning, where a formula refers to either `l
 | `->`                | right-implication of formulas                           |
 | `ex`                | existential quantification of one or more `variable`s   |
 | `all`               | universal quantification of one or more `variable`s     |
-| `... ? ... : ...`   | if ... then ... else ...                                |
+| `... ? ... : ...`   | if ... then ... else ... (a term in parentheses: see [Conditional terms](#conditional-terms)) |
 | `=`                 | standard equality relation in BA or bitvectors          |
 | `!=`                | standard inequality relation in BA or bitvectors        |
 | `<`                 | standard less relation in BA or bitvectors              |
@@ -812,6 +812,29 @@ precedence to lower):
 `||` > `<->` > `<-` > `->` >
 `ex ... ...` > `all ... ...` > `... ? ... : ...` (see
 [Operator precedence](#operator-precedence)).
+
+### Conditional terms
+
+Where a term is expected, `(c ? t : e)` is the value of `t` where the
+formula `c` holds and of `e` where it does not; the parentheses are part of
+it, and the `:` between the branches stands between spaces (a `:` right
+after a term is a type annotation: `(c ? {1}:bv[2] : x)`). An atom that holds one is read as a case split of that atom, inside any
+negation around it:
+
+```
+sat (x:sbf = 0 ? y:sbf : z:sbf) = w      # (x = 0 && y = w) || (x != 0 && z = w)
+```
+
+The condition is any formula and may speak of values of any type; the two
+branches have one type, the type of their position (`(c ? x:bv[8] : y:sbf)`
+is a type error). Under `overflow off` each atom of the split is typed by
+the width rule, and the two branches must have one width. A conditional
+term may stand in a call argument, in a cast, as a shift amount when both
+branches are constants, nested in another one, and in a function body:
+`f(x) := (x = 0 ? 1 : x)` defines a function by cases, which is eliminated
+at its calls in the same way. It may not stand under `fex`/`fall` or on its
+own as the argument of a term command (`n (c ? t : e)` is refused: it has a
+value only inside a formula).
 
 Using this notation, a slightly bigger example of a Tau spec would be
 

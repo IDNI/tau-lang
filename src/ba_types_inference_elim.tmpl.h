@@ -907,9 +907,34 @@ struct eliminator {
 		return tau::get(tau::wff, tau::get(tau::bf_eq, rv, b));
 	}
 
+	// The body formula of the conditional term @p cond_bf (a bf holding
+	// a bf_conditional): `(c ? r = t : r = e)`.
+	std::optional<expansion> expand_conditional(tref cond_bf,
+		const std::string& r)
+	{
+		const auto& c = tau::get(cond_bf).first_tree();
+		tref rv = variable(r);
+		tref F = tau::get(tau::wff, tau::get(tau::wff_conditional, trefs{
+			c.first(),
+			tau::get(tau::wff, tau::get(tau::bf_eq, rv, c.child(1))),
+			tau::get(tau::wff, tau::get(tau::bf_eq, rv, c.child(2))) }));
+		if (++expansions > 4096) {
+			fail("too many conditional terms");
+			return std::nullopt;
+		}
+		F = run(F);
+		if (err) return std::nullopt;
+		expansion ex;
+		ex.paths = elim_reduce<node>(F, r);
+		if (ex.paths.err) { fail(*ex.paths.err); return std::nullopt; }
+		return ex;
+	}
+
 	std::optional<expansion> expand(tref occ, const std::string& r,
 		bool under_q)
 	{
+		if (tau::get(occ).first_tree().is(tau::bf_conditional))
+			return expand_conditional(occ, r);
 		return expand_call(occ, r, under_q);
 	}
 
@@ -934,6 +959,12 @@ struct eliminator {
 					if (!found) found = t, under_q = q;
 					return;
 				}
+			if (n.is(tau::bf) && n.children_size() == 1
+				&& n.first_tree().is(tau::bf_conditional))
+			{
+				found = t, under_q = q;
+				return;
+			}
 			const bool binds = n.is(tau::bf_fall) || n.is(tau::bf_fex);
 			for (tref c : n.children()) go(c, q || binds);
 		};
@@ -1057,6 +1088,12 @@ struct eliminator {
 		tref occ = find_occurrence(b, under_q);
 		if (!occ) return b;
 		std::string r = fresh("r");
+		if (tau::get(occ).first_tree().is(tau::bf_conditional)) {
+			fail("the conditional term `" + off_str<node>(occ) + "` has a "
+				"value only inside a formula: write it in an atom, as in `"
+				+ off_str<node>(occ) + " = x`");
+			return b;
+		}
 		auto ex = expand(occ, r, under_q);
 		if (!ex) return b;
 		const auto& ps = ex->paths.paths;
@@ -1155,6 +1192,8 @@ bool elim_is_eliminated(tref def, bool off, const elim_table<node>& table) {
 				get_function_signature<node>(unwrap_to_ref<node>(body))));
 	if (!function) return false;
 	if (table.has(get_function_signature<node>(head))) return true;
+	// a function defined by cases, in either mode
+	if (tau::get(body).find_top(is<node, tau::bf_conditional>)) return true;
 	// a definition typed already (by an earlier inference, in its own
 	// mode) keeps what it is
 	if (t.find_top([](tref x) { return tau::get(x).is(tau::bf)
@@ -1440,7 +1479,8 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				defs.classified()[d] = *info;
 				mine.insert(d);
 			}
-	if (mine.empty() && table.sigs.empty()) return n;
+	if (mine.empty() && table.sigs.empty()
+		&& !tau::get(n).find_top(is<node, tau::bf_conditional>)) return n;
 	// take the eliminated definitions out of n
 	const auto& t = tau::get(n);
 	if (mine.contains(n)) { skip = true; return n; }

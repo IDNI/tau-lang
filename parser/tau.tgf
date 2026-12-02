@@ -118,6 +118,13 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
 # but they are not boolean functions themselves, they return a T/F wff value
 # and hence, should be considered as wffs
 bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
+                          # a conditional term: the value of the first term
+                          # where the formula holds, of the second where it
+                          # does not; always in parentheses, and the `:` that
+                          # separates the branches stands between spaces (a
+                          # `:` without a space before it is a type
+                          # annotation, as in `({1}:bv[2] : x)`)
+                        | ('(' _ wff _ '?' _ bf __ ':' __ bf _ ')') :bf_conditional
                         |                                     ba_constant
                         |                                     variable
                         | ("fall"     __ q_vars  __ bf)      :bf_fall
@@ -129,7 +136,7 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | ("max" _ '(' _ bf _ ',' _ bf _ ')') :bf_max
                         | ref                                :bf_ref
                         | ('(' _ type _ ')' _
-                           (bf_parenthesis | ba_constant | variable
+                           (bf_parenthesis | bf_conditional | ba_constant | variable
                            | bf_min | bf_max | bf_ref
                            | bf_t | bf_f | bf_neg | bf_cast | capture
                            | bf_fall | bf_fex)
@@ -150,7 +157,7 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | ('0' [ typed ])                    :bf_f
                         | (bf (_ '&' _ | __) bf)             :bf_and
                           # bf_neg_oprnd can contain only unary operations
-                        | ((bf_parenthesis | ba_constant
+                        | ((bf_parenthesis | bf_conditional | ba_constant
                           | variable | bf_min | bf_max | bf_ref
                           | bf_t | bf_f | bf_neg | capture)
                                 :bf_neg_oprnd _ "'")         :bf_neg

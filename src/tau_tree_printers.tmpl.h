@@ -543,7 +543,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		static const std::set<size_t> no_wrap_for = {
 			bf_ref, bf_neg, ba_constant, bf_t,
 			bf_f, wff_ref, wff_neg, wff_t, wff_f, constraint, capture,
-			variable, ref_args, start, bf_min, bf_max
+			variable, ref_args, start, bf_min, bf_max, bf_conditional
 		};
 		// priority map (lower number = higher priority)
 		static const std::map<size_t, size_t> prio = {
@@ -895,6 +895,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case inst_group:
 			case subst_group:       track_chpos(); out("["); break;
 			case wff_conditional:   track_chpos(); break;
+			case bf_conditional:    track_chpos(); out("("); break;
 			/*case ba_constant:
 				if (auto first = tau::tt(ref) | tt::first | tt::ref; first) out(first);
 				else out(t.get_bv_constant());
@@ -1088,6 +1089,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 			case cli:               out(". "); break;
 			case wff_conditional:
+			case bf_conditional:
 				if (inc_chpos()) chpos_end(), out(" : ");
 				else out(" ? ");
 				break;
@@ -1135,6 +1137,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case offset:            if (pnt == io_var) out("]");
 						break;
 			case ref_args:
+			case bf_conditional:
 			case bf_min:
 			case bf_max:            out(")"); break;
 			case bf_f:

@@ -523,6 +523,9 @@ TEST_SUITE("overflow oracle") {
 	TEST_CASE("overflow off: a call has the verdict of its body in place") {
 		run_functions(true);
 	}
+	TEST_CASE("overflow on: a call of a function defined by cases") {
+		run_functions(false);
+	}
 	TEST_CASE("overflow off: malformed literals and impossible widths are refused") {
 		idni::tau_lang::overflow_mode_scope mode(true);
 		for (const char* s : {
