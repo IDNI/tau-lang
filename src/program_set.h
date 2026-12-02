@@ -15,8 +15,6 @@
 #ifndef __IDNI__TAU__PROGRAM_SET_H__
 #define __IDNI__TAU__PROGRAM_SET_H__
 
-#include <cctype>
-
 #include "ltl_aba.h"
 
 namespace idni::tau_lang {
@@ -66,8 +64,9 @@ struct program_set_negative {
 
 /**
  * @brief A parameter of a program-set expression: an uninterpreted
- * constant `<:c>` of one of its literals. One name is one parameter in
- * every literal it appears in.
+ * constant `<:c>` of one of its literals, a constant symbol of the
+ * signature that is never quantified. One name is one parameter in every
+ * literal it appears in.
  * @tparam node Tree node type.
  */
 template <NodeType node>
@@ -100,10 +99,6 @@ struct program_set_compiled {
 	std::vector<std::string> selectors;
 	/// The parameters of the expression, in the order they are first met.
 	std::vector<program_set_parameter<node>> parameters;
-	/// Under the universal reading, the hidden input stream of each
-	/// parameter, in the order of `parameters`; empty under the
-	/// existential one.
-	std::vector<std::string> parameter_inputs;
 	/// True when no literal reads an input: the expression is then the
 	/// plain Boolean combination of its literals, with no hidden stream.
 	bool input_free = false;
@@ -151,8 +146,8 @@ std::vector<program_set_parameter<node>> program_set_parameters(
  * their values in every literal: the fixed reading of those parameters. A
  * key is the constant as a literal holds it (program_set_parameter::constant,
  * or the `bf` that `build_bf_uconst` builds for that name and type); a
- * value is a `bf`. A parameter without a value keeps the reading of
- * `ltl-parameters`.
+ * value is a `bf`. A parameter without a value stays the uninterpreted
+ * constant it is.
  * @tparam node Tree node type.
  * @param e Expression whose parameters are fixed.
  * @param values The value of each fixed parameter.
@@ -187,16 +182,9 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * A lag on a hidden stream gives no clause a warm-up (body_max_lookback).
  *
  * An uninterpreted constant `<:c>` of a literal is a parameter of the
- * expression. Under the existential reading the literals keep it: the
- * decision chooses its value as it does for any specification. Under the
- * universal reading each parameter becomes one hidden input `w_ps<n>_p_<c>`
- * of its type, read where the constant stood in every literal, and the
- * compiled specification is `(always ([t > 0] -> w[t] = w[t-1])) -> formula`:
- * the environment picks the value at step 0 and keeps it, so the expression
- * has to be nonempty for every value, and the program may read it. The
- * parameter is no input of the literals: a complement predicts the visible
- * inputs only, and an expression whose literals read none is still
- * input-free.
+ * expression, a constant symbol of the signature: the literals keep it, and
+ * the decision reads it as it reads the uninterpreted constants of any
+ * specification. It is no input: a complement predicts the inputs only.
  *
  * The decision merges the always parts of the literals into one clause
  * with one start, the deepest lookback among them, so a positive literal
@@ -206,15 +194,12 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * warm-up, while one literal holding several statements has one.
  * @tparam node Tree node type.
  * @param e Expression to compile.
- * @param universal_parameters Read the parameters universally; by default
- * what `ltl-parameters` says (ltl_universal_parameters).
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
-	const program_set_expr<node>& e,
-	bool universal_parameters = ltl_universal_parameters());
+	const program_set_expr<node>& e);
 
 } // namespace idni::tau_lang
 
