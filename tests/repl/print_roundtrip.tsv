@@ -34,7 +34,7 @@ known operator-letters	w		(E x) = 0
 known operator-letters	w		(O x) = 0
 known operator-letters	w		(H x) = 0
 known operator-letters	w		a l w a y s x = 0
-known operator-letters	w		o n c e x = 0
+known operator-letters session	w		o n c e x = 0
 known operator-letters	w		ex x (G x) = 0
 known operator-letters	w		x G = 0 && x != 0
 # a fallback that takes in the text after it
@@ -70,7 +70,7 @@ ok	w	f(x) := x = 0. f(y) := y = 1.	f(0)
 ok	w	f(x) := x. f(x) := x'.	f(a) = a
 ok	w	f(x) := x = 0. f(y) := y = 1.	f(1)
 ok	w	g(x:sbf) := x:sbf.	g({a}:sbf) = {a}:sbf
-ok	w	t(a) := (ex c (a = c)).	all x (t(x))
+known session	w	t(a) := (ex c (a = c)).	all x (t(x))
 ok	w		always (always o1[t] = 0 && always o2[t] = 0)
 ok	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
 ok	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))

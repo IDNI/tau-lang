@@ -11,6 +11,12 @@
 #     drops a type reads back over tau; this catches it where the joint
 #     typing of `valid (P) <-> (F)` would give P the types of F.
 #
+# The printed texts must also be a function of the formula alone (the
+# owner's determinism rule): a second fresh tau, and a tau that first runs
+# unrelated commands (quantifiers, normal forms, other variables), print
+# the same three texts. A line whose texts depend on the session is marked
+# `known session` (with its other causes, if any).
+#
 # A corpus line is: expectation <TAB> kind <TAB> setup <TAB> formula, where
 # kind is `w` (formula) or `b` (term), setup the definitions F needs (or
 # empty), and expectation `ok` or `known <cause>`: a printed text of F is
@@ -55,6 +61,10 @@ function(rt_run prefix line)
 	set(${prefix}_n ${_n} PARENT_SCOPE)
 endfunction()
 
+# Unrelated commands run before a formula in the determinism check: they
+# intern other names, binders, constants and streams first.
+set(_rt_unrelated "ex y all z (y & z' = 0 && w x v = 0). n (b c d = 0 || e f = 0) && ex u u = q. all k:sbf (k = 0 || k != 0). dnf (s | t) r = 0 && G (o3[t] = 1). n ex a:bv[2] (a + { 1 }:bv[2] = c:bv[2]).")
+
 file(READ "${CORPUS}" _corpus)
 string(APPEND _corpus "\n")
 set(_index 0)
@@ -96,6 +106,36 @@ while(TRUE)
 		math(EXPR _failed "${_failed} + 1")
 		continue()
 	endif()
+	# the same texts in a second fresh run and after unrelated commands
+	set(_session "")
+	foreach(_which fresh after)
+		set(_run "${_pre}")
+		if(_which STREQUAL "after")
+			set(_run "${_pre}${_rt_unrelated} ")
+		endif()
+		rt_run(_d "${_run}${_fm}. n ${_fm}. dnf ${_fm}")
+		math(EXPR _d_first "${_d_n} - 2")
+		set(_same TRUE)
+		if(_d_n LESS 3)
+			set(_same FALSE)
+		else()
+			foreach(_k 1 2 3)
+				math(EXPR _j "${_d_first} + ${_k} - 1")
+				if(NOT _d_${_j} STREQUAL _p_${_k})
+					set(_same FALSE)
+				endif()
+			endforeach()
+		endif()
+		if(NOT _same)
+			set(_texts "")
+			foreach(_k 1 2 3)
+				math(EXPR _j "${_d_first} + ${_k} - 1")
+				string(APPEND _texts " `${_d_${_j}}`")
+			endforeach()
+			string(APPEND _session "\n  ${_which} run: `${_run}${_fm}. n ${_fm}. dnf ${_fm}` prints${_texts}, a fresh run `${_p_1}` `${_p_2}` `${_p_3}`")
+		endif()
+	endforeach()
+
 	set(_satF "")
 	if(_kind STREQUAL "w")
 		rt_run(_s "${_pre}sat ${_fm}")
@@ -154,11 +194,34 @@ while(TRUE)
 		endif()
 	endforeach()
 
-	if(_expect STREQUAL "ok" AND NOT _problems STREQUAL "")
-		message(SEND_ERROR "line ${_index}: `${_fm}`:${_problems}")
-		math(EXPR _failed "${_failed} + 1")
-	elseif(NOT _expect STREQUAL "ok" AND _problems STREQUAL "")
-		message(SEND_ERROR "line ${_index}: `${_fm}` is marked `${_expect}` and reads back now: remove the mark")
+	# the marks: `known session` for a line whose texts depend on the
+	# session, `known <cause>` for any other cause, for a text that does
+	# not read back
+	set(_want_session FALSE)
+	set(_want_readback FALSE)
+	if(_expect MATCHES "^known (.*)$")
+		set(_causes " ${CMAKE_MATCH_1} ")
+		if(_causes MATCHES " session ")
+			set(_want_session TRUE)
+		endif()
+		string(REPLACE " session " " " _causes "${_causes}")
+		if(NOT _causes STREQUAL " ")
+			set(_want_readback TRUE)
+		endif()
+	endif()
+	set(_bad "")
+	if(NOT _problems STREQUAL "" AND NOT _want_readback)
+		string(APPEND _bad "${_problems}")
+	elseif(_problems STREQUAL "" AND _want_readback)
+		string(APPEND _bad "\n  marked `${_expect}`, and its texts read back now: remove the mark")
+	endif()
+	if(NOT _session STREQUAL "" AND NOT _want_session)
+		string(APPEND _bad "${_session}")
+	elseif(_session STREQUAL "" AND _want_session)
+		string(APPEND _bad "\n  marked `session`, and it prints the same in every run now: remove the mark")
+	endif()
+	if(NOT _bad STREQUAL "")
+		message(SEND_ERROR "line ${_index}: `${_fm}`:${_bad}")
 		math(EXPR _failed "${_failed} + 1")
 	elseif(NOT _expect STREQUAL "ok")
 		message(STATUS "line ${_index}: `${_fm}`: ${_expect}, as marked")
