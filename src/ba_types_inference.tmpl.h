@@ -2209,10 +2209,30 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// We need to adjust the wrapping around refs in the body and
 				// the header accordingly.
 				auto new_n = update_default<node>(n, transformed);
+				// a predicate body that is a bare call is no formula yet:
+				// the conditions of the divisions in its arguments wait for
+				// the formula update_predicate_rr wraps it in
+				trefs body_guards;
+				if (off) {
+					tref b = tau::get(new_n).child(1);
+					auto it = off->guards.find(b);
+					if (it == off->guards.end())
+						it = off->guards.find(tau::trim_right_sibling(b));
+					if (it != off->guards.end()) body_guards = it->second;
+				}
 				auto updated = is_functional_relation<node>(new_n, available_function_symbols)
 					? update_functional_rr<node>(resolver, new_n, available_function_symbols, options)
 					: update_predicate_rr<node>(resolver, new_n, options);
 				if (take_error(error, updated)) break;
+				if (!body_guards.empty()) {
+					tref u = std::get<tref>(updated);
+					tref b = tau::get(u).child(1);
+					if (tau::get(b).is(tau::wff)) {
+						for (tref g : body_guards) b = tau::build_wff_and(b, g);
+						updated = tau::get(tau::rec_relation,
+							{ tau::get(u).first(), b });
+					}
+				}
 				// the parameter types of a function or predicate, for its
 				// calls under `overflow off`
 				if (off) if (tref h = unwrap_to_ref<node>(tau::get(

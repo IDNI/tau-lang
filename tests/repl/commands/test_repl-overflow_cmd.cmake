@@ -529,6 +529,9 @@ add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"%2: F" REQUIRES bv)
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
+add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
+	"overflow off. p(y:bv[2]) := T. q(x:bv[2]) := p({2}:bv[2] % x). sat q(0:bv[2])"
+	"%1: F" REQUIRES bv)
 add_repl_test(overflow_cmd-review5_shift_amount_spellings
 	"overflow off. sat x:bv[2] << {0x2} = {12}:bv[4] && x = {3}:bv[2]. sat x:bv[2] << {0b10} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T.*%1: T" REQUIRES bv)
