@@ -139,6 +139,20 @@ add_repl_test(ba_paths-qlt_qelim_several_lower_bounds
 add_repl_test(ba_paths-qlt_qelim_closed_bounds_keep_the_point
 	"qelim ex x:qlt (y:qlt <= x && w:qlt <= x && x <= z:qlt && x != {1}:qlt)"
 	"%1[^\r\n]*: ex b1 " NO_TRACE)
+# qlt eliminates one variable at a time; a binder of another variable at the
+# top of the conjuncts it reads is one of them, not that variable's
+# quantifier. `ex w all z (...)` is T (w = y), not `all w (...)`; the
+# bounds on w under `ex z` stay (w lies in [0, 1)), and with w > 3 as well
+# there is no w.
+add_repl_test(ba_paths-qlt_qelim_binder_of_another_variable
+	"qelim ex y:qlt ex w:qlt all z:qlt (z:qlt <= y:qlt || (y:qlt & (z:qlt | w:qlt)) != 0)"
+	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
+add_repl_test(ba_paths-qlt_qelim_keeps_bounds_under_another_binder
+	"qelim ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt & w:qlt & {[0,1)}:qlt != 0 && z:qlt < y:qlt))"
+	"%1[^\r\n]*: [^\r\n]*\\[0, 1\\)" NO_TRACE)
+add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
+	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt & w:qlt & {[0,1)}:qlt != 0 && z:qlt < y:qlt)))"
+	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
 # a width bv does not take is named as such, a missing one as missing
 add_repl_test(ba_paths-bv_width_out_of_range
 	"sat ex x:bv[0] x = 0"

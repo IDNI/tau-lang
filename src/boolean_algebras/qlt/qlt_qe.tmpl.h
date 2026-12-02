@@ -872,6 +872,24 @@ static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 	return verdict;
 }
 
+// The body under body's top binder when that binder binds var, its kind in
+// *universal (an `all var` binder is only read when universal is given);
+// body itself otherwise. A binder of another variable is a quantifier the
+// body states, as a block left standing inside it does: read as var's own,
+// `ex var all z psi` would be decided as `all var psi`, and the conjuncts
+// of `ex var ex z psi` would lose z's binder.
+template<NodeType node>
+static tref qlt_binder_body(tref var, tref body, bool* universal = nullptr) {
+	using tau = tree<node>;
+	const auto& t = tau::get(body);
+	if (!t.has_child()) return body;
+	const auto op = t[0].value.nt;
+	if (op != tau::wff_ex && (op != tau::wff_all || !universal)) return body;
+	if (!tau::subtree_equals(t[0].first(), var)) return body;
+	if (op == tau::wff_all) *universal = true;
+	return t[0].second();
+}
+
 // `ex var body` with one other free variable y, as the set of the values of y
 // for which it holds: `U & y != 0` for U the union of the cells of y where it
 // does. With named endpoints U is spelled with the names, and it stands only
@@ -881,8 +899,7 @@ static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 template<NodeType node>
 static tref qlt_cells_residual(tref var, tref body) {
 	using tau = tree<node>;
-	if (const auto& t = tau::get(body); t.has_child()
-		&& t[0].value.nt == tau::wff_ex) body = t[0].second();
+	body = qlt_binder_body<node>(var, body);
 	auto ends = qlt_point_eval<node>::ends_of(body, true);
 	if (!ends) return nullptr;
 	const auto names = qlt_point_eval<node>::names_of(body);
@@ -1026,22 +1043,15 @@ static bool qlt_only_excludes(tref var, tref body) {
 
 // The omcat_qe capability: answers satisfiability rather than handing core the
 // interval, which stays qlt's own. body is either a bare existential scoped
-// conjunction or a wff_ex/wff_all node, whose quantifier decides which end of
-// the interval is asked about. Without a determined interval the cells decide
+// conjunction or a wff_ex/wff_all node binding var, whose quantifier decides
+// which end of the interval is asked about; a binder of another variable is
+// a conjunct of the former. Without a determined interval the cells decide
 // (see qlt_point_eval); nullopt means the truth depends on the other
 // variables in a way neither reads.
 template<NodeType node>
 static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
-	using tau = tree<node>;
-	tref inner = body;
 	bool universal = false;
-	if (const auto& t = tau::get(body); t.has_child()) {
-		if (auto op = t[0].value.nt; op == tau::wff_ex) inner = t[0].second();
-		else if (op == tau::wff_all) {
-			inner = t[0].second();
-			universal = true;
-		}
-	}
+	tref inner = qlt_binder_body<node>(var, body, &universal);
 	inner = qlt_point_meets<node>(inner);
 	bool symbolic = false;
 	if (auto interval = qlt_dlo_qe_interval<node>(var, inner, &symbolic)) {
@@ -1077,9 +1087,7 @@ static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 template<NodeType node>
 static tref qlt_dlo_fm_residual(tref var, tref body) {
 	using tau = tree<node>;
-	tref inner = body;
-	if (const auto& t = tau::get(body); t.has_child()
-		&& t[0].value.nt == tau::wff_ex) inner = t[0].second();
+	tref inner = qlt_binder_body<node>(var, body);
 	std::vector<std::pair<tref, bool>> lower, upper; // (term, strict)
 	auto is_bare_var = [&](tref side) {
 		const auto& st = tau::get(side);
