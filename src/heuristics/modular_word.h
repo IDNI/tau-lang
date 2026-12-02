@@ -210,6 +210,24 @@ public:
 		return r;
 	}
 
+	/// The unsigned quotient by @p d, rounded down; @p d nonzero.
+	modular_word operator/(const modular_word& d) const {
+		assert(n_ == d.n_ && !d.is_zero());
+		modular_word q(n_), r(n_);
+		for (size_t i = n_; i-- > 0;) {
+			// `2r + 1` may pass 2ⁿ, but it is then above `d`, and the
+			// difference, below `d`, is exact modulo 2ⁿ.
+			const bool carry = r.bit(n_ - 1);
+			r = r.shl(1);
+			if (bit(i)) r.words()[0] |= 1;
+			if (carry || !(r < d)) {
+				r = r - d;
+				q.words()[i / 64] |= uint64_t{1} << (i % 64);
+			}
+		}
+		return q;
+	}
+
 	/**
 	 * @brief The inverse modulo 2^n of an odd value, by the Newton step
 	 * `y ← y·(2 − a·y)`, which doubles the bits of `y` that are correct.

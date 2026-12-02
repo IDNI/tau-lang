@@ -4,7 +4,7 @@
  * @file isolate.h
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
- * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME, RANGE
+ * router's step 1′, with its moves FOLD, COUNT, SOLVE, CONVERT, RENAME, RANGE
  * RENAME, THE PAIR RULE, SPLIT MIN/MAX, FM, THE MONOTONE MOVE, HELLY,
  * WINDOW FM, ANCHORED ENDS, ARCS and ENUMERATE and the transaction that
  * keeps or drops a part's rewrite.
@@ -173,14 +173,36 @@ struct isolation {
  * not of one arithmetic type of width at least 2, when it holds a cast, or
  * when it holds no CANDIDATE: a variable of the block under an arithmetic
  * operator or in an order atom, a tree's and a unit's atoms included.
- * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
- * it takes, then each candidate tried once in PIVOT ORDER, those failing
+ * Otherwise `ISOLATE_PART` runs with ALL the moves, each round FOLD, then
+ * COUNT on every candidate it takes, then the next candidate in PIVOT ORDER,
+ * each tried once, those failing
  * `RE_CHECK` last: RANGE RENAME first, then THE PAIR RULE, then SPLIT
  * MIN/MAX of its holders whose lattice term holds it, then
  * `ISOLATE_VARIABLE` — RENAME,
  * SOLVE or CONVERT, then FM, then THE MONOTONE MOVE, then HELLY, WINDOW FM
  * or ANCHORED ENDS, a pivot failing `RE_CHECK` taking SOLVE, the mask
  * aside, then THE MONOTONE MOVE, then HELLY, WINDOW FM or ANCHORED ENDS.
+ *
+ * STATIC RANGES: each block variable's plain bounds among the literal
+ * conjuncts give it the range of their ends, read with every variable at
+ * `[0, 2ⁿ − 1]`, a strict end moved by one, met to the tightest; a term is
+ * read on its form, first as `k` times a ROW TERM — a monus, a shift or a
+ * distance FORM ROW (`form_row_of`) reads at a lattice or shift summand,
+ * every summand of the row held by the form — plus its rest, then by THE
+ * FORM RULE: the lower end `Σ cⱼ·eⱼ + k`, `eⱼ` the low end of `mⱼ` for
+ * `cⱼ ≤ 2ⁿ⁻¹` and the high one above, and the span
+ * `Σ min(cⱼ, −cⱼ)·(hi − lo)`, a range when the two stay below `2ⁿ`; an atom
+ * by its operator — `min`, `max`, `≫`, `/`, `%` — and any other atom, a
+ * monomial of two atoms and a variable outside the block at `[0, 2ⁿ − 1]`.
+ * FOLD, at the top
+ * of each round and before the final pass: in content order, a literal
+ * conjunct that its sides' ranges decide, read from the OTHER literal
+ * conjuncts, drops when `T` and makes the part `F` when `F`; an order atom
+ * `l < r` is `T` at `hi(l) < lo(r)`, `F` at `lo(l) ≥ hi(r)`, an equation `T`
+ * when the range of its difference is `[0, 0]` and `F` when it holds no `0`.
+ * The first round tries every
+ * literal, a later one those built since and the holders of each variable
+ * whose range changed.
  *
  * THE MONOTONE MOVE: every literal holding `x` a plain bound of FM's or a
  * literal with a DIRECTION, read on demand from the literal and never
@@ -333,7 +355,7 @@ struct isolation {
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — COUNT, FM, THE MONOTONE MOVE,
+ * it entered, with the SAFE moves alone — FOLD, COUNT, FM, THE MONOTONE MOVE,
  * RANGE RENAME, THE PAIR RULE, SPLIT MIN/MAX, HELLY, WINDOW FM, ANCHORED
  * ENDS, ARCS, ENUMERATE,
  * and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part,
@@ -364,7 +386,11 @@ struct isolation {
  * RENAME, whose atoms it then need not hand over.
  *
  * Cost: when no conjunct of the clause gives a candidate, one walk of cached
- * sets per conjunct and nothing else. A part taken is read once, each
+ * sets per conjunct and nothing else. FOLD rebuilds the range of a variable
+ * after one of its holders changed, one walk of its bounds' memoised end
+ * forms, and reads each literal it tries once, its sides' forms walked with
+ * their operands' memoised forms; a literal that is a source meets its
+ * variable's other bounds again. A part taken is read once, each
  * conjunct's reading kept for the whole loop, and a move reads only the
  * conjuncts it builds; the SAFE pass reads the part again, its forms and
  * keys memoised. Every test on a variable is a scan of its stored

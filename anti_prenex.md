@@ -3168,7 +3168,8 @@ occurrence of `x` read: each draws its conclusion from all of them. A
 SCALED occurrence is read for COUNT, the MULTIPLE, WINDOW FM and ANCHORED
 ENDS alone; every other move takes it as unreadable. THE MONOTONE MOVE
 reads each literal holding `x` whole, as a plain bound or by its
-DIRECTION (below), and no occurrence.
+DIRECTION (below), and no occurrence, and FOLD each literal conjunct by
+the STATIC RANGES of its sides (below).
 
 THE DIRECTION of a literal in `x`, UP or DOWN, is read on demand by THE
 MONOTONE MOVE alone, and RANGE RENAME's stand-back asks it, from the
@@ -3215,6 +3216,49 @@ above, between the anchor and the type's end on the other side: a DOWN
 literal anchored below holding at `x` holds at every `y` from `r` to `x`,
 one anchored above at every `y ≤ x`, and dually for UP.
 
+STATIC RANGES. A STATIC RANGE of a term is an interval `[lo, hi]` of
+constants, `lo ≤ hi` in the unsigned order, that holds every value the
+term takes where the part's literal conjuncts hold. Its SOURCES are the
+PLAIN BOUNDS of each block variable `x` among the literal conjuncts, as FM
+reads a bound (below): each gives `x` the range of its end, read as a
+term with every variable in it at `[0, F]`, a strict end moved by one —
+`y < c`, `c` a variable, gives `y ≤ F − 1`, and `x ≤ min(t, 9)` gives
+`x ≤ 9` — and they meet to the tightest interval. A strict bound whose end
+leaves no value, `x < e` with `hi(e) = 0` or `e < x` with `lo(e) = F`,
+and bounds that cross leave no range: the part is `F`. A block variable
+without a bound, and every other variable, has `[0, F]`. A term is read on
+its form (§1), an order-atom side on the form of its reading and an
+operand of `min`, `max`, `≫`, `/` and `%` on its own:
+- THE ROW TERM first. At each `min`, `max` or `≫` summand `c·L`, in
+  content order, and each operand `s` of `L`, FORM ROW (§1) with the `k`
+  its row needs — `−c` for a MONUS over `min` and for a SHIFT, `c` for a
+  MONUS over `max`, either `k` with `2k = −c` for ABS — FITS when the form
+  holds every summand of `k·AF(s)`, and for ABS of `k·AF(t)` too, with its
+  coefficient. The first that fits makes the form `k·R` plus its REST, the
+  ROW TERM `R` of range `[lo s ∸ hi t, hi s ∸ lo t]` for `s ∸ t`,
+  `[lo s − (lo s ≫ j), hi s − (hi s ≫ j)]` for `s ⊟ (s ≫ j)` and
+  `[max(lo s ∸ hi t, lo t ∸ hi s), max(hi s ∸ lo t, hi t ∸ lo s)]` for
+  `|s − t|`. With none, the form is its own rest.
+- THE FORM RULE then reads `Σ cⱼ·mⱼ + k`, the row term's summand among
+  them: the LOWER END `a = Σ cⱼ·eⱼ + k` as a word, `eⱼ = lo(mⱼ)` for
+  `cⱼ ≤ 2ⁿ⁻¹` and `hi(mⱼ)` above, and the SPAN
+  `w = Σ min(cⱼ, 2ⁿ − cⱼ)·(hi(mⱼ) − lo(mⱼ))` over the integers; the range
+  is `[a, a + w]` when `a + w < 2ⁿ`, else `[0, F]`. A monomial of two atoms
+  or more has `[0, F]`.
+- An atom by its operator: a variable as above; `min(p, q)` has
+  `[min(lo p, lo q), min(hi p, hi q)]`, and `max` dually; `p ≫ k`, `k` a
+  constant, `[lo ≫ k, hi ≫ k]`; `p / c`, `c` a nonzero constant,
+  `[lo / c, hi / c]`; `p % c`, `[0, min(hi, c − 1)]`; any other atom, a
+  Boolean one included, `[0, F]`.
+
+Exact: over the integers the form is `Σ c̃ⱼ·mⱼ + k`, each `c̃ⱼ` the
+representative of `cⱼ` of least magnitude, so its values lie in an integer
+interval of lower end `a` and length `w`; inside one copy of `[0, 2ⁿ)`
+the word equals the integer less a fixed multiple of `2ⁿ`. Each row's
+summands are `k` times its term (§1, FORM ROW), and each operator above is
+monotone in its operands, `s ∸ t` non-increasing in `t`. Ranges live with
+the part, read on demand: NORMALIZE_ARITH and SIMPLIFY_ATOM read none.
+
 A CANDIDATE is a variable of `X` under an arithmetic operator or in an
 order atom anywhere in the part, its trees and units included.
 `RE_CHECK(x)` holds when no occurrence of `x` is unreadable or scaled and
@@ -3249,6 +3293,23 @@ RANGE RENAME from firing, unless SPLIT MIN/MAX has taken the term already. PIVOT
 before the pivot's split and does not re-rank after it: a pivot the split
 frees was ranked with those failing `RE_CHECK`, and its moves follow at
 once.
+
+FOLD, at the top of each round of `ISOLATE_PART` and once more after the
+split before the final pass, decides literal conjuncts by their STATIC
+RANGES, one at a time in content order: an order atom `l < r` is `T` when
+`hi(l) < lo(r)` and `F` when `lo(l) ≥ hi(r)`; an equation, read on its
+difference `p`, is `T` when the range of `p` is `[0, 0]`, `p` being `0` on
+every model of the other literal conjuncts, and `F` when it holds no `0`; a
+negated literal takes the negation. A literal is never decided by a range it
+supplies itself: the ranges it is decided under are read from the OTHER
+literal conjuncts. One decided `T` drops and leaves the sources before the
+next is tried, so of two equal bounds the first in content order drops and
+the other stays; one decided `F` makes the part `F`. The first round tries
+every literal conjunct, a later one those built since and the holders of
+each variable whose range changed. Exact: each range holds every value of
+its term where the other literal conjuncts hold, so a decided literal has
+one truth value there. `x ≤ 3 ∧ 5 ≤ x` is `F`, and `min(x, 5) < max(y, 7)`
+drops as `T`.
 
 **The moves**, for a pivot `x`:
 - COUNT — every occurrence of `x` read, scaled ones included, and each in
@@ -4051,7 +4112,7 @@ tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
 finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
-SAFE moves alone — COUNT, FM, THE MONOTONE MOVE, RANGE RENAME, THE PAIR
+SAFE moves alone — FOLD, COUNT, FM, THE MONOTONE MOVE, RANGE RENAME, THE PAIR
 RULE, SPLIT MIN/MAX, HELLY, WINDOW FM, ANCHORED ENDS, ARCS,
 ENUMERATE, SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole
 part, PROP 3, and the
@@ -4077,8 +4138,8 @@ instances scale nothing, `bⱼ × x` folding into a constant at the window's
 end.
 COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
-against the pivot among them. THE MONOTONE MOVE is safe: a direction
-never passes `×`, nor `⊞` but in LOCAL's `x − r` and `r − x`, so `x`
+against the pivot among them, and so is FOLD, which builds no atom. THE
+MONOTONE MOVE is safe: a direction never passes `×`, nor `⊞` but in LOCAL's `x − r` and `r − x`, so `x`
 stands only under `min`, `max`, `≫`, `/`, `′`, a monus and those two
 sums, and an end enters there with coefficient `±1`, bringing
 no inverse and no mask; an instance holds the variables of one literal
@@ -4126,6 +4187,8 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
     tried ← ∅                                       // each candidate tried at
     loop:                                           //   most once per pass:
                                                     //   the pass terminates
+        φ ← FOLD(φ)                                 // both passes; drops
+                                                    //   literals alone
         for x a candidate COUNT takes:              // first: a substitution
             φ ← COUNT(x, φ)                         //   reaching its disequations
             if COUNT set nothing aside: X ← X ∖ {x} //   could spoil the count;
@@ -4148,6 +4211,7 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
     // Every candidate has had its turn, so no operand is protected.
     φ ← SPLIT MIN/MAX(φ) of the literals whose lattice term holds a
             variable of X
+    φ ← FOLD(φ)
     // The final pass, in both passes: a candidate is tried once, so one a
     // sibling's later move left LAST is taken up again here; LAST is read
     // after the split.
@@ -4661,7 +4725,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, THE MONOTONE MOVE, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, FOLD at the top of each round and once before the final pass, each literal tried at most once per FOLD and only dropped, none built; each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, THE MONOTONE MOVE, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |

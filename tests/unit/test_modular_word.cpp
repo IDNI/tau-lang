@@ -150,6 +150,7 @@ TEST_SUITE("modular_word") {
 					CHECK((x + y) == modular_word(n, (a + b) & m));
 					CHECK((x - y) == modular_word(n, (a - b) & m));
 					CHECK((x * y) == modular_word(n, (a * b) & m));
+					if (b) CHECK((x / y) == modular_word(n, a / b));
 					CHECK((x == y) == (a == b));
 					CHECK((x <=> y) == (a <=> b));
 				}
@@ -271,6 +272,33 @@ TEST_SUITE("modular_word") {
 			CHECK(!(half + one_of(n)).le_half());
 			CHECK((-one_of(n)).le_half() == false);
 			CHECK(!one_of(n).is_half());
+		}
+	}
+
+	TEST_CASE("the quotient of wide values") {
+		for (size_t n : { 65u, 128u, 130u }) {
+			const modular_word one = one_of(n);
+			const modular_word top = -one;
+			CHECK(top / top == one);
+			CHECK(top / one == top);
+			CHECK(top / one.shl(n - 1) == one);
+			CHECK(top.shl(3) / one.shl(3) == top.shr(3));
+			uint64_t s = 0x9e3779b97f4a7c15ull + n;
+			for (int k = 0; k < 100; ++k) {
+				string da(n, '0'), dd(n, '0');
+				for (size_t i = 0; i < n; ++i) {
+					s = s * 6364136223846793005ull + 1442695040888963407ull;
+					da[i] = s >> 63 ? '1' : '0';
+					dd[i] = i > n / 2 && s >> 62 & 1 ? '1' : '0';
+				}
+				const modular_word a = modular_word::from_bits(da);
+				const modular_word d = modular_word::from_bits(dd);
+				if (d.is_zero()) continue;
+				const modular_word q = a / d, r = a - q * d;
+				CHECK(q.mul_exact(d).has_value());
+				CHECK(!(a < q * d));
+				CHECK(r < d);
+			}
 		}
 	}
 

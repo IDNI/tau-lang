@@ -2961,8 +2961,9 @@ TEST_CASE("S16: x in a binder unit declines") {
 }
 
 TEST_CASE("S16: the census shape A1 S") {
-	// ANCHORED ENDS goes first: split from its merged pair, `3 × b ⊞ 5 ≤ hi`
-	// starts `5` before the window `b ≤ 2`, so `b ← 0`.
+	// FOLD drops `¬(3 × b ⊞ 5 < 4)`, which `b ≤ 2` implies. ANCHORED ENDS
+	// goes first: `3 × b ⊞ 5 ≤ hi` starts `5` before the window `b ≤ 2`, so
+	// `b ← 0`.
 	const char* src = "ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] "
 		"+ { 5 }:bv[8]) && !({ 2 }:bv[8] < b:bv[8]) "
 		"&& !(b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8] < { 4 }:bv[8])).";
@@ -2979,8 +2980,17 @@ TEST_CASE("S16: the census shape A1 S") {
 	const auto iso = isolate(f);
 	check_eliminated(iso, f);
 	CHECK(bv_equivalent(isolated(iso), expected));
+	// FOLD alone: `b` stays, one literal less.
 	const knob_guard off(ap::enum_max, 0);
-	check_declined(src);
+	const auto kept = isolate(f);
+	CHECK(kept_in(kept, f.P[0]));
+	CHECK(tau::get(kept.indep).equals_T());
+	const fixture less = make("ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] "
+		"+ { 5 }:bv[8]) && !({ 2 }:bv[8] < b:bv[8])).");
+	CHECK(kept.conjuncts.size() == less.conjuncts.size());
+	for (tref m : less.conjuncts)
+		CHECK(std::ranges::any_of(kept.conjuncts, [m](tref c) {
+			return same(c, m); }));
 }
 
 TEST_CASE("S16: a range-renamed min(x, 3), then ENUMERATE") {
@@ -3670,9 +3680,10 @@ TEST_CASE("S19: the boundary of each condition") {
 		CHECK((iso && tau::get(isolated(*iso)).equals_T()));
 	}
 	SUBCASE("bᵢ·(c + dⱼ) + dᵢ") {
-		// `2·(1 + 1) + 11 = 2ⁿ − 1` takes. At `2ⁿ` it declines: the
+		// `2·(1 + 1) + 11 = 2ⁿ − 1` takes, the window's start a word so that
+		// FOLD does not decide the scaled arc. At `2ⁿ` it declines: the
 		// formula is `F`, where the pair atoms would say `T`.
-		check_helly("!({ 1 }:bv[4] < x:bv[4]) "
+		check_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 11 }:bv[4] < x:bv[4] * { 2 }:bv[4] + { 12 }:bv[4]) "
 			"&& !({ 1 }:bv[4] < x:bv[4] + { 15 }:bv[4])", 4);
 		const std::string past = "!({ 1 }:bv[4] < x:bv[4]) "
@@ -5881,6 +5892,329 @@ TEST_CASE("S28: declined") {
 		check_no_monotone("!(r:bv[8] < x:bv[8] + { 1 }:bv[8]) "
 			"&& !(b:bv[8] < r:bv[8] - x:bv[8])");
 	}
+}
+
+} // TEST_SUITE
+
+// --- STATIC RANGES and FOLD --------------------------------------------------------
+
+namespace {
+
+/// The literals @p lits joined by `&&`, the one at @p skip left out; `T`
+/// when none is left.
+std::string cube(const std::vector<std::string>& lits,
+	std::optional<size_t> skip = std::nullopt)
+{
+	std::string r;
+	for (size_t j = 0; j < lits.size(); ++j)
+		if (j != skip) r += (r.empty() ? "" : " && ") + lits[j];
+	return r.empty() ? "T" : r;
+}
+
+/// `∃x body`, or `∃x ∃y body` with @p two, as text.
+std::string ex_block(const std::string& body, bool two) {
+	return (two ? "ex x ex y (" : "ex x (") + body + ").";
+}
+
+/// The sibling no move but FOLD reads: `x × x = a`, or `x × y = a`.
+std::string unreadable_sibling(size_t n, bool two) {
+	const std::string w = ":bv[" + std::to_string(n) + "]";
+	return "x" + w + " * " + (two ? "y" : "x") + w + " = a" + w;
+}
+
+/// The block quantified over @p body, over bv[n]: by brute force at a width
+/// of at most 4, else as written.
+tref exact(const std::string& body, size_t n, bool two) {
+	if (n > 4) return parse(ex_block(body, two).c_str());
+	return two ? brute_ex_xy(body, n) : brute_ex_x(body, n);
+}
+
+/// The conjuncts of @p r are those of the cube @p lits over bv[n] less its
+/// literal @p drop, beside the unreadable sibling, node for node.
+bool left_as(tref r, const std::vector<std::string>& lits, size_t drop,
+	size_t n, bool two)
+{
+	const fixture less = make(ex_block(cube(lits, drop) + " && "
+		+ unreadable_sibling(n, two), two).c_str());
+	const trefs got = ap::isolate_detail::conjuncts_of<node_t>(r);
+	return got.size() == less.conjuncts.size()
+		&& std::ranges::all_of(less.conjuncts, [&got](tref m) {
+			return std::ranges::any_of(got, [m](tref c) {
+				return same(c, m); }); });
+}
+
+/// FOLD's path: beside the unreadable sibling, every other move off, the
+/// ALL pass leaves the cube @p lits over bv[n] less its literal @p drop with
+/// `x` kept, or with none `F`, and no unsafe move.
+void check_fold_path(const std::vector<std::string>& lits,
+	std::optional<size_t> drop, size_t n, bool two = false)
+{
+	const monotone_only only;
+	fixture f = make(ex_block(cube(lits) + " && "
+		+ unreadable_sibling(n, two), two).c_str());
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	CHECK(!unsafe);
+	if (!drop) {
+		CHECK(tau::get(*r).equals_F());
+		return;
+	}
+	CHECK(ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(left_as(*r, lits, *drop, n, two));
+}
+
+/// FOLD decides the literal @p drop of the cube @p lits over bv[n] `T`, or
+/// with none the cube `F`: brute force first, the cube equal to the cube
+/// less @p drop, or to `F`; then FOLD's path.
+void check_fold(const std::vector<std::string>& lits,
+	std::optional<size_t> drop, size_t n, bool two = false)
+{
+	const std::string body = cube(lits);
+	CAPTURE(body);
+	CHECK(bv_equivalent(exact(body, n, two), drop
+		? exact(cube(lits, drop), n, two) : tau::_F()));
+	check_fold_path(lits, drop, n, two);
+}
+
+/// FOLD decides nothing in the cube @p lits over bv[n] beside the
+/// unreadable sibling, every other move off: no move fires.
+void check_no_fold(const std::vector<std::string>& lits, size_t n,
+	bool two = false)
+{
+	const std::string body = cube(lits) + " && " + unreadable_sibling(n, two);
+	CAPTURE(body);
+	const monotone_only only;
+	fixture f = make(ex_block(body, two).c_str());
+	CHECK(!all_pass(f).has_value());
+}
+
+/// FOLD keeps the literal @p keep of the cube @p lits over bv[n]: beside
+/// the unreadable sibling, every other move off, the ALL pass leaves
+/// neither `F` nor the cube less it.
+void check_fold_keeps(const std::vector<std::string>& lits, size_t keep,
+	size_t n, bool two = false)
+{
+	CAPTURE(cube(lits));
+	const monotone_only only;
+	fixture f = make(ex_block(cube(lits) + " && "
+		+ unreadable_sibling(n, two), two).c_str());
+	const std::optional<tref> r = all_pass(f);
+	if (!r) return;
+	CHECK(!tau::get(*r).equals_F());
+	CHECK(!left_as(*r, lits, keep, n, two));
+}
+
+/// Words over bv[n]: `w("x")` is `x:bv[n]`, `k(5)` the constant 5.
+struct words {
+	size_t n;
+	std::string w(const std::string& v) const {
+		return v + ":bv[" + std::to_string(n) + "]"; }
+	std::string k(uint64_t v) const {
+		return "{ " + std::to_string(v) + " }:bv[" + std::to_string(n) + "]";
+	}
+	std::string le(const std::string& l, const std::string& r) const {
+		return "!(" + r + " < " + l + ")"; }
+	std::string lt(const std::string& l, const std::string& r) const {
+		return l + " < " + r; }
+};
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: STATIC RANGES and FOLD") {
+
+TEST_CASE("S29: FOLD against brute force at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const bool four = n == 4;
+		const std::string x = b.w("x"), y = b.w("y");
+		SUBCASE("a lattice literal no row of SIMPLIFY_ATOM takes") {
+			check_fold({ "min(" + x + ", " + b.k(four ? 5 : 3) + ") < max("
+				+ y + ", " + b.k(four ? 7 : 5) + ")" }, 0, n);
+		}
+		SUBCASE("bounds that cross: F") {
+			check_fold({ b.le(x, b.k(3)), b.le(b.k(5), x) }, std::nullopt, n);
+		}
+		SUBCASE("of two upper bounds the looser drops") {
+			check_fold({ b.le(x, b.k(four ? 5 : 3)),
+				b.le(x, b.k(four ? 7 : 5)) }, 1, n);
+		}
+		SUBCASE("a shift and a remainder") {
+			check_fold({ b.lt(x + " >> " + b.k(four ? 2 : 1), b.k(2)),
+				b.le(x, b.k(four ? 7 : 3)) }, 0, n);
+			check_fold({ b.lt(x + " % " + b.k(4), b.k(4)) }, 0, n);
+		}
+		SUBCASE("an equation on its difference, and its negation") {
+			const std::string e = x + " + " + b.k(3) + " = " + b.k(1);
+			check_fold({ e, b.le(x, b.k(5)) }, std::nullopt, n);
+			check_fold({ "!(" + e + ")", b.le(x, b.k(5)) }, 0, n);
+			// Pinned at `x = 5`, the difference is `{0}`: `T`.
+			const std::string pin = x + " + " + b.k(four ? 3 : 1) + " = "
+				+ b.k(four ? 8 : 6);
+			const std::string at5[] = { b.le(b.k(5), x), b.le(x, b.k(5)) };
+			check_fold({ pin, at5[0], at5[1] }, 0, n);
+			check_fold({ "!(" + pin + ")", at5[0], at5[1] }, std::nullopt, n);
+		}
+		SUBCASE("two block variables") {
+			check_fold({ b.le(x, y), b.le(b.k(four ? 9 : 5), x),
+				b.le(y, b.k(four ? 5 : 3)) }, std::nullopt, n, true);
+		}
+		SUBCASE("the form rule with both signs") {
+			// `x ⊟ 3` lies in one copy above `5`, not below `x ≤ 9` alone.
+			const std::string d = b.lt(x + " - " + b.k(3), b.k(2));
+			if (four) check_fold({ d, b.le(b.k(5), x), b.le(x, b.k(9)) },
+				std::nullopt, n);
+			else check_fold({ d, b.le(b.k(5), x) }, std::nullopt, n);
+			check_no_fold({ d, b.le(x, b.k(four ? 9 : 6)) }, n);
+			// The complement `x′`, `−x − 1`, above `F − hi`.
+			check_fold({ "!(" + x + "' < " + b.k(four ? 6 : 3) + ")",
+				b.le(x, b.k(four ? 9 : 4)) }, 0, n);
+		}
+		SUBCASE("ends that are no constants") {
+			const std::string t = b.w("t"), c = b.w("c");
+			const std::string clamp = b.le(x, "min(" + t + ", "
+				+ b.k(four ? 9 : 4) + ")");
+			check_fold({ b.lt(x, b.k(four ? 12 : 6)), clamp }, 0, n);
+			check_fold({ x + " + " + b.k(1) + " = " + b.k(0), b.lt(x, c) },
+				std::nullopt, n);
+			check_no_fold({ clamp }, n);
+			check_no_fold({ b.lt(x, c) }, n);
+		}
+		SUBCASE("a literal that is its own only source stays") {
+			check_no_fold({ b.le(x, b.k(5)) }, n);
+		}
+		SUBCASE("the shift row and a clamp's shift") {
+			// `x ⊟ (x ≫ k)` holds at most `M ⊟ (M ≫ k)` under `x ≤ M`.
+			const uint64_t m = four ? 9 : 5;
+			for (uint64_t k : { uint64_t{1}, uint64_t{2} })
+				check_fold({ b.le(x + " - (" + x + " >> " + b.k(k) + ") + (min("
+					+ b.w("t") + ", " + b.k(m) + ") >> " + b.k(k) + ")", b.k(m)),
+					b.le(x, b.k(m)) }, 0, n);
+		}
+	}
+}
+
+TEST_CASE("S29: of two equal bounds the first in content order drops") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const std::string x = b.w("x");
+		const std::vector<std::string> lits = { b.le(x, b.k(5)),
+			b.lt(x, b.k(6)) };
+		fixture f = make(ex_block(cube(lits), false).c_str());
+		REQUIRE(f.conjuncts.size() == 2);
+		const bool first = subtree_less<node_t>{}(f.conjuncts[0],
+			f.conjuncts[1]);
+		// The conjuncts come in their own order: find which literal is which.
+		const fixture one = make(ex_block(lits[0], false).c_str());
+		const size_t le_at = same(f.conjuncts[0], one.conjuncts[0]) ? 0 : 1;
+		check_fold(lits, (le_at == 0) == first ? 0 : 1, n);
+	}
+}
+
+TEST_CASE("S29: the row terms' ranges against brute force") {
+	// Each row's range is its term's least and largest value over the box,
+	// enumerated here: `R < hi + 1` and `lo ≤ R` drop, `R < hi` and
+	// `lo + 1 ≤ R` stay.
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const uint64_t F = (uint64_t{1} << n) - 1;
+		const std::string x = b.w("x"), y = b.w("y");
+		struct row {
+			std::string term;
+			std::function<uint64_t(uint64_t, uint64_t)> value;
+		};
+		auto monus = [](uint64_t s, uint64_t t) { return s > t ? s - t : 0; };
+		const row rows[] = {
+			{ x + " - min(" + x + ", " + y + ")", monus },
+			{ "max(" + x + ", " + y + ") - " + y, monus },
+			{ x + " - (" + x + " >> " + b.k(1) + ")",
+				[](uint64_t s, uint64_t) { return s - (s >> 1); } },
+			{ x + " + " + y + " - " + b.k(2) + " * min(" + x + ", " + y + ")",
+				[monus](uint64_t s, uint64_t t) {
+					return std::max(monus(s, t), monus(t, s)); } } };
+		const std::array<uint64_t, 4> boxes[] = { { 1, 5, 2, 3 },
+			{ 2, 6, 0, 4 }, { 0, 3, 4, F - 1 } };
+		for (const row& r : rows) for (const auto& [lx, hx, ly, hy] : boxes) {
+			std::vector<std::string> bounds;
+			if (lx) bounds.push_back(b.le(b.k(lx), x));
+			if (hx != F) bounds.push_back(b.le(x, b.k(hx)));
+			if (ly) bounds.push_back(b.le(b.k(ly), y));
+			if (hy != F) bounds.push_back(b.le(y, b.k(hy)));
+			uint64_t lo = F, hi = 0;
+			for (uint64_t s = lx; s <= hx; ++s)
+				for (uint64_t t = ly; t <= hy; ++t) {
+					lo = std::min(lo, r.value(s, t));
+					hi = std::max(hi, r.value(s, t));
+				}
+			auto with = [&bounds](const std::string& lit) {
+				std::vector<std::string> v{ lit };
+				v.insert(v.end(), bounds.begin(), bounds.end());
+				return v;
+			};
+			if (hi < F)
+				check_fold_path(with(b.lt(r.term, b.k(hi + 1))), 0, n, true);
+			if (lo > 0) check_fold_path(with(b.le(b.k(lo), r.term)), 0, n, true);
+			// A term constant over the box has no value to keep them at.
+			if (lo == hi) continue;
+			check_fold_keeps(with(b.lt(r.term, b.k(hi))), 0, n, true);
+			check_fold_keeps(with(b.le(b.k(lo + 1), r.term)), 0, n, true);
+		}
+	}
+}
+
+TEST_CASE("S29: a sum below 2ⁿ, and one past it") {
+	const words b{ 8 };
+	const std::string x = b.w("x"), y = b.w("y");
+	const std::string sum = b.lt(x + " + " + y, b.k(20));
+	check_fold({ sum, b.le(x, b.k(5)), b.le(y, b.k(5)) }, 0, 8, true);
+	check_no_fold({ sum, b.le(x, b.k(200)), b.le(y, b.k(200)) }, 8, true);
+}
+
+TEST_CASE("S29: a source a move builds") {
+	// FM on `x` leaves `y ≤ 5`, and the next round folds the sum.
+	const monotone_only only;
+	fixture f = make("ex x ex y (!(x:bv[8] < y:bv[8]) && !({ 5 }:bv[8] "
+		"< x:bv[8]) && y:bv[8] + { 10 }:bv[8] < { 20 }:bv[8] "
+		"&& y:bv[8] * y:bv[8] = a:bv[8]).");
+	const auto iso = isolate(f);
+	REQUIRE(iso.X.size() == 1);
+	CHECK(same(iso.X[0], f.P[1]));
+	CHECK(tau::get(iso.indep).equals_T());
+	check_against_source(isolated(iso), f);
+	// What is left: `y`'s product as it entered and FM's `y ≤ 5`.
+	REQUIRE(iso.conjuncts.size() == 2);
+	const auto at = std::ranges::find_if(f.conjuncts, [](tref m) {
+		return holds(m, tau::bf_mul); });
+	REQUIRE(at != f.conjuncts.end());
+	const tref product = *at;
+	const bool first = same(iso.conjuncts[0], product);
+	CHECK((first || same(iso.conjuncts[1], product)));
+	CHECK(bv_equivalent(iso.conjuncts[first ? 1 : 0], tau::build_wff_neg(
+		tau::build_bf_lt(k8(5), tau::get_typed(tau::bf, f.P[1], bv8)))));
+}
+
+TEST_CASE("S29: the anchor of a LOCAL literal folds away") {
+	// Under `5 ≤ x` the anchor `min(t, 3) ≤ x` folds, and `x ⊟ min(t, 3)`
+	// loses its direction: ARCS takes `x` where THE MONOTONE MOVE did.
+	const std::string body = "!(x:bv[4] < { 5 }:bv[4]) "
+		"&& !(x:bv[4] < min(t:bv[4], { 3 }:bv[4])) "
+		"&& u:bv[4] < x:bv[4] - min(t:bv[4], { 3 }:bv[4]) "
+		"&& !(a:bv[4] < x:bv[4])";
+	fixture f4 = make(ex_x(body).c_str());
+	const auto iso4 = isolate(f4);
+	check_eliminated(iso4, f4);
+	CHECK(bv_equivalent(isolated(iso4), brute_ex_x(body, 4)));
+	fixture f = make("ex x (!(x:bv[8] < { 5 }:bv[8]) "
+		"&& !(x:bv[8] < min(t:bv[8], { 3 }:bv[8])) "
+		"&& u:bv[8] < x:bv[8] - min(t:bv[8], { 3 }:bv[8]) "
+		"&& !(a:bv[8] < x:bv[8])).");
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	check_atoms(iso.indep, { "!(a:bv[8] < { 5 }:bv[8]).",
+		"!(u:bv[8] = { 255 }:bv[8]).",
+		"!(a:bv[8] - { 5 }:bv[8] < u:bv[8] + min(t:bv[8], { 3 }:bv[8]) "
+			"- { 4 }:bv[8]) || !({ 254 }:bv[8] - u:bv[8] < { 4 }:bv[8] "
+			"- u:bv[8] - min(t:bv[8], { 3 }:bv[8]))." });
 }
 
 } // TEST_SUITE

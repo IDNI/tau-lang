@@ -579,6 +579,13 @@ struct arc_reading {
 	}
 };
 
+/// A STATIC RANGE `[lo, hi]`, `lo ≤ hi` unsigned: every value its term takes
+/// where the part's literal conjuncts hold.
+struct static_range {
+	modular_word lo, hi;
+	bool operator==(const static_range&) const = default;
+};
+
 /// A bound of `FM_BOUNDS`: `term < x` or `¬(x < term)` when `lower`,
 /// `x < term` or `¬(term < x)` otherwise; `strict` for `<` unnegated.
 struct fm_bound {
@@ -696,6 +703,10 @@ private:
 		/// RANGE RENAME's test, cached until the holders change: `facts`
 		/// clears `dirty`, so the cache has a flag of its own.
 		bool renamable = false, rename_stale = true;
+		/// Its STATIC RANGE from the sources, read by FOLD, and whether a
+		/// holder changed since.
+		std::optional<static_range> range;
+		bool range_stale = true;
 	};
 
 	size_t index(tref x) const {
@@ -904,6 +915,33 @@ private:
 	bool anchored_ends(size_t i, const arc_reading& r);
 	/// ARCS on the last variable @p i, its arcs @p r; false as for `pair_atoms`.
 	bool arcs(size_t i, const arc_reading& r);
+	/// `[0, 2ⁿ − 1]`, the range that decides nothing.
+	static_range full() const { return { modular_word(width), top }; }
+	/// The STATIC RANGE of the form @p f, `var(v)` that of the variable `v`:
+	/// THE ROW TERM first, then THE FORM RULE.
+	template <typename Var>
+	static_range form_range(const arith_form& f, const Var& var) const;
+	/// The STATIC RANGE of the atom @p a, by its operator.
+	template <typename Var>
+	static_range atom_range(tref a, const Var& var) const;
+	/// The STATIC RANGE of the term @p t, read on its form.
+	template <typename Var>
+	static_range term_range(tref t, const Var& var) const;
+	/// The plain bounds of the variable @p i met, the conjunct @p skip left
+	/// out: with @p ends each end read as a term, else only the constant
+	/// ones; `upper` when one of them is an upper bound, `empty` when they
+	/// leave no value.
+	struct bound_meet {
+		static_range range;
+		bool upper = false, empty = false;
+	};
+	bound_meet meet_bounds(size_t i, std::optional<size_t> skip, bool ends);
+	/// FOLD's answer on the literal conjunct @p k: its truth value when its
+	/// sides' ranges decide it, read from the other literal conjuncts.
+	std::optional<bool> decided(size_t k);
+	/// FOLD over the literals built since the last one and the holders of
+	/// each variable whose range changed.
+	void fold();
 	/// The values `[lo, hi]` ENUMERATE takes, `empty` when the constant
 	/// bounds leave none.
 	struct enum_values {
@@ -929,6 +967,8 @@ private:
 	std::vector<variable> vs;
 	size_t live = 0;
 	bool unsat = false, moved = false, unsafe_fired = false;
+	/// The conjuncts FOLD has tried, by index: the rest are built since.
+	size_t fold_seen = 0;
 	/// The live conjuncts, filled when a move first builds one: a built
 	/// atom already present is not read twice.
 	std::optional<subtree_unordered_set<node>> present;
@@ -995,7 +1035,7 @@ void part_isolation<node>::push(tref m) {
 	for (tref v : cs.back().r.vars()) {
 		variable& x = vs[index(v)];
 		x.holders.push_back(k);
-		x.dirty = x.rename_stale = true;
+		x.dirty = x.rename_stale = x.range_stale = true;
 	}
 }
 
@@ -1021,7 +1061,7 @@ void part_isolation<node>::drop(size_t k) {
 	read_conjunct<node>& e = cs[k];
 	for (tref v : e.r.vars()) {
 		variable& x = vs[index(v)];
-		x.dirty = x.rename_stale = true;
+		x.dirty = x.rename_stale = x.range_stale = true;
 	}
 	if (present) present->erase(e.c);
 	e.c = nullptr;
@@ -2819,40 +2859,248 @@ bool part_isolation<node>::arcs(size_t i, const arc_reading& r) {
 }
 
 template <NodeType node>
+template <typename Var>
+static_range part_isolation<node>::form_range(const arith_form& f,
+	const Var& var) const
+{
+	using tau = tree<node>;
+	using kind = form_row::kind;
+	// THE ROW TERM: the first FORM ROW the form holds every summand of.
+	std::optional<form_row> row;
+	modular_word k(width);
+	for (size_t j = 0; j < f.terms.size() && !row; ++j) {
+		const arith_summand& l = f.terms[j];
+		if (l.m.size() != 1 || !tau::get(l.m[0]).is(tau::bf)) continue;
+		const tau& op = tau::get(l.m[0])[0];
+		const bool min = op.is(tau::bf_min), shift = op.is(tau::bf_shr);
+		if (!min && !shift && !op.is(tau::bf_max)) continue;
+		const tref a = tau::trim_right_sibling(op.first());
+		const tref b = tau::trim_right_sibling(op.second());
+		// Each operand with the `k` its row needs; ABS has two, `2k = −c`.
+		const modular_word kc = op.is(tau::bf_max) ? l.c : -l.c;
+		std::array<std::pair<tref, modular_word>, 4> tries{ {
+			{ a, kc }, { b, kc }, { a, kc }, { a, kc } } };
+		size_t n = shift ? 1 : 2;
+		if (min && l.c.valuation() > 0) {
+			tries[n++].second = kc.shr(1);
+			tries[n++].second = kc.shr(1) + one.shl(width - 1);
+		}
+		for (size_t t = 0; t < n && !row; ++t) {
+			std::optional<form_row> r = form_row_of<node>(f, j,
+				tries[t].first, tries[t].second);
+			if (!r) continue;
+			// Every summand of `k·AF(s)`, and of `k·AF(t)` for ABS, cancels.
+			size_t held = 1 + arith_form_of<node>(tries[t].first)->terms.size();
+			if (r->row == kind::abs)
+				held += arith_form_of<node>(r->b)->terms.size();
+			if (r->rest.terms.size() + held != f.terms.size()) continue;
+			row = std::move(r);
+			k = tries[t].second;
+		}
+	}
+	// THE FORM RULE: the lower end `lo` and the span `w`, each coefficient
+	// at its representative of least magnitude.
+	const arith_form& rest = row ? row->rest : f;
+	modular_word lo = rest.constant, w(width);
+	bool fits = true;
+	auto add = [&](const modular_word& c, const static_range& r) {
+		const bool low = c.le_half();
+		lo = lo + c * (low ? r.lo : r.hi);
+		const std::optional<modular_word> p = (low ? c : -c).mul_exact(
+			r.hi - r.lo);
+		if (!p || *p + w < w) fits = false;
+		else w = *p + w;
+	};
+	if (row) {
+		const static_range s = term_range(row->a, var);
+		auto monus = [](const modular_word& u, const modular_word& v) {
+			return v < u ? u - v : modular_word(u.width()); };
+		if (row->row == kind::shift) {
+			const size_t j = *normalize_arith_detail::shift_amount(
+				*arith_form_of<node>(row->b));
+			add(k, { s.lo - s.lo.shr(j), s.hi - s.hi.shr(j) });
+		} else {
+			const static_range t = term_range(row->b, var);
+			if (row->row == kind::monus)
+				add(k, { monus(s.lo, t.hi), monus(s.hi, t.lo) });
+			else add(k, { std::max(monus(s.lo, t.hi), monus(t.lo, s.hi)),
+				std::max(monus(s.hi, t.lo), monus(t.hi, s.lo)) });
+		}
+	}
+	for (size_t j = 0; j < rest.terms.size() && fits; ++j)
+		add(rest.terms[j].c, rest.terms[j].m.size() == 1
+			? atom_range(rest.terms[j].m[0], var) : full());
+	const modular_word hi = lo + w;
+	if (!fits || hi < lo) return full();
+	return { lo, hi };
+}
+
+template <NodeType node>
+template <typename Var>
+static_range part_isolation<node>::atom_range(tref a, const Var& var) const {
+	using tau = tree<node>;
+	const tau& t = tau::get(a);
+	if (t.child_is(tau::variable)) return var(tau::trim(a));
+	if (!t.is(tau::bf) || term_handle<node>::is_bdd_backed(a)) return full();
+	if (const std::optional<arith_lattice> l = arith_lattice_of<node>(a, type)) {
+		const static_range p = term_range(l->a, var);
+		const static_range q = term_range(l->b, var);
+		if (l->is_min)
+			return { std::min(p.lo, q.lo), std::min(p.hi, q.hi) };
+		return { std::max(p.lo, q.lo), std::max(p.hi, q.hi) };
+	}
+	const tau& op = t[0];
+	const bool shr = op.is(tau::bf_shr), div = op.is(tau::bf_div);
+	if (!shr && !div && !op.is(tau::bf_mod)) return full();
+	// `p / 0` and `p % 0` take the algebra's convention.
+	const arith_form* c = arith_form_of<node>(op.second());
+	if (!c || !c->terms.empty() || (!shr && c->constant.is_zero()))
+		return full();
+	const static_range p = term_range(op.first(), var);
+	if (shr) {
+		const size_t j = *normalize_arith_detail::shift_amount(*c);
+		return { p.lo.shr(j), p.hi.shr(j) };
+	}
+	if (div) return { p.lo / c->constant, p.hi / c->constant };
+	return { modular_word(width), std::min(p.hi, c->constant - one) };
+}
+
+template <NodeType node>
+template <typename Var>
+static_range part_isolation<node>::term_range(tref t, const Var& var) const {
+	t = tree<node>::trim_right_sibling(t);
+	if (term_handle<node>::is_bdd_backed(t)) return full();
+	const arith_form* f = arith_form_of<node>(t);
+	return f ? form_range(*f, var) : full();
+}
+
+template <NodeType node>
+auto part_isolation<node>::meet_bounds(size_t i, std::optional<size_t> skip,
+	bool ends) -> bound_meet
+{
+	const tref x = xs[i];
+	bound_meet m{ full() };
+	auto any = [this](tref) { return full(); };
+	for (size_t k : vs[i].holders) {
+		const read_conjunct<node>& e = cs[k];
+		if (e.c == nullptr || skip == k) continue;
+		const std::span<const occurrence> os = e.r.of(x);
+		const std::optional<fm_bound> b = plain_bound(e, os);
+		if (!b) continue;
+		// An order bound's end is read on its form, every variable in it at
+		// the type's range; a BOUNDARY disequation's is a constant.
+		static_range end = full();
+		if (e.order) {
+			const arith_form& f = e.r.form(os[0].side == 0 ? 1 : 0);
+			if (!ends && !f.terms.empty()) continue;
+			end = form_range(f, any);
+		} else {
+			const modular_word c = modular_word::from_bits(
+				*pack_modular_bits<node>(type, b->term));
+			end = { c, c };
+		}
+		if (b->lower) {
+			if (b->strict && end.lo == top) m.empty = true;
+			else if (const modular_word c = b->strict ? end.lo + one : end.lo;
+				m.range.lo < c) m.range.lo = c;
+			continue;
+		}
+		m.upper = true;
+		if (b->strict && end.hi.is_zero()) m.empty = true;
+		else if (const modular_word c = b->strict ? end.hi - one : end.hi;
+			c < m.range.hi) m.range.hi = c;
+	}
+	m.empty = m.empty || m.range.hi < m.range.lo;
+	return m;
+}
+
+template <NodeType node>
+std::optional<bool> part_isolation<node>::decided(size_t k) {
+	using tau = tree<node>;
+	const read_conjunct<node>& e = cs[k];
+	if (!e.r.is_order_atom() && !e.r.is_equation()) return std::nullopt;
+	// Never by a range it supplies itself: where the literal is a source, its
+	// variable takes the range the other literals give.
+	std::vector<std::pair<size_t, static_range>> own;
+	for (tref v : e.r.vars()) {
+		if (!plain_bound(e, e.r.of(v))) continue;
+		const size_t j = index(v);
+		const bound_meet m = meet_bounds(j, k, true);
+		// The others hold every source but this one, so they cross no sooner.
+		DBG(assert(!m.empty);)
+		own.emplace_back(j, m.range);
+	}
+	auto var = [&](tref v) {
+		const size_t j = index(v);
+		if (j == xs.size() || !tau::subtree_equals(xs[j], v)) return full();
+		for (const auto& [i, r] : own) if (i == j) return r;
+		return vs[j].range.value_or(full());
+	};
+	bool truth;
+	if (e.r.is_order_atom()) {
+		const static_range l = form_range(e.r.form(0), var);
+		const static_range r = form_range(e.r.form(1), var);
+		if (l.hi < r.lo) truth = true;
+		else if (!(l.lo < r.hi)) truth = false;
+		else return std::nullopt;
+	} else {
+		// An equation reads its difference `p`: `T` at `{0}`, `F` without `0`.
+		const static_range p = form_range(e.r.form(0), var);
+		if (!p.lo.is_zero()) truth = false;
+		else if (p.hi.is_zero()) truth = true;
+		else return std::nullopt;
+	}
+	return truth != e.r.negated();
+}
+
+template <NodeType node>
+void part_isolation<node>::fold() {
+	std::vector<size_t> tries;
+	for (size_t k = fold_seen; k < cs.size(); ++k) tries.push_back(k);
+	fold_seen = cs.size();
+	for (size_t i = 0; i < vs.size(); ++i) {
+		variable& v = vs[i];
+		if (!v.range_stale) continue;
+		v.range_stale = false;
+		const bound_meet m = meet_bounds(i, std::nullopt, true);
+		if (m.empty) {
+			unsat = moved = true;
+			return;
+		}
+		if (v.range == m.range) continue;
+		v.range = m.range;
+		tries.insert(tries.end(), v.holders.begin(), v.holders.end());
+	}
+	std::ranges::sort(tries);
+	tries.erase(std::unique(tries.begin(), tries.end()), tries.end());
+	std::erase_if(tries, [this](size_t k) { return cs[k].c == nullptr; });
+	std::ranges::sort(tries, [this](size_t a, size_t b) {
+		return subtree_less<node>{}(cs[a].c, cs[b].c); });
+	// One at a time: a dropped source leaves the table before the next is
+	// tried. A literal decided `T` was implied by the other sources, so the
+	// ranges the table holds stay as they are.
+	for (size_t k : tries) {
+		const std::optional<bool> d = decided(k);
+		if (!d) continue;
+		moved = true;
+		if (!*d) {
+			unsat = true;
+			return;
+		}
+		drop(k);
+	}
+}
+
+template <NodeType node>
 auto part_isolation<node>::enumerable(size_t i)
 	-> std::optional<enum_values>
 {
 	if (!enum_max) return std::nullopt;
-	const tref x = xs[i];
-	// The least and the largest value the constant bounds allow.
-	std::optional<modular_word> lo, hi;
-	bool upper = false, empty = false;
-	for (size_t k : vs[i].holders) {
-		const std::optional<fm_bound> b = plain_bound(cs[k], cs[k].r.of(x));
-		if (!b) continue;
-		const auto bits = pack_modular_bits<node>(type, b->term);
-		if (!bits) continue;
-		modular_word c = modular_word::from_bits(*bits);
-		if (b->lower) {
-			if (b->strict && c == top) empty = true;
-			else {
-				if (b->strict) c = c + one;
-				if (!lo || *lo < c) lo = std::move(c);
-			}
-			continue;
-		}
-		upper = true;
-		if (b->strict && c.is_zero()) empty = true;
-		else {
-			if (b->strict) c = c - one;
-			if (!hi || c < *hi) hi = std::move(c);
-		}
-	}
-	if (!upper) return std::nullopt;
-	empty = empty || !hi || (lo && *hi < *lo);
-	if (empty) return enum_values{ modular_word(width), modular_word(width),
+	const bound_meet m = meet_bounds(i, std::nullopt, false);
+	if (!m.upper) return std::nullopt;
+	if (m.empty) return enum_values{ modular_word(width), modular_word(width),
 		true };
-	enum_values r{ lo.value_or(modular_word(width)), *hi, false };
+	enum_values r{ m.range.lo, m.range.hi, false };
 	// At most `enum_max` values the bounds allow: all of a type that has no
 	// more, else `hi ⊟ lo < enum_max` as words, which cannot overflow.
 	if (!(width < 64 && (uint64_t{1} << width) <= enum_max)
@@ -2918,6 +3166,7 @@ void part_isolation<node>::last_moves() {
 template <NodeType node>
 std::optional<tref> part_isolation<node>::run() {
 	for (;;) {
+		fold();
 		// COUNT first, on every candidate it takes: a substitution reaching
 		// its disequations could spoil the count.
 		for (bool fired = true; fired && !unsat;) {
@@ -2930,6 +3179,7 @@ std::optional<tref> part_isolation<node>::run() {
 		const std::optional<size_t> p = pivot();
 		if (!p) {
 			split_min_max(std::nullopt);
+			if (!unsat) fold();
 			if (!unsat) last_moves();
 			break;
 		}
