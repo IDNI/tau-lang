@@ -1235,3 +1235,28 @@ add_repl_test(realizable_cmd-self_check_classifies_before_the_constant_value
 add_repl_test(realizable_cmd-self_check_reads_a_free_constant_once
 	"realizable G(!O(<:c>:sbf = 0 && <:c>:sbf = 1)) && G(o1[t]:sbf = 0)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+
+# A zero first input needs c = 0, a nonzero one c = 1, and the constant is
+# one value, chosen before any input: F for sat and realizable over every
+# type. The constant was held only under a game operator, and this
+# disjunction reaches the game later: devel answered T over sbf and tau.
+foreach(_ty sbf tau bv1 bv8)
+	if(_ty STREQUAL "bv1")
+		set(_t "bv[1]")
+	elseif(_ty STREQUAL "bv8")
+		set(_t "bv[8]")
+	else()
+		set(_t "${_ty}")
+	endif()
+	foreach(_cmd realizable sat)
+		add_repl_test(realizable_cmd-${_cmd}_constant_before_a_first_input_${_ty}
+			"${_cmd} o[t]:${_t} = <:c> && (G(i[0]:${_t} = 0 && o[0]:${_t} = 0) || G(i[0]:${_t} != 0 && o[0]:${_t} = 1))"
+			": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+	endforeach()
+endforeach()
+# run refuses it before it reads an input; it read one and stopped with
+# "the output key is not an io variable (value=<:c>)"
+add_multiline_repl_test(realizable_cmd-run_refuses_a_constant_before_a_first_input
+	"not executable: it is unrealizable"
+	STDIN "run 1 steps o[t]:sbf = <:c> && (G(i[0]:sbf = 0 && o[0]:sbf = 0) || G(i[0]:sbf != 0 && o[0]:sbf = 1)).\\n1\\nq\\nq\\n"
+	FAIL_REGEX "i\\\\[0\\\\] :|:= |not an io variable" REQUIRES ltlsynt)
