@@ -516,6 +516,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// found; an error when entries match but none serialises.
 	result<std::string> accumulator_state(const std::string& name) const;
 
+	/// @brief The uninterpreted constants the run has chosen, each with its
+	/// value: chosen once, before the first step, when the run was built
+	/// (README "Variables and uninterpreted constants"). Substituted in a
+	/// formula, they give it as the run reads it.
+	assignment<node> chosen_constants() const;
+
 	/// @brief Whether the data game's strategy chooses this run's outputs.
 	/// Its Mealy view, when it has one, is then `cached_solution`.
 	bool plays_data_game() const;
@@ -698,6 +704,11 @@ private:
 	/// next sweep so a host may still read it while feeding the next step
 	/// (IN-M1, see step()'s lifetime note).
 	assignment<node> last_outputs_;
+	/// The uninterpreted constants the run has chosen and their values,
+	/// as the solver keyed them: by get_executable_spec for a part, or
+	/// before the first step from the values the game is won for
+	/// (make_interpreter, ltl_constants_condition).
+	std::vector<std::pair<htref, htref>> constants_;
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
@@ -915,10 +926,14 @@ private:
 	/// model into both the clause and the result.
 	/// @param clause The clause; rewritten in place with that model.
 	/// @param start_time Time point the clause starts at.
+	/// @param chosen When not null, gets each constant solved here with
+	/// its value.
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
-	static result<tref> get_executable_spec(tref& clause, const int_t start_time = 0);
+	static result<tref> get_executable_spec(tref& clause,
+		const int_t start_time = 0,
+		std::vector<std::pair<htref, htref>>* chosen = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives. Alternatives that are not executable are dropped from

@@ -194,8 +194,11 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// which those fast paths do not have, so they are not offered the formula.
 	// Same for a formula needing a __step_ge guard: ltl_skeleton(), which the
 	// fast paths use, never drives one.
+	// A constant is chosen once, before step 0, which a synthesis per step
+	// does not know: such a formula takes the default path.
 	if (ltl_propositional_synthesis && !has_past && !ltl_finite_decision
-		&& !latch_positional && collect_all_step_guards<node>(fm).empty())
+		&& !latch_positional && collect_all_step_guards<node>(fm).empty()
+		&& !reads_constant<node>(fm))
 	{
 		TAU_TRY(auto claim, pack_try_propositional_synthesis<node>(
 			fm, sol.atoms));
@@ -307,7 +310,14 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	}
 	if (partial_out) partial_out->atoms = sol.atoms;
 	TAU_TRY_VOID(read_over_finite_traces<node>(skel, sol));
-	sol.skeleton = std::move(skel) + step_counter_extra;
+	// A comparison of constants has one truth value for the whole play: the
+	// constants are chosen once, before step 0. The data game reads it as
+	// written, a condition on the constants, which every step shares.
+	std::string rigid;
+	for (const auto& [f, name] : sol.atoms)
+		if (is_constant_comparison<node>(f))
+			rigid += " & (G(" + name + ") | G(!" + name + "))";
+	sol.skeleton = std::move(skel) + step_counter_extra + rigid;
 	std::string game_skeleton = sol.skeleton;
 
 	// Cross-step shift-chain constraints: tie shifted instances of the same
@@ -959,7 +969,11 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			return unrealizable("propositional");
 		return unrealizable_on_sound_abstraction("propositional", partial);
 	}
-	if (auto v = on_data(*maybe, false, nullptr)) return r.with_value(*v);
+	// An atom that reads a constant takes no code of the BDD
+	// (code_window): such a formula is played on formula regions at once,
+	// which decide it for every value of its constants.
+	const bool constants = reads_constant<node>(fm);
+	if (auto v = on_data(*maybe, constants, nullptr)) return r.with_value(*v);
 	if (ltl_data_game_timed_out) return timed_out();
 
 	const ltl_aba_solution<node> abstraction = *maybe;
@@ -968,7 +982,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		r.merge(std::move(refined));
 		return r.with_value(true);
 	}
-	if (auto v = on_data(abstraction, true, &refined))
+	if (!constants) if (auto v = on_data(abstraction, true, &refined))
 		return r.with_value(*v);
 	if (ltl_data_game_timed_out) return timed_out();
 	auto verdict = r.merge_take(std::move(refined));
@@ -989,9 +1003,11 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	using tau = tree<node>;
-	// a constant is one value for the whole play, chosen before it
-	if (realizability_has_game_operators<node>(fm))
-		fm = freeze_uninterpreted_constants<node>(fm);
+	// An uninterpreted constant stays in the formula, a free symbol of it:
+	// the data game and the strategy check read their regions as functions
+	// of the constants (data_game_solver, strategy_wins_on_data), so each
+	// has one value for the whole play, chosen before it, and the skeleton
+	// reads a comparison of constants as one rigid proposition.
 	// the hidden 0/1 streams of this decision, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite) {
@@ -1036,6 +1052,40 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	return r.with_error(code::solver_error,
 		"UNKNOWN: a past operator over a future operand makes the verdict "
 		"depend on an input not given yet, and its two bounds differ");
+}
+
+/** @internal @copydoc ltl_constants_condition @endinternal */
+template <NodeType node>
+result<tref> ltl_constants_condition(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	ltl_verdict_scope verdict_scope;
+	// as decide_ltl_aba_realizable reads it: a formula of past operators
+	// only holds at every step
+	if (has_past_operators<node>(fm)
+		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
+		fm = always_of_bare_conjuncts<node>(fm);
+	ltl_aba_solution<node> partial;
+	auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
+	if (!solved) return r;
+	const ltl_aba_solution<node>& s = *solved ? **solved : partial;
+	if (s.game_skeleton.empty()) return r.with_value(nullptr);
+	std::shared_ptr<data_game_strategy<node>> won;
+	auto game = r.merge_take(solve_data_game_once<node>(s.game_skeleton,
+		s.atoms, s.input_props, s.output_props, true, &won));
+	if (!game) return r;
+	if (*game == data_game_verdict::unrealizable)
+		return r.with_value(tau::_F());
+	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
+	if (*game != data_game_verdict::realizable || !st || !st->won_init)
+		return r.with_value(nullptr);
+	data_quantifier<node> dq;
+	tref q = dq.before_start(st->won_init->get());
+	tref condition = q ? dq.eliminate(q) : nullptr;
+	r.append(std::move(dq.rep));
+	if (condition) LOG_DEBUG << "The values of the constants the game is "
+		"won for: " << LOG_FM(condition);
+	return r.with_value(condition);
 }
 
 // ── Multi-state Mealy → safety formula ───────────────────────────────────────

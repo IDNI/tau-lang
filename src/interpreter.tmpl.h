@@ -864,29 +864,11 @@ result<interpreter<node>>
 		}
 		LOG_DEBUG << "CTL* spec reduced to LTL: " << LOG_FM(spec);
 	}
-	// The game plays a specification whose uninterpreted constants are
-	// chosen once, before the first input, as `realizable` decides it
-	// (freeze_uninterpreted_constants). Their hidden outputs are
-	// registered like the witnesses above and never printed.
-	bool frozen_constants = false;
-	if (realizability_has_game_operators<node>(spec)) {
-		std::vector<std::pair<std::string, size_t>> frozen;
-		tref held = freeze_uninterpreted_constants<node>(spec, &frozen);
-		if (!frozen.empty()) {
-			if (!witness_ltl_route) ctx_with_witnesses = ctx;
-			frozen_constants = true;
-			auto& gctx = *definitions<node>::instance().get_io_context();
-			for (const auto& [name, type] : frozen) {
-				ctx_with_witnesses.add_output(name, type,
-					std::make_shared<vector_output_stream>());
-				gctx.add_output(name, type,
-					std::make_shared<vector_output_stream>());
-			}
-			spec = resolve_io_vars<node>(ctx_with_witnesses, held);
-		}
-	}
-	const io_context<node>& ctx_eff = witness_ltl_route || frozen_constants
-		? ctx_with_witnesses : ctx;
+	const io_context<node>& ctx_eff =
+		witness_ltl_route ? ctx_with_witnesses : ctx;
+	// The values the run chose for the uninterpreted constants of a
+	// specification the game plays (choose below), kept on the run.
+	std::vector<std::pair<htref, htref>> game_constants;
 	// A spec whose temporal parts read a fixed step (o1[3] = 1) that the
 	// safety pipeline below cannot execute goes, as written, through the
 	// LTL pipeline instead: the step-counter encoding there turns the
@@ -998,6 +980,77 @@ post_normalization:
 	if (realizability_has_game_operators<node>(spec) || witness_ltl_route
 		|| counter_route || disjunction_route)
 	{
+		// An uninterpreted constant is one value for the whole run, chosen
+		// once, before the first input, as `realizable` decides it (README
+		// "Variables and uninterpreted constants"). The run chooses the
+		// values from those the game is won for (ltl_constants_condition)
+		// and then plays the specification with the values in it: no
+		// step chooses a constant again, and nothing of the constant is
+		// left for a step to read.
+		if (game_constants.empty() && tau::get(spec).find_top(is_uconst<node>))
+		{
+			auto cond_r = ltl_constants_condition<node>(spec);
+			tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
+			if (!cond || tau::get(cond).equals_F()) {
+				fold_rejected(safety_failures, false);
+				append_rejected_candidate(r, "the game gives no values "
+					"of the uninterpreted constants to run with",
+					TAU_TO_STR(spec), std::move(cond_r).report());
+				if (cond) return r.with_assert_check_error(code::unsat,
+					"Tau specification is not executable: it is "
+					"unrealizable, no choice of the uninterpreted "
+					"constants and of output values keeps it for all "
+					"inputs");
+				return r.with_assert_check_error(code::solver_error,
+					"UNKNOWN: the values of the uninterpreted constants, "
+					"chosen once before the first step, could not be "
+					"computed (the data game over formulas does not "
+					"decide the specification), so it cannot be "
+					"executed");
+			}
+			{
+				report rep = std::move(cond_r).report();
+				rep.demote_errors_to_warnings();
+				r.append(std::move(rep));
+			}
+			// a constant the condition leaves free is 0, as
+			// get_uninterpreted_constants_constraints sets it
+			for (tref v : get_free_vars<node>(spec))
+				if (tau::get(v).child_is(tau::uconst_name)
+					&& !tau::get(cond).find_top([&](tref n) {
+						return tau::subtree_equals(n, v); }))
+					cond = tau::build_wff_and(cond,
+						tau::build_bf_eq_0(tau::get(tau::bf, v)));
+			solver_options options = {
+				.splitter_one = node::ba::splitter_one(tau_type<node>()),
+				.mode = solver_mode::general
+			};
+			TAU_TRY_OR(auto model, solve<node>(cond, options),
+				code::solver_error, "UNKNOWN: no values of the "
+				"uninterpreted constants could be chosen from those "
+				"the game is won for");
+			LOG_INFO << "The uninterpreted constants are chosen before "
+				"the first step: ";
+			for (const auto& [uc, v] : model) {
+				LOG_INFO << TAU_TO_STR(uc) << " := " << TAU_TO_STR(v);
+				game_constants.emplace_back(tau::geth(uc), tau::geth(v));
+			}
+		}
+		// also when the step-counter route comes back with the
+		// specification as given
+		if (!game_constants.empty()) {
+			subtree_map<node, tref> values;
+			for (const auto& [c, v] : game_constants)
+				values.emplace(c->get(), v->get());
+			spec = rewriter::replace<node>(spec, values);
+			LOG_DEBUG << "The specification the run plays, with the "
+				"values of its constants: " << LOG_FM(spec);
+		}
+		if (tau::get(spec).find_top(is_uconst<node>))
+			return r.with_assert_check_error(code::solver_error,
+				"UNKNOWN: an uninterpreted constant of the specification "
+				"got no value before the first step, so it cannot be "
+				"executed");
 		LOG_DEBUG << "LTL pipeline: synthesize a strategy and execute it "
 			"as a safety formula: " << LOG_FM(spec);
 		tref safety_spec;
@@ -1047,6 +1100,7 @@ post_normalization:
 			auto i = interpreter{ no_ctn, no_spec, no_partition, memory,
 				ctx_eff };
 			i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
+			i.constants_ = game_constants;
 			// the Mealy view, when the strategy plays one
 			if (view) i.cached_solution = std::move(view);
 			i.provider_ = std::move(provider);
@@ -1195,9 +1249,12 @@ post_normalization:
 		auto spec_partition = create_spec_partition(clause, output_partition);
 		std::vector<htrefs> ubt_ctn;
 		bool executable = true;
+		std::vector<std::pair<htref, htref>> clause_constants
+			= game_constants;
 		for (auto& [spec_part, out_rep] : spec_partition) {
 			tref clause_t = spec_part->get();
-			auto ubd_ctn_part = get_executable_spec(clause_t);
+			auto ubd_ctn_part = get_executable_spec(clause_t, 0,
+				&clause_constants);
 			if (!ubd_ctn_part.has_value()) {
 				// Need to try next clause
 				LOG_DEBUG << "Clause rejected, its part has no executable "
@@ -1221,6 +1278,7 @@ post_normalization:
 		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
 			memory, ctx_eff };
 		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
+		i.constants_ = std::move(clause_constants);
 
 		// Cache the LTL synthesis solution (if any) for downstream
 		// introspection of the Mealy strategy. Empty for pure-safety /
@@ -2249,6 +2307,14 @@ struct composite_step_provider : step_provider<node> {
 	}
 };
 
+/** @internal @copydoc interpreter::chosen_constants @endinternal */
+template <NodeType node>
+assignment<node> interpreter<node>::chosen_constants() const {
+	assignment<node> out;
+	for (const auto& [c, v] : constants_) out.emplace(c->get(), v->get());
+	return out;
+}
+
 /** @internal @copydoc interpreter::plays_data_game @endinternal */
 template <NodeType node>
 bool interpreter<node>::plays_data_game() const {
@@ -3135,7 +3201,8 @@ void interpreter<node>::compute_lookback_and_initial() {
 /** @internal @copydoc interpreter::get_executable_spec @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::get_executable_spec(
-	tref& clause, const int_t start_time)
+	tref& clause, const int_t start_time,
+	std::vector<std::pair<htref, htref>>* chosen)
 {
 	result<tref> r;
 	if (!clause) {
@@ -3189,8 +3256,10 @@ result<tref> interpreter<node>::get_executable_spec(
 			code::unsat, "No model for the part's uninterpreted constants");
 
 		LOG_INFO << "Tau specification part " << tau::get(clause) << " is executed setting ";
-		for (const auto& [uc, v] : model)
+		for (const auto& [uc, v] : model) {
 			LOG_INFO << TAU_TO_STR(uc) << " := " << TAU_TO_STR(v);
+			if (chosen) chosen->emplace_back(tau::geth(uc), tau::geth(v));
+		}
 
 		executable = rewriter::replace<node>(executable, model);
 		clause = rewriter::replace<node>(clause, model);
@@ -4101,13 +4170,13 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
-		// An uninterpreted constant is chosen once, before the first input
-		// (freeze_uninterpreted_constants, make_interpreter). A revision has
-		// no step before it at which the game could choose the constants
-		// of its update: the hidden stream holding one would start at the
-		// value 0 of a stream the run never had, and played unheld it
-		// changed from step to step. Such an alternative is skipped; the
-		// running spec's own constants are held streams already.
+		// An uninterpreted constant is chosen once, before the first input:
+		// a run of the game chooses its own before its first step
+		// (make_interpreter, ltl_constants_condition) and plays the
+		// specification with the values in it. A revision has no step
+		// before it at which to choose a constant of its update, and
+		// played free the constant would change from step to step. Such
+		// an alternative is skipped.
 		if (tau::get(alt).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is(tau::bf) && t.child_is(tau::variable)
