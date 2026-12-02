@@ -1207,3 +1207,31 @@ add_multiline_repl_test(realizable_cmd-run_writes_rows_for_a_goal_over_a_constan
 	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := "
 	STDIN "run 3 steps F (o1[t]:sbf = <:c>).\\nq\\nq\\n"
 	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
+
+# The self-check read the run with each comparison's constant free:
+# `!(o1[t] = <:c>)` read as "no value of c is o1[t]", a violation of a
+# strategy that keeps o1 = c'.
+add_repl_test(realizable_cmd-self_check_reads_the_constant_under_a_negation
+	"realizable (always !(o1[t]:sbf = <:c>:sbf)) && (sometimes o2[t]:sbf = 1)"
+	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-self_check_reads_the_constant_under_an_implication
+	"realizable (always (o1[t]:sbf = <:c>:sbf -> o2[t]:sbf = 1)) && (sometimes o3[t]:sbf = 1)"
+	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+
+# From the self-check branch of PR #286's stack: the self-check reads the run
+# with the value the run chose for a constant. With the constant free in each
+# comparison, `0 = <:c>` was satisfiable on its own beside `<:c> = 1`.
+add_repl_test(realizable_cmd-self_check_reads_the_chosen_constant
+	"realizable G(!(O(o1[t]:sbf = <:c>))) && G(o1[t]:sbf = 0) && G(<:c>:sbf = 1)"
+	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-self_check_off_same_verdict
+	"set ltl-self-check-steps 0. realizable G(!(O(o1[t]:sbf = <:c>))) && G(o1[t]:sbf = 0) && G(<:c>:sbf = 1)"
+	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+# the clauses are taken from the formula as written, and a comparison reads
+# the chosen value when it is evaluated
+add_repl_test(realizable_cmd-self_check_classifies_before_the_constant_value
+	"realizable (H [t = 0] || F (<:c>:sbf != 0)) && G(<:c>:sbf = 0)"
+	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-self_check_reads_a_free_constant_once
+	"realizable G(!O(<:c>:sbf = 0 && <:c>:sbf = 1)) && G(o1[t]:sbf = 0)"
+	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
