@@ -260,7 +260,7 @@ add_repl_test(sat_cmd-bv_widened_times_one_keeps_its_width
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(sat_cmd-bv_plus_zero_modular
 	"sat ex x ((x:bv[8] + {0}:bv[8])' <= {199}:bv[8])" ": T" FAIL_REGEX ": F"
-	REQUIRES bv)
+	FLAGS --bv-widening false REQUIRES bv)
 # A product under alternating quantifiers: whatever r is, s = -r leaves no u
 # with s - u < s + r = 0.
 add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" FLAGS --bv-widening false TIMEOUT 120)
@@ -508,7 +508,7 @@ add_repl_test(sat_cmd-bv_widened_variable_not_above_all_ones
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(sat_cmd-bv_sum_wraps_below_all_ones
 	"sat ex x (x:bv[8] + x:bv[8] > { 255 }:bv[8])" ": F" FAIL_REGEX ": T"
-	REQUIRES bv)
+	FLAGS --bv-widening false REQUIRES bv)
 
 # A sum wraps at its declared width unless bv-widening computes it exactly:
 # x = 15 is the only witness of the first and the only counterexample of the
