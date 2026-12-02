@@ -537,7 +537,15 @@ add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 	"UNKNOWN|%1: F" FAIL_REGEX "%1: T" REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
-	"UNKNOWN" FAIL_REGEX "%1: T" REQUIRES ltlsynt qlt)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
+# A rigid operand of a temporal operator is the same at every step: T U P
+# is P, so lifting the block's condition leaves no game to decide it.
+add_repl_test(sat_cmd-block_condition_qlt_until_lifted
+	"sat T U ({ <:c>:qlt = {2}:qlt }:tau != 0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
+add_repl_test(sat_cmd-rigid_until_is_its_right_operand
+	"sat T U (<:c>:qlt = {2}:qlt)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
 # Determinism: the second query of the redefinition case, alone in a fresh
 # session, answers as it does after the history above.
 add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
