@@ -960,14 +960,22 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				return is_to_wrap(get(tmp)[0][0][0].get_type(), bf_neg);
 			} else return false;
 		};
-		// `x min(y, z)` printed without a separator reads back as a call
-		// of a function named `xmin`
-		auto is_name_call_next = [&](const tau& n) {
-			tref tmp = n.get();
-			while (get(tmp).child_is(bf_and)) tmp = get(tmp)[0][0].get();
-			const auto& c = get(tmp);
-			return c.child_is(bf_min) || c.child_is(bf_max)
-				|| c.child_is(bf_ref);
+		// The two conjuncts that meet where a conjunction is written: the
+		// last conjunct of its left operand, and the first of its right
+		// operand, looking through the complements written after it.
+		auto last_conjunct = [&](tref n) {
+			while (get(n).child_is(bf_and)) n = get(n)[0][1].get();
+			return n;
+		};
+		auto first_conjunct = [&](tref n) {
+			while (true) {
+				const auto& c = get(n);
+				if (c.child_is(bf_and)) n = c[0][0].get();
+				else if (c.child_is(bf_neg) && !is_to_wrap(
+					c[0][0][0].get_type(), bf_neg))
+						n = c[0][0].get();
+				else return n;
+			}
 		};
 		if (parent == nullptr) return true;
 		const auto& t = get(left), p = get(parent);
@@ -983,14 +991,36 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		auto chpos_end = [&chpos, &parent]() { chpos.erase(parent); };
 
 		switch (pnt) {
-			case bf_and:
-				if (!pretty_printer_charvar) out("&");
+			case bf_and: {
+				// A conjunction is written as `&`, as a space or as
+				// nothing (`xy`). It is written as nothing or a space
+				// only where the text reads back as the same two
+				// conjuncts; that is decided from the two conjuncts that
+				// meet (l, r) and the text before:
+				// - a name on the left and a stream, a call, `min`,
+				//   `max`, `0` or `1` on the right fuse into one token
+				//   (`io1[t]`, `xmin(y, z)'`, `a0`): a space;
+				// - `0` or `1` is no right operand of a conjunction
+				//   without a sign (`x'1`): a space;
+				// - a cast is no operand of a conjunction without a sign,
+				//   on either side (`x(bv[8]) y` is a call of `x`,
+				//   `(bv[8]) yx` does not parse): `&`.
+				const bool after_name = isalnum(static_cast<unsigned char>(
+					last_written_char)) || last_written_char == '_';
+				const auto& l = get(last_conjunct(left));
+				const auto& r = get(first_conjunct(p[1].get()));
+				const bool bit = r.child_is(bf_t) || r.child_is(bf_f);
+				const bool stream = r.child_is(variable) && r[0].has_child()
+					&& r[0][0].is(io_var);
+				if (!pretty_printer_charvar
+					|| l.child_is(bf_cast) || r.child_is(bf_cast))
+						out("&");
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
 					|| t.child_is(tau::ba_constant)
-					|| ((isalnum(static_cast<unsigned char>(last_written_char))
-						|| last_written_char == '_')
-						&& is_name_call_next(p[1]))) {
+					|| bit || (after_name && (stream
+						|| r.child_is(bf_min) || r.child_is(bf_max)
+						|| r.child_is(bf_ref)))) {
 					out(" ");
 				}
 				else if (is_conj_next_wrapped(p[1])) {
@@ -998,6 +1028,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				}
 				last_quant_nt = nul;
 				break;
+			}
 			case bf_or:             out("|");
 						last_quant_nt = nul; break;
 			case bf_xor:            out("^");
