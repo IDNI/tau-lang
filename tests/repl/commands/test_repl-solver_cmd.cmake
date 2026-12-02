@@ -473,3 +473,11 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_reads_back
 	"x := \\{[^\r\n]*o2\\[t\\]:tau"
 	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "o1\\[t\\]:tau|<:split|rror")
+# Determinism: the witness is a function of the formula and the declared
+# streams, the same in a fresh session and after other lines.
+add_repl_test(solver_cmd-tau_value_between_0_and_1_fresh_session
+	"solve x:tau != 0 && x != 1" "x := \\{ F o1\\[t\\]:tau != 0 \\}:tau")
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_other_lines
+	"x := \\{ F o1\\[t\\]:tau != 0 \\}:tau"
+	STDIN "sat x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
+	FAIL_REGEX "<:split|rror")
