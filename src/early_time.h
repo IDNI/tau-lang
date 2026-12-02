@@ -166,7 +166,12 @@ std::string early_time_warning(tref spec);
  * back outside every statement beside one, and a negated sometimes in a
  * formula that reads back and holds `U`, `R`, `W` or a past operator
  * anywhere: there the engine does not start the negated sometimes with the
- * always part, and where it does start it is not read here.
+ * always part, and where it does start it is not read here. Also refused:
+ * an always statement in an alternative of a disjunction that can share a
+ * clause with another always statement (top-level, or in an alternative of
+ * another disjunction) of a different deepest lookback, since today the
+ * always statements of a clause start together; when they can share one
+ * and agree, nothing is shifted.
  *
  * @p as_valid reads the formula as `valid` does: by the clauses of its
  * negation, so every polarity above is swapped. `sat`, `unsat`,

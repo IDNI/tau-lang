@@ -148,6 +148,17 @@ add_repl_test(early_time-explicit_split_initializer_kept
 	"explicit always o2[0] = 0 && always ([t > 0] -> o2[t] = o2[t-1])"
 	"always o2\\[0\\] = 0 && always \\(\\[t > 0\\] -> o2\\[t\\] = o2\\[t-1\\]\\)\\." NO_TRACE)
 
+# a clause takes one alternative of the disjunction and the top-level
+# statements, and today its always statements start together: `G o3` starts
+# at step 2 and the verdict is T. The rewrite started the alternative at 0
+# and gave F, so the shape is refused
+add_repl_test(early_time-alternative_beside_always_part_verdict_today
+	"sat ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
+	": T" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
+	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
+	"not rewritten: always statements that share a clause across a disjunction" NO_FAIL_REGEX NO_TRACE)
+
 # each alternative of a disjunction starts at its own lookback: the left
 # one is not guarded (sat stays F)
 add_repl_test(early_time-explicit_disjunction
