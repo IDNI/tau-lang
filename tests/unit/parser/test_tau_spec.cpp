@@ -429,6 +429,20 @@ TEST_SUITE("TauSpecGet") {
 		REQUIRE( spec.get().has_value() );
 		CHECK( spec.as_written() == nullptr );
 	}
+	TEST_CASE("as_written() is none for a type definition given by add()") {
+		tau_spec<node_t> helper;
+		REQUIRE( helper.parse("type Point = {a:sbf, b:sbf}. T.") );
+		REQUIRE( helper.get().has_value() );
+		REQUIRE( helper.as_written() != nullptr );
+		tref td = tau::get(helper.as_written()).find_top(
+			is<node_t, tau::type_def>);
+		REQUIRE( td != nullptr );
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("T.") );
+		REQUIRE( spec.add(td) );
+		REQUIRE( spec.get().has_value() );
+		CHECK( spec.as_written() == nullptr );
+	}
 }
 
 #ifdef TAU_TEST_MULTILINE_PARSING_BRUTE_FORCE

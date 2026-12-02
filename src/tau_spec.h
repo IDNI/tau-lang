@@ -132,6 +132,8 @@ private:
 	trefs defs_{};
 	tref main_ = nullptr;
 	htref as_written_{};
+	// a type definition was given by add(): it has no tree as written
+	bool added_type_def_ = false;
 	enum class build_mode { folded, as_written, pinned };
 	build_mode mode_ = build_mode::folded;
 	// span a spec's parts, since a type declared in one part must stay

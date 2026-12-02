@@ -76,9 +76,10 @@ result<tref> tau_spec<node>::get() {
 	tref as_written = nullptr;
 	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));
-	// a main or a definition given by add() has no tree as written, so a
+	// a main or a definition (or a type definition) given by add() has no
+	// tree as written, so a
 	// parsed tree without it is not the specification: none then
-	if (as_written && !main_ && defs_.empty())
+	if (as_written && !main_ && defs_.empty() && !added_type_def_)
 		as_written_ = tau::geth(as_written);
 	if (!parsed) {
 		// tau::get already attached its own error to r via merge;
@@ -233,6 +234,7 @@ bool tau_spec<node>::add(tref expr) {
 		// (see adt_registry::build) -- keep one stored type_def per
 		// name, or the warning it raises would fire again on every
 		// later part().
+		added_type_def_ = true;
 		size_t name_sid = tt(expr) | tau::new_type_name | tt::data;
 		htrefs& defs = type_defs_;
 		size_t idx = defs.size();
