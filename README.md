@@ -3078,7 +3078,12 @@ streams and is nonempty for some values only (`{ always (i1[t]:sbf & <:c> =
 0) }:tau`, nonempty only for `<:c> = 0`) is not supported yet: a decision
 that needs its condition answers `UNKNOWN`. The tau-typed values a run reads
 at a step, its inputs and updates, still decide such a block with a value
-chosen for it alone.
+chosen for it alone. Neither is a condition given where the part with
+streams reads the constant under a path quantifier `A`/`E` or a semantic
+negation, through a complement or union over inputs, or where the constant
+is of type `qlt`: there the answer is `UNKNOWN` too. Over finite traces
+(`ltl-semantics finite`) an always part is kept whole, since the program
+may end the trace before it starts.
 
 A constant is one value for the whole run, which the program chooses once,
 before the first input. In a specification the game decides, one with a
