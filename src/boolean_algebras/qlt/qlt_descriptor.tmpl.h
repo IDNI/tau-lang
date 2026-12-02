@@ -239,8 +239,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * @param lo Lower singleton constant, or nullptr.
 	 * @param hi Upper singleton constant, or nullptr.
 	 * @return The singleton as a bf constant; nullptr when a given bound is
-	 * not a finite closed singleton, or when no rational between them, one
-	 * above @p lo or one below @p hi fits the representation.
+	 * not a finite closed singleton.
 	 */
 	static tref dense_order_between(size_t ba_type, tref lo, tref hi) {
 		auto point = [](tref c) -> std::optional<qlt_rational> {
@@ -255,15 +254,11 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		if (lo && hi) {
 			auto a = point(lo), b = point(hi);
 			if (!a || !b) return nullptr;
-			auto m = a->between(*b);
-			if (!m) return nullptr;
-			v = *m;
+			v = a->between(*b);
 		} else if (lo || hi) {
 			auto a = point(lo ? lo : hi);
 			if (!a) return nullptr;
-			auto s = a->add(qlt_rational(lo ? 1 : -1, 1));
-			if (!s) return nullptr;
-			v = *s;
+			v = a->add(qlt_rational(lo ? 1 : -1, 1));
 		}
 		qlt z;
 		qlt_piece p;
@@ -311,7 +306,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 
 	/** @brief A rational witness for @p var satisfying @p conj, spelled for
 	 * generated C++; nullopt when the elimination determines no interval or
-	 * no piece of it holds a rational the representation fits. */
+	 * no piece of it holds a rational one. */
 	static std::optional<std::string> codegen_witness(tref var, tref conj) {
 		return qlt_codegen_witness<node_t>(var, conj);
 	}

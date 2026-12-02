@@ -195,32 +195,31 @@ TEST_CASE("ordering: reflexive <=") {
 TEST_CASE("midpoint of 0 and 1 is 1/2") {
 	qlt_rational a(0, 1), b(1, 1);
 	auto m = a.midpoint(b);
-	REQUIRE(m);
-	CHECK(*m == qlt_rational(1, 2));
+	CHECK(m == qlt_rational(1, 2));
 }
 
 TEST_CASE("midpoint of -1 and 1 is 0") {
 	qlt_rational a(-1, 1), b(1, 1);
 	auto m = a.midpoint(b);
-	REQUIRE(m);
-	CHECK(*m == qlt_rational(0, 1));
+	CHECK(m == qlt_rational(0, 1));
 }
 
 TEST_CASE("midpoint of 1/3 and 2/3 is 1/2") {
 	qlt_rational a(1, 3), b(2, 3);
 	auto m = a.midpoint(b);
-	REQUIRE(m);
-	CHECK(*m == qlt_rational(1, 2));
+	CHECK(m == qlt_rational(1, 2));
 }
 
-TEST_CASE("midpoint: a reduced denominator outside long long is nullopt") {
+TEST_CASE("midpoint: exact where the denominator passes long long") {
 	constexpr long long max = std::numeric_limits<long long>::max();
 	constexpr long long min = std::numeric_limits<long long>::min();
-	CHECK_FALSE(qlt_rational(1, 4000000009).midpoint(
-		qlt_rational(1, 4000000007)));
-	auto m = qlt_rational(min, 1).midpoint(qlt_rational(max, 1));
-	REQUIRE(m);
-	CHECK(*m == qlt_rational(-1, 2));
+	// (1/a + 1/b) / 2 = (a + b) / 2ab, with ab past long long
+	CHECK(qlt_rational(1, 4000000009).midpoint(qlt_rational(1, 4000000007))
+		== qlt_rational(4000000008, big_int(4000000009) * 4000000007));
+	CHECK(qlt_rational(1, 4000000009).midpoint(qlt_rational(1, 4000000007))
+		.to_string() == "4000000008/16000000064000000063");
+	CHECK(qlt_rational(min, 1).midpoint(qlt_rational(max, 1))
+		== qlt_rational(-1, 2));
 }
 
 TEST_CASE("simplest_between: an integer of the gap, the nearest to 0") {
@@ -249,7 +248,7 @@ TEST_CASE("simplest_between: nothing between equal or reversed ends") {
 	CHECK_FALSE(qlt_rational(0, 1).simplest_between(
 		qlt_rational::make_pos_inf()));
 	// between() keeps the midpoint for ends given in either order
-	CHECK(*qlt_rational(1, 1).between(qlt_rational(0, 1)) == qlt_rational(1, 2));
+	CHECK(qlt_rational(1, 1).between(qlt_rational(0, 1)) == qlt_rational(1, 2));
 }
 
 TEST_CASE("simplest_between: it lies inside, and no smaller denominator does") {
@@ -283,51 +282,66 @@ TEST_CASE("simplest_between: a gap narrowed a thousand times stays small") {
 		lo = *m;
 	}
 	CHECK(lo.q <= 1000);
-	// the midpoint leaves long long after some sixty such steps
+	// the midpoint doubles its denominator each step: past long long
+	// within seventy of them
 	qlt_rational at(0, 1);
-	int steps = 0;
-	for (; steps < 1000; ++steps) {
-		auto m = at.midpoint(hi);
-		if (!m) break;
-		at = *m;
-	}
-	CHECK(steps < 70);
+	for (int steps = 0; steps < 70; ++steps) at = at.midpoint(hi);
+	CHECK(at.q > big_int(std::numeric_limits<long long>::max()));
 }
 
-TEST_CASE("simplest_between: it fits where the midpoint does not") {
+TEST_CASE("simplest_between: small where the midpoint is past long long") {
 	const qlt_rational a(1, 4000000009), b(1, 4000000007);
-	CHECK_FALSE(a.midpoint(b));
+	CHECK(a.midpoint(b).q > big_int(std::numeric_limits<long long>::max()));
 	auto m = a.simplest_between(b);
 	REQUIRE(m);
 	CHECK(*m == qlt_rational(1, 4000000008));
-	CHECK(*a.between(b) == qlt_rational(1, 4000000008));
+	CHECK(a.between(b) == qlt_rational(1, 4000000008));
 }
 
-TEST_CASE("simplest_between: a gap no rational of the representation lies in") {
+TEST_CASE("simplest_between: exact past long long") {
 	// neighbours whose mediant, the simplest fraction between them, has the
 	// denominator 2^63 + 1
 	const qlt_rational a(1, 4611686018427387905), b(1, 4611686018427387904);
-	CHECK_FALSE(a.simplest_between(b));
-	CHECK_FALSE(a.between(b));
+	const qlt_rational mediant(2, big_int(4611686018427387904LL) * 2 + 1);
+	CHECK(a.simplest_between(b) == mediant);
+	CHECK(a.between(b) == mediant);
 }
 
 TEST_CASE("add: 1/3 + 1/6 = 1/2") {
 	qlt_rational a(1, 3), b(1, 6);
 	auto s = a.add(b);
-	REQUIRE(s);
-	CHECK(*s == qlt_rational(1, 2));
+	CHECK(s == qlt_rational(1, 2));
 }
 
-TEST_CASE("add: a sum outside long long is nullopt") {
+TEST_CASE("add: exact past long long") {
 	constexpr long long max = std::numeric_limits<long long>::max();
 	constexpr long long min = std::numeric_limits<long long>::min();
-	CHECK_FALSE(qlt_rational(max, 1).add(qlt_rational(1, 1)));
-	CHECK_FALSE(qlt_rational(min, 1).add(qlt_rational(-1, 1)));
+	CHECK(qlt_rational(max, 1).add(qlt_rational(1, 1)).to_string()
+		== "9223372036854775808");
+	CHECK(qlt_rational(min, 1).add(qlt_rational(-1, 1)).to_string()
+		== "-9223372036854775809");
 	CHECK(qlt_rational(max, 1).add(qlt_rational(-1, 1))
 		== qlt_rational(max - 1, 1));
-	// the cross products overflow, the reduced sum fits
 	CHECK(qlt_rational(1, max).add(qlt_rational(1, max))
 		== qlt_rational(2, max));
+	// a value past long long and back
+	CHECK(qlt_rational(max, 1).add(qlt_rational(max, 1))
+		.add(qlt_rational(-max, 1)) == qlt_rational(max, 1));
+}
+
+// Halving toward 2 from above, as a strategy that keeps a value strictly
+// decreasing and above 2 does: past step 62 the denominator passes long long.
+TEST_CASE("midpoint: a long chain of halvings stays exact and ordered") {
+	const qlt_rational two(2, 1);
+	qlt_rational x(3, 1);
+	for (int k = 1; k <= 200; ++k) {
+		const qlt_rational y = two.midpoint(x);
+		CHECK(two < y);
+		CHECK(y < x);
+		x = y;
+	}
+	// 2 + 1/2^200
+	CHECK(x == two.add(qlt_rational(1, big_int::pow(2, 200))));
 }
 
 TEST_CASE("to_string: integer") {
@@ -432,12 +446,35 @@ TEST_CASE("parse: invalid string returns false") {
 	CHECK(!qlt_rational::parse("3.1.4", r));
 }
 
-TEST_CASE("parse: a decimal outside long long fails") {
+TEST_CASE("parse: a decimal past long long is exact") {
 	qlt_rational r;
-	CHECK(!qlt_rational::parse("9223372036854775807.5", r));
-	CHECK(!qlt_rational::parse("-9223372036854775807.5", r));
-	CHECK(!qlt_rational::parse("9223372036854775808.", r));
-	CHECK(!qlt_rational::parse("-9223372036854775808.1", r));
+	CHECK(qlt_rational::parse("9223372036854775807.5", r));
+	CHECK(r.to_string() == "18446744073709551615/2");
+	CHECK(qlt_rational::parse("-9223372036854775807.5", r));
+	CHECK(r.to_string() == "-18446744073709551615/2");
+	CHECK(qlt_rational::parse("9223372036854775808.", r));
+	CHECK(r.to_string() == "9223372036854775808");
+	CHECK(qlt_rational::parse("-9223372036854775808.1", r));
+	CHECK(r.to_string() == "-92233720368547758081/10");
+	CHECK(qlt_rational::parse("0.000000000000000000000000000001", r));
+	CHECK(r.to_string() == "1/1000000000000000000000000000000");
+	CHECK(qlt_rational::parse("123456789012345678901234567890/11", r));
+	CHECK(r.to_string() == "123456789012345678901234567890/11");
+	CHECK(qlt_rational::parse("1e30", r));
+	CHECK(r.to_string() == "1000000000000000000000000000000");
+	CHECK(qlt_rational::parse("-2.5e-20", r));
+	CHECK(r.to_string() == "-1/40000000000000000000");
+	// a fraction of two decimals
+	CHECK(qlt_rational::parse("1e20/3e-5", r));
+	CHECK(r.to_string() == "10000000000000000000000000/3");
+}
+
+TEST_CASE("parse: an exponent past 10000 fails") {
+	qlt_rational r;
+	CHECK(qlt_rational::parse("1e10000", r));
+	CHECK(r.to_string().size() == 10001);
+	CHECK(!qlt_rational::parse("1e10001", r));
+	CHECK(!qlt_rational::parse("1e-10001", r));
 }
 
 TEST_CASE("parse: a decimal at the ends of long long") {
