@@ -404,6 +404,10 @@ TEST_SUITE("rewrite_explicit_time") {
 				!= std::string::npos || os.str().find("a forward read "
 				"beside an always statement") != std::string::npos) );
 		}
+		// a forward read where no two always statements can share a clause
+		// keeps its meaning (third review): not refused
+		CHECK( rewritten("(G o1[t+1] = 0) || (G o2[t] = 0)")
+			== "always o1[t+1] = 0 || always o2[t] = 0." );
 		// alternatives that start where the always part starts: guarded
 		// together, nothing shifted
 		CHECK( rewritten("((G o1[t-2] = 1) || (G o2[t-2] = 1)) && "
