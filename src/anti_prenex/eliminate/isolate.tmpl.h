@@ -399,6 +399,9 @@ inline trend reversed(trend a) {
 /// `x`, lower and upper, and whether a trend rested on one of each side.
 struct local_anchors {
 	std::vector<const arith_form*> lowers, uppers;
+	/// LOCAL BY RANGE's test: has the form a STATIC RANGE with `x` at its
+	/// bounds' `lo` and `hi` as asked, else at the type's ends? Unset, none.
+	std::function<bool(const arith_form&, bool below, bool above)> one_copy;
 	bool below = false, above = false;
 };
 
@@ -470,9 +473,40 @@ std::optional<trend> local_trend(const arith_form& f, tref x,
 	return std::nullopt;
 }
 
+/// LOCAL BY RANGE: the form @p f as `c·T` and a rest free of `x`, `T` one
+/// atom with a trend, in one copy with `x` at `[0, F]`, else between its
+/// bounds, whose side @p a records; nothing otherwise.
+template <NodeType node>
+std::optional<trend> range_trend(const arith_form& f, tref x,
+	local_anchors& a)
+{
+	if (!a.one_copy) return std::nullopt;
+	const arith_summand* at = nullptr;
+	for (const arith_summand& s : f.terms) {
+		if (std::ranges::none_of(s.m, [x](tref m) {
+			return free_in<node>(m, x); })) continue;
+		if (at || s.m.size() != 1) return std::nullopt;
+		at = &s;
+	}
+	// `2ⁿ⁻¹` is its own negative: a row term may read it with either sign.
+	if (at->c.is_half()) return std::nullopt;
+	const trend t = term_trend<node>(at->m[0], x, a);
+	if (t != trend::increasing && t != trend::decreasing) return std::nullopt;
+	for (const auto& [below, above] : { std::pair{ false, false },
+		std::pair{ false, true }, std::pair{ true, false },
+		std::pair{ true, true } })
+		if (a.one_copy(f, below, above)) {
+			a.below = a.below || below;
+			a.above = a.above || above;
+			return at->c.le_half() ? t : reversed(t);
+		}
+	return std::nullopt;
+}
+
 /// THE DIRECTION's test on a term read as its form @p f: one atom, its
-/// complement `−T − 1`, a monus with no rest, the complement of one, or
-/// LOCAL's form over a certificate of @p a, whose side @p a records.
+/// complement `−T − 1`, a monus with no rest, the complement of one,
+/// LOCAL's form over a certificate of @p a, whose side @p a records, or
+/// LOCAL BY RANGE's.
 template <NodeType node>
 trend form_trend(const arith_form& f, tref x, local_anchors& a) {
 	if (std::ranges::none_of(f.terms, [x](const arith_summand& s) {
@@ -490,7 +524,9 @@ trend form_trend(const arith_form& f, tref x, local_anchors& a) {
 	if (const std::optional<trend> t = local_trend<node>(f, x, a)) return *t;
 	arith_form c = arith_form_scaled(f, -one);
 	c.constant = c.constant - one;
-	return reversed(monus_trend<node>(c, x, a).value_or(trend::none));
+	if (const std::optional<trend> t = monus_trend<node>(c, x, a))
+		return reversed(*t);
+	return range_trend<node>(f, x, a).value_or(trend::none);
 }
 
 /// THE DIRECTION of a literal in `x`: DOWN when the values of `x` it holds
@@ -918,9 +954,11 @@ private:
 	/// `[0, 2ⁿ − 1]`, the range that decides nothing.
 	static_range full() const { return { modular_word(width), top }; }
 	/// The STATIC RANGE of the form @p f, `var(v)` that of the variable `v`:
-	/// THE ROW TERM first, then THE FORM RULE.
+	/// THE ROW TERM first, then THE FORM RULE; nothing when its interval
+	/// passes one copy of `[0, 2ⁿ)`.
 	template <typename Var>
-	static_range form_range(const arith_form& f, const Var& var) const;
+	std::optional<static_range> form_range(const arith_form& f,
+		const Var& var) const;
 	/// The STATIC RANGE of the atom @p a, by its operator.
 	template <typename Var>
 	static_range atom_range(tref a, const Var& var) const;
@@ -936,6 +974,9 @@ private:
 		bool upper = false, empty = false;
 	};
 	bound_meet meet_bounds(size_t i, std::optional<size_t> skip, bool ends);
+	/// The STATIC RANGE of the variable @p v: a block variable's from its
+	/// sources, met again when a holder changed since FOLD; else `[0, F]`.
+	static_range var_range(tref v);
 	/// FOLD's answer on the literal conjunct @p k: its truth value when its
 	/// sides' ranges decide it, read from the other literal conjuncts.
 	std::optional<bool> decided(size_t k);
@@ -1391,9 +1432,24 @@ template <NodeType node>
 auto part_isolation<node>::read_monotone(size_t i)
 	-> std::optional<monotone_reading>
 {
+	using tau = tree<node>;
 	const tref x = xs[i];
 	monotone_reading r;
 	local_anchors a;
+	// LOCAL BY RANGE: `x` at the meet of its bounds, read once when asked.
+	std::optional<bound_meet> own;
+	a.one_copy = [&](const arith_form& f, bool below, bool above) {
+		if (below || above) {
+			if (!own) own = meet_bounds(i, std::nullopt, true);
+			if (own->empty || (below && own->range.lo.is_zero())
+				|| (above && own->range.hi == top)) return false;
+		}
+		const static_range at{ below ? own->range.lo : modular_word(width),
+			above ? own->range.hi : top };
+		return form_range(f, [&](tref v) {
+			return tau::subtree_equals(v, x) ? at : var_range(v);
+		}).has_value();
+	};
 	for (size_t k : vs[i].holders) {
 		const read_conjunct<node>& e = cs[k];
 		if (e.c == nullptr) continue;
@@ -2860,8 +2916,8 @@ bool part_isolation<node>::arcs(size_t i, const arc_reading& r) {
 
 template <NodeType node>
 template <typename Var>
-static_range part_isolation<node>::form_range(const arith_form& f,
-	const Var& var) const
+std::optional<static_range> part_isolation<node>::form_range(
+	const arith_form& f, const Var& var) const
 {
 	using tau = tree<node>;
 	using kind = form_row::kind;
@@ -2931,8 +2987,8 @@ static_range part_isolation<node>::form_range(const arith_form& f,
 		add(rest.terms[j].c, rest.terms[j].m.size() == 1
 			? atom_range(rest.terms[j].m[0], var) : full());
 	const modular_word hi = lo + w;
-	if (!fits || hi < lo) return full();
-	return { lo, hi };
+	if (!fits || hi < lo) return std::nullopt;
+	return static_range{ lo, hi };
 }
 
 template <NodeType node>
@@ -2971,7 +3027,7 @@ static_range part_isolation<node>::term_range(tref t, const Var& var) const {
 	t = tree<node>::trim_right_sibling(t);
 	if (term_handle<node>::is_bdd_backed(t)) return full();
 	const arith_form* f = arith_form_of<node>(t);
-	return f ? form_range(*f, var) : full();
+	return f ? form_range(*f, var).value_or(full()) : full();
 }
 
 template <NodeType node>
@@ -2993,7 +3049,7 @@ auto part_isolation<node>::meet_bounds(size_t i, std::optional<size_t> skip,
 		if (e.order) {
 			const arith_form& f = e.r.form(os[0].side == 0 ? 1 : 0);
 			if (!ends && !f.terms.empty()) continue;
-			end = form_range(f, any);
+			end = form_range(f, any).value_or(full());
 		} else {
 			const modular_word c = modular_word::from_bits(
 				*pack_modular_bits<node>(type, b->term));
@@ -3012,6 +3068,15 @@ auto part_isolation<node>::meet_bounds(size_t i, std::optional<size_t> skip,
 	}
 	m.empty = m.empty || m.range.hi < m.range.lo;
 	return m;
+}
+
+template <NodeType node>
+static_range part_isolation<node>::var_range(tref v) {
+	const size_t j = index(v);
+	if (j == xs.size() || !tree<node>::subtree_equals(xs[j], v)) return full();
+	if (!vs[j].range_stale) return vs[j].range.value_or(full());
+	const bound_meet m = meet_bounds(j, std::nullopt, true);
+	return m.empty ? full() : m.range;
 }
 
 template <NodeType node>
@@ -3038,14 +3103,14 @@ std::optional<bool> part_isolation<node>::decided(size_t k) {
 	};
 	bool truth;
 	if (e.r.is_order_atom()) {
-		const static_range l = form_range(e.r.form(0), var);
-		const static_range r = form_range(e.r.form(1), var);
+		const static_range l = form_range(e.r.form(0), var).value_or(full());
+		const static_range r = form_range(e.r.form(1), var).value_or(full());
 		if (l.hi < r.lo) truth = true;
 		else if (!(l.lo < r.hi)) truth = false;
 		else return std::nullopt;
 	} else {
 		// An equation reads its difference `p`: `T` at `{0}`, `F` without `0`.
-		const static_range p = form_range(e.r.form(0), var);
+		const static_range p = form_range(e.r.form(0), var).value_or(full());
 		if (!p.lo.is_zero()) truth = false;
 		else if (p.hi.is_zero()) truth = true;
 		else return std::nullopt;

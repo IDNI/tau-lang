@@ -2961,36 +2961,18 @@ TEST_CASE("S16: x in a binder unit declines") {
 }
 
 TEST_CASE("S16: the census shape A1 S") {
-	// FOLD drops `¬(3 × b ⊞ 5 < 4)`, which `b ≤ 2` implies. ANCHORED ENDS
-	// goes first: `3 × b ⊞ 5 ≤ hi` starts `5` before the window `b ≤ 2`, so
-	// `b ← 0`.
-	const char* src = "ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] "
-		"+ { 5 }:bv[8]) && !({ 2 }:bv[8] < b:bv[8]) "
-		"&& !(b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8] < { 4 }:bv[8])).";
-	fixture f = make(src);
-	const tref expected = parse("!(hi:bv[8] < { 5 }:bv[8]).");
-	{
-		const knob_guard off(ap::enum_max, 0);
-		const auto iso = isolate(f);
-		check_eliminated(iso, f);
-		CHECK(!holds(iso.indep, tau::wff_or));
-		CHECK(bv_equivalent(isolated(iso), expected));
-	}
-	const knob_guard no_anchored(ap::window_fm_atoms_max, 0);
+	// ANCHORED ENDS goes first: split from its merged pair, `3 × b ⊞ 5 ≤ hi`
+	// starts `5` before the window `b ≤ 2`, so `b ← 0`. `b` enters as
+	// `b ⊞ z`: no plain bound gives THE MONOTONE MOVE a static range.
+	fixture f = make("ex b (!(hi:bv[8] < (b:bv[8] + z:bv[8]) * { 3 }:bv[8] "
+		"+ { 5 }:bv[8]) && !({ 2 }:bv[8] < b:bv[8] + z:bv[8]) "
+		"&& !((b:bv[8] + z:bv[8]) * { 3 }:bv[8] + { 5 }:bv[8] "
+		"< { 4 }:bv[8])).");
+	const knob_guard off(ap::enum_max, 0);
 	const auto iso = isolate(f);
 	check_eliminated(iso, f);
-	CHECK(bv_equivalent(isolated(iso), expected));
-	// FOLD alone: `b` stays, one literal less.
-	const knob_guard off(ap::enum_max, 0);
-	const auto kept = isolate(f);
-	CHECK(kept_in(kept, f.P[0]));
-	CHECK(tau::get(kept.indep).equals_T());
-	const fixture less = make("ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] "
-		"+ { 5 }:bv[8]) && !({ 2 }:bv[8] < b:bv[8])).");
-	CHECK(kept.conjuncts.size() == less.conjuncts.size());
-	for (tref m : less.conjuncts)
-		CHECK(std::ranges::any_of(kept.conjuncts, [m](tref c) {
-			return same(c, m); }));
+	CHECK(!holds(iso.indep, tau::wff_or));
+	CHECK(bv_equivalent(isolated(iso), parse("!(hi:bv[8] < { 5 }:bv[8]).")));
 }
 
 TEST_CASE("S16: a range-renamed min(x, 3), then ENUMERATE") {
@@ -3609,7 +3591,12 @@ TEST_CASE("S19: every length, closed, against the integers at bv[4] and "
 			for (int64_t v = 0; v < N && !truth; ++v)
 				truth = in(v + sw, w.c) && in(w.a * v + si, w.di)
 					&& (w.dj < 0 || in(v + sj, w.dj));
-			const tref q = t.ex_x([&](tref xt) {
+			// A unit arc starting at `0` is a plain bound, which gives THE
+			// MONOTONE MOVE a static range; `x ⊞ z` there keeps the answer.
+			const bool shift = sw == 0 || (w.dj >= 0 && sj == 0)
+				|| (w.a == 1 && si == 0);
+			const tref q = t.ex_x([&](tref x) {
+				const tref xt = shift ? build_bf_add<node_t>(x, t.var("z")) : x;
 				const tref r = tau::build_wff_and(t.arc(xt, 1, t.k(sw), w.c),
 					t.arc(xt, w.a, t.k(si), w.di));
 				return w.dj < 0 ? r : tau::build_wff_and(r,
@@ -3639,7 +3626,10 @@ TEST_CASE("S19: every length, free starts, against brute force at bv[4]") {
 			- std::ranges::begin(window_coefficients));
 		if (w.dj >= 0 && size_t(w.c + w.di + w.dj) % 7 != k) continue;
 		const int64_t sw = int64_t(++index * 7 % t.N);
-		auto body = [&](tref xt) {
+		// A window starting at `0` is a plain bound, which gives THE
+		// MONOTONE MOVE a static range; `x ⊞ z` there keeps the answer.
+		auto body = [&](tref x) {
+			const tref xt = sw == 0 ? build_bf_add<node_t>(x, t.var("z")) : x;
 			const tref r = tau::build_wff_and(t.arc(xt, 1, t.k(sw), w.c),
 				t.arc(xt, w.a, t.var("t"), w.di));
 			return w.dj < 0 ? r : tau::build_wff_and(r,
@@ -4021,8 +4011,10 @@ TEST_CASE("S20: one end, every offset and spelling, against brute force at "
 	{
 		++index;
 		const int64_t c = lengths[index % 6];
-		const anchored_case w{ t, c, index % 3 == 0 ? std::nullopt
-			: std::optional<int64_t>(int64_t(index * 5 % 16)),
+		// A start of `0` makes the window a plain bound, which gives THE
+		// MONOTONE MOVE a static range: the free start stands in.
+		const anchored_case w{ t, c, index % 3 == 0 || index * 5 % 16 == 0
+			? std::nullopt : std::optional<int64_t>(int64_t(index * 5 % 16)),
 			{ { a, kind, q, "h" } } };
 		INFO("a = ", a, " kind = ", kind, " q = ", q, " c = ", c,
 			" tw = ", w.tw.value_or(-1));
@@ -4064,8 +4056,10 @@ TEST_CASE("S20: two and three ends, a rotating sample, at bv[4] and bv[5]") {
 				ends.push_back({ a, (lower ? 0 : 2) + (index + j) % 2, q,
 					index % 4 == 0 ? "h" : words[j] });
 			}
-			const anchored_case w{ t, c, index % 2 ? std::nullopt
-				: std::optional<int64_t>(int64_t(index * 3 % t.N)), ends };
+			// As above: a start of `0` takes the free start.
+			const anchored_case w{ t, c, index % 2 || index * 3 % t.N == 0
+				? std::nullopt : std::optional<int64_t>(int64_t(index * 3 % t.N)),
+				ends };
 			INFO("bv[", n, "] index = ", index);
 			if (check_anchored(w)) ++taken;
 		}
@@ -4075,10 +4069,12 @@ TEST_CASE("S20: two and three ends, a rotating sample, at bv[4] and bv[5]") {
 
 TEST_CASE("S20: three ends past every window value enum_max allows") {
 	// `hi < b ⊞ 7 ∧ hi < b ⊞ 1 ∧ hi < b ⊞ 4 ∧ b < 5`: every end ends past
-	// the window, so `b ← 4`.
-	const std::string body = "hi:bv[4] < x:bv[4] + { 7 }:bv[4] "
-		"&& hi:bv[4] < x:bv[4] + { 1 }:bv[4] "
-		"&& hi:bv[4] < x:bv[4] + { 4 }:bv[4] && x:bv[4] < { 5 }:bv[4]";
+	// the window, so `b ← 4`. `x ⊞ z` stands for `b`, so that no plain bound
+	// gives THE MONOTONE MOVE a static range.
+	const std::string body = "hi:bv[4] < x:bv[4] + z:bv[4] + { 7 }:bv[4] "
+		"&& hi:bv[4] < x:bv[4] + z:bv[4] + { 1 }:bv[4] "
+		"&& hi:bv[4] < x:bv[4] + z:bv[4] + { 4 }:bv[4] "
+		"&& x:bv[4] + z:bv[4] < { 5 }:bv[4]";
 	const auto iso = arcs_off(body);
 	REQUIRE(conjunctive(iso));
 	CHECK(bv_equivalent(isolated(*iso), brute_ex_x(body, 4)));
@@ -4099,18 +4095,23 @@ TEST_CASE("S20: three ends past every window value enum_max allows") {
 
 TEST_CASE("S20: the static condition at 2ⁿ − 1 and at 2ⁿ") {
 	// The window `x ≤ 4` and `3 × x ⊞ q`: `q + 3·4 = 15` takes, `16`
-	// declines, where `φ` at the window's end is no longer `∃x`.
-	for (const auto& [taken, past, at] : {
-		std::tuple{ "x:bv[4] * { 3 }:bv[4] + { 3 }:bv[4] < h:bv[4]",
+	// declines, where `φ` at the window's end is no longer `∃x`. The moves
+	// read `x ⊞ z`, which no plain bound gives THE MONOTONE MOVE a range for.
+	for (const auto& [taken, past, plain, at] : {
+		std::tuple{ "(x:bv[4] + z:bv[4]) * { 3 }:bv[4] + { 3 }:bv[4] < h:bv[4]",
+			"(x:bv[4] + z:bv[4]) * { 3 }:bv[4] + { 4 }:bv[4] < h:bv[4]",
 			"x:bv[4] * { 3 }:bv[4] + { 4 }:bv[4] < h:bv[4]", uint64_t{ 0 } },
-		std::tuple{ "h:bv[4] < x:bv[4] * { 3 }:bv[4] + { 3 }:bv[4]",
+		std::tuple{ "h:bv[4] < (x:bv[4] + z:bv[4]) * { 3 }:bv[4] + { 3 }:bv[4]",
+			"h:bv[4] < (x:bv[4] + z:bv[4]) * { 3 }:bv[4] + { 4 }:bv[4]",
 			"h:bv[4] < x:bv[4] * { 3 }:bv[4] + { 4 }:bv[4]", uint64_t{ 4 } } })
 	{
-		const std::string window = " && x:bv[4] < { 5 }:bv[4]";
+		const std::string window = " && x:bv[4] + z:bv[4] < { 5 }:bv[4]";
 		check_helly(taken + window, 4);
 		check_no_helly(past + window);
-		CHECK(!bv_equivalent(parse((at_x(past + window, 4, at) + ".")
-			.c_str()), brute_ex_x(past + window, 4)));
+		const std::string at_window = std::string(plain)
+			+ " && x:bv[4] < { 5 }:bv[4]";
+		CHECK(!bv_equivalent(parse((at_x(at_window, 4, at) + ".").c_str()),
+			brute_ex_x(at_window, 4)));
 	}
 	SUBCASE("b·c alone past 2ⁿ − 1") {
 		// `5·4 = 20`: `h < 5 × x` at `x = 4` is `h < 4`, `∃x` is `h < 15`.
@@ -4148,9 +4149,11 @@ TEST_CASE("S20: anchored both ways: the window's end") {
 
 TEST_CASE("S20: a merged pair of non-constant length, split") {
 	// `t < x ∧ x < 5` merges into one arc of length `3 ⊟ t`; split, `x < 5`
-	// is the window and `t < x` ends past it. Without the move, ARCS.
-	const char* src = "ex x (t:bv[8] < x:bv[8] && x:bv[8] < { 5 }:bv[8] "
-		"&& u:bv[8] < x:bv[8] + { 3 }:bv[8]).";
+	// is the window and `t < x` ends past it. Without the move, ARCS. `x`
+	// enters as `x ⊞ z`: no plain bound gives THE MONOTONE MOVE a range.
+	const char* src = "ex x (t:bv[8] < x:bv[8] + z:bv[8] "
+		"&& x:bv[8] + z:bv[8] < { 5 }:bv[8] "
+		"&& u:bv[8] < x:bv[8] + z:bv[8] + { 3 }:bv[8]).";
 	fixture f = make(src);
 	{
 		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
@@ -4179,9 +4182,10 @@ TEST_CASE("S20: a short arc beside the ends") {
 			"&& x:bv[4] + z:bv[4] < { 3 }:bv[4]");
 	}
 	SUBCASE("on a constant start: itself anchored") {
-		const std::string body = "x:bv[4] < { 5 }:bv[4] "
-			"&& h:bv[4] < x:bv[4] + { 7 }:bv[4] "
-			"&& !(x:bv[4] + { 1 }:bv[4] < { 4 }:bv[4])";
+		// `x ⊞ z` keeps a plain bound from giving THE MONOTONE MOVE a range.
+		const std::string body = "x:bv[4] + z:bv[4] < { 5 }:bv[4] "
+			"&& h:bv[4] < x:bv[4] + z:bv[4] + { 7 }:bv[4] "
+			"&& !(x:bv[4] + z:bv[4] + { 1 }:bv[4] < { 4 }:bv[4])";
 		check_helly(body, 4);
 		CHECK(bv_equivalent(isolated(*arcs_off(body)),
 			parse("h:bv[4] < { 11 }:bv[4].")));
@@ -4206,9 +4210,10 @@ TEST_CASE("S20: ANCHORED ENDS declines") {
 
 TEST_CASE("S20: a sibling in the other side of an end, without LAST") {
 	// `y` stays under its product; `x` leaves at the window's end, `y ⊞ g`
-	// against `11`.
-	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + { 7 }:bv[8] "
-		"&& x:bv[8] < { 5 }:bv[8] && y:bv[8] * y:bv[8] = c:bv[8]).");
+	// against `11`. `x ⊞ z` keeps THE MONOTONE MOVE from a static range.
+	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + z:bv[8] "
+		"+ { 7 }:bv[8] && x:bv[8] + z:bv[8] < { 5 }:bv[8] "
+		"&& y:bv[8] * y:bv[8] = c:bv[8]).");
 	bool unsafe = true;
 	const std::optional<tref> all = all_pass(f, &unsafe);
 	REQUIRE(all.has_value());
@@ -4230,10 +4235,11 @@ TEST_CASE("S20: a sibling in the other side of an end, without LAST") {
 }
 
 TEST_CASE("S20: the sibling taken next") {
-	// After `x`, `y ⊞ g < 11 ∧ y ⊞ h < 5`: two short arcs, HELLY's.
-	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + { 7 }:bv[8] "
-		"&& y:bv[8] + h:bv[8] < x:bv[8] + { 1 }:bv[8] "
-		"&& x:bv[8] < { 5 }:bv[8]).");
+	// After `x`, `y ⊞ g < 11 ∧ y ⊞ h < 5`: two short arcs, HELLY's. `x ⊞ z`
+	// keeps THE MONOTONE MOVE from a static range.
+	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + z:bv[8] "
+		"+ { 7 }:bv[8] && y:bv[8] + h:bv[8] < x:bv[8] + z:bv[8] + { 1 }:bv[8] "
+		"&& x:bv[8] + z:bv[8] < { 5 }:bv[8]).");
 	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
 	const auto iso = isolate(f);
 	CHECK(!holds(iso.indep, tau::wff_or));
@@ -4242,8 +4248,9 @@ TEST_CASE("S20: the sibling taken next") {
 
 TEST_CASE("S20: under ∀, through the driver") {
 	// The cube `x < 5 ∧ ¬(hi < x ⊞ 7)` starts past the window: `x ← 0`.
-	const tref phi = parse("all x (!(x:bv[8] < { 5 }:bv[8]) "
-		"|| hi:bv[8] < x:bv[8] + { 7 }:bv[8]).");
+	// `x ⊞ z` keeps THE MONOTONE MOVE from a static range.
+	const tref phi = parse("all x (!(x:bv[8] + z:bv[8] < { 5 }:bv[8]) "
+		"|| hi:bv[8] < x:bv[8] + z:bv[8] + { 7 }:bv[8]).");
 	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
 	const tref got = ap::anti_prenex<node_t>(phi).value();
 	CHECK(binder_count(got) == 0);
@@ -4383,11 +4390,12 @@ TEST_CASE("S21: the pivot leaves after the split") {
 			"+ { 4 }:bv[4])." });
 	}
 	SUBCASE("ANCHORED ENDS") {
-		const std::string body = "hi:bv[4] < min(x:bv[4] + { 7 }:bv[4], "
-			"t:bv[4]) && x:bv[4] < { 5 }:bv[4]";
+		// `x ⊞ z` keeps THE MONOTONE MOVE from a static range.
+		const std::string body = "hi:bv[4] < min(x:bv[4] + z:bv[4] "
+			"+ { 7 }:bv[4], t:bv[4]) && x:bv[4] + z:bv[4] < { 5 }:bv[4]";
 		check_helly(body, 4);
-		const std::string body8 = "hi:bv[8] < min(x:bv[8] + { 7 }:bv[8], "
-			"t:bv[8]) && x:bv[8] < { 5 }:bv[8]";
+		const std::string body8 = "hi:bv[8] < min(x:bv[8] + z:bv[8] "
+			"+ { 7 }:bv[8], t:bv[8]) && x:bv[8] + z:bv[8] < { 5 }:bv[8]";
 		const auto iso = arcs_off(body8);
 		REQUIRE(iso.has_value());
 		CHECK(iso->X.empty());
@@ -6194,8 +6202,8 @@ TEST_CASE("S29: a source a move builds") {
 }
 
 TEST_CASE("S29: the anchor of a LOCAL literal folds away") {
-	// Under `5 ≤ x` the anchor `min(t, 3) ≤ x` folds, and `x ⊟ min(t, 3)`
-	// loses its direction: ARCS takes `x` where THE MONOTONE MOVE did.
+	// Under `5 ≤ x` the anchor `min(t, 3) ≤ x` folds, and LOCAL BY RANGE
+	// keeps the direction of `x ⊟ min(t, 3)` from `5 ≤ x`.
 	const std::string body = "!(x:bv[4] < { 5 }:bv[4]) "
 		"&& !(x:bv[4] < min(t:bv[4], { 3 }:bv[4])) "
 		"&& u:bv[4] < x:bv[4] - min(t:bv[4], { 3 }:bv[4]) "
@@ -6211,10 +6219,231 @@ TEST_CASE("S29: the anchor of a LOCAL literal folds away") {
 	const auto iso = isolate(f);
 	check_eliminated(iso, f);
 	check_atoms(iso.indep, { "!(a:bv[8] < { 5 }:bv[8]).",
-		"!(u:bv[8] = { 255 }:bv[8]).",
-		"!(a:bv[8] - { 5 }:bv[8] < u:bv[8] + min(t:bv[8], { 3 }:bv[8]) "
-			"- { 4 }:bv[8]) || !({ 254 }:bv[8] - u:bv[8] < { 4 }:bv[8] "
-			"- u:bv[8] - min(t:bv[8], { 3 }:bv[8]))." });
+		"u:bv[8] < a:bv[8] - min(t:bv[8], { 3 }:bv[8])." });
+}
+
+} // TEST_SUITE
+
+// --- THE MONOTONE MOVE: LOCAL BY RANGE ---------------------------------------------
+
+namespace {
+
+/// The literal over the sum @p s, increasing in `x` when @p inc, that is
+/// DOWN when @p down: `s` against `u`, on the left of `<` or on the right,
+/// negated with @p neg.
+std::string sum_literal(const words& b, const std::string& s, bool inc,
+	bool down, bool neg)
+{
+	const std::string u = b.w("u");
+	const bool left = inc == down;
+	if (neg) return "!(" + (left ? b.lt(u, s) : b.lt(s, u)) + ")";
+	return left ? b.lt(s, u) : b.lt(u, s);
+}
+
+/// A literal of the direction @p down under an operator the sum does not
+/// use, so that RANGE RENAME does not take `x`: the complement, or with
+/// @p complement `min` and `max`.
+std::string companion(const words& b, bool down, bool complement) {
+	const std::string x = b.w("x"), v = b.w("v");
+	if (complement) return down ? b.lt("min(" + x + ", " + b.w("b") + ")", v)
+		: b.lt(v, "max(" + x + ", " + b.w("b") + ")");
+	return down ? b.lt(v, x + "'") : b.lt(x + "'", v);
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: THE MONOTONE MOVE, LOCAL BY RANGE") {
+
+TEST_CASE("S30: LOCAL BY RANGE against brute force at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const uint64_t N = uint64_t{1} << n, H = N / 2, Q = N / 4;
+		const std::string x = b.w("x"), t = b.w("t");
+		const std::string clamp_q = "min(" + b.w("r") + ", " + b.k(Q) + ")";
+		auto le_min = [&](uint64_t k) { return b.le(x, "min(" + t + ", "
+			+ b.k(k) + ")"); };
+		auto max_le = [&](uint64_t k) { return b.le("max(" + t + ", "
+			+ b.k(k) + ")", x); };
+		// A certified sum: its trend, its anchors (empty when it has a
+		// direction on the whole line) and whether `T` holds `x′`.
+		struct sum {
+			std::string s;
+			bool inc;
+			std::string below, above;
+			bool complement = false;
+		};
+		const sum sums[] = {
+			// No anchor: `c × T` and its rest lie in one copy.
+			{ "(" + x + " >> " + b.k(1) + ") + " + clamp_q, true, "", "" },
+			{ b.k(2) + " * (" + x + " >> " + b.k(1) + ") + " + b.k(1), true,
+				"", "" },
+			{ "(" + x + "' >> " + b.k(1) + ") + " + clamp_q, false, "", "",
+				true },
+			// Anchored above, a constant end and one that is none.
+			{ "min(" + x + ", " + b.w("a") + ") + " + clamp_q, true, "",
+				b.le(x, b.k(H)) },
+			{ "min(" + x + ", " + b.w("a") + ") + " + clamp_q, true, "",
+				le_min(H) },
+			{ b.k(3) + " * " + x + " + " + b.k(1), true, "", b.le(x, b.k(Q)) },
+			{ b.k(H) + " - " + x, false, "", le_min(H) },
+			{ b.k(H) + " - " + b.k(2) + " * min(" + x + ", " + b.w("a") + ")",
+				false, "", b.le(x, b.k(Q)) },
+			// Anchored below.
+			{ b.k(3) + " * " + x + " + " + b.k(1), true, b.le(b.k(N - Q), x),
+				"" },
+			{ "min(" + b.w("r") + ", " + b.k(H) + ") - " + x, false,
+				max_le(H + 1), "" },
+			{ "min(" + x + "', " + b.w("a") + ") + " + clamp_q, false,
+				b.le(b.k(Q), x), "", true },
+			{ b.k(2) + " * (" + x + "' >> " + b.k(1) + ") + " + clamp_q, false,
+				max_le(H), "", true },
+			// Anchored on both sides.
+			{ b.k(3) + " * " + x + " + " + b.k(1), true,
+				b.le(b.k(H - Q / 2), x), le_min(H) } };
+		const std::string lowers[] = { b.lt(b.w("lo"), x),
+			"!(" + x + " < " + b.w("l2") + ")" };
+		const std::string uppers[] = { b.lt(x, b.w("hi")),
+			"!(" + b.w("h2") + " < " + x + ")" };
+		bool neg = false;
+		for (const sum& c : sums) {
+			auto check = [&](bool down, const std::vector<std::string>& bounds)
+			{
+				std::string body = sum_literal(b, c.s, c.inc, down, neg) + " && "
+					+ companion(b, down, c.complement);
+				for (const std::string& m : bounds)
+					if (!m.empty()) body += " && " + m;
+				neg = !neg;
+				check_monotone(body, n);
+			};
+			if (c.below.empty() && c.above.empty()) {
+				check(true, { lowers[0], uppers[0] });
+				check(false, { lowers[1], uppers[0], uppers[1] });
+				continue;
+			}
+			if (!c.below.empty() && !c.above.empty()) {
+				check(true, { c.below, c.above });
+				check(false, { c.below, c.above });
+				continue;
+			}
+			// Taken at the anchoring bound, the one bound on its side; then
+			// at every end of the other side.
+			const bool below = !c.below.empty();
+			const std::string& anchor = below ? c.below : c.above;
+			const std::string* other = below ? uppers : lowers;
+			check(below, { anchor, other[0] });
+			check(!below, { anchor, other[0], other[1] });
+		}
+	}
+}
+
+TEST_CASE("S30: what is written") {
+	SUBCASE("a clamp beside a range term and a constant upper bound") {
+		fixture f = make("ex x (min(x:bv[8], t:bv[8]) + min(r:bv[8], "
+			"{ 10 }:bv[8]) < u:bv[8] && (x:bv[8] >> { 1 }:bv[8]) < v:bv[8] "
+			"&& !({ 100 }:bv[8] < x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "min(r:bv[8], { 10 }:bv[8]) < u:bv[8].",
+			"!(v:bv[8] = { 0 }:bv[8])." });
+	}
+	SUBCASE("a decreasing sum anchored below by an end that is no constant") {
+		fixture f = make("ex x (!(x:bv[8] < max(t:bv[8], { 128 }:bv[8])) "
+			"&& u:bv[8] < min(r:bv[8], { 100 }:bv[8]) - x:bv[8] "
+			"&& min(x:bv[8], b:bv[8]) < v:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "u:bv[8] < min(r:bv[8], { 100 }:bv[8]) "
+				"- max(t:bv[8], { 128 }:bv[8]).",
+			"min(max(t:bv[8], { 128 }:bv[8]), b:bv[8]) < v:bv[8]." });
+	}
+	SUBCASE("a decreasing atom, taken at every upper end") {
+		fixture f = make("ex x (!(x:bv[8] < { 64 }:bv[8]) "
+			"&& min(x:bv[8]', a:bv[8]) + min(r:bv[8], { 32 }:bv[8]) < u:bv[8] "
+			"&& v:bv[8] < max(x:bv[8], b:bv[8]) && !(c:bv[8] < x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(c:bv[8] < { 64 }:bv[8]).",
+			"min(c:bv[8]', a:bv[8]) + min(r:bv[8], { 32 }:bv[8]) < u:bv[8].",
+			"v:bv[8] < max(c:bv[8], b:bv[8])." });
+	}
+}
+
+TEST_CASE("S30: the census shape A1 S") {
+	// FOLD drops `¬(3 × b ⊞ 5 < 4)`, which `b ≤ 2` implies. `3 × b ⊞ 5`
+	// lies in one copy under `b ≤ 2`, so THE MONOTONE MOVE takes `b` at `0`
+	// ahead of ANCHORED ENDS and ENUMERATE, either knob on or off.
+	const char* src = "ex b (!(hi:bv[8] < b:bv[8] * { 3 }:bv[8] "
+		"+ { 5 }:bv[8]) && !({ 2 }:bv[8] < b:bv[8]) "
+		"&& !(b:bv[8] * { 3 }:bv[8] + { 5 }:bv[8] < { 4 }:bv[8])).";
+	fixture f = make(src);
+	const tref expected = parse("!(hi:bv[8] < { 5 }:bv[8]).");
+	{
+		const knob_guard off(ap::enum_max, 0);
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::wff_or));
+		CHECK(bv_equivalent(isolated(iso), expected));
+	}
+	const knob_guard no_anchored(ap::window_fm_atoms_max, 0);
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	CHECK(bv_equivalent(isolated(iso), expected));
+	const knob_guard off(ap::enum_max, 0);
+	const auto moved = isolate(f);
+	check_eliminated(moved, f);
+	CHECK(ap::isolate_detail::conjuncts_of<node_t>(moved.indep).size() == 1);
+	CHECK(bv_equivalent(moved.indep, expected));
+}
+
+TEST_CASE("S30: a merged pair of non-constant length, split") {
+	// `x ⊞ 3` lies in one copy under `x < 5`: THE MONOTONE MOVE takes `x` at
+	// `4`, ahead of ANCHORED ENDS and with the pair atoms off alike.
+	const char* src = "ex x (t:bv[8] < x:bv[8] && x:bv[8] < { 5 }:bv[8] "
+		"&& u:bv[8] < x:bv[8] + { 3 }:bv[8]).";
+	fixture f = make(src);
+	auto check_written = [&f]() {
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		const trefs got = ap::isolate_detail::conjuncts_of<node_t>(iso.indep);
+		CHECK(got.size() == 3);
+		for (const char* atom : { "t:bv[8] < { 5 }:bv[8].",
+			"t:bv[8] + { 1 }:bv[8] < { 5 }:bv[8].", "u:bv[8] < { 7 }:bv[8]." })
+		{
+			CAPTURE(atom);
+			CHECK(std::ranges::any_of(got, [atom](tref m) {
+				return bv_equivalent(m, parse(atom)); }));
+		}
+	};
+	{
+		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+		check_written();
+	}
+	const knob_guard off(ap::window_fm_atoms_max, 0);
+	check_written();
+}
+
+TEST_CASE("S30: declined") {
+	SUBCASE("no certificate: the rest a bare outer word") {
+		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + r:bv[8] "
+			"&& x:bv[8]' < v:bv[8] && !({ 100 }:bv[8] < x:bv[8])");
+	}
+	SUBCASE("anchored on the side it is taken at, beside a second bound") {
+		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + min(r:bv[8], "
+			"{ 64 }:bv[8]) && x:bv[8]' < v:bv[8] "
+			"&& !({ 128 }:bv[8] < x:bv[8]) && x:bv[8] < h:bv[8]");
+	}
+	SUBCASE("the two directions together") {
+		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + min(r:bv[8], "
+			"{ 64 }:bv[8]) && v:bv[8] < x:bv[8]' "
+			"&& !({ 128 }:bv[8] < x:bv[8])");
+	}
+	SUBCASE("the coefficient 2ⁿ⁻¹") {
+		// The monus row reads `128 × min(m, x) ⊞ 128 × m`, `m = min(r, 1)`,
+		// as `128 × (m ∸ x)`, which falls as `x` grows.
+		check_no_monotone("{ 128 }:bv[8] * min(min(r:bv[8], { 1 }:bv[8]), "
+			"x:bv[8]) + { 128 }:bv[8] * min(r:bv[8], { 1 }:bv[8]) < u:bv[8] "
+			"&& v:bv[8] < x:bv[8]'");
+	}
 }
 
 } // TEST_SUITE
