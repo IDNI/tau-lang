@@ -169,6 +169,13 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("G ([t > 0] -> (o1[t] = 0 S o1[t-1] = 0))")
 			.size() == 1 );
 		CHECK( uncovered("G H ([t > 0] -> o1[t-1] = 0)").empty() );
+		// the left operand of S and T is asked from step 1 on (review
+		// c14-02): one step back is covered there, two are not
+		CHECK( uncovered("G (o1[t-1] = 0 S o1[t] = 1)").empty() );
+		CHECK( uncovered("G (o1[t-1] = 0 T o1[t] = 1)").empty() );
+		CHECK( uncovered("G (o1[t-2] = 0 S o1[t] = 1)").size() == 1 );
+		CHECK( uncovered("G (o1[t-2] = 0 T o1[t] = 1)").size() == 1 );
+		CHECK( uncovered("G (o1[t] = 1 S o1[t-1] = 0)").size() == 1 );
 		CHECK( uncovered("G (o1[t] = 0 T ([t > 0] && o1[t-1] = 0))")
 			.empty() );
 	}

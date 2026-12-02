@@ -35,6 +35,9 @@
  *   asked at or later.
  * - the past operators `S`, `T`, `H`, `O` reset L to 0 for their operands,
  *   which are asked at earlier steps: a guard must stand inside them.
+ *   The left operand of `S` and of `T` is never asked at step 0 (the
+ *   tester of `a S b` is `b || (a && the state one step back)`, false
+ *   before step 0), so L is 1 there.
  * - fixed positions `x[3]`, reads at `t` and forward reads `x[t+k]` need
  *   no cover.
  *
