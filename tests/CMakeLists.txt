@@ -123,6 +123,9 @@ option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 # runs once. test_ltl_aba: the second test starts at "smaller tables never
 # change the verdict", which takes over half of the suite's release time.
 set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-)
+# test_bv_overflow_oracle: one test per doctest case (the parts of the
+# oracle), each well inside the default timeout.
+set(TAU_TEST_SHARDS_test_bv_overflow_oracle 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-)
 
 # _tau_test_shards(<suite> <out_names> <out_args>): the tests <suite> registers
 # and, for each, its doctest arguments joined by commas.
