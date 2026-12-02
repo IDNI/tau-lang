@@ -1490,3 +1490,27 @@ add_multiline_repl_test(realizable_cmd-run_input_chooses_a_new_constant_once
 	STDIN "run 2 steps G ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))\\n<:a>:sbf = 0.\\n<:a>:sbf != 0.\\nq\\n"
 	FAIL_REGEX "rror|<:a> := .*<:a> := ")
 
+# Determinism (owner, 2 December): the same input prints the same text in
+# every run and session. A run prints the values it chose in the order the
+# constants first occur in the text, on the safety route and on the game
+# route, fresh and after other commands, whatever their names.
+add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_two
+	"<:z> := 0.*<:a> := 0"
+	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a>).\\nq\\n"
+	FAIL_REGEX "<:a> := .*<:z> := |rror")
+add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_three
+	"<:z> := 0.*<:a> := 0.*<:m> := 0"
+	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a> && o3[t]:sbf = <:m>).\\nq\\n"
+	FAIL_REGEX "<:a> := .*<:z> := |<:m> := .*<:a> := |rror")
+add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_after_commands
+	"<:a> := 0.*<:z> := 0.*<:a> := 0.*<:m> := 0"
+	STDIN "sat x:sbf = <:m> && y:sbf = <:a>.\\nrun 1 steps G(o4[t]:sbf = <:a>).\\nrun 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a> && o3[t]:sbf = <:m>).\\nq\\n"
+	FAIL_REGEX "rror")
+add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_renamed
+	"<:m> := 0.*<:z> := 0.*<:a> := 0"
+	STDIN "run 1 steps G(o1[t]:sbf = <:m> && o2[t]:sbf = <:z> && o3[t]:sbf = <:a>).\\nq\\n"
+	FAIL_REGEX "<:z> := .*<:m> := |<:a> := .*<:z> := |rror")
+add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
+	"<:z> := .*<:a> := "
+	STDIN "run 1 steps (G o1[t]:sbf = <:z>) && (G o2[t]:sbf = <:a>) && (F o1[t]:sbf != o2[t]:sbf).\\nq\\n"
+	FAIL_REGEX "<:a> := .*<:z> := |rror" REQUIRES ltlsynt)
