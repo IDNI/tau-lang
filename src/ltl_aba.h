@@ -656,12 +656,15 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  * conjunct under an always of its own with the literal `x[t-k] = x[t-k]`
  * on one of its streams at the clause's deepest lookback k, so it starts
  * where the clause did. Every piece joins the part of its outputs; inputs
- * join no parts.
+ * join no parts. The Tau fixpoints fold that literal, so a part they
+ * decide has its warm-up pinned first (decide_ltl_aba_realizable).
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when @p fm has fewer than two, calls a
- * definition, has CTL* operators or reads a relative step outside a
- * temporal operator.
+ * definition, has CTL* operators, reads a relative step outside a
+ * temporal operator, or has an always conjunct that starts later than its
+ * own lookback and reads the step in a time constraint with no stream at a
+ * relative step to carry the literal.
  */
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
