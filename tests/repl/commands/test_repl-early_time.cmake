@@ -110,6 +110,11 @@ add_multiline_repl_test(early_time-update_with_until_warns
 
 add_repl_test(early_time-help
 	"help explicit" "the explicit command prints a specification" NO_TRACE)
+# the overview lists both commands (review c16-20)
+add_repl_test(early_time-help_overview_lists_explicit_valid
+	"help" "explicit_valid +the same, reading the specification as valid does"
+	NO_TRACE)
+
 # a missing history entry is reported by the command, not again by the
 # early-time warning (review c16-03: three reports with the switch on, two
 # without)

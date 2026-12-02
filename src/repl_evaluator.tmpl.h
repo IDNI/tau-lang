@@ -2442,6 +2442,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "Inspection commands:\n"
 		<< "  whatis                  show the inferred type of a Tau expression\n"
 		<< "  explicit                write the start of each statement into a specification\n"
+		<< "  explicit_valid          the same, reading the specification as valid does\n"
 		<< "\n"
 
 		<< "Substitution and instantiation command:\n"
