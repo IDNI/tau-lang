@@ -3833,8 +3833,14 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 	// has not chosen
 	for (tref c : constants_deep<node>(value)) {
 		const assignment<node> chosen = chosen_constants();
+		// a name the run has chosen, with this type or another: the run's
+		// value is read, or the update that names it is declined
+		// (plan_update asks for an annotation)
+		tref u = tau::get(c).find_top(is_uconst<node>);
+		const std::string name = u ? tau::get(u).get_string() : "";
 		if (std::ranges::any_of(chosen, [&](const auto& kv) {
-			return tau::subtree_equals(kv.first, c); })) continue;
+			tref k = tau::get(kv.first).find_top(is_uconst<node>);
+			return k && tau::get(k).get_string() == name; })) continue;
 		auto chose = r.merge_take(choose_constant_at_first_sight(c));
 		if (!chose) return r;
 	}
