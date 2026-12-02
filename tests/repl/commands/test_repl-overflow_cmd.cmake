@@ -481,6 +481,8 @@ add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
 	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
 # 2. widths
+add_repl_test(overflow_cmd-review4_square_width
+	"overflow off. sat x * x = {9}:bv[4]" "%1: T" REQUIRES bv)
 # 3. zero divisors
 add_repl_test(overflow_cmd-review4_zero_width_side_keeps_its_guard
 	"overflow off. sat 0 / {0}:bv[2] = 0. sat !(0 / {0}:bv[2] = 0). sat {2}:bv[2] % 0 = 0"

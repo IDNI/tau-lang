@@ -925,6 +925,11 @@ struct off_typer {
 					// literal 0, whose width is 0 whatever the product's
 					if (wa && wb) changed |= set_width(r,
 						off_detail::sat_add(*wa, *wb), fam, c);
+					else if (wr && *wr > 0 && a == b && !wa) {
+						// x * x: both operands one width, 2 W = W(r)
+						if (*wr % 2 == 0 && segs[a].nonzero_leaf)
+							changed |= set_width(a, *wr / 2, fam, c);
+					}
 					else if (wr && *wr > 0 && wa && !wb && *wa <= *wr
 						&& segs[b].nonzero_leaf)
 						changed |= set_width(b, *wr - *wa, fam, c);
