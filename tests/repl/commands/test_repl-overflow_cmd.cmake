@@ -610,3 +610,9 @@ if(NOT CMAKE_HOST_WIN32)
 		"a capture cannot be a term of an atom that does arithmetic"
 		FAIL_REGEX "\\[1\\] p" REQUIRES bv)
 endif()
+add_repl_test(overflow_cmd-review6_zero_divisor_in_hexadecimal
+	"overflow off. n (bv[2]) ({5}:bv[3] % {0X0}:bv[3])"
+	"divides by 0, so it has no value" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
+	"overflow off. sat x:bv[2] << {0X2} = {12}:bv[4] && x = {3}:bv[2]"
+	"%1: T" REQUIRES bv)

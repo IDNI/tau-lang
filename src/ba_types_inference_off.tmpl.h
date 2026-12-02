@@ -95,15 +95,18 @@ inline bool is_arith_nt(size_t nt, size_t add, size_t sub, size_t mul,
 /// The value of a written natural number: decimal, `#x...` or `#b...`;
 /// nullopt for anything else or a value past size_t.
 /// The value of a written natural number: decimal, `#x...`/`0x...` or
-/// `#b...`/`0b...`; nullopt for anything else; a value past size_t reads
+/// `#b...`/`0b...`, in either case; nullopt for anything else; a value past size_t reads
 /// as the largest size_t (an amount past any width).
 inline std::optional<size_t> numeral(const std::string& s) {
 	std::string_view v = s;
 	while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
 	while (!v.empty() && v.back() == ' ') v.remove_suffix(1);
 	int base = 10;
-	if (v.starts_with("#x") || v.starts_with("0x")) base = 16, v.remove_prefix(2);
-	else if (v.starts_with("#b") || v.starts_with("0b")) base = 2, v.remove_prefix(2);
+	if (v.size() > 2 && (v[0] == '#' || v[0] == '0')) {
+		const char p = static_cast<char>(v[1] | 0x20); // either case
+		if (p == 'x') base = 16, v.remove_prefix(2);
+		else if (p == 'b') base = 2, v.remove_prefix(2);
+	}
 	if (v.empty()) return std::nullopt;
 	size_t k = 0;
 	auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), k, base);
