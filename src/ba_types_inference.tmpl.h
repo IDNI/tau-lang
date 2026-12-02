@@ -1746,16 +1746,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (!off || error || off->guards.empty()) return;
 		tref cur = transformed.contains(n) ? transformed[n] : n;
 		trefs gs;
-		for (tref c : tau::get(cur).children())
-			if (auto it = off->guards.find(c); it != off->guards.end())
+		// a child linked to its right sibling is another tref than the
+		// child built on its own, which the guards are keyed by
+		for (tref c : tau::get(cur).children()) {
+			auto it = off->guards.find(c);
+			if (it == off->guards.end())
+				it = off->guards.find(tau::trim_right_sibling(c));
+			if (it != off->guards.end())
 				gs.insert(gs.end(), it->second.begin(), it->second.end());
+		}
 		if (gs.empty()) return;
 		if (tau::get(cur).is(tau::wff)) {
 			tref w = cur;
 			for (tref g : gs) w = tau::build_wff_and(w, g);
 			transformed.insert_or_assign(n, w);
 		} else {
-			auto& v = off->guards[cur];
+			auto& v = off->guards[tau::trim_right_sibling(cur)];
 			v.insert(v.end(), gs.begin(), gs.end());
 		}
 	};
