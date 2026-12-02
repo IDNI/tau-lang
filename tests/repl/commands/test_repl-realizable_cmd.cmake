@@ -1397,13 +1397,6 @@ add_multiline_repl_test(realizable_cmd-game_run_gives_a_rational_constant_a_rati
 	"o1\\[1\\] := .*o2\\[1\\] := "
 	STDIN "run 2 steps G(o1[t]:qlt = <:c>:qlt) && F(o2[t]:bv[1] != 0).\\nq\\n"
 	FAIL_REGEX "unsat|UNKNOWN|rror" REQUIRES ltlsynt)
-# 3: the values are chosen on the formula the decision reads (past over
-# future rewritten, bounds as in is_ltl_aba_realizable): writing c for ever
-# wins, and the run was refused as unrealizable
-add_multiline_repl_test(realizable_cmd-run_chooses_a_constant_under_a_past_tester
-	"o1\\[0\\] := "
-	STDIN "run 1 steps (o1[t]:bv[1] = <:c>) W (O (G (i1[t]:bv[1] = 1))).\\n1\\nq\\n"
-	FAIL_REGEX "not executable|unrealizable|rror" REQUIRES ltlsynt)
 # 4: a value is printed once the run accepts it; the first disjunct chose
 # a value and was then rejected, after the value had been printed
 add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value

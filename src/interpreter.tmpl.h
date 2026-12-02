@@ -747,9 +747,28 @@ static bool reads_fixed_step_in_temporal_part(tref fm) {
 	return false;
 }
 
+// Where @p x first occurs in the printed @p text: the order of the text.
+// A form printed with its type is found without it too; npos when absent.
+template <NodeType node>
+static size_t text_position(const std::string& text, const std::string& x) {
+	if (x.empty()) return std::string::npos;
+	if (size_t p = text.find(x); p != std::string::npos) return p;
+	if (size_t colon = x.rfind(':'); colon != std::string::npos
+		&& colon > 0 && x.front() != '<')
+		return text.find(x.substr(0, colon));
+	return std::string::npos;
+}
+
+// How a constant of name @p name is printed: `<:c>`.
+template <NodeType node>
+static std::string constant_text(const std::string& name) {
+	return name.starts_with(":") ? "<" + name + ">" : "<:" + name + ">";
+}
+
 // The names of the uninterpreted constants of @p fm in the order they first
-// occur in it, which is the order of its text: the order a run prints the
-// values it chose, so that the same input prints the same text.
+// occur in its printed text: the order a run prints the values it chose,
+// so that the same input prints the same text. (A walk of the tree does
+// not give the order of the text: the parser nests conjunctions.)
 template <NodeType node>
 static std::vector<std::string> constants_in_text_order(tref fm) {
 	using tau = tree<node>;
@@ -760,6 +779,12 @@ static std::vector<std::string> constants_in_text_order(tref fm) {
 		if (std::ranges::find(names, name) == names.end())
 			names.push_back(std::move(name));
 	}
+	const std::string text = TAU_TO_STR(fm);
+	auto key = [&](const std::string& n) {
+		return std::pair{ text_position<node>(text, constant_text<node>(n)), n };
+	};
+	std::ranges::stable_sort(names, [&](const auto& x, const auto& y) {
+		return key(x) < key(y); });
 	return names;
 }
 
@@ -889,6 +914,18 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		if (std::ranges::any_of(wanted, [&](tref w) {
 			return tau::subtree_equals(w, c); })) add(c);
 	for (tref c : wanted) add(c);
+	// in the order of the text; the ones it does not name after, by name
+	const std::string printed = text ? TAU_TO_STR(text) : std::string{};
+	auto by_text = [&](tref x, tref y) {
+		auto key = [&](tref z) {
+			tref u = tau::get(z).find_top(is_uconst<node>);
+			const std::string zs = u ? constant_text<node>(
+				tau::get(u).get_string()) : TAU_TO_STR(z);
+			return std::pair{ text_position<node>(printed, zs), zs };
+		};
+		return key(x) < key(y);
+	};
+	std::ranges::stable_sort(order, by_text);
 	auto written = [&](size_t tid) {
 		trefs vals;
 		if (!text) return vals;
@@ -899,6 +936,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				&& t.get_ba_type() == tid; }))
 			if (std::ranges::none_of(vals, [&](tref v) {
 				return tau::subtree_equals(v, b); })) vals.push_back(b);
+		std::ranges::stable_sort(vals, by_text);
 		return vals;
 	};
 	subtree_map<node, tref> model;
@@ -1080,6 +1118,10 @@ result<interpreter<node>>
 	// The values the run chose for the uninterpreted constants of a
 	// specification the game plays (choose below), kept on the run.
 	std::vector<std::pair<htref, htref>> game_constants;
+	// The specification with its constants, before their values are put
+	// in: a value can drop a stream from a formula (G(o1[t] & <:c> = 0) at
+	// <:c> := 0 is T), and the run still writes and reads that stream.
+	tref spec_with_constants = nullptr;
 	// A spec whose temporal parts read a fixed step (o1[3] = 1) that the
 	// safety pipeline below cannot execute goes, as written, through the
 	// LTL pipeline instead: the step-counter encoding there turns the
@@ -1232,6 +1274,7 @@ post_normalization:
 		// also when the step-counter route comes back with the
 		// specification as given
 		if (!game_constants.empty()) {
+			if (!spec_with_constants) spec_with_constants = spec;
 			subtree_map<node, tref> values;
 			for (const auto& [c, v] : game_constants)
 				values.emplace(c->get(), v->get());
@@ -1306,6 +1349,14 @@ post_normalization:
 			if (auto collected = r.merge_take(
 				i.collect_input_streams(spec, input_streams));
 				!collected) return std::move(r);
+			if (spec_with_constants) {
+				if (auto collected = r.merge_take(i.collect_output_streams(
+					spec_with_constants, output_streams)); !collected)
+						return std::move(r);
+				if (auto collected = r.merge_take(i.collect_input_streams(
+					spec_with_constants, input_streams)); !collected)
+						return std::move(r);
+			}
 			// Inputs first: opening an output file truncates it, and a run
 			// whose input is missing must leave it alone.
 			if (auto rebuilt = r.merge_take(
@@ -1531,6 +1582,12 @@ post_normalization:
 		if (auto collected = r.merge_take(
 			i.collect_input_streams(clause, input_streams));
 			!collected) return r;
+		if (spec_with_constants) {
+			if (auto collected = r.merge_take(i.collect_output_streams(
+				spec_with_constants, output_streams)); !collected) return r;
+			if (auto collected = r.merge_take(i.collect_input_streams(
+				spec_with_constants, input_streams)); !collected) return r;
+		}
 		if (auto rebuilt = r.merge_take(
 			i.rebuild_inputs(input_streams)); !rebuilt) return r;
 		if (auto rebuilt = r.merge_take(
@@ -4466,6 +4523,8 @@ result<typename interpreter<node>::update_plan>
 			stream_step(collect_output_streams(clause, out_ids));
 			if (streams_ok)
 				stream_step(collect_input_streams(clause, in_ids));
+			// the run keeps its streams, also one a value dropped
+			if (streams_ok) keep_run_streams(out_ids, in_ids);
 			// inputs first, as in plan_update: an output file is
 			// truncated when it opens
 			if (streams_ok)
@@ -4772,6 +4831,7 @@ result<typename interpreter<node>::update_plan>
 		stream_step_failed(collect_output_streams(revised, out_ids));
 		if (streams_ok)
 			stream_step_failed(collect_input_streams(revised, in_ids));
+		if (streams_ok) keep_run_streams(out_ids, in_ids);
 		// inputs first, as in plan_update: an output file is truncated
 		// when it opens
 		if (streams_ok)
