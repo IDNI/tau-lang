@@ -423,6 +423,15 @@ struct off_typer {
 		size_t own = get_effective_ba_type<node>(l.get());
 		if (!own || is_untyped<node>(own)) return true;
 		if (bad_width(own, l.get())) return false;
+		// the written width of the amount is a width of the term too
+		if (auto w = off_width<node>(own); w && off_arith_type<node>(own)
+			&& *w > pack_type_max_width<node>(own))
+		{
+			fail("`" + off_str<node>(l.get()) + "` has width "
+				+ std::to_string(*w) + ", over the cap bv-max-width = "
+				+ std::to_string(pack_type_max_width<node>(own)));
+			return false;
+		}
 		if (!off_arith_type<node>(own)) {
 			fail("Incompatible type information in " + off_str<node>(l.get())
 				+ ": a shift amount is a bitvector, found "
