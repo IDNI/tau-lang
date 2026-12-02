@@ -538,6 +538,14 @@ struct plan {
 	// a sometimes read with negative polarity: the rewrite puts it into
 	// the always part
 	bool negated_sometimes = false;
+	// The always statements inside a disjunction (G read positively, F read
+	// negatively, a bare formula), each with the disjunctions above it
+	// (id, side) and its deepest lookback.
+	using path_t = std::vector<std::pair<size_t, size_t>>;
+	struct alternative { path_t path; size_t lookback; };
+	std::vector<alternative> alternatives;
+	path_t path;            // of the node visited (first pass)
+	size_t next_disj = 0;
 	std::string refused;    // why the formula is not rewritten
 	void refuse(const std::string& why) { if (refused.empty()) refused = why; }
 };
@@ -605,6 +613,7 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 		}
 		if (deepest_lookback<node>(w) > 0)
 			p.refuse("a read back beside a statement, outside it");
+		else if (disj && !p.rebuild) p.alternatives.push_back({ p.path, 0 });
 		return w;
 	}
 	if (is_future_op<node>(ot)) {
@@ -614,6 +623,10 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 		const start_kind kind = disj ? start_kind::alternative
 			: always ? start_kind::always : start_kind::own;
 		if (!p.rebuild) {
+			if (disj && (pos ? ot.is(tau::wff_always)
+				: ot.is(tau::wff_sometimes)))
+				p.alternatives.push_back({ p.path,
+					deepest_lookback<node>(w) });
 			if (always) always_members.push_back({ w, top
 				&& ot.is(tau::wff_always) && !has_future_op<node>(
 					ot.first()) });
@@ -648,14 +661,19 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 	}
 	trefs ch = ot.get_children();
 	bool changed = false;
+	// a disjunction: its alternatives never share a clause
+	const bool splits = !conjunctive && !p.rebuild;
+	const size_t id = splits ? p.next_disj++ : 0;
 	for (size_t i = 0; i < ch.size(); ++i) {
 		if (!tau::get(ch[i]).is(tau::wff)) continue;
 		const bool flip = ot.is(tau::wff_neg)
 			|| (ot.is(tau::wff_imply) && i == 0)
 			|| (ot.is(tau::wff_rimply) && i == 1);
+		if (splits) p.path.push_back({ id, i });
 		tref n = visit<node>(ch[i], flip ? !pos : pos,
 			disj || !conjunctive,
 			top && ot.is(tau::wff_and) && pos, p, always_members);
+		if (splits) p.path.pop_back();
 		if (n != ch[i]) ch[i] = n, changed = true;
 	}
 	return changed ? wff_of<node>(ot.get_type(), ch) : w;
@@ -687,6 +705,33 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 		p.K = std::max(p.K, deepest_lookback<node>(m));
 		p.all_shift = p.all_shift && simple && shiftable<node>(m);
 	}
+	// Today the always statements of one clause start together, at the
+	// deepest lookback of them all, and a clause takes one alternative of
+	// each disjunction besides the top-level statements. The rewrite starts
+	// an alternative at its own lookback and the top-level always part at
+	// K: that is today's start only when every always statement it can
+	// share a clause with starts there too. `((G o3[t] = 0) || (G o2[t] =
+	// 0)) && (G o1[t-2] = 0) && ...` starts `G o3` at step 2 today.
+	auto share = [](const typename plan<node>::path_t& a,
+		const typename plan<node>::path_t& b)
+	{
+		for (const auto& [i, s] : a) for (const auto& [j, t] : b)
+			if (i == j && s != t) return false;
+		return true;
+	};
+	for (size_t x = 0; x < p.alternatives.size(); ++x) {
+		const auto& a = p.alternatives[x];
+		bool differs = !members.empty() && a.lookback != p.K;
+		for (size_t y = 0; !differs && y < p.alternatives.size(); ++y)
+			differs = y != x && share(a.path, p.alternatives[y].path)
+				&& a.lookback != p.alternatives[y].lookback;
+		if (differs) return { fm, "always statements that share a clause "
+			"across a disjunction and read back to different steps: today "
+			"they start together" };
+	}
+	// a shifted top-level statement beside a guarded alternative would
+	// still start with it today
+	if (!members.empty() && !p.alternatives.empty()) p.all_shift = false;
 	p.all_shift = p.all_shift && !p.finite;
 	p.rebuild = true;
 	tref r = visit<node>(fm, pos, false, pos, p, members);
