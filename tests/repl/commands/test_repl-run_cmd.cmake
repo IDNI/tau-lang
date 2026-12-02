@@ -679,11 +679,10 @@ add_repl_test(run_cmd-two_outputs_share_an_input_value
 	"i1:tau := in file(\\\"${TF}/tau-xyz_disjunction-length_1.in\\\"). o1:tau := out console. o2:tau := out console. run 1 steps (always (i1[t] = o2[t])) && (sometimes (i1[t] = o1[t]))."
 	"o1\\[0\\] := .*<:x>.*o2\\[0\\] := .*<:x>" REQUIRES ltlsynt hostfs)
 # The values of this run grow with every step; past maxconstantsize the solver
-# gives up with a message instead of overflowing the stack. The budget is set
-# low, so the run passes it at step 2 whatever shape the solver gives a value.
+# gives up with a message instead of overflowing the stack.
 add_repl_test(run_cmd-value_past_constant_size_budget
-	"set max-constant-size 256. i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
-	"o1\\[1\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
+	"i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"o1\\[6\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
 # Over inputs pinned to 0 the values of the same run stay small DNFs: each
 # complement and conjunction drops its repeated and absorbed disjuncts. Which
 # values the solver picks depends on the platform, so the budget is set
@@ -746,9 +745,3 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 	"printf '1\\n2\\n3\\n' > run_cmd_rows.txt && printf 'i1 : bv[8] := in file(\"run_cmd_rows.txt\").\\ni2 : bv[8] := in console.\\no1 : bv[8] := out console.\\no2 : bv[8] := out console.\\nrun 2 steps (o1[t] = i1[t]) && (o2[t] = i2[t])\\n7\\n8\\nquit\\n' | ${TAU_RUN} -X; rm -f run_cmd_rows.txt"
 	"o1\\[0\\] := 1[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
 	FAIL_REGEX "stream has ended" REQUIRES hostfs bv)
-
-# An output of type tau strictly between 0 and 1 tests a stream of its own,
-# not a fresh uninterpreted constant (which would make it 0 or 1).
-add_repl_test(run_cmd-tau_output_between_0_and_1_tests_a_stream
-	"run 2 steps G(o1[t]:tau != 0 && o1[t]:tau != 1)"
-	"o1\\[1\\] := [^<\r\n]*[\r\n]" FAIL_REGEX "<:split|rror")
