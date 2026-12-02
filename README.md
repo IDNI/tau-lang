@@ -2438,24 +2438,29 @@ syntax:
 | `a + b`                                 | `max(W(a), W(b)) + 1`; `W(a)` when `W(b)` is 0 (`a + 0`) |
 | `a * b`                                 | `W(a) + W(b)`                                           |
 | `a << k`, `k` a written constant        | `W(a) + k`                                              |
-| `a / b`, `a >> b`                       | `W(a)`                                                  |
+| `a >> k`, `k` a written constant        | `W(a)`                                                  |
+| `a / b`                                 | `W(a)`                                                  |
 | `a % b`                                 | `W(b)`                                                  |
 | `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
 | `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the operands' width, which must be one         |
 | `(bv[n]) a`                             | `n`: narrowing drops the high bits (the only place bits are dropped), widening zero-extends |
 | `(bv) a`                                | `W(a)`                                                  |
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
-| a call `f(a1, ...)`                     | the result type of `f`; each argument must have its parameter's type |
+| a call `f(a1, ...)`                     | the type of `f`, which each argument must have          |
 
 Each operator is computed at a width at which it cannot wrap, its operands
 zero-extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
 {100}:bv[8]` is `{300}:bv[9]`. `n` shows the casts this implies.
 
-A function has a result type and a type per parameter:
-`f(a:bv[8]) := a * a` is a function from `bv[8]` to `bv[16]`. A type
-written on the head, `f(x):bv[8] := ...`, is the result type, which the
-body must have. A parameter or a result whose type nothing determines is
-an error.
+A function is a Boolean function: one type for its result and all its
+parameters, as under `overflow on`, and a type written on the head,
+`f(x):bv[8] := x'`, types the parameters too. Under `overflow off` a
+function cannot do arithmetic, a present limitation: a definition whose
+head or body holds `+`, `-`, `*`, `/`, `%`, `<<` or `>>` is refused (Boolean
+operators, complement, casts, `min` and `max` are fine). Write a predicate,
+which is a formula and may do arithmetic, `p(a:bv[8], r:bv[16]) := a * a =
+r`, or write the expression in place. A function defined under `overflow
+on` keeps its arithmetic when called under `overflow off`.
 
 These are type errors, each with what to write instead:
 
@@ -2474,16 +2479,17 @@ These are type errors, each with what to write instead:
   `(0 !& 0) * x` (a complement of `0` is all ones of a width nobody gave);
 * a subtraction: the difference of unsigned values can be negative, and
   signed integer types do not exist yet;
-* a shift by a variable amount, unless it is the direct operand of a cast,
-  which gives its width: `(bv[16]) (x:bv[8] << y:bv[8])`;
+* a shift, `<<` or `>>`, by anything but one written number: `x << {2}` is
+  fine, `x << y`, `x << f(y)` and `x << ({1} + {1})` are refused, also
+  under a cast. Under `overflow on` a shift by a variable stays as it was;
 * a width over `--bv-max-width` (default 1024).
 
 **Division and remainder by zero.** `x / 0` and `x % 0` have no value.
 Under `overflow off` an atom that holds a division or a remainder is true
 only where every divisor in it is not zero: `y:bv[8] = 0 && x:bv[8] / y = 0`
 is unsatisfiable, and `y:bv[8] = 0 && !(x:bv[8] / y = 0)` is satisfiable.
-The same holds for a call of a function whose body divides, and for an
-argument of a predicate. A term on its own that divides by the constant 0
+The same holds for an argument of a predicate, and inside the body of a
+predicate, whose atoms are typed as any other. A term on its own that divides by the constant 0
 is an error. Under `overflow on` the machine results stay.
 
 **History.** Under `overflow off`, a history entry used inside a formula

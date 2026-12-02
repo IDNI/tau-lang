@@ -40,9 +40,11 @@
 //
 // Division and remainder: under `overflow off` `a / b` and `a % b` have no
 // value when b is 0, so the atom holding them is false and its negation
-// true. The atom gets the conjunct `b != 0` for each divisor it holds (and
-// for each divisor of a function it calls, from the function's domain
-// condition), placed by the enclosing formula node.
+// true. The atom gets the conjunct `b != 0` for each divisor it holds,
+// placed by the enclosing formula node. A function cannot do arithmetic
+// under `overflow off` (a present limitation, owner, 2 December): it is a
+// Boolean function of one type, typed as under `overflow on`; a predicate is
+// a formula, typed as any other.
 
 #include <algorithm>
 #include <charconv>
@@ -63,24 +65,6 @@ namespace idni::tau_lang {
 /// The signature of a definition: <symbol, offset arity, argument arity>.
 using off_signature = std::tuple<size_t, int_t, int_t>;
 
-/// The domain condition of a function typed under `overflow off` whose body
-/// divides: the head (its parameters are the variables of the condition) and
-/// the condition, a conjunction of `d != 0`. A call under `overflow off`
-/// adds the condition, with the arguments for the parameters, to its atom.
-struct off_domain {
-	htref head;
-	htref condition;
-};
-
-/// The domain conditions of the functions defined so far, by signature. A
-/// definition typed under `overflow on` erases its entry. Cleared by a REPL
-/// `reset`.
-template <NodeType node>
-std::map<off_signature, off_domain>& off_domains() {
-	static std::map<off_signature, off_domain> m;
-	return m;
-}
-
 /// The state of the `overflow off` typing of one part of a tree, shared by
 /// the rounds infer_ba_types makes over it.
 template <NodeType node>
@@ -96,13 +80,6 @@ struct overflow_off_state {
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or
 	/// predicate call they belong to, by that node's rebuilt tref.
 	std::map<tref, trefs> guards;
-	/// The domain condition of a function body typed in this round, by
-	/// the rebuilt body.
-	std::map<tref, tref> body_conditions;
-	/// Function bodies typed for the first time in this round (their
-	/// arithmetic was untyped): their definition records or erases its
-	/// domain condition.
-	std::set<tref> fresh_bodies;
 };
 
 namespace off_detail {
@@ -243,7 +220,7 @@ struct off_typer {
 		return s;
 	}
 
-	enum ck { c_add, c_mul, c_max, c_shl, c_vshl, c_same_family };
+	enum ck { c_add, c_mul, c_max, c_shl, c_same_family };
 	struct con { ck k; size_t r, a, b; size_t amount; int item; };
 	std::vector<con> cons;
 
@@ -282,9 +259,6 @@ struct off_typer {
 	trefs extra_guards;
 	/// The variables bound by the term quantifiers we are under.
 	std::vector<subtree_set<node>> bound_stack;
-	/// The width rule of the top position of a cast operand: `(bv[n]) (x
-	/// << y)` may shift by a variable amount.
-	size_t cast_target = 0;
 	/// The term type_term types.
 	tref top_bf = nullptr;
 	/// A divisor that is the constant 0 was met.
@@ -335,14 +309,6 @@ struct off_typer {
 		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
 		const auto& l = b.first_tree();
 		if (l.is(tau::bf_f)) return 0;
-		if (l.is(tau::bf_cast)) {
-			// a written constant cast to a width: its value at that width
-			auto v = literal_amount(l.first());
-			auto w = off_width<node>(l.get_ba_type());
-			if (!v || !w) return std::nullopt;
-			if (*w < 63) return *v & ((size_t{ 1 } << *w) - 1);
-			return v;
-		}
 		if (l.is(tau::bf_t)) {
 			// a typed 1 is all ones of its width
 			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
@@ -514,46 +480,30 @@ struct off_typer {
 			cons.push_back({ c_same_family, s, other, other, 0, self });
 			return self;
 		}
-		case tau::bf_shr: {
+		case tau::bf_shr: case tau::bf_shl: {
+			// owner, 2 December: a shift only by a constant for now
 			it.kind = i_arith;
-			size_t amt = new_seg();
-			it.ch.push_back(read(in.child(0), s));
-			it.ch.push_back(read(in.child(1), amt));
-			int self = add_item(std::move(it));
-			cons.push_back({ c_same_family, s, amt, amt, 0, self });
-			return self;
-		}
-		case tau::bf_shl: {
-			it.kind = i_arith;
-			size_t a = new_seg();
+			size_t a = nt == tau::bf_shl ? new_seg() : s;
 			it.ch.push_back(read(in.child(0), a));
 			auto k = literal_amount(in.child(1));
-			if (k) {
-				item am;
-				am.kind = i_amount, am.bf = in.child(1);
-				am.inner = tau::get(in.child(1)).first();
-				am.nt = tau::get(in.child(1)).first_tree().get_type();
-				am.seg = a, am.amount = *k;
-				it.ch.push_back(add_item(std::move(am)));
-				it.amount = *k;
-				int self = add_item(std::move(it));
-				cons.push_back({ c_shl, s, a, a, *k, self });
-				return self;
-			}
-			// a variable amount: only directly under a cast, which
-			// says how many bits of the result are wanted
-			if (!(cast_target && bfn == top_bf)) {
-				fail("`" + off_str<node>(bfn) + "` shifts by a variable "
-					"amount, so its width is not known: cast the result "
-					"to the width you want, as in `(bv[16]) ("
-					+ off_str<node>(bfn) + ")`");
+			if (!k) {
+				fail("`" + off_str<node>(bfn) + "` shifts by `"
+					+ off_str<node>(in.child(1)) + "`: under overflow off "
+					"only a constant amount is supported for now. Write "
+					"the amount as one number, as in `x << {2}`");
 				return -1;
 			}
-			size_t amt = new_seg();
-			it.ch.push_back(read(in.child(1), amt));
-			it.amount = std::numeric_limits<size_t>::max();
+			item am;
+			am.kind = i_amount, am.bf = in.child(1);
+			am.inner = tau::get(in.child(1)).first();
+			am.nt = tau::get(in.child(1)).first_tree().get_type();
+			am.seg = a, am.amount = *k;
+			it.ch.push_back(add_item(std::move(am)));
+			it.amount = *k;
 			int self = add_item(std::move(it));
-			cons.push_back({ c_vshl, s, a, amt, 0, self });
+			// `<<` widens by the amount, `>>` keeps the operand's width
+			if (nt == tau::bf_shl)
+				cons.push_back({ c_shl, s, a, a, *k, self });
 			return self;
 		}
 		case tau::bf_cast: {
@@ -562,7 +512,6 @@ struct off_typer {
 			tref operand = in.first();
 			off_typer sub(resolver, fsyms, st);
 			sub.bound_stack = bound_stack;
-			if (auto w = off_width<node>(ct); w) sub.cast_target = *w;
 			auto [typed, ok] = sub.type_term(operand, 0);
 			if (sub.err) { fail(*sub.err); return -1; }
 			if (!ok) {
@@ -752,7 +701,6 @@ struct off_typer {
 			off_typer sub(resolver, fsyms, st);
 			sub.bound_stack = bound_stack;
 			size_t ct = it.cast_type;
-			if (auto w = off_width<node>(ct); w) sub.cast_target = *w;
 			auto [typed, ok] = sub.type_term(operand, 0);
 			if (sub.err) { fail(*sub.err); return; }
 			if (!ok) { pending_cast = true; continue; }
@@ -974,12 +922,6 @@ struct off_typer {
 					else if (wr && *wr >= c.amount && *wr > 0)
 						changed |= set_width(a, *wr - c.amount, fam, c);
 					break;
-				case c_vshl: {
-					auto wm = width(c.b);
-					if (wa && wm) changed |= set_width(r, std::max({
-						*wa, *wm, cast_target, size_t{ 1 } }), fam, c);
-					break;
-				}
 				case c_same_family: break;
 				}
 			}
@@ -1147,23 +1089,28 @@ struct off_typer {
 			return wrap(tau::get_typed(ty, a, b, t), t);
 		}
 		case tau::bf_shl: {
-			if (it.amount != std::numeric_limits<size_t>::max()) {
-				tref a = fit(it.ch[0], t);
-				if (!a) return nullptr;
-				tref k = amount_at(it.amount, t);
-				if (!k) return nullptr;
-				return wrap(tau::get_typed(ty, a, k, t), t);
-			}
-			// under a cast: computed at the widest of the operands and
-			// the cast, which keeps the low bits the cast takes
-			const size_t m = std::max({ w_of(it.ch[0]), w_of(it.ch[1]),
-				cast_target, size_t{ 1 } });
-			const size_t mt = at(m);
-			tref a = fit(it.ch[0], mt), b = fit(it.ch[1], mt);
-			if (!a || !b) return nullptr;
-			return wrap(tau::get_typed(ty, a, b, mt), mt);
+			tref x = fit(it.ch[0], t);
+			if (!x) return nullptr;
+			tref k = amount_at(it.amount, t);
+			if (!k) return nullptr;
+			return wrap(tau::get_typed(ty, x, k, t), t);
 		}
-		case tau::bf_div: case tau::bf_mod: case tau::bf_shr: {
+		case tau::bf_shr: {
+			// at a width that holds the amount, cut back to the
+			// operand's width, which loses nothing
+			size_t m = std::max(rw, size_t{ 1 });
+			size_t bits = 0;
+			for (size_t v = it.amount; v; v >>= 1) ++bits;
+			m = std::max(m, bits);
+			const size_t mt = at(m);
+			tref x = fit(it.ch[0], mt);
+			if (!x) return nullptr;
+			tref k = amount_at(it.amount, mt);
+			if (!k) return nullptr;
+			tref op = wrap(tau::get_typed(ty, x, k, mt), mt);
+			return mt == t ? op : cast_to(op, t);
+		}
+		case tau::bf_div: case tau::bf_mod: {
 			// computed at the wider operand, then cut back to the
 			// result's width, which loses nothing: a quotient is at most
 			// the dividend, a remainder below the divisor, a right shift
@@ -1228,8 +1175,9 @@ struct off_typer {
 		return wrap(update_tref<node>(parsed.value(), t), t);
 	}
 
-	/// A call: its arguments at their parameters' types, its type the
-	/// function's, and the function's domain condition for the atom.
+	/// A call: its arguments at their parameters' types (under `overflow
+	/// off` a function has one type: its result's), its type the
+	/// function's.
 	tref emit_call(int i, size_t t) {
 		item& it = itm(i);
 		tref bfref = it.inner;
@@ -1262,35 +1210,6 @@ struct off_typer {
 			} else ch.push_back(c);
 		}
 		tref new_ref = untype<node>(tau::get(r.value, ch));
-		// the called function's domain condition, for the arguments
-		if (auto d = off_domains<node>().find(it.sig);
-			d != off_domains<node>().end())
-		{
-			tref head = d->second.head->get();
-			tref hargs = tt(unwrap_to_ref<node>(head)) | tau::ref_args
-				| tt::ref;
-			// parameter (by its key) -> the argument built here
-			subtree_map<node, tref> by_key;
-			if (hargs) {
-				size_t k = 0;
-				for (tref ha : tau::get(hargs).children()) {
-					if (k >= args_built.size()) break;
-					tref v = tau::get(ha).find_top(is<node, tau::variable>);
-					if (v) by_key.emplace(key_of(v),
-						tau::get(args_built[k]).first());
-					++k;
-				}
-			}
-			tref cond = d->second.condition->get();
-			subtree_map<node, tref> sub;
-			for (tref x : tau::get(cond).select_all([](tref y) {
-					const auto& yt = tau::get(y);
-					return yt.is(tau::bf) && yt.children_size() == 1
-						&& yt.first_tree().is(tau::variable); }))
-				if (auto f = by_key.find(key_of(tau::get(x).first()));
-					f != by_key.end()) sub.emplace(x, f->second);
-			extra_guards.push_back(rewriter::replace<node>(cond, sub));
-		}
 		return wrap(tau::get_typed(tau::bf_ref, new_ref, t), t);
 	}
 

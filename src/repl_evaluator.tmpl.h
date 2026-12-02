@@ -781,7 +781,6 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	opt.fragment = fragment_ltl;
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
-	off_domains<node>().clear();
 	const size_t freed = api<node>::reset();
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "

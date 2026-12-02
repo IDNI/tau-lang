@@ -21,8 +21,8 @@
 
 namespace {
 
-enum class op { x, y, one, add, mul, div, mod, shl1, shr, band, bor, bxor,
-	neg, min, max, narrow };
+enum class op { x, y, one, add, mul, div, mod, shl1, shl2, shr, shr1, shr2,
+	shr3, band, bor, bxor, neg, min, max, narrow };
 
 struct term {
 	op o;
@@ -47,7 +47,10 @@ size_t width_off(const term& t, size_t W) {
 	case op::div: { size_t p = a(), q = b(); return p && q ? p : 0; }
 	case op::mod: { size_t p = a(), q = b(); return p && q ? q : 0; }
 	case op::shl1: { size_t p = a(); return p ? p + 1 : 0; }
-	case op::shr: { size_t p = a(), q = b(); return p && q ? p : 0; }
+	case op::shl2: { size_t p = a(); return p ? p + 2 : 0; }
+	// a shift by a variable amount is refused under `overflow off`
+	case op::shr: return 0;
+	case op::shr1: case op::shr2: case op::shr3: return a();
 	case op::band: case op::bor: case op::bxor: {
 		size_t p = a(), q = b(); return p && p == q ? p : 0; }
 	case op::neg: return a();
@@ -66,6 +69,10 @@ std::optional<u64> eval_off(const term& t, u64 x, u64 y, size_t W) {
 	if (!a) return std::nullopt;
 	if (t.o == op::neg) return mask(width_off(t, W)) & ~*a;
 	if (t.o == op::shl1) return *a << 1;
+	if (t.o == op::shl2) return *a << 2;
+	if (t.o == op::shr1) return *a >> 1;
+	if (t.o == op::shr2) return *a >> 2;
+	if (t.o == op::shr3) return *a >> 3;
 	if (t.o == op::narrow) return *a & mask(W);
 	auto b = eval_off(t.ch[1], x, y, W);
 	if (!b) return std::nullopt;
@@ -93,6 +100,10 @@ u64 eval_on(const term& t, u64 x, u64 y, size_t W) {
 	u64 a = eval_on(t.ch[0], x, y, W);
 	if (t.o == op::neg) return m & ~a;
 	if (t.o == op::shl1) return (a << 1) & m;
+	if (t.o == op::shl2) return (a << 2) & m;
+	if (t.o == op::shr1) return a >> 1;
+	if (t.o == op::shr2) return a >> 2;
+	if (t.o == op::shr3) return a >> 3;
 	if (t.o == op::narrow) return a;
 	u64 b = eval_on(t.ch[1], x, y, W);
 	switch (t.o) {
@@ -121,6 +132,10 @@ std::string str(const term& t, size_t W) {
 	case op::div: return p(0) + " / " + p(1);
 	case op::mod: return p(0) + " % " + p(1);
 	case op::shl1: return p(0) + " << {1}";
+	case op::shl2: return p(0) + " << {2}";
+	case op::shr1: return p(0) + " >> {1}";
+	case op::shr2: return p(0) + " >> {2}";
+	case op::shr3: return p(0) + " >> {3}";
 	case op::shr: return p(0) + " >> " + p(1);
 	case op::band: return p(0) + " & " + p(1);
 	case op::bor: return p(0) + " | " + p(1);
@@ -146,6 +161,11 @@ std::vector<term> terms() {
 				out.push_back(bin(o, a, b));
 	out.push_back(un(op::neg, leaf(op::x)));
 	out.push_back(un(op::shl1, leaf(op::x)));
+	for (op o : { op::shl1, op::shl2, op::shr1, op::shr2, op::shr3 }) {
+		out.push_back(un(o, leaf(op::y)));
+		out.push_back(un(o, bin(op::add, leaf(op::x), leaf(op::y))));
+		out.push_back(un(o, bin(op::mul, leaf(op::x), leaf(op::y))));
+	}
 	out.push_back(un(op::narrow, bin(op::add, leaf(op::x), leaf(op::y))));
 	out.push_back(un(op::narrow, bin(op::mul, leaf(op::x), leaf(op::y))));
 	const std::vector<op> arith = { op::add, op::mul, op::div, op::mod };
