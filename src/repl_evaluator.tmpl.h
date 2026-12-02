@@ -1895,9 +1895,11 @@ void repl_evaluator<BAs...>::early_time_warn_cmd() const {
 	if (!early_time_warnings_on() || !cmd_as_written_) return;
 	tref cmd = cmd_as_written_;
 	subtree_map<node, tref> held;
+	// a missing history entry is reported by the command itself: looked up
+	// here without a message (review c16-03: it was reported a third time)
 	for (tref h : tau::get(cmd).select_top(is<node, tau::history>))
-		if (auto v = history_retrieve(tt(h), true); v)
-			held[h] = v.value().first->get();
+		if (auto pos = get_history_index(tt(h), H.size(), true); pos)
+			held[h] = H[pos.value()]->get();
 	if (!held.empty()) cmd = rewriter::replace<node>(cmd, held);
 	if (auto w = early_time_warning<node>(cmd); !w.empty())
 		print_warning(w);
