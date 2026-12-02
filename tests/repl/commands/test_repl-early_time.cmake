@@ -78,6 +78,10 @@ add_repl_test(early_time-past_operator_needs_its_own_guard
 
 # the left operand of S is never asked at step 0, so one step back is
 # covered there: no warning (review c14-02)
+# an S asked only at step 0 asks only its right operand (second review)
+add_repl_test(early_time-since_asked_at_step_0_no_warning
+	"sat G ([t = 0] -> ((o1[t-2] = 0) S (o2[t] = 1)))" ": T"
+	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
 add_repl_test(early_time-left_of_since_no_warning
 	"sat G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))" ": T"
 	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})

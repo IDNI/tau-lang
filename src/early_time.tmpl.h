@@ -297,12 +297,16 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 			// back)`, and that state is false before step 0: `a` is never
 			// asked at step 0, so it is asked from step 1 on; the same for
 			// the left of `a T b`, which is `!(!a S !b)`
+			// An operand is asked at the steps up to the latest the
+			// operator is asked at: `[t = 0] -> (a S b)` asks only b, at 0.
 			const bool left_from_1 = ot.is(tau::wff_since)
 				|| ot.is(tau::wff_trigger);
-			for (size_t i = 0; i < ot.children_size(); ++i)
-				go(i, left_from_1 && i == 0
-					? step_set{ { { 1, early_time_never } } }
-					: step_set::all());
+			const size_t last = C.iv.empty() ? 0 : C.iv.back().second;
+			for (size_t i = 0; i < ot.children_size(); ++i) {
+				const size_t first = left_from_1 && i == 0 ? 1 : 0;
+				go(i, C.iv.empty() || first > last ? step_set::none()
+					: step_set{ { { first, last } } });
+			}
 		} else if (is_future_op<node>(ot)) {
 			for (size_t i = 0; i < ot.children_size(); ++i)
 				go(i, upward(C));
