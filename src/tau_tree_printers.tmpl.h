@@ -731,6 +731,35 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		os << str;
 	};
 
+	// Whether the wff or bf node @p n is a call with a fallback that is a
+	// formula or a term, used as an operand of the node type @p pnt. The
+	// fallback extends as far to the right as the grammar lets it, so
+	// `(f(y) fallback T) && z = 0` printed without its parentheses reads as
+	// `f(y) fallback (T && z = 0)`.
+	auto is_fallback_operand = [&](tref n, size_t pnt) {
+		static const std::set<size_t> operators = {
+			wff_and, wff_or, wff_xor, wff_imply, wff_rimply, wff_equiv,
+			wff_neg, wff_conditional, wff_all, wff_ex, wff_always,
+			wff_sometimes, wff_A, wff_E, wff_until, wff_release,
+			wff_weak_until, wff_since, wff_trigger, wff_semantic_neg,
+			bf_interval, bf_eq, bf_neq, bf_lt, bf_nlt, bf_lteq, bf_nlteq,
+			bf_gt, bf_ngt, bf_gteq, bf_ngteq,
+			bf_and, bf_or, bf_xor, bf_nand, bf_nor, bf_xnor, bf_add,
+			bf_sub, bf_mul, bf_div, bf_mod, bf_shl, bf_shr, bf_neg,
+			bf_cast, bf_fall, bf_fex };
+		if (!operators.contains(pnt)) return false;
+		const auto& c = get(n);
+		if (!c.has_child() || !(c[0].is(bf_ref) || c[0].is(wff_ref))
+			|| !c[0].has_child()) return false;
+		for (tref ch : c[0][0].children()) {
+			const auto& fb = get(ch);
+			if (!fb.is(fp_fallback)) continue;
+			return !(fb.has_child() && (fb[0].is(first_sym)
+				|| fb[0].is(last_sym)));
+		}
+		return false;
+	};
+
 	auto on_enter = [&](tref ref, tref parent) {
 		DBG(assert(ref != nullptr);)
 		const auto& t = get(ref);
@@ -814,9 +843,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				break;
 			case wff:
 			case bf:
-				if (parent && is_to_wrap(t.first_tree().get_type(),
+				if (parent && (is_to_wrap(t.first_tree().get_type(),
 					pnt, get(parent).children_size() == 2
-						&& get(parent)[1].get() == ref))
+						&& get(parent)[1].get() == ref)
+					|| is_fallback_operand(ref, pnt)))
 				{
 					wraps.insert(ref), out("(");
 					last_quant_nt = nul;
