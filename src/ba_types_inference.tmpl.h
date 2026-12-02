@@ -1457,8 +1457,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	};
 	tref cur = n;
 	// Rounds without defaults while they make progress: each one types
-	// the terms whose widths the previous ones determined.
-	constexpr size_t max_rounds = 64;
+	// the terms whose widths the previous ones determined. A round that
+	// makes progress types at least one more atom or term, so there are at
+	// most as many as the tree has of them (and a fixed count would refuse
+	// a long enough chain that has a solution).
+	size_t max_rounds = 2;
+	if (n) max_rounds += tau::get(n).select_all([](tref x) {
+		const auto& xt = tau::get(x);
+		return xt.is(tau::bf) || is_atomic_fm<node>(x)
+			|| xt.is(tau::ref_arg); }).size();
 	for (size_t round = 0; round < max_rounds; ++round) {
 		new_round(false);
 		type_scoped_resolver<node> resolver;
