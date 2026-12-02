@@ -4,6 +4,7 @@
 #include "test_tau_helpers.h"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -1377,6 +1378,56 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		// [510, 65535] -- ALWAYS >= 510, so "<= 200" can never hold for
 		// ANY x: UNSAT.
 		auto fm = parse_wff_or_fail("ex x ((x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])");
+		CHECK( is_bv_formula_sat<node_t>(fm) ); // modular
+		{
+			bv_widening_scope widen;
+			tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+			REQUIRE(widened != nullptr);
+			INFO("widened formula: " << tree<node_t>::get(widened).to_str());
+			CHECK( !is_bv_formula_sat<node_t>(widened) ); // exact
+		}
+	}
+
+	TEST_CASE("a complement's operand runs at the width of its own subterms") {
+		// y >= 128 && (x >> (y + y))' <= 254: y + y needs 9 bits, so for
+		// y >= 128 the shift amount is at least 256, the shift is 0 and its
+		// 8-bit complement is 255: UNSAT. Computed at the shift's 8 bits,
+		// y + y wrapped (y = 128 gives a shift by 0) and the formula was SAT.
+		auto fm = parse_wff_or_fail("ex x ex y (y:bv[8] >= { 128 }:bv[8] "
+			"&& (x:bv[8] >> (y:bv[8] + y:bv[8]))' <= { 254 }:bv[8])");
+		bv_widening_scope widen;
+		tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(widened != nullptr);
+		INFO("widened formula: " << tree<node_t>::get(widened).to_str());
+		CHECK( !is_bv_formula_sat<node_t>(widened) ); // exact
+		// widening the result again keeps its meaning
+		tref again = widen_bv_arithmetic<node_t>(widened).value_or(nullptr);
+		REQUIRE(again != nullptr);
+		CHECK( !is_bv_formula_sat<node_t>(again) );
+	}
+
+	TEST_CASE("nested complements are measured once") {
+		// ((((x + y)')')')' ... at depth 40, each level a complement over a
+		// sum: every complement measures its operand, which the memo reads
+		// back instead of walking the subtree again.
+		std::string t = "x:bv[8]";
+		for (int i = 0; i < 40; ++i) t = "((" + t + " + y:bv[8])')";
+		auto fm = parse_wff_or_fail("ex x ex y (" + t + " <= { 1 }:bv[8])");
+		bv_widening_scope widen;
+		auto start = std::chrono::steady_clock::now();
+		tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - start).count();
+		REQUIRE(widened != nullptr);
+		CHECK( ms < 5000 );
+	}
+
+	TEST_CASE("a complement runs at its operand's width, not the atom's") {
+		// ex x (x' + {2} <= {1}): the sum makes the atom 9 bits wide, and
+		// x' is still 255 - x, so the exact sum is at least 2: UNSAT.
+		// Taken at W = 9 the complement was 511 - x, the sum wrapped (x = 0
+		// gives 1) and the formula was SAT. Modular bv[8] wraps too: SAT.
+		auto fm = parse_wff_or_fail("ex x (x:bv[8]' + { 2 }:bv[8] <= { 1 }:bv[8])");
 		CHECK( is_bv_formula_sat<node_t>(fm) ); // modular
 		{
 			bv_widening_scope widen;
