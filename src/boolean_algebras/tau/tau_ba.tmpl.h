@@ -827,7 +827,10 @@ static void time_conjuncts(tref f, trefs& out) {
 			time_conjuncts<node>(body, out);
 			return;
 		}
-		if (t.child_is(tau::wff_always)
+		// Over finite traces an always part starts at its deepest
+		// lookback, and the program may end the trace before: a
+		// conjunct taken out of it would hold from step 0 instead.
+		if (t.child_is(tau::wff_always) && !ltl_finite_routing()
 			&& tau::get(body).child_is(tau::wff_and))
 		{
 			trefs parts;
@@ -911,9 +914,12 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		|| run_values_depth > 0 || !element_reads_uconst<BAs...>(x))
 		return r.with_value(std::nullopt);
 	// Memoized by the main with its definitions applied, when the element
-	// is a plain constant.
+	// is a plain constant, apart for finite traces.
 	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
+	static cache_t& cache_inf = tau::template create_cache<cache_t>();
+	static cache_t& cache_fin = tau::template create_cache<cache_t>();
+	const bool finite = ltl_finite_routing();
+	cache_t& cache = finite ? cache_fin : cache_inf;
 	const bool memoize = !x.term;
 	tref key = expanded_main(x);
 	if (memoize)
@@ -921,8 +927,11 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			return r.with_value(std::optional<tref>(it->second));
 	// the elements whose condition is not supported
 	using flag_cache_t = subtree_unordered_map<node, bool>;
-	static flag_cache_t& unsupported =
+	static flag_cache_t& unsupported_inf =
 		tau::template create_cache<flag_cache_t>();
+	static flag_cache_t& unsupported_fin =
+		tau::template create_cache<flag_cache_t>();
+	flag_cache_t& unsupported = finite ? unsupported_fin : unsupported_inf;
 	auto unsupported_error = [&]() {
 		std::stringstream ss;
 		ss << "the set of programs of " << tau::get(element_term(x))
@@ -1027,12 +1036,19 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 		|| !element_reads_uconst<BAs...>(x))
 		return r.with_value(std::nullopt);
 	// Memoized by the main with its definitions applied, for a plain
-	// constant; an element that is not 0 or 1 by a condition is kept
-	// apart, as the caches hold no null tree.
+	// constant, apart for finite traces; an element that is not 0 or 1 by
+	// a condition is kept apart, as the caches hold no null tree.
 	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
+	static cache_t& cache_inf = tau::template create_cache<cache_t>();
+	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	using flag_cache_t = subtree_unordered_map<node, bool>;
-	static flag_cache_t& other = tau::template create_cache<flag_cache_t>();
+	static flag_cache_t& other_inf =
+		tau::template create_cache<flag_cache_t>();
+	static flag_cache_t& other_fin =
+		tau::template create_cache<flag_cache_t>();
+	const bool finite = ltl_finite_routing();
+	cache_t& cache = finite ? cache_fin : cache_inf;
+	flag_cache_t& other = finite ? other_fin : other_inf;
 	const bool memoize = !x.term;
 	tref key = expanded_main(x);
 	if (memoize) {
