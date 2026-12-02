@@ -511,6 +511,11 @@ result<tref> widen_atom(tref atom) {
 	const tau& n = tau::get(atom);
 	const size_t atom_type = n.get_ba_type();
 	if (!is_bv_type_family<node>(atom_type)) return r.with_value(atom); // not bv: no-op
+	// An atom typed under `overflow off` is exact already: its arithmetic
+	// carries the exact mark (the node's `ext` bit, ba_types_inference_off
+	// .tmpl.h). Widening it again would change its meaning.
+	if (n.find_top([](tref x) { return tau::get(x).value.ext != 0; }))
+		return r.with_value(atom);
 
 	TAU_TRY(size_t base_w, get_bv_width<node>(atom_type));
 	const bool is_interval = n.value.nt == tau::bf_interval;

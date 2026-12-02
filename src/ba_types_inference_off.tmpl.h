@@ -180,6 +180,29 @@ bool off_bad_width(size_t type) {
 		&& pack_type_family_incomplete<node>(type, tt.value());
 }
 
+/// True when @p t holds a node marked exact: arithmetic typed by the width
+/// rule under `overflow off`.
+template <NodeType node>
+bool off_is_exact(tref t) {
+	using tau = tree<node>;
+	return tau::get(t).find_top([](tref x) {
+		return tau::get(x).value.ext != 0; }) != nullptr;
+}
+
+/// True when @p t holds a typed arithmetic operator (`+ - * / % << >>`,
+/// min, max) that is not marked exact: arithmetic typed under `overflow on`.
+template <NodeType node>
+bool off_has_modular_arith(tref t) {
+	using tau = tree<node>;
+	return tau::get(t).find_top([](tref x) {
+		const auto& xt = tau::get(x);
+		return xt.get_ba_type() != 0 && xt.value.ext == 0
+			&& off_detail::is_arith_nt(xt.get_type(), tau::bf_add,
+				tau::bf_sub, tau::bf_mul, tau::bf_div, tau::bf_mod,
+				tau::bf_shl, tau::bf_shr, tau::bf_min, tau::bf_max);
+	}) != nullptr;
+}
+
 /// True when the type @p type is of a family with arithmetic (bv).
 template <NodeType node>
 bool off_arith_type(size_t type) {
@@ -1137,7 +1160,21 @@ struct off_typer {
 	static tref wrap(tref inner, size_t t) {
 		return tau::get_typed(tau::bf, inner, t);
 	}
+	/// The node @p nt of type @p t marked exact (its `ext` bit): built by
+	/// the width rule under `overflow off`. The mark is part of the node,
+	/// so an exact tree never shares a node with a modular one, and the
+	/// legacy widening pass and the history leave it as it is
+	/// (off_is_exact).
+	static tref exact(size_t nt, const trefs& ch, size_t t) {
+		const node v = node::ba_typed(static_cast<typename node::type>(nt), t);
+		return tau::get(node(v.nt, v.data, v.term, v.ba_type, 1), ch);
+	}
+	/// A cast the width rule inserts (marked exact).
 	static tref cast_to(tref bfn, size_t t) {
+		return wrap(exact(tau::bf_cast, { bfn }, t), t);
+	}
+	/// A cast the user wrote (not marked).
+	static tref written_cast(tref bfn, size_t t) {
 		return wrap(tau::get_typed(tau::bf_cast, bfn, t), t);
 	}
 
@@ -1211,7 +1248,7 @@ struct off_typer {
 			tref op = it.operand;
 			if (!it.operand_type)
 				op = wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
-			return cast_to(op, t);
+			return written_cast(op, t);
 		}
 		case i_call: return emit_call(i, t);
 		case i_quant: {
@@ -1253,14 +1290,14 @@ struct off_typer {
 		case tau::bf_max: {
 			tref a = fit(it.ch[0], t), b = fit(it.ch[1], t);
 			if (!a || !b) return nullptr;
-			return wrap(tau::get_typed(ty, a, b, t), t);
+			return wrap(exact(ty, { a, b }, t), t);
 		}
 		case tau::bf_shl: {
 			tref x = fit(it.ch[0], t);
 			if (!x) return nullptr;
 			tref k = amount_at(it.amount, t);
 			if (!k) return nullptr;
-			return wrap(tau::get_typed(ty, x, k, t), t);
+			return wrap(exact(ty, { x, k }, t), t);
 		}
 		case tau::bf_shr: {
 			// an amount at least the width shifts every bit out: the zero
@@ -1282,7 +1319,7 @@ struct off_typer {
 			if (!x) return nullptr;
 			tref k = amount_at(it.amount, mt);
 			if (!k) return nullptr;
-			tref op = wrap(tau::get_typed(ty, x, k, mt), mt);
+			tref op = wrap(exact(ty, { x, k }, mt), mt);
 			return mt == t ? op : cast_to(op, t);
 		}
 		case tau::bf_div: case tau::bf_mod: {
@@ -1296,7 +1333,7 @@ struct off_typer {
 			tref a = fit(it.ch[0], mt), b = fit(it.ch[1], mt);
 			if (!a || !b) return nullptr;
 			if (it.divisor >= 0) add_guard(it.ch[static_cast<size_t>(it.divisor)], b, mt);
-			tref op = wrap(tau::get_typed(ty, a, b, mt), mt);
+			tref op = wrap(exact(ty, { a, b }, mt), mt);
 			return mt == t ? op : cast_to(op, t);
 		}
 		}
