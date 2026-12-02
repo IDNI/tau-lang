@@ -830,6 +830,61 @@ static tref read_chosen_constants(tref fm, const assignment<node>& chosen,
 	return held.empty() ? fm : rewriter::replace<node>(fm, held);
 }
 
+// The constants @p fm reads, as `bf` nodes, inside the tau constants it
+// holds too, each once.
+template <NodeType node>
+static trefs constants_deep(tref fm) {
+	using tau = tree<node>;
+	trefs out;
+	auto add = [&](tref v) {
+		if (std::ranges::none_of(out, [&](tref w) {
+			return tau::subtree_equals(v, w); })) out.push_back(v);
+	};
+	for (tref b : tau::get(fm).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
+		add(b);
+	if constexpr (pack_has_tau_ba_v<node>)
+		for (tref b : tau::get(fm).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+			if (tref main = unpack_tau_constant<node>(b))
+				for (tref v : constants_deep<node>(main)) add(v);
+	return out;
+}
+
+// @p fm with each constant of @p chosen at its value, inside the tau
+// constants (`{ }` blocks) it holds too: a block is a value of the run,
+// and the run has one value of each constant.
+template <NodeType node>
+static tref read_chosen_constants_deep(tref fm,
+	const assignment<node>& chosen)
+{
+	using tau = tree<node>;
+	tref out = read_chosen_constants<node>(fm, chosen);
+	if constexpr (pack_has_tau_ba_v<node>) {
+		subtree_map<node, tref> changes;
+		for (tref b : tau::get(out).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+		{
+			tref main = unpack_tau_constant<node>(b);
+			if (!main) continue;
+			tref inner = read_chosen_constants_deep<node>(main, chosen);
+			if (inner == main) continue;
+			auto packed = node::ba::pack_tau_ba(inner);
+			if (!packed) continue;
+			changes.emplace(b, build_bf_ba_constant<node>(*packed,
+				tau::get(b).get_ba_type()));
+		}
+		if (!changes.empty()) out = rewriter::replace<node>(out, changes);
+	}
+	return out;
+}
+
 template <NodeType node>
 static tref read_chosen_constants(tref fm,
 	const std::vector<std::pair<htref, htref>>& chosen)
@@ -2721,7 +2776,10 @@ interpreter<node>::step(const assignment<node>& values)
 		assert(get_io_time_point<node>(tau::trim(var)) <= time_point);
 		// If there is at least one input, continue automatically in execution
 		auto_continue = true;
-		memory[var] = value;
+		// An input is read with the constants at the values the run chose
+		// (one value for the whole run), also inside its `{ }` blocks.
+		TAU_TRY(tref read, read_input_constants(value));
+		memory[var] = read;
 	}
 
 	bool has_this_stream = has_this_input_stream();
@@ -3740,6 +3798,50 @@ static bool pwr_contains_arith_content(tref f) {
 	}) != nullptr;
 }
 
+/** @internal @copydoc interpreter::choose_constant_at_first_sight @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::choose_constant_at_first_sight(tref var) {
+	using tau = tree<node>;
+	result<bool> r;
+	// NOT RULED BY THE OWNER: a constant the run meets first in an input
+	// is chosen there, once, by choose_constant_values with no condition
+	// (its typed default), and kept. This is the one place that choice
+	// is made.
+	TAU_TRY(auto brought, choose_constant_values<node>(tau::_T(),
+		trefs{ tau::get(var).is(tau::bf) ? var : tau::get(tau::bf, var) }));
+	for (const auto& cv : brought) constants_.push_back(cv);
+	if (brought.empty()) return r.with_value(false);
+	tref u = tau::get(var).find_top(is_uconst<node>);
+	const std::string name = u ? tau::get(u).get_string() : std::string{};
+	if (std::ranges::find(constant_order_, name) == constant_order_.end())
+		constant_order_.push_back(name);
+	LOG_INFO << "An input names an uninterpreted constant the run has not "
+		"chosen; it is chosen now and kept:";
+	print_chosen_constants<node>(brought, constant_order_);
+	return r.with_value(true);
+}
+
+/** @internal @copydoc interpreter::read_input_constants @endinternal */
+template <NodeType node>
+result<tref> interpreter<node>::read_input_constants(tref value) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!value || !tau::get(value).find_top([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+		return r.with_value(value);
+	// the constants the value names, inside its blocks too, that the run
+	// has not chosen
+	for (tref c : constants_deep<node>(value)) {
+		const assignment<node> chosen = chosen_constants();
+		if (std::ranges::any_of(chosen, [&](const auto& kv) {
+			return tau::subtree_equals(kv.first, c); })) continue;
+		auto chose = r.merge_take(choose_constant_at_first_sight(c));
+		if (!chose) return r;
+	}
+	return r.with_value(read_chosen_constants_deep<node>(value,
+		chosen_constants()));
+}
+
 /** @internal @copydoc interpreter::keep_run_streams @endinternal */
 template <NodeType node>
 void interpreter<node>::keep_run_streams(subtree_map<node, size_t>& outs,
@@ -3876,6 +3978,7 @@ result<typename interpreter<node>::update_plan>
 	{
 		std::vector<std::pair<tref, tref>> read;
 		update = read_chosen_constants<node>(update, bound, &read);
+		update = read_chosen_constants_deep<node>(update, bound);
 		report_read_constants<node>(r, read);
 		if (!read.empty()) LOG_DEBUG << "Update with the constants the run "
 			"has chosen at their values: " << LOG_FM(update);
