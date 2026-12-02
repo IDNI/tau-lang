@@ -480,6 +480,9 @@ endif()
 add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
 	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review4_written_width_out_of_range
+	"overflow off. sat x:bv[65536] / {1}:bv[2] = {3}:bv[2]"
+	"whose width is not a width the type can have" ${_err} REQUIRES bv)
 # 2. widths
 add_repl_test(overflow_cmd-review4_square_width
 	"overflow off. sat x * x = {9}:bv[4]" "%1: T" REQUIRES bv)

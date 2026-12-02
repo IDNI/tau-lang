@@ -160,6 +160,20 @@ std::optional<size_t> off_width(size_t type) {
 	return static_cast<size_t>(*w);
 }
 
+/// True when the type @p type is written with a parameter its family
+/// cannot have (`bv[65536]`, `bv[0]`): not a bare family, an error.
+template <NodeType node>
+bool off_bad_width(size_t type) {
+	using tau = tree<node>;
+	if (!type || is_untyped<node>(type)) return false;
+	auto tt = ba_types<node>::type_tree(type);
+	if (!tt.has_value() || !tt.value()) return false;
+	if (!tau::get(tt.value()).find_top([](tref x) {
+		return tau::get(x).is(tau::subtype); })) return false;
+	return !pack_type_width<node>(type, tt.value()).has_value()
+		&& pack_type_family_incomplete<node>(type, tt.value());
+}
+
 /// True when the type @p type is of a family with arithmetic (bv).
 template <NodeType node>
 bool off_arith_type(size_t type) {
@@ -383,6 +397,15 @@ struct off_typer {
 
 	item& itm(int i) { return items[static_cast<size_t>(i)]; }
 
+	/// An annotation with a width its type cannot have is an error.
+	bool bad_width(size_t t, tref where) {
+		if (!off_bad_width<node>(t)) return false;
+		fail("`" + off_str<node>(where) + "` is written with the type "
+			+ ba_types<node>::name_or_invalid(t) + ", whose width is not "
+			"a width the type can have");
+		return true;
+	}
+
 	int add_item(item it) {
 		items.push_back(std::move(it));
 		return (int)items.size() - 1;
@@ -423,6 +446,7 @@ struct off_typer {
 			it.kind = i_var;
 			tref k = key_of(inner);
 			size_t own = get_effective_ba_type<node>(inner);
+			if (bad_width(own, inner)) return -1;
 			if (own && type_needs_param<node>(own)) own = 0;
 			segs[find(s)].nonzero_leaf = true;
 			if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
@@ -449,6 +473,7 @@ struct off_typer {
 		case tau::ba_constant: {
 			it.kind = i_const;
 			size_t own = get_effective_ba_type<node>(inner);
+			if (bad_width(own, inner)) return -1;
 			segs[find(s)].nonzero_leaf = true;
 			if (own && !type_needs_param<node>(own)) set_type(s, own, inner);
 			else if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
@@ -457,6 +482,7 @@ struct off_typer {
 		case tau::bf_t: case tau::bf_f: {
 			it.kind = nt == tau::bf_t ? i_top : i_bottom;
 			size_t own = get_effective_ba_type<node>(inner);
+			if (bad_width(own, inner)) return -1;
 			if (own && !type_needs_param<node>(own)) {
 				set_type(s, own, inner);
 				segs[find(s)].nonzero_leaf = true;
@@ -547,6 +573,7 @@ struct off_typer {
 		case tau::bf_cast: {
 			it.kind = i_cast;
 			size_t ct = in.get_ba_type();
+			if (bad_width(ct, bfn)) return -1;
 			tref operand = in.first();
 			off_typer sub(resolver, fsyms, st);
 			sub.bound_stack = bound_stack;
