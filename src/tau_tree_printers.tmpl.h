@@ -661,8 +661,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		// 	// << " (" << node_type << ")"
 		// 	<< "\n";
 		if (p_it->second > n_it->second) return true;
+		// NAND, NOR and XNOR chain left too (bf "!&" (bf & ~bf_nand)),
+		// and none of the three is associative: `a !& (b !& c)` is not
+		// `(a !& b) !& c`
 		static const std::set<size_t> left_chaining = {
-			bf_shr, bf_shl, bf_add, bf_sub, bf_mod, bf_mul, bf_div };
+			bf_shr, bf_shl, bf_add, bf_sub, bf_mod, bf_mul, bf_div,
+			bf_nand, bf_nor, bf_xnor };
 		// `->` and `<-` group to the right
 		static const std::set<size_t> right_chaining = {
 			wff_imply, wff_rimply };
@@ -814,9 +818,16 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				break;
 			case wff:
 			case bf:
-				if (parent && is_to_wrap(t.first_tree().get_type(),
+				if (parent && (is_to_wrap(t.first_tree().get_type(),
 					pnt, get(parent).children_size() == 2
-						&& get(parent)[1].get() == ref))
+						&& get(parent)[1].get() == ref)
+					// the grammar reads `a ? b : c ? d : e` as
+					// `a ? b : (c ? d : e)`: a conditional that is the
+					// condition of another keeps its
+					// parentheses
+					|| (pnt == wff_conditional
+						&& t.child_is(wff_conditional)
+						&& chpos.contains(parent) && chpos[parent] == 0)))
 				{
 					wraps.insert(ref), out("(");
 					last_quant_nt = nul;
