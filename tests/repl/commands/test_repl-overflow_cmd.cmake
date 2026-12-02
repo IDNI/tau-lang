@@ -603,3 +603,10 @@ add_repl_test(overflow_cmd-review6_history_off_used_off_at_the_cap
 add_repl_test(overflow_cmd-review6_history_no_arithmetic_both_modes
 	"n x:bv[2] = y:bv[2]. overflow off. sat (%1) && x = {1}:bv[2] && y = {1}:bv[2]"
 	"%2: T" REQUIRES bv)
+# finishing the partial fixes
+if(NOT CMAKE_HOST_WIN32)
+	add_repl_test(overflow_cmd-review6_capture_term_with_arithmetic_refused
+		"overflow off. p[\\$k]() := (bv[3]) ({2}:bv[2] << ({0}:bv[2]+{1}:bv[2])) = (bv[3]) (0:bv[2] & \\$k)"
+		"a capture cannot be a term of an atom that does arithmetic"
+		FAIL_REGEX "\\[1\\] p" REQUIRES bv)
+endif()

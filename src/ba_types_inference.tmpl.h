@@ -1630,6 +1630,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				tau::bf_add, tau::bf_add); // min and max: not refused
 		});
 	};
+	// Under `overflow off` the width rule cannot type arithmetic next to
+	// a capture (`$k` as a term of an indexed definition): refused.
+	auto off_capture_refused = [](tref n) {
+		return width_error{ "under overflow off a capture cannot be a term "
+			"of an atom that does arithmetic: `" + off_str<node>(n) + "`. "
+			"Name the value instead, or use `overflow on` for this "
+			"definition" };
+	};
 	// A typer over this walk's scopes.
 	auto make_typer = [&](bool read_only = false) {
 		off_typer<node> ty(resolver, available_function_symbols, *off,
@@ -1944,6 +1952,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// is typed by the width rule. The head and the body of a
 				// function definition are not: a function has one type,
 				// typed by its own scope below.
+				if (off && off_needs_typing<node>(n)
+					&& off_has_capture<node>(n)
+					&& !(parent && tau::get(parent).is(tau::rec_relation)))
+				{
+					error = off_capture_refused(n);
+					break;
+				}
 				if (off && !off_has_capture<node>(n)
 					&& off_needs_typing<node>(n)
 					&& !(parent && tau::get(parent).is(tau::rec_relation)))
@@ -2093,6 +2108,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// Under `overflow off` an argument, and an atom with
 				// arithmetic or a call, is typed by the width rule when
 				// it is left.
+				if (off && off_needs_typing<node>(n)
+					&& off_has_capture<node>(n))
+				{
+					error = off_capture_refused(n);
+					break;
+				}
 				if (off && !off_has_capture<node>(n)
 					&& (nt == tau::ref_arg || off_needs_typing<node>(n)))
 				{
