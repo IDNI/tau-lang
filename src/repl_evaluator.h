@@ -502,6 +502,8 @@ private:
 
 	/// The history, oldest first.
 	std::vector<history> H;
+	/// For each history entry, whether it was typed under `overflow off`.
+	std::vector<bool> H_off;
 	/// The session's options.
 	options opt{};
 	// Held as htrefs, not raw trefs: interpreter::step() calls maybe_gc(),
