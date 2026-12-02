@@ -2263,6 +2263,11 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		input_started_ = !(r.has_value() && r.value() == 2);
 		return r;
 	}
+	// The session's mode holds while this input is read and run, and the
+	// process's mode is the default again after it: an independent parse
+	// in the same process (the API) does not inherit the session's
+	// `overflow off`.
+	overflow_mode_scope session_mode(opt.overflow_off);
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
 		// incomplete value: return 2 so more lines accumulate (multiline)
