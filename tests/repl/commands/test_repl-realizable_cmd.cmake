@@ -1115,3 +1115,95 @@ add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped
 	"no update was performed"
 	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o91\\[[0-9]+\\] :=|rror" REQUIRES ltlsynt)
+
+# An uninterpreted constant is a symbol of the signature: one value for the
+# whole question, chosen once, before step 0 (README "Variables and
+# uninterpreted constants"). The game keeps it a free symbol of the formula,
+# and a run chooses its value once, before the first step, from the values
+# the game is won for. It was held in a hidden output `always w[t] = w[t-1]`,
+# which every reader of the formula took for a stream of the user's.
+
+# A formula of past operators only is an invariant. The hidden output's
+# `always` hid that, and the formula was read at step 0 only: these were T.
+add_repl_test(realizable_cmd-constant_keeps_a_past_formula_an_invariant
+	"sat H ([t = 0] && <:c>:sbf = 0)"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_keeps_a_since_formula_an_invariant
+	"sat (o1[t]:sbf = 1 S [t = 0]) && o1[t]:sbf = 0 && <:c>:sbf = 0"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+# with c = 1 and o1 = 1 at every step; the self-check of the strategy said
+# it was violated, and the run wrote o1 = 0 at every step
+add_repl_test(realizable_cmd-constant_beside_since_is_realizable
+	"realizable (o1[t]:sbf = 1 S [t = 0]) && <:c>:sbf = o1[t]:sbf"
+	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+add_multiline_repl_test(realizable_cmd-run_of_a_constant_beside_since
+	"<:c> := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	STDIN "o1:sbf := out console. run 4 steps (o1[t]:sbf = 1 S [t = 0]) && <:c>:sbf = o1[t]:sbf.\\nq\\nq\\n"
+	FAIL_REGEX ":= 0|rror" REQUIRES ltlsynt)
+# The run counted the lag of the hidden output as a lookback: step 0 became
+# a warm-up step, and o1[0] := 0 broke G o1[t] = <:c> beside o1[1] := a.
+add_multiline_repl_test(realizable_cmd-run_holds_a_constant_from_step_0
+	"<:c> := \\{ a \\}.*o1\\[0\\] := a.*o1\\[1\\] := a.*o1\\[2\\] := a"
+	STDIN "o1:sbf := out console. run 3 steps (G o1[t]:sbf = <:c>:sbf) && (F o1[t]:sbf = {a}:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|rror" REQUIRES ltlsynt)
+# and it registered the hidden output in the session, where `defs` listed it
+add_multiline_repl_test(realizable_cmd-run_of_a_constant_adds_no_stream
+	"o1:sbf := out console"
+	STDIN "o1:sbf := out console. run 3 steps (G o1[t]:sbf = <:c>:sbf) && (F o1[t]:sbf = {a}:sbf).\\nq\\ndefs\\nq\\n"
+	FAIL_REGEX "w_ps|rror" REQUIRES ltlsynt)
+# Over finite traces the lag of the hidden output was a warm-up step at
+# which the system could end the trace: T, where each value gives F.
+add_repl_test(realizable_cmd-finite_constant_is_one_value
+	"set ltl-semantics finite. realizable G(i1[1]:bv[1] = <:c>)"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# From PR #286: a disjunction of always statements over an input has no
+# game operator, yet no single path of the safety pipeline decides it, so the
+# game does (disjunction_needs_game). The constant must be 0 exactly when the
+# first input is, which no value chosen before it can be.
+add_repl_test(realizable_cmd-constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t] = <:c>) && (G(i1[0] = 0 && o1[0] = 0) || G(i1[0] != 0 && o1[0] != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_before_the_input_in_one_invariant
+	"realizable G(o1[t] = <:c> && (i1[0] = 0 <-> o1[0] = 0))"
+	": F" FAIL_REGEX ": T")
+add_repl_test(realizable_cmd-sat_constant_before_the_input_under_a_disjunction
+	"sat G(o1[t] = <:c>) && (G(i1[0] = 0 && o1[0] = 0) || G(i1[0] != 0 && o1[0] != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-sbf_constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv_constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t]:bv[2] = <:c>) && (G(i1[0]:bv[2] = 0 && o1[0]:bv[2] = 0) || G(i1[0]:bv[2] != 0 && o1[0]:bv[2] != 0))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+# another output may follow the input beside the constant
+add_repl_test(realizable_cmd-constant_beside_a_disjunction_control
+	"realizable G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o2[0]:sbf = 0) || G(i1[0]:sbf != 0 && o2[0]:sbf != 0))"
+	": T" REQUIRES ltlsynt)
+# run takes the same route (the disjunction route of make_interpreter): it
+# stopped at step 0 with "write: the output key is not an io variable". Both
+# disjuncts give o1[0] = 0, so the constant is 0 at every step.
+add_multiline_repl_test(realizable_cmd-run_holds_the_constant_under_a_disjunction
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
+	STDIN "run 3 steps G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o2[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o2[0]:sbf != 0 && o1[0]:sbf = 0)).\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
+# and it refuses the specification whose constant would follow the input
+add_multiline_repl_test(realizable_cmd-run_refuses_a_constant_after_the_input
+	"not executable"
+	STDIN "run 2 steps G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0)).\\n1\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] := |not an io variable" REQUIRES ltlsynt)
+# the route of fixed steps the safety pipeline cannot execute (the step
+# counter) holds the constant as well; it stopped with the same error
+add_multiline_repl_test(realizable_cmd-run_holds_the_constant_beside_fixed_steps
+	"o3\\[0\\] := 0.*o3\\[1\\] := 0.*o3\\[2\\] := 0.*o3\\[3\\] := 0"
+	STDIN "run 4 steps (always o2[1] = 1 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t-1] = 1 && o3[t]:sbf = <:c> && o3[0]:sbf = 0).\\nq\\nq\\n"
+	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
+
+# the constant is one value with the self-check off too
+add_repl_test(realizable_cmd-constant_is_one_value_without_self_check
+	"set ltl-self-check-steps 0. realizable (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# a run of a goal over a constant writes its rows
+add_multiline_repl_test(realizable_cmd-run_writes_rows_for_a_goal_over_a_constant
+	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := "
+	STDIN "run 3 steps F (o1[t]:sbf = <:c>).\\nq\\nq\\n"
+	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
