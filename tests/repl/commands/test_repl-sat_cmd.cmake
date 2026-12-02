@@ -522,3 +522,9 @@ add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
 	"%1: T.*%2: T"
 	STDIN "p(x:sbf) := x != 0.\\nsat <:c>:sbf = 1 && {p(<:c>:sbf)}:tau != 0\\np(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%[12]: F|rror" REQUIRES sbf)
+# Over finite traces the program may end the trace before an always part
+# that reads one step back starts, for every value of c: the block is never
+# empty, and c != 0 is no condition taken out of it.
+add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
+	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
+	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
