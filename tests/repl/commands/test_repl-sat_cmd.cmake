@@ -528,3 +528,13 @@ add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
 add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
 	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
+# Where the decision of the part with streams does not keep the constant
+# rigid, no condition is given: a path quantifier (the path E picks is not
+# bound by the universal reading's assumption), and qlt, whose game sets
+# the initial point itself. UNKNOWN, never the T these gave.
+add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
+	"fragment ctl_star. sat { <:c>:sbf = 1 && E(F(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0"
+	"UNKNOWN|%1: F" FAIL_REGEX "%1: T" REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_qlt_game_unknown
+	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
+	"UNKNOWN" FAIL_REGEX "%1: T" REQUIRES ltlsynt qlt)
