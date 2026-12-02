@@ -455,3 +455,14 @@ add_repl_test(solver_cmd-no_maximum "solve --max (x:sbf != 1 && {a}:sbf <= x)"
 	"Solutions exist, but no maximum solution was found" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-sbf_min_unsat "solve --min (x:sbf = {a}:sbf && x = {a}:sbf')"
 	"no solution" NO_FAIL_REGEX)
+
+# A value of type tau strictly between 0 and 1 is a set of programs that
+# tests a stream of its own, never an uninterpreted constant: a constant is
+# one value of the signature, so a test of it holds of every program or of
+# none, and the value would be 0 or 1.
+add_repl_test(solver_cmd-tau_value_between_0_and_1_tests_a_stream
+	"solve x:tau != 0 && x != 1" "x := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
+add_repl_test(solver_cmd-tau_constant_between_0_and_1_tests_a_stream
+	"solve <:c>:tau != 0 && <:c> != 1" "<:c> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
+add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
+	"solve <:split2>:tau != 0 && <:split2> != 1" "<:split2> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split2> = 0|rror")

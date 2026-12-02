@@ -882,12 +882,11 @@ result<tref> atomless_coefficient_splitter(tref cte, const solver_options& optio
 	return r.with_value(sr);
 }
 
-// Bad-splitter fallback for a ba_constant coefficient: conjoins a fresh
-// uninterpreted constant into cte (tau_splitter with splitter_type::bad).
-// get_new_uninterpreted_constant's process-wide per-family floor
-// (normalizer.tmpl.h) keeps the minted name globally fresh even though
-// tau_splitter's temporal path only scans the clause it injects into.
-// The caller (atomless_choose_value) still verifies properness itself.
+// Bad-splitter fallback for a ba_constant coefficient: conjoins a test of
+// an output stream the constant does not read into cte (tau_splitter with
+// splitter_type::bad). A tau constant is closed, so the stream needs to be
+// fresh for that constant only. The caller (atomless_choose_value) still
+// verifies properness itself.
 template <NodeType node>
 result<tref> atomless_bad_splitter(tref cte) {
 	using tau = tree<node>;
