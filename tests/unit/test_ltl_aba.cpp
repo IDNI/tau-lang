@@ -4685,6 +4685,62 @@ TEST_SUITE("Data game") {
 		CHECK(decided(sbf) != std::optional<bool>(true));
 	}
 
+	// A free variable is one value for the whole play. On class codes each
+	// class was checked for a value with x chosen anew, so o1 = x met 0 at
+	// one step and 1 at another.
+	TEST_CASE("a free variable keeps its value from step to step"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		for (const char* type : { "sbf", "tau", "bv[32]", "qint" }) {
+			const std::string o = std::string("o1[t]:") + type;
+			tref both = parse_wff_or_fail("(G (" + o + " = x)) && (F ("
+				+ o + " = 0)) && (F (" + o + " = 1))");
+			REQUIRE(both != nullptr);
+			CHECK_MESSAGE(decided(both) == std::optional<bool>(false), type);
+			tref one = parse_wff_or_fail("(G (" + o + " = x)) && (F ("
+				+ o + " = 0))");
+			REQUIRE(one != nullptr);
+			CHECK_MESSAGE(decided(one) == std::optional<bool>(true), type);
+		}
+		tref alternating = parse_wff_or_fail("(G (o1[t]:sbf = x)) && "
+			"(G (F (o1[t]:sbf = 0))) && (G (F (o1[t]:sbf != 0)))");
+		REQUIRE(alternating != nullptr);
+		CHECK(decided(alternating) == std::optional<bool>(false));
+	}
+
+	// The game on codes gives no verdict over a comparison that reads a
+	// free variable: no class stands for a value that depends on it. The
+	// same comparison against a constant of the type keeps its class code.
+	TEST_CASE("a comparison with a free variable takes no class code"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto on_codes = [](const char* spec)
+			-> std::optional<data_game_verdict>
+		{
+			tref fm = spec_main(spec);
+			REQUIRE(fm != nullptr);
+			ltl_aba_solution<node_t> partial;
+			auto m = solve_ltl_aba<node_t>(fm, &partial);
+			REQUIRE(m.has_value());
+			const ltl_aba_solution<node_t> s = m.value() ? *m.value()
+				: partial;
+			REQUIRE_FALSE(s.game_skeleton.empty());
+			auto v = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+				s.input_props, s.output_props, false);
+			if (!v.has_value()) return std::nullopt;
+			return v.value();
+		};
+		CHECK(on_codes("G (F (o3[t]:bv[1] != o3[t-1]:bv[1])) && "
+			"G (F (o2[t]:sbf = {X}:sbf)).")
+			== std::optional(data_game_verdict::realizable));
+		auto free = on_codes("G (F (o3[t]:bv[1] != o3[t-1]:bv[1])) && "
+			"G (F (o2[t]:sbf = x)).");
+		CHECK((!free || *free == data_game_verdict::undecided));
+		auto pinned = on_codes("(G (o1[t]:sbf = x)) && "
+			"(F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1)).");
+		CHECK((!pinned || *pinned == data_game_verdict::undecided));
+	}
+
 } // TEST_SUITE("Data game")
 
 // ── The strategy of the data game, executed ─────────────────────────────────

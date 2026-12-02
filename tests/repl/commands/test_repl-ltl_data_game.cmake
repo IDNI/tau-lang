@@ -108,6 +108,60 @@ add_data_game_run_test(mealy_edge_cap_plays_moves_directly
 	"o1\\[0\\] := X Y'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
 
+# A free variable is one value for the whole play, chosen before the first
+# input: the formula regions keep it free in every region, and `sat` reads
+# it so. A class of values was checked for a value with the variable chosen
+# anew, so on class codes o1 = x met 0 at one step and 1 at another, and
+# these were answered T.
+set(DG_FREE_VAR_SPEC "(G (o1[t]:sbf = x)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))")
+add_repl_test(ltl_data_game-free_variable_is_one_value
+	"realizable ${DG_FREE_VAR_SPEC}"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T" REQUIRES ltlsynt)
+# sat decides a formula with U by the same game
+add_repl_test(ltl_data_game-free_variable_is_one_value_for_sat
+	"sat (G (o1[t]:sbf = x)) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1))"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T" REQUIRES ltlsynt)
+add_repl_test(ltl_data_game-free_variable_cannot_alternate
+	"realizable (G (o1[t]:sbf = x)) && (G (F (o1[t]:sbf = 0))) && (G (F (o1[t]:sbf != 0)))"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T" REQUIRES ltlsynt)
+# every type whose streams take class codes
+add_repl_test(ltl_data_game-free_variable_of_type_tau_is_one_value
+	"realizable (G (o1[t]:tau = x)) && (F (o1[t]:tau = 0)) && (F (o1[t]:tau = 1))"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T" REQUIRES ltlsynt)
+add_repl_test(ltl_data_game-free_variable_of_a_wide_bitvector_is_one_value
+	"realizable (G (o1[t]:bv[32] = x)) && (F (o1[t]:bv[32] = {0}:bv[32])) && (F (o1[t]:bv[32] = {1}:bv[32]))"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T" REQUIRES ltlsynt bv)
+# with ltl-compositional the conjuncts over o1 are one part, which decided
+# the conjunction T
+add_repl_test(ltl_data_game-free_variable_is_one_value_in_a_part
+	"realizable ${DG_FREE_VAR_SPEC} && (F (o2[t]:sbf != o3[t]:sbf))"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T"
+	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
+# a formula that reads more than 8 stream positions is split without the
+# setting: the conjuncts over o1 are one part there too
+add_repl_test(ltl_data_game-free_variable_is_one_value_in_a_default_part
+	"realizable ${DG_FREE_VAR_SPEC} && (F (o2[t]:sbf != o3[t]:sbf)) && (F (o4[t]:sbf != o5[t]:sbf)) && (F (o6[t]:sbf != o7[t]:sbf)) && (F (o8[t]:sbf != o9[t]:sbf))"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T" REQUIRES ltlsynt)
+# what one value can do is still realizable
+add_repl_test(ltl_data_game-free_variable_one_value_suffices
+	"realizable (G (o1[t]:sbf = x)) && (F (o1[t]:sbf = 0))"
+	"%1: T" NO_TRACE FAIL_REGEX "%1: F" REQUIRES ltlsynt)
+add_repl_test(ltl_data_game-free_variable_below_a_bound_suffices
+	"realizable (G (o1[t]:bv[32] <= x)) && (F (o1[t]:bv[32] < {5}:bv[32])) && (F (o1[t]:bv[32] > {7}:bv[32]))"
+	"%1: T" NO_TRACE FAIL_REGEX "%1: F" REQUIRES ltlsynt bv)
+# the value is chosen before the first input: no x differs from every
+# input, and the program may still read the input against it
+add_repl_test(ltl_data_game-free_variable_is_chosen_before_the_input
+	"realizable F (i1[t]:sbf != x)"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T" REQUIRES ltlsynt)
+add_repl_test(ltl_data_game-free_variable_read_against_the_input
+	"realizable (F (i1[t]:sbf = x && o1[t]:sbf = 0)) || (F (i1[t]:sbf != x && o1[t]:sbf = 1))"
+	"%1: T" NO_TRACE FAIL_REGEX "%1: F" REQUIRES ltlsynt)
+# a variable bound inside a comparison's subformula is no value of the play
+add_repl_test(ltl_data_game-bound_variable_is_chosen_at_each_step
+	"realizable (G (ex x (o1[t]:sbf = x && x != 0))) && (F (o1[t]:sbf = 1))"
+	"%1: T" NO_TRACE FAIL_REGEX "%1: F" REQUIRES ltlsynt)
+
 # A dense order with two inputs read at one step: o1 is placed between them.
 add_data_game_run_test(two_order_inputs
 	"run 2 steps (sometimes (o1[t]:qlt > i1[t]:qlt && o1[t]:qlt < i2[t]:qlt || i2[t]:qlt <= i1[t]:qlt)).\\n{1}\\n{3}\\nq\\n"
