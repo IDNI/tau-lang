@@ -398,6 +398,27 @@ TEST_SUITE("rewrite_explicit_time") {
 			"o3[t-2] = 0)." );
 	}
 
+	// review c16-16: a definition stored apart (the REPL's session) counts
+	// as the specification's own, and is not part of the result
+	TEST_CASE("definitions stored apart") {
+		tref g = written("g(y) := y = 0. T");
+		tref h = written("h(y) := o1[t-1] = y. T");
+		REQUIRE( g != nullptr );
+		REQUIRE( h != nullptr );
+		trefs defs{ tau::get(g).find_top(is<node_t, tau::rec_relation>),
+			tau::get(h).find_top(is<node_t, tau::rec_relation>) };
+		auto r = rewrite_explicit_time<node_t>(written("G g(o1[t-1])"),
+			false, defs);
+		REQUIRE( r.has_value() );
+		CHECK( early_time_str<node_t>(r.value())
+			== "always ([t > 0] -> g(o1[t-1]))." );
+		CHECK( !rewrite_explicit_time<node_t>(written("G h(0)"), false,
+			defs).has_value() );
+		// without them the call is refused, as before
+		CHECK( !rewrite_explicit_time<node_t>(written("G g(o1[t-1])"))
+			.has_value() );
+	}
+
 	TEST_CASE("finite traces: guarded, never shifted") {
 		const std::string saved = ltl_semantics_param;
 		struct restore { std::string s; ~restore() {

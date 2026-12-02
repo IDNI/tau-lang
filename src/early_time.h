@@ -180,10 +180,15 @@ std::string early_time_warning(tref spec);
  * negation, so every polarity above is swapped. `sat`, `unsat`,
  * `realizable`, `unrealizable` and `run` read it as it stands.
  *
+ * @p session_defs are definitions stored apart from @p spec (the REPL's):
+ * those @p spec calls count as its own for the refusals above and are not
+ * part of the result.
+ *
  * The rewrite of a formula that needs none is the formula itself.
  */
 template <NodeType node>
-result<tref> rewrite_explicit_time(tref spec, bool as_valid = false);
+result<tref> rewrite_explicit_time(tref spec, bool as_valid = false,
+	const trefs& session_defs = {});
 
 /// early_time_warning when the warnings are on (early_time_warnings_on),
 /// "" otherwise.
