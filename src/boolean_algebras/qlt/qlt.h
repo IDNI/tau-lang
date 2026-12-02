@@ -361,14 +361,19 @@ inline std::optional<qlt_rational> qlt_point_of(const qlt& q) {
 std::ostream& operator<<(std::ostream& os, const qlt& q);
 
 // --- parsing helpers (called from templates in qlt.tmpl.h) ---
-/// The single-piece value of an `interval` parse node; a parse error when it
-/// lacks a bracket or two endpoints, an endpoint does not parse, or the
-/// (non-symbolic) interval is empty.
-result<qlt> qlt_eval_interval(
-	const qlt_parser::tree::traverser& interval_node);
-/// The value of a `qlt` parse node: top, bot, a singleton, an interval or a
-/// union. A parse error when a singleton or an interval does not evaluate;
-/// an internal error for an unknown node.
+/// The rational a numeral stands for: an integer, a fraction `p/q`, a
+/// decimal or an exponent form, with an optional sign, exact at any size
+/// (`3`, `-1/2`, `0.45`, `2e-3`); nullopt for any other text, a name or an
+/// infinity included. The entry point for a numeral written without braces.
+std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text);
+
+/// Why a literal that is not one rational (an interval, a union, top or
+/// bot) is refused as a qlt constant.
+extern const char* const qlt_not_a_point_message;
+/// The value of a `qlt` parse node: one rational or one name. A parse error
+/// (qlt_not_a_point_message) for top, bot, an interval or a union, and for
+/// a singleton that is no rational or name; an internal error for an
+/// unknown node.
 result<qlt> qlt_eval_parse_tree(
 	const qlt_parser::tree::traverser& t);
 

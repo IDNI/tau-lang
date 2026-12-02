@@ -1317,6 +1317,11 @@ bool are_bf_equal(tref n1, tref n2) {
 		return true;
 	}
 
+	// Terms of an order that is no Boolean algebra (qlt) have no xor; two
+	// different ones are not known to be equal.
+	if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(n1))
+		|| pack_type_is_non_aba_omcat<node>(find_ba_type<node>(n2)))
+		return false;
 	tref bf_equal_fm = tau::build_bf_eq_0(tau::build_bf_xor(n1, n2));
 	const trefs& vars = get_free_vars<node>(bf_equal_fm);
 	bf_equal_fm = tau::build_wff_all_many(vars, bf_equal_fm);

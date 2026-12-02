@@ -7,6 +7,10 @@
 
 namespace idni::tau_lang {
 
+const char* const qlt_not_a_point_message = "A qlt constant holds one "
+	"rational. Use qint for sets of [a,b) intervals, or compare the point "
+	"with the endpoints.";
+
 // --- qlt_rational ---
 
 void qlt_rational::normalise() {
@@ -137,6 +141,13 @@ bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 	if (!b || b->first.is_zero()) return false;
 	out = qlt_rational(a->first * b->second, a->second * b->first);
 	return true;
+}
+
+std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text)
+{
+	qlt_rational r;
+	if (!qlt_rational::parse(text, r) || !r.is_finite()) return std::nullopt;
+	return r;
 }
 
 // --- semantic endpoint comparison ---
@@ -549,58 +560,6 @@ qlt qlt::normalise(std::vector<qlt_piece> ps) {
 
 // --- parsing helpers ---
 
-result<qlt> qlt_eval_interval(
-	const qlt_parser::tree::traverser& interval_node)
-{
-	result<qlt> r;
-	using tt = qlt_parser::tree::traverser;
-	using type = qlt_parser::nonterminal;
-
-	auto children = (interval_node | tt::children)();
-
-	std::vector<std::string> endpoints;
-	qlt_bound lo_b = qlt_bound::OPEN, hi_b = qlt_bound::OPEN;
-	bool found_bracket = false;
-
-	for (auto& child : children) {
-		auto child_nt = child | tt::nonterminal;
-		if      (child_nt == type::interval_cc) { lo_b = qlt_bound::CLOSED; hi_b = qlt_bound::CLOSED; found_bracket = true; }
-		else if (child_nt == type::interval_co) { lo_b = qlt_bound::CLOSED; hi_b = qlt_bound::OPEN;   found_bracket = true; }
-		else if (child_nt == type::interval_oc) { lo_b = qlt_bound::OPEN;   hi_b = qlt_bound::CLOSED; found_bracket = true; }
-		else if (child_nt == type::interval_oo) { lo_b = qlt_bound::OPEN;   hi_b = qlt_bound::OPEN;   found_bracket = true; }
-		else {
-			auto ep = child | tt::terminals;
-			if (!ep.empty()) endpoints.push_back(ep);
-		}
-	}
-
-	if (endpoints.size() < 2 || !found_bracket)
-		return r.with_error(code::parse_error,
-			"qlt interval needs a bracket and two endpoints");
-
-	qlt_rational lo_r, hi_r;
-	for (size_t i = 0; i < 2; ++i)
-		if (!qlt_rational::parse(endpoints[i], i ? hi_r : lo_r))
-			return r.with_error(code::parse_error,
-				"Not a rational or a name in a qlt interval",
-				{{label::value, endpoints[i]}});
-
-	// An infinity is never a member, so its bound is open whatever the
-	// bracket: [-inf, 0] and (-inf, 0] are one constant.
-	if (lo_r.is_neg_inf() || lo_r.is_pos_inf()) lo_b = qlt_bound::OPEN;
-	if (hi_r.is_neg_inf() || hi_r.is_pos_inf()) hi_b = qlt_bound::OPEN;
-
-	if (!lo_r.is_sym() && !hi_r.is_sym()
-		&& (hi_r < lo_r || (lo_r == hi_r && !(lo_b == qlt_bound::CLOSED
-			&& hi_b == qlt_bound::CLOSED))))
-		return r.with_error(code::parse_error,
-			"Empty qlt interval",
-			{{label::value, endpoints[0] + ", " + endpoints[1]}});
-
-	return r.with_value(qlt{{ { qlt_endpoint{lo_r, lo_b},
-		qlt_endpoint{hi_r, hi_b} } }});
-}
-
 result<qlt> qlt_eval_parse_tree(
 	const qlt_parser::tree::traverser& t)
 {
@@ -630,12 +589,6 @@ result<qlt> qlt_eval_parse_tree(
 	};
 
 	switch (nt) {
-	case type::qlt_top:
-		return r.with_value(qlt::top());
-
-	case type::qlt_bot:
-		return r.with_value(qlt::bottom());
-
 	case type::qlt_singleton: {
 		auto children = (n | tt::children)();
 		if (children.empty())
@@ -643,34 +596,13 @@ result<qlt> qlt_eval_parse_tree(
 		return eval_singleton(children[0]);
 	}
 
-	case type::qlt_interval: {
-		auto children = (n | tt::children)();
-		if (children.empty())
-			return r.with_error(code::parse_error, "Empty qlt interval");
-		return qlt_eval_interval(children[0]);
-	}
-
-	case type::qlt_union: {
-		// qlt_union children = [interval or singleton, qlt]
-		auto children = (n | tt::children)();
-		if (children.size() < 2)
-			return r.with_error(code::parse_error,
-				"qlt union needs two operands");
-
-		// A leading `top` or `bot` is the keyword it is at the tail of a
-		// union, not a name.
-		const bool singleton = (children[0] | tt::nonterminal) == type::singleton;
-		const std::string first = singleton
-			? std::string(children[0] | tt::terminals) : std::string();
-		if (first == "top") return r.with_value(qlt::top());
-		if (first == "bot" || first == "bottom")
-			return qlt_eval_parse_tree(children[1]);
-		TAU_TRY(auto left, singleton ? eval_singleton(children[0])
-			: qlt_eval_interval(children[0]));
-		TAU_TRY(auto right, qlt_eval_parse_tree(children[1]));
-
-		return r.with_value(left | right);
-	}
+	// A qlt value is one rational: the grammar still reads the set forms
+	// of the earlier language, so that they are refused with a hint.
+	case type::qlt_top:
+	case type::qlt_bot:
+	case type::qlt_interval:
+	case type::qlt_union:
+		return r.with_error(code::parse_error, qlt_not_a_point_message);
 
 	default:
 		return r.with_error(code::internal_error,

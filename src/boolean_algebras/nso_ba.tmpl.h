@@ -29,8 +29,8 @@ const tree<node<BAs...>>& operator&(const tree<node<BAs...>>& lt,
 	if (rt.equals_1()) return lt;
 	// more elaborate cases
 	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(
-			lt[0].get_ba_constant() & rt[0].get_ba_constant()))
+		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
+			lt[0].get_ba_type()))
 		return tau::get(ba_constant_and(lt[0], rt[0]));
 	if (lt.is(tau::bf) && rt.is(tau::bf))
 		return tau::get(tau::build_bf_and(lt.get(), rt.get()));
@@ -69,8 +69,8 @@ const tree<node<BAs...>>& operator|(const tree<node<BAs...>>& lt,
 	if (rt.equals_0()) return lt;
 	// more elaborate cases
 	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(
-			lt[0].get_ba_constant() | rt[0].get_ba_constant()))
+		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
+			lt[0].get_ba_type()))
 		return tau::get(ba_constant_or(lt[0], rt[0]));
 	if (lt.is(tau::bf) && rt.is(tau::bf))
 		return tau::get(tau::build_bf_or(lt.get(), rt.get()));
@@ -105,7 +105,8 @@ const tree<node<BAs...>>& operator~(const tree<node<BAs...>>& lt) {
 
 	// more elaborate cases
 	if (lt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(~lt[0].get_ba_constant()))
+		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
+			lt[0].get_ba_type()))
 		return tau::get(ba_constant_neg(lt[0]));
 	if (lt.is(tau::bf))
 		return tau::get(tau::build_bf_neg(lt.get()));
@@ -144,8 +145,8 @@ const tree<node<BAs...>>& operator^(const tree<node<BAs...>>& lt,
 
 	// more elaborate cases
 	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(
-			lt[0].get_ba_constant() ^ rt[0].get_ba_constant()))
+		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
+			lt[0].get_ba_type()))
 		return tau::get(ba_constant_xor(lt[0], rt[0]));
 	if (lt.is(tau::bf) && rt.is(tau::bf))
 		return tau::get(tau::build_bf_xor(lt.get(), rt.get()));

@@ -412,7 +412,7 @@ TEST_CASE("[SHAPE-M-11] dyadic: G(F(o1={[-1,0)|[1,2)}))") { tref fm = spec_main(
 TEST_CASE("[SHAPE-M-12] dyadic: (o1={[0,1)}) until (G(F(o2={[1/4,3/4)})))") { tref fm = spec_main("(o1[t]:qint = {[0, 1)}:qint) until (G (F (o2[t]:qint = {[1/4, 3/4)}:qint)))."); REQUIRE(fm != nullptr); CHECK(sat(fm)); }
 
 // A qlt output is a point, and no point equals the interval (0, 1).
-TEST_CASE("[SHAPE-M-14] qlt: G(F(o1={(0,1)}:qlt))") { tref fm = spec_main("G (F (o1[t]:qlt = {(0, 1)}:qlt))."); REQUIRE(fm != nullptr); CHECK_FALSE(sat(fm)); }
+TEST_CASE("[SHAPE-M-14] qlt: G(F(0<o1<1))") { tref fm = spec_main("G (F ({0}:qlt < o1[t]:qlt && o1[t]:qlt < {1}:qlt))."); REQUIRE(fm != nullptr); CHECK(sat(fm)); }
 TEST_CASE("[SHAPE-M-15] qlt: (o1={1/2}) until (G(F(o2>{0})))") { tref fm = spec_main("(o1[t]:qlt = {1/2}:qlt) until (G (F (o2[t]:qlt > {0}:qlt)))."); REQUIRE(fm != nullptr); CHECK(sat(fm)); }
 
 // nlang type
@@ -797,16 +797,14 @@ TEST_CASE("[SHAPE-U-07] Disjunction of contradictions") {
 	CHECK_FALSE(realizable(fm));
 }
 
-TEST_CASE("[SHAPE-U-08] qlt contradiction: o1 > top") {
-	tref fm = spec_main("G (o1[t]:qlt > {top}:qlt).");
+TEST_CASE("[SHAPE-U-08] qlt contradiction: 1 < o1 < 1") {
+	tref fm = spec_main("G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {1}:qlt).");
 	REQUIRE(fm != nullptr);
 	CHECK_FALSE(realizable(fm));
 }
 
-TEST_CASE("[SHAPE-U-09] qlt contradiction: o1 < bot") {
-	tref fm = spec_main("G (o1[t]:qlt < {bot}:qlt).");
-	REQUIRE(fm != nullptr);
-	CHECK_FALSE(realizable(fm));
+TEST_CASE("[SHAPE-U-09] qlt: top is no point") {
+	CHECK(spec_main("G (o1[t]:qlt < {bot}:qlt).") == nullptr);
 }
 
 TEST_CASE("[SHAPE-U-10] G(o1 = 0) && G(o1 != 0)") {

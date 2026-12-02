@@ -439,6 +439,42 @@ std::variant<tref, inference_error, parse_error> update_arith_symbol(tref n,
 	return inference_error{n, untyped_type_id<node>(), t};
 }
 
+// The first use, in @p n, of a Boolean operator (&, |, ', ^, fex, fall) or of a bare
+// 0 or 1 in a term whose type is a non-aba omega-categorical order (qlt),
+// paired with whether it is a bare 0 or 1; nullopt when there is none. A
+// bare 0 or 1 that the type reads as one of its points (pack_bare_end_point)
+// is replaced in @p n by that point instead.
+template<NodeType node>
+std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
+	using tau = tree<node>;
+	std::optional<std::pair<tref, bool>> bad;
+	subtree_map<node, tref> points;
+	auto visit = [&](tref x) {
+		if (bad) return false;
+		const auto& t = tau::get(x);
+		const bool end = t.is(tau::bf_t) || t.is(tau::bf_f);
+		// a Boolean-function quantifier is a join (fex) or a meet (fall)
+		const bool fq = t.is(tau::bf_fex) || t.is(tau::bf_fall);
+		if (!end && !fq && !t.is(tau::bf_and) && !t.is(tau::bf_or)
+			&& !t.is(tau::bf_xor) && !t.is(tau::bf_neg)) return true;
+		const size_t type = fq ? find_ba_type<node>(x) : t.get_ba_type();
+		if (!type || !pack_type_is_non_aba_omcat<node>(type)) return true;
+		if (end) {
+			if (tref p = pack_bare_end_point<node>(type,
+				t.is(tau::bf_t)))
+			{
+				points.emplace(x, p);
+				return true;
+			}
+		}
+		bad = std::pair<tref, bool>{ x, end };
+		return false;
+	};
+	pre_order<node>(n).visit(visit);
+	if (!bad && !points.empty()) n = rewriter::replace<node>(n, points);
+	return bad;
+}
+
 // Hoists the reference's type onto its bf_ref wrapper: takes the first
 // BA type found anywhere in the subtree (reference head or arguments),
 // or, when the subtree carries none, the type @p types gives the
@@ -2107,6 +2143,28 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	}
 
 	new_n = std::get<tref>(updated);
+
+	// A type whose values are the points of an order that is no Boolean
+	// algebra (qlt: one rational each) takes no Boolean operator and no
+	// bare 0 or 1. Checked here, before hooks can rewrite `x & x` to `x`.
+	if (auto bad = point_type_misuse<node>(new_n)) {
+		auto type_nm = ba_types<node>::name(find_ba_type<node>(bad->first));
+		const std::string nm = type_nm.has_value() ? type_nm.value()
+			: std::string("INVALID");
+		const std::string msg = bad->second
+			? "A bare 0 or 1 is not a value of the type " + nm + "."
+			: "The type " + nm + " is not a Boolean algebra: its "
+				"values are points, and &, |, ', ^, fex and fall do not "
+				"apply to them. Compare points with =, !=, <, <=, > "
+				"and >=.";
+		if (options.diagnostics)
+			options.diagnostics->error(code::type_error, msg,
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(bad->first))}});
+		else LOG_ERROR << msg << ", in " << tau::get(bad->first) << ".\n";
+		return tau::use_hooks = using_hooks,
+			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	}
 
 	auto n_global_scope = resolver.current_types();
 
