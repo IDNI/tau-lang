@@ -981,10 +981,36 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	std::optional<tau_ba<BAs...>> re;
 	if (rest.size() == 1 && rest[0] == nullptr) re.emplace(x);
 	else re.emplace(conjunction<node>(rest));
+	const bool r_reads = element_reads_uconst<BAs...>(*re);
+	// Where R reads a constant, its decisions must hold the constant
+	// rigid, one value on every path and at every step. Two do not yet,
+	// and there the condition is not given:
+	// - a path quantifier or a semantic negation in R: the path E picks
+	//   is not bound by the assumption that holds the parameter input of
+	//   the universal reading, and the term route of a program-set
+	//   element compiles the parameter the same way;
+	// - a constant of a non-aba omega-categorical type (qlt): its game
+	//   route sets the initial point itself and can find no program for
+	//   a value that has one.
+	if (r_reads) {
+		tref rf = rest[0] ? conjunction<node>(rest) : element_main(x);
+		const bool branching = has_input_term(x)
+			|| tau::get(rf).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::wff_A) || t.is(tau::wff_E)
+					|| t.is(tau::wff_semantic_neg); });
+		const bool omcat = tau::get(rf).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::variable)
+				&& t.child_is(tau::uconst_name)
+				&& pack_type_is_non_aba_omcat<node>(
+					t.get_ba_type()); });
+		if (branching || omcat) return unsupported_error();
+	}
 	auto zero = r.merge_take(re->is_zero());
 	if (!zero) return r;
 	if (*zero) return r.with_value(done(tau::_T()));
-	if (!element_reads_uconst<BAs...>(*re)) return r.with_value(done(p_false()));
+	if (!r_reads) return r.with_value(done(p_false()));
 	// R is nonempty for some value; it is for every value when the
 	// expression is nonempty under the universal reading of its parameters.
 	// Only the verdict of that question is kept, not its warnings.
