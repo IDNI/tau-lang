@@ -166,4 +166,82 @@ TEST_SUITE("ex_subs_based_elimination") {
 		REQUIRE( fm != nullptr );
 		CHECK( ex_subs_based_elimination<node_t>(fm) == fm );
 	}
+
+	// An io variable built without an offset (the two-argument
+	// build_in_var and build_out_var) has its name as its only child. The
+	// witness check asked is_io_initial for its offset, a child that is not
+	// there, also when the scope holds no temporal operator. Such a term
+	// names no step, so it counts as a read at a relative time: a witness
+	// where the variable stays at the current step, none under a temporal
+	// operator.
+	TEST_CASE("witness check: an io variable without an offset") {
+		auto var = build_variable<node_t>("x", tau_type_id<node_t>()); // tau typed variable 'x'
+		auto bx = build_bf_variable<node_t>("x", tau_type_id<node_t>());
+		auto by = build_bf_variable<node_t>("y", tau_type_id<node_t>());
+		for (tref v : { build_out_var<node_t>(build_var_name<node_t>("o1"),
+				tau_type_id<node_t>()),
+			build_in_var<node_t>(build_var_name<node_t>("i1"),
+				tau_type_id<node_t>()) })
+		{
+			CHECK( reads_stream_at_relative_time<node_t>(v) );
+			tref eq = build_bf_eq<node_t>(bx, v);
+			tref reader = build_bf_eq<node_t>(by, bx);
+			// ex x (x = v && y = x)
+			tref ex_clause = build_wff_and<node_t>(eq, reader);
+			CHECK( !moves_witness_out_of_context<node_t>(var, v, ex_clause) );
+			tref result = ex_subs_based_elimination<node_t>(var, ex_clause);
+			CHECK( result != ex_clause );
+			CHECK( !contains<node_t>(result, var) );
+			// ex x (x = v && G(y = x))
+			tref under = build_wff_and<node_t>(eq,
+				build_wff_always<node_t>(reader));
+			CHECK( moves_witness_out_of_context<node_t>(var, v, under) );
+			CHECK( ex_subs_based_elimination<node_t>(var, under) == under );
+		}
+	}
+
+	// What a witness holds decides the operators it may be moved under: one
+	// that reads no stream goes under a path quantifier, a stream at a fixed
+	// step only under the temporal operators of one path, and a stream at a
+	// relative time under none. Nothing goes under a semantic negation.
+	TEST_CASE("witness check: by what the witness holds and where the variable occurs") {
+		auto var = build_variable<node_t>("x", tau_type_id<node_t>()); // tau typed variable 'x'
+		auto bx = build_bf_variable<node_t>("x", tau_type_id<node_t>());
+		tref atom = build_bf_eq<node_t>(
+			build_bf_variable<node_t>("z", tau_type_id<node_t>()), bx);
+		tref constant = tau::_1(tau_type_id<node_t>());
+		tref variable = build_bf_variable<node_t>("y", tau_type_id<node_t>());
+		tref fixed = build_out_var_at_n<node_t>("o1", 0, tau_type_id<node_t>());
+		tref relative = build_out_var_at_t<node_t>(
+			build_var_name<node_t>("o1"), tau_type_id<node_t>(), "t");
+		tref plain = atom;
+		tref under_g = build_wff_always<node_t>(atom);
+		tref under_a = build_wff_A<node_t>(atom);
+		tref under_e = build_wff_E<node_t>(atom);
+		tref under_neg = build_wff_semantic_neg<node_t>(atom);
+		// a path quantifier or a semantic negation below a temporal operator
+		tref under_g_a = build_wff_always<node_t>(build_wff_or<node_t>(
+			build_bf_eq<node_t>(variable, constant), under_a));
+		auto moves = [&](tref witness, tref scope) {
+			return moves_witness_out_of_context<node_t>(var, witness, scope);
+		};
+		for (tref witness : { constant, variable }) {
+			for (tref scope : { plain, under_g, under_a, under_e,
+					under_g_a })
+				CHECK( !moves(witness, scope) );
+			CHECK( moves(witness, under_neg) );
+		}
+		for (tref scope : { plain, under_g })
+			CHECK( !moves(fixed, scope) );
+		for (tref scope : { under_a, under_e, under_neg, under_g_a })
+			CHECK( moves(fixed, scope) );
+		CHECK( !moves(relative, plain) );
+		for (tref scope : { under_g, under_a, under_e, under_neg, under_g_a })
+			CHECK( moves(relative, scope) );
+		// where the variable does not occur under the operator, nothing moves
+		tref beside = build_wff_and<node_t>(atom, build_wff_A<node_t>(
+			build_bf_eq<node_t>(variable, constant)));
+		CHECK( !moves(fixed, beside) );
+		CHECK( !moves(relative, beside) );
+	}
 }
