@@ -1295,6 +1295,7 @@ std::optional<inference_error> open_function_scope(
 } // namespace idni::tau_lang
 
 #include "ba_types_inference_off.tmpl.h"
+#include "ba_types_inference_elim.tmpl.h"
 
 namespace idni::tau_lang {
 
@@ -1404,8 +1405,8 @@ bool off_directive_is_off(tref n) {
 // last round in which a term still untyped is an error. @p symbols and
 // @p params, the known definitions, are extended with those of @p n.
 template <NodeType node>
-std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
-	const subtree_map<node, size_t>& global,
+std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region_typed(
+	tref n, const subtree_map<node, size_t>& global,
 	std::map<off_signature, size_t>& symbols,
 	std::map<off_signature, std::vector<size_t>>& params,
 	const type_inference_options& options)
@@ -1476,6 +1477,69 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	return r;
 }
 
+// infer_ba_types_region_typed after the elimination of the functions of
+// @p table from @p n (ba_types_inference_elim.tmpl.h): the calls of a
+// function eliminated into formulas are replaced at their atoms before the
+// atoms are typed, and a definition of one is left untyped.
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
+	const subtree_map<node, size_t>& global,
+	std::map<off_signature, size_t>& symbols,
+	std::map<off_signature, std::vector<size_t>>& params,
+	const type_inference_options& options, elim_table<node>* table)
+{
+	std::map<size_t, tref> kept;
+	bool skip = false;
+	if (table) {
+		n = elim_prepare<node>(n, *table, options.diagnostics, kept, skip);
+		if (!n) return { nullptr, {} };
+		if (skip) return { n, global };
+	}
+	auto r = infer_ba_types_region_typed<node>(n, global, symbols, params,
+		options);
+	r.first = elim_restore<node>(r.first, kept);
+	return r;
+}
+
+template <NodeType node>
+tref elim_type_formula(tref w, bool off, bool complete, size_t& pending,
+	report* diagnostics)
+{
+	overflow_mode_scope mode(off);
+	std::map<off_signature, size_t> symbols;
+	type_inference_options o;
+	o.use_defaults = false;
+	o.diagnostics = diagnostics;
+	pending = 0;
+	if (!off) {
+		type_scoped_resolver<node> resolver;
+		return infer_ba_types<node>(w, symbols, resolver, o).first;
+	}
+	overflow_off_state<node> st;
+	tref cur = w;
+	for (size_t round = 0; round < 64; ++round) {
+		st.final_round = false;
+		st.pending = 0;
+		st.guards.clear();
+		type_scoped_resolver<node> resolver;
+		auto syms = symbols;
+		o.off_state = &st;
+		auto r = infer_ba_types<node>(cur, syms, resolver, o);
+		if (!r.first) return nullptr;
+		const bool progress = r.first != cur;
+		cur = r.first;
+		if (st.pending == 0 || !progress) break;
+	}
+	pending = st.pending;
+	if (!complete) return cur;
+	st.final_round = true;
+	st.pending = 0;
+	st.guards.clear();
+	type_scoped_resolver<node> resolver;
+	o.off_state = &st;
+	return infer_ba_types<node>(cur, symbols, resolver, o).first;
+}
+
 /** @internal @copydoc infer_ba_types @endinternal */
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
@@ -1510,9 +1574,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	subtree_map<node, size_t> global;
 	if (global_scope) global = *global_scope;
 
+	// The functions eliminated into formulas at their calls; those this
+	// inference finds defined are seen by a nested one (a tau constant).
+	elim_table<node> table = elim_initial_table<node>();
+	struct pending_guard {
+		size_t mark = elim_pending<node>().size();
+		~pending_guard() { elim_pending<node>().resize(mark); }
+	} keep_pending;
+
 	if (!n || !off_has_directive_parts<node>(n))
 		return infer_ba_types_region<node>(n, global,
-			available_function_symbols, params, options);
+			available_function_symbols, params, options, &table);
 
 	// A directive among the commands of a line or the parts of a
 	// specification: each command or part is typed in the mode in force
@@ -1521,7 +1593,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	auto failed = std::pair<tref, subtree_map<node, size_t>>{ nullptr, {} };
 	auto part = [&](tref c) -> tref {
 		auto r = infer_ba_types_region<node>(c, global,
-			available_function_symbols, params, options);
+			available_function_symbols, params, options, &table);
 		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
@@ -1554,11 +1626,21 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					ds.push_back(d);
 					continue;
 				}
+				// a stored function eliminated into formulas, as it comes
+				// back in a specification built from the session: no rule
+				auto& dd = definitions<node>::instance();
+				if (tau::get(d).is(tau::rec_relation)
+					&& (dd.find_eliminated(d) || dd.find_eliminated_head(
+						tau::get(d).first()))) continue;
 				tref typed = part(d);
 				if (!typed) return failed;
+				// a function eliminated into formulas is no rule
+				if (dd.find_eliminated(d) || dd.classified().contains(d))
+					continue;
 				ds.push_back(typed);
 			}
-			out.push_back(tau::get(tau::get(c).value, ds));
+			if (!ds.empty())
+				out.push_back(tau::get(tau::get(c).value, ds));
 			continue;
 		}
 		tref typed = part(c);

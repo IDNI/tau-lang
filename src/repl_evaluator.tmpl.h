@@ -1485,6 +1485,24 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		"game or the safety pipeline did)\n";
 }
 
+/** @internal @copydoc repl_evaluator::eliminated_note @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::string repl_evaluator<BAs...>::eliminated_note(tref def) const {
+	auto* info = definitions<node>::instance().find_eliminated(def);
+	if (!info) return tau::get(def).to_str();
+	// stored as written: its annotations print without the untyped mark
+	std::string text = tau::get(def).to_str();
+	for (size_t p; (p = text.find(":untyped")) != std::string::npos; )
+		text.erase(p, 8);
+	if (!info->result_type) return text + "  (eliminated at its calls; its "
+		"result type is decided at each call)";
+	auto nm = ba_types<node>::name(info->result_type);
+	std::string name = nm.has_value() ? nm.value() : std::string("?");
+	if (!name.empty() && name.front() == ':') name.erase(0, 1);
+	return text + "  (eliminated at its calls; result type " + name + ")";
+}
+
 /** @internal @copydoc repl_evaluator::def_rr_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -1514,7 +1532,17 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		tau::get(rr_defs[idx]->get())[0].get(), t[0].get())) ++idx;
 	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
 	else rr_defs[idx] = tau::geth(def);
-	out << "[" << idx + 1 << "] " << tau::get(rr_defs[idx]->get()).to_str() << "\n";
+	// A function eliminated into formulas at its calls (type inference
+	// said so when it read the line) is stored apart from the rewrite
+	// rules, with the result type its definition gives.
+	auto& defs = definitions<node>::instance();
+	if (auto it = defs.classified().find(def); it != defs.classified().end()) {
+		defs.add_eliminated(rr_defs[idx], it->second);
+		defs.classified().erase(it);
+	}
+	out << "[" << idx + 1 << "] " << eliminated_note(rr_defs[idx]->get())
+		<< "\n";
+	if (defs.find_eliminated(def)) return;
 	// Register definition head early so type inference recognizes it
 	tt rrt(def);
 	htref head = rrt | tt::first | tt::handle;
@@ -1531,7 +1559,7 @@ void repl_evaluator<BAs...>::def_list_cmd() {
 	else out << "Definitions:\n";
 	for (size_t i = 0; i < rr_defs.size(); i++)
 		out << "    [" << i + 1 << "] "
-			<< tau::get(rr_defs[i]->get()).to_str() << "\n";
+			<< eliminated_note(rr_defs[i]->get()) << "\n";
 	if (io_defs.empty()) out << "Streams: empty\n";
 	else out << "Streams:\n";
 	for (size_t i = 0; i < io_defs.size(); i++)
@@ -1550,8 +1578,8 @@ void repl_evaluator<BAs...>::def_print_cmd(const tt& command) {
 	// Check the full-width value against the def count before it
 	// narrows; only an in-range index reaches the table.
 	if (n && n <= rr_defs.size()) {
-		out << tau::get(rr_defs[static_cast<size_t>(n) - 1]->get())
-				.to_str() << "\n";
+		tref d = rr_defs[static_cast<size_t>(n) - 1]->get();
+		out << eliminated_note(d) << "\n";
 		return;
 	}
 	print_error(code::invalid_argument, "Definition does not exist",
@@ -2153,6 +2181,16 @@ requires BAsPack<BAs...>
 repl_evaluator<BAs...>::repl_evaluator(options opt, std::ostream& out,
 	std::ostream& err): out(out), err(err), opt(opt)
 {
+	// the warnings of a function defined by cases ask the solver whether
+	// a case without a value, or with two, can occur
+	definitions<node>::instance().sat_hook = [](tref f)
+		-> std::optional<bool>
+	{
+		use_hooks_guard<node> hooks_on(true);
+		auto r = api<node>::sat(f);
+		if (!r.has_value()) return std::nullopt;
+		return r.value();
+	};
 	bind_repl_options();
 	TC.set(this->opt.colors);
 	logging::set_filter(this->opt.severity);

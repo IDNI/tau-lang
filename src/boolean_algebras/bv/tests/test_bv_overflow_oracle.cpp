@@ -13,7 +13,9 @@
 //   aggregates;
 // - for terms that divide, two partial atoms (the second at x') under
 //   `||`, `&&` and negation, and as arguments of a predicate;
-// - malformed literals and impossible widths are refused.
+// - malformed literals and impossible widths are refused;
+// - a call of a function eliminated into formulas has the verdict of its
+//   body written in place (check_function).
 // The arithmetic is:
 // - `overflow off`: exact integer arithmetic, each term of the width the
 //   typing rule gives it (the untyped literal `0` adds no width), a division
@@ -450,6 +452,48 @@ void run(bool off, part p) {
 	}
 }
 
+// Functions eliminated into formulas: a call has the verdict of its body
+// written in place. Under `overflow off` the body is the term itself,
+// `f(a, b) := t`; under `overflow on` it is a conditional term,
+// `f(a, b) := (a = b ? t : a)`. The formulas are `ex x ex y (f(x, y) = 1)`
+// and `all x all y !(f(x, y) = 1)` (a call whose body has no value makes its
+// atom false, and the negation true), compared with enumeration.
+void check_function(const term& t, widths W, bool off) {
+	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
+	if (!wo || *wo == 0 || *wo > 12) return;
+	const size_t w = *wo;
+	const u64 c = 1;
+	bool exists = false, none = true;
+	for (u64 x = 0; x <= mask(W.x); ++x) for (u64 y = 0; y <= mask(W.y); ++y) {
+		std::optional<u64> v = off ? eval_off(t, x, y, W)
+			: std::optional<u64>{ x == y ? eval_on(t, x, y, W.x) : x };
+		const bool h = v && *v == c;
+		exists = exists || h;
+		none = none && !h;
+	}
+	const std::string wx = std::to_string(W.x), wy = std::to_string(W.y);
+	const std::string tb = rename(str(t, W), names{ "a", "b" });
+	const std::string def = "f(a:bv[" + wx + "], b:bv[" + wy + "]) := "
+		+ (off ? tb : "(a = b ? " + tb + " : a)") + ". ";
+	const std::string atom = "f(x, y) = " + cst(c, w);
+	const std::string ex = def + "ex x:bv[" + wx + "] ex y:bv[" + wy
+		+ "] (" + atom + ").";
+	const std::string all = def + "all x:bv[" + wx + "] all y:bv[" + wy
+		+ "] !(" + atom + ").";
+	idni::tau_lang::overflow_mode_scope mode(off);
+	CAPTURE(off);
+	CAPTURE(ex);
+	CHECK(sat_or_fail(ex.c_str()) == exists);
+	CAPTURE(all);
+	CHECK(sat_or_fail(all.c_str()) == none);
+}
+
+void run_functions(bool off) {
+	for (const auto& t : terms())
+		for (size_t W : { size_t{ 2 }, size_t{ 3 } })
+			check_function(t, { W, W }, off);
+}
+
 } // namespace
 
 // The cases run as separate ctest shards (TAU_TEST_SHARDS_ in
@@ -475,6 +519,9 @@ TEST_SUITE("overflow oracle") {
 	}
 	TEST_CASE("overflow on: partial atom pairs") {
 		run(false, part::pairs);
+	}
+	TEST_CASE("overflow off: a call has the verdict of its body in place") {
+		run_functions(true);
 	}
 	TEST_CASE("overflow off: malformed literals and impossible widths are refused") {
 		idni::tau_lang::overflow_mode_scope mode(true);

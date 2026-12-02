@@ -254,6 +254,12 @@ private:
 	/// @brief Store the recurrence relation of @p n and register its head;
 	/// a relation whose relative offset its head cannot bind is rejected.
 	void def_rr_cmd(const tt& n);
+	/**
+	 * @brief The text of the definition @p def, and for a function
+	 * eliminated into formulas at its calls a note with its result type,
+	 * or that the type is decided at each call.
+	 */
+	std::string eliminated_note(tref def) const;
 	/// @brief Print the stored recurrence relation numbered by @p n
 	/// (1-based).
 	void def_print_cmd(const tt& n);

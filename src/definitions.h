@@ -79,6 +79,9 @@ struct definitions {
 			return pre_order<node>(h->get()).apply_unique(do_untype);
 		};
 		tref key = untyped(head);
+		// A rule replaces a function of the same head that was
+		// eliminated into formulas (a later definition wins).
+		drop_eliminated(head->get());
 		// Check if rule is updated
 		for (size_t i = 0; i < heads.size(); ++i) {
 			if (same_definition_head<node>(untyped(heads[i]), key)) {
@@ -92,6 +95,74 @@ struct definitions {
 		bodies.push_back(body);
 		return heads.size() - 1;
 	}
+
+	/**
+	 * @brief What is known of a function that is eliminated into formulas
+	 * at its calls instead of being a rewrite rule: a function with
+	 * arithmetic under `overflow off`, or one defined by cases
+	 * (ba_types_inference_elim.tmpl.h).
+	 */
+	struct eliminated_info {
+		bool off = false;        ///< defined under `overflow off`
+		bool arith = false;      ///< its body holds untyped arithmetic
+		size_t result_type = 0;  ///< 0: determined at each call
+	};
+
+	/**
+	 * @brief Store the definition @p def (a rec_relation, as written) as a
+	 * function eliminated at its calls. It replaces an eliminated function
+	 * and a rewrite rule of the same head.
+	 */
+	void add_eliminated(htref def, eliminated_info info) {
+		tref h = tree<node>::get(def->get()).first();
+		drop_eliminated(h);
+		auto do_untype = [](tref n) { return tau::untype(n); };
+		tref key = pre_order<node>(h).apply_unique(do_untype);
+		for (size_t i = 0; i < heads.size(); ++i)
+			if (same_definition_head<node>(pre_order<node>(
+				heads[i]->get()).apply_unique(do_untype), key))
+			{
+				heads.erase(heads.begin() + static_cast<std::ptrdiff_t>(i));
+				bodies.erase(bodies.begin() + static_cast<std::ptrdiff_t>(i));
+				break;
+			}
+		eliminated.emplace_back(def, info);
+	}
+
+	/** @brief The eliminated functions, in the order of definition. */
+	const std::vector<std::pair<htref, eliminated_info>>&
+		get_eliminated() const { return eliminated; }
+
+	/** @brief The info of the eliminated function @p def, or nullptr. */
+	const eliminated_info* find_eliminated(tref def) const {
+		for (const auto& [d, i] : eliminated)
+			if (d->get() == def) return &i;
+		return nullptr;
+	}
+
+	/** @brief The info of the eliminated function whose head is @p head up
+	 *  to types and parameter names, or nullptr. */
+	const eliminated_info* find_eliminated_head(tref head) const {
+		auto do_untype = [](tref n) { return tau::untype(n); };
+		tref key = pre_order<node>(head).apply_unique(do_untype);
+		for (const auto& [d, i] : eliminated)
+			if (same_definition_head<node>(pre_order<node>(
+				tree<node>::get(d->get()).first()).apply_unique(do_untype),
+				key)) return &i;
+		return nullptr;
+	}
+
+	/** @brief What the last type inference found about the eliminated
+	 *  functions it saw defined: read by the REPL when it stores them. */
+	std::map<tref, eliminated_info>& classified() { return classified_; }
+
+	/**
+	 * @brief Decides the satisfiability of a typed formula for the
+	 * warnings about a function defined by cases (no value, two values);
+	 * set by the REPL, which can call the solver. Empty: the warnings are
+	 * read on the text and say "may".
+	 */
+	std::function<std::optional<bool>(tref)> sat_hook;
 
 	/** @brief Return a pointer to the ordered list of rule heads. */
 	const std::vector<htref>* get_definition_heads() const {
@@ -151,13 +222,14 @@ struct definitions {
 	struct snapshot {
 		std::vector<htref> heads;
 		std::vector<htref> bodies;
+		std::vector<std::pair<htref, eliminated_info>> eliminated;
 		io_context<node> ctx;
 		subtree_map<node, size_t> global_scope;
 	};
 
 	/** @brief A copy of the current rule table, I/O context and type scope. */
 	snapshot save() const {
-		return { heads, bodies, ctx, global_scope };
+		return { heads, bodies, eliminated, ctx, global_scope };
 	}
 
 	/**
@@ -167,6 +239,7 @@ struct definitions {
 	void restore(snapshot s) {
 		heads = std::move(s.heads);
 		bodies = std::move(s.bodies);
+		eliminated = std::move(s.eliminated);
 		ctx = std::move(s.ctx);
 		global_scope = std::move(s.global_scope);
 	}
@@ -207,6 +280,8 @@ struct definitions {
 	void clear() {
 		heads.clear();
 		bodies.clear();
+		eliminated.clear();
+		classified_.clear();
 		ctx.clear();
 		global_scope.clear();
 	}
@@ -224,6 +299,25 @@ struct definitions {
 	}
 private:
 	definitions() = default;
+
+	// Removes the eliminated function whose head is @p h up to types and
+	// parameter names.
+	void drop_eliminated(tref h) {
+		auto do_untype = [](tref n) { return tau::untype(n); };
+		tref key = pre_order<node>(h).apply_unique(do_untype);
+		for (size_t i = 0; i < eliminated.size(); ++i)
+			if (same_definition_head<node>(pre_order<node>(
+				tree<node>::get(eliminated[i].first->get()).first())
+					.apply_unique(do_untype), key))
+			{
+				eliminated.erase(eliminated.begin()
+					+ static_cast<std::ptrdiff_t>(i));
+				return;
+			}
+	}
+
+	std::vector<std::pair<htref, eliminated_info>> eliminated = {};
+	std::map<tref, eliminated_info> classified_ = {};
 
 	std::vector<htref> heads = {};
 	std::vector<htref> bodies = {};

@@ -2446,21 +2446,53 @@ syntax:
 | `(bv[n]) a`                             | `n`: narrowing drops the high bits (the only place bits are dropped), widening zero-extends |
 | `(bv) a`                                | `W(a)`                                                  |
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
-| a call `f(a1, ...)`                     | the type of `f`, which each argument must have          |
+| a call `f(a1, ...)`                     | the type of `r` in `r = body(a1, ...)` (see below)      |
 
 Each operator is computed at a width at which it cannot wrap, its operands
 zero-extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
 {100}:bv[8]` is `{300}:bv[9]`. `n` shows the casts this implies.
 
-A function is a Boolean function: one type for its result and all its
-parameters, as under `overflow on`, and a type written on the head,
-`f(x):bv[8] := x'`, types the parameters too. Under `overflow off` a
-function cannot do arithmetic, a present limitation: a definition whose
-head or body holds `+`, `-`, `*`, `/`, `%`, `<<` or `>>` is refused (Boolean
-operators, complement, casts, `min` and `max` are fine). Write a predicate,
-which is a formula and may do arithmetic, `p(a:bv[8], r:bv[16]) := a * a =
-r`, or write the expression in place. A function defined under `overflow
-on` keeps its arithmetic when called under `overflow off`.
+Under `overflow off` a function (a definition whose body is a term) is not
+a rewrite rule with one type: it is *eliminated into formulas*. Its body
+gives the formula `r = body`, and a call is replaced, at the atom that holds
+it, by the body with the arguments put in for the parameters. So
+
+```
+overflow off. f(x:bv[8]) := x + 1. sat f(a:bv[8]) = {256}:bv[9]
+```
+
+decides the atom `a + 1 = {256}:bv[9]` (T, with `a = 255`), and the type of
+a call is the type of `r` in `r = body(a)`: here `bv[9]`. The rules that
+follow from this:
+
+* The definition is typed once, as the formula `r = body`: a type error of
+  the body is reported there, and `defs` shows the result type when the
+  parameter types decide it (`bv[9]` above), or says that it is decided at
+  each call (`f(x) := x + 1`).
+* A type written on the head, `f(x:bv[8]):bv[9] := x + 1`, is the result
+  type, checked against the body; a type written on a call,
+  `f(a):bv[9]`, is checked against it too. A typed parameter types its
+  argument: an argument of another width is a type error.
+* An atom that holds a division by 0 is false as a whole and its negation
+  true, as when the body is written in place:
+  `f(x:bv[8]) := {5}:bv[8] / x. valid !(f({0}:bv[8]) = {0}:bv[8])` is T.
+* Bound variables of the body are renamed apart from the arguments, and an
+  argument that is not a variable or a constant, whose parameter occurs
+  more than once in the body, is named once: `A[f(a + b)]` becomes
+  `ex p (p = a + b && A[body(p)])`.
+* A recurrence `f[n](x) := f[n-1](x) + 1` with `f[0](x) := x` is unrolled
+  at a call whose offset is a number. A family has one result type, so this
+  one is a type error (each step adds a bit); write
+  `f[n](x:bv[4]):bv[4] := (bv[4]) (f[n-1](x) + {1}:bv[4])`. A call whose
+  offset is not a number, and a fixed-point call without an offset, are
+  refused.
+* A function keeps the mode of its definition: one defined under `overflow
+  off` and called under `overflow on` is typed by the width rule at the
+  call (its arguments must then have known types), and one defined under
+  `overflow on` keeps its wrapping arithmetic under `overflow off`.
+* A head that matches a pattern (`f({1}:bv[8]) := ...`) stays a rewrite
+  rule of one type, and may not do arithmetic; a call cannot have a
+  fallback, and cannot be a shift amount (that must be a written constant).
 
 These are type errors, each with what to write instead:
 
