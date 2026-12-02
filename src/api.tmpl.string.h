@@ -562,6 +562,11 @@ result<interpreter<node>> api<node>::get_interpreter(
 			return r;
 		}
 		r = get_interpreter(spec, options);
+		// the early-time rule (early_time.h), while its warnings are
+		// switched on: a read the rule makes false
+		if (r.has_value() && early_time_warnings_on())
+			if (auto w = early_time_warning<node>(spec.as_written());
+				!w.empty()) r.warning(w);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

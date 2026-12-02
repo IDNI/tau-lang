@@ -851,6 +851,14 @@ result<codegen_result> gen_spec(
 	// (trailing '.', stream/rec-relation definitions) -- through the same
 	// nso_rr/normalizer pipeline get_interpreter uses.
 	using tau_api = api<Node>;
+	// the early-time rule (early_time.h), while its warnings are
+	// switched on: a read the rule makes false
+	if (early_time_warnings_on()) {
+		tau_spec<Node> checked;
+		if (checked.parse(spec_src) && checked.get().has_value())
+			if (auto w = early_time_warning<Node>(checked.as_written());
+				!w.empty()) r.warning(w);
+	}
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");

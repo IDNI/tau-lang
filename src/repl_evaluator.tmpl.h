@@ -1683,6 +1683,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 	}
 	auto t = result.get_shaped_tree2();
 	auto& defs = definitions<node>::instance();
+	tref as_written = nullptr;
 	typename tau::get_options opts = {
 		.infer_ba_types = true,
 		.use_default_types = false,
@@ -1690,10 +1691,12 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
-		.session_type_defs = &type_defs
+		.session_type_defs = &type_defs,
+		.as_written = &as_written
 	};
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);
+	cli_as_written_ = as_written ? tau::geth(as_written) : htref{};
 	if (!bound) {
 		error = true;
 		if (!r.has_error())
@@ -1885,6 +1888,43 @@ void repl_evaluator<BAs...>::fragment_cmd(const tt& n) {
 	}
 }
 
+/** @internal @copydoc repl_evaluator::early_time_warn_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::early_time_warn_cmd() const {
+	if (!early_time_warnings_on() || !cmd_as_written_) return;
+	tref cmd = cmd_as_written_;
+	subtree_map<node, tref> held;
+	for (tref h : tau::get(cmd).select_top(is<node, tau::history>))
+		if (auto v = history_retrieve(tt(h), true); v)
+			held[h] = v.value().first->get();
+	if (!held.empty()) cmd = rewriter::replace<node>(cmd, held);
+	if (auto w = early_time_warning<node>(cmd); !w.empty())
+		print_warning(w);
+}
+
+/** @internal @copydoc repl_evaluator::explicit_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
+	// the argument as written: a forward reference is still one there
+	tref arg = n[1].get();
+	if (cmd_as_written_) {
+		const auto& c = tau::get(tau::get(cmd_as_written_).first());
+		if ((c.is(tau::explicit_cmd) || c.is(tau::explicit_valid_cmd))
+			&& c.children_size() > 1)
+			arg = c.child(1);
+	}
+	if (tau::get(arg).is(tau::history)) {
+		auto v = history_retrieve(tt(arg));
+		if (!v) { error = true; return; }
+		arg = v.value().first->get();
+	}
+	auto res = rewrite_explicit_time<node>(arg, as_valid);
+	if (!res.has_value()) { fail(res); return; }
+	out << early_time_str<node>(res.value()) << "\n";
+}
+
 /** @internal @copydoc repl_evaluator::eval_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -1920,6 +1960,21 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 		command.value_tree().print_tree(out << "tree: ") << "\n";
 	}
 #endif // DEBUG
+	// the early-time rule (early_time.h): the commands that take a
+	// specification warn about a read the rule makes false, while its
+	// warnings are switched on
+	switch (command_type) {
+	case tau::sat_cmd: case tau::valid_cmd: case tau::unsat_cmd:
+	case tau::realizable_cmd: case tau::unrealizable_cmd:
+	case tau::unrealizable_core_cmd: case tau::explain_cmd:
+	case tau::run_cmd: case tau::ltl_cmd: case tau::normalize_cmd:
+	case tau::dnf_cmd: case tau::cnf_cmd: case tau::nnf_cmd:
+	case tau::mnf_cmd: case tau::onf_cmd: case tau::qelim_cmd:
+	case tau::solve_cmd: case tau::lgrs_cmd: case tau::def_rr_cmd:
+		early_time_warn_cmd();
+		break;
+	default: break;
+	}
 	tref result = 0;
 	switch (command_type) {
 	case tau::quit_cmd:           return out << "Quit.\n", 1;
@@ -2010,6 +2065,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::select_cmd:         result = select_cmd(command); break;
 	// type inspection and session management
 	case tau::whatis_cmd:         result = whatis_cmd(command); break;
+	case tau::explicit_cmd:       explicit_cmd(command, false); break;
+	case tau::explicit_valid_cmd: explicit_cmd(command, true); break;
 	case tau::reset_cmd:          reset_cmd(); break;
 	case tau::comment:            break;
 	// error handling
@@ -2267,9 +2324,18 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	auto tau_spec = tt(cli);
 	int quit = 0;
 	if (tau_spec) {
+		// the same commands as written, in the same order
+		htref aw_pin = cli_as_written_;
+		trefs aw = aw_pin ? (tt(aw_pin->get()) || tau::cli_command
+			|| tt::refs) : trefs{};
 		auto commands = tau_spec || tau::cli_command;
-		for (const auto& cmd : commands())
+		size_t i = 0;
+		for (const auto& cmd : commands()) {
+			cmd_as_written_ = i < aw.size() ? aw[i] : nullptr;
+			++i;
 			if (quit = eval_cmd(cmd); quit == 1) break;
+		}
+		cmd_as_written_ = nullptr;
 	} else if (!error) return 2;
 	return quit;
 }
@@ -2369,6 +2435,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 
 		<< "Inspection commands:\n"
 		<< "  whatis                  show the inferred type of a Tau expression\n"
+		<< "  explicit                write the start of each statement into a specification\n"
 		<< "\n"
 
 		<< "Substitution and instantiation command:\n"
@@ -2590,6 +2657,20 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  lgrs <repl_history>     computes a LGRS for the equation stored at the specified repl history position\n"
 		<< "\n";
 		break;
+	case tau::explicit_sym: out
+		<< "the explicit command prints a specification with the step each of its\n"
+		<< "statements starts at today written into it: a guard [t > k-1] or a\n"
+		<< "forward shift of every stream offset, so that no stream is read at a\n"
+		<< "step before 0 (see Lookback initialization in the README)\n"
+		<< "\n"
+		<< "usage:\n"
+		<< "  explicit <tau>           prints the given specification rewritten\n"
+		<< "  explicit <repl_history>  prints the specification stored at the given history position rewritten\n"
+		<< "\n"
+		<< "explicit reads the specification as sat, realizable and run read it;\n"
+		<< "explicit_valid reads it as valid does, by the clauses of its negation\n";
+		break;
+	case tau::explicit_valid_sym: help(tau::explicit_sym); break;
 	case tau::whatis_sym: out
 		<< "the whatis command shows the inferred type of a Tau expression\n"
 		<< "\n"
