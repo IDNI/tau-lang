@@ -118,14 +118,14 @@ add_multiline_repl_test(interpreter_paths-step_budget_rejected_value_reasks
 # With no input to read, the run of a specification file asks to continue
 # after each step; q ends it.
 add_raw_repl_test(interpreter_paths-spec_file_idle_quit
-	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"o1\\[2\\] := T"
 	FAIL_REGEX "Execution step: 3|Error" REQUIRES hostfs)
 
 # A tuple-typed console input of a specification file is read as one wire
 # literal from stdin and echoed back through the tuple output.
 add_raw_repl_test(interpreter_paths-spec_file_tuple_console_input
-	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\no[t] = i[t].\\n' > $d/p.tau && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} $d/p.tau -q; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\no[t] = i[t].\\n' > \"$d/p.tau\" && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} \"$d/p.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
 	REQUIRES hostfs)
 
@@ -227,7 +227,7 @@ add_multiline_repl_test(interpreter_paths-data_game_output_file_cannot_open
 # node mount of a wasm build does not pass the refusal of /dev/full on.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
 	add_raw_repl_test(interpreter_paths-spec_file_output_write_fails
-		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} $d/s.tau; rm -rf $d; exit 0"
+		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; rm -rf \"$d\"; exit 0"
 		"failed to write to the output stream \\(name=o1\\).*Execution stopped on a failed step"
 		NO_FAIL_REGEX REQUIRES hostfs)
 endif()
