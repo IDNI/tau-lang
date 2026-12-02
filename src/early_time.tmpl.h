@@ -577,6 +577,11 @@ struct plan {
 	// a sometimes read with negative polarity: the rewrite puts it into
 	// the always part
 	bool negated_sometimes = false;
+	// no statement is shifted forward: beside an always statement in an
+	// alternative the forward read would make the rewrite refuse its own
+	// output (third review: F (o1[t-1] = o1[t]) && ((G o3[t] = 0) ||
+	// (G o2[t] = 0)) was shifted to F (o1[t] = o1[t+1]) && ...)
+	bool no_shift = false;
 	// The always statements inside a disjunction (G read positively, F read
 	// negatively, a bare formula), each with the disjunctions above it
 	// (id, side) and its deepest lookback.
@@ -606,7 +611,8 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 	// a top-level conjunct of its own is delayed alone by the forward
 	// shift; inside a disjunction the shift would delay the alternatives
 	// together, and on a finite trace it moves the end
-	if (kind == start_kind::own && top && !p.finite && shiftable<node>(s))
+	if (kind == start_kind::own && top && !p.finite && !p.no_shift
+		&& shiftable<node>(s))
 		return shift_forward<node>(s, k);
 	if (is_g) return always_from<node>(s, k);
 	if (is_f) return sometimes_from<node>(s, k);
@@ -785,8 +791,9 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 			"alternative of a disjunction: today's engine moves the start "
 			"of the clause" };
 	// a shifted top-level statement beside a guarded alternative would
-	// still start with it today
-	if (!members.empty() && !p.alternatives.empty()) p.all_shift = false;
+	// still start with it today, and a forward read written there would
+	// make a second rewrite refuse: guard, do not shift
+	if (!p.alternatives.empty()) p.all_shift = false, p.no_shift = true;
 	p.all_shift = p.all_shift && !p.finite;
 	p.rebuild = true;
 	tref r = visit<node>(fm, pos, false, pos, p, members);
