@@ -440,3 +440,74 @@ add_repl_test(sat_cmd-bv_successor_wraps
 	"sat all x x + { 1 } > x:bv[4]" ": F" REQUIRES bv)
 add_repl_test(sat_cmd-bv_successor_widened
 	"sat all x x + { 1 } > x:bv[4]" ": T" FLAGS --bv-widening REQUIRES bv)
+
+# An uninterpreted constant inside a tau constant is the constant outside it:
+# once its value is fixed the block is empty or not, and that is a condition
+# on the value, which the formula around the block reads.
+add_repl_test(sat_cmd-block_condition_reaches_the_formula
+	"sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" ": F" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_empty_block
+	"sat { <:c>:sbf != 0 }:tau = 0" ": T" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_nested_block
+	"sat <:c>:sbf = 0 && {{ <:c>:sbf != 0 }:tau != 0 }:tau != 0" ": F" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_complement
+	"sat <:c>:sbf = 0 && { <:c>:sbf = 0 }:tau' != 0" ": F" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_two_blocks
+	"sat { <:c>:sbf != 0 }:tau != 0 && { <:c>:sbf = 0 }:tau != 0" ": F" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_two_blocks_meet
+	"sat {<:c>:sbf = 1}:tau | {<:c>:sbf = 0}:tau = 0" ": T" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_definition_body
+	"sat <:d>:sbf != 0 && { g(x:sbf) := x = <:d>. g(0:sbf) }:tau != 0" ": F" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_bv
+	"sat <:c>:bv[2] = {1}:bv[2] && { <:c>:bv[2] > {2}:bv[2] }:tau != 0" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-block_condition_qlt
+	"sat <:c>:qlt = {1}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0" ": F" REQUIRES qlt)
+add_repl_test(sat_cmd-block_condition_tau
+	"sat <:c>:tau = 0 && { <:c>:tau != 0 }:tau != 0" ": F")
+add_repl_test(sat_cmd-block_condition_valid
+	"valid { <:c>:sbf != 0 }:tau != 0 || <:c>:sbf = 0" ": T" REQUIRES sbf)
+# A block without streams is 1 or 0 by its formula at the constant's value,
+# so a comparison that reads it is the case split on that formula: at c = 0
+# the block below is 1, at c != 0 it is 0, so it never equals c.
+add_repl_test(sat_cmd-block_condition_constant_equals_its_block
+	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": F")
+add_repl_test(sat_cmd-block_condition_constant_equals_its_block_trace
+	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": F" FLAGS --ba-complement trace)
+add_repl_test(sat_cmd-block_condition_tau_one
+	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": F")
+add_repl_test(sat_cmd-block_condition_tau_one_trace
+	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": F"
+	FLAGS --ba-complement trace)
+add_repl_test(sat_cmd-block_condition_constant_differs_from_its_block
+	"sat <:c>:tau != { <:c>:tau = 0 }:tau" ": T")
+add_repl_test(sat_cmd-block_condition_inside_a_term
+	"sat <:c>:sbf = 0 && ({ <:c>:sbf != 0 }:tau | <:d>:tau) = 1 && <:d>:tau = 0" ": F"
+	REQUIRES sbf)
+# A block whose streams are nonempty for every value leaves the condition of
+# its other part.
+add_repl_test(sat_cmd-block_condition_beside_streams
+	"sat { always o1[t]:sbf = <:c> && <:c>:sbf = 0 }:tau != 0 && <:c>:sbf = 1" ": F"
+	REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_beside_streams_met
+	"sat { always o1[t]:sbf = <:c> && <:c>:sbf = 0 }:tau != 0 && <:c>:sbf = 0" ": T"
+	REQUIRES ltlsynt sbf)
+# A block that reads the constant together with an input is nonempty for some
+# values only (here c = 0); that condition is not computed yet, so the answer
+# is UNKNOWN, never the T a value chosen for the block alone would give.
+add_repl_test(sat_cmd-block_condition_with_streams_unknown
+	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 1" "UNKNOWN"
+	NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+add_repl_test(solver_cmd-block_condition_with_streams_is_no_unsat
+	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0" "not supported yet"
+	FAIL_REGEX "no solution" REQUIRES ltlsynt sbf)
+add_repl_test(normalize_cmd-block_condition
+	"normalize <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" ": F" REQUIRES sbf)
+add_repl_test(solver_cmd-block_condition_no_solution
+	"solve <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "no solution"
+	NO_FAIL_REGEX REQUIRES sbf)
+add_repl_test(solver_cmd-block_condition_chooses_the_constant
+	"solve { <:c>:sbf != 0 }:tau != 0" "<:c> := "
+	FAIL_REGEX "<:c> := \\{ 0 \\}|rror" REQUIRES sbf)
+add_repl_test(run_cmd-block_condition_refuses_the_run
+	"run 2 steps G(o1[t]:sbf = <:c>:sbf && <:c> = 1 && {<:c>:sbf = 0}:tau != 0)"
+	"unsat" NO_FAIL_REGEX REQUIRES sbf)

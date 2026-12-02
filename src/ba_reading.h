@@ -23,6 +23,23 @@ struct tau_ba_trace_scope {
 	tau_ba_trace_scope& operator=(const tau_ba_trace_scope&) = delete;
 };
 
+/**
+ * @brief Depth of a run's step or update in progress (run_values_scope).
+ * The tau-typed values a run reads there, its inputs and updates among
+ * them, are decided as before: a constant `<:c>` they read is not replaced
+ * by the condition it places on the value (tau_zero_condition), since the
+ * run does not hand the values it has chosen to its inputs yet.
+ */
+inline unsigned run_values_depth = 0;
+
+/// Marks a run's step or update for its lifetime (run_values_depth).
+struct run_values_scope {
+	run_values_scope() { ++run_values_depth; }
+	~run_values_scope() { --run_values_depth; }
+	run_values_scope(const run_values_scope&) = delete;
+	run_values_scope& operator=(const run_values_scope&) = delete;
+};
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__BA_READING_H__

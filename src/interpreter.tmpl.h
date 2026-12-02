@@ -2310,6 +2310,8 @@ interpreter<node>::step(const assignment<node>& values)
 {
 	// the trace reading of tau-typed values, as in make_interpreter
 	tau_ba_trace_scope trace_reading;
+	// the values the step reads keep their reading of constants
+	run_values_scope run_values;
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<step_result> r;
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
@@ -4396,6 +4398,7 @@ template <NodeType node>
 result<bool> interpreter<node>::update(tref update) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	tau_ba_trace_scope trace_reading;
+	run_values_scope run_values;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
 	auto plan = r.merge_take(plan_update(update));

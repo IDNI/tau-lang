@@ -202,9 +202,14 @@ program_set_verdict(parameter_shared_by_two_leaves
 add_repl_test(program_set-parameter_shared_by_two_leaves_universal
 	"realizable ${_equal_c} & { always o1[t]:sbf != <:c> }:tau" ": F\n"
 	NO_TRACE ENV TAU_LTL_PARAMETERS=universal REQUIRES ltlsynt sbf)
-# the equalities of the Tau algebra read the option too
+# the equalities of the Tau algebra read the option too; under the
+# existential reading the set is empty exactly when c != 1, which some value
+# satisfies (the constant outside and inside the block is one symbol)
 add_repl_test(program_set-parameter_constant_one_some_value
-	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" ": F\n"
+	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" ": T\n"
+	NO_TRACE REQUIRES sbf)
+add_repl_test(program_set-parameter_constant_one_fixed_value
+	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0 && <:c>:sbf = 1" ": F\n"
 	NO_TRACE REQUIRES sbf)
 add_repl_test(program_set-parameter_constant_one_every_value
 	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" ": T\n"

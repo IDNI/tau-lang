@@ -3051,6 +3051,35 @@ closed. Note that when executing a specification containing uninterpreted consta
 they are currently assigned a default value in a suitable way and the specification
 is then executed with those assignments.
 
+An uninterpreted constant is one symbol for the whole query: inside a
+constant of type tau, at any depth and in the bodies of its definitions, it
+denotes the value it denotes outside. Once that value is fixed, a tau
+constant that reads it is empty or not, so `{ <:c>:sbf != 0 }:tau != 0`
+says `<:c> != 0`, and the formula around the block reads it as that
+condition:
+
+```
+tau> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
+%1: F
+tau> sat { <:c>:sbf != 0 }:tau = 0
+%2: T
+```
+
+A block without streams is 1 when its formula holds at the value of the
+constant and 0 otherwise, so a comparison that reads it is the case split on
+that formula: `<:c>:tau = { <:c>:tau = 0 }:tau` is unsatisfiable, since the
+block is 1 at `<:c> = 0` and 0 at every other value.
+
+For a block with streams, the condition is computed for the part without
+streams, and
+for a block whose part with streams is nonempty for every value of the
+constant or for none. A block that reads the constant together with
+streams and is nonempty for some values only (`{ always (i1[t]:sbf & <:c> =
+0) }:tau`, nonempty only for `<:c> = 0`) is not supported yet: a decision
+that needs its condition answers `UNKNOWN`. The tau-typed values a run reads
+at a step, its inputs and updates, still decide such a block with a value
+chosen for it alone.
+
 A constant is one value for the whole run, which the program chooses once,
 before the first input. In a specification the game decides, one with a
 liveness part or another full LTL operator, each constant is held in a
