@@ -20,7 +20,6 @@ uconst_bound(ex "sat (ex <:c>:sbf <:c>:sbf != 0) && <:c>:sbf = 0" "${_q}")
 uconst_bound(fall "sat (fall <:c>:sbf <:c>:sbf) = 0 && <:c>:sbf = 1" "${_q}")
 uconst_bound(predicate_parameter
 	"p(<:c>:sbf) := <:c>:sbf = 0. sat p(0:sbf) && <:c>:sbf != 0" "${_d}")
-uconst_bound(ex_untyped "sat (ex <:c> <:c> != 0) && <:c> = 0" "${_q}")
 uconst_bound(all "sat all <:c>:sbf <:c> = 0" "${_q}")
 uconst_bound(fex "sat (fex <:c>:sbf <:c>:sbf) = 1" "${_q}")
 uconst_bound(second_of_two "sat ex x:sbf, <:c>:sbf x = <:c>" "${_q}")
@@ -40,3 +39,32 @@ add_repl_test(uconst_bound-parameter_compared
 	"p(x:sbf) := x = <:c>. sat p(0:sbf) && <:c>:sbf != 0" ": F")
 add_repl_test(uconst_bound-all_variable
 	"sat all x:sbf x & <:c> = 0" ": T")
+
+# A substitution that puts the constant where a variable is bound is refused
+# too: before, `s` printed `fex <:c> <:c> = 1 && <:c> = 0` and `sat %` said T.
+uconst_bound(subst_makes_binder
+	"s ((fex x:sbf x) = 1:sbf && <:c>:sbf = 0) [x:sbf / <:c>:sbf]" "${_q}")
+uconst_bound(inst_makes_binder "i (fall x:sbf x) [x:sbf / <:c>:sbf]" "${_q}")
+# inst replaces variables only
+add_repl_test(uconst_bound-inst_constant_slot
+	"inst <:c>:sbf = 0 [<:c>:sbf / 1:sbf]"
+	"inst replaces a variable; <:c> is a constant"
+	NO_FAIL_REGEX NO_TRACE FLAGS --color false)
+
+# A constant elsewhere in a head, in a bound stream's index, as an actual
+# argument or as a structural match of subst binds nothing.
+add_repl_test(uconst_bound-head_pattern
+	"p(0:sbf & <:c>:sbf) := T. sat p(0:sbf)" ": T")
+add_repl_test(uconst_bound-head_fallback
+	"p(x) fallback <:c>:sbf := T. sat p(0:sbf) fallback <:c>:sbf" ": T")
+add_repl_test(uconst_bound-recurrence_offset "p[<:c>]() := T. sat p[0]()" ": T")
+add_repl_test(uconst_bound-stream_index
+	"normalize ex i1[<:c>]:sbf i1[<:c>] = 0" ": T")
+add_repl_test(uconst_bound-actual_argument
+	"p(x:sbf) := x = 0. sat p(<:c>:sbf) && <:c>:sbf != 0" ": F")
+add_repl_test(uconst_bound-subst_structural
+	"subst <:c>:sbf = 0 [<:c>:sbf / 1:sbf]" ": F")
+# An untyped <:c> after a quantifier keyword is no binder: the grammar keeps
+# constants out of quantified variables, so this is a product of variables.
+add_repl_test(uconst_bound-untyped_is_a_product
+	"nnf all <:c> x = 0" "all&<:c>&x = 0" FLAGS --charvar false)
