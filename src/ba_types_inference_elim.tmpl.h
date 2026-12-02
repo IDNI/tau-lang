@@ -893,10 +893,39 @@ struct eliminator {
 		return ex;
 	}
 
+	// The formula of a body by cases (a cbf): each term that stands where
+	// a formula is expected becomes the atom `r = term`.
+	tref cases_formula(tref c, tref rv) {
+		const auto& t = tau::get(c);
+		const size_t nt = t.get_type();
+		if (nt == tau::cbf || nt == tau::cbf_parenthesis) {
+			tref x = t.first();
+			if (tau::get(x).is(tau::bf))
+				return tau::get(tau::wff, tau::get(tau::bf_eq, rv, x));
+			if (tau::get(x).is(tau::wff)) return x;
+			return cases_formula(x, rv);
+		}
+		trefs ch;
+		for (tref x : t.children()) ch.push_back(tau::get(x).is(tau::wff)
+			? x : cases_formula(x, rv));
+		size_t w = nt == tau::cbf_and ? tau::wff_and
+			: nt == tau::cbf_or ? tau::wff_or
+			: nt == tau::cbf_neg ? tau::wff_neg
+			: nt == tau::cbf_conditional ? tau::wff_conditional : 0;
+		if (!w) {
+			fail("`" + off_str<node>(c) + "` cannot stand in a body by "
+				"cases");
+			return tau::_F();
+		}
+		return tau::get(tau::wff, tau::get(
+			static_cast<typename node::type>(w), ch));
+	}
+
 	// The formula `r = body` that the body @p body of a function gives
 	// its result @p rv.
 	tref body_formula(tref body, tref rv) {
 		const auto& bt = tau::get(body);
+		if (bt.is(tau::cbf)) return cases_formula(body, rv);
 		if (bt.is(tau::wff) || bt.is(tau::capture)) {
 			fail("`" + off_str<node>(body) + "` is not the body of a "
 				"function");
@@ -1183,6 +1212,8 @@ bool elim_is_eliminated(tref def, bool off, const elim_table<node>& table) {
 	if (!head) return false;
 	tref body = t.child(1);
 	const auto& bt = tau::get(body);
+	// a body by cases is a function, eliminated in either mode
+	if (bt.is(tau::cbf)) return true;
 	// a predicate is a formula
 	const bool function = bt.is(tau::bf)
 		|| (!bt.is(tau::wff) && !bt.is(tau::capture)

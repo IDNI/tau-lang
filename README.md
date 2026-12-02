@@ -836,6 +836,23 @@ at its calls in the same way. It may not stand under `fex`/`fall` or on its
 own as the argument of a term command (`n (c ? t : e)` is refused: it has a
 value only inside a formula).
 
+A function body may also be a Boolean combination of formulas in which a
+term stands where a formula is expected: the term is a value, taken where
+the formulas around it hold.
+
+```
+f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x != {0}:bv[2] && x)
+```
+
+The body is reduced to cases by a decision diagram over its conditions
+(in the order they are written). A case with no value makes the atom of a
+call false there, and a case with two values takes the one written first
+(the first one that has a value); both get a warning at the definition
+("f has no value when ...", "f has two values ... when ...; the first
+written, ..., is used"), which says "may" when the solver cannot decide
+whether the case can occur. A value under a negation (`!t`), two values
+joined by `&&`, and a case made of conditions only are refused.
+
 Using this notation, a slightly bigger example of a Tau spec would be
 
 ```

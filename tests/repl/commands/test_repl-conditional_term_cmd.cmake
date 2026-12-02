@@ -102,3 +102,140 @@ add_repl_test(conditional_term-cast_operand
 add_repl_test(conditional_term-in_tau_constant
 	"sat { all x:sbf ((x = 0 ? x : 0) = 0) }:tau = 1"
 	"%1: T" REQUIRES bv)
+# A function body may be a Boolean combination of formulas in which a
+# term stands where a formula is expected (a value, under conditions)
+add_repl_test(conditional_term-guarded_body
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x != {0}:bv[2] && x). valid all c:bv[2] f(c) != {0}:bv[2]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-guarded_same_as_conditional
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x != {0}:bv[2] && x). g(x:bv[2]) := (x = {0}:bv[2] ? {1}:bv[2] : x). valid all c:bv[2] f(c) = g(c)"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-gap_answers_false
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]). sat f({1}:bv[2]) = {1}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-gap_negation_true
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]). valid !(f({1}:bv[2]) = {1}:bv[2])"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-gap_warning
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2])"
+	"f has no value when !\\(x = [{] 0 [}]:bv\\[2\\]\\)" REQUIRES bv)
+# Two values: the first written that has a value is taken (owner: deterministic)
+add_repl_test(conditional_term-overlap_first_written
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x). sat f({0}:bv[2]) = {2}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-overlap_first_written_t
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x). sat f({0}:bv[2]) = {1}:bv[2]"
+	"%1: T" REQUIRES bv)
+# the same body with the two cases swapped answers by the other value
+add_repl_test(conditional_term-overlap_swapped
+	"f(x:bv[2]) := (x < {2}:bv[2] && {2}:bv[2]) || (x = {0}:bv[2] && {1}:bv[2]) || (x >= {2}:bv[2] && x). sat f({0}:bv[2]) = {2}:bv[2]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-overlap_warning
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x)"
+	"f has two values [{] 1 [}]:bv\\[2\\] and [{] 2 [}]:bv\\[2\\] when .*the first written, [{] 1 [}]:bv\\[2\\], is used" REQUIRES bv)
+add_repl_test(conditional_term-overlap_equal_terms_no_warning
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {1}:bv[2]) || (x >= {2}:bv[2] && x)"
+	"\\[1\\] f" REQUIRES bv)
+add_repl_test(conditional_term-infeasible_overlap_no_warning
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x = {1}:bv[2] && {2}:bv[2]) || (x != {0}:bv[2] && x != {1}:bv[2] && x)"
+	"\\[1\\] f" REQUIRES bv)
+add_repl_test(conditional_term-infeasible_paths_no_warning
+	"f(x:bv[2]) := (x < {1}:bv[2] && {0}:bv[2]) || (!(x = {0}:bv[2]) && {1}:bv[2])"
+	"\\[1\\] f" REQUIRES bv)
+add_repl_test(conditional_term-mixed_type_conditions
+	"f(x:bv[8], y:sbf) := (x > {5}:bv[8] && y) || (x <= {5}:bv[8] && y'). sat f({3}:bv[8], {a}:sbf) = {a}:sbf'"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-leaf_of_second_type
+	"f(x:bv[8], y:sbf) := (x > {5}:bv[8] && x) || (x <= {5}:bv[8] && y)"
+	"expected :bv\\[8\\], found :sbf" ${_err} REQUIRES bv)
+add_repl_test(conditional_term-arith_leaf_off
+	"overflow off. f(x:bv[2]) := (x = {0}:bv[2] && x + {1}:bv[2]) || (x != {0}:bv[2] && (bv[3]) (x * {1}:bv[2])). sat f({3}:bv[2]) = {3}:bv[3]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-leaf_of_second_width_off
+	"overflow off. f(x:bv[2]) := (x = {0}:bv[2] && x + {1}:bv[2]) || (x != {0}:bv[2] && x * {1}:bv[2])"
+	"have widths 3 and 4" ${_err} REQUIRES bv)
+add_repl_test(conditional_term-negated_leaf_refused
+	"f(x:bv[2]) := (x = {0}:bv[2] && !x) || (x != {0}:bv[2] && x)"
+	"a value under a negation" ${_err} REQUIRES bv)
+add_repl_test(conditional_term-conjunction_of_leaves_refused
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2] && {1}:bv[2]) || (x != {0}:bv[2] && x)"
+	"two values joined by &&" ${_err} REQUIRES bv)
+add_repl_test(conditional_term-conditions_only_case_refused
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || x != {0}:bv[2]"
+	"a case made of conditions only" ${_err} REQUIRES bv)
+add_repl_test(conditional_term-nested_conditional_combination
+	"f(x:bv[2], y:bv[2]) := (x = {0}:bv[2] || y = {0}:bv[2]) ? {0}:bv[2] : x. valid all a:bv[2] all b:bv[2] (f(a, b) = {0}:bv[2] <-> (a = {0}:bv[2] || b = {0}:bv[2]))"
+	"%1: T" REQUIRES bv)
+# The choice is a function of the text: the same with renamed parameters
+# and after unrelated definitions
+add_repl_test(conditional_term-renamed_parameters
+	"f(u:bv[2]) := (u = {0}:bv[2] && {1}:bv[2]) || (u < {2}:bv[2] && {2}:bv[2]) || (u >= {2}:bv[2] && u). n f({0}:bv[2]) = w"
+	"%1: w = [{] 1 [}]:bv\\[2\\]" REQUIRES bv)
+add_repl_test(conditional_term-renamed_parameters_x
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x). n f({0}:bv[2]) = w"
+	"%1: w = [{] 1 [}]:bv\\[2\\]" REQUIRES bv)
+add_repl_test(conditional_term-loaded_second
+	"g(z:sbf) := z'. n g({a}:sbf) = 0. f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x). n f({0}:bv[2]) = w"
+	"%2: w = [{] 1 [}]:bv\\[2\\]" REQUIRES bv)
+# Rows of the acceptance table of runs/codex/design/cbf_design_2.md
+add_repl_test(conditional_term-astra_82_first_written
+	"f() := {3}:bv[2] || {1}:bv[2]. sat f() = {1}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_83
+	"f() := {2}:bv[2] || {1}:bv[2]. sat f() != {2}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_85
+	"f(x:bv[2]) := x || {0}:bv[2]. sat f({2}:bv[2]) = {0}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_86
+	"f(x:bv[2]) := (x <= {1}:bv[2] && {3}:bv[2]) || (x >= {1}:bv[2] && {1}:bv[2]). sat f({1}:bv[2]) = {1}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_87
+	"f(x:bv[2]) := (x = {0}:bv[2] && {0}:bv[2]) || (x != {0}:bv[2] && {2}:bv[2]) || {1}:bv[2]. sat f({2}:bv[2]) = {1}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_88_undefined_first_skipped
+	"overflow off. f(d:bv[2]) := {2}:bv[2] / d || {0}:bv[2]. sat f({1}:bv[2]) = {0}:bv[2]"
+	"%1: F" REQUIRES bv)
+# a first value without a value (a zero divisor) gives way to the next
+add_repl_test(conditional_term-astra_88b_undefined_first_at_zero
+	"overflow off. f(d:bv[2]) := {2}:bv[2] / d || {0}:bv[2]. sat f({0}:bv[2]) = {0}:bv[2]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-astra_90
+	"f() := {2}:bv[2] || {1}:bv[2]. valid !(f() = {1}:bv[2])"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-astra_91
+	"f() := {2}:bv[2] || {1}:bv[2]. h(x:bv[2]) := x'. sat h(f()) = {2}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_92
+	"g() := {2}:bv[2] || {1}:bv[2]. h() := (g() = {2}:bv[2] && {3}:bv[2]) || {0}:bv[2]. sat h() = {0}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_93_fex
+	"f(x:bv[2]) := {2}:bv[2] || {1}:bv[2]. sat (fex x:bv[2] f(x)) != {2}:bv[2]"
+	"%1: F" REQUIRES bv)
+add_repl_test(conditional_term-astra_nested_choice
+	"overflow off. g() := {0}:bv[2] || {1}:bv[2]. h() := {2}:bv[2] / g() || {3}:bv[2]. sat h() = {3}:bv[2]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-astra_101_case_split
+	"r(x:bv[2]) := (x = {0}:bv[2] ? ({2}:bv[2] || {1}:bv[2]) : ({1}:bv[2] || {2}:bv[2])). valid all x:bv[2] ((x = {0}:bv[2] && r(x) = {2}:bv[2]) || (x != {0}:bv[2] && r(x) = {1}:bv[2]))"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-astra_99_rename
+	"pick(a:bv[2], z:bv[2]) := z || a. sat pick({1}:bv[2], {2}:bv[2]) = {2}:bv[2]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-astra_99_rename_b
+	"pick(z:bv[2], a:bv[2]) := a || z. sat pick({1}:bv[2], {2}:bv[2]) = {2}:bv[2]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-astra_98_order_a
+	"f() := {2}:bv[2] || {1}:bv[2]. g() := {1}:bv[2] || {2}:bv[2]. sat f() = {2}:bv[2] && g() = {1}:bv[2]"
+	"%1: T" REQUIRES bv)
+add_repl_test(conditional_term-astra_98_order_b
+	"g() := {1}:bv[2] || {2}:bv[2]. f() := {2}:bv[2] || {1}:bv[2]. sat f() = {2}:bv[2] && g() = {1}:bv[2]"
+	"%1: T" REQUIRES bv)
+# reordering the conditions does not change the value
+add_repl_test(conditional_term-astra_reorder_conditions
+	"f(x:bv[2]) := (x != {0}:bv[2] && x) || (x = {0}:bv[2] && {1}:bv[2]). g(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x != {0}:bv[2] && x). valid all c:bv[2] f(c) = g(c)"
+	"%1: T" REQUIRES bv)
+# a stored body by cases used by later commands (the specifications built
+# from the session bring it back), with its normal form
+add_repl_test(conditional_term-stored_body_by_cases_used_later
+	"r(x:bv[2]) := x = {0}:bv[2] ? {2}:bv[2] || {1}:bv[2] : {1}:bv[2] || {2}:bv[2]. n r(a:bv[2]) = w. sat r({0}:bv[2]) = {2}:bv[2]"
+	"%1: w = [{] 2 [}]:bv\\[2\\] && a = 0 [|][|] a != 0 && w = [{] 1 [}]:bv\\[2\\].*%2: T" REQUIRES bv)
