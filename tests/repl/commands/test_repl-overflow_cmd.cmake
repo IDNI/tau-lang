@@ -565,3 +565,6 @@ if(NOT CMAKE_HOST_WIN32)
 		"overflow off. p[\\$k]() := (bv[3]) ({2}:bv[2] << {1}:bv[2]) = (bv[3]) (0:bv[2] & i1[\\$k]:bv[2]). sat p[0]()"
 		"%1: F" REQUIRES bv)
 endif()
+add_repl_test(overflow_cmd-review5_parameter_types_across_a_directive
+	"n { f(x:bv[2]) := x. overflow off. f(0) = 0:bv[2] }:tau" "%1: 1"
+	REQUIRES bv)

@@ -1410,6 +1410,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	std::map<off_signature, std::vector<size_t>>& params,
 	const type_inference_options& options)
 {
+	using tau = tree<node>;
 	auto seeded = [&](type_scoped_resolver<node>& resolver) {
 		// We only insert io streams into the global scope
 		for (auto [var, type] : global) {
@@ -1422,7 +1423,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	if (!arith_overflow_off) {
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
-		return infer_ba_types<node>(n, symbols, resolver, options);
+		auto r = infer_ba_types<node>(n, symbols, resolver, options);
+		// the parameter types of the definitions typed here, for the
+		// calls of a later part under `overflow off`
+		if (r.first)
+			for (tref d : tau::get(r.first).select_all(
+					is<node, tau::rec_relation>))
+				if (tref h = unwrap_to_ref<node>(tau::get(d).first()); h)
+					params.insert_or_assign(get_function_signature<node>(h),
+						off_head_params<node>(h));
+		return r;
 	}
 	// The legacy widening pass would widen the exact trees once more:
 	// `overflow off` is refused while it is on, wherever the directive
