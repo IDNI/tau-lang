@@ -129,8 +129,12 @@ static bool reads_definitions(tref t) {
 	return false;
 }
 
+template <typename... BAs>
+static tref expanded_main(const tau_ba<BAs...>& x);
+
 // Whether a literal of the term or formula @p t reads an input stream, or
-// a parameter read universally.
+// a parameter read universally; a literal is read with its definitions
+// applied, since a definition can read an input (`p(x) := G(i1[t] = x)`).
 template <typename... BAs>
 static bool reads_input(tref t) {
 	using node = typename tau_ba<BAs...>::node;
@@ -145,7 +149,7 @@ static bool reads_input(tref t) {
 		if (!is_tau_type<node>(tc.get_ba_type())) continue;
 		auto cst = tc.get_ba_constant();
 		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
-			e && reads_input<BAs...>(element_main(*e))) return true;
+			e && reads_input<BAs...>(expanded_main(*e))) return true;
 	}
 	return false;
 }
