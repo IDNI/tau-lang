@@ -479,6 +479,9 @@ endif()
 # on one line the constant is typed before `set` runs: the option is refused
 # 2. widths
 # 3. zero divisors
+add_repl_test(overflow_cmd-review4_zero_width_side_keeps_its_guard
+	"overflow off. sat 0 / {0}:bv[2] = 0. sat !(0 / {0}:bv[2] = 0). sat {2}:bv[2] % 0 = 0"
+	"%1: F.*%2: T.*%3: F" REQUIRES bv)
 # 4. history keeps the mode it was computed in
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----

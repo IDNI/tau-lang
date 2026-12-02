@@ -1316,6 +1316,9 @@ struct off_typer {
 		if (zero) t = top_zero_type();
 		trefs ch;
 		for (int s : sides) {
+			// a side of width 0 is built as the zero, but its divisions
+			// keep their conditions
+			if (zero) zero_guards(s);
 			tref e = zero
 				? wrap(tau::get(node::ba_typed(tau::bf_f, t)), t)
 				: fit(s, t);
