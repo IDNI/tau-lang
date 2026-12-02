@@ -185,7 +185,7 @@ add_repl_test(overflow_cmd-definition_on_used_off
 	"%1: F" REQUIRES bv)
 add_repl_test(overflow_cmd-history_on_used_off
 	"n x:bv[8] + y:bv[8] = z:bv[8]. overflow off. sat (%1) && x = {255}:bv[8] && y = {1}:bv[8] && z = {0}:bv[8]"
-	"%2: T" REQUIRES bv)
+	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-history_off_used_off
 	"overflow off. n x:bv[8] + y:bv[8] = z:bv[9]. sat (%1) && x = {255}:bv[8] && y = {255}:bv[8] && z = {510}:bv[9]"
 	"%2: T" REQUIRES bv)
@@ -520,10 +520,10 @@ add_repl_test(overflow_cmd-review4_cast_keeps_the_undefined_term
 # 4. history keeps the mode it was computed in
 add_repl_test(overflow_cmd-review4_history_division_from_on_refused
 	"n x:bv[2]/y:bv[2]={3}:bv[2]. overflow off. sat (%1) && y:bv[2]=0"
-	"was computed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
+	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. overflow on. sat (%1) && z={7}:bv[3]"
-	"%2: F" REQUIRES bv)
+	"holds arithmetic typed under `overflow off`" FAIL_REGEX "%2:" REQUIRES bv)
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
 add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
@@ -589,3 +589,17 @@ add_repl_test(overflow_cmd-review6_widening_after_a_same_line_reset
 add_repl_test(overflow_cmd-review6_widening_after_an_independent_block
 	"overflow off. T. overflow on. set bv-widening on. get bv-widening"
 	"bv-widening: *true" FAIL_REGEX "cannot be on" REQUIRES bv)
+# history: an entry is used in the mode of its arithmetic, spliced as the
+# typed tree it is
+add_repl_test(overflow_cmd-review6_history_expanded_predicate_from_on
+	"p(x:bv[2],y:bv[2]) := x/y={3}:bv[2]. overflow off. n p(a:bv[2],b:bv[2]). sat (%1) && b:bv[2]=0"
+	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
+add_repl_test(overflow_cmd-review6_history_off_used_off
+	"overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. sat (%1) && z={6}:bv[3]. sat x:bv[2]+y:bv[2]=z:bv[3] && z={6}:bv[3]"
+	"%2: T.*%2: T" REQUIRES bv)
+add_repl_test(overflow_cmd-review6_history_off_used_off_at_the_cap
+	"set bv-max-width 3. overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. sat (%1) && z={6}:bv[3]"
+	"%2: T" REQUIRES bv)
+add_repl_test(overflow_cmd-review6_history_no_arithmetic_both_modes
+	"n x:bv[2] = y:bv[2]. overflow off. sat (%1) && x = {1}:bv[2] && y = {1}:bv[2]"
+	"%2: T" REQUIRES bv)

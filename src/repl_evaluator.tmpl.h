@@ -154,9 +154,8 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o) {
 	auto v = tau::geth(o);
 	// do not add into history if the last history value is the same
-	// (an equal entry keeps the mode it was first stored in)
 	if (!(H.size() && H.back() == v))
-		H.push_back(v), H_off.push_back(opt.overflow_off);
+		H.push_back(v);
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -775,7 +774,6 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	const bool was_running = (bool)running;
 	finish_running();
 	H.clear();
-	H_off.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -1685,29 +1683,24 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
-		// An entry read under the other mode, or under `overflow off`, is
-		// printed so that it reads back with its own meaning: every type
-		// written, every arithmetic operator cast to its own width. A
-		// division typed under `overflow on` has a value at a zero divisor
-		// and none under `overflow off`: such an entry is refused there.
-		const bool entry_off = pos < H_off.size() && H_off[pos];
-		if (opt.overflow_off && !entry_off
-			&& tau::get(H[pos]->get()).find_top([](tref x) {
-				return tau::get(x).is(tau::bf_div)
-					|| tau::get(x).is(tau::bf_mod); }))
+		// The arithmetic of an entry is typed in one mode, which the tree
+		// says (an operator typed under `overflow off` carries the exact
+		// mark): an entry is used only in that mode. Under `overflow off`
+		// it is spliced in as the typed tree it is (make_cli,
+		// history_lookup), never read again from its text.
+		const tref entry = H[pos]->get();
+		if (opt.overflow_off ? off_has_modular_arith<node>(entry)
+			: off_is_exact<node>(entry))
 		{
 			print_error(code::type_error, "the history entry " + ref
-				+ " was computed under `overflow on`, where a division by "
-				"0 has a value; under `overflow off` it has none, so the "
-				"entry cannot be read here. Use it under `overflow on`, or "
-				"write the formula again");
+				+ " holds arithmetic typed under `overflow "
+				+ (opt.overflow_off ? "on" : "off") + "`: use it under `overflow "
+				+ (opt.overflow_off ? "on" : "off") + "`, or write the formula "
+				"again");
 			return std::nullopt;
 		}
-		std::string text;
-		if (opt.overflow_off || entry_off) {
-			print_portable_arith_scope portable;
-			text = tau::get(H[pos]->get()).to_str();
-		} else text = tau::get(H[pos]->get()).to_str();
+		if (opt.overflow_off) continue;
+		const std::string text = tau::get(entry).to_str();
 		out.replace(b, e - b, "(" + text + ")");
 	}
 	return out;
@@ -1755,6 +1748,12 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 	}
 	auto t = result.get_shaped_tree2();
 	auto& defs = definitions<node>::instance();
+	// a history reference left in a formula (under `overflow off`) is the
+	// stored tree itself
+	const std::function<tref(tref)> history_lookup = [this](tref h) -> tref {
+		auto check = history_retrieve(tt(h));
+		return check ? check.value().first->get() : nullptr;
+	};
 	typename tau::get_options opts = {
 		.infer_ba_types = true,
 		.use_default_types = false,
@@ -1762,7 +1761,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
-		.session_type_defs = &type_defs
+		.session_type_defs = &type_defs,
+		.history_lookup = &history_lookup
 	};
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);
