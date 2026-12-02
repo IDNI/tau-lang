@@ -387,6 +387,21 @@ trefs get_leaves(tref n, typename node::type branch) {
 	return leaves;
 }
 
+// The nodes a formula path is read through; the walk stops at any other
+// node. A disjunction is a fork of the paths only when it is reached through
+// conjunctions and disjunctions: a disjunct below a negation is no
+// alternative of the formula (!(X || Y) is not !X || !Y), and the same holds
+// below an implication, an equivalence, an exclusive or and a conditional. A
+// quantifier and a temporal operator keep their body whole too. Such a
+// subformula is one conjunct of every path that reaches it, so the
+// disjunction of the paths is equivalent to the formula whatever its shape.
+template <NodeType node>
+bool is_formula_path_node(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or);
+}
+
 /** @internal @copydoc get_dnf_wff_clauses @endinternal */
 template <NodeType node>
 trefs get_dnf_wff_clauses(tref n) {
@@ -454,11 +469,8 @@ tref expression_paths<node>::iterator::operator*() {
 		}
 		return n;
 	};
-	auto visit = [](tref n) {
-		if (is_temporal_quantifier<node>(n) || is_quantifier<node>(n))
-			return false;
-		else return is_formula<node>(n);
-	};
+	// a formula forks below conjunctions and disjunctions only
+	auto visit = [](tref n) { return is_formula_path_node<node>(n); };
 	tref res = nullptr;
 	if (term) res = pre_order<node>(_expr).apply(f);
 	else res = pre_order<node>(_expr).apply(f, visit, identity);
@@ -543,8 +555,8 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		return n;
 	};
 	auto visit = [&excluded, &term](tref n) {
-		if (!term && is_temporal_quantifier<node>(n)) return false;
-		if (!term && is_quantifier<node>(n)) return false;
+		// the same nodes as operator*, so both meet the same forks
+		if (!term && !is_formula_path_node<node>(n)) return false;
 		if (excluded.contains(n)) return false;
 		else if (!term) return is_formula<node>(n);
 		else return true;
