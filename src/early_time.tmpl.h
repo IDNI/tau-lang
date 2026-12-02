@@ -269,8 +269,16 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 		};
 		if (is_past_op<node>(ot)) {
 			if (stop_at_past) return;
+			// the tester of `a S b` is `b || (a && the state one step
+			// back)`, and that state is false before step 0: `a` is never
+			// asked at step 0, so it is asked from step 1 on; the same for
+			// the left of `a T b`, which is `!(!a S !b)`
+			const bool left_from_1 = ot.is(tau::wff_since)
+				|| ot.is(tau::wff_trigger);
 			for (size_t i = 0; i < ot.children_size(); ++i)
-				go(i, step_set::all());
+				go(i, left_from_1 && i == 0
+					? step_set{ { { 1, early_time_never } } }
+					: step_set::all());
 		} else if (is_future_op<node>(ot)) {
 			for (size_t i = 0; i < ot.children_size(); ++i)
 				go(i, upward(C));
@@ -436,7 +444,10 @@ tref guard_past(tref w) {
 				: ot.is(tau::wff_trigger) ? i == 1
 				: ot.is(tau::wff_historically);
 			const size_t k = deepest_lookback<node>(n);
-			if (k > 0 && (universal
+			// the left operand of S and T is asked from step 1 on (walk)
+			const size_t from = (ot.is(tau::wff_since)
+				|| ot.is(tau::wff_trigger)) && i == 0 ? 1 : 0;
+			if (k > from && (universal
 				? false_steps<node>(n).min() < k
 				: true_steps<node>(n).min() < k))
 			{
