@@ -142,7 +142,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				std::numeric_limits<int_t>::max() / 2);
 			if (value <= max_count) return value;
 			r.error(code::out_of_range,
-				"a step, offset, index, width or count is at most "
+				"numeric literal is out of range: a step, offset, "
+				"index, width or count is at most "
 				+ std::to_string(max_count),
 				{{label::value, std::to_string(value)}});
 			return 0;

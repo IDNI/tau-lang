@@ -14,7 +14,7 @@ include(add_repl_test)
 # count_refused(<name> <command>)
 function(count_refused name command)
 	add_repl_test(count_range-${name} "${command}"
-		"a step, offset, index, width or count is at most 1073741823"
+		"numeric literal is out of range: a step, offset, index, width or count is at most 1073741823"
 		NO_FAIL_REGEX NO_TRACE FLAGS --color false)
 endfunction()
 
@@ -27,6 +27,13 @@ count_refused(clock_bound "sat [t <= 2147483647]")
 count_refused(clock_number_first "sat F [4294967296 = t]")
 count_refused(just_above "sat F [t = 1073741824]")
 count_refused(run_steps "run 4294967297 steps o1[t]:sbf = 0")
+# o1[2147483648] used to print as o1[-2147483648], and f[4294967296] was stored
+# as f[0].
+count_refused(position_sign_bit "sat o1[2147483648]:sbf = 0")
+count_refused(negative_position "sat o1[-2147483649]:sbf = 0")
+count_refused(clock_under_always
+	"sat G ([t = 4294967296] -> o1[t]:sbf = 1) && o1[0]:sbf = 0")
+count_refused(recurrence_index "f[4294967296](x) := x.")
 
 # Numbers within the limit are read as before.
 add_repl_test(count_range-small_clock "sat F [t = 3]" ": T")
