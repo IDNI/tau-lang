@@ -464,3 +464,36 @@ add_repl_test(overflow_cmd-c22_08_qelim_and_sat_agree
 add_repl_test(overflow_cmd-c12_02_realizable_sum_output
 	"overflow off. realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[9])"
 	"%1: T" REQUIRES bv)
+
+# ---- review of 34cb063d4 (runs/codex/review-overflow-inference.md) -------
+# 1. a capture in a stream offset is an index, not a rule pattern: the sum
+# beside it is typed by the width rule (3 + 1 is 4, not 0)
+# `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
+# host has no shell to unescape it
+if(NOT CMAKE_HOST_WIN32)
+	add_repl_test(overflow_cmd-review4_capture_in_an_offset
+		"overflow off. p[\\$k]() := (bv[3]) ({3}:bv[2] + {1}:bv[2]) = (bv[3]) (0:bv[2] & i1[\\$k]:bv[2]). sat p[0]()"
+		"%1: F" REQUIRES bv)
+endif()
+# exact trees are not widened again by the legacy pass
+# on one line the constant is typed before `set` runs: the option is refused
+# 2. widths
+# 3. zero divisors
+# 4. history keeps the mode it was computed in
+
+# ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
+# `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
+# host has no shell to unescape it
+if(NOT CMAKE_HOST_WIN32)
+	add_repl_test(overflow_cmd-review5_capture_in_an_offset_variable_shift
+		"overflow off. p[\\$k](x:bv[2],y:bv[2]) := (bv[3]) (x:bv[2] << y:bv[2]) = (bv[3]) (0:bv[2] & i1[\\$k]:bv[2])"
+		"only a constant amount is supported for now" FAIL_REGEX "\\[1\\] p"
+		REQUIRES bv)
+endif()
+# `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
+# host has no shell to unescape it
+if(NOT CMAKE_HOST_WIN32)
+	add_repl_test(overflow_cmd-review5_capture_in_an_offset_constant_shift
+		"overflow off. p[\\$k]() := (bv[3]) ({2}:bv[2] << {1}:bv[2]) = (bv[3]) (0:bv[2] & i1[\\$k]:bv[2]). sat p[0]()"
+		"%1: F" REQUIRES bv)
+endif()
