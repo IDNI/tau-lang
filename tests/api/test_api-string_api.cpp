@@ -552,6 +552,30 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
+	// A revision that is a term, not a formula, is a parse error, as the
+	// contract of can_extend and update says, also when it has a free
+	// variable. The tip before answered false with the free-variable
+	// warning.
+	TEST_CASE("an update that is a term is a parse error") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto parse_error = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return !verdict.has_value()
+				&& report_has_code(verdict.report(),
+					code::parse_error);
+		};
+		CHECK(parse_error(tau_api::can_extend(i, "y:sbf")));
+		CHECK(parse_error(tau_api::update(i, "y:sbf")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
 	TEST_CASE("with remapped streams") {
 
 		// Remap input and output streams from default console to custom streams

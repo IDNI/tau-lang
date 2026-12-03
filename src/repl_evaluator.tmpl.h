@@ -1405,7 +1405,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	if (spec && reject_free_variables(n[1].get())) return nullptr;
 	tref value = get_spec_as_written(n[1].get());
 	if (!value || reject_unsupported_spec(value)) return nullptr;
-	auto res = decide(value, written_arg(n[1].get()));
+	auto res = decide(value);
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
 	print_warnings(res.report());
@@ -1989,33 +1989,38 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::subst_cmd:          result = subst_cmd(command); break;
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
+	// the warning names the free variables the check read as constants,
+	// with the constants it read them as
 	case tau::sat_cmd: result = verdict_cmd(command,
-		[](tref v, tref written) {
-			auto r = tau_api::sat(v);
+		[](tref v) {
+			typename tau_api::free_variable_reading read;
+			auto r = tau_api::sat(v, read);
 			tau_api::add_sometimes_input_hint(v, r);
-			tau_api::add_free_variable_warning(written, v, r, false);
+			tau_api::add_free_variable_warning(read, r, false);
 			return r;
 		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
-		[](tref v, tref written) {
-			auto r = tau_api::valid(v);
-			tau_api::add_free_variable_warning(written, v, r, true);
+		[](tref v) {
+			typename tau_api::free_variable_reading read;
+			auto r = tau_api::valid(v, read);
+			tau_api::add_free_variable_warning(read, r, true);
 			return r;
 		}); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
-		[](tref v, tref written) {
-			auto r = tau_api::unsat(v);
-			tau_api::add_free_variable_warning(written, v, r, false);
+		[](tref v) {
+			typename tau_api::free_variable_reading read;
+			auto r = tau_api::unsat(v, read);
+			tau_api::add_free_variable_warning(read, r, false);
 			return r;
 		}); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
-		[](tref v, tref) {
+		[](tref v) {
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			return r;
 		}, true); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[](tref v, tref) {
+		[](tref v) {
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			if (r.has_value()) r = !r.value();

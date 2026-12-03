@@ -280,8 +280,7 @@ private:
 	/// @brief Normalize the formula or term in @p n.
 	tref normalize_cmd(const tt& n);
 	/// @brief Decide the specification in @p n with @p decide, one of
-	/// sat, unsat, valid, realizable and unrealizable of the api, called
-	/// with the value and the argument as written (written_arg). A
+	/// sat, unsat, valid, realizable and unrealizable of the api. A
 	/// specification command (@p spec) refuses free variables first.
 	/// @return T or F.
 	template <typename F>
