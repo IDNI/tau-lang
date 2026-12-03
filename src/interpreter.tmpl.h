@@ -240,11 +240,13 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 		const bool highlighting = pretty_printer_highlighting;
 		pretty_printer_highlighting = highlighting
 			&& it->second->shows_highlighting();
-		// a value is one row of the stream, whatever the console shows:
+		// a value is one row of a file, whatever the console shows:
 		// indenting would break a tau value over several lines, which a
-		// reader of the stream takes for several values
+		// reader of the file takes for several values. The console keeps
+		// its indentation, as it keeps its highlighting.
 		const bool indenting = pretty_printer_indenting;
-		pretty_printer_indenting = false;
+		pretty_printer_indenting = indenting
+			&& it->second->shows_highlighting();
 		auto ser = r.merge_take(serialize_constant<node>(ss,
 			output_values.find(io_var)->second, ctx.type_of(vn)));
 		pretty_printer_highlighting = highlighting;
