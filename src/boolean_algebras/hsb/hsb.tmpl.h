@@ -112,7 +112,10 @@ inline std::string hsb_halfspace::to_string() const {
 // hsb_halfspace_pool — method definitions
 // =============================================================================
 
-inline size_t hsb_halfspace_pool::insert(const hsb_halfspace& h) {
+inline size_t hsb_halfspace_pool::insert(const hsb_halfspace& h0) {
+	hsb_halfspace h = h0;
+	while (!h.w.empty() && h.w.back().is_zero()) h.w.pop_back();
+	std::unique_lock lock(mutex_);
 	auto it = index_.find(h);
 	if (it != index_.end()) return it->second;
 	// Index 0 is reserved: hsb_node uses data = 0 as the "no data"
@@ -127,6 +130,7 @@ inline size_t hsb_halfspace_pool::insert(const hsb_halfspace& h) {
 
 inline const hsb_halfspace& hsb_halfspace_pool::get(size_t idx) {
 	static const hsb_halfspace empty{};
+	std::shared_lock lock(mutex_);
 	if (idx >= pool_.size()) {
 		DBG(assert(false));
 		return empty;
@@ -139,6 +143,7 @@ inline size_t hsb_halfspace_pool::complement_index(size_t idx) {
 }
 
 inline size_t hsb_halfspace_pool::size() {
+	std::shared_lock lock(mutex_);
 	// Exclude the reserved sentinel entry at index 0.
 	return pool_.empty() ? 0 : pool_.size() - 1;
 }
