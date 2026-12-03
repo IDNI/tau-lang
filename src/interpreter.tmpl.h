@@ -190,7 +190,12 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				<< " is an open Tau formula, rejected: "
 				<< LOG_FM(wrapped_const);
 			it->second->reject(stream_pos(time_step));
-			return r;
+			return r.with_assert_check_error(code::parse_error,
+				"the input value is an open Tau formula",
+				{{label::value, truncate_for_message(line)},
+				 {label::name, get_var_name<node>(var)},
+				 {label::time_point,
+					get_io_time_point<node>(tau::trim(var))}});
 		}
 		value[var] = wrapped_const;
 	}
@@ -2328,13 +2333,35 @@ interpreter<node>::step(const assignment<node>& values)
 	// cannot see through collect_live_refs, so it is pinned explicitly.
 	maybe_gc(&values);
 
+	// A step that fails commits nothing: its writes to memory are undone,
+	// so a step at the same time point again does not read them.
+	struct memory_undo {
+		assignment<node>& memory;
+		std::vector<std::pair<tref, tref>> undo; // key, previous or null
+		bool committed = false;
+		void set(tref k, tref v) {
+			auto it = memory.find(k);
+			undo.emplace_back(k, it == memory.end() ? nullptr : it->second);
+			memory[k] = v;
+		}
+		void emplace(tref k, tref v) {
+			if (memory.emplace(k, v).second) undo.emplace_back(k, nullptr);
+		}
+		~memory_undo() {
+			if (committed) return;
+			for (auto it = undo.rbegin(); it != undo.rend(); ++it)
+				if (it->second) memory[it->first] = it->second;
+				else memory.erase(it->first);
+		}
+	} mem{ memory };
+
 	bool auto_continue = false;
 	// Save inputs in memory
 	for (const auto& [var, value] : values) {
 		assert(get_io_time_point<node>(tau::trim(var)) <= time_point);
 		// If there is at least one input, continue automatically in execution
 		auto_continue = true;
-		memory[var] = value;
+		mem.set(var, value);
 	}
 
 	bool has_this_stream = has_this_input_stream();
@@ -2355,9 +2382,9 @@ interpreter<node>::step(const assignment<node>& values)
 			tref current_this_stream = build_in_var_at_n<node>(
 				"this", time_point,
 				get_ba_type_id<node>(tau_type<node>()));
-			memory[current_this_stream] =
+			mem.set(current_this_stream,
 				build_bf_ba_constant<node>(*packed,
-					get_ba_type_id<node>(tau_type<node>()));
+					get_ba_type_id<node>(tau_type<node>())));
 			LOG_DEBUG << "The executed spec is fed back as input "
 				<< LOG_FM(current_this_stream);
 		}
@@ -2413,13 +2440,13 @@ interpreter<node>::step(const assignment<node>& values)
 			if (const int_t vt = get_io_time_point<node>(tau::trim(var));
 				vt >= 0 && vt <= time_point)
 			{
-				memory.emplace(var, value);
+				mem.emplace(var, value);
 				// Exclude temporary streams in solution
 				if (!is_excluded_output(tau::trim(var)))
 					global.emplace(var, value);
 			}
 		} else {
-			memory.emplace(var, value);
+			mem.emplace(var, value);
 			global.emplace(var, value);
 		}
 	}
@@ -2520,7 +2547,7 @@ interpreter<node>::step(const assignment<node>& values)
 						if (auto it = fast->find(mo); it != fast->end()
 							&& !global.contains(mo)) {
 							TAU_TRY(tref value, canonicalize_committed_value<node>(it->second));
-							memory.emplace(mo, value);
+							mem.emplace(mo, value);
 							global.emplace(mo, value);
 						}
 			}
@@ -2577,7 +2604,7 @@ interpreter<node>::step(const assignment<node>& values)
 			if (default_ok) {
 				LOG_DEBUG << "Unset output defaults to zero: "
 					<< LOG_FM(ot);
-				memory.emplace(ot, zero_term);
+				mem.emplace(ot, zero_term);
 				global.emplace(ot, zero_term);
 			} else zero_default_missing.push_back(ot);
 		}
@@ -2598,7 +2625,7 @@ interpreter<node>::step(const assignment<node>& values)
 					// Canonicalize like the primary commit loop, or an
 					// uncommon splitter value grows unbounded across steps.
 					TAU_TRY(tref value, canonicalize_committed_value<node>(it->second));
-					memory.emplace(ot, value);
+					mem.emplace(ot, value);
 					global.emplace(ot, value);
 				}
 		} else {
@@ -2622,6 +2649,7 @@ interpreter<node>::step(const assignment<node>& values)
 	}
 	if (global.empty() && announce_no_output)
 		LOG_INFO << "currently no output is specified";
+	mem.committed = true;
 	// update time_point and formula_time_point
 	const int_t completed_time_point = time_point;
 	if (time_point < formula_time_point) {
@@ -3398,7 +3426,10 @@ result<typename interpreter<node>::update_plan>
 		LOG_DEBUG << "The update has a U, R, W, S or T, or a temporal "
 			"operator below a negation: ask the data game of the "
 			"revised spec";
-		return plan_data_game_update(update);
+		auto by_game = plan_data_game_update(update);
+		r.append(std::move(by_game).report());
+		if (!by_game.has_value()) return r;
+		return r.with_assert_check_value(std::move(by_game.value()));
 	}
 
 	// The constant time positions in original_spec need to be replaced by
@@ -3657,67 +3688,16 @@ result<typename interpreter<node>::update_plan>
 		// Here, all update parts were successful
 		// The unbound continuation from start_time is possible for all parts,
 		// so it is safe to swap the current spec by update_unbound.
-		// B1: collect (and thereby validate) the stream maps BEFORE
-		// committing anything -- a failed collect used to leave the
-		// interpreter half-updated (new spec, cleared stream maps),
-		// making every subsequent step() fail on stream lookups. The
-		// collects auto-register unknown console streams and reject
-		// untyped ones, so a rebuild after successful collects cannot
-		// fail on a missing stream.
-		subtree_map<node, size_t> out_stream_ids, in_stream_ids;
-		bool streams_ok = true;
-		for (const auto& [part_alts, _] : current_spec) {
-			for (const htref& alt : part_alts) {
-				auto collected = collect_output_streams(
-					alt->get(), out_stream_ids);
-				if (!collected.has_value()) {
-					update_failures.emplace_back(alt->get(),
-						std::move(collected).report());
-					streams_ok = false;
-					break;
-				}
-			}
-			if (!streams_ok) break;
-		}
-		if (streams_ok) for (const auto& [part_alts, _] : current_spec) {
-			for (const htref& alt : part_alts) {
-				auto collected = collect_input_streams(
-					alt->get(), in_stream_ids);
-				if (!collected.has_value()) {
-					update_failures.emplace_back(alt->get(),
-						std::move(collected).report());
-					streams_ok = false;
-					break;
-				}
-			}
-			if (!streams_ok) break;
-		}
-		if (!streams_ok) continue;
-
-		// Open the revised streams into locals BEFORE anything is
-		// committed, reading this->inputs/input_stream_sources only
-		// as the previous state to reuse from -- a candidate clause
-		// rejected below leaves the interpreter untouched.
-		output_streams<node> new_outputs;
-		input_streams<node>  new_inputs;
-		subtree_map<node, size_t> new_output_sources;
-		subtree_map<node, size_t> new_input_sources;
-		// Inputs first: opening an output file truncates it, and a
-		// candidate whose input is missing must leave it alone.
-		auto built_inputs = build_inputs(in_stream_ids, this->inputs,
-			this->input_stream_sources, new_inputs,
-			new_input_sources);
-		if (!built_inputs.has_value()) {
+		// Open the revised streams BEFORE anything is committed: a
+		// candidate clause rejected here leaves the interpreter as it was.
+		trefs alts_of_spec;
+		for (const auto& [part_alts, _] : current_spec)
+			for (const htref& alt : part_alts)
+				alts_of_spec.push_back(alt->get());
+		auto opened = open_candidate_streams(alts_of_spec);
+		if (!opened.has_value()) {
 			update_failures.emplace_back(clause,
-				std::move(built_inputs).report());
-			continue;
-		}
-		auto built_outputs = build_outputs(out_stream_ids, this->outputs,
-			this->output_stream_sources, new_outputs,
-			new_output_sources, &in_stream_ids);
-		if (!built_outputs.has_value()) {
-			update_failures.emplace_back(clause,
-				std::move(built_outputs).report());
+				std::move(opened).report());
 			continue;
 		}
 		tref updated_spec = spec_partition_fm(current_spec);
@@ -3730,12 +3710,11 @@ result<typename interpreter<node>::update_plan>
 			append_rejected_candidate(r, "the update candidate was "
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
 		}
-		return r.with_assert_check_value(update_plan(
+		r.append(std::move(opened).report());
+		return r.with_assert_check_value(make_update_plan(
 			std::move(current_ubd_ctn),
 			std::move(current_spec), std::move(uf),
-			std::move(new_inputs), std::move(new_outputs),
-			std::move(new_input_sources), std::move(new_output_sources),
-			TAU_TO_STR(updated_spec)));
+			std::move(opened.value()), TAU_TO_STR(updated_spec)));
 	}
 	// No more clause left in update and all clauses are not realizable.
 	// Demote like the accepted-clause path above: no candidate accepted
@@ -4052,35 +4031,15 @@ result<typename interpreter<node>::update_plan>
 				r.merge(std::move(ctn));
 			}
 			if (!executable) continue;
-			subtree_map<node, size_t> out_ids, in_ids;
-			output_streams<node> new_outputs;
-			input_streams<node> new_inputs;
-			subtree_map<node, size_t> new_output_sources,
-				new_input_sources;
-			bool streams_ok = true;
-			auto stream_step = [&](result<bool>&& step) {
-				if (!streams_ok || step.has_value()) return;
-				failures.emplace_back(clause, std::move(step).report());
-				streams_ok = false;
-			};
-			stream_step(collect_output_streams(clause, out_ids));
-			if (streams_ok)
-				stream_step(collect_input_streams(clause, in_ids));
-			// inputs first, as in plan_update: an output file is
-			// truncated when it opens
-			if (streams_ok)
-				stream_step(build_inputs(in_ids, this->inputs,
-					this->input_stream_sources, new_inputs,
-					new_input_sources));
-			if (streams_ok)
-				stream_step(build_outputs(out_ids, this->outputs,
-					this->output_stream_sources, new_outputs,
-					new_output_sources, &in_ids));
-			if (!streams_ok) continue;
-			update_plan plan(std::move(ubt), std::move(parts),
-				std::move(uf), std::move(new_inputs),
-				std::move(new_outputs), std::move(new_input_sources),
-				std::move(new_output_sources), TAU_TO_STR(clause));
+			auto opened = open_candidate_streams(trefs{ clause });
+			if (!opened.has_value()) {
+				failures.emplace_back(clause, std::move(opened).report());
+				continue;
+			}
+			r.append(std::move(opened).report());
+			update_plan plan = make_update_plan(std::move(ubt),
+				std::move(parts), std::move(uf), std::move(opened.value()),
+				TAU_TO_STR(clause));
 			plan.provider = std::make_shared<solve_step_provider<node>>();
 			plan.solution = std::move(sol);
 			r.append(std::move(normalized_rep));
@@ -4115,7 +4074,21 @@ result<typename interpreter<node>::update_plan>
 		return next_w;
 	};
 	// the first candidate whose data game is won
+	// A candidate's witnesses enter ctx for its own game only: each
+	// candidate, and the caller, find ctx as it was. The accepted plan
+	// carries its own copy.
+	const io_context<node> entry_ctx = ctx;
+	struct restore_ctx {
+		io_context<node>& to;
+		const io_context<node>& from;
+		~restore_ctx() { to = from; }
+	} restore{ ctx, entry_ctx };
+	std::vector<std::pair<std::string, size_t>> candidate_witnesses;
 	for (const auto& [given, keeps_goals, last_resort] : candidates) {
+		if (!candidate_witnesses.empty()) {
+			ctx = entry_ctx;
+			candidate_witnesses.clear();
+		}
 		tref alt = given;
 		LOG_DEBUG << "Revised spec candidate for the data game: "
 			<< LOG_FM(alt);
@@ -4168,7 +4141,6 @@ result<typename interpreter<node>::update_plan>
 				continue;
 			}
 			auto& reduction = *reduction_r;
-			auto& gctx = *definitions<node>::instance().get_io_context();
 			for (size_t i = 0; i < reduction.witnesses.size(); ++i) {
 				const size_t wtype = i < reduction.witness_types.size()
 					? reduction.witness_types[i]
@@ -4176,8 +4148,8 @@ result<typename interpreter<node>::update_plan>
 						bool_carrier_type<node>());
 				ctx.add_output(reduction.witnesses[i], wtype,
 					std::make_shared<vector_output_stream>());
-				gctx.add_output(reduction.witnesses[i], wtype,
-					std::make_shared<vector_output_stream>());
+				candidate_witnesses.emplace_back(
+					reduction.witnesses[i], wtype);
 			}
 			witnessed = !reduction.witnesses.empty();
 			alt = reduction.ltl_formula;
@@ -4356,40 +4328,19 @@ result<typename interpreter<node>::update_plan>
 				}
 			}
 		}
-		subtree_map<node, size_t> out_ids, in_ids;
-		output_streams<node> new_outputs;
-		input_streams<node> new_inputs;
-		subtree_map<node, size_t> new_output_sources, new_input_sources;
 		// A stream that cannot be opened rejects this alternative only,
 		// so its report joins the demoted candidate failures.
-		bool streams_ok = true;
-		auto stream_step_failed = [&](result<bool>&& step) {
-			if (step.has_value()) return;
-			failures.emplace_back(alt, std::move(step).report());
-			streams_ok = false;
-		};
 		tref revised = whole(alt);
-		stream_step_failed(collect_output_streams(revised, out_ids));
-		if (streams_ok)
-			stream_step_failed(collect_input_streams(revised, in_ids));
-		// inputs first, as in plan_update: an output file is truncated
-		// when it opens
-		if (streams_ok)
-			stream_step_failed(build_inputs(in_ids, this->inputs,
-				this->input_stream_sources, new_inputs,
-				new_input_sources));
-		if (streams_ok)
-			stream_step_failed(build_outputs(out_ids, this->outputs,
-				this->output_stream_sources, new_outputs,
-				new_output_sources));
-		if (!streams_ok)
-		{
+		auto opened = open_candidate_streams(trefs{ revised });
+		if (!opened.has_value()) {
+			failures.emplace_back(alt, std::move(opened).report());
 			undecided = true;
 			r.info("the streams of the revised specification could "
 				"not be opened; the alternative is skipped",
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
+		r.append(std::move(opened).report());
 		LOG_DEBUG << "Data game won, its strategy plays the revised spec: "
 			<< LOG_FM(revised);
 		fold_failures();
@@ -4398,12 +4349,12 @@ result<typename interpreter<node>::update_plan>
 		auto provider = std::make_shared<data_game_step_provider<node>>(
 			std::move(next), alt, (int_t)time_point);
 		union_find_with_sets<decltype(stream_comp), node> uf(stream_comp);
-		update_plan plan(std::vector<htrefs>{},
+		update_plan plan = make_update_plan(std::vector<htrefs>{},
 			std::vector<std::pair<htrefs, htref>>{}, std::move(uf),
-			std::move(new_inputs), std::move(new_outputs),
-			std::move(new_input_sources), std::move(new_output_sources),
+			std::move(opened.value()),
 			// a CTL* candidate prints as given, without its witnesses
 			TAU_TO_STR(whole(given)));
+		plan.witnesses = std::move(candidate_witnesses);
 		if (comp) {
 			auto parts = kept_parts;
 			parts.push_back(std::move(provider));
@@ -4459,6 +4410,13 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	// Commit: every component was validated by plan_update, so nothing
 	// below can fail and leave the interpreter half-updated.
+	if (plan->ctx) ctx = std::move(*plan->ctx);
+	if (!plan->witnesses.empty()) {
+		auto& gctx = *definitions<node>::instance().get_io_context();
+		for (const auto& [name, type_id] : plan->witnesses)
+			gctx.add_output(name, type_id,
+				std::make_shared<vector_output_stream>());
+	}
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
 	++spec_revision_;
@@ -4492,9 +4450,9 @@ result<bool> interpreter<node>::update(tref update) {
 template <NodeType node>
 result<bool> interpreter<node>::can_extend(tref psi) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	// Dry-run update(): plan_update leaves the interpreter unchanged by
-	// construction (its build_inputs/build_outputs calls write only into
-	// the returned plan), so the two agree without a separate guard here.
+	// Dry-run update(): plan_update leaves the interpreter, its io context
+	// included, unchanged (open_candidate_streams writes only into the
+	// returned plan), so the two agree without a separate guard here.
 	result<bool> r;
 	if (psi == nullptr) return r.with_assert_check_value(true);
 	auto plan = r.merge_take(plan_update(psi));
@@ -6051,6 +6009,55 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		if (steps != 0 && std::cmp_equal(intrprtr.time_point, steps)) break;
 	}
 	return r.with_assert_check_value(true);
+}
+
+/** @internal @copydoc interpreter::open_candidate_streams @endinternal */
+template <NodeType node>
+result<typename interpreter<node>::candidate_streams>
+	interpreter<node>::open_candidate_streams(const trefs& fms)
+{
+	result<candidate_streams> r;
+	candidate_streams cs;
+	cs.ctx = ctx;
+	// The collects register unknown streams in ctx and the builds read
+	// it: both run on the candidate's copy.
+	std::swap(ctx, cs.ctx);
+	auto opened = [&]() {
+		result<bool> s;
+		subtree_map<node, size_t> out_ids, in_ids;
+		for (tref fm : fms)
+			if (auto c = s.merge_take(collect_output_streams(fm, out_ids));
+				!c) return s;
+		for (tref fm : fms)
+			if (auto c = s.merge_take(collect_input_streams(fm, in_ids));
+				!c) return s;
+		// Inputs first: opening an output file truncates it.
+		if (auto b = s.merge_take(build_inputs(in_ids, inputs,
+			input_stream_sources, cs.inputs, cs.input_sources)); !b)
+			return s;
+		if (auto b = s.merge_take(build_outputs(out_ids, outputs,
+			output_stream_sources, cs.outputs, cs.output_sources,
+			&in_ids)); !b) return s;
+		return s.with_value(true);
+	}();
+	std::swap(ctx, cs.ctx);
+	if (!r.merge_take(std::move(opened))) return r;
+	return r.with_value(std::move(cs));
+}
+
+/** @internal @copydoc interpreter::make_update_plan @endinternal */
+template <NodeType node>
+typename interpreter<node>::update_plan interpreter<node>::make_update_plan(
+	std::vector<htrefs>&& ubt, std::vector<std::pair<htrefs, htref>>&& spec,
+	union_find_with_sets<decltype(stream_comp), node>&& partition,
+	candidate_streams&& cs, std::string&& spec_str)
+{
+	update_plan plan(std::move(ubt), std::move(spec), std::move(partition),
+		std::move(cs.inputs), std::move(cs.outputs),
+		std::move(cs.input_sources), std::move(cs.output_sources),
+		std::move(spec_str));
+	plan.ctx = std::move(cs.ctx);
+	return plan;
 }
 
 /** @internal @copydoc interpreter::collect_input_streams(tref, subtree_map<node, size_t>&) @endinternal */
