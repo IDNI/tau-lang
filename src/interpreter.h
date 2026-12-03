@@ -338,7 +338,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * @return The step's outputs (always present on success) and whether
 	 * @p values was non-empty; an `unsat` error when a spec part or the step
 	 * provider finds no solution. Advances the time point on success and
-	 * may run the tree-node gc (see gc_min_size).
+	 * may run the tree-node gc (see gc_min_size). A failed step leaves the
+	 * memory as it was, so a step at the same time point may follow.
 	 *
 	 * Lifetime of the returned map (IN-M1): its nodes are owned by the
 	 * tree store and kept alive by the interpreter until the SECOND
@@ -730,6 +731,12 @@ private:
 		// Mealy view.
 		std::shared_ptr<step_provider<node>> provider;
 		std::optional<ltl_aba_solution<node>> solution;
+		/// The io context with the streams the candidate registers;
+		/// update() makes it the interpreter's.
+		std::optional<io_context<node>> ctx;
+		/// The CTL* witness outputs (name, type id) the candidate adds;
+		/// update() registers them in the session's io context.
+		std::vector<std::pair<std::string, size_t>> witnesses;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -744,6 +751,27 @@ private:
 			  outputs(std::move(o)), input_sources(std::move(is)),
 			  output_sources(std::move(os)), spec_str(std::move(str)) {}
 	};
+	/// @brief The streams of a candidate specification, opened without
+	/// changing the interpreter.
+	struct candidate_streams {
+		input_streams<node>  inputs;
+		output_streams<node> outputs;
+		subtree_map<node, size_t> input_sources;
+		subtree_map<node, size_t> output_sources;
+		/// `ctx` with the console streams the candidate adds.
+		io_context<node> ctx;
+	};
+	/// @brief Collect, validate and open the streams of the candidate
+	/// formulas @p fms: inputs before outputs, and a new output file is
+	/// refused when an input of the run or of the candidate reads it.
+	/// Leaves the interpreter, `ctx` included, unchanged.
+	/// @return The streams, or the report of the first that fails.
+	result<candidate_streams> open_candidate_streams(const trefs& fms);
+	/// @brief The plan made of @p cs and the other parts of an update.
+	update_plan make_update_plan(std::vector<htrefs>&& ubt,
+		std::vector<std::pair<htrefs, htref>>&& spec,
+		union_find_with_sets<decltype(stream_comp), node>&& partition,
+		candidate_streams&& cs, std::string&& spec_str);
 	/// @brief Dry-run the pointwise revision of the running spec by
 	/// @p update: the first update clause that yields an entirely
 	/// executable revised spec (with its streams resolvable) wins. An
