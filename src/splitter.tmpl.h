@@ -287,6 +287,21 @@ tref tau_bad_splitter_avoiding(tref fm, tref avoid) {
 	return tau::build_wff_and(fm, fresh_split_atom<node>({ fm, avoid }));
 }
 
+// The guard of the temporal bad splitter of @p fm:
+// `sometimes (o_split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0
+// of its own. An always guard would share the warm-up of fm's always part:
+// over finite traces fm can end before that part starts
+// (`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])` ends at step 0), and the
+// guarded set would be fm's again.
+template <NodeType node>
+tref temporal_split_guard(tref fm) {
+	using tau = tree<node>;
+	return tau::build_wff_sometimes(tau::build_wff_and(
+		fresh_split_atom<node>({ fm }), tau::build_wff_ctn_eq(
+			tau::get(tau::ctnvar, "t"),
+			tau::get(node(tau::num, (size_t) 0)))));
+}
+
 /** @internal @copydoc tau_bad_splitter @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -582,8 +597,7 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 		// part: another part may cover every model on its own, and the
 		// guarded formula would be fm again.
 		return r.with_value(tau::build_wff_and(
-			tau::build_wff_always(tau_bad_splitter_avoiding<BAs...>(
-			tau::_T(), fm)), fm));
+			temporal_split_guard<node>(fm), fm));
 	}
 	// No clause left implies another single one, but the others together
 	// may still imply it; dropping a clause they do not imply is the
@@ -613,8 +627,7 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 	// No clause can be dropped: conjunct a bad splitter.
 	LOG_DEBUG << "No clause can be dropped, conjoining a bad splitter";
 	return r.with_value(tau::build_wff_and(
-		tau::build_wff_always(tau_bad_splitter_avoiding<BAs...>(
-			tau::_T(), fm)), fm));
+		temporal_split_guard<node>(fm), fm));
 }
 
 } // namespace idni::tau_lang

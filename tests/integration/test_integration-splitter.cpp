@@ -305,6 +305,33 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		CHECK(tau::get(names[0]).get_string() == ":split1");
 	}
 
+	// Astra's s2: the untouched `F p` of the old one-part placement covered
+	// every model of the guarded `G p`.
+	TEST_CASE("bad splitter strictly narrows an eventually clause covering an always clause") {
+		auto [original, split] = get_nso_rr_tau_splitter(
+			"(G o1[t]:sbf = 0) || (F o1[t]:sbf = 0).", splitter_type::bad);
+		REQUIRE(original != nullptr);
+		REQUIRE(split != nullptr);
+		CHECK(is_tau_impl<node_t>(split, original).value());
+		CHECK_FALSE(is_tau_impl<node_t>(original, split).value());
+	}
+
+	// Over finite traces this clause ends at step 0, before its always part
+	// starts; a guard that is an always part of its own would share that
+	// warm-up and leave the set as it is. The guard is an obligation at
+	// step 0.
+	TEST_CASE("bad splitter over finite traces of a clause that ends at step 0") {
+		const std::string saved = ltl_semantics_param;
+		ltl_semantics_param = "finite";
+		auto [original, split] = get_nso_rr_tau_splitter(
+			"G(o1[t-1]:sbf != o1[t]:sbf && [t = 0]).", splitter_type::bad);
+		REQUIRE(original != nullptr);
+		REQUIRE(split != nullptr);
+		CHECK(is_tau_impl<node_t>(split, original).value());
+		CHECK_FALSE(is_tau_impl<node_t>(original, split).value());
+		ltl_semantics_param = saved;
+	}
+
 	// The bad splitter guards the whole clause: guarding only its first
 	// disjunct gives the clause again when the other disjunct holds on
 	// every model of it (here o1 and o2 are 0 and kept).
@@ -398,7 +425,8 @@ TEST_SUITE("Tau_splitter clause paths") {
 
 	// The atomic conjunct is not temporal-wrapped and is passed over; no
 	// clause splits, and the guard is a new always conjunct on the complete
-	// formula, beside the bare conjunct and the always clause, both kept.
+	// formula (an obligation at step 0), beside the bare conjunct and the
+	// always clause, both kept.
 	// A spec cannot spell an unscoped atom, so the clause is assembled
 	// directly.
 	TEST_CASE("a bare conjunct beside an always clause is passed over") {
@@ -420,7 +448,7 @@ TEST_SUITE("Tau_splitter clause paths") {
 		for (tref c : conjs) {
 			if (tau::get(c) == tau::get(bare)) kept_bare = true;
 			else if (tau::get(c) == tau::get(aw)) kept_aw = true;
-			else if (is_child<node_t>(c, tau::wff_always)) guard =
+			else if (is_child<node_t>(c, tau::wff_sometimes)) guard =
 				tau::get(c).to_str().find("o_split1[t]")
 					!= std::string::npos;
 		}
