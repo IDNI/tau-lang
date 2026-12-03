@@ -429,7 +429,7 @@ tref simplify_qlt_term(tref t);
 /// (e.g. a singleton piece). Callers looping "split until proper subset"
 /// must guard against a fixpoint.
 qlt qlt_splitter(const qlt& x, splitter_type st);
-/// A fixed element that is neither bottom nor top: (0, 1).
+/// The fixed value the descriptor's splitter_one gives: the point 1/2.
 qlt qlt_splitter_one();
 
 /// Content hashes in uint64_t, the same on every platform.

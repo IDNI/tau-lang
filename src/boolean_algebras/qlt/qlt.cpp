@@ -768,9 +768,9 @@ qlt qlt_splitter(const qlt& x, splitter_type /*st*/) {
 }
 
 qlt qlt_splitter_one() {
-	// A fixed non-zero, non-full element: (0, 1)
-	return qlt{{ { qlt_endpoint{qlt_rational(0,1), qlt_bound::OPEN},
-	                  qlt_endpoint{qlt_rational(1,1), qlt_bound::OPEN} } }};
+	// A qlt value is one rational: the point 1/2, not a set
+	const qlt_endpoint half{qlt_rational(1, 2), qlt_bound::CLOSED};
+	return qlt{{ { half, half } }};
 }
 
 } // namespace idni::tau_lang
