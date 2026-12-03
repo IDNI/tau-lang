@@ -651,3 +651,9 @@ add_multiline_repl_test(run_cmd-input_tuple_row_refused_then_corrected
 	"which this run has chosen[^~]*o1\\[0\\] := 1[\r\n]"
 	STDIN "type Pair = {a:tau, b:sbf}.\\ni:Pair := in console.\\nrun 1 step G(<:c>:sbf = 0 && ((i[t].a = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n{a:\"<:c>:sbf != 0.\", b:\"1\"}\\n{a:\"F.\", b:\"0\"}\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+# A file has no correction to give: a refused row stops the run, as a row
+# that does not parse does, and no output is computed from it.
+add_raw_repl_test(run_cmd-input_file_row_refused_stops_the_run
+	"d=$(mktemp -d) && printf '<:c>:sbf != 0.\\nF.\\n' > $d/in.txt && printf 'i1:tau := in file(\"'$d'/in.txt\").\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\nq\\n' | ${TAU_RUN} -X; rm -rf $d"
+	"which this run has chosen[^~]*Failed to read step input"
+	FAIL_REGEX "o1\\[[0-9]\\] := |Assert|Abort" REQUIRES sbf bv hostfs)
