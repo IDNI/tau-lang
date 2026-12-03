@@ -683,3 +683,10 @@ add_repl_test(overflow_cmd-review7_standalone_division_by_a_constant
 add_repl_test(overflow_cmd-review7_cast_in_a_cast_under_a_binder
 	"overflow off. valid (fex x:bv[3] (bv[3]) ((bv[3]) (x|x'))) + {0}:bv[2] = {7}:bv[4]"
 	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# 3b. the unique-width search has no cutoff below the widths that matter
+add_repl_test(overflow_cmd-review7_cube_past_256_bits
+	"overflow off. solve (x*x)*x={27}:bv[771]"
+	"x := [{] 3 [}]:bv\\[257\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_several_widths_fit
+	"overflow off. sat x+0=max(x,{0}:bv[256])"
+	"the width of .* is not determined" FAIL_REGEX "%1:" REQUIRES bv)
