@@ -1422,3 +1422,17 @@ add_multiline_repl_test(realizable_cmd-constant_value_renamed
 	"o\\[0\\] := 0.*o\\[0\\] := 0"
 	STDIN "run 1 steps G(o[t]:sbf = <:a>:sbf && <:a> != <:b>:sbf).\\nrun 1 steps G(o[t]:sbf = <:b>:sbf && <:b> != <:a>:sbf).\\nq\\n"
 	FAIL_REGEX "o\\[0\\] := 1|rror")
+
+# A member of a constant of a tuple type is a constant too: <:c>.a is one
+# value, chosen before the first input, so it cannot follow i1[0]. It was
+# flattened into a free variable `:c.a`, and these were T (review of the
+# constants group, Astra).
+add_repl_test(realizable_cmd-constant_member_before_the_input
+	"type Pair = {a:sbf, b:sbf}. realizable G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-sat_constant_member_before_the_input
+	"type Pair = {a:sbf, b:sbf}. sat G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_member_is_a_constant
+	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
+	"<:c.a>" FAIL_REGEX "[^<]:c[.]a")
