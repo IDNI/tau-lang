@@ -671,3 +671,11 @@ add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder
 add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder_valid
 	"overflow off. valid (ex x:bv[2] (0/(x >> {1})=0)) <-> !(ex x:bv[1] (0/(x >> {1})=0))"
 	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# 1b. a term on its own that divides by what can be 0 has no formula for
+# that condition: refused, so no partial term reaches a substitution
+add_repl_test(overflow_cmd-review7_standalone_partial_term_refused
+	"overflow off. n 0/x:bv[2]. i z:bv[1]=0 [z:bv[1] / %1]. valid %"
+	"divides by a term that can be 0" FAIL_REGEX "%[0-9]+: T" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_standalone_division_by_a_constant
+	"overflow off. n {4}:bv[3]/{2}:bv[3]"
+	"%1: [{] 2 [}]:bv\\[3\\]" FAIL_REGEX "${_bad}|can be 0" REQUIRES bv)
