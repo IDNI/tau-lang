@@ -4,7 +4,6 @@
 #include "test_tau_helpers.h"
 
 #include <algorithm>
-#include <utility>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -277,17 +276,6 @@ struct bv_widening_scope {
 	bv_widening_scope() : prev(bv_widening) { bv_widening = true; }
 	~bv_widening_scope() { bv_widening = prev; }
 };
-
-// The library computes bitvector arithmetic without overflow by default
-// (bv_widening is true). The cases of this file start from modular
-// arithmetic, and each widened case turns the flag on with
-// bv_widening_scope, so the binary starts with it off; the default itself
-// is checked below.
-static const bool library_default_widening = std::exchange(bv_widening, false);
-
-TEST_CASE("the library computes bitvector arithmetic without overflow by default") {
-	CHECK(library_default_widening);
-}
 
 // Structural check for an equation: widen_atom extends every side, an
 // equation's included, so the atom is typed bv[W] and every cast in it is
@@ -928,9 +916,8 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 TEST_SUITE("bv widening - whole formula pass") {
 
 	TEST_CASE("OFF mode: fm returned unchanged (same tref)") {
-		// bv_widening is false in this file (see library_default_widening)
-		// and no scope guard turns it on here -- widen_bv_arithmetic must
-		// be a pure pass-through no-op,
+		// bv_widening is false by default and no scope guard turns it on
+		// here -- widen_bv_arithmetic must be a pure pass-through no-op,
 		// checked by pointer identity (hash-consing makes this a valid
 		// check for an UNTOUCHED tree: no rewrite means no rebuild at all,
 		// so there is no rebuilt-sibling tref-mismatch pitfall here).

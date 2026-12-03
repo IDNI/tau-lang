@@ -161,12 +161,12 @@ add_repl_test(ltl_temporal-ctl_star_E_lookback_witness_realizable
 # per E loses there; the tableau keeps one set per obligation, so the spec
 # is realizable, as its split into two E is.
 add_repl_test(ltl_temporal-ctl_star_E_under_always_paths_diverge_realizable
-	"set bv-widening off. fragment ctl_star. realizable (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1)) && (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0))))"
+	"fragment ctl_star. realizable (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1)) && (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0))))"
 	": T" REQUIRES ltlsynt)
 # sat decides the tableau reduction as realizable does, by the game: under
 # a second in release, where the safety pipeline took 145 s.
 add_repl_test(ltl_temporal-ctl_star_E_under_always_paths_diverge_sat
-	"set bv-widening off. fragment ctl_star. sat (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1)) && (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0))))"
+	"fragment ctl_star. sat (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1)) && (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0))))"
 	": T" TIMEOUT 120 REQUIRES ltlsynt)
 # Past the tableau cap the witness paths share one set of directions again,
 # and the losing reduction leaves the answer unknown.
@@ -189,7 +189,7 @@ add_repl_test(ltl_temporal-ctl_star_E_weak_until_input_unrealizable
 	"fragment ctl_star. realizable (always o1[t]:bv[1] = 0) && (always E ((i1[t]:bv[1] = 0) W (o1[t]:bv[1] = 1)))"
 	": F" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-ctl_star_two_E_under_always_realizable
-	"set bv-widening off. fragment ctl_star. realizable (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always ((E (oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1))) && (E (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0)))))"
+	"fragment ctl_star. realizable (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always ((E (oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1))) && (E (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0)))))"
 	": T" REQUIRES ltlsynt)
 
 # A past operator inside a clause that reads t-1: the clause starts at step 1,

@@ -53,12 +53,12 @@
 
 namespace idni::tau_lang {
 
-/// Exact bitvector arithmetic, on by default: atoms are elaborated to
-/// compute at the minimum overflow-free width; nothing is cut down unless a
-/// cast says so, an equation included. false = modular semantics, pass
-/// fully inert.
+/// Opt-in exact bitvector arithmetic: atoms are elaborated to compute at
+/// the minimum overflow-free width; nothing is cut down unless a cast says
+/// so, an equation included.
+/// Default false = modular semantics, pass fully inert.
 /// NOT thread-safe (single-threaded library assumption, as bv_blasting).
-inline bool bv_widening = true;
+inline bool bv_widening = false;
 
 /// Cap on the computed width W (inclusive), default 1024; exceeding it is an
 /// elaboration error. The option `bv-max-width`; 0 passed to the setter

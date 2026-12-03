@@ -300,7 +300,7 @@ add_repl_test(realizable_cmd-bv-smaller_lookback_one_st "realizable (always o1[t
 add_repl_test(realizable_cmd-bv-greater_lookback_one_st "realizable (always o1[t]:bv[16] = o1[t-1]:bv[16]) && (sometimes o1[t]:bv[16] != o1[t-2]:bv[16])." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bv-equal_lookback_two_st "realizable (always o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 1 })." ": F")
 add_repl_test(realizable_cmd-bv-simple_conditional_case "realizable (always (i1[t]:bv[16] = { 1 } ? o1[t]:bv[16] = { 0 } : o1[t]:bv[16] = { 1 }))." ": T")
-add_repl_test(realizable_cmd-bv-simple_andreis_test_case "realizable always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (i1[t] + i2[t]) : o1[t] = (i1[t] + i2[t])')." ": T" FLAGS --bv-widening false)
+add_repl_test(realizable_cmd-bv-simple_andreis_test_case "realizable always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (i1[t] + i2[t]) : o1[t] = (i1[t] + i2[t])')." ": T")
 add_repl_test(realizable_cmd-bv-greater_lookback_two_st_1 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes o1[t-1]:bv[4] = { 1 }) && (sometimes o2[t-2]:bv[4] = { 0 })." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bv-greater_lookback_two_st_2 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes o1[t-1]:bv[4] = { 0 }) && (sometimes o2[t-2]:bv[4] = { 1 })." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bv-smaller_lookback_two_st_1 "realizable (always o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 }) && (sometimes o1[t]:bv[4] = { 1 }) && (sometimes o1[t-1]:bv[4] = { 0 })." ": F" REQUIRES ltlsynt)
@@ -309,9 +309,7 @@ add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_1 "realizable (always o1[t
 add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_2 "realizable (always o1[t-2]:bv[4] = { 1 }) && (sometimes o1[t-3]:bv[4] = { 1 }) && (sometimes o1[t]:bv[4] = { 0 })." ": F" REQUIRES ltlsynt)
 
 # satisfiability: bv (cvc5)
-add_repl_test(realizable_cmd-bv-cvc5-exists_sat            "realizable all x ex y x + y = { 1 }:bv[4]"      ": T" FLAGS --bv-widening false)
-# without the wrap no y makes x + y = 1 for x = 5
-add_repl_test(realizable_cmd-bv-cvc5-exists_widened_unsat  "realizable all x ex y x + y = { 1 }:bv[4]"      ": F")
+add_repl_test(realizable_cmd-bv-cvc5-exists_sat            "realizable all x ex y x + y = { 1 }:bv[4]"      ": T")
 add_repl_test(realizable_cmd-bv-cvc5-implicit_exists_unsat "realizable all x x + y = { 1 }:bv[4]"           ": F")
 add_repl_test(realizable_cmd-bv-cvc5-positive_unsat        "realizable all x x > { 0 }:bv[4]"               ": F")
 add_repl_test(realizable_cmd-bv-cvc5-plus_one_eq_unsat     "realizable all x x + { 1 } = { 1 }:bv[4]"       ": F")
@@ -750,7 +748,7 @@ add_repl_test(realizable_cmd-by_grammar-shape_g_03_g_f_o1_x_z_sbf "realizable G 
 add_repl_test(realizable_cmd-by_grammar-shape_g_04_o1_x_sbf_u_o2_y_z_sbf "realizable (o1[t]:sbf = {X}:sbf') until (o2[t]:sbf = {Y & Z}:sbf')." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_h_01_f_f_f_o1_bv_8_b10110101_2_bv_8 "realizable F (F (F (o1[t]:bv[8] = {181}:bv[8] >> {2}:bv[8])))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_h_02_g_f_o1_bv_8_b00001111_1_bv_8 "realizable G (F (o1[t]:bv[8] = {15}:bv[8] << {1}:bv[8]))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_h_03_o1_bv_8_b11110000_1_u_o2_bv_8_b10110101_2 "realizable (o1[t]:bv[8] = {240}:bv[8] >> {1}:bv[8]) until (o2[t]:bv[8] = (bv[8]) ({181}:bv[8] << {2}:bv[8]))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_h_03_o1_bv_8_b11110000_1_u_o2_bv_8_b10110101_2 "realizable (o1[t]:bv[8] = {240}:bv[8] >> {1}:bv[8]) until (o2[t]:bv[8] = {181}:bv[8] << {2}:bv[8])." ": T" REQUIRES ltlsynt)
 # a data quantifier over a temporal formula is first-order LTL: no
 # proposition of the skeleton stands for it, so realizability is undecided
 # (j_03, F (all x G (o1 = x)), is unrealizable and used to answer T)
@@ -1060,7 +1058,7 @@ add_repl_test(realizable_cmd-data_game_complement_codes
 # A type with few elements read by arithmetic or by constants other than 0
 # and 1 is played on its values: the environment keeps i1 odd, and o2 = 2 then meets o2 * i1 = 2
 add_repl_test(realizable_cmd-data_game_bv_arithmetic_values
-	"realizable (always o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && (sometimes (o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2]))" ": T" FLAGS --bv-widening false REQUIRES ltlsynt)
+	"realizable (always o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && (sometimes (o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2]))" ": T" REQUIRES ltlsynt)
 
 # A bitvector stream of more than 4 bits is played on its bits, each
 # comparison a circuit over them: i1[t] + i1[t-1] never exceeds 1 when the
@@ -1069,14 +1067,11 @@ add_repl_test(realizable_cmd-data_game_bv_bits_sum_of_inputs
 	"realizable (G ({1}:bv[8] = o1[t]:bv[8])) && (F (o1[t]:bv[8] < (i1[t]:bv[8] + i1[t-1]:bv[8])))" ": F" REQUIRES ltlsynt)
 # o1 falls by at least 2 a step, wrapping around 0, and meets 3
 add_repl_test(realizable_cmd-data_game_bv_bits_falling_output
-	"realizable (always ((o1[t]:bv[8] + {1}:bv[8]) < o1[t-1]:bv[8])) && (sometimes ({3}:bv[8] = o1[t-1]:bv[8]))" ": T" FLAGS --bv-widening false REQUIRES ltlsynt)
-# without the wrap o1 cannot fall forever through 8-bit values
-add_repl_test(realizable_cmd-data_game_bv_bits_falling_output_widened
-	"realizable (always ((o1[t]:bv[8] + {1}:bv[8]) < o1[t-1]:bv[8])) && (sometimes ({3}:bv[8] = o1[t-1]:bv[8]))" ": F" REQUIRES ltlsynt)
+	"realizable (always ((o1[t]:bv[8] + {1}:bv[8]) < o1[t-1]:bv[8])) && (sometimes ({3}:bv[8] = o1[t-1]:bv[8]))" ": T" REQUIRES ltlsynt)
 # 3 is invertible modulo 2^16, so o2 meets the goal at step 0, before the
 # always part starts
 add_repl_test(realizable_cmd-data_game_bv_bits_product_by_constant
-	"realizable (always o2[t]:bv[16] = o1[t-1]:bv[16] + i1[t]:bv[16]) && (sometimes o2[t]:bv[16] * {3}:bv[16] = {1000}:bv[16] + i1[t]:bv[16])" ": T" FLAGS --bv-widening false REQUIRES ltlsynt)
+	"realizable (always o2[t]:bv[16] = o1[t-1]:bv[16] + i1[t]:bv[16]) && (sometimes o2[t]:bv[16] * {3}:bv[16] = {1000}:bv[16] + i1[t]:bv[16])" ": T" REQUIRES ltlsynt)
 # against i1 = 4094 only o1 = 4095 is above it, one more than i1
 add_repl_test(realizable_cmd-data_game_bv_bits_difference_with_past_input
 	"realizable (always (o1[t]:bv[12] > i1[t]:bv[12] || i1[t]:bv[12] = {4095}:bv[12])) && (sometimes o1[t]:bv[12] - i1[t-1]:bv[12] = {2}:bv[12])" ": F" REQUIRES ltlsynt)
@@ -1107,14 +1102,14 @@ add_repl_test(realizable_cmd-data_game_bv_closed_regions_off
 add_repl_test(realizable_cmd-data_game_bv_closed_regions_product_of_steps
 	"realizable (always ((({955}:bv[12] * o1[t-2]:bv[12]) <= o1[t-1]:bv[12]) && (({2982}:bv[12] + o1[t]:bv[12]) <= o1[t]:bv[12]))) && (sometimes ((o1[t-1]:bv[12] = {424}:bv[12]) && ({1900}:bv[12] != o1[t-1]:bv[12]))) && (sometimes ((o1[t-2]:bv[12] * o1[t-1]:bv[12]) <= o1[t-1]:bv[12]))"
 	": T" TIMEOUT 900 ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt
-	FLAGS --ltl-closed-regions-timeout 240 --bv-widening false)
+	FLAGS --ltl-closed-regions-timeout 240)
 
 # A consistency question with a product of two 12-bit values, and one with
 # products of 8-bit values of different steps, stop on their time budget
 add_repl_budget_test(realizable_cmd-bv_budget_wide_product
 	"realizable (((i1[t]:bv[12] = (o2[t-1]:bv[12] + o1[t]:bv[12])) && (o2[t]:bv[12] != i1[t]:bv[12])) U ((i1[t]:bv[12] = o2[t-1]:bv[12]) || ((o2[t]:bv[12] * o1[t]:bv[12]) < (o1[t]:bv[12] + o1[t]:bv[12]))))")
 add_repl_budget_test(realizable_cmd-bv_budget_products_of_steps
-	"set bv-widening off. realizable (always (((o2[t]:bv[8] * {1}:bv[8]) <= o1[t-1]:bv[8]) && (o1[t-2]:bv[8] = i1[t-1]:bv[8]))) && (sometimes (((o2[t]:bv[8] - o2[t-1]:bv[8]) != (o1[t]:bv[8] * o2[t-2]:bv[8])) || ((o1[t-1]:bv[8] * {3}:bv[8]) < (i1[t-2]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ((o2[t]:bv[8] != (i1[t-2]:bv[8] + {2}:bv[8])) || ((o2[t]:bv[8] * o1[t-2]:bv[8]) != i1[t]:bv[8])))")
+	"realizable (always (((o2[t]:bv[8] * {1}:bv[8]) <= o1[t-1]:bv[8]) && (o1[t-2]:bv[8] = i1[t-1]:bv[8]))) && (sometimes (((o2[t]:bv[8] - o2[t-1]:bv[8]) != (o1[t]:bv[8] * o2[t-2]:bv[8])) || ((o1[t-1]:bv[8] * {3}:bv[8]) < (i1[t-2]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ((o2[t]:bv[8] != (i1[t-2]:bv[8] + {2}:bv[8])) || ((o2[t]:bv[8] * o1[t-2]:bv[8]) != i1[t]:bv[8])))")
 
 # Streams of a dense order read through order comparisons are played on the
 # order type of the window: how its values and the constants compare.

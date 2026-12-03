@@ -4,21 +4,6 @@
 #include "test_tau_helpers.h"
 #include "parser_helper.h"
 
-#include "boolean_algebras/bv/heuristics/bv_widening.h"
-#include <utility>
-
-// The library computes bitvector arithmetic without overflow by default
-// (bv_widening is true), and under it a constant operation whose exact
-// result does not fit the operands' width is not folded: the node stays
-// for the widening to compute (test_bv_ba_hooks.cpp has those cases). The
-// cases of this file are the folds of modular arithmetic, so the binary
-// starts with widening off; the default itself is checked below.
-static const bool library_default_widening = std::exchange(bv_widening, false);
-
-TEST_CASE("the library computes bitvector arithmetic without overflow by default") {
-	CHECK(library_default_widening);
-}
-
 
 TEST_SUITE("bv operator hooks:intermediate cases") {
 	// --- Intermediate value tests for all operators ---

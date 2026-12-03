@@ -3,20 +3,6 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
-#include "boolean_algebras/bv/heuristics/bv_widening.h"
-
-// Modular bitvector arithmetic for the lifetime of the enclosing scope, for
-// the cases whose formula holds only because + wraps (`ex x (x + y = 0)`,
-// the sum of two bv[1] streams in a bv[1] binder), while the library
-// computes bitvector arithmetic without overflow by default (bv_widening).
-// It sets the option, as `set bv-widening off` does, so the memos keyed on
-// the options drop what the other setting decided.
-struct modular_bv_scope {
-	bool prev = bv_widening;
-	modular_bv_scope() { idni::options().set("bv-widening", false); }
-	~modular_bv_scope() { idni::options().set("bv-widening", prev); }
-};
-
 TEST_SUITE("Normalizer") {
 	TEST_CASE("1") {
 		const char* sample = "all a,b,c,d a'c|b'd = 0 <-> a & b' & d | a' & c | b' & c' & d = 0.";
@@ -566,11 +552,7 @@ TEST_SUITE("Normalizer bv mixed-type") {
 	// ~24s, bv[16] and up never finished). resolve_quantifiers now closes the
 	// free variables both ways and asks the solver instead: `ex x (x + y = 0)`
 	// is valid, so the whole scope collapses and only `s = 0` is left.
-	//
-	// `ex x (x + y = 0)` is valid only when + wraps: computed exactly it is
-	// `y = 0`, an open scope that stays as it is.
 	TEST_CASE("bv_arith_open_scope_with_sbf_conjunct") {
-		modular_bv_scope modular;
 		for (const char* w : { "8", "16", "32", "64" }) {
 			const std::string ty = std::string(":bv[") + w + "]";
 			const std::string sample = "ex x (x" + ty + " + y" + ty
@@ -583,20 +565,11 @@ TEST_SUITE("Normalizer bv mixed-type") {
 	// Free bitvector variables with no quantifier at all must stay put: there
 	// is nothing to decide, so the arithmetic atom survives verbatim.
 	TEST_CASE("bv_arith_all_free_with_sbf_conjunct") {
-		modular_bv_scope modular;
 		// the expected wff is parsed now, so it carries the types
 		// the printed form elides
 		CHECK( normalize_and_check_mod_and_or(
 			"x:bv[8] + y:bv[8] = { 0 }:bv[8] && s = 0.",
 			"s = 0 && x:bv[8] + y:bv[8] = { 0 }:bv[8]") );
-	}
-
-	// Computed exactly (the default), the free atom is only elaborated: its
-	// sum is 9 bits wide.
-	TEST_CASE("bv_arith_all_free_with_sbf_conjunct: elaborated by default") {
-		CHECK( normalize_and_check_mod_and_or(
-			"x:bv[8] + y:bv[8] = { 0 }:bv[8] && s = 0.",
-			"s = 0 && (bv[9]) x:bv[8] + (bv[9]) y:bv[8] = { 0 }:bv[9]") );
 	}
 
 	// Interleaved all/ex over bv comparison chains mixed with an sbf
@@ -670,11 +643,7 @@ TEST_SUITE("Normalizer bv alternating quantifiers") {
 	// cegqi-innermost off costs it at most ~2x, and these are the cases that
 	// would suffer most if a future change reached for a strategy (such as
 	// cegqi-nested-qe) that cannot handle them at all.
-	//
-	// They are read in modular arithmetic, where `all x ex y (x + y = 0)`
-	// holds (y = -x); computed exactly it does not (x = 1).
 	TEST_CASE("bv_alternating_quantifier_arithmetic_unaffected") {
-		modular_bv_scope modular;
 		CHECK( normalize_and_check("all x ex y (x:bv[32] * y:bv[32] ="
 			" { 1 }:bv[32]).", tau::wff_f) );
 		CHECK( normalize_and_check("all x ex y (x:bv[32] / y:bv[32] ="
@@ -807,9 +776,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 	// resolve_quantifiers' open-scope branch: `ex x (x + y = 0)` is valid for
 	// every y, so closing the free variable universally lets the solver settle
 	// it (the T direction). The F direction -- `ex Y n` unsat -- had no test.
-	// Valid in modular arithmetic only: computed exactly it is `y = 0`.
 	TEST_CASE("open bv scope: the valid direction collapses to T") {
-		modular_bv_scope modular;
 		CHECK( normalize_and_check("ex x (x:bv[8] + y:bv[8] ="
 			" { 0 }:bv[8]).", tau::wff_t) );
 	}
@@ -855,10 +822,7 @@ TEST_SUITE("Normalizer bv sibling-taint") {
 		" the block")
 	{
 		// ∀b1 (i95+1 != b1 || i99+i93+i94 != b1) ≡ i95+1 != i99+i93+i94; the
-		// sibling clause shares i99,i93,i94 with the block's atoms. The
-		// equivalence needs the sums to wrap to bv[1]: computed exactly they
-		// may be 2 or 3, which no b1 equals, and the binder stays.
-		modular_bv_scope modular;
+		// sibling clause shares i99,i93,i94 with the block's atoms.
 		CHECK( normalizes_quantifier_free(
 			"always (i95[t]:bv[1] + { 1 }:bv[1] = o91[t]:bv[1]"
 			" && (all b1 (i95[t]:bv[1] + { 1 }:bv[1] != b1:bv[1]"
