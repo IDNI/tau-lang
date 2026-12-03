@@ -21,6 +21,7 @@ set(TESTS
 	ba_types_inference
 	bounded_cache
 	bounded_call
+	spawn_capture
 	data_bdd
 	canonicalize_tref
 	hash_order
