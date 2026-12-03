@@ -633,10 +633,8 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static B get_uelim(bdd_ref x) {
 		if constexpr (is_bool) return Bool(x == T);
 		else {
-			if (leaf(x)) return get_elem(x);
-			const bdd_node_t nx = get_node(x);
-			if (B r = get_uelim(nx.h); r == false) return r;
-			else return r & get_uelim(nx.l);
+			std::map<bdd_ref, B> memo;
+			return fold_leaves(x, true, memo);
 		}
 	}
 
@@ -646,11 +644,22 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static B get_eelim(bdd_ref x) {
 		if constexpr (is_bool) return Bool(x != F);
 		else {
-			if (leaf(x)) return get_elem(x);
-			const bdd_node_t nx = get_node(x);
-			if (B r = get_eelim(nx.h); r == true) return r;
-			else return r | get_eelim(nx.l);
+			std::map<bdd_ref, B> memo;
+			return fold_leaves(x, false, memo);
 		}
+	}
+
+	// The meet (@p all) or the join of the leaf constants of x, each node
+	// folded once; a meet stops at zero and a join at one.
+	static B fold_leaves(bdd_ref x, bool all, std::map<bdd_ref, B>& memo) {
+		if (leaf(x)) return get_elem(x);
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
+		const bdd_node_t nx = get_node(x);
+		B r = fold_leaves(nx.h, all, memo);
+		if (!(all ? r == false : r == true))
+			r = all ? r & fold_leaves(nx.l, all, memo)
+				: r | fold_leaves(nx.l, all, memo);
+		return memo.emplace(x, r).first->second;
 	}
 
 	// Substitute the function `with` for variable v. `with` may hold
@@ -873,9 +882,21 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 
 	// Highest variable index in x; 0 for a leaf
 	static uint_t highest_var(bdd_ref x) {
-		if (leaf(x)) return 0;
-		const bdd_node_t n = get_node(x);
-		return std::max(n.v, std::max(highest_var(n.h), highest_var(n.l)));
+		// each node once: a walk of every path is exponential in a
+		// parity-like BDD
+		uint_t hi = 0;
+		std::set<bdd_ref> seen;
+		std::vector<bdd_ref> todo{ x };
+		while (!todo.empty()) {
+			const bdd_ref y = todo.back();
+			todo.pop_back();
+			if (leaf(y) || !seen.insert(y).second) continue;
+			const bdd_node_t n = get_node(y);
+			hi = std::max(hi, n.v);
+			todo.push_back(n.h);
+			todo.push_back(n.l);
+		}
+		return hi;
 	}
 
 	// Conjoin x with the positive literal of a variable not present in

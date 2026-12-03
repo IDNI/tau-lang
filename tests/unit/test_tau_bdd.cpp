@@ -308,6 +308,22 @@ TEST_SUITE("BDD quantification") {
 		tref ct2 = bdd::to_tau_term(c2, 1);
 		CHECK(tau::get(ct2).equals_1());
 	}
+
+	// A prefix out of rank order is still applied innermost first:
+	// ex x all y (x <-> y) is F, all y ex x (x <-> y) is T.
+	TEST_CASE("a quantifier prefix out of rank order") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = { .parse = { .start = tau::bf } };
+		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
+		tref ty = tau::trim(tau::get("y", opts).value_or(nullptr));
+		bdd::order o = {{tx, 0}, {ty, 1}};
+		bdd::ref xnor = bdd::build_bdd(
+			tau::get("(x|y') & (y|x')", opts).value_or(nullptr), o);
+		bdd::quants ex_x_all_y {{tx, bdd::ex}, {ty, bdd::all}};
+		CHECK(bdd::bdd_quant(xnor, ex_x_all_y, o) == bdd::F);
+		bdd::quants all_y_ex_x {{ty, bdd::all}, {tx, bdd::ex}};
+		CHECK(bdd::bdd_quant(xnor, all_y_ex_x, o) == bdd::T);
+	}
 }
 
 TEST_SUITE("BDD get_free_tau_vars") {
@@ -539,6 +555,23 @@ TEST_SUITE("BDD compose") {
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xi = bdd::from_bit(tx);
 		CHECK(bdd::bdd_compose(xi, tx, bdd::F, o) == bdd::F);
+	}
+
+	// A leaf substituted for a variable is a condition with no variable to
+	// split on: the composition ends.
+	TEST_CASE("compose x & y with x := an atom out of the order") {
+		tau::get_options opts = { .parse = { .start = tau::bf } };
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
+		tref ty = tau::trim(tau::get("y", opts).value_or(nullptr));
+		bdd::order o {{tx, 0}, {ty, 1}};
+		bdd::ref xy = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
+		bdd::ref z = bdd::build_bdd(tau::get("z", opts).value_or(nullptr), o);
+		REQUIRE(bdd::leaf(z));
+		CHECK(bdd::bdd_compose(xy, tx, z, o)
+			== bdd::bdd_and(z, bdd::from_bit(ty), o));
 	}
 
 	TEST_CASE("variable rename: bit(xi) with xi := bit(xj)") {
