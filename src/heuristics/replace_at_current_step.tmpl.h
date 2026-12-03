@@ -18,8 +18,12 @@ value_reach reach_of_node(const tree<node>& t) {
 	// has one value at every step.
 	if (t.is(tau::io_var))
 		return t.child(1) ? value_reach::one_path : value_reach::one_step;
+	// A reference stands for a body that is not in the formula. One whose
+	// definition is known is expanded before these passes, so one that is
+	// still here has none yet, and a later one may read a stream at the
+	// current step: `k() := o1[t]`.
 	if (t.is(tau::wff_ref) || t.is(tau::bf_ref))
-		return value_reach::one_path;
+		return value_reach::one_step;
 	return value_reach::every_path;
 }
 

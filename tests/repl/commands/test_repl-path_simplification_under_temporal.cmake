@@ -61,11 +61,16 @@ add_repl_test(path_simplification_under_temporal-realizable_input
 # `ex x ((x = o1[t] || o2[t] = 0) && F(x != o1[t]))` splits on x = o1[t],
 # which also occurs under F, where o1[t] names a later step. The branch where
 # the pivot is false keeps that F conjunct; replacing the atom under F as
-# well made it T, and the normal form was `always o2[t]:sbf = 0`. (The other
-# branch substitutes the witness o1[t] for x under F, a separate issue.)
+# well made it T, and the normal form was `always o2[t]:sbf = 0`. The case
+# pins that branch, the one with `o2[t] = 0`, and no more: in the other
+# branch the unique zero of the pivot still puts o1[t] in place of x under F
+# and loses it, which the witness check of
+# test_repl-quantifier_under_temporal.cmake stops. The verdict of the
+# formula with `G(o2[t] != 0)` beside it needs both, and is tested once both
+# are merged.
 add_repl_test(path_simplification_under_temporal-boole_split_keeps_eventually
 	"normalize G(ex x:sbf ((x = o1[t]:sbf || o2[t]:sbf = 0) && F(x != o1[t]:sbf)))"
-	"%1: .*F b1 != o1\\[t\\]:sbf"
+	"%1: .*o2\\[t\\]:sbf = 0 && \\(ex b1 b1 != o1\\[t\\]:sbf && F b1 != o1\\[t\\]:sbf\\)"
 	NO_TRACE FAIL_REGEX "%1: always o2\\[t\\]:sbf = 0[\r\n]" "Error")
 
 # Controls: what holds at every step is still replaced.
@@ -155,3 +160,35 @@ add_repl_test(path_simplification_under_temporal-variable_simplified_under_all_p
 add_repl_test(path_simplification_under_temporal-variable_simplified_under_some_path
 	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (o1[t]:sbf = 0 || E(x:sbf != 0 && o2[t]:sbf = 0)) && y = 0))"
 	"%1: always \\(x = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
+
+#
+# A reference to a definition (`k()`, `k(y)`). One whose definition is known
+# is expanded before the simplification. One that is still there has none
+# yet, and the definition may come after the normal form, as a read at the
+# current step: `k() := o1[t]`. So a reference counts as such a read, and
+# its value is not carried below a temporal operator.
+#
+
+# With `k() := o1[t]`, o1 = 0 first and nonzero from then on is a model.
+# Replacing the `k() = 0` under F by T made the always body `k() != 0`, and
+# the answer for the normal form was F.
+add_repl_test(path_simplification_under_temporal-reference_defined_later_sat
+	"normalize G((k():sbf = 0 && F(k():sbf != 0)) || k():sbf != 0) && F(o1[t]:sbf = 0). k() := o1[t]:sbf. sat %1"
+	"%2: T[\r\n]" NO_TRACE FAIL_REGEX "%2: F" "Error" REQUIRES ltlsynt)
+add_repl_test(path_simplification_under_temporal-reference_keeps_eventually_operand
+	"normalize G((k():sbf = 0 && F(k():sbf != 0)) || k():sbf != 0) && F(o1[t]:sbf = 0)"
+	"%1: always \\(k\\(\\) != 0 \\|\\| F k\\(\\) != 0\\) && F o1\\[t\\]:sbf = 0[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: always k\\(\\) != 0 && " "Error")
+# The same with a parameter.
+add_repl_test(path_simplification_under_temporal-reference_with_parameter_defined_later_sat
+	"normalize G((k(y:sbf):sbf = 0 && F(k(y:sbf):sbf != 0)) || k(y:sbf):sbf != 0) && F(o1[t]:sbf = 0). k(y:sbf) := y & o1[t]:sbf. sat %1"
+	"%2: T[\r\n]" NO_TRACE FAIL_REGEX "%2: F" "Error" REQUIRES ltlsynt)
+# Controls. A definition given before is expanded, and a fixed step is then
+# simplified below F as before.
+add_repl_test(path_simplification_under_temporal-reference_defined_before_simplified
+	"k() := o1[0]:sbf. normalize G((k():sbf = 0 && F(k():sbf != 0)) || k():sbf != 0)"
+	"%1: always o1\\[0\\]:sbf != 0[\r\n]" NO_TRACE)
+# No temporal operator: the value of a reference is replaced at its step.
+add_repl_test(path_simplification_under_temporal-reference_simplified_at_its_step
+	"normalize (k():sbf = 0 && k():sbf != 0) || x = 0"
+	"%1: x = 0[\r\n]" NO_TRACE)
