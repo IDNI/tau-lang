@@ -529,6 +529,7 @@ static result<tref> bvshift(tref base, tref count, tref shifted, bv_shift_dir di
 	using tau = tree<node>;
 
 	result<tref> r;
+	if (tref c = as_bv_constant<node>(count)) count = c;
 	// The shift amount must be a constant whose value is extractable
 	if (!tau::get(tau::trim(count)).is_ba_constant()
 		|| !is_bv_constant<node>(tau::trim(count)))
