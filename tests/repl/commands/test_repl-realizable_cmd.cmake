@@ -1427,11 +1427,14 @@ add_multiline_repl_test(realizable_cmd-game_run_gives_a_rational_constant_a_rati
 	STDIN "run 2 steps G(o1[t]:qlt = <:c>:qlt) && F(o2[t]:bv[1] != 0).\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |unsat|UNKNOWN|rror" REQUIRES ltlsynt)
 # 4: a value is printed once the run accepts it; the first disjunct chose
-# a value and was then rejected, after the value had been printed
+# a value and was then rejected, after the value had been printed.
+# (Round 3: with several clauses the values are chosen before the clause,
+# the first candidates some clause is executable for: the default 0 of
+# <:c>, which the second disjunct takes.)
 add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
-	"<:c> := 1.*<:d> := \\{ 0 \\}:qlt.*o1\\[0\\] := 1.*o1\\[1\\] := 1"
+	"<:c> := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |rror")
+	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |<:c> := 1|o1\\[[0-9]\\] *:= 1|rror")
 # 5: the value is a function of the specification: the constants by name,
 # each the first of its default, 1 and the written values (by their printed
 # form) that meets the condition, fresh, after other commands, whatever the
@@ -1496,6 +1499,82 @@ add_multiline_repl_test(realizable_cmd-rational_constant_takes_a_rational_point
 	"<:c> := \\{|no value of an uninterpreted constant"
 	STDIN "run 2 steps G(o[t]:qlt = <:c>:qlt && <:c> != {0}:qlt).\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := 1|<:c> := T")
+# Review of round 3 (Astra, 3 December), items 1, 2 and 4.
+# 1. The candidates of a constant are tried in the order they are written in
+# the text of the run, never in the order of their printed form: { a | b }
+# prints as a | a' b in a session that met a first and as a b' | b in one
+# that met b first, and sorted by that form the same run chose a c in one
+# session and the union in the other. o4 = c + (the first written value) is
+# 0 exactly when that value was chosen, however the session prints it.
+foreach(_met a b)
+	add_multiline_repl_test(realizable_cmd-constant_candidates_in_text_order_after_${_met}
+		"<:c> := [^\r\n]*[\r\n].*o4\\[0\\] *:= 0[\r\n]"
+		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o2[t]:sbf={a|b}:sbf && o3[t]:sbf={ac}:sbf && o4[t]:sbf=<:c>+{a|b}:sbf).\\nq\\n"
+		FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN")
+	add_multiline_repl_test(realizable_cmd-constant_candidates_in_text_order_swapped_after_${_met}
+		"<:c> := [^\r\n]*[\r\n].*o4\\[0\\] *:= 0[\r\n]"
+		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o3[t]:sbf={ac}:sbf && o2[t]:sbf={a|b}:sbf && o4[t]:sbf=<:c>+{ac}:sbf).\\nq\\n"
+		FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN")
+endforeach()
+# 2. A constant of a dense order is one point. The interval written in the
+# text is no candidate for it: taken as the value, no output equals it.
+add_multiline_repl_test(realizable_cmd-rational_constant_is_no_interval
+	"<:c> := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
+	STDIN "run 1 steps G(o[t]:qlt=<:c> && ({(2,3)}:qlt & <:c>)!=0).\\nq\\n"
+	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ \\(|rror|UNKNOWN|unsat")
+# 4. The candidates of all the constants are searched together. Taken one
+# name after the other without going back, a = 0 left b a value strictly
+# inside, which no candidate gives, and the run was refused; a = 1, b = 0
+# runs.
+add_multiline_repl_test(realizable_cmd-constants_are_searched_together
+	"<:a> := 1[\r\n].*<:b> := 0[\r\n].*o\\[0\\] *:= 1[\r\n]"
+	STDIN "run 1 steps F(o[t]:sbf=1 && (<:a>:sbf!=0 || (<:b>:sbf!=0 && <:b>!=1))).\\nq\\n"
+	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |UNKNOWN|rror|unsat" REQUIRES ltlsynt)
+add_multiline_repl_test(realizable_cmd-safety_constants_are_searched_together
+	"<:a> := 1[\r\n].*<:b> := 0[\r\n].*o\\[0\\] *:= 1[\r\n].*o2\\[0\\] *:= 0[\r\n]"
+	STDIN "run 1 steps G(o[t]:sbf=<:a> && o2[t]:sbf=<:b> && (<:a>!=0 || (<:b>!=0 && <:b>!=1))).\\nq\\n"
+	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |UNKNOWN|rror|unsat")
+# CONTROL: a value the condition forces is taken, though no candidate
+# written in the text gives it (the text has { a }, the constant is its
+# complement): o2 = c + { a } is 1.
+add_multiline_repl_test(realizable_cmd-control_constant_takes_the_value_its_condition_forces
+	"<:c> := [^\r\n]*[\r\n].*o2\\[0\\] *:= 1[\r\n]"
+	STDIN "run 1 steps G(o[t]:sbf=<:c> && <:c>+{a}:sbf=1 && o2[t]:sbf=<:c>+{a}:sbf).\\nq\\n"
+	FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN")
+
+# Review of round 3, item 3. A `{ }` block that reads a constant is refused
+# at setup on every route. The check read the specification after it was
+# folded wherever the caller had not kept it as written: a history entry
+# (the block is gone from the normalized result), a specification file and
+# the string entry of the API. On those routes each of the four ways a
+# value is chosen broke the block's requirement at step 1: the default
+# (P = T, the value 0), 1, a written value, a computed one.
+foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "computed@{1}<<:c> && <:c><{2}@3/2")
+	string(REPLACE "@" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _p)
+	list(GET _parts 2 _v)
+	set(_spec "G(o[t]:qlt=<:c> && (${_p}) && ([t=1] -> {<:c>:qlt!={${_v}}:qlt}:tau!=0))")
+	add_multiline_repl_test(realizable_cmd-run_refuses_a_block_through_history_${_name}
+		"steps %[.].*block of the specification reads an uninterpreted constant"
+		STDIN "n ${_spec}.\\nrun 2 steps \\045.\\nq\\nq\\n"
+		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := ")
+	add_multiline_repl_test(realizable_cmd-control_run_refuses_a_block_inline_${_name}
+		"block of the specification reads an uninterpreted constant"
+		STDIN "run 2 steps ${_spec}.\\nq\\nq\\n"
+		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := ")
+	add_raw_repl_test(realizable_cmd-run_refuses_a_block_in_a_file_${_name}
+		"printf '${_spec}.\\n' > cnv_block_${_name}.tau && ${TAU_RUN} cnv_block_${_name}.tau -q < /dev/null; rm -f cnv_block_${_name}.tau"
+		"block of the specification reads an uninterpreted constant"
+		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := " REQUIRES hostfs)
+endforeach()
+# an update is such a route too: its block was folded when the input was
+# parsed, the update was applied at <:c> := 0, and o2[1] := 0 broke it
+add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant_is_refused
+	"block of the input reads an uninterpreted constant of the run.*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c> && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nF\\nF\\nq\\n"
+	FAIL_REGEX "pdated specification|o2\\[[0-9]\\] *:= ")
+
 # CONTROL, pinning today's refusal so that it is not forgotten: writing c
 # for ever wins, and realizable says T, but the run is refused also with c
 # replaced by 0 (the interpreter's own route, devel too).

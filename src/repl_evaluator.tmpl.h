@@ -156,6 +156,9 @@ void repl_evaluator<BAs...>::history_store(tref o) {
 	// do not add into history if the last history value is the same
 	if (!(H.size() && H.back() == v))
 		H.push_back(v);
+	// the entry stands for the command that stored it last
+	H_texts.resize(H.size());
+	H_texts.back() = command_texts_;
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -732,6 +735,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	const bool was_running = (bool)running;
 	finish_running();
 	H.clear();
+	H_texts.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -784,8 +788,12 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	// Formula is the 3rd child when a count was given, else the 2nd.
 	tref value = nullptr;
-	if (auto fc = bounded ? (n | tt::third) : (n | tt::second))
+	// the specification is a history reference, not a formula
+	bool by_reference = false;
+	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
 		value = get_spec_as_written(fc | tt::ref);
+		by_reference = tau::get(fc | tt::ref).is(tau::history);
+	}
 
 	if (value) {
 		if (reject_unsupported_spec(value)) return;
@@ -801,10 +809,22 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		result<interpreter<node>> gi;
 		{
 			auto s = setup_rep.open("setup");
-			// the values of the uninterpreted constants are chosen
+			// The values of the uninterpreted constants are chosen
 			// from the specification as written (determinism: the
-			// text decides, not the order normalization leaves)
-			constant_choice_text_scope<node> choice_text(value, true);
+			// text decides, not the order normalization leaves), and
+			// its `{ }` blocks are checked there: the command as typed,
+			// then the specification read from it. A history reference
+			// stands for the texts its entry came from (command_texts_):
+			// the stored result is folded, and ordered by the session.
+			trefs texts;
+			if (!command_texts_.empty())
+				texts.push_back(command_texts_.front()->get());
+			if (!by_reference) texts.push_back(value);
+			for (size_t i = 1; i < command_texts_.size(); ++i)
+				texts.push_back(command_texts_[i]->get());
+			if (texts.empty()) texts.push_back(value);
+			constant_choice_text_scope<node> choice_text(
+				std::move(texts), true);
 			gi = tau_api::get_interpreter(spec);
 		}
 		if (!gi.has_value()) {
@@ -1643,6 +1663,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
+		expanded_history_refs_.push_back(pos);
 		out.replace(b, e - b, "(" + tau::get(H[pos]->get()).to_str() + ")");
 	}
 	return out;
@@ -1924,6 +1945,25 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 		command.value_tree().print_tree(out << "tree: ") << "\n";
 	}
 #endif // DEBUG
+	// The command as the user wrote it (typed, no construction hook run),
+	// then the texts of the history entries it refers to: what a history
+	// entry it stores came from (H_texts).
+	command_texts_.clear();
+	command_texts_.push_back(tau::geth(command.value()));
+	{
+		auto add_entry = [&](size_t pos) {
+			if (pos >= H.size()) return;
+			if (pos < H_texts.size() && !H_texts[pos].empty())
+				for (const htref& t : H_texts[pos])
+					command_texts_.push_back(t);
+			else command_texts_.push_back(H[pos]);
+		};
+		for (tref h : tau::get(command.value()).select_all(
+			is<node, tau::history>))
+			if (auto pos = get_history_index(tt(h), H.size(), true))
+				add_entry(pos.value());
+		for (size_t pos : expanded_history_refs_) add_entry(pos);
+	}
 	tref result = 0;
 	switch (command_type) {
 	case tau::quit_cmd:           return out << "Quit.\n", 1;
@@ -2234,11 +2274,13 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
 		for (const auto& [b, e] : commands) {
+			expanded_history_refs_.clear();
 			auto one = expand_formula_history_refs(filt.substr(b, e - b));
 			if (!one) { error = true; break; }
 			quit = run_commands(*one);
 			if (quit == 1 || (error && opt.error_quits)) break;
 		}
+		expanded_history_refs_.clear();
 		whole_input_ = whole;
 	}
 	if (quit == 2) return idni::diagnostics::result<int>(2);
