@@ -508,6 +508,28 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
+	// A revision is a specification: one with a free variable is refused
+	// with the reason, and nothing moves.
+	TEST_CASE("an update with a free variable is refused") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("x is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "o2[t] = x")));
+		CHECK(refused(tau_api::update(i, "o2[t] = x")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
 	TEST_CASE("with remapped streams") {
 
 		// Remap input and output streams from default console to custom streams

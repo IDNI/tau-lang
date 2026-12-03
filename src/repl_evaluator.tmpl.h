@@ -784,8 +784,10 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	// Formula is the 3rd child when a count was given, else the 2nd.
 	tref value = nullptr;
-	if (auto fc = bounded ? (n | tt::third) : (n | tt::second))
+	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
+		if (reject_free_variables(fc | tt::ref)) return;
 		value = get_spec_as_written(fc | tt::ref);
+	}
 
 	if (value) {
 		if (reject_unsupported_spec(value)) return;
@@ -852,6 +854,7 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	TAU_LOG_TRACE << "ltl_cmd/n: " << TAU_LOG_FM(n.value());
 
+	if (reject_free_variables(n[1].get())) return;
 	tref value = get_spec_as_written(n[1].get());
 	if (!value) return;
 	// IN-N5: `ltl` is fragment-gated like the other formula commands.
@@ -1366,14 +1369,43 @@ void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
 	print_solver_result(res, value);
 }
 
+/** @internal @copydoc repl_evaluator::written_arg @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::written_arg(tref arg) const {
+	if (!arg || !tau::get(arg).is(tau::history)) return arg;
+	auto check = history_retrieve(tt(arg), true);
+	return check ? check.value().first->get() : nullptr;
+}
+
+/** @internal @copydoc repl_evaluator::reject_free_variables @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::reject_free_variables(tref arg) const {
+	tref written = written_arg(arg);
+	if (!written) return false;
+	// a term is no formula: the command says so (a program-set
+	// expression is checked as its compiled specification)
+	tref main = written;
+	if (tau::get(main).is(tau::spec))
+		main = tt(main) | tau::main | tt::first | tt::ref;
+	if (!main || tau::get(main).is(tau::bf)) return false;
+	const auto names = spec_free_variables<node>(written);
+	if (names.empty()) return false;
+	print_error(code::invalid_argument, spec_free_variables_message(names));
+	return true;
+}
+
 /** @internal @copydoc repl_evaluator::verdict_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 template <typename F>
-tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide) {
+tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
+	// as written: folding and expansion may drop a free variable
+	if (spec && reject_free_variables(n[1].get())) return nullptr;
 	tref value = get_spec_as_written(n[1].get());
 	if (!value || reject_unsupported_spec(value)) return nullptr;
-	auto res = decide(value);
+	auto res = decide(value, written_arg(n[1].get()));
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
 	print_warnings(res.report());
@@ -1384,6 +1416,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
+	if (reject_free_variables(n[1].get())) return {};
 	tref value = get_spec_as_written(n[1].get());
 	if (!value || reject_unsupported_spec(value)) return {};
 	auto core = tau_api::unsat_core(value, true);
@@ -1957,37 +1990,37 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
 	case tau::sat_cmd: result = verdict_cmd(command,
-		[](tref v) {
+		[](tref v, tref written) {
 			auto r = tau_api::sat(v);
 			tau_api::add_sometimes_input_hint(v, r);
-			tau_api::add_free_variable_warning(v, r, false);
+			tau_api::add_free_variable_warning(written, r, false);
 			return r;
 		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
-		[](tref v) {
+		[](tref v, tref written) {
 			auto r = tau_api::valid(v);
-			tau_api::add_free_variable_warning(v, r, true);
+			tau_api::add_free_variable_warning(written, r, true);
 			return r;
 		}); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
-		[](tref v) {
+		[](tref v, tref written) {
 			auto r = tau_api::unsat(v);
-			tau_api::add_free_variable_warning(v, r, false);
+			tau_api::add_free_variable_warning(written, r, false);
 			return r;
 		}); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
-		[](tref v) {
+		[](tref v, tref) {
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			return r;
-		}); break;
+		}, true); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[](tref v) {
+		[](tref v, tref) {
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			if (r.has_value()) r = !r.value();
 			return r;
-		}); break;
+		}, true); break;
 	case tau::unrealizable_core_cmd: unrealizable_core_cmd(command); break;
 	case tau::explain_cmd:        explain_cmd(command); break;
 	// normal forms

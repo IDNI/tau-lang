@@ -270,6 +270,54 @@ template <NodeType node>
 const trefs& get_free_vars(tref n);
 
 /**
+ * @brief The names of the free variables of @p fm, sorted and without
+ * repeats: the variables (get_free_vars) that are neither a stream
+ * (`o1[t]`, `i1[0]`) nor an uninterpreted constant (`<:x>`). A variable
+ * that occurs only in the offsets of a call (`f[n](..)`) indexes it and is
+ * left out; a member of a tuple variable `x` (flattened to `x.a`) is named
+ * by `x`, and a member of a tuple constant `<:p>` (flattened to `:p.a`) is
+ * a constant. A term or reference is read through its formulas and terms.
+ *
+ * A specification has none (README, "Variables and uninterpreted
+ * constants").
+ */
+template <NodeType node>
+std::vector<std::string> free_variable_names(tref fm);
+
+/**
+ * @brief The names of the free variables (free_variable_names) of the
+ * specification @p spec as written: of its main formula, and of the body of
+ * each definition the main formula calls, directly or through another
+ * definition, less the variables of the definition's head. The definitions
+ * are those of @p spec (a spec root) and @p defs (head, body).
+ */
+template <NodeType node>
+std::vector<std::string> spec_free_variable_names(tref spec,
+	const std::vector<std::pair<tref, tref>>& defs = {});
+
+/**
+ * @brief The error of a specification command whose formula has the free
+ * variables @p names (not empty): it names each one and says how to write it
+ * instead.
+ */
+inline std::string spec_free_variables_message(
+	const std::vector<std::string>& names)
+{
+	std::string list, uconsts;
+	for (const auto& n : names) {
+		if (!list.empty()) list += ", ", uconsts += ", ";
+		list += n, uconsts += "<:" + n + ">";
+	}
+	return names.size() == 1
+		? list + " is a free variable. A specification cannot have one: "
+			"write " + uconsts + " for an uninterpreted constant, or "
+			"bind " + list + " with a quantifier."
+		: list + " are free variables. A specification cannot have "
+			"them: write " + uconsts + " for uninterpreted constants, "
+			"or bind " + list + " with quantifiers.";
+}
+
+/**
  * @brief Partition @p fms into the connected groups of formulas linked by
  * a shared free variable of @p vars, preserving the order of @p fms.
  */

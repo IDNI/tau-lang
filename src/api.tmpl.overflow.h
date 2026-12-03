@@ -147,16 +147,19 @@ template <NodeType node>
 void api<node>::add_free_variable_warning(tref spec, result<bool>& r,
 	bool universal)
 {
-	if (!spec) return;
-	auto applied = apply_all_defs(spec);
-	if (!applied.has_value()) return;
-	const auto names = free_variable_names<node>(applied.value());
+	const auto names = spec_free_variables<node>(spec);
 	if (names.empty()) return;
-	std::string list;
-	for (const auto& n : names) list += (list.empty() ? "" : ", ") + n;
-	r.warning((names.size() == 1 ? "the free variable " + list + " is"
-			: "the free variables " + list + " are")
-		+ " read as " + (universal ? "universally" : "existentially")
+	std::string list, uconsts;
+	for (const auto& n : names) {
+		if (!list.empty()) list += ", ", uconsts += ", ";
+		list += n, uconsts += "<:" + n + ">";
+	}
+	r.warning((names.size() == 1
+			? "the free variable " + list + " is read as the "
+				"uninterpreted constant " + uconsts
+			: "the free variables " + list + " are read as the "
+				"uninterpreted constants " + uconsts)
+		+ ", " + (universal ? "universally" : "existentially")
 		+ " quantified from the outside");
 }
 

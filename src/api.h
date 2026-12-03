@@ -1213,12 +1213,13 @@ struct api {
 	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check of
-	/// @p spec, one warning naming the free variables of @p spec
-	/// (free_variable_names), which the check reads as quantified from the
-	/// outside: universally when @p universal (`valid`), else
-	/// existentially. Nothing when @p spec has none. A specification
-	/// command refuses them instead. The REPL's `sat`, `unsat` and `valid`
-	/// call it.
+	/// @p spec, one warning naming the free variables of @p spec as
+	/// written (spec_free_variables), which the check reads as the
+	/// uninterpreted constants of their names (sat replaces them so),
+	/// quantified from the outside: universally when @p universal
+	/// (`valid`), else existentially. Nothing when @p spec has none. A
+	/// specification command refuses them instead. The REPL's `sat`,
+	/// `unsat` and `valid` call it.
 	static void add_free_variable_warning(tref spec, result<bool>& r,
 		bool universal);
 	/// @copydoc unrealizable(const std::string&)
