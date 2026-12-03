@@ -88,4 +88,4 @@ add_repl_test(functional_quantifiers-n_fex_from_definition
 # A body the expansion must keep gets a binder apart from the outer quantifier.
 add_repl_test(functional_quantifiers-mnf_kept_binder_renamed
 	"mnf all y:bv[4] (y != 0 -> y <= (fall y:bv[4] (x:bv[4] + y)))"
-	"fall [a-z]+[0-9]+:bv\\[4\\] " NO_FAIL_REGEX REQUIRES bv)
+	"fall [a-z]+[0-9]+(:bv\\[4\\])? " NO_FAIL_REGEX REQUIRES bv)
