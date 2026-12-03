@@ -28,11 +28,12 @@ function(tau_run out cmd)
 endfunction()
 
 # the verdict (`T`, `F`, `UNKNOWN`) of `tau -e <cmd>`, or the output; one
-# command gives one numbered answer, so two are no verdict (seventh review:
-# `%1: F` followed by `%2: T` passed for F)
+# command gives one numbered answer, so two are no verdict, whatever the
+# second says (seventh review: `%1: F` followed by `%2: T` passed for F;
+# eighth review: so did `%1: F` followed by `%2: x = 0`)
 function(tau_verdict out cmd)
 	tau_run(_o "${cmd}")
-	string(REGEX MATCHALL "%[0-9]+: [A-Z]+" _all "${_o}")
+	string(REGEX MATCHALL "%[0-9]+: [^\n]*" _all "${_o}")
 	list(LENGTH _all _n)
 	if(_n GREATER 1)
 		set(${out} "several verdicts: ${_all}" PARENT_SCOPE)

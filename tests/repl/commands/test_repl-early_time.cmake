@@ -13,6 +13,8 @@ set(_early ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=1)
 # and so does a crash
 set(_after_refusal "not rewritten[^\r\n]*[\r\n]+[^\r\n]*\\.([\r\n]|$)|Assertion|Segmentation fault|terminate called|core dumped")
 set(_warn "o1\\[t-1\\] is read at step 0, where it does not exist; the atom is false there")
+# the line before a rewrite whose calls were expanded (eighth review)
+set(_expanded "every call expanded by its definition, the definitions left out:[\r\n]+")
 
 # the always part shifted forward
 add_repl_test(early_time-explicit_shifts
@@ -101,10 +103,12 @@ add_repl_test(early_time-run_warns
 
 # a definition stored in the session is part of the specification, as for
 # sat (review c16-16: explicit refused "a call of g, whose definition is not
-# in the specification"); one that reads back is still refused
+# in the specification"); one that reads back is still refused. The call is
+# expanded, and the expansion rewritten (eighth review)
 add_multiline_repl_test(early_time-explicit_reads_session_definitions
-	"always \\(\\[t > 0\\] -> g\\(o1\\[t-1\\]\\)\\)\\."
-	"g(y) := y = 0" "explicit G g(o1[t-1])")
+	"${_expanded}always o1\\[t\\] = 0\\.[\r\n]"
+	"g(y) := y = 0" "explicit G g(o1[t-1])"
+	FAIL_REGEX "not rewritten|Assertion|core dumped")
 # a local g/2 does not hide the stored g/1 that reads back (second review)
 add_multiline_repl_test(early_time-explicit_resolves_session_definition_by_arity
 	"not rewritten: a definition that reads back, g"
@@ -128,20 +132,20 @@ add_multiline_repl_test(early_time-explicit_refuses_session_definition_that_read
 # a head is no call: g(x, z) beside the stored g(y) that reads back calls
 # nothing, so the specification is kept (fourth review: refused)
 add_multiline_repl_test(early_time-explicit_head_is_no_call
-	"g\\(x, z\\) := \\(x = z\\)\\. T\\."
+	"${_expanded}T\\.[\r\n]"
 	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. T"
 	FAIL_REGEX "not rewritten")
 # Each of the two corrections of the fourth review alone (fifth review):
 # a head of the same name and number of arguments as the stored g(y) is
 # still no call (refused when heads are read as calls) ...
 add_multiline_repl_test(early_time-explicit_head_of_same_arity_is_no_call
-	"g\\(x\\) := \\(x = 0\\)\\. T\\."
+	"${_expanded}T\\.[\r\n]"
 	"g(y) := o1[t-1] = y" "explicit g(x) := x = 0. T"
 	FAIL_REGEX "not rewritten|Assertion|core dumped")
 # ... and a call g(0, 1) is a call of the local g/2, not of the stored g/1
 # (refused when a call is matched by its name alone)
 add_multiline_repl_test(early_time-explicit_call_by_arity_kept
-	"g\\(x, z\\) := \\(x = z\\)\\. always g\\(0, 1\\)\\."
+	"${_expanded}always 0 = 1\\.[\r\n]"
 	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. G g(0, 1)"
 	FAIL_REGEX "not rewritten|Assertion|core dumped")
 # a definition whose body is a term calls what its body calls (fifth
@@ -152,7 +156,7 @@ add_multiline_repl_test(early_time-explicit_term_body_call_reads_back
 	"h(y) := o1[t-1] & y" "explicit f(x) := h(x). G f(1) = 0"
 	FAIL_REGEX "${_after_refusal}|whose definition is not")
 add_multiline_repl_test(early_time-explicit_term_body_call_kept
-	"f\\(x\\) := h\\(x\\)\\. always f\\(1\\) = 0\\."
+	"${_expanded}always o1\\[t\\]1 = 0\\.[\r\n]"
 	"h(y) := o1[t] & y" "explicit f(x) := h(x). G f(1) = 0"
 	FAIL_REGEX "not rewritten|Assertion|core dumped")
 
@@ -327,6 +331,15 @@ add_test(NAME test_repl-early_time-explicit_corpus_checker_two_verdicts
 		-P "${CMAKE_CURRENT_LIST_DIR}/../check_explicit_verdicts.cmake")
 set_tests_properties(test_repl-early_time-explicit_corpus_checker_two_verdicts
 	PROPERTIES PASS_REGULAR_EXPRESSION "G o9\\[t\\] = 0: today several verdicts")
+# nor is a verdict followed by any other numbered line (eighth review: `%1:
+# F` then `%2: x = 0` passed where F was expected)
+add_test(NAME test_repl-early_time-explicit_corpus_checker_second_numbered_line
+	COMMAND ${CMAKE_COMMAND}
+		"-DTAU_SCRIPT=${CMAKE_CURRENT_LIST_DIR}/../explicit_mock_tau.cmake"
+		"-DCORPUS=${CMAKE_CURRENT_LIST_DIR}/../explicit_mock_corpus_three.txt"
+		-P "${CMAKE_CURRENT_LIST_DIR}/../check_explicit_verdicts.cmake")
+set_tests_properties(test_repl-early_time-explicit_corpus_checker_second_numbered_line
+	PROPERTIES PASS_REGULAR_EXPRESSION "G o8\\[t\\] = 0: today several verdicts")
 
 # fifth review: a forward read beside an alternative that holds a time
 # constraint and reads no stream, with no always alternative. T today: the
@@ -348,7 +361,7 @@ add_repl_test(early_time-forward_read_beside_call_verdict_today
 	"%1: T[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_call
 	"explicit h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
-	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint or a call"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\(0\\): it stands in a clause that reads forward"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # sixth review: a forward read in another top-level conjunct than the
 # alternatives keeps its meaning, so the rewrite of
@@ -370,9 +383,75 @@ add_repl_test(early_time-forward_read_beside_unused_argument_verdict_today
 	"%1: T[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_unused_argument
 	"explicit h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
-	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint or a call"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\(o2\\[t\\]\\): it stands in a clause that reads forward"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 add_repl_test(early_time-explicit_call_without_clock_kept
 	"explicit h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)"
-	"h\\(x\\) := \\(x = 0\\)\\. F h\\(0\\) \\|\\| F o1\\[t\\+1\\] = 0\\.[\r\n]"
+	"${_expanded}F 0 = 0 \\|\\| F o1\\[t\\+1\\] = 0\\.[\r\n]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+
+
+# Eighth review: explicit read a call through its definitions and missed
+# five clocks. Every call is now expanded first, and the analysis reads the
+# expansion. In each formula below both alternatives need a negative time,
+# so each means F from step 0, while today it is T: the parse lowers the
+# forward read o1[t+1] and delays the clause before it expands the call,
+# and so the body of the definition is not delayed with it. The expansion
+# read again would be delayed, so each is refused. On 253a7b4e4 each was
+# printed unchanged.
+add_repl_test(early_time-explicit_refuses_call_with_clock_and_stream
+	"explicit h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\(0\\): it stands in a clause that reads forward"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_call_with_stream_head
+	"explicit h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\(o2\\[t\\]\\): it stands in a clause that reads forward"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_forwarded_unused_argument
+	"explicit g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\(o2\\[t\\]\\): it stands in a clause that reads forward"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_shadowed_parameter
+	"explicit h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\(o2\\[t\\]\\): it stands in a clause that reads forward"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_swapping_recurrence
+	"explicit h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\[1\\]\\(o2\\[t\\], 0\\): it stands in a clause that reads forward"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# the sixth formula of the review: T today (`h(o2[t-1])` is `[t = 0]`, its
+# argument unused); 253a7b4e4 guarded it to `F ([t > 0] && h(o2[t-1]))`,
+# which is F. The expansion `F [t = 0]` reads nothing back and is kept
+add_repl_test(early_time-explicit_unused_lookback_argument_expanded
+	"explicit h(x):=[t=0]. F h(o2[t-1])"
+	"${_expanded}F \\[t = 0\\]\\.[\r\n]"
+	FAIL_REGEX "not rewritten|\\[t > 0\\]|Assertion|core dumped" NO_TRACE)
+# controls (pass on 253a7b4e4 too): the verdict today, and that of the
+# printed expansion
+add_repl_test(early_time-unused_lookback_argument_verdict_today
+	"sat h(x):=[t=0]. F h(o2[t-1])" "%1: T[\r\n]" NO_TRACE)
+add_repl_test(early_time-unused_lookback_argument_rewrite_verdict
+	"sat F [t = 0]" "%1: T[\r\n]" NO_TRACE)
+# a call that cannot be expanded to a closed formula is refused by name: a
+# recurrence called without a fixed index (its fixed point)
+add_repl_test(early_time-explicit_refuses_fixed_point_call
+	"explicit g[0](x) := x = 0. g[n](x) := g[n-1](x). G g(o1[t])"
+	"not rewritten: a call that cannot be expanded, g\\(o1\\[t\\]\\): a recurrence called without a fixed index"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# the engine simplifies `h(x) := x = x` to `h(x) := T` before it expands
+# the call, and the read back no longer delays its statement: F today,
+# T for the expansion read again, so refused
+add_repl_test(early_time-simplified_definition_verdict_today
+	"sat h(x):=x=x. (G h(o2[t-1])) && F([t=0] && o2[t] = 1) && G o2[t] = 0"
+	"%1: F[\r\n]" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_simplified_definition
+	"explicit h(x):=x=x. (G h(o2[t-1])) && F([t=0] && o2[t] = 1) && G o2[t] = 0"
+	"not rewritten: a call whose expansion the engine does not decide today, h\\(o2\\[t-1\\]\\): the engine simplifies the definition or the call"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# a parameter with a type the call does not give: the definition does not
+# match the call, and its body would come in with the parameter free (on
+# 253a7b4e4 the call was printed as it is)
+add_repl_test(early_time-explicit_refuses_typed_parameter
+	"explicit p(x:sbf) := x = 0. G p(o1[t])"
+	"not rewritten: a call that cannot be expanded, p\\(o1\\[t\\]\\): its expansion leaves the variable x of a definition free"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)

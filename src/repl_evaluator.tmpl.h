@@ -1909,8 +1909,11 @@ void repl_evaluator<BAs...>::early_time_warn_cmd() const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
-	// the argument as written: a forward reference is still one there
+	// the argument as written: a forward reference is still one there;
+	// and as the engine reads it, against which the expanded calls are
+	// checked
 	tref arg = n[1].get();
+	tref today = arg;
 	if (cmd_as_written_) {
 		const auto& c = tau::get(tau::get(cmd_as_written_).first());
 		if ((c.is(tau::explicit_cmd) || c.is(tau::explicit_valid_cmd))
@@ -1921,13 +1924,20 @@ void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
 		auto v = history_retrieve(tt(arg));
 		if (!v) { error = true; return; }
 		arg = v.value().first->get();
+		today = arg;
 	}
 	// the definitions stored in the session are part of the specification,
 	// as for sat, realizable and run
 	trefs session_defs;
 	for (const htref& hd : rr_defs) session_defs.push_back(hd->get());
-	auto res = rewrite_explicit_time<node>(arg, as_valid, session_defs);
+	auto res = rewrite_explicit_time<node>(arg, as_valid, session_defs,
+		today);
 	if (!res.has_value()) { fail(res); return; }
+	// the rewrite is the formula with every call expanded: say so where a
+	// call or a definition is left out
+	if (tau::get(arg).find_top(is<node, tau::ref>))
+		out << "every call expanded by its definition, the definitions "
+			"left out:\n";
 	out << early_time_str<node>(res.value()) << "\n";
 }
 
@@ -2675,7 +2685,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  explicit <repl_history>  prints the specification stored at the given history position rewritten\n"
 		<< "\n"
 		<< "explicit reads the specification as sat, realizable and run read it;\n"
-		<< "explicit_valid reads it as valid does, by the clauses of its negation\n";
+		<< "explicit_valid reads it as valid does, by the clauses of its negation\n"
+		<< "\n"
+		<< "every call of a definition is expanded first, and the expanded formula\n"
+		<< "is printed, without the definitions; a call that cannot be expanded\n"
+		<< "to a closed formula is refused\n";
 		break;
 	case tau::explicit_valid_sym: help(tau::explicit_sym); break;
 	case tau::whatis_sym: out
