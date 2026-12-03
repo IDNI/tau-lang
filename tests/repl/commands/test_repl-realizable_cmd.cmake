@@ -1357,7 +1357,7 @@ add_multiline_repl_test(realizable_cmd-control_update_keeps_an_output_the_consta
 add_multiline_repl_test(realizable_cmd-update_names_the_constant_without_its_type
 	"annotate the constant in the input with its type.*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t] = <:c>) && o2[0] = 1\\nF\\nF\\nq\\n"
-	FAIL_REGEX "<:c> := 1|o2\\[[0-9]\\] *:=|pdated specification")
+	FAIL_REGEX "<:c> := 1|o2\\[[0-9]\\] *:=|pdated specification|rror|Assertion|Segmentation fault|terminate called")
 # (run-inputs branch) the input itself is refused: one name, one type.
 add_multiline_repl_test(realizable_cmd-game_update_names_the_constant_without_its_type
 	"annotate the constant in the input with its type"
@@ -1625,32 +1625,34 @@ add_multiline_repl_test(realizable_cmd-run_input_reads_the_chosen_constant
 add_multiline_repl_test(realizable_cmd-control_chosen_constants_print_in_text_order_two
 	"<:z> := 0[\r\n]+<:a> := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a>).\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:z> := |<:z> := .*<:z> := |rror")
+	FAIL_REGEX "<:a> := .*<:z> := |<:z> := .*<:z> := |rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_three
 	"<:z> := 0[\r\n]+<:a> := 0[\r\n]+<:m> := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a> && o3[t]:sbf = <:m>).\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:z> := |<:m> := .*<:a> := |<:z> := .*<:z> := |rror")
+	FAIL_REGEX "<:a> := .*<:z> := |<:m> := .*<:a> := |<:z> := .*<:z> := |rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_after_commands
 	"<:a> := 0[\r\n].*o4\\[0\\] := 0[\r\n].*<:z> := 0[\r\n]+<:a> := 0[\r\n]+<:m> := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]+o3\\[0\\] := 0[\r\n]"
 	STDIN "sat x:sbf = <:m> && y:sbf = <:a>.\\nrun 1 steps G(o4[t]:sbf = <:a>).\\nrun 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a> && o3[t]:sbf = <:m>).\\nq\\n"
-	FAIL_REGEX "<:m> := .*<:m> := |<:z> := .*<:z> := |<:a> := .*<:a> := .*<:a> := |rror")
+	FAIL_REGEX "<:m> := .*<:m> := |<:z> := .*<:z> := |<:a> := .*<:a> := .*<:a> := |rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_renamed
 	"<:m> := 0[\r\n]+<:z> := 0[\r\n]+<:a> := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:m> && o2[t]:sbf = <:z> && o3[t]:sbf = <:a>).\\nq\\n"
-	FAIL_REGEX "<:z> := .*<:m> := |<:a> := .*<:z> := |<:m> := .*<:m> := |rror")
+	FAIL_REGEX "<:z> := .*<:m> := |<:a> := .*<:z> := |<:m> := .*<:m> := |rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
 	"<:z> := .*<:a> := "
 	STDIN "run 1 steps (G o1[t]:sbf = <:z>) && (G o2[t]:sbf = <:a>) && (F o1[t]:sbf != o2[t]:sbf).\\nq\\n"
 	FAIL_REGEX "<:a> := .*<:z> := |rror" REQUIRES ltlsynt)
 
-# (run-inputs branch, second review) A block of the specification that reads
-# a constant is refused at setup: in the live zero-indicator with its
+# (run-inputs branch, second review) In the live zero-indicator with its
 # requirement written as a block, the block folded away, the input named the
-# constant first, and the run wrote 1 where 0 was required.
+# constant first, and the run wrote 1 where 0 was required. (Round 3: the run
+# holds no value of a constant only a block reads, so the setup no longer
+# refuses it; an input that names such a constant is refused, here
+# <:c> = 0, which read with the constant free was T and wrote 0.)
 add_multiline_repl_test(realizable_cmd-run_input_cannot_contradict_a_block
-	"block of the specification reads an uninterpreted constant"
-	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\nF.\\nq\\n"
-	FAIL_REGEX "o1\\[[0-9]\\] := |<:c> := ")
+	"the specification reads, and the run has no value for it; the input is refused.*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
+	FAIL_REGEX "<:c> := |o1\\[0\\] *:= 0|o1\\[1\\] *:= 1|o1\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 
 # (run-inputs branch, review round 3, item 5)
 # (a) A constant of the run named with another type inside a local
@@ -1660,14 +1662,14 @@ add_multiline_repl_test(realizable_cmd-run_input_cannot_contradict_a_block
 add_multiline_repl_test(realizable_cmd-run_input_definition_with_another_type_is_refused
 	"annotate the constant in the input with its type.*o1\\[0\\] *:= 0[\r\n]+o2\\[0\\] *:= T[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf=<:c> && o2[t]:tau=i1[t]:tau).\\ng(x:bv[1]) := x=<:c>:bv[1]. g(0:bv[1]).\\nT.\\nq\\n"
-	FAIL_REGEX "o2\\[0\\] *:= <:c>")
+	FAIL_REGEX "o2\\[0\\] *:= <:c>|rror|Assertion|Segmentation fault|terminate called")
 # A local definition that reads a constant of the run reads it at the run's
 # value: g(0) is 0 = <:c>, T at <:c> := 0. The definition kept the constant
 # as a name (o2[0] := <:c> = 0).
 add_multiline_repl_test(realizable_cmd-run_input_definition_reads_the_chosen_constant
 	"<:c> := 0[\r\n].*o1\\[0\\] *:= 0[\r\n]+o2\\[0\\] *:= T[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf=<:c> && o2[t]:tau=i1[t]:tau).\\ng(x:sbf) := x=<:c>:sbf. g(0:sbf).\\nq\\n"
-	FAIL_REGEX "o2\\[0\\] *:= <:c>|<:c> := .*<:c> := |rror")
+	FAIL_REGEX "o2\\[0\\] *:= <:c>|<:c> := .*<:c> := |rror|Assertion|Segmentation fault|terminate called")
 # (b) A constant the specification reads and the run has no value for (its
 # only mention folds away): an input that names it is refused with these
 # words, on the inline route and from a specification file, where the
@@ -1675,25 +1677,27 @@ add_multiline_repl_test(realizable_cmd-run_input_definition_reads_the_chosen_con
 add_multiline_repl_test(realizable_cmd-run_input_names_a_constant_without_a_value
 	"the specification reads, and the run has no value for it; the input is refused.*o1\\[0\\] *:= 1[\r\n]"
 	STDIN "run 1 steps G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n<:c>:sbf != 0.\\nF.\\nq\\n"
-	FAIL_REGEX "<:c> := |o1\\[0\\] *:= 0")
+	FAIL_REGEX "<:c> := |o1\\[0\\] *:= 0|rror|Assertion|Segmentation fault|terminate called")
+# From a file the refused input ends the run, as an input that does not
+# parse does there (no one to ask again).
 add_raw_repl_test(realizable_cmd-file_run_input_names_a_constant_without_a_value
 	"printf 'G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n' > cnv_no_value.tau && printf '<:c>:sbf != 0.\\nF.\\n' | ${TAU_RUN} cnv_no_value.tau -q; rm -f cnv_no_value.tau"
-	"the specification reads, and the run has no value for it; the input is refused.*o1\\[0\\] *:= 1[\r\n]"
-	FAIL_REGEX "<:c> := |o1\\[0\\] *:= 0" REQUIRES hostfs)
+	"the specification reads, and the run has no value for it; the input is refused.*Execution stopped on a failed step"
+	FAIL_REGEX "<:c> := |o1\\[[0-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
 # (d) An update that is false at the value the run chose arrives as F, and
 # the planner that says why an update is declined is not asked: said here.
 add_multiline_repl_test(realizable_cmd-update_false_at_the_chosen_constant_is_said
 	"<:c> := 0[\r\n].*it is false at the values the run has chosen for its uninterpreted constants; no update was performed.*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps u[t]=i1[t] && G(o1[t]:sbf=<:c>)\\nG(o2[t]:sbf=<:c> && <:c>:sbf!=0).\\nF.\\nq\\n"
-	FAIL_REGEX "<:c> := 1|o2\\[[0-9]\\] *:= |pdated specification")
+	FAIL_REGEX "<:c> := 1|o2\\[[0-9]\\] *:= |pdated specification|rror|Assertion|Segmentation fault|terminate called")
 # (e) A revision of a run the data game plays keeps the streams the update
 # names as written, as the safety revision does: at <:c> := 0 the update
 # says nothing of o2, which the run still writes.
 add_multiline_repl_test(realizable_cmd-game_revision_writes_a_stream_its_constant_frees
 	"o2\\[1\\] *:= 0[\r\n].*o3\\[1\\] *:= 1[\r\n].*o2\\[2\\] *:= 0[\r\n].*o3\\[2\\] *:= 1[\r\n]"
 	STDIN "run 3 steps (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
-	FAIL_REGEX "no update|rror" REQUIRES ltlsynt)
+	FAIL_REGEX "no update|rror|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-safety_revision_writes_a_stream_the_chosen_constant_frees
 	"o2\\[1\\] *:= 0[\r\n].*o3\\[1\\] *:= 1[\r\n].*o2\\[2\\] *:= 0[\r\n].*o3\\[2\\] *:= 1[\r\n]"
 	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
-	FAIL_REGEX "no update|rror")
+	FAIL_REGEX "no update|rror|Assertion|Segmentation fault|terminate called")
