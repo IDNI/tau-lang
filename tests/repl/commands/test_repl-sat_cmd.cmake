@@ -595,4 +595,17 @@ add_multiline_repl_test(run_cmd-input_reads_the_run_constant_refused
 	"reads the uninterpreted constant <:c>, which this run has chosen"
 	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
-
+# The every-value proof's held inputs are its own: a session declaration of
+# one of its names (`w_ps0_p_c`) does not reach the proof. At c = 1 no
+# program keeps i1 & c at 0: the answer is F or the refusal, never T.
+add_multiline_repl_test(sat_cmd-every_value_proof_ignores_a_session_stream
+	"%[0-9]+: F[\r\n]|depends on the value of an uninterpreted constant"
+	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0 && <:c>:sbf = 1\\nq\\n"
+	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
+# ... and leaves the session's declaration as it was: the declared output
+# is still an output after the proof (right T; F if the proof's input had
+# taken its place). The query before is T or the refusal.
+add_multiline_repl_test(sat_cmd-every_value_proof_keeps_the_session_stream
+	"%[0-9]+: T[\r\n]"
+	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0\\nrealizable G(w_ps0_p_c[t]:sbf = 0)\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
