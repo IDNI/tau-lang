@@ -21,11 +21,15 @@
 namespace idni::tau_lang {
 
 /// How ltlsynt builds and simplifies a strategy. An empty field keeps the
-/// default of ltlsynt.
+/// default of ltlsynt, except `decompose`.
 struct synthesis_options {
 	/// `--algo=`: sd, ds, ps, lar, lar.old or acd.
 	std::string algo;
-	/// `--decompose=`: yes or no.
+	/// `--decompose=`: yes or no; empty is no. The decomposition of
+	/// Spot 2.16 and 2.16.3 can drop an assumption the system can break
+	/// and answer UNREALIZABLE for a realizable formula, for example
+	/// (G(i <-> o) & GFj) -> ((a <-> Xj) & (b <-> j)) with the inputs i
+	/// and j.
 	std::string decompose;
 	/// `--simplify=`: no, bisim, bwoa, sat, bisim-sat or bwoa-sat.
 	std::string simplify;
@@ -105,7 +109,7 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// even that one does, ltlsynt is not started and the result is an error.
 /// @param timeout_sec Watchdog limit in seconds; `<= 0` disables it.
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
-/// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
+/// `--decompose=` (`no` when empty) and `--simplify=`, `moore` as `--semantics=Moore` and
 /// `aiger` as `--aiger --verify`.
 /// @return The verdict, with the strategy HOA when realizable, or an error
 /// (`code::solver_error`) when no verdict was produced, or when `aiger` or

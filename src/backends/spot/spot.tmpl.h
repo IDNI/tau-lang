@@ -291,8 +291,13 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the realizability of this specification is UNKNOWN");
 	if (!opts.algo.empty()) argv.push_back("--algo=" + opts.algo);
-	if (!opts.decompose.empty())
-		argv.push_back("--decompose=" + opts.decompose);
+	// Not decomposed unless asked: the decomposition of Spot 2.16 and
+	// 2.16.3 drops an assumption that reads an output and shares no
+	// proposition with the guarantees, so (G(i <-> o) & GFj) ->
+	// ((a <-> Xj) & (b <-> j)), i and j inputs, is answered UNREALIZABLE,
+	// although o = !i breaks the assumption at the first step.
+	argv.push_back("--decompose="
+		+ (opts.decompose.empty() ? std::string("no") : opts.decompose));
 	if (!opts.simplify.empty())
 		argv.push_back("--simplify=" + opts.simplify);
 	if (opts.moore) argv.push_back("--semantics=Moore");

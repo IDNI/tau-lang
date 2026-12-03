@@ -415,6 +415,56 @@ TEST_SUITE("ltlsynt strategy check") {
 	}
 }
 
+// ── ltlsynt verdicts without the decomposition ─────────────────────────────
+
+// The decomposition of Spot 2.16 and 2.16.3 drops an assumption that reads
+// an output and shares no proposition with the guarantees, so ltlsynt
+// answered UNREALIZABLE for the formula below; synthesize asks without the
+// decomposition unless it is asked for.
+TEST_SUITE("ltlsynt decomposition") {
+
+	// The system sees i and plays o = !i: the assumption G(i <-> o) is
+	// false at the first step, whatever j does.
+	TEST_CASE("[DECOMPOSE-01] an assumption the system breaks is kept"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string f =
+			"(G(i <-> o) & GFj) -> ((a <-> Xj) & (b <-> j))";
+		auto r = synthesize(f, { "i", "j" }, { "o", "a", "b" }, 60);
+		REQUIRE(r.has_value());
+		CHECK(r.value().realizable);
+		// the safety variant
+		auto s = synthesize("(G(i <-> o) & G(j -> Xj)) -> ((a <-> Xj) "
+			"& (b <-> j))", { "i", "j" }, { "o", "a", "b" }, 60);
+		REQUIRE(s.has_value());
+		CHECK(s.value().realizable);
+		// the strategy satisfies the formula
+		synthesis_options check;
+		check.check = true;
+		auto c = synthesize(f, { "i", "j" }, { "o", "a", "b" }, 60, check);
+		REQUIRE(c.has_value());
+		CHECK(c.value().realizable);
+	}
+
+	// With o an input the system cannot break the assumption, and a
+	// cannot predict j: UNREALIZABLE, decomposed or not.
+	TEST_CASE("[DECOMPOSE-02] the unrealizable neighbour stays so"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string f =
+			"(G(i <-> o) & GFj) -> ((a <-> Xj) & (b <-> j))";
+		for (const char* d : { "", "yes" }) {
+			CAPTURE(d);
+			synthesis_options opts;
+			opts.decompose = d;
+			auto r = synthesize(f, { "i", "j", "o" }, { "a", "b" }, 60,
+				opts);
+			REQUIRE(r.has_value());
+			CHECK_FALSE(r.value().realizable);
+		}
+	}
+}
+
 // ── ltlsynt --ins= / --outs= within one command line ───────────────────────
 
 TEST_SUITE("ltlsynt proposition lists") {

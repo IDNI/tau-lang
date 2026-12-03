@@ -291,7 +291,7 @@ inline std::string ltl_simplification_param;
 inline std::string ltl_synth_algo_param;
 
 /// `ltl-decompose`: `ltlsynt --decompose=` for a verdict, yes or no. The
-/// parity game is never decomposed. Empty keeps the default of ltlsynt.
+/// parity game is never decomposed. Empty is no (see synthesis_options).
 inline std::string ltl_decompose_param;
 
 /// `ltl-minimize-strategy`: merge the bisimilar states of each strategy

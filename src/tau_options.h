@@ -247,7 +247,7 @@ inline const option_set tau_core_option_set{ {
 		"the data game tries it first (empty = the ltlsynt default)" },
 	{ "ltl-decompose", "ltl", std::string(),
 		"ltlsynt --decompose of a verdict: yes or no "
-		"(empty = the ltlsynt default)" },
+		"(empty = no)" },
 	{ "ltl-minimize-strategy", "ltl", false,
 		"merge the bisimilar states of each strategy ltlsynt returns" },
 	{ "ltl-verify-strategy", "ltl", false,
