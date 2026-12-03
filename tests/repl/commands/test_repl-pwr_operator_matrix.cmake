@@ -108,19 +108,23 @@ pwr_run_ctl_star(ctl_keep_EF_EG "(G(o2[t]:bv[1] = 1)) && (E(F(${_z})))"
 
 # An update with two always statements that the normalizer keeps apart (one
 # nests a sometimes) is revised with both: the revision read the first one
-# only and dropped `G o5 = 1`, so o5 kept its old value 0.
+# only and dropped `G o5 = 1`, so o5 kept its old value 0. The update is read
+# at step 1 and holds from step 2: every value from there on is matched whole.
+set(_o5_is_1 "o5\\[2\\] := 1[\r\n].*o5\\[3\\] := 1[\r\n].*o5\\[4\\] := 1[\r\n]")
+set(_o5_not_1 "o5\\[[2-4]\\] := ([^1\r\n]|1[^\r\n])")
 add_multiline_repl_test(pwr_matrix-update_keeps_its_second_always
-	"Updated specification[^\n]*\n.*o5\\[4\\] := 1"
+	"Updated specification[^\n]*\n.*${_o5_is_1}"
 	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o5[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1)).\\nF.\\n(G F (o6[t]:bv[1] = 1)) && G (o5[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "Error|UNKNOWN|no update was performed|o5\\[4\\] := 0" REQUIRES ltlsynt)
-# the same update in the other order kept both already (a control)
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o5_not_1}" REQUIRES ltlsynt)
+# a control, which devel passes too: the same update in the other order kept
+# both already
 add_multiline_repl_test(pwr_matrix-update_keeps_its_first_always
-	"Updated specification[^\n]*o5[^\n]*o6[^\n]*\n.*o5\\[4\\] := 1"
+	"Updated specification[^\n]*o5[^\n]*o6[^\n]*\n.*${_o5_is_1}"
 	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o5[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nG (o5[t]:bv[1] = 1) && (G F (o6[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "Error|UNKNOWN|no update was performed|o5\\[4\\] := 0" REQUIRES ltlsynt)
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o5_not_1}" REQUIRES ltlsynt)
 # three always statements: devel kept the first only, so o2 stayed 0 and o4
 # was never written
 add_multiline_repl_test(pwr_matrix-update_keeps_its_three_always
-	"Updated specification[^\n]*\n.*o2\\[4\\] := 1\n.*o4\\[4\\] := 1"
+	"Updated specification[^\n]*\n.*o2\\[2\\] := 1[\r\n].*o4\\[2\\] := 1[\r\n].*o2\\[3\\] := 1[\r\n].*o4\\[3\\] := 1[\r\n].*o2\\[4\\] := 1[\r\n].*o4\\[4\\] := 1[\r\n]"
 	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o2[t]:bv[1] = 0)).\\nF.\\n(G F (o3[t]:bv[1] = 1)) && (G (o2[t]:bv[1] = 1)) && (G (o4[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "Error|UNKNOWN|no update was performed|o2\\[4\\] := 0" REQUIRES ltlsynt)
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|o[24]\\[[2-4]\\] := ([^1\r\n]|1[^\r\n])" REQUIRES ltlsynt)
