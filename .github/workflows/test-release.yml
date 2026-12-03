@@ -1,14 +1,14 @@
 name: Test Release
 
-# What a run builds depends on its tier (the guard job): a push to feature/**
-# or issue/** checks Linux x86_64, macOS arm64 and Windows x86_64 clang-cl;
-# a push to devel and a manual run build every platform and pack, and so
-# does the nightly run of devel when it changed. Every tier runs the slow tests. Test Debug
+# Only a push to devel and the nightly run start it by themselves; any other
+# branch runs it by hand. Every tier (the guard job) builds every platform and
+# pack: a push to devel, a manual run, and the nightly run of devel when it
+# changed. Every tier runs the slow tests. Test Debug
 # (test-debug.yml) calls this workflow with build_type debug: every job of
 # the full tier, each with its debug preset.
 on:
   push:
-    branches: [ "devel", "feature/**", "issue/**" ]
+    branches: [ "devel" ]
   schedule:
     - cron: '30 22 * * *'
   workflow_dispatch:
@@ -111,9 +111,8 @@ jobs:
         with:
           sparse-checkout: scripts/ci
 
-      # branch: a push to feature/** or issue/**; devel: a push to devel;
-      # full: a manual run, or the nightly run when devel
-      # changed in the last day; skip: a nightly run with nothing new.
+      # devel: a push to devel; full: a manual run, or the nightly run when
+      # devel changed in the last day; skip: a nightly run with nothing new.
       - name: Choose the tier
         id: tier
         env:
@@ -121,7 +120,7 @@ jobs:
         run: |
           case "${{ github.event_name }}" in
             push)
-              if [ "${{ github.ref }}" = "refs/heads/devel" ]; then tier=devel; else tier=branch; fi ;;
+              tier=devel ;;
             schedule)
               since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
               date="$(gh api "repos/${{ github.repository }}/commits/devel" --jq .commit.committer.date)"
