@@ -513,23 +513,31 @@ std::optional<std::pair<tref, size_t>> point_operation_in(tref n) {
 				return get_ba_type_id<node>(tau::trim_right_sibling(c));
 		return find_ba_type<node>(x);
 	};
-	// the type of the bf @p b: its own, else the type of the operands of
-	// the operator under it, else that of the leaf under it; a reference
-	// keeps the type of its arguments to itself and gives none
+	// the type of the bf @p b: that of what it holds before its own, since
+	// a substitution keeps the wrapper of the replaced subterm (`x:sbf`
+	// replaced by `{2}:qlt` leaves a bf of type sbf holding a qlt
+	// constant): the type of the operator under it, else of its operands,
+	// else of the leaf under it; a reference keeps the type of its
+	// arguments to itself and gives its own
 	std::function<size_t(tref)> type_of = [&](tref b) -> size_t {
 		const auto& t = tau::get(b);
-		if (size_t ty = t.get_ba_type()) return ty;
-		if (!t.is(tau::bf) || !t.has_child()) return 0;
+		if (!t.is(tau::bf) || !t.has_child()) return t.get_ba_type();
 		const auto& c = t[0];
-		if (size_t ty = c.get_ba_type()) return ty;
-		if (c.is(tau::bf_ref)) return 0;
+		if (c.is(tau::bf_ref)) return t.get_ba_type();
 		if (boolean_op(c)) {
+			if (size_t ty = c.get_ba_type();
+				ty && pack_type_is_non_aba_omcat<node>(ty))
+					return ty;
 			for (tref o : c.get_children())
 				if (tau::get(o).is(tau::bf))
-					if (size_t ty = type_of(o)) return ty;
-			return 0;
+					if (size_t ty = type_of(o);
+						ty && pack_type_is_non_aba_omcat<node>(ty))
+							return ty;
+			return c.get_ba_type() ? c.get_ba_type()
+				: t.get_ba_type();
 		}
-		return leaf_type(t.first());
+		if (size_t ty = leaf_type(t.first())) return ty;
+		return t.get_ba_type();
 	};
 	std::optional<std::pair<tref, size_t>> bad;
 	auto visit = [&](tref x) {
