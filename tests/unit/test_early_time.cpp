@@ -516,6 +516,11 @@ TEST_SUITE("rewrite_explicit_time") {
 			REQUIRE( once != "ERROR" );
 			CHECK( rewritten(once) == once );
 		}
+		// the guarded form, pinned (fourth review: the check above alone
+		// also held for a rewrite that dropped the statement)
+		CHECK( rewritten("F (o1[t-1] = o1[t]) && ((G o3[t] = 0) || "
+			"(G o2[t] = 0))") == "F ([t > 0] && o1[t-1] = o1[t]) && "
+			"(always o3[t] = 0 || always o2[t] = 0)." );
 	}
 }
 
