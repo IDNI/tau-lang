@@ -767,10 +767,18 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 				}
 
 				// no splitter available (e.g. options.splitter_one
-				// unset for case 4.1) or the splitter degenerates to 0:
-				// fail explicitly instead of dereferencing a null tref
-				// or silently inserting a bogus 0 minterm.
-				if (!s || tau::get(s).equals_0()) {
+				// unset for case 4.1), or one that is not strictly
+				// between 0 and the coefficient (an algebra that cannot
+				// split an atom gives the coefficient back): fail
+				// explicitly instead of dereferencing a null tref or
+				// inserting a 0 minterm, which drops its inequality.
+				bool degenerate = !s || tau::get(s).equals_0();
+				if (!degenerate) {
+					TAU_TRY(bool covers, decide_zero(
+						d_cte & ~tau::get(s)));
+					degenerate = covers;
+				}
+				if (degenerate) {
 					LOG_DEBUG << "Case 4, no usable splitter of the "
 						<< "common coefficient, giving up: "
 						<< LOG_FM(d_cte.get());
@@ -2007,8 +2015,9 @@ bool lgrs_route_too_wide(const subtree_set<node>& conjs) {
 }
 
 /**
- * @brief `true` if @p a lies below @p b in the Boolean-algebra order,
- * variable by variable: `a[v] & b[v]' = 0` for every `v` either assigns.
+ * @brief `true` if @p a lies below @p b, variable by variable: `a[v] <= b[v]`
+ * in the order of the variable's type (the Boolean order of an algebra, the
+ * numeric order of a bitvector) for every `v` either assigns.
  *
  * A variable one of the two leaves unassigned is unconstrained there, so it
  * takes the value the mode gives such a variable: 0 in minimum mode, 1 in
@@ -2029,9 +2038,10 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 	};
 	auto below = [&](tref var) -> result<bool> {
 		result<bool> r;
-		tref eq = tau::build_bf_eq_0(tau::build_bf_and(value(a, var),
-			tau::build_bf_neg(value(b, var))));
-		TAU_TRY(tref reduced, bf_reduce_canonical<node>()(eq));
+		// the owner of the type folds the comparison of two of its values
+		use_hooks_guard<node> hooks_on(true);
+		tref le = tau::build_bf_lteq(value(a, var), value(b, var));
+		TAU_TRY(tref reduced, bf_reduce_canonical<node>()(le));
 		return r.with_value(tau::get(reduced).equals_T());
 	};
 	for (const auto& [var, _] : a) {
@@ -2046,7 +2056,8 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 	return r.with_value(true);
 }
 
-// entry point for the solver
+// The solutions of the formula, path by path (solve_form checks an extreme
+// one against the whole formula).
 // Reports why solve failed: a null form is code::invalid_argument, a
 // full-LTL operator or an unsupported clause is code::unsupported_operation,
 // a failed normalization is code::internal_error, a point solver that cannot
@@ -2055,10 +2066,10 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 // In general mode the first expression path with a solution answers. In
 // minimum and maximum mode each path only yields the extreme solution of
 // that path, so every path is solved and the answer is one no other path's
-// solution lies strictly below (minimum) or above (maximum). A formula with a
+// extreme lies strictly below (minimum) or above (maximum). A formula with a
 // solution but no extreme one found is code::solver_error, never no solution.
 template <NodeType node>
-static result<solution<node>> solve_form(tref form, solver_options options) {
+static result<solution<node>> solve_paths(tref form, solver_options options) {
 	result<solution<node>> r;
 	using tau = tree<node>;
 	using tt = tau::traverser;
@@ -2359,12 +2370,12 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 					// it solves, so a caller could not commit it as a
 					// model. solve_system answers the same way when a
 					// system has no inequalities.
+					// The route serves general mode only: a type that
+					// solves extremes takes min and max to its theory.
 					for (const auto& [_, squeezed] : squeezed_by_width) {
 						DBG(assert(squeezed.has_value());)
-						TAU_TRY(auto zero, options.mode == solver_mode::minimum
-							? find_minimal_solution<node>(
-								equation_system<node>{ squeezed, {} })
-							: find_solution<node>(squeezed.value()));
+						TAU_TRY(auto zero,
+							find_solution<node>(squeezed.value()));
 						if (zero.has_value()) {
 							for (const auto& [var, value] : zero.value())
 								clause_solution[var] = value;
@@ -2482,7 +2493,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		LOG_DEBUG << "No extreme solution, is there any solution at all";
 		solver_options any = options;
 		any.mode = solver_mode::general;
-		auto found = solve_form<node>(form, any);
+		auto found = solve_paths<node>(form, any);
 		if (!found.has_value()) return found;
 		return r.with_assert_check_error(code::solver_error,
 			options.mode == solver_mode::minimum
@@ -2491,6 +2502,86 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	}
 	LOG_DEBUG << "No path has a solution, the formula is unsat";
 	return r.with_assert_check_error(code::unsat, messages::no_solution_found);
+}
+
+/// The most rounds solve_form moves an extreme candidate to a solution
+/// strictly beyond it before it answers that no extreme was found.
+inline constexpr size_t solve_extreme_rounds = 32;
+
+/**
+ * @brief The formula that holds of the solutions of @p form strictly beyond
+ * @p cand: every variable at least (maximum) or at most (minimum) its value
+ * in @p cand, in the order of its type, and one of them different. A
+ * variable @p cand leaves out takes the value of the mode: 1 in maximum
+ * mode, 0 in minimum mode. Null when @p form has no free variable.
+ */
+template <NodeType node>
+tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values(cand.begin(), cand.end());
+	for (tref fv : get_free_vars<node>(form)) {
+		tref v = tau::get(tau::bf, fv);
+		if (values.contains(v)) continue;
+		const size_t type = find_ba_type<node>(v);
+		values.emplace(v, mode == solver_mode::maximum
+			? tau::_1(type) : tau::_0(type));
+	}
+	if (values.empty()) return nullptr;
+	trefs bounds, differs;
+	for (const auto& [v, m] : values) {
+		bounds.push_back(mode == solver_mode::maximum
+			? tau::build_bf_gteq(v, m) : tau::build_bf_lteq(v, m));
+		differs.push_back(tau::build_bf_neq(v, m));
+	}
+	return tau::build_wff_and(tau::build_wff_and(bounds),
+		tau::build_wff_or(differs));
+}
+
+// entry point for the solver: the solutions path by path (solve_paths),
+// and in minimum and maximum mode a check of the candidate against the
+// whole formula. Comparing the paths' own extremes misses a path whose
+// solutions have no extreme, and the other extremes of a path, so while
+// the formula has a solution strictly beyond the candidate, the candidate
+// moves to the extreme of those solutions. A formula whose solutions beyond
+// the candidate have no extreme, or that moves more than
+// solve_extreme_rounds times, has no extreme found (code::solver_error).
+template <NodeType node>
+static result<solution<node>> solve_form(tref form, solver_options options) {
+	using tau = tree<node>;
+	auto first = solve_paths<node>(form, options);
+	if (options.mode == solver_mode::general || !first.has_value())
+		return first;
+	result<solution<node>> r;
+	solution<node> cand = first.value();
+	r.merge(std::move(first));
+	solver_options any = options;
+	any.mode = solver_mode::general;
+	for (size_t round = 0; round < solve_extreme_rounds; ++round) {
+		tref beyond = beyond_solution<node>(form, cand, options.mode);
+		if (!beyond) return r.with_value(std::move(cand));
+		tref narrowed = tau::build_wff_and(form, beyond);
+		auto above = solve_paths<node>(narrowed, any);
+		if (!above.has_value()) {
+			if (!report_has_code(above.report(), code::unsat)) {
+				r.merge(std::move(above));
+				return r;
+			}
+			LOG_DEBUG << "No solution beyond the candidate, it is extreme: "
+				<< LOG_VAL(cand);
+			return r.with_value(std::move(cand));
+		}
+		LOG_DEBUG << "A solution lies beyond the candidate: "
+			<< LOG_VAL(above.value());
+		auto next = solve_paths<node>(narrowed, options);
+		if (!next.has_value()) {
+			r.merge(std::move(next));
+			return r;
+		}
+		cand = std::move(next.value());
+	}
+	return r.with_error(code::solver_error,
+		options.mode == solver_mode::minimum
+			? messages::no_minimum_found : messages::no_maximum_found);
 }
 
 // ------------------------------------------------------------

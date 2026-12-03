@@ -8,19 +8,25 @@
 include(add_repl_test)
 include(tau_repl_pack)
 
-# nlang with no API key: the structural folds decide what they can, and every
-# oracle question gets its conservative default.
+# nlang with no API key: the structural folds decide what they can, and any
+# other question is UNKNOWN, never a default answer.
 set(_ba_paths_no_key TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 	TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=)
 add_repl_test(ba_paths-nlang_structural_folds_without_a_key
-	"n {(nothing) or (it rains)}:nlang. n {(everything) or (it rains)}:nlang. n {(it rains) or (not (it rains))}:nlang. n {(it rains) and (not (it rains))}:nlang. n {(everything) and (it rains)}:nlang. n {it (rains}:nlang. n {it rains}:nlang ^ {it pours}:nlang"
-	"{ \\(nothing\\) or \\(it rains\\) }:nlang.*: 1[\r\n].*: 0[\r\n].*{ \\(everything\\) and \\(it rains\\) }:nlang.*{ it \\(rains }:nlang.*{ \\(\\(it rains\\) or \\(it pours\\)\\) and \\(not \\(\\(it rains\\) and \\(it pours\\)\\)\\) }:nlang"
+	"n {(it rains) or (not (it rains))}:nlang. n {(it rains) and (not (it rains))}:nlang. n {(nothing) and (it rains)}:nlang. n {(everything) or (it rains)}:nlang"
+	": 1[\r\n].*: 0[\r\n].*: 0[\r\n].*: 1[\r\n]"
 	ENV ${_ba_paths_no_key})
-# the splitter's stronger statement falls back to the text it was given
+set(_nlang_no_key_unknown "UNKNOWN: the nlang oracle gave no answer \\(no API key")
+add_repl_test(ba_paths-nlang_open_constant_without_a_key_is_unknown
+	"n {it rains}:nlang" "${_nlang_no_key_unknown}" NO_FAIL_REGEX
+	ENV ${_ba_paths_no_key})
+# a contradiction the structure does not show is not taken as satisfiable
+add_repl_test(ba_paths-nlang_contradiction_without_a_key_is_unknown
+	"sat {it rains and it does not rain}:nlang != 0"
+	"${_nlang_no_key_unknown}" FAIL_REGEX "%1: T" ENV ${_ba_paths_no_key})
 add_repl_test(ba_paths-nlang_stronger_statement_without_a_key
 	"solve x:nlang < {it rains}:nlang && x != 0"
-	"x := { \\(it rains\\) and \\(\\(it rains\\) and \\(not \\(it rains and specifically so\\)\\)\\) }:nlang"
-	ENV ${_ba_paths_no_key})
+	"${_nlang_no_key_unknown}" FAIL_REGEX "x := " ENV ${_ba_paths_no_key})
 
 # nlang against tests/repl/stubs/nlang_llm/server.py, which serves one mode
 # on a free loopback port and points tau at it. Its header lists the modes
@@ -35,11 +41,21 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 			"${regex}" ${ARGN})
 	endfunction()
 
-	# decomposition, contradiction, tautology, an answer with no yes or no,
-	# a disjunction with a negation, and braces that hold no JSON
+	# decomposition, contradiction, tautology, a disjunction with a
+	# negation, and braces that hold no JSON
 	add_nlang_stub_test(openai_world openai ""
-		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang. n {i am unsure}:nlang. n {it rains or it pours}:nlang. n {mind the braces}:nlang"
-		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n].*{ i am unsure }:nlang.*{ \\(it rains\\) or \\(not \\(it pours\\)\\) }:nlang.*{ mind the braces }:nlang")
+		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang. n {it rains or it pours}:nlang. n {mind the braces}:nlang"
+		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n].*{ \\(it rains\\) or \\(not \\(it pours\\)\\) }:nlang.*{ mind the braces }:nlang")
+	# a reply with no yes or no is no answer, and is not kept: the second
+	# question is asked again
+	add_nlang_stub_test(answer_without_yes_or_no_is_unknown openai ""
+		"n {i am unsure}:nlang. n {i am unsure}:nlang"
+		"stub: empty i am unsure[\r\n].*stub: empty i am unsure[\r\n].*UNKNOWN: the nlang oracle gave no answer \\(the reply is neither yes nor no"
+		NO_FAIL_REGEX)
+	# a statement cannot close the quotes around it in a prompt
+	add_nlang_stub_test(statement_with_quotes_reaches_the_oracle_whole openai ""
+		"n {it's a 'square circle' \\\"really\\\"}:nlang"
+		"stub: empty it's a 'square circle' .really.[\r\n].*: 0[\r\n]" NO_FAIL_REGEX)
 	add_nlang_stub_test(anthropic_world anthropic ""
 		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang"
 		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n]")
@@ -49,36 +65,38 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 		"solve x:nlang < {it rains}:nlang && x != 0. solve x:nlang < {it rains}:nlang && x != 0"
 		"x := { \\(it rains\\) and \\(\\(it rains\\) and \\(not \\(it rains heavily\\)\\)\\) }:nlang"
 		FAIL_REGEX "Error|stub: stronger it rains[\r\n].*stub: stronger it rains[\r\n]|stub: decompose it rains[\r\n].*stub: decompose it rains[\r\n]")
-	# a stronger statement that trims to nothing falls back to the text
-	add_nlang_stub_test(stronger_statement_of_dots_falls_back openai ""
+	# a stronger statement that trims to nothing is no answer
+	add_nlang_stub_test(stronger_statement_of_dots_is_unknown openai ""
 		"solve x:nlang < {count the dots}:nlang && x != 0"
-		"x := { \\(count the dots\\) and \\(\\(count the dots\\) and \\(not \\(count the dots and specifically so\\)\\)\\) }:nlang")
-	# every reply that holds no answer leaves the constant undecomposed
-	set(_undecomposed "Error|{ \\(it rains\\) and \\(it pours\\) }")
+		"UNKNOWN: the nlang oracle gave no answer \\(the reply is empty"
+		FAIL_REGEX "x := ")
+	# every reply that holds no answer is UNKNOWN, never a constant
+	set(_no_answer "UNKNOWN: the nlang oracle gave no answer \\(")
+	set(_decided "{ \\(it rains\\) and \\(it pours\\) }")
 	add_nlang_stub_test(http_status_is_unanswered status:503 ""
 		"n {it rains and it pours}:nlang"
-		"endpoint returned HTTP 503"
-		FAIL_REGEX "${_undecomposed}")
+		"${_no_answer}the endpoint answered HTTP 503"
+		FAIL_REGEX "${_decided}")
 	add_nlang_stub_test(reply_not_json_is_unanswered badjson ""
 		"n {it rains and it pours}:nlang"
-		"holds no answer \\(the reply is not JSON\\)"
-		FAIL_REGEX "${_undecomposed}")
+		"${_no_answer}the reply holds no answer: the reply is not JSON"
+		FAIL_REGEX "${_decided}")
 	add_nlang_stub_test(reply_without_choices_is_unanswered nochoices ""
 		"n {it rains and it pours}:nlang"
-		"holds no answer \\(the reply has no choices\\)"
-		FAIL_REGEX "${_undecomposed}")
+		"${_no_answer}the reply holds no answer: the reply has no choices"
+		FAIL_REGEX "${_decided}")
 	add_nlang_stub_test(error_without_message_is_unanswered typeerror ""
 		"n {it rains and it pours}:nlang"
-		"holds no answer \\(the endpoint reported an error\\)"
-		FAIL_REGEX "${_undecomposed}")
+		"${_no_answer}the reply holds no answer: the endpoint reported an error"
+		FAIL_REGEX "${_decided}")
 	add_nlang_stub_test(refusal_is_unanswered refusal ""
 		"n {it rains and it pours}:nlang"
-		"holds no answer \\(the reply stopped with refusal\\)"
-		FAIL_REGEX "${_undecomposed}")
+		"${_no_answer}the reply holds no answer: the reply stopped with refusal"
+		FAIL_REGEX "${_decided}")
 	add_nlang_stub_test(timeout_is_unanswered slow "--nlang-http-timeout 1"
 		"n {it rains and it pours}:nlang"
-		"request failed \\(Timeout was reached\\)"
-		FAIL_REGEX "${_undecomposed}" TIMEOUT 120)
+		"${_no_answer}the request failed: Timeout was reached"
+		FAIL_REGEX "${_decided}" TIMEOUT 120)
 endif()
 
 # bv constants written with a 0x, 0X, 0b or 0B prefix read as #x and #b

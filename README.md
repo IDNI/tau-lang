@@ -3378,22 +3378,25 @@ takes its default:
   not every model accepts it. With the fallback on,
   the Anthropic API may answer from another model when the named one declines
   the request.
-- **A reply that holds no answer** (a refusal, a reply cut at
-  `nlang-max-tokens`, an error object, an HTTP error or a request that fails
-  or times out) is treated as unanswered: the conservative default is used,
-  it is not cached, and a warning is printed once.
+- **A question without an answer is UNKNOWN.** No key, a refusal, a reply
+  cut at `nlang-max-tokens`, an error object, an HTTP error, a request that
+  fails or times out, and a reply that says neither yes nor no all make the
+  decision an UNKNOWN error that names the cause. Such a reply is not cached.
+- **What is sent.** Parsing a constant or an input value sends nothing. A
+  decision sends the text of the constants it needs: normalizing one first
+  asks the oracle to split its atoms into `and`, `or` and `not`, then asks
+  whether it is a contradiction or a tautology. Each statement goes into the
+  prompt as a JSON string, so its text cannot close the quotes around it.
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.
 - The 15 second default of `nlang-http-timeout` may be short for a model that
   thinks before it answers; raise it when requests time out.
 
-Without a
-key every emptiness,
-universality and equivalence question the oracle is asked is answered `false` (a warning is
-printed once; the default is not cached), so verdicts over `nlang` elements
-are not reliable without the key. A question the structure of the phrases
-settles needs no oracle and keeps its answer: `{nothing}:nlang = 0` and
-`{mammals}:nlang = {mammals}:nlang` are `T` without a key.
+Without a key only the structural layer decides: a constant whose structure
+makes it `nothing` or `everything` (`(A) and (not (A))`, `(A) or (not (A))`)
+is decided, and any other question is UNKNOWN. A question the structure of
+the phrases settles needs no oracle and keeps its answer: `{nothing}:nlang = 0`
+and `{mammals}:nlang = {mammals}:nlang` are `T` without a key.
 
 Elements are written as natural language strings inside `{...}:nlang`:
 
@@ -3411,9 +3414,8 @@ form the Boolean operations print).  Any other text is a single atom.
 **Requirement**: an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or the
 provider's `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must be configured for the
 oracle to answer. Each HTTP request is capped by `nlang-http-timeout` (15 s,
-or `TAU_NLANG_HTTP_TIMEOUT`). Without a key every emptiness, universality and
-equivalence question over `nlang` elements that reaches the oracle is answered `false` (not cached), a
-warning is printed once, and verdicts over `nlang` are not reliable.
+or `TAU_NLANG_HTTP_TIMEOUT`). Without a key a question the structure leaves
+open is UNKNOWN.
 
 #### `bv` — bit width and unification
 

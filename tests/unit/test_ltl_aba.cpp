@@ -1937,10 +1937,11 @@ TEST_SUITE("LTL qlt type with nontrivial constants") {
 //
 // nlang_ba is the Lindenbaum-Tarski BA of English propositions: elements are
 // equivalence classes of statements under logical equivalence. It is atomless.
-// Boolean operations compose descriptions with "and"/"or"/"not". The DeepSeek
-// API (DEEPSEEK_API_KEY) serves as the semantic oracle for emptiness, universality,
-// equivalence, and splitter queries. Without the key, checks fall back to exact
-// string matching for "nothing"/"everything".
+// Boolean operations compose descriptions with "and"/"or"/"not". An LLM
+// endpoint serves as the semantic oracle for emptiness, universality,
+// equivalence, and splitter queries. The suites run without a key, where only
+// the structure decides and any other question is UNKNOWN, so these cases use
+// constants the structure decides.
 //
 // Constant syntax: {<statement>}:nlang   (statement = English proposition)
 //   {it is raining}:nlang                          — a contingent proposition
@@ -1950,16 +1951,16 @@ TEST_SUITE("LTL qlt type with nontrivial constants") {
 
 TEST_SUITE("LTL nlang type with nontrivial constants") {
 
-	TEST_CASE("F(o1:nlang = {it is raining}:nlang) is REALIZABLE") {
-		// System can always output the statement "it is raining".
-		tref fm = spec_main("F (o1[t]:nlang = {it is raining}:nlang).");
+	TEST_CASE("F(o1:nlang = {it is raining or not}:nlang) is REALIZABLE") {
+		// System can always output the statement.
+		tref fm = spec_main("F (o1[t]:nlang = {(it is raining) or (not (it is raining))}:nlang).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
 	}
 
-	TEST_CASE("F(o1:nlang = {it is raining or the wind is blowing}:nlang) is REALIZABLE") {
-		// Compound natural-language statement; system controls the output.
-		tref fm = spec_main("F (o1[t]:nlang = {it is raining or the wind is blowing}:nlang).");
+	TEST_CASE("F(o1:nlang = {a compound that is a contradiction}:nlang) is REALIZABLE") {
+		// Compound statement; system controls the output.
+		tref fm = spec_main("F (o1[t]:nlang = {((it is raining) or (the wind is blowing)) and (not ((it is raining) or (the wind is blowing)))}:nlang).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
 	}
