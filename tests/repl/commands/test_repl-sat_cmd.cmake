@@ -600,9 +600,10 @@ add_repl_test(sat_cmd-block_condition_equal_blocks_at_a_value_refused
 # A run's input that reads the constant the run has chosen is refused (it is
 # not read at the run's value yet) and asked for again; reading it with
 # another value printed o1[0] := 0 where 1 is right (c = 0 makes the input
-# empty). The run goes on with the next values: F gives 1, T gives 0.
+# empty). The run goes on with the next values: F gives 1, T gives 0. Each
+# of the two bad inputs has its own refusal.
 add_multiline_repl_test(run_cmd-input_reads_the_run_constant_refused
-	"which this run has chosen.*o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]"
+	"which this run has chosen[^~]*which this run has chosen[^~]*o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]"
 	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 # The same when the constant is read only in the body of a rule of the
