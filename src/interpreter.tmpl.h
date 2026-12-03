@@ -864,6 +864,27 @@ static trefs constants_of(tref fm) {
 	return out;
 }
 
+// A tau constant (`{ }` block) of @p fm whose formula reads an
+// uninterpreted constant, at any depth; nullptr when none does.
+template <NodeType node>
+static tref block_reading_constant(tref fm) {
+	using tau = tree<node>;
+	if (!fm) return nullptr;
+	if constexpr (pack_has_tau_ba_v<node>) {
+		for (tref b : tau::get(fm).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+		{
+			tref main = unpack_tau_constant<node>(b);
+			if (!main) continue;
+			if (tau::get(main).find_top(is_uconst<node>)
+				|| block_reading_constant<node>(main)) return b;
+		}
+	}
+	return nullptr;
+}
+
 // The text the values of the constants are chosen from: the specification
 // or the update as given (make_interpreter, plan_update). Its order of
 // constants and its written values make the choice a function of the text.
@@ -888,14 +909,16 @@ struct constant_choice_text_scope {
 // a part of a safety run from its constraints (get_executable_spec), and
 // for a constant an input names first (choose_constant_at_first_sight).
 //
-// Each constant of @p constants, @p cond and @p text, in the order it first
-// occurs in the text (constant_choice_text), then in @p cond, takes the
-// first of these values that leaves @p cond satisfiable for the others:
-// the typed default, the constants of its type written in the text in
-// their order, 1. Only when none does is Tau's solver asked, and its value
-// depends on the solver's order of solutions (for sbf, the order its
-// atoms were met in the session: see the report). The values are then
-// checked: @p cond with all of them in it must be true.
+// The choice is a function of the formulas alone (owner, 2 December: the
+// same input gives the same answer in every session), never of the order
+// a session met its atoms in. The constants of @p constants and @p cond
+// are taken in the order of their names; each takes the first of these
+// values that leaves @p cond satisfiable for the others: its typed
+// default, 1 (a dense order: its point 1), then the values of its type
+// written in @p cond or in the text (constant_choice_text), in the order
+// of their printed form. When none does the choice is refused (UNKNOWN):
+// Tau's solver would pick by the session's order of atoms. The values are
+// then checked: @p cond with all of them in it must be true.
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
@@ -903,44 +926,39 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	using tau = tree<node>;
 	result<std::vector<std::pair<htref, htref>>> r;
 	tref text = constant_choice_text<node>;
+	auto present = [](tref fm, tref c) {
+		return fm && tau::get(fm).find_top([&](tref n) {
+			return tau::subtree_equals(n, c); }) != nullptr;
+	};
+	auto name_of = [](tref c) {
+		tref u = tau::get(c).find_top(is_uconst<node>);
+		return u ? tau::get(u).get_string() : TAU_TO_STR(c);
+	};
 	trefs order;
 	auto add = [&](tref c) {
 		if (std::ranges::none_of(order, [&](tref o) {
 			return tau::subtree_equals(o, c); })) order.push_back(c);
 	};
-	auto present = [](tref fm, tref c) {
-		return fm && tau::get(fm).find_top([&](tref n) {
-			return tau::subtree_equals(n, c); }) != nullptr;
-	};
-	trefs wanted = constants;
-	for (tref c : constants_of<node>(cond)) wanted.push_back(c);
-	for (tref c : constants_of<node>(text))
-		if (std::ranges::any_of(wanted, [&](tref w) {
-			return tau::subtree_equals(w, c); })) add(c);
-	for (tref c : wanted) add(c);
-	// in the order of the text; the ones it does not name after, by name
-	const std::string printed = text ? TAU_TO_STR(text) : std::string{};
-	auto by_text = [&](tref x, tref y) {
-		auto key = [&](tref z) {
-			tref u = tau::get(z).find_top(is_uconst<node>);
-			const std::string zs = u ? constant_text<node>(
-				tau::get(u).get_string()) : TAU_TO_STR(z);
-			return std::pair{ text_position<node>(printed, zs), zs };
-		};
-		return key(x) < key(y);
-	};
-	std::ranges::stable_sort(order, by_text);
+	for (tref c : constants) add(c);
+	for (tref c : constants_of<node>(cond)) add(c);
+	std::ranges::stable_sort(order, [&](tref x, tref y) {
+		return std::pair{ name_of(x), TAU_TO_STR(x) }
+			< std::pair{ name_of(y), TAU_TO_STR(y) }; });
 	auto written = [&](size_t tid) {
 		trefs vals;
-		if (!text) return vals;
-		for (tref b : tau::get(text).select_all([&](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant()
-				&& t.get_ba_type() == tid; }))
-			if (std::ranges::none_of(vals, [&](tref v) {
-				return tau::subtree_equals(v, b); })) vals.push_back(b);
-		std::ranges::stable_sort(vals, by_text);
+		for (tref src : { cond, text }) {
+			if (!src) continue;
+			for (tref b : tau::get(src).select_all([&](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf) && t.has_child()
+					&& tau::get(tau::trim(n)).is_ba_constant()
+					&& t.get_ba_type() == tid; }))
+				if (std::ranges::none_of(vals, [&](tref v) {
+					return tau::subtree_equals(v, b); }))
+						vals.push_back(b);
+		}
+		std::ranges::stable_sort(vals, [](tref x, tref y) {
+			return TAU_TO_STR(x) < TAU_TO_STR(y); });
 		return vals;
 	};
 	subtree_map<node, tref> model;
@@ -950,9 +968,13 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		const size_t tid = tau::get(c).get_ba_type();
 		tref value = nullptr;
 		if (present(cur, c)) {
+			// legal points of the type only: a dense order has no
+			// Boolean top among its points
 			trefs candidates{ typed_default_constant<node>(tid) };
+			if (pack_type_is_dense_order<node>(tid))
+				candidates.push_back(pack_value_constant<node>(tid, 1));
+			else candidates.push_back(build_bf_t_type<node>(tid));
 			for (tref w : written(tid)) candidates.push_back(w);
-			candidates.push_back(build_bf_t_type<node>(tid));
 			for (tref v : candidates) {
 				if (!v) continue;
 				tref t = rewriter::replace<node>(cur,
@@ -960,22 +982,11 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				auto sat = is_non_temp_nso_satisfiable<node>(t);
 				if (sat.has_value() && sat.value()) { value = v; break; }
 			}
-			if (!value) {
-				solver_options options = {
-					.splitter_one = node::ba::splitter_one(
-						tau_type<node>()),
-					.mode = solver_mode::general
-				};
-				auto solved = solve<node>(cur, options);
-				if (solved.has_value()) for (const auto& [k, v] : solved.value()) {
-					tref kb = tau::get(k).is(tau::bf) ? k : tau::get(tau::bf, k);
-					if (!tau::subtree_equals(kb, c)) continue;
-					value = tau::get(v).is(tau::bf) ? v : tau::get(tau::bf, v);
-				}
-			}
 			if (!value) return r.with_error(code::solver_error,
 				"UNKNOWN: no value of an uninterpreted constant could be "
-				"chosen from those the specification is won for",
+				"chosen from the specification alone (its typed default, "
+				"1, or a value written in it); the run is refused rather "
+				"than let the session's order of atoms choose",
 				{{label::value, TAU_TO_STR(c)}});
 		} else value = typed_default_constant<node>(tid);
 		model.emplace(c, value);
@@ -1006,6 +1017,21 @@ result<interpreter<node>>
 	}
 	// the order the constants occur in as written, the order their values
 	// are printed in
+	// A `{ }` block of the specification that reads an uninterpreted
+	// constant is decided when its comparison is built, with the constant
+	// free in it, before the run has a value for the constant: such a run
+	// could break the block's requirement. Refused until the blocks read
+	// the run's value (the block-condition branch).
+	// (A program-set expression is a block itself; its parameters are
+	// compiled, program_set.h.)
+	if (tref block = tau::get(spec).is(tau::bf) ? nullptr
+		: block_reading_constant<node>(constant_choice_text<node>
+			? constant_choice_text<node> : spec))
+		return r.with_error(code::unsupported_operation,
+			"a `{ }` block of the specification reads an uninterpreted "
+			"constant, which a run cannot yet hold at the value it "
+			"chooses; the specification is not executed",
+			{{label::value, truncate_for_message(TAU_TO_STR(block))}});
 	// the values of the constants are chosen from this text: the
 	// specification as written when the caller gave it (the REPL's run),
 	// else as it reaches here
@@ -1496,7 +1522,15 @@ post_normalization:
 	// succeeds, kept as errors if none does.
 	std::vector<std::pair<tref, report>> clause_failures;
 	// For each spec clause, we check if it is executable
-	for (tref clause : expression_paths<node>(spec)) {
+	// The first executable clause is run, and its constants take its values:
+	// with constants, the clauses are tried in the order of their printed
+	// form, not in the order normalization left them (which follows the
+	// session's order of atoms), so the values are a function of the text.
+	trefs clauses_to_try = expression_paths<node>(spec);
+	if (tau::get(spec).find_top(is_uconst<node>))
+		std::ranges::stable_sort(clauses_to_try, [](tref x, tref y) {
+			return TAU_TO_STR(x) < TAU_TO_STR(y); });
+	for (tref clause : clauses_to_try) {
 		LOG_DEBUG << "Clause to make executable: " << LOG_FM(clause);
 		union_find_with_sets<decltype(stream_comp), node> output_partition(stream_comp);
 		auto spec_partition = create_spec_partition(clause, output_partition);
