@@ -341,6 +341,23 @@ TEST_CASE("qlt: a pick refuses an unresolved exclusion") {
 	CHECK(*free != qlt_rational(0, 1));
 }
 
+// A point term of qlt is recognised explicitly: a variable, the typed 0 and
+// 1 (the rationals, which were rejected), and a constant that is a value of
+// qlt. An inexact singleton is no value, and the pool does not take it.
+TEST_CASE("qlt: point terms are recognised explicitly") {
+	const size_t q = ba_types<node_t>::id(qlt_type<node_t>());
+	CHECK(is_point_term<node_t>(q, build_bf_t_type<node_t>(q)));
+	CHECK(is_point_term<node_t>(q, build_bf_f_type<node_t>(q)));
+	const qlt_endpoint two{ qlt_rational(2, 1), qlt_bound::CLOSED };
+	tref pt = tau::get_ba_constant(node_t::constant(qlt{ { { two, two } } }),
+		q);
+	REQUIRE(pt != nullptr);
+	CHECK(is_point_term<node_t>(q, tau::get(tau::bf, pt)));
+	qlt inexact{ { { two, two } } };
+	inexact.inexact = true;
+	CHECK(tau::get_ba_constant(node_t::constant(inexact), q) == nullptr);
+}
+
 TEST_CASE("qlt: reject malformed interval (missing closing bracket)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0, 1")); }
 
 TEST_CASE("qlt: reject malformed interval (missing comma)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0 1)")); }
