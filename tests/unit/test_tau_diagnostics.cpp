@@ -54,6 +54,23 @@ TEST_SUITE("tau_diagnostics") {
 			== std::optional<std::string>(std::string(120, 'x') + "...") );
 	}
 
+	TEST_CASE("node_attr_text gives a text only for a text attr") {
+		report r;
+		r.error(code::invalid_argument, "a number and a text",
+			{{ tau_lang::label::value, size_t{7} },
+			 { tau_lang::label::name, "seven" }});
+		size_t i = node_named(r, "a number and a text");
+		REQUIRE( i < r.nodes().size() );
+		const auto& n = r.nodes()[i];
+		CHECK( node_attr_text(r, n, tau_lang::label::value)
+			== std::nullopt );
+		CHECK( node_attr_text(r, n, tau_lang::label::name)
+			== std::optional<std::string>("seven") );
+		CHECK( node_attr_text(r, n, tau_lang::label::path)
+			== std::nullopt );
+		CHECK( node_attr_value(r, n, tau_lang::label::value) == 7 );
+	}
+
 	TEST_CASE("without demotion the errors of the candidate stay") {
 		report r;
 		report cand;
