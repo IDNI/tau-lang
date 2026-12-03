@@ -43,3 +43,13 @@ sat T | ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])
 # seventh review: a call reads a stream only through its body
 sat T refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
+
+# eighth review: calls are expanded first; a clock or a read in the body of
+# a definition beside a forward read is refused, and an unused argument
+# that reads back no longer guards the statement
+sat T refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
+sat T refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))
+sat T | h(x):=[t=0]. F h(o2[t-1])

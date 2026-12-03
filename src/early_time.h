@@ -149,8 +149,8 @@ std::string early_time_warning(tref spec);
  * negated `&&`) is a clause of its own, starting at its own lookback.
  * - the always part with K > 0: when each of its statements is a top-level
  *   bare conjunct or `G B` with a body free of temporal operators, and none
- *   has a time constraint, a fixed position, a past operator, `A`, `E` or a
- *   definition call, every one is shifted forward by K (every stream offset
+ *   has a time constraint, a fixed position, a past operator, `A` or `E`,
+ *   every one is shifted forward by K (every stream offset
  *   + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`, also a bare
  *   B, with the conjuncts of B that read no relative stream (`o2[0] = 0`)
  *   kept in a `G` of their own; `F ([t > K-1] && B)` for an `F` there. A
@@ -169,9 +169,23 @@ std::string early_time_warning(tref spec);
  *   before the shifted obligation), and U, R and W that read back are
  *   refused.
  *
- * Refused: a definition that reads back or holds a past operator (it would
- * have to be rewritten at each call site), a call of a definition the
- * specification does not hold, a `{ }` constant that reads back, a
+ * Every call of a definition is expanded first, by Tau's own expansion
+ * (nso_rr_apply) with the definitions of @p spec and the stored ones it
+ * calls, and the analysis reads the expanded formula. The result is that
+ * formula: definitions are left out, stream and type definitions stay.
+ * A call is refused, by name, when it cannot be expanded to a closed
+ * formula (no definition of its name and number of arguments, a
+ * recurrence called without a fixed index, an expansion that fails, leaves
+ * a call or leaves a parameter of a definition free), and when the
+ * expansion read again would differ from
+ * what the engine decides today: in a clause that reads forward the engine
+ * delays the clause before it expands the call, not the definition body;
+ * and it simplifies a definition when it is defined and a call when it
+ * expands it, so a read it drops there no longer delays its statement.
+ *
+ * Refused: a definition that reads back or holds a past operator (its
+ * literals are simplified before a call expands it), a `{ }` constant
+ * that reads back, a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
  * operator, two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a
@@ -189,14 +203,20 @@ std::string early_time_warning(tref spec);
  * `realizable`, `unrealizable` and `run` read it as it stands.
  *
  * @p session_defs are definitions stored apart from @p spec (the REPL's):
- * those @p spec calls count as its own for the refusals above and are not
- * part of the result.
+ * those @p spec calls count as its own, for the expansion and the refusals
+ * above.
  *
- * The rewrite of a formula that needs none is the formula itself.
+ * @p today is @p spec as the engine reads it (types inferred, forward
+ * reads lowered: the REPL's parse of the command), against which the
+ * expansion is checked; without it, it is parsed from the text of @p spec
+ * and the stored definitions it calls.
+ *
+ * The rewrite of a formula that needs none is the formula itself, with
+ * its calls expanded.
  */
 template <NodeType node>
 result<tref> rewrite_explicit_time(tref spec, bool as_valid = false,
-	const trefs& session_defs = {});
+	const trefs& session_defs = {}, tref today = nullptr);
 
 /// early_time_warning when the warnings are on (early_time_warnings_on),
 /// "" otherwise.

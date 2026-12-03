@@ -274,8 +274,8 @@ private:
 	tref whatis_cmd(const tt& n);
 	/// @brief Execute `explicit` on @p n: print the specification with the
 	/// start each statement has today written into it
-	/// (rewrite_explicit_time), read as `valid` reads it when @p as_valid.
-	/// Nothing is stored in the history.
+	/// (rewrite_explicit_time), read as `valid` reads it when @p as_valid,
+	/// with every call expanded. Nothing is stored in the history.
 	void explicit_cmd(const tt& n, bool as_valid);
 	/// @brief While the early-time warnings are on (early_time.h), print
 	/// the warning about the first read of the command being evaluated that
