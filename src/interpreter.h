@@ -528,6 +528,13 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// first (choose_constant_at_first_sight).
 	result<tref> read_input_constants(tref value);
 
+	/// @brief The input @p fm came from as written, before the run's values
+	/// of its constants were put in it (read_input_constants); nullptr
+	/// when @p fm is no such input of the current step.
+	tref input_as_written(tref fm) const;
+	/// The tau inputs of the current step as read and as written.
+	std::vector<std::pair<htref, htref>> inputs_as_written_;
+
 	/// @brief Choose a value for @p var, an uninterpreted constant an input
 	/// names before the run has chosen it, and keep it. The owner has not
 	/// ruled on this case; the value is 0 of its type, as for a constant

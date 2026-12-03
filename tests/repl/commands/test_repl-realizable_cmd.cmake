@@ -1342,14 +1342,16 @@ add_multiline_repl_test(realizable_cmd-update_keeps_an_output_the_constant_frees
 # without determining its type gives it the default type tau; the update is
 # declined with the advice to annotate it, where it chose the constant
 # again (o2[1] := T beside <:c> := 0).
+# (run-inputs branch) the input itself is refused: one name, one type.
 add_multiline_repl_test(realizable_cmd-update_names_the_constant_without_its_type
-	"<:c> := 0.*annotate the constant.*<:c>:sbf in the run.*o1\\[1\\] := 0"
+	"annotate the constant in the input with its type"
 	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t] = <:c>) && o2[0] = 1\\nF\\nq\\n"
 	FAIL_REGEX "<:c> := 1|o2\\[1\\] :=|pdated specification")
+# (run-inputs branch) the input itself is refused: one name, one type.
 add_multiline_repl_test(realizable_cmd-game_update_names_the_constant_without_its_type
-	"annotate the constant.*o1\\[1\\] := 0"
+	"annotate the constant in the input with its type"
 	STDIN "run 2 steps (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t] = <:c>) && o2[0] = 1\\nF\\nq\\n"
-	FAIL_REGEX "o2\\[1\\] :=|pdated specification|rror" REQUIRES ltlsynt)
+	FAIL_REGEX "o2\\[1\\] :=|pdated specification" REQUIRES ltlsynt)
 # a run of the game that chose 1 for its constant: the update reads 1
 add_multiline_repl_test(realizable_cmd-game_update_reads_a_nonzero_constant
 	"o1\\[0\\] := 1.*pdated specification.*o1\\[1\\] := 1.*o2\\[1\\] := 1"
@@ -1365,11 +1367,10 @@ add_multiline_repl_test(realizable_cmd-update_replaces_the_part_of_a_chosen_cons
 	FAIL_REGEX "<:c> := 1|no update|rror")
 # The streams of a revision are those of the run and of the update as given:
 # a value can drop a stream from a formula, and the run stopped writing it.
-# (run-inputs branch) the input names <:c> first and is read at the value
-# chosen at first sight, 0: G(o2[t] & 0 = 0) says nothing of o2, which the
-# update then does not bring (an open question for the owner).
+# (run-inputs branch) the input is read at the first-sight value of <:c>,
+# 0, and the update keeps the stream o2 it names as written.
 add_multiline_repl_test(realizable_cmd-update_writes_a_stream_its_constant_frees
-	"o3\\[1\\] := 1.*o3\\[2\\] := 1"
+	"o2\\[1\\] := 0.*o3\\[1\\] := 1.*o2\\[2\\] := 0.*o3\\[2\\] := 1"
 	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror")
 add_multiline_repl_test(realizable_cmd-revision_keeps_the_streams_a_constant_frees
@@ -1547,3 +1548,17 @@ add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
 	"<:z> := .*<:a> := "
 	STDIN "run 1 steps (G o1[t]:sbf = <:z>) && (G o2[t]:sbf = <:a>) && (F o1[t]:sbf != o2[t]:sbf).\\nq\\n"
 	FAIL_REGEX "<:a> := .*<:z> := |rror" REQUIRES ltlsynt)
+
+# (run-inputs branch, second review) A block of the specification that reads
+# a constant is refused at setup: in the live zero-indicator with its
+# requirement written as a block, the block folded away, the input named the
+# constant first, and the run wrote 1 where 0 was required.
+add_multiline_repl_test(realizable_cmd-run_input_cannot_contradict_a_block
+	"block of the specification reads an uninterpreted constant"
+	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\nF.\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] := |<:c> := ")
+# Constants an input names first are printed in the order of its text.
+add_multiline_repl_test(realizable_cmd-run_input_first_sight_in_text_order
+	"<:z> := 0.*<:a> := 0"
+	STDIN "run 1 steps G ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))\\n<:z>:sbf = <:a>:sbf.\\nq\\n"
+	FAIL_REGEX "<:a> := .*<:z> := |<:z> := .*<:z> := |<:a> := .*<:a> := ")
