@@ -55,6 +55,18 @@ add_multiline_repl_test(cli-issue16_continuation_prompt_ftxui
 add_multiline_repl_test(cli-issue16_continuation_prompt_after_status
 	"\n       (      )?[^ ]*\\.\\.\\.>[^ ]* = n"
 	STDIN "x = 0\\ntest(n) := (n=0) -> 1\\n= n\\nq\\n")
+# A wrong ternary must end with an error, so the REPL reads the next lines.
+set(_issue102_example "set charvar off\\ni9:bv[8] := in console. oa:bv[8] := out console. oc:sbf := out console. run (oa[0] = { #x00 }:bv[8]) && (oa[t] = i9[t]) && (oc[t] = ((i9[t] = { #x2A }:bv[8]) ? 1 : oc[t-1]))\\nn { o1[t]=1 } != 0\\nquit\\n")
+add_multiline_repl_test(cli-issue102_example_legacy
+	"Unexpected '='.*%1[^ ]*: T.*Quit\\."
+	STDIN "${_issue102_example}" FAIL_REGEX "\\.\\.\\.>" REQUIRES bv)
+add_multiline_repl_test(cli-issue102_example_ftxui
+	"Unexpected '='.*%1[^ ]*: T.*Quit\\."
+	STDIN "${_issue102_example}" NO_X FAIL_REGEX "\\.\\.\\.>" REQUIRES bv)
+add_multiline_repl_test(cli-issue102_formula_conditional
+	"%1[^ ]*: [^\n]*(a = 0[^\n]*d = 0|d = 0[^\n]*a = 0).*Quit\\."
+	STDIN "n (a = 0) && ((b = { #x2A }:bv[8]) ? c = 1 : d = 0)\\nquit\\n"
+	FAIL_REGEX "\\.\\.\\.>|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
 
 # The parser reads a NUL byte as the end of the input: a line holding one is
 # refused, naming where the byte is. tr drops the byte the REPL echoes, which
