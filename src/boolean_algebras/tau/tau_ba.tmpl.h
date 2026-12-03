@@ -975,6 +975,45 @@ static bool omcat_constant_in_time(tref f) {
 					t.get_ba_type()); });
 }
 
+// A proof-local copy of the session's definitions for the duration of a
+// proof that builds streams of its own: the session's rules, streams and
+// types, without any stream whose name @p hide accepts, so that no session
+// declaration of such a name reaches the proof (the decision re-reads
+// streams by name against the session's context). Whatever the proof
+// registers goes into the copy, and the session's state as it was is put
+// back when the scope ends, also on unwinding. Both copies are made before
+// the session is touched; putting back is a move.
+template <typename node>
+struct private_session_scope {
+	using defs_t = definitions<node>;
+	typename defs_t::snapshot saved;
+	template <typename Hide>
+	explicit private_session_scope(Hide hide)
+		: saved(defs_t::instance().save())
+	{
+		auto local = saved;
+		auto drop = [&hide](auto& m) {
+			for (auto it = m.begin(); it != m.end(); )
+				if (hide(get_var_name<node>(key_tree(it->first))))
+					it = m.erase(it);
+				else ++it;
+		};
+		drop(local.ctx.types);
+		drop(local.ctx.inputs);
+		drop(local.ctx.outputs);
+		drop(local.global_scope);
+		defs_t::instance().restore(std::move(local));
+	}
+	~private_session_scope() {
+		defs_t::instance().restore(std::move(saved));
+	}
+	private_session_scope(const private_session_scope&) = delete;
+	private_session_scope& operator=(const private_session_scope&) = delete;
+private:
+	static tref key_tree(const htref& k) { return k->get(); }
+	static tref key_tree(tref k) { return k; }
+};
+
 } // namespace tau_ba_detail
 
 /**
@@ -1129,6 +1168,10 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (memoize && unsupported.contains(key)) return unsupported_error();
 	auto every_value = [&]() -> result<bool> {
 		result<bool> r;
+		// The universal compile names its held inputs `w_ps...`: a
+		// session declaration of such a name must not reach the proof.
+		private_session_scope<node> private_session([](const std::string& n) {
+			return n.starts_with("w_ps"); });
 		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
 		TAU_TRY(auto compiled, compile_program_set<node>(expr, true));
 		TAU_TRY(bool v, api<node>::realizable(compiled.formula));
