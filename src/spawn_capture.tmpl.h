@@ -35,6 +35,7 @@
 extern char** environ;
 #endif
 
+#include "child_processes.h"
 #include "self_exe_path.h"
 
 namespace idni::tau_lang {
@@ -247,20 +248,43 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	else if (opts.merge_stderr) si.hStdError = wr;
 	else si.hStdError = (nul != INVALID_HANDLE_VALUE) ? nul : wr;
 
+	// The child and every process it starts run in a job that ends with
+	// its last handle, held here: the watchdog ends the whole tree, and the
+	// tree dies with tau. A descendant left alive would hold the pipe open.
+	HANDLE job = CreateJobObjectA(nullptr, nullptr);
+	if (job) {
+		JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
+		li.BasicLimitInformation.LimitFlags =
+			JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+		if (!SetInformationJobObject(job,
+			JobObjectExtendedLimitInformation, &li, sizeof(li)))
+		{
+			CloseHandle(job);
+			job = nullptr;
+		}
+	}
+
 	PROCESS_INFORMATION pi{};
 	std::vector<char> cl(cmdline.begin(), cmdline.end());
 	cl.push_back('\0');
+	// Suspended until it is in the job, so it starts nothing outside it.
 	BOOL ok = CreateProcessA(exe, cl.data(), nullptr, nullptr, TRUE,
-		CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+		CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
 	CloseHandle(wr);
 	if (in_file != INVALID_HANDLE_VALUE) CloseHandle(in_file);
 	if (err_file != INVALID_HANDLE_VALUE) CloseHandle(err_file);
 	if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
 	if (!ok) {
 		CloseHandle(rd);
+		if (job) CloseHandle(job);
 		return r.with_error(code::io_error, "failed to spawn the command",
 			{{label::name, argv[0]}});
 	}
+	if (job && !AssignProcessToJobObject(job, pi.hProcess)) {
+		CloseHandle(job);
+		job = nullptr;
+	}
+	ResumeThread(pi.hThread);
 	CloseHandle(pi.hThread);
 
 	spawn_watchdog_stop done;
@@ -268,9 +292,12 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::thread killer;
 	if (timeout_sec > 0) {
 		HANDLE proc = pi.hProcess;
-		killer = std::thread([proc, timeout_sec, &done, &watchdog_fired]() {
-			if (done.wait_for(std::chrono::seconds(timeout_sec))
-				&& TerminateProcess(proc, 128 + 15))
+		killer = std::thread([proc, job, timeout_sec, &done,
+			&watchdog_fired]()
+		{
+			if (!done.wait_for(std::chrono::seconds(timeout_sec))) return;
+			if (job ? TerminateJobObject(job, 128 + 15)
+				: TerminateProcess(proc, 128 + 15))
 				watchdog_fired.store(true);
 		});
 	}
@@ -285,9 +312,13 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	CloseHandle(rd);
 
+	// A child may close its stdout and keep running, so the watchdog stays
+	// up until it has exited; the process handle keeps its id reserved.
+	WaitForSingleObject(pi.hProcess, INFINITE);
 	done.stop();
 	if (killer.joinable()) killer.join();
-	WaitForSingleObject(pi.hProcess, INFINITE);
+	// ends what the child left running in the job
+	if (job) CloseHandle(job);
 	DWORD ec = 0;
 	GetExitCodeProcess(pi.hProcess, &ec);
 	CloseHandle(pi.hProcess);
@@ -330,21 +361,55 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			"subprocess pipe", {{label::name, "pipe"}});
 	}
 
+	// The named files open here, so a file that cannot be opened is
+	// reported as itself and not as a command that was not found.
+	int in_fd = -1, err_fd = -1;
+	auto close_files = [&] {
+		if (in_fd >= 0) ::close(in_fd);
+		if (err_fd >= 0) ::close(err_fd);
+	};
+	if (!opts.stdin_path.empty()) {
+		in_fd = ::open(opts.stdin_path.c_str(), O_RDONLY | O_CLOEXEC);
+		if (in_fd < 0) {
+			const int e = errno;
+			::close(pipefd[0]); ::close(pipefd[1]);
+			return r.with_error(code::io_error,
+				"failed to open the subprocess stdin file ("
+				+ std::string(std::strerror(e)) + ")",
+				{{label::name, "open"},
+				 {label::value, opts.stdin_path}});
+		}
+	}
+	if (!opts.stderr_path.empty()) {
+		err_fd = ::open(opts.stderr_path.c_str(),
+			O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		if (err_fd < 0) {
+			const int e = errno;
+			close_files();
+			::close(pipefd[0]); ::close(pipefd[1]);
+			return r.with_error(code::io_error,
+				"failed to open the subprocess stderr file ("
+				+ std::string(std::strerror(e)) + ")",
+				{{label::name, "open"},
+				 {label::value, opts.stderr_path}});
+		}
+	}
+
 	posix_spawn_file_actions_t fa;
 	if (posix_spawn_file_actions_init(&fa) != 0) {
+		close_files();
 		::close(pipefd[0]); ::close(pipefd[1]);
 		return r.with_error(code::io_error, "failed to prepare the "
 			"subprocess",
 			{{label::name, "posix_spawn_file_actions_init"}});
 	}
 	// Child: stdout -> pipe write end; stderr -> the named file, the stdout
-	// pipe (merged), or /dev/null; stdin -> the named file.
+	// pipe (merged), or /dev/null; stdin -> the named file. A descriptor
+	// dup2 gives the child does not keep O_CLOEXEC.
 	posix_spawn_file_actions_addclose(&fa, pipefd[0]);
 	posix_spawn_file_actions_adddup2 (&fa, pipefd[1], STDOUT_FILENO);
-	if (!opts.stderr_path.empty()) {
-		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO,
-			opts.stderr_path.c_str(),
-			O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (err_fd >= 0) {
+		posix_spawn_file_actions_adddup2(&fa, err_fd, STDERR_FILENO);
 	} else if (opts.merge_stderr) {
 		posix_spawn_file_actions_adddup2 (&fa, pipefd[1], STDERR_FILENO);
 	} else {
@@ -352,9 +417,8 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 		                                  O_WRONLY, 0);
 	}
 	posix_spawn_file_actions_addclose(&fa, pipefd[1]);
-	if (!opts.stdin_path.empty())
-		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO,
-			opts.stdin_path.c_str(), O_RDONLY, 0);
+	if (in_fd >= 0)
+		posix_spawn_file_actions_adddup2(&fa, in_fd, STDIN_FILENO);
 
 	std::vector<char*> cargv;
 	cargv.reserve(argv.size() + 1);
@@ -367,6 +431,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	posix_spawnattr_t attr;
 	if (posix_spawnattr_init(&attr) != 0) {
 		posix_spawn_file_actions_destroy(&fa);
+		close_files();
 		::close(pipefd[0]); ::close(pipefd[1]);
 		return r.with_error(code::io_error, "failed to prepare the "
 			"subprocess", {{label::name, "posix_spawnattr_init"}});
@@ -393,6 +458,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	int rc = posix_spawnp(&pid, cargv[0], &fa, &attr, cargv.data(), environ);
 	posix_spawnattr_destroy(&attr);
 	posix_spawn_file_actions_destroy(&fa);
+	close_files();
 	::close(pipefd[1]);
 	if (rc != 0) {
 		::close(pipefd[0]);
@@ -407,6 +473,9 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			"failed to spawn the command (" + why + ")",
 			{{label::name, argv[0]}});
 	}
+
+	// The group dies with tau (child_processes.h).
+	live_child listed(-pid);
 
 	// Watchdog thread: after timeout_sec seconds SIGTERM the child's
 	// process group, and SIGKILL it when it is still running 2 s later
@@ -437,12 +506,17 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	::close(pipefd[0]);
 
-	// Stop the watchdog BEFORE the child is reaped: after waitpid returns
-	// the pid may already belong to another process, and a poll firing in
-	// that window would signal it instead. The pipe is drained, so the
-	// child has already closed its stdout and is exiting either way.
+	// A child may close its stdout and keep running, so the watchdog stays
+	// up until the child has exited. It stops BEFORE the child is reaped:
+	// after waitpid returns the pid may already belong to another process,
+	// and a watchdog firing in that window would signal it instead.
+	// waitid with WNOWAIT waits for the exit and leaves the child unreaped.
+	siginfo_t exited{};
+	while (::waitid(P_PID, static_cast<id_t>(pid), &exited,
+		WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
 	done.stop();
 	if (killer.joinable()) killer.join();
+	listed.release();
 	int status = 0, wp;
 	do { wp = ::waitpid(pid, &status, 0); } while (wp < 0 && errno == EINTR);
 	if (wp < 0) {
