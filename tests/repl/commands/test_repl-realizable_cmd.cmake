@@ -1163,7 +1163,8 @@ add_repl_test(realizable_cmd-finite_constant_is_one_value
 add_repl_test(realizable_cmd-constant_before_the_input_under_a_disjunction
 	"realizable G(o1[t] = <:c>) && (G(i1[0] = 0 && o1[0] = 0) || G(i1[0] != 0 && o1[0] != 0))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-constant_before_the_input_in_one_invariant
+# CONTROL: the development branch gives this answer too.
+add_repl_test(realizable_cmd-control_constant_before_the_input_in_one_invariant
 	"realizable G(o1[t] = <:c> && (i1[0] = 0 <-> o1[0] = 0))"
 	": F" FAIL_REGEX ": T")
 add_repl_test(realizable_cmd-sat_constant_before_the_input_under_a_disjunction
@@ -1176,7 +1177,8 @@ add_repl_test(realizable_cmd-bv_constant_before_the_input_under_a_disjunction
 	"realizable G(o1[t]:bv[2] = <:c>) && (G(i1[0]:bv[2] = 0 && o1[0]:bv[2] = 0) || G(i1[0]:bv[2] != 0 && o1[0]:bv[2] != 0))"
 	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
 # another output may follow the input beside the constant
-add_repl_test(realizable_cmd-constant_beside_a_disjunction_control
+# CONTROL: the development branch gives this answer too.
+add_repl_test(realizable_cmd-control_constant_beside_a_disjunction
 	"realizable G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o2[0]:sbf = 0) || G(i1[0]:sbf != 0 && o2[0]:sbf != 0))"
 	": T" REQUIRES ltlsynt)
 # run takes the same route (the disjunction route of make_interpreter): it
@@ -1199,11 +1201,13 @@ add_multiline_repl_test(realizable_cmd-run_holds_the_constant_beside_fixed_steps
 	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
 
 # the constant is one value with the self-check off too
-add_repl_test(realizable_cmd-constant_is_one_value_without_self_check
+# CONTROL: the development branch gives this answer too.
+add_repl_test(realizable_cmd-control_constant_is_one_value_without_self_check
 	"set ltl-self-check-steps 0. realizable (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 # a run of a goal over a constant writes its rows
-add_multiline_repl_test(realizable_cmd-run_writes_rows_for_a_goal_over_a_constant
+# CONTROL: the development branch gives this answer too.
+add_multiline_repl_test(realizable_cmd-control_run_writes_rows_for_a_goal_over_a_constant
 	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := "
 	STDIN "run 3 steps F (o1[t]:sbf = <:c>).\\nq\\nq\\n"
 	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
@@ -1224,12 +1228,14 @@ add_repl_test(realizable_cmd-self_check_reads_the_constant_under_an_implication
 add_repl_test(realizable_cmd-self_check_reads_the_chosen_constant
 	"realizable G(!(O(o1[t]:sbf = <:c>))) && G(o1[t]:sbf = 0) && G(<:c>:sbf = 1)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-self_check_off_same_verdict
+# CONTROL: the development branch gives this answer too.
+add_repl_test(realizable_cmd-control_self_check_off_same_verdict
 	"set ltl-self-check-steps 0. realizable G(!(O(o1[t]:sbf = <:c>))) && G(o1[t]:sbf = 0) && G(<:c>:sbf = 1)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
 # the clauses are taken from the formula as written, and a comparison reads
 # the chosen value when it is evaluated
-add_repl_test(realizable_cmd-self_check_classifies_before_the_constant_value
+# CONTROL: the development branch gives this answer too.
+add_repl_test(realizable_cmd-control_self_check_classifies_before_the_constant_value
 	"realizable (H [t = 0] || F (<:c>:sbf != 0)) && G(<:c>:sbf = 0)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-self_check_reads_a_free_constant_once
@@ -1248,8 +1254,13 @@ foreach(_ty sbf tau bv1 bv8)
 	else()
 		set(_t "${_ty}")
 	endif()
+	# CONTROL over bv: the development branch answers F there too
+	set(_control "")
+	if(_ty MATCHES "^bv")
+		set(_control "control_")
+	endif()
 	foreach(_cmd realizable sat)
-		add_repl_test(realizable_cmd-${_cmd}_constant_before_a_first_input_${_ty}
+		add_repl_test(realizable_cmd-${_control}${_cmd}_constant_before_a_first_input_${_ty}
 			"${_cmd} o[t]:${_t} = <:c> && (G(i[0]:${_t} = 0 && o[0]:${_t} = 0) || G(i[0]:${_t} != 0 && o[0]:${_t} = 1))"
 			": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 	endforeach()
