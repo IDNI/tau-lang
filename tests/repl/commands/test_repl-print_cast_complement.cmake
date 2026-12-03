@@ -22,3 +22,10 @@ add_repl_test(print_cast_complement-history_reads_it
 add_repl_test(print_cast_complement-program_reads_back
 	"o2[t]:bv[8] = ((bv[8]) i2[t]:bv[2])'. valid (%1) <-> (o2[t]:bv[8] = ((bv[8]) i2[t]:bv[2])')"
 	"%2: T")
+# after a name, a parenthesis read as a call whatever complements follow
+add_repl_test(print_cast_complement-twice_in_a_product
+	"x:bv[4] & ((bv[4]) i[0]:bv[2])'' = 0"
+	"%1: x&[(][(]bv\\[4\\][)] i\\[0\\]:bv\\[2\\][)]'' = 0")
+# control: after a complement a parenthesis needs no sign
+add_repl_test(print_cast_complement-complement_and_parenthesis_keep_the_spelling
+	"a' & (x|y)'' = 0" "%1: a'[(]x[|]y[)]'' = 0")
