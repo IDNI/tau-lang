@@ -85,6 +85,17 @@ add_repl_test(uconst_bound-head_constant_other_name
 add_repl_test(uconst_bound-head_constant_same_name
 	"p(<:c>') := T. p(x) := F. sat p(<:c>')" "%1: T[\r\n]"
 	FAIL_REGEX "%1: F|%2|Error|Assertion|Segmentation|Aborted")
+# Two heads that differ only in a constant are two definitions: p(<:d>')
+# replaced p(<:c>') as if the constants were parameter names, and the call
+# p(<:c>') then fell to the catch-all p(x) and gave F.
+add_repl_test(uconst_bound-head_constants_are_two_heads
+	"p(<:c>') := T. p(<:d>') := T. p(x) := F. sat p(<:c>')"
+	"\\[2\\] p\\(<:d>'\\) := T\\.[\r\n].*%1: T[\r\n]"
+	FAIL_REGEX "%1: F|%2|Error|Assertion|Segmentation|Aborted")
+# a control: one constant twice is one head, and the later rule replaces it
+add_repl_test(uconst_bound-head_same_constant_replaces
+	"p(<:c>') := T. p(<:c>') := F. sat p(<:c>')" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|%2|Error|Assertion|Segmentation|Aborted")
 add_repl_test(uconst_bound-head_constant_whole_argument
 	"p(f(<:c>)) := T. p(f(0)) := F. n p(f(0))" "%1: F[\r\n]"
 	FAIL_REGEX "%1: T|%2|Error|Assertion|Segmentation|Aborted")
