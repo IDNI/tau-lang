@@ -1526,7 +1526,9 @@ post_normalization:
 	// with constants, the clauses are tried in the order of their printed
 	// form, not in the order normalization left them (which follows the
 	// session's order of atoms), so the values are a function of the text.
-	trefs clauses_to_try = expression_paths<node>(spec);
+	trefs clauses_to_try;
+	for (tref clause : expression_paths<node>(spec))
+		clauses_to_try.push_back(clause);
 	if (tau::get(spec).find_top(is_uconst<node>))
 		std::ranges::stable_sort(clauses_to_try, [](tref x, tref y) {
 			return TAU_TO_STR(x) < TAU_TO_STR(y); });
