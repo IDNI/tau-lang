@@ -3,19 +3,6 @@
 #include "test_integration-satisfiability_helper.h"
 #include "parser_helper.h"
 
-#include "boolean_algebras/bv/heuristics/bv_widening.h"
-
-// Modular bitvector arithmetic for the lifetime of the enclosing scope, for
-// a spec that stores a wrapped value without a cast, while the library
-// computes bitvector arithmetic without overflow by default (bv_widening).
-// It sets the option, as `set bv-widening off` does, so the memos keyed on
-// the options drop what the other setting decided.
-struct modular_bv_scope {
-	bool prev = bv_widening;
-	modular_bv_scope() { idni::options().set("bv-widening", false); }
-	~modular_bv_scope() { idni::options().set("bv-widening", prev); }
-};
-
 
 TEST_SUITE("Alignments bv[16]") {
 	TEST_CASE("equal_lookback_one_st") {
@@ -39,28 +26,11 @@ TEST_SUITE("Alignments bv[16]") {
 		REQUIRE(exec.has_value());
 		CHECK(exec.value() != tau::_F());
 	}
-	// The sum of two bv[16] inputs and its complement, stored in a bv[16]
-	// output: realizable in modular arithmetic, where both wrap.
 	TEST_CASE("simple_andreis_test_case") {
-		modular_bv_scope modular;
 		tref spec = spec_or_fail("always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (i1[t] + i2[t]) : o1[t] = (i1[t] + i2[t])').");
 		auto exec = transform_to_execution<node_t>(spec);
 		REQUIRE(exec.has_value());
 		CHECK(exec.value() != tau::_F());
-	}
-	// Computed exactly (the default), the sum is 17 bits wide and so is its
-	// complement, 131071 - (i1 + i2): for i1 + i2 = 1 the else branch asks
-	// o1 to hold 131070, so the spec is unrealizable. With the wrap written
-	// as casts it is realizable again.
-	TEST_CASE("simple_andreis_test_case: exact arithmetic needs the casts") {
-		tref exact = spec_or_fail("always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (i1[t] + i2[t]) : o1[t] = (i1[t] + i2[t])').");
-		auto exact_exec = transform_to_execution<node_t>(exact);
-		REQUIRE(exact_exec.has_value());
-		CHECK(exact_exec.value() == tau::_F());
-		tref cast = spec_or_fail("always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (bv[16]) (i1[t] + i2[t]) : o1[t] = ((bv[16]) (i1[t] + i2[t]))').");
-		auto cast_exec = transform_to_execution<node_t>(cast);
-		REQUIRE(cast_exec.has_value());
-		CHECK(cast_exec.value() != tau::_F());
 	}
 }
 

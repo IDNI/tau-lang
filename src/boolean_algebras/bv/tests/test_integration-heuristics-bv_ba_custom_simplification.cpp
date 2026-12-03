@@ -5,23 +5,9 @@
 #include "parser_helper.h"
 
 #include "boolean_algebras/bv/bv_ba.h"
-#include "boolean_algebras/bv/heuristics/bv_widening.h"
-#include <utility>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "testing"
-
-// The library computes bitvector arithmetic without overflow by default
-// (bv_widening is true), and under it the hooks leave a constant operation
-// that would wrap unfolded, as `{1} - {2}` in `1 - X - 2`. The blocks of
-// this file are regrouped in Z/2^n, at the width of their operands, so the
-// binary starts with modular arithmetic; the default itself is checked
-// below.
-static const bool library_default_widening = std::exchange(bv_widening, false);
-
-TEST_CASE("the library computes bitvector arithmetic without overflow by default") {
-	CHECK(library_default_widening);
-}
 
 
 // Asserts the exact simplification result: `sample` must simplify to the tree

@@ -263,7 +263,7 @@ add_repl_test(sat_cmd-bv_plus_zero_modular
 	REQUIRES bv)
 # A product under alternating quantifiers: whatever r is, s = -r leaves no u
 # with s - u < s + r = 0.
-add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" FLAGS --bv-widening false TIMEOUT 120)
+add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" TIMEOUT 120)
 # Products of two 16-bit values under an until and of two 8-bit values of
 # different steps: questions that stop on their time budget, not hang.
 add_repl_budget_test(sat_cmd-bv_budget_wide_product
@@ -514,11 +514,11 @@ add_repl_test(sat_cmd-bv_sum_wraps_below_all_ones
 # x = 15 is the only witness of the first and the only counterexample of the
 # second.
 add_repl_test(sat_cmd-bv_overflow_wraps
-	"sat ex x x + { 1 } < { 1 }:bv[4]" ": T" FLAGS --bv-widening false REQUIRES bv)
+	"sat ex x x + { 1 } < { 1 }:bv[4]" ": T" REQUIRES bv)
 add_repl_test(sat_cmd-bv_overflow_widened
 	"sat ex x x + { 1 } < { 1 }:bv[4]" ": F" FLAGS --bv-widening REQUIRES bv)
 add_repl_test(sat_cmd-bv_successor_wraps
-	"sat all x x + { 1 } > x:bv[4]" ": F" FLAGS --bv-widening false REQUIRES bv)
+	"sat all x x + { 1 } > x:bv[4]" ": F" REQUIRES bv)
 add_repl_test(sat_cmd-bv_successor_widened
 	"sat all x x + { 1 } > x:bv[4]" ": T" FLAGS --bv-widening REQUIRES bv)
 # A complement keeps its operand's width inside a wider sum: 255 - x + 2 is

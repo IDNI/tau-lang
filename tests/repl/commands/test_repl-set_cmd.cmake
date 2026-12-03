@@ -129,7 +129,7 @@ add_repl_test(set_cmd-bvmaxwidth_enable_rejected
 # wraps to 0 at 8 bits in the default mode and is 256 -- never 0 -- once the
 # exact mode is on, in the same session.
 add_repl_test(set_cmd-bvwidening_changes_semantics
-	"set bv-widening off. sat {16}:bv[8] * {16}:bv[8] = {0}:bv[8]. set bv-widening on. sat {16}:bv[8] * {16}:bv[8] = {0}:bv[8]"
+	"sat {16}:bv[8] * {16}:bv[8] = {0}:bv[8]. set bv-widening on. sat {16}:bv[8] * {16}:bv[8] = {0}:bv[8]"
 	"%1.*: T.*%2.*: F")
 # The normalizer caches are keyed on the formula only, so a set that changes a
 # semantic option empties them: the second normalize computes again (its scope
