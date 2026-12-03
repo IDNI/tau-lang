@@ -1351,7 +1351,7 @@ add_multiline_repl_test(realizable_cmd-revision_keeps_the_streams_a_constant_fre
 	FAIL_REGEX "no update|rror")
 add_multiline_repl_test(realizable_cmd-game_revisions_keep_an_output_the_constant_frees
 	"o1\\[4\\] := .*o2\\[4\\] := .*o3\\[4\\] := .*o1\\[5\\] := .*o2\\[5\\] := .*o3\\[5\\] := "
-	STDIN "run 6 steps (u[t] = i1[t]) && G(o1[t]:sbf & <:c> = 0) && F(o4[t]:sbf = 1)\\nG(o2[t]:sbf = 1)\\nG(o3[t]:sbf = 1)\\nF\\nF\\nF\\nq\\n"
+	STDIN "run 6 steps (u[t] = i1[t]) && G(o1[t]:sbf & <:c> = 0) && F(o4[t]:sbf = 1)\\nG(o2[t]:sbf = 1)\\nG(o3[t]:sbf = 1)\\nF\\nF\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror" REQUIRES ltlsynt)
 
 # c13a-01: the update needs <:c> != 0 beside the kept o1 = <:c>; the run
