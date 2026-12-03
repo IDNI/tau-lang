@@ -150,8 +150,9 @@ add_repl_test(ba_qlt-lgrs_of_points_names_solve "lgrs x:qlt = y"
 # solve --min / --max of one qlt variable: a closed bound is the extreme, an
 # open bound or none gives no extreme though solutions exist (devel answered
 # a witness for both, e.g. -3 for the minimum of x < -2, 2 for the least
-# point of x >= 7/4). Several variables are not decided: which order of
-# tuples is meant is the owner's call.
+# point of x >= 7/4). With several variables, an extreme that is least in
+# every variable is the answer, none in any order is no extreme, and the rest
+# is UNKNOWN: which order of tuples is meant is the owner's call.
 foreach(_c
 	"min@@({7/4}:qlt <= x:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
 	"max@@(x:qlt = {7/4}:qlt || x = {-5/3}:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
@@ -163,7 +164,10 @@ foreach(_c
 	"min@@(x:qlt < {0}:qlt || x = {2}:qlt)@@Solutions exist, but no minimum solution was found"
 	"min@@({1/3}:qlt < x:qlt && x < {2/3}:qlt)@@Solutions exist, but no minimum solution was found"
 	"min@@(x:qlt < {0}:qlt && x > {1}:qlt)@@no solution"
-	"min@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@UNKNOWN: --min and --max of several qlt variables")
+	"min@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
+	"max@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	"min@@({0}:qlt <= x:qlt && x < y:qlt && y <= {1}:qlt)@@Solutions exist, but no minimum solution was found"
+	"max@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@UNKNOWN: whether --min and --max of several qlt variables")
 	string(REPLACE "@@" ";" _p "${_c}")
 	list(GET _p 0 _m)
 	list(GET _p 1 _f)

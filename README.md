@@ -3173,7 +3173,9 @@ a gap goes on as long as it is asked to.  With one qlt variable, `--min`
 and `--max` give the least or greatest solution when one exists
 (`solve --min ({7/4}:qlt <= x:qlt)` gives `x := { 7/4 }:qlt`) and say that
 none exists when the solutions have an open bound or none
-(`solve --min (x:qlt < {-2}:qlt)`); with several qlt variables they answer
+(`solve --min (x:qlt < {-2}:qlt)`). With two or three qlt variables they
+give a solution that is least (greatest) in every variable, say that none
+exists when no order of the variables has an extreme, and otherwise answer
 `UNKNOWN`, since which order of tuples is meant is not settled.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` says the specification is unrealizable.
