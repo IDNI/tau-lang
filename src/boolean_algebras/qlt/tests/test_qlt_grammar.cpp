@@ -302,6 +302,45 @@ TEST_CASE("qlt: a name below an untyped 1 stays open") {
 	CHECK_FALSE(tau::get(gt).equals_F());
 }
 
+// The data game's witness of an empty gap is no point: (2, 0) holds none
+// (it gave the midpoint 1). A gap that holds points gives one inside it.
+TEST_CASE("qlt: no witness in an empty gap") {
+	using desc = ba_descriptor<qlt, node_t>;
+	const size_t q = ba_types<node_t>::id(qlt_type<node_t>());
+	auto point = [&](long long v) {
+		return tau::get(tau::bf, tau::get_ba_constant(
+			node_t::constant(qlt{ { { { qlt_rational(v, 1),
+				qlt_bound::CLOSED }, { qlt_rational(v, 1),
+				qlt_bound::CLOSED } } } }), q));
+	};
+	tref two = point(2), zero = point(0);
+	tref w = desc::dense_order_between(q, two, zero);
+	CHECK(w == nullptr);
+	if (w) MESSAGE("witness of (2, 0): " << tau::get(w).to_str());
+	tref inside = desc::dense_order_between(q, zero, two);
+	REQUIRE(inside != nullptr);
+	CHECK(desc::dense_order_compare(q, zero, inside) == -1);
+	CHECK(desc::dense_order_compare(q, inside, two) == -1);
+}
+
+// A value in use that names an unknown point cannot be told apart from a
+// pick: no pick (0 was picked, though c may be 0).
+TEST_CASE("qlt: a pick refuses an unresolved exclusion") {
+	qlt_rational c;
+	REQUIRE(qlt_rational::parse("c", c));
+	REQUIRE(c.is_sym());
+	auto picked = qlt_pick_point(std::nullopt, std::nullopt, { c });
+	CHECK_FALSE(picked.has_value());
+	if (picked) MESSAGE("picked: " << picked->to_string());
+	CHECK_FALSE(qlt_pick_point(qlt_rational(0, 1), qlt_rational(1, 1),
+		{ c }).has_value());
+	// known values in use are skipped
+	auto free = qlt_pick_point(std::nullopt, std::nullopt,
+		{ qlt_rational(0, 1) });
+	REQUIRE(free.has_value());
+	CHECK(*free != qlt_rational(0, 1));
+}
+
 TEST_CASE("qlt: reject malformed interval (missing closing bracket)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0, 1")); }
 
 TEST_CASE("qlt: reject malformed interval (missing comma)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0 1)")); }
