@@ -389,8 +389,9 @@ std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text);
 /// lo (or, with hi alone, the last one before hi; 0 with neither) that is
 /// inside and free, else the simplest rational of the gap
 /// (qlt_rational::simplest_between) and, when that is in use, of each part
-/// beside it, breadth first. nullopt when the gap is empty or every
-/// candidate is used. The one function that picks a qlt value: the order
+/// beside it, breadth first. nullopt when the gap is empty, every
+/// candidate is used, or a bound or a value in @p used is not a known
+/// rational (a named point, an infinity). The one function that picks a qlt value: the order
 /// solver and the data game (dense_order_between) both call it.
 std::optional<qlt_rational> qlt_pick_point(
 	const std::optional<qlt_rational>& lo,

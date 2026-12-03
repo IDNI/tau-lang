@@ -228,6 +228,21 @@ foreach(_alg A B D)
 		"%[0-9]+: F" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 endforeach()
 
+# Algorithm D synthesises a specification without inputs; its strategy (over
+# d_0, d_1, ...) realizes a value in each type, and the self-check replays it
+# for 64 steps: a value outside its bounds would answer UNKNOWN.
+foreach(_f
+	"F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)"
+	"F(o1[t]:qlt > {1/5}:qlt && o1[t] < {2/3}:qlt && o1[t] != {3/8}:qlt)"
+	"G(F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)) && G(F(o1[t]:qlt < {-1000}:qlt))"
+	"G(F(o1[t]:qlt > {7018744543/2}:qlt && o1[t] < {3509372272}:qlt))")
+	string(MD5 _h "${_f}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-alg_D_pure_output_replayed_${_h} "realizable ${_f}"
+		"%[0-9]+: T[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt NO_TRACE
+		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
+endforeach()
+
 # Equivalent spellings that disagreed on devel with a complement or a
 # union under :qlt (Astra's temporal identities): refused where the non-point
 # is built. With points, the spellings agree.
