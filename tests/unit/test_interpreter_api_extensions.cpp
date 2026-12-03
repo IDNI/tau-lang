@@ -850,7 +850,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		const std::string after = i->current_spec();
 		CAPTURE(after);
 		// o5 and o1 are under an always of the installed spec, and so is
-		// the eventuality on o6
+		// the eventuality o6 = 1 (as written, not o6 = 0)
 		tref spec = parse_formula(after.c_str());
 		REQUIRE(spec != nullptr);
 		auto mentions = [](tref n, const std::string& name) {
@@ -867,8 +867,13 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 				o1_always = o1_always || mentions(n, "o1");
 				o5_always = o5_always || mentions(n, "o5");
 			}
-			if (in && t.is(tau::wff) && t.child_is(tau::wff_sometimes))
-				o6_recurs = o6_recurs || mentions(n, "o6");
+			if (in && t.is(tau::wff) && t.child_is(tau::wff_sometimes)) {
+				std::string s;
+				for (char ch : t.to_str())
+					if (ch != ' ' && ch != '(' && ch != ')') s += ch;
+				o6_recurs = o6_recurs || s == "Fo6[t]:bv[1]=1"
+					|| s == "Fo6[t]:bv[1]'=0";
+			}
 			for (tref c : t.get_children()) walk(c, in);
 		};
 		walk(spec, false);
