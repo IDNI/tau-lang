@@ -4,17 +4,27 @@
 # (refused), or the printed rewrite gets the same verdict and a second
 # rewrite prints it unchanged. `valid` lines are rewritten by explicit_valid.
 # A CMake script so the case needs no shell.
-# Usage: cmake -DTAU=<tau> -DCORPUS=<file> -P this.
+# Usage: cmake -DTAU=<tau> -DCORPUS=<file> -P this. With -DTAU_SCRIPT=<f>
+# instead of TAU, the stand-in `cmake -P <f>` answers (the self-test).
+if(TAU_SCRIPT)
+	set(TAU "${CMAKE_COMMAND};-P;${TAU_SCRIPT};--")
+endif()
 if(NOT TAU OR NOT CORPUS)
 	message(FATAL_ERROR "usage: -DTAU=<tau> -DCORPUS=<file> "
 		"-P check_explicit_verdicts.cmake")
 endif()
 
-# the output of `tau -e <cmd>`
+# the output of `tau -e <cmd>`; with err, its standard output goes to out
+# and its standard error to err
 function(tau_run out cmd)
 	execute_process(COMMAND ${TAU} --color false --benchmarks false -e "${cmd}"
 		OUTPUT_VARIABLE _o ERROR_VARIABLE _e TIMEOUT 600)
-	set(${out} "${_o}${_e}" PARENT_SCOPE)
+	if(ARGC GREATER 2)
+		set(${out} "${_o}" PARENT_SCOPE)
+		set(${ARGV2} "${_e}" PARENT_SCOPE)
+	else()
+		set(${out} "${_o}${_e}" PARENT_SCOPE)
+	endif()
 endfunction()
 
 # the verdict (`T`, `F`, `UNKNOWN`) of `tau -e <cmd>`, or the output
@@ -30,7 +40,8 @@ endfunction()
 # the printed rewrite: the last line of the output that is no tree dump
 # and no message such as `(Warning) ...`
 function(tau_rewrite out cmd)
-	tau_run(_o "${cmd}")
+	tau_run(_so "${cmd}" _se)
+	set(_o "${_so}${_se}")
 	string(REPLACE ";" "\;" _o "${_o}")
 	string(REPLACE "\n" ";" _lines "${_o}")
 	set(_r "")
@@ -42,8 +53,23 @@ function(tau_rewrite out cmd)
 	endforeach()
 	# a refusal stands alone: a rewrite printed after it (the last line
 	# is then not the refusal) is no refusal (fifth review)
+	# The two streams are read apart: a refusal on standard error and a
+	# rewrite on standard output are a refusal followed by a rewrite,
+	# whatever order they arrive in (sixth review).
+	set(_printed "")
+	string(REPLACE ";" "\;" _so "${_so}")
+	string(REPLACE "\n" ";" _solines "${_so}")
+	foreach(_l IN LISTS _solines)
+		if(_l MATCHES "\\.$" AND NOT _l MATCHES "^[ \t]"
+			AND NOT _l MATCHES "^\\([A-Za-z]+\\)"
+			AND NOT _l MATCHES "not rewritten")
+			set(_printed "${_l}")
+		endif()
+	endforeach()
 	if(_o MATCHES "not rewritten")
-		if(_r MATCHES "not rewritten")
+		if(_printed)
+			set(_r "REFUSED, then printed ${_printed}")
+		elseif(_r MATCHES "not rewritten")
 			set(_r "REFUSED")
 		else()
 			set(_r "REFUSED, then printed ${_r}")

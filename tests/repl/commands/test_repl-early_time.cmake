@@ -309,6 +309,15 @@ add_test(NAME test_repl-early_time-explicit_corpus
 set_tests_properties(test_repl-early_time-explicit_corpus PROPERTIES TIMEOUT 1800)
 tau_test_mark_slow(test_repl-early_time-explicit_corpus)
 tau_repl_disable_skipped(test_repl-early_time-explicit_corpus)
+# the checker itself: a refusal on standard error beside a rewrite on
+# standard output is no refusal (sixth review: it passed)
+add_test(NAME test_repl-early_time-explicit_corpus_checker_self_test
+	COMMAND ${CMAKE_COMMAND}
+		"-DTAU_SCRIPT=${CMAKE_CURRENT_LIST_DIR}/../explicit_mock_tau.cmake"
+		"-DCORPUS=${CMAKE_CURRENT_LIST_DIR}/../explicit_mock_corpus.txt"
+		-P "${CMAKE_CURRENT_LIST_DIR}/../check_explicit_verdicts.cmake")
+set_tests_properties(test_repl-early_time-explicit_corpus_checker_self_test
+	PROPERTIES PASS_REGULAR_EXPRESSION "rewritten to REFUSED, then printed T\\., not refused")
 
 # fifth review: a forward read beside an alternative that holds a time
 # constraint and reads no stream, with no always alternative. T today: the
@@ -322,3 +331,22 @@ add_repl_test(early_time-explicit_refuses_forward_read_beside_unread_constraint
 	"explicit (F [t<0]) || (F ([t<0] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+
+# sixth review: a call hides the clock of its definition. T today, F from
+# step 0 (`h(0)` is `[t < 0]`); kept unchanged before
+add_repl_test(early_time-forward_read_beside_call_verdict_today
+	"sat h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
+	"%1: T[\r\n]" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_forward_read_beside_call
+	"explicit h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint or a call"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# sixth review: a forward read in another top-level conjunct than the
+# alternatives keeps its meaning, so the rewrite of
+# `((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])` is kept by a second
+# rewrite (it was refused)
+add_multiline_repl_test(early_time-explicit_forward_read_in_another_conjunct_twice
+	"\\(F \\[t = 0\\] \\|\\| F \\[t = 1\\]\\) && F o1\\[t\\] = o1\\[t\\+1\\]\\.[^%]*\\(F \\[t = 0\\] \\|\\| F \\[t = 1\\]\\) && F o1\\[t\\] = o1\\[t\\+1\\]\\."
+	"explicit ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])"
+	"explicit (F [t = 0] || F [t = 1]) && F o1[t] = o1[t+1]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped")
