@@ -1711,7 +1711,7 @@ result<bool> api<node>::realizable(tref fm) {
 					~by_parts() { ltl_run_by_parts = false; }
 				} restore;
 				ltl_run_by_parts = ltl_verdict_was_split;
-				auto violated = r.merge_take(ltl_self_check<node>(fm,
+				auto violated = r.merge_take(bounded_ltl_self_check<node>(fm,
 					ltl_self_check_steps()));
 				sc.close();
 				if (!violated) return std::move(r);

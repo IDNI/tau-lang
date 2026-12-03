@@ -98,6 +98,12 @@ add_repl_test(normalize_cmd-self_negating_recurrence_bf
 add_repl_test(normalize_cmd-self_negating_recurrence_wff
 	"g[0](y) := F. g[n](y) := !g[n](y). normalize g[5](1)"
 	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+# The same oscillation reached through the fixed point of a recurrence: each
+# enumeration step applies the rules until they settle, and an oscillating
+# definition never does.
+add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
+	"f(x) := f(x)'. g[0](x) := f(x). g[n](x) := g[n-1](x). normalize g(y)"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX)
 
 # The corrected form from the same thread, referring to the previous step,
 # normalizes to 1. It used to print "Failed to translate the formula to cvc5: 1"

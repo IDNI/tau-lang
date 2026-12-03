@@ -4116,9 +4116,10 @@ nodes the quantifier-free matrix of a closed question may keep in use at
 once when Tau decides it on the bits of its values, before the solver takes
 the matrix; 16384 by default, `0` leaves every matrix to the solver),
 `--bv-solve-timeout` (the seconds a
-bitvector question with quantifiers may take on the bits of its values, and,
-when it multiplies or divides two values that are not constants, in the
-solver, which then runs it in a separate process stopped at the limit; a
+bitvector question with quantifiers may take on the bits of its values, and
+a question that multiplies or divides two values that are not constants,
+with quantifiers or without, in the solver, which then runs it in a
+separate process stopped at the limit; a
 question stopped there has no answer, so the command asking it answers
 UNKNOWN, naming the limit; 60 by default, `0` runs the solver in the process
 with no limit), `--bv-widening` (exact, widened bitvector arithmetic
@@ -4645,9 +4646,10 @@ decision on the bits of values of at most `bv-bitblast-max-width` bits.
 the decision on the bits of the quantifier-free matrix of a closed question,
 before the solver takes the matrix. 16384 by default. 0 leaves every
 matrix to the solver.
-* `bv-solve-timeout`: the seconds a bitvector question with quantifiers may
-take, on its bits and, when it multiplies or divides two values that are not
-constants, in the solver. Past it the command that asks it answers UNKNOWN.
+* `bv-solve-timeout`: the seconds a bitvector question may take: one with
+quantifiers on its bits, and one that multiplies or divides two values that
+are not constants, with quantifiers or without, in the solver. Past it the
+command that asks it answers UNKNOWN.
 60 by default, 0 = no limit.
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).
