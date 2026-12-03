@@ -750,6 +750,18 @@ add_repl_test(overflow_cmd-review7_shift_amount_at_the_cap_accepted
 add_repl_test(overflow_cmd-review7_nonzero_hexadecimal_divisor_accepted
 	"overflow off. n (bv[2]) ({5}:bv[3] % {0X2}:bv[3])"
 	"%1: [{] 1 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}|divides by" REQUIRES bv)
+# a binder of the same name inside another hides it, also for the casts
+# the width rule inserts
+add_repl_test(overflow_cmd-review7_shadowed_binder_in_a_sum
+	"overflow off. sat ex y:bv[3] (y = {6}:bv[3] && ex y:bv[2] (y+y = {6}:bv[3]))"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}|Incompatible" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_shadowed_binder_in_a_written_cast
+	"overflow off. sat ex y:bv[3] (y = {6}:bv[3] && ex y:bv[2] ((bv[3]) y = {3}:bv[3]))"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}|Incompatible" REQUIRES bv)
+# the same under `overflow on`, with a written cast (devel refused it)
+add_repl_test(overflow_cmd-review7_shadowed_binder_under_on
+	"sat ex y:bv[3] (ex y:bv[2] ((bv[3]) y:bv[2] = {3}:bv[3]))"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}|Incompatible|no tree" REQUIRES bv)
 # history in both modes, direct and inside a formula, and after `reset`:
 # `x + 1 = 0` at bv[2] holds at x = 3 when it wraps, never when exact
 add_repl_test(overflow_cmd-review7_history_on_used_on
