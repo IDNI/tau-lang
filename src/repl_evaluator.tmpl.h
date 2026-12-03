@@ -2036,7 +2036,11 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
 	case tau::sat_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::sat(v); }); break;
+		[](tref v) {
+			auto r = tau_api::sat(v);
+			tau_api::add_sometimes_input_hint(v, r);
+			return r;
+		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
 		[](tref v) { return tau_api::valid(v); }); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
