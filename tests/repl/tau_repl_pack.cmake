@@ -194,11 +194,36 @@ if(NOT DEFINED TAU_RUN)
 	set(TAU_RUN "${CMAKE_BINARY_DIR}/tau-run")
 endif()
 
-# The launcher of a case that runs tau without a shell. TAU_RUN is a sh
+# Sets <out> to <path> as one word of a `bash -c` command line. A path of
+# characters the shell takes as they are stays bare, so the command lines of
+# a usual build tree do not change (the browser suite,
+# bindings/js/tests/repl-suite-in-chrome.js, reads them). Any other path goes
+# in single quotes: inside them a space, a `$` or a `"` of the path is itself,
+# and a single quote in the path closes the quotes, writes \' and opens them
+# again.
+function(tau_repl_shell_word out path)
+	if("${path}" MATCHES "^[A-Za-z0-9_./+,:=@%-]+$")
+		set(${out} "${path}" PARENT_SCOPE)
+		return()
+	endif()
+	string(REPLACE "'" "'\\''" _word "${path}")
+	set(${out} "'${_word}'" PARENT_SCOPE)
+endfunction()
+
+# TAU_RUN_FILE is the path of the launcher, for a case that passes it as an
+# argument of its own. From here on TAU_RUN is that path as one shell word,
+# for a case that writes the launcher into a command line: the path of a
+# build directory with a space in its name is split there otherwise.
+if(NOT DEFINED TAU_RUN_FILE)
+	set(TAU_RUN_FILE "${TAU_RUN}")
+	tau_repl_shell_word(TAU_RUN "${TAU_RUN_FILE}")
+endif()
+
+# The launcher of a case that runs tau without a shell. TAU_RUN_FILE is a sh
 # script, so a Windows host takes the binary itself. A cross host keeps
-# TAU_RUN, which puts the emulator in front of tau.exe.
+# TAU_RUN_FILE, which puts the emulator in front of tau.exe.
 if(CMAKE_HOST_WIN32)
 	set(TAU_LAUNCHER "$<TARGET_FILE:${TAU_EXECUTABLE_NAME}>")
 else()
-	set(TAU_LAUNCHER "${TAU_RUN}")
+	set(TAU_LAUNCHER "${TAU_RUN_FILE}")
 endif()
