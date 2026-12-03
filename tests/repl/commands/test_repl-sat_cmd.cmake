@@ -571,4 +571,10 @@ add_multiline_repl_test(sat_cmd-block_emptiness_definition_fresh_session
 	"%[0-9]+: T[\r\n]"
 	STDIN "p(x:sbf) := F.\\nsat {p(0:sbf)}:tau = 0\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort" REQUIRES sbf)
+# An ordinary variable is not rigid: a substitution can put a stream in its
+# place, and the eventuality must still be there.
+add_repl_test(sat_cmd-rigid_fold_keeps_a_variable_operand
+	"i (T U (x:sbf=1)) [x:sbf/o1[t]:sbf]"
+	"%1: T U o1\\[t\\]:sbf = 1[\r\n]"
+	FAIL_REGEX "%1: o1\\[t\\]:sbf = 1|rror|Assert|Abort" REQUIRES sbf)
 
