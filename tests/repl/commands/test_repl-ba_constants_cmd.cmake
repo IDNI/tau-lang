@@ -177,6 +177,11 @@ add_repl_test(ba_qlt-subst_meet_of_equal_points_is_refused
 	"subst x:sbf & y:sbf [x:sbf / {2}:qlt, y:sbf / {2}:qlt]"
 	"Substitution rejected|The type :qlt is not a Boolean algebra|Incompatible type"
 	NO_TRACE FAIL_REGEX "%[0-9]+:")
+# The arithmetic makes the input fail inference, so it is substituted as
+# parsed; the meet of points is refused there too (it was folded to T).
+add_repl_test(ba_qlt-subst_uninferred_meet_of_points_is_refused
+	"subst (a+b=c && x:sbf & y:sbf = z:sbf) [a+b=c/T, x:sbf/{2}:qlt, y:sbf/{2}:qlt, z:sbf/{2}:qlt]"
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
 # A typed 1 is a cell end: c below 1 depends on c.
 add_repl_test(ba_qlt-named_below_typed_one_stays
 	"subst ({c}:qlt < x:qlt) [x:qlt / 1]" "%[0-9]+: \\{ c \\}:qlt < \\{ 1 \\}:qlt[\r\n]"

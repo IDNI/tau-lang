@@ -558,6 +558,20 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		if (!r_res.has_value()) { fail(r_res); return nullptr; }
 		print_warnings(r_res.report());
 		tref r = r_res.value();
+		// An input that could not be inferred is substituted as parsed
+		// and its result is not inferred either: a Boolean operator on
+		// points is refused here, before reget runs the hooks that would
+		// fold `{2} & {2}` to `{2}`.
+		if (r && !in_typed)
+			if (auto bad = point_operation_in<node>(r)) {
+				auto nm = ba_types<node>::name(bad->second);
+				print_error(code::type_error, point_type_misuse_message(
+					nm.has_value() ? nm.value()
+						: std::string("INVALID"), false),
+					{{label::value, truncate_for_message(
+						tau::get(bad->first).to_str())}});
+				return nullptr;
+			}
 		// Reject a result that no longer type-checks (e.g. an sbf
 		// subterm replaced by a bv one, or mismatched bv widths)
 		// instead of storing an ill-typed expression that every later

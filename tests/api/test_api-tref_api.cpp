@@ -453,6 +453,54 @@ TEST_SUITE("Tau API - tref - substitution") {
 		CHECK(!tau_api::substitute(x, nullptr, x).has_value());
 		CHECK(!tau_api::substitute(x, x, nullptr).has_value());
 	}
+
+	// A qlt value is one rational: no substitution builds a Boolean
+	// operation on points. The hooks folded the meet of two equal points
+	// to the point (`{ 2 }:qlt`) before anything could refuse it.
+	TEST_CASE_FIXTURE(api_fixture, "substitute map refuses a meet of points") {
+		auto x_r = tau_api::get_term("x:sbf");
+		auto y_r = tau_api::get_term("y:sbf");
+		auto p_r = tau_api::get_term("{2}:qlt");
+		auto expr_r = tau_api::get_term("x:sbf & y:sbf");
+		REQUIRE(x_r.has_value());
+		REQUIRE(y_r.has_value());
+		REQUIRE(p_r.has_value());
+		REQUIRE(expr_r.has_value());
+		std::map<tref, tref> that_with{ { x_r.value(), p_r.value() },
+			{ y_r.value(), p_r.value() } };
+		auto sub_r = tau_api::substitute(expr_r.value(), that_with);
+		CHECK(!sub_r.has_value());
+		if (sub_r.has_value())
+			MESSAGE("substituted: " << tau_api::to_str(sub_r.value()));
+	}
+	TEST_CASE_FIXTURE(api_fixture, "substitute refuses a meet with a point") {
+		auto x_r = tau_api::get_term("x:sbf");
+		auto p_r = tau_api::get_term("{2}:qlt");
+		auto expr_r = tau_api::get_term("x:sbf & y:sbf");
+		REQUIRE(x_r.has_value());
+		REQUIRE(p_r.has_value());
+		REQUIRE(expr_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), x_r.value(),
+			p_r.value());
+		CHECK(!sub_r.has_value());
+		if (sub_r.has_value())
+			MESSAGE("substituted: " << tau_api::to_str(sub_r.value()));
+	}
+	TEST_CASE_FIXTURE(api_fixture, "substitute of points keeps their equation") {
+		auto x_r = tau_api::get_formula("x:qlt = y:qlt");
+		auto xv = tau_api::get_term("x:qlt");
+		auto p_r = tau_api::get_term("{2}:qlt");
+		REQUIRE(x_r.has_value());
+		REQUIRE(xv.has_value());
+		REQUIRE(p_r.has_value());
+		auto sub_r = tau_api::substitute(x_r.value(), xv.value(),
+			p_r.value());
+		REQUIRE(sub_r.has_value());
+		const std::string s = tau_api::to_str(sub_r.value());
+		CHECK(s.find("{ 2 }") != std::string::npos);
+		CHECK(s.find('y') != std::string::npos);
+		CHECK(s.find('x') == std::string::npos);
+	}
 }
 
 TEST_SUITE("Tau API - tref - normal forms") {

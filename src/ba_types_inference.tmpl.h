@@ -475,6 +475,75 @@ std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
 	return bad;
 }
 
+// The refusal of point_type_misuse: a bare 0 or 1 (@p bare), or a Boolean
+// operator, in a term of the point type named @p type_name.
+inline std::string point_type_misuse_message(const std::string& type_name,
+	bool bare)
+{
+	return bare
+		? "A bare 0 or 1 is not a value of the type " + type_name + "."
+		: "The type " + type_name + " is not a Boolean algebra: its "
+			"values are points, and &, |, ', ^, fex and fall do not "
+			"apply to them. Compare points with =, !=, <, <=, > "
+			"and >=.";
+}
+
+// The first Boolean operator (&, |, ', ^, fex, fall) in @p n with an operand
+// of a non-aba omega-categorical type (qlt), for a tree that type inference
+// has not typed (a substitution's result, built with hooks off, before the
+// hooks would fold `{2} & {2}` to `{2}`): an operator node carries no type
+// there, so its operands' types decide. Paired with that type; nullopt when
+// there is none.
+template<NodeType node>
+std::optional<std::pair<tref, size_t>> point_operation_in(tref n) {
+	using tau = tree<node>;
+	auto boolean_op = [](const tau& t) {
+		return t.is(tau::bf_and) || t.is(tau::bf_or) || t.is(tau::bf_xor)
+			|| t.is(tau::bf_neg) || t.is(tau::bf_fex)
+			|| t.is(tau::bf_fall);
+	};
+	// the type of the bf @p b: its own, else the type of the operands of
+	// the operator under it, else that of the leaf under it (a variable
+	// or a constant); a reference keeps the type of its arguments to
+	// itself and gives none
+	std::function<size_t(tref)> type_of = [&](tref b) -> size_t {
+		const auto& t = tau::get(b);
+		if (size_t ty = t.get_ba_type()) return ty;
+		if (!t.is(tau::bf) || !t.has_child()) return 0;
+		const auto& c = t[0];
+		if (size_t ty = c.get_ba_type()) return ty;
+		if (c.is(tau::bf_ref)) return 0;
+		if (boolean_op(c)) {
+			for (tref o : c.get_children())
+				if (tau::get(o).is(tau::bf))
+					if (size_t ty = type_of(o)) return ty;
+			return 0;
+		}
+		return find_ba_type<node>(t.first());
+	};
+	std::optional<std::pair<tref, size_t>> bad;
+	auto visit = [&](tref x) {
+		if (bad) return false;
+		const auto& t = tau::get(x);
+		if (!boolean_op(t)) return true;
+		size_t ty = t.get_ba_type();
+		if (!ty || !pack_type_is_non_aba_omcat<node>(ty))
+			for (tref o : t.get_children()) {
+				if (tau::get(o).is(tau::variable))
+					ty = find_ba_type<node>(o);
+				else if (tau::get(o).is(tau::bf)) ty = type_of(o);
+				else continue;
+				if (ty && pack_type_is_non_aba_omcat<node>(ty))
+					break;
+			}
+		if (ty && pack_type_is_non_aba_omcat<node>(ty))
+			bad = std::pair<tref, size_t>{ x, ty };
+		return !bad;
+	};
+	pre_order<node>(n).visit(visit);
+	return bad;
+}
+
 // Hoists the reference's type onto its bf_ref wrapper: takes the first
 // BA type found anywhere in the subtree (reference head or arguments),
 // or, when the subtree carries none, the type @p types gives the
@@ -2151,12 +2220,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto type_nm = ba_types<node>::name(find_ba_type<node>(bad->first));
 		const std::string nm = type_nm.has_value() ? type_nm.value()
 			: std::string("INVALID");
-		const std::string msg = bad->second
-			? "A bare 0 or 1 is not a value of the type " + nm + "."
-			: "The type " + nm + " is not a Boolean algebra: its "
-				"values are points, and &, |, ', ^, fex and fall do not "
-				"apply to them. Compare points with =, !=, <, <=, > "
-				"and >=.";
+		const std::string msg = point_type_misuse_message(nm, bad->second);
 		if (options.diagnostics)
 			options.diagnostics->error(code::type_error, msg,
 				{{label::value, truncate_for_message(
