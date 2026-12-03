@@ -25,3 +25,11 @@ add_repl_test(print_products-history_reads_the_product
 	"a & 0 = 0. valid (%1) <-> ((a & 0) = 0)" "%2: T")
 add_repl_test(print_products-history_reads_the_stream
 	"G (o & i[t]:sbf = 0). valid (%1) <-> (G (o & i[t]:sbf = 0))" "%2: T")
+# a name and a parenthesis meet through any complements: a call of z
+add_repl_test(print_products-name_and_twice_complemented_parenthesis
+	"z(a):tau := 0. z & (x|y)'' = 0" "%1: z&[(]x[|]y[)]'' = 0")
+# controls: spellings that already read back
+add_repl_test(print_products-complement_and_complemented_0 "x' & 0' = 0"
+	"%1: x'0' = 0")
+add_repl_test(print_products-complement_and_twice_complemented_parenthesis
+	"a' & (x|y)'' = 0" "%1: a'[(]x[|]y[)]'' = 0")

@@ -1001,7 +1001,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				//   `max`, `0` or `1` on the right fuse into one token
 				//   (`io1[t]`, `xmin(y, z)'`, `a0`): a space;
 				// - `0` or `1` is no right operand of a conjunction
-				//   without a sign (`x'1`): a space;
+				//   without a sign (`x'1`): a space; its complement is
+				//   one (`x'0'` reads back);
+				// - a name on the left and a parenthesis on the right,
+				//   through any complements after it, read as a call
+				//   (`z(x|y)''`): `&`;
 				// - a cast is no operand of a conjunction without a sign,
 				//   on either side (`x(bv[8]) y` is a call of `x`,
 				//   `(bv[8]) yx` does not parse): `&`.
@@ -1009,7 +1013,19 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					last_written_char)) || last_written_char == '_';
 				const auto& l = get(last_conjunct(left));
 				const auto& r = get(first_conjunct(p[1].get()));
+				// the first conjunct on the right, not looking through
+				// complements
+				tref rd = p[1].get();
+				while (get(rd).child_is(bf_and)) rd = get(rd)[0][0].get();
+				const bool bit_alone = get(rd).child_is(bf_t)
+					|| get(rd).child_is(bf_f);
 				const bool bit = r.child_is(bf_t) || r.child_is(bf_f);
+				// a parenthesis opens the text on the right, however
+				// many complements follow its closing one
+				tref rp = rd;
+				while (get(rp).child_is(bf_neg)) rp = get(rp)[0][0].get();
+				const bool paren_next = rp != rd
+					&& is_to_wrap(get(rp)[0].get_type(), bf_neg);
 				const bool stream = r.child_is(variable) && r[0].has_child()
 					&& r[0][0].is(io_var);
 				if (!pretty_printer_charvar
@@ -1018,12 +1034,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
 					|| t.child_is(tau::ba_constant)
-					|| bit || (after_name && (stream
+					|| bit_alone || (after_name && (stream || bit
 						|| r.child_is(bf_min) || r.child_is(bf_max)
 						|| r.child_is(bf_ref)))) {
 					out(" ");
 				}
-				else if (is_conj_next_wrapped(p[1])) {
+				else if (is_conj_next_wrapped(p[1])
+					|| (after_name && paren_next)) {
 					out("&");
 				}
 				last_quant_nt = nul;
