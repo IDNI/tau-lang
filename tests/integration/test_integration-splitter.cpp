@@ -425,8 +425,8 @@ TEST_SUITE("Tau_splitter clause paths") {
 
 	// The atomic conjunct is not temporal-wrapped and is passed over; no
 	// clause splits, and the guard is a new always conjunct on the complete
-	// formula (an obligation at step 0), beside the bare conjunct and the
-	// always clause, both kept.
+	// formula (over infinite traces an always part), beside the bare
+	// conjunct and the always clause, both kept.
 	// A spec cannot spell an unscoped atom, so the clause is assembled
 	// directly.
 	TEST_CASE("a bare conjunct beside an always clause is passed over") {
@@ -448,7 +448,7 @@ TEST_SUITE("Tau_splitter clause paths") {
 		for (tref c : conjs) {
 			if (tau::get(c) == tau::get(bare)) kept_bare = true;
 			else if (tau::get(c) == tau::get(aw)) kept_aw = true;
-			else if (is_child<node_t>(c, tau::wff_sometimes)) guard =
+			else if (is_child<node_t>(c, tau::wff_always)) guard =
 				tau::get(c).to_str().find("o_split1[t]")
 					!= std::string::npos;
 		}
