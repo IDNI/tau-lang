@@ -436,3 +436,7 @@ add_raw_repl_test(cli-evaluate_after_double_dash_is_not_counted
 add_raw_repl_test(cli-evaluate_several_commands_in_one
 	"${TAU_RUN} -c false -e 'sat T. sat F'"
 	"%1: T.*%2: F")
+# The console keeps the indentation it was asked for.
+add_repl_test(cli-indenting_shows_on_the_console
+	"run 1 step o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau"
+	"o1\\[0\\] := always [(][\r\n]" FLAGS --indenting true)
