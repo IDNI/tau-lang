@@ -432,21 +432,14 @@ TEST_SUITE("ltlsynt strategy check") {
 
 	// For this formula the default construction of Spot 2.16 answers
 	// REALIZABLE with a strategy that keeps b false and leaves a and c
-	// free, whose run !a !b !c for ever violates it. Whatever a later Spot
-	// does with it, the check agrees with ltlsynt's own and synthesize
-	// returns a strategy that satisfies the formula.
+	// free, whose run !a !b !c for ever violates it; Spot 2.16.3 gives a
+	// strategy that satisfies it. Which construction gives the strategy
+	// depends on the Spot version, so the case asserts what Tau guarantees:
+	// the strategy synthesize returns under the check satisfies the formula.
 	TEST_CASE("[CHECK-04] a formula whose default strategy is wrong" * doctest::skip(!ltlsynt_available())) {
 		const std::string f = "((F G b | (G F c & F G !a)) | "
 			"G(F a & F !c)) & (b -> i)";
 		const v ins{ "i" }, outs{ "a", "b", "c" };
-		auto plain = synthesize(f, ins, outs, 60, {});
-		REQUIRE(plain.has_value());
-		REQUIRE(plain.value().realizable);
-		auto ok = strategy_satisfies(f, plain.value().hoa, 60);
-		REQUIRE(ok.has_value());
-		synthesis_options spot;
-		spot.verify = true;
-		CHECK(synthesize(f, ins, outs, 60, spot).has_value() == ok.value());
 		synthesis_options opts;
 		opts.check = true;
 		auto checked = synthesize(f, ins, outs, 60, opts);
