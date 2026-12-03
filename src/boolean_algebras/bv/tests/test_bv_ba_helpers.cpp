@@ -121,7 +121,7 @@ TEST_SUITE("bv literals read in many spellings") {
 			CHECK( value("#b" + z + "101") == five );
 			CHECK( value(" " + z + "5 ") == five );
 			CHECK( value("\t" + z + "5") == five );
-			CHECK( value("\n0x" + z + "5\r") == five );
+			CHECK( value("\n#x" + z + "5\r") == five );
 		}
 		CHECK( bitvector_parser::tree::node_count() == before );
 	}
@@ -132,6 +132,8 @@ TEST_SUITE("bv literals read in many spellings") {
 		CHECK( !ba_constants<node_t>::get("000256", ty).has_value() );
 		CHECK( !ba_constants<node_t>::get("0x0100", ty).has_value() );
 		CHECK( !ba_constants<node_t>::get("00x5", ty).has_value() );
+		// 0x is #x only at the start of the literal, as before
+		CHECK( !ba_constants<node_t>::get("\t0x05", ty).has_value() );
 		CHECK( ba_constants<node_t>::get("000255", ty).has_value() );
 	}
 }
