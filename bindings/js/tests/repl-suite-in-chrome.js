@@ -98,11 +98,16 @@ function unescapeQuoted(s) {
 	return s.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
 }
 
+// The launcher word of a command line: the path of tau-run, bare, or in single
+// quotes when the build directory holds a space (tau_repl_shell_word in
+// tests/repl/tau_repl_pack.cmake).
+const TAU_RUN_WORD = String.raw`(?:\S*tau-run|'(?:[^']|'\\'')*tau-run')`;
+
 // The invocation must be only the node build's tau-run launcher plus exactly
 // <extra>: a shell prefix (an env assignment, a redirect) or an extra flag is
 // a CLI the page cannot reproduce.
 function plainReplTail(tail, extra) {
-	const m = tail.match(/^\S*tau-run(?:\s(.*))?$/s);
+	const m = tail.match(new RegExp(`^${TAU_RUN_WORD}(?:\\s(.*))?$`, 's'));
 	return m !== null && (m[1] || '').trim() === extra;
 }
 
@@ -129,7 +134,7 @@ function parseReplCase(cmd) {
 		return { lines, trace: false };
 	}
 
-	m = cmd.match(/^\S*tau-run\s+(.*)$/s);
+	m = cmd.match(new RegExp(`^${TAU_RUN_WORD}\\s+(.*)$`, 's'));
 	if (m) {
 		const args = m[1];
 		const e = args.match(/-e\s+"((?:[^"\\]|\\.)*)"/s);
