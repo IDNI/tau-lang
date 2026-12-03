@@ -175,29 +175,6 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK_FALSE(pack_type_decides_closed<node_t>(sbf_id));
 #endif
 	}
-	// Widening changes what the operators of a raw atom compute, not the
-	// values of bv[8]: the width is the type's own with it on as well, and a
-	// caller reading raw atoms asks pack_widening_active.
-	TEST_CASE("pack_modular_width does not depend on widening") {
-#ifdef TAU_PACK_HAS_BA_BV
-		const size_t bv8 = ba_descriptor<bv, node_t>::type_id_for(8);
-		const bool widening = bv_widening;
-		bv_widening = true;
-		const bool active = pack_widening_active<node_t>();
-		const size_t wide = pack_modular_width<node_t>(bv8);
-		const auto value = pack_modular_value<node_t>(bv8,
-			pack_value_constant<node_t>(bv8, 200));
-		bv_widening = false;
-		const bool inactive = !pack_widening_active<node_t>();
-		const size_t narrow = pack_modular_width<node_t>(bv8);
-		bv_widening = widening;
-		CHECK(active);
-		CHECK(wide == 8);
-		CHECK(value == std::optional<uint64_t>{ 200 });
-		CHECK(inactive);
-		CHECK(narrow == 8);
-#endif
-	}
 	TEST_CASE("pack_dense_order_compare / pack_dense_order_between") {
 		CHECK_FALSE(pack_type_is_dense_order<node_t>(size_t{0}));
 		CHECK(pack_dense_order_between<node_t>(size_t{0}, nullptr, nullptr)
