@@ -792,7 +792,14 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 		for (size_t y = x + 1; !shared && y < p.alternatives.size(); ++y)
 			shared = share(p.alternatives[x].path,
 				p.alternatives[y].path);
-	if (shared && tau::get(fm).find_top(is<node, tau::fwd_shift>))
+	// Nor where the formula holds a time constraint, a fixed position or
+	// another part the forward lowering cannot move with the reads
+	// (shiftable): in `(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))`, F
+	// today, the lowering delays the alternatives but not their
+	// constraints, and the formula kept as it is means T from step 0
+	// (fourth review).
+	if (!p.alternatives.empty() && (shared || !shiftable<node>(fm))
+		&& tau::get(fm).find_top(is<node, tau::fwd_shift>))
 		return { fm, "a forward read beside an always statement in an "
 			"alternative of a disjunction: today's engine moves the start "
 			"of the clause" };
