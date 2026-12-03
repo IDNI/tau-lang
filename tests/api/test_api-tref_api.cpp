@@ -501,6 +501,64 @@ TEST_SUITE("Tau API - tref - substitution") {
 		CHECK(s.find('y') != std::string::npos);
 		CHECK(s.find('x') == std::string::npos);
 	}
+	// The type of a point may come from outside the operator, here from
+	// the other side of the equation: the result is typed as a whole
+	// before it is folded, through every overload. Each returned the
+	// formula with a meet of points in it.
+	TEST_CASE_FIXTURE(api_fixture, "substitute refuses a meet that the other side makes a meet of points") {
+		auto expr_r = tau_api::get_formula("x & y = z");
+		auto z_r = tau_api::get_term("z");
+		auto w_r = tau_api::get_term("w:qlt");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(z_r.has_value());
+		REQUIRE(w_r.has_value());
+		tref expr = expr_r.value(), z = z_r.value(), w = w_r.value();
+		auto one = tau_api::substitute(expr, z, w);
+		CHECK(!one.has_value());
+		if (one.has_value())
+			MESSAGE("single: " << tau_api::to_str(one.value()));
+		auto many = tau_api::substitute(expr,
+			std::map<tref, tref>{ { z, w } });
+		CHECK(!many.has_value());
+		if (many.has_value())
+			MESSAGE("map: " << tau_api::to_str(many.value()));
+		auto handles = tau_api::substitute(tau::geth(expr), tau::geth(z),
+			tau::geth(w));
+		CHECK(!handles.has_value());
+		auto text = tau_api::substitute("x & y = z", "z", "w:qlt");
+		CHECK(!text.has_value());
+		if (text.has_value()) MESSAGE("string: " << text.value());
+		auto texts = tau_api::substitute("x & y = z",
+			std::map<std::string, std::string>{ { "z", "w:qlt" } });
+		CHECK(!texts.has_value());
+		if (texts.has_value()) MESSAGE("string map: " << texts.value());
+	}
+	// Controls: the same substitution with a Boolean type keeps the meet,
+	// and a comparison of points is a result like any other.
+	TEST_CASE_FIXTURE(api_fixture, "substitute keeps a Boolean meet and a comparison of points") {
+		auto expr_r = tau_api::get_formula("x & y = z");
+		auto cmp_r = tau_api::get_formula("x < z");
+		auto z_r = tau_api::get_term("z");
+		auto s_r = tau_api::get_term("w:sbf");
+		auto w_r = tau_api::get_term("w:qlt");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(cmp_r.has_value());
+		REQUIRE(z_r.has_value());
+		REQUIRE(s_r.has_value());
+		REQUIRE(w_r.has_value());
+		auto meet = tau_api::substitute(expr_r.value(), z_r.value(),
+			s_r.value());
+		REQUIRE(meet.has_value());
+		const std::string m = tau_api::to_str(meet.value());
+		CHECK(m.find('w') != std::string::npos);
+		CHECK(m.find('z') == std::string::npos);
+		auto cmp = tau_api::substitute(cmp_r.value(), z_r.value(),
+			w_r.value());
+		REQUIRE(cmp.has_value());
+		const std::string c = tau_api::to_str(cmp.value());
+		CHECK(c.find('w') != std::string::npos);
+		CHECK(c.find('z') == std::string::npos);
+	}
 }
 
 TEST_SUITE("Tau API - tref - normal forms") {
