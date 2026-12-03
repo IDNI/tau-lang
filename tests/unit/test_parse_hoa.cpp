@@ -650,3 +650,70 @@ TEST_SUITE("spawn_capture") {
 } // TEST_SUITE("spawn_capture")
 
 
+
+// ── ltlsynt verdicts without the on-the-fly obligation solver ──────────────
+
+// Spot 2.16 and 2.16.3 decide an obligation formula with an on-the-fly
+// solver unless --obligation-synthesis=no, and that solver answers some
+// realizable formulas UNREALIZABLE. synthesize passes the option on every
+// call. Each formula below is realizable, under either semantics.
+TEST_SUITE("ltlsynt obligation solver") {
+
+	void check_realizable(const std::string& f,
+		const std::vector<std::string>& ins,
+		const std::vector<std::string>& outs)
+	{
+		for (bool moore : { false, true }) {
+			CAPTURE(f);
+			CAPTURE(moore);
+			synthesis_options opts;
+			opts.moore = moore;
+			auto r = synthesize(f, ins, outs, 60, opts);
+			REQUIRE(r.has_value());
+			CHECK(r.value().realizable);
+			// and the strategy satisfies the formula
+			opts.check = true;
+			auto c = synthesize(f, ins, outs, 60, opts);
+			REQUIRE(c.has_value());
+			CHECK(c.value().realizable);
+		}
+	}
+
+	// Both are G(c3 <-> c4): the right side of the implication is false.
+	TEST_CASE("[OBLIGATION-01] an implication with a false right side"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		check_realizable("!(G(c3 <-> c4) -> (!s & XGs & XX(0)))",
+			{ "s" }, { "c3", "c4" });
+		check_realizable("!(G(c3 <-> c4) -> (!s & XGs & XXc3 & XX!c3))",
+			{ "s" }, { "c3", "c4" });
+	}
+
+	// The formula of the report: keeping c4 equal to the c3 of the step
+	// before and never setting p1 makes the implication true, whatever s
+	// does. The polarity step of ltlsynt sets p1 to 0 and leaves an
+	// implication with a false right side. a always and p never is the
+	// same case.
+	TEST_CASE("[OBLIGATION-02] the reported formula"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		check_realizable("!((G((c3 <-> X(c4)))) -> ((X(X(X(F((s & p1))))))"
+			" & X(X(!s)) & X(X(X(G(s))))))", { "s" }, { "p1", "c3", "c4" });
+		check_realizable("Ga & !(XXp & XGa)", {}, { "p", "a" });
+	}
+
+	// The nearest unrealizable formulas stay so: with p an input the
+	// environment sets p at the third step, and G(c3 <-> c4) & XX(0) is
+	// false.
+	TEST_CASE("[OBLIGATION-03] unrealizable neighbours stay UNREALIZABLE"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto r = synthesize("Ga & !(XXp & XGa)", { "p" }, { "a" }, 60);
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value().realizable);
+		auto f = synthesize("G(c3 <-> c4) & XX(0)", { "s" },
+			{ "c3", "c4" }, 60);
+		REQUIRE(f.has_value());
+		CHECK_FALSE(f.value().realizable);
+	}
+}

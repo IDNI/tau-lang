@@ -286,7 +286,13 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	result<synthesis_verdict> r;
 	exited_without_verdict = false;
 
-	std::vector<std::string> argv = {"ltlsynt", "-F", path};
+	// Every verdict call, Mealy and Moore, leaves out the on-the-fly
+	// solver of obligation formulas, which answers some realizable
+	// formulas UNREALIZABLE in Spot 2.16 and 2.16.3:
+	// !(G(c3 <-> c4) -> (!s & XGs & XXc3 & XX!c3)), s an input, is
+	// G(c3 <-> c4). Without it the formula is translated to a game.
+	std::vector<std::string> argv = {"ltlsynt", "-F", path,
+		"--obligation-synthesis=no"};
 	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the realizability of this specification is UNKNOWN");

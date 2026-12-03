@@ -93,10 +93,13 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// output carrying neither a REALIZABLE nor an UNREALIZABLE line -- and
 /// must never be read as a definitive UNREALIZABLE. `timeout_sec <= 0`
 /// disables the watchdog. The formula goes to ltlsynt through a temporary
-/// file. When `opts.algo` is empty and ltlsynt exits with an error code
-/// (its default construction, lar, can need more acceptance sets than Spot
-/// allows), the formula is asked again with `--algo=acd`, then
-/// `--algo=sd`; a call the watchdog killed is not repeated.
+/// file. Every call passes `--obligation-synthesis=no`: the on-the-fly
+/// solver of obligation formulas answers some realizable formulas
+/// UNREALIZABLE in Spot 2.16 and 2.16.3. When `opts.algo` is empty and
+/// ltlsynt exits with an error code (its default construction, lar, can
+/// need more acceptance sets than Spot allows), the formula is asked
+/// again with `--algo=acd`, then `--algo=sd`; a call the watchdog
+/// killed is not repeated.
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty).
