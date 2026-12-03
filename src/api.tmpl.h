@@ -1231,29 +1231,26 @@ std::string api<node>::to_str(tref expression) {
 // Substitution
 // ------------------------------------------------------------
 
-// The substitution @p build makes, built with hooks off and refused when it
-// puts a Boolean operator on points (qlt), then rebuilt with the hooks: they
-// would fold a meet of two equal points to the point before any check saw
-// it (`x & y` with both replaced by `{2}:qlt` became `{2}:qlt`).
-template <NodeType node, typename F>
-result<tref> substitute_unfolded(F&& build) {
+// A substitution built with hooks off (by the caller's guard) is refused in
+// @p r when it puts a Boolean operator on points (qlt), and is otherwise
+// rebuilt with the hooks: they would fold a meet of two equal points to the
+// point before any check saw it (`x & y` with both replaced by `{2}:qlt`
+// became `{2}:qlt`).
+template <NodeType node>
+void refold_unless_point_operation(result<tref>& r) {
 	using tau = tree<node>;
-	result<tref> r;
-	tref s = nullptr;
-	{
-		use_hooks_guard<node> hooks_off(false);
-		s = build();
-	}
-	if (!s) return r.with_error(code::internal_error, "Substitution failed");
-	if (auto bad = point_operation_in<node>(s)) {
+	if (!r.has_value() || !r.value()) return;
+	if (auto bad = point_operation_in<node>(r.value())) {
 		auto nm = ba_types<node>::name(bad->second);
-		return r.with_error(code::type_error, point_type_misuse_message(
+		// an error drops the value r holds
+		r.error(code::type_error, point_type_misuse_message(
 				nm.has_value() ? nm.value() : std::string("INVALID"),
 				false),
 			{{label::value, truncate_for_message(
 				tau::get(bad->first).to_str())}});
+		return;
 	}
-	return r.with_value(tau::reget(s));
+	r = tau::reget(r.value());
 }
 
 template <NodeType node>
@@ -1262,6 +1259,9 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		result<tref> r;
 		if (!expr || !that || !with)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// built with hooks off, then checked and folded
+		// (refold_unless_point_operation)
+		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		LOG_TRACE << "substitute/expr: " << LOG_FM(expr);
 		LOG_TRACE << "substitute/that: " << LOG_FM(that);
 		LOG_TRACE << "substitute/with: " << LOG_FM(with);
@@ -1270,11 +1270,14 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		bool e = is_term(expr), t = is_term(that), w = is_term(with);
 		if ((e && e != t) || (e && e != w) || (!e && t != w))
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		r = substitute_unfolded<node>([&] {
-			return tau::get(expr).substitute(that, with); });
-		if (r.has_value()) {
-			LOG_TRACE << "substitute/s: " << LOG_FM(r.value());
+		tref s = tau::get(expr).substitute(that, with);
+		if (!s) r.error(code::internal_error, "Substitution failed");
+		else {
+			LOG_TRACE << "substitute/s: " << LOG_FM(s);
+			r = s;
 		}
+		hooks_off.reset();
+		refold_unless_point_operation<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1286,6 +1289,9 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		result<tref> r;
 		if (!expr)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// built with hooks off, then checked and folded
+		// (refold_unless_point_operation)
+		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		// Validate every pair the way the single-pair overload does and
 		// collect the pairs into a structurally keyed map (matching compares
 		// subtrees, not pointers), then apply them all in one simultaneous
@@ -1304,8 +1310,11 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 			if (!changes.emplace(that, with).second)
 				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		r = substitute_unfolded<node>([&] {
-			return tau::get(expr).substitute(changes); });
+		tref s = tau::get(expr).substitute(changes);
+		if (!s) r.error(code::internal_error, "Substitution failed");
+		else    r = s;
+		hooks_off.reset();
+		refold_unless_point_operation<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
