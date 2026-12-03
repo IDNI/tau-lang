@@ -297,12 +297,19 @@ template <NodeType node>
 rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	using tau = tree<node>;
 	LOG_TRACE << "transform_ref_args_to_captures/nso_rr: " << LOG_RR(nso_rr);
-	auto transformer = [](tref n) -> tref {
+	// An uninterpreted constant is a symbol of the signature, never a
+	// parameter: in a head, an offset or a shift it matches only itself.
+	auto is_constant = [](const tau& v) {
+		return v.child_is(tau::uconst_name);
+	};
+	auto transformer = [&is_constant](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (t.is(tau::offset) && t[0].is(tau::variable))
+		if (t.is(tau::offset) && t[0].is(tau::variable)
+			&& !is_constant(t[0]))
 			return tau::get(tau::offset,
 				tau::get(node(tau::capture, t[0][0].data())));
-		if (t.is(tau::shift) && t[0].is(tau::variable))
+		if (t.is(tau::shift) && t[0].is(tau::variable)
+			&& !is_constant(t[0]))
 			return tau::get(tau::shift, {
 				tau::get(node(tau::capture, t[0][0].data())),
 				t[0].right_sibling() });
@@ -312,7 +319,9 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	bool collecting = false;
 	auto def_transformer = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (t.is(tau::ref_arg) && t[0][0].is(tau::variable)) {
+		if (t.is(tau::ref_arg) && t[0][0].is(tau::variable)
+			&& !is_constant(t[0][0]))
+		{
 			// If we collect head variables, save it; in a body
 			// only a variable the head declared is a pattern hole
 			// -- a bound variable of the body handed to a nested
@@ -328,7 +337,9 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 				, type)
 			, type);
 		}
-		if (t.is(tau::bf) && t[0].is(tau::variable)) {
+		if (t.is(tau::bf) && t[0].is(tau::variable)
+			&& !is_constant(t[0]))
+		{
 			// If we do not collect head variables, check if the
 			// current variable is contained in the head of the rule
 			if (!collecting && !head_vars.contains(n)) return n;
