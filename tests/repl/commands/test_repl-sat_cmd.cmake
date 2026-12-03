@@ -645,3 +645,9 @@ add_multiline_repl_test(run_cmd-input_history_reference_is_expanded
 	"which this run has chosen[^~]*o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
 	STDIN "<:c>:sbf != 0\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nF.\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "could not decide %1|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+# A refused member refuses its whole tuple row: the corrected row is read
+# for every member, and o1[0] is 1 (the cached row repeated the refusal).
+add_multiline_repl_test(run_cmd-input_tuple_row_refused_then_corrected
+	"which this run has chosen[^~]*o1\\[0\\] := 1[\r\n]"
+	STDIN "type Pair = {a:tau, b:sbf}.\\ni:Pair := in console.\\nrun 1 step G(<:c>:sbf = 0 && ((i[t].a = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n{a:\"<:c>:sbf != 0.\", b:\"1\"}\\n{a:\"F.\", b:\"0\"}\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)

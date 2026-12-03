@@ -1022,6 +1022,18 @@ result<std::string> adt_tuple_reader<node>::leaf(size_t time_point,
 	return r.with_value(it->second);
 }
 
+template <NodeType node>
+void adt_tuple_reader<node>::reject(size_t time_point) {
+	if (memo_time_point && *memo_time_point == time_point) {
+		memo_time_point.reset();
+		memo_raw_line.clear();
+		memo_leaves.clear();
+		memo_ok = false;
+		memo_report = report{};
+	}
+	physical->reject(time_point);
+}
+
 // -----------------------------------------------------------------------------
 // adt_member_input_stream
 // -----------------------------------------------------------------------------
@@ -1049,6 +1061,11 @@ std::optional<std::string> adt_member_input_stream<node>::get(size_t time_point)
 template <NodeType node>
 std::optional<std::string> adt_member_input_stream<node>::get() {
 	return get(next_time_point++);
+}
+
+template <NodeType node>
+void adt_member_input_stream<node>::reject(size_t time_point) {
+	reader->reject(time_point);
 }
 
 // -----------------------------------------------------------------------------
