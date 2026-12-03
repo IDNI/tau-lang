@@ -602,6 +602,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// multi-state Mealy initial-output part pushed by make_interpreter
 	/// has a representative-less entry in `original_spec` too (IN-N11).
 	std::vector<htrefs> ubt_ctn;
+	/// The uninterpreted constants the run's specification reads, by name.
+	/// A constant has one value for the whole run, but an input value or
+	/// an update that reads one is not yet read at the value the run has
+	/// chosen (that needs the chosen values as one record): such a step or
+	/// update is refused rather than read with a value chosen for it alone.
+	std::set<std::string> run_constants_;
 	/// Table mode only: atoms (input guards + witness templates) a table
 	/// strategy may consult, seeded by make_table_interpreter and consulted
 	/// by appear_within_lookback ALONGSIDE ubt_ctn (which table mode leaves
