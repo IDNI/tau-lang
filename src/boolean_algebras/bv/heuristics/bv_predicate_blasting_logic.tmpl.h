@@ -546,6 +546,11 @@ static result<tref> bvshift(tref base, tref count, tref shifted, bv_shift_dir di
 	TAU_TRY(auto count_value,
 		get_bv_constant_value<node>(tau::trim(count)));
 	if (!count_value) return r.with_value(nullptr);
+	// A shift by the width or more is 0, what the rule would give; asked
+	// here, no rule is built, and with it no two fresh variable names.
+	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(count));
+	if (*count_value >= bitwidth)
+		return r.with_value(tau::build_bf_eq_0(shifted));
 	TAU_TRY(auto rule, bvshift_rule<node>(count, dir));
 	TAU_TRY(auto applied, apply_rule<node>(rule,
 		make_bvshift_call<node>(dir, base, count, shifted)));

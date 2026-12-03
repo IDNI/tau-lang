@@ -120,6 +120,8 @@ TEST_SUITE("bv literals read in many spellings") {
 			CHECK( value("0x" + z + "5") == five );
 			CHECK( value("#b" + z + "101") == five );
 			CHECK( value(" " + z + "5 ") == five );
+			CHECK( value("\t" + z + "5") == five );
+			CHECK( value("\n0x" + z + "5\r") == five );
 		}
 		CHECK( bitvector_parser::tree::node_count() == before );
 	}
