@@ -1277,6 +1277,9 @@ bool reads_stream_at_relative_time(tref term);
  * - A read of a stream at a relative time (`o1[t]`, `o1[t-1]`, an offset
  *   that is not an integer, or no offset) names another step under any
  *   temporal operator, which binds the time anew.
+ * - A reference (`k()`, `k(y)`) counts as such a read. Its definition is
+ *   not known here, since a known one is expanded first, and may be given
+ *   later as a read at the current step (`k() := o1[t]`).
  * - A read of a stream at a fixed step (`i1[1]`) has one value at every
  *   step of a path, so it may go under `G`, `F`, `U` and the like. Under a
  *   path quantifier (`A`, `E`) it is read on the other paths from the
@@ -1295,7 +1298,8 @@ bool reads_stream_at_relative_time(tref term);
  *   `ex x (x = 0 && -(x != 0))` would become `-(0 != 0)`, which is `T`.
  *
  * So the answer is `true` when @p var occurs in @p scope under a temporal
- * operator and @p term reads a stream at a relative time, under `A` or `E`
+ * operator and @p term reads a stream at a relative time or holds a
+ * reference, under `A` or `E`
  * and @p term reads a stream, or under `-`.
  */
 template <NodeType node>
