@@ -521,9 +521,11 @@ add_repl_test(overflow_cmd-review4_cast_keeps_the_undefined_term
 add_repl_test(overflow_cmd-review4_history_division_from_on_refused
 	"n x:bv[2]/y:bv[2]={3}:bv[2]. overflow off. sat (%1) && y:bv[2]=0"
 	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
+# an exact entry means the same as a tree under `overflow on`: spliced, the
+# sum of two 2-bit numbers never reaches 7
 add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. overflow on. sat (%1) && z={7}:bv[3]"
-	"holds arithmetic typed under `overflow off`" FAIL_REGEX "%2:" REQUIRES bv)
+	"%2: F" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
 add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
@@ -628,3 +630,23 @@ add_repl_test(overflow_cmd-review6_shift_amount_over_the_cap
 add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
 	"overflow off. sat x:bv[2] << {0X2} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T" REQUIRES bv)
+
+# ---- review of 658c8b5d8 (runs/codex/review-overflow-inference-4.md) -----
+# Each case matches the numbered result it tests and fails on the wrong
+# verdict, on a refusal and on an error.
+set(_bad "Error|holds arithmetic|not determined|cannot be")
+# 2c. an entry typed under `overflow off` is spliced as its tree under `on`
+# too: printed, it lost the width of its binder
+add_repl_test(overflow_cmd-review7_history_binder_width_under_on
+	"overflow off. all x:bv[1] (x=0 || x=1). overflow on. valid (%1) && T"
+	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+# 2a. the directive inside a tau constant makes its entry exact: spliced,
+# not printed without the directive and read again with widening
+add_repl_test(overflow_cmd-review7_history_constant_with_a_directive
+	"{overflow off. ex x ex z (x={1}:bv[2] && z={5}:bv[3] && (x+x)' <= z)}:tau = 1. set bv-widening on. valid (%1) && T"
+	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+# an exact entry over the members of a tuple, flattened, keeps its mark:
+# the widening leaves it alone
+add_repl_test(overflow_cmd-review7_history_tuple_members_under_widening
+	"type P = {a: bv[2], b: bv[2]}. overflow off. all p:P ex z:bv[3] ((p.a + p.b)' <= z). overflow on. set bv-widening on. valid (%1) && T"
+	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)

@@ -106,8 +106,12 @@ requires BAsPack<BAs...>
 repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_retrieve(
 	const tt& n, bool silent) const
 {
-	if (auto pos = get_history_index(n, H.size(), silent); pos.has_value())
+	if (auto pos = get_history_index(n, H.size(), silent); pos.has_value()) {
+		// what is made from an exact entry is exact too
+		if (pos.value() < H_exact.size() && H_exact[pos.value()])
+			cmd_exact_ = true;
 		return { { H[pos.value()], pos.value() } };
+	}
 	print_error(code::invalid_argument, "History location does not exist");
 	return {};
 }
@@ -153,9 +157,13 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o) {
 	auto v = tau::geth(o);
+	const bool exact = cmd_exact_ || opt.overflow_off
+		|| off_is_exact<node>(o);
 	// do not add into history if the last history value is the same
-	if (!(H.size() && H.back() == v))
+	if (!(H.size() && H.back() == v)) {
 		H.push_back(v);
+		H_exact.push_back(exact);
+	} else if (exact) H_exact.back() = true;
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -774,6 +782,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	const bool was_running = (bool)running;
 	finish_running();
 	H.clear();
+	H_exact.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -1683,27 +1692,40 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
-		// The arithmetic of an entry is typed in one mode, which the tree
-		// says (an operator typed under `overflow off` carries the exact
-		// mark): an entry is used only in that mode. Under `overflow off`
-		// it is spliced in as the typed tree it is (make_cli,
-		// history_lookup), never read again from its text.
-		const tref entry = H[pos]->get();
-		if (opt.overflow_off ? off_has_modular_arith<node>(entry)
-			: off_is_exact<node>(entry))
-		{
-			print_error(code::type_error, "the history entry " + ref
-				+ " holds arithmetic typed under `overflow "
-				+ (opt.overflow_off ? "on" : "off") + "`: use it under `overflow "
-				+ (opt.overflow_off ? "on" : "off") + "`, or write the formula "
-				"again");
-			return std::nullopt;
-		}
-		if (opt.overflow_off) continue;
-		const std::string text = tau::get(entry).to_str();
+		if (!history_usable(H[pos]->get(), ref)) return std::nullopt;
+		// An exact entry, or any entry under `overflow off`, stays a
+		// reference: make_cli splices the stored tree in its place
+		// (history_lookup). Printed and read again, it would lose what
+		// its text does not say (a binder's width, the exact mark, the
+		// directive inside a tau constant) and be typed anew in the mode
+		// of the command. Any other entry under `overflow on` is read with
+		// the command, as before `overflow` existed.
+		if (opt.overflow_off || (pos < H_exact.size() && H_exact[pos]))
+			continue;
+		const std::string text = tau::get(H[pos]->get()).to_str();
 		out.replace(b, e - b, "(" + text + ")");
 	}
 	return out;
+}
+
+/** @internal @copydoc repl_evaluator::history_usable @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::history_usable(tref entry,
+	const std::string& ref) const
+{
+	// An exact tree (typed under `overflow off`) computes every operator
+	// at a width where it cannot wrap: as a tree it means the same under
+	// `overflow on`. A tree typed under `overflow on` whose arithmetic can
+	// wrap (`+ - * / % << >>`, not marked exact) means modular arithmetic,
+	// which `overflow off` does not give: it is used under `overflow on`
+	// only. min and max mean the same in both modes.
+	if (!opt.overflow_off || !off_has_modular_arith<node>(entry))
+		return true;
+	print_error(code::type_error, "the history entry " + ref
+		+ " holds arithmetic typed under `overflow on`, which can wrap: "
+		"use it under `overflow on`, or write the formula again");
+	return false;
 }
 
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
@@ -1747,9 +1769,17 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
 	auto t = result.get_shaped_tree2();
+	// What these commands store is exact when they are typed under
+	// `overflow off`, hold a directive, or read an exact entry
+	// (history_retrieve). The text of a tau constant is read on its own,
+	// so a directive inside one is not in this parse tree: the source is
+	// searched for the word (a false match only splices an entry that
+	// could also have been read again).
+	cmd_exact_ = opt.overflow_off
+		|| filt.find("overflow") != std::string::npos;
 	auto& defs = definitions<node>::instance();
-	// a history reference left in a formula (under `overflow off`) is the
-	// stored tree itself
+	// a history reference standing as a formula is the stored tree itself
+	// (expand_formula_history_refs checked that it may be used here)
 	const std::function<tref(tref)> history_lookup = [this](tref h) -> tref {
 		auto check = history_retrieve(tt(h));
 		return check ? check.value().first->get() : nullptr;
