@@ -984,7 +984,6 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec) {
 
 template <NodeType node>
 result<tref> rewrite_explicit_time(tref spec, bool as_valid) {
-	using tau = tree<node>;
 	using namespace early_time_detail;
 	result<tref> r;
 	if (!spec) return r.with_value(spec);
