@@ -2098,6 +2098,27 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 			: options.mode == solver_mode::minimum ? "minimum"
 			: "general")
 		<< " mode, path by path, the normalized formula: " << LOG_FM(form);
+	// A type whose values are the points of an order (qlt) answers --min
+	// and --max for the whole formula: the path loop below takes any model
+	// of a path as its extreme, which a dense order does not give.
+	if (options.mode != solver_mode::general) {
+		const trefs free_vars = get_free_vars<node>(form);
+		const size_t t0 = free_vars.empty() ? 0
+			: find_ba_type<node>(free_vars[0]);
+		if (t0 && pack_type_is_non_aba_omcat<node>(t0)
+			&& pack_type_solves_extreme<node>(t0)
+			&& std::ranges::all_of(free_vars, [&](tref var) {
+				return find_ba_type<node>(var) == t0; }))
+		{
+			TAU_TRY(auto whole, (pack_solve_extreme<node,
+				solution<node>>(t0, form,
+				options.mode == solver_mode::maximum)));
+			if (whole) return r.with_assert_check_value(
+				std::move(*whole));
+			return r.with_assert_check_error(code::unsat,
+				messages::no_solution_found);
+		}
+	}
 	// The extreme of one owner's whole formula holds over every path, which
 	// comparing the extremes of its paths cannot give: they can be
 	// incomparable while a solution of one path lies below that of another.

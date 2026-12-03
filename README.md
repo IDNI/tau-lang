@@ -3169,8 +3169,12 @@ cannot decide (an atom it does not read, a named constant, a spent cell
 budget) answers `UNKNOWN` with the reason, never `no solution`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
 `x := { 9223372036854775808 }:qlt`, and a `run` whose strategy keeps halving
-a gap goes on as long as it is asked to.  Points have no least or greatest
-choice, so `--min` and `--max` give a point as well.
+a gap goes on as long as it is asked to.  With one qlt variable, `--min`
+and `--max` give the least or greatest solution when one exists
+(`solve --min ({7/4}:qlt <= x:qlt)` gives `x := { 7/4 }:qlt`) and say that
+none exists when the solutions have an open bound or none
+(`solve --min (x:qlt < {-2}:qlt)`); with several qlt variables they answer
+`UNKNOWN`, since which order of tuples is meant is not settled.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` says the specification is unrealizable.
 

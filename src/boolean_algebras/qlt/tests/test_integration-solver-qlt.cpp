@@ -133,19 +133,29 @@ TEST_SUITE("solve") {
 	}
 
 	// A bare 0 or 1 is the rational: excluding it leaves other points, so
-	// every mode solves these systems.
+	// the system is solved, and since Q has no least or greatest point
+	// --min and --max say that no extreme exists.
 	TEST_CASE("x : qlt != 0") {
 		const char* system = "x : qlt != 0.";
 		CHECK( test_solve(system) );
-		CHECK( test_solve_min(system) );
-		CHECK( test_solve_max(system) );
+		CHECK( test_no_extreme_min(system) );
+		CHECK( test_no_extreme_max(system) );
 	}
 
 	TEST_CASE("x : qlt != 0 && x : qlt != 1") {
 		const char* system = "x : qlt != 0 && x : qlt != 1.";
 		CHECK( test_solve(system) );
-		CHECK( test_solve_min(system) );
-		CHECK( test_solve_max(system) );
+		CHECK( test_no_extreme_min(system) );
+		CHECK( test_no_extreme_max(system) );
+	}
+
+	// A closed bound is attained, an open one or none is not.
+	TEST_CASE("extremes of one qlt variable") {
+		CHECK( test_solve_min("{7/4}:qlt <= x:qlt.") );
+		CHECK( test_no_extreme_max("{7/4}:qlt <= x:qlt.") );
+		CHECK( test_no_extreme_min("{1/3}:qlt < x:qlt && x < {2/3}:qlt.") );
+		CHECK( test_no_extreme_min("x:qlt < {0}:qlt || x = {2}:qlt.") );
+		CHECK( test_solve_max("x:qlt < {0}:qlt || x = {2}:qlt.") );
 	}
 
 	TEST_CASE("x in (0, 1) and y in [1, 2)") {

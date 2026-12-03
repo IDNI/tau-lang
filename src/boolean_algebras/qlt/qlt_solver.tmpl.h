@@ -404,6 +404,69 @@ static result<std::optional<solution<node>>>
 	return qlt_point_search<node>(sys, options);
 }
 
+/**
+ * @brief The least (or, with @p maximum, the greatest) model of @p form, a
+ * formula over one qlt variable, for `solve --min` and `solve --max`.
+ *
+ * The constants of @p form cut Q into cells (each constant a point, the open
+ * gaps and rays between them) on which @p form has one truth value. The
+ * first cell from below (from above) where it holds decides: a point cell is
+ * the extreme; a gap or a ray has no least (greatest) point, since the point
+ * that bounds it holds no model, so there is none. nullopt when no cell holds
+ * a model. An error says why it does not answer: no extreme exists, the
+ * formula has several variables (which order of tuples `--min` means is not
+ * settled), a named point, or a part the evaluator does not read.
+ */
+template <NodeType node>
+result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
+	bool maximum, size_t type_id)
+{
+	using tau = tree<node>;
+	using eval = qlt_point_eval<node>;
+	result<std::optional<solution<node>>> r;
+	auto undecided = [&](const std::string& why) {
+		return r.with_error(code::solver_error, "UNKNOWN: " + why,
+			{{label::value, truncate_for_message(
+				tau::get(form).to_str())}});
+	};
+	const trefs vars = get_free_vars<node>(form);
+	if (vars.size() != 1)
+		return undecided(std::string("--min and --max of several qlt "
+			"variables are not decided: whether a least solution is "
+			"least in every variable or in the first one is not "
+			"settled"));
+	if (!eval::is_point_var(vars[0]))
+		return undecided("a variable is not of the qlt type");
+	auto ends = eval::ends_of(form);
+	if (!ends) return undecided("a constant is a named point, whose "
+		"value is not known");
+	eval ev(std::move(*ends));
+	auto cells = ev.cells();
+	if (maximum) std::reverse(cells.begin(), cells.end());
+	for (const auto& c : cells) {
+		if (!ev.spend()) return undecided("the cell budget is spent");
+		ev.env.emplace_back(vars[0], c.point);
+		auto h = ev.holds(form);
+		ev.env.pop_back();
+		if (!h) return undecided("the qlt point solver does not read "
+			"a part of the formula");
+		if (!*h) continue;
+		const bool point = c.piece.lo == c.piece.hi;
+		if (!point) return r.with_error(code::solver_error,
+			std::string(maximum ? messages::no_maximum_found
+				: messages::no_minimum_found)
+			+ ": the solutions of a qlt variable have no "
+			+ (maximum ? "greatest" : "least") + " point here",
+			{{label::value, truncate_for_message(
+				tau::get(form).to_str())}});
+		solution<node> model;
+		model[tau::get(tau::bf, vars[0])] = qlt_point_constant<node>(
+			c.point, type_id);
+		return r.with_value(std::move(model));
+	}
+	return r.with_value(std::nullopt);
+}
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_SOLVER_TMPL_H__
