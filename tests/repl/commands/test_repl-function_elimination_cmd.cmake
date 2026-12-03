@@ -193,3 +193,22 @@ add_repl_test(function_elimination-local_definition_of_the_same_head
 add_repl_test(function_elimination-defs_note_is_a_comment
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. defs"
 	"  # eliminated at its calls; result type bv\\[9\\][\r\n]" REQUIRES bv)
+# Second review, 1: a tie of types is marked by a node no written formula
+# holds. A written `T && (a = b || a != b)` is the user's formula, in a
+# query, a condition, a stored predicate and a history entry alike, and a
+# warning prints a condition without the ties its calls brought in.
+add_repl_test(function_elimination-written_tie_is_a_formula
+	"sat T && (0=1 || 0!=0)"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-written_tie_in_a_condition
+	"f(x:bv[2]) := (T && (x = {1}:bv[2] || x != x)) ? {1}:bv[2] : {2}:bv[2]. sat f({2}:bv[2]) = {1}:bv[2]"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-written_tie_in_a_predicate
+	"p(x:bv[2]) := T && (x = {1}:bv[2] || x != x). sat p({2}:bv[2])"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-written_tie_in_history
+	"n T && (x:bv[2] = {1}:bv[2] || x != x). sat %1 && x = {2}:bv[2]"
+	"%2: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-warning_without_ties
+	"overflow off. g(x:bv[2]) := x + {1}:bv[2]. f(x:bv[2]) := (g(x) = {1}:bv[3] && x)"
+	"f has no value when !\\(\\(bv\\[3\\]\\) x[+]\\(bv\\[3\\]\\) [{] 1 [}]:bv\\[2\\] = [{] 1 [}]:bv\\[3\\]\\)[\r\n]" REQUIRES bv)

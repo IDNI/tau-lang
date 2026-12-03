@@ -200,10 +200,25 @@ bool may_be_undefined(tref t) {
 	}) != nullptr;
 }
 
+// The data of the T that marks a tie of types. The parser builds every
+// T with data 0, so no written formula holds this node: a user cannot
+// write a tie, and nothing the user writes is taken for one.
+inline constexpr uint64_t tie_mark_data = 0x7e1e;
+
+// The mark of a tie: a T that only type_link builds.
+template <NodeType node>
+tref tie_mark() {
+	using tau = tree<node>;
+	static htref m = tau::geth(tau::get(tau::wff,
+		tau::get(node(tau::wff_t, tie_mark_data))));
+	return m->get();
+}
+
 // The tie of types `T && (a = b || a != b)`: a tautology (a and b are
 // division-free) that only carries the types of a and b to the width rule.
-// The leading T marks it, so that it is taken out of the formula after
-// typing (elim_strip_ties) and is never read as a user's formula.
+// The leading T is the mark (tie_mark), which no written formula holds, so
+// that the tie is taken out of the formula after typing (elim_strip_ties)
+// and a formula the user writes is never taken for one.
 template <NodeType node>
 tref type_link(tref a, tref b) {
 	using tau = tree<node>;
@@ -211,10 +226,11 @@ tref type_link(tref a, tref b) {
 	tref tie = tau::get(tau::wff, tau::get(tau::wff_or,
 		tau::get(tau::wff, tau::get(tau::bf_eq, a, b)),
 		tau::get(tau::wff, tau::get(tau::bf_neq, a, b))));
-	return tau::get(tau::wff, tau::get(tau::wff_and, tau::_T(), tie));
+	return tau::get(tau::wff, tau::get(tau::wff_and, tie_mark<node>(), tie));
 }
 
-// Whether @p w (a wff or the node under it) is a tie made by type_link.
+// Whether @p w (a wff or the node under it) is a tie made by type_link:
+// it starts with the mark, which only type_link builds.
 template <NodeType node>
 bool is_type_link(tref w) {
 	using tau = tree<node>;
@@ -223,7 +239,8 @@ bool is_type_link(tref w) {
 	if (!t->is(tau::wff_and) || t->children_size() != 2) return false;
 	const auto& a = t->first_tree();
 	if (!(a.is(tau::wff) && a.children_size() == 1
-		&& a.first_tree().is(tau::wff_t))) return false;
+		&& a.first_tree().is(tau::wff_t)
+		&& a.first_tree().value.data == tie_mark_data)) return false;
 	const auto& o = tau::get(t->child(1));
 	if (!(o.is(tau::wff) && o.children_size() == 1
 		&& o.first_tree().is(tau::wff_or))) return false;
@@ -355,13 +372,19 @@ struct elim_paths {
 	std::optional<std::string> err;
 };
 
-/// The condition of the path @p p as text.
+// @p n without the ties of types (defined below).
+template <NodeType node>
+tref elim_strip_ties(tref n);
+
+/// The condition of the path @p p as text, without the ties of types that
+/// the elimination of a call in it brought in (they are not the user's).
 template <NodeType node>
 std::string elim_path_text(const elim_path<node>& p) {
 	std::string c;
 	for (auto [w, pos] : p.lits) {
 		if (!c.empty()) c += " && ";
-		c += pos ? off_str<node>(w) : "!(" + off_str<node>(w) + ")";
+		tref s = elim_strip_ties<node>(w);
+		c += pos ? off_str<node>(s) : "!(" + off_str<node>(s) + ")";
 	}
 	return c.empty() ? std::string("T") : c;
 }
@@ -1535,7 +1558,8 @@ std::optional<typename definitions<node>::eliminated_info>
 		auto& hook = definitions<node>::instance().sat_hook;
 		auto holds = [&](tref c) -> std::optional<bool> {
 			if (pending != 0 || !hook) return std::nullopt;
-			return hook(c);
+			// the ties did their work in typing: the solver sees none
+			return hook(elim_strip_ties<node>(c));
 		};
 		bool gap = false, overlap = false;
 		for (const auto& p : tpaths.paths) {
