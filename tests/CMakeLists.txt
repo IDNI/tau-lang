@@ -457,10 +457,11 @@ function(_tau_add_test_target N src work_dir)
 		set(_TAU_TEST_TIMEOUT 600)
 	endif()
 	# No suite sends anything to an LLM provider: the nlang oracle finds no
-	# key unless a case sets one, or a stub endpoint does.
+	# key unless a case sets one, or a stub endpoint does. TAU_NLANG_API_KEY
+	# is unset below rather than emptied: an empty one is an option value.
 	set(_tau_test_env
 		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}"
-		"OPENAI_API_KEY=" "ANTHROPIC_API_KEY=" "TAU_NLANG_API_KEY=")
+		"OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
 	# The Spot store package's bin dir, when configure had to build one; the
 	# suite helpers probe TAU_SPOT_BIN before PATH.
 	if(TAU_SPOT_BIN)
@@ -481,6 +482,7 @@ function(_tau_add_test_target N src work_dir)
 		set_tests_properties(${_tau_test}
 			PROPERTIES WORKING_DIRECTORY ${work_dir}
 			ENVIRONMENT "${_tau_test_env};${_tau_measure_env}"
+			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:"
 			TIMEOUT ${_TAU_TEST_TIMEOUT})
 		tau_test_mark_slow(${_tau_test} ${N})
 	endforeach()

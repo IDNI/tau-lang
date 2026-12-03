@@ -164,13 +164,18 @@ foreach(_tau_repl_test ${_tau_repl_tests})
 	if(_tau_repl_env STREQUAL "NOTFOUND")
 		set(_tau_repl_env "")
 	endif()
-	list(PREPEND _tau_repl_env
-		"OPENAI_API_KEY=" "ANTHROPIC_API_KEY=" "TAU_NLANG_API_KEY=")
+	list(PREPEND _tau_repl_env "OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
 	if(TAU_SPOT_BIN)
 		list(APPEND _tau_repl_env "TAU_SPOT_BIN=${TAU_SPOT_BIN}")
 	endif()
 	set_tests_properties("${_tau_repl_test}" PROPERTIES
 		ENVIRONMENT "${_tau_repl_env}")
+	# unset, not emptied (an empty one is an option value), unless the
+	# case sets it
+	if(NOT _tau_repl_env MATCHES "TAU_NLANG_API_KEY=")
+		set_tests_properties("${_tau_repl_test}" PROPERTIES
+			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:")
+	endif()
 endforeach()
 
 include(tau-cross-test-environment)
