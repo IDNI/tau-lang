@@ -446,6 +446,18 @@ static tref make_bvshift_call(bv_shift_dir dir, tref base,
  * auto rule = bvshift_rule<node_t>(count, bv_shift_dir::left);
  * @endcode
  */
+/// The cache of bvshift_rule: direction, bitwidth and a shift amount below
+/// the bitwidth. A shift by the bitwidth or more is not kept: its rule is
+/// built at once, and there are as many such amounts as values of the type.
+template<NodeType node>
+std::map<std::tuple<bv_shift_dir, size_t, uint64_t>, rewriter::rule>&
+	bvshift_rule_cache()
+{
+	static std::map<std::tuple<bv_shift_dir, size_t, uint64_t>,
+		rewriter::rule> cache;
+	return cache;
+}
+
 template<NodeType node>
 static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	bv_shift_dir dir)
@@ -455,8 +467,7 @@ static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	const bool left = dir == bv_shift_dir::left;
 	// offset is the shift amount before the bitwidth bound below, so it
 	// can hold a full 64 bit value; the cache key must not truncate it.
-	static std::map<std::tuple<bv_shift_dir, size_t, uint64_t>,
-		rewriter::rule> cache;
+	auto& cache = bvshift_rule_cache<node>();
 	result<rewriter::rule> r;
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(count));
 	TAU_TRY(auto offset_value,
@@ -479,7 +490,6 @@ static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 
 		LOG_TRACE << "bvshift_rule/rule: " << LOG_RULE(rule);
 
-		cache.emplace(key, rule);
 		return r.with_value(rule);
 	}
 	// Otherwise, we compute the rule, store it in the cache and return it.
