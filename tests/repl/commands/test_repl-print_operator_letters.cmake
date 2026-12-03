@@ -29,3 +29,8 @@ add_repl_test(print_operator_letters-history_reads_the_normal_form
 	"n x G = 0 && x != 0. sat (%1)" "%2: T")
 add_repl_test(print_operator_letters-history_reads_the_name
 	"(G1) = 0. valid (%1) <-> ((G1) = 0)" "%2: T")
+# a stream named so: `Go1[0]:sbf = 0` reads as `always o1[0]:sbf = 0`
+add_repl_test(print_operator_letters-stream_name_after_G
+	"Go1:sbf := out console. (Go1[0]:sbf) = 0" "%1: [(]Go1\\[0\\]:sbf[)] = 0")
+# control: G2 reads as one name, 2 starts no term
+add_repl_test(print_operator_letters-G2_keeps_the_spelling "(G2) = 0" "%1: G2 = 0")

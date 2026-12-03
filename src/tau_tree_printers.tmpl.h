@@ -544,9 +544,15 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		return words.contains(s);
 	};
 	// whether @p name begins with a prefix word and goes on after it
+	// whether @p name begins with a prefix word and goes on with what can
+	// start a term (a letter, `0`, `1`): `G1` reads as `always 1`, `Gx` as
+	// `always x`, `Go1[0]` as `always o1[0]`; `G2` reads as one name
 	auto starts_with_prefix_word = [&](const std::string& name) {
-		for (size_t k = 1; k < name.size(); ++k)
-			if (is_prefix_word(name.substr(0, k))) return true;
+		for (size_t k = 1; k < name.size(); ++k) {
+			if (!is_prefix_word(name.substr(0, k))) continue;
+			const unsigned char c = static_cast<unsigned char>(name[k]);
+			if (std::isalpha(c) || c == '0' || c == '1') return true;
+		}
 		return false;
 	};
 	typename node::type last_quant_nt = nul;
@@ -764,6 +770,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (!c.has_child()) return "";
 		const auto& f = c[0];
 		if (f.is(variable)) {
+			// a stream by the name of its base (`Go1` of `Go1[0]`)
+			if (f.has_child() && f[0].is(io_var) && f[0].has_child())
+				return f[0][0].get_string();
 			if (!f.has_child() || !f[0].is(var_name)) return "";
 			const std::string& s = f[0].get_string();
 			// a bound variable prints as b<digits>
