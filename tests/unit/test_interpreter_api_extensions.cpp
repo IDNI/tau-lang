@@ -22,7 +22,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <set>
 #include <sstream>
 #if defined(__linux__)
@@ -822,6 +824,72 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 			!= std::string::npos);
 		CHECK(i->current_spec() == before);
 	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// The data game's fallback candidate, an alternative's always
+	// statements with the update's own goals, keeps every always statement
+	// of the update. G (o1 = 0) refutes the running goal F (o1 = 1), so the
+	// alternative keeping the running goals loses and the fallback is
+	// played. It took the first always statement only, `always F o6`, and
+	// lost o5 and o1, so the run no longer held o5 at 1 nor o1 at 0.
+	TEST_CASE("[IAX-PWR-17] the game's fallback candidate keeps every "
+		"always statement of the update"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
+			"(sometimes o1[t]:bv[1] = 1).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->plays_data_game());
+		// before the first step: both running goals are open
+		tref psi = parse_formula("(always (sometimes o6[t]:bv[1] = 1)) "
+			"&& (always o5[t]:bv[1] = 1) && (always o1[t]:bv[1] = 0)");
+		REQUIRE(psi != nullptr);
+		auto ur = i->update(psi);
+		REQUIRE(ur.has_value());
+		REQUIRE(ur.value());
+		const std::string after = i->current_spec();
+		CAPTURE(after);
+		// o5 and o1 are under an always of the installed spec, and so is
+		// the eventuality on o6
+		tref spec = parse_formula(after.c_str());
+		REQUIRE(spec != nullptr);
+		auto mentions = [](tref n, const std::string& name) {
+			for (tref v : tau::get(n).select_top(
+				is_child<node_t, tau::io_var>))
+				if (get_var_name<node_t>(v) == name) return true;
+			return false;
+		};
+		bool o1_always = false, o5_always = false, o6_recurs = false;
+		std::function<void(tref, bool)> walk = [&](tref n, bool in) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::wff) && t.child_is(tau::wff_always)) {
+				in = true;
+				o1_always = o1_always || mentions(n, "o1");
+				o5_always = o5_always || mentions(n, "o5");
+			}
+			if (in && t.is(tau::wff) && t.child_is(tau::wff_sometimes))
+				o6_recurs = o6_recurs || mentions(n, "o6");
+			for (tref c : t.get_children()) walk(c, in);
+		};
+		walk(spec, false);
+		CHECK(o1_always);
+		CHECK(o5_always);
+		CHECK(o6_recurs);
+		// the run holds o1 at 0 and o5 at 1 from the first step on
+		for (int k = 0; k < 6; ++k) {
+			auto st = i->step();
+			REQUIRE(st.has_value());
+			auto [out, _] = st.value();
+			REQUIRE(out.has_value());
+			std::map<std::string, std::string> v;
+			for (const auto& [var, value] : *out)
+				v[get_var_name<node_t>(var)] = tau::get(value).to_str();
+			CAPTURE(k);
+			CHECK(v["o1"] == "0");
+			CHECK(v["o5"] == "1");
+		}
+	}
+#endif
 
 
 	// An update whose new input and new output name one file is refused,
