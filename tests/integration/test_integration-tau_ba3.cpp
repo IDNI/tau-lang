@@ -4,6 +4,8 @@
 #include "tau_pack.h"
 #include "test_tau_helpers.h"
 
+#include <thread>
+
 namespace {
 // tau_ba<bv, sbf_ba> is a different (smaller) node type than the ambient
 // `node_t`/`tau` that test_tau_helpers.h defines for the rest of the suite
@@ -106,3 +108,40 @@ TEST_SUITE("emptiness that depends on a constant") {
 	}
 }
 
+// Undecided stays undecided through the wrappers: the variant of a pack,
+// the tree of a constant, `!= true` as well as `!= false`, and the solver's
+// check of a variable-free comparison.
+TEST_SUITE("undecided emptiness through the wrappers") {
+	using small_tau_ba = tau_ba<bv, sbf_ba>;
+	small_tau_ba element(const char* src) {
+		auto nso = small_get_nso_rr(src);
+		REQUIRE(nso.has_value());
+		return small_tau_ba(nso->main->get());
+	}
+	TEST_CASE("a block that depends on a constant is neither 1 nor not 1") {
+		auto x = element("<:c>:sbf != 0.");
+		CHECK(!x.is_one().has_value());
+		CHECK(!(x == true));
+		CHECK(!(x != true));
+	}
+	TEST_CASE("the variant of an undecided block is not nonzero") {
+		small_node::constant v{ element("always (i1[t]:sbf & <:c>:sbf = 0).") };
+		CHECK(!(v == false));
+		CHECK(!(v != false));
+		CHECK(!(v != true));
+	}
+	TEST_CASE("the tree of an undecided block is not nonzero") {
+		small_node::constant v{ element("always (i1[t]:sbf & <:c>:sbf = 0).") };
+		tref t = small_tau::get(small_tau::bf, small_tau::get_ba_constant(
+			v, tau_type<small_node>()));
+		CHECK(!(small_tau::get(t) == false));
+		CHECK(!(small_tau::get(t) != false));
+	}
+	TEST_CASE("a variable-free comparison of an undecided block does not hold") {
+		auto nso = small_get_nso_rr(
+			"{ always (i1[t]:sbf & <:c>:sbf = 0) }:tau = 0.");
+		REQUIRE(nso.has_value());
+		auto h = var_free_holds<small_node>(nso->main->get());
+		CHECK(!(h.has_value() && h.value()));
+	}
+}
