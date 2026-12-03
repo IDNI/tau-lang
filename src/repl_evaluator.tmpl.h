@@ -545,8 +545,15 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			else for (tref occ : occs)
 				if (!add_change(occ, with)) return nullptr;
 		}
-		auto r_res = tau_api::substitute(in,
-			std::map<tref, tref>(changes.begin(), changes.end()));
+		// Substituted with hooks off: a hook could fold the result
+		// before the type check sees it (a meet of two equal qlt points
+		// collapsing to the point, a bare 0 read as a Boolean zero).
+		// Hooks run again once the result is inferred (reget below).
+		auto r_res = [&] {
+			use_hooks_guard<node> hooks_off(false);
+			return tau_api::substitute(in, std::map<tref, tref>(
+				changes.begin(), changes.end()));
+		}();
 		print_benchmarks(r_res);
 		if (!r_res.has_value()) { fail(r_res); return nullptr; }
 		print_warnings(r_res.report());
@@ -574,7 +581,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// subst, n, sat, ...) see resolved types
 			r = inferred_r.value();
 		}
-		return r;
+		return r ? tau::reget(r) : r;
 	};
 	auto step = [&](tref in, const trefs& pairs) -> tref {
 		// infer_for_match hides inference failures, but whether the
@@ -1639,6 +1646,9 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
+		// with every type written out: the text is parsed again, and
+		// an untyped variable would take the default type there
+		print_all_types_scope all_types;
 		out.replace(b, e - b, "(" + tau::get(H[pos]->get()).to_str() + ")");
 	}
 	return out;

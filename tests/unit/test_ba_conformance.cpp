@@ -308,6 +308,14 @@ void check_constant_builders() {
 	tref type = desc::type_tree();
 	const size_t ba_type = ba_types<node_t>::id(type);
 
+	// a point type's splitter_one is a value of the type, not a set (qlt)
+	if constexpr (desc::non_aba_omcat) {
+		auto s = constant_of<BA>(desc::splitter_one(type));
+		REQUIRE(s.has_value());
+		if constexpr (requires { tau_constant_is_value(s.value()); })
+			CHECK(tau_constant_is_value(s.value()));
+	}
+
 	if constexpr (ba_has_zero_constant<node_t, BA>) {
 		tref zt = desc::zero_constant(ba_type);
 		REQUIRE(zt != nullptr);

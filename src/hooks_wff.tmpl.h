@@ -390,14 +390,16 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 0 ::= T or F"): this should never happen
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_f))
+		&& arg2(ch).is(tau::bf_f)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} = 0 ::= T or F");)
 		return wff_eq_cte(v, ch, len, r);
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 1 ::= T or F")
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_t))
+		&& arg2(ch).is(tau::bf_t)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} = 1 ::= T or F");)
 		return tau::get(tau::build_bf_eq_0(tau::build_bf_neg(
@@ -494,14 +496,16 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 0 ::= T or F")
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_f))
+		&& arg2(ch).is(tau::bf_f)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} != 0 ::= T or F");)
 		return wff_neq_cte(v, ch, len, r);
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 1 ::= T or F")
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_t))
+		&& arg2(ch).is(tau::bf_t)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} != 1 ::= T or F");)
 		return tau::get(tau::build_bf_neq_0(tau::build_bf_neg(

@@ -282,8 +282,13 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		if (lo && !(a = point(lo))) return nullptr;
 		if (hi && !(b = point(hi))) return nullptr;
 		// the solvers' own pick, so a run and solve agree; nullptr
-		// when no point lies between (ends not in order)
-		auto picked = qlt_pick_point(a, b);
+		// when no point lies between (ends not in order). Equal ends
+		// are the one point itself: the data game asks for it when an
+		// output equals a known point (`o = i`).
+		auto picked = a && b && *a == *b ? a : qlt_pick_point(a, b);
+		// ends out of order: the midpoint, as before the shared pick
+		// (the data game reads an undetermined order as equal)
+		if (!picked && a && b) picked = a->midpoint(*b);
 		if (!picked) return nullptr;
 		const qlt_rational v = *picked;
 		qlt z;

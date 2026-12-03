@@ -684,7 +684,8 @@ static tref atom_of(const char* s) {
 		const auto& t = tau::get(n);
 		return t.is(tau::wff) && t.has_child()
 			&& (t[0].is(tau::bf_eq) || t[0].is(tau::bf_neq)
-				|| t[0].is(tau::bf_lt) || t[0].is(tau::bf_gt));
+				|| t[0].is(tau::bf_lt) || t[0].is(tau::bf_gt)
+				|| t[0].is(tau::bf_lteq) || t[0].is(tau::bf_gteq));
 	});
 }
 
@@ -748,7 +749,14 @@ TEST_SUITE("[QLT-ATOM: Algorithms A and B read a stream as a point]") {
 		auto [a1, b1] = both_at("o1[t]:qlt < {0}:qlt.", 1, c);
 		CHECK(a1 == atom_verdict::fails);
 		CHECK(b1 == atom_verdict::fails);
-		// the old `o > (0,1)` is `o >= 1`: at 1, and above it
+		// the old `o > (0,1)` is `o >= 1`: at 1 (also written `>=`), and
+		// above it
+		auto [ag, bg] = both_at("o1[t]:qlt >= {1}:qlt.", 3, c);
+		CHECK(ag == atom_verdict::holds);
+		CHECK(bg == atom_verdict::holds);
+		auto [ag2, bg2] = both_at("o1[t]:qlt >= {1}:qlt.", 2, c);
+		CHECK(ag2 == atom_verdict::fails);
+		CHECK(bg2 == atom_verdict::fails);
 		auto [a3, b3] = both_at("o1[t]:qlt = {1}:qlt.", 3, c);
 		CHECK(a3 == atom_verdict::holds);
 		CHECK(b3 == atom_verdict::holds);

@@ -545,10 +545,22 @@ TEST_SUITE("qlt residual elimination") {
 			"{1}:qlt < b : qlt || {1}:qlt = b : qlt && {1}:qlt != {2}:qlt.") );
 	}
 
-	TEST_CASE("disequalities beside several bounds on one side are left alone") {
+	// One closed upper bound b: a <= b && e <= b && (b != c || (a < b &&
+	// e < b)); its equivalence is checked in the REPL suite
+	// (ba_qlt-qelim_weak_bounds_with_an_exclusion).
+	TEST_CASE("disequalities beside several bounds and one closed bound are eliminated") {
+		tref r = residual(
+			"a : qlt <= x : qlt && e : qlt <= x : qlt && x : qlt <= b : qlt"
+			" && x : qlt != c : qlt.");
+		REQUIRE( r != nullptr );
+		CHECK( !tau::get(r).find_top(is<node_t, tau::wff_ex>) );
+	}
+	// Several bounds on both sides, all closed, with an exclusion: left
+	// alone.
+	TEST_CASE("disequalities beside several bounds on both sides are left alone") {
 		CHECK( residual(
 			"a : qlt <= x : qlt && e : qlt <= x : qlt && x : qlt <= b : qlt"
-			" && x : qlt != c : qlt.") == nullptr );
+			" && x : qlt <= f : qlt && x : qlt != c : qlt.") == nullptr );
 	}
 
 	// The residual of each shape, with points for its free variables, must
@@ -597,10 +609,11 @@ TEST_SUITE("qlt residual elimination") {
 	}
 
 	TEST_CASE("bodies outside the fragment are left alone") {
-		// a disequality beside a one-sided bound is the interval
-		// computation's, which decides it
-		CHECK( residual("a : qlt < x : qlt && x : qlt != b : qlt.")
-			== nullptr );
+		// bounds on one side only leave infinitely many points, whatever
+		// is excluded
+		tref one_sided = residual("a : qlt < x : qlt && x : qlt != b : qlt.");
+		REQUIRE( one_sided != nullptr );
+		CHECK( tau::get(one_sided).equals_T() );
 		// a conjunct without the variable
 		CHECK( residual(
 			"a : qlt < x : qlt && x : qlt < b : qlt && a : qlt < c : qlt.")

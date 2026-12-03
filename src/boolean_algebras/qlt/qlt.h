@@ -364,6 +364,15 @@ inline std::optional<qlt_rational> qlt_point_of(const qlt& q) {
 	return p.lo.val;
 }
 
+/// True when @p q is a value of the type qlt: one closed point, a rational
+/// or a named point (the constant pool asserts it on every interning).
+inline bool tau_constant_is_value(const qlt& q) {
+	return !q.inexact && q.pieces.size() == 1
+		&& q.pieces[0].lo == q.pieces[0].hi
+		&& q.pieces[0].lo.bound == qlt_bound::CLOSED
+		&& (q.pieces[0].lo.val.is_finite() || q.pieces[0].lo.val.is_sym());
+}
+
 // --- stream output ---
 /// Print `q.to_string()` to @p os.
 std::ostream& operator<<(std::ostream& os, const qlt& q);

@@ -122,7 +122,7 @@ add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_alg_d_sat "realizable
 # Two input streams share T_3's single input slot.
 add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))." ": F" REQUIRES ltlsynt)
 # A join or a meet of qlt streams is a type error: qlt is no Boolean algebra.
-add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_refused "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." "The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_refused "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." "The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 # A type whose witness is past long long (above LLONG_MAX, or between two
 # adjacent integers at the top) is judged at that exact witness.
 foreach(_alg A D B)
@@ -781,7 +781,7 @@ add_repl_test(realizable_cmd-by_grammar-shape_u_05_output_must_equal_two_differe
 add_repl_test(realizable_cmd-by_grammar-shape_u_06_output_must_change_but_also_stay_the_same "realizable G (o1[t] = o1[t-1]) && F (o1[t] != o1[t-1])." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_u_07_disjunction_of_contradictions "realizable G ((o1[t] = 0 && o1[t] = 1) || (o2[t] = 0 && o2[t] = 1))." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_08_qlt_contradiction_o1_between_equal "realizable G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {1}:qlt)." ": F")
-add_repl_test(realizable_cmd-by_grammar-shape_u_09_qlt_top_is_refused "realizable G (o1[t]:qlt < {top}:qlt)." "A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(realizable_cmd-by_grammar-shape_u_09_qlt_top_is_refused "realizable G (o1[t]:qlt < {top}:qlt)." "A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(realizable_cmd-by_grammar-shape_u_10_g_o1_0_g_o1_0 "realizable G (o1[t] = 0) && G (o1[t] != 0)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_11_implication_contradiction_g_t_f "realizable G (T -> F)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_12_two_outputs_with_cross_dependency_cycle "realizable G (o1[t] = o2[t]) && G (o1[t] != o2[t])." ": F")

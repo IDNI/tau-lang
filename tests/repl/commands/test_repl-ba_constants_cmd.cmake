@@ -9,7 +9,7 @@ include(add_repl_test)
 add_repl_test(ba_qlt-sat_neq "sat x : qlt != {0}:qlt" ": T")
 add_repl_test(ba_qlt-unsat "sat x : qlt = {0}:qlt && x : qlt != {0}:qlt" ": F")
 add_repl_test(ba_qlt-interval_is_refused "n {(0, 1)}:qlt = x:qlt"
-	"A qlt constant holds one rational. Use qint for sets" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational. Use qint for sets" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # qint
 add_repl_test(ba_qint-sat "sat x : qint != {0}:qint" ": T")
@@ -40,11 +40,11 @@ add_repl_test(ba_qint-solve_past_the_endpoints_is_unknown
 
 # A union, top and bot are sets, not points: refused.
 add_repl_test(ba_qlt-union_is_refused "n { 0 | (1, 2) }:qlt = x:qlt"
-	"A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-top_is_refused "n { top }:qlt = x:qlt"
-	"A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-bot_is_refused "n { bot }:qlt = x:qlt"
-	"A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # `all` over a bound by another variable: the interval of the constants is
 # full and says nothing.
@@ -70,15 +70,15 @@ add_repl_test(ba_qlt-names_keep_a_law "n {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt
 # qlt is no Boolean algebra: &, |, ', ^ and juxtaposition are type errors,
 # also where a hook would erase them (x & x).
 add_repl_test(ba_qlt-xor_is_refused "n {c}:qlt ^ {d}:qlt"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-complement_is_refused "n x:qlt' = {c}:qlt"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-meet_with_itself_is_refused "n x:qlt & x = {0}:qlt"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-juxtaposition_is_refused "n x:qlt y = {0}:qlt"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-join_is_refused "n (x:qlt | {1}:qlt) <= {0}:qlt"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 # A bare 0 or 1 in a qlt term is the rational, the value of {0}:qlt and
 # {1}:qlt (it was the empty set and all of Q before, so `x:qlt != 0` was
 # always true).
@@ -98,36 +98,36 @@ add_repl_test(ba_qlt-braced_zero_is_the_rational "n x:qlt != {0}:qlt && x = {0}:
 # The wrong answers of the set-valued qlt (devel a67e8080a), each now refused
 # or answered for points.
 add_repl_test(ba_qlt-was_wrong-empty_open_interval_of_a_name "n {(c,c)}:qlt != x:qlt"
-	"A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-was_wrong-reversed_ray_of_a_name "n {(c,-inf)}:qlt != x:qlt"
-	"A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-was_wrong-complement_below_itself "n x:qlt' <= x'"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-was_wrong-qelim_of_a_join "qelim ex x ((x:qlt | {1}:qlt) <= {0}:qlt)"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-was_wrong-qelim_of_a_complement "qelim ex x:qlt (x' !<= x)"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-was_wrong-top_leads_a_bad_union "n {top | 1/0}:qlt = x:qlt"
-	"A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-was_wrong-lgrs_of_points "lgrs x:qlt = y"
 	"lgrs solves equations of a Boolean algebra, and the type :qlt is not one"
 	NO_TRACE FAIL_REGEX "x\\|y")
 add_repl_test(ba_qlt-was_wrong-binder_of_sets "qelim ex y ex w all z (y:qlt & (z:qlt | w:qlt) != {0}:qlt)"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-lgrs_of_named_points "lgrs {c}:qlt = {d}:qlt"
 	"lgrs solves equations of a Boolean algebra, and the type :qlt is not one"
 	NO_TRACE FAIL_REGEX "solution")
 add_repl_test(ba_qlt-fex_is_refused "n fex x:qlt x"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-fall_is_refused "n fall x:qlt x"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-subst_builds_no_set "subst x:sbf' [x:sbf / {2}:qlt]"
 	"Substitution rejected|The type :qlt is not a Boolean algebra|Incompatible type"
 	NO_TRACE FAIL_REGEX "\\(-inf")
 add_repl_test(ba_qlt-onf_keeps_a_point_equation "onf x:qlt (x:qlt = {2}:qlt)"
-	"%[0-9]+: [^\\n]*\\{ 2 \\}:qlt <= x && x <= \\{ 2 \\}:qlt" NO_TRACE)
+	"%[0-9]+: \\{ 2 \\}:qlt <= x && x <= \\{ 2 \\}:qlt[\r\n]" NO_TRACE)
 add_repl_test(ba_qlt-onf_keeps_a_point_disequation "onf x:qlt (x:qlt != {2}:qlt)"
-	"%[0-9]+: [^\\n]*x < \\{ 2 \\}:qlt \\|\\| \\{ 2 \\}:qlt < x" NO_TRACE)
+	"%[0-9]+: x < \\{ 2 \\}:qlt \\|\\| \\{ 2 \\}:qlt < x[\r\n]" NO_TRACE)
 add_repl_test(ba_qlt-binder_of_points "qelim ex y ex w all z (y:qlt = z:qlt || y = w:qlt)"
 	"%[0-9]+: T" NO_TRACE)
 add_repl_test(ba_qlt-qelim_gives_comparisons "qelim ex x:qlt (x > y:qlt && x < {c}:qlt)"
@@ -152,7 +152,7 @@ add_repl_test(ba_qlt-deterministic_after_7018744543_2
 # A one-point interval of a name `top` is no value: refused, so no `top`
 # can be written to an output file.
 add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step o[t]={[top,top]}:qlt."
-	"A qlt constant holds one rational" NO_FAIL_REGEX NO_TRACE)
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # A qlt value written to a stream file reads back as the same value, and a
 # result kept in history reads back as itself.
@@ -167,6 +167,81 @@ add_repl_test(ba_qlt-history_round_trip_negative
 	"n {-3/7}:qlt = x:qlt. n %1 && x != {-3/7}:qlt" "%2: F" NO_TRACE)
 add_repl_test(ba_qlt-history_round_trip_named
 	"n {c}:qlt = y:qlt. n %1 && y != {c}:qlt" "%2: F" NO_TRACE)
+
+# Substitution runs no hook before the type check: a bare 0 put in a qlt
+# position is the rational, and a meet of two equal points is refused, not
+# collapsed to the point by idempotence.
+add_repl_test(ba_qlt-subst_bare_zero_is_the_rational
+	"subst ({0}:qlt = x:qlt) [x:qlt / 0]" "%[0-9]+: T[\r\n]" NO_TRACE)
+add_repl_test(ba_qlt-subst_meet_of_equal_points_is_refused
+	"subst x:sbf & y:sbf [x:sbf / {2}:qlt, y:sbf / {2}:qlt]"
+	"Substitution rejected|The type :qlt is not a Boolean algebra|Incompatible type"
+	NO_TRACE FAIL_REGEX "%[0-9]+:")
+# A typed 1 is a cell end: c below 1 depends on c.
+add_repl_test(ba_qlt-named_below_typed_one_stays
+	"subst ({c}:qlt < x:qlt) [x:qlt / 1]" "%[0-9]+: \\{ c \\}:qlt < \\{ 1 \\}:qlt[\r\n]"
+	NO_TRACE)
+# History keeps the types of its variables.
+add_repl_test(ba_qlt-history_keeps_variable_types
+	"x:qlt <= y:qlt || y <= x. valid %1. valid %1 && T"
+	"%2: T[^%]*%[23]: T" NO_TRACE FAIL_REGEX ": F[\r\n]")
+# Named points: one-sided bounds always leave a point, and a single closed
+# bound with an excluded point has its exact residual.
+add_repl_test(ba_qlt-qelim_three_named_lower_bounds
+	"qelim ex x:qlt (x > {a}:qlt && x > {b}:qlt && x > {c}:qlt)" "%[0-9]+: T[\r\n]" NO_TRACE)
+add_repl_test(ba_qlt-qelim_weak_bounds_with_an_exclusion
+	"valid (ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)) <-> (a <= c && b <= c && (c != d || (a < c && b < c)))"
+	"%[0-9]+: T" NO_TRACE)
+add_repl_test(ba_qlt-qelim_weak_bounds_residual_has_no_binder
+	"qelim ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)"
+	"%[0-9]+: " NO_TRACE FAIL_REGEX "ex |Error")
+# solve goes on past a path its point solver cannot decide.
+add_repl_test(ba_qlt-solve_past_an_undecided_path
+	"solve x:qlt > {c}:qlt || x > {5}:qlt" "x := \\{ 6 \\}:qlt" NO_TRACE
+	FAIL_REGEX "UNKNOWN")
+# A residual over a named point is equivalent to the quantified formula.
+add_repl_test(ba_qlt-qelim_residual_is_equivalent
+	"valid (ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt" "%[0-9]+: T" NO_TRACE)
+
+# Two shapes that gave a wrong T with an interval under :qlt (devel): the
+# interval is refused now, and with a point the three algorithms agree.
+add_repl_test(ba_qlt-interval_bounds_on_two_eventualities_refused
+	"realizable F(i1[t]:qlt <= {[0,2]}:qlt) || F(i1[t]:qlt >= {[0,2]}:qlt)"
+	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
+add_repl_test(ba_qlt-interval_negated_order_refused
+	"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {[0,2]}:qlt))"
+	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
+foreach(_alg A B D)
+	add_repl_test(ba_qlt-point_bounds_on_two_eventualities_alg_${_alg}
+		"realizable F(i1[t]:qlt <= {1}:qlt) || F(i1[t]:qlt >= {1}:qlt)"
+		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
+	add_repl_test(ba_qlt-point_negated_order_alg_${_alg}
+		"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {1}:qlt))"
+		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
+	add_repl_test(ba_qlt-point_strict_order_unrealizable_alg_${_alg}
+		"realizable F(i1[t]:qlt < {1}:qlt) || F(i1[t]:qlt > {1}:qlt)"
+		"%[0-9]+: F" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
+endforeach()
+
+# Equivalent spellings that disagreed on devel with a complement or a
+# union under :qlt (Astra's temporal identities): refused where the non-point
+# is built. With points, the spellings agree.
+add_repl_test(ba_qlt-identity_complement_single_F_refused "realizable F(i[t]:qlt'<=i[t])."
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+add_repl_test(ba_qlt-identity_complement_G_F_refused "realizable G(F(i[t]:qlt'<=i[t]||i[t]'>=i[t]))."
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+add_repl_test(ba_qlt-identity_union_refused "sat F((i[t]:qlt|{1})>={0})."
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+foreach(_f "F(i[t]:qlt <= {0}:qlt)" "F F(i[t]:qlt <= {0}:qlt)" "T U (i[t]:qlt <= {0}:qlt)")
+	string(MD5 _h "${_f}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-identity_point_eventually_${_h} "realizable ${_f}" "%[0-9]+: F"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+add_repl_test(ba_qlt-identity_point_G_F_fused
+	"realizable G(F(i1[t]:qlt <= {0}:qlt || i1[t]:qlt >= {0}:qlt))" "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(ba_qlt-identity_point_G_F_split
+	"realizable G(F(i1[t]:qlt <= {0}:qlt) || F(i1[t]:qlt >= {0}:qlt))" "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt)
 
 # hsb
 add_repl_test(ba_hsb-sat "sat x : hsb != 0" ": T")

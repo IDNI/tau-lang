@@ -2133,6 +2133,10 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		if (!hi_below) extreme = std::move(cand);
 		return r.with_value();
 	};
+	// A path the point solver of a non-aba type cannot decide (a named
+	// point) does not stop the search: another path may have a model.
+	// Its error is the answer only when no path has one.
+	std::optional<result<std::optional<solution<node>>>> undecided;
 	auto _s = r.open("expression_paths");
 	for (tref path : expression_paths<node>(form)) {
 		// collect assignments, i.e. variable = expression
@@ -2407,8 +2411,14 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 				// A path the point solver cannot decide makes the
 				// whole answer unknown.
 				if (pack_type_is_non_aba_omcat<node>(type)) {
-					TAU_TRY(auto points, omcat_solve_verified<node>(
-						order_atoms[type], op));
+					auto points_r = omcat_solve_verified<node>(
+						order_atoms[type], op);
+					if (!points_r.has_value()) {
+						if (!undecided)
+							undecided.emplace(std::move(points_r));
+						skip = true; break;
+					}
+					auto points = std::move(points_r).value();
 					if (!points) {
 						LOG_DEBUG << "Point solver found no model";
 						skip = true; break;
@@ -2488,6 +2498,14 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 			options.mode == solver_mode::minimum
 				? messages::no_minimum_found
 				: messages::no_maximum_found);
+	}
+	if (undecided) {
+		LOG_DEBUG << "No path has a solution, and one was undecided";
+		r.merge(std::move(*undecided));
+		if (!r.has_error()) r.error(code::solver_error,
+			"UNKNOWN: the point solver could not decide a path, "
+			"and no other path has a solution");
+		return r;
 	}
 	LOG_DEBUG << "No path has a solution, the formula is unsat";
 	return r.with_assert_check_error(code::unsat, messages::no_solution_found);

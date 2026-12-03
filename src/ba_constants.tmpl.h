@@ -100,6 +100,14 @@ tref ba_constants<node>::get(const constant& constant, size_t type_id) {
 	// Poisoning is a programming error, not a reportable input failure,
 	// so it is caught by the debug assert only.
 	DBG(assert(!poisoned && "ba_constants::get called after cleanup()");)
+	// An algebra whose constants are restricted (qlt: one rational or one
+	// named point) says so through tau_constant_is_value, found by ADL;
+	// nothing may intern another value of it.
+	DBG(std::visit([](const auto& x) {
+		if constexpr (requires { tau_constant_is_value(x); })
+			assert(tau_constant_is_value(x)
+				&& "ba_constants::get: not a value of its type");
+	}, constant);)
 	// No tracing here: this runs for every constant the bv evaluation
 	// hooks fold during a step, and the pool lookup is index-backed.
 	forget_built_nodes();
