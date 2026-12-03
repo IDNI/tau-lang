@@ -70,8 +70,14 @@ def test_timeout_is_unknown(real):
 		finally:
 			assert tau.set_option("spot-bin", saved_bin)
 			assert tau.set_option("ltl-timeout", saved_timeout)
-		assert not r, f"a verdict: {r.value!r}"
-		assert any("UNKNOWN" in e for e in r.report.errors), r.report.errors
+		# The synthesis tool is killed by the watchdog. Another route may
+		# still decide this specification (F(o3 = 1) is realizable): a
+		# verdict is then T, never F; without one the answer is UNKNOWN.
+		if r:
+			assert r.value is True, f"a wrong verdict: {r.value!r}"
+		else:
+			assert any("UNKNOWN" in e for e in r.report.errors), \
+				r.report.errors
 
 def main():
 	real = ltlsynt()
