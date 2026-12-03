@@ -172,14 +172,17 @@ TEST_SUITE("undecided emptiness through the wrappers") {
 // while its parent holds the scope, and its own scope does not reach the
 // parent.
 TEST_CASE("the run value scope is counted per thread") {
-	unsigned outside = 99, inside = 99;
+	unsigned outside = 99, inside = 99, after = 99;
 	{
 		run_values_scope run;
 		std::thread worker([&] {
 			outside = run_values_depth;
-			run_values_scope nested;
-			run_values_scope nested2;
-			inside = run_values_depth;
+			{
+				run_values_scope nested;
+				run_values_scope nested2;
+				inside = run_values_depth;
+			}
+			after = run_values_depth;
 		});
 		worker.join();
 		CHECK(run_values_depth == 1);
@@ -187,6 +190,7 @@ TEST_CASE("the run value scope is counted per thread") {
 	CHECK(run_values_depth == 0);
 	CHECK(outside == 0);
 	CHECK(inside == 2);
+	CHECK(after == 0);
 }
 
 // The proof-local session puts back the hooks switch and the depth of the

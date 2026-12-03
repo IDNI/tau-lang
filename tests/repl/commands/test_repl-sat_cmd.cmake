@@ -560,7 +560,8 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 add_repl_test(sat_cmd-block_condition_definition_reads_an_input
 	"sat <:c>:sbf = 0 && {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau' != 0"
 	"%[0-9]+: T[\r\n]|depends on the value of an uninterpreted constant"
-	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
 # Determinism: a block that calls a definition is decided with the
 # definition as it is now, after a redefinition as in a fresh session.
 add_multiline_repl_test(sat_cmd-block_emptiness_after_a_redefinition
@@ -577,18 +578,25 @@ add_repl_test(sat_cmd-rigid_fold_keeps_a_variable_operand
 	"i (T U (x:sbf=1)) [x:sbf/o1[t]:sbf]"
 	"%1: T U o1\\[t\\]:sbf = 1[\r\n]"
 	FAIL_REGEX "%1: o1\\[t\\]:sbf = 1|rror|Assert|Abort" REQUIRES sbf)
+# Nor is a capture, which a rule's match puts a formula in place of.
+add_multiline_repl_test(sat_cmd-rigid_fold_keeps_a_capture_operand
+	"%1: T U [$]X[\r\n]"
+	STDIN "n T U $X\\nq\\n"
+	FAIL_REGEX "%1: [$]X[\r\n]|rror|Assert|Abort")
 # Two blocks whose streams meet the constant: their answers are T and F
 # (specializing at the shared value decides them), not given yet. Each test
 # accepts the right verdict or the refusal that names the dependency, and
-# fails on the wrong verdict at any history number.
+# fails on the wrong verdict at any history number and on an error.
 add_repl_test(sat_cmd-block_condition_streams_meet_the_constant_refused
 	"sat {G(i1[t]:sbf & <:c> = 0)}:tau != 0"
 	"%[0-9]+: T[\r\n]|depends on the value of an uninterpreted constant"
-	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_equal_blocks_at_a_value_refused
 	"sat <:c>:sbf = 0 && {G o1[t]:sbf = <:c>}:tau = {G o1[t]:sbf = 1}:tau"
 	"%[0-9]+: F[\r\n]|depends on the value of an uninterpreted constant"
-	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
+	FAIL_REGEX "%[0-9]+: T|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
 # A run's input that reads the constant the run has chosen is refused (it is
 # not read at the run's value yet) and asked for again; reading it with
 # another value printed o1[0] := 0 where 1 is right (c = 0 makes the input
@@ -618,8 +626,9 @@ add_multiline_repl_test(sat_cmd-every_value_proof_ignores_a_session_stream
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
 # ... and leaves the session's declaration as it was: the declared output
 # is still an output after the proof (right T; F if the proof's input had
-# taken its place). The query before is T or the refusal.
+# taken its place). The query before is T or the refusal; the pattern reads
+# the answer that follows the last command.
 add_multiline_repl_test(sat_cmd-every_value_proof_keeps_the_session_stream
-	"%[0-9]+: T[\r\n]"
+	"realizable G[(]w_ps0_p_c[[]t[]]:sbf = 0[)][^%]*%[0-9]+: T[\r\n]"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0\\nrealizable G(w_ps0_p_c[t]:sbf = 0)\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
