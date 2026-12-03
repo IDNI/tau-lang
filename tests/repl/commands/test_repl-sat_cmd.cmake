@@ -657,3 +657,10 @@ add_raw_repl_test(run_cmd-input_file_row_refused_stops_the_run
 	"d=$(mktemp -d) && printf '<:c>:sbf != 0.\\nF.\\n' > $d/in.txt && printf 'i1:tau := in file(\"'$d'/in.txt\").\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\nq\\n' | ${TAU_RUN} -X; rm -rf $d"
 	"which this run has chosen[^~]*Failed to read step input"
 	FAIL_REGEX "o1\\[[0-9]\\] := |Assert|Abort" REQUIRES sbf bv hostfs)
+# A revision that reads a constant an earlier input read with a value of its
+# own is refused: the step-0 input <:c> != 0 gave o1[0] = 0, and fixing
+# c = 0 would make that input empty, which requires o1[0] = 1.
+add_multiline_repl_test(run_cmd-revision_contradicting_an_earlier_input_refused
+	"o1\\[0\\] := 0[\r\n][^~]*which a value this run has already read or written"
+	STDIN "run 2 steps G(u[t]:tau = i2[t]:tau && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\nF.\\nF.\\nG(<:c>:sbf = 0 && o2[t]:sbf = <:c>:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|<:c> := |Assert|Abort" REQUIRES sbf bv)

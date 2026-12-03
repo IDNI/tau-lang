@@ -802,6 +802,30 @@ static std::optional<std::string> reads_run_constant(tref value,
 	return std::nullopt;
 }
 
+// An error naming a constant that the update @p denoted reads and that a
+// value the run has already read or written (@p memory) reads too; nullopt
+// when there is none. Such a value was read with a value of the constant
+// chosen for it alone, which a revision that fixes the constant can
+// contradict: after the input `<:c>:sbf != 0` gave o1[0] = 0, a revision
+// with `<:c>:sbf = 0` made the step-0 input empty, which requires o1[0] = 1.
+// A value that carries the update @p update itself (the update stream, and
+// an input it copies) is not counted.
+template <NodeType node>
+static std::optional<std::string> reads_constant_of_the_past(tref update,
+	tref denoted, const assignment<node>& memory)
+{
+	std::set<std::string> brought;
+	uconst_names_read<node>(denoted, brought);
+	if (brought.empty()) return std::nullopt;
+	std::set<std::string> read;
+	for (const auto& [_, value] : memory)
+		if (unpack_tau_constant<node>(value) != update)
+			uconst_names_read<node>(value, read);
+	for (const auto& n : brought)
+		if (read.contains(n)) return "<" + n + ">";
+	return std::nullopt;
+}
+
 // The formula @p f as what it denotes: the session's definitions applied,
 // then, when it still reads an uninterpreted constant, normalized. A
 // constant passed to an argument a definition ignores is then not read
@@ -4492,11 +4516,28 @@ result<bool> interpreter<node>::update(tref update) {
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
 	const tref denoted = denoted_formula<node>(update);
-	if (auto c = reads_run_constant<node>(denoted, run_constants_))
-		return r.with_error(code::unsupported_operation,
-			"the update reads the uninterpreted constant " + *c
+	// A refused update is an ordinary rejection, as plan_update's are: a
+	// warning and the verdict false, so that the step that carried it
+	// keeps its outputs and the run goes on.
+	if (auto c = reads_run_constant<node>(denoted, run_constants_)) {
+		r.warning("the update reads the uninterpreted constant " + *c
 			+ ", which this run has chosen; an update is not yet "
-			"read at the run's chosen value, so it is refused");
+			"read at the run's chosen value; no update was "
+			"performed");
+		r = false;
+		return r;
+	}
+	if (auto c = reads_constant_of_the_past<node>(update, denoted,
+		memory))
+	{
+		r.warning("the update reads the uninterpreted constant " + *c
+			+ ", which a value this run has already read or written "
+			"reads with a value chosen for it alone; fixing the "
+			"constant now could contradict that value; no update "
+			"was performed");
+		r = false;
+		return r;
+	}
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an
@@ -4567,12 +4608,20 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	// the returned plan), so the two agree without a separate guard here.
 	result<bool> r;
 	if (psi == nullptr) return r.with_assert_check_value(true);
-	if (auto c = reads_run_constant<node>(denoted_formula<node>(psi),
-		run_constants_))
+	const tref denoted = denoted_formula<node>(psi);
+	if (auto c = reads_run_constant<node>(denoted, run_constants_))
 		return r.with_error(code::unsupported_operation,
 			"the update reads the uninterpreted constant " + *c
 			+ ", which this run has chosen; an update is not yet "
 			"read at the run's chosen value, so it is refused");
+	if (auto c = reads_constant_of_the_past<node>(psi, denoted,
+		memory))
+		return r.with_error(code::unsupported_operation,
+			"the update reads the uninterpreted constant " + *c
+			+ ", which a value this run has already read or written "
+			"reads with a value chosen for it alone; fixing the "
+			"constant now could contradict that value, so the update "
+			"is refused");
 	auto plan = r.merge_take(plan_update(psi));
 	if (!plan) {
 		if (!r.report().has_error()) r = false;
