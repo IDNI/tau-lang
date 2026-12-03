@@ -1656,6 +1656,25 @@ inline void collect_cli_command_spans(tref n,
 	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
 }
 
+/// Whether a command of the parse tree @p n changes how the commands after
+/// it are typed: `overflow on|off` or `reset` (which also drops the
+/// declared streams and definitions).
+inline bool cli_has_mode_command(tref n) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return false;
+	if (t.get_nt() == tau_parser::cli_command) {
+		for (tref c : t.get_children()) {
+			const auto& ct = tau_parser::tree::get(c);
+			if (ct.is_nt() && (ct.get_nt() == tau_parser::overflow_cmd
+				|| ct.get_nt() == tau_parser::reset_cmd)) return true;
+		}
+		return false;
+	}
+	for (tref c : t.get_children())
+		if (cli_has_mode_command(c)) return true;
+	return false;
+}
+
 /// @p src without ascii char 22, as the REPL reads a command line.
 inline std::string filter_cli_source(const std::string& src) {
 	std::string filt;
@@ -2364,14 +2383,26 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	const std::string filt = filter_cli_source(src);
 	std::optional<tau_parser::result> parsed;
 	std::vector<std::array<size_t, 2>> refs;
-	if (filt.find('%') != std::string::npos) {
+	// A line with `overflow on|off` or `reset` runs command by command
+	// too: each command is typed in the state the commands before it left
+	// (the mode the directive really set, or kept when it was refused; no
+	// stream or definition a `reset` before it dropped), not in the state
+	// the line started in.
+	bool in_order = false;
+	if (filt.find('%') != std::string::npos
+		|| filt.find("overflow") != std::string::npos
+		|| filt.find("reset") != std::string::npos)
+	{
 		parsed.emplace(tau_parser::instance().parse(filt.c_str(),
 			filt.size(), { .start = tau::cli, .dynamic_ctx = &names }));
-		if (parsed->found) collect_formula_history_refs(
-			parsed->get_shaped_tree2(), false, refs);
+		if (parsed->found) {
+			collect_formula_history_refs(
+				parsed->get_shaped_tree2(), false, refs);
+			in_order = cli_has_mode_command(parsed->get_shaped_tree2());
+		}
 	}
 	int quit = 0;
-	if (refs.empty()) quit = run_commands(src);
+	if (refs.empty() && !in_order) quit = run_commands(src);
 	else {
 		std::vector<std::array<size_t, 2>> commands;
 		collect_cli_command_spans(parsed->get_shaped_tree2(), commands);

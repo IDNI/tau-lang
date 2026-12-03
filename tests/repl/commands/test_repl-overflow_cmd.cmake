@@ -700,3 +700,19 @@ add_repl_test(overflow_cmd-review7_zero_divisor_by_a_narrowing_cast
 add_repl_test(overflow_cmd-review7_nonzero_divisor_under_a_cast
 	"overflow off. n (bv[2]) ({5}:bv[3] % ((bv[3]) {2}:bv[2]))"
 	"%1: [{] 1 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}|divides by" REQUIRES bv)
+# 4. the commands of a line with `reset` or `overflow` are typed in the
+# order they run
+add_repl_test(overflow_cmd-review7_reset_forgets_a_one_bit_stream
+	"o1:bv[1] := out console. reset. overflow off. sat (bv[8]) (o1[0]+o1[0])={6}:bv[8]"
+	"is not determined" FAIL_REGEX "%[0-9]+:" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_reset_forgets_a_two_bit_stream
+	"o1:bv[2] := out console. reset. overflow off. sat (bv[8]) (o1[0]+o1[0])={6}:bv[8]"
+	"is not determined" FAIL_REGEX "%[0-9]+:" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_refused_directive_leaves_on
+	"overflow off. valid x:bv[2]/0=1:bv[2]"
+	"cannot be used while the option bv-widening.*%1: T"
+	FLAGS --bv-widening true FAIL_REGEX "%1: F|overflow: off" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_refused_directive_leaves_on_same_line
+	"set bv-widening on. overflow off. valid x:bv[2]/0=1:bv[2]"
+	"cannot be used while the option bv-widening.*%1: T"
+	FAIL_REGEX "%1: F|overflow: off" REQUIRES bv)
