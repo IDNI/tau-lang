@@ -136,6 +136,17 @@ add_repl_test(ba_qlt-qelim_gives_comparisons_of_two_runs
 	"qelim ex x:qlt ((x = y:qlt || x > {3}:qlt) && (y < {1}:qlt || y > {2}:qlt))"
 	"%[0-9]+: .*y < \\{ 1 \\}:qlt" FAIL_REGEX "inf|Error" NO_TRACE)
 
+# Interval syntax is for qint, also for an interval of one point; the
+# refusal says how to write the point (`valid {[2,2]}:qlt = {2}:qlt` was T on
+# devel). lgrs refuses an equation of points and names solve.
+add_repl_test(ba_qlt-one_point_interval_names_the_point "valid {[2,2]}:qlt = {2}:qlt"
+	"write the point as \\{2\\}:qlt" NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-one_point_interval_of_a_name "n {[c,c]}:qlt = x:qlt"
+	"write the point as \\{c\\}:qlt" NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-lgrs_of_points_names_solve "lgrs x:qlt = y"
+	"Use solve to find points that satisfy an equation of points" NO_TRACE
+	FAIL_REGEX "x\\|y|Assertion")
+
 # No operation joins a qlt point and a qint set: the term has one type.
 add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"
 	"Incompatible type information in y, expected :qlt, found :qint"

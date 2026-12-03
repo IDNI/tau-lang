@@ -2278,8 +2278,9 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 					"lgrs solves equations of a Boolean algebra, "
 					"and the type " + (nm.has_value() ? nm.value()
 						: std::string("INVALID"))
-					+ " is not one", {{ label::value,
-						TAU_TO_STR(v) }});
+					+ " is not one. Use solve to find points "
+					"that satisfy an equation of points",
+					{{ label::value, TAU_TO_STR(v) }});
 			}
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
