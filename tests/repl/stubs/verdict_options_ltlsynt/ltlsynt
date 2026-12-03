@@ -3,25 +3,34 @@
 # every one: --obligation-synthesis=no, and --bypass=no with
 # --semantics=Moore. It says which is missing and exits 2, so tau answers
 # UNKNOWN; otherwise it runs the real ltlsynt found on PATH. The game
-# printout and --version go through unchecked.
-check=yes moore=no obligation=no bypass=no
+# printout and --version go through unchecked. When TAU_STUB_LOG names a
+# file, each call appends one line to it:
+#   call kind=verdict|game|version semantics=Mealy|Moore aiger=yes|no result=ok|refused
+kind=verdict semantics=Mealy aiger=no obligation=no bypass=no
 for a in "$@"; do
 	case "$a" in
-		--print-game-hoa|--version) check=no ;;
-		--semantics=Moore) moore=yes ;;
+		--print-game-hoa) kind=game ;;
+		--version) kind=version ;;
+		--semantics=Moore) semantics=Moore ;;
+		--aiger) aiger=yes ;;
 		--obligation-synthesis=no) obligation=yes ;;
 		--bypass=no) bypass=yes ;;
 	esac
 done
-if [ $check = yes ]; then
+result=ok why=
+if [ $kind = verdict ]; then
 	if [ $obligation = no ]; then
-		echo "verdict_options stub: no --obligation-synthesis=no" >&2
-		exit 2
+		result=refused why="no --obligation-synthesis=no"
+	elif [ $semantics = Moore ] && [ $bypass = no ]; then
+		result=refused why="Moore without --bypass=no"
 	fi
-	if [ $moore = yes ] && [ $bypass = no ]; then
-		echo "verdict_options stub: Moore without --bypass=no" >&2
-		exit 2
-	fi
+fi
+if [ -n "$TAU_STUB_LOG" ]; then
+	echo "call kind=$kind semantics=$semantics aiger=$aiger result=$result" >> "$TAU_STUB_LOG"
+fi
+if [ $result = refused ]; then
+	echo "verdict_options stub: $why" >&2
+	exit 2
 fi
 self=$(cd "$(dirname "$0")" && pwd)
 old_ifs=$IFS

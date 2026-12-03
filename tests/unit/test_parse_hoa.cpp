@@ -690,10 +690,11 @@ TEST_SUITE("ltlsynt obligation solver") {
 	}
 
 	// The formula of the report: keeping c4 equal to the c3 of the step
-	// before and never setting p1 makes the implication true, whatever s
-	// does. The polarity step of ltlsynt sets p1 to 0 and leaves an
-	// implication with a false right side. a always and p never is the
-	// same case.
+	// before makes the left side of the implication true, and never
+	// setting p1 makes its right side false, whatever s does, so the
+	// negated implication holds. The polarity step of ltlsynt sets p1 to 0
+	// and leaves an implication with a false right side. a always and p
+	// never is the same case.
 	TEST_CASE("[OBLIGATION-02] the reported formula"
 		* doctest::skip(!ltlsynt_available()))
 	{
