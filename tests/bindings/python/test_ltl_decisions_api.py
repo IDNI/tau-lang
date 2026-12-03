@@ -51,7 +51,10 @@ def test_strategy_export():
 		assert "--END--" in hoa, hoa[-80:]
 
 # An ltlsynt that answers --version and then never answers: the run is
-# killed after ltl-timeout seconds, and the verdict is UNKNOWN, not F.
+# killed after ltl-timeout seconds. A specification that reads no input is
+# then decided by its satisfiability, so `F(o3[t] = 1)` is T; one that reads
+# an input has no other route, and its answer is no value with the
+# watchdog's report (UNKNOWN), never T or F.
 def test_timeout_is_unknown(real):
 	with tempfile.TemporaryDirectory() as d:
 		slow = os.path.join(d, "ltlsynt")
@@ -66,18 +69,18 @@ def test_timeout_is_unknown(real):
 		assert tau.set_option("spot-bin", d)
 		try:
 			assert tau.set_option("ltl-timeout", "1")
-			r = tau.realizable("F(o3[t] = 1).")
+			no_input = tau.realizable("F(o3[t] = 1).")
+			with_input = tau.realizable("F(o1[t]:bv[1] = i1[t]:bv[1]).")
 		finally:
 			assert tau.set_option("spot-bin", saved_bin)
 			assert tau.set_option("ltl-timeout", saved_timeout)
-		# The synthesis tool is killed by the watchdog. Another route may
-		# still decide this specification (F(o3 = 1) is realizable): a
-		# verdict is then T, never F; without one the answer is UNKNOWN.
-		if r:
-			assert r.value is True, f"a wrong verdict: {r.value!r}"
-		else:
-			assert any("UNKNOWN" in e for e in r.report.errors), \
-				r.report.errors
+		assert verdict(no_input) is True
+		assert not with_input, \
+			f"a verdict after the watchdog: {with_input.value!r}"
+		text = str(with_input.report)
+		assert "killed by the ltl-timeout watchdog" in text, text
+		assert any("UNKNOWN" in e for e in with_input.report.errors), \
+			with_input.report.errors
 
 def main():
 	real = ltlsynt()
