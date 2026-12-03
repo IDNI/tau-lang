@@ -477,6 +477,12 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_reads_back
 # streams, the same in a fresh session and after other lines.
 add_repl_test(solver_cmd-tau_value_between_0_and_1_fresh_session
 	"solve x:tau != 0 && x != 1" "x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau")
+# The same solve twice in one session gives the same witness: a split was
+# a fresh constant from a process-wide counter (<:split2>, then <:split4>).
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_same_twice
+	"x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau[^~]*x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau"
+	STDIN "solve x != 0 && x != 1\\nsolve x != 0 && x != 1\\nq\\n"
+	FAIL_REGEX "<:split|rror|Assert|Abort")
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_other_lines
 	"x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau"
 	STDIN "sat x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
