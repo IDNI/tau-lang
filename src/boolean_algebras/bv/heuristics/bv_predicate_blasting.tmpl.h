@@ -31,13 +31,8 @@ static std::pair<tref, tref> get_bvmul_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tl = tau::trim(left), tr = tau::trim(right);
-	if (tau::get(tl).is_ba_constant() && is_bv_constant<node>(tl)) {
-		return std::make_pair(right, left);
-	}
-	if (tau::get(tr).is_ba_constant() && is_bv_constant<node>(tr)) {
-		return std::make_pair(left, right);
-	}
+	if (tref cl = as_bv_constant<node>(left)) return std::make_pair(right, cl);
+	if (tref cr = as_bv_constant<node>(right)) return std::make_pair(left, cr);
 
 	// None of the factors is constant, we cannot blast this multiplication.
 	return std::make_pair(nullptr, nullptr);
@@ -69,10 +64,7 @@ static std::pair<tref, tref> get_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tr = tau::trim(right);
-	if (tau::get(tr).is_ba_constant() && is_bv_constant<node>(tr)) {
-		return std::make_pair(left, right);
-	}
+	if (tref cr = as_bv_constant<node>(right)) return std::make_pair(left, cr);
 
 	// Divisor/modulo/count is not constant, we cannot blast this division/modulo/shift.
 	return std::make_pair(nullptr, nullptr);

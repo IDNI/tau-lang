@@ -879,8 +879,11 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 	return with_budget<node>([&] {
 		result<tref> r;
 		TAU_TRY(tref e, tau::get(input, get_options<node>(tau::bf, simplified)));
+		// streams classified as in get_formula: a stream's direction is
+		// part of its node, so an unstamped o1[t] matches no stamped one
 		if (!e) r.error(code::parse_error, "Failed to parse term");
-		else    r = e;
+		else    r = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1100,11 +1103,10 @@ result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simpli
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula or term");
 		}
 		e = tau::trim(e);
-		// Classify io_vars like get_formula does, so the same text yields
-		// the same tree through either entry.
-		if (tau::get(e).is(tau::wff))
-			e = resolve_io_vars<node>(
-				*definitions<node>::instance().get_io_context(), e);
+		// Classify io_vars like get_formula and get_term do, so the same
+		// text yields the same tree through every entry.
+		e = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
 		if (!e) r.error(code::internal_error, "Failed to parse formula or term");
 		else    r = e;
 		DBG(assert(r.is_well_formed());)
@@ -1228,11 +1230,19 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		bool e = is_term(expr), t = is_term(that), w = is_term(with);
 		if ((e && e != t) || (e && e != w) || (!e && t != w))
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// the three against one context, so a stream matches itself
+		// whichever entry parsed it
+		const auto& ctx = *definitions<node>::instance().get_io_context();
+		expr = resolve_io_vars<node>(ctx, expr);
+		that = resolve_io_vars<node>(ctx, that);
+		with = resolve_io_vars<node>(ctx, with);
 		tref s = tau::get(expr).substitute(that, with);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else {
 			LOG_TRACE << "substitute/s: " << LOG_FM(s);
 			r = s;
+			if (s == expr && that != with)
+				r.warning("the pattern does not occur in the expression");
 		}
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -1252,10 +1262,14 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		// pair's replacement is re-matched by another pair, so {x/y, y/x}
 		// swaps instead of collapsing both variables into one.
 		bool e = is_term(expr);
+		const auto& ctx = *definitions<node>::instance().get_io_context();
+		expr = resolve_io_vars<node>(ctx, expr);
 		subtree_map<node, tref> changes;
-		for (auto [that, with] : that_with) {
-			if (!that || !with)
+		for (auto [raw_that, raw_with] : that_with) {
+			if (!raw_that || !raw_with)
 				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+			tref that = resolve_io_vars<node>(ctx, raw_that);
+			tref with = resolve_io_vars<node>(ctx, raw_with);
 			bool t = is_term(that), w = is_term(with);
 			if ((e && e != t) || (e && e != w) || (!e && t != w))
 				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);

@@ -94,6 +94,8 @@ add_repl_test(ba_options-nlang_provider_flag_bad_word "get nlang-provider"
 	ENV ${_llm_env} FLAGS --nlang-provider nobody)
 add_repl_test(ba_options-nlang_text_is_not_a_flag "enable nlang-model"
 	"takes a value, not a flag" NO_FAIL_REGEX NO_TRACE ENV ${_llm_env})
+add_repl_test(ba_options-nlang_cache_max "set nlang-cache-max 16. get nlang-cache-max"
+	"nlang-cache-max: *16" NO_TRACE ENV ${_llm_env})
 add_repl_test(ba_options-nlang_max_tokens "set nlang-max-tokens 512"
 	"nlang-max-tokens: *512" NO_TRACE ENV ${_llm_env})
 add_repl_test(ba_options-nlang_max_tokens_default "get nlang-max-tokens"

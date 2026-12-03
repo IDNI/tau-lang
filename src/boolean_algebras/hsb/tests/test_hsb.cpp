@@ -231,6 +231,16 @@ TEST_SUITE("hsb — basic construction") {
 
 TEST_SUITE("hsb — halfspace pool") {
 
+	// A halfspace has one dimension however it was written: trailing zero
+	// coefficients do not make another constant or another hash.
+	TEST_CASE("trailing zero coefficients are one halfspace") {
+		auto one = make_hs({1.0}, 0.0);
+		auto padded = make_hs({1.0, 0.0}, 0.0);
+		CHECK(one == padded);
+		CHECK(one.content_hash() == padded.content_hash());
+		CHECK(one.root_halfspace().dimension() == 1);
+	}
+
 	using idni::tau_lang::hsb_halfspace_pool;
 
 	// Make a raw halfspace value (not wrapped in an hsb tree).
