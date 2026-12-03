@@ -234,7 +234,7 @@ endif()
 # comparisons with its parts) is written as that conjunction.
 add_repl_test(ltl_refinement-qlt_join_side_is_refused
 	"realizable F(o1[t]:qlt < (o2[t]:qlt | o3[t]:qlt))"
-	"The type :qlt is not a Boolean algebra" NO_FAIL_REGEX NO_TRACE REQUIRES qlt)
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE REQUIRES qlt)
 add_repl_test(ltl_refinement-qlt_two_bounds_is_realizable
 	"realizable F(o1[t]:qlt < o2[t]:qlt && o1[t]:qlt < o3[t]:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)

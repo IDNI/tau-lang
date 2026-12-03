@@ -448,6 +448,17 @@ public:
 			return true;
 		});
 		if (!whole) return std::nullopt;
+		// a typed 0 or 1 of qlt is the rational 0 or 1: a cell end too
+		for (tref k : tau::get(fm).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& (t[0].is(tau::bf_f) || t[0].is(tau::bf_t))
+				&& (ba_descriptor<qlt, node>::owns_type(
+					t.get_ba_type())
+				|| ba_descriptor<qlt, node>::owns_type(
+					t[0].get_ba_type())); }))
+			ends.push_back(qlt_rational(
+				tau::get(k)[0].is(tau::bf_t) ? 1 : 0, 1));
 		return sorted_unique(std::move(ends));
 	}
 
@@ -1210,7 +1221,9 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 		if (!e) return nullptr;
 		excluded.push_back(e);
 	}
-	if (lower.empty() || upper.empty()) return nullptr;
+	// Bounds on one side only: the order has no ends, so infinitely many
+	// points satisfy them, whatever finitely many points are excluded.
+	if (lower.empty() || upper.empty()) return tau::_T();
 	if (!excluded.empty()) {
 		// With every bound of one side strict the interval is open there,
 		// so it is empty or infinite and the excluded points do not matter.
@@ -1225,6 +1238,35 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 					out.push_back(tau::build_bf_lt(l, u));
 			return tau::build_wff_and(out);
 		}
+		// One side a single closed bound p: the interval is non-empty
+		// when every bound of the other side is below p (strictly for a
+		// strict one), and it holds more than p when every one is
+		// strictly below p; with only p left, p must not be excluded.
+		auto single_closed = [&](const auto& one, const auto& many,
+			bool one_is_upper) -> tref
+		{
+			const auto& [p, ps] = one.front();
+			trefs nonempty, wide, kept;
+			for (const auto& [q, qs] : many) {
+				nonempty.push_back(one_is_upper
+					? (qs ? tau::build_bf_lt(q, p)
+						: tau::build_bf_lteq(q, p))
+					: (qs ? tau::build_bf_lt(p, q)
+						: tau::build_bf_lteq(p, q)));
+				wide.push_back(one_is_upper ? tau::build_bf_lt(q, p)
+					: tau::build_bf_lt(p, q));
+			}
+			for (tref e : excluded) kept.push_back(tau::build_bf_neq(p, e));
+			return tau::build_wff_and(tau::build_wff_and(nonempty),
+				tau::build_wff_or(tau::build_wff_and(wide),
+					tau::build_wff_and(kept)));
+		};
+		if (upper.size() == 1 && !upper.front().second
+			&& lower.size() > 1)
+			return single_closed(upper, lower, true);
+		if (lower.size() == 1 && !lower.front().second
+			&& upper.size() > 1)
+			return single_closed(lower, upper, false);
 		if (lower.size() != 1 || upper.size() != 1) return nullptr;
 		const auto& [l, ls] = lower.front();
 		const auto& [u, us] = upper.front();

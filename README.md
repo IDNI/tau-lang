@@ -3098,7 +3098,9 @@ not a Boolean algebra: its quantifiers are decided by qlt's own elimination
 (`qlt_omcat_qe`), not by the Boolean-algebra pipeline.
 
 A `qlt` value is one rational number.  A constant is a rational, for
-example `{1/2}:qlt`, or a name in braces:
+example `{1/2}:qlt`, or a name in braces.  A number needs no braces where the
+grammar reads numbers without them (`x:qlt < 1/2`, `x:qlt = 0.5`,
+`x:qlt > 3`; see numbers without braces): it is the same rational:
 
 ```
 { 1/3 }:qlt            -- the rational 1/3

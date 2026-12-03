@@ -132,14 +132,16 @@ add_repl_test(ba_paths-tau_constant_indexed_recurrence_without_base_case
 	"semantic error" NO_TRACE NO_FAIL_REGEX TIMEOUT 60)
 
 # Between several bounds with one side strict the interval is empty or
-# infinite, so an excluded point does not keep the quantifier; with every
-# bound closed the single-point case keeps it.
+# infinite, so an excluded point does not keep the quantifier.
 add_repl_test(ba_paths-qlt_qelim_several_lower_bounds
 	"qelim ex x:qlt (y:qlt < x && w:qlt < x && x < z:qlt && x != {1}:qlt)"
 	"%1[^\r\n]*: y < z && w < z" NO_TRACE FAIL_REGEX "ex b")
+# with every bound closed and one upper bound the single-point case is
+# exact: the point z must not be the excluded 1 unless the interval is wider
 add_repl_test(ba_paths-qlt_qelim_closed_bounds_keep_the_point
 	"qelim ex x:qlt (y:qlt <= x && w:qlt <= x && x <= z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: ex b1 " NO_TRACE)
+	"%1[^\r\n]*: z !< w && z !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y < z && w < z\\)[\r\n]" NO_TRACE
+	FAIL_REGEX "ex b|Error")
 # qlt eliminates one variable at a time; a binder of another variable at the
 # top of the conjuncts it reads is one of them, not that variable's
 # quantifier. `ex w all z (...)` is T (w = y), not `all w (...)`; the
@@ -150,7 +152,7 @@ add_repl_test(ba_paths-qlt_qelim_binder_of_another_variable
 	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_keeps_bounds_under_another_binder
 	"qelim ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt))"
-	"%1[^\r\n]*: [^\r\n]*w < \\{ 1 \\}:qlt" NO_TRACE)
+	"%1[^\r\n]*: w != \\{ 9 \\}:qlt && w < \\{ 1 \\}:qlt && w !< \\{ 0 \\}:qlt[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
 	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt)))"
 	"%1[^\r\n]*: F[\r\n]" NO_TRACE)

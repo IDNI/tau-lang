@@ -311,7 +311,11 @@ result<tref> normalize_ba(tref fm) {
 	auto push_negation = [&](tref n) {
 		const tau& t = tau::get(n);
 		// Push negation into constants
-		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)) {
+		// (not into a point of an order that is no Boolean algebra,
+		// qlt: its complement is a set, no value)
+		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)
+			&& !pack_type_is_non_aba_omcat<node>(t[0][0].get_ba_type()))
+		{
 			const auto c = ~t[0][0].get_ba_constant();
 			return tau::get_ba_constant(c, t.get_ba_type());
 		}
@@ -442,9 +446,9 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 	subtree_map<node, tref> changes;
 	// Search both operands (not just the LHS) for the target variable, so
 	// "y = x" (variable on the RHS) is transformed the same way as "x = y".
-	// Points of a dense order (qlt) are no Boolean algebra: `a = b` is
-	// `a <= b && b <= a` and `a != b` is `a < b || b < a`, the var's own
-	// side last, with no xor against 0.
+	// Points of a dense order (qlt) are no Boolean algebra: `x = k` is the
+	// interval `k <= x <= k` and `x != k` is `x < k || k < x`, with no xor
+	// against 0.
 	const bool points = pack_type_is_non_aba_omcat<node>(
 		find_ba_type<node>(var));
 	auto var_last = [&](tref a, tref b) {
@@ -455,8 +459,7 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		if (eq && tau::get(eq).find_top(has_var)) {
 			auto [k, x] = var_last(tau::get(eq).first(),
 				tau::get(eq).second());
-			changes[eq] = tau::trim(tau::build_wff_and(
-				tau::build_bf_lteq(k, x), tau::build_bf_lteq(x, k)));
+			changes[eq] = tau::trim(tau::build_bf_interval(k, x, k));
 		}
 		for (tref neq_ref : t.select_all(is<node, tau::bf_neq>)) {
 			if (!tau::get(neq_ref).find_top(has_var)) continue;

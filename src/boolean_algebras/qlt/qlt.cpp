@@ -214,6 +214,9 @@ std::optional<qlt_rational> qlt_pick_point(
 	const std::optional<qlt_rational>& hi,
 	const std::vector<qlt_rational>& used)
 {
+	// only numeric bounds: a named point or an infinity has no place
+	if ((lo && !lo->is_finite()) || (hi && !hi->is_finite()))
+		return std::nullopt;
 	auto is_used = [&](const qlt_rational& r) {
 		return std::find(used.begin(), used.end(), r) != used.end();
 	};

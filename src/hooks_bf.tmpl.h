@@ -585,6 +585,9 @@ tref get_hook<node>::cte_binary(const node& v, const tref* ch, size_t len,
 	HOOK_LOGGING(log("cte_binary", v, ch, len, right);)
 	auto type_l = arg1(ch).get_ba_type();
 	auto type = type_l ? type_l : arg2(ch).get_ba_type();
+	// a point type (qlt) has no Boolean operation: nothing is computed
+	if (pack_type_is_non_aba_omcat<node>(type))
+		return tau::get_raw(v, ch, len, right);
 	return cte_fold(v, ch, len, right, op(arg1(ch).get_ba_constant(),
 		arg2(ch).get_ba_constant()), type);
 }
@@ -595,6 +598,8 @@ tref get_hook<node>::cte_neg(const node& v, const tref* ch, size_t len,
 	tref right)
 {
 	HOOK_LOGGING(log("cte_neg", v, ch, len, right);)
+	if (pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
+		return tau::get_raw(v, ch, len, right);
 	return cte_fold(v, ch, len, right, ~arg1(ch).get_ba_constant(),
 		arg1(ch).get_ba_type());
 }
