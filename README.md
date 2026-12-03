@@ -3714,19 +3714,12 @@ given to `valid` takes `explicit_valid`, which swaps every polarity. The
 operand of a past operator is asked from its own deepest lookback on, and
 gets its own guard. Under `--ltl-semantics finite` nothing is shifted.
 
-Before all this, `explicit` expands every call of a definition with the
-definitions of the specification and the stored ones, as `sat` does, and
-reads the expanded formula; it prints that formula, without the
-definitions, after the line "every call expanded by its definition, the
-definitions left out:". A call is refused, by name, when it cannot be
-expanded to a closed formula (no definition of its name and number of
-arguments, a recurrence called without a fixed index, an expansion that
-fails or leaves a parameter of a definition free), and when the expanded
-formula would not be the one the engine decides today: in a clause
-that reads forward the engine delays the clause before it expands the call,
-and not the body of the definition, and it simplifies a definition when it
-is defined (`h(x) := x = x` is `h(x) := T`), so a read the simplification
-drops no longer delays its statement.
+`explicit` does not rewrite a formula that calls a definition, whether
+the definition is in the specification or stored, a recurrence included:
+it refuses with "not rewritten: explicit does not rewrite a formula with
+definition calls (...)", naming the first call. Expand the calls by hand,
+or write the formula without them. Reading a call through its definitions
+and expanding it both changed the verdict of some formulas.
 
 `explicit` refuses, with "not rewritten: ...", every shape where it cannot
 keep the verdicts: a definition that reads back or holds a past operator, a
@@ -4253,9 +4246,9 @@ corresponds to the repo commit.
 * `clear|c`: clears the screen.
 
 * `whatis <tau|term|repl_history>`: shows the inferred type of an expression.
-* `explicit <tau|repl_history>`: prints the specification, with every call
-  of a definition expanded, with the start each of its statements has today
-  written into it; `explicit_valid` reads
+* `explicit <tau|repl_history>`: prints the specification with the start
+  each of its statements has today written into it, and refuses one that
+  calls a definition; `explicit_valid` reads
   it as `valid` does (see
   [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 

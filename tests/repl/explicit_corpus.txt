@@ -42,14 +42,19 @@ sat T | ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])
 
 # seventh review: a call reads a stream only through its body
 sat T refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
-sat T | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
+sat T refused | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
 
-# eighth review: calls are expanded first; a clock or a read in the body of
-# a definition beside a forward read is refused, and an unused argument
-# that reads back no longer guards the statement
+# eighth and ninth reviews: a formula with a definition call is refused
 sat T refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))
-sat T | h(x):=[t=0]. F h(o2[t-1])
+sat T refused | h(x):=[t=0]. F h(o2[t-1])
+sat F refused | h(x):=F || T. !h(0)
+sat F refused | h(x):=all y:tau y=x. G h(y)
+sat T refused | p(x:sbf):=x=0. x!=0 && p(0:sbf)
+sat F refused | keep(x:bv[1]):=T. keep(o1[t]:bv[1]) && o1[t]!=0 && o1[t]!=1
+sat T refused | h(x):=F. h(x):=T. G h(0)
+sat F refused | k(0):=F. k(x):=T. G k(0&1)
+sat T refused | h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])

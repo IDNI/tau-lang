@@ -419,48 +419,24 @@ TEST_SUITE("rewrite_explicit_time") {
 			"o3[t-2] = 0)." );
 	}
 
-	// review c16-16: a definition stored apart (the REPL's session) counts
-	// as the specification's own, and is not part of the result: its calls
-	// are expanded (eighth review)
-	TEST_CASE("definitions stored apart") {
-		tref g = written("g(y) := y = 0. T");
-		tref h = written("h(y) := o1[t-1] = y. T");
-		REQUIRE( g != nullptr );
-		REQUIRE( h != nullptr );
-		trefs defs{ tau::get(g).find_top(is<node_t, tau::rec_relation>),
-			tau::get(h).find_top(is<node_t, tau::rec_relation>) };
-		auto r = rewrite_explicit_time<node_t>(written("G g(o1[t-1])"),
-			false, defs);
-		REQUIRE( r.has_value() );
-		CHECK( early_time_str<node_t>(r.value()) == "always o1[t] = 0." );
-		CHECK( !rewrite_explicit_time<node_t>(written("G h(0)"), false,
-			defs).has_value() );
-		// a definition of g with two arguments does not hide the stored
-		// g with one, which reads back (second review)
-		CHECK( !rewrite_explicit_time<node_t>(written("g(x, z) := x = z. "
-			"G g(0)"), false, trefs{ tau::get(written("g(y) := o1[t-1] = y. "
-			"T")).find_top(is<node_t, tau::rec_relation>) }).has_value() );
-		// a stored indexed head and a stored head with an argument pattern
-		// are not hidden by a definition of the same name either (third
-		// review): both read back, both are refused
-		CHECK( !rewrite_explicit_time<node_t>(written("g(y) := y = 0. "
-			"G g[0](0)"), false, trefs{ tau::get(written("g[0](y) := "
-			"o1[t-1] = y. T")).find_top(is<node_t, tau::rec_relation>) })
-			.has_value() );
-		CHECK( !rewrite_explicit_time<node_t>(written("h(1) := T. G h(0)"),
-			false, trefs{ tau::get(written("h(0) := o1[t-1] = 0. T"))
-			.find_top(is<node_t, tau::rec_relation>) }).has_value() );
-		// a head is no call: a definition g(x, z) beside a stored g(y)
-		// that reads back calls nothing, and is kept (fourth review); the
-		// definition is left out, as every definition is
-		auto kept = rewrite_explicit_time<node_t>(written("g(x, z) := x = z. "
-			"T"), false, trefs{ tau::get(written("g(y) := o1[t-1] = y. T"))
-			.find_top(is<node_t, tau::rec_relation>) });
-		REQUIRE( kept.has_value() );
-		CHECK( early_time_str<node_t>(kept.value()) == "T." );
-		// without them the call is refused, as before
-		CHECK( !rewrite_explicit_time<node_t>(written("G g(o1[t-1])"))
-			.has_value() );
+	// a call of a definition is refused (ninth review: expanding it changed
+	// verdicts), whether the definition is in the specification or not; a
+	// definition no formula calls is kept with the specification
+	TEST_CASE("definition calls are refused") {
+		for (const char* src : { "g(y) := y = 0. G g(o1[t-1])",
+			"G g(o1[t-1])", "h(x) := [t = 0]. F h(o2[t-1])",
+			"h(x) := F || T. !h(0)",
+			"h[0](x) := x = 0. h[n](x) := h[n-1](x). G h[2](o1[t])" })
+		{
+			CAPTURE(src);
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			REQUIRE( !r.has_value() );
+			std::stringstream os;
+			r.report().print(os);
+			CHECK( os.str().find("explicit does not rewrite a formula with "
+				"definition calls") != std::string::npos );
+		}
+		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
 	}
 
 	TEST_CASE("finite traces: guarded, never shifted") {
