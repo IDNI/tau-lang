@@ -331,6 +331,37 @@ tref widen_term(tref bf_node, size_t base_w, size_t W, bv_width_memo* memo) {
 
 /**
  * @internal
+ * @brief Tell whether an atom side is bare storage (a `variable`, possibly
+ * parenthesised).
+ *
+ * A `variable` covers io_vars and uninterpreted constants alike (see
+ * the `variable` rule of parser/tau.tgf, `variable => (uconst | io_var | var_name) [
+ * member_path ] [ typed ]` -- so no separate uconst check is needed),
+ * possibly under one or more transparent `bf_parenthesis` wrappers. A
+ * user-cast side (`bf_cast`) is deliberately NOT bare storage: a cast is
+ * an independent sub-computation boundary, not the
+ * declared storage target itself.
+ *
+ * @tparam node Tree node type.
+ * @param side A `bf` side of a `bf_eq`/`bf_neq` atom.
+ * @return `true` iff the side is a `variable` under zero or more `bf_parenthesis` wrappers.
+ * @endinternal
+ */
+template <NodeType node>
+bool is_bare_storage_side(tref side) {
+	using tau = tree<node>;
+
+	tref cur = side;
+	for (;;) {
+		const tau& op = tau::get(cur)[0];
+		if (op.value.nt != tau::bf_parenthesis)
+			return op.value.nt == tau::variable;
+		cur = op.child(0);
+	}
+}
+
+/**
+ * @internal
  * @brief Width of a `bf_cast` node's operand, or `0` when it cannot be
  * determined.
  *
@@ -365,8 +396,8 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
  * operator node on the way down is typed `bv[W]`, and every leaf either is
  * wrapped in a `(bv[W])` cast or is itself a constant already typed
  * `bv[W]` -- i.e. exactly the shape `widen_term(..., W)` produces for the
- * "extend-all-sides" atom rule (every atom: comparisons, `bf_interval`,
- * equations). `saw_widening_cast` is an in/out accumulator set to `true` as
+ * "extend-all-sides" atom rules (comparisons, `bf_interval`, both-compound
+ * equality). `saw_widening_cast` is an in/out accumulator set to `true` as
  * soon as a `(bv[W])` cast over a *strictly narrower* operand is seen
  * anywhere; the caller requires it (see widen_atom) before accepting
  * saturation.
@@ -378,9 +409,14 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
  * zero-extended narrower one" -- re-running it on an already-widened,
  * non-truncated comparison would blindly re-sum already-wide cast-boundary
  * widths (e.g. a bf_mul of two already-(bv[W])-cast operands recomputes to
- * W+W, not W) and inflate without bound under repeated application. Every atom,
- * an equation included, has the extend-all-sides shape, so this guard is
- * what makes widen_atom idempotent.
+ * W+W, not W) and inflate without bound under repeated application. The
+ * truncating-assignment shape never satisfies this check (its untouched
+ * bare side is a `variable`, which is never saturated), which is correct:
+ * that shape's idempotency is already handled correctly by needed_width's
+ * own recomputation (the outer truncating cast is itself a boundary
+ * matching base_w, so W == base_w naturally on a second call) -- see the
+ * "idempotent (assignment shape)" test in
+ * boolean_algebras/bv/tests/test_bv_widening.cpp.
  *
  * Per node kind:
  *
@@ -575,10 +611,26 @@ result<tref> widen_atom(tref atom) {
 			"bv-widening: required width exceeds bv-max-width",
 			{{ label::limit, bv_max_width }, { label::width, W }});
 
-	// Step 4: every atom, an equation included -- extend every side
-	// exactly, no truncation. An equation is an equality, not an
-	// assignment: `o = e` compares o with the exact value of e, and a
-	// wrapped store is written with its cast, `o = (bv[8]) e`.
+	// Step 4: bf_eq/bf_neq with exactly one bare-storage side --
+	// truncating "assignment" semantics: the bare side is untouched, the
+	// other side is elaborated at W and truncated back to base_w.
+	if (!is_interval
+			&& (n.value.nt == tau::bf_eq || n.value.nt == tau::bf_neq)) {
+		const bool bare0 = is_bare_storage_side<node>(sides[0]);
+		const bool bare1 = is_bare_storage_side<node>(sides[1]);
+		if (bare0 != bare1) {
+			const size_t other_i = bare0 ? 1 : 0;
+			tref wide_other = widen_term<node>(sides[other_i], base_w, W, &memo);
+			tref truncated = build_bf_cast<node>(wide_other,
+				bv_type_id<node>(base_w));
+			tref l = bare0 ? sides[0] : truncated;
+			tref rhs = bare0 ? truncated : sides[1];
+			return r.with_value(tau::get(n.get_type(), l, rhs));
+		}
+	}
+
+	// Step 5: comparisons, bf_interval, and both-compound equality --
+	// extend every side exactly, no truncation.
 	trefs new_sides;
 	new_sides.reserve(nsides);
 	for (size_t i = 0; i < nsides; ++i)

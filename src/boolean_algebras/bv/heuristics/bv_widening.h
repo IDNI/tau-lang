@@ -54,8 +54,7 @@
 namespace idni::tau_lang {
 
 /// Opt-in exact bitvector arithmetic: atoms are elaborated to compute at
-/// the minimum overflow-free width; nothing is cut down unless a cast says
-/// so, an equation included.
+/// the minimum overflow-free width and truncate at the output assignment.
 /// Default false = modular semantics, pass fully inert.
 /// NOT thread-safe (single-threaded library assumption, as bv_blasting).
 inline bool bv_widening = false;
@@ -178,14 +177,23 @@ tref widen_term(tref bf_node, size_t base_w, size_t W,
  * @brief Elaborate one bv-family atomic formula per the `bv_widening`
  * mode's rules (README, "Exact (widened) arithmetic mode"): compute the
  * atom's overflow-free width `W` (via `needed_width` on every side), then
- * extend every side exactly: every side is rebuilt with
- * `widen_term(side, base_w, W)` and the atom is reassembled with the same
- * nt, so all sides end up typed `bv[W]`, with no truncation. This holds for
- * comparisons (`bf_lt`, `bf_nlt`, `bf_lteq`, `bf_nlteq`, `bf_gt`, `bf_ngt`,
- * `bf_gteq`, `bf_ngteq`), `bf_interval`, and equations (`bf_eq`,
- * `bf_neq`) alike: an equation is an equality, not an assignment, so
- * `o = e` compares `o` with the exact value of `e`; a wrapped store is
- * written with its cast, `o = (bv[8]) e`.
+ * either extend every side exactly or extend one side and wrap it in a
+ * truncating cast:
+ *
+ *  - **Comparisons** (`bf_lt`, `bf_nlt`, `bf_lteq`, `bf_nlteq`, `bf_gt`,
+ *    `bf_ngt`, `bf_gteq`, `bf_ngteq`), **`bf_interval`**, and an
+ *    **equality/inequality between two compound sides**: every side is
+ *    rebuilt with `widen_term(side, base_w, W)` and the atom is
+ *    reassembled with the same nt -- both/all sides end up typed `bv[W]`,
+ *    exactly, with no truncation.
+ *  - **`bf_eq`/`bf_neq` with exactly one bare-storage side** (a
+ *    `variable` -- which covers io_vars and uninterpreted constants
+ *    alike, they all parse into `tau::variable`, see the `variable` rule
+ *    of `parser/tau.tgf`, possibly under transparent `bf_parenthesis`
+ *    wrappers): the bare side is left completely untouched, the other
+ *    side is elaborated at `W` via `widen_term`, and the result is
+ *    wrapped in a truncating `build_bf_cast<node>(..., bv_type_id<node>(
+ *    base_w))` -- "assignment" semantics.
  *
  * @tparam node Tree node type.
  * @param atom A node ref whose own nt is one of `bf_eq`, `bf_neq`,
@@ -207,7 +215,11 @@ tref widen_term(tref bf_node, size_t base_w, size_t W,
  *   fresh, never-widened atom such as `{16}*{16} <= {10}` widenable);
  *   any side is opaque to `needed_width` (a `bf_ref`/`capture`/...
  *   subterm the pass cannot reason about); or the computed `W` equals the
- *   atom's already-declared width.
+ *   atom's already-declared width (this is what makes repeated application
+ *   idempotent for the truncating-assignment shape specifically, since the
+ *   outer truncating cast resets the rebuilt atom's own auto-propagated
+ *   type back down to `base_w` -- the saturation guard above never matches
+ *   that shape, because its untouched bare side is never "saturated").
  *   Returns no value, carrying a `code::out_of_range` error (the `{label::limit,
  *   ...}`/`{label::width, ...}` attrs give the cap and the required width),
  *   when the computed `W` exceeds `bv_max_width` (the cap itself is
@@ -215,16 +227,16 @@ tref widen_term(tref bf_node, size_t base_w, size_t W,
  *
  * @par Example
  * @code{.cpp}
- * // Equation: "o:bv[8] = min(x * y, {200})" needs W = 16 (the product).
- * // Both sides are extended, o included, giving
- * //   (bv[16]) o = min((bv[16]) x*(bv[16]) y, {200}:bv[16])
- * // (see boolean_algebras/bv/tests/test_bv_widening.cpp, "an equation is
- * // exact").
+ * // Assignment shape: "o:bv[8] = min(x * y, {200})" needs W = 16 (the
+ * // product). o is bare storage and stays untouched; the other side is
+ * // computed at 16 bits and truncated back once, giving
+ * //   o = (bv[8]) min((bv[16]) x*(bv[16]) y, {200}:bv[16])
+ * // (see boolean_algebras/bv/tests/test_bv_widening.cpp, "assignment truncation").
  * tref src = tree<node_t>::get("o:bv[8] = min(x * y, { 200 })",
  *     tau::get_options{ .parse = { .start = tau::wff } }).value();
  * tref atom = tree<node_t>::get(src).find_top(is<node_t>(tau::bf_eq));
  * tref wide = widen_atom<node_t>(atom).value_or(nullptr);
- * CHECK( tree<node_t>::get(wide).get_ba_type() == bv_type_id<node_t>(16) );
+ * CHECK( tree<node_t>::get(wide).get_ba_type() == bv_type_id<node_t>(8) );
  * CHECK( widen_atom<node_t>(wide).value_or(nullptr) == wide ); // idempotent
  *
  * // Comparison shape: "x:bv[8] * y <= z" extends every side to bv[16] and
