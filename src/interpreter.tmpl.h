@@ -4161,6 +4161,9 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 	// (inputs_as_written_, plan_update)
 	if (read != value) {
 		tref m_read = unpack_tau_constant<node>(read);
+		// a value the run's values make false is built as the bare 0,
+		// no `{ }` block: it is the formula F
+		if (!m_read && tau::get(read).equals_0()) m_read = tau::_F();
 		tref m_value = unpack_tau_constant<node>(value);
 		if (m_read && m_value) inputs_as_written_.emplace_back(
 			tau::geth(m_read), tau::geth(m_value));
