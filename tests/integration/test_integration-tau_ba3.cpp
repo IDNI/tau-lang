@@ -178,6 +178,7 @@ TEST_CASE("the run value scope is counted per thread") {
 		std::thread worker([&] {
 			outside = run_values_depth;
 			run_values_scope nested;
+			run_values_scope nested2;
 			inside = run_values_depth;
 		});
 		worker.join();
@@ -185,6 +186,6 @@ TEST_CASE("the run value scope is counted per thread") {
 	}
 	CHECK(run_values_depth == 0);
 	CHECK(outside == 0);
-	CHECK(inside == 1);
+	CHECK(inside == 2);
 }
 
