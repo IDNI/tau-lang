@@ -1,0 +1,28 @@
+#!/bin/sh
+# An ltlsynt that refuses a verdict call without --decompose=WANT, WANT
+# being TAU_STUB_DECOMPOSE (default no). It says what it got and exits 2,
+# so tau answers UNKNOWN; otherwise it runs the real ltlsynt found on PATH.
+# The game printout and --version go through unchecked.
+want=${TAU_STUB_DECOMPOSE:-no}
+check=yes got=
+for a in "$@"; do
+	case "$a" in
+		--print-game-hoa|--version) check=no ;;
+		--decompose=*) got=${a#--decompose=} ;;
+	esac
+done
+if [ $check = yes ] && [ "$got" != "$want" ]; then
+	echo "decompose stub: --decompose=$want wanted, got '$got'" >&2
+	exit 2
+fi
+self=$(cd "$(dirname "$0")" && pwd)
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+	[ -n "$d" ] || continue
+	[ "$(cd "$d" 2>/dev/null && pwd)" = "$self" ] && continue
+	if [ -x "$d/ltlsynt" ]; then IFS=$old_ifs; exec "$d/ltlsynt" "$@"; fi
+done
+IFS=$old_ifs
+echo "decompose stub: no real ltlsynt found" >&2
+exit 2

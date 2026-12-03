@@ -446,9 +446,11 @@ TEST_SUITE("ltlsynt decomposition") {
 		CHECK(c.value().realizable);
 	}
 
-	// With o an input the system cannot break the assumption, and a
-	// cannot predict j: UNREALIZABLE, decomposed or not.
-	TEST_CASE("[DECOMPOSE-02] the unrealizable neighbour stays so"
+	// Control, passes with and without the fix: with o an input the
+	// system cannot break the assumption, and a cannot predict j:
+	// UNREALIZABLE, decomposed or not. That an explicit yes reaches
+	// ltlsynt is tested in tests/repl/commands/test_repl-ltlsynt_decompose.
+	TEST_CASE("[DECOMPOSE-02] control: the unrealizable neighbour stays so"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const std::string f =

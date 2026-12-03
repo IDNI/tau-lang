@@ -4479,8 +4479,8 @@ table of LTL synthesis options. Off or empty by default.
 * `ltl-semantics`, `ltl-minimize-strategy`, `ltl-verify-strategy`,
 `ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`: how a temporal
 formula is read and how `ltlsynt` builds a strategy, as in the table of
-[LTL synthesis options](#synthesis-algorithms). `infinite`, off, off and the
-ltlsynt defaults by default.
+[LTL synthesis options](#synthesis-algorithms). `infinite`, off, off, the
+ltlsynt defaults and `no` by default.
 
 * `ltl-parameters`: `existential` or `universal`, how the uninterpreted
 constants of a program-set expression are read (see
