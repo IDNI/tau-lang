@@ -3872,8 +3872,13 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 				"specification reads, and the run has no value for it; "
 				"the input is refused",
 				{{label::value, TAU_TO_STR(c)}});
-		auto chose = r.merge_take(choose_constant_at_first_sight(c));
-		if (!chose) return r;
+		// A name neither the run nor its specification has: devel reads
+		// it as written, a label of the input, and 53 cases of the suites
+		// pin that (inputs `<:x> = 0`, `<:y> = 0` copied as distinct
+		// values). Choosing it here (choose_constant_at_first_sight, kept
+		// for the owner's ruling) would read them all as T. Until the
+		// owner rules, it is left as written.
+		continue;
 	}
 	tref read = read_chosen_constants_deep<node>(value, chosen_constants());
 	// the input as written, kept beside it: an update read at the run's

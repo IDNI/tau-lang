@@ -1111,11 +1111,8 @@ add_repl_test(realizable_cmd-run_holds_the_constant
 	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
 # A revision of a run the data game plays cannot choose a constant of its
 # own: it is skipped. Accepted, o91 changed value: 1, 0, 0.
-# (run-inputs branch) the input is read at the run's value of the
-# constant before it reaches the update stream: an update the value
-# makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped
-	"o90\\[2\\] := 1"
+	"no update was performed"
 	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o91\\[[0-9]+\\] :=|rror" REQUIRES ltlsynt)
 
@@ -1367,8 +1364,6 @@ add_multiline_repl_test(realizable_cmd-update_replaces_the_part_of_a_chosen_cons
 	FAIL_REGEX "<:c> := 1|no update|rror")
 # The streams of a revision are those of the run and of the update as given:
 # a value can drop a stream from a formula, and the run stopped writing it.
-# (run-inputs branch) the input is read at the first-sight value of <:c>,
-# 0, and the update keeps the stream o2 it names as written.
 add_multiline_repl_test(realizable_cmd-update_writes_a_stream_its_constant_frees
 	"o2\\[1\\] := 0.*o3\\[1\\] := 1.*o2\\[2\\] := 0.*o3\\[2\\] := 1"
 	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
@@ -1516,13 +1511,6 @@ add_multiline_repl_test(realizable_cmd-run_input_reads_the_chosen_constant
 	"<:c> := 0.*o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0"
 	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
 	FAIL_REGEX "rror")
-# A constant an input names before the run has chosen it is chosen there,
-# once, and kept (not ruled by the owner: 0 of its type, as a constant the
-# specification leaves free): { <:a> = 0 } is 1, then { <:a> != 0 } is 0.
-add_multiline_repl_test(realizable_cmd-run_input_chooses_a_new_constant_once
-	"<:a> := 0.*o1\\[0\\] := 0.*o1\\[1\\] := 1"
-	STDIN "run 2 steps G ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))\\n<:a>:sbf = 0.\\n<:a>:sbf != 0.\\nq\\n"
-	FAIL_REGEX "rror|<:a> := .*<:a> := ")
 
 # Determinism (owner, 2 December): the same input prints the same text in
 # every run and session. A run prints the values it chose in the order the
@@ -1557,8 +1545,3 @@ add_multiline_repl_test(realizable_cmd-run_input_cannot_contradict_a_block
 	"block of the specification reads an uninterpreted constant"
 	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\nF.\\nq\\n"
 	FAIL_REGEX "o1\\[[0-9]\\] := |<:c> := ")
-# Constants an input names first are printed in the order of its text.
-add_multiline_repl_test(realizable_cmd-run_input_first_sight_in_text_order
-	"<:z> := 0.*<:a> := 0"
-	STDIN "run 1 steps G ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))\\n<:z>:sbf = <:a>:sbf.\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:z> := |<:z> := .*<:z> := |<:a> := .*<:a> := ")
