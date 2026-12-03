@@ -160,5 +160,14 @@ add_multiline_repl_test(ltl_compositional-update_revises_one_part
 # anchor on the frozen stream gave F (review of #281).
 add_repl_test(ltl_compositional-frozen_constant_is_no_anchor
 	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
-	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F" "UNKNOWN" "Error"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F" "UNKNOWN" "Error" "ltl_compositional_parts"
+	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
+# The control: with a stream in place of the frozen constant the same shape
+# is split in two, so the case above is decided with splitting on and keeps
+# its part whole (fifth review: it also passed with splitting off).
+add_repl_test(ltl_compositional-stream_is_an_anchor
+	"realizable G (([t >= 1] || o2[t-1]:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F" "UNKNOWN" "Error"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
