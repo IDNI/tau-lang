@@ -1442,12 +1442,12 @@ add_repl_test(realizable_cmd-constant_member_is_a_constant
 # function of the specification alone: the same after either primer, and
 # through a history entry, whose printed order follows the session.
 add_multiline_repl_test(realizable_cmd-constant_value_after_primer_a_via_history
-	"<:c> := \\{ a \\}.*o\\[0\\] := a"
-	STDIN "{a}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\x25.\\nq\\nq\\n"
+	"steps %[.].*<:c> := \\{ a \\}.*o\\[0\\] := a"
+	STDIN "{a}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := \\{ b|o\\[0\\] := b|<:c> := .*<:c> := ")
 add_multiline_repl_test(realizable_cmd-constant_value_after_primer_b_via_history
-	"<:c> := \\{ a \\}.*o\\[0\\] := a"
-	STDIN "{b}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\x25.\\nq\\nq\\n"
+	"steps %[.].*<:c> := \\{ a \\}.*o\\[0\\] := a"
+	STDIN "{b}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := \\{ b|o\\[0\\] := b|<:c> := .*<:c> := ")
 # A value no candidate written in the specification gives: the run is
 # refused, where the solver picked a' or b' by the session's atoms.
