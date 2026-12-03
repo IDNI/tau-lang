@@ -873,6 +873,7 @@ struct eliminator {
 		std::vector<std::pair<tref, tref>> named; // graph form: p, arg
 		bool cross = false; // typed in the mode of its definition
 		std::vector<size_t> result_types; // declared: definition, call
+		trefs arg_defined; // every argument has a value (strict actuals)
 	};
 
 	// The body formula F(a, r) of the call @p call_bf (a bf holding a
@@ -956,6 +957,11 @@ struct eliminator {
 			}
 			if (pty) ex.links.push_back(elim_detail::type_link<node>(a,
 				_0<node>(pty)));
+			// strict actuals: a call has a value only where each of its
+			// arguments has one, used by the body or not (the reading of
+			// the design notes; see the report)
+			if (elim_detail::may_be_undefined<node>(a))
+				ex.arg_defined.push_back(elim_defined<node>(a, off));
 			subst[p] = a;
 		}
 		F = substitute(F, subst, avoid, m->index_var, m->index);
@@ -1246,6 +1252,8 @@ struct eliminator {
 				_0<node>(ty)));
 		if (!links.empty())
 			res = tau::build_wff_and(tau::build_wff_and(links), res);
+		if (!ex.arg_defined.empty())
+			res = tau::build_wff_and(tau::build_wff_and(ex.arg_defined), res);
 		for (auto it = ex.named.rbegin(); it != ex.named.rend(); ++it)
 			res = tau::build_wff_ex(tau::get(it->first).first(),
 				tau::build_wff_and(tau::get(tau::wff,
