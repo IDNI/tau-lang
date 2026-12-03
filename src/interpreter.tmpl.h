@@ -3893,7 +3893,14 @@ tref interpreter<node>::input_as_written(tref fm) const {
 	for (const auto& [read, written] : inputs_as_written_)
 		if (tree<node>::subtree_equals(read->get(), fm))
 			return written->get();
-	return nullptr;
+	// The update reaches here through the update stream, which may give
+	// it in another but equal form: the inputs of this step as written,
+	// all of them, name its streams.
+	if (inputs_as_written_.empty()) return nullptr;
+	trefs all;
+	for (const auto& [_, written] : inputs_as_written_)
+		all.push_back(written->get());
+	return build_wff_and<node>(all);
 }
 
 /** @internal @copydoc interpreter::keep_run_streams @endinternal */
