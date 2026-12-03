@@ -1163,7 +1163,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// a `typed` child. The default type, tau, needs none.
 				// A time variable (`t` of `o1[t]`, `n` of `f[n]`) is
 				// written without one: the grammar has no type there.
-				if (!pretty_printer_all_types || !t.has_child()
+				// An uninterpreted constant prints its type always: the
+				// name and the type together name the constant, and
+				// `{ <:c> = 0 }:tau` read back names the tau constant,
+				// not the sbf one that was printed.
+				const bool constant = t.has_child()
+					&& get(t.first()).is(uconst_name);
+				if (!(pretty_printer_all_types || constant) || !t.has_child()
 					|| get(t.first()).is(io_var) || pnt == offset
 					|| pnt == offsets || pnt == shift
 					|| pnt == fwd_shift) break;
