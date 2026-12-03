@@ -374,6 +374,18 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	{
 		return qlt_omcat_solve_inequality_system<node_t>(sys, options);
 	}
+
+	/**
+	 * @brief The least or greatest model of @p form over one qlt
+	 * variable (qlt_solve_extreme); an error when there is none although
+	 * solutions exist, or when it cannot be decided.
+	 */
+	static result<std::optional<solution<node_t>>> solve_extreme(
+		tref form, bool maximum)
+	{
+		return qlt_solve_extreme<node_t>(form, maximum,
+			ba_types<node_t>::id(qlt_type<node_t>()));
+	}
 };
 
 } // namespace idni::tau_lang

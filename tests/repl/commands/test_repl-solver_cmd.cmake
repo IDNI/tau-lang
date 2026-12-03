@@ -154,10 +154,13 @@ add_repl_test(solver_cmd-qlt-solve-membership_and_order
 
 add_repl_test(solver_cmd-qlt-solve-neq0
 	"solve x : qlt != {0}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
+# Q has no least or greatest point: no extreme, though solutions exist.
 add_repl_test(solver_cmd-qlt-solve-neq0-min
-	"solve --min (x : qlt != {0}:qlt)." "solution: \\{")
+	"solve --min (x : qlt != {0}:qlt)." "Solutions exist, but no minimum solution was found"
+	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0-max
-	"solve --max (x : qlt != {0}:qlt)." "solution: \\{")
+	"solve --max (x : qlt != {0}:qlt)." "Solutions exist, but no maximum solution was found"
+	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0_neq1
 	"solve x : qlt != {0}:qlt && x : qlt != {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-unsatisfiable

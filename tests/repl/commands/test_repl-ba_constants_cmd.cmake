@@ -147,6 +147,38 @@ add_repl_test(ba_qlt-lgrs_of_points_names_solve "lgrs x:qlt = y"
 	"Use solve to find points that satisfy an equation of points" NO_TRACE
 	FAIL_REGEX "x\\|y|Assertion")
 
+# solve --min / --max of one qlt variable: a closed bound is the extreme, an
+# open bound or none gives no extreme though solutions exist (devel answered
+# a witness for both, e.g. -3 for the minimum of x < -2, 2 for the least
+# point of x >= 7/4). Several variables are not decided: which order of
+# tuples is meant is the owner's call.
+foreach(_c
+	"min@@({7/4}:qlt <= x:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
+	"max@@(x:qlt = {7/4}:qlt || x = {-5/3}:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
+	"max@@({0}:qlt < x:qlt && x <= {1/2}:qlt)@@x := \\{ 1/2 \\}:qlt[\r\n]"
+	"min@@({-5/2}:qlt <= x:qlt && x <= {-1/2}:qlt)@@x := \\{ -5/2 \\}:qlt[\r\n]"
+	"min@@({9223372036854775807}:qlt <= x:qlt)@@x := \\{ 9223372036854775807 \\}:qlt[\r\n]"
+	"min@@(x:qlt < {-2}:qlt)@@Solutions exist, but no minimum solution was found"
+	"max@@(x:qlt < {-2}:qlt)@@Solutions exist, but no maximum solution was found"
+	"min@@(x:qlt < {0}:qlt || x = {2}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@({1/3}:qlt < x:qlt && x < {2/3}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@(x:qlt < {0}:qlt && x > {1}:qlt)@@no solution"
+	"min@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@UNKNOWN: --min and --max of several qlt variables")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _m)
+	list(GET _p 1 _f)
+	list(GET _p 2 _rx)
+	string(MD5 _h "${_m}${_f}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	if(_rx MATCHES "^x :=")
+		set(_fail "Error|Assertion|UNKNOWN|no solution|exist")
+	else()
+		set(_fail "x :=|Assertion")
+	endif()
+	add_repl_test(ba_qlt-solve_${_m}_${_h} "solve --${_m} ${_f}" "${_rx}"
+		NO_TRACE FAIL_REGEX "${_fail}")
+endforeach()
+
 # No operation joins a qlt point and a qint set: the term has one type.
 add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"
 	"Incompatible type information in y, expected :qlt, found :qint"
