@@ -3913,10 +3913,13 @@ result<typename interpreter<node>::update_plan>
 		&& revision_r.value().has_value();
 	htrefs revision;
 	if (revised) revision = std::move(*revision_r.value());
-	if (!tau::get(kept).equals_T())
-		for (htref& alt : revision)
-			alt = tree<node>::geth(unsqueeze_always(
-				tau::build_wff_and(kept, alt->get())));
+	// The parts the update does not touch join each candidate as they
+	// run, once the candidate is built: a goal among them is no running
+	// goal of the revised part that the fallback may give up.
+	auto with_kept = [&](tref fm) {
+		return tau::get(kept).equals_T() ? fm
+			: unsqueeze_always(tau::build_wff_and(kept, fm));
+	};
 	// A revision that gives alternatives is no rejected candidate: its
 	// report, the probes it rejected included, is the update's own.
 	if (revised) r.append(std::move(revision_r).report());
@@ -3989,7 +3992,8 @@ result<typename interpreter<node>::update_plan>
 			if (c && seen.insert(c).second)
 				candidates.push_back({ c, source, last_resort });
 		};
-		for (const htref& alt_h : revision) add(alt_h->get(), nullptr);
+		for (const htref& alt_h : revision)
+			add(with_kept(alt_h->get()), nullptr);
 		// Every always statement of the alternative with the update's
 		// goals: built only when the alternative and the update clause
 		// are conjunctions of always and sometimes statements, as a
@@ -4007,14 +4011,13 @@ result<typename interpreter<node>::update_plan>
 			parts.insert(parts.end(), update_goals.begin(),
 				update_goals.end());
 			if (!parts.empty())
-				add(build_wff_and<node>(parts), alt);
+				add(with_kept(build_wff_and<node>(parts)),
+					with_kept(alt));
 		}
 		// Last, the update with the parts it does not touch: when the data
 		// game refutes every alternative of the revision, a realizable
 		// update is still applied.
-		add(tau::get(kept).equals_T() ? shifted_update
-			: unsqueeze_always(tau::build_wff_and(kept, shifted_update)),
-			nullptr, true);
+		add(with_kept(shifted_update), nullptr, true);
 	}
 	// A candidate the data game does not decide may still have a strategy
 	// another route gives as a safety formula (the qlt synthesis of a
