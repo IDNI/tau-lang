@@ -8,6 +8,10 @@
 include(add_repl_test)
 
 set(_early ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=1)
+# A refusal must stand alone: a rewrite printed after it (a line ending in
+# `.` right after the refusal, such as `T.`) fails the case (fifth review),
+# and so does a crash
+set(_after_refusal "not rewritten[^\r\n]*[\r\n]+[^\r\n]*\\.([\r\n]|$)|Assertion|Segmentation fault|terminate called|core dumped")
 set(_warn "o1\\[t-1\\] is read at step 0, where it does not exist; the atom is false there")
 
 # the always part shifted forward
@@ -105,21 +109,21 @@ add_multiline_repl_test(early_time-explicit_reads_session_definitions
 add_multiline_repl_test(early_time-explicit_resolves_session_definition_by_arity
 	"not rewritten: a definition that reads back, g"
 	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. G g(0)"
-	FAIL_REGEX "always g\\(0\\)\\.")
+	FAIL_REGEX "always g\\(0\\)\\.|${_after_refusal}")
 # nor do g(y) and h(1) hide a stored g[0](y) or h(0) (third review: the
 # formula was printed unchanged, T today and F from step 0)
 add_multiline_repl_test(early_time-explicit_sees_indexed_session_head
 	"not rewritten: a definition that reads back, g"
 	"g[0](y) := o1[t-1] = y" "explicit g(y) := y = 0. G g[0](0)"
-	FAIL_REGEX "always g\\[0\\]\\(0\\)\\.")
+	FAIL_REGEX "always g\\[0\\]\\(0\\)\\.|${_after_refusal}")
 add_multiline_repl_test(early_time-explicit_sees_pattern_session_head
 	"not rewritten: a definition that reads back, h"
 	"h(0) := o1[t-1] = 0" "explicit h(1) := T. G h(0)"
-	FAIL_REGEX "always h\\(0\\)\\.")
+	FAIL_REGEX "always h\\(0\\)\\.|${_after_refusal}")
 add_multiline_repl_test(early_time-explicit_refuses_session_definition_that_reads_back
 	"not rewritten: a definition that reads back, h"
 	"h(y) := o1[t-1] = y" "explicit G h(0)"
-	FAIL_REGEX "always h\\(0\\)\\.")
+	FAIL_REGEX "always h\\(0\\)\\.|${_after_refusal}")
 
 # a head is no call: g(x, z) beside the stored g(y) that reads back calls
 # nothing, so the specification is kept (fourth review: refused)
@@ -127,6 +131,30 @@ add_multiline_repl_test(early_time-explicit_head_is_no_call
 	"g\\(x, z\\) := \\(x = z\\)\\. T\\."
 	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. T"
 	FAIL_REGEX "not rewritten")
+# Each of the two corrections of the fourth review alone (fifth review):
+# a head of the same name and number of arguments as the stored g(y) is
+# still no call (refused when heads are read as calls) ...
+add_multiline_repl_test(early_time-explicit_head_of_same_arity_is_no_call
+	"g\\(x\\) := \\(x = 0\\)\\. T\\."
+	"g(y) := o1[t-1] = y" "explicit g(x) := x = 0. T"
+	FAIL_REGEX "not rewritten|Assertion|core dumped")
+# ... and a call g(0, 1) is a call of the local g/2, not of the stored g/1
+# (refused when a call is matched by its name alone)
+add_multiline_repl_test(early_time-explicit_call_by_arity_kept
+	"g\\(x, z\\) := \\(x = z\\)\\. always g\\(0, 1\\)\\."
+	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. G g(0, 1)"
+	FAIL_REGEX "not rewritten|Assertion|core dumped")
+# a definition whose body is a term calls what its body calls (fifth
+# review: the stored h was not collected, and the refusal named a call
+# "whose definition is not in the specification")
+add_multiline_repl_test(early_time-explicit_term_body_call_reads_back
+	"not rewritten: a definition that reads back, h"
+	"h(y) := o1[t-1] & y" "explicit f(x) := h(x). G f(1) = 0"
+	FAIL_REGEX "${_after_refusal}|whose definition is not")
+add_multiline_repl_test(early_time-explicit_term_body_call_kept
+	"f\\(x\\) := h\\(x\\)\\. always f\\(1\\) = 0\\."
+	"h(y) := o1[t] & y" "explicit f(x) := h(x). G f(1) = 0"
+	FAIL_REGEX "not rewritten|Assertion|core dumped")
 
 # an update the data game plays (it holds a U) keeps its warning (review
 # c13b-05: plan_update returned the game's result without its own report)
@@ -175,10 +203,10 @@ add_repl_test(early_time-explicit_past_operator
 # shapes whose verdicts the rewrite cannot keep are refused
 add_repl_test(early_time-explicit_refuses_a_definition_that_reads_back
 	"explicit p(x) := (o1[t-1] = x && o1[t-1] != x). G O p(0)"
-	"not rewritten: a definition that reads back" NO_FAIL_REGEX NO_TRACE)
+	"not rewritten: a definition that reads back" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_a_statement_under_equiv
 	"explicit (G [t>0]) <-> (G ([t=0] && o2[t-1]=0))"
-	"not rewritten: a statement under <->" NO_FAIL_REGEX NO_TRACE)
+	"not rewritten: a statement under <->" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 # beside U, R, W or a past operator the engine does not start a negated
 # sometimes with the always part: `G o3` starts at step 0 and the verdict is
@@ -189,7 +217,7 @@ add_repl_test(early_time-negated_sometimes_beside_until_verdict_today
 	": F" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_negated_sometimes_beside_until
 	"explicit !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
-	"not rewritten: a negated sometimes beside an until" NO_FAIL_REGEX NO_TRACE)
+	"not rewritten: a negated sometimes beside an until" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # without such an operator the negated sometimes is an always statement:
 # rewritten, and the rewrite keeps the verdict T of today
 add_repl_test(early_time-negated_sometimes_alone_verdict_today
@@ -230,7 +258,7 @@ add_repl_test(early_time-alternative_beside_always_part_verdict_today
 	": T" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
-	"not rewritten: always statements that share a clause across a disjunction" NO_FAIL_REGEX NO_TRACE)
+	"not rewritten: always statements that share a clause across a disjunction" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 # second review: a negated sometimes nested in a G statement beside an until
 # (F today; the rewrite that guarded the G statements gave T)
@@ -239,7 +267,7 @@ add_repl_test(early_time-nested_negated_sometimes_verdict_today
 	": F" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_nested_negated_sometimes
 	"explicit (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)"
-	"not rewritten: a negated sometimes beside an until" NO_FAIL_REGEX NO_TRACE)
+	"not rewritten: a negated sometimes beside an until" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # second review: a forward read beside the alternatives of a disjunction
 # moves today's start (T today; the formula kept as it is means F from step 0)
 add_repl_test(early_time-forward_read_beside_alternatives_verdict_today
@@ -247,7 +275,7 @@ add_repl_test(early_time-forward_read_beside_alternatives_verdict_today
 	": T" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
 	"explicit ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)"
-	"not rewritten: a forward read beside an always statement" NO_FAIL_REGEX NO_TRACE)
+	"not rewritten: a forward read beside an always statement" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 # fourth review: a forward read beside a time constraint in a disjunction.
 # F today; the formula kept as it is means T from step 0 (its first
@@ -258,7 +286,7 @@ add_repl_test(early_time-forward_read_beside_time_constraint_verdict_today
 add_repl_test(early_time-explicit_refuses_forward_read_beside_time_constraint
 	"explicit (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an always statement"
-	FAIL_REGEX "always \\[t >= 0\\] \\|\\|" NO_TRACE)
+	FAIL_REGEX "always \\[t >= 0\\] \\|\\||${_after_refusal}" NO_TRACE)
 
 # each alternative of a disjunction starts at its own lookback: the left
 # one is not guarded (sat stays F)
@@ -281,3 +309,16 @@ add_test(NAME test_repl-early_time-explicit_corpus
 set_tests_properties(test_repl-early_time-explicit_corpus PROPERTIES TIMEOUT 1800)
 tau_test_mark_slow(test_repl-early_time-explicit_corpus)
 tau_repl_disable_skipped(test_repl-early_time-explicit_corpus)
+
+# fifth review: a forward read beside an alternative that holds a time
+# constraint and reads no stream, with no always alternative. T today: the
+# lowering delays the clause, the left alternative becomes `F [t < 1]` and
+# starts at step 0. The formula kept as it is means F from step 0 (`[t < 0]`
+# never holds), so the rewrite refuses it
+add_repl_test(early_time-forward_read_beside_unread_constraint_verdict_today
+	"sat (F [t<0]) || (F ([t<0] && o1[t+1]=0))"
+	"%1: T[\r\n]" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_forward_read_beside_unread_constraint
+	"explicit (F [t<0]) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
