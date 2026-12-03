@@ -235,7 +235,8 @@ bool moves_witness_out_of_context(tref var, tref term, tref scope) {
 		return is_temporal_quantifier<node>(n) ? 1 : 0;
 	};
 	// The first of these the term must stay out of, by what it holds: a
-	// read at a relative time 1, a read at a fixed step 2, and 3 otherwise,
+	// read at a relative time or a reference 1, a read at a fixed step 2,
+	// and 3 otherwise,
 	// since no term goes under a semantic negation.
 	int barrier = 3;
 	auto census = [&barrier](tref n) {
@@ -245,6 +246,11 @@ bool moves_witness_out_of_context(tref var, tref term, tref scope) {
 		else if (t.is(tau::offset))
 			barrier = std::min(barrier,
 				t.has_child() && t[0].is_integer() ? 2 : 1);
+		// A reference stands for a body that is not in the term. One
+		// whose definition is known is expanded before these passes, so
+		// one that is still here has none yet, and a later one may read
+		// a stream at the current step: `k() := o1[t]`.
+		else if (t.is(tau::bf_ref) || t.is(tau::wff_ref)) barrier = 1;
 		return barrier > 1;
 	};
 	pre_order<node>(term).search_unique(census);
