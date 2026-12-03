@@ -115,23 +115,45 @@ add_repl_test(spec_free_variable-valid_until_reads_one_constant
 	"valid !(G(o1[t]:sbf = x) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1)))"
 	"the free variable x is read as the uninterpreted constant <:x>, universally quantified from the outside.*%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "Error|%1: F|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
-# A definition's unused argument is still written: the warning names it.
-add_repl_test(spec_free_variable-sat_unused_argument_warns
+# The warning names what the check read: an argument that the definition
+# drops is no longer in the formula decided, cannot change the answer, and is
+# not named. The tip before named x.
+add_repl_test(spec_free_variable-sat_dropped_argument_no_warning
 	"p(k:sbf) := T. sat p(x:sbf)"
-	"the free variable x is read as the uninterpreted constant <:x>, existentially quantified from the outside.*%[0-9]+: T[\r\n]"
-	NO_TRACE FAIL_REGEX "Error|k is|${_tau_spec_fv_crash}")
+	"%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
+# Each variable read is named with the constant it is read as, and only
+# those: x_1 is dropped by h, x is read as a constant apart from <:x> and
+# from <:x_1>. The tip before named x and x_1, both as <:x_1>.
+add_repl_test(spec_free_variable-sat_warning_names_what_is_read
+	"h(k:sbf) := T. sat G(o[t]:sbf = <:x>:sbf && x:sbf != 0) && h(x_1:sbf)"
+	"the free variable x is read as the uninterpreted constant <:x_[12]>, existentially quantified from the outside.*%1: T[\r\n]"
+	FLAGS --charvar false NO_TRACE
+	FAIL_REGEX "x, x_1|<:x>, |Error|%1: F|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
 # No warning without a free variable (control).
 add_repl_test(spec_free_variable-sat_closed_no_warning
 	"sat (ex x (x:sbf = 0)) && o1[0]:sbf = <:c>:sbf"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
 
-# Third round. A `{ }` constant of type tau is read as written too: folding
-# its `x = x` to T does not hide x. The tip before answered T.
-add_repl_test(spec_free_variable-folded_tau_constant_refused
+# A `{ }` constant of type tau is folded when it is parsed: `x = x` folds
+# to T and x is gone. A free variable that simplification removes cannot
+# change the answer and is not reported (by design).
+add_repl_test(spec_free_variable-folded_tau_constant_folds_away
 	"realizable o9[t]:tau = {x:sbf = x:sbf}:tau"
-	"a Tau formula constant must be closed: ${_tau_spec_fv_x}" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "free variable|must be closed|Error|${_tau_spec_fv_crash}")
+# Nested constants are parsed once per level: twenty levels answer at once.
+# The tip before parsed each level's text twice, doubling the parses per
+# level (twelve levels took 21 s, twenty would take hours).
+set(_tau_spec_fv_nested "{T}:tau")
+foreach(_tau_spec_fv_i RANGE 1 20)
+	set(_tau_spec_fv_nested "{${_tau_spec_fv_nested} = 1:tau}:tau")
+endforeach()
+add_repl_test(spec_free_variable-nested_tau_constants_parse_once
+	"n ${_tau_spec_fv_nested}"
+	"%1: 1[\r\n]" NO_TRACE TIMEOUT 60
+	FAIL_REGEX "Error|${_tau_spec_fv_crash}")
 # Control: a constant of the constant is no free variable.
 add_repl_test(spec_free_variable-folded_tau_constant_uconst
 	"realizable o9[t]:tau = {<:x>:sbf = <:x>:sbf}:tau"

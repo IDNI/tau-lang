@@ -1212,16 +1212,19 @@ struct api {
 	/// input sequence, and the programs with some input sequence reaching
 	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
-	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check of
-	/// @p decided, one warning naming the free variables of @p spec, the
-	/// same specification as written (spec_free_variables), and the
-	/// uninterpreted constants the check reads them as
-	/// (free_variable_constants of @p decided, as sat and valid choose
-	/// them), quantified from the outside: universally when @p universal
-	/// (`valid`), else existentially. Nothing when @p spec has none. A
-	/// specification command refuses them instead. The REPL's `sat`,
-	/// `unsat` and `valid` call it.
-	static void add_free_variable_warning(tref spec, tref decided,
+	/// The free variables that `sat`, `unsat` and `valid` read as
+	/// uninterpreted constants, by name, each with the name of its
+	/// constant (`x` and `:x` for <:x>).
+	using free_variable_reading =
+		std::vector<std::pair<std::string, std::string>>;
+	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check,
+	/// one warning naming the free variables the check read as constants
+	/// and those constants (@p read, as the check filled it), quantified
+	/// from the outside: universally when @p universal (`valid`), else
+	/// existentially. Nothing when @p read is empty. A specification
+	/// command refuses free variables instead. The REPL's `sat`, `unsat`
+	/// and `valid` call it.
+	static void add_free_variable_warning(const free_variable_reading& read,
 		result<bool>& r, bool universal);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
@@ -1241,6 +1244,10 @@ struct api {
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
+	/// sat(tref), and in @p read the free variables of the formula it
+	/// decides with the uninterpreted constants it reads them as (a
+	/// variable that simplification removes is not read)
+	static result<bool> sat(tref formula, free_variable_reading& read);
 	/// sat() past its simplify/flatten prefix, for callers (realizable)
 	/// that already simplified and flattened `fm`.
 	static result<bool> sat_prepared(tref fm);
@@ -1251,6 +1258,8 @@ struct api {
 	static result<bool> unsat(const std::string& formula);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(tref formula);
+	/// unsat(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> unsat(tref formula, free_variable_reading& read);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(htref formula);
 
@@ -1260,6 +1269,8 @@ struct api {
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
+	/// valid(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> valid(tref formula, free_variable_reading& read);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(htref formula);
 

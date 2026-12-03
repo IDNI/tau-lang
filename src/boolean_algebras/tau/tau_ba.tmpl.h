@@ -1027,9 +1027,6 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	result<typename node::constant_with_type> r;
 	using tau = tree<node>;
 	using out_t = result<typename node::constant_with_type>;
-	// @p src may be an entry of the string dictionary, which parsing grows:
-	// read again after a parse, it is read from a copy
-	const std::string text = src;
 	auto element = [&](tau_ba<BAs...> e) -> out_t {
 		return r.with_value(typename node::constant_with_type{
 			std::variant<tau_ba<BAs...>, BAs...>(std::move(e)),
@@ -1062,28 +1059,6 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		return r;
 	}
 	TAU_TRY(auto nso_rr, s.get_nso_rr());
-	// A constant is a specification: it has no free variable as written,
-	// also when folding drops one (`{ x = x }` folds to T). A free variable
-	// that survives folding is named by has_open_tau_fm_in_constant.
-	if (nso_rr.main) {
-		std::vector<std::pair<tref, tref>> defs;
-		for (const auto& [head, body] : nso_rr.rec_relations)
-			defs.emplace_back(head->get(), body->get());
-		if (spec_free_variable_names<node>(nso_rr.main->get(), defs)
-			.empty())
-		{
-			tau_spec<node> written;
-			written.keep_as_written();
-			if (written.parse(text))
-				if (auto w = written.get(); w.has_value() && w.value())
-					if (auto names = spec_free_variable_names<node>(
-						w.value()); !names.empty())
-							return r.with_error(code::parse_error,
-								"a Tau formula constant must be "
-								"closed: "
-								+ spec_free_variables_message(names));
-		}
-	}
 	// a source that is a term parses as a specification whose main is
 	// that term: its element is the program-set expression, not a formula
 	if (nso_rr.main && is_tau_term(nso_rr.main->get())) {

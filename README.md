@@ -3048,13 +3048,15 @@ A command that treats its formula as a specification (`realizable`,
 `gen` and `compile`) refuses a free variable and names it: write `<:x>` for
 an uninterpreted constant, or bind `x` with a quantifier. The check reads
 the specification as written, with the definitions it calls, so a variable
-that simplification would drop (`x = x`) still counts, also inside a `{ }`
-constant of type `tau`. `sat`, `unsat` and
+that simplification would drop (`x = x`) still counts. A `{ }` constant of
+type `tau` is folded when it is parsed: a variable that folding removes
+there is not reported, as it cannot change the answer. `sat`, `unsat` and
 `valid` read a free variable `x` as the uninterpreted constant `<:x>`, one
 value for the whole trace: existentially quantified from the outside for
-`sat` and `unsat`, universally for `valid`; each says so in a warning. When
-the formula already has `<:x>`, the free `x` is read as another constant,
-`<:x_1>`, and the warning names it.
+`sat` and `unsat`, universally for `valid`; each says so in a warning, which
+names the variables of the formula decided (a variable that simplification
+removes is not named). When the formula already has `<:x>`, the free `x` is
+read as another constant, `<:x_1>`, and the warning names it.
 
 ### Uninterpreted constants
 
