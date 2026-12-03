@@ -736,6 +736,20 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// fallback extends as far to the right as the grammar lets it, so
 	// `(f(y) fallback T) && z = 0` printed without its parentheses reads as
 	// `f(y) fallback (T && z = 0)`.
+	// tail[n]: nothing is written after the node n until the end of the
+	// text or a closing parenthesis, so a fallback at its end takes in
+	// nothing (`T && p() fallback F`). Set on entering each node.
+	std::unordered_map<tref, bool> tail;
+	auto set_tail = [&](tref n, tref parent) {
+		if (!parent) { tail[n] = true; return; }
+		const auto& par = get(parent);
+		static const std::set<size_t> suffixed = { bf_neg, ref_args,
+			ref_arg, bf_min, bf_max, offsets, constraint };
+		const trefs ch = par.get_children();
+		const bool last = !ch.empty() && ch.back() == n;
+		tail[n] = last && !suffixed.contains(par.get_type())
+			&& (tail[parent] || wraps.contains(parent));
+	};
 	auto is_fallback_operand = [&](tref n, size_t pnt) {
 		static const std::set<size_t> operators = {
 			wff_and, wff_or, wff_xor, wff_imply, wff_rimply, wff_equiv,
@@ -747,15 +761,18 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			bf_and, bf_or, bf_xor, bf_nand, bf_nor, bf_xnor, bf_add,
 			bf_sub, bf_mul, bf_div, bf_mod, bf_shl, bf_shr, bf_neg,
 			bf_cast, bf_fall, bf_fex };
-		if (!operators.contains(pnt)) return false;
+		if (!operators.contains(pnt) || tail[n]) return false;
 		const auto& c = get(n);
 		if (!c.has_child() || !(c[0].is(bf_ref) || c[0].is(wff_ref))
 			|| !c[0].has_child()) return false;
 		for (tref ch : c[0][0].children()) {
 			const auto& fb = get(ch);
 			if (!fb.is(fp_fallback)) continue;
-			return !(fb.has_child() && (fb[0].is(first_sym)
-				|| fb[0].is(last_sym)));
+			// `first` and `last` end where the word ends, unless a
+			// name follows them without a sign: `r() fallback firstc`
+			if (fb.has_child() && (fb[0].is(first_sym)
+				|| fb[0].is(last_sym))) return pnt == bf_and;
+			return true;
 		}
 		return false;
 	};
@@ -765,6 +782,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		const auto& t = get(ref);
 		size_t nt = t.get_type();
 		size_t pnt = parent ? get(parent).get_type() : nul;
+		set_tail(ref, parent);
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
 		std::cerr << "[" << node::name(nt)
 			  << " " << node::name(pnt) << "]";

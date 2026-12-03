@@ -18,3 +18,11 @@ add_repl_test(print_fallback-first_keeps_none
 	"%1: r[(][)] fallback first && F")
 add_repl_test(print_fallback-history_reads_it
 	"r[0]() := T. r[n]() := T. (r() fallback T) && F. sat (%1)" "%2: F")
+# first and last followed by a name without a sign: `r() fallback firstc`
+add_repl_test(print_fallback-first_before_a_name
+	"r[0]():tau := 1. r[n]():tau := 1. (r() fallback first) & c"
+	"%1: [(]r[(][)] fallback first[)]c")
+# control: a fallback at the end of the text takes in nothing
+add_repl_test(print_fallback-final_operand_keeps_none
+	"p[0]() := T. p[n]() := T. T && p() fallback F"
+	"%1: T && p[(][)] fallback F")
