@@ -287,18 +287,22 @@ tref tau_bad_splitter_avoiding(tref fm, tref avoid) {
 	return tau::build_wff_and(fm, fresh_split_atom<node>({ fm, avoid }));
 }
 
-// The guard of the temporal bad splitter of @p fm:
+// The guard of the temporal bad splitter of @p fm over finite traces:
 // `sometimes (o_split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0
 // of its own. An always guard would share the warm-up of fm's always part:
 // over finite traces fm can end before that part starts
 // (`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])` ends at step 0), and the
 // guarded set would be fm's again.
+// Over infinite traces an always part is enforced from its start on, so
+// `always o_split<n>[t]:tau = 0` is the guard there: cheaper to decide than
+// an eventuality in every later value a run builds from it.
 template <NodeType node>
 tref temporal_split_guard(tref fm) {
 	using tau = tree<node>;
-	return tau::build_wff_sometimes(tau::build_wff_and(
-		fresh_split_atom<node>({ fm }), tau::build_wff_ctn_eq(
-			tau::get(tau::ctnvar, "t"),
+	tref atom = fresh_split_atom<node>({ fm });
+	if (!ltl_finite_routing()) return tau::build_wff_always(atom);
+	return tau::build_wff_sometimes(tau::build_wff_and(atom,
+		tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
 			tau::get(node(tau::num, (size_t) 0)))));
 }
 
