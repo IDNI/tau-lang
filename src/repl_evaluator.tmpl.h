@@ -2106,6 +2106,8 @@ void repl_evaluator<BAs...>::bind_repl_options() {
 		bind("highlighting", repo.bind("highlighting",
 			pretty_printer_highlighting));
 		bind("indenting", repo.bind("indenting", pretty_printer_indenting));
+		bind("print-types", repo.bind("print-types",
+			pretty_printer_all_types));
 	}
 	res.report().print_pending(err);
 }
