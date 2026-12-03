@@ -25,7 +25,7 @@ add_repl_test(overflow_warnings-subtraction_below_zero_widened
 	"overflow: the subtraction goes below 0" FLAGS --bv-widening REQUIRES bv)
 add_repl_test(overflow_warnings-subtraction_modular_is_silent
 	"realizable always o1[t]:bv[8] = i1[t]:bv[8] - i2[t]:bv[8]"
-	": T" FAIL_REGEX "overflow:|Error" FLAGS --bv-widening false REQUIRES bv)
+	": T" FAIL_REGEX "overflow:|Error" REQUIRES bv)
 add_repl_test(overflow_warnings-guarded_subtraction_is_silent
 	"realizable always ((i1[t]:bv[8] >= i2[t]:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] - i2[t]:bv[8]) || (i1[t]:bv[8] < i2[t]:bv[8] && o1[t]:bv[8] = {0}:bv[8]))"
 	": T" FAIL_REGEX "overflow:|Error" FLAGS --bv-widening REQUIRES bv)
