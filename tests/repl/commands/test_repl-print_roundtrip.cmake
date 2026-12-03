@@ -1,7 +1,7 @@
 #
-# The printer's round trip: every formula of print_roundtrip.tsv, printed by
-# the echo, `n` and `dnf`, reads back as itself (check_print_roundtrip.cmake
-# says how this is checked). The corpus holds commands of the REPL tests and
+# The printer round trip: every formula of print_roundtrip.tsv, printed on
+# its paths (echo, n, dnf, qelim, cores, display), reads back as itself
+# (check_print_roundtrip.cmake says how). The corpus holds REPL commands and
 # the cases of the printer reviews; a line marked `known <cause>` prints a
 # text that does not read back yet, and fails when it does.
 #
@@ -48,3 +48,15 @@ if(NOT _rt_reason)
 else()
 	tau_repl_record_skip("test_repl-print_roundtrip" ${_rt_reason})
 endif()
+
+# print-types: every type that is not tau, as the round trip compares trees
+add_repl_test(print_roundtrip-print_types_on "x:bv[8]^y:bv[8]"
+	"%1: x:bv\\[8\\]\\^y:bv\\[8\\]" FLAGS --print-types true)
+add_repl_test(print_roundtrip-print_types_off_by_default "x:bv[8]^y:bv[8]"
+	"%1: x\\^y")
+add_repl_test(print_roundtrip-print_types_set "set print-types on. x:bv[8]^y:bv[8]"
+	"%1: x:bv\\[8\\]\\^y:bv\\[8\\]")
+# a time variable takes no type in the text: cores printed o1[t:nat]
+add_repl_test(print_roundtrip-core_prints_no_time_type
+	"unrealizable_core G(o1[t+1]:bv[1] = 1) && F(o1[t+1]:bv[1] = 0)"
+	"always o1\\[t\\]:bv\\[1\\] = 1" FAIL_REGEX "t:nat|Error" REQUIRES bv)

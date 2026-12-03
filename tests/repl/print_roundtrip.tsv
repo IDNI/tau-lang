@@ -1,57 +1,57 @@
 # The corpus of the printer round trip (check_print_roundtrip.cmake):
-# expectation <TAB> kind (w formula, b term) <TAB> setup <TAB> formula.
-# Lines marked known print a text that does not read back yet; the fix of
-# that cause removes its marks. The ok lines are commands of the REPL
-# tests whose printed texts read back.
-# products: a conjunction printed without a sign that reads back as one name
-known products	w		a & 0 = 0
-known products	b		i & o1[0]:tau
-known products	b		x & 1
-known products	w		G (o & i[t]:sbf = 0)
-known products	w		G (x & i[t]:sbf = 0)
-known products	w		x' & 0 = 0
-known products	w		x & 0' = 0
-known products	w		x & 1 = 0
-known products	w		i & o1[0]:sbf = 0
-known products	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
-known products	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
+# expectation <TAB> kind (w formula, b term) <TAB> setup <TAB> formula
+# [<TAB> paths, default echo n dnf]. A line marked `known <cause>
+# path:symptom ...` shows exactly those symptoms today; the fix of the
+# cause removes them. The ok lines are commands of the REPL tests whose
+# printed texts read back, and cases of the printer reviews.
+known products echo:equiv	w		a & 0 = 0
+known products echo:equiv n:equiv dnf:equiv	b		i & o1[0]:tau
+known products echo:equiv	b		x & 1
+known products echo:tree echo:equiv n:tree n:equiv dnf:tree dnf:equiv	w		G (o & i[t]:sbf = 0)
+known products echo:unread dnf:unread	w		G (x & i[t]:sbf = 0)
+known products echo:unread	w		x' & 0 = 0
+known products echo:equiv	w		x & 0' = 0
+known products echo:equiv	w		x & 1 = 0
+known products echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w		i & o1[0]:sbf = 0
+known products echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
+known products echo:unread n:unread dnf:unread	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
 # a complement of a cast printed as the cast of a complement
-known cast-complement	b		((bv[4]) i[0]:bv[2])'
-known cast-complement	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
+known cast-complement echo:equiv n:equiv dnf:equiv	b		((bv[4]) i[0]:bv[2])'
+known cast-complement echo:equiv echo:sat n:equiv n:sat dnf:equiv dnf:sat	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
 # a binder printed without its type quantifies over tau
-known binder-types	w		all x:bv[1] (x = 0 || x = 1)
-known binder-types	b		{ { all x:bv[1] (x = 0 || x = 1) }:tau' }:tau
-known binder-types	w		ex x:bv[1] (x != 0 && x != 1)
+known binder-types echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w		all x:bv[1] (x = 0 || x = 1)
+known binder-types echo:tree echo:equiv dnf:tree dnf:equiv	b		{ { all x:bv[1] (x = 0 || x = 1) }:tau' }:tau
+known binder-types echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w		ex x:bv[1] (x != 0 && x != 1)
 # a printed binder name that captures a free variable or another binder
-known binder-names	w		ex x x != b2147483647
-known binder-names	w		all x ex y (b2147483646 = 0 || x != y)
+known binder-names echo:reprint echo:tree echo:equiv echo:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		ex x x != b2147483647
+known binder-names echo:reprint echo:tree echo:equiv dnf:reprint dnf:tree dnf:equiv	w		all x ex y (b2147483646 = 0 || x != y)
 # a name at the start of a formula read as a prefix operator
-known operator-letters	w		(G & x) = 0
-known operator-letters	w		(G1) = 0
-known operator-letters	w		(G1) x = 0
-known operator-letters	w		(A x) = 0
-known operator-letters	w		(E x) = 0
-known operator-letters	w		(O x) = 0
-known operator-letters	w		(H x) = 0
-known operator-letters	w		a l w a y s x = 0
-known operator-letters session	w		o n c e x = 0
-known operator-letters	w		ex x (G x) = 0
-known operator-letters	w		x G = 0 && x != 0
+known operator-letters echo:reprint echo:tree echo:equiv n:reprint n:tree n:equiv dnf:reprint dnf:tree dnf:equiv	w		(G & x) = 0
+known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(G1) = 0
+known operator-letters echo:reprint echo:tree echo:equiv n:reprint n:tree n:equiv dnf:reprint dnf:tree dnf:equiv	w		(G1) x = 0
+known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(A x) = 0
+known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(E x) = 0
+known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(O x) = 0
+known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(H x) = 0
+known operator-letters echo:reprint echo:tree echo:equiv dnf:reprint dnf:tree dnf:equiv	w		a l w a y s x = 0
+known operator-letters session echo:reprint echo:tree echo:equiv echo:sat n:session dnf:reprint dnf:tree dnf:equiv dnf:sat	w		o n c e x = 0
+known operator-letters echo:unread dnf:unread	w		ex x (G x) = 0
+known operator-letters n:reprint n:tree n:equiv n:sat	w		x G = 0 && x != 0
 # a fallback that takes in the text after it
-known fallback	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
-known fallback	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
+known fallback echo:equiv echo:sat	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
+known fallback echo:equiv n:equiv dnf:equiv	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
 # a right operand of a non-associative operator, a conditional as condition
-known grouping	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
-known grouping	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
-known grouping	w		(x = 0 ? T : F) ? F : T
-known grouping	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
+known grouping echo:equiv	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
+known grouping echo:equiv	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
+known grouping echo:equiv	w		(x = 0 ? T : F) ? F : T
+known grouping echo:equiv	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
 # left open: the type of a free variable or of a cast operand is not printed
-known types	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
-known types	w		x:bv[1] != 1 && x:bv[1] != 0
-known types	b		(bv[16]) x:bv[8]
-known types	w		((bv[8]) y:bv[4]) x = 0
+known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
+known types echo:tree echo:sat dnf:tree dnf:sat	w		x:bv[1] != 1 && x:bv[1] != 0
+known cast-operand echo:unread n:unread dnf:unread	b		(bv[16]) x:bv[8]
+known products cast-operand echo:unread n:unread dnf:unread	w		((bv[8]) y:bv[4]) x = 0
 # left open: a binder that normalization names fq1 reads back as f and q1
-known generated-binder	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
+known binder-names n:reprint n:tree n:equiv	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
 # commands of the REPL tests
 ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
 ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
@@ -62,7 +62,7 @@ ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]
 ok	w		y:bv[8] = {0b101}:bv[8]
 ok	w		{16}:bv[8] * {16}:bv[8] = {0}:bv[8]
-ok	w		o:bv[8] = x * y
+known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		o:bv[8] = x * y
 ok	w		G(o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
 ok	w		(o1[t] = 1) until (o1[t] = 0)
 ok	w		(o1[t] = 1) until (o1[t] = 0 && o1[t] = 1)
@@ -70,7 +70,7 @@ ok	w	f(x) := x = 0. f(y) := y = 1.	f(0)
 ok	w	f(x) := x. f(x) := x'.	f(a) = a
 ok	w	f(x) := x = 0. f(y) := y = 1.	f(1)
 ok	w	g(x:sbf) := x:sbf.	g({a}:sbf) = {a}:sbf
-known session	w	t(a) := (ex c (a = c)).	all x (t(x))
+known session echo:session n:session dnf:session	w	t(a) := (ex c (a = c)).	all x (t(x))
 ok	w		always (always o1[t] = 0 && always o2[t] = 0)
 ok	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
 ok	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
@@ -88,20 +88,20 @@ ok	b		y & z
 ok	w		ex x x=0 && y=0
 ok	b		y&z
 ok	b		ax ^ bx'
-ok	w	g[n](x) := g[n-1](x) || x = 0. g[0](x) := F.	g(y)
+known fixpoint echo:equiv n:equiv dnf:equiv	w	g[n](x) := g[n-1](x) || x = 0. g[0](x) := F.	g(y)
 ok	w		always o1[t] = o1[t-2]
 ok	w		((o1[t] = 1) until (o2[t] = 1)) -> (F (o2[t] = 1))
 ok	w		G(o1[t] = 0 U o2[t] = 1)
 ok	w		(F U (o1[t]:bv[1] = 0)) -> (G (o1[t]:bv[1] = 0))
 ok	w		(o1[t] = 1) until (i1[t] = 1)
 ok	w		((X=0 && Y=0) || Z=0)
-ok	b		(x:bv[8] ^ y:bv[8])
+known types echo:tree n:tree dnf:tree	b		(x:bv[8] ^ y:bv[8])
 ok	w		(X=0 && (Y=0 || Z=0))
 ok	b		((X | Y) & Z)
 ok	w		x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]
 ok	w	g[n](y) := g[n-1](y)'.	g[0](1)
 ok	w		x < x
-ok	w	g[0](x) := 0. g[n](x) := g[n-1](x)'.	g(y) fallback last
+known fixpoint echo:equiv n:equiv dnf:equiv	b	g[0](x) := 0. g[n](x) := g[n-1](x)'.	g(y) fallback last
 ok	w		x:sbf > (x' & {a}:sbf)
 ok	w		{ always i1[t]:sbf = 0 }:tau' = 1
 ok	w		{ o1[t]:sbf = 1 }:tau' = { sometimes o1[t]:sbf != 1 }:tau
@@ -110,7 +110,7 @@ ok	w		{ always (sometimes i1[t]:sbf = 1) }:tau = 0
 ok	w		(G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))
 ok	w		x = 0 && y = 0
 ok	w		x = 0 && x != 0
-ok	w		!(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)
+known normalization n:sat dnf:sat	w		!(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)
 ok	w		!((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))
 ok	w		!(sometimes o1[t] = 1)
 ok	w		(sometimes [t > 2]) && (sometimes ([t = 1] && o1[t]:bv[1] = 0))
@@ -139,8 +139,19 @@ ok	w		x=0 && !x=0
 ok	w		! (all x x + { 1 } = { 1 }:bv[4])
 ok	w		((x = 0) <-> F) <-> (!(x = 0))
 ok	w		sometimes (i1[t] = 0 || i1[t] != 0)
-ok	w		! (all x x > { 0 }:bv[4])
+known binder-types dnf:tree	w		! (all x x > { 0 }:bv[4])
 ok	w		(X = 0) U (Y = 0)
 ok	w		(X = 0) W (Y = 0)
 ok	w		(X = 0) since (Y = 0)
 ok	w		(X = 0) R (Y = 0)
+# the inputs of the review of the printer branches, on their own paths
+known qlt echo:equiv n:equiv	b		{[top,top]}:qlt	echo n
+known types n:tree dnf:tree	b		{7}:bv[3]	n
+known tuple session echo:session echo:unread n:session n:unread dnf:session dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
+known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
+known command-name echo:unread	b		d & e & f & s	echo
+known binder-names qelim:reprint qelim:tree qelim:equiv qelim:sat	w		ex x:bv[1] x<b2147483647	qelim
+known cast-complement cast-operand qelim:unread	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
+known grouping explain:core	w		(T?T:F)?F:T	explain
+known cast-operand core:unread	w		(bv[2])1:bv[1]!={1}	core
+known history-types display:differs	w		x=0. sat !%	display
