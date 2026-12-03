@@ -2,6 +2,74 @@
  "series": "tau-lang",
  "records": [
   {
+   "file": "2026-12-03T1053Z-295ad718.json",
+   "date": "2026-12-03T11:16:48Z",
+   "commit_date": "2026-12-03T10:53:16Z",
+   "sha": "295ad7188030bdcfef159ee676cfbef2d275c8a8",
+   "branch": "devel",
+   "run_id": "47090797636",
+   "run_url": "https://github.com/IDNI/tau-lang/actions/runs/47090797636",
+   "level": "warn",
+   "cpu_factor": 1.0,
+   "totals": {
+    "tests": 5539,
+    "failed": 0,
+    "ctest_wall_s": 1500.371,
+    "case_ms": 388941.994,
+    "process_cpu_s": 792.05,
+    "process_rss_max_kb": 1661888,
+    "status": 0
+   },
+   "groups": {
+    "integration": {
+     "tests": 61,
+     "failed": 0,
+     "wall_s": 111.889,
+     "rss_max_kb": 1661888
+    },
+    "unit": {
+     "tests": 93,
+     "failed": 0,
+     "wall_s": 90.974,
+     "rss_max_kb": 508024
+    },
+    "ltl": {
+     "tests": 14,
+     "failed": 0,
+     "wall_s": 181.369,
+     "rss_max_kb": 1032372
+    },
+    "sdk": {
+     "tests": 1,
+     "failed": 0,
+     "wall_s": 5.193
+    },
+    "api": {
+     "tests": 11,
+     "failed": 0,
+     "wall_s": 18.772,
+     "rss_max_kb": 45476
+    },
+    "repl": {
+     "tests": 5333,
+     "failed": 0,
+     "wall_s": 1085.04,
+     "rss_max_kb": 1316520
+    },
+    "python": {
+     "tests": 26,
+     "failed": 0,
+     "wall_s": 7.134
+    }
+   },
+   "host": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "cpus": 4,
+    "jobs": 4
+   }
+  },
+  {
    "file": "2026-12-02T1006Z-8a7fdf73.json",
    "date": "2026-12-02T12:23:22Z",
    "commit_date": "2026-12-02T10:06:20Z",
@@ -4012,75 +4080,7 @@
     "cpus": 4,
     "jobs": 4
    }
-  },
-  {
-   "file": "2026-11-10T1233Z-0de71b2e.json",
-   "date": "2026-11-10T12:57:16Z",
-   "commit_date": "2026-11-10T12:33:19Z",
-   "sha": "0de71b2e67ce8c0bac732f24407eee9459c2b904",
-   "branch": "devel",
-   "run_id": "42816772078",
-   "run_url": "https://github.com/IDNI/tau-lang/actions/runs/42816772078",
-   "level": "warn",
-   "cpu_factor": 1.0,
-   "totals": {
-    "tests": 5259,
-    "failed": 0,
-    "ctest_wall_s": 2940.31,
-    "case_ms": 1050694.509,
-    "process_cpu_s": 1056.11,
-    "process_rss_max_kb": 1745908,
-    "status": 0
-   },
-   "groups": {
-    "integration": {
-     "tests": 56,
-     "failed": 0,
-     "wall_s": 180.87,
-     "rss_max_kb": 1745908
-    },
-    "unit": {
-     "tests": 90,
-     "failed": 0,
-     "wall_s": 439.578,
-     "rss_max_kb": 505120
-    },
-    "ltl": {
-     "tests": 13,
-     "failed": 0,
-     "wall_s": 423.097,
-     "rss_max_kb": 934520
-    },
-    "sdk": {
-     "tests": 1,
-     "failed": 0,
-     "wall_s": 3.44
-    },
-    "api": {
-     "tests": 9,
-     "failed": 0,
-     "wall_s": 20.899,
-     "rss_max_kb": 44536
-    },
-    "repl": {
-     "tests": 5067,
-     "failed": 0,
-     "wall_s": 1855.035,
-     "rss_max_kb": 1318328
-    },
-    "python": {
-     "tests": 23,
-     "failed": 0,
-     "wall_s": 17.391
-    }
-   },
-   "host": {
-    "os": "Ubuntu 24.04.5 LTS",
-    "cpu": "AMD EPYC 7763 64-Core Processor",
-    "cpus": 4,
-    "jobs": 4
-   }
   }
  ],
- "updated": "2026-12-02T12:39:11Z"
+ "updated": "2026-12-03T11:28:04Z"
 }
