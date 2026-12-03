@@ -1,8 +1,8 @@
 # A specification is closed (README, "Variables and uninterpreted
 # constants"): a free variable in it is refused with one error that names it,
 # not read as a value the system may change at every step. `sat`, `unsat` and
-# `valid` keep their verdict and say in a warning how they read free
-# variables: existentially quantified from the outside for `sat` and
+# `valid` read a free variable x as the uninterpreted constant <:x> and say
+# so in a warning: existentially quantified from the outside for `sat` and
 # `unsat`, universally for `valid`.
 
 include(add_repl_test)
@@ -59,19 +59,67 @@ add_repl_test(spec_free_variable-definition_parameter_realizable
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
 
-# sat, unsat and valid keep their verdict and warn.
+# Folding and expansion do not hide a free variable: it is looked for as
+# written. The tip before this check answered T for the first and named only
+# y in the second.
+add_repl_test(spec_free_variable-realizable_folded_equality
+	"realizable x:sbf = x:sbf"
+	"${_tau_spec_fv_x}" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
+add_repl_test(spec_free_variable-realizable_folded_equality_and_another
+	"realizable x:sbf = x:sbf && y:sbf = 0"
+	"x, y are free variables\\. A specification cannot have them: write <:x>, <:y> for uninterpreted constants, or bind x, y with quantifiers\\."
+	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
+# An argument the definition does not use is still written.
+add_repl_test(spec_free_variable-realizable_unused_argument
+	"p(k:sbf) := T. realizable p(x:sbf)"
+	"${_tau_spec_fv_x}" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|k is a free|${_tau_spec_fv_crash}")
+# A tau constant is a specification: its free variables are named.
+add_repl_test(spec_free_variable-nested_tau_constant
+	"realizable o1[t]:tau = { o2[t]:sbf = x:sbf }:tau"
+	"a Tau formula constant must be closed: ${_tau_spec_fv_x}" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
+# A member of a tuple constant is no free variable; a tuple variable is one,
+# named as written.
+add_multiline_repl_test(spec_free_variable-tuple_constant_realizable
+	"%[0-9]+: T[\r\n]"
+	"type Point = {a: sbf, b: sbf}" "realizable <:p>:Point = 0"
+	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
+add_multiline_repl_test(spec_free_variable-tuple_variable_refused
+	"${_tau_spec_fv_x}"
+	"type Point = {a: sbf, b: sbf}" "realizable x:Point = 0"
+	FAIL_REGEX "<:x\\.a>|x\\.a, x\\.b|%[0-9]+: [TF]|${_tau_spec_fv_crash}")
+
+# sat, unsat and valid read a free variable x as the constant <:x> and warn.
 add_repl_test(spec_free_variable-sat_warns
 	"sat G(o1[t]:sbf = x) && F(o1[t]:sbf = 0) && F(o1[t]:sbf = 1)"
-	"the free variable x is read as existentially quantified from the outside.*%1: F[\r\n]"
+	"the free variable x is read as the uninterpreted constant <:x>, existentially quantified from the outside.*%1: F[\r\n]"
 	NO_TRACE FAIL_REGEX "Error|universally|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
 add_repl_test(spec_free_variable-unsat_warns
 	"unsat x:sbf = 0 && y:sbf = 1"
-	"the free variables x, y are read as existentially quantified from the outside.*%1: F[\r\n]"
+	"the free variables x, y are read as the uninterpreted constants <:x>, <:y>, existentially quantified from the outside.*%1: F[\r\n]"
 	NO_TRACE FAIL_REGEX "Error|universally|${_tau_spec_fv_crash}")
 add_repl_test(spec_free_variable-valid_warns
 	"valid x:sbf = 0"
-	"the free variable x is read as universally quantified from the outside.*%1: F[\r\n]"
+	"the free variable x is read as the uninterpreted constant <:x>, universally quantified from the outside.*%1: F[\r\n]"
 	NO_TRACE FAIL_REGEX "Error|existentially|${_tau_spec_fv_crash}")
+# The verdict is the one of <:x>: one value for the whole trace. Devel
+# answered T for sat, letting x take 0 at one step and 1 at another, and F
+# for valid of the negation.
+add_repl_test(spec_free_variable-sat_until_reads_one_constant
+	"sat G(o1[t]:sbf = x) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1))"
+	"the free variable x is read as the uninterpreted constant <:x>, existentially quantified from the outside.*%1: F[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|%1: T|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
+add_repl_test(spec_free_variable-valid_until_reads_one_constant
+	"valid !(G(o1[t]:sbf = x) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1)))"
+	"the free variable x is read as the uninterpreted constant <:x>, universally quantified from the outside.*%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|%1: F|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
+# A definition's unused argument is still written: the warning names it.
+add_repl_test(spec_free_variable-sat_unused_argument_warns
+	"p(k:sbf) := T. sat p(x:sbf)"
+	"the free variable x is read as the uninterpreted constant <:x>, existentially quantified from the outside.*%[0-9]+: T[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|k is|${_tau_spec_fv_crash}")
 # No warning without a free variable (control).
 add_repl_test(spec_free_variable-sat_closed_no_warning
 	"sat (ex x (x:sbf = 0)) && o1[0]:sbf = <:c>:sbf"
