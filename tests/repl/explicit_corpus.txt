@@ -30,3 +30,5 @@ sat T refused | ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[
 # result again)
 sat T | F (o1[t-1]=o1[t]) && ((G o3[t]=0) || (G o2[t]=0))
 sat T | (G o1[t+1]=0) || (G o2[t]=0)
+# fourth review: a forward read beside a time constraint in a disjunction
+sat F refused | (G [t>=0]) || (G ([t<5] && o1[t+1]=0))

@@ -393,7 +393,10 @@ TEST_SUITE("rewrite_explicit_time") {
 			// a forward read beside the alternatives moves today's start
 			// (second review): T today, F for the formula kept as it is
 			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t+2] = 0) && "
-				"F ([t = 0] && o3[t] = 1 && o2[t] = 1)" })
+				"F ([t = 0] && o3[t] = 1 && o2[t] = 1)",
+			// a forward read beside a time constraint in a disjunction
+			// (fourth review): F today, T for the formula kept as it is
+			"(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))" })
 		{
 			CAPTURE(src);
 			auto r = rewrite_explicit_time<node_t>(written(src));
