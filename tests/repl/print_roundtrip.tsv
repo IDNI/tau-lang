@@ -38,8 +38,8 @@ known operator-letters session echo:reprint echo:tree echo:equiv echo:sat n:sess
 known operator-letters echo:unread dnf:unread	w		ex x (G x) = 0
 known operator-letters n:reprint n:tree n:equiv n:sat	w		x G = 0 && x != 0
 # a fallback that takes in the text after it
-known fallback echo:equiv echo:sat	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
-known fallback echo:equiv n:equiv dnf:equiv	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
+ok	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
+ok	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
 # a right operand of a non-associative operator, a conditional as condition
 known grouping echo:equiv	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
 known grouping echo:equiv	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
