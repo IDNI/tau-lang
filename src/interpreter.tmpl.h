@@ -801,6 +801,26 @@ static std::optional<std::string> reads_run_constant(tref value,
 	return std::nullopt;
 }
 
+// The formula @p f as what it denotes: the session's definitions applied,
+// then, when it still reads an uninterpreted constant, normalized. A
+// constant passed to an argument a definition ignores is then not read
+// (`p(<:c>:sbf)` with `p(x:sbf) := T`), one read only in a definition's body
+// is (`p(0:sbf)` with `p(x:sbf) := <:c>:sbf = x`), and one that
+// normalization removes is not (`(ex x:sbf (x = 0)) ? F : (<:c>:sbf != 0)`
+// is F). The formula as written where a step fails.
+template <NodeType node>
+static tref denoted_formula(tref f) {
+	if (!f) return f;
+	auto applied = apply_defs_to_spec<node>(f);
+	if (!applied.has_value()) return f;
+	tref a = applied.value();
+	std::set<std::string> names;
+	uconst_names_read<node>(a, names);
+	if (names.empty()) return a;
+	auto normalized = normalizer<node>(a);
+	return normalized.has_value() ? normalized.value() : a;
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -4470,7 +4490,8 @@ result<bool> interpreter<node>::update(tref update) {
 	run_values_scope run_values;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
-	if (auto c = reads_run_constant<node>(update, run_constants_))
+	const tref denoted = denoted_formula<node>(update);
+	if (auto c = reads_run_constant<node>(denoted, run_constants_))
 		return r.with_error(code::unsupported_operation,
 			"the update reads the uninterpreted constant " + *c
 			+ ", which this run has chosen; an update is not yet "
@@ -4509,7 +4530,7 @@ result<bool> interpreter<node>::update(tref update) {
 	original_spec = std::move(plan->spec);
 	++spec_revision_;
 	// a constant the revision brings is now one the run has chosen
-	uconst_names_read<node>(update, run_constants_);
+	uconst_names_read<node>(denoted, run_constants_);
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
 	inputs = std::move(plan->inputs);
@@ -4545,7 +4566,8 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	// the returned plan), so the two agree without a separate guard here.
 	result<bool> r;
 	if (psi == nullptr) return r.with_assert_check_value(true);
-	if (auto c = reads_run_constant<node>(psi, run_constants_))
+	if (auto c = reads_run_constant<node>(denoted_formula<node>(psi),
+		run_constants_))
 		return r.with_error(code::unsupported_operation,
 			"the update reads the uninterpreted constant " + *c
 			+ ", which this run has chosen; an update is not yet "

@@ -215,3 +215,26 @@ TEST_CASE("the proof-local session restores hooks and budget depth on unwinding"
 	CHECK(with_budget_depth() == depth);
 }
 
+
+// A run's update is read as what it denotes, with the session's definitions
+// applied (fifth review, B5 (a)): a constant passed to an argument the rule
+// ignores is no reading of it, and one read only in a rule body is.
+TEST_CASE("an update to a run is read with the session's definitions applied") {
+	api<node_t>::reset_definitions();
+	REQUIRE(api<node_t>::get_predicate_def("pt(x:sbf) := T").has_value());
+	REQUIRE(api<node_t>::get_predicate_def(
+		"pc(x:sbf) := <:c>:sbf = x").has_value());
+	auto maybe_i = api<node_t>::get_interpreter(
+		"G(o1[t]:sbf = <:c>:sbf && <:c>:sbf = 0).");
+	REQUIRE(maybe_i.has_value());
+	auto& i = maybe_i.value();
+	REQUIRE(i.step(assignment<node_t>{}).has_value());
+	// p(<:c>) is T: no reading of c, so no refusal
+	auto noop = api<node_t>::update(i, "pt(<:c>:sbf)");
+	CHECK_FALSE(report_has_code(noop.report(), code::unsupported_operation));
+	// pc(0) is <:c> = 0: it reads the constant the run has chosen
+	auto dep = api<node_t>::can_extend(i, "pc(0:sbf)");
+	CHECK(report_has_code(dep.report(), code::unsupported_operation));
+	maybe_i = result<interpreter<node_t>>{};
+	api<node_t>::reset_definitions();
+}

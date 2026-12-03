@@ -1287,12 +1287,25 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 }
 
 /// The names of the uninterpreted constants @p x reads, with the rules it
-/// carries and the session's definitions applied, nested constants too.
+/// carries and the session's definitions applied, nested constants too. A
+/// main that reads one is read once normalized, as what it denotes:
+/// `(ex x:sbf (x = 0)) ? F : (<:c>:sbf != 0)` is F and reads none.
 template <typename... BAs>
 requires BAsPack<BAs...>
 void tau_constant_names(const tau_ba<BAs...>& x, std::set<std::string>& names) {
-	tau_ba_detail::constant_names_read<BAs...>(
-		tau_ba_detail::expanded_main(x), names);
+	using node = typename tau_ba<BAs...>::node;
+	tref main = tau_ba_detail::expanded_main(x);
+	std::set<std::string> read;
+	tau_ba_detail::constant_names_read<BAs...>(main, read);
+	if (!read.empty()) {
+		use_hooks_guard<node> hooks_on(true);
+		if (auto n = normalizer<node>(main); n.has_value()) {
+			read.clear();
+			tau_ba_detail::constant_names_read<BAs...>(n.value(),
+				read);
+		}
+	}
+	names.insert(read.begin(), read.end());
 	tau_ba_detail::constant_names_read<BAs...>(
 		tau_ba_detail::element_term_tree(x), names);
 }
