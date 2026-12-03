@@ -16,7 +16,8 @@ file(READ "${_rt_corpus}" _rt_text)
 tau_repl_skip_reason(_rt_reason "${_rt_text}" "")
 if(NOT _rt_reason)
 	# the number of corpus lines (not comments, not empty), checked in
-	# parts of 40; no list commands, which do not leave brackets alone
+	# parts of 12 (each line starts up to forty tau processes); no list
+	# commands, which do not leave brackets alone
 	set(_rt_n 0)
 	string(APPEND _rt_text "\n")
 	while(TRUE)
@@ -34,13 +35,13 @@ if(NOT _rt_reason)
 	set(_rt_first 1)
 	set(_rt_part 1)
 	while(NOT _rt_first GREATER _rt_n)
-		math(EXPR _rt_last "${_rt_first} + 39")
+		math(EXPR _rt_last "${_rt_first} + 11")
 		add_test(NAME "test_repl-print_roundtrip-${_rt_part}"
 			COMMAND "${CMAKE_COMMAND}" "-DTAU=${TAU_LAUNCHER}"
 				"-DCORPUS=${_rt_corpus}" "-DFIRST=${_rt_first}"
 				"-DLAST=${_rt_last}" -P "${_rt_checker}")
 		set_tests_properties("test_repl-print_roundtrip-${_rt_part}"
-			PROPERTIES FAIL_REGULAR_EXPRESSION "CMake Error")
+			PROPERTIES FAIL_REGULAR_EXPRESSION "CMake Error" TIMEOUT 1800)
 		tau_repl_measure_case("test_repl-print_roundtrip-${_rt_part}")
 		math(EXPR _rt_first "${_rt_last} + 1")
 		math(EXPR _rt_part "${_rt_part} + 1")
