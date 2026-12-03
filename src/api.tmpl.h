@@ -1631,6 +1631,13 @@ result<tref> api<node>::prepare_realizability(tref fm) {
 		if (!is_formula_or_spec_root<node>(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
+		// A specification is closed: a free variable is refused, not read
+		// as a value the system may change at every step.
+		if (auto applied = apply_all_defs(fm); applied.has_value())
+			if (auto names = free_variable_names<node>(applied.value());
+				!names.empty())
+				return r.with_error(code::invalid_argument,
+					spec_free_variables_message(names));
 		return r.with_assert_check_value(fm);
 	});
 }
@@ -2010,6 +2017,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		}
 		if (!fm || !is_formula(fm)) return r.with_assert_check_error(
 			code::invalid_argument, "Invalid formula");
+		// a specification has no free variable (prepare_realizability)
+		if (realizability)
+			if (auto names = free_variable_names<node>(fm); !names.empty())
+				return r.with_error(code::invalid_argument,
+					spec_free_variables_message(names));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
 		// sat and realizable merge every always conjunct into one always
@@ -2274,6 +2286,10 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	result<interpreter<node>> r;
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
+	// As written: normalization may drop a free variable the user wrote.
+	if (auto names = free_variable_names<node>(applied); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
 	// normalized is ctx-resolved (get_nso_rr), never a bare-reparsed atom.

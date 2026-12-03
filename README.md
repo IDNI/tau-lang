@@ -3043,6 +3043,14 @@ in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
 
+A command that treats its formula as a specification (`realizable`,
+`unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a spec file,
+`gen` and `compile`) refuses a free variable and names it: write `<:x>` for
+an uninterpreted constant, or bind `x` with a quantifier. `sat` and `unsat`
+read the free variables of a formula as existentially quantified from the
+outside, and `valid` reads them as universally quantified; each says so in
+a warning.
+
 ### Uninterpreted constants
 
 Finally, we also have uninterpreted constants. They can be thought of as a variable being
