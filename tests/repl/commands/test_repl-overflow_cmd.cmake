@@ -482,10 +482,10 @@ add_repl_test(overflow_cmd-review4_no_widening_after_exact_typing
 add_repl_test(overflow_cmd-review4_no_widening_in_a_constant
 	"n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
 	"%1: 1" FLAGS --bv-widening true FAIL_REGEX "%1: 0|cannot be" REQUIRES bv)
-# on one line the constant is typed before `set` runs: the option is refused
+# the option is not refused: the exact atoms keep their meaning under it
 add_repl_test(overflow_cmd-review4_no_widening_after_a_constant
 	"set bv-widening on. n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
-	"%1: 1" FAIL_REGEX "%1: 0" REQUIRES bv)
+	"%1: 1" FAIL_REGEX "%1: 0|cannot be|Error" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
 	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
@@ -716,3 +716,59 @@ add_repl_test(overflow_cmd-review7_refused_directive_leaves_on_same_line
 	"set bv-widening on. overflow off. valid x:bv[2]/0=1:bv[2]"
 	"cannot be used while the option bv-widening.*%1: T"
 	FAIL_REGEX "%1: F|overflow: off" REQUIRES bv)
+# 5. stronger forms of earlier cases
+# both divisor conditions are there, each on its own atom
+add_repl_test(overflow_cmd-review7_equal_lowered_atoms_each_guard
+	"overflow off. valid ((0 / x:bv[2] = 0) && (0 / (x:bv[2]') = 0)) <-> (x != 0 && x != {3}:bv[2])"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# the solution names the width
+add_repl_test(overflow_cmd-review7_shift_of_a_shift_width
+	"overflow off. solve (x << {1}) << {1} = {4}:bv[4]"
+	"x := [{] 1 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_cube_width
+	"overflow off. solve (x*x)*x = {27}:bv[6]"
+	"x := [{] 3 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
+# two free widths in one atom: the unique-width search does not run, only
+# the backward step types them
+add_repl_test(overflow_cmd-review7_backward_shift_two_variables
+	"overflow off. sat ((x << {1}) << {1}) | ((y << {1}) << {1}) = {12}:bv[4]"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# 31 nested divisions: the guard walk visits each divisor once (twice per
+# level would be 2^31 visits)
+add_repl_test(overflow_cmd-review7_nested_divisions_linear
+	"overflow off. valid x:bv[2] / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / {1}:bv[2])))))))))))))))))))))))))))))) = x || x = 0"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# refusal tests with their accepted neighbour, so that refusing too much
+# fails too
+add_repl_test(overflow_cmd-review7_binder_width_in_range_accepted
+	"overflow off. n (fex x:bv[2] (x & {1}:bv[2])) + {1}:bv[2]"
+	"%1: [{] 2 [}]:bv\\[3\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_shift_amount_at_the_cap_accepted
+	"overflow off. valid x:bv[2] >> 0:bv[2] = x"
+	"%1: T" FLAGS --bv-max-width 2 FAIL_REGEX "%1: F|${_bad}|over the cap"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-review7_nonzero_hexadecimal_divisor_accepted
+	"overflow off. n (bv[2]) ({5}:bv[3] % {0X2}:bv[3])"
+	"%1: [{] 1 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}|divides by" REQUIRES bv)
+# history in both modes, direct and inside a formula, and after `reset`:
+# `x + 1 = 0` at bv[2] holds at x = 3 when it wraps, never when exact
+add_repl_test(overflow_cmd-review7_history_on_used_on
+	"x:bv[2] + {1}:bv[2] = 0. sat %1. sat (%1) && T"
+	"%2: T.*%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_history_on_used_off_direct
+	"x:bv[2] + {1}:bv[2] = 0. overflow off. sat %1"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-review7_history_on_used_off_in_a_formula
+	"x:bv[2] + {1}:bv[2] = 0. overflow off. sat (%1) && T"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-review7_history_off_used_off
+	"overflow off. x:bv[2] + {1}:bv[2] = 0. sat %1. sat (%1) && T"
+	"%2: F.*%2: F" FAIL_REGEX "%2: T|${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_history_off_used_on
+	"overflow off. x:bv[2] + {1}:bv[2] = 0. overflow on. sat %1. sat (%1) && T"
+	"%2: F.*%2: F" FAIL_REGEX "%2: T|${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_history_after_reset
+	"overflow off. x:bv[2] + {1}:bv[2] = 0. reset. sat %1"
+	"history is empty" FAIL_REGEX "%[0-9]+: [TF]" REQUIRES bv)
