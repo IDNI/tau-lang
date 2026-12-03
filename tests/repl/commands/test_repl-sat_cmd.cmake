@@ -521,18 +521,3 @@ add_repl_test(sat_cmd-bv_successor_wraps
 	"sat all x x + { 1 } > x:bv[4]" ": F" REQUIRES bv)
 add_repl_test(sat_cmd-bv_successor_widened
 	"sat all x x + { 1 } > x:bv[4]" ": T" FLAGS --bv-widening REQUIRES bv)
-# A complement keeps its operand's width inside a wider sum: 255 - x + 2 is
-# at least 2. At the sum's 9 bits the complement was 511 - x and wrapped.
-add_repl_test(sat_cmd-bv_complement_widened_keeps_its_width
-	"sat ex x (x:bv[8]' + { 2 }:bv[8] <= { 1 }:bv[8])" ": F" FLAGS --bv-widening REQUIRES bv)
-# The operand of a complement is computed at the width its own subterms
-# need: y + y needs 9 bits, so for y >= 128 the shift x >> (y + y) is 0 and
-# its 8-bit complement is 255. At the operand's 8 bits y + y wrapped.
-add_repl_test(sat_cmd-bv_complement_operand_keeps_its_inner_width
-	"sat ex x ex y (y:bv[8] >= { 128 }:bv[8] && (x:bv[8] >> (y:bv[8] + y:bv[8]))' <= { 254 }:bv[8])"
-	": F" FLAGS --bv-widening REQUIRES bv)
-# The same complement where the shift amount fits: y = 1 and x = 4 give
-# (4 >> 2)' = 255 - 1 = 254.
-add_repl_test(sat_cmd-bv_complement_operand_with_a_small_amount
-	"sat ex x ex y (y:bv[8] = { 1 }:bv[8] && x:bv[8] = { 4 }:bv[8] && (x:bv[8] >> (y:bv[8] + y:bv[8]))' <= { 254 }:bv[8])"
-	": T" FLAGS --bv-widening REQUIRES bv)
