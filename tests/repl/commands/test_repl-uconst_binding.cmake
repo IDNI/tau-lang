@@ -57,7 +57,14 @@ add_repl_test(uconst_bound-head_pattern
 	"p(0:sbf & <:c>:sbf) := T. sat p(0:sbf)" ": T")
 add_repl_test(uconst_bound-head_fallback
 	"p(x) fallback <:c>:sbf := T. sat p(0:sbf) fallback <:c>:sbf" ": T")
-add_repl_test(uconst_bound-recurrence_offset "p[<:c>]() := T. sat p[0]()" ": T")
+# A constant offset in a head matches only the same constant: p[0]() takes
+# the rule written for it.
+add_repl_test(uconst_bound-recurrence_offset
+	"p[<:c>]() := T. p[0]() := F. sat p[0]()" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Error|Assertion|Segmentation|Aborted")
+add_repl_test(uconst_bound-recurrence_offset_same_constant
+	"p[<:c>]() := T. p[0]() := F. sat p[<:c>]()" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|Assertion|Segmentation|Aborted")
 add_repl_test(uconst_bound-stream_index
 	"normalize ex i1[<:c>]:sbf i1[<:c>] = 0" ": T")
 add_repl_test(uconst_bound-actual_argument
@@ -68,3 +75,20 @@ add_repl_test(uconst_bound-subst_structural
 # constants out of quantified variables, so this is a product of variables.
 add_repl_test(uconst_bound-untyped_is_a_product
 	"nnf all <:c> x = 0" "all&<:c>&x = 0" FLAGS --charvar false)
+
+# A constant in a head argument matches only itself (one constant per name,
+# never bound): the head p(<:c>') does not match the call p(<:d>'), and
+# p(<:c>) does not match p(0).
+add_repl_test(uconst_bound-head_constant_other_name
+	"p(<:c>') := T. p(x) := F. sat p(<:d>')" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Error|Assertion|Segmentation|Aborted")
+add_repl_test(uconst_bound-head_constant_same_name
+	"p(<:c>') := T. p(x) := F. sat p(<:c>')" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|Assertion|Segmentation|Aborted")
+add_repl_test(uconst_bound-head_constant_whole_argument
+	"p(<:c>) := T. p(0) := F. n p(0)" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Error|Assertion|Segmentation|Aborted")
+# A shift from a constant is the same fixed reference in head and call.
+add_repl_test(uconst_bound-head_constant_shift
+	"p(f[<:c>-1]()) := T. n p(f[<:c>-1]())" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|relative offset|Error|Assertion|Segmentation|Aborted")
