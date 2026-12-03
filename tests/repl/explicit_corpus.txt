@@ -39,3 +39,7 @@ sat T refused | (F [t<0]) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))
 # sixth review: the forward read is in another top-level conjunct
 sat T | ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])
+
+# seventh review: a call reads a stream only through its body
+sat T refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)

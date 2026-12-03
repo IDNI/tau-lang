@@ -581,6 +581,87 @@ enum class start_kind {
 	alternative  // an alternative of a disjunction: also at its own
 };
 
+template <NodeType node> std::string ref_key(tref r);
+
+// What `n` says about the forward lowering of a statement: whether it reads
+// a stream at a relative position (the lowering can anchor its start on
+// it) and whether it holds a time constraint (which the lowering delays).
+// A call is read through its definitions in `defs` (by name and number of
+// arguments): its body, and each argument whose parameter the body uses.
+// `h(x) := [t < 0]` hides a clock, and `h(o2[t])` reads no stream when the
+// body never uses x (seventh review). A call that matches several
+// definitions reads a stream only when each does, and holds a clock when
+// one does; one with no definition holds a clock and reads nothing.
+struct lowering_reads { bool reads = false, clock = false; };
+template <NodeType node>
+lowering_reads lowering_reads_of(tref n, const trefs& defs,
+	std::set<std::string>& open)
+{
+	using tau = tree<node>;
+	lowering_reads r;
+	const auto& t = tau::get(n);
+	if (t.is(tau::constraint)) { r.clock = true; return r; }
+	if (t.is(tau::io_var)) {
+		r.reads = t.children_size() > 1 && t[1].has_child()
+			&& !t[1][0].is(tau::integer) && !t[1][0].is(tau::capture);
+		return r;
+	}
+	if (t.is(tau::ref)) {
+		const std::string key = ref_key<node>(n);
+		tref ca = t.find_top(is<node, tau::ref_args>);
+		const trefs args = ca ? tau::get(ca).get_children() : trefs{};
+		bool any = false, all_read = true, clock = false;
+		for (tref d : defs) {
+			const auto& dt = tau::get(d);
+			if (!dt.is(tau::rec_relation) || dt.children_size() < 2
+				|| ref_key<node>(dt.child(0)) != key) continue;
+			any = true;
+			// a call of a definition being read (a recursion) is taken
+			// as one that holds a clock and reads nothing
+			if (open.contains(key)) {
+				clock = true; all_read = false;
+				continue;
+			}
+			open.insert(key);
+			lowering_reads b = lowering_reads_of<node>(dt.child(1), defs,
+				open);
+			// the parameters of the head the body uses
+			tref ha = tau::get(dt.child(0)).find_top(
+				is<node, tau::ref_args>);
+			const trefs params = ha ? tau::get(ha).get_children()
+				: trefs{};
+			std::set<std::string> used;
+			for (tref v : tau::get(dt.child(1)).select_all(
+				is<node, tau::var_name>))
+					used.insert(tau::get(v).get_string());
+			for (size_t i = 0; i < params.size() && i < args.size(); ++i) {
+				tref pv = tau::get(params[i]).find_top(
+					is<node, tau::var_name>);
+				if (!pv || tau::get(params[i]).find_top(
+					is<node, tau::io_var>)) continue;
+				if (!used.contains(tau::get(pv).get_string())) continue;
+				lowering_reads a = lowering_reads_of<node>(args[i], defs,
+					open);
+				b.reads = b.reads || a.reads;
+				b.clock = b.clock || a.clock;
+			}
+			open.erase(key);
+			all_read = all_read && b.reads;
+			clock = clock || b.clock;
+		}
+		if (!any) { r.clock = true; return r; }
+		r.reads = all_read;
+		r.clock = clock;
+		return r;
+	}
+	for (tref c : t.get_children()) {
+		lowering_reads x = lowering_reads_of<node>(c, defs, open);
+		r.reads = r.reads || x.reads;
+		r.clock = r.clock || x.clock;
+	}
+	return r;
+}
+
 template <NodeType node>
 struct plan {
 	bool finite = false;
@@ -606,6 +687,8 @@ struct plan {
 	// read no relative stream: the forward lowering delays the constraint
 	// and has no read to delay the statement's start with
 	trefs unanchored;
+	// the definitions of the specification and the stored ones it calls
+	trefs defs;
 	path_t path;            // of the node visited (first pass)
 	size_t next_disj = 0;
 	std::string refused;    // why the formula is not rewritten
@@ -688,11 +771,11 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 		if (!p.rebuild) {
 			// a call counts: `h(x) := [t < 0]` hides its clock (sixth
 			// review: (F h(0)) || (F ([t < 0] && o1[t+1] = 0)) was kept)
-			if (disj && reads_no_relative_stream<node>(w)
-				&& tau::get(w).find_top([](tref x) {
-					const auto& t = tau::get(x);
-					return t.is(tau::constraint) || t.is(tau::ref); }))
-				p.unanchored.push_back(w);
+			if (disj) {
+				std::set<std::string> open;
+				const auto lr = lowering_reads_of<node>(w, p.defs, open);
+				if (lr.clock && !lr.reads) p.unanchored.push_back(w);
+			}
 			if (disj && (pos ? ot.is(tau::wff_always)
 				: ot.is(tau::wff_sometimes)))
 				p.alternatives.push_back({ p.path,
@@ -754,10 +837,11 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 // game_route: the specification holds an operator of has_game_route_op.
 template <NodeType node>
 std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
-	bool game_route)
+	bool game_route, const trefs& defs = {})
 {
 	using tau = tree<node>;
 	plan<node> p;
+	p.defs = defs;
 	p.finite = ltl_finite_semantics();
 	std::vector<std::pair<tref, bool>> members;
 	const bool pos = !as_valid;
@@ -1075,7 +1159,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid,
 				"not rewritten: a negated sometimes beside an until, "
 				"release, weak_until or past operator, in a formula that "
 				"reads back: a definition holds a sometimes");
-		auto [n, why] = rewrite_main<node>(fm, as_valid, game_route);
+		auto [n, why] = rewrite_main<node>(fm, as_valid, game_route, defs);
 		if (!why.empty()) return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);
 		if (n != fm) m[fm] = n;
