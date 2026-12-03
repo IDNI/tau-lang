@@ -637,12 +637,7 @@ result<qlt> qlt_eval_interval(
 	if (lo_r.is_neg_inf() || lo_r.is_pos_inf()) lo_b = qlt_bound::OPEN;
 	if (hi_r.is_neg_inf() || hi_r.is_pos_inf()) hi_b = qlt_bound::OPEN;
 
-	// Two rationals are ordered, and so is a name against itself: (c,c),
-	// [c,c) and (c,c] are empty whatever c is. Two different names, or a
-	// name and a rational, are ordered only by their values.
-	const bool ordered = (!lo_r.is_sym() && !hi_r.is_sym())
-		|| (lo_r.is_sym() && hi_r.is_sym() && lo_r == hi_r);
-	if (ordered
+	if (!lo_r.is_sym() && !hi_r.is_sym()
 		&& (hi_r < lo_r || (lo_r == hi_r && !(lo_b == qlt_bound::CLOSED
 			&& hi_b == qlt_bound::CLOSED))))
 		return r.with_error(code::parse_error,
