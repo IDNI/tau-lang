@@ -7,6 +7,28 @@
 
 namespace idni::tau_lang {
 
+/// The largest step, offset, index, width or count of a specification: half
+/// the range of int_t, so that the sum of two of them is exact.
+inline constexpr uint64_t max_count_literal = static_cast<uint64_t>(
+	std::numeric_limits<int_t>::max() / 2);
+/// The largest history position, `%N`: one that size_t holds on every
+/// target, wasm32 included.
+inline constexpr uint64_t max_history_position =
+	std::numeric_limits<uint32_t>::max();
+/// What a literal above max_count_literal is refused with.
+inline const std::string& count_out_of_range() {
+	static const std::string m = "numeric literal is out of range: a step, "
+		"offset, index, width or count is at most "
+		+ std::to_string(max_count_literal);
+	return m;
+}
+/// What a history position above max_history_position is refused with.
+inline const std::string& history_position_out_of_range() {
+	static const std::string m = "numeric literal is out of range: a history "
+		"position is at most " + std::to_string(max_history_position);
+	return m;
+}
+
 //------------------------------------------------------------------------------
 // Transformer from tau_parser::tree
 //
@@ -136,27 +158,29 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// a lookback to a step. A larger literal used to be cut to 32 bits
 		// without a word: `F [t = 2147483648]` was asked at step
 		// -2147483648. Half the range keeps the sum of two of them exact.
-		// Returns the value, or 0 after reporting the literal.
-		static constexpr uint64_t max_count = static_cast<uint64_t>(
-			std::numeric_limits<int_t>::max() / 2);
-		static const std::string count_out_of_range =
-			"numeric literal is out of range: a step, offset, "
-			"index, width or count is at most "
-			+ std::to_string(max_count);
-		auto checked_count = [&r](uint64_t value) -> uint64_t {
-			if (value <= max_count) return value;
-			r.error(code::out_of_range, count_out_of_range,
-				{{label::value, std::to_string(value)}});
+		// The value of the digits child <d>, or 0 after reporting the
+		// literal as written with <message> when it is above <max>.
+		auto checked_digits = [&r, &m_get](tref d, uint64_t max,
+			const std::string& message) -> uint64_t
+		{
+			const uint64_t value = m_get(d).data();
+			if (value <= max) return value;
+			r.error(code::out_of_range, message, {{label::value,
+				tau_parser::tree::get(d).get_terminals()}});
 			return 0;
+		};
+		auto checked_count = [&checked_digits](tref d) -> uint64_t {
+			return checked_digits(d, max_count_literal,
+				count_out_of_range());
 		};
 
 		// takes data value from a preprocessed digit subnode
 		// and negates if '-' sign is parsed (if children size == 2)
-		auto process_integer = [&ptr, &m_get, &checked_count]() -> int_t {
+		auto process_integer = [&ptr, &checked_count]() -> int_t {
 			trefs ch = ptr.get_children(); // 1 or 2
 			bool neg = ch.size() == 2;
 			int_t i = static_cast<int_t>(checked_count(
-				m_get(ch[neg]).data())); // data of child 0 or 1
+				ch[neg])); // data of child 0 or 1
 			return neg ? -i : i;
 		};
 
@@ -195,34 +219,22 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				//  - node::data is a bitfield narrower than 64
 				//    bits, so the node constructor would truncate
 				//    anything above node::data_mask.
-				// Both are reported as a parse failure. The
-				// value is read at 64 bits and must also fit
-				// size_t, the type node data is read back as:
-				// on wasm32 size_t has 32 bits. The bound is
-				// that of wasm32 on every target, so a literal
-				// is refused, and with the same message, on
-				// all of them: digits are a step, an offset,
-				// an index, a width, a count (checked_count,
-				// which refuses far below this bound) or a
-				// history position.
+				// The digits are a step, an offset, an index,
+				// a width or a count (num, integer), or a
+				// history position (history_id), and each of
+				// those refuses a literal above its own bound,
+				// far below data_mask, with the literal as
+				// written. A literal that does not parse at 64
+				// bits or fit the node is kept as data_mask,
+				// above every bound, so that its parent
+				// refuses it with the same message on every
+				// target.
+				static_assert(node::data_mask > max_history_position
+					&& max_history_position > max_count_literal);
 				const std::string ds = ptr.get_terminals();
-				uint64_t value = 0;
-				bool fits = false;
+				uint64_t value = node::data_mask;
 				if (auto v = parse_whole_integer<uint64_t>(ds))
-					value = *v, fits = true;
-				static_assert(node::data_mask
-					>= std::numeric_limits<uint32_t>::max());
-				if (!fits
-					|| value > std::numeric_limits<uint32_t>::max())
-				{
-					// Keep producing a node so that the rest
-					// of the traversal stays well formed; the
-					// error discards the whole tree.
-					r.error(code::out_of_range,
-						count_out_of_range,
-						{{label::value, ds}});
-					value = 0;
-				}
+					if (*v < node::data_mask) value = *v;
 				x = getx_data(value);
 				break;
 			}
@@ -232,11 +244,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 			// digital terminals (same as is_digital_nt())
 			case num:
-				x = getx_data(checked_count(
-					m_get(ptr.only_child()).data()));
+				x = getx_data(checked_count(ptr.only_child()));
 				break;
 			case history_id:
-				x = getx_data(m_get(ptr.only_child()).data());
+				x = getx_data(checked_digits(ptr.only_child(),
+					max_history_position,
+					history_position_out_of_range()));
 				break;
 
 			case tau_parser::type: {
