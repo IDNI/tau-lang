@@ -1381,31 +1381,32 @@ add_repl_test(realizable_cmd-input_and_constant_comparison_is_realizable
 # 2: the solver returns a partial model of c = 0 || d = 0; the values are
 # completed after solving and checked against the condition.
 add_multiline_repl_test(realizable_cmd-run_completes_a_partial_model
-	"o1\\[1\\] := 0.*o2\\[1\\] := 0"
+	"<:c> := 0.*<:d> := 0.*o1\\[0\\] := 0.*o2\\[0\\] := 0.*o3\\[0\\] := 1.*o1\\[1\\] := 0.*o2\\[1\\] := 0"
 	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf) && G(o2[t]:bv[1] = <:d>:bv[1]) && F(o3[t]:sbf = 1 && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
-	FAIL_REGEX "UNKNOWN|rror|unsat" REQUIRES ltlsynt)
+	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |UNKNOWN|rror|unsat" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-safety_run_completes_a_partial_model
-	"o1\\[1\\] := .*o2\\[1\\] := "
+	"<:c> := 0.*<:d> := 0.*o1\\[0\\] := 0.*o2\\[0\\] := 0.*o1\\[1\\] := 0.*o2\\[1\\] := 0"
 	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf && o2[t]:bv[1] = <:d>:bv[1] && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
-	FAIL_REGEX "not an io variable|UNKNOWN|rror|unsat")
+	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |not an io variable|UNKNOWN|rror|unsat")
 # 3: the default value is typed: {0} is a rational, the Boolean 0 is none
 add_multiline_repl_test(realizable_cmd-run_gives_a_rational_constant_a_rational
-	"o1\\[1\\] := "
+	"<:c> := \\{ 0 \\}:qlt.*o1\\[0\\] := 0.*o1\\[1\\] := 0"
 	STDIN "run 2 steps G(o1[t]:qlt = <:c>:qlt).\\nq\\n"
-	FAIL_REGEX "unsat|UNKNOWN|rror")
+	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |unsat|UNKNOWN|rror")
 add_multiline_repl_test(realizable_cmd-game_run_gives_a_rational_constant_a_rational
-	"o1\\[1\\] := .*o2\\[1\\] := "
+	"<:c> := \\{ 0 \\}:qlt.*o1\\[0\\] := 0.*o2\\[0\\] := 1.*o1\\[1\\] := 0"
 	STDIN "run 2 steps G(o1[t]:qlt = <:c>:qlt) && F(o2[t]:bv[1] != 0).\\nq\\n"
-	FAIL_REGEX "unsat|UNKNOWN|rror" REQUIRES ltlsynt)
+	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |unsat|UNKNOWN|rror" REQUIRES ltlsynt)
 # 4: a value is printed once the run accepts it; the first disjunct chose
 # a value and was then rejected, after the value had been printed
 add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
-	"<:c> := "
+	"<:c> := 1.*<:d> := \\{ 0 \\}:qlt.*o1\\[0\\] := 1.*o1\\[1\\] := 1"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
-	FAIL_REGEX "<:c> := 1.*<:c> := 0|<:c> := 0.*<:c> := 1|rror")
-# 5: the value is a function of the text: the first written value that
-# meets the condition, fresh, after other commands, whatever the order of
-# independent conjuncts and the names of the constants.
+	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |rror")
+# 5: the value is a function of the specification: the constants by name,
+# each the first of its default, 1 and the written values (by their printed
+# form) that meets the condition, fresh, after other commands, whatever the
+# order of independent conjuncts. Renamed, the first name takes the default.
 add_multiline_repl_test(realizable_cmd-constant_value_fresh
 	"<:c> := \\{ a \\}.*o\\[0\\] := a"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
@@ -1415,13 +1416,13 @@ add_multiline_repl_test(realizable_cmd-constant_value_primed
 	STDIN "{de}:sbf.\\n{b}:sbf.\\nrun 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
 	FAIL_REGEX "rror")
 add_multiline_repl_test(realizable_cmd-constant_value_conjunct_order
-	"o1\\[0\\] := a.*o1\\[0\\] := a"
+	"<:c> := \\{ a \\}.*o1\\[0\\] := a.*o2\\[0\\] := d e.*<:c> := \\{ a \\}.*o1\\[0\\] := a"
 	STDIN "run 1 steps G((o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})) && o2[t]:sbf = {de}:sbf).\\nrun 1 steps G(o2[t]:sbf = {de}:sbf && (o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b}))).\\nq\\n"
-	FAIL_REGEX "rror")
+	FAIL_REGEX "<:c> := \\{ b|rror")
 add_multiline_repl_test(realizable_cmd-constant_value_renamed
-	"o\\[0\\] := 0.*o\\[0\\] := 0"
+	"<:a> := 0.*<:b> := 1.*o\\[0\\] := 0.*<:b> := 1.*<:a> := 0.*o\\[0\\] := 1"
 	STDIN "run 1 steps G(o[t]:sbf = <:a>:sbf && <:a> != <:b>:sbf).\\nrun 1 steps G(o[t]:sbf = <:b>:sbf && <:b> != <:a>:sbf).\\nq\\n"
-	FAIL_REGEX "o\\[0\\] := 1|rror")
+	FAIL_REGEX "rror")
 
 # A member of a constant of a tuple type is a constant too: <:c>.a is one
 # value, chosen before the first input, so it cannot follow i1[0]. It was
