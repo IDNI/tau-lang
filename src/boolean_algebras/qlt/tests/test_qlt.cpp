@@ -1489,9 +1489,14 @@ TEST_CASE("splitter_one is not top") {
 	CHECK(qlt_splitter_one() != qlt::top());
 }
 
-TEST_CASE("splitter_one is (0,1)") {
+// A qlt value is one rational: splitter_one is the point 1/2, which the
+// pool takes as a value (it was the set (0, 1)).
+TEST_CASE("splitter_one is the point 1/2") {
 	auto s = qlt_splitter_one();
-	CHECK(s == oo(0, 1));
+	CHECK(tau_constant_is_value(s));
+	auto p = qlt_point_of(s);
+	REQUIRE(p.has_value());
+	CHECK(*p == qlt_rational(1, 2));
 }
 
 TEST_CASE("splitter of two-piece union uses first piece") {

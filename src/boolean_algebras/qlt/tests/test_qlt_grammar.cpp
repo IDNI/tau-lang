@@ -241,6 +241,45 @@ TEST_CASE("qlt: an invalid literal is an error of qlt_eval_parse_tree") {
 	}
 }
 
+// The descriptor's splitter_one is the point 1/2, not any singleton.
+TEST_CASE("qlt: the descriptor's splitter_one is the point 1/2") {
+	tref s = ba_descriptor<qlt, node_t>::splitter_one(qlt_type<node_t>());
+	REQUIRE(s != nullptr);
+	const auto& t = tau::get(s);
+	REQUIRE(t.has_child());
+	REQUIRE(t[0].is_ba_constant());
+	auto v = t[0].get_ba_constant();
+	REQUIRE(std::holds_alternative<qlt>(v));
+	auto p = qlt_point_of(std::get<qlt>(v));
+	REQUIRE(p.has_value());
+	CHECK(*p == qlt_rational(1, 2));
+}
+
+// The pool interns a constant only under a type that holds it, in every
+// build: a set is no qlt value, and a qint interval's pool id given the
+// type qlt is refused instead of read as a qlt constant.
+TEST_CASE("qlt: the pool refuses a set and a qint interval retagged as qlt") {
+	const size_t qlt_id = ba_types<node_t>::id(qlt_type<node_t>());
+	const qlt_endpoint zero{ qlt_rational(0, 1), qlt_bound::OPEN };
+	const qlt_endpoint one{ qlt_rational(1, 1), qlt_bound::OPEN };
+	const qlt open_unit{ { { zero, one } } };
+	CHECK(tau::get_ba_constant(node_t::constant(open_unit), qlt_id)
+		== nullptr);
+	auto interval = tau::get_ba_constant(std::string("[0,1)"),
+		qint_type<node_t>());
+	REQUIRE(interval.has_value());
+	const size_t cid = tau::get(interval.value()).get_ba_constant_id();
+	auto retagged = tau::get_ba_constant(cid, qlt_id);
+	CHECK(!retagged.has_value());
+	if (retagged.has_value())
+		MESSAGE("retagged: " << tau::get(retagged.value()).to_str());
+	// the same id keeps its own type, and a point is a qlt value
+	CHECK(tau::get_ba_constant(cid,
+		ba_types<node_t>::id(qint_type<node_t>())).has_value());
+	CHECK(tau::get_ba_constant(node_t::constant(qlt_splitter_one()),
+		qlt_id) != nullptr);
+}
+
 TEST_CASE("qlt: reject malformed interval (missing closing bracket)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0, 1")); }
 
 TEST_CASE("qlt: reject malformed interval (missing comma)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0 1)")); }

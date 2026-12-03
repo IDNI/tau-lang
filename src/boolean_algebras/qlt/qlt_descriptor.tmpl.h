@@ -132,13 +132,13 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return result<qlt>{qlt_splitter(x, st)};
 	}
 
-	/// @brief The point `{1/2}` as a `bf` constant: a qlt value is one
-	/// rational, so no set is interned even here (qlt is no Boolean
-	/// algebra, and the point solver does not split).
+	/// @brief The point `{1/2}` (qlt_splitter_one) as a `bf` constant: a
+	/// qlt value is one rational, so no set is interned even here (qlt is
+	/// no Boolean algebra, and the point solver does not split).
 	static tref splitter_one(tref) {
 		const size_t ba_type = ba_types<node_t>::id(qlt_type<node_t>());
-		return tau::get(tau::bf, point_constant(ba_type,
-			qlt_rational(1, 2)));
+		return tau::get(tau::bf, tau::get_ba_constant(
+			typename node_t::constant(qlt_splitter_one()), ba_type));
 	}
 
 	/// @brief Return @p sym unchanged: qlt has no symbol simplification.
