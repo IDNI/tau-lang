@@ -262,10 +262,12 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			if (tref at_values = input_definitions_at_the_values(
 				as_written, type))
 			{
+				// its main formula as written, for the streams it names
 				tref main = tau::get(as_written).find_top(
 					is<node, tau::main>);
+				tref fm = main ? tau::trim(main) : nullptr;
 				inputs_from_text_.emplace_back(tau::geth(at_values),
-					tau::geth(main ? main : as_written));
+					tau::geth(fm ? fm : as_written));
 				wrapped_const = at_values;
 			}
 		value[var] = wrapped_const;
