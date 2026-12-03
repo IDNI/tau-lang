@@ -16,6 +16,9 @@
 
 namespace idni::tau_lang {
 
+// tau_memory_budget.h, which comes later (private_session_scope)
+inline int& with_budget_depth();
+
 namespace detail {
 
 // Memos for the normalize passes on immutable tau constants: trees are
@@ -1002,11 +1005,15 @@ static void constant_names_read(tref t, std::set<std::string>& names) {
 // streams by name against the session's context). Whatever the proof
 // registers goes into the copy, and the session's state as it was is put
 // back when the scope ends, also on unwinding. Both copies are made before
-// the session is touched; putting back is a move.
+// the session is touched; putting back is a move. The hooks switch and the
+// depth of the budget boundaries are put back too: a code path that sets
+// either and is left by an exception does not restore it.
 template <typename node>
 struct private_session_scope {
 	using defs_t = definitions<node>;
 	typename defs_t::snapshot saved;
+	const bool saved_hooks = tree<node>::use_hooks;
+	const int saved_budget_depth = with_budget_depth();
 	template <typename Hide>
 	explicit private_session_scope(Hide hide)
 		: saved(defs_t::instance().save())
@@ -1025,6 +1032,8 @@ struct private_session_scope {
 		defs_t::instance().restore(std::move(local));
 	}
 	~private_session_scope() {
+		tree<node>::use_hooks = saved_hooks;
+		with_budget_depth() = saved_budget_depth;
 		defs_t::instance().restore(std::move(saved));
 	}
 	private_session_scope(const private_session_scope&) = delete;

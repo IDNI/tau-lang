@@ -189,3 +189,25 @@ TEST_CASE("the run value scope is counted per thread") {
 	CHECK(inside == 2);
 }
 
+// The proof-local session puts back the hooks switch and the depth of the
+// budget boundaries when an exception leaves it: with_budget counts its
+// depth without a guard, and a hooks switch can be set the same way.
+TEST_CASE("the proof-local session restores hooks and budget depth on unwinding") {
+	using idni::tau_lang::tau_ba_detail::private_session_scope;
+	const bool hooks = tau::use_hooks;
+	const int depth = with_budget_depth();
+	bool thrown = false;
+	try {
+		private_session_scope<node_t> scope([](const std::string&) {
+			return false; });
+		auto r = with_budget<node_t>([]() -> result<bool> {
+			tau::use_hooks = !tau::use_hooks;
+			throw std::runtime_error("inside the proof");
+		});
+		(void)r;
+	} catch (const std::runtime_error&) { thrown = true; }
+	CHECK(thrown);
+	CHECK(tau::use_hooks == hooks);
+	CHECK(with_budget_depth() == depth);
+}
+
