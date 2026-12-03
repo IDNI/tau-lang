@@ -192,8 +192,10 @@ bool off_is_exact(tref t) {
 		return tau::get(x).value.ext != 0; }) != nullptr;
 }
 
-/// True when @p t holds a typed arithmetic operator (`+ - * / % << >>`,
-/// min, max) that is not marked exact: arithmetic typed under `overflow on`.
+/// True when @p t holds a typed arithmetic operator whose value depends on
+/// the mode (`+ - * / % << >>`) and that is not marked exact: arithmetic
+/// typed under `overflow on`, which can wrap. min and max cannot: they mean
+/// the same in both modes.
 template <NodeType node>
 bool off_has_modular_arith(tref t) {
 	using tau = tree<node>;
@@ -202,7 +204,7 @@ bool off_has_modular_arith(tref t) {
 		return xt.get_ba_type() != 0 && xt.value.ext == 0
 			&& off_detail::is_arith_nt(xt.get_type(), tau::bf_add,
 				tau::bf_sub, tau::bf_mul, tau::bf_div, tau::bf_mod,
-				tau::bf_shl, tau::bf_shr, tau::bf_min, tau::bf_max);
+				tau::bf_shl, tau::bf_shr, tau::bf_add, tau::bf_add);
 	}) != nullptr;
 }
 
