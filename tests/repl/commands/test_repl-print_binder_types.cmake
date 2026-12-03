@@ -17,3 +17,13 @@ add_repl_test(print_binder_types-typed_by_a_constant "ex x:sbf x = { a }:sbf"
 add_repl_test(print_binder_types-tau_needs_none "ex x x = 0" "%1: ex b1 b1 = 0")
 add_repl_test(print_binder_types-history_reads_it
 	"all x:bv[1] (x = 0 || x = 1). valid (%1)" "%2: T")
+# the operand of a cast is typed before the atom around it: an occurrence
+# of the bound variable there needs the binder's annotation, although a
+# stream gives it the type elsewhere
+add_repl_test(print_binder_types-occurrence_under_a_cast
+	"all x:bv[1] ((bv[2])x=0 && x=i[0]:bv[1])"
+	"%1: all b1:bv\\[1\\] [(]bv\\[2\\][)] b1 = 0")
+# control: a cast beside the variable gives it its target type
+add_repl_test(print_binder_types-typed_by_a_cast
+	"ex x:bv[2] x=(bv[2])i[0]:bv[1]"
+	"%1: ex b1 b1 = [(]bv\\[2\\][)] i\\[0\\]:bv\\[1\\]")
