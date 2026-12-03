@@ -1614,10 +1614,10 @@ inline std::string filter_cli_source(const std::string& src) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
-	const std::string& src)
+	const std::string& src, size_t start)
 {
 	tau_parser::result parsed = tau_parser::instance().parse(src.c_str(),
-		src.size(), { .start = tau::cli, .dynamic_ctx = &names });
+		src.size(), { .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
 	std::vector<std::array<size_t, 2>> refs;
 	collect_formula_history_refs(parsed.get_shaped_tree2(), false, refs);
@@ -2191,7 +2191,26 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				&& (src == "q" || src == "quit"));
 		if (!run_abort_ && !stop
 			&& req.kind == pending_request::stream_value)
-			req.stream->set(src);
+		{
+			// A history reference in a tau value is the formula it
+			// holds, as in a command: read raw, `%1` reached the run as
+			// a formula no constant check could see into. One that
+			// names no entry is reported and the value asked again.
+			std::optional<std::string> value = src;
+			if (req.type_tree && is_tau_type<node>(req.type_tree)
+				&& src.find('%') != std::string::npos)
+				value = expand_formula_history_refs(src, tau::spec);
+			if (!value) {
+				pending = req;
+				error = true;
+				out << "\n", out.flush();
+				if (opt.error_quits)
+					return idni::diagnostics::result<int>(1);
+				reprompt();
+				return idni::diagnostics::result<int>(0);
+			}
+			req.stream->set(*value);
+		}
 		run_abort_ = false;
 		if (stop) finish_running();
 		else {
