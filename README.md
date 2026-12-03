@@ -2704,6 +2704,11 @@ is a non-negative integer or a variable or a variable minus a positive integer, 
 index => integer | variable | variable "-" number      -- a negative integer is refused
 ```
 
+A number in an index, like a step, an offset, a width or a count anywhere in
+a specification, is at most 1073741823, half the range of a 32-bit signed
+integer, so that a sum of two of them is exact; a larger one is refused with
+`numeric literal is out of range`.
+
 Simple examples of function definitions are
 ```
 union(x, y, z) : sbf := x | y | z
