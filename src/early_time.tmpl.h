@@ -685,9 +685,9 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 		const start_kind kind = disj ? start_kind::alternative
 			: always ? start_kind::always : start_kind::own;
 		if (!p.rebuild) {
-			// every call is expanded before (rewrite_explicit_time), so a
-			// clock a definition holds is seen here (eighth review: reading
-			// a call through its definitions missed five such clocks)
+			// an alternative with a clock and no relative read (fifth
+			// review); a formula with a call is refused before
+			// (rewrite_explicit_time), so no clock hides in a definition
 			if (disj && reads_no_relative_stream<node>(w)
 				&& tau::get(w).find_top(is<node, tau::constraint>))
 				p.unanchored.push_back(w);
@@ -889,14 +889,30 @@ std::string ref_name(tref r) {
 	return s ? tau::get(s).get_string() : std::string();
 }
 
-// The first call of a definition in spec, outside the definitions
-// themselves (a head is no call), or nullptr.
+// The first call of a definition in n, outside the definitions themselves
+// (a head is no call), or nullptr.
 template <NodeType node>
 tref first_call(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (t.is(tau::rec_relation)) return nullptr;
 	if (t.is(tau::ref)) return n;
+	// a `{ }` constant of type tau holds a specification as text: read as
+	// written, its calls count too, in its own constants as well (tenth
+	// review: `{{h(x):=x=0. h(0).}:tau != 0.}:tau` was rewritten). Text
+	// that does not parse holds no call.
+	if (t.is(tau::ba_constant)) {
+		const size_t ty = t.get_ba_type();
+		if (ty != 0 && ty != tau_type_id<node>()
+			&& ty != untyped_type_id<node>()) return nullptr;
+		tref src = t.find_top(is<node, tau::source>);
+		if (!src) return nullptr;
+		tref aw = nullptr;
+		typename tau::get_options opts{ .infer_ba_types = false,
+			.reget_with_hooks = false, .as_written = &aw };
+		auto parsed = tau::get(tau::get(src).get_string(), opts);
+		return parsed.has_value() && aw ? first_call<node>(aw) : nullptr;
+	}
 	for (tref c : t.get_children())
 		if (tref r = first_call<node>(c)) return r;
 	return nullptr;
