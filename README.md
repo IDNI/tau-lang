@@ -2422,29 +2422,6 @@ with:
   again) — like `bv-case-split`, a BA-declared option with no
   dedicated `api<node>` setter of its own.
 
-**No overflow.** With the mode on, every operation returns a result wide
-enough that it cannot overflow, and nothing inside an atom is cut down
-unless a cast says so:
-
-* `a + b` is one bit wider than its wider operand;
-* `a * b` is as wide as its two operands together;
-* `a << k`, for a constant `k`, is `k` bits wider than `a`;
-* `a - b`, `a / b`, `a % b`, `a >> k`, `min`, `max`, `&`, `|` and `^` are as
-  wide as their wider operand;
-* a complement `a'`, and `a !& b`, `a !| b`, `a !^ b`, are taken at the
-  width of their operands, never wider: `x'` of an 8-bit `x` is `255 - x`
-  wherever it stands;
-* an operand narrower than the operation it enters is zero-extended.
-
-To compute at a fixed width, wrap modular arithmetic, or keep a value at
-its own width, write the cast: `(bv[8]) (i1[t] + i2[t])` is the 8-bit,
-wrapping sum. A cast is a boundary: what it wraps is computed as in the
-default mode, and its result enters the computation around it at the
-cast's width. Three cases still wrap, listed under **Caveats** below: a
-subtraction that goes below 0, a left shift by a variable amount, and the
-store of an assignment `o1[t] = e`, where `e` is cut to the width of
-`o1`.
-
 **Semantics.** For every bitvector atomic formula (an equality, a
 comparison, an interval), the mode computes, bottom-up, the minimum width
 `W` at which none of the atom's arithmetic can overflow:
@@ -2460,12 +2437,10 @@ comparison, an interval), the mode computes, bottom-up, the minimum width
 | `a >> k`, `a >> v` (either kind of shift right) | `width(a)`                                          |
 | `a << v` (`v` a variable)                | `width(a)` — see caveat below                              |
 | `min(a, b)`, `max(a, b)`                 | `max(width(a), width(b))`                                   |
-| `&`, `\|`, `^`, `'`, `!&`, `!\|`, `!^`   | `max` of the operand widths; `'`, `!&`, `!\|`, `!^` run at that width and their result is zero-extended, see caveat below |
+| `&`, `\|`, `^`, `'`, `!&`, `!\|`, `!^`   | `max` of the operand widths — run at `W` like everything else, see caveat below |
 
 `W` is the largest of these over the whole atom. Every leaf is upcast once
-to `bv[W]` by zero-extension and every operator is retyped `bv[W]`, except a
-negating bitwise operator, which keeps its operands' width under one
-zero-extending cast; there is
+to `bv[W]` by zero-extension and every operator is retyped `bv[W]`; there is
 no interior truncation anywhere. The only place a result is ever cut back
 down is an equality with exactly one bare variable/stream side (an
 "assignment"): there, the *other* side is computed at `W` and then cast
@@ -2652,22 +2627,18 @@ and keep it for the whole run rather than switching it between steps.
   `W` and can still wrap there. A constant-amount shift, `a << k`, is fully
   accounted for and exact.
 * Complement and the other negating bitwise operators (`'`, `!&`, `!|`,
-  `!^`) act at their operands' own width, since every operation returns a
-  result as wide as its operands need, and their result is then
-  zero-extended into the wider computation. `x'` of an 8-bit `x` is
-  `255 - x` however wide the atom around it is, so the saturating idiom
-  `min(i2, i1')` of the previous section keeps meaning "clamp against
-  `i1`'s own maximum". Taken at the atom's width, the complement would fill
-  all its bits and the operation around it could overflow:
-  `sat ex x (x:bv[8]' + { 2 }:bv[8] <= { 1 }:bv[8]).` answers `F` with the
-  mode on (`255 - x + 2` is at least 2), and at 9 bits the sum would wrap.
-  The complement of a wider subterm is taken at that subterm's width:
+  `!^`) act at `W`, not at the operand's own declared width, because every
+  operator in the atom runs at the atom's computed width. So `x'` means
+  `2^W - 1 - x`, not the base-width complement zero-extended — meaning the
+  saturating idiom `min(i2, i1')` from the previous section no longer means
+  "clamp against `i1`'s own maximum" once `i1'` is computed at some wider
+  `W`:
 
   ```
   sat ex x ((x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8]).
 
     modular                        ->  T   (x = 1 gives complement 0 <= 200)
-    widened (--bv-widening)        ->  F   (the complement of the 16-bit product is at least 510)
+    widened (--bv-widening)        ->  F   (the complement is computed at W = 16, always >= 510)
   ```
 
   If a specific width is intended, pin it explicitly with a cast, exactly
