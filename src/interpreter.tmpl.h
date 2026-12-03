@@ -107,6 +107,10 @@ std::shared_ptr<repl_pending_input_stream> find_repl_pending_input(
 	return nullptr;
 }
 
+template <NodeType node>
+static std::optional<std::string> reads_run_constant(tref value,
+	const std::set<std::string>& constants);
+
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
 result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
@@ -182,6 +186,23 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 
 		tref wrapped_const = build_bf_ba_constant<node>(
 			cnst->first, type);
+
+		// A value that reads a constant of the run is not read at the
+		// run's chosen value yet: the value is refused, as an unparseable
+		// one is, and the stream asks for the next one (a console prompts
+		// again; a file reads its next row).
+		if (auto c = reads_run_constant<node>(wrapped_const,
+			run_constants_))
+		{
+			it->second->reject(stream_pos(time_step));
+			return r.with_assert_check_error(code::parse_error,
+				"the input reads the uninterpreted constant " + *c
+				+ ", which this run has chosen; an input is not yet "
+				"read at the run's chosen value, so the value is "
+				"refused",
+				{{label::value, truncate_for_message(line)},
+				 {label::name, get_var_name<node>(var)}});
+		}
 
 		// Check that the input is a closed formula
 		TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
@@ -747,8 +768,10 @@ static bool reads_fixed_step_in_temporal_part(tref fm) {
 	return false;
 }
 
-// The names of the uninterpreted constants @p f reads, also inside the tau
-// constants it holds.
+// The names of the uninterpreted constants @p f reads, also inside the
+// constants it holds, read with the definitions they call applied
+// (ba_has_uconst_names): a constant read only by a rule body counts, one
+// passed to an argument the rule ignores does not.
 template <NodeType node>
 static void uconst_names_read(tref f, std::set<std::string>& names) {
 	using tau = tree<node>;
@@ -757,12 +780,11 @@ static void uconst_names_read(tref f, std::set<std::string>& names) {
 		names.insert(tau::get(u).get_string());
 	for (tref c : tau::get(f).select_all([](tref n) {
 		return tau::get(n).is_ba_constant(); }))
-	{
-		const auto& tc = tau::get(c);
-		if (!is_tau_type<node>(tc.get_ba_type())) continue;
-		uconst_names_read<node>(
-			node::ba::unpack_tau_ba(tc.get_ba_constant()), names);
-	}
+		std::visit([&names](const auto& a) {
+			using BA = std::decay_t<decltype(a)>;
+			if constexpr (ba_has_uconst_names<node, BA>)
+				ba_descriptor<BA, node>::uconst_names(a, names);
+		}, tau::get(c).get_ba_constant());
 }
 
 // An error naming the constant of @p constants that @p value reads, where
@@ -4486,6 +4508,8 @@ result<bool> interpreter<node>::update(tref update) {
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
 	++spec_revision_;
+	// a constant the revision brings is now one the run has chosen
+	uconst_names_read<node>(update, run_constants_);
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
 	inputs = std::move(plan->inputs);
