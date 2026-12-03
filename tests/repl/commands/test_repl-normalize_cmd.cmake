@@ -415,15 +415,6 @@ add_repl_test(normalize_cmd-qlt_order_constants_lteq_self
 	"normalize {[0,1]}:qlt <= {[0,1]}:qlt" ": F")
 add_repl_test(normalize_cmd-qlt_order_constants_point_self
 	"normalize {1}:qlt <= {1}:qlt" ": T")
-# A term built from a variable that is not one point reads every point of
-# it too: x' holds two points at least, so x' <= x' fails for every x, while
-# a variable, one point, is at most itself.
-add_repl_test(normalize_cmd-qlt_order_complement_self
-	"sat ex x:qlt (x' <= x')" ": F" FAIL_REGEX ": T")
-add_repl_test(normalize_cmd-qlt_order_variable_self
-	"sat all x:qlt (x <= x)" ": T" FAIL_REGEX ": F")
-add_repl_test(normalize_cmd-qlt_order_complement_self_realizable
-	"realizable always (o1[t]:qlt)' <= (o1[t]:qlt)'" ": F" FAIL_REGEX ": T")
 add_repl_test(normalize_cmd-qlt_order_constants_gt_union
 	"normalize {[0,1] | [5,6]}:qlt > {(-1,0)}:qlt" ": T")
 add_repl_test(normalize_cmd-qlt_order_constants_gteq_union

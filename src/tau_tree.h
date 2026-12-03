@@ -1324,10 +1324,9 @@ bool is_point_term(size_t ba_type, tref term);
 
 /**
  * @brief Return `false` if @p a and @p b compare in a non-ABA
- * omega-categorical type and one of them is neither one point nor an end of
- * the order: a constant of several points, or a term such as `x'` built from
- * a variable. Such a comparison reads every point of that side, so the laws
- * of a total order (`a >= b` is `!(a < b)`, `a <= a`) do not hold for it.
+ * omega-categorical type and one of them is a constant that is not one point.
+ * Such a comparison reads every point of the constant, so the laws of a total
+ * order (`a >= b` is `!(a < b)`, `a <= a`) do not hold for it.
  */
 template <NodeType node>
 bool order_is_total(tref a, tref b);
