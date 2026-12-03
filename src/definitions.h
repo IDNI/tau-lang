@@ -28,7 +28,7 @@ template <NodeType node>
 bool same_definition_head(tref a, tref b) {
 	using tau = tree<node>;
 	std::map<tref, tref> forward, backward;
-	// a constant is compared by its name, below, like a stream
+	// a constant is compared by its name, never renamed
 	auto is_uconst = [](const tau& t) {
 		return t.is(tau::variable) && t.child_is(tau::uconst_name);
 	};
@@ -39,9 +39,14 @@ bool same_definition_head(tref a, tref b) {
 			// a variable's name is below it, so only its type can differ here
 			if (!(nx.is(tau::variable) && ny.is(tau::variable))) return false;
 		}
+		// only the names of two constants are compared: a constant
+		// written with its type (`<:c>:tau`) keeps the type as a child
+		if (is_uconst(nx) || is_uconst(ny))
+			return is_uconst(nx) && is_uconst(ny)
+				&& tau::get(nx.first()).value
+					== tau::get(ny.first()).value;
 		if ((nx.is(tau::variable) || nx.is(tau::capture))
-			&& !is_io_var<node>(x) && !is_io_var<node>(y)
-			&& !is_uconst(nx) && !is_uconst(ny))
+			&& !is_io_var<node>(x) && !is_io_var<node>(y))
 		{
 			if (nx.get_ba_type() != ny.get_ba_type()) return false;
 			auto [f, fnew] = forward.try_emplace(x, y);

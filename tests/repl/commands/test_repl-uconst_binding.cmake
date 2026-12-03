@@ -93,9 +93,18 @@ add_repl_test(uconst_bound-head_constants_are_two_heads
 	"\\[2\\] p\\(<:d>'\\) := T\\.[\r\n].*%1: T[\r\n]"
 	FAIL_REGEX "%1: F|%2|Error|Assertion|Segmentation|Aborted")
 # a control: one constant twice is one head, and the later rule replaces it
+# in place, at [1]; a second entry fails
 add_repl_test(uconst_bound-head_same_constant_replaces
-	"p(<:c>') := T. p(<:c>') := F. sat p(<:c>')" "%1: F[\r\n]"
-	FAIL_REGEX "%1: T|%2|Error|Assertion|Segmentation|Aborted")
+	"p(<:c>') := T. p(<:c>') := F. sat p(<:c>')"
+	"\\[1\\] p\\(<:c>'\\) := F\\.[\r\n].*%1: F[\r\n]"
+	FAIL_REGEX "%1: T|%2|\\[2\\] p|Error|Assertion|Segmentation|Aborted")
+# The constant written with its type is the same constant: the later rule
+# replaces the earlier one. The typed head kept its type as a child, the
+# heads compared as different, and `defs` listed the stale rule beside it.
+add_repl_test(uconst_bound-head_typed_constant_replaces
+	"z[<:c>:tau]() := T. z[<:c>]() := F. defs"
+	"Definitions:[\r\n] +\\[1\\] z\\[<:c>\\]\\(\\) := F\\.[\r\n]"
+	FAIL_REGEX "\\[2\\] z|Error|Assertion|Segmentation|Aborted")
 add_repl_test(uconst_bound-head_constant_whole_argument
 	"p(f(<:c>)) := T. p(f(0)) := F. n p(f(0))" "%1: F[\r\n]"
 	FAIL_REGEX "%1: T|%2|Error|Assertion|Segmentation|Aborted")
