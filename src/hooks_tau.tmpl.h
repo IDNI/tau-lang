@@ -24,16 +24,20 @@ tref get_hook<node>::unary_cte(const tref* ch, tref r, bool keeps) {
 }
 
 // Whether @p f has the same value at every step of every trace: it reads no
-// stream, no time point, no definition (which may read either) and no
-// temporal operator. An uninterpreted constant is rigid: one value for the
-// whole query.
+// stream, no time point, no definition (which may read either), no
+// temporal operator, and no variable but an uninterpreted constant. An
+// uninterpreted constant is rigid: one value for the whole query. An
+// ordinary variable or a capture is not: a substitution or a rule can put
+// a stream in its place (`i (T U (x:sbf = 1)) [x:sbf/o1[t]:sbf]`).
 template <NodeType node>
 static bool is_rigid_wff(tref f) {
 	using tau = tree<node>;
 	return !tau::get(f).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return t.is(tau::io_var) || t.is(tau::constraint)
-			|| t.is(tau::ref) || is_temporal_quantifier<node>(n);
+			|| t.is(tau::ref) || t.is(tau::capture)
+			|| (t.is(tau::variable) && !t.child_is(tau::uconst_name))
+			|| is_temporal_quantifier<node>(n);
 	});
 }
 
