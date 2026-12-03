@@ -98,6 +98,42 @@ TEST_SUITE("bv memos stay bounded") {
 	}
 }
 
+TEST_SUITE("bv literals read in many spellings") {
+
+	// The parser keeps the tree of every text it reads. A value read again
+	// in another spelling (leading zeros, spaces, 0x or #x) is read in one
+	// canonical spelling, so it adds no tree, and denotes the same constant.
+	TEST_CASE("spellings of one value add no parser trees") {
+		tref ty = bv_type<node_t>(16);
+		auto value = [&](const std::string& s) {
+			auto r = ba_constants<node_t>::get(s, ty);
+			REQUIRE( r.has_value() );
+			return r.value().first;
+		};
+		const auto five = value("5");
+		CHECK( value("0x5") == five );
+		CHECK( value("#b101") == five );
+		const size_t before = bitvector_parser::tree::node_count();
+		for (size_t i = 1; i <= 300; ++i) {
+			const std::string z(i, '0');
+			CHECK( value(z + "5") == five );
+			CHECK( value("0x" + z + "5") == five );
+			CHECK( value("#b" + z + "101") == five );
+			CHECK( value(" " + z + "5 ") == five );
+		}
+		CHECK( bitvector_parser::tree::node_count() == before );
+	}
+
+	// What does not give a constant is read as written.
+	TEST_CASE("a literal past the width or malformed is still refused") {
+		tref ty = bv_type<node_t>(8);
+		CHECK( !ba_constants<node_t>::get("000256", ty).has_value() );
+		CHECK( !ba_constants<node_t>::get("0x0100", ty).has_value() );
+		CHECK( !ba_constants<node_t>::get("00x5", ty).has_value() );
+		CHECK( ba_constants<node_t>::get("000255", ty).has_value() );
+	}
+}
+
 TEST_SUITE("bv width completion") {
 
 	// x:bv = {5}:bv[8] propagates the constant's width to the variable via unify()'s children_size()==1 branch.

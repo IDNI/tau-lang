@@ -1984,3 +1984,33 @@ TEST_SUITE("bv predicate blasting: atoms of other algebras") {
 		CHECK(blasted.value() == wff);
 	}
 }
+
+// A shift by the width or more has one rule, built at once; keeping one per
+// amount grew the cache with every amount a run met (up to the number of
+// values of the type).
+TEST_SUITE("bvshift_rule cache") {
+	TEST_CASE("shifts past the width are not kept") {
+		using tau = tree<node_t>;
+		auto count = [](uint64_t v) {
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename tau::constant(make_bitvector_value(16, v)),
+				bv_type<node_t>(16)));
+		};
+		REQUIRE( bvshift_rule<node_t>(count(3), bv_shift_dir::left)
+			.has_value() );
+		const size_t before = bvshift_rule_cache<node_t>().size();
+		for (uint64_t v = 16; v < 2016; ++v) {
+			auto a = bvshift_rule<node_t>(count(v), bv_shift_dir::left);
+			auto b = bvshift_rule<node_t>(count(v), bv_shift_dir::right);
+			REQUIRE( a.has_value() );
+			REQUIRE( b.has_value() );
+		}
+		CHECK( bvshift_rule_cache<node_t>().size() == before );
+		// a shift below the width is kept, once
+		REQUIRE( bvshift_rule<node_t>(count(5), bv_shift_dir::right)
+			.has_value() );
+		REQUIRE( bvshift_rule<node_t>(count(5), bv_shift_dir::right)
+			.has_value() );
+		CHECK( bvshift_rule_cache<node_t>().size() == before + 1 );
+	}
+}

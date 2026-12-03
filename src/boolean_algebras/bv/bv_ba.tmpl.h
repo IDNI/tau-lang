@@ -54,12 +54,46 @@ result<bv> bv_constant_from_parse_tree(tref parse_tree, tref type_tree) {
 	return r.with_value(make_bitvector_value(bv_size, str, base));
 }
 
+/**
+ * @internal
+ * @brief The spelling of a bitvector literal the parser is given: @p src
+ * without the spaces around it and without the leading zeros of its digits,
+ * when it is a literal of the grammar (`#b`, `#x` or decimal digits);
+ * otherwise @p src unchanged.
+ *
+ * The width comes from the type and the value does not depend on leading
+ * zeros, so the canonical spelling denotes the same constant. The parser
+ * keeps the tree of every text it reads for the rest of the process; with
+ * the canonical spelling, a value read again in another spelling (`005`,
+ * `0x05`, ` 5`) adds no tree.
+ * @endinternal
+ */
+inline std::string canonical_bv_literal(const std::string& src) {
+	const auto first = src.find_first_not_of(' ');
+	if (first == std::string::npos) return src;
+	const auto last = src.find_last_not_of(' ');
+	std::string s = src.substr(first, last - first + 1);
+	size_t at = 0;
+	int base = 10;
+	if (s.size() >= 2 && s[0] == '#' && (s[1] == 'b' || s[1] == 'x'))
+		at = 2, base = s[1] == 'b' ? 2 : 16;
+	if (at == s.size()) return src;
+	for (size_t i = at; i < s.size(); ++i) {
+		const char c = s[i];
+		const bool ok = base == 2 ? (c == '0' || c == '1')
+			: base == 10 ? (c >= '0' && c <= '9')
+			: std::isxdigit(static_cast<unsigned char>(c)) != 0;
+		if (!ok) return src;
+	}
+	size_t z = at;
+	while (z + 1 < s.size() && s[z] == '0') ++z;
+	return s.substr(0, at) + s.substr(z);
+}
+
 template<typename...BAs>
 requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 		tref type_tree) {
-	result<typename node<BAs...>::constant_with_type> r;
-
 	// Normalize 0x/0b prefixes to #x/#b for the bitvector parser
 	std::string normalized = src;
 	if (normalized.size() >= 2 && normalized[0] == '0'
@@ -67,6 +101,23 @@ result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& sr
 			 || normalized[1] == 'b' || normalized[1] == 'B'))
 		normalized[0] = '#', normalized[1] = static_cast<char>(std::tolower(normalized[1]));
 
+	// The canonical spelling first; a literal it does not give a constant
+	// for is read as written, so that its report names it as written.
+	if (std::string canonical = canonical_bv_literal(normalized);
+		canonical != normalized)
+	{
+		auto r = parse_bv_spelling<BAs...>(src, canonical, type_tree);
+		if (r.has_value()) return r;
+	}
+	return parse_bv_spelling<BAs...>(src, normalized, type_tree);
+}
+
+template<typename...BAs>
+requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
+		const std::string& src, const std::string& normalized,
+		tref type_tree) {
+	result<typename node<BAs...>::constant_with_type> r;
 	auto parsed = bitvector_parser::instance().parse(normalized.c_str(), normalized.size());
 	if (!parsed.found) {
 		r.error(code::parse_error, parsed.parse_error
