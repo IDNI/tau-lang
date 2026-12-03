@@ -1633,6 +1633,26 @@ TEST_SUITE("hsb — dispatcher") {
 		CHECK(dispatcher_t::is_syntactic_one(v) == false);
 	}
 
+	// The syntactic tests read the tree only; the semantic ones ask LRA.
+	TEST_CASE("dispatcher is_syntactic_zero of an unnormalized empty set") {
+		gc_fixture gc;
+		using dispatcher_t = node_t::ba;
+		auto lt0 = make_hs({1.0}, 0.0);   // x[0] < 0
+		auto ge1 = make_hs({-1.0}, 1.0);  // x[0] >= 1
+		auto lt1 = make_hs({1.0}, -1.0);  // x[0] < 1
+		auto ge0 = make_hs({-1.0}, 0.0);  // x[0] >= 0
+		node_t::constant v{lt0 & ge1};
+		CHECK(dispatcher_t::is_syntactic_zero(v) == false);
+		auto z = dispatcher_t::is_zero(v);
+		REQUIRE(z.has_value());
+		CHECK(z.value() == true);
+		node_t::constant u{lt1 | ge0};
+		CHECK(dispatcher_t::is_syntactic_one(u) == false);
+		auto o = dispatcher_t::is_one(u);
+		REQUIRE(o.has_value());
+		CHECK(o.value() == true);
+	}
+
 	TEST_CASE("dispatcher is_syntactic_zero for halfspace") {
 		gc_fixture gc;
 		using dispatcher_t = node_t::ba;
