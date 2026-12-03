@@ -22,6 +22,67 @@ static bool names_value(const report& rep, const std::string& text) {
 	return false;
 }
 
+#if !defined(__EMSCRIPTEN__)
+// A folder that does not exist, and a command every platform has.
+static std::string missing_dir() {
+#ifdef _WIN32
+	return "C:\\nonexistent-tau-dir";
+#else
+	return "/nonexistent-tau-dir";
+#endif
+}
+static std::string trivial_command() {
+#ifdef _WIN32
+	return "whoami";
+#else
+	return "true";
+#endif
+}
+
+TEST_SUITE("spawn_capture named files") {
+
+	TEST_CASE("a stdin file that cannot be opened is named") {
+		spawn_options o;
+		o.stdin_path = missing_dir() + "/in.txt";
+		auto r = spawn_capture({ trivial_command() }, 0,
+			[](int c) { return c == 0; }, o);
+		REQUIRE( r.has_error() );
+		CHECK( report_has_code(r.report(), code::io_error) );
+		CHECK( !report_has_code(r.report(), code::not_found) );
+		CHECK( names_value(r.report(), o.stdin_path) );
+	}
+
+	TEST_CASE("a stderr file that cannot be created is named") {
+		spawn_options o;
+		o.stderr_path = missing_dir() + "/err.log";
+		auto r = spawn_capture({ trivial_command() }, 0,
+			[](int c) { return c == 0; }, o);
+		REQUIRE( r.has_error() );
+		CHECK( report_has_code(r.report(), code::io_error) );
+		CHECK( names_value(r.report(), o.stderr_path) );
+	}
+
+}
+#endif
+
+#ifdef _WIN32
+TEST_SUITE("spawn_capture child processes") {
+
+	// The job object ends the tree, so a grandchild holding the pipe does
+	// not keep the read waiting past the bound.
+	TEST_CASE("a timeout ends a grandchild that holds the pipe") {
+		const auto start = std::chrono::steady_clock::now();
+		auto r = spawn_capture({ "cmd", "/c",
+			"start /b ping -n 60 127.0.0.1 & ping -n 60 127.0.0.1" }, 2);
+		const double s = std::chrono::duration<double>(
+			std::chrono::steady_clock::now() - start).count();
+		CHECK( r.has_error() );
+		CHECK( report_attr_value(r.report(), label::timeout) == 2 );
+		CHECK( s < 20 );
+	}
+}
+#endif
+
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 TEST_SUITE("spawn_capture child processes") {
 
@@ -34,27 +95,6 @@ TEST_SUITE("spawn_capture child processes") {
 		CHECK( r.has_error() );
 		CHECK( report_attr_value(r.report(), label::timeout) == 1 );
 		CHECK( s < 10 );
-	}
-
-	TEST_CASE("a stdin file that cannot be opened is named") {
-		spawn_options o;
-		o.stdin_path = "/nonexistent-tau-dir/in.txt";
-		auto r = spawn_capture({ "true" }, 0,
-			[](int c) { return c == 0; }, o);
-		REQUIRE( r.has_error() );
-		CHECK( report_has_code(r.report(), code::io_error) );
-		CHECK( !report_has_code(r.report(), code::not_found) );
-		CHECK( names_value(r.report(), o.stdin_path) );
-	}
-
-	TEST_CASE("a stderr file that cannot be created is named") {
-		spawn_options o;
-		o.stderr_path = "/nonexistent-tau-dir/err.log";
-		auto r = spawn_capture({ "true" }, 0,
-			[](int c) { return c == 0; }, o);
-		REQUIRE( r.has_error() );
-		CHECK( report_has_code(r.report(), code::io_error) );
-		CHECK( names_value(r.report(), o.stderr_path) );
 	}
 
 	TEST_CASE("the named files still reach the child") {
@@ -111,5 +151,33 @@ TEST_SUITE("spawn_capture child processes") {
 		if (n == 1) CHECK( ::read(p[0], &c, 1) == 0 );
 		::close(p[0]);
 	}
+
+#ifdef __linux__
+	// A SIGKILL leaves no handler to run: the parent-death signal ends the
+	// child.
+	TEST_CASE("a child does not outlive a SIGKILL of its parent") {
+		int p[2];
+		REQUIRE( ::pipe(p) == 0 );
+		const pid_t worker = ::fork();
+		REQUIRE( worker >= 0 );
+		if (worker == 0) {
+			::close(p[0]);
+			(void)!::write(p[1], "r", 1);
+			(void)spawn_capture({ "sh", "-c", "exec sleep 60" });
+			::_exit(0);
+		}
+		::close(p[1]);
+		char c = 0;
+		REQUIRE( ::read(p[0], &c, 1) == 1 );
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		::kill(worker, SIGKILL);
+		::waitpid(worker, nullptr, 0);
+		pollfd pf{ p[0], POLLIN, 0 };
+		const int n = ::poll(&pf, 1, 10'000);
+		CHECK( n == 1 );
+		if (n == 1) CHECK( ::read(p[0], &c, 1) == 0 );
+		::close(p[0]);
+	}
+#endif
 }
 #endif

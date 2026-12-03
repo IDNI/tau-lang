@@ -31,6 +31,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <unistd.h>
 extern char** environ;
 #endif
@@ -238,15 +241,51 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	HANDLE nul = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_WRITE,
 		&sa, OPEN_EXISTING, 0, nullptr);
 
-	STARTUPINFOA si{};
-	si.cb = sizeof(si);
-	si.dwFlags = STARTF_USESTDHANDLES;
-	si.hStdInput = in_file != INVALID_HANDLE_VALUE
-		? in_file : GetStdHandle(STD_INPUT_HANDLE);
-	si.hStdOutput = wr;
-	if (err_file != INVALID_HANDLE_VALUE) si.hStdError = err_file;
-	else if (opts.merge_stderr) si.hStdError = wr;
-	else si.hStdError = (nul != INVALID_HANDLE_VALUE) ? nul : wr;
+	// tau's own stdin, as an inheritable copy the child alone receives
+	HANDLE in_copy = nullptr;
+	if (in_file == INVALID_HANDLE_VALUE) {
+		HANDLE own_in = GetStdHandle(STD_INPUT_HANDLE);
+		if (own_in && own_in != INVALID_HANDLE_VALUE)
+			DuplicateHandle(GetCurrentProcess(), own_in,
+				GetCurrentProcess(), &in_copy, 0, TRUE,
+				DUPLICATE_SAME_ACCESS);
+	}
+
+	STARTUPINFOEXA si{};
+	si.StartupInfo.cb = sizeof(si);
+	si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+	si.StartupInfo.hStdInput = in_file != INVALID_HANDLE_VALUE
+		? in_file : in_copy;
+	si.StartupInfo.hStdOutput = wr;
+	if (err_file != INVALID_HANDLE_VALUE) si.StartupInfo.hStdError = err_file;
+	else if (opts.merge_stderr) si.StartupInfo.hStdError = wr;
+	else si.StartupInfo.hStdError = (nul != INVALID_HANDLE_VALUE) ? nul : wr;
+
+	// The child inherits its three handles and no other: every inheritable
+	// handle of tau, a pipe of a concurrent spawn included, would otherwise
+	// go to it and keep that pipe open.
+	std::vector<HANDLE> inherited;
+	for (HANDLE h : { si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput,
+		si.StartupInfo.hStdError })
+		if (h && h != INVALID_HANDLE_VALUE
+			&& std::find(inherited.begin(), inherited.end(), h)
+				== inherited.end())
+			inherited.push_back(h);
+	SIZE_T attr_size = 0;
+	InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
+	std::vector<char> attr_buf(attr_size);
+	auto attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(
+		attr_buf.data());
+	bool listed = attr_size > 0
+		&& InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size);
+	if (listed && !UpdateProcThreadAttribute(attrs, 0,
+		PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.data(),
+		inherited.size() * sizeof(HANDLE), nullptr, nullptr))
+	{
+		DeleteProcThreadAttributeList(attrs);
+		listed = false;
+	}
+	if (listed) si.lpAttributeList = attrs;
 
 	// The child and every process it starts run in a job that ends with
 	// its last handle, held here: the watchdog ends the whole tree, and the
@@ -269,7 +308,11 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	cl.push_back('\0');
 	// Suspended until it is in the job, so it starts nothing outside it.
 	BOOL ok = CreateProcessA(exe, cl.data(), nullptr, nullptr, TRUE,
-		CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
+		CREATE_NO_WINDOW | CREATE_SUSPENDED
+			| (listed ? EXTENDED_STARTUPINFO_PRESENT : 0),
+		nullptr, nullptr, &si.StartupInfo, &pi);
+	if (listed) DeleteProcThreadAttributeList(attrs);
+	if (in_copy) CloseHandle(in_copy);
 	CloseHandle(wr);
 	if (in_file != INVALID_HANDLE_VALUE) CloseHandle(in_file);
 	if (err_file != INVALID_HANDLE_VALUE) CloseHandle(err_file);
@@ -345,6 +388,96 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 
 #else // POSIX
 
+#ifdef __linux__
+/// The full path of @p name: as it is when it holds a '/', else the first
+/// executable of that name in a directory of PATH; empty when none.
+inline std::string linux_find_exe(const std::string& name) {
+	if (name.find('/') != std::string::npos) return name;
+	const char* env = std::getenv("PATH");
+	std::string path = env ? env : "/usr/local/bin:/usr/bin:/bin";
+	for (size_t start = 0; ; ) {
+		size_t sep = path.find(':', start);
+		std::string dir = path.substr(start,
+			sep == std::string::npos ? std::string::npos : sep - start);
+		std::string full = (dir.empty() ? std::string(".") : dir) + "/" + name;
+		if (::access(full.c_str(), X_OK) == 0) return full;
+		if (sep == std::string::npos) return {};
+		start = sep + 1;
+	}
+}
+
+/// Starts @p cargv as the leader of a new process group with stdout on the
+/// pipe, stderr on @p err_fd, the pipe (@p merge) or /dev/null, and stdin on
+/// @p in_fd when it is open. Unlike posix_spawn it sets a parent-death
+/// signal, so the child dies with tau even when tau is killed by SIGKILL.
+/// The death signal follows the thread that forks, which waits for the
+/// child. Between fork and exec the child makes async-signal-safe calls
+/// only. Returns 0, or the errno of the failed start.
+inline int linux_spawn_child(pid_t& pid, const std::vector<char*>& cargv,
+	const int pipefd[2], int in_fd, int err_fd, bool merge)
+{
+	const std::string path = linux_find_exe(cargv[0]);
+	if (path.empty()) return ENOENT;
+	int status_pipe[2];
+	if (::pipe2(status_pipe, O_CLOEXEC) != 0) return errno;
+	const pid_t parent = ::getpid();
+	pid = ::fork();
+	if (pid < 0) {
+		const int e = errno;
+		::close(status_pipe[0]); ::close(status_pipe[1]);
+		return e;
+	}
+	if (pid == 0) {
+		auto fail = [&](int e) {
+			(void)!::write(status_pipe[1], &e, sizeof e);
+			::_exit(127);
+		};
+		::close(status_pipe[0]);
+		::setpgid(0, 0);
+		if (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0) fail(errno);
+		if (::getppid() != parent) ::_exit(127);
+		// tau's handlers do not survive exec, and a signal before it must
+		// not run them in the child; an ignored signal stays ignored
+		for (int sig : { SIGINT, SIGTERM, SIGHUP }) {
+			struct sigaction cur{};
+			if (::sigaction(sig, nullptr, &cur) != 0) continue;
+			if (!(cur.sa_flags & SA_SIGINFO) && cur.sa_handler == SIG_IGN)
+				continue;
+			::signal(sig, SIG_DFL);
+		}
+		::close(pipefd[0]);
+		if (::dup2(pipefd[1], STDOUT_FILENO) < 0) fail(errno);
+		if (err_fd >= 0) {
+			if (::dup2(err_fd, STDERR_FILENO) < 0) fail(errno);
+		} else if (merge) {
+			if (::dup2(pipefd[1], STDERR_FILENO) < 0) fail(errno);
+		} else {
+			const int null_fd = ::open("/dev/null", O_WRONLY);
+			if (null_fd < 0) fail(errno);
+			if (::dup2(null_fd, STDERR_FILENO) < 0) fail(errno);
+			if (null_fd > STDERR_FILENO) ::close(null_fd);
+		}
+		if (pipefd[1] > STDERR_FILENO) ::close(pipefd[1]);
+		if (in_fd >= 0 && ::dup2(in_fd, STDIN_FILENO) < 0) fail(errno);
+		::execve(path.c_str(), cargv.data(), environ);
+		fail(errno);
+	}
+	// both sides set the group, so the watchdog never signals before it is
+	// there
+	::setpgid(pid, pid);
+	::close(status_pipe[1]);
+	int e = 0;
+	ssize_t n;
+	do n = ::read(status_pipe[0], &e, sizeof e); while (n < 0 && errno == EINTR);
+	::close(status_pipe[0]);
+	if (n == sizeof e) {
+		while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+		return e;
+	}
+	return 0;
+}
+#endif
+
 inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	int timeout_sec, std::function<bool(int)> exit_ok,
 	const spawn_options& opts)
@@ -395,6 +528,35 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 		}
 	}
 
+	std::vector<char*> cargv;
+	cargv.reserve(argv.size() + 1);
+	for (const auto& s : argv) cargv.push_back(const_cast<char*>(s.c_str()));
+	cargv.push_back(nullptr);
+
+	// The spot-bin option, which configure exports as TAU_SPOT_BIN for the
+	// store package, and the Spot folder of a package come before PATH: a
+	// host Spot does not carry the patches of the store package.
+	std::string own;
+	if (argv[0].find('/') == std::string::npos) {
+		std::vector<std::string> dirs;
+		if (!spot_bin_param.empty()) dirs.push_back(spot_bin_param);
+		for (auto& dir : spot_package_dirs()) dirs.push_back(std::move(dir));
+		for (const auto& dir : dirs) {
+			std::string full = dir + "/" + argv[0];
+			if (::access(full.c_str(), X_OK) != 0) continue;
+			own = std::move(full);
+			cargv[0] = const_cast<char*>(own.c_str());
+			break;
+		}
+	}
+	// The child leads its own process group, so the watchdog reaches the
+	// processes it starts too: one of them left alive would hold the pipe
+	// open and the read below would wait for it.
+	pid_t pid;
+#ifdef __linux__
+	int rc = linux_spawn_child(pid, cargv, pipefd, in_fd, err_fd,
+		opts.merge_stderr);
+#else
 	posix_spawn_file_actions_t fa;
 	if (posix_spawn_file_actions_init(&fa) != 0) {
 		close_files();
@@ -420,14 +582,6 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	if (in_fd >= 0)
 		posix_spawn_file_actions_adddup2(&fa, in_fd, STDIN_FILENO);
 
-	std::vector<char*> cargv;
-	cargv.reserve(argv.size() + 1);
-	for (const auto& s : argv) cargv.push_back(const_cast<char*>(s.c_str()));
-	cargv.push_back(nullptr);
-
-	// The child leads its own process group, so the watchdog reaches the
-	// processes it starts too: one of them left alive would hold the pipe
-	// open and the read below would wait for it.
 	posix_spawnattr_t attr;
 	if (posix_spawnattr_init(&attr) != 0) {
 		posix_spawn_file_actions_destroy(&fa);
@@ -438,26 +592,10 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
 	posix_spawnattr_setpgroup(&attr, 0);
-	// The spot-bin option, which configure exports as TAU_SPOT_BIN for the
-	// store package, and the Spot folder of a package come before PATH: a
-	// host Spot does not carry the patches of the store package.
-	std::string own;
-	if (argv[0].find('/') == std::string::npos) {
-		std::vector<std::string> dirs;
-		if (!spot_bin_param.empty()) dirs.push_back(spot_bin_param);
-		for (auto& dir : spot_package_dirs()) dirs.push_back(std::move(dir));
-		for (const auto& dir : dirs) {
-			std::string full = dir + "/" + argv[0];
-			if (::access(full.c_str(), X_OK) != 0) continue;
-			own = std::move(full);
-			cargv[0] = const_cast<char*>(own.c_str());
-			break;
-		}
-	}
-	pid_t pid;
 	int rc = posix_spawnp(&pid, cargv[0], &fa, &attr, cargv.data(), environ);
 	posix_spawnattr_destroy(&attr);
 	posix_spawn_file_actions_destroy(&fa);
+#endif
 	close_files();
 	::close(pipefd[1]);
 	if (rc != 0) {

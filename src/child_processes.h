@@ -3,8 +3,10 @@
 // The one policy for the processes tau starts: a child never outlives tau.
 // On POSIX every live child (a spawned tool's process group, a bounded
 // child) is listed here, and a SIGINT, SIGTERM or SIGHUP of tau kills each
-// one before the signal takes the course it had before. Windows puts each
-// spawned tool in a job object that dies with tau (spawn_capture.tmpl.h).
+// one before the signal takes the course it had before. On Linux a child
+// also gets a parent-death signal, so even a SIGKILL of tau ends it (a
+// bounded child in bounded_call.h, a spawned tool in spawn_capture.tmpl.h).
+// Windows puts each spawned tool in a job object that dies with tau.
 
 #ifndef __IDNI__TAU__CHILD_PROCESSES_H__
 #define __IDNI__TAU__CHILD_PROCESSES_H__
