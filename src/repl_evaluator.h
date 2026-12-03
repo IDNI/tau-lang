@@ -378,9 +378,10 @@ private:
 	/// formula inside a command (`(%1) && T`) replaced by the formula it
 	/// holds, in parentheses, so the formula is read and typed with the
 	/// rest of the command. Nullopt, with the reason printed, when one names
-	/// no entry.
+	/// no entry. @p start is what @p src is read as: a command line, or
+	/// (tau::spec) a tau value a run reads from the console.
 	std::optional<std::string> expand_formula_history_refs(
-		const std::string& src);
+		const std::string& src, size_t start = tau::cli);
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;

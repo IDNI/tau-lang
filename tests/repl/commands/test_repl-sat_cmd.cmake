@@ -638,3 +638,10 @@ add_multiline_repl_test(run_cmd-input_that_denotes_no_constant_is_read
 	"o1\\[0\\] := 1[\r\n]"
 	STDIN "run 1 step G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n(ex x:sbf (x = 0)) ? F : (<:c>:sbf != 0).\\nq\\nq\\n"
 	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+# A history reference typed as a run's tau input is the formula it holds:
+# %1 reads the run's constant and is refused, then F gives 1 and T gives 0.
+# Read raw, %1 was a formula no normalization could decide.
+add_multiline_repl_test(run_cmd-input_history_reference_is_expanded
+	"which this run has chosen[^~]*o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
+	STDIN "<:c>:sbf != 0\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nF.\\nT.\\nq\\nq\\n"
+	FAIL_REGEX "could not decide %1|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
