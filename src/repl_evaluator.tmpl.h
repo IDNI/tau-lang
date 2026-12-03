@@ -631,8 +631,9 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 			// a constant is not a variable to instantiate
 			else if (tau::get(pairs[i])[0].child_is(tau::uconst_name)) {
 				print_error(code::invalid_argument, "inst replaces a "
-					"variable; " + TAU_TO_STR(tau::get(tau::variable,
-					tau::get(pairs[i])[0].first())) + " is a constant. "
+					"variable; " + tau::get(tau::get(tau::variable,
+					tau::get(pairs[i])[0].first())).to_str()
+					+ " is a constant. "
 					"Use subst to replace a constant.");
 				return nullptr;
 			}
