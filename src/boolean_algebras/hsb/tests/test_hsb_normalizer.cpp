@@ -425,6 +425,77 @@ TEST_SUITE("hsb_normalizer — (N3) canonical form") {
 		CHECK(normalize_hsb(~~~h) == normalize_hsb(~h));
 	}
 
+	TEST_CASE("a bound the others imply is dropped") {
+		auto ge1 = make_hs({-1.0}, 1.0);  // x[0] >= 1
+		auto ge2 = make_hs({-1.0}, 2.0);  // x[0] >= 2
+		CHECK(normalize_hsb(ge1 & ge2) == normalize_hsb(ge2));
+		CHECK(normalize_hsb(ge2 & ge1) == normalize_hsb(ge2));
+	}
+
+	TEST_CASE("adjacent cells with a convex union are one cell") {
+		auto lt1 = make_hs({1.0}, -1.0);
+		auto lt2 = make_hs({1.0}, -2.0);
+		auto lt3 = make_hs({1.0}, -3.0);
+		CHECK(normalize_hsb(lt1 | lt2) == normalize_hsb(lt2));
+		CHECK(normalize_hsb((lt1 | lt2) | lt3) == normalize_hsb(lt3));
+		// two quadrants of the half plane x[1] < 0
+		auto x0_lt0 = make_hs({1.0, 0.0}, 0.0);
+		auto x1_lt0 = make_hs({0.0, 1.0}, 0.0);
+		CHECK(normalize_hsb((x0_lt0 & x1_lt0) | (~x0_lt0 & x1_lt0))
+			== normalize_hsb(x1_lt0));
+	}
+
+	// A run that narrows a constant step by step keeps one bound per side.
+	TEST_CASE("a chain of lower bounds keeps the last one") {
+		hsb v = hsb::top();
+		for (int k = 1; k <= 20; ++k)
+			v = normalize_hsb(v & make_hs({-1.0}, double(k)));
+		CHECK(v == normalize_hsb(make_hs({-1.0}, 20.0)));
+	}
+
+	// The complement of a union of boxes needs no DNF of its negation.
+	TEST_CASE("a union of three boxes in 6 dimensions normalizes") {
+		auto lt0 = [](size_t i) {
+			std::vector<double> w(6, 0.0);
+			w[i] = 1.0;
+			return make_hs(w, 0.0);
+		};
+		auto b = ((lt0(0) & lt0(1)) | (lt0(2) & lt0(3))) | (lt0(4) & lt0(5));
+		auto n = idni::tau_lang::try_normalize_hsb(b);
+		REQUIRE(n.has_value());
+		CHECK(is_hsb_zero(*n & ~b));
+		CHECK(is_hsb_zero(b & ~*n));
+		auto c = idni::tau_lang::try_normalize_hsb(~b);
+		REQUIRE(c.has_value());
+		CHECK(is_hsb_zero(*c & b));
+		CHECK(is_hsb_one(*c | b));
+	}
+
+	TEST_CASE("the parity of 6 halfspaces has 32 cells") {
+		hsb p = hsb::bottom();
+		for (size_t i = 0; i < 6; ++i) {
+			std::vector<double> w(6, 0.0);
+			w[i] = 1.0;
+			auto h = make_hs(w, 0.0);
+			p = (p & ~h) | (~p & h);
+		}
+		auto n = idni::tau_lang::try_normalize_hsb(p);
+		REQUIRE(n.has_value());
+		std::vector<hsb> clauses;
+		collect_clauses(*n, clauses);
+		CHECK(clauses.size() == 32);
+	}
+
+	TEST_CASE("past hsb-max-dnf-clauses cells normalization gives up") {
+		auto saved = idni::tau_lang::hsb_max_dnf_clauses;
+		idni::tau_lang::hsb_max_dnf_clauses = 1;
+		auto a = make_hs({1.0, 0.0}, 0.0);
+		auto b = make_hs({0.0, 1.0}, 0.0);
+		CHECK(!idni::tau_lang::try_normalize_hsb((a & ~b) | (~a & b))
+			.has_value());
+		idni::tau_lang::hsb_max_dnf_clauses = saved;
+	}
+
 } // TEST_SUITE canonical-form
 
 // =============================================================================
