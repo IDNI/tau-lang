@@ -312,6 +312,7 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 			"(G o1[t]:sbf = 0) || (F o1[t]:sbf = 0).", splitter_type::bad);
 		REQUIRE(original != nullptr);
 		REQUIRE(split != nullptr);
+		CHECK(sat_or_fail(split));
 		CHECK(is_tau_impl<node_t>(split, original).value());
 		CHECK_FALSE(is_tau_impl<node_t>(original, split).value());
 	}
@@ -327,6 +328,7 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 			"G(o1[t-1]:sbf != o1[t]:sbf && [t = 0]).", splitter_type::bad);
 		REQUIRE(original != nullptr);
 		REQUIRE(split != nullptr);
+		CHECK(sat_or_fail(split));
 		CHECK(is_tau_impl<node_t>(split, original).value());
 		CHECK_FALSE(is_tau_impl<node_t>(original, split).value());
 		ltl_semantics_param = saved;
