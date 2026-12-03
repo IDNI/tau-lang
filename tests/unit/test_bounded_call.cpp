@@ -122,7 +122,9 @@ TEST_SUITE("bounded_call") {
 		::waitpid(helper, nullptr, 0);
 		bool gone = false;
 		for (int i = 0; i < 50 && !gone; ++i) {
-			gone = ::kill(child, 0) != 0;
+			// ESRCH alone means the child is gone: a probe refused with
+			// EPERM (a sandbox) is a child that still runs
+			gone = ::kill(child, 0) != 0 && errno == ESRCH;
 #ifdef __linux__
 			gone = gone || (adopt.on
 				&& ::waitpid(child, nullptr, WNOHANG) == child);
