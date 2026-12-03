@@ -47,32 +47,78 @@ struct failing_endpoint {
 
 TEST_SUITE("nlang oracle") {
 
-TEST_CASE("a failed request is not cached") {
+// The UNKNOWN error a question without an answer carries.
+static bool unknown(const report& rep) {
+	return report_has_code(rep, code::solver_error);
+}
+
+TEST_CASE("a failed request is an UNKNOWN error and is not cached") {
 	failing_endpoint ep;
-	CHECK( !llm_query("ping").has_value() );
+	auto q = llm_query("ping");
+	CHECK( q.has_error() );
+	CHECK( unknown(q.report()) );
 	const size_t before = llm_cache_size();
-	CHECK( !llm_is_empty("the sky is green") );
-	CHECK( !llm_is_universal("the sky is green") );
-	CHECK( !llm_equivalent("the sky is green", "grass is blue") );
-	CHECK( llm_stronger_statement("the sky is green")
-		== "the sky is green and specifically so" );
-	CHECK( llm_decompose("the sky is green")->atom_str
-		== "the sky is green" );
+	CHECK( unknown(llm_is_empty("the sky is green").report()) );
+	CHECK( unknown(llm_is_universal("the sky is green").report()) );
+	CHECK( unknown(llm_equivalent("the sky is green", "grass is blue")
+		.report()) );
+	CHECK( unknown(llm_stronger_statement("the sky is green").report()) );
+	CHECK( unknown(llm_decompose("the sky is green").report()) );
 	CHECK( llm_cache_size() == before );
 }
 
-TEST_CASE("without a key equivalence is decided by the text alone") {
+// Without a key the descriptor's decisions say UNKNOWN: a contradiction
+// is never taken for a satisfiable constant.
+TEST_CASE("without a key a decision the structure leaves open is UNKNOWN") {
 	scoped_env no_openai{ "OPENAI_API_KEY", "" };
 	scoped_env no_anthropic{ "ANTHROPIC_API_KEY", "" };
+	scoped_env no_tau{ "TAU_NLANG_API_KEY", "" };
+	const llm_options saved = nlang_llm_options();
+	nlang_llm_options() = {};
+	nlang_llm_options().provider = "openai";
+	nlang_ba c{ "it rains and it does not rain" };
+	CHECK( normalize_nlang(c).has_error() );
+	auto structural = nlang_ba{ "it rains" } & ~nlang_ba{ "it rains" };
+	auto n = normalize_nlang(structural);
+	REQUIRE( n.has_value() );
+	CHECK( is_nlang_zero(n.value()) );
+	nlang_llm_options() = saved;
+}
+
+// A constant leaves the process only when a decision needs it: parsing one
+// against an endpoint that fails every request still succeeds.
+TEST_CASE("parsing a constant asks the oracle nothing") {
+	failing_endpoint ep;
+	const size_t before = llm_request_count();
+	auto c = parse_nlang<TAU_PACK_BASE_BAS>("{it rains and it pours}");
+	REQUIRE( c.has_value() );
+	const auto& v = std::get<nlang_ba>(c->first);
+	CHECK( v.fm->k == nlang_ba::formula::kind::atom );
+	CHECK( llm_request_count() == before );
+	// a decision does ask
+	CHECK( normalize_nlang(v).has_error() );
+	CHECK( llm_request_count() > before );
+}
+
+// A statement cannot close the quotes it is written in.
+TEST_CASE("a statement goes into a prompt as a JSON string") {
+	CHECK( llm_json_string("it's \"so\"\n") == "\"it's \\\"so\\\"\\n\"" );
+	CHECK( llm_json_string(std::string("a\x01" "b")) == "\"a\\u0001b\"" );
+}
+
+TEST_CASE("without a key equivalence is decided by the text alone or UNKNOWN") {
+	scoped_env no_openai{ "OPENAI_API_KEY", "" };
+	scoped_env no_anthropic{ "ANTHROPIC_API_KEY", "" };
+	scoped_env no_tau{ "TAU_NLANG_API_KEY", "" };
 	const llm_options saved = nlang_llm_options();
 	nlang_llm_options() = {};
 	nlang_llm_options().provider = "openai";
 	const size_t before = llm_cache_size();
-	CHECK( llm_equivalent("the sky is green", "the sky is green") );
-	CHECK( !llm_equivalent("nothing", "the sky is green") );
-	CHECK( !llm_equivalent("the sky is green", "everything") );
-	CHECK( !llm_equivalent("the sky is green", "grass is blue") );
-	CHECK( !llm_equivalent("grass is blue", "the sky is green") );
+	CHECK( llm_equivalent("the sky is green", "the sky is green").value() );
+	CHECK( !llm_equivalent("nothing", "the sky is green").value() );
+	CHECK( !llm_equivalent("the sky is green", "everything").value() );
+	CHECK( llm_equivalent("the sky is green", "grass is blue").has_error() );
+	CHECK( llm_equivalent("grass is blue", "the sky is green").has_error() );
 	CHECK( llm_cache_size() == before );
 	nlang_llm_options() = saved;
 }

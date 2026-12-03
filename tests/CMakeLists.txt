@@ -456,8 +456,11 @@ function(_tau_add_test_target N src work_dir)
 	else()
 		set(_TAU_TEST_TIMEOUT 600)
 	endif()
+	# No suite sends anything to an LLM provider: the nlang oracle finds no
+	# key unless a case sets one, or a stub endpoint does.
 	set(_tau_test_env
-		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}")
+		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}"
+		"OPENAI_API_KEY=" "ANTHROPIC_API_KEY=" "TAU_NLANG_API_KEY=")
 	# The Spot store package's bin dir, when configure had to build one; the
 	# suite helpers probe TAU_SPOT_BIN before PATH.
 	if(TAU_SPOT_BIN)
