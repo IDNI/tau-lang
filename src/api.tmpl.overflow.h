@@ -142,4 +142,22 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 		"`sat { always !χ }:tau' != 0`");
 }
 
+/** @internal @copydoc api::add_free_variable_warning @endinternal */
+template <NodeType node>
+void api<node>::add_free_variable_warning(tref spec, result<bool>& r,
+	bool universal)
+{
+	if (!spec) return;
+	auto applied = apply_all_defs(spec);
+	if (!applied.has_value()) return;
+	const auto names = free_variable_names<node>(applied.value());
+	if (names.empty()) return;
+	std::string list;
+	for (const auto& n : names) list += (list.empty() ? "" : ", ") + n;
+	r.warning((names.size() == 1 ? "the free variable " + list + " is"
+			: "the free variables " + list + " are")
+		+ " read as " + (universal ? "universally" : "existentially")
+		+ " quantified from the outside");
+}
+
 } // namespace idni::tau_lang

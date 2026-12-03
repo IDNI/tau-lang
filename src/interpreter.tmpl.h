@@ -5878,6 +5878,23 @@ result<bool> has_free_vars(tref fm) {
 	return r.with_value(found);
 }
 
+/** @internal @copydoc free_variable_names @endinternal */
+template <NodeType node>
+std::vector<std::string> free_variable_names(tref fm) {
+	using tau = tree<node>;
+	std::vector<std::string> names;
+	for (tref v : get_free_vars<node>(fm)) {
+		const tau& t = tau::get(v);
+		if (!t.is(tau::variable) || t.child_is(tau::io_var)
+			|| t.child_is(tau::uconst_name)) continue;
+		names.push_back(get_var_name<node>(v));
+	}
+	// by name, so that a message naming them depends on the text alone
+	std::sort(names.begin(), names.end());
+	names.erase(std::unique(names.begin(), names.end()), names.end());
+	return names;
+}
+
 /** @internal @copydoc run @endinternal */
 template <NodeType node>
 result<interpreter<node>> run(tref form, const io_context<node>& ctx,

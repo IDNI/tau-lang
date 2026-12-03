@@ -73,6 +73,7 @@ include(test_repl-temporal_operators.cmake)
 include(test_repl-unsat_cmd.cmake)
 include(test_repl-realizable_cmd.cmake)
 include(test_repl-unrealizable_cmd.cmake)
+include(test_repl-spec_free_variable.cmake)
 # AP-35: solver_cmd.cmake (not solve_cmd.cmake -- no such file ever existed,
 # which is why the commented-out include below never worked) already
 # covers the `solve` command's happy path with a bitvector/cvc5 equation.

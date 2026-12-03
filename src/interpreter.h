@@ -1015,6 +1015,44 @@ template <NodeType node>
 result<bool> has_free_vars(tref fm);
 
 /**
+ * @brief The names of the free variables of @p fm, sorted and without
+ * repeats: the variables no quantifier binds that are neither a stream
+ * (`o1[t]`, `i1[0]`) nor an uninterpreted constant (`<:x>`).
+ *
+ * A specification has none (README, "Variables and uninterpreted
+ * constants"); `sat` reads them as existentially and `valid` as universally
+ * quantified from the outside.
+ *
+ * @tparam node Tree node type.
+ * @param fm Formula, its definitions applied (a spec root has none).
+ * @return The names, as written.
+ */
+template <NodeType node>
+std::vector<std::string> free_variable_names(tref fm);
+
+/**
+ * @brief The error of a specification command whose formula has the free
+ * variables @p names (free_variable_names, not empty): it names each one and
+ * says how to write it instead.
+ */
+inline std::string spec_free_variables_message(
+	const std::vector<std::string>& names)
+{
+	std::string list, uconsts;
+	for (const auto& n : names) {
+		if (!list.empty()) list += ", ", uconsts += ", ";
+		list += n, uconsts += "<:" + n + ">";
+	}
+	return names.size() == 1
+		? list + " is a free variable. A specification cannot have one: "
+			"write " + uconsts + " for an uninterpreted constant, or "
+			"bind " + list + " with a quantifier."
+		: list + " are free variables. A specification cannot have "
+			"them: write " + uconsts + " for uninterpreted constants, "
+			"or bind " + list + " with quantifiers.";
+}
+
+/**
  * @brief Update formula @p f to reflect time point @p t.
  *
  * Free function (no interpreter state read, hence unmemoized): shared by
