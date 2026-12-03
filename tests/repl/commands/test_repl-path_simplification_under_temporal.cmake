@@ -22,11 +22,12 @@ add_repl_test(path_simplification_under_temporal-eventually_under_always
 add_repl_test(path_simplification_under_temporal-eventually_under_always_bv
 	"sat G((o1[t]:bv[8] = 0 && F(o1[t]:bv[8] != 0)) || o1[t]:bv[8] != 0) && F(o1[t]:bv[8] = 0)"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F" "Error" REQUIRES ltlsynt)
-# The normal form keeps the operand of F.
+# The normal form keeps the operand of F. An always whose streams all read
+# step t is kept as written; the lookback makes normalize simplify it.
 add_repl_test(path_simplification_under_temporal-normalize_keeps_eventually_operand
-	"normalize G((o1[t]:sbf = 0 && F(o1[t]:sbf != 0)) || o1[t]:sbf != 0)"
-	"%1: always \\(o1\\[t\\]:sbf != 0 \\|\\| F o1\\[t\\]:sbf != 0\\)[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: always o1\\[t\\]:sbf != 0[\r\n]" "Error")
+	"normalize G((o1[t]:sbf = 0 && F(o1[t]:sbf != 0)) || o1[t]:sbf != 0 || o2[t-1]:sbf = 0)"
+	"%1: always \\(o1\\[t\\]:sbf != 0 \\|\\| o2\\[t-1\\]:sbf = 0 \\|\\| F o1\\[t\\]:sbf != 0\\)[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: always \\(o1\\[t\\]:sbf != 0 \\|\\| o2\\[t-1\\]:sbf = 0\\)[\r\n]" "Error")
 
 # An always under an always. Once o1 = 0, o2 = 0 at each later step with
 # o1 = 0: o1 = 0 at one step only, with o2 = 0 there and o2 != 0 at every
@@ -85,8 +86,8 @@ add_repl_test(path_simplification_under_temporal-fixed_step_unsat
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
 # A variable reads no stream.
 add_repl_test(path_simplification_under_temporal-variable_simplified_under_eventually
-	"normalize G(x = 0 && (o2[t]:sbf = 0 || F(x != 0 && o3[t]:sbf = 0)))"
-	"%1: always \\(o2\\[t\\]:sbf = 0 && x = 0\\)[\r\n]" NO_TRACE)
+	"normalize G(x = 0 && (o2[t]:sbf = 0 || F(x != 0 && o3[t]:sbf = 0)) || o4[t-1]:sbf = 0)"
+	"%1: always \\(o4\\[t-1\\]:sbf = 0 \\|\\| o2\\[t\\]:sbf = 0 && x = 0\\)[\r\n]" NO_TRACE)
 
 #
 # A path quantifier (`A`, `E`) reads its operand on the other paths from the
