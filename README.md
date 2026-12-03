@@ -1060,7 +1060,10 @@ relies on. Spot 2.16 can return a wrong one: for some formulas its default
 construction answers REALIZABLE, which is right, with a strategy that does
 not satisfy the formula. With `ltl-verify-strategy true` Tau checks each
 strategy against the formula it asked for: no run of the strategy may
-violate it. **The check is off by default; turn it on where running a wrong
+violate it. A run is any path through the transitions of the machine: Tau
+follows every transition when it executes a strategy and reads no acceptance
+condition, so the check removes the condition first
+(`autfilt --strip-acceptance`). **The check is off by default; turn it on where running a wrong
 strategy is not acceptable.** For a formula `A -> (C1 && ... && Cm)` that
 is, for each i, that no run of the strategy satisfies `A && !Ci`
 (`ltlfilt` splits the formula, `ltl2tgba` translates each part and

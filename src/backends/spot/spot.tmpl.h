@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "utility/temp_file.h"
+#include "hoa_scan.h"
 
 namespace idni::tau_lang {
 
@@ -213,7 +214,16 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	TAU_TRY(auto automata, spawn_capture({"ltl2tgba", "--any", "--low",
 		"--lbt-input", "-F", ctmp.path()}, timeout_sec, zero));
 	TAU_TRY(auto atmp, fs::temp_file::create("tau_check", automata));
-	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
+	// The strategy is run as its graph: parse_hoa keeps the states and the
+	// edges and reads no `Acceptance:` line, and the formula tau executes
+	// follows every edge. So every run of the graph must satisfy the
+	// formula, and the check is made with the acceptance condition
+	// removed. Under a condition such as `Inf(0)` Spot would leave out the
+	// runs that the condition rejects, which an input can force.
+	TAU_TRY(auto rtmp, fs::temp_file::create("tau_strategy", hoa));
+	TAU_TRY(auto graph, spawn_capture({"autfilt", "--strip-acceptance",
+		rtmp.path()}, timeout_sec, zero));
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph));
 	// --intersect keeps the automata that share a word with the strategy;
 	// -c counts them, and exits 1 when there are none
 	TAU_TRY(auto count, spawn_capture({"autfilt",
@@ -229,22 +239,120 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	return r.with_value(count == "0");
 }
 
+// The `AP:` item of the header of HOA text: the bytes it takes, the lines
+// that continue it included, and its names.
+struct ap_header {
+	size_t begin, end;
+	std::vector<std::string> names;
+};
+
+// The `AP:` item of @p hoa; nullopt when the header has none that
+// hoa_scan::ap_line reads.
+inline std::optional<ap_header> find_ap_header(const std::string& hoa) {
+	const std::string_view text(hoa);
+	auto line_at = [&](size_t i, size_t& next) {
+		size_t eol = text.find('\n', i);
+		next = eol == std::string_view::npos ? text.size() : eol + 1;
+		std::string_view ln = text.substr(i, (eol == std::string_view::npos
+			? text.size() : eol) - i);
+		if (!ln.empty() && ln.back() == '\r') ln.remove_suffix(1);
+		return ln;
+	};
+	for (size_t i = 0, next = 0; i < text.size(); i = next) {
+		std::string_view ln = line_at(i, next);
+		if (ln == "--BODY--") break;
+		if (ln.rfind("AP:", 0) != 0) continue;
+		std::string item(ln);
+		// a header line that starts with a blank continues the item
+		size_t end = next;
+		while (end < text.size() && hoa_scan::blank(text[end])) {
+			std::string_view more = line_at(end, end);
+			const size_t b = more.find_first_not_of(" \t");
+			if (b != std::string_view::npos)
+				item += " " + std::string(more.substr(b));
+		}
+		auto ap = hoa_scan::ap_line(item);
+		if (!ap || ap->first < 0
+			|| ap->second.size() < static_cast<size_t>(ap->first))
+				return std::nullopt;
+		ap->second.resize(static_cast<size_t>(ap->first));
+		return ap_header{ i, end, std::move(ap->second) };
+	}
+	return std::nullopt;
+}
+
+// `--remove-ap=` arguments that name @p names between them, each of at
+// most @p max_chars characters unless one name alone is longer.
+inline std::vector<std::string> remove_ap_arguments(
+	const std::vector<std::string>& names,
+	size_t max_chars = ltlsynt_max_list_chars)
+{
+	static const std::string option = "--remove-ap=";
+	std::vector<std::string> args;
+	for (const auto& n : names) {
+		if (args.empty() || args.back().size() + 1 + n.size() > max_chars)
+			args.push_back(option + n);
+		else args.back() += "," + n;
+	}
+	return args;
+}
+
+// What strategy_answers_every_input gives autfilt: the strategy with its
+// propositions renamed a0, a1, ... in the order of its `AP:` item, and the
+// new names of those among @p outs. Edge labels name propositions by
+// their number, so only that item changes. The length of the list then
+// depends on how many outputs the strategy has, not on how they are called
+// or on outputs it does not have. When the text has no `AP:` item that can
+// be read, it is left as it is and all of @p outs are to remove.
+struct projection_input {
+	std::string hoa;
+	std::vector<std::string> remove;
+};
+
+inline projection_input short_output_names(const std::string& hoa,
+	const std::vector<std::string>& outs)
+{
+	auto ap = find_ap_header(hoa);
+	if (!ap) return { hoa, outs };
+	const std::set<std::string> out_set(outs.begin(), outs.end());
+	projection_input in;
+	std::string item = "AP: " + std::to_string(ap->names.size());
+	for (size_t k = 0; k < ap->names.size(); ++k) {
+		const std::string name = "a" + std::to_string(k);
+		item += " \"" + name + "\"";
+		if (out_set.count(ap->names[k])) in.remove.push_back(name);
+	}
+	in.hoa = hoa.substr(0, ap->begin) + item + "\n" + hoa.substr(ap->end);
+	return in;
+}
+
+// @p max_chars: the longest `--remove-ap=` argument of one autfilt call.
 inline result<bool> strategy_answers_every_input(const std::string& hoa,
-	const std::vector<std::string>& outs, int timeout_sec)
+	const std::vector<std::string>& outs, int timeout_sec,
+	size_t max_chars)
 {
 	result<bool> r;
 	auto zero = [](int c) { return c == 0; };
-	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
-	// Two calls: autfilt tests --is-complete on the automaton it reads,
-	// before its transformations, so the projection is made first.
-	std::vector<std::string> argv{ "autfilt", "--remove-unreachable-states" };
-	if (!outs.empty()) {
-		std::string list;
-		for (const auto& o : outs) list += (list.empty() ? "" : ",") + o;
-		argv.push_back("--remove-ap=" + list);
-	}
-	argv.push_back(stmp.path());
-	TAU_TRY(auto projected, spawn_capture(argv, timeout_sec, zero));
+	// Two kinds of call: autfilt tests --is-complete on the automaton it
+	// reads, before its transformations, so the projection is made first.
+	// The list of outputs must fit a command line (MAX_ARG_STRLEN on
+	// Linux, the whole line on Windows), as the lists of ltlsynt must
+	// (add_proposition_lists): the outputs go under short names, and a
+	// list still too long for one call is projected away over several.
+	auto in = short_output_names(hoa, outs);
+	const auto lists = remove_ap_arguments(in.remove, max_chars);
+	std::string projected = std::move(in.hoa);
+	size_t k = 0;
+	do {
+		TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy",
+			projected));
+		std::vector<std::string> argv{ "autfilt" };
+		if (k == 0) argv.push_back("--remove-unreachable-states");
+		if (k < lists.size()) argv.push_back(lists[k]);
+		argv.push_back(stmp.path());
+		TAU_TRY(auto out, spawn_capture(argv, timeout_sec, zero));
+		projected = std::move(out);
+	} while (++k < lists.size());
 	TAU_TRY(auto ptmp, fs::temp_file::create("tau_strategy", projected));
 	// --is-complete keeps a complete automaton; -c counts, and exits 1
 	// when none is kept
@@ -257,6 +365,13 @@ inline result<bool> strategy_answers_every_input(const std::string& hoa,
 			"autfilt printed no count of automata",
 			{{label::value, truncate_for_message(count)}});
 	return r.with_value(count == "1");
+}
+
+inline result<bool> strategy_answers_every_input(const std::string& hoa,
+	const std::vector<std::string>& outs, int timeout_sec)
+{
+	return strategy_answers_every_input(hoa, outs, timeout_sec,
+		ltlsynt_max_list_chars);
 }
 
 // The constructions of ltlsynt (`--algo=`) in the order they are asked for
