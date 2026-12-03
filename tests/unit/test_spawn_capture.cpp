@@ -1,0 +1,115 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+#include "test_init.h"
+#include "spawn_capture.h"
+
+#include <chrono>
+#include <thread>
+
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <signal.h>
+#include <poll.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+using namespace idni::tau_lang;
+
+// Whether some node of @p rep names @p text as its value.
+static bool names_value(const report& rep, const std::string& text) {
+	for (const auto& n : rep.nodes())
+		if (node_attr_text(rep, n, label::value) == text) return true;
+	return false;
+}
+
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+TEST_SUITE("spawn_capture child processes") {
+
+	// A child closing its stdout ends the read, not the bound.
+	TEST_CASE("a child that closes its stdout is still timed out") {
+		const auto start = std::chrono::steady_clock::now();
+		auto r = spawn_capture({ "sh", "-c", "exec >&-; exec sleep 30" }, 1);
+		const double s = std::chrono::duration<double>(
+			std::chrono::steady_clock::now() - start).count();
+		CHECK( r.has_error() );
+		CHECK( report_attr_value(r.report(), label::timeout) == 1 );
+		CHECK( s < 10 );
+	}
+
+	TEST_CASE("a stdin file that cannot be opened is named") {
+		spawn_options o;
+		o.stdin_path = "/nonexistent-tau-dir/in.txt";
+		auto r = spawn_capture({ "true" }, 0,
+			[](int c) { return c == 0; }, o);
+		REQUIRE( r.has_error() );
+		CHECK( report_has_code(r.report(), code::io_error) );
+		CHECK( !report_has_code(r.report(), code::not_found) );
+		CHECK( names_value(r.report(), o.stdin_path) );
+	}
+
+	TEST_CASE("a stderr file that cannot be created is named") {
+		spawn_options o;
+		o.stderr_path = "/nonexistent-tau-dir/err.log";
+		auto r = spawn_capture({ "true" }, 0,
+			[](int c) { return c == 0; }, o);
+		REQUIRE( r.has_error() );
+		CHECK( report_has_code(r.report(), code::io_error) );
+		CHECK( names_value(r.report(), o.stderr_path) );
+	}
+
+	TEST_CASE("the named files still reach the child") {
+		const std::string dir = "/tmp/tau-spawn-files-"
+			+ std::to_string(::getpid());
+		REQUIRE( std::system(("mkdir -p " + dir
+			+ " && printf hello > " + dir + "/in.txt").c_str()) == 0 );
+		spawn_options o;
+		o.stdin_path = dir + "/in.txt";
+		o.stderr_path = dir + "/err.log";
+		auto r = spawn_capture({ "sh", "-c", "cat; echo oops >&2" }, 10,
+			[](int c) { return c == 0; }, o);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() == "hello" );
+		std::string err;
+		if (FILE* f = std::fopen(o.stderr_path.c_str(), "r")) {
+			char buf[64];
+			err.assign(buf, std::fread(buf, 1, sizeof buf, f));
+			std::fclose(f);
+		}
+		CHECK( err == "oops\n" );
+		(void)!std::system(("rm -rf " + dir).c_str());
+	}
+
+	// A worker spawns a child that holds a pipe; once the worker is ended
+	// by SIGTERM, the pipe closes only when the child is gone too.
+	TEST_CASE("a child does not outlive the process that spawned it") {
+		int p[2];
+		REQUIRE( ::pipe(p) == 0 );
+		const pid_t worker = ::fork();
+		REQUIRE( worker >= 0 );
+		if (worker == 0) {
+			::close(p[0]);
+			// SIGTERM ends the worker as it ends tau, not through the
+			// crash report of the test framework
+			::signal(SIGTERM, SIG_DFL);
+			(void)!::write(p[1], "r", 1);
+			(void)spawn_capture({ "sh", "-c", "exec sleep 60" });
+			::_exit(0);
+		}
+		::close(p[1]);
+		char c = 0;
+		REQUIRE( ::read(p[0], &c, 1) == 1 );
+		// time for the spawn: the child is in the list once it runs
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		::kill(worker, SIGTERM);
+		int st = 0;
+		::waitpid(worker, &st, 0);
+		CHECK( WIFSIGNALED(st) );
+		CHECK( WTERMSIG(st) == SIGTERM );
+		pollfd pf{ p[0], POLLIN, 0 };
+		const int n = ::poll(&pf, 1, 10'000);
+		CHECK( n == 1 );
+		if (n == 1) CHECK( ::read(p[0], &c, 1) == 0 );
+		::close(p[0]);
+	}
+}
+#endif
