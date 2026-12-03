@@ -6,6 +6,10 @@
 #include <cstdlib>
 #include <sstream>
 #include <thread>
+#ifdef __linux__
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#endif
 
 using namespace idni::tau_lang;
 
@@ -71,6 +75,14 @@ TEST_SUITE("bounded_call") {
 
 #ifdef TAU_HAS_BOUNDED_CALL
 	TEST_CASE("the child does not outlive its parent") {
+#ifdef __linux__
+		// An orphan is handed to the nearest subreaper, else to process 1.
+		// Where process 1 never waits for its children (a container started
+		// without an init), the killed child stays a zombie, and kill(pid, 0)
+		// still succeeds on a zombie: the check below then failed although
+		// the child was dead. So this process adopts the orphan and reaps it.
+		::prctl(PR_SET_CHILD_SUBREAPER, 1);
+#endif
 		int p[2];
 		REQUIRE( ::pipe(p) == 0 );
 		const pid_t helper = ::fork();
@@ -92,12 +104,18 @@ TEST_SUITE("bounded_call") {
 		bool gone = false;
 		for (int i = 0; i < 50 && !gone; ++i) {
 			gone = ::kill(child, 0) != 0;
+#ifdef __linux__
+			gone = gone || ::waitpid(child, nullptr, WNOHANG) == child;
+#endif
 			if (!gone) std::this_thread::sleep_for(
 				std::chrono::milliseconds(100));
 		}
 		CHECK( gone );
 		if (!gone) ::kill(child, SIGKILL);
 		::close(p[0]); ::close(p[1]);
+#ifdef __linux__
+		::prctl(PR_SET_CHILD_SUBREAPER, 0);
+#endif
 	}
 #endif
 
