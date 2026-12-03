@@ -49,6 +49,9 @@ inline const option_set nlang_option_set{ {
 	{ "nlang-http-timeout", "nlang", std::size_t{ nlang_http_timeout_sec },
 		"cap each LLM oracle HTTP request at this many seconds "
 		"(0 = no cap)" },
+	{ "nlang-cache-max", "nlang", std::size_t{ nlang_cache_max_entries },
+		"cap each LLM oracle answer cache at this many entries; a full "
+		"cache is emptied (0 = no cap)" },
 	{ "nlang-max-tokens", "nlang", std::size_t{ llm_default_max_tokens },
 		"cap each LLM oracle reply at this many tokens, anthropic only "
 		"(0 = the default)" },
@@ -80,6 +83,8 @@ inline result<void> nlang_bind_options(options_repository& repo) {
 	const option_hook hook = ba_option_hook();
 	const option_hook answers = ba_option_hook(llm_clear_cache);
 	TAU_TRY_VOID(repo.bind("nlang-http-timeout", nlang_http_timeout_sec,
+		hook));
+	TAU_TRY_VOID(repo.bind("nlang-cache-max", nlang_cache_max_entries,
 		hook));
 	TAU_TRY_VOID(repo.bind("nlang-max-tokens", o.max_tokens, hook));
 	TAU_TRY_VOID(repo.bind("nlang-fallback", o.fallback, hook));

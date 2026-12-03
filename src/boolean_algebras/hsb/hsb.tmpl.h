@@ -370,9 +370,8 @@ inline bool hsb::operator<(const hsb& o) const {
 
 inline std::strong_ordering hsb::operator<=>(const hsb& o) const {
 	if (*this == o) return std::strong_ordering::equal;
-	// Distinct trees can denote the same set and still differ; the tree
-	// order separates whatever the printed text does not.
-	if (auto c = to_string() <=> o.to_string(); c != 0) return c;
+	// The tree order, which stops at the first difference: printing both
+	// trees on every comparison costs the size of the trees.
 	return hsb_detail::tree_order(root_ref(), o.root_ref());
 }
 

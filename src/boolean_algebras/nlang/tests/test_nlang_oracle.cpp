@@ -123,4 +123,21 @@ TEST_CASE("without a key equivalence is decided by the text alone or UNKNOWN") {
 	nlang_llm_options() = saved;
 }
 
+
+// An atom that reads "nothing" is bottom, and the order agrees with ==.
+TEST_CASE("the order of nlang values agrees with equality") {
+	nlang_ba atom_nothing = nlang_ba::from_fm(
+		nlang_ba::formula::mk_atom("nothing"));
+	CHECK( atom_nothing == nlang_ba::bottom() );
+	CHECK( (atom_nothing <=> nlang_ba::bottom()) == 0 );
+	// an atom that prints like a compound is not that compound
+	nlang_ba a{ "a" }, b{ "b" };
+	nlang_ba compound = a & b;
+	nlang_ba lookalike = nlang_ba::from_fm(
+		nlang_ba::formula::mk_atom(compound.to_string()));
+	CHECK( lookalike.to_string() == compound.to_string() );
+	CHECK( lookalike != compound );
+	CHECK( (lookalike <=> compound) != 0 );
+}
+
 }

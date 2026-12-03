@@ -73,6 +73,10 @@ template <NodeType node> size_t nlang_type_id();
  */
 inline size_t nlang_http_timeout_sec = 15;
 
+/// The most answers each oracle cache keeps; a full cache is emptied
+/// before the next answer goes in. Bound to `nlang-cache-max`; 0 = no cap.
+inline size_t nlang_cache_max_entries = 65536;
+
 // --- LLM API helpers (implemented in nlang_ba.cpp, linked via libTAU) ---
 // The oracles answer from a process-wide cache first. A question the oracle
 // does not answer (no API key, a failed request, a status that is not 2xx,
@@ -151,8 +155,11 @@ struct nlang_ba {
 		static fptr mk_top() {
 			auto p = std::make_shared<formula>(); p->k = kind::top; return p;
 		}
-		/// New atom with proposition @p s (taken as is, even "nothing").
+		/// New atom with proposition @p s; "nothing" and "everything" are
+		/// bottom and top, which print the same.
 		static fptr mk_atom(std::string s) {
+			if (s == "nothing") return mk_bot();
+			if (s == "everything") return mk_top();
 			auto p = std::make_shared<formula>();
 			p->k = kind::atom; p->atom_str = std::move(s); return p;
 		}
@@ -184,6 +191,23 @@ struct nlang_ba {
 			case kind::or_:  return "(" + lhs->to_string() + ") or (" + rhs->to_string() + ")";
 			}
 			return "";
+		}
+
+		/// Structural order of two trees: kind, then atom text, then the
+		/// operands; equal exactly when struct_eq is.
+		std::strong_ordering struct_cmp(const formula& o) const {
+			if (auto c = k <=> o.k; c != 0) return c;
+			switch (k) {
+			case kind::bot:
+			case kind::top:  return std::strong_ordering::equal;
+			case kind::atom: return atom_str <=> o.atom_str;
+			case kind::not_: return inner->struct_cmp(*o.inner);
+			case kind::and_:
+			case kind::or_:
+				if (auto c = lhs->struct_cmp(*o.lhs); c != 0) return c;
+				return rhs->struct_cmp(*o.rhs);
+			}
+			return std::strong_ordering::equal;
 		}
 
 		/// Structural (syntactic) equality of two trees.
@@ -294,10 +318,14 @@ struct nlang_ba {
 	/// Negation of `*this == b`.
 	bool operator!=(bool b) const { return !(*this == b); }
 
-	/// Order by printed form; a total order, not the algebra's order.
-	bool operator<(const nlang_ba& o) const { return to_string() < o.to_string(); }
-	/// Three-way comparison by printed form.
-	auto operator<=>(const nlang_ba& o) const { return to_string() <=> o.to_string(); }
+	/// The structural order: a total order that agrees with operator==,
+	/// not the algebra's order. The printed form is not injective (an atom
+	/// may print like a compound), so it does not order.
+	bool operator<(const nlang_ba& o) const { return std::is_lt(*this <=> o); }
+	/// Three-way comparison by structure (formula::struct_cmp).
+	std::strong_ordering operator<=>(const nlang_ba& o) const {
+		return fm->struct_cmp(*o.fm);
+	}
 
 	/// The canonical text of the formula (formula::to_string).
 	std::string to_string() const { return fm->to_string(); }
