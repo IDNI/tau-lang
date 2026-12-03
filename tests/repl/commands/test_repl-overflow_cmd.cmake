@@ -102,7 +102,7 @@ add_repl_test(overflow_cmd-shift_by_a_stream_refused
 	"overflow off. sat always o1[t]:bv[8] = (bv[8]) (i1[t]:bv[8] << i2[t]:bv[8])"
 	"only a constant amount is supported for now" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_a_call_refused
-	"overflow off. f(a:bv[8]) := a + {1}:bv[8]. n (bv[8]) (x:bv[8] << f({1}:bv[8])) = x"
+	"overflow off. f(a:bv[8]) := a. n (bv[8]) (x:bv[8] << f({1}:bv[8])) = x"
 	"only a constant amount is supported for now" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_a_quantified_variable_refused
 	"overflow off. n (fex y:bv[8] ((bv[8]) (x:bv[8] << y))) = x"

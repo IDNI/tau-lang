@@ -14,33 +14,33 @@ set(_err FAIL_REGEX "%[0-9]+:")
 # the type of a call is the type of r in r = body(a): here bv[9]
 add_repl_test(function_elimination-sum_at_the_atom
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. sat f(a:bv[8]) = {256}:bv[9]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-sum_wider_than_its_comparison
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. sat f(a:bv[8]) = b:bv[8]"
 	"have widths 9 and 8" ${_err} REQUIRES bv)
 # the definition is typed once, as r = body
 add_repl_test(function_elimination-result_type_listed
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. defs"
-	"result type bv\\[9\\]" REQUIRES bv)
+	"Definitions:[\r\n]+ +\\[1\\] f[(]x:bv\\[8\\][)] := [^\r\n]*  # eliminated at its calls; result type bv\\[9\\]" REQUIRES bv)
 add_repl_test(function_elimination-result_type_per_call
 	"overflow off. f(x) := x + x. defs"
-	"decided at each call" REQUIRES bv)
+	"Definitions:[\r\n]+ +\\[1\\] f[(]x[)] := [^\r\n]*  # eliminated at its calls; its result type is decided at each call" REQUIRES bv)
 add_repl_test(function_elimination-untyped_parameter_typed_at_the_call
 	"overflow off. f(x) := x + x. sat f(a:bv[4]) = {16}:bv[5]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # A division by 0 makes its atom false and the negation true
 add_repl_test(function_elimination-division_by_zero_false
 	"overflow off. f(x:bv[8]) := {5}:bv[8] / x. sat f({0}:bv[8]) = {0}:bv[8]"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-division_by_zero_negation_true
 	"overflow off. f(x:bv[8]) := {5}:bv[8] / x. valid !(f({0}:bv[8]) = {0}:bv[8])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-nested_definition
 	"overflow off. g(x:bv[8]) := x * x. f(x:bv[8]) := g(x) + {1}:bv[16]. sat f({15}:bv[8]) = {226}:bv[17]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-argument_is_a_call
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. g(y:bv[9]) := y + y. sat g(f({255}:bv[8])) = {512}:bv[10]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # a typed parameter types its argument
 add_repl_test(function_elimination-argument_of_the_wrong_width
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. sat f(a:bv[16]) = b"
@@ -48,41 +48,41 @@ add_repl_test(function_elimination-argument_of_the_wrong_width
 # a compound argument of a parameter used twice is named once: ex p (p = a + b && ...)
 add_repl_test(function_elimination-graph_form_names_the_argument
 	"overflow off. f(x) := x * x. sat ex a:bv[4] ex b:bv[4] (f(a + b) = {900}:bv[10])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-graph_form_negation
 	"overflow off. f(x) := x * x. valid all a:bv[4] all b:bv[4] !(f(a + b) = {901}:bv[10])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-cast_of_a_call
 	"overflow off. f(x:bv[8]) := x + x. sat (bv[8]) f({200}:bv[8]) = {144}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # a shift amount must still be a written constant
 add_repl_test(function_elimination-call_as_shift_amount_refused
 	"overflow off. f(x:bv[2]) := x + {1}:bv[2]. sat {1}:bv[8] << f({1}:bv[2]) = {4}:bv[10]"
 	"only a constant amount is supported for now" ${_err} REQUIRES bv)
 add_repl_test(function_elimination-call_in_a_predicate_body
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. p(y:bv[8], z:bv[9]) := f(y) = z. sat p({255}:bv[8], {256}:bv[9])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-call_in_a_tau_constant
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. sat { ex a:bv[8] f(a) = {256}:bv[9] }:tau = 1"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # A function keeps the mode of its definition
 add_repl_test(function_elimination-off_function_called_under_on
 	"overflow off. f(x:bv[2]) := x*x. overflow on. sat f({3}:bv[2])={9}:bv[4]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # Q4, open with the owner: what the elimination gives (the zero divisor makes the atom false)
 add_repl_test(function_elimination-off_division_called_under_on
 	"overflow off. f(y:bv[2]) := {2}:bv[2] % y. overflow on. sat f({0}:bv[2]) = {2}:bv[2]"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-on_function_called_under_off
 	"g(x):bv[2] := x+x. overflow off. valid g({3}:bv[2]) = {2}:bv[2]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-history_entry
 	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. n f(a:bv[8]) = b:bv[9]. sat %1 && b = {0}:bv[9]"
-	"%2: F" REQUIRES bv)
+	"%2: F[\r\n]" REQUIRES bv)
 # Recurrences: unrolled at a numeral offset, one result type per family
 add_repl_test(function_elimination-recurrence_unrolled
 	"overflow off. f[0](x:bv[4]) := x. f[n](x:bv[4]):bv[4] := (bv[4]) (f[n-1](x) + {1}:bv[4]). sat f[3]({3}:bv[4]) = {6}:bv[4]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-recurrence_index_not_a_number
 	"overflow off. f[0](x:bv[4]) := x. f[n](x:bv[4]):bv[4] := (bv[4]) (f[n-1](x) + {1}:bv[4]). sat f[k]({3}:bv[4]) = {6}:bv[4]"
 	"its offset is not a number" ${_err} REQUIRES bv)
@@ -99,11 +99,11 @@ add_repl_test(function_elimination-recurrence_adds_a_bit_refused
 # review: clause 0 is the identity, the division of clause 1 does not guard it
 add_repl_test(function_elimination-indexed_clause_without_division
 	"overflow off. f[0](y:bv[2]) := y. f[1](y:bv[2]) := {2}:bv[2] % y. sat f[0]({0}:bv[2]) = 0:bv[2]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # review: a definition inside a tau constant does not erase the outer function
 add_repl_test(function_elimination-nested_constant_keeps_the_function
 	"overflow off. f(x:bv[2]) := {2}:bv[2] % x. n { f(x:bv[2]) := x. T }:tau. sat f({0}:bv[2])={2}:bv[2]"
-	"%2: F" REQUIRES bv)
+	"%2: F[\r\n]" REQUIRES bv)
 # review: a type written on a call is checked against the result
 add_repl_test(function_elimination-call_annotation_conflict
 	"overflow off. f(x:bv[2]) := x. sat f({3}:bv[2]):bv[4] = {3}:bv[2]"
@@ -118,29 +118,29 @@ add_repl_test(function_elimination-fex_guard_same_for_renamed_z
 # Name capture: bound variables of the body are renamed apart
 add_repl_test(function_elimination-capture_parameter_bound_in_body
 	"overflow off. f(x:bv[2]) := fex x (x & y:bv[2]). sat f({1}:bv[2]) = y && y = {2}:bv[2]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-capture_bound_at_call_site
 	"overflow off. f(x:bv[2]) := fex y:bv[2] (x & y). sat ex y:bv[2] (y = {1}:bv[2] && f(y) = {1}:bv[2])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-capture_argument_names_bound_var
 	"overflow off. f(x:bv[2]) := fex y:bv[2] (x & y). valid all y:bv[2] (f(y) = y)"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # Second review: a body is typed as the formula r = body
 add_repl_test(function_elimination-max_cast_value
 	"overflow off. f(x):bv[8] := (bv[8]) max((bv[2]) 1:bv[8], x). valid f({4}:bv[8]) = {3}:bv[8]"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-one_type_cast_accepted
 	"overflow off. f(x):bv[2] := x & (bv[2]) {7}:bv[3]. sat f({3}:bv[2]) = {3}:bv[2]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-max_of_widths_accepted
 	"overflow off. f(x):bv[8] := max(x, {3}:bv[2]). sat f({200}:bv[8]) = {200}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-narrow_result_refused
 	"overflow off. f(x:bv[8]):bv[8] := (bv[4]) x"
 	"expected :bv\\[8\\], found :bv\\[4\\]" ${_err} REQUIRES bv)
 add_repl_test(function_elimination-bare_call_with_shift
 	"overflow off. g(x):bv[2] := x. f(x:bv[2]) := g(x >> {1}). valid f({3}:bv[2]) = {1}:bv[2]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-predicate_as_function_body
 	"overflow off. p(x:bv[2]) := x = 0. f(x):bv[2] := p(x)"
 	"calls the predicate `p`" ${_err} REQUIRES bv)
@@ -149,7 +149,47 @@ add_repl_test(function_elimination-head_pattern_still_refused
 	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
 add_repl_test(function_elimination-on_mode_unchanged
 	"f(x:bv[8]) := x + {1}:bv[8]. sat f({255}:bv[8]) = {0}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(function_elimination-max_term_command
 	"overflow off. f(x:bv[8], y:bv[8]) := max(x, y). n f({3}:bv[8], {5}:bv[8])"
-	"%1: [{] 5 [}]:bv\\[8\\]" REQUIRES bv)
+	"%1: [{] 5 [}]:bv\\[8\\][\r\n]" REQUIRES bv)
+
+# ---- review of e2f07c5b4 (runs/codex/review-functions-eliminated.md) ----
+# a call is not a shift amount, even when its body is a constant
+add_repl_test(function_elimination-call_of_a_constant_as_shift_amount
+	"overflow off. f(a:bv[8]) := a. n (bv[8]) (x:bv[8] << f({1}:bv[8])) = x"
+	"only a constant amount is supported for now" ${_err} REQUIRES bv)
+# strict actual arguments: an argument without a value leaves the call
+# without one, used or not (its own commit; the design notes' reading)
+add_repl_test(function_elimination-unused_argument_without_a_value
+	"overflow off. k(x:bv[1]) := 0:bv[1]. sat k(0:bv[1]/0) = 0:bv[1]"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-unused_argument_without_a_value_negated
+	"overflow off. k(x:bv[1]) := 0:bv[1]. valid !(k(0:bv[1]/0) = 0:bv[1])"
+	"%1: T[\r\n]" REQUIRES bv)
+# defined under off, called under on: the caller's sum wraps before the call
+add_repl_test(function_elimination-argument_typed_in_the_caller
+	"overflow off. f(x:bv[2]) := (bv[2]) (x >> {1}). overflow on. sat f({3}:bv[2]+{1}:bv[2]) = {2}:bv[2]"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-argument_typed_in_the_caller_t
+	"overflow off. f(x:bv[2]) := (bv[2]) (x >> {1}). overflow on. sat f({3}:bv[2]+{1}:bv[2]) = 0"
+	"%1: T[\r\n]" REQUIRES bv)
+# a predecessor before the first index has no value: the atom is false
+add_repl_test(function_elimination-negative_predecessor_has_no_value
+	"overflow off. f[n](x:bv[2]):bv[2] := (bv[2]) (f[n-1](x) + {1}:bv[2]). sat f[0]({1}:bv[2]) = {1}:bv[2]"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-negative_predecessor_negated
+	"overflow off. f[n](x:bv[2]):bv[2] := (bv[2]) (f[n-1](x) + {1}:bv[2]). valid !(f[0]({1}:bv[2]) = {1}:bv[2])"
+	"%1: T[\r\n]" REQUIRES bv)
+# a generated name does not meet a name of the definition (charvar off)
+add_repl_test(function_elimination-fresh_name_avoids_the_body
+	"overflow off. f(x:bv[2]) := fex r_1:bv[2] (x & r_1). sat f({1}:bv[2]) = {1}:bv[2]"
+	"%1: T[\r\n]" FLAGS --charvar off REQUIRES bv)
+# a local definition of the same head inside a tau constant is its own
+add_repl_test(function_elimination-local_definition_of_the_same_head
+	"overflow off. f(x:bv[2]) := x + x. n { f(x:bv[2]) := x. f({1}:bv[2]) = {1}:bv[2] }:tau"
+	"%1: 1[\r\n]" REQUIRES bv)
+# defs writes its note as a comment, so that the line reads back
+add_repl_test(function_elimination-defs_note_is_a_comment
+	"overflow off. f(x:bv[8]) := x + {1}:bv[8]. defs"
+	"  # eliminated at its calls; result type bv\\[9\\][\r\n]" REQUIRES bv)
