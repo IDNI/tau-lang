@@ -3359,6 +3359,7 @@ takes its default:
 | `nlang-effort`       | text  | `TAU_NLANG_EFFORT`       | `low` for the default `anthropic` model, none otherwise |
 | `nlang-max-tokens`   | count | `TAU_NLANG_MAX_TOKENS`   | 16000 (0 = the default) |
 | `nlang-http-timeout` | count | `TAU_NLANG_HTTP_TIMEOUT` | 15 seconds (0 = no cap) |
+| `nlang-cache-max`    | count | `TAU_NLANG_CACHE_MAX`    | 65536 answers per cache, a full one is emptied (0 = no cap) |
 | `nlang-fallback`     | flag  | `TAU_NLANG_FALLBACK`     | on |
 
 - **Provider detection.** When `nlang-provider` is empty, the provider is

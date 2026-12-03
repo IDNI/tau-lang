@@ -220,11 +220,11 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref v, ref h, ref l) {
 	using tau = tree<node>;
 	if (h == l) return h;
 	protect_bdd_atom<node>(v);
-	auto bn = bdd_node(v);
+	bool inv_v = false;
 	// Invariant for output inverters: v of h >= v of l
 	if (tau::subtree_less(tau_term_bdd::get(h.b).value.v, tau_term_bdd::get(l.b).value.v)) {
 		std::swap(h,l);
-		bn.inv_v = true;
+		inv_v = true;
 	}
 	ref r;
 	// Invariant for input inverters: l is not inverted
@@ -233,9 +233,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref v, ref h, ref l) {
 		l.inv = !l.inv;
 		r.inv = true;
 	}
-	bn.inv_h = h.inv;
-	bn.inv_l = l.inv;
-	r.b = tau_term_bdd::get(bn, h.b, l.b);
+	r.b = tau_term_bdd::get(bdd_node(v, inv_v, h.inv, l.inv), h.b, l.b);
 	return r;
 }
 
@@ -1149,10 +1147,7 @@ const trefs& tau_term_bdd_handle<node>::get_free_tau_vars(tref bdd_tref) {
 /** @internal @copydoc std::hash<idni::tau_lang::tau_bdd_node<T>>::operator()(auto&) const @endinternal */
 template<typename T>
 size_t std::hash<idni::tau_lang::tau_bdd_node<T>>::operator()(auto& n) const {
-	std::uint64_t seed = 0;
-	idni::hash_combine(seed, idni::hash_lcrs_tref<T>()(n.v), n.inv_v,
-		n.inv_h, n.inv_l);
-	return static_cast<size_t>(seed);
+	return static_cast<size_t>(n.hash);
 }
 
 /** @internal @copydoc std::hash<idni::tau_lang::tau_bdd_ref<T>>::operator()(auto&) const @endinternal */

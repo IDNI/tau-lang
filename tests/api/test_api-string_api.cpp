@@ -158,6 +158,12 @@ TEST_SUITE("Tau API - string - malformed input") {
 		}
 	}
 
+	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
+		auto r = tau_api::substitute("o1[t] = 0", "o1[t]", "o2[t]");
+		REQUIRE(r.has_value());
+		CHECK(r.value() == "o2[t] = 0");
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "substitute rejects malformed input") {
 		for (const auto& s : malformed) {
 			CHECK(!tau_api::substitute(s, "x", "y").has_value());

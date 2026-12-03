@@ -65,6 +65,14 @@ struct nlang_cache {
 	std::mutex mtx;
 };
 
+// Empties @p answers when it holds nlang-cache-max entries, so the next one
+// fits: a run asks about a new statement at every split.
+template <typename Map>
+void make_room(Map& answers) {
+	if (nlang_cache_max_entries && answers.size() >= nlang_cache_max_entries)
+		answers.clear();
+}
+
 // The process-wide cache.
 nlang_cache& get_cache() {
 	static nlang_cache cache;
@@ -288,6 +296,7 @@ static result<bool> llm_is_constant(const std::string& description, bool one) {
 		+ llm_json_string(description));
 	if (answer.has_error()) return answer;
 	std::lock_guard<std::mutex> lk(cache.mtx);
+	make_room(answers);
 	return result<bool>{
 		answers.emplace(description, answer.value()).first->second};
 }
@@ -320,6 +329,7 @@ result<bool> llm_equivalent(const std::string& a, const std::string& b) {
 		+ "\nSecond: " + llm_json_string(b));
 	if (answer.has_error()) return answer;
 	std::lock_guard<std::mutex> lk(cache.mtx);
+	make_room(cache.equivalent_cache);
 	return result<bool>{cache.equivalent_cache.emplace(key_pair,
 		answer.value()).first->second};
 }
@@ -348,6 +358,7 @@ result<std::string> llm_stronger_statement(const std::string& description) {
 	if (last != std::string::npos) ans = ans.substr(0, last + 1);
 	if (ans.empty()) return no_answer<std::string>("the reply is empty");
 	std::lock_guard<std::mutex> lk(cache.mtx);
+	make_room(cache.sub_cache);
 	return answer_text(
 		cache.sub_cache.emplace(description, ans).first->second);
 }
@@ -394,6 +405,7 @@ result<nlang_ba::fptr> llm_decompose(const std::string& s) {
 	nlang_ba::fptr formula = llm_parse_decomposition(response.value(), s);
 
 	std::lock_guard<std::mutex> lk(cache.mtx);
+	make_room(cache.decompose_cache);
 	return R{cache.decompose_cache.emplace(s, formula).first->second};
 }
 

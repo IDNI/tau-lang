@@ -532,7 +532,15 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		}
 		return n.ba_type;
 	};
-	if (!base_t::use_hooks) return get_raw(v, ch, len, r);
+	// We only propagate the type information up: an untyped node takes
+	// the type of its first typed child. Suppressing bool-child
+	// propagation would need bool_type_id here, which calls back into
+	// this get() -- a circular dependency. It comes before the hooks, so a
+	// tree built with hooks off is the node the same call builds with them
+	// on: ba_type is part of a node's identity.
+	const node typed = v.nt != wff && v.nt != ref_args && v.nt != fp_fallback
+		? v.ba_retype(get_type(v, ch, len)) : v;
+	if (!base_t::use_hooks) return get_raw(typed, ch, len, r);
 	// get with hooks: set hook first if not hooked. Construct the
 	// (stateless) get_hook inside the lambda -- the stored std::function
 	// outlives this call, so capturing a local by reference would dangle.
@@ -540,15 +548,7 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		[](const node& v, const tref* ch, size_t len, tref r) {
 			return get_hook<node>{}(v, ch, len, r);
 		});
-	// We only propagate the type information up: an untyped node takes
-	// the type of its first typed child. Suppressing bool-child
-	// propagation would need bool_type_id here, which calls back into
-	// this get() -- a circular dependency.
-	if (v.nt != wff && v.nt != ref_args && v.nt != fp_fallback) {
-		size_t ba_type = get_type(v, ch, len);
-		return base_t::get(v.ba_retype(ba_type), ch, len, r);
-	}
-	return base_t::get(v, ch, len, r);
+	return base_t::get(typed, ch, len, r);
 }
 
 template <NodeType node>

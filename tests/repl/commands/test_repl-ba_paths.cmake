@@ -109,6 +109,19 @@ add_repl_test(ba_paths-bv_blasting_declines_a_shift_by_a_variable
 	"n ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]"
 	"ex b1 x<<b1 = { 4 }:bv\\[8\\]"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
+# the all-ones constant, which the hooks print as 1, is a constant to blast
+add_repl_test(ba_paths-bv_blasting_reads_an_all_ones_divisor
+	"normalize ex x:bv[3] (x / {7}:bv[3] = y:bv[3])"
+	"%1: [^\r\n]*y" FAIL_REGEX "%1: ex |Error"
+	FLAGS --preprocessing true --bv-widening false)
+add_repl_test(ba_paths-bv_blasting_reads_an_all_ones_multiplier
+	"normalize ex x:bv[3] (x * {7}:bv[3] = y:bv[3] && x < {2}:bv[3])"
+	"%1: [^\r\n]*y" FAIL_REGEX "%1: ex |Error"
+	FLAGS --preprocessing true --bv-widening false)
+add_repl_test(ba_paths-bv_blasting_all_ones_values
+	"sat ex x:bv[3] (x = {7}:bv[3] && x / {7}:bv[3] = {1}:bv[3]). sat ex x:bv[3] (x = {3}:bv[3] && x * {7}:bv[3] = {5}:bv[3]). sat ex x:bv[3] (x = {7}:bv[3] && x % {7}:bv[3] != 0)"
+	": T[\r\n].*: T[\r\n].*: F[\r\n]"
+	FLAGS --preprocessing true --bv-widening false)
 add_repl_test(ba_paths-bv_blasting_declines_a_division_by_a_variable
 	"n ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]"
 	"ex b1 x/b1 = { 4 }:bv\\[8\\]"

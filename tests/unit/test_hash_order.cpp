@@ -3,6 +3,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "normalizer.h"
+#include "tau_bdd.h"
 
 // The tree order compares node hashes first, so the printed order of a
 // normalized formula follows them. The pins hold on every platform.
@@ -93,6 +94,21 @@ TEST_SUITE("hash order") {
 		});
 	}
 #endif
+
+	// A BDD node's hash orders the refs (operator<, make_canonical): it is
+	// the 64-bit value on every platform.
+	TEST_CASE("tau_term_bdd nodes") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = { .parse = { .start = tau::bf } };
+		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
+		tref ty = tau::trim(tau::get("y", opts).value_or(nullptr));
+		bdd::order o {{tx, 0}, {ty, 1}};
+		bdd::ref xy = bdd::build_bdd(
+			tau::get("x & y'", opts).value_or(nullptr), o);
+		REQUIRE(xy.b != nullptr);
+		CHECK_EQ(bintree<tau_bdd_node<node_t>>::get(xy.b).value.hash,
+			4826071717524897104ull);
+	}
 
 #ifdef TAU_PACK_HAS_BA_QINT
 	TEST_CASE("qint") {

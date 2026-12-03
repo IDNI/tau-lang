@@ -491,7 +491,8 @@ TEST_SUITE("Tau API - runtime limits") {
 		auto& repo = idni::options();
 		for (const char* name : { "nlang-provider", "nlang-endpoint",
 			"nlang-model", "nlang-api-key", "nlang-effort",
-			"nlang-max-tokens", "nlang-fallback", "nlang-http-timeout" })
+			"nlang-max-tokens", "nlang-fallback", "nlang-http-timeout",
+			"nlang-cache-max" })
 				CHECK( repo.find(name) != nullptr );
 		const llm_options saved = nlang_llm_options();
 		nlang_llm_options() = {};
