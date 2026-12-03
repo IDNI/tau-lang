@@ -2412,7 +2412,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			auto one = expand_formula_history_refs(filt.substr(b, e - b));
 			if (!one) { error = true; break; }
 			quit = run_commands(*one);
-			if (quit == 1 || (error && opt.error_quits)) break;
+			// A line typed in order stops at a command that does not
+			// parse or type, as a line typed as a whole then runs none
+			// of its commands; a command that fails when it runs does not
+			// stop the rest, as within one parse.
+			if (quit == 1 || (error && opt.error_quits)
+				|| (in_order && cli_failed_)) break;
 		}
 		whole_input_ = whole;
 	}
@@ -2431,6 +2436,7 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
 	tref cli = make_cli(src).value_or(nullptr);
+	cli_failed_ = !cli && error;
 	// parsing builds the bdds of sbf constants: a line whose constants did
 	// not fit in the node table is not run
 	if (take_bdd_node_table_exhausted<node>()) {

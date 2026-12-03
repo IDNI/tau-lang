@@ -518,6 +518,8 @@ private:
 	/// The command being run holds an `overflow` directive, runs under
 	/// `overflow off`, or has read an entry of H_exact.
 	mutable bool cmd_exact_ = false;
+	/// The last run_commands did not parse or type its commands.
+	bool cli_failed_ = false;
 	/// The session's options.
 	options opt{};
 	// Held as htrefs, not raw trefs: interpreter::step() calls maybe_gc(),
