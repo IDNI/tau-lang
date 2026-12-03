@@ -894,25 +894,33 @@ std::string refusal_of(tref spec, const trefs& session_defs) {
 }
 
 // The definitions of session_defs that spec may call, directly or through
-// another of them: every one whose head has the name of a call. Which head
-// a call matches depends on its offsets and argument patterns (`g[0](y)`,
-// `h(0)`), and a definition of the specification does not hide a stored
-// one of another head (`g(y)` beside a stored `g[0](y)`); that match is
-// not decided here, so every candidate is inspected.
+// another of them. Only calls count, not the heads of definitions (fourth
+// review: a stored g(y) that reads back refused `explicit g(x, z) := x = z.
+// T`, which calls nothing). A call can match every stored head with its name
+// and its number of arguments: which one depends on offsets and argument
+// patterns (`g[0](y)`, `h(0)`), and a definition of the specification does
+// not hide a stored one of another head; that match is not decided here,
+// so every such candidate is inspected.
 template <NodeType node>
 trefs called_session_defs(tref spec, const trefs& session_defs) {
 	using tau = tree<node>;
 	trefs out;
 	std::set<std::string> seen;
-	trefs todo = tau::get(spec).select_all(is<node, tau::ref>);
+	trefs todo;
+	std::vector<std::pair<tref, bool>> fms;
+	formulas_of<node>(spec, fms);
+	for (const auto& [fm, body] : fms) {
+		trefs calls = tau::get(fm).select_all(is<node, tau::ref>);
+		todo.insert(todo.end(), calls.begin(), calls.end());
+	}
 	while (!todo.empty()) {
-		const std::string name = ref_name<node>(todo.back());
+		const std::string key = ref_key<node>(todo.back());
 		todo.pop_back();
-		if (!seen.insert(name).second) continue;
+		if (!seen.insert(key).second) continue;
 		for (tref d : session_defs) {
 			const auto& t = tau::get(d);
 			if (!t.is(tau::rec_relation) || t.children_size() < 2
-				|| ref_name<node>(t.child(0)) != name) continue;
+				|| ref_key<node>(t.child(0)) != key) continue;
 			out.push_back(d);
 			trefs more = tau::get(t.child(1)).select_all(is<node, tau::ref>);
 			todo.insert(todo.end(), more.begin(), more.end());
