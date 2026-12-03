@@ -44,6 +44,10 @@ static result<std::optional<solution<node>>>
 		const solver_options& options);
 
 template <NodeType node>
+result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
+	bool maximum, size_t type_id);
+
+template <NodeType node>
 static std::optional<std::string> qlt_codegen_witness(tref var, tref conj);
 
 template <NodeType node>
