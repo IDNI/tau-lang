@@ -34,6 +34,11 @@ count_refused(negative_position "sat o1[-2147483649]:sbf = 0")
 count_refused(clock_under_always
 	"sat G ([t = 4294967296] -> o1[t]:sbf = 1) && o1[0]:sbf = 0")
 count_refused(recurrence_index "f[4294967296](x) := x.")
+# Above 2^32 - 1 the digits themselves are refused (wasm32 reads node data
+# as a 32-bit size_t), and above 2^64 - 1 they do not parse: the message is
+# the same as below that bound, and the same on every target.
+count_refused(beyond_64_bits "sat o1[99999999999999999999]:sbf = 0")
+count_refused(history_position "%4294967297")
 
 # Numbers within the limit are read as before.
 add_repl_test(count_range-small_clock "sat F [t = 3]" ": T")

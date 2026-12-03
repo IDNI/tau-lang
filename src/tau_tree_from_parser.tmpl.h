@@ -137,14 +137,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// without a word: `F [t = 2147483648]` was asked at step
 		// -2147483648. Half the range keeps the sum of two of them exact.
 		// Returns the value, or 0 after reporting the literal.
+		static constexpr uint64_t max_count = static_cast<uint64_t>(
+			std::numeric_limits<int_t>::max() / 2);
+		static const std::string count_out_of_range =
+			"numeric literal is out of range: a step, offset, "
+			"index, width or count is at most "
+			+ std::to_string(max_count);
 		auto checked_count = [&r](uint64_t value) -> uint64_t {
-			static constexpr uint64_t max_count = static_cast<uint64_t>(
-				std::numeric_limits<int_t>::max() / 2);
 			if (value <= max_count) return value;
-			r.error(code::out_of_range,
-				"numeric literal is out of range: a step, offset, "
-				"index, width or count is at most "
-				+ std::to_string(max_count),
+			r.error(code::out_of_range, count_out_of_range,
 				{{label::value, std::to_string(value)}});
 			return 0;
 		};
@@ -197,20 +198,28 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				// Both are reported as a parse failure. The
 				// value is read at 64 bits and must also fit
 				// size_t, the type node data is read back as:
-				// on wasm32 size_t has 32 bits.
+				// on wasm32 size_t has 32 bits. The bound is
+				// that of wasm32 on every target, so a literal
+				// is refused, and with the same message, on
+				// all of them: digits are a step, an offset,
+				// an index, a width, a count (checked_count,
+				// which refuses far below this bound) or a
+				// history position.
 				const std::string ds = ptr.get_terminals();
 				uint64_t value = 0;
 				bool fits = false;
 				if (auto v = parse_whole_integer<uint64_t>(ds))
 					value = *v, fits = true;
-				if (!fits || value > node::data_mask
-					|| value > std::numeric_limits<size_t>::max())
+				static_assert(node::data_mask
+					>= std::numeric_limits<uint32_t>::max());
+				if (!fits
+					|| value > std::numeric_limits<uint32_t>::max())
 				{
 					// Keep producing a node so that the rest
 					// of the traversal stays well formed; the
 					// error discards the whole tree.
 					r.error(code::out_of_range,
-						"numeric literal is out of range",
+						count_out_of_range,
 						{{label::value, ds}});
 					value = 0;
 				}
