@@ -2405,9 +2405,8 @@ reasoned about with the guard patterns above, or, for addition and
 subtraction only, with the `min`/`max` idiom that closes this section. Tau
 also offers an opt-in **exact (widened) arithmetic mode** that instead
 computes each atomic formula's arithmetic exactly, as over the naturals, at
-whatever width is needed to avoid any overflow, and cuts nothing down
-unless a cast says so: an equation compares its two sides exactly, like a
-comparison. Under this mode the
+whatever width is needed to avoid any overflow, and truncates only once, at
+the point where a result is actually stored. Under this mode the
 checked-multiplication gap admitted just above disappears: `min(i1*i2, K)`
 becomes a correct, guard-free saturating multiplication.
 
@@ -2441,13 +2440,10 @@ To compute at a fixed width, wrap modular arithmetic, or keep a value at
 its own width, write the cast: `(bv[8]) (i1[t] + i2[t])` is the 8-bit,
 wrapping sum. A cast is a boundary: what it wraps is computed as in the
 default mode, and its result enters the computation around it at the
-cast's width. Two cases still wrap, listed under **Caveats** below: a
-subtraction that goes below 0 and a left shift by a variable amount.
-
-An equation is an equality, not an assignment: `o1[t] = e` holds when
-`o1[t]` has the exact value of `e`, so it is false wherever `e` does not
-fit the width of `o1`. The wrapped store of the default mode is written
-with its cast, `o1[t] = (bv[8]) e`.
+cast's width. Three cases still wrap, listed under **Caveats** below: a
+subtraction that goes below 0, a left shift by a variable amount, and the
+store of an assignment `o1[t] = e`, where `e` is cut to the width of
+`o1`.
 
 **Semantics.** For every bitvector atomic formula (an equality, a
 comparison, an interval), the mode computes, bottom-up, the minimum width
@@ -2470,12 +2466,16 @@ comparison, an interval), the mode computes, bottom-up, the minimum width
 to `bv[W]` by zero-extension and every operator is retyped `bv[W]`, except a
 negating bitwise operator, which keeps its operands' width under one
 zero-extending cast; there is
-no interior truncation anywhere, and none at the atom itself: an equality,
-an inequality, a comparison and an interval are all extended on both sides
-and compared exactly. So `o1[t] = i1[t] + i2[t]` holds only where the exact
-sum fits the width of `o1`, `o1[t] = min(i1[t] + i2[t], K)` lets `min` see
-the exact, unwrapped sum before it clamps, and `i1*i2 <= c` stops wrapping.
-`o1[t] = (bv[8]) (i1[t] + i2[t])` stores the wrapped sum.
+no interior truncation anywhere. The only place a result is ever cut back
+down is an equality with exactly one bare variable/stream side (an
+"assignment"): there, the *other* side is computed at `W` and then cast
+down, truncating, to the variable's own declared width — so
+`o1[t] = i1[t] + i2[t]` still stores the same wrapped sum as in the default
+mode, while `o1[t] = min(i1[t] + i2[t], K)` lets `min` see the exact,
+unwrapped sum before it clamps. A comparison, an interval, or an equality
+between two compound expressions is instead extended on both sides and
+compared or equated exactly, with no truncation at all — this is where the
+mode is most visible: `i1*i2 <= c` stops wrapping.
 
 **The mode changes what formulas mean.** Widening is not a faster or more
 precise way of answering the same question: it rewrites every atom into a
@@ -2510,10 +2510,11 @@ individual queries, and a wrap-around that a specification *relies on*
 (a mask computed by shifting, a counter meant to roll over) has to be
 pinned with an explicit cast, which the mode leaves untouched:
 `sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4]).` answers
-`F` in both modes. An equation keeps no modular meaning either:
+`F` in both modes. The only construct that keeps its modular meaning on
+its own is the assignment truncation described above:
 `always (o1[t]:bv[4] = i1[t]:bv[4] << {4}:bv[4] && o1[t] != {0}:bv[4])` stays
-unsatisfiable with the mode on, but because the exact `i1 << 4` fits 4 bits
-only for `i1 = 0`, where `o1` is 0.
+unsatisfiable with the mode on, because the shifted value is cut back to
+4 bits when it is stored in `o1[t]`.
 
 **Which commands see the mode.** The widening pass runs at the entry of the
 normalizer, after definitions have been expanded, so a command decides the
@@ -2525,7 +2526,7 @@ on:
 |------------------------------------------------------------------|---------|-----------------------------------------------------------------------|
 | `normalize` / `n` on a formula                                    | yes     | prints the elaborated atoms with their casts; the result is a fixed point (`n %1` returns it unchanged) |
 | `sat`, `unsat`, `valid`                                           | yes     | on formulas and on specifications alike                               |
-| `solve`                                                          | yes     | the solution is searched for in the widened atoms                     |
+| `solve`                                                          | yes     | the assignment is searched for in the widened atoms                   |
 | `run` / `r`, a specification file, runtime updates                | yes     | every execution step normalizes the current specification, see below |
 | `qelim`                                                          | yes     | it decides the quantifiers of the widened atoms                       |
 | `dnf`, `cnf`, `nnf`, `mnf`, `subst`, `inst`                       | no      | these transform the tree without normalizing it                       |
@@ -2554,17 +2555,15 @@ arithmetic, and the next normalizing command that receives them widens them.
 
 **Normalization.** `n` is the command that shows what the pass did: each
 leaf appears under its zero-extending cast, every operator is retyped, and
-the two sides of an equation are extended like those of a comparison. Two
-details of the printed
+an assignment keeps its truncating outer cast. Two details of the printed
 form are worth knowing:
 
 * A constant product that would wrap is not folded while the mode is on, so
   `n { 16 }:bv[8] * { 16 }:bv[8]` prints the product itself instead of `0`.
   Inside an atom the same product is computed exactly: `n { 16 }:bv[8] *
   { 16 }:bv[8] <= { 200 }:bv[8]` is `F` with the mode on and `T` without it,
-  while `n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]` is `x = 0` only without
-  it: with the mode on the equation compares `x` with the exact 256, which
-  no 8-bit `x` equals.
+  while `n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]` is `x = 0` in both modes,
+  because an assignment truncates the exact 256 back to 8 bits.
 * Definitions are expanded first and widened afterwards, so a call whose
   body carries the arithmetic is widened like inline arithmetic: with
   `fn(a:bv[8]) := a * a.`, `n fn(x) <= { 200 }:bv[8]` prints
@@ -2575,24 +2574,18 @@ form are worth knowing:
 every step — the initial specification, its expanded definitions, and any
 update merged at runtime — so with the mode on each step is solved over the
 widened atoms. Inputs are read at their declared width and outputs are
-stored at theirs. An output equation is an equality like any other:
-`o1[t] = e` holds only for a value of `e` that fits the width of `o1`, so a
-specification whose output would have to hold a wider value is not
-realizable, and a wrapped store is written with its cast,
-`o1[t] = (bv[8]) e`. Everything that sits between the arithmetic and the
-output — a comparison guard, a `min`/`max`, a division — sees the exact
-intermediate value. Runs on `bv[8]` inputs `16, 200, 3`:
+stored at theirs: an output equation is an assignment, so the value that
+reaches the stream is always truncated to the stream's width, exactly as in
+the default mode. What changes is everything that sits *between* the
+arithmetic and the store — a comparison guard, a `min`/`max`, a division —
+which now sees the exact intermediate value. Two runs on `bv[8]` inputs
+`16, 200, 3`:
 
 ```
 always o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8].
 
   modular                        ->  0, 128, 48    (256 and 3200 wrap on the way into o1)
-  widened (--bv-widening)        ->  unsat         (no 8-bit o1 equals 256 or 3200)
-
-always o1[t]:bv[8] = (bv[8]) (i1[t]:bv[8] * { 16 }:bv[8]).
-
-  modular                        ->  0, 128, 48
-  widened (--bv-widening)        ->  0, 128, 48    (the cast wraps the exact product)
+  widened (--bv-widening)        ->  0, 128, 48    (same: the assignment truncates the exact product)
 
 always ( (   i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] * { 16 }:bv[8] )
       || (   i1[t]:bv[8] * { 16 }:bv[8] >  { 200 }:bv[8] && o1[t]:bv[8] = { 200 }:bv[8] ) ).
@@ -2615,7 +2608,7 @@ A proportional value is the everyday case of this: `( i1[t] * 5 ) / 100`
 wraps at the operand width in the default mode as soon as `i1 * 5` exceeds
 the maximum, while with the mode on the product is formed at twice the
 width, the quotient is exact and — a quotient never needing more bits than
-its dividend — the quotient fits the output. At
+its dividend — the final truncation into the output is lossless. At
 `bv[24]` with `i1 = 3355444` the default mode stores `0` and the widened
 mode stores the exact `167772`.
 
