@@ -916,8 +916,10 @@ struct constant_choice_text_scope {
 // values that leaves @p cond satisfiable for the others: its typed
 // default, 1 (a dense order: its point 1), then the values of its type
 // written in @p cond or in the text (constant_choice_text), in the order
-// of their printed form. When none does the choice is refused (UNKNOWN):
-// Tau's solver would pick by the session's order of atoms. The values are
+// of their printed form. When none does, a rational or a bitvector is
+// computed by Tau's solver from the formula; a value of an atomless
+// algebra (sbf, tau) is refused (UNKNOWN): the solver would pick it by the
+// session's order of atoms. The values are
 // then checked: @p cond with all of them in it must be true.
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
@@ -981,6 +983,27 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 					subtree_map<node, tref>{ { c, v } });
 				auto sat = is_non_temp_nso_satisfiable<node>(t);
 				if (sat.has_value() && sat.value()) { value = v; break; }
+			}
+			// A rational or a bitvector the solver computes from the
+			// formula itself; an element of an atomless algebra (sbf,
+			// tau) it would pick by the session's order of atoms.
+			if (!value && (pack_type_is_dense_order<node>(tid)
+				|| pack_modular_width<node>(tid) > 0))
+			{
+				solver_options options = {
+					.splitter_one = node::ba::splitter_one(
+						tau_type<node>()),
+					.mode = solver_mode::general
+				};
+				auto solved = solve<node>(cur, options);
+				if (solved.has_value())
+					for (const auto& [k, v] : solved.value()) {
+						tref kb = tau::get(k).is(tau::bf) ? k
+							: tau::get(tau::bf, k);
+						if (!tau::subtree_equals(kb, c)) continue;
+						value = tau::get(v).is(tau::bf) ? v
+							: tau::get(tau::bf, v);
+					}
 			}
 			if (!value) return r.with_error(code::solver_error,
 				"UNKNOWN: no value of an uninterpreted constant could be "
