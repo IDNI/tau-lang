@@ -522,27 +522,9 @@ tref term_cast(tref symbol, size_t target_type_id) {
 	return new_symbol;
 }
 
-namespace bv_hooks_detail {
-
-// Under bv_widening a sum, a difference, a product or a left shift is
-// computed at a width above its type's, where the typed 1, the all-ones
-// value of the type, is not the greatest value: max(1, X) = 1 and
-// min(1, X) = X do not hold for such an X (as X | 1 = 1 and X & 1 = X do
-// not, hooks_bf.tmpl.h), and its term waits for the widening.
-template <NodeType node>
-bool widened_past_top(const tree<node>& x) {
-	using tau = tree<node>;
-	return bv_widening && x.find_top(is<node>({ tau::bf_add, tau::bf_sub,
-		tau::bf_mul, tau::bf_shl })) != nullptr;
-}
-
-} // namespace bv_hooks_detail
-
 // min(a, b), unsigned. Every fold returns one of the two operands: 0 (the
 // bottom element) is absorbing and 1 (the all-ones top element) neutral,
-// and of two constants the smaller is kept, so no new constant is built. Under
-// bv_widening 1 is neutral only for an operand that cannot pass it
-// (widened_past_top).
+// and of two constants the smaller is kept, so no new constant is built.
 /** @internal @copydoc term_min @endinternal */
 template<NodeType node>
 tref term_min(tref symbol) {
@@ -557,8 +539,8 @@ tref term_min(tref symbol) {
 	if (c1.is(tau::bf_f)) return first();
 	if (c2.is(tau::bf_f)) return second();
 	// min(1, X) is X and min(X, 1) is X
-	if (c1.is(tau::bf_t) && !widened_past_top<node>(c2)) return second();
-	if (c2.is(tau::bf_t) && !widened_past_top<node>(c1)) return first();
+	if (c1.is(tau::bf_t)) return second();
+	if (c2.is(tau::bf_t)) return first();
 	// min(X, X) is X
 	if (c1 == c2) return first();
 	// min({ ... }, { ... })
@@ -574,9 +556,7 @@ tref term_min(tref symbol) {
 	return symbol;
 }
 
-// max(a, b), unsigned: the dual of term_min above (1 absorbing, 0 neutral,
-// 1 absorbing under bv_widening only beside an operand widened_past_top
-// does not hold).
+// max(a, b), unsigned: the dual of term_min above (1 absorbing, 0 neutral).
 /** @internal @copydoc term_max @endinternal */
 template<NodeType node>
 tref term_max(tref symbol) {
@@ -588,8 +568,8 @@ tref term_max(tref symbol) {
 	auto first = [&symbol]() { return lhs<node>(symbol); };
 	auto second = [&symbol]() { return rhs<node>(symbol); };
 	// max(1, X) and max(X, 1) are 1
-	if (c1.is(tau::bf_t) && !widened_past_top<node>(c2)) return first();
-	if (c2.is(tau::bf_t) && !widened_past_top<node>(c1)) return second();
+	if (c1.is(tau::bf_t)) return first();
+	if (c2.is(tau::bf_t)) return second();
 	// max(0, X) is X and max(X, 0) is X
 	if (c1.is(tau::bf_f)) return second();
 	if (c2.is(tau::bf_f)) return first();
