@@ -2508,7 +2508,19 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		current = build_enumerated_main_step<node>(
 							form, i, offset_arity);
 		bool changed;
+		// A definition that oscillates (`f(x) := f(x)'`, whose `''` the
+		// hooks fold back) changes the step in every round without
+		// settling: a revisited step, or max_def_passes rounds, ends it.
+		subtree_unordered_set<node> step_states;
+		step_states.insert(current);
+		size_t rounds = 0;
 		do { // apply rec relation rules and check for cycle dependency
+			if (max_def_passes && rounds++ == max_def_passes)
+				return r.with_error(code::solver_error,
+					def_passes_message,
+					{{label::limit, max_def_passes},
+					 {label::value, truncate_for_message(
+						TAU_TO_STR(current))}});
 			changed = false;
 			for (size_t ri = 0;
 				ri != nso_rr.rec_relations.size(); ++ri)
@@ -2522,6 +2534,14 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 				if (tau::get(current) != tau::get(prev)) changed = true,
 					ever_changed = true;
 			}
+			if (changed && !step_states.insert(current).second)
+				return r.with_error(code::solver_error,
+					"definition expansion oscillates without "
+					"reaching a normal form; the definitions in use "
+					"are most likely non-terminating for this "
+					"argument",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(form))}});
 		} while (changed);
 
 		if (!ever_changed && i > max_lookback) {

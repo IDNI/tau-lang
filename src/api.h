@@ -865,18 +865,18 @@ struct api {
 	/// @copydoc contains(tref,typename node::type)
 	static bool contains(htref expression, typename node::type nt);
 
-	/// Return true if @p expression parses as (or is) a bf term.
-	/// The string overload attempts get_term() and checks for success.
-	static bool is_term(const std::string& expression);
+	/// Whether @p expression parses as a bf term: false when get_term()
+	/// does not parse it. A call refused (the tref budget, a full bdd node
+	/// table) is an error, not an answer.
+	static result<bool> is_term(const std::string& expression);
 	/// Return true if the root node of @p expression is flagged as a term;
 	/// false for a null expression.
 	static bool is_term(tref expression);
 	/// @copydoc is_term(tref)
 	static bool is_term(htref expression);
 
-	/// Return true if @p expression parses as (or is) a wff.
-	/// The string overload attempts get_formula() and checks for success.
-	static bool is_formula(const std::string& expression);
+	/// Whether @p expression parses as a wff, as is_term(const std::string&).
+	static result<bool> is_formula(const std::string& expression);
 	/// Return true if the root node of @p expression has type wff; false
 	/// for a null expression.
 	static bool is_formula(tref expression);

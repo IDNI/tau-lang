@@ -306,6 +306,26 @@ struct bdd_handle {
 		return r;
 	}
 
+	/// The number of clauses of the DNF, saturating at @p cap.
+	size_t dnf_clauses(size_t cap) const {
+		std::map<bdd_ref, size_t> memo;
+		return bdd<B, o>::dnf_clauses(b, cap, memo);
+	}
+
+	/// Print in Shannon form (see bdd::print_factored), with at most
+	/// @p budget nodes; false when it ran out.
+	bool print_factored(std::ostream& os, size_t budget,
+		const auto& name) const
+	{
+		return bdd<B, o>::print_factored(os, b, budget, name);
+	}
+
+	/// Number the subfunctions, children first; see bdd::number_nodes.
+	long number_nodes(const auto& f) const requires std::is_same_v<B, Bool> {
+		std::map<bdd_ref, long> ids;
+		return bdd<B, o>::number_nodes(b, ids, f);
+	}
+
 	/// The variables this function depends on.
 	std::set<int_t> get_vars() const {
 		std::set<int_t> r;
@@ -444,13 +464,39 @@ bdd<B, o>::initializer::initializer() {
 	bdd_init<B, o>();
 }
 
+/// A constant whose DNF has more clauses prints in Shannon form.
+inline constexpr size_t bdd_print_dnf_clauses = 256;
+/// The most nodes a constant prints in Shannon form.
+inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
+
 /// Prints @p f as `1`, `0`, or its DNF clauses joined by ` | `, each clause
 /// an optional `{constant}` followed by its literals (`x` or `x'`) by name
 /// from var_dict; a literal whose name var_dict cannot give is omitted.
+/// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
+/// instead (see bdd::print_factored), whose size follows the BDD's; past
+/// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
 template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
+	if (f->dnf_clauses(bdd_print_dnf_clauses + 1)
+		> bdd_print_dnf_clauses)
+	{
+		auto name = [](uint_t v) {
+			auto n = var_dict(static_cast<sym_t>(v));
+			if (n.has_value()) return n.value();
+			note_pending_failure(std::move(n));
+			return std::string("?");
+		};
+		if (!f->print_factored(os, bdd_print_factored_nodes, name)) {
+			os << "...";
+			result<bool> r;
+			r.error(code::out_of_range, "the constant is too large to "
+				"print", {{label::limit, bdd_print_factored_nodes}});
+			note_pending_failure(std::move(r));
+		}
+		return os;
+	}
 	std::set<std::pair<B, std::vector<int_t>>> dnf = f->dnf();
 	size_t n = dnf.size();
 	std::set<std::string> ss;

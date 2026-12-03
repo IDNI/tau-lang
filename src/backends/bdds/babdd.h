@@ -13,6 +13,9 @@
 #include <cassert>
 #include <memory>
 #include <functional>
+#include <algorithm>
+#include <ostream>
+#include <string>
 #include <cmath>
 #include <algorithm>
 #include <iostream>
@@ -690,6 +693,91 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (!dnf(n.l, v, f)) return false;
 		v.pop_back();
 		return true;
+	}
+
+	// The number of DNF clauses of x (its paths to a nonzero leaf),
+	// counted once per node, not per path; saturates at cap
+	static size_t dnf_clauses(bdd_ref x, size_t cap,
+		std::map<bdd_ref, size_t>& memo)
+	{
+		if (leaf(x)) return get_elem(x) == false ? 0 : 1;
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
+		const bdd_node_t n = get_node(x);
+		const size_t h = dnf_clauses(n.h, cap, memo);
+		const size_t c = h >= cap ? cap
+			: std::min(cap, h + dnf_clauses(n.l, cap, memo));
+		memo.emplace(x, c);
+		return c;
+	}
+
+	// Print x in Shannon form, `v (H) | v' (L)`, as `v ^ (L)` where H is
+	// the complement of L: the parity of n variables prints in n terms,
+	// where its DNF has 2^(n-1) clauses. name gives a variable's text.
+	// Prints at most budget nodes; false when it ran out.
+	static bool print_factored(std::ostream& os, bdd_ref x, size_t& budget,
+		const auto& name)
+	{
+		auto is_true = [](bdd_ref y) {
+			return leaf(y) && get_elem(y) == true; };
+		auto is_false = [](bdd_ref y) {
+			return leaf(y) && get_elem(y) == false; };
+		if (leaf(x)) {
+			const B c = get_elem(x);
+			if (c == true) os << '1';
+			else if (c == false) os << '0';
+			else os << '{' << c << '}';
+			return true;
+		}
+		if (budget == 0) return false;
+		--budget;
+		const bdd_node_t n = get_node(x);
+		const std::string v = name(n.v);
+		auto sub = [&](bdd_ref y) {
+			if (leaf(y)) return print_factored(os, y, budget, name);
+			os << '(';
+			const bool done = print_factored(os, y, budget, name);
+			os << ')';
+			return done;
+		};
+		if (negation_of(n.h, n.l)) {
+			if (is_false(n.l)) return os << v, true;
+			if (is_true(n.l)) return os << v << '\'', true;
+			os << v << " ^ ";
+			return sub(n.l);
+		}
+		if (is_false(n.l)) {
+			if (is_true(n.h)) return os << v, true;
+			os << v << ' ';
+			return sub(n.h);
+		}
+		if (is_false(n.h)) {
+			if (is_true(n.l)) return os << v << '\'', true;
+			os << v << "' ";
+			return sub(n.l);
+		}
+		if (is_true(n.h)) return os << v << " | ", sub(n.l);
+		if (is_true(n.l)) return os << v << "' | ", sub(n.h);
+		os << v << ' ';
+		if (!sub(n.h)) return false;
+		os << " | " << v << "' ";
+		return sub(n.l);
+	}
+
+	// Number the subfunctions of x, each once and children first: f gets
+	// a node's variable and the numbers of its cofactors (-1 for the
+	// false leaf, -2 for the true one). Returns the number of x
+	static long number_nodes(bdd_ref x, std::map<bdd_ref, long>& ids,
+		const auto& f) requires is_bool
+	{
+		if (leaf(x)) return get_elem(x) == true ? -2 : -1;
+		if (auto it = ids.find(x); it != ids.end()) return it->second;
+		const bdd_node_t n = get_node(x);
+		const long h = number_nodes(n.h, ids, f);
+		const long l = number_nodes(n.l, ids, f);
+		const long id = static_cast<long>(ids.size());
+		f(n.v, h, l);
+		ids.emplace(x, id);
+		return id;
 	}
 
 	// Collect the variables x depends on into s. Each node is read once:
