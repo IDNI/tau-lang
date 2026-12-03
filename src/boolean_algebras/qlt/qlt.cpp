@@ -42,53 +42,6 @@ qlt_rational qlt_rational::midpoint(const qlt_rational& o) const {
 	return qlt_rational(p * o.q + o.p * q, 2 * q * o.q);
 }
 
-namespace {
-
-// The greatest integer not above p/q, q > 0.
-big_int floor_of_fraction(const big_int& p, const big_int& q) {
-	auto [f, r] = divmod(p, q);
-	if (r.sign() < 0) f -= 1;
-	return f;
-}
-
-// The fraction of least denominator strictly between lo and hi, lo < hi. An
-// integer strictly inside is that fraction, the nearest to 0 when there are
-// several. With none, both ends lie in [f, f + 1] for f = floor(lo), and the
-// fraction is f + 1/y for the simplest y between 1/(hi - f) and 1/(lo - f):
-// the continued fraction of the gap, which ends as Euclid's algorithm does.
-qlt_rational simplest_fraction(const qlt_rational& lo, const qlt_rational& hi)
-{
-	const big_int f = floor_of_fraction(lo.p, lo.q);
-	if ((f + 1) * hi.q < hi.p) {
-		// the integers f + 1, ..., top lie inside
-		big_int top = floor_of_fraction(hi.p, hi.q);
-		if (top * hi.q == hi.p) top -= 1;
-		return qlt_rational(f.sign() >= 0 ? f + 1
-			: top.sign() < 0 ? top : big_int(0), 1);
-	}
-	const big_int lo_part = lo.p - f * lo.q;   // over lo.q, in [0, 1)
-	const big_int hi_part = hi.p - f * hi.q;   // over hi.q, in (0, 1]
-	const qlt_rational y_lo(hi.q, hi_part);
-	const qlt_rational y = lo_part.sign() == 0
-		? qlt_rational(floor_of_fraction(y_lo.p, y_lo.q) + 1, 1)
-		: simplest_fraction(y_lo, qlt_rational(lo.q, lo_part));
-	return qlt_rational(f * y.p + y.q, y.p);
-}
-
-} // namespace
-
-std::optional<qlt_rational> qlt_rational::simplest_between(
-	const qlt_rational& o) const
-{
-	if (!is_finite() || !o.is_finite() || !(*this < o)) return std::nullopt;
-	return simplest_fraction(*this, o);
-}
-
-qlt_rational qlt_rational::between(const qlt_rational& o) const {
-	if (auto s = simplest_between(o); s) return *s;
-	return midpoint(o);
-}
-
 qlt_rational qlt_rational::add(const qlt_rational& o) const {
 	if (q == o.q) return qlt_rational(p + o.p, q);
 	return qlt_rational(p * o.q + o.p * q, q * o.q);

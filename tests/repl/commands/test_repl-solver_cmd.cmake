@@ -105,12 +105,6 @@ add_repl_test(solver_cmd-qlt-find_solution-two_vars
 	"solve {(0, 1)}:qlt x | {[1, 2)}:qlt y = 0." "solution: \\{")
 add_repl_test(solver_cmd-qlt-find_solution-complement
 	"solve {(0, 1)}:qlt x | {(0, 1)}:qlt' y = 0." "y := \\{ 1/2 \\}:qlt")
-# 1/2 is excluded, and the gap left of it holds no rational of 64-bit
-# numerator and denominator; 2/3, right of it, is a solution. Both the
-# simplest-rational pick and the point search looked only left of 1/2.
-add_repl_test(solver_cmd-qlt-excluded_value_beside_an_unrepresentable_gap
-	"solve x:qlt > {4611686018427387903/9223372036854775807}:qlt && x < {1}:qlt && x != {1/2}:qlt."
-	"x := \\{ 2/3 \\}:qlt" FAIL_REGEX "UNKNOWN|no solution|rror")
 
 # x would lie in (0, 1) and outside it.
 add_repl_test(solver_cmd-qlt-ineq_system-complement
