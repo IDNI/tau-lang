@@ -6,7 +6,6 @@
 #include <sstream>
 
 #include "early_time.h"
-#include "nso_rr.h"
 
 namespace idni::tau_lang {
 
@@ -890,29 +889,27 @@ std::string ref_name(tref r) {
 	return s ? tau::get(s).get_string() : std::string();
 }
 
-// The signature a `ref` node calls or defines: its name and its number of
-// arguments, `g/1`. Definitions are told apart by it: a definition of
-// `g(x, z)` does not hide one of `g(y)`.
+// The first call of a definition in spec, outside the definitions
+// themselves (a head is no call), or nullptr.
 template <NodeType node>
-std::string ref_key(tref r) {
+tref first_call(tref n) {
 	using tau = tree<node>;
-	tref a = tau::get(r).find_top(is<node, tau::ref_args>);
-	return ref_name<node>(r) + "/" + std::to_string(
-		a ? tau::get(a).children_size() : 0);
+	const auto& t = tau::get(n);
+	if (t.is(tau::rec_relation)) return nullptr;
+	if (t.is(tau::ref)) return n;
+	for (tref c : t.get_children())
+		if (tref r = first_call<node>(c)) return r;
+	return nullptr;
 }
 
 // Why spec cannot be rewritten as a whole, "" when it can: a definition
-// that reads back or holds a past operator (its literals are simplified
-// when it is defined, before a call expands it), a call with no definition
-// of its name and number of arguments, a `{ }` constant that reads back,
-// whose formula is text here, and a future operator under a past one.
+// that reads back or holds a past operator, a `{ }` constant that reads
+// back, whose formula is text here, and a future operator under a past
+// one.
 template <NodeType node>
-std::string refusal_of(tref spec, const trefs& session_defs) {
+std::string refusal_of(tref spec) {
 	using tau = tree<node>;
-	std::set<std::string> defined;
-	trefs defs = tau::get(spec).select_all(is<node, tau::rec_relation>);
-	defs.insert(defs.end(), session_defs.begin(), session_defs.end());
-	for (tref d : defs) {
+	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
 		const auto& t = tau::get(d);
 		if (t.children_size() < 2) continue;
 		if (deepest_lookback<node>(t.child(1)) > 0)
@@ -921,18 +918,7 @@ std::string refusal_of(tref spec, const trefs& session_defs) {
 		if (has_past_op<node>(t.child(1)))
 			return "a definition with a past operator, "
 				+ ref_name<node>(t.child(0));
-		defined.insert(ref_key<node>(t.child(0)));
 	}
-	trefs refs = tau::get(spec).select_all(is<node, tau::ref>);
-	for (tref d : session_defs) {
-		trefs more = tau::get(d).select_all(is<node, tau::ref>);
-		refs.insert(refs.end(), more.begin(), more.end());
-	}
-	for (tref r : refs)
-		if (!defined.contains(ref_key<node>(r)))
-			return "a call that cannot be expanded, "
-				+ early_time_str<node>(r) + ": no definition of "
-				+ ref_name<node>(r) + " with its number of arguments";
 	for (tref x : tau::get(spec).select_all([](tref y) {
 		return is_past_op<node>(tree<node>::get(y)); }))
 		if (has_future_op<node>(x))
@@ -942,336 +928,6 @@ std::string refusal_of(tref spec, const trefs& session_defs) {
 		if (std::regex_search(tau::get(c).to_str(), lag))
 			return "a { } constant that reads back";
 	return {};
-}
-
-// The definitions of session_defs that spec may call, directly or through
-// another of them. Only calls count, not the heads of definitions (fourth
-// review: a stored g(y) that reads back refused `explicit g(x, z) := x = z.
-// T`, which calls nothing). A call can match every stored head with its name
-// and its number of arguments: which one depends on offsets and argument
-// patterns (`g[0](y)`, `h(0)`), and a definition of the specification does
-// not hide a stored one of another head; that match is not decided here,
-// so every such candidate is inspected.
-template <NodeType node>
-trefs called_session_defs(tref spec, const trefs& session_defs) {
-	using tau = tree<node>;
-	trefs out;
-	std::set<std::string> seen;
-	trefs todo;
-	std::vector<std::pair<tref, bool>> fms;
-	formulas_of<node>(spec, fms);
-	for (const auto& [fm, body] : fms) {
-		trefs calls = tau::get(fm).select_all(is<node, tau::ref>);
-		todo.insert(todo.end(), calls.begin(), calls.end());
-	}
-	// formulas_of keeps only the bodies that are formulas: a term-valued
-	// body `f(x) := h(x)` calls h too (fifth review); its head is no call
-	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
-		const auto& t = tau::get(d);
-		if (t.children_size() < 2 || t[1].is(tau::wff)) continue;
-		trefs calls = tau::get(t.child(1)).select_all(is<node, tau::ref>);
-		todo.insert(todo.end(), calls.begin(), calls.end());
-	}
-	while (!todo.empty()) {
-		const std::string key = ref_key<node>(todo.back());
-		todo.pop_back();
-		if (!seen.insert(key).second) continue;
-		for (tref d : session_defs) {
-			const auto& t = tau::get(d);
-			if (!t.is(tau::rec_relation) || t.children_size() < 2
-				|| ref_key<node>(t.child(0)) != key) continue;
-			out.push_back(d);
-			trefs more = tau::get(t.child(1)).select_all(is<node, tau::ref>);
-			todo.insert(todo.end(), more.begin(), more.end());
-		}
-	}
-	return out;
-}
-
-
-// ── calls expanded ────────────────────────────────────────────────────────
-
-// The child of n of type nt, or nullptr.
-template <NodeType node>
-tref child_of_type(tref n, size_t nt) {
-	for (tref c : tree<node>::get(n).get_children())
-		if (tree<node>::get(c).is(nt)) return c;
-	return nullptr;
-}
-
-// The calls in n: each formula or term that is a call (`h(x)` as a wff
-// or a bf), outermost first.
-template <NodeType node>
-trefs calls_in(tref n) {
-	using tau = tree<node>;
-	return tau::get(n).select_top([](tref x) {
-		const auto& t = tau::get(x);
-		return (t.is(tau::wff) && t.child_is(tau::wff_ref))
-			|| (t.is(tau::bf) && t.child_is(tau::bf_ref));
-	});
-}
-
-// The rules of the definitions defs, in their order, as get_rec_relations
-// builds them: the head and the body of each.
-template <NodeType node>
-rewriter::rules rules_of(const trefs& defs) {
-	using tau = tree<node>;
-	rewriter::rules rs;
-	for (tref d : defs) {
-		const auto& t = tau::get(d);
-		if (!t.is(tau::rec_relation) || t.children_size() < 2) continue;
-		rs.emplace_back(tau::geth(t.child(0)), tau::geth(t.child(1)));
-	}
-	return rs;
-}
-
-// Whether one of the rules defines a recurrence (`h[n](x) := ...`).
-template <NodeType node>
-bool has_recurrence(const rewriter::rules& rs) {
-	using tau = tree<node>;
-	for (const auto& [h, b] : rs)
-		if (tref hr = tau::get(h->get()).find_top(is<node, tau::ref>);
-			hr && tau::get(hr).find_top(is<node, tau::offsets>))
-				return true;
-	return false;
-}
-
-// fm with every call expanded by Tau's own expansion (nso_rr_apply), as
-// sat, run and the other commands expand it. A recurrence steps its index
-// down through the construction hook of `shift` (`h[n-1]` at n = 1 is
-// `h[0]`, and no rule applies below 0): without the hooks its expansion
-// never ends. So the hooks are on where the rules define one, and off
-// elsewhere, which keeps the literals as written.
-template <NodeType node>
-result<tref> expanded(const rewriter::rules& rs, tref fm) {
-	use_hooks_guard<node> hooks(has_recurrence<node>(rs));
-	return nso_rr_apply<node>(rr<node>(rs, tree<node>::geth(fm)));
-}
-
-// The main formula of spec (a spec or a formula), or nullptr.
-template <NodeType node>
-tref main_formula_of(tref spec) {
-	using tau = tree<node>;
-	if (!spec) return nullptr;
-	if (tau::get(spec).is(tau::wff)) return spec;
-	tref m = tau::get(spec).find_top(is<node, tau::main>);
-	return m && tau::get(m).first() && tau::get(tau::get(m).first())
-		.is(tau::wff) ? tau::get(m).first() : nullptr;
-}
-
-// The parts the parse prepares before a formula is decided: nested always
-// statements apart, bare conjuncts in always, and forward reads lowered
-// clause by clause (tau_tree_from_parser, api::get_spec).
-template <NodeType node>
-result<tref> lowered(tref x) {
-	x = unnest_nested_always<node>(x);
-	x = scope_bare_clauses<node>(x);
-	return shift_forward_references<node>(x);
-}
-
-// The reads back in n, `o1[t-1]` each, as many times as they occur.
-template <NodeType node>
-std::multiset<std::string> lookbacks_of(tref n) {
-	using tau = tree<node>;
-	std::multiset<std::string> out;
-	for (tref v : tau::get(n).select_all(is<node, tau::io_var>)) {
-		const auto& t = tau::get(v);
-		if (t.children_size() < 2 || !t[1].has_child()
-			|| !t[1][0].is(tau::shift)) continue;
-		std::string s = t.to_str();
-		if (auto at = s.find(':'); at != std::string::npos) s.erase(at);
-		out.insert(s);
-	}
-	return out;
-}
-
-// The names of the free term variables of n (`x` in `x = 0`, a variable as
-// a term): no stream, no time variable, and no variable a quantifier binds
-// anywhere in n.
-template <NodeType node>
-std::set<std::string> free_variables_of(tref n) {
-	using tau = tree<node>;
-	std::set<std::string> bound, out;
-	for (tref q : tau::get(n).select_all([](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::wff_ex) || t.is(tau::wff_all); }))
-		for (tref v : tau::get(q).get_children())
-			if (tau::get(v).is(tau::variable) && tau::get(v).has_child())
-				bound.insert(tau::get(tau::get(v).first()).get_string());
-	for (tref b : tau::get(n).select_all(is<node, tau::bf>)) {
-		const auto& t = tau::get(b);
-		if (!t.has_child() || !t[0].is(tau::variable)
-			|| !t[0].has_child() || !t[0][0].is(tau::var_name)) continue;
-		if (!bound.contains(t[0][0].get_string()))
-			out.insert(t[0][0].get_string());
-	}
-	return out;
-}
-
-// The main formula fm of spec (as written) with every call expanded, or why
-// it is not: by Tau's own expansion, with the definitions of spec and the
-// stored ones it calls (used). today is spec as the engine reads it (types
-// inferred, forward reads lowered), and today_defs the stored definitions
-// it calls. Refused, naming the call:
-// - a call that cannot be expanded to a closed formula: an indexed family
-//   called without a fixed index (its fixed point), an expansion that fails
-//   or leaves a call, or one that leaves a parameter of a definition free
-//   (`p(x:sbf) := x = 0` does not match the call `p(o1[t])`, and its body
-//   came in with x);
-// - a call in a clause that reads forward: today the clause is lowered
-//   before the call is expanded, so the body of the definition is not
-//   delayed with it; refused when lowering the expansion differs from
-//   expanding the lowered formula (eighth review: `h(x) := [t < 0] &&
-//   o2[t] = x. (F h(0)) || (F ([t < 0] && o1[t+1] = 0))` and four more);
-// - a call whose expansion reads other streams today than the printed
-//   expansion does: the engine simplifies a definition when it is defined
-//   (`h(x) := x = x` is `h(x) := T`) and a call when it is expanded, and a
-//   read it drops there no longer delays its statement.
-template <NodeType node>
-std::pair<tref, std::string> expand_main(tref spec, tref fm,
-	const trefs& used, tref today, const trefs& today_defs)
-{
-	using tau = tree<node>;
-	const trefs calls = calls_in<node>(fm);
-	if (calls.empty()) return { fm, {} };
-	auto refuse = [](tref c, const std::string& why)
-		-> std::pair<tref, std::string>
-	{
-		return { nullptr, "a call that cannot be expanded, "
-			+ early_time_str<node>(c) + ": " + why };
-	};
-	auto differs = [](tref c, const std::string& why)
-		-> std::pair<tref, std::string>
-	{
-		return { nullptr, "a call whose expansion the engine does not "
-			"decide today, " + early_time_str<node>(c) + ": " + why };
-	};
-	trefs defs = tau::get(spec).select_all(is<node, tau::rec_relation>);
-	defs.insert(defs.end(), used.begin(), used.end());
-	const rewriter::rules rs = rules_of<node>(defs);
-	// a call of a family defined with an index (`g[n](x) := ...`) that
-	// gives no fixed index: its fixed point, an unbounded expansion
-	for (tref c : tau::get(fm).select_all(is<node, tau::ref>)) {
-		tref offs = child_of_type<node>(c, tau::offsets);
-		bool fixed = true;
-		if (offs) for (tref o : tau::get(offs).get_children())
-			fixed = fixed && tau::get(o).has_child()
-				&& tau::get(o)[0].is(tau::integer);
-		bool indexed = false;
-		for (const auto& [h, b] : rs)
-			if (tref hr = tau::get(h->get()).find_top(is<node, tau::ref>);
-				hr && child_of_type<node>(hr, tau::offsets)
-				&& ref_key<node>(hr) == ref_key<node>(c)) indexed = true;
-		if (!fixed || (!offs && indexed))
-			return refuse(c, "a recurrence called without a fixed index");
-	}
-	auto e = expanded<node>(rs, fm);
-	if (!e.has_value()) {
-		for (tref c : calls)
-			if (!expanded<node>(rs, c).has_value())
-				return refuse(c, "Tau's expansion of it fails");
-		return refuse(calls.front(), "Tau's expansion of the formula fails");
-	}
-	tref out = e.value();
-	if (tref left = tau::get(out).find_top(is<node, tau::ref>))
-		return refuse(left, "its expansion leaves a call");
-	// a parameter the expansion did not replace (its definition expects
-	// another type than the call gives, say) stays free in the result
-	{
-		const auto before = free_variables_of<node>(fm);
-		for (const auto& v : free_variables_of<node>(out))
-			if (!before.contains(v))
-				return refuse(calls.front(), "its expansion leaves the "
-					"variable " + v + " of a definition free");
-	}
-	// The parse lowers the forward reads before the engine expands a call
-	// (tau_tree_from_parser): the lowered formula expanded is what the
-	// engine decides, the expansion lowered is what it decides for the
-	// printed expansion.
-	auto low = lowered<node>(spec);
-	tref lm = low.has_value() ? main_formula_of<node>(low.value()) : nullptr;
-	if (!lm) return refuse(calls.front(), "its formula cannot be lowered "
-		"as the engine lowers it");
-	trefs ldefs = tau::get(low.value()).select_all(
-		is<node, tau::rec_relation>);
-	ldefs.insert(ldefs.end(), used.begin(), used.end());
-	const rewriter::rules lrs = rules_of<node>(ldefs);
-	auto fwd = [](tref x) {
-		return tau::get(x).find_top(is<node, tau::fwd_shift>) != nullptr;
-	};
-	if (fwd(spec) || fwd(out)) {
-		auto later = lowered<node>(out);
-		auto first = expanded<node>(lrs, lm);
-		if (!later.has_value() || !first.has_value()
-			|| first.value() != later.value())
-			return differs(calls.front(), "it stands in a clause that "
-				"reads forward, and the engine delays the clause before "
-				"it expands the call, the body of the definition not");
-	}
-	// The engine simplifies a definition when it is defined (`h(x) := x =
-	// x` is `h(x) := T`) and a call when it expands it, and a read back it
-	// drops there no longer delays the start of its statement; the printed
-	// expansion keeps the read. So each call expands to the same reads
-	// back today (the engine's own tree, simplified) as here.
-	tref tm = main_formula_of<node>(today);
-	if (!tm) return refuse(calls.front(), "the specification as the "
-		"engine reads it has no main formula");
-	trefs tdefs = tau::get(today).select_all(is<node, tau::rec_relation>);
-	tdefs.insert(tdefs.end(), today_defs.begin(), today_defs.end());
-	std::multiset<std::string> now, here;
-	bool failed = false;
-	{
-		use_hooks_guard<node> hooks_on(true);
-		rewriter::rules trs;
-		for (const auto& [h, b] : rules_of<node>(tdefs))
-			trs.emplace_back(tau::geth(tau::reget(h->get())),
-				tau::geth(tau::reget(b->get())));
-		for (tref c : calls_in<node>(tau::reget(tm))) {
-			auto x = nso_rr_apply<node>(rr<node>(trs, tau::geth(c)));
-			if (!x.has_value()) { failed = true; break; }
-			now.merge(lookbacks_of<node>(x.value()));
-		}
-	}
-	if (failed) return refuse(calls.front(), "the engine cannot expand it");
-	for (tref c : calls_in<node>(lm)) {
-		auto x = expanded<node>(lrs, c);
-		if (!x.has_value()) return refuse(c, "Tau's expansion of it fails");
-		here.merge(lookbacks_of<node>(x.value()));
-	}
-	if (now != here)
-		return differs(calls.front(), "the engine simplifies the "
-			"definition or the call, and a read back it drops no longer "
-			"delays its statement");
-	return { out, {} };
-}
-
-
-// spec without its definitions (rec_relation): they are expanded at their
-// calls. Stream and type definitions stay.
-template <NodeType node>
-tref without_definitions(tref root) {
-	using tau = tree<node>;
-	tref spec = tau::get(root).is(tau::spec) ? root
-		: tau::get(root).find_top(is<node, tau::spec>);
-	if (!spec) return root;
-	const auto& t = tau::get(spec);
-	trefs ch;
-	bool changed = false;
-	for (tref c : t.get_children()) {
-		if (!tau::get(c).is(tau::definitions)) { ch.push_back(c); continue; }
-		trefs keep;
-		for (tref d : tau::get(c).get_children())
-			if (!tau::get(d).is(tau::rec_relation)) keep.push_back(d);
-		if (keep.size() == tau::get(c).children_size()) {
-			ch.push_back(c);
-			continue;
-		}
-		changed = true;
-		if (!keep.empty()) ch.push_back(tau::get(tau::definitions, keep));
-	}
-	if (!changed) return root;
-	tref out = tau::get(tau::spec, ch);
-	return spec == root ? out : rewriter::replace<node>(root, spec, out);
 }
 
 } // namespace early_time_detail
@@ -1327,9 +983,7 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec) {
 }
 
 template <NodeType node>
-result<tref> rewrite_explicit_time(tref spec, bool as_valid,
-	const trefs& session_defs, tref today)
-{
+result<tref> rewrite_explicit_time(tref spec, bool as_valid) {
 	using tau = tree<node>;
 	using namespace early_time_detail;
 	result<tref> r;
@@ -1338,57 +992,29 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid,
 		return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);
 	};
-	const trefs used = called_session_defs<node>(spec, session_defs);
-	bool calls = false;
-	{
-		std::vector<std::pair<tref, bool>> fms;
-		formulas_of<node>(spec, fms);
-		for (const auto& [fm, body] : fms)
-			calls = calls || (!body && !calls_in<node>(fm).empty());
-	}
-	// the specification as the engine reads it; a caller without it (a
-	// unit test) gets it parsed from the text, with the stored definitions
-	// the specification calls written before it
-	trefs today_defs = used;
-	if (calls && !today) {
-		std::string text;
-		for (tref d : used) text += tau::get(d).to_str() + " ";
-		text += early_time_str<node>(spec);
-		auto parsed = tau::get(text);
-		if (!parsed.has_value()) return refused("a call, and the "
-			"specification as the engine reads it cannot be built");
-		today = parsed.value();
-		today_defs = {};
-	}
 	use_hooks_guard<node> hooks_off(false);
-	// bound variables numbered apart, as the engine numbers them, so that
-	// an expanded body binds none of the names its arguments use
-	if (calls) spec = canonize_quantifier_ids<node>(spec);
-	if (auto why = refusal_of<node>(spec, used); !why.empty())
+	// A call of a definition is refused (ninth review): reading it through
+	// its definitions (rounds 6 and 7) and expanding it (round 8) each
+	// changed a verdict somewhere, through the printer, the types, the
+	// choice of a rule or the simplification the engine applies when it
+	// expands a call. The rewrite keeps the verdict or refuses.
+	if (tref c = first_call<node>(spec))
+		return refused("explicit does not rewrite a formula with "
+			"definition calls (" + early_time_str<node>(c) + "): expand "
+			"them by hand, or write the formula without them");
+	if (auto why = refusal_of<node>(spec); !why.empty())
 		return refused(why);
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms);
 	subtree_map<node, tref> m;
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
-		// every call expanded (eighth review): the analysis below reads
-		// the formula the engine decides, with the clocks and the reads
-		// of the definitions in it
-		auto [e, why] = expand_main<node>(spec, fm, used, today,
-			today_defs);
+		auto [n, why] = rewrite_main<node>(fm, as_valid,
+			has_game_route_op<node>(fm));
 		if (!why.empty()) return refused(why);
-		auto [n, why2] = rewrite_main<node>(e, as_valid,
-			has_game_route_op<node>(e));
-		if (!why2.empty()) return refused(why2);
 		if (n != fm) m[fm] = n;
 	}
 	tref out = m.empty() ? spec : rewriter::replace<node>(spec, m);
-	// the definitions are expanded at their calls: the result is the
-	// expanded formula alone
-	out = without_definitions<node>(out);
-	if (tref left = tau::get(out).find_top(is<node, tau::ref>))
-		return refused("a call that cannot be expanded, "
-			+ early_time_str<node>(left) + ": it stands outside a formula");
 	if (auto left = early_time_uncovered_reads<node>(out); !left.empty())
 		return r.with_error(code::unsupported_operation,
 			"not rewritten: a read stays uncovered",

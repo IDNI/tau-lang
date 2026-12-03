@@ -169,23 +169,13 @@ std::string early_time_warning(tref spec);
  *   before the shifted obligation), and U, R and W that read back are
  *   refused.
  *
- * Every call of a definition is expanded first, by Tau's own expansion
- * (nso_rr_apply) with the definitions of @p spec and the stored ones it
- * calls, and the analysis reads the expanded formula. The result is that
- * formula: definitions are left out, stream and type definitions stay.
- * A call is refused, by name, when it cannot be expanded to a closed
- * formula (no definition of its name and number of arguments, a
- * recurrence called without a fixed index, an expansion that fails, leaves
- * a call or leaves a parameter of a definition free), and when the
- * expansion read again would differ from
- * what the engine decides today: in a clause that reads forward the engine
- * delays the clause before it expands the call, not the definition body;
- * and it simplifies a definition when it is defined and a call when it
- * expands it, so a read it drops there no longer delays its statement.
+ * A formula that calls a definition (one of @p spec or one stored apart,
+ * a recurrence included) is refused, naming the first call: neither
+ * reading a call through its definitions nor expanding it kept the
+ * verdicts in every case.
  *
- * Refused: a definition that reads back or holds a past operator (its
- * literals are simplified before a call expands it), a `{ }` constant
- * that reads back, a
+ * Refused besides: a definition that reads back or holds a past operator,
+ * a `{ }` constant that reads back, a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
  * operator, two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a
@@ -202,21 +192,10 @@ std::string early_time_warning(tref spec);
  * negation, so every polarity above is swapped. `sat`, `unsat`,
  * `realizable`, `unrealizable` and `run` read it as it stands.
  *
- * @p session_defs are definitions stored apart from @p spec (the REPL's):
- * those @p spec calls count as its own, for the expansion and the refusals
- * above.
- *
- * @p today is @p spec as the engine reads it (types inferred, forward
- * reads lowered: the REPL's parse of the command), against which the
- * expansion is checked; without it, it is parsed from the text of @p spec
- * and the stored definitions it calls.
- *
- * The rewrite of a formula that needs none is the formula itself, with
- * its calls expanded.
+ * The rewrite of a formula that needs none is the formula itself.
  */
 template <NodeType node>
-result<tref> rewrite_explicit_time(tref spec, bool as_valid = false,
-	const trefs& session_defs = {}, tref today = nullptr);
+result<tref> rewrite_explicit_time(tref spec, bool as_valid = false);
 
 /// early_time_warning when the warnings are on (early_time_warnings_on),
 /// "" otherwise.
