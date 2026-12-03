@@ -747,6 +747,38 @@ static bool reads_fixed_step_in_temporal_part(tref fm) {
 	return false;
 }
 
+// The names of the uninterpreted constants @p f reads, also inside the tau
+// constants it holds.
+template <NodeType node>
+static void uconst_names_read(tref f, std::set<std::string>& names) {
+	using tau = tree<node>;
+	if (!f) return;
+	for (tref u : tau::get(f).select_all(is_uconst<node>))
+		names.insert(tau::get(u).get_string());
+	for (tref c : tau::get(f).select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		const auto& tc = tau::get(c);
+		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		uconst_names_read<node>(
+			node::ba::unpack_tau_ba(tc.get_ba_constant()), names);
+	}
+}
+
+// An error naming the constant of @p constants that @p value reads, where
+// @p what says what @p value is; nullopt when it reads none.
+template <NodeType node>
+static std::optional<std::string> reads_run_constant(tref value,
+	const std::set<std::string>& constants)
+{
+	if (constants.empty()) return std::nullopt;
+	std::set<std::string> read;
+	uconst_names_read<node>(value, read);
+	for (const auto& n : read)
+		if (constants.contains(n)) return "<" + n + ">";
+	return std::nullopt;
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -757,6 +789,9 @@ result<interpreter<node>>
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// the constants of the specification as written (run_constants_)
+	std::set<std::string> spec_constants;
+	uconst_names_read<node>(spec, spec_constants);
 	// Every io_var must carry its input/output classification before the
 	// spec is stepped: transform_io_var refuses an unclassified one. The
 	// spec entry points resolve against ctx before reaching here, but the
@@ -1046,6 +1081,7 @@ post_normalization:
 			assignment<node> memory;
 			auto i = interpreter{ no_ctn, no_spec, no_partition, memory,
 				ctx_eff };
+			i.run_constants_ = spec_constants;
 			i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 			// the Mealy view, when the strategy plays one
 			if (view) i.cached_solution = std::move(view);
@@ -1220,6 +1256,7 @@ post_normalization:
 		assignment<node> memory;
 		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
 			memory, ctx_eff };
+		i.run_constants_ = spec_constants;
 		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 
 		// Cache the LTL synthesis solution (if any) for downstream
@@ -2329,6 +2366,16 @@ interpreter<node>::step(const assignment<node>& values)
 	// cannot see through collect_live_refs, so it is pinned explicitly.
 	maybe_gc(&values);
 
+	// An input that reads a constant of the run is not read at the run's
+	// chosen value yet: refuse the step rather than read the constant
+	// with a value chosen for the input alone.
+	for (const auto& [var, value] : values)
+		if (auto c = reads_run_constant<node>(value, run_constants_))
+			return r.with_error(code::unsupported_operation,
+				"the input reads the uninterpreted constant " + *c
+				+ ", which this run has chosen; an input is not yet "
+				"read at the run's chosen value, so the step is "
+				"refused", {{label::value, tau::get(var).to_str()}});
 	bool auto_continue = false;
 	// Save inputs in memory
 	for (const auto& [var, value] : values) {
@@ -4401,6 +4448,11 @@ result<bool> interpreter<node>::update(tref update) {
 	run_values_scope run_values;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
+	if (auto c = reads_run_constant<node>(update, run_constants_))
+		return r.with_error(code::unsupported_operation,
+			"the update reads the uninterpreted constant " + *c
+			+ ", which this run has chosen; an update is not yet "
+			"read at the run's chosen value, so it is refused");
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an
@@ -4469,6 +4521,11 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	// the returned plan), so the two agree without a separate guard here.
 	result<bool> r;
 	if (psi == nullptr) return r.with_assert_check_value(true);
+	if (auto c = reads_run_constant<node>(psi, run_constants_))
+		return r.with_error(code::unsupported_operation,
+			"the update reads the uninterpreted constant " + *c
+			+ ", which this run has chosen; an update is not yet "
+			"read at the run's chosen value, so it is refused");
 	auto plan = r.merge_take(plan_update(psi));
 	if (!plan) {
 		if (!r.report().has_error()) r = false;

@@ -577,4 +577,11 @@ add_repl_test(sat_cmd-rigid_fold_keeps_a_variable_operand
 	"i (T U (x:sbf=1)) [x:sbf/o1[t]:sbf]"
 	"%1: T U o1\\[t\\]:sbf = 1[\r\n]"
 	FAIL_REGEX "%1: o1\\[t\\]:sbf = 1|rror|Assert|Abort" REQUIRES sbf)
+# A run's input that reads the constant the run has chosen is refused: it
+# is not read at the run's value yet, and reading it with another value
+# printed o1[0] := 0 where 1 is right (c = 0 makes the input empty).
+add_multiline_repl_test(run_cmd-input_reads_the_run_constant_refused
+	"reads the uninterpreted constant <:c>, which this run has chosen"
+	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 
