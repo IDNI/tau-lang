@@ -189,15 +189,56 @@ tref strip_partial(tref b) {
 	return changed ? tau::get(t.value, ch) : b;
 }
 
-// Whether the term or atom @p t may have no value: it divides, or reads a
-// stream at an offset before the current step (false before step 0).
+// The nodes of @p t that can leave it without a value: its divisions and
+// remainders (@p own_divisions), and its reads of a stream a step back
+// (`x[t-k]`, no value before step k) or ahead (`x[t+k]`, no value past the
+// end of a finite trace), with the reads of the bodies of the functions it
+// calls that are rules (@p rules, and the stored ones), by name and
+// transitively: a rule hides its reads in its body. The offsets of a call
+// (`g[n-1]`) are indices, not reads.
 template <NodeType node>
-bool may_be_undefined(tref t) {
+void partial_nodes(tref t, const std::vector<tref>* rules, bool own_divisions,
+	std::set<size_t>& seen, trefs& out)
+{
 	using tau = tree<node>;
-	return tau::get(t).find_top([](tref x) {
-		const auto& n = tau::get(x);
-		return n.is(tau::bf_div) || n.is(tau::bf_mod) || n.is(tau::shift);
-	}) != nullptr;
+	const auto& n = tau::get(t);
+	if (n.is(tau::shift) || n.is(tau::fwd_shift)
+		|| (own_divisions && (n.is(tau::bf_div) || n.is(tau::bf_mod))))
+		out.push_back(t);
+	if (n.is(tau::ref)) {
+		auto name = std::get<0>(get_function_signature<node>(t));
+		if (seen.insert(name).second) {
+			auto body = [&](tref h, tref b) {
+				tref hr = unwrap_to_ref<node>(h);
+				if (hr && std::get<0>(get_function_signature<node>(hr))
+					== name && !tau::get(b).is(tau::wff))
+					partial_nodes<node>(b, rules, false, seen, out);
+			};
+			auto& defs = definitions<node>::instance();
+			for (size_t i = 0; i < defs.size(); ++i) {
+				auto [h, b] = defs[i];
+				body(h->get(), b->get());
+			}
+			if (rules) for (tref d : *rules)
+				body(tau::get(d).first(), tau::get(d).child(1));
+		}
+		for (tref c : n.children())
+			if (!tau::get(c).is(tau::offsets))
+				partial_nodes<node>(c, rules, own_divisions, seen, out);
+		return;
+	}
+	for (tref c : n.children())
+		partial_nodes<node>(c, rules, own_divisions, seen, out);
+}
+
+// Whether the term or atom @p t may have no value: it divides, reads a
+// stream a step back or ahead, or calls a rule whose body does (@p rules).
+template <NodeType node>
+bool may_be_undefined(tref t, const std::vector<tref>* rules = nullptr) {
+	std::set<size_t> seen;
+	trefs out;
+	partial_nodes<node>(t, rules, true, seen, out);
+	return !out.empty();
 }
 
 // The data of the T that marks a tie of types. The parser builds every
@@ -379,11 +420,14 @@ tref elim_strip_ties(tref n);
 /// The condition of the path @p p as text, without the ties of types that
 /// the elimination of a call in it brought in (they are not the user's).
 template <NodeType node>
-std::string elim_path_text(const elim_path<node>& p) {
+std::string elim_path_text(const elim_path<node>& p,
+	const std::function<tref(tref)>& show = nullptr)
+{
 	std::string c;
 	for (auto [w, pos] : p.lits) {
 		if (!c.empty()) c += " && ";
 		tref s = elim_strip_ties<node>(w);
+		if (show) s = show(s);
 		c += pos ? off_str<node>(s) : "!(" + off_str<node>(s) + ")";
 	}
 	return c.empty() ? std::string("T") : c;
@@ -403,17 +447,30 @@ tref elim_path_formula(const elim_path<node>& p) {
 /// `overflow off`, where a division by 0 has no value; @p off), and every
 /// stream it reads k steps back is read at a step >= k (a read before step
 /// 0 has no value, in both modes).
+///
+/// The reads are found through the bodies of the rules @p t calls (@p rules
+/// and the stored ones). A read ahead (`x[t+k]`) has no value past the end
+/// of a finite trace, which no formula of the language names: it is not
+/// part of the condition (the engine decides it at the atom).
 template <NodeType node>
-tref elim_defined(tref t, bool off = true) {
+tref elim_defined(tref t, bool off = true,
+	const std::vector<tref>* rules = nullptr)
+{
 	using tau = tree<node>;
 	trefs conj;
-	for (tref sh : tau::get(t).select_all(is<node, tau::shift>)) {
+	std::set<size_t> seen;
+	trefs partial;
+	elim_detail::partial_nodes<node>(t, rules, false, seen, partial);
+	std::set<std::pair<std::string, uint64_t>> done;
+	for (tref sh : partial) {
 		const auto& n = tau::get(sh);
+		if (!n.is(tau::shift)) continue;
 		std::string v = elim_detail::var_name_of<node>(n.first());
 		if (v.empty()) continue;
+		const uint64_t k = tau::get(n.child(1)).get_num();
+		if (!done.insert({ v, k }).second) continue;
 		conj.push_back(build_wff_constraint<node>(tau::ctn_gteq,
-			tau::get(tau::ctnvar, v), tau::get_num(tau::get(n.child(1))
-				.get_num())));
+			tau::get(tau::ctnvar, v), tau::get_num(k)));
 	}
 	if (!off) return tau::build_wff_and(conj);
 	for (tref d : tau::get(t).select_all([](tref x) {
@@ -434,7 +491,9 @@ tref elim_defined(tref t, bool off = true) {
  * atoms `r = t`.
  */
 template <NodeType node>
-elim_paths<node> elim_reduce(tref f, const std::string& r) {
+elim_paths<node> elim_reduce(tref f, const std::string& r,
+	const std::vector<tref>* rules = nullptr)
+{
 	using tau = tree<node>;
 	using namespace elim_detail;
 	elim_paths<node> out;
@@ -457,9 +516,17 @@ elim_paths<node> elim_reduce(tref f, const std::string& r) {
 			if (nt == tau::wff_f) { p.kind = prop::F; return p; }
 			// a tie of types made by type_link is true
 			if (is_type_link<node>(w)) { p.kind = prop::T; return p; }
+			// a Boolean combination with T or F in it (a call with no
+			// value became F, a tie T) is read by its parts, so that the
+			// constants fold away
+			if ((nt == tau::wff_and || nt == tau::wff_or
+				|| nt == tau::wff_neg) && t.find_top([](tref x) {
+					return tau::get(x).is(tau::wff_t)
+						|| tau::get(x).is(tau::wff_f); }))
+				goto structural;
 			// a written `(a = b || a != b)` is true when a and b always
 			// have a value (otherwise both comparisons can be false)
-			if (nt == tau::wff_or && !may_be_undefined<node>(w)) {
+			if (nt == tau::wff_or && !may_be_undefined<node>(w, rules)) {
 				const auto& l = tau::get(t.first()), & rr = tau::get(t.child(1));
 				auto untyped = [](tref x) {
 					auto u = [](tref y) { return tau::untype(y); };
@@ -480,7 +547,7 @@ elim_paths<node> elim_reduce(tref f, const std::string& r) {
 			// form only when it always has a value: `a/0 != 0` is false,
 			// and so is `a/0 = 0`
 			if (size_t pos = positive_of<node>(nt); pos
-				&& !may_be_undefined<node>(w)) {
+				&& !may_be_undefined<node>(w, rules)) {
 				neg = true;
 				key = tau::get(tau::wff, tau::get(
 					static_cast<typename node::type>(pos),
@@ -496,6 +563,7 @@ elim_paths<node> elim_reduce(tref f, const std::string& r) {
 			prop q; q.kind = prop::NOT; q.ch.push_back(p);
 			return q;
 		}
+	structural:
 		switch (nt) {
 		case tau::bf_eq: {
 			tref a = t.first(), b = t.child(1);
@@ -555,6 +623,33 @@ elim_paths<node> elim_reduce(tref f, const std::string& r) {
 	};
 	prop root = conv(f);
 	if (out.err) return out;
+	// T and F folded away: `(T && F && v) || w` is the single value w
+	std::function<prop(const prop&)> fold = [&](const prop& p) -> prop {
+		if (p.kind != prop::NOT && p.kind != prop::AND
+			&& p.kind != prop::OR) return p;
+		prop q; q.kind = p.kind;
+		for (const auto& c : p.ch) {
+			prop f = fold(c);
+			if (p.kind == prop::NOT) {
+				if (f.kind == prop::T || f.kind == prop::F) {
+					prop k; k.kind = f.kind == prop::T ? prop::F : prop::T;
+					return k;
+				}
+			} else if (f.kind == (p.kind == prop::AND ? prop::F : prop::T))
+				return f;
+			else if (f.kind == (p.kind == prop::AND ? prop::T : prop::F))
+				continue;
+			q.ch.push_back(std::move(f));
+		}
+		if (p.kind == prop::NOT) return q;
+		if (q.ch.empty()) {
+			prop k; k.kind = p.kind == prop::AND ? prop::T : prop::F;
+			return k;
+		}
+		if (q.ch.size() == 1) return q.ch[0];
+		return q;
+	};
+	root = fold(root);
 	// The accepted shape: on every path, what is left after the split on
 	// the conditions is a disjunction of single values.
 	std::function<bool(const prop&)> has_leaf = [&](const prop& p) {
@@ -712,11 +807,23 @@ struct eliminator {
 	using tt = typename tau::traverser;
 
 	eliminator(const elim_table<node>& t, report* d, bool o)
-		: table(t), diagnostics(d), off(o)
-	{
-		// the names of the definitions are not fresh either
-		for (const auto& def : t.defs)
-			elim_detail::collect_names<node>(def.def, names);
+		: table(t), diagnostics(d), off(o) {}
+
+	/// The names of @p t, and of every definition of a function that
+	/// @p t calls, by name and transitively, are not fresh: the names a
+	/// generated variable avoids depend on the text that is eliminated and
+	/// on the definitions it uses, never on other stored definitions.
+	std::set<size_t> reached;
+	void reach(tref t) {
+		elim_detail::collect_names<node>(t, names);
+		for (tref x : tau::get(t).select_all(is<node, tau::ref>)) {
+			auto name = std::get<0>(get_function_signature<node>(x));
+			if (!reached.insert(name).second) continue;
+			for (const auto& d : table.defs)
+				if (tref h = unwrap_to_ref<node>(tau::get(d.def).first());
+					h && std::get<0>(get_function_signature<node>(h))
+						== name) reach(d.def);
+		}
 	}
 
 	const elim_table<node>& table;
@@ -899,6 +1006,26 @@ struct eliminator {
 		trefs arg_defined; // every argument has a value (strict actuals)
 	};
 
+	/// Set while a term on its own (not in an atom) is eliminated.
+	bool in_term = false;
+
+	// The term @p a typed under the mode @p mode: alone (`a = a`), or as
+	// a value of the type @p ty (`a = 0:ty`). nullptr when it has no such
+	// type; @p a itself when the typing changes the shape of the atom
+	// (a guard of a divisor).
+	tref typed_term(tref a, bool mode, bool complete, size_t ty = 0) {
+		size_t pending = 0;
+		tref w = tau::get(tau::wff, tau::get(tau::bf_eq, a,
+			ty ? _0<node>(ty) : a));
+		tref typed = elim_type_formula<node>(w, mode, complete, pending,
+			nullptr);
+		if (!typed || pending) return nullptr;
+		const auto& tw = tau::get(typed);
+		if (tw.children_size() != 1 || !tw.first_tree().is(tau::bf_eq))
+			return a;
+		return tw.first_tree().first();
+	}
+
 	// The body formula F(a, r) of the call @p call_bf (a bf holding a
 	// bf_ref), with r the variable named @p r.
 	std::optional<expansion> expand_call(tref call_bf, const std::string& r,
@@ -952,6 +1079,13 @@ struct eliminator {
 				tau::get(params[i]).first());
 			if (pty && is_untyped<node>(pty)) pty = 0;
 			tref a = args[i];
+			if (!elim_detail::is_leaf<node>(a) && cross && !pty
+				&& !under_term_quantifier)
+				// an untyped parameter takes the type the argument has
+				// in the caller's mode, when that mode decides it
+				if (tref ta = typed_term(a, off, true); ta)
+					if (size_t ty = tau::get(ta).get_ba_type();
+						ty && !is_untyped<node>(ty)) pty = ty;
 			if (!elim_detail::is_leaf<node>(a) && cross) {
 				// typed in the caller's mode, outside the body
 				if (!pty || under_term_quantifier) {
@@ -967,8 +1101,13 @@ struct eliminator {
 				subst[p] = pv;
 				continue;
 			}
-			if (!elim_detail::is_leaf<node>(a) && !under_term_quantifier
-				&& occurrences(F, p) > 1)
+			// a term on its own has no atom to hold `ex p (p = a && ...)`:
+			// there the argument is substituted, typed as the parameter
+			// (when it has none, the tie below says why, at the term)
+			if (in_term && pty)
+				if (tref ta = typed_term(a, off, false, pty); ta) a = ta;
+			if (!in_term && !elim_detail::is_leaf<node>(a)
+				&& !under_term_quantifier && occurrences(F, p) > 1)
 			{
 				std::string pn = fresh(p);
 				tref pv = variable(pn, 0);
@@ -983,8 +1122,9 @@ struct eliminator {
 			// strict actuals: a call has a value only where each of its
 			// arguments has one, used by the body or not (the reading of
 			// the design notes; see the report)
-			if (elim_detail::may_be_undefined<node>(a))
-				ex.arg_defined.push_back(elim_defined<node>(a, off));
+			if (elim_detail::may_be_undefined<node>(a, &table.rules))
+				ex.arg_defined.push_back(elim_defined<node>(a, off,
+					&table.rules));
 			subst[p] = a;
 		}
 		F = substitute(F, subst, avoid, m->index_var, m->index);
@@ -1015,7 +1155,7 @@ struct eliminator {
 			F = typed;
 			ex.cross = true;
 		}
-		ex.paths = elim_reduce<node>(F, r);
+		ex.paths = elim_reduce<node>(F, r, &table.rules);
 		if (ex.paths.err) { fail(*ex.paths.err); return std::nullopt; }
 		return ex;
 	}
@@ -1081,7 +1221,7 @@ struct eliminator {
 		F = run(F);
 		if (err) return std::nullopt;
 		expansion ex;
-		ex.paths = elim_reduce<node>(F, r);
+		ex.paths = elim_reduce<node>(F, r, &table.rules);
 		if (ex.paths.err) { fail(*ex.paths.err); return std::nullopt; }
 		return ex;
 	}
@@ -1103,9 +1243,13 @@ struct eliminator {
 	// term quantifier, and occ_path to its position: only that occurrence
 	// is replaced, so a replacement never crosses a binder.
 	std::vector<size_t> occ_path;
+	/// The variables of the term quantifiers (fex, fall) around the
+	/// occurrence found, outermost first.
+	trefs occ_binders;
 	tref find_occurrence(tref w, bool& under_q) {
 		tref found = nullptr;
 		std::vector<size_t> path;
+		trefs binders;
 		std::function<void(tref, bool, bool)> go = [&](tref t, bool q,
 			bool amount)
 		{
@@ -1146,16 +1290,19 @@ struct eliminator {
 						return;
 					}
 					found = t, under_q = q, occ_path = path;
+					occ_binders = binders;
 					return;
 				}
 			if (n.is(tau::bf) && n.children_size() == 1
 				&& n.first_tree().is(tau::bf_conditional))
 			{
 				found = t, under_q = q, occ_path = path;
+				occ_binders = binders;
 				return;
 			}
 			const bool binds = n.is(tau::bf_fall) || n.is(tau::bf_fex);
 			const bool shift = n.is(tau::bf_shl) || n.is(tau::bf_shr);
+			if (binds) binders.push_back(n.first());
 			size_t i = 0;
 			for (tref c : n.children()) {
 				path.push_back(i);
@@ -1164,6 +1311,7 @@ struct eliminator {
 				path.pop_back();
 				++i;
 			}
+			if (binds) binders.pop_back();
 		};
 		go(w, false, false);
 		return found;
@@ -1182,6 +1330,8 @@ struct eliminator {
 		tref occ = find_occurrence(w, under_q);
 		if (!occ) return w;
 		const std::vector<size_t> path = occ_path;
+		const trefs binders = occ_binders;
+		reach(occ);
 		std::string r = fresh("r");
 		auto ex = expand(occ, r, under_q);
 		if (!ex) {
@@ -1192,7 +1342,7 @@ struct eliminator {
 			}
 			return w;
 		}
-		return put(w, path, occ, *ex, under_q);
+		return put(w, path, occ, *ex, under_q, binders);
 	}
 
 	// While typing a definition, the values that stand for recursive
@@ -1227,7 +1377,7 @@ struct eliminator {
 
 	// Puts the expansion @p ex of the occurrence @p occ into the atom @p w.
 	tref put(tref w, const std::vector<size_t>& path, tref occ,
-		const expansion& ex, bool under_q)
+		const expansion& ex, bool under_q, const trefs& binders)
 	{
 		const auto& ps = ex.paths.paths;
 		const bool single = ps.size() == 1 && ps[0].lits.empty()
@@ -1237,6 +1387,17 @@ struct eliminator {
 				"its value depends on conditions: not supported");
 			return w;
 		}
+		// A read a step back has no value before its step, in the
+		// atom of a value and in a condition alike: the formula says so
+		// itself (`[t >= k] && ...`), whatever the clause it stands in.
+		// (A division by 0 makes the typed atom false by itself.)
+		auto reads = [&](tref x) {
+			return elim_defined<node>(x, false, &table.rules);
+		};
+		auto explicit_cond = [&](tref c) {
+			tref d = reads(c);
+			return d == tau::_T() ? c : tau::build_wff_and(d, c);
+		};
 		trefs disj;
 		for (const auto& p : ps) {
 			if (p.leaves.empty()) continue; // no value: the atom is false
@@ -1247,16 +1408,19 @@ struct eliminator {
 			for (tref t : p.leaves) {
 				if (!seen.insert(t).second) continue; // the same term
 				trefs conj = undefined;
+				if (tref d = reads(t); d != tau::_T()) conj.push_back(d);
 				conj.push_back(replace_occ(w, path, t));
 				vals.push_back(tau::build_wff_and(conj));
-				tref dt = elim_defined<node>(t, off);
+				tref dt = elim_defined<node>(t, off, &table.rules);
 				if (dt == tau::_T()) break; // t always has a value
 				undefined.push_back(tau::build_wff_neg(dt));
 			}
 			tref v = tau::build_wff_or(vals);
 			trefs conj;
-			for (auto [c, pos] : p.lits)
-				conj.push_back(pos ? c : tau::build_wff_neg(c));
+			for (auto [c, pos] : p.lits) {
+				tref e = explicit_cond(c);
+				conj.push_back(pos ? e : tau::build_wff_neg(e));
+			}
 			conj.push_back(v);
 			disj.push_back(tau::build_wff_and(conj));
 		}
@@ -1277,8 +1441,24 @@ struct eliminator {
 				_0<node>(ty)));
 		if (!links.empty())
 			res = tau::build_wff_and(tau::build_wff_and(links), res);
-		if (!ex.arg_defined.empty())
-			res = tau::build_wff_and(tau::build_wff_and(ex.arg_defined), res);
+		// strict actuals: every argument has a value; under a term
+		// quantifier, for every value of its variable (the join or meet
+		// over them has a value only then), so the condition stays inside
+		// the binder of each variable it mentions
+		if (!ex.arg_defined.empty()) {
+			tref d = tau::build_wff_and(ex.arg_defined);
+			for (auto it = binders.rbegin(); it != binders.rend(); ++it) {
+				tref bv = *it;
+				if (tau::get(bv).is(tau::bf) && tau::get(bv).children_size() == 1)
+					bv = tau::get(bv).first();
+				std::string b = elim_detail::var_name_of<node>(bv);
+				if (b.empty() || !tau::get(d).find_top([&](tref x) {
+					return tau::get(x).is(tau::var_name)
+						&& tau::get(x).get_string() == b; })) continue;
+				d = tau::build_wff_all(bv, d, false);
+			}
+			res = tau::build_wff_and(d, res);
+		}
 		for (auto it = ex.named.rbegin(); it != ex.named.rend(); ++it)
 			res = tau::build_wff_ex(tau::get(it->first).first(),
 				tau::build_wff_and(tau::get(tau::wff,
@@ -1302,7 +1482,11 @@ struct eliminator {
 				+ off_str<node>(occ) + " = x`");
 			return b;
 		}
+		// substituted, not named: there is no atom to hold the name
+		const bool was = in_term;
+		in_term = true;
 		auto ex = expand(occ, r, under_q);
+		in_term = was;
 		if (!ex) return b;
 		const auto& ps = ex->paths.paths;
 		if (!(ps.size() == 1 && ps[0].lits.empty()
@@ -1313,9 +1497,14 @@ struct eliminator {
 				+ " = x`");
 			return b;
 		}
-		for (size_t ty : ex->result_types)
-			ex->links.push_back(elim_detail::type_link<node>(
-				ps[0].leaves[0], _0<node>(ty)));
+		// strict actuals: the value exists only where the arguments
+		// have one, which a term cannot say
+		if (!ex->arg_defined.empty()) {
+			fail("`" + off_str<node>(occ) + "` has a value only where its "
+				"arguments have one: write it in an atom, as in `"
+				+ off_str<node>(occ) + " = x`");
+			return b;
+		}
 		if (!ex->links.empty()) {
 			// the ties cannot stand in a term: they are checked alone
 			size_t pending = 0;
@@ -1327,7 +1516,20 @@ struct eliminator {
 				return b;
 			}
 		}
-		return term(replace_occ(b, path, ps[0].leaves[0]));
+		// a declared result type types the value
+		tref leaf = ps[0].leaves[0];
+		for (size_t ty : ex->result_types) {
+			tref tl = typed_term(leaf, off, false, ty);
+			if (!tl) {
+				fail("the value `" + off_str<node>(leaf) + "` of `"
+					+ off_str<node>(occ) + "` does not have its declared "
+					"type " + [&] { auto nm = ba_types<node>::name(ty);
+					return nm.has_value() ? nm.value() : std::string(); }());
+				return b;
+			}
+			leaf = tl;
+		}
+		return term(replace_occ(b, path, leaf));
 	}
 
 	// The tree @p n with the calls of the eliminated functions replaced.
@@ -1456,7 +1658,7 @@ std::optional<typename definitions<node>::eliminated_info>
 	const std::string fname = off_str<node>(tau::get(head).first());
 	eliminator<node> e{ table, diagnostics, off };
 	e.defining = true;
-	elim_detail::collect_names<node>(def, e.names);
+	e.reach(def);
 	size_t declared = get_effective_ba_type<node>(head);
 	if (declared && is_untyped<node>(declared)) declared = 0;
 	std::string r = e.fresh("result");
@@ -1499,7 +1701,7 @@ std::optional<typename definitions<node>::eliminated_info>
 	F = e.substitute(F, subst, {}, "", 0);
 	F = e.run(F);
 	if (e.err) return error(*e.err);
-	auto paths = elim_reduce<node>(F, r);
+	auto paths = elim_reduce<node>(F, r, &table.rules);
 	if (paths.err) return error("in the definition of `" + fname + "`: "
 		+ *paths.err);
 	typename definitions<node>::eliminated_info info;
@@ -1555,13 +1757,27 @@ std::optional<typename definitions<node>::eliminated_info>
 	// decide them, and asked to the solver when one is there; otherwise
 	// read on the text, and said as "may".
 	if (diagnostics) {
-		auto tpaths = pending == 0 ? elim_reduce<node>(typed_F, r) : paths;
+		auto tpaths = pending == 0
+			? elim_reduce<node>(typed_F, r, &table.rules) : paths;
 		if (tpaths.err) tpaths = paths;
 		auto& hook = definitions<node>::instance().sat_hook;
 		auto holds = [&](tref c) -> std::optional<bool> {
 			if (pending != 0 || !hook) return std::nullopt;
 			// the ties did their work in typing: the solver sees none
 			return hook(elim_strip_ties<node>(c));
+		};
+		// a recursive call is shown as written, not as the value that
+		// stood for it while typing
+		auto show = [&](tref x) {
+			for (const auto& [occ, v] : e.deferred_values) {
+				tref tv = nullptr;
+				// the typed copy of v, as typing left it
+				for (tref y : tau::get(x).select_all(is<node, tau::bf>))
+					if (elim_detail::var_name_of<node>(y)
+						== elim_detail::var_name_of<node>(v)) { tv = y; break; }
+				if (tv) x = elim_detail::replace_all<node>(x, tv, occ);
+			}
+			return x;
 		};
 		bool gap = false, overlap = false;
 		for (const auto& p : tpaths.paths) {
@@ -1571,7 +1787,7 @@ std::optional<typename definitions<node>::eliminated_info>
 				if (h && !*h) continue;
 				gap = true;
 				diagnostics->warning(fname + (h ? " has" : " may have")
-					+ " no value when " + elim_path_text<node>(p));
+					+ " no value when " + elim_path_text<node>(p, show));
 			}
 			// two different values on the case: every pair, the first
 			// pair the solver cannot rule out
@@ -1585,10 +1801,11 @@ std::optional<typename definitions<node>::eliminated_info>
 					if (h && !*h) continue;
 					told = overlap = true;
 					diagnostics->warning(fname + (h ? " has" : " may have")
-						+ " two values " + off_str<node>(t1) + " and "
-						+ off_str<node>(t2) + " when "
-						+ elim_path_text<node>(p) + "; the first written, "
-						+ off_str<node>(p.leaves[0]) + ", is used");
+						+ " two values " + off_str<node>(show(t1)) + " and "
+						+ off_str<node>(show(t2)) + " when "
+						+ elim_path_text<node>(p, show) + "; the first "
+						"written, " + off_str<node>(show(p.leaves[0]))
+						+ ", is used");
 				}
 		}
 	}
@@ -1742,7 +1959,7 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	}
 	m = strip(m);
 	eliminator<node> e{ table, diagnostics, arith_overflow_off };
-	elim_detail::collect_names<node>(m, e.names);
+	e.reach(m);
 	m = e.run(m);
 	if (e.err) {
 		if (diagnostics) diagnostics->error(code::type_error, *e.err);
@@ -1770,9 +1987,22 @@ bool elim_is_stored(tref d) {
 			str.erase(p, 8);
 		return str;
 	};
+	// the types both trees carry agree: a type written in one and not in
+	// the other may come from typing, two different ones are two
+	// definitions (`f(x:bv[1]) := x` is not `f(x:bv[2]) := x`)
+	std::function<bool(tref, tref)> agree = [&](tref a, tref b) {
+		const auto& x = tau::get(a), & y = tau::get(b);
+		size_t ta = x.get_ba_type(), tb = y.get_ba_type();
+		if (ta && tb && !is_untyped<node>(ta) && !is_untyped<node>(tb)
+			&& ta != tb) return false;
+		if (x.children_size() != y.children_size()) return true;
+		for (size_t k = 0; k < x.children_size(); ++k)
+			if (!agree(x.child(k), y.child(k))) return false;
+		return true;
+	};
 	const std::string mine = text(d);
 	for (const auto& [sd, i] : defs.get_eliminated())
-		if (text(sd->get()) == mine) return true;
+		if (text(sd->get()) == mine && agree(sd->get(), d)) return true;
 	return false;
 }
 

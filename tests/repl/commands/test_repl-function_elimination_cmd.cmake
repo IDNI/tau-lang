@@ -86,6 +86,10 @@ add_repl_test(function_elimination-recurrence_unrolled
 add_repl_test(function_elimination-recurrence_index_not_a_number
 	"overflow off. f[0](x:bv[4]) := x. f[n](x:bv[4]):bv[4] := (bv[4]) (f[n-1](x) + {1}:bv[4]). sat f[k]({3}:bv[4]) = {6}:bv[4]"
 	"its offset is not a number" ${_err} REQUIRES bv)
+# The design's answer is F: the steps 3, 4, 5, ... cycle with no fixpoint,
+# and a function without a fallback then gives 0 (README, fixpoints). A
+# fixpoint of a family eliminated into formulas is refused until it is
+# implemented.
 add_repl_test(function_elimination-recurrence_fixed_point_refused
 	"overflow off. f[0](x:bv[4]) := x. f[n](x:bv[4]):bv[4] := (bv[4]) (f[n-1](x) + {1}:bv[4]). sat f({3}:bv[4]) = {6}:bv[4]"
 	"without an offset [(]a fixed point[)]" ${_err} REQUIRES bv)
@@ -216,4 +220,76 @@ add_repl_test(function_elimination-warning_without_ties
 # a rule of `overflow off`; under `on` a call is an amount like any term
 add_repl_test(function_elimination-shift_by_a_call_under_on
 	"k() := 0:bv[1] || 1:bv[1]. sat 1:bv[1] << k() = 1:bv[1]"
+	"%1: T[\r\n]" REQUIRES bv)
+# Second review, 2: definedness looks through the rules a term calls, and a
+# read before its step makes every atom over it false, the first value's
+# too: the eliminated formula says so itself (`[t >= k] && ...`)
+add_repl_test(function_elimination-rule_hides_a_read
+	"g[0]() := i1[t-1]:sbf. f() := (g[0]() = 0 && 0:sbf) || (g[0]() != 0 && 0:sbf). n f() = 0"
+	"%1: always [(]i1\\[t-1\\]:sbf = 0 && \\[t >= 1\\] [|][|] i1\\[t-1\\]:sbf != 0 && \\[t >= 1\\][)][\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-first_value_read_before_its_step
+	"f() := i1[t-1]:bv[2] || {2}:bv[2]. n f() = 0"
+	"%1: always [(]i1\\[t-1\\]:bv\\[2\\] = 0 && \\[t >= 1\\][)][\r\n]" REQUIRES bv)
+# The answers the design requires for the two (F): the base still starts a
+# clause at its deepest lookback ("this time constraint never holds"), so
+# step 0 is never asked and both answer T. Enable them with the base's
+# clocks per atom (DESIGN_EXPLICIT.md, time, T2).
+add_repl_test(function_elimination-rule_hides_a_read_answer
+	"g[0]() := i1[t-1]:sbf. f() := (g[0]() = 0 && 0:sbf) || (g[0]() != 0 && 0:sbf). valid f() = 0"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-row_84_first_value_has_no_value
+	"f() := i1[t-1]:bv[2] || {2}:bv[2]. sat G ([t = 0] -> f() = 0)"
+	"%1: F[\r\n]" REQUIRES bv)
+if(TEST test_repl-function_elimination-row_84_first_value_has_no_value)
+	set_tests_properties(test_repl-function_elimination-rule_hides_a_read_answer
+		test_repl-function_elimination-row_84_first_value_has_no_value
+		PROPERTIES DISABLED TRUE)
+endif()
+# Second review, 3: under a term quantifier the definedness of an argument
+# stays inside the binder (every value of x must give one), and a term on
+# its own cannot say where it has a value
+add_repl_test(function_elimination-strict_actual_under_fex
+	"overflow off. k(x:bv[1]) := 0:bv[1]. sat (fex x:bv[1] k(0:bv[1]/x)) = 0"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-strict_actual_under_fex_free_divisor
+	"overflow off. k(x:bv[1]) := 0:bv[1]. n (fex x:bv[1] k(x:bv[1]/y:bv[1])) = 0"
+	"%1: y != 0[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-strict_actual_bare_term
+	"overflow off. k(x:bv[1]) := 0:bv[1]. n k(0:bv[1]/0)"
+	"`k[(]0:bv\\[1\\]/0[)]` has a value only where its arguments have one" ${_err} REQUIRES bv)
+# Second review, 4: a term on its own substitutes its arguments (no graph
+# form), typed as their parameters; a call typed in its definition's mode
+# takes an untyped parameter's type from the argument; a declared result
+# type types the value
+add_repl_test(function_elimination-square_of_a_sum_bare_term
+	"overflow off. f(x) := x*x. n f({1}:bv[1]+{1}:bv[1])"
+	"%1: [{] 4 [}]:bv\\[4\\][\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-square_of_a_sum_cross_mode
+	"overflow off. f(x) := x*x. overflow on. sat f(1:bv[1]+1:bv[1]) = 0:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-head_type_types_a_bare_argument
+	"overflow off. f(x):bv[8] := x'. n f({1})"
+	"%1: [{] 254 [}]:bv\\[8\\][\r\n]" REQUIRES bv)
+add_repl_test(function_elimination-parameter_type_types_a_bare_argument
+	"overflow off. f(x:bv[8]) := x'. n f({1})"
+	"%1: [{] 254 [}]:bv\\[8\\][\r\n]" REQUIRES bv)
+# a generated name depends on the text, not on other stored names, and a
+# warning shows a recursive call as written (charvar off: v_3 is a name)
+add_repl_test(function_elimination-recursive_call_shown_as_written
+	"g(v_3:bv[1]) := v_3. f[n]():bv[1] := (T && (bv[1]) f[n-1]()) || 1:bv[1]"
+	"f has two values [(]bv\\[1\\][)] f\\[n-1\\][(][)] and 1 when T; the first written, [(]bv\\[1\\][)] f\\[n-1\\][(][)], is used" FLAGS --charvar off REQUIRES bv)
+# the value of the caller-mode pair: a function that answered 0 for every
+# call passed the pair; (3 + 3) wraps to 2 under on, and f(2) = 1
+add_repl_test(function_elimination-argument_typed_in_the_caller_value
+	"overflow off. f(x:bv[2]) := (bv[2]) (x >> {1}). overflow on. sat f({3}:bv[2]+{3}:bv[2]) = {1}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+# Second review, 5: a local definition with another written width is its
+# own definition, not the stored one
+add_repl_test(function_elimination-local_definition_of_another_width
+	"overflow off. f(x:bv[1]) := x. n { f(x:bv[2]) := x. f({2}:bv[2]) = {2}:bv[2] }:tau"
+	"%1: 1[\r\n]" REQUIRES bv)
+# a case whose value does not exist (f[-1]) folds away: the other value is
+# taken
+add_repl_test(function_elimination-case_without_a_value_folds
+	"overflow off. f[n]():bv[1] := (T && (bv[1]) f[n-1]()) || 1:bv[1]. sat f[0]() = 1"
 	"%1: T[\r\n]" REQUIRES bv)

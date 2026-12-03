@@ -249,7 +249,10 @@ add_repl_test(conditional_term-guard_without_a_value_negated
 	"overflow off. f() := (0:bv[1]/0 != 0 && 0:bv[1]). valid !(f() = 0)"
 	"%1: T[\r\n]" REQUIRES bv)
 # a replacement does not cross a term quantifier: the call under fex is
-# its own occurrence (and a call by cases there is refused)
+# its own occurrence (and a call by cases there is refused). The design's
+# answer is F: f(1) has no value, so the join over x has none and the atom
+# is false. The refusal stays until joins and meets over a call by cases
+# are implemented (report, Q9).
 add_repl_test(conditional_term-call_under_fex_is_its_own
 	"overflow off. f(x:bv[1]) := x = 0 && 0:bv[1]. sat f(x)' != (fex x:bv[1] f(x))"
 	"stands under fall or fex" ${_err} REQUIRES bv)
