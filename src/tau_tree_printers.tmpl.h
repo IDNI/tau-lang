@@ -1108,48 +1108,54 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		};
 		return true;
 	};
-	// Whether the atom @p atom holds the bound variable @p var together
-	// with something that carries a type when printed (a `{ ... }`
-	// constant, an annotation, a stream), and no cast.
-	auto atom_types_var = [&](tref atom, tref var) {
-		bool has_var = false, typed_part = false;
-		// the bound variable by its name: its occurrences need not be
-		// the binder node itself
+	// Whether the body @p body of a quantifier gives its bound variable
+	// @p var its type back when the text is read without the binder's
+	// annotation. Inference gives a variable one type in its scope, taken
+	// from an atom where it stands beside something typed: a `{ ... }`
+	// constant, an annotation, a stream, or a cast (of its target type).
+	// The operand of a cast is a typing scope of its own, typed before the
+	// atom around it: an occurrence of the variable there takes nothing
+	// from outside the cast, so the binder needs its annotation
+	// (`all b1:bv[1] (bv[2]) b1 = 0 && b1 = i[0]:bv[1]`).
+	auto body_types_binder = [&](tref body, tref var) {
 		const auto& v = get(var);
 		const std::string name = v.has_child() && v[0].is(var_name)
 			? v[0].get_string() : std::string();
-		std::vector<tref> todo{ atom };
-		while (!todo.empty()) {
-			tref n = todo.back();
-			todo.pop_back();
-			const auto& c = get(n);
-			if (c.is(bf_cast)) return false;
-			if (c.is(variable) && c.has_child() && c[0].is(var_name)
-				&& !name.empty() && c[0].get_string() == name)
-					has_var = true;
-			else if (c.is(ba_constant) || c.is(typed)
-				|| (c.is(variable) && c.has_child()
-					&& c[0].is(io_var))) typed_part = true;
-			for (tref ch : c.children()) todo.push_back(ch);
-		}
-		return has_var && typed_part;
-	};
-	// Whether an atom of the quantifier body @p body gives the bound
-	// variable @p var its type when the text is read back: inference gives
-	// a variable one type throughout its scope.
-	auto body_types_binder = [&](tref body, tref var) {
+		if (name.empty()) return false;
+		auto is_var = [&](const tau& d) {
+			return d.is(variable) && d.has_child() && d[0].is(var_name)
+				&& d[0].get_string() == name;
+		};
+		bool given = false, under_cast = false;
 		std::vector<tref> todo{ body };
 		while (!todo.empty()) {
 			tref n = todo.back();
 			todo.pop_back();
 			const auto& c = get(n);
-			if (is_atom(c.get_type())) {
-				if (atom_types_var(n, var)) return true;
+			if (!is_atom(c.get_type())) {
+				for (tref ch : c.children()) todo.push_back(ch);
 				continue;
 			}
-			for (tref ch : c.children()) todo.push_back(ch);
+			bool has_var = false, typed_part = false;
+			std::vector<std::pair<tref, bool>> parts{ { n, false } };
+			while (!parts.empty()) {
+				auto [m, in_cast] = parts.back();
+				parts.pop_back();
+				const auto& d = get(m);
+				if (is_var(d)) {
+					if (in_cast) under_cast = true;
+					else has_var = true;
+					continue;
+				}
+				if (!in_cast && (d.is(ba_constant) || d.is(typed)
+					|| d.is(bf_cast) || (d.is(variable) && d.has_child()
+						&& d[0].is(io_var)))) typed_part = true;
+				for (tref ch : d.children())
+					parts.push_back({ ch, in_cast || d.is(bf_cast) });
+			}
+			if (has_var && typed_part) given = true;
 		}
-		return false;
+		return given && !under_cast;
 	};
 	auto on_leave = [&](tref ref, tref parent) {
 		const auto& t = get(ref);
@@ -1207,12 +1213,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// A time variable (`t` of `o1[t]`, `n` of `f[n]`) is
 				// written without one: the grammar has no type there.
 				// A binder (`all x:bv[1] ...`) prints its type when its
-				// body does not give it back: without it the text
-				// quantifies over tau. Read back, a bound variable takes
-				// the type of anything typed in an atom it occurs in (a
-				// `{ ... }` constant, a stream, an annotation), so
-				// `ex b1 b1 != { 1 }:qlt` needs none; a cast passes no
-				// type on.
+				// body does not give it back (body_types_binder): without
+				// it the text quantifies over tau. `ex b1 b1 != { 1 }:qlt`
+				// and `ex b1 b1 = (bv[2]) i[0]:bv[1]` need none.
 				const bool binder = (pnt == wff_all || pnt == wff_ex
 					|| pnt == bf_fall || pnt == bf_fex)
 					&& !body_types_binder(get(parent)[1].get(), ref);
