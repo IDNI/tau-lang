@@ -81,7 +81,20 @@ TEST_SUITE("bounded_call") {
 		// without an init), the killed child stays a zombie, and kill(pid, 0)
 		// still succeeds on a zombie: the check below then failed although
 		// the child was dead. So this process adopts the orphan and reaps it.
-		::prctl(PR_SET_CHILD_SUBREAPER, 1);
+		// The setting found is put back when the case ends, also when a
+		// REQUIRE below ends it early.
+		struct adopt_orphans {
+			int before = 0;
+			bool on = false;
+			adopt_orphans() {
+				on = ::prctl(PR_GET_CHILD_SUBREAPER, &before) == 0
+					&& ::prctl(PR_SET_CHILD_SUBREAPER, 1) == 0;
+			}
+			~adopt_orphans() {
+				if (on) ::prctl(PR_SET_CHILD_SUBREAPER, before);
+			}
+		} adopt;
+		REQUIRE( adopt.on );
 #endif
 		int p[2];
 		REQUIRE( ::pipe(p) == 0 );
@@ -111,11 +124,13 @@ TEST_SUITE("bounded_call") {
 				std::chrono::milliseconds(100));
 		}
 		CHECK( gone );
-		if (!gone) ::kill(child, SIGKILL);
-		::close(p[0]); ::close(p[1]);
+		if (!gone) {
+			::kill(child, SIGKILL);
 #ifdef __linux__
-		::prctl(PR_SET_CHILD_SUBREAPER, 0);
+			::waitpid(child, nullptr, 0); // adopted above: do not leave a zombie
 #endif
+		}
+		::close(p[0]); ::close(p[1]);
 	}
 #endif
 
