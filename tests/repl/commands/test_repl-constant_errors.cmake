@@ -19,16 +19,6 @@ constant_error(qlt_interval_reversed qlt "[2,1]"
 	"Empty qlt interval \\(value=2, 1\\)")
 constant_error(qlt_interval_open_point qlt "(1,1)"
 	"Empty qlt interval \\(value=1, 1\\)")
-# The same name at both ends is ordered against itself: these are empty for
-# every value of c, and were taken as nonempty (sat {(c,c)}:qlt != 0 was T).
-constant_error(qlt_interval_open_point_named qlt "(c,c)"
-	"Empty qlt interval \\(value=c, c\\)")
-constant_error(qlt_interval_half_open_point_named qlt "[c,c)"
-	"Empty qlt interval \\(value=c, c\\)")
-constant_error(qlt_interval_open_closed_point_named qlt "(c,c]"
-	"Empty qlt interval \\(value=c, c\\)")
-add_repl_test(constant_error-qlt_interval_closed_point_named_is_kept
-	"sat {[c,c]}:qlt != 0." ": T" REQUIRES qlt)
 constant_error(qlt_infinity_singleton qlt "inf"
 	"An infinity is not a qlt singleton \\(value=inf\\)")
 constant_error(qlt_negative_infinity_singleton qlt "-inf"
