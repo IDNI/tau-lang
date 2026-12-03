@@ -3,6 +3,7 @@
 #include "test_init.h"
 #include "bounded_call.h"
 
+#include <cerrno>
 #include <cstdlib>
 #include <sstream>
 #include <thread>
@@ -91,10 +92,15 @@ TEST_SUITE("bounded_call") {
 					&& ::prctl(PR_SET_CHILD_SUBREAPER, 1) == 0;
 			}
 			~adopt_orphans() {
-				if (on) ::prctl(PR_SET_CHILD_SUBREAPER, before);
+				// a setting that cannot be put back would change every
+				// later case of this process: stop here rather than go on
+				if (on && ::prctl(PR_SET_CHILD_SUBREAPER, before) != 0)
+					std::abort();
 			}
 		} adopt;
-		REQUIRE( adopt.on );
+		// Where the kernel or a sandbox refuses the setting (before
+		// Linux 3.4, or EPERM), the case goes on as it did before: it
+		// then sees a child that process 1 reaps.
 #endif
 		int p[2];
 		REQUIRE( ::pipe(p) == 0 );
@@ -118,7 +124,8 @@ TEST_SUITE("bounded_call") {
 		for (int i = 0; i < 50 && !gone; ++i) {
 			gone = ::kill(child, 0) != 0;
 #ifdef __linux__
-			gone = gone || ::waitpid(child, nullptr, WNOHANG) == child;
+			gone = gone || (adopt.on
+				&& ::waitpid(child, nullptr, WNOHANG) == child);
 #endif
 			if (!gone) std::this_thread::sleep_for(
 				std::chrono::milliseconds(100));
@@ -127,7 +134,9 @@ TEST_SUITE("bounded_call") {
 		if (!gone) {
 			::kill(child, SIGKILL);
 #ifdef __linux__
-			::waitpid(child, nullptr, 0); // adopted above: do not leave a zombie
+			// adopted above: do not leave a zombie
+			if (adopt.on)
+				while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR);
 #endif
 		}
 		::close(p[0]); ::close(p[1]);
