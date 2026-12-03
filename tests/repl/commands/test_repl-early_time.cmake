@@ -490,3 +490,16 @@ add_repl_test(early_time-explicit_refuses_typed_parameter
 	"explicit p(x:sbf) := x = 0. G p(o1[t])"
 	"${_calls}p\\(o1\\[t\\]\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# tenth review: a call inside a tau constant, whose contents the parser
+# keeps as text (877ce5bfa printed `always o1[t] = { {h(x):=x=0.
+# h(0).}:tau != 0. }:tau.`)
+add_repl_test(early_time-explicit_refuses_call_in_a_tau_constant
+	"explicit G (o1[t-1] = {{h(x):=x=0. h(0).}:tau != 0.}:tau)"
+	"${_calls}h\\(0\\)${_calls_end}"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# the control: a nested tau constant without a call is rewritten as before
+# (passes on 877ce5bfa too)
+add_repl_test(early_time-explicit_tau_constant_without_call_kept
+	"explicit G (o1[t-1] = {{o2[t] = 0.}:tau != 0.}:tau)"
+	"always o1\\[t\\] = \\{ \\{o2\\[t\\] = 0\\.\\}:tau != 0\\. \\}:tau\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
