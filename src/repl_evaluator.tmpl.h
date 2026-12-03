@@ -200,7 +200,9 @@ tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 	else if (tau::get(n).is(tau::history)) {
 		if (auto check = history_retrieve(n); check) {
 			const auto& h = check.value().first;
-			if (tau::get(h).is(nt)) return h->get();
+			if (tau::get(h).is(nt))
+				return history_usable(h->get(), tau::get(n).to_str())
+					? h->get() : nullptr;
 			else if (!suppress_error)
 				print_error(code::invalid_argument,
 					"Argument has a wrong type");
@@ -395,6 +397,8 @@ std::optional<std::pair<size_t, tref>>
 		case tau::history:
 			if (auto check = history_retrieve(n); check) {
 				auto [value, _] = check.value();
+				if (!history_usable(value->get(),
+					tau::get(n | tt::ref).to_str())) return {};
 				nt = tt(value) | tt::nt;
 				r = value->get();
 				break;

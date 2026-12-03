@@ -645,6 +645,19 @@ add_repl_test(overflow_cmd-review7_history_binder_width_under_on
 add_repl_test(overflow_cmd-review7_history_constant_with_a_directive
 	"{overflow off. ex x ex z (x={1}:bv[2] && z={5}:bv[3] && (x+x)' <= z)}:tau = 1. set bv-widening on. valid (%1) && T"
 	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+# 2b. min and max mean the same in both modes; the whole-argument use of
+# an entry is checked like the use inside a formula
+add_repl_test(overflow_cmd-review7_history_min_in_both_modes
+	"min(x:bv[2],y:bv[2])=z:bv[2]. overflow off. sat (%1) && T"
+	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_refused
+	"x:bv[2]/y:bv[2]={3}:bv[2] && y=0. overflow off. sat %1"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:"
+	REQUIRES bv)
+# the same entry under `overflow on` is the modular formula: x/0 is all ones
+add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_on
+	"x:bv[2]/y:bv[2]={3}:bv[2] && y=0. sat %1"
+	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 # an exact entry over the members of a tuple, flattened, keeps its mark:
 # the widening leaves it alone
 add_repl_test(overflow_cmd-review7_history_tuple_members_under_widening
