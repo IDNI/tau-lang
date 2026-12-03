@@ -524,9 +524,31 @@ struct interpreter : live_registry<interpreter<node>> {
 
 	/// @brief The value of an input as the run reads it: each
 	/// uninterpreted constant it names, inside its `{ }` blocks too, at
-	/// the value the run chose. A constant the run has not chosen is chosen
-	/// first (choose_constant_at_first_sight).
+	/// the value the run chose.
 	result<tref> read_input_constants(tref value);
+
+	/// @brief Whether the run can read the tau-typed input whose text as
+	/// written is @p as_written (local definitions and main formula): an
+	/// error when it names a constant the run has chosen with another
+	/// type, or one the specification reads that the run has no value for.
+	/// read() refuses such an input and asks for another; the run goes on.
+	result<bool> check_input_constants(tref as_written) const;
+
+	/// @brief The value of the tau-typed input whose text as written is
+	/// @p as_written, when a local definition of it reads a constant the
+	/// run has chosen: the text with the values in it and its definitions
+	/// applied. The value parsed from the line keeps its definitions apart
+	/// from its main formula, where no reader of the value finds the
+	/// constant. nullptr when no definition reads one.
+	tref input_definitions_at_the_values(tref as_written, size_t type) const;
+
+	/// @brief The text as written of an input of the current step that is
+	/// false as the run reads it (its constants at the run's values) and
+	/// names a stream as written; nullptr when there is none.
+	tref input_false_at_the_values() const;
+	/// The inputs of the current step whose value was built from their text
+	/// (input_definitions_at_the_values), each with its main as written.
+	std::vector<std::pair<htref, htref>> inputs_from_text_;
 
 	/// @brief The input @p fm came from as written, before the run's values
 	/// of its constants were put in it (read_input_constants); nullptr
