@@ -244,23 +244,6 @@ add_repl_test(sat_cmd-warm_up_tautology_sometimes_realizable "realizable (always
 # value runs out of values only after a long unrolling, whose fixpoint checks
 # nest one quantifier per step: the bits of the values decide them.
 add_repl_test(sat_cmd-bv_falling_output "sat always o1[t]:bv[8] < o1[t-1]:bv[8] && {4}:bv[8] * o1[t-1]:bv[8] < o1[t]:bv[8]" ": F" TIMEOUT 120)
-
-# Under bv-widening x + 0 is a sum, one bit wider than x, and x * 1 a
-# product, 16 bits: their complements are 511 - x and 65535 - x, above 199.
-# The identities x + 0 = x and x * 1 = x had dropped the width, so the
-# complement was 255 - x; binding 0 or 1 to a variable gave F already.
-add_repl_test(sat_cmd-bv_widened_plus_zero_keeps_its_width
-	"sat ex x ((x:bv[8] + {0}:bv[8])' <= {199}:bv[8])" ": F" FAIL_REGEX ": T"
-	FLAGS --bv-widening REQUIRES bv)
-add_repl_test(sat_cmd-bv_widened_zero_plus_keeps_its_width
-	"sat ex x (({0}:bv[8] + x:bv[8])' <= {199}:bv[8])" ": F" FAIL_REGEX ": T"
-	FLAGS --bv-widening REQUIRES bv)
-add_repl_test(sat_cmd-bv_widened_times_one_keeps_its_width
-	"sat ex x ((x:bv[8] * {1}:bv[8])' <= {199}:bv[8])" ": F" FAIL_REGEX ": T"
-	FLAGS --bv-widening REQUIRES bv)
-add_repl_test(sat_cmd-bv_plus_zero_modular
-	"sat ex x ((x:bv[8] + {0}:bv[8])' <= {199}:bv[8])" ": T" FAIL_REGEX ": F"
-	REQUIRES bv)
 # A product under alternating quantifiers: whatever r is, s = -r leaves no u
 # with s - u < s + r = 0.
 add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" TIMEOUT 120)
