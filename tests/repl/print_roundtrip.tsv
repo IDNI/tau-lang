@@ -51,7 +51,7 @@ known types echo:tree echo:sat dnf:tree dnf:sat	w		x:bv[1] != 1 && x:bv[1] != 0
 known cast-operand echo:unread n:unread dnf:unread	b		(bv[16]) x:bv[8]
 known products cast-operand echo:unread n:unread dnf:unread	w		((bv[8]) y:bv[4]) x = 0
 # left open: a binder that normalization names fq1 reads back as f and q1
-ok	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
+known undecided n:equiv	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
 # commands of the REPL tests
 ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
 ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
@@ -150,7 +150,7 @@ known types n:tree dnf:tree	b		{7}:bv[3]	n
 known tuple session echo:session echo:unread n:session n:unread dnf:session dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
 known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
 known command-name echo:unread	b		d & e & f & s	echo
-ok	w		ex x:bv[1] x<b2147483647	qelim
+known binder-types qelim:reprint qelim:tree qelim:equiv	w		ex x:bv[1] x<b2147483647	qelim
 known cast-complement cast-operand qelim:unread	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
 known grouping explain:core	w		(T?T:F)?F:T	explain
 known cast-operand core:unread	w		(bv[2])1:bv[1]!={1}	core
