@@ -4659,7 +4659,13 @@ A pair whose match pattern does not occur in the input is reported with a
 warning instead of silently leaving the input unchanged. An input that cannot
 be type-inferred at all (e.g. bitvector arithmetic without width annotations)
 is matched as parsed, so `s a + b = c [a / d]` substitutes `a` even though
-the expression carries no type information.
+the expression carries no type information. Its result is still typed as a
+whole, as far as the annotations in it determine the types, before anything
+in it is simplified: a conflict is rejected, and so is `&`, `|`, `'` or `^` on
+terms that the result makes `qlt` points
+(`s (a + b = c || x & x = z) [z / w:qlt]`). A result that can then be typed in
+full is simplified and stored like any other; one that cannot is stored as
+built, without simplification.
 Several bracket groups may follow the input: each group is applied to the
 result of the previous one, while the pairs inside a group stay simultaneous.
 So `s a | c [a / b] [b / d]` chains — the `b` introduced by the first group

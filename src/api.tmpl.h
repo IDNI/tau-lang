@@ -1231,26 +1231,34 @@ std::string api<node>::to_str(tref expression) {
 // Substitution
 // ------------------------------------------------------------
 
-// A substitution built with hooks off (by the caller's guard) is refused in
-// @p r when it puts a Boolean operator on points (qlt), and is otherwise
-// rebuilt with the hooks: they would fold a meet of two equal points to the
-// point before any check saw it (`x & y` with both replaced by `{2}:qlt`
-// became `{2}:qlt`).
+// The one place every substitution passes: the two overloads below end here,
+// and the REPL's `s` and `i` and the handle and string overloads end in one
+// of them. @p r holds the result as built with hooks off, so nothing in it
+// is folded yet. It is typed as a whole by the inference every parsed input
+// passes (without default types, as this API parses), and that inference
+// refuses a Boolean operator on points (qlt) wherever the type of the
+// operands comes from: an annotation, a definition, a history entry, the
+// other side of an equation. Only the typed result is rebuilt with the hooks.
+// A result that cannot be typed is an error and no tree: the hooks would
+// fold `{2}:qlt & {2}:qlt` to `{2}:qlt` and `k() & k() = k()` to T.
 template <NodeType node>
-void refold_unless_point_operation(result<tref>& r) {
+void type_then_fold(result<tref>& r) {
 	using tau = tree<node>;
 	if (!r.has_value() || !r.value()) return;
-	if (auto bad = point_operation_in<node>(r.value())) {
-		auto nm = ba_types<node>::name(bad->second);
+	tref built = r.value();
+	auto& defs = definitions<node>::instance();
+	tref typed = infer_ba_types<node>(built, defs.get_global_scope(),
+		defs.get_definition_heads(), { .use_defaults = false,
+			.diagnostics = &r.report() }).first;
+	if (!typed) {
 		// an error drops the value r holds
-		r.error(code::type_error, point_type_misuse_message(
-				nm.has_value() ? nm.value() : std::string("INVALID"),
-				false),
+		r.error(code::type_error,
+			"Substitution rejected: the result is not well-typed",
 			{{label::value, truncate_for_message(
-				tau::get(bad->first).to_str())}});
+				tau::get(built).to_str())}});
 		return;
 	}
-	r = tau::reget(r.value());
+	r = tau::reget(typed);
 }
 
 template <NodeType node>
@@ -1259,8 +1267,8 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		result<tref> r;
 		if (!expr || !that || !with)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		// built with hooks off, then checked and folded
-		// (refold_unless_point_operation)
+		// built with hooks off, then typed as a whole and folded
+		// (type_then_fold)
 		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		LOG_TRACE << "substitute/expr: " << LOG_FM(expr);
 		LOG_TRACE << "substitute/that: " << LOG_FM(that);
@@ -1277,7 +1285,7 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 			r = s;
 		}
 		hooks_off.reset();
-		refold_unless_point_operation<node>(r);
+		type_then_fold<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1289,8 +1297,8 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		result<tref> r;
 		if (!expr)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		// built with hooks off, then checked and folded
-		// (refold_unless_point_operation)
+		// built with hooks off, then typed as a whole and folded
+		// (type_then_fold)
 		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		// Validate every pair the way the single-pair overload does and
 		// collect the pairs into a structurally keyed map (matching compares
@@ -1314,7 +1322,7 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else    r = s;
 		hooks_off.reset();
-		refold_unless_point_operation<node>(r);
+		type_then_fold<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

@@ -229,6 +229,64 @@ add_repl_test(ba_qlt-subst_meet_of_equal_points_is_refused
 add_repl_test(ba_qlt-subst_uninferred_meet_of_points_is_refused
 	"subst (a+b=c && x:sbf & y:sbf = z:sbf) [a+b=c/T, x:sbf/{2}:qlt, y:sbf/{2}:qlt, z:sbf/{2}:qlt]"
 	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+# Round 5. The result of every substitution is typed as a whole before any
+# hook folds it, whatever the type of a point comes from: a definition, the
+# other side of an equation, a history entry, a stream, a tuple member, a
+# variable outside a quantifier. In each case below the input cannot be typed
+# in full (`a+b=c` has no width), and the tip before stored a result: `T`, or
+# a formula with the meet folded away, or a join or a complement of points.
+# No result line and no history entry may appear (`%` and a digit).
+set(_qlt_refused "The type :qlt is not a Boolean algebra")
+set(_qlt_stored "%[0-9]|Assertion|Segmentation")
+add_repl_test(ba_qlt-subst_meet_of_definition_calls_is_refused
+	"k() := {2}:qlt. i (a+b=c || x:sbf & y:sbf = z:sbf) [x:sbf/k(),y:sbf/k(),z:sbf/k()]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_typed_by_the_other_side_is_refused
+	"subst (a+b=c && x & y=z) [a+b=c/T,x/1,y/1,z/1:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_typed_by_a_variable_is_refused
+	"s (a+b=c || x & x = z) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-inst_meet_typed_by_a_variable_is_refused
+	"i (a+b=c || x & x = z) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_join_put_beside_a_point_is_refused
+	"s (a+b=c || x = z:qlt) [x / u | v]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_complement_put_beside_a_point_is_refused
+	"s (a+b=c || x = z:qlt) [x / u']. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_typed_by_a_stream_is_refused
+	"s (a+b=c || x & x = z) [z/i1[t]:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_under_a_quantifier_is_refused
+	"s (a+b=c || ex v (v & v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_beside_a_tuple_member_is_refused
+	"type P = {a: qlt, b: sbf}. s (a+b=c || ex p:P (z = p.a)) [z / u & u]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+# The first command stores the point `w`; the substitution may store nothing.
+add_repl_test(ba_qlt-subst_meet_typed_by_a_history_entry_is_refused
+	"w:qlt. s (a+b=c || x & x = z) [z/%1]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "%2|Assertion|Segmentation")
+# Two steps: a result that cannot be typed in full is kept as built, so the
+# meet is still there when the second step makes it a meet of points (the
+# first step folded `1 & 1` and the second answered T).
+add_repl_test(ba_qlt-subst_untyped_result_is_not_folded
+	"s (a+b=c && x & y = z) [x/1,y/1]"
+	"%1: a\\+b = c && 1[ &]*1 = z[\r\n]" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(ba_qlt-subst_meet_typed_in_a_second_step_is_refused
+	"s (a+b=c && x & y = z) [x/1,y/1]. s %1 [a+b=c/T, z/1:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "%2|Assertion|Segmentation")
+# Controls (the tip before answers the same): a comparison of points in an
+# input that cannot be typed is kept, and a result the substitution makes
+# typeable in full is folded.
+add_repl_test(ba_qlt-control-subst_keeps_a_point_comparison
+	"s (a+b=c || x < z) [z/w:qlt]"
+	"%1: a\\+b = c \\|\\| x < w[\r\n]" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(ba_qlt-control-subst_folds_what_it_makes_typeable
+	"subst (a+b=c && x & y=z) [a+b=c/T,x/1,y/1,z/1:sbf]"
+	"%1: T[\r\n]" NO_TRACE NO_FAIL_REGEX)
 # A typed 1 is a cell end: c below 1 depends on c.
 add_repl_test(ba_qlt-named_below_typed_one_stays
 	"subst ({c}:qlt < x:qlt) [x:qlt / 1]" "%[0-9]+: \\{ c \\}:qlt < \\{ 1 \\}:qlt[\r\n]"

@@ -548,7 +548,10 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// Substituted with hooks off: a hook could fold the result
 		// before the type check sees it (a meet of two equal qlt points
 		// collapsing to the point, a bare 0 read as a Boolean zero).
-		// Hooks run again once the result is inferred (reget below).
+		// The API types the result as a whole, as far as its text
+		// determines the types, and refuses it when it cannot (the one
+		// place of that check: type_then_fold). The hooks stay off
+		// here, so what comes back is typed and not folded.
 		auto r_res = [&] {
 			use_hooks_guard<node> hooks_off(false);
 			return tau_api::substitute(in, std::map<tref, tref>(
@@ -558,43 +561,35 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		if (!r_res.has_value()) { fail(r_res); return nullptr; }
 		print_warnings(r_res.report());
 		tref r = r_res.value();
-		// An input that could not be inferred is substituted as parsed
-		// and its result is not inferred either: a Boolean operator on
-		// points is refused here, before reget runs the hooks that would
-		// fold `{2} & {2}` to `{2}`.
-		if (r && !in_typed)
-			if (auto bad = point_operation_in<node>(r)) {
-				auto nm = ba_types<node>::name(bad->second);
-				print_error(code::type_error, point_type_misuse_message(
-					nm.has_value() ? nm.value()
-						: std::string("INVALID"), false),
-					{{label::value, truncate_for_message(
-						tau::get(bad->first).to_str())}});
-				return nullptr;
-			}
-		// Reject a result that no longer type-checks (e.g. an sbf
-		// subterm replaced by a bv one, or mismatched bv widths)
-		// instead of storing an ill-typed expression that every later
-		// inference-running command would fail on. Untyped expressions
+		if (!r) return r;
+		// The hooks run only on a result that is typed in full, with
+		// the default types. For an input that was typed, a result that
+		// is not (an sbf subterm replaced by a bv one, mismatched bv
+		// widths) is rejected instead of stored: every later command
+		// that runs inference would fail on it. Untyped expressions
 		// carry the default type and unannotated replacements are
 		// resolved by inference against their context, so only
-		// genuinely conflicting annotations are rejected. An input
-		// that already failed inference is left to the old behavior.
-		if (r && in_typed) {
-			auto inferred_r = tau_api::infer(r);
-			if (!inferred_r.has_value()) {
-				fail(inferred_r);
-				print_error(code::type_error,
-					"Substitution rejected: the result is not well-typed",
-					{{label::value, truncate_for_message(
-						tau::get(r).to_str())}});
-				return nullptr;
-			}
-			// keep the fully inferred result so the next group
-			// and later type-id sensitive commands (further
-			// subst, n, sat, ...) see resolved types
-			r = inferred_r.value();
+		// genuinely conflicting annotations are rejected.
+		auto inferred_r = tau_api::infer(r);
+		if (!inferred_r.has_value()) {
+			// An input that could not be typed in full (`a + b = c`
+			// without a width) may give a result that cannot be
+			// either: it is kept as built. No hook runs on it, so
+			// nothing in it is folded before a later substitution
+			// completes its types and it is checked again as a
+			// whole.
+			if (!in_typed) return r;
+			fail(inferred_r);
+			print_error(code::type_error,
+				"Substitution rejected: the result is not well-typed",
+				{{label::value, truncate_for_message(
+					tau::get(r).to_str())}});
+			return nullptr;
 		}
+		// keep the fully inferred result so the next group and later
+		// type-id sensitive commands (further subst, n, sat, ...) see
+		// resolved types
+		r = inferred_r.value();
 		return r ? tau::reget(r) : r;
 	};
 	auto step = [&](tref in, const trefs& pairs) -> tref {
