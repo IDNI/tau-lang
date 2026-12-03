@@ -29,12 +29,14 @@ static tref as_bv_constant(tref t) {
 	auto width = get_bv_width<node>(get_ba_type_tree<node>(type_id));
 	if (!width.has_value())
 		return note_pending_failure(std::move(width)), nullptr;
-	// with the hooks on the constant would fold back to bf_t
+	// with the hooks on the constant would fold back to bf_t; with them
+	// off the bf node takes no type from its child, so it is typed here
 	use_hooks_guard<node> raw(false);
 	typename node::constant value = { n.is(tau::bf_t)
 		? make_bitvector_top_elem(width.value())
 		: make_bitvector_bottom_elem(width.value()) };
-	return tau::build_bf_ba_constant(value, type_id);
+	return tau::get_typed(tau::bf,
+		tau::get_ba_constant(value, type_id), type_id);
 }
 
 
