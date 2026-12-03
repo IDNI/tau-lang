@@ -2,16 +2,26 @@
 # An ltlsynt that refuses a verdict call without --decompose=WANT, WANT
 # being TAU_STUB_DECOMPOSE (default no). It says what it got and exits 2,
 # so tau answers UNKNOWN; otherwise it runs the real ltlsynt found on PATH.
-# The game printout and --version go through unchecked.
+# The game printout and --version go through unchecked. When TAU_STUB_LOG
+# names a file, each call appends one line to it:
+#   call kind=verdict|game|version semantics=Mealy|Moore aiger=yes|no decompose=VALUE result=ok|refused
 want=${TAU_STUB_DECOMPOSE:-no}
-check=yes got=
+kind=verdict semantics=Mealy aiger=no got=
 for a in "$@"; do
 	case "$a" in
-		--print-game-hoa|--version) check=no ;;
+		--print-game-hoa) kind=game ;;
+		--version) kind=version ;;
+		--semantics=Moore) semantics=Moore ;;
+		--aiger) aiger=yes ;;
 		--decompose=*) got=${a#--decompose=} ;;
 	esac
 done
-if [ $check = yes ] && [ "$got" != "$want" ]; then
+result=ok
+[ $kind = verdict ] && [ "$got" != "$want" ] && result=refused
+if [ -n "$TAU_STUB_LOG" ]; then
+	echo "call kind=$kind semantics=$semantics aiger=$aiger decompose=${got:-unset} result=$result" >> "$TAU_STUB_LOG"
+fi
+if [ $result = refused ]; then
 	echo "decompose stub: --decompose=$want wanted, got '$got'" >&2
 	exit 2
 fi
