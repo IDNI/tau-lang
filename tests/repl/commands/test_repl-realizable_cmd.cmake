@@ -1513,6 +1513,39 @@ add_multiline_repl_test(realizable_cmd-control_constant_takes_the_value_its_cond
 	STDIN "run 1 steps G(o[t]:sbf=<:c> && <:c>+{a}:sbf=1 && o2[t]:sbf=<:c>+{a}:sbf).\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN")
 
+# Review of round 3, item 3. A `{ }` block that reads a constant is refused
+# at setup on every route. The check read the specification after it was
+# folded wherever the caller had not kept it as written: a history entry
+# (the block is gone from the normalized result), a specification file and
+# the string entry of the API. On those routes each of the four ways a
+# value is chosen broke the block's requirement at step 1: the default
+# (P = T, the value 0), 1, a written value, a computed one.
+foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "computed@{1}<<:c> && <:c><{2}@3/2")
+	string(REPLACE "@" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _p)
+	list(GET _parts 2 _v)
+	set(_spec "G(o[t]:qlt=<:c> && (${_p}) && ([t=1] -> {<:c>:qlt!={${_v}}:qlt}:tau!=0))")
+	add_multiline_repl_test(realizable_cmd-run_refuses_a_block_through_history_${_name}
+		"steps %[.].*block of the specification reads an uninterpreted constant"
+		STDIN "n ${_spec}.\\nrun 2 steps \\045.\\nq\\nq\\n"
+		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := ")
+	add_multiline_repl_test(realizable_cmd-control_run_refuses_a_block_inline_${_name}
+		"block of the specification reads an uninterpreted constant"
+		STDIN "run 2 steps ${_spec}.\\nq\\nq\\n"
+		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := ")
+	add_raw_repl_test(realizable_cmd-run_refuses_a_block_in_a_file_${_name}
+		"printf '${_spec}.\\n' > cnv_block_${_name}.tau && ${TAU_RUN} cnv_block_${_name}.tau -q < /dev/null; rm -f cnv_block_${_name}.tau"
+		"block of the specification reads an uninterpreted constant"
+		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := " REQUIRES hostfs)
+endforeach()
+# an update is such a route too: its block was folded when the input was
+# parsed, the update was applied at <:c> := 0, and o2[1] := 0 broke it
+add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant_is_refused
+	"block of the input reads an uninterpreted constant of the run.*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c> && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nF\\nF\\nq\\n"
+	FAIL_REGEX "pdated specification|o2\\[[0-9]\\] *:= ")
+
 # CONTROL, pinning today's refusal so that it is not forgotten: writing c
 # for ever wins, and realizable says T, but the run is refused also with c
 # replaced by 0 (the interpreter's own route, devel too).

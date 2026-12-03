@@ -107,6 +107,31 @@ std::shared_ptr<repl_pending_input_stream> find_repl_pending_input(
 	return nullptr;
 }
 
+template <NodeType node>
+static tref block_reading_constant(tref fm,
+	const std::vector<std::string>* names = nullptr);
+
+// The tau-typed input @p line as the user wrote it: its specification
+// (local definitions and main formula) with no construction hook run.
+// Parsed as an input it is folded, and what the folding decided is gone.
+// nullptr when the stream is not tau-typed, when the line has no `<` (it
+// names no uninterpreted constant, so nobody asks), or does not parse.
+template <NodeType node>
+static tref input_text_as_written(const std::string& line, size_t type) {
+	if constexpr (pack_has_tau_ba_v<node>) {
+		if (!is_tau_type<node>(type)
+			|| line.find('<') == std::string::npos) return nullptr;
+		// `{ v }:tau` is the value v
+		auto braced = split_braced_constant(line);
+		tau_spec<node> written;
+		written.keep_as_written();
+		if (!written.parse(braced ? braced->first : line)) return nullptr;
+		auto w = written.get();
+		return w.has_value() ? w.value() : nullptr;
+	}
+	return nullptr;
+}
+
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
 result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
@@ -163,6 +188,33 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			return r.with_assert_check_error(code::missing_type_information,
 				"failed to find the type for the stream",
 				{{label::name, get_var_name<node>(var)}});
+		}
+		// A `{ }` block inside a tau-typed input is decided when the input
+		// is parsed, with any uninterpreted constant free in it, and no
+		// later reader sees the block. For a constant of the run, which
+		// has one value, that decision can contradict the value: such an
+		// input is refused, as a specification with such a block is at
+		// setup (make_interpreter).
+		// the input as written, when the run has constants it could name
+		tref as_written = nullptr;
+		{
+			std::vector<std::string> names = constant_order_;
+			for (const auto& [c, _] : constants_)
+				if (tref u = tau::get(c->get()).find_top(is_uconst<node>))
+					names.push_back(tau::get(u).get_string());
+			if (!names.empty())
+				as_written = input_text_as_written<node>(line, type);
+			if (tref block = block_reading_constant<node>(as_written,
+				&names))
+			{
+				it->second->reject(stream_pos(time_step));
+				return r.with_error(code::unsupported_operation,
+					"a `{ }` block of the input reads an uninterpreted "
+					"constant of the run, which a run cannot yet hold at "
+					"the value it chose; the input is refused",
+					{{label::value, truncate_for_message(TAU_TO_STR(block))},
+					 {label::name, get_var_name<node>(var)}});
+			}
 		}
 		auto cnst = r.merge_take(ba_constants<node>::get_input(line,
 				get_ba_type_tree<node>(type)));
@@ -890,7 +942,7 @@ static trefs constants_of(tref fm) {
 // @p names, only a constant of one of these names counts.
 template <NodeType node>
 static tref block_reading_constant(tref fm,
-	const std::vector<std::string>* names = nullptr)
+	const std::vector<std::string>* names)
 {
 	using tau = tree<node>;
 	if (!fm) return nullptr;

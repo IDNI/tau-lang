@@ -1060,4 +1060,19 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		REQUIRE(o2.has_value());
 		CHECK(o2.value() == "0");
 	}
+
+	// The string entry hands the run its specification before anything
+	// folds it: a `{ }` block that reads a constant is still in it, and the
+	// run is refused as the REPL's `run` refuses it. Read folded first, the
+	// block was gone and the run chose <:c> := 0 against it.
+	TEST_CASE("[IAX-CONST-04] the string entry refuses a block that reads "
+		"a constant")
+	{
+		auto i = api<node_t>::get_interpreter(std::string(
+			"always (o1[t]:sbf = <:c> "
+			"&& ([t = 1] -> { <:c>:sbf != 0 }:tau != 0))."));
+		CHECK_FALSE(i.has_value());
+		CHECK(report_text(i).find("block of the specification reads an "
+			"uninterpreted constant") != std::string::npos);
+	}
 }
