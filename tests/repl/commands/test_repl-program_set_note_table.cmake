@@ -62,13 +62,10 @@ note_verdict(T12_respond_to_nonzero_inputs
 	"{ G(${_x} != 0 -> F(${_y} = 1)) }:tau & { F(${_y} = 1) }:tau'" T)
 note_verdict(T13_recurring_entails_eventually
 	"{ G F(${_y} = 1) }:tau & { F(${_y} = 1) }:tau'" F)
-# T14: some interpretation of <:c> works (c = 0), not all do
+# T14: a parameter is never quantified, and c = 0 is one of its values
 add_repl_test(program_set_note-T14_some_parameter
 	"realizable { G(${_x} & <:c> = 0) }:tau" ": T\n" NO_TRACE
-	ENV TAU_LTL_PARAMETERS=existential REQUIRES ltlsynt sbf)
-add_repl_test(program_set_note-T14_every_parameter
-	"realizable { G(${_x} & <:c> = 0) }:tau" ": F\n" NO_TRACE
-	ENV TAU_LTL_PARAMETERS=universal REQUIRES ltlsynt sbf)
+	REQUIRES ltlsynt sbf)
 note_verdict(T15_complement_of_everything
 	"({ ${_y0} = 1 }:tau | { ${_y0} = 1 }:tau')'" F)
 note_verdict(T15_complement_of_everything_reading_i1
