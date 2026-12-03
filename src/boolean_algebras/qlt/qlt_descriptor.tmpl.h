@@ -232,9 +232,8 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
-	 * @brief The simplest rational between @p lo and @p hi
-	 * (qlt_rational::between), one above @p lo or below @p hi when only
-	 * one is given, 0 when neither is.
+	 * @brief The rational halfway between @p lo and @p hi, one above
+	 * @p lo or below @p hi when only one is given, 0 when neither is.
 	 * @param ba_type Type id the returned constant carries.
 	 * @param lo Lower singleton constant, or nullptr.
 	 * @param hi Upper singleton constant, or nullptr.
@@ -254,7 +253,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		if (lo && hi) {
 			auto a = point(lo), b = point(hi);
 			if (!a || !b) return nullptr;
-			v = a->between(*b);
+			v = a->midpoint(*b);
 		} else if (lo || hi) {
 			auto a = point(lo ? lo : hi);
 			if (!a) return nullptr;

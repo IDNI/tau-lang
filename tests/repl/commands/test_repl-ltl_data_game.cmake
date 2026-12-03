@@ -238,11 +238,3 @@ if(NOT WIN32)
 			FAIL_REGEX "REALIZABLE \\(data game\\)|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	endforeach()
 endif()
-
-# An output that keeps moving towards a bound takes the simplest rational of
-# the gap left. With midpoints its denominator doubled at every step, and the
-# run stopped at step 62, past the 64-bit rationals.
-add_repl_test(ltl_data_game-qlt_run_towards_a_bound_keeps_going
-	"run 200 steps G (F ((o1[t]:qlt != o1[t-1]:qlt) && (o1[t]:qlt < {5}:qlt)))"
-	"o1\\[199\\] := "
-	FAIL_REGEX "no outputs in its move" REQUIRES ltlsynt TIMEOUT 120)

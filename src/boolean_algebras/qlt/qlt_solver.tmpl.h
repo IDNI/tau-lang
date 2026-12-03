@@ -37,9 +37,7 @@ std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
 				return lo;
 			continue; // empty degenerate interval
 		}
-		// the simplest rational of the gap: a value picked again and
-		// again from a gap that narrows must not double in size
-		return lo.between(hi);
+		return lo.midpoint(hi);
 	}
 	return {};
 }
@@ -77,9 +75,6 @@ inline qlt_rational floor_int(const qlt_rational& r) {
 
 // A rational strictly inside (lo, hi) -- either side optional (unbounded) --
 // not contained in `used`. Integers are preferred for readable models.
-// Past the integers it is the simplest rational of the gap
-// (qlt_rational::between), so a value that keeps moving towards a bound grows
-// by one in its denominator and not by one bit.
 inline std::optional<qlt_rational> pick_between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi,
@@ -99,20 +94,11 @@ inline std::optional<qlt_rational> pick_between(
 	for (size_t i = 0; i <= used.size() && inside(c); ++i, c = c.add(step))
 		if (!is_used(c)) return c;
 	// An unbounded side has a free integer among the first ones past it;
-	// bounded on both sides, take the simplest rational of the gap, and when
-	// it is in use the simplest of each part beside it, breadth first. Each
-	// value in use splits one gap, so at most 2 |used| + 1 gaps are looked
-	// at.
+	// bounded on both sides, bisect towards lo.
 	if (!lo || !hi) return std::nullopt;
-	std::vector<std::pair<qlt_rational, qlt_rational>> gaps{ { *lo, *hi } };
-	for (size_t k = 0; k < gaps.size(); ++k) {
-		const auto [a, b] = gaps[k];
-		const qlt_rational m = a.between(b);
-		if (!is_used(m)) return m;
-		gaps.push_back({ a, m });
-		gaps.push_back({ m, b });
-	}
-	return std::nullopt;
+	auto m = lo->midpoint(*hi);
+	while (is_used(m)) m = lo->midpoint(m);
+	return m;
 }
 
 } // namespace qlt_dlo_detail
