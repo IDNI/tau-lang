@@ -1091,7 +1091,27 @@ struct off_typer {
 		if (free.size() != 1) return;
 		const size_t g = free[0];
 		const size_t fam = segs[g].type;
-		const size_t cap = std::min<size_t>(pack_type_max_width<node>(fam), 256);
+		// Every width a constraint computes from W(g) is a piecewise
+		// linear function of W(g) with integer slopes, whose constant
+		// parts and break points are sums of the term's own constants:
+		// the widths already known, the shift amounts and one bit per
+		// `+`. Past their sum B two sides that differ are distinct
+		// linear functions, which do not meet again, and two sides that
+		// agree there agree at every larger width too. So every solution
+		// is at most B, or else B + 1 and B + 2 are both solutions: the
+		// search up to B + 2 (and the cap) finds whether exactly one
+		// width fits, with no cutoff that could miss a second one.
+		size_t bound = 2;
+		for (size_t h = 0; h < segs.size(); ++h)
+			if (find(h) == h && resolved(h))
+				if (auto wh = width(h); wh)
+					bound = off_detail::sat_add(bound, *wh);
+		for (const auto& c : cons) {
+			if (c.k == c_shl) bound = off_detail::sat_add(bound, c.amount);
+			if (c.k == c_add) bound = off_detail::sat_add(bound, 1);
+		}
+		const size_t cap = std::min<size_t>(
+			pack_type_max_width<node>(fam), bound);
 		std::optional<size_t> found;
 		size_t count = 0;
 		const auto saved_up = up;
