@@ -1711,10 +1711,17 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.session_type_defs = &type_defs,
 		.as_written = &as_written
 	};
+	// Type inference records the streams and types it reads in the
+	// session as it goes: a line it refuses must leave the session as it
+	// was.
+	const io_context<node> io_before = *defs.get_io_context();
+	const subtree_map<node, size_t> scope_before = *defs.get_global_scope();
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);
 	cli_as_written_ = as_written ? tau::geth(as_written) : htref{};
 	if (!bound) {
+		*defs.get_io_context() = io_before;
+		*defs.get_global_scope() = scope_before;
 		error = true;
 		if (!r.has_error())
 			r.error(code::parse_error, messages::failed_to_parse_spec);

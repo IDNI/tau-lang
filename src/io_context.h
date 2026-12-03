@@ -248,9 +248,10 @@ struct file_input_stream : public serialized_constant_input_stream {
 	/** @brief Rebuild by reopening the file from the beginning; a failed
 	 *  reopen is not reported. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
-	/** @brief Read the next line from the file; "" at end of file, the
-	 *  quiet end of the run; `std::nullopt` when the file never opened or
-	 *  a read fails. */
+	/** @brief Read the next line from the file, without a trailing "\r";
+	 *  "" at end of file or at a blank row that only blank rows follow, the
+	 *  quiet end of the run; `std::nullopt`, with a pending report, when the
+	 *  file never opened, a read fails or a blank row comes before a value. */
 	virtual std::optional<std::string> get() override;
 	/** @brief Read the row of @p time_point: the first read takes the first
 	 *  row, and each step after it has a row of its own, skipped when the

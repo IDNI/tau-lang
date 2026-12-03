@@ -145,6 +145,33 @@ add_raw_repl_test(cli-input_and_output_on_one_file_refused
 add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
 	"printf 'keep me\\n' > cli_upd_io.txt && printf 'i5 : bv[8] := in file(\"cli_upd_io.txt\").\\no5 : bv[8] := out file(\"cli_upd_io.txt\").\\nrun 2 steps u[t] = i1[t]\\n(o5[t]:bv[8] = i5[t]:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io.txt); rm -f cli_upd_io.txt"
 	"no update was performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
+# The same for an update the data game plays: a U has no step-by-step
+# continuation.
+add_raw_repl_test(cli-update_by_data_game_input_and_output_on_one_file_refused
+	"printf '1\\n0\\n1\\n' > cli_upd_io2.txt && printf 'i5 : sbf := in file(\"cli_upd_io2.txt\").\\no5 : sbf := out file(\"cli_upd_io2.txt\").\\nrun 3 steps u[t] = i1[t] && o1[t]:sbf = 0\\n(o5[t]:sbf = i5[t]:sbf U o1[t]:sbf = 1)\\nF\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io2.txt | tr '\\n' ' '); rm -f cli_upd_io2.txt"
+	"an input and an output stream name the same file[^~]*kept=1 0 1" NO_FAIL_REGEX REQUIRES hostfs)
+# A refused redeclaration of a stream changes nothing: the file input stays.
+add_raw_repl_test(cli-refused_stream_redeclaration_keeps_the_stream
+	"printf '1\\n' > cli_redecl.txt && printf 'i2 : bv[8] := in file(\"cli_redecl.txt\").\\ni2 : sbf := in console.\\nrun 1 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nq\\n' | ${TAU_RUN} -X; rm -f cli_redecl.txt"
+	"Incompatible type information[^~]*o2\\[0\\] := 1" FAIL_REGEX "i2\\[0\\] : " REQUIRES hostfs bv)
+
+# A blank row is the end of an input file only when no value follows it; a
+# CRLF file's rows end in "\r" on every platform.
+add_raw_repl_test(cli-input_file_blank_row_before_a_value_fails
+	"printf '1\\n\\n3\\n' > cli_blank.txt && printf 'i2 : bv[8] := in file(\"cli_blank.txt\").\\nrun 3 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_blank.txt; echo rc=$r"
+	"blank row before a value[^~]*rc=1" FAIL_REGEX "o2\\[1\\] := " REQUIRES hostfs bv)
+add_raw_repl_test(cli-input_file_trailing_blank_rows_end_the_input
+	"printf '1\\n2\\n\\n \\n' > cli_blank2.txt && printf 'i2 : bv[8] := in file(\"cli_blank2.txt\").\\nrun 4 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_blank2.txt; echo rc=$r"
+	"o2\\[1\\] := 2[^~]*rc=0" FAIL_REGEX "blank row|o2\\[2\\] := " REQUIRES hostfs bv)
+add_raw_repl_test(cli-input_file_crlf_rows
+	"printf '1\\r\\n0\\r\\n\\r\\n' > cli_crlf.txt && printf 'i1 : sbf := in file(\"cli_crlf.txt\").\\nrun 3 steps always o1[t]:sbf = i1[t]:sbf\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_crlf.txt; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "Syntax Error" REQUIRES hostfs)
+
+# A row of a tau input file that holds an open formula is an error of the
+# run, as on the console, not the end of its input.
+add_raw_repl_test(cli-input_file_open_formula_fails
+	"printf 'T\\nx = 0\\nT\\n' > cli_open.txt && printf 'i1 : tau := in file(\"cli_open.txt\").\\nrun 3 steps always o1[t]:tau = i1[t]:tau\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open.txt; echo rc=$r"
+	"open Tau formula[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
 
 # The first read of an input file takes its first row, and each step after it
 # has a row of its own: step 1 ignores i1, so row 1 is skipped with it.

@@ -668,6 +668,56 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 #endif
 	}
 
+	// A dry run registers none of the streams the update names: a later
+	// update may give such a stream another type.
+	TEST_CASE("[IAX-PWR-17] can_extend leaves the io context as it was") {
+		auto i = make("o1[t]:sbf = i1[t]:sbf.");
+		REQUIRE(i.has_value());
+		const size_t outputs = i->ctx.outputs.size();
+		const size_t inputs = i->ctx.inputs.size();
+		tref psi = parse_formula("o7[t]:sbf = i7[t]:sbf");
+		REQUIRE(psi != nullptr);
+		auto ok_r = i->can_extend(psi);
+		REQUIRE(ok_r.has_value());
+		CHECK(ok_r.value());
+		CHECK(i->ctx.outputs.size() == outputs);
+		CHECK(i->ctx.inputs.size() == inputs);
+		// update() commits the streams of the plan it accepts
+		auto update_r = i->update(psi);
+		REQUIRE(update_r.has_value());
+		REQUIRE(update_r.value());
+		CHECK(i->ctx.outputs.size() == outputs + 1);
+		CHECK(i->ctx.inputs.size() == inputs + 1);
+	}
+
+	// A failed step commits nothing to memory: a step at the same time
+	// point with other inputs does not read the values of the failed one.
+	TEST_CASE("[IAX-PWR-18] a failed step leaves the memory as it was") {
+		auto i = make("o1[t]:sbf = i1[t]:sbf.");
+		REQUIRE(i.has_value());
+		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		tref i1 = build_in_var_at_n<node_t>("i1", 0, tid);
+		tref o1 = build_out_var_at_n<node_t>("o1", 0, tid);
+		const size_t before = i->memory.size();
+		// a value given for the output that the spec does not allow
+		assignment<node_t> clash;
+		clash[i1] = tau::_0(tid);
+		clash[o1] = tau::_1(tid);
+		REQUIRE(!i->step(clash).has_value());
+		CHECK(i->time_point == 0);
+		CHECK(i->memory.size() == before);
+		CHECK(!i->memory.contains(i1));
+		CHECK(!i->memory.contains(o1));
+		assignment<node_t> one;
+		one[i1] = tau::_1(tid);
+		auto sr = i->step(one);
+		REQUIRE(sr.has_value());
+		auto [out, _] = sr.value();
+		REQUIRE(out.has_value());
+		REQUIRE(out->contains(o1));
+		CHECK(tau::get(out->at(o1)).equals_1());
+	}
+
 	// IN-M2: a part with several revision alternatives is executed as its
 	// FIRST solvable alternative. admissible_outputs() and current_spec()
 	// used to report the disjunction of all alternatives, admitting
