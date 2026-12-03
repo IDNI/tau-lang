@@ -1136,7 +1136,9 @@ struct eliminator {
 					args(n.first());
 					path.pop_back();
 					if (found) return;
-					if (amount) {
+					// the owner's rule on shift amounts is a rule of
+					// `overflow off`: under `on` any amount is allowed
+					if (amount && off) {
 						fail("`" + off_str<node>(t) + "` is a shift amount: "
 							"under overflow off only a constant amount is "
 							"supported for now. Write the amount as one "

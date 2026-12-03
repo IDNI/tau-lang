@@ -212,3 +212,8 @@ add_repl_test(function_elimination-written_tie_in_history
 add_repl_test(function_elimination-warning_without_ties
 	"overflow off. g(x:bv[2]) := x + {1}:bv[2]. f(x:bv[2]) := (g(x) = {1}:bv[3] && x)"
 	"f has no value when !\\(\\(bv\\[3\\]\\) x[+]\\(bv\\[3\\]\\) [{] 1 [}]:bv\\[2\\] = [{] 1 [}]:bv\\[3\\]\\)[\r\n]" REQUIRES bv)
+# Second review, 4: the rule that a shift amount is a written constant is
+# a rule of `overflow off`; under `on` a call is an amount like any term
+add_repl_test(function_elimination-shift_by_a_call_under_on
+	"k() := 0:bv[1] || 1:bv[1]. sat 1:bv[1] << k() = 1:bv[1]"
+	"%1: T[\r\n]" REQUIRES bv)
