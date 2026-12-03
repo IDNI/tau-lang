@@ -318,6 +318,15 @@ add_test(NAME test_repl-early_time-explicit_corpus_checker_self_test
 		-P "${CMAKE_CURRENT_LIST_DIR}/../check_explicit_verdicts.cmake")
 set_tests_properties(test_repl-early_time-explicit_corpus_checker_self_test
 	PROPERTIES PASS_REGULAR_EXPRESSION "rewritten to REFUSED, then printed T\\., not refused")
+# two numbered answers to one command are no verdict (seventh review: `%1:
+# F` then `%2: T` passed where F was expected)
+add_test(NAME test_repl-early_time-explicit_corpus_checker_two_verdicts
+	COMMAND ${CMAKE_COMMAND}
+		"-DTAU_SCRIPT=${CMAKE_CURRENT_LIST_DIR}/../explicit_mock_tau.cmake"
+		"-DCORPUS=${CMAKE_CURRENT_LIST_DIR}/../explicit_mock_corpus_two.txt"
+		-P "${CMAKE_CURRENT_LIST_DIR}/../check_explicit_verdicts.cmake")
+set_tests_properties(test_repl-early_time-explicit_corpus_checker_two_verdicts
+	PROPERTIES PASS_REGULAR_EXPRESSION "G o9\\[t\\] = 0: today several verdicts")
 
 # fifth review: a forward read beside an alternative that holds a time
 # constraint and reads no stream, with no always alternative. T today: the
@@ -350,3 +359,20 @@ add_multiline_repl_test(early_time-explicit_forward_read_in_another_conjunct_twi
 	"explicit ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])"
 	"explicit (F [t = 0] || F [t = 1]) && F o1[t] = o1[t+1]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped")
+
+
+# seventh review: a call reads a stream only through its body. `h(o2[t])`
+# with `h(x) := [t < 0]` reads none (T today, F from step 0; kept
+# unchanged before), and `h(0)` with `h(x) := x = 0` holds no clock (a
+# safe rewrite, refused before)
+add_repl_test(early_time-forward_read_beside_unused_argument_verdict_today
+	"sat h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
+	"%1: T[\r\n]" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_forward_read_beside_unused_argument
+	"explicit h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
+	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint or a call"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_call_without_clock_kept
+	"explicit h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)"
+	"h\\(x\\) := \\(x = 0\\)\\. F h\\(0\\) \\|\\| F o1\\[t\\+1\\] = 0\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
