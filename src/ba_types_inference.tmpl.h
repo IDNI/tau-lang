@@ -502,10 +502,20 @@ std::optional<std::pair<tref, size_t>> point_operation_in(tref n) {
 			|| t.is(tau::bf_neg) || t.is(tau::bf_fex)
 			|| t.is(tau::bf_fall);
 	};
+	// the type of a leaf (a variable or a constant): its own, else the
+	// one its annotation names (`{2}:qlt` as parsed carries a `typed`
+	// child, not a type), else the first one in it
+	auto leaf_type = [](tref x) -> size_t {
+		const auto& t = tau::get(x);
+		if (size_t ty = t.get_ba_type()) return ty;
+		for (tref c : t.get_children())
+			if (tau::get(c).is(tau::typed))
+				return get_ba_type_id<node>(tau::trim_right_sibling(c));
+		return find_ba_type<node>(x);
+	};
 	// the type of the bf @p b: its own, else the type of the operands of
-	// the operator under it, else that of the leaf under it (a variable
-	// or a constant); a reference keeps the type of its arguments to
-	// itself and gives none
+	// the operator under it, else that of the leaf under it; a reference
+	// keeps the type of its arguments to itself and gives none
 	std::function<size_t(tref)> type_of = [&](tref b) -> size_t {
 		const auto& t = tau::get(b);
 		if (size_t ty = t.get_ba_type()) return ty;
@@ -519,7 +529,7 @@ std::optional<std::pair<tref, size_t>> point_operation_in(tref n) {
 					if (size_t ty = type_of(o)) return ty;
 			return 0;
 		}
-		return find_ba_type<node>(t.first());
+		return leaf_type(t.first());
 	};
 	std::optional<std::pair<tref, size_t>> bad;
 	auto visit = [&](tref x) {
@@ -530,7 +540,7 @@ std::optional<std::pair<tref, size_t>> point_operation_in(tref n) {
 		if (!ty || !pack_type_is_non_aba_omcat<node>(ty))
 			for (tref o : t.get_children()) {
 				if (tau::get(o).is(tau::variable))
-					ty = find_ba_type<node>(o);
+					ty = leaf_type(o);
 				else if (tau::get(o).is(tau::bf)) ty = type_of(o);
 				else continue;
 				if (ty && pack_type_is_non_aba_omcat<node>(ty))
