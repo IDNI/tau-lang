@@ -959,12 +959,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			while (get(tmp).child_is(bf_and)) tmp = get(tmp)[0][0].get();
 			// Check if node is wrapped
 			if (is_to_wrap(get(tmp)[0].get_type(), bf_and)) return true;
-			// Check if node is a wrapped negation, however many
-			// complements follow its parenthesis
+			// Check if node is a wrapped negation
 			else if (get(tmp).child_is(bf_neg)) {
-				while (get(tmp).child_is(bf_neg))
-					tmp = get(tmp)[0][0].get();
-				return is_to_wrap(get(tmp)[0].get_type(), bf_neg);
+				return is_to_wrap(get(tmp)[0][0][0].get_type(), bf_neg);
 			} else return false;
 		};
 		// `x min(y, z)` printed without a separator reads back as a call
@@ -975,6 +972,20 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			const auto& c = get(tmp);
 			return c.child_is(bf_min) || c.child_is(bf_max)
 				|| c.child_is(bf_ref);
+		};
+		// A name followed by a parenthesis reads as a call: the
+		// complement of a cast, `((bv[4]) i[0]:bv[2])''`, after a name
+		// needs its sign, however many complements follow
+		auto after_name_char = [&]() {
+			return isalnum(static_cast<unsigned char>(last_written_char))
+				|| last_written_char == '_';
+		};
+		auto paren_after_negs = [&](const tau& n) {
+			tref tmp = n.get();
+			while (get(tmp).child_is(bf_and)) tmp = get(tmp)[0][0].get();
+			if (!get(tmp).child_is(bf_neg)) return false;
+			while (get(tmp).child_is(bf_neg)) tmp = get(tmp)[0][0].get();
+			return is_to_wrap(get(tmp)[0].get_type(), bf_neg);
 		};
 		if (parent == nullptr) return true;
 		const auto& t = get(left), p = get(parent);
@@ -1000,7 +1011,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 						&& is_name_call_next(p[1]))) {
 					out(" ");
 				}
-				else if (is_conj_next_wrapped(p[1])) {
+				else if (is_conj_next_wrapped(p[1])
+					|| (after_name_char() && paren_after_negs(p[1]))) {
 					out("&");
 				}
 				last_quant_nt = nul;
