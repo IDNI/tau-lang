@@ -57,8 +57,8 @@ Boost, GMP and cvc5 from the Visual Studio clang-cl),
 Windows targets build their static curl from the store; Linux and macOS use the
 system curl. Spot is a host tool, never linked. Configure keeps an `ltlsynt` of
 the `PATH` only when it is Spot 2.16 or later, the version the `ltl-witness`
-game needs, and passes the probe of the `to_parity()` defect that
-`0001-to_parity-prefix-after-degeneralization.patch` fixes. Otherwise the store
+game needs, and passes the probes of the defects that the patches of
+`scripts/dep/common/spot/patches` fix (below). Otherwise the store
 package supplies `ltlsynt`/`autfilt`/`ltlfilt`/`ltl2tgba` and configure publishes its `bin`
 as `TAU_SPOT_BIN` (the tests set it too). A package build always takes the store
 package and installs the four tools and their licenses in `libexec/tau/spot`.
@@ -71,7 +71,12 @@ package. The package keeps the patches in `src/patches`, beside the release
 tarball, and names them in `share/licenses/spot/PATCHES.md`, which a tau package
 installs; `scripts/spot-source.sh` puts them in the build scripts archive of a
 release. `test_spot_package` checks all of it in a build that took the store
-package. A patch must not change `configure.ac` or a `Makefile.am`.
+package. A patch must not change `configure.ac` or a `Makefile.am`. Each patch
+fixes one defect of Spot 2.16.3 and says which in its header: `0001` the
+`to_parity()` of the default construction (a strategy that breaks its formula),
+`0002` the on-the-fly synthesis of obligations, `0003` the decomposition of
+`ltlsynt` (both a wrong `UNREALIZABLE`) and `0004` the direct strategy under
+Moore semantics (a wrong `REALIZABLE`).
 Each store producer has one script per target, `scripts/dep/<target>/<dep>.sh`, and
 one shared recipe, `scripts/dep/common/<dep>.sh` (the parser has the same layout).
 The id records the hash of both files, so a change to a target script moves the id of

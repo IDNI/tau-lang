@@ -1,0 +1,106 @@
+ltlsynt: give the direct strategy of a Moore formula Moore semantics
+
+With --semantics=Moore, the direct strategy construction
+(try_create_direct_strategy(), "direct strategy was found") answers
+REALIZABLE for unrealizable formulas, e.g.
+
+    ltlsynt --ins=i,j --outs=o --semantics=Moore \
+        --obligation-synthesis=no --realizability -f 'G(o <-> (i & j))'
+
+A Moore controller chooses o before it reads i and j, so the
+environment always makes o differ from i & j.  The default options hide
+it, since the obligation construction answers first.
+
+For G(α) & φ the construction checks that every input valuation has an
+output valuation satisfying α (∀in ∃out α), which is Mealy
+realizability, and for φ = true it builds the one-state machine whose
+edge is α: the output of each step follows the inputs of that step.
+Moore realizability of G(α) needs ∃out ∀in α.  The construction for
+G(α) & (φ1 <-> φ2) likewise puts α and the Boolean formula of the GF/FG
+side on the edges of a state.
+
+The fix, under Moore semantics only:
+ - G(α) & φ is unrealizable when no output valuation satisfies α for
+   every input valuation;
+ - for G(α) the edge is ∀in α, which no input constrains;
+ - G(α) & (φ1 <-> φ2) goes to the game when α or the Boolean formula
+   of the GF/FG side holds an input.
+
+The check of a Moore strategy (--verify) compared the outputs of the
+edges of a state but not whether an edge ties its output to its inputs,
+so it accepted the machine above.  It now rejects an edge whose
+condition is not the conjunction of its outputs and its inputs.
+
+Checked on Spot 2.16.3 (clang 19.1.1, Linux x86_64): the Moore
+reproductions of the report answer UNREALIZABLE with and without
+--obligation-synthesis=no, the realizable ones keep REALIZABLE and pass
+--verify, and on 4000 random Moore calls the answer agrees with
+--bypass=no.
+
+Applies to the 2.16.3 release tarball with "patch -p1".
+
+This patch changes Spot 2.16.3 and is not part of that release. It was
+written on 2026-12-03 for the Tau project and is distributed under the
+license of Spot, the GNU General Public License version 3 or later.
+
+--- a/spot/twaalgos/synthesis.cc
++++ b/spot/twaalgos/synthesis.cc
+@@ -2411,6 +2411,15 @@
+       auto g_bdd = formula_to_bdd(f_g, dict, &tmp);
+       if (bdd_exist(g_bdd, output_bdd_tmp) != bddtrue)
+         return ret_sol_none();
++      // Under Moore semantics the outputs are chosen before the inputs
++      // are read, so some output valuation must satisfy α for every
++      // input valuation.
++      if (gi.moore)
++        {
++          bdd ins = bdd_exist(bdd_support(g_bdd), output_bdd_tmp);
++          if (bdd_forall(g_bdd, ins) == bddfalse)
++            return ret_sol_none();
++        }
+     }
+ 
+     if (f_other.is(op::Equiv))
+@@ -2490,9 +2499,16 @@
+         std::swap(left_outs, right_outs);
+       }
+ 
+-      std::set<formula> g_outs = form2props.aps_of(f_g).second;
++      auto [g_ins, g_outs] = form2props.aps_of(f_g);
+       if (are_intersecting(g_outs, right_outs))
+         return ret_sol_maybe();
++      // The Moore construction below constrains the outputs of a state
++      // by right_bdd and g_bdd, and a Moore machine cannot read the
++      // inputs of the current step, so neither may mention one.  The
++      // tests above quantify the outputs after the inputs, which is
++      // Mealy realizability.
++      if (gi.moore && (!g_ins.empty() || !right_ins.empty()))
++        return ret_sol_maybe();
+ 
+       // We know that a strategy exists and we don't want to construct it.
+       if (!want_strategy)
+@@ -2624,6 +2640,11 @@
+ 
+       res->set_named_prop<bdd>("synthesis-outputs", new bdd(output_bdd));
+       bdd g_bdd = formula_to_bdd(f_g, dict, res);
++      // A Moore machine chooses its outputs without the current
++      // inputs: keep the output valuations that satisfy α for all of
++      // them (not empty, as checked above).
++      if (gi.moore)
++        g_bdd = bdd_forall(g_bdd, bdd_exist(bdd_support(g_bdd), output_bdd));
+       res->new_state();
+       res->new_edge(0, 0, g_bdd);
+       if (bv)
+--- a/bin/ltlsynt.cc
++++ b/bin/ltlsynt.cc
+@@ -538,6 +538,10 @@
+           {
+             bdd edge_out = bdd_exist(edge.cond, bdd_ins);
+             bdd edge_in = bdd_exist(edge.cond, bdd_outs);
++            // The output of an edge must not depend on its inputs.
++            if ((edge_out & edge_in) != edge.cond)
++              return "Strategy output depends on the current inputs "
++                "(not a Moore machine)";
+             // Output consistency: all edges from a state must agree on output
+             if (output_cond == bddfalse)
+               output_cond = edge_out;
