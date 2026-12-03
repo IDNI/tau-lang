@@ -123,7 +123,7 @@ add_repl_test(ba_qlt-fall_is_refused "n fall x:qlt x"
 	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-subst_builds_no_set "subst x:sbf' [x:sbf / {2}:qlt]"
 	"Substitution rejected|The type :qlt is not a Boolean algebra|Incompatible type"
-	NO_TRACE FAIL_REGEX "\\(-inf")
+	NO_TRACE FAIL_REGEX "%[0-9]+:|\\(-inf|Assertion|Segmentation")
 add_repl_test(ba_qlt-onf_keeps_a_point_equation "onf x:qlt (x:qlt = {2}:qlt)"
 	"%[0-9]+: \\{ 2 \\}:qlt <= x && x <= \\{ 2 \\}:qlt[\r\n]" NO_TRACE)
 add_repl_test(ba_qlt-onf_keeps_a_point_disequation "onf x:qlt (x:qlt != {2}:qlt)"

@@ -94,23 +94,24 @@ add_repl_test(solver_cmd-qint-solve-unsatisfiable
 #
 # A qlt variable and a qlt constant are points, so every value solve gives a
 # qlt variable is one rational.
+# A model with two variables is matched whole: each assignment, and no other.
 add_repl_test(solver_cmd-qlt-find_solution-one_var
 	"solve x:qlt <= {0}:qlt || x >= {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-find_solution-two_vars
-	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt < {1}:qlt || y >= {2}:qlt)." "x := \\{ 2 \\}:qlt.*y := \\{ 0 \\}:qlt")
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt < {1}:qlt || y >= {2}:qlt)." "solution: \\{[\r\n]+[ \t]*x := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]+\\}")
 add_repl_test(solver_cmd-qlt-find_solution-inside_and_outside
-	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && {0}:qlt < y:qlt && y < {1}:qlt." "y := \\{ 1/2 \\}:qlt")
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && {0}:qlt < y:qlt && y < {1}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 1/2 \\}:qlt[\r\n]+\\}")
 
 # x would lie in (0, 1) and outside it.
 add_repl_test(solver_cmd-qlt-ineq_system-complement
 	"solve {0}:qlt < x:qlt && x < {1}:qlt && (x <= {0}:qlt || x >= {1}:qlt)." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-ineq_system-two_vars
-	"solve {0}:qlt < x:qlt && x < {1}:qlt && {1}:qlt <= y:qlt && y < {2}:qlt." "x := \\{ 1/2 \\}:qlt.*y := \\{ 3/2 \\}:qlt")
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && {1}:qlt <= y:qlt && y < {2}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 1/2 \\}:qlt[\r\n]+[ \t]*y := \\{ 3/2 \\}:qlt[\r\n]+\\}")
 
 add_repl_test(solver_cmd-qlt-solve_system-basic
 	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && !({0}:qlt < x && x < {1}:qlt)." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve_system-shared_coeff
-	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt <= {0}:qlt || y >= {1}:qlt) && {1}:qlt <= y && y < {2}:qlt." "x := \\{ 3 \\}:qlt.*y := \\{ 3/2 \\}:qlt")
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt <= {0}:qlt || y >= {1}:qlt) && {1}:qlt <= y && y < {2}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 3 \\}:qlt[\r\n]+[ \t]*y := \\{ 3/2 \\}:qlt[\r\n]+\\}")
 add_repl_test(solver_cmd-qlt-solve_system-relational
 	"solve x:qlt = y:qlt && x != y." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-solve-two_points
@@ -149,7 +150,7 @@ add_repl_test(solver_cmd-qlt-solve-past_least_numerator
 add_repl_test(solver_cmd-qlt-solve-equals_point
 	"solve x:qlt = {1/2}:qlt." "x := \\{ 1/2 \\}:qlt")
 add_repl_test(solver_cmd-qlt-solve-membership_and_order
-	"solve x:qlt < y:qlt && {0}:qlt <= y && y <= {1}:qlt && x != {0}:qlt." "x := \\{ -1 \\}:qlt")
+	"solve x:qlt < y:qlt && {0}:qlt <= y && y <= {1}:qlt && x != {0}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ -1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1/2 \\}:qlt[\r\n]+\\}")
 
 add_repl_test(solver_cmd-qlt-solve-neq0
 	"solve x : qlt != {0}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
