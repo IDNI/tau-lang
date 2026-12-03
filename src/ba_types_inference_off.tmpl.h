@@ -464,12 +464,30 @@ struct off_typer {
 		return v && *v != 0;
 	}
 
-	/// Whether the term @p bfn is a written 0.
+	/// Whether the term @p bfn is a written 0, or a written cast of a
+	/// constant whose value at the cast's width is 0 (`(bv[3]) 0:bv[2]`,
+	/// `(bv[2]) {4}:bv[3]`).
 	bool zero_constant(tref bfn) {
 		const auto& b = tau::get(bfn);
 		if (!b.is(tau::bf) || b.children_size() != 1) return false;
 		const auto& l = b.first_tree();
 		if (l.is(tau::bf_f)) return true;
+		if (l.is(tau::bf_cast) && l.children_size() == 1) {
+			tref operand = l.first();
+			if (zero_constant(operand)) return true;
+			const auto& o = tau::get(operand);
+			if (!o.is(tau::bf) || o.children_size() != 1
+				|| !(o.first_tree().is(tau::ba_constant)
+					|| o.first_tree().is(tau::bf_t))) return false;
+			auto v = literal_amount(operand);
+			auto w = off_width<node>(l.get_ba_type());
+			if (!v || !w || *v == std::numeric_limits<size_t>::max())
+				return false;
+			if (*w >= static_cast<size_t>(
+					std::numeric_limits<size_t>::digits))
+				return *v == 0;
+			return (*v & ((size_t{ 1 } << *w) - 1)) == 0;
+		}
 		if (!l.is(tau::ba_constant)) return false;
 		auto v = literal_amount(bfn);
 		return v && *v == 0;
