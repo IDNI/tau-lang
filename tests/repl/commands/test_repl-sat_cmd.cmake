@@ -632,3 +632,9 @@ add_multiline_repl_test(sat_cmd-every_value_proof_keeps_the_session_stream
 	"realizable G[(]w_ps0_p_c[[]t[]]:sbf = 0[)][^%]*%[0-9]+: T[\r\n]"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0\\nrealizable G(w_ps0_p_c[t]:sbf = 0)\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
+# A run's input is read as what it denotes: this value is F for every value
+# of c, reads no constant, and gives o1[0] = 1 without a refusal.
+add_multiline_repl_test(run_cmd-input_that_denotes_no_constant_is_read
+	"o1\\[0\\] := 1[\r\n]"
+	STDIN "run 1 step G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n(ex x:sbf (x = 0)) ? F : (<:c>:sbf != 0).\\nq\\nq\\n"
+	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
