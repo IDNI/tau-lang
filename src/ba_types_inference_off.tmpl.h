@@ -868,6 +868,9 @@ struct off_typer {
 	/// key, innermost binding winning.
 	subtree_map<node, size_t> bound_snapshot() {
 		subtree_map<node, size_t> m;
+		// the binders outside this typer (it types a cast operand), met
+		// here already, then its own
+		for (const auto& [k, g] : outer_bound) m.insert_or_assign(k, g);
 		for (const auto& level : bound_segs)
 			for (const auto& [k, g] : level) m.insert_or_assign(k, g);
 		return m;
@@ -877,10 +880,17 @@ struct off_typer {
 	/// the cast where it stands, each with the type its group has now.
 	void setup_cast_typer(off_typer& sub, const item& it) {
 		sub.bound_stack = it.bstack;
+		// a cast inside a cast operand: the types this typer was given
+		// for the binders outside it pass on, through every level
+		for (const auto& [k, t] : outer_bound_types)
+			sub.outer_bound_types.insert_or_assign(k, t);
+		// a binder nearer the cast hides an outer one of the same name,
+		// typed or not
 		for (const auto& [k, g] : it.bsegs)
 			if (size_t t = segs[find(g)].type; t
 				&& !type_needs_param<node>(t))
 				sub.outer_bound_types.insert_or_assign(k, t);
+			else sub.outer_bound_types.erase(k);
 	}
 
 	/// Types again the operands of the deferred casts, now that the
