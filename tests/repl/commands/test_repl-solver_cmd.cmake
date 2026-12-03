@@ -105,11 +105,12 @@ add_repl_test(solver_cmd-qlt-find_solution-two_vars
 	"solve {(0, 1)}:qlt x | {[1, 2)}:qlt y = 0." "solution: \\{")
 add_repl_test(solver_cmd-qlt-find_solution-complement
 	"solve {(0, 1)}:qlt x | {(0, 1)}:qlt' y = 0." "y := \\{ 1/2 \\}:qlt")
-# 1/2 is excluded; the gap left of it, whose simplest rational is past
-# long long, is looked at first and gives an exact solution.
+# 1/2 is excluded, and the gap left of it holds no rational of 64-bit
+# numerator and denominator; 2/3, right of it, is a solution. Both the
+# simplest-rational pick and the point search looked only left of 1/2.
 add_repl_test(solver_cmd-qlt-excluded_value_beside_an_unrepresentable_gap
 	"solve x:qlt > {4611686018427387903/9223372036854775807}:qlt && x < {1}:qlt && x != {1/2}:qlt."
-	"x := \\{ 4611686018427387904/9223372036854775809 \\}:qlt" FAIL_REGEX "UNKNOWN|no solution|rror")
+	"x := \\{ 2/3 \\}:qlt" FAIL_REGEX "UNKNOWN|no solution|rror")
 
 # x would lie in (0, 1) and outside it.
 add_repl_test(solver_cmd-qlt-ineq_system-complement
@@ -144,11 +145,9 @@ add_repl_test(solver_cmd-qlt-solve-past_greatest_long_long
 add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
 	"solve x:qlt = {0.000000000000000000000000000001}:qlt."
 	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt")
-# The simplest rational of the gap, not its midpoint, whose denominator is
-# past long long.
 add_repl_test(solver_cmd-qlt-solve-between_close_reciprocals
 	"solve x:qlt > {1/4000000009}:qlt && x < {1/4000000007}:qlt."
-	"x := \\{ 1/4000000008 \\}:qlt")
+	"x := \\{ 4000000008/16000000064000000063 \\}:qlt")
 # x >= c puts x at or above every point of c.
 add_repl_test(solver_cmd-qlt-solve-gteq_interval
 	"solve x:qlt >= {[0,1]}:qlt && x < {2}:qlt." "x := \\{ 1 \\}:qlt")
