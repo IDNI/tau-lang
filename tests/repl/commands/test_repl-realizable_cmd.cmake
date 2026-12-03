@@ -1436,3 +1436,40 @@ add_repl_test(realizable_cmd-sat_constant_member_before_the_input
 add_repl_test(realizable_cmd-constant_member_is_a_constant
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
 	"<:c.a>" FAIL_REGEX "[^<]:c[.]a")
+
+# Review of round 2 (Astra, 3 December). The value of a constant is a
+# function of the specification alone: the same after either primer, and
+# through a history entry, whose printed order follows the session.
+add_multiline_repl_test(realizable_cmd-constant_value_after_primer_a_via_history
+	"<:c> := \\{ a \\}.*o\\[0\\] := a"
+	STDIN "{a}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps %.\\nq\\nq\\n"
+	FAIL_REGEX "<:c> := \\{ b|o\\[0\\] := b|<:c> := .*<:c> := ")
+add_multiline_repl_test(realizable_cmd-constant_value_after_primer_b_via_history
+	"<:c> := \\{ a \\}.*o\\[0\\] := a"
+	STDIN "{b}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps %.\\nq\\nq\\n"
+	FAIL_REGEX "<:c> := \\{ b|o\\[0\\] := b|<:c> := .*<:c> := ")
+# A value no candidate written in the specification gives: the run is
+# refused, where the solver picked a' or b' by the session's atoms.
+add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_refused
+	"no value of an uninterpreted constant could be chosen from the specification alone"
+	STDIN "{a}:sbf.\\nrun 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\nq\\n"
+	FAIL_REGEX "o\\[0\\] := ")
+# A block that reads a constant is decided before the run has a value for
+# the constant: the run chose c := 0 and wrote 0,0,0 against the block's
+# requirement at step 1. Refused until the blocks read the run's value.
+add_multiline_repl_test(realizable_cmd-run_refuses_a_block_that_reads_a_constant
+	"block of the specification reads an uninterpreted constant"
+	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nq\\nq\\n"
+	FAIL_REGEX "o\\[[0-9]\\] := |<:c> := ")
+# Only legal points of the type: no rational equals the Boolean top.
+add_multiline_repl_test(realizable_cmd-rational_constant_takes_a_rational_point
+	"<:c> := \\{|no value of an uninterpreted constant"
+	STDIN "run 2 steps G(o[t]:qlt = <:c>:qlt && <:c> != {0}:qlt).\\nq\\nq\\n"
+	FAIL_REGEX "<:c> := 1|<:c> := T")
+# CONTROL, pinning today's refusal so that it is not forgotten: writing c
+# for ever wins, and realizable says T, but the run is refused also with c
+# replaced by 0 (the interpreter's own route, devel too).
+add_multiline_repl_test(realizable_cmd-control_weak_until_past_tester_run_refused
+	"not executable"
+	STDIN "run 1 steps (o1[t]:bv[1] = <:c>) W (O (G (i1[t]:bv[1] = 1))).\\n1\\nq\\nq\\n"
+	FAIL_REGEX "no choice of the uninterpreted constants" REQUIRES ltlsynt)
