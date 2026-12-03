@@ -188,9 +188,10 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			cnst->first, type);
 
 		// A value that reads a constant of the run is not read at the
-		// run's chosen value yet: the value is refused, as an unparseable
-		// one is, and the stream asks for the next one (a console prompts
-		// again; a file reads its next row).
+		// run's chosen value yet: the value is refused as an unparseable
+		// one is. A console asks again; a file has no correction to give,
+		// and its run stops here, as at a row that does not parse (taking
+		// the next row would shift every later row by a step).
 		if (auto c = reads_run_constant<node>(wrapped_const,
 			run_constants_))
 		{
