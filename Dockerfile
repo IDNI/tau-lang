@@ -71,7 +71,7 @@ FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca0
 # Install dependencies
 # nanobind never reaches the system Python: the deps stage makes the shared
 # Python 3.14 venv the binding builds against.
-RUN printf '%s\n' 'Acquire::Retries "5";' 'APT::Update::Error-Mode "any";' \
+RUN printf '%s\n' 'Acquire::Retries "5";' \
 	> /etc/apt/apt.conf.d/80-tau-retries && \
 	echo "(BUILD) -- Installing dependencies" && \
 	apt-get update && apt-get install -y \
@@ -182,7 +182,7 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 	TAU_PARSER_COMMIT=${TAU_PARSER_COMMIT}
 
 # The HTTP oracle in nlang links libcurl.
-RUN (apt-get update || { sleep 5 && apt-get update; }) \
+RUN (apt-get update --error-on=any || { sleep 5 && apt-get update --error-on=any; }) \
 	&& apt-get install -y --no-install-recommends libcurl4-openssl-dev
 
 ARG BUILD_JOBS=5
