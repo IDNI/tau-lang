@@ -1681,6 +1681,20 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			if (ty.zero_divisor) error = width_error{ "`"
 				+ off_str<node>(n) + "` divides by 0, so it has no "
 				"value (overflow off)" };
+			// a divisor that can be 0: the term has no value there, and
+			// alone it has no formula to carry that condition (folded
+			// or stored, it would read as a total term)
+			else if ([&] {
+				for (tref g : ty.guards_out)
+					if (tau::get(g).find_top([](tref x) {
+						const auto& xt = tau::get(x);
+						return xt.is(tau::variable) || xt.is(tau::bf_ref)
+							|| xt.is(tau::capture); })) return true;
+				return false; }())
+				error = width_error{ "`"
+				+ off_str<node>(n) + "` divides by a term that can be 0, "
+				"where it has no value; a term on its own cannot say so "
+				"(overflow off). Write it inside a formula" };
 		} else if (!ty.guards_out.empty()) {
 			// keyed by the source occurrence: two different atoms that
 			// are typed to one tree do not share their conditions
