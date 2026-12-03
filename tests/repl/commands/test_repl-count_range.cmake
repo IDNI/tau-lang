@@ -73,3 +73,10 @@ add_repl_test(count_range-small_position
 	"sat o1[7]:sbf = 0 && o1[1]:sbf = 1" ": T")
 add_repl_test(count_range-small_position_conflict
 	"sat o1[1]:sbf = 0 && o1[1]:sbf = 1" ": F")
+
+# A clock constant of a run. Narrowed to 32 bits, [t < 4294967296] was
+# [t < 0], and this run played o1[0] := 0 where 1 is right; an assertions
+# build stopped on the narrowing. It is refused as any oversized literal is.
+count_refused(run_clock_constant
+	"run 1 step G (([t<4294967296] && o1[t]:sbf=1) || ([t>=4294967296] && o1[t]:sbf=0))"
+	4294967296)
