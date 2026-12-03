@@ -1495,12 +1495,13 @@ std::string repl_evaluator<BAs...>::eliminated_note(tref def) const {
 	std::string text = tau::get(def).to_str();
 	for (size_t p; (p = text.find(":untyped")) != std::string::npos; )
 		text.erase(p, 8);
-	if (!info->result_type) return text + "  (eliminated at its calls; its "
-		"result type is decided at each call)";
+	// the note is a comment, so that the line reads back as the definition
+	if (!info->result_type) return text + "  # eliminated at its calls; "
+		"its result type is decided at each call";
 	auto nm = ba_types<node>::name(info->result_type);
 	std::string name = nm.has_value() ? nm.value() : std::string("?");
 	if (!name.empty() && name.front() == ':') name.erase(0, 1);
-	return text + "  (eliminated at its calls; result type " + name + ")";
+	return text + "  # eliminated at its calls; result type " + name;
 }
 
 /** @internal @copydoc repl_evaluator::def_rr_cmd @endinternal */

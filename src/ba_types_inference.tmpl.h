@@ -1497,6 +1497,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	}
 	auto r = infer_ba_types_region_typed<node>(n, global, symbols, params,
 		options);
+	// the ties of types did their work: they are not part of the formula
+	r.first = elim_strip_ties<node>(r.first);
 	r.first = elim_restore<node>(r.first, kept);
 	return r;
 }
@@ -1630,8 +1632,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// back in a specification built from the session: no rule
 				auto& dd = definitions<node>::instance();
 				if (tau::get(d).is(tau::rec_relation)
-					&& (dd.find_eliminated(d) || dd.find_eliminated_head(
-						tau::get(d).first()))) continue;
+					&& elim_is_stored<node>(d)) continue;
 				tref typed = part(d);
 				if (!typed) return failed;
 				// a function eliminated into formulas is no rule
