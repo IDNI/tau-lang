@@ -700,9 +700,32 @@ result<qlt> qlt_eval_parse_tree(
 
 	// A qlt value is one rational: the grammar still reads the set forms
 	// of the earlier language, so that they are refused with a hint.
+	case type::qlt_interval: {
+		// a closed interval of one point, [2,2], names that point:
+		// refused too (interval syntax is for qint), saying how to
+		// write the point
+		auto iv = n | tt::only_child;
+		if ((iv | tt::nonterminal) == type::interval)
+			iv = iv | tt::only_child;
+		if ((iv | tt::nonterminal) == type::interval_cc) {
+			auto ends = (iv | tt::children)();
+			qlt_rational a, b;
+			if (ends.size() == 2
+				&& qlt_rational::parse(ends[0] | tt::terminals, a)
+				&& qlt_rational::parse(ends[1] | tt::terminals, b)
+				&& a == b && (a.is_finite() || a.is_sym()))
+			{
+				const std::string pt = a.to_string();
+				return r.with_error(code::parse_error,
+					"A qlt constant holds one rational: write "
+					"the point as {" + pt + "}:qlt. Interval "
+					"syntax is for sets of the type qint.");
+			}
+		}
+		return r.with_error(code::parse_error, qlt_not_a_point_message);
+	}
 	case type::qlt_top:
 	case type::qlt_bot:
-	case type::qlt_interval:
 	case type::qlt_union:
 		return r.with_error(code::parse_error, qlt_not_a_point_message);
 
