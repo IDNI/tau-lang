@@ -27,3 +27,9 @@ add_repl_test(print_binder_types-occurrence_under_a_cast
 add_repl_test(print_binder_types-typed_by_a_cast
 	"ex x:bv[2] x=(bv[2])i[0]:bv[1]"
 	"%1: ex b1 b1 = [(]bv\\[2\\][)] i\\[0\\]:bv\\[1\\]")
+# the transform hunt: dnf of a qlt binder printed it untyped, and the text
+# read back over tau is satisfiable where the formula is not
+add_repl_test(print_binder_types-dnf_qlt_binder "dnf ex x:qlt x<x'"
+	"%1: ex b1:qlt b1 < b1'" REQUIRES qlt)
+add_repl_test(print_binder_types-dnf_qlt_binder_reads_back
+	"sat ex b1:qlt b1 < b1'" "%1: F" REQUIRES qlt)
