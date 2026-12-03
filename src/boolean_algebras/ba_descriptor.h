@@ -415,6 +415,18 @@ concept ba_has_one_condition = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::one_condition(x) }
 			-> std::same_as<result<std::optional<tref>>>; };
 
+/**
+ * @brief `true` when a constant of @p BA can read uninterpreted constants:
+ * `uconst_names(x, names)` adds the names of those it reads, after the
+ * definitions it calls are applied (a constant read only by a rule body
+ * counts, one passed only to an argument the rule ignores does not).
+ * Optional capability; absent means a constant reads none.
+ */
+template <typename Node, typename BA>
+concept ba_has_uconst_names = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x, std::set<std::string>& names) {
+		{ ba_descriptor<BA, Node>::uconst_names(x, names) }; };
+
 /// @brief @p BA renders a constant for Tau when its own `operator<<` does not:
 /// `print_constant(os, x)`; probed at the point of use.
 template <typename Node, typename BA>

@@ -588,13 +588,26 @@ add_repl_test(sat_cmd-block_condition_equal_blocks_at_a_value_refused
 	"sat <:c>:sbf = 0 && {G o1[t]:sbf = <:c>}:tau = {G o1[t]:sbf = 1}:tau"
 	"depends on the value of an uninterpreted constant"
 	FAIL_REGEX "%1: T|Assert|Abort" REQUIRES ltlsynt sbf)
-# A run's input that reads the constant the run has chosen is refused: it
-# is not read at the run's value yet, and reading it with another value
-# printed o1[0] := 0 where 1 is right (c = 0 makes the input empty).
+# A run's input that reads the constant the run has chosen is refused (it is
+# not read at the run's value yet) and asked for again; reading it with
+# another value printed o1[0] := 0 where 1 is right (c = 0 makes the input
+# empty). The run goes on with the next values: F gives 1, T gives 0.
 add_multiline_repl_test(run_cmd-input_reads_the_run_constant_refused
-	"reads the uninterpreted constant <:c>, which this run has chosen"
-	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
+	"which this run has chosen.*o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]"
+	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+# The same when the constant is read only in the body of a rule of the
+# value: the rule is applied before the check.
+add_multiline_repl_test(run_cmd-input_reads_the_run_constant_in_a_rule_refused
+	"which this run has chosen.*o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]"
+	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := <:c>:sbf != x. p(0:sbf).\\nF.\\nT.\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+# A constant passed only to an argument the rule ignores is not read: the
+# value is T, a nonempty set, and o1[0] is 0.
+add_multiline_repl_test(run_cmd-input_passes_the_run_constant_to_an_unused_argument
+	"o1\\[0\\] := 0[\r\n]"
+	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := T. p(<:c>:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 1|Assert|Abort" REQUIRES sbf bv)
 # The every-value proof's held inputs are its own: a session declaration of
 # one of its names (`w_ps0_p_c`) does not reach the proof. At c = 1 no
 # program keeps i1 & c at 0: the answer is F or the refusal, never T.

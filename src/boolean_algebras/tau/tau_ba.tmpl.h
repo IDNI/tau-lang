@@ -975,6 +975,26 @@ static bool omcat_constant_in_time(tref f) {
 					t.get_ba_type()); });
 }
 
+// The names of the uninterpreted constants @p t reads, nested tau constants
+// read with their definitions applied (expanded_main).
+template <typename... BAs>
+static void constant_names_read(tref t, std::set<std::string>& names) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (!t) return;
+	for (tref u : tau::get(t).select_all(is_uconst<node>))
+		names.insert(tau::get(u).get_string());
+	for (tref c : tau::get(t).select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		const auto& tc = tau::get(c);
+		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		auto cst = tc.get_ba_constant();
+		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst))
+			constant_names_read<BAs...>(expanded_main(*e), names);
+	}
+}
+
 // A proof-local copy of the session's definitions for the duration of a
 // proof that builds streams of its own: the session's rules, streams and
 // types, without any stream whose name @p hide accepts, so that no session
@@ -1255,6 +1275,17 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 		else other.insert_or_assign(key, true);
 	}
 	return r.with_value(cond ? std::optional<tref>(cond) : std::nullopt);
+}
+
+/// The names of the uninterpreted constants @p x reads, with the rules it
+/// carries and the session's definitions applied, nested constants too.
+template <typename... BAs>
+requires BAsPack<BAs...>
+void tau_constant_names(const tau_ba<BAs...>& x, std::set<std::string>& names) {
+	tau_ba_detail::constant_names_read<BAs...>(
+		tau_ba_detail::expanded_main(x), names);
+	tau_ba_detail::constant_names_read<BAs...>(
+		tau_ba_detail::element_term_tree(x), names);
 }
 
 template <typename... BAs>
