@@ -690,3 +690,13 @@ add_repl_test(overflow_cmd-review7_cube_past_256_bits
 add_repl_test(overflow_cmd-review7_several_widths_fit
 	"overflow off. sat x+0=max(x,{0}:bv[256])"
 	"the width of .* is not determined" FAIL_REGEX "%1:" REQUIRES bv)
+# 3c. a cast of a constant that is 0 at the cast's width is a zero divisor
+add_repl_test(overflow_cmd-review7_zero_divisor_under_a_cast
+	"overflow off. n (bv[2]) ({5}:bv[3] % ((bv[3]) 0:bv[2]))"
+	"divides by 0, so it has no value" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review7_zero_divisor_by_a_narrowing_cast
+	"overflow off. n (bv[2]) ({5}:bv[3] % ((bv[2]) {4}:bv[3]))"
+	"divides by 0, so it has no value" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review7_nonzero_divisor_under_a_cast
+	"overflow off. n (bv[2]) ({5}:bv[3] % ((bv[3]) {2}:bv[2]))"
+	"%1: [{] 1 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}|divides by" REQUIRES bv)
