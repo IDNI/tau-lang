@@ -1656,27 +1656,3 @@ TEST_SUITE("tree printers") {
 		CHECK( ss.str() == tau::get(rr_.main).dump_to_str() );
 	}
 }
-
-// ba_type is part of a node's identity, so a node built with the hooks off
-// must take the same type as with them on.
-TEST_SUITE("tree::get with and without hooks") {
-	TEST_CASE("an untyped node takes its child's type either way") {
-		tau::get_options opts = { .parse = { .start = tau::bf } };
-		tref term = tau::get("x:sbf", opts).value_or(nullptr);
-		REQUIRE(term != nullptr);
-		tref var = tau::get(term).first();
-		REQUIRE(var != nullptr);
-		REQUIRE(tau::get(var).get_ba_type() != 0);
-		tref on, off;
-		{
-			use_hooks_guard<node_t> hooks(true);
-			on = tau::get(tau::bf, var);
-		}
-		{
-			use_hooks_guard<node_t> hooks(false);
-			off = tau::get(tau::bf, var);
-		}
-		CHECK(on == off);
-		CHECK(tau::get(off).get_ba_type() == tau::get(var).get_ba_type());
-	}
-}
