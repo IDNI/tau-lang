@@ -204,3 +204,13 @@ add_repl_test(quantifier_under_temporal-control_case_split_under_all_paths
 add_repl_test(quantifier_under_temporal-control_variable_beside_all_paths
 	"fragment ctl_star. normalize G(ex x:sbf (x = i1[1]:sbf && o1[t]:sbf = x && A(o2[t]:sbf = 0)))"
 	"%1: always \\(o1\\[t\\]:sbf = i1\\[1\\]:sbf && A o2\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
+
+# A reference is no stable term: its definition may come later as a read at
+# the current step (`k() := o1[t]`), so the witness k() is not carried under
+# the inner G. It was, and the normal form was
+# `always always o2[t]:bv[1] = k() && ...`, which with that definition is
+# satisfiable while the formula is not (review of #272).
+add_repl_test(quantifier_under_temporal-reference_witness_stays_off_inner_always
+	"normalize G(ex x:bv[1] (k():bv[1] = x && G(o2[t]:bv[1] = x))) && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] != 0)"
+	"%1: always \\(ex b1 k\\(\\) = b1 && always o2\\[t\\]:bv\\[1\\] = b1\\) && F o1\\[t\\]:bv\\[1\\] = 0 && F o1\\[t\\]:bv\\[1\\] != 0[\r\n]"
+	NO_TRACE FAIL_REGEX "always always o2\\[t\\]:bv\\[1\\] = k\\(\\)" "Error")
