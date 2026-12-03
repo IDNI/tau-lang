@@ -113,7 +113,8 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 /// values outgrows any useful budget. The option `bv-bitblast-max-width`.
 inline size_t bv_bitblast_max_width = 16;
 
-/// Wall-clock budget, in seconds, of one quantified cvc5 decision of
+/// Wall-clock budget, in seconds, of one nonlinear cvc5 decision (a product,
+/// quotient or remainder of two unknown values; `bv_needs_bound`) of
 /// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the
 /// bound (bounded_call.h), and a query killed there has no answer, which
 /// makes the command asking it UNKNOWN. Default 60; 0 runs every query in the

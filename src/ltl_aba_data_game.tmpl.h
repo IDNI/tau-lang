@@ -168,6 +168,10 @@ struct formula_regions {
 	// them, when the elimination fails.
 	tref norm(tref f) {
 		if (failed) return tau::_F();
+		if (ltl_data_game_past_deadline()) {
+			failed = true;
+			return tau::_F();
+		}
 		const auto& t = tau::get(f);
 		if (t.equals_T() || t.equals_F()) return f;
 		if (auto it = normal.find(f); it != normal.end()) return it->second;
@@ -223,6 +227,10 @@ struct formula_regions {
 		const auto& t = tau::get(f);
 		if (t.equals_F()) return true;
 		if (t.equals_T()) return false;
+		if (ltl_data_game_past_deadline()) {
+			failed = true;
+			return true;
+		}
 		if (closed_type) {
 			tref q = f;
 			for (tref v : tau::get(f).get_free_vars())
@@ -563,6 +571,7 @@ static bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 			"o__code" + std::to_string(j)), tid);
 	};
 	auto decided_false = [&](tref f) {
+		if (ltl_data_game_past_deadline()) return false;
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		bool decided = sat.has_value();
 		bool value = decided && !sat.value();
@@ -653,6 +662,7 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 		return els;
 	};
 	auto decided_false = [&](tref f) {
+		if (ltl_data_game_past_deadline()) return undecided = true, false;
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) undecided = true;
 		bool value = sat.has_value() && !sat.value();
@@ -754,6 +764,7 @@ static bool class_code(code_window& w, size_t s,
 			f = tau::build_wff_and(f, h.back() ? shapes[i]
 				: tau::build_wff_neg(shapes[i]));
 		}
+		if (ltl_data_game_past_deadline()) return false;
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) {
 			rep.append(std::move(sat).report());
@@ -1238,6 +1249,7 @@ struct code_regions {
 		}
 		region r = data_bdd::F;
 		for (size_t val = 0; val < combinations; ++val) {
+			if (ltl_data_game_past_deadline()) return std::nullopt;
 			subtree_map<node, tref> m;
 			region cube = data_bdd::T;
 			size_t rest = val;
@@ -1543,6 +1555,7 @@ struct code_regions {
 		for (const auto& x : a.v) {
 			edge_base.push_back(labels.size());
 			for (const auto& e : x.edges) {
+				if (ltl_data_game_past_deadline()) return false;
 				std::optional<region> r;
 				for (;;) {
 					const size_t room = bdd.room();
@@ -3847,6 +3860,25 @@ static result<data_game_verdict> solve_data_game_once(
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
+	// ltl-timeout bounds the work in tau as it bounds the ltlsynt child:
+	// once the window, then once the labels, every region operation and
+	// the attractor, from the arena on
+	std::optional<std::chrono::steady_clock::time_point> deadline;
+	struct deadline_scope {
+		std::optional<std::chrono::steady_clock::time_point> outer
+			= ltl_data_game_deadline;
+		std::optional<std::chrono::steady_clock::time_point> start() {
+			ltl_data_game_deadline = outer;
+			const int seconds = ltl_timeout_sec();
+			if (seconds <= 0) return outer;
+			const auto d = std::chrono::steady_clock::now()
+				+ std::chrono::seconds(seconds);
+			if (!outer || d < *outer) ltl_data_game_deadline = d;
+			return ltl_data_game_deadline;
+		}
+		~deadline_scope() { ltl_data_game_deadline = outer; }
+	} in_time;
+	deadline = in_time.start();
 	// every stream is an input or an output, and read at a relative step
 	for (auto& [atom, _] : atoms)
 		for (tref var : tau::get(atom).select_top(is_child<node, tau::io_var>))
@@ -3881,11 +3913,7 @@ static result<data_game_verdict> solve_data_game_once(
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
-	// ltl-timeout bounds the solving in tau as it bounds the ltlsynt child
-	std::optional<std::chrono::steady_clock::time_point> deadline;
-	if (const int seconds = ltl_timeout_sec(); seconds > 0)
-		deadline = std::chrono::steady_clock::now()
-			+ std::chrono::seconds(seconds);
+	deadline = in_time.start();
 	LOG_DEBUG << "Data game arena built from the ltlsynt game: "
 		<< arena.v.size() << " vertices, solved over "
 		<< (window ? "BDD codes" : "formula regions")

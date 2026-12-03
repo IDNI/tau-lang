@@ -245,9 +245,14 @@ std::invoke_result_t<F> with_budget(F&& f) {
 		return refused;
 	}
 	budget_scope<node> scope;
-	++depth;
-	auto r = f();
-	--depth;
+	// The depth comes back down when f leaves by an exception too (cvc5's
+	// API throws), or no later call would ever be the outermost.
+	struct depth_guard {
+		int& d;
+		explicit depth_guard(int& d) : d(d) { ++d; }
+		~depth_guard() { --d; }
+	};
+	auto r = [&] { depth_guard inside(depth); return f(); }();
 	if (depth == 0) append_pending_report(r);
 	// A query that passed its time budget left an answer missing, and what
 	// read it computed nothing to trust.

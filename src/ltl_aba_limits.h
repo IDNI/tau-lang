@@ -15,6 +15,7 @@
 
 #include "logging.h"
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstddef>
 #include <optional>
@@ -595,6 +596,26 @@ inline thread_local bool ltl_past_over_future_rewrite = true;
  * would follow it read the same steps with no bound, so the decision stops.
  */
 inline thread_local bool ltl_data_game_timed_out = false;
+
+/**
+ * @brief While a data game is solved, when its `ltl-timeout` passes. Every
+ * step of the game that can take long reads it through
+ * @ref ltl_data_game_past_deadline.
+ */
+inline thread_local std::optional<std::chrono::steady_clock::time_point>
+	ltl_data_game_deadline;
+
+/**
+ * @brief Whether the data game being solved is past its `ltl-timeout`; sets
+ * @ref ltl_data_game_timed_out when it is.
+ */
+inline bool ltl_data_game_past_deadline() {
+	if (!ltl_data_game_deadline
+		|| std::chrono::steady_clock::now() < *ltl_data_game_deadline)
+			return false;
+	ltl_data_game_timed_out = true;
+	return true;
+}
 
 /**
  * @brief Set by a caller that decides the formula some other way when the

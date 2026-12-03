@@ -242,4 +242,29 @@ TEST_SUITE("sbf charvar mode") {
 		CHECK(var != charvar);
 		CHECK(parse_and_unpack("xy") == charvar);
 	}
+
+	// A constant whose DNF is too large prints in Shannon form, in size
+	// proportional to its BDD, and reads back as the same constant.
+	TEST_CASE("the parity of 28 variables prints in Shannon form") {
+		std::string src = "a1";
+		for (int k = 2; k <= 28; ++k) src += " ^ a" + std::to_string(k);
+		auto parity = parse_and_unpack(src.c_str());
+		stringstream ss;
+		ss << parity;
+		CHECK(ss.str().size() < 1000);
+		CHECK(ss.str().find('^') != std::string::npos);
+		CHECK(parse_and_unpack(ss.str().c_str()) == parity);
+	}
+
+	TEST_CASE("a constant of 512 DNF clauses prints in Shannon form") {
+		std::string src;
+		for (int k = 1; k <= 9; ++k)
+			src += (k > 1 ? " & " : "") + std::string("(a")
+				+ std::to_string(k) + " | b" + std::to_string(k) + ")";
+		auto product = parse_and_unpack(src.c_str());
+		stringstream ss;
+		ss << product;
+		CHECK(ss.str().find(" | ") != std::string::npos);
+		CHECK(parse_and_unpack(ss.str().c_str()) == product);
+	}
 }

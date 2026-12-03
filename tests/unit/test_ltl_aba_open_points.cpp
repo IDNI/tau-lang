@@ -1389,3 +1389,22 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 }
 
 #endif // !_WIN32 && !__EMSCRIPTEN__
+
+// ltl-timeout bounds every step of a data game, not only the attractor: a
+// region check past the deadline fails the game and marks it timed out.
+TEST_SUITE("data game deadline") {
+	TEST_CASE("past ltl-timeout a region check fails the game") {
+		auto f = api<node_t>::get_formula("o1[t]:sbf = 0 && i1[t]:sbf = 0");
+		REQUIRE(f.has_value());
+		data_arena<node_t> arena;
+		formula_regions<node_t> regions(arena);
+		ltl_data_game_timed_out = false;
+		ltl_data_game_deadline = std::chrono::steady_clock::now()
+			- std::chrono::seconds(1);
+		CHECK(regions.empty(f.value()));
+		CHECK(regions.failed);
+		CHECK(ltl_data_game_timed_out);
+		ltl_data_game_deadline.reset();
+		ltl_data_game_timed_out = false;
+	}
+}

@@ -42,14 +42,27 @@ result<std::string> parse_apply_print(const std::string& expr, P&& parse,
 // get_* function, delegates to the tref overload, and serializes
 // the result back to a string (or returns a structured error on failure).
 
+// A parse that fails answers false; a call the budgets refused carries
+// their runtime_error and answers nothing.
 template <NodeType node>
-bool api<node>::is_term(const std::string& term) {
-	return get_term(term).has_value();
+static result<bool> parses_as(result<tref>&& parsed) {
+	result<bool> r;
+	if (parsed.has_value()) return r.with_value(true);
+	if (report_has_code(parsed.report(), code::runtime_error)) {
+		r.merge(std::move(parsed));
+		return r;
+	}
+	return r.with_value(false);
 }
 
 template <NodeType node>
-bool api<node>::is_formula(const std::string& formula) {
-	return get_formula(formula).has_value();
+result<bool> api<node>::is_term(const std::string& term) {
+	return parses_as<node>(get_term(term));
+}
+
+template <NodeType node>
+result<bool> api<node>::is_formula(const std::string& formula) {
+	return parses_as<node>(get_formula(formula));
 }
 
 // Using definitions
