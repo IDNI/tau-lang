@@ -104,18 +104,29 @@ add_multiline_repl_test(early_time-explicit_reads_session_definitions
 # a local g/2 does not hide the stored g/1 that reads back (second review)
 add_multiline_repl_test(early_time-explicit_resolves_session_definition_by_arity
 	"not rewritten: a definition that reads back, g"
-	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. G g(0)" NO_FAIL_REGEX)
+	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. G g(0)"
+	FAIL_REGEX "always g\\(0\\)\\.")
 # nor do g(y) and h(1) hide a stored g[0](y) or h(0) (third review: the
 # formula was printed unchanged, T today and F from step 0)
 add_multiline_repl_test(early_time-explicit_sees_indexed_session_head
 	"not rewritten: a definition that reads back, g"
-	"g[0](y) := o1[t-1] = y" "explicit g(y) := y = 0. G g[0](0)" NO_FAIL_REGEX)
+	"g[0](y) := o1[t-1] = y" "explicit g(y) := y = 0. G g[0](0)"
+	FAIL_REGEX "always g\\[0\\]\\(0\\)\\.")
 add_multiline_repl_test(early_time-explicit_sees_pattern_session_head
 	"not rewritten: a definition that reads back, h"
-	"h(0) := o1[t-1] = 0" "explicit h(1) := T. G h(0)" NO_FAIL_REGEX)
+	"h(0) := o1[t-1] = 0" "explicit h(1) := T. G h(0)"
+	FAIL_REGEX "always h\\(0\\)\\.")
 add_multiline_repl_test(early_time-explicit_refuses_session_definition_that_reads_back
 	"not rewritten: a definition that reads back, h"
-	"h(y) := o1[t-1] = y" "explicit G h(0)" NO_FAIL_REGEX)
+	"h(y) := o1[t-1] = y" "explicit G h(0)"
+	FAIL_REGEX "always h\\(0\\)\\.")
+
+# a head is no call: g(x, z) beside the stored g(y) that reads back calls
+# nothing, so the specification is kept (fourth review: refused)
+add_multiline_repl_test(early_time-explicit_head_is_no_call
+	"g\\(x, z\\) := \\(x = z\\)\\. T\\."
+	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. T"
+	FAIL_REGEX "not rewritten")
 
 # an update the data game plays (it holds a U) keeps its warning (review
 # c13b-05: plan_update returned the game's result without its own report)

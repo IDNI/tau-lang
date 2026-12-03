@@ -450,6 +450,14 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( !rewrite_explicit_time<node_t>(written("h(1) := T. G h(0)"),
 			false, trefs{ tau::get(written("h(0) := o1[t-1] = 0. T"))
 			.find_top(is<node_t, tau::rec_relation>) }).has_value() );
+		// a head is no call: a definition g(x, z) beside a stored g(y)
+		// that reads back calls nothing, and is kept (fourth review)
+		auto kept = rewrite_explicit_time<node_t>(written("g(x, z) := x = z. "
+			"T"), false, trefs{ tau::get(written("g(y) := o1[t-1] = y. T"))
+			.find_top(is<node_t, tau::rec_relation>) });
+		REQUIRE( kept.has_value() );
+		CHECK( early_time_str<node_t>(kept.value())
+			== "g(x, z) := (x = z). T." );
 		// without them the call is refused, as before
 		CHECK( !rewrite_explicit_time<node_t>(written("G g(o1[t-1])"))
 			.has_value() );
