@@ -280,6 +280,28 @@ TEST_CASE("qlt: the pool refuses a set and a qint interval retagged as qlt") {
 		qlt_id) != nullptr);
 }
 
+// The evaluator reads an untyped 1 as the rational 1, so it is a cell end
+// of the elimination: `{c} < 1` depends on c. With the untyped 1 missed,
+// every naming put c at 0 and the comparison folded to T.
+TEST_CASE("qlt: a name below an untyped 1 stays open") {
+	qlt_rational name;
+	REQUIRE(qlt_rational::parse("c", name));
+	const qlt_endpoint c{ name, qlt_bound::CLOSED };
+	tref ct = tau::get(tau::bf, tau::get_ba_constant(
+		node_t::constant(qlt{ { { c, c } } }),
+		ba_types<node_t>::id(qlt_type<node_t>())));
+	tref lt = tau::build_bf_lt(ct, tau::_1(0));
+	REQUIRE(lt != nullptr);
+	CAPTURE(tau::get(lt).to_str());
+	CHECK_FALSE(tau::get(lt).equals_T());
+	CHECK_FALSE(tau::get(lt).equals_F());
+	tref gt = tau::build_bf_lt(tau::_1(0), ct);
+	REQUIRE(gt != nullptr);
+	CAPTURE(tau::get(gt).to_str());
+	CHECK_FALSE(tau::get(gt).equals_T());
+	CHECK_FALSE(tau::get(gt).equals_F());
+}
+
 TEST_CASE("qlt: reject malformed interval (missing closing bracket)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0, 1")); }
 
 TEST_CASE("qlt: reject malformed interval (missing comma)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0 1)")); }
