@@ -194,10 +194,18 @@ if(NOT DEFINED TAU_RUN)
 	set(TAU_RUN "${CMAKE_BINARY_DIR}/tau-run")
 endif()
 
-# Sets <out> to <path> as one word of a `bash -c` command line. Inside single
-# quotes a space, a `$` or a `"` of the path is itself, and a single quote in
-# the path closes the quotes, writes \' and opens them again.
+# Sets <out> to <path> as one word of a `bash -c` command line. A path of
+# characters the shell takes as they are stays bare, so the command lines of
+# a usual build tree do not change (the browser suite,
+# bindings/js/tests/repl-suite-in-chrome.js, reads them). Any other path goes
+# in single quotes: inside them a space, a `$` or a `"` of the path is itself,
+# and a single quote in the path closes the quotes, writes \' and opens them
+# again.
 function(tau_repl_shell_word out path)
+	if("${path}" MATCHES "^[A-Za-z0-9_./+,:=@%-]+$")
+		set(${out} "${path}" PARENT_SCOPE)
+		return()
+	endif()
 	string(REPLACE "'" "'\\''" _word "${path}")
 	set(${out} "'${_word}'" PARENT_SCOPE)
 endfunction()
