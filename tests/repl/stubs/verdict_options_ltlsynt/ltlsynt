@@ -1,7 +1,6 @@
 #!/bin/sh
 # An ltlsynt that refuses a verdict call without the options tau passes on
-# every one: --obligation-synthesis=no, and --bypass=no with
-# --semantics=Moore. It says which is missing and exits 2, so tau answers
+# every one: --obligation-synthesis=no and --bypass=no. It says which is missing and exits 2, so tau answers
 # UNKNOWN; otherwise it runs the real ltlsynt found on PATH. The game
 # printout and --version go through unchecked. When TAU_STUB_LOG names a
 # file, each call appends one line to it:
@@ -21,8 +20,8 @@ result=ok why=
 if [ $kind = verdict ]; then
 	if [ $obligation = no ]; then
 		result=refused why="no --obligation-synthesis=no"
-	elif [ $semantics = Moore ] && [ $bypass = no ]; then
-		result=refused why="Moore without --bypass=no"
+	elif [ $bypass = no ]; then
+		result=refused why="no --bypass=no"
 	fi
 fi
 if [ -n "$TAU_STUB_LOG" ]; then

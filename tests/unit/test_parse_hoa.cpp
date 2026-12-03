@@ -722,8 +722,8 @@ TEST_SUITE("ltlsynt obligation solver") {
 	// With the obligation solver off, the direct strategy of ltlsynt
 	// (--bypass) decided G(o <-> (i & j)) by projecting o away after i
 	// and j, and answered REALIZABLE under Moore semantics too, where o is
-	// chosen before i and j are seen. synthesize passes --bypass=no with
-	// --semantics=Moore.
+	// chosen before i and j are seen. synthesize passes --bypass=no on
+	// every call.
 	TEST_CASE("[OBLIGATION-04] a Moore controller cannot copy its inputs"
 		* doctest::skip(!ltlsynt_available()))
 	{

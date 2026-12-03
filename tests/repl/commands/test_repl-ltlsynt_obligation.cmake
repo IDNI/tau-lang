@@ -2,8 +2,8 @@
 
 # Every verdict call of ltlsynt leaves out two shortcuts that answer wrongly
 # in Spot 2.16 and 2.16.3 (src/backends/spot/spot.tmpl.h): the on-the-fly
-# obligation solver (--obligation-synthesis=no), and under Moore semantics
-# the direct strategy (--bypass=no). The stub ltlsynt
+# obligation solver (--obligation-synthesis=no), and the direct strategy
+# (--bypass=no), which is wrong under Moore semantics. The stub ltlsynt
 # (tests/repl/stubs/verdict_options_ltlsynt) refuses a verdict call without
 # them, which makes the answer UNKNOWN, and otherwise runs the real one; it
 # writes one line per call to the file TAU_STUB_LOG, which each case prints
