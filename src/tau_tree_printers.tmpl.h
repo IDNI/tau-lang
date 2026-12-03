@@ -1161,8 +1161,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// pretty_printer_all_types: the type of a variable that is
 				// not a stream, which inference keeps in the node and not in
 				// a `typed` child. The default type, tau, needs none.
+				// A time variable (`t` of `o1[t]`, `n` of `f[n]`) is
+				// written without one: the grammar has no type there.
 				if (!pretty_printer_all_types || !t.has_child()
-					|| get(t.first()).is(io_var)) break;
+					|| get(t.first()).is(io_var) || pnt == offset
+					|| pnt == offsets || pnt == shift
+					|| pnt == fwd_shift) break;
 				bool annotated = false;
 				for (tref c : t.children())
 					if (get(c).is(typed)) annotated = true;
