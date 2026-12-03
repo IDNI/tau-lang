@@ -419,6 +419,19 @@ bool shiftable(tref s) {
 	});
 }
 
+// Whether s reads no stream at a relative position (`x[t]`, `x[t-k]`,
+// `x[t+k]`); fixed positions `x[3]` do not count.
+template <NodeType node>
+bool reads_no_relative_stream(tref s) {
+	using tau = tree<node>;
+	return !tau::get(s).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::io_var) && t.children_size() > 1
+			&& t[1].has_child() && !t[1][0].is(tau::integer)
+			&& !t[1][0].is(tau::capture);
+	});
+}
+
 // s with every relative stream offset moved d steps forward.
 template <NodeType node>
 tref shift_forward(tref s, size_t d) {
@@ -588,6 +601,10 @@ struct plan {
 	using path_t = std::vector<std::pair<size_t, size_t>>;
 	struct alternative { path_t path; size_t lookback; };
 	std::vector<alternative> alternatives;
+	// a statement in an alternative of a disjunction that holds a time
+	// constraint but reads no relative stream: the forward lowering
+	// delays its constraint and has no read to delay its start with
+	bool unanchored_constraint = false;
 	path_t path;            // of the node visited (first pass)
 	size_t next_disj = 0;
 	std::string refused;    // why the formula is not rewritten
@@ -668,6 +685,9 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 		const start_kind kind = disj ? start_kind::alternative
 			: always ? start_kind::always : start_kind::own;
 		if (!p.rebuild) {
+			if (disj && reads_no_relative_stream<node>(w)
+				&& tau::get(w).find_top(is<node, tau::constraint>))
+				p.unanchored_constraint = true;
 			if (disj && (pos ? ot.is(tau::wff_always)
 				: ot.is(tau::wff_sometimes)))
 				p.alternatives.push_back({ p.path,
@@ -803,6 +823,17 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 		return { fm, "a forward read beside an always statement in an "
 			"alternative of a disjunction: today's engine moves the start "
 			"of the clause" };
+	// Nor where an alternative holds a time constraint and no relative
+	// read, whatever the other alternatives are: in `(F [t < 0]) || (F
+	// ([t < 0] && o1[t+1] = 0))` the lowering delays the clause by one
+	// step, turns the first alternative into `F [t < 1]` and has no read
+	// in it to start it later: T today, F from step 0 (fifth review).
+	if (p.unanchored_constraint
+		&& tau::get(fm).find_top(is<node, tau::fwd_shift>))
+		return { fm, "a forward read beside an alternative of a "
+			"disjunction that holds a time constraint and reads no "
+			"stream: today's engine delays the constraint and not the "
+			"alternative" };
 	// a shifted top-level statement beside a guarded alternative would
 	// still start with it today, and a forward read written there would
 	// make a second rewrite refuse: guard, do not shift
@@ -911,6 +942,14 @@ trefs called_session_defs(tref spec, const trefs& session_defs) {
 	formulas_of<node>(spec, fms);
 	for (const auto& [fm, body] : fms) {
 		trefs calls = tau::get(fm).select_all(is<node, tau::ref>);
+		todo.insert(todo.end(), calls.begin(), calls.end());
+	}
+	// formulas_of keeps only the bodies that are formulas: a term-valued
+	// body `f(x) := h(x)` calls h too (fifth review); its head is no call
+	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
+		const auto& t = tau::get(d);
+		if (t.children_size() < 2 || t[1].is(tau::wff)) continue;
+		trefs calls = tau::get(t.child(1)).select_all(is<node, tau::ref>);
 		todo.insert(todo.end(), calls.begin(), calls.end());
 	}
 	while (!todo.empty()) {
