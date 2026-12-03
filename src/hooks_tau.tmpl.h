@@ -332,20 +332,7 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 		return R.pair[k1][k2] == order_fold::T ? _T(v, ch, len, r)
 			: _F(v, ch, len, r);
 	}
-	// Under arithmetic widening a sum, a difference, a product or a left
-	// shift is compared at a width above its operands': the typed 1 of
-	// bv[8] ({255}:bv[8]) is then 255, not the top of x + 1, which reaches
-	// 256. A fold against the typed 1 (nothing exceeds it, `a >= 1` is
-	// `a' = 0`) waits for the widening, which compares the two at the
-	// wider width. Folds against the typed 0 hold at every width.
-	auto may_exceed_top = [](const tau& x) {
-		return x.find_top(is<node>({ tau::bf_add, tau::bf_sub,
-			tau::bf_mul, tau::bf_shl })) != nullptr;
-	};
-	const bool top_waits_for_widening = (k1 == 1 || k2 == 1)
-		&& pack_widening_active<node>()
-		&& may_exceed_top(k1 == 1 ? arg2_fm(ch) : arg1_fm(ch));
-	if ((k1 >= 0 || k2 >= 0) && !top_waits_for_widening) {
+	if (k1 >= 0 || k2 >= 0) {
 		const order_fold f = k1 >= 0 ? R.lhs[k1] : R.rhs[k2];
 		const tau& x = k1 >= 0 ? arg2_fm(ch) : arg1_fm(ch);
 		if (tref res = order_fold_to(f, x, v, ch, len, r)) {
