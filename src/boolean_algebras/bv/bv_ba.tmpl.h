@@ -57,7 +57,8 @@ result<bv> bv_constant_from_parse_tree(tref parse_tree, tref type_tree) {
 /**
  * @internal
  * @brief The spelling of a bitvector literal the parser is given: @p src
- * without the spaces around it and without the leading zeros of its digits,
+ * without the white space around it and without the leading zeros of its
+ * digits,
  * when it is a literal of the grammar (`#b`, `#x` or decimal digits);
  * otherwise @p src unchanged.
  *
@@ -69,9 +70,11 @@ result<bv> bv_constant_from_parse_tree(tref parse_tree, tref type_tree) {
  * @endinternal
  */
 inline std::string canonical_bv_literal(const std::string& src) {
-	const auto first = src.find_first_not_of(' ');
+	// the grammar's `space`: what std::isspace accepts in the C locale
+	static constexpr const char* blank = " \t\n\v\f\r";
+	const auto first = src.find_first_not_of(blank);
 	if (first == std::string::npos) return src;
-	const auto last = src.find_last_not_of(' ');
+	const auto last = src.find_last_not_of(blank);
 	std::string s = src.substr(first, last - first + 1);
 	size_t at = 0;
 	int base = 10;
