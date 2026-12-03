@@ -16,8 +16,8 @@ known products echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w		i & o
 known products echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
 known products echo:unread n:unread dnf:unread	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
 # a complement of a cast printed as the cast of a complement
-known cast-complement echo:equiv n:equiv dnf:equiv	b		((bv[4]) i[0]:bv[2])'
-known cast-complement echo:equiv echo:sat n:equiv n:sat dnf:equiv dnf:sat	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
+ok	b		((bv[4]) i[0]:bv[2])'
+ok	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
 # a binder printed without its type quantifies over tau
 known binder-types echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w		all x:bv[1] (x = 0 || x = 1)
 known binder-types echo:tree echo:equiv dnf:tree dnf:equiv	b		{ { all x:bv[1] (x = 0 || x = 1) }:tau' }:tau
@@ -151,7 +151,7 @@ known tuple session echo:session echo:unread n:session n:unread dnf:session dnf:
 known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
 known command-name echo:unread	b		d & e & f & s	echo
 known binder-names qelim:reprint qelim:tree qelim:equiv qelim:sat	w		ex x:bv[1] x<b2147483647	qelim
-known cast-complement cast-operand qelim:unread	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
+known cast-operand qelim:unread	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
 known grouping explain:core	w		(T?T:F)?F:T	explain
 known cast-operand core:unread	w		(bv[2])1:bv[1]!={1}	core
 known history-types display:differs	w		x=0. sat !%	display
