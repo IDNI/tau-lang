@@ -283,29 +283,48 @@ template <NodeType node>
 std::optional<inference_error> unify_bound_vars_with_cast_operands(tref body,
 		typeables_type_id_map<node>& bound) {
 	using tau = tree<node>;
-	auto casts = tau::get(body).select_all_until(
-		is<node, tau::bf_cast>, is<node, tau::offset>);
-	if (casts.empty()) return std::nullopt;
 	auto vars_it = bound.find(tau::variable);
 	if (vars_it == bound.end()) return std::nullopt;
 	auto& vars = vars_it->second;
-	for (tref c : casts) {
-		auto inner = get_typeable_type_ids_by_type<node>(c,
-			is<node>({tau::variable}), is<node, tau::offset>);
-		if (std::holds_alternative<inference_error>(inner))
-			return std::get<inference_error>(inner);
-		for (const auto& [canonized, type_id]
-				: std::get<typeables_type_id_map<node>>(inner)[tau::variable]) {
+	// A quantifier inside @p body that binds a variable of the same name
+	// hides it: a cast under it annotates that other variable (`ex y:bv[3]
+	// (ex y:bv[2] ((bv[3]) y = 0))`), not this one.
+	std::optional<inference_error> err;
+	std::function<void(tref, bool, const subtree_set<node>&)> go
+		= [&](tref x, bool in_cast, const subtree_set<node>& hidden)
+	{
+		if (err) return;
+		const auto& xt = tau::get(x);
+		if (xt.is(tau::offset)) return;
+		if (xt.is(tau::variable)) {
+			if (!in_cast) return;
+			tref canonized = canonize<node>(x);
+			if (hidden.contains(canonized)) return;
 			auto it = vars.find(canonized);
-			if (it == vars.end()) continue; // free here: typed by its annotation
+			if (it == vars.end()) return; // free here: typed by its annotation
+			size_t type_id = get_effective_ba_type<node>(x);
+			if (!type_id || is_untyped<node>(type_id)) return;
 			auto unified = unify<node>(it->second, type_id);
-			if (unified.has_value())
-				it->second = unified.value();
-			else return inference_error{canonized, it->second, type_id,
+			if (unified.has_value()) it->second = unified.value();
+			else err = inference_error{canonized, it->second, type_id,
 				std::move(unified).report()};
+			return;
 		}
-	}
-	return std::nullopt;
+		const bool cast = in_cast || xt.is(tau::bf_cast);
+		if ((xt.is(tau::wff_ex) || xt.is(tau::wff_all) || xt.is(tau::bf_fex)
+			|| xt.is(tau::bf_fall)) && xt.children_size() == 2)
+		{
+			subtree_set<node> h = hidden;
+			for (tref v : tau::get(xt.child(0)).select_all(
+					is<node, tau::variable>))
+				h.insert(canonize<node>(v));
+			go(xt.child(1), cast, h);
+			return;
+		}
+		for (tref c : xt.children()) go(c, cast, hidden);
+	};
+	go(body, false, {});
+	return err;
 }
 
 // Classifies a rec_relation as a function definition (true) or a
