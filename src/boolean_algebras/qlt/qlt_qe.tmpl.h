@@ -448,15 +448,14 @@ public:
 			return true;
 		});
 		if (!whole) return std::nullopt;
-		// a typed 0 or 1 of qlt is the rational 0 or 1: a cell end too
+		// term() reads every 0 and 1, typed or not, as the rational 0
+		// or 1: each is a cell end too, or a cell would hold both sides
+		// of it (an untyped 1 in `{c} < 1` was missed, and c = 0 decided
+		// it). An end of another type only cuts a cell more.
 		for (tref k : tau::get(fm).select_all([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is(tau::bf) && t.has_child()
-				&& (t[0].is(tau::bf_f) || t[0].is(tau::bf_t))
-				&& (ba_descriptor<qlt, node>::owns_type(
-					t.get_ba_type())
-				|| ba_descriptor<qlt, node>::owns_type(
-					t[0].get_ba_type())); }))
+				&& (t[0].is(tau::bf_f) || t[0].is(tau::bf_t)); }))
 			ends.push_back(qlt_rational(
 				tau::get(k)[0].is(tau::bf_t) ? 1 : 0, 1));
 		return sorted_unique(std::move(ends));
