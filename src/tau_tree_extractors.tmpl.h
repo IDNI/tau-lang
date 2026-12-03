@@ -1110,8 +1110,9 @@ std::vector<std::string> free_variable_names(tref fm) {
 			if (!t.is(tau::variable) || t.child_is(tau::io_var)
 				|| t.child_is(tau::uconst_name)) continue;
 			const std::string& name = get_var_name<node>(v);
-			// `:p.a` is a member of the flattened constant <:p>
-			if (name.empty() || name[0] == ':'
+			// `:p.a` and `ns:p.a` are members of the flattened
+			// constants <:p> and <ns:p>: a variable's name has no `:`
+			if (name.empty() || name.find(':') != std::string::npos
 				|| !outside.contains(name)) continue;
 			// `x.a` is a member of the flattened tuple variable x
 			names.push_back(name.substr(0, name.find('.')));
@@ -1143,28 +1144,27 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 		main = tt(main) | tau::main | tt::first | tt::ref;
 	}
 	all.insert(all.end(), defs.begin(), defs.end());
-	auto calls = [](tref f, std::set<size_t>& out) {
+	// A call reaches the definitions of its signature (symbol, number of
+	// offsets, number of arguments), as call resolution matches them: an
+	// overload of another arity is not called.
+	auto calls = [](tref f, std::set<rr_sig>& out) {
 		auto visit = [&out](tref n) {
-			if (tau::get(n).is(tau::sym))
-				out.insert(tau::get(n).get_string_id());
+			if (tau::get(n).is(tau::ref))
+				out.insert(get_rr_sig<node>(n));
 			return true;
 		};
 		if (f) pre_order<node>(f).visit_unique(visit);
 	};
-	auto head_sym = [](tref head) -> size_t {
-		tref s = head ? tau::get(head).find_top(is<node, tau::sym>)
-			: nullptr;
-		return s ? tau::get(s).get_string_id() : 0;
-	};
 	std::vector<std::string> names = free_variable_names<node>(main);
-	std::set<size_t> called;
+	std::set<rr_sig> called;
 	calls(main, called);
 	std::vector<bool> done(all.size(), false);
 	for (bool more = true; more; ) {
 		more = false;
 		for (size_t i = 0; i < all.size(); ++i) {
 			auto [head, body] = all[i];
-			if (done[i] || !called.contains(head_sym(head))) continue;
+			if (done[i] || !head
+				|| !called.contains(get_rr_sig<node>(head))) continue;
 			done[i] = more = true;
 			// the head's variables are its parameters and indices
 			std::set<std::string> params;
@@ -1182,6 +1182,44 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
 	return names;
+}
+
+/** @internal @copydoc free_variable_constants @endinternal */
+template <NodeType node>
+std::vector<std::string> free_variable_constants(const trefs& fms,
+	const std::vector<std::string>& names)
+{
+	using tau = tree<node>;
+	// the constants and the variables written, by the name of their root:
+	// `:p` for the member `:p.a` of <:p>, x for the member x.a
+	std::set<std::string> uconsts, vars;
+	auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
+	auto visit = [&](tref n) {
+		const tau& t = tau::get(n);
+		if (t.is(tau::uconst_name)) uconsts.insert(root(t.get_string()));
+		else if (t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name))
+		{
+			const std::string name = root(get_var_name<node>(n));
+			if (name.find(':') != std::string::npos) uconsts.insert(name);
+			else vars.insert(name);
+		}
+		return true;
+	};
+	for (tref fm : fms) if (fm) pre_order<node>(fm).visit_unique(visit);
+	// <:x> when it is not written; else <:x_k>, k the least number for which
+	// neither <:x_k> nor a variable x_k is written. Two names never share a
+	// constant: x_k names no variable, and the number after the last `_`
+	// gives x back.
+	std::vector<std::string> out;
+	for (const auto& n : names) {
+		std::string c = n;
+		for (size_t k = 1; uconsts.contains(":" + c)
+			|| (c != n && vars.contains(c)); ++k)
+				c = n + "_" + std::to_string(k);
+		out.push_back(":" + c);
+	}
+	return out;
 }
 
 // Returns true, with a warning naming the constant, at the first converted

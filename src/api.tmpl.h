@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 
 #include "api.h"
@@ -1897,42 +1898,91 @@ result<bool> api<node>::unrealizable(tref fm) {
 }
 
 // @p fm with each free variable x (free_variable_names) replaced by the
-// uninterpreted constant <:x> of its type: sat reads it as one value chosen
-// before step 0, existentially quantified from the outside, and valid, which
-// asks sat about the negation, universally. Over no stream and no temporal
-// operator a free variable already reads so, and @p fm is returned. A name
-// that a quantifier also binds is left free: one replacement would reach the
-// bound occurrences too.
+// uninterpreted constant of its type that free_variable_constants chooses
+// for x from the names of @p given (the formula the caller was given) and
+// @p fm: <:x>, or <:x_1> when <:x> is written too. sat reads it as one value
+// chosen before step 0, existentially quantified from the outside, and
+// valid, which asks sat about the negation, universally. Over no stream and
+// no temporal operator a free variable already reads so, and @p fm is
+// returned. A binder of the same name is renamed apart first, within its own
+// scope, so that only the free occurrences are replaced.
 template <NodeType node>
-tref free_variables_as_constants(tref fm) {
+tref free_variables_as_constants(tref fm, tref given) {
 	using tau = tree<node>;
 	if (!fm || (!tau::get(fm).find_top(is<node, tau::io_var>)
 		&& !tau::get(fm).find_top(is_temporal_quantifier<node>)))
 			return fm;
 	const auto names = free_variable_names<node>(fm);
 	if (names.empty()) return fm;
-	std::set<std::string> bound, taken;
+	const auto consts = free_variable_constants<node>({ given, fm }, names);
+	std::map<std::string, std::string> constant_of;
+	for (size_t i = 0; i < names.size(); ++i)
+		constant_of.emplace(names[i], consts[i]);
+	auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
+	auto is_binder = [](const tau& t) {
+		return t.is(tau::wff_all) || t.is(tau::wff_ex)
+			|| t.is(tau::bf_fall) || t.is(tau::bf_fex);
+	};
+	// the variables a binder binds: its children before the body
+	auto bound_by = [](const tau& t) {
+		trefs vs;
+		const trefs& ch = t.get_children();
+		for (size_t i = 0; i + 1 < ch.size(); ++i)
+			if (tau::get(ch[i]).is(tau::variable)) vs.push_back(ch[i]);
+		return vs;
+	};
+	std::set<std::string> used;
+	bool shadowed = false;
 	auto visit = [&](tref n) {
 		const tau& t = tau::get(n);
-		if (t.is(tau::uconst_name)) taken.insert(t.get_string());
-		if (t.is(tau::wff_all) || t.is(tau::wff_ex)
-			|| t.is(tau::bf_fall) || t.is(tau::bf_fex))
-			if (tref v = t.find_top(is<node, tau::variable>))
-				bound.insert(get_var_name<node>(v));
+		if (t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name))
+				used.insert(get_var_name<node>(n));
+		if (is_binder(t)) for (tref v : bound_by(t))
+			if (constant_of.contains(root(get_var_name<node>(v))))
+				shadowed = true;
 		return true;
 	};
 	pre_order<node>(fm).visit_unique(visit);
+	if (shadowed) {
+		subtree_map<node, tref> memo;
+		std::function<tref(tref)> apart = [&](tref n) -> tref {
+			if (auto it = memo.find(n); it != memo.end()) return it->second;
+			tref m = n;
+			if (const tau& t = tau::get(n); is_binder(t))
+				for (tref v : bound_by(t)) {
+					const std::string name = get_var_name<node>(v);
+					if (!constant_of.contains(root(name))) continue;
+					std::string fresh;
+					size_t k = 1;
+					do fresh = name + "_" + std::to_string(k++);
+					while (used.contains(fresh));
+					used.insert(fresh);
+					m = rewriter::replace<node>(m, v, tau::build_variable(
+						fresh, tau::get(v).get_ba_type()));
+				}
+			const tau& mt = tau::get(m);
+			trefs ch = mt.get_children();
+			bool changed = false;
+			for (tref& c : ch)
+				if (tref a = apart(c); a != c) c = a, changed = true;
+			if (changed) m = tau::get(mt.value, ch);
+			memo.emplace(n, m);
+			return m;
+		};
+		fm = apart(fm);
+	}
 	subtree_map<node, tref> changes;
 	for (tref v : get_free_vars<node>(fm)) {
 		const tau& t = tau::get(v);
 		if (!t.is(tau::variable) || t.child_is(tau::io_var)
 			|| t.child_is(tau::uconst_name)) continue;
-		const std::string& name = get_var_name<node>(v);
-		if (name.empty() || name[0] == ':' || bound.contains(name))
-			continue;
-		// a constant <:x> already written stays apart from x
-		std::string c = ":" + name;
-		while (taken.contains(c)) c += "_";
+		const std::string name = get_var_name<node>(v);
+		if (name.find(':') != std::string::npos) continue;
+		auto it = constant_of.find(root(name));
+		if (it == constant_of.end()) continue;
+		// a member x.a of a tuple variable is the member of the constant
+		const std::string c = it->second + name.substr(it->first.size());
 		changes.emplace(v, tau::get_typed(tau::variable,
 			tau::get(tau::uconst_name, c), t.get_ba_type()));
 	}
@@ -1956,7 +2006,7 @@ result<bool> api<node>::sat(tref fm) {
 		// pipeline by is_tau_formula_sat itself; this layer does not
 		// reject them.
 		fm = flatten_always_conjuncts<node>(
-			free_variables_as_constants<node>(simplified));
+			free_variables_as_constants<node>(simplified, fm));
 		if (!fm || !is_formula(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
@@ -2158,7 +2208,7 @@ result<bool> api<node>::valid(tref fm) {
 		{
 			use_hooks_guard<node> hooks_off(false);
 			fm = flatten_always_conjuncts<node>(
-				free_variables_as_constants<node>(simplified));
+				free_variables_as_constants<node>(simplified, fm));
 		}
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");

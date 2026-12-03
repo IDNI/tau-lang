@@ -1213,15 +1213,16 @@ struct api {
 	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check of
-	/// @p spec, one warning naming the free variables of @p spec as
-	/// written (spec_free_variables), which the check reads as the
-	/// uninterpreted constants of their names (sat replaces them so),
-	/// quantified from the outside: universally when @p universal
+	/// @p decided, one warning naming the free variables of @p spec, the
+	/// same specification as written (spec_free_variables), and the
+	/// uninterpreted constants the check reads them as
+	/// (free_variable_constants of @p decided, as sat and valid choose
+	/// them), quantified from the outside: universally when @p universal
 	/// (`valid`), else existentially. Nothing when @p spec has none. A
 	/// specification command refuses them instead. The REPL's `sat`,
 	/// `unsat` and `valid` call it.
-	static void add_free_variable_warning(tref spec, result<bool>& r,
-		bool universal);
+	static void add_free_variable_warning(tref spec, tref decided,
+		result<bool>& r, bool universal);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1524,6 +1525,10 @@ private:
 	/// that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr);
+	/// True, with the reason in @p r, when the revision @p psi of
+	/// can_extend() or update() has a free variable as written
+	/// (spec_free_variables); such a revision is not applied.
+	static bool has_free_revision(const std::string& psi, result<bool>& r);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.

@@ -1993,19 +1993,19 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 		[](tref v, tref written) {
 			auto r = tau_api::sat(v);
 			tau_api::add_sometimes_input_hint(v, r);
-			tau_api::add_free_variable_warning(written, r, false);
+			tau_api::add_free_variable_warning(written, v, r, false);
 			return r;
 		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
 		[](tref v, tref written) {
 			auto r = tau_api::valid(v);
-			tau_api::add_free_variable_warning(written, r, true);
+			tau_api::add_free_variable_warning(written, v, r, true);
 			return r;
 		}); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
 		[](tref v, tref written) {
 			auto r = tau_api::unsat(v);
-			tau_api::add_free_variable_warning(written, r, false);
+			tau_api::add_free_variable_warning(written, v, r, false);
 			return r;
 		}); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,

@@ -5876,8 +5876,9 @@ result<bool> has_free_vars(tref fm) {
 					{{label::name, io_var_node.to_str()}});
 			}
 		} else if (!is_child<node>(v, tau::uconst_name)
-			// `:p.a` is a member of the flattened constant <:p>
-			&& !get_var_name<node>(v).starts_with(":")) {
+			// `:p.a` and `ns:p.a` are members of the flattened
+			// constants <:p> and <ns:p>: a variable's name has no `:`
+			&& get_var_name<node>(v).find(':') == std::string::npos) {
 			found = true;
 			r.warning("the variable must be quantified and cannot "
 				"appear free",

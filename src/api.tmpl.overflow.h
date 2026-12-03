@@ -144,15 +144,16 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 
 /** @internal @copydoc api::add_free_variable_warning @endinternal */
 template <NodeType node>
-void api<node>::add_free_variable_warning(tref spec, result<bool>& r,
-	bool universal)
+void api<node>::add_free_variable_warning(tref spec, tref decided,
+	result<bool>& r, bool universal)
 {
 	const auto names = spec_free_variables<node>(spec);
 	if (names.empty()) return;
+	const auto consts = free_variable_constants<node>({ decided }, names);
 	std::string list, uconsts;
-	for (const auto& n : names) {
+	for (size_t i = 0; i < names.size(); ++i) {
 		if (!list.empty()) list += ", ", uconsts += ", ";
-		list += n, uconsts += "<:" + n + ">";
+		list += names[i], uconsts += "<" + consts[i] + ">";
 	}
 	r.warning((names.size() == 1
 			? "the free variable " + list + " is read as the "

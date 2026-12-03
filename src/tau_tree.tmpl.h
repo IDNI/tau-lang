@@ -296,6 +296,18 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs = {});
 
 /**
+ * @brief The names of the uninterpreted constants that `sat`, `unsat` and
+ * `valid` read the free variables @p names in place of, in the order of
+ * @p names: `:x` for x (written `<:x>`), or `:x_1`, `:x_2`, ... when the
+ * formulas @p fms already have <:x>. A chosen name is no constant of
+ * @p fms, and no two of @p names get the same one. A function of the
+ * names in @p fms alone, so that a warning can name what the check reads.
+ */
+template <NodeType node>
+std::vector<std::string> free_variable_constants(const trefs& fms,
+	const std::vector<std::string>& names);
+
+/**
  * @brief The error of a specification command whose formula has the free
  * variables @p names (not empty): it names each one and says how to write it
  * instead.

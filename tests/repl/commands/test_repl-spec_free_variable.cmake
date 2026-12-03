@@ -125,3 +125,57 @@ add_repl_test(spec_free_variable-sat_closed_no_warning
 	"sat (ex x (x:sbf = 0)) && o1[0]:sbf = <:c>:sbf"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
+
+# Third round. A `{ }` constant of type tau is read as written too: folding
+# its `x = x` to T does not hide x. The tip before answered T.
+add_repl_test(spec_free_variable-folded_tau_constant_refused
+	"realizable o9[t]:tau = {x:sbf = x:sbf}:tau"
+	"a Tau formula constant must be closed: ${_tau_spec_fv_x}" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
+# Control: a constant of the constant is no free variable.
+add_repl_test(spec_free_variable-folded_tau_constant_uconst
+	"realizable o9[t]:tau = {<:x>:sbf = <:x>:sbf}:tau"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "free variable|must be closed|Error|${_tau_spec_fv_crash}")
+# A call reaches the definition of its arity only: the overload with two
+# arguments is not called, and its z is not reported. The tip before named z.
+add_repl_test(spec_free_variable-overload_of_other_arity
+	"p(k:sbf) := T. p(k:sbf, j:sbf) := z:sbf = 0. realizable p(0:sbf)"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
+# The overload that is called is read (control).
+add_repl_test(spec_free_variable-overload_called
+	"p(k:sbf) := T. p(k:sbf, j:sbf) := z:sbf = 0. realizable p(0:sbf, 1:sbf)"
+	"z is a free variable\\. A specification cannot have one" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
+# A binder of the same name does not keep the free x from being one
+# constant: only the free occurrences are replaced. The tip before answered
+# sat T and valid F, x changing from step to step.
+add_repl_test(spec_free_variable-sat_shadowed_name_reads_one_constant
+	"sat G(o1[t]:sbf = x && (fex x:sbf x) = 1) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1))"
+	"the free variable x is read as the uninterpreted constant <:x>, existentially quantified from the outside.*%1: F[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|%1: T|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
+add_repl_test(spec_free_variable-valid_shadowed_name_reads_one_constant
+	"valid !(G(o1[t]:sbf = x && (fex x:sbf x) = 1) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1)))"
+	"the free variable x is read as the uninterpreted constant <:x>, universally quantified from the outside.*%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|%1: F|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
+# The bound x keeps its own meaning: fex x x is 1 whatever the constant is,
+# so the constant may be 0 (control; replacing the bound x too gives F).
+add_repl_test(spec_free_variable-sat_shadowed_name_binder_kept
+	"sat G(o1[t]:sbf = x && (fex x:sbf x) = 1) && G(o1[t]:sbf = 0)"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "Error|%1: F|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
+# With <:x> written, the free x is read as another constant, which no other
+# free variable is read as, and the warning names the one chosen. The tip
+# before read x and x_ as one constant <:x_> and answered F.
+add_repl_test(spec_free_variable-sat_fresh_constants_stay_apart
+	"sat G(o1[t]:sbf = <:x>:sbf && x:sbf != x_:sbf)"
+	"the free variables x, x_ are read as the uninterpreted constants <:x_1>, <:x_>, existentially quantified from the outside.*%1: T[\r\n]"
+	FLAGS --charvar false NO_TRACE
+	FAIL_REGEX "Error|%1: F|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
+# A member of a namespaced tuple constant is no free variable either; devel
+# answers T. The tip before reported ns:p.
+add_multiline_repl_test(spec_free_variable-namespaced_tuple_constant_realizable
+	"%[0-9]+: T[\r\n]"
+	"type Point = {a: sbf, b: sbf}" "realizable <ns:p>:Point = 0"
+	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
