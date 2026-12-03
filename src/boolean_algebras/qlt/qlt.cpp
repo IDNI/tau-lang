@@ -704,11 +704,17 @@ result<qlt> qlt_eval_parse_tree(
 		// a closed interval of one point, [2,2], names that point:
 		// refused too (interval syntax is for qint), saying how to
 		// write the point
+		// the interval node holds its two endpoints and the label of
+		// its brackets (interval_cc for [a, b])
 		auto iv = n | tt::only_child;
-		if ((iv | tt::nonterminal) == type::interval)
-			iv = iv | tt::only_child;
-		if ((iv | tt::nonterminal) == type::interval_cc) {
-			auto ends = (iv | tt::children)();
+		std::vector<tt> ends;
+		bool closed = false;
+		for (const auto& c : (iv | tt::children)()) {
+			const auto cnt = c | tt::nonterminal;
+			if (cnt == type::endpoint) ends.push_back(c);
+			else if (cnt == type::interval_cc) closed = true;
+		}
+		if (closed) {
 			qlt_rational a, b;
 			if (ends.size() == 2
 				&& qlt_rational::parse(ends[0] | tt::terminals, a)
