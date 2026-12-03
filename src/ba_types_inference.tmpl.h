@@ -1775,11 +1775,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (!off || error || off->guards.empty()) return;
 		trefs gs;
 		// a child linked to its right sibling is another tref than the
-		// child on its own, which the guards are keyed by
+		// child on its own, which the guards are keyed by. An entry is
+		// taken, not read: the key is a hash-consed subtree, and an equal
+		// occurrence met later (under another binder, where its variables
+		// have other widths) brings its own conditions, not these.
 		for (tref c : tau::get(n).children())
 			if (auto it = off->guards.find(tau::trim_right_sibling(c));
 				it != off->guards.end())
+			{
 				gs.insert(gs.end(), it->second.begin(), it->second.end());
+				off->guards.erase(it);
+			}
 		if (gs.empty()) return;
 		tref cur = transformed.contains(n) ? transformed[n] : n;
 		if (tau::get(cur).is(tau::wff)) {
@@ -2254,7 +2260,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (off)
 					if (auto it = off->guards.find(tau::trim_right_sibling(
 						tau::get(n).child(1))); it != off->guards.end())
-						body_guards = it->second;
+					{
+						body_guards = std::move(it->second);
+						off->guards.erase(it);
+					}
 				auto updated = is_functional_relation<node>(new_n, available_function_symbols)
 					? update_functional_rr<node>(resolver, new_n, available_function_symbols, options)
 					: update_predicate_rr<node>(resolver, new_n, options);

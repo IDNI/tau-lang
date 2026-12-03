@@ -663,3 +663,11 @@ add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_on
 add_repl_test(overflow_cmd-review7_history_tuple_members_under_widening
 	"type P = {a: bv[2], b: bv[2]}. overflow off. all p:P ex z:bv[3] ((p.a + p.b)' <= z). overflow on. set bv-widening on. valid (%1) && T"
 	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+# 1a. a divisor condition belongs to its occurrence: an equal subtree under
+# another binder (x of another width) does not get it
+add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder
+	"overflow off. sat (ex x:bv[1] (0/(x >> {1})=0)) || (ex x:bv[2] (0/(x >> {1})=0))"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder_valid
+	"overflow off. valid (ex x:bv[2] (0/(x >> {1})=0)) <-> !(ex x:bv[1] (0/(x >> {1})=0))"
+	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
