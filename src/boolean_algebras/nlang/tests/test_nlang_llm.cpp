@@ -16,7 +16,7 @@ namespace {
 // a case.
 struct clean_llm_env {
 	static constexpr const char* vars[] = {
-		"OPENAI_API_KEY", "ANTHROPIC_API_KEY" };
+		"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TAU_NLANG_API_KEY" };
 	std::vector<std::pair<std::string, std::optional<std::string>>> saved;
 	clean_llm_env() {
 		for (const char* v : vars) {
@@ -523,13 +523,11 @@ TEST_CASE("a query that gets no answer is not cached") {
 	llm_clear_cache();
 	REQUIRE(llm_cache_size() == 0);
 
-	CHECK_FALSE(llm_is_empty("it rains"));
-	CHECK_FALSE(llm_is_universal("it rains"));
-	CHECK_FALSE(llm_equivalent("it rains", "it pours"));
-	CHECK(llm_stronger_statement("it rains")
-		== "it rains and specifically so");
-	CHECK(llm_decompose("it rains and it pours")->to_string()
-		== "it rains and it pours");
+	CHECK(llm_is_empty("it rains").has_error());
+	CHECK(llm_is_universal("it rains").has_error());
+	CHECK(llm_equivalent("it rains", "it pours").has_error());
+	CHECK(llm_stronger_statement("it rains").has_error());
+	CHECK(llm_decompose("it rains and it pours").has_error());
 	CHECK(llm_cache_size() == 0);
 
 	nlang_http_timeout_sec = saved_timeout;

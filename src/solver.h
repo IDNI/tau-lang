@@ -201,10 +201,13 @@ tref var, tref term);
  * off the single-variable assignments of each and partitioning its atoms
  * by type. In general mode the first clause with a solution answers; in
  * minimum and maximum mode every clause is solved and the answer is one no
- * other clause's solution lies strictly below (above). A pure-equality
- * bitvector clause gets a ground zero of each equation (the least one in
- * `solver_mode::minimum`), so every value is a constant a caller can commit
- * as a model; `lgrs` returns the reproductive solution instead. Reads
+ * other clause's extreme lies strictly below (above), then the answer is
+ * checked against the whole formula: while it has a solution strictly
+ * beyond the answer, in the order of each variable's type, the answer
+ * moves to the extreme of those. In general mode a pure-equality bitvector
+ * clause gets a ground zero of each equation, so every value is a constant
+ * a caller can commit as a model (min and max of a bitvector go to its
+ * theory solver); `lgrs` returns the reproductive solution instead. Reads
  * `lgrs_max_vars` and `max_constant_size`, and `constant_size_hits` to tell
  * a value given up for its size from unsatisfiability.
  * @tparam node Tree node type.

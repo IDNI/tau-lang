@@ -160,22 +160,30 @@ endif()
 # TODO (VERY_HIGH) add tests for examples command
 # TODO (VERY_HIGH) add tests for outputs command
 
-# The Spot store package's bin dir, for every REPL case defined above. CTest
-# has no per-directory environment, and these cases are registered directly
-# through add_test(), so each test's existing ENVIRONMENT is extended rather
-# than replaced.
-if(TAU_SPOT_BIN)
-	get_property(_tau_repl_tests DIRECTORY PROPERTY TESTS)
-	foreach(_tau_repl_test ${_tau_repl_tests})
-		get_test_property("${_tau_repl_test}" ENVIRONMENT _tau_repl_env)
-		if(_tau_repl_env STREQUAL "NOTFOUND")
-			set(_tau_repl_env "")
-		endif()
+# For every REPL case defined above: no LLM key, so no case sends anything
+# to a provider (a case's own setting comes later and wins), and the Spot
+# store package's bin dir. CTest has no per-directory environment, and these
+# cases are registered directly through add_test(), so each test's existing
+# ENVIRONMENT is extended rather than replaced.
+get_property(_tau_repl_tests DIRECTORY PROPERTY TESTS)
+foreach(_tau_repl_test ${_tau_repl_tests})
+	get_test_property("${_tau_repl_test}" ENVIRONMENT _tau_repl_env)
+	if(_tau_repl_env STREQUAL "NOTFOUND")
+		set(_tau_repl_env "")
+	endif()
+	list(PREPEND _tau_repl_env "OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
+	if(TAU_SPOT_BIN)
 		list(APPEND _tau_repl_env "TAU_SPOT_BIN=${TAU_SPOT_BIN}")
+	endif()
+	set_tests_properties("${_tau_repl_test}" PROPERTIES
+		ENVIRONMENT "${_tau_repl_env}")
+	# unset, not emptied (an empty one is an option value), unless the
+	# case sets it
+	if(NOT _tau_repl_env MATCHES "TAU_NLANG_API_KEY=")
 		set_tests_properties("${_tau_repl_test}" PROPERTIES
-			ENVIRONMENT "${_tau_repl_env}")
-	endforeach()
-endif()
+			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:")
+	endif()
+endforeach()
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
