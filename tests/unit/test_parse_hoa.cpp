@@ -702,10 +702,11 @@ TEST_SUITE("ltlsynt obligation solver") {
 		check_realizable("Ga & !(XXp & XGa)", {}, { "p", "a" });
 	}
 
-	// The nearest unrealizable formulas stay so: with p an input the
-	// environment sets p at the third step, and G(c3 <-> c4) & XX(0) is
-	// false.
-	TEST_CASE("[OBLIGATION-03] unrealizable neighbours stay UNREALIZABLE"
+	// Control, passes with and without the fix: the nearest unrealizable
+	// formulas stay so. With p an input the environment sets p at the
+	// third step, and G(c3 <-> c4) & XX(0) is false.
+	TEST_CASE("[OBLIGATION-03] control: unrealizable neighbours stay "
+		"UNREALIZABLE"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto r = synthesize("Ga & !(XXp & XGa)", { "p" }, { "a" }, 60);
@@ -715,5 +716,25 @@ TEST_SUITE("ltlsynt obligation solver") {
 			{ "c3", "c4" }, 60);
 		REQUIRE(f.has_value());
 		CHECK_FALSE(f.value().realizable);
+	}
+
+	// With the obligation solver off, the direct strategy of ltlsynt
+	// (--bypass) decided G(o <-> (i & j)) by projecting o away after i
+	// and j, and answered REALIZABLE under Moore semantics too, where o is
+	// chosen before i and j are seen. synthesize passes --bypass=no with
+	// --semantics=Moore.
+	TEST_CASE("[OBLIGATION-04] a Moore controller cannot copy its inputs"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto mealy = synthesize("G(o <-> (i & j))", { "i", "j" }, { "o" },
+			60);
+		REQUIRE(mealy.has_value());
+		CHECK(mealy.value().realizable);
+		synthesis_options moore;
+		moore.moore = true;
+		auto r = synthesize("G(o <-> (i & j))", { "i", "j" }, { "o" }, 60,
+			moore);
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value().realizable);
 	}
 }

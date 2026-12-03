@@ -286,13 +286,18 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	result<synthesis_verdict> r;
 	exited_without_verdict = false;
 
-	// Every verdict call, Mealy and Moore, leaves out the on-the-fly
-	// solver of obligation formulas, which answers some realizable
-	// formulas UNREALIZABLE in Spot 2.16 and 2.16.3:
-	// !(G(c3 <-> c4) -> (!s & XGs & XXc3 & XX!c3)), s an input, is
-	// G(c3 <-> c4). Without it the formula is translated to a game.
+	// Two shortcuts of ltlsynt (Spot 2.16 and 2.16.3) answer wrongly:
+	// - the on-the-fly solver of obligation formulas, on every verdict
+	//   call: !(G(c3 <-> c4) -> (!s & XGs & XX(0))), s an input, is
+	//   G(c3 <-> c4) and is answered UNREALIZABLE;
+	// - with that solver off, the direct strategy (--bypass) under Moore
+	//   semantics: it decides G(b), b Boolean, by projecting the outputs
+	//   away after the inputs, as a Mealy controller may, so
+	//   G(o <-> (i & j)), i and j inputs, is answered REALIZABLE.
+	// Without them the formula is translated to a game.
 	std::vector<std::string> argv = {"ltlsynt", "-F", path,
 		"--obligation-synthesis=no"};
+	if (opts.moore) argv.push_back("--bypass=no");
 	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the realizability of this specification is UNKNOWN");

@@ -1,0 +1,36 @@
+#!/bin/sh
+# An ltlsynt that refuses a verdict call without the options tau passes on
+# every one: --obligation-synthesis=no, and --bypass=no with
+# --semantics=Moore. It says which is missing and exits 2, so tau answers
+# UNKNOWN; otherwise it runs the real ltlsynt found on PATH. The game
+# printout and --version go through unchecked.
+check=yes moore=no obligation=no bypass=no
+for a in "$@"; do
+	case "$a" in
+		--print-game-hoa|--version) check=no ;;
+		--semantics=Moore) moore=yes ;;
+		--obligation-synthesis=no) obligation=yes ;;
+		--bypass=no) bypass=yes ;;
+	esac
+done
+if [ $check = yes ]; then
+	if [ $obligation = no ]; then
+		echo "verdict_options stub: no --obligation-synthesis=no" >&2
+		exit 2
+	fi
+	if [ $moore = yes ] && [ $bypass = no ]; then
+		echo "verdict_options stub: Moore without --bypass=no" >&2
+		exit 2
+	fi
+fi
+self=$(cd "$(dirname "$0")" && pwd)
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+	[ -n "$d" ] || continue
+	[ "$(cd "$d" 2>/dev/null && pwd)" = "$self" ] && continue
+	if [ -x "$d/ltlsynt" ]; then IFS=$old_ifs; exec "$d/ltlsynt" "$@"; fi
+done
+IFS=$old_ifs
+echo "verdict_options stub: no real ltlsynt found" >&2
+exit 2
