@@ -238,6 +238,19 @@ TEST_SUITE("ex_subs_based_elimination") {
 		CHECK( !moves(relative, plain) );
 		for (tref scope : { under_g, under_a, under_e, under_neg, under_g_a })
 			CHECK( moves(relative, scope) );
+		// A reference has no body here, and its definition may be given
+		// later as a read at the current step (`k() := o1[t]`): it counts
+		// as a stream at a relative time, with or without an argument.
+		for (const char* sample : { "z:tau = k():tau", "z:tau = k(y:tau):tau" }) {
+			tref eq = tau::get(sample, parse_opts_wff).value_or(nullptr);
+			REQUIRE( eq != nullptr );
+			tref reference = tau::get(eq).find_top(is<node_t, tau::bf_ref>);
+			REQUIRE( reference != nullptr );
+			CHECK( !moves(reference, plain) );
+			for (tref scope : { under_g, under_a, under_e, under_neg,
+					under_g_a })
+				CHECK( moves(reference, scope) );
+		}
 		// where the variable does not occur under the operator, nothing moves
 		tref beside = build_wff_and<node_t>(atom, build_wff_A<node_t>(
 			build_bf_eq<node_t>(variable, constant)));
