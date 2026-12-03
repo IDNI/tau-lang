@@ -175,6 +175,10 @@ add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
 add_repl_test(ba_paths-bv_width_out_of_range
 	"sat ex x:bv[0] x = 0"
 	"Incomplete type :bv\\[0\\] .*The parameter is not one the type takes" NO_FAIL_REGEX)
+# a family that takes no parameter refuses one: sbf[8] is no new type
+add_repl_test(ba_paths-parameter_on_a_type_that_takes_none
+	"n x:sbf[8] = 0" "Incomplete type :sbf\\[8\\] .*The parameter is not one the type takes"
+	NO_FAIL_REGEX)
 add_repl_test(ba_paths-bv_width_missing
 	"sat ex x:bv x = 0"
 	"Incomplete type :bv .*The type needs a parameter" NO_FAIL_REGEX)

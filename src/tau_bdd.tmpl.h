@@ -506,8 +506,10 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_ite(ref f, ref g, ref h,
 	if (h == f) return bdd_and(f, g, o);
 	if (g == bdd_not(f)) return bdd_and(bdd_not(f), h, o);
 	if (h == bdd_not(f)) return bdd_or(bdd_not(f), g, o);
-	// All-leaf fallback: delegate to composed form
-	if (leaf(f) && leaf(g) && leaf(h))
+	// A leaf condition (a constant of the algebra, or an atom out of the
+	// order) has no variable to split on: compose it. The top variable
+	// below is then the one of a decision node.
+	if (leaf(f))
 		return bdd_or(bdd_and(f, g, o), bdd_and(bdd_not(f), h, o), o);
 	// Rule 2: normalize common complement on g and h
 	bool out_inv = false;
@@ -612,12 +614,17 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_quant(ref x, const quants& v,
 	// assumption that the last entry is resolved first.
 	// To ease the algorithm, we reverse the pattern
 	quants v_rev (v.rbegin(), v.rend());
-	// Assert that v is ordered correctly according to o
-#ifdef DEBUG
-	[[maybe_unused]] auto cmp = [&o](tref e1, tref e2){return less_then(e1,e2, o);};
-	for (size_t i = 1; i < v_rev.size(); ++i)
-		assert(cmp(v_rev[i-1].first, v_rev[i].first));
-#endif
+	// The single top-down pass needs the prefix in rank order. Out of order,
+	// the variables are quantified one at a time, innermost first, which is
+	// right in any order.
+	for (size_t i = 1; i < v_rev.size(); ++i) {
+		if (less_then(v_rev[i-1].first, v_rev[i].first, o)) continue;
+		ref r = x;
+		for (const auto& [var, q] : v_rev)
+			r = q == Quantifier::ex ? bdd_ex(r, trefs{ var }, o)
+				: bdd_all(r, trefs{ var }, o);
+		return r;
+	}
 	auto quant_var = [](const auto& q) { return q.first; };
 	auto quant_is_ex = [](const auto& q) { return q.second == Quantifier::ex; };
 #ifdef TAU_CACHE
