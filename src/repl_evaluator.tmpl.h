@@ -812,16 +812,20 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			// The values of the uninterpreted constants are chosen
 			// from the specification as written (determinism: the
 			// text decides, not the order normalization leaves), and
-			// its `{ }` blocks are checked there: the command as typed,
-			// then the specification read from it. A history reference
+			// its `{ }` blocks are checked there. A history reference
 			// stands for the texts its entry came from (command_texts_):
 			// the stored result is folded, and ordered by the session.
+			// Those texts come first: a reference inside a formula
+			// (`(%1) && ...`) is read as the printed form of the stored
+			// result, whose order of values follows the session, and the
+			// texts the entry came from must decide before it. Then the
+			// command as typed, then the specification read from it.
 			trefs texts;
+			for (size_t i = 1; i < command_texts_.size(); ++i)
+				texts.push_back(command_texts_[i]->get());
 			if (!command_texts_.empty())
 				texts.push_back(command_texts_.front()->get());
 			if (!by_reference) texts.push_back(value);
-			for (size_t i = 1; i < command_texts_.size(); ++i)
-				texts.push_back(command_texts_[i]->get());
 			if (texts.empty()) texts.push_back(value);
 			constant_choice_text_scope<node> choice_text(
 				std::move(texts), true);

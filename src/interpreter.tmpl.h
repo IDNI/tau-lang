@@ -866,19 +866,40 @@ static void in_text_order(tref root, const auto& visit) {
 	}
 }
 
+// The names of the uninterpreted constants of @p fm in the order they are
+// first written (in_text_order), added to @p names; a `{ }` block adds the
+// names its formula reads where the block stands.
+template <NodeType node>
+static void add_constants_in_text_order(tref fm,
+	std::vector<std::string>& names)
+{
+	using tau = tree<node>;
+	in_text_order<node>(fm, [&](tref n) {
+		if (is_uconst<node>(n)) {
+			std::string name = tau::get(n).get_string();
+			if (std::ranges::find(names, name) == names.end())
+				names.push_back(std::move(name));
+			return;
+		}
+		if constexpr (pack_has_tau_ba_v<node>) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant())
+				if (tref main = unpack_tau_constant<node>(n))
+					add_constants_in_text_order<node>(main, names);
+		}
+	});
+}
+
 // The names of the uninterpreted constants of @p texts in the order they
-// are first written (in_text_order): the order a run prints the values it
-// chose, so that the same input prints the same text.
+// are first written (add_constants_in_text_order): the order a run prints
+// the values it chose, so that the same input prints the same text. A name
+// only a `{ }` block reads is among them: the specification reads it, and
+// an input that names it is refused while the run has no value for it.
 template <NodeType node>
 static std::vector<std::string> constants_in_text_order(const trefs& texts) {
-	using tau = tree<node>;
 	std::vector<std::string> names;
-	for (tref fm : texts) in_text_order<node>(fm, [&](tref n) {
-		if (!is_uconst<node>(n)) return;
-		std::string name = tau::get(n).get_string();
-		if (std::ranges::find(names, name) == names.end())
-			names.push_back(std::move(name));
-	});
+	for (tref fm : texts) add_constants_in_text_order<node>(fm, names);
 	return names;
 }
 
@@ -1080,14 +1101,44 @@ struct constant_choice_text_scope {
 	}
 };
 
-// The first `{ }` block of the texts a run is set up from that reads an
-// uninterpreted constant (of @p fallback when no caller gave a text).
+// The names of the uninterpreted constants @p fm reads, each once, inside
+// its `{ }` blocks too.
 template <NodeType node>
-static tref block_reading_constant_as_written(tref fallback) {
+static void constant_names_deep(tref fm, std::vector<std::string>& names) {
+	using tau = tree<node>;
+	if (!fm) return;
+	for (tref u : tau::get(fm).select_all(is_uconst<node>)) {
+		std::string name = tau::get(u).get_string();
+		if (std::ranges::find(names, name) == names.end())
+			names.push_back(std::move(name));
+	}
+	if constexpr (pack_has_tau_ba_v<node>)
+		for (tref b : tau::get(fm).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+			if (tref main = unpack_tau_constant<node>(b))
+				constant_names_deep<node>(main, names);
+}
+
+// The first `{ }` block of the texts a run is set up from that reads an
+// uninterpreted constant the run holds, one that @p spec (the
+// specification as it reaches the run, folded) still reads; of @p spec
+// itself when no caller gave a text. A constant that only a folded block
+// read is not the run's: the run chooses no value for it, so no value
+// can break the block (an input that names it is refused,
+// check_input_constants). So a history entry derived from a text with
+// such a block, with the constant substituted away (`subst`), runs.
+template <NodeType node>
+static tref block_reading_constant_as_written(tref spec) {
+	std::vector<std::string> names;
+	constant_names_deep<node>(spec, names);
+	if (names.empty()) return nullptr;
 	if (constant_choice_texts<node>.empty())
-		return block_reading_constant<node>(fallback);
+		return block_reading_constant<node>(spec, &names);
 	for (tref text : constant_choice_texts<node>)
-		if (tref b = block_reading_constant<node>(text)) return b;
+		if (tref b = block_reading_constant<node>(text, &names))
+			return b;
 	return nullptr;
 }
 
@@ -1321,7 +1372,8 @@ result<interpreter<node>>
 	// constant is decided when its comparison is built, with the constant
 	// free in it, before the run has a value for the constant: such a run
 	// could break the block's requirement. Refused until the blocks read
-	// the run's value (the block-condition branch).
+	// the run's value (the block-condition branch), when the run holds the
+	// constant (block_reading_constant_as_written).
 	// (A program-set expression is a block itself; its parameters are
 	// compiled, program_set.h.)
 	if (tref block = tau::get(spec).is(tau::bf) ? nullptr
