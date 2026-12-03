@@ -696,6 +696,9 @@ namespace tau_ba_detail {
 /// Depth of tau_zero_condition in progress: inside it the decisions of
 /// the parts of an element are the plain ones.
 inline thread_local unsigned zero_condition_depth = 0;
+
+template <typename... BAs>
+static bool element_reads_uconst(const tau_ba<BAs...>& x);
 } // namespace tau_ba_detail
 
 template <typename... BAs>
@@ -776,6 +779,30 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
+	// An element that reads an uninterpreted constant is every program or
+	// not according to the constant's value: it is one exactly when its
+	// complement is empty, a condition that is a verdict only when it is
+	// T or F (as in is_zero).
+	if (tau_ba_detail::zero_condition_depth == 0
+		&& tau_ba_detail::element_reads_uconst<BAs...>(*this))
+	{
+		result<bool> r;
+		auto zc = tau_zero_condition<BAs...>(~(*this));
+		if (!zc.has_value()) {
+			(void)r.merge_take(std::move(zc));
+			return r;
+		}
+		if (tref cond = zc.value().value_or(nullptr)) {
+			if (tau::get(cond).equals_T()) return r.with_value(true);
+			if (tau::get(cond).equals_F()) return r.with_value(false);
+			std::stringstream ss;
+			ss << "whether " << tau::get(tau_ba_detail::element_term(
+				*this)) << " holds every program depends on the "
+				"value of an uninterpreted constant: it does exactly "
+				"when " << tau::get(cond);
+			return r.with_error(code::unsupported_operation, ss.str());
+		}
+	}
 	// every program is in the set when none is in its complement
 	if (tau_ba_detail::has_input_term(*this)
 		|| (ba_complement_program() && tau_ba_detail::

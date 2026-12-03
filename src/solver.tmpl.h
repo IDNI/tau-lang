@@ -165,6 +165,17 @@ result<bool> var_free_holds(tref eq) {
 			? tau::build_bf_eq(c.first(), c.second())
 			: tau::build_bf_neq(c.first(), c.second());
 	}
+	// A comparison of a tau constant left undecided (its emptiness is a
+	// condition on an uninterpreted constant that cannot be given) does
+	// not hold: it is undecided, and so is the solution.
+	if (!tau::get(v).equals_T() && !tau::get(v).equals_F()
+		&& tau::get(v).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is_ba_constant()
+				&& is_tau_type<node>(t.get_ba_type()); }))
+		return r.with_error(code::unsupported_operation,
+			"a comparison of a tau constant is undecided",
+			{{label::value, tau::get(v).to_str()}});
 	return r.with_value(!tau::get(v).equals_F());
 }
 
