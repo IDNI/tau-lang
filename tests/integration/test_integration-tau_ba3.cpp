@@ -142,7 +142,29 @@ TEST_SUITE("undecided emptiness through the wrappers") {
 			"{ always (i1[t]:sbf & <:c>:sbf = 0) }:tau = 0.");
 		REQUIRE(nso.has_value());
 		auto h = var_free_holds<small_node>(nso->main->get());
-		CHECK(!(h.has_value() && h.value()));
+		CHECK(!h.has_value());
+		CHECK(report_has_code(h.report(), code::unsupported_operation));
+	}
+	// Built without the hooks, A = 0 and A != 0 keep the tau leaf; the
+	// check rebuilds them with the hooks, which put opposite conditions on
+	// c in its place. Neither holds as a verdict: both are undecided.
+	TEST_CASE("comparisons of a block that depends on a constant, built without hooks") {
+		auto x = element("<:c>:sbf != 0.");
+		tref eq0, ne0;
+		{
+			use_hooks_guard<small_node> off(false);
+			tref a = small_tau::get(small_tau::bf,
+				small_tau::get_ba_constant(small_node::constant(x),
+					tau_type<small_node>()));
+			eq0 = small_tau::build_bf_eq_0(a);
+			ne0 = small_tau::build_bf_neq_0(a);
+		}
+		for (tref eq : { eq0, ne0 }) {
+			auto h = var_free_holds<small_node>(eq);
+			CHECK(!h.has_value());
+			CHECK(report_has_code(h.report(),
+				code::unsupported_operation));
+		}
 	}
 }
 
