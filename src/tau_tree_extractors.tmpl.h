@@ -1514,8 +1514,12 @@ static tref strip_fixed_weak_marks(tref n) {
 // can read outside the trace is guarded, so that whatever the hooks and
 // the normalizer fold afterwards its value there stays fixed: a forward
 // read `x[t+d]` by `o__ltl_alive[t+d] = 1` (a hidden stream, 1 at every
-// step of the trace), a fixed read `x[k]` by `F([t >= k])` (the trace
-// reaches step k: a formula, so the system chooses the end as it plays).
+// step of the trace), a fixed read `x[k]` under a future operator by
+// `F([t >= k])` (the trace reaches step k: a formula, so the system
+// chooses the end as it plays, and quicker to decide beside a since than
+// the fixed read of the hidden stream), elsewhere by `o__ltl_alive[k] = 1`
+// (a formula under no temporal operator takes no time constraint, and the
+// engine reads no future operator inside a past one).
 // An atomic comparison A becomes `E && (W -> A')`, a negated one
 // `!E || (W && A')`, E the plain reads' guard, W the starred reads', A'
 // the comparison (as the hooks fold it, where they keep its operator and
@@ -1641,10 +1645,13 @@ static tref guard_reads_past_end(tref fm) {
 	// is read as it stands where the hooks keep it, it shares no value
 	// with another comparison of that operator, no quantifier of data is
 	// around it, and no starred fixed read lies past its plain ones.
-	std::map<std::pair<tref, bool>, tref> forms;
-	auto form = [&](tref c, bool past) -> tref {
+	// where an occurrence stands: 0 under no temporal operator, 1 under a
+	// future one (outside past operators), 2 inside S, T, O or H
+	std::map<std::pair<tref, int>, tref> forms;
+	auto form = [&](tref c, int ctx) -> tref {
+		const bool past = ctx == 2;
 		if (!reads_outside_trace<node>(c, false)) return c;
-		if (auto it = forms.find({ c, past }); it != forms.end())
+		if (auto it = forms.find({ c, ctx }); it != forms.end())
 			return it->second;
 		int_t ds = 0, dw = 0, ks = 0, kw = 0;
 		std::string tv = "t";
@@ -1685,11 +1692,11 @@ static tref guard_reads_past_end(tref fm) {
 			if (ds > 0) plain_guard = join(plain_guard,
 				alive(ds, false, tv));
 			if (ks > 0) plain_guard = join(plain_guard,
-				has(ks, tv));
+				ctx == 1 ? has(ks, tv) : alive(ks, true, tv));
 			if (dw > ds) weak_guard = join(weak_guard,
 				alive(dw, false, tv));
 			if (kw > ks) weak_guard = join(weak_guard,
-				has(kw, tv));
+				ctx == 1 ? has(kw, tv) : alive(kw, true, tv));
 			res = folded;
 			if (!is_negated_comparison<node>(c)) {
 				if (weak_guard) res = tau::build_wff_or(
@@ -1703,7 +1710,7 @@ static tref guard_reads_past_end(tref fm) {
 					tau::build_wff_neg(plain_guard), res);
 			}
 		}
-		forms[{ c, past }] = res;
+		forms[{ c, ctx }] = res;
 		return res;
 	};
 	// by occurrence: one comparison can stand inside and outside a since
@@ -1713,15 +1720,24 @@ static tref guard_reads_past_end(tref fm) {
 			|| t.child_is(tau::wff_trigger) || t.child_is(tau::wff_once)
 			|| t.child_is(tau::wff_historically));
 	};
-	std::map<std::pair<tref, bool>, tref> done;
-	std::function<tref(tref, bool)> rebuild = [&](tref n, bool past) -> tref {
+	auto is_future = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && (t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until)
+			|| t.child_is(tau::wff_weak_until)
+			|| t.child_is(tau::wff_release));
+	};
+	std::map<std::pair<tref, int>, tref> done;
+	std::function<tref(tref, int)> rebuild = [&](tref n, int ctx) -> tref {
 		const auto& t = tau::get(n);
 		if (t.is(tau::ba_constant) || t.is(tau::bf)) return n;
 		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval))
-			return form(n, past);
-		if (auto it = done.find({ n, past }); it != done.end())
+			return form(n, ctx);
+		if (auto it = done.find({ n, ctx }); it != done.end())
 			return it->second;
-		const bool p = past || is_past(n);
+		const int p = ctx == 2 || is_past(n) ? 2
+			: ctx == 1 || is_future(n) ? 1 : 0;
 		trefs ch = t.get_children();
 		bool changed = false;
 		for (tref& x : ch) {
@@ -1730,10 +1746,10 @@ static tref guard_reads_past_end(tref fm) {
 			x = y;
 		}
 		tref out = changed ? tau::get(t.value, ch) : n;
-		done[{ n, past }] = out;
+		done[{ n, ctx }] = out;
 		return out;
 	};
-	return rebuild(fm, false);
+	return rebuild(fm, 0);
 }
 
 // Warns, through @p r, of each plain read in @p fm that can fall outside a

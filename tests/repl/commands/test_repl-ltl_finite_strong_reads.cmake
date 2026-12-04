@@ -296,3 +296,15 @@ strong_read_test(fixed_read_end_chosen_on_input
 	"realizable F([t = 1]) && G([t = 1] -> (i1[t]:bv[1] = 1 <-> F([t = 2]))) && G(o3[2]:bv[1] != 0)" T)
 strong_read_test(fixed_read_missing_ends_on_input
 	"realizable F([t = 1]) && G(([t = 1] && i1[t]:bv[1] = 0) -> F([t = 2])) && G(([t = 1] && i1[t]:bv[1] = 1) -> o1[2]:bv[1] != o1[2]:bv[1])" T)
+
+# From the eighth review: a guard inside a past operator after step 0 (a
+# fold of the hooks, a quantifier, a starred fixed read) and a fixed read
+# under no temporal operator.
+strong_read_test(guard_inside_once_after_step_zero
+	"sat G([t <= 1]) && F([t = 1]) && F(O(o1[2]:bv[1] = o1[2]:bv[1]))" F)
+strong_read_test(guard_inside_since_quantified
+	"sat G([t <= 1]) && F([t = 1]) && G([t = 0] || (o3[t]:bv[1] = 1) S (ex x (o1[2]:bv[1] = x)))" F)
+strong_read_test(guard_inside_historically_starred
+	"sat G([t <= 1]) && F([t = 1]) && F([t = 1] && H(o1[2*]:bv[1] = 1))" T)
+strong_read_test(fixed_read_bare
+	"sat o1[1]:bv[1] = 0" T)
