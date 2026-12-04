@@ -72,4 +72,18 @@ TEST_SUITE("rr<node> comparison, equality and hashing") {
 		CHECK(a == b);
 		CHECK(std::hash<rr<node_t>>{}(a) == std::hash<rr<node_t>>{}(b));
 	}
+
+	// tau::geth(nullptr) is htree::null(): a handle that holds no tree,
+	// which rr_hash already reads as no main.
+	TEST_CASE("an rr whose main holds no tree compares like one without main") {
+		rr<node_t> a;
+		a.main = tau::geth(nullptr);
+		REQUIRE(a.main != nullptr);
+		rr<node_t> b;
+		CHECK(a == b);
+		CHECK(std::hash<rr<node_t>>{}(a) == std::hash<rr<node_t>>{}(b));
+		rr<node_t> c;
+		c.main = tau::geth(nullptr);
+		CHECK(a == c);
+	}
 }
