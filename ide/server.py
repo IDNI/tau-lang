@@ -10,13 +10,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import os
 import signal
 import subprocess
 import sys
 import tempfile
-import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -34,6 +32,7 @@ from ide.llm import (PROVIDERS, nl_to_tau, provider_label, resolve_settings,
 IDE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = IDE_DIR.parent
 STATIC_DIR = IDE_DIR / "static"
+DEMOS_DIR = REPO_ROOT / "demos"
 
 app = FastAPI(title="Tau-lang IDE")
 
@@ -223,111 +222,6 @@ def get_tau_binary() -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# REPL session manager
-# ---------------------------------------------------------------------------
-
-class ReplSession:
-    """Manages a persistent tau REPL subprocess."""
-
-    def __init__(self, session_id: str, binary: str):
-        self.session_id = session_id
-        self.binary = binary
-        self.process: subprocess.Popen | None = None
-        self._lock = asyncio.Lock()
-
-    async def start(self) -> bool:
-        if self.process and self.process.poll() is None:
-            return True
-        try:
-            self.process = subprocess.Popen(
-                [self.binary, *TAU_OUTPUT_OPTIONS],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=0,
-            )
-            return True
-        except Exception:
-            return False
-
-    async def send_command(self, cmd: str, timeout: float = 30.0) -> str:
-        """Send a command to the REPL and collect output."""
-        if not self.process or self.process.poll() is not None:
-            if not await self.start():
-                return "ERROR: Could not start tau REPL"
-
-        async with self._lock:
-            sentinel = f"__IDE_SENTINEL_{uuid.uuid4().hex[:8]}__"
-            # Send the command followed by a sentinel echo trick
-            # We send the actual command, then a help command to generate
-            # known output we can detect
-            full_cmd = f"{cmd}\n"
-            try:
-                self.process.stdin.write(full_cmd)
-                self.process.stdin.flush()
-            except (BrokenPipeError, OSError):
-                return "ERROR: REPL process died"
-
-            # Read output with timeout
-            output_lines: list[str] = []
-            loop = asyncio.get_event_loop()
-
-            def _read_until_prompt():
-                lines = []
-                import select
-                while True:
-                    ready, _, _ = select.select(
-                        [self.process.stdout], [], [], 0.3
-                    )
-                    if ready:
-                        line = self.process.stdout.readline()
-                        if not line:
-                            break
-                        lines.append(line)
-                        # Detect prompt
-                        if "tau>" in line:
-                            break
-                    else:
-                        # Check if we've been waiting long enough
-                        if lines:
-                            break
-                return "".join(lines)
-
-            try:
-                result = await asyncio.wait_for(
-                    loop.run_in_executor(None, _read_until_prompt),
-                    timeout=timeout,
-                )
-                return result
-            except asyncio.TimeoutError:
-                return "".join(output_lines) + "\n[Timeout after {:.0f}s]".format(timeout)
-
-    async def stop(self):
-        if self.process and self.process.poll() is None:
-            try:
-                self.process.stdin.write("q.\n")
-                self.process.stdin.flush()
-                self.process.wait(timeout=3)
-            except Exception:
-                self.process.kill()
-
-
-_sessions: dict[str, ReplSession] = {}
-
-
-async def get_or_create_session(session_id: str | None = None) -> ReplSession:
-    binary = get_tau_binary()
-    if not binary:
-        raise RuntimeError("tau binary not found")
-    if session_id is None:
-        session_id = uuid.uuid4().hex[:12]
-    if session_id not in _sessions:
-        _sessions[session_id] = ReplSession(session_id, binary)
-    return _sessions[session_id]
-
-
-# ---------------------------------------------------------------------------
 # REST API endpoints
 # ---------------------------------------------------------------------------
 
@@ -343,7 +237,6 @@ async def api_status():
     return JSONResponse({
         "tau_binary": binary,
         "tau_available": binary is not None,
-        "sessions": list(_sessions.keys()),
     })
 
 
@@ -392,25 +285,29 @@ async def api_grammar_tokens():
     })
 
 
+def _demo_files() -> dict[str, Path]:
+    """The demo scripts (DEMOS_DIR/*.tau), by file name: REPL scripts that
+    the editor steps through a line at a time with Ctrl+Enter."""
+    if not DEMOS_DIR.is_dir():
+        return {}
+    return {f.name: f for f in sorted(DEMOS_DIR.glob("*.tau")) if f.is_file()}
+
+
 @app.get("/api/examples")
 async def api_examples():
-    """List available example programs."""
-    examples: list[dict[str, str]] = []
-    # Check tests for .tau files or spec examples
-    test_dirs = [
-        REPO_ROOT / "tests",
-        REPO_ROOT / "tests" / "integration",
-    ]
-    for d in test_dirs:
-        if d.is_dir():
-            for f in sorted(d.iterdir()):
-                if f.suffix in (".tau", ".cpp") and "test_" in f.name:
-                    examples.append({
-                        "name": f.name,
-                        "path": str(f.relative_to(REPO_ROOT)),
-                        "type": "test",
-                    })
-    return JSONResponse({"examples": examples})
+    """List the demo scripts."""
+    return JSONResponse({"examples": [
+        {"name": name, "path": str(f.relative_to(REPO_ROOT))}
+        for name, f in _demo_files().items()]})
+
+
+@app.get("/api/examples/{name}")
+async def api_example(name: str):
+    """The text of the demo script @p name, one of those listed."""
+    f = _demo_files().get(name)
+    if f is None:
+        return JSONResponse({"error": f"No example named {name}"}, status_code=404)
+    return JSONResponse({"name": name, "content": f.read_text()})
 
 
 @app.get("/api/help")
@@ -436,7 +333,6 @@ async def api_help_topic(topic: str):
 async def api_eval(body: dict[str, Any]):
     """Evaluate a single REPL command."""
     cmd = body.get("command", "").strip()
-    session_id = body.get("session_id")
     if not cmd:
         return JSONResponse({"error": "No command provided"}, status_code=400)
 
@@ -733,7 +629,6 @@ async def api_llm_assist(body: dict[str, Any]):
 async def ws_repl(ws: WebSocket):
     """Interactive REPL over WebSocket."""
     await ws.accept()
-    session_id = uuid.uuid4().hex[:12]
 
     binary = get_tau_binary()
     if not binary:
@@ -898,6 +793,8 @@ HELP_GETTING_STARTED = """
 3. Click **Run** to execute a specification file. Run gives a console input
    no value, so the run stops at the first step that reads one; to type the
    values, run the specification with `run` in the REPL panel
+4. Open a demo under **Examples** and step through it with **Ctrl+Enter**,
+   one line at a time
 
 ### Your First Formula
 ```

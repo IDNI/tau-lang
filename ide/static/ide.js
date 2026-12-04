@@ -910,9 +910,8 @@ const IDE = {
       (data.examples || []).forEach(ex => {
         const item = document.createElement('div');
         item.className = 'tree-item';
-        item.title = ex.name;
-        // Show shorter display name — strip common prefix for readability
-        const displayName = ex.name.replace(/^test_integration-/, '');
+        item.title = ex.path;
+        const displayName = ex.name.replace(/^demo_/, '').replace(/\.tau$/, '');
         item.innerHTML = `<span class="icon">&#128196;</span>${escHtml(displayName)}`;
         item.onclick = () => this.loadExampleFile(ex);
         tree.appendChild(item);
@@ -925,9 +924,22 @@ const IDE = {
     }
   },
 
+  // Opens a demo script in a new tab, to step through with Ctrl+Enter.
   async loadExampleFile(ex) {
-    // For test files, we'd need a file-read endpoint
-    this.toast(`Loading ${ex.name}...`, 'info');
+    try {
+      const resp = await fetch(`/api/examples/${encodeURIComponent(ex.name)}`);
+      const data = await resp.json();
+      if (data.error) {
+        this.toast(data.error, 'error');
+        return;
+      }
+      const id = 'example-' + Date.now();
+      this.tabs[id] = { id, name: data.name, content: data.content, modified: false };
+      this.addTabUI(id, data.name);
+      this.switchTab(id);
+    } catch (e) {
+      this.toast(`Failed to load ${ex.name}: ${e.message}`, 'error');
+    }
   },
 
   loadTemplates() {
