@@ -109,6 +109,14 @@ out_has() { grep -q -e "$1" "$OUT"; }
 out_lacks() { ! grep -q -e "$1" "$OUT"; }
 log_has() { grep -q -e "$1" "$LOG"; }
 log_lacks() { ! grep -q -e "$1" "$LOG"; }
+# log_before <first> <then>: a call matching <first> is recorded before the
+# first call matching <then>.
+log_before() {
+	local a b
+	a="$(grep -n -e "$1" "$LOG" | head -n 1 | cut -d: -f1)"
+	b="$(grep -n -e "$2" "$LOG" | head -n 1 | cut -d: -f1)"
+	[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
+}
 
 TAU_TEST_ENV=()
 
@@ -160,6 +168,32 @@ run_dev preset relwithdebinfo-gcc-tau run -- --version
 check run "a preset without tests runs the tau of its folder" \
 	out_has '^Running build/relwithdebinfo-gcc/tau$'
 check run "a preset without tests runs no ctest" log_lacks '^ctest '
+
+# ./dev coverage builds the coverage preset, runs its tests, then the report.
+run_dev coverage
+check coverage "it builds the coverage preset" \
+	log_has '^cmake --build --preset coverage -- '
+check coverage "it runs the tests of the preset" \
+	log_before '^cmake --build --preset coverage -- ' '^ctest --preset coverage '
+check coverage "it builds the report after the tests" \
+	log_before '^ctest --preset coverage ' \
+		'^cmake --build --preset coverage --target coverage '
+check coverage "it runs no make of a legacy folder" log_lacks '^make '
+
+# ./dev clang does not wrap docker, whose images pick their compilers.
+run_dev clang docker build
+check clang_docker "the refusal names the reason" \
+	out_has 'the docker images build with the compilers of their presets'
+check clang_docker "no image build starts" log_lacks '^docker '
+
+# The docker help lists each action of docker.sh's case, and no other.
+run_dev docker help
+actions="$(sed -n 's/^[[:space:]]*"\([a-z0-9-]*\)")$/\1/p' "$ROOT/scripts/docker.sh" \
+	| grep -v '^help$' | LC_ALL=C sort)"
+listed="$(sed -n 's/^  \([a-z0-9-]*\) *- .*/\1/p' "$OUT" | LC_ALL=C sort)"
+check docker_help "the help lists actions" test -n "$listed"
+check docker_help "the help lists every action and no other" \
+	test "$actions" = "$listed"
 
 if [ "$failures" -ne 0 ]; then
 	echo "$failures check(s) failed"

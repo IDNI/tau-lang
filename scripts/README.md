@@ -92,9 +92,14 @@ Legacy wrappers are unchanged. Prefer presets for new work.
 ## Building
 
 - `build [<BUILD_TYPE>] [-v] [--target NAME[,NAME…]] [-G GENERATOR] [<CMAKE_OPTIONS>]`
-- `debug`, `release`, `relwithdebinfo`, `coverage` — shorthand for `build`
+- `debug`, `release`, `relwithdebinfo` — shorthand for `build`
+- `coverage [<CMAKE_OPTIONS>]` — the `coverage` preset (gcc with
+  `--coverage`), its tests, then the lcov report in
+  `build/coverage-gcc/coverage`; it exits with the status of the tests
 - `w64-debug`, `w64-release` — Windows cross-build (MinGW toolchain from parser)
-- `clang <SCRIPT> …` — prefix any build script with clang compilers
+- `clang <SCRIPT> …` — prefix any build script with clang compilers; the
+  docker images take the compilers of their presets, so `clang docker` is
+  refused
 - `dep-oras` — the pinned oras client, verified by sha256, for reading the remote
   store. CI runs it; a local build needs it only with `TAU_STORE_REMOTE` set.
 - `dep-python-venv [-DTAU_PYTHON_ARCH=<arch>]` — the shared Python 3.14.7
@@ -367,6 +372,7 @@ file:
 ## Docker
 
 See [`docker.sh`](docker.sh) — `docker tau`, `docker packages`, `docker w64-*`, …
+`./dev docker help` lists every action, from the `#:` line above its case.
 
 [`with-gh-token`](with-gh-token) authenticates the cvc5/boost clones and the
 oras pull from the remote store when the image build is passed
