@@ -68,7 +68,10 @@ if (NOT EXISTS "${DOCTEST_HEADER}")
 endif ()
 
 add_library(doctest INTERFACE)
-target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST)
+# A char pointer in a check or a message prints as its text, not as its
+# address, and a check comparing two char pointers compares their text.
+target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST
+	DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	# -Wno-c2y-extensions only exists in newer clang. Probe the positive form:
 	# clang accepts an unknown -Wno-* silently, so -Wno- cannot be probed.
