@@ -71,7 +71,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -79,7 +79,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # --load is needed: the container-driver builder does not populate the
       # local image store. Packages land in ~/.tau/packages.
@@ -122,7 +122,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -130,7 +130,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # --load is needed: the container-driver builder does not populate the
       # local image store. Packages land in ~/.tau/packages.
@@ -173,7 +173,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -181,7 +181,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # The tau-wheel stage builds the module, packs the wheel and exports it
       # with its store id. The wheel stamps its zip entries with the commit time.
@@ -237,13 +237,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Build image with release packages
         run: |
@@ -281,13 +281,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Build image with release packages (gcc)
         run: |
@@ -327,7 +327,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -335,7 +335,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # The tau-wheel stage builds the module, packs the wheel and exports it
       # with its store id. The wheel stamps its zip entries with the commit time.
@@ -788,10 +788,10 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The MSVC headers and libraries come from the developer command prompt.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -884,7 +884,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
@@ -892,7 +892,7 @@ jobs:
         run: ./dev dep-python-venv
 
       # The MSVC headers and libraries come from the developer command prompt.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -987,12 +987,12 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The MSVC headers and libraries come from the developer command
       # prompt. The action passes arch to vcvarsall.bat, which selects the
       # native arm64 tools.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1084,7 +1084,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
@@ -1094,7 +1094,7 @@ jobs:
       # The MSVC headers and libraries come from the developer command
       # prompt. The action passes arch to vcvarsall.bat, which selects the
       # native arm64 tools.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1226,7 +1226,7 @@ jobs:
         run: ls -la packages/
 
       - name: Create Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: "${{ env.version }}"
           # A draft has no tag: publishing it creates the tag at this commit,
