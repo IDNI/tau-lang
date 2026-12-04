@@ -60,6 +60,10 @@ finite_guard_test(larger_numeral_reaches_its_end
 	"sat G([t = 0] || [t > 30] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0) && F([t = 31])" F)
 finite_guard_test(larger_numeral_input
 	"realizable G([t > 30] || i1[0]:bv[1] = 1)" F)
+# an instance that always holds binds nothing, so a large numeral does not
+# ask whether the trace reaches its step
+finite_guard_test(large_numeral_ends_at_zero
+	"sat G([t = 0] || [t > 1000] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0)" T)
 # Controls over infinite traces, unchanged.
 finite_guard_test(input_infinite
 	"realizable G([t = 0] || i1[0]:bv[1] = 1)" F infinite)
