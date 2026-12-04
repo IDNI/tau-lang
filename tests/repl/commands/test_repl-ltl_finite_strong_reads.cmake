@@ -112,6 +112,30 @@ strong_read_test(mixed_plain_missing
 strong_read_test(mixed_starred_missing
 	"sat G([t <= 1]) && F([t = 1]) && G([t = 1] || o1[t+1]:bv[1] = o2[t+2*]:bv[1])" T)
 
+# From review: a plain read missing beside a starred one further ahead; two
+# comparisons over one value, which the normalizer folds together; the
+# order relations of bv folded by the hooks.
+strong_read_test(mixed_fixed_plain_missing
+	"sat ${_one} && G(o1[1]:bv[1] = o2[2*]:bv[1])" F)
+strong_read_test(mixed_forward_plain_fixed_starred
+	"sat ${_one} && G(o1[t+1]:bv[1] = o2[2*]:bv[1])" F)
+strong_read_test(mixed_fixed_unequal
+	"sat ${_one} && G(o1[1]:bv[1] != o2[2*]:bv[1])" T)
+strong_read_test(one_value_two_comparisons
+	"sat G(o1[t+1]:bv[1] = 0 || o1[t+1]:bv[1] = 1)" F)
+strong_read_test(one_fixed_value_two_comparisons
+	"sat ${_one} && G(o1[1]:bv[1] = 1 || o1[1]:bv[1] = 0)" F)
+strong_read_test(one_value_two_negations
+	"sat F(o1[t+1]:bv[1] != 0 && o1[t+1]:bv[1] != 1)" T)
+strong_read_test(one_value_two_starred
+	"sat G(o1[t+1*]:bv[1] = 0 && o1[t+1*]:bv[1] = 1)" T)
+strong_read_test(bv_less_equal_top
+	"sat G(o1[t+1]:bv[2] <= {3}:bv[2])" T)
+strong_read_test(bv_greater_equal_zero
+	"valid G(o1[t+1]:bv[2] >= 0)" T)
+strong_read_test(bv_interval
+	"sat ${_one} && G({1}:bv[2] <= o1[t+1]:bv[2] <= {2}:bv[2])" T)
+
 # Starred twins that keep the old answers.
 strong_read_test(next_input_obligation_starred
 	"realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])" T)
@@ -185,6 +209,12 @@ edge_warning_test(warns_forward_under_negated_sometimes
 # asked negatively, or as `!=`: true where the value is missing
 edge_silent_test(silent_negated_under_always
 	"sat !F(o1[t+1]:bv[1] = 1)" finite)
+edge_warning_test(warns_bare_invariant
+	"realizable o1[t]:bv[1] = i1[t+1]:bv[1]" finite)
+edge_silent_test(silent_starred_fixed
+	"sat G([t < 2]) && G([t < 3] -> o1[3*]:bv[1] = 1)" finite)
+edge_silent_test(silent_bv_less_equal
+	"sat G([t = 0]) && G(o1[t+1]:bv[2] <= {1}:bv[2])" finite)
 edge_silent_test(silent_unequal_under_always
 	"sat G(o1[t]:bv[1] != o1[t+1]:bv[1])" finite)
 edge_silent_test(silent_forward_under_sometimes

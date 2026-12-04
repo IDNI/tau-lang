@@ -1464,7 +1464,10 @@ static bool comparison_is_totally_ordered(tref n) {
 		if (!type) continue;
 		if (pack_type_is_non_aba_omcat<node>(type)) return true;
 		auto nm = get_ba_type_name<node>(type);
-		if (nm.has_value() && nm.value().starts_with("bv")) return true;
+		if (!nm.has_value()) continue;
+		std::string s = nm.value();
+		if (!s.empty() && s[0] == ':') s.erase(0, 1);
+		if (s.starts_with("bv")) return true;
 	}
 	return false;
 }
@@ -1549,6 +1552,31 @@ static tref guard_reads_past_end(tref fm) {
 	};
 	auto join = [](tref a, tref b) {
 		return a ? tau::build_wff_and(a, b) : b; };
+	// the comparisons reading each value that can lie outside the trace:
+	// two of them over one value can fold together (`x = 0 || x = 1` over
+	// bv[1] to T) with no hook in sight, so both get guards
+	std::map<std::string, subtree_set<node>> readers;
+	for (tref c : comparisons) {
+		if (!reads_outside_trace<node>(c, false)) continue;
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			if (!off.is(tau::fwd_shift)
+				&& !(off.is_integer() && off.get_integer() > 0))
+				continue;
+			readers[get_var_name<node>(v) + "["
+				+ TAU_TO_STR(off.get()) + "]"].insert(
+					strip_weak_marks<node>(c));
+		}
+	}
+	auto shares = [&](tref c) {
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			auto it = readers.find(get_var_name<node>(v) + "["
+				+ TAU_TO_STR(off.get()) + "]");
+			if (it != readers.end() && it->second.size() > 1) return true;
+		}
+		return false;
+	};
 	subtree_map<node, tref> m;
 	for (tref c : comparisons) {
 		if (m.count(c) || !reads_outside_trace<node>(c, false)) continue;
@@ -1578,23 +1606,19 @@ static tref guard_reads_past_end(tref fm) {
 		const bool kept = reads_outside_trace<node>(folded, false)
 			&& tau::get(folded).has_child() && tau::get(c).has_child()
 			&& tau::get(folded)[0].value.nt == tau::get(c)[0].value.nt;
-		if (kept && kw <= ks) {
-			// read as it stands; a starred fixed read at or before a
-			// plain one changes nothing
+		// read as it stands: kept by the hooks, sharing no value with
+		// another comparison, and no starred fixed read past the plain
+		// ones (which a latch would read strongly)
+		if (kept && kw <= ks && !shares(c)) {
 			if (kw > 0) m[c] = strip_fixed_weak_marks<node>(c);
 			continue;
 		}
+		if (kept) folded = strip_weak_marks<node>(c);
 		tref plain_guard = nullptr, weak_guard = nullptr;
-		if (kept) {
-			// only the starred fixed read past the plain ones
-			weak_guard = alive(kw, true, tv);
-			folded = strip_fixed_weak_marks<node>(c);
-		} else {
-			if (ds > 0) plain_guard = join(plain_guard, alive(ds, false, tv));
-			if (ks > 0) plain_guard = join(plain_guard, alive(ks, true, tv));
-			if (dw > ds) weak_guard = join(weak_guard, alive(dw, false, tv));
-			if (kw > ks) weak_guard = join(weak_guard, alive(kw, true, tv));
-		}
+		if (ds > 0) plain_guard = join(plain_guard, alive(ds, false, tv));
+		if (ks > 0) plain_guard = join(plain_guard, alive(ks, true, tv));
+		if (dw > ds) weak_guard = join(weak_guard, alive(dw, false, tv));
+		if (kw > ks) weak_guard = join(weak_guard, alive(kw, true, tv));
 		tref g = folded;
 		if (!is_negated_comparison<node>(c)) {
 			if (weak_guard) g = tau::build_wff_or(
@@ -1630,6 +1654,11 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 {
 	using tau = tree<node>;
 	if (!fm || (!past_end && !lookbacks)) return;
+	// a formula already guarded (guard_reads_past_end) was named when it
+	// was read; its comparisons have lost their stars since
+	if (tau::get(fm).find_top([](tref n) {
+		return tau::get(n).is(tau::io_var)
+			&& get_var_name<node>(n) == ltl_alive_stream; })) return;
 	// A formula passes here more than once (the parser, the api's
 	// inference, a decision): each read is named once per session.
 	static thread_local std::set<std::string> warned;
@@ -1743,8 +1772,10 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 			return;
 		}
 	};
+	// today a formula without a future operator is one invariant
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
-		walk(w, true, false, 0);
+		walk(w, true, !tau::get(w).find_top(
+			is_future_temporal_quantifier<node>), 0);
 }
 
 // How far ahead `part` reads, plainly and weakly: a plain read past the end
