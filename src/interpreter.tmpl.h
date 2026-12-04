@@ -4398,6 +4398,11 @@ result<bool> interpreter<node>::update(tref update) {
 	tau_ba_trace_scope trace_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
+	// An update is read like a specification, on the channel of the other
+	// diagnostics of an update, which every driver of a run shows.
+	if (!implicit_always_quiet_depth)
+		if (auto w = implicit_always_warning<node>(update))
+			LOG_WARNING << w->first << " (value=" << w->second << ")";
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an
@@ -5890,6 +5895,7 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	// Clear global definitions to avoid type-registry contamination from
 	// previous runs (e.g. sequential test cases sharing the singleton).
 	definitions<node>::instance().clear();
+	warn_implicit_always<node>(form, r);
 	TAU_TRY(interpreter<node> intrprtr,
 		interpreter<node>::make_interpreter(form, ctx));
 	auto ran = r.merge_take(intrprtr.run_loop(steps));

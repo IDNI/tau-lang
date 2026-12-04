@@ -89,6 +89,9 @@ struct tau_spec {
 	 * decides. The procedures that decide it fold it themselves.
 	 */
 	void keep_as_written() { mode_ = build_mode::as_written; }
+	/// @brief Give no warning about bare conjuncts read as `always`
+	/// (warn_implicit_always_of_input), as for a constant of type tau.
+	void no_implicit_always_warning() { warn_implicit_always_ = false; }
 	/// @brief The main formula as it was added, or `nullptr` until a
 	/// parsed spec is built.
 	tref main() const { return main_; }
@@ -127,6 +130,7 @@ private:
 	tref main_ = nullptr;
 	enum class build_mode { folded, as_written, pinned };
 	build_mode mode_ = build_mode::folded;
+	bool warn_implicit_always_ = true;
 	// span a spec's parts, since a type declared in one part must stay
 	// live for the parts parsed after it; mutable so the const
 	// get_options() can hand out their addresses

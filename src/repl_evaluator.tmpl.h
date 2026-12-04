@@ -1694,7 +1694,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
-		.session_type_defs = &type_defs
+		.session_type_defs = &type_defs,
+		.warn_implicit_always = true
 	};
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);

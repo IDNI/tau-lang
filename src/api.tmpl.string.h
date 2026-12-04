@@ -377,6 +377,9 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	result<tref> r;
 	// a spec file: its definitions, then the main formula
 	TAU_TRY(tref spec, get_spec_as_written(expr));
+	// with its definitions, which are applied below
+	warn_implicit_always<node>(spec, r);
+	quiet_implicit_always quiet;
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	TAU_TRY(fm, prepare_realizability(fm));
@@ -388,6 +391,8 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 	return with_budget<node>([&] {
 		result<std::string> r;
 		TAU_TRY(tref fm, bit_spec(expr));
+		// bit_spec warned about the spec as written
+		quiet_implicit_always quiet;
 		TAU_TRY(auto circuit, aiger_of<node>(fm));
 		return r.with_value(std::move(circuit));
 	});
