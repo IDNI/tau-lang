@@ -3,6 +3,8 @@
 #include "tau_tree.h"
 #include "utils.h"
 
+#include <algorithm>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "printers"
 
@@ -461,6 +463,42 @@ int_t get_max_var_name_b_id(tref fm) {
 	return id;
 }
 
+/// The decimal number @p s (digits only) without its leading zeros, "0" for
+/// zero.
+inline std::string decimal_trimmed(const std::string& s) {
+	const size_t i = s.find_first_not_of('0');
+	return i == std::string::npos ? "0" : s.substr(i);
+}
+
+/// The sum of the decimal numbers @p a and @p b (digits only), of any length.
+inline std::string decimal_sum(const std::string& a, const std::string& b) {
+	std::string r;
+	int carry = 0;
+	for (size_t i = 0; i < a.size() || i < b.size() || carry; ++i) {
+		int d = carry;
+		if (i < a.size()) d += a[a.size() - 1 - i] - '0';
+		if (i < b.size()) d += b[b.size() - 1 - i] - '0';
+		r.push_back(static_cast<char>('0' + d % 10));
+		carry = d / 10;
+	}
+	std::reverse(r.begin(), r.end());
+	return decimal_trimmed(r);
+}
+
+/// Whether @p s is a variable name the grammar reads back as one name: a
+/// letter and digits with charvar on, a letter and letters, digits or `_`
+/// with charvar off (parser/tau.tgf, var_name).
+inline bool is_readable_var_name(const std::string& s, bool charvar) {
+	if (s.empty() || !std::isalpha(static_cast<unsigned char>(s[0]))
+		|| s[0] == 'T' || s[0] == 'F') return false;
+	for (size_t i = 1; i < s.size(); ++i) {
+		const unsigned char c = static_cast<unsigned char>(s[i]);
+		if (charvar ? !std::isdigit(c) : !(std::isalnum(c) || c == '_'))
+			return false;
+	}
+	return true;
+}
+
 // pretty printer settings
 // NOTE: These globals are NOT thread-safe. The tau library assumes single-threaded access.
 // Do not call set_highlighting() or set_indenting() concurrently from multiple threads.
@@ -559,6 +597,52 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	typename node::type last_quant_nt = nul;
 	std::unordered_map<tref, size_t> chpos; // child positions if tracked
 	int_t bound_var_id_offset = get_max_var_name_b_id<node>(get());
+	// The printed names of bound variables. A bound variable is named
+	// b<id + offset> as before; a name that some free variable or another
+	// bound variable already has, which a saturated sum gave
+	// (`ex x x != b2147483647` printed `ex b2147483647 b2147483647 != ...`),
+	// is moved on to the next free b<n>. A binder named so that it does not
+	// read back as one name (`fq1`, made by normalization, reads as f, q1)
+	// gets a b<n> too. The names of the free variables are taken first.
+	std::unordered_set<std::string> used_names, renamed_binders;
+	std::unordered_map<std::string, std::string> bound_names;
+	auto collect_binders = [&](tref n) {
+		const auto& c = tau::get(n);
+		const bool quant = c.is(wff_all) || c.is(wff_ex) || c.is(bf_fall)
+			|| c.is(bf_fex);
+		if (quant && c.has_child() && c[0].is(variable) && c[0].has_child()
+			&& c[0][0].is(var_name))
+		{
+			const std::string& nm = c[0][0].get_string();
+			if (!is_bound_var_name(nm) && !is_readable_var_name(nm,
+				pretty_printer_charvar)) renamed_binders.insert(nm);
+		}
+	};
+	pre_order<node>(get()).visit_unique(collect_binders);
+	auto collect_free = [&](tref n) {
+		const auto& c = tau::get(n);
+		if (!c.is(variable) || !c.has_child() || !c[0].is(var_name)) return;
+		const std::string& nm = c[0].get_string();
+		if (!is_bound_var_name(nm) && !renamed_binders.contains(nm))
+			used_names.insert(nm);
+	};
+	pre_order<node>(get()).visit_unique(collect_free);
+	auto bound_name = [&](const std::string& internal) {
+		if (auto it = bound_names.find(internal); it != bound_names.end())
+			return it->second;
+		std::string digits = "1";
+		if (auto bid = bound_var_id(internal)) {
+			const int_t id = *bid > std::numeric_limits<int_t>::max()
+					- bound_var_id_offset
+				? std::numeric_limits<int_t>::max()
+				: *bid + bound_var_id_offset;
+			digits = std::to_string(id);
+		}
+		while (used_names.contains("b" + digits))
+			digits = decimal_sum(digits, "1");
+		used_names.insert("b" + digits);
+		return bound_names[internal] = "b" + digits;
+	};
 
 	// nt: the child's type, pt: the parent's type, right: the child is the
 	// parent's right operand. A child is wrapped when the parent binds
@@ -992,13 +1076,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			}
 			case var_name:
 				// Only bound variable names are numbers
-				if (auto bid = bound_var_id(t.get_string())) {
-					// Adjust id to not clash with any free variable name
-					const int_t id = *bid > std::numeric_limits<int_t>::max()
-							- bound_var_id_offset
-						? std::numeric_limits<int_t>::max()
-						: *bid + bound_var_id_offset;
-					out("b" + std::to_string(id));
+				if (is_bound_var_name(t.get_string())
+					|| (pnt == variable
+						&& renamed_binders.contains(t.get_string())))
+				{
+					out(bound_name(t.get_string()));
 				} else if (pnt == io_var
 						&& t.get_string().find('.') != std::string::npos) {
 					// A flattened ADT member folds its dotted member path
