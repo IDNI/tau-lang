@@ -930,11 +930,8 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		return visit_wff<node>(n);
 	};
 	// Disable intermediate simplifications for the duration of the traversal.
-	// The guard restores the previous value on every exit, including an
-	// exception thrown out of `apply` -- this subsystem's bv paths do throw,
-	// and an unwound `use_hooks = false` would disable hooks for the rest of
-	// the process. Restoring rather than assigning `true` also leaves a caller
-	// that deliberately disabled hooks alone.
+	// The guard restores the previous value on every exit, so a caller that
+	// disabled the hooks itself keeps them off.
 	tref res = nullptr;
 	{
 		use_hooks_guard<node> hooks_off(false);
@@ -951,10 +948,12 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 
 /**
  * @brief The procedure collects all = 0 and != 0 equations within scope
- * (conjunction and disjunction respectively) and squeezes
- * those together that share at least one variable. Each squeezed formula A is
- * then integrated into terms in scope that share at least 2 variables including
- * the provided one in the following way:
+ * (conjunction and disjunction respectively) and squeezes those together
+ * that a chain of shared variables connects; an equation without a variable
+ * is keyed by its function calls instead. Each squeezed formula A is then
+ * integrated into the equations in scope that share at least 2 variables
+ * with it, or the only variable of a one-variable equation, in the
+ * following way:
  * - if A is = 0 and given f = 0, we produce f|A = 0
  * - if A is = 0 and given f != 0, we produce f & A' != 0
  * - if A is != 0 and given f != 0, we produce f|A != 0
