@@ -29,10 +29,12 @@ using tau    = tree<node_t>;
 using tau_api = api<node_t>;
 
 std::mutex g_mtx;
-std::string g_last_error;
-std::string g_step_result;
-std::string g_output_vars_result;
-std::string g_input_vars_result;
+// Per thread: the lock ends when an entry point returns, before the caller
+// has copied the string it returned (ctypes runs other threads meanwhile).
+thread_local std::string g_last_error;
+thread_local std::string g_step_result;
+thread_local std::string g_output_vars_result;
+thread_local std::string g_input_vars_result;
 
 bool g_logging_disabled = false;
 void disable_logging_once() {
@@ -317,7 +319,6 @@ extern "C" int tau_lang_decide(const char* formula) {
 }
 
 extern "C" const char* tau_lang_last_error(void) {
-	std::lock_guard<std::mutex> lg(g_mtx);
 	return g_last_error.c_str();
 }
 
@@ -467,10 +468,10 @@ const tau_api::count_limit* find_limit(const char* name) {
 	return nullptr;
 }
 
-std::string g_names_result;
-std::string g_algorithm_result;
-std::string g_option_result;
-std::string g_option_names_result;
+thread_local std::string g_names_result;
+thread_local std::string g_algorithm_result;
+thread_local std::string g_option_result;
+thread_local std::string g_option_names_result;
 
 // Sets the last error to the report of the failed @p r.
 template <typename Result>
