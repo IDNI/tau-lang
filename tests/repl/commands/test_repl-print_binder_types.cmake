@@ -33,4 +33,4 @@ add_repl_test(print_binder_types-typed_by_a_cast
 add_repl_test(print_binder_types-dnf_qlt_binder "dnf ex x:qlt x<x'"
 	"%1: ex b1:qlt b1 < b1'" REQUIRES qlt)
 add_repl_test(print_binder_types-dnf_qlt_binder_reads_back
-	"sat ex b1:qlt b1 < b1'" "%1: F" REQUIRES qlt)
+	"dnf ex x:qlt x<x'. sat (%1)" "%2: F[\r\n]" REQUIRES qlt)
