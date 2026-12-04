@@ -14,11 +14,14 @@
 #endif
 
 using namespace idni::tau_lang;
+// label is named in full below: the macOS <sys/ucred.h> declares a global
+// struct label, which this using-directive makes ambiguous.
 
 // Whether some node of @p rep names @p text as its value.
 static bool names_value(const report& rep, const std::string& text) {
 	for (const auto& n : rep.nodes())
-		if (node_attr_text(rep, n, label::value) == text) return true;
+		if (node_attr_text(rep, n, idni::tau_lang::label::value) == text)
+			return true;
 	return false;
 }
 
@@ -77,7 +80,8 @@ TEST_SUITE("spawn_capture child processes") {
 		const double s = std::chrono::duration<double>(
 			std::chrono::steady_clock::now() - start).count();
 		CHECK( r.has_error() );
-		CHECK( report_attr_value(r.report(), label::timeout) == 2 );
+		CHECK( report_attr_value(r.report(),
+			idni::tau_lang::label::timeout) == 2 );
 		CHECK( s < 20 );
 	}
 }
@@ -93,7 +97,8 @@ TEST_SUITE("spawn_capture child processes") {
 		const double s = std::chrono::duration<double>(
 			std::chrono::steady_clock::now() - start).count();
 		CHECK( r.has_error() );
-		CHECK( report_attr_value(r.report(), label::timeout) == 1 );
+		CHECK( report_attr_value(r.report(),
+			idni::tau_lang::label::timeout) == 1 );
 		CHECK( s < 10 );
 	}
 
