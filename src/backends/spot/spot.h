@@ -166,10 +166,12 @@ result<std::vector<bool>> are_tautologies(
 	const std::vector<std::string>& formulas, int timeout_sec);
 
 /// True iff this build can spawn ltlsynt: always false under Emscripten (no
-/// process model), a cached real PATH probe otherwise. Reuses
-/// `spawn_capture`'s own not-found detection, so the two can never
-/// disagree about whether ltlsynt is reachable.
-bool available();
+/// process model), else whether `ltlsynt --version` starts, under a
+/// watchdog of @p timeout_sec seconds (`<= 0` for none). The answer is kept
+/// until `spot-bin` names another folder. Reuses `spawn_capture`'s own
+/// lookup and not-found detection, so the two can never disagree about
+/// whether ltlsynt is reachable.
+bool available(int timeout_sec);
 
 } // namespace idni::tau_lang
 
