@@ -1,0 +1,92 @@
+ltlsynt: fold constant operands before judging an obligation state
+
+The on-the-fly synthesis of obligations (obligation_synthesis(),
+"formula is an obligation; solving with the on-the-fly construction")
+answers UNREALIZABLE for realizable formulas, e.g.
+
+    ltlsynt --outs=a --realizability -f 'Ga & !(XGa & XX(0))'
+    ltlsynt --ins=s --outs=c3,c4 --realizability \
+        -f '!(G(c3 <-> c4) -> (!s & XGs & XX(0)))'
+
+both equivalent to a G formula the controller wins at once.
+
+formula_propeq_to_int() merges the states whose formulas have the same
+propositional encoding.  Ga & !(XGa & XX(0)) and its successor
+Ga & !(Ga & X(0)) both encode as Ga, since the negated conjunction
+encodes as true, so they become one state with a self-loop.  The
+acceptance of that loop is read on the formula by
+obligation_is_accepting(), which treats the operand !(XGa & XX(0)) as
+a pending guarantee and makes the loop rejecting: the controller
+loses a game it wins.  Since 2.16.3 a negated literal under X shares
+the variable of the literal, so XXa & XX!a encodes as false too, and
+'Ga & !(XGa & XXa & XX!a)' fails the same way (2.16 answers it
+correctly).
+
+The fix replaces every Boolean operand (and every X operand) whose
+propositional encoding is constant by that constant before the state
+is classified and stored.  The result is equivalent to the formula and
+has the same encoding.  A formula changed by it is mapped to the state
+of the folded formula.
+
+Checked on Spot 2.16.3 (clang 19.1.1, Linux x86_64): the eight
+obligation reproductions of the report, under Mealy and Moore, now
+answer REALIZABLE and their strategies pass --verify; on 8000 random
+calls the answer agrees with --obligation-synthesis=no.
+
+Applies to the 2.16.3 release tarball with "patch -p1".
+
+This patch changes Spot 2.16.3 and is not part of that release. It was
+written on 2026-12-03 for the Tau project and is distributed under the
+license of Spot, the GNU General Public License version 3 or later.
+
+--- a/spot/twaalgos/mtdswa.cc
++++ b/spot/twaalgos/mtdswa.cc
+@@ -1668,6 +1668,48 @@
+     if (auto it = propeq.find(f); it != propeq.end())
+       return it->second;
+ 
++    // Propositional equivalence may merge f with a formula it reaches
++    // (e.g., Ga ∧ ¬(XGa ∧ XX⊥) and its successor Ga ∧ ¬(Ga ∧ X⊥)),
++    // turning the path between them into a self-loop whose acceptance
++    // is then read on f by obligation_is_accepting().  That syntactic
++    // test counts a Boolean operand as pending even when its encoding
++    // is constant, so a guarantee such as ¬(XGa ∧ XX⊥), which always
++    // holds, made the loop rejecting.  Replace every Boolean operand
++    // whose encoding is constant by that constant first.  The result
++    // is equivalent to f and has the same encoding.
++    formula orig_f = f;
++    auto is_boolean_op = [](formula g)
++    {
++      return g.is(op::Not, op::And, op::Or)
++        || g.is(op::Xor, op::Implies, op::Equiv);
++    };
++    if (is_boolean_op(f))
++      {
++        (void) propeq_encode(f); // keep the variable order of f
++        auto fold_constants = [&](formula g, auto& self) -> formula
++        {
++          if (g.is(op::X, op::strong_X) || is_boolean_op(g))
++            {
++              bdd enc = propeq_encode(g);
++              if (enc == bddtrue)
++                return formula::tt();
++              if (enc == bddfalse)
++                return formula::ff();
++            }
++          if (!is_boolean_op(g))
++            return g;
++          return g.map([&self](formula c) { return self(c, self); });
++        };
++        f = fold_constants(f, fold_constants);
++        if (f != orig_f)
++          {
++            int v = formula_propeq_to_int(f);
++            formula_to_int_[orig_f] = v;
++            propeq[orig_f] = v;
++            return v;
++          }
++      }
++
+     formula g = propeq_representative(f, obligation_is_accepting(f));
+ 
+     int v;

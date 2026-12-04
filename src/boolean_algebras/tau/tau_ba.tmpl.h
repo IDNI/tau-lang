@@ -138,6 +138,63 @@ static bool has_input_term(const tau_ba<BAs...>& x) {
 		&& reads_input<BAs...>(element_term_tree(x));
 }
 
+// The most complements one intersection of @p e holds, with the
+// complements of @p e pushed to its literals; nullopt when every
+// intersection is empty whatever the inputs (it holds `F` or `T'`). A
+// complement of a literal over no stream is none or every program, and
+// asks for no path of its own.
+template <NodeType node>
+static std::optional<size_t> complements_per_intersection(
+	const program_set_expr<node>& e)
+{
+	using Expr = program_set_expr<node>;
+	using kind = typename Expr::kind;
+	using tau = tree<node>;
+	auto spec_is = [](const Expr& lit, bool one) {
+		const auto& t = tau::get(lit.spec);
+		return one ? t.equals_T() : t.equals_F();
+	};
+	switch (e.op) {
+	case kind::literal:
+		if (spec_is(e, false)) return std::nullopt;
+		return 0;
+	case kind::complement:
+		if (spec_is(e.args[0], true)) return std::nullopt;
+		return tau::get(e.args[0].spec).find_top(
+			is_child<node, tau::io_var>) ? 1 : 0;
+	case kind::intersection: {
+		auto a = complements_per_intersection<node>(e.args[0]);
+		auto b = complements_per_intersection<node>(e.args[1]);
+		if (!a || !b) return std::nullopt;
+		return *a + *b;
+	}
+	case kind::set_union: {
+		auto a = complements_per_intersection<node>(e.args[0]);
+		auto b = complements_per_intersection<node>(e.args[1]);
+		if (!a) return b;
+		if (!b) return a;
+		return std::max(*a, *b);
+	}
+	}
+	return 0;
+}
+
+// Whether the input-free term of @p x is empty (@p of_one false) or
+// everything (@p of_one true) only as long as the expression it ends up in
+// reads no input: two complements in one intersection ask for two paths,
+// which one trace has not and an input gives.
+template <typename... BAs>
+static bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one) {
+	using node = typename tau_ba<BAs...>::node;
+	using expr = program_set_expr<node>;
+	if (!ba_complement_program() || !x.term) return false;
+	auto e = program_set_of_term<node>(element_term_tree(x));
+	if (!e.has_value()) return note_pending_failure(std::move(e)), false;
+	expr pushed = nnf_program_set<node>(
+		of_one ? expr::complement(e.value()) : e.value());
+	return complements_per_intersection<node>(pushed).value_or(0) >= 2;
+}
+
 // The term of the element: its own, else the constant `{main}:tau`, built
 // with the hooks off so that it stays a leaf.
 template <typename... BAs>
@@ -805,6 +862,19 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 		}
 		return r.with_value(fm);
 	}
+	// The term of an input-free element stays beside its normalized main:
+	// the expression the element ends up in may read an input, and then
+	// the term decides. A main of F or T that no input changes is the
+	// element in every expression.
+	auto with_term = [&](tref main) {
+		const auto& m = tree<node>::get(main);
+		if (!ba_complement_program() || !fm.term
+			|| ((m.equals_F() || m.equals_T())
+				&& !tau_ba_detail::decision_awaits_inputs(fm,
+					m.equals_T())))
+			return tau_ba<BAs...>(tree<node>::geth(main));
+		return tau_ba<BAs...>(rewriter::rules{}, main, fm.term->get());
+	};
 	// The main tref identifies the constant only when it carries no rec
 	// relations, so only that case may use the memo.
 	bool memoize = fm.nso_rr.rec_relations.empty();
@@ -812,8 +882,7 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	tref key = fm.nso_rr.main->get();
 	if (memoize) {
 		if (auto it = memo.find(key); it != memo.end())
-			return result<tau_ba<BAs...>>{
-				tau_ba<BAs...>(tree<node>::geth(it->second))};
+			return result<tau_ba<BAs...>>{ with_term(it->second) };
 	}
 	result<tau_ba<BAs...>> r;
 	const bool may_be_valid = !negates_realizable(fm);
@@ -821,10 +890,9 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
 	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
 		may_be_valid));
-	tau_ba<BAs...> out(tree<node>::geth(simplified));
 	if (memoize && !bdd_node_table_exhausted)
-		memo.insert_or_assign(key, out.nso_rr.main->get());
-	return r.with_value(std::move(out));
+		memo.insert_or_assign(key, simplified);
+	return r.with_value(with_term(simplified));
 }
 
 /// Memoized normalizer<node>(nso_rr) for the splitter's normalized-formula
@@ -861,19 +929,25 @@ result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
 /// Purely syntactic check: the main formula is literally T. No rec
 /// relations are applied and no satisfiability check runs — a semantically
 /// valid but non-literal main returns false (use is_one() for that).
+/// An input-free term whose answer depends on the inputs of the
+/// expression it ends up in is not literal either (decision_awaits_inputs).
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
-	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T();
+	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T()
+		&& !tau_ba_detail::decision_awaits_inputs(fm, true);
 }
 
 /// Purely syntactic check: the main formula is literally F. No rec
 /// relations are applied and no satisfiability check runs — a semantically
 /// unsat but non-literal main returns false (use is_zero() for that).
+/// An input-free term whose answer depends on the inputs of the
+/// expression it ends up in is not literal either (decision_awaits_inputs).
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_zero(const tau_ba<BAs...>& fm) {
-	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_F();
+	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_F()
+		&& !tau_ba_detail::decision_awaits_inputs(fm, false);
 }
 
 template <typename... BAs>
