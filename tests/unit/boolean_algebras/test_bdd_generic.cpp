@@ -175,6 +175,20 @@ TEST_SUITE("bdd over a four-element algebra") {
 		CHECK( f->eval(m) == b4::zero() );
 	}
 
+	// The parity of 30 variables has 59 nodes and 2^30 paths.
+	TEST_CASE("evaluation visits each node once") {
+		bdd_init<b4>();
+		h4 f = bdd_handle<b4>::hfalse;
+		for (uint_t v = 1; v <= 30; ++v) f = f ^ x(v);
+		env m;
+		for (int_t v = 1; v <= 30; ++v) m.emplace(v, b4::one());
+		CHECK( f->eval(m) == b4::zero() );
+		m[30] = b4::zero();
+		CHECK( f->eval(m) == b4::one() );
+		m[30] = b4{ 1 };
+		CHECK( f->eval(m) == b4{ 2 } );
+	}
+
 	TEST_CASE("a function that is zero nowhere has no zero witness") {
 		CHECK_FALSE( elem(1)->get_one_zero().has_value() );
 		CHECK_FALSE( (x(1) | elem(1))->get_one_zero().has_value() );

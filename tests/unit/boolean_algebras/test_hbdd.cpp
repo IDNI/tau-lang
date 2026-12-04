@@ -253,4 +253,32 @@ TEST_SUITE("Bool engine members") {
 			}
 		}
 	}
+
+	// The parity of 40 variables has 79 nodes and 2^40 paths: a walk that
+	// followed every path to its last variable would not end.
+	TEST_CASE("the walks of a 40-variable parity visit each node once") {
+		bdd_init<Bool>();
+		auto parity = [](uint_t from, uint_t to) {
+			hbdd<Bool> f = hb::hfalse;
+			for (uint_t v = from; v <= to; ++v) f = f ^ hb::bit(true, v);
+			return f;
+		};
+		const auto p = parity(1, 40);
+		const auto rest = parity(1, 39);
+		const auto x41 = hb::bit(true, 41);
+		CHECK(p->sub0(40) == rest);
+		CHECK(p->sub1(40) == ~rest);
+		CHECK(p->compose({ { 40, x41 } }) == (rest ^ x41));
+		CHECK(p->subst(40, x41) == (rest ^ x41));
+		CHECK(p->condition(40, x41) == hb::htrue);
+		for (auto st : { splitter_type::lower, splitter_type::middle,
+			splitter_type::upper, splitter_type::bad })
+		{
+			CAPTURE(static_cast<int>(st));
+			const auto s = p->splitter(st);
+			CHECK(s != hb::hfalse);
+			CHECK(s != p);
+			CHECK((s & ~p) == hb::hfalse);
+		}
+	}
 }
