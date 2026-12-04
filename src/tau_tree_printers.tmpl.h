@@ -540,6 +540,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// it the type of the rest of the atom: `o1[t]:bv[1] = 1`, not
 	// `o1[t]:bv[1] = 1:bv[1]`.
 	std::vector<bool> atom_typed;
+	// The operand of a cast is a typing scope of its own: inference types
+	// its variables, 0s and 1s from their own annotations and from nothing
+	// around the cast. Inside one (in_cast > 0) they print their type when
+	// it is not tau, in every mode: `(bv[2]) 1:bv[1]`, `(bv[16]) x:bv[8]`;
+	// printed without it the text does not type.
+	size_t in_cast = 0;
 	auto is_atom = [](size_t nt) {
 		switch (nt) {
 			case bf_interval: case bf_eq: case bf_neq: case bf_lt:
@@ -1082,6 +1088,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 						for (tref c : get(ba_type_tree).children())
 							out(get(c));
 				out(") ");
+				++in_cast;
 				break;
 			}
 
@@ -1491,6 +1498,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		// t.print_tree( << "leaving: ") << "\n";
 		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
 		switch (nt) {
+			case bf_cast:           --in_cast; break;
 			case bf_neg:            out("'");
 						last_quant_nt = nul; break;
 			case main:
@@ -1518,8 +1526,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// arithmetic. The default type, tau, needs none, and
 				// neither does a constant whose atom carries the type
 				// elsewhere (atom_typed).
-				if (!pretty_printer_all_types) break;
-				if (!atom_typed.empty() && atom_typed.back()) break;
+				if (!pretty_printer_all_types && in_cast == 0) break;
+				if (in_cast == 0 && !atom_typed.empty()
+					&& atom_typed.back()) break;
 				const size_t ty = t.get_ba_type();
 				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
 					break;
@@ -1542,7 +1551,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				const bool binder = (pnt == wff_all || pnt == wff_ex
 					|| pnt == bf_fall || pnt == bf_fex)
 					&& !body_types_binder(get(parent)[1].get(), ref);
-				if (!(pretty_printer_all_types || binder) || !t.has_child()
+				if (!(pretty_printer_all_types || in_cast || binder)
+					|| !t.has_child()
 					|| get(t.first()).is(io_var) || pnt == offset
 					|| pnt == offsets || pnt == shift
 					|| pnt == fwd_shift) break;
