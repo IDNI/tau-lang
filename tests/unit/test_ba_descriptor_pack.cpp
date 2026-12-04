@@ -9,9 +9,16 @@
 // The explicit instantiations below are the substance -- they force every
 // member of the generic dispatcher and the descriptor-driven constant parser
 // to compile and link for a descriptor-complete pack.
+//
+// The plugin template (src/boolean_algebras/_template) and the out-of-tree
+// example (tests/external_ba) are checked here too, each in a pack beside
+// sbf, so a change of the descriptor contract they no longer meet fails to
+// compile in every build.
 
 #include "test_init.h"
 #include "tau.h"
+#include "boolean_algebras/_template/my_ba.h"
+#include "external_ba/ext_ba.h"
 
 namespace idni::tau_lang {
 
@@ -24,6 +31,16 @@ static_assert(assert_pack_descriptors_complete<mini_node>(),
 template struct base_ba_dispatcher<tau_ba<sbf_ba>, sbf_ba>;
 template result<typename mini_node::constant_with_type>
 ba_constants<mini_node>::get(const std::string&, tref, const std::string);
+
+using template_node = node<my_ba, sbf_ba>;
+using template_dispatcher = base_ba_dispatcher<my_ba, sbf_ba>;
+
+static_assert(assert_pack_descriptors_complete<template_node>(),
+	"the plugin template's descriptor is incomplete");
+template struct base_ba_dispatcher<my_ba, sbf_ba>;
+
+static_assert(assert_pack_descriptors_complete<node<ext_ba, sbf_ba>>(),
+	"the out-of-tree example's descriptor is incomplete");
 
 } // namespace idni::tau_lang
 
@@ -137,5 +154,27 @@ TEST_SUITE("Bool constants and the constant source text") {
 		CHECK( strip_ba_constant_source("{ \"a b\" }", true) == "a b" );
 		CHECK( strip_ba_constant_source("{ 'a b' }", true) == "a b" );
 		CHECK( strip_ba_constant_source("{ 'a b' }") == "'a b'" );
+	}
+}
+
+TEST_SUITE("the plugin template beside sbf") {
+
+	using D = ba_descriptor<my_ba, template_node>;
+
+	TEST_CASE("parses its literals and refuses another text") {
+		auto one = D::parse("1", D::type_tree());
+		REQUIRE( one.has_value() );
+		CHECK( std::get<my_ba>(one.value().first) == my_ba{ true } );
+		CHECK( D::parse("2", D::type_tree()).has_error() );
+		CHECK( template_dispatcher::one(D::type_tree()).value() == "1" );
+		CHECK( template_dispatcher::zero(D::type_tree()).value() == "0" );
+	}
+
+	// splitter_one asks the owner of the type alone: a two-element algebra
+	// declares none, and sbf's is not asked in its place.
+	TEST_CASE("the owner of the type answers splitter_one, even without one") {
+		CHECK( template_dispatcher::splitter_one(D::type_tree()) == nullptr );
+		CHECK( template_dispatcher::splitter_one(
+			ba_descriptor<sbf_ba, template_node>::type_tree()) != nullptr );
 	}
 }

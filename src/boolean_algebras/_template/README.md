@@ -78,6 +78,9 @@ against the line that names it. Assert it for your pack with:
 static_assert(assert_pack_descriptors_complete<my_node_t>());
 ```
 
+`tests/unit/test_ba_descriptor_pack.cpp` asserts it for this skeleton, and
+for `tests/external_ba/`, in every build.
+
 The skeleton derives from `ba_descriptor_named`
 (`boolean_algebras/ba_descriptor_named.h`), which gives `matches_type`,
 `type_tree` and `owns_type` from `type_name`, and an `is_closed` answering
