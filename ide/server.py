@@ -780,8 +780,13 @@ async def ws_repl(ws: WebSocket):
                         "data": "the REPL has ended, so the command was not "
                                 "run; the next command starts a new one"})
                     break
-            elif msg.get("type") == "interrupt":
-                process.send_signal(signal.SIGINT)
+            elif msg.get("type") == "interrupt" and process.returncode is None:
+                # tau ends on SIGINT, as on Ctrl+C in a terminal; a child on
+                # Windows takes no SIGINT, so it is terminated there
+                if os.name == "nt":
+                    process.terminate()
+                else:
+                    process.send_signal(signal.SIGINT)
             elif msg.get("type") == "close":
                 break
     except WebSocketDisconnect:
@@ -1358,35 +1363,33 @@ HELP_KEYBOARD = """
 ### Editor
 | Shortcut | Action |
 |----------|--------|
-| `Ctrl+Enter` | Evaluate current line/selection |
+| `Ctrl+Enter` | Evaluate current line/selection in the REPL |
 | `Shift+Enter` | Run entire program |
-| `Ctrl+S` | Save file |
-| `Ctrl+Z` | Undo |
-| `Ctrl+Shift+Z` | Redo |
+| `Ctrl+N` | New file |
+| `Ctrl+O` | Open file |
+| `Ctrl+S` | Save (download) file |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo typing (the browser's) |
 | `Ctrl+/` | Toggle comment |
-| `Ctrl+D` | Duplicate line |
-| `Ctrl+Space` | Trigger autocomplete |
-| `Tab` | Indent |
-| `Shift+Tab` | Unindent |
-| `Ctrl+F` | Find |
-| `Ctrl+H` | Find and replace |
+| `Ctrl+Space` | Show completions |
+| `Tab` | Indent (four spaces) |
+| `Shift+Tab` | Unindent the selected lines |
+| `Ctrl+Shift+V` | Visualize the selection or the file |
 
 ### REPL
 | Shortcut | Action |
 |----------|--------|
 | `Enter` | Submit command |
 | `Up/Down` | Navigate command history |
-| `Ctrl+C` | Interrupt current command |
+| `Ctrl+C` | Stop the running command: the REPL ends, as in a terminal, and the next command starts a new one |
 | `Ctrl+L` | Clear REPL output |
 
 ### Navigation
 | Shortcut | Action |
 |----------|--------|
-| `Ctrl+P` | Quick file open |
 | `Ctrl+G` | Go to line |
 | `Ctrl+Shift+P` | Command palette |
 | `F1` | Open help panel |
-| `Escape` | Close panels/dialogs |
+| `Escape` | Close the command palette or the API key dialog |
 """
 
 

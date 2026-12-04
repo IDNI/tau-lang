@@ -181,6 +181,13 @@ const IDE = {
       return;
     }
 
+    // Shift+Tab — unindent
+    if (e.key === 'Tab' && e.shiftKey) {
+      e.preventDefault();
+      this.unindent();
+      return;
+    }
+
     // Ctrl+Enter — eval current line or selection
     if (e.key === 'Enter' && e.ctrlKey) {
       e.preventDefault();
@@ -208,6 +215,30 @@ const IDE = {
       this.showAutocomplete();
       return;
     }
+  },
+
+  // Removes a tab or up to four spaces from the start of each line the
+  // selection touches.
+  unindent() {
+    const textarea = this.getEditor();
+    const text = textarea.value;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+    let lineEnd = text.indexOf('\n', end);
+    if (lineEnd === -1) lineEnd = text.length;
+    let first = 0;
+    let removed = 0;
+    const lines = text.substring(lineStart, lineEnd).split('\n').map((line, i) => {
+      const n = line.match(/^(\t| {1,4})?/)[0].length;
+      if (i === 0) first = n;
+      removed += n;
+      return line.slice(n);
+    });
+    textarea.value = text.substring(0, lineStart) + lines.join('\n') + text.substring(lineEnd);
+    textarea.selectionStart = Math.max(lineStart, start - first);
+    textarea.selectionEnd = Math.max(textarea.selectionStart, end - removed);
+    this.onEditorChange();
   },
 
   toggleComment() {
@@ -515,6 +546,9 @@ const IDE = {
       } else if (e.key === 'l' && e.ctrlKey) {
         e.preventDefault();
         document.getElementById('repl-output').innerHTML = '';
+      } else if (e.key === 'c' && e.ctrlKey && input.selectionStart === input.selectionEnd) {
+        e.preventDefault();
+        this.replInterrupt();
       }
     });
 
@@ -542,6 +576,15 @@ const IDE = {
     this.replHistory.push(text);
     this.replHistoryIdx = this.replHistory.length;
     this.evalReplCommand(text);
+  },
+
+  // Ctrl+C with nothing selected: the server signals the REPL, which ends as
+  // it does on Ctrl+C in a terminal, so the next command starts a new one.
+  replInterrupt() {
+    const s = this.repl.session;
+    if (!s || s.ws.readyState !== 1) return;
+    this.appendRepl('^C', 'cmd');
+    s.ws.send(JSON.stringify({ type: 'interrupt' }));
   },
 
   // The reply to a run's prompt: no period, no fragment line, no hold.
@@ -1165,9 +1208,10 @@ const IDE = {
         this.goToLine();
         return;
       }
-      // Escape — close panels
+      // Escape — close the command palette and the API key dialog
       if (e.key === 'Escape') {
         this.hideCommandPalette();
+        this.hideAPIKeyDialog();
         return;
       }
     });
