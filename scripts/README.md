@@ -244,7 +244,10 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 
 ## Benchmarking
 
-- `benchmark`, `bench`, `save-benchmarks`
+- `bench [OPTIONS] [PROFILE]` — runs tau under `/usr/bin/time` on every
+  fixture of `tests/benchmark/fixtures/` and stores the results under
+  `tests/benchmark/data/<profile>/<commit>/` (`./dev bench --help` lists the
+  options).
 - `bench-overload [<PRESET>] [<CMAKE_OPTIONS>] [-- <RUN_OVERLOAD_ARGS>]` —
   build the tau CLI and the nanobind module (preset `release-all` by default),
   then run the tau-overload benchmarks (`tests/benchmark/testnet/run_overload.py`)
