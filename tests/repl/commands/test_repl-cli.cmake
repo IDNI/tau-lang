@@ -35,9 +35,11 @@ add_raw_repl_test(cli-version_flag_short
 add_multiline_repl_test(cli-interactive_quit
 	"Welcome to the Tau Language Framework" NO_FAIL_REGEX STDIN "q\\n")
 
+# The output of `version` starts a line; the welcome banner names the
+# framework mid-line, so it does not pass the case.
 add_multiline_repl_test(cli-interactive_command
-	"Tau Language Framework"
-	NO_FAIL_REGEX STDIN "version\\nq\\n")
+	"(^|\n)Tau Language Framework version[^\n]*\nalgebras: "
+	STDIN "version\\nq\\n")
 
 # Issue 16: a line that leaves the input incomplete shows "...> " before the
 # next one, in the legacy REPL (-X) and in the FTXUI REPL, so a REPL waiting
