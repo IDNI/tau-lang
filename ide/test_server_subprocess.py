@@ -119,6 +119,27 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("--quit", args)
                     self.assertEqual([a for a in args if re.fullmatch(r"-\w", a)], [])
 
+    async def test_a_child_reads_no_input_of_the_server(self):
+        # run-ide.sh starts the server on the user's terminal, which never
+        # ends: a child reading it would wait there until its timeout
+        reader = self.dir / "reader"
+        reader.write_text(f"#!{sys.executable}\n"
+                          "import sys\n"
+                          "print('read', len(sys.stdin.read()))\n")
+        reader.chmod(0o755)
+        r, w = os.pipe()
+        saved = os.dup(0)
+        os.dup2(r, 0)
+        try:
+            started = time.monotonic()
+            result = await server._run_tau([str(reader)], timeout=10)
+        finally:
+            os.dup2(saved, 0)
+            for fd in (saved, r, w):
+                os.close(fd)
+        self.assertEqual(result.stdout, "read 0\n")
+        self.assertLess(time.monotonic() - started, 5)
+
     async def test_run_removes_its_source_file(self):
         with patch.dict(os.environ, {"FAKE_TAU_SLEEP": "0"}):
             r = await self.client.post("/api/run", json={"source": "T."})
