@@ -161,3 +161,30 @@ strong_read_test(fixed_starred_infinite
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
 	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1])"
 	"not supported yet" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+
+# A warning names a plain read that can fall past the end of the trace in a
+# universal position, where the missing value decides the answer; none in
+# an existential position, for a starred read, or on infinite traces.
+set(_asked "is asked at every step here")
+function(edge_warning_test name cmd semantics)
+	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}" "${_asked}"
+		NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_SEMANTICS=${semantics}
+		REQUIRES ltlsynt bv)
+endfunction()
+function(edge_silent_test name cmd semantics)
+	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}" "%1: [TF]"
+		FAIL_REGEX "${_asked}|Error" NO_TRACE ENV TAU_LTL_SEMANTICS=${semantics}
+		REQUIRES ltlsynt bv)
+endfunction()
+edge_warning_test(warns_forward_under_always
+	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])" finite)
+edge_warning_test(warns_fixed_under_always
+	"sat G(o1[3]:bv[1] = 1)" finite)
+edge_warning_test(warns_forward_under_negated_sometimes
+	"sat !F(o1[t+1]:bv[1] = 1)" finite)
+edge_silent_test(silent_forward_under_sometimes
+	"sat F(o1[t]:bv[1] = o1[t+1]:bv[1])" finite)
+edge_silent_test(silent_starred
+	"sat G(o1[t]:bv[1] = o1[t+1*]:bv[1])" finite)
+edge_silent_test(silent_infinite
+	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])" infinite)
