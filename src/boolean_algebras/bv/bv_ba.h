@@ -544,6 +544,14 @@ requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 	tref type_tree);
 
+/// parse_bv of @p normalized, a spelling of @p src with the #b/#x prefixes;
+/// @p src names the literal in a report.
+template<typename...BAs>
+requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
+		const std::string& src, const std::string& normalized,
+		tref type_tree);
+
 // -----------------------------------------------------------------------------
 // Basic Boolean algebra infrastructure
 
