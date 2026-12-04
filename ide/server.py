@@ -307,6 +307,41 @@ async def api_example(name: str):
     return JSONResponse({"name": name, "content": f.read_text()})
 
 
+# The templates of the Explorer, each loaded into the editor as it is.
+TEMPLATES = [
+    {"name": "Empty Specification",
+     "content": "# Tau specification\n\n# Define I/O streams\ni1 := in console.\n"
+                "o1 := out console.\n\n# Specification\nalways o1[t] = i1[t].\n"},
+    {"name": "Safety Property",
+     "content": "# Safety property: output is never zero\ni1 := in console.\n"
+                "o1 := out console.\n\nalways o1[t] != 0.\n"},
+    {"name": "Liveness Property",
+     "content": "# Liveness: every request gets a response\ni1 := in console.\n"
+                "o1 := out console.\n\nalways (i1[t] = 1 -> sometimes o1[t] = 1).\n"},
+    {"name": "Boolean Formula",
+     "content": "# Boolean formula exploration\n"
+                "# Try: sat, valid, solve, dnf, cnf, nnf\n\n"
+                "sat ex x (x = {X}:sbf).\n"},
+    {"name": "Recurrence Relation",
+     "content": "# Define and use a recurrence relation\nf(x) := x | x'.\n"
+                "valid all y f(y) = 1.\n"},
+    {"name": "CTL* Fragment",
+     "content": "# CTL* operators (A, E, semantic negation)\n"
+                "# Eval, REPL and quick actions need CTL* selected in the top bar.\n\n"
+                "# Forall-paths eventually safe\n# A F (o1[t] = 1).\n"},
+    {"name": "Quantifier Elimination",
+     "content": "# Quantifier elimination example\nqelim ex x (x & y = x).\n"},
+    {"name": "Substitution",
+     "content": "# Substitution example\nsubst a = 0 && b = 0 [a / c | d].\n"},
+]
+
+
+@app.get("/api/templates")
+async def api_templates():
+    """The templates of the Explorer."""
+    return JSONResponse({"templates": TEMPLATES})
+
+
 @app.get("/api/help")
 async def api_help():
     """Return comprehensive help content for the IDE."""
@@ -794,13 +829,13 @@ HELP_GETTING_STARTED = """
    one line at a time
 
 ### Your First Formula
-```
+```tau
 # Check if a formula is satisfiable
-sat ex x x = {0}.
+sat ex x x = 0.
 ```
 
 ### Your First Specification
-```
+```tau
 # Define inputs and outputs
 i1 := in console.
 o1 := out console.
@@ -1044,26 +1079,32 @@ Tau operates over several Boolean Algebra types:
 ### Built-in Types
 | Type | Description |
 |------|-------------|
-| `bv` | Bitvectors — finite Boolean algebra |
+| `bv[N]` | Bitvectors of N bits — finite Boolean algebra |
 | `sbf` | Symbolic Boolean Functions |
 | `qlt` | Dense linear orders over rationals (Q, <) |
 | `qint` | Rational intervals |
+| `hsb` | Half-open polyhedra in R^d |
 | `nlang` | Natural language Boolean Algebra (LLM oracle) |
 | `:tau` | Self-referential Tau type |
 
+A term with no type annotation, and no typed term to take one from, is of
+type `tau`. `0` and `1` are the bottom and top of every type. A constant in
+braces is read in the type its annotation names (`{X}:sbf`, `{1/2}:qlt`,
+`{5}:bv[8]`), else in that of the typed terms around it.
+
 ### Type Annotations
 Variables and constants can be annotated with types:
-```
-x : bv          # x is a bitvector variable
-{01} : bv       # bitvector constant 01
-1 : qlt         # top element in qlt
-0 : bv          # bottom element in bv
+```tau
+x : bv[8].      # an 8-bit bitvector variable
+{5} : bv[8].    # the 8-bit bitvector constant 5
+1 : qlt.        # the top element of qlt
+0 : sbf.        # the bottom element of sbf
 ```
 
 ### I/O Stream Types
-```
-i1 : bv  := in console.    # input stream of bitvectors
-o1 : qlt := out console.   # output stream of rationals
+```tau
+i1 : bv[8] := in console.   # input stream of 8-bit bitvectors
+o1 : qlt := out console.    # output stream of rationals
 ```
 """
 
@@ -1071,13 +1112,13 @@ HELP_EXAMPLES = """
 ## Examples
 
 ### Basic Boolean Formula
-```
+```tau
 # Check satisfiability of a boolean formula
-sat ex x (x = {01}).
+sat ex x (x = {X}:sbf).
 ```
 
 ### Simple Specification
-```
+```tau
 # Echo spec: output always equals input
 i1 := in console.
 o1 := out console.
@@ -1085,7 +1126,7 @@ always o1[t] = i1[t].
 ```
 
 ### Safety Property
-```
+```tau
 # Output is never all-zeros
 i1 := in console.
 o1 := out console.
@@ -1093,7 +1134,7 @@ always o1[t] != 0.
 ```
 
 ### Liveness Property
-```
+```tau
 # Every request is eventually followed by a response
 i1 := in console.
 o1 := out console.
@@ -1101,40 +1142,40 @@ always (i1[t] = 1 -> sometimes o1[t] = 1).
 ```
 
 ### Recurrence Relations
-```
+```tau
 # Define a function
 f(x) := x | x'.
-# Use it
-sat f({01}) = 1.
+# Use it: f is 1 on every argument
+valid all y f(y) = 1.
 ```
 
 ### Normal Form Conversions
-```
+```tau
 # Convert to DNF
-dnf ex x (x = {01} && x != 0).
+dnf (a = 0 || b = 0) && c = 0.
 
 # Convert to NNF
-nnf !(a && b -> c).
+nnf !(a = 0 && b = 0 -> c = 0).
 ```
 
 ### CTL* (requires fragment switch)
-```
+```tau
 fragment ctl_star.
 # For all paths, eventually safe
 A F (o1[t] = 1).
-# There exists a path where we reach goal
-E F (goal[t] = 1).
+# There exists a path where o2 reaches 1
+E F (o2[t] = 1).
 ```
 
 ### Quantifier Elimination
-```
+```tau
 qelim ex x (x & y = x).
 ```
 
 ### Substitution
-```
-# Substitute variable
-subst (a && b) [a / (c || d)].
+```tau
+# Substitute c | d for a
+subst a = 0 && b = 0 [a / c | d].
 ```
 """
 
@@ -1155,7 +1196,7 @@ The default fragment. Supports standard LTL temporal operators:
 - `T` — triggered (past)
 
 Switch to LTL:
-```
+```tau
 fragment ltl.
 ```
 
@@ -1166,7 +1207,7 @@ Extends LTL with branching-time operators:
 - `- phi` — semantic negation (no winning strategy satisfying phi)
 
 Switch to CTL*:
-```
+```tau
 fragment ctl_star.
 ```
 

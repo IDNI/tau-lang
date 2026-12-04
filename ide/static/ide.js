@@ -31,7 +31,7 @@ const IDE = {
     this.initTooltip();
     await this.loadExamples();
     await this.loadHelp();
-    this.loadTemplates();
+    await this.loadTemplates();
     this.initAIModel();
     this.checkStatus();
     this.toast('Tau-lang IDE ready', 'info');
@@ -942,18 +942,16 @@ const IDE = {
     }
   },
 
-  loadTemplates() {
+  // The templates of the server (/api/templates), each loaded into the
+  // editor by a click.
+  async loadTemplates() {
     const tree = document.getElementById('templates-tree');
-    const templates = [
-      { name: 'Empty Specification', content: '# Tau specification\n\n# Define I/O streams\ni1 := in console.\no1 := out console.\n\n# Specification\nalways o1[t] = i1[t].\n' },
-      { name: 'Safety Property', content: '# Safety property: output is never zero\ni1 := in console.\no1 := out console.\n\nalways o1[t] != 0.\n' },
-      { name: 'Liveness Property', content: '# Liveness: every request gets a response\ni1 := in console.\no1 := out console.\n\nalways (i1[t] = 1 -> sometimes o1[t] = 1).\n' },
-      { name: 'Boolean Formula', content: '# Boolean formula exploration\n# Try: sat, valid, solve, dnf, cnf, nnf\n\nsat ex x (x = {01}).\n' },
-      { name: 'Recurrence Relation', content: '# Define and use a recurrence relation\nf(x) := x | x\'.\nsat f({01}) = 1.\n' },
-      { name: 'CTL* Fragment', content: '# CTL* operators (A, E, semantic negation)\n# Eval, REPL and quick actions need CTL* selected in the top bar.\n\n# Forall-paths eventually safe\n# A F (o1[t] = 1).\n' },
-      { name: 'Quantifier Elimination', content: '# Quantifier elimination example\nqelim ex x (x & y = x).\n' },
-      { name: 'Substitution', content: '# Substitution example\nsubst (a && b) [a / (c || d)].\n' },
-    ];
+    let templates = [];
+    try {
+      templates = (await (await fetch('/api/templates')).json()).templates || [];
+    } catch (e) {
+      console.error('Failed to load templates:', e);
+    }
 
     tree.innerHTML = '';
     templates.forEach(t => {
