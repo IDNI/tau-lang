@@ -707,7 +707,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 	// bv content", and the second anti-prenex pass only skips bv-typed
 	// content in the latter case. Getting this wrong is not a slowdown but a
 	// wrong answer: see "nested conditionals over mixed tau/bv streams stay
-	// sat" in test_integration-interpreter.cpp, where a skipped-and-therefore
+	// sat" in test_integration-interpreter-bv.cpp, where a skipped-and-therefore
 	// unresolvable `all i2[1]:bv[8]` block made a satisfiable run report
 	// "Tau specification is unexpectedly unsat".
 	TEST_CASE("a foreign-algebra constant is detected") {
