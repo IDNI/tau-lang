@@ -156,13 +156,13 @@ TEST_SUITE("traverser extractors") {
 		CHECK( (t | tt::ref) == fm );
 	}
 
-	// tau::geth(nullptr) is htree::null(): a handle that holds no tree.
+	// htree::null() is a handle that holds no tree.
 	TEST_CASE("a null tref gives an empty traverser whatever wraps it") {
 		tt from_optional(std::optional<tref>{ nullptr });
 		CHECK( !from_optional );
 		CHECK( from_optional.empty() );
 		CHECK( from_optional.size() == 0 );
-		tt from_handle(tau::geth(nullptr));
+		tt from_handle(htree::null());
 		CHECK( !from_handle );
 		CHECK( from_handle.empty() );
 		CHECK( from_handle.size() == 0 );

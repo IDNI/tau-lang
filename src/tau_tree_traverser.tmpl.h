@@ -296,7 +296,7 @@ template <NodeType node>
 tree<node>::traverser::traverser(const tree<node>& t) : has_value_(true),
 		values_(trefs{ t.get() }) {}
 
-// A handle may hold no tree: htree::null(), which geth gives for nullptr.
+// A handle may hold no tree, as htree::null() does.
 template <NodeType node>
 tree<node>::traverser::traverser(const htref& h)
 	: has_value_(h != nullptr && h->get() != nullptr),
