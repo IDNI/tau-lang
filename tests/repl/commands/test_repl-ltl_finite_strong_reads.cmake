@@ -1,0 +1,150 @@
+#
+# ltl-semantics finite: a comparison that reads past the end of the trace
+# (`x[t+k]` at one of the last k steps, `x[k]` on a trace that ends before
+# step k) is false as a whole, as a read before step 0 is under the
+# start-at-zero rule, so `a = b` and `a != b` are both false there while
+# `!(a = b)` is true. A starred read, `x[t+k*]` or `x[k*]`, is weak: its
+# comparison is true there. This follows the strong and weak next of LTL
+# on finite traces (Ohad's suggestion of 4 December). Before, a value past
+# the end was true under an obligation and false under a witness (the
+# "polarity rule"), so `realizable G(o1[t] = i1[t+1])` was T: the last step
+# asked nothing. On infinite traces no read falls past the end, and a
+# starred read means the same as a plain one.
+#
+
+include(add_repl_test)
+include(tau_repl_pack)
+
+# Crashes, assertions and UNKNOWN fail a case besides the default words.
+set(_strong_fail
+	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+
+# strong_read_test(<name> <cmd> <verdict> [infinite]): the verdict of the
+# one command, over finite traces unless the last argument is "infinite".
+function(strong_read_test name cmd verdict)
+	set(_env ENV TAU_LTL_SEMANTICS=finite)
+	if(ARGN STREQUAL "infinite")
+		set(_env ENV TAU_LTL_SEMANTICS=infinite)
+	endif()
+	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
+		FAIL_REGEX "${_strong_fail}" REQUIRES ltlsynt bv)
+endfunction()
+
+# Wrong before: the last step read past the end and asked nothing.
+strong_read_test(next_input_obligation
+	"realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])" F)
+strong_read_test(next_output_obligation
+	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])" F)
+strong_read_test(next_output_negated
+	"sat G([t = 0]) && !G(o1[t]:bv[1] = o1[t+1]:bv[1])" T)
+strong_read_test(fixed_step_one_step_trace
+	"sat G([t = 0]) && G(o1[t]:bv[1] = o2[1]:bv[1])" F)
+strong_read_test(next_tautology
+	"sat G([t = 0]) && G(o1[t+1]:bv[1] = o1[t+1]:bv[1])" F)
+strong_read_test(fixed_tautology
+	"sat G([t = 0]) && G(o8[3]:bv[1] = o8[3]:bv[1])" F)
+
+# At the end of a one-step trace an atomic comparison (`=`, `<`, `<=`, `>`,
+# `>=`) is false, and `!=`, which abbreviates `!(=)`, is true, as are the
+# negations; starred, the atomic comparison is true and `!=` false. An
+# order comparison is not the negation of its complement there: `>=` is
+# false, `!(<)` and `!<` are true.
+set(_one "G([t = 0])")
+set(_a "o1[t+1]:bv[1]")
+set(_b "o2[t+1]:bv[1]")
+strong_read_test(end_equal
+	"sat ${_one} && G(${_a} = ${_b})" F)
+strong_read_test(end_unequal
+	"sat ${_one} && G(${_a} != ${_b})" T)
+strong_read_test(end_not_equal
+	"sat ${_one} && G(!(${_a} = ${_b}))" T)
+strong_read_test(end_not_unequal
+	"sat ${_one} && G(!(${_a} != ${_b}))" F)
+strong_read_test(end_equal_witness
+	"sat ${_one} && F(${_a} = ${_b})" F)
+strong_read_test(end_not_equal_witness
+	"sat ${_one} && F(!(${_a} = ${_b}))" T)
+set(_aw "o1[t+1*]:bv[1]")
+set(_bw "o2[t+1*]:bv[1]")
+strong_read_test(end_equal_starred
+	"sat ${_one} && G(${_aw} = ${_bw})" T)
+strong_read_test(end_unequal_starred
+	"sat ${_one} && G(${_aw} != ${_bw})" F)
+strong_read_test(end_not_equal_starred
+	"sat ${_one} && G(!(${_aw} = ${_bw}))" F)
+strong_read_test(end_equal_starred_witness
+	"sat ${_one} && F(${_aw} = ${_bw})" T)
+set(_x "o1[t+1]:bv[2]")
+set(_y "o2[t+1]:bv[2]")
+strong_read_test(end_greater_equal
+	"sat ${_one} && G(${_x} >= ${_y})" F)
+strong_read_test(end_not_less
+	"sat ${_one} && G(!(${_x} < ${_y}))" T)
+strong_read_test(end_negated_less
+	"sat ${_one} && G(${_x} !< ${_y})" T)
+strong_read_test(end_less_or_greater_equal
+	"sat ${_one} && G(${_x} < ${_y} || ${_x} >= ${_y})" F)
+strong_read_test(end_fixed_unequal
+	"sat ${_one} && G(o1[1]:bv[1] != 1)" T)
+strong_read_test(end_fixed_equal
+	"sat ${_one} && G(o1[1]:bv[1] = 1)" F)
+strong_read_test(end_fixed_input_unequal
+	"realizable G(i1[3]:bv[1] != 1)" T)
+
+# A strong and a weak read in one comparison: false where the plain read is
+# missing, true where only the starred one is.
+strong_read_test(mixed_plain_missing
+	"sat ${_one} && G(o1[t+1]:bv[1] = o2[t+2*]:bv[1])" F)
+strong_read_test(mixed_starred_missing
+	"sat G([t <= 1]) && F([t = 1]) && G([t = 1] || o1[t+1]:bv[1] = o2[t+2*]:bv[1])" T)
+
+# Starred twins that keep the old answers.
+strong_read_test(next_input_obligation_starred
+	"realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])" T)
+strong_read_test(next_output_obligation_starred
+	"sat G(o1[t]:bv[1] = o1[t+1*]:bv[1])" T)
+strong_read_test(fixed_input_step_three_starred
+	"realizable G(i1[3*]:bv[1] = 1)" T)
+strong_read_test(fixed_input_step_one_guarded_starred
+	"realizable G([t >= 2] || i1[1*]:bv[1] = 1)" T)
+strong_read_test(latched_starred
+	"sat G([t = 0]) && G(o1[1*]:bv[1] = 1 || F([t = 1]))" T)
+set(_c "o1[t]:bv[2] = o2[1*]:bv[2]")
+strong_read_test(past_operand_beside_occurrence_starred
+	"sat G([t = 0]) && G(${_c}) && G((${_c}) S (o4[t]:bv[1] = 1))" T)
+strong_read_test(past_operand_other_occurrence_starred
+	"sat G([t = 0]) && G(${_c}) && G((o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))" T)
+
+# Already strong before, kept: a since, a fixed step under always, a latched
+# positional atom.
+set(_p "o1[t]:bv[2] = o2[1]:bv[2]")
+strong_read_test(kept_in_since
+	"sat G([t = 0]) && G((${_p}) && ((o3[t]:bv[1] = 1) S (${_p})))" F)
+strong_read_test(kept_fixed_input_step_three
+	"realizable G(i1[3]:bv[1] = 1)" F)
+strong_read_test(kept_fixed_input_step_one_guarded
+	"realizable G([t >= 2] || i1[1]:bv[1] = 1)" F)
+strong_read_test(kept_latched
+	"sat G([t = 0]) && G(o1[1]:bv[1] = 1 || F([t = 1]))" F)
+
+# Controls: a witness inside the trace, a longer trace.
+strong_read_test(next_witness
+	"sat F(o1[t]:bv[1] = o1[t+1]:bv[1])" T)
+strong_read_test(next_obligation_until_last
+	"sat G([t <= 2]) && F([t = 2]) && G([t = 2] || o1[t]:bv[1] = o1[t+1]:bv[1])" T)
+
+# Infinite traces: a starred read means the same as a plain one.
+strong_read_test(next_input_infinite
+	"realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])" F infinite)
+strong_read_test(next_input_starred_infinite
+	"realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])" F infinite)
+strong_read_test(next_output_starred_infinite
+	"sat G(o1[t]:bv[1] = o1[t+1*]:bv[1])" T infinite)
+strong_read_test(fixed_starred_infinite
+	"sat G(o1[3*]:bv[1] = 1) && F(o1[3]:bv[1] = 0)" F infinite)
+
+# A starred read before the current step waits for the start-at-zero rule.
+add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
+	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1])"
+	"not supported yet" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
