@@ -1023,13 +1023,18 @@ testers of `S` and `T`) hold on every step.
 
 A comparison reads values of the trace. Where one of them lies past the end
 of the trace (`i1[t+1]` at the last step, `o2[1]` on a trace of one step), an
-atomic comparison (`=`, `<`, `<=`, `>`, `>=`) is false, as with the strong
-next of LTL on finite traces, and a negated one (`!=`, `!<`, `!<=`, `!>`,
-`!>=`), which abbreviates the negation of the atomic one, is true. So
-`o2[1] = 0` and `o2[1] != 0` are not complements there, while `o2[1] != 0`
-and `!(o2[1] = 0)` are the same, and `o2[1] >= 0` is false where `!(o2[1] < 0)`
-is true. A starred read is weak: `i1[t+1*]` or `o2[1*]` makes an atomic
-comparison true past the end (and a negated one false).
+atomic relation is false there, as with the strong next of LTL on finite
+traces, and a comparison that abbreviates the negation of one is true.
+`x != y` is `!(x = y)` in every type. On a total order (`bv`, `qlt`, an
+ordered `qint`) the atomic relations are `=` and `<`, and `x > y` is the
+converse `y < x`; `x >= y` is `!(x < y)` and `x <= y` is `!(y < x)`, so both
+are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
+`!=` stay exact complements. In a Boolean algebra (`sbf`, `tau`) every
+comparison is an equation: `x <= y` is `x & y' = 0`, false where a value is
+missing like `=`, `<`, `>` and `>=`, and only the forms written with `!`
+are negations. So `<=` is strong in `sbf` (a lattice order) and weak in
+`qlt` (a total order). A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
+the atomic relation true past the end (and its negation false).
 
 A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an

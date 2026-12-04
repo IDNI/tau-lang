@@ -64,15 +64,10 @@ tref normalize_atomic_formula_operators(tref fm) {
 		// Where the order is not total on the operands, `>=` is not the
 		// negation of `<`: only swaps and explicit negations apply.
 		const auto nt = c.value.nt;
-		// Over finite traces an atomic comparison that reads outside the
-		// trace is false there and its negation true, so `>=` is not the
-		// negation of `<` either.
-		const bool outside = (ltl_finite_decision || ltl_finite_routing())
-			&& reads_outside_trace<node>(n);
 		if ((nt == tau::bf_nlteq || nt == tau::bf_nlt
 			|| nt == tau::bf_gteq || nt == tau::bf_gt
 			|| nt == tau::bf_ngteq || nt == tau::bf_ngt)
-			&& (outside || !order_is_total<node>(c.first(), c.second())))
+			&& !order_is_total<node>(c.first(), c.second()))
 			switch (c.value.nt) {
 			case tau::bf_nlteq: return tau::build_wff_neg(
 				tau::build_bf_lteq(c.first(), c.second()));
