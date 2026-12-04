@@ -553,7 +553,8 @@ nullopt/nullptr/false because "no BA owns this type" is ordinary. When writing a
 `pack_visit_all` or `pack_owner_apply`; never nest a `requires`-expression
 inside the fold's lambda (gcc 13 crashes on it), never use `?:` in a fold
 expression (it instantiates both arms for every BA), and never call a lambda
-expression inside the fold pattern (clang 17 and 19 crash on it).
+expression inside the fold pattern (clang 17 and 19 crash on it). The ctest
+`test_fold_shapes` rejects all three.
 `default_type_priority`: lower wins the pack's default type; tau 0, sbf and
 Bool 1, every other in-tree BA 50, ties by pack order.
 

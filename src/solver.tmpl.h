@@ -1760,6 +1760,15 @@ bool is_ordering_atom(tref n) {
 	    || op == tau::bf_nlteq || op == tau::bf_ngteq;
 }
 
+/// @brief @p BA finds a model of a system over its own theory:
+/// `omcat_solve_inequality_system(sys, opts)`. Beside its fold, since it
+/// names the solver's types.
+template <typename Node, typename BA>
+concept ba_has_omcat_solve_inequality_system = ba_has_descriptor_v<Node, BA>
+	&& requires(const inequality_system<Node>& sys,
+		const solver_options& opts) {
+		ba_descriptor<BA, Node>::omcat_solve_inequality_system(sys, opts); };
+
 // omcat_solve_inequality_system dispatcher: asks the BA owning ba_type_id for
 // a model of sys. nullopt says no model exists; an owner without the
 // capability cannot decide, which is an error.
@@ -1771,8 +1780,7 @@ static result<std::optional<solution<Node>>> pack_omcat_solve(
 	using res_t = result<std::optional<solution<Node>>>;
 	auto s = pack_owner_apply<Node>(ba_type_id, [&]<typename BA>()
 		-> std::optional<res_t> {
-			if constexpr (requires { ba_descriptor<BA, Node>
-				::omcat_solve_inequality_system(sys, opts); })
+			if constexpr (ba_has_omcat_solve_inequality_system<Node, BA>)
 				return ba_descriptor<BA, Node>
 					::omcat_solve_inequality_system(sys, opts);
 			return std::nullopt;

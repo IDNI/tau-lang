@@ -788,5 +788,16 @@ add_test(NAME test_cvc5_recipe_args
 		"-DRECIPE=${PROJECT_SOURCE_DIR}/scripts/dep/common/cvc5.sh"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_cvc5_recipe_args.cmake")
 
+#
+# The fold shapes AGENTS.md forbids, each of which crashes a compiler or
+# instantiates a member for every BA. A check of the source text, so it runs in
+# every test build.
+#
+add_test(NAME test_fold_shapes
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/fold_shapes"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_fold_shapes.cmake")
+
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
