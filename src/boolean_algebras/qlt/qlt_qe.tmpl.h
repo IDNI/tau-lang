@@ -371,16 +371,13 @@ inline qlt_rational floor_of(const qlt_rational& r) {
 // The least integer not below the finite rational r.
 inline qlt_rational ceil_of(const qlt_rational& r) {
 	const qlt_rational f = floor_of(r);
-	// f < r <= LLONG_MAX, so f.p + 1 fits
 	return f == r ? f : qlt_rational(f.p + 1, 1);
 }
 
-// A point strictly between lo and hi, either of which may be missing: 0 when
-// it lies there, else the integer nearest to 0, else the midpoint; nullopt
-// when an unbounded side holds no rational the representation fits, or the
-// midpoint does not fit.
-inline std::optional<qlt_rational> between(
-	const std::optional<qlt_rational>& lo,
+// A point strictly between lo and hi (lo < hi), either of which may be
+// missing: 0 when it lies there, else the integer nearest to 0, else the
+// midpoint.
+inline qlt_rational between(const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi)
 {
 	const qlt_rational zero(0, 1);
@@ -388,11 +385,12 @@ inline std::optional<qlt_rational> between(
 		return (!lo || *lo < r) && (!hi || r < *hi);
 	};
 	if (inside(zero)) return zero;
+	// 0 is outside, so a side is given: lo >= 0 or hi <= 0
 	const auto c = lo && !(*lo < zero)
 		? floor_of(*lo).add(qlt_rational(1, 1))
 		: ceil_of(*hi).add(qlt_rational(-1, 1));
-	if (c && inside(*c)) return c;
-	if (!lo || !hi) return std::nullopt;
+	if (inside(c)) return c;
+	// c is outside only when the other side is given too
 	return lo->midpoint(*hi);
 }
 
@@ -402,42 +400,31 @@ struct cell {
 	qlt_rational point; // a point of piece
 };
 
-// The cells of Q cut by pts, which is sorted and free of repeats; nullopt
-// when a cell holds no rational the representation fits (see between).
-inline std::optional<std::vector<cell>> cells_of(
-	const std::vector<qlt_rational>& pts)
-{
+// The cells of Q cut by pts, which is sorted and free of repeats.
+inline std::vector<cell> cells_of(const std::vector<qlt_rational>& pts) {
 	const qlt_endpoint below{ qlt_rational::make_neg_inf(), qlt_bound::OPEN };
 	const qlt_endpoint above{ qlt_rational::make_pos_inf(), qlt_bound::OPEN };
 	std::vector<cell> out;
 	std::optional<qlt_rational> lo;
 	auto gap = [&](const std::optional<qlt_rational>& hi) {
-		auto point = between(lo, hi);
-		if (!point) return false;
 		out.push_back({ { lo ? qlt_endpoint{ *lo, qlt_bound::OPEN } : below,
 			hi ? qlt_endpoint{ *hi, qlt_bound::OPEN } : above },
-			*point });
-		return true;
+			between(lo, hi) });
 	};
 	for (const auto& p : pts) {
-		if (!gap(p)) return std::nullopt;
+		gap(p);
 		out.push_back({ { { p, qlt_bound::CLOSED }, { p, qlt_bound::CLOSED } },
 			p });
 		lo = p;
 	}
-	if (!gap(std::nullopt)) return std::nullopt;
+	gap(std::nullopt);
 	return out;
 }
 
 // Smaller denominators first, then smaller magnitudes, a positive before its
 // negative: the order in which a model prefers its values.
 inline bool simpler(const qlt_rational& a, const qlt_rational& b) {
-	// unsigned, since the magnitude of LLONG_MIN does not fit long long
-	auto magnitude = [](long long p) {
-		const auto u = static_cast<unsigned long long>(p);
-		return p < 0 ? 0ULL - u : u;
-	};
-	const unsigned long long ma = magnitude(a.p), mb = magnitude(b.p);
+	const big_int ma = abs(a.p), mb = abs(b.p);
 	if (a.q != b.q) return a.q < b.q;
 	if (ma != mb) return ma < mb;
 	return a.p > b.p;
@@ -525,25 +512,17 @@ public:
 		--budget;
 		return true;
 	}
-	/// True once the budget is spent or out_of_range: a verdict reached
-	/// since is not one.
-	bool exhausted() const { return !budget || beyond; }
-	/// True once a cell held no rational the representation fits, as past
-	/// the greatest `long long`.
-	bool out_of_range() const { return beyond; }
+	/// True once the budget is spent: a verdict reached since is not one.
+	bool exhausted() const { return !budget; }
 
-	/// The cells cut by the endpoints and by the values in @ref env; none,
-	/// and out_of_range from then on, when a cell holds no rational the
-	/// representation fits.
+	/// The cells cut by the endpoints and by the values in @ref env.
 	std::vector<qlt_cells_detail::cell> cells() {
 		std::vector<qlt_rational> pts(ends);
 		for (const auto& [_, v] : env) pts.push_back(v);
 		for (const auto& [_, v] : named) pts.push_back(v);
 		std::sort(pts.begin(), pts.end());
 		pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
-		auto cs = qlt_cells_detail::cells_of(pts);
-		if (!cs) beyond = true;
-		return cs ? std::move(*cs) : std::vector<qlt_cells_detail::cell>{};
+		return qlt_cells_detail::cells_of(pts);
 	}
 
 	/// The truth of @p fm under @ref env and @ref named; nullopt when a
@@ -706,7 +685,6 @@ private:
 	}
 
 	std::vector<qlt_rational> ends;
-	bool beyond = false;
 	size_t budget = qlt_cells_budget ? qlt_cells_budget
 		: std::numeric_limits<size_t>::max();
 
