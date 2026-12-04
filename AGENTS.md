@@ -677,7 +677,11 @@ The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.s
 - An option has one name for the command line, the REPL, the environment and
   the bindings. The environment variable is `TAU_` plus the name in upper case,
   with `-` as `_` (`max-fixpoint-steps` reads `TAU_MAX_FIXPOINT_STEPS`).
-- A bad value of a variable is an error, and tau exits with 1.
+  The options of the executable alone read no variable, except `color`, `cxx`
+  and `sdk-dir`.
+- A bad value of a variable is an error, and tau exits with 1. The CLI warns
+  about a `TAU_` variable that no option reads and that is one edit away from
+  the variable of one (`src/env_names.h`).
 - A BA gives its `option_set` from `declared_options()` and binds each option
   to its field in `bind_options()`. Each name starts with `<type_name>-`
   (`bv-blasting`). The tau algebra uses the prefix `ba-`.

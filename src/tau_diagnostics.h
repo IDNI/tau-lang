@@ -122,6 +122,9 @@ struct messages {
 		= "the Boolean-algebra type id is invalid";
 	static constexpr sv ba_option_without_type_prefix
 		= "The option of the algebra does not carry its type prefix";
+	static constexpr sv env_variable_of_no_option
+		= "No option reads this environment variable, one edit away "
+		  "from the variable of an option";
 };
 
 /// @brief Gates per-rule application/hit accounting in nso_rr_apply(rule, tref),

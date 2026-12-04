@@ -206,6 +206,17 @@ add_repl_test(cli-max_fixpoint_steps_flag
 # Without the flag the library's own default (or its TAU_* variable) applies.
 add_repl_test(cli-max_fixpoint_steps_default
 	"get max-fixpoint-steps" "max-fixpoint-steps: *500" NO_FAIL_REGEX NO_TRACE)
+# A TAU_ variable one edit away from the variable of an option is read by
+# nothing: tau names the variable it may stand for, and the option keeps its
+# value.
+add_repl_test(cli-misspelled_option_variable_warns "get max-fixpoint-steps"
+	"name=TAU_MAX_FIXPOINT_STEP expected=TAU_MAX_FIXPOINT_STEPS"
+	FAIL_REGEX "max-fixpoint-steps: *3[^0-9]|Error"
+	ENV TAU_MAX_FIXPOINT_STEP=3 NO_TRACE)
+# A TAU_ variable far from the variable of every option gives no warning.
+add_repl_test(cli-other_tau_variable_is_quiet "get max-fixpoint-steps"
+	"max-fixpoint-steps: *[0-9]+" FAIL_REGEX "No option reads|Error"
+	ENV TAU_BUILD_JOBS=4 NO_TRACE)
 add_repl_test(cli-gc_growth_factor_flag
 	"get gc-growth-factor" "gc-growth-factor: *2.5" NO_TRACE
 	FLAGS --gc-growth-factor 2.5)
