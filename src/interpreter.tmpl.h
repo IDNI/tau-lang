@@ -5812,6 +5812,41 @@ tref unpack_tau_constant(tref constant) {
 	return main;
 }
 
+// The warnings of warn_implicit_always for an update that a run reads from
+// the update stream u, as lines: the value of u reaches update() normalized
+// into an always, so the rules of type tau that the inputs of the step carry
+// are read as written. A driver calls it only for a step whose u fires (a
+// rule on an input that is no update is a value) and logs the lines after
+// the update, on the channel of the other diagnostics of an update
+// (warn_if_update_dropped), which every driver of a run shows.
+template <NodeType node>
+std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i) {
+	using tau = tree<node>;
+	std::vector<std::string> lines;
+	if (implicit_always_quiet_depth) return lines;
+	std::vector<std::pair<std::string, std::string>> warnings;
+	for (const auto& [var, val] : i.memory) {
+		if (!tau::get(var).is(tau::bf)) continue;
+		tref v = tau::trim(var);
+		const tau& tv = tau::get(v);
+		if (!tv.is(tau::variable) || !tv.child_is(tau::io_var)
+			|| !tv[0].is_input_variable()) continue;
+		if (!is_io_initial<node>(v) || get_io_time_point<node>(v)
+			!= i.time_point - 1) continue;
+		if (i.ctx.type_of(var)
+			!= get_ba_type_id<node>(tau_type<node>())) continue;
+		if (tref rule = unpack_tau_constant<node>(val))
+			if (auto w = implicit_always_warning<node>(rule))
+				warnings.push_back(std::move(*w));
+	}
+	// in the order of their text, whatever the order of the memory
+	std::sort(warnings.begin(), warnings.end(),
+		[](const auto& a, const auto& b) { return a.second < b.second; });
+	for (const auto& [msg, value] : warnings)
+		lines.push_back(msg + " (value=" + value + ")");
+	return lines;
+}
+
 // B5 diagnostic: a rule arriving on a tau-typed input stream while the
 // update stream u solves to 0 vanishes silently -- the update trigger never
 // fires (solution_with_max_update cannot always maximize u, e.g. during the
@@ -5890,6 +5925,7 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	// Clear global definitions to avoid type-registry contamination from
 	// previous runs (e.g. sequential test cases sharing the singleton).
 	definitions<node>::instance().clear();
+	warn_implicit_always<node>(form, r);
 	TAU_TRY(interpreter<node> intrprtr,
 		interpreter<node>::make_interpreter(form, ctx));
 	auto ran = r.merge_take(intrprtr.run_loop(steps));
@@ -5980,8 +6016,11 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				{
 					LOG_DEBUG << "Output u carries a spec update: "
 						<< LOG_FM(update);
+					auto written =
+						implicit_always_update_warnings(intrprtr);
 					[[maybe_unused]] auto verdict =
 						r.merge_take(intrprtr.update(update));
+					for (const auto& w : written) LOG_WARNING << w;
 					// A broken invariant, not an ordinary
 					// rejection, must stop the loop.
 					if (r.report().has_error()) return r;
