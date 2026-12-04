@@ -449,23 +449,25 @@ inline std::vector<std::string> strategy_constructions(
 // ── public surface ───────────────────────────────────────────────────────
 
 // One ltlsynt call of `synthesize`, on the formula in the file @p path,
-// without the check of `opts.check`, under the watchdog @p budget leaves.
+// without the check of `opts.check`, under a watchdog of @p watchdog
+// seconds (0 for none). @p watchdog is nullopt once the time of the request,
+// @p timeout_sec, is spent, and then ltlsynt does not start.
 // @p exited_without_verdict is set when ltlsynt ran and exited with an
 // error code, neither missing from PATH nor stopped by the watchdog.
 inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, const tool_budget& budget,
-	const synthesis_options& opts, bool& exited_without_verdict)
+	const std::vector<std::string>& outs, std::optional<int> watchdog,
+	int timeout_sec, const synthesis_options& opts,
+	bool& exited_without_verdict)
 {
 	result<synthesis_verdict> r;
 	exited_without_verdict = false;
-	const auto timeout_sec = budget.left();
-	if (!timeout_sec)
+	if (!watchdog)
 		return r.with_error(code::solver_error, "ltlsynt was not started: "
 			"the ltl-timeout of the request had run out (--ltl-timeout / "
 			"`set ltl-timeout` / TAU_LTL_TIMEOUT); the realizability of "
 			"this specification is UNKNOWN",
-			{{label::timeout, budget.seconds}});
+			{{label::timeout, timeout_sec}});
 
 	std::vector<std::string> argv = {"ltlsynt", "-F", path};
 	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
@@ -487,7 +489,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	auto exit_ok = [sat_level](int c) {
 		return c == 0 || c == 1 || (sat_level && c == 2);
 	};
-	auto spawned = spawn_capture(argv, *timeout_sec, exit_ok);
+	auto spawned = spawn_capture(argv, *watchdog, exit_ok);
 	if (!spawned.has_value()) {
 		// spawn_capture decided the process-level fact (not found, killed,
 		// exited oddly) and recorded it; this adds what that means for a
@@ -547,8 +549,8 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	const tool_budget budget(timeout_sec);
 	bool exited = false;
 	synthesis_options used = opts;
-	auto first = synthesize_once(tmp.path(), ins, outs, budget, opts,
-		exited);
+	auto first = synthesize_once(tmp.path(), ins, outs, budget.left(),
+		timeout_sec, opts, exited);
 	// ltlsynt's default construction, lar, can need more acceptance sets
 	// than Spot allows (32), also for a small formula such as
 	// FG p0 | (GF p0 <-> (F p1 <-> G p2)): ltlsynt then prints "Too many
@@ -561,8 +563,8 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		for (const char* algo : { "acd", "sd" }) {
 			synthesis_options again = opts;
 			again.algo = algo;
-			auto next = synthesize_once(tmp.path(), ins, outs, budget,
-				again, exited);
+			auto next = synthesize_once(tmp.path(), ins, outs,
+				budget.left(), timeout_sec, again, exited);
 			if (next.has_value() || !exited) {
 				if (next.has_value()) used = again;
 				first = std::move(next);
@@ -583,29 +585,35 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		return a.empty() ? std::string("the default construction")
 			: "--algo=" + a;
 	};
+	auto out_of_time = [&]() -> result<synthesis_verdict> {
+		return r.with_error(code::solver_error, "ltlsynt answered "
+			"REALIZABLE, and ltl-timeout ran out before a construction of "
+			"it gave a strategy that satisfies the formula "
+			"(ltl-verify-strategy); the realizability of this "
+			"specification is UNKNOWN", {{label::timeout, timeout_sec}});
+	};
 	for (size_t k = 0; k < algos.size(); ++k) {
 		synthesis_options now = used;
 		now.algo = algos[k];
-		// each further construction is one more launch of ltlsynt
-		if (k > 0) r.report().count("ltlsynt_relaunches", (size_t) 1);
+		// a further construction is one more launch of ltlsynt, when the
+		// time of the request leaves room for it
+		const auto left = budget.left();
+		if (k > 0) {
+			if (!left) return out_of_time();
+			r.report().count("ltlsynt_relaunches", (size_t) 1);
+		}
 		auto got = k == 0 ? std::move(first) : synthesize_once(tmp.path(),
-			ins, outs, budget, now, exited);
+			ins, outs, left, timeout_sec, now, exited);
 		if (!got.has_value() || !got.value().realizable) {
 			const bool answered = got.has_value();
-			// the constructions after it would find no time left
+			// a construction the time ran out on leaves none to the next
 			const bool timed_out = !answered
 				&& report_has_attr(got.report(), label::timeout);
 			append_rejected_candidate(r, answered
 				? "ltlsynt answered UNREALIZABLE after REALIZABLE"
 				: "ltlsynt gave no strategy", name(algos[k]),
 				std::move(got).report());
-			if (timed_out)
-				return r.with_error(code::solver_error, "ltlsynt answered "
-					"REALIZABLE, and ltl-timeout ran out before a "
-					"construction of it gave a strategy that satisfies the "
-					"formula (ltl-verify-strategy); the realizability of "
-					"this specification is UNKNOWN",
-					{{label::timeout, timeout_sec}});
+			if (timed_out) return out_of_time();
 			continue;
 		}
 		auto checked = strategy_satisfies(formula, got.value().hoa, budget);
