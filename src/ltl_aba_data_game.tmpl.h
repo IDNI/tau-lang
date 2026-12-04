@@ -337,9 +337,7 @@ struct formula_regions {
 // every value lies in exactly one class. The codes past the classes
 // repeat them up to a power of two (class_of). A comparison is then true
 // on the codes of the classes it holds in, and an output takes any value
-// of its class (class_code). A free variable or an uninterpreted constant
-// is no constant here: it is one value for the whole play, and which
-// classes have a value depends on it (reads_one_value_name).
+// of its class (class_code).
 //
 // A stream of a type whose values are the integers below 2^n under
 // modular semantics (pack_modular_width) takes its n bits as its code, and
@@ -698,34 +696,10 @@ inline constexpr size_t max_blasted_width = 16;
 // The most comparisons a class code tells apart: 2^4 valuations.
 inline constexpr size_t max_class_shapes = 4;
 
-// Whether comparison `c` of `atom` reads a variable that is free in the
-// atom and is no stream, an uninterpreted constant included. Such a name
-// is one value for the whole play, chosen before the first input: the
-// formula regions keep it free in every region and ask for it once, at
-// the start. A class is checked for a value with a query of its own, which
-// picks the name anew: `o1[t] = x && o1[t] = 0` has a value with x = 0 and
-// `o1[t] = x && o1[t] = 1` one with x = 1, and a play that moves from the
-// first class to the second changes x.
-template <NodeType node>
-static bool reads_one_value_name(tref c, tref atom) {
-	using tau = tree<node>;
-	auto no_stream = [](tref v) { return !tau::get(v).child_is(tau::io_var); };
-	trefs free_in_atom;
-	for (tref v : tau::get(atom).get_free_vars())
-		if (no_stream(v)) free_in_atom.push_back(v);
-	if (free_in_atom.empty()) return false;
-	for (tref v : tau::get(c).get_free_vars())
-		if (no_stream(v) && std::ranges::any_of(free_in_atom,
-			[&](tref f) { return tau::subtree_equals(f, v); }))
-				return true;
-	return false;
-}
-
 // Gives stream `s` of `w` a class code over the comparisons of `atoms`
-// that read it; false when one also reads another stream, another step
-// back or a name that is one value for the whole play
-// (reads_one_value_name), when more than max_class_shapes distinct
-// comparisons read it, or when the solver leaves a valuation open.
+// that read it; false when one also reads another stream or another step
+// back, when more than max_class_shapes distinct comparisons read it, or
+// when the solver leaves a valuation open.
 template <NodeType node>
 static bool class_code(code_window& w, size_t s,
 	const std::vector<std::pair<tref, std::string>>& atoms, report& rep)
@@ -746,7 +720,7 @@ static bool class_code(code_window& w, size_t s,
 				else slot = v;
 			}
 			if (!slot) continue;
-			if (!alone || reads_one_value_name<node>(c, atom)) return false;
+			if (!alone) return false;
 			subtree_map<node, tref> m;
 			m.emplace(slot, tau::trim(ph));
 			tref shape = rewriter::replace<node>(c, m);
