@@ -19,9 +19,11 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace idni::tau_lang;
@@ -513,6 +515,32 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
 		// one ltlsynt call per construction
 		CHECK(count_lines(stubs.file("log")) <= 2u);
+	}
+
+	// The games of Algorithm D are kept in one cache for the process: the
+	// engine runs one call at a time, from whichever thread makes it.
+	TEST_CASE("a game read on one thread is not asked again on another")
+	{
+		// the game ltlsynt prints for d_0
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+			"printf 'HOA: v1\\nStates: 4\\nStart: 0\\nAP: 1 \"d_0\"\\n"
+			"acc-name: all\\nAcceptance: 0 t\\nproperties: trans-labels "
+			"explicit-labels state-acc deterministic\\n"
+			"spot-state-player: 0 0 1 1\\ncontrollable-AP: 0\\n--BODY--\\n"
+			"State: 0\\n[t] 2\\nState: 1\\n[t] 3\\nState: 2\\n[0] 1\\n"
+			"State: 3\\n[t] 1\\n--END--\\n'\n"}});
+		auto ask = [] {
+			return alg_d::call_ltlsynt_game("G (d_0 | X d_0)", {},
+				{ "d_0" });
+		};
+		std::optional<result<alg_d::synth_game>> first, second;
+		std::thread([&] { first.emplace(ask()); }).join();
+		std::thread([&] { second.emplace(ask()); }).join();
+		REQUIRE(first.has_value());
+		REQUIRE(second.has_value());
+		CHECK(first->has_value());
+		CHECK(second->has_value());
+		CHECK(count_lines(stubs.file("log")) == 1u);
 	}
 }
 

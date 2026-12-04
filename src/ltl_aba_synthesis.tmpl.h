@@ -330,7 +330,9 @@ inline result<synth_game> call_ltlsynt_game(
 	// parsed under the same state and cube caps.
 	// A bounded_cache in runtime-bound mode (`set cache-bound`, 0 =
 	// unbounded, FIFO eviction). Callers get their own copy of the
-	// cached entry.
+	// cached entry. One cache for the process, read and written without a
+	// lock: the engine runs one call at a time, whichever thread makes it
+	// (api.h), and api::reset empties it through the hook below.
 	static bounded_cache<std::string, synth_game> cache{&cache_bound};
 	static const bool reset_registered =
 		(on_reset([] { cache.clear(); }), true);
