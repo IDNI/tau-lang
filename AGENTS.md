@@ -496,8 +496,9 @@ A backend serves an engine as well as an algebra. The Spot backend serves LTL
 synthesis, for core and for the qlt plugin, which runs its own synthesis.
 
 The BAs of a build are its **pack**, chosen at configure time with
-`-DTAU_BAS=` (default `sbf,tau,qint,qlt,nlang,bv,hsb`, minus the BAs a
-manifest does not support on the store target). `cmake/tau_bas.cmake`
+`-DTAU_BAS=` (default: every in-tree BA, `sbf,tau,qint,qlt,nlang,bv,hsb`
+today in the order of `TAU_BAS_DEFAULT_ORDER`, minus the BAs a manifest does
+not support on the store target). `cmake/tau_bas.cmake`
 globs `src/boolean_algebras/*/ba.cmake` manifests and generates `tau_pack.h`
 into the build tree, providing `tau_pack::node_t`, `TAU_PACK_BASE_BAS` and
 `TAU_PACK_FULL_BAS` — use those instead of spelling a pack literally.
@@ -573,7 +574,8 @@ To add a BA, copy `src/boolean_algebras/_template/` and follow
 `docs/adding_base_bas.md`. A manifest declares everything the plugin owns —
 sources, its grammar (`TAU_BA_GRAMMAR`) and its suites (`TAU_BA_TESTS`, with
 `TAU_BA_TEST_REQUIRES_<target>` for a suite needing another algebra) — so no
-central list names an algebra. `tests/unit/test_ba_descriptor_pack_full.cpp` is
+central list names an algebra, `TAU_BAS_DEFAULT_ORDER` aside, which orders the
+default pack. `tests/unit/test_ba_descriptor_pack_full.cpp` is
 where each BA joins a pack so its descriptor is type-checked (its twin without
 the `_full` suffix covers the smallest pack, sbf and tau, and the plugin
 template and `tests/external_ba/`, each beside sbf, in every build), and

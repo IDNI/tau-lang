@@ -46,7 +46,9 @@ register a phantom BA in every build. Write one when you copy the directory.
    target and prints `TAU_BA_UNSUPPORTED_REASON_<target>`; naming the BA in an
    explicit `-DTAU_BAS=` is fatal with the same reason.
 
-3. Configure with the id in the pack: `./dev preset devel -DTAU_BAS=tau,sbf,<id>`.
+3. Configure: the BA is in the default pack, after the BAs
+   `TAU_BAS_DEFAULT_ORDER` (`cmake/tau_bas.cmake`) names, and
+   `./dev preset devel -DTAU_BAS=tau,sbf,<id>` builds a small pack of it.
 
 Nothing else in the tree needs editing — the manifest is discovered by glob and
 the descriptor is found by specialization.

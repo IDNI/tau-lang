@@ -2,7 +2,9 @@
 #
 # Each BA declares itself in src/boolean_algebras/<id>/ba.cmake; this file
 # globs those manifests, resolves the ids listed in TAU_BAS into the node<>
-# type, and writes tau_pack.h. Adding an in-tree BA needs no edit here.
+# type, and writes tau_pack.h. Adding an in-tree BA needs no edit here: its
+# manifest puts it in the default pack, after the BAs TAU_BAS_DEFAULT_ORDER
+# names.
 #
 # Reserved id "tau": the wrapper BA. When listed in TAU_BAS the resolver emits
 # node<tau_ba<base...>, base...>, wrapper first; every other enabled id is a
@@ -133,16 +135,30 @@ function(_tau_ba_target_support out_unsupported out_reason id target)
 	set(${out_reason} "${_reason}" PARENT_SCOPE)
 endfunction()
 
+# The order of the default pack, and so of its node<>: the BAs wasm supports
+# first, in the order the wasm pack names them. Every other in-tree BA
+# follows them, in id order.
+set(TAU_BAS_DEFAULT_ORDER sbf tau qint qlt nlang bv hsb)
+
 #
-# The default pack: the default list minus every BA whose manifest does not
-# support the store target, one STATUS line per skipped BA. The list starts
-# with the wasm-supported BAs in the order the wasm pack names them.
+# The default pack: every in-tree BA, those of TAU_BAS_DEFAULT_ORDER first,
+# less each BA whose manifest does not support the store target, with one
+# STATUS line per skipped BA. An out-of-tree BA registers after this runs, so
+# it joins a pack only when TAU_BAS names it.
 #
 function(_tau_bas_default_for_target out)
 	_tau_load_ba_registry()
-	set(_all sbf tau qint qlt nlang bv hsb)
+	set(_rest ${_TAU_BA_REGISTERED_IDS})
+	foreach(_id ${TAU_BAS_DEFAULT_ORDER})
+		if(NOT _id IN_LIST _TAU_BA_REGISTERED_IDS)
+			message(FATAL_ERROR "TAU_BAS_DEFAULT_ORDER names '${_id}', which "
+				"no manifest under ${TAU_SOURCE_ROOT}/boolean_algebras declares")
+		endif()
+		list(REMOVE_ITEM _rest "${_id}")
+	endforeach()
+	list(SORT _rest)
 	set(_kept "")
-	foreach(_id ${_all})
+	foreach(_id ${TAU_BAS_DEFAULT_ORDER} ${_rest})
 		_tau_ba_target_support(_unsupported _reason "${_id}" "${TAU_DEPS_TARGET}")
 		if(_unsupported)
 			message(STATUS "skipping ${_id} on ${TAU_DEPS_TARGET}: ${_reason}")
@@ -154,16 +170,12 @@ function(_tau_bas_default_for_target out)
 	set(${out} "${_joined}" PARENT_SCOPE)
 endfunction()
 
-# -DTAU_BAS wins; otherwise the default list minus the BAs whose manifest does
-# not support the store target.
+# -DTAU_BAS wins; otherwise the default pack.
 if(DEFINED TAU_BAS)
 	set(TAU_BAS "${TAU_BAS}" CACHE STRING "Comma-separated enabled BA ids")
-elseif(DEFINED TAU_DEPS_TARGET)
+else()
 	_tau_bas_default_for_target(_tau_default)
 	set(TAU_BAS "${_tau_default}" CACHE STRING
-		"Comma-separated enabled BA ids")
-else()
-	set(TAU_BAS "sbf,tau,qint,qlt,nlang,bv,hsb" CACHE STRING
 		"Comma-separated enabled BA ids")
 endif()
 

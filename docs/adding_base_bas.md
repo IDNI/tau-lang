@@ -19,6 +19,12 @@ The BAs of a build are its *pack*, resolved at configure time:
 ./dev preset devel -DTAU_BAS=sbf,tau         # smallest useful pack
 ```
 
+Without `-DTAU_BAS` the pack is every BA under `src/boolean_algebras/`: first
+the ids `TAU_BAS_DEFAULT_ORDER` in `cmake/tau_bas.cmake` names, in that order,
+then any other in id order, less the BAs that do not support the target
+(below). A new in-tree BA thus joins the default pack with no edit outside its
+directory. An out-of-tree BA joins a pack only when `-DTAU_BAS` names it.
+
 `cmake/tau_bas.cmake` globs `src/boolean_algebras/*/ba.cmake`, resolves the
 listed ids, and generates `tau_pack.h` into the build tree:
 

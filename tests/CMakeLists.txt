@@ -799,5 +799,15 @@ add_test(NAME test_fold_shapes
 		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/fold_shapes"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_fold_shapes.cmake")
 
+#
+# The BA registry of cmake/tau_bas.cmake, run in script mode over copies of the
+# manifests, so it runs in every test build whatever the pack.
+#
+add_test(NAME test_tau_bas
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/tau_bas"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_tau_bas.cmake")
+
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
