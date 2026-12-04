@@ -1643,6 +1643,12 @@ static result<tref> merge_complementary_atoms(tref fm) {
 		-> result<bool>
 	{
 		result<bool> r;
+		// The caller matched the indexed streams, so both predicates
+		// can be tested on the same history at their observation step.
+		if (const int_t d = observation_delay<node>(x)) {
+			x = delay_part<node>(x, d);
+			y = delay_part<node>(y, d);
+		}
 		if (!skip_first) {
 			TAU_TRY(bool first, aba_existential_feasible<node>(
 				tau::build_wff_and(x, y)));
@@ -2020,13 +2026,11 @@ static result<void> add_consistency_constraints(
 // Each such x[k] gets a hidden output stream h of its type that copies it at
 // step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
 // h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
-// reads x[t+(k-j)], the value k-j steps later, and shift_forward_references
-// delays its clause as it does one written so. A strategy thus never commits
-// to an input before the environment gives it. The name starts with
-// o__ltl_ctr, so the run and the generated program keep the stream internal.
-// A forward reference is refused in a clause with since or trigger, so in
-// a formula with one, a comparison reading a later fixed step of a
-// bitvector of at most ltl-fixed-step-split-max-bits bits is split into the
+// reads x[t+(k-j)]. On a finite trace the skeleton delays that observation
+// until its last operand arrives. Its clause is still evaluated at j.
+// The name starts with o__ltl_ctr, so execution keeps the stream internal.
+// A past tester cannot read a future proposition. A later fixed step of a
+// bitvector of at most ltl-fixed-step-split-max-bits bits can be split into the
 // values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)), whose
 // x[k] = v the step counter latches.
 // Returns @p fm unchanged when it has no such comparison.
@@ -2080,10 +2084,11 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		if (!type.starts_with(":bv[") || type.back() != ']') return 0;
 		return (int_t) std::stoi(type.substr(4, type.size() - 5));
 	};
-	const bool has_past = tau::get(fm).find_top([](tref n) {
+	auto is_past = [](tref n) {
 		const auto& t = tau::get(n);
 		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
-	}) != nullptr;
+	};
+	const auto past = tau::get(fm).select_top(is_past);
 	// c with each of its fixed steps replaced by each value it can take
 	auto split_values = [&](tref c) -> result<tref> {
 		result<tref> rr;
@@ -2124,7 +2129,9 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	std::map<std::string, held> holds; // by "name[k]"
 	subtree_map<node, tref> rewritten;
 	for (tref c : comparisons) {
-		if (has_past) {
+		if (std::ranges::any_of(past, [&](tref p) {
+			return !ltl_finite_decision || contains<node>(p, c);
+		})) {
 			bool later = false, small = true;
 			for (tref v : tau::get(c).select_top(
 				is_child<node, tau::io_var>))
@@ -2142,6 +2149,11 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 					<< LOG_FM(rewritten[c]);
 				continue;
 			}
+			if (later && ltl_finite_decision)
+				return r.with_error(code::unsupported_operation,
+					"a forward reference [t+k] in a clause with since or "
+					"trigger is not supported",
+					{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 		}
 		std::vector<std::pair<tref, std::string>> fixed; // node, key
 		int_t K = 0;
@@ -2199,6 +2211,10 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			+ hold_t + " = " + h.hold + "[t-1]" + h.type + ")", tau::wff));
 		out = tau::build_wff_and(out, def);
 	}
+	// An infinite trace has the entire delayed suffix. Execution uses that
+	// reindexing to schedule its lookbacks. A finite trace may end within
+	// the delay, so only the prefix comparison gets a next operator.
+	if (ltl_finite_decision) return r.with_value(out);
 	return shift_forward_references<node>(out);
 }
 
