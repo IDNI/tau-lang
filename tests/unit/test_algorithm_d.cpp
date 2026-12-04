@@ -11,8 +11,11 @@
 //              ALG-D-10..XX (Phase 2 product game correctness).
 
 #include "test_init.h"
+#include <algorithm>
+#include <random>
 #include <set>
 #include <sstream>
+#include <vector>
 #include "test_tau_helpers.h"
 #include "ltl_aba.h"
 #include "algorithm_d_game.h"
@@ -42,6 +45,62 @@ static bool eval_label(const std::string& g, int bits, int n_aps) {
 	return hoa_label::eval(*e, [&](size_t ap) {
 		return ap < static_cast<size_t>(n_aps) && ((bits >> ap) & 1);
 	});
+}
+
+// The states of a small game that player 1 wins, from the definition.
+// Parity games are positionally determined: player 1 wins from s iff one of
+// its positional strategies wins the play from s against every positional
+// strategy of player 0. Under two positional strategies the play ends in a
+// dead end, which its owner loses, or goes round a cycle, which player 1
+// wins iff the highest priority on it is odd.
+static std::set<size_t> win_player1_by_strategies(
+	const alg_d::product_game& pg)
+{
+	const size_t n = pg.n_states;
+	// the successor each state takes: the strategies of both players
+	std::vector<size_t> choice(n, 0);
+	auto won_by_1 = [&](size_t s) {
+		std::vector<size_t> seen(n, n), path;
+		for (size_t u = s; ; u = pg.succs[u][choice[u]]) {
+			if (pg.succs[u].empty()) return pg.player[u] == 0;
+			if (seen[u] < n) {
+				int top = -1;
+				for (size_t i = seen[u]; i < path.size(); ++i)
+					top = std::max(top, pg.priority[path[i]]);
+				return top % 2 == 1;
+			}
+			seen[u] = path.size();
+			path.push_back(u);
+		}
+	};
+	// the states where each player chooses, and the next strategy of one
+	// player, counted like the digits of a number; false after the last
+	std::vector<size_t> chooses[2];
+	for (size_t u = 0; u < n; ++u)
+		if (!pg.succs[u].empty())
+			chooses[static_cast<size_t>(pg.player[u])].push_back(u);
+	auto next = [&](const std::vector<size_t>& states) {
+		for (size_t u : states) {
+			if (++choice[u] < pg.succs[u].size()) return true;
+			choice[u] = 0;
+		}
+		return false;
+	};
+	std::set<size_t> W1;
+	for (size_t s = 0; s < n; ++s) {
+		std::fill(choice.begin(), choice.end(), 0);
+		do {
+			bool every = true;
+			do every = won_by_1(s);
+			while (every && next(chooses[0]));
+			for (size_t u : chooses[0]) choice[u] = 0;
+			if (every) {
+				W1.insert(s);
+				break;
+			}
+		} while (next(chooses[1]));
+	}
+	return W1;
 }
 
 // ── Phase 1: guard evaluator and HOA game parser (regression) ────────────
@@ -1070,6 +1129,50 @@ State: 1
 		CHECK(!W1.count(1));
 		CHECK(!W1.count(2));
 		CHECK(W1.count(3));
+	}
+
+	// Games of one to seven states, with dead ends, either player at each
+	// state and priorities 0 to 3: the winning region of player 1 is the
+	// one the positional strategies give.
+	TEST_CASE("[ALG-D-84] Zielonka agrees with the positional strategies of small games") {
+		std::mt19937 rng(20261204);
+		auto below = [&](size_t k) {
+			return std::uniform_int_distribution<size_t>(0, k - 1)(rng);
+		};
+		// games where each player wins some state
+		size_t split = 0;
+		for (int g = 0; g < 2000; ++g) {
+			alg_d::product_game pg;
+			const size_t n = 1 + below(7);
+			pg.n_states = n;
+			pg.player.resize(n);
+			pg.priority.resize(n);
+			pg.succs.resize(n);
+			std::ostringstream text;
+			for (size_t u = 0; u < n; ++u) {
+				pg.player[u] = static_cast<int>(below(2));
+				pg.priority[u] = static_cast<int>(below(4));
+				// a dead end about once in ten, else one or two successors
+				const size_t r = below(10);
+				const size_t k = r == 0 ? 0 : r < 5 ? 1 : std::min<size_t>(2, n);
+				while (pg.succs[u].size() < k) {
+					const size_t v = below(n);
+					if (std::find(pg.succs[u].begin(), pg.succs[u].end(), v)
+						== pg.succs[u].end()) pg.succs[u].push_back(v);
+				}
+				text << u << ":" << pg.player[u] << "/" << pg.priority[u]
+					<< "->";
+				for (size_t v : pg.succs[u]) text << v << ",";
+				text << " ";
+			}
+			const std::string game = text.str();
+			CAPTURE(game);
+			const auto W1 = win_player1_by_strategies(pg);
+			CHECK(alg_d::zielonka_win_player1(pg) == W1);
+			if (!W1.empty() && W1.size() < n) ++split;
+		}
+		// about a quarter here; the draws of another standard library differ
+		CHECK(split >= 200);
 	}
 
 	// ── LS-10: call_ltlsynt_game's input mechanism ───────────────────────
