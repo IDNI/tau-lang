@@ -856,7 +856,15 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 			size_t active_vars = 0;
 			for (tref v : block) if (!el.skip(v)) ++active_vars;
 			if (an.kind == boole_atom_case::unique_zero
-				&& active_vars == 1)
+				&& active_vars == 1
+				// A witness reading a stream at the current step
+				// (`o1[t]`) means another step under a temporal
+				// operator, which binds the time anew, one reading
+				// any stream means another path under `A` or `E`,
+				// and no witness goes under `-`: the general split
+				// below takes such an atom instead.
+				&& !moves_witness_out_of_context<node>(
+					pivot_var, an.cofactor_0, formula))
 			{
 				LOG_DEBUG << "Step 2h gamma1, the pivot's term has a unique"
 					" zero: the T-branch takes the witness "
