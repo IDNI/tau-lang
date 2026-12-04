@@ -115,27 +115,6 @@ function(add_repl_budget_test test_name test_cmd)
 		FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120)
 endfunction()
 
-# add_echo_repl_test(<name> <cmd> <regex> [ENV <VAR=value>...]
-#     [TIMEOUT <sec>] [FAIL_REGEX <re>] [NO_FAIL_REGEX]
-#     [REQUIRES ltlsynt|hostfs|<ba-id> ...])
-#
-# Pipes the single line "<cmd>. q" into the interactive REPL.
-function(add_echo_repl_test test_name test_cmd test_regex)
-	cmake_parse_arguments(PARSE_ARGV 3 _tau "${TAU_REPL_CHECK_OPTIONS}"
-		"${TAU_REPL_CHECK_ONE_VALUE}" "${TAU_REPL_CHECK_MULTI_VALUE}")
-	tau_repl_gate_case("test_repl-${test_name}" test_cmd)
-	if(CMAKE_HOST_WIN32)
-		tau_repl_unescape_quotes(_cmd "${test_cmd}")
-		add_test(NAME "test_repl-${test_name}"
-			COMMAND powershell -NoProfile -Command
-				"& { ${TAU_REPL_PS_NO_BOM} '${_cmd}. q' | & '${TAU_LAUNCHER}' }")
-	else()
-		add_test(NAME "test_repl-${test_name}"
-			COMMAND bash -c "echo \"${test_cmd}. q\" | ${TAU_RUN}")
-	endif()
-	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
-endfunction()
-
 # Sets <out> to <text> with the \xHH and \NNN escapes of printf replaced by
 # the characters they name, for a host whose shell has no printf.
 function(tau_repl_printf_escapes out text)
