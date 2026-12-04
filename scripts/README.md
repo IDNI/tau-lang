@@ -281,6 +281,11 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
   records and the list of series. A series is ordered by the commit date of
   its records, not by the date they were measured, and holds one record per
   commit. `ci/tests/` holds their unit tests over synthetic records.
+- `ci/benchmark-report.sh <records dir> <worktree>` — what the report job of
+  the Benchmarks workflow runs: compares and stores every record of the run
+  on `benchmarks-data` and pushes the branch. When the report of another run
+  pushed first, it starts again from the new tip. A comparison that crashes
+  (any exit status but 0 and 2) leaves its record out, and the job fails.
 - The Benchmarks workflow (`.github/workflows/benchmarks.yml`) runs all of this
   on every push to `devel` (not on pushes to `main`), and by hand (`gh workflow run
   benchmarks.yml -f commit=<sha|branch|tag>`) on any commit, whose record
