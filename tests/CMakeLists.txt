@@ -757,7 +757,9 @@ endif ()
 #
 # The SDK box carries the license of everything it bundles. The licenses go
 # wherever libTAU.a goes, which every build from the store installs, so the
-# check runs in every test build, not only in the package presets.
+# check runs in every test build, not only in the package presets. The headers,
+# the amalgamated tau.h among them, are installed only by a build of the static
+# library (TAU_BUILD_STATIC_LIBRARY), so the check asks for tau.h only there.
 #
 if (TARGET ${TAU_STATIC_LIB_NAME})
 	if ("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
@@ -765,11 +767,17 @@ if (TARGET ${TAU_STATIC_LIB_NAME})
 	else ()
 		set(_tau_sdk_lic_cvc5 OFF)
 	endif ()
+	if (TAU_BUILD_STATIC_LIBRARY)
+		set(_tau_sdk_headers ON)
+	else ()
+		set(_tau_sdk_headers OFF)
+	endif ()
 	add_test(NAME test_sdk_licenses
 		COMMAND ${CMAKE_COMMAND}
 			"-DBUILD_DIR=${PROJECT_BINARY_DIR}"
 			"-DPREFIX=${CMAKE_CURRENT_BINARY_DIR}/sdk-licenses"
 			"-DWITH_CVC5=${_tau_sdk_lic_cvc5}"
+			"-DWITH_HEADERS=${_tau_sdk_headers}"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_sdk_licenses.cmake")
 	set_tests_properties(test_sdk_licenses PROPERTIES TIMEOUT 600)
 endif ()
