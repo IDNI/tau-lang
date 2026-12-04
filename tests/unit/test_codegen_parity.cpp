@@ -30,11 +30,6 @@
 //   names the fixtures to compare; ctest compares a few, one test each
 //   (test_codegen_run_parity-* of tests/CMakeLists.txt).
 
-// The tests build with DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE, under
-// which a string literal of a message prints as its address. The messages
-// of this suite are its report, so a char pointer prints as its text.
-#define DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING
-
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "tau_compile.h"
