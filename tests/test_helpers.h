@@ -184,37 +184,104 @@ inline tref spec_main(const std::string& s) {
 	return nso_rr.value().main->get();
 }
 
-inline bool get_nso_rr_and_check(const char* sample, typename node_t::type nt){
-	auto nso_rr = get_nso_rr(sample);
-	if (!nso_rr.has_value()) return false;
-	auto x = tt(nso_rr.value().main) | nt;
-	return x.has_value();
+// ── comparing a result with what a case expects ────────────────────────────
+
+/// The outcome of comparing a result with what a case expects. It converts
+/// to bool, so a check reads it as it read a bool, and doctest prints it when
+/// the check fails: `detail` names the actual result and what was expected,
+/// and for a comparison of trees the keys compared.
+struct match_result {
+	bool ok = false;
+	std::string detail;
+	operator bool() const { return ok; }
+};
+
+inline std::ostream& operator<<(std::ostream& os, const match_result& m) {
+	os << (m.ok ? "match" : "no match");
+	if (!m.detail.empty()) os << "\n" << m.detail;
+	return os;
 }
 
-inline bool normalize_and_check(const char* sample,
+/// The printed form of @p t, or "null".
+inline std::string printed_or_null(tref t) {
+	return t ? tau::get(t).to_str() : std::string("null");
+}
+
+/// One line per expected text.
+inline std::string expected_lines(const strings& expected) {
+	if (expected.empty()) return "\nexpected: nothing";
+	std::string s;
+	for (const auto& e : expected) s += "\nexpected: " + e;
+	return s;
+}
+
+/// The report of @p r as it prints.
+template <typename T>
+std::string report_text_of(const result<T>& r) {
+	std::ostringstream os;
+	r.print(os);
+	return os.str();
+}
+
+/// The values a run wrote, when their count is not the one expected.
+inline std::string value_count_mismatch(const strings& values,
+	size_t expected)
+{
+	std::string s = std::to_string(values.size()) + " values where "
+		+ std::to_string(expected) + " are expected";
+	for (const auto& v : values) s += "\nvalue: " + v;
+	return s;
+}
+
+inline match_result get_nso_rr_and_check(const char* sample,
+	typename node_t::type nt)
+{
+	auto nso_rr = get_nso_rr(sample);
+	if (!nso_rr.has_value())
+		return { false, std::string("the sample does not parse: ")
+			+ sample };
+	auto x = tt(nso_rr.value().main) | nt;
+	return { x.has_value(), "main: "
+		+ printed_or_null(nso_rr.value().main->get())
+		+ "\nexpected a child " + node_t::name(nt) };
+}
+
+inline match_result normalize_and_check(const char* sample,
 	typename node_t::type nt, bool expect_fail = false)
 {
 	using node = node_t;
+	const std::string want = std::string(expect_fail
+		? "\nexpected no " : "\nexpected a ") + node::name(nt)
+		+ " at the top of the normal form of " + sample;
 	auto nso_rr = get_nso_rr(sample);
-	if (!nso_rr.has_value()) return expect_fail;
+	if (!nso_rr.has_value())
+		return { expect_fail, "the sample does not parse" + want };
 
 	DBG(TAU_LOG_DEBUG << "(T) nso_rr: " << to_str<node>(nso_rr.value());)
 
 	auto normalized = normalizer<node>(nso_rr.value());
-	if (!normalized.has_value()) return expect_fail;
+	if (!normalized.has_value())
+		return { expect_fail, "the normalization failed: "
+			+ report_text_of(normalized) + want };
 	tref result = normalized.value();
-	if (!result) return expect_fail;
+	if (!result)
+		return { expect_fail, "the normalization gave no formula" + want };
 
 	DBG(TAU_LOG_DEBUG << "(T) Normalized result: " << TAU_LOG_FM(result);)
 
-	return tau::get(result).child_is(nt) != expect_fail;
+	return { tau::get(result).child_is(nt) != expect_fail,
+		"normalized: " + tau::get(result).to_str() + want };
 }
 
-inline bool normalize_and_expect_fail(const char* sample, typename node_t::type nt) {
+inline match_result normalize_and_expect_fail(const char* sample,
+	typename node_t::type nt)
+{
 	return normalize_and_check(sample, nt, true);
 }
 
-inline bool matches_to_any_of(const std::string& fm_str, const strings& expected) {
+inline match_result matches_to_any_of(const std::string& fm_str,
+	const strings& expected)
+{
 #ifdef DEBUG // report noncanonicality, never gate the result on expected[0]
 	if (!expected.empty()) {
 		if (fm_str != expected[0]) TAU_LOG_INFO << "expression: "
@@ -225,20 +292,20 @@ inline bool matches_to_any_of(const std::string& fm_str, const strings& expected
 #endif // DEBUG
 	for (const auto& e : expected) if (fm_str == e) {
 		DBG(TAU_LOG_TRACE << "found in expected: " << fm_str;)
-		return true;
+		return { true, "actual:   " + fm_str };
 	}
-	TAU_LOG_ERROR << "not found in expected: " << fm_str;
-	return false;
+	return { false, "actual:   " + fm_str + expected_lines(expected) };
 }
 
-inline bool matches_to_str_to_any_of(tref fm, const strings& expected) {
+inline match_result matches_to_str_to_any_of(tref fm, const strings& expected) {
 	return matches_to_any_of(tau::get(fm).to_str(), expected);
 }
 
-inline bool values_matches_any_of(const strings& values,
+inline match_result values_matches_any_of(const strings& values,
 	const std::vector<strings>& expected)
 {
-	if (values.size() != expected.size()) return false;
+	if (values.size() != expected.size())
+		return { false, value_count_mismatch(values, expected.size()) };
 	for (size_t i = 0; i < values.size(); i++) {
 #ifdef DEBUG
 		std::stringstream ss; ss << "\nvalues[" << i << "]:\n\t"
@@ -246,14 +313,12 @@ inline bool values_matches_any_of(const strings& values,
 		for (const auto& e : expected[i]) ss << "\t" << e << "\n";
 		TAU_LOG_TRACE << ss.str();
 #endif
-		if (matches_to_any_of(values[i], expected[i])) {
-			DBG(TAU_LOG_TRACE << "found in expected: " << values[i];)
-		} else {
-			DBG(TAU_LOG_TRACE << "not found in expected: " << values[i];)
-			return false;
-		}
+		auto m = matches_to_any_of(values[i], expected[i]);
+		if (!m) return { false, "value " + std::to_string(i) + ":\n"
+			+ m.detail };
+		DBG(TAU_LOG_TRACE << "found in expected: " << values[i];)
 	}
-	return true;
+	return { true, {} };
 }
 
 /// @brief Conjuncts of @p s, without any leading `always`, sorted.
@@ -272,20 +337,24 @@ inline strings sorted_conjuncts(const std::string& s) {
 
 /// @brief `true` when each of @p values carries exactly the conjuncts listed
 /// at its position in @p expected, in any order.
-inline bool values_match_conjunct_sets(const strings& values,
+inline match_result values_match_conjunct_sets(const strings& values,
 	const std::vector<strings>& expected)
 {
-	if (values.size() != expected.size()) return false;
+	if (values.size() != expected.size())
+		return { false, value_count_mismatch(values, expected.size()) };
 	for (size_t i = 0; i < values.size(); i++) {
 		strings want = expected[i];
 		std::sort(want.begin(), want.end());
 		if (sorted_conjuncts(values[i]) != want) {
 			DBG(TAU_LOG_TRACE << "conjuncts differ at " << i << ": "
 				<< values[i];)
-			return false;
+			std::string why = "value " + std::to_string(i) + ": "
+				+ values[i] + "\nexpected the conjuncts:";
+			for (const auto& w : want) why += "\n  " + w;
+			return { false, why };
 		}
 	}
-	return true;
+	return { true, {} };
 }
 
 inline strings split_str(const std::string& s, const std::string& sep) {
@@ -348,23 +417,28 @@ inline std::string canonical_conjunct_order(const std::string& fm_str) {
 	return result;
 }
 
-inline bool matches_to_any_of_canonical_conjuncts(const std::string& fm_str,
-	const strings& expected)
+inline match_result matches_to_any_of_canonical_conjuncts(
+	const std::string& fm_str, const strings& expected)
 {
 	const std::string canon = canonical_conjunct_order(fm_str);
 	for (const auto& e : expected)
-		if (canon == canonical_conjunct_order(e)) return true;
-	return false;
+		if (canon == canonical_conjunct_order(e))
+			return { true, "actual:   " + fm_str };
+	return { false, "actual:   " + fm_str + expected_lines(expected) };
 }
 
-inline bool values_matches_any_of_canonical_conjuncts(const strings& values,
-	const std::vector<strings>& expected)
+inline match_result values_matches_any_of_canonical_conjuncts(
+	const strings& values, const std::vector<strings>& expected)
 {
-	if (values.size() != expected.size()) return false;
-	for (size_t i = 0; i < values.size(); i++)
-		if (!matches_to_any_of_canonical_conjuncts(values[i], expected[i]))
-			return false;
-	return true;
+	if (values.size() != expected.size())
+		return { false, value_count_mismatch(values, expected.size()) };
+	for (size_t i = 0; i < values.size(); i++) {
+		auto m = matches_to_any_of_canonical_conjuncts(values[i],
+			expected[i]);
+		if (!m) return { false, "value " + std::to_string(i) + ":\n"
+			+ m.detail };
+	}
+	return { true, {} };
 }
 
 // ── tree comparison modulo AND/OR commutativity ─────────────────────────────
@@ -476,125 +550,164 @@ inline std::string canonicalize_tref(tref t) {
 	return key[t];
 }
 
-inline bool matches_tree_mod_and_or(tref result, tref expected) {
-	return canonicalize_tref(result) == canonicalize_tref(expected);
+// The actual tree, the expected one and the key of each.
+inline std::string tree_comparison_text(tref actual, tref expected,
+	const std::string& actual_key, const std::string& expected_key)
+{
+	return "actual:   " + printed_or_null(actual)
+		+ "\nexpected: " + printed_or_null(expected)
+		+ "\nkey of the actual:   " + actual_key
+		+ "\nkey of the expected: " + expected_key;
+}
+
+inline match_result matches_tree_mod_and_or(tref result, tref expected) {
+	const std::string actual_key = canonicalize_tref(result);
+	const std::string expected_key = canonicalize_tref(expected);
+	return { actual_key == expected_key,
+		tree_comparison_text(result, expected, actual_key, expected_key) };
+}
+
+// @p text parsed with @p opts, or null and the reason it gave no tree.
+inline std::pair<tref, std::string> parse_expected(const std::string& text,
+	tau::get_options opts)
+{
+	auto r = tau::get(text, opts);
+	if (!r.has_value()) return { nullptr, "the expected text does not "
+		"parse: " + text + "\n" + report_text_of(r) };
+	if (!r.value()) return { nullptr, "the expected text gives no tree: "
+		+ text };
+	return { r.value(), {} };
 }
 
 // Parses expected_bf with the bf grammar (as get_bf_nso_rr's sample
 // argument does) and compares under matches_tree_mod_and_or.
-inline bool matches_bf_mod_and_or(tref result, const char* expected_bf) {
-	auto expected_r = tau::get(expected_bf, parse_bf());
-	if (!expected_r.has_value()) {
-		expected_r.print();
-		return false;
-	}
-	tref expected = expected_r.value();
-	if (!expected) {
-		TAU_LOG_ERROR << "expected bf does not parse: "
-			<< expected_bf;
-		return false;
-	}
+inline match_result matches_bf_mod_and_or(tref result,
+	const char* expected_bf)
+{
+	auto [expected, why] = parse_expected(expected_bf, parse_bf());
+	if (!expected) return { false, "actual:   " + printed_or_null(result)
+		+ "\n" + why };
 	return matches_tree_mod_and_or(result, expected);
 }
 
 // Parses expected_wff with the wff grammar and compares under
 // matches_tree_mod_and_or.
-inline bool matches_wff_mod_and_or(tref result, const char* expected_wff) {
-	auto expected_r = tau::get(expected_wff, parse_wff());
-	if (!expected_r.has_value()) {
-		expected_r.print();
-		return false;
-	}
-	tref expected = expected_r.value();
-	if (!expected) {
-		TAU_LOG_ERROR << "expected wff does not parse: "
-			<< expected_wff;
-		return false;
-	}
+inline match_result matches_wff_mod_and_or(tref result,
+	const char* expected_wff)
+{
+	auto [expected, why] = parse_expected(expected_wff, parse_wff());
+	if (!expected) return { false, "actual:   " + printed_or_null(result)
+		+ "\n" + why };
 	return matches_tree_mod_and_or(result, expected);
+}
+
+// Whether result matches one of the expected texts, each parsed with opts,
+// under matches_tree_mod_and_or; on a mismatch, every candidate and its key.
+inline match_result matches_mod_and_or_any_of(tref result,
+	const strings& expected, tau::get_options opts)
+{
+	const std::string actual_key = canonicalize_tref(result);
+	std::string detail = "actual:   " + printed_or_null(result)
+		+ "\nkey of the actual: " + actual_key;
+	for (const auto& e : expected) {
+		auto [candidate, why] = parse_expected(e, opts);
+		if (!candidate) { detail += "\n" + why; continue; }
+		const std::string key = canonicalize_tref(candidate);
+		if (key == actual_key) return { true, tree_comparison_text(
+			result, candidate, actual_key, key) };
+		detail += "\nexpected: " + e + "\nkey of the expected: " + key;
+	}
+	return { false, detail };
 }
 
 // True if result matches any one of several structurally distinct expected
 // shapes, each up to AND/OR commutativity -- for a formula an algorithm may
 // legitimately return in more than one equivalent tree shape, only one of
 // which the hash order of a given build actually prints.
-inline bool matches_wff_mod_and_or_any_of(tref result,
+inline match_result matches_wff_mod_and_or_any_of(tref result,
 	const strings& expected_wffs)
 {
-	for (const auto& e : expected_wffs)
-		if (matches_wff_mod_and_or(result, e.c_str())) return true;
-	return false;
+	return matches_mod_and_or_any_of(result, expected_wffs, parse_wff());
 }
 
 // Parses actual_wff (a printed result, e.g. an output stream value) with the
 // wff grammar and compares against expected_wff under matches_wff_mod_and_or.
-// False if actual_wff fails to parse.
-inline bool matches_wff_str_mod_and_or(const std::string& actual_wff,
+// No match if actual_wff fails to parse.
+inline match_result matches_wff_str_mod_and_or(const std::string& actual_wff,
 	const char* expected_wff)
 {
-	auto actual_r = tau::get(actual_wff.c_str(), parse_wff());
-	if (!actual_r.has_value()) {
-		actual_r.print();
-		return false;
-	}
-	tref actual = actual_r.value();
-	return actual && matches_wff_mod_and_or(actual, expected_wff);
+	auto actual_r = tau::get(actual_wff, parse_wff());
+	if (!actual_r.has_value() || !actual_r.value())
+		return { false, "the actual value does not parse: " + actual_wff
+			+ "\n" + report_text_of(actual_r) };
+	return matches_wff_mod_and_or(actual_r.value(), expected_wff);
 }
 
-inline bool normalize_and_check(const char* sample, const strings& expected) {
+inline match_result normalize_and_check(const char* sample,
+	const strings& expected)
+{
 	auto nso_rr = get_nso_rr(sample);
-	if (!nso_rr.has_value()) return false;
+	if (!nso_rr.has_value())
+		return { false, std::string("the sample does not parse: ")
+			+ sample };
 
 	auto normalized = normalizer<node_t>(nso_rr.value());
-	if (!normalized.has_value()) return false;
+	if (!normalized.has_value())
+		return { false, std::string("the normalization of ") + sample
+			+ " failed: " + report_text_of(normalized) };
 	tref result = normalized.value();
-	if (!result) return false;
+	if (!result)
+		return { false, std::string("the normalization of ") + sample
+			+ " gave no formula" };
 
 	return matches_to_str_to_any_of(result, expected);
 }
 
-inline bool normalize_and_check(const char* sample, const std::string& expected) {
+inline match_result normalize_and_check(const char* sample,
+	const std::string& expected)
+{
 	return normalize_and_check(sample, strings{ expected });
 }
 
-inline bool matches_bf_mod_and_or_any_of(tref fm, const strings& expected) {
-	for (const auto& e : expected)
-		if (matches_bf_mod_and_or(fm, e.c_str())) return true;
-	return false;
+inline match_result matches_bf_mod_and_or_any_of(tref fm,
+	const strings& expected)
+{
+	return matches_mod_and_or_any_of(fm, expected, parse_bf());
 }
 
 // values_matches_any_of, but comparing trees modulo AND/OR order rather
 // than printed strings. The per-position candidate list is kept: it also
 // holds genuinely different results, not just reorderings. The values
 // arrive printed, so each is parsed back before comparing.
-inline bool values_match_mod_and_or(const strings& values,
+inline match_result values_match_mod_and_or(const strings& values,
 	const std::vector<strings>& expected)
 {
-	if (values.size() != expected.size()) return false;
+	if (values.size() != expected.size())
+		return { false, value_count_mismatch(values, expected.size()) };
 	for (size_t i = 0; i < values.size(); i++) {
-		auto v_r = tau::get(values[i].c_str(), parse_wff());
-		if (!v_r.has_value()) {
-			v_r.print();
-			return false;
-		}
-		tref v = v_r.value();
-		if (!v) {
-			TAU_LOG_ERROR << "value does not parse: "
-				<< values[i];
-			return false;
-		}
-		if (!matches_wff_mod_and_or_any_of(v, expected[i])) return false;
+		auto v_r = tau::get(values[i], parse_wff());
+		if (!v_r.has_value() || !v_r.value())
+			return { false, "value " + std::to_string(i)
+				+ " does not parse: " + values[i] + "\n"
+				+ report_text_of(v_r) };
+		auto m = matches_wff_mod_and_or_any_of(v_r.value(), expected[i]);
+		if (!m) return { false, "value " + std::to_string(i) + ":\n"
+			+ m.detail };
 	}
-	return true;
+	return { true, {} };
 }
 
-inline bool normalize_and_check_mod_and_or(const char* sample,
+inline match_result normalize_and_check_mod_and_or(const char* sample,
 	const char* expected_wff)
 {
 	auto nso_rr = get_nso_rr(sample);
-	if (!nso_rr.has_value()) return false;
+	if (!nso_rr.has_value())
+		return { false, std::string("the sample does not parse: ")
+			+ sample };
 	auto result = normalizer<node_t>(nso_rr.value());
-	if (!result.has_value()) return false;
+	if (!result.has_value())
+		return { false, std::string("the normalization of ") + sample
+			+ " failed: " + report_text_of(result) };
 	return matches_wff_mod_and_or(result.value(), expected_wff);
 }
 
