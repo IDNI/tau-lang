@@ -102,7 +102,8 @@ hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
  * Mb (leaf constants), so each distinct decoded node or constant has
  * exactly one live handle and pointer equality coincides with value
  * equality (see the operator== assert above). The maps hold owning
- * shared_ptrs, so handles live for the whole process. htrue/hfalse
+ * shared_ptrs: a handle lives until a collection (collect) finds that
+ * only its map holds it. htrue/hfalse
  * are the interned constant handles, set up by bdd_init(). Over Bool
  * the constants decode to the sentinel node, which Mn keys, so Mb
  * stays empty and the leaf shortcuts of & are unnecessary.
@@ -177,6 +178,24 @@ struct bdd_handle {
 	/// Decode this handle's reference into its bdd value
 	bdd<B, o> get() const {
 		return bdd<B, o>::get(b);
+	}
+
+	/// Drops the handles only Mn()/Mb() hold, then frees the engine
+	/// entries the other handles do not reach (bdd::sweep). Only between
+	/// units of work: a bdd_ref kept anywhere but in a handle may name a
+	/// freed entry afterwards.
+	static void collect() {
+		std::vector<bdd_ref> roots;
+		auto keep_held = [&roots](auto& table) {
+			std::erase_if(table, [&roots](const auto& e) {
+				if (e.second.use_count() == 1) return true;
+				roots.push_back(e.second->b);
+				return false;
+			});
+		};
+		keep_held(Mn());
+		if constexpr (!is_bool) keep_held(Mb());
+		bdd<B, o>::sweep(roots);
 	}
 
 	/// Whether this is the constant zero.
@@ -433,10 +452,11 @@ template<typename B> B get_zero() requires is_sp<B> {
 /// used (tau_init runs it for the Bool engine of sbf): fixes the T/F
 /// references (both point at universe entry 0, F carrying the out bit),
 /// seeds the universe with the constant one at entry 0, zero being its
-/// out-inverted alias, and interns the htrue/hfalse handles. Over Bool
-/// entry 0 is a degenerate sentinel node (children pointing at the
-/// constant itself) in place of a leaf value, so constant references
-/// decode to a node like any other.
+/// out-inverted alias, interns the htrue/hfalse handles and registers the
+/// engine's collect with collect_bdd_tables. Over Bool entry 0 is a
+/// degenerate sentinel node (children pointing at the constant itself) in
+/// place of a leaf value, so constant references decode to a node like
+/// any other.
 template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
 	using engine = bdd<B, o>;
@@ -454,6 +474,7 @@ template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	}
 	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(engine::F);
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(engine::T);
+	bdd_collectors().push_back(&bdd_handle<B, o>::collect);
 }
 
 /// A constant whose DNF has more clauses prints in Shannon form.

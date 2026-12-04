@@ -43,10 +43,27 @@ template<typename T> using sp = std::shared_ptr<T>;
  * memo, handle table or constant cache takes a write meanwhile, so what they
  * hold still describes exactly what it did before. The unit-of-work
  * boundaries turn the flag into an error without a value, empty the tree
- * caches the unknown result may have reached and lower the flag
- * (take_bdd_node_table_exhausted in tau_memory_budget.h).
+ * caches the unknown result may have reached, lower the flag and free what
+ * no handle holds (take_bdd_node_table_exhausted in tau_memory_budget.h).
  */
 inline bool bdd_node_table_exhausted = false;
+
+/// The collectors of the bdd engines bdd_init has seeded, one per engine.
+inline std::vector<void (*)()>& bdd_collectors() {
+	static std::vector<void (*)()> collectors;
+	return collectors;
+}
+
+/**
+ * @brief Frees, in every bdd engine, the handles only its handle tables hold
+ * and the nodes no other handle reaches (bdd_handle::collect).
+ *
+ * Only between units of work: a bdd reference kept anywhere but in a handle
+ * may name a freed node afterwards.
+ */
+inline void collect_bdd_tables() {
+	for (auto collect : bdd_collectors()) collect();
+}
 
 // A BDD literal is a signed variable id: positive = the variable, negative
 // = its complement. These two convert across that boundary once.
@@ -305,11 +322,13 @@ template<typename B> B get_one() { return B::one(); }
  * leaf(ref) is an id test.
  *
  * Ownership/interning model: all state is static per (B, o)
- * instantiation. V is the append-only universe owning every node (as
- * a variable-free node_skeleton) and every interned leaf constant; Mn
+ * instantiation. V is the universe owning every node (as a
+ * variable-free node_skeleton) and every interned leaf constant; Mn
  * and Mb map nodes and constants back to their V index so
- * structurally equal bdds are stored exactly once. Nodes are never
- * freed. All functions are denoted by lightweight bdd_ref values
+ * structurally equal bdds are stored exactly once. A node stays until a
+ * sweep, run between units of work after one filled the table, finds no
+ * handle that reaches it; its id is then reused before V grows. All
+ * functions are denoted by lightweight bdd_ref values
  * (index + inverter bits + shift, see bdd_reference); T and F are the
  * canonical constants. bdd_init seeds the universe and must run before
  * the engine is used.
@@ -363,6 +382,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	inline static std::unordered_map<node_skeleton<bdd_ref>, size_t> Mn;
 	// Interning map: leaf constant of B -> its index in V; empty for Bool
 	inline static std::map<B, size_t> Mb;
+	// The entries of V a sweep freed, reused before V grows; the smallest
+	// id is at the back
+	inline static std::vector<size_t> free_ids;
 	// Canonical references to the constants one and zero
 	inline static bdd_ref T, F;
 
@@ -459,8 +481,53 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// idW-bit ids address at most 2^idW entries; the node that does not
 	// fit stays out of the table (see bdd_node_table_exhausted)
 	static bool table_full() {
-		if (V.size() < (uint64_t{1} << o.idW)) return false;
+		if (!free_ids.empty() || V.size() < (uint64_t{1} << o.idW))
+			return false;
 		return bdd_node_table_exhausted = true;
+	}
+
+	// Puts e in V, at a freed id when there is one, and returns its id
+	static size_t store(const auto& e) {
+		if (free_ids.empty()) {
+			V.emplace_back(e);
+			return V.size() - 1;
+		}
+		const size_t id = free_ids.back();
+		free_ids.pop_back();
+		V[id] = typename decltype(V)::value_type(e);
+		return id;
+	}
+
+	// Frees the entries of V that no reference in roots reaches through
+	// the children of the skeletons; entry 0 holds the constants and
+	// stays. The memos may name a freed entry, so they are emptied. Only
+	// between units of work: a reference kept anywhere but in roots may
+	// name a freed entry afterwards.
+	static void sweep(const std::vector<bdd_ref>& roots) {
+		if (V.empty()) return;
+		std::vector<bool> live(V.size());
+		live[0] = true;
+		std::vector<size_t> todo;
+		for (bdd_ref r : roots) todo.push_back(r.idx());
+		while (!todo.empty()) {
+			const size_t i = todo.back();
+			todo.pop_back();
+			if (live[i]) continue;
+			live[i] = true;
+			const node_skeleton<bdd_ref>* s;
+			if constexpr (is_bool) s = &V[i];
+			else s = std::get_if<node_skeleton<bdd_ref>>(&V[i]);
+			if (s) todo.push_back(s->h.idx()), todo.push_back(s->l.idx());
+		}
+		while (V.size() > 1 && !live[V.size() - 1]) V.pop_back();
+		free_ids.clear();
+		for (size_t i = V.size(); i-- > 1; )
+			if (!live[i]) free_ids.push_back(i);
+		auto dead = [&live](const auto& e) { return !live[e.second]; };
+		std::erase_if(Mn, dead);
+		if constexpr (!is_bool) std::erase_if(Mb, dead);
+		and_memo.clear();
+		all_memo.clear();
 	}
 
 	// shiftW-bit shifts hold variables below 2^shiftW; the mask of a
@@ -500,9 +567,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (auto it = Mn.find(n); it != Mn.end())
 			return bdd_ref(in, out, v, it->second);
 		if (table_full()) return F;
-		Mn.emplace(n, V.size());
-		V.emplace_back(n);
-		return bdd_ref(in, out, v, V.size() - 1);
+		const size_t id = store(n);
+		Mn.emplace(n, id);
+		return bdd_ref(in, out, v, id);
 	}
 
 	// Intern the leaf constant b and return its reference; false and
@@ -514,9 +581,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (auto it = Mb.find(b); it != Mb.end()) return bdd_ref(0,0,it->second);
 		else if ((it = Mb.find(~b)) != Mb.end()) return bdd_ref(0,1,it->second);
 		if (table_full()) return F;
-		Mb.emplace(b, V.size());
-		V.emplace_back(b);
-		return bdd_ref(0, 0, V.size()-1);
+		const size_t id = store(b);
+		Mb.emplace(b, id);
+		return bdd_ref(0, 0, id);
 	}
 
 	// Decode a reference to a decision node: restore the children's
