@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,24 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
                     r = await self.client.post(f"/api/{route}", json=body)
                     self.assertEqual(r.status_code, 200)
                     self.assertEqual(r.json()["output"], "%1: T\n")
+
+    async def test_children_take_long_option_names(self):
+        # -B is --preprocessing, not --benchmarks: a one-letter name the CLI
+        # gives another option would bring the timing report back on stderr
+        cases = [
+            ("eval", {"command": "sat T"}),
+            ("run", {"source": "T."}),
+            ("check", {"formula": "T", "type": "valid"}),
+        ]
+        with patch.dict(os.environ, {"FAKE_TAU_SLEEP": "0"}):
+            for route, body in cases:
+                with self.subTest(route=route):
+                    r = await self.client.post(f"/api/{route}", json=body)
+                    args = r.json()["error"].split()[1:]
+                    self.assertIn("--benchmarks false", " ".join(args))
+                    self.assertIn("--color false", " ".join(args))
+                    self.assertIn("--quit", args)
+                    self.assertEqual([a for a in args if re.fullmatch(r"-\w", a)], [])
 
     async def test_run_removes_its_source_file(self):
         with patch.dict(os.environ, {"FAKE_TAU_SLEEP": "0"}):

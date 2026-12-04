@@ -130,6 +130,11 @@ app.add_middleware(ContentSecurityPolicyMiddleware)
 
 _tau_binary: str | None = None
 
+# The options of every tau child, by their long names: the one-letter names
+# are the CLI's to change (src/cli_options.h). Plain text, and no timing
+# report, which tau writes on stderr after each command.
+TAU_OUTPUT_OPTIONS = ["--color", "false", "--benchmarks", "false"]
+
 
 # One-shot commands run as asyncio children so the event loop keeps serving
 # other requests while tau works (issue #133). The semaphore bounds how many
@@ -177,8 +182,8 @@ async def _run_command(binary: str, cmd: str, body: dict[str, Any], *,
         raise ValueError(f"Unknown fragment: {fragment}")
     if fragment == "ctl_star":
         cmd = f"fragment ctl_star. {cmd}"
-    result = await _run_tau([binary, "-e", cmd, "-c", "false", "-B", "false", "-q"],
-                            timeout=timeout)
+    result = await _run_tau(
+        [binary, "--evaluate", cmd, *TAU_OUTPUT_OPTIONS, "--quit"], timeout=timeout)
     result.stdout = result.stdout.removeprefix("fragment: ctl_star\n\n")
     return result
 
@@ -230,7 +235,7 @@ class ReplSession:
             return True
         try:
             self.process = subprocess.Popen(
-                [self.binary, "-c", "false", "-B", "false"],
+                [self.binary, *TAU_OUTPUT_OPTIONS],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -467,7 +472,8 @@ async def api_run(body: dict[str, Any]):
         tmp_path = f.name
 
     try:
-        result = await _run_tau([binary, tmp_path, "-q", "-c", "false", "-B", "false"], timeout=30)
+        result = await _run_tau([binary, tmp_path, "--quit", *TAU_OUTPUT_OPTIONS],
+                                timeout=30)
         return JSONResponse({
             "output": result.stdout,
             "error": result.stderr,
@@ -732,7 +738,7 @@ async def ws_repl(ws: WebSocket):
 
     # Start the REPL process
     process = await asyncio.create_subprocess_exec(
-        binary, "-c", "false", "-B", "false",
+        binary, *TAU_OUTPUT_OPTIONS,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
