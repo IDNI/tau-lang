@@ -17,8 +17,25 @@ An overload run (--kind overload) leaves:
   time.txt            /usr/bin/time -v of the whole run
   status              the exit status of run_overload.py
 
-The record is the JSON documented in the benchmarks plan: a header with the
-series, the commit and the host, the totals, and one compact row per test.
+The record is one JSON object:
+  series, sha, branch, run_id, run_url
+                      what was measured, and the run that measured it
+  date, commit_date   when it was measured, and the date of the commit, which
+                      orders the series (UTC, YYYY-MM-DDTHH:MM:SSZ)
+  host                {os, cpu (the model name), cpus, jobs}
+  totals              tests, failed, status (the exit status of the run), and
+                      ctest_wall_s, case_ms, process_cpu_s, process_rss_max_kb
+                      (ctest), pytest_s (pytest), or capped and overload_s
+                      (overload); pytest and overload add run_wall_s,
+                      run_cpu_s and run_rss_max_kb
+and the rows of its kind, one compact list per test:
+  ctest               [ctest entry, seconds, pass|fail|skip]
+  case                [suite binary, test suite, case, ms, rss_kb]
+  process             [ctest entry, wall s, user s, sys s, rss_kb]
+  testnet             [pytest test, seconds, pass|fail|skip] (pytest)
+  overload            [point, seconds, rss_kb, pass|cap|fail]
+benchmark-compare.py and benchmark-store.py read it, and
+scripts/ci/tests/test_benchmark_collect.py checks it.
 
 Usage:
   benchmark-collect.py --kind ctest --series tau-lang \
