@@ -170,8 +170,9 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = { "" };
 /// Most nodes of a formula a log line prints, counting a shared subterm once
 /// per occurrence; a larger formula prints as its size. Printing a formula
 /// with shared subterms (a blasted one) unfolds it, so without the cap one
-/// line can take exponential time. 0 = unlimited. Set via `--log-max-nodes`,
-/// REPL `logmaxnodes` or `api::set_log_max_nodes` (default 10000).
+/// line can take exponential time. 0 = unlimited. Set via the option
+/// `log-max-nodes` (`--log-max-nodes`, `set log-max-nodes`,
+/// `TAU_LOG_MAX_NODES`) or `api::set_log_max_nodes` (default 10000).
 inline size_t log_max_nodes = 10000;
 // -----------------------------------------------------------------------------
 // Logging channels

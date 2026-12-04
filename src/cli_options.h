@@ -55,10 +55,10 @@ struct severity_codec {
 };
 
 /// The options of the tau executable that no library field holds. The first
-/// seven are the options of a compiled artifact. Only `color`, `cxx` and
-/// `sdk-dir` read the environment, and the command line wins over it. The REPL
-/// evaluator binds ten of them, and `debug` in a DEBUG build, to its own
-/// fields.
+/// @ref tau_artifact_shared_options of them are options of a compiled
+/// artifact too. Only `color`, `cxx` and `sdk-dir` read the environment, and
+/// the command line wins over it. The REPL evaluator binds the ones it shows
+/// to its own fields (`repl_evaluator::bind_repl_options`).
 inline const option_set tau_cli_option_set{
 	{
 		{ "help", "global", false, "detailed information about options",
