@@ -129,6 +129,38 @@ run_dev preset release-tau --target tau
 check verbose "the build sees no VERBOSE without -v" \
 	log_has '^cmake --build --preset release-tau .*VERBOSE=<unset>$'
 
+# Runs a function of scripts/env with the stubs first on PATH; its output goes
+# to $OUT.
+run_env_function() {
+	PATH="$STUBS:$PATH" TAU_TEST_LOG="$LOG" TAU_TEST_REAL_CMAKE="$REAL_CMAKE" \
+		bash -c 'source "$1/scripts/env" && shift && "$@"' _ "$ROOT" "$@" \
+		> "$OUT" 2>&1 < /dev/null
+}
+
+# A preset's build folder comes from CMakePresets.json, whatever its name.
+for entry in release-gcc-tests:release-gcc release-gcc-tau:release-gcc \
+		release-gcc-all:release-gcc debug-gcc-tests:debug-gcc \
+		debug-gcc-tau:debug-gcc debug-gcc-all:debug-gcc \
+		devel-gcc-tests:devel-gcc devel-gcc-tau:devel-gcc \
+		devel-gcc-all:devel-gcc relwithdebinfo-tests-nobv:relwithdebinfo-nobv \
+		relwithdebinfo-tests-bvonly:relwithdebinfo-bvonly \
+		relwithdebinfo-gcc-tests:relwithdebinfo-gcc \
+		relwithdebinfo-gcc-tau:relwithdebinfo-gcc \
+		relwithdebinfo-gcc-all:relwithdebinfo-gcc; do
+	run_env_function preset_binary_dir "${entry%%:*}"
+	check preset_folder "${entry%%:*} builds in build/${entry#*:}" \
+		out_has "^build/${entry#*:}\$"
+done
+
+# run runs the tests of a preset that has a test preset, coverage among them,
+# and otherwise the tau of the preset's own folder.
+run_dev preset coverage run
+check run "coverage run runs its tests" log_has '^ctest --preset coverage '
+run_dev preset relwithdebinfo-gcc-tau run -- --version
+check run "a preset without tests runs the tau of its folder" \
+	out_has '^Running build/relwithdebinfo-gcc/tau$'
+check run "a preset without tests runs no ctest" log_lacks '^ctest '
+
 if [ "$failures" -ne 0 ]; then
 	echo "$failures check(s) failed"
 	exit 1

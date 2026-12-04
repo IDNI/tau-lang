@@ -179,7 +179,9 @@ optionally test or run `tau` via [`CMakePresets.json`](../CMakePresets.json).
 Default preset name is `release` if omitted.
 
 Presets whose name contains **`package`** run `cpack -C Release` after build.
-**`run`** runs `ctest` for test/all presets, otherwise runs `tau` (args after `--`).
+**`run`** runs `ctest` when a test preset of that name exists, otherwise the
+`tau` of the preset's build folder (args after `--`). The folder and the test
+preset come from `CMakePresets.json` (`cmake/tau-preset-info.cmake`).
 `./dev preset <x> run` builds the preset first and then runs ctest. A direct
 `ctest` runs the built binaries as they are and builds nothing.
 

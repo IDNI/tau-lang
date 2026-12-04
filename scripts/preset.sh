@@ -2,7 +2,6 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
 
-PRESET_RUN_BIN="tau"
 cd "${REPO_ROOT}"
 
 normalize_args "$@"
@@ -35,22 +34,29 @@ fi
 echo "Jobs: build ${build_jobs}, heavy ${heavy_jobs}, test ${test_jobs}"
 export TAU_BUILD_JOBS="${build_jobs}"
 
+# What `run` runs comes from CMakePresets.json: the tests, with the test jobs,
+# when a test preset of this name exists, else the tau of the preset's build
+# folder. A package preset runs cpack (preset_entry), and `run` adds nothing.
+preset_info="$(tau_preset_info "${PRESET}")"
+run_mode=""
+if [[ $RUN == run && $PRESET != *package* ]]; then
+	if [[ $(tau_preset_value "$preset_info" test_preset) == 1 ]]; then
+		run_mode=tests
+	else
+		run_mode=program
+	fi
+fi
+
 # resolve_jobs drops -DTAU_BUILD_JOBS from the configure arguments and exports it
 # instead, so the cache keeps its empty default and every later reconfigure
 # re-resolves the count. The typed spelling survives that drop and is cached.
-# A test preset's `run` is taken out here: the tests run below with the test
-# jobs, where devrc would run them with the build jobs.
-run_tests=0
-if [[ $RUN == run ]] && { [[ $PRESET == *test* ]] || [[ $PRESET == *-all ]] \
-		|| [[ $PRESET == *-all-* ]] || [[ $PRESET == all ]]; }; then
-	run_tests=1
-fi
+# `run` is taken out here and handled below.
 preset_args=()
 after_dashes=0
 for arg in "$@"; do
 	if [[ $arg == -- ]]; then
 		after_dashes=1
-	elif [[ $after_dashes == 0 && $run_tests == 1 && $arg == run ]]; then
+	elif [[ $after_dashes == 0 && $arg == run ]]; then
 		continue
 	fi
 	preset_args+=("$arg")
@@ -63,13 +69,25 @@ for arg in "$@"; do
 done
 preset_entry ${preset_args[@]+"${preset_args[@]}"} || exit $?
 
-if [[ $run_tests == 1 ]]; then
-	echo "Running tests (${test_jobs} jobs)"
-	ctest --preset "${PRESET}" -j "${test_jobs}" --output-on-failure
-	status=$?
-	if [[ $status -ne 0 ]]; then
-		echo "Running tests failed"
-		exit $status
-	fi
-	echo "All tests passed"
-fi
+case "$run_mode" in
+	tests)
+		echo "Running tests (${test_jobs} jobs)"
+		ctest --preset "${PRESET}" -j "${test_jobs}" --output-on-failure
+		status=$?
+		if [[ $status -ne 0 ]]; then
+			echo "Running tests failed"
+			exit $status
+		fi
+		echo "All tests passed"
+		;;
+	program)
+		build_dir="$(tau_preset_value "$preset_info" binary_dir)"
+		program_args=(${DEV_PROGRAM[@]+"${DEV_PROGRAM[@]}"})
+		if [[ ${program_args[0]:-} == -- ]]; then
+			program_args=("${program_args[@]:1}")
+		fi
+		echo "Running ${build_dir}/tau"
+		"./${build_dir}/tau" ${program_args[@]+"${program_args[@]}"}
+		exit $?
+		;;
+esac
