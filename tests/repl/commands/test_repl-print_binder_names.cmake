@@ -29,3 +29,7 @@ add_repl_test(print_binder_names-long_free_name_keeps_the_spelling
 	"%1: ex b2147483647 b2147483647 != b99999999999")
 add_repl_test(print_binder_names-small_ids_keep_the_spelling
 	"all x b3x = 0" "%1: all b4 b3 b4 = 0")
+# the binder that mnf keeps apart is one name: `fq1` reads as f and q1
+add_repl_test(print_binder_names-mnf_kept_binder_is_one_name
+	"mnf all y:bv[4] (y != 0 -> y <= (fall y:bv[4] (x:bv[4] + y)))"
+	"fall b[0-9]+(:bv\\[4\\])? " FAIL_REGEX "fall [a-z][a-z]" REQUIRES bv)
