@@ -29,7 +29,7 @@ add_repl_test(spec_free_variable-realizable_definition_body
 add_repl_test(spec_free_variable-unrealizable_core_refused
 	"unrealizable_core o1[t]:sbf = x && o1[t]:sbf != x"
 	"${_tau_spec_fv_x}" NO_TRACE
-	FAIL_REGEX "o1\\[t\\]:sbf != x|${_tau_spec_fv_crash}")
+	FAIL_REGEX "%[0-9]+:|${_tau_spec_fv_crash}")
 add_repl_test(spec_free_variable-run_refused
 	"run o1[t]:sbf = x"
 	"${_tau_spec_fv_x}" NO_TRACE
