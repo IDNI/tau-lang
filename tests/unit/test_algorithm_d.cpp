@@ -457,8 +457,10 @@ State: 0
 		CHECK(g.aps[0] == "my_ap");
 	}
 
-	TEST_CASE("[ALG-D-39] stray non-transition body line is skipped without "
-	          "corrupting transition order") {
+	// In a body every line is a state or an edge, and a game read without
+	// one of its lines may lack a transition, so the game is refused.
+	TEST_CASE("[ALG-D-39] a body line that is no state and no edge is "
+	          "refused") {
 		std::string hoa = R"(HOA: v1
 States: 2
 Start: 0
@@ -470,15 +472,7 @@ not a transition line
 [1] 0
 --END--
 )";
-		auto g_r = alg_d::parse_synth_game_hoa(hoa);
-		REQUIRE(g_r.has_value());
-		alg_d::synth_game g = g_r.value();
-		REQUIRE(g.trans.size() == 2u);
-		REQUIRE(g.trans[0].size() == 2u);
-		CHECK(std::get<0>(g.trans[0][0]) == "0");
-		CHECK(std::get<1>(g.trans[0][0]) == 1);
-		CHECK(std::get<0>(g.trans[0][1]) == "1");
-		CHECK(std::get<1>(g.trans[0][1]) == 0);
+		CHECK(alg_d::parse_synth_game_hoa(hoa).has_error());
 	}
 
 	TEST_CASE("[ALG-D-41] Spot's dotted 'spot.state-player' header assigns "
@@ -699,8 +693,10 @@ State: 3
 		// trans-acc is a property, not a word anywhere in the header
 		CHECK_FALSE(game("name: \"trans-acc\"\n").value().trans_acc);
 		CHECK(game("properties: trans-labels trans-acc\n").value().trans_acc);
-		// an unknown body line is skipped
-		CHECK(game("", "State: 0\nnote\n[t] 0\n").has_value());
+		// an unknown header line is skipped, an unknown body line refused,
+		// as the strategy reader does (test_parse_hoa.cpp, HOA-11)
+		CHECK(game("note: x\n").has_value());
+		CHECK(game("", "State: 0\nnote\n[t] 0\n").has_error());
 	}
 
 	TEST_CASE("[ALG-D-79] Buchi and co-Buchi edges of another colour take the other priority") {

@@ -150,14 +150,17 @@ TEST_SUITE("parse_hoa") {
 		CHECK(aut.edges[0][1].guard_label == "");
 	}
 
-	TEST_CASE("[HOA-11] unknown lines are skipped, malformed edges and markers refused") {
-		// an unknown header and body line, and a state line with a name
+	// The header may hold items the reader does not take; in the body every
+	// line is a state or an edge, so a line that is neither is refused.
+	TEST_CASE("[HOA-11] unknown header lines are skipped, unknown body lines, malformed edges and markers refused") {
+		// an unknown header line and an empty one
 		CHECK(parse_hoa("HOA: v1\nStates: 1\nname: \"x\"\n\n--BODY--\n"
-			"State: 0\nweird\n[t] 0\n--END--\n").has_value());
+			"State: 0\n[t] 0\n--END--\n").has_value());
 		auto bad = [](const char* body) {
 			return parse_hoa(std::string("HOA: v1\nStates: 1\n--BODY--\n"
 				"State: 0\n") + body + "--END--\n").has_error();
 		};
+		CHECK(bad("weird\n[t] 0\n"));
 		// a blank label is `t`, like an empty one
 		CHECK_FALSE(bad("[ ] 0\n"));
 		CHECK_FALSE(bad("[!t] 0\n"));
@@ -259,6 +262,26 @@ TEST_SUITE("parse_hoa") {
 		REQUIRE(tab.has_value());
 		REQUIRE(tab.value().edges[0].size() == 1u);
 		CHECK(tab.value().edges[0][0].accepting);
+	}
+
+	// An edge line without a label of its own takes it from the order of
+	// the letters (implicit labels, `autfilt -Hi`) or from its state (state
+	// labels). The reader reads neither, so it refuses the text rather than
+	// lose the transitions.
+	TEST_CASE("[HOA-16] an edge without a label of its own is refused") {
+		// `autfilt -C -Hi` of the automaton of G(a -> X b)
+		CHECK(parse_hoa("HOA: v1\nStates: 3\nStart: 0\nAP: 2 \"a\" \"b\"\n"
+			"acc-name: Buchi\nAcceptance: 1 Inf(0)\nproperties: "
+			"implicit-labels state-acc complete deterministic weak\n"
+			"--BODY--\nState: 0 {0}\n0 1 0 1\nState: 1 {0}\n2 2 0 1\n"
+			"State: 2\n2 2 2 2\n--END--\n").has_error());
+		CHECK(parse_hoa("HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"a\"\n"
+			"--BODY--\nState: 0\n0\n--END--\n").has_error());
+		// a blank line, or one of blanks, is no edge
+		auto blank = parse_hoa("HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"a\"\n"
+			"--BODY--\nState: 0\n\n[0] 0\n \t\n[!0] 0\n--END--\n");
+		REQUIRE(blank.has_value());
+		CHECK(blank.value().edges[0].size() == 2u);
 	}
 }
 
