@@ -20,6 +20,7 @@ const IDE = {
   // Initialization
   // -----------------------------------------------------------------------
   async init() {
+    this.initActions();
     // Load grammar-derived tokens before initializing editor
     await TauSyntax.loadFromGrammar();
     this.initEditor('untitled', '# Welcome to the Tau-lang IDE\n# Type a formula and press Ctrl+Enter to evaluate\n# Press Shift+Enter to run as specification\n# Press F1 for help\n\n');
@@ -34,6 +35,24 @@ const IDE = {
     this.initAIModel();
     this.checkStatus();
     this.toast('Tau-lang IDE ready', 'info');
+  },
+
+  // The page's content security policy runs no inline handler, so a control
+  // names the method a click runs in data-action (one of IDE_ACTIONS) and its
+  // argument in data-arg, else the control itself is the argument. Only the
+  // innermost control under the click runs.
+  initActions() {
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest && e.target.closest('[data-action]');
+      if (!el || !IDE_ACTIONS.has(el.dataset.action)) return;
+      this[el.dataset.action]('arg' in el.dataset ? el.dataset.arg : el);
+    });
+    const on = (id, type, handler) =>
+      document.getElementById(id).addEventListener(type, handler);
+    on('fragment-select', 'change', (e) => this.setFragment(e.target.value));
+    on('help-search', 'input', (e) => this.searchHelp(e.target.value));
+    on('palette-input', 'input', (e) => this.filterCommands(e.target.value));
+    on('ai-input', 'keydown', (e) => { if (e.key === 'Enter') this.sendAI(); });
   },
 
   // -----------------------------------------------------------------------
@@ -279,10 +298,11 @@ const IDE = {
     const tab = document.createElement('div');
     tab.className = 'tab';
     tab.dataset.id = id;
-    tab.onclick = () => this.switchTab(id);
+    tab.dataset.action = 'switchTab';
+    tab.dataset.arg = id;
     tab.innerHTML = `
       <span class="tab-title">${escHtml(name)}</span>
-      <span class="tab-close" onclick="event.stopPropagation(); IDE.closeTab('${id}')">&times;</span>
+      <span class="tab-close" data-action="closeTab" data-arg="${escHtml(id)}">&times;</span>
     `;
     tabBar.appendChild(tab);
   },
@@ -932,6 +952,28 @@ const IDE = {
     toc.appendChild(gramItem);
   },
 
+  // Markdown of the help pages or of a model's answer as HTML that runs no
+  // script: HTML written in the text shows as text, and a link or an image
+  // becomes a link only to an address markdownLinkTarget accepts. A model
+  // writes what its prompt steers it to, and the prompt holds the editor's
+  // text.
+  renderMarkdown(text) {
+    const source = String(text ?? '');
+    if (typeof marked === 'undefined') return `<pre>${escHtml(source)}</pre>`;
+    if (!this._markdown) {
+      this._markdown = new marked.Marked({ renderer: {
+        html({ text }) { return escHtml(text); },
+        link({ href, title, tokens }) {
+          return markdownLink(href, title, this.parser.parseInline(tokens));
+        },
+        image({ href, title, text }) {
+          return markdownLink(href, title, escHtml(text));
+        },
+      } });
+    }
+    return this._markdown.parse(source);
+  },
+
   showHelpTopic(topic) {
     this.currentHelpTopic = topic;
     const body = document.getElementById('help-body');
@@ -950,12 +992,7 @@ const IDE = {
     const data = topics[topic];
     if (!data) return;
 
-    // Render markdown
-    if (typeof marked !== 'undefined') {
-      body.innerHTML = marked.parse(data.content || '');
-    } else {
-      body.innerHTML = `<pre>${escHtml(data.content || '')}</pre>`;
-    }
+    body.innerHTML = this.renderMarkdown(data.content);
 
     // Update active TOC item
     document.querySelectorAll('.help-toc-item').forEach(i => {
@@ -1378,8 +1415,7 @@ const IDE = {
           output.innerHTML = `<div style="color:#f38ba8;">Error: ${escHtml(data.error)}</div>`;
           status.textContent = 'Error';
         } else {
-          const html = typeof marked !== 'undefined' ? marked.parse(data.explanation || '') : `<pre>${escHtml(data.explanation || '')}</pre>`;
-          let result = html;
+          let result = this.renderMarkdown(data.explanation);
           if (data.reasoning) {
             result += `<details style="margin-top:12px;"><summary style="color:#6c7086;cursor:pointer;">Show reasoning</summary><pre style="font-size:11px;color:#a6adc8;white-space:pre-wrap;margin-top:8px;">${escHtml(data.reasoning)}</pre></details>`;
           }
@@ -1447,8 +1483,8 @@ const IDE = {
         // Show generated code with insert button
         const code = data.code || data.raw_response || '';
         html += `<div style="margin-bottom:8px;">
-          <button class="tb-btn" onclick="IDE.insertAICode()" style="font-size:11px;margin-bottom:6px;">Insert into editor</button>
-          <button class="tb-btn" onclick="IDE.replaceWithAICode()" style="font-size:11px;margin-bottom:6px;">Replace editor content</button>
+          <button class="tb-btn" data-action="insertAICode" style="font-size:11px;margin-bottom:6px;">Insert into editor</button>
+          <button class="tb-btn" data-action="replaceWithAICode" style="font-size:11px;margin-bottom:6px;">Replace editor content</button>
         </div>`;
         html += `<pre id="ai-generated-code" style="background:#181825;padding:8px;border-radius:4px;white-space:pre-wrap;border:1px solid #45475a;">${escHtml(code)}</pre>`;
         if (data.reasoning) {
@@ -1457,12 +1493,12 @@ const IDE = {
       } else {
         // assist mode — show answer with code snippets
         const answer = data.answer || '';
-        html = typeof marked !== 'undefined' ? marked.parse(answer) : `<pre>${escHtml(answer)}</pre>`;
+        html = this.renderMarkdown(answer);
         if (data.code_snippets && data.code_snippets.length > 0) {
           html += '<div style="margin-top:12px;">';
           data.code_snippets.forEach((snippet, idx) => {
             html += `<div style="margin-bottom:8px;">
-              <button class="tb-btn" onclick="IDE.insertSnippet(${idx})" style="font-size:11px;">Insert snippet ${idx + 1}</button>
+              <button class="tb-btn" data-action="insertSnippet" data-arg="${idx}" style="font-size:11px;">Insert snippet ${idx + 1}</button>
               <pre class="ai-snippet" style="background:#181825;padding:8px;border-radius:4px;white-space:pre-wrap;margin-top:4px;border:1px solid #45475a;">${escHtml(snippet)}</pre>
             </div>`;
           });
@@ -1512,7 +1548,8 @@ const IDE = {
   _aiSnippets: [],
 
   insertSnippet(idx) {
-    if (idx >= this._aiSnippets.length) return;
+    idx = Number(idx);
+    if (!(idx < this._aiSnippets.length)) return;
     const textarea = this.getEditor();
     if (!textarea) return;
     const pos = textarea.selectionStart;
@@ -1582,11 +1619,39 @@ const IDE = {
   },
 };
 
+// The methods a control of the page may name in data-action.
+const IDE_ACTIONS = new Set([
+  'newFile', 'openFile', 'saveFile', 'runProgram', 'evalSelection',
+  'visualize', 'toggleAI', 'toggleHelp', 'toggleSidebar', 'toggleSection',
+  'switchTab', 'closeTab', 'switchBottomTab', 'clearBottomPanel',
+  'toggleBottomPanel', 'showAPIKeyDialog', 'hideAPIKeyDialog', 'saveAPIKey',
+  'sendAI', 'hideCommandPalette', 'insertAICode', 'replaceWithAICode',
+  'insertSnippet',
+]);
+
 // Utility
+// Text as HTML text or as the value of a quoted attribute.
 function escHtml(s) {
-  const div = document.createElement('div');
-  div.textContent = s;
-  return div.innerHTML;
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// The address a link of rendered markdown may open: an absolute http, https
+// or mailto URL, else null.
+function markdownLinkTarget(href) {
+  let url;
+  try { url = new URL(href); } catch (e) { return null; }
+  return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null;
+}
+
+// A link of rendered markdown around the HTML @p inner, which stands alone
+// when the address is not one a link may open. It opens in a new tab, so a
+// click does not leave the IDE.
+function markdownLink(href, title, inner) {
+  const target = markdownLinkTarget(href);
+  if (!target) return inner;
+  const t = title ? ` title="${escHtml(title)}"` : '';
+  return `<a href="${escHtml(target)}"${t} target="_blank" rel="noopener noreferrer">${inner}</a>`;
 }
 
 // Boot
