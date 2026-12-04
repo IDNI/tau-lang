@@ -27,16 +27,19 @@
 
 namespace idni::tau_lang {
 
-/// The `severity` words: `trace`, `debug`, `info` and `error`. Any other
-/// word is an error.
+/// The `severity` words: `trace`, `debug`, `info`, `warning` and `error`.
+/// Any other word is an error. Each level reads back as its own word.
 struct severity_codec {
 	using level = boost::log::trivial::severity_level;
 	option_value to_value(level s) const {
 		switch (s) {
 		case boost::log::trivial::trace: return std::string("trace");
 		case boost::log::trivial::debug: return std::string("debug");
+		case boost::log::trivial::info: return std::string("info");
+		case boost::log::trivial::warning: return std::string("warning");
 		case boost::log::trivial::error: return std::string("error");
-		default: return std::string("info");
+		// fatal, the one level left, which no word sets
+		default: return std::string("fatal");
 		}
 	}
 	result<level> from_value(const option_value& v) const {
@@ -47,6 +50,8 @@ struct severity_codec {
 		if (*text == "trace") return r.with_value(boost::log::trivial::trace);
 		if (*text == "debug") return r.with_value(boost::log::trivial::debug);
 		if (*text == "info") return r.with_value(boost::log::trivial::info);
+		if (*text == "warning")
+			return r.with_value(boost::log::trivial::warning);
 		if (*text == "error") return r.with_value(boost::log::trivial::error);
 		return r.with_error(code::invalid_argument,
 			parser_strings::messages::option_bad_value,
@@ -67,7 +72,7 @@ inline const option_set tau_cli_option_set{
 			"show the current Tau executable version", {}, false },
 		{ "license", "global", false, "show license for Tau", {}, false },
 		{ "severity", "ui", std::string("info"),
-			"severity level (trace/debug/info/error)", {}, false },
+			"severity level (trace/debug/info/warning/error)", {}, false },
 		{ "benchmarks", "run", true,
 			"print benchmarks (enabled by default)", {}, false },
 		{ "quit", "cli", false, "quit when no input", {}, false },

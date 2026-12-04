@@ -426,6 +426,11 @@ add_raw_repl_test(cli-extra_spec_file_refused
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = 1).\\n' > \"$d/a.tau\" && cp \"$d/a.tau\" \"$d/b.tau\" && ${TAU_RUN} \"$d/a.tau\" \"$d/b.tau\"; r=$?; rm -rf \"$d\"; echo exit=$r"
 	"exactly one spec file is expected.*exit=1" NO_FAIL_REGEX REQUIRES hostfs)
 
+# --- -S / --severity -----------------------------------------------------------
+# warning is a word of -S as of `set severity`, and the REPL reads it back
+add_repl_test(cli-severity_warning_flag "get severity" "severity: *warning"
+	FLAGS -S warning NO_TRACE)
+
 # --- -e / --evaluate -----------------------------------------------------------
 # -e is the whole input: a command that ends too early is a syntax error like
 # any other, printed with or without --error-quits, not a silent exit 2.

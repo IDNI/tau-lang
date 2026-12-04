@@ -6,6 +6,9 @@ include(add_repl_test)
 
 add_repl_test(set_cmd-status "set status off"  "status: *false")
 add_repl_test(set_cmd-color "set color off"  "color: *false")
+# warning is a severity word, and reads back as itself
+add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
+	"severity: *warning")
 
 # Regression test for AP-N1: set_cmd() used to memoize its setters map in a
 # static local, whose lambdas captured the *first* call's `this`/value by
