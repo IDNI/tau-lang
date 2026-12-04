@@ -26,17 +26,17 @@ known binder-types echo:tree echo:equiv echo:sat dnf:tree dnf:equiv dnf:sat	w		e
 known binder-names echo:reprint echo:tree echo:equiv echo:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		ex x x != b2147483647
 known binder-names echo:reprint echo:tree echo:equiv dnf:reprint dnf:tree dnf:equiv	w		all x ex y (b2147483646 = 0 || x != y)
 # a name at the start of a formula read as a prefix operator
-known operator-letters echo:reprint echo:tree echo:equiv n:reprint n:tree n:equiv dnf:reprint dnf:tree dnf:equiv	w		(G & x) = 0
-known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(G1) = 0
-known operator-letters echo:reprint echo:tree echo:equiv n:reprint n:tree n:equiv dnf:reprint dnf:tree dnf:equiv	w		(G1) x = 0
-known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(A x) = 0
-known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(E x) = 0
-known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(O x) = 0
-known operator-letters echo:reprint echo:tree echo:equiv echo:sat n:reprint n:tree n:equiv n:sat dnf:reprint dnf:tree dnf:equiv dnf:sat	w		(H x) = 0
-known operator-letters echo:reprint echo:tree echo:equiv dnf:reprint dnf:tree dnf:equiv	w		a l w a y s x = 0
-known operator-letters session echo:reprint echo:tree echo:equiv echo:sat n:session dnf:reprint dnf:tree dnf:equiv dnf:sat	w		o n c e x = 0
-known operator-letters echo:unread dnf:unread	w		ex x (G x) = 0
-known operator-letters n:reprint n:tree n:equiv n:sat	w		x G = 0 && x != 0
+ok	w		(G & x) = 0
+ok	w		(G1) = 0
+ok	w		(G1) x = 0
+ok	w		(A x) = 0
+ok	w		(E x) = 0
+ok	w		(O x) = 0
+ok	w		(H x) = 0
+ok	w		a l w a y s x = 0
+known session n:session	w		o n c e x = 0
+ok	w		ex x (G x) = 0
+ok	w		x G = 0 && x != 0
 # a fallback that takes in the text after it
 known fallback echo:equiv echo:sat	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
 known fallback echo:equiv n:equiv dnf:equiv n:sat dnf:sat	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0

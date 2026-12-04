@@ -67,6 +67,7 @@ include(test_repl-overflow_warnings.cmake)
 
 include(test_repl-valid_cmd.cmake)
 include(test_repl-sat_cmd.cmake)
+include(test_repl-print_operator_letters.cmake)
 include(test_repl-always_split_pairs.cmake)
 include(test_repl-temporal_word_synonyms.cmake)
 include(test_repl-temporal_operators.cmake)
