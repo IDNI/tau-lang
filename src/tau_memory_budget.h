@@ -50,8 +50,9 @@ namespace idni::tau_lang {
 /**
  * @brief Cap on live interned tree nodes; 0 = unlimited (the default).
  *
- * Runtime parameter by policy (`--tref-budget`, REPL `set trefbudget`,
- * `api::set_tref_budget`). Read through @ref tref_budget.
+ * Runtime parameter by policy: the option `tref-budget` (`--tref-budget`,
+ * `set tref-budget`, `TAU_TREF_BUDGET`) and `api::set_tref_budget`. Read
+ * through @ref tref_budget.
  */
 inline size_t tref_budget_param = 0;
 
@@ -59,9 +60,10 @@ inline size_t tref_budget_param = 0;
  * @brief Percentage of @ref tref_budget at which the store counts as
  * "approaching the limit" and a sweep is worth forcing.
  *
- * Runtime parameter by policy (`--tref-budget-soft`, REPL `set
- * trefbudgetsoft`, `api::set_tref_budget_soft_percent`). Default 75. Read
- * through @ref tref_budget_soft_percent.
+ * Runtime parameter by policy: the option `tref-budget-soft`
+ * (`--tref-budget-soft`, `set tref-budget-soft`, `TAU_TREF_BUDGET_SOFT`) and
+ * `api::set_tref_budget_soft_percent`. Default 75. Read through
+ * @ref tref_budget_soft_percent.
  */
 inline size_t tref_budget_soft_param = 75;
 
