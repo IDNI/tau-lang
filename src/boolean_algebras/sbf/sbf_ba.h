@@ -30,12 +30,13 @@ template <NodeType node> size_t sbf_type_id();
 using sbf_ba = hbdd<Bool>;
 
 /**
- * @brief Cache of the BDD of each sbf variable, keyed by its `var_dict` id.
+ * @brief The BDD of each sbf variable, keyed by its `var_dict` id.
  *
  * Filled by the sbf parser; a variable whose BDD was built on an exhausted
- * node table is not cached.
+ * node table is not kept. One map serves the whole program, and api::reset
+ * empties it.
  */
-inline static std::map<int_t, sbf_ba> var_cache{};
+inline std::map<int_t, sbf_ba>& sbf_var_cache();
 
 /**
  * @brief Whether the sbf grammar reads in charvar mode (`xy` is `x & y`)

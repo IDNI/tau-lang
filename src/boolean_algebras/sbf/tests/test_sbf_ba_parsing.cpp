@@ -277,6 +277,18 @@ TEST_SUITE("sbf charvar mode") {
 		CHECK(parse_and_unpack("p1 & p2 & p3") == a);
 	}
 
+	// One variable cache serves the whole program, and a reset empties it;
+	// a variable read again is the same constant.
+	TEST_CASE("the variable cache is emptied by reset") {
+		auto v = parse_and_unpack("q7");
+		const auto id = var_dict("q7");
+		CHECK(sbf_var_cache().contains(id));
+		run_reset_hooks();
+		CHECK(sbf_var_cache().empty());
+		CHECK(parse_and_unpack("q7") == v);
+		CHECK(sbf_var_cache().contains(id));
+	}
+
 	TEST_CASE("a constant of 512 DNF clauses prints in Shannon form") {
 		std::string src;
 		for (int k = 1; k <= 9; ++k)

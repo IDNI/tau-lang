@@ -15,9 +15,17 @@ namespace idni::tau_lang {
 
 using namespace idni;
 
+/** @internal @copydoc sbf_var_cache @endinternal */
+inline std::map<int_t, sbf_ba>& sbf_var_cache() {
+	static std::map<int_t, sbf_ba> cache;
+	static const bool registered = (on_reset([] { cache.clear(); }), true);
+	(void)registered;
+	return cache;
+}
+
 // Returns the BDD of the sbf expression whose wrapper node is t (its only child
 // is the operator or leaf); an error for an unrecognized binary operator.
-// Caches each variable in var_cache.
+// Caches each variable in sbf_var_cache.
 inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	using tt = sbf_parser::tree::traverser;
 	using type = sbf_parser::nonterminal;
@@ -38,15 +46,15 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 		// name the process met earlier comes first.
 		auto var_name = n | tt::terminals;
 		auto v = var_dict(var_name);
+		auto& cache = sbf_var_cache();
 		// use cached var if exists
-		if (auto cn = var_cache.find(v);
-			cn != var_cache.end())
-				return r.with_value(cn->second);
+		if (auto cn = cache.find(v); cn != cache.end())
+			return r.with_value(cn->second);
 		// otherwise create a new var and cache it, unless a full bdd
 		// node table made it F
 		auto h = bdd_handle<Bool>::get(bdd<Bool>::bit(v));
 		if (bdd_node_table_exhausted) return r.with_value(h);
-		return r.with_value(var_cache.emplace(v, h).first->second);
+		return r.with_value(cache.emplace(v, h).first->second);
 	}
 	default:
 		auto o = (n | tt::children)();
