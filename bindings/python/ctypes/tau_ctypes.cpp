@@ -58,9 +58,19 @@ void init_once() {
 	g_init_error = "init: " + oss.str();
 }
 
-// The lock of an entry point, with the engine initialized.
+// The engine's options, one repository for every thread: idni::options() is
+// the calling thread's own, and tau_init declares the options into the one
+// current on its thread.
+idni::options_repository& engine_options() {
+	static idni::options_repository repo;
+	return repo;
+}
+
+// The lock of an entry point, with the engine's options current on the
+// calling thread and the engine initialized.
 struct engine_lock {
 	std::lock_guard<std::mutex> lg{ g_mtx };
+	idni::options_scope options{ engine_options() };
 	engine_lock() {
 		disable_logging_once();
 		init_once();

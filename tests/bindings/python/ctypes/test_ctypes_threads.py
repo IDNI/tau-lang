@@ -3,12 +3,14 @@
 Each thread reads its own results from the ctypes binding: the reason a call
 failed and the text a call returned stay those of the calling thread's last
 call, whatever another thread calls in between, and threads that call at the
-same time each read their own.
+same time each read their own. Every thread sets and reads the same options.
 
 Needs TAU_LTL_LIB naming libtau_ctypes and tau_lang.py on PYTHONPATH.
 """
 
 import ctypes
+import subprocess
+import sys
 import threading
 
 import tau_lang as tau
@@ -47,6 +49,28 @@ def test_a_returned_text_is_the_calling_threads():
 	finally:
 		tau.set_ltl_algorithm(saved)
 
+def test_every_thread_reads_the_options():
+	# the engine's options, not those of the thread that called first
+	names = tau.option_names()
+	assert "max-fixpoint-steps" in names, names
+	assert in_thread(tau.option_names) == names
+	saved = tau.get_option("max-fixpoint-steps")
+	try:
+		in_thread(lambda: tau.set_option("max-fixpoint-steps", "7"))
+		assert tau.get_option("max-fixpoint-steps") == "7"
+		assert in_thread(lambda: tau.get_option("max-fixpoint-steps")) == "7"
+	finally:
+		tau.set_option("max-fixpoint-steps", saved)
+
+def test_the_first_thread_may_end():
+	r = subprocess.run([sys.executable, "-c",
+		"import threading, tau_lang as tau\n"
+		"t = threading.Thread(target=tau.option_names)\n"
+		"t.start(); t.join()\n"
+		"print('max-fixpoint-steps' in tau.option_names())"],
+		capture_output=True, text=True)
+	assert r.stdout.strip() == "True", r
+
 def test_threads_calling_at_once():
 	errors = []
 
@@ -72,6 +96,8 @@ def test_threads_calling_at_once():
 def main():
 	test_last_error_is_the_calling_threads()
 	test_a_returned_text_is_the_calling_threads()
+	test_every_thread_reads_the_options()
+	test_the_first_thread_may_end()
 	test_threads_calling_at_once()
 	print("Test passed!")
 
