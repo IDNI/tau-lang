@@ -124,4 +124,22 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			+ std::to_string(overflow_warnings_max) + " are)");
 }
 
+/** @internal @copydoc api::add_sometimes_input_hint @endinternal */
+template <NodeType node>
+void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
+	if (!r.has_value() || r.value() || !spec) return;
+	auto reads_input_eventually = [](tref n) {
+		const auto& t = tau::get(n);
+		const bool eventually = t.child_is(tau::wff_sometimes)
+			|| (t.child_is(tau::wff_neg)
+				&& tau::get(t[0].first()).child_is(tau::wff_always));
+		return eventually && atom_has_any_input<node>(n);
+	};
+	if (!tau::get(spec).find_top(reads_input_eventually)) return;
+	r.warning("hint: `sometimes χ` and `!always !χ` ask that every input "
+		"sequence reaches χ; the programs for which some input sequence "
+		"reaches χ are `{ always !χ }:tau'`, decided with "
+		"`sat { always !χ }:tau' != 0`");
+}
+
 } // namespace idni::tau_lang
