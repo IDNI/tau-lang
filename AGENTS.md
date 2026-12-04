@@ -152,9 +152,12 @@ build on an arm64 Windows host only.
 Every preset has its `release-`, `devel-` and `debug-` twins — the
 `-DTAU_BAS` variants and the gcc, MSVC, w64 and python families included.
 A native Linux/macOS preset (clang or gcc) also has a `relwithdebinfo-` twin; the
-cross, MSVC and wasm families have none. Every configure preset outside the
-package presets has a build preset of the same name, and every test configure
-preset a test preset.
+cross, MSVC and wasm families have none. Twins build the same content (every
+`TAU_BUILD_*` option and the pack) and differ in the build type only; the
+MSVC presets name their pack (`_bas-msvc`), which holds the BAs of the
+default pack of their target. The ctest `test_build_presets` checks both.
+Every configure preset outside the package presets has a build preset of the
+same name, and every test configure preset a test preset.
 Default preset is `release` if omitted. macOS uses the `release`/`debug` family as-is,
 where `clang`/`clang++` resolve to AppleClang. The wasm family is documented
 under [WebAssembly](#webassembly) below.
