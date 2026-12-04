@@ -255,6 +255,14 @@ TEST_SUITE("replace_at_current_step") {
 			== value_reach::one_step );
 		CHECK( reach_of_value<node_t>(parse("G(A(x:sbf = 0))."))
 			== value_reach::one_step );
+		// A reference has no body here, and its definition may be given
+		// later as a read at the current step: `k() := o1[t]`.
+		CHECK( reach_of_value<node_t>(atom_of("G(k():sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(atom_of("G(k(y:sbf):sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(parse("G(p() || x:sbf = 0)."))
+			== value_reach::one_step );
 		// A stream term built without an offset names no step.
 		for (tref v : { build_out_var<node_t>(build_var_name<node_t>("o1"),
 				tau_type_id<node_t>()),

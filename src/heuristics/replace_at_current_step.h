@@ -45,15 +45,17 @@ enum class value_reach {
 	/// reads no stream (`x = 0`).
 	every_path,
 	/// To every step of the path it is read on: the formula reads streams
-	/// at fixed steps only (`o1[0] = 0`), or holds a reference, which may
-	/// stand for such a read.
+	/// at fixed steps only (`o1[0] = 0`).
 	one_path,
 	/// No further than the step it is read at: the formula reads a stream
 	/// at a relative step (an offset that is not an integer, as in `o1[t]`
 	/// or `o1[t-1]`) or through a stream term without an offset, holds a
-	/// time constraint (`[t > 3]`), or holds a path quantifier, whose
+	/// time constraint (`[t > 3]`), holds a path quantifier, whose
 	/// statement depends on the state it is asked at (before step 5
-	/// `E(i1[5] = 0)` holds, and after it only where `i1[5]` was 0).
+	/// `E(i1[5] = 0)` holds, and after it only where `i1[5]` was 0), or
+	/// holds a reference (`k()`, `k(y)`), whose definition is not known
+	/// here and may be given later as a read at the current step
+	/// (`k() := o1[t]`).
 	one_step
 };
 
