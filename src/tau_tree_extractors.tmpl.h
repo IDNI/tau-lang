@@ -1515,13 +1515,12 @@ static tref strip_fixed_weak_marks(tref n) {
 // whatever the hooks and the normalizer fold afterwards, inside a past
 // operator or not, its value outside the trace stays fixed: a forward read
 // `x[t+d]` by `o__ltl_alive[t+d] = 1` (1 at every step of the trace), a
-// fixed read `x[k]` by `o__ltl_has<k>[t] = 1` (1 at every step of a trace
-// that has step k: read at the current step, so a past operator reads it
-// as it reads its other operands). An atomic comparison A becomes
+// fixed read `x[k]` by `F([t >= k])` (the trace reaches step k: true from
+// step k on, and constant over the trace). An atomic comparison A becomes
 // `E && (W -> A')`, a negated one `!E || (W && A')`, E the plain reads'
 // guard, W the starred reads', A' the comparison (as the hooks fold it,
 // where they keep its operator and its reads). The decision defines the
-// hidden streams (solve_ltl_aba); on infinite traces they read 1.
+// hidden stream (solve_ltl_aba); on infinite traces it reads 1.
 // Comparisons inside a constant are data, not reads of the trace.
 template <NodeType node>
 static tref guard_reads_past_end(tref fm) {
@@ -1551,12 +1550,14 @@ static tref guard_reads_past_end(tref fm) {
 			build_var_name<node>(ltl_alive_stream), off, type),
 			build_bf_t_type<node>(type));
 	};
-	// step k exists: its hidden stream, read at the current step
-	auto has = [&](int_t k) {
-		return tau::build_bf_eq(build_out_var_at_t<node>(
-			build_var_name<node>(std::string(ltl_has_stream_prefix)
-				+ std::to_string(k)), type),
-			build_bf_t_type<node>(type));
+	// step k exists: the trace reaches it, F([t >= k]), true from step k
+	// on and before it whether the trace gets there. A formula, not an
+	// output: an output would make the system say at step 0 where the
+	// trace ends, before the inputs it may end it on.
+	auto has = [](int_t k, const std::string& tv) {
+		return tau::build_wff_sometimes(tau::build_wff_ctn_gteq(
+			tau::get(tau::ctnvar, tv),
+			tau::get_num(static_cast<uint64_t>(k))));
 	};
 	auto join = [](tref a, tref b) {
 		return a ? tau::build_wff_and(a, b) : b; };
@@ -1638,12 +1639,12 @@ static tref guard_reads_past_end(tref fm) {
 				if (ds > 0) plain_guard = join(plain_guard,
 					alive(ds, false, tv));
 				for (int_t k : fixed_plain)
-					plain_guard = join(plain_guard, has(k));
+					plain_guard = join(plain_guard, has(k, tv));
 				if (dw > ds) weak_guard = join(weak_guard,
 					alive(dw, false, tv));
 				for (int_t k : fixed_weak)
 					if (!fixed_plain.contains(k))
-						weak_guard = join(weak_guard, has(k));
+						weak_guard = join(weak_guard, has(k, tv));
 				res = folded;
 				if (!negated) {
 					if (weak_guard) res = tau::build_wff_or(
