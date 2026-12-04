@@ -107,4 +107,26 @@ TEST_SUITE("matches_tree_mod_and_or") {
 		tref fm = tau::get("x = 0 || y = 0", parse_wff()).value_or(nullptr);
 		CHECK_FALSE(matches_wff_mod_and_or(fm, "x = 0 || y = 0 || z = 0"));
 	}
+
+	// ── what a failed comparison prints ─────────────────────────────────
+	// doctest prints the result of a comparison when its check fails: the
+	// actual formula, the expected one and both keys.
+
+	TEST_CASE("a mismatch prints the actual formula and the expected one") {
+		tref fm = tau::get("x = 0 || y = 0", parse_wff()).value_or(nullptr);
+		auto m = matches_wff_mod_and_or(fm, "x = 0 || z = 0");
+		CHECK_FALSE(m);
+		std::ostringstream os;
+		os << m;
+		const std::string text = os.str();
+		CAPTURE(text);
+		const size_t actual = text.find("actual:");
+		const size_t expected = text.find("expected:");
+		REQUIRE(actual != std::string::npos);
+		REQUIRE(expected != std::string::npos);
+		CHECK(text.find("y = 0", actual) < expected);
+		CHECK(text.find("z = 0", expected) != std::string::npos);
+		CHECK(text.find("key of the actual:") != std::string::npos);
+		CHECK(text.find("key of the expected:") != std::string::npos);
+	}
 }
