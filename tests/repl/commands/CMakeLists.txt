@@ -130,6 +130,7 @@ include(test_repl-adt.cmake)
 # session management and type inspection
 include(test_repl-reset_cmd.cmake)
 include(test_repl-whatis_cmd.cmake)
+include(test_repl-print_fallback.cmake)
 
 # blasting on/off equivalence
 include(test_repl-blasting_equiv.cmake)
