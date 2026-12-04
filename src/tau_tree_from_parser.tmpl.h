@@ -7,6 +7,59 @@
 
 namespace idni::tau_lang {
 
+// The uninterpreted constant <:c> that @p root binds, with a description of
+// the binding, or nullptr when there is none. A constant is a symbol of the
+// signature: binding it would make a second object of the same name. It is
+// bound when it stands as the variable of a quantifier (ex, all, fex, fall)
+// or as a whole argument of a definition head, a formal parameter. A
+// constant elsewhere in a head (inside a pattern, an offset or a fallback)
+// or in the index of a bound stream variable binds nothing.
+template <NodeType node>
+std::pair<tref, const char*> bound_uconst(tref root) {
+	using tau = tree<node>;
+	auto as_uconst = [](tref t) -> tref {
+		if (tau::get(t).is(tau::bf) && tau::get(t).children_size() == 1)
+			t = tau::get(t).first();
+		return tau::get(t).is(tau::variable)
+			&& tau::get(t).child_is(tau::uconst_name) ? t : nullptr;
+	};
+	auto binders = tau::get(root).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff_all) || t.is(tau::wff_ex)
+			|| t.is(tau::bf_fall) || t.is(tau::bf_fex)
+			|| t.is(tau::rec_relation);
+	});
+	for (tref b : binders) {
+		const auto& t = tau::get(b);
+		if (!t.is(tau::rec_relation)) {
+			if (tref c = as_uconst(t.first()))
+				return { c, "by a quantifier" };
+			continue;
+		}
+		// the head's own reference, not one in a pattern of it
+		tref ref = tau::get(t.first()).is(tau::ref) ? t.first()
+			: tau::get(t.first()).find_top(is<node, tau::ref>);
+		tref args = ref ? tau::get(ref).find_top(is<node, tau::ref_args>)
+			: nullptr;
+		if (args) for (tref arg : tau::get(args).get_children())
+			if (tref c = as_uconst(tau::get(arg).is(tau::ref_arg)
+					&& tau::get(arg).children_size() == 1
+					? tau::get(arg).first() : arg))
+				return { c, "as a parameter of a definition" };
+	}
+	return { nullptr, nullptr };
+}
+
+// The error for the constant @p c that bound_uconst found bound @p where.
+template <NodeType node>
+std::string bound_uconst_message(tref c, const char* where) {
+	using tau = tree<node>;
+	return "The constant "
+		+ TAU_TO_STR(tau::get(tau::variable, tau::get(c).first()))
+		+ " cannot be bound " + where + ": a constant is a symbol of "
+		"the signature and names one object everywhere. Use a variable.";
+}
+
 //------------------------------------------------------------------------------
 // Transformer from tau_parser::tree
 //
@@ -325,6 +378,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (m.find(ptr.get()) == m.end()) return r.with_value(nullptr);
 		transformed = m_ref(ptr.get());
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
+
+		if (auto [c, where] = bound_uconst<node>(transformed); c) {
+			r.error(code::type_error,
+				bound_uconst_message<node>(c, where));
+			return r;
+		}
 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
