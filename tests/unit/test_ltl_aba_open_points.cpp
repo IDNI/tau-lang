@@ -417,13 +417,14 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(!atoms.empty());
-		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 5\n"}});
-		api<node_t>::set_ltl_timeout_sec(1);
+		// One ltlfilt call decides every candidate output. The stub waits
+		// a minute, so the bound tells a call killed at the 1 s timeout from
+		// one that runs to its end, on a loaded runner too.
+		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 60\n"}});
+		option_text_guard timeout("ltl-timeout", "1");
 		auto t0 = std::chrono::steady_clock::now();
 		(void) constant_output_realizable<node_t>(fm, atoms);
 		const double elapsed = seconds_since(t0);
-		api<node_t>::set_ltl_timeout_sec(-1);
-		// three candidate outputs in one ltlfilt call: 5 s unbounded
 		INFO("elapsed " << elapsed << " s");
 		CHECK(elapsed < 10.0);
 	}
