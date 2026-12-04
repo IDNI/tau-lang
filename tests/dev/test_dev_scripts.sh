@@ -49,6 +49,14 @@ for tool in ctest git docker gdb make ninja; do
 } >> "\$TAU_TEST_LOG"
 EOF
 done
+# ctest -N -V lists a test with its command line, as a REPL case has it.
+cat >> "$STUBS/ctest" <<'EOF'
+for arg in "$@"; do
+	if [ "$arg" = -N ]; then
+		echo '1: Test command: /bin/sh "-c" "stub-repl-case --flag"'
+	fi
+done
+EOF
 chmod +x "$STUBS"/*
 
 # fake_python <path> <major> <minor>: an interpreter that answers the version
@@ -213,6 +221,32 @@ run_dev preset release-all --configure-only
 check python "a TAU_PYTHON of the environment stays" \
 	log_has "^cmake --fresh --preset release-all .*TAU_PYTHON=$PREFIX/own/bin/python3 "
 TAU_TEST_ENV=()
+
+# ./dev test builds what a test runs in devel-tests and runs it under ctest:
+# a REPL case builds tau, a suite its target, a shard its suite.
+run_dev test test_repl-cnf_cmd
+check test "a REPL case builds tau in devel-tests" \
+	log_has '^cmake --build --preset devel-tests --target tau '
+check test "a REPL case runs under the ctest of devel-tests" \
+	log_has '^ctest --preset devel-tests --output-on-failure -R ^test_repl-cnf_cmd(-\[0-9\]+)?\$ '
+check test "nothing builds in a legacy folder" log_lacks 'build-Debug'
+run_dev test test_bool
+check test "a suite builds its own target" \
+	log_has '^cmake --build --preset devel-tests --target test_bool '
+run_dev test test_ltl_aba-1
+check test "a shard builds its suite" \
+	log_has '^cmake --build --preset devel-tests --target test_ltl_aba '
+
+# ./dev gdb builds in debug-tests and runs the command ctest has for a case.
+run_dev gdb test_repl-cnf_cmd
+check gdb "a REPL case builds tau in debug-tests" \
+	log_has '^cmake --build --preset debug-tests --target tau '
+check gdb "gdb runs the command line of the case" \
+	log_has '^gdb --args stub-repl-case --flag '
+check gdb "gdb gets no cvc5 folder of the old layout" log_lacks 'cvc5/dist'
+run_dev gdb test_bool
+check gdb "a suite builds its own target in debug-tests" \
+	log_has '^cmake --build --preset debug-tests --target test_bool '
 
 # An arm64 cross preset takes the target venv, else none, which leaves the
 # interpreter to the multiarch fallback of the toolchain.

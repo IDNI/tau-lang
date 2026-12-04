@@ -219,7 +219,10 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 
 ## Testing
 
-- `test <TEST_NAME>` — compile and run one test (auto-selects test type)
+- `test <TEST_NAME> [<CTEST_OPTIONS>]` — builds what one test runs in the
+  `devel-tests` preset (`build/devel`): a C++ suite builds its own target, a
+  shard `<suite>-<n>` its suite, a REPL case `tau`, any other test the whole
+  preset. Then ctest runs the test, or every shard of a suite.
 - `test-debug`, `test-release`, `test-relwithdebinfo` — build all tests + ctest
   (pass `-DTAU_BUILD_TESTS=ON` via each script; extra `-D` flags forwarded)
 - `test-wine` — cross-build and run tests under Wine
@@ -329,7 +332,9 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 
 ## Debugging
 
-- `gdb-tau`, `gdb`, `debug-tau`
+- `gdb <TEST_NAME> [<GDB_OPTIONS>]` — builds what the test runs in the
+  `debug-tests` preset (`build/debug`) as `test` does, then runs it under gdb
+- `gdb-tau`, `debug-tau`
 
 ## Dependency store
 
