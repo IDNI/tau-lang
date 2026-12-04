@@ -966,11 +966,15 @@ private:
 	/// when they stay satisfiable with it; false keeps them unchecked, for
 	/// a caller that decides each alternative itself and falls back to
 	/// the one without them.
+	/// @param revised_clause When not null, receives the update clause the
+	/// returned alternatives were revised by (the whole update on the
+	/// temporal route), or nullptr when none is returned.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
-		tref update, const int_t start_time, bool check_goals = true);
+		tref update, const int_t start_time, bool check_goals = true,
+		tref* revised_clause = nullptr);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time

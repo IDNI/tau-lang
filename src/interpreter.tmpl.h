@@ -3891,19 +3891,25 @@ result<typename interpreter<node>::update_plan>
 	// as it is: the game decides it, and the probes of a revision would
 	// decide it clause by clause.
 	const bool nothing_to_revise = tau::get(revised_part).equals_T();
+	// The update clause the revision conjoins (the revision takes the
+	// first clause that revises): its goals are the update's own.
+	tref revised_clause = nothing_to_revise ? shifted_update : nullptr;
 	auto revision_r = nothing_to_revise
 		? result<std::optional<htrefs>>{}.with_value(
 			htrefs{ tree<node>::geth(shifted_update) })
 		: pointwise_revision(htrefs{ tree<node>::geth(revised_part) },
-			shifted_update, time_point, false);
+			shifted_update, time_point, false, &revised_clause);
 	const bool revised = revision_r.has_value()
 		&& revision_r.value().has_value();
 	htrefs revision;
 	if (revised) revision = std::move(*revision_r.value());
-	if (!tau::get(kept).equals_T())
-		for (htref& alt : revision)
-			alt = tree<node>::geth(unsqueeze_always(
-				tau::build_wff_and(kept, alt->get())));
+	// The parts the update does not touch join each candidate as they
+	// run, once the candidate is built: a goal among them is no running
+	// goal of the revised part that the fallback may give up.
+	auto with_kept = [&](tref fm) {
+		return tau::get(kept).equals_T() ? fm
+			: unsqueeze_always(tau::build_wff_and(kept, fm));
+	};
 	// A revision that gives alternatives is no rejected candidate: its
 	// report, the probes it rejected included, is the update's own.
 	if (revised) r.append(std::move(revision_r).report());
@@ -3941,54 +3947,67 @@ result<typename interpreter<node>::update_plan>
 	struct candidate { tref fm; tref keeps_goals; bool last_resort; };
 	std::vector<candidate> candidates;
 	{
-		trefs update_goals = tau::get(shifted_update).select_top(
-			is_child<node, tau::wff_sometimes>);
+		// The always and the sometimes statements of a conjunction of
+		// them (the conjunctions nested in any way); false when a
+		// conjunct is of another kind, such as a disjunction or an
+		// until, whose statements are not the formula's own.
+		auto statements = [](tref f, trefs& alws, trefs& sts) {
+			bool only = true;
+			std::function<void(tref)> walk = [&](tref n) {
+				const auto& t = tau::get(n);
+				if (t.child_is(tau::wff_and)) {
+					walk(t[0].first());
+					walk(t[0].second());
+				} else if (t.child_is(tau::wff_always))
+					alws.push_back(n);
+				else if (t.child_is(tau::wff_sometimes))
+					sts.push_back(n);
+				else if (!t.equals_T()) only = false;
+			};
+			walk(f);
+			return only;
+		};
+		// The goals of the update clause the revision conjoined are its
+		// direct sometimes statements; every eventuality in it, nested
+		// ones such as the F of `G F p` included, is the update's own,
+		// and any other goal of an alternative is a running one.
+		trefs update_alws, update_goals, update_eventualities;
+		const bool update_of_statements = revised_clause
+			&& statements(revised_clause, update_alws, update_goals);
+		if (update_of_statements)
+			update_eventualities = tau::get(revised_clause).select_top(
+				is_child<node, tau::wff_sometimes>);
 		std::unordered_set<tref> seen;
 		auto add = [&](tref c, tref source, bool last_resort = false) {
 			if (c && seen.insert(c).second)
 				candidates.push_back({ c, source, last_resort });
 		};
-		for (const htref& alt_h : revision) add(alt_h->get(), nullptr);
-		// Such a candidate is the always part of the alternative with the
-		// sometimes statements of the update. It holds the whole update
-		// only when the update and the alternative are clauses of always
-		// and sometimes statements, as the factored revision makes them.
-		// A U, R, W, S or T of the update is in neither, and below a
-		// negation a statement is none (in !(F a || G b) neither F a is a
-		// goal nor G b an always part): the candidate would then be
-		// applied in place of an update it does not imply, so none is
-		// made.
-		auto statements_only = [](tref f) {
-			return temporal_layer_is_positive<node>(f)
-				&& !has_ctl_star_operators<node>(f)
-				&& !tau::get(f).find_top([](tref n) {
-					const auto& t = tau::get(n);
-					return t.has_child()
-						&& sat_needs_ltl_pipeline(t[0].value.nt);
-				});
-		};
-		const bool update_of_statements = statements_only(shifted_update);
-		for (const htref& alt_h : revision) {
+		for (const htref& alt_h : revision)
+			add(with_kept(alt_h->get()), nullptr);
+		// Every always statement of the alternative with the update's
+		// goals: built only when the alternative and the update clause
+		// are conjunctions of always and sometimes statements, as a
+		// statement under a disjunction or an F is none of theirs. Any
+		// other alternative is tried intact only.
+		if (update_of_statements) for (const htref& alt_h : revision) {
 			tref alt = alt_h->get();
-			if (!update_of_statements || !statements_only(alt)) continue;
-			if (tau::get(alt).select_top(is_child<node,
-				tau::wff_sometimes>).size() == update_goals.size())
-					continue;
-			tref aw = tau::get(alt).find_top(
-				is_child<node, tau::wff_always>);
-			trefs parts;
-			if (aw) parts.push_back(aw);
+			trefs alws, sts;
+			if (!statements(alt, alws, sts)) continue;
+			// no running goal to give up
+			if (std::ranges::all_of(sts, [&](tref s) {
+				return std::ranges::find(update_eventualities, s)
+					!= update_eventualities.end(); })) continue;
+			trefs parts = alws;
 			parts.insert(parts.end(), update_goals.begin(),
 				update_goals.end());
 			if (!parts.empty())
-				add(build_wff_and<node>(parts), alt);
+				add(with_kept(build_wff_and<node>(parts)),
+					with_kept(alt));
 		}
 		// Last, the update with the parts it does not touch: when the data
 		// game refutes every alternative of the revision, a realizable
 		// update is still applied.
-		add(tau::get(kept).equals_T() ? shifted_update
-			: unsqueeze_always(tau::build_wff_and(kept, shifted_update)),
-			nullptr, true);
+		add(with_kept(shifted_update), nullptr, true);
 	}
 	// A candidate the data game does not decide may still have a strategy
 	// another route gives as a safety formula (the qlt synthesis of a
@@ -4493,8 +4512,13 @@ static tref pwr_always_part(tref clause) {
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
-	bool check_goals)
+	bool check_goals, tref* revised_clause)
 {
+	// the update clause the returned alternatives are revised by
+	auto revised_by = [&](tref c) {
+		if (revised_clause) *revised_clause = c;
+	};
+	revised_by(nullptr);
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<std::optional<htrefs>> r;
 	LOG_TRACE << "pointwise_revision/alts_in: " << LOG_VAL(alts_in);
@@ -4587,6 +4611,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			if (!finalized) return r;
 			LOG_TRACE << "pointwise_revision/finalized: "
 				<< LOG_VAL(*finalized);
+			revised_by(update);
 			return r.with_assert_check_value(
 				std::optional<htrefs>(std::move(*finalized)));
 		}
@@ -4619,6 +4644,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	if (tau::get(update).equals_T()) {
 		LOG_DEBUG << "The update is T: the alternatives stay unchanged";
 		fold_pwr_diag(true);
+		revised_by(update);
 		return r.with_assert_check_value(std::optional<htrefs>(to_htrefs(alts)));
 	}
 	// One satisfiability memo per factored revision — the clause,
@@ -4677,6 +4703,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			LOG_DEBUG << "The always parts of the spec imply the update "
 				"clause: the alternatives stay unchanged";
 			fold_pwr_diag(true);
+			revised_by(clause);
 			return r.with_assert_check_value(
 				std::optional<htrefs>(to_htrefs(alts)));
 		}
@@ -4808,6 +4835,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					return r.with_assert_check_value(std::nullopt);
 				}
 				fold_pwr_diag(true);
+				revised_by(clause);
 				return r.with_assert_check_value(
 					std::optional<htrefs>(to_htrefs({ dr.value() })));
 			}
@@ -4884,6 +4912,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		if (final_alts->empty()) continue;
 		fold_pwr_diag(true);
 		LOG_DEBUG << "Revised alternatives: " << LOG_VAL(*final_alts);
+		revised_by(clause);
 		return r.with_assert_check_value(
 			std::optional<htrefs>(std::move(*final_alts)));
 	}
