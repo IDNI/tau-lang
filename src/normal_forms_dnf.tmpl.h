@@ -784,16 +784,4 @@ tref distribute_normal_forms(tref a, tref b) {
 	return res;
 }
 
-// The DNF of `d1 && d2` (or `d1 & d2` for bf) for two DNFs of the same kind.
-template <NodeType node>
-tref conjunct_dnfs_to_dnf(tref d1, tref d2) {
-	return distribute_normal_forms<node, false>(d1, d2);
-}
-
-// The CNF of `c1 || c2` (or `c1 | c2` for bf) for two CNFs of the same kind.
-template <NodeType node>
-tref disjunct_cnfs_to_cnf(tref c1, tref c2) {
-	return distribute_normal_forms<node, true>(c1, c2);
-}
-
 } // namespace idni::tau_lang
