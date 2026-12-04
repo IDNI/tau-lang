@@ -365,6 +365,165 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	return ret;
 }
 
+// The first call in @p fm whose definition rule depends on the values of its
+// arguments, not on their text, or nullptr.
+//
+// A definition head holds parameters (README, "Functions and predicates"),
+// but a head may also hold a constant (`p(0) := F`), a compound term
+// (`p(x') := T`) or a repeated parameter (`h(x, x) := T`). The rewriter
+// matches such a head by the text of the call: `p(0)` matches `p(0)`, while
+// `p(z)` matches only the catch-all `p(k)`, although it is `p(0)` for z = 0.
+// So a call whose argument at such a position is not a constant (it holds a
+// variable, bound or free, or a stream read) cannot choose its rule by its
+// text, and is reported here, to be refused rather than committed to the
+// rule its text happens to match. So is a call of another definition that
+// passes such an argument on to such a position: the normalizer of `sat`
+// and `valid` expands the registered definitions only after it has
+// eliminated the quantifiers, when a bound argument no longer shows its
+// binder. Calls with constant arguments and names whose heads hold only
+// distinct parameters are matched as before. A name is its symbol and its
+// number of arguments, so that a fixpoint call `h(z)` of a recurrence
+// `h[n](x)` counts as a call of it.
+template <NodeType node>
+tref undecided_call(const rewriter::rules& rules, tref fm) {
+	using tau = tree<node>;
+	using name_key = std::pair<size_t, size_t>;
+	auto key_of = [](tref ref) {
+		const rr_sig s = get_rr_sig<node>(ref);
+		return name_key{ s.name, s.arg_arity };
+	};
+	// the argument terms of a call or a head
+	auto args_of = [](tref ref) {
+		trefs args;
+		const auto& t = tau::get(ref);
+		for (size_t i = 0; i < t.children_size(); ++i)
+			if (const auto& c = t[i]; c.is(tau::ref_args))
+				for (size_t j = 0; j < c.children_size(); ++j)
+					args.push_back(c[j].first());
+		return args;
+	};
+	auto capture_of = [](tref arg) -> tref {
+		const auto& t = tau::get(arg);
+		if (t.is(tau::capture)) return arg;
+		return t.has_child() && t[0].is(tau::capture) ? t.first() : nullptr;
+	};
+	// a term holding a variable (bound or free), a stream read or a
+	// parameter; an uninterpreted constant names one object
+	auto symbolic = [](tref a) {
+		return tau::get(a).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::capture) || (t.is(tau::variable)
+				&& !t.find_top(is<node, tau::uconst_name>));
+		}) != nullptr;
+	};
+	// the heads of each name, and the argument positions at which a head
+	// holds something other than a parameter seen once
+	std::map<name_key, std::vector<trefs>> heads;
+	std::map<name_key, std::set<size_t>> patterned;
+	for (const auto& rule : rules) {
+		tref ref = unwrap_to_ref<node>(rule.first->get());
+		if (!ref) continue;
+		const name_key k = key_of(ref);
+		trefs hargs = args_of(ref);
+		std::map<size_t, size_t> first_at;
+		for (size_t i = 0; i < hargs.size(); ++i) {
+			tref c = capture_of(hargs[i]);
+			if (!c) { patterned[k].insert(i); continue; }
+			auto [it, fresh] = first_at.emplace(tau::get(c).data(), i);
+			if (!fresh) patterned[k].insert({ it->second, i });
+		}
+		heads[k].push_back(std::move(hargs));
+	}
+	if (patterned.empty()) return nullptr;
+	// the positions whose parameter a rule passes on, inside an argument,
+	// to a position in `tainted` of another call, closed under that
+	std::map<name_key, std::set<size_t>> tainted = patterned, passed;
+	for (bool changed = true; changed; ) {
+		changed = false;
+		for (const auto& rule : rules) {
+			tref ref = unwrap_to_ref<node>(rule.first->get());
+			if (!ref) continue;
+			const name_key k = key_of(ref);
+			const trefs hargs = args_of(ref);
+			for (tref call : tau::get(rule.second->get()).select_all(
+				is<node, tau::ref>))
+			{
+				auto it = tainted.find(key_of(call));
+				if (it == tainted.end()) continue;
+				const std::set<size_t> at = it->second;
+				const trefs cargs = args_of(call);
+				for (size_t j : at) {
+					if (j >= cargs.size()) continue;
+					for (size_t i = 0; i < hargs.size(); ++i) {
+						tref c = capture_of(hargs[i]);
+						if (!c) continue;
+						const auto id = tau::get(c).data();
+						if (!tau::get(cargs[j]).find_top(
+							[id](tref n) {
+								const auto& t = tau::get(n);
+								return t.is(tau::capture)
+									&& t.data() == id;
+							})) continue;
+						if (tainted[k].insert(i).second)
+							changed = true;
+						passed[k].insert(i);
+					}
+				}
+			}
+		}
+	}
+	for (tref w : tau::get(fm).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return (t.is(tau::wff) && t.child_is(tau::wff_ref))
+			|| (t.is(tau::bf) && t.child_is(tau::bf_ref)); }))
+	{
+		tref ref = unwrap_to_ref<node>(w);
+		if (!ref) continue;
+		const name_key k = key_of(ref);
+		if (!tainted.contains(k)) continue;
+		const trefs cargs = args_of(ref);
+		if (auto it = passed.find(k); it != passed.end())
+			for (size_t j : it->second)
+				if (j < cargs.size() && symbolic(cargs[j])) return w;
+		if (!patterned.contains(k)) continue;
+		// a head decides the call by its text when each of its
+		// arguments is a parameter seen once, a parameter repeated over
+		// equal texts, or is met by a constant argument
+		for (const trefs& hargs : heads[k]) {
+			if (hargs.size() != cargs.size()) continue;
+			std::map<size_t, tref> bound;
+			for (size_t j = 0; j < cargs.size(); ++j) {
+				tref a = cargs[j];
+				if (tref c = capture_of(hargs[j])) {
+					auto [b, fresh] = bound.emplace(
+						tau::get(c).data(), a);
+					if (fresh || tau::subtree_equals(b->second, a))
+						continue;
+					if (symbolic(a) || symbolic(b->second))
+						return w;
+				} else if (symbolic(a)) return w;
+			}
+		}
+	}
+	return nullptr;
+}
+
+// @p fm, or an error naming its first call whose definition rule depends on
+// the values of its arguments (undecided_call).
+template <NodeType node>
+result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
+	result<tref> r;
+	if (tref w = undecided_call<node>(rules, fm))
+		return r.with_error(code::unsupported_operation,
+			"which definition rule applies to this call depends on the "
+			"values of its arguments, which are not constants: a "
+			"definition it uses has a head holding a constant, a "
+			"compound term or a repeated parameter, and such a head is "
+			"matched by the text of the arguments",
+			{{label::value, truncate_for_message(TAU_TO_STR(w))}});
+	return r.with_value(fm);
+}
+
 /**
  * @internal
  * @brief Applies @p rules round by round until a state repeats.
@@ -390,6 +549,7 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 			return r.with_error(code::solver_error, def_passes_message,
 				{{label::limit, max_def_passes},
 				 {label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
 		fm = nso_rr_apply<node>(rules, fm);
 		if (!visited.insert(fm).second) return r.with_value(fm);
 	}
