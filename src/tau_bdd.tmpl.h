@@ -104,6 +104,12 @@ template<NodeType node>
 tau_term_bdd<node>::cache_and_many_t tau_term_bdd<node>::and_many_memo;
 
 template<NodeType node>
+tau_term_bdd<node>::and_many_firsts_t tau_term_bdd<node>::and_many_firsts;
+
+template<NodeType node>
+size_t tau_term_bdd<node>::and_many_indexed = 0;
+
+template<NodeType node>
 tau_term_bdd<node>::cache_quant_t tau_term_bdd<node>::quant_memo;
 
 template<NodeType node>
@@ -121,6 +127,8 @@ void tau_term_bdd<node>::clear_caches() {
 	and_memo.clear();
 	ex_memo.clear();
 	and_many_memo.clear();
+	and_many_firsts.clear();
+	and_many_indexed = 0;
 	quant_memo.clear();
 	ite_memo.clear();
 	// The memo tables are only valid under the order they were computed
@@ -459,6 +467,38 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and(ref x, ref y, const order& o
 	return r;
 }
 
+/** @internal @copydoc tau_term_bdd::and_synced(ref, ref, const order&) @endinternal */
+template<NodeType node>
+tau_term_bdd<node>::ref tau_term_bdd<node>::and_synced(ref x, ref y,
+	const order& o)
+{
+#ifdef TAU_CACHE
+	return bdd_and(x, y, o, and_memo);
+#else
+	return bdd_and(x, y, o);
+#endif
+}
+
+/** @internal @copydoc tau_term_bdd::or_synced(ref, ref, const order&) @endinternal */
+template<NodeType node>
+tau_term_bdd<node>::ref tau_term_bdd<node>::or_synced(ref x, ref y,
+	const order& o)
+{
+	return bdd_not(and_synced(bdd_not(x), bdd_not(y), o));
+}
+
+/** @internal @copydoc tau_term_bdd::ite_synced(ref, ref, ref, const order&) @endinternal */
+template<NodeType node>
+tau_term_bdd<node>::ref tau_term_bdd<node>::ite_synced(ref f, ref g, ref h,
+	const order& o)
+{
+#ifdef TAU_CACHE
+	return bdd_ite(f, g, h, o, ite_memo);
+#else
+	return bdd_ite(f, g, h, o);
+#endif
+}
+
 /** @internal @copydoc tau_term_bdd::bdd_or(ref, ref, const order&) @endinternal */
 template<NodeType node>
 tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_or(ref x, ref y, const order& o) {
@@ -500,19 +540,20 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_ite(ref f, ref g, ref h,
 	if (g == h) return g;
 	if (g == T && h == F) return f;
 	if (g == F && h == T) return bdd_not(f);
-	if (g == T) return bdd_or(f, h, o);
-	if (h == F) return bdd_and(f, g, o);
-	if (g == F) return bdd_and(bdd_not(f), h, o);
-	if (h == T) return bdd_or(bdd_not(f), g, o);
-	if (g == f) return bdd_or(f, h, o);
-	if (h == f) return bdd_and(f, g, o);
-	if (g == bdd_not(f)) return bdd_and(bdd_not(f), h, o);
-	if (h == bdd_not(f)) return bdd_or(bdd_not(f), g, o);
+	if (g == T) return or_synced(f, h, o);
+	if (h == F) return and_synced(f, g, o);
+	if (g == F) return and_synced(bdd_not(f), h, o);
+	if (h == T) return or_synced(bdd_not(f), g, o);
+	if (g == f) return or_synced(f, h, o);
+	if (h == f) return and_synced(f, g, o);
+	if (g == bdd_not(f)) return and_synced(bdd_not(f), h, o);
+	if (h == bdd_not(f)) return or_synced(bdd_not(f), g, o);
 	// A leaf condition (a constant of the algebra, or an atom out of the
 	// order) has no variable to split on: compose it. The top variable
 	// below is then the one of a decision node.
 	if (leaf(f))
-		return bdd_or(bdd_and(f, g, o), bdd_and(bdd_not(f), h, o), o);
+		return or_synced(and_synced(f, g, o),
+			and_synced(bdd_not(f), h, o), o);
 	// Rule 2: normalize common complement on g and h
 	bool out_inv = false;
 	if (g.inv && h.inv) { g.inv = false; h.inv = false; out_inv = true; }
@@ -551,6 +592,10 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_compose(ref x, subs_t subs,
 	auto cmp = [&o](const auto& a, const auto& b) {
 		return less_then(a.first, b.first, o); };
 	sortc(subs, cmp);
+#ifdef TAU_CACHE
+	// the ites of bdd_compose_impl use ite_memo under this order
+	sync_order_cache(o);
+#endif
 	std::unordered_map<ref, ref> memo;
 	return bdd_compose_impl(x, subs, 0, o, memo);
 }
@@ -568,11 +613,11 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_compose_impl(ref x,
 	if (i >= subs.size()) return x;
 	ref r;
 	if (tau::subtree_equals(subs[i].first, var))
-		r = bdd_ite(subs[i].second,
+		r = ite_synced(subs[i].second,
 			bdd_compose_impl(get_high(x), subs, i + 1, o, memo),
 			bdd_compose_impl(get_low(x), subs, i + 1, o, memo), o);
 	else
-		r = bdd_ite(from_bit(var),
+		r = ite_synced(from_bit(var),
 			bdd_compose_impl(get_high(x), subs, i, o, memo),
 			bdd_compose_impl(get_low(x), subs, i, o, memo), o);
 	return memo.emplace(x, r).first->second;
@@ -660,7 +705,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_quant_impl(ref x, const auto& v,
 		// Eliminate the quantifier
 		const ref h = get_high(x), l = get_low(x);
 		const bool ex = is_ex(v[i]);
-		return bdd_quant_impl(ex ? bdd_or(h, l, o) : bdd_and(h, l, o),
+		return bdd_quant_impl(ex ? or_synced(h, l, o) : and_synced(h, l, o),
 			v, ++i, o, memo, var_of, is_ex);
 	}
 	return memo.emplace(x, add(var,
@@ -831,8 +876,8 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_many(refs v, const order& o,
 	if (auto it = memo.find(v); it != memo.end()) return it->second;
 
 	if (v.size() == 2) {
-		ref r = bdd_and(v[0], v[1], o);
-		return memo.emplace(v, r).first->second;
+		const ref r = and_synced(v[0], v[1], o);
+		return memo_and_many(memo, std::move(v), r);
 	}
 
 	ref res = F, h, l;
@@ -842,12 +887,29 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_many(refs v, const order& o,
 		case 0: l = bdd_and_many(std::move(vl), o, memo),
 			h = bdd_and_many(std::move(vh), o, memo);
 			break;
-		case 1: return memo.emplace(v, res).first->second;
+		case 1: return memo_and_many(memo, std::move(v), res);
 		case 2: h = bdd_and_many(std::move(vh), o, memo), l = F; break;
 		case 3: h = F, l = bdd_and_many(std::move(vl), o, memo); break;
 		default: { DBG(assert(false)); return ref(); }
 	}
-	return memo.emplace(v, add(m, h, l)).first->second;
+	const ref r = add(m, h, l);
+	return memo_and_many(memo, std::move(v), r);
+}
+
+/** @internal @copydoc tau_term_bdd::memo_and_many(std::unordered_map<refs, ref>&, refs, ref) @endinternal */
+template<NodeType node>
+tau_term_bdd<node>::ref tau_term_bdd<node>::memo_and_many(
+	std::unordered_map<refs, ref>& memo, refs v, ref r)
+{
+	auto [it, inserted] = memo.emplace(std::move(v), r);
+#ifdef TAU_CACHE
+	if (inserted && &memo == &and_many_memo && !it->first.empty()) {
+		// a key of the map stays where it is until the map is cleared
+		and_many_firsts[it->first.front()].push_back(&it->first);
+		++and_many_indexed;
+	}
+#endif
+	return it->second;
 }
 
 /** @internal @copydoc tau_term_bdd::bdd_or_many(refs, const order&) @endinternal */
@@ -882,7 +944,12 @@ template<NodeType node>
 bool tau_term_bdd<node>::am_simplify(refs& v,
 	const std::unordered_map<refs, ref>& memo) {
 	am_sort(v);
-	for (auto x : memo)
+#ifdef TAU_CACHE
+	// The scan finds the first subset in the memo's own order; it runs
+	// only when there is one to find.
+	if (&memo == &and_many_memo && !has_memo_subset(v)) return false;
+#endif
+	for (const auto& x : memo)
 		if (subset(x.first, v)) {
 			if (x.second == F) return v={F}, true;
 			// n is a bounded container index.
@@ -894,6 +961,25 @@ bool tau_term_bdd<node>::am_simplify(refs& v,
 		}
 	return false;
 }
+
+#ifdef TAU_CACHE
+/** @internal @copydoc tau_term_bdd::has_memo_subset(const refs&) @endinternal */
+template<NodeType node>
+bool tau_term_bdd<node>::has_memo_subset(const refs& v) {
+	if (and_many_indexed != and_many_memo.size()) {
+		and_many_firsts.clear();
+		for (const auto& [k, _] : and_many_memo)
+			if (!k.empty()) and_many_firsts[k.front()].push_back(&k);
+		and_many_indexed = and_many_memo.size();
+	}
+	// a key that is a subset of v starts with an element of v
+	for (const ref& e : v)
+		if (auto it = and_many_firsts.find(e); it != and_many_firsts.end())
+			for (const refs* k : it->second)
+				if (subset(*k, v)) return true;
+	return false;
+}
+#endif
 
 /** @internal @copydoc tau_term_bdd::subset(const refs&, const refs&) @endinternal */
 template<NodeType node>
