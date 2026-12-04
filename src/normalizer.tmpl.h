@@ -21,8 +21,9 @@ namespace idni::tau_lang {
 /// A recurrence whose normalized steps are all distinct (e.g. one that keeps
 /// growing) iterates forever when unlimited, and each iteration runs a full
 /// normalization plus up to `previous.size()` equivalence proofs; real
-/// recurrences settle in single-digit steps. Set via `--max-enum-steps`,
-/// REPL `enumsteps`, or `api::set_max_enum_steps`.
+/// recurrences settle in single-digit steps. Set by the option
+/// `max-enum-steps` (`--max-enum-steps`, `set max-enum-steps`,
+/// `TAU_MAX_ENUM_STEPS`) or `api::set_max_enum_steps`.
 inline size_t max_enum_steps = 0;
 
 /// Cap on the untyped saturation probe `calculate_fixed_point` runs over a
@@ -31,7 +32,8 @@ inline size_t max_enum_steps = 0;
 /// cross-family type-blocked mutual recursion) never stabilizes, so the
 /// default is a finite 10000 rather than unlimited; the effective cap is the
 /// smaller of this and a finite `max_enum_steps`. Runtime parameter by
-/// policy: set via `--max-probe-steps`, REPL `probesteps`, or
+/// policy: set by the option `max-probe-steps` (`--max-probe-steps`,
+/// `set max-probe-steps`, `TAU_MAX_PROBE_STEPS`) or
 /// `api::set_max_probe_steps`.
 inline size_t max_probe_steps = 10000;
 
