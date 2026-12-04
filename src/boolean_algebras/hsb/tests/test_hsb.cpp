@@ -1276,7 +1276,7 @@ TEST_SUITE("hsb — parser") {
 	}
 
 	// A zero denominator used to parse as +inf and build an unbounded
-	// half-space; parse_unum yields NaN and build_halfspace refuses it.
+	// half-space; the parser refuses it, naming the zero denominator.
 	// (hsb literals are half-spaces in the `linexpr < 0` form, so the bias
 	// carries the fraction.)
 	// Both sides of a half-space are linear expressions; the tree walk
