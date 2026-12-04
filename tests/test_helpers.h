@@ -51,6 +51,23 @@ namespace test_init_detail {
 		}
 	};
 	inline _tau_init_registrar _tau_init_registrar_instance;
+
+	// A case that needs ltlsynt decides whether to skip while it
+	// registers, before main() binds the options from the environment,
+	// and the Spot of the store package is named by TAU_SPOT_BIN alone.
+	// So spot-bin is bound here first, in a repository of its own that
+	// reads the environment; main() binds every option again.
+	struct _spot_bin_registrar {
+		_spot_bin_registrar() {
+			idni::options_repository repo;
+			if (!repo.declare(tau_core_option_set).has_value()) return;
+			if (!repo.bind("spot-bin", spot_bin_param).has_value()) return;
+			// a bad value of another variable is main()'s to report
+			auto env = repo.load_env("TAU_");
+			(void) env;
+		}
+	};
+	inline _spot_bin_registrar _spot_bin_registrar_instance;
 }
 
 using tau = tree<node_t>;

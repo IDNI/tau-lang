@@ -1411,7 +1411,9 @@ jobs:
 
       # Git Bash runs ./dev, and the preset carries the compiler choice.
       # CodeView info and a PDB per program give the crash dumps their
-      # symbols. The cache variables stay out of the dependency ids.
+      # symbols. The cache variables stay out of the dependency ids. Only
+      # the store package supplies Spot here, so a build that cannot run
+      # ltlsynt fails (TAU_REQUIRE_LTLSYNT) instead of skipping its cases.
       - name: Build and test
         env:
           # Git Bash would rewrite /DEBUG as a path for cmake.exe.
@@ -1419,6 +1421,7 @@ jobs:
         run: |
           ccache --zero-stats
           ./dev preset "$PRESET" run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            -DTAU_REQUIRE_LTLSYNT=ON \
             -DCMAKE_POLICY_DEFAULT_CMP0141=NEW \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
             "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
@@ -1652,7 +1655,9 @@ jobs:
 
       # Git Bash runs ./dev, and the preset carries the compiler choice.
       # CodeView info and a PDB per program give the crash dumps their
-      # symbols. The cache variables stay out of the dependency ids.
+      # symbols. The cache variables stay out of the dependency ids. Only
+      # the store package supplies Spot here, so a build that cannot run
+      # ltlsynt fails (TAU_REQUIRE_LTLSYNT) instead of skipping its cases.
       - name: Build and test
         env:
           # Git Bash would rewrite /DEBUG as a path for cmake.exe.
@@ -1660,6 +1665,7 @@ jobs:
         run: |
           ccache --zero-stats
           ./dev preset "$PRESET" run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            -DTAU_REQUIRE_LTLSYNT=ON \
             -DCMAKE_POLICY_DEFAULT_CMP0141=NEW \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
             "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
