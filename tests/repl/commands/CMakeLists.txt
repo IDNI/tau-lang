@@ -96,6 +96,7 @@ include(test_repl-print_products.cmake)
 include(test_repl-qelim_cmd.cmake)
 # subformula selection commands
 include(test_repl-subformulas_cmd.cmake)
+include(test_repl-print_cast_operand.cmake)
 include(test_repl-select_cmd.cmake)
 include(test_repl-functional_quantifiers.cmake)
 include(test_repl-print_binder_types.cmake)
