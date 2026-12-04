@@ -572,7 +572,12 @@ TEST_SUITE("Execution") {
 		maybe_i.report().print(idni::diagnostics::sinks{
 			.error = {}, .warning = &warnings, .info = {} },
 			term::colors(false));
-		res.warnings = warnings.str();
+		// The spec has no future operator, which the run warns about
+		// (warn_implicit_always); the cases compare the other warnings.
+		std::istringstream lines(warnings.str());
+		for (std::string line; std::getline(lines, line); )
+			if (line.find("no future temporal operator")
+				== std::string::npos) res.warnings += line + "\n";
 		return res;
 	}
 

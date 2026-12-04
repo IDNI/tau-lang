@@ -884,6 +884,8 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 	typename tree<node>::get_options options;
 	options.parse.start = static_cast<size_t>(start);
 	options.use_default_types = false;
+	options.warn_implicit_always = start == node::type::wff
+		|| start == node::type::fm_or_term;
 	if (!simplified) {
 		options.infer_ba_types = false;
 		options.reget_with_hooks = false;

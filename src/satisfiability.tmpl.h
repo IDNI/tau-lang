@@ -7,7 +7,6 @@
 #include "boolean_algebras/ba_pack_traits.h"
 #include "heuristics/preprocess_placement.h"
 
-#include <algorithm>
 #include <cstdlib>
 #include <functional>
 #include <map>
@@ -437,80 +436,6 @@ void warn_next_operator_names(tref fm, R& r) {
 		"conjoined with the term after it; the value of a stream at the "
 		"previous step is a lookback such as o1[t-1]",
 		{{label::name, "Y"}});
-}
-
-/// Depth of the checks that decide parts of a specification already warned
-/// about (the subsets of an unrealizable core): warn_implicit_always is
-/// silent inside them, so that a command warns once.
-inline thread_local size_t implicit_always_quiet_depth = 0;
-
-/// While alive, warn_implicit_always gives no warning.
-struct quiet_implicit_always {
-	quiet_implicit_always() { ++implicit_always_quiet_depth; }
-	~quiet_implicit_always() { --implicit_always_quiet_depth; }
-	quiet_implicit_always(const quiet_implicit_always&) = delete;
-	quiet_implicit_always& operator=(const quiet_implicit_always&) = delete;
-};
-
-/**
- * @brief Warn when @p fm, as written, has no future temporal operator and
- * reads a stream at the current step.
- *
- * Such a specification is read today as an invariant, `G (...)`, at every
- * step (README.md, "implicitly assumed to be a `G`"). By the ruling of
- * 4 December 2026 a coming change reads it at step 0 only, as TLSF and LTL
- * do; this warning announces that change and changes no answer. A formula
- * that reads streams only at fixed positions (`o1[0]`) means the same in both
- * readings and is not warned about, nor is one without streams. A future
- * operator is one of is_future_temporal_quantifier: `since` and `trigger`
- * (and `once`, `historically`, read through them) are past operators.
- * @tparam node Tree node type.
- * @tparam R A result or report type with a `warning(msg, attrs)` member.
- * @param fm Formula or specification as written, before its definitions are
- * applied; may be null (nothing is checked). Of a specification, its main
- * formula is checked together with the bodies of the definitions it calls.
- * @param r Receives at most one warning, and none while a
- * quiet_implicit_always is alive.
- */
-template <NodeType node, typename R>
-void warn_implicit_always(tref fm, R& r) {
-	if (implicit_always_quiet_depth) return;
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	if (!fm) return;
-	const bool spec = tau::get(fm).is(tau::spec);
-	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
-	// a term (a set of programs of type tau) is not a formula over streams
-	if (!main || !tau::get(main).is(tau::wff)) return;
-	const trefs defs = spec
-		? (tt(fm) | tau::definitions || tt::children || tt::refs)
-		: trefs{};
-	// the main formula and the bodies of the definitions it calls
-	trefs parts{ main };
-	for (size_t i = 0; i < parts.size(); ++i)
-		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>))
-			for (tref d : defs) {
-				const auto& def = tau::get(d);
-				if (!def.is(tau::rec_relation)) continue;
-				// the head is a call wrapped in a formula or a term
-				tref head = def[0].find_top(is<node, tau::ref>);
-				if (!head || get_rr_sig<node>(head)
-					!= get_rr_sig<node>(call)) continue;
-				tref body = def[1].get();
-				if (std::find(parts.begin(), parts.end(), body)
-					== parts.end()) parts.push_back(body);
-			}
-	bool current = false;
-	for (tref p : parts) {
-		if (tau::get(p).find_top(is_future_temporal_quantifier<node>))
-			return;
-		for (tref v : tau::get(p).select_top(is_child<node, tau::io_var>))
-			current = current || !is_io_initial<node>(v);
-	}
-	if (current) r.warning("this specification has no future temporal "
-		"operator: Tau reads it as G (...) today; a coming change will "
-		"read it at step 0 only, as TLSF and LTL do; write G (...) to "
-		"keep this meaning");
 }
 
 /**

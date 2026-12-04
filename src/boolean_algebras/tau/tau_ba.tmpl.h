@@ -1046,6 +1046,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			&& is_tau_type<node>(tau::get(t).get_ba_type());
 	};
 	tau_spec<node> s;
+	s.no_implicit_always_warning();
 	if (!s.parse(src)) {
 		typename tau::get_options term_opts{
 			.parse = { .start = tau::bf } };
@@ -1059,6 +1060,9 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		return r;
 	}
 	TAU_TRY(auto nso_rr, s.get_nso_rr());
+	// A specification of type tau is read like any other: an update a run
+	// reads from a stream warns here, before its element is normalized.
+	if (nso_rr.main) warn_implicit_always<node>(nso_rr.main->get(), r);
 	// a source that is a term parses as a specification whose main is
 	// that term: its element is the program-set expression, not a formula
 	if (nso_rr.main && is_tau_term(nso_rr.main->get())) {

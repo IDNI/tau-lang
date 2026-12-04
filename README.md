@@ -705,10 +705,6 @@ first time-step is always 0.
 
 A Tau specification without any temporal wrapper is implicitly assumed to be
 a `G` ("globally") statement.
-This reading is going to change: a coming release reads a specification with
-no future temporal operator at step 0 only, as TLSF and LTL do, and until then
-each command given one that reads a stream at the current step warns about it;
-write the `G` to keep the meaning.
 The same holds for each top-level conjunct, also beside temporal ones: a
 conjunct with no `always`, `sometimes`, `until`, `release` or `weak_until` (a
 bare formula, or one whose only temporal operators are `since` and
@@ -720,6 +716,11 @@ enforces, for `sat`, `realizable` and `run` alike. This covers conjuncts only:
 a bare formula joined to a temporal one by `||`, `->`, `<->` or `^^`, such as
 `o1[t] = 1 || (sometimes o2[t] = 1)`, is refused, and each operand needs its
 own temporal operator.
+Both readings are going to change: a coming release reads a specification at
+step 0 as written, as TLSF and LTL do, with no implicit `G` for it or for any
+of its conjuncts; until then each command warns about the conjuncts it reads as
+`G` that read a stream at the current step, and writing the `G` keeps their
+meaning.
 
 Formally, a specification is a (possibly empty) list of definitions followed by
 a single formula, its *main* formula:
