@@ -493,6 +493,17 @@ TEST_SUITE("ltlsynt proposition lists") {
 			!= std::string::npos);
 	}
 
+	// With neither list ltlsynt sorts the propositions by their first
+	// letter, so an empty list cannot stand for one that does not fit.
+	TEST_CASE("an empty list does not take the place of one that does not fit") {
+		const auto many = names(ltlsynt_max_list_chars / 4, "p");
+		std::vector<std::string> argv;
+		CHECK(add_proposition_lists(argv, {}, many).has_error());
+		CHECK(argv.empty());
+		CHECK(add_proposition_lists(argv, many, {}).has_error());
+		CHECK(argv.empty());
+	}
+
 	// The check that a strategy answers every input names the outputs on
 	// the command line of autfilt. Pure parts first: the names autfilt is
 	// given and the arguments that hold them.

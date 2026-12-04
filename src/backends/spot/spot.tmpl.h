@@ -44,8 +44,9 @@ inline constexpr size_t ltlsynt_max_list_chars = 131000;
 
 // Appends --ins= and --outs= to @p argv. When the two do not fit in
 // ltlsynt_max_list_chars, only the shorter goes, since ltlsynt reads every
-// other proposition of the formula as the other kind; an error when even
-// that one does not fit.
+// other proposition of the formula as the other kind; an error when that one
+// does not fit either, or is empty: with neither list ltlsynt sorts the
+// propositions by their first letter.
 inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs)
@@ -54,15 +55,16 @@ inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	std::string i = ins.empty() ? "" : "--ins=" + csv_join(ins);
 	std::string o = outs.empty() ? "" : "--outs=" + csv_join(outs);
 	if (i.size() + o.size() > ltlsynt_max_list_chars) {
-		std::string& longer = i.size() < o.size() ? o : i;
-		longer.clear();
-		if (i.size() + o.size() > ltlsynt_max_list_chars)
+		const bool ins_shorter = i.size() < o.size();
+		const std::string& shorter = ins_shorter ? i : o;
+		if (shorter.empty() || shorter.size() > ltlsynt_max_list_chars)
 			return r.with_error(code::solver_error,
 				"too many propositions for ltlsynt ("
 				+ std::to_string(ins.size()) + " inputs, "
-				+ std::to_string(outs.size()) + " outputs): even the "
-				"shorter list is longer than a command line may be",
+				+ std::to_string(outs.size()) + " outputs): the list "
+				"ltlsynt needs is longer than a command line may be",
 				{{label::limit, ltlsynt_max_list_chars}});
+		(ins_shorter ? o : i).clear();
 	}
 	if (!i.empty()) argv.push_back(std::move(i));
 	if (!o.empty()) argv.push_back(std::move(o));
