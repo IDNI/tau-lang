@@ -104,21 +104,17 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
-          RUNS: repos/${{ github.repository }}/actions/workflows/test-release.yml/runs
         run: |
           set -euo pipefail
 
-          # A run already queued or in progress for this commit is waited on:
-          # dispatching another would cancel it through the Test Release
-          # concurrency group.
-          # The nightly Test Release run carries the head of main as its
-          # commit but tests devel, so it never counts for this commit.
-          run_id=$(gh api "$RUNS?head_sha=$SHA" \
-            --jq '[.workflow_runs[] | select(.event != "schedule" and .status != "completed" and (.display_title | test(": naming the run$") | not))][0].id // empty')
+          # The Test Release runs that test this commit, newest first. A run
+          # still queued or in progress is waited on: dispatching another
+          # would cancel its test jobs through their concurrency groups.
+          runs="$(scripts/ci/test-release-runs.sh "$SHA")"
+          run_id="$(jq -r '[.[] | select(.status != "completed")][0].databaseId // empty' <<< "$runs")"
 
           if [ -z "$run_id" ]; then
-            conclusion=$(gh api "$RUNS?head_sha=$SHA&status=completed" \
-              --jq '[.workflow_runs[] | select(.event != "schedule" and (.display_title | test(": naming the run$") | not))][0].conclusion // "none"')
+            conclusion="$(jq -r '[.[] | select(.status == "completed")][0].conclusion // "none"' <<< "$runs")"
             if [ "$conclusion" != "none" ]; then
               echo "Test Release conclusion for $SHA: $conclusion"
               if [ "$conclusion" != "success" ]; then
@@ -142,8 +138,7 @@ jobs:
 
             for _ in $(seq 30); do
               sleep 10
-              run_id=$(gh api "$RUNS?head_sha=$SHA" \
-                --jq '[.workflow_runs[] | select(.event != "schedule" and (.display_title | test(": naming the run$") | not))][0].id // empty')
+              run_id="$(scripts/ci/test-release-runs.sh "$SHA" | jq -r '.[0].databaseId // empty')"
               [ -n "$run_id" ] && break
             done
             if [ -z "$run_id" ]; then
