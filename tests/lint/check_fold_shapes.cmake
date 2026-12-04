@@ -170,8 +170,8 @@ file(GLOB_RECURSE _files LIST_DIRECTORIES false
 	"${ROOT}/src/*.h" "${ROOT}/src/*.cpp"
 	"${ROOT}/tests/*.h" "${ROOT}/tests/*.cpp"
 	"${ROOT}/bindings/*.h" "${ROOT}/bindings/*.cpp")
-# the header the build generates from the others, and doctest's own
-list(REMOVE_ITEM _files "${ROOT}/src/tau.h" "${ROOT}/src/doctest.h")
+# doctest's own header, downloaded beside the sources
+list(REMOVE_ITEM _files "${ROOT}/src/doctest.h")
 set(_all_hits "")
 foreach(_file IN LISTS _files)
 	file(RELATIVE_PATH _name "${ROOT}" "${_file}")
