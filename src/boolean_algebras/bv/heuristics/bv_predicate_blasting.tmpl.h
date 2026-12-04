@@ -1468,9 +1468,10 @@ static bool has_non_bv_operand(tref atomic) {
  *
  * @tparam node Node type
  * @param term The formula to blast
- * @return The formula with predicates blasted; @p term unchanged (still a
- * value) when some atom cannot be blasted (all-or-nothing); no value with an
- * error report on a genuine internal failure
+ * @return The formula with predicates blasted, atoms of other algebras kept
+ * as they are; @p term unchanged (still a value) when some bitvector atom
+ * cannot be blasted (all-or-nothing); no value with an error report on a
+ * genuine internal failure
  *
  * @par Example
  * @code{.cpp}
@@ -1490,7 +1491,7 @@ static result<tref> wff_predicate_blasting(tref term) {
 	result<tref> r;
 	LOG_TRACE << "wff_predicate_blasting/term: " << LOG_FM(term);
 
-	// All-or-nothing: bv reasoning still needs every bv atom, so ANY atom
+	// All-or-nothing: bv reasoning still needs every bv atom, so ANY bv atom
 	// that cannot be blasted, decline or failure, stops the whole walk.
 	// Traversal control only, set directly from each
 	// atom's own outcome below -- never derived by reading r's report back.
@@ -1546,28 +1547,39 @@ static result<tref> wff_predicate_blasting(tref term) {
 				return *v;
 		};
 
-		// The ordering relations (<, >, <=, >=, their negations, and the
-		// ternary interval) are bitvector-specific bit-recurrences here:
-		// they unconditionally treat their operands as bitvectors (see
-		// bvlt/bvgt/... in bv_predicate_blasting_comparisons.tmpl.h).
-		// Other BA types (qlt, sbf, tau, hsb, nlang, ...) reuse these
-		// same node kinds for their own orderings, already resolved by
-		// their own ba_wff_hooks specialization. Only dispatch to the bv
-		// blasters when at least one operand actually carries a bv BA-type.
+		// Other BA types (qlt, sbf, tau, hsb, nlang, ...) reuse these node
+		// kinds for their own comparisons, already resolved by their own
+		// ba_wff_hooks specialization, and such an atom is kept as it is.
+		// An equality, a disequality or an interval goes to the bv
+		// blasters when some operand carries a bv BA-type.
+		auto has_bv_operand = [&]() {
+			for (tref c : tau::get(t).children())
+				if (is_bv_type_family<node>(tau::get(c).get_ba_type()))
+					return true;
+			return false;
+		};
+		// The ordering blasters are bit-recurrences that read the
+		// bitwidth from the LEFT operand (see bvlt/bvgt/... in
+		// bv_predicate_blasting_comparisons.tmpl.h), so an ordering goes
+		// to them only when its left operand carries the bv type. Keeping
+		// a half-typed atom is conservative; type unification stamps both
+		// sides on every real path.
 		auto is_bv_operands = [&]() {
-			// The ordering blasters read the bitwidth from the
-			// LEFT operand, so the left one must actually carry the
-			// bv type -- an OR-gate admitted left-untyped/right-bv
-			// atoms. Declining such a half-typed atom to rebuild_default
-			// is conservative; type unification stamps both sides on
-			// every real path.
 			tref l = tau::get(t).child(0);
 			return is_bv_type_family<node>(tau::get(l).get_ba_type());
 		};
 
 		switch (nt) {
-			case tau::bf_eq: { blast(t, eq_predicate<node>); break; }
-			case tau::bf_neq: { blast(t, neq_predicate<node>); break; }
+			case tau::bf_eq: {
+				if (has_bv_operand()) blast(t, eq_predicate<node>);
+				else rebuild_default();
+				break;
+			}
+			case tau::bf_neq: {
+				if (has_bv_operand()) blast(t, neq_predicate<node>);
+				else rebuild_default();
+				break;
+			}
 			case tau::bf_lt: {
 				if (is_bv_operands()) blast(t, lt_predicate<node>);
 				else rebuild_default();
@@ -1609,15 +1621,13 @@ static result<tref> wff_predicate_blasting(tref term) {
 				break;
 			}
 			case tau::bf_interval: {
-				tref lo  = tau::get(t)[0].get();
-				tref mid = tau::get(t)[1].get();
-				tref hi  = tau::get(t)[2].get();
-				if (!is_bv_type_family<node>(tau::get(lo).get_ba_type())
-					&& !is_bv_type_family<node>(tau::get(mid).get_ba_type())
-					&& !is_bv_type_family<node>(tau::get(hi).get_ba_type())) {
+				if (!has_bv_operand()) {
 					rebuild_default();
 					break;
 				}
+				tref lo  = tau::get(t)[0].get();
+				tref mid = tau::get(t)[1].get();
+				tref hi  = tau::get(t)[2].get();
 				// a <= b <= c is equivalent to (a <= b) && (b <= c);
 				// blast each comparison separately and conjoin the results.
 				tref lo_le_mid = tau::get(tau::bf_lteq, lo, mid);
