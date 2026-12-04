@@ -272,6 +272,17 @@ private:
 	/// or formula, its BA type.
 	/// @return The argument as applied, or nullptr when it has none.
 	tref whatis_cmd(const tt& n);
+	/// @brief Execute `explicit` on @p n: print the specification with the
+	/// start each statement has today written into it
+	/// (rewrite_explicit_time), read as `valid` reads it when @p as_valid;
+	/// a formula with a definition call is refused. Nothing is stored in
+	/// the history.
+	void explicit_cmd(const tt& n, bool as_valid);
+	/// @brief While the early-time warnings are on (early_time.h), print
+	/// the warning about the first read of the command being evaluated that
+	/// the early-time rule makes false, on its tree as written; a history
+	/// reference is read as the formula it holds.
+	void early_time_warn_cmd() const;
 
 	// Tau API
 	// The commands below that return a tref return the result to store in
@@ -530,6 +541,11 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	/// The command line as written (before forward references are
+	/// shifted), from the last make_cli(); and the command of it that
+	/// eval_cmd() is evaluating.
+	htref cli_as_written_;
+	tref cmd_as_written_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;

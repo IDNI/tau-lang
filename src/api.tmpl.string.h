@@ -561,6 +561,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
+		// the tau_spec overload adds the early-time warning
 		r = get_interpreter(spec, options);
 		DBG(assert(r.is_well_formed());)
 		return r;

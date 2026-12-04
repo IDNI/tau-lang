@@ -598,6 +598,11 @@ struct
 		// earlier `type` statement's name via adt_flatten's registry. The
 		// parser's own resolution of that name is parse.dynamic_ctx's job.
 		const std::vector<htref>* session_type_defs = nullptr;
+		// Receives the tree as written: transformed from the parse tree,
+		// before type inference and the rewrites after it (forward
+		// references shifted into lookbacks). Read by the early-time
+		// analysis (early_time.h).
+		tref* as_written = nullptr;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
