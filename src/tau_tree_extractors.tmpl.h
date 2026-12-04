@@ -1510,22 +1510,16 @@ static tref strip_fixed_weak_marks(tref n) {
 // @p fm over finite traces, where an atomic comparison (`=`, `<`, `<=`,
 // `>`, `>=`) is false where it reads outside the trace, a starred read
 // makes it true there, and a negated one (`!=`, `!<`, ...) is its
-// negation. The engine reads a comparison so (the skeleton puts a strong
-// or weak next around a forward read, a latch reads a fixed step strongly)
-// as long as the comparison survives. Two cases need a guard: a comparison
-// the hooks fold, losing its reads (`o1[t+1] = o1[t+1]` to T), and a
-// starred fixed read beyond the plain ones, which a latch would read
-// strongly. The guard reads the hidden stream ltl_alive_stream, 1 at every
-// step of the trace: `o__ltl_alive[t+d] = 1` holds when step t+d exists,
-// `o__ltl_alive[k] = 1` when step k does. An atomic comparison A becomes
-// `E && (W -> A')`, a negated one `!E || (W && A')`, with E the plain
-// reads' guard, W the starred reads' and A' the comparison folded or with
-// its fixed reads unmarked. Comparisons that can be folded with no hook
-// in sight are guarded too: two reads of one stream that can be one value
-// (`x = 0 || x = 1`, `o1[1] = o1[t+1]` at step 0) within one temporal
-// operator, and a comparison under a quantifier of data, which its
-// elimination folds. Comparisons inside a
-// constant are data, not reads of the trace.
+// negation. Every comparison that can read outside the trace is guarded
+// on the hidden stream ltl_alive_stream, 1 at every step of the trace:
+// `o__ltl_alive[t+d] = 1` holds when step t+d exists, `o__ltl_alive[k] =
+// 1` when step k does. An atomic comparison A becomes `E && (W -> A')`, a
+// negated one `!E || (W && A')`, with E the plain reads' guard, W the
+// starred reads' and A' the comparison (folded where the hooks fold it,
+// its fixed reads unmarked). So whatever the hooks and the normalizer fold
+// afterwards, the value outside the trace stays fixed. Inside S, T, O and
+// H a comparison is guarded only where a fold is in sight (see `form`).
+// Comparisons inside a constant are data, not reads of the trace.
 template <NodeType node>
 static tref guard_reads_past_end(tref fm) {
 	using tau = tree<node>;
@@ -1623,9 +1617,22 @@ static tref guard_reads_past_end(tref fm) {
 		}
 		return false;
 	};
-	subtree_map<node, tref> m;
-	for (tref c : comparisons) {
-		if (m.count(c) || !reads_outside_trace<node>(c, false)) continue;
+	// The form of comparison @p c at an occurrence outside a past operator
+	// (@p past false) and inside one. Outside, every comparison that can
+	// read outside the trace is guarded: the normalizer folds comparisons
+	// in many ways (`x + y - y`, absorption, two comparisons under one
+	// negation in two operators) and any fold may drop a read, while the
+	// guard fixes the value outside the trace whatever is folded. Inside
+	// S, T, O and H the operands are read at the step itself and a guard
+	// of a fixed step there is a game ltlsynt does not solve: a comparison
+	// is read as it stands where the hooks keep it, it shares no value
+	// with another comparison of that operator, no quantifier of data is
+	// around it, and no starred fixed read lies past its plain ones.
+	std::map<std::pair<tref, bool>, tref> forms;
+	auto form = [&](tref c, bool past) -> tref {
+		if (!reads_outside_trace<node>(c, false)) return c;
+		if (auto it = forms.find({ c, past }); it != forms.end())
+			return it->second;
 		int_t ds = 0, dw = 0, ks = 0, kw = 0;
 		std::string tv = "t";
 		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
@@ -1645,44 +1652,75 @@ static tref guard_reads_past_end(tref fm) {
 			use_hooks_guard<node> hooks_on(true);
 			folded = tau::reget(strip_weak_marks<node>(c));
 		}
-		// the hooks may fold the comparison (`x = x` to T) or write it as
+		// the hooks may fold the comparison (`x = x` to T), write it as
 		// the negation of its complement (`x >= y` as `!(x < y)` on a
-		// total order), which differ from it outside the trace; a guard
-		// fixes its value there whatever they write
+		// total order) or drop some of its reads (`o1[t+2] * 0 =
+		// o2[t+1]` to `o2[t+1] = 0`)
 		const bool kept = reads_outside_trace<node>(folded, false)
 			&& tau::get(folded).has_child() && tau::get(c).has_child()
 			&& tau::get(folded)[0].value.nt == tau::get(c)[0].value.nt
-			// a fold can drop some of its reads (`o1[t+2] * 0 =
-			// o2[t+1]` to `o2[t+1] = 0`), and with them how far
-			// it reads
 			&& outside_reads(folded)
 				== outside_reads(strip_weak_marks<node>(c));
-		// read as it stands: kept by the hooks, sharing no value with
-		// another comparison, and no starred fixed read past the plain
-		// ones (which a latch would read strongly)
-		if (kept && kw <= ks && !shares(c) && !quantified.contains(c)) {
-			if (kw > 0) m[c] = strip_fixed_weak_marks<node>(c);
-			continue;
-		}
-		if (kept) folded = strip_weak_marks<node>(c);
-		tref plain_guard = nullptr, weak_guard = nullptr;
-		if (ds > 0) plain_guard = join(plain_guard, alive(ds, false, tv));
-		if (ks > 0) plain_guard = join(plain_guard, alive(ks, true, tv));
-		if (dw > ds) weak_guard = join(weak_guard, alive(dw, false, tv));
-		if (kw > ks) weak_guard = join(weak_guard, alive(kw, true, tv));
-		tref g = folded;
-		if (!is_negated_comparison<node>(c)) {
-			if (weak_guard) g = tau::build_wff_or(
-				tau::build_wff_neg(weak_guard), g);
-			if (plain_guard) g = tau::build_wff_and(plain_guard, g);
+		tref res;
+		if (past && kept && kw <= ks && !shares(c)
+			&& !quantified.contains(c))
+		{
+			res = kw > 0 ? strip_fixed_weak_marks<node>(c) : c;
 		} else {
-			if (weak_guard) g = tau::build_wff_and(weak_guard, g);
-			if (plain_guard) g = tau::build_wff_or(
-				tau::build_wff_neg(plain_guard), g);
+			if (kept) folded = strip_weak_marks<node>(c);
+			tref plain_guard = nullptr, weak_guard = nullptr;
+			if (ds > 0) plain_guard = join(plain_guard,
+				alive(ds, false, tv));
+			if (ks > 0) plain_guard = join(plain_guard,
+				alive(ks, true, tv));
+			if (dw > ds) weak_guard = join(weak_guard,
+				alive(dw, false, tv));
+			if (kw > ks) weak_guard = join(weak_guard,
+				alive(kw, true, tv));
+			res = folded;
+			if (!is_negated_comparison<node>(c)) {
+				if (weak_guard) res = tau::build_wff_or(
+					tau::build_wff_neg(weak_guard), res);
+				if (plain_guard) res = tau::build_wff_and(
+					plain_guard, res);
+			} else {
+				if (weak_guard) res = tau::build_wff_and(
+					weak_guard, res);
+				if (plain_guard) res = tau::build_wff_or(
+					tau::build_wff_neg(plain_guard), res);
+			}
 		}
-		m[c] = g;
-	}
-	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+		forms[{ c, past }] = res;
+		return res;
+	};
+	// by occurrence: one comparison can stand inside and outside a since
+	auto is_past = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && (t.child_is(tau::wff_since)
+			|| t.child_is(tau::wff_trigger) || t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically));
+	};
+	std::map<std::pair<tref, bool>, tref> done;
+	std::function<tref(tref, bool)> rebuild = [&](tref n, bool past) -> tref {
+		const auto& t = tau::get(n);
+		if (t.is(tau::ba_constant) || t.is(tau::bf)) return n;
+		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval))
+			return form(n, past);
+		if (auto it = done.find({ n, past }); it != done.end())
+			return it->second;
+		const bool p = past || is_past(n);
+		trefs ch = t.get_children();
+		bool changed = false;
+		for (tref& x : ch) {
+			tref y = rebuild(x, p);
+			changed = changed || y != x;
+			x = y;
+		}
+		tref out = changed ? tau::get(t.value, ch) : n;
+		done[{ n, past }] = out;
+		return out;
+	};
+	return rebuild(fm, false);
 }
 
 // Warns, through @p r, of each plain read in @p fm that can fall outside a
