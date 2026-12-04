@@ -121,6 +121,14 @@ check dev_elsewhere "an unknown script is reported" \
 check dev_elsewhere "the current directory gets no submodule update" \
 	out_lacks "Initializing parser submodule"
 
+# -v of ./dev preset reaches the build, which reads VERBOSE.
+run_dev preset release-tau -v --target tau
+check verbose "the build sees VERBOSE with -v" \
+	log_has '^cmake --build --preset release-tau .*VERBOSE=1$'
+run_dev preset release-tau --target tau
+check verbose "the build sees no VERBOSE without -v" \
+	log_has '^cmake --build --preset release-tau .*VERBOSE=<unset>$'
+
 if [ "$failures" -ne 0 ]; then
 	echo "$failures check(s) failed"
 	exit 1
