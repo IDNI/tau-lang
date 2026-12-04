@@ -92,6 +92,17 @@ expect(gcc_ci "3 1 4" ARGS -DTAU_HOST_RESERVE_CORES=0 -DTAU_JOBS_CORES=4
 	-DTAU_BUILD_MEMORY_MB=15000 -DTAU_JOBS_COMPILER=gcc)
 expect(clang_ci "4 2 4" ARGS -DTAU_HOST_RESERVE_CORES=0 -DTAU_JOBS_CORES=4
 	-DTAU_BUILD_MEMORY_MB=15000 -DTAU_JOBS_COMPILER=clang)
+# Past the 32 jobs it was measured on, the clang line no longer bounds the
+# peak: every job counts at its worst, unless TAU_BUILD_PEAK_MAX_JOBS says
+# the line holds further.
+expect(clang_64_cores "61 16 64" ARGS -DTAU_HOST_RESERVE_CORES=0
+	-DTAU_JOBS_CORES=64 ${_128gb} -DTAU_JOBS_COMPILER=clang)
+expect(clang_64_cores_line "64 32 64" ARGS -DTAU_HOST_RESERVE_CORES=0
+	-DTAU_JOBS_CORES=64 ${_128gb} -DTAU_JOBS_COMPILER=clang
+	-DTAU_BUILD_PEAK_MAX_JOBS=64)
+# The compile tests run on the cores the jobs may use, which TAU_JOBS_MAX caps.
+expect(clang_jobs_max "4 2 32" SLOTS 4 ARGS ${_host32} ${_61gb}
+	-DTAU_JOBS_COMPILER=clang -DTAU_JOBS_MAX=4 -DTAU_TEST_JOBS=32)
 
 get_property(_failures GLOBAL PROPERTY _failures)
 if(_failures)
