@@ -411,8 +411,9 @@ private:
 	/// error printed) when it does not exist.
 	history_ref history_retrieve(const tt& n, bool silent = false) const;
 	/// @brief Append @p value to the history unless it equals the last
-	/// entry, and print the last entry when `print_history_store` is on.
-	void history_store(tref value);
+	/// entry (always when @p new_position, as `select` asks), and print
+	/// the last entry when `print_history_store` is on.
+	void history_store(tref value, bool new_position = false);
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
 	/// @p print_relative_index.
