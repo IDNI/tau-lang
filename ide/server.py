@@ -151,10 +151,15 @@ async def _run_tau(args: list[str], *, timeout: float) -> subprocess.CompletedPr
     timeout=timeout)``: returns a CompletedProcess and raises
     subprocess.TimeoutExpired, so the handlers keep their error mapping.
     The timeout covers only the child's run, not the wait for a slot.
+
+    The child reads no input: a run that asks for a console value, or for
+    Enter between steps, ends there instead of reading the terminal the
+    server was started from.
     """
     async with _tau_children:
         proc = await asyncio.create_subprocess_exec(
-            *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            *args, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout)
         except BaseException as e:
@@ -885,7 +890,9 @@ HELP_GETTING_STARTED = """
 ### Quick Start
 1. Type a formula in the editor and press **Ctrl+Enter** to evaluate
 2. Use the REPL panel for interactive exploration
-3. Click **Run** to execute a specification file
+3. Click **Run** to execute a specification file. Run gives a console input
+   no value, so the run stops at the first step that reads one; to type the
+   values, run the specification with `run` in the REPL panel
 
 ### Your First Formula
 ```
