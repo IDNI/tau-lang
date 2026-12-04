@@ -508,6 +508,13 @@ struct ltl_semantics_scope {
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";
 
+/// The hidden output stream that is 1 at every step of a finite trace. A
+/// comparison that can read past the end is guarded by a read of it at the
+/// same distance (guard_reads_past_end), so that a step past the end makes
+/// the comparison false (a plain read) or true (a starred read) whatever
+/// the normalizer later does to the comparison itself.
+inline constexpr const char* ltl_alive_stream = "o__ltl_alive";
+
 /**
  * @brief Effective cap on the rounds of one data fixpoint, within
  * [1, @ref ltl_data_fixpoint_rounds_hard].
