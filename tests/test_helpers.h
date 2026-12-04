@@ -492,7 +492,10 @@ inline size_t and_or_wrapper_nt(size_t nt) {
 // sorts its pair the same way, since that orientation is only a
 // content-hash tie-break. Every other node keeps its child order, since
 // there the orientation is canonical and a violation of it must still fail.
-// Post-order, so every child key is ready when its parent is visited.
+// Each node enters the key as the tree identifies it (node::operator<=>):
+// its nonterminal, its type, its ext bit and its data, so two trees whose
+// types differ do not match. Post-order, so every child key is ready when
+// its parent is visited.
 inline std::string canonicalize_tref(tref t) {
 	if (!t) return "-";
 	std::unordered_map<tref, std::string> key;
@@ -505,11 +508,27 @@ inline std::string canonicalize_tref(tref t) {
 		}
 		return r + close;
 	};
+	// The data of a stream is its direction as the engine reads it
+	// (io_var_direction), so a stream a bare parse leaves unresolved matches
+	// the resolved stream of the same name; a leaf's data is its printed
+	// text, below.
+	auto label = [](tref n) {
+		const auto& nd = tau::get(n);
+		std::string l = std::to_string(nd.value.nt);
+		if (nd.value.ba_type) l += "<"
+			+ ba_types<node_t>::name_or_invalid(nd.value.ba_type) + ">";
+		if (nd.value.ext) l += "^";
+		if (nd.is(tau::io_var)) l += "@"
+			+ std::to_string(io_var_direction<node_t>(n));
+		else if (nd.children_size() && nd.value.data) l += "#"
+			+ std::to_string(static_cast<uint64_t>(nd.value.data));
+		return l;
+	};
 	auto visit = [&](tref n) {
 		const auto& nd = tau::get(n);
 		const size_t nt = nd.value.nt;
 		const size_t cs = nd.children_size();
-		const std::string tag = std::to_string(nt);
+		const std::string tag = label(n);
 		if (is_and_or_nt(nt)) {
 			const size_t wrapper = and_or_wrapper_nt(nt);
 			strings ops;
