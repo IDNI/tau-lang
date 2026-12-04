@@ -1594,6 +1594,121 @@ static tref guard_reads_past_end(tref fm) {
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
+// Warns, through @p r, of each plain read in @p fm that can fall outside a
+// finite trace in a universal position, where a missing value decides the
+// answer: a forward read (`x[t+1]`, false at the last step) or a fixed
+// read past step 0 (`x[5]`, false on a shorter trace). A position is
+// universal when the innermost temporal operator around it asks it at
+// every step it reaches: under `G` or `H`, under `F` or `O` negated, on the
+// left of `U`, `W` and `S`, on the right of `R` and `T` (and their duals
+// under a negation). No warning under an existential position (`F`), for
+// a starred read, or on infinite traces. @p lookbacks also warns of a plain
+// lookback (`x[t-1]`, false at step 0) that no clock in its conjunction
+// guards (the start-at-zero rule).
+template <NodeType node, typename R>
+static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
+	bool lookbacks)
+{
+	using tau = tree<node>;
+	if (!fm || (!past_end && !lookbacks)) return;
+	std::set<std::string> warned;
+	auto clock_of = [](tref n) -> int_t {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.child_is(tau::constraint)) return -1;
+		const auto& op = t[0][0];
+		const bool gt = op.is(tau::ctn_gt);
+		if (!(gt || op.is(tau::ctn_gteq)) || !op[0].is(tau::ctnvar)
+			|| !op[1].is(tau::num)) return -1;
+		return get_payload_int<node>(op[1]) + (gt ? 1 : 0);
+	};
+	auto read = [&](tref c, int_t guarded) {
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			if (is_weak_read<node>(v)
+				|| get_var_name<node>(v) == ltl_alive_stream) continue;
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			std::string why;
+			if (past_end && off.is(tau::fwd_shift))
+				why = "reads past the end of a finite trace at its "
+					"last steps, where the comparison is false; "
+					"a starred read (x[t+k*]) is true there";
+			else if (past_end && off.is_integer()
+				&& off.get_integer() > 0)
+				why = "reads a step a shorter finite trace does not "
+					"have, where the comparison is false; a starred "
+					"read (x[k*]) is true there";
+			else if (lookbacks && off.is(tau::shift)
+				&& get_payload_int<node>(off[1]) > guarded)
+				why = "reads before step 0 at its first steps, where "
+					"the comparison is false; a starred read "
+					"(x[t-k*]) is true there, or guard it with a "
+					"clock ([t > 0] -> ...)";
+			if (why.empty()) continue;
+			const std::string s = TAU_TO_STR(v);
+			if (!warned.insert(s).second) continue;
+			r.warning(s + " is asked at every step here and " + why,
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(c))}});
+		}
+	};
+	// pos: the polarity; uni: whether the innermost temporal operator
+	// makes the position universal; guarded: the clock of the
+	// conjunction around it
+	std::function<void(tref, bool, bool, int_t)> walk =
+		[&](tref n, bool pos, bool uni, int_t guarded)
+	{
+		const auto& t = tau::get(n);
+		if (t.is(tau::bf) || !t.has_child()) return;
+		if (t.is(tau::ba_constant)) return;
+		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval)) {
+			if (uni) read(n, guarded);
+			return;
+		}
+		if (!t.is(tau::wff)) {
+			for (size_t i = 0; i < t.children_size(); ++i)
+				walk(t.child(i), pos, uni, guarded);
+			return;
+		}
+		const auto& op = t[0];
+		const auto nt = op.value.nt;
+		auto sub = [&](size_t i, bool p, bool u, int_t g) {
+			walk(op.child(i), p, u, g); };
+		switch (nt) {
+		case tau::wff_neg: sub(0, !pos, uni, 0); return;
+		case tau::wff_and: {
+			int_t g = guarded;
+			for (size_t i = 0; i < 2; ++i)
+				g = std::max(g, clock_of(op.child(i)));
+			sub(0, pos, uni, g); sub(1, pos, uni, g); return;
+		}
+		case tau::wff_or: sub(0, pos, uni, 0); sub(1, pos, uni, 0); return;
+		case tau::wff_imply: {
+			// [t > 0] -> A guards A
+			const int_t g = clock_of(op.child(0));
+			sub(0, !pos, uni, 0); sub(1, pos, uni, std::max(g, 0));
+			return;
+		}
+		case tau::wff_equiv: case tau::wff_xor:
+			for (size_t i = 0; i < 2; ++i) {
+				sub(i, pos, uni, 0); sub(i, !pos, uni, 0); }
+			return;
+		case tau::wff_always: case tau::wff_historically:
+			sub(0, pos, pos, 0); return;
+		case tau::wff_sometimes: case tau::wff_once:
+			sub(0, pos, !pos, 0); return;
+		case tau::wff_until: case tau::wff_weak_until: case tau::wff_since:
+			sub(0, pos, pos, 0); sub(1, pos, !pos, 0); return;
+		case tau::wff_release: case tau::wff_trigger:
+			sub(0, pos, !pos, 0); sub(1, pos, pos, 0); return;
+		default:
+			for (size_t i = 0; i < op.children_size(); ++i)
+				sub(i, pos, uni, 0);
+			return;
+		}
+	};
+	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
+		walk(w, true, false, 0);
+}
+
 // How far ahead `part` reads, plainly and weakly: a plain read past the end
 // of a finite trace makes its comparison false, a weak one true.
 template <NodeType node>
@@ -1825,6 +1940,7 @@ result<tref> shift_forward_references(tref fm) {
 					"since or trigger is not supported",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(p))}});
+		warn_reads_outside_trace<node>(fm, r, true, false);
 		return r.with_value(guard_reads_past_end<node>(fm));
 	}
 	// On infinite traces no read falls past the end: a starred read means
