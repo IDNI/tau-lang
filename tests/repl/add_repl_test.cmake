@@ -134,15 +134,17 @@ function(tau_repl_printf_escapes out text)
 endfunction()
 
 # add_multiline_repl_test(<name> <regex> <line1> [<line2> ...]
-#     [STDIN <printf-payload>] [FLAGS <arg>...] [NO_X] [X_FIRST]
+#     [STDIN <payload>] [FLAGS <arg>...] [NO_X] [X_FIRST]
 #     [ENV <VAR=value>...] [TIMEOUT <sec>] [FAIL_REGEX <re>] [NO_FAIL_REGEX]
 #     [REQUIRES ltlsynt|hostfs|<ba-id> ...])
 #
 # Pipes each line argument into `tau <flags> -X` as one REPL line, then a
 # trailing `q`, so a later line sees the effect of an earlier one. A case
-# that needs its exact stdin bytes passes STDIN instead of lines. NO_X drops
-# the legacy-REPL `-X` for a case that reads a spec from stdin, and X_FIRST
-# puts `-X` before the flags.
+# that needs its exact stdin bytes passes STDIN instead of lines: the bytes
+# tau reads, where \n, \xHH and \NNN stand for a newline and a byte and
+# every other character, % included, is itself. NO_X drops the legacy-REPL
+# `-X` for a case that reads a spec from stdin, and X_FIRST puts `-X` before
+# the flags.
 function(add_multiline_repl_test test_name test_regex)
 	cmake_parse_arguments(PARSE_ARGV 2 _tau "NO_X;X_FIRST;${TAU_REPL_CHECK_OPTIONS}"
 		"STDIN;${TAU_REPL_CHECK_ONE_VALUE}" "FLAGS;${TAU_REPL_CHECK_MULTI_VALUE}")
@@ -151,6 +153,14 @@ function(add_multiline_repl_test test_name test_regex)
 	else()
 		string(REPLACE ";" "\\n" _payload "${_tau_UNPARSED_ARGUMENTS}\\nq\\n")
 		set(_tau_UNPARSED_ARGUMENTS "")
+	endif()
+	# Only these three escapes read the same in printf and in the PowerShell
+	# branch below.
+	string(REGEX REPLACE "\\\\(n|x[0-9a-fA-F][0-9a-fA-F]|[0-7][0-7][0-7])" ""
+		_unescaped "${_payload}")
+	if(_unescaped MATCHES "\\\\")
+		message(FATAL_ERROR "test_repl-${test_name}: the payload holds an "
+			"escape other than \\n, \\xHH and \\NNN")
 	endif()
 	tau_repl_gate_case("test_repl-${test_name}" _payload)
 	set(_args ${_tau_FLAGS})
@@ -172,11 +182,12 @@ function(add_multiline_repl_test test_name test_regex)
 			COMMAND powershell -NoProfile -Command
 				"& { ${TAU_REPL_PS_NO_BOM} '${_ps_stdin}' | & '${TAU_LAUNCHER}' ${_ps_args} }")
 	else()
-		# The payload travels inside printf's single quotes: a single quote
-		# in it closes them, writes one as \' and opens them again. A case
-		# writes a plain quote and never this escape, which PowerShell above
-		# would hand to tau as it is.
-		string(REPLACE "'" "'\\''" _sh_payload "${_payload}")
+		# The payload travels as printf's format inside single quotes: a %
+		# is written %%, and a single quote closes the quotes, writes one as
+		# \' and opens them again. A case writes a plain quote and never this
+		# escape, which PowerShell above would hand to tau as it is.
+		string(REPLACE "%" "%%" _sh_payload "${_payload}")
+		string(REPLACE "'" "'\\''" _sh_payload "${_sh_payload}")
 		string(JOIN " " _line "printf '${_sh_payload}' |" "${TAU_RUN}" ${_args})
 		add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${_line}")
 	endif()

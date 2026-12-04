@@ -85,11 +85,17 @@ function printUsage() {
 
 // Unescapes a printf(1) format string as the shell left it in the ctest
 // command: the suite writes "\\n" so printf turns it into a newline, and the
-// command string this reads still holds the two characters.
+// command string this reads still holds the two characters. A %% is a %, as
+// add_multiline_repl_test writes the % of a payload.
 function unescapePrintf(s) {
-	return s.replace(/\\(n|t|\\|[0-7]{1,3})/g, (_, e) => (e === 'n' ? '\n'
-		: e === 't' ? '\t' : e === '\\' ? '\\'
-			: String.fromCharCode(parseInt(e, 8))));
+	return s.replace(/\\(n|t|\\|x[0-9a-fA-F]{1,2}|[0-7]{1,3})|%%/g, (m, e) => {
+		if (m === '%%') return '%';
+		if (e === 'n') return '\n';
+		if (e === 't') return '\t';
+		if (e === '\\') return '\\';
+		if (e[0] === 'x') return String.fromCharCode(parseInt(e.slice(1), 16));
+		return String.fromCharCode(parseInt(e, 8));
+	});
 }
 
 // Unescapes \" and \\ inside a double-quoted shell word (the `-e "<cmd>"`
