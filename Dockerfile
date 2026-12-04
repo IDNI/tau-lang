@@ -6,7 +6,8 @@
 # This Dockerfile contains the following stages (--target <stage>):
 # - base: contains the base system with installed system dependencies
 # - Linux branch is:
-#   - deps: dependencies (cvc5)
+#   - deps: oras, which reads the remote store, and the Python 3.14 venv the
+#     binding builds against; the store packages resolve in the *-resolve stages
 #   - linux-resolve: resolves every Linux store package once, for build and asan
 #   - build: builds tau executable and runs tests
 #   - packages: creates a release packages (deb and rpm)
@@ -21,7 +22,8 @@
 #   - runner: provides a deb based image with installed tau package
 #   - rpm-runner: provides an rpm based image with installed tau package
 # - Windows branch is:
-#   - w64-deps: dependencies built with mingw-w64 (cvc5 and boost)
+#   - w64-deps: adds wine and replaces Ubuntu's mingw-w64 with GCC 16; the
+#     Windows store packages resolve in w64-build-resolve
 #   - w64-build: builds tau executable for Windows, and (TESTS=yes) runs its suite under wine
 #   - w64-packages: creates a release packages (installer and zip file)
 # - WebAssembly branch is (see AGENTS.md's WebAssembly section for the constraints):
@@ -45,7 +47,7 @@
 # use --build-arg BUILD_PRESET="debug" for building of the debugging version (build stage)
 # use --build-arg PRESET_FAMILY="-gcc" to build and package the gcc family (build and packages stages)
 # use --build-arg TESTS="no" to skip running tests (build, w64-build, wasm-node, wasm-browser)
-# use --build-arg NIGHTLY="yes" to build a nightly package (packages and w64-packages stages)
+# use --build-arg NIGHTLY="yes" to build a nightly package (packages, w64-packages, wasm-sdk-packages and wasm-npm stages)
 
 # Use BUILD_KIT=1 (install docker-buildx) to avoid rebuilds of unnecessary stages
 
@@ -226,10 +228,10 @@ RUN --mount=type=secret,id=gh_token \
 
 FROM linux-resolve AS build-resolve
 
-# Argument NIGHTLY=yes is used to build nightly packages (works only if RELEASE=yes)
+# Argument NIGHTLY=yes builds nightly packages: VERSION becomes its first line
+# followed by -YYYY-MM-DD, the date of the build
 ARG NIGHTLY=no
 
-# if NIGHTLY is set to yes, then add .YYYY-MM-DD to the first line of the VERSION file
 RUN if [ "$NIGHTLY" = "yes" ]; then \
 	echo -n "$(head -n 1 VERSION)-$(date --iso)" > VERSION; \
 fi
@@ -552,9 +554,10 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 # ============================================================
 
 # ------------------------------------------------------------
-# Runner image
+# Runner image. The runner bases are pinned by digest, like base, so a rebuild
+# installs the package into the same system.
 
-FROM debian:trixie-slim AS runner
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runner
 
 # Copy the tau deb package
 COPY --from=packages /root/.tau/packages/*.deb /
@@ -572,9 +575,9 @@ CMD []
 # ------------------------------------------------------------
 # RPM runner image
 
-FROM fedora:40 AS rpm-runner
+FROM fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c AS rpm-runner
 
-# Copy the tau deb package
+# Copy the tau rpm package
 COPY --from=packages /root/.tau/packages/*.rpm /
 
 # Install it and remove the package
@@ -670,10 +673,10 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 	TAU_PARSER_GIT_COMMIT_HASH=${TAU_PARSER_GIT_COMMIT_HASH} \
 	TAU_PARSER_COMMIT=${TAU_PARSER_COMMIT}
 
-# Argument NIGHTLY=yes is used to build nightly packages (works only if RELEASE=yes)
+# Argument NIGHTLY=yes builds nightly packages: VERSION becomes its first line
+# followed by -YYYY-MM-DD, the date of the build
 ARG NIGHTLY=no
 
-# if NIGHTLY is set to yes, then add .YYYY-MM-DD to the first line of the VERSION file
 RUN if [ "$NIGHTLY" = "yes" ]; then \
 	echo -n "$(head -n 1 VERSION)-$(date --iso)" > VERSION; \
 fi
@@ -1104,7 +1107,8 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 	TAU_PARSER_GIT_COMMIT_HASH=${TAU_PARSER_GIT_COMMIT_HASH} \
 	TAU_PARSER_COMMIT=${TAU_PARSER_COMMIT}
 
-# if NIGHTLY is set to yes, then add .YYYY-MM-DD to the first line of the VERSION file
+# Argument NIGHTLY=yes builds nightly packages: VERSION becomes its first line
+# followed by -YYYY-MM-DD, the date of the build
 ARG NIGHTLY=no
 RUN if [ "$NIGHTLY" = "yes" ]; then \
 	echo -n "$(head -n 1 VERSION)-$(date --iso)" > VERSION; \
