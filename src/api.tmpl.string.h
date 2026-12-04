@@ -655,8 +655,11 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. Only the
 	// report is wanted here -- step()'s own value is the outputs map, not
 	// the embedded revision's verdict -- so merge it in and drop the value.
-	if (tref update = get_update<node>(i, output.value()); update)
+	if (tref update = get_update<node>(i, output.value()); update) {
+		auto written = implicit_always_update_warnings<node>(i);
 		r.merge(i.update(update));
+		for (const auto& w : written) TAU_LOG_WARNING << w;
+	}
 	else warn_if_update_dropped<node>(i, output.value());
 
 	if (pause && !auto_continue) {
@@ -823,6 +826,7 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(tref formula, get_formula(psi));
+		warn_implicit_always<node>(formula, r);
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);

@@ -12,8 +12,6 @@
 #	include "interpreter.h"
 #endif
 
-#include <iostream>
-#include <sstream>
 #include <string>
 
 using tau_api = api<node_t>;
@@ -27,16 +25,6 @@ bool warns(const report& rep) {
 		if (rep.str(n.key).find(warning_text) != std::string::npos)
 			return true;
 	return false;
-}
-
-// What @p f writes to std::cerr, where the warnings of an update go.
-template <typename F>
-std::string cerr_of(F&& f) {
-	std::ostringstream captured;
-	auto* old = std::cerr.rdbuf(captured.rdbuf());
-	f();
-	std::cerr.rdbuf(old);
-	return captured.str();
 }
 
 // The C++ run of @p spec for one step, writing o1 to a vector.
@@ -66,25 +54,20 @@ TEST_SUITE("Tau API - implicit always warning") {
 	TEST_CASE("an update without a future operator warns once") {
 		auto i = tau_api::get_interpreter("always o1[t] = 0.");
 		REQUIRE( i.has_value() );
-		result<bool> u;
-		std::string err = cerr_of([&] {
-			u = tau_api::update(i.value(), "o2[t] = 1");
-		});
+		auto u = tau_api::update(i.value(), "o2[t] = 1");
 		REQUIRE( u.has_value() );
-		const size_t first = err.find(warning_text);
-		CHECK( first != std::string::npos );
-		CHECK( err.find(warning_text, first + 1) == std::string::npos );
+		size_t n = 0;
+		for (const auto& node : u.report().nodes())
+			if (u.report().str(node.key).find(warning_text)
+				!= std::string::npos) ++n;
+		CHECK( n == 1 );
 	}
 
 	TEST_CASE("an always update does not warn") {
 		auto i = tau_api::get_interpreter("always o1[t] = 0.");
 		REQUIRE( i.has_value() );
-		result<bool> u;
-		std::string err = cerr_of([&] {
-			u = tau_api::update(i.value(), "always o2[t] = 1");
-		});
+		auto u = tau_api::update(i.value(), "always o2[t] = 1");
 		REQUIRE( u.has_value() );
-		CHECK( err.find(warning_text) == std::string::npos );
 		CHECK( !warns(u.report()) );
 	}
 }
