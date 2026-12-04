@@ -689,14 +689,17 @@ inline result<std::vector<bool>> are_tautologies(
 	return r.with_value(std::move(taut));
 }
 
-inline bool available() {
-	static const bool avail = [] {
-		auto probe = spawn_capture({"ltlsynt", "--version"}, 0,
-			[](int) { return true; });
-		return probe.has_value() ||
-			!report_has_code(probe.report(), code::not_found);
-	}();
-	return avail;
+inline bool available(int timeout_sec) {
+	// the spot-bin the answer was probed with, and the answer
+	static std::optional<std::pair<std::string, bool>> probed;
+	if (probed && probed->first == spot_bin_param) return probed->second;
+	auto probe = spawn_capture({"ltlsynt", "--version"}, timeout_sec,
+		[](int) { return true; });
+	// a tool the watchdog stopped was found
+	const bool found = probe.has_value()
+		|| !report_has_code(probe.report(), code::not_found);
+	probed.emplace(spot_bin_param, found);
+	return found;
 }
 
 } // namespace idni::tau_lang

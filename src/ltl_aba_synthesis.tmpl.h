@@ -25,10 +25,10 @@ namespace idni::tau_lang {
 // `api::set_ltl_timeout_sec`, or the environment variable TAU_LTL_TIMEOUT.
 
 // ltlsynt_available() is declared in ltl_aba.h and used throughout the test
-// suites as a doctest::skip() gate; it delegates to the backend so there is
-// exactly one PATH probe.
+// suites as a doctest::skip() gate; it delegates to the backend's one probe,
+// which runs under ltl-timeout and again when spot-bin changes.
 /** @internal @copydoc ltlsynt_available @endinternal */
-inline bool ltlsynt_available() { return available(); }
+inline bool ltlsynt_available() { return available(ltl_timeout_sec()); }
 
 // The ltlsynt options of a verdict, from ltl-synth-algo, ltl-decompose,
 // ltl-simplification and ltl-verify-strategy.

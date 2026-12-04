@@ -135,6 +135,32 @@ struct path_stubs {
 	std::string file(const std::string& name) const { return dir + "/" + name; }
 };
 
+// PATH for the lifetime of the object.
+struct path_scope {
+	std::string saved;
+	explicit path_scope(const char* path) {
+		auto old = test_env("PATH");
+		old.print_pending();
+		REQUIRE(old.has_value());
+		saved = old.value().value_or("");
+		setenv("PATH", path, 1);
+	}
+	~path_scope() { setenv("PATH", saved.c_str(), 1); }
+	path_scope(const path_scope&) = delete;
+	path_scope& operator=(const path_scope&) = delete;
+};
+
+// ltl-timeout for the lifetime of the object.
+struct ltl_timeout_scope {
+	size_t saved = ltl_timeout_sec_param;
+	explicit ltl_timeout_scope(long seconds) {
+		api<node_t>::set_ltl_timeout_sec(seconds);
+	}
+	~ltl_timeout_scope() { ltl_timeout_sec_param = saved; }
+	ltl_timeout_scope(const ltl_timeout_scope&) = delete;
+	ltl_timeout_scope& operator=(const ltl_timeout_scope&) = delete;
+};
+
 // Every ltlsynt call is logged, one line of arguments per call, to @DIR@/log.
 const char* logging_ltlsynt =
 	"#!/bin/sh\necho \"$*\" >> @DIR@/log\nexec @REAL_ltlsynt@ \"$@\"\n";
@@ -433,6 +459,32 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		INFO(report_text(r.report()));
 		CHECK_FALSE(report_has_attr(r.report(),
 			tau_lang::label::timeout));
+	}
+
+	// The probe of ltlsynt runs again when spot-bin names another folder,
+	// and ltl-timeout stops one that does not answer. PATH holds no Spot.
+	TEST_CASE("the ltlsynt probe follows spot-bin")
+	{
+		{
+			path_stubs found({{"ltlsynt",
+				"#!/bin/sh\necho 'ltlsynt (spot) 2.16.3'\n"}});
+			path_scope no_spot("/nonexistent");
+			CHECK(ltlsynt_available());
+		}
+		{
+			path_stubs none({{"autfilt", "#!/bin/sh\nexit 0\n"}});
+			path_scope no_spot("/nonexistent");
+			CHECK_FALSE(ltlsynt_available());
+		}
+		path_stubs hung({{"ltlsynt", "#!/bin/sh\nexec /bin/sleep 60\n"}});
+		path_scope no_spot("/nonexistent");
+		ltl_timeout_scope one_second(1);
+		const auto t0 = std::chrono::steady_clock::now();
+		// found, though it does not answer
+		CHECK(ltlsynt_available());
+		const double elapsed = seconds_since(t0);
+		INFO("elapsed " << elapsed << " s");
+		CHECK(elapsed < 30.0);
 	}
 }
 
