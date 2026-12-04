@@ -79,6 +79,19 @@ finite_read_test(past_operand_beside_occurrence
 finite_read_test(past_operand_other_occurrence
 	"sat G([t=0]) && G(${_c}) && G((o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))" T)
 
+# The same comparison beside a since that reads it, in one disjunction or
+# conjunction (from review; the same under either reading of a value past
+# the end of the trace).
+set(_s "(o3[t]:bv[1] = 1) S (${_c})")
+finite_read_test(past_operand_and_occurrence_in_disjunction
+	"sat G([t<=1]) && F([t=1]) && G((${_c}) || (${_s}))" T)
+finite_read_test(past_operand_and_occurrence_in_disjunction_refuted
+	"sat G([t<=1]) && F([t=1]) && G((${_c}) || (${_s})) && G(o1[t]:bv[2] != o2[t]:bv[2]) && G(o3[t]:bv[1] = 0)" F)
+finite_read_test(past_operand_and_negated_occurrence
+	"sat G([t<=1]) && F([t=1]) && G(!(${_c}) && !(${_s}))" T)
+finite_read_test(past_operand_and_occurrence_contradict
+	"sat G([t<=1]) && F([t=1]) && G((${_c}) && !(${_s}))" F)
+
 # Controls over infinite traces, unchanged.
 finite_read_test(at_last_step_infinite
 	"sat F([t=1] && o1[t]:bv[1] = o2[1]:bv[1]) && G([t<=1])" F infinite)
