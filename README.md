@@ -705,6 +705,10 @@ first time-step is always 0.
 
 A Tau specification without any temporal wrapper is implicitly assumed to be
 a `G` ("globally") statement.
+This reading is going to change: a coming release reads a specification with
+no future temporal operator at step 0 only, as TLSF and LTL do, and until then
+each command given one that reads a stream at the current step warns about it;
+write the `G` to keep the meaning.
 The same holds for each top-level conjunct, also beside temporal ones: a
 conjunct with no `always`, `sometimes`, `until`, `release` or `weak_until` (a
 bare formula, or one whose only temporal operators are `since` and
