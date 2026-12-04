@@ -9,13 +9,19 @@
 // propositional or PWR-revised, which is what lets one emitter walk one
 // representation instead of six.
 //
-// Guard convention: an edge's `guard` has one entry per input AP, in the
-// order the emitting program_desc lists its Inputs, followed by one entry
-// per FLAG-kind output field, in the order program_desc lists its Outputs
-// (a witness-kind output has no slot here — its value is a per-edge C++
-// expression baked into source, not table data; see cpp_codegen.h's
-// program_desc/edge_desc). `strategy_step` matches only the first
-// `num_inputs` entries against the caller-supplied `ap[]` — the remaining
+// Guard convention: an edge's `guard` holds three runs of entries, in this
+// order:
+//   - one per input AP, in the order the emitting program_desc lists its
+//     inputs;
+//   - one per step guard `__step_ge<k>`, in the order of
+//     program_desc::step_guard_ks: true from step k on, which step()
+//     computes from the program's own step count;
+//   - one per FLAG-kind output field, in the order program_desc lists its
+//     outputs (a witness-kind output has no slot here — its value is a
+//     per-edge C++ expression baked into source, not table data; see
+//     cpp_codegen.h's program_desc/edge_desc).
+// `strategy_step` matches only the first `num_inputs` entries, the inputs
+// and the step guards, against the caller-supplied `ap[]` — the remaining
 // entries are read by the caller, from the returned edge, to assign flag
 // outputs. -1 = must be false, 0 = don't care, +1 = must be true (matching)
 // or is-assigned (output slots).
@@ -31,7 +37,8 @@ namespace idni::tau_lang::codegen {
 
 /// @brief One outgoing transition from some state.
 struct edge {
-	/// Input match entries, then flag-output slots (see the file comment).
+	/// Input and step-guard match entries, then flag-output slots (see the
+	/// file comment).
 	std::vector<std::int8_t> guard;  // see file comment for the layout
 	/// Index of the state the transition leads to.
 	size_t dst = 0;
@@ -43,15 +50,16 @@ struct strategy {
 	size_t num_states = 0;
 	/// Index of the state a run starts in.
 	size_t initial_state = 0;
-	/// Number of leading `guard` entries that are matched against `ap[]`;
-	/// the rest are flag-output assignment slots. Needed because `edge`
-	/// carries both kinds of entry in one array and `strategy_step` cannot
-	/// otherwise tell them apart without naming the source spec's I/O split.
+	/// Number of leading `guard` entries that are matched against `ap[]`,
+	/// the inputs and the step guards; the rest are flag-output assignment
+	/// slots. Needed because `edge` carries both kinds of entry in one
+	/// array and `strategy_step` cannot otherwise tell them apart without
+	/// naming the source spec's I/O split.
 	size_t num_inputs = 0;
 	std::vector<std::vector<edge>> edges;  // edges[src] = outgoing edges
-	/// Atomic-proposition names in guard order (inputs, then flag outputs).
-	/// Empty means "unset"; revise() only compares this against the
-	/// program's own aps when it is non-empty.
+	/// Atomic-proposition names in guard order (inputs, step guards, then
+	/// flag outputs). Empty means "unset"; revise() only compares this
+	/// against the program's own aps when it is non-empty.
 	std::vector<std::string> aps;
 };
 
