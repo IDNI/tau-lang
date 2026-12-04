@@ -777,11 +777,18 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		// 	// << " (" << node_type << ")"
 		// 	<< "\n";
 		if (p_it->second > n_it->second) return true;
+		// NAND, NOR and XNOR chain left too (bf "!&" (bf & ~bf_nand)).
+		// NAND and NOR are not associative: `a !& (b !& c)` is not
+		// `(a !& b) !& c`. XNOR is, but the other grouping is another
+		// tree, and the text keeps the tree.
 		static const std::set<size_t> left_chaining = {
-			bf_shr, bf_shl, bf_add, bf_sub, bf_mod, bf_mul, bf_div };
-		// `->` and `<-` group to the right
+			bf_shr, bf_shl, bf_add, bf_sub, bf_mod, bf_mul, bf_div,
+			bf_nand, bf_nor, bf_xnor };
+		// `->`, `<-` and `<->` group to the right: the parser reads
+		// `a <-> b <-> c` as `a <-> (b <-> c)`, so `(a <-> b) <-> c`
+		// keeps its parentheses
 		static const std::set<size_t> right_chaining = {
-			wff_imply, wff_rimply };
+			wff_imply, wff_rimply, wff_equiv };
 		if (p_it->second != n_it->second) return false;
 		return right ? left_chaining.contains(pt)
 			: right_chaining.contains(pt);
@@ -1030,7 +1037,14 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					pnt, get(parent).children_size() == 2
 						&& get(parent)[1].get() == ref)
 					|| reads_as_prefix(ref, nt)
-					|| is_fallback_operand(ref, pnt)))
+					|| is_fallback_operand(ref, pnt)
+					// the grammar reads `a ? b : c ? d : e` as
+					// `a ? b : (c ? d : e)`: a conditional that is the
+					// condition of another keeps its
+					// parentheses
+					|| (pnt == wff_conditional
+						&& t.child_is(wff_conditional)
+						&& chpos.contains(parent) && chpos[parent] == 0)))
 				{
 					wraps.insert(ref), out("(");
 					last_quant_nt = nul;

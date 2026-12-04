@@ -41,10 +41,10 @@ ok	w		x G = 0 && x != 0
 ok	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
 known fixpoint echo:equiv n:equiv dnf:equiv n:sat dnf:sat	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
 # a right operand of a non-associative operator, a conditional as condition
-known grouping echo:equiv	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
-known grouping echo:equiv	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
-known grouping echo:equiv	w		(x = 0 ? T : F) ? F : T
-known grouping echo:equiv	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
+ok	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
+ok	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
+ok	w		(x = 0 ? T : F) ? F : T
+ok	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
 # left open: the type of a free variable or of a cast operand is not printed
 known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
 known types echo:tree echo:sat dnf:tree dnf:sat	w		x:bv[1] != 1 && x:bv[1] != 0
@@ -152,6 +152,6 @@ known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
 known command-name echo:unread	b		d & e & f & s	echo
 ok	w		ex x:bv[1] x<b2147483647	qelim
 known cast-operand qelim:unread	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
-known grouping explain:core	w		(T?T:F)?F:T	explain
+ok	w		(T?T:F)?F:T	explain
 known cast-operand core:unread	w		(bv[2])1:bv[1]!={1}	core
 known history-types display:differs	w		x=0. sat !%	display
