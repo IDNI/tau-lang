@@ -4540,6 +4540,29 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	return r.with_assert_check_value(true);
 }
 
+// The statements of a clause of the pointwise revision whose operator is
+// @p nt (always or sometimes): its conjuncts with that operator, a path
+// quantifier at the top of a conjunct looked through (the G of `E G p` is
+// one). An operator below another temporal operator, as the F of
+// `G (c -> F p)` or the G of `F G p`, is none: it stays in the body of the
+// statement that holds it.
+template <NodeType node>
+static trefs pwr_statements(tref clause, size_t nt) {
+	using tau = tree<node>;
+	trefs found;
+	std::function<void(tref)> collect = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_and)) {
+			collect(t[0].first());
+			collect(t[0].second());
+		} else if (t.child_is(tau::wff_E) || t.child_is(tau::wff_A))
+			collect(t[0].first());
+		else if (t.child_is(nt)) found.push_back(n);
+	};
+	collect(clause);
+	return found;
+}
+
 // The always part of a clause of the pointwise revision: its always
 // statement, or, when the clause conjoins several (`G A && G B`, which the
 // normalizer keeps apart when a body nests a temporal operator, as in
@@ -4550,17 +4573,8 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 template <NodeType node>
 static tref pwr_always_part(tref clause) {
 	using tau = tree<node>;
-	trefs alws;
-	std::function<void(tref)> collect = [&](tref n) {
-		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_and)) {
-			collect(t[0].first());
-			collect(t[0].second());
-		} else if (t.child_is(tau::wff_always)) alws.push_back(n);
-	};
-	collect(clause);
-	if (alws.size() < 2) return tau::get(clause).find_top(
-		is_child<node, tau::wff_always>);
+	trefs alws = pwr_statements<node>(clause, tau::wff_always);
+	if (alws.size() < 2) return alws.empty() ? nullptr : alws.front();
 	trefs bodies;
 	for (tref a : alws) bodies.push_back(tau::trim2(a));
 	return build_wff_always<node>(build_wff_and<node>(bodies));
@@ -4712,8 +4726,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	pwr_sat_memo memo;
 	for (tref clause : expression_paths<node>(update)) {
 		tref upd_always = pwr_always_part<node>(clause);
-		trefs upd_sometime = tau::get(clause).select_top(
-			is_child<node, tau::wff_sometimes>);
+		trefs upd_sometime = pwr_statements<node>(clause,
+			tau::wff_sometimes);
 
 		// Check if the update by itself is sat from current time point onwards
 		// taking the memory into account
@@ -4781,8 +4795,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				bodies[i] = tau::trim2(aw);
 				any_always = true;
 			}
-			alt_sometimes[i] = tau::get(alts[i]).select_top(
-				is_child<node, tau::wff_sometimes>);
+			alt_sometimes[i] = pwr_statements<node>(alts[i],
+				tau::wff_sometimes);
 		}
 
 		// Conjoin an alternative's own sometimes clauses when they
