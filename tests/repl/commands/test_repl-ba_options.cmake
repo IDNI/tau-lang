@@ -58,6 +58,18 @@ add_repl_test(ba_options-nlang_endpoint_url
 add_repl_test(ba_options-nlang_endpoint_with_dots
 	"set nlang-endpoint = \\\"https://api.anthropic.com/v1\\\""
 	"nlang-endpoint: https://api.anthropic.com/v1" NO_TRACE ENV ${_llm_env})
+# A key never travels in clear text to another host: an endpoint is https,
+# or http on this machine.
+add_repl_test(ba_options-nlang_endpoint_http_elsewhere_is_refused
+	"set nlang-endpoint = \\\"http://example.com/v1\\\""
+	"does not take the value.*name=nlang-endpoint" NO_FAIL_REGEX
+	NO_TRACE ENV ${_llm_env})
+add_repl_test(ba_options-nlang_endpoint_other_scheme_is_refused
+	"set nlang-endpoint = \\\"ftp://example.com/v1\\\""
+	"does not take the value.*name=nlang-endpoint" NO_FAIL_REGEX
+	NO_TRACE ENV ${_llm_env})
+add_env_error_test(ba_options-nlang_endpoint_env_http_elsewhere
+	TAU_NLANG_ENDPOINT=http://example.com/v1 REQUIRES nlang)
 add_repl_test(ba_options-nlang_model_with_dashes
 	"set nlang-model my_model-4.5"
 	"nlang-model: my_model-4.5" NO_TRACE ENV ${_llm_env})

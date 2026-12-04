@@ -62,13 +62,15 @@ inline const option_set nlang_option_set{ {
 		"LLM oracle API, openai or anthropic (empty = detected from the "
 		"endpoint and the keys, else openai)" },
 	{ "nlang-endpoint", "nlang", std::string{},
-		"LLM oracle API base URL (empty = the provider's)" },
+		"LLM oracle API base URL, https or http on this machine (empty = "
+		"the provider's)" },
 	{ "nlang-model", "nlang", std::string{},
 		"LLM oracle model (empty = none for openai and claude-opus-5-5 "
 		"for anthropic)" },
 	{ "nlang-api-key", "nlang", std::string{},
 		"LLM oracle API key, read back as set or unset (empty = "
-		"OPENAI_API_KEY or ANTHROPIC_API_KEY by provider)" },
+		"OPENAI_API_KEY or ANTHROPIC_API_KEY by provider, for the "
+		"provider's own endpoint only)" },
 	{ "nlang-effort", "nlang", std::string{},
 		"anthropic effort: low, medium, high, xhigh or max (empty = low "
 		"for the default model)" },
@@ -91,7 +93,9 @@ inline result<void> nlang_bind_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("nlang-provider", o.provider,
 		checked_word_codec<nlang_provider_is_valid>{ "nlang-provider" },
 		answers));
-	TAU_TRY_VOID(repo.bind("nlang-endpoint", o.endpoint, answers));
+	TAU_TRY_VOID(repo.bind("nlang-endpoint", o.endpoint,
+		checked_word_codec<llm_endpoint_is_valid>{ "nlang-endpoint" },
+		answers));
 	TAU_TRY_VOID(repo.bind("nlang-model", o.model, answers));
 	TAU_TRY_VOID(repo.bind("nlang-api-key", o.api_key,
 		nlang_secret_codec{}, hook));
