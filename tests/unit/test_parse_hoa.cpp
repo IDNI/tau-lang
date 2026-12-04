@@ -298,6 +298,44 @@ TEST_SUITE("ltlsynt verification note") {
 	}
 }
 
+// ── the AIGER circuit of ltlsynt: the outputs a controller keeps ───────────
+
+TEST_SUITE("ltlsynt AIGER circuit") {
+
+	// One input, which the one output repeats.
+	const std::string head = "aag 1 1 0 1 0\n2\n2\ni0 i\n";
+
+	TEST_CASE("a malformed output symbol is an error, not an exception") {
+		for (const std::string symbol : { "ox o\n", "o o\n", "o0\n",
+			"o99999999999999999999999 o\n", "o-1 o\n", "o5 o\n" })
+		{
+			CAPTURE(symbol);
+			std::optional<result<std::string>> r;
+			CHECK_NOTHROW(r.emplace(aiger_detail::keep_outputs(
+				head + symbol, { "o" })));
+			REQUIRE(r.has_value());
+			CHECK_FALSE(r->has_value());
+		}
+	}
+
+	// The comment section starts at the line `c`: what follows it names no
+	// input, latch or output.
+	TEST_CASE("a comment line is no symbol") {
+		const std::string aag = head + "o0 o\nc\no0 x\ni0 y\n";
+		auto r = aiger_detail::keep_outputs(aag, { "o" });
+		REQUIRE(r.has_value());
+		CHECK(r.value() == aag);
+	}
+
+	TEST_CASE("a header count larger than the text is a truncated circuit") {
+		std::optional<result<std::string>> r;
+		CHECK_NOTHROW(r.emplace(aiger_detail::keep_outputs(
+			"aag 1 1 0 18446744073709551615 0\n2\n", { "o" })));
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r->has_value());
+	}
+}
+
 // ── a strategy is checked against its formula ──────────────────────────────
 
 TEST_SUITE("ltlsynt strategy check") {
