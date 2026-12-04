@@ -155,3 +155,4 @@ ok	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
 ok	w		(T?T:F)?F:T	explain
 ok	w		(bv[2])1:bv[1]!={1}	core
 known history-types display:differs	w		x=0. sat !%	display
+ok	b		{<:c>:sbf = 0}:tau	echo
