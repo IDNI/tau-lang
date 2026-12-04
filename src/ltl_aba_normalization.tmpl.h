@@ -3695,15 +3695,33 @@ tref rewrite_past_over_future(tref fm, bool at_start) {
 	if (!has_past_operators<node>(fm)) return fm;
 	// The identities for `always` at the root read it from step 0: a past
 	// operator under it sees every step from 0 on, and so does the `W` or
-	// the `G` that replaces it only when asked at 0. A formula that reads a
-	// lookback starts its always statements at the deepest one, k (README
-	// "Lookback initialization"), while `O ψ` there still sees the steps
-	// before k, so `G(β || O ψ)` asked from k is no `β W ψ` asked at k:
-	// `realizable G(([t >= 1] && i1[t-1] = 1) || O(F [t = 0]))` became F.
-	// Such a formula keeps its `always`, for the past testers. The written
-	// lookback decides, before an identity drops one.
-	const bool always_at_start = at_start
-		&& body_max_lookback<node>(fm) == 0;
+	// the `G` that replaces it only when asked at 0. The always statements
+	// of a formula, with its bare conjuncts, start together at the deepest
+	// lookback k they read (README "Lookback initialization"), while `O ψ`
+	// there still sees the steps before k, so `G(β || O ψ)` asked from k is
+	// no `β W ψ` asked at k: `realizable G(([t >= 1] && i1[t-1] = 1) ||
+	// O(F [t = 0]))` became F. Such a formula keeps its `always`, for the
+	// past testers. A top-level sometimes, until, release or weak until is
+	// a clause of its own, whose lookback does not move that start. The
+	// written lookback decides, before an identity drops one.
+	int_t k = 0;
+	std::function<void(tref)> always_part = [&](tref n) {
+		const auto& t = tree<node>::get(n);
+		if (t.child_is(tree<node>::wff_and)) {
+			for (size_t i = 0; i < t[0].children_size(); ++i)
+				always_part(t[0].child(i));
+			return;
+		}
+		if (t.child_is(tree<node>::wff_parenthesis))
+			return always_part(t[0].first());
+		if (t.child_is(tree<node>::wff_sometimes)
+			|| t.child_is(tree<node>::wff_until)
+			|| t.child_is(tree<node>::wff_release)
+			|| t.child_is(tree<node>::wff_weak_until)) return;
+		k = std::max(k, body_max_lookback<node>(n));
+	};
+	if (at_start) always_part(fm);
+	const bool always_at_start = at_start && k == 0;
 	// every identity removes a past operator and adds none
 	for (;;) {
 		tref next = rewrite_past_over_future_rec<node>(fm, at_start,

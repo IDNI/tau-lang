@@ -35,7 +35,16 @@ once_start_test(covered_output_sat
 once_start_test(covered_historically_sat
 	"sat G(([t >= 1] && o1[t-1]:bv[1] = 1) || H(G [t >= 1])) && G(o1[t]:bv[1] = 0)" F)
 
+# the lookback that moves the start sits in another always statement
+once_start_test(lookback_in_another_always
+	"realizable G(([t >= 1] && i1[t-1]:bv[1] = 1) || O(F [t = 0])) && G(o1[t]:bv[1] = i1[t]:bv[1])" T)
+
 # Controls: read from step 0, the identities still apply.
+# A sometimes clause is a clause of its own, so its lookback leaves the
+# always part at step 0: the identity still applies (without it the past
+# testers bound the verdict from two sides and answer UNKNOWN here).
+once_start_test(lookback_only_in_sometimes
+	"realizable G((o1[t]:bv[1] = 1) || O(F(i1[t]:bv[1] = 1))) && F(o2[t-1]:bv[1] = 1)" T)
 once_start_test(at_zero_input_realizable
 	"realizable G((i1[t]:bv[1] = 1) || O(F [t = 0]))" T)
 once_start_test(at_zero_input_unrealizable
