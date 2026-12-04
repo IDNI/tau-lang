@@ -78,12 +78,12 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
  *
  * Rewrites bitvector formulas into equivalent Boolean formulas containing
  * existentially quantified variables and predicates. Only supports a limited
- * set of bitvector operations, and is all-or-nothing: one atom it cannot
- * blast (an unsupported operation or predicate) leaves the WHOLE formula
- * unchanged, carrying a warning/info report explaining why, rather than
- * mixing blasted and unblasted bv atoms in one result; a genuine internal
- * failure (a non-terminating rewrite) instead carries no value and an error
- * report.
+ * set of bitvector operations, and is all-or-nothing: one bitvector atom it
+ * cannot blast (an unsupported operation or predicate) leaves the WHOLE
+ * formula unchanged, carrying a warning/info report explaining why, rather
+ * than mixing blasted and unblasted bv atoms in one result; a genuine
+ * internal failure (a non-terminating rewrite) instead carries no value and
+ * an error report. An atom of another algebra is kept as it is.
  *
  * See implementation in bv_predicate_blasting.tmpl.h and its companion
  * files bv_predicate_blasting_logic.tmpl.h,
@@ -93,8 +93,8 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
  * @tparam node Node type
  * @param term The formula to blast
  * @return The formula with predicates blasted; @p term unchanged (still a
- * value, with a warning/info report) if any atom could not be blasted, or
- * no value at all (with an error report) on internal failure.
+ * value, with a warning/info report) if any bitvector atom could not be
+ * blasted, or no value at all (with an error report) on internal failure.
  *
  * @par Example
  * @code{.cpp}

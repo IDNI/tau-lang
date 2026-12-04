@@ -1974,9 +1974,9 @@ TEST_SUITE("bvmul and bvdiv: constants that take the longer paths") {
 	}
 }
 
-// A formula that also holds atoms of another algebra: an ordering of
-// another algebra is rebuilt as it is while the bv atom blasts, and an
-// equality over another algebra's variables declines the whole formula.
+// A formula that also holds atoms of another algebra: an ordering, an
+// interval, an equality or a disequality of another algebra is rebuilt as
+// it is while the bv atom blasts.
 static tref blast_typed_no_hooks(const std::string& sample) {
 	auto wff = parse_wff_no_hooks(sample);
 	if (!wff) return nullptr;
@@ -2019,13 +2019,22 @@ TEST_SUITE("bv predicate blasting: atoms of other algebras") {
 	}
 #endif
 
-	TEST_CASE("an equality over another algebra declines the whole formula") {
-		tref wff = parse_wff_or_fail(
-			"a:sbf = b:sbf && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4]");
-		REQUIRE(wff);
-		auto blasted = bv_predicate_blasting<node_t>(wff);
-		REQUIRE(blasted.has_value());
-		CHECK(blasted.value() == wff);
+	TEST_CASE("an equality or a disequality of another algebra is kept while the bv atom blasts") {
+		for (const char* rel : { "=", "!=" }) {
+			INFO("relation: " << rel);
+			tref wff = parse_wff_or_fail(std::string("a:sbf ") + rel
+				+ " b:sbf && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4]");
+			REQUIRE(wff);
+			REQUIRE(tau::get(wff).find_top(is<node_t, tau::bf_add>));
+			auto blasted = bv_predicate_blasting<node_t>(wff);
+			REQUIRE(blasted.has_value());
+			CHECK(!tau::get(blasted.value()).find_top(is<node_t, tau::bf_add>));
+			for (const std::string name : { "a", "b" })
+				CHECK(tau::get(blasted.value()).find_top([&name](tref n) {
+					return is<node_t, tau::variable>(n)
+						&& get_var_name<node_t>(n) == name;
+				}));
+		}
 	}
 }
 
