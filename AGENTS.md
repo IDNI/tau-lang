@@ -234,7 +234,10 @@ order: libstdc++, libc++ and MSVC give different values. Hash order is
 observable in printed output. `tests/unit/test_hash_order.cpp` pins tree hashes
 and printed orders, so a platform that orders differently fails there. Every
 other test compares with `matches_wff_mod_and_or` / `matches_bf_mod_and_or`
-(`tests/test_helpers.h`) rather than pinning a spelling.
+(`tests/test_helpers.h`) rather than pinning a spelling. They compare trees up
+to the order and the grouping of the operands of one and/or connective; the
+types of the nodes and the directions of the streams count, so an expected
+formula spells every type that is not the default one.
 
 ## Running Tests
 
