@@ -46,8 +46,11 @@ To build against an edited parser, edit `external/parser` and reconfigure: the
 builds a new parser package from it.
 `TAU_STORE_KEEP` sets how many entries stay per dependency and variant, by last use
 (default 2; 0 disables eviction). The variant is the manifest `target`, `compiler_id`
-and `cxxflags`, so a configure for one target never evicts the package of another. Normal CI only reads the remote (`packages: read`); the trusted
-`deps-store.yml` on `devel` and `main` is the only publisher (`./dev store-publish`).
+and `cxxflags`, so a configure for one target never evicts the package of another. Test Release publishes each package as soon as a job
+has built it, when a writer pushes to `devel` or runs it by hand on `devel` or `main`, and a manual run
+that names a commit publishes only one that `devel` or `main` holds (`scripts/ci/publish-guard.sh`);
+every other run only reads the remote. `deps-store.yml` is a manual bootstrap: dispatched on any
+branch, it builds the default branch and publishes every package (`./dev store-publish`).
 The target in the id names the platform the package runs on: `linux-x86_64`
 (Linux x86_64), `linux-arm64` (Linux arm64, native or cross from x86),
 `windows-x86_64-mingw` (MinGW), `wasm32-emscripten`,

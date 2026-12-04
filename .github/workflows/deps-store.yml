@@ -30,8 +30,11 @@ permissions:
 # commit as its title (scripts/ci/name-run.sh).
 run-name: "${{ github.event_name == 'workflow_dispatch' && (inputs.title || format('{0}: naming the run', github.workflow)) || github.event_name == 'schedule' && format('{0}: nightly', github.workflow) || format('{0}: {1}', github.workflow, github.event.head_commit.message || github.ref_name) }}"
 
+# One group whatever the branch of the dispatch, since every run builds the
+# default branch: a second run waits for the first and finds its packages
+# published instead of building them again.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}
   cancel-in-progress: false
 
 env:
