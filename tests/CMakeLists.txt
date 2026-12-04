@@ -656,15 +656,15 @@ endif ()
 
 #
 # The budgets, switches and BA options of the wasm library
-# (bindings/js/tests/budgets.js). Needs no native tau.
+# (bindings/js/tests/budgets.js). Needs no native tau. It runs as `npm test`
+# runs it: the package's copy (tau_js_package_assets), with no TAU_WASM_JS,
+# loads the package's tau.js.
 #
 if (EMSCRIPTEN AND TAU_BUILD_BINDING_JS)
 	enable_testing()
 	add_test(NAME js_budgets
-		COMMAND "${NODE_EXECUTABLE}"
-			"${PROJECT_SOURCE_DIR}/bindings/js/tests/budgets.js")
+		COMMAND "${NODE_EXECUTABLE}" "${PROJECT_BINARY_DIR}/tests/budgets.js")
 	set_tests_properties(js_budgets PROPERTIES
-		ENVIRONMENT "TAU_WASM_JS=${PROJECT_BINARY_DIR}/tau.js"
 		TIMEOUT 120
 		LABELS node_only)
 endif ()

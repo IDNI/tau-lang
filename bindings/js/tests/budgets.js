@@ -14,12 +14,13 @@
 // budget's is the one of
 // test_repl-run_cmd-value_past_constant_size_budget.
 //
-// Needs no native binary.
+// Needs no native binary. Without TAU_WASM_JS it loads the tau.js of the
+// package it is copied into (<package>/tests), as `npm test` runs it.
 
 const path = require('path');
 
 const WASM_JS = process.env.TAU_WASM_JS
-	|| path.join(__dirname, '..', '..', '..', 'build', 'emscripten', 'tau.js');
+	|| path.join(__dirname, '..', 'tau.js');
 
 let failed = false;
 let checked = 0;
