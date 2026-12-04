@@ -99,6 +99,21 @@ class TestReleaseConcurrency(unittest.TestCase):
         self.assertIsNone(re.search(r"^concurrency:", text, re.M))
 
 
+class RegistryLogins(unittest.TestCase):
+    """The registry token reaches oras through stdin: on the command line,
+    any process of the runner could read it while oras runs."""
+
+    def test_every_oras_login_reads_the_token_from_stdin(self):
+        logins = [(path.name, line.strip()) for path in sorted(WORKFLOWS.glob("*.yml"))
+                  for line in path.read_text().splitlines() if "oras login" in line]
+        self.assertGreater(len(logins), 0)
+        for name, line in logins:
+            with self.subTest(workflow=name, line=line):
+                self.assertIn("--password-stdin", line)
+                self.assertNotRegex(line, r"\s(-p|--password)[\s=]")
+                self.assertNotIn("${{", line)
+
+
 class Releases(unittest.TestCase):
     """A draft release has no tag, and publishing it creates the tag at its
     target: the commit that built the packages, not the head of main then."""
