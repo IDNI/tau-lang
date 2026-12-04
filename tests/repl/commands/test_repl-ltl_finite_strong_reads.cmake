@@ -110,7 +110,7 @@ strong_read_test(fixed_input_step_one_guarded_starred
 	"realizable G([t >= 2] || i1[1*]:bv[1] = 1)" T)
 strong_read_test(latched_starred
 	"sat G([t = 0]) && G(o1[1*]:bv[1] = 1 || F([t = 1]))" T)
-set(_c "o1[t]:bv[2] = o2[1*]:bv[2]")
+set(_c "o1[t]:bv[1] = o2[1*]:bv[1]")
 strong_read_test(past_operand_beside_occurrence_starred
 	"sat G([t = 0]) && G(${_c}) && G((${_c}) S (o4[t]:bv[1] = 1))" T)
 strong_read_test(past_operand_other_occurrence_starred
