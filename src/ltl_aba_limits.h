@@ -515,16 +515,9 @@ inline constexpr const char* ltl_alive_prop = "__alive";
 /// the normalizer later does to the comparison itself.
 inline constexpr const char* ltl_alive_stream = "o__ltl_alive";
 
-/// The hidden output streams `o__ltl_has<k>`, each 1 at every step of a
-/// finite trace that has step k (`G(o__ltl_has<k>[t] = 1 <-> F([t >= k]))`):
-/// whether a fixed step exists does not depend on the step that reads it,
-/// so a comparison with a fixed read k is guarded by a read of it at the
-/// current step, also inside a past operator.
-inline constexpr const char* ltl_has_stream_prefix = "o__ltl_has";
-
 /// Whether @p name is a hidden stream of the finite-trace guards.
 inline bool is_ltl_guard_stream(const std::string& name) {
-	return name == ltl_alive_stream || name.starts_with(ltl_has_stream_prefix);
+	return name == ltl_alive_stream;
 }
 
 /**

@@ -295,3 +295,11 @@ add_repl_test(ltl_finite_strong_reads-normalized_read_finite_decided_infinite
 	"n G(o1[t+1]:bv[1] != 0). set ltl-semantics infinite. sat %1 && G(o1[t]:bv[1] = 0)"
 	"%2: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "%2: T" REQUIRES ltlsynt bv)
+
+# From the seventh review: the system may end the trace on an input it reads
+# before a fixed step, so a fixed read's guard says nothing about the end
+# before the trace gets there.
+strong_read_test(fixed_read_end_chosen_on_input
+	"realizable F([t = 1]) && G([t = 1] -> (i1[t]:bv[1] = 1 <-> F([t = 2]))) && G(o3[2]:bv[1] != 0)" T)
+strong_read_test(fixed_read_missing_ends_on_input
+	"realizable F([t = 1]) && G(([t = 1] && i1[t]:bv[1] = 0) -> F([t = 2])) && G(([t = 1] && i1[t]:bv[1] = 1) -> o1[2]:bv[1] != o1[2]:bv[1])" T)
