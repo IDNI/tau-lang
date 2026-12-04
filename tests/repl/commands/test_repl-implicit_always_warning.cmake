@@ -57,6 +57,13 @@ add_multiline_repl_test(implicit_always_warning-run_update_warns
 	STDIN "disable benchmarks\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0).\\no2[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${_iaw_once}")
 
+# A rule of type tau on an input that is no update is a value: no warning,
+# at no step.
+add_multiline_repl_test(implicit_always_warning-run_input_rule_is_silent
+	"o1\\[0\\] *:= [^\n]*o2\\[t\\]:sbf[^\n]*\n.*o1\\[2\\] *:= "
+	STDIN "disable benchmarks\\nrun 3 steps G(o1[t] = i1[t]).\\no2[t]:sbf = 1.\\no2[t]:sbf = 1.\\no2[t]:sbf = 1.\\nq\\nq\\n"
+	FAIL_REGEX "${_iaw_none}")
+
 # A specification file warns when it runs, and gen when it generates the
 # program; a call of a definition without a future operator is a bare
 # conjunct, and one of a definition written with G is not.
