@@ -485,12 +485,14 @@ inline size_t and_or_wrapper_nt(size_t nt) {
 }
 
 // Structural key for t. At an and/or node, operands sort at every nesting
-// level, since their order carries no meaning. A bf_eq between two bare
-// variables (is_bare_variable_operand) sorts its pair the same way, since
-// that orientation is only a content-hash tie-break. Every other node keeps
-// its child order, since there the orientation is canonical and a
-// violation of it must still fail. Post-order, so every child key is ready
-// when its parent is visited.
+// level, since their order carries no meaning, and an operand of the same
+// connective splices its own operands in (associativity); an operand of the
+// other connective keeps its key, so nesting across the two connectives
+// counts. A bf_eq between two bare variables (is_bare_variable_operand)
+// sorts its pair the same way, since that orientation is only a
+// content-hash tie-break. Every other node keeps its child order, since
+// there the orientation is canonical and a violation of it must still fail.
+// Post-order, so every child key is ready when its parent is visited.
 inline std::string canonicalize_tref(tref t) {
 	if (!t) return "-";
 	std::unordered_map<tref, std::string> key;
@@ -520,7 +522,8 @@ inline std::string canonicalize_tref(tref t) {
 				if (cd.value.nt == wrapper
 					&& cd.children_size() == 1)
 						c = cd.only_child();
-				if (auto it = chain.find(c); it != chain.end())
+				auto it = chain.find(c);
+				if (it != chain.end() && tau::get(c).value.nt == nt)
 					ops.insert(ops.end(),
 						it->second.begin(),
 						it->second.end());

@@ -108,6 +108,39 @@ TEST_SUITE("matches_tree_mod_and_or") {
 		CHECK_FALSE(matches_wff_mod_and_or(fm, "x = 0 || y = 0 || z = 0"));
 	}
 
+	// ── nesting across connectives ──────────────────────────────────────
+	// An operand of the same connective splices in (associativity); one of
+	// the other connective keeps its own place, so the pairs below differ.
+
+	TEST_CASE("negative: a disjunction under a conjunction is no conjunct list") {
+		tref fm = tau::get("x = 0 && (y = 0 || z = 0)", parse_wff()).value_or(nullptr);
+		CHECK_FALSE(matches_wff_mod_and_or(fm, "x = 0 && y = 0 && z = 0"));
+	}
+
+	TEST_CASE("negative: a conjunction under a disjunction is no disjunct list") {
+		tref fm = tau::get("(x = 0 && y = 0) || z = 0", parse_wff()).value_or(nullptr);
+		CHECK_FALSE(matches_wff_mod_and_or(fm, "x = 0 || y = 0 || z = 0"));
+	}
+
+	TEST_CASE("negative: exclusive or does not match its complement") {
+		tref fm = tau::get("(x = 0 && y != 0) || (x != 0 && y = 0)",
+			parse_wff()).value_or(nullptr);
+		CHECK_FALSE(matches_wff_mod_and_or(fm,
+			"(x = 0 && y = 0) || (x != 0 && y != 0)"));
+	}
+
+	TEST_CASE("negative: a bf or under a bf and is no product of three") {
+		tref fm = tau::get("x & (y | z)", parse_bf()).value_or(nullptr);
+		CHECK_FALSE(matches_bf_mod_and_or(fm, "x & y & z"));
+	}
+
+	TEST_CASE("a nested chain of the same connective still matches") {
+		tref fm = tau::get("(x = 0 && y = 0) && z = 0", parse_wff()).value_or(nullptr);
+		CHECK(matches_wff_mod_and_or(fm, "x = 0 && (y = 0 && z = 0)"));
+		tref bf = tau::get("x & (y & z)", parse_bf()).value_or(nullptr);
+		CHECK(matches_bf_mod_and_or(bf, "(x & y) & z"));
+	}
+
 	// ── what a failed comparison prints ─────────────────────────────────
 	// doctest prints the result of a comparison when its check fails: the
 	// actual formula, the expected one and both keys.
