@@ -303,118 +303,73 @@ auto variable_order_for_simplification = [](tref l, tref r) {
 	} else return false; // unreachable: handled by the guard above
 };
 
+/// The key atm_formula_order_for_simplification compares: the free io
+/// variables of an atom, the lowest and highest step of those at a fixed
+/// step (its initial conditions), and the deepest and shallowest lookback of
+/// the others.
+struct simplification_atom_key {
+	size_t io = 0;
+	std::optional<int_t> first_step, last_step;
+	std::optional<int_t> deepest, shallowest;
+};
+
+/// The simplification_atom_key of @p atom.
+template <NodeType node>
+simplification_atom_key simplification_atom_key_of(tref atom) {
+	simplification_atom_key k;
+	for (tref v : get_free_vars<node>(atom)) {
+		if (!is_io_var<node>(v)) continue;
+		++k.io;
+		if (is_io_initial<node>(v)) {
+			const int_t t = get_io_time_point<node>(v);
+			k.first_step = std::min(k.first_step.value_or(t), t);
+			k.last_step = std::max(k.last_step.value_or(t), t);
+		} else {
+			const int_t s = get_io_var_shift<node>(v);
+			k.deepest = std::max(k.deepest.value_or(s), s);
+			k.shallowest = std::min(k.shallowest.value_or(s), s);
+		}
+	}
+	return k;
+}
+
 /**
  * @brief Comparator for the BDD variable order used during simplification of a
  * formula. It is used with std::stable_sort in order to preserve initial order
  * in the found BDD variables.
+ *
+ * Atoms without io variables come last. An atom with an initial condition
+ * (an io variable at a fixed step) comes before one without; among those
+ * with one, the lowest step comes first, then the lowest highest step;
+ * among those without, the deepest lookback comes first, then the deepest
+ * shallowest one. Ties go to the atom with fewer io variables.
  * @tparam node Type of tree node
  */
 template<NodeType node>
 auto atm_formula_order_for_simplification = [](tref l, tref r) {
-	// Order is decided by three factors
-	// 1) lowest time points in free variables have priority, then
-	// 2) lowest highest time points in free variables and last
-	// 3) number of free io variables
 	// boole_normal_form's is_atomic admits bf_eq, bf_lt and bf_lteq, so all
 	// three reach this comparator (a bv `<` is not expanded by the
 	// construction hooks and survives intact). Ordering only reads free
 	// variables, which every atom kind has.
 	DBG(assert(is_atomic_bdd_var<node>(l));)
 	DBG(assert(is_atomic_bdd_var<node>(r));)
-	// For l
-	std::pair<bool, int_t> low_t_l {true, 0}, high_t_l {true, 0};
-	bool is_high_init = false;
-	const trefs& free_vars_l = get_free_vars<node>(l);
-	size_t io_free_var_size_l = 0;
-	for (tref v : free_vars_l) {
-		if (!is_io_var<node>(v)) continue;
-		++io_free_var_size_l;
-		if (is_io_initial<node>(v)) {
-			const int_t t = get_io_time_point<node>(v);
-			if (low_t_l.second >= t) {
-				low_t_l.first = false;
-				low_t_l.second = t;
-			}
-			if (high_t_l.second <= t || !is_high_init) {
-				high_t_l.first = false;
-				high_t_l.second = t;
-				is_high_init = true;
-			}
-		} else {
-			if (low_t_l.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					low_t_l.second < t)
-					low_t_l.second = t;
-			 if (high_t_l.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					high_t_l.second > t || !is_high_init) {
-					high_t_l.second = t;
-					is_high_init = true;
-				}
-		}
-	}
-	// For r
-	std::pair<bool, int_t> low_t_r {true, 0}, high_t_r {true, 0};
-	is_high_init = false;
-	const trefs& free_vars_r = get_free_vars<node>(r);
-	size_t io_free_var_size_r = 0;
-	for (tref v : free_vars_r) {
-		if (!is_io_var<node>(v)) continue;
-		++io_free_var_size_r;
-		if (is_io_initial<node>(v)) {
-			const int_t t = get_io_time_point<node>(v);
-			if (low_t_r.second >= t) {
-				low_t_r.first = false;
-				low_t_r.second = t;
-			}
-			if (high_t_r.second <= t || !is_high_init) {
-				high_t_r.first = false;
-				high_t_r.second = t;
-				is_high_init = true;
-			}
-		} else {
-			if (low_t_r.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					low_t_r.second < t)
-					low_t_r.second = t;
-			if (high_t_r.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					high_t_r.second > t || !is_high_init) {
-					high_t_r.second = t;
-					is_high_init = true;
-				}
-		}
-	}
-	// Check that both have io variables
-	if (io_free_var_size_l == 0)
-		return false;
-	if (io_free_var_size_r == 0) {
-		return true;
-	}
-	// l and r both have at least one io variable
-	if (low_t_l.first < low_t_r.first) return true;
-	if (low_t_r.first < low_t_l.first) return false;
-	// Here low_t_l.first == low_t_r.first
-	if (low_t_l.first) {
-		// No initial condition, so higher lookback wins
-		if (low_t_l.second > low_t_r.second) return true;
-		if (low_t_r.second > low_t_l.second) return false;
-		// Here lookback is same, compare highest time point
-		// We also know that no initial condition is present
-		if (high_t_l.second > high_t_r.second) return true;
-		if (high_t_r.second > high_t_l.second) return false;
-		// Here lookback is also same
-		return io_free_var_size_l < io_free_var_size_r;
+	const simplification_atom_key a = simplification_atom_key_of<node>(l);
+	const simplification_atom_key b = simplification_atom_key_of<node>(r);
+	if (a.io == 0) return false;
+	if (b.io == 0) return true;
+	if (a.first_step.has_value() != b.first_step.has_value())
+		return a.first_step.has_value();
+	if (a.first_step) {
+		if (*a.first_step != *b.first_step)
+			return *a.first_step < *b.first_step;
+		if (*a.last_step != *b.last_step)
+			return *a.last_step < *b.last_step;
 	} else {
-		// Compare initial conditions
-		if (low_t_l.second < low_t_r.second) return true;
-		if (low_t_r.second < low_t_l.second) return false;
-		// Smallest initials are same, compare highest, also initial conditions by assumption
-		if (high_t_l.second < high_t_r.second) return true;
-		if (high_t_r.second < high_t_l.second) return false;
-		// Here highest initials are same
-		return io_free_var_size_l < io_free_var_size_r;
+		if (*a.deepest != *b.deepest) return *a.deepest > *b.deepest;
+		if (*a.shallowest != *b.shallowest)
+			return *a.shallowest > *b.shallowest;
 	}
+	return a.io < b.io;
 };
 
 /**
