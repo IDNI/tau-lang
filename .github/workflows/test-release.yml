@@ -943,8 +943,13 @@ jobs:
           submodules: recursive
 
       # The environment job saved this key for the same commit. An exact hit
-      # holds every package, so configure never reads the remote.
+      # holds every package, so configure never reads the remote. The entry
+      # can be evicted while the job waits for a runner: then an older entry
+      # comes back if there is one, configure reads what the store lacks
+      # from the registry (TAU_STORE_REMOTE, logged in below), and builds
+      # only what the registry lacks too.
       - name: Restore the dependency store (~/.tau/store)
+        id: cache-store
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -952,7 +957,18 @@ jobs:
             !~/.tau/store/*/*.claim
             !~/.tau/store/*/*.staging-*
           key: tau-store-macos-x86_64-${{ env.TARGET }}
-          fail-on-cache-miss: true
+          restore-keys: |
+            tau-store-macos-x86_64-
+
+      - name: Report a miss of the store cache
+        if: steps.cache-store.outputs.cache-hit != 'true'
+        env:
+          KEY: ${{ steps.cache-store.outputs.cache-primary-key }}
+          MATCHED: ${{ steps.cache-store.outputs.cache-matched-key }}
+        run: |
+          msg="The store cache $KEY was not found; restored: ${MATCHED:-nothing}. Configure reads the missing packages from the registry."
+          echo "::notice::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
       # No Spot from brew: its Intel bottle is older than the 2.16 whose
       # `ltlsynt --semantics=Moore` the ltl-witness game needs, so the store
@@ -963,7 +979,7 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
           ./dev dep-python-venv
 
-      - name: Install oras for the compiler cache
+      - name: Install oras for the compiler cache and the store
         run: ./dev dep-oras
 
       - name: Log in to the registry
@@ -1141,8 +1157,13 @@ jobs:
           submodules: recursive
 
       # The environment job saved this key for the same commit. An exact hit
-      # holds every package, so configure never reads the remote.
+      # holds every package, so configure never reads the remote. The entry
+      # can be evicted while the job waits for a runner: then an older entry
+      # comes back if there is one, configure reads what the store lacks
+      # from the registry (TAU_STORE_REMOTE, logged in below), and builds
+      # only what the registry lacks too.
       - name: Restore the dependency store (~/.tau/store)
+        id: cache-store
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -1150,7 +1171,18 @@ jobs:
             !~/.tau/store/*/*.claim
             !~/.tau/store/*/*.staging-*
           key: tau-store-macos-arm64-${{ env.TARGET }}
-          fail-on-cache-miss: true
+          restore-keys: |
+            tau-store-macos-arm64-
+
+      - name: Report a miss of the store cache
+        if: steps.cache-store.outputs.cache-hit != 'true'
+        env:
+          KEY: ${{ steps.cache-store.outputs.cache-primary-key }}
+          MATCHED: ${{ steps.cache-store.outputs.cache-matched-key }}
+        run: |
+          msg="The store cache $KEY was not found; restored: ${MATCHED:-nothing}. Configure reads the missing packages from the registry."
+          echo "::notice::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install the binding venv, spot, coreutils, and ccache
         run: |
@@ -1158,7 +1190,7 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
           ./dev dep-python-venv
 
-      - name: Install oras for the compiler cache
+      - name: Install oras for the compiler cache and the store
         run: ./dev dep-oras
 
       - name: Log in to the registry
