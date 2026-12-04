@@ -23,7 +23,7 @@ set(_finite_read_fail
 function(finite_read_test name cmd verdict)
 	set(_env ENV TAU_LTL_SEMANTICS=finite)
 	if(ARGN STREQUAL "infinite")
-		set(_env "")
+		set(_env ENV TAU_LTL_SEMANTICS=infinite)
 	endif()
 	add_repl_test(ltl_finite_fixed_read-${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
@@ -63,6 +63,21 @@ finite_read_test(input_predicted_always
 	"realizable G(o1[t]:bv[1] = i1[1]:bv[1]) && F([t=1])" F)
 finite_read_test(before_capture_unequal
 	"sat F([t=0] && o1[t]:bv[1] = o2[1]:bv[1]) && F([t=1]) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 1" F)
+
+# A comparison under a since or trigger is split into the values of its
+# fixed step; the same comparison outside it reads its held copy. On the
+# one-step trace the value of step 1 does not exist, and both read it alike,
+# whatever the left operand of the since: the split was applied to every
+# occurrence and gave F with the comparison on the left, T without. Today a
+# value past the end of the trace leaves an obligation true and a witness
+# false (README "Finite traces (LTLf)"), so both are T; under the ruling of
+# 2 December that such a comparison is false, which the engine does not
+# implement yet, both would be F.
+set(_c "o1[t]:bv[2] = o2[1]:bv[2]")
+finite_read_test(past_operand_beside_occurrence
+	"sat G([t=0]) && G(${_c}) && G((${_c}) S (o4[t]:bv[1] = 1))" T)
+finite_read_test(past_operand_other_occurrence
+	"sat G([t=0]) && G(${_c}) && G((o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))" T)
 
 # Controls over infinite traces, unchanged.
 finite_read_test(at_last_step_infinite
