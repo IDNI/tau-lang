@@ -168,7 +168,8 @@ nlang_ba::fptr llm_parse_decomposition(const std::string& response,
 std::string llm_json_string(const std::string& s) {
 	static const char* hex = "0123456789abcdef";
 	std::string out = "\"";
-	for (unsigned char c : s) {
+	for (char ch : s) {
+		const auto c = static_cast<unsigned char>(ch);
 		switch (c) {
 		case '"':  out += "\\\""; break;
 		case '\\': out += "\\\\"; break;
@@ -180,7 +181,7 @@ std::string llm_json_string(const std::string& s) {
 				out += "\\u00";
 				out += hex[c >> 4];
 				out += hex[c & 15];
-			} else out += static_cast<char>(c);
+			} else out += ch;
 		}
 	}
 	return out + "\"";

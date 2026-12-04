@@ -2337,7 +2337,7 @@ interpreter<node>::step(const assignment<node>& values)
 	// so a step at the same time point again does not read them.
 	struct memory_undo {
 		assignment<node>& memory;
-		std::vector<std::pair<tref, tref>> undo; // key, previous or null
+		std::vector<std::pair<tref, tref>> undo{}; // key, previous or null
 		bool committed = false;
 		void set(tref k, tref v) {
 			auto it = memory.find(k);
