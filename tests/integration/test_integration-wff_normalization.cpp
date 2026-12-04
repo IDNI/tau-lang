@@ -118,6 +118,15 @@ TEST_SUITE("squeeze_absorb") {
 		tref res = squeeze_absorb<node_t>(fm);
 		CHECK(tau::get(res).to_str() == "o2[0]:tau != 0 && o1[4]:tau = o1[3]:tau && (o2[2]:tau != 0 || o2[1]:tau = 0 || o1[3]:tau != o1[1]:tau) && (o2[1]:tau != 0 || o2[2]:tau = 0) && (o2[2]:tau = 0 || o2[3]:tau = 0 && o1[4]:tau != o1[2]:tau)");
 	}
+	// The `y = 0` below the negation is no fact of the conjunction that
+	// holds it: assumed in the disjunction, it would leave `u = 0` there.
+	TEST_CASE("a conjunction below a negation adds no assumption outside it") {
+		const char* sample = "!(y = 0 && w != 0) && (y != 0 || u = 0).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		REQUIRE(tau::get(fm).find_top(is<node_t, tau::wff_neg>) != nullptr);
+		tref res = squeeze_absorb<node_t>(fm);
+		CHECK(are_nso_equivalent<node_t>(fm, res));
+	}
 }
 
 TEST_SUITE("boole_normal_form") {
