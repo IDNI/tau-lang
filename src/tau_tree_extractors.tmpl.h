@@ -1454,6 +1454,22 @@ static bool reads_outside_trace(tref n, bool guards = true) {
 // a Boolean algebra (sbf, tau) `<=` is the equation `x & y' = 0`, strong
 // like `<`, `>` and `>=`; there the forms written with `!` are negations.
 template <NodeType node>
+static bool comparison_is_totally_ordered(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.has_child()) return false;
+	const auto& op = t[0];
+	for (size_t i = 0; i < op.children_size(); ++i) {
+		const size_t type = find_ba_type<node>(op.child(i));
+		if (!type) continue;
+		if (pack_type_is_non_aba_omcat<node>(type)) return true;
+		auto nm = get_ba_type_name<node>(type);
+		if (nm.has_value() && nm.value().starts_with("bv")) return true;
+	}
+	return false;
+}
+
+template <NodeType node>
 static bool is_negated_comparison(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
@@ -1466,7 +1482,7 @@ static bool is_negated_comparison(tref n) {
 		|| nt == tau::bf_gteq || nt == tau::bf_ngteq
 		|| nt == tau::bf_interval;
 	if (!order) return false;
-	if (order_is_total<node>(t[0].first(), t[0].second()))
+	if (comparison_is_totally_ordered<node>(n))
 		return nt == tau::bf_lteq || nt == tau::bf_gteq
 			|| nt == tau::bf_nlt || nt == tau::bf_ngt
 			|| nt == tau::bf_interval;
@@ -1611,7 +1627,10 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 {
 	using tau = tree<node>;
 	if (!fm || (!past_end && !lookbacks)) return;
-	std::set<std::string> warned;
+	// A formula passes here more than once (the parser, the api's
+	// inference, a decision): each read is named once per session.
+	static thread_local std::set<std::string> warned;
+	if (warned.size() > 4096) warned.clear();
 	auto clock_of = [](tref n) -> int_t {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.child_is(tau::constraint)) return -1;
@@ -1644,7 +1663,7 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 					"clock ([t > 0] -> ...)";
 			if (why.empty()) continue;
 			const std::string s = TAU_TO_STR(v);
-			if (!warned.insert(s).second) continue;
+			if (!warned.insert(s + why).second) continue;
 			r.warning(s + " is asked at every step here and " + why,
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(c))}});
