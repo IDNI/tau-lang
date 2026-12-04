@@ -2134,12 +2134,16 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	// value past the end of the trace reads alike whatever the past
 	// operator holds.
 	subtree_map<node, tref> split_in_past;
-	tref outside_past = nullptr;
-	if (ltl_finite_decision && !past.empty()) {
-		subtree_map<node, tref> erase;
-		for (tref p : past) erase[p] = tau::_T();
-		outside_past = rewriter::replace<node>(fm, erase);
-	}
+	// whether @p c occurs in @p n outside every since and trigger: a walk,
+	// not a rewrite, which hooks could fold (G(c || T) to T)
+	std::function<bool(tref, tref)> outside_past = [&](tref n, tref c) {
+		if (tau::subtree_equals(n, c)) return true;
+		if (is_past(n)) return false;
+		const auto& t = tau::get(n);
+		for (size_t i = 0; i < t.children_size(); ++i)
+			if (outside_past(t.child(i), c)) return true;
+		return false;
+	};
 	for (tref c : comparisons) {
 		if (std::ranges::any_of(past, [&](tref p) {
 			return !ltl_finite_decision || contains<node>(p, c);
@@ -2164,7 +2168,7 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 					continue;
 				}
 				split_in_past[c] = split;
-				if (!contains<node>(outside_past, c)) continue;
+				if (!outside_past(fm, c)) continue;
 			} else if (later && ltl_finite_decision)
 				return r.with_error(code::unsupported_operation,
 					"a forward reference [t+k] in a clause with since or "
