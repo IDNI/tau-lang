@@ -1,7 +1,8 @@
 // test_page_render.js - ide.js on a fake page: markdown, of the help pages or
 // of a model's answer, carries no element or attribute that runs script or
-// loads a resource, a click runs only the actions the page's controls name,
-// and the help search reads every entry of the help list.
+// loads a resource; a click runs only the actions the page's controls name;
+// the help search reads every entry of the help list; an example opens in a
+// tab; and the keys the help lists do what it says.
 //
 // Run from the repository root: node ide/test_page_render.js
 // (ide/test_page_render.py runs it under unittest when node is installed).
@@ -191,6 +192,26 @@ tests['Ctrl+C in the REPL input interrupts the session, unless text is selected'
     assert.deepStrictEqual(sent, [{ type: 'interrupt' }]);
   } finally {
     IDE.repl.session = null;
+  }
+};
+
+tests['an example opens in a tab of its own'] = async () => {
+  const real = { addTabUI: IDE.addTabUI, switchTab: IDE.switchTab };
+  const asked = [];
+  context.fetch = async (url) => {
+    asked.push(url);
+    return { json: async () => ({ name: 'demo_1.1-x.tau', content: 'sat T.\n' }) };
+  };
+  IDE.addTabUI = () => {};
+  IDE.switchTab = (id) => { IDE.activeTab = id; };
+  try {
+    await IDE.loadExampleFile({ name: 'demo_1.1-x.tau' });
+    assert.deepStrictEqual(asked, ['/api/examples/demo_1.1-x.tau']);
+    const tab = IDE.tabs[IDE.activeTab];
+    assert.deepStrictEqual([tab.name, tab.content], ['demo_1.1-x.tau', 'sat T.\n']);
+  } finally {
+    Object.assign(IDE, real);
+    delete context.fetch;
   }
 };
 
