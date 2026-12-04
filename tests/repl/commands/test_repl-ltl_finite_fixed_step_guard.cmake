@@ -64,6 +64,18 @@ finite_guard_test(larger_numeral_input
 # ask whether the trace reaches its step
 finite_guard_test(large_numeral_ends_at_zero
 	"sat G([t = 0] || [t > 1000] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0)" T)
+# Controls from review: an instance of a step before the fixed step still
+# binds every trace that has its step, and the input of step 0 exists on
+# every trace (wrong T on the first two commits of this branch).
+finite_guard_test(instance_before_fixed_step_one
+	"realizable G([t >= 1] || (i1[0]:bv[1] = 1 && o1[1]:bv[1] = 1))" F)
+finite_guard_test(instance_before_fixed_step_three
+	"realizable G([t = 2] || (i1[0]:bv[1] = 1 && o1[3]:bv[1] = 1))" F)
+finite_guard_test(instance_before_fixed_step_two_copy
+	"realizable G([t = 1] || i1[0]:bv[1] = 1 && o1[2]:bv[1] = 1) && G(o1[t]:bv[1] = i1[t]:bv[1])" F)
+# a fixed step past the end of the trace is read as on every trace
+finite_guard_test(fixed_input_step_three
+	"realizable G(i1[3]:bv[1] = 1)" F)
 # Controls over infinite traces, unchanged.
 finite_guard_test(input_infinite
 	"realizable G([t = 0] || i1[0]:bv[1] = 1)" F infinite)

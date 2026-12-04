@@ -2456,13 +2456,19 @@ static result<std::string> apply_step_counter_encoding(
 	// its positional atoms are fixed, so only its time constraints vary:
 	// each kind is constant past its numeral, so the steps up to the
 	// largest numeral and the one after it cover every step.
-	// The guard is asked at step km, where the counter equals km. Over
-	// finite traces the instance of step s binds only a trace that has
-	// step s and step km: the guard is appended to the skeleton after its
-	// LTLf translation (read_over_finite_traces), so it reads the alive
-	// proposition itself. Without that, `G([t = 0] || i1[0] = 1)` asked
-	// its step-1 instance of a trace the system ends at step 0.
-	auto guard_skel = [&](tref C, int_t km) -> result<std::string> {
+	// The guard is asked at step km, where the counter equals km and the
+	// positional atoms are read. Over finite traces the instance of step s
+	// binds exactly the traces that have step s: the guard is appended to
+	// the skeleton after its LTLf translation (read_over_finite_traces),
+	// so it reads the alive proposition itself. An instance of a step s
+	// below km is asked at step s and reads the atoms km - s steps later
+	// (@p before); one of a step s from km on is asked at km and reads
+	// whether the trace has step s. Without that, `G([t = 0] || i1[0] = 1)`
+	// asked its step-1 instance of a trace the system ends at step 0. A
+	// value of a step past the end is read as on every trace.
+	auto guard_skel = [&](tref C, int_t km, std::string& before)
+		-> result<std::string>
+	{
 		result<std::string> rr;
 		int_t last = -1;
 		for (tref ctn : tau::get(C).select_top(is<node, tau::constraint>)) {
@@ -2470,12 +2476,9 @@ static result<std::string> apply_step_counter_encoding(
 			last = std::max(last, get_payload_int<node>(
 				ct[0][0].is(tau::num) ? ct[0][0] : ct[0][1]));
 		}
-		// the trace has step s, read at step km
-		auto alive_at = [&](int_t s) {
-			std::string a = ltl_alive_prop;
-			for (int_t i = km; i < std::max(s, km); ++i)
-				a = "X(" + a + ")";
-			return a;
+		auto next = [](std::string x, int_t n) {
+			for (int_t i = 0; i < n; ++i) x = "X(" + x + ")";
+			return x;
 		};
 		std::string out;
 		// over finite traces an instance binds from its earliest step: a
@@ -2488,8 +2491,15 @@ static result<std::string> apply_step_counter_encoding(
 			if (ltl_finite_decision) {
 				// an instance that always holds binds nothing
 				if (s == "1" || !seen.insert(s).second) continue;
-				s = "(" + alive_at(last < 0 ? km : ctn_step) + " -> "
-					+ s + ")";
+				// with no time constraint the one instance is step 0's
+				const int_t at = last < 0 ? 0 : ctn_step;
+				if (at < km) {
+					before += " & G((" + minterm(at) + ") -> ("
+						+ std::string(ltl_alive_prop) + " -> "
+						+ next(s, km - at) + "))";
+					continue;
+				}
+				s = "(" + next(ltl_alive_prop, at - km) + " -> " + s + ")";
 			}
 			if (last < 0) { out = std::move(s); break; }
 			out += (out.empty() ? "" : " & ") + s;
@@ -2576,8 +2586,9 @@ static result<std::string> apply_step_counter_encoding(
 
 		// Guard the whole conjunct (its Boolean shape, atoms substituted
 		// with their resolved props) at k_max.
-		TAU_TRY(std::string guarded, guard_skel(C, km));
-		extra += " & G((" + minterm(km) + ") -> " + guarded + ")";
+		std::string before;
+		TAU_TRY(std::string guarded, guard_skel(C, km, before));
+		extra += " & G((" + minterm(km) + ") -> " + guarded + ")" + before;
 	}
 
 	if (!latch_atoms.empty()) {
