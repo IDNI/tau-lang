@@ -876,7 +876,10 @@ under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
 keeps its later start too: `G(o1[t+1] = 1)` constrains `o1` from step 1 and
 leaves `o1[0]` free. A forward reference in a clause with `S` or `T`
 is refused, since a past operator reads before the clause starts, and so is
-one in the offsets of a recurrence relation.
+one in the offsets of a recurrence relation. On finite traces a forward
+reference is not rewritten: each comparison reads its value ahead at its own
+step, and a value past the end of the trace makes it false (see
+[Finite traces (LTLf)](#finite-traces-ltlf)).
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
@@ -1018,6 +1021,16 @@ operators read only the steps where it holds. The constraints tau adds to the
 propositional skeleton (between atoms, between the steps of a stream, the
 testers of `S` and `T`) hold on every step.
 
+A comparison reads values of the trace. Where one of them lies past the end
+of the trace (`i1[t+1]` at the last step, `o2[1]` on a trace of one step), an
+atomic comparison (`=`, `<`, `<=`, `>`, `>=`) is false, as with the strong
+next of LTL on finite traces, and a negated one (`!=`, `!<`, `!<=`, `!>`,
+`!>=`), which abbreviates the negation of the atomic one, is true. So
+`o2[1] = 0` and `o2[1] != 0` are not complements there, while `o2[1] != 0`
+and `!(o2[1] = 0)` are the same, and `o2[1] >= 0` is false where `!(o2[1] < 0)`
+is true. A starred read is weak: `i1[t+1*]` or `o2[1*]` makes an atomic
+comparison true past the end (and a negated one false).
+
 A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an
 `always` asks nothing there, and a `sometimes` or `until` has no witness.
@@ -1029,8 +1042,12 @@ sat (G(F(o1[t]:bv[1] = 0))) && (G(F(o1[t]:bv[1] = 1)))
 -- infinite: F, finite: T (at the last step both read o1)
 valid (G(F(o1[t]:bv[1] = 1))) -> (F(G(o1[t]:bv[1] = 1)))
 
--- infinite: F, finite: T (the trace ends before an input must be predicted)
+-- F in both: at the last step the comparison reads i1 past the end
 realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])
+
+-- infinite: F, finite: T (the trace ends before an input must be predicted,
+-- and a starred read past the end leaves the comparison true)
+realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])
 
 -- F in both: the witness has to be a step of the trace
 realizable F(i1[t-1]:bv[1] = 1)
@@ -2929,13 +2946,20 @@ communication with the outside world, so to speak.
 We currently have two kinds of them: input streams and output streams.
 The syntax is given by
 
-`stream_variable => name "[" index "]"`
+`stream_variable => name "[" index ["*"] "]"`
 
 where `name` is a sequence of letters, numbers and `_` starting with a letter, and
 `index` is defined in subsection
 [Functions and predicates](#functions-and-predicates).
 Hence, `o1[t]`, `i1[t]`, `sensor[t]` and `log_out[t-1]` are all valid stream
 variables.
+
+A `*` after the index marks a weak read. It matters only where the read falls
+outside the trace, past the end of a finite trace (see
+[Finite traces (LTLf)](#finite-traces-ltlf)): there a plain read makes its
+comparison false, and a starred one, `o1[t+1*]` or `o1[3*]`, true. On
+infinite traces a starred read means the same as a plain one. A starred read
+before the current step (`o1[t-1*]`) is not supported yet.
 
 Whether a stream is an input or an output is determined in one of two ways:
 
