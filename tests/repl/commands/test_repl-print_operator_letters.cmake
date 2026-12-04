@@ -34,3 +34,8 @@ add_repl_test(print_operator_letters-stream_name_after_G
 	"Go1:sbf := out console. (Go1[0]:sbf) = 0" "%1: [(]Go1\\[0\\]:sbf[)] = 0")
 # control: G2 reads as one name, 2 starts no term
 add_repl_test(print_operator_letters-G2_keeps_the_spelling "(G2) = 0" "%1: G2 = 0")
+# a prefix word that a name completes: `always1 = 0` reads as `always 1 = 0`
+add_repl_test(print_operator_letters-word_ends_inside_a_name
+	"a l w a y s1 = 0" "%1: alway&s1 = 0[\r\n]")
+add_repl_test(print_operator_letters-word_ends_inside_a_name_reads_back
+	"a l w a y s1 = 0. sat (%1)" "%2: T[\r\n]")

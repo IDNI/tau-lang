@@ -543,7 +543,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			"H", "F", "always", "sometimes", "once", "historically" };
 		return words.contains(s);
 	};
-	// whether @p name begins with a prefix word and goes on after it
 	// whether @p name begins with a prefix word and goes on with what can
 	// start a term (a letter, `0`, `1`): `G1` reads as `always 1`, `Gx` as
 	// `always x`, `Go1[0]` as `always o1[0]`; `G2` reads as one name
@@ -1054,6 +1053,34 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		// clear tracking of the child position
 		auto chpos_end = [&chpos, &parent]() { chpos.erase(parent); };
 
+		// The name the text of the right operand @p n of a conjunction
+		// starts with: its first conjunct, through the complements
+		// written after it
+		auto next_name = [&](tref n) {
+			while (true) {
+				const auto& c = get(n);
+				if (c.child_is(bf_and) || c.child_is(bf_neg))
+					n = c[0][0].get();
+				else break;
+			}
+			bool call = false;
+			return leading_name(n, call);
+		};
+		// Whether the text @p head that starts a formula and is a part of
+		// a longer prefix word becomes that word with the name @p next
+		// written after it without a sign: `alway` and `s1` spell
+		// `always1`, read as `always 1`
+		auto completes_prefix_word = [](const std::string& head,
+			const std::string& next)
+		{
+			if (head.empty() || next.empty()) return false;
+			const std::string s = head + next;
+			for (const std::string w : { "always", "sometimes", "once",
+				"historically" })
+				if (head.size() < w.size()
+					&& s.compare(0, w.size(), w) == 0) return true;
+			return false;
+		};
 		switch (pnt) {
 			case bf_and:
 				// Text that starts a formula and is a prefix word so far
@@ -1062,8 +1089,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// follows, a space included: such a conjunction keeps
 				// its sign.
 				if (!pretty_printer_charvar
-					|| (is_prefix_word(since_wff_head)
-						&& since_wff == since_wff_head.size()))
+					|| (since_wff == since_wff_head.size()
+						&& (is_prefix_word(since_wff_head)
+						|| completes_prefix_word(since_wff_head,
+							next_name(p[1].get())))))
 						out("&");
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
