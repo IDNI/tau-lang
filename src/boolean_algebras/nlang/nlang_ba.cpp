@@ -206,6 +206,13 @@ result<std::string> llm_query(const std::string& prompt) {
 		headers = curl_slist_append(headers, h.c_str());
 
 	curl_easy_setopt(curl, CURLOPT_URL, req.url.c_str());
+	// http and https only, the schemes nlang-endpoint takes
+#if LIBCURL_VERSION_NUM >= 0x075500
+	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+#else
+	curl_easy_setopt(curl, CURLOPT_PROTOCOLS,
+		(long) (CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
 	curl_easy_setopt(curl, CURLOPT_POST, 1L);
 	curl_easy_setopt(curl, CURLOPT_POSTFIELDS, req.body.c_str());
 	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
