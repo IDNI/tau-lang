@@ -25,13 +25,15 @@
 #              different trees the same, a captured name for one;
 #   X:core     a core of explain or unrealizable_core read back is not
 #              unrealizable (`realizable P` is not F);
-#   X:sat      for a formula whose `sat F` answers, `sat P` does not answer
-#              the same;
+#   X:typed    the result printed with --print-types, or P read alone and
+#              printed with --print-types, does not answer;
+#   X:sat      `sat P` does not answer as `sat F` does: the same verdict, or
+#              no verdict for both (an UNKNOWN, an unresolved call);
 #   X:session  the command prints another P in a second fresh tau or after
 #              unrelated commands (the owner's determinism rule);
 #   display:differs  the answers of the line change with -c and -H.
 # The expectation is `ok`, or `known <cause> X:symptom ...`: the observed
-# symptoms must be exactly those listed, so an unrelated failure does not
+# symptoms must be exactly those listed (in any order), so an unrelated failure does not
 # satisfy a mark, and a fix that removes a symptom must remove its mark.
 #
 # Usage: cmake -DTAU=<tau> -DCORPUS=<tsv> [-DFIRST=<n>] [-DLAST=<n>]
@@ -236,9 +238,12 @@ while(TRUE)
 	set(_seen "")   # symptoms observed, ` path:symptom` each
 	set(_notes "")  # what was printed, for the report
 
+	# the answer of `sat F`; `none` when it gives no verdict, which `sat P`
+	# must then not give either
 	set(_satF "")
 	if(_kind STREQUAL "w" AND NOT _paths STREQUAL "display")
 		rt_run(_s "" "${_pre}sat ${_fm}")
+		set(_satF "none")
 		if(_s_ok AND _s_n EQUAL 1)
 			set(_satF "${_s_1}")
 		endif()
@@ -257,6 +262,13 @@ while(TRUE)
 					endforeach()
 				endif()
 				if(_answers STREQUAL "")
+					# the plain run must answer: four identical failures
+					# are no round trip
+					if(NOT _r_ok OR _r_n LESS 1)
+						string(APPEND _seen " display:input")
+						string(APPEND _notes "\n  display: does not answer:${_r_why}")
+						break()
+					endif()
 					set(_answers "${_a}")
 					set(_plain "${_a}")
 				elseif(NOT _a STREQUAL _plain)
@@ -279,7 +291,13 @@ while(TRUE)
 		string(APPEND _notes "\n  ${_path}: `${_P}`")
 		# the stored result, with every type
 		rt_run(_t "--print-types true" "${_pre}${_c}")
-		set(_RT "${_t_${_t_n}}")
+		set(_RT "")
+		if(NOT _t_ok OR NOT _t_n EQUAL _r_n)
+			string(APPEND _seen " ${_path}:typed")
+			string(APPEND _notes " (with --print-types it does not answer:${_t_why})")
+		else()
+			set(_RT "${_t_${_t_n}}")
+		endif()
 
 		# determinism: a second fresh tau, and after unrelated commands
 		set(_same TRUE)
@@ -312,9 +330,14 @@ while(TRUE)
 			string(APPEND _notes " reprints as `${_b_1}`")
 		endif()
 		rt_run(_bt "--print-types true" "${_pre}${_P}")
+		if(NOT _bt_ok OR NOT _bt_n EQUAL 1)
+			string(APPEND _seen " ${_path}:typed")
+			string(APPEND _notes " read alone with --print-types it does not answer:${_bt_why}")
+			set(_bt_1 "")
+		endif()
 		rt_canon(_x "${_bt_1}")
 		rt_canon(_y "${_RT}")
-		if(NOT _x STREQUAL _y)
+		if(NOT _x STREQUAL _y AND NOT _RT STREQUAL "" AND NOT _bt_1 STREQUAL "")
 			string(APPEND _seen " ${_path}:tree")
 			string(APPEND _notes " reads back as `${_bt_1}`, the result is `${_RT}`")
 		endif()
@@ -340,15 +363,17 @@ while(TRUE)
 				string(APPEND _seen " ${_path}:equiv")
 				string(APPEND _notes " not equivalent (${_v_1}${_v_why})")
 			endif()
-			# when sat of the formula answers, sat of the text must
-			# answer the same (a formula that sat cannot decide, an
-			# UNKNOWN, has nothing to compare)
+			# sat of the text answers as sat of the formula: the same
+			# verdict, or none for both
 			if(_kind STREQUAL "w" AND NOT _satF STREQUAL "")
 				rt_run(_q "" "${_pre}sat ${_P}")
-				if(NOT _q_ok OR NOT _q_n EQUAL 1
-						OR NOT _q_1 STREQUAL _satF)
+				set(_satP "none")
+				if(_q_ok AND _q_n EQUAL 1)
+					set(_satP "${_q_1}")
+				endif()
+				if(NOT _satP STREQUAL _satF)
 					string(APPEND _seen " ${_path}:sat")
-					string(APPEND _notes " sat `${_q_1}`, of the formula `${_satF}`")
+					string(APPEND _notes " sat `${_satP}`, of the formula `${_satF}`")
 				endif()
 			endif()
 		endif()
@@ -364,8 +389,15 @@ while(TRUE)
 	elseif(NOT _expect STREQUAL "ok")
 		message(SEND_ERROR "line ${_index}: expectation `${_expect}` is neither ok nor known")
 	endif()
-	string(STRIP "${_want}" _want)
-	string(STRIP "${_seen}" _seen)
+	# as sets: the order of the marks is free (symptoms hold no brackets,
+	# so list commands are safe here)
+	foreach(_v _want _seen)
+		string(STRIP "${${_v}}" _l)
+		string(REPLACE " " ";" _l "${_l}")
+		list(SORT _l)
+		list(REMOVE_DUPLICATES _l)
+		string(REPLACE ";" " " ${_v} "${_l}")
+	endforeach()
 	if(RECORD)
 		message(STATUS "line ${_index}\t${_seen}\t${_fm}${_notes}")
 	elseif(NOT _seen STREQUAL _want)
