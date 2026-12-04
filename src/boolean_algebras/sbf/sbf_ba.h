@@ -61,10 +61,21 @@ inline sbf_ba sbf_splitter_one() { return bdd_handle<Bool>::htrue->splitter(spli
 inline sbf_ba normalize_sbf(const sbf_ba& elem) { return elem; }
 
 /**
+ * @brief The constants parse_sbf has built, by source text and charvar mode.
+ *
+ * Each entry holds the bdd handle of its constant. Every tree sweep,
+ * tree::clear_caches and api::reset empty the cache, so it keeps no bdd node
+ * alive past them; a source parsed again gives the same constant.
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::map<std::pair<std::string, bool>, std::variant<BAs...>>& sbf_parse_cache();
+
+/**
  * @brief Parse @p src as an SBF constant.
  *
- * Results are cached per source string and charvar mode, except one built on
- * an exhausted BDD node table. Initializes the BDD library if needed.
+ * Results are kept in sbf_parse_cache, except one built on an exhausted BDD
+ * node table. Initializes the BDD library if needed.
  * @param src Source text of the constant.
  * @return The constant with the sbf type, or a `parse_error` (also for a
  * parse without an sbf expression, or an internal error for an unknown

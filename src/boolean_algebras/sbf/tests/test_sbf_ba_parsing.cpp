@@ -256,6 +256,27 @@ TEST_SUITE("sbf charvar mode") {
 		CHECK(parse_and_unpack(ss.str().c_str()) == parity);
 	}
 
+	// The cache holds the bdd handle of each constant it keeps. Emptied by
+	// the tree caches and by a reset, it keeps no node alive past them,
+	// and a source parsed again is the same constant.
+	TEST_CASE("the parse cache is emptied with the tree caches and by reset") {
+		using pack_node = node<tau_ba<bv, sbf_ba>, bv, sbf_ba>;
+		auto& cache = sbf_parse_cache<tau_ba<bv, sbf_ba>, bv, sbf_ba>();
+		auto a = parse_and_unpack("p1 & p2 & p3");
+		parse_and_unpack("p1 | p4");
+		parse_and_unpack("p2 ^ p5");
+		CHECK(cache.size() >= 3);
+		const auto held = a.use_count();
+		tree<pack_node>::clear_caches();
+		CHECK(cache.empty());
+		CHECK(a.use_count() == held - 1);
+		CHECK(parse_and_unpack("p1 & p2 & p3") == a);
+		CHECK(cache.size() == 1);
+		run_reset_hooks();
+		CHECK(cache.empty());
+		CHECK(parse_and_unpack("p1 & p2 & p3") == a);
+	}
+
 	TEST_CASE("a constant of 512 DNF clauses prints in Shannon form") {
 		std::string src;
 		for (int k = 1; k <= 9; ++k)
