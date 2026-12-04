@@ -379,7 +379,7 @@ add_repl_test(cli-no_charvar_prints_conjunction
 # make_cli drops ASCII 22 (Ctrl-V) from a line: "&\026&" reads as "&&"
 add_multiline_repl_test(cli-ctrl_v_is_dropped "%1[^:]*: F"
 	NO_FAIL_REGEX STDIN "sat x = 0 &\\026& x != 0\\nq\\n")
-# --ltl-guard-max-cubes lands in the global `get ltlguardmaxcubes` reads
+# --ltl-guard-max-cubes lands in the global `get ltl-guard-max-cubes` reads
 add_repl_test(cli-ltl_guard_max_cubes_flag "get ltl-guard-max-cubes"
 	"ltl-guard-max-cubes: *3" FLAGS --ltl-guard-max-cubes 3)
 # a spec file that does not parse is reported and the run ends
