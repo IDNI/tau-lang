@@ -126,3 +126,24 @@ TEST_SUITE("hash order") {
 }
 
 #endif // TAU_USE_PORTABLE_HASH
+
+// A name hashes through tau_string_hash in both settings of
+// TAU_USE_PORTABLE_HASH, as the names of nonterminals and types do.
+TEST_SUITE("hash of names") {
+
+	TEST_CASE("a name node hashes its text through tau_string_hash") {
+		tref fm = tau::get("x = 0", parse_wff()).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		tref name = tau::get(fm).find_top([](tref n) {
+			return tau::get(n).is_string(); });
+		REQUIRE(name != nullptr);
+		const auto& v = tau::get(name).value;
+		std::uint64_t seed = 0;
+		idni::hash_combine(seed, nt_hash_of_name(node_t::name(v.nt)));
+		idni::hash_combine(seed, ba_types<node_t>::name_hash(v.ba_type));
+		idni::hash_combine(seed, static_cast<bool>(v.ext));
+		idni::hash_combine(seed,
+			tau_string_hash(tau::get(name).get_string()));
+		CHECK_EQ(v.hash, seed);
+	}
+}
