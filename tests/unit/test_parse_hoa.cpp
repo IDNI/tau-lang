@@ -917,4 +917,19 @@ TEST_SUITE("spawn_capture") {
 
 } // TEST_SUITE("spawn_capture")
 
+// ── the gate of the cases that need ltlsynt ────────────────────────────────
+
+// Whether ltlsynt runs, as a case that needs it sees it: while the cases
+// register, before main() binds the options from the environment.
+static const bool ltlsynt_gate = ltlsynt_available();
+
+TEST_SUITE("ltlsynt gate") {
+
+	// A case that needs ltlsynt skips when the gate says no, so the gate
+	// must find the Spot that the options name (TAU_SPOT_BIN).
+	TEST_CASE("a case that needs ltlsynt sees the Spot of the options") {
+		CHECK(ltlsynt_gate == ltlsynt_available());
+	}
+}
+
 
