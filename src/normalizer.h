@@ -265,7 +265,8 @@ result<bool> has_no_boolean_combs_of_models(tref n);
  * Wraps all free variables of `n` with existential quantifiers, normalizes via
  * `normalize_non_temp`, and returns `true` if the result is `T`. A
  * conjunction of `capture = 0` / `capture != 0` atoms, one free capture each,
- * is decided directly without normalization; the option
+ * of a type that is a Boolean algebra (no non-ABA omega-categorical one), is
+ * decided directly without normalization; the option
  * `lean-decide-crosscheck` runs the normalization as well and
  * reports an `internal_error` if the two disagree.
  * @tparam node Tree node type.

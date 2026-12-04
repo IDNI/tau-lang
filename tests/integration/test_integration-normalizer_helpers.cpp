@@ -230,6 +230,57 @@ TEST_SUITE("non-temporal satisfiability predicates") {
 			CHECK( are_nso_equivalent<node_t>(res, fm) );
 		}
 	}
+
+	// An atom `$c = 0` or `$c != 0` over a capture of the type, built
+	// without the hooks, which would fold `$c = 0 && $c != 0` themselves.
+	static tref capture_atom(const char* name, size_t type, bool eq) {
+		use_hooks_guard<node_t> hooks_off(false);
+		tref c = tau::get_typed(tau::bf, tau::get(tau::capture, name), type);
+		return eq ? tau::build_bf_eq_0(c) : tau::build_bf_neq_0(c);
+	}
+
+	static tref conjunction(tref a, tref b) {
+		use_hooks_guard<node_t> hooks_off(false);
+		return tau::build_wff_and(a, b);
+	}
+
+	TEST_CASE("the capture shortcut decides a conjunction of capture atoms") {
+		const size_t type = tau_type_id<node_t>();
+		CHECK( lean_capture_conjunction_sat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("d", type, false)))
+			== std::optional<bool>(true) );
+		CHECK( lean_capture_conjunction_sat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("c", type, false)))
+			== std::optional<bool>(false) );
+	}
+
+	// lean-decide-crosscheck normalizes as well, and fails on a
+	// disagreement.
+	TEST_CASE("the normalization agrees with the capture shortcut") {
+		const size_t type = tau_type_id<node_t>();
+		const bool saved = lean_decide_crosscheck_param;
+		lean_decide_crosscheck_param = true;
+		auto sat = is_non_temp_nso_satisfiable<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("d", type, false)));
+		auto unsat = is_non_temp_nso_satisfiable<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("c", type, false)));
+		lean_decide_crosscheck_param = saved;
+		REQUIRE( sat.has_value() );
+		CHECK( sat.value() );
+		REQUIRE( unsat.has_value() );
+		CHECK( !unsat.value() );
+	}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	// The rule of the shortcut holds in a Boolean algebra; a variable of a
+	// non-ABA omega-categorical type is a point, which its algebra decides.
+	TEST_CASE("the capture shortcut leaves a type of points to its algebra") {
+		const size_t qlt = find_ba_type<node_t>(
+			spec_or_fail("x:qlt < {1}:qlt."));
+		CHECK( !lean_capture_conjunction_sat<node_t>(
+			capture_atom("c", qlt, true)).has_value() );
+	}
+#endif // TAU_PACK_HAS_BA_QLT
 }
 
 // --- fold_trivial_quantifiers: the wff_neg branch added for NZ-9 -------------
