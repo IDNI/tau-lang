@@ -1015,6 +1015,13 @@ template <NodeType node>
 result<bool> has_free_vars(tref fm);
 
 /**
+ * @brief The free variables of the specification @p spec as written
+ * (spec_free_variable_names), with the global definitions it calls.
+ */
+template <NodeType node>
+std::vector<std::string> spec_free_variables(tref spec);
+
+/**
  * @brief Update formula @p f to reflect time point @p t.
  *
  * Free function (no interpreter state read, hence unmemoized): shared by

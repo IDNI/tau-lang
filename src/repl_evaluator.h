@@ -280,10 +280,11 @@ private:
 	/// @brief Normalize the formula or term in @p n.
 	tref normalize_cmd(const tt& n);
 	/// @brief Decide the specification in @p n with @p decide, one of
-	/// sat, unsat, valid, realizable and unrealizable of the api.
+	/// sat, unsat, valid, realizable and unrealizable of the api. A
+	/// specification command (@p spec) refuses free variables first.
 	/// @return T or F.
 	template <typename F>
-	tref verdict_cmd(const tt& n, F&& decide);
+	tref verdict_cmd(const tt& n, F&& decide, bool spec = false);
 	/// @brief The unrealizable core of the specification in @p n, for
 	/// `unrealizable_core` and `explain`.
 	/// @return The core; nullopt once the command is answered: the spec was
@@ -400,6 +401,14 @@ private:
 	/// a stream at a fixed position before step 0.
 	/// @return True when @p fm is rejected; false for a null @p fm.
 	bool reject_unsupported_spec(tref fm) const;
+	/// @brief The command argument @p arg as written: a history reference
+	/// is the entry it names; nullptr when there is none.
+	tref written_arg(tref arg) const;
+	/// @brief Specification gate: print an error naming the free variables
+	/// of the argument @p arg as written (spec_free_variables). A term is
+	/// left to the command, which refuses it or compiles it.
+	/// @return True when @p arg is rejected.
+	bool reject_free_variables(tref arg) const;
 
 	/// @brief Execute `fragment ltl|ctl_star` from @p n.
 	void fragment_cmd(const tt& n);
