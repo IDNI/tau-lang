@@ -189,6 +189,30 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 				ltl_alive_stream), type),
 			build_bf_t_type<node>(type))));
 	}
+	// The guards of fixed reads read o__ltl_has<k>, 1 at every step of a
+	// trace that has step k.
+	{
+		std::set<std::string> has_names;
+		for (tref v : tau::get(fm).select_all(is<node, tau::io_var>)) {
+			const std::string nm = get_var_name<node>(v);
+			if (nm.starts_with(ltl_has_stream_prefix)) has_names.insert(nm);
+		}
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		use_hooks_guard<node> hooks_off(false);
+		for (const auto& nm : has_names) {
+			const auto k = parse_whole_integer<int_t>(
+				nm.substr(std::string(ltl_has_stream_prefix).size()));
+			if (!k) continue;
+			fm = tau::build_wff_and(fm, tau::build_wff_always(
+				tau::build_wff_equiv(tau::build_bf_eq(
+					build_out_var_at_t<node>(
+						build_var_name<node>(nm), type),
+					build_bf_t_type<node>(type)),
+				tau::build_wff_sometimes(tau::build_wff_ctn_gteq(
+					tau::get(tau::ctnvar, std::string("t")),
+					tau::get_num(static_cast<uint64_t>(*k)))))));
+		}
+	}
 	// A negated comparison that can read outside the trace is the negation
 	// of the atomic one (`a != b` is `!(a = b)`), true where the atomic one
 	// is false for a missing value. Written so, every comparison the
