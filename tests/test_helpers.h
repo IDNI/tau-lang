@@ -1,7 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// SW-9: guard added -- every sibling helper has one, and a double include
-// redefines the inline helpers.
+// Guarded, as a unit that includes this header twice would define its
+// inline helpers twice.
 #ifndef __IDNI__TAU__TESTS__TEST_HELPERS_H__
 #define __IDNI__TAU__TESTS__TEST_HELPERS_H__
 

@@ -293,7 +293,7 @@ if(TAU_BUILD_REPL_TESTS)
 	set(TAU_BUILD_EXECUTABLE ON)
 endif()
 
-# SW-20: the benchmark tests run the executable through valgrind.
+# The benchmark tests run the tau executable through valgrind.
 if(TAU_BUILD_BENCHMARK)
 	set(TAU_BUILD_EXECUTABLE ON)
 endif()
