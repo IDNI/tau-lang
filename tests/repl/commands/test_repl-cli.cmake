@@ -108,6 +108,12 @@ add_raw_repl_test(cli-spec_file_no_quit
 	"printf 'o[t] = 0.\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
 
+# An absolute output path that does not exist yet reaches the host, even when
+# its directory, as /tmp, also exists in the wasm CLI's own filesystem.
+add_raw_repl_test(cli-absolute_output_path_reaches_host
+	"f=/tmp/tau_cli_out_$$.tau; rm -f \"$f\"; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/arbiter2_assumed.tlsf -o \"$f\" && grep -q 'out console' \"$f\" && echo WRITTEN_ON_HOST; r=$?; rm -f \"$f\"; exit $r"
+	"WRITTEN_ON_HOST" NO_FAIL_REGEX REQUIRES hostfs)
+
 # A value the stream cannot give is an error of the run, not the end of its
 # input.
 add_raw_repl_test(cli-stream_file_bad_value_fails
