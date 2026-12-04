@@ -215,6 +215,10 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 - `test-debug`, `test-release`, `test-relwithdebinfo` — build all tests + ctest
   (pass `-DTAU_BUILD_TESTS=ON` via each script; extra `-D` flags forwarded)
 - `test-wine` — cross-build and run tests under Wine
+- `tests/dev/test_dev_scripts.sh <source dir> <cmake>` (the ctest
+  `test_dev_scripts`) runs `./dev` and these scripts from another directory,
+  with a stub in place of every configure, build, ctest, git and docker call,
+  so it builds nothing.
 - WebAssembly: configure a wasm preset, then `ctest --test-dir build/<folder>
   -j 8` runs every test under node (Emscripten's toolchain sets node as the
   test emulator). The browser presets run their suite in headless Chrome
