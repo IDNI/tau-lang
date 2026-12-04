@@ -75,11 +75,11 @@ inline result<void> misspelled_option_variables(
 	}
 	for (const std::string& var : env_names(prefix)) {
 		if (std::ranges::find(variables, var) != variables.end()) continue;
-		for (const std::string& near : read)
-			if (one_edit_apart(var, near)) {
+		for (const std::string& known : read)
+			if (one_edit_apart(var, known)) {
 				r.warning(messages::env_variable_of_no_option,
 					{ { label::name, var },
-					  { label::expected, near } });
+					  { label::expected, known } });
 				break;
 			}
 	}
