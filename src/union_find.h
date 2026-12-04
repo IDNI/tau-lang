@@ -4,15 +4,20 @@
  * @file union_find.h
  * @brief Union-find (disjoint-set) data structures for Tau formula terms.
  *
- * Provides `union_find`, `union_find_by_rank`, `union_find_by_less`,
- * `scoped_less`, and `scoped_union_find` — supporting equality propagation
- * and scope-aware disjoint-set operations used by the simplification passes.
+ * Provides `union_find`, `union_find_by_less`, `scoped_less`, and
+ * `scoped_union_find` — supporting equality propagation and scope-aware
+ * disjoint-set operations used by the simplification passes.
  */
 
 #ifndef __IDNI__TAU__UNION_FIND_H__
 #define __IDNI__TAU__UNION_FIND_H__
 
+#include <cstddef>
 #include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <utility>
 
 namespace idni::tau_lang {
 
@@ -43,18 +48,28 @@ struct union_find : public std::map<data_t, data_t, less_t> {
 	/**
 	 * @brief Find the root of the set containing @p x, inserting @p x if absent.
 	 *
-	 * Applies path compression on traversal.
+	 * Walks the parent chain in a loop, then points every element of it at
+	 * the root (path compression).
 	 * @param x Element to find root for.
 	 * @return Root representative of @p x's set.
 	 */
 	data_t root(data_t x) {
-		if (auto it = this->find(x); it == this->end())
-			return insert(x), x;
-		else if (it->second != x) {
-			// Path compression
-			it->second = root(it->second);
-			return it->second;
-       	} else return it->second;
+		auto it = this->find(x);
+		if (it == this->end()) return insert(x), x;
+		// The root is the entry that is its own parent. The map's order
+		// decides it, not data_t's ==: a merge of two roots that neither
+		// orders before the other stores one in the entry of the other.
+		auto top = it;
+		for (auto p = this->find(top->second); p != top;
+			p = this->find(top->second))
+			top = p;
+		const data_t r = top->second;
+		for (auto p = it; p != top; ) {
+			auto next = this->find(p->second);
+			p->second = r;
+			p = next;
+		}
+		return r;
 	}
 
 	/**
@@ -64,49 +79,6 @@ struct union_find : public std::map<data_t, data_t, less_t> {
 	 */
 	bool connected(data_t x, data_t y) {
 		return root(x) == root(y);
-	}
-};
-
-
-/**
- * @brief Disjoint-set whose merge uses union by rank: the higher-rank
- * root wins; on a tie the first argument's root wins and its rank grows.
- * @tparam data_t Element type.
- * @tparam less_t Ordering for the underlying map.
- */
-template <typename data_t, class less_t = std::less<data_t>>
-struct union_find_by_rank : public union_find<data_t, less_t> {
-private:
-	// Must use less_t like the parent map -- with a coarser equivalence
-	// (e.g. subtree_less over trefs) the two maps would otherwise disagree
-	// on key identity, degrading ranks to 0.
-	std::map<data_t, size_t, less_t> rank; // rank for union by rank
-
-public:
-	/**
-	 * @brief Union the sets containing @p x and @p y using union by rank.
-	 * @param x First element.
-	 * @param y Second element.
-	 * @return Root of the merged set.
-	 */
-	data_t merge(data_t x, data_t y) {
-		auto root_x = this->root(x), root_y = this->root(y);
-		auto it_rx = rank.find(root_x);
-		auto it_ry = rank.find(root_y);
-		size_t rank_x = (it_rx != rank.end()) ? it_rx->second : 0;
-		size_t rank_y = (it_ry != rank.end()) ? it_ry->second : 0;
-		if (root_x == root_y) return root_x;
-		// Union by rank
-		if (rank_x < rank_y) {
-			this->operator[](root_x) = root_y;
-			return root_y;
-		} else if (rank_x > rank_y) {
-			this->operator[](root_y) = root_x;
-			return root_x;
-		}
-		this->operator[](root_y) = root_x;
-		rank[root_x] = rank_x + 1;
-		return root_x;
 	}
 };
 
