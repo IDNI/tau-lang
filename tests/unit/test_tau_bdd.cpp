@@ -1283,3 +1283,40 @@ TEST_SUITE("BDD prune_caches via a real gc sweep") {
 	}
 }
 #endif
+
+// bdd_and_many replaces a memoised list of conjuncts that is a subset of
+// its worklist by the list's conjunction. Lists that share conjuncts, asked
+// one after another under one order, exercise that path; every operand is
+// a decision node or T/F, so the result is canonical and must be the fold
+// of bdd_and.
+TEST_SUITE("BDD and_many over shared conjuncts") {
+	TEST_CASE("bdd_and_many equals the fold of bdd_and") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		bdd::order o;
+		for (const char* v : { "a", "b", "c", "d" })
+			o.emplace(tau::trim(tau::get(v, opts).value_or(nullptr)),
+				static_cast<int_t>(o.size()));
+		std::vector<bdd::ref> r;
+		for (const char* t : { "a | b", "b' | c", "c | d'", "a' | d",
+			"b | d", "a | c'", "c' | d'", "a' | b'" })
+			r.push_back(bdd::build_bdd(
+				tau::get(t, opts).value_or(nullptr), o));
+		const std::vector<std::vector<size_t>> lists{ { 0, 1, 2 },
+			{ 0, 1, 2, 3 }, { 3, 0, 1, 2, 4 }, { 1, 2 }, { 4, 5, 6, 7 },
+			{ 0, 1, 2, 3, 4, 5, 6, 7 }, { 5, 6 }, { 2, 5, 6, 7 },
+			{ 7, 6, 5, 4, 3, 2, 1, 0 } };
+		for (const auto& list : lists) {
+			CAPTURE(list.size());
+			bdd::refs v;
+			bdd::ref fold = bdd::T;
+			for (size_t i : list) {
+				v.push_back(r[i]);
+				fold = bdd::bdd_and(fold, r[i], o);
+			}
+			CHECK(bdd::bdd_and_many(v, o) == fold);
+		}
+	}
+}

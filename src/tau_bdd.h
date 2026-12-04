@@ -156,6 +156,11 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 
 	static cache_and_t      and_memo;       ///< @brief Memoisation table for AND.
 	static cache_and_many_t and_many_memo;  ///< @brief Memoisation table for AND-many.
+	/// The keys of and_many_memo by their first element: a key that is a
+	/// subset of a worklist starts with one of its elements.
+	using and_many_firsts_t = std::unordered_map<ref, std::vector<const refs*>>;
+	static and_many_firsts_t and_many_firsts; ///< @brief Index of and_many_memo's keys.
+	static size_t and_many_indexed; ///< @brief How many keys and_many_firsts holds.
 	static cache_ex_t       ex_memo;        ///< @brief Memoisation table for existential quantification.
 	static cache_quant_t    quant_memo;     ///< @brief Memoisation table for general quantification.
 	static cache_ite_t      ite_memo;       ///< @brief Memoisation table for if-then-else.
@@ -321,6 +326,18 @@ private:
 	 * was applied; callers iterate until @p v stops changing.
 	 */
 	static bool am_simplify(refs& v, const std::unordered_map<refs, ref>& memo);
+#ifdef TAU_CACHE
+	/**
+	 * @brief True iff some key of and_many_memo is a subset of @p v
+	 * (am_sort-ed), found through and_many_firsts; reindexes the keys
+	 * first when the memo changed other than through memo_and_many.
+	 */
+	static bool has_memo_subset(const refs& v);
+#endif
+	/** @brief memo[v] = r, the key indexed in and_many_firsts when @p memo
+	 *  is and_many_memo; returns the stored value. */
+	static ref memo_and_many(std::unordered_map<refs, ref>& memo, refs v,
+		ref r);
 	/**
 	 * @brief True iff every element of @p small occurs in @p big; both
 	 * must be non-empty and am_sort-ed (binary search plus range/size
@@ -338,6 +355,14 @@ private:
 	/// Worker of bdd_ite(ref, ref, ref, const order&).
 	static ref bdd_ite(ref f, ref g, ref h, const order& o,
 		std::unordered_map<std::array<ref, 3>, ref>& memo);
+	/// The and inside an operation whose public entry has synced the
+	/// memos with @p o: under TAU_CACHE it uses and_memo without comparing
+	/// @p o with last_order again.
+	static ref and_synced(ref x, ref y, const order& o);
+	/// The or, as and_synced.
+	static ref or_synced(ref x, ref y, const order& o);
+	/// The ite, as and_synced (ite_memo).
+	static ref ite_synced(ref f, ref g, ref h, const order& o);
 	/// Worker of bdd_ex and bdd_quant: applies the quantifiers of @p v
 	/// from index @p i on, in increasing rank; @p var_of gives the
 	/// variable of an entry and @p is_ex whether it is existential.
