@@ -23,13 +23,20 @@ OUT="$SCRATCH/out"
 PREFIX="$SCRATCH/prefix"
 mkdir -p "$STUBS" "$SCRATCH/cwd" "$PREFIX"
 
-# cmake: script mode and -E run the real one; a configure or a build is
+# cmake: script mode and -E run the real one, whose lines end in a carriage
+# return as on Windows when TAU_TEST_CRLF is set; a configure or a build is
 # recorded with the environment it would see.
 cat > "$STUBS/cmake" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
 	case "$arg" in
-		-P|-E) exec "$TAU_TEST_REAL_CMAKE" "$@" ;;
+		-P|-E)
+			if [ -n "${TAU_TEST_CRLF:-}" ]; then
+				"$TAU_TEST_REAL_CMAKE" "$@" | awk '{ printf "%s\r\n", $0 }'
+				exit "${PIPESTATUS[0]}"
+			fi
+			exec "$TAU_TEST_REAL_CMAKE" "$@"
+			;;
 	esac
 done
 {
@@ -148,7 +155,8 @@ check verbose "the build sees no VERBOSE without -v" \
 # Runs a function of scripts/env with the stubs first on PATH; its output goes
 # to $OUT.
 run_env_function() {
-	PATH="$STUBS:$PATH" TAU_TEST_LOG="$LOG" TAU_TEST_REAL_CMAKE="$REAL_CMAKE" \
+	env PATH="$STUBS:$PATH" TAU_TEST_LOG="$LOG" TAU_TEST_REAL_CMAKE="$REAL_CMAKE" \
+		${TAU_TEST_ENV[@]+"${TAU_TEST_ENV[@]}"} \
 		bash -c 'source "$1/scripts/env" && shift && "$@"' _ "$ROOT" "$@" \
 		> "$OUT" 2>&1 < /dev/null
 }
@@ -176,6 +184,15 @@ run_dev preset relwithdebinfo-gcc-tau run -- --version
 check run "a preset without tests runs the tau of its folder" \
 	out_has '^Running build/relwithdebinfo-gcc/tau$'
 check run "a preset without tests runs no ctest" log_lacks '^ctest '
+# The native cmake of Windows ends its lines with a carriage return.
+TAU_TEST_ENV=(TAU_TEST_CRLF=1)
+run_dev preset coverage run
+check run "with carriage returns, coverage run still runs its tests" \
+	log_has '^ctest --preset coverage '
+run_env_function preset_binary_dir release-gcc-tau
+check run "with carriage returns, the folder has none" \
+	out_has '^build/release-gcc$'
+TAU_TEST_ENV=()
 
 # The build jobs ./dev preset prints are the ones the build and the configure
 # take: -DTAU_BUILD_JOBS=0 asks for the computed count.
