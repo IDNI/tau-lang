@@ -1,12 +1,16 @@
 #!/bin/bash
-# Create the Python 3.14.7 venv the nanobind binding and the wheel jobs build
-# against, with the packages they need installed into it.
+# Create the Python venv the nanobind binding and the wheel jobs build
+# against, with the packages they need installed into it. The default is
+# Python 3.14, the version tau-testnet runs on; -DTAU_PYTHON_VERSION=3.15
+# makes a 3.15 venv for a binding configured with the same option.
 #
 #   ./dev dep-python-venv                            # the host interpreter
+#   ./dev dep-python-venv -DTAU_PYTHON_VERSION=3.15  # a Python 3.15 venv
 #   ./dev dep-python-venv -DTAU_PYTHON_ARCH=aarch64  # a target interpreter
 #
-# uv fetches the interpreter and the venv lands in <TAU_SHARED_PREFIX>/py314
-# (a target arch gets its own <TAU_SHARED_PREFIX>/py314-<arch>). The pins are
+# uv fetches the interpreter and the venv lands in <TAU_SHARED_PREFIX>/py3NN
+# (py314, py315; a target arch gets its own <TAU_SHARED_PREFIX>/py3NN-<arch>).
+# The pins are
 # installed with the venv's own pip, so no package reaches a system
 # interpreter. The wheel repair tool is the platform's own: auditwheel on
 # Linux, delocate on macOS, delvewheel on Windows.
@@ -28,7 +32,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/env"
 
 dep_entry "$@"
 
-PYTHON_VERSION="3.14.7"
+PYTHON_MINOR="$(dep_var TAU_PYTHON_VERSION 3.14)"
+# The patch release of each supported minor; UV_VERSION must know it.
+case "${PYTHON_MINOR}" in
+	3.14) PYTHON_VERSION="3.14.10" ;;
+	3.15) PYTHON_VERSION="3.15.2" ;;
+	*) echo "dep-python-venv: unsupported TAU_PYTHON_VERSION ${PYTHON_MINOR} (3.14 or 3.15)" >&2; exit 2 ;;
+esac
+VENV_NAME="py${PYTHON_MINOR/./}"
 SETUPTOOLS_VERSION="${SETUPTOOLS_VERSION:-84.0.0}"
 WHEEL_VERSION="${WHEEL_VERSION:-0.48.0}"
 NANOBIND_VERSION="${NANOBIND_VERSION:-3.0.1}"
@@ -36,7 +47,7 @@ AUDITWHEEL_VERSION="${AUDITWHEEL_VERSION:-6.8.2}"
 PATCHELF_VERSION="${PATCHELF_VERSION:-0.19.1.0}"
 DELOCATE_VERSION="${DELOCATE_VERSION:-0.13.0}"
 DELVEWHEEL_VERSION="${DELVEWHEEL_VERSION:-1.13.1}"
-UV_VERSION="0.12.13"
+UV_VERSION="0.13.12"
 TARGET_ARCH="$(dep_var TAU_PYTHON_ARCH)"
 
 case "$(uname -s)" in
@@ -74,14 +85,27 @@ esac
 # From the .sha256 files of the uv release. A version bump needs new digests,
 # so a changed or unknown asset fails the checksum instead of running.
 case "${UV_VERSION} ${UV_ASSET}" in
-	"0.12.13 uv-x86_64-unknown-linux-gnu.tar.gz")  UV_SHA="745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd" ;;
-	"0.12.13 uv-aarch64-unknown-linux-gnu.tar.gz") UV_SHA="2eaa5d94f5db7b3a1a092156b9420459e42ab0217d917fe74a876309cef9b5e9" ;;
-	"0.12.13 uv-x86_64-apple-darwin.tar.gz")       UV_SHA="5e287ef61cb6a9b61b3a83fef124fd143e400468a7dac794230147a810e17119" ;;
-	"0.12.13 uv-aarch64-apple-darwin.tar.gz")      UV_SHA="7e6ddb9316acc00f2296c82ff4d99977870ee34b2f0ddcae9444d714db9364ed" ;;
-	"0.12.13 uv-x86_64-pc-windows-msvc.zip")       UV_SHA="a86c9dc7bad9b03f388583b7187c05fe9951c2e0d392217e8fd43d97787f6ec2" ;;
-	"0.12.13 uv-aarch64-pc-windows-msvc.zip")      UV_SHA="1efb2654b06e7063d4ac1fc9d49a9bda9a6704d82f035b589a2751a592f14151" ;;
+	"0.13.12 uv-x86_64-unknown-linux-gnu.tar.gz")  UV_SHA="0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee" ;;
+	"0.13.12 uv-aarch64-unknown-linux-gnu.tar.gz") UV_SHA="33566e9a9736a658745e843cae59e9d749c46b370ec1a96394a1bbae4cfc64bc" ;;
+	"0.13.12 uv-x86_64-apple-darwin.tar.gz")       UV_SHA="ed4e96c5b2c69dc1d3f0866ad5e3b659eeb6bd3e0f2dcf60b7c7d8fa39e77e72" ;;
+	"0.13.12 uv-aarch64-apple-darwin.tar.gz")      UV_SHA="d905e1a64548255c3ed1235fc933e5f7d0d5b7351d2b458c715d47577fe1412c" ;;
+	"0.13.12 uv-x86_64-pc-windows-msvc.zip")       UV_SHA="12c4aa5774d2924cbc8b9b7a6b351951f9dfc5d7f11995742ed558434114bd1d" ;;
+	"0.13.12 uv-aarch64-pc-windows-msvc.zip")      UV_SHA="7c824762c7e6b38f30b3284876b58aa891373e67b759f9b70e0dfc2b4d2e2765" ;;
 	*) UV_SHA="" ;;
 esac
+
+# Whether dotted version $1 is at least $2.
+version_at_least() {
+	local -a have want
+	local i
+	IFS=. read -r -a have <<< "$1"
+	IFS=. read -r -a want <<< "$2"
+	for i in 0 1 2; do
+		if [ "${have[i]:-0}" -gt "${want[i]:-0}" ]; then return 0; fi
+		if [ "${have[i]:-0}" -lt "${want[i]:-0}" ]; then return 1; fi
+	done
+	return 0
+}
 
 # A native path for the tools that are not MSYS: uv writes the interpreter
 # where UV_PYTHON_INSTALL_DIR points, and TAU_PYTHON reaches CMake.
@@ -127,11 +151,11 @@ if [ -n "${TARGET_ARCH}" ]; then
 		echo "dep-python-venv: a target arch is Linux only" >&2
 		exit 2
 	fi
-	venv="${prefix}/py314-${TARGET_ARCH}"
+	venv="${prefix}/${VENV_NAME}-${TARGET_ARCH}"
 	request="cpython-${PYTHON_VERSION}-linux-${TARGET_ARCH}-gnu"
 	base_name="cpython-${PYTHON_VERSION}-linux-${TARGET_ARCH}-gnu"
 else
-	venv="${prefix}/py314"
+	venv="${prefix}/${VENV_NAME}"
 	case "$HOST_OS" in
 		linux) base_name="cpython-${PYTHON_VERSION}-linux-${HOST_ARCH}-gnu" ;;
 		*)     base_name="cpython-${PYTHON_VERSION}-${HOST_OS}-${HOST_ARCH}-none" ;;
@@ -143,10 +167,15 @@ fi
 packages="setuptools==${SETUPTOOLS_VERSION} wheel==${WHEEL_VERSION} nanobind==${NANOBIND_VERSION} ${REPAIR}"
 
 stamp="${venv}/.tau-packages"
-if [ -x "${venv}/${VENV_PYTHON}" ] && [ "$(cat "${stamp}" 2>/dev/null)" = "${packages}" ]; then
+# The interpreter is in the stamp, so a new patch release rebuilds the venv.
+stamp_value="${base_name} ${packages}"
+if [ -x "${venv}/${VENV_PYTHON}" ] && [ "$(cat "${stamp}" 2>/dev/null)" = "${stamp_value}" ]; then
 	echo "dep-python-venv: ${venv} already has ${packages}" >&2
 else
-	if ! command -v uv > /dev/null 2>&1; then
+	# uv knows only the interpreters released before it, so a uv on PATH
+	# older than the pin cannot fetch PYTHON_VERSION.
+	path_uv="$(uv --version 2>/dev/null | awk '{print $2}' || true)"
+	if [ -z "${path_uv}" ] || ! version_at_least "${path_uv}" "${UV_VERSION}"; then
 		uv_stamp="${prefix}/uv/.version"
 		uv_expected="${UV_VERSION} ${UV_ASSET} ${UV_SHA}"
 		if { [ ! -x "${uv_bin_dir}/uv" ] && [ ! -x "${uv_bin_dir}/uv.exe" ]; } \
@@ -200,7 +229,7 @@ else
 	fi
 	# A wrong-arch interpreter fails here with the host's exec error, which is
 	# the binfmt registration the target mode needs.
-	"${base}/${BASE_PYTHON}" -m venv "$(native_path "${venv}")" >&2 || {
+	"${base}/${BASE_PYTHON}" -m venv --clear "$(native_path "${venv}")" >&2 || {
 		echo "dep-python-venv: cannot run ${base}/${BASE_PYTHON}; a target arch needs binfmt" >&2
 		exit 1
 	}
@@ -211,7 +240,7 @@ else
 	# can build a wheel is a build requirement and not an optional extra.
 	# shellcheck disable=SC2086
 	"${venv}/${VENV_PYTHON}" -m pip install ${packages} >&2
-	printf '%s' "${packages}" > "${stamp}"
+	printf '%s' "${stamp_value}" > "${stamp}"
 fi
 
 interpreter="$(native_path "${venv}/${VENV_PYTHON}")"
