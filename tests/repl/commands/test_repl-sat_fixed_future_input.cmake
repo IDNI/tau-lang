@@ -42,6 +42,13 @@ add_sat_fixed_future_test(always_leaves_two_steps
 add_sat_fixed_future_test(two_sometimes_inputs_five_and_three
 	"sat (F(o1[t]:bv[1] = i1[5]:bv[1] && [t < 2])) && (F(o2[t]:bv[1] = i1[3]:bv[1] && [t < 2]))"
 	T)
+# an output that answers the input of its own step beside the fixed step
+add_sat_fixed_future_test(output_answers_own_input
+	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && o2[t]:bv[1] != i1[t]:bv[1] && [t < 4])"
+	T)
+add_sat_fixed_future_test(always_leaves_three_steps_output_answers_input
+	"sat G(o1[t]:bv[1] = 0 || [t < 3]) && F(o1[t]:bv[1] = i1[5]:bv[1] && o2[t]:bv[1] != i1[t]:bv[1])"
+	T)
 
 # Controls: devel already answers these right.
 add_sat_fixed_future_test(lookback_two_input_five_realizable
@@ -72,3 +79,22 @@ add_sat_fixed_future_test(output_tied_to_input_five_one_step
 # an always part must hold at each step: o1[0] = i1[5] cannot be met
 add_sat_fixed_future_test(always_input_five
 	"sat G(o1[t]:bv[1] = i1[5]:bv[1] || [t > 1])" F)
+
+# Time guards, also controls: a body that reads an input at its own step
+# beside a later fixed step. Devel answers each in about 0.1 s in a Release
+# build and 1 s in a Devel build. With the early instances written into the
+# drop rule of the flag, inputs and all, a Devel build took 20 to 85 s for
+# the first three and over two minutes for the six steps of the last. The
+# TIMEOUT applies to optimized builds only (add_repl_test.cmake).
+add_sat_fixed_future_test(time_output_differs_from_input
+	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && o1[t]:bv[1] != i1[t]:bv[1] && [t < 4])"
+	F TIMEOUT 5)
+add_sat_fixed_future_test(time_input_zero_input_nine
+	"sat F(o1[t]:bv[1] = i1[9]:bv[1] && i1[t]:bv[1] = 0 && [t < 4])"
+	F TIMEOUT 5)
+add_sat_fixed_future_test(time_input_equals_output
+	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && i1[t]:bv[1] = o1[t]:bv[1] && [t < 4])"
+	F TIMEOUT 5)
+add_sat_fixed_future_test(time_six_steps_input_seven
+	"sat F(o1[t]:bv[1] = i1[7]:bv[1] && o1[t]:bv[1] != i1[t]:bv[1] && [t < 6])"
+	F TIMEOUT 5)
