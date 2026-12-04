@@ -5,16 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tau-lang IDE</title>
 
-<!-- CodeMirror 6 via CDN -->
-<script src="https://cdn.jsdelivr.net/npm/@codemirror/view@6/dist/index.cjs" type="module"></script>
 <link rel="stylesheet" href="/static/style.css">
 
-<!-- xterm.js for REPL terminal -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
-<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
-
-<!-- Marked for rendering markdown help -->
-<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<!-- marked 18.2.1, the npm release unchanged (MIT, vendor/marked/LICENSE):
+     the page loads no script from another origin -->
+<script src="/static/vendor/marked/marked.umd.js"></script>
 
 <style>
 /* Inline critical styles for instant render */
