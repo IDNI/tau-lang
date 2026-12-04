@@ -890,12 +890,64 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		return starts_with_prefix_word(name)
 			|| (call && is_prefix_word(name));
 	};
+	// Whether the wff or bf node @p n is a call with a fallback that is a
+	// formula or a term, used as an operand of the node type @p pnt. The
+	// fallback extends as far to the right as the grammar lets it, so
+	// `(f(y) fallback T) && z = 0` printed without its parentheses reads as
+	// `f(y) fallback (T && z = 0)`.
+	// tail[n]: nothing is written after the node n until the end of the
+	// text or a closing parenthesis, so a fallback at its end takes in
+	// nothing (`T && p() fallback F`). Set on entering each node.
+	std::unordered_map<tref, bool> tail;
+	auto set_tail = [&](tref n, tref parent) {
+		if (!parent) { tail[n] = true; return; }
+		const auto& par = get(parent);
+		static const std::set<size_t> suffixed = { bf_neg, ref_args,
+			ref_arg, bf_min, bf_max, offsets, constraint };
+		const trefs ch = par.get_children();
+		const bool last = !ch.empty() && ch.back() == n;
+		tail[n] = last && !suffixed.contains(par.get_type())
+			&& (tail[parent] || wraps.contains(parent));
+	};
+	auto is_fallback_operand = [&](tref n, size_t pnt) {
+		static const std::set<size_t> operators = {
+			wff_and, wff_or, wff_xor, wff_imply, wff_rimply, wff_equiv,
+			wff_neg, wff_conditional, wff_all, wff_ex, wff_always,
+			wff_sometimes, wff_A, wff_E, wff_until, wff_release,
+			wff_weak_until, wff_since, wff_trigger, wff_semantic_neg,
+			bf_interval, bf_eq, bf_neq, bf_lt, bf_nlt, bf_lteq, bf_nlteq,
+			bf_gt, bf_ngt, bf_gteq, bf_ngteq,
+			bf_and, bf_or, bf_xor, bf_nand, bf_nor, bf_xnor, bf_add,
+			bf_sub, bf_mul, bf_div, bf_mod, bf_shl, bf_shr, bf_neg,
+			bf_cast, bf_fall, bf_fex };
+		static const std::set<size_t> term_operators = {
+			bf_and, bf_or, bf_xor, bf_nand, bf_nor, bf_xnor, bf_add,
+			bf_sub, bf_mul, bf_div, bf_mod, bf_shl, bf_shr, bf_neg,
+			bf_cast, bf_fall, bf_fex };
+		if (!operators.contains(pnt) || tail[n]) return false;
+		const auto& c = get(n);
+		if (!c.has_child() || !(c[0].is(bf_ref) || c[0].is(wff_ref))
+			|| !c[0].has_child()) return false;
+		for (tref ch : c[0][0].children()) {
+			const auto& fb = get(ch);
+			if (!fb.is(fp_fallback)) continue;
+			// `first` and `last` end where the word ends in a formula,
+			// but in a term they also read as a product of one-letter
+			// variables, which a term operator after them extends:
+			// `r() fallback firstc`, `r() fallback first^1`
+			if (fb.has_child() && (fb[0].is(first_sym)
+				|| fb[0].is(last_sym))) return term_operators.contains(pnt);
+			return true;
+		}
+		return false;
+	};
 
 	auto on_enter = [&](tref ref, tref parent) {
 		DBG(assert(ref != nullptr);)
 		const auto& t = get(ref);
 		size_t nt = t.get_type();
 		size_t pnt = parent ? get(parent).get_type() : nul;
+		set_tail(ref, parent);
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
 		std::cerr << "[" << node::name(nt)
 			  << " " << node::name(pnt) << "]";
@@ -977,7 +1029,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (parent && (is_to_wrap(t.first_tree().get_type(),
 					pnt, get(parent).children_size() == 2
 						&& get(parent)[1].get() == ref)
-					|| reads_as_prefix(ref, nt)))
+					|| reads_as_prefix(ref, nt)
+					|| is_fallback_operand(ref, pnt)))
 				{
 					wraps.insert(ref), out("(");
 					last_quant_nt = nul;
