@@ -311,8 +311,8 @@ template<typename B> B get_one() { return B::one(); }
  * structurally equal bdds are stored exactly once. Nodes are never
  * freed. All functions are denoted by lightweight bdd_ref values
  * (index + inverter bits + shift, see bdd_reference); T and F are the
- * canonical constants. The universe is seeded once by the static
- * initializer I (bdd_init).
+ * canonical constants. bdd_init seeds the universe and must run before
+ * the engine is used.
  *
  * Operation results are memoized in the *_memo caches; cache keys are
  * shift-normalized (see check_cache) so entries are shared between
@@ -356,9 +356,6 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// strictly before b in the (ascending) BDD order
 	static bool var_cmp(uint_t vl, uint_t vr) { return vl < vr; }
 
-	// Static-init hook: constructing I runs bdd_init<B, o>() once
-	struct initializer { initializer(); };
-
 	// The node universe: owns every node and interned leaf constant
 	inline static std::vector<std::conditional_t<is_bool,
 		node_skeleton<bdd_ref>, bdd_skeleton>> V;
@@ -368,7 +365,6 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	inline static std::map<B, size_t> Mb;
 	// Canonical references to the constants one and zero
 	inline static bdd_ref T, F;
-	inline static initializer I;
 
 	// Caches for bdd operations
 	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> and_memo;

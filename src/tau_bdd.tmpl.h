@@ -221,13 +221,16 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref v, ref h, ref l) {
 	if (h == l) return h;
 	protect_bdd_atom<node>(v);
 	bool inv_v = false;
-	// Invariant for output inverters: v of h >= v of l
+	// Input inverter (inv_v, the children stored swapped): the variable of
+	// the stored high child is not less, in subtree_less, than that of the
+	// stored low one
 	if (tau::subtree_less(tau_term_bdd::get(h.b).value.v, tau_term_bdd::get(l.b).value.v)) {
 		std::swap(h,l);
 		inv_v = true;
 	}
 	ref r;
-	// Invariant for input inverters: l is not inverted
+	// Output inverter (r.inv): the edge to the stored low child is not
+	// inverted
 	if (l.inv) {
 		h.inv = !h.inv;
 		l.inv = !l.inv;
@@ -279,8 +282,9 @@ template<NodeType node>
 tau_term_bdd<node>::ref tau_term_bdd<node>::child(ref x, bool high) {
 	const auto& y = tau_term_bdd::get(x.b);
 	const bdd_node& yv = y.value;
-	// Input inverter is automatically passed on. The output inverter
-	// swaps the stored children: the high child is then r, the low l.
+	// The output inverter (x.inv) passes on to the child. The input
+	// inverter (inv_v) stores the children swapped: the high child is then
+	// r, the low l.
 	const bool right = yv.inv_v == high;
 	x.b = right ? y.r : y.l;
 	if (right ? yv.inv_l : yv.inv_h) x.inv = !x.inv;

@@ -114,14 +114,12 @@ struct bdd_handle {
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
 	typedef std::map<B, std::shared_ptr<bdd_handle>> mb_type;
-	// Built on first use: the engine's static initializer reads the tables,
-	// and the statics of two class templates are initialized in no fixed
-	// order.
+	// Built on first use, so a table exists whatever the order in which
+	// static initializers run.
 	static mn_type& Mn() { static mn_type m; return m; }
 	static mb_type& Mb() { static mb_type m; return m; }
+	// The interned constants; null until bdd_init has run.
 	inline static hbdd<B, o> htrue, hfalse;
-
-	// Initialization happens via bdd<B, o>::initializer.
 
 //	bdd_handle();
 	auto operator<=>(const bdd_handle&) const = default;
@@ -431,14 +429,14 @@ template<typename B> B get_zero() requires is_sp<B> {
 	return B::element_type::zero();
 }
 
-/// Idempotent per-(B, o) engine setup, run at static-init time via
-/// bdd<B, o>::initializer: fixes the T/F references (both point at
-/// universe entry 0, F carrying the out bit), seeds the universe with
-/// the constant one at entry 0, zero being its out-inverted alias, and
-/// interns the htrue/hfalse handles. Over Bool entry 0 is a degenerate
-/// sentinel node (children pointing at the constant itself) in place of
-/// a leaf value, so constant references decode to a node like any
-/// other.
+/// Idempotent per-(B, o) engine setup, which must run before the engine is
+/// used (tau_init runs it for the Bool engine of sbf): fixes the T/F
+/// references (both point at universe entry 0, F carrying the out bit),
+/// seeds the universe with the constant one at entry 0, zero being its
+/// out-inverted alias, and interns the htrue/hfalse handles. Over Bool
+/// entry 0 is a degenerate sentinel node (children pointing at the
+/// constant itself) in place of a leaf value, so constant references
+/// decode to a node like any other.
 template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
 	using engine = bdd<B, o>;
@@ -456,12 +454,6 @@ template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	}
 	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(engine::F);
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(engine::T);
-}
-
-/// Runs bdd_init<B, o>() for the engine's static initializer.
-template<typename B, bdd_options o>
-bdd<B, o>::initializer::initializer() {
-	bdd_init<B, o>();
 }
 
 /// A constant whose DNF has more clauses prints in Shannon form.
