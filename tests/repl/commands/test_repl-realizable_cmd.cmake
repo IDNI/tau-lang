@@ -1115,3 +1115,48 @@ add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped
 	"no update was performed"
 	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o91\\[[0-9]+\\] :=|rror" REQUIRES ltlsynt)
+
+# A disjunction of always statements over an input has no game operator, yet
+# no single path of the safety pipeline decides it, so the game does
+# (disjunction_needs_game), and the game holds the constant there too. Left
+# free, the constant followed the first input: of these two equivalent
+# specifications the first was answered T, and so was its sat.
+add_repl_test(realizable_cmd-constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t] = <:c>) && (G(i1[0] = 0 && o1[0] = 0) || G(i1[0] != 0 && o1[0] != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_before_the_input_in_one_invariant
+	"realizable G(o1[t] = <:c> && (i1[0] = 0 <-> o1[0] = 0))"
+	": F" FAIL_REGEX ": T")
+add_repl_test(realizable_cmd-sat_constant_before_the_input_under_a_disjunction
+	"sat G(o1[t] = <:c>) && (G(i1[0] = 0 && o1[0] = 0) || G(i1[0] != 0 && o1[0] != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-sbf_constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# over bitvectors the free constant gave F with a strategy that "loses
+# against the data"; held, the game decides it
+add_repl_test(realizable_cmd-bv_constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t]:bv[2] = <:c>) && (G(i1[0]:bv[2] = 0 && o1[0]:bv[2] = 0) || G(i1[0]:bv[2] != 0 && o1[0]:bv[2] != 0))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+# another output may follow the input beside the constant
+add_repl_test(realizable_cmd-constant_beside_a_disjunction_control
+	"realizable G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o2[0]:sbf = 0) || G(i1[0]:sbf != 0 && o2[0]:sbf != 0))"
+	": T" REQUIRES ltlsynt)
+# run takes the same route (the disjunction route of make_interpreter): it
+# stopped at step 0 with "write: the output key is not an io variable". Both
+# disjuncts give o1[0] = 0, so the constant is 0 at every step.
+add_multiline_repl_test(realizable_cmd-run_holds_the_constant_under_a_disjunction
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
+	STDIN "run 3 steps G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o2[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o2[0]:sbf != 0 && o1[0]:sbf = 0)).\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
+# and it refuses the specification whose constant would follow the input
+add_multiline_repl_test(realizable_cmd-run_refuses_a_constant_after_the_input
+	"Tau specification is unsat"
+	STDIN "run 2 steps G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0)).\\n1\\n1\\nq\\nq\\n"
+	FAIL_REGEX ":= |not an io variable" REQUIRES ltlsynt)
+# the route of fixed steps the safety pipeline cannot execute (the step
+# counter) holds the constant as well; it stopped with the same error
+add_multiline_repl_test(realizable_cmd-run_holds_the_constant_beside_fixed_steps
+	"o3\\[0\\] := 0.*o3\\[1\\] := 0.*o3\\[2\\] := 0.*o3\\[3\\] := 0"
+	STDIN "run 4 steps (always o2[1] = 1 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t-1] = 1 && o3[t]:sbf = <:c> && o3[0]:sbf = 0).\\nq\\nq\\n"
+	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
