@@ -23,7 +23,9 @@
 #define LOG_CHANNEL_NAME "testing"
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <cerrno>
 #include <csignal>
+#include <cstring>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -674,9 +676,11 @@ inline int exit_code_of(int status) {
 #endif
 }
 
-/// Outcome of tau_test_run: 0 only when the child exited zero, -1 otherwise.
-/// `err` holds the separately captured stderr, and the rendered spawn report
-/// when the child never produced a code (not found, killed, non-zero exit).
+/// Outcome of tau_test_run. `exit_code` is 0 when the child exited 0, else
+/// the code its spawn report names: the child's own code, or 128 plus the
+/// signal that killed it (POSIX); -1 when the report names none, as for a
+/// program that was not found. `err` holds the separately captured stderr,
+/// followed by the rendered spawn report when the run failed.
 struct tau_test_run_result {
 	std::string out;
 	std::string err;
@@ -685,8 +689,7 @@ struct tau_test_run_result {
 };
 
 /// Run `argv` directly, with `stdin_data` on its stdin, capturing stdout and
-/// stderr. spawn_capture decides the exit code itself, so only the
-/// zero/non-zero distinction leaves this helper.
+/// stderr.
 inline tau_test_run_result tau_test_run(const std::vector<std::string>& argv,
 	const std::string& stdin_data = "", int timeout_sec = 0)
 {
@@ -847,17 +850,30 @@ inline bool can_spawn_subprocess() {
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 // A live assert(false) raises SIGABRT, which doctest's own handler would
 // turn into a normal exit; run op() in a fork with the default disposition
-// restored, and _exit before any teardown or atexit runs twice.
+// restored, and _exit before any teardown or atexit runs twice. A fork or a
+// wait that fails fails the check and names the call.
 template<typename F>
 inline bool dies_by_sigabrt(F op) {
 	pid_t pid = fork();
+	if (pid < 0) {
+		const std::string why = std::string("fork() failed: ")
+			+ std::strerror(errno);
+		FAIL_CHECK(why);
+		return false;
+	}
 	if (pid == 0) {
 		std::signal(SIGABRT, SIG_DFL);
 		op();
 		_exit(0);
 	}
 	int status = 0;
-	waitpid(pid, &status, 0);
+	while (waitpid(pid, &status, 0) < 0) {
+		if (errno == EINTR) continue;
+		const std::string why = std::string("waitpid() failed: ")
+			+ std::strerror(errno);
+		FAIL_CHECK(why);
+		return false;
+	}
 	return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 #endif
