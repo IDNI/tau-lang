@@ -761,6 +761,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			bf_and, bf_or, bf_xor, bf_nand, bf_nor, bf_xnor, bf_add,
 			bf_sub, bf_mul, bf_div, bf_mod, bf_shl, bf_shr, bf_neg,
 			bf_cast, bf_fall, bf_fex };
+		static const std::set<size_t> term_operators = {
+			bf_and, bf_or, bf_xor, bf_nand, bf_nor, bf_xnor, bf_add,
+			bf_sub, bf_mul, bf_div, bf_mod, bf_shl, bf_shr, bf_neg,
+			bf_cast, bf_fall, bf_fex };
 		if (!operators.contains(pnt) || tail[n]) return false;
 		const auto& c = get(n);
 		if (!c.has_child() || !(c[0].is(bf_ref) || c[0].is(wff_ref))
@@ -768,10 +772,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		for (tref ch : c[0][0].children()) {
 			const auto& fb = get(ch);
 			if (!fb.is(fp_fallback)) continue;
-			// `first` and `last` end where the word ends, unless a
-			// name follows them without a sign: `r() fallback firstc`
+			// `first` and `last` end where the word ends in a formula,
+			// but in a term they also read as a product of one-letter
+			// variables, which a term operator after them extends:
+			// `r() fallback firstc`, `r() fallback first^1`
 			if (fb.has_child() && (fb[0].is(first_sym)
-				|| fb[0].is(last_sym))) return pnt == bf_and;
+				|| fb[0].is(last_sym))) return term_operators.contains(pnt);
 			return true;
 		}
 		return false;

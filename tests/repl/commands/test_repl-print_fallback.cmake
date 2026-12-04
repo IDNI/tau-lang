@@ -26,3 +26,11 @@ add_repl_test(print_fallback-first_before_a_name
 add_repl_test(print_fallback-final_operand_keeps_none
 	"p[0]() := T. p[n]() := T. T && p() fallback F"
 	"%1: T && p[(][)] fallback F")
+# and before any term operator: `r() fallback first^1` reads the fallback
+# as the product f i r s t xor 1
+add_repl_test(print_fallback-first_before_a_term_operator
+	"r[0]():tau := 1. r[n]():tau := 1. (r() fallback first)^1"
+	"%1: [(]r[(][)] fallback first[)]\\^1[\r\n]")
+add_repl_test(print_fallback-last_before_a_term_operator
+	"r[0]():tau := 1. r[n]():tau := 1. (r() fallback last)|x"
+	"%1: [(]r[(][)] fallback last[)][|]x[\r\n]")
