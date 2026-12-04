@@ -163,3 +163,26 @@ add_repl_test(always_split_pairs-78_joint "valid (G((o3[t-2] = 1) && (F(o1[t-1] 
 add_repl_test(always_split_pairs-78_split "valid ((G(o3[t-2] = 1)) && (G(F(o1[t-1] != 0)))) -> (G(o3[t-2] = 1))" ": T" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-79_joint "sat (G((o3[t-1] = 0) && (o1[t] != 1))) && (o1[1] = 1)" ": F")
 add_repl_test(always_split_pairs-79_split "sat (G(o3[t-1] = 0)) && (G(o1[t] != 1)) && (o1[1] = 1)" ": F")
+
+# Two parts with no output in common, each with a time constraint, written as
+# one always statement and as two: the parts run over one memory, so each
+# part's constraint keeps a flag stream of its own, and the run goes on as
+# each part alone does.
+add_repl_test(always_split_pairs-time_constraints_run_joint
+	"run 6 steps always (([t < 2] -> o1[t]:sbf = 1) && ([t > 3] -> o2[t]:sbf = 1))."
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found")
+add_repl_test(always_split_pairs-time_constraints_run_split
+	"run 6 steps (always ([t < 2] -> o1[t]:sbf = 1)) && (always ([t > 3] -> o2[t]:sbf = 1))."
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found")
+# the same for a part an update adds beside a running part with a time
+# constraint, and for two parts an update adds with a sometimes each
+add_multiline_repl_test(always_split_pairs-time_constraint_part_added_by_update
+	"o1\\[0\\] := 1.*Updated specification.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
+	STDIN "run 6 steps always (u[t] = i1[t] && ([t < 2] -> o1[t]:sbf = 1)).\\nalways ([t > 3] -> o2[t]:sbf = 1).\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|no update was performed")
+add_multiline_repl_test(always_split_pairs-sometimes_parts_added_by_update
+	"Updated specification.*o2\\[2\\] := 1.*o3\\[4\\] := 1"
+	STDIN "run 6 steps always u[t] = i1[t].\\n(sometimes (o2[t]:sbf = 1 && [t = 2])) && (sometimes (o3[t]:sbf = 1 && [t = 4])).\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|No valid witness|no update was performed")
