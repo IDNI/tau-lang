@@ -84,8 +84,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	endif()
 	target_compile_options(doctest INTERFACE "-Wno-#warnings")
 endif()
-# SW-11: this is a doctest PREPROCESSOR macro; a CMake variable had no
-# effect. Define it for real on the test compile.
+# doctest reads DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE as a macro (its
+# assertions then hold their operands by value), so it is a definition of
+# the compile, not a CMake variable.
 add_compile_definitions(DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE)
 
 set(TAU_SKIP_TESTS
