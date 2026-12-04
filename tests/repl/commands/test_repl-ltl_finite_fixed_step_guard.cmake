@@ -1,0 +1,56 @@
+#
+# ltl-semantics finite: a top-level conjunct that reads only fixed steps
+# and time constraints is asked by the step counter at its largest fixed
+# step, one instance for each step up to one past its largest numeral. The
+# system chooses where a finite trace ends, so an instance binds only a
+# trace that has its step. `G([t = 0] || i1[0] = 1)` asked its step-1
+# instance (`i1[0] = 1`) of every trace, also of one the system ends at
+# step 0, and answered F.
+#
+
+include(add_repl_test)
+include(tau_repl_pack)
+
+# Crashes, assertions and UNKNOWN fail a case besides the default words.
+set(_finite_guard_fail
+	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+
+# finite_guard_test(<name> <cmd> <verdict> [infinite]): the verdict of the
+# one command, over finite traces unless the last argument is "infinite".
+function(finite_guard_test name cmd verdict)
+	set(_env ENV TAU_LTL_SEMANTICS=finite)
+	if(ARGN STREQUAL "infinite")
+		set(_env "")
+	endif()
+	add_repl_test(ltl_finite_fixed_step_guard-${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
+		FAIL_REGEX "${_finite_guard_fail}" REQUIRES ltlsynt bv)
+endfunction()
+
+# F before the fix: the step-1 instance bound a trace ended at step 0.
+finite_guard_test(input_trace_ends_at_zero
+	"realizable G([t = 0] || i1[0]:bv[1] = 1)" T)
+finite_guard_test(input_trace_ends_at_zero_sat
+	"sat G([t = 0] || i1[0]:bv[1] = 1)" T)
+finite_guard_test(input_trace_ends_at_one
+	"realizable G([t <= 1] || i1[0]:bv[1] = 1) && F([t = 1])" T)
+finite_guard_test(output_trace_ends_at_zero
+	"sat G([t = 0] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0)" T)
+# the guard asked at step 1, its fixed step, on a trace that reaches it
+finite_guard_test(output_fixed_step_one
+	"sat G([t <= 1] || o1[1]:bv[1] = 1) && G(o1[t]:bv[1] = 0) && F([t = 1])" T)
+
+# Controls: a trace that must reach the step still has the instance.
+finite_guard_test(input_trace_reaches_one
+	"realizable G([t = 0] || i1[0]:bv[1] = 1) && F([t = 1])" F)
+finite_guard_test(input_trace_reaches_two
+	"realizable G([t <= 1] || i1[0]:bv[1] = 1) && F([t = 2])" F)
+finite_guard_test(output_trace_reaches_one
+	"sat G([t = 0] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0) && F([t = 1])" F)
+finite_guard_test(output_fixed_step_one_reaches_two
+	"sat G([t <= 1] || o1[1]:bv[1] = 1) && G(o1[t]:bv[1] = 0) && F([t = 2])" F)
+# Controls over infinite traces, unchanged.
+finite_guard_test(input_infinite
+	"realizable G([t = 0] || i1[0]:bv[1] = 1)" F infinite)
+finite_guard_test(output_infinite
+	"sat G([t = 0] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0)" F infinite)
