@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -192,26 +193,22 @@ async def _run_command(binary: str, cmd: str, body: dict[str, Any], *,
     return result
 
 
+TAU_EXECUTABLE = "tau.exe" if os.name == "nt" else "tau"
+
+
 def find_tau_binary() -> str | None:
     """Locate the tau binary from build directory or PATH."""
     # ./dev release|debug|relwithdebinfo build into build-<Type>/, the CMake
-    # presets into build/<preset>/.
-    candidates = [
-        REPO_ROOT / "build-Release" / "tau",
-        REPO_ROOT / "build" / "release" / "tau",
-        REPO_ROOT / "build-RelWithDebInfo" / "tau",
-        REPO_ROOT / "build" / "relwithdebinfo" / "tau",
-        REPO_ROOT / "build-Debug" / "tau",
-        REPO_ROOT / "build" / "devel" / "tau",
-        REPO_ROOT / "build" / "debug" / "tau",
-    ]
-    for c in candidates:
+    # presets into build/<preset>/, the MSVC ones into build/<type>-msvc[-arm64].
+    for d in ("build-Release", "build/release", "build/release-msvc",
+              "build/release-msvc-arm64", "build-RelWithDebInfo",
+              "build/relwithdebinfo", "build-Debug", "build/devel",
+              "build/devel-msvc", "build/devel-msvc-arm64", "build/debug",
+              "build/debug-msvc", "build/debug-msvc-arm64"):
+        c = REPO_ROOT / d / TAU_EXECUTABLE
         if c.is_file() and os.access(c, os.X_OK):
             return str(c)
-    # try PATH
-    import shutil
-    found = shutil.which("tau")
-    return found
+    return shutil.which("tau")
 
 
 def get_tau_binary() -> str | None:
