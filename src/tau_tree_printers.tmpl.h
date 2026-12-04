@@ -1067,9 +1067,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			return leading_name(n, call);
 		};
 		// Whether the text @p head that starts a formula and is a part of
-		// a longer prefix word becomes that word with the name @p next
-		// written after it without a sign: `alway` and `s1` spell
-		// `always1`, read as `always 1`
+		// a longer prefix word becomes that word and more with the name
+		// @p next written after it without a sign: `alway` and `s1` spell
+		// `always1`, read as `always 1`. A name that ends the word
+		// (`alway` and `s`) needs none: the word is then a whole text so
+		// far, which keeps the sign of the next conjunction.
 		auto completes_prefix_word = [](const std::string& head,
 			const std::string& next)
 		{
@@ -1077,7 +1079,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			const std::string s = head + next;
 			for (const std::string w : { "always", "sometimes", "once",
 				"historically" })
-				if (head.size() < w.size()
+				if (head.size() < w.size() && s.size() > w.size()
 					&& s.compare(0, w.size(), w) == 0) return true;
 			return false;
 		};
