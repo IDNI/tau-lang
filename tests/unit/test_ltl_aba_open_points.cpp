@@ -418,7 +418,10 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 			[](int) { return true; });
 		const double elapsed = seconds_since(t0);
 		INFO("elapsed " << elapsed << " s");
+		INFO(report_text(r.report()));
 		CHECK_FALSE(r.has_value());
+		// the SIGKILL that follows the ignored SIGTERM is the watchdog's
+		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
 		CHECK(elapsed < 8.0);
 	}
 

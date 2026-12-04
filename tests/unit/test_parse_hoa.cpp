@@ -622,8 +622,6 @@ TEST_SUITE("spawn_capture") {
 		}
 	};
 
-	// NOTE (SY-3): the missing SIGKILL escalation for TERM-ignoring children
-	// is deliberately not tested — a faithful test would hang the suite.
 	TEST_CASE("[SPAWN-01] the timeout watchdog is a runtime_error with a timeout attr" * doctest::skip(!can_spawn_subprocess())) {
 		auto t0 = std::chrono::steady_clock::now();
 #ifdef _WIN32
