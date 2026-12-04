@@ -18,9 +18,10 @@ DEV_ROOT="${PARSER_ROOT}"
 source "${PARSER_ROOT}/scripts/devrc"
 
 # The facts of a preset of CMakePresets.json (cmake/tau-preset-info.cmake),
-# one key=value line each: binary_dir, test_preset and toolchain.
+# one key=value line each: binary_dir, test_preset and toolchain. The native
+# cmake of Windows ends its lines with a carriage return, which goes here.
 tau_preset_info() {
-	cmake "-DTAU_PRESET=$1" -P "${REPO_ROOT}/cmake/tau-preset-info.cmake"
+	cmake "-DTAU_PRESET=$1" -P "${REPO_ROOT}/cmake/tau-preset-info.cmake" | tr -d '\r'
 }
 
 # The value of <key> in the lines tau_preset_info printed.
