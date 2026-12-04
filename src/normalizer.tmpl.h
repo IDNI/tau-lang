@@ -891,7 +891,10 @@ std::string undecided_message(const char* what, tref normalized) {
 // comparisons each equating/dis-equating one free `capture` variable to its
 // algebra's own zero. Existential closure distributes over such a
 // conjunction, so it is unsatisfiable only if some capture carries both
-// `=0` and `!=0`; any other shape returns nullopt (bail to the general path).
+// `=0` and `!=0`. That holds in a Boolean algebra, which has 0 and an
+// element besides it; a variable of a non-ABA omega-categorical type is a
+// point, which its algebra decides. Any other shape or type returns nullopt
+// (bail to the general path).
 template <NodeType node>
 std::optional<bool> lean_capture_conjunction_sat(tref n) {
 	using tau = tree<node>;
@@ -907,13 +910,17 @@ std::optional<bool> lean_capture_conjunction_sat(tref n) {
 		if (nt != tau::bf_eq && nt != tau::bf_neq) return false;
 		trefs fv = get_free_vars<node>(f);
 		if (fv.size() != 1 || !tau::get(fv[0]).is(tau::capture)) return false;
+		const size_t type = find_ba_type<node>(f);
+		if (pack_type_is_non_aba_omcat<node>(type)) return false;
 		tref var = fv[0];
+		// get_free_vars names the capture node; an operand is the `bf`
+		// above it.
 		tref lhs = t[0].first(), rhs = t[0].second();
-		bool var_is_lhs = tau::subtree_equals(lhs, var);
-		bool var_is_rhs = tau::subtree_equals(rhs, var);
+		bool var_is_lhs = tau::subtree_equals(tau::trim(lhs), var);
+		bool var_is_rhs = tau::subtree_equals(tau::trim(rhs), var);
 		if (var_is_lhs == var_is_rhs) return false; // not a bare-var compare
 		tref other = var_is_lhs ? rhs : lhs;
-		if (!tau::subtree_equals(other, tau::_0(find_ba_type<node>(f))))
+		if (!tau::subtree_equals(other, tau::_0(type)))
 			return false;
 		auto& [eq, neq] = seen[var];
 		(nt == tau::bf_eq ? eq : neq) = true;
