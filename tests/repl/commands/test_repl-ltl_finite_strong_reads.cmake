@@ -265,3 +265,16 @@ add_repl_test(ltl_finite_strong_reads-run_of_formula_read_finite
 	"G(o1[t+1]:bv[1] != 0 && o1[t+1]:bv[1] != 1). set ltl-semantics infinite. run 3 steps %1"
 	"is unsat" NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	REQUIRES ltlsynt bv)
+
+# From the fifth review: folds the normalizer makes after the hooks, and two
+# comparisons over one value in two operators under one negation.
+strong_read_test(fold_in_normalizer_sum
+	"sat G([t <= 1]) && F(o2[t+1]:bv[2] + o1[t+2]:bv[2] - o1[t+2]:bv[2] = 0)" F)
+strong_read_test(fold_in_normalizer_absorption
+	"sat G([t <= 1]) && F(o2[t+1]:bv[2] | (o2[t+1]:bv[2] & o1[t+2]:bv[2]) = 0)" F)
+strong_read_test(fold_in_normalizer_absorption_negated
+	"sat G([t <= 1]) && F([t = 1]) && G(o2[t+1]:bv[2] | (o2[t+1]:bv[2] & o1[t+2]:bv[2]) != 0) && G(o2[t]:bv[2] = 0)" T)
+strong_read_test(one_value_two_operators_valid
+	"valid F(o1[t+1]:bv[1] = 0) || F(o1[t+1]:bv[1] = 1)" F)
+strong_read_test(one_value_two_operators_sat
+	"sat !F(o1[t+1]:bv[1] = 0) && !F(o1[t+1]:bv[1] = 1)" T)
