@@ -199,13 +199,25 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 		{
 			const auto& op = tau::get(c)[0];
 			tref a = op.first(), b = op.second();
+			// on a total order `<` is the atomic relation, so `<=` and
+			// `>=` are negations of it (is_negated_comparison)
 			tref atomic = nullptr;
 			switch (op.value.nt) {
 			case tau::bf_neq:   atomic = tau::build_bf_eq(a, b); break;
 			case tau::bf_nlt:   atomic = tau::build_bf_lt(a, b); break;
-			case tau::bf_nlteq: atomic = tau::build_bf_lteq(a, b); break;
 			case tau::bf_ngt:   atomic = tau::build_bf_lt(b, a); break;
+			case tau::bf_nlteq: atomic = tau::build_bf_lteq(a, b); break;
 			case tau::bf_ngteq: atomic = tau::build_bf_lteq(b, a); break;
+			case tau::bf_lteq:  atomic = tau::build_bf_lt(b, a); break;
+			case tau::bf_gteq:  atomic = tau::build_bf_lt(a, b); break;
+			case tau::bf_interval: {
+				// a <= b <= c is !(b < a) && !(c < b)
+				tref mid = op.second(), hi = op.third();
+				m[c] = tau::build_wff_and(
+					tau::build_wff_neg(tau::build_bf_lt(mid, a)),
+					tau::build_wff_neg(tau::build_bf_lt(hi, mid)));
+				continue;
+			}
 			default: continue;
 			}
 			m[c] = tau::build_wff_neg(atomic);

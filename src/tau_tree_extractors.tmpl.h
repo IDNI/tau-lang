@@ -1445,16 +1445,33 @@ static bool reads_outside_trace(tref n, bool guards = true) {
 	return false;
 }
 
-// Whether the comparison @p n is a negated one, `!=`, `!<`, `!<=`, `!>` or
-// `!>=`: it abbreviates the negation of the atomic comparison, so it is
-// true where the atomic one reads outside the trace and is false.
+// Whether the comparison @p n abbreviates the negation of an atomic one, so
+// that it is true where the atomic one reads outside the trace and is
+// false (decision 42). `!=` is `!(=)` in every type. On a total order (bv,
+// qlt, an ordered qint) the atomic relations are `=` and `<`, with `>` its
+// converse: `<=`, `>=`, `!<` and `!>` are negations, an interval is a
+// conjunction of two, and `!<=` and `!>=` are the strong `>` and `<`. In
+// a Boolean algebra (sbf, tau) `<=` is the equation `x & y' = 0`, strong
+// like `<`, `>` and `>=`; there the forms written with `!` are negations.
 template <NodeType node>
 static bool is_negated_comparison(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	return t.child_is(tau::bf_neq) || t.child_is(tau::bf_nlt)
-		|| t.child_is(tau::bf_nlteq) || t.child_is(tau::bf_ngt)
-		|| t.child_is(tau::bf_ngteq);
+	if (!t.has_child()) return false;
+	const auto nt = t[0].value.nt;
+	if (nt == tau::bf_neq) return true;
+	const bool order = nt == tau::bf_lt || nt == tau::bf_nlt
+		|| nt == tau::bf_lteq || nt == tau::bf_nlteq
+		|| nt == tau::bf_gt || nt == tau::bf_ngt
+		|| nt == tau::bf_gteq || nt == tau::bf_ngteq
+		|| nt == tau::bf_interval;
+	if (!order) return false;
+	if (order_is_total<node>(t[0].first(), t[0].second()))
+		return nt == tau::bf_lteq || nt == tau::bf_gteq
+			|| nt == tau::bf_nlt || nt == tau::bf_ngt
+			|| nt == tau::bf_interval;
+	return nt == tau::bf_nlt || nt == tau::bf_nlteq
+		|| nt == tau::bf_ngt || nt == tau::bf_ngteq;
 }
 
 // @p n without the weak marks of its fixed reads (`x[k*]` to `x[k]`).

@@ -45,11 +45,12 @@ strong_read_test(next_tautology
 strong_read_test(fixed_tautology
 	"sat G([t = 0]) && G(o8[3]:bv[1] = o8[3]:bv[1])" F)
 
-# At the end of a one-step trace an atomic comparison (`=`, `<`, `<=`, `>`,
-# `>=`) is false, and `!=`, which abbreviates `!(=)`, is true, as are the
-# negations; starred, the atomic comparison is true and `!=` false. An
-# order comparison is not the negation of its complement there: `>=` is
-# false, `!(<)` and `!<` are true.
+# At the end of a one-step trace an atomic comparison is false and `!=`,
+# which abbreviates `!(=)`, is true, as are the negations; starred, the
+# atomic comparison is true and `!=` false. On a total order (bv) the
+# atomic relations are `=`, `<` and its converse `>`; `>=`, `<=`, `!<` and
+# `!>` are negations (true at the end), `!<=` and `!>=` the strong `>` and
+# `<`. In a Boolean algebra (sbf) `<=` is an equation, strong like `=`.
 set(_one "G([t = 0])")
 set(_a "o1[t+1]:bv[1]")
 set(_b "o2[t+1]:bv[1]")
@@ -78,13 +79,25 @@ strong_read_test(end_equal_starred_witness
 set(_x "o1[t+1]:bv[2]")
 set(_y "o2[t+1]:bv[2]")
 strong_read_test(end_greater_equal
-	"sat ${_one} && G(${_x} >= ${_y})" F)
+	"sat ${_one} && G(${_x} >= ${_y})" T)
+strong_read_test(end_less_equal
+	"sat ${_one} && G(${_x} <= ${_y})" T)
+strong_read_test(end_greater
+	"sat ${_one} && G(${_x} > ${_y})" F)
+strong_read_test(end_negated_less_equal
+	"sat ${_one} && G(${_x} !<= ${_y})" F)
+strong_read_test(end_less_equal_sbf
+	"sat ${_one} && G(o1[t+1]:sbf <= o2[t+1]:sbf)" F)
+strong_read_test(end_not_less_equal_sbf
+	"sat ${_one} && G(!(o1[t+1]:sbf <= o2[t+1]:sbf))" T)
 strong_read_test(end_not_less
 	"sat ${_one} && G(!(${_x} < ${_y}))" T)
 strong_read_test(end_negated_less
 	"sat ${_one} && G(${_x} !< ${_y})" T)
 strong_read_test(end_less_or_greater_equal
-	"sat ${_one} && G(${_x} < ${_y} || ${_x} >= ${_y})" F)
+	"sat ${_one} && G(${_x} < ${_y} || ${_x} >= ${_y})" T)
+strong_read_test(end_less_or_greater
+	"sat ${_one} && G(${_x} < ${_y} || ${_x} > ${_y} || ${_x} = ${_y})" F)
 strong_read_test(end_fixed_unequal
 	"sat ${_one} && G(o1[1]:bv[1] != 1)" T)
 strong_read_test(end_fixed_equal
