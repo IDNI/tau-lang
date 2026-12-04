@@ -1,35 +1,36 @@
 #!/bin/bash
 
-# Shared by scripts/test.sh and scripts/gdb.sh: usage text, the "no test name
-# provided" / help guard, and the test-name -> CMake build-flag resolution
-# (test_integration-*, test_repl-*, test_api-*, else unit), followed by the
-# `./dev debug --target` build. The two scripts diverge only afterwards, into
-# "run under ctest" (test.sh) vs "run under gdb" (gdb.sh).
+# Shared by scripts/test.sh and scripts/gdb.sh: the usage text, the help
+# guard, and the build of what a test name runs, in the preset TEST_PRESET. A
+# C++ suite builds its own target (a shard <suite>-<n> builds <suite>), a REPL
+# case (test_repl-*) builds the tau CLI, and any other ctest name builds the
+# whole preset. The two scripts diverge only afterwards, into "run under
+# ctest" (test.sh) and "run under gdb" (gdb.sh).
 #
-# Source this file; do not execute it. The `shift` below consumes the
-# caller's own positional parameters, leaving "$@" trimmed to the trailing
-# ctest/gdb options for the code after the `source` line:
+# Source this file after scripts/env; do not execute it. The `shift` below
+# consumes the caller's own positional parameters, leaving "$@" trimmed to the
+# trailing ctest/gdb options for the code after the `source` line:
 #   source "$(dirname "${BASH_SOURCE[0]}")/test_common"
 #
 # Callers must set TEST_CMD (the ./dev subcommand name, e.g. "test" or
-# "gdb") and TEST_OPTS_LABEL (the bracketed usage hint, e.g. "ctest_options"
-# or "gdb_options") before sourcing. A caller may append extra usage lines
-# by defining test_common_usage_extra() before sourcing.
+# "gdb"), TEST_OPTS_LABEL (the bracketed usage hint, e.g. "ctest_options" or
+# "gdb_options") and TEST_PRESET (the preset it builds in) before sourcing. A
+# caller may append extra usage lines by defining test_common_usage_extra()
+# before sourcing. It sets TEST_NAME, TEST_TARGET (empty for the whole preset)
+# and TEST_REGEX, the ctest names of the test: itself, or the shards of a
+# suite.
 
 usage() {
 	echo "Usage: ./dev ${TEST_CMD} <test_name> [${TEST_OPTS_LABEL}]"
+	echo ""
+	echo "Builds what the test runs in the ${TEST_PRESET} preset: a C++ suite"
+	echo "builds its own target, a REPL case the tau CLI."
 	echo ""
 	echo "Examples:"
 	echo "  ./dev ${TEST_CMD} test_bool                              # Unit test"
 	echo "  ./dev ${TEST_CMD} test_integration-ba_types_inference    # Integration test"
 	echo "  ./dev ${TEST_CMD} test_repl-cnf_cmd                      # REPL test"
 	echo "  ./dev ${TEST_CMD} test_api-tref_api                      # API test"
-	echo ""
-	echo "Build flags are automatically determined based on test name:"
-	echo "  test_integration-*   → -DTAU_BUILD_INTEGRATION=ON"
-	echo "  test_repl-*          → -DTAU_BUILD_REPL_TESTS=ON"
-	echo "  test_api-*           → -DTAU_BUILD_API_TESTS=ON"
-	echo "  other tests (unit)   → -DTAU_BUILD_UNIT_TESTS=ON"
 	if declare -f test_common_usage_extra > /dev/null; then
 		test_common_usage_extra
 	fi
@@ -51,29 +52,34 @@ fi
 TEST_NAME="$1"
 shift
 
-# Determine build flags based on test name
-BUILD_FLAGS=""
+# Whether a C++ suite named <name> has its source under tests/ or src/.
+test_has_source() {
+	[ -n "$(find "${REPO_ROOT}/tests" "${REPO_ROOT}/src" -name "$1.cpp" \
+		-print 2>/dev/null | head -n 1)" ]
+}
 
-if [[ "$TEST_NAME" =~ ^test_integration- ]]; then
-	BUILD_FLAGS="-DTAU_BUILD_INTEGRATION=ON"
-	echo "Building integration test: $TEST_NAME"
-elif [[ "$TEST_NAME" =~ ^test_repl- ]]; then
-	BUILD_FLAGS="-DTAU_BUILD_REPL_TESTS=ON"
-	echo "Building REPL test: $TEST_NAME"
-elif [[ "$TEST_NAME" =~ ^test_api- ]]; then
-	BUILD_FLAGS="-DTAU_BUILD_API_TESTS=ON"
-	echo "Building API test: $TEST_NAME"
-else
-	BUILD_FLAGS="-DTAU_BUILD_UNIT_TESTS=ON"
-	echo "Building unit test: $TEST_NAME"
-fi
+# The target that builds test <name>, empty for the whole preset.
+test_target() {
+	local name="$1"
+	case "$name" in
+		test_repl-*) echo tau; return ;;
+	esac
+	if ! test_has_source "$name" && [[ $name =~ ^(.+)-[0-9]+$ ]] \
+			&& test_has_source "${BASH_REMATCH[1]}"; then
+		name="${BASH_REMATCH[1]}"
+	fi
+	if test_has_source "$name"; then
+		echo "$name"
+	fi
+}
 
-echo "Build flags: $BUILD_FLAGS"
+TEST_TARGET="$(test_target "$TEST_NAME")"
+TEST_REGEX="^${TEST_NAME}(-[0-9]+)?\$"
+
+echo "Building ${TEST_TARGET:-every target} in ${TEST_PRESET} for ${TEST_NAME}"
 echo ""
-
-# Build the test
-echo "Compiling..."
-./dev debug --target $TEST_NAME $BUILD_FLAGS || {
+"${REPO_ROOT}/dev" preset "${TEST_PRESET}" --keep-cache \
+		${TEST_TARGET:+--target "$TEST_TARGET"} || {
 	echo "Error: Build failed"
 	exit 1
 }

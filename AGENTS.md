@@ -240,7 +240,8 @@ other test compares with `matches_wff_mod_and_or` / `matches_bf_mod_and_or`
 ctest --preset devel-tests -R <pattern> --output-on-failure
 ctest --preset release-tests -R <pattern> --output-on-failure
 
-# Compile and run a single test by name (auto-selects test type)
+# Build what one test runs in build/devel (devel-tests: its suite, or tau for a
+# REPL case) and run it under ctest; ./dev gdb does the same in debug-tests
 ./dev test <TEST_NAME>
 
 # Run a single compiled devel test binary directly
