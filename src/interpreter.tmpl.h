@@ -752,6 +752,59 @@ static bool reads_fixed_step_in_temporal_part(tref fm) {
 	return false;
 }
 
+// transform_to_execution names the flag streams it adds to a part from 0 in
+// every call (`_f0`, `_e0`, ...: the streams whose name starts with `_`, as
+// has_temporary_io_var reads them), and the step solves the parts one after
+// the other over one memory: a flag two parts read is one stream there, held
+// to the rules of both. Renames each flag of part @p k that another part of
+// @p parts reads, in every alternative of the part alike, to a name no part
+// reads; a part whose flags no other part reads keeps them.
+template <NodeType node>
+static void keep_flags_apart(std::vector<htrefs>& parts, size_t k) {
+	using tau = tree<node>;
+	auto flags_of = [](const htrefs& part, std::set<std::string>& names) {
+		for (const htref& h : part)
+			for (tref v : tau::get(h->get()).select_top(
+				is_child<node, tau::io_var>))
+				if (const std::string& n = get_var_name<node>(v);
+					!n.empty() && n.front() == '_') names.insert(n);
+	};
+	std::set<std::string> others, own;
+	for (size_t j = 0; j < parts.size(); ++j)
+		if (j != k) flags_of(parts[j], others);
+	flags_of(parts[k], own);
+	std::set<std::string> taken = others;
+	taken.insert(own.begin(), own.end());
+	std::map<std::string, tref> fresh;
+	for (const std::string& n : own) {
+		if (!others.contains(n)) continue;
+		size_t c = 0;
+		while (taken.contains(n.substr(0, 2) + std::to_string(c))) ++c;
+		const std::string to = n.substr(0, 2) + std::to_string(c);
+		taken.insert(to);
+		fresh.emplace(n, build_var_name<node>(to));
+	}
+	if (fresh.empty()) return;
+	for (htref& h : parts[k]) {
+		subtree_map<node, tref> changes;
+		for (tref v : tau::get(h->get()).select_all([](tref n) {
+			return tau::get(n).is(tau::io_var); }))
+			if (auto it = fresh.find(get_var_name<node>(v));
+				it != fresh.end())
+			{
+				const auto& t = tau::get(v);
+				trefs ch{ it->second };
+				for (size_t c = 1; c < t.children_size(); ++c)
+					ch.push_back(t.child(c));
+				changes.emplace(v, tau::get(t.value, ch));
+			}
+		if (!changes.empty()) h = tree<node>::geth(
+			rewriter::replace<node>(h->get(), changes));
+	}
+	LOG_DEBUG << "Flag streams of the part renamed apart from the other "
+		"parts: " << LOG_VAL(parts[k]);
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -1215,6 +1268,7 @@ post_normalization:
 			tref part = ubd_ctn_part.value();
 			r.merge(std::move(ubd_ctn_part));
 			ubt_ctn.push_back({ tree<node>::geth(part) });
+			keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1);
 		}
 		if (!executable) continue;
 		// All parts of spec are realizable; each starts with a single
@@ -3659,6 +3713,7 @@ result<typename interpreter<node>::update_plan>
 				update_valid = false;
 				break;
 			}
+			keep_flags_apart<node>(current_ubd_ctn, i);
 		}
 		if (!update_valid) continue;
 		// Here, all pointwise revisions were successful
@@ -3681,6 +3736,8 @@ result<typename interpreter<node>::update_plan>
 				"added as a new part: " << LOG_FM(clause_t);
 			current_ubd_ctn.push_back(
 				{ tree<node>::geth(new_ubd) });
+			keep_flags_apart<node>(current_ubd_ctn,
+				current_ubd_ctn.size() - 1);
 			current_spec.emplace_back(htrefs{ upd.first },
 				upd.second);
 		}
@@ -4046,6 +4103,7 @@ result<typename interpreter<node>::update_plan>
 					break;
 				}
 				ubt.push_back({ tree<node>::geth(ctn.value()) });
+				keep_flags_apart<node>(ubt, ubt.size() - 1);
 				parts.emplace_back(htrefs{ part }, rep);
 				r.merge(std::move(ctn));
 			}
