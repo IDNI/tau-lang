@@ -412,7 +412,8 @@ Pass that file to the configure as `-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`
 `tests/external_ba/` is a complete working example, built and run in one command
 by `scripts/test-external-ba.sh`, which configures from scratch, builds every
 suite the pack can run, and checks the algebra against the descriptor contract
-before smoke-running the CLI.
+before smoke-running the CLI. The Test Release workflow runs it on Linux
+x86_64.
 
 ## Constants and grammar
 

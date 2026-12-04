@@ -70,8 +70,9 @@ class TestReleaseConcurrency(unittest.TestCase):
     WAIT = {"linux-resolve", "linux-arm64-resolve", "macos-x86_64-store",
             "macos-arm64-store", "windows-msvc-store", "windows-arm64-msvc-store",
             "wasm-deps", "linux-gcc", "wasm-node"}
-    CANCEL = {"linux", "linux-devel", "linux-asan", "linux-arm64", "macos-x86_64",
-              "macos-arm64", "windows-msvc", "windows-arm64-msvc", "wasm-browser"}
+    CANCEL = {"linux", "linux-devel", "linux-external-ba", "linux-asan",
+              "linux-arm64", "macos-x86_64", "macos-arm64", "windows-msvc",
+              "windows-arm64-msvc", "wasm-browser"}
     NONE = {"guard", "probe", "ide", "ci-scripts", "cache-cleanup"}
 
     def test_no_group_of_the_whole_run(self):

@@ -15,6 +15,8 @@
 #   - testnet: runs the tau-testnet suite on that wheel, compiling nothing
 #   - asan: builds and runs the tests with the address sanitizer
 #   - linux-devel: builds and runs the devel suite, with asserts live
+#   - linux-external-ba: builds a pack with the out-of-tree BA of
+#     tests/external_ba and runs its suites
 #   - linux-gcc: builds the library with gcc
 #   - runner: provides a deb based image with installed tau package
 #   - rpm-runner: provides an rpm based image with installed tau package
@@ -489,6 +491,23 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 		${TAU_TEST_SKIP_SLOW:+-DTAU_TEST_SKIP_SLOW=${TAU_TEST_SKIP_SLOW}} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
+	ccache --show-stats
+
+# ------------------------------------------------------------
+# Build a pack of tau, sbf and the out-of-tree BA of tests/external_ba, the one
+# BA that registers with tau_register_ba, and run every suite the pack can run
+# (scripts/test-external-ba.sh). Its configure takes ccache by itself and the
+# store packages linux-resolve resolved, so the stage mounts no publish secret.
+
+FROM linux-resolve AS linux-external-ba
+
+ARG BUILD_JOBS=5
+
+RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
+	--mount=type=secret,id=gh_token \
+	echo "(BUILD) -- Building and testing the out-of-tree BA" && \
+	scripts/with-gh-token scripts/test-external-ba.sh \
+		build/external-ba ${BUILD_JOBS} && \
 	ccache --show-stats
 
 # ------------------------------------------------------------

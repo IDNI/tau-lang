@@ -467,6 +467,82 @@ jobs:
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-devel ccache
 
+  # The out-of-tree BA of tests/external_ba in a pack with tau and sbf: the one
+  # build that registers a BA with tau_register_ba
+  # (scripts/test-external-ba.sh), which builds devel and runs every suite of
+  # that pack. A debug run runs it as it is, so it shares its compiler cache. It
+  # pulls the release packages the environment published, so it builds none
+  # and publishes no package; it writes its compiler cache only.
+  linux-external-ba:
+    name: Linux x86_64 · out-of-tree BA
+    needs: [guard, linux-resolve]
+    if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-external-ba
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # ubuntu-24.04 runners are 4-core
+      BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET }}
+          submodules: recursive
+
+      # A full producer build log passes the BuildKit step log limits.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: |
+            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
+            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
+
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
+
+      - name: Log in to the registry
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
+      # compile reads it from a BuildKit mount on this job's builder.
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull linux-external-ba ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
+
+      # No --cache-to: the test layer changes with every commit.
+      - name: Build and test
+        run: |
+          ./dev docker linux-external-ba \
+            --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
+            --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
+            --secret id=gh_token,env=GH_TOKEN \
+            --cache-from type=gha,scope=tau-deps \
+            --cache-from type=gha,scope=tau-base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push linux-external-ba ccache
+
   # Every other Linux job builds with clang. This job builds the library with
   # gcc, so a gcc error shows in a job of its own. Its packages are built with
   # gcc, which no other job resolves: it pulls them from the remote store, and
