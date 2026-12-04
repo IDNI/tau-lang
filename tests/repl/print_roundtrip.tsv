@@ -39,7 +39,7 @@ known operator-letters echo:unread dnf:unread	w		ex x (G x) = 0
 known operator-letters n:reprint n:tree n:equiv n:sat	w		x G = 0 && x != 0
 # a fallback that takes in the text after it
 known fallback echo:equiv echo:sat	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
-known fallback echo:equiv n:equiv dnf:equiv	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
+known fallback echo:equiv n:equiv dnf:equiv n:sat dnf:sat	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
 # a right operand of a non-associative operator, a conditional as condition
 ok	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
 ok	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
@@ -88,7 +88,7 @@ ok	b		y & z
 ok	w		ex x x=0 && y=0
 ok	b		y&z
 ok	b		ax ^ bx'
-known fixpoint echo:equiv n:equiv dnf:equiv	w	g[n](x) := g[n-1](x) || x = 0. g[0](x) := F.	g(y)
+known fixpoint echo:equiv n:equiv dnf:equiv n:sat dnf:sat	w	g[n](x) := g[n-1](x) || x = 0. g[0](x) := F.	g(y)
 ok	w		always o1[t] = o1[t-2]
 ok	w		((o1[t] = 1) until (o2[t] = 1)) -> (F (o2[t] = 1))
 ok	w		G(o1[t] = 0 U o2[t] = 1)
