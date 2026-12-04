@@ -3619,9 +3619,12 @@ static tref separate_once_under_always(tref body) {
 
 // One bottom-up pass of the identities over @p fm. @p at_start holds while
 // no temporal operator stands above @p fm, where a formula is read at step
-// 0 alone.
+// 0 alone. @p always_at_start holds when an `always` there is asked from
+// step 0 too (rewrite_past_over_future).
 template <NodeType node>
-static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
+static tref rewrite_past_over_future_rec(tref fm, bool at_start,
+	bool always_at_start)
+{
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.is(tau::wff) || !t.has_child()) return fm;
@@ -3642,7 +3645,8 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	for (size_t i = 0; i < op.children_size(); ++i) {
 		tref c = op.child(i);
 		tref nc = tau::get(c).is(tau::wff)
-			? rewrite_past_over_future_rec<node>(c, at_start && boolean)
+			? rewrite_past_over_future_rec<node>(c, at_start && boolean,
+				always_at_start)
 			: c;
 		if (nc != c) changed = true;
 		kids.push_back(nc);
@@ -3665,7 +3669,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 		if (at_start && is_read_at_one_step<node>(psi)) return psi;
 		return out;
 	}
-	if (nt == tau::wff_always && at_start) {
+	if (nt == tau::wff_always && at_start && always_at_start) {
 		tref body = oop.first();
 		if (tref sep = separate_once_under_always<node>(body)) return sep;
 		// G(c1 && c2) is G c1 && G c2
@@ -3675,7 +3679,8 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 		bool any = false;
 		for (size_t i = 0; i < bt[0].children_size(); ++i) {
 			tref g = tau::build_wff_always(bt[0].child(i));
-			tref s = rewrite_past_over_future_rec<node>(g, true);
+			tref s = rewrite_past_over_future_rec<node>(g, true,
+				always_at_start);
 			if (s != g) any = true;
 			parts.push_back(s);
 		}
@@ -3688,9 +3693,21 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start) {
 	if (!has_past_operators<node>(fm)) return fm;
+	// The identities for `always` at the root read it from step 0: a past
+	// operator under it sees every step from 0 on, and so does the `W` or
+	// the `G` that replaces it only when asked at 0. A formula that reads a
+	// lookback starts its always statements at the deepest one, k (README
+	// "Lookback initialization"), while `O ψ` there still sees the steps
+	// before k, so `G(β || O ψ)` asked from k is no `β W ψ` asked at k:
+	// `realizable G(([t >= 1] && i1[t-1] = 1) || O(F [t = 0]))` became F.
+	// Such a formula keeps its `always`, for the past testers. The written
+	// lookback decides, before an identity drops one.
+	const bool always_at_start = at_start
+		&& body_max_lookback<node>(fm) == 0;
 	// every identity removes a past operator and adds none
 	for (;;) {
-		tref next = rewrite_past_over_future_rec<node>(fm, at_start);
+		tref next = rewrite_past_over_future_rec<node>(fm, at_start,
+			always_at_start);
 		if (next == fm || !has_past_operators<node>(next)) return next;
 		fm = next;
 	}
