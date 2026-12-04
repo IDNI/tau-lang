@@ -513,8 +513,16 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		INFO(report_text(r.report()));
 		CHECK_FALSE(r.has_value());
 		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
-		// one ltlsynt call per construction
-		CHECK(count_lines(stubs.file("log")) <= 2u);
+		// one ltlsynt call per construction, and a relaunch counted for
+		// each call after the first
+		const size_t calls = count_lines(stubs.file("log"));
+		CHECK(calls <= 2u);
+		size_t relaunches = 0;
+		for (const auto& n : r.report().nodes())
+			if (n.tag == code::info_count
+				&& r.report().str(n.key) == "ltlsynt_relaunches")
+				relaunches += static_cast<size_t>(n.value);
+		CHECK(relaunches + 1 == calls);
 	}
 
 	// The games of Algorithm D are kept in one cache for the process: the
