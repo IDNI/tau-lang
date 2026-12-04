@@ -35,6 +35,7 @@
 #endif
 #include <functional>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -832,118 +833,185 @@ inline result<product_game> build_product_game(
 
 namespace zielonka_impl {
 
-/// @brief Set of product-game state indices.
-using StateSet = std::set<size_t>;
+/// @brief Zielonka's algorithm on one product game. The predecessor lists
+/// are built once, a subgame is the set of states marked in `in`, and an
+/// attractor counts, for each state of the opponent it reaches, the moves
+/// that do not lead into it yet: a step costs the states and the edges of
+/// its subgame, not those of the whole game.
+struct solver {
+	const product_game& pg;
+	/// preds[v]: the states with an edge to v.
+	std::vector<std::vector<size_t>> preds;
+	/// The subgame being solved.
+	std::vector<char> in;
+	/// The states of an attractor or of a winning region while a step reads
+	/// them; clear between steps.
+	std::vector<char> mark;
+	/// For an attractor: the moves of a state of the opponent that do not
+	/// lead into it yet, valid where `seen` holds `epoch`.
+	std::vector<size_t> deg, seen;
+	size_t epoch = 0;
+	/// The edges and states the solver has read, for a test of its work.
+	size_t work = 0;
 
-/// @brief Attractor of @p T for player @p p over the given successor
-/// relation (standard backward closure).
-static StateSet attractor(
-	int p,               // attracting player (0 or 1)
-	const StateSet& T,
-	size_t n,
-	const std::vector<int>& plr,
-	const std::vector<std::vector<size_t>>& succs)
-{
-	// Build predecessor lists
-	std::vector<std::vector<size_t>> preds(n);
-	for (size_t u = 0; u < n; ++u)
-		for (size_t v : succs[u]) preds[v].push_back(u);
+	explicit solver(const product_game& g)
+		: pg(g), preds(g.n_states), in(g.n_states, 1), mark(g.n_states, 0),
+		deg(g.n_states, 0), seen(g.n_states, 0)
+	{
+		for (size_t u = 0; u < g.n_states; ++u)
+			for (size_t v : g.succs[u]) preds[v].push_back(u);
+	}
 
-	// degree[u] = number of successors of u NOT yet in the attractor
-	std::vector<size_t> deg(n);
-	for (size_t u = 0; u < n; ++u) deg[u] = succs[u].size();
+	/// The successors of @p u in the subgame.
+	size_t successors_in(size_t u) {
+		size_t d = 0;
+		for (size_t v : pg.succs[u]) {
+			++work;
+			if (in[v]) ++d;
+		}
+		return d;
+	}
 
-	StateSet attr(T);
-	std::vector<size_t> queue(T.begin(), T.end());
-	while (!queue.empty()) {
-		size_t v = queue.back(); queue.pop_back();
-		for (size_t u : preds[v]) {
-			if (attr.count(u)) continue;
-			if (plr[u] == p) {
-				// p can choose to go to v ∈ attr
-				attr.insert(u);
-				queue.push_back(u);
-			} else {
-				// other player: u ∈ attr iff ALL successors in attr
-				--deg[u];
-				if (deg[u] == 0) {
-					attr.insert(u);
-					queue.push_back(u);
-				}
+	/// @brief The attractor of @p target for player @p p in the subgame:
+	/// the states from which @p p can force a visit to @p target. Marked in
+	/// `mark` on return, for the caller to clear.
+	std::vector<size_t> attractor(int p, const std::vector<size_t>& target) {
+		++epoch;
+		std::vector<size_t> attr;
+		for (size_t v : target)
+			if (!mark[v]) {
+				mark[v] = 1;
+				attr.push_back(v);
 			}
+		for (size_t i = 0; i < attr.size(); ++i)
+			for (size_t u : preds[attr[i]]) {
+				++work;
+				if (!in[u] || mark[u]) continue;
+				if (pg.player[u] != p) {
+					// the opponent is attracted once every move is
+					if (seen[u] != epoch) {
+						seen[u] = epoch;
+						deg[u] = successors_in(u);
+					}
+					if (--deg[u] > 0) continue;
+				}
+				mark[u] = 1;
+				attr.push_back(u);
+			}
+		return attr;
+	}
+
+	/// The states of the subgame @p V that are not marked.
+	std::vector<size_t> unmarked(const std::vector<size_t>& V) {
+		std::vector<size_t> out;
+		for (size_t u : V) {
+			++work;
+			if (!mark[u]) out.push_back(u);
+		}
+		return out;
+	}
+
+	/// Leaves the states of @p X out of the subgame, and clears their marks.
+	void remove(const std::vector<size_t>& X) {
+		for (size_t u : X) {
+			mark[u] = 0;
+			in[u] = 0;
 		}
 	}
-	return attr;
-}
 
-/// @brief Zielonka recursion on the subgame @p V; returns {W0, W1}. Dead ends
-/// are decided by the caller, not here (see the NOTE in the body).
-static std::pair<StateSet,StateSet> solve(
-	const StateSet& V,
-	size_t n,
-	const std::vector<int>& plr,
-	const std::vector<int>& pri,
-	const std::vector<std::vector<size_t>>& succs)
-{
-	if (V.empty()) return {{},{}};
-
-	// Restrict game to V
-	std::vector<std::vector<size_t>> succs_V(n);
-	for (size_t u : V)
-		for (size_t v : succs[u])
-			if (V.count(v)) succs_V[u].push_back(v);
-
-	// NOTE on dead ends: they are decided ONCE, BEFORE
-	// this recursion, in `zielonka_win_player1`'s textbook preprocessing —
-	// deliberately NOT here.  Inside the recursion "no successor in V" is
-	// not the same statement as "cannot move": the sub-games Zielonka
-	// builds are traps for one player only, so the OTHER player may still
-	// have moves that leave V, and declaring it stuck would be wrong.  The
-	// game handed to the top-level solve call has no dead ends at all.
-
-	int c_max = -1;
-	for (size_t u : V) c_max = std::max(c_max, pri[u]);
-	if (c_max < 0) return {{},{}};
-
-	StateSet A;
-	for (size_t u : V) if (pri[u] == c_max) A.insert(u);
-
-	int beneficiary = c_max % 2; // 0=even→env wins, 1=odd→sys wins
-	StateSet X = attractor(beneficiary, A, n, plr, succs_V);
-	// Sub-game on V \ X
-	StateSet V2;
-	for (size_t u : V) if (!X.count(u)) V2.insert(u);
-	auto [W0p, W1p] = solve(V2, n, plr, pri, succs);
-
-	// W_{1-b} in the sub-game
-	StateSet& Wl = (beneficiary == 0) ? W1p : W0p; // "loser in sub-game"
-	if (Wl.empty()) {
-		// beneficiary wins everywhere in V
-		if (beneficiary == 1) return {W0p, V};
-		else                  return {V, W1p};
+	/// Takes the states of @p X back into the subgame.
+	void restore(const std::vector<size_t>& X) {
+		for (size_t u : X) in[u] = 1;
 	}
-	StateSet Y = attractor(1 - beneficiary, Wl, n, plr, succs_V);
-	StateSet V3;
-	for (size_t u : V) if (!Y.count(u)) V3.insert(u);
-	auto [W0pp, W1pp] = solve(V3, n, plr, pri, succs);
-	// Standard Zielonka: the opponent (player 1-b) wins on Y — the states from
-	// which it can force the play into its sub-game winning set W'_{1-b} — plus
-	// whatever it wins in the remaining sub-game V \ Y.  The beneficiary keeps
-	// only its own share of that sub-game.
-	StateSet W_1b_full = Y;
-	for (size_t u : Wl) W_1b_full.insert(u);
-	// W_1b_full is the opponent's region, so it collects the opponent's wins
-	// in the residual subgame and is returned in the opponent's slot
-	if (beneficiary == 1) {
-		// opponent is player 0
-		for (size_t u : W0pp) W_1b_full.insert(u);
-		return {W_1b_full, W1pp};
-	} else {
-		// opponent is player 1
-		for (size_t u : W1pp) W_1b_full.insert(u);
-		return {W0pp, W_1b_full};
+
+	/// @brief Zielonka recursion on the subgame @p V, the states marked in
+	/// `in`; returns the states of @p V that player 1 wins. Dead ends are
+	/// decided by the caller, not here (see the NOTE in the body).
+	std::vector<size_t> solve(const std::vector<size_t>& V) {
+		if (V.empty()) return {};
+
+		// NOTE on dead ends: they are decided ONCE, BEFORE this recursion,
+		// in `win_player1`'s textbook preprocessing — deliberately NOT here.
+		// Inside the recursion "no successor in V" is not the same
+		// statement as "cannot move": the sub-games Zielonka builds are
+		// traps for one player only, so the OTHER player may still have
+		// moves that leave V, and declaring it stuck would be wrong.  The
+		// game handed to the top-level solve call has no dead ends at all.
+
+		int c_max = -1;
+		for (size_t u : V) c_max = std::max(c_max, pg.priority[u]);
+		if (c_max < 0) return {};
+		std::vector<size_t> A;
+		for (size_t u : V) if (pg.priority[u] == c_max) A.push_back(u);
+		work += V.size();
+
+		const int beneficiary = c_max % 2; // 0=even→env wins, 1=odd→sys wins
+		const auto X = attractor(beneficiary, A);
+		// Sub-game on V \ X
+		const auto V2 = unmarked(V);
+		remove(X);
+		const auto W1p = solve(V2);
+		restore(X);
+
+		// L: what the opponent, player 1-b, wins in the sub-game
+		for (size_t u : W1p) mark[u] = 1;
+		std::vector<size_t> L;
+		for (size_t u : V2)
+			if ((mark[u] != 0) == (beneficiary == 0)) L.push_back(u);
+		for (size_t u : W1p) mark[u] = 0;
+		work += V2.size();
+		// the beneficiary wins everywhere in V
+		if (L.empty())
+			return beneficiary == 1 ? V : std::vector<size_t>{};
+
+		// Standard Zielonka: the opponent wins on Y — the states from which
+		// it can force the play into L — plus whatever it wins in the
+		// remaining sub-game V \ Y.  The beneficiary keeps only its own
+		// share of that sub-game.
+		const auto Y = attractor(1 - beneficiary, L);
+		const auto V3 = unmarked(V);
+		remove(Y);
+		auto W1pp = solve(V3);
+		restore(Y);
+		if (beneficiary == 1) return W1pp;
+		W1pp.insert(W1pp.end(), Y.begin(), Y.end());
+		return W1pp;
 	}
-}
+
+	/// @brief The states where player 1 wins, the dead ends decided first
+	/// (see zielonka_win_player1).
+	std::set<size_t> win_player1() {
+		std::vector<size_t> V(pg.n_states);
+		std::iota(V.begin(), V.end(), size_t{ 0 });
+		std::vector<size_t> W1acc;   // env dead ends and sys's attractor
+		auto leave_out = [&](const std::vector<size_t>& X) {
+			remove(X);
+			work += V.size();
+			std::erase_if(V, [&](size_t u) { return !in[u]; });
+		};
+		for (;;) {
+			std::vector<size_t> d_sys, d_env;
+			for (size_t u : V)
+				if (successors_in(u) == 0)
+					(pg.player[u] == 1 ? d_sys : d_env).push_back(u);
+			if (d_sys.empty() && d_env.empty()) break;
+			if (!d_sys.empty()) {
+				// Sys stuck: env wins the attractor.  (Not accumulated:
+				// only W1 is returned.)  The env dead ends wait for the
+				// next round.
+				leave_out(attractor(0, d_sys));
+				continue;
+			}
+			const auto won = attractor(1, d_env);
+			W1acc.insert(W1acc.end(), won.begin(), won.end());
+			leave_out(won);
+		}
+		const auto W1 = solve(V);
+		std::set<size_t> out(W1acc.begin(), W1acc.end());
+		out.insert(W1.begin(), W1.end());
+		return out;
+	}
+};
 
 } // namespace zielonka_impl
 
@@ -955,88 +1023,27 @@ static std::pair<StateSet,StateSet> solve(
  * `solve` scores every state by its priority's parity — so dead ends are
  * decided here, BEFORE the parity recursion, the standard way:
  *
- *   repeat until the subgame has no dead ends:
+ *   while the subgame has dead ends:
  *     a dead end is lost for its owner; award it to the opponent TOGETHER
  *     WITH the opponent's attractor of it, and remove that attractor from
- *     the subgame (removal can create new dead ends, hence the loop);
+ *     the subgame, the sys dead ends first;
  *   then run Zielonka on the residual subgame, which has none.
  *
- * Every state the attractors removed carries exactly one of two facts: the
- * winner can force the play into the dead-end set (∃-rule), or the loser
- * cannot avoid it (∀-rule).  A state remaining in the residual keeps at
- * least one in-subgame successor by the same rules, so `solve`'s internal
- * restriction to V creates no fresh dead ends.
+ * An attractor takes every state all of whose moves lead into it, so its
+ * removal makes no new dead end: the loop ends after the sys and the env
+ * dead ends.  Every state the attractors removed carries exactly one of
+ * two facts: the winner can force the play into the dead-end set
+ * (∃-rule), or the loser cannot avoid it (∀-rule).  A state remaining in
+ * the residual keeps at least one in-subgame successor by the same rules,
+ * so `solve`'s internal restriction to V creates no fresh dead ends.
  *
+ * Each step costs the states and the edges of its subgame
+ * (zielonka_impl::solver).
  * @param pg Product game to solve.
  * @return Indices of the product states won by player 1.
  */
 inline std::set<size_t> zielonka_win_player1(const product_game& pg) {
-	std::set<size_t> V;
-	for (size_t s = 0; s < pg.n_states; ++s) V.insert(s);
-
-	// Attractor of `target` for player `p` within the CURRENT V.
-	auto attractor = [&](int p, std::set<size_t> target) {
-		for (bool changed = true; changed; ) {
-			changed = false;
-			for (size_t u : V) {
-				if (target.count(u)) continue;
-				bool add = false;
-				if (pg.player[u] == p) {
-					for (size_t v : pg.succs[u])
-						if (V.count(v)
-							&& target.count(v)) {
-							add = true;
-							break;
-						}
-				} else {
-					bool any = false, all = true;
-					for (size_t v : pg.succs[u]) {
-						if (!V.count(v)) continue;
-						any = true;
-						if (!target.count(v)) {
-							all = false;
-							break;
-						}
-					}
-					add = any && all;
-				}
-				if (add) {
-					target.insert(u);
-					changed = true;
-				}
-			}
-		}
-		return target;
-	};
-
-	std::set<size_t> W1acc;   // sys wins (env dead ends + sys attractor)
-	for (;;) {
-		std::set<size_t> d_sys, d_env;
-		for (size_t u : V) {
-			bool any = false;
-			for (size_t v : pg.succs[u])
-				if (V.count(v)) { any = true; break; }
-			if (!any)
-				(pg.player[u] == 1 ? d_sys : d_env).insert(u);
-		}
-		if (d_sys.empty() && d_env.empty()) break;
-		if (!d_sys.empty()) {
-			// Sys stuck: env wins the attractor.  (Not accumulated:
-			// only W1 is returned.)
-			for (size_t u : attractor(0, d_sys)) V.erase(u);
-			continue;   // removal may create new dead ends
-		}
-		for (size_t u : attractor(1, d_env)) {
-			W1acc.insert(u);
-			V.erase(u);
-		}
-	}
-
-	auto [W0, W1] = zielonka_impl::solve(V, pg.n_states, pg.player,
-		pg.priority, pg.succs);
-	(void) W0;
-	W1.insert(W1acc.begin(), W1acc.end());
-	return W1;
+	return zielonka_impl::solver(pg).win_player1();
 }
 
 // ── Main Algorithm D entry point ──────────────────────────────────────────

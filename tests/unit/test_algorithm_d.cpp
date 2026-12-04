@@ -1175,6 +1175,24 @@ State: 1
 		CHECK(split >= 200);
 	}
 
+	// A chain of environment states u -> u + 1 that ends in a dead end: the
+	// environment is forced to the end, so the system wins every state. The
+	// attractor of the dead end takes one state at a time, and the solver
+	// still reads each state and each edge a bounded number of times.
+	TEST_CASE("[ALG-D-85] the solver's work on a chain into a dead end is linear") {
+		const size_t n = 8000;
+		alg_d::product_game pg;
+		pg.n_states = n;
+		pg.player.assign(n, 0);
+		pg.priority.assign(n, 0);
+		pg.succs.resize(n);
+		for (size_t u = 0; u + 1 < n; ++u) pg.succs[u] = { u + 1 };
+		alg_d::zielonka_impl::solver s(pg);
+		CHECK(s.win_player1().size() == n);
+		// n states and n - 1 edges
+		CHECK(s.work <= 8 * n);
+	}
+
 	// ── LS-10: call_ltlsynt_game's input mechanism ───────────────────────
 	//
 	// `call_ltlsynt` retired inline `--formula="…"` for tempfile +
