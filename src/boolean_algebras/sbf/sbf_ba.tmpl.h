@@ -1,9 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <unordered_set>
+
 #include "boolean_algebras/sbf/sbf_ba.h"
 #include "boolean_algebras/sbf/parser/sbf_parser.generated.h"
 #include "tau_diagnostics.h"
 #include "boolean_algebras/ba_literal_parse.h"
+#include "reset_hooks.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "sbf_ba"
@@ -66,6 +69,25 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	}
 }
 
+/** @internal @copydoc sbf_parse_cache @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::map<std::pair<std::string, bool>, std::variant<BAs...>>& sbf_parse_cache() {
+	using node_t = node<BAs...>;
+	static std::map<std::pair<std::string, bool>, std::variant<BAs...>> cache;
+	static const bool registered = [] {
+		on_reset([] { cache.clear(); });
+		std::unique_lock lock(bintree<node_t>::mutex());
+		// Runs with the tree's mutex held: the handles it drops do not
+		// reach the tree.
+		bintree<node_t>::gc_callbacks.push_back(
+			[](const std::unordered_set<tref>&) { cache.clear(); });
+		return true;
+	}();
+	(void)registered;
+	return cache;
+}
+
 /** @internal @copydoc parse_sbf @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -74,14 +96,13 @@ result<typename node<BAs...>::constant_with_type> parse_sbf(
 {
 	// The engine must be seeded before its first use; this is idempotent.
 	bdd_init<Bool>();
-	// A source reads differently in charvar and var mode.
-	static std::map<std::pair<size_t, bool>, std::variant<BAs...>> cache;
+	auto& cache = sbf_parse_cache<BAs...>();
 
 	result<typename node<BAs...>::constant_with_type> r;
 
-	// check source cache
-	auto sid = std::make_pair(dict(src), sbf_charvar);
-	if (auto cn = cache.find(sid); cn != cache.end())
+	// A source reads differently in charvar and var mode.
+	auto key = std::make_pair(src, sbf_charvar);
+	if (auto cn = cache.find(key); cn != cache.end())
 		return r.with_value(typename node<BAs...>::constant_with_type{
 			cn->second, sbf_type<node<BAs...>>() });
 	TAU_TRY(auto v, parse_with<sbf_parser>(src, sbf_parser::sbf, "sbf",
@@ -92,7 +113,7 @@ result<typename node<BAs...>::constant_with_type> parse_sbf(
 	if (bdd_node_table_exhausted)
 		return r.with_value(typed_pack_constant<sbf_ba, BAs...>(v));
 	return r.with_value(typename node<BAs...>::constant_with_type{
-		cache.emplace(sid, std::variant<BAs...>{ v }).first->second,
+		cache.emplace(std::move(key), std::variant<BAs...>{ v }).first->second,
 		sbf_type<node<BAs...>>() });
 }
 
