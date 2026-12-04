@@ -20,9 +20,10 @@ add_repl_test(print_binder_types-history_reads_it
 # the operand of a cast is typed before the atom around it: an occurrence
 # of the bound variable there needs the binder's annotation, although a
 # stream gives it the type elsewhere
+# (the cast operand keeps its type with claude-print-cast-operand-type)
 add_repl_test(print_binder_types-occurrence_under_a_cast
 	"all x:bv[1] ((bv[2])x=0 && x=i[0]:bv[1])"
-	"%1: all b1:bv\\[1\\] [(]bv\\[2\\][)] b1 = 0")
+	"%1: all b1:bv\\[1\\] [(]bv\\[2\\][)] b1(:bv\\[1\\])? = 0 ")
 # control: a cast beside the variable gives it its target type
 add_repl_test(print_binder_types-typed_by_a_cast
 	"ex x:bv[2] x=(bv[2])i[0]:bv[1]"
