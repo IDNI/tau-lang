@@ -1611,16 +1611,19 @@ static tref guard_reads_past_end(tref fm) {
 }
 
 // Warns, through @p r, of each plain read in @p fm that can fall outside a
-// finite trace in a universal position, where a missing value decides the
-// answer: a forward read (`x[t+1]`, false at the last step) or a fixed
-// read past step 0 (`x[5]`, false on a shorter trace). A position is
-// universal when the innermost temporal operator around it asks it at
-// every step it reaches: under `G` or `H`, under `F` or `O` negated, on the
-// left of `U`, `W` and `S`, on the right of `R` and `T` (and their duals
-// under a negation). No warning under an existential position (`F`), for
-// a starred read, or on infinite traces. @p lookbacks also warns of a plain
-// lookback (`x[t-1]`, false at step 0) that no clock in its conjunction
-// guards (the start-at-zero rule).
+// finite trace where a missing value decides the answer: a forward read
+// (`x[t+1]`, false at the last step) or a fixed read past step 0 (`x[5]`,
+// false on a shorter trace) in an atomic comparison asked positively in a
+// universal position. A position is universal when the innermost temporal
+// operator around it asks it at every step it reaches: under `G` or `H`,
+// under `F` or `O` negated, on the left of `U`, `W` and `S`, on the right
+// of `R` and `T` (and their duals under a negation). A comparison asked
+// negatively, or a negated one (`!=`, ...), is true where the value is
+// missing and decides nothing. No warning under an existential position
+// (`F`), for a starred read, or on infinite traces. @p lookbacks also
+// warns of a plain lookback (`x[t-1]`, false at step 0) that no clock
+// guards: `[t >= k] && ...`, `[t > 0] -> ...` or `[t < k] || ...`
+// (the start-at-zero rule).
 template <NodeType node, typename R>
 static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 	bool lookbacks)
@@ -1631,14 +1634,18 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 	// inference, a decision): each read is named once per session.
 	static thread_local std::set<std::string> warned;
 	if (warned.size() > 4096) warned.clear();
-	auto clock_of = [](tref n) -> int_t {
+	// the step from which the time constraint @p n holds (`[t >= k]`,
+	// `[t > k-1]`), or, with @p below, the step before which it holds
+	// (`[t < k]`, `[t <= k-1]`); -1 for any other formula
+	auto clock_of = [](tref n, bool below = false) -> int_t {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.child_is(tau::constraint)) return -1;
 		const auto& op = t[0][0];
-		const bool gt = op.is(tau::ctn_gt);
-		if (!(gt || op.is(tau::ctn_gteq)) || !op[0].is(tau::ctnvar)
-			|| !op[1].is(tau::num)) return -1;
-		return get_payload_int<node>(op[1]) + (gt ? 1 : 0);
+		if (!op[0].is(tau::ctnvar) || !op[1].is(tau::num)) return -1;
+		const int_t k = get_payload_int<node>(op[1]);
+		if (!below) return op.is(tau::ctn_gteq) ? k
+			: op.is(tau::ctn_gt) ? k + 1 : -1;
+		return op.is(tau::ctn_lt) ? k : op.is(tau::ctn_lteq) ? k + 1 : -1;
 	};
 	auto read = [&](tref c, int_t guarded) {
 		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
@@ -1663,7 +1670,10 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 					"clock ([t > 0] -> ...)";
 			if (why.empty()) continue;
 			const std::string s = TAU_TO_STR(v);
-			if (!warned.insert(s + why).second) continue;
+			// one per stream and offset, whatever type it is printed with
+			const std::string key = get_var_name<node>(v) + "["
+				+ TAU_TO_STR(io_var_node<node>(v)) + "]" + why;
+			if (!warned.insert(key).second) continue;
 			r.warning(s + " is asked at every step here and " + why,
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(c))}});
@@ -1679,7 +1689,10 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 		if (t.is(tau::bf) || !t.has_child()) return;
 		if (t.is(tau::ba_constant)) return;
 		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval)) {
-			if (uni) read(n, guarded);
+			// asked positively as an atomic relation: false where
+			// a value is missing
+			if (uni && pos != is_negated_comparison<node>(n))
+				read(n, guarded);
 			return;
 		}
 		if (!t.is(tau::wff)) {
@@ -1699,7 +1712,13 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 				g = std::max(g, clock_of(op.child(i)));
 			sub(0, pos, uni, g); sub(1, pos, uni, g); return;
 		}
-		case tau::wff_or: sub(0, pos, uni, 0); sub(1, pos, uni, 0); return;
+		case tau::wff_or: {
+			// [t < k] || A asks A from step k on
+			int_t g = guarded;
+			for (size_t i = 0; i < 2; ++i)
+				g = std::max(g, clock_of(op.child(i), true));
+			sub(0, pos, uni, g); sub(1, pos, uni, g); return;
+		}
 		case tau::wff_imply: {
 			// [t > 0] -> A guards A
 			const int_t g = clock_of(op.child(0));

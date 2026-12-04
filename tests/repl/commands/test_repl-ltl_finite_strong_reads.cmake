@@ -181,7 +181,12 @@ edge_warning_test(warns_forward_under_always
 edge_warning_test(warns_fixed_under_always
 	"sat G(o1[3]:bv[1] = 1)" finite)
 edge_warning_test(warns_forward_under_negated_sometimes
+	"sat !F(!(o1[t+1]:bv[1] = 1))" finite)
+# asked negatively, or as `!=`: true where the value is missing
+edge_silent_test(silent_negated_under_always
 	"sat !F(o1[t+1]:bv[1] = 1)" finite)
+edge_silent_test(silent_unequal_under_always
+	"sat G(o1[t]:bv[1] != o1[t+1]:bv[1])" finite)
 edge_silent_test(silent_forward_under_sometimes
 	"sat F(o1[t]:bv[1] = o1[t+1]:bv[1])" finite)
 edge_silent_test(silent_starred
