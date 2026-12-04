@@ -807,7 +807,8 @@ struct over_var {
 /**
  * @brief The traversal of both `squeeze_absorb` overloads, over the policy
  * @p p (`over_all_vars` or `over_var`), which decides what a scope holds and
- * which equations are related.
+ * which equations are related. The facts of a scope serve inside it, below
+ * a negation or another connective included, and never outside it.
  */
 template <NodeType node, typename P>
 tref squeeze_absorb_impl(tref formula, P& p) {
@@ -894,6 +895,11 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 				// Push new assumption to stack
 				assms[1].push_back(assms[1].back());
 			}
+		} else if (parent != nullptr) {
+			// Below a negation or another connective, what a scope adds
+			// must not reach the scope that holds it.
+			assms[0].push_back(assms[0].back());
+			assms[1].push_back(assms[1].back());
 		}
 		if (trefs conjs = get_cnf_wff_clauses<node>(n); conjs.size() > 1)
 			return squeeze_clauses(n, conjs, false);
@@ -911,6 +917,9 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 			if (!is_child<node>(n, tau::wff_and)) {
 				assms[1].pop_back();
 			}
+		} else if (parent != nullptr) {
+			assms[0].pop_back();
+			assms[1].pop_back();
 		}
 		return n;
 	};
@@ -950,6 +959,9 @@ tref squeeze_absorb_impl(tref formula, P& p) {
  * - if A is = 0 and given f != 0, we produce f & A' != 0
  * - if A is != 0 and given f != 0, we produce f|A != 0
  * - if A is != 0 and given f = 0, we produce f & A' = 0
+ *
+ * The facts of a scope serve inside it, below a negation or another
+ * connective included, and never outside it.
  * @tparam node Tree node type
  * @param formula The formula to apply the procedure to
  * @return The mutated formula
