@@ -240,7 +240,9 @@ jobs:
 
       - name: Log in to the registry
         if: github.event_name != 'push'
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The build compiles what the Test Release default build compiles, so it
       # reads that job's cache from the registry and writes none. The scripts
@@ -348,7 +350,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The build compiles what the Test Release default build compiles, so it
       # reads that job's cache from the registry and writes none. The scripts
@@ -531,7 +535,9 @@ jobs:
 
       - name: Log in to the dependency store
         if: steps.wheel.outputs.run_id != ''
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # store-remote.sh verifies a pulled entry before it imports it.
       - name: Take the wheel from the store, else from the artifact
