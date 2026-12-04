@@ -486,6 +486,34 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		INFO("elapsed " << elapsed << " s");
 		CHECK(elapsed < 30.0);
 	}
+
+	// Under ltl-verify-strategy one synthesis request asks the constructions
+	// of ltlsynt in turn, each strategy checked by four more tools, and all
+	// of them share the request's ltl-timeout. Here every strategy fails its
+	// check, which takes a second (ltlfilt), so two constructions at most
+	// fit in 2 s.
+	TEST_CASE("the constructions of a checked strategy share one ltl-timeout")
+	{
+		path_stubs stubs({
+			{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+				"printf 'REALIZABLE\\nHOA: v1\\nStates: 1\\nStart: 0\\n"
+				"AP: 1 \"a\"\\nacc-name: all\\nAcceptance: 0 t\\n"
+				"--BODY--\\nState: 0\\n[t] 0\\n--END--\\n'\n"},
+			{"ltlfilt", "#!/bin/sh\n/bin/sleep 1\necho 'G \"a\"'\n"},
+			{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
+			// the strategy meets a violation: it does not satisfy G a
+			{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
+				"--intersect=*) echo 1; exit 0;; esac; done\n"
+				"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}});
+		synthesis_options opts;
+		opts.check = true;
+		auto r = synthesize("G a", {}, {"a"}, 2, opts);
+		INFO(report_text(r.report()));
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
+		// one ltlsynt call per construction
+		CHECK(count_lines(stubs.file("log")) <= 2u);
+	}
 }
 
 TEST_SUITE("spawn_capture failures") {
