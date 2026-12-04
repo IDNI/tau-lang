@@ -1211,6 +1211,10 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: "${{ env.version }}"
+          # A draft has no tag: publishing it creates the tag at this commit,
+          # the one the packages were built from, else at the head of the
+          # default branch at that time.
+          target_commitish: "${{ github.sha }}"
           name: "Tau Language Framework ${{ env.version }}"
           body: "Tau Language Framework ${{ env.version }} release ${{ env.date_iso }} commit ${{ github.sha }}"
           draft: true

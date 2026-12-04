@@ -32,6 +32,22 @@ def jobs_of(path: Path) -> dict:
     return jobs
 
 
+def steps_of(path: Path) -> list:
+    """The text of every step of a workflow, from its `- ` line to the next."""
+    steps = []
+    for lines in jobs_of(path).values():
+        step = None
+        for line in lines:
+            if line.startswith("      - "):
+                step = [line]
+                steps.append(step)
+            elif step is not None and line.strip() and not line.startswith("       "):
+                step = None
+            elif step is not None:
+                step.append(line)
+    return ["\n".join(step) for step in steps]
+
+
 def concurrency_of(lines: list):
     """{key: value} of the `concurrency:` block of a job, or None."""
     for i, line in enumerate(lines):
@@ -81,6 +97,20 @@ class TestReleaseConcurrency(unittest.TestCase):
     def test_the_caller_of_test_release_sets_no_group(self):
         text = (WORKFLOWS / "test-debug.yml").read_text()
         self.assertIsNone(re.search(r"^concurrency:", text, re.M))
+
+
+class Releases(unittest.TestCase):
+    """A draft release has no tag, and publishing it creates the tag at its
+    target: the commit that built the packages, not the head of main then."""
+
+    def test_every_release_pins_its_tag_to_the_built_commit(self):
+        steps = [(path.name, step) for path in sorted(WORKFLOWS.glob("*.yml"))
+                 for step in steps_of(path)
+                 if re.search(r"uses: softprops/action-gh-release@", step)]
+        self.assertGreaterEqual(len(steps), 2)
+        for name, step in steps:
+            with self.subTest(workflow=name):
+                self.assertRegex(step, r'(?m)^ +target_commitish: "\$\{\{ github\.sha \}\}"$')
 
 
 if __name__ == "__main__":
