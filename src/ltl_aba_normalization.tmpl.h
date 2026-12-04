@@ -2128,6 +2128,18 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	struct held { std::string name, type, hold; int_t k; tref var; };
 	std::map<std::string, held> holds; // by "name[k]"
 	subtree_map<node, tref> rewritten;
+	// Over finite traces only the occurrences inside a since or trigger
+	// are split: an occurrence of the same comparison outside them reads
+	// its held copy, as it would without the past operator, so that a
+	// value past the end of the trace reads alike whatever the past
+	// operator holds.
+	subtree_map<node, tref> split_in_past;
+	tref outside_past = nullptr;
+	if (ltl_finite_decision && !past.empty()) {
+		subtree_map<node, tref> erase;
+		for (tref p : past) erase[p] = tau::_T();
+		outside_past = rewriter::replace<node>(fm, erase);
+	}
 	for (tref c : comparisons) {
 		if (std::ranges::any_of(past, [&](tref p) {
 			return !ltl_finite_decision || contains<node>(p, c);
@@ -2143,13 +2155,17 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 					&& (size_t) w <= ltl_fixed_step_split_max_bits();
 			}
 			if (later && small) {
-				TAU_TRY(rewritten[c], split_values(c));
+				TAU_TRY(tref split, split_values(c));
 				LOG_DEBUG << "Comparison of a fixed step and step t split "
 					"into the values of the fixed step: "
-					<< LOG_FM(rewritten[c]);
-				continue;
-			}
-			if (later && ltl_finite_decision)
+					<< LOG_FM(split);
+				if (!ltl_finite_decision) {
+					rewritten[c] = split;
+					continue;
+				}
+				split_in_past[c] = split;
+				if (!contains<node>(outside_past, c)) continue;
+			} else if (later && ltl_finite_decision)
 				return r.with_error(code::unsupported_operation,
 					"a forward reference [t+k] in a clause with since or "
 					"trigger is not supported",
@@ -2202,7 +2218,14 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		LOG_DEBUG << "Comparison of a fixed step and step t read through "
 			"held copies: " << LOG_FM(read);
 	}
-	tref out = rewriter::replace<node>(fm, rewritten);
+	tref out = fm;
+	if (!split_in_past.empty()) {
+		subtree_map<node, tref> in_past;
+		for (tref p : past)
+			in_past[p] = rewriter::replace<node>(p, split_in_past);
+		out = rewriter::replace<node>(out, in_past);
+	}
+	out = rewriter::replace<node>(out, rewritten);
 	for (auto& [key, h] : holds) {
 		const std::string k = std::to_string(h.k);
 		const std::string hold_t = h.hold + "[t]" + h.type;
