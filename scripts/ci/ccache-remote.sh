@@ -29,19 +29,35 @@ if command -v cygpath >/dev/null 2>&1; then base="$(cygpath -u "$base")"; fi
 tmp="$(mktemp -d "${base}/ccache-remote.XXXXXX")" || exit 0
 trap 'rm -rf "$tmp"' EXIT
 
+# Removes from a cache what must not reach another machine. tmp/ and lock/ are
+# the state of the machine that wrote them: the inode cache in tmp/ maps its
+# device and inode numbers, and ccache 4.9 dies of SIGBUS on an empty one. An
+# empty file is an entry or a stats file whose copy was cut short; ccache never
+# writes one.
+prune() {
+	rm -rf "$1/tmp" "$1/lock"
+	local empty
+	empty="$(find "$1" -type f -empty -print -delete | wc -l | tr -d ' ')"
+	if [ "$empty" != 0 ]; then
+		echo "::warning::ccache-remote: dropped ${empty} empty files from ${1}"
+	fi
+}
+
 case "$mode" in
 	pull)
 		mkdir -p "$dir"
 		# oras names the pulled file after the pushed one, ccache.tar.
 		if (cd "$tmp" && oras pull "$ref" -o .) >&2 && [ -f "$tmp/ccache.tar" ]; then
 			tar -xf "$tmp/ccache.tar" -C "$dir" \
-				&& echo "ccache-remote: restored ${ref} ($(du -sh "$dir" | cut -f1))" \
-				|| echo "::warning::ccache-remote: cannot unpack ${ref}; the build starts cold"
+				|| echo "::warning::ccache-remote: cannot unpack all of ${ref}; the build keeps what did unpack"
+			prune "$dir"
+			echo "ccache-remote: restored ${ref} ($(du -sh "$dir" | cut -f1))"
 		else
 			echo "::notice::ccache-remote: no cache at ${ref}; the build starts cold"
 		fi
 		;;
 	push)
+		[ -d "$dir" ] && prune "$dir"
 		if [ ! -d "$dir" ] || [ -z "$(ls -A "$dir")" ]; then
 			echo "ccache-remote: ${dir} is empty, nothing to push"
 			exit 0
