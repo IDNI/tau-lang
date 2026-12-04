@@ -8,8 +8,7 @@
 #
 #   * `--version` (main.cpp:163),
 #   * the interactive REPL path -- welcome() and repl::run() (main.cpp:206-217),
-#     for which tests/repl/add_repl_test.cmake already provided an unused
-#     add_echo_repl_test helper that pipes commands in on stdin,
+#     which add_multiline_repl_test drives by piping commands in on stdin,
 #   * the specification-file path (main.cpp:181-186) and with it the whole of
 #     run_tau_spec() (main.cpp:73-134), roughly 60 uncovered lines including
 #     reading a spec from "-" (stdin) and the --quit termination branch.

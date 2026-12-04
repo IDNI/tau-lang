@@ -11,8 +11,8 @@
 // The page keeps its own build directory because its link settings conflict
 // with the node targets, so the case list and the page are two directories.
 //
-// A case the page cannot replay is skipped, never failed: no `-e`, echo or
-// printf input to extract, an extra CLI flag, or the ctest label browser_skip
+// A case the page cannot replay is skipped, never failed: no `-e` or printf
+// input to extract, an extra CLI flag, or the ctest label browser_skip
 // tests/repl/add_repl_test.cmake sets for ENV, hostfs and ltlsynt cases. A
 // label, because ctest 3.x exports only its own properties to json-v1.
 //
@@ -113,20 +113,15 @@ function plainReplTail(tail, extra) {
 
 // Extracts the REPL input lines a ctest command replays, or null when the
 // case needs something a browser page cannot give it (a CLI flag, an env
-// variable, a host process). Three forms, matching tests/repl/add_repl_test.cmake:
+// variable, a host process). Two forms, matching tests/repl/add_repl_test.cmake:
 //
-//   echo "<cmd>. q" | <tau-run>                    -> one line, "<cmd>. q"
 //   printf '<line>\n...' | <tau-run> -X            -> one line per printf line
 //   <tau-run> -e "<cmd>" [-S trace] [2>&1]         -> one line, "<cmd>"
 //
 // `trace` reproduces -S trace: the page starts at the default (info)
 // severity, so the runner sends "set severity trace" first.
 function parseReplCase(cmd) {
-	let m = cmd.match(/^echo\s+"((?:[^"\\]|\\.)*)"\s*\|\s*(.*)$/s);
-	if (m) return plainReplTail(m[2], '')
-		? { lines: [unescapeQuoted(m[1])], trace: false } : null;
-
-	m = cmd.match(/^printf\s+'((?:[^'\\]|\\.)*)'\s*\|\s*(.*)$/s);
+	let m = cmd.match(/^printf\s+'((?:[^'\\]|\\.)*)'\s*\|\s*(.*)$/s);
 	if (m) {
 		if (!plainReplTail(m[2], '-X')) return null;
 		const lines = unescapePrintf(m[1]).split('\n');
