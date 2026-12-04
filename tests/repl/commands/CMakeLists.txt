@@ -93,7 +93,6 @@ include(test_repl-solver_cmd.cmake)
 # tests/api/test_api-tref_api.cpp for the API-level view.
 include(test_repl-lgrs_cmd.cmake)
 include(test_repl-normalize_cmd.cmake)
-include(test_repl-print_products.cmake)
 include(test_repl-qelim_cmd.cmake)
 # subformula selection commands
 include(test_repl-subformulas_cmd.cmake)
@@ -112,6 +111,7 @@ include(test_repl-substitution_cmd.cmake)
 
 # normal form commands
 include(test_repl-cnf_cmd.cmake)
+include(test_repl-print_products.cmake)
 include(test_repl-dnf_cmd.cmake)
 include(test_repl-nnf_cmd.cmake)
 include(test_repl-print_grouping.cmake)
