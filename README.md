@@ -1025,12 +1025,13 @@ A comparison reads values of the trace. Where one of them lies past the end
 of the trace (`i1[t+1]` at the last step, `o2[1]` on a trace of one step), an
 atomic relation is false there, as with the strong next of LTL on finite
 traces, and a comparison that abbreviates the negation of one is true.
-`x != y` is `!(x = y)` in every type. On a total order (`bv`, `qlt`, an
-ordered `qint`) the atomic relations are `=` and `<`, and `x > y` is the
+`x != y` is `!(x = y)` in every type. On a total order (`bv`, `qlt`) the
+atomic relations are `=` and `<`, and `x > y` is the
 converse `y < x`; `x >= y` is `!(x < y)` and `x <= y` is `!(y < x)`, so both
 are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
-`!=` stay exact complements. In a Boolean algebra (`sbf`, `tau`) every
-comparison is an equation: `x <= y` is `x & y' = 0`, false where a value is
+`!=` stay exact complements. In a Boolean algebra (`sbf`, `tau`, and
+`qint`, whose `<=` is the inclusion of interval unions) every comparison is
+an equation: `x <= y` is `x & y' = 0`, false where a value is
 missing like `=`, `<`, `>` and `>=`, and only the forms written with `!`
 are negations. So `<=` is strong in `sbf` (a lattice order) and weak in
 `qlt` (a total order). A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
@@ -1064,6 +1065,15 @@ verdict and `tau gen` follow a strategy over infinite traces, so `run` and
 `gen` refuse a specification while `ltl-semantics` is `finite`, and a
 realizable verdict is not self-checked. CTL\* (`A`, `E`) has no LTLf
 reading and is refused too.
+
+A forward or fixed read is read for the semantics in force when the formula
+is read, not when it is decided. Set `ltl-semantics` before the formula: on
+the command line with `--ltl-semantics finite` (or `TAU_LTL_SEMANTICS`),
+since `-e` reads all its commands before it runs the first one. A formula
+read under finite semantics and decided over infinite traces keeps its
+meaning there; one read under infinite semantics and decided over finite
+traces keeps the infinite reading of its forward references (they are
+shifted back when it is read, so its last steps are not asked).
 
 #### Strategy verification
 

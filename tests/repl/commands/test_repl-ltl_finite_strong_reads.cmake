@@ -223,3 +223,28 @@ edge_silent_test(silent_starred
 	"sat G(o1[t]:bv[1] = o1[t+1*]:bv[1])" finite)
 edge_silent_test(silent_infinite
 	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])" infinite)
+
+# From the third review: a comparison under a quantifier of data, whose
+# elimination folds it; a fixed and a forward read of one stream, one value
+# at step 0; a star at step 0, which marks nothing; a formula read under
+# finite semantics and decided over infinite traces.
+strong_read_test(quantified_forward_exists
+	"sat G(ex x (o1[t+1]:bv[1] = x))" F)
+strong_read_test(quantified_forward_input
+	"realizable G(ex x (i1[t+1]:bv[1] = x))" F)
+strong_read_test(quantified_forward_all_unequal
+	"sat ${_one} && G(all x (o1[t+1]:bv[1] != x))" T)
+strong_read_test(quantified_forward_all_starred
+	"sat ${_one} && G(all x (o1[t+1*]:bv[1] = x))" T)
+strong_read_test(fixed_and_forward_one_value
+	"sat G(o1[1]:bv[1] = o1[t+1]:bv[1])" F)
+strong_read_test(fixed_and_forward_unequal
+	"sat ${_one} && G(o1[1]:bv[1] != o1[t+1]:bv[1])" T)
+strong_read_test(fixed_and_forward_valid
+	"valid ${_one} -> F(o1[1]:bv[1] = o1[t+1]:bv[1])" F)
+strong_read_test(starred_step_zero_sometimes
+	"sat F(o1[0*]:bv[1] = 1)" T)
+strong_read_test(starred_step_zero_always
+	"sat G(o1[0*]:bv[1] = 1)" T)
+strong_read_test(read_finite_decided_infinite
+	"set ltl-semantics infinite. sat G(o1[t+1]:bv[1] != 0 && o1[t+1]:bv[1] != 1)" F)

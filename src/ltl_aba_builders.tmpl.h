@@ -174,7 +174,10 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// stream that is 1 at every step of the trace (guard_reads_past_end).
 	// Its definition is conjoined here, past any negation of the formula
 	// a decision made, and the LTLf reading relativises it to the trace.
-	if (ltl_finite_decision && tau::get(fm).find_top([](tref n) {
+	// A formula read under finite semantics and decided over infinite
+	// traces loses its guards when it is inferred again; a path that does
+	// not infer it gets the definition too (every step exists there).
+	if (tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return t.is(tau::io_var)
 			&& get_var_name<node>(n) == ltl_alive_stream; }))
