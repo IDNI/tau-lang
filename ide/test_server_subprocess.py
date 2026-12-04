@@ -194,19 +194,29 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
 class FindBinaryTests(unittest.TestCase):
     """The binary is looked up where the dev scripts and the presets build."""
 
-    def _root_with(self, *builds: str) -> Path:
+    def _root_with(self, *builds: str, exe: str = "tau") -> Path:
         root = Path(tempfile.mkdtemp(prefix="tau-ide-root-"))
         for b in builds:
-            exe = root / b / "tau"
-            exe.parent.mkdir(parents=True)
-            exe.write_text("#!/bin/sh\n")
-            exe.chmod(0o755)
+            binary = root / b / exe
+            binary.parent.mkdir(parents=True)
+            binary.write_text("#!/bin/sh\n")
+            binary.chmod(0o755)
         return root
 
-    def _find(self, root: Path) -> str | None:
+    def _find(self, root: Path, exe: str = "tau") -> str | None:
         with patch.object(server, "REPO_ROOT", root), \
+                patch.object(server, "TAU_EXECUTABLE", exe), \
                 patch("shutil.which", return_value=None):
             return server.find_tau_binary()
+
+    def test_windows_builds_are_found(self):
+        # tau.exe, where run-ide.ps1 builds it and where the MSVC presets do
+        for build in ("build-Release", "build/release-msvc",
+                      "build/release-msvc-arm64", "build/devel-msvc"):
+            with self.subTest(build=build):
+                root = self._root_with(build, exe="tau.exe")
+                self.assertEqual(self._find(root, "tau.exe"),
+                                 str(root / build / "tau.exe"))
 
     def test_preset_build_dirs_are_found(self):
         for build in ("build/release", "build/relwithdebinfo",
