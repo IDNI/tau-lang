@@ -47,6 +47,27 @@ if [[ $RUN == run && $PRESET != *package* ]]; then
 	fi
 fi
 
+# An arm64 cross preset builds the binding for its target, so it takes the
+# target venv ./dev dep-python-venv -DTAU_PYTHON_ARCH=aarch64 makes; without
+# one TAU_PYTHON stays empty, and cmake/toolchains/aarch64-linux-gnu.cmake
+# takes the interpreter of the multiarch layout.
+if [[ -z ${TAU_PYTHON:-} \
+		&& $(tau_preset_value "$preset_info" toolchain) == aarch64-linux-gnu.cmake ]]; then
+	case "$(uname -m)" in
+		aarch64|arm64) ;;
+		*)
+			dep_python() {
+				local version python
+				version="$(tau_python_version)"
+				python="${TAU_SHARED_PREFIX:-${HOME}/.tau}/py${version%%.*}${version#*.}-aarch64/bin/python3"
+				if [ -x "$python" ]; then
+					printf '%s' "$python"
+				fi
+			}
+			;;
+	esac
+fi
+
 # resolve_jobs drops -DTAU_BUILD_JOBS from the configure arguments and exports it
 # instead, so the cache keeps its empty default and every later reconfigure
 # re-resolves the count. The typed spelling survives that drop and is cached.
