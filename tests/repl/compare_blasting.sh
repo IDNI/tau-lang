@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# Compares `normalize` output with blasting on vs off; the C++ case asserts
-# only on_result == off_result, which no ctest regex can express.
-# Usage: compare_blasting.sh <tau-binary> <formula>; exit code is the verdict.
+# Checks predicate blasting on an open quantifier block. The formula leaves
+# one variable free, so `normalize` with blasting on blasts its block instead
+# of handing a closed scope to the solver. The residual must hold no
+# arithmetic and no ordering, only tests of single bits, and at every value of
+# the free variable it must agree with the formula itself, decided with
+# blasting off.
+# Usage: compare_blasting.sh <tau-binary> <variable> <width> <formula>
+# The exit code is the verdict. Keep it to the bash 3.2 of macOS: no
+# mapfile, no associative arrays.
 set -u
 
-TAU="${1:?usage: compare_blasting.sh <tau-binary> <formula>}"
-FORMULA="${2:?usage: compare_blasting.sh <tau-binary> <formula>}"
+USAGE="usage: compare_blasting.sh <tau-binary> <variable> <width> <formula>"
+TAU="${1:?${USAGE}}"
+VAR="${2:?${USAGE}}"
+WIDTH="${3:?${USAGE}}"
+FORMULA="${4:?${USAGE}}"
 
 # Resource guards, ported from the C++ helper's constants.
 MEMORY_LIMIT_KB=$((16384 * 1024))
@@ -19,57 +28,101 @@ fi
 
 source "${BASH_SOURCE[0]%/*}/../../scripts/resolve_timeout"
 
-# Run one normalization and echo its result line.
-run_normalize() {
-	local mode="$1" out rc
-	# Blasting runs in the preprocessing pass only.
-	local preprocessing=off
-	[ "${mode}" = on ] && preprocessing=on
-	out="$(run_with_timeout "${TIME_LIMIT_S}" "${TAU}" \
-		-e "set preprocessing ${preprocessing}. set bv-blasting ${mode}. normalize ${FORMULA}." 2>&1)"
+VALUES=$((1 << WIDTH))
+TYPE="bv[${WIDTH}]"
+
+# The result lines of one tau run, without their `%N: ` prefix, one per
+# command that prints a result, in order. Fails on a timeout, an error or a
+# nonzero exit.
+run_tau() {
+	local label="$1" commands="$2" out rc
+	out="$(run_with_timeout "${TIME_LIMIT_S}" "${TAU}" --benchmarks false \
+		--color false -e "${commands}" 2>&1)"
 	rc=$?
 	if [ "${rc}" -eq 124 ]; then
-		echo "__TIMEOUT__ after ${TIME_LIMIT_S}s [blasting ${mode}]" >&2
+		echo "__TIMEOUT__ after ${TIME_LIMIT_S}s [${label}]" >&2
 		return 1
 	fi
 	# An internal error is a failure, matching add_repl_test's Error pattern.
-	if printf '%s' "${out}" | grep -q "Error"; then
-		echo "__ERROR__ tau reported an error [blasting ${mode}]" >&2
+	if printf '%s' "${out}" | grep -q "Error" || [ "${rc}" -ne 0 ]; then
+		echo "__ERROR__ tau failed with status ${rc} [${label}]" >&2
 		printf '%s\n' "${out}" >&2
 		return 1
 	fi
-	local line
-	line="$(printf '%s' "${out}" \
+	printf '%s\n' "${out}" \
 		| sed 's/\x1b\[[0-9;]*m//g' \
 		| grep -E '^%[0-9]+:' \
-		| tail -1)"
-	# A crash, or a sanitizer report, prints no result line and no "Error".
-	if [ -z "${line}" ] && [ "${rc}" -ne 0 ]; then
-		echo "__ERROR__ tau exited with status ${rc} [blasting ${mode}]" >&2
-		printf '%s\n' "${out}" >&2
-		return 1
-	fi
-	printf '%s' "${line}"
+		| sed -E 's/^%[0-9]+:[[:space:]]*//'
 }
 
-ON="$(run_normalize on)"   || exit 1
-OFF="$(run_normalize off)" || exit 1
+# The commands that give <what> each value of the free variable in turn and
+# normalize the result: two result lines per value.
+evaluations() {
+	local what="$1" v cmds=""
+	for ((v = 0; v < VALUES; v++)); do
+		cmds="${cmds} i ${what}[${VAR}:${TYPE} / { ${v} }:${TYPE}]. n %."
+	done
+	printf '%s' "${cmds}"
+}
 
-# A missing result line means the formula never normalized -- not an agreement.
-if [ -z "${ON}" ] || [ -z "${OFF}" ]; then
-	echo "FAIL: no '%N:' result line produced" >&2
-	echo "  formula: ${FORMULA}" >&2
-	echo "  blasting on : '${ON}'" >&2
-	echo "  blasting off: '${OFF}'" >&2
+fail() {
+	echo "FAIL: $1" >&2
+	echo "  formula : ${FORMULA}" >&2
+	[ -n "${RESIDUAL:-}" ] && echo "  residual: ${RESIDUAL}" >&2
 	exit 1
+}
+
+ON="$(run_tau "blasting on" "set preprocessing on. set bv-blasting on. \
+normalize ${FORMULA}. set preprocessing off. set bv-blasting off.\
+$(evaluations %1)")" || exit 1
+REF="$(run_tau "blasting off" "set preprocessing off. set bv-blasting off.\
+$(evaluations "(${FORMULA})")")" || exit 1
+
+# Blasting on: the residual, then (instantiation, verdict) per value.
+RESIDUAL=""
+ON_VERDICTS=()
+n=0
+while IFS= read -r line; do
+	if [ "${n}" -eq 0 ]; then RESIDUAL="${line}"
+	elif [ $((n % 2)) -eq 0 ]; then ON_VERDICTS+=("${line}"); fi
+	n=$((n + 1))
+done <<< "${ON}"
+[ "${n}" -eq $((1 + 2 * VALUES)) ] \
+	|| fail "blasting on printed ${n} results, $((1 + 2 * VALUES)) expected"
+
+# The block reached the blaster: no arithmetic or ordering of the word-level
+# formula is left (`->` and `<->` are connectives). A quantifier of the
+# formula may stay, over tests of single bits.
+WORDS="${RESIDUAL//<->/ }"
+WORDS="${WORDS//->/ }"
+if printf '%s' "${WORDS}" | grep -qE '[-+*/%<>]|min\(|max\('; then
+	fail "the residual keeps arithmetic or an ordering: blasting did not run on the block"
 fi
 
-if [ "${ON}" != "${OFF}" ]; then
-	echo "FAIL: blasting on/off disagree" >&2
-	echo "  formula: ${FORMULA}" >&2
-	echo "  blasting on : ${ON}" >&2
-	echo "  blasting off: ${OFF}" >&2
-	exit 1
+# Blasting off: (instantiation, verdict) per value.
+REF_VERDICTS=()
+n=0
+while IFS= read -r line; do
+	[ $((n % 2)) -eq 1 ] && REF_VERDICTS+=("${line}")
+	n=$((n + 1))
+done <<< "${REF}"
+[ "${n}" -eq $((2 * VALUES)) ] \
+	|| fail "blasting off printed ${n} results, $((2 * VALUES)) expected"
+
+trues=0
+for ((v = 0; v < VALUES; v++)); do
+	on="${ON_VERDICTS[$v]}" ref="${REF_VERDICTS[$v]}"
+	case "${on}${ref}" in
+		TT|FF) ;;
+		TF|FT) fail "at ${VAR} = ${v} the residual gives ${on}, the formula ${ref}" ;;
+		*) fail "at ${VAR} = ${v} a value is not decided: residual '${on}', formula '${ref}'" ;;
+	esac
+	[ "${ref}" = T ] && trues=$((trues + 1))
+done
+
+# A case true or false at every value cannot tell a residual from a constant.
+if [ "${trues}" -eq 0 ] || [ "${trues}" -eq "${VALUES}" ]; then
+	fail "the formula is ${REF_VERDICTS[0]} at every value of ${VAR}: the case tests nothing"
 fi
 
 exit 0
