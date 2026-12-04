@@ -1,4 +1,5 @@
-"""The Examples panel: the demo scripts, listed and served by name.
+"""The Explorer: the demo scripts of Examples, listed and served by name, and
+the templates.
 
 Run from the repository root:
 
@@ -41,6 +42,11 @@ class ExamplesTests(unittest.TestCase):
                 with self.subTest(name=name):
                     self.assertEqual(
                         self.client.get(f"/api/examples/{name}").status_code, 404)
+
+    def test_the_templates_are_served(self):
+        # test_examples.py runs each of them through tau
+        self.assertEqual(self.client.get("/api/templates").json(),
+                         {"templates": server.TEMPLATES})
 
     def test_the_repository_demos_are_listed(self):
         names = [e["name"] for e in self.client.get("/api/examples").json()["examples"]]
