@@ -73,3 +73,12 @@ add_repl_test(count_range-small_position
 	"sat o1[7]:sbf = 0 && o1[1]:sbf = 1" ": T")
 add_repl_test(count_range-small_position_conflict
 	"sat o1[1]:sbf = 0 && o1[1]:sbf = 1" ": F")
+
+# A clock constant of a run. Narrowed to 32 bits, [t < 4294967296] was
+# [t < 0], and this run played o1[0] := 0 where 1 is right; an assertions
+# build stopped on the narrowing. It is refused as any oversized literal is,
+# and the run plays no step: no stream row, `o1[0] := 0` above all.
+add_repl_test(count_range-run_clock_constant
+	"run 1 step G (([t<4294967296] && o1[t]:sbf=1) || ([t>=4294967296] && o1[t]:sbf=0))"
+	"numeric literal is out of range: a step, offset, index, width or count is at most 1073741823 \\(value=4294967296\\)"
+	FAIL_REGEX "%[0-9]+:|:=|Execution step" NO_TRACE FLAGS --color false)
