@@ -290,6 +290,13 @@ interpreter<node_t>* find_interpreter(int64_t handle) {
 	return nullptr;
 }
 
+// Sets the last error to the parse error of @p formula, with its hint.
+void set_parse_error(const char* formula) {
+	g_last_error = "parse error";
+	auto hint = classify_parse_error<node_t>(formula);
+	if (!hint.empty()) g_last_error += ": " + hint;
+}
+
 // The realizability verdict of the spec, as the nanobind module and the
 // string api give it; nullopt when it has none, with the reason in
 // g_last_error and @p parse_failed set when the spec does not parse.
@@ -300,11 +307,8 @@ std::optional<bool> realizable_verdict(const char* formula,
 	if (r.has_value()) return r.value();
 	parse_failed = report_has_code(r.report(),
 		idni::tau_lang::code::parse_error);
-	if (parse_failed) {
-		g_last_error = "parse error";
-		auto hint = classify_parse_error<node_t>(formula);
-		if (!hint.empty()) g_last_error += ": " + hint;
-	} else set_internal_error(r);
+	if (parse_failed) set_parse_error(formula);
+	else set_internal_error(r);
 	return std::nullopt;
 }
 
@@ -342,24 +346,22 @@ extern "C" int64_t tau_lang_synthesize(const char* formula) {
 			g_last_error = "null formula pointer";
 			return TAU_LTL_SYNTH_INTERNAL_ERR;
 		}
-		// 1. Parse and check realizability
-		bool parse_failed = false;
-		auto real = realizable_verdict(formula, parse_failed);
-		if (!real) return parse_failed ? TAU_LTL_SYNTH_PARSE_ERROR
-			: TAU_LTL_SYNTH_INTERNAL_ERR;
-		if (!*real) {
-			g_last_error = "formula is unrealizable";
-			return TAU_LTL_SYNTH_UNREALIZABLE;
-		}
-
-		// 2. Create an interpreter (Mealy machine) via the high-level API
+		// get_interpreter decides realizability itself: it refuses an
+		// unrealizable spec with code::unsat.
 		auto interp_opt = tau_api::get_interpreter(std::string(formula));
 		if (!interp_opt.has_value()) {
+			const auto& rep = interp_opt.report();
+			if (report_has_code(rep, idni::tau_lang::code::parse_error)) {
+				set_parse_error(formula);
+				return TAU_LTL_SYNTH_PARSE_ERROR;
+			}
+			if (report_has_code(rep, idni::tau_lang::code::unsat)) {
+				g_last_error = "formula is unrealizable";
+				return TAU_LTL_SYNTH_UNREALIZABLE;
+			}
 			set_internal_error(interp_opt);
 			return TAU_LTL_SYNTH_INTERNAL_ERR;
 		}
-
-		// 3. Store in the global map
 		int64_t handle = g_next_handle.fetch_add(1);
 		g_interpreters[handle] = std::make_unique<interpreter<node_t>>(
 			std::move(interp_opt.value()));
