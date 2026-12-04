@@ -164,7 +164,10 @@ Notes:
   `--target NAME[,NAME…]` (a comma-separated list of targets),
   `--keep-cache` (no `--fresh`: the cache of the build
   directory stays), `-G GENERATOR`, and `--` (args after `--` go to `tau`).
-- Appending `run` runs ctest for `*-tests`/`*-all` presets, otherwise runs `tau`.
+- Appending `run` runs ctest when a test preset of that name exists (every
+  `*-tests` and `*-all` preset, and `coverage`), otherwise the `tau` of the
+  preset's build folder. `./dev` reads the folder, the test preset and the
+  toolchain of a preset from `CMakePresets.json` (`cmake/tau-preset-info.cmake`).
 - Always use the explicit form `./dev preset <name>` — bare `./dev <preset-name>`
   asks an interactive Y/n question and will hang non-interactive shells.
 - Legacy wrappers (`./dev debug`, `./dev release`, `./dev test-debug`, … →

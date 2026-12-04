@@ -810,6 +810,15 @@ add_test(NAME test_tau_bas
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_tau_bas.cmake")
 
 #
+# The presets of CMakePresets.json as ./dev reads them, a check of the preset
+# files, so it runs in every test build.
+#
+add_test(NAME test_build_presets
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_presets.cmake")
+
+#
 # ./dev and the scripts it runs, with a stub in place of every configure,
 # build, ctest, git and docker call, so it builds nothing and runs in every
 # test build.
