@@ -34,9 +34,8 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	auto n  = t | tt::only_child;
 	auto nt = n | tt::nonterminal;
 	switch (nt) {
-	// hfalse and htrue are null until bdd_init has run; it is idempotent.
-	case type::zero: bdd_init<Bool>(); return r.with_value(bdd_handle<Bool>::hfalse);
-	case type::one:  bdd_init<Bool>(); return r.with_value(bdd_handle<Bool>::htrue);
+	case type::zero: return r.with_value(sbf_zero());
+	case type::one:  return r.with_value(sbf_one());
 	case type::negation: {
 		TAU_TRY(auto e, sbf_eval_node(n | tt::only_child));
 		return r.with_value(~e);

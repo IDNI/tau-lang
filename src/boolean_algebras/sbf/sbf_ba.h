@@ -30,6 +30,17 @@ template <NodeType node> size_t sbf_type_id();
 using sbf_ba = hbdd<Bool>;
 
 /**
+ * @brief The sbf one, BDD `true`.
+ *
+ * bdd_handle's htrue and hfalse are null until bdd_init has run, so this runs
+ * it first; it is idempotent.
+ */
+inline sbf_ba sbf_one() { bdd_init<Bool>(); return bdd_handle<Bool>::htrue; }
+
+/** @brief The sbf zero, BDD `false`; see sbf_one. */
+inline sbf_ba sbf_zero() { bdd_init<Bool>(); return bdd_handle<Bool>::hfalse; }
+
+/**
  * @brief The BDD of each sbf variable, keyed by its `var_dict` id.
  *
  * Filled by the sbf parser; a variable whose BDD was built on an exhausted
@@ -56,7 +67,7 @@ inline tref simplify_sbf_term(tref term) { return term; }
 inline sbf_ba sbf_splitter(const sbf_ba& elem, splitter_type st) { return elem->splitter(st); }
 
 /** @brief Return the splitter-one element (bad-splitter of the BDD `true`). */
-inline sbf_ba sbf_splitter_one() { return bdd_handle<Bool>::htrue->splitter(splitter_type::bad); }
+inline sbf_ba sbf_splitter_one() { return sbf_one()->splitter(splitter_type::bad); }
 
 /** @brief Normalise an SBF element (identity — BDDs are already canonical). */
 inline sbf_ba normalize_sbf(const sbf_ba& elem) { return elem; }
