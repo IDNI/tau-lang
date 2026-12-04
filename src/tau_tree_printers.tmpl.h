@@ -1551,8 +1551,14 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				const bool binder = (pnt == wff_all || pnt == wff_ex
 					|| pnt == bf_fall || pnt == bf_fex)
 					&& !body_types_binder(get(parent)[1].get(), ref);
-				if (!(pretty_printer_all_types || in_cast || binder)
-					|| !t.has_child()
+				// An uninterpreted constant prints its type always: the
+				// name and the type together name the constant, and
+				// `{ <:c> = 0 }:tau` read back names the tau constant,
+				// not the sbf one that was printed.
+				const bool constant = t.has_child()
+					&& get(t.first()).is(uconst_name);
+				if (!(pretty_printer_all_types || in_cast || binder
+					|| constant) || !t.has_child()
 					|| get(t.first()).is(io_var) || pnt == offset
 					|| pnt == offsets || pnt == shift
 					|| pnt == fwd_shift) break;
