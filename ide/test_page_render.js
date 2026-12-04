@@ -14,11 +14,20 @@ const vm = require('vm');
 const listeners = {};
 // what document.querySelectorAll answers, by selector
 const queried = {};
+// the page's elements, by id, made on first use
+const elements = {};
+const element = (id) => elements[id] || (elements[id] = {
+  id, listeners: {}, style: {}, value: '', selectionStart: 0, selectionEnd: 0,
+  addEventListener(type, handler) { this.listeners[type] = handler; },
+  focus() {},
+});
+const key = (k, mods = {}) => ({ key: k, ctrlKey: false, shiftKey: false,
+  ...mods, prevented: false, preventDefault() { this.prevented = true; } });
 const context = vm.createContext({
   URL, console,
   document: {
     addEventListener(type, handler) { listeners[type] = handler; },
-    getElementById() { return { addEventListener() {} }; },
+    getElementById: element,
     querySelectorAll(selector) { return queried[selector] || []; },
   },
 });
@@ -163,6 +172,51 @@ tests['the help search reads every entry, the grammar reference by its title'] =
   assert.deepStrictEqual(shown(), ['grammar-ref']);
   IDE.searchHelp('');
   assert.deepStrictEqual(shown(), ['commands', 'types', 'grammar-ref']);
+};
+
+tests['Ctrl+C in the REPL input interrupts the session, unless text is selected'] = () => {
+  IDE.appendRepl = () => {};
+  IDE.initRepl();
+  const input = element('repl-input');
+  const sent = [];
+  IDE.repl.session = { ws: { readyState: 1, send: (d) => sent.push(JSON.parse(d)) } };
+  try {
+    input.selectionStart = 0; input.selectionEnd = 3;
+    const copy = key('c', { ctrlKey: true });
+    input.listeners.keydown(copy);
+    assert.deepStrictEqual(sent, []);
+    assert.ok(!copy.prevented);
+    input.selectionStart = input.selectionEnd = 0;
+    input.listeners.keydown(key('c', { ctrlKey: true }));
+    assert.deepStrictEqual(sent, [{ type: 'interrupt' }]);
+  } finally {
+    IDE.repl.session = null;
+  }
+};
+
+tests['Shift+Tab unindents each selected line'] = () => {
+  const ta = { value: 'a\n    b1\n  b2\n\tb3\nc', selectionStart: 5, selectionEnd: 15 };
+  const getEditor = IDE.getEditor, change = IDE.onEditorChange;
+  IDE.getEditor = () => ta;
+  IDE.onEditorChange = () => {};
+  try {
+    const e = key('Tab', { shiftKey: true });
+    IDE.onEditorKeydown(e);
+    assert.ok(e.prevented);
+    assert.strictEqual(ta.value, 'a\nb1\nb2\nb3\nc');
+    assert.deepStrictEqual([ta.selectionStart, ta.selectionEnd], [2, 8]);
+  } finally {
+    IDE.getEditor = getEditor;
+    IDE.onEditorChange = change;
+  }
+};
+
+tests['Escape closes the API key dialog'] = () => {
+  IDE.initKeyboard();
+  element('api-key-dialog').style.display = '';
+  listeners.keydown(key('Escape'));
+  assert.strictEqual(element('api-key-dialog').style.display, 'none');
+  assert.strictEqual(element('command-palette').style.display, 'none');
 };
 
 (async () => {
