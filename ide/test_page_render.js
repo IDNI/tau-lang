@@ -1,7 +1,7 @@
-// test_page_render.js - the HTML ide.js writes into the page: markdown, of
-// the help pages or of a model's answer, carries no element or attribute that
-// runs script or loads a resource, and a click runs only the actions the
-// page's controls name.
+// test_page_render.js - ide.js on a fake page: markdown, of the help pages or
+// of a model's answer, carries no element or attribute that runs script or
+// loads a resource, a click runs only the actions the page's controls name,
+// and the help search reads every entry of the help list.
 //
 // Run from the repository root: node ide/test_page_render.js
 // (ide/test_page_render.py runs it under unittest when node is installed).
@@ -12,11 +12,14 @@ const path = require('path');
 const vm = require('vm');
 
 const listeners = {};
+// what document.querySelectorAll answers, by selector
+const queried = {};
 const context = vm.createContext({
   URL, console,
   document: {
     addEventListener(type, handler) { listeners[type] = handler; },
     getElementById() { return { addEventListener() {} }; },
+    querySelectorAll(selector) { return queried[selector] || []; },
   },
 });
 const source = (file) => fs.readFileSync(path.join(__dirname, 'static', file), 'utf8');
@@ -142,6 +145,24 @@ const tests = {
       Object.assign(IDE, real);
     }
   },
+};
+
+tests['the help search reads every entry, the grammar reference by its title'] = () => {
+  const entry = (topic, title) => ({ dataset: { topic }, textContent: title, style: {} });
+  const items = [entry('commands', 'REPL Commands'), entry('types', 'Type System'),
+    entry('grammar-ref', 'Grammar Reference')];
+  queried['.help-toc-item'] = items;
+  IDE.helpData = { topics: {
+    commands: { title: 'REPL Commands', content: '| `subst phi [a / b].` |' },
+    types: { title: 'Type System', content: '`sbf`, `qlt`' },
+  } };
+  const shown = () => items.filter((i) => i.style.display === '').map((i) => i.dataset.topic);
+  IDE.searchHelp('subst');
+  assert.deepStrictEqual(shown(), ['commands']);
+  IDE.searchHelp('GRAMMAR');
+  assert.deepStrictEqual(shown(), ['grammar-ref']);
+  IDE.searchHelp('');
+  assert.deepStrictEqual(shown(), ['commands', 'types', 'grammar-ref']);
 };
 
 (async () => {
