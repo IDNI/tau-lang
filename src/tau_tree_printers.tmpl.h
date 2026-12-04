@@ -528,6 +528,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// the output position right after the last type, which outlives
 	// type_printed: closing a bf_and clears that one
 	size_t written = 0, type_end = 0;
+	// the last characters written, for the words a space would complete
+	std::string last_text;
 	typename node::type last_quant_nt = nul;
 	std::unordered_map<tref, size_t> chpos; // child positions if tracked
 	int_t bound_var_id_offset = get_max_var_name_b_id<node>(get());
@@ -725,6 +727,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		std::stringstream ss; std::string str = (ss << what, ss.str());
 		if (str.size()) last_written_char = str[str.size()-1];
 		written += str.size();
+		last_text += str;
+		if (last_text.size() > 8)
+			last_text.erase(0, last_text.size() - 8);
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
 		std::cerr << "<" << str << ">";
 #endif
@@ -999,7 +1004,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// meet (l, r) and the text before:
 				// - a name on the left and a stream, a call, `min`,
 				//   `max`, `0` or `1` on the right fuse into one token
-				//   (`io1[t]`, `xmin(y, z)'`, `a0`): a space;
+				//   (`io1[t]`, `xmin(y, z)'`, `a0`): a space, or `&`
+				//   after `ex` or `all`, which a space makes a binder;
 				// - `0` or `1` is no right operand of a conjunction
 				//   without a sign (`x'1`): a space; its complement is
 				//   one (`x'0'` reads back);
@@ -1037,7 +1043,15 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					|| bit_alone || (after_name && (stream || bit
 						|| r.child_is(bf_min) || r.child_is(bf_max)
 						|| r.child_is(bf_ref)))) {
-					out(" ");
+					// a space after letters ending in `ex` or `all`
+					// (`e x`, `f e x`, `a l l`) reads as a quantifier
+					// over what follows: `ex i[0]:tau y = 0`
+					const auto ends = [&](const std::string& w) {
+						return last_text.size() >= w.size()
+							&& last_text.compare(last_text.size()
+								- w.size(), w.size(), w) == 0;
+					};
+					out(ends("ex") || ends("all") ? "&" : " ");
 				}
 				else if (is_conj_next_wrapped(p[1])
 					|| (after_name && paren_next)) {
