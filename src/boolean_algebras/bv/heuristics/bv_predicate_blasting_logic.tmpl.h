@@ -446,6 +446,18 @@ static tref make_bvshift_call(bv_shift_dir dir, tref base,
  * auto rule = bvshift_rule<node_t>(count, bv_shift_dir::left);
  * @endcode
  */
+/// The cache of bvshift_rule: direction, bitwidth and a shift amount below
+/// the bitwidth. A shift by the bitwidth or more is not kept: its rule is
+/// built at once, and there are as many such amounts as values of the type.
+template<NodeType node>
+std::map<std::tuple<bv_shift_dir, size_t, uint64_t>, rewriter::rule>&
+	bvshift_rule_cache()
+{
+	static std::map<std::tuple<bv_shift_dir, size_t, uint64_t>,
+		rewriter::rule> cache;
+	return cache;
+}
+
 template<NodeType node>
 static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	bv_shift_dir dir)
@@ -455,8 +467,7 @@ static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	const bool left = dir == bv_shift_dir::left;
 	// offset is the shift amount before the bitwidth bound below, so it
 	// can hold a full 64 bit value; the cache key must not truncate it.
-	static std::map<std::tuple<bv_shift_dir, size_t, uint64_t>,
-		rewriter::rule> cache;
+	auto& cache = bvshift_rule_cache<node>();
 	result<rewriter::rule> r;
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(count));
 	TAU_TRY(auto offset_value,
@@ -479,7 +490,6 @@ static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 
 		LOG_TRACE << "bvshift_rule/rule: " << LOG_RULE(rule);
 
-		cache.emplace(key, rule);
 		return r.with_value(rule);
 	}
 	// Otherwise, we compute the rule, store it in the cache and return it.
@@ -537,6 +547,11 @@ static result<tref> bvshift(tref base, tref count, tref shifted, bv_shift_dir di
 	TAU_TRY(auto count_value,
 		get_bv_constant_value<node>(tau::trim(count)));
 	if (!count_value) return r.with_value(nullptr);
+	// A shift by the width or more is 0, what the rule would give; asked
+	// here, no rule is built, and with it no two fresh variable names.
+	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(count));
+	if (*count_value >= bitwidth)
+		return r.with_value(tau::build_bf_eq_0(shifted));
 	TAU_TRY(auto rule, bvshift_rule<node>(count, dir));
 	TAU_TRY(auto applied, apply_rule<node>(rule,
 		make_bvshift_call<node>(dir, base, count, shifted)));
