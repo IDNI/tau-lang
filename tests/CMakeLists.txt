@@ -467,36 +467,66 @@ function(_tau_add_test_target N src work_dir)
 	else()
 		set(_TAU_TEST_TIMEOUT 600)
 	endif()
-	# No suite sends anything to an LLM provider: the nlang oracle finds no
-	# key unless a case sets one, or a stub endpoint does. TAU_NLANG_API_KEY
-	# is unset below rather than emptied: an empty one is an option value.
-	set(_tau_test_env
-		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}"
-		"OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
-	# The Spot store package's bin dir, when configure had to build one; the
-	# suite helpers probe TAU_SPOT_BIN before PATH.
-	if(TAU_SPOT_BIN)
-		set(_tau_spot_bin "${TAU_SPOT_BIN}")
-		if(CMAKE_CROSSCOMPILING_EMULATOR AND TAU_DEPS_TARGET MATCHES "^windows-")
-			tau_wine_path(_tau_spot_bin "${_tau_spot_bin}")
-		endif()
-		list(APPEND _tau_test_env "TAU_SPOT_BIN=${_tau_spot_bin}")
-	endif()
 	_tau_test_shards("${N}" _tau_shard_names _tau_shard_args)
 	foreach(_tau_test _tau_args IN ZIP_LISTS _tau_shard_names _tau_shard_args)
 		string(REPLACE "," ";" _tau_args "${_tau_args}")
 		add_test(NAME ${_tau_test} COMMAND ${TEST_RUNNER}
 			"${PROJECT_BINARY_DIR}/${N}${TEST_SUFFIX}" ${_tau_args})
-		# The listener's file, one per test, and the name the launcher files
-		# the process under.
-		tau_test_measure_environment(_tau_measure_env "${_tau_test}")
+		_tau_suite_environment(_tau_test_env "${_tau_test}")
 		set_tests_properties(${_tau_test}
 			PROPERTIES WORKING_DIRECTORY ${work_dir}
-			ENVIRONMENT "${_tau_test_env};${_tau_measure_env}"
+			ENVIRONMENT "${_tau_test_env}"
 			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:"
 			TIMEOUT ${_TAU_TEST_TIMEOUT})
 		tau_test_mark_slow(${_tau_test} ${N})
 	endforeach()
+endfunction()
+
+# Sets <out> to the environment in which <test>, a test of a C++ suite, runs;
+# ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:" goes beside it.
+function(_tau_suite_environment out test)
+	# No suite sends anything to an LLM provider: the nlang oracle finds no
+	# key unless a case sets one, or a stub endpoint does. TAU_NLANG_API_KEY
+	# is unset rather than emptied: an empty one is an option value.
+	set(_env
+		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}"
+		"OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
+	# The Spot store package's bin dir, when configure had to build one; the
+	# suite helpers probe TAU_SPOT_BIN before PATH.
+	if(TAU_SPOT_BIN)
+		set(_spot_bin "${TAU_SPOT_BIN}")
+		if(CMAKE_CROSSCOMPILING_EMULATOR AND TAU_DEPS_TARGET MATCHES "^windows-")
+			tau_wine_path(_spot_bin "${_spot_bin}")
+		endif()
+		list(APPEND _env "TAU_SPOT_BIN=${_spot_bin}")
+	endif()
+	# The listener's file, one per test, and the name the launcher files the
+	# process under.
+	tau_test_measure_environment(_measure "${test}")
+	list(APPEND _env ${_measure})
+	set(${out} "${_env}" PARENT_SCOPE)
+endfunction()
+
+# The program `tau compile` builds of the codegen fixture <fixture>, or of the
+# step-guard spec when <fixture> is empty, against `tau` running the same spec
+# over the same input tape (test_codegen_parity.cpp, the doctest case
+# <test_case>), as the test test_codegen_run_parity-<name>.
+function(_tau_add_codegen_run_parity name test_case fixture)
+	set(_test "test_codegen_run_parity-${name}")
+	add_test(NAME ${_test} COMMAND ${TEST_RUNNER}
+		"${PROJECT_BINARY_DIR}/test_codegen_parity${TEST_SUFFIX}"
+		"--test-case=${test_case}")
+	_tau_suite_environment(_env "${_test}")
+	list(APPEND _env "TAU_CODEGEN_RUN_PARITY_TEST=1")
+	if(fixture)
+		list(APPEND _env "TAU_CODEGEN_PARITY_ONLY=${fixture}")
+	endif()
+	set_tests_properties(${_test} PROPERTIES
+		WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/tests"
+		ENVIRONMENT "${_env}"
+		ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:"
+		TIMEOUT 900)
+	tau_test_mark_compile(${_test})
 endfunction()
 
 # Register a backend's own suites, e.g. the cvc5 smoke tests. A backend serves
@@ -586,6 +616,24 @@ set_property(CACHE TAU_BUILD_UNIT_TESTS PROPERTY STRINGS "OFF" "ON")
 if (TAU_BUILD_UNIT_TESTS)
 	enable_testing()
 	add_subdirectory(unit)
+	# The compiled program against `tau` over the same input tape, for four
+	# fixtures of distinct shapes, inputs of three algebras and tapes of
+	# several steps (an output that reads its own past, a lookback of two,
+	# two inputs and two outputs, an eventuality), and for the step-guard
+	# spec. The REPL's compile_run cases compare specs with no input. Each
+	# test builds a program, so it counts as a compile test.
+	if (TARGET test_codegen_parity AND TARGET ${TAU_EXECUTABLE_NAME}
+			AND NOT CMAKE_CROSSCOMPILING)
+		foreach(_tau_fixture accumulator_own_past ltl_lookback_depth2
+				ltl_multiio_dual_mirror mixed_input_output_qlt)
+			_tau_add_codegen_run_parity(${_tau_fixture}
+				"compile+run vs interpreter over the codegen_specs corpus"
+				${_tau_fixture})
+		endforeach()
+		_tau_add_codegen_run_parity(step_guard
+			"compile+run vs interpreter: __step_ge-bearing spec over 4+ steps"
+			"")
+	endif ()
 endif ()
 
 #
