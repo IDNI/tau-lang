@@ -39,17 +39,24 @@ bool has_header(const llm_http_request& r, const std::string& h) {
 		!= r.headers.end();
 }
 
-json::value parsed(const std::string& s) {
-	auto r = json::parse(s);
+const json::tree& parsed(const std::string& s) {
+	auto r = json::tree::get(std::string_view(s));
 	REQUIRE(!r.has_error());
-	return r.value();
+	REQUIRE(r.has_value());
+	return json::tree::get(r.value());
 }
 
-std::string str_member(const json::value& v, const char* key) {
-	const json::value* m = v.find(key);
+// the member @p key of object @p v
+const json::tree* find(const json::tree& v, const char* key) {
+	tref m = v.find(key);
+	return m ? &json::tree::get(m) : nullptr;
+}
+
+std::string str_member(const json::tree& v, const char* key) {
+	const json::tree* m = find(v, key);
 	REQUIRE(m);
 	REQUIRE(m->is_string());
-	return m->as_string();
+	return m->get_string();
 }
 
 llm_config anthropic_default() {
@@ -240,16 +247,16 @@ TEST_CASE("openai request: url, headers and body") {
 	CHECK(r.headers.size() == 2);
 	CHECK(has_header(r, "Content-Type: application/json"));
 	CHECK(has_header(r, "Authorization: Bearer sk-openai"));
-	const json::value b = parsed(r.body);
+	const json::tree& b = parsed(r.body);
 	CHECK(str_member(b, "model") == "gpt-x");
-	const json::value* t = b.find("temperature");
+	const json::tree* t = find(b, "temperature");
 	REQUIRE(t);
-	CHECK(static_cast<size_t>(t->as_number()) == 0);
+	CHECK(static_cast<size_t>(t->get_number()) == 0);
 	CHECK(!b.find("max_tokens"));
-	const json::value* m = b.find("messages");
+	const json::tree* m = find(b, "messages");
 	REQUIRE(m);
 	REQUIRE(m->is_array());
-	REQUIRE(m->size() == 1);
+	REQUIRE(m->children_size() == 1);
 	CHECK(str_member((*m)[0], "role") == "user");
 	CHECK(str_member((*m)[0], "content") == "hello");
 }
@@ -268,21 +275,21 @@ TEST_CASE("anthropic request: url, headers and body") {
 	CHECK(has_header(r, "x-api-key: sk-ant"));
 	CHECK(has_header(r, "anthropic-version: 2023-06-01"));
 	CHECK(has_header(r, "anthropic-beta: server-side-fallback-2026-07-01"));
-	const json::value b = parsed(r.body);
+	const json::tree& b = parsed(r.body);
 	CHECK(str_member(b, "model") == "claude-opus-5-5");
 	CHECK(str_member(b, "fallbacks") == "default");
-	const json::value* mt = b.find("max_tokens");
+	const json::tree* mt = find(b, "max_tokens");
 	REQUIRE(mt);
-	CHECK(static_cast<size_t>(mt->as_number()) == 16000);
-	const json::value* oc = b.find("output_config");
+	CHECK(static_cast<size_t>(mt->get_number()) == 16000);
+	const json::tree* oc = find(b, "output_config");
 	REQUIRE(oc);
 	CHECK(str_member(*oc, "effort") == "low");
 	// current models reject both
 	CHECK(!b.find("temperature"));
 	CHECK(!b.find("thinking"));
-	const json::value* m = b.find("messages");
+	const json::tree* m = find(b, "messages");
 	REQUIRE(m);
-	REQUIRE(m->size() == 1);
+	REQUIRE(m->children_size() == 1);
 	CHECK(str_member((*m)[0], "role") == "user");
 	CHECK(str_member((*m)[0], "content") == "hello");
 }
@@ -307,7 +314,7 @@ TEST_CASE("anthropic request without effort and fallback sends neither") {
 	c.server_fallback = false;
 	const llm_http_request r = llm_build_request(c, "p");
 	CHECK(r.headers.size() == 3);
-	const json::value b = parsed(r.body);
+	const json::tree& b = parsed(r.body);
 	CHECK(!b.find("output_config"));
 	CHECK(!b.find("fallbacks"));
 }
@@ -324,8 +331,8 @@ TEST_CASE("the prompt survives the body: quotes, backslash, controls, utf-8") {
 		// no raw control character may reach the wire
 		for (char ch : body)
 			CHECK(static_cast<unsigned char>(ch) >= 0x20);
-		const json::value b = parsed(body);
-		CHECK(str_member((*b.find("messages"))[0], "content") == prompt);
+		const json::tree& b = parsed(body);
+		CHECK(str_member((*find(b, "messages"))[0], "content") == prompt);
 	}
 }
 

@@ -33,6 +33,7 @@
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
+#include "utility/repl_run.h"
 // a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
 #include "pack_extern.h"
 
@@ -475,23 +476,12 @@ int main(int argc, char** argv) {
 		on.print_pending();
 	}
 	welcome();
-#ifdef TAU_PARSER_HAS_FTXUI
-	bool use_ftxui = !repo.get<bool>("legacy-repl");
-#ifdef TAU_WASM_NODE_CLI
-	// repl_ftxui runs interactive under Emscripten whatever stdin is, and
-	// waits forever after the first line of a piped stdin.
-	if (!isatty(STDIN_FILENO)) use_ftxui = false;
-#endif
-	if (use_ftxui) {
-		repl_ftxui<decltype(re)> rftx(re, "tau> ", ".tau_history");
-		re.reprompt();
-		const int rc = rftx.run();
-		return rc ? rc : re.exit_code();
+	auto ran = run_repl(re, repo.get<bool>("legacy-repl"), { ".tau_history" });
+	if (!ran.has_value()) {
+		ran.print(std::cerr);
+		return 1;
 	}
-#endif
-	repl<decltype(re)> r(re, "tau> ", ".tau_history");
-	re.reprompt();
-	const int rc = r.run();
-	return rc ? rc : re.exit_code();
-
+	ran.report().print(idni::diagnostics::sinks{
+		.error = {}, .warning = &std::cerr, .info = {} });
+	return ran.value() ? ran.value() : re.exit_code();
 }
