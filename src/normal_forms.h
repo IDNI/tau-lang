@@ -501,10 +501,10 @@ result<tref> pnf(tref n);
 #include "normal_forms.tmpl.h"
 // Must stay after normal_forms.tmpl.h, deliberately breaking the usual
 // .h-includes-its-own-.tmpl.h idiom: the anti-prenexing definitions call
-// back into normal_forms.tmpl.h's internal helpers (to_nnf,
-// normalize_atomic_formula_operators, term_boole_decomposition,
-// squeeze_absorb, atm_formula_order_for_quant_elim), four of which have no
-// header declarations at all. Moving this line earlier breaks the build.
+// back into helpers that normal_forms.tmpl.h defines without a declaration
+// in this header, normalize_atomic_formula_operators and
+// atm_formula_order_for_quant_elim among them. Moving this line earlier
+// breaks the build.
 #include "antiprenexing/eliminability.tmpl.h"
 #include "antiprenexing/leaf_clause.tmpl.h"
 #include "antiprenexing/antiprenexing.tmpl.h"
