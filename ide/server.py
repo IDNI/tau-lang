@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.websockets import WebSocketState
 
 from ide.grammar import get_grammar, grammar_to_autocomplete, grammar_to_help_sections
@@ -83,6 +83,46 @@ class SameOriginMiddleware:
 
 
 app.add_middleware(SameOriginMiddleware)
+
+
+# A script running in the IDE origin passes the checks above, and the page
+# shows text from the editor and from LLM answers. The policy runs only the
+# scripts the server serves, never an inline script or handler, and lets no
+# other origin frame the page.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+])
+
+
+class ContentSecurityPolicyMiddleware:
+    """Send CONTENT_SECURITY_POLICY with every HTTP response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_policy(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Content-Security-Policy"] = (
+                    CONTENT_SECURITY_POLICY)
+            await send(message)
+
+        await self.app(scope, receive, send_with_policy)
+
+
+app.add_middleware(ContentSecurityPolicyMiddleware)
 
 # ---------------------------------------------------------------------------
 # Configuration
