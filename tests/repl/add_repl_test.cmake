@@ -204,16 +204,23 @@ function(add_multiline_repl_test test_name test_regex)
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()
 
-# add_raw_repl_test(<name> <command> <regex> [ENV <VAR=value>...]
+# add_raw_repl_test(<name> <command> <regex> [SPEC <file>] [ENV <VAR=value>...]
 #     [TIMEOUT <sec>] [FAIL_REGEX <re>] [NO_FAIL_REGEX]
 #     [REQUIRES ltlsynt|hostfs|<ba-id> ...])
 #
 # Runs `bash -c "<command>"`, for a case whose command line is not the shape
-# the other helpers build. An empty <regex> sets no pass pattern. POSIX only.
+# the other helpers build. An empty <regex> sets no pass pattern. SPEC names
+# the specification file the command hands to tau, whose text the pack check
+# reads besides the command line. POSIX only.
 function(add_raw_repl_test test_name command test_regex)
 	cmake_parse_arguments(PARSE_ARGV 3 _tau "${TAU_REPL_CHECK_OPTIONS}"
-		"${TAU_REPL_CHECK_ONE_VALUE}" "${TAU_REPL_CHECK_MULTI_VALUE}")
-	tau_repl_gate_case("test_repl-${test_name}" command)
+		"SPEC;${TAU_REPL_CHECK_ONE_VALUE}" "${TAU_REPL_CHECK_MULTI_VALUE}")
+	set(_gate "${command}")
+	if(_tau_SPEC)
+		file(READ "${_tau_SPEC}" _spec_text)
+		string(APPEND _gate " ${_spec_text}")
+	endif()
+	tau_repl_gate_case("test_repl-${test_name}" _gate)
 	add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${command}")
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()
