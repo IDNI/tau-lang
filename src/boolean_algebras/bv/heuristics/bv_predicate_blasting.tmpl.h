@@ -409,18 +409,17 @@ static void collect_bdd_support(typename tau_term_bdd<node>::ref x,
  * paths; no value at all only on a genuine internal failure
  *
  * @par Example
- * This is internal plumbing shared by every `*_predicate` function
- * (`eq_predicate`, `lt_predicate`, ...) and by `bvadd`/`bvsub`/`bvmul`/
- * `bvdiv`/`bvmod`/`bved` to close over the fresh carry/borrow/quotient-style
- * variables their constraints introduce. Conceptually: given `vars = [c0,
- * c1]` (two fresh carry variables) and a `subformula` whose highest existing
- * numeric variable id is, say, `5`, this wraps `subformula` in `ex c1 (ex c0
- * (subformula[c0 -> "6", c1 -> "7"]))`, then immediately eliminates both
- * quantifiers via `resolve_quantifiers2` (BDD-based, since blasted
- * arithmetic commonly introduces many disjuncts) rather than leaving them
- * in the result. See @ref bvadd's example: the two carry variables its
- * bit-recurrence introduces are exactly the kind of `vars` this function
- * closes over.
+ * Internal plumbing of the `*_predicate` functions (`eq_predicate`,
+ * `lt_predicate`, ...): it closes over the fresh variables that
+ * `atomic_blasting` and the constraints of `bvadd`/`bvsub`/`bvmul`/`bvdiv`/
+ * `bvmod` introduce. Given `vars = [v0, v1]` (say the sum of one `bvadd` and
+ * its carry, a bitvector whose bit i is the carry into bit i) and a
+ * `subformula` whose highest numeric variable id is `5`, it builds
+ * `ex v0 (ex v1 (subformula))` and renames `v1` to `6` and `v0` to `7`: the
+ * last variable is the innermost and is numbered first. It then eliminates
+ * both quantifiers, through `resolve_quantifiers2` or, when that leaves them,
+ * bit by bit over the term BDD; when the bit-level elimination declines or
+ * passes `bv-blasting-max-nodes`, they stay in the result.
  */
 template<NodeType node>
 static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
@@ -872,7 +871,11 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
  * @param term The term to blast
  * @param changes Map of subtree replacements
  * @param vars Vector to collect introduced variables
- * @return The blasted predicate, or nullptr on error
+ * @return The pair (constraint, rewritten term): the constraint conjoins the
+ * definitions of the fresh variables (null when the term has no arithmetic
+ * to blast), the rewritten term has each blasted operation replaced by its
+ * variable; both null when an operation declines to blast; no value, with
+ * an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1103,7 +1106,8 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
  * for `eq_predicate` and `neq_predicate`.
  * @tparam node Tree node type.
  * @param atomic The atomic `=`/`!=` comparison to blast.
- * @return The blasted predicate, or `nullptr` on error.
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure.
  *
  * @par Example
  * @code{.cpp}
@@ -1142,7 +1146,8 @@ static result<tref> keep_comparison_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic equality predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1165,7 +1170,8 @@ static result<tref> eq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic inequality predicate
- * @return The resulting predicate term, or nullptr on error
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1186,7 +1192,8 @@ static result<tref> neq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic less-than predicate
- * @return The resulting predicate term, or nullptr on error
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1227,7 +1234,8 @@ static result<tref> lt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic greater-than predicate
- * @return The resulting predicate term, or nullptr on error
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1266,7 +1274,8 @@ static result<tref> gt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic less-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1293,7 +1302,8 @@ static result<tref> lteq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic greater-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1319,7 +1329,8 @@ static result<tref> gteq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-less-than predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1346,7 +1357,8 @@ static result<tref> nlt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-greater-than predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1374,7 +1386,8 @@ static result<tref> ngt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-less-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1396,7 +1409,8 @@ static result<tref> nlteq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-greater-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
