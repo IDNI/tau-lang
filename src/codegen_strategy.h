@@ -76,7 +76,8 @@ struct strategy {
  * entries.
  * @return The matching edge, or nullptr when @p src is out of range or no
  * edge matches. A complete synthesized strategy always matches; a revised
- * (PWR) one is only checked by `revise()`'s asserts, not proven complete.
+ * (PWR) one is checked by `revise()` for its shape only, not proven
+ * complete.
  */
 inline const edge* strategy_step(const strategy& s, size_t src, const bool* ap) {
 	if (src >= s.edges.size()) return nullptr;
