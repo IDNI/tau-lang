@@ -259,3 +259,39 @@ add_repl_test(program_set-ltl_names_the_selector_of_a_union
 	"ltl ${_copy} | ${_zero}'"
 	"w_ps0_b: the selector of a union, constant from before step 0" NO_TRACE
 	REQUIRES ltlsynt sbf)
+
+# The programs for which some input sequence reaches χ are the complement
+# `{ always !χ }:tau'`: the table of `sometimes` over inputs, decided by sat
+set(_copier "{ always o1[t]:sbf = i1[t]:sbf }:tau")
+program_set_verdict(sat_no_program_keeps_an_input
+	"sat { always i1[t]:sbf != 1 }:tau != 0" F)
+program_set_verdict(sat_some_input_sequence_reaches_one
+	"sat { always i1[t]:sbf != 1 }:tau' != 0" T)
+program_set_verdict(sat_copier_reaches_input_one
+	"sat (${_copier} & { always i1[t]:sbf != 1 }:tau') != 0" T)
+program_set_verdict(sat_copier_reaches_output_one
+	"sat (${_copier} & { always o1[t]:sbf != 1 }:tau') != 0" T)
+program_set_verdict(sat_copier_reaches_both_one
+	"sat (${_copier} & { always !(i1[t]:sbf = 1 && o1[t]:sbf = 1) }:tau') != 0" T)
+program_set_verdict(sat_copier_and_its_complement
+	"sat (${_copier} & ${_copier}') != 0" F)
+program_set_verdict(sat_copier_meets_second_input
+	"sat (${_copier} & { always i2[t]:sbf != o1[t]:sbf }:tau') != 0" T)
+
+# Two complements ask for two input sequences, one each: the copier of the
+# first input outputs 0 on one and 1 on another, however the term is
+# grouped. Without an input there is one run, and the pair is empty.
+# The streams keep their default type, tau.
+set(_first_copier "{ o3[0] = i1[0] }:tau")
+set(_not_zero "{ o3[0] != 0 }:tau'")
+set(_not_one "{ o3[0] != 1 }:tau'")
+program_set_verdict(sat_two_complements_two_paths
+	"sat (${_first_copier} & ${_not_zero} & ${_not_one}) != 0" T)
+program_set_verdict(sat_two_complements_grouped_first
+	"sat (${_first_copier} & (${_not_zero} & ${_not_one})) != 0" T)
+program_set_verdict(sat_two_complements_grouped_last
+	"sat ((${_not_zero} & ${_not_one}) & ${_first_copier}) != 0" T)
+program_set_verdict(sat_two_complements_without_input
+	"sat (${_not_zero} & ${_not_one}) != 0" F)
+program_set_verdict(sat_two_complements_kept_first_input
+	"sat ({ always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" T)

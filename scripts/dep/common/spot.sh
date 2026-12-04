@@ -67,6 +67,12 @@ _dep_spot_apply_patches() {
 			return 1
 		fi || { echo "dep-spot: $(basename "$f") does not apply" >&2; return 1; }
 	done < <(_dep_spot_patch_files)
+	# A patched tool is newer than its man page, and make would write the
+	# page again with help2man, a perl script: the MSYS2 of Windows has no
+	# perl. The release's pages stay current, since no patch changes an
+	# option.
+	[ -d "$src/bin/man" ] && find "$src/bin/man" -name '*.1' -exec touch {} +
+	return 0
 }
 
 # _dep_spot_keep_patches <staging prefix> copies the patches into the package
