@@ -1821,9 +1821,27 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	result<std::optional<solution<node>>> r;
 	using tau = tree<node>;
 	using tt = tau::traverser;
+	LOG_TRACE << "solve/eqs: " << LOG_VAL(eqs);
+	// A variable of a non-ABA omega-categorical type is a point, so the
+	// owning BA's point solver answers the whole system, in every mode:
+	// the Boolean-algebra solve below would answer with elements of the
+	// constants' algebra, which are no points.
+	if (pack_type_is_non_aba_omcat<node>(options.type_id)) {
+		inequality_system<node> all(eqs);
+		LOG_DEBUG << "Non-ABA omega-categorical type, the owning BA's "
+			<< "point solver answers: " << LOG_VAL(all);
+		return omcat_solve_verified<node>(all, options);
+	}
+	// The squeeze below, find_solution and the minterm path read an atom
+	// as `f = 0` or `f != 0`, so an equation of a type without arithmetic
+	// is brought to that shape first, as solve_paths does.
+	const bool normalize_atoms
+		= !pack_type_has_arith_ops<node>(options.type_id);
 	// split among equalities and inequalities
 	equation_system<node> system;
 	for (tref eq : eqs) {
+		if (normalize_atoms && !is_ordering_atom<node>(eq))
+			eq = apply_all_xor_def<node>(norm_equation<node>(eq));
 		if (tau::get(eq).child_is(tau::bf_eq)) {
 			if (!system.first.has_value())
 				system.first = std::optional<equality>(eq);
@@ -1838,19 +1856,6 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 			}
 		}
 		else system.second.insert(eq);
-	}
-	LOG_TRACE << "solve/eqs: " << LOG_VAL(eqs);
-	// A variable of a non-ABA omega-categorical type is a point, so the
-	// owning BA's point solver answers the whole system, in every mode:
-	// the Boolean-algebra solve below would answer with elements of the
-	// constants' algebra, which are no points.
-	if (pack_type_is_non_aba_omcat<node>(options.type_id)) {
-		inequality_system<node> all(system.second);
-		for (tref eq : eqs)
-			if (tau::get(eq).child_is(tau::bf_eq)) all.insert(eq);
-		LOG_DEBUG << "Non-ABA omega-categorical type, the owning BA's "
-			<< "point solver answers: " << LOG_VAL(all);
-		return omcat_solve_verified<node>(all, options);
 	}
 	bool has_ordering = false;
 	for (tref neq : system.second)

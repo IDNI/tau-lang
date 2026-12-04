@@ -141,8 +141,10 @@ result<std::optional<solution<node>>> solve_system(
  * For a non-ABA omega-categorical type, whose variables are points, the
  * owning BA's point solver (`omcat_solve_inequality_system`) answers the
  * whole system, and its model is checked against every atom before it is
- * returned. Equalities are squeezed into one. Ordering atoms are left out
- * of the system and checked against its solution afterwards.
+ * returned. Otherwise an atom is solved as written: for a type without
+ * arithmetic, `l = r` and `l != r` are brought to `l + r = 0` and
+ * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms are
+ * left out of the system and checked against its solution afterwards.
  * @tparam node Tree node type.
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
