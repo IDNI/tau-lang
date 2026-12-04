@@ -130,7 +130,9 @@ struct messages {
 /// @brief Gates per-rule application/hit accounting in nso_rr_apply(rule, tref),
 /// which the normalizer flushes into its report; off by default since it costs
 /// a map lookup per rewrite. The CLI sets it from its "benchmarks" option, so a
-/// benchmark run (file spec or REPL) also gets rule counts.
+/// benchmark run (file spec or REPL) also gets rule counts. Process-wide, not
+/// per thread: main() sets it on its own thread, and the interactive REPL
+/// evaluates each command on a thread of its own.
 inline bool rule_counting = false;
 
 /// @brief The reports of work whose signature carries no channel: a
@@ -139,6 +141,9 @@ inline bool rule_counting = false;
 /// boundary drains them: `with_budget` (tau_memory_budget.h) appends them to
 /// the result of the operation, demoted to warnings when that result has no
 /// error of its own, and the REPL evaluator prints them after each command.
+/// Process-wide, not per thread, as @ref rule_counting is: one thread uses
+/// it at a time, under the threading contract of api.h, but not always the
+/// same thread.
 inline report& pending_report() {
 	static report rep;
 	return rep;

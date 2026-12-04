@@ -38,6 +38,7 @@
 #ifndef __IDNI__TAU__LOGGING_H__
 #define __IDNI__TAU__LOGGING_H__
 
+#include <mutex>
 #include <unordered_map>
 
 #include <boost/log/core.hpp>
@@ -561,19 +562,31 @@ struct logging {
 	 * @brief Return (creating if needed) the per-channel logger for @p channel_name.
 	 *
 	 * The loggers live in a function-local static map for the life of the
-	 * process; the returned reference stays valid.
+	 * process; the returned reference stays valid. Any thread may log (the
+	 * interactive REPL evaluates each command on a thread of its own), so
+	 * the shared map is locked, but a message takes no lock: each thread
+	 * keeps the loggers it found in a map of its own, and only its first
+	 * message on a channel locks the shared map.
 	 */
 	inline static channel_logger_type& get_channel_logger(
 						const std::string& channel_name)
 	{
 		using namespace boost::log;
+		// One lookup per LOG_DEBUG/LOG_TRACE statement that passes the
+		// severity check.
+		thread_local std::unordered_map<std::string, channel_logger_type*>
+			found;
+		if (auto it = found.find(channel_name); it != found.end())
+			return *it->second;
+		static std::mutex m;
 		static std::unordered_map<std::string, channel_logger_type> loggers;
-		// One lookup, not three (this runs on every DEBUG
-		// LOG_DEBUG/LOG_TRACE statement).
-		return loggers.try_emplace(channel_name,
+		std::lock_guard<std::mutex> lock(m);
+		channel_logger_type& logger = loggers.try_emplace(channel_name,
 			channel_logger_type(
 				keywords::channel = channel_name))
 			.first->second;
+		found.emplace(channel_name, &logger);
+		return logger;
 	}
 
 private:
