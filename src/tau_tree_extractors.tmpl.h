@@ -1396,6 +1396,15 @@ static int_t forward_offset(tref v) {
 	return off.is(tree<node>::fwd_shift) ? get_payload_int<node>(off[1]) : 0;
 }
 
+template <NodeType node>
+static int_t max_forward_offset(tref part) {
+	using tau = tree<node>;
+	int_t ahead = 0;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
+		ahead = std::max(ahead, forward_offset<node>(v));
+	return ahead;
+}
+
 // `part` read `delta` steps later: every relative io variable reads `delta`
 // steps further back, `x[t+k]` becoming `x[t-(delta-k)]`, and every time
 // constraint's numeral grows by `delta`. Fixed positions are kept.
@@ -1476,13 +1485,7 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	result<tref> r;
 	// the written literals must reach the decision procedures unfolded
 	use_hooks_guard<node> hooks_off(false);
-	auto ahead = [](tref part) {
-		int_t j = 0;
-		for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
-			j = std::max(j, forward_offset<node>(v));
-		return j;
-	};
-	if (ahead(fm) == 0) return r.with_value(fm);
+	if (max_forward_offset<node>(fm) == 0) return r.with_value(fm);
 	// without a future operator the formula is one invariant
 	trefs conjuncts = tau::get(fm).find_top(
 		is_future_temporal_quantifier<node>)
@@ -1523,13 +1526,13 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	// when such a clause came first.
 	tref first_always = nullptr;
 	for (tref c : conjuncts) if (is_always(c)) {
-		always_ahead = std::max(always_ahead, ahead(c));
+		always_ahead = std::max(always_ahead, max_forward_offset<node>(c));
 		always_now = always_now || reads_now_or_before<node>(c);
 		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);
-		const int_t delta = aw ? always_ahead : ahead(c);
+		const int_t delta = aw ? always_ahead : max_forward_offset<node>(c);
 		if (delta == 0) continue;
 		if (tau::get(c).find_top([](tref n) {
 			const auto& t = tau::get(n);
