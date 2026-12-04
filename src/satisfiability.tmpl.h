@@ -1498,6 +1498,58 @@ result<tref> always_to_unbounded_continuation(tref fm,
 
 /**
  * @internal
+ * @brief The instances of a `sometimes` body asked before the last fixed
+ * step it reads, as one disjunction over fixed steps.
+ *
+ * `transform_to_eventual_variables` justifies the drop of a flag by the
+ * body at the step of the drop. A body that reads a stream at a fixed
+ * step k, such as `i1[5]` in `sometimes o1[t-2] = i1[5] && t < 4`, is
+ * known at a step t < k only once step k has come: a drop at t would have
+ * to predict i1[5], although a strategy can fill the instances before k
+ * (o1[0] = 0, o1[1] = 1) and know at step k that one of them holds. The
+ * disjunction returned here lets a drop at any step be justified by an
+ * instance at a step from @p start_time + @p st_lookback up to k - 1;
+ * each instance is the body at that step, with its time constraints
+ * evaluated there, so a drop it justifies is a witness of the body.
+ * @tparam node Tree node type.
+ * @param smt A `sometimes` clause (the wff whose child is the
+ * `wff_sometimes`), before its time constraints become flag streams.
+ * @param st_lookback Lookback of @p smt.
+ * @param start_time Time step at which execution begins.
+ * @return A result carrying the disjunction, or `F` when @p smt reads no
+ * fixed step after its first instance.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
+	const int_t start_time)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	tref body = tau::trim2(smt);
+	trefs io_vars = tau::get(body).select_top(is_child<node, tau::io_var>);
+	int_t last_fixed = -1;
+	for (tref v : io_vars)
+		if (is_io_initial<node>(v))
+			last_fixed = std::max(last_fixed,
+				get_io_time_point<node>(v));
+	tref early = tau::_F();
+	for (int_t t = start_time + st_lookback; t < last_fixed; ++t) {
+		TAU_TRY(tref instance, fm_at_time_point<node>(body, io_vars, t));
+		subtree_map<node, tref> ctns;
+		for (tref c : tau::get(instance)
+				.select_top(is<node, tau::constraint>))
+			ctns.emplace(c, ctn_holds_at<node>(c, t)
+				? tau::_T_trimmed() : tau::_F_trimmed());
+		if (!ctns.empty())
+			instance = rewriter::replace<node>(instance, ctns);
+		early = tau::build_wff_or(early, instance);
+	}
+	return r.with_value(early);
+}
+
+/**
+ * @internal
  * @brief Replace every `sometimes` sub-formula in a single normalized Tau
  * DNF clause with an "eventual variable" flag stream and a corresponding
  * `always`-part assumption, so that satisfiability of the `sometimes`
@@ -1571,6 +1623,8 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		trefs st_io_vars = tau::get(smt_fms[n])
 				.select_top(is_child<node, tau::io_var>);
 		int_t st_lookback = get_max_shift<node>(st_io_vars);
+		TAU_TRY(tref early, early_instances_of_sometimes<node>(
+			smt_fms[n], st_lookback, start_time));
 
 		// Transform constant time constraints to io var in sometimes statement
 		tref ctn_initials = tau::_T(), ctn_assm = tau::_T();
@@ -1610,6 +1664,12 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		// The inputs of psi stay free here: the fixpoint searches quantify
 		// them at their time step, before the outputs of that step and the
 		// flag.
+		// An instance before the last fixed step psi reads also justifies
+		// a drop (early_instances_of_sometimes): the drop can then wait
+		// until that step has come.
+		if (!tau::get(early).equals_F())
+			shifted_sometimes = tau::build_wff_or(
+				shifted_sometimes, early);
 		ev_assm = tau::build_wff_and(ev_assm, tau::build_wff_imply(
 			tau::build_wff_and(eNt_prev_is_not_zero, eNt_is_zero),
 							shifted_sometimes));

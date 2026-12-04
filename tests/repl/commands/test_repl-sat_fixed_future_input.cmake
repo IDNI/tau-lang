@@ -1,0 +1,74 @@
+#
+# A sometimes clause whose body reads a stream at a fixed step after a step
+# the body is asked at. `sat F(o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4])` is T:
+# with o1[0] = 0 and o1[1] = 1 one of the instances at t = 2 and t = 3 holds
+# whatever i1[5] is. The flag that replaces the sometimes had to drop at the
+# step of its witness, before step 5, so it had to predict i1[5], and sat
+# answered F while realizable answered T. The answers below are the same
+# whether a clause starts at step 0 or at its deepest lookback.
+#
+
+# Crashes, assertions and UNKNOWN fail a case besides the default words.
+set(_sat_fixed_future_fail
+	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+
+function(add_sat_fixed_future_test name cmd verdict)
+	add_repl_test(sat_fixed_future_input-${name} "${cmd}" "%1: ${verdict}[\r\n]"
+		NO_TRACE FAIL_REGEX "${_sat_fixed_future_fail}" ${ARGN})
+endfunction()
+
+# Devel answered F to each of these.
+add_sat_fixed_future_test(lookback_two_input_five
+	"sat F(o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4])" T)
+add_sat_fixed_future_test(not_G_lookback_two_input_five
+	"sat !G(o1[t-2]:bv[1] != i1[5]:bv[1] || [t >= 4])" T)
+add_sat_fixed_future_test(sometimes_lookback_two_input_five
+	"sat sometimes (o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4])" T)
+add_sat_fixed_future_test(two_steps_input_five
+	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && [t < 2])" T)
+add_sat_fixed_future_test(bv2_four_steps_input_five
+	"sat F(o1[t]:bv[2] = i1[5]:bv[2] && [t < 4])" T)
+# two fixed inputs, four steps for their four pairs of values
+add_sat_fixed_future_test(two_inputs_four_steps
+	"sat F(o1[t]:bv[1] = i1[4]:bv[1] && o2[t]:bv[1] = i1[6]:bv[1] && [t < 4])"
+	T)
+# a fixed output that the always part ties to the input of its step
+add_sat_fixed_future_test(output_tied_to_input_five
+	"sat G(o2[t]:bv[1] = i1[t]:bv[1]) && F(o1[t]:bv[1] = o2[5]:bv[1] && [t < 2])"
+	T)
+# the always part leaves only the first two steps as witnesses
+add_sat_fixed_future_test(always_leaves_two_steps
+	"sat G(o1[t]:bv[1] = 0 || [t < 2]) && F(o1[t]:bv[1] = i1[5]:bv[1])" T)
+add_sat_fixed_future_test(two_sometimes_inputs_five_and_three
+	"sat (F(o1[t]:bv[1] = i1[5]:bv[1] && [t < 2])) && (F(o2[t]:bv[1] = i1[3]:bv[1] && [t < 2]))"
+	T)
+
+# Controls: devel already answers these right.
+add_sat_fixed_future_test(lookback_two_input_five_realizable
+	"realizable F(o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4])" T
+	REQUIRES ltlsynt)
+# an output fixed after the input it copies
+add_sat_fixed_future_test(output_six_copies_input_five
+	"sat F(o1[6]:bv[1] = i1[5]:bv[1] && [t < 1])" T)
+# one step cannot cover both values of the input
+add_sat_fixed_future_test(one_step_input_five
+	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && [t < 1])" F)
+add_sat_fixed_future_test(only_step_one_input_five
+	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && [t = 1])" F)
+add_sat_fixed_future_test(bv2_three_steps_input_five
+	"sat F(o1[t]:bv[2] = i1[5]:bv[2] && [t < 3])" F)
+# an output fixed before the input it must copy
+add_sat_fixed_future_test(output_two_copies_input_five
+	"sat F(o1[2]:bv[1] = i1[5]:bv[1] && [t < 1])" F)
+# no output makes the body hold for both values of the input
+add_sat_fixed_future_test(body_needs_input_zero
+	"sat F(o1[t-2]:bv[1] = i1[5]:bv[1] && o1[t-2]:bv[1] = 0 && [t < 4])" F)
+add_sat_fixed_future_test(two_inputs_three_steps
+	"sat F(o1[t]:bv[1] = i1[4]:bv[1] && o2[t]:bv[1] = i1[6]:bv[1] && [t < 3])"
+	F)
+add_sat_fixed_future_test(output_tied_to_input_five_one_step
+	"sat G(o2[t]:bv[1] = i1[t]:bv[1]) && F(o1[t]:bv[1] = o2[5]:bv[1] && [t < 1])"
+	F)
+# an always part must hold at each step: o1[0] = i1[5] cannot be met
+add_sat_fixed_future_test(always_input_five
+	"sat G(o1[t]:bv[1] = i1[5]:bv[1] || [t > 1])" F)
