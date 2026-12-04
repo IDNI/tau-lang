@@ -677,11 +677,23 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// Restrict v := 1 (the high cofactor with respect to v) when high
 	// is true, v := 0 (the low cofactor) otherwise
 	static bdd_ref cofactor(bdd_ref x, uint_t v, bool high) {
+		std::map<bdd_ref, bdd_ref> memo;
+		return cofactor(x, v, high, memo);
+	}
+
+	// cofactor, each node once: memo holds the nodes of x done so far
+	static bdd_ref cofactor(bdd_ref x, uint_t v, bool high,
+		std::map<bdd_ref, bdd_ref>& memo)
+	{
 		if (leaf(x)) return x;
 		const bdd_node_t nx = get_node(x);
-		if (var_cmp(nx.v, v))
-			return add(nx.v, cofactor(nx.h, v, high),
-				cofactor(nx.l, v, high));
+		if (var_cmp(nx.v, v)) {
+			if (auto it = memo.find(x); it != memo.end())
+				return it->second;
+			const bdd_ref r = add(nx.v, cofactor(nx.h, v, high, memo),
+				cofactor(nx.l, v, high, memo));
+			return memo.emplace(x, r).first->second;
+		}
 		if (var_cmp(v, nx.v)) return x;
 		return high ? nx.h : nx.l;
 	}
@@ -826,12 +838,23 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// Simultaneously substitute the mapped functions for the mapped
 	// variables, bottom-up; variables absent from m are kept
 	static bdd_ref compose(bdd_ref x, const std::map<int_t, bdd_ref>& m) {
+		std::map<bdd_ref, bdd_ref> memo;
+		return compose(x, m, memo);
+	}
+
+	// compose, each node once: memo holds the nodes of x done so far
+	static bdd_ref compose(bdd_ref x, const std::map<int_t, bdd_ref>& m,
+		std::map<bdd_ref, bdd_ref>& memo)
+	{
 		if (leaf(x)) return x;
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
 		const bdd_node_t n = get_node(x);
-		bdd_ref a = compose(n.h, m), b = compose(n.l, m);
+		bdd_ref a = compose(n.h, m, memo), b = compose(n.l, m, memo);
+		bdd_ref r;
 		if (auto it = m.find(static_cast<int_t>(n.v)); it == m.end())
-			return ite(add(n.v, T, F), a, b);
-		else return ite(it->second, a, b);
+			r = ite(add(n.v, T, F), a, b);
+		else r = ite(it->second, a, b);
+		return memo.emplace(x, r).first->second;
 	}
 
 	// Evaluate x to a constant of B under the assignment m. Over B, m
@@ -848,13 +871,23 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 			}
 			return Bool(x == T);
 		} else {
-			if (leaf(x)) return get_elem(x);
-			const bdd_node_t n = get_node(x);
-			B a = eval(n.h, m), b = eval(n.l, m);
-			auto it = m.find(static_cast<int_t>(n.v));
-			assert(it != m.end());
-			return (it->second & a) | (~it->second & b);
+			std::map<bdd_ref, B> memo;
+			return eval(x, m, memo);
 		}
+	}
+
+	// eval over B, each node once: memo holds the nodes of x done so far
+	static B eval(bdd_ref x, const std::map<int_t, B>& m,
+		std::map<bdd_ref, B>& memo) requires (!is_bool)
+	{
+		if (leaf(x)) return get_elem(x);
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
+		const bdd_node_t n = get_node(x);
+		B a = eval(n.h, m, memo), b = eval(n.l, m, memo);
+		auto it = m.find(static_cast<int_t>(n.v));
+		assert(it != m.end());
+		return memo.emplace(x, (it->second & a) | (~it->second & b))
+			.first->second;
 	}
 
 	// remove the leftmost single clause in the bdd
