@@ -1625,7 +1625,8 @@ const IDE = {
     if (!ref) return '<p>Grammar data not loaded.</p>';
 
     let html = '<h2>Grammar Reference</h2>';
-    html += '<p style="color:#a6adc8;font-size:12px;">Derived from <code>parser/tau.tgf</code></p>';
+    html += '<p style="color:#a6adc8;font-size:12px;">REPL commands from <code>parser/tau.tgf</code>, '
+      + 'types from the algebras of <code>src/boolean_algebras</code>; the rest is a summary</p>';
 
     html += '<h3>Well-Formed Formulas (wff)</h3>';
     html += this._grammarTable(ref.wff, 'wff');
