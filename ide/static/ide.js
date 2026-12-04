@@ -1012,16 +1012,17 @@ const IDE = {
     }
   },
 
+  // Shows the help entries whose title or text holds the query. The grammar
+  // reference, which the page renders itself, has no text of the server's:
+  // its title alone is searched.
   searchHelp(query) {
     if (!this.helpData) return;
     const q = query.toLowerCase();
+    const topics = this.helpData.topics || {};
     document.querySelectorAll('.help-toc-item').forEach(item => {
-      const topic = item.dataset.topic;
-      const data = this.helpData.topics[topic];
-      const matches = !q
-        || (data.title && data.title.toLowerCase().includes(q))
-        || (data.content && data.content.toLowerCase().includes(q));
-      item.style.display = matches ? '' : 'none';
+      const data = topics[item.dataset.topic];
+      const text = item.textContent + '\n' + ((data && data.content) || '');
+      item.style.display = !q || text.toLowerCase().includes(q) ? '' : 'none';
     });
   },
 
