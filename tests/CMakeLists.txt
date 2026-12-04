@@ -40,10 +40,21 @@ set(TAU_CODEGEN_TESTS
 	test_qlt_codegen)
 
 set(DOCTEST_HEADER "${PROJECT_SOURCE_DIR}/src/doctest.h" CACHE PATH "Doctest header")
+set(DOCTEST_VERSION "v2.4.11")
+set(DOCTEST_SHA256 "44faa038e9c3f9728efbda143748d01124ea0a27f4bf78f35a15d8fab2e039fb")
+# The downloaded copy is checked on every configure and fetched again when an
+# edit or a broken download changed it; a header the cache names elsewhere is
+# the developer's own and stays as it is.
+if (DOCTEST_HEADER STREQUAL "${PROJECT_SOURCE_DIR}/src/doctest.h"
+		AND EXISTS "${DOCTEST_HEADER}")
+	file(SHA256 "${DOCTEST_HEADER}" _tau_doctest_sha256)
+	if (NOT _tau_doctest_sha256 STREQUAL DOCTEST_SHA256)
+		message(STATUS "'${DOCTEST_HEADER}' is not doctest ${DOCTEST_VERSION}; downloading it again")
+		file(REMOVE "${DOCTEST_HEADER}")
+	endif ()
+endif ()
 if (NOT EXISTS "${DOCTEST_HEADER}")
-	set(DOCTEST_VERSION "v2.4.11")
 	set(DOCTEST_URL "https://raw.githubusercontent.com/doctest/doctest/${DOCTEST_VERSION}/doctest/doctest.h")
-	set(DOCTEST_SHA256 "44faa038e9c3f9728efbda143748d01124ea0a27f4bf78f35a15d8fab2e039fb")
 	message(STATUS "Downloading doctest ${DOCTEST_VERSION} to '${DOCTEST_HEADER}'")
 	file(DOWNLOAD "${DOCTEST_URL}" "${DOCTEST_HEADER}"
 		EXPECTED_HASH SHA256=${DOCTEST_SHA256}
@@ -808,6 +819,16 @@ add_test(NAME test_tau_bas
 		"-DROOT=${PROJECT_SOURCE_DIR}"
 		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/tau_bas"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_tau_bas.cmake")
+
+#
+# The amalgamated tau.h is generated into the build folder, and no copy is in
+# the source tree.
+#
+add_test(NAME test_generated_headers
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DHEADER=${TAU_PACK_INCLUDE_DIR}/tau.h"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_generated_headers.cmake")
 
 #
 # The job counts of cmake/tau-jobs.cmake on fixed machines, through its script
