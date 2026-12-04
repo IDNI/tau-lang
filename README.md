@@ -283,6 +283,13 @@ TAU_PYTHON=$HOME/.tau/py314/bin/python3 ./dev preset release-binding-python
 TAU_PYTHON=$HOME/.tau/py314/bin/python3 ./dev preset release-binding-python-tests run
 ```
 
+CPython 3.15 works too: give `-DTAU_PYTHON_VERSION=3.15` to both steps.
+
+```bash
+./dev dep-python-venv -DTAU_PYTHON_VERSION=3.15
+TAU_PYTHON=$HOME/.tau/py315/bin/python3 ./dev preset release-binding-python -DTAU_PYTHON_VERSION=3.15
+```
+
 Once you have compiled the source code you can run the `tau` executable to
 execute Tau specifications. It is in `build/<build type>` (for example
 `build/release/tau`), or in `build-Release`, `build-Debug` or

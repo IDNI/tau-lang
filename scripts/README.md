@@ -106,10 +106,11 @@ Legacy wrappers are unchanged. Prefer presets for new work.
   refused
 - `dep-oras` — the pinned oras client, verified by sha256, for reading the remote
   store. CI runs it; a local build needs it only with `TAU_STORE_REMOTE` set.
-- `dep-python-venv [-DTAU_PYTHON_ARCH=<arch>]` — the shared Python 3.14.7
-  venv the nanobind binding builds against, on Linux, macOS and Windows (Git
+- `dep-python-venv [-DTAU_PYTHON_VERSION=3.14|3.15] [-DTAU_PYTHON_ARCH=<arch>]`
+  — the shared Python venv the nanobind binding builds against (3.14.10 by
+  default, 3.15.2 with `3.15`), on Linux, macOS and Windows (Git
   Bash). uv fetches the interpreter, the venv lands in
-  `$TAU_SHARED_PREFIX/py314`, and nanobind plus the platform's wheel repair
+  `$TAU_SHARED_PREFIX/py314` (`py315`), and nanobind plus the platform's wheel repair
   tool (auditwheel, delocate or delvewheel) install into it with the venv's
   own pip. The script exports the interpreter as `TAU_PYTHON` to a CI job
   through `$GITHUB_ENV`. Without `TAU_PYTHON`, `./dev preset` takes this venv,
