@@ -2314,6 +2314,12 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
+		// A run follows infinite traces: a formula read under finite
+		// semantics gets the infinite reading of its reads here, as a
+		// decision gets it when it infers the formula again.
+		if (!ltl_finite_routing()) {
+			TAU_TRY(spec, shift_forward_references<node>(spec));
+		}
 		TAU_TRY(spec, pin_main(spec));
 		spec = tau::reget(spec);
 		TAU_TRY(auto nso_rr, get_nso_rr(spec));
