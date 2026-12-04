@@ -184,28 +184,15 @@ result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
 	TAU_TRY(form, resolve_quantifiers<node>(form));
 	LOG_DEBUG << "After scoping out independent conjuncts and resolving "
 		"quantifiers: " << LOG_FM(form);
-	// Mark variables used as an argument of an unresolved predicate
-	// reference (`wff_ref`), or entangled with one through a shared atom,
-	// so they are not Boole-decomposed.
-	//
-	// NOTE: this is currently a no-op in every case measured. The block
-	// machinery already refuses to eliminate across an unresolved
-	// reference at *conjunct* granularity -- eliminate_block_over_clause
-	// reserves unrecognised conjuncts (and their variables' components)
-	// per conjunct, independent conjuncts are split out before it applies,
-	// and
-	// ex_subs_based_elimination still substitutes a unique witness. So
-	// `ex y ex z (q(y) && z = 0)` already eliminates z and keeps y
-	// without this skip, and all five probe formulas normalize
-	// identically with and without it. It is retained as a guard for
-	// shapes the conjunct-level checks might miss; if it never earns its
-	// keep, drop it and the two traversals it costs per pass.
-	//
-	// Recomputed before each pass: the set is keyed on tref nodes of the
-	// tree being scanned, and `form` is rebuilt in between.
+	// Anti-prenexing runs twice, each pass over its own analysis of the
+	// formula (`analyse_formula`). The analysis freezes a variable used as
+	// an argument of an unresolved predicate reference (`wff_ref`), or
+	// entangled with one through a shared atom, so it is not
+	// Boole-decomposed. It is keyed on the nodes of the tree the previous
+	// pass rebuilt.
 	//
 	// The two passes are not collapsible into one: either single-pass
-	// variant fails `test_integration-interpreter`'s "nested conditionals
+	// variant fails `test_integration-interpreter-bv`'s "nested conditionals
 	// over mixed tau/bv streams stay sat". The second pass depends on the
 	// first having already run, on a formula whose non-bv structure is
 	// resolved. The analysis cannot replace that staging: `blasteable` is
