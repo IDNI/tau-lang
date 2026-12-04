@@ -176,16 +176,19 @@ inline int& with_budget_depth() {
  * The work that filled the table computed with F in place of the nodes that
  * did not fit (see @ref bdd_node_table_exhausted), and its unknown values may
  * sit in any tree cache. The bdd memos, handle tables and constant caches took
- * no write meanwhile, so emptying the tree caches and lowering the flag is
- * enough: the next unit of work runs normally, and fails the same way only if
- * it too needs a new node. Call it only where no reference into a cache is
- * held, that is, between units of work.
+ * no write meanwhile. Emptying the tree caches, lowering the flag and freeing
+ * the bdd handles and nodes nothing else holds (collect_bdd_tables) readies
+ * the process: the next unit of work fails the same way only if it needs more
+ * nodes than the live ones leave free. Call it only where no reference into a
+ * cache and no bdd reference outside a handle is held, that is, between units
+ * of work.
  */
 template <NodeType node>
 bool take_bdd_node_table_exhausted() {
 	if (!bdd_node_table_exhausted) return false;
 	tree<node>::clear_caches();
 	bdd_node_table_exhausted = false;
+	collect_bdd_tables();
 	return true;
 }
 
@@ -261,7 +264,10 @@ std::invoke_result_t<F> with_budget(F&& f) {
 		r.append(take_time_budget_report());
 		// the caches may hold what was computed from the missing answer
 		tree<node>::clear_caches();
-		bdd_node_table_exhausted = false;
+		if (bdd_node_table_exhausted) {
+			bdd_node_table_exhausted = false;
+			collect_bdd_tables();
+		}
 		return r;
 	}
 	if (!bdd_node_table_exhausted) return r;
