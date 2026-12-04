@@ -8,6 +8,11 @@ cd "${REPO_ROOT}"
 normalize_args "$@"
 [[ -z $PRESET ]] && PRESET="release"
 
+# -v: cmake --build reads VERBOSE and prints every command of the build.
+if [[ $VERBOSE == 1 ]]; then
+	export VERBOSE
+fi
+
 # The build, heavy and test jobs, from the cores and the memory
 # (cmake/tau-jobs.cmake); a -D on the command line or the environment variable
 # keeps its value, and the compiler of the preset picks the per-job figures.
