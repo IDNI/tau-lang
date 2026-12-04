@@ -625,9 +625,13 @@ jobs:
         with:
           python-version: '3.14'
 
+      # The other tests of scripts/ci run in Test Release, so they cannot keep
+      # a record from being stored.
       - name: Test the benchmark scripts
         run: |
-          for t in scripts/ci/tests/test_*.py; do python3 -I "$t"; done
+          for t in scripts/ci/tests/test_benchmark_*.py scripts/ci/tests/test_run_overload.py; do
+            python3 -I "$t"
+          done
 
       # benchmarks-data is an orphan branch; the first run creates it.
       - name: Check out benchmarks-data

@@ -294,6 +294,12 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
   wheel; the dashboard in `docs/benchmarks/`
   reads the branch at <https://idni.github.io/tau-lang/benchmarks/>.
   `?data=<url>` points the page at another data folder, such as a local one.
+- `ci/tests/test_*.py` — the unit tests of the scripts in `ci/`, and
+  `test_workflows.py`, which checks the workflows for what their schema
+  cannot say (which Test Release jobs wait for an older run and which cancel
+  it). The "Test · CI scripts" job of Test Release runs them all; the
+  Benchmarks report runs the benchmark ones before it stores a record.
+  `python3 -I scripts/ci/tests/test_workflows.py` runs one.
 
 ## Serving the browser REPL
 
