@@ -195,6 +195,42 @@ check docker_help "the help lists actions" test -n "$listed"
 check docker_help "the help lists every action and no other" \
 	test "$actions" = "$listed"
 
+# The configure gets the interpreter of the binding's version, from the venv
+# ./dev dep-python-venv makes, even with an older venv beside it.
+version="$(sed -n 's/^set(TAU_PYTHON_VERSION "\([0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' \
+	"$ROOT/bindings/python/nanobind/CMakeLists.txt")"
+major="${version%%.*}"
+minor="${version#*.}"
+venv="$PREFIX/py${major}${minor}/bin/python3"
+fake_python "$PREFIX/py312/bin/python3" 3 12
+fake_python "$venv" "$major" "$minor"
+run_dev preset release-all --configure-only
+check python "the configure gets the venv of the binding's version" \
+	log_has "^cmake --fresh --preset release-all .*-DPython3_EXECUTABLE=$venv .*TAU_PYTHON=$venv "
+TAU_TEST_ENV=("TAU_PYTHON=$PREFIX/own/bin/python3")
+fake_python "$PREFIX/own/bin/python3" "$major" "$minor"
+run_dev preset release-all --configure-only
+check python "a TAU_PYTHON of the environment stays" \
+	log_has "^cmake --fresh --preset release-all .*TAU_PYTHON=$PREFIX/own/bin/python3 "
+TAU_TEST_ENV=()
+
+# An arm64 cross preset takes the target venv, else none, which leaves the
+# interpreter to the multiarch fallback of the toolchain.
+case "$(uname -m)" in
+	aarch64|arm64) ;;
+	*)
+		target_venv="$PREFIX/py${major}${minor}-aarch64/bin/python3"
+		fake_python "$target_venv" "$major" "$minor"
+		run_dev preset release-arm64-all --configure-only
+		check python_cross "an arm64 cross preset takes the target venv" \
+			log_has "^cmake --fresh --preset release-arm64-all .*TAU_PYTHON=$target_venv "
+		rm -f "$target_venv"
+		run_dev preset release-arm64-all --configure-only
+		check python_cross "without a target venv TAU_PYTHON is empty" \
+			log_has "^cmake --fresh --preset release-arm64-all .*TAU_PYTHON= "
+		;;
+esac
+
 if [ "$failures" -ne 0 ]; then
 	echo "$failures check(s) failed"
 	exit 1

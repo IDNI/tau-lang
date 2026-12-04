@@ -37,3 +37,47 @@ preset_binary_dir() {
 	dir="$(tau_preset_value "$(tau_preset_info "$1")" binary_dir)"
 	printf '%s\n' "${dir:-build}"
 }
+
+# The Python version the nanobind binding builds against: a
+# -DTAU_PYTHON_VERSION given to ./dev, else the default of
+# bindings/python/nanobind/CMakeLists.txt.
+tau_python_version() {
+	local version
+	version="$(dep_var TAU_PYTHON_VERSION "")"
+	if [ -z "$version" ]; then
+		version="$(sed -n 's/^set(TAU_PYTHON_VERSION "\([0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' \
+			"${REPO_ROOT}/bindings/python/nanobind/CMakeLists.txt")"
+	fi
+	printf '%s' "$version"
+}
+
+# A python3 that runs, the binding's version first: TAU_PYTHON, the venv of
+# that version ./dev dep-python-venv makes in the shared prefix (py314 for
+# 3.14), then python<version> on PATH, then any python3. preset_entry exports
+# it as TAU_PYTHON when that is unset. On Windows the first python3 on PATH can
+# be the WindowsApps stub, so each candidate must run a line of Python.
+dep_python() {
+	local version major minor venv probe c
+	local prefix="${TAU_SHARED_PREFIX:-${HOME}/.tau}"
+	version="$(tau_python_version)"
+	major="${version%%.*}"
+	minor="${version#*.}"
+	venv="${prefix}/py${major}${minor}"
+	local candidates=("${TAU_PYTHON:-}" \
+		"${venv}/Scripts/python.exe" "${venv}/bin/python3" \
+		"$(command -v "python${version}" 2>/dev/null)" \
+		"$(command -v python3 2>/dev/null)" "$(command -v python 2>/dev/null)")
+	for probe in "import sys; sys.exit(sys.version_info[:2] != (${major}, ${minor}))" \
+			'import sys'; do
+		for c in "${candidates[@]}"; do
+			[ -n "$c" ] || continue
+			case "$c" in *WindowsApps*) continue ;; esac
+			if "$c" -c "$probe" > /dev/null 2>&1; then
+				printf '%s' "$c"
+				return 0
+			fi
+		done
+	done
+	echo "dep: no python3 that runs; install python3, or run ./dev dep-python-venv" >&2
+	return 1
+}
