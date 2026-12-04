@@ -809,5 +809,17 @@ add_test(NAME test_tau_bas
 		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/tau_bas"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_tau_bas.cmake")
 
+#
+# ./dev and the scripts it runs, with a stub in place of every configure,
+# build, ctest, git and docker call, so it builds nothing and runs in every
+# test build.
+#
+if (TAU_BASH AND CMAKE_HOST_UNIX)
+	add_test(NAME test_dev_scripts
+		COMMAND "${TAU_BASH}"
+			"${CMAKE_CURRENT_SOURCE_DIR}/dev/test_dev_scripts.sh"
+			"${PROJECT_SOURCE_DIR}" "${CMAKE_COMMAND}")
+endif ()
+
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()

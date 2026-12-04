@@ -1,0 +1,128 @@
+#!/bin/bash
+# Checks ./dev and the scripts it runs without building anything. cmake runs
+# for real only in script mode (-P) and as a tool (-E); every configure, build
+# and ctest run, and every git, docker, gdb, make and ninja call, goes to a stub
+# that records it. Each case runs ./dev from a scratch directory, not from the
+# repository root.
+#
+#   test_dev_scripts.sh <source dir> <cmake>
+
+set -u
+
+if [ $# -ne 2 ]; then
+	echo "usage: $0 <source dir> <cmake>" >&2
+	exit 2
+fi
+ROOT="$(cd "$1" && pwd)"
+REAL_CMAKE="$2"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/tau-dev-scripts.XXXXXX")"
+trap 'rm -rf "$SCRATCH"' EXIT
+STUBS="$SCRATCH/bin"
+LOG="$SCRATCH/log"
+OUT="$SCRATCH/out"
+PREFIX="$SCRATCH/prefix"
+mkdir -p "$STUBS" "$SCRATCH/cwd" "$PREFIX"
+
+# cmake: script mode and -E run the real one; a configure or a build is
+# recorded with the environment it would see.
+cat > "$STUBS/cmake" <<'EOF'
+#!/bin/bash
+for arg in "$@"; do
+	case "$arg" in
+		-P|-E) exec "$TAU_TEST_REAL_CMAKE" "$@" ;;
+	esac
+done
+{
+	printf 'cmake'
+	printf ' %s' "$@"
+	printf ' | TAU_PYTHON=%s TAU_BUILD_JOBS=%s VERBOSE=%s\n' \
+		"${TAU_PYTHON-<unset>}" "${TAU_BUILD_JOBS-<unset>}" "${VERBOSE-<unset>}"
+} >> "$TAU_TEST_LOG"
+EOF
+for tool in ctest git docker gdb make ninja; do
+	cat > "$STUBS/$tool" <<EOF
+#!/bin/bash
+{
+	printf '%s' "$tool"
+	printf ' %s' "\$@"
+	printf ' | LD_LIBRARY_PATH=%s\n' "\${LD_LIBRARY_PATH-<unset>}"
+} >> "\$TAU_TEST_LOG"
+EOF
+done
+chmod +x "$STUBS"/*
+
+# fake_python <path> <major> <minor>: an interpreter that answers the version
+# probes of dep_python as Python <major>.<minor>.
+fake_python() {
+	mkdir -p "$(dirname "$1")"
+	cat > "$1" <<EOF
+#!/bin/sh
+case "\$*" in
+	*"!= ($2, $3)"*) exit 0 ;;
+	*"!= ("*) exit 1 ;;
+esac
+exit 0
+EOF
+	chmod +x "$1"
+}
+
+# Runs ./dev with the stubs first on PATH, from the scratch directory, with the
+# job figures of a fixed machine; stdout and stderr go to $OUT.
+run_dev() {
+	: > "$LOG"
+	(
+		cd "$SCRATCH/cwd" || exit 1
+		env -u TAU_PYTHON -u TAU_BUILD_JOBS -u TAU_HEAVY_JOBS -u TAU_TEST_JOBS \
+			-u TAU_JOBS_MAX -u TAU_COMPILE_TEST_CORES -u TAU_COMPILE_TEST_MEMORY_MB \
+			-u TAU_HEAVY_JOB_MEMORY_MB -u TAU_LIGHT_JOB_MEMORY_MB \
+			-u TAU_BUILD_PEAK_BASE_MB -u TAU_BUILD_PEAK_JOB_MB \
+			-u TAU_TEST_JOB_MEMORY_MB -u VERBOSE \
+			PATH="$STUBS:$PATH" \
+			TAU_TEST_LOG="$LOG" TAU_TEST_REAL_CMAKE="$REAL_CMAKE" \
+			TAU_SHARED_PREFIX="$PREFIX" \
+			TAU_JOBS_CORES=8 TAU_BUILD_MEMORY_MB=40000 TAU_JOBS_COMPILER=gcc \
+			TAU_HOST_RESERVE_CORES=0 \
+			${TAU_TEST_ENV[@]+"${TAU_TEST_ENV[@]}"} \
+			"$ROOT/dev" "$@"
+	) > "$OUT" 2>&1 < /dev/null
+}
+
+failures=0
+# check <case> <what> <command...>: a failed command fails the case and shows
+# what ./dev printed and what the stubs recorded.
+check() {
+	local name="$1" what="$2"
+	shift 2
+	if "$@"; then
+		echo "ok   $name: $what"
+	else
+		echo "FAIL $name: $what"
+		echo "---- output"
+		cat "$OUT"
+		echo "---- recorded calls"
+		cat "$LOG"
+		echo "----"
+		failures=$((failures + 1))
+	fi
+}
+out_has() { grep -q -e "$1" "$OUT"; }
+out_lacks() { ! grep -q -e "$1" "$OUT"; }
+log_has() { grep -q -e "$1" "$LOG"; }
+log_lacks() { ! grep -q -e "$1" "$LOG"; }
+
+TAU_TEST_ENV=()
+
+# ./dev from another directory still finds its scripts and the parser's devrc.
+run_dev help
+check dev_elsewhere "help lists the scripts" out_has "$(printf '^\tpreset$')"
+run_dev no-such-script
+check dev_elsewhere "an unknown script is reported" \
+	out_has "'scripts/no-such-script.sh' not found"
+check dev_elsewhere "the current directory gets no submodule update" \
+	out_lacks "Initializing parser submodule"
+
+if [ "$failures" -ne 0 ]; then
+	echo "$failures check(s) failed"
+	exit 1
+fi
+echo "every check passed"
