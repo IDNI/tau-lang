@@ -101,7 +101,7 @@ set(TAU_SKIP_TESTS
 	test_integration-blasting_correctness_check3
 	test_integration-blasting_correctness_check4
 	test_integration-blasting_correctness_check5
-	CACHE STRING "C++ test targets not built by default: the REPL tests cover the same ground. The LTL, qlt-solver and hsb suites are NOT in this list because they are the only direct tests of several synthesis and solver entry points. Pass -DTAU_SKIP_TESTS= to build everything.")
+	CACHE STRING "C++ test targets not built by default, because the REPL tests cover the same ground. test_ltl_benchmarks is one: the realizable_cmd REPL cases run its ten formulas. The other LTL suites, the qlt-solver and the hsb suites are built, as the only direct tests of several synthesis and solver entry points. Pass -DTAU_SKIP_TESTS= to build everything.")
 
 # The REPL tests that cover these are not built for wasm, so nothing would
 # exercise them there.
