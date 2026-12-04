@@ -20,7 +20,7 @@ set(_finite_guard_fail
 function(finite_guard_test name cmd verdict)
 	set(_env ENV TAU_LTL_SEMANTICS=finite)
 	if(ARGN STREQUAL "infinite")
-		set(_env "")
+		set(_env ENV TAU_LTL_SEMANTICS=infinite)
 	endif()
 	add_repl_test(ltl_finite_fixed_step_guard-${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
@@ -49,6 +49,17 @@ finite_guard_test(output_trace_reaches_one
 	"sat G([t = 0] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0) && F([t = 1])" F)
 finite_guard_test(output_fixed_step_one_reaches_two
 	"sat G([t <= 1] || o1[1]:bv[1] = 1) && G(o1[t]:bv[1] = 0) && F([t = 2])" F)
+finite_guard_test(input_fixed_step_three_reached
+	"realizable G([t != 0] || i1[3]:bv[1] = 1) && F([t = 3])" F)
+finite_guard_test(input_fixed_step_three_always_reached
+	"realizable G(i1[3]:bv[1] = 1) && F([t = 3])" F)
+# a larger numeral: one instance per distinct value, not one per step
+finite_guard_test(larger_numeral_ends_at_zero
+	"sat G([t = 0] || [t > 30] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0)" T)
+finite_guard_test(larger_numeral_reaches_its_end
+	"sat G([t = 0] || [t > 30] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0) && F([t = 31])" F)
+finite_guard_test(larger_numeral_input
+	"realizable G([t > 30] || i1[0]:bv[1] = 1)" F)
 # Controls over infinite traces, unchanged.
 finite_guard_test(input_infinite
 	"realizable G([t = 0] || i1[0]:bv[1] = 1)" F infinite)
