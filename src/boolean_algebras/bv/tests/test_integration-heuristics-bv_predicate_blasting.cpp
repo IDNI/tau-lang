@@ -555,6 +555,50 @@ TEST_SUITE("bvmin/bvmax composition") {
 	}
 }
 
+// A node built through the construction hooks takes the type of its first
+// typed child; one built raw has none, while the atom around it keeps its
+// own. Rebuilds every min and max of the sample raw, then blasts and
+// normalizes it.
+static std::string blast_normalize_untyped_min_max(const std::string& sample) {
+	auto is_min_max = [](tref n) {
+		return is<node_t, tau::bf_min>(n) || is<node_t, tau::bf_max>(n);
+	};
+	tref wff = parse_wff_or_fail(sample);
+	REQUIRE(wff != nullptr);
+	subtree_map<node_t, tref> changes;
+	for (tref m : tau::get(wff).select_all(is_min_max)) {
+		const auto& op = tau::get(m);
+		const tref operands[] = { op.child(0), op.child(1) };
+		changes[m] = tau::get_raw(node_t(op.get_type()), operands, 2);
+	}
+	wff = rewriter::replace<node_t>(wff, changes);
+	tref untyped = tau::get(wff).find_top(is_min_max);
+	REQUIRE(untyped != nullptr);
+	REQUIRE(tau::get(untyped).get_ba_type() == 0);
+	auto blasted = bv_predicate_blasting<node_t>(wff);
+	if (!blasted.has_value()) return "blast_error";
+	if (tau::get(blasted.value()).find_top(is_min_max)) return "not_blasted";
+	auto result = normalizer<node_t>(blasted.value());
+	return result.has_value() ? tau::get(result.value()).to_str() : "null";
+}
+
+TEST_SUITE("bvmin/bvmax without a type of their own") {
+
+	TEST_CASE("an untyped min blasts at the type of its atom") {
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && min(x, { 5 }:bv[4]) = { 3 }:bv[4])") == "T");
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && min(x, { 5 }:bv[4]) = { 5 }:bv[4])") == "F");
+	}
+
+	TEST_CASE("an untyped max blasts at the type of its atom") {
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && max(x, { 5 }:bv[4]) = { 5 }:bv[4])") == "T");
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && max(x, { 5 }:bv[4]) = { 3 }:bv[4])") == "F");
+	}
+}
+
 //
 // bvneq: x != y iff there exists a bit position where one is 0 and the other is 1.
 //

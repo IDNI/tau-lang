@@ -1062,7 +1062,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 			case tau::bf_min: case tau::bf_max: {
 				auto left = lookup(tau::get(t).child(0));
 				auto right = lookup(tau::get(t).child(1));
-				auto result = tau::build_variable(type_id);
+				auto result = tau::build_variable(result_type_of(t));
 				auto bf_result = tau::get(tau::bf, result);
 				vars.push_back(result);
 				changes[t] = result;
