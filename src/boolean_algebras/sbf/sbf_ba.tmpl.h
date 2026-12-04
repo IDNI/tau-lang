@@ -23,19 +23,7 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	auto n  = t | tt::only_child;
 	auto nt = n | tt::nonterminal;
 	switch (nt) {
-	// bdd_handle<Bool>::hfalse/htrue are only ever assigned inside bdd_init
-	// (bdds/bdd_handle.h); every OTHER path through this function reaches
-	// them only after a bdd_handle<Bool>::get(...)/bdd<Bool>::bit(...) call
-	// (the `variable`/binary-op cases below, and their own recursion), which
-	// transitively forces bdd<Bool,o>'s inline-static initializer (`I`) to
-	// run first. A bare "0"/"1" leaf -- the very first sbf value ever parsed
-	// in a process where nothing else has touched the bdd/sbf machinery yet
-	// (as narrow a case as one interpreter unit test's own fixture, with no
-	// other sbf-consuming test in the same binary before it) -- never goes
-	// through such a call, so hfalse/htrue could still be their default
-	// (empty/null) construction here. bdd_init is idempotent (guarded by its
-	// own `if (!V.empty()) return;`), so calling it defensively is a no-op
-	// on every other path.
+	// hfalse and htrue are null until bdd_init has run; it is idempotent.
 	case type::zero: bdd_init<Bool>(); return r.with_value(bdd_handle<Bool>::hfalse);
 	case type::one:  bdd_init<Bool>(); return r.with_value(bdd_handle<Bool>::htrue);
 	case type::negation: {
@@ -43,7 +31,8 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 		return r.with_value(~e);
 	}
 	case type::variable: {
-		// get var id from var node's terminals
+		// The var_dict id is the variable's place in the BDD order, so a
+		// name the process met earlier comes first.
 		auto var_name = n | tt::terminals;
 		auto v = var_dict(var_name);
 		// use cached var if exists
@@ -83,7 +72,8 @@ requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_sbf(
 	const std::string& src)
 {
-	bdd_init<Bool>(); // ensure BDD is initialized (inline-static initializer may be elided by LTO)
+	// The engine must be seeded before its first use; this is idempotent.
+	bdd_init<Bool>();
 	// A source reads differently in charvar and var mode.
 	static std::map<std::pair<size_t, bool>, std::variant<BAs...>> cache;
 
