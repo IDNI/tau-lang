@@ -149,7 +149,7 @@ add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
 # continuation.
 add_raw_repl_test(cli-update_by_data_game_input_and_output_on_one_file_refused
 	"printf '1\\n0\\n1\\n' > cli_upd_io2.txt && printf 'i5 : sbf := in file(\"cli_upd_io2.txt\").\\no5 : sbf := out file(\"cli_upd_io2.txt\").\\nrun 3 steps u[t] = i1[t] && o1[t]:sbf = 0\\n(o5[t]:sbf = i5[t]:sbf U o1[t]:sbf = 1)\\nF\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io2.txt | tr '\\n' ' '); rm -f cli_upd_io2.txt"
-	"an input and an output stream name the same file[^~]*kept=1 0 1" NO_FAIL_REGEX REQUIRES hostfs)
+	"an input and an output stream name the same file[^~]*kept=1 0 1" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # A refused redeclaration of a stream changes nothing: the file input stays.
 add_raw_repl_test(cli-refused_stream_redeclaration_keeps_the_stream
 	"printf '1\\n' > cli_redecl.txt && printf 'i2 : bv[8] := in file(\"cli_redecl.txt\").\\ni2 : sbf := in console.\\nrun 1 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nq\\n' | ${TAU_RUN} -X; rm -f cli_redecl.txt"
