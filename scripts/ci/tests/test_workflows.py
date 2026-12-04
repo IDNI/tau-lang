@@ -100,6 +100,35 @@ class TestReleaseConcurrency(unittest.TestCase):
         self.assertIsNone(re.search(r"^concurrency:", text, re.M))
 
 
+class StoreCacheMisses(unittest.TestCase):
+    """A macOS test job can wait hours for a runner, and the store cache its
+    environment job saved can be evicted meanwhile. The job then resolves the
+    store from the registry, as configure resolves any missing package,
+    instead of failing."""
+
+    path = WORKFLOWS / "test-release.yml"
+
+    def test_no_macos_test_job_fails_on_a_store_cache_miss(self):
+        jobs = jobs_of(self.path)
+        tests = [job for job in jobs
+                 if job.startswith("macos-") and not job.endswith("-store")]
+        self.assertGreaterEqual(len(tests), 2)
+        for job in tests:
+            with self.subTest(job=job):
+                lines = jobs[job]
+                def first(text):
+                    return next((i for i, line in enumerate(lines)
+                                 if text in line), -1)
+                self.assertGreaterEqual(first("~/.tau/store"), 0)
+                self.assertEqual([line.strip() for line in lines
+                                  if re.search(r"fail-on-cache-miss:\s*true", line)], [])
+                # a miss is said, and configure can read the registry
+                self.assertGreaterEqual(first("cache-hit != 'true'"), 0)
+                self.assertGreaterEqual(first("GITHUB_STEP_SUMMARY"), 0)
+                self.assertGreaterEqual(first("oras login"), 0)
+                self.assertLess(first("oras login"), first("./dev preset"))
+
+
 class RegistryLogins(unittest.TestCase):
     """The registry token reaches oras through stdin: on the command line,
     any process of the runner could read it while oras runs."""
