@@ -70,8 +70,8 @@ reason is printed:
 ```
 
 Naming such a BA in an explicit `-DTAU_BAS=` is a fatal error carrying the same
-reason. The manifest stays in place, so a target that supports the BA still
-gets it. `bv` and `hsb` name `wasm32-emscripten` because cvc5 links the host
+reason, and so is a manifest naming a target outside the list. The manifest
+stays in place, so a target that supports the BA still gets it. `bv` and `hsb` name `wasm32-emscripten` because cvc5 links the host
 GMP, so a wasm build is not distributable; `nlang` names `wasm32-emscripten`
 because curl has no wasm port.
 
@@ -388,13 +388,25 @@ includes.
 Keep the directory anywhere and register it before the pack resolves:
 
 ```cmake
+set(TAU_BA_TEST_REQUIRES_test_<id>_mixed bv)   # as in a manifest
 tau_register_ba(<id>
     PATH    /abs/path/to/<id>
     HEADER  <id>.h
     TYPE    <value type>
     GRAMMAR parser/<id>.tgf
-    TESTS   tests/test_<id>.cpp)
+    SOURCES <id>.cpp
+    TESTS   tests/test_<id>.cpp tests/test_<id>_mixed.cpp
+    LINK_LIBS <targets…>
+    REQUIRES_PACKAGES <packages…>
+    UNSUPPORTED_TARGETS wasm32-emscripten
+    UNSUPPORTED_REASON_wasm32-emscripten "the reason")
 ```
+
+The keys are those of a manifest, and only `PATH`, `HEADER` and `TYPE` are
+required. `PATH` is on the include path, and `SOURCES`, `GRAMMAR` and `TESTS`
+are relative to it. A suite that needs another algebra says so before the
+call, as a manifest does. An id that another BA has, in-tree or out-of-tree,
+an unknown key and an unknown target are errors.
 
 Pass that file to the configure as `-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`.
 `tests/external_ba/` is a complete working example, built and run in one command

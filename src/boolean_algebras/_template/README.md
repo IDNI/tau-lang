@@ -63,12 +63,17 @@ tau_register_ba(<id>
     HEADER  <id>.h
     TYPE    <value type>
     GRAMMAR parser/<id>.tgf
+    SOURCES <id>.cpp
     TESTS   tests/test_<id>.cpp
     LINK_LIBS <targets…>)
 ```
 
-Pass the file holding that call as `-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`;
-`tests/external_ba/` is a working example, run by `scripts/test-external-ba.sh`.
+It takes the keys of a manifest, relative to `PATH`, including
+`UNSUPPORTED_TARGETS` with `UNSUPPORTED_REASON_<target>`; a suite's
+`TAU_BA_TEST_REQUIRES_<suite>` is set before the call. An id another BA has is
+an error. Pass the file holding that call as
+`-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`; `tests/external_ba/` is a working
+example, run by `scripts/test-external-ba.sh`.
 
 ## The descriptor
 
