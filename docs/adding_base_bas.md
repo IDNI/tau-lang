@@ -277,7 +277,9 @@ decision narrows it with, answers null for no candidate instead). When writing
 one, test the capability's concept with
 `if constexpr` inside `pack_visit_all` or `pack_owner_apply`: a `?:` in a fold
 expression instantiates both arms for every BA, and a `requires`-expression
-nested in the fold's lambda crashes gcc 13.
+nested in the fold's lambda crashes gcc 13. The ctest `test_fold_shapes`
+(`tests/lint/check_fold_shapes.cmake`) rejects both, and a lambda expression
+called in a fold pattern, which crashes clang 17 and 19.
 
 ### Options
 

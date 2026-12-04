@@ -53,6 +53,37 @@ TEST_SUITE("generic dispatcher over a descriptor-complete pack") {
 		REQUIRE(t != nullptr);
 		CHECK( ba_descriptor<tau_ba<sbf_ba>, mini_node>::matches_type(t) );
 	}
+
+	TEST_CASE("one() and zero() give the literals of the type's owner") {
+		tref sbf_t = ba_descriptor<sbf_ba, mini_node>::type_tree();
+		tref tau_t = ba_descriptor<tau_ba<sbf_ba>, mini_node>::type_tree();
+		CHECK( mini_dispatcher::one(sbf_t).value() == "1" );
+		CHECK( mini_dispatcher::zero(sbf_t).value() == "0" );
+		CHECK( mini_dispatcher::one(tau_t).value() == "T" );
+		CHECK( mini_dispatcher::zero(tau_t).value() == "F" );
+	}
+
+	TEST_CASE("a type no BA owns gives the literals of the Boolean carrier") {
+		tref untyped = untyped_type<mini_node>();
+		CHECK( mini_dispatcher::one(untyped).value() == "1" );
+		CHECK( mini_dispatcher::zero(untyped).value() == "0" );
+	}
+
+	TEST_CASE("splitter_one() asks the owner of the type alone") {
+		CHECK( mini_dispatcher::splitter_one(
+			ba_descriptor<sbf_ba, mini_node>::type_tree()) != nullptr );
+		CHECK( mini_dispatcher::splitter_one(untyped_type<mini_node>())
+			== nullptr );
+	}
+
+	TEST_CASE("simplify_symbol() and simplify_term() keep an sbf term") {
+		tref c = ba_descriptor<sbf_ba, mini_node>::splitter_one(nullptr);
+		REQUIRE(c != nullptr);
+		CHECK( mini_dispatcher::simplify_symbol(c) == c );
+		auto t = mini_dispatcher::simplify_term(c);
+		REQUIRE( t.has_value() );
+		CHECK( t.value() == c );
+	}
 }
 
 TEST_SUITE("the Bool descriptor over the minimal pack") {
