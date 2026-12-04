@@ -140,6 +140,17 @@ function runColors(tau) {
 		'set_colors(true) colors the diagnostic');
 }
 
+// The severity takes the words of the CLI's -S, and refuses any other word
+// instead of reading it as another level.
+function runSeverity(tau) {
+	for (const word of ['trace', 'debug', 'info', 'warning', 'error'])
+		check(tau.set_severity(word) === true, `set_severity('${word}')`);
+	check(tau.set_severity('loud') === false
+		&& tau.get_last_error().includes('loud'),
+		"set_severity('loud') is refused, naming the word");
+	tau.set_severity('info');
+}
+
 function runFixpointSteps(tau) {
 	const spec = 'always o1[t] = o1[t-2]';
 	tau.set_max_fixpoint_steps(1);
@@ -234,6 +245,7 @@ tauModule().then((tau) => {
 		runEverySetter(tau);
 		runTrefBudget(tau);
 		runColors(tau);
+		runSeverity(tau);
 		runFixpointSteps(tau);
 		runMaxConstantSize(tau);
 		runOptions(tau);
