@@ -828,6 +828,27 @@ add_test(NAME test_log_channels
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_log_channels.cmake")
 
 #
+# The node prelude of the wasm CLI (src/tau_stdin_node.pre.js), run against
+# stubs of node's fs and of the Emscripten filesystem, so it needs node but no
+# wasm build. The label node_only keeps the browser suite, which takes an
+# entry whose last argument ends in .js for a wasm test, from running it.
+#
+if (NODE_EXECUTABLE)
+	set(_tau_prelude_node "${NODE_EXECUTABLE}")
+else ()
+	find_program(TAU_NODE_EXECUTABLE NAMES node nodejs)
+	set(_tau_prelude_node "${TAU_NODE_EXECUTABLE}")
+endif ()
+if (_tau_prelude_node)
+	add_test(NAME test_wasm_cli_node_prelude
+		COMMAND "${_tau_prelude_node}"
+			"${CMAKE_CURRENT_SOURCE_DIR}/repl/check_node_prelude.js"
+			"${PROJECT_SOURCE_DIR}/src/tau_stdin_node.pre.js")
+	set_tests_properties(test_wasm_cli_node_prelude PROPERTIES
+		LABELS node_only)
+endif ()
+
+#
 # The BA registry of cmake/tau_bas.cmake, run in script mode over copies of the
 # manifests, so it runs in every test build whatever the pack.
 #
