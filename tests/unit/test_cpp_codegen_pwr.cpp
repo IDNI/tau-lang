@@ -17,10 +17,10 @@
 #include <sstream>
 #include <string>
 
-// CG-N11: per-process scratch directory instead of fixed, predictable /tmp
-// names -- concurrent checkouts running this suite used to clobber each
-// other's headers/binaries. tau_test_tmp puts it under the platform temp dir
-// with a random suffix, so the suite also builds and runs on MinGW and MSVC.
+// A scratch directory of this process, which tau_test_tmp puts under the
+// platform temp dir with a random suffix: concurrent runs of this suite do
+// not clobber each other's headers and binaries, and the suite builds and
+// runs on MinGW and MSVC too.
 static const std::string& cg_tmp_dir() {
 	static const std::string dir = tau_test_tmp("cg_pwr").string();
 	return dir;
@@ -168,8 +168,8 @@ TEST_SUITE("cpp_codegen_pwr_table") {
 		CHECK(has(*generated, "class pwr_safety {"));
 		CHECK(has(*generated, "struct edge {"));
 		CHECK(has(*generated, "struct strategy {"));
-		// CG-N5: refusal is real code, not assert-only -- the emitted
-		// revise() validates and returns bool under every build type.
+		// A refusal is code, not an assert: the emitted revise() validates
+		// and returns bool under every build type.
 		CHECK(has(*generated, "bool revise("));
 		CHECK(has(*generated, "revision_count"));
 		CHECK(has(*generated, "load_initial_strategy"));
@@ -189,8 +189,8 @@ TEST_SUITE("cpp_codegen_pwr_table") {
 		CHECK(has(*generated, "strat_.num_states"));
 		CHECK(has(*generated, "strat_.initial_state"));
 		CHECK(has(*generated, "strat_.edges"));
-		// CG-N5's AP-order embedding is superseded: the emitted strategy
-		// carries num_inputs, which revise() verifies unconditionally.
+		// The emitted strategy carries num_inputs, which revise() verifies
+		// under every build type.
 		CHECK(has(*generated, "num_inputs"));
 	}
 
