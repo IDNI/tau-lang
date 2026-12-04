@@ -43,7 +43,7 @@
 #   build runs the tests on top of build-compile, so the tau-wheel stage can
 #   reuse the compiled tree without running the tau suite
 
-# use --build-arg BUILD_JOBS=N to set the number of build jobs (default is 5, 0 is for half of the available logical CPU cores)
+# use --build-arg BUILD_JOBS=N to set the number of build and test jobs (default is 5)
 # use --build-arg BUILD_PRESET="debug" for building of the debugging version (build stage)
 # use --build-arg PRESET_FAMILY="-gcc" to build and package the gcc family (build and packages stages)
 # use --build-arg TESTS="no" to skip running tests (build, w64-build, wasm-node, wasm-browser)
@@ -61,7 +61,8 @@
 
 # --rm flag is used to remove the container after it exits
 
-# Number of build jobs (0 to use all available logical CPU cores)
+# Number of build and test jobs: the -DTAU_BUILD_JOBS of ./dev preset and the
+# -j of ctest, so a positive number
 ARG BUILD_JOBS=5
 
 # ============================================================
