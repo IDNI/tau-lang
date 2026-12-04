@@ -114,6 +114,22 @@ class RegistryLogins(unittest.TestCase):
                 self.assertNotIn("${{", line)
 
 
+class ThirdPartyActions(unittest.TestCase):
+    """An action from outside GitHub's own actions/ runs at a fixed commit:
+    its tag can move to new code, and the jobs that run it hold write
+    tokens."""
+
+    def test_every_third_party_action_is_pinned_to_a_commit(self):
+        uses = [(path.name, m.group(1)) for path in sorted(WORKFLOWS.glob("*.yml"))
+                for m in re.finditer(r"^\s*(?:- )?uses: (\S+)", path.read_text(), re.M)]
+        self.assertGreater(len(uses), 0)
+        for name, action in uses:
+            if action.startswith(("actions/", "./")):
+                continue
+            with self.subTest(workflow=name, action=action):
+                self.assertRegex(action, r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+
+
 class Releases(unittest.TestCase):
     """A draft release has no tag, and publishing it creates the tag at its
     target: the commit that built the packages, not the head of main then."""
