@@ -321,7 +321,8 @@ only wrappers are `HOOK_LOGGING(...)`, for the hooks that run on every node
 creation, and the parser's `DEBUG_TREE_REWRITER`, for the rewriter that runs
 on every rewritten node (channel `tree_rewriter`; the switch is in
 `src/logging.h`). Every file that logs defines its own `LOG_CHANNEL_NAME`, and
-every channel appears in the `LOG_ENABLED_CHANNELS` list.
+every channel appears in the `LOG_ENABLED_CHANNELS` list (the test
+`test_log_channels` checks it).
 
 `src/tau_diagnostics.h` gives the other instrument, over
 `external/parser/src/utility/diagnostics.h`. A `report` collects structured

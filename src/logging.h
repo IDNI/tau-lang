@@ -132,12 +132,20 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	// "program_set",
 	// "qlt",
 	// "tree_rewriter",
+	// "sbf_ba",
+	// "nso_ba",
+	// "bv_ba",
+	// "bv_ba_helpers",
+	// "bv_ba_hooks",
+	// "cvc5",
+	// "spot",
 
 	/* related top types and type inference*/
 	// "ba_types",
 	// "ba_constants",
 	// "resolver",
 	// "inference",
+	// "adt",
 
 	/* related to heuristics*/
 	// "bv_ba_simplification",

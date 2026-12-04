@@ -819,6 +819,15 @@ add_test(NAME test_fold_shapes
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_fold_shapes.cmake")
 
 #
+# Every logging channel the code names is in the LOG_ENABLED_CHANNELS list of
+# src/logging.h. A check of the source text, so it runs in every test build.
+#
+add_test(NAME test_log_channels
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_log_channels.cmake")
+
+#
 # The BA registry of cmake/tau_bas.cmake, run in script mode over copies of the
 # manifests, so it runs in every test build whatever the pack.
 #
