@@ -1,8 +1,8 @@
 #
 # A right operand of !&, !| or !^ that is the same operator keeps its
-# parentheses (the grammar chains them to the left and none is
-# associative), and so does a conditional that is the condition of a
-# conditional.
+# parentheses (the grammar chains them to the left; nand and nor are not
+# associative, and xnor, which is, keeps the tree as written), and so does a
+# conditional that is the condition of a conditional.
 #
 
 include(add_repl_test)
