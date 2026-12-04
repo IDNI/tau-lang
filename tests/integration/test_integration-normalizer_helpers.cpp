@@ -577,6 +577,32 @@ TEST_SUITE("boole_normal_form with atoms removed by an earlier split") {
 	}
 }
 
+// --- the order of the atoms Boole normal form decomposes on --------------------
+
+TEST_SUITE("atom order of the Boole normal form") {
+
+	static tref atom_of(const char* src) {
+		tref fm = get_nso_rr(src).value().main->get();
+		return tau::get(fm).find_top(is_atomic_bdd_var<node_t>);
+	}
+
+	// An atom with an initial condition comes before one without, the
+	// lowest step first, at any step, not only at step 0.
+	TEST_CASE("an initial condition after step 0 orders as an initial condition") {
+		auto& cmp = atm_formula_order_for_simplification<node_t>;
+		tref a2 = atom_of("o1[2] = 0.");
+		tref a5 = atom_of("o1[5] = 0.");
+		tref at1 = atom_of("always o1[t-1] = 0.");
+		REQUIRE( a2 != nullptr );
+		REQUIRE( a5 != nullptr );
+		REQUIRE( at1 != nullptr );
+		CHECK( cmp(a2, a5) );
+		CHECK( !cmp(a5, a2) );
+		CHECK( cmp(a5, at1) );
+		CHECK( !cmp(at1, a5) );
+	}
+}
+
 // --- constants under && and ||, operators of a partial order -------------------
 
 TEST_SUITE("fold_trivial_quantifiers boolean identities") {
