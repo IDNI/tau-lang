@@ -2434,11 +2434,18 @@ static result<std::string> apply_step_counter_encoding(
 			return a;
 		};
 		std::string out;
+		// over finite traces an instance binds from its earliest step: a
+		// trace that has a later step has the earlier one, so a repeated
+		// instance is left out (`[t > 1000]` would nest a quadratic number
+		// of X otherwise)
+		std::set<std::string> seen;
 		for (ctn_step = 0; ctn_step <= last + 1; ++ctn_step) {
 			std::string s = build_guard_skel(C);
-			if (ltl_finite_decision)
+			if (ltl_finite_decision) {
+				if (!seen.insert(s).second) continue;
 				s = "(" + alive_at(last < 0 ? km : ctn_step) + " -> "
 					+ s + ")";
+			}
 			if (last < 0) { out = std::move(s); break; }
 			out += (out.empty() ? "" : " & ") + s;
 		}
