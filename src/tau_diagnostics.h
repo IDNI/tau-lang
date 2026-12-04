@@ -184,38 +184,39 @@ inline bool report_has_code(const report& rep, code c) {
 	return false;
 }
 
-/// @brief The raw value of attr @p lbl on node @p n.
-/// The one place that indexes a node's attrs by label; every other lookup
-/// below is built on this.
-/// @param rep The report owning @p n and its attrs.
-/// @param n A node of @p rep.
-/// @param lbl The attr label.
-/// @return The stored value (an interned key for a text label), or nullopt
-///         when @p n does not carry @p lbl.
-inline std::optional<int64_t> node_attr_value(const report& rep,
-	const diag::node& n, idni::int_t lbl)
+/// The first attr @p lbl on node @p n of @p rep, or nullptr when it has none.
+/// Every other lookup below is built on this one. The pointer is valid while
+/// @p rep does not change.
+inline const attr* node_attr(const report& rep, const diag::node& n,
+	idni::int_t lbl)
 {
 	for (uint8_t a = 0; a < n.attr_cnt; ++a) {
 		const auto& at = rep.attrs()[n.attr_off + a];
-		if (at.key == lbl) return at.value;
+		if (at.key == lbl) return &at;
 	}
-	return std::nullopt;
+	return nullptr;
 }
 
-/// @brief node_attr_value's result decoded as interned text.
-/// A text label -- name, value, type_name, path, expected -- stores an
-/// interned key; is_text_label decides which, never the sign of the value.
-/// The caller must pass a text label: the value is decoded unconditionally.
-/// @param rep The report owning @p n and its string table.
-/// @param n A node of @p rep.
-/// @param lbl A text attr label.
-/// @return The text, or nullopt when @p n does not carry @p lbl.
+/// The raw bits of attr @p lbl on node @p n of @p rep, or nullopt when it has
+/// none. The kind of the attr decides what they are: a text attr holds the id
+/// of its text.
+inline std::optional<int64_t> node_attr_value(const report& rep,
+	const diag::node& n, idni::int_t lbl)
+{
+	const attr* at = node_attr(rep, n, lbl);
+	if (!at) return std::nullopt;
+	return at->value;
+}
+
+/// The text of attr @p lbl on node @p n of @p rep, or nullopt when it has none
+/// or the attr is no text. The kind of the attr decides, never its label or
+/// the sign of its value.
 inline std::optional<std::string> node_attr_text(const report& rep,
 	const diag::node& n, idni::int_t lbl)
 {
-	auto v = node_attr_value(rep, n, lbl);
-	if (!v) return std::nullopt;
-	return std::string(rep.str(static_cast<idni::int_t>(*v)));
+	const attr* at = node_attr(rep, n, lbl);
+	if (!at || at->kind != diag::attr_kind::text) return std::nullopt;
+	return std::string(rep.str(static_cast<idni::int_t>(at->value)));
 }
 
 /// @brief The value of the first attr tagged @p lbl found anywhere in @p rep.
