@@ -382,17 +382,26 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	 * is rebased back to the query's level on a hit. Variants: (x, v)
 	 * rebases by x's own top variable and also rebases the quantified
 	 * variable v; (x, y) rebases both operands by their common
-	 * reference level d (the first variable in the BDD order, the min
-	 * of the shifts), so only the operands' relative offset is keyed.
+	 * reference level d (pair_level), so only the operands' relative
+	 * offset is keyed.
 	 * check_cache returns true on a hit and replaces x with the
 	 * (rebased) cached result.
 	 */
+	// The level a pair of operands is keyed at: their first variable, at
+	// least 1. A leaf has shift 0, and rebasing by 0 would move a node at
+	// the last variable of the shift field onto the leaf marker 0; rebasing
+	// by 1 moves nothing.
+	static auto pair_level(bdd_ref x, bdd_ref y) {
+		return std::max<typename bdd_ref::ref_type>(1,
+			std::min<typename bdd_ref::ref_type>(x.shift, y.shift));
+	}
+
 	// With a full table every memoized operation answers F at once: the
 	// result is unknown anyway, and without memo writes the recursion
 	// would otherwise not be bounded by the memos.
 	static bool check_cache(bdd_ref& x, bdd_ref y, const auto& cache) {
 		if (bdd_node_table_exhausted) return x = F, true;
-		const auto d = std::min(x.shift, y.shift);
+		const auto d = pair_level(x, y);
 		if (auto it = cache.find({bdd_ref::to_shift_node(x, d),
 					  bdd_ref::to_shift_node(y, d)});
 			it != cache.end()) {
@@ -424,7 +433,7 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 
 	static void update_cache(bdd_ref x, bdd_ref y, bdd_ref r, auto &cache) {
 		if (bdd_node_table_exhausted) return;
-		const auto d = std::min(x.shift, y.shift);
+		const auto d = pair_level(x, y);
 		cache.emplace(std::array<bdd_ref, 2>{
 				      bdd_ref::to_shift_node(x, d),
 				      bdd_ref::to_shift_node(y, d)},

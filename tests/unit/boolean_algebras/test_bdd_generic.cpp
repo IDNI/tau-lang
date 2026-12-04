@@ -217,4 +217,24 @@ TEST_SUITE("bdd variable width") {
 		CHECK( bdd_t::add(4097, bdd_t::T, bdd_t::T) == bdd_t::T );
 		CHECK_FALSE( bdd_node_table_exhausted );
 	}
+	// A constant of the algebra is a leaf: its pair with a node at the
+	// last variable is memoized, and the second conjunction is answered
+	// from the memo.
+	TEST_CASE("a node at the last variable keeps it beside a leaf") {
+		constexpr auto narrow = bdd_options::create(18, 4);
+		using nb = bdd<b4, narrow>;
+		bdd_init<b4, narrow>();
+		bdd_node_table_exhausted = false;
+		const auto top = nb::add(15, nb::T, nb::F);
+		REQUIRE( size_t{ top.shift } == 15 );
+		const auto c = nb::add(b4{ 1 });
+		for (int pass = 0; pass != 2; ++pass) {
+			CAPTURE(pass);
+			const auto r = nb::bdd_and(top, c);
+			CHECK( size_t{ r.shift } == 15 );
+			CHECK( nb::get_node(r).h == c );
+			CHECK( nb::get_node(r).l == nb::F );
+		}
+		CHECK_FALSE( bdd_node_table_exhausted );
+	}
 }
