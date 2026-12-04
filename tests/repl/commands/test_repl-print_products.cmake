@@ -33,3 +33,12 @@ add_repl_test(print_products-complement_and_complemented_0 "x' & 0' = 0"
 	"%1: x'0' = 0")
 add_repl_test(print_products-complement_and_twice_complemented_parenthesis
 	"a' & (x|y)'' = 0" "%1: a'[(]x[|]y[)]'' = 0")
+# a space after the letters e x or a l l reads as a quantifier: the stream
+# would be bound
+add_repl_test(print_products-binder_word_and_stream
+	"e & x & i[0]:tau & y = 0" "%1: ex&i\\[0\\]:tau y = 0[\r\n]")
+add_repl_test(print_products-binder_word_and_stream_reads_back
+	"e & x & i[0]:tau & y = 0. valid (%1) <-> (e & x & i[0]:tau & y = 0)"
+	"%2: T[\r\n]")
+add_repl_test(print_products-all_and_stream
+	"a & l & l & i[0]:tau = 0" "%1: all&i\\[0\\]:tau = 0[\r\n]")
