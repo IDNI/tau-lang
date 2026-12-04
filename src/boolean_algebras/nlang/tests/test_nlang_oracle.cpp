@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <compare>
+
 #include "test_init.h"
 #include "tau_pack.h"
 #include "boolean_algebras/nlang/nlang_ba.h"
@@ -129,7 +131,7 @@ TEST_CASE("the order of nlang values agrees with equality") {
 	nlang_ba atom_nothing = nlang_ba::from_fm(
 		nlang_ba::formula::mk_atom("nothing"));
 	CHECK( atom_nothing == nlang_ba::bottom() );
-	CHECK( (atom_nothing <=> nlang_ba::bottom()) == 0 );
+	CHECK( std::is_eq(atom_nothing <=> nlang_ba::bottom()) );
 	// an atom that prints like a compound is not that compound
 	nlang_ba a{ "a" }, b{ "b" };
 	nlang_ba compound = a & b;
@@ -137,7 +139,7 @@ TEST_CASE("the order of nlang values agrees with equality") {
 		nlang_ba::formula::mk_atom(compound.to_string()));
 	CHECK( lookalike.to_string() == compound.to_string() );
 	CHECK( lookalike != compound );
-	CHECK( (lookalike <=> compound) != 0 );
+	CHECK( std::is_neq(lookalike <=> compound) );
 }
 
 }
