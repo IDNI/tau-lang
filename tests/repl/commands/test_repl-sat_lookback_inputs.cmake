@@ -23,7 +23,7 @@ add_sat_lookback_test(sometimes_bv1_le_two
 	"sat sometimes i1[t]:bv[1] <= i1[t-2]" T)
 add_sat_lookback_test(not_G_bv1_gt_two "sat !G(i1[t]:bv[1] > i1[t-2])" T)
 add_sat_lookback_test(not_G_bv1_gt_two_realizable
-	"realizable !G(i1[t]:bv[1] > i1[t-2])" T)
+	"realizable !G(i1[t]:bv[1] > i1[t-2])" T REQUIRES ltlsynt)
 add_sat_lookback_test(F_bv1_eq_or_lt_two
 	"sat F((i1[t]:bv[1] = i1[t-2]) || (i1[t]:bv[1] < i1[t-2]))" T)
 add_sat_lookback_test(F_bv4_le_two "sat F(i1[t]:bv[4] <= i1[t-2])" T)
@@ -31,9 +31,11 @@ add_sat_lookback_test(sometimes_bv1_le_three
 	"sat sometimes i1[t]:bv[1] <= i1[t-3]" T)
 add_sat_lookback_test(sometimes_bv1_le_three_with_sometimes
 	"sat (sometimes i1[t]:bv[1] <= i1[t-3]) && (sometimes o1[t]:bv[1] = 1)" T)
-# beside an always part with a lookback of its own
+# beside an always part with a lookback of its own, guarded at step 0 so
+# that the answer is the same whether a clause starts at step 0 or at its
+# lookback
 add_sat_lookback_test(sometimes_bv1_le_two_with_always
-	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t]:bv[1] <= i1[t-2])"
+	"sat (always ([t = 0] || o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes i1[t]:bv[1] <= i1[t-2])"
 	T)
 # beside a second sometimes clause of another lookback
 add_sat_lookback_test(sometimes_bv1_le_two_with_sometimes
