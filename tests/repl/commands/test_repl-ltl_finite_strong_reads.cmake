@@ -1,10 +1,10 @@
 #
 # ltl-semantics finite: a comparison that reads past the end of the trace
 # (`x[t+k]` at one of the last k steps, `x[k]` on a trace that ends before
-# step k) is false as a whole, as a read before step 0 is under the
-# start-at-zero rule, so `a = b` and `a != b` are both false there while
-# `!(a = b)` is true. A starred read, `x[t+k*]` or `x[k*]`, is weak: its
-# comparison is true there. This follows the strong and weak next of LTL
+# step k) makes an atomic relation false there (`=`, and `<`, `>` on a total
+# order), and a comparison that abbreviates its negation true (`!=` is
+# `!(=)`, as under the start-at-zero rule before step 0). A starred read,
+# `x[t+k*]` or `x[k*]`, is weak: its comparison is true there. This follows the strong and weak next of LTL
 # on finite traces (Ohad's suggestion of 4 December). Before, a value past
 # the end was true under an obligation and false under a witness (the
 # "polarity rule"), so `realizable G(o1[t] = i1[t+1])` was T: the last step
@@ -248,3 +248,20 @@ strong_read_test(starred_step_zero_always
 	"sat G(o1[0*]:bv[1] = 1)" T)
 strong_read_test(read_finite_decided_infinite
 	"set ltl-semantics infinite. sat G(o1[t+1]:bv[1] != 0 && o1[t+1]:bv[1] != 1)" F)
+
+# From the fourth review: a fold that drops some of a comparison's reads
+# (`o1[t+2] * 0 = o2[t+1]` to `o2[t+1] = 0`) keeps how far it reads; two
+# comparisons over one value fold together only within one temporal
+# operator, so a since operand reading the value of a clause beside it
+# gets no guard; a run follows infinite traces also for a formula read
+# under finite semantics.
+strong_read_test(fold_drops_farther_read
+	"sat G([t <= 1]) && F(o1[t+2]:bv[2] * 0 = o2[t+1]:bv[2])" F)
+strong_read_test(fold_drops_farther_fixed_read
+	"sat G([t <= 1]) && F([t = 1]) && G(o1[3]:bv[2] * 0 = o2[1]:bv[2])" F)
+strong_read_test(one_value_beside_since_operand
+	"sat G([t = 0]) && G((o1[t]:bv[2] = o2[1]:bv[2]) && ((o3[t]:bv[1] = 1) S (o2[1]:bv[2] = o1[t]:bv[2])))" F)
+add_repl_test(ltl_finite_strong_reads-run_of_formula_read_finite
+	"G(o1[t+1]:bv[1] != 0 && o1[t+1]:bv[1] != 1). set ltl-semantics infinite. run 3 steps %1"
+	"is unsat" NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	REQUIRES ltlsynt bv)

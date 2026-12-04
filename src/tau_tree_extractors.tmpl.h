@@ -1522,8 +1522,9 @@ static tref strip_fixed_weak_marks(tref n) {
 // reads' guard, W the starred reads' and A' the comparison folded or with
 // its fixed reads unmarked. Comparisons that can be folded with no hook
 // in sight are guarded too: two reads of one stream that can be one value
-// (`x = 0 || x = 1`, `o1[1] = o1[t+1]` at step 0) and a comparison under
-// a quantifier of data, which its elimination folds. Comparisons inside a
+// (`x = 0 || x = 1`, `o1[1] = o1[t+1]` at step 0) within one temporal
+// operator, and a comparison under a quantifier of data, which its
+// elimination folds. Comparisons inside a
 // constant are data, not reads of the trace.
 template <NodeType node>
 static tref guard_reads_past_end(tref fm) {
@@ -1534,19 +1535,37 @@ static tref guard_reads_past_end(tref fm) {
 	// the comparisons under a quantifier of data (ex x, all x): its
 	// elimination folds them (`ex x (o1[t+1] = x)` to T) before any hook
 	subtree_set<node> quantified;
-	std::function<void(tref, bool)> collect = [&](tref n, bool under_q) {
+	// the nearest temporal operator around each occurrence: comparisons
+	// fold together only within one, at one step
+	std::map<tref, std::set<tref>> contexts;
+	auto is_temporal = [](const tau& t) {
+		return t.is(tau::wff) && (t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until)
+			|| t.child_is(tau::wff_weak_until)
+			|| t.child_is(tau::wff_release)
+			|| t.child_is(tau::wff_since)
+			|| t.child_is(tau::wff_trigger)
+			|| t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically));
+	};
+	std::function<void(tref, bool, tref)> collect = [&](tref n, bool under_q,
+		tref ctx)
+	{
 		const auto& t = tau::get(n);
 		if (t.is(tau::ba_constant)) return;
 		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval)) {
 			comparisons.push_back(n);
+			contexts[n].insert(ctx);
 			if (under_q) quantified.insert(n);
 			return;
 		}
 		const bool q = under_q || t.is(tau::wff_ex) || t.is(tau::wff_all);
+		const tref c = is_temporal(t) ? n : ctx;
 		for (size_t i = 0; i < t.children_size(); ++i)
-			collect(t.child(i), q);
+			collect(t.child(i), q, c);
 	};
-	collect(fm, false);
+	collect(fm, false, fm);
 	const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 	auto alive = [&](int_t k, bool fixed, const std::string& tv) {
 		tref off = fixed ? tau::get_integer(k)
@@ -1564,11 +1583,21 @@ static tref guard_reads_past_end(tref fm) {
 	// comparison and the offset: two of them can be one value (`x = 0 ||
 	// x = 1` over bv[1]; `o1[1]` and `o1[t+1]` at step 0) and fold
 	// together with no hook in sight, so each gets a guard
-	std::map<std::string, std::set<std::pair<std::string, std::string>>>
-		readers;
+	std::map<std::pair<std::string, tref>,
+		std::set<std::pair<std::string, std::string>>> readers;
 	auto outside = [](const auto& off) {
 		return off.is(tau::fwd_shift)
 			|| (off.is_integer() && off.get_integer() > 0);
+	};
+	// the reads of @p c that can lie outside the trace, by text
+	auto outside_reads = [&](tref c) {
+		std::set<std::string> out;
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			if (outside(off)) out.insert(get_var_name<node>(v) + "["
+				+ TAU_TO_STR(off.get()) + "]");
+		}
+		return out;
 	};
 	for (tref c : comparisons) {
 		if (!reads_outside_trace<node>(c, false)) continue;
@@ -1577,16 +1606,20 @@ static tref guard_reads_past_end(tref fm) {
 			const auto& off = tau::get(io_var_node<node>(v))[1][0];
 			if (!outside(off)) continue;
 			// by text: one comparison standing in two places is one
-			readers[get_var_name<node>(v)].emplace(TAU_TO_STR(sc),
-				TAU_TO_STR(off.get()));
+			for (tref ctx : contexts[c])
+				readers[{ get_var_name<node>(v), ctx }].emplace(
+					TAU_TO_STR(sc), TAU_TO_STR(off.get()));
 		}
 	}
 	auto shares = [&](tref c) {
 		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
 			const auto& off = tau::get(io_var_node<node>(v))[1][0];
 			if (!outside(off)) continue;
-			auto it = readers.find(get_var_name<node>(v));
-			if (it != readers.end() && it->second.size() > 1) return true;
+			for (tref ctx : contexts[c]) {
+				auto it = readers.find({ get_var_name<node>(v), ctx });
+				if (it != readers.end() && it->second.size() > 1)
+					return true;
+			}
 		}
 		return false;
 	};
@@ -1618,7 +1651,12 @@ static tref guard_reads_past_end(tref fm) {
 		// fixes its value there whatever they write
 		const bool kept = reads_outside_trace<node>(folded, false)
 			&& tau::get(folded).has_child() && tau::get(c).has_child()
-			&& tau::get(folded)[0].value.nt == tau::get(c)[0].value.nt;
+			&& tau::get(folded)[0].value.nt == tau::get(c)[0].value.nt
+			// a fold can drop some of its reads (`o1[t+2] * 0 =
+			// o2[t+1]` to `o2[t+1] = 0`), and with them how far
+			// it reads
+			&& outside_reads(folded)
+				== outside_reads(strip_weak_marks<node>(c));
 		// read as it stands: kept by the hooks, sharing no value with
 		// another comparison, and no starred fixed read past the plain
 		// ones (which a latch would read strongly)
