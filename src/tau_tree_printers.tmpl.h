@@ -650,8 +650,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ bf_or,              721 },
 			{ bf_xor,             730 },
 			{ bf_and,             740 },
+			// a cast takes a complement as its operand and a
+			// complement takes no cast (bf_cast_oprnd lists bf_neg,
+			// bf_neg_oprnd does not list bf_cast): `(bv[2]) x'` casts
+			// `x'`, and the complement of a cast is `((bv[2]) x)'`
+			{ bf_cast,            745 },
 			{ bf_neg,             750 },
-			{ bf_cast,            755 },
 			{ bf,                 790 },
 			{ rec_relation,       900 },
 			{ ref_args,           900 },
