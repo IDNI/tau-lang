@@ -43,24 +43,39 @@ jobs:
     outputs:
       should_run: ${{ steps.should_run.outputs.should_run }}
     steps:
-      # the commit walk below needs history, not just the tip
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          sparse-checkout: scripts/ci
 
       - name: print latest_commit
         run: echo ${{ github.sha }}
 
+      # A scheduled run packages the head of main unless a run of this
+      # workflow has published it, so a failed nightly is tried again the
+      # next night, however old its commit, and a commit that lands between
+      # two late scheduled runs still gets one. A failed lookup packages.
       - id: should_run
         continue-on-error: true
-        name: check latest commit is less than a day
+        name: Check whether the head has a nightly
         if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
-          if [ -z "$(git rev-list --after='24 hours' ${{ github.sha }})" ]; then
-            echo "should_run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          for id in $(gh run list --repo "$REPO" --workflow nightly-packages.yml --commit "$SHA" \
+              --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            published="$(gh run view "$id" --repo "$REPO" --json jobs \
+              --jq '[.jobs[] | select(.name == "Publish" and .conclusion == "success")] | length')"
+            if [ "$published" != 0 ]; then
+              echo "run ${id} has published ${SHA}"
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "no run has published ${SHA}"
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
 
       # The nightly run with something new starts again as a manual run, so
       # its name holds the commit message.
