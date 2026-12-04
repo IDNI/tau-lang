@@ -68,27 +68,36 @@ if [[ -z ${TAU_PYTHON:-} \
 	esac
 fi
 
-# resolve_jobs drops -DTAU_BUILD_JOBS from the configure arguments and exports it
-# instead, so the cache keeps its empty default and every later reconfigure
-# re-resolves the count. The typed spelling survives that drop and is cached.
+# The build jobs printed above are the ones devrc and the configure take.
+# resolve_jobs drops -DTAU_BUILD_JOBS from the configure arguments and exports
+# it instead; a positive count also reaches the configure cache in the typed
+# spelling, which survives that drop. Any other -DTAU_BUILD_JOBS, 0 among them,
+# asked for the computed count, so it is left out, and the typed spelling
+# empties a cached count, so the configure reads the exported one.
 # `run` is taken out here and handled below.
+jobs_cached="-DTAU_BUILD_JOBS:STRING="
 preset_args=()
 after_dashes=0
 for arg in "$@"; do
 	if [[ $arg == -- ]]; then
 		after_dashes=1
-	elif [[ $after_dashes == 0 && $arg == run ]]; then
-		continue
+	elif [[ $after_dashes == 0 ]]; then
+		case "$arg" in
+			run)
+				continue
+				;;
+			-DTAU_BUILD_JOBS=*)
+				if [[ ${arg#-DTAU_BUILD_JOBS=} =~ ^[1-9][0-9]*$ ]]; then
+					jobs_cached="-DTAU_BUILD_JOBS:STRING=${arg#-DTAU_BUILD_JOBS=}"
+					preset_args+=("$arg")
+				fi
+				continue
+				;;
+		esac
 	fi
 	preset_args+=("$arg")
-	case "$arg" in
-		-DTAU_BUILD_JOBS=*)
-			[[ $after_dashes == 0 ]] \
-				&& preset_args+=("-DTAU_BUILD_JOBS:STRING=${arg#-DTAU_BUILD_JOBS=}")
-			;;
-	esac
 done
-preset_entry ${preset_args[@]+"${preset_args[@]}"} || exit $?
+preset_entry "$jobs_cached" ${preset_args[@]+"${preset_args[@]}"} || exit $?
 
 case "$run_mode" in
 	tests)

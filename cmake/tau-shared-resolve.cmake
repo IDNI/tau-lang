@@ -2,7 +2,8 @@
 #
 # Vendored from external/parser/cmake/tau-resolve.cmake, whose version
 # cmake/tau-shared-helpers.provenance.cmake records. The shell side,
-# external/parser/scripts/devrc, asks that parser copy.
+# external/parser/scripts/devrc, asks that parser copy. In the tau build,
+# cmake/tau-jobs.cmake replaces the TAU_BUILD_JOBS_RESOLVED computed here.
 #
 # Single source of truth for two build settings that CMake and devrc both
 # need to agree on:

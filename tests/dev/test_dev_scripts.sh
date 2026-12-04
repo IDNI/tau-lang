@@ -177,6 +177,25 @@ check run "a preset without tests runs the tau of its folder" \
 	out_has '^Running build/relwithdebinfo-gcc/tau$'
 check run "a preset without tests runs no ctest" log_lacks '^ctest '
 
+# The build jobs ./dev preset prints are the ones the build and the configure
+# take: -DTAU_BUILD_JOBS=0 asks for the computed count.
+run_dev preset release-tau -DTAU_BUILD_JOBS=0
+printed="$(sed -n 's/^Jobs: build \([0-9][0-9]*\),.*/\1/p' "$OUT")"
+check jobs "the build jobs are printed" test -n "$printed"
+check jobs "the build runs with the printed count" \
+	log_has "^cmake --build --preset release-tau -- -j $printed "
+check jobs "the configure gets the printed count" \
+	log_has "^cmake --fresh --preset release-tau .*TAU_BUILD_JOBS=$printed VERBOSE"
+check jobs "the configure cache gets no 0" log_lacks 'TAU_BUILD_JOBS:STRING=0'
+run_dev preset release-tau -DTAU_BUILD_JOBS=5
+check jobs "a positive count is kept" \
+	log_has '^cmake --build --preset release-tau -- -j 5 '
+check jobs "a positive count reaches the configure cache" \
+	log_has '^cmake --fresh --preset release-tau .*-DTAU_BUILD_JOBS:STRING=5 '
+run_dev preset release-tau --keep-cache
+check jobs "without a count a kept cache loses its old one" \
+	log_has '^cmake --preset release-tau .*-DTAU_BUILD_JOBS:STRING= '
+
 # ./dev coverage builds the coverage preset, runs its tests, then the report.
 run_dev coverage
 check coverage "it builds the coverage preset" \

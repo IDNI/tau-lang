@@ -224,6 +224,11 @@ option(TAU_DONT_USE_FTXUI          "Disable FTXUI-based REPL (fall back to legac
 # same directory-scope variables, so ordering relative to project() doesn't
 # matter here.
 include(tau-shared-resolve)
+# The build, heavy and test jobs. cmake/tau-jobs.cmake replaces
+# TAU_BUILD_JOBS_RESOLVED with the count of the rule ./dev preset prints; it
+# comes before cmake/tau-deps.cmake, which hands that count to the store
+# producers.
+include(tau-jobs)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/external/parser/cmake/parser-bash.cmake")
 if(NOT TAU_BASH)
@@ -497,8 +502,8 @@ message(STATUS "TAU_BUILD_REPL_TESTS: ${TAU_BUILD_REPL_TESTS}")
 message(STATUS "TAU_BUILD_BA_TESTS: ${TAU_BUILD_BA_TESTS}")
 message(STATUS "TAU_BUILD_BENCHMARK: ${TAU_BUILD_BENCHMARK}")
 message(STATUS "TAU_TEST_MEASURE: ${TAU_TEST_MEASURE}")
-# TAU_BUILD_JOBS_REASON is only set when TAU_BUILD_JOBS_RESOLVED came from
-# auto-detection (see tau-resolve.cmake); empty otherwise (explicit -D/env).
+# TAU_BUILD_JOBS_REASON is set when cmake/tau-jobs.cmake computed
+# TAU_BUILD_JOBS_RESOLVED, and empty for a count -D or the environment gave.
 if(TAU_BUILD_JOBS_REASON)
 	message(STATUS "TAU_BUILD_JOBS: ${TAU_BUILD_JOBS_RESOLVED} (${TAU_BUILD_JOBS_REASON})")
 else()

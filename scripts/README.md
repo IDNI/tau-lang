@@ -53,22 +53,26 @@ Use `--` to pass arguments to `tau` when using presets:
 
 Resolution order:
 
-1. `-DTAU_BUILD_JOBS=N` on the command line (any position)
-2. `TAU_BUILD_JOBS` already in the environment
-3. Half of detected logical CPU cores (auto)
+1. A positive `-DTAU_BUILD_JOBS=N` on the command line (any position)
+2. A positive `TAU_BUILD_JOBS` already in the environment
+3. Computed by [`cmake/tau-jobs.cmake`](../cmake/tau-jobs.cmake) from the
+   cores, the available memory and the compiler
 
-`./dev preset` replaces step 3: [`cmake/tau-jobs.cmake`](../cmake/tau-jobs.cmake)
-computes the build jobs, the heavy jobs (`TAU_HEAVY_JOBS`, the depth of the
-Ninja pool `tau_heavy`) and the test jobs of `run` (`TAU_TEST_JOBS`) from the
-cores, the available memory and the compiler of the preset, and exports the build jobs as
-`TAU_BUILD_JOBS`. Each of the three keeps a `-D` or environment value, and
-`TAU_JOBS_MAX` caps the build and the test jobs.
+Any other `-DTAU_BUILD_JOBS`, `0` among them, asks for step 3 and ignores the
+environment. `./dev preset` and every configure, with or without `./dev`, take
+this rule. `cmake/tau-jobs.cmake` also computes the heavy jobs
+(`TAU_HEAVY_JOBS`, the depth of the Ninja pool `tau_heavy`) and the test jobs of
+`run` (`TAU_TEST_JOBS`). Each of the three keeps a `-D` or environment value,
+and `TAU_JOBS_MAX` caps the build and the test jobs.
 
-`-DTAU_BUILD_JOBS` is stripped before `cmake --preset`; the value is applied via
-the exported environment. The typed spelling `-DTAU_BUILD_JOBS:STRING=N` is not
-stripped, so it also lands in the configure cache. CMake reads
-`$ENV{TAU_BUILD_JOBS}` when the cache value is `0`
-(see [`CMakeLists.txt`](../CMakeLists.txt)).
+`./dev preset` prints the three counts and exports the build jobs as
+`TAU_BUILD_JOBS`; `-DTAU_BUILD_JOBS` is stripped before `cmake --preset`, so the
+configure and the store producers it runs take the exported count. A positive
+count also lands in the configure cache, in the typed spelling
+`-DTAU_BUILD_JOBS:STRING=N`, which the strip leaves; any other run empties
+that cache entry, so a `--keep-cache` configure takes the printed count too.
+A store producer run by hand (`./dev dep-<dep>`) resolves its jobs with the
+parser's rule: `-D`, else the environment, else half the cores.
 
 ## Dual build directories
 

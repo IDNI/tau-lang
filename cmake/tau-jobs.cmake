@@ -49,12 +49,16 @@
 # A value given for any of the three (-D or the environment) is kept and the
 # others are computed around it; a build that fits nowhere gets one job, and
 # its heavy jobs one. Every input also reads the environment variable of its
-# name.
+# name. A -D that is not a positive number, -DTAU_BUILD_JOBS=0 among them,
+# asks for the computed count and ignores the environment.
 #
-# include()d after tau-shared-resolve, it computes TAU_HEAVY_JOBS_RESOLVED,
-# TAU_TEST_JOBS_RESOLVED and TAU_COMPILE_TEST_PROCESSORS from
-# TAU_BUILD_JOBS_RESOLVED. As a script it prints "<build> <heavy> <test>" for
-# scripts/preset.sh:
+# Both modes follow that rule. include()d right after tau-shared-resolve, it
+# sets TAU_BUILD_JOBS_RESOLVED by it, in place of the count tau-shared-resolve
+# computes, so the store producers and the heavy pool take the counts
+# ./dev preset prints, and it computes TAU_HEAVY_JOBS_RESOLVED,
+# TAU_TEST_JOBS_RESOLVED and TAU_COMPILE_TEST_PROCESSORS. TAU_BUILD_JOBS_REASON
+# says why when the build jobs were computed, and is empty when they were
+# given. As a script it prints "<build> <heavy> <test>" for scripts/preset.sh:
 #
 #   cmake [-DTAU_JOBS_PRESET=<preset>] [-DTAU_BUILD_JOBS=N] [-DTAU_HEAVY_JOBS=N] [-DTAU_TEST_JOBS=N] -P cmake/tau-jobs.cmake
 include_guard(GLOBAL)
@@ -420,21 +424,31 @@ else()
 		"Heavy compiles that run at once under Ninja (empty: computed from the memory and TAU_BUILD_JOBS; 0: no limit)")
 	set(TAU_TEST_JOBS "" CACHE STRING
 		"Tests ctest runs at once (empty: computed from the memory and the cores)")
-	# the cache value, else the environment variable, as the script mode reads them
+	# the cache value, else the environment variable, as the script mode reads
+	# them; TAU_BUILD_JOBS is the cache entry of tau-shared-resolve.cmake
+	_tau_jobs_input(TAU_BUILD_JOBS "" _tau_build_req)
 	_tau_jobs_input(TAU_HEAVY_JOBS "" _tau_heavy_req)
 	_tau_jobs_input(TAU_TEST_JOBS "" _tau_test_req)
 	if(NOT _tau_heavy_req MATCHES "^[0-9]*$")
 		message(FATAL_ERROR "TAU_HEAVY_JOBS must be empty or a number, not '${_tau_heavy_req}'")
 	endif()
-	tau_compute_jobs("${TAU_BUILD_JOBS_RESOLVED}" "${_tau_heavy_req}" "${_tau_test_req}"
-		_tau_build_jobs TAU_HEAVY_JOBS_RESOLVED TAU_TEST_JOBS_RESOLVED _tau_jobs_reason)
+	tau_compute_jobs("${_tau_build_req}" "${_tau_heavy_req}" "${_tau_test_req}"
+		TAU_BUILD_JOBS_RESOLVED TAU_HEAVY_JOBS_RESOLVED TAU_TEST_JOBS_RESOLVED
+		_tau_jobs_reason)
+	_tau_jobs_positive("${_tau_build_req}" _tau_build_given)
+	if(_tau_build_given)
+		set(TAU_BUILD_JOBS_REASON "")
+	else()
+		set(TAU_BUILD_JOBS_REASON "${_tau_jobs_reason}")
+	endif()
 	tau_compute_compile_test_slots(${TAU_TEST_JOBS_RESOLVED}
 		TAU_COMPILE_TEST_SLOTS TAU_COMPILE_TEST_PROCESSORS)
 	message(STATUS "Jobs: build ${TAU_BUILD_JOBS_RESOLVED}, heavy ${TAU_HEAVY_JOBS_RESOLVED}, "
 		"test ${TAU_TEST_JOBS_RESOLVED}, compile tests ${TAU_COMPILE_TEST_SLOTS} at once "
 		"(${_tau_jobs_reason})")
-	unset(_tau_build_jobs)
+	unset(_tau_build_given)
 	unset(_tau_jobs_reason)
+	unset(_tau_build_req)
 	unset(_tau_heavy_req)
 	unset(_tau_test_req)
 endif()
