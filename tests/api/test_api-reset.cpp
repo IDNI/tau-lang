@@ -140,5 +140,20 @@ TEST_SUITE("Tau API - reset") {
 		tau_api::set_gc_min_size(min_size);
 		tau_api::set_gc_growth_factor(growth);
 	}
+
+	TEST_CASE("released tells whether a reset came after the interpreter") {
+		auto i = tau_api::get_interpreter("o9[t]:sbf = i9[t]:sbf.");
+		REQUIRE( i.has_value() );
+		CHECK_FALSE( tau_api::released(i.value()) );
+		tau_api::reset();
+		CHECK( tau_api::released(i.value()) );
+	}
+
+	// A second call only sets the BDDs up again: the type names the first
+	// one registered still parse.
+	TEST_CASE("tau_init may be called again") {
+		REQUIRE( tau_init<node_t>().has_value() );
+		CHECK( tau_api::get_formula("x:sbf = 0").has_value() );
+	}
 #endif // TAU_PACK_HAS_BA_SBF
 }

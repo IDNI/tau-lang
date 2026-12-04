@@ -882,4 +882,39 @@ TEST_SUITE("Tau API - runtime limits") {
 		check(&tau_api::set_ltl_max_observations,
 			&ltl_max_observations_param);
 	}
+
+	// The two switches write the field that the option of the same name
+	// reads.
+	TEST_CASE("step-definitional-propagation: the setter writes what the "
+		"option reads") {
+		struct restore {
+			const bool saved = interpreter<node_t>::definitional_propagation;
+			~restore() {
+				tau_api::set_step_definitional_propagation(saved);
+			}
+		} guard;
+		for (bool on : { false, true }) {
+			tau_api::set_step_definitional_propagation(on);
+			auto text = idni::options().get_text(
+				"step-definitional-propagation");
+			REQUIRE( text.has_value() );
+			CHECK( text.value() == (on ? "true" : "false") );
+		}
+	}
+
+#ifdef TAU_PACK_HAS_BA_TAU
+	TEST_CASE("ba-component-factoring: the setter writes what the option "
+		"reads") {
+		struct restore {
+			const bool saved = ba_component_factoring;
+			~restore() { tau_api::set_ba_component_factoring(saved); }
+		} guard;
+		for (bool on : { false, true }) {
+			tau_api::set_ba_component_factoring(on);
+			auto text = idni::options().get_text("ba-component-factoring");
+			REQUIRE( text.has_value() );
+			CHECK( text.value() == (on ? "true" : "false") );
+		}
+	}
+#endif // TAU_PACK_HAS_BA_TAU
 }
