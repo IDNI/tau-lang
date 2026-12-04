@@ -2527,6 +2527,33 @@ result<tref> api<node>::pin_main(tref expr, bool negate) {
 	});
 }
 
+// refuse_undecided_calls (nso_rr.tmpl.h) for @p fm, a formula or a spec
+// root, against its own definitions and the registered ones.
+template <NodeType node>
+result<tref> refuse_undecided_calls_with_defs(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	const tref given = fm;
+	if (!fm || !tau::get(fm).find_top(is<node, tau::ref>))
+		return result<tref>(fm);
+	// a spec root is unwrapped to its definitions and main formula
+	if (tau::get(fm).is(tau::start) && tau::get(fm).child_is(tau::spec))
+		fm = tau::get(fm).first();
+	rr<node> nso_rr;
+	if (tau::get(fm).is(tau::spec)) {
+		TAU_TRY(nso_rr, tau_lang::get_nso_rr<node>(
+			*definitions<node>::instance().get_io_context(), fm));
+	} else nso_rr.main = tau::geth(fm);
+	const auto& defs = definitions<node>::instance().get_sym_defs();
+	nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
+		defs.begin(), defs.end());
+	const rr<node> captured = transform_ref_args_to_captures<node>(nso_rr);
+	TAU_TRY(tref checked, refuse_undecided_calls<node>(
+		captured.rec_relations, captured.main->get()));
+	(void)checked;
+	return r.with_value(given);
+}
+
 template <NodeType node>
 result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 	return with_budget<node>([&] {
@@ -2537,7 +2564,14 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		TAU_TRY(tref pinned, pin_main(inferred, negate));
 		tref e = canonize_quantifier_ids<node>(tau::reget(pinned));
 		if (!e) r.error(code::internal_error, "Simplification failed");
-		else r = e;
+		else {
+			// A call whose definition rule depends on the values of
+			// its arguments is refused here, while its binders are in
+			// place: the normalizer eliminates the quantifiers before
+			// it expands the registered definitions.
+			TAU_TRY(tref checked, refuse_undecided_calls_with_defs<node>(e));
+			r = checked;
+		}
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

@@ -2786,6 +2786,16 @@ not_atom(x : tau) := ex y y < x && y != 0
 chain(x,y,z) := x < y && y < z
 ```
 
+A head may also hold a constant (`p(0) := F`), a compound term (`p(x') := T`) or
+a repeated parameter (`h(x, x) := T`) beside a catch-all rule. Such a head is
+matched by the text of a call's arguments, so a call whose arguments there are
+constants chooses its rule as written (`p(0)` is `F`, `p(1)` is `T`). A call
+whose argument there holds a variable, bound or free, or a stream read
+(`p(z)`, `h(a, b)`, `p(i1[t])`) is refused, whatever the order of the rules:
+which rule applies to it depends on the value of the argument, which its text
+does not show. So is a call of another definition that passes such an argument
+on to such a head (`q(z)` under `q(x) := p(x)`).
+
 Furthermore, it is supported to define a function or a predicate by means of a
 recurrence relations. Let's see a small example for such a function definition:
 ```
