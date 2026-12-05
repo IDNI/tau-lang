@@ -270,6 +270,14 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 					tau::geth(fm ? fm : as_written));
 				wrapped_const = at_values;
 			}
+		// the input's text as written, for the order of its values
+		if (tref text = as_written ? as_written
+			: input_text_as_written<node>(line, type))
+		{
+			tref main = tau::get(text).find_top(is<node, tau::main>);
+			inputs_texts_.emplace_back(tau::geth(wrapped_const),
+				tau::geth(main ? tau::trim(main) : text));
+		}
 		value[var] = wrapped_const;
 	}
 
@@ -3174,6 +3182,7 @@ interpreter<node>::step(const assignment<node>& values)
 		memory[var] = read;
 	}
 	inputs_from_text_.clear();
+	inputs_texts_.clear();
 
 	bool has_this_stream = has_this_input_stream();
 	// If the "this" input stream is present, write the current spec into it
@@ -4294,6 +4303,16 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		tref m_value = unpack_tau_constant<node>(value);
 		if (m_read && m_value) inputs_as_written_.emplace_back(
 			tau::geth(m_read), tau::geth(m_value));
+	}
+	// the input's text as written comes first (input_as_written): an
+	// update the run reads takes the order of its values from it
+	for (const auto& [built, text] : inputs_texts_) {
+		if (!tau::subtree_equals(built->get(), value)) continue;
+		tref m = unpack_tau_constant<node>(read);
+		if (!m && tau::get(read).equals_0()) m = tau::_F();
+		if (m) inputs_as_written_.insert(inputs_as_written_.begin(),
+			{ tau::geth(m), text });
+		break;
 	}
 	return r.with_value(read);
 }
