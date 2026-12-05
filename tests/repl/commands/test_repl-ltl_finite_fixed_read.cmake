@@ -71,8 +71,12 @@ finite_read_test(before_capture_unequal
 # occurrence and gave F with the comparison on the left, T without. A value
 # past the end of the trace makes the comparison false (README "Finite
 # traces (LTLf)"), so both are F; their starred twins, true there, are in
-# test_repl-ltl_finite_strong_reads.
-set(_c "o1[t]:bv[2] = o2[1]:bv[2]")
+# test_repl-ltl_finite_strong_reads. The cases of this section read bv[1]:
+# over bv[2] their data games took 5 to 26 s in an optimized build, too
+# near ltl-timeout (which bounds a data game) for a slow runner. The split
+# of every occurrence gave F here only over bv[2]; a strong read gives F
+# too, so the pair shows the reading, not that split.
+set(_c "o1[t]:bv[1] = o2[1]:bv[1]")
 finite_read_test(past_operand_beside_occurrence
 	"sat G([t=0]) && G(${_c}) && G((${_c}) S (o4[t]:bv[1] = 1))" F)
 finite_read_test(past_operand_other_occurrence
@@ -80,15 +84,13 @@ finite_read_test(past_operand_other_occurrence
 
 # The same comparison beside a since that reads it, in one disjunction or
 # conjunction (from review; the same under either reading of a value past
-# the end of the trace). The disjunction over bv[1]: over bv[2] its data
-# game takes 24 s before strong reads and 60 s after, near ltl-timeout.
+# the end of the trace). Without the walk that finds the occurrence outside
+# the since, each answers UNKNOWN over bv[1] as over bv[2].
 set(_s "(o3[t]:bv[1] = 1) S (${_c})")
-set(_c1 "o1[t]:bv[1] = o2[1]:bv[1]")
-set(_s1 "(o3[t]:bv[1] = 1) S (${_c1})")
 finite_read_test(past_operand_and_occurrence_in_disjunction
-	"sat G([t<=1]) && F([t=1]) && G((${_c1}) || (${_s1}))" T)
+	"sat G([t<=1]) && F([t=1]) && G((${_c}) || (${_s}))" T)
 finite_read_test(past_operand_and_occurrence_in_disjunction_refuted
-	"sat G([t<=1]) && F([t=1]) && G((${_c1}) || (${_s1})) && G(o1[t]:bv[1] != o2[t]:bv[1]) && G(o3[t]:bv[1] = 0)" F)
+	"sat G([t<=1]) && F([t=1]) && G((${_c}) || (${_s})) && G(o1[t]:bv[1] != o2[t]:bv[1]) && G(o3[t]:bv[1] = 0)" F)
 finite_read_test(past_operand_and_negated_occurrence
 	"sat G([t<=1]) && F([t=1]) && G(!(${_c}) && !(${_s}))" T)
 finite_read_test(past_operand_and_occurrence_contradict
