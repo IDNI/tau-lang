@@ -1521,13 +1521,15 @@ foreach(_tag control_fresh a b)
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\nq\\n"
 		FAIL_REGEX "<:c> := .*<:c> := |o\\[[1-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
 endforeach()
-# A block that reads a constant is decided before the run has a value for
-# the constant: the run chose c := 0 and wrote 0,0,0 against the block's
-# requirement at step 1. Refused until the blocks read the run's value.
-add_multiline_repl_test(realizable_cmd-run_refuses_a_block_that_reads_a_constant
-	"block of the specification reads an uninterpreted constant"
+# A block that reads a constant is the condition it places on the constant
+# (the block-condition branch): the run chooses c from it, a value other
+# than 0, and writes it at every step. Decided with the constant free, the
+# block let the run choose c := 0 and write 0,0,0 against the block's
+# requirement at step 1; the named values alone refused the run.
+add_multiline_repl_test(realizable_cmd-run_reads_the_condition_of_a_block
+	"<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n].*o\\[1\\] *:= [^\r\n]+[\r\n].*o\\[2\\] *:= [^\r\n]+[\r\n]"
 	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nq\\nq\\n"
-	FAIL_REGEX "o\\[[0-9]\\] := |<:c> := ")
+	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|o\\[[0-9]\\] *:= 0[\r\n]|o\\[[3-9]\\] *:=|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
 # Only legal points of the type: no rational equals the Boolean top. Any
 # point other than 0 is right; the rows are points.
 # CONTROL: the development branch gives a point too.
@@ -1579,33 +1581,35 @@ add_multiline_repl_test(realizable_cmd-control_constant_takes_the_value_its_cond
 	STDIN "run 1 steps G(o[t]:sbf=<:c> && (<:c>^{a}:sbf)=1 && o2[t]:sbf=<:c>^{a}:sbf).\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
 
-# Review of round 3, item 3. A `{ }` block that reads a constant is refused
-# at setup on every route. The check read the specification after it was
-# folded wherever the caller had not kept it as written: a history entry
-# (the block is gone from the normalized result), a specification file and
-# the string entry of the API. On those routes each of the four ways a
-# value is chosen broke the block's requirement at step 1: the default
-# (P = T, the value 0), 1, a written value, a computed one.
+# Review of round 3, item 3, on every route: a history entry, inline, a
+# specification file (and the string entry of the API, IAX-CONST-04). Each
+# of the four ways a value is chosen (the default, P = T, which is 0; 1; a
+# written value; a computed one) used to break the block's requirement at
+# step 1. The block is now the condition c != v, which the run's choice of
+# c reads with P: the run writes c at both steps, and c is not v. (The
+# named values alone refused the run on every route.)
 foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "computed@{1}<<:c> && <:c><{2}@3/2")
 	string(REPLACE "@" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
 	list(GET _parts 1 _p)
 	list(GET _parts 2 _v)
 	set(_spec "G(o[t]:qlt=<:c> && (${_p}) && ([t=1] -> {<:c>:qlt!={${_v}}:qlt}:tau!=0))")
-	add_multiline_repl_test(realizable_cmd-run_refuses_a_block_through_history_${_name}
-		"steps %[.].*block of the specification reads an uninterpreted constant"
+	set(_ran "<:c> := \\{ [^}\r\n]+ \\}:qlt[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n].*o\\[1\\] *:= [^\r\n]+[\r\n]")
+	set(_wrong "block of the specification|<:c> := \\{ ${_v} \\}|o\\[[0-9]\\] *:= ${_v}[\r\n]|o\\[[2-9]\\] *:=|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+	add_multiline_repl_test(realizable_cmd-run_reads_a_block_through_history_${_name}
+		"steps %[.].*${_ran}"
 		STDIN "n ${_spec}.\\nrun 2 steps \\045.\\nq\\nq\\n"
-		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := |rror|Assertion|Segmentation fault|terminate called")
-	add_multiline_repl_test(realizable_cmd-run_refuses_a_block_inline_${_name}
-		"block of the specification reads an uninterpreted constant"
+		FAIL_REGEX "${_wrong}")
+	add_multiline_repl_test(realizable_cmd-run_reads_a_block_inline_${_name}
+		"${_ran}"
 		STDIN "run 2 steps ${_spec}.\\nq\\nq\\n"
-		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := |rror|Assertion|Segmentation fault|terminate called")
+		FAIL_REGEX "${_wrong}")
 	# a shell command line (add_raw_repl_test): not on Windows
 	if(NOT WIN32 AND NOT EMSCRIPTEN)
-		add_raw_repl_test(realizable_cmd-run_refuses_a_block_in_a_file_${_name}
+		add_raw_repl_test(realizable_cmd-run_reads_a_block_in_a_file_${_name}
 			"printf '${_spec}.\\n' > cnv_block_${_name}.tau && ${TAU_RUN} cnv_block_${_name}.tau -q < /dev/null; rm -f cnv_block_${_name}.tau"
-			"block of the specification reads an uninterpreted constant"
-			FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := |rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+			"${_ran}"
+			FAIL_REGEX "${_wrong}" REQUIRES hostfs)
 	endif()
 endforeach()
 # an update is such a route too: its block was folded when the input was
@@ -1642,20 +1646,24 @@ add_multiline_repl_test(realizable_cmd-control_run_of_an_entry_the_constant_was_
 	"steps %[.].*o\\[0\\] *:= a[\r\n].*o\\[1\\] *:= a[\r\n]"
 	STDIN "n G(o[t]:sbf = <:c>:sbf && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nsubst \\045 [<:c> / {a}:sbf].\\nrun 2 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= [^a]|o\\[[0-9]\\] *:= a[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
-# A constant that only a folded block reads is not the run's: the run
-# chooses no value for it. Inline and through history alike the run writes
-# its rows and prints no value. CONTROLS: devel runs them alike. (Two such
-# blocks that contradict each other, `{<:c> = 0}:tau != 0 && {<:c> != 0}:tau
-# != 0`, are each folded to T and the run goes on, on devel too: open, for
-# the block-condition branch.)
-add_multiline_repl_test(realizable_cmd-control_run_with_a_constant_only_a_block_reads
-	"o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+# A constant that only a block reads is the run's: the block is the
+# condition c != 0, and the run chooses c from it, prints it, and writes its
+# rows. Inline and through history alike. (Devel and the named values alone
+# folded the block to T and printed no value; two such blocks that
+# contradict each other, `{<:c> = 0}:tau != 0 && {<:c> != 0}:tau != 0`, ran
+# there, and are now unsatisfiable.)
+add_multiline_repl_test(realizable_cmd-run_with_a_constant_only_a_block_reads
+	"<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
-add_multiline_repl_test(realizable_cmd-control_history_run_with_a_constant_only_a_block_reads
-	"steps %[.].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
+add_multiline_repl_test(realizable_cmd-history_run_with_a_constant_only_a_block_reads
+	"steps %[.].*<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
 	STDIN "n G({ <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nrun 2 steps \\045.\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
+add_multiline_repl_test(realizable_cmd-run_with_blocks_that_contradict_each_other
+	"(Tau specification is unsat|no choice of the uninterpreted constants)"
+	STDIN "run 2 steps G({ <:c>:sbf = 0 }:tau != 0 && { <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:=|Assertion|Segmentation fault|terminate called")
 
 # A run reads its tau-valued inputs with the constants at the values it
 # chose, inside the blocks too. The run chose <:c> := 0, so the first input
@@ -1693,14 +1701,15 @@ add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
 
 # (run-inputs branch, second review) In the live zero-indicator with its
 # requirement written as a block, the block folded away, the input named the
-# constant first, and the run wrote 1 where 0 was required. (Round 3: the run
-# holds no value of a constant only a block reads, so the setup no longer
-# refuses it; an input that names such a constant is refused, here
-# <:c> = 0, which read with the constant free was T and wrote 0.)
+# constant first, and the run wrote 1 where 0 was required. The block is now
+# the condition c != 0, from which the run chooses c; the input <:c> = 0 is
+# read at that value, F, and gives 1; T gives 0. (The named values alone
+# held no value of c and refused the input, which read with the constant
+# free was T and wrote 0.)
 add_multiline_repl_test(realizable_cmd-run_input_cannot_contradict_a_block
-	"the specification reads, and the run has no value for it; the input is refused.*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
-	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
-	FAIL_REGEX "<:c> := |o1\\[0\\] *:= 0|o1\\[1\\] *:= 1|o1\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
+	"<:c> := [^\r\n]+[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf = 0.\\nT.\\nq\\n"
+	FAIL_REGEX "<:c> := 0[\r\n]|<:c> := .*<:c> := |o1\\[0\\] *:= 0|o1\\[1\\] *:= 1|o1\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 
 # (run-inputs branch, review round 3, item 5)
 # (a) A constant of the run named with another type inside a local

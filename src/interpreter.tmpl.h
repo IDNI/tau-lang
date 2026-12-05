@@ -189,12 +189,14 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				"failed to find the type for the stream",
 				{{label::name, get_var_name<node>(var)}});
 		}
-		// A `{ }` block inside a tau-typed input is decided when the input
-		// is parsed, with any uninterpreted constant free in it, and no
-		// later reader sees the block. For a constant of the run, which
-		// has one value, that decision can contradict the value: such an
-		// input is refused, as a specification with such a block is at
-		// setup (make_interpreter).
+		// A `{ }` block inside a tau-typed input that reads a constant of
+		// the run is refused. When the input is parsed, the block is
+		// replaced by the condition it places on the constant (as in a
+		// specification), or, under `ltl-parameters universal`, decided
+		// with the constant free; only the second can contradict the run's
+		// value. The setup refuses only a block that is left in the
+		// specification (block_left_reading_constant); an input's block is
+		// still refused in both cases.
 		// the input as written, when the run has constants it could name
 		tref as_written = nullptr;
 		{
@@ -1129,21 +1131,30 @@ static void constant_names_deep(tref fm, std::vector<std::string>& names) {
 				constant_names_deep<node>(main, names);
 }
 
-// The first `{ }` block of the texts a run is set up from that reads an
-// uninterpreted constant the run holds, one that @p spec (the
-// specification as it reaches the run, folded) still reads; of @p spec
-// itself when no caller gave a text. A constant that only a folded block
-// read is not the run's: the run chooses no value for it, so no value
-// can break the block (an input that names it is refused,
-// check_input_constants). So a history entry derived from a text with
-// such a block, with the constant substituted away (`subst`), runs.
+// The first `{ }` block of @p spec, the specification as it reaches the
+// run, that still reads an uninterpreted constant; nullptr when none does.
+// A block whose condition on its constants is given was replaced by that
+// condition when its comparison was built (wff_eq, wff_neq:
+// tau_one_condition, tau_zero_condition): it is gone from @p spec, the
+// constants it read are read outside any block, and choose_constant_values
+// reads the condition with the rest (`{ <:c>:sbf != 0 }:tau != 0` is
+// `<:c>:sbf != 0`). A block that is left reads a constant whose condition is
+// not given, one with streams that is nonempty for some values only: a
+// value chosen without it could break the block's requirement.
+// Under `ltl-parameters universal` no block is replaced (the comparison
+// decides the block as a set of programs, with the constant free), and the
+// folded specification no longer shows the block: a block of the texts the
+// run is set up from (constant_choice_texts) that reads a constant @p spec
+// reads counts as well. A constant that only such a folded block read is
+// not the run's: the run chooses no value for it, so a history entry with
+// the constant substituted away (`subst`) runs.
 template <NodeType node>
-static tref block_reading_constant_as_written(tref spec) {
+static tref block_left_reading_constant(tref spec) {
 	std::vector<std::string> names;
 	constant_names_deep<node>(spec, names);
 	if (names.empty()) return nullptr;
-	if (constant_choice_texts<node>.empty())
-		return block_reading_constant<node>(spec, &names);
+	if (tref b = block_reading_constant<node>(spec, &names)) return b;
+	if (!ltl_universal_parameters()) return nullptr;
 	for (tref text : constant_choice_texts<node>)
 		if (tref b = block_reading_constant<node>(text, &names))
 			return b;
@@ -1458,23 +1469,25 @@ result<interpreter<node>>
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
-	// the order the constants occur in as written, the order their values
-	// are printed in
 	// A `{ }` block of the specification that reads an uninterpreted
-	// constant is decided when its comparison is built, with the constant
-	// free in it, before the run has a value for the constant: such a run
-	// could break the block's requirement. Refused until the blocks read
-	// the run's value (the block-condition branch), when the run holds the
-	// constant (block_reading_constant_as_written).
+	// constant is replaced, when its comparison is built, by the condition
+	// it places on the constant, which the run's choice of the values reads
+	// with the rest. A block whose condition is not given is left, and a
+	// value chosen without it could break the block's requirement: such a
+	// run is refused (block_left_reading_constant).
 	// (A program-set expression is a block itself; its parameters are
 	// compiled, program_set.h.)
 	if (tref block = tau::get(spec).is(tau::bf) ? nullptr
-		: block_reading_constant_as_written<node>(spec))
+		: block_left_reading_constant<node>(spec))
 		return r.with_error(code::unsupported_operation,
 			"a `{ }` block of the specification reads an uninterpreted "
-			"constant, which a run cannot yet hold at the value it "
-			"chooses; the specification is not executed",
+			"constant, and the condition the block places on the "
+			"constant is not given (a block that reads it with streams "
+			"and is nonempty for some values only); a run would choose "
+			"the value without it, so the specification is not executed",
 			{{label::value, truncate_for_message(TAU_TO_STR(block))}});
+	// the order the constants occur in as written, the order their values
+	// are printed in
 	// the values of the constants are chosen from this text: the
 	// specification as written when the caller gave it (the REPL's run),
 	// else as it reaches here
