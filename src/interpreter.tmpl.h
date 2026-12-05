@@ -3417,6 +3417,23 @@ static bool pwr_contains_arith_content(tref f) {
 	}) != nullptr;
 }
 
+// Whether the body of an always or a sometimes statement of @p fm holds
+// another always or sometimes: transform_to_execution refuses such a
+// clause, so the clause loop of plan_update has no continuation for it and
+// only the data game plays it.
+template <NodeType node>
+static bool nests_always_or_sometimes(tref fm) {
+	using tau = tree<node>;
+	auto is_aw_or_st = [](tref n) {
+		return is_child<node>(n, tau::wff_always)
+			|| is_child<node>(n, tau::wff_sometimes);
+	};
+	for (tref s : tau::get(fm).select_top(is_aw_or_st))
+		if (tau::get(tau::get(s)[0].first()).find_top(is_aw_or_st))
+			return true;
+	return false;
+}
+
 /** @internal @copydoc interpreter::plan_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -3476,7 +3493,8 @@ result<typename interpreter<node>::update_plan>
 	if (tau::get(shifted_update).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return t.has_child() && sat_needs_ltl_pipeline(t[0].value.nt);
-	}) || !temporal_layer_is_positive<node>(shifted_update)) {
+	}) || !temporal_layer_is_positive<node>(shifted_update)
+		|| nests_always_or_sometimes<node>(shifted_update)) {
 		LOG_DEBUG << "The update has a U, R, W, S or T, or a temporal "
 			"operator below a negation: ask the data game of the "
 			"revised spec";
