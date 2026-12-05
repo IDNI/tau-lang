@@ -650,7 +650,7 @@ add_repl_test(overflow_cmd-review7_history_min_in_both_modes
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_refused
 	"x:bv[2]/y:bv[2]={3}:bv[2] && y=0. overflow off. sat %1"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%[0-9]+:|holds arithmetic[^%]*holds arithmetic"
 	REQUIRES bv)
 # the same entry under `overflow on` is the modular formula: x/0 is all ones
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_on
@@ -767,11 +767,11 @@ add_repl_test(overflow_cmd-review7_history_on_used_on
 	"%2: T.*%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_on_used_off_direct
 	"x:bv[2] + {1}:bv[2] = 0. overflow off. sat %1"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%[0-9]+:|holds arithmetic[^%]*holds arithmetic"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_on_used_off_in_a_formula
 	"x:bv[2] + {1}:bv[2] = 0. overflow off. sat (%1) && T"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%[0-9]+:|holds arithmetic[^%]*holds arithmetic"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_off_used_off
 	"overflow off. x:bv[2] + {1}:bv[2] = 0. sat %1. sat (%1) && T"
