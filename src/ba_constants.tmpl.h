@@ -173,6 +173,16 @@ tref ba_constants<node>::get(const constant& constant, size_t type_id) {
 }
 
 template <NodeType node>
+bool ba_constants<node>::fits(size_t constant_id, size_t type_id) {
+	std::lock_guard lock(mutex());
+	if (constant_id == 0 || constant_id > C().size()
+		|| !C()[constant_id - 1].value) return true;
+	const auto& [value, own_type] = *C()[constant_id - 1].value;
+	return own_type == type_id
+		|| ba_constant_fits_type<node>(value, type_id);
+}
+
+template <NodeType node>
 tref ba_constants<node>::get(const constant& constant, tref type_tree) {
 	return get(constant, ba_types<node>::id(type_tree));
 }
