@@ -761,6 +761,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case console_sym:       out("console"); break;
 			case first_sym:         out("first"); break;
 			case last_sym:          out("last"); break;
+			case weak_mark:         out("*"); break;
 			case fp_fallback:       out(" fallback "); break;
 			// wraps
 			case ref_args:          out("("); break;

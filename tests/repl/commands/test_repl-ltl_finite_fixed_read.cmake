@@ -1,0 +1,105 @@
+#
+# ltl-semantics finite: a comparison of step t with a fixed step k, read at
+# a step j before k, is read through the value of the stream k-j steps
+# later (hold_fixed_steps_beside_relative). That forward read delayed its
+# whole clause by k-j steps, so on a finite trace the clause needed steps
+# the trace or a sibling conjunct did not allow:
+# `sat F([t=1] && o1[t] = o2[1]) && G([t<=1])` answered F, although two
+# equal steps witness it, and with a frozen constant the delayed
+# invariants could wait past step 3 and answer T. Over finite traces only
+# the comparison waits now, for its last operand; its clause is asked at
+# its own steps.
+#
+
+include(add_repl_test)
+include(tau_repl_pack)
+
+# Crashes, assertions and UNKNOWN fail a case besides the default words.
+set(_finite_read_fail
+	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+
+# finite_read_test(<name> <cmd> <verdict> [infinite]): the verdict of the
+# one command, over finite traces unless the last argument is "infinite".
+function(finite_read_test name cmd verdict)
+	set(_env ENV TAU_LTL_SEMANTICS=finite)
+	if(ARGN STREQUAL "infinite")
+		set(_env ENV TAU_LTL_SEMANTICS=infinite)
+	endif()
+	add_repl_test(ltl_finite_fixed_read-${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
+		FAIL_REGEX "${_finite_read_fail}" REQUIRES ltlsynt bv)
+endfunction()
+
+# Wrong before the fix.
+finite_read_test(at_last_step
+	"sat F([t=1] && o1[t]:bv[1] = o2[1]:bv[1]) && G([t<=1])" T)
+finite_read_test(at_last_step_two
+	"sat F([t=2] && o1[t]:bv[1] = o2[2]:bv[1]) && G([t<=2])" T)
+finite_read_test(at_last_step_bv4
+	"sat F([t=1] && o1[t]:bv[4] = o2[1]:bv[4]) && G([t<=1])" T)
+finite_read_test(at_last_step_sbf
+	"sat F([t=1] && o1[t]:sbf = o2[1]:sbf) && G([t<=1])" T)
+finite_read_test(input_copied_at_its_step
+	"realizable F([t=1] && o1[t]:bv[1] = i1[1]:bv[1]) && G([t<=1])" T)
+finite_read_test(sibling_witness_at_zero
+	"sat G([t<=1]) && F([t=1] && o1[t]:bv[1] = o2[1]:bv[1]) && F([t=0] && o3[t]:bv[1] = 1)" T)
+finite_read_test(other_disjunct_witness_at_zero
+	"sat G([t=0]) && F([t=0] && (o1[t]:bv[1] = o2[1]:bv[1] || o3[t]:bv[1] = 0))" T)
+finite_read_test(contradicts_frozen_constant
+	"sat G(o1[t]:sbf = <:x>:sbf) && G(o1[3]:sbf != <:x>:sbf) && F([t = 3])" F)
+
+# Controls, right before the fix too.
+finite_read_test(unequal_at_last_step
+	"sat F([t=1] && o1[t]:bv[1] = o2[1]:bv[1]) && G([t<=1] && o1[t]:bv[1] != o2[t]:bv[1])" F)
+finite_read_test(agrees_with_frozen_constant
+	"sat G(o1[t]:sbf = <:x>:sbf) && G(o1[3]:sbf = <:x>:sbf) && F([t = 3])" T)
+# the trace ends at step 0, before the value read exists
+finite_read_test(missing_witness
+	"sat G([t=0]) && F([t=0] && o1[t]:bv[1] = o2[1]:bv[1])" F)
+# a witness at step 0 would have to predict the input of step 1
+finite_read_test(input_predicted
+	"realizable F([t=0] && o1[t]:bv[1] = i1[1]:bv[1]) && G([t<=1])" F)
+finite_read_test(input_predicted_always
+	"realizable G(o1[t]:bv[1] = i1[1]:bv[1]) && F([t=1])" F)
+finite_read_test(before_capture_unequal
+	"sat F([t=0] && o1[t]:bv[1] = o2[1]:bv[1]) && F([t=1]) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 1" F)
+
+# A comparison under a since or trigger is split into the values of its
+# fixed step; the same comparison outside it reads its held copy. On the
+# one-step trace the value of step 1 does not exist, and both read it alike,
+# whatever the left operand of the since: the split was applied to every
+# occurrence and gave F with the comparison on the left, T without. A value
+# past the end of the trace makes the comparison false (README "Finite
+# traces (LTLf)"), so both are F; their starred twins, true there, are in
+# test_repl-ltl_finite_strong_reads.
+set(_c "o1[t]:bv[2] = o2[1]:bv[2]")
+finite_read_test(past_operand_beside_occurrence
+	"sat G([t=0]) && G(${_c}) && G((${_c}) S (o4[t]:bv[1] = 1))" F)
+finite_read_test(past_operand_other_occurrence
+	"sat G([t=0]) && G(${_c}) && G((o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))" F)
+
+# The same comparison beside a since that reads it, in one disjunction or
+# conjunction (from review; the same under either reading of a value past
+# the end of the trace). The disjunction over bv[1]: over bv[2] its data
+# game takes 24 s before strong reads and 60 s after, near ltl-timeout.
+set(_s "(o3[t]:bv[1] = 1) S (${_c})")
+set(_c1 "o1[t]:bv[1] = o2[1]:bv[1]")
+set(_s1 "(o3[t]:bv[1] = 1) S (${_c1})")
+finite_read_test(past_operand_and_occurrence_in_disjunction
+	"sat G([t<=1]) && F([t=1]) && G((${_c1}) || (${_s1}))" T)
+finite_read_test(past_operand_and_occurrence_in_disjunction_refuted
+	"sat G([t<=1]) && F([t=1]) && G((${_c1}) || (${_s1})) && G(o1[t]:bv[1] != o2[t]:bv[1]) && G(o3[t]:bv[1] = 0)" F)
+finite_read_test(past_operand_and_negated_occurrence
+	"sat G([t<=1]) && F([t=1]) && G(!(${_c}) && !(${_s}))" T)
+finite_read_test(past_operand_and_occurrence_contradict
+	"sat G([t<=1]) && F([t=1]) && G((${_c}) && !(${_s}))" F)
+
+# Controls over infinite traces, unchanged.
+finite_read_test(at_last_step_infinite
+	"sat F([t=1] && o1[t]:bv[1] = o2[1]:bv[1]) && G([t<=1])" F infinite)
+finite_read_test(at_step_one_infinite
+	"sat F([t=1] && o1[t]:bv[1] = o2[1]:bv[1])" T infinite)
+finite_read_test(contradicts_frozen_constant_infinite
+	"sat G(o1[t]:sbf = <:x>:sbf) && G(o1[3]:sbf != <:x>:sbf) && F([t = 3])" F infinite)
+finite_read_test(input_predicted_infinite
+	"realizable F([t=0] && o1[t]:bv[1] = i1[1]:bv[1])" F infinite)
