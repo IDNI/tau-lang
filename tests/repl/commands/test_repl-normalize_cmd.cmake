@@ -566,3 +566,9 @@ add_repl_test(normalize_cmd-cycle_within_a_round_wff
 
 # A reference no definition rewrites is a settled answer.
 add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TIMEOUT 30)
+
+# A capture is an unknown as a variable is: a free one stays in the normal
+# form, and a quantifier binds one as it binds a variable.
+add_repl_test(normalize_cmd-free_captures "n \\$c = 0 && \\$d != 0"
+	"%[0-9]+: (\\$d != 0 && \\$c = 0|\\$c = 0 && \\$d != 0)")
+add_repl_test(normalize_cmd-bound_capture "n ex \\$c (\\$c = 0)" "%[0-9]+: T")

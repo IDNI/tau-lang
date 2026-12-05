@@ -103,7 +103,8 @@ bf_dependence bf_var_dependence(tref term, tref var) {
  * or F or independent of the provided variable.
  * @tparam node Type of tree node
  * @param atomic_fm The atomic formula, ie an equation, to simplify
- * @param var The variable to base the simplifications on
+ * @param var The variable to base the simplifications on, or a capture: a
+ * free capture is an unknown element of the algebra, as a variable is
  * @return The simplified atomic formula, or the report of a failed
  * `bf_reduce_canonical`.
  */
@@ -111,7 +112,8 @@ template<NodeType node>
 result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	using tau = tree<node>;
 	result<tref> r;
-	DBG(assert(tau::get(var).is(tau::variable));)
+	DBG(assert(tau::get(var).is(tau::variable)
+		|| tau::get(var).is(tau::capture));)
 #ifdef TAU_CACHE
 	using cache_t = std::unordered_map<std::pair<tref, tref>, tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();

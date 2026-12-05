@@ -98,10 +98,11 @@ function unescapePrintf(s) {
 	});
 }
 
-// Unescapes \" and \\ inside a double-quoted shell word (the `-e "<cmd>"`
-// form). A REPL command's own quotes reach CMake already escaped.
+// Unescapes \", \\ and \$ inside a double-quoted shell word (the
+// `-e "<cmd>"` form), left to right as the shell does. A REPL command's own
+// quotes and dollar signs (a capture `$c`) reach CMake already escaped.
 function unescapeQuoted(s) {
-	return s.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+	return s.replace(/\\(["\\$])/g, '$1');
 }
 
 // The launcher word of a command line: the path of tau-run, bare, or in single
