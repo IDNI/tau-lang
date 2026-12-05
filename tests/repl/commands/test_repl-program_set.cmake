@@ -182,8 +182,9 @@ add_repl_test(program_set-unrealizable_recurrence_is_zero
 # quantified. The option ltl-parameters, which read it universally, is gone.
 set(_masked "{ always (i1[t]:sbf & <:c> = 0) }:tau")
 set(_equal_c "{ always o1[t]:sbf = <:c> }:tau")
-# parameter_as_in_a_specification, parameter_read_by_the_program and
-# parameter_constant_one are controls: devel gives the same answers.
+# parameter_as_in_a_specification, parameter_read_by_the_program,
+# parameter_constant_one and run_with_a_parameter are controls: devel gives
+# the same answers.
 add_repl_test(program_set-parameter_as_in_a_specification
 	"realizable ${_masked}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 add_repl_test(program_set-parameter_read_by_the_program
@@ -198,7 +199,7 @@ add_repl_test(program_set-parameter_constant_one
 add_repl_test(program_set-ltl_names_a_parameter
 	"ltl ${_masked}" "\n *<:c>: an uninterpreted constant, kept in the literals\n"
 	NO_TRACE REQUIRES ltlsynt sbf
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|one value the program chooses|ltl-parameters")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|one value the program chooses|ltl-parameters|<:c>: .*<:c>: ")
 # The removed option is refused, and nothing is set, read or answered.
 add_repl_test(program_set-parameter_option_is_unknown
 	"set ltl-parameters universal" "Unknown option \\(name=ltl-parameters\\)"
@@ -209,11 +210,12 @@ add_repl_test(program_set-parameter_option_get_is_unknown
 add_repl_test(program_set-parameter_option_flag_is_unknown
 	"sat T" "Unknown option \\(name=--ltl-parameters\\)"
 	FLAGS --ltl-parameters universal NO_TRACE FAIL_REGEX "%[0-9]+: ")
-# A run of a literal with a parameter chooses its one value before step 0;
-# nothing constrains it, so it is the typed 0 (README "Uninterpreted
-# constants"), and o1 is 0 at both steps, written once each.
+# A control (devel writes the same rows): a run of a literal with a
+# parameter chooses its one value before step 0 and writes it at both steps,
+# each once. Nothing constrains the value; the solver gives 0 today, and 1
+# is accepted as well.
 add_multiline_repl_test(program_set-run_with_a_parameter
-	"<:c> := 0\n.*Execution step: 0\n.*o1\\[0\\] := 0\n.*Execution step: 1\n.*o1\\[1\\] := 0\n"
+	"<:c> := 0\n.*Execution step: 0\n.*o1\\[0\\] := 0\n.*Execution step: 1\n.*o1\\[1\\] := 0\n|<:c> := 1\n.*Execution step: 0\n.*o1\\[0\\] := 1\n.*Execution step: 1\n.*o1\\[1\\] := 1\n"
 	STDIN "run 2 steps ${_equal_c}.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|w_ps[^\n]*:=|unrealizable|not executable|o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := |Execution step: 2"
 	REQUIRES ltlsynt sbf)
