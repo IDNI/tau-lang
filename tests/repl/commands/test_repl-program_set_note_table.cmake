@@ -12,6 +12,10 @@
 # second output o2 that every program with o2 = 0 is in: there the row is
 # decided over programs that read i1, as in the note.
 #
+# Every case passes on devel a67e8080a: they are conformance controls of the
+# note's table, not regressions of a fix. Each verdict is matched as the
+# numbered answer of the one command, %1, at the end of its line.
+#
 
 include(add_repl_test)
 
@@ -24,7 +28,7 @@ set(_reads_i1 "{ always (i1[t]:sbf = 0 -> o2[t]:sbf = 0) }:tau")
 # note_verdict(<name> <expression> <T|F>)
 function(note_verdict name expr verdict)
 	add_repl_test(program_set_note-${name} "realizable ${expr}"
-		": ${verdict}\n" NO_TRACE REQUIRES ltlsynt sbf)
+		"%1: ${verdict}\n" NO_TRACE REQUIRES ltlsynt sbf)
 endfunction()
 
 note_verdict(T1_complement_of_copier
@@ -62,13 +66,10 @@ note_verdict(T12_respond_to_nonzero_inputs
 	"{ G(${_x} != 0 -> F(${_y} = 1)) }:tau & { F(${_y} = 1) }:tau'" T)
 note_verdict(T13_recurring_entails_eventually
 	"{ G F(${_y} = 1) }:tau & { F(${_y} = 1) }:tau'" F)
-# T14: some interpretation of <:c> works (c = 0), not all do
+# T14: a parameter is never quantified, and c = 0 is one of its values
 add_repl_test(program_set_note-T14_some_parameter
 	"realizable { G(${_x} & <:c> = 0) }:tau" ": T\n" NO_TRACE
-	ENV TAU_LTL_PARAMETERS=existential REQUIRES ltlsynt sbf)
-add_repl_test(program_set_note-T14_every_parameter
-	"realizable { G(${_x} & <:c> = 0) }:tau" ": F\n" NO_TRACE
-	ENV TAU_LTL_PARAMETERS=universal REQUIRES ltlsynt sbf)
+	REQUIRES ltlsynt sbf)
 note_verdict(T15_complement_of_everything
 	"({ ${_y0} = 1 }:tau | { ${_y0} = 1 }:tau')'" F)
 note_verdict(T15_complement_of_everything_reading_i1
@@ -88,7 +89,9 @@ note_verdict(G1_distinct_atoms_stay_distinct
 # P1: the program outputs 1 again and again, not only stays winning
 note_verdict(P1_recurrence_realizable
 	"{ G F(${_y} = 1) }:tau" T)
-add_multiline_repl_test(program_set_note-P1_run_outputs_one_again
-	"o1\\[[0-5]\\] := 1.*o1\\[[0-5]\\] := 1.*o1\\[[0-5]\\] := 1"
+# Six steps of a run show no recurrence: a strategy may write its first 1
+# after step 5. The run is asked to play the six steps, and no seventh.
+add_multiline_repl_test(program_set_note-P1_run_plays_six_steps
+	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := .*o1\\[3\\] := .*o1\\[4\\] := .*o1\\[5\\] := "
 	STDIN "run 6 steps { G F(o1[t]:sbf = 1) }:tau.\\nq\\n"
-	FAIL_REGEX "unrealizable|not executable|Error" REQUIRES ltlsynt sbf)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unrealizable|not executable|o1\\[6\\]" REQUIRES ltlsynt sbf)
