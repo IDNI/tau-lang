@@ -1297,7 +1297,9 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 			return x.kind == kind && tau::subtree_equals(x.left, l)
 				&& tau::subtree_equals(x.right, rr); });
 		if (it == atoms.end()) {
-			atoms.push_back(atom{ kind, l, rr, {} });
+			atom fresh;
+			fresh.kind = kind, fresh.left = l, fresh.right = rr;
+			atoms.push_back(std::move(fresh));
 			it = atoms.end() - 1;
 		}
 		if (std::ranges::none_of(it->occurrences, [&](const auto& o) {
@@ -1340,6 +1342,33 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		x.key += ";";
 		for (const auto& vv : vals) x.key += vv + ",";
 		x.key += ")";
+		// then the operands as printed, each value replaced by its token:
+		// `<:c> = 0` and `<:c>' = 0`, `x < {3}` and `{3} < x` differ, and
+		// no printed value of the session enters the key
+		auto shape = [&](tref side) {
+			std::string text = TAU_TO_STR(side);
+			std::vector<std::pair<std::string, std::string>> subst;
+			for (tref v : tau::get(side).select_all(is_value)) {
+				size_t idx = SIZE_MAX;
+				for (size_t i = 0; i < written.size(); ++i)
+					if (same_value(written[i], v)) { idx = i; break; }
+				std::string token = idx != SIZE_MAX
+					? "#" + std::to_string(idx)
+					: canonical_type(tau::get(v).get_ba_type())
+						? TAU_TO_STR(v) : std::string("?");
+				subst.emplace_back(TAU_TO_STR(v), token);
+			}
+			// the longest printed value first, so that none is replaced
+			// inside another
+			std::ranges::stable_sort(subst, [](const auto& a, const auto& b) {
+				return a.first.size() > b.first.size(); });
+			for (const auto& [from, to] : subst)
+				for (size_t at = text.find(from); at != std::string::npos;
+					at = text.find(from, at + to.size()))
+					text.replace(at, from.size(), to);
+			return text;
+		};
+		x.key += "|" + shape(x.left) + "|" + shape(x.right);
 	}
 	std::ranges::stable_sort(atoms, [](const atom& x, const atom& y) {
 		if (x.first != y.first) return x.first < y.first;
