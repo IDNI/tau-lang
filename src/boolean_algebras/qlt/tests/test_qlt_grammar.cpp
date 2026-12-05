@@ -264,7 +264,9 @@ TEST_CASE("qlt: an invalid literal is an error of qlt_eval_parse_tree") {
 }
 
 // The descriptor's splitter_one is the point 1/2, not any singleton.
-TEST_CASE("qlt: the descriptor's splitter_one is the point 1/2") {
+// Control: it was 1/2 before round 4 as well (the free qlt_splitter_one()
+// was the set, see "splitter_one is the point 1/2" in test_qlt.cpp).
+TEST_CASE("qlt: control: the descriptor's splitter_one is the point 1/2") {
 	tref s = ba_descriptor<qlt, node_t>::splitter_one(qlt_type<node_t>());
 	REQUIRE(s != nullptr);
 	const auto& t = tau::get(s);

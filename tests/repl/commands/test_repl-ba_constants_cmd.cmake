@@ -121,6 +121,8 @@ add_repl_test(ba_qlt-fex_is_refused "n fex x:qlt x"
 	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(ba_qlt-fall_is_refused "n fall x:qlt x"
 	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+# (Control since round 4: 54291fffe refuses it too; the fail pattern was
+# widened then to any stored result.)
 add_repl_test(ba_qlt-subst_builds_no_set "subst x:sbf' [x:sbf / {2}:qlt]"
 	"Substitution rejected|The type :qlt is not a Boolean algebra|Incompatible type"
 	NO_TRACE FAIL_REGEX "%[0-9]+:|\\(-inf|Assertion|Segmentation")
@@ -461,6 +463,8 @@ endforeach()
 # Algorithm D synthesises a specification without inputs; its strategy (over
 # d_0, d_1, ...) realizes a value in each type, and the self-check replays it
 # for 64 steps: a value outside its bounds would answer UNKNOWN.
+# Controls: the four answer T on 54291fffe too, and no wrong output of them
+# is known.
 foreach(_f
 	"F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)"
 	"F(o1[t]:qlt > {1/5}:qlt && o1[t] < {2/3}:qlt && o1[t] != {3/8}:qlt)"
@@ -468,8 +472,31 @@ foreach(_f
 	"G(F(o1[t]:qlt > {7018744543/2}:qlt && o1[t] < {3509372272}:qlt))")
 	string(MD5 _h "${_f}")
 	string(SUBSTRING "${_h}" 0 6 _h)
-	add_repl_test(ba_qlt-alg_D_pure_output_replayed_${_h} "realizable ${_f}"
+	add_repl_test(ba_qlt-control-alg_D_pure_output_replayed_${_h} "realizable ${_f}"
 		"%[0-9]+: T[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt NO_TRACE
+		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
+endforeach()
+# `realizable` and its replay accept a strategy whose output is 0 for ever:
+# on a finite trace an eventuality that is not met stays open, it is not
+# violated. So each strategy is also run, its outputs go to a file, and a
+# second run reads them back and marks with p = 1 the steps at which the
+# eventuality holds, p = 0 the others: a step with p = 1 must be among those
+# played, for each eventuality of the formula. An output of zeros gives p = 0
+# at every step. Controls as well: the strategies of 54291fffe meet them.
+foreach(_c
+	"gap@@4@@F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)@@i[t] > {1/5}:qlt && i[t] < {1/4}:qlt"
+	"gap_less_a_point@@4@@F(o1[t]:qlt > {1/5}:qlt && o1[t] < {2/3}:qlt && o1[t] != {3/8}:qlt)@@i[t] > {1/5}:qlt && i[t] < {2/3}:qlt && i[t] != {3/8}:qlt"
+	"recurring_gap@@6@@G(F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)) && G(F(o1[t]:qlt < {-1000}:qlt))@@i[t] > {1/5}:qlt && i[t] < {1/4}:qlt"
+	"recurring_ray@@6@@G(F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)) && G(F(o1[t]:qlt < {-1000}:qlt))@@i[t] < {-1000}:qlt"
+	"gap_of_big_numbers@@4@@G(F(o1[t]:qlt > {7018744543/2}:qlt && o1[t] < {3509372272}:qlt))@@i[t] > {7018744543/2}:qlt && i[t] < {3509372272}:qlt")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _k)
+	list(GET _p 2 _f)
+	list(GET _p 3 _e)
+	add_repl_test(ba_qlt-control-alg_D_run_meets_${_n}
+		"o1:qlt := out file(\\\"qlt_d_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_d_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always ((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt)."
+		"p\\[[0-9]+\\] := 1[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt hostfs NO_TRACE
 		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
 endforeach()
 

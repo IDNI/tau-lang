@@ -197,13 +197,28 @@ TEST_SUITE("solve") {
 			&& std::string_view(it->second).starts_with(start);
 	}
 
-	// A closed bound is attained, an open one or none is not.
+	// A closed bound is attained, an open one or none is not. The extreme
+	// is matched as a value: any solution satisfies the system, 2 as well
+	// as 7/4. (Control: 47fbb88fc gives these values; 54291fffe gave 2.)
 	TEST_CASE("extremes of one qlt variable") {
-		CHECK( test_solve_min("{7/4}:qlt <= x:qlt.") );
+		CHECK( answer("{7/4}:qlt <= x:qlt.", solver_mode::minimum)
+			== model{ { "x", "7/4" } } );
 		CHECK( test_no_extreme_max("{7/4}:qlt <= x:qlt.") );
 		CHECK( test_no_extreme_min("{1/3}:qlt < x:qlt && x < {2/3}:qlt.") );
 		CHECK( test_no_extreme_min("x:qlt < {0}:qlt || x = {2}:qlt.") );
-		CHECK( test_solve_max("x:qlt < {0}:qlt || x = {2}:qlt.") );
+		CHECK( answer("x:qlt < {0}:qlt || x = {2}:qlt.",
+			solver_mode::maximum) == model{ { "x", "2" } } );
+	}
+
+	// "No extreme" is that answer and no other: an UNKNOWN carries the
+	// same code and is none (the helper took any solver error).
+	TEST_CASE("an UNKNOWN is not the answer that no extreme exists") {
+		const char* system = "(x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
+			"(x = {1}:qlt && y = {0}:qlt).";
+		CHECK( refused_with(answer(system, solver_mode::minimum),
+			"UNKNOWN: whether --min and --max of several qlt variables") );
+		CHECK_FALSE( test_no_extreme_min(system) );
+		CHECK_FALSE( test_no_extreme_max(system) );
 	}
 
 	// A named point is a rational whose value is not known: the answer
