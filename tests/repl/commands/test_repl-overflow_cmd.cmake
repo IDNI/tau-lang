@@ -883,3 +883,45 @@ add_multiline_repl_test(overflow_cmd-review9_exact_entry_read_on_the_line
 add_repl_test(overflow_cmd-review9_constant_entry_from_off_used_on
 	"overflow off. {ex x:bv[8] ex y:bv[8] (x + y = {510}:bv[9])}:tau = 1. overflow on. valid (%1) && T"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Unable|Incompatible" REQUIRES bv)
+
+# ---- design answers (5 December): runs and history ------------------------
+# Runs are cut only where the effective mode changes between on and off: a
+# `reset` or a directive that changes nothing stays in the run, typed as a
+# whole as devel types a line (T, T in each case, as devel answers the
+# commands without the directives)
+add_repl_test(overflow_cmd-review10_reset_in_an_on_run
+	"sat x:bv[1] = 0. reset. valid x = 0 || x = 1. overflow off"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review10_no_op_on_in_an_on_run
+	"sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1. overflow off"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review10_on_run_after_reset_from_off
+	"overflow off. reset. sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review10_refused_directive_in_an_on_run
+	"set bv-widening on. overflow off. sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1"
+	"cannot be used while the option bv-widening.*%1: T[\r\n].*%1: T[\r\n]"
+	FAIL_REGEX "%2:|%[0-9]+: F|overflow: off" REQUIRES bv)
+# what comes before a `reset` does not change what comes after it: the
+# second line answers T, T after a line `overflow off` as after any other
+add_multiline_repl_test(overflow_cmd-review10_reset_after_an_off_session
+	"%1: T[\r\n].*%1: T[\r\n]"
+	"overflow off"
+	"reset. sat x:bv[1] = 0. reset. valid x = 0 || x = 1"
+	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES bv)
+# under `off`, a directive that changes nothing does not cut the run either
+add_multiline_repl_test(overflow_cmd-review10_no_op_off_in_an_off_run
+	"%1: T[\r\n].*%1: T[\r\n]"
+	"overflow off"
+	"sat x:bv[1] = 0. overflow off. valid x = 0 || x = 1"
+	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES bv)
+# History: an entry is used as its tree only when it holds a node marked
+# exact (inside its tau constants too); a tau constant typed under `on` is
+# printed and read again, as devel does (devel's F: its printer drops the
+# binder's width, which the printer group, claude-print-binder-types, fixes)
+add_repl_test(overflow_cmd-review10_constant_typed_under_on_reads_as_devel
+	"{ all x:bv[1] (x = 0 || x = 1) }:tau = 1. valid (%1) && T"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-review10_true_constant_does_not_change_the_reading
+	"all x:bv[1] (x = 0 || x = 1) && {T}:tau = 1. valid (%1) && T"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Error" REQUIRES bv)
