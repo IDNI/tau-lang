@@ -1069,18 +1069,24 @@ static tref block_reading_constant_as_written(tref spec) {
 //
 // The values are solved, not searched (the owner, 3 December): Tau's
 // solver is asked, in solver_mode::general, for a model of @p cond, a
-// formula over the constants alone, for all of its constants together. A
-// model may leave a constant of @p cond out (`<:c> = 0 || <:d> = 0` is met
-// by a value of d alone); the solver is then asked again for @p cond with
-// the values found so far in it, until no constant of @p cond is left.
+// formula over the constants alone, for all of its constants together.
+// Its traversal of @p cond follows the text: the paths of @p cond (its
+// disjunctive form) are solved in the order of the values they read in the
+// text of the run as written (constant_choice_texts), the first path with
+// a model giving the values. The order the normalizer leaves the paths in
+// follows the session (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
+// { a }` after a session met a), so it decides nothing. A model may leave
+// a constant of its path out (`<:c> = 0 || <:d> = 0` is met by a value of
+// d alone); the solver is then asked again for the path with the values
+// found so far in it, until no constant of the path is left.
 // Each round fixes at least one constant, so there are at most as many
 // rounds as constants. A constant of @p constants that @p cond does not
 // read, or that a model leaves free, takes its typed default, the type's
 // zero ({0} of a dense order). A value of a dense order must be one point.
 // The values are then checked: @p cond with all of them in it must be
-// true. No candidate is tried in turn and no bound on attempts decides
-// the outcome: when the solver gives no model, or the values miss @p cond,
-// the run is refused (UNKNOWN).
+// true. No value is tried in turn and no bound on attempts decides the
+// outcome: when no path has a model, or the values miss @p cond, the run
+// is refused (UNKNOWN).
 // Which value of an atomless algebra (sbf, tau) the solver gives follows
 // its order of atoms (issue/claude-sbf-name-order makes that order a
 // function of the names).
@@ -1116,49 +1122,109 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		.splitter_one = node::ba::splitter_one(tau_type<node>()),
 		.mode = solver_mode::general
 	};
-	subtree_map<node, tref> model;
-	tref cur = cond ? cond : tau::_T();
-	for (size_t round = 0; round <= order.size(); ++round) {
-		trefs left;
-		for (tref c : order)
-			if (!model.contains(c) && present(cur, c)) left.push_back(c);
-		if (left.empty()) break;
-		auto solved = solve<node>(cur, options);
-		if (!solved.has_value()) {
-			report rep = std::move(solved).report();
-			rep.demote_errors_to_warnings();
-			r.append(std::move(rep));
-			return r.with_error(code::solver_error,
-				"UNKNOWN: Tau's solver gives no values of the "
-				"uninterpreted constants that meet the condition they are "
-				"chosen from; the run is refused",
-				{{label::value, TAU_TO_STR(left.front())}});
+	// The values of the text, in the order they are written: the key of a
+	// path is the list of the positions of the written values it reads.
+	trefs written;
+	for (tref text : constant_choice_texts<node>)
+		in_text_order<node>(text, [&](tref n) {
+			const auto& t = tau::get(n);
+			if (!t.is(tau::bf) || !t.has_child()
+				|| !tau::get(tau::trim(n)).is_ba_constant()) return;
+			if (std::ranges::none_of(written, [&](tref w) {
+				return tau::subtree_equals(w, n); }))
+					written.push_back(n);
+		});
+	// whether @p a and @p b, constants of one type, are one value; a
+	// written value is parsed without the construction hooks, so the
+	// trees may differ where the values agree
+	auto same_value = [](tref a, tref b) {
+		if (tau::subtree_equals(a, b)) return true;
+		if (tau::get(a).get_ba_type() != tau::get(b).get_ba_type())
+			return false;
+		auto n = normalize_non_temp<node>(tau::build_bf_eq(a, b));
+		return n.has_value() && n.value() && tau::get(n.value()).equals_T();
+	};
+	auto key_of = [&](tref path) {
+		std::vector<size_t> key;
+		for (tref v : tau::get(path).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+			for (size_t k = 0; k < written.size(); ++k)
+				if (same_value(written[k], v)) {
+					key.push_back(k);
+					break;
+				}
+		std::ranges::sort(key);
+		key.erase(std::ranges::unique(key).begin(), key.end());
+		return key;
+	};
+	std::vector<std::pair<std::vector<size_t>, tref>> paths;
+	if (cond) for (tref path : expression_paths<node>(cond))
+		paths.emplace_back(key_of(path), path);
+	// a path reading a written value comes before one that reads none
+	std::ranges::stable_sort(paths, [](const auto& x, const auto& y) {
+		if (x.first.empty() != y.first.empty()) return y.first.empty();
+		return x.first < y.first;
+	});
+	// The values of one path: solved, completed by solving again what a
+	// model leaves of the path; nullopt when the path has no model.
+	report last;
+	auto solve_path = [&](tref path)
+		-> std::optional<subtree_map<node, tref>>
+	{
+		subtree_map<node, tref> model;
+		tref cur = path;
+		for (size_t round = 0; round <= order.size(); ++round) {
+			trefs left;
+			for (tref c : order)
+				if (!model.contains(c) && present(cur, c))
+					left.push_back(c);
+			if (left.empty()) break;
+			auto solved = solve<node>(cur, options);
+			if (!solved.has_value()) {
+				last = std::move(solved).report();
+				return std::nullopt;
+			}
+			subtree_map<node, tref> found;
+			for (const auto& [k, v] : solved.value()) {
+				tref kb = as_bf(k);
+				auto it = std::ranges::find_if(left, [&](tref c) {
+					return tau::subtree_equals(c, kb); });
+				if (it == left.end()) continue;
+				tref value = as_bf(v);
+				const size_t tid = tau::get(*it).get_ba_type();
+				// a rational constant is one point
+				if (pack_type_is_dense_order<node>(tid)
+					&& !is_point_term<node>(tid, value))
+					return std::nullopt;
+				found.emplace(*it, value);
+			}
+			// a model that names none of them leaves them free: each
+			// takes its typed default
+			if (found.empty()) for (tref c : left)
+				found.emplace(c, typed_default_constant<node>(
+					tau::get(c).get_ba_type()));
+			for (const auto& [c, v] : found) model.emplace(c, v);
+			cur = rewriter::replace<node>(cur, found);
 		}
-		subtree_map<node, tref> found;
-		for (const auto& [k, v] : solved.value()) {
-			tref kb = as_bf(k);
-			auto it = std::ranges::find_if(left, [&](tref c) {
-				return tau::subtree_equals(c, kb); });
-			if (it == left.end()) continue;
-			tref value = as_bf(v);
-			const size_t tid = tau::get(*it).get_ba_type();
-			if (pack_type_is_dense_order<node>(tid)
-				&& !is_point_term<node>(tid, value))
-				return r.with_error(code::solver_error,
-					"UNKNOWN: Tau's solver gives a value of a rational "
-					"uninterpreted constant that is not one point; the "
-					"run is refused",
-					{{label::value, TAU_TO_STR(*it)}});
-			found.emplace(*it, value);
-		}
-		// a model that names none of them leaves them free: each takes
-		// its typed default
-		if (found.empty()) for (tref c : left)
-			found.emplace(c, typed_default_constant<node>(
-				tau::get(c).get_ba_type()));
-		for (const auto& [c, v] : found) model.emplace(c, v);
-		cur = rewriter::replace<node>(cur, found);
+		return model;
+	};
+	std::optional<subtree_map<node, tref>> solution;
+	if (!cond || tau::get(cond).equals_T()) solution.emplace();
+	else for (const auto& [key, path] : paths)
+		if ((solution = solve_path(path))) break;
+	if (!solution) {
+		last.demote_errors_to_warnings();
+		r.append(std::move(last));
+		return r.with_error(code::solver_error,
+			"UNKNOWN: Tau's solver gives no values of the uninterpreted "
+			"constants that meet the condition they are chosen from; the "
+			"run is refused",
+			{{label::value, cond ? truncate_for_message(TAU_TO_STR(cond))
+				: std::string{}}});
 	}
+	subtree_map<node, tref> model = std::move(*solution);
 	std::vector<std::pair<htref, htref>> chosen;
 	for (tref c : order) {
 		if (!model.contains(c)) model.emplace(c,
