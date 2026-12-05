@@ -53,6 +53,9 @@ struct messages {
 		"solver built passed the constant size budget (maxconstantsize, "
 		"--max-constant-size; 0 = unlimited), so no solution was found "
 		"within it";
+	static constexpr sv built_value_failed_its_check = "UNKNOWN: a "
+		"solution exists, but the value the solver built for a variable "
+		"failed its own check against the inequalities";
 	static constexpr sv invalid_arguments = "Invalid argument(s)";
 	static constexpr sv normalization_failed = "Normalization failed";
 	static constexpr sv failed_to_apply_definitions
