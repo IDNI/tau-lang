@@ -15,6 +15,18 @@ using omcat::enumerate_qlt_T1;
 using omcat::qlt_type_of;
 using omcat::cmp;
 
+// The report of a refused literal: one invalid_argument, about src alone,
+// so that no other error can pass for it.
+template <typename R>
+static bool refused_as_no_rational(R& r, const std::string& src) {
+	namespace tl = idni::tau_lang;
+	if (r.has_value()) return false;
+	const auto& ns = r.report().nodes();
+	return ns.size() == 1 && ns.front().tag == tl::code::invalid_argument
+		&& tl::node_attr_text(r.report(), ns.front(), tl::label::value)
+			== src;
+}
+
 TEST_SUITE("omcat type enumeration") {
 
 	TEST_CASE("zero constants: |T_1| = 1") {
@@ -110,8 +122,10 @@ TEST_SUITE("omcat type enumeration") {
 		auto above = enumerate_qlt_T1({ rational(LLONG_MAX, 1) });
 		REQUIRE(above.size() == 3u);
 		CHECK(above[2].realize().p.to_string() == "9223372036854775808");
+		CHECK(above[2].realize().q == 1);
 		auto below = enumerate_qlt_T1({ rational(-LLONG_MAX, 1) });
 		CHECK(below[0].realize().p.to_string() == "-9223372036854775808");
+		CHECK(below[0].realize().q == 1);
 		auto between = enumerate_qlt_T1({ rational(LLONG_MAX - 1, 1),
 			rational(LLONG_MAX, 1) });
 		REQUIRE(between.size() == 5u);
@@ -235,21 +249,22 @@ TEST_SUITE("omcat: parse_rat_literal") {
 	TEST_CASE("a numeral past long long is exact") {
 		auto r = omcat::parse_rat_literal("-9223372036854775808.1");
 		REQUIRE(r.has_value());
-		CHECK(r.value().p.to_string() == "-92233720368547758081");
-		CHECK(r.value().q == 10);
+		CHECK(cmp(r.value(), rational(
+			*big_int::from_string("-92233720368547758081"), 10)) == 0);
 		r = omcat::parse_rat_literal("99999999999999999999/3");
 		REQUIRE(r.has_value());
-		CHECK(r.value().p.to_string() == "33333333333333333333");
+		CHECK(cmp(r.value(), rational(
+			*big_int::from_string("33333333333333333333"), 1)) == 0);
 		r = omcat::parse_rat_literal("0.1234567890123456789");
 		REQUIRE(r.has_value());
-		CHECK(r.value().q.to_string() == "10000000000000000000");
+		CHECK(cmp(r.value(), rational(1234567890123456789LL,
+			*big_int::from_string("10000000000000000000"))) == 0);
 	}
 	TEST_CASE("a malformed numeral is an invalid argument") {
 		for (const char* src : { "x", "1/x", "-", "1.x", "inf", "1/0" }) {
 			CAPTURE(src);
 			auto r = omcat::parse_rat_literal(src);
-			CHECK(!r.has_value());
-			CHECK(report_has_code(r.report(), code::invalid_argument));
+			CHECK(refused_as_no_rational(r, src));
 		}
 	}
 	TEST_CASE("a negative denominator is an invalid argument") {
