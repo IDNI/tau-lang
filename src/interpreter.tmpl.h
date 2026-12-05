@@ -4333,13 +4333,27 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 	return r.with_value(read);
 }
 
-/** @internal @copydoc interpreter::input_text_of @endinternal */
+/** @internal @copydoc interpreter::input_texts_of @endinternal */
 template <NodeType node>
-tref interpreter<node>::input_text_of(tref fm) const {
-	if (!fm) return nullptr;
+trefs interpreter<node>::input_texts_of(tref fm) const {
+	using tau = tree<node>;
+	if (!fm) return {};
 	for (const auto& [read, text] : run_input_texts_)
-		if (tree<node>::subtree_equals(read->get(), fm)) return text->get();
-	return nullptr;
+		if (tau::subtree_equals(read->get(), fm)) return { text->get() };
+	// The update reaches here through the update stream, rewritten (an
+	// always around it, its parts reordered): the inputs that name one of
+	// its constants are its sources.
+	std::set<std::string> names;
+	for (tref u : tau::get(fm).select_all(is_uconst<node>))
+		names.insert(tau::get(u).get_string());
+	trefs out;
+	if (names.empty()) return out;
+	for (const auto& [_, text] : run_input_texts_)
+		if (tau::get(text->get()).find_top([&](tref n) {
+			return is_uconst<node>(n)
+				&& names.contains(tau::get(n).get_string()); }))
+			out.push_back(text->get());
+	return out;
 }
 
 template <NodeType node>
@@ -4551,8 +4565,10 @@ result<typename interpreter<node>::update_plan>
 	// came in), not from the run's text, which does not hold its values,
 	// nor from the folded update, whose order of values follows the
 	// session.
-	constant_choice_text_scope<node> choice_text(
-		trefs{ input_text_of(update_as_given), update_as_given }, true);
+	trefs choice_texts = input_texts_of(update_as_given);
+	choice_texts.push_back(update_as_given);
+	constant_choice_text_scope<node> choice_text(std::move(choice_texts),
+		true);
 	// A constant of the run named in the update with another type: the
 	// update does not determine the type the run gave it (one without an
 	// annotation gets the default type tau), and Tau does not guess it.
