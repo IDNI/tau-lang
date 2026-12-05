@@ -272,6 +272,24 @@ add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
+# The two refusals that are sound say what to do. Three named points are one
+# more than a decision ranges over by default: the message names the option
+# and the value, and with it the answer is T (the message was `normalization
+# could not decide ...; satisfiability could not be decided` alone). The point
+# solver does not solve for named points: it says so (it said that it `could
+# not decide the system`).
+add_repl_test(ba_qlt-three_named_points_name_the_option
+	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
+	"UNKNOWN: normalization could not decide [^\r\n]*: a qlt decision ranges over at most 2 named points [(]qlt-cells-max-params[)] and this one has 3; try --qlt-cells-max-params 3"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-control-three_named_points_with_the_option
+	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
+	"%1: T[\r\n]" FLAGS --qlt-cells-max-params 3 NO_TRACE)
+add_repl_test(ba_qlt-solve_says_named_points_are_not_solved_for
+	"solve (({c}:qlt < {d}:qlt && x:qlt = {2}:qlt) || ({d}:qlt <= {c}:qlt && x = {2}:qlt))"
+	"UNKNOWN: solve does not solve for named points yet"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
+
 # top, bot and bottom name the greatest and the least element of a Boolean
 # algebra, and qlt is not one: they stay refused, and the refusal says so,
 # with the qint hint for sets. It advises nothing that is refused itself:

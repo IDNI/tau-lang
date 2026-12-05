@@ -116,9 +116,10 @@ add_repl_test(solver_cmd-qlt-solve_system-relational
 	"solve x:qlt = y:qlt && x != y." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-solve-two_points
 	"solve x:qlt = {0}:qlt && x = {1}:qlt." "no solution" NO_FAIL_REGEX)
-# A system the point solver cannot decide is UNKNOWN, not unsatisfiable.
+# A system the point solver cannot decide is UNKNOWN, not unsatisfiable, and
+# says why: it does not solve for named points yet.
 add_repl_test(solver_cmd-qlt-solve-undecided_named
-	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide" NO_FAIL_REGEX)
+	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: solve does not solve for named points yet[.] A named point is a rational whose value is not known" NO_TRACE FAIL_REGEX "solution: |:=|Assertion|Segmentation")
 # Rationals have no size limit: the point past the greatest long long is a
 # value like any other.
 add_repl_test(solver_cmd-qlt-solve-past_greatest_long_long

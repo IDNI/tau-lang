@@ -777,6 +777,17 @@ private:
 	}
 };
 
+// The hint of qlt for a formula a decision left open (pack_undecided_hint
+// finds it by argument-dependent lookup): more named points than a decision
+// by cells ranges over, with the option and the value to try; empty
+// otherwise.
+template <NodeType node>
+std::string tau_undecided_hint(const qlt*, const node*, tref fm) {
+	const size_t names = qlt_point_eval<node>::names_of(fm).size();
+	return qlt_cells_too_many(names)
+		? qlt_cells_cap_message(names, "named points") : std::string();
+}
+
 // The free variables of body other than var, nullopt when one is not a qlt
 // variable.
 template<NodeType node>

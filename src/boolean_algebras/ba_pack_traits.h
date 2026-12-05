@@ -220,6 +220,27 @@ bool pack_type_solves_extreme(size_t ba_type) {
 }
 
 /**
+ * @brief What to try when a decision over @p fm was left open: the hint of
+ * the first type of the pack that has one for @p fm, else empty.
+ *
+ * A type gives its hint with a function `tau_undecided_hint(const BA*,
+ * const Node*, tref)`, found by argument-dependent lookup (qlt: more named
+ * points than `qlt-cells-max-params`, with the value to try).
+ */
+template <typename Node>
+std::string pack_undecided_hint(tref fm) {
+	std::string out;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (requires(const BA* ba, const Node* n, tref f) {
+			tau_undecided_hint(ba, n, f); })
+			if (out.empty()) out = tau_undecided_hint(
+				static_cast<const BA*>(nullptr),
+				static_cast<const Node*>(nullptr), fm);
+	});
+	return out;
+}
+
+/**
  * @brief Asks the owner of @p ba_type for a greatest or a least model of
  * @p form, with the answers of @ref pack_solve.
  * @param ba_type Type id of the atoms of @p form.
