@@ -20,8 +20,8 @@ namespace idni::tau_lang {
 /**
  * @brief Return a "bad" splitter for @p fm.
  *
- * Conjoins `o_split<n>[t]:tau = 0` to @p fm, for the least n such that @p fm
- * does not read `o_split<n>` (a function of @p fm alone). The result implies
+ * Conjoins `o__split<n>[t]:tau = 0` to @p fm, for the least n such that @p fm
+ * does not read `o__split<n>` (a function of @p fm alone). The result implies
  * @p fm but is only trivially smaller. Assumes @p fm is fully normalized by the
  * normalizer.
  * @tparam BAs Boolean-algebra type pack.
