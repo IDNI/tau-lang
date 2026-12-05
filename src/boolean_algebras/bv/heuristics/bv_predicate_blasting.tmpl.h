@@ -1084,9 +1084,9 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	};
 
 	post_order<node>(term).search_unique(f);
-	// A null pair means this whole atomic could not be blasted; with_value
-	// drops it in favor of r's own error when unresolved traces back to a
-	// genuine nso_rr_apply failure rather than an ordinary decline.
+	// A failed step left its error in r, which goes out without a value; a
+	// decline gives the null pair.
+	if (r.has_error()) return r;
 	if (unresolved) return r.with_value(ret_t{ nullptr, nullptr });
 	// We reconstruct the original bf and wrap it
 	auto modified = rewriter::replace<node>(term, changes);
@@ -1657,12 +1657,17 @@ static result<tref> wff_predicate_blasting(tref term) {
 
 	post_order<node>(term).search_unique(f);
 
+	// A failed atom left its error in r, which goes out without a value.
+	if (r.has_error()) {
+		LOG_DEBUG << "Predicate blasting failed on an atom of: "
+			<< LOG_FM(term);
+		return r;
+	}
 	if (unresolved) {
 		LOG_DEBUG << "Predicate blasting is all-or-nothing, formula left "
 			"unblasted: " << LOG_FM(term);
-		// with_value: dropped in favor of a merged error on genuine
-		// failure; otherwise this is an ordinary decline, and the
-		// untouched term (not nullptr) is the legitimate value.
+		// An ordinary decline: the untouched term (not nullptr) is the
+		// legitimate value.
 		return r.with_value(term);
 	}
 

@@ -1091,6 +1091,61 @@ TEST_SUITE("bf_interval (HE-8)") {
 	}
 }
 
+// Rebuilds raw, with the hooks off, every node of the formula that `pick`
+// selects: such a node carries no type, while the nodes around it keep theirs.
+template <typename P>
+static tref rebuild_raw(tref wff, const P& pick) {
+	use_hooks_guard<node_t> hooks_off(false);
+	subtree_map<node_t, tref> changes;
+	for (tref m : tau::get(wff).select_all(pick)) {
+		const trefs ch = tau::get(m).get_children();
+		changes[m] = tau::get_raw(node_t(tau::get(m).get_type()),
+			ch.data(), ch.size());
+	}
+	return rewriter::replace<node_t>(wff, changes);
+}
+
+// An operand without a width fails the blasting with an error, which comes
+// out without a value in every build.
+TEST_SUITE("bv predicate blasting: an operand without a width") {
+
+	// A cast has its target as its own type, so a raw one has no width, and
+	// atomic_blasting fails on it.
+	TEST_CASE("a cast without a type fails with an error") {
+		tref wff = parse_wff_or_fail(
+			"ex x (x = { 3 }:bv[4] && (bv[8]) x = { 3 }:bv[8])");
+		REQUIRE(wff != nullptr);
+		wff = rebuild_raw(wff, is<node_t, tau::bf_cast>);
+		tref cast = tau::get(wff).find_top(is<node_t, tau::bf_cast>);
+		REQUIRE(cast != nullptr);
+		REQUIRE(tau::get(cast).get_ba_type() == 0);
+		auto blasted = bv_predicate_blasting<node_t>(wff);
+		CHECK(!blasted.has_value());
+		CHECK(blasted.has_error());
+	}
+
+	// An interval without arithmetic passes atomic_blasting; its blaster
+	// then reads the width of the lower bound.
+	TEST_CASE("an interval bound without a type fails with an error") {
+		tref wff = parse_wff_no_hooks(
+			"ex x (x = { 3 }:bv[4] && { 2 }:bv[4] <= x <= { 5 }:bv[4])");
+		REQUIRE(wff != nullptr);
+		auto [typed, _] = infer_ba_types<node_t>(wff);
+		REQUIRE(typed != nullptr);
+		tref interval = tau::get(typed).find_top(
+			is<node_t, tau::bf_interval>);
+		REQUIRE(interval != nullptr);
+		const tref lower = tau::get(interval)[0].get();
+		typed = rebuild_raw(typed, [lower](tref m) { return m == lower; });
+		interval = tau::get(typed).find_top(is<node_t, tau::bf_interval>);
+		REQUIRE(interval != nullptr);
+		REQUIRE(tau::get(tau::get(interval)[0].get()).get_ba_type() == 0);
+		auto blasted = bv_predicate_blasting<node_t>(typed);
+		CHECK(!blasted.has_value());
+		CHECK(blasted.has_error());
+	}
+}
+
 TEST_SUITE("more complex formulas") {
 
 	TEST_CASE("complex formula 1") {
