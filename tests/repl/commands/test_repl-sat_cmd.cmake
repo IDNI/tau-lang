@@ -634,12 +634,13 @@ add_multiline_repl_test(run_cmd-input_that_denotes_no_constant_is_read
 	STDIN "run 1 step G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n(ex x:sbf (x = 0)) ? F : (<:c>:sbf != 0).\\nq\\nq\\n"
 	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 # A history reference typed as a run's tau input is the formula it holds:
-# %1 is read at the run's value c = 0, so it is F and gives 1; T gives 0.
-# Read raw, %1 was a formula no normalization could decide (the named
-# values alone: UNKNOWN, no o1[0]).
+# %1 is F and gives 1; T gives 0. Read raw, %1 was a formula no
+# normalization could decide (the named values alone: UNKNOWN, no o1[0]).
+# (An entry that names the run's constant prints it without its type, so
+# the expanded value names a constant of type tau, which the run refuses.)
 add_multiline_repl_test(run_cmd-input_history_reference_is_expanded
 	"o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
-	STDIN "<:c>:sbf != 0\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nT.\\nq\\nq\\n"
+	STDIN "{a}:sbf = {b}:sbf\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "could not decide %1|which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 # A refused member refuses its whole tuple row: the corrected row is read
 # for every member, and o1[0] is 1. The member names the run's constant with

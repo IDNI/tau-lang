@@ -1595,7 +1595,10 @@ foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "
 	list(GET _parts 2 _v)
 	set(_spec "G(o[t]:qlt=<:c> && (${_p}) && ([t=1] -> {<:c>:qlt!={${_v}}:qlt}:tau!=0))")
 	set(_ran "<:c> := \\{ [^}\r\n]+ \\}:qlt[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n].*o\\[1\\] *:= [^\r\n]+[\r\n]")
-	set(_wrong "block of the specification|<:c> := \\{ ${_v} \\}|o\\[[0-9]\\] *:= ${_v}[\r\n]|o\\[[2-9]\\] *:=|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+	set(_wrong_any "block of the specification|<:c> := \\{ ${_v} \\}|o\\[[0-9]\\] *:= ${_v}[\r\n]|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+	# a run of two steps writes no third row; a file runs until its
+	# inputs end
+	set(_wrong "o\\[[2-9]\\] *:=|${_wrong_any}")
 	add_multiline_repl_test(realizable_cmd-run_reads_a_block_through_history_${_name}
 		"steps %[.].*${_ran}"
 		STDIN "n ${_spec}.\\nrun 2 steps \\045.\\nq\\nq\\n"
@@ -1609,7 +1612,7 @@ foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "
 		add_raw_repl_test(realizable_cmd-run_reads_a_block_in_a_file_${_name}
 			"printf '${_spec}.\\n' > cnv_block_${_name}.tau && ${TAU_RUN} cnv_block_${_name}.tau -q < /dev/null; rm -f cnv_block_${_name}.tau"
 			"${_ran}"
-			FAIL_REGEX "${_wrong}" REQUIRES hostfs)
+			FAIL_REGEX "${_wrong_any}" REQUIRES hostfs)
 	endif()
 endforeach()
 # an update is such a route too: its block was folded when the input was
