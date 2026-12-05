@@ -524,9 +524,10 @@ struct minterm_inequality_system_iterator {
 	struct sentinel {};
 	static constexpr sentinel end{};
 
-	// Builds one minterm range per inequality (over the bf of its
-	// bf_neq) and one iterator per range; exhausted from the start when
-	// the system is empty or some inequality has no non-zero minterm.
+	// Builds one minterm range per row g != 0 (over g, so a row must have
+	// 0 on its right: solve_inequality_system brings it there) and one
+	// iterator per range; exhausted from the start when the system is
+	// empty or some row has no non-zero minterm.
 	minterm_inequality_system_iterator(const inequality_system<node>& sys) {
 		if (sys.empty()) { exhausted = true; return; }
 		// for each inequality in the system, we create a minterm range
@@ -1399,34 +1400,25 @@ trefs atomless_stable_sort(trefs xs) {
 	return sorted;
 }
 
-/** @internal @copydoc solve_inequality_system_atomless @endinternal */
+// The functions g_i of an inequality system {g_i != 0}, as both solvers read
+// its rows: a row decided already asks nothing when T and leaves no solution
+// (nullopt) when F, and a row `l != r` is g = l + r (XOR) unless r is 0.
 template <NodeType node>
-result<std::optional<solution<node>>> solve_inequality_system_atomless(
-	const inequality_system<node>& system, const solver_options& options)
+result<std::optional<trefs>> inequality_rows(
+	const inequality_system<node>& system)
 {
-	// TABA cor. Multivariate-BFs-over: over an atomless BA, {g_i != 0} has a
-	// common nonzero iff no g_i is identically zero -- no product-of-choices
-	// witness search, unlike the general minterm-odometer path below.
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	result<std::optional<solution<node>>> r;
-
-	if (system.empty()) return r.with_value(solution<node>{});
-	LOG_TRACE << "solve_inequality_system_atomless/system: " << LOG_VAL(system);
-
+	result<std::optional<trefs>> r;
 	trefs gs;
 	gs.reserve(system.size());
 	for (tref neq : system) {
-		// A row a caller decided already: true asks nothing, false
-		// makes the system unsat.
 		if (tau::get(neq).equals_T()) continue;
 		if (tau::get(neq).equals_F()) return r.with_value(std::nullopt);
-		// A caller may hand this as verbatim `l != r`, not canonical
-		// `g != 0`: fold to g = l + r (XOR) unless r is already 0.
 		tref bf_neq_node = tt(neq) | tau::bf_neq | tt::ref;
 		if (!bf_neq_node)
 			return r.with_error(code::invalid_argument,
-				"a row of an atomless inequality system is not a "
+				"a row of an inequality system is not a "
 				"disequality", {{label::value, truncate_for_message(
 					tau::get(neq).to_str())}});
 		tref l = tau::get(bf_neq_node).first();
@@ -1436,10 +1428,29 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 			(tau::get(l) + tau::get(rhs)).get()));
 		gs.push_back(g);
 	}
+	return r.with_value(std::move(gs));
+}
+
+/** @internal @copydoc solve_inequality_system_atomless @endinternal */
+template <NodeType node>
+result<std::optional<solution<node>>> solve_inequality_system_atomless(
+	const inequality_system<node>& system, const solver_options& options)
+{
+	// TABA cor. Multivariate-BFs-over: over an atomless BA, {g_i != 0} has a
+	// common nonzero iff no g_i is identically zero -- no product-of-choices
+	// witness search, unlike the general minterm-odometer path below.
+	using tau = tree<node>;
+	result<std::optional<solution<node>>> r;
+
+	if (system.empty()) return r.with_value(solution<node>{});
+	LOG_TRACE << "solve_inequality_system_atomless/system: " << LOG_VAL(system);
+
+	TAU_TRY(auto rows, inequality_rows<node>(system));
+	if (!rows) return r.with_value(std::nullopt);
 	// Row order feeds atomless_witness's cofactor order and hence
 	// atomless_choose_value's greedy assignment order: re-sort to a
 	// print-stable order, not system's run-dependent hash order.
-	gs = atomless_stable_sort<node>(gs);
+	trefs gs = atomless_stable_sort<node>(std::move(rows).value());
 
 	// subtree_set is used only to dedup by structural equality; elimination
 	// order always comes from the print-stable re-sort below, not this
@@ -1513,9 +1524,28 @@ result<std::optional<solution<node>>> solve_inequality_system(
 	// using tthe above solve method.
 
 	LOG_TRACE << "solve_inequality_system/system: " << LOG_VAL(system);
-	// If no inequality is contained, return an empty solution
-	if (system.empty()) return r.with_value(solution<node>{});
-	for (auto it = minterm_inequality_system_iterator<node>(system);
+	using tau = tree<node>;
+	TAU_TRY(auto gs, inequality_rows<node>(system));
+	if (!gs) return r.with_value(std::nullopt);
+	// The loop below chooses a minterm of each row. A row without a
+	// variable has none: it is 0, which leaves no solution, or it asks
+	// nothing.
+	inequality_system<node> rows;
+	for (tref g : gs.value()) {
+		if (tau::get(g).find_top(is_child<node, tau::variable>)) {
+			rows.insert(build_bf_neq_0<node>(g));
+			continue;
+		}
+		TAU_TRY(auto g_dnf, bf_reduced_dnf<node>(g));
+		if (tau::get(g_dnf).equals_0()) {
+			LOG_DEBUG << "Row is identically 0, the system is unsat: "
+				<< LOG_FM(g);
+			return r.with_value(std::nullopt);
+		}
+	}
+	// If no inequality is left, return an empty solution
+	if (rows.empty()) return r.with_value(solution<node>{});
+	for (auto it = minterm_inequality_system_iterator<node>(rows);
 		it != minterm_inequality_system_iterator<node>::end; ++it)
 	{
 		LOG_DEBUG << "Trying the minterm system (one minterm per inequality): "
@@ -1863,14 +1893,14 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// SO-1: a system that still contains an ordering atom cannot be handed
 	// to solve_system as-is: check_extreme_solution only rejects on
 	// equals_F() after bf_reduce_canonical, so an extreme solution violating
-	// the ordering atom passes silently -- and with no equality present,
-	// solve_inequality_system's minterm_inequality_system_iterator
-	// dereferences an empty traverser on the bf_gt node. Solve the system
-	// WITHOUT its ordering atoms, then verify them against the solution:
-	// substitution folds a ground singleton comparison to T/F at
-	// construction (the owning BA's wff_lt hooks), so anything not
-	// evaluating to T -- violated, undecided, or non-singleton -- declines.
-	// Callers treat "no solution found" as unsolved, not unsat.
+	// the ordering atom passes silently, and solve_inequality_system takes
+	// disequalities only. Solve the system WITHOUT its ordering atoms, then
+	// verify them against the solution: substitution folds a ground
+	// singleton comparison to T/F at construction (the owning BA's wff_lt
+	// hooks), so anything not evaluating to T -- violated, undecided, or
+	// non-singleton -- declines. That solution is the only one tried, so a
+	// system that another solution of the rest would meet declines too:
+	// callers treat "no solution found" as unsolved, not unsat.
 	if (has_ordering) {
 		equation_system<node> rest;
 		rest.first = system.first;
