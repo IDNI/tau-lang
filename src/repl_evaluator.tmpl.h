@@ -159,8 +159,10 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o) {
 	auto v = tau::geth(o);
-	const bool exact = cmd_exact_ || opt.overflow_off
-		|| off_is_exact<node>(o);
+	// exact: typed under `overflow off` (or made from such an entry);
+	// it matters only for a tree with a bitvector in it, so `T` stays `T`
+	const bool exact = (cmd_exact_ || opt.overflow_off
+		|| off_is_exact<node>(o)) && off_holds_arith_type<node>(o);
 	// do not add into history if the last history value is the same and
 	// is read the same way (an exact entry is spliced as a tree, another
 	// one read again from its text): an entry keeps the way of the command
