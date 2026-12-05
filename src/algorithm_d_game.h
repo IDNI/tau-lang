@@ -372,7 +372,8 @@ inline result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
  * @param ins Input proposition names.
  * @param outs Output proposition names.
  * @param algo ltlsynt's `--algo=` value; empty asks for a parity game
- * (`acd`, then `sd`), since the default construction may give a Streett one.
+ * (`acd`, then `ps`, then `ds`; ltlsynt_game_algorithms), since the default
+ * construction may give a Streett one.
  * @return The parsed synthesis game, or an error result.
  */
 result<synth_game> call_ltlsynt_game(

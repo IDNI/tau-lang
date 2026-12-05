@@ -106,8 +106,8 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// ltlsynt through a temporary file. When `opts.algo` is empty and ltlsynt
 /// exits with an error code (its default construction, lar, can need more
 /// acceptance sets than Spot allows), the formula is asked again with
-/// `--algo=acd`, then `--algo=sd`; a call the watchdog killed is not
-/// repeated.
+/// `--algo=acd`, then `--algo=ps`, then `--algo=ds`; a call the watchdog
+/// killed is not repeated.
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty).
