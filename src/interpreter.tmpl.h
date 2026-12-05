@@ -1164,10 +1164,10 @@ static tref block_reading_constant_as_written(tref spec) {
 // text of the run as written (constant_choice_texts), then by a key read
 // off their literals (their kinds, the constants' names, the written
 // values by position, 0 and 1), never by a printed form; the first path
-// with a model gives the values. Two paths with one key, one of which
-// holds a value the text does not write, are both solved, and different
-// values refuse the run (the text does not fix them). The order the
-// normalizer leaves the paths in follows the session (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
+// with a model gives the values. Paths with one key are all solved, and
+// different values refuse the run (the text does not fix them), so the
+// order the normalizer leaves the paths in, which follows the session,
+// decides nothing (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
 // { a }` after a session met a), so it decides nothing. A model may leave
 // a constant of its path out (`<:c> = 0 || <:d> = 0` is met by a value of
 // d alone); the solver is then asked again for the path with the values
@@ -1181,8 +1181,8 @@ static tref block_reading_constant_as_written(tref spec) {
 // outcome: when no path has a model, or the values miss @p cond, the run
 // is refused (UNKNOWN).
 // Which value of an atomless algebra (sbf, tau) the solver gives follows
-// its order of atoms (issue/claude-sbf-name-order makes that order a
-// function of the names).
+// its order of atoms (issue/claude-sbf-splitter-name, merged here, makes
+// that order a function of the names).
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
@@ -1353,10 +1353,11 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		}
 		return model;
 	};
-	// Two paths with one key, one of them opaque, are not ordered by the
-	// text: when both have models and the models differ, the text does not
-	// fix the values, and the run is refused rather than let the session
-	// choose.
+	// Two paths with one key are not ordered by the text (the key does not
+	// keep which constant a literal ties to which value): all of them are
+	// solved, and when their models differ the text does not fix the
+	// values, and the run is refused rather than let the order the session
+	// left them in choose.
 	auto same_model = [&](const subtree_map<node, tref>& x,
 		const subtree_map<node, tref>& y)
 	{
@@ -1375,17 +1376,25 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		for (size_t j = i + 1; j < paths.size()
 			&& !before(paths[i], paths[j]); ++j)
 		{
-			if (!paths[i].opaque && !paths[j].opaque) continue;
 			auto other = solve_path(paths[j].path);
-			if (other && !same_model(*solution, *other))
+			if (other && !same_model(*solution, *other)) {
+				// the constants by name: no value, whose printed form
+				// would follow the session
+				std::vector<std::string> names;
+				for (tref c : order) names.push_back(name_of(c));
+				std::ranges::sort(names);
+				names.erase(std::ranges::unique(names).begin(),
+					names.end());
+				std::string listed;
+				for (const auto& n : names)
+					listed += (listed.empty() ? "" : ", ") + n;
 				return r.with_error(code::solver_error,
 					"UNKNOWN: the text of the run does not fix the values "
 					"of the uninterpreted constants: two ways of meeting "
-					"the condition read no value written in the text that "
-					"tells them apart, and they give different values; "
-					"write the value wanted",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(paths[i].path))}});
+					"the condition that the text does not tell apart give "
+					"different values; write the value wanted",
+					{{label::value, listed}});
+			}
 		}
 		break;
 	}
@@ -1998,15 +2007,11 @@ post_normalization:
 			"some clause is executable: " << LOG_FM(some_clause);
 		// no clause executable for any values: the clauses say why below
 		if (!tau::get(some_clause).equals_F()) {
-			auto values = choose_constant_values<node>(some_clause,
-				constants_of<node>(some_clause));
-			if (!values.has_value()) {
-				// no values: no clause is tried
-				clause_failures.emplace_back(spec,
-					std::move(values).report());
-				clauses_to_try.clear();
-			} else for (const auto& cv : values.value())
-				spec_constants.push_back(cv);
+			// no values: the run is refused with the chooser's reason
+			// (UNKNOWN), not as an unsatisfiable specification
+			TAU_TRY(auto values, choose_constant_values<node>(some_clause,
+				constants_of<node>(some_clause)));
+			for (const auto& cv : values) spec_constants.push_back(cv);
 		}
 	}
 	for (tref clause : clauses_to_try) {
@@ -2137,8 +2142,17 @@ post_normalization:
 	}
 	// Given specification is not realizable
 	LOG_DEBUG << "No clause of the spec is executable: the spec is unsat";
+	// a clause whose constants got no values (the chooser's UNKNOWN) is
+	// undecided, not unsatisfiable
+	const bool undecided = std::ranges::any_of(clause_failures,
+		[](const auto& f) {
+			return report_has_code(f.second, code::solver_error); });
 	fold_rejected(safety_failures, false);
 	fold_rejected(clause_failures, false);
+	if (undecided) return r.with_assert_check_error(code::solver_error,
+		"UNKNOWN: no clause of the specification could be executed, and "
+		"for some the values of the uninterpreted constants were not "
+		"chosen (see above); it is not executed");
 	return r.with_assert_check_error(code::unsat, "Tau specification is unsat");
 }
 
@@ -4039,9 +4053,10 @@ result<tref> interpreter<node>::get_executable_spec(
 		};
 		auto sc = r.open("solve_uninterpreted_constants");
 		(void)options;
-		TAU_TRY_OR(auto values, choose_constant_values<node>(constraints,
-			constants_of<node>(constraints)),
-			code::unsat, "No model for the part's uninterpreted constants");
+		// the chooser's refusal (UNKNOWN) is kept as it is: the run says
+		// why, rather than calling the specification unsatisfiable
+		TAU_TRY(auto values, choose_constant_values<node>(constraints,
+			constants_of<node>(constraints)));
 		subtree_map<node, tref> model;
 		for (const auto& [c, v] : values) model.emplace(c->get(), v->get());
 
@@ -4304,17 +4319,27 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		if (m_read && m_value) inputs_as_written_.emplace_back(
 			tau::geth(m_read), tau::geth(m_value));
 	}
-	// the input's text as written comes first (input_as_written): an
-	// update the run reads takes the order of its values from it
+	// the input's text as written, kept for the run (input_text_of): an
+	// update the run reads takes the order of its values from it. Not
+	// among inputs_as_written_, whose fallback gives an update the
+	// streams of every input of its step.
 	for (const auto& [built, text] : inputs_texts_) {
 		if (!tau::subtree_equals(built->get(), value)) continue;
 		tref m = unpack_tau_constant<node>(read);
 		if (!m && tau::get(read).equals_0()) m = tau::_F();
-		if (m) inputs_as_written_.insert(inputs_as_written_.begin(),
-			{ tau::geth(m), text });
+		if (m) run_input_texts_.emplace_back(tau::geth(m), text);
 		break;
 	}
 	return r.with_value(read);
+}
+
+/** @internal @copydoc interpreter::input_text_of @endinternal */
+template <NodeType node>
+tref interpreter<node>::input_text_of(tref fm) const {
+	if (!fm) return nullptr;
+	for (const auto& [read, text] : run_input_texts_)
+		if (tree<node>::subtree_equals(read->get(), fm)) return text->get();
+	return nullptr;
 }
 
 template <NodeType node>
@@ -4522,11 +4547,12 @@ result<typename interpreter<node>::update_plan>
 	// where a value drops one from a formula.
 	const tref update_as_given = update;
 	// A constant the update brings is chosen from the update's own text
-	// as written (its input before parsing folded it), not from the run's
-	// text, which does not hold its values, nor from the folded update,
-	// whose order of values follows the session.
+	// as written (its input before parsing folded it, whichever step it
+	// came in), not from the run's text, which does not hold its values,
+	// nor from the folded update, whose order of values follows the
+	// session.
 	constant_choice_text_scope<node> choice_text(
-		trefs{ input_as_written(update_as_given), update_as_given }, true);
+		trefs{ input_text_of(update_as_given), update_as_given }, true);
 	// A constant of the run named in the update with another type: the
 	// update does not determine the type the run gave it (one without an
 	// annotation gets the default type tau), and Tau does not guess it.
