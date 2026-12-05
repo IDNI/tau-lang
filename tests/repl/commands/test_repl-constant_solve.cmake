@@ -51,7 +51,9 @@ set(_five "G(${_s} = <:x>:sbf && (${_s} = {a}:sbf || ${_s} = {b}:sbf || ${_s} = 
 foreach(_order "a b c d" "b a c d")
 	string(REPLACE " " "" _tag "${_order}")
 	set(_primer "")
-	foreach(_n ${_order})
+	# one command per name: the names are a list, not one word
+	string(REPLACE " " ";" _names "${_order}")
+	foreach(_n IN LISTS _names)
 		string(APPEND _primer "n {${_n}}:sbf.\\n")
 	endforeach()
 	add_multiline_repl_test(constant_solve-same_answer_after_names_${_tag}
@@ -59,4 +61,21 @@ foreach(_order "a b c d" "b a c d")
 		STDIN "${_primer}set ltl-propositions atoms\\nrealizable ${_five}.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%5: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt sbf bv)
+endforeach()
+
+# 6. A constant read by a comparison over a modular type (bv[2], bv[8]):
+#    its bits are conditions of the code game, so the run takes its value
+#    from the condition the game is won for. o1 > x always and o1 = 1 (5)
+#    once: only x = 0 wins, and no output is then 0.
+foreach(_w 2 8)
+	if(_w EQUAL 2)
+		set(_goal "{1}:bv[2]")
+	else()
+		set(_goal "{5}:bv[8]")
+	endif()
+	add_multiline_repl_test(constant_solve-run_takes_the_modular_value_bv${_w}
+		"<:x> := 0[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
+		STDIN "run 2 steps G(o1[t]:bv[${_w}] > <:x>:bv[${_w}]) && F(o1[t]:bv[${_w}] = ${_goal}).\\nq\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+		REQUIRES ltlsynt bv)
 endforeach()

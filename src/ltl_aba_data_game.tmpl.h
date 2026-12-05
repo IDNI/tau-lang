@@ -364,7 +364,9 @@ struct formula_regions {
 // the variable when its chooser wins by it (ex code: E && successor) and
 // assumes it otherwise (all code: E -> successor). A comparison of the
 // constants alone (`<:x> = {a}`) is rigid the same way and is the variable
-// of its own condition. The region the steps before step 0 reach from the
+// of its own condition, and a constant that a comparison over modular
+// streams reads is its bits, bit i the condition (c & 2^i) = 2^i, which
+// the circuits read. The region the steps before step 0 reach from the
 // initial vertex is then a BDD over these variables alone, and with each
 // read as its condition it is W(p), the condition on the constants the
 // game is won for: the game is won when some p satisfies W
@@ -446,6 +448,9 @@ struct code_window {
 	// variable cond_var(i) stands for (class_code)
 	bool constants = false;
 	std::vector<htref> conditions;
+	// per uninterpreted constant a comparison over modular streams reads
+	// (its bf node), the conditions of its bits, least significant first
+	std::vector<std::pair<htref, std::vector<size_t>>> constant_bits;
 
 	// The variables of one bit layer: one per stream and step back.
 	uint32_t block() const {
@@ -1118,16 +1123,51 @@ static std::optional<code_window> make_code_window(
 			++x.width;
 		w.max_width = std::max(w.max_width, x.width);
 	}
+	// the index of condition `e`, added when new
+	auto condition = [&](tref e) {
+		size_t i = 0;
+		while (i < w.conditions.size()
+			&& !tau::subtree_equals(w.conditions[i]->get(), e)) ++i;
+		if (i == w.conditions.size()) w.conditions.push_back(tau::geth(e));
+		return i;
+	};
 	// A comparison that reads constants and no stream (`<:x> = {a}`, as
 	// the normalizer may write `o1 = <:x> && o1 = {a}`) has one truth value
 	// for the whole play: it is a condition itself (code_regions::eval).
+	// A constant a comparison over modular streams reads is its n bits, each
+	// rigid the same way: bit i is the condition (c & 2^i) = 2^i, which the
+	// circuits read (code_regions::blast).
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
-			if (!is_constant_comparison<node>(c)) continue;
-			w.constants = true;
-			if (std::ranges::none_of(w.conditions, [&](const htref& e) {
-				return tau::subtree_equals(e->get(), c); }))
-					w.conditions.push_back(tau::geth(c));
+			if (is_constant_comparison<node>(c)) {
+				w.constants = true;
+				condition(c);
+				continue;
+			}
+			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
+			if (vars.empty() || !reads_constant<node>(c)) continue;
+			const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
+			if (!s.modular) continue;
+			for (tref b : tau::get(c).select_all([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf) && t.children_size() == 1
+					&& tau::get(t.first()).is(tau::variable)
+					&& tau::get(t.first()).child_is(tau::uconst_name); }))
+			{
+				if (find_ba_type<node>(b) != s.tid
+					|| std::ranges::any_of(w.constant_bits, [&](auto& x) {
+						return tau::subtree_equals(x.first->get(), b); }))
+							continue;
+				std::vector<size_t> bits;
+				for (size_t i = 0; i < s.modular; ++i) {
+					tref k = pack_value_constant<node>(s.tid, size_t{1} << i);
+					if (!k) return fail();
+					bits.push_back(condition(tau::build_bf_eq(
+						tau::build_bf_and(b, k), k)));
+				}
+				w.constants = true;
+				w.constant_bits.emplace_back(tau::geth(b), std::move(bits));
+			}
 		}
 	// the conditions in the order of their printed form, which the
 	// variables of the BDD follow
@@ -1146,6 +1186,8 @@ static std::optional<code_window> make_code_window(
 		w.conditions = std::move(sorted);
 		for (auto& x : w.streams)
 			for (size_t& c : x.condition) if (c != SIZE_MAX) c = rank[c];
+		for (auto& [_, bits] : w.constant_bits)
+			for (size_t& c : bits) c = rank[c];
 	}
 	w.layout();
 	if (w.vars() > max_vars) return fail();
@@ -1530,6 +1572,18 @@ struct code_regions {
 		}
 		const auto& op = tau::get(b.first());
 		const auto nt = op.value.nt;
+		// an uninterpreted constant: the variables of its bits' conditions
+		if (op.is(tau::variable) && op.child_is(tau::uconst_name)) {
+			for (const auto& [c, cs] : w.constant_bits) {
+				if (!tau::subtree_equals(c->get(), term) || cs.size() != n)
+					continue;
+				bits out(n);
+				for (size_t i = 0; i < n; ++i)
+					out[i] = bdd.var(w.cond_var(cs[i]));
+				return out;
+			}
+			return std::nullopt;
+		}
 		if (op.is_ba_constant() || nt == tau::bf_t || nt == tau::bf_f) {
 			auto c = pack_modular_value<node>(tid, term);
 			if (!c) return std::nullopt;
