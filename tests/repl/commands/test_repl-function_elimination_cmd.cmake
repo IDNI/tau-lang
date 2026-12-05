@@ -388,3 +388,25 @@ add_elim_test(function_elimination-gap_warning_says_what_to_write
 add_elim_test(function_elimination-overlap_warning_says_what_to_write
 	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x)"
 	"is used[\r\n]  to use another value there, write its case first, or add `!\\(\\.\\.\\.\\)` of the other case's condition to one of the two cases[^%]*\\[1\\] f[(]" REQUIRES bv)
+
+# Recursion bounds (found in the fifth round): a forward offset never
+# reaches a first index, and every nested call is a level of the C++ stack.
+# Both crashed (a stack overflow): a forward offset at once, a backward
+# recursion past about 300 calls in a Devel build.
+add_elim_test(function_elimination-forward_offset_refused
+	"overflow off. g[n](x:bv[2]) := (bv[2]) g[n+1](x)"
+	"a forward offset \\[n\\+k\\] is not allowed in a recurrence relation: `\\[n\\+1\\]` in the definition of `g`" ${_err} REQUIRES bv)
+add_elim_test(function_elimination-forward_offset_in_a_conditional_refused
+	"g[n](x:bv[2]) := (x = 0 ? g[n+1](x) : x)"
+	"a forward offset \\[n\\+k\\] is not allowed in a recurrence relation: `\\[n\\+1\\]` in the definition of `g`" ${_err} REQUIRES bv)
+# 60 calls deep: g[n](1) = 1 + n modulo 4
+add_elim_test(function_elimination-recursion_sixty_deep
+	"overflow off. g[0](x:bv[2]) := x. g[n](x:bv[2]) := (bv[2]) (g[n-1](x) + {1}:bv[2]). sat g[60]({1}:bv[2]) = {1}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_elim_test(function_elimination-recursion_too_deep_refused
+	"overflow off. g[0](x:bv[2]) := x. g[n](x:bv[2]) := (bv[2]) (g[n-1](x) + {1}:bv[2]). sat g[1000]({1}:bv[2]) = {1}:bv[2]"
+	"the calls of `g` nest more than 64 deep: a function eliminated into formulas is unrolled at most that deep" ${_err} REQUIRES bv)
+# a call of a function with no definition yet is not a fixed point
+add_elim_test(function_elimination-call_of_a_later_definition
+	"overflow off. f(x:bv[2]) := (bv[2]) (g(x) + {1}:bv[2]). g(x:bv[2]) := (bv[2]) (f(x) + {1}:bv[2])"
+	"`g[(]x:bv\\[2\\][)]`: no definition of `g` can be used here" ${_err} REQUIRES bv)

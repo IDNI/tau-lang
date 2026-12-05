@@ -933,6 +933,16 @@ struct eliminator {
 	/// Set when a call was left in place while defining.
 	bool deferred = false;
 	size_t expansions = 0;
+	/// The calls and conditional terms being expanded, one inside the
+	/// other: each is a level of the C++ stack, so their nesting is bound
+	/// by a number (the same in every build) instead of by the stack.
+	size_t depth = 0;
+	static constexpr size_t max_depth = 64;
+	struct nesting {
+		size_t& d;
+		explicit nesting(size_t& d_) : d(d_) { ++d; }
+		~nesting() { --d; }
+	};
 	std::set<std::string> names;
 	size_t counter = 0;
 
@@ -986,6 +996,7 @@ struct eliminator {
 		}
 		const elim_def<node>* by_number = nullptr, * by_var = nullptr;
 		std::string var;
+		bool indexed_family = false;
 		for (const auto& d : table.defs) {
 			tref h = unwrap_to_ref<node>(tau::get(d.def).first());
 			if (!h) continue;
@@ -999,6 +1010,7 @@ struct eliminator {
 					by_number = &d;
 				continue;
 			}
+			indexed_family = true;
 			if (!k) continue;
 			const auto& hoff = tau::get(ho).first_tree();
 			if (hoff.children_size() != 1) continue;
@@ -1021,9 +1033,14 @@ struct eliminator {
 		// a predecessor before the first index: that value does not exist
 		if (k && *k < 0) return match{ nullptr, {}, *k };
 		if (offs && !k) return std::nullopt;
-		if (!offs) fail("`" + off_str<node>(ref) + "` calls the indexed "
-			"function `" + fname + "` without an offset (a fixed point): "
-			"not supported for a function eliminated into formulas");
+		if (!offs && indexed_family) fail("`" + off_str<node>(ref)
+			+ "` calls the indexed function `" + fname + "` without an "
+			"offset (a fixed point): not supported for a function "
+			"eliminated into formulas");
+		else if (!offs) fail("`" + off_str<node>(ref) + "`: no definition "
+			"of `" + fname + "` can be used here. A function eliminated "
+			"into formulas calls only functions defined before it, and "
+			"itself only at a smaller offset (`" + fname + "[n-1]`)");
 		else fail("`" + off_str<node>(ref) + "` cannot be unrolled: no "
 			"definition of `" + fname + "` applies to offset "
 			+ std::to_string(*k));
@@ -1245,7 +1262,18 @@ struct eliminator {
 				+ "` do not end: its recursion cannot be unrolled");
 			return std::nullopt;
 		}
-		F = run(F);
+		if (depth >= max_depth) {
+			fail("the calls of `" + off_str<node>(tau::get(ref).first())
+				+ "` nest more than " + std::to_string(max_depth)
+				+ " deep: a function eliminated into formulas is unrolled "
+				"at most that deep (a present limitation). Call it at a "
+				"smaller offset, or write the recursion as a predicate");
+			return std::nullopt;
+		}
+		{
+			nesting level(depth);
+			F = run(F);
+		}
 		if (err) return std::nullopt;
 		// the arithmetic of a function keeps the mode of its definition
 		if (cross) {
@@ -1325,7 +1353,16 @@ struct eliminator {
 			fail("too many conditional terms");
 			return std::nullopt;
 		}
-		F = run(F);
+		if (depth >= max_depth) {
+			fail("conditional terms and calls nest more than "
+				+ std::to_string(max_depth) + " deep (a present "
+				"limitation)");
+			return std::nullopt;
+		}
+		{
+			nesting level(depth);
+			F = run(F);
+		}
 		if (err) return std::nullopt;
 		expansion ex;
 		ex.paths = elim_reduce<node>(F, r, &table.rules);
@@ -1763,6 +1800,13 @@ std::optional<typename definitions<node>::eliminated_info>
 	const auto& t = tau::get(def);
 	tref head = unwrap_to_ref<node>(t.first());
 	const std::string fname = off_str<node>(tau::get(head).first());
+	// a recurrence only looks back: its calls cannot be unrolled forward
+	for (tref o : t.select_all(is<node, tau::offsets>))
+		if (tau::get(o).find_top(is<node, tau::fwd_shift>))
+			return error("a forward offset [n+k] is not allowed in a "
+				"recurrence relation: `" + off_str<node>(o) + "` in the "
+				"definition of `" + fname + "`. Write the recurrence "
+				"with offsets [n-k]");
 	eliminator<node> e{ table, diagnostics, off };
 	e.defining = true;
 	e.reach(def);
