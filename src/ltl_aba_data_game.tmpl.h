@@ -330,23 +330,6 @@ struct formula_regions {
 // on the codes of the classes it holds in, and an output takes any value
 // of its class (class_code).
 //
-// A comparison may also read uninterpreted constants, which have one value
-// for the whole play, chosen before it. A class C(u, p), u the stream's
-// value and p the constants, then exists exactly for the constants that
-// satisfy its condition E(p) = ex u C(u, p). A class whose condition is
-// neither T nor F gets a rigid variable of the BDD that stands for it: no
-// step shifts it and no move quantifies it. A move to such a class needs
-// the variable when its chooser wins by it (ex code: E && successor) and
-// assumes it otherwise (all code: E -> successor). A comparison of the
-// constants alone (`<:x> = {a}`) is rigid the same way and is the variable
-// of its own condition. The region the steps before step 0 reach from the
-// initial vertex is then a BDD over these variables alone, and with each
-// read as its condition it is W(p), the condition on the constants the
-// game is won for: the game is won when some p satisfies W
-// (solve_data_game_once). A comparison that reads a constant together
-// with another stream or another step of its stream gives no class code:
-// such a game is left to the formula regions.
-//
 // A stream of a type whose values are the integers below 2^n under
 // modular semantics (pack_modular_width) takes its n bits as its code, and
 // a comparison over such streams becomes a circuit on the bits
@@ -371,6 +354,24 @@ struct formula_regions {
 // bits, ordered by the step of their more recent point first. Reading a
 // region of the next step at the current one renames each variable to the
 // same bit, or the same relation, one step closer (shift).
+//
+// A comparison may also read uninterpreted constants, which have one value
+// for the whole play, chosen before it. A class C(u, p), u the stream's
+// value and p the constants, then exists exactly for the constants that
+// satisfy its condition E(p) = ex u C(u, p). A class whose condition is
+// neither T nor F gets a rigid variable of the BDD that stands for it: no
+// step shifts it and no move quantifies it. A move to such a class needs
+// the variable when its chooser wins by it (ex code: E && successor) and
+// assumes it otherwise (all code: E -> successor). A comparison of the
+// constants alone (`<:x> = {a}`) is rigid the same way and is the variable
+// of its own condition. The region the steps before step 0 reach from the
+// initial vertex is then a BDD over these variables alone, and with each
+// read as its condition it is W(p), the condition on the constants the
+// game is won for: the game is won when some p satisfies W
+// (solve_data_game_once). The variables of the conditions follow the
+// relations, and the shift leaves each as it is. A comparison that reads
+// a constant together with another stream or another step of its stream
+// gives no class code: such a game is left to the formula regions.
 struct code_window {
 	struct stream {
 		std::string name;
