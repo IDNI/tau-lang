@@ -348,10 +348,17 @@ add_elim_test(function_elimination-recursive_call_shown_as_written
 add_elim_test(function_elimination-argument_typed_in_the_caller_value
 	"overflow off. f(x:bv[2]) := (bv[2]) (x >> {1}). overflow on. sat f({3}:bv[2]+{3}:bv[2]) = {1}:bv[2]"
 	"%1: T[\r\n]" REQUIRES bv)
-# Second review, 5: a local definition with another written width is its
-# own definition, not the stored one
+# Second review, 5: a local definition in a tau constant is eliminated at
+# its local calls, and a stored definition of another name does not touch
+# it. (A stored definition of the SAME name and another width clashes with
+# the local one, as on devel and the base: a stored definition is global.
+# The earlier form of this case, `overflow off. f(x:bv[1]) := x. n {...}`,
+# passed only while a line was typed as a whole.)
 add_elim_test(function_elimination-local_definition_of_another_width
-	"overflow off. f(x:bv[1]) := x. n { f(x:bv[2]) := x. f({2}:bv[2]) = {2}:bv[2] }:tau"
+	"overflow off. n { f(x:bv[2]) := x. f({2}:bv[2]) = {2}:bv[2] }:tau"
+	"%1: 1[\r\n]" REQUIRES bv)
+add_elim_test(function_elimination-local_definition_beside_a_stored_one
+	"overflow off. g(x:bv[1]) := x. n { f(x:bv[2]) := x. f({2}:bv[2]) = {2}:bv[2] }:tau"
 	"%1: 1[\r\n]" REQUIRES bv)
 # a case whose value does not exist (f[-1]) folds away: the other value is
 # taken
