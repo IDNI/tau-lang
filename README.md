@@ -2572,13 +2572,25 @@ Under `overflow off` an atom that holds a division or a remainder is true
 only where every divisor in it is not zero: `y:bv[8] = 0 && x:bv[8] / y = 0`
 is unsatisfiable, and `y:bv[8] = 0 && !(x:bv[8] / y = 0)` is satisfiable.
 The same holds for an argument of a predicate, and inside the body of a
-predicate, whose atoms are typed as any other. A term on its own that divides by the constant 0
-is an error. Under `overflow on` the machine results stay.
+predicate, whose atoms are typed as any other. A term on its own (`n 0 /
+x:bv[2]`) that divides by 0, or by a term that holds a variable or a call
+and so can be 0, is an error: it has no formula to be false in. Write it
+inside a formula. Under `overflow on` the machine results stay.
 
-**History.** Under `overflow off`, a history entry used inside a formula
-(`sat (%1) && ...`) is read with every type written and every arithmetic
-operator cast to its own width, so it keeps the meaning it had where it
-was typed.
+**History.** An entry keeps the meaning it had where it was typed. An
+entry typed under `overflow off` (or made from such an entry, or from a
+command that holds a directive) is used as its typed tree in both modes:
+every operator in it is already computed at a width where it cannot wrap.
+An entry whose `+ - * / % << >>` were typed under `overflow on` can wrap:
+under `overflow off` it is refused, as a whole command argument (`sat %1`)
+and inside a formula (`sat (%1) && ...`), with a message that says to use
+it under `overflow on` or to write the formula again. `min` and `max` mean
+the same in both modes.
+
+**A line of several commands.** A line that holds `overflow on|off` or
+`reset` runs command by command: each command is typed in the mode and
+the state the commands before it left, and the line stops at a command
+that does not parse or type.
 
 ### Exact (widened) arithmetic mode
 
