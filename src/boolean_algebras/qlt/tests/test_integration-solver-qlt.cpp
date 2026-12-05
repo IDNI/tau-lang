@@ -206,6 +206,35 @@ TEST_SUITE("solve") {
 		CHECK( test_solve_max("x:qlt < {0}:qlt || x = {2}:qlt.") );
 	}
 
+	// A named point is a rational whose value is not known: the answer
+	// that holds for every value of the names is given (these answered
+	// UNKNOWN), and one that changes with them says that it does.
+	TEST_CASE("extremes that hold wherever a named point lies") {
+		CHECK( test_no_extreme_min("x:qlt < {c}:qlt && y:qlt = {0}:qlt.") );
+		CHECK( test_no_extreme_min("x:qlt < {c}:qlt && y:qlt = {0}:qlt "
+			"&& z:qlt = {0}:qlt.") );
+		CHECK( test_no_extreme_max("{c}:qlt < x:qlt.") );
+		CHECK( answer("{c}:qlt <= x:qlt.", solver_mode::minimum)
+			== model{ { "x", "c" } } );
+		CHECK( answer("{c}:qlt <= x:qlt && x <= {c}:qlt && y:qlt = {3}:qlt.",
+			solver_mode::maximum) == model{ { "x", "c" }, { "y", "3" } } );
+	}
+	TEST_CASE("an extreme that changes with a named point is unknown") {
+		const char* system = "{c}:qlt <= x:qlt && {2}:qlt <= x.";
+		CHECK( refused_with(answer(system, solver_mode::minimum),
+			"UNKNOWN: the answer depends on where the named points lie") );
+		CHECK_FALSE( test_no_extreme_min(system) );
+		// the other end does not depend on c: nothing above
+		CHECK( test_no_extreme_max(system) );
+	}
+	TEST_CASE("more named points than the cap name the option") {
+		CHECK( refused_with(answer("x:qlt < {a}:qlt && x < {b}:qlt && "
+			"x < {c}:qlt.", solver_mode::minimum),
+			"UNKNOWN: a qlt decision ranges over at most 2 named points "
+			"(qlt-cells-max-params) and this one has 3; try "
+			"--qlt-cells-max-params 3") );
+	}
+
 	// Beside a variable of another type the points keep their extreme:
 	// one conjunction is answered type by type (the witness solver gave 1,
 	// a model of no minimum, and -1), alternatives are UNKNOWN.

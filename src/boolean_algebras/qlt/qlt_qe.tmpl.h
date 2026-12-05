@@ -332,6 +332,16 @@ inline bool qlt_cells_too_many(size_t n) {
 	return cap && n > cap;
 }
 
+// Why a decision over @p n parameters (@p what: "named points", "free
+// variables") was left open, with the option and the value to try.
+inline std::string qlt_cells_cap_message(size_t n, const char* what) {
+	return "a qlt decision ranges over at most "
+		+ std::to_string(qlt_cells_max_params) + " " + what
+		+ " (qlt-cells-max-params) and this one has "
+		+ std::to_string(n) + "; try --qlt-cells-max-params "
+		+ std::to_string(n);
+}
+
 namespace qlt_cells_detail {
 
 // The greatest integer not above the finite rational r.

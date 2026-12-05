@@ -3179,7 +3179,11 @@ exists when no order of the variables has an extreme, and otherwise answer
 `UNKNOWN`, since which order of tuples is meant is not settled.
 They answer for the variables as written: a qlt variable that nothing
 constrains (`solve --min (x:qlt <= x)`) ranges over all rationals, so no
-extreme exists. A formula that also has variables of another type is answered when it is one
+extreme exists. With a named point they give the answer that holds wherever
+the name lies (`solve --min (x:qlt < {c}:qlt)` has no minimum,
+`solve --min ({c}:qlt <= x:qlt)` gives `x := { c }:qlt`) and answer `UNKNOWN`
+when it changes with the name (`solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)`).
+A formula that also has variables of another type is answered when it is one
 conjunction, each type with its own extreme
 (`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
 `b := { 0 }:sbf`); with alternatives it is `UNKNOWN`.
