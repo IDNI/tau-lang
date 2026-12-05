@@ -28,13 +28,18 @@ ltl_semantics_pair(unsat_both_values_recur
 # at the last step of a finite trace G F and F G both read that step
 ltl_semantics_pair(valid_recurrence_gives_persistence
 	"valid (G(F(${_o} = 1))) -> (F(G(${_o} = 1)))" F T)
-# the system ends the trace before it must predict an input
+# a read past the end of the trace is false: the last step reads i1 at a
+# step that does not exist, so ending the trace does not avoid predicting
+# it (a starred read, true there, does: test_repl-ltl_finite_strong_reads)
 ltl_semantics_pair(realizable_prediction
-	"realizable G(${_o} = i1[t+1]:bv[1])" F T)
+	"realizable G(${_o} = i1[t+1]:bv[1])" F F)
 ltl_semantics_pair(unrealizable_prediction
-	"unrealizable G(${_o} = i1[t+1]:bv[1])" T F)
+	"unrealizable G(${_o} = i1[t+1]:bv[1])" T T)
 ltl_semantics_pair(realizable_bare_prediction
-	"realizable ${_o} = i1[t+1]:bv[1]" F T)
+	"realizable ${_o} = i1[t+1]:bv[1]" F F)
+# the system ends the trace before it must predict an input it reads weakly
+ltl_semantics_pair(realizable_weak_prediction
+	"realizable G(${_o} = i1[t+1*]:bv[1])" F T)
 # what the environment controls stays out of reach on a finite trace
 ltl_semantics_pair(realizable_input_safety
 	"realizable G(${_i} = 0)" F F)
