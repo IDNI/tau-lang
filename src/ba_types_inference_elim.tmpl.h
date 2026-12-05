@@ -196,46 +196,133 @@ tref strip_partial(tref b) {
 // calls that are rules (@p rules, and the stored ones), by name and
 // transitively: a rule hides its reads in its body. The offsets of a call
 // (`g[n-1]`) are indices, not reads.
+/// The calls a definedness scan has followed: name, arity, offset (or
+/// unknown_offset, or no_offset for a call without one).
+using partial_seen = std::set<std::tuple<size_t, int_t, int64_t>>;
+inline constexpr int64_t unknown_offset = std::numeric_limits<int64_t>::min();
+inline constexpr int64_t no_offset = unknown_offset + 1;
+
+// Whether the divisor @p dv is a constant other than 0, so that dividing by
+// it always has a value.
+template <NodeType node>
+bool nonzero_constant(tref dv) {
+	using tau = tree<node>;
+	const auto& d = tau::get(dv);
+	if (!d.is(tau::bf) || d.children_size() != 1) return false;
+	const auto& c = d.first_tree();
+	if (!c.is(tau::ba_constant)) return false;
+	// a constant not parsed yet (typing parses it) is not known
+	if (c.get_ba_constant_id() == 0) return false;
+	// decided by the constant's algebra; an undecided one is not known
+	// to be nonzero
+	auto z = node::ba::is_zero(c.get_ba_constant());
+	return z.has_value() && !z.value();
+}
+
 template <NodeType node>
 void partial_nodes(tref t, const std::vector<tref>* rules, bool own_divisions,
-	std::set<size_t>& seen, trefs& out)
+	partial_seen& seen, trefs& out,
+	const std::map<std::string, int64_t>& env = {})
 {
 	using tau = tree<node>;
+	using tt = typename tau::traverser;
 	const auto& n = tau::get(t);
 	if (n.is(tau::shift) || n.is(tau::fwd_shift)
-		|| (own_divisions && (n.is(tau::bf_div) || n.is(tau::bf_mod))))
+		|| (own_divisions && (n.is(tau::bf_div) || n.is(tau::bf_mod))
+			&& !nonzero_constant<node>(n.child(1))))
 		out.push_back(t);
 	if (n.is(tau::ref)) {
-		auto name = std::get<0>(get_function_signature<node>(t));
-		if (seen.insert(name).second) {
-			auto body = [&](tref h, tref b) {
+		// the definitions this call reaches: of its name and arity, and
+		// of its offset when the offset is known (a numeral, or an index
+		// variable bound by the definition being scanned)
+		auto sig = get_function_signature<node>(t);
+		auto value = [&](tref offs) -> int64_t {
+			if (!offs) return no_offset;
+			const auto& o = tau::get(offs);
+			if (o.children_size() != 1) return unknown_offset;
+			const auto& c = o.first_tree();
+			if (c.children_size() != 1) return unknown_offset;
+			const auto& x = c.first_tree();
+			if (x.is(tau::integer)) return x.get_integer();
+			std::string v;
+			int64_t d = 0;
+			if (x.is(tau::variable))
+				v = elim_detail::var_name_of<node>(c.first());
+			else if (x.is(tau::shift) || x.is(tau::fwd_shift)) {
+				v = elim_detail::var_name_of<node>(x.first());
+				d = static_cast<int64_t>(tau::get(x.child(1)).get_num());
+				if (x.is(tau::shift)) d = -d;
+			}
+			auto it = env.find(v);
+			return it == env.end() ? unknown_offset : it->second + d;
+		};
+		const int64_t k = value(tt(t) | tau::offsets | tt::ref);
+		if (seen.insert({ std::get<0>(sig), std::get<2>(sig), k }).second
+			&& !(k != no_offset && k != unknown_offset && k < 0))
+		{
+			std::vector<std::pair<tref, tref>> cands;
+			auto add = [&](tref h, tref b) {
 				tref hr = unwrap_to_ref<node>(h);
-				if (hr && std::get<0>(get_function_signature<node>(hr))
-					== name && !tau::get(b).is(tau::wff))
-					partial_nodes<node>(b, rules, false, seen, out);
+				if (!hr || tau::get(b).is(tau::wff)) return;
+				auto hs = get_function_signature<node>(hr);
+				if (std::get<0>(hs) == std::get<0>(sig)
+					&& std::get<2>(hs) == std::get<2>(sig))
+					cands.emplace_back(hr, b);
 			};
 			auto& defs = definitions<node>::instance();
 			for (size_t i = 0; i < defs.size(); ++i) {
 				auto [h, b] = defs[i];
-				body(h->get(), b->get());
+				add(h->get(), b->get());
 			}
 			if (rules) for (tref d : *rules)
-				body(tau::get(d).first(), tau::get(d).child(1));
+				add(tau::get(d).first(), tau::get(d).child(1));
+			// the head offset of a candidate: its numeral, or its variable
+			auto head = [&](tref hr, int64_t& num, std::string& var) {
+				tref ho = tt(hr) | tau::offsets | tt::ref;
+				if (!ho) return false;
+				const auto& c = tau::get(ho).first_tree();
+				if (c.children_size() != 1) return true;
+				if (c.first_tree().is(tau::integer))
+					num = c.first_tree().get_integer();
+				else var = elim_detail::var_name_of<node>(c.first());
+				return true;
+			};
+			bool exact = false;
+			if (k != no_offset && k != unknown_offset)
+				for (auto [hr, b] : cands) {
+					int64_t num = unknown_offset; std::string var;
+					if (head(hr, num, var) && num == k) exact = true;
+				}
+			for (auto [hr, b] : cands) {
+				int64_t num = unknown_offset; std::string var;
+				const bool indexed = head(hr, num, var);
+				std::map<std::string, int64_t> benv;
+				// a call without an offset (a function, or a fixed point
+				// of a family) or with an unknown one may reach every
+				// definition of the family
+				if (k != no_offset && k != unknown_offset) {
+					if (!indexed) continue;
+					if (num != unknown_offset) { if (num != k) continue; }
+					else if (exact) continue;
+					else if (!var.empty()) benv[var] = k;
+				}
+				partial_nodes<node>(b, rules, false, seen, out, benv);
+			}
 		}
 		for (tref c : n.children())
 			if (!tau::get(c).is(tau::offsets))
-				partial_nodes<node>(c, rules, own_divisions, seen, out);
+				partial_nodes<node>(c, rules, own_divisions, seen, out, env);
 		return;
 	}
 	for (tref c : n.children())
-		partial_nodes<node>(c, rules, own_divisions, seen, out);
+		partial_nodes<node>(c, rules, own_divisions, seen, out, env);
 }
 
 // Whether the term or atom @p t may have no value: it divides, reads a
 // stream a step back or ahead, or calls a rule whose body does (@p rules).
 template <NodeType node>
 bool may_be_undefined(tref t, const std::vector<tref>* rules = nullptr) {
-	std::set<size_t> seen;
+	elim_detail::partial_seen seen;
 	trefs out;
 	partial_nodes<node>(t, rules, true, seen, out);
 	return !out.empty();
@@ -458,7 +545,7 @@ tref elim_defined(tref t, bool off = true,
 {
 	using tau = tree<node>;
 	trefs conj;
-	std::set<size_t> seen;
+	elim_detail::partial_seen seen;
 	trefs partial;
 	elim_detail::partial_nodes<node>(t, rules, false, seen, partial);
 	std::set<std::pair<std::string, uint64_t>> done;
@@ -477,6 +564,8 @@ tref elim_defined(tref t, bool off = true,
 		return tau::get(x).is(tau::bf_div) || tau::get(x).is(tau::bf_mod);
 	})) {
 		tref dv = tau::get(d).child(1);
+		// a constant divisor other than 0: always a value
+		if (elim_detail::nonzero_constant<node>(dv)) continue;
 		size_t ty = tau::get(dv).get_ba_type();
 		tref z = ty && !is_untyped<node>(ty) ? _0<node>(ty)
 			: tau::get(tau::bf, tau::get(tau::bf_f));
@@ -813,16 +902,23 @@ struct eliminator {
 	/// @p t calls, by name and transitively, are not fresh: the names a
 	/// generated variable avoids depend on the text that is eliminated and
 	/// on the definitions it uses, never on other stored definitions.
-	std::set<size_t> reached;
+	/// A function is its name and its arity: `f(x)` does not reach a
+	/// definition of `f(x, y)`.
+	std::set<std::pair<size_t, int_t>> reached;
 	void reach(tref t) {
 		elim_detail::collect_names<node>(t, names);
 		for (tref x : tau::get(t).select_all(is<node, tau::ref>)) {
-			auto name = std::get<0>(get_function_signature<node>(x));
-			if (!reached.insert(name).second) continue;
+			auto sig = get_function_signature<node>(x);
+			std::pair<size_t, int_t> key{ std::get<0>(sig),
+				std::get<2>(sig) };
+			if (!reached.insert(key).second) continue;
 			for (const auto& d : table.defs)
 				if (tref h = unwrap_to_ref<node>(tau::get(d.def).first());
-					h && std::get<0>(get_function_signature<node>(h))
-						== name) reach(d.def);
+					h) {
+					auto hs = get_function_signature<node>(h);
+					if (std::get<0>(hs) == key.first
+						&& std::get<2>(hs) == key.second) reach(d.def);
+				}
 		}
 	}
 
@@ -1011,7 +1107,7 @@ struct eliminator {
 
 	// The term @p a typed under the mode @p mode: alone (`a = a`), or as
 	// a value of the type @p ty (`a = 0:ty`). nullptr when it has no such
-	// type; @p a itself when the typing changes the shape of the atom
+	// type (the equation inside a guard of a divisor that typing adds); @p a
 	// (a guard of a divisor).
 	tref typed_term(tref a, bool mode, bool complete, size_t ty = 0) {
 		size_t pending = 0;
@@ -1021,9 +1117,13 @@ struct eliminator {
 			nullptr);
 		if (!typed || pending) return nullptr;
 		const auto& tw = tau::get(typed);
-		if (tw.children_size() != 1 || !tw.first_tree().is(tau::bf_eq))
-			return a;
-		return tw.first_tree().first();
+		if (tw.children_size() == 1 && tw.first_tree().is(tau::bf_eq))
+			return tw.first_tree().first();
+		// typing added a guard of a divisor around the atom: the atom
+		// is the equation inside it
+		if (tref eq = tw.find_top(is<node, tau::bf_eq>); eq)
+			return tau::get(eq).first();
+		return a;
 	}
 
 	// The body formula F(a, r) of the call @p call_bf (a bf holding a
@@ -1122,9 +1222,16 @@ struct eliminator {
 			// strict actuals: a call has a value only where each of its
 			// arguments has one, used by the body or not (the reading of
 			// the design notes; see the report)
-			if (elim_detail::may_be_undefined<node>(a, &table.rules))
-				ex.arg_defined.push_back(elim_defined<node>(a, off,
-					&table.rules));
+			if (elim_detail::may_be_undefined<node>(a, &table.rules)) {
+				// read typed, so that a constant divisor is known (a
+				// typed constant is parsed only by typing)
+				tref ca = a;
+				if (!elim_detail::is_leaf<node>(a))
+					if (tref ta = typed_term(a, off, false); ta) ca = ta;
+				if (elim_detail::may_be_undefined<node>(ca, &table.rules))
+					ex.arg_defined.push_back(elim_defined<node>(ca, off,
+						&table.rules));
+			}
 			subst[p] = a;
 		}
 		F = substitute(F, subst, avoid, m->index_var, m->index);
@@ -1786,8 +1893,12 @@ std::optional<typename definitions<node>::eliminated_info>
 				auto h = holds(c);
 				if (h && !*h) continue;
 				gap = true;
+				const std::string when = elim_path_text<node>(p, show);
 				diagnostics->warning(fname + (h ? " has" : " may have")
-					+ " no value when " + elim_path_text<node>(p, show));
+					+ " no value when " + when + "\n  to give it one there,"
+					" add a case to the body: `(" + when + " && v)` with the"
+					" value v; to leave it without one, nothing (an atom that"
+					" calls it there is false)");
 			}
 			// two different values on the case: every pair, the first
 			// pair the solver cannot rule out
@@ -1805,7 +1916,9 @@ std::optional<typename definitions<node>::eliminated_info>
 						+ off_str<node>(show(t2)) + " when "
 						+ elim_path_text<node>(p, show) + "; the first "
 						"written, " + off_str<node>(show(p.leaves[0]))
-						+ ", is used");
+						+ ", is used\n  to use another value there, write "
+						"its case first, or add `!(...)` of the other case's "
+						"condition to one of the two cases");
 				}
 		}
 	}
