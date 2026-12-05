@@ -153,12 +153,15 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o) {
 	auto v = tau::geth(o);
-	// do not add into history if the last history value is the same
-	if (!(H.size() && H.back() == v))
+	// do not add into history if the last history value is the same; the
+	// entry keeps the texts of the command that stored it first, so that
+	// a later command that prints the same entry does not change what a
+	// reference to it reads
+	if (!(H.size() && H.back() == v)) {
 		H.push_back(v);
-	// the entry stands for the command that stored it last
-	H_texts.resize(H.size());
-	H_texts.back() = command_texts_;
+		H_texts.resize(H.size());
+		H_texts.back() = command_texts_;
+	}
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
