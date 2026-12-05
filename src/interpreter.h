@@ -549,6 +549,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// The inputs of the current step whose value was built from their text
 	/// (input_definitions_at_the_values), each with its main as written.
 	std::vector<std::pair<htref, htref>> inputs_from_text_;
+	/// Each tau-typed input of this step that names an uninterpreted
+	/// constant, as read() built it, with the main formula of its text as
+	/// written (no construction hook run): an update a revision reads
+	/// takes the order of its values from that text (plan_update,
+	/// constant_choice_texts). Cleared with inputs_from_text_.
+	std::vector<std::pair<htref, htref>> inputs_texts_;
 
 	/// @brief The input @p fm came from as written, before the run's values
 	/// of its constants were put in it (read_input_constants); nullptr
