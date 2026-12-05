@@ -214,15 +214,19 @@ bool off_arith_type(size_t type) {
 	return type && !is_untyped<node>(type) && pack_type_has_arith_ops<node>(type);
 }
 
-/// True when @p t holds a node of a type with arithmetic (bv). Only such a
-/// tree can mean something else when it is printed and read again (a width
-/// its binder or its term prints without), so only such a history entry is
-/// told apart as exact.
+/// True when the history entry @p t is used as its tree in a formula, in
+/// both modes: it holds arithmetic marked exact (typed under `overflow
+/// off`), or a tau constant, whose printed text drops its directive and the
+/// widths of its binders. Any other entry, printed and read again, means
+/// what devel makes of it under `overflow on`. A property of the tree
+/// alone: it does not depend on which command, line or session stored it.
 template <NodeType node>
-bool off_holds_arith_type(tref t) {
+bool off_history_exact(tref t) {
 	using tau = tree<node>;
 	return tau::get(t).find_top([](tref x) {
-		return off_arith_type<node>(tau::get(x).get_ba_type()); }) != nullptr;
+		const auto& xt = tau::get(x);
+		return xt.value.ext != 0 || (xt.is(tau::ba_constant)
+			&& is_tau_type<node>(xt.get_ba_type())); }) != nullptr;
 }
 
 /// The type name of @p type without its leading ':'.

@@ -1464,7 +1464,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region_typed(
 						off_head_params<node>(h));
 		return r;
 	}
-	++arith_off_typings;
 	overflow_off_state<node> st;
 	st.params = params;
 	auto new_round = [&](bool final_round) {
@@ -1632,20 +1631,36 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	const auto& t = tau::get(n);
 	if (t.is(tau::cli)) {
-		trefs out;
+		// The commands between two directives (or a `reset`) are one run,
+		// typed as a whole in its mode, as devel types a line: a directive
+		// written after a command does not change how that command is typed.
+		trefs out, run;
+		auto flush = [&]() {
+			if (run.empty()) return true;
+			tref typed = part(tau::get(t.value, run));
+			run.clear();
+			if (!typed) return false;
+			for (tref c : tau::get(typed).children()) out.push_back(c);
+			return true;
+		};
 		for (tref c : t.children()) {
 			if (tau::get(c).find_top(is<node, tau::overflow_directive>)) {
+				if (!flush()) return failed;
 				arith_overflow_off = off_directive_is_off<node>(c);
 				out.push_back(c);
 				continue;
 			}
 			// `reset` restores the default mode for what follows it
-			if (tau::get(c).find_top(is<node, tau::reset_cmd>))
+			if (tau::get(c).find_top(is<node, tau::reset_cmd>)) {
+				if (!flush()) return failed;
 				arith_overflow_off = !overflow_on_by_default;
-			tref typed = part(c);
-			if (!typed) return failed;
-			out.push_back(typed);
+				run.push_back(c);
+				if (!flush()) return failed;
+				continue;
+			}
+			run.push_back(c);
 		}
+		if (!flush()) return failed;
 		return { tau::get(t.value, out), global };
 	}
 	trefs out;

@@ -386,10 +386,12 @@ private:
 
 	/// @brief @p src with each history reference that stands as a whole
 	/// formula inside a command (`(%1) && T`) checked: it names an entry,
-	/// usable in the session's mode (history_usable). An entry of H_exact,
-	/// or any entry under `overflow off`, stays a reference, which make_cli
-	/// splices as the stored tree; any other is replaced by its formula, in
-	/// parentheses, read and typed with the rest of the command. Nullopt,
+	/// usable in the session's mode (history_usable). An entry whose tree
+	/// its text cannot carry (off_history_exact: exact arithmetic, a tau
+	/// constant), or any entry under `overflow off`, stays a reference,
+	/// which make_cli splices as the stored tree; any other is replaced by
+	/// its formula, in parentheses, read and typed with the rest of the
+	/// command, as on devel. Nullopt,
 	/// with the reason printed, when one cannot be used.
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src);
@@ -515,15 +517,6 @@ private:
 
 	/// The history, oldest first.
 	std::vector<history> H;
-	/// Per entry of H: typed under `overflow off`, or made from something
-	/// that was (a directive in its command, an entry that was). Such an
-	/// entry is spliced into a formula as the tree it is, in both modes:
-	/// its text does not say all it means (a binder's width, the exact
-	/// mark, the directive inside a tau constant).
-	std::vector<bool> H_exact;
-	/// The command being run holds an `overflow` directive, runs under
-	/// `overflow off`, or has read an entry of H_exact.
-	mutable bool cmd_exact_ = false;
 	/// The last run_commands did not parse or type its commands.
 	bool cli_failed_ = false;
 	/// The session's options.
