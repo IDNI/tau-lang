@@ -15,9 +15,8 @@
 
 # Configure-time capability probe. Checked once here rather than per test,
 # since the REPL binary itself would have to spawn ltlsynt just to answer
-# whether it can spawn ltlsynt. HINTS covers the store package configure
-# resolved when no ltlsynt was on PATH.
-find_program(TAU_LTLSYNT_PROGRAM ltlsynt HINTS "${TAU_SPOT_BIN}")
+# whether it can spawn ltlsynt.
+include("${CMAKE_CURRENT_LIST_DIR}/tau_repl_ltlsynt.cmake")
 
 # tau searches spot-bin before PATH, so a case with stub tools names their
 # folder as TAU_SPOT_BIN and puts this prefix before $PATH, where the tools

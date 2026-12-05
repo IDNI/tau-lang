@@ -934,6 +934,19 @@ add_test(NAME test_build_jobs
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_jobs.cmake")
 
 #
+# The ltlsynt of the LTL suites follows the Spot package each configure
+# resolves, through configures of a project with no language, so it runs in
+# every test build.
+#
+add_test(NAME test_ltlsynt_program
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/ltlsynt_program"
+		"-DGENERATOR=${CMAKE_GENERATOR}"
+		"-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_ltlsynt.cmake")
+
+#
 # The presets of CMakePresets.json as ./dev reads them, a check of the preset
 # files, so it runs in every test build.
 #
