@@ -79,3 +79,55 @@ foreach(_w 2 8)
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
 endforeach()
+
+# The paths of the condition are solved in the order of the text, never of
+# a printed form (an sbf value of several variables prints in the order the
+# session met its atoms). o3 and o4 are 0 exactly when c = a|b and d = a|c,
+# the first disjunct written, after any primer (the first build of the
+# solved values gave c = a|c in a fresh session and a|b after {b}:sbf.).
+set(_two "G(o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:d>:sbf && o3[t]:sbf = <:c> ^ {a|b}:sbf && o4[t]:sbf = <:d> ^ {a|c}:sbf && ((<:c> = {a|b}:sbf && <:d> = {a|c}:sbf) || (<:c> = {a|c}:sbf && <:d> = {a|b}:sbf)))")
+foreach(_tag fresh b c)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{${_tag}}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(constant_solve-paths_in_the_order_of_the_text_${_tag}
+		"o3\\[0\\] *:= 0[\r\n]+o4\\[0\\] *:= 0[\r\n]"
+		STDIN "${_primer}run 1 steps ${_two}.\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c> := .*<:c> := |<:d> := .*<:d> := |o[34]\\[0\\] *:= [^0]|UNKNOWN|Assertion|Segmentation fault|terminate called")
+endforeach()
+# Two ways to meet the condition that read no value written in the text
+# (a|b and a|c are computed from {a}, {b} and {c}) and give different
+# values: the text does not fix the value, and the run is refused (the
+# first build chose by the printed form, a|b fresh and a|c after {c}:sbf.).
+foreach(_tag fresh c)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{${_tag}}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(constant_solve-values_the_text_does_not_fix_are_refused_${_tag}
+		"the text of the run does not fix the values of the uninterpreted constants"
+		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf | {b}:sbf || <:c> = {a}:sbf | {c}:sbf)).\\nq\\n"
+		FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
+endforeach()
+# A history entry keeps the texts of the command that stored it: a later
+# command that prints the same entry, from its disjuncts written the other
+# way round, does not change the value a run of the entry takes (it gave b
+# after the second command, a before).
+add_multiline_repl_test(constant_solve-history_entry_keeps_its_first_text
+	"steps %1[.].*<:c> := \\{ a \\}:sbf[\r\n].*o\\[0\\] *:= a[\r\n]"
+	STDIN "n G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {b} || <:c> = {a})).\\nrun 1 steps \\0451.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c> := \\{ b|o\\[0\\] *:= b|<:c> := .*<:c> := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+# A constant an update brings is chosen from the update as written: the
+# folded update holds its disjuncts in the order the session met {a} and
+# {b} (the first build chose b in a fresh session and a after {b}:sbf.).
+foreach(_tag fresh b)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{${_tag}}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(constant_solve-update_constant_from_its_text_${_tag}
+		"<:d> := \\{ a \\}:sbf[\r\n].*o2\\[1\\] *:= a[\r\n]"
+		STDIN "${_primer}run 2 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && (<:d> = {a}:sbf || <:d> = {b}:sbf)).\\nF.\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d> := \\{ b|o2\\[[0-9]\\] *:= b|<:d> := .*<:d> := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+endforeach()

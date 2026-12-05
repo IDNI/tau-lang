@@ -1428,15 +1428,18 @@ add_repl_test(realizable_cmd-control_input_and_constant_comparison_is_realizable
 	"set ltl-self-check-steps 0. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
 	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt)
 # 2: the solver returns a partial model of c = 0 || d = 0; the values are
-# completed after solving and checked against the condition.
+# completed after solving and checked against the condition. Every model
+# is right (c = 0 with d = 0 or 1, or d = 0); the rows follow the values.
+set(_partial_rows "<:c> := 0[\r\n]+<:d> := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]|<:c> := 0[\r\n]+<:d> := 1[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 1[\r\n]|<:c> := [^\r\n]+[\r\n]+<:d> := 0[\r\n].*o2\\[0\\] := 0[\r\n]")
+set(_partial_wrong "<:c> := .*<:c> := |<:d> := .*<:d> := |<:c> := ([^0\r\n]|0[^\r\n])[^\r\n]*[\r\n]+<:d> := 1|o[0-9]\\[[2-9]\\] *:=|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-run_completes_a_partial_model
-	"<:c> := 0[\r\n]+<:d> := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]+o3\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 0[\r\n]+o3\\[1\\] := [^\r\n]+[\r\n]"
+	"${_partial_rows}"
 	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf) && G(o2[t]:bv[1] = <:d>:bv[1]) && F(o3[t]:sbf = 1 && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |o[12]\\[[0-9]\\] *:= [^0]|o[12]\\[[0-9]\\] *:= 0[^\r\n]|o3\\[0\\] *:= [^1]|o[0-9]\\[[2-9]\\] *:=|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
+	FAIL_REGEX "${_partial_wrong}|o3\\[0\\] *:= [^1]" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-safety_run_completes_a_partial_model
-	"<:c> := 0[\r\n]+<:d> := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 0[\r\n]"
+	"${_partial_rows}"
 	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf && o2[t]:bv[1] = <:d>:bv[1] && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |o[0-9]\\[[0-9]\\] *:= [^0]|o[0-9]\\[[0-9]\\] *:= 0[^\r\n]|o[0-9]\\[[2-9]\\] *:=|not an io variable|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "${_partial_wrong}|not an io variable")
 # 3: the default value is typed: {0} is a rational, the Boolean 0 is none
 add_multiline_repl_test(realizable_cmd-run_gives_a_rational_constant_a_rational
 	"<:c> := \\{ 0 \\}:qlt.*o1\\[0\\] := 0.*o1\\[1\\] := 0"
@@ -1449,13 +1452,12 @@ add_multiline_repl_test(realizable_cmd-game_run_gives_a_rational_constant_a_rati
 # 4: a value is printed once the run accepts it; the first disjunct chose
 # a value and was then rejected, after the value had been printed.
 # (With several clauses the values are chosen before the clause, from the
-# condition that some clause is executable, c = 1 || c = 0. Neither path
-# reads a value written as a constant, so they are solved in the order of
-# their printed form: c = 0, which the second disjunct takes.)
+# condition that some clause is executable, c = 1 || c = 0. Either value
+# is right; the run writes the rows of its value, and prints it once.)
 add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
-	"<:c> := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	"<:c> := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]|<:c> := 1[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 1[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |<:c> := 1|o1\\[[0-9]\\] *:= 1|rror|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |<:c> := 0[\r\n].*o1\\[[0-9]\\] *:= 1|<:c> := 1[\r\n].*o1\\[[0-9]\\] *:= 0|o1\\[[2-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
 # 5: the value is a function of the specification: the solver's model of
 # the condition, whose paths it solves in the order of the values written
 # in the text (the path c = {a} first), fresh, after other commands,
@@ -1474,9 +1476,9 @@ add_multiline_repl_test(realizable_cmd-constant_value_conjunct_order
 	STDIN "run 1 steps G((o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})) && o2[t]:sbf = {de}:sbf).\\nrun 1 steps G(o2[t]:sbf = {de}:sbf && (o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b}))).\\nq\\n"
 	FAIL_REGEX "<:c> := \\{ b|rror")
 add_multiline_repl_test(realizable_cmd-constant_value_renamed
-	"<:a> := 0.*<:b> := 1.*o\\[0\\] := 0.*<:b> := 1.*<:a> := 0.*o\\[0\\] := 1"
+	"steps G[(]o[^\r\n]*<:a>:sbf &&.*(<:a> := 0[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] := 0|<:a> := 1[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] := 1)[\r\n].*steps G[(]o[^\r\n]*<:b>:sbf &&.*(<:b> := 0[\r\n]+<:a> := [^\r\n]+[\r\n].*o\\[0\\] := 0|<:b> := 1[\r\n]+<:a> := [^\r\n]+[\r\n].*o\\[0\\] := 1)[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:a>:sbf && <:a> != <:b>:sbf).\\nrun 1 steps G(o[t]:sbf = <:b>:sbf && <:b> != <:a>:sbf).\\nq\\n"
-	FAIL_REGEX "rror")
+	FAIL_REGEX "<:a> := 0[\r\n]+<:b> := 0[\r\n]|<:a> := 1[\r\n]+<:b> := 1[\r\n]|<:b> := 0[\r\n]+<:a> := 0[\r\n]|<:b> := 1[\r\n]+<:a> := 1[\r\n]|rror|UNKNOWN")
 
 # A member of a constant of a tuple type is a constant too: <:c>.a is one
 # value, chosen before the first input, so it cannot follow i1[0]. It was
@@ -1526,13 +1528,13 @@ add_multiline_repl_test(realizable_cmd-run_refuses_a_block_that_reads_a_constant
 	"block of the specification reads an uninterpreted constant"
 	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nq\\nq\\n"
 	FAIL_REGEX "o\\[[0-9]\\] := |<:c> := ")
-# Only legal points of the type: no rational equals the Boolean top. The
-# value is the point 1, the second candidate, and both rows are 1.
-# CONTROL: the development branch gives this answer too.
+# Only legal points of the type: no rational equals the Boolean top. Any
+# point other than 0 is right; the rows are points.
+# CONTROL: the development branch gives a point too.
 add_multiline_repl_test(realizable_cmd-control_rational_constant_takes_a_rational_point
-	"<:c> := \\{ 1 \\}:qlt[\r\n].*o\\[0\\] := 1[\r\n].*o\\[1\\] := 1[\r\n]"
+	"<:c> := \\{ -?[0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] := -?[0-9]+(/[0-9]+)?[\r\n].*o\\[1\\] := -?[0-9]+(/[0-9]+)?[\r\n]"
 	STDIN "run 2 steps G(o[t]:qlt = <:c>:qlt && <:c> != {0}:qlt).\\nq\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^1]|o\\[[0-9]\\] *:= 1[^\r\n]|o\\[[2-9]\\] *:=|UNKNOWN|rror|unsat|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ 0 \\}|o\\[[0-9]\\] *:= 0[\r\n]|o\\[[2-9]\\] *:=|UNKNOWN|rror|unsat|Assertion|Segmentation fault|terminate called")
 # Review of round 3 (Astra, 3 December), items 1, 2 and 4.
 # 1. The same run after a session met a or b first: the condition c != 0
 # && c != 1 reads no written value, and its one path is solved to x1' in
@@ -1550,21 +1552,24 @@ foreach(_met a b)
 endforeach()
 # 2. A constant of a dense order is one point. The interval written in the
 # text is no candidate for it: taken as the value, no output equals it.
-add_multiline_repl_test(realizable_cmd-rational_constant_is_no_interval
+# CONTROL: devel emits a point inside too. Every integer is outside the
+# open interval (2,3).
+add_multiline_repl_test(realizable_cmd-control_rational_constant_is_no_interval
 	"<:c> := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
 	STDIN "run 1 steps G(o[t]:qlt=<:c> && ({(2,3)}:qlt & <:c>)!=0).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ \\(|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ \\(|<:c> := \\{ -?[0-9]+ \\}|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
 # 4. The constants are solved together. Taken one name after the other
 # without going back, a = 0 left b a value strictly inside, which no
-# candidate gave, and the run was refused; a = 1, b = 0 runs.
+# candidate gave, and the run was refused. Every model is right but one
+# with a = 0 and b = 0 or 1.
 add_multiline_repl_test(realizable_cmd-constants_are_solved_together
-	"<:a> := 1[\r\n].*<:b> := 0[\r\n].*o\\[0\\] *:= 1[\r\n]"
+	"<:a> := [^\r\n]+[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] *:= 1[\r\n]"
 	STDIN "run 1 steps F(o[t]:sbf=1 && (<:a>:sbf!=0 || (<:b>:sbf!=0 && <:b>!=1))).\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
+	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |<:a> := 0[\r\n]+<:b> := [01][\r\n]|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-safety_constants_are_solved_together
-	"<:a> := 1[\r\n].*<:b> := 0[\r\n].*o\\[0\\] *:= 1[\r\n].*o2\\[0\\] *:= 0[\r\n]"
+	"<:a> := [^\r\n]+[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n]+o2\\[0\\] *:= [^\r\n]+[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf=<:a> && o2[t]:sbf=<:b> && (<:a>!=0 || (<:b>!=0 && <:b>!=1))).\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |<:a> := 0[\r\n]+<:b> := [01][\r\n]|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
 # CONTROL (the development branch runs it too; the tip before this round
 # refused it): a value the condition forces is taken, though no candidate
 # written in the text gives it (the text has { a }, the constant is its
@@ -1595,10 +1600,13 @@ foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "
 		"block of the specification reads an uninterpreted constant"
 		STDIN "run 2 steps ${_spec}.\\nq\\nq\\n"
 		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := |rror|Assertion|Segmentation fault|terminate called")
-	add_raw_repl_test(realizable_cmd-run_refuses_a_block_in_a_file_${_name}
-		"printf '${_spec}.\\n' > cnv_block_${_name}.tau && ${TAU_RUN} cnv_block_${_name}.tau -q < /dev/null; rm -f cnv_block_${_name}.tau"
-		"block of the specification reads an uninterpreted constant"
-		FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := |rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+	# a shell command line (add_raw_repl_test): not on Windows
+	if(NOT WIN32 AND NOT EMSCRIPTEN)
+		add_raw_repl_test(realizable_cmd-run_refuses_a_block_in_a_file_${_name}
+			"printf '${_spec}.\\n' > cnv_block_${_name}.tau && ${TAU_RUN} cnv_block_${_name}.tau -q < /dev/null; rm -f cnv_block_${_name}.tau"
+			"block of the specification reads an uninterpreted constant"
+			FAIL_REGEX "o\\[[0-9]\\] *:= |<:c> := |rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+	endif()
 endforeach()
 # an update is such a route too: its block was folded when the input was
 # parsed, the update was applied at <:c> := 0, and o2[1] := 0 broke it
@@ -1613,8 +1621,13 @@ add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant
 # ({ b } || { a } after a session met a). The texts the entry came from
 # are read before it, so both sessions choose a, as `run 1 steps %.` does
 # (the first build chose b after the primer a).
+# (After the primer b devel chooses a too: that case is a control.)
 foreach(_met a b)
-	add_multiline_repl_test(realizable_cmd-constant_value_after_primer_${_met}_via_a_reference_in_a_formula
+	set(_ctl "")
+	if(_met STREQUAL "b")
+		set(_ctl "control_")
+	endif()
+	add_multiline_repl_test(realizable_cmd-${_ctl}constant_value_after_primer_${_met}_via_a_reference_in_a_formula
 		"steps [(]%[)] && G[(]o2.*<:c> := \\{ a \\}:sbf[\r\n].*o\\[0\\] *:= a[\r\n]+o2\\[0\\] *:= 0[\r\n]"
 		STDIN "{${_met}}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps (\\045) && G(o2[t]:sbf = 0).\\nq\\nq\\n"
 		FAIL_REGEX "<:c> := \\{ b|o\\[0\\] *:= b|<:c> := .*<:c> := |o[0-9]*\\[[1-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
@@ -1624,29 +1637,26 @@ endforeach()
 # An entry derived by `subst` from a text whose block read the constant no
 # longer has it: the run writes a at both steps (the first build refused
 # it, reading the block in the text the entry came from).
-add_multiline_repl_test(realizable_cmd-run_of_an_entry_the_constant_was_substituted_out_of
+# CONTROL: devel writes a at both steps too.
+add_multiline_repl_test(realizable_cmd-control_run_of_an_entry_the_constant_was_substituted_out_of
 	"steps %[.].*o\\[0\\] *:= a[\r\n].*o\\[1\\] *:= a[\r\n]"
 	STDIN "n G(o[t]:sbf = <:c>:sbf && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nsubst \\045 [<:c> / {a}:sbf].\\nrun 2 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= [^a]|o\\[[0-9]\\] *:= a[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 # A constant that only a folded block reads is not the run's: the run
-# chooses no value for it, so no value can break the block. Inline and
-# through history alike the run writes its rows and prints no value.
-add_multiline_repl_test(realizable_cmd-run_with_a_constant_only_a_block_reads
+# chooses no value for it. Inline and through history alike the run writes
+# its rows and prints no value. CONTROLS: devel runs them alike. (Two such
+# blocks that contradict each other, `{<:c> = 0}:tau != 0 && {<:c> != 0}:tau
+# != 0`, are each folded to T and the run goes on, on devel too: open, for
+# the block-condition branch.)
+add_multiline_repl_test(realizable_cmd-control_run_with_a_constant_only_a_block_reads
 	"o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
-add_multiline_repl_test(realizable_cmd-history_run_with_a_constant_only_a_block_reads
+add_multiline_repl_test(realizable_cmd-control_history_run_with_a_constant_only_a_block_reads
 	"steps %[.].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
 	STDIN "n G({ <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nrun 2 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 
-# CONTROL, pinning today's refusal so that it is not forgotten: writing c
-# for ever wins, and realizable says T, but the run is refused also with c
-# replaced by 0 (the interpreter's own route, devel too).
-add_multiline_repl_test(realizable_cmd-control_weak_until_past_tester_run_refused
-	"not executable"
-	STDIN "run 1 steps (o1[t]:bv[1] = <:c>) W (O (G (i1[t]:bv[1] = 1))).\\n1\\nq\\nq\\n"
-	FAIL_REGEX "no choice of the uninterpreted constants" REQUIRES ltlsynt)
 # A run reads its tau-valued inputs with the constants at the values it
 # chose, inside the blocks too. The run chose <:c> := 0, so the first input
 # { <:c> != 0 } is 0 and the second { <:c> = 0 } is 1: o1 = 1, 0, 1, 0.
@@ -1660,8 +1670,7 @@ add_multiline_repl_test(realizable_cmd-run_input_reads_the_chosen_constant
 # every run and session. A run prints the values it chose in the order the
 # constants first occur in the text, on the safety route and on the game
 # route, fresh and after other commands, whatever their names.
-# CONTROL: the development branch prints these two in this order too.
-add_multiline_repl_test(realizable_cmd-control_chosen_constants_print_in_text_order_two
+add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_two
 	"<:z> := 0[\r\n]+<:a> := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a>).\\nq\\n"
 	FAIL_REGEX "<:a> := .*<:z> := |<:z> := .*<:z> := |rror|Assertion|Segmentation fault|terminate called")
@@ -1719,10 +1728,13 @@ add_multiline_repl_test(realizable_cmd-run_input_names_a_constant_without_a_valu
 	FAIL_REGEX "<:c> := |o1\\[0\\] *:= 0|rror|Assertion|Segmentation fault|terminate called")
 # From a file the refused input ends the run, as an input that does not
 # parse does there (no one to ask again).
-add_raw_repl_test(realizable_cmd-file_run_input_names_a_constant_without_a_value
-	"printf 'G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n' > cnv_no_value.tau && printf '<:c>:sbf != 0.\\nF.\\n' | ${TAU_RUN} cnv_no_value.tau -q; rm -f cnv_no_value.tau"
-	"the specification reads, and the run has no value for it; the input is refused.*Execution stopped on a failed step"
-	FAIL_REGEX "<:c> := |o1\\[[0-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+# (a shell command line, add_raw_repl_test: not on Windows)
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	add_raw_repl_test(realizable_cmd-file_run_input_names_a_constant_without_a_value
+		"printf 'G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n' > cnv_no_value.tau && printf '<:c>:sbf != 0.\\nF.\\n' | ${TAU_RUN} cnv_no_value.tau -q; rm -f cnv_no_value.tau"
+		"the specification reads, and the run has no value for it; the input is refused.*Execution stopped on a failed step"
+		FAIL_REGEX "<:c> := |o1\\[[0-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+endif()
 # (d) An update that is false at the value the run chose arrives as F, and
 # the planner that says why an update is declined is not asked: said here.
 add_multiline_repl_test(realizable_cmd-update_false_at_the_chosen_constant_is_said

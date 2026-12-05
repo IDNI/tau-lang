@@ -3051,7 +3051,7 @@ closed. Note that when executing a specification containing uninterpreted consta
 they are currently assigned a default value in a suitable way and the specification
 is then executed with those assignments.
 
-A constant is one value for the whole run, which the program chooses once,
+A constant is one value for the whole run, which a run fixes once,
 before the first input. A specification the game decides, one with a
 liveness part or another full LTL operator, keeps each constant as one
 symbol: the game is decided for every value of the constants at once, and
