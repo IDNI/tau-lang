@@ -2786,8 +2786,9 @@ not_atom(x : tau) := ex y y < x && y != 0
 chain(x,y,z) := x < y && y < z
 ```
 
-A head may also hold a constant (`p(0) := F`), a compound term (`p(x') := T`) or
-a repeated parameter (`h(x, x) := T`) beside a catch-all rule. Such a head is
+Beyond the grammar above, a head may also hold a constant (`p(0) := F`), a
+compound term (`p(x') := T`) or a repeated parameter (`h(x, x) := T`) beside a
+catch-all rule. Such a head is
 matched by the text of a call's arguments, so a call whose arguments there are
 constants chooses its rule as written (`p(0)` is `F`, `p(1)` is `T`). A call
 whose argument there holds a variable, bound or free, or a stream read

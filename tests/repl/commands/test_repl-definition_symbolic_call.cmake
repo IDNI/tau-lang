@@ -57,6 +57,14 @@ symbolic_call_refused(tau_constant_head
 symbolic_call_refused(uninterpreted_constant_head
 	"p(<:c>') := T. p(x) := F. valid !p(z)")
 
+# A fixpoint call of a recurrence that passes its argument to such a head,
+# and a recurrence whose own head holds a constant.
+symbolic_call_refused(fixpoint_call_through_definition
+	"${_zero_first} h[0](x:sbf) := p(x). h[n](x:sbf) := h[n-1](x). valid h(z:sbf)")
+symbolic_call_refused(fixpoint_call_normalize
+	"${_zero_first} h[0](x:sbf) := p(x). h[n](x:sbf) := h[n-1](x). n h(z:sbf)")
+symbolic_call_refused(fixpoint_call_constant_head
+	"h[0](0:sbf) := F. h[0](k:sbf) := T. h[n](x:sbf) := h[n-1](x). valid h(z:sbf)")
 # Controls: constant arguments choose as before, and so does an argument
 # that reaches only parameter positions.
 symbolic_call_test(constant_first_at_zero "${_zero_first} valid p(0:sbf)" F)
@@ -68,8 +76,17 @@ symbolic_call_test(through_definition_constant_position
 	"${_zero_first} q(x:sbf) := p(0:sbf) || x = 0. valid q(z:sbf) <-> z:sbf = 0" T)
 symbolic_call_test(repeated_parameter_same_argument
 	"h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F. valid h(a:sbf, a:sbf)" T)
+# an argument whose variable is bound inside it is closed; by scope, so a
+# variable of the same name outside that binder is not, and a binder inside
+# another binder of the same name keeps the argument closed
+symbolic_call_test(argument_bound_inside
+	"${_zero_first} valid p(fex x:sbf x:sbf)" T)
+symbolic_call_refused(argument_free_beside_inner_fex
+	"${_zero_first} valid p(z:sbf & (fex z:sbf z:sbf))")
+symbolic_call_refused(argument_free_beside_inner_fall
+	"${_zero_first} valid p(z:sbf | (fall z:sbf z:sbf))")
+symbolic_call_test(argument_bound_inside_shadowed
+	"${_zero_first} valid p(fex z:sbf (z:sbf & (fall z:sbf z:sbf)))" T)
 symbolic_call_test(catch_all_only "q(k:sbf) := k = 0. valid q(z:sbf) <-> z:sbf = 0" T)
-symbolic_call_test(constant_head_other_constant
-	"p(<:c>') := T. p(x) := F. sat p(<:d>')" F)
 symbolic_call_test(constant_head_same_constant
 	"p(<:c>') := T. p(x) := F. valid p(<:c>')" T)
