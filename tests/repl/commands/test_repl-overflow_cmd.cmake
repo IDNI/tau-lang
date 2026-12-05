@@ -28,7 +28,7 @@ add_repl_test(overflow_cmd-holds_until_the_next
 	"%1: T.*%1: T" REQUIRES bv)
 add_repl_test(overflow_cmd-reset_restores_on
 	"overflow off. reset. sat x:bv[8] + y:bv[8] = z:bv[8] && x = {255}:bv[8] && y = {255}:bv[8] && z = {254}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-refused_with_bv_widening
 	"set bv-widening on. overflow off"
 	"`overflow off` cannot be used while the option bv-widening is true"
@@ -41,16 +41,16 @@ add_repl_test(overflow_cmd-bv_widening_refused_after
 # the width rule
 add_repl_test(overflow_cmd-sum_is_exact
 	"overflow off. sat x:bv[8] + y:bv[8] = (bv[9]) z:bv[8] && x = {255}:bv[8] && y = {255}:bv[8] && z = {254}:bv[8]"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-sum_reaches_510
 	"overflow off. sat x:bv[8] + y:bv[8] = {510}:bv[9] && x = {255}:bv[8] && y = {255}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-cast_down_wraps
 	"overflow off. sat (bv[8]) (x:bv[8] + y:bv[8]) = z:bv[8] && x = {255}:bv[8] && y = {255}:bv[8] && z = {254}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-on_wraps
 	"overflow on. sat x:bv[8] + y:bv[8] = z:bv[8] && x = {255}:bv[8] && y = {255}:bv[8] && z = {254}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-mixed_widths_refused
 	"overflow off. sat x:bv[8] + y:bv[8] = z:bv[8]"
 	"the sides of `x:bv\\[8\\]\\+y:bv\\[8\\] = z:bv\\[8\\]` have widths 9 and 8[.].*Write `\\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z:bv\\[8\\]` to compare modulo 2\\^8, or `x:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\]` to compare exactly"
@@ -67,7 +67,7 @@ add_repl_test(overflow_cmd-untyped_constant_refused
 	"overflow off. n x:bv[8] + {3} = z:bv[9]"
 	"the width of `[{] 3 [}]` is not determined" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-untyped_constant_typed_by_position
-	"overflow off. n x:bv[8] & {3} = z:bv[8]" "%1: .*[{] 3 [}]:bv\\[8\\]"
+	"overflow off. n x:bv[8] & {3} = z:bv[8]" "%1: [^\n]*[{] 3 [}]:bv\\[8\\][^\n]*[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-width_cap_refused
 	"overflow off. n x:bv[800] * y:bv[800] = z:bv[1600]"
@@ -79,16 +79,16 @@ add_repl_test(overflow_cmd-subtraction_refused
 # Shifts (owner, 2 December): only by a written constant for now, `<<` and
 # `>>` alike; `x << {k}` is k bits wider, `x >> {k}` keeps the width.
 add_repl_test(overflow_cmd-shift_left_by_a_constant
-	"overflow off. sat x:bv[3] << {2} = {28}:bv[5] && x = {7}:bv[3]" "%1: T"
+	"overflow off. sat x:bv[3] << {2} = {28}:bv[5] && x = {7}:bv[3]" "%1: T[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-shift_right_by_a_constant
-	"overflow off. sat x:bv[8] >> {2} = {63}:bv[8] && x = {255}:bv[8]" "%1: T"
+	"overflow off. sat x:bv[8] >> {2} = {63}:bv[8] && x = {255}:bv[8]" "%1: T[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-shift_right_past_the_width
-	"overflow off. valid x:bv[2] >> {7} = 0" "%1: T" REQUIRES bv)
+	"overflow off. valid x:bv[2] >> {7} = 0" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-shift_left_typed_amount
 	"overflow off. sat x:bv[8] << {3}:bv[8] = {2040}:bv[11] && x = {255}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_a_variable_refused
 	"overflow off. n x:bv[8] << y:bv[8] = z:bv[8]"
 	"only a constant amount is supported for now" ${_err} REQUIRES bv)
@@ -114,14 +114,15 @@ add_repl_test(overflow_cmd-shift_by_a_constant_sum_refused
 	"overflow off. sat (bv[4]) (1:bv[1] << (1:bv[1] + 1:bv[1])) = {4}:bv[4]"
 	"Write the amount as one number" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_a_variable_under_on_unchanged
-	"n (bv[16]) (x:bv[8] << y:bv[8]) = z:bv[16]" "%1: " REQUIRES bv)
+	"n (bv[16]) (x:bv[8] << y:bv[8]) = z:bv[16]"
+	"%1: [(]bv\\[16\\][)] [(]x<<y[)] = z[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-term_quantifier
 	"overflow off. normalize G ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])."
-	": T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-valid_off
-	"overflow off. valid all x:bv[8] ((bv[9]) x <= x + x)" "%1: T" REQUIRES bv)
+	"overflow off. valid all x:bv[8] ((bv[9]) x <= x + x)" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-valid_on
-	"overflow on. valid all x:bv[8] (x <= x + x)" "%1: F" REQUIRES bv)
+	"overflow on. valid all x:bv[8] (x <= x + x)" "%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-solve_exact_product
 	"overflow off. solve x:bv[8] * {16}:bv[8] = {0}:bv[16] && x != {0}:bv[8]"
 	"no solution" REQUIRES bv)
@@ -129,7 +130,7 @@ add_repl_test(overflow_cmd-normalize_prints_the_casts
 	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8]"
 	"%1: \\(bv\\[9\\]\\) x\\+\\(bv\\[9\\]\\) y = \\(bv\\[9\\]\\) z" REQUIRES bv)
 add_repl_test(overflow_cmd-normalize_folds_at_the_width
-	"overflow off. n {16}:bv[8] * {16}:bv[8] <= {200}:bv[16]" "%1: F"
+	"overflow off. n {16}:bv[8] * {16}:bv[8] <= {200}:bv[16]" "%1: F[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-normalize_folds_the_sum
 	"overflow off. n {200}:bv[8] + {100}:bv[8]" "%1: [{] 300 [}]:bv\\[9\\]"
@@ -140,32 +141,32 @@ add_repl_test(overflow_cmd-normalize_twice
 	REQUIRES bv)
 add_repl_test(overflow_cmd-instantiate_then_normalize
 	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8]. i %1 [x / {255}:bv[8], y / {255}:bv[8], z / {254}:bv[8]]. n %"
-	"%2: F" REQUIRES bv)
+	"%2: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-realizable_exact
 	"overflow off. realizable always (o1[t]:bv[8] = {1}:bv[8] && i1[t]:bv[8] * {2}:bv[8] >= (bv[16]) i1[t]:bv[8])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-realizable_on_wraps
 	"overflow on. realizable always (o1[t]:bv[8] = {1}:bv[8] && i1[t]:bv[8] * {2}:bv[8] >= i1[t]:bv[8])"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 # widths learned in another atom, also backward through a product
 add_repl_test(overflow_cmd-width_from_another_atom
 	"overflow off. sat x + {1}:bv[8] = y && x = {3}:bv[8] && y = {4}:bv[9]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-width_back_through_a_product
 	"overflow off. sat ex x (y:bv[16] = x * {2}:bv[8] && x = {200}:bv[8]) && y = {400}:bv[16]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-variable_annotated_elsewhere_in_the_atom
-	"overflow off. sat x:bv[8] + x = (bv[9]) x && x = {0}:bv[8]" "%1: T" REQUIRES bv)
+	"overflow off. sat x:bv[8] + x = (bv[9]) x && x = {0}:bv[8]" "%1: T[\r\n]" REQUIRES bv)
 # division, remainder and right shift keep what they must
 add_repl_test(overflow_cmd-division_by_a_wider_divisor
 	"overflow off. sat x:bv[8] / y:bv[16] = {1}:bv[8] && x = {255}:bv[8] && y = {256}:bv[16]"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-remainder_has_the_divisor_width
 	"overflow off. sat x:bv[16] % y:bv[8] = {44}:bv[8] && x = {300}:bv[16] && y = {128}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-min_takes_the_wider
 	"overflow off. sat min(x:bv[8], y:bv[16]) = {300}:bv[16] && x = {255}:bv[8]"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 
 # A block keeps the mode it is written in.
 add_repl_test(overflow_cmd-constant_off_in_on_session
@@ -179,16 +180,16 @@ add_repl_test(overflow_cmd-constant_takes_the_session_mode
 	REQUIRES bv)
 add_repl_test(overflow_cmd-definition_off_used_on
 	"overflow off. h(a:bv[8], b:bv[8]) := a + b > (bv[9]) a. overflow on. valid all x:bv[8] all y:bv[8] (y != {0}:bv[8] -> h(x, y))"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-definition_on_used_off
 	"overflow on. h(a:bv[8], b:bv[8]) := a + b > a. overflow off. valid all x:bv[8] all y:bv[8] (y != {0}:bv[8] -> h(x, y))"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-history_on_used_off
 	"n x:bv[8] + y:bv[8] = z:bv[8]. overflow off. sat (%1) && x = {255}:bv[8] && y = {1}:bv[8] && z = {0}:bv[8]"
 	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-history_off_used_off
 	"overflow off. n x:bv[8] + y:bv[8] = z:bv[9]. sat (%1) && x = {255}:bv[8] && y = {255}:bv[8] && z = {510}:bv[9]"
-	"%2: T" REQUIRES bv)
+	"%2: T[\r\n]" REQUIRES bv)
 
 # Functions (owner, 2 December): a function is a Boolean function, of one
 # type for its result and its parameters, and under `overflow off` it cannot
@@ -227,22 +228,22 @@ add_repl_test(overflow_cmd-function_arithmetic_under_on_unchanged
 	REQUIRES bv)
 add_repl_test(overflow_cmd-function_from_on_used_off
 	"f(x:bv[8]) := x + x. overflow off. n f({255}:bv[8]) = {254}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_does_arithmetic
 	"overflow off. p(a:bv[8], r:bv[16]) := a * a = r. sat p({255}:bv[8], {65025}:bv[16])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_with_a_cast
 	"overflow off. p(x:bv[8], r:bv[8]) := (bv[8]) (x + {1}:bv[4]) = r. sat p({255}:bv[8], {0}:bv[8])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_divisor_zero
 	"overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r. sat p({0}:bv[8], {5}:bv[8])"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_divisor_nonzero
 	"overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r. sat p({2}:bv[8], {1}:bv[8])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_divisor_zero_from_off_used_on
 	"overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r. overflow on. sat p({0}:bv[8], {5}:bv[8])"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-function_width_from_a_call
 	"overflow off. f(a:bv[8]) := a. n f(x:bv[8]) + y:bv[8] = z:bv[9]"
 	"%1: \\(bv\\[9\\]\\) x\\+\\(bv\\[9\\]\\) y = z" REQUIRES bv)
@@ -254,15 +255,15 @@ add_repl_test(overflow_cmd-argument_wider_than_parameter
 # Division and remainder by zero: no value, so the atom is false and its
 # negation true; `overflow on` keeps the machine result.
 add_repl_test(overflow_cmd-division_by_zero_false
-	"overflow off. sat y:bv[8] = 0 && x:bv[8] / y = 0" "%1: F" REQUIRES bv)
+	"overflow off. sat y:bv[8] = 0 && x:bv[8] / y = 0" "%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-division_by_zero_negation_true
-	"overflow off. sat y:bv[8] = 0 && !(x:bv[8] / y = 0)" "%1: T" REQUIRES bv)
+	"overflow off. sat y:bv[8] = 0 && !(x:bv[8] / y = 0)" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-division_by_nonzero_unchanged
-	"overflow off. sat x:bv[8] / {2}:bv[8] = {3}:bv[8] && x = {7}:bv[8]" "%1: T" REQUIRES bv)
+	"overflow off. sat x:bv[8] / {2}:bv[8] = {3}:bv[8] && x = {7}:bv[8]" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-remainder_by_zero_under_on
-	"sat y:bv[8] = 0 && x:bv[8] % y = x" "%1: T" REQUIRES bv)
+	"sat y:bv[8] = 0 && x:bv[8] % y = x" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-remainder_by_untyped_zero
-	"overflow off. sat {5}:bv[8] % 0 = {5}:bv[8]" "%1: F" REQUIRES bv)
+	"overflow off. sat {5}:bv[8] % 0 = {5}:bv[8]" "%1: F[\r\n]" REQUIRES bv)
 
 # ---- first review of claude-bv-typed-widths ------------------------------
 # a head type is the result type; a parameter without a type is an error
@@ -283,30 +284,30 @@ add_repl_test(overflow_cmd-review1_bare_cast_mixed_widths
 	"have widths 9 and 8" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_bare_cast_keeps_the_width
 	"overflow off. valid ((bv) {200}:bv[8]) + {100}:bv[8] = {300}:bv[9]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_term_quantifier_binder_width
 	"overflow off. n fex x:bv[8] (x * y:bv[8])"
 	"has width 16, but its position needs width 8" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_binders_in_separate_scopes
 	"overflow off. sat (ex x (x = {42}:bv[8])) && (ex x (x = {1000}:bv[16]))"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_long_inference_chain
 	"overflow off. sat x1 = x2 && x2 = x3 && x3 = x4 && x4 = x5 && x5 = x6 && x6 = x7 && x7 = x8 && x8 = x9 && x9 = x10 && x10 = {5}:bv[8] && x1 + {1}:bv[8] = {6}:bv[9]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_heads_differ_in_offsets
 	"overflow off. f[0](b:bv[16]) := b. f(a:bv[8]) := a. n f[0]({1}:bv[16]) = {1}:bv[16]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_boolean_term_of_constants
 	"overflow off. n x:bv[8] & ({1} | {2}) = y:bv[8]"
-	"%1: .*[{] 3 [}]:bv\\[8\\]" REQUIRES bv)
+	"%1: [^\n]*[{] 3 [}]:bv\\[8\\][^\n]*[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_invalid_width
 	"overflow off. n x:bv[65536] = {5}:bv[8]"
 	"Incompatible type information in x" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_plus_zero_is_identity
-	"overflow off. valid x:bv[8] + 0 = x" "%1: T" REQUIRES bv)
+	"overflow off. valid x:bv[8] + 0 = x" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_zero_operands
 	"overflow off. valid x:bv[8] * 0 = 0 && (x:bv[8] | 0) = x && (x:bv[8] & 0) = 0"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_zero_shift_has_no_type
 	"overflow off. n 0 << {3}" "is not determined" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_zero_minus_zero
@@ -317,7 +318,7 @@ add_repl_test(overflow_cmd-review1_remainder_by_zero_alone
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_history_in_a_formula
 	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8]. sat (%1) && T"
-	"%2: T" REQUIRES bv)
+	"%2: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_lowered_text_is_typed_again
 	"overflow off. n (bv[9]) x:bv[8]+(bv[9]) y:bv[8] = (bv[9]) z:bv[8]"
 	"have widths 10 and 9" ${_err} REQUIRES bv)
@@ -327,7 +328,7 @@ add_repl_test(overflow_cmd-review1_instantiation_out_of_domain
 	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_inferred_tau_constant_on_the_line
 	"overflow off. n { all x:bv[8] (x+x >= x+{0}:bv[8]) } = 1:tau"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- second review ---------------------------------------------------------
 add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
@@ -354,7 +355,7 @@ add_repl_test(overflow_cmd-review2_compound_substitution
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review2_largest_cap
 	"set bv-max-width 18446744073709551615. overflow off. sat {128}:bv[8] << 1:bv[2] = {1024}:bv[11]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_complements_of_zero
 	"overflow off. valid (0 !& 0) = 1:bv[8]. valid (0 & 0)' = 1:bv[8]. valid (0 !| 0) = 1:bv[8]. valid (0 !^ 0) = 1:bv[8]"
 	"%1: T.*%1: T.*%1: T.*%1: T" REQUIRES bv)
@@ -368,10 +369,10 @@ add_repl_test(overflow_cmd-review2_term_quantifier_of_zero
 	"Incompatible type information in x" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review2_definition_parameter_scope
 	"overflow off. p(x:bv[8]) := x = {0}:bv[8]. sat x = {256}:bv[16]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_alternating_binders
 	"overflow off. sat ex x ((x+0={1}:bv[8]) && ex y (x=y && ex x (x=y && ex y (x=y && ex x (x=y && ex y (x=y && y={1}:bv[8]))))))"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_quantifier_body_cast_down
 	"overflow off. n fex x:bv[8] ((bv[8]) ((bv[16]) x:bv[8] * (bv[16]) y:bv[8]))"
 	"%1: fex x \\(bv\\[8\\]\\)" REQUIRES bv)
@@ -380,7 +381,7 @@ add_repl_test(overflow_cmd-review2_quantifier_body_wider_than_binder
 	"has width 32, but its position needs width 16" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review2_history_off_round_trip
 	"overflow off. n x:bv[8] + y:bv[8] = z:bv[9]. sat (%1) && x = {255}:bv[8] && y = {255}:bv[8] && z = {510}:bv[9]"
-	"%2: T" REQUIRES bv)
+	"%2: T[\r\n]" REQUIRES bv)
 
 # ---- third review ---------------------------------------------------------
 add_repl_test(overflow_cmd-review3_identity_without_width
@@ -390,7 +391,7 @@ add_repl_test(overflow_cmd-review3_complement_factors_have_no_width
 	"overflow off. valid (0 !& 0) * (0 !& 0) = {1}:bv[8]"
 	"is not determined" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_directive_on_the_same_line
-	"overflow off. overflow on. valid x:bv[8]+x:bv[8] = x:bv[8]" "%1: F"
+	"overflow off. overflow on. valid x:bv[8]+x:bv[8] = x:bv[8]" "%1: F[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review3_function_divisor_zero
 	"overflow off. f(y:bv[8]) := {5}:bv[8] % y. sat f({0}:bv[8]) = {5}:bv[8]"
@@ -400,16 +401,16 @@ add_repl_test(overflow_cmd-review3_indexed_function_divisor_zero
 	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_predicate_argument_divisor_zero
 	"overflow off. p(y:bv[8]) := y = {5}:bv[8]. sat p({5}:bv[8] % 0)"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review3_predicate_argument_divisor_zero_negated
 	"overflow off. p(y:bv[8]) := y = {5}:bv[8]. sat !p({5}:bv[8] % 0)"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review3_undefined_history_entry
 	"overflow off. n {5}:bv[8] % 0. n x:bv[8] = {5}:bv[8]. i %2 [x / %1]"
 	"divides by 0, so it has no value" FAIL_REGEX "%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review3_predicate_kept_from_on
 	"p(x:bv[8],y:bv[8]) := x%y=x. overflow off. valid p({5}:bv[8],{0}:bv[8])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review3_divisor_bound_by_a_term_quantifier
 	"overflow off. sat y:bv[8] = 0 && (fex y:bv[8] (0:bv[8] % y)) = 0:bv[8]"
 	"depends on the variable of a term quantifier" ${_err} REQUIRES bv)
@@ -430,19 +431,19 @@ add_repl_test(overflow_cmd-review3_no_mark_in_messages
 # inference, and carried on the typed tree as casts
 add_repl_test(overflow_cmd-c04_02_or_with_complement_of_a_sum
 	"overflow off. sat ex x (((x:bv[8] + x) | (x + x)') > {255}:bv[9])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-c04_02_xor_with_complement_of_a_sum
 	"overflow off. sat ex x (((x:bv[8] + x) ^ (x + x)') > {255}:bv[9])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-c06_01_qelim_is_exact
-	"overflow off. qelim ex x:bv[8] (x + {1}:bv[8] = {0}:bv[9])" "%1: F"
+	"overflow off. qelim ex x:bv[8] (x + {1}:bv[8] = {0}:bv[9])" "%1: F[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-c06_01_qelim_keeps_the_sum_exact
 	"overflow off. qelim ex x:bv[9] (x = y:bv[8] + z:bv[8] && x > {5}:bv[9])"
 	"%1: [{] 5 [}]:bv\\[9\\] < \\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z" REQUIRES bv)
 add_repl_test(overflow_cmd-c21_01_guarded_quotient_valid
 	"overflow off. valid all x all y (y != {0}:bv[3] -> (x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[4])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-c21_01_zero_divisor_constant_and_variable_agree
 	"overflow off. valid all x ((x:bv[3] / {0}:bv[3]) + {1}:bv[3] >= {1}:bv[4]). valid all x all y ((x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[4])"
 	"%1: F.*%1: F" REQUIRES bv)
@@ -451,7 +452,7 @@ add_repl_test(overflow_cmd-c22_01_and_over_a_sum_terminates
 	"%1: [{] 15 [}]:bv\\[9\\] \\(\\(bv\\[9\\]\\) x\\+\\(bv\\[9\\]\\) y\\) = z" REQUIRES bv)
 add_repl_test(overflow_cmd-c22_02_cast_sum_with_a_constant
 	"overflow off. sat ex x:bv[8] ((bv[16]) x + { 65535 }:bv[16] < { 10 }:bv[17])"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-c22_03_complement_does_not_depend_on_folds
 	"overflow off. sat ex x:bv[2] ex y:bv[2] (((x + y) ^ (x + y))' > { 3 }:bv[3]). sat ex x:bv[2] ex y:bv[2] ex s:bv[2] (s = x && ((x + y) ^ (s + y))' > { 3 }:bv[3])"
 	"%1: T.*%1: T" REQUIRES bv)
@@ -463,7 +464,7 @@ add_repl_test(overflow_cmd-c22_08_qelim_and_sat_agree
 	"%1: T.*%1: T" REQUIRES bv)
 add_repl_test(overflow_cmd-c12_02_realizable_sum_output
 	"overflow off. realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[9])"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- review of 34cb063d4 (runs/codex/review-overflow-inference.md) -------
 # 1. a capture in a stream offset is an index, not a rule pattern: the sum
@@ -473,12 +474,12 @@ add_repl_test(overflow_cmd-c12_02_realizable_sum_output
 if(NOT CMAKE_HOST_WIN32)
 	add_repl_test(overflow_cmd-review4_capture_in_an_offset
 		"overflow off. p[\\$k]() := (bv[3]) ({3}:bv[2] + {1}:bv[2]) = (bv[3]) (0:bv[2] & i1[\\$k]:bv[2]). sat p[0]()"
-		"%1: F" REQUIRES bv)
+		"%1: F[\r\n]" REQUIRES bv)
 endif()
 # exact trees are not widened again by the legacy pass
 add_repl_test(overflow_cmd-review4_no_widening_after_exact_typing
 	"overflow off. p(x:bv[2],y:bv[2],z:bv[3]) := (x+y)' <= z. overflow on. set bv-widening on. valid all a:bv[2] all b:bv[2] ex c:bv[3] p(a,b,c)"
-	"%1: T" FAIL_REGEX "%1: F|cannot be on" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|cannot be on" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_no_widening_in_a_constant
 	"n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
 	"%1: 1" FLAGS --bv-widening true FAIL_REGEX "%1: 0|cannot be" REQUIRES bv)
@@ -503,9 +504,9 @@ add_repl_test(overflow_cmd-review4_cap_on_every_width
 	"over the cap bv-max-width = 2" ${_err} REQUIRES bv)
 # 2. widths
 add_repl_test(overflow_cmd-review4_square_width
-	"overflow off. sat x * x = {9}:bv[4]" "%1: T" REQUIRES bv)
+	"overflow off. sat x * x = {9}:bv[4]" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_term_binder_is_its_own_variable
-	"overflow off. sat (fex x:bv[2] x) + x:bv[3] = {4}:bv[4]" "%1: T"
+	"overflow off. sat (fex x:bv[2] x) + x:bv[3] = {4}:bv[4]" "%1: T[\r\n]"
 	REQUIRES bv)
 # 3. zero divisors
 add_repl_test(overflow_cmd-review4_zero_width_side_keeps_its_guard
@@ -525,12 +526,12 @@ add_repl_test(overflow_cmd-review4_history_division_from_on_refused
 # sum of two 2-bit numbers never reaches 7
 add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. overflow on. sat (%1) && z={7}:bv[3]"
-	"%2: F" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
 
 # ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
 add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
 	"overflow off. p(y:bv[2]) := T. q(x:bv[2]) := p({2}:bv[2] % x). sat q(0:bv[2])"
-	"%1: F" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review5_dividing_head_pattern_refused
 	"overflow off. p({2}:bv[2] % 0:bv[2]) := T"
 	"a definition head may not divide" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
@@ -541,13 +542,13 @@ add_repl_test(overflow_cmd-review5_huge_left_shift_over_the_cap
 	"overflow off. n x:bv[2] << {99999999999999999999999}"
 	"over the cap bv-max-width" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review5_huge_right_shift_is_zero
-	"overflow off. valid x:bv[2] >> {99999999999999999999999} = 0" "%1: T"
+	"overflow off. valid x:bv[2] >> {99999999999999999999999} = 0" "%1: T[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review5_right_shift_needs_arithmetic
 	"overflow off. n x:sbf >> {1}" "has no arithmetic operations" ${_err}
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review5_right_shift_past_the_cap
-	"set bv-max-width 2. overflow off. valid x:bv[2] >> {4} = 0" "%1: T"
+	"set bv-max-width 2. overflow off. valid x:bv[2] >> {4} = 0" "%1: T[\r\n]"
 	REQUIRES bv)
 # `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
 # host has no shell to unescape it
@@ -562,27 +563,27 @@ endif()
 if(NOT CMAKE_HOST_WIN32)
 	add_repl_test(overflow_cmd-review5_capture_in_an_offset_constant_shift
 		"overflow off. p[\\$k]() := (bv[3]) ({2}:bv[2] << {1}:bv[2]) = (bv[3]) (0:bv[2] & i1[\\$k]:bv[2]). sat p[0]()"
-		"%1: F" REQUIRES bv)
+		"%1: F[\r\n]" REQUIRES bv)
 endif()
 add_repl_test(overflow_cmd-review5_parameter_types_across_a_directive
 	"n { f(x:bv[2]) := x. overflow off. f(0) = 0:bv[2] }:tau" "%1: 1"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review5_long_reverse_chain
 	"overflow off. sat x70 + {1}:bv[1] = x71 && x69 + {1}:bv[1] = x70 && x68 + {1}:bv[1] = x69 && x67 + {1}:bv[1] = x68 && x66 + {1}:bv[1] = x67 && x65 + {1}:bv[1] = x66 && x64 + {1}:bv[1] = x65 && x63 + {1}:bv[1] = x64 && x62 + {1}:bv[1] = x63 && x61 + {1}:bv[1] = x62 && x60 + {1}:bv[1] = x61 && x59 + {1}:bv[1] = x60 && x58 + {1}:bv[1] = x59 && x57 + {1}:bv[1] = x58 && x56 + {1}:bv[1] = x57 && x55 + {1}:bv[1] = x56 && x54 + {1}:bv[1] = x55 && x53 + {1}:bv[1] = x54 && x52 + {1}:bv[1] = x53 && x51 + {1}:bv[1] = x52 && x50 + {1}:bv[1] = x51 && x49 + {1}:bv[1] = x50 && x48 + {1}:bv[1] = x49 && x47 + {1}:bv[1] = x48 && x46 + {1}:bv[1] = x47 && x45 + {1}:bv[1] = x46 && x44 + {1}:bv[1] = x45 && x43 + {1}:bv[1] = x44 && x42 + {1}:bv[1] = x43 && x41 + {1}:bv[1] = x42 && x40 + {1}:bv[1] = x41 && x39 + {1}:bv[1] = x40 && x38 + {1}:bv[1] = x39 && x37 + {1}:bv[1] = x38 && x36 + {1}:bv[1] = x37 && x35 + {1}:bv[1] = x36 && x34 + {1}:bv[1] = x35 && x33 + {1}:bv[1] = x34 && x32 + {1}:bv[1] = x33 && x31 + {1}:bv[1] = x32 && x30 + {1}:bv[1] = x31 && x29 + {1}:bv[1] = x30 && x28 + {1}:bv[1] = x29 && x27 + {1}:bv[1] = x28 && x26 + {1}:bv[1] = x27 && x25 + {1}:bv[1] = x26 && x24 + {1}:bv[1] = x25 && x23 + {1}:bv[1] = x24 && x22 + {1}:bv[1] = x23 && x21 + {1}:bv[1] = x22 && x20 + {1}:bv[1] = x21 && x19 + {1}:bv[1] = x20 && x18 + {1}:bv[1] = x19 && x17 + {1}:bv[1] = x18 && x16 + {1}:bv[1] = x17 && x15 + {1}:bv[1] = x16 && x14 + {1}:bv[1] = x15 && x13 + {1}:bv[1] = x14 && x12 + {1}:bv[1] = x13 && x11 + {1}:bv[1] = x12 && x10 + {1}:bv[1] = x11 && x9 + {1}:bv[1] = x10 && x8 + {1}:bv[1] = x9 && x7 + {1}:bv[1] = x8 && x6 + {1}:bv[1] = x7 && x5 + {1}:bv[1] = x6 && x4 + {1}:bv[1] = x5 && x3 + {1}:bv[1] = x4 && x2 + {1}:bv[1] = x3 && x1 + {1}:bv[1] = x2 && x1 = {0}:bv[8]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- review of 7eac1aaef (runs/codex/review-overflow-inference-3.md) -----
 # divisor guards belong to their source occurrence: two atoms that lower to
 # one tree keep their own conditions
 add_repl_test(overflow_cmd-review6_equal_lowered_atoms_keep_their_guards
 	"overflow off. valid (0 / x:bv[2] = 0) || (0 / (x:bv[2]') = 0)"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_malformed_literal_at_width_zero
 	"overflow off. sat 0 / {4}:bv[2] = 0"
 	"Unable to parse [{] 4 [}].*bv\\[2\\]" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review6_deferred_cast_under_a_binder
 	"overflow off. valid (fex x:bv[3] (bv[3]) (x | x')) + (x:bv[2] & 0:bv[2]) = {7}:bv[4]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 # exact trees carry their mark: the legacy widening leaves them alone, with
 # no session-wide latch either way
 add_repl_test(overflow_cmd-review6_widening_after_a_same_line_reset
@@ -601,10 +602,10 @@ add_repl_test(overflow_cmd-review6_history_off_used_off
 	"%2: T.*%2: T" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_history_off_used_off_at_the_cap
 	"set bv-max-width 3. overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. sat (%1) && z={6}:bv[3]"
-	"%2: T" REQUIRES bv)
+	"%2: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_history_no_arithmetic_both_modes
 	"n x:bv[2] = y:bv[2]. overflow off. sat (%1) && x = {1}:bv[2] && y = {1}:bv[2]"
-	"%2: T" REQUIRES bv)
+	"%2: T[\r\n]" REQUIRES bv)
 # finishing the partial fixes
 if(NOT CMAKE_HOST_WIN32)
 	add_repl_test(overflow_cmd-review6_capture_term_with_arithmetic_refused
@@ -616,9 +617,9 @@ add_repl_test(overflow_cmd-review6_zero_divisor_in_hexadecimal
 	"overflow off. n (bv[2]) ({5}:bv[3] % {0X0}:bv[3])"
 	"divides by 0, so it has no value" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review6_shift_of_a_shift
-	"overflow off. sat (x << {1}) << {1} = {4}:bv[4]" "%1: T" REQUIRES bv)
+	"overflow off. sat (x << {1}) << {1} = {4}:bv[4]" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_cube_width
-	"overflow off. sat (x*x)*x = {27}:bv[6]" "%1: T" REQUIRES bv)
+	"overflow off. sat (x*x)*x = {27}:bv[6]" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_binder_width_out_of_range
 	"overflow off. n (fex x:bv[65536] (x & {1}:bv[2])) + {1}:bv[2]"
 	"whose width is not a width the type can have" ${_err} REQUIRES bv)
@@ -629,7 +630,7 @@ add_repl_test(overflow_cmd-review6_shift_amount_over_the_cap
 	"over the cap bv-max-width = 2" FLAGS --bv-max-width 2 ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
 	"overflow off. sat x:bv[2] << {0X2} = {12}:bv[4] && x = {3}:bv[2]"
-	"%1: T" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- review of 658c8b5d8 (runs/codex/review-overflow-inference-4.md) -----
 # Each case matches the numbered result it tests and fails on the wrong
@@ -639,17 +640,17 @@ set(_bad "Error|holds arithmetic|not determined|cannot be")
 # too: printed, it lost the width of its binder
 add_repl_test(overflow_cmd-review7_history_binder_width_under_on
 	"overflow off. all x:bv[1] (x=0 || x=1). overflow on. valid (%1) && T"
-	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 # 2a. the directive inside a tau constant makes its entry exact: spliced,
 # not printed without the directive and read again with widening
 add_repl_test(overflow_cmd-review7_history_constant_with_a_directive
 	"{overflow off. ex x ex z (x={1}:bv[2] && z={5}:bv[3] && (x+x)' <= z)}:tau = 1. set bv-widening on. valid (%1) && T"
-	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 # 2b. min and max mean the same in both modes; the whole-argument use of
 # an entry is checked like the use inside a formula
 add_repl_test(overflow_cmd-review7_history_min_in_both_modes
 	"min(x:bv[2],y:bv[2])=z:bv[2]. overflow off. sat (%1) && T"
-	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_refused
 	"x:bv[2]/y:bv[2]={3}:bv[2] && y=0. overflow off. sat %1"
 	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:"
@@ -657,20 +658,20 @@ add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_refused
 # the same entry under `overflow on` is the modular formula: x/0 is all ones
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_on
 	"x:bv[2]/y:bv[2]={3}:bv[2] && y=0. sat %1"
-	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 # an exact entry over the members of a tuple, flattened, keeps its mark:
 # the widening leaves it alone
 add_repl_test(overflow_cmd-review7_history_tuple_members_under_widening
 	"type P = {a: bv[2], b: bv[2]}. overflow off. all p:P ex z:bv[3] ((p.a + p.b)' <= z). overflow on. set bv-widening on. valid (%1) && T"
-	"%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 # 1a. a divisor condition belongs to its occurrence: an equal subtree under
 # another binder (x of another width) does not get it
 add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder
 	"overflow off. sat (ex x:bv[1] (0/(x >> {1})=0)) || (ex x:bv[2] (0/(x >> {1})=0))"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder_valid
 	"overflow off. valid (ex x:bv[2] (0/(x >> {1})=0)) <-> !(ex x:bv[1] (0/(x >> {1})=0))"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 # 1b. a term on its own that divides by what can be 0 has no formula for
 # that condition: refused, so no partial term reaches a substitution
 add_repl_test(overflow_cmd-review7_standalone_partial_term_refused
@@ -682,7 +683,7 @@ add_repl_test(overflow_cmd-review7_standalone_division_by_a_constant
 # 3a. the binder types reach a cast inside a cast
 add_repl_test(overflow_cmd-review7_cast_in_a_cast_under_a_binder
 	"overflow off. valid (fex x:bv[3] (bv[3]) ((bv[3]) (x|x'))) + {0}:bv[2] = {7}:bv[4]"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 # 3b. the unique-width search has no cutoff below the widths that matter
 add_repl_test(overflow_cmd-review7_cube_past_256_bits
 	"overflow off. solve (x*x)*x={27}:bv[771]"
@@ -720,7 +721,7 @@ add_repl_test(overflow_cmd-review7_refused_directive_leaves_on_same_line
 # both divisor conditions are there, each on its own atom
 add_repl_test(overflow_cmd-review7_equal_lowered_atoms_each_guard
 	"overflow off. valid ((0 / x:bv[2] = 0) && (0 / (x:bv[2]') = 0)) <-> (x != 0 && x != {3}:bv[2])"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 # the solution names the width
 add_repl_test(overflow_cmd-review7_shift_of_a_shift_width
 	"overflow off. solve (x << {1}) << {1} = {4}:bv[4]"
@@ -732,12 +733,12 @@ add_repl_test(overflow_cmd-review7_cube_width
 # the backward step types them
 add_repl_test(overflow_cmd-review7_backward_shift_two_variables
 	"overflow off. sat ((x << {1}) << {1}) | ((y << {1}) << {1}) = {12}:bv[4]"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 # 31 nested divisions: the guard walk visits each divisor once (twice per
 # level would be 2^31 visits)
 add_repl_test(overflow_cmd-review7_nested_divisions_linear
 	"overflow off. valid x:bv[2] / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / (x / {1}:bv[2])))))))))))))))))))))))))))))) = x || x = 0"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 # refusal tests with their accepted neighbour, so that refusing too much
 # fails too
 add_repl_test(overflow_cmd-review7_binder_width_in_range_accepted
@@ -745,7 +746,7 @@ add_repl_test(overflow_cmd-review7_binder_width_in_range_accepted
 	"%1: [{] 2 [}]:bv\\[3\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_shift_amount_at_the_cap_accepted
 	"overflow off. valid x:bv[2] >> 0:bv[2] = x"
-	"%1: T" FLAGS --bv-max-width 2 FAIL_REGEX "%1: F|${_bad}|over the cap"
+	"%1: T[\r\n]" FLAGS --bv-max-width 2 FAIL_REGEX "%1: F|${_bad}|over the cap"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review7_nonzero_hexadecimal_divisor_accepted
 	"overflow off. n (bv[2]) ({5}:bv[3] % {0X2}:bv[3])"
@@ -754,14 +755,14 @@ add_repl_test(overflow_cmd-review7_nonzero_hexadecimal_divisor_accepted
 # the width rule inserts
 add_repl_test(overflow_cmd-review7_shadowed_binder_in_a_sum
 	"overflow off. sat ex y:bv[3] (y = {6}:bv[3] && ex y:bv[2] (y+y = {6}:bv[3]))"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}|Incompatible" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}|Incompatible" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_shadowed_binder_in_a_written_cast
 	"overflow off. sat ex y:bv[3] (y = {6}:bv[3] && ex y:bv[2] ((bv[3]) y = {3}:bv[3]))"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}|Incompatible" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}|Incompatible" REQUIRES bv)
 # the same under `overflow on`, with a written cast (devel refused it)
 add_repl_test(overflow_cmd-review7_shadowed_binder_under_on
 	"sat ex y:bv[3] (ex y:bv[2] ((bv[3]) y:bv[2] = {3}:bv[3]))"
-	"%1: T" FAIL_REGEX "%1: F|${_bad}|Incompatible|no tree" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}|Incompatible|no tree" REQUIRES bv)
 # history in both modes, direct and inside a formula, and after `reset`:
 # `x + 1 = 0` at bv[2] holds at x = 3 when it wraps, never when exact
 add_repl_test(overflow_cmd-review7_history_on_used_on
