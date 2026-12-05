@@ -1667,8 +1667,7 @@ add_multiline_repl_test(realizable_cmd-run_input_reads_the_chosen_constant
 # every run and session. A run prints the values it chose in the order the
 # constants first occur in the text, on the safety route and on the game
 # route, fresh and after other commands, whatever their names.
-# CONTROL: the development branch prints these two in this order too.
-add_multiline_repl_test(realizable_cmd-control_chosen_constants_print_in_text_order_two
+add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_two
 	"<:z> := 0[\r\n]+<:a> := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:z> && o2[t]:sbf = <:a>).\\nq\\n"
 	FAIL_REGEX "<:a> := .*<:z> := |<:z> := .*<:z> := |rror|Assertion|Segmentation fault|terminate called")
@@ -1726,10 +1725,13 @@ add_multiline_repl_test(realizable_cmd-run_input_names_a_constant_without_a_valu
 	FAIL_REGEX "<:c> := |o1\\[0\\] *:= 0|rror|Assertion|Segmentation fault|terminate called")
 # From a file the refused input ends the run, as an input that does not
 # parse does there (no one to ask again).
-add_raw_repl_test(realizable_cmd-file_run_input_names_a_constant_without_a_value
-	"printf 'G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n' > cnv_no_value.tau && printf '<:c>:sbf != 0.\\nF.\\n' | ${TAU_RUN} cnv_no_value.tau -q; rm -f cnv_no_value.tau"
-	"the specification reads, and the run has no value for it; the input is refused.*Execution stopped on a failed step"
-	FAIL_REGEX "<:c> := |o1\\[[0-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+# (a shell command line, add_raw_repl_test: not on Windows)
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	add_raw_repl_test(realizable_cmd-file_run_input_names_a_constant_without_a_value
+		"printf 'G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n' > cnv_no_value.tau && printf '<:c>:sbf != 0.\\nF.\\n' | ${TAU_RUN} cnv_no_value.tau -q; rm -f cnv_no_value.tau"
+		"the specification reads, and the run has no value for it; the input is refused.*Execution stopped on a failed step"
+		FAIL_REGEX "<:c> := |o1\\[[0-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+endif()
 # (d) An update that is false at the value the run chose arrives as F, and
 # the planner that says why an update is declined is not asked: said here.
 add_multiline_repl_test(realizable_cmd-update_false_at_the_chosen_constant_is_said
