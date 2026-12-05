@@ -1843,6 +1843,27 @@ static result<std::optional<solution<node>>> omcat_solve_verified(
 	return r.with_value(std::move(s));
 }
 
+// Whether every ordering atom is T under the solution: substitution folds a
+// ground comparison to T or F at construction (the owning BA's wff_lt
+// hooks), so an atom that is violated, undecided or not ground is not T.
+template <NodeType node>
+static result<bool> ordering_atoms_hold(const inequality_system<node>& ords,
+	const solution<node>& sol)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	for (tref ord : ords) {
+		TAU_TRY(tref value, bf_reduce_canonical<node>()(
+			rewriter::replace<node>(ord, sol)));
+		if (!tau::get(value).equals_T()) {
+			LOG_DEBUG << "Ordering atom not T on the solution: "
+				<< LOG_FM(ord);
+			return r.with_value(false);
+		}
+	}
+	return r.with_value(true);
+}
+
 /** @internal @copydoc solve(const equations<node>&, const solver_options&) @endinternal */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,
@@ -1895,12 +1916,12 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// equals_F() after bf_reduce_canonical, so an extreme solution violating
 	// the ordering atom passes silently, and solve_inequality_system takes
 	// disequalities only. Solve the system WITHOUT its ordering atoms, then
-	// verify them against the solution: substitution folds a ground
-	// singleton comparison to T/F at construction (the owning BA's wff_lt
-	// hooks), so anything not evaluating to T -- violated, undecided, or
-	// non-singleton -- declines. That solution is the only one tried, so a
-	// system that another solution of the rest would meet declines too:
-	// callers treat "no solution found" as unsolved, not unsat.
+	// verify them against the solution (ordering_atoms_hold). When it fails
+	// one, a solution of the rest that meets them gives some variable of
+	// the ordering atoms another value: each such variable in turn is kept
+	// off its value and the rest solved again, once. A system that only a
+	// solution further away meets declines: callers treat "no solution
+	// found" as unsolved, not unsat.
 	if (has_ordering) {
 		equation_system<node> rest;
 		rest.first = system.first;
@@ -1912,17 +1933,37 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 			<< "of the rest: " << LOG_VAL(ords);
 		TAU_TRY(auto sol, solve_system<node>(rest, options));
 		if (!sol) return r.with_value(std::nullopt);
-		for (tref ord : ords) {
-			TAU_TRY(tref value, bf_reduce_canonical<node>()(
-				rewriter::replace<node>(ord, sol.value())));
-			if (!tau::get(value).equals_T()) {
-				LOG_DEBUG << "Solution declined, ordering atom not T: "
-					<< LOG_FM(ord);
-				return r.with_value(std::nullopt);
-			}
+		TAU_TRY(bool holds, ordering_atoms_hold<node>(ords, sol.value()));
+		if (holds) {
+			LOG_TRACE << "solve/sol: " << LOG_VAL(sol);
+			return r.with_value(std::move(sol));
 		}
-		LOG_TRACE << "solve/sol: " << LOG_VAL(sol);
-		return r.with_value(std::move(sol));
+		subtree_set<node> vars;
+		for (tref ord : ords) {
+			trefs found = tau::get(ord)
+				.select_top(is_child<node, tau::variable>);
+			vars.insert(found.begin(), found.end());
+		}
+		for (tref v : vars) {
+			auto value = sol.value().find(v);
+			if (value == sol.value().end()) continue;
+			tref off = build_bf_neq<node>(v, value->second);
+			if (normalize_atoms)
+				off = apply_all_xor_def<node>(norm_equation<node>(off));
+			equation_system<node> other = rest;
+			other.second.insert(off);
+			LOG_DEBUG << "Solving the rest again with " << LOG_FM(off);
+			TAU_TRY(auto alt, solve_system<node>(other, options));
+			if (!alt) continue;
+			TAU_TRY(bool alt_holds,
+				ordering_atoms_hold<node>(ords, alt.value()));
+			if (!alt_holds) continue;
+			LOG_TRACE << "solve/sol: " << LOG_VAL(alt);
+			return r.with_value(std::move(alt));
+		}
+		LOG_DEBUG << "No solution of the rest tried meets the ordering "
+			<< "atoms, giving up";
+		return r.with_value(std::nullopt);
 	}
 	return solve_system<node>(system, options);
 }
