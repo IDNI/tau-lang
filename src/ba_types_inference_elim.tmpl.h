@@ -1018,12 +1018,10 @@ struct eliminator {
 			if (hs != sig && !(!offs && std::get<0>(hs) == std::get<0>(sig)
 				&& std::get<2>(hs) == std::get<2>(sig))) continue;
 			tref ho = tt(h) | tau::offsets | tt::ref;
-			// table.defs is in the order of definition (stored ones
-			// first, then those of the line in the order written): the
-			// later definition of one head replaces an earlier one,
-			// eliminated or a rewrite rule
 			if (!ho) {
-				if (!offs) by_number = &d;
+				if (!offs && (!by_number
+					|| d.eliminated >= by_number->eliminated))
+					by_number = &d;
 				continue;
 			}
 			indexed_family = true;
@@ -1034,8 +1032,12 @@ struct eliminator {
 			if (hc.is(tau::integer)) {
 				// a later definition of one head replaces an earlier
 				// one; an eliminated one wins over a rewrite rule
-				if (hc.get_integer() == *k) by_number = &d;
-			} else if (hc.is(tau::variable)) {
+				if (hc.get_integer() == *k && (!by_number
+					|| d.eliminated >= by_number->eliminated))
+					by_number = &d;
+			} else if (hc.is(tau::variable) && (!by_var
+				|| d.eliminated >= by_var->eliminated))
+			{
 				by_var = &d;
 				var = elim_detail::var_name_of<node>(hoff.first());
 			}
@@ -1760,13 +1762,7 @@ bool elim_is_eliminated(tref def, bool off, const elim_table<node>& table) {
 			&& unwrap_to_ref<node>(body) && table.has(
 				get_function_signature<node>(unwrap_to_ref<node>(body))));
 	if (!function) return false;
-	// a member of an eliminated indexed family is eliminated with it; a
-	// function without an offset written again stands on its own: the
-	// later definition replaces the earlier one, whatever that was
-	const bool head_indexed = (typename tau::traverser(head)
-		| tau::offsets | tau::traverser::ref) != nullptr;
-	if (head_indexed && table.has(get_function_signature<node>(head)))
-		return true;
+	if (table.has(get_function_signature<node>(head))) return true;
 	// a function defined by cases, in either mode
 	if (tau::get(body).find_top(is<node, tau::bf_conditional>)) return true;
 	// a definition typed already (by an earlier inference, in its own
@@ -2006,9 +2002,6 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	skip = false;
 	if (!n) return n;
 	auto& defs = definitions<node>::instance();
-	// the entries before this one are the stored definitions (and those of
-	// the line around a nested parse); those after, the definitions of n
-	const size_t initial = table.defs.size();
 	auto add_family = [&](const off_signature& sig) {
 		if (table.sigs.contains(sig)) return;
 		table.sigs.insert(sig);
@@ -2054,10 +2047,8 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		// specifications built from the session (which may rebuild its
 		// tree): known by its head there; a definition the user writes
 		// again is classified again
-		const auto* stored = defs.find_eliminated(d);
-		if ((stored && stored->off == arith_overflow_off)
-			|| (!stored && in_definitions.contains(d)
-				&& elim_is_stored<node>(d)))
+		if (defs.find_eliminated(d) || (in_definitions.contains(d)
+			&& elim_is_stored<node>(d)))
 		{
 			mine.insert(d);
 			continue;
@@ -2085,21 +2076,6 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			if (tref h = unwrap_to_ref<node>(tau::get(d).first()); h
 				&& table.has(get_function_signature<node>(h)))
 			{
-				// once: add_family may have taken it already, in its place
-				// in the order of definition
-				bool taken = false;
-				for (size_t i = initial; i < table.defs.size(); ++i)
-					taken = taken || table.defs[i].def == d;
-				if (taken) continue;
-				// a function without an offset written again as a rewrite
-				// rule: it replaces the eliminated one for the calls of
-				// this line, and is stored as a rule
-				if (!(typename tau::traverser(h) | tau::offsets
-					| tau::traverser::ref))
-				{
-					table.defs.push_back({ d, false, arith_overflow_off });
-					continue;
-				}
 				// a member defined as a rewrite rule after its family
 				// was eliminated: it is eliminated too
 				auto info = elim_check_definition<node>(d,
