@@ -466,10 +466,20 @@ add_repl_test(solver_cmd-tau_constant_between_0_and_1_tests_a_stream
 	"solve <:c>:tau != 0 && <:c> != 1" "<:c> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
 add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
 	"solve <:split2>:tau != 0 && <:split2> != 1" "<:split2> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split2> = 0|rror")
+# The nine cases below that pin the witness `F o__split1[t]:tau != 0` (from
+# after_a_declared_stream to round_trip) test determinism across sessions and
+# commands, which needs one fixed value. The value is fixed by rule:
+# `x != 0 && x != 1` asks for a part of 1, the solver splits 1 with the
+# splitter of one, tau_bad_splitter of T, which conjoins
+# `o__split<n>[t]:tau = 0` (an always clause) for the least n such that the
+# formula does not read o__split<n>; T reads no stream, so n = 1, and x is the
+# complement of that split. These cases change when the splitter's
+# construction or that naming rule changes, not otherwise.
+#
 # The stream the value tests is of the engine's o__split family, whatever the
-# session declared: after `o1:sbf := out console.` the value reads o__split1
-# and reads back as a tau constant.
-add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_reads_back
+# session declared: after `o1:sbf := out console.` the value tests o__split1,
+# not the declared o1 read as a tau stream (as e5315aa5a printed).
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_a_declared_stream
 	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
 	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "o1\\[t\\]:tau|<:split|rror")
@@ -538,3 +548,11 @@ add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
 add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
 	"set ltl-semantics finite. sat {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort")
+
+# The split stream is the least o__split<n> the formula does not read: a value
+# below a constant that reads o__split1 (of type sbf) tests o__split2. Devel
+# printed a fresh constant <:splitN> instead.
+add_repl_test(solver_cmd-tau_value_below_a_constant_reading_o__split1_tests_o__split2
+	"solve x:tau != 0 && x < {G o__split1[t]:sbf = 0}:tau"
+	"x := \\{ [^\r\n]*o__split2\\[t\\]:tau[^\r\n]*\\}:tau[\r\n]"
+	FAIL_REGEX "o__split1\\[t\\]:tau|o__split3|<:split|rror|Assert|Abort")

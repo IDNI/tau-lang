@@ -379,6 +379,31 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		CHECK(names.size() == 1);
 		CHECK(tau::get(s).to_str().find("o__split1[t]") != std::string::npos);
 	}
+
+	// The split stream is the least o__split<n> the formula does not read:
+	// a formula that reads o__split1 is split by o__split2.
+	TEST_CASE("bad splitter takes the least split stream the formula does not read") {
+		auto [fm, s] = get_nso_rr_tau_splitter(
+			"G o__split1[t]:sbf = 0.", splitter_type::bad);
+		REQUIRE(fm != nullptr);
+		REQUIRE(s != nullptr);
+		const std::string s_str = tau::get(s).to_str();
+		CHECK(s_str.find("o__split2[t]:tau = 0") != std::string::npos);
+		CHECK(s_str.find("o__split1[t]:tau") == std::string::npos);
+	}
+
+	// A nested tau constant is read back in the same type scope, so the
+	// streams it reads count too: o__split1 is taken inside it.
+	TEST_CASE("bad splitter counts the streams of a nested tau constant") {
+		auto [fm, s] = get_nso_rr_tau_splitter(
+			"G o2[t]:tau = {G o__split1[t]:sbf = 0}:tau.",
+			splitter_type::bad);
+		REQUIRE(fm != nullptr);
+		REQUIRE(s != nullptr);
+		const std::string s_str = tau::get(s).to_str();
+		CHECK(s_str.find("o__split2[t]:tau = 0") != std::string::npos);
+		CHECK(s_str.find("o__split1[t]:tau") == std::string::npos);
+	}
 }
 
 
