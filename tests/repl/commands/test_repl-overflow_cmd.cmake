@@ -638,9 +638,15 @@ add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
 set(_bad "Error|holds arithmetic|not determined|cannot be")
 # 2c. an entry typed under `overflow off` is spliced as its tree under `on`
 # too: printed, it lost the width of its binder
+# An entry with neither exact arithmetic nor a tau constant is the same tree
+# whichever mode typed it, so under `overflow on` it is read as devel reads
+# it, printed and read again: devel's printer drops the width of the binder,
+# and devel answers F for the same two commands without the directives. (The
+# fourth round spliced it here, and an equal entry typed under `on` then
+# read differently: a session dependence, fifth review.)
 add_repl_test(overflow_cmd-review7_history_binder_width_under_on
 	"overflow off. all x:bv[1] (x=0 || x=1). overflow on. valid (%1) && T"
-	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Error" REQUIRES bv)
 # 2a. the directive inside a tau constant makes its entry exact: spliced,
 # not printed without the directive and read again with widening
 add_repl_test(overflow_cmd-review7_history_constant_with_a_directive
@@ -806,12 +812,12 @@ add_repl_test(overflow_cmd-review8_reset_before_a_stream_under_on
 add_repl_test(overflow_cmd-review8_word_overflow_in_a_name
 	"all overflowx:bv[1] (overflowx = 0 || overflowx = 1). valid (%1) && T"
 	"%2: F[\r\n]" FLAGS --charvar false FAIL_REGEX "%2: T|%3:" REQUIRES bv)
-# an entry typed under `on` does not take the exactness of an equal one
-# typed before under `off`: the last two commands answer as they do alone
+# an entry equal to one typed before in the other mode is the same entry
+# and reads the same: the last two commands answer as they do alone
 # (devel's `%2: F`, with the text read again)
 add_repl_test(overflow_cmd-review8_equal_entry_keeps_its_own_mode
 	"overflow off. all x:bv[1] (x = 0 || x = 1). overflow on. all x:bv[1] (x = 0 || x = 1). valid (%) && T"
-	"%3: F[\r\n]" FAIL_REGEX "%3: T|%4:" REQUIRES bv)
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review8_equal_entry_alone
 	"all x:bv[1] (x = 0 || x = 1). valid (%) && T"
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:" REQUIRES bv)
@@ -835,3 +841,37 @@ if(NOT CMAKE_HOST_WIN32)
 		"o1\\[0\\] := 4[\r\n]" FAIL_REGEX "Multiple main|rror|o1\\[0\\] := [0-35-9]"
 		REQUIRES bv)
 endif()
+
+# ---- sixth review ----------------------------------------------------------
+# N1. The commands between two directives (or a `reset`) are typed as one
+# run, as devel types a line: `x` of the second command is the bv[1] of the
+# first, whatever directive or `reset` comes after or before the run.
+add_repl_test(overflow_cmd-review9_directive_after_the_run
+	"sat x:bv[1] = 0. valid x = 0 || x = 1. overflow off"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review9_refused_directive_before_the_run
+	"set bv-widening on. overflow off. sat x:bv[1] = 0. valid x = 0 || x = 1"
+	"cannot be used while the option bv-widening.*%1: T[\r\n].*%1: T[\r\n]"
+	FAIL_REGEX "%2:|%[0-9]+: F|overflow: off" REQUIRES bv)
+add_repl_test(overflow_cmd-review9_reset_before_the_run
+	"overflow off. reset. sat x:bv[1] = 0. valid x = 0 || x = 1"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review9_run_under_off
+	"overflow off. sat x:bv[1] = 0. valid x = 0 || x = 1. overflow off"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+# N2. How an entry is read under `overflow on` depends on its tree alone,
+# not on what else its line held or read: `%1` typed under `on` reads as
+# devel reads it (F), a tau constant with its own `overflow off` on the
+# same line notwithstanding; and an entry read after another exact entry
+# on its line keeps its own reading.
+add_repl_test(overflow_cmd-review9_constant_on_the_line_leaves_the_entry
+	"all x:bv[1] (x = 0 || x = 1). n { overflow off. T }:tau. valid (%1) && T"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|%4:|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-review9_exact_entry_read_on_the_line
+	"overflow off. all x:bv[1] (x = 0 || x = 1). overflow on. n %1. all y:bv[1] (y = 0 || y = 1). valid (%) && T"
+	"%4: F[\r\n]" FAIL_REGEX "%4: T|%5:|Error" REQUIRES bv)
+# N3. A tau constant is used as its tree under `overflow on`: its printed
+# text drops its directive and the widths of its binders
+add_repl_test(overflow_cmd-review9_constant_entry_from_off_used_on
+	"overflow off. {ex x:bv[8] ex y:bv[8] (x + y = {510}:bv[9])}:tau = 1. overflow on. valid (%1) && T"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Unable|Incompatible" REQUIRES bv)
