@@ -85,12 +85,16 @@ result<std::optional<solution<node>>> solve_minterm_system(
  *
  * Over an atomless type it delegates to solve_inequality_system_atomless;
  * otherwise it tries every choice of one non-zero minterm per inequality
- * with solve_minterm_system, which is exponential in the variables.
+ * with solve_minterm_system, which is exponential in the variables. Both
+ * read a row alike: `l != r` as `l + r != 0`, T as no constraint, F as one
+ * no value meets.
  * @tparam node Tree node type.
- * @param system The inequality system to solve.
+ * @param system The inequality system to solve; an atom may be `l != r`, T
+ * or F.
  * @param options The solver options; `type_id` selects the algebra.
- * @return A solution (empty for an empty system); nullopt when no choice
- * of minterms is solved; an error from a BA splitter.
+ * @return A solution (empty for an empty system); nullopt when some
+ * inequality is identically zero or no choice of minterms is solved; an
+ * error when a row is not a disequality, or from a BA splitter.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system(
@@ -108,11 +112,13 @@ result<std::optional<solution<node>>> solve_inequality_system(
  * `max_constant_size` gives up on it and counts it in `constant_size_hits`.
  *
  * @tparam node Tree node type.
- * @param system The inequality system to solve; an atom may be `l != r`.
+ * @param system The inequality system to solve; an atom may be `l != r`, T
+ * or F.
  * @param options The solver options.
  * @return A solution (empty for an empty system); nullopt when some
  * inequality is identically zero, when no witness could be built, or when a
- * value was given up for its size; an error from a BA splitter.
+ * value was given up for its size; an error when a row is not a
+ * disequality, or from a BA splitter.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system_atomless(
