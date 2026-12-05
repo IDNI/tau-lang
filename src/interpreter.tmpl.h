@@ -1072,9 +1072,9 @@ static tref block_reading_constant_as_written(tref spec) {
 // formula over the constants alone, for all of its constants together.
 // Its traversal of @p cond follows the text: the paths of @p cond (its
 // disjunctive form) are solved in the order of the values they read in the
-// text of the run as written (constant_choice_texts), the first path with
-// a model giving the values. The order the normalizer leaves the paths in
-// follows the session (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
+// text of the run as written (constant_choice_texts), then by their
+// printed form, the first path with a model giving the values. The order
+// the normalizer leaves the paths in follows the session (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
 // { a }` after a session met a), so it decides nothing. A model may leave
 // a constant of its path out (`<:c> = 0 || <:d> = 0` is met by a value of
 // d alone); the solver is then asked again for the path with the values
@@ -1159,13 +1159,18 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		key.erase(std::ranges::unique(key).begin(), key.end());
 		return key;
 	};
-	std::vector<std::pair<std::vector<size_t>, tref>> paths;
+	struct keyed { std::vector<size_t> key; std::string text; tref path; };
+	std::vector<keyed> paths;
 	if (cond) for (tref path : expression_paths<node>(cond))
-		paths.emplace_back(key_of(path), path);
-	// a path reading a written value comes before one that reads none
-	std::ranges::stable_sort(paths, [](const auto& x, const auto& y) {
-		if (x.first.empty() != y.first.empty()) return y.first.empty();
-		return x.first < y.first;
+		paths.push_back({ key_of(path), TAU_TO_STR(path), path });
+	// A path reading a written value comes before one that reads none.
+	// Paths that read none, or the same written values, follow their
+	// printed form: a path over the constants and 0 or 1 alone prints
+	// alike in every session, unlike the order the normalizer left.
+	std::ranges::stable_sort(paths, [](const keyed& x, const keyed& y) {
+		if (x.key.empty() != y.key.empty()) return y.key.empty();
+		if (x.key != y.key) return x.key < y.key;
+		return x.text < y.text;
 	});
 	// The values of one path: solved, completed by solving again what a
 	// model leaves of the path; nullopt when the path has no model.
@@ -1212,8 +1217,8 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	};
 	std::optional<subtree_map<node, tref>> solution;
 	if (!cond || tau::get(cond).equals_T()) solution.emplace();
-	else for (const auto& [key, path] : paths)
-		if ((solution = solve_path(path))) break;
+	else for (const keyed& k : paths)
+		if ((solution = solve_path(k.path))) break;
 	if (!solution) {
 		last.demote_errors_to_warnings();
 		r.append(std::move(last));
