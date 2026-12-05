@@ -56,6 +56,10 @@ struct elim_def {
 	bool off = false;        ///< defined under `overflow off`
 	bool arith = false;      ///< its body holds untyped arithmetic
 	size_t result_type = 0;  ///< known result type, 0 when per call
+	/// The place of its definition in the line typed (the index of its
+	/// command); -1 for a stored definition, which is in force before the
+	/// line.
+	long pos = -1;
 };
 
 /// The functions eliminated at their calls, for one inference.
@@ -947,6 +951,11 @@ struct eliminator {
 	/// Set when a call was left in place while defining.
 	bool deferred = false;
 	size_t expansions = 0;
+	/// The place in the line of the command being eliminated: a call
+	/// reaches the definitions written before it (pos < cur_pos), the
+	/// latest of them; LONG_MAX where all are in force (a specification,
+	/// whose main formula comes after its definitions).
+	long cur_pos = std::numeric_limits<long>::max();
 	/// The calls and conditional terms being expanded, one inside the
 	/// other: each is a level of the C++ stack, so their nesting is bound
 	/// by a number (the same in every build) instead of by the stack.
@@ -1011,7 +1020,15 @@ struct eliminator {
 		const elim_def<node>* by_number = nullptr, * by_var = nullptr;
 		std::string var;
 		bool indexed_family = false;
+		// the definition in force at the place of the call: written
+		// before it, the latest of them (and, at one place, an eliminated
+		// one over a rewrite rule, then the later in the table)
+		auto better = [](const elim_def<node>& d, const elim_def<node>* c) {
+			return !c || d.pos > c->pos
+				|| (d.pos == c->pos && d.eliminated >= c->eliminated);
+		};
 		for (const auto& d : table.defs) {
+			if (d.pos >= cur_pos) continue;
 			tref h = unwrap_to_ref<node>(tau::get(d.def).first());
 			if (!h) continue;
 			auto hs = get_function_signature<node>(h);
@@ -1019,9 +1036,7 @@ struct eliminator {
 				&& std::get<2>(hs) == std::get<2>(sig))) continue;
 			tref ho = tt(h) | tau::offsets | tt::ref;
 			if (!ho) {
-				if (!offs && (!by_number
-					|| d.eliminated >= by_number->eliminated))
-					by_number = &d;
+				if (!offs && better(d, by_number)) by_number = &d;
 				continue;
 			}
 			indexed_family = true;
@@ -1030,14 +1045,9 @@ struct eliminator {
 			if (hoff.children_size() != 1) continue;
 			const auto& hc = hoff.first_tree();
 			if (hc.is(tau::integer)) {
-				// a later definition of one head replaces an earlier
-				// one; an eliminated one wins over a rewrite rule
-				if (hc.get_integer() == *k && (!by_number
-					|| d.eliminated >= by_number->eliminated))
+				if (hc.get_integer() == *k && better(d, by_number))
 					by_number = &d;
-			} else if (hc.is(tau::variable) && (!by_var
-				|| d.eliminated >= by_var->eliminated))
-			{
+			} else if (hc.is(tau::variable) && better(d, by_var)) {
 				by_var = &d;
 				var = elim_detail::var_name_of<node>(hoff.first());
 			}
@@ -2002,6 +2012,20 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	skip = false;
 	if (!n) return n;
 	auto& defs = definitions<node>::instance();
+	// the place of each definition of a line: the index of its command
+	std::map<tref, long> place;
+	if (tau::get(n).is(tau::cli)) {
+		long i = 0;
+		for (tref c : tau::get(n).children()) {
+			for (tref d : tau::get(c).select_all(
+				is<node, tau::rec_relation>)) place.emplace(d, i);
+			++i;
+		}
+	}
+	auto pos_of = [&](tref d) -> long {
+		auto it = place.find(d);
+		return it == place.end() ? -1 : it->second;
+	};
 	auto add_family = [&](const off_signature& sig) {
 		if (table.sigs.contains(sig)) return;
 		table.sigs.insert(sig);
@@ -2012,6 +2036,7 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				// a member written as a rule: its result type, read off
 				// its body as for an eliminated one
 				elim_def<node> m{ d, false };
+				m.pos = pos_of(d);
 				if (auto info = elim_check_definition<node>(d,
 					arith_overflow_off, table, nullptr); info)
 					m.result_type = info->result_type;
@@ -2045,10 +2070,14 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		if (!h) continue;
 		// a stored eliminated function, as it comes back in the
 		// specifications built from the session (which may rebuild its
-		// tree): known by its head there; a definition the user writes
-		// again is classified again
-		if (defs.find_eliminated(d) || (in_definitions.contains(d)
-			&& elim_is_stored<node>(d)))
+		// tree): known by its head there, in its own mode. A definition
+		// command that writes the same text again under the other mode is
+		// a new definition, classified again.
+		const auto* stored = defs.find_eliminated(d);
+		if ((stored && (in_definitions.contains(d)
+				|| stored->off == arith_overflow_off))
+			|| (!stored && in_definitions.contains(d)
+				&& elim_is_stored<node>(d)))
 		{
 			mine.insert(d);
 			continue;
@@ -2065,7 +2094,7 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			table, diagnostics);
 		if (!info) return nullptr;
 		table.defs.push_back({ d, true, info->off, info->arith,
-			info->result_type });
+			info->result_type, pos_of(d) });
 		elim_pending<node>().push_back(table.defs.back());
 		defs.classified()[d] = *info;
 		mine.insert(d);
@@ -2082,7 +2111,7 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 					arith_overflow_off, table, diagnostics);
 				if (!info) return nullptr;
 				table.defs.push_back({ d, true, info->off, info->arith,
-					info->result_type });
+					info->result_type, pos_of(d) });
 				elim_pending<node>().push_back(table.defs.back());
 				defs.classified()[d] = *info;
 				mine.insert(d);
@@ -2119,21 +2148,36 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		return tau::get(xt.value, ch);
 	};
 	tref m = n;
+	eliminator<node> e{ table, diagnostics, arith_overflow_off };
 	if (t.is(tau::cli)) {
+		// each command is eliminated at its place in the line: its calls
+		// reach the definitions written before it
 		trefs ch;
+		std::vector<long> where;
 		size_t i = 0;
 		for (tref c : t.children()) {
 			if (holds_mine(c)) kept[i] = c;
-			else ch.push_back(c);
+			else ch.push_back(c), where.push_back(static_cast<long>(i));
 			++i;
 		}
 		if (ch.empty()) { skip = true; return n; }
-		m = tau::get(t.value, ch);
+		trefs stripped;
+		std::vector<long> at;
+		for (size_t k = 0; k < ch.size(); ++k)
+			if (tref c = strip(ch[k]); c)
+				stripped.push_back(c), at.push_back(where[k]);
+		for (tref c : stripped) e.reach(c);
+		trefs out;
+		for (size_t k = 0; k < stripped.size() && !e.err; ++k) {
+			e.cur_pos = at[k];
+			out.push_back(e.run(stripped[k]));
+		}
+		m = tau::get(t.value, out);
+	} else {
+		m = strip(m);
+		e.reach(m);
+		m = e.run(m);
 	}
-	m = strip(m);
-	eliminator<node> e{ table, diagnostics, arith_overflow_off };
-	e.reach(m);
-	m = e.run(m);
 	if (e.err) {
 		if (diagnostics) diagnostics->error(code::type_error, *e.err);
 		else LOG_ERROR << *e.err;

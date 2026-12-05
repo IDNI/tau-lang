@@ -431,18 +431,36 @@ add_elim_test(function_elimination-same_text_under_the_other_mode
 add_elim_test(function_elimination-later_definition_on_one_line
 	"g(x:bv[2]) := x. f(x:bv[2]) := (x = {0}:bv[2] ? g(x) : x). g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x). sat f({0}:bv[2]) = {3}:bv[2]"
 	"%1: T[\r\n]" REQUIRES bv)
-# The two cases above are OPEN and registered disabled: a call reaches a
-# definition by its place in the table, not by its place in the session
-# (a call written before a redefinition on one line reaches the later one;
-# the same text written again under the other mode is taken for the stored
-# definition). The fix tried in the fifth round broke calls across modes;
-# it is a design question (see the pull-request text).
-if(TEST test_repl-function_elimination-same_text_under_the_other_mode)
-	set_tests_properties(test_repl-function_elimination-same_text_under_the_other_mode
-		test_repl-function_elimination-later_definition_on_one_line
-		PROPERTIES DISABLED TRUE)
-endif()
 # a bare 1 (all ones) is a divisor other than 0
 add_elim_test(function_elimination-bare_one_divisor
 	"overflow off. k(x) := 0:bv[2]. n k({1}:bv[2]/1)"
 	"%1: 0[\r\n]" REQUIRES bv)
+
+# Design answer (5 December): a call reaches the definition in force at its
+# place in the session text, the latest written before it, in every mode;
+# a run typed as a whole keeps that order. Each sat answers T.
+# - inside one run (under `overflow off`, functions with no arithmetic):
+add_repl_test(function_elimination-redefinition_inside_one_run
+	"overflow off. g(x:bv[2]) := x | {0}:bv[2]. sat g({1}:bv[2]) = {1}:bv[2]. g(x:bv[2]) := x | {2}:bv[2]. sat g({1}:bv[2]) = {3}:bv[2]"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|produced no tree" REQUIRES bv)
+# - inside one line with no directive, a function by cases:
+add_repl_test(function_elimination-redefinition_by_cases_inside_one_line
+	"g(x:bv[2]) := x. sat g({0}:bv[2]) = {0}:bv[2]. g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x). sat g({0}:bv[2]) = {3}:bv[2]"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|produced no tree" REQUIRES bv)
+# - across two runs (the first definition stored by an earlier line):
+add_multiline_repl_test(function_elimination-redefinition_across_two_runs
+	"%1: T[\r\n].*%1: T[\r\n]"
+	"overflow off"
+	"g(x:bv[2]) := x | {0}:bv[2]"
+	"sat g({1}:bv[2]) = {1}:bv[2]. g(x:bv[2]) := x | {2}:bv[2]. sat g({1}:bv[2]) = {3}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|rror|produced no tree" REQUIRES bv)
+# - across a mode change, on separate lines: the definition written under
+#   `on` is in force (3 + 1 wraps to 0)
+add_multiline_repl_test(function_elimination-redefinition_across_a_mode_change
+	"%1: 0[\r\n]"
+	"overflow off"
+	"f(x) := x + {1}:bv[2]"
+	"overflow on"
+	"f(x) := x + {1}:bv[2]"
+	"n f({3}:bv[2])"
+	FAIL_REGEX "%1: [{]|rror|produced no tree" REQUIRES bv)
