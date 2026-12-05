@@ -401,11 +401,23 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 					tree<node>::get(v).get_ba_type()))
 						{ all_omcat = false; break; }
 			if (all_omcat) {
+				// Each variable is asked about the conjuncts that
+				// mention it, and the closed ones: a conjunct of the
+				// other variable alone is no bound on it, and the
+				// owner answers for every value of the other
+				// variables, so it would have to decide that conjunct
+				// too. That one is the other variable's question.
+				const trefs conjs = get_cnf_wff_clauses<node>(fm);
 				bool all_determined = true;
 				for (tref v : free_vars) {
+					trefs mine;
+					for (tref c : conjs)
+						if (contains<node>(c, v)
+							|| get_free_vars<node>(c).empty())
+								mine.push_back(c);
 					if (auto sat = pack_omcat_qe<node>(
-						tree<node>::get(v).get_ba_type(), v, fm);
-						sat)
+						tree<node>::get(v).get_ba_type(), v,
+						tau::build_wff_and(mine)); sat)
 					{
 						if (!*sat) return false;
 					} else { all_determined = false; break; }
