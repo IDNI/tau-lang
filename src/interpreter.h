@@ -557,12 +557,14 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Every such input of the run so far, by the formula the run read
 	/// (with its values in), with the main formula of its text as written:
 	/// an update, at the step it arrives or later, takes the order of its
-	/// values from its own text (plan_update, input_text_of). Exact
-	/// matches only; kept for the whole run.
+	/// values from its own text (plan_update, input_texts_of). Kept for
+	/// the whole run.
 	std::vector<std::pair<htref, htref>> run_input_texts_;
-	/// The text as written of the input the run read as @p fm
-	/// (run_input_texts_), or nullptr.
-	tref input_text_of(tref fm) const;
+	/// The texts as written of the inputs @p fm came from
+	/// (run_input_texts_): the one the run read as @p fm, else those that
+	/// name an uninterpreted constant @p fm reads, in the order they came.
+	/// Read for the order of values only, never for streams.
+	trefs input_texts_of(tref fm) const;
 
 	/// @brief The input @p fm came from as written, before the run's values
 	/// of its constants were put in it (read_input_constants); nullptr
