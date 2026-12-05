@@ -1569,7 +1569,11 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	}
 	out << "[" << idx + 1 << "] " << eliminated_note(rr_defs[idx]->get())
 		<< "\n";
-	if (defs.find_eliminated(def)) return;
+	// the eliminated function itself (stored just now, or the same one
+	// written again in its mode); the same text written under the other
+	// mode as a rewrite rule replaces it (definitions::add drops it)
+	if (auto* e = defs.find_eliminated(def); e && e->off == opt.overflow_off)
+		return;
 	// Register definition head early so type inference recognizes it
 	tt rrt(def);
 	htref head = rrt | tt::first | tt::handle;
