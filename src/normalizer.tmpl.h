@@ -884,6 +884,9 @@ std::string undecided_message(const char* what, tref normalized) {
 	ss << "UNKNOWN: normalization could not decide "
 		<< tree<node>::get(normalized).to_str() << "; " << what
 		<< " could not be decided";
+	// a type that knows what to try says so (qlt: its cap on named points)
+	if (const std::string hint = pack_undecided_hint<node>(normalized);
+		!hint.empty()) ss << ": " << hint;
 	return ss.str();
 }
 

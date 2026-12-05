@@ -3165,7 +3165,9 @@ cells where the body holds: `ex x:qlt (x > y:qlt && x <= {1}:qlt)` is
 `y < { 1 }:qlt`.  When none of these applies the binder stays.  A decision by
 cells evaluates at most `--qlt-cells-budget` instances and ranges over at most
 `--qlt-cells-max-params` other free variables or names; past either it is
-left open (the binder stays, `solve` answers `UNKNOWN`).
+left open (the binder stays, `solve` answers `UNKNOWN`). An `UNKNOWN` over
+more names than that says so and gives the value to try
+(`try --qlt-cells-max-params 3`).
 
 `solve`, `run` and a program of `tau compile` give every `qlt` variable or
 output one rational: qlt's own solver picks the values, preferring simple

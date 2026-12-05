@@ -327,8 +327,14 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	};
 	const tref all = tau::build_wff_and(trefs(sys.begin(), sys.end()));
 	auto ends = eval::ends_of(all);
-	if (!ends) return undecided("a constant is a named point, whose "
-		"value is not known", all);
+	// said plainly: this is no limit to raise, and no fault of the input
+	if (!ends && !eval::names_of(all).empty())
+		return r.with_error(code::solver_error,
+			"UNKNOWN: solve does not solve for named points yet. A "
+			"named point is a rational whose value is not known, and "
+			"the system compares with one",
+			{{label::value, truncate_for_message(TAU_TO_STR(all))}});
+	if (!ends) return undecided("a constant is not one rational", all);
 	trefs vars;
 	auto index_of = [&](tref v) {
 		for (size_t i = 0; i < vars.size(); ++i)
