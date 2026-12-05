@@ -112,7 +112,9 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_retrieve(
 			cmd_exact_ = true;
 		return { { H[pos.value()], pos.value() } };
 	}
-	print_error(code::invalid_argument, "History location does not exist");
+	if (!silent)
+		print_error(code::invalid_argument,
+			"History location does not exist");
 	return {};
 }
 
@@ -159,11 +161,14 @@ void repl_evaluator<BAs...>::history_store(tref o) {
 	auto v = tau::geth(o);
 	const bool exact = cmd_exact_ || opt.overflow_off
 		|| off_is_exact<node>(o);
-	// do not add into history if the last history value is the same
-	if (!(H.size() && H.back() == v)) {
+	// do not add into history if the last history value is the same and
+	// is read the same way (an exact entry is spliced as a tree, another
+	// one read again from its text): an entry keeps the way of the command
+	// that stored it, never one of an earlier command
+	if (!(H.size() && H.back() == v && H_exact.back() == exact)) {
 		H.push_back(v);
 		H_exact.push_back(exact);
-	} else if (exact) H_exact.back() = true;
+	}
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -1710,6 +1715,16 @@ inline bool cli_has_mode_command(tref n) {
 	return false;
 }
 
+/// Whether a command of the parse tree @p n is the directive `overflow off`.
+inline bool cli_has_overflow_off(tref n) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return false;
+	if (t.get_nt() == tau_parser::overflow_off) return true;
+	for (tref c : t.get_children())
+		if (cli_has_overflow_off(c)) return true;
+	return false;
+}
+
 /// @p src without ascii char 22, as the REPL reads a command line.
 inline std::string filter_cli_source(const std::string& src) {
 	std::string filt;
@@ -1827,14 +1842,12 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
 	auto t = result.get_shaped_tree2();
-	// What these commands store is exact when they are typed under
-	// `overflow off`, hold a directive, or read an exact entry
-	// (history_retrieve). The text of a tau constant is read on its own,
-	// so a directive inside one is not in this parse tree: the source is
-	// searched for the word (a false match only splices an entry that
-	// could also have been read again).
-	cmd_exact_ = opt.overflow_off
-		|| filt.find("overflow") != std::string::npos;
+	// What these commands store is exact when a part of them is typed
+	// under `overflow off` (the session's mode, a directive of the line, or
+	// the first part of a tau constant: arith_off_typings counts them), or
+	// when they read an exact entry (history_retrieve).
+	cmd_exact_ = opt.overflow_off;
+	const size_t off_typings = arith_off_typings;
 	auto& defs = definitions<node>::instance();
 	// a history reference standing as a formula is the stored tree itself
 	// (expand_formula_history_refs checked that it may be used here)
@@ -1854,6 +1867,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 	};
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);
+	if (arith_off_typings != off_typings) cmd_exact_ = true;
 	if (!bound) {
 		error = true;
 		if (!r.has_error())
@@ -2447,7 +2461,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		if (parsed->found) {
 			collect_formula_history_refs(
 				parsed->get_shaped_tree2(), false, refs);
-			in_order = cli_has_mode_command(parsed->get_shaped_tree2());
+			// only when a command of the line is typed under `overflow
+			// off`: under `overflow on` a line is typed as a whole, as on
+			// devel, whatever `overflow on` or `reset` it holds
+			in_order = cli_has_overflow_off(parsed->get_shaped_tree2())
+				|| (opt.overflow_off && cli_has_mode_command(
+					parsed->get_shaped_tree2()));
 		}
 	}
 	int quit = 0;

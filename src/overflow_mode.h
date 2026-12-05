@@ -22,6 +22,8 @@
 #ifndef __IDNI__TAU__OVERFLOW_MODE_H__
 #define __IDNI__TAU__OVERFLOW_MODE_H__
 
+#include <cstddef>
+
 namespace idni::tau_lang {
 
 /// TEMPORARY, for the migration only: with no directive, arithmetic wraps
@@ -36,6 +38,13 @@ inline constexpr bool overflow_on_by_default = true;
 /// from the directives in the tree and restores it when it returns. NOT
 /// thread-safe, as the other modes.
 inline bool arith_overflow_off = !overflow_on_by_default;
+
+/// How many times type inference has typed a part under `overflow off`
+/// (infer_ba_types_region). A REPL session compares it before and after it
+/// types a line, to know whether what the line stores was typed exactly:
+/// under the session's mode, a directive of the line, or the first part of
+/// a tau constant. NOT thread-safe, as the mode.
+inline std::size_t arith_off_typings = 0;
 
 /// Sets the mode for its lifetime and restores the previous one after.
 struct overflow_mode_scope {
