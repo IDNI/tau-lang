@@ -282,3 +282,38 @@ TEST_SUITE("Bool engine members") {
 		}
 	}
 }
+
+// A failing check prints both of its operands. The comparison takes the right
+// one by reference: one that took a temporary by value would move it away
+// first, and the check would print what the move left, a null hbdd.
+TEST_SUITE("checks over hbdd") {
+
+	struct move_counter {
+		static inline int moves = 0;
+		move_counter() = default;
+		move_counter(const move_counter&) = default;
+		move_counter(move_counter&&) noexcept { ++moves; }
+		bool operator==(const move_counter&) const { return true; }
+	};
+
+	TEST_CASE("a check does not move the right operand it prints") {
+		const move_counter left;
+		move_counter::moves = 0;
+		CHECK(left == move_counter{});
+		CHECK(move_counter::moves == 0);
+	}
+
+	TEST_CASE("a failing check on a temporary hbdd reports"
+		* doctest::should_fail())
+	{
+		bdd_init<Bool>();
+		const auto x1 = hb::bit(true, 1);
+		CHECK(x1 == (x1 & hb::bit(true, 2)));
+	}
+
+	TEST_CASE("a null hbdd prints as null") {
+		std::ostringstream os;
+		os << hbdd<Bool>{};
+		CHECK(os.str() == "null");
+	}
+}

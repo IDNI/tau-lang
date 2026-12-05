@@ -488,8 +488,10 @@ inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 /// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
 /// instead (see bdd::print_factored), whose size follows the BDD's; past
 /// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
+/// A null handle prints as `null`.
 template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
+	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
 	if (f->dnf_clauses(bdd_print_dnf_clauses + 1)
