@@ -14,7 +14,9 @@
 #
 # Every case passes on devel a67e8080a: they are conformance controls of the
 # note's table, not regressions of a fix. Each verdict is matched as the
-# numbered answer of the one command, %1, at the end of its line.
+# numbered answer of the one command, %1, at the end of its line, except
+# T14, which keeps the lines of f2155a283 on review/ohad-prs (the same
+# change made there) so that the two merge cleanly.
 #
 
 include(add_repl_test)
