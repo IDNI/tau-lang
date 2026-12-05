@@ -1182,7 +1182,7 @@ static std::optional<code_window> make_code_window(
 	// variables of the BDD follow. For sbf a printed form follows the
 	// session, so this order is not a function of the text; it decides
 	// only the size of the BDD and the grouping of W, never a value: a
-	// run reads W by its atoms (choose_constant_values).
+	// run takes the least model of W (choose_constant_values).
 	if (!w.conditions.empty()) {
 		std::vector<std::pair<std::string, size_t>> named;
 		for (size_t i = 0; i < w.conditions.size(); ++i)
