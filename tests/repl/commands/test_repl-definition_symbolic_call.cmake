@@ -76,17 +76,33 @@ symbolic_call_test(through_definition_constant_position
 	"${_zero_first} q(x:sbf) := p(0:sbf) || x = 0. valid q(z:sbf) <-> z:sbf = 0" T)
 symbolic_call_test(repeated_parameter_same_argument
 	"h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F. valid h(a:sbf, a:sbf)" T)
-# an argument whose variable is bound inside it is closed; by scope, so a
-# variable of the same name outside that binder is not, and a binder inside
-# another binder of the same name keeps the argument closed
-symbolic_call_test(argument_bound_inside
-	"${_zero_first} valid p(fex x:sbf x:sbf)" T)
+# An argument that is closed but holds a term binder may have the value of a
+# head's constant under another text: refused, as are variables of the
+# argument, by scope, beside such a binder. Other closed arguments (literals,
+# function calls, constants) are matched by their text as on the base.
+symbolic_call_refused(argument_closed_with_binder
+	"${_zero_first} valid p(fex x:sbf x:sbf)")
+symbolic_call_refused(argument_closed_with_binder_equal_to_head
+	"${_zero_first} valid p(fall x:sbf x:sbf)")
+symbolic_call_refused(argument_shadowed_binder
+	"${_zero_first} valid p(fex z:sbf (z:sbf & (fall z:sbf z:sbf)))")
 symbolic_call_refused(argument_free_beside_inner_fex
 	"${_zero_first} valid p(z:sbf & (fex z:sbf z:sbf))")
 symbolic_call_refused(argument_free_beside_inner_fall
 	"${_zero_first} valid p(z:sbf | (fall z:sbf z:sbf))")
-symbolic_call_test(argument_bound_inside_shadowed
-	"${_zero_first} valid p(fex z:sbf (z:sbf & (fall z:sbf z:sbf)))" T)
+symbolic_call_test(bitvector_literal_other_than_head
+	"p({0}:bv[8]) := F. p(k:bv[8]) := T. valid p({5}:bv[8])" T)
+# A definition whose body calls such a head with a variable of the body is
+# refused whatever its arguments: one round of the rewriting, or a fixpoint,
+# reaches the inner call without a check between. In both orders.
+symbolic_call_refused(body_binder_definition_first
+	"q(x:sbf) := all y:sbf p(y). ${_zero_first} valid q(0:sbf)")
+symbolic_call_refused(body_binder_definition_last
+	"${_zero_first} q(x:sbf) := all y:sbf p(y). valid q(0:sbf)")
+symbolic_call_refused(body_binder_through_another_definition
+	"q(x:sbf) := all y:sbf r(y). r(x:sbf) := p(x). ${_zero_first} valid q(0:sbf)")
+symbolic_call_refused(body_binder_in_recurrence
+	"${_zero_first} h[0](x:sbf) := all y:sbf p(y). h[n](x:sbf) := h[n-1](x). valid h(0:sbf)")
 symbolic_call_test(catch_all_only "q(k:sbf) := k = 0. valid q(z:sbf) <-> z:sbf = 0" T)
 symbolic_call_test(constant_head_same_constant
 	"p(<:c>') := T. p(x) := F. valid p(<:c>')" T)

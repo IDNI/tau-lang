@@ -415,11 +415,11 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 	// value the term depends on, a variable of the same name outside that
 	// binder is (`z & (fex z z)`); an uninterpreted constant names one
 	// object
-	std::function<bool(tref, std::set<std::string>&)> has_free =
-		[&](tref n, std::set<std::string>& bound) -> bool
+	std::function<bool(tref, std::set<std::string>&, bool)> has_free =
+		[&](tref n, std::set<std::string>& bound, bool params) -> bool
 	{
 		const auto& t = tau::get(n);
-		if (t.is(tau::capture)) return true;
+		if (t.is(tau::capture)) return params;
 		if (t.is(tau::variable)) {
 			if (t.find_top(is<node, tau::uconst_name>)) return false;
 			if (t.child_is(tau::io_var)) return true;
@@ -432,17 +432,30 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 					if (auto nm = get_var_name<node>(v);
 						bound.insert(nm).second) added.push_back(nm);
 			const bool r = has_free(t.child(t.children_size() - 1),
-				bound);
+				bound, params);
 			for (const auto& nm : added) bound.erase(nm);
 			return r;
 		}
 		for (size_t i = 0; i < t.children_size(); ++i)
-			if (has_free(t.child(i), bound)) return true;
+			if (has_free(t.child(i), bound, params)) return true;
 		return false;
 	};
-	auto symbolic = [&has_free](tref a) {
+	auto symbolic = [&has_free](tref a, bool params = true) {
 		std::set<std::string> bound;
-		return has_free(a, bound);
+		return has_free(a, bound, params);
+	};
+	// two closed arguments a head can tell apart or match by their text:
+	// the same text, or no term binder in either (`fall x x` is 0 under
+	// another text; function calls and constants are matched by their
+	// text, as the definitions are on the base)
+	auto term_binder = [](tref a) {
+		return tau::get(a).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf_fex) || t.is(tau::bf_fall); }) != nullptr;
+	};
+	auto by_text = [&](tref a, tref b) {
+		return tau::subtree_equals(a, b)
+			|| (!term_binder(a) && !term_binder(b));
 	};
 	// the heads of each name, and the argument positions at which a head
 	// holds something other than a parameter seen once
@@ -466,6 +479,47 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 	// the positions whose parameter a rule passes on, inside an argument,
 	// to a position in `tainted` of another call, closed under that
 	std::map<name_key, std::set<size_t>> tainted = patterned, passed;
+	// whether a call of name @p k with arguments @p cargs depends on the
+	// values of its arguments (@p params: whether a parameter counts)
+	auto undecided = [&](const name_key& k, const trefs& cargs,
+		bool params) -> bool
+	{
+		if (auto it = passed.find(k); it != passed.end())
+			for (size_t j : it->second)
+				if (j < cargs.size() && symbolic(cargs[j], params))
+					return true;
+		if (!patterned.contains(k)) return false;
+		// a head decides the call by its text when each of its
+		// arguments is a parameter seen once, a parameter repeated over
+		// arguments it tells apart or matches by their text, or a
+		// constant met by an argument it tells apart or matches so
+		for (const trefs& hargs : heads[k]) {
+			if (hargs.size() != cargs.size()) continue;
+			std::map<size_t, tref> bound;
+			for (size_t j = 0; j < cargs.size(); ++j) {
+				tref a = cargs[j];
+				const bool open = symbolic(a, params);
+				if (tref c = capture_of(hargs[j])) {
+					auto [b, fresh] = bound.emplace(
+						tau::get(c).data(), a);
+					if (fresh || tau::subtree_equals(b->second, a))
+						continue;
+					if (open || symbolic(b->second, params))
+						return true;
+					// a parameter: decided where the body is expanded
+					if (symbolic(a) || symbolic(b->second)) continue;
+					if (!by_text(a, b->second)) return true;
+				} else if (open || (!symbolic(a) && !by_text(a, hargs[j])))
+					return true;
+			}
+		}
+		return false;
+	};
+	// the names a call of which is undecided whatever its arguments: a
+	// rule body calls such a head with a variable of the body (`q(x) :=
+	// all y p(y)`), which the rewriting reaches within one round and the
+	// fixpoints without any check, or calls such a name
+	std::set<name_key> always;
 	for (bool changed = true; changed; ) {
 		changed = false;
 		for (const auto& rule : rules) {
@@ -476,10 +530,17 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 			for (tref call : tau::get(rule.second->get()).select_all(
 				is<node, tau::ref>))
 			{
-				auto it = tainted.find(key_of(call));
+				const name_key ck = key_of(call);
+				const trefs cargs = args_of(call);
+				if (!always.contains(k) && (always.contains(ck)
+					|| undecided(ck, cargs, false)))
+				{
+					always.insert(k);
+					changed = true;
+				}
+				auto it = tainted.find(ck);
 				if (it == tainted.end()) continue;
 				const std::set<size_t> at = it->second;
-				const trefs cargs = args_of(call);
 				for (size_t j : at) {
 					if (j >= cargs.size()) continue;
 					for (size_t i = 0; i < hargs.size(); ++i) {
@@ -494,7 +555,8 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 							})) continue;
 						if (tainted[k].insert(i).second)
 							changed = true;
-						passed[k].insert(i);
+						if (passed[k].insert(i).second)
+							changed = true;
 					}
 				}
 			}
@@ -508,30 +570,8 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 		tref ref = unwrap_to_ref<node>(w);
 		if (!ref) continue;
 		const name_key k = key_of(ref);
-		if (!tainted.contains(k)) continue;
-		const trefs cargs = args_of(ref);
-		if (auto it = passed.find(k); it != passed.end())
-			for (size_t j : it->second)
-				if (j < cargs.size() && symbolic(cargs[j])) return w;
-		if (!patterned.contains(k)) continue;
-		// a head decides the call by its text when each of its
-		// arguments is a parameter seen once, a parameter repeated over
-		// equal texts, or is met by a constant argument
-		for (const trefs& hargs : heads[k]) {
-			if (hargs.size() != cargs.size()) continue;
-			std::map<size_t, tref> bound;
-			for (size_t j = 0; j < cargs.size(); ++j) {
-				tref a = cargs[j];
-				if (tref c = capture_of(hargs[j])) {
-					auto [b, fresh] = bound.emplace(
-						tau::get(c).data(), a);
-					if (fresh || tau::subtree_equals(b->second, a))
-						continue;
-					if (symbolic(a) || symbolic(b->second))
-						return w;
-				} else if (symbolic(a)) return w;
-			}
-		}
+		if (always.contains(k) || undecided(k, args_of(ref), true))
+			return w;
 	}
 	return nullptr;
 }
