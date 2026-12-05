@@ -17,8 +17,8 @@
 
 namespace idni::tau_lang {
 
-// Pick a concrete witness rational from the first non-empty, non-symbolic piece
-// that holds one the representation fits. Returns nullopt if none found.
+// Pick a concrete witness rational from the first non-empty, non-symbolic
+// piece. Returns nullopt if none found.
 template <NodeType node>
 std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
 	for (const auto& p : interval.pieces) {
