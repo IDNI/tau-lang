@@ -26,9 +26,13 @@ struct tau_ba_trace_scope {
 /**
  * @brief Depth of a run's step or update in progress (run_values_scope).
  * The tau-typed values a run reads there, its inputs and updates among
- * them, are decided as before: a constant `<:c>` they read is not replaced
- * by the condition it places on the value (tau_zero_condition), since the
- * run does not hand the values it has chosen to its inputs yet.
+ * them, are decided as before: a `{ }` block that reads a constant `<:c>`
+ * is not replaced by the condition it places on the value
+ * (tau_zero_condition, tau_one_condition). The run has read them at the
+ * values it chose already (interpreter::read_input_constants,
+ * plan_update); a constant left in them is one the run does not hold (a
+ * label an input names), and as a condition it would be a free symbol the
+ * step's solver tries to write.
  */
 inline thread_local unsigned run_values_depth = 0;
 

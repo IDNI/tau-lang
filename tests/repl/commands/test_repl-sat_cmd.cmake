@@ -597,21 +597,15 @@ add_repl_test(sat_cmd-block_condition_equal_blocks_at_a_value_refused
 	"%[0-9]+: F[\r\n]|depends on the value of an uninterpreted constant"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
-# A run's input that reads the constant the run has chosen is refused (it is
-# not read at the run's value yet) and asked for again; reading it with
-# another value printed o1[0] := 0 where 1 is right (c = 0 makes the input
-# empty). The run goes on with the next values: F gives 1, T gives 0. Each
-# of the two bad inputs has its own refusal.
-add_multiline_repl_test(run_cmd-input_reads_the_run_constant_refused
-	"which this run has chosen[^~]*which this run has chosen[^~]*o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]"
-	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
-# The same when the constant is read only in the body of a rule of the
-# value: the rule is applied before the check.
-add_multiline_repl_test(run_cmd-input_reads_the_run_constant_in_a_rule_refused
-	"which this run has chosen.*o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]"
-	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := <:c>:sbf != x. p(0:sbf).\\nF.\\nT.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+# A run reads its inputs at the values it chose (the named values,
+# realizable_cmd-run_input_reads_the_chosen_constant), also a constant read
+# only in the body of a rule of the value: at c = 0 the value p(0) is
+# `0 != 0`, F, and o1[0] is 1; then F gives 1 and T gives 0. (The block
+# branch alone refused the value and asked again: no o1[0] from it.)
+add_multiline_repl_test(run_cmd-input_reads_the_run_constant_in_a_rule
+	"o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 1[\r\n].*o1\\[2\\] := 0[\r\n]"
+	STDIN "run 3 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := <:c>:sbf != x. p(0:sbf).\\nF.\\nT.\\nq\\nq\\n"
+	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 # A constant passed only to an argument the rule ignores is not read: the
 # value is T, a nonempty set, and o1[0] is 0.
 add_multiline_repl_test(run_cmd-input_passes_the_run_constant_to_an_unused_argument
@@ -640,28 +634,18 @@ add_multiline_repl_test(run_cmd-input_that_denotes_no_constant_is_read
 	STDIN "run 1 step G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n(ex x:sbf (x = 0)) ? F : (<:c>:sbf != 0).\\nq\\nq\\n"
 	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 # A history reference typed as a run's tau input is the formula it holds:
-# %1 reads the run's constant and is refused, then F gives 1 and T gives 0.
-# Read raw, %1 was a formula no normalization could decide.
+# %1 is read at the run's value c = 0, so it is F and gives 1; T gives 0.
+# Read raw, %1 was a formula no normalization could decide (the named
+# values alone: UNKNOWN, no o1[0]).
 add_multiline_repl_test(run_cmd-input_history_reference_is_expanded
-	"which this run has chosen[^~]*o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
-	STDIN "<:c>:sbf != 0\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nF.\\nT.\\nq\\nq\\n"
-	FAIL_REGEX "could not decide %1|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+	"o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
+	STDIN "<:c>:sbf != 0\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nT.\\nq\\nq\\n"
+	FAIL_REGEX "could not decide %1|which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 # A refused member refuses its whole tuple row: the corrected row is read
-# for every member, and o1[0] is 1 (the cached row repeated the refusal).
+# for every member, and o1[0] is 1. The member names the run's constant with
+# another type (tau, the default), which the run refuses; the named values
+# alone repeated the refusal for the corrected row (its cached row).
 add_multiline_repl_test(run_cmd-input_tuple_row_refused_then_corrected
-	"which this run has chosen[^~]*o1\\[0\\] := 1[\r\n]"
-	STDIN "type Pair = {a:tau, b:sbf}.\\ni:Pair := in console.\\nrun 1 step G(<:c>:sbf = 0 && ((i[t].a = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n{a:\"<:c>:sbf != 0.\", b:\"1\"}\\n{a:\"F.\", b:\"0\"}\\nq\\nq\\n"
+	"with another type than the run's[^~]*o1\\[0\\] := 1[\r\n]"
+	STDIN "type Pair = {a:tau, b:sbf}.\\ni:Pair := in console.\\nrun 1 step G(<:c>:sbf = 0 && ((i[t].a = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n{a:\"<:c>:tau != 0.\", b:\"1\"}\\n{a:\"F.\", b:\"0\"}\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
-# A file has no correction to give: a refused row stops the run, as a row
-# that does not parse does, and no output is computed from it.
-add_raw_repl_test(run_cmd-input_file_row_refused_stops_the_run
-	"d=$(mktemp -d) && printf '<:c>:sbf != 0.\\nF.\\n' > $d/in.txt && printf 'i1:tau := in file(\"'$d'/in.txt\").\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\nq\\n' | ${TAU_RUN} -X; rm -rf $d"
-	"which this run has chosen[^~]*Failed to read step input"
-	FAIL_REGEX "o1\\[[0-9]\\] := |Assert|Abort" REQUIRES sbf bv hostfs)
-# A revision that reads a constant an earlier input read with a value of its
-# own is refused: the step-0 input <:c> != 0 gave o1[0] = 0, and fixing
-# c = 0 would make that input empty, which requires o1[0] = 1.
-add_multiline_repl_test(run_cmd-revision_contradicting_an_earlier_input_refused
-	"o1\\[0\\] := 0[\r\n][^~]*which a value this run has already read or written"
-	STDIN "run 2 steps G(u[t]:tau = i2[t]:tau && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\nF.\\nF.\\nG(<:c>:sbf = 0 && o2[t]:sbf = <:c>:sbf).\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification|<:c> := |Assert|Abort" REQUIRES sbf bv)

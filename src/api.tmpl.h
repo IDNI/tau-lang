@@ -2310,6 +2310,11 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// Assign the remaps into the global io_context only after every
 		// validation step succeeds, so a failed call leaves it unchanged.
 		auto& ctx = *definitions<node>::instance().get_io_context();
+		// The specification as the caller gave it, before pin_main and
+		// the hooks rebuild it: the values of its uninterpreted constants
+		// are chosen from this text, and a `{ }` block that reads one is
+		// still in it (constant_choice_texts).
+		constant_choice_text_scope<node> choice_text(spec);
 		// Before pin_main rebuilds the spec, whose hooks rewrite the time
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
@@ -2362,6 +2367,12 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
+		// The values of the uninterpreted constants are chosen from the
+		// specification as written, and a `{ }` block that reads one is
+		// still in it: a specification file and the string entry reach
+		// here with nothing folded yet (constant_choice_texts). A caller
+		// that has the text itself (the REPL's run) gave it already.
+		constant_choice_text_scope<node> choice_text(written);
 		// The interpreter would solve such an output and never write it.
 		// As written: the warm-ups pinned below are named this way too, and
 		// any stream: only the prefixes i and o tell an input from an output.

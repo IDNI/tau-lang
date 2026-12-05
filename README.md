@@ -3076,10 +3076,9 @@ for a block whose part with streams is nonempty for every value of the
 constant or for none. A block that reads the constant together with
 streams and is nonempty for some values only (`{ always (i1[t]:sbf & <:c> =
 0) }:tau`, nonempty only for `<:c> = 0`) is not supported yet: a decision
-that needs its condition answers `UNKNOWN`. The tau-typed values a run reads
-at a step, its inputs and updates, still decide such a block with a value
-chosen for it alone; so a run does not yet read its inputs with the
-values it has chosen. Neither is a condition given where the part with
+that needs its condition answers `UNKNOWN`, and a run whose specification
+keeps such a block is refused before its first step. Neither is a
+condition given where the part with
 streams reads the constant under a path quantifier `A`/`E` or a semantic
 negation, through a complement or union over inputs, or where the
 constant is of type `qlt` beside a temporal operator over streams: there
@@ -3092,12 +3091,20 @@ constants, has one value at every step: `U`, `R`, `S` and `T` of such
 operands are their right operand (`T U (<:c>:qlt = {2}:qlt)` is
 `<:c>:qlt = {2}:qlt`), and `φ W ψ` is `φ || ψ`.
 
-A constant is one value for the whole run, which the program chooses once,
-before the first input. In a specification the game decides, one with a
-liveness part or another full LTL operator, each constant is held in a
-hidden output chosen before step 0 and never written:
+A run chooses the values of its constants from its specification with
+the conditions of its blocks in it: `run` of a specification with
+`{ <:c>:sbf != 0 }:tau != 0` gives `<:c>` a nonzero value. It reads its
+inputs and updates at the values it has chosen.
+
+A constant is one value for the whole run, which a run fixes once,
+before the first input. A specification the game decides, one with a
+liveness part or another full LTL operator, keeps each constant as one
+symbol: the game is decided for every value of the constants at once, and
+`realizable` asks whether some value lets the system win.
 `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)` is
-unrealizable, since no one value is both 0 and 1.
+unrealizable, since no one value is both 0 and 1. `run` chooses the values
+before the first step, from those the game is won for, prints them
+(`<:c> := ...`) and plays the specification with them.
 
 ## **Type system**
 
