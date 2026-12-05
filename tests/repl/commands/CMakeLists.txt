@@ -102,6 +102,7 @@ include(test_repl-output_prefer.cmake)
 # substitution and instantiation commands
 include(test_repl-instantiation_cmd.cmake)
 include(test_repl-substitution_cmd.cmake)
+include(test_repl-subst_capture.cmake)
 
 # normal form commands
 include(test_repl-cnf_cmd.cmake)
