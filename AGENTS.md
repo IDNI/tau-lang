@@ -291,7 +291,8 @@ debug exists only for gdb.
 helpers, and the line-number helpers. Error, warning and info messages always
 print. A debug or trace message needs two gates open at the same time:
 
-- `-DTAU_LOG_CHANNELS=ON` compiles the debug and trace channels in.
+- `-DTAU_LOG_CHANNELS=ON` compiles the debug and trace channels in. A
+  `DEBUG` build (devel, debug) compiles them in without it.
 - The channel name must appear uncommented in the `LOG_ENABLED_CHANNELS` list
   in `src/logging.h`. Each file names its own channel with `LOG_CHANNEL_NAME`,
   usually after the includes. Most channels in that list stay commented out.
