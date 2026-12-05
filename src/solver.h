@@ -151,7 +151,10 @@ result<std::optional<solution<node>>> solve_system(
  * returned. Otherwise an atom is solved as written: for a type without
  * arithmetic, `l = r` and `l != r` are brought to `l + r = 0` and
  * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms are
- * left out of the system and checked against its solution afterwards.
+ * left out of the system and checked against its solution afterwards; when
+ * that solution fails one, the system is solved again once for each
+ * variable of the ordering atoms the solution assigns, kept off the value it
+ * gave, and the first solution that meets every ordering atom is taken.
  * @tparam node Tree node type.
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.

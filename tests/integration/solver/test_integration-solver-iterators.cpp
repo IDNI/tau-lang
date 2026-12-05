@@ -807,9 +807,28 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		CHECK_FALSE( without.value().has_value() );
 	}
 
-	// x != 0 and x < {a}: only 0 lies below the atom a. The solution of the
-	// rest fails the ordering atom, and the branch declines.
-	TEST_CASE("an ordering atom the solution of the rest fails declines") {
+	// The rest, x != 0 and y' = 0, is solved first by x = y = 1, which fails
+	// x < y. Kept off 1, x takes a or b, with the splitter of one only, and
+	// both lie below y = 1.
+	TEST_CASE("an ordering atom another solution of the rest meets") {
+		tref lt = quad_atom("x:quad < y:quad.");
+		REQUIRE( is_ordering_atom<qnode>(lt) );
+		equations<qnode> eqs;
+		for (tref atom : { quad_atom("x:quad != 0."),
+			quad_atom("(y:quad)' = 0."), lt }) eqs.insert(atom);
+		auto with = solve<qnode>(eqs, quad_options(quad_bf(1)));
+		REQUIRE( with.has_value() );
+		REQUIRE( with.value().has_value() );
+		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
+		auto without = solve<qnode>(eqs, quad_options(nullptr));
+		REQUIRE( without.has_value() );
+		CHECK_FALSE( without.value().has_value() );
+	}
+
+	// x != 0 and x < {a}: only 0 lies below the atom a, which x != 0
+	// excludes, so no solution of the rest meets the ordering atom and the
+	// branch declines.
+	TEST_CASE("an ordering atom no solution of the rest meets declines") {
 		tref lt = quad_atom("x:quad < {a}:quad.");
 		REQUIRE( is_ordering_atom<qnode>(lt) );
 		equations<qnode> eqs;
