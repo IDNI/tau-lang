@@ -3116,6 +3116,20 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 	return { step_inputs, has_this_stream };
 }
 
+// @p f with each time constraint (`[t > 3]`) decided at step @p t. A
+// continuation kept as its always body, without the executability transform
+// that turns the constraints into flag streams (compute_part_continuations),
+// holds them as written, and the solver takes no time constraint.
+template <NodeType node>
+static tref decide_time_constraints(tref f, const int_t t) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
+		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
+			? tau::_T() : tau::_F()));
+	return values.empty() ? f : rewriter::replace<node>(f, values);
+}
+
 /** @internal @copydoc interpreter::update_to_time_point @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::update_to_time_point(
@@ -3135,6 +3149,7 @@ result<tref> interpreter<node>::update_to_time_point(
 		return r.with_value(it->second);
 	auto io_vars = tau::get(f).select_top(is_child<node, tau::io_var>);
 	TAU_TRY(tref updated, fm_at_time_point<node>(f, io_vars, t));
+	updated = decide_time_constraints<node>(updated, t);
 	tp_rewrite_memo_.emplace(f, updated);
 	return r.with_value(updated);
 }
@@ -3151,7 +3166,7 @@ result<tref> update_to_time_point(tref f, const int_t t) {
 	result<tref> r;
 	auto io_vars = tau::get(f).select_top(is_child<node, tau::io_var>);
 	TAU_TRY(tref updated, fm_at_time_point<node>(f, io_vars, t));
-	return r.with_value(updated);
+	return r.with_value(decide_time_constraints<node>(updated, t));
 }
 
 /** @internal @copydoc evaluate_atom @endinternal */

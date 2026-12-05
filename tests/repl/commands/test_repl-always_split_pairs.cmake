@@ -186,3 +186,11 @@ add_multiline_repl_test(always_split_pairs-sometimes_parts_added_by_update
 	"Updated specification.*o2\\[2\\] := 1.*o3\\[4\\] := 1"
 	STDIN "run 6 steps always u[t] = i1[t].\\n(sometimes (o2[t]:sbf = 1 && [t = 2])) && (sometimes (o3[t]:sbf = 1 && [t = 4])).\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|No valid witness|no update was performed")
+# Two alternatives of one part after a revision, the stronger kept as its
+# always body with its time constraints as written: each step decides them
+# at its own time point. From step 7 on [t >= 7] frees o1 from i2, so the
+# stronger alternative holds again, is chosen, and i2 is not asked.
+add_multiline_repl_test(always_split_pairs-revised_alternative_time_constraints
+	"Updated specification.*o1\\[5\\] := 1.*o1\\[6\\] := 1.*o1\\[7\\] := 1.*o1\\[8\\] := 1"
+	STDIN "run 9 steps always (u[t] = i1[t] && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|non-equation term|Execution step: 7.*No solution found")
