@@ -888,6 +888,57 @@ TEST_SUITE("Tau API - tref - solving") {
 			CHECK(report_has_code(q.report(), code::invalid_argument));
 		}
 	}
+	// --min and --max answer for the variables as written. The parser
+	// folds `x <= x` to T, and the empty solution it then gave says that
+	// a least solution was found; x ranges over all rationals and has
+	// none. The string overload reads the variables before the fold.
+	TEST_CASE_FIXTURE(api_fixture, "solve gives no extreme of a qlt variable that nothing bounds") {
+		for (const auto mode : { solver_mode::minimum,
+			solver_mode::maximum })
+		{
+			auto s = tau_api::solve("x:qlt <= x", mode);
+			CHECK(!s.has_value());
+			CHECK(report_fails_only_with(s.report(),
+				code::solver_error));
+			std::ostringstream os;
+			s.report().print(os);
+			CHECK(os.str().find("nothing bounds the variable")
+				!= std::string::npos);
+			if (s.has_value()) MESSAGE("solutions: " << s.value().size());
+		}
+		// control: in general mode every assignment is a solution
+		CHECK(tau_api::solve("x:qlt <= x", solver_mode::general)
+			.has_value());
+	}
+	// The tree overload takes the variables asked for beside a formula
+	// that was simplified already.
+	TEST_CASE_FIXTURE(api_fixture, "solve answers for the variables asked for") {
+		auto fm_r = tau_api::get_formula("y:qlt = {0}:qlt");
+		auto x_r = tau_api::get_term("x:qlt");
+		REQUIRE(fm_r.has_value());
+		REQUIRE(x_r.has_value());
+		const trefs asked{ tau::get(x_r.value()).first() };
+		REQUIRE(tau::get(asked[0]).is(tau::variable));
+		auto s = tau_api::solve(fm_r.value(), solver_mode::minimum, asked);
+		CHECK(!s.has_value());
+		CHECK(report_fails_only_with(s.report(), code::solver_error));
+		// the formula's own variable alone has its least value, and a
+		// general solution does not look at what was asked
+		auto own = tau_api::solve(fm_r.value(), solver_mode::minimum);
+		REQUIRE(own.has_value());
+		CHECK(own.value().size() == 1);
+		auto any = tau_api::solve(fm_r.value(), solver_mode::general,
+			asked);
+		CHECK(any.has_value());
+		// no solution at all comes before no extreme
+		auto none_r = tau_api::get_formula(
+			"y:qlt = {0}:qlt && y = {1}:qlt");
+		REQUIRE(none_r.has_value());
+		auto none = tau_api::solve(none_r.value(), solver_mode::minimum,
+			asked);
+		CHECK(!none.has_value());
+		CHECK(report_fails_only_with(none.report(), code::unsat));
+	}
 	TEST_CASE_FIXTURE(api_fixture, "lgrs") {
 		// FIXED (issue-60): this used to abort for every non-null
 		// equation. The abort was src/api.tmpl.h's non-Boolean screen

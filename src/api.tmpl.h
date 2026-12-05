@@ -2247,10 +2247,19 @@ result<tref> formula_to_solve(tref fm) {
 	return r.with_assert_check_value(a);
 }
 
-// Solve: apply defs, reject temporal quantifiers, then run the solver.
+// Solve for the variables @p fm has as it is given.
 template <NodeType node>
 result<subtree_map<node, tref>> api<node>::solve(
 	tref fm, solver_mode mode)
+{
+	return solve(fm, mode, mode == solver_mode::general ? trefs{}
+		: point_variables<node>(fm));
+}
+
+// Solve: apply defs, reject temporal quantifiers, then run the solver.
+template <NodeType node>
+result<subtree_map<node, tref>> api<node>::solve(
+	tref fm, solver_mode mode, const trefs& asked_points)
 {
 	return with_budget<node>([&] {
 		result<subtree_map<node, tref>> r;
@@ -2263,6 +2272,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 				splitter_one(tau_type<node>()),
 			.mode = mode
 		};
+		options.asked_points = asked_points;
 		// Use the fully-expanded formula (a) so function/predicate refs are
 		// resolved before reaching type-specific solvers.
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,

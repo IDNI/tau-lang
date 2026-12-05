@@ -149,6 +149,54 @@ TEST_SUITE("solve") {
 		CHECK( test_no_extreme_max(system) );
 	}
 
+	using model = std::map<std::string, std::string>;
+
+	// What solve answers for system in mode: the model, each value of the
+	// type qlt spelled as its point (a rational or a name) and any other
+	// as it prints; or, without a model, the text of the first error
+	// under the key "error".
+	model answer(const std::string& system, solver_mode mode,
+		const trefs& asked = {})
+	{
+		tref form = get_nso_rr<node_t>(tau::get(system).value_or(nullptr))
+			.value().main->get();
+		solver_options options = {
+			.splitter_one = node_t::ba::splitter_one(qlt_type<node_t>()),
+			.mode = mode
+		};
+		options.asked_points = asked;
+		model out;
+		auto s = solve<node_t>(form, options);
+		if (!s.has_value()) {
+			for (const auto& n : s.report().nodes())
+				if (diag::is_error(n.tag)) {
+					out["error"] = std::string(s.report().str(n.key));
+					break;
+				}
+			return out;
+		}
+		for (const auto& [var, value] : s.value()) {
+			const auto& c = tau::get(value)[0];
+			std::string text = tau::get(value).to_str();
+			if (c.is_ba_constant())
+				if (const auto v = c.get_ba_constant();
+					std::holds_alternative<qlt>(v))
+				{
+					const qlt& q = std::get<qlt>(v);
+					REQUIRE( q.pieces.size() == 1 );
+					REQUIRE( q.pieces[0].lo.val == q.pieces[0].hi.val );
+					text = q.pieces[0].lo.val.to_string();
+				}
+			out[tau::get(var).to_str()] = text;
+		}
+		return out;
+	}
+	bool refused_with(const model& m, std::string_view start) {
+		auto it = m.find("error");
+		return m.size() == 1 && it != m.end()
+			&& std::string_view(it->second).starts_with(start);
+	}
+
 	// A closed bound is attained, an open one or none is not.
 	TEST_CASE("extremes of one qlt variable") {
 		CHECK( test_solve_min("{7/4}:qlt <= x:qlt.") );
@@ -156,6 +204,57 @@ TEST_SUITE("solve") {
 		CHECK( test_no_extreme_min("{1/3}:qlt < x:qlt && x < {2/3}:qlt.") );
 		CHECK( test_no_extreme_min("x:qlt < {0}:qlt || x = {2}:qlt.") );
 		CHECK( test_solve_max("x:qlt < {0}:qlt || x = {2}:qlt.") );
+	}
+
+	// Beside a variable of another type the points keep their extreme:
+	// one conjunction is answered type by type (the witness solver gave 1,
+	// a model of no minimum, and -1), alternatives are UNKNOWN.
+	TEST_CASE("extremes of points beside a variable of another type") {
+		const model low = answer("x:qlt >= {0}:qlt && b:sbf = 0.",
+			solver_mode::minimum);
+		CHECK( low.size() == 2 );
+		CHECK( low.contains("b") );
+		CHECK( (low.contains("x") && low.at("x") == "0") );
+		const model high = answer("x:qlt <= {0}:qlt && b:sbf = 0.",
+			solver_mode::maximum);
+		CHECK( (high.contains("x") && high.at("x") == "0") );
+		CHECK( test_no_extreme_min("x:qlt > {0}:qlt && b:sbf = 0.") );
+		CHECK( refused_with(answer("(x:qlt >= {0}:qlt && b:sbf = 0) || "
+			"(x >= {1}:qlt && b = 1).", solver_mode::minimum),
+			"UNKNOWN: --min and --max of a formula with variables of "
+			"the type :qlt and of another type") );
+		// no solution of the other type is no solution
+		CHECK( refused_with(answer("x:qlt > {0}:qlt && b:sbf = c:sbf && "
+			"b != c.", solver_mode::minimum),
+			std::string(idni::tau_lang::messages::no_solution_found)) );
+	}
+
+	// A variable of the type qlt that was asked for and is no longer in
+	// the formula is bounded by nothing: no extreme, unless there is no
+	// solution at all; a general solution does not ask.
+	TEST_CASE("a qlt variable that nothing bounds has no extreme") {
+		auto with_x = tau::get("x:qlt < {0}:qlt", parse_wff());
+		REQUIRE( with_x.has_value() );
+		tref x = tau::get(with_x.value()).find_top(
+			is<node_t, tau::variable>);
+		REQUIRE( x != nullptr );
+		const trefs asked{ x };
+		CHECK( refused_with(answer("y:qlt = {0}:qlt.",
+			solver_mode::minimum, asked), std::string(
+				idni::tau_lang::messages::no_minimum_found)
+			+ ": nothing bounds the variable") );
+		CHECK( refused_with(answer("y:qlt = {0}:qlt.",
+			solver_mode::maximum, asked), std::string(
+				idni::tau_lang::messages::no_maximum_found)
+			+ ": nothing bounds the variable") );
+		CHECK( answer("y:qlt = {0}:qlt.", solver_mode::general, asked)
+			== model{ { "y", "0" } } );
+		CHECK( refused_with(answer("y:qlt = {0}:qlt && y = {1}:qlt.",
+			solver_mode::minimum, asked),
+			std::string(idni::tau_lang::messages::no_solution_found)) );
+		// a variable still in the formula is not missing
+		CHECK( answer("{0}:qlt <= x:qlt.", solver_mode::minimum, asked)
+			== model{ { "x", "0" } } );
 	}
 
 	TEST_CASE("x in (0, 1) and y in [1, 2)") {

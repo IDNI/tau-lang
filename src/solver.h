@@ -36,6 +36,20 @@ inline size_t lgrs_max_vars = 8;
 inline size_t constant_size_hits = 0;
 
 /**
+ * @brief The free variables of @p fm whose type is a point type: a type whose
+ * values are the points of an order that is no Boolean algebra (qlt).
+ *
+ * Read from a formula as it was written, they are the variables that the
+ * minimum and maximum modes of the solver answer for
+ * (solver_options::asked_points): simplification removes a variable that
+ * nothing constrains (`x <= x`), and such a variable has no extreme value.
+ * @param fm The formula; null gives no variable.
+ * @param untyped_as The type a variable without a type counts with (0: none).
+ */
+template <NodeType node>
+trefs point_variables(tref fm, size_t untyped_as = 0);
+
+/**
  * @brief Finds a ground solution for the given equality.
  *
  * Seeds every variable with 1 and eliminates the variables one by one

@@ -232,6 +232,11 @@ struct solver_options {
 	size_t type_id = 0;
 	/// Without a ledger (nullptr) every value comes from the general solver.
 	fresh_element_ledger* ledger = nullptr; /**< Fresh-generator ledger, per interpreter run; nullptr = today's behavior */
+	/// The variables of a point type (qlt) the formula had as the user
+	/// wrote it (see point_variables). The minimum and maximum modes
+	/// answer for these: one that simplification removed is bounded by
+	/// nothing, so a satisfiable formula has no extreme solution.
+	trefs asked_points = {};
 };
 
 } // namespace idni::tau_lang
