@@ -269,7 +269,7 @@ add_repl_test(overflow_cmd-review1_function_with_arithmetic
 	"have widths 9 and 8" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_body_with_a_cast
 	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4]). n f({255}:bv[8])"
-	"%1: 0" REQUIRES bv)
+	"%1: 0[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_argument_of_no_width
 	"overflow off. f(x:bv[8]) := x. n f({200}+{100})"
 	"the width of `[{] 200 [}]` is not determined" ${_err} REQUIRES bv)

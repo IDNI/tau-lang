@@ -331,3 +331,15 @@ add_elim_test(conditional_term-written_tie_without_a_value
 add_elim_test(conditional_term-overlap_with_a_third_value
 	"f(x:bv[2]) := (x = {1}:bv[2] && x) || (x = {1}:bv[2] && {1}:bv[2]) || (x = {1}:bv[2] && {2}:bv[2])"
 	"f has two values x and [{] 2 [}]:bv\\[2\\] when [^\r\n]*[^%]*\\[[0-9]\\] f[(]" REQUIRES bv)
+
+# Fifth round, B1: two spellings of one value in two conditions do not make
+# a case impossible (the bare 1 is all ones, {3} in bv[2]; #b11 is 3)
+add_elim_test(conditional_term-two_spellings_of_one_value
+	"f(x:bv[2]) := (x = 1 ? (x = {3}:bv[2] ? {1}:bv[2] : {2}:bv[2]) : {0}:bv[2]). sat f(y:bv[2]) = {1}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_elim_test(conditional_term-two_spellings_total
+	"f(x:bv[2]) := (x = 1 ? (x = {3}:bv[2] ? {1}:bv[2] : {2}:bv[2]) : {0}:bv[2]). sat y:bv[2] = {3}:bv[2] && !(f(y) = {0}:bv[2]) && !(f(y) = {1}:bv[2]) && !(f(y) = {2}:bv[2]) && !(f(y) = {3}:bv[2])"
+	"%1: F[\r\n]" REQUIRES bv)
+add_elim_test(conditional_term-two_spellings_without_a_function
+	"sat y:bv[2] = y && (y = {#b11}:bv[2] ? (y = {3}:bv[2] ? {1}:bv[2] : {2}:bv[2]) : {0}:bv[2]) = {1}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)

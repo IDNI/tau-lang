@@ -557,10 +557,49 @@ void check_function(const term& t, widths W, bool off) {
 	CHECK(sat_or_fail(all.c_str()) == none);
 }
 
+// The value of a call at every assignment (one valid formula per value of
+// x, as check_values does): `f(a, b) := t` under `overflow off`, and
+// `f(a, b) := (a = b ? t : a)` under `overflow on`, so that a wrong case, a
+// wrong value at one assignment or swapped arguments fail. (The verdicts of
+// check_function alone cannot fail on a wrong case under `on`: the else
+// branch makes `f(x, y) = 1` hold at x = 1, y = 0 whatever t is.)
+void check_function_values(const term& t, widths W, bool off) {
+	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
+	if (!wo || *wo == 0 || *wo > 12) return;
+	const size_t w = *wo;
+	const std::string wx = std::to_string(W.x), wy = std::to_string(W.y);
+	const std::string tb = rename(str(t, W), names{ "a", "b" });
+	const std::string def = "f(a:bv[" + wx + "], b:bv[" + wy + "]) := "
+		+ (off ? tb : "(a = b ? " + tb + " : a)") + ". ";
+	idni::tau_lang::overflow_mode_scope mode(off);
+	CAPTURE(off);
+	for (u64 x = 0; x <= mask(W.x); ++x) {
+		std::string row;
+		for (u64 y = 0; y <= mask(W.y); ++y) {
+			std::optional<u64> v = off ? eval_off(t, x, y, W)
+				: std::optional<u64>{ x == y ? eval_on(t, x, y, W.x) : x };
+			const std::string at = "y = {" + std::to_string(y) + "}:bv["
+				+ wy + "]";
+			const std::string val = v
+				? "f(x, y) = " + cst(*v, w)
+				: "!(f(x, y) = " + cst(0, w) + ") && !(f(x, y) != "
+					+ cst(0, w) + ")";
+			row += (row.empty() ? "" : " || ") + ("(" + at + " && " + val + ")");
+		}
+		const std::string f = def + "all x:bv[" + wx + "] all y:bv[" + wy
+			+ "] (x != {" + std::to_string(x) + "}:bv[" + wx + "] || "
+			+ row + ").";
+		CAPTURE(f);
+		CHECK(sat_or_fail(f.c_str()));
+	}
+}
+
 void run_functions(bool off) {
-	for (const auto& t : terms())
+	for (const auto& t : terms()) {
 		for (size_t W : { size_t{ 2 }, size_t{ 3 } })
 			check_function(t, { W, W }, off);
+		check_function_values(t, { 2, 2 }, off);
+	}
 }
 
 } // namespace

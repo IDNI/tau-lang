@@ -406,9 +406,10 @@ add_elim_test(function_elimination-forward_offset_refused
 add_elim_test(function_elimination-forward_offset_in_a_conditional_refused
 	"g[n](x:bv[2]) := (x = 0 ? g[n+1](x) : x)"
 	"a forward offset \\[n\\+k\\] is not allowed in a recurrence relation: `\\[n\\+1\\]` in the definition of `g`" ${_err} REQUIRES bv)
-# 60 calls deep: g[n](1) = 1 + n modulo 4
+# 61 calls deep: g[n](1) = 1 + n modulo 4, so g[61](1) = 2 (not the 1 of
+# g[0], which a wrong depth could give)
 add_elim_test(function_elimination-recursion_sixty_deep
-	"overflow off. g[0](x:bv[2]) := x. g[n](x:bv[2]) := (bv[2]) (g[n-1](x) + {1}:bv[2]). sat g[60]({1}:bv[2]) = {1}:bv[2]"
+	"overflow off. g[0](x:bv[2]) := x. g[n](x:bv[2]) := (bv[2]) (g[n-1](x) + {1}:bv[2]). sat g[61]({1}:bv[2]) = {2}:bv[2]"
 	"%1: T[\r\n]" REQUIRES bv)
 add_elim_test(function_elimination-recursion_too_deep_refused
 	"overflow off. g[0](x:bv[2]) := x. g[n](x:bv[2]) := (bv[2]) (g[n-1](x) + {1}:bv[2]). sat g[1000]({1}:bv[2]) = {1}:bv[2]"
@@ -417,3 +418,20 @@ add_elim_test(function_elimination-recursion_too_deep_refused
 add_elim_test(function_elimination-call_of_a_later_definition
 	"overflow off. f(x:bv[2]) := (bv[2]) (g(x) + {1}:bv[2]). g(x:bv[2]) := (bv[2]) (f(x) + {1}:bv[2])"
 	"`g[(]x:bv\\[2\\][)]`: no definition of `g` can be used here" ${_err} REQUIRES bv)
+
+# Fifth round (independent review of 3469d82d8)
+# B2. A definition written again under the other mode is a new definition:
+# a function keeps the mode of its own definition (under `on` 3 + 1 wraps
+# to 0 in bv[2])
+add_elim_test(function_elimination-same_text_under_the_other_mode
+	"overflow off. f(x) := x + {1}:bv[2]. overflow on. f(x) := x + {1}:bv[2]. n f({3}:bv[2])"
+	"%1: 0[\r\n]" REQUIRES bv)
+# B3. The later definition of a function wins, as for rewrite rules, also
+# when the definitions share a line: f calls the second g
+add_elim_test(function_elimination-later_definition_on_one_line
+	"g(x:bv[2]) := x. f(x:bv[2]) := (x = {0}:bv[2] ? g(x) : x). g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x). sat f({0}:bv[2]) = {3}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+# a bare 1 (all ones) is a divisor other than 0
+add_elim_test(function_elimination-bare_one_divisor
+	"overflow off. k(x) := 0:bv[2]. n k({1}:bv[2]/1)"
+	"%1: 0[\r\n]" REQUIRES bv)
