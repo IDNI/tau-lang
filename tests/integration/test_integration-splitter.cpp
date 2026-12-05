@@ -288,6 +288,9 @@ TEST_SUITE("Tau_splitter_coeff") {
 	}
 }
 
+// Every case of this suite that tests the bad splitter of a tau formula, and
+// "a bare conjunct beside an always clause is passed over" below, fails on
+// devel 8a7fdf73c: none is a control (run of 6 December 2026, eSc1).
 TEST_SUITE("Tau_splitter_uniter_const") {
 	TEST_CASE("Tau_splitter_tau_uniter_const") {
 		const char *src = "<:split1> = 0.";
@@ -306,7 +309,8 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 	}
 
 	// Astra's s2: the untouched `F p` of the old one-part placement covered
-	// every model of the guarded `G p`.
+	// every model of the guarded `G p`. Fails on devel, which placed the
+	// constant in that one part (the split implies the original back).
 	TEST_CASE("bad splitter strictly narrows an eventually clause covering an always clause") {
 		auto [original, split] = get_nso_rr_tau_splitter(
 			"(G o1[t]:sbf = 0) || (F o1[t]:sbf = 0).", splitter_type::bad);
@@ -320,7 +324,8 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 	// Over finite traces this clause ends at step 0, before its always part
 	// starts; a guard that is an always part of its own would share that
 	// warm-up and leave the set as it is. The guard is an obligation at
-	// step 0.
+	// step 0. Fails on devel (the constant went inside the always part) and
+	// on a9b00e158 (an always guard): the original implies the split.
 	TEST_CASE("bad splitter over finite traces of a clause that ends at step 0") {
 		const std::string saved = ltl_semantics_param;
 		ltl_semantics_param = "finite";
@@ -336,7 +341,8 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 
 	// The bad splitter guards the whole clause: guarding only its first
 	// disjunct gives the clause again when the other disjunct holds on
-	// every model of it (here o1 and o2 are 0 and kept).
+	// every model of it (here o1 and o2 are 0 and kept). Fails on devel and
+	// on e5315aa5a, which both guarded the first disjunct.
 	TEST_CASE("bad splitter of a clause whose second disjunct always holds") {
 		const char *src = "always (o2[0]:sbf = 0 && o1[t]:sbf = "
 			"o1[t-1]:sbf && o1[0]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf "
