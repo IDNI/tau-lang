@@ -84,10 +84,10 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	endif()
 	target_compile_options(doctest INTERFACE "-Wno-#warnings")
 endif()
-# doctest reads DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE as a macro (its
-# assertions then hold their operands by value), so it is a definition of
-# the compile, not a CMake variable.
-add_compile_definitions(DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE)
+# DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE stays undefined. Beside
+# DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING it makes a comparison take its
+# operands by value: a temporary right operand is moved into it, and a
+# failing check prints what the move left, a null hbdd or an empty string.
 
 set(TAU_SKIP_TESTS
 	test_integration-satisfiability-bool
