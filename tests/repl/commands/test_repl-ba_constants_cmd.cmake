@@ -389,6 +389,29 @@ add_repl_test(ba_qlt-subst_meet_typed_by_a_stream_is_refused
 add_repl_test(ba_qlt-subst_meet_under_a_quantifier_is_refused
 	"s (a+b=c || ex v (v & v = z)) [z/w:qlt]. history"
 	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+# The REPL parses a command without the hooks, so that nothing is folded
+# before the types are known; but the renaming of bound variables at the end
+# of the parse ran with them and folded what is under a quantifier: the meet
+# above was gone before the substitution, and the result was stored. Each of
+# these stored `%1: a+b = c || (ex b1 b1 = w)` (or `all`).
+add_repl_test(ba_qlt-inst_meet_under_a_quantifier_is_refused
+	"i (a+b=c || ex v (v & v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_under_all_is_refused
+	"s (a+b=c || all v (v & v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_join_under_a_quantifier_is_refused
+	"s (a+b=c || ex v (v | v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+# The same formula entered on its own is stored unfolded, so a substitution
+# into the history entry meets the meet too (it stored `%2`).
+add_repl_test(ba_qlt-subst_into_a_stored_meet_under_a_quantifier_is_refused
+	"a+b=c || ex v (v & v = z). s %1 [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "%2|Assertion|Segmentation")
+# Control (the tip before answers the same): an input that is typed in full
+# is folded under a quantifier as elsewhere.
+add_repl_test(ba_qlt-control-subst_folds_a_typed_input_under_a_quantifier
+	"s (ex v (v & v = z)) [z/w]" "%1: ex b1 b1 = w[\r\n]" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(ba_qlt-subst_meet_beside_a_tuple_member_is_refused
 	"type P = {a: qlt, b: sbf}. s (a+b=c || ex p:P (z = p.a)) [z / u & u]. history"
 	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")

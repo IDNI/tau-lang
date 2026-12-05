@@ -176,6 +176,29 @@ result<std::string> api<node>::apply_all_defs(const std::string& expr) {
 // Substitution
 // ------------------------------------------------------------
 
+// An argument of a substitution as written: typed as far as its text says,
+// and nothing in it folded. get_formula_or_term simplifies, and the hooks
+// fold an untyped `x & x` as a Boolean meet before the substitution can make
+// it a meet of qlt points; the result is typed as a whole and folded by the
+// tree overloads (type_then_fold), as the REPL's input is.
+template <NodeType node>
+result<tref> substitution_argument(const std::string& text) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto as_written = get_options<node>(tau::fm_or_term, true);
+	as_written.reget_with_hooks = false;
+	TAU_TRY(tref e, tau::get(text, as_written));
+	if (!e) return r.with_assert_check_error(code::parse_error,
+		"Failed to parse formula or term");
+	e = tau::trim(e);
+	if (tau::get(e).is(tau::wff))
+		e = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
+	if (!e) return r.with_assert_check_error(code::internal_error,
+		"Failed to parse formula or term");
+	return r.with_assert_check_value(e);
+}
+
 template <NodeType node>
 result<std::string> api<node>::substitute(
 	const std::string& expr,
@@ -184,9 +207,9 @@ result<std::string> api<node>::substitute(
 {
 	return with_budget<node>([&] {
 		result<std::string> r;
-		TAU_TRY(tref e, get_formula_or_term(expr));
-		TAU_TRY(tref t, get_formula_or_term(that));
-		TAU_TRY(tref w, get_formula_or_term(with));
+		TAU_TRY(tref e, substitution_argument<node>(expr));
+		TAU_TRY(tref t, substitution_argument<node>(that));
+		TAU_TRY(tref w, substitution_argument<node>(with));
 		TAU_TRY(tref s, substitute(e, t, w));
 		return r.with_assert_check_value(to_str(s));
 	});
@@ -199,13 +222,13 @@ result<std::string> api<node>::substitute(
 {
 	return with_budget<node>([&] {
 		result<std::string> r;
-		TAU_TRY(tref cur, get_formula_or_term(expr));
+		TAU_TRY(tref cur, substitution_argument<node>(expr));
 		// Parse every pair, then apply them all in one simultaneous pass --
 		// matches the tref overload's semantics (see api.tmpl.h).
 		std::map<tref, tref> parsed;
 		for (auto [that, with] : that_with) {
-			TAU_TRY(tref t, get_formula_or_term(that));
-			TAU_TRY(tref w, get_formula_or_term(with));
+			TAU_TRY(tref t, substitution_argument<node>(that));
+			TAU_TRY(tref w, substitution_argument<node>(with));
 			// Two spellings of one pattern with different replacements
 			// leave no single substitution to apply.
 			if (auto [it, fresh] = parsed.emplace(t, w); !fresh

@@ -533,17 +533,50 @@ TEST_SUITE("Tau API - tref - substitution") {
 		CHECK(!texts.has_value());
 		if (texts.has_value()) MESSAGE("string map: " << texts.value());
 	}
+	// The string overloads parsed their arguments with get_formula_or_term,
+	// which simplifies: an untyped `x & x` was folded to `x` as a Boolean
+	// meet before the substitution put a point for z, and the result
+	// `x = w` was returned. They now parse the text as written, as the
+	// REPL does, and the result is typed as a whole before it is folded.
+	// (A quantified formula is not among the cases: its inference types
+	// the free z, and an untyped pattern `z` does not match it, so nothing
+	// is substituted; the REPL, which matches untyped patterns modulo
+	// types, has the quantified cases.)
+	TEST_CASE_FIXTURE(api_fixture, "the string overloads refuse a meet of a variable with itself made a meet of points") {
+		for (const char* expr : { "x & x = z", "x | x = z" })
+		{
+			CAPTURE(expr);
+			auto one = tau_api::substitute(expr, "z", "w:qlt");
+			if (one.has_value()) MESSAGE("single: " << one.value());
+			CHECK(!one.has_value());
+			auto many = tau_api::substitute(expr,
+				std::map<std::string, std::string>{ { "z", "w:qlt" } });
+			if (many.has_value()) MESSAGE("map: " << many.value());
+			CHECK(!many.has_value());
+		}
+		// control: with a Boolean type the meet folds after the
+		// substitution, as it did before it
+		auto sbf = tau_api::substitute("x & x = z", "z", "w:sbf");
+		REQUIRE(sbf.has_value());
+		CHECK(sbf.value() == "x = w");
+	}
 	// Controls: the same substitution with a Boolean type keeps the meet,
-	// and a comparison of points is a result like any other.
+	// and a comparison of points is a result like any other. The point
+	// type of the comparison is written: get_formula simplifies, and an
+	// untyped `x < z` is simplified as an order of a Boolean algebra, to
+	// `x z' = 0 && x != z`, where a point put for z is a complement of a
+	// point and is refused (this control used the untyped form and failed).
 	TEST_CASE_FIXTURE(api_fixture, "substitute keeps a Boolean meet and a comparison of points") {
 		auto expr_r = tau_api::get_formula("x & y = z");
-		auto cmp_r = tau_api::get_formula("x < z");
+		auto cmp_r = tau_api::get_formula("x < z:qlt");
 		auto z_r = tau_api::get_term("z");
+		auto zq_r = tau_api::get_term("z:qlt");
 		auto s_r = tau_api::get_term("w:sbf");
 		auto w_r = tau_api::get_term("w:qlt");
 		REQUIRE(expr_r.has_value());
 		REQUIRE(cmp_r.has_value());
 		REQUIRE(z_r.has_value());
+		REQUIRE(zq_r.has_value());
 		REQUIRE(s_r.has_value());
 		REQUIRE(w_r.has_value());
 		auto meet = tau_api::substitute(expr_r.value(), z_r.value(),
@@ -552,12 +585,16 @@ TEST_SUITE("Tau API - tref - substitution") {
 		const std::string m = tau_api::to_str(meet.value());
 		CHECK(m.find('w') != std::string::npos);
 		CHECK(m.find('z') == std::string::npos);
-		auto cmp = tau_api::substitute(cmp_r.value(), z_r.value(),
+		auto cmp = tau_api::substitute(cmp_r.value(), zq_r.value(),
 			w_r.value());
+		if (!cmp.has_value()) {
+			std::ostringstream os;
+			cmp.report().print(os);
+			MESSAGE("refused: " << os.str());
+		}
 		REQUIRE(cmp.has_value());
 		const std::string c = tau_api::to_str(cmp.value());
-		CHECK(c.find('w') != std::string::npos);
-		CHECK(c.find('z') == std::string::npos);
+		CHECK(c == "x < w");
 	}
 }
 
