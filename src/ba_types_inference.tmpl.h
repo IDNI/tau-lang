@@ -1557,9 +1557,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	const auto& t = tau::get(n);
 	if (t.is(tau::cli)) {
-		// The commands between two directives (or a `reset`) are one run,
-		// typed as a whole in its mode, as devel types a line: a directive
-		// written after a command does not change how that command is typed.
+		// A run of commands is typed as a whole in its mode, as devel types
+		// a line, and is cut only where the effective mode changes between
+		// `on` and `off`: a directive that changes nothing (or that the
+		// REPL refuses, `overflow off` while bv-widening is on) and a
+		// `reset` under `on` stay in the run.
 		trefs out, run;
 		auto flush = [&]() {
 			if (run.empty()) return true;
@@ -1571,18 +1573,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		};
 		for (tref c : t.children()) {
 			if (tau::get(c).find_top(is<node, tau::overflow_directive>)) {
+				const bool to = off_directive_is_off<node>(c)
+					? (pack_widening_active<node>() ? arith_overflow_off
+						: true)
+					: false;
+				if (to == arith_overflow_off) { run.push_back(c); continue; }
 				if (!flush()) return failed;
-				arith_overflow_off = off_directive_is_off<node>(c);
+				arith_overflow_off = to;
 				out.push_back(c);
 				continue;
 			}
 			// `reset` restores the default mode for what follows it
-			if (tau::get(c).find_top(is<node, tau::reset_cmd>)) {
+			if (tau::get(c).find_top(is<node, tau::reset_cmd>)
+				&& arith_overflow_off != !overflow_on_by_default)
+			{
 				if (!flush()) return failed;
 				arith_overflow_off = !overflow_on_by_default;
-				run.push_back(c);
-				if (!flush()) return failed;
-				continue;
 			}
 			run.push_back(c);
 		}
