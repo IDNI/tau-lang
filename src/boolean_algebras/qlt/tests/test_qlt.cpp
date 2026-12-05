@@ -387,7 +387,7 @@ TEST_CASE("parse: a decimal past long long is exact") {
 TEST_CASE("parse: an exponent past 10000 fails") {
 	qlt_rational r;
 	CHECK(qlt_rational::parse("1e10000", r));
-	CHECK(r.to_string().size() == 10001);
+	CHECK(r.to_string() == "1" + std::string(10000, '0'));
 	CHECK(!qlt_rational::parse("1e10001", r));
 	CHECK(!qlt_rational::parse("1e-10001", r));
 }
