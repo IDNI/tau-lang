@@ -22,7 +22,7 @@ add_repl_test(overflow_cmd-off "overflow off" "overflow: off" REQUIRES bv)
 add_repl_test(overflow_cmd-on "overflow off. overflow on" "overflow: on"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-default_still_wraps "n {255}:bv[8]+{1}:bv[8]"
-	"%1: 0" REQUIRES bv)
+	"%1: 0[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-holds_until_the_next
 	"overflow off. sat x:bv[8] + y:bv[8] = {510}:bv[9] && x = {255}:bv[8] && y = {255}:bv[8]. overflow on. sat x:bv[8] + y:bv[8] = {254}:bv[8] && x = {255}:bv[8] && y = {255}:bv[8]"
 	"%1: T.*%1: T" REQUIRES bv)
@@ -173,10 +173,10 @@ add_repl_test(overflow_cmd-constant_off_in_on_session
 	"n { overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau" "%1: 1[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-constant_on_in_off_session
-	"overflow off. n { overflow on. all x:bv[8] (x <= x + x) }:tau" "%1: 0"
+	"overflow off. n { overflow on. all x:bv[8] (x <= x + x) }:tau" "%1: 0[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-constant_takes_the_session_mode
-	"overflow off. n { all x:bv[8] ((bv[9]) x <= x + x) }:tau" "%1: 1"
+	"overflow off. n { all x:bv[8] ((bv[9]) x <= x + x) }:tau" "%1: 1[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-definition_off_used_on
 	"overflow off. h(a:bv[8], b:bv[8]) := a + b > (bv[9]) a. overflow on. valid all x:bv[8] all y:bv[8] (y != {0}:bv[8] -> h(x, y))"
@@ -486,7 +486,7 @@ add_repl_test(overflow_cmd-review4_no_widening_in_a_constant
 # the option is not refused: the exact atoms keep their meaning under it
 add_repl_test(overflow_cmd-review4_no_widening_after_a_constant
 	"set bv-widening on. n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
-	"%1: 1" FAIL_REGEX "%1: 0|cannot be|Error" REQUIRES bv)
+	"%1: 1[\r\n]" FAIL_REGEX "%1: 0|cannot be|Error" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_zero_product_has_the_other_width
 	"overflow off. valid (0 * {3}:bv[2])' = {15}:bv[4]"
 	"has width 2, but its position needs width 4" ${_err} REQUIRES bv)
