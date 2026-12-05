@@ -1745,10 +1745,10 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
 		if (!history_usable(H[pos]->get(), ref)) return std::nullopt;
-		// Under `overflow off`, and for an entry whose text does not say
-		// all it means (exact arithmetic, a tau constant: see
-		// off_history_exact), the reference stays: make_cli splices the
-		// stored tree in its place (history_lookup). Any other entry under
+		// Under `overflow off`, and for an entry that holds a node marked
+		// exact, also inside its tau constants (off_history_exact), the
+		// reference stays: make_cli splices the stored tree in its place
+		// (history_lookup). Any other entry under
 		// `overflow on` is read with the command, as devel reads it. The
 		// choice depends on the entry's tree alone, never on how, where or
 		// after what it was stored.
@@ -1796,9 +1796,15 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 			filt += src[i++];
 		}
 	}
-	// The line is typed under the session's arithmetic; an `overflow`
-	// directive on it changes it for the commands after it.
-	arith_overflow_off = opt.overflow_off;
+	// The line is typed under the session's arithmetic, or, for a run that
+	// eval planned, under the run's mode (which a `reset` at its start may
+	// have changed), as a whole.
+	arith_overflow_off = run_mode_ ? *run_mode_ : opt.overflow_off;
+	struct planned_scope {
+		bool saved = arith_planned_run;
+		explicit planned_scope(bool on) { arith_planned_run = on; }
+		~planned_scope() { arith_planned_run = saved; }
+	} planned(run_mode_.has_value());
 	tau_parser::result result = tau_parser::instance()
 		.parse(filt.c_str(), filt.size(),
 			{ .start = tau::cli, .dynamic_ctx = &names });
@@ -2408,11 +2414,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	const std::string filt = filter_cli_source(src);
 	std::optional<tau_parser::result> parsed;
 	std::vector<std::array<size_t, 2>> refs;
-	// A line with `overflow on|off` or `reset` runs command by command
-	// too: each command is typed in the state the commands before it left
-	// (the mode the directive really set, or kept when it was refused; no
-	// stream or definition a `reset` before it dropped), not in the state
-	// the line started in.
+	// A line where the mode can change (it holds `overflow off`, or the
+	// session is `off` and it holds a directive or a `reset`) runs in runs
+	// of commands, each typed as a whole in its mode: see below.
 	bool in_order = false;
 	if (filt.find('%') != std::string::npos
 		|| filt.find("overflow") != std::string::npos
@@ -2436,40 +2440,76 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	else {
 		std::vector<tref> cmds;
 		collect_cli_commands(parsed->get_shaped_tree2(), cmds);
-		// Whether the command c changes the effective mode from `off`: a
-		// directive the session does not refuse (overflow_cmd refuses
-		// `overflow off` while bv-widening is on) that sets the other mode,
-		// or a `reset` under `overflow off`.
-		auto changes = [&](tref c, bool off) {
+		// What the command c does to the effective mode m and to the
+		// option bv-widening w, which overflow_cmd reads (it refuses
+		// `overflow off` while bv-widening is on) and which is off again
+		// at once under `overflow off` (overflow_widening_guard). Returns
+		// whether m changes; sets unknown when w can no longer be followed.
+		auto step = [&](tref c, bool& m, bool& w, bool& unknown) {
 			if (cli_command_is(c, tau_parser::overflow_cmd)) {
-				const bool to = cli_has_overflow_off(c)
-					? (pack_widening_active<node>() ? off : true) : false;
-				return to != off;
+				const bool to = cli_has_overflow_off(c) ? (w ? m : true)
+					: false;
+				const bool changed = to != m;
+				m = to;
+				return changed;
 			}
-			if (cli_command_is(c, tau_parser::reset_cmd))
-				return off != !overflow_on_by_default;
+			if (cli_command_is(c, tau_parser::reset_cmd)) {
+				const bool to = !overflow_on_by_default;
+				const bool changed = to != m;
+				m = to;
+				return changed;
+			}
+			const bool en = cli_command_is(c, tau_parser::enable_cmd),
+				dis = cli_command_is(c, tau_parser::disable_cmd),
+				tog = cli_command_is(c, tau_parser::toggle_cmd),
+				set = cli_command_is(c, tau_parser::set_cmd);
+			if (!(en || dis || tog || set)) return false;
+			const auto loc = tau_parser::tree::get(c).get_location();
+			std::string words = filt.substr(loc[0], loc[1] - loc[0]);
+			for (char& ch : words) if (ch == '=' || ch == '.') ch = ' ';
+			std::istringstream in(words);
+			std::string verb, name, value;
+			in >> verb >> name >> value;
+			if (name != "bv-widening") return false;
+			if (en) w = true;
+			else if (dis) w = false;
+			else if (tog) w = !w;
+			else if (value == "true" || value == "on" || value == "1"
+				|| value == "yes") w = true;
+			else if (value == "false" || value == "off" || value == "0"
+				|| value == "no") w = false;
+			else unknown = true;
+			if (m) w = false;
 			return false;
 		};
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
 		for (size_t i = 0; i < cmds.size(); ) {
 			// With a reference: command by command, as on devel. For the
-			// mode alone: a run of commands typed as a whole, as devel
-			// types a line, cut only where the effective mode changes
-			// between `on` and `off`, planned in the state the earlier
-			// runs left. A `set` in the run may change what a directive
-			// after it does, so the run ends before that directive.
+			// mode alone: a run of commands typed as a whole in its mode,
+			// as devel types a line, planned in the state the earlier runs
+			// left and cut only where the effective mode changes between
+			// `on` and `off`. A directive that changes the mode stands
+			// alone; a `reset` that changes it starts the next run, typed
+			// in the new mode with the commands after it (as devel types
+			// a line that holds a `reset`).
 			size_t j = i + 1;
-			if (refs.empty() && !changes(cmds[i], opt.overflow_off)) {
-				bool set = cli_command_is(cmds[i], tau_parser::set_cmd);
-				while (j < cmds.size()
-					&& !changes(cmds[j], opt.overflow_off)
-					&& !(set && cli_command_is(cmds[j],
-						tau_parser::overflow_cmd)))
-				{
-					set = set || cli_command_is(cmds[j],
-						tau_parser::set_cmd);
-					++j;
+			std::optional<bool> mode;
+			if (refs.empty()) {
+				bool m = opt.overflow_off, w = pack_widening_active<node>(),
+					unknown = false;
+				const bool directive = cli_command_is(cmds[i],
+					tau_parser::overflow_cmd);
+				if (!(step(cmds[i], m, w, unknown) && directive)) {
+					while (j < cmds.size()) {
+						if (unknown && cli_command_is(cmds[j],
+							tau_parser::overflow_cmd)) break;
+						bool m2 = m, w2 = w, u2 = unknown;
+						if (step(cmds[j], m2, w2, u2)) break;
+						m = m2, w = w2, unknown = u2;
+						++j;
+					}
+					mode = m;
 				}
 			}
 			const size_t b = tau_parser::tree::get(cmds[i]).get_location()[0];
@@ -2478,7 +2518,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			i = j;
 			auto one = expand_formula_history_refs(filt.substr(b, e - b));
 			if (!one) { error = true; break; }
+			run_mode_ = mode;
 			quit = run_commands(*one);
+			run_mode_.reset();
 			// A line typed in order stops at a run that does not parse or
 			// type, as a line typed as a whole then runs none of its
 			// commands; a command that fails when it runs does not stop

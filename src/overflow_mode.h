@@ -37,6 +37,14 @@ inline constexpr bool overflow_on_by_default = true;
 /// thread-safe, as the other modes.
 inline bool arith_overflow_off = !overflow_on_by_default;
 
+/// Set by a REPL session while it types a run of commands whose mode it
+/// has planned (repl_evaluator::eval: the mode does not change inside the
+/// run): type inference types such a command line as a whole in
+/// arith_overflow_off, without splitting it at a directive that changes
+/// nothing. A tau constant's own directive still holds inside it. NOT
+/// thread-safe, as the mode.
+inline bool arith_planned_run = false;
+
 /// Sets the mode for its lifetime and restores the previous one after.
 struct overflow_mode_scope {
 	bool saved = arith_overflow_off;
