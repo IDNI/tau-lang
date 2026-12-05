@@ -678,6 +678,23 @@ static bool qlt_reserved_word(const std::string& name) {
 	return name == "top" || name == "bot" || name == "bottom";
 }
 
+// Whether the parse node @p x holds top, bot or bottom: the keyword of a
+// qlt_top or qlt_bot node, or a singleton or an end spelled so. The nodes
+// say it, not the text: a keyword keeps no terminals (the grammar trims
+// them), and the terminals of a union run together (`top | 1/0` reads
+// `top1/0`).
+static bool qlt_holds_set_word(const qlt_parser::tree::traverser& x) {
+	using tt = qlt_parser::tree::traverser;
+	using type = qlt_parser::nonterminal;
+	const auto nt = x | tt::nonterminal;
+	if (nt == type::qlt_top || nt == type::qlt_bot) return true;
+	if (nt == type::singleton || nt == type::endpoint)
+		return qlt_reserved_word(std::string(x | tt::terminals));
+	for (const auto& c : (x | tt::children)())
+		if (qlt_holds_set_word(c)) return true;
+	return false;
+}
+
 result<qlt> qlt_eval_parse_tree(
 	const qlt_parser::tree::traverser& t)
 {
@@ -763,7 +780,10 @@ result<qlt> qlt_eval_parse_tree(
 	case type::qlt_bot:
 		return r.with_error(code::parse_error, qlt_no_top_message);
 	case type::qlt_union:
-		return r.with_error(code::parse_error, qlt_not_a_point_message);
+		// a union with top, bot or bottom in it: comparing the point with
+		// its parts is no advice either
+		return r.with_error(code::parse_error, qlt_holds_set_word(n)
+			? qlt_no_top_message : qlt_not_a_point_message);
 
 	default:
 		return r.with_error(code::internal_error,
