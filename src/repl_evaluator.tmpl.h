@@ -295,6 +295,12 @@ tref repl_evaluator<BAs...>::get_any(tref arg) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
+	// A history entry this mode cannot use is refused once here: both
+	// readings below would refuse it, each with the message.
+	if (tau::get(arg).is(tau::history))
+		if (auto h = history_retrieve(tt(arg), true); h
+			&& !history_usable(h.value().first->get(),
+				tau::get(arg).to_str())) return nullptr;
 	// Definitions are matched on the folded specification: one whose
 	// calls stay unapplied as written is read folded instead.
 	if (auto check = get_type_and_arg(arg, true); check
