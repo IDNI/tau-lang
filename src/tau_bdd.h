@@ -156,10 +156,11 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 
 	static cache_and_t      and_memo;       ///< @brief Memoisation table for AND.
 	static cache_and_many_t and_many_memo;  ///< @brief Memoisation table for AND-many.
-	/// The keys of and_many_memo by their first element: a key that is a
-	/// subset of a worklist starts with one of its elements.
-	using and_many_firsts_t = std::unordered_map<ref, std::vector<const refs*>>;
-	static and_many_firsts_t and_many_firsts; ///< @brief Index of and_many_memo's keys.
+	/// The entries of and_many_memo by the first element of their key: a key
+	/// that is a subset of a worklist starts with one of its elements.
+	using and_many_firsts_t = std::unordered_map<ref,
+		std::vector<const typename cache_and_many_t::value_type*>>;
+	static and_many_firsts_t and_many_firsts; ///< @brief Index of and_many_memo's entries.
 	static size_t and_many_indexed; ///< @brief How many keys and_many_firsts holds.
 	static cache_ex_t       ex_memo;        ///< @brief Memoisation table for existential quantification.
 	static cache_quant_t    quant_memo;     ///< @brief Memoisation table for general quantification.
@@ -328,11 +329,11 @@ private:
 	static bool am_simplify(refs& v, const std::unordered_map<refs, ref>& memo);
 #ifdef TAU_CACHE
 	/**
-	 * @brief True iff some key of and_many_memo is a subset of @p v
-	 * (am_sort-ed), found through and_many_firsts; reindexes the keys
-	 * first when the memo changed other than through memo_and_many.
+	 * @brief An entry of and_many_memo whose key is a subset of @p v
+	 * (am_sort-ed), found through and_many_firsts, or null; reindexes the
+	 * entries first when the memo changed other than through memo_and_many.
 	 */
-	static bool has_memo_subset(const refs& v);
+	static const cache_and_many_t::value_type* memo_subset(const refs& v);
 #endif
 	/** @brief memo[v] = r, the key indexed in and_many_firsts when @p memo
 	 *  is and_many_memo; returns the stored value. */

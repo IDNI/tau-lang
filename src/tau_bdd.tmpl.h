@@ -904,8 +904,8 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::memo_and_many(
 	auto [it, inserted] = memo.emplace(std::move(v), r);
 #ifdef TAU_CACHE
 	if (inserted && &memo == &and_many_memo && !it->first.empty()) {
-		// a key of the map stays where it is until the map is cleared
-		and_many_firsts[it->first.front()].push_back(&it->first);
+		// an entry of the map stays where it is until the map is cleared
+		and_many_firsts[it->first.front()].push_back(&*it);
 		++and_many_indexed;
 	}
 #endif
@@ -944,40 +944,45 @@ template<NodeType node>
 bool tau_term_bdd<node>::am_simplify(refs& v,
 	const std::unordered_map<refs, ref>& memo) {
 	am_sort(v);
+	using entry = typename std::unordered_map<refs, ref>::value_type;
+	auto scan = [&]() -> const entry* {
+		for (const auto& x : memo) if (subset(x.first, v)) return &x;
+		return nullptr;
+	};
 #ifdef TAU_CACHE
-	// The scan finds the first subset in the memo's own order; it runs
-	// only when there is one to find.
-	if (&memo == &and_many_memo && !has_memo_subset(v)) return false;
+	const entry* hit = &memo == &and_many_memo ? memo_subset(v) : scan();
+#else
+	const entry* hit = scan();
 #endif
-	for (const auto& x : memo)
-		if (subset(x.first, v)) {
-			if (x.second == F) return v={F}, true;
-			// n is a bounded container index.
-			for (size_t n = 0; n < v.size();)
-				if (!hasbc(x.first, v[n], am_cmp)) ++n;
-				else erase_at(v, n);
-			if (!hasbc(v, x.second, am_cmp)) v.push_back(x.second);
-			return true;
-		}
-	return false;
+	if (!hit) return false;
+	const auto& [key, value] = *hit;
+	if (value == F) return v={F}, true;
+	// n is a bounded container index.
+	for (size_t n = 0; n < v.size();)
+		if (!hasbc(key, v[n], am_cmp)) ++n;
+		else erase_at(v, n);
+	if (!hasbc(v, value, am_cmp)) v.push_back(value);
+	return true;
 }
 
 #ifdef TAU_CACHE
-/** @internal @copydoc tau_term_bdd::has_memo_subset(const refs&) @endinternal */
+/** @internal @copydoc tau_term_bdd::memo_subset(const refs&) @endinternal */
 template<NodeType node>
-bool tau_term_bdd<node>::has_memo_subset(const refs& v) {
+auto tau_term_bdd<node>::memo_subset(const refs& v)
+	-> const cache_and_many_t::value_type*
+{
 	if (and_many_indexed != and_many_memo.size()) {
 		and_many_firsts.clear();
-		for (const auto& [k, _] : and_many_memo)
-			if (!k.empty()) and_many_firsts[k.front()].push_back(&k);
+		for (const auto& e : and_many_memo)
+			if (!e.first.empty()) and_many_firsts[e.first.front()].push_back(&e);
 		and_many_indexed = and_many_memo.size();
 	}
 	// a key that is a subset of v starts with an element of v
 	for (const ref& e : v)
 		if (auto it = and_many_firsts.find(e); it != and_many_firsts.end())
-			for (const refs* k : it->second)
-				if (subset(*k, v)) return true;
-	return false;
+			for (const auto* entry : it->second)
+				if (subset(entry->first, v)) return entry;
+	return nullptr;
 }
 #endif
 
