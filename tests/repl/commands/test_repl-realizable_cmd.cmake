@@ -1455,11 +1455,11 @@ add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
 	"<:c> := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |<:c> := 1|o1\\[[0-9]\\] *:= 1|rror|Assertion|Segmentation fault|terminate called")
-# 5: the value is a function of the specification: the constants by name,
-# each the first of its default, 1 and the written values (in the order
-# they are written, round 3) that meets the condition, fresh, after other
-# commands, whatever the order of independent conjuncts. Renamed, the first
-# name takes the default.
+# 5: the value is a function of the specification: the solver's model of
+# the condition, whose paths it solves in the order of the values written
+# in the text (the path c = {a} first), fresh, after other commands,
+# whatever the order of independent conjuncts. Renamed, the value moves
+# with the name the solver gives the default.
 add_multiline_repl_test(realizable_cmd-constant_value_fresh
 	"<:c> := \\{ a \\}.*o\\[0\\] := a"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
@@ -1504,12 +1504,19 @@ add_multiline_repl_test(realizable_cmd-control_constant_value_after_primer_b_via
 	"steps %[.].*<:c> := \\{ a \\}.*o\\[0\\] := a"
 	STDIN "{b}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := \\{ b|o\\[0\\] := b|<:c> := .*<:c> := ")
-# A value no candidate written in the specification gives: the run is
-# refused, where the solver picked a' or b' by the session's atoms.
-add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_refused
-	"no value of an uninterpreted constant could be chosen from the specification alone"
-	STDIN "{a}:sbf.\\nrun 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\nq\\n"
-	FAIL_REGEX "o\\[0\\] := ")
+# A value strictly between 0 and 1 is the solver's, x1' (the splitter
+# conjoins the variable of the least name x<k> the value does not use),
+# whatever the session met before; devel gave a' after {a} and b' after {b}.
+foreach(_tag fresh a b)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{${_tag}}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_solved_${_tag}
+		"<:c> := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
+		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\nq\\n"
+		FAIL_REGEX "<:c> := .*<:c> := |o\\[[1-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
+endforeach()
 # A block that reads a constant is decided before the run has a value for
 # the constant: the run chose c := 0 and wrote 0,0,0 against the block's
 # requirement at step 1. Refused until the blocks read the run's value.
@@ -1525,20 +1532,18 @@ add_multiline_repl_test(realizable_cmd-control_rational_constant_takes_a_rationa
 	STDIN "run 2 steps G(o[t]:qlt = <:c>:qlt && <:c> != {0}:qlt).\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^1]|o\\[[0-9]\\] *:= 1[^\r\n]|o\\[[2-9]\\] *:=|UNKNOWN|rror|unsat|Assertion|Segmentation fault|terminate called")
 # Review of round 3 (Astra, 3 December), items 1, 2 and 4.
-# 1. The candidates of a constant are tried in the order they are written in
-# the text of the run, never in the order of their printed form: { a | b }
-# prints as a | a' b in a session that met a first and as a b' | b in one
-# that met b first, and sorted by that form the same run chose a c in one
-# session and the union in the other. o4 = c ^ (the first written value) is
-# 0 exactly when that value was chosen, however the session prints it.
+# 1. The same run after a session met a or b first: the condition c != 0
+# && c != 1 reads no written value, and its one path is solved to x1' in
+# both sessions, in either order of the conjuncts. (Sorted by printed form,
+# an earlier round chose a c after one primer and the union after the other.)
 foreach(_met a b)
-	add_multiline_repl_test(realizable_cmd-constant_candidates_in_text_order_after_${_met}
-		"<:c> := [^\r\n]*[\r\n].*o4\\[0\\] *:= 0[\r\n]"
-		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o2[t]:sbf={a|b}:sbf && o3[t]:sbf={ac}:sbf && o4[t]:sbf=<:c>^{a|b}:sbf).\\nq\\n"
+	add_multiline_repl_test(realizable_cmd-constant_value_same_after_primer_${_met}
+		"<:c> := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
+		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o2[t]:sbf={a|b}:sbf && o3[t]:sbf={ac}:sbf).\\nq\\n"
 		FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
-	add_multiline_repl_test(realizable_cmd-constant_candidates_in_text_order_swapped_after_${_met}
-		"<:c> := [^\r\n]*[\r\n].*o4\\[0\\] *:= 0[\r\n]"
-		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o3[t]:sbf={ac}:sbf && o2[t]:sbf={a|b}:sbf && o4[t]:sbf=<:c>^{ac}:sbf).\\nq\\n"
+	add_multiline_repl_test(realizable_cmd-constant_value_same_after_primer_${_met}_swapped
+		"<:c> := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
+		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o3[t]:sbf={ac}:sbf && o2[t]:sbf={a|b}:sbf).\\nq\\n"
 		FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
 endforeach()
 # 2. A constant of a dense order is one point. The interval written in the
@@ -1547,15 +1552,14 @@ add_multiline_repl_test(realizable_cmd-rational_constant_is_no_interval
 	"<:c> := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
 	STDIN "run 1 steps G(o[t]:qlt=<:c> && ({(2,3)}:qlt & <:c>)!=0).\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ \\(|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
-# 4. The candidates of all the constants are searched together. Taken one
-# name after the other without going back, a = 0 left b a value strictly
-# inside, which no candidate gives, and the run was refused; a = 1, b = 0
-# runs.
-add_multiline_repl_test(realizable_cmd-constants_are_searched_together
+# 4. The constants are solved together. Taken one name after the other
+# without going back, a = 0 left b a value strictly inside, which no
+# candidate gave, and the run was refused; a = 1, b = 0 runs.
+add_multiline_repl_test(realizable_cmd-constants_are_solved_together
 	"<:a> := 1[\r\n].*<:b> := 0[\r\n].*o\\[0\\] *:= 1[\r\n]"
 	STDIN "run 1 steps F(o[t]:sbf=1 && (<:a>:sbf!=0 || (<:b>:sbf!=0 && <:b>!=1))).\\nq\\n"
 	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
-add_multiline_repl_test(realizable_cmd-safety_constants_are_searched_together
+add_multiline_repl_test(realizable_cmd-safety_constants_are_solved_together
 	"<:a> := 1[\r\n].*<:b> := 0[\r\n].*o\\[0\\] *:= 1[\r\n].*o2\\[0\\] *:= 0[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf=<:a> && o2[t]:sbf=<:b> && (<:a>!=0 || (<:b>!=0 && <:b>!=1))).\\nq\\n"
 	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
