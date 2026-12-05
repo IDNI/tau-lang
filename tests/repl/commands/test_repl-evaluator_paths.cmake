@@ -65,7 +65,7 @@ add_raw_repl_test(evaluator_paths-gen_free_variable
 if(NOT WIN32)
 	add_raw_repl_test(evaluator_paths-gen_output_dir_not_creatable
 		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o /dev/null/out; r=$?; rm -rf \"$d\"; exit $r"
-		"gen: cannot create output dir /dev/null/out" NO_FAIL_REGEX REQUIRES hostfs)
+		"gen: cannot create output dir (/host)?/dev/null/out" NO_FAIL_REGEX REQUIRES hostfs)
 endif()
 # skipped (exit 77) where the permission bits do not keep the reader out
 add_raw_repl_test(evaluator_paths-gen_output_dir_not_readable
