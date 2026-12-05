@@ -409,12 +409,40 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 	};
 	// a term holding a variable (bound or free), a stream read or a
 	// parameter; an uninterpreted constant names one object
-	auto symbolic = [](tref a) {
-		return tau::get(a).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::capture) || (t.is(tau::variable)
-				&& !t.find_top(is<node, tau::uconst_name>));
-		}) != nullptr;
+	// whether a term holds a free variable (a variable of the formula
+	// around it, bound there or not), a stream read or a parameter, by
+	// scope: a variable bound inside the term itself (`fex x x`) is no
+	// value the term depends on, a variable of the same name outside that
+	// binder is (`z & (fex z z)`); an uninterpreted constant names one
+	// object
+	std::function<bool(tref, std::set<std::string>&)> has_free =
+		[&](tref n, std::set<std::string>& bound) -> bool
+	{
+		const auto& t = tau::get(n);
+		if (t.is(tau::capture)) return true;
+		if (t.is(tau::variable)) {
+			if (t.find_top(is<node, tau::uconst_name>)) return false;
+			if (t.child_is(tau::io_var)) return true;
+			return !bound.contains(get_var_name<node>(n));
+		}
+		if (t.is(tau::bf_fex) || t.is(tau::bf_fall)) {
+			std::vector<std::string> added;
+			for (size_t i = 0; i + 1 < t.children_size(); ++i)
+				for (tref v : t[i].select_all(is<node, tau::variable>))
+					if (auto nm = get_var_name<node>(v);
+						bound.insert(nm).second) added.push_back(nm);
+			const bool r = has_free(t.child(t.children_size() - 1),
+				bound);
+			for (const auto& nm : added) bound.erase(nm);
+			return r;
+		}
+		for (size_t i = 0; i < t.children_size(); ++i)
+			if (has_free(t.child(i), bound)) return true;
+		return false;
+	};
+	auto symbolic = [&has_free](tref a) {
+		std::set<std::string> bound;
+		return has_free(a, bound);
 	};
 	// the heads of each name, and the argument positions at which a head
 	// holds something other than a parameter seen once
@@ -519,7 +547,9 @@ result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
 			"values of its arguments, which are not constants: a "
 			"definition it uses has a head holding a constant, a "
 			"compound term or a repeated parameter, and such a head is "
-			"matched by the text of the arguments",
+			"matched by the text of the arguments; write the heads with "
+			"distinct parameters only and put the case split in the body "
+			"(p(x) := (x = 0 && ...) || (x != 0 && ...))",
 			{{label::value, truncate_for_message(TAU_TO_STR(w))}});
 	return r.with_value(fm);
 }
@@ -563,6 +593,12 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	LOG_DEBUG << "Applying the recurrence relations of the spec: "
 		<< LOG_RR(nso_rr);
 	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
+	// before the fixpoints, which expand their calls rule by rule
+	{
+		TAU_TRY(tref checked, refuse_undecided_calls<node>(
+			rr_.rec_relations, rr_.main->get()));
+		(void)checked;
+	}
 	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
 		return calculate_all_fixed_points<node>(rr_);
 	}));
