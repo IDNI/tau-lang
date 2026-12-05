@@ -110,3 +110,11 @@ add_multiline_repl_test(ba_sbf-charvar_toggle_rereads ": T.*set charvar off.*: F
 	"normalize {xy}:sbf = {x}:sbf & {y}:sbf"
 	"set charvar off"
 	"normalize {xy}:sbf = {x}:sbf & {y}:sbf")
+
+# The variable a splitter of an sbf constant adds is the first _split<k> the
+# constant lacks, the same whatever variables the session met before.
+set(_sbf_split "solve x:sbf & {a}:sbf' = 0 && x != 0 && x != {a}:sbf")
+add_multiline_repl_test(ba_sbf-splitter_variable_alone
+	"x := { _split1' a }:sbf" "${_sbf_split}")
+add_multiline_repl_test(ba_sbf-splitter_variable_after_other_variables
+	"%1: T.*x := { _split1' a }:sbf" "sat {zz9}:sbf != 0" "${_sbf_split}")

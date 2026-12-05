@@ -614,14 +614,16 @@ TEST_CASE("splitter upper: negative 3-clause disjunction removes last clause") {
 	CHECK(sbf_splitter(d1, splitter_type::upper) == (a1 | a2));
 }
 
+// The refinement conjoins the first reserved variable the clause lacks; the
+// clause's variables are named, as sbf's are, so none of them is reserved.
 TEST_CASE("splitter upper: single DNF clause gets refined") {
 	init_bdd();
-	auto a1 = bdd_handle<Bool>::bit(true, 1);
-	auto a2 = bdd_handle<Bool>::bit(true, 2);
-	auto a3 = bdd_handle<Bool>::bit(true, 3);
-	auto a4 = bdd_handle<Bool>::bit(true, 4);
-	auto d1 = a1 & a2 & a3;
-	CHECK(sbf_splitter(d1, splitter_type::upper) == (d1 & a4));
+	auto named = [](const std::string& n) {
+		return bdd_handle<Bool>::bit(true, lit_var(var_dict(n)));
+	};
+	const auto d1 = named("c1") & named("c2") & named("c3");
+	const auto split1 = d1 & named("_split1");
+	CHECK(sbf_splitter(d1, splitter_type::upper) == split1);
 }
 
 TEST_CASE("splitter result is not equal to original for multi-clause expression") {

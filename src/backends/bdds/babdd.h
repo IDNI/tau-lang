@@ -1004,12 +1004,17 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		return hi;
 	}
 
-	// Conjoin x with the positive literal of a variable not present in
-	// x (one past its highest; variable 1 for a leaf)
+	// Conjoin x with the positive literal of a variable x does not depend
+	// on: the first of _split1, _split2, ... that x lacks. No sbf variable
+	// starts with `_`, so no user variable has such a name, and the name
+	// depends on x alone, not on the variables met before.
 	static bdd_ref split_clause(bdd_ref x) {
-		if(leaf(x)) return bdd_and(x, bit(1));
-		// The new variable's index is non-negative.
-		return bdd_and(x, bit(signed_lit(highest_var(x) + 1, false)));
+		std::set<int_t> vars;
+		get_vars(x, vars);
+		for (size_t k = 1; ; ++k) {
+			const sym_t v = var_dict("_split" + std::to_string(k));
+			if (!vars.contains(v)) return bdd_and(x, bit(v));
+		}
 	}
 };
 
