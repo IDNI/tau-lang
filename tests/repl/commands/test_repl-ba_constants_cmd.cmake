@@ -272,6 +272,24 @@ add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
+# top, bot and bottom name the greatest and the least element of a Boolean
+# algebra, and qlt is not one: they stay refused, and the refusal says so,
+# with the qint hint for sets. It advises nothing that is refused itself:
+# `{[top,top]}:qlt` advised writing `{top}:qlt`, and `{top}:qlt` and
+# `{[0,top)}:qlt` advised comparing the point with the ends.
+set(_qlt_no_top "A qlt constant holds one rational[.] The type qlt is not a Boolean algebra, so it has no top and no bottom[.] Use qint for sets of rationals, where top is all of them and bot is none[.]")
+foreach(_w top bot bottom)
+	add_repl_test(ba_qlt-one_point_interval_of_${_w}_gives_the_qint_hint
+		"n {[${_w},${_w}]}:qlt = x:qlt" "${_qlt_no_top}"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+	add_repl_test(ba_qlt-${_w}_is_no_qlt_value_and_qlt_is_no_ba
+		"n {${_w}}:qlt = x:qlt" "${_qlt_no_top}"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+endforeach()
+add_repl_test(ba_qlt-interval_to_top_advises_no_comparison
+	"n {[0,top)}:qlt = x:qlt" "${_qlt_no_top}"
+	NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+
 # No operation joins a qlt point and a qint set: the term has one type.
 add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"
 	"Incompatible type information in y, expected :qlt, found :qint"
