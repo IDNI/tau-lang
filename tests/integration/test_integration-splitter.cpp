@@ -299,7 +299,7 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		// constant is one value of the signature, and a test of it holds
 		// of every program or of none.
 		auto s_str = tau::get(s).to_str();
-		CHECK(s_str.starts_with("<:split1> = 0 && o_split1[t]"));
+		CHECK(s_str.starts_with("<:split1> = 0 && o__split1[t]"));
 		trefs names = tau::get(s).select_top(is<node_t, tau::uconst_name>);
 		REQUIRE(names.size() == 1);
 		CHECK(tau::get(names[0]).get_string() == ":split1");
@@ -377,7 +377,7 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		CHECK(names.size() == unique_names.size());
 		// and the stream it tests is none the formula reads anywhere
 		CHECK(names.size() == 1);
-		CHECK(tau::get(s).to_str().find("o_split1[t]") != std::string::npos);
+		CHECK(tau::get(s).to_str().find("o__split1[t]") != std::string::npos);
 	}
 }
 
@@ -451,7 +451,7 @@ TEST_SUITE("Tau_splitter clause paths") {
 			if (tau::get(c) == tau::get(bare)) kept_bare = true;
 			else if (tau::get(c) == tau::get(aw)) kept_aw = true;
 			else if (is_child<node_t>(c, tau::wff_always)) guard =
-				tau::get(c).to_str().find("o_split1[t]")
+				tau::get(c).to_str().find("o__split1[t]")
 					!= std::string::npos;
 		}
 		CHECK( kept_bare );

@@ -253,28 +253,30 @@ void stream_names_read(tref f, std::set<std::string>& names) {
 	}
 }
 
-// The atom `o_split<n>[t]:tau = 0` of an output stream that no formula of
+// The atom `o__split<n>[t]:tau = 0` of an output stream that no formula of
 // @p avoid reads, n the least such. A tau constant is a closed
 // specification: its streams are its own, so a stream it does not read
 // splits it. An uninterpreted constant does not: it is one symbol of the
 // signature in every constant, and once its value is fixed a test of it
 // holds of every program or of none. The name is a function of @p avoid
 // alone, never of what the session declared or read before (determinism):
-// the `o_split` family is the engine's, and the value it is printed in reads
-// back unless the session declared an `o_split` stream of another type.
+// the `o__split` family is the engine's: the reserved stream names
+// (claude-reserved-stream-names-refused) include it, so no user's text
+// names one. Until that lands, the value it is printed in reads back unless
+// the session declared an `o__split` stream of another type.
 template <NodeType node>
 tref fresh_split_atom(const trefs& avoid) {
 	using tau = tree<node>;
 	std::set<std::string> names;
 	for (tref f : avoid) stream_names_read<node>(f, names);
 	size_t n = 1;
-	while (names.contains("o_split" + std::to_string(n))) ++n;
+	while (names.contains("o__split" + std::to_string(n))) ++n;
 	return tau::build_bf_eq_0(build_out_var_at_t<node>(
-		tau::build_var_name("o_split" + std::to_string(n)),
+		tau::build_var_name("o__split" + std::to_string(n)),
 		get_ba_type_id<node>(tau_type<node>())));
 }
 
-// The bad splitter of @p fm: `fm && o_split<n>[t]:tau = 0` for a stream that
+// The bad splitter of @p fm: `fm && o__split<n>[t]:tau = 0` for a stream that
 // neither @p fm nor @p avoid reads. The whole formula is guarded, not one of
 // its disjuncts: another disjunct may hold on every model of fm, and the
 // guarded formula would then be fm again. The fresh stream is free in fm,
@@ -288,13 +290,13 @@ tref tau_bad_splitter_avoiding(tref fm, tref avoid) {
 }
 
 // The guard of the temporal bad splitter of @p fm over finite traces:
-// `sometimes (o_split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0
+// `sometimes (o__split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0
 // of its own. An always guard would share the warm-up of fm's always part:
 // over finite traces fm can end before that part starts
 // (`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])` ends at step 0), and the
 // guarded set would be fm's again.
 // Over infinite traces an always part is enforced from its start on, so
-// `always o_split<n>[t]:tau = 0` is the guard there: cheaper to decide than
+// `always o__split<n>[t]:tau = 0` is the guard there: cheaper to decide than
 // an eventuality in every later value a run builds from it.
 template <NodeType node>
 tref temporal_split_guard(tref fm) {
