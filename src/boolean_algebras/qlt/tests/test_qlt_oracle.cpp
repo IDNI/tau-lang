@@ -430,3 +430,47 @@ TEST_SUITE("qlt: until with an input") {
 		}
 	}
 }
+
+// The omcat_qe capability decides `ex x body` for every value of the other
+// variables, nullopt when it depends on them. A conjunct without x is part
+// of body: it may be false, for one value of y or for all of them, so a
+// non-empty interval of x alone proves nothing. The CLI lifts such conjuncts
+// out before it asks, so only a direct call shows this.
+TEST_SUITE("qlt: omcat_qe reads the conjuncts without its variable") {
+
+	// The verdict of the owner of x on src, `ex x:qlt (...)` or
+	// `all x:qlt (...)`.
+	static std::optional<bool> omcat_qe_of(const char* src) {
+		tref fm = parse_wff_or_fail(src, false);
+		const auto& t = tau::get(fm);
+		REQUIRE(t.has_child());
+		REQUIRE((t[0].is(tau::wff_ex) || t[0].is(tau::wff_all)));
+		tref var = t[0].first();
+		return pack_omcat_qe<node_t>(tau::get(var).get_ba_type(), var, fm);
+	}
+
+	TEST_CASE("a conjunct of another variable that is false for every value") {
+		CHECK(omcat_qe_of("ex x:qlt (x:qlt > {3}:qlt"
+			" && all z:qlt (z:qlt < y:qlt))") == std::optional<bool>(false));
+	}
+
+	TEST_CASE("a conjunct of another variable that holds for some values") {
+		CHECK_FALSE(omcat_qe_of("ex x:qlt (x:qlt > {3}:qlt"
+			" && y:qlt < {2}:qlt)").has_value());
+	}
+
+	TEST_CASE("control: a conjunct of another variable that always holds") {
+		CHECK(omcat_qe_of("ex x:qlt (x:qlt > {3}:qlt"
+			" && ex z:qlt (z:qlt < y:qlt))") == std::optional<bool>(true));
+	}
+
+	TEST_CASE("control: an empty interval refutes whatever the other conjunct") {
+		CHECK(omcat_qe_of("ex x:qlt (x:qlt > {3}:qlt && x:qlt < {2}:qlt"
+			" && y:qlt < {2}:qlt)") == std::optional<bool>(false));
+	}
+
+	TEST_CASE("control: all over an interval short of Q is F") {
+		CHECK(omcat_qe_of("all x:qlt (x:qlt > {3}:qlt"
+			" && y:qlt < {2}:qlt)") == std::optional<bool>(false));
+	}
+}

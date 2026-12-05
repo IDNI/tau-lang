@@ -75,10 +75,12 @@ static size_t qlt_negated_op(size_t op) {
 //   ∃var. body satisfiable  ↔  !result.is_empty()
 //   ∀var. body tautology    ->  result.is_full()
 // The converse needs *symbolic false: when set, a conjunct bounds var by, or
-// is about, another variable, and the interval does not read it.
+// is about, another variable, and the interval does not read it. *foreign is
+// set when a conjunct without var was passed over: then a non-empty result
+// says nothing of ∃var. body either, since that conjunct may be false.
 template<NodeType node>
 static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
-	bool* symbolic = nullptr)
+	bool* symbolic = nullptr, bool* foreign = nullptr)
 {
 	using tau = tree<node>;
 	qlt acc = qlt::top();
@@ -107,7 +109,10 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 		}
 		if (!contains<node>(n, var)) {
 			if (get_free_vars<node>(n).empty()) undetermined = true;
-			else if (symbolic) *symbolic = true;
+			else {
+				if (symbolic) *symbolic = true;
+				if (foreign) *foreign = true;
+			}
 			return;
 		}
 		// raw_op read as `var op other`: swapped when var is on the right,
@@ -1075,12 +1080,19 @@ static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 	bool universal = false;
 	tref inner = qlt_binder_body<node>(var, body, &universal);
 	inner = qlt_point_meets<node>(inner);
-	bool symbolic = false;
-	if (auto interval = qlt_dlo_qe_interval<node>(var, inner, &symbolic)) {
-		if (!universal) return !interval->is_empty();
+	bool symbolic = false, foreign = false;
+	if (auto interval = qlt_dlo_qe_interval<node>(var, inner, &symbolic,
+		&foreign))
+	{
+		// An empty interval refutes `ex` whatever the other variables are;
+		// a non-empty one proves it only when no conjunct without var was
+		// passed over: `ex x (x > 3 && all z z < y)` is F for every y.
+		if (!universal && (interval->is_empty() || !foreign))
+			return !interval->is_empty();
 		// An interval short of Q refutes `all` whatever the other variables
 		// are; a full one says nothing about their conjuncts.
-		if (!interval->is_full() || !symbolic) return interval->is_full();
+		if (universal && (!interval->is_full() || !symbolic))
+			return interval->is_full();
 	}
 	if (auto r = qlt_cells_qe<node>(var, inner, universal)) return r;
 	if (!universal && qlt_only_excludes<node>(var, inner)) return true;
