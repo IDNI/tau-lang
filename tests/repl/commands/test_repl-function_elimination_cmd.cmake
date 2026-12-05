@@ -428,9 +428,11 @@ add_elim_test(function_elimination-same_text_under_the_other_mode
 	"%1: 0[\r\n]" REQUIRES bv)
 # B3. The later definition of a function wins, as for rewrite rules, also
 # when the definitions share a line: f calls the second g
-add_elim_test(function_elimination-later_definition_on_one_line
+# (a plain case: with trace on its output has over 100,000 lines, on which
+# the strict pattern of add_elim_test backtracks for ever)
+add_repl_test(function_elimination-later_definition_on_one_line
 	"g(x:bv[2]) := x. f(x:bv[2]) := (x = {0}:bv[2] ? g(x) : x). g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x). sat f({0}:bv[2]) = {3}:bv[2]"
-	"%1: T[\r\n]" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|%2:|rror|produced no tree" REQUIRES bv)
 # a bare 1 (all ones) is a divisor other than 0
 add_elim_test(function_elimination-bare_one_divisor
 	"overflow off. k(x) := 0:bv[2]. n k({1}:bv[2]/1)"

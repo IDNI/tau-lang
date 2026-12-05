@@ -2022,7 +2022,13 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			++i;
 		}
 	}
+	// A specification (a file, or a tau constant typed inside a line) has
+	// no places: its own definitions come after everything outside it (the
+	// stored ones, those of the line around a tau constant), as written
+	// later in the session.
+	const bool spec = !tau::get(n).is(tau::cli);
 	auto pos_of = [&](tref d) -> long {
+		if (spec) return std::numeric_limits<long>::max() - 1;
 		auto it = place.find(d);
 		return it == place.end() ? -1 : it->second;
 	};
