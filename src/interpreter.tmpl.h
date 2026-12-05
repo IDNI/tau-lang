@@ -1180,16 +1180,22 @@ static tref block_reading_constant_as_written(tref spec) {
 // The values are solved, not searched (the owner, 3 December): Tau's
 // solver is asked, in solver_mode::general, for a model of @p cond, a
 // formula over the constants alone, for all of its constants together.
-// Its traversal of @p cond follows the text: the paths of @p cond (its
-// disjunctive form) are solved in the order of the values they read in the
-// text of the run as written (constant_choice_texts), then by a key read
-// off their literals (their kinds, the constants' names, the written
-// values by position, 0 and 1), never by a printed form; the first path
-// with a model gives the values. Paths with one key are all solved, and
-// different values refuse the run (the text does not fix them), so the
-// order the normalizer leaves the paths in, which follows the session,
-// decides nothing (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
-// { a }` after a session met a), so it decides nothing. A model may leave
+// Its traversal of @p cond follows the text (the design: "fix traversal
+// order by text"): the comparisons of @p cond (its atoms, a negated kind
+// read as the negation of its kind) are ordered by the earliest value they
+// read among the values written in the text of the run (the run as typed,
+// the texts its history entries came from, or an update's own text), then
+// by a key read off each without printing a value whose printed form
+// follows the session (its kind, the names of its constants, its values by
+// position in the text, as printed for a bitvector or a rational, 0 and
+// 1). One by one each atom is true when the condition stays satisfiable
+// with it and the atoms before it, else false; the decided atoms make one
+// conjunction, which is solved. So neither the order nor the grouping the
+// normalizer or a BDD leaves the condition in decides anything (`<:c> =
+// {a} || <:c> = {b}` is stored as `{ b } || { a }` after a session met a,
+// and a condition built from a BDD is split as the BDD's order of
+// variables goes). Two different atoms with one key, which the text does
+// not order, refuse the run. A model may leave
 // a constant of its path out (`<:c> = 0 || <:d> = 0` is met by a value of
 // d alone); the solver is then asked again for the path with the values
 // found so far in it, until no constant of the path is left.
@@ -1263,74 +1269,94 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		return t.is(tau::bf) && t.has_child()
 			&& tau::get(tau::trim(n)).is_ba_constant();
 	};
-	// The key of a path is read off its literals without printing any
-	// value (a value of several sbf variables prints in the session's
-	// order of atoms): per literal, its kind (the comparison, with each
-	// negation around it), the names of the constants it reads, and its
-	// values, each as its position among the values written in the text,
-	// or 0 or 1. A value the text does not hold is `?`: such a path is
-	// opaque, its key does not tell it from a path with another value.
-	struct keyed {
-		std::vector<std::string> key;  // the literal keys, sorted
-		size_t first = SIZE_MAX;       // least position of a written value
+	// The atoms of @p cond: its comparisons, each taken as the comparison
+	// of its kind without a negation (`a != b` is an occurrence of `a = b`,
+	// negated), the occurrences of one atom gathered.
+	struct atom {
+		std::string kind;
+		tref left = nullptr, right = nullptr;
+		std::vector<std::pair<tref, bool>> occurrences; // node, negated
+		size_t first = SIZE_MAX;   // least position of a written value
+		std::string key;
 		bool opaque = false;
-		tref path;
 	};
-	auto key_of = [&](tref path) {
-		keyed k{ {}, SIZE_MAX, false, path };
-		for (tref lit : get_cnf_wff_clauses<node>(path)) {
-			std::string kind;
-			tref n = lit;
-			while (n && tau::get(n).is(tau::wff) && tau::get(n).has_child()) {
-				tref op = tau::get(n).child(0);
-				if (tau::get(op).is(tau::wff_neg)) {
-					kind += "!";
-					n = tau::get(op).child(0);
-					continue;
-				}
-				kind += tau::get(op).get_type_name();
-				break;
-			}
-			std::vector<std::string> names, vals;
-			for (tref c : order) if (present(lit, c))
-				names.push_back(name_of(c));
-			for (tref v : tau::get(lit).select_all([](tref m) {
-				const auto& t = tau::get(m);
-				return t.is(tau::bf) && (t.child_is(tau::bf_t)
-					|| t.child_is(tau::bf_f)); }))
-				vals.push_back(tau::get(v).child_is(tau::bf_t) ? "1" : "0");
-			for (tref v : tau::get(lit).select_all(is_value)) {
-				size_t idx = SIZE_MAX;
-				for (size_t i = 0; i < written.size(); ++i)
-					if (same_value(written[i], v)) { idx = i; break; }
-				if (idx == SIZE_MAX) { k.opaque = true; vals.push_back("?"); }
-				else {
-					k.first = std::min(k.first, idx);
-					// zero-padded, so that the strings sort as numbers
-					std::string d = std::to_string(idx);
-					vals.push_back("#" + std::string(10 - d.size(), '0') + d);
-				}
-			}
-			std::ranges::sort(vals);
-			std::string lk = kind + "(";
-			for (const auto& x : names) lk += x + ",";
-			lk += ";";
-			for (const auto& x : vals) lk += x + ",";
-			k.key.push_back(lk + ")");
+	static const std::map<std::string, std::string> negated_kind = {
+		{ "bf_neq", "bf_eq" }, { "bf_nlteq", "bf_lteq" },
+		{ "bf_ngt", "bf_gt" }, { "bf_ngteq", "bf_gteq" },
+		{ "bf_nlt", "bf_lt" } };
+	std::vector<atom> atoms;
+	if (cond) for (tref n : tau::get(cond).select_all(is_atomic_fm<node>)) {
+		tref op = tau::get(n).child(0);
+		if (tau::get(op).children_size() < 2) continue;
+		std::string kind = tau::get(op).get_type_name();
+		bool negated = false;
+		if (auto it = negated_kind.find(kind); it != negated_kind.end())
+			kind = it->second, negated = true;
+		tref l = tau::get(op).child(0), rr = tau::get(op).child(1);
+		auto it = std::ranges::find_if(atoms, [&](const atom& x) {
+			return x.kind == kind && tau::subtree_equals(x.left, l)
+				&& tau::subtree_equals(x.right, rr); });
+		if (it == atoms.end()) {
+			atoms.push_back(atom{ kind, l, rr, {} });
+			it = atoms.end() - 1;
 		}
-		std::ranges::sort(k.key);
-		return k;
+		if (std::ranges::none_of(it->occurrences, [&](const auto& o) {
+			return o.first == n; })) it->occurrences.emplace_back(n, negated);
+	}
+	// The key of an atom, read off it without printing a value whose
+	// printed form follows the session (an sbf value of several variables
+	// prints in the order the session met its atoms): its kind, the names
+	// of the constants it reads, and its values, each as its position among
+	// the values written in the text, as printed when its type prints every
+	// value alike (a bitvector, a rational), as 0 or 1, else `?`.
+	auto canonical_type = [](size_t tid) {
+		return pack_modular_width<node>(tid) > 0
+			|| pack_type_is_dense_order<node>(tid);
 	};
-	std::vector<keyed> paths;
-	if (cond) for (tref path : expression_paths<node>(cond))
-		paths.push_back(key_of(path));
-	// A path reading a written value comes first, the one reading the
-	// earliest first; then the keys, which no session changes.
-	auto before = [](const keyed& x, const keyed& y) {
+	for (atom& x : atoms) {
+		tref f = x.occurrences.front().first;
+		std::vector<std::string> names, vals;
+		for (tref c : order) if (present(f, c)) names.push_back(name_of(c));
+		for (tref v : tau::get(f).select_all([](tref m) {
+			const auto& t = tau::get(m);
+			return t.is(tau::bf) && (t.child_is(tau::bf_t)
+				|| t.child_is(tau::bf_f)); }))
+			vals.push_back(tau::get(v).child_is(tau::bf_t) ? "1" : "0");
+		for (tref v : tau::get(f).select_all(is_value)) {
+			size_t idx = SIZE_MAX;
+			for (size_t i = 0; i < written.size(); ++i)
+				if (same_value(written[i], v)) { idx = i; break; }
+			if (idx != SIZE_MAX) {
+				x.first = std::min(x.first, idx);
+				std::string dg = std::to_string(idx);
+				vals.push_back("#" + std::string(10 - dg.size(), '0') + dg);
+			} else if (canonical_type(tau::get(v).get_ba_type()))
+				vals.push_back("=" + TAU_TO_STR(v));
+			else { x.opaque = true; vals.push_back("?"); }
+		}
+		std::ranges::sort(vals);
+		x.key = x.kind + "(";
+		for (const auto& nm : names) x.key += nm + ",";
+		x.key += ";";
+		for (const auto& vv : vals) x.key += vv + ",";
+		x.key += ")";
+	}
+	std::ranges::stable_sort(atoms, [](const atom& x, const atom& y) {
 		if (x.first != y.first) return x.first < y.first;
 		return x.key < y.key;
+	});
+	// the constants by name, for a refusal: no value, whose printed form
+	// would follow the session
+	auto constant_names = [&] {
+		std::vector<std::string> names;
+		for (tref c : order) names.push_back(name_of(c));
+		std::ranges::sort(names);
+		names.erase(std::ranges::unique(names).begin(), names.end());
+		std::string listed;
+		for (const auto& nm : names)
+			listed += (listed.empty() ? "" : ", ") + nm;
+		return listed;
 	};
-	std::ranges::stable_sort(paths, before);
 	// The values of one path: solved, completed by solving again what a
 	// model leaves of the path; nullopt when the path has no model.
 	report last;
@@ -1374,50 +1400,60 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		}
 		return model;
 	};
-	// Two paths with one key are not ordered by the text (the key does not
-	// keep which constant a literal ties to which value): all of them are
-	// solved, and when their models differ the text does not fix the
-	// values, and the run is refused rather than let the order the session
-	// left them in choose.
-	auto same_model = [&](const subtree_map<node, tref>& x,
-		const subtree_map<node, tref>& y)
-	{
-		for (tref c : order) {
-			auto ix = x.find(c), iy = y.find(c);
-			if ((ix == x.end()) != (iy == y.end())) return false;
-			if (ix != x.end() && !same_value(ix->second, iy->second))
-				return false;
-		}
-		return true;
-	};
+	// The traversal follows the text: the atoms one by one in the order of
+	// their keys, each true when the condition stays satisfiable with it and
+	// the atoms decided before it, else false. The decided atoms make one
+	// conjunction, which is solved. No form the session prints or orders
+	// decides the path: two different atoms with one key, which the text
+	// does not order, refuse the run.
 	std::optional<subtree_map<node, tref>> solution;
 	if (!cond || tau::get(cond).equals_T()) solution.emplace();
-	else for (size_t i = 0; i < paths.size(); ++i) {
-		if (!(solution = solve_path(paths[i].path))) continue;
-		for (size_t j = i + 1; j < paths.size()
-			&& !before(paths[i], paths[j]); ++j)
-		{
-			auto other = solve_path(paths[j].path);
-			if (other && !same_model(*solution, *other)) {
-				// the constants by name: no value, whose printed form
-				// would follow the session
-				std::vector<std::string> names;
-				for (tref c : order) names.push_back(name_of(c));
-				std::ranges::sort(names);
-				names.erase(std::ranges::unique(names).begin(),
-					names.end());
-				std::string listed;
-				for (const auto& n : names)
-					listed += (listed.empty() ? "" : ", ") + n;
+	else {
+		for (size_t i = 0; i + 1 < atoms.size(); ++i)
+			if (atoms[i].key == atoms[i + 1].key
+				&& atoms[i].first == atoms[i + 1].first)
 				return r.with_error(code::solver_error,
 					"UNKNOWN: the text of the run does not fix the values "
-					"of the uninterpreted constants: two ways of meeting "
-					"the condition that the text does not tell apart give "
-					"different values; write the value wanted",
-					{{label::value, listed}});
+					"of the uninterpreted constants: two of the comparisons "
+					"that meet the condition are not told apart by the text, "
+					"and the choice between them would follow the session; "
+					"write the value wanted",
+					{{label::value, constant_names()}});
+		auto sat = [](tref fm) {
+			auto s = is_non_temp_nso_satisfiable<node>(fm);
+			return s.has_value() && s.value();
+		};
+		tref cur = cond, lits = tau::_T();
+		bool undecided = false;
+		for (const atom& x : atoms) {
+			// the atom as a formula: an occurrence of its own kind, or the
+			// negation of a negated one
+			tref base = nullptr;
+			for (const auto& [n, neg] : x.occurrences)
+				if (!neg) { base = n; break; }
+			if (!base) base = tau::build_wff_neg(x.occurrences.front().first);
+			auto with = [&](bool v) {
+				subtree_map<node, tref> m;
+				for (const auto& [n, neg] : x.occurrences)
+					m.emplace(n, (v != neg) ? tau::_T() : tau::_F());
+				return rewriter::replace<node>(cur, m);
+			};
+			tref t = with(true);
+			tref lt = tau::build_wff_and(lits, base);
+			if (sat(tau::build_wff_and(t, lt))) {
+				cur = t, lits = lt;
+				continue;
 			}
+			tref f = with(false);
+			tref lf = tau::build_wff_and(lits, tau::build_wff_neg(base));
+			if (sat(tau::build_wff_and(f, lf))) {
+				cur = f, lits = lf;
+				continue;
+			}
+			undecided = true;
+			break;
 		}
-		break;
+		if (!undecided) solution = solve_path(lits);
 	}
 	if (!solution) {
 		last.demote_errors_to_warnings();
