@@ -984,9 +984,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			return unrealizable("propositional");
 		return unrealizable_on_sound_abstraction("propositional", partial);
 	}
-	// An atom that reads a constant takes no code of the BDD
-	// (code_window): such a formula is played on formula regions at once,
-	// which decide it for every value of its constants.
+	// An atom that reads a constant takes a code of the BDD only as a
+	// class code with conditions on the constants (class_code); otherwise
+	// such a formula is played on formula regions at once, which decide it
+	// for every value of its constants.
 	const bool constants = reads_constant<node>(fm);
 	if (auto v = on_data(*maybe, constants, nullptr)) return r.with_value(*v);
 	if (ltl_data_game_timed_out) return timed_out();
@@ -1096,41 +1097,53 @@ result<tref> ltl_constants_condition(tref fm) {
 			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
 				&& past_operands_read_future<node>(t[0]); })
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
-	auto play = [&]() -> std::optional<std::pair<data_game_verdict,
-		std::shared_ptr<data_game_strategy<node>>>>
-	{
+	// the verdict, the strategy of a game won over formulas, and the
+	// condition of a game decided over class codes that read the constants
+	using played = std::tuple<data_game_verdict,
+		std::shared_ptr<data_game_strategy<node>>, htref>;
+	auto play = [&]() -> std::optional<played> {
 		ltl_aba_solution<node> partial;
 		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
 		if (!solved) return std::nullopt;
 		const ltl_aba_solution<node>& s = *solved ? **solved : partial;
-		if (s.game_skeleton.empty()) return std::pair{
+		if (s.game_skeleton.empty()) return played{
 			data_game_verdict::undecided,
-			std::shared_ptr<data_game_strategy<node>>{} };
+			std::shared_ptr<data_game_strategy<node>>{}, htref{} };
 		// atoms without a constant: any value wins where the game is won
 		std::shared_ptr<data_game_strategy<node>> won;
+		htref condition;
 		auto game = r.merge_take(solve_data_game_once<node>(s.game_skeleton,
-			s.atoms, s.input_props, s.output_props, true, &won));
+			s.atoms, s.input_props, s.output_props, true, &won,
+			&condition));
 		if (!game) return std::nullopt;
-		return std::pair{ *game, std::move(won) };
+		return played{ *game, std::move(won), condition };
 	};
 	auto lower = play();
 	if (!lower) return r;
-	if (lower->first == data_game_verdict::unrealizable) {
+	if (std::get<0>(*lower) == data_game_verdict::unrealizable) {
 		if (!bounded) return r.with_value(tau::_F());
 		struct environment_scope {
 			environment_scope() { ltl_past_testers_by_environment = true; }
 			~environment_scope() { ltl_past_testers_by_environment = false; }
 		} scope;
 		auto upper = play();
-		if (upper && upper->first == data_game_verdict::unrealizable)
+		if (upper && std::get<0>(*upper) == data_game_verdict::unrealizable)
 			return r.with_value(tau::_F());
 		return r.with_value(nullptr);
 	}
-	auto& [verdict, won] = *lower;
+	auto& [verdict, won, by_codes] = *lower;
 	if (verdict != data_game_verdict::realizable)
 		return r.with_value(nullptr);
-	// won over BDD codes: no atom reads a constant (codes decline one), so
-	// the game is won for every value of the constants
+	// won over class codes whose comparisons read the constants: the game
+	// is won exactly for the values that satisfy the condition its codes
+	// give (code_regions::condition_formula)
+	if (by_codes) {
+		LOG_DEBUG << "The values of the constants the game is won for, "
+			"from its class codes: " << LOG_FM(by_codes->get());
+		return r.with_value(by_codes->get());
+	}
+	// won over BDD codes that read no constant: the game is won for every
+	// value of the constants
 	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
 	if (!st) return r.with_value(tau::_T());
 	if (!st->won_init) return r.with_value(nullptr);
