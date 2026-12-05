@@ -337,11 +337,15 @@ struct formula_regions {
 // neither T nor F gets a rigid variable of the BDD that stands for it: no
 // step shifts it and no move quantifies it. A move to such a class needs
 // the variable when its chooser wins by it (ex code: E && successor) and
-// assumes it otherwise (all code: E -> successor). The region the steps
-// before step 0 reach from the initial vertex is then a BDD over these
-// variables alone, and with each read as its condition it is W(p), the
-// condition on the constants the game is won for: the game is won when
-// some p satisfies W (solve_data_game_once).
+// assumes it otherwise (all code: E -> successor). A comparison of the
+// constants alone (`<:x> = {a}`) is rigid the same way and is the variable
+// of its own condition. The region the steps before step 0 reach from the
+// initial vertex is then a BDD over these variables alone, and with each
+// read as its condition it is W(p), the condition on the constants the
+// game is won for: the game is won when some p satisfies W
+// (solve_data_game_once). A comparison that reads a constant together
+// with another stream or another step of its stream gives no class code:
+// such a game is left to the formula regions.
 //
 // A stream of a type whose values are the integers below 2^n under
 // modular semantics (pack_modular_width) takes its n bits as its code, and
@@ -1113,6 +1117,17 @@ static std::optional<code_window> make_code_window(
 			++x.width;
 		w.max_width = std::max(w.max_width, x.width);
 	}
+	// A comparison that reads constants and no stream (`<:x> = {a}`, as
+	// the normalizer may write `o1 = <:x> && o1 = {a}`) has one truth value
+	// for the whole play: it is a condition itself (code_regions::eval).
+	for (auto& [atom, _] : atoms)
+		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
+			if (!is_constant_comparison<node>(c)) continue;
+			w.constants = true;
+			if (std::ranges::none_of(w.conditions, [&](const htref& e) {
+				return tau::subtree_equals(e->get(), c); }))
+					w.conditions.push_back(tau::geth(c));
+		}
 	// the conditions in the order of their printed form, which the
 	// variables of the BDD follow
 	if (!w.conditions.empty()) {
@@ -1697,6 +1712,13 @@ struct code_regions {
 			return nt == tau::wff_equiv ? same : bdd.neg(same);
 		}
 		auto vars = t.select_top(is_child<node, tau::io_var>);
+		// a comparison of constants alone is the variable of its condition
+		if (vars.empty() && reads_constant<node>(f)) {
+			for (size_t i = 0; i < w.conditions.size(); ++i)
+				if (tau::subtree_equals(w.conditions[i]->get(), f))
+					return bdd.var(w.cond_var(i));
+			return std::nullopt;
+		}
 		auto all = [&](auto pred) {
 			return std::all_of(vars.begin(), vars.end(), [&](tref v) {
 				return pred(w.streams[w.index.at(get_var_name<node>(v))]);
