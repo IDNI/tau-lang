@@ -214,6 +214,17 @@ bool off_arith_type(size_t type) {
 	return type && !is_untyped<node>(type) && pack_type_has_arith_ops<node>(type);
 }
 
+/// True when @p t holds a node of a type with arithmetic (bv). Only such a
+/// tree can mean something else when it is printed and read again (a width
+/// its binder or its term prints without), so only such a history entry is
+/// told apart as exact.
+template <NodeType node>
+bool off_holds_arith_type(tref t) {
+	using tau = tree<node>;
+	return tau::get(t).find_top([](tref x) {
+		return off_arith_type<node>(tau::get(x).get_ba_type()); }) != nullptr;
+}
+
 /// The type name of @p type without its leading ':'.
 template <NodeType node>
 std::string off_type_name(size_t type) {
