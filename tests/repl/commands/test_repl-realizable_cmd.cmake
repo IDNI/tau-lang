@@ -1428,15 +1428,18 @@ add_repl_test(realizable_cmd-control_input_and_constant_comparison_is_realizable
 	"set ltl-self-check-steps 0. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
 	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt)
 # 2: the solver returns a partial model of c = 0 || d = 0; the values are
-# completed after solving and checked against the condition.
+# completed after solving and checked against the condition. Every model
+# is right (c = 0 with d = 0 or 1, or d = 0); the rows follow the values.
+set(_partial_rows "<:c> := 0[\r\n]+<:d> := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]|<:c> := 0[\r\n]+<:d> := 1[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 1[\r\n]|<:c> := [^\r\n]+[\r\n]+<:d> := 0[\r\n].*o2\\[0\\] := 0[\r\n]")
+set(_partial_wrong "<:c> := .*<:c> := |<:d> := .*<:d> := |<:c> := ([^0\r\n]|0[^\r\n])[^\r\n]*[\r\n]+<:d> := 1|o[0-9]\\[[2-9]\\] *:=|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-run_completes_a_partial_model
-	"<:c> := 0[\r\n]+<:d> := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n]+o3\\[0\\] := 1[\r\n].*o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 0[\r\n]+o3\\[1\\] := [^\r\n]+[\r\n]"
+	"${_partial_rows}"
 	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf) && G(o2[t]:bv[1] = <:d>:bv[1]) && F(o3[t]:sbf = 1 && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |o[12]\\[[0-9]\\] *:= [^0]|o[12]\\[[0-9]\\] *:= 0[^\r\n]|o3\\[0\\] *:= [^1]|o[0-9]\\[[2-9]\\] *:=|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
+	FAIL_REGEX "${_partial_wrong}|o3\\[0\\] *:= [^1]" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-safety_run_completes_a_partial_model
-	"<:c> := 0[\r\n]+<:d> := 0[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 0[\r\n]"
+	"${_partial_rows}"
 	STDIN "run 2 steps G(o1[t]:sbf = <:c>:sbf && o2[t]:bv[1] = <:d>:bv[1] && (<:c>:sbf = 0 || <:d>:bv[1] = 0)).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |o[0-9]\\[[0-9]\\] *:= [^0]|o[0-9]\\[[0-9]\\] *:= 0[^\r\n]|o[0-9]\\[[2-9]\\] *:=|not an io variable|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "${_partial_wrong}|not an io variable")
 # 3: the default value is typed: {0} is a rational, the Boolean 0 is none
 add_multiline_repl_test(realizable_cmd-run_gives_a_rational_constant_a_rational
 	"<:c> := \\{ 0 \\}:qlt.*o1\\[0\\] := 0.*o1\\[1\\] := 0"
