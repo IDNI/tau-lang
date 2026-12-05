@@ -861,12 +861,23 @@ add_repl_test(overflow_cmd-review9_run_under_off
 # devel reads it (F), a tau constant with its own `overflow off` on the
 # same line notwithstanding; and an entry read after another exact entry
 # on its line keeps its own reading.
-add_repl_test(overflow_cmd-review9_constant_on_the_line_leaves_the_entry
-	"all x:bv[1] (x = 0 || x = 1). n { overflow off. T }:tau. valid (%1) && T"
-	"%3: F[\r\n]" FAIL_REGEX "%3: T|%4:|Error" REQUIRES bv)
-add_repl_test(overflow_cmd-review9_exact_entry_read_on_the_line
-	"overflow off. all x:bv[1] (x = 0 || x = 1). overflow on. n %1. all y:bv[1] (y = 0 || y = 1). valid (%) && T"
-	"%4: F[\r\n]" FAIL_REGEX "%4: T|%5:|Error" REQUIRES bv)
+# Each is a session of several lines: the line that stores the entry is
+# typed as a whole, the reference comes on a later line (a line with a
+# reference runs command by command and could not show the bug). The
+# references are written \045 (`%`), which the printf of the helper reads.
+add_multiline_repl_test(overflow_cmd-review9_constant_on_the_line_leaves_the_entry
+	"%3: F[\r\n]"
+	"all x:bv[1] (x = 0 || x = 1). n { overflow off. T }:tau"
+	"valid (\\0451) && T"
+	FAIL_REGEX "%3: T|%4:|rror|History" REQUIRES bv)
+add_multiline_repl_test(overflow_cmd-review9_exact_entry_read_on_the_line
+	"%4: F[\r\n]"
+	"overflow off"
+	"all x:bv[1] (x = 0 || x = 1)"
+	"overflow on"
+	"n \\0451. all y:bv[1] (y = 0 || y = 1)"
+	"valid (\\045) && T"
+	FAIL_REGEX "%4: T|%5:|rror|History" REQUIRES bv)
 # N3. A tau constant is used as its tree under `overflow on`: its printed
 # text drops its directive and the widths of its binders
 add_repl_test(overflow_cmd-review9_constant_entry_from_off_used_on
