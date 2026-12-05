@@ -79,9 +79,16 @@ foreach(_w 2 8)
 	add_multiline_repl_test(constant_solve-run_takes_the_modular_value_bv${_w}
 		"<:x> := ${_x}[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
 		STDIN "run 2 steps G(o1[t]:bv[${_w}] > <:x>:bv[${_w}]) && F(o1[t]:bv[${_w}] = ${_goal}).\\nq\\nq\\n"
-		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|<:x> := \\{ 1 \\}.*o1\\[[01]\\] := 1[\r\n]|<:x> := \\{ 2 \\}.*o1\\[[01]\\] := [12][\r\n]|<:x> := \\{ 3 \\}.*o1\\[[01]\\] := [1-3][\r\n]|<:x> := \\{ 4 \\}.*o1\\[[01]\\] := [1-4][\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
 endforeach()
+# A constant of a modular type wider than 8 bits is not read bit by bit:
+# the formula regions decide the game, as without class conditions, and do
+# so as before (bit conditions over bv[16] took some 60 s; no time limit is
+# tested).
+add_repl_test(constant_solve-wide_modular_constant_is_quick
+	"realizable G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16])"
+	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
 
 # The paths of the condition are solved in the order of the text, never of
 # a printed form (an sbf value of several variables prints in the order the

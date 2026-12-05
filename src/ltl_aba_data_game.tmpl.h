@@ -728,6 +728,14 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 // The widest modular type whose streams take their bits as codes.
 inline constexpr size_t max_blasted_width = 16;
 
+// The widest modular type a constant of which is read bit by bit, each bit
+// a condition of the code game. The conditions come after every code and
+// relation variable of the BDD, so a comparison of a stream with such a
+// constant grows with 2 to the width: over bv[12] or bv[16] a game took
+// some 50 times as long as without. A wider constant makes the code window
+// decline, and the formula regions decide the game, as before.
+inline constexpr size_t max_constant_bits = 8;
+
 // The most comparisons a class code tells apart: 2^4 valuations.
 inline constexpr size_t max_class_shapes = 4;
 
@@ -1148,6 +1156,7 @@ static std::optional<code_window> make_code_window(
 			if (vars.empty() || !reads_constant<node>(c)) continue;
 			const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
 			if (!s.modular) continue;
+			if (s.modular > max_constant_bits) return fail();
 			for (tref b : tau::get(c).select_all([](tref n) {
 				const auto& t = tau::get(n);
 				return t.is(tau::bf) && t.children_size() == 1
