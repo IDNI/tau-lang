@@ -398,7 +398,7 @@ struct bdd_handle {
 	/// clauses / all but one clause (rm_all_except_one_clause,
 	/// rm_half_clauses, rm_clause); when the candidate degenerates
 	/// (F, or equal to this) -- and always for `bad` -- falls back to
-	/// split_clause, conjoining a variable not present in this
+	/// split_clause, conjoining the first variable _split<k> this lacks
 	hbdd<B, o> splitter (splitter_type st) {
 		switch(st) {
 			case splitter_type::lower: {
