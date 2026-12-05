@@ -2790,12 +2790,13 @@ Beyond the grammar above, a head may also hold a constant (`p(0) := F`), a
 compound term (`p(x') := T`) or a repeated parameter (`h(x, x) := T`) beside a
 catch-all rule. Such a head is
 matched by the text of a call's arguments, so a call whose arguments there are
-constants chooses its rule as written (`p(0)` is `F`, `p(1)` is `T`). A call
-whose argument there holds a variable, bound or free, or a stream read
-(`p(z)`, `h(a, b)`, `p(i1[t])`) is refused, whatever the order of the rules:
-which rule applies to it depends on the value of the argument, which its text
-does not show. So is a call of another definition that passes such an argument
-on to such a head (`q(z)` under `q(x) := p(x)`).
+closed terms chooses its rule by their text (`p(0)` is `F`, `p(1)` is `T`). A
+call whose argument there holds a free variable or a stream read (`p(z)`,
+`h(a, b)`, `p(i1[t])`), or a term binder (`fall x x`, which is `0` under
+another text), is refused, whatever the order of the rules: which rule applies to it depends on the value of the argument, which its
+text does not show. So is a call of another definition that passes such an
+argument on to such a head (`q(z)` under `q(x) := p(x)`), or whose body calls
+such a head with a variable of its own (`q(x) := all y p(y)`).
 
 Furthermore, it is supported to define a function or a predicate by means of a
 recurrence relations. Let's see a small example for such a function definition:
