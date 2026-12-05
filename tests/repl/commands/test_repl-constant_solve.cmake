@@ -123,3 +123,37 @@ add_multiline_repl_test(constant_solve-update_takes_no_stream_of_another_input
 	"Execution step: 2[\r\n].*o1\\[2\\] *:= 0[\r\n]"
 	STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = {a}:sbf).\\nG(o9[t]:sbf = <:x>:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[[0-9]+\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called")
+
+# The block-condition branch on named values: a `{ }` block that reads a
+# constant is the condition it places on the constant, and the run chooses
+# the constant's value from it with the rest (block_left_reading_constant
+# refuses only a block that is left in the specification).
+# sat: the block is c != 0, which contradicts c = 0 (the named values alone
+# folded the block with c free and answered T).
+add_repl_test(constant_solve-block_condition_meets_the_constant
+	"sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES sbf)
+# run: the run takes a value of c other than 0 and writes it at every step
+# (the named values alone refused the run at setup).
+add_multiline_repl_test(constant_solve-run_takes_the_value_a_block_requires
+	"<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n].*o\\[1\\] *:= [^\r\n]+[\r\n].*o\\[2\\] *:= [^\r\n]+[\r\n]"
+	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && { <:c>:sbf != 0 }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|o\\[[0-9]\\] *:= 0[\r\n]|o\\[[3-9]\\] *:=|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
+# A block with streams that is nonempty for every value of c places no
+# condition on c: it is gone from the specification, and the run goes on
+# with c's default, 0 (the named values alone refused the run).
+add_multiline_repl_test(constant_solve-run_with_a_block_nonempty_for_every_value
+	"<:c> := 0[\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (o2[t]:sbf = <:c>:sbf) }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt sbf)
+# CONTROL (the named values alone refuse it too): a block with streams that
+# is nonempty for some values of c only (here c = 0) has no condition yet;
+# it is left in the specification, and a run would choose c without it, so
+# the run is refused (or the decision is UNKNOWN), never run with a value.
+add_multiline_repl_test(constant_solve-control_run_refuses_a_block_whose_condition_is_not_given
+	"block of the specification reads an uninterpreted constant|UNKNOWN"
+	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "<:c> := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt sbf)
