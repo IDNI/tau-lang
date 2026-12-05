@@ -512,3 +512,29 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
 	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau.*%[0-9]+: T[\r\n]"
 	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nsat {F o__split1[t]:tau != 0}:tau != 0 && {F o__split1[t]:tau != 0}:tau != 1\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort|Incompatible")
+
+# Over finite traces the clause of C = {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau
+# ends at step 0, before its always part starts at step 1. Its bad split
+# S = F(o__split1[t]:tau = 0 && [t = 0]) && C is a solution of both commands
+# below (the control after them checks S with the stream renamed). The solver
+# builds the rest of C as the conjunction C & ~S, whose always parts share the
+# start of the always part of C (step 1, implicit clause starts), so that
+# conjunction is C again and the value fails its own check. A solution exists,
+# so the answer is UNKNOWN, never no solution: 0fc5ba3f2 printed no solution.
+# Once clause starts are no longer implicit, C & ~S keeps its meaning, and
+# these cases should then expect a solution.
+# The expected answer is an UNKNOWN report, which prints red, so the fail
+# pattern replaces the default one.
+add_repl_test(solver_cmd-tau_value_below_a_clause_ending_at_step_0_is_not_unsat
+	"set ltl-semantics finite. solve x:tau != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
+	"UNKNOWN: a solution exists, but the value the solver built for a variable failed its own check"
+	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation")
+add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
+	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
+	"UNKNOWN: a solution exists, but the value the solver built for a variable failed its own check"
+	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation")
+# Control (passes before and after the fix): S, its stream renamed os1, is
+# nonzero, below C and not C, so both commands above have a solution.
+add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
+	"set ltl-semantics finite. sat {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort")
