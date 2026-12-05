@@ -386,9 +386,10 @@ private:
 
 	/// @brief @p src with each history reference that stands as a whole
 	/// formula inside a command (`(%1) && T`) checked: it names an entry,
-	/// usable in the session's mode (history_usable). An entry whose tree
-	/// its text cannot carry (off_history_exact: exact arithmetic, a tau
-	/// constant), or any entry under `overflow off`, stays a reference,
+	/// usable in the session's mode (history_usable). An entry that holds
+	/// a node marked exact, also inside its tau constants
+	/// (off_history_exact), or any entry under `overflow off`, stays a
+	/// reference,
 	/// which make_cli splices as the stored tree; any other is replaced by
 	/// its formula, in parentheses, read and typed with the rest of the
 	/// command, as on devel. Nullopt,
@@ -519,6 +520,9 @@ private:
 	std::vector<history> H;
 	/// The last run_commands did not parse or type its commands.
 	bool cli_failed_ = false;
+	/// The mode eval planned for the run of commands being typed (make_cli
+	/// types it as a whole in that mode); none outside such a run.
+	std::optional<bool> run_mode_;
 	/// The session's options.
 	options opt{};
 	// Held as htrefs, not raw trefs: interpreter::step() calls maybe_gc(),

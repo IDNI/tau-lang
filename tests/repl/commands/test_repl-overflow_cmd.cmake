@@ -878,8 +878,8 @@ add_multiline_repl_test(overflow_cmd-review9_exact_entry_read_on_the_line
 	"n \\0451. all y:bv[1] (y = 0 || y = 1)"
 	"valid (\\045) && T"
 	FAIL_REGEX "%4: T|%5:|rror|History" REQUIRES bv)
-# N3. A tau constant is used as its tree under `overflow on`: its printed
-# text drops its directive and the widths of its binders
+# N3. A tau constant typed under `overflow off` holds marked nodes (x + y),
+# so its entry is used as its tree under `overflow on`
 add_repl_test(overflow_cmd-review9_constant_entry_from_off_used_on
 	"overflow off. {ex x:bv[8] ex y:bv[8] (x + y = {510}:bv[9])}:tau = 1. overflow on. valid (%1) && T"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Unable|Incompatible" REQUIRES bv)
@@ -925,3 +925,40 @@ add_repl_test(overflow_cmd-review10_constant_typed_under_on_reads_as_devel
 add_repl_test(overflow_cmd-review10_true_constant_does_not_change_the_reading
 	"all x:bv[1] (x = 0 || x = 1) && {T}:tau = 1. valid (%1) && T"
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Error" REQUIRES bv)
+
+# ---- fourth review --------------------------------------------------------
+# 1. An option command before a directive in the same run is followed:
+# `disable` (or `toggle`) bv-widening lets the `overflow off` after it take
+# effect, so the arithmetic after it is exact (x + 1 never 0 at width 3)
+add_repl_test(overflow_cmd-review11_disable_widening_before_the_directive
+	"disable bv-widening. overflow off. sat x:bv[2] + {1}:bv[2] = 0"
+	"%1: F[\r\n]" FLAGS --bv-widening true FAIL_REGEX "%1: T|rror" REQUIRES bv)
+add_repl_test(overflow_cmd-review11_toggle_widening_before_the_directive
+	"toggle bv-widening. overflow off. valid x:bv[2] + {1}:bv[2] != 0"
+	"%1: T[\r\n]" FLAGS --bv-widening true FAIL_REGEX "%1: F|rror" REQUIRES bv)
+# 2. An option command that does not touch bv-widening does not cut a run,
+# and a directive refused after `set bv-widening on` stays in it: T, T
+add_repl_test(overflow_cmd-review11_other_option_does_not_cut
+	"set charvar false. sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1. overflow off"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review11_directive_refused_after_set
+	"set bv-widening on. sat x:bv[1] = 0. overflow off. valid x = 0 || x = 1"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F|overflow: off" REQUIRES bv)
+# 3. A `reset` that leaves `off` starts the run it belongs to, typed as
+# devel types the line (with the stream type it had): as after an `on`
+# session, T
+add_multiline_repl_test(overflow_cmd-review11_reset_from_off_starts_its_run
+	"%1: T[\r\n]"
+	"o1:bv[2] := out console"
+	"overflow off"
+	"reset. sat o1[0] + {1} = 0"
+	FAIL_REGEX "%1: F|Unable|rror" REQUIRES bv)
+# A definition with exact arithmetic inside a tau constant makes the entry
+# exact too: used as its tree under `overflow on` (T)
+add_multiline_repl_test(overflow_cmd-review11_definition_inside_a_constant
+	"%2: T[\r\n]"
+	"overflow off"
+	"{ p(x:bv[2]) := x + {1}:bv[2] = {4}:bv[3]. ex y:bv[2] p(y) }:tau = 1"
+	"overflow on"
+	"valid (\\0451) && T"
+	FAIL_REGEX "%2: F|Unable|Incompatible" REQUIRES bv)

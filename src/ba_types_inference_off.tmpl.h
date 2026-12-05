@@ -226,11 +226,25 @@ bool off_history_exact(tref t) {
 	return tau::get(t).find_top([](tref x) {
 		const auto& xt = tau::get(x);
 		if (xt.value.ext != 0) return true;
-		// a tau constant: the tree of its own specification
+		// a tau constant: the trees of its own specification, its main
+		// formula and its definitions
 		if (!xt.is(tau::ba_constant) || xt.get_ba_constant_id() == 0
 			|| !is_tau_type<node>(xt.get_ba_type())) return false;
-		tref inner = node::ba::unpack_tau_ba(xt.get_ba_constant());
-		return inner && off_history_exact<node>(inner);
+		bool found = false;
+		std::visit([&](const auto& v) {
+			using BA = std::decay_t<decltype(v)>;
+			if constexpr (is_tau_ba_v<BA>) {
+				if (v.nso_rr.main)
+					found = off_history_exact<node>(v.nso_rr.main->get());
+				for (const auto& rule : v.nso_rr.rec_relations)
+					found = found
+						|| (rule.first && off_history_exact<node>(
+							rule.first->get()))
+						|| (rule.second && off_history_exact<node>(
+							rule.second->get()));
+			}
+		}, xt.get_ba_constant());
+		return found;
 	}) != nullptr;
 }
 
