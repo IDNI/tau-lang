@@ -1417,9 +1417,10 @@ add_multiline_repl_test(realizable_cmd-game_run_gives_a_rational_constant_a_rati
 	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |unsat|UNKNOWN|rror" REQUIRES ltlsynt)
 # 4: a value is printed once the run accepts it; the first disjunct chose
 # a value and was then rejected, after the value had been printed.
-# (Round 3: with several clauses the values are chosen before the clause,
-# the first candidates some clause is executable for: the default 0 of
-# <:c>, which the second disjunct takes.)
+# (With several clauses the values are chosen before the clause, from the
+# condition that some clause is executable, c = 1 || c = 0. Neither path
+# reads a value written as a constant, so they are solved in the order of
+# their printed form: c = 0, which the second disjunct takes.)
 add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
 	"<:c> := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
@@ -1476,9 +1477,10 @@ add_multiline_repl_test(realizable_cmd-control_constant_value_after_primer_b_via
 # A value strictly between 0 and 1 is the solver's, x1' (the splitter
 # conjoins the variable of the least name x<k> the value does not use),
 # whatever the session met before; devel gave a' after {a} and b' after {b}.
-foreach(_tag fresh a b)
+# (control_..._fresh: devel gives x1' in a fresh session too.)
+foreach(_tag control_fresh a b)
 	set(_primer "")
-	if(NOT _tag STREQUAL "fresh")
+	if(NOT _tag STREQUAL "control_fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
 	add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_solved_${_tag}
