@@ -37,12 +37,15 @@ inline size_t constant_size_hits = 0;
 
 /**
  * @brief The free variables of @p fm whose type is a point type: a type whose
- * values are the points of an order that is no Boolean algebra (qlt).
+ * values are the points of an order that is no Boolean algebra (qlt), in the
+ * order of their first appearance in @p fm.
  *
  * Read from a formula as it was written, they are the variables that the
  * minimum and maximum modes of the solver answer for
  * (solver_options::asked_points): simplification removes a variable that
  * nothing constrains (`x <= x`), and such a variable has no extreme value.
+ * Their order is the order of the tuples: the extreme of several is
+ * lexicographic, the first variable first.
  * @param fm The formula; null gives no variable.
  * @param untyped_as The type a variable without a type counts with (0: none).
  */

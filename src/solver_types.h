@@ -235,7 +235,9 @@ struct solver_options {
 	/// The variables of a point type (qlt) the formula had as the user
 	/// wrote it (see point_variables). The minimum and maximum modes
 	/// answer for these: one that simplification removed is bounded by
-	/// nothing, so a satisfiable formula has no extreme solution.
+	/// nothing, so a satisfiable formula has no extreme solution. Their
+	/// order (of first appearance) orders the tuples: the extreme of several
+	/// is lexicographic.
 	trefs asked_points = {};
 };
 

@@ -213,12 +213,72 @@ TEST_SUITE("solve") {
 	// "No extreme" is that answer and no other: an UNKNOWN carries the
 	// same code and is none (the helper took any solver error).
 	TEST_CASE("an UNKNOWN is not the answer that no extreme exists") {
-		const char* system = "(x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
-			"(x = {1}:qlt && y = {0}:qlt).";
+		const char* system = "x:qlt < {a}:qlt && x < {b}:qlt && "
+			"x < {c}:qlt.";
 		CHECK( refused_with(answer(system, solver_mode::minimum),
-			"UNKNOWN: whether --min and --max of several qlt variables") );
+			"UNKNOWN: a qlt decision ranges over at most 2 named points") );
 		CHECK_FALSE( test_no_extreme_min(system) );
 		CHECK_FALSE( test_no_extreme_max(system) );
+	}
+
+	// The qlt variables named in @p names, in that order (the order of
+	// their first appearance, as the REPL and the string API ask).
+	trefs in_order(std::initializer_list<const char*> names) {
+		trefs out;
+		for (const char* nm : names) {
+			auto fm = tau::get(std::string(nm) + ":qlt < {0}:qlt",
+				parse_wff());
+			REQUIRE( fm.has_value() );
+			tref v = tau::get(fm.value()).find_top(
+				is<node_t, tau::variable>);
+			REQUIRE( v != nullptr );
+			out.push_back(v);
+		}
+		return out;
+	}
+
+	// --min and --max of several qlt variables are lexicographic, in the
+	// order of the variables asked for (the REPL and the string API ask in
+	// the order of first appearance), then in the order of the formula.
+	// Componentwise there is no extreme here, and an UNKNOWN was answered.
+	TEST_CASE("extremes of several qlt variables are lexicographic") {
+		const char* system = "(x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
+			"(x = {1}:qlt && y = {0}:qlt).";
+		const trefs xy = in_order({ "x", "y" });
+		const trefs yx = in_order({ "y", "x" });
+		REQUIRE( xy.size() == 2 );
+		REQUIRE( yx.size() == 2 );
+		CHECK( answer(system, solver_mode::minimum, xy)
+			== model{ { "x", "0" }, { "y", "1" } } );
+		CHECK( answer(system, solver_mode::maximum, xy)
+			== model{ { "x", "1" }, { "y", "0" } } );
+		CHECK( answer(system, solver_mode::minimum, yx)
+			== model{ { "x", "1" }, { "y", "0" } } );
+		CHECK( answer(system, solver_mode::maximum, yx)
+			== model{ { "x", "0" }, { "y", "1" } } );
+	}
+	// Each variable bounded, and still no lexicographic extreme: the first
+	// one has an open bound, or the second once the first is at its extreme.
+	TEST_CASE("a lexicographic extreme can be missing though every variable is bounded") {
+		const trefs xy = in_order({ "x", "y" });
+		CHECK( refused_with(answer("{0}:qlt < x:qlt && x <= {1}:qlt && "
+			"{0}:qlt <= y:qlt && y <= {1}:qlt.", solver_mode::minimum, xy),
+			std::string(idni::tau_lang::messages::no_minimum_found)
+			+ ": the solutions have no least point in the order x, y "
+			"(the order of first appearance): x has no least value") );
+		CHECK( refused_with(answer("x:qlt <= {1}:qlt && {0}:qlt <= y:qlt "
+			"&& y < x.", solver_mode::maximum, xy),
+			std::string(idni::tau_lang::messages::no_maximum_found)
+			+ ": the solutions have no greatest point in the order x, y "
+			"(the order of first appearance): y has no greatest value "
+			"once x is greatest") );
+		// y first: y is at most 1 and x below it has no greatest value
+		const trefs yx = in_order({ "y", "x" });
+		CHECK( refused_with(answer("x:qlt <= {1}:qlt && {0}:qlt <= y:qlt "
+			"&& y < x.", solver_mode::maximum, yx),
+			std::string(idni::tau_lang::messages::no_maximum_found)
+			+ ": the solutions have no greatest point in the order y, x "
+			"(the order of first appearance): y has no greatest value") );
 	}
 
 	// A named point is a rational whose value is not known: the answer

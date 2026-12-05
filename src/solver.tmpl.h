@@ -2052,7 +2052,13 @@ trefs point_variables(tref fm, size_t untyped_as) {
 	using tau = tree<node>;
 	trefs out;
 	if (!fm) return out;
-	for (tref v : get_free_vars<node>(fm)) {
+	// in the order of their first appearance, which orders the tuples of
+	// --min and --max (lexicographic); a variable that order does not
+	// reach (in a reference) after them
+	trefs all = get_free_vars_appearance_order<node>(fm);
+	for (tref v : get_free_vars<node>(fm))
+		if (std::ranges::find(all, v) == all.end()) all.push_back(v);
+	for (tref v : all) {
 		size_t type = tau::get(v).get_ba_type();
 		if (!type || type == untyped_type_id<node>()) type = untyped_as;
 		if (type && pack_type_is_non_aba_omcat<node>(type))
@@ -2170,7 +2176,8 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 			[&](tref var) { return find_ba_type<node>(var) == t0; });
 		if (pure) {
 			TAU_TRY(auto whole, (pack_solve_extreme<node,
-				solution<node>>(t0, form, maximum)));
+				solution<node>>(t0, form, maximum,
+				options.asked_points)));
 			if (whole) return r.with_assert_check_value(
 				std::move(*whole));
 			return r.with_assert_check_error(code::unsat,
@@ -2229,7 +2236,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 				}
 				TAU_TRY(auto low, (pack_solve_extreme<node,
 					solution<node>>(t0, tau::build_wff_and(points),
-					maximum)));
+					maximum, options.asked_points)));
 				if (!low) return r.with_assert_check_error(code::unsat,
 					messages::no_solution_found);
 				for (const auto& [var, value] : *low) all[var] = value;

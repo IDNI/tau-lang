@@ -246,15 +246,34 @@ std::string pack_undecided_hint(tref fm) {
  * @param ba_type Type id of the atoms of @p form.
  * @param form The formula to solve.
  * @param maximum `true` for a greatest model, `false` for a least one.
+ * @param order The variables in the order of an order of tuples, for a type
+ * whose extreme of several variables is lexicographic (qlt): it gives the
+ * extreme with a function `tau_solve_extreme_in_order(const BA*, const
+ * Node*, form, maximum, order)`, found by argument-dependent lookup.
  */
 template <typename Node, typename Solution, typename Form>
 result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
-	bool maximum)
+	bool maximum, const trefs& order)
 {
 	using answer_t = result<std::optional<Solution>>;
 	auto out = pack_owner_apply<Node>(ba_type,
 		[&]<typename BA>() -> std::optional<answer_t> {
-			if constexpr (ba_has_solve_extreme<Node, BA>) {
+			if constexpr (requires(const BA* ba, const Node* n, Form f,
+				bool m, const trefs& o) {
+					tau_solve_extreme_in_order(ba, n, f, m, o); })
+			{
+				using owner_t = typename decltype(
+					tau_solve_extreme_in_order(
+						static_cast<const BA*>(nullptr),
+						static_cast<const Node*>(nullptr),
+						form, maximum, order))::value_type;
+				return tau_solve_extreme_in_order(
+					static_cast<const BA*>(nullptr),
+					static_cast<const Node*>(nullptr), form,
+					maximum, order).transform([](owner_t&& v)
+						-> std::optional<Solution> {
+							return std::move(v); });
+			} else if constexpr (ba_has_solve_extreme<Node, BA>) {
 				using owner_t = typename decltype(ba_descriptor<BA,
 					Node>::solve_extreme(form, maximum))::value_type;
 				return ba_descriptor<BA, Node>::solve_extreme(form,
@@ -266,6 +285,18 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 		});
 	if (!out) return answer_t{ std::optional<Solution>{} };
 	return std::move(*out);
+}
+
+/**
+ * @brief pack_solve_extreme with the variables in the order of @p form (the
+ * overload the instance lists name).
+ */
+template <typename Node, typename Solution, typename Form>
+result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
+	bool maximum)
+{
+	return pack_solve_extreme<Node, Solution, Form>(ba_type, form, maximum,
+		trefs{});
 }
 
 /** @brief `true` when some BA in the pack can solve @p form at all. */

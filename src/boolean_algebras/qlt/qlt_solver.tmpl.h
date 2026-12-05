@@ -419,13 +419,16 @@ static result<std::optional<solution<node>>>
  * on which the formula has one truth value. The first cell from below (from
  * above) where it holds decides: a point cell is the extreme; a gap or a ray
  * has no least (greatest) point, since the point that bounds it holds no
- * model. Several variables: the lexicographic extreme in every order of the
- * variables, each variable taken as the extreme of its projection
- * (`ex` the later ones). When all orders give the same model, it is least
- * (greatest) in every variable, the answer under both readings of `--min`
- * for tuples; when none gives one, neither reading has an extreme. Any other
- * outcome depends on which order of tuples is meant, which is not settled:
- * UNKNOWN.
+ * model.
+ *
+ * Several variables: the extreme in the lexicographic order of the
+ * variables, ordered as @p order lists them (the order of their first
+ * appearance in the text the user wrote), then any other in the order of
+ * its first appearance in @p form. The first variable takes the extreme of
+ * the projection of @p form to it (`ex` the later ones), the next the
+ * extreme of the projection with the first fixed, and so on. When one of
+ * them has none (an open bound, or no bound), no lexicographic extreme
+ * exists, though each variable may be bounded.
  *
  * A named point is a rational whose value is not known. The answer is
  * computed for every position of the names among the constants and each
@@ -436,13 +439,12 @@ static result<std::optional<solution<node>>>
  * (`{c} <= x && {2} <= x`) is UNKNOWN, and says that it depends on the names.
  *
  * nullopt when there is no model. An error says why it does not answer: no
- * extreme exists, the order of tuples, the names, more than three variables,
- * more names than `qlt-cells-max-params`, or a part the evaluator does not
- * read.
+ * extreme exists, the names, more than three variables, more names than
+ * `qlt-cells-max-params`, or a part the evaluator does not read.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
-	bool maximum, size_t type_id)
+result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
+	bool maximum, size_t type_id, const trefs& order)
 {
 	using tau = tree<node>;
 	using eval = qlt_point_eval<node>;
@@ -452,7 +454,27 @@ result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
 			{{label::value, truncate_for_message(
 				tau::get(form).to_str())}});
 	};
-	const trefs vars = get_free_vars<node>(form);
+	// the variables of form, those of order first and in its order, then
+	// the others as they first appear in form; a variable is known by its
+	// name, whatever type its node carries
+	auto key = [](tref v) { return tau::get(untype<node>(v)).to_str(); };
+	trefs vars;
+	{
+		trefs own = get_free_vars_appearance_order<node>(form);
+		for (tref v : get_free_vars<node>(form))
+			if (std::ranges::find(own, v) == own.end()) own.push_back(v);
+		std::vector<std::string> seen;
+		auto take = [&](tref v) {
+			if (std::ranges::find(seen, key(v)) != seen.end()) return;
+			for (tref w : own) if (key(w) == key(v)) {
+				vars.push_back(w);
+				seen.push_back(key(v));
+				return;
+			}
+		};
+		for (tref v : order) take(v);
+		for (tref v : own) take(v);
+	}
 	if (vars.empty() || vars.size() > 3)
 		return undecided("--min and --max of qlt are decided for one to "
 			"three variables");
@@ -466,18 +488,19 @@ result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
 			"named points"));
 	const std::vector<qlt_rational> numbers = *ends;
 	eval ev(std::move(*ends));
-	// the extreme of each variable in the order @p ord, each over the
-	// projection of form to it and the ones before, into @p vals; or no
-	// extreme in this order, no model at all, or undecided (@p why)
-	enum class outcome { found, no_extreme, no_model, undecided };
-	auto lex = [&](const std::vector<size_t>& ord,
-		std::vector<qlt_rational>& vals, std::string& why) -> outcome
+	// The lexicographic extreme with the names where ev.named puts them:
+	// each variable in turn, over the projection of form to it and the ones
+	// before, into @p model; or no extreme (@p stuck: the variable that has
+	// none), no model at all, or undecided (@p why).
+	enum class answer { model, no_extreme, no_model, undecided };
+	auto here = [&](std::vector<qlt_rational>& model, size_t& stuck,
+		std::string& why) -> answer
 	{
 		ev.env.clear();
-		for (size_t k = 0; k < ord.size(); ++k) {
+		for (size_t k = 0; k < vars.size(); ++k) {
 			tref phi = form;
-			for (size_t j = ord.size(); j-- > k + 1;)
-				phi = tau::build_wff_ex(vars[ord[j]], phi, false);
+			for (size_t j = vars.size(); j-- > k + 1;)
+				phi = tau::build_wff_ex(vars[j], phi, false);
 			auto cells = ev.cells();
 			if (maximum) std::reverse(cells.begin(), cells.end());
 			bool hit = false;
@@ -485,65 +508,30 @@ result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
 				if (!ev.spend()) {
 					why = "the cell budget (qlt-cells-budget) is "
 						"spent";
-					return outcome::undecided;
+					return answer::undecided;
 				}
-				ev.env.emplace_back(vars[ord[k]], c.point);
+				ev.env.emplace_back(vars[k], c.point);
 				auto h = ev.holds(phi);
 				ev.env.pop_back();
 				if (!h) {
 					why = "the qlt point solver does not read a "
 						"part of the formula";
-					return outcome::undecided;
+					return answer::undecided;
 				}
 				if (!*h) continue;
-				if (!(c.piece.lo == c.piece.hi))
-					return outcome::no_extreme;
-				ev.env.emplace_back(vars[ord[k]], c.point);
-				vals.push_back(c.point);
+				if (!(c.piece.lo == c.piece.hi)) {
+					stuck = k;
+					ev.env.clear();
+					return answer::no_extreme;
+				}
+				ev.env.emplace_back(vars[k], c.point);
+				model.push_back(c.point);
 				hit = true;
 				break;
 			}
-			if (!hit) return outcome::no_model;
+			if (!hit) { ev.env.clear(); return answer::no_model; }
 		}
-		return outcome::found;
-	};
-	// The answer with the names where ev.named puts them: a model in the
-	// variables' own order into @p model, or one of the other outcomes;
-	// order_dependent when the orders of the variables disagree.
-	enum class answer { model, no_extreme, no_model, order_dependent,
-		undecided };
-	auto here = [&](std::vector<qlt_rational>& model, std::string& why)
-		-> answer
-	{
-		std::vector<size_t> ord(vars.size());
-		for (size_t i = 0; i < ord.size(); ++i) ord[i] = i;
-		std::optional<std::vector<qlt_rational>> common;
-		size_t found = 0, none = 0, orders = 0;
-		do {
-			++orders;
-			std::vector<qlt_rational> vals;
-			switch (lex(ord, vals, why)) {
-			case outcome::undecided: return answer::undecided;
-			case outcome::no_model: return answer::no_model;
-			case outcome::no_extreme: ++none; break;
-			case outcome::found: {
-				// in the variables' own order
-				std::vector<qlt_rational> by_var(vars.size());
-				for (size_t k = 0; k < ord.size(); ++k)
-					by_var[ord[k]] = vals[k];
-				if (!common) common = by_var;
-				else if (*common != by_var) common = std::vector<
-					qlt_rational>{};
-				++found;
-				break;
-			}
-			}
-		} while (std::next_permutation(ord.begin(), ord.end()));
 		ev.env.clear();
-		if (none == orders) return answer::no_extreme;
-		if (found != orders || !common || common->empty())
-			return answer::order_dependent;
-		model = std::move(*common);
 		return answer::model;
 	};
 	// Every position of the names. A value of a model is a constant of the
@@ -551,14 +539,21 @@ result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
 	// with the position: per variable, the numbers and names that equal
 	// its value in every position so far.
 	std::optional<answer> all;
+	std::optional<size_t> stuck_at;
+	bool stuck_same = true;
 	std::vector<std::vector<qlt_rational>> called(vars.size());
 	bool same = true;
 	std::string why;
 	ev.each_naming(names, 0, [&] {
 		std::vector<qlt_rational> model;
-		const answer a = here(model, why);
+		size_t stuck = 0;
+		const answer a = here(model, stuck, why);
 		if (a == answer::undecided) return all = a, false;
 		if (all && *all != a) return same = false;
+		if (a == answer::no_extreme) {
+			if (stuck_at && *stuck_at != stuck) stuck_same = false;
+			stuck_at = stuck;
+		}
 		if (a == answer::model) for (size_t i = 0; i < vars.size(); ++i) {
 			std::vector<qlt_rational> now;
 			for (const auto& n : numbers)
@@ -580,20 +575,33 @@ result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
 		return undecided("the cell budget (qlt-cells-budget) is spent");
 	if (!same || !all) return undecided("the answer depends on where the "
 		"named points lie, and their values are not known");
-	switch (*all) {
-	case answer::no_model: return r.with_value(std::nullopt);
-	case answer::no_extreme: return r.with_error(code::solver_error,
-		std::string(maximum ? messages::no_maximum_found
-			: messages::no_minimum_found)
-		+ ": the solutions have no " + (maximum ? "greatest" : "least")
-		+ " point" + (vars.size() > 1 ? " in any order of the variables"
-			: " here"),
-		{{label::value, truncate_for_message(tau::get(form).to_str())}});
-	case answer::order_dependent:
-		return undecided(std::string("whether --min and --max of several "
-			"qlt variables mean least in every variable or in the "
-			"first one is not settled, and here the two differ"));
-	default: break;
+	if (*all == answer::no_model) return r.with_value(std::nullopt);
+	if (*all == answer::no_extreme) {
+		const char* least = maximum ? "greatest" : "least";
+		std::string said = std::string(maximum ? messages::no_maximum_found
+			: messages::no_minimum_found) + ": the solutions have no "
+			+ least + " point";
+		if (vars.size() == 1) said += " here";
+		else {
+			// the order, and the variable that has no extreme
+			said += " in the order ";
+			for (size_t i = 0; i < vars.size(); ++i)
+				said += (i ? ", " : "") + key(vars[i]);
+			said += " (the order of first appearance)";
+			if (stuck_same && stuck_at) {
+				said += ": " + key(vars[*stuck_at]) + " has no "
+					+ least + " value";
+				if (*stuck_at > 0) {
+					said += " once ";
+					for (size_t i = 0; i < *stuck_at; ++i)
+						said += (i ? ", " : "") + key(vars[i]);
+					said += *stuck_at > 1 ? " are " : " is ";
+					said += maximum ? "greatest" : "least";
+				}
+			}
+		}
+		return r.with_error(code::solver_error, said,
+			{{label::value, truncate_for_message(tau::get(form).to_str())}});
 	}
 	solution<node> model;
 	for (size_t i = 0; i < vars.size(); ++i)
@@ -601,6 +609,25 @@ result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
 		model[tau::get(tau::bf, vars[i])] = qlt_point_constant<node>(
 			called[i].front(), type_id);
 	return r.with_value(std::move(model));
+}
+
+/// qlt_solve_extreme_in_order with the variables in the order of their first
+/// appearance in @p form.
+template <NodeType node>
+result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
+	bool maximum, size_t type_id)
+{
+	return qlt_solve_extreme_in_order<node>(form, maximum, type_id, {});
+}
+
+/// The extreme of qlt in the order @p order of the variables, for
+/// pack_solve_extreme (found by argument-dependent lookup).
+template <NodeType node>
+result<std::optional<solution<node>>> tau_solve_extreme_in_order(const qlt*,
+	const node*, tref form, bool maximum, const trefs& order)
+{
+	return qlt_solve_extreme_in_order<node>(form, maximum,
+		ba_types<node>::id(qlt_type<node>()), order);
 }
 
 } // namespace idni::tau_lang

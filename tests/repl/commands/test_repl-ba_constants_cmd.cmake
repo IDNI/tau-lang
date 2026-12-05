@@ -152,9 +152,8 @@ add_repl_test(ba_qlt-lgrs_of_points_names_solve "lgrs x:qlt = y"
 # solve --min / --max of one qlt variable: a closed bound is the extreme, an
 # open bound or none gives no extreme though solutions exist (devel answered
 # a witness for both, e.g. -3 for the minimum of x < -2, 2 for the least
-# point of x >= 7/4). With several variables, an extreme that is least in
-# every variable is the answer, none in any order is no extreme, and the rest
-# is UNKNOWN: which order of tuples is meant is the owner's call.
+# point of x >= 7/4). With several variables the extreme is lexicographic,
+# the variables in the order of their first appearance (see below).
 foreach(_c
 	"min@@({7/4}:qlt <= x:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
 	"max@@(x:qlt = {7/4}:qlt || x = {-5/3}:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
@@ -169,7 +168,7 @@ foreach(_c
 	"min@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
 	"max@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
 	"min@@({0}:qlt <= x:qlt && x < y:qlt && y <= {1}:qlt)@@Solutions exist, but no minimum solution was found"
-	"max@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@UNKNOWN: whether --min and --max of several qlt variables")
+	"max@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]")
 	string(REPLACE "@@" ";" _p "${_c}")
 	list(GET _p 0 _m)
 	list(GET _p 1 _f)
@@ -234,6 +233,43 @@ add_repl_test(ba_qlt-solve_min_mixed_types_alternatives_are_unknown
 	"UNKNOWN: --min and --max of a formula with variables of the type :qlt and of another type"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
 
+# --min and --max of several qlt variables are lexicographic, the variables
+# in the order of their first appearance in the text (as the language owner
+# suggested on 5 December): the first variable least (greatest), then the next.
+# Componentwise has no extreme here, and the tip before answered UNKNOWN for
+# each. The same formula with its variables in the other order follows that
+# order. A model is matched whole, in the order solve prints it (by the
+# variables' nodes, not their names: x, z, y for the three).
+foreach(_c
+	"min_x_first@@min@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	"min_y_first@@min@@((y:qlt = {1}:qlt && x:qlt = {0}:qlt) || (y = {0}:qlt && x = {1}:qlt))@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
+	"max_y_first@@max@@((y:qlt = {1}:qlt && x:qlt = {0}:qlt) || (y = {0}:qlt && x = {1}:qlt))@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	"min_x_first_three@@min@@((x:qlt = {0}:qlt && y:qlt = {2}:qlt && z:qlt = {1}:qlt) || (x = {0}:qlt && y = {1}:qlt && z = {2}:qlt) || (x = {1}:qlt && y = {0}:qlt && z = {0}:qlt))@@solution: \\{[\r\n]+[ \t]*x := \\{ 0 \\}:qlt[\r\n]+[ \t]*z := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _m)
+	list(GET _p 2 _f)
+	list(GET _p 3 _rx)
+	add_repl_test(ba_qlt-solve_lex_${_n} "solve --${_m} ${_f}" "${_rx}"
+		NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+endforeach()
+# A lexicographic extreme may not exist though every variable is bounded: an
+# open bound on the first variable, or on the second once the first is at
+# its extreme. The answer says which variable has none.
+add_repl_test(ba_qlt-solve_lex_min_open_bound_of_the_first
+	"solve --min ({0}:qlt < x:qlt && x <= {1}:qlt && {0}:qlt <= y:qlt && y <= {1}:qlt)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_lex_max_open_bound_of_the_second
+	"solve --max (x:qlt <= {1}:qlt && {0}:qlt <= y:qlt && y < x)"
+	"Solutions exist, but no maximum solution was found: the solutions have no greatest point in the order x, y [(]the order of first appearance[)]: y has no greatest value once x is greatest"
+	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
+# Control (the tip before says the same): the other order has its maximum.
+add_repl_test(ba_qlt-control-solve_lex_max_closed_bounds_y_first
+	"solve --max (y:qlt <= {1}:qlt && {0}:qlt <= x:qlt && x <= y)"
+	"x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+
 # A named point is a rational whose value is not known. --min and --max
 # answer what holds for every value of the names: nothing below `x < {c}`
 # whatever c is, and c itself for `{c} <= x`. What changes with the names
@@ -241,11 +277,11 @@ add_repl_test(ba_qlt-solve_min_mixed_types_alternatives_are_unknown
 # a named point).
 add_repl_test(ba_qlt-solve_min_below_a_named_point
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in any order of the variables"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_below_a_named_point_three_variables
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0 && z:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in any order of the variables"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_above_a_named_point
 	"solve --max ({c}:qlt < x:qlt)"

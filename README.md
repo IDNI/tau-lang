@@ -3182,10 +3182,16 @@ a gap goes on as long as it is asked to.  With one qlt variable, `--min`
 and `--max` give the least or greatest solution when one exists
 (`solve --min ({7/4}:qlt <= x:qlt)` gives `x := { 7/4 }:qlt`) and say that
 none exists when the solutions have an open bound or none
-(`solve --min (x:qlt < {-2}:qlt)`). With two or three qlt variables they
-give a solution that is least (greatest) in every variable, say that none
-exists when no order of the variables has an extreme, and otherwise answer
-`UNKNOWN`, since which order of tuples is meant is not settled.
+(`solve --min (x:qlt < {-2}:qlt)`). With two or three qlt variables the
+order of solutions is lexicographic, the variables taken in the order of
+their first appearance in the formula as written: the first variable least
+(greatest), then the next one with the first fixed, and so on.
+`solve --min ((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))`
+gives `x := { 0 }:qlt` and `y := { 1 }:qlt`; the same formula written with
+`y` first gives `x := { 1 }:qlt` and `y := { 0 }:qlt`. Such an extreme may
+not exist although every variable is bounded: the answer then names the
+variable that has none (`solve --min ({0}:qlt < x:qlt && x <= {1}:qlt &&
+{0}:qlt <= y:qlt && y <= {1}:qlt)`: x has no least value).
 They answer for the variables as written: a qlt variable that nothing
 constrains (`solve --min (x:qlt <= x)`) ranges over all rationals, so no
 extreme exists. With a named point they give the answer that holds wherever
