@@ -427,8 +427,7 @@ inline qlt point_set(const qlt_rational& v) {
  * constants and the typed 0 and 1 (every point of one side below every point
  * of the other, see qlt_order_holds). A named endpoint is read
  * through its value in @ref named. Anything else, a variable or a name
- * without a value, a spent budget or a cell holding no rational the
- * representation fits is nullopt.
+ * without a value, or a spent budget is nullopt.
  */
 template<NodeType node>
 class qlt_point_eval {
