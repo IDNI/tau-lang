@@ -71,10 +71,12 @@ endfunction()
 # UTF-8, and tau would read it as the first character of the line.
 set(TAU_REPL_PS_NO_BOM "try { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}; $OutputEncoding = New-Object System.Text.UTF8Encoding $false;")
 
-# Case strings escape quotes for `bash -c "..."` (`\"`). A direct argv must
-# see bare quotes, or Tau parses `file(\"` as a backslash.
+# Case strings escape quotes and dollar signs for `bash -c "..."` (`\"`,
+# `\$`, as a capture `$c` needs). A direct argv must see them bare, or Tau
+# parses `file(\"` as a backslash.
 function(tau_repl_unescape_quotes out cmd)
 	string(REPLACE "\\\"" "\"" _cmd "${cmd}")
+	string(REPLACE "\\$" "$" _cmd "${_cmd}")
 	set(${out} "${_cmd}" PARENT_SCOPE)
 endfunction()
 
