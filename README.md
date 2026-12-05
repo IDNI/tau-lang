@@ -3177,6 +3177,12 @@ none exists when the solutions have an open bound or none
 give a solution that is least (greatest) in every variable, say that none
 exists when no order of the variables has an extreme, and otherwise answer
 `UNKNOWN`, since which order of tuples is meant is not settled.
+They answer for the variables as written: a qlt variable that nothing
+constrains (`solve --min (x:qlt <= x)`) ranges over all rationals, so no
+extreme exists. A formula that also has variables of another type is answered when it is one
+conjunction, each type with its own extreme
+(`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
+`b := { 0 }:sbf`); with alternatives it is `UNKNOWN`.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` says the specification is unrealizable.
 

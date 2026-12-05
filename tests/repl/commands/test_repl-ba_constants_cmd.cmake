@@ -183,6 +183,55 @@ foreach(_c
 		NO_TRACE FAIL_REGEX "${_fail}")
 endforeach()
 
+# Round 5. --min and --max answer for the variables the user wrote. A qlt
+# variable that simplification removes (`x <= x`, or a quantifier that makes
+# its atom true) is bounded by nothing: no extreme, though solutions exist.
+# Each of the first five printed the empty solution `solution: { }`, or the
+# other variable alone.
+set(_qlt_unbounded "no m[a-z]+imum solution was found: nothing bounds the variable")
+add_repl_test(ba_qlt-solve_min_of_a_variable_nothing_bounds
+	"solve --min (x:qlt <= x)" "Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_max_of_a_variable_a_quantifier_frees
+	"solve --max (ex y:qlt (x:qlt < y))" "Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_nothing_bounds_one_of_two
+	"solve --min (x:qlt <= x && y:qlt = {0}:qlt)" "${_qlt_unbounded}"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_nothing_bounds_typed_by_the_option
+	"solve --min --qlt (x <= x)" "${_qlt_unbounded}"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_nothing_bounds_beside_another_type
+	"solve --min (x:qlt <= x && b:sbf = 0)" "${_qlt_unbounded}"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+# Control (the tip before says the same): without a solution there is none
+# to be extreme.
+add_repl_test(ba_qlt-control-solve_min_nothing_bounds_no_solution
+	"solve --min (x:qlt <= x && y:qlt = {0}:qlt && y = {1}:qlt)" "no solution[\r\n]"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN|exist")
+# A formula with a qlt variable and a variable of another type went to the
+# witness solver, which gave any model as the extreme: (1, 0) for the first,
+# which has no minimum, and 1 and -1 for the bounds 0 of the next two. One
+# conjunction is answered type by type; alternatives are UNKNOWN.
+add_repl_test(ba_qlt-solve_min_mixed_types_open_bound
+	"solve --min (x:qlt > 0 && b:sbf = 0)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_mixed_types_closed_bound
+	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "x := \\{ 0 \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
+add_repl_test(ba_qlt-solve_max_mixed_types_closed_bound
+	"solve --max (x:qlt <= {0}:qlt && b:sbf = 0)" "x := \\{ 0 \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
+# Control (the tip before prints it too): the value of the other type stays.
+add_repl_test(ba_qlt-control-solve_min_mixed_types_keeps_the_other_value
+	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "b := \\{ 0 \\}:sbf[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
+add_repl_test(ba_qlt-solve_min_mixed_types_alternatives_are_unknown
+	"solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))"
+	"UNKNOWN: --min and --max of a formula with variables of the type :qlt and of another type"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
+
 # No operation joins a qlt point and a qint set: the term has one type.
 add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"
 	"Incompatible type information in y, expected :qlt, found :qint"

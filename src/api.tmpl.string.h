@@ -501,8 +501,19 @@ result<std::map<std::string, std::string>> api<node>::solve(
 	solver_mode mode)
 {
 	return with_budget<node>([&] {
-		return get_formula(formula).and_then([mode](tref fm) {
-			return solve(fm, mode).transform(
+		// The variables of a point type as written: get_formula folds,
+		// and a variable that nothing constrains (`x <= x`) is gone
+		// from what it returns.
+		trefs asked;
+		if (mode != solver_mode::general) {
+			auto as_written = get_options<node>(tau::wff, true);
+			as_written.reget_with_hooks = false;
+			auto written = tau::get(formula, as_written);
+			if (written.has_value() && written.value())
+				asked = point_variables<node>(written.value());
+		}
+		return get_formula(formula).and_then([mode, &asked](tref fm) {
+			return solve(fm, mode, asked).transform(
 				[fm](const subtree_map<node, tref>& sol) {
 					return serialize_solution<node>(sol,
 						find_ba_type_or_default<node>(fm));
