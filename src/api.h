@@ -1206,6 +1206,12 @@ struct api {
 	/// overflow_warnings_max operations are checked. The REPL's
 	/// `realizable` and `unrealizable` and the string API call it.
 	static void add_overflow_warnings(tref spec, result<bool>& r);
+	/// Append to @p r, the result of a satisfiability check of @p spec, a
+	/// hint when the verdict is false and @p spec holds a `sometimes` or a
+	/// negated `always` whose body reads an input: either asks for every
+	/// input sequence, and the programs with some input sequence reaching
+	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
+	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 

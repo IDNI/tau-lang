@@ -9,6 +9,18 @@
 using namespace idni::tau_lang::omcat;
 using namespace idni::tau_lang::alg_a;
 
+// The report of a refused literal: one invalid_argument, about src alone,
+// so that no other error can pass for it.
+template <typename R>
+static bool refused_as_no_rational(R& r, const std::string& src) {
+	namespace tl = idni::tau_lang;
+	if (r.has_value()) return false;
+	const auto& ns = r.report().nodes();
+	return ns.size() == 1 && ns.front().tag == tl::code::invalid_argument
+		&& tl::node_attr_text(r.report(), ns.front(), tl::label::value)
+			== src;
+}
+
 // ── enumerate_qlt_T3 ──────────────────────────────────────────────────────────
 
 TEST_SUITE("enumerate_qlt_T3") {
@@ -226,11 +238,9 @@ TEST_SUITE("alg_a helpers and rational literals") {
 	TEST_CASE("parse_rat_literal refuses what is no rational, and reads any other exactly") {
 		// A zero denominator and garbage are invalid arguments.
 		auto bad = parse_rat_literal("1/0");
-		CHECK(!bad.has_value());
-		CHECK(report_has_code(bad.report(), code::invalid_argument));
+		CHECK(refused_as_no_rational(bad, "1/0"));
 		bad = parse_rat_literal("abc");
-		CHECK(!bad.has_value());
-		CHECK(report_has_code(bad.report(), code::invalid_argument));
+		CHECK(refused_as_no_rational(bad, "abc"));
 		// 19 fractional digits overflowed `denom *= 10` silently once; the
 		// literal is exact.
 		auto r = parse_rat_literal("0.1234567890123456789");

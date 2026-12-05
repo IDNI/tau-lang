@@ -123,33 +123,36 @@ add_repl_test(solver_cmd-qlt-solve-two_points
 add_repl_test(solver_cmd-qlt-solve-undecided_named
 	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: solve does not solve for named points yet[.] A named point is a rational whose value is not known" NO_TRACE FAIL_REGEX "solution: |:=|Assertion|Segmentation")
 # Rationals have no size limit: the point past the greatest long long is a
-# value like any other.
+# value like any other. Each witness is the solver's pick (the first integer
+# past a lower bound, else the simplest rational of a gap), a function of the
+# input alone; the cases past long long in test_integration-solver-qlt accept
+# any point.
 add_repl_test(solver_cmd-qlt-solve-past_greatest_long_long
-	"solve x:qlt > {9223372036854775807}:qlt." "x := \\{ 9223372036854775808 \\}:qlt")
+	"solve x:qlt > {9223372036854775807}:qlt." "x := \\{ 9223372036854775808 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
 	"solve x:qlt = {0.000000000000000000000000000001}:qlt."
-	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt")
+	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-between_close_reciprocals
 	"solve x:qlt > {1/4000000009}:qlt && x < {1/4000000007}:qlt."
-	"x := \\{ 1/4000000008 \\}:qlt")
+	"x := \\{ 1/4000000008 \\}:qlt[\r\n]")
 # 1/2 is excluded: the simplest rational of the gap is in use, so the
 # simplest of a part beside it is taken.
 add_repl_test(solver_cmd-qlt-excluded_value_takes_a_part_beside_it
 	"solve x:qlt > {4611686018427387903/9223372036854775807}:qlt && x < {1}:qlt && x != {1/2}:qlt."
 	"x := \\{ [0-9]+/[0-9]+ \\}:qlt" FAIL_REGEX "UNKNOWN|no solution|rror|x := \\{ 1/2 \\}")
 add_repl_test(solver_cmd-qlt-solve-gteq_point
-	"solve x:qlt >= {1}:qlt && x < {2}:qlt." "x := \\{ (1|3/2) \\}:qlt")
+	"solve x:qlt >= {1}:qlt && x < {2}:qlt." "x := \\{ (1|3/2) \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-gteq_and_lteq
-	"solve x:qlt >= {1}:qlt && x <= {1}:qlt." "x := \\{ 1 \\}:qlt")
+	"solve x:qlt >= {1}:qlt && x <= {1}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-lteq_point
-	"solve x:qlt <= {0}:qlt && x > {-1}:qlt." "x := \\{ (0|-1/2) \\}:qlt")
+	"solve x:qlt <= {0}:qlt && x > {-1}:qlt." "x := \\{ (0|-1/2) \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-two_choices_each
 	"solve (x:qlt = {3}:qlt || x = {4}:qlt) && (x = {5}:qlt || x = {6}:qlt)." "no solution" NO_FAIL_REGEX)
 # A numerator of -9223372036854775808, whose magnitude does not fit a long
 # long, is a value like any other.
 add_repl_test(solver_cmd-qlt-solve-past_least_numerator
 	"solve x:qlt = {-9223372036854775808/3}:qlt || x = {1/3}:qlt."
-	"x := \\{ (1/3|-9223372036854775808/3) \\}:qlt")
+	"x := \\{ (1/3|-9223372036854775808/3) \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-equals_point
 	"solve x:qlt = {1/2}:qlt." "x := \\{ 1/2 \\}:qlt")
 add_repl_test(solver_cmd-qlt-solve-membership_and_order
