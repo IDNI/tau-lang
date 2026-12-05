@@ -106,12 +106,8 @@ requires BAsPack<BAs...>
 repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_retrieve(
 	const tt& n, bool silent) const
 {
-	if (auto pos = get_history_index(n, H.size(), silent); pos.has_value()) {
-		// what is made from an exact entry is exact too
-		if (pos.value() < H_exact.size() && H_exact[pos.value()])
-			cmd_exact_ = true;
+	if (auto pos = get_history_index(n, H.size(), silent); pos.has_value())
 		return { { H[pos.value()], pos.value() } };
-	}
 	if (!silent)
 		print_error(code::invalid_argument,
 			"History location does not exist");
@@ -159,18 +155,9 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o) {
 	auto v = tau::geth(o);
-	// exact: typed under `overflow off` (or made from such an entry);
-	// it matters only for a tree with a bitvector in it, so `T` stays `T`
-	const bool exact = (cmd_exact_ || opt.overflow_off
-		|| off_is_exact<node>(o)) && off_holds_arith_type<node>(o);
-	// do not add into history if the last history value is the same and
-	// is read the same way (an exact entry is spliced as a tree, another
-	// one read again from its text): an entry keeps the way of the command
-	// that stored it, never one of an earlier command
-	if (!(H.size() && H.back() == v && H_exact.back() == exact)) {
+	// do not add into history if the last history value is the same
+	if (!(H.size() && H.back() == v))
 		H.push_back(v);
-		H_exact.push_back(exact);
-	}
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -799,7 +786,6 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	const bool was_running = (bool)running;
 	finish_running();
 	H.clear();
-	H_exact.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -1698,6 +1684,33 @@ inline bool cli_has_overflow_off(tref n) {
 	return false;
 }
 
+/// The parse-tree nodes of the commands of @p n, in order.
+inline void collect_cli_commands(tref n, std::vector<tref>& out) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return;
+	if (t.get_nt() == tau_parser::cli_command) { out.push_back(n); return; }
+	for (tref c : t.get_children()) collect_cli_commands(c, out);
+}
+
+/// The source spans of the runs of commands of the parse tree @p n, in
+/// order: a command that changes the mode (`overflow on|off`, `reset`) is a
+/// run of its own, and the commands between two such are one run, typed as
+/// a whole as devel types a line.
+inline void collect_cli_command_runs(tref n,
+	std::vector<std::array<size_t, 2>>& out)
+{
+	std::vector<tref> cmds;
+	collect_cli_commands(n, cmds);
+	bool open = false;
+	for (tref c : cmds) {
+		const auto loc = tau_parser::tree::get(c).get_location();
+		const bool mode = cli_has_mode_command(c);
+		if (!mode && open) out.back()[1] = loc[1];
+		else out.push_back({ loc[0], loc[1] });
+		open = !mode;
+	}
+}
+
 /// @p src without ascii char 22, as the REPL reads a command line.
 inline std::string filter_cli_source(const std::string& src) {
 	std::string filt;
@@ -1739,14 +1752,14 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
 		if (!history_usable(H[pos]->get(), ref)) return std::nullopt;
-		// An exact entry, or any entry under `overflow off`, stays a
-		// reference: make_cli splices the stored tree in its place
-		// (history_lookup). Printed and read again, it would lose what
-		// its text does not say (a binder's width, the exact mark, the
-		// directive inside a tau constant) and be typed anew in the mode
-		// of the command. Any other entry under `overflow on` is read with
-		// the command, as before `overflow` existed.
-		if (opt.overflow_off || (pos < H_exact.size() && H_exact[pos]))
+		// Under `overflow off`, and for an entry whose text does not say
+		// all it means (exact arithmetic, a tau constant: see
+		// off_history_exact), the reference stays: make_cli splices the
+		// stored tree in its place (history_lookup). Any other entry under
+		// `overflow on` is read with the command, as devel reads it. The
+		// choice depends on the entry's tree alone, never on how, where or
+		// after what it was stored.
+		if (opt.overflow_off || off_history_exact<node>(H[pos]->get()))
 			continue;
 		const std::string text = tau::get(H[pos]->get()).to_str();
 		out.replace(b, e - b, "(" + text + ")");
@@ -1815,12 +1828,6 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
 	auto t = result.get_shaped_tree2();
-	// What these commands store is exact when a part of them is typed
-	// under `overflow off` (the session's mode, a directive of the line, or
-	// the first part of a tau constant: arith_off_typings counts them), or
-	// when they read an exact entry (history_retrieve).
-	cmd_exact_ = opt.overflow_off;
-	const size_t off_typings = arith_off_typings;
 	auto& defs = definitions<node>::instance();
 	// a history reference standing as a formula is the stored tree itself
 	// (expand_formula_history_refs checked that it may be used here)
@@ -1840,7 +1847,6 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 	};
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);
-	if (arith_off_typings != off_typings) cmd_exact_ = true;
 	if (!bound) {
 		error = true;
 		if (!r.has_error())
@@ -2435,8 +2441,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	int quit = 0;
 	if (refs.empty() && !in_order) quit = run_commands(src);
 	else {
+		// with a reference: command by command, as on devel; for the
+		// mode alone: by runs, each run typed as a whole in its mode
 		std::vector<std::array<size_t, 2>> commands;
-		collect_cli_command_spans(parsed->get_shaped_tree2(), commands);
+		if (refs.empty())
+			collect_cli_command_runs(parsed->get_shaped_tree2(), commands);
+		else collect_cli_command_spans(parsed->get_shaped_tree2(), commands);
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
 		for (const auto& [b, e] : commands) {
