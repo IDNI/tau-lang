@@ -170,7 +170,7 @@ add_repl_test(overflow_cmd-min_takes_the_wider
 
 # A block keeps the mode it is written in.
 add_repl_test(overflow_cmd-constant_off_in_on_session
-	"n { overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau" "%1: 1"
+	"n { overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau" "%1: 1[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-constant_on_in_off_session
 	"overflow off. n { overflow on. all x:bv[8] (x <= x + x) }:tau" "%1: 0"
@@ -348,7 +348,7 @@ add_repl_test(overflow_cmd-review2_fixed_point_call
 	"%1: [{] 2 [}]:bv\\[9\\]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_same_constant_two_modes
 	"n { all x:bv[8] (x+x >= x+{0}:bv[8]) } = 1:tau. overflow off. n { all x:bv[8] (x+x >= x+{0}:bv[8]) } = 1:tau"
-	"%1: F.*%2: T" REQUIRES bv)
+	"%1: F[\r\n].*%2: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_compound_substitution
 	"overflow off. n (bv[9]) (x:bv[8]') = {511}:bv[9]. s %1 [x:bv[8]' / {511}:bv[9]]"
 	"Substitution rejected: the result is not well-typed" FAIL_REGEX "%2:"
@@ -464,7 +464,7 @@ add_repl_test(overflow_cmd-c22_08_qelim_and_sat_agree
 	"%1: T.*%1: T" REQUIRES bv)
 add_repl_test(overflow_cmd-c12_02_realizable_sum_output
 	"overflow off. realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[9])"
-	"%1: T[\r\n]" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv ltlsynt)
 
 # ---- review of 34cb063d4 (runs/codex/review-overflow-inference.md) -------
 # 1. a capture in a stream offset is an index, not a rule pattern: the sum
@@ -482,7 +482,7 @@ add_repl_test(overflow_cmd-review4_no_widening_after_exact_typing
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|cannot be on" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_no_widening_in_a_constant
 	"n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
-	"%1: 1" FLAGS --bv-widening true FAIL_REGEX "%1: 0|cannot be" REQUIRES bv)
+	"%1: 1[\r\n]" FLAGS --bv-widening true FAIL_REGEX "%1: 0|cannot be" REQUIRES bv)
 # the option is not refused: the exact atoms keep their meaning under it
 add_repl_test(overflow_cmd-review4_no_widening_after_a_constant
 	"set bv-widening on. n { overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z) }:tau"
@@ -566,7 +566,7 @@ if(NOT CMAKE_HOST_WIN32)
 		"%1: F[\r\n]" REQUIRES bv)
 endif()
 add_repl_test(overflow_cmd-review5_parameter_types_across_a_directive
-	"n { f(x:bv[2]) := x. overflow off. f(0) = 0:bv[2] }:tau" "%1: 1"
+	"n { f(x:bv[2]) := x. overflow off. f(0) = 0:bv[2] }:tau" "%1: 1[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review5_long_reverse_chain
 	"overflow off. sat x70 + {1}:bv[1] = x71 && x69 + {1}:bv[1] = x70 && x68 + {1}:bv[1] = x69 && x67 + {1}:bv[1] = x68 && x66 + {1}:bv[1] = x67 && x65 + {1}:bv[1] = x66 && x64 + {1}:bv[1] = x65 && x63 + {1}:bv[1] = x64 && x62 + {1}:bv[1] = x63 && x61 + {1}:bv[1] = x62 && x60 + {1}:bv[1] = x61 && x59 + {1}:bv[1] = x60 && x58 + {1}:bv[1] = x59 && x57 + {1}:bv[1] = x58 && x56 + {1}:bv[1] = x57 && x55 + {1}:bv[1] = x56 && x54 + {1}:bv[1] = x55 && x53 + {1}:bv[1] = x54 && x52 + {1}:bv[1] = x53 && x51 + {1}:bv[1] = x52 && x50 + {1}:bv[1] = x51 && x49 + {1}:bv[1] = x50 && x48 + {1}:bv[1] = x49 && x47 + {1}:bv[1] = x48 && x46 + {1}:bv[1] = x47 && x45 + {1}:bv[1] = x46 && x44 + {1}:bv[1] = x45 && x43 + {1}:bv[1] = x44 && x42 + {1}:bv[1] = x43 && x41 + {1}:bv[1] = x42 && x40 + {1}:bv[1] = x41 && x39 + {1}:bv[1] = x40 && x38 + {1}:bv[1] = x39 && x37 + {1}:bv[1] = x38 && x36 + {1}:bv[1] = x37 && x35 + {1}:bv[1] = x36 && x34 + {1}:bv[1] = x35 && x33 + {1}:bv[1] = x34 && x32 + {1}:bv[1] = x33 && x31 + {1}:bv[1] = x32 && x30 + {1}:bv[1] = x31 && x29 + {1}:bv[1] = x30 && x28 + {1}:bv[1] = x29 && x27 + {1}:bv[1] = x28 && x26 + {1}:bv[1] = x27 && x25 + {1}:bv[1] = x26 && x24 + {1}:bv[1] = x25 && x23 + {1}:bv[1] = x24 && x22 + {1}:bv[1] = x23 && x21 + {1}:bv[1] = x22 && x20 + {1}:bv[1] = x21 && x19 + {1}:bv[1] = x20 && x18 + {1}:bv[1] = x19 && x17 + {1}:bv[1] = x18 && x16 + {1}:bv[1] = x17 && x15 + {1}:bv[1] = x16 && x14 + {1}:bv[1] = x15 && x13 + {1}:bv[1] = x14 && x12 + {1}:bv[1] = x13 && x11 + {1}:bv[1] = x12 && x10 + {1}:bv[1] = x11 && x9 + {1}:bv[1] = x10 && x8 + {1}:bv[1] = x9 && x7 + {1}:bv[1] = x8 && x6 + {1}:bv[1] = x7 && x5 + {1}:bv[1] = x6 && x4 + {1}:bv[1] = x5 && x3 + {1}:bv[1] = x4 && x2 + {1}:bv[1] = x3 && x1 + {1}:bv[1] = x2 && x1 = {0}:bv[8]"
@@ -653,7 +653,7 @@ add_repl_test(overflow_cmd-review7_history_min_in_both_modes
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_refused
 	"x:bv[2]/y:bv[2]={3}:bv[2] && y=0. overflow off. sat %1"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%[0-9]+:|holds arithmetic[^%]*holds arithmetic"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:|holds arithmetic.*holds arithmetic"
 	REQUIRES bv)
 # the same entry under `overflow on` is the modular formula: x/0 is all ones
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_on
@@ -770,11 +770,11 @@ add_repl_test(overflow_cmd-review7_history_on_used_on
 	"%2: T.*%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_on_used_off_direct
 	"x:bv[2] + {1}:bv[2] = 0. overflow off. sat %1"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%[0-9]+:|holds arithmetic[^%]*holds arithmetic"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:|holds arithmetic.*holds arithmetic"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_on_used_off_in_a_formula
 	"x:bv[2] + {1}:bv[2] = 0. overflow off. sat (%1) && T"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%[0-9]+:|holds arithmetic[^%]*holds arithmetic"
+	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:|holds arithmetic.*holds arithmetic"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_off_used_off
 	"overflow off. x:bv[2] + {1}:bv[2] = 0. sat %1. sat (%1) && T"
@@ -785,3 +785,33 @@ add_repl_test(overflow_cmd-review7_history_off_used_on
 add_repl_test(overflow_cmd-review7_history_after_reset
 	"overflow off. x:bv[2] + {1}:bv[2] = 0. reset. sat %1"
 	"history is empty" FAIL_REGEX "%[0-9]+: [TF]" REQUIRES bv)
+
+# ---- fifth review: under `overflow on` a line is typed as devel types it ----
+# devel types a line as a whole: `x` of the second command is the bv[1] of
+# the first. A `reset` or an `overflow on` on the line, with no `overflow
+# off` anywhere, must not change that.
+add_repl_test(overflow_cmd-review8_reset_on_the_line_keeps_devel_typing
+	"sat x:bv[1] = 0. valid x = 0 || x = 1. reset"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review8_overflow_on_on_the_line_keeps_devel_typing
+	"sat x:bv[1] = 0. valid x = 0 || x = 1. overflow on"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+# devel's answer: the stream keeps the width the line was typed with
+add_repl_test(overflow_cmd-review8_reset_before_a_stream_under_on
+	"o1:bv[1] := out console. reset. sat (bv[8]) (o1[0]+o1[0]) = {6}:bv[8]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Incompatible|not determined" REQUIRES bv)
+# the word `overflow` in a name is not a directive: the entry is read again
+# from its text under `overflow on`, as on devel (which prints `%2: F`: the
+# printed entry loses the width of its binder)
+add_repl_test(overflow_cmd-review8_word_overflow_in_a_name
+	"all overflowx:bv[1] (overflowx = 0 || overflowx = 1). valid (%1) && T"
+	"%2: F[\r\n]" FLAGS --charvar false FAIL_REGEX "%2: T|%3:" REQUIRES bv)
+# an entry typed under `on` does not take the exactness of an equal one
+# typed before under `off`: the last two commands answer as they do alone
+# (devel's `%2: F`, with the text read again)
+add_repl_test(overflow_cmd-review8_equal_entry_keeps_its_own_mode
+	"overflow off. all x:bv[1] (x = 0 || x = 1). overflow on. all x:bv[1] (x = 0 || x = 1). valid (%) && T"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|%4:" REQUIRES bv)
+add_repl_test(overflow_cmd-review8_equal_entry_alone
+	"all x:bv[1] (x = 0 || x = 1). valid (%) && T"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:" REQUIRES bv)
