@@ -1944,9 +1944,7 @@ negation, disjunction and exclusive or of the specifications.
 An uninterpreted constant `<:c>` inside a constant of type tau is a
 parameter of the expression: a constant symbol of the signature, as it is
 anywhere else, and never quantified, neither by the program nor by the
-environment; its one value is chosen before the first input, as for every
-uninterpreted constant (see Uninterpreted constants). One name is one
-constant in every set of the expression, the
+environment. One name is one constant in every set of the expression, the
 literals keep it as it is, and the decision reads it as it reads the
 uninterpreted constants of any specification:
 `{ always (i1[t]:sbf & <:c> = 0) }:tau` is nonempty, as `realizable` of the
@@ -3010,13 +3008,10 @@ open formulas (i.e. when variables are not quantified).
 ### Uninterpreted constants
 
 Finally, we also have uninterpreted constants. An uninterpreted constant is a
-constant symbol of the signature: no quantifier binds it, neither one of the
-source nor an implicit one, and the name `<:c>` is one constant everywhere it
-appears, at every step and inside every constant of type tau. Its
-interpretation is one value, chosen once before the first input: `sat` and
-`realizable` ask whether some such value makes the specification hold, and a
-run fixes one before it reads anything. The value never changes with the
-inputs and is never asked to work for all values.
+constant symbol of the signature, not a variable: nothing quantifies it over
+its values, neither existentially nor universally (the option
+`ltl-parameters`, which read the constants of a program-set expression
+universally, is gone).
 The syntax is mentioned above in subsection [Boolean functions](#boolean-functions).
 The appearance of an uninterpreted constant within a Tau specification keeps the specification
 closed. Note that when executing a specification containing uninterpreted constants

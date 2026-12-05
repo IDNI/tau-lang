@@ -217,7 +217,7 @@ add_repl_test(program_set-parameter_option_flag_is_unknown
 add_multiline_repl_test(program_set-run_with_a_parameter
 	"<:c> := 0\n.*Execution step: 0\n.*o1\\[0\\] := 0\n.*Execution step: 1\n.*o1\\[1\\] := 0\n|<:c> := 1\n.*Execution step: 0\n.*o1\\[0\\] := 1\n.*Execution step: 1\n.*o1\\[1\\] := 1\n"
 	STDIN "run 2 steps ${_equal_c}.\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|w_ps[^\n]*:=|unrealizable|not executable|o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := |Execution step: 2"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c> := .*<:c> := |w_ps[^\n]*:=|unrealizable|not executable|o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := |Execution step: 2"
 	REQUIRES ltlsynt sbf)
 
 # a literal reads its definitions; a constant that holds a term is that term
