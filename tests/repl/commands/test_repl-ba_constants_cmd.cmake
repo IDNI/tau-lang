@@ -345,6 +345,20 @@ endforeach()
 add_repl_test(ba_qlt-interval_to_top_advises_no_comparison
 	"n {[0,top)}:qlt = x:qlt" "${_qlt_no_top}"
 	NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+# A union with one of the three words in it, before or after another part:
+# the same refusal (it advised comparing the point with the ends).
+foreach(_u "top | 1/0" "1/2 | bot" "(0, 1) | bottom")
+	string(MD5 _h "${_u}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-union_with_a_set_word_advises_no_comparison_${_h}
+		"n {${_u}}:qlt = x:qlt" "${_qlt_no_top}"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+endforeach()
+# Control (the tip before says the same): a union of points is refused as a
+# set, with the advice to compare the point with the ends.
+add_repl_test(ba_qlt-control-union_of_points_names_qint
+	"n {1 | 2}:qlt = x:qlt" "A qlt constant holds one rational[.] Use qint for sets of \\[a,b\\) intervals, or compare the point with the endpoints[.]"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
 
 # No operation joins a qlt point and a qint set: the term has one type.
 add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"

@@ -160,7 +160,8 @@ TEST_CASE("qlt: dispatcher refuses top, bot and bottom") {
 // comparing the point with the ends, and `{[top,top]}` writing `{top}:qlt`).
 TEST_CASE("qlt: top, bot and bottom are refused as qlt is no Boolean algebra") {
 	for (std::string src : { "{top}", "{bot}", "{bottom}", "{[top, top]}",
-		"{[bot, bot]}", "{[0, top)}", "{(bottom, 1]}" })
+		"{[bot, bot]}", "{[0, top)}", "{(bottom, 1]}", "{top | 1/0}",
+		"{1/2 | bot}", "{(0, 1) | bottom}" })
 	{
 		CAPTURE(src);
 		auto r = parse_qlt<TAU_PACK_BASE_BAS>(src);
