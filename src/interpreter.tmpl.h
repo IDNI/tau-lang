@@ -1072,9 +1072,13 @@ static tref block_reading_constant_as_written(tref spec) {
 // formula over the constants alone, for all of its constants together.
 // Its traversal of @p cond follows the text: the paths of @p cond (its
 // disjunctive form) are solved in the order of the values they read in the
-// text of the run as written (constant_choice_texts), then by their
-// printed form, the first path with a model giving the values. The order
-// the normalizer leaves the paths in follows the session (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
+// text of the run as written (constant_choice_texts), then by a key read
+// off their literals (their kinds, the constants' names, the written
+// values by position, 0 and 1), never by a printed form; the first path
+// with a model gives the values. Two paths with one key, one of which
+// holds a value the text does not write, are both solved, and different
+// values refuse the run (the text does not fix them). The order the
+// normalizer leaves the paths in follows the session (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
 // { a }` after a session met a), so it decides nothing. A model may leave
 // a constant of its path out (`<:c> = 0 || <:d> = 0` is met by a value of
 // d alone); the solver is then asked again for the path with the values
@@ -1144,34 +1148,79 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		auto n = normalize_non_temp<node>(tau::build_bf_eq(a, b));
 		return n.has_value() && n.value() && tau::get(n.value()).equals_T();
 	};
-	auto key_of = [&](tref path) {
-		std::vector<size_t> key;
-		for (tref v : tau::get(path).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
-			for (size_t k = 0; k < written.size(); ++k)
-				if (same_value(written[k], v)) {
-					key.push_back(k);
-					break;
-				}
-		std::ranges::sort(key);
-		key.erase(std::ranges::unique(key).begin(), key.end());
-		return key;
+	auto is_value = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.has_child()
+			&& tau::get(tau::trim(n)).is_ba_constant();
 	};
-	struct keyed { std::vector<size_t> key; std::string text; tref path; };
+	// The key of a path is read off its literals without printing any
+	// value (a value of several sbf variables prints in the session's
+	// order of atoms): per literal, its kind (the comparison, with each
+	// negation around it), the names of the constants it reads, and its
+	// values, each as its position among the values written in the text,
+	// or 0 or 1. A value the text does not hold is `?`: such a path is
+	// opaque, its key does not tell it from a path with another value.
+	struct keyed {
+		std::vector<std::string> key;  // the literal keys, sorted
+		size_t first = SIZE_MAX;       // least position of a written value
+		bool opaque = false;
+		tref path;
+	};
+	auto key_of = [&](tref path) {
+		keyed k{ {}, SIZE_MAX, false, path };
+		for (tref lit : get_cnf_wff_clauses<node>(path)) {
+			std::string kind;
+			tref n = lit;
+			while (n && tau::get(n).is(tau::wff) && tau::get(n).has_child()) {
+				tref op = tau::get(n).child(0);
+				if (tau::get(op).is(tau::wff_neg)) {
+					kind += "!";
+					n = tau::get(op).child(0);
+					continue;
+				}
+				kind += tau::get(op).get_type_name();
+				break;
+			}
+			std::vector<std::string> names, vals;
+			for (tref c : order) if (present(lit, c))
+				names.push_back(name_of(c));
+			for (tref v : tau::get(lit).select_all([](tref m) {
+				const auto& t = tau::get(m);
+				return t.is(tau::bf) && (t.child_is(tau::bf_t)
+					|| t.child_is(tau::bf_f)); }))
+				vals.push_back(tau::get(v).child_is(tau::bf_t) ? "1" : "0");
+			for (tref v : tau::get(lit).select_all(is_value)) {
+				size_t idx = SIZE_MAX;
+				for (size_t i = 0; i < written.size(); ++i)
+					if (same_value(written[i], v)) { idx = i; break; }
+				if (idx == SIZE_MAX) { k.opaque = true; vals.push_back("?"); }
+				else {
+					k.first = std::min(k.first, idx);
+					// zero-padded, so that the strings sort as numbers
+					std::string d = std::to_string(idx);
+					vals.push_back("#" + std::string(10 - d.size(), '0') + d);
+				}
+			}
+			std::ranges::sort(vals);
+			std::string lk = kind + "(";
+			for (const auto& x : names) lk += x + ",";
+			lk += ";";
+			for (const auto& x : vals) lk += x + ",";
+			k.key.push_back(lk + ")");
+		}
+		std::ranges::sort(k.key);
+		return k;
+	};
 	std::vector<keyed> paths;
 	if (cond) for (tref path : expression_paths<node>(cond))
-		paths.push_back({ key_of(path), TAU_TO_STR(path), path });
-	// A path reading a written value comes before one that reads none.
-	// Paths that read none, or the same written values, follow their
-	// printed form: a path over the constants and 0 or 1 alone prints
-	// alike in every session, unlike the order the normalizer left.
-	std::ranges::stable_sort(paths, [](const keyed& x, const keyed& y) {
-		if (x.key.empty() != y.key.empty()) return y.key.empty();
-		if (x.key != y.key) return x.key < y.key;
-		return x.text < y.text;
-	});
+		paths.push_back(key_of(path));
+	// A path reading a written value comes first, the one reading the
+	// earliest first; then the keys, which no session changes.
+	auto before = [](const keyed& x, const keyed& y) {
+		if (x.first != y.first) return x.first < y.first;
+		return x.key < y.key;
+	};
+	std::ranges::stable_sort(paths, before);
 	// The values of one path: solved, completed by solving again what a
 	// model leaves of the path; nullopt when the path has no model.
 	report last;
@@ -1215,10 +1264,42 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		}
 		return model;
 	};
+	// Two paths with one key, one of them opaque, are not ordered by the
+	// text: when both have models and the models differ, the text does not
+	// fix the values, and the run is refused rather than let the session
+	// choose.
+	auto same_model = [&](const subtree_map<node, tref>& x,
+		const subtree_map<node, tref>& y)
+	{
+		for (tref c : order) {
+			auto ix = x.find(c), iy = y.find(c);
+			if ((ix == x.end()) != (iy == y.end())) return false;
+			if (ix != x.end() && !same_value(ix->second, iy->second))
+				return false;
+		}
+		return true;
+	};
 	std::optional<subtree_map<node, tref>> solution;
 	if (!cond || tau::get(cond).equals_T()) solution.emplace();
-	else for (const keyed& k : paths)
-		if ((solution = solve_path(k.path))) break;
+	else for (size_t i = 0; i < paths.size(); ++i) {
+		if (!(solution = solve_path(paths[i].path))) continue;
+		for (size_t j = i + 1; j < paths.size()
+			&& !before(paths[i], paths[j]); ++j)
+		{
+			if (!paths[i].opaque && !paths[j].opaque) continue;
+			auto other = solve_path(paths[j].path);
+			if (other && !same_model(*solution, *other))
+				return r.with_error(code::solver_error,
+					"UNKNOWN: the text of the run does not fix the values "
+					"of the uninterpreted constants: two ways of meeting "
+					"the condition read no value written in the text that "
+					"tells them apart, and they give different values; "
+					"write the value wanted",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(paths[i].path))}});
+		}
+		break;
+	}
 	if (!solution) {
 		last.demote_errors_to_warnings();
 		r.append(std::move(last));
