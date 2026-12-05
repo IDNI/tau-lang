@@ -48,6 +48,24 @@ static bool has_io_var(tref n) {
 	return tau::get(n).find_top(is<node, tau::io_var>) != nullptr;
 }
 
+// Whether @p n reads an uninterpreted constant. A constant is a symbol of
+// the signature with one value for the whole question (README "Variables
+// and uninterpreted constants"): every route keeps it in the formula as a
+// free symbol, chosen once, before step 0.
+template <NodeType node>
+static bool reads_constant(tref n) {
+	return tree<node>::get(n).find_top(is_uconst<node>) != nullptr;
+}
+
+// A comparison that reads constants and no stream, such as `<:c> = 0`: a
+// proposition of the skeleton like a comparison over streams, whose truth
+// value is the same at every step (rigid).
+template <NodeType node>
+static bool is_constant_comparison(tref n) {
+	return is_aba_comparison<node>(n) && !has_io_var<node>(n)
+		&& reads_constant<node>(n);
+}
+
 // True if the formula contains any past-LTL operator (S or T).
 template <NodeType node>
 static bool has_past_operators(tref fm) {
@@ -217,6 +235,7 @@ template <NodeType node>
 static bool is_data_proposition(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
+	if (t.has_child() && is_constant_comparison<node>(n)) return true;
 	if (!t.has_child() || !has_io_var<node>(n)) return false;
 	if (is_aba_comparison<node>(n)) return true;
 	if (!ltl_subformula_propositions() || !t.is(tau::wff)
@@ -571,64 +590,6 @@ static int_t body_max_lookback(tref body) {
 		if (!is_program_set_stream(get_var_name<node>(v)))
 			io_vars.push_back(v);
 	return get_max_shift<node>(io_vars, false);
-}
-
-/** @internal @copydoc freeze_uninterpreted_constants @endinternal */
-template <NodeType node>
-tref freeze_uninterpreted_constants(tref fm,
-	std::vector<std::pair<std::string, size_t>>* hidden)
-{
-	using tau = tree<node>;
-	// a constant as a formula holds it: a `bf` over a variable named by a
-	// uconst_name (is_parameter_constant of program_set.tmpl.h)
-	auto is_constant = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
-			&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
-	};
-	const trefs found = tau::get(fm).select_all(is_constant);
-	if (found.empty()) return fm;
-	// one hidden output per name and type, in the order they are met
-	struct frozen { std::string name; size_t type; std::string stream; };
-	std::vector<frozen> streams;
-	subtree_map<node, tref> changes;
-	for (tref c : found) {
-		if (changes.contains(c)) continue;
-		tref var = tau::trim(c);
-		const size_t type = tau::get(var).get_ba_type();
-		if (!type) continue;
-		const std::string name = tau::get(tau::trim(var)).get_string();
-		auto it = std::ranges::find_if(streams, [&](const frozen& s) {
-			return s.name == name && s.type == type; });
-		if (it == streams.end()) {
-			// the type in the name: the REPL registers the stream for
-			// the session, and another spec may hold a constant of
-			// another type
-			streams.push_back({ name, type, "w_psc" + std::to_string(type)
-				+ "_" + std::to_string(streams.size()) });
-			it = std::prev(streams.end());
-		}
-		changes[c] = build_out_var_at_t_minus<node>(it->stream, 1, type);
-	}
-	if (streams.empty()) return fm;
-	const int_t start = body_max_lookback<node>(fm);
-	tref out = substitute<node>(fm, changes);
-	for (const frozen& s : streams) {
-		tref kept = tau::build_bf_eq(build_out_var_at_t<node>(
-			tau::build_var_name(s.stream), s.type),
-			build_out_var_at_t_minus<node>(s.stream, 1, s.type));
-		for (int_t j = 1; j <= start; ++j)
-			kept = tau::build_wff_and(kept, tau::build_bf_eq(
-				build_out_var_at_t_minus<node>(s.stream, (size_t)j,
-					s.type),
-				build_out_var_at_t_minus<node>(s.stream, (size_t)j + 1,
-					s.type)));
-		out = tau::build_wff_and(tau::build_wff_always(kept), out);
-		if (hidden) hidden->emplace_back(s.stream, s.type);
-	}
-	LOG_DEBUG << "Uninterpreted constants held from before step 0: "
-		<< LOG_FM(out);
-	return out;
 }
 
 // `x[t-k] = x[t-k]` on a stream x of @p fm: the literal that starts an
@@ -1440,7 +1401,7 @@ static result<std::string> skeleton_wff_with_testers(
 		    "reduction and reached the propositional skeleton; it has no "
 		    "sound propositional encoding");
 	default: {
-		if (has_io_var<node>(n)) {
+		if (has_io_var<node>(n) || is_constant_comparison<node>(n)) {
 			auto p2 = find_prop<node>(n, atoms);
 			if (!p2.empty())
 				return guarded_proposition<node>(n, p2, c, atoms);
@@ -1591,6 +1552,8 @@ inline void append_tester_constraints(
 // No io_var of `atom` classifies as an output under io_var_direction.
 template <NodeType node>
 bool is_pure_input_atom(tref atom) {
+	// a comparison of constants is the system's: it chose them before step 0
+	if (is_constant_comparison<node>(atom)) return false;
 	return !cached_find_top<node>(atom, [](tref n) {
 		return io_var_direction<node>(n) == 2; });
 }

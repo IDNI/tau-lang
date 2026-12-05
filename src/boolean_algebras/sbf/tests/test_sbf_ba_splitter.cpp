@@ -65,6 +65,21 @@ TEST_SUITE("sbf_splitter upper strategy") {
 		CHECK( (s & elem) == s );
 	}
 
+	// k8 is met before k3, so the engine puts k8 first; the splitter
+	// follows the names (k3 before k8), so it does not depend on which
+	// name a session met first.
+	TEST_CASE("the splitter follows the names") {
+		sbf_ba elem = parse_sbf_value("k8|k3");
+		CHECK( sbf_splitter(elem, splitter_type::upper)
+			== parse_sbf_value("k3") );
+		// a constant is split by x<k> for the least k it does not use
+		sbf_ba one = parse_sbf_value("1");
+		CHECK( sbf_splitter(one, splitter_type::bad)
+			== parse_sbf_value("x1") );
+		CHECK( sbf_splitter(parse_sbf_value("x1"), splitter_type::bad)
+			== parse_sbf_value("x1 & x2") );
+	}
+
 	TEST_CASE("default splitter_type argument is upper") {
 		sbf_ba elem = parse_sbf_value("a|b");
 		CHECK( sbf_splitter(elem, splitter_type::upper)

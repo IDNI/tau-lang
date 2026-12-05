@@ -710,6 +710,11 @@ static bool class_code(code_window& w, size_t s,
 			}
 			if (!slot) continue;
 			if (!alone) return false;
+			// A class is a valuation some value satisfies, each asked with
+			// the constants free in it: `o1 = <:c>` with `o1 = 0` would be
+			// one class and with `o1 = 1` another, as if the constant were
+			// chosen per class. The formula regions keep it one symbol.
+			if (reads_constant<node>(c)) return false;
 			subtree_map<node, tref> m;
 			m.emplace(slot, tau::trim(ph));
 			tref shape = rewriter::replace<node>(c, m);
@@ -3796,7 +3801,9 @@ static std::optional<size_t> closed_decision_type(
 {
 	using tau = tree<node>;
 	std::optional<size_t> tid;
-	for (auto& [atom, _] : atoms)
+	for (auto& [atom, _] : atoms) {
+		// a constant is no variable these decisions close over
+		if (reads_constant<node>(atom)) return std::nullopt;
 		for (tref v : tau::get(atom).select_top(
 			is_child<node, tau::io_var>))
 		{
@@ -3804,6 +3811,7 @@ static std::optional<size_t> closed_decision_type(
 			if (tid && *tid != t) return std::nullopt;
 			tid = t;
 		}
+	}
 	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
 	return tid;
 }

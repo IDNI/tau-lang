@@ -516,6 +516,67 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// found; an error when entries match but none serialises.
 	result<std::string> accumulator_state(const std::string& name) const;
 
+	/// @brief The uninterpreted constants the run has chosen, each with its
+	/// value: chosen once, before the first step, when the run was built
+	/// (README "Variables and uninterpreted constants"). Substituted in a
+	/// formula, they give it as the run reads it.
+	assignment<node> chosen_constants() const;
+
+	/// @brief The value of an input as the run reads it: each
+	/// uninterpreted constant it names, inside its `{ }` blocks too, at
+	/// the value the run chose.
+	result<tref> read_input_constants(tref value);
+
+	/// @brief Whether the run can read the tau-typed input whose text as
+	/// written is @p as_written (local definitions and main formula): an
+	/// error when it names a constant the run has chosen with another
+	/// type, or one the specification reads that the run has no value for.
+	/// read() refuses such an input and asks for another; the run goes on.
+	result<bool> check_input_constants(tref as_written) const;
+
+	/// @brief The value of the tau-typed input whose text as written is
+	/// @p as_written, when a local definition of it reads a constant the
+	/// run has chosen: the text with the values in it and its definitions
+	/// applied. The value parsed from the line keeps its definitions apart
+	/// from its main formula, where no reader of the value finds the
+	/// constant. nullptr when no definition reads one.
+	tref input_definitions_at_the_values(tref as_written, size_t type) const;
+
+	/// @brief The text as written of an input of the current step that is
+	/// false as the run reads it (its constants at the run's values) and
+	/// names a stream as written; nullptr when there is none.
+	tref input_false_at_the_values() const;
+	/// The inputs of the current step whose value was built from their text
+	/// (input_definitions_at_the_values), each with its main as written.
+	std::vector<std::pair<htref, htref>> inputs_from_text_;
+	/// Each tau-typed input of this step that names an uninterpreted
+	/// constant, as read() built it, with the main formula of its text as
+	/// written (no construction hook run). Cleared with inputs_from_text_,
+	/// after step() has moved it to run_input_texts_.
+	std::vector<std::pair<htref, htref>> inputs_texts_;
+	/// Every such input of the run so far, by the formula the run read
+	/// (with its values in), with the main formula of its text as written:
+	/// an update, at the step it arrives or later, takes the order of its
+	/// values from its own text (plan_update, input_text_of). Exact
+	/// matches only; kept for the whole run.
+	std::vector<std::pair<htref, htref>> run_input_texts_;
+	/// The text as written of the input the run read as @p fm
+	/// (run_input_texts_), or nullptr.
+	tref input_text_of(tref fm) const;
+
+	/// @brief The input @p fm came from as written, before the run's values
+	/// of its constants were put in it (read_input_constants); nullptr
+	/// when @p fm is no such input of the current step.
+	tref input_as_written(tref fm) const;
+	/// The tau inputs of the current step as read and as written.
+	std::vector<std::pair<htref, htref>> inputs_as_written_;
+
+	/// @brief Choose a value for @p var, an uninterpreted constant an input
+	/// names before the run has chosen it, and keep it. The owner has not
+	/// ruled on this case; the value is 0 of its type, as for a constant
+	/// a specification leaves free. The one place that choice is made.
+	result<bool> choose_constant_at_first_sight(tref var);
+
 	/// @brief Whether the data game's strategy chooses this run's outputs.
 	/// Its Mealy view, when it has one, is then `cached_solution`.
 	bool plays_data_game() const;
@@ -602,12 +663,6 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// multi-state Mealy initial-output part pushed by make_interpreter
 	/// has a representative-less entry in `original_spec` too (IN-N11).
 	std::vector<htrefs> ubt_ctn;
-	/// The uninterpreted constants the run's specification reads, by name.
-	/// A constant has one value for the whole run, but an input value or
-	/// an update that reads one is not yet read at the value the run has
-	/// chosen (that needs the chosen values as one record): such a step or
-	/// update is refused rather than read with a value chosen for it alone.
-	std::set<std::string> run_constants_;
 	/// Table mode only: atoms (input guards + witness templates) a table
 	/// strategy may consult, seeded by make_table_interpreter and consulted
 	/// by appear_within_lookback ALONGSIDE ubt_ctn (which table mode leaves
@@ -704,6 +759,16 @@ private:
 	/// next sweep so a host may still read it while feeding the next step
 	/// (IN-M1, see step()'s lifetime note).
 	assignment<node> last_outputs_;
+	/// The uninterpreted constants the run has chosen and their values,
+	/// as the solver keyed them: by get_executable_spec for a part, or
+	/// before the first step from the values the game is won for
+	/// (make_interpreter, ltl_constants_condition).
+	std::vector<std::pair<htref, htref>> constants_;
+	/// The names of the uninterpreted constants in the order they first
+	/// occur in the text of the specification and of its updates: the
+	/// order the chosen values are printed in, whatever order the solver
+	/// or a partition of the specification gives them.
+	std::vector<std::string> constant_order_;
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
@@ -736,6 +801,9 @@ private:
 		// Mealy view.
 		std::shared_ptr<step_provider<node>> provider;
 		std::optional<ltl_aba_solution<node>> solution;
+		// The constants chosen once the update is applied: those the
+		// run had chosen, and the ones the update brought.
+		std::vector<std::pair<htref, htref>> constants;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -921,10 +989,17 @@ private:
 	/// model into both the clause and the result.
 	/// @param clause The clause; rewritten in place with that model.
 	/// @param start_time Time point the clause starts at.
+	/// @param chosen When not null, the constants chosen so far with their
+	/// values: they are substituted in @p clause before it is solved, so a
+	/// constant keeps the value it has, and each constant solved here is
+	/// added. The caller then prints the values (print_chosen_constants);
+	/// without @p chosen they are printed here.
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
-	static result<tref> get_executable_spec(tref& clause, const int_t start_time = 0);
+	static result<tref> get_executable_spec(tref& clause,
+		const int_t start_time = 0,
+		std::vector<std::pair<htref, htref>>* chosen = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives. Alternatives that are not executable are dropped from
@@ -932,7 +1007,15 @@ private:
 	/// @return An error when no alternative survives; the report carries
 	/// why each dropped alternative was rejected either way.
 	static result<bool> compute_part_continuations(htrefs& alts, htrefs& ctns,
-		const int_t start_time);
+		const int_t start_time,
+		std::vector<std::pair<htref, htref>>* chosen = nullptr);
+
+	/// @brief Add the streams the run has to the streams of a revision. A
+	/// revision does not end a stream: the specification it builds on reads
+	/// the constants at their values, and a value can drop a stream from a
+	/// formula (G(o1[t] & <:c> = 0) at <:c> := 0 is T).
+	void keep_run_streams(subtree_map<node, size_t>& outs,
+		subtree_map<node, size_t>& ins) const;
 
 	/// @brief Apply the pointwise revision algorithm to a part's ordered
 	/// alternatives (I1). Conjoins @p update into every alternative; when

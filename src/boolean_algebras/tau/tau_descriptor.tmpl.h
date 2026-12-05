@@ -97,12 +97,6 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		return tau_one_condition<BaseBAs...>(x);
 	}
 
-	/// The names of the uninterpreted constants @p x reads, with its
-	/// definitions applied (tau_constant_names).
-	static void uconst_names(const ba_t& x, std::set<std::string>& names) {
-		tau_constant_names<BaseBAs...>(x, names);
-	}
-
 	/// Whether the spec embedded in @p x is closed (is_tau_closed).
 	static result<bool> is_closed(const ba_t& x) { return is_tau_closed<BaseBAs...>(x); }
 

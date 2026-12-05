@@ -836,7 +836,10 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, co
 			return tau::get(n) == tau::get(uc);
 		}) == left_uconsts.end())
 			uconst_ctns = tau::build_wff_and(uconst_ctns,
-				tau::build_bf_eq_0(tau::get(tau::bf, uc)));
+				tau::build_bf_eq(tau::get(tau::bf, uc),
+					pack_zero_constant<node>(tau::get(uc).get_ba_type())
+					? pack_zero_constant<node>(tau::get(uc).get_ba_type())
+					: build_bf_f_type<node>(tau::get(uc).get_ba_type())));
 	}
 
 	LOG_DEBUG<<"Formula describing constraints on uninterpreted constants: "
