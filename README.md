@@ -3125,6 +3125,13 @@ tau> n {[0,1)}:qlt = x:qlt
 A qlt constant holds one rational. Use qint for sets of [a,b) intervals, or compare the point with the endpoints.
 ```
 
+`top`, `bot` and `bottom` name the greatest and the least element of a Boolean
+algebra, and `qlt` is not one: `{top}:qlt`, an interval with one of them as an
+end, and a union with one of them are refused with "A qlt constant holds one
+rational. The type qlt is not a Boolean algebra, so it has no top and no
+bottom. Use qint for sets of rationals, where top is all of them and bot is
+none."
+
 A set of rationals made of half-open intervals `[a,b)` and rays is a value of
 `qint`.  Membership of a `qlt` point in a set is written as comparisons with
 the endpoints: `x` in `[0,1)` is `{0}:qlt <= x && x < {1}:qlt`, and `x` in

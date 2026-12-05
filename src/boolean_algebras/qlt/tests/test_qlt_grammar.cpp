@@ -155,6 +155,28 @@ TEST_CASE("qlt: dispatcher refuses top, bot and bottom") {
 	CHECK(refused_as_a_set("{bottom}"));
 }
 
+// top, bot and bottom are elements of a Boolean algebra, and qlt is not one:
+// the refusal says so and advises no form that is refused itself (it advised
+// comparing the point with the ends, and `{[top,top]}` writing `{top}:qlt`).
+TEST_CASE("qlt: top, bot and bottom are refused as qlt is no Boolean algebra") {
+	for (std::string src : { "{top}", "{bot}", "{bottom}", "{[top, top]}",
+		"{[bot, bot]}", "{[0, top)}", "{(bottom, 1]}" })
+	{
+		CAPTURE(src);
+		auto r = parse_qlt<TAU_PACK_BASE_BAS>(src);
+		REQUIRE_FALSE(r.has_value());
+		std::string said;
+		for (auto& n : r.report().nodes())
+			said += std::string(r.report().str(n.key)) + "\n";
+		CHECK(said.find("The type qlt is not a Boolean algebra, so it "
+			"has no top and no bottom") != std::string::npos);
+		CHECK(said.find("Use qint for sets of rationals")
+			!= std::string::npos);
+		CHECK(said.find("compare the point") == std::string::npos);
+		CHECK(said.find("write the point") == std::string::npos);
+	}
+}
+
 TEST_CASE("qlt: dispatcher refuses every interval") {
 	for (std::string src : { "{[0, 1)}", "{(0, 1]}", "{[0, 1]}", "{(0, 1)}",
 		"{[3, 3]}", "{[c, c]}", "{[a, b]}", "{(-inf, +inf)}", "{[-inf, 0]}",

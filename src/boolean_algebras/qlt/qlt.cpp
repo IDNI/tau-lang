@@ -11,6 +11,16 @@ const char* const qlt_not_a_point_message = "A qlt constant holds one "
 	"rational. Use qint for sets of [a,b) intervals, or compare the point "
 	"with the endpoints.";
 
+// The refusal of top, bot and bottom, and of a set with one of them as an
+// end. They name the greatest and the least element of a Boolean algebra; a
+// qlt value is a point of a dense order, which has neither. Nothing here may
+// advise a form that is refused itself: `{top}:qlt`, or a comparison with
+// top.
+static const char* const qlt_no_top_message = "A qlt constant holds one "
+	"rational. The type qlt is not a Boolean algebra, so it has no top and "
+	"no bottom. Use qint for sets of rationals, where top is all of them and "
+	"bot is none.";
+
 // --- qlt_rational ---
 
 void qlt_rational::normalise() {
@@ -662,6 +672,12 @@ qlt qlt::normalise(std::vector<qlt_piece> ps) {
 
 // --- parsing helpers ---
 
+// The words the grammar reads as a set and never as the name of a point:
+// `{top}:qlt` is refused, so no message may advise writing it.
+static bool qlt_reserved_word(const std::string& name) {
+	return name == "top" || name == "bot" || name == "bottom";
+}
+
 result<qlt> qlt_eval_parse_tree(
 	const qlt_parser::tree::traverser& t)
 {
@@ -703,7 +719,8 @@ result<qlt> qlt_eval_parse_tree(
 	case type::qlt_interval: {
 		// a closed interval of one point, [2,2], names that point:
 		// refused too (interval syntax is for qint), saying how to
-		// write the point
+		// write the point, unless that writing is refused itself
+		// ([top,top]: `{top}:qlt` is a set word, not a name)
 		// the interval node holds its two endpoints and the label of
 		// its brackets (interval_cc for [a, b])
 		auto iv = n | tt::only_child;
@@ -713,6 +730,15 @@ result<qlt> qlt_eval_parse_tree(
 			const auto cnt = c | tt::nonterminal;
 			if (cnt == type::endpoint) ends.push_back(c);
 			else if (cnt == type::interval_cc) closed = true;
+		}
+		// an end that is top, bot or bottom: neither the point nor a
+		// comparison with the ends can be advised
+		for (const auto& e : ends) {
+			qlt_rational v;
+			if (qlt_rational::parse(e | tt::terminals, v)
+				&& v.is_sym() && qlt_reserved_word(v.sym))
+				return r.with_error(code::parse_error,
+					qlt_no_top_message);
 		}
 		if (closed) {
 			qlt_rational a, b;
@@ -730,8 +756,12 @@ result<qlt> qlt_eval_parse_tree(
 		}
 		return r.with_error(code::parse_error, qlt_not_a_point_message);
 	}
+	// top, bot and bottom are elements of a Boolean algebra, and qlt is
+	// none: they stay refused (infinities, if they are ever added, are
+	// spelled inf and minf, not top and bot)
 	case type::qlt_top:
 	case type::qlt_bot:
+		return r.with_error(code::parse_error, qlt_no_top_message);
 	case type::qlt_union:
 		return r.with_error(code::parse_error, qlt_not_a_point_message);
 
