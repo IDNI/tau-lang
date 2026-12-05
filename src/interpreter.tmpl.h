@@ -4502,7 +4502,12 @@ result<typename interpreter<node>::update_plan>
 	// The update as given: its streams are streams of the revised run even
 	// where a value drops one from a formula.
 	const tref update_as_given = update;
-	constant_choice_text_scope<node> choice_text(update_as_given);
+	// A constant the update brings is chosen from the update's own text
+	// as written (its input before parsing folded it), not from the run's
+	// text, which does not hold its values, nor from the folded update,
+	// whose order of values follows the session.
+	constant_choice_text_scope<node> choice_text(
+		trefs{ input_as_written(update_as_given), update_as_given }, true);
 	// A constant of the run named in the update with another type: the
 	// update does not determine the type the run gave it (one without an
 	// annotation gets the default type tau), and Tau does not guess it.

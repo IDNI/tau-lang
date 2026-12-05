@@ -69,3 +69,16 @@ add_multiline_repl_test(constant_solve-history_entry_keeps_its_first_text
 	"steps %1[.].*<:c> := \\{ a \\}:sbf[\r\n].*o\\[0\\] *:= a[\r\n]"
 	STDIN "n G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {b} || <:c> = {a})).\\nrun 1 steps \\0451.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c> := \\{ b|o\\[0\\] *:= b|<:c> := .*<:c> := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+# A constant an update brings is chosen from the update as written: the
+# folded update holds its disjuncts in the order the session met {a} and
+# {b} (the first build chose b in a fresh session and a after {b}:sbf.).
+foreach(_tag fresh b)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{${_tag}}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(constant_solve-update_constant_from_its_text_${_tag}
+		"<:d> := \\{ a \\}:sbf[\r\n].*o2\\[1\\] *:= a[\r\n]"
+		STDIN "${_primer}run 2 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && (<:d> = {a}:sbf || <:d> = {b}:sbf)).\\nF.\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d> := \\{ b|o2\\[[0-9]\\] *:= b|<:d> := .*<:d> := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+endforeach()
