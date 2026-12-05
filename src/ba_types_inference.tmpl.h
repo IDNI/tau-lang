@@ -1395,18 +1395,28 @@ bool off_has_directive_parts(tref n) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	const auto& t = tau::get(n);
+	// Only a directive that types a part under `overflow off` splits: an
+	// `overflow off`, or, while the mode is `off`, any directive or a
+	// `reset`. Under `overflow on` a line or specification without one is
+	// typed as a whole, as on devel, whatever `overflow on` or `reset` it
+	// holds.
 	if (t.is(tau::cli)) {
 		for (tref c : t.children())
-			if (tau::get(c).find_top(is<node, tau::overflow_directive>)
+			if (tau::get(c).find_top(is<node, tau::overflow_off>)
 				|| (arith_overflow_off
-					&& tau::get(c).find_top(is<node, tau::reset_cmd>)))
+					&& (tau::get(c).find_top(is<node,
+							tau::overflow_directive>)
+						|| tau::get(c).find_top(is<node, tau::reset_cmd>))))
 				return true;
 		return false;
 	}
 	if (t.is(tau::spec))
 		if (tref ds = tt(n) | tau::definitions | tt::ref; ds)
 			for (tref d : tau::get(ds).children())
-				if (tau::get(d).is(tau::overflow_directive)) return true;
+				if (tau::get(d).is(tau::overflow_directive)
+					&& (arith_overflow_off
+						|| tau::get(d).find_top(is<node, tau::overflow_off>)))
+					return true;
 	return false;
 }
 
@@ -1453,6 +1463,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 						off_head_params<node>(h));
 		return r;
 	}
+	++arith_off_typings;
 	overflow_off_state<node> st;
 	st.params = params;
 	auto new_round = [&](bool final_round) {
