@@ -61,8 +61,15 @@ namespace test_init_detail {
 	// reads the environment; main() binds every option again.
 	struct _spot_bin_registrar {
 		_spot_bin_registrar() {
+			// A set of its own, not tau_core_option_set: that set is an
+			// inline variable, which the MSVC ABI may initialize after
+			// this object, and an empty set binds nothing.
+			const idni::option_set spot_bin_only{ {
+				{ "spot-bin", "ltl", std::string(),
+					"directory searched for the Spot tools before "
+					"PATH (empty = off)" } } };
 			idni::options_repository repo;
-			if (!repo.declare(tau_core_option_set).has_value()) return;
+			if (!repo.declare(spot_bin_only).has_value()) return;
 			if (!repo.bind("spot-bin", spot_bin_param).has_value()) return;
 			// a bad value of another variable is main()'s to report
 			auto env = repo.load_env("TAU_");
