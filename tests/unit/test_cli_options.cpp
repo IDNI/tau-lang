@@ -217,7 +217,7 @@ TEST_SUITE("cli_options") {
 		}
 	}
 
-	TEST_CASE("a core option gets its long form and its short letter") {
+	TEST_CASE("control: a core option gets its long form and its short letter") {
 		idni::options_repository repo;
 		idni::options_scope scope(repo);
 		REQUIRE(repo.declare(core_sample).has_value());

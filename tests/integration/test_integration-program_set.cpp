@@ -378,41 +378,43 @@ TEST_SUITE("program_set CTL* leaves") {
 
 // An uninterpreted constant of a literal is a parameter of the expression,
 // a constant symbol read as in any specification and never quantified, or a
-// given value (fixed, through the API).
+// given value (fixed, through the API). The cases named "control:" give the
+// same answers on devel, where the option ltl-parameters still existed: they
+// pin the reading that stays, not the removal.
 TEST_SUITE("program_set parameters") {
 
-	PS_CASE("T14 the value 0 keeps the input masked, the value 1 does not") {
+	PS_CASE("control: T14 the value 0 keeps the input masked, the value 1 does not") {
 		const char* e = "{ always (i1[t]:sbf & <:c> = 0) }:tau";
 		CHECK( nonempty(e) == T );
 		CHECK( nonempty_with_first(e, false) == T );
 		CHECK( nonempty_with_first(e, true) == F );
 	}
-	PS_CASE("P1 a parameter shared by two leaves is one value in both") {
+	PS_CASE("control: P1 a parameter shared by two leaves is one value in both") {
 		const char* e = "{ always o1[t]:sbf = <:c> }:tau"
 			" & { always o1[t]:sbf != <:c> }:tau";
 		CHECK( nonempty(e) == F );
 	}
-	PS_CASE("P2 the program may read the parameter") {
+	PS_CASE("control: P2 the program may read the parameter") {
 		const char* e = "{ always o1[t]:sbf = <:c> }:tau";
 		CHECK( nonempty(e) == T );
 	}
-	PS_CASE("P3 the value 1 admits a constant program equal to 1") {
+	PS_CASE("control: P3 the value 1 admits a constant program equal to 1") {
 		const char* e = "{ always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau";
 		CHECK( nonempty(e) == T );
 	}
 	// The complement predicts the input only: the program that writes 0
 	// and keeps o2 at c is broken on the path where i1 is c.
-	PS_CASE("P4 a parameter is no input of a complement") {
+	PS_CASE("control: P4 a parameter is no input of a complement") {
 		const char* e = "{ always (i1[t]:sbf = <:c> -> o1[t]:sbf = 1) }:tau'"
 			" & { always o2[t]:sbf = <:c> }:tau";
 		CHECK( nonempty(e) == T );
 	}
-	PS_CASE("P5 a program that always writes 1 breaks the implication on no path") {
+	PS_CASE("control: P5 a program that always writes 1 breaks the implication on no path") {
 		const char* e = "{ always (i1[t]:sbf = <:c> -> o1[t]:sbf = 1) }:tau'"
 			" & { always o1[t]:sbf = 1 }:tau";
 		CHECK( nonempty(e) == F );
 	}
-	PS_CASE("P6 a complement beside a literal with a parameter") {
+	PS_CASE("control: P6 a complement beside a literal with a parameter") {
 		const char* e = "{ always (i1[t]:sbf & <:c> = 0) }:tau"
 			" & { always o1[t]:sbf = 0 }:tau'";
 		CHECK( nonempty(e) == T );
@@ -422,7 +424,7 @@ TEST_SUITE("program_set parameters") {
 // The compiled specification of an expression with parameters.
 TEST_SUITE("program_set parameter compilation") {
 
-	TEST_CASE("a parameter stays the constant it is in the literal") {
+	TEST_CASE("control: a parameter stays the constant it is in the literal") {
 		auto c = api<node_t>::program_set_compile(
 			term_of("{ always (i1[t]:sbf & <:c> = 0) }:tau"));
 		REQUIRE( c.has_value() );
@@ -436,7 +438,7 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( s.find("w_ps") == std::string::npos );
 	}
 
-	TEST_CASE("one name is one parameter in every literal") {
+	TEST_CASE("control: one name is one parameter in every literal") {
 		auto c = api<node_t>::program_set_compile(term_of(
 			"{ always o1[t]:sbf = <:c> }:tau"
 			" & { always o1[t]:sbf != <:c> }:tau"));
@@ -446,7 +448,7 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( c.value().hidden.empty() );
 	}
 
-	TEST_CASE("a complement predicts the input only, the parameter gets no stream") {
+	TEST_CASE("control: a complement predicts the input only, the parameter gets no stream") {
 		auto c = api<node_t>::program_set_compile(term_of(
 			"{ always (i1[t]:sbf = <:c> -> o1[t]:sbf = 1) }:tau'"));
 		REQUIRE( c.has_value() );
