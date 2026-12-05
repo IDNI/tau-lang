@@ -1539,7 +1539,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	subtree_map<node, size_t> global;
 	if (global_scope) global = *global_scope;
 
-	if (!n || !off_has_directive_parts<node>(n))
+	if (!n || (arith_planned_run && tau::get(n).is(tau::cli))
+		|| !off_has_directive_parts<node>(n))
 		return infer_ba_types_region<node>(n, global,
 			available_function_symbols, params, options);
 
