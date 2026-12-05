@@ -66,15 +66,18 @@ endforeach()
 # 6. A constant read by a comparison over a modular type (bv[2], bv[8]):
 #    its bits are conditions of the code game, so the run takes its value
 #    from the condition the game is won for. o1 > x always and o1 = 1 (5)
-#    once: only x = 0 wins, and no output is then 0.
+#    once: over bv[2] only x = 0 wins, over bv[8] any x below 5; no output
+#    is then 0.
 foreach(_w 2 8)
 	if(_w EQUAL 2)
 		set(_goal "{1}:bv[2]")
+		set(_x "0")
 	else()
 		set(_goal "{5}:bv[8]")
+		set(_x "(0|\\{ [1-4] \\}:bv\\[8\\])")
 	endif()
 	add_multiline_repl_test(constant_solve-run_takes_the_modular_value_bv${_w}
-		"<:x> := 0[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
+		"<:x> := ${_x}[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
 		STDIN "run 2 steps G(o1[t]:bv[${_w}] > <:x>:bv[${_w}]) && F(o1[t]:bv[${_w}] = ${_goal}).\\nq\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
