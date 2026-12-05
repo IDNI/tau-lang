@@ -1061,65 +1061,35 @@ static tref block_reading_constant_as_written(tref spec) {
 	return nullptr;
 }
 
-// The values of type @p tid written in @p texts, each once, in the order
-// they are first written (in_text_order). Of a dense order only its
-// points: a constant of it is one rational, never an interval.
-template <NodeType node>
-static trefs written_values(const trefs& texts, size_t tid) {
-	using tau = tree<node>;
-	trefs vals;
-	const bool points = pack_type_is_dense_order<node>(tid);
-	for (tref text : texts) in_text_order<node>(text, [&](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()
-			|| !tau::get(tau::trim(n)).is_ba_constant()
-			|| t.get_ba_type() != tid) return;
-		if (points && !is_point_term<node>(tid, n)) return;
-		if (std::ranges::none_of(vals, [&](tref v) {
-			return tau::subtree_equals(v, n); })) vals.push_back(n);
-	});
-	return vals;
-}
-
-// The most satisfiability checks one choice of values makes
-// (choose_constant_values): the candidates of all the constants are
-// searched together, and the search is cut here.
-inline constexpr size_t constant_choice_bound = 4096;
-
 // THE ONE PLACE a run chooses the values of its uninterpreted constants:
 // at setup from the condition the game is won for or some clause of a
 // safety specification is executable under (make_interpreter), for a part
 // of a revision from its constraints (get_executable_spec), and for a
 // constant an input names first (choose_constant_at_first_sight).
 //
-// The choice is a function of the text of the run alone (owner, 2
-// December: the same input gives the same answer in every session), never
-// of what a session met or printed before. The constants of @p constants
-// and @p cond are taken in the order of their names. The candidates of a
-// constant are, in this order: its typed default, 1 (a dense order: its
-// point 1), then the values of its type written in the text
-// (constant_choice_texts) in the order they are first written there; of a
-// dense order only points. The candidates of all the constants are
-// searched together, depth first: a constant takes its first candidate
-// that leaves @p cond satisfiable for the constants after it, and when
-// those find no value it takes its next one. So the values are the first
-// combination of candidates, in that order, that meets @p cond, and no
-// run is refused while one exists.
-// A constant none of whose candidates fits takes the value @p cond forces
-// (the only one that meets it: nothing is chosen); else a rational or a
-// bitvector is computed by Tau's solver from the formula; else, for a
-// value of an atomless algebra (sbf, tau), the solver would pick by the
-// session's order of atoms, so that branch of the search ends. The run is
-// refused (UNKNOWN) when the search ends without values, or after
-// constant_choice_bound satisfiability checks. The values are then
-// checked: @p cond with all of them in it must be true.
+// The values are solved, not searched (the owner, 3 December): Tau's
+// solver is asked, in solver_mode::general, for a model of @p cond, a
+// formula over the constants alone, for all of its constants together. A
+// model may leave a constant of @p cond out (`<:c> = 0 || <:d> = 0` is met
+// by a value of d alone); the solver is then asked again for @p cond with
+// the values found so far in it, until no constant of @p cond is left.
+// Each round fixes at least one constant, so there are at most as many
+// rounds as constants. A constant of @p constants that @p cond does not
+// read, or that a model leaves free, takes its typed default, the type's
+// zero ({0} of a dense order). A value of a dense order must be one point.
+// The values are then checked: @p cond with all of them in it must be
+// true. No candidate is tried in turn and no bound on attempts decides
+// the outcome: when the solver gives no model, or the values miss @p cond,
+// the run is refused (UNKNOWN).
+// Which value of an atomless algebra (sbf, tau) the solver gives follows
+// its order of atoms (issue/claude-sbf-name-order makes that order a
+// function of the names).
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
 {
 	using tau = tree<node>;
 	result<std::vector<std::pair<htref, htref>>> r;
-	const trefs texts = constant_choice_texts<node>;
 	auto present = [](tref fm, tref c) {
 		return fm && tau::get(fm).find_top([&](tref n) {
 			return tau::subtree_equals(n, c); }) != nullptr;
@@ -1135,121 +1105,74 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	};
 	for (tref c : constants) add(c);
 	for (tref c : constants_of<node>(cond)) add(c);
+	// the order the values are kept in; it decides no value
 	std::ranges::stable_sort(order, [&](tref x, tref y) {
 		return std::pair{ name_of(x), TAU_TO_STR(x) }
 			< std::pair{ name_of(y), TAU_TO_STR(y) }; });
-	// legal points of the type only: a dense order has no Boolean top
-	// among its points
-	std::vector<trefs> candidates;
-	for (tref c : order) {
-		const size_t tid = tau::get(c).get_ba_type();
-		trefs cs;
-		auto offer = [&](tref v) {
-			if (v && std::ranges::none_of(cs, [&](tref w) {
-				return tau::subtree_equals(v, w); })) cs.push_back(v);
-		};
-		offer(typed_default_constant<node>(tid));
-		offer(pack_type_is_dense_order<node>(tid)
-			? pack_value_constant<node>(tid, 1)
-			: build_bf_t_type<node>(tid));
-		for (tref w : written_values<node>(texts, tid)) offer(w);
-		candidates.push_back(std::move(cs));
-	}
-	size_t checks = 0;
-	bool over = false;
-	auto satisfiable = [&](tref fm) {
-		if (checks >= constant_choice_bound) { over = true; return false; }
-		++checks;
-		auto sat = is_non_temp_nso_satisfiable<node>(fm);
-		return sat.has_value() && sat.value();
+	auto as_bf = [](tref n) {
+		return tau::get(n).is(tau::bf) ? n : tau::get(tau::bf, n);
 	};
-	auto with = [](tref fm, tref c, tref v) {
-		return rewriter::replace<node>(fm,
-			subtree_map<node, tref>{ { c, v } });
+	const solver_options options = {
+		.splitter_one = node::ba::splitter_one(tau_type<node>()),
+		.mode = solver_mode::general
 	};
-	// The value of @p c the formula gives without a choice: the one it
-	// forces, or the rational or bitvector the solver computes from it.
-	auto computed = [&](tref cur, tref c) -> tref {
-		const size_t tid = tau::get(c).get_ba_type();
-		solver_options options = {
-			.splitter_one = node::ba::splitter_one(tau_type<node>()),
-			.mode = solver_mode::general
-		};
-		auto solved = solve<node>(cur, options);
-		if (!solved.has_value()) return nullptr;
-		tref value = nullptr;
-		for (const auto& [k, v] : solved.value()) {
-			tref kb = tau::get(k).is(tau::bf) ? k : tau::get(tau::bf, k);
-			if (!tau::subtree_equals(kb, c)) continue;
-			value = tau::get(v).is(tau::bf) ? v : tau::get(tau::bf, v);
-		}
-		if (!value) return nullptr;
-		if (pack_type_is_dense_order<node>(tid))
-			return is_point_term<node>(tid, value) ? value : nullptr;
-		if (pack_modular_width<node>(tid) > 0) return value;
-		// an atomless algebra: only the value every solution has
-		if (checks >= constant_choice_bound) { over = true; return nullptr; }
-		++checks;
-		auto other = is_non_temp_nso_satisfiable<node>(
-			tau::build_wff_and(cur, tau::build_bf_neq(c, value)));
-		return other.has_value() && !other.value() ? value : nullptr;
-	};
-	std::vector<tref> values(order.size(), nullptr);
-	// the constant the search could give no value, the last in the order
-	size_t stuck = 0;
-	std::function<bool(size_t, tref)> choose = [&](size_t i, tref cur) {
-		if (i == order.size()) return true;
-		tref c = order[i];
-		if (!present(cur, c)) {
-			values[i] = typed_default_constant<node>(
-				tau::get(c).get_ba_type());
-			return choose(i + 1, cur);
-		}
-		for (tref v : candidates[i]) {
-			tref next = with(cur, c, v);
-			if (satisfiable(next)) {
-				values[i] = v;
-				if (choose(i + 1, next)) return true;
-			}
-			if (over) return false;
-		}
-		if (tref v = computed(cur, c)) {
-			tref next = with(cur, c, v);
-			if (satisfiable(next)) {
-				values[i] = v;
-				if (choose(i + 1, next)) return true;
-			}
-		}
-		stuck = std::max(stuck, i);
-		return false;
-	};
-	if (!choose(0, cond)) {
-		if (over) return r.with_error(code::solver_error,
-			"UNKNOWN: the values of the uninterpreted constants were not "
-			"found within the bound of the search over their candidates ("
-			+ std::to_string(constant_choice_bound)
-			+ " satisfiability checks); the run is refused",
-			{{label::value, TAU_TO_STR(order[stuck])}});
-		return r.with_error(code::solver_error,
-			"UNKNOWN: no value of an uninterpreted constant could be "
-			"chosen from the specification alone (its typed default, "
-			"1, or a value written in it); the run is refused rather "
-			"than let the session's order of atoms choose",
-			{{label::value, TAU_TO_STR(order[stuck])}});
-	}
 	subtree_map<node, tref> model;
+	tref cur = cond ? cond : tau::_T();
+	for (size_t round = 0; round <= order.size(); ++round) {
+		trefs left;
+		for (tref c : order)
+			if (!model.contains(c) && present(cur, c)) left.push_back(c);
+		if (left.empty()) break;
+		auto solved = solve<node>(cur, options);
+		if (!solved.has_value()) {
+			report rep = std::move(solved).report();
+			rep.demote_errors_to_warnings();
+			r.append(std::move(rep));
+			return r.with_error(code::solver_error,
+				"UNKNOWN: Tau's solver gives no values of the "
+				"uninterpreted constants that meet the condition they are "
+				"chosen from; the run is refused",
+				{{label::value, TAU_TO_STR(left.front())}});
+		}
+		subtree_map<node, tref> found;
+		for (const auto& [k, v] : solved.value()) {
+			tref kb = as_bf(k);
+			auto it = std::ranges::find_if(left, [&](tref c) {
+				return tau::subtree_equals(c, kb); });
+			if (it == left.end()) continue;
+			tref value = as_bf(v);
+			const size_t tid = tau::get(*it).get_ba_type();
+			if (pack_type_is_dense_order<node>(tid)
+				&& !is_point_term<node>(tid, value))
+				return r.with_error(code::solver_error,
+					"UNKNOWN: Tau's solver gives a value of a rational "
+					"uninterpreted constant that is not one point; the "
+					"run is refused",
+					{{label::value, TAU_TO_STR(*it)}});
+			found.emplace(*it, value);
+		}
+		// a model that names none of them leaves them free: each takes
+		// its typed default
+		if (found.empty()) for (tref c : left)
+			found.emplace(c, typed_default_constant<node>(
+				tau::get(c).get_ba_type()));
+		for (const auto& [c, v] : found) model.emplace(c, v);
+		cur = rewriter::replace<node>(cur, found);
+	}
 	std::vector<std::pair<htref, htref>> chosen;
-	for (size_t i = 0; i < order.size(); ++i) {
-		model.emplace(order[i], values[i]);
-		chosen.emplace_back(tau::geth(order[i]), tau::geth(values[i]));
+	for (tref c : order) {
+		if (!model.contains(c)) model.emplace(c,
+			typed_default_constant<node>(tau::get(c).get_ba_type()));
+		chosen.emplace_back(tau::geth(c), tau::geth(model.at(c)));
 	}
 	// the values together meet the condition
 	if (cond && !tau::get(cond).equals_T()) {
 		auto n = normalize_non_temp<node>(rewriter::replace<node>(cond, model));
 		if (!n.has_value() || !n.value() || !tau::get(n.value()).equals_T())
 			return r.with_error(code::solver_error,
-				"UNKNOWN: the values chosen for the uninterpreted constants "
-				"do not meet the condition they were chosen from");
+				"UNKNOWN: the values Tau's solver gives the uninterpreted "
+				"constants do not meet the condition they were chosen "
+				"from; the run is refused");
 	}
 	return r.with_value(std::move(chosen));
 }
@@ -1802,8 +1725,8 @@ post_normalization:
 	// function of the text. So with several clauses the values are chosen
 	// first, once for the whole specification, from the condition under
 	// which SOME clause is executable (the disjunction over the clauses of
-	// the conditions of their parts), by the one chooser and its order of
-	// candidates. The clauses are then tried with these values in them;
+	// the conditions of their parts), by the one chooser, which solves it.
+	// The clauses are then tried with these values in them;
 	// which of the clauses executable at the SAME values runs is, as for a
 	// specification without constants, the first normalization left.
 	// (One clause: its parts choose below, each from its own condition;
