@@ -228,19 +228,33 @@ result<tref> to_dnf(tref fm) {
 	return r.with_value(out);
 }
 
+// True when every always statement of fm starts at step 0: fm has no
+// constraint, and each of its streams reads step t (no shift, no fixed
+// step), so no statement has a lookback.
+template <NodeType node>
+bool always_statements_start_together(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.find_top(is<node, tau::constraint>)) return false;
+	for (tref v : t.select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+			return false;
+	return true;
+}
+
 // The temporal layer of fm in DNF: like to_dnf, but the descent stops at
-// every temporal quantifier, whose body is left as it is. The always
-// statements of each clause are merged before every reduce (see
+// every temporal quantifier, whose body is left as it is. With merge, the
+// always statements of each clause are merged before every reduce (see
 // merge_clause_always_statements). A failed reduce travels in the returned
 // result.
 template <NodeType node>
-result<tref> temporal_layer_to_dnf(tref fm) {
+result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto layer_to_dnf = [&](tref n) -> tref {
-		if (tau::get(n).child_is(tau::wff_and))
-			return distribute_normal_form_layer<node, false, true>(
-									n, r);
+		if (tau::get(n).child_is(tau::wff_and)) return merge
+			? distribute_normal_form_layer<node, false, true>(n, r)
+			: distribute_normal_form_layer<node, false, false>(n, r);
 		return n;
 	};
 	// Pushing `!` over `&&` splits a conjunction of always statements, so
@@ -248,11 +262,11 @@ result<tref> temporal_layer_to_dnf(tref fm) {
 	// then reads the clause's always part as a whole.
 	auto pn = [&](tref n) {
 		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_neg) && tau::get(t[0].first())
+		if (merge && t.child_is(tau::wff_neg) && tau::get(t[0].first())
 				.child_is(tau::wff_and))
 		{
 			tref c = t[0].first();
-			auto d = temporal_layer_to_dnf<node>(c);
+			auto d = temporal_layer_to_dnf<node>(c, merge);
 			if (!d.has_value()) {
 				r.merge(std::move(d));
 				return n;
@@ -270,6 +284,22 @@ result<tref> temporal_layer_to_dnf(tref fm) {
 	tref out = pre_order<node>(fm).apply_unique(pn, visit, layer_to_dnf);
 	if (r.has_error()) return r;
 	return r.with_value(out);
+}
+
+// The always statements of a clause are one always part, enforced from its
+// deepest lookback, so they are merged before each reduce, which reads every
+// statement as a variable of its own. When they all start at step 0 they
+// are one always part already (`G a && G b` is `G (a && b)`), and merging
+// only renames them: `!(G a && G b)` becomes `F !(a && b)`, an atom beside
+// `F !a` and `F !b`, which reduce cannot cancel against `G a`. Each `<->`
+// negates a conjunction, so a chain of them over always statements grew
+// clauses reduce could not fold: four statements took minutes. Such a
+// formula is put in DNF without the merges; normalize_temporal_quantifiers
+// still merges the clauses of the result.
+template <NodeType node>
+result<tref> temporal_layer_to_dnf(tref fm) {
+	return temporal_layer_to_dnf<node>(fm,
+		!always_statements_start_together<node>(fm));
 }
 
 /** @internal @copydoc to_cnf @endinternal */

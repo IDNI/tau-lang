@@ -1,10 +1,16 @@
 # `tau compile --cxx <name>` must hand the name through to the emitted
-# project's configure instead of replacing it with the preset's compiler. A
-# CMake script so the case needs no shell, no mktemp and no grep.
+# project's configure instead of replacing it with the preset's compiler, and
+# that configure must fail: CXX is a compiler that does not exist (the
+# default), or one of another family than the SDK's, which TauConfig refuses.
+# The configure log is printed for the caller's PASS regex. A CMake script so
+# the case needs no shell, no mktemp and no grep.
 # Usage: cmake -DTAU=<tau> -DSPEC=<spec> -DTMP=<scratch> [-DPRESET=<platform>]
-#               [-DSDK=<sdk-dir>] -P this.
+#               [-DSDK=<sdk-dir>] [-DCXX=<compiler>] -P this.
 if(NOT TAU OR NOT SPEC OR NOT TMP)
 	message(FATAL_ERROR "usage: -DTAU=<tau> -DSPEC=<spec> -DTMP=<scratch>")
+endif()
+if(NOT CXX)
+	set(CXX /nonexistent/c++)
 endif()
 
 file(REMOVE_RECURSE "${TMP}")
@@ -23,11 +29,11 @@ if(SDK)
 	# the same reason add_compile_test passes it.
 	set(_command "${CMAKE_COMMAND}" -E env "TAU_SDK_DIR=${SDK}" "${TAU}")
 endif()
-execute_process(COMMAND ${_command} compile --cxx /nonexistent/c++ "${_spec}"
+execute_process(COMMAND ${_command} compile --cxx "${CXX}" "${_spec}"
 		-o "${TMP}/out" ${_extra}
 	RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err TIMEOUT 600)
 if(_rc STREQUAL "0")
-	message(FATAL_ERROR "tau compile succeeded with a nonexistent --cxx")
+	message(FATAL_ERROR "tau compile succeeded with --cxx ${CXX}")
 endif()
 
 # The configure log names the compiler the configure was told to use; the

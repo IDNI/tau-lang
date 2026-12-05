@@ -466,8 +466,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// routes a run of the data game's strategy to plan_data_game_update(),
 	/// for both. The one side
 	/// effect both share is that unknown console streams named by @p psi get
-	/// registered in the io_context during stream collection. Non-const
-	/// because the dry run copies the output_partition union-find.
+	/// registered in the io_context during stream collection. A file
+	/// output that @p psi names is opened, and so emptied, only when
+	/// update(psi) commits: the dry run leaves the file as it was (a
+	/// remapped stream, interpreter_options::output_remaps, is rebuilt as
+	/// before). Non-const because the dry run copies the output_partition
+	/// union-find.
 	/// @param psi Normalized update formula; null is trivially accepted.
 	/// @return The verdict; the report carries the rejection reason, and
 	/// no value means an internal invariant broke.
@@ -829,6 +833,12 @@ private:
 	/// The report says which stream could not be opened; interpretation
 	/// should stop on a valueless result.
 	result<bool> rebuild_outputs(const subtree_map<node, size_t>& current_outputs);
+	/// @brief Hold the file of every output stream of @p outs that
+	/// build_outputs deferred, then empty them all. When one cannot be
+	/// opened, those held are released (a file holding created is
+	/// removed) and the failure is reported: every file is as it was.
+	/// Called before the streams are committed (construction, update()).
+	result<bool> open_deferred_outputs(output_streams<node>& outs);
 	/// @brief Build the input stream map for @p current_inputs into
 	/// @p out_inputs/@p out_sources, reusing a stream from
 	/// @p previous_inputs when @p previous_sources says the same file
@@ -842,11 +852,15 @@ private:
 		subtree_map<node, size_t>& out_sources) const;
 	/// @brief Build the output stream map for @p current_outputs; see
 	/// build_inputs for the continuity/side-effect contract.
+	/// A new output file is refused when an input of the run reads it:
+	/// one in input_stream_sources, or, for an update, one of the
+	/// candidate's own inputs @p candidate_inputs, not yet opened.
 	result<bool> build_outputs(const subtree_map<node, size_t>& current_outputs,
 		const output_streams<node>& previous_outputs,
 		const subtree_map<node, size_t>& previous_sources,
 		output_streams<node>& out_outputs,
-		subtree_map<node, size_t>& out_sources) const;
+		subtree_map<node, size_t>& out_sources,
+		const subtree_map<node, size_t>* candidate_inputs = nullptr) const;
 
 	/// @brief Collect all input stream variables from @p dnf into @p current_inputs.
 	/// The report names an input stream that must be typed.

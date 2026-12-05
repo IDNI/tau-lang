@@ -382,7 +382,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));
 		if (sem_error) {
 			r.error(code::type_error,
-				"transformed formula has a semantic error");
+				"the formula has a semantic error");
 			return r;
 		}
 	}

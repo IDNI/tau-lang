@@ -60,7 +60,7 @@ Resolution order:
 `./dev preset` replaces step 3: [`cmake/tau-jobs.cmake`](../cmake/tau-jobs.cmake)
 computes the build jobs, the heavy jobs (`TAU_HEAVY_JOBS`, the depth of the
 Ninja pool `tau_heavy`) and the test jobs of `run` (`TAU_TEST_JOBS`) from the
-cores, the available memory and the compiler, and exports the build jobs as
+cores, the available memory and the compiler of the preset, and exports the build jobs as
 `TAU_BUILD_JOBS`. Each of the three keeps a `-D` or environment value, and
 `TAU_JOBS_MAX` caps the build and the test jobs.
 
@@ -97,10 +97,11 @@ Legacy wrappers are unchanged. Prefer presets for new work.
 - `clang <SCRIPT> …` — prefix any build script with clang compilers
 - `dep-oras` — the pinned oras client, verified by sha256, for reading the remote
   store. CI runs it; a local build needs it only with `TAU_STORE_REMOTE` set.
-- `dep-python-venv [-DTAU_PYTHON_ARCH=<arch>]` — the shared Python 3.14.7
-  venv the nanobind binding builds against, on Linux, macOS and Windows (Git
+- `dep-python-venv [-DTAU_PYTHON_VERSION=3.14|3.15] [-DTAU_PYTHON_ARCH=<arch>]`
+  — the shared Python venv the nanobind binding builds against (3.14.10 by
+  default, 3.15.2 with `3.15`), on Linux, macOS and Windows (Git
   Bash). uv fetches the interpreter, the venv lands in
-  `$TAU_SHARED_PREFIX/py314`, and nanobind plus the platform's wheel repair
+  `$TAU_SHARED_PREFIX/py314` (`py315`), and nanobind plus the platform's wheel repair
   tool (auditwheel, delocate or delvewheel) install into it with the venv's
   own pip. The script exports the interpreter as `TAU_PYTHON` to a CI job
   through `$GITHUB_ENV`. A target arch needs a binfmt handler for that arch
@@ -115,12 +116,13 @@ Legacy wrappers are unchanged. Prefer presets for new work.
   recipe. `dep-spot` builds the Spot CLI Tau execs, never
   links: MSYS2 UCRT64 g++ on `windows-x86_64-msvc`, MSYS2 CLANGARM64 clang++ on
   `windows-arm64-msvc`, the preset's compiler elsewhere, and
-  a host with `ltlsynt` on `PATH` skips it entirely. `dep-cvc5` on
+  a host whose `ltlsynt` on `PATH` passes configure's checks skips it entirely. `dep-cvc5` on
   `windows-x86_64-msvc` builds with the Visual Studio clang-cl, not the preset's
   compiler, with CaDiCaL from `cmake/cvc5-msvc/cadical.cmake` and GMP from a
   pinned vcpkg, and packages the cvc5 library without cvc5's parser library and
-  binary. `dep-boost` on `windows-x86_64-msvc` builds with cl.exe for every
-  MSVC preset, so the cl and clang-cl presets share one Boost package.
+  binary; vcpkg builds GMP with the same clang-cl, through the overlay
+  triplets of `cmake/cvc5-msvc/triplets/`. `dep-boost` on `windows-x86_64-msvc`
+  builds with that clang-cl too, with b2's `clang-win` toolset.
 - `dep-emsdk` — Emscripten SDK into `$TAU_SHARED_PREFIX/emsdk`; a wrapper around
   the parser's own script, so one install serves both repos
 - `dep-chrome`, `dep-js-test-deps` — pinned Chrome for Testing and
@@ -162,9 +164,7 @@ optionally test or run `tau` via [`CMakePresets.json`](../CMakePresets.json).
 ./dev preset release-arm64-sdk-packages-rpm
 ./dev preset release-arm64-tests run        # arm64 cross tests, under qemu
 ./dev preset release-msvc-all run            # clang-cl on the MSVC ABI, in build/release-msvc
-./dev preset release-msvc-cl-all run         # cl.exe, in build/release-msvc-cl
 ./dev preset release-msvc-arm64-all run      # clang-cl, arm64 host only, in build/release-msvc-arm64
-./dev preset release-msvc-cl-arm64-all run   # cl.exe, arm64 host only, in build/release-msvc-cl-arm64
 ./dev preset debug-asan
 ./dev preset coverage
 ./dev preset release-wasm                        # wasm library (tau.js/.wasm/.esm.mjs)
@@ -189,11 +189,15 @@ Presets whose name contains **`package`** run `cpack -C Release` after build.
 - `packages` — legacy: DEB then RPM in `build-Release/packages`
 - `w64-packages` — legacy: Windows NSIS and ZIP
 - Preset: `./dev preset release-packages-deb`, `./dev preset release-packages-rpm`,
+  `./dev preset release-packages-deb-gcc`, `./dev preset release-packages-rpm-gcc`,
   `./dev preset release-w64-packages`, `./dev preset release-msvc-packages`,
   `./dev preset release-msvc-packages-zip`
 
 The deb and rpm packages split in two. `tau` runs and interprets specs.
-`tau-sdk` compiles specs into programs and links against Tau.
+`tau-sdk` compiles specs into programs and links against Tau. A gcc build
+names them `tau-gcc` and `tau-sdk-gcc` (box `release-gcc`): an SDK links only
+code of its own compiler family, so Linux ships a clang family and a gcc one,
+and `tau-gcc` conflicts with `tau`.
 
 A cross platform has its own SDK package: `tau-sdk-windows-x86_64-mingw`,
 `tau-sdk-wasm32-emscripten` and `tau-sdk-linux-arm64`, one box each, no

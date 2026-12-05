@@ -350,7 +350,7 @@ struct api {
 	static void set_max_constant_size(size_t n);
 	/**
 	 * @brief Wall-clock cap in seconds on each external Spot call
-	 * (`ltlsynt`, `autfilt`, `ltlfilt`; `ltl_timeout_sec_param`); 0 disables
+	 * (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`; `ltl_timeout_sec_param`); 0 disables
 	 * the watchdog,
 	 * a negative value restores the default 60. Values above one day
 	 * (86400) clamp.
@@ -535,6 +535,12 @@ struct api {
 	 * (`ltl_minimize_strategy_param`); OFF by default.
 	 */
 	static void set_ltl_minimize_strategy(bool on);
+	/**
+	 * @brief Check each strategy ltlsynt returns against its formula and
+	 * ask its other constructions when it does not satisfy it
+	 * (`ltl_verify_strategy_param`); OFF by default.
+	 */
+	static void set_ltl_verify_strategy(bool on);
 	/**
 	 * @brief Propagate the constants a step formula determines before its
 	 * paths are enumerated (`interpreter::definitional_propagation`); ON
@@ -1186,6 +1192,26 @@ struct api {
 	static result<bool> unrealizable(const std::string& spec);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(tref spec);
+
+	/// Append to @p r, the result of a realizability check of @p spec,
+	/// one warning per operation without an exact value that a run of
+	/// @p spec reaches: a division or remainder by 0, and under bv
+	/// widening a subtraction below 0 or a shift by a variable amount that
+	/// pushes bits out. A run reaches it when some trace of @p spec has a
+	/// step where the case holds and the atom the operation stands in is
+	/// true, so the atom reads the value Tau gives the operation there; a
+	/// guarded operation (`i2 != 0 && o1 = i1 / i2 || ...`) does not warn.
+	/// For a realizable @p spec the warning says whether a controller can
+	/// avoid the case. Off with `overflow-warnings`; at most
+	/// overflow_warnings_max operations are checked. The REPL's
+	/// `realizable` and `unrealizable` and the string API call it.
+	static void add_overflow_warnings(tref spec, result<bool>& r);
+	/// Append to @p r, the result of a satisfiability check of @p spec, a
+	/// hint when the verdict is false and @p spec holds a `sometimes` or a
+	/// negated `always` whose body reads an input: either asks for every
+	/// input sequence, and the programs with some input sequence reaching
+	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
+	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1366,6 +1392,14 @@ struct api {
 	static result<std::map<stream_at, std::string>> step(
 		interpreter<node>& i);
 
+	/// step(i), reading its inputs from the remapped streams as step(i)
+	/// does, but never pausing: the outputs are always returned, as by
+	/// step(i, inputs, false). For a caller that runs its own loop, such
+	/// as a binding; a separate name, since an overload step(i, bool)
+	/// would take over a call step(i, {}).
+	static result<std::map<stream_at, std::string>> step_noninteractive(
+		interpreter<node>& i);
+
 	/**
 	 * @brief Return @p i's current specification, serialized.
 	 *
@@ -1469,6 +1503,10 @@ private:
 		result<std::map<stream_at, std::string>>&& r,
 		result<typename interpreter<node>::step_result>&& stepped,
 		bool pause);
+	/// The body of step(i) and step_noninteractive(i): a step whose
+	/// inputs come from the remapped streams; @p pause as finish_step's.
+	static result<std::map<stream_at, std::string>> step_from_streams(
+		interpreter<node>& i, bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().
 	static result<tref> get_spec(const std::string& spec, bool as_written);
 	/// get_formula_or_term() without the construction hooks, for the
@@ -1490,5 +1528,6 @@ private:
 #include "api.tmpl.h"
 #include "api.tmpl.htref.h"
 #include "api.tmpl.string.h"
+#include "api.tmpl.overflow.h"
 
 #endif // __IDNI__TAU__API_H__

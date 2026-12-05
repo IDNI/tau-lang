@@ -81,6 +81,7 @@ case "${CMD}" in
                 echo "  test-with-testnet-measured - the same, measured, results into TAU_TESTNET_RESULTS_DIR (default build/testnet-results)"
                 echo "  asan          - build and run the tests with the address sanitizer"
                 echo "  linux-devel   - build and run the devel suite, with asserts live"
+                echo "  linux-gcc-resolve - resolve the gcc Linux store packages, configure only"
                 echo "  linux-gcc     - build the library with gcc"
                 echo "  packages      - build packages image"
                 echo "  nightly       - build nightly packages image"
@@ -176,6 +177,9 @@ case "${CMD}" in
                 ;;
         "linux-devel")
                 build --target linux-devel -t tau:linux-devel "${@:2}"
+                ;;
+        "linux-gcc-resolve")
+                build --target linux-gcc-resolve -t tau:linux-gcc-resolve "${@:2}"
                 ;;
         "linux-gcc")
                 build --target linux-gcc -t tau:linux-gcc "${@:2}"

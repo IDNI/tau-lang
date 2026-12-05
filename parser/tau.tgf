@@ -100,6 +100,11 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (bf    _ "!>"  _ bf)               :bf_ngt
                         | (bf    _ ">="  _ bf)               :bf_gteq
                         | (bf    _ "!>=" _ bf)               :bf_ngteq
+                          # a REPL history reference (%1, %-1, %) standing
+                          # for the formula it holds; the REPL replaces it
+                          # by that formula before the command is read. Not
+                          # a term: `x %2` is the remainder of x by 2
+                        |                                     history
                         |                                     capture.
 # relational operators for base types
 #

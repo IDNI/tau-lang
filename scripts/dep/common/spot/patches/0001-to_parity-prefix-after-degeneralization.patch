@@ -1,0 +1,130 @@
+to_parity: do not use a parity prefix on a degeneralized sub-automaton
+
+try_parity_prefix() and try_parity_prefix_general() remove the edges of
+the prefix, process the rest recursively, and then put each removed
+edge back on every state the recursion created for the *original*
+source state (state_to_nums_ is indexed by "original-states").
+
+process_scc() may reach them after partial_degeneralize() has replaced
+the sub-automaton, and then several of its states stand for one
+original state.  An edge removed from one of them is added to the
+copies of all the others too, which kept their own edge for the same
+letter.  The result is not deterministic and accepts more than the
+input.
+
+Smallest case found: the deterministic automaton of
+    (!p0 U p1) & (FGp0 | (GFp1 & FGp2) | G(F!p2 & F!p1))
+(2 states, Fin(0) | (Inf(1)&Inf(2)) | (Inf(3)&Fin(1))) gives a
+4-state automaton that is neither deterministic nor equivalent.
+Since --algo=lar is the default of ltlsynt, ltlsynt returned strategies
+that "ltlsynt --verify" rejects, e.g.
+    ltlsynt -f '!b & (FGb | (GFc & FG!a) | G(Fa & F!c))' --outs=a,b,c --verify
+and on other formulas failed with "Too many acceptance sets used".
+
+The fix skips both prefix constructions when two states of the
+sub-automaton share an original state.  This is the conservative fix:
+it gives up the optimization in that case (the example above keeps 4
+states and gets 6 colors, 2 after reduce_parity_here).  Keeping it
+would need the recursion to record its copies per state of the
+sub-automaton instead of per original state.
+
+Checked on Spot 2.16.3 (clang 18.1.3, Linux x86_64) with 6987
+formulas (3000 from randltl, 3987 of the shape
+"prefix & (fairness | fairness | ...)"), comparing to_parity() with
+its input by are_equivalent(): before, 104 wrong results with the
+default options and 21 with parity_prefix_general; after, none.
+
+Applies to the 2.16.3 release tarball with "patch -p1".
+
+This patch changes Spot 2.16.3 and is not part of that release. It was
+written on 2026-11-30 for the Tau project and is distributed under the
+license of Spot, the GNU General Public License version 3 or later.
+
+--- a/spot/twaalgos/toparity.cc
++++ b/spot/twaalgos/toparity.cc
+@@ -1818,6 +1818,30 @@
+       return false;
+     }
+ 
++    // Whether two states of sub_aut stand for the same state of aut_,
++    // as after a partial degeneralization.  The parity-prefix
++    // constructions put back the edges they removed on every copy
++    // that the recursive calls made of the original source state.
++    // That is only right when sub_aut has a single state for it:
++    // otherwise an edge removed from one of these states is also
++    // added to the copies of the others, which kept their own edge
++    // for the same letter.
++    bool
++    has_duplicated_original_states(const const_twa_graph_ptr &sub_aut) const
++    {
++      auto orig =
++        sub_aut->get_named_prop<std::vector<unsigned>>("original-states");
++      assert(orig);
++      std::vector<bool> seen(aut_->num_states(), false);
++      for (unsigned s : *orig)
++        {
++          if (seen[s])
++            return true;
++          seen[s] = true;
++        }
++      return false;
++    }
++
+     bool
+     try_parity_prefix(const zielonka_tree &tree, const twa_graph_ptr &sub_aut)
+     {
+@@ -1849,6 +1873,8 @@
+       }
+       if (prefixes.empty())
+         return false;
++      if (has_duplicated_original_states(sub_aut))
++        return false;
+ 
+       if (opt_.datas)
+         algo_used_ |= algorithm::PARITY_PREFIX;
+@@ -1976,6 +2002,8 @@
+       }
+ 
+       // At this moment, a prefix exists
++      if (has_duplicated_original_states(sub_aut))
++        return false;
+       auto& ev = sub_aut->edge_vector();
+       const auto ev_size = ev.size();
+       auto keep = std::shared_ptr<bitvect>(make_bitvect(ev_size));
+--- a/tests/core/ltlsynt3.test
++++ b/tests/core/ltlsynt3.test
+@@ -167,4 +167,16 @@
+ 
+ done
+ 
++# to_parity() used to put the edges removed by a parity prefix back on
++# the wrong states when a partial degeneralization had duplicated a
++# state.  The resulting game was not deterministic and accepted too
++# much, so ltlsynt returned strategies that broke the specification.
++for f in '!b & (FGb | (GFc & FG!a) | G(Fa & F!c))' \
++         '(!b U a) & ((GFd & GF!d) | (GF!b & (FG!a & GF!d)) | FGb)' \
++         '(d U d) & (G(Fb&F!c)|(GFc&GFa)|(FGd&(G(F!c&F!b)&GF!a))|FG!d)'
++do
++  ltlsynt --algo=lar -f "$f" --outs=a,b,c,d --verify >out
++  grep REALIZABLE out
++done
++
+ :
+--- a/NEWS
++++ b/NEWS
+@@ -1,3 +1,15 @@
++New in spot 2.16.3.dev  (not yet released)
++
++  Bug fixes:
++
++  - to_parity() could return a non-deterministic automaton that was
++    not equivalent to its input: when a partial degeneralization had
++    duplicated a state, the parity-prefix optimizations put the edges
++    they had removed back on the copies of all the duplicates.  As
++    this is the default construction of ltlsynt (--algo=lar), ltlsynt
++    could return a strategy that did not satisfy the specification,
++    or fail with "Too many acceptance sets used".
++
+ New in spot 2.16.3  (2026-11-15)
+ 
+   Bug fixes:

@@ -13,7 +13,7 @@ Tau is an expressive, decidable, and executable formal software specification la
 Prefer building via `./dev preset` from the project root. It configures (fresh),
 builds, and optionally tests/runs using `CMakePresets.json`. Build output goes
 to `build/<build type>` (e.g. `build/debug`, `build/release`); a non-default
-toolchain adds a suffix (`-gcc`, `-w64`, `-arm64`, `-msvc`, `-msvc-cl`), the wasm
+toolchain adds a suffix (`-gcc`, `-w64`, `-arm64`, `-msvc`), the wasm
 family adds `-wasm[-nothreads|-repl-browser]`, and the generator never splits a
 folder. The bv-only and no-bv packs are the one exception: they configure the
 same sources with a different pack, so `{release,devel,debug}-tests-bvonly`
@@ -51,17 +51,32 @@ and `cxxflags`, so a configure for one target never evicts the package of anothe
 The target in the id names the platform the package runs on: `linux-x86_64`
 (Linux x86_64), `linux-arm64` (Linux arm64, native or cross from x86),
 `windows-x86_64-mingw` (MinGW), `wasm32-emscripten`,
-`darwin-arm64`/`darwin-x86_64` (AppleClang), `windows-x86_64-msvc` (clang-cl, with
-Boost from cl.exe and cvc5 from the Visual Studio clang-cl),
+`darwin-arm64`/`darwin-x86_64` (AppleClang), `windows-x86_64-msvc` (clang-cl;
+Boost, GMP and cvc5 from the Visual Studio clang-cl),
 `windows-arm64-msvc` (Windows arm64, MSVC, native on an arm64 host). The
 Windows targets build their static curl from the store; Linux and macOS use the
-system curl. Spot is a host tool, never linked: a host with `ltlsynt` on `PATH`
-keeps it, and configure fails when that `ltlsynt` is older than Spot 2.16, the
-version the `ltl-witness` game needs. Otherwise the store package supplies `ltlsynt`/`autfilt`/`ltlfilt` and
-configure publishes its `bin` as `TAU_SPOT_BIN` (the tests set it too). A package
-build always takes the store package and installs the three tools and their
-licenses. The tools go to `libexec/tau/spot`, where tau looks after `PATH` and
-`TAU_SPOT_BIN`.
+system curl. Spot is a host tool, never linked. Configure keeps an `ltlsynt` of
+the `PATH` only when it is Spot 2.16 or later, the version the `ltl-witness`
+game needs, and passes the probes of the defects that the patches of
+`scripts/dep/common/spot/patches` fix (below). Otherwise the store
+package supplies `ltlsynt`/`autfilt`/`ltlfilt`/`ltl2tgba` and configure publishes its `bin`
+as `TAU_SPOT_BIN` (the tests set it too). A package build always takes the store
+package and installs the four tools and their licenses in `libexec/tau/spot`.
+tau looks in `TAU_SPOT_BIN` (the `spot-bin` option), then in that folder, then
+on `PATH`, so a test with stub tools names their folder as `TAU_SPOT_BIN`.
+The store package is Spot 2.16.3 with the patches of
+`scripts/dep/common/spot/patches` applied in name order before the build. The
+id records the name and the sha256 of each patch, so a changed patch gives a new
+package. The package keeps the patches in `src/patches`, beside the release
+tarball, and names them in `share/licenses/spot/PATCHES.md`, which a tau package
+installs; `scripts/spot-source.sh` puts them in the build scripts archive of a
+release. `test_spot_package` checks all of it in a build that took the store
+package. A patch must not change `configure.ac` or a `Makefile.am`. Each patch
+fixes one defect of Spot 2.16.3 and says which in its header: `0001` the
+`to_parity()` of the default construction (a strategy that breaks its formula),
+`0002` the on-the-fly synthesis of obligations, `0003` the decomposition of
+`ltlsynt` (both a wrong `UNREALIZABLE`) and `0004` the direct strategy under
+Moore semantics (a wrong `REALIZABLE`).
 Each store producer has one script per target, `scripts/dep/<target>/<dep>.sh`, and
 one shared recipe, `scripts/dep/common/<dep>.sh` (the parser has the same layout).
 The id records the hash of both files, so a change to a target script moves the id of
@@ -69,21 +84,24 @@ that target only. `./dev dep-<dep>` (for example `./dev dep-cvc5`) runs the scri
 the `-DTAU_DEP_TARGET` target, else of the host.
 
 `windows-x86_64-msvc` builds the full pack from the store, cvc5 included.
-clang-cl is the default MSVC toolchain. The `<type>-msvc` presets are aliases of
-`<type>-msvc-clang-cl` and build in `build/<type>-msvc`. The `<type>-msvc-cl`
-presets build with cl.exe in `build/<type>-msvc-cl` and use the default pack. CI
-builds MSVC with cl.exe (`release-msvc-cl-all`) and with clang-cl
-(`release-msvc-all-clang-cl`), both with the MSVC shell from
+clang-cl is the default MSVC toolchain. The `<type>-msvc` presets build with
+clang-cl in `build/<type>-msvc`. tau does not build with
+cl.exe: cvc5 does not compile with it (GNU named variadic macros in its
+`src/base/check.h`), and an SDK links only code of its own compiler family. CI
+builds MSVC with clang-cl (`release-msvc-all`) in the MSVC shell from
 `ilammy/msvc-dev-cmd`; a producer's `vcvars64.bat` search is
-only a local fallback. Boost builds with cl.exe for every MSVC preset. cvc5 does not
-build with cl.exe, so its producer builds it with the Visual Studio clang-cl for every
-MSVC preset, with CaDiCaL from `cmake/cvc5-msvc/cadical.cmake`, GMP from a pinned vcpkg
-and the empty toolchain file `cmake/cvc5-msvc/toolchain.cmake`, which CMake 4.5 needs
+only a local fallback. Every linked dependency builds with clang-cl: the
+preset's for curl, FTXUI and the parser, and the Visual Studio clang-cl for
+Boost (b2's `clang-win` toolset), cvc5, CaDiCaL (`cmake/cvc5-msvc/cadical.cmake`)
+and GMP, from a pinned vcpkg whose overlay triplets
+(`cmake/cvc5-msvc/triplets/`) chainload `cmake/cvc5-msvc/vcpkg-clang-cl.cmake`.
+Spot alone is built by MSYS2 (UCRT64 g++, CLANGARM64 clang on arm64): tau only
+runs its tools, and Spot does not build for the MSVC ABI. cvc5's configure takes
+the empty toolchain file `cmake/cvc5-msvc/toolchain.cmake`, which CMake 4.5 needs
 for the compile checks of cvc5's configure.
 That package holds the cvc5 library only: cvc5's parser library does not link as a DLL
 of its own there, and tau uses neither it nor the cvc5 binary.
-The ids record these builders, so the cl and clang-cl presets share one Boost package
-and one cvc5 package.
+The ids record these builders.
 Configure copies `cvc5.dll` into the build root, where the executables are. The suites
 carry no platform skip of their own: `tests/test_helpers.h` gives every
 platform a scratch directory, a host-compiler probe and `tau_test_run` over
@@ -92,7 +110,7 @@ memory per platform. A suite that needs an isolated case re-executes its own
 binary as a worker and lets the parent bound it with `spawn_capture`'s
 `timeout_sec`, so the same case runs on Linux, macOS, MinGW and MSVC.
 
-Debug (`-O0`) presets (`debug`, `debug-tests`, `debug-clang`, `debug-asan`, …)
+Debug (`-O0`) presets (`debug`, `debug-tests`, `debug-gcc`, `debug-asan`, …)
 exist but are ONLY for gdb debugging sessions — never use them for building,
 verification, or test runs.
 
@@ -102,24 +120,38 @@ to catch an assert, not to measure or to verify. The `release` family builds
 with `-O3 -DNDEBUG`, which removes every `DBG(...)` block, so an assert never
 fires there. The `debug` family adds `-ggdb3` for a gdb session.
 
-Other presets: `{release,devel,debug}-{tests,tau,all}`, `relwithdebinfo-{tests,tau,all}`,
-`coverage`, `release-packages-{deb,rpm,macos}` (the package presets stay release
-only), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-packages-zip`,
+A preset name is `<type>[-<platform>][-<content>]`. The type is `release`,
+`devel`, `debug`, `relwithdebinfo` or `coverage`. The platform is the suffix
+of the build folder and names the compiler: none for clang (AppleClang on
+macOS), `gcc`, `arm64`, `w64`, `msvc` (clang-cl),
+`msvc-arm64`, `wasm` and `wasm-nothreads`. The content is what
+it builds (`tests`, `tau`, `all`, `asan`, `binding-python`, a pack, a package).
+No name spells the generator: `coverage` and the `arm64`, `w64` and wasm
+families use Makefiles, every other preset Ninja, and `-G` picks another.
+
+Other presets: `{release,devel,debug,relwithdebinfo}-{tests,tau,all}`,
+`{release,devel,debug,relwithdebinfo}-gcc` and `-gcc-{tests,tau,all}`, `coverage` (gcc),
+`release-packages-{deb,rpm,macos}` (the package presets stay release only),
+`release-packages-{deb,rpm}-gcc` (the gcc family of the Linux packages, `tau-gcc`
+and `tau-sdk-gcc`, which Nightly and Release Packages build for x86_64 and arm64
+beside the clang `tau` and `tau-sdk`; the name ends in `-gcc` so `./dev` packs
+`build/release-gcc`), `{release,devel,debug}-w64`, `release-w64-packages`, `release-w64-packages-zip`,
 `{release,devel,debug}-arm64-{tests,all}`,
-`{release,devel,debug}-msvc-{tau,tests,all,binding-python}` (aliases on clang-cl),
-`{release,devel,debug}-msvc-clang-cl`, `{release,devel,debug}-msvc-all-clang-cl`,
-`{release,devel,debug}-msvc-cl` and `{release,devel,debug}-msvc-cl-{tau,tests,all}` (cl.exe),
+`{release,devel,debug}-msvc` and `{release,devel,debug}-msvc-{tau,tests,all,binding-python}` (clang-cl),
 `release-msvc-packages` (NSIS installer with the SDK box), `release-msvc-packages-zip`,
 `{release,devel,debug}-msvc-arm64` and `{release,devel,debug}-msvc-arm64-{tau,tests,all,binding-python}`
-(clang-cl, arm64), `{release,devel,debug}-msvc-cl-arm64` and
-`{release,devel,debug}-msvc-cl-arm64-{tau,tests,all}` (cl.exe, arm64),
+(clang-cl, arm64),
 `release-msvc-arm64-packages`, `release-msvc-arm64-packages-zip`,
 `{release,devel,debug}-binding-python`,
-`{release,devel,debug}-asan`, `{release,devel,debug}-ninja-tests`, `all` (alias of
+`{release,devel,debug}-asan`, `all` (alias of
 `release-all`), `msvc-all` (alias of `release-msvc-all`). The arm64 MSVC presets
 build on an arm64 Windows host only.
 Every preset has its `release-`, `devel-` and `debug-` twins — the
-`-DTAU_BAS` variants and the MSVC, w64, python and ninja-test families included.
+`-DTAU_BAS` variants and the gcc, MSVC, w64 and python families included.
+A native Linux/macOS preset (clang or gcc) also has a `relwithdebinfo-` twin; the
+cross, MSVC and wasm families have none. Every configure preset outside the
+package presets has a build preset of the same name, and every test configure
+preset a test preset.
 Default preset is `release` if omitted. macOS uses the `release`/`debug` family as-is,
 where `clang`/`clang++` resolve to AppleClang. The wasm family is documented
 under [WebAssembly](#webassembly) below.
@@ -141,15 +173,22 @@ native: it uses the SDK of the running tau (`<build>/sdk` for a build tree,
 else the installed box beside the binary), the compiler that built that SDK
 and a `Release` build type unless a `-DCMAKE_BUILD_TYPE` is given. A host
 platform's preset (`release`, `devel`, `debug` and their `-gcc` twins) also
-builds with the compiler of its SDK, since only that compiler links the
-archive's explicit instantiations. `./dev compile <dir>`
+builds with the compiler of its SDK, since only that compiler family links
+the archive and runs with it: GCC and clang mangle C++20 constrained
+templates differently, and cl.exe and clang-cl return a `std::strong_ordering`
+differently. `TauConfig.cmake` refuses a project compiled by another family
+(gcc, clang, clang-cl and cl.exe, by `CMAKE_CXX_COMPILER_ID` and
+`CMAKE_CXX_SIMULATE_ID`) and warns on another major version. When the SDK's
+compiler is not at its recorded path (`tau-toolchain.txt`), the compile script
+takes the same name, then the family's usual name, from `PATH`, and fails
+naming `--cxx` when neither is there. `./dev compile <dir>`
 builds an artifact the same way, native without `--preset` from
-`build/release/sdk`. `--cxx` or `TAU_CXX` names the compiler, and the flag
-wins. `--preset` takes a platform name or any `./dev preset` name, which maps
+`build/release/sdk`. `--cxx` or `TAU_CXX` names another executable of the
+SDK's compiler family, and the flag wins. `--preset` takes a platform name or any `./dev preset` name, which maps
 to the platform of its build folder, and builds with that platform's SDK box
 and toolchain. A **platform** is the build folder name `./dev preset`
 uses: `release`, `devel`, `debug` and their `-gcc`, `-w64`, `-arm64`, `-msvc`,
-`-msvc-cl`, `-msvc-arm64`, `-msvc-cl-arm64`, `-wasm` and `-wasm-nothreads` twins. Each platform has an SDK
+`-msvc-arm64`, `-wasm` and `-wasm-nothreads` twins. Each platform has an SDK
 at `build/<platform>/sdk/`, so a cross-platform artifact needs that platform
 built first. `-D NAME=VALUE` and `-G <generator>` go to the emitted project
 configure, and a `-D` value wins over the preset.
@@ -160,14 +199,15 @@ Key CMake options (forwarded from anywhere on the command line):
 - `-DTAU_BUILD_INTEGRATION=ON` — integration tests only
 - `-DTAU_BUILD_BA_TESTS=OFF` — leave out the suites the pack's algebras and backends own, which the unit and the integration tests otherwise bring (the macOS CI jobs split the suite in two shards with it)
 - `-DTAU_BUILD_EXECUTABLE=ON` — build the `tau` CLI (already ON in `*-tau`/`*-all` presets)
+- `-DTAU_PACK_SHARDS=N` — instantiate the pack's templates once, in N balanced translation units of libTAU, and declare them extern everywhere else (main.cpp, the test pack, the suites), instead of in `instantiate_pack.cpp` and again in every unit that uses them (default 0: off). Clang on 64-bit Linux with the default pack only; the list is `src/pack_instances.def`, regenerated with `scripts/gen-pack-instances.py <build>` from a release build with `TAU_PACK_SHARDS=0` (`cmake/tau-pack-shards.cmake`)
 - `-DTAU_ARTIFACT_PREINST=ON` — pre-instantiate the artifact pack in libTAU.a for faster `tau compile` (defaults to `TAU_BUILD_EXECUTABLE`, sticky once set)
 - `-DTAU_BUILD_STATIC_LIBRARY=ON` — install the tau SDK (libTAU.a, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>`. The `*-packages-*` presets set it
 - `-DTAU_LOG_CHANNELS=ON` — enable debug/trace logging
 - `-DTAU_REQUIRE_LTLSYNT=ON` — register a test that fails when `ltlsynt` cannot run, so a build without it does not pass with the LTL suites skipped
 - `-DTAU_TEST_MEASURE=ON` — run every test process through `scripts/ci/measure-test.sh`, which records its wall, user and system time and its peak memory in `<build>/measure/<test>.jsonl` (needs GNU time). The doctest listener writes the time and peak memory of every case to `<build>/benchmarks/<suite>.json` in every build, and the `release-tests`/`release-all` test presets write ctest's junit to `<build>/Testing/junit.xml`; `scripts/ci/benchmark-collect.py` merges the three into one record. The Benchmarks workflow (`.github/workflows/benchmarks.yml`) does this on every push to `devel` (a push to `main` measures nothing), and by hand for any commit, branch or tag (`gh workflow run benchmarks.yml -f commit=<sha|branch|tag>`; a commit before 24b497ff gets the measuring build as `scripts/ci/measuring-backport.patch`, as far back as it applies; Test Release, Test Debug and tau-testnet take the same `commit` input), for the Linux release suite, the tau-testnet suite and the tau-overload benchmarks (`tests/benchmark/testnet/run_overload.py`: the load of growing keyed rules through the CLI, the build and first step of guarded-comparison clauses through the Python binding, a stream of seeded bitvector rules, and one rule per account through the Python binding (`tau_account_rules_repro.py`: the rules as the parts of one specification, and interpreters built and dropped in one process), one row per point with its time and peak memory; `-f suites=tau-overload` measures only these, to add a commit to that series alone), compares each record with the median of the five records of its series before the commit, a test process only with the records among them that ran the same doctest cases (`scripts/ci/benchmark-compare.py`, thresholds in `scripts/ci/benchmark-thresholds.json`), comments on the commit when a test is over a threshold, and stores the record on the `benchmarks-data` branch, ordered by commit date with one record per commit, which the dashboard at `docs/benchmarks/` (<https://idni.github.io/tau-lang/benchmarks/>) reads
 - `-DTAU_LTO=OFF` — build without link time optimization (default ON where an executable or shared library is built)
-- `-DTAU_BUILD_JOBS=N`, `-DTAU_HEAVY_JOBS=N`, `-DTAU_TEST_JOBS=N` — the parallel build jobs, how many of them may be heavy compiles (the depth of the Ninja pool `tau_heavy`, `0` for no pool), and the parallel tests of `./dev preset <preset> run`. `cmake/tau-jobs.cmake` computes the three from the logical cores less `TAU_HOST_RESERVE_CORES` (default 4 under WSL, whose VM holds every thread of the Windows host, else 0), the available memory (on macOS the free, speculative and inactive pages of `vm_stat`, since CMake counts the free pages only there) less a tenth, at least 2 GiB, and the compiler. The peak memory of J build jobs, H of them heavy, is the lower of `H × TAU_HEAVY_JOB_MEMORY_MB + (J − H) × TAU_LIGHT_JOB_MEMORY_MB` (every job at its worst: 6000/2000 MiB with gcc, 2800/1500 with clang) and `TAU_BUILD_PEAK_BASE_MB + J × TAU_BUILD_PEAK_JOB_MB` (12000 + 750 J, measured on 20 to 32 jobs with both compilers, since the peaks of different translation units do not coincide). The build jobs are the most that fit with one heavy job, the heavy jobs the most that fit beside them up to half, and the tests as many as fit at `TAU_TEST_JOB_MEMORY_MB` (1000) each, up to the cores left. The compiler is `CMAKE_CXX_COMPILER_ID` at configure, the basename of `$CXX` in script mode, gcc's figures for anything not clang; `TAU_JOBS_COMPILER=gcc|clang` overrides it. A `-D` or the environment variable of the same name keeps its value and the others are computed around it. `TAU_JOBS_CORES` and `TAU_BUILD_MEMORY_MB` replace the detected cores and memory (to compute another machine's values), and `TAU_JOBS_MAX` caps the build and test jobs on a shared machine. `./dev preset` prints the three numbers (`Jobs: build …, heavy …, test …`), and so does the configure. The heavy targets take 3 GB or more per translation unit: libTAU, the `tau` CLI (its LTO link too), the `TAU_test_pack` shards and the suites of `TAU_HEAVY_TESTS` in `tests/CMakeLists.txt` (`cmake/tau-heavy-pool.cmake`)
-- `-DTAU_PYTHON_VERSION=<ver>` — Python version the nanobind binding builds against (default `3.14`, matched `EXACT`)
+- `-DTAU_BUILD_JOBS=N`, `-DTAU_HEAVY_JOBS=N`, `-DTAU_TEST_JOBS=N` — the parallel build jobs, how many of them may be heavy compiles (the depth of the Ninja pool `tau_heavy`, `0` for no pool), and the parallel tests of `./dev preset <preset> run`. `cmake/tau-jobs.cmake` computes the three from the logical cores less `TAU_HOST_RESERVE_CORES` (default 4 under WSL, whose VM holds every thread of the Windows host, else 0), the available memory (on macOS the free, speculative and inactive pages of `vm_stat`, since CMake counts the free pages only there) less a tenth, at least 2 GiB, and the compiler. The peak memory of J build jobs, H of them heavy, is the lower of `H × TAU_HEAVY_JOB_MEMORY_MB + (J − H) × TAU_LIGHT_JOB_MEMORY_MB` (every job at its worst: 7500/2500 MiB with gcc, 2800/1500 with clang) and, for clang only, `TAU_BUILD_PEAK_BASE_MB + J × TAU_BUILD_PEAK_JOB_MB` (12000 + 750 J, measured on 20 to 32 jobs, since the peaks of different clang translation units do not coincide; gcc's do, and setting both variables gives gcc a line too). The build jobs are the most that fit with a quarter of them heavy (the heavy units are the critical path: with gcc, 19 jobs with one heavy took 2900 s, 12 with 3 heavy 1130 s), the heavy jobs the most that fit beside them up to half, and the tests as many as fit at `TAU_TEST_JOB_MEMORY_MB` (1000) each, up to the cores left. The compiler is `CMAKE_CXX_COMPILER_ID` at configure; in script mode it is the compiler of the configure preset `TAU_JOBS_PRESET` (its own or a parent's `CMAKE_CXX_COMPILER` or toolchain file; `./dev preset` passes its preset), else the basename of `$CXX`; anything not clang takes gcc's figures; `TAU_JOBS_COMPILER=gcc|clang` overrides it. A `-D` or the environment variable of the same name keeps its value and the others are computed around it. `TAU_JOBS_CORES` and `TAU_BUILD_MEMORY_MB` replace the detected cores and memory (to compute another machine's values), and `TAU_JOBS_MAX` caps the build and test jobs on a shared machine. `./dev preset` prints the three numbers (`Jobs: build …, heavy …, test …`), and so does the configure. The heavy targets take 3 GB or more per translation unit: libTAU, the `tau` CLI (its LTO link too), the `TAU_test_pack` shards and the suites of `TAU_HEAVY_TESTS` in `tests/CMakeLists.txt` (`cmake/tau-heavy-pool.cmake`)
+- `-DTAU_PYTHON_VERSION=<ver>` — Python version the nanobind binding builds against (default `3.14`, matched `EXACT`; `3.15` also builds, with a 3.15 interpreter from `./dev dep-python-venv -DTAU_PYTHON_VERSION=3.15`)
 - `TAU_PYTHON=<path>` — interpreter for the binding. The interpreter must be that version and carry nanobind. `./dev dep-python-venv` builds one (e.g. `$HOME/.tau/py314/bin/python3`) and hands it to a CI job through `$GITHUB_ENV`
 - WebAssembly-only options are listed under [WebAssembly](#webassembly).
 
@@ -217,9 +257,9 @@ A `Debug` build multiplies every ctest `TIMEOUT` by `TAU_TEST_TIME_SCALE` (defau
 
 A slow C++ suite can run as several tests, `<suite>-1` … `<suite>-k`, each on one range of its doctest cases: `TAU_TEST_SHARDS_<suite>` in the same file lists the ranges (`1-496 497-`), contiguous from 1 with the last one open, and configure refuses any other list. A shard is slow when its suite is in `TAU_SLOW_TESTS`.
 
-A test that builds an emitted artifact (the `compile_verb`, `ba_compile` and `codegen_cli` compile cases, and `gen_verb`) counts as several of ctest's `-j` slots (`PROCESSORS`, `tau_test_mark_compile` in `tests/CMakeLists.txt`). Configure sizes the weight so that `-j TAU_TEST_JOBS` runs as many of them at once as the logical cores and the memory hold (`TAU_COMPILE_TEST_CORES`, `TAU_COMPILE_TEST_MEMORY_MB`, `cmake/tau-jobs.cmake`): 8 cores and 3500 MiB each with gcc, whose `-flto=auto` link runs on several cores, 1 core and 1700 MiB with clang, whose link runs on one, but never more than half of `TAU_TEST_JOBS`, so the other tests keep the remaining slots. A machine with room for only one runs them one at a time.
+A test that builds an emitted artifact (the `compile_verb`, `ba_compile` and `codegen_cli` compile cases, and `gen_verb`) counts as several of ctest's `-j` slots (`PROCESSORS`, `tau_test_mark_compile` in `tests/CMakeLists.txt`). Configure sizes the weight so that `-j TAU_TEST_JOBS` runs as many of them at once as the logical cores and the memory hold (`TAU_COMPILE_TEST_CORES`, `TAU_COMPILE_TEST_MEMORY_MB`, `cmake/tau-jobs.cmake`): 4 cores and 3700 MiB each with gcc, whose `-flto=auto` link runs on several cores (2.3 to 3 each, measured with 4 and 8 at once), 1 core and 1700 MiB with clang, whose link runs on one, but never more than half of `TAU_TEST_JOBS`, so the other tests keep the remaining slots. A machine with room for only one runs them one at a time.
 
-CI (`.github/workflows/test-release.yml`) scales each run to its trigger. A push to `feature/**` or `issue/**` builds Linux x86_64 (default pack, devel, gcc), macOS arm64 and Windows x86_64 clang-cl. A push to `devel` builds every platform and pack except the two cl.exe builds. A manual run and the nightly run of `devel` build everything. Every run runs the slow tests too, and no workflow runs on a pull request. The compiler caches live in the registry of `TAU_STORE_REMOTE`, one tag per job (`scripts/ci/ccache-remote.sh`): every run reads them, and a writer's push or manual run on `devel` or `main` and the nightly run write them. The LTL sweep (`ltl-sweep.yml`) runs nightly on `devel` and by hand. Test Debug (`test-debug.yml`, by hand only) calls the same workflow with `build_type: debug`: every job of the full tier with its debug preset (the `devel` job as it is, gcc with `debug-ninja-gcc`, ASan with `debug-asan-tests`), and compiler caches tagged `ccache-<job>-debug`. Every run is named `<workflow>: <commit message>`. A push run takes the whole message from its event (an expression cannot cut it at the first line). A manual or scheduled run is named `<workflow>: <first line>` (` on <sha>` when the commit is not the head of the branch) by `scripts/ci/name-run.sh`: a run without a `title` input starts itself again with one and cancels itself, and the titled run deletes it. A workflow that starts another passes the title itself (`name-run.sh dispatch`).
+CI (`.github/workflows/test-release.yml`) scales each run to its trigger. Only a push to `devel` and the nightly run start it by themselves; a push to any other branch (`feature/**`, `issue/**`, …) starts no workflow, and such a branch runs it by hand. A push to `devel`, a manual run and the nightly run of `devel` build every platform and pack. Every run runs the slow tests too, and no workflow runs on a pull request. The compiler caches live in the registry of `TAU_STORE_REMOTE`, one tag per job (`scripts/ci/ccache-remote.sh`): every run reads them, and a writer's push or manual run on `devel` or `main` and the nightly run write them. A job writes its cache only after its restore finished, and neither the pull nor the push carries ccache's `tmp/` and `lock/` (the state of one machine, its inode cache among it) or an empty file. The LTL sweep (`ltl-sweep.yml`) runs nightly on `devel` and by hand. Test Debug (`test-debug.yml`, by hand only) calls the same workflow with `build_type: debug`: every job of the full tier with its debug preset (the `devel` job as it is, gcc with `debug-gcc`, ASan with `debug-asan-tests`), and compiler caches tagged `ccache-<job>-debug`. Every run is named `<workflow>: <commit message>`. A push run takes the whole message from its event (an expression cannot cut it at the first line). A manual or scheduled run is named `<workflow>: <first line>` (` on <sha>` when the commit is not the head of the branch) by `scripts/ci/name-run.sh`: a run without a `title` input starts itself again with one and cancels itself, and the titled run deletes it. A workflow that starts another passes the title itself (`name-run.sh dispatch`).
 
 Always follow those guidelines using `./dev` and `ctest` to run tests.
 Workflow: `devel` is only for a quick build check and for iterating during
@@ -443,7 +483,7 @@ What algebras stand on, and no algebra itself — no manifest, no descriptor, no
   symbol table; core's `tau_bdd.h` uses it directly, so it is in `tau.h`
 - `cvc5/` — the CVC5 wrapper bv and hsb share; deliberately **out** of `tau.h`,
   so an out-of-tree BA needs no CVC5 headers to include it
-- `spot/` — the Spot wrapper for `ltlsynt`, `autfilt` and `ltlfilt`. LTL
+- `spot/` — the Spot wrapper for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba`. LTL
   synthesis runs these tools as processes, so this backend links no library
 
 A backend is compiled and linked only when a pack member asks for it, through

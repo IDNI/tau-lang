@@ -1,11 +1,17 @@
 #!/bin/bash
 # The MSVC body of the Boost producer. A scripts/dep/windows-*-msvc/boost.sh
-# sets DEP_BOOST_MSVC_VCVARS (the vcvars script of its arch) and
-# DEP_BOOST_MSVC_B2_ARCH (the b2 architecture), sources this file, then
+# sets DEP_BOOST_MSVC_VCVARS (the vcvars script of its arch),
+# DEP_BOOST_MSVC_B2_ARCH (the b2 architecture) and DEP_BOOST_MSVC_LLVM_ARCH
+# (its folder under VC/Tools/Llvm/), sources this file, then
 # scripts/dep/common/boost.sh.
+#
+# Boost builds with the clang-cl of the Visual Studio install, the compiler of
+# tau and of every other MSVC package: an SDK links only code of its own
+# compiler family.
 
-if [ -z "${DEP_BOOST_MSVC_VCVARS:-}" ] || [ -z "${DEP_BOOST_MSVC_B2_ARCH:-}" ]; then
-	echo "dep-boost: the target script sets no DEP_BOOST_MSVC_VCVARS or DEP_BOOST_MSVC_B2_ARCH" >&2
+if [ -z "${DEP_BOOST_MSVC_VCVARS:-}" ] || [ -z "${DEP_BOOST_MSVC_B2_ARCH:-}" ] \
+		|| [ -z "${DEP_BOOST_MSVC_LLVM_ARCH:-}" ]; then
+	echo "dep-boost: the target script sets no DEP_BOOST_MSVC_VCVARS, DEP_BOOST_MSVC_B2_ARCH or DEP_BOOST_MSVC_LLVM_ARCH" >&2
 	exit 2
 fi
 
@@ -21,17 +27,29 @@ _dep_boost_vcvars() {
 	printf '%s\n' "${_dir%/}/VC/Auxiliary/Build/${DEP_BOOST_MSVC_VCVARS}"
 }
 
-# b2's msvc toolset takes the cl of this build by its path. Left to detect
-# one, the b2 of this Boost knows no Visual Studio newer than 2022: it picks
-# an older installation when one exists and configures nothing usable (a
-# 32-bit arm "msvc-6.0") when none does. 14.3 is the newest version it has
-# flags for. Its setup script is an empty one: b2 finds none for this
-# compiler, and the build already runs in the developer environment.
+# The clang-cl of the Visual Studio install, not the first one on PATH: a
+# standalone LLVM changes with the runner image, and the VS copy matches the
+# STL headers. The cvc5 producer takes the same one.
+_dep_boost_vs_clang_cl() {
+	local vswhere vs
+	vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+	[ -x "$vswhere" ] || vswhere="$(command -v vswhere.exe 2>/dev/null || true)"
+	[ -n "$vswhere" ] || return 1
+	vs="$("$vswhere" -latest -products '*' \
+		-requires Microsoft.VisualStudio.Component.VC.Llvm.Clang \
+		-property installationPath 2>/dev/null | tr -d '\r' | head -n 1)"
+	[ -n "$vs" ] || return 1
+	vs="$(cygpath -m "$vs")"
+	[ -f "${vs}/VC/Tools/Llvm/${DEP_BOOST_MSVC_LLVM_ARCH}/bin/clang-cl.exe" ] || return 1
+	printf '%s' "${vs}/VC/Tools/Llvm/${DEP_BOOST_MSVC_LLVM_ARCH}/bin/clang-cl.exe"
+}
+
+# b2's clang-win toolset takes clang-cl by its path; its plain clang toolset
+# drives clang with GCC options and builds nothing from the MSVC flags. The
+# project-config.jam of bootstrap names the toolset again without a path, so
+# the build overwrites it.
 _dep_boost_user_config() {
-	printf '@exit /b 0\r\n' > "${1}/tau-msvc-setup.bat"
-	printf 'using msvc : 14.3 : "%s" : <setup>"%s" ;\n' \
-		"$(cygpath -m "$2")" \
-		"$(cygpath -m "${1}/tau-msvc-setup.bat")" \
+	printf 'using clang-win : : "%s" ;\n' "$(cygpath -m "$2")" \
 		> "${1}/user-config.jam"
 }
 
@@ -74,7 +92,7 @@ PY
 #
 # b2 builds in a folder with a short path: under the staging folder, the
 # paths of its objects and of the cmake files it writes pass the 260
-# characters cl.exe and cmd accept.
+# characters link.exe and cmd accept.
 _dep_boost_target_build() {
 	local work="$1" staging_prefix="$2"
 	local _boost_win _prefix_win _build_win _tmp_win _vcvars _v _a _short _rc
@@ -114,10 +132,12 @@ _dep_boost_target_build() {
 		printf 'cd /d "%s"\r\n' "$_boost_win"
 		printf 'if errorlevel 1 exit /b 1\r\n'
 		# The toolset is named: the bootstrap of this Boost does not know a
-		# Visual Studio newer than 2022 and fails to guess one. msvc takes
-		# the cl of the environment.
-		printf 'call bootstrap.bat msvc --with-libraries=log\r\n'
+		# Visual Studio newer than 2022 and fails to guess one. clang-win
+		# builds b2 with the clang-cl first on PATH.
+		printf 'set "PATH=%s;%%PATH%%"\r\n' "$(cygpath -w "$(dirname "$DEP_BOOST_CXX")")"
+		printf 'call bootstrap.bat clang-win --with-libraries=log\r\n'
 		printf 'if errorlevel 1 exit /b 1\r\n'
+		printf 'type nul > project-config.jam\r\n'
 		printf 'b2.exe --user-config=./user-config.jam'
 		printf ' --prefix="%s" --build-dir="%s"' \
 			"$_prefix_win" "$_build_win"
@@ -155,22 +175,17 @@ _dep_boost_target_setup() {
 	# depinst.py clones, after any entry the caller gave.
 	export "GIT_CONFIG_KEY_${_n}=core.longpaths" "GIT_CONFIG_VALUE_${_n}=true"
 	export GIT_CONFIG_COUNT=$((_n + 1))
-	# b2 takes clang-cl for clang on Linux, so every MSVC preset builds with cl.
-	_cl="$(command -v cl.exe 2>/dev/null)" || {
-		echo "dep-boost: cl.exe is not on PATH. Start the MSVC developer shell." >&2
+	_cl="$(_dep_boost_vs_clang_cl)" || {
+		echo "dep-boost: no clang-cl under VC/Tools/Llvm/${DEP_BOOST_MSVC_LLVM_ARCH} of the Visual Studio install. Install its C++ Clang tools." >&2
 		exit 2
 	}
-	if [ "$(dep_compiler_id "$_cl")" != MSVC ]; then
-		echo "dep-boost: '${_cl}' is not the MSVC cl.exe. Start the MSVC developer shell." >&2
-		exit 2
-	fi
 	DEP_BOOST_CC="$_cl"
 	DEP_BOOST_CXX="$_cl"
-	# The cl release flags, so a clang-cl preset does not fork a second Boost id.
+	# The MSVC release flags, which clang-cl takes.
 	DEP_BOOST_CFLAGS="/DWIN32 /D_WINDOWS /O2 /Ob2 /DNDEBUG"
 	DEP_BOOST_CXXFLAGS="/DWIN32 /D_WINDOWS /EHsc /O2 /Ob2 /DNDEBUG"
-	BOOST_TOOLSET="msvc"
-	DEP_BOOST_B2_TOOLSET="msvc"
+	BOOST_TOOLSET="clang-win"
+	DEP_BOOST_B2_TOOLSET="clang-win"
 	DEP_BOOST_TARGET_OS="windows"
 	DEP_BOOST_B2_ARCH="$DEP_BOOST_MSVC_B2_ARCH"
 	DEP_BOOST_B2_PIC=""
@@ -178,5 +193,5 @@ _dep_boost_target_setup() {
 }
 
 _dep_boost_target_fields() {
-	printf '%s\n' "builder=msvc"
+	printf '%s\n' "builder=clang-cl"
 }
