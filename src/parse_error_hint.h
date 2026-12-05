@@ -16,10 +16,60 @@
 #define __IDNI__TAU__PARSE_ERROR_HINT_H__
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <regex>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace idni::tau_lang {
+
+/// The REPL's command words of three letters or more (tau.tgf, cli_command).
+/// A one- or two-letter alias (h, q, n, s, i, ...) is a variable name too,
+/// so a line starting with one is as likely a term, and they are left out.
+inline constexpr auto repl_command_words = std::to_array<std::string_view>({
+	"clear", "cnf", "definitions", "defs", "disable", "dnf", "enable",
+	"explain", "fragment", "get", "help", "hist", "history", "inst",
+	"instantiate", "lgrs", "ltl", "memory", "mnf", "nnf", "normalize", "onf",
+	"qelim", "quit", "realizable", "reset", "run", "sat", "select", "set",
+	"solve", "stop", "subformulas", "subst", "substitute", "toggle",
+	"unrealizable", "unrealizable_core", "unsat", "valid", "version",
+	"whatis" });
+
+/// The longest command word `text` starts with, or "" when none does.
+inline std::string_view command_word_prefix(std::string_view text) {
+	std::string_view best;
+	for (std::string_view w : repl_command_words)
+		if (text.substr(0, w.size()) == w && w.size() > best.size())
+			best = w;
+	return best;
+}
+
+/// True when `a` and `b` differ by one edit: a letter added, removed or
+/// replaced, or two neighbouring letters swapped.
+inline bool one_edit_apart(std::string_view a, std::string_view b) {
+	if (a == b) return false;
+	if (a.size() > b.size()) std::swap(a, b);
+	if (b.size() - a.size() > 1) return false;
+	size_t i = 0;
+	while (i < a.size() && a[i] == b[i]) ++i;
+	if (a.size() < b.size()) return a.substr(i) == b.substr(i + 1);
+	if (a.substr(i + 1) == b.substr(i + 1)) return true;
+	return i + 1 < a.size() && a[i] == b[i + 1] && a[i + 1] == b[i]
+		&& a.substr(i + 2) == b.substr(i + 2);
+}
+
+/// The command word one edit away from `word` (three letters or more), or ""
+/// when there is none or `word` is a command word itself.
+inline std::string_view near_command_word(std::string_view word) {
+	if (word.size() < 3) return {};
+	if (std::ranges::find(repl_command_words, word)
+		!= repl_command_words.end()) return {};
+	for (std::string_view w : repl_command_words)
+		if (one_edit_apart(word, w)) return w;
+	return {};
+}
 
 /**
  * @brief Analyze the formula text for common mistakes and return a short
@@ -27,10 +77,14 @@ namespace idni::tau_lang {
  *
  * Returns empty string if no specific hint applies.  The checks, in order,
  * first match wins: a bare numeral other than 0 and 1 beside a bitvector
- * operand, a missing trailing `.`
+ * operand, a first word one edit away from a REPL command and followed by an
+ * argument (`sta T.`), a bracket that is not closed or closes nothing, input
+ * that ends with an operator, a missing trailing `.`
  * on formula-like input (one containing `=`, `always` or `sometimes`), an
  * unknown non-numeric type annotation (against the configured pack's type
- * names). Pure: no side effects.
+ * names). The `.` is optional at the end of a command, so its hint comes
+ * after the checks that name what is actually missing. Pure: no side
+ * effects.
  * @tparam node Node type supplying `node::ba::type_names()` and
  * `node::ba::types_joined()`.
  * @param formula Raw formula text that failed to parse.
@@ -55,6 +109,80 @@ inline std::string classify_parse_error(const std::string& formula) {
 					"written with its type: { " + n + " }:bv["
 					+ m[1].str() + "]";
 		}
+	}
+
+	// A misspelled command: the first word is one edit away from a command
+	// word and an argument follows it. A word followed by an operator, as in
+	// `sta = 0`, starts a formula, not a command.
+	{
+		const size_t b = formula.find_first_not_of(" \t\r\n");
+		size_t e = b;
+		while (e < formula.size() && (std::isalpha(
+			static_cast<unsigned char>(formula[e])) || formula[e] == '_'))
+				++e;
+		const size_t n = e < formula.size()
+			? formula.find_first_not_of(" \t", e) : std::string::npos;
+		const bool argument = b != std::string::npos && e > b
+			&& e < formula.size() && (formula[e] == ' ' || formula[e] == '\t')
+			&& n != std::string::npos
+			&& std::string_view("=!<>&|^+-*/%'.:)").find(formula[n])
+				== std::string_view::npos;
+		if (argument) {
+			const std::string word = formula.substr(b, e - b);
+			if (auto w = near_command_word(word); !w.empty())
+				return "`" + word + "` is not a command; did you mean `"
+					+ std::string(w) + "`?";
+		}
+	}
+
+	// A bracket that is not closed, or that closes nothing: the parser
+	// reports where it gave up (often the end of the input), not where the
+	// bracket is. Strings and # comments are skipped.
+	{
+		struct opened { char c; size_t line, col; };
+		std::vector<opened> stack;
+		size_t line = 1, col = 0;
+		bool in_string = false, in_comment = false;
+		auto at = [](size_t l, size_t c) {
+			return std::to_string(l) + ":" + std::to_string(c);
+		};
+		for (size_t i = 0; i < formula.size(); ++i) {
+			const char c = formula[i];
+			if (c == '\n') { ++line, col = 0, in_comment = false; continue; }
+			++col;
+			if (in_comment) continue;
+			if (in_string) {
+				if (c == '\\') ++i, ++col;
+				else if (c == '"') in_string = false;
+				continue;
+			}
+			if (c == '"') { in_string = true; continue; }
+			if (c == '#') { in_comment = true; continue; }
+			if (c == '(' || c == '[' || c == '{')
+				stack.push_back({ c, line, col });
+			else if (c == ')' || c == ']' || c == '}') {
+				const char want = c == ')' ? '(' : c == ']' ? '[' : '{';
+				if (stack.empty() || stack.back().c != want)
+					return std::string("the '") + c + "' at "
+						+ at(line, col) + " closes no '" + want + "'";
+				stack.pop_back();
+			}
+		}
+		if (!stack.empty())
+			return std::string("the '") + stack.back().c + "' at "
+				+ at(stack.back().line, stack.back().col)
+				+ " is not closed";
+	}
+
+	// Input that ends with an operator: its operand is missing. A trailing
+	// ' is the complement, which takes no operand after it.
+	{
+		static const std::regex re_trailing_op(
+			R"((<->|->|<<|>>|<=|>=|!=|:=|&&|\|\||\^\^|[=<>+\-*/%&|^!]|\b(?:until|release|weak_until|since|trigger|always|sometimes|ex|all|fex|fall))\s*$)");
+		std::smatch m;
+		if (std::regex_search(formula, m, re_trailing_op))
+			return "the input ends with '" + m[1].str()
+				+ "', which needs an operand after it";
 	}
 
 	// Missing trailing dot, only when the input looks like a formula/spec

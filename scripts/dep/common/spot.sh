@@ -67,6 +67,12 @@ _dep_spot_apply_patches() {
 			return 1
 		fi || { echo "dep-spot: $(basename "$f") does not apply" >&2; return 1; }
 	done < <(_dep_spot_patch_files)
+	# A patched tool is newer than its man page, and make would write the
+	# page again with help2man, a perl script: the MSYS2 of Windows has no
+	# perl. The release's pages stay current, since no patch changes an
+	# option.
+	[ -d "$src/bin/man" ] && find "$src/bin/man" -name '*.1' -exec touch {} +
+	return 0
 }
 
 # _dep_spot_keep_patches <staging prefix> copies the patches into the package
@@ -94,6 +100,26 @@ _dep_spot_keep_patches() {
 # _dep_spot_target_setup sets the builder and its flags.
 declare -F _dep_spot_target_setup > /dev/null || _dep_spot_target_setup() { :; }
 
+# _dep_spot_strip_tools <src> <staging prefix> strips the installed tools of a
+# Linux target, with the strip the build was configured with. Spot's build
+# compiles with -g, and the tools link Spot statically, so each of them
+# carried 60 to 130 MB of debug information: 1 to 2 GB for the package, and
+# with it the paths of the build machine's compiler. A Mach-O tool holds no
+# debug information, and stripping one would break its signature.
+_dep_spot_strip_tools() {
+	local src="$1" staging_prefix="$2" strip f
+	case "${DEP_SPOT_TARGET:-$(dep_host_target)}" in
+		linux-*) ;;
+		*) return 0 ;;
+	esac
+	strip="$(sed -n 's/^STRIP = //p' "${src}/Makefile" | head -n 1)"
+	if [ -z "$strip" ] || [ "$strip" = ":" ]; then strip=strip; fi
+	for f in "${staging_prefix}"/bin/*; do
+		[ -f "$f" ] || continue
+		"$strip" "$f" || { echo "dep-spot: cannot strip ${f}" >&2; return 1; }
+	done
+}
+
 # _dep_spot_target_build <src> <staging prefix> configures, builds and
 # installs the tools with the preset's compiler.
 if ! declare -F _dep_spot_target_build > /dev/null; then
@@ -109,6 +135,7 @@ if ! declare -F _dep_spot_target_build > /dev/null; then
 			|| { echo "dep-spot: build failed" >&2; return 1; }
 		( cd "$src" && make install-exec ) \
 			|| { echo "dep-spot: install failed" >&2; return 1; }
+		_dep_spot_strip_tools "$src" "$staging_prefix"
 	}
 fi
 

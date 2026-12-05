@@ -90,6 +90,16 @@ std::optional<size_t> repl_evaluator<BAs...>::get_history_index(
 	return { is_relative ? size - idx - 1 : idx - 1 };
 }
 
+/** @internal @copydoc repl_evaluator::out_history_missing @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::out_history_missing(const std::string& ref) const {
+	if (H.empty()) out << "history is empty\n";
+	else out << "history location " << TC_OUTPUT << ref << TC.CLEAR()
+		<< " does not exist\n";
+	print_error(code::invalid_argument, "History location does not exist");
+}
+
 /** @internal @copydoc repl_evaluator::history_retrieve @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -154,7 +164,22 @@ void repl_evaluator<BAs...>::history_store(tref o) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
-	history_store(command | tt::first | tt::ref);
+	tref stored = command | tt::first | tt::ref;
+	// A line that a command word begins, but whose argument the command does
+	// not take (`help nonexistent`, `fragment foo`), parses as a term: the
+	// product of its letters, each a variable. It is stored, but said so.
+	std::string text = tau::get(stored).to_str();
+	std::erase_if(text, [](unsigned char c) { return std::isspace(c); });
+	if (auto w = command_word_prefix(text); !w.empty()
+		&& text.size() > w.size()
+		&& std::isalpha(static_cast<unsigned char>(text[w.size()])))
+	{
+		const std::string cmd(w);
+		print_warning("read as a term of single-letter variables, not as "
+			"the command `" + cmd + "`, whose argument does not fit; `help "
+			+ cmd + "` shows its usage");
+	}
+	history_store(stored);
 }
 
 /** @internal @copydoc repl_evaluator::get_ @endinternal */
@@ -1014,9 +1039,24 @@ void repl_evaluator<BAs...>::continue_running(
 				reprompt();
 				return; // suspend: wait for the answer
 			}
+			// A read that failed on a stream reading a file: no prompt can
+			// ask a file again, and asking the console value again would
+			// read the file's next row in its place.
+			auto file_read_failed = [&](const report& rep) {
+				if (!step_read_failed(rep)) return false;
+				for (const auto& nd : rep.nodes()) {
+					auto name = node_attr_text(rep, nd, label::name);
+					if (!name) continue;
+					for (const auto& [v, sid] : running->interp.ctx.inputs)
+						if (sid != 0
+							&& get_var_name<node>(v->get()) == *name)
+								return true;
+				}
+				return false;
+			};
 			// no awaiting stream: a rejected value is asked again, with or
 			// without a step budget
-			if (first && retry) {
+			if (first && retry && !file_read_failed(st.report())) {
 				st.print(out);
 				pending = *retry;
 				reprompt();
@@ -1358,8 +1398,11 @@ std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::unrealizable_core_cmd(const tt& n) {
-	if (auto core = unrealizable_core(n))
+	if (auto core = unrealizable_core(n)) {
+		// printed so that it reads back with its types
+		print_all_types_scope typed;
 		for (tref c : *core) out << tau::get(c) << "\n";
+	}
 }
 
 /** @internal @copydoc repl_evaluator::explain_cmd @endinternal */
@@ -1369,7 +1412,10 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 	auto core = unrealizable_core(n);
 	if (!core) return;
 	out << "unrealizable core:\n";
-	for (tref c : *core) out << "  " << tau::get(c) << "\n";
+	{
+		print_all_types_scope typed;
+		for (tref c : *core) out << "  " << tau::get(c) << "\n";
+	}
 	struct capture {
 		~capture() { ltl_witness_into_report = false; }
 	} restore;
@@ -1519,6 +1565,83 @@ void repl_evaluator<BAs...>::def_type_cmd(const tt& n) {
 	size_t idx = type_defs.size() - 1;
 	out << "[" << idx + 1 << "] "
 		<< tau::get(type_defs[idx]->get()).to_str() << "\n";
+}
+
+/// The source spans of the history references in the parse tree @p n that
+/// stand as a whole formula (`wff => history`), in source order;
+/// @p parent_is_wff tells whether @p n's parent is a wff.
+inline void collect_formula_history_refs(tref n, bool parent_is_wff,
+	std::vector<std::array<size_t, 2>>& out)
+{
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return;
+	const size_t nt = t.get_nt();
+	if (nt == tau_parser::history && parent_is_wff) {
+		const auto loc = t.get_location();
+		out.push_back({ loc[0], loc[1] });
+		return;
+	}
+	for (tref c : t.get_children())
+		collect_formula_history_refs(c, nt == tau_parser::wff, out);
+}
+
+/// The source spans of the commands of the parse tree @p n, in order.
+inline void collect_cli_command_spans(tref n,
+	std::vector<std::array<size_t, 2>>& out)
+{
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return;
+	if (t.get_nt() == tau_parser::cli_command) {
+		const auto loc = t.get_location();
+		out.push_back({ loc[0], loc[1] });
+		return;
+	}
+	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
+}
+
+/// @p src without ascii char 22, as the REPL reads a command line.
+inline std::string filter_cli_source(const std::string& src) {
+	std::string filt;
+	filt.reserve(src.size());
+	for (char c : src) if (static_cast<unsigned char>(c) != 22) filt += c;
+	return filt;
+}
+
+/** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
+	const std::string& src)
+{
+	tau_parser::result parsed = tau_parser::instance().parse(src.c_str(),
+		src.size(), { .start = tau::cli, .dynamic_ctx = &names });
+	if (!parsed.found) return src; // make_cli reports it
+	std::vector<std::array<size_t, 2>> refs;
+	collect_formula_history_refs(parsed.get_shaped_tree2(), false, refs);
+	std::string out = src;
+	// right to left, so the spans still to replace keep their offsets
+	for (auto it = refs.rbegin(); it != refs.rend(); ++it) {
+		const auto [b, e] = *it;
+		const std::string ref = src.substr(b, e - b);
+		// %N is the N-th entry; % and %-N count back from the last
+		const bool relative = ref.size() == 1 || ref[1] == '-';
+		const std::string digits = ref.substr(relative
+			? std::min<size_t>(2, ref.size()) : 1);
+		size_t k = 0;
+		// c is a digit (history_id => digits), so c - '0' is 0 to 9
+		for (char c : digits)
+			k = k > (std::numeric_limits<size_t>::max() - 9) / 10
+				? std::numeric_limits<size_t>::max()
+				: k * 10 + static_cast<size_t>(c - '0');
+		const size_t size = H.size();
+		if ((relative && k >= size) || (!relative && (k == 0 || k > size))) {
+			out_history_missing(ref);
+			return std::nullopt;
+		}
+		const size_t pos = relative ? size - k - 1 : k - 1;
+		out.replace(b, e - b, "(" + tau::get(H[pos]->get()).to_str() + ")");
+	}
+	return out;
 }
 
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
@@ -1834,15 +1957,28 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
 	case tau::sat_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::sat(v); }); break;
+		[](tref v) {
+			auto r = tau_api::sat(v);
+			tau_api::add_sometimes_input_hint(v, r);
+			return r;
+		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
 		[](tref v) { return tau_api::valid(v); }); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
 		[](tref v) { return tau_api::unsat(v); }); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::realizable(v); }); break;
+		[](tref v) {
+			auto r = tau_api::realizable(v);
+			tau_api::add_overflow_warnings(v, r);
+			return r;
+		}); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::unrealizable(v); }); break;
+		[](tref v) {
+			auto r = tau_api::realizable(v);
+			tau_api::add_overflow_warnings(v, r);
+			if (r.has_value()) r = !r.value();
+			return r;
+		}); break;
 	case tau::unrealizable_core_cmd: unrealizable_core_cmd(command); break;
 	case tau::explain_cmd:        explain_cmd(command); break;
 	// normal forms
@@ -2076,6 +2212,47 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		return idni::diagnostics::result<int>(0);
 	}
 	error = false;
+	// A history reference inside a formula is replaced by the formula it
+	// holds before its command is read (expand_formula_history_refs). A
+	// line holding one runs command by command: a reference may name what
+	// an earlier command of the same line stored.
+	// Only a line with a `%` can hold one, so no other line is parsed twice.
+	const std::string filt = filter_cli_source(src);
+	std::optional<tau_parser::result> parsed;
+	std::vector<std::array<size_t, 2>> refs;
+	if (filt.find('%') != std::string::npos) {
+		parsed.emplace(tau_parser::instance().parse(filt.c_str(),
+			filt.size(), { .start = tau::cli, .dynamic_ctx = &names }));
+		if (parsed->found) collect_formula_history_refs(
+			parsed->get_shaped_tree2(), false, refs);
+	}
+	int quit = 0;
+	if (refs.empty()) quit = run_commands(src);
+	else {
+		std::vector<std::array<size_t, 2>> commands;
+		collect_cli_command_spans(parsed->get_shaped_tree2(), commands);
+		const bool whole = whole_input_;
+		whole_input_ = true; // each is one complete command
+		for (const auto& [b, e] : commands) {
+			auto one = expand_formula_history_refs(filt.substr(b, e - b));
+			if (!one) { error = true; break; }
+			quit = run_commands(*one);
+			if (quit == 1 || (error && opt.error_quits)) break;
+		}
+		whole_input_ = whole;
+	}
+	if (quit == 2) return idni::diagnostics::result<int>(2);
+	out << "\n", out.flush();
+	if (error && opt.error_quits)
+		return idni::diagnostics::result<int>(quit = 1);
+	if (quit == 0) reprompt();
+	return idni::diagnostics::result<int>(quit);
+}
+
+/** @internal @copydoc repl_evaluator::run_commands @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
 	tref cli = make_cli(src).value_or(nullptr);
@@ -2097,12 +2274,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		auto commands = tau_spec || tau::cli_command;
 		for (const auto& cmd : commands())
 			if (quit = eval_cmd(cmd); quit == 1) break;
-	} else if (!error) return idni::diagnostics::result<int>(2);
-	out << "\n", out.flush();
-	if (error && opt.error_quits)
-		return idni::diagnostics::result<int>(quit = 1);
-	if (quit == 0) reprompt();
-	return idni::diagnostics::result<int>(quit);
+	} else if (!error) return 2;
+	return quit;
 }
 
 /** @internal @copydoc repl_evaluator::eval_whole @endinternal */

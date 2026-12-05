@@ -1157,7 +1157,7 @@ result<bool> missing_temp_quants(tref fm) {
 				continue;
 			if (tref a = tau::get(c).find_top_until(atom,
 				is_temporal_quantifier<node>); a) {
-				r.info("the formula must be scoped by a temporal quantifier",
+				r.warning("the formula must be scoped by a temporal quantifier",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});
 				return r.with_value(true);
@@ -1180,7 +1180,7 @@ result<bool> invalid_nesting_of_quants(tref fm) {
 		for (tref tq : temp_quants) {
 			// Check that the non-temp quantified variable doesn't appear free
 			if (subtree_vec_contains<node>(get_free_vars<node>(tq), var)) {
-				r.info("the variable is captured outside of the temporal quantifier",
+				r.warning("the variable is captured outside of the temporal quantifier",
 					{{label::name, get_var_name<node>(var)},
 					 {label::value, truncate_for_message(
 						TAU_TO_STR(tq))}});
@@ -1208,7 +1208,7 @@ result<bool> has_negative_offset(tref fm) {
 		for (tref i : tau::get(offsets | tt::ref).select_top(is<node, tau::integer>)) {
 			// Check that each integer is positive
 			if (tau::get(i).get_integer() < 0) {
-				r.info("Index in recurrence relation is negative",
+				r.warning("Index in recurrence relation is negative",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(ref))}});
 				return r.with_value(true);
@@ -1245,6 +1245,9 @@ bool has_missplaced_fallback(tref fm) {
 }
 
 /** @internal @copydoc has_semantic_error @endinternal */
+// Each check records its reason as a warning: an info entry is a metric,
+// printed with a value column ("...:      0 (value=...)"), and the caller
+// adds the error itself.
 template<NodeType node>
 result<bool> has_semantic_error(tref fm) {
 	result<bool> r;
@@ -1506,13 +1509,23 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	auto is_input_stream = [](tref n) {
 		return io_var_direction<node>(n) == 1;
 	};
+	auto reads_relative_stream = [](tref c) {
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(v)) return true;
+		return false;
+	};
 	int_t always_ahead = 0;
 	bool always_now = false;
+	// The always clause that carries the anchor of the shared start. It
+	// must read a relative stream: anchor_at_now puts its literal on one,
+	// and an always clause of fixed steps only (`o1[0] = 0`, which
+	// scope_bare_clauses wraps in always) has none, so the anchor was lost
+	// when such a clause came first.
 	tref first_always = nullptr;
 	for (tref c : conjuncts) if (is_always(c)) {
 		always_ahead = std::max(always_ahead, ahead(c));
 		always_now = always_now || reads_now_or_before<node>(c);
-		if (!first_always) first_always = c;
+		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);

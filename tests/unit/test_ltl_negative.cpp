@@ -257,4 +257,60 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:bv[8] = 1").find(
 			"bitvector constant") == std::string::npos);
 	}
+
+	TEST_CASE("NEG-HINT-07: an unclosed bracket is named, not the '.'") {
+		CHECK(classify_parse_error<node<bas_pack>>("sat (o1[t] = 0")
+			== "the '(' at 1:5 is not closed");
+		CHECK(classify_parse_error<node<bas_pack>>(
+			"sat {1:bv[8] = o1[t]:bv[8]")
+			== "the '{' at 1:5 is not closed");
+		CHECK(classify_parse_error<node<bas_pack>>("sat G (o1[t] = 0))")
+			== "the ')' at 1:18 closes no '('");
+		CHECK(classify_parse_error<node<bas_pack>>("sat (o1[t] = 0]")
+			== "the ']' at 1:15 closes no '['");
+		// the line is counted, and brackets in comments and strings are not
+		CHECK(classify_parse_error<node<bas_pack>>(
+			"sat o1[t] = 0 # (\n && (o2[t] = 1")
+			== "the '(' at 2:5 is not closed");
+		CHECK(classify_parse_error<node<bas_pack>>(
+			"o1[t] = 0 && \"(\".").empty());
+	}
+
+	TEST_CASE("NEG-HINT-08: a trailing operator is named, not the '.'") {
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] = 0 && ")
+			== "the input ends with '&&', which needs an operand after it");
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] =")
+			== "the input ends with '=', which needs an operand after it");
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] = 0 <->")
+			== "the input ends with '<->', which needs an operand after it");
+		CHECK(classify_parse_error<node<bas_pack>>("sat (o1[t] = 0) until")
+			== "the input ends with 'until', which needs an operand after it");
+		// a complement ends a term
+		CHECK(classify_parse_error<node<bas_pack>>("o1[t] = x'.").empty());
+	}
+
+	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {
+		CHECK(classify_parse_error<node<bas_pack>>("sta T.")
+			== "`sta` is not a command; did you mean `sat`?");
+		CHECK(classify_parse_error<node<bas_pack>>("realisable G o1[t] = 0.")
+			.find("did you mean `realizable`") != std::string::npos);
+		// a word before an operator starts a formula
+		CHECK(classify_parse_error<node<bas_pack>>("sta = 0.").find(
+			"did you mean") == std::string::npos);
+		// a command word itself, and a word far from every command
+		CHECK(classify_parse_error<node<bas_pack>>("sat T T.").find(
+			"did you mean") == std::string::npos);
+		CHECK(classify_parse_error<node<bas_pack>>("xyzzy T.").find(
+			"did you mean") == std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-10: command words") {
+		CHECK(near_command_word("sovle") == "solve");
+		CHECK(near_command_word("normalise") == "normalize");
+		CHECK(near_command_word("solve").empty());
+		CHECK(near_command_word("st").empty());
+		CHECK(command_word_prefix("helpnonexistent") == "help");
+		CHECK(command_word_prefix("unrealizable_core") == "unrealizable_core");
+		CHECK(command_word_prefix("abcd").empty());
+	}
 }

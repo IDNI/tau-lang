@@ -137,6 +137,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_parameters_param));
 	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(ltl_minimize_strategy_param ? 1 : 0);
+	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
 	mix(ltl_fixed_step_split_max_bits());
 	mix((size_t) ltl_max_game_aps());
@@ -517,6 +518,33 @@ bool atom_has_any_input(tref atom);
  */
 template <NodeType node>
 bool has_program_set_stream(tref fm);
+
+/**
+ * @brief The uninterpreted constants of @p fm as hidden outputs chosen
+ * before step 0 (README "Parameters": under the existential reading "the
+ * program chooses the value once, before the first input").
+ *
+ * The game asks one question per step, and a constant left in it is chosen
+ * anew in each: `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf
+ * = 1)` would be realizable. Each constant `<:c>` of type T, one per name
+ * and type, becomes the hidden output `w_psc<T>_<k>`
+ * (is_program_set_stream), read as `w_psc<T>_<k>[t-1]` where the constant
+ * stood and kept by `always w_psc<T>_<k>[t] = w_psc<T>_<k>[t-1]`, the
+ * encoding of a program-set selector
+ * (compile_program_set). Its constancy is written back to the deepest
+ * lookback of @p fm, where the always part of the specification starts, so
+ * that the value is one from before step 0 on. A lag on the hidden stream
+ * gives no warm-up (body_max_lookback). A constant whose type is not known
+ * is left as it is.
+ * @tparam node Tree node type.
+ * @param fm Formula the game decides or plays.
+ * @param hidden When not null, gets the name and type of each hidden
+ * output, in the order of the constants.
+ * @return @p fm with its constants frozen; @p fm itself when it has none.
+ */
+template <NodeType node>
+tref freeze_uninterpreted_constants(tref fm,
+	std::vector<std::pair<std::string, size_t>>* hidden = nullptr);
 
 /**
  * @brief Decide realizability of a formula that may contain CTL* operators.

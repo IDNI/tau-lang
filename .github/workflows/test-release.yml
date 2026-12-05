@@ -1,14 +1,14 @@
 name: Test Release
 
-# What a run builds depends on its tier (the guard job): a push to feature/**
-# or issue/** checks Linux x86_64, macOS arm64 and Windows x86_64 clang-cl;
-# a push to devel and a manual run build every platform and pack, and so
-# does the nightly run of devel when it changed. Every tier runs the slow tests. Test Debug
+# Only a push to devel and the nightly run start it by themselves; any other
+# branch runs it by hand. Every tier (the guard job) builds every platform and
+# pack: a push to devel, a manual run, and the nightly run of devel when it
+# changed. Every tier runs the slow tests. Test Debug
 # (test-debug.yml) calls this workflow with build_type debug: every job of
 # the full tier, each with its debug preset.
 on:
   push:
-    branches: [ "devel", "feature/**", "issue/**" ]
+    branches: [ "devel" ]
   schedule:
     - cron: '30 22 * * *'
   workflow_dispatch:
@@ -111,9 +111,8 @@ jobs:
         with:
           sparse-checkout: scripts/ci
 
-      # branch: a push to feature/** or issue/**; devel: a push to devel;
-      # full: a manual run, or the nightly run when devel
-      # changed in the last day; skip: a nightly run with nothing new.
+      # devel: a push to devel; full: a manual run, or the nightly run when
+      # devel changed in the last day; skip: a nightly run with nothing new.
       - name: Choose the tier
         id: tier
         env:
@@ -121,7 +120,7 @@ jobs:
         run: |
           case "${{ github.event_name }}" in
             push)
-              if [ "${{ github.ref }}" = "refs/heads/devel" ]; then tier=devel; else tier=branch; fi ;;
+              tier=devel ;;
             schedule)
               since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
               date="$(gh api "repos/${{ github.repository }}/commits/devel" --jq .commit.committer.date)"
@@ -330,6 +329,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -391,9 +391,12 @@ jobs:
           if-no-files-found: error
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
@@ -436,6 +439,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-devel ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -454,9 +458,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-devel ccache
@@ -504,6 +511,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-gcc${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -524,9 +532,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-gcc${CCACHE_SUFFIX} ccache
@@ -576,6 +587,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-asan${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -596,9 +608,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-asan${CCACHE_SUFFIX} ccache
@@ -696,6 +711,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-arm64${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -712,9 +728,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-arm64${CCACHE_SUFFIX} ccache
@@ -849,6 +868,7 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Build tau and tests, run tests
@@ -868,9 +888,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
@@ -1030,6 +1053,7 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Build tau and tests, run tests
@@ -1049,9 +1073,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
@@ -1237,6 +1264,7 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
@@ -1276,9 +1304,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
@@ -1464,6 +1495,7 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
@@ -1503,9 +1535,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
@@ -1622,6 +1657,7 @@ jobs:
       # The node and browser jobs compile the same wasm objects, so they share
       # one cache in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -1658,9 +1694,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache
@@ -1704,6 +1743,7 @@ jobs:
       # The node and browser jobs compile the same wasm objects, so they share
       # one cache in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -1727,9 +1767,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache

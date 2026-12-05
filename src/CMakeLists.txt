@@ -80,7 +80,9 @@ set(TAU_SOURCES
 	${TAU_GENERATED_PARSER_SOURCES}
 	${TAU_BA_SOURCES_EXTRA}
 	${TAU_PACK_CORE_SOURCES}
-	instantiate_pack.cpp
+	# instantiate_pack.cpp, or the shards of a layered build
+	# (cmake/tau-pack-shards.cmake)
+	${TAU_PACK_INSTANTIATION_SOURCES}
 	"${CMAKE_CURRENT_BINARY_DIR}/version_license.cpp"
 )
 
@@ -168,8 +170,11 @@ endif()
 set_target_properties(${TAU_STATIC_LIB_NAME} PROPERTIES
 	OUTPUT_NAME ${PROJECT_LIB_NAME})
 add_dependencies(${TAU_STATIC_LIB_NAME} tau_header)
-# instantiate_pack.cpp and instantiate_artifact_pack.cpp take 5 to 7 GB each
-tau_heavy_pool(${TAU_STATIC_LIB_NAME})
+# instantiate_pack.cpp and instantiate_artifact_pack.cpp take 5 to 7 GB each;
+# a layered build's shards are each a fraction of them
+if(NOT TAU_PACK_LAYERED)
+	tau_heavy_pool(${TAU_STATIC_LIB_NAME})
+endif()
 
 if(NOT TAU_BUILD_STATIC_LIBRARY)
 	exclude(${TAU_STATIC_LIB_NAME})
@@ -178,8 +183,9 @@ endif()
 # `tau compile` links this library as the emitted artifact's tau_prebuilt, so
 # only here -- not the object or shared libraries -- pre-instantiates the
 # artifact pack templates (src/artifact_pack.def) the artifact's main.cpp
-# extern-declares, when TAU_ARTIFACT_PREINST is on.
-if(TAU_ARTIFACT_PREINST)
+# extern-declares, when TAU_ARTIFACT_PREINST is on. A layered build's shards
+# instantiate them already (src/pack_instances.def).
+if(TAU_ARTIFACT_PREINST AND NOT TAU_PACK_LAYERED)
 	target_sources(${TAU_STATIC_LIB_NAME} PRIVATE instantiate_artifact_pack.cpp)
 	if(MSVC)
 		# /GL+LTCG rejects this TU (LNK1377 on tau_ba::tau_ba). It

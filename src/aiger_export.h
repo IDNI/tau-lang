@@ -32,6 +32,13 @@ namespace aiger_detail {
 // The bits read by the atoms, and the history and frozen outputs they
 // need.
 struct bits {
+	/// A stream's name as a proposition of Spot's formula language, where
+	/// a stream named `true` or `false` would read as a constant: double
+	/// quotes make any name a proposition. ltlsynt's --ins and --outs and
+	/// the circuit's symbols take the name itself.
+	static std::string quoted(const std::string& name) {
+		return "\"" + name + "\"";
+	}
 	std::set<std::string> inputs, outputs;
 	std::map<std::pair<std::string, int_t>, std::string> history;
 	/// x[k] at a fixed position: an output that holds x's value at step k
@@ -40,7 +47,7 @@ struct bits {
 
 	std::string at(const std::string& name, int_t back, bool input) {
 		(input ? inputs : outputs).insert(name);
-		if (back == 0) return name;
+		if (back == 0) return quoted(name);
 		for (int_t k = 1; k <= back; ++k)
 			history.emplace(std::make_pair(name, k),
 				"__h_" + name + "_" + std::to_string(k));
@@ -255,6 +262,29 @@ inline result<std::optional<std::string>> synthesize_aiger(
 	return r.with_value(std::move(v.hoa));
 }
 
+// @p skel with each proposition of @p subst replaced by its value, in one
+// pass. A value names streams, and a stream may spell another proposition
+// of the skeleton (a stream named p1): replaced one proposition at a time,
+// that name was replaced again.
+inline std::string replace_propositions(const std::string& skel,
+	const std::map<std::string, std::string>& subst)
+{
+	static const std::regex ident("[A-Za-z_][A-Za-z0-9_]*");
+	std::string out;
+	size_t last = 0;
+	for (auto it = std::sregex_iterator(skel.begin(), skel.end(), ident);
+		it != std::sregex_iterator(); ++it)
+	{
+		const size_t at = (size_t) it->position();
+		out.append(skel, last, at - last);
+		auto s = subst.find(it->str());
+		out += s == subst.end() ? it->str() : s->second;
+		last = at + (size_t) it->length();
+	}
+	out.append(skel, last, std::string::npos);
+	return out;
+}
+
 // The skeleton of a formula over the bits of its streams, with the names
 // ltlsynt reads and the streams a controller drives.
 struct bit_game {
@@ -298,12 +328,18 @@ result<bit_game> bit_game_of(tref fm) {
 	std::string skel = sol.game_skeleton.empty() ? sol.skeleton
 		: sol.game_skeleton;
 	std::set<std::string> atom_props;
+	std::map<std::string, std::string> subst;
 	for (const auto& [atom, prop] : sol.atoms) {
 		TAU_TRY(auto f, bit_atom<node>(atom, b));
 		atom_props.insert(prop);
-		skel = std::regex_replace(skel,
-			std::regex("\\b" + prop + "\\b"), "(" + f + ")");
+		subst[prop] = "(" + f + ")";
 	}
+	// a proposition that is no atom, an output of the skeleton's own, gets
+	// a name no stream spells, as the history bits do
+	auto own = [](const std::string& p) { return "__s_" + p; };
+	for (const auto& p : sol.output_props)
+		if (!atom_props.contains(p)) subst[p] = own(p);
+	skel = replace_propositions(skel, subst);
 	for (const auto& p : sol.input_props)
 		if (!atom_props.contains(p))
 			return r.with_error(code::unsupported_operation,
@@ -312,12 +348,13 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, p}});
 	for (const auto& [key, h] : b.history) {
 		const auto& [name, k] = key;
-		const std::string prev = k == 1 ? name : b.history.at({ name, k - 1 });
+		const std::string prev = k == 1 ? bits::quoted(name)
+			: b.history.at({ name, k - 1 });
 		skel = "(" + skel + ") & G(" + prev + " <-> X(" + h + "))";
 	}
 	for (const auto& [key, f] : b.fixed) {
 		const auto& [name, k] = key;
-		std::string at_k = "(" + f + " <-> " + name + ")";
+		std::string at_k = "(" + f + " <-> " + bits::quoted(name) + ")";
 		for (int_t j = 0; j < k; ++j) at_k = "X" + at_k;
 		skel = "(" + skel + ") & " + at_k + " & G(" + f + " <-> X(" + f
 			+ "))";
@@ -329,7 +366,7 @@ result<bit_game> bit_game_of(tref fm) {
 	for (const auto& [_, h] : b.history) outset.insert(h);
 	for (const auto& [_, f] : b.fixed) outset.insert(f);
 	for (const auto& p : sol.output_props)
-		if (!atom_props.contains(p)) outset.insert(p);
+		if (!atom_props.contains(p)) outset.insert(own(p));
 	// a stream no atom reads is still an output of the circuit
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		if (!tau::get(v).is_input_variable()) {

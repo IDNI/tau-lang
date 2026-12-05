@@ -343,24 +343,7 @@ const IDE = {
 
     this.setStatus('busy', 'Evaluating...');
     this.appendRepl(cmd, 'cmd');
-
-    try {
-      const resp = await fetch('/api/eval', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: cmd, fragment: this.fragment }),
-      });
-      const data = await resp.json();
-
-      if (data.output) this.appendRepl(data.output.trim(), 'result');
-      if (data.error) this.appendRepl(data.error.trim(), 'error');
-      if (data.exit_code !== 0 && !data.error && !data.output) {
-        this.appendRepl('(no output, exit code ' + data.exit_code + ')', 'info');
-      }
-    } catch (e) {
-      this.appendRepl('Error: ' + e.message, 'error');
-    }
-    this.setStatus('ready', 'Ready');
+    this.replSend(cmd);
   },
 
   async runProgram() {
@@ -468,8 +451,8 @@ const IDE = {
   // -----------------------------------------------------------------------
   // Fragment selection
   // -----------------------------------------------------------------------
-  // Each one-shot command is a new tau process, so the fragment stays here and
-  // goes with every command.
+  // The fragment stays here: a one-shot command takes it along, and the REPL
+  // session is sent `fragment ...` before its next command (replSend).
   setFragment(frag) {
     this.fragment = frag;
     document.getElementById('fragment-select').value = frag;
@@ -491,12 +474,9 @@ const IDE = {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        const cmd = input.value.trim();
-        if (!cmd) return;
-        this.replHistory.push(cmd);
-        this.replHistoryIdx = this.replHistory.length;
+        const line = input.value;
         input.value = '';
-        this.evalReplCommand(cmd);
+        this.replEnter(line);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (this.replHistoryIdx > 0) {
@@ -522,6 +502,36 @@ const IDE = {
     this.appendRepl('Tau-lang IDE REPL. Type commands ending with "." (e.g., "help.")', 'info');
   },
 
+  // A line typed into the REPL pane (Enter). At the prompt of a run (a
+  // stream value, `continue?`) it is that prompt's reply, sent as typed:
+  // an empty line continues the run, `5` is a value (with a period added it
+  // is refused), and `q` ends the run, not the REPL, so nothing typed after
+  // it is held. Anywhere else it is a REPL command.
+  replEnter(line) {
+    const text = line.trim();
+    const s = this.repl.session;
+    if (s && s.atRunPrompt && s.ws.readyState === 1) {
+      if (text) {
+        this.replHistory.push(text);
+        this.replHistoryIdx = this.replHistory.length;
+      }
+      this.replReply(s, text);
+      return;
+    }
+    if (!text) return;
+    this.replHistory.push(text);
+    this.replHistoryIdx = this.replHistory.length;
+    this.evalReplCommand(text);
+  },
+
+  // The reply to a run's prompt: no period, no fragment line, no hold.
+  replReply(s, text) {
+    this.appendRepl(text === '' ? '(continue)' : text, 'cmd');
+    if (s.held) { s.held.push(text); return; }
+    s.atRunPrompt = false;
+    s.ws.send(JSON.stringify({ type: 'command', data: text }));
+  },
+
   async evalReplCommand(cmd) {
     // Add period if missing
     if (!cmd.endsWith('.') && !['q', 'quit', 'help', 'version', 'v', 'h'].includes(cmd.split(/\s/)[0])) {
@@ -533,7 +543,195 @@ const IDE = {
 
     this.appendRepl(cmd, 'cmd');
     this.setStatus('busy', 'Evaluating...');
+    this.replSend(cmd);
+  },
 
+  // -----------------------------------------------------------------------
+  // The REPL session
+  // -----------------------------------------------------------------------
+  // The REPL pane talks to one tau REPL for the page, over /ws/repl, so the
+  // history (%1, %2, ...) and the definitions of one command are there for
+  // the next; a one-shot /api/eval per command forgot them. The REPL prints
+  // a banner, then each prompt with the echo of its command and then the
+  // command's output: the pane shows the command itself, so the banner and
+  // every prompt line are dropped and the rest is shown. The prompt that
+  // ends an output says the REPL is ready again. If the socket cannot open,
+  // a command runs one-shot as before.
+  //
+  // A session ends when its REPL exits: the next command opens a new one. A
+  // `q` or `quit` ends the REPL only at the REPL's own prompt; at a prompt
+  // of a `run` (`continue?`, a stream value) it ends the run. So after one is
+  // sent, later commands are held until the REPL's echo shows which prompt
+  // read it: at its own prompt they go to a new session once the REPL has
+  // exited, never to the REPL that is exiting; at a run's prompt they go to
+  // the same REPL, which keeps its history. A session that ended still shows
+  // the output of the commands it was sent before.
+  repl: { session: null },
+  replPrompt: /^(\[ %\d+ \] )?tau> /,
+
+  // The current session, opened if there is none.
+  replSession() {
+    const r = this.repl;
+    if (r.session && r.session.ws.readyState <= 1) return r.session;
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://')
+      + location.host + '/ws/repl');
+    // held: the commands typed after a quit whose prompt is not known yet
+    const s = { ws, open: false, started: false, queue: [], buffer: '',
+      fragment: 'ltl', timer: null, held: null, quitting: false,
+      atRunPrompt: false, heldTimer: null };
+    r.session = s;
+    ws.onopen = () => {
+      s.open = true;
+      const queued = s.queue;
+      s.queue = [];
+      for (const c of queued) ws.send(JSON.stringify({ type: 'command', data: c }));
+    };
+    ws.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'output') this.replOutput(s, m.data);
+      else if (m.type === 'error') {
+        this.appendRepl(m.data, 'error');
+        this.replReady(s);
+      } else if (m.type === 'exit') {
+        this.appendRepl('(the REPL ended; the next command starts a new one)', 'info');
+        // the commands held after its quit start the next session first,
+        // and the status follows them
+        this.replGone(s);
+        this.replReady(s);
+        ws.close();
+      }
+    };
+    ws.onerror = () => {
+      if (s.open) return;
+      const queued = s.queue.concat(s.held || []);
+      s.queue = [];
+      s.held = null;
+      this.replEnd(s);
+      for (const c of queued) if (!this.replQuits(c)) this.evalOneShot(c);
+    };
+    ws.onclose = () => this.replGone(s);
+    return s;
+  },
+
+  // The session's REPL is gone: the commands held after its quit go to a
+  // new session.
+  replGone(s) {
+    const held = s.held || [];
+    s.held = null;
+    clearTimeout(s.heldTimer);
+    this.replEnd(s);
+    for (const c of held) this.replSend(c);
+  },
+
+  // A run's prompt read the quit, so the REPL lives on: the held commands go
+  // to it, in order.
+  replRelease(s) {
+    const held = s.held || [];
+    s.held = null;
+    s.quitting = false;
+    clearTimeout(s.heldTimer);
+    for (const c of held) this.replSendOn(s, c);
+  },
+
+  // A complete output line, read for the echo of a held quit: the REPL's own
+  // prompt followed by it (the REPL exits), or the input line of a run's
+  // prompt (the run ends). The run's prompt may have been shown and cleared
+  // already, leaving the echo alone on its line.
+  replWatchQuit(s, line, afterRunPrompt) {
+    if (!s.held || s.quitting) return;
+    if (this.replPrompt.test(line)) {
+      if (this.replQuits(line.replace(this.replPrompt, ''))) s.quitting = true;
+    } else if (afterRunPrompt && /(^|[:=]\s*)(q|quit)\.?\s*$/.test(line)) {
+      this.replRelease(s);
+    }
+  },
+
+  // A command that ends the REPL.
+  replQuits(cmd) {
+    return /^(q|quit)\.?$/.test(cmd.trim());
+  },
+
+  // The session is no longer the one commands go to.
+  replEnd(s) {
+    if (this.repl.session === s) this.repl.session = null;
+  },
+
+  // The status bar follows the session commands go to: a session that
+  // ended does not mark a newer one's command as done.
+  replReady(s) {
+    const current = this.repl.session;
+    if (!current || current === s) this.setStatus('ready', 'Ready');
+  },
+
+  replSend(cmd) {
+    this.replSendOn(this.replSession(), cmd);
+  },
+
+  replSendOn(s, cmd) {
+    if (s.held) {
+      s.held.push(cmd);
+      return;
+    }
+    const lines = [];
+    if (s.fragment !== this.fragment) {
+      lines.push(`fragment ${this.fragment}.`);
+      s.fragment = this.fragment;
+    }
+    lines.push(cmd);
+    for (const l of lines) {
+      if (s.open && s.ws.readyState === 1) s.ws.send(JSON.stringify({ type: 'command', data: l }));
+      else s.queue.push(l);
+    }
+    if (this.replQuits(cmd)) s.held = [];
+  },
+
+  replOutput(s, text) {
+    s.buffer += text;
+    if (!s.started) {
+      const i = s.buffer.search(this.replPrompt.source.replace('^', ''));
+      if (i < 0) return;
+      s.started = true;
+      s.buffer = s.buffer.slice(i);
+    }
+    const lines = s.buffer.split('\n');
+    s.buffer = lines.pop();
+    const shown = lines.filter(l => l.trim() !== '' && !this.replPrompt.test(l));
+    if (shown.length) this.appendRepl(shown.join('\n'), 'result');
+    let afterRunPrompt = s.atRunPrompt;
+    for (const l of lines) {
+      this.replWatchQuit(s, l, afterRunPrompt);
+      afterRunPrompt = false;
+    }
+    if (lines.length) s.atRunPrompt = false;
+    if (s.buffer !== '') s.atRunPrompt = !this.replPrompt.test(s.buffer);
+    clearTimeout(s.timer);
+    clearTimeout(s.heldTimer);
+    if (this.replPrompt.test(s.buffer) && s.buffer.replace(this.replPrompt, '') === '') {
+      this.replReady(s);
+      // no echo shows which prompt read the quit, and the REPL waits at its
+      // own prompt without exiting: it lives on
+      if (s.held && !s.quitting)
+        s.heldTimer = setTimeout(() => {
+          if (s.held && !s.quitting && this.replPrompt.test(s.buffer))
+            this.replRelease(s);
+        }, 1000);
+    } else if (s.buffer !== '') {
+      // a line with no newline that is no prompt, e.g. the value a run asks
+      // for: show it once no more output follows
+      s.timer = setTimeout(() => {
+        if (s.buffer !== '' && !this.replPrompt.test(s.buffer)) {
+          this.appendRepl(s.buffer, 'result');
+          s.buffer = '';
+          this.replReady(s);
+        }
+      }, 200);
+    }
+  },
+
+  // One command in a new tau process (/api/eval): the fallback when the
+  // REPL socket cannot open.
+  async evalOneShot(cmd) {
     try {
       const resp = await fetch('/api/eval', {
         method: 'POST',
@@ -541,7 +739,6 @@ const IDE = {
         body: JSON.stringify({ command: cmd, fragment: this.fragment }),
       });
       const data = await resp.json();
-
       if (data.output) this.appendRepl(data.output.trim(), 'result');
       if (data.error) this.appendRepl(data.error.trim(), 'error');
       if (data.exit_code !== 0 && !data.output && !data.error) {

@@ -191,6 +191,28 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
+	 * @brief The named endpoints of the qlt constant @p c (`{c}`,
+	 * `{[a, +inf)}`), the values a specification leaves open; `+inf` and
+	 * `-inf` are no names.
+	 * @return The names, sorted and without repeats; nullopt when @p c is
+	 * not a qlt constant.
+	 */
+	static std::optional<std::vector<std::string>> constant_names(tref c) {
+		const auto& t = tau::get(c);
+		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (!x.is_ba_constant()) return std::nullopt;
+		auto v = x.get_ba_constant();
+		if (!std::holds_alternative<qlt>(v)) return std::nullopt;
+		std::vector<std::string> names;
+		for (const auto& piece : std::get<qlt>(v).pieces)
+			for (const auto& e : { piece.lo.val, piece.hi.val })
+				if (e.is_sym()) names.push_back(e.sym);
+		std::sort(names.begin(), names.end());
+		names.erase(std::unique(names.begin(), names.end()), names.end());
+		return names;
+	}
+
+	/**
 	 * @brief The order of two qlt singleton constants. `0` and `1` are the
 	 * order's sentinels below and above every point, not points, so they
 	 * compare as nothing here.

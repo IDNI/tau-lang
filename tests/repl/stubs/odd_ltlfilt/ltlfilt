@@ -1,7 +1,23 @@
 #!/bin/sh
 # Test stub standing in for Spot's ltlfilt: an LTLf translation prints no
 # formula, and a tautology check answers `0 `, with a trailing blank, for
-# each formula of its -F file.
+# each formula of its -F file. A `--lbt` call, which takes a formula apart
+# to check a strategy, goes to the real ltlfilt, the next one on PATH.
+for a in "$@"; do
+	if [ "$a" = --lbt ]; then
+		self=$(cd "$(dirname "$0")" && pwd)
+		old_ifs=$IFS
+		IFS=:
+		for d in $PATH; do
+			[ -n "$d" ] || continue
+			[ "$(cd "$d" 2>/dev/null && pwd)" = "$self" ] && continue
+			if [ -x "$d/ltlfilt" ]; then IFS=$old_ifs; exec "$d/ltlfilt" "$@"; fi
+		done
+		IFS=$old_ifs
+		echo "odd_ltlfilt stub: no real ltlfilt found" >&2
+		exit 2
+	fi
+done
 file=
 while [ $# -gt 0 ]; do
 	case "$1" in

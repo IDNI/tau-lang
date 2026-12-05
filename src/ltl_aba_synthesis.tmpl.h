@@ -30,11 +30,13 @@ namespace idni::tau_lang {
 /** @internal @copydoc ltlsynt_available @endinternal */
 inline bool ltlsynt_available() { return available(); }
 
-// The ltlsynt options of a verdict, from ltl-synth-algo, ltl-decompose and
-// ltl-simplification.
+// The ltlsynt options of a verdict, from ltl-synth-algo, ltl-decompose,
+// ltl-simplification and ltl-verify-strategy.
 inline synthesis_options ltlsynt_options() {
-	return { ltl_synth_algo_param, ltl_decompose_param,
+	synthesis_options opts{ ltl_synth_algo_param, ltl_decompose_param,
 		ltl_simplification_param };
+	opts.check = ltl_verify_strategy_param;
+	return opts;
 }
 
 // The constructions a parity game is asked with, in order: ltl-synth-algo
@@ -68,6 +70,8 @@ inline void print_env_counter_strategy_witness(report& rep,
 	if (!ltl_witness_param && !ltl_witness_into_report) return;
 	auto moore = ltlsynt_options();
 	moore.moore = true;
+	// a side channel: the counter-strategy is printed, never run
+	moore.check = false;
 	auto neg = synthesize("!(" + ltl_formula + ")",
 		output_props, input_props, timeout_sec, moore);
 	if (!neg.has_value() || !neg.value().realizable) {

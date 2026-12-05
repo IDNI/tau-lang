@@ -1595,9 +1595,13 @@ TEST_SUITE("tree printers") {
 		tref t = raw_tree("all x x = 0 && (y = 0 || z = 0).");
 		REQUIRE( t != nullptr );
 		const std::string plain = tau::get(t).to_str();
+		// tau_init turns the program's one colour switch off
+		const bool colors_were = idni::TC.enabled;
+		idni::TC.set(true);
 		pretty_printer_highlighting = true;
 		const std::string hl = tau::get(t).to_str();
 		pretty_printer_highlighting = false;
+		idni::TC.set(colors_were);
 		pretty_printer_indenting = true;
 		const std::string ind = tau::get(t).to_str();
 		pretty_printer_indenting = false;

@@ -369,6 +369,22 @@ private:
 	/// failure.
 	result<tref> make_cli(const std::string& src);
 
+	/// @brief Parse, then run, the commands of @p src (the part of eval()
+	/// after a `run` answer is ruled out).
+	/// @return eval()'s code: 0, 1 to quit, 2 when more input is needed.
+	int run_commands(const std::string& src);
+
+	/// @brief @p src with each history reference that stands as a whole
+	/// formula inside a command (`(%1) && T`) replaced by the formula it
+	/// holds, in parentheses, so the formula is read and typed with the
+	/// rest of the command. Nullopt, with the reason printed, when one names
+	/// no entry.
+	std::optional<std::string> expand_formula_history_refs(
+		const std::string& src);
+
+	/// @brief Report that the history reference @p ref names no entry.
+	void out_history_missing(const std::string& ref) const;
+
 	/// @brief Set the charvar option and the library's to @p value.
 	/// @return @p value.
 	bool update_charvar(bool value);

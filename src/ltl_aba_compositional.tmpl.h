@@ -8,6 +8,34 @@
 
 namespace idni::tau_lang {
 
+// The names in @p fm that stand for one value through the whole
+// specification: its uninterpreted constants, its free variables and the
+// named constants of a dense order. nullopt when a constant holds an
+// uninterpreted constant inside, which no part can be told apart by.
+template <NodeType node>
+static std::optional<std::set<std::string>> rigid_names(tref fm) {
+	using tau = tree<node>;
+	std::set<std::string> names;
+	for (tref u : tau::get(fm).select_all(is_uconst<node>))
+		names.insert(tau::get(u).to_str());
+	for (tref v : tau::get(fm).get_free_vars())
+		if (!tau::get(v).child_is(tau::io_var))
+			names.insert(tau::get(v).to_str());
+	for (tref c : tau::get(fm).select_all(is<node, tau::ba_constant>)) {
+		const std::string text = tau::get(c).to_str();
+		if (text.find("<") != std::string::npos
+			&& text.find(":") != std::string::npos) return std::nullopt;
+		const size_t type = tau::get(c).get_ba_type();
+		if (!pack_type_is_dense_order<node>(type)) continue;
+		// its named endpoints, read from the value: {[0,+inf)} names
+		// none, and {a} and {[a,+inf)} both name a
+		auto named = pack_constant_names<node>(type, c);
+		if (!named) return std::nullopt;
+		names.insert(named->begin(), named->end());
+	}
+	return names;
+}
+
 /** @internal @copydoc ltl_output_groups @endinternal */
 template <NodeType node>
 trefs ltl_output_groups(tref fm) {
@@ -57,8 +85,8 @@ trefs ltl_output_groups(tref fm) {
 		};
 		body(t[0].first());
 	}
-	// The pieces joined by a shared output; inputs and the warm-up marker
-	// of pin_written_warm_ups join none.
+	// The pieces joined by a shared output or a shared constant; inputs and
+	// the warm-up marker of pin_written_warm_ups join none.
 	std::vector<size_t> parent(pieces.size());
 	std::iota(parent.begin(), parent.end(), 0);
 	std::function<size_t(size_t)> find = [&](size_t i) {
@@ -78,6 +106,13 @@ trefs ltl_output_groups(tref fm) {
 		}
 		// a piece that is the marker alone gives way to the anchor below
 		marker_only[i] = pieces[i].in_always && marker_read && !other_read;
+		const auto rigid = rigid_names<node>(pieces[i].fm);
+		if (!rigid) return {};
+		for (const auto& name : *rigid) {
+			// a key no stream has
+			auto [it, fresh] = owner.emplace(" " + name, i);
+			if (!fresh) parent[find(i)] = find(it->second);
+		}
 	}
 	std::map<size_t, std::vector<size_t>> groups;
 	for (size_t i = 0; i < pieces.size(); ++i)
