@@ -1409,9 +1409,18 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 	trefs gs;
 	gs.reserve(system.size());
 	for (tref neq : system) {
+		// A row a caller decided already: true asks nothing, false
+		// makes the system unsat.
+		if (tau::get(neq).equals_T()) continue;
+		if (tau::get(neq).equals_F()) return r.with_value(std::nullopt);
 		// A caller may hand this as verbatim `l != r`, not canonical
 		// `g != 0`: fold to g = l + r (XOR) unless r is already 0.
 		tref bf_neq_node = tt(neq) | tau::bf_neq | tt::ref;
+		if (!bf_neq_node)
+			return r.with_error(code::invalid_argument,
+				"a row of an atomless inequality system is not a "
+				"disequality", {{label::value, truncate_for_message(
+					tau::get(neq).to_str())}});
 		tref l = tau::get(bf_neq_node).first();
 		tref rhs = tau::get(bf_neq_node).second();
 		if (tau::get(rhs).equals_0()) { gs.push_back(l); continue; }

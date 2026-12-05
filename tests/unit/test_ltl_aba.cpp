@@ -112,6 +112,24 @@ static result<tref> safety_formula(tref fm) {
 
 // ── 1. Parser tests ───────────────────────────────────────────────────────────
 
+TEST_SUITE("compositional output groups") {
+
+	// A dense order's constants keep parts together by the endpoints they
+	// name, read from their values: a numeric ray names none, and {a} and
+	// {[a, +inf)} name the same a.
+	TEST_CASE("named endpoints, not the letters of a printed constant") {
+		auto groups = [](const char* s) {
+			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
+		};
+		CHECK(groups("(G (o1[t]:qlt < {[0,+inf)}:qlt)) && "
+			"(G (o2[t]:qlt < {[0,+inf)}:qlt))") == 2);
+		CHECK(groups("(G (o1[t]:qlt = {a}:qlt)) && "
+			"(G (o2[t]:qlt < {[a,+inf)}:qlt))") == 0);
+		CHECK(groups("(G (o1[t]:qlt = {a}:qlt)) && "
+			"(G (o2[t]:qlt < {[b,+inf)}:qlt))") == 2);
+	}
+}
+
 TEST_SUITE("LTL parser") {
 
 	TEST_CASE("F operator parses as wff_sometimes") {
@@ -6075,6 +6093,57 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 #endif
 	}
 
+	// ltlsynt's default construction can run out of acceptance sets and
+	// exit 2 without a verdict; the stub, in spot-bin, answers only under
+	// --algo=acd.
+	TEST_CASE("[LX-07] no verdict under the default construction asks acd"
+	          * doctest::skip(!has_posix_stub_path)) {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+		char tmpl[] = "/tmp/tau_ltl_lx07_XXXXXX";
+		char* dir = mkdtemp(tmpl);
+		REQUIRE(dir != nullptr);
+		const std::string stub = std::string(dir) + "/ltlsynt";
+		const std::string calls = std::string(dir) + "/calls";
+		{
+			std::ofstream s(stub);
+			s << "#!/bin/sh\necho \"$*\" >> " << calls << "\n"
+				"for a in \"$@\"; do\n"
+				"  if [ \"$a\" = --algo=acd ]; then echo UNREALIZABLE; exit 1; fi\n"
+				"done\nexit 2\n";
+		}
+		chmod(stub.c_str(), 0755);
+
+		struct restore_spot_bin {
+			std::string p;
+			~restore_spot_bin() { spot_bin_param = p; }
+		} restore{spot_bin_param};
+		spot_bin_param = dir;
+		auto lines = [&] {
+			std::ifstream in(calls);
+			size_t n = 0;
+			for (std::string l; std::getline(in, l);) ++n;
+			return n;
+		};
+
+		auto r = synthesize("F(p0)", {}, {"p0"}, 0);
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value().realizable);
+		CHECK(lines() == 2);
+
+		// a construction asked for is kept: no second call
+		synthesis_options lar;
+		lar.algo = "lar";
+		auto kept = synthesize("F(p0)", {}, {"p0"}, 0, lar);
+		CHECK(!kept.has_value());
+		CHECK(report_has_code(kept.report(), code::solver_error));
+		CHECK(lines() == 3);
+
+		std::remove(calls.c_str());
+		std::remove(stub.c_str());
+		rmdir(dir);
+#endif
+	}
+
 }
 
 TEST_SUITE("safety encoding of a Mealy strategy") {
@@ -6485,6 +6554,45 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		REQUIRE(fm != nullptr);
 		// o1 = 1 and o2 = 1, never the exclusion as one proposition
 		CHECK(extract_data_atoms<node_t>(fm).size() == 2);
+	}
+
+	// The exclusion spelled with the other value of each bv[1] stream: its
+	// o1 = 0 is the negation of the grants' o1 = 1, so it is split as the
+	// spelling with !(o1 = 1 && o2 = 1) is. Kept whole, the five-client
+	// arbiter in this spelling took 86 s.
+	TEST_CASE("hybrid splits a subformula holding the other value of a "
+		"one-bit stream")
+	{
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) "
+			"&& G(F(o1[t]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 1))");
+		REQUIRE(fm != nullptr);
+		// o1 = 0, o2 = 0, o1 = 1 and o2 = 1, never the exclusion whole
+		CHECK(extract_data_atoms<node_t>(fm).size() == 4);
+	}
+
+	// The same, the goals spelled as the normalizer keeps them: `o1 = 1` is
+	// `o1' = 0`, an operand that is not the exclusion's `o1`.
+	TEST_CASE("hybrid splits a subformula holding the complement of another "
+		"proposition's one-bit stream")
+	{
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) "
+			"&& G(F(o1[t]:bv[1]' = 0)) && G(F(o2[t]:bv[1]' = 0))");
+		REQUIRE(fm != nullptr);
+		CHECK(extract_data_atoms<node_t>(fm).size() == 4);
+	}
+
+	TEST_CASE("hybrid keeps a subformula holding another value of a wider "
+		"stream")
+	{
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(o1[t]:bv[8] = {0}:bv[8] || "
+			"o2[t]:bv[8] = {0}:bv[8]) && G(F(o1[t]:bv[8] = {1}:bv[8])) && "
+			"G(F(o2[t]:bv[8] = {1}:bv[8]))");
+		REQUIRE(fm != nullptr);
+		// over bv[8] o1 = 0 and o1 = 1 are neither equal nor complementary
+		CHECK(extract_data_atoms<node_t>(fm).size() == 3);
 	}
 
 	TEST_CASE("hybrid keeps a subformula that only shares streams") {

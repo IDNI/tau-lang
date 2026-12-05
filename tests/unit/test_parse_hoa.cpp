@@ -295,6 +295,126 @@ TEST_SUITE("ltlsynt verification note") {
 	}
 }
 
+// ── a strategy is checked against its formula ──────────────────────────────
+
+TEST_SUITE("ltlsynt strategy check") {
+
+	using v = std::vector<std::string>;
+
+	TEST_CASE("[CHECK-01] the formulas a strategy must not satisfy") {
+		auto of = [](const std::string& lbt) {
+			return violation_formulas(lbt_tokens(lbt));
+		};
+		// a conjunction gives one formula per conjunct, in order
+		CHECK(of("& \"a\" & \"b\" p0")
+			== v{ "! \"a\"", "! \"b\"", "! p0" });
+		// a G over a conjunction gives a G per conjunct
+		CHECK(of("G & \"a\" G \"b\"\n")
+			== v{ "! G \"a\"", "! G G \"b\"" });
+		// the assumptions of the leading implications stay
+		CHECK(of("i \"x\" i \"y\" & \"a\" \"b\"")
+			== v{ "& \"x\" & \"y\" ! \"a\"",
+				"& \"x\" & \"y\" ! \"b\"" });
+		// any other formula is one conjunct, an equal conjunct once
+		CHECK(of("| F G \"a b\" t") == v{ "! | F G \"a b\" t" });
+		CHECK(of("& \"a\" \"a\"") == v{ "! \"a\"" });
+		// no formula, two formulas, or an unknown token
+		CHECK_FALSE(of(""));
+		CHECK_FALSE(of("& \"a\""));
+		CHECK_FALSE(of("\"a\" \"b\""));
+		CHECK_FALSE(of("0 "));
+		CHECK_FALSE(of("\""));
+	}
+
+	TEST_CASE("[CHECK-02] the construction of the call goes first, then the others") {
+		CHECK(strategy_constructions("")
+			== v{ "", "acd", "ps", "ds", "sd", "lar.old" });
+		CHECK(strategy_constructions("lar")
+			== v{ "lar", "acd", "ps", "ds", "sd", "lar.old" });
+		CHECK(strategy_constructions("acd")
+			== v{ "acd", "ps", "ds", "sd", "lar.old", "lar" });
+		CHECK(strategy_constructions("lar.old")
+			== v{ "lar.old", "acd", "ps", "ds", "sd", "lar" });
+	}
+
+	TEST_CASE("[CHECK-03] a strategy that violates its formula is told apart" * doctest::skip(!ltlsynt_available())) {
+		const std::string any = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 1 \"a\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[t] 0\n--END--\n";
+		const std::string always = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 1 \"a\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[0] 0\n--END--\n";
+		auto holds = [](const std::string& f, const std::string& hoa) {
+			auto r = strategy_satisfies(f, hoa, 60);
+			REQUIRE(r.has_value());
+			return r.value();
+		};
+		CHECK(holds("G a", always));
+		CHECK_FALSE(holds("G a", any));
+		CHECK(holds("G (a | !a)", any));
+		CHECK(holds("GF a & FG a & G a", always));
+		CHECK_FALSE(holds("G a & FG !a", always));
+		CHECK(holds("G a -> G a", any));
+		CHECK_FALSE(strategy_satisfies("G a", "not an automaton", 60)
+			.has_value());
+	}
+
+	TEST_CASE("[CHECK-05] a strategy without an answer to an input is told apart" * doctest::skip(!ltlsynt_available())) {
+		// G(i <-> o): one state whose only transition is !i & !o. Every
+		// run it has satisfies the formula, and it has none for i.
+		const std::string partial = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n--END--\n";
+		const std::string whole = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n[0&1] 0\n--END--\n";
+		auto satisfies = strategy_satisfies("G (i <-> o)", partial, 60);
+		REQUIRE(satisfies.has_value());
+		CHECK(satisfies.value());
+		auto answers = strategy_answers_every_input(partial, { "o" }, 60);
+		REQUIRE(answers.has_value());
+		CHECK_FALSE(answers.value());
+		auto both = strategy_answers_every_input(whole, { "o" }, 60);
+		REQUIRE(both.has_value());
+		CHECK(both.value());
+		// an unreachable state does not count
+		const std::string unreachable = "HOA: v1\nStates: 2\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n[0&1] 0\nState: 1\n"
+			"[!0&!1] 1\n--END--\n";
+		auto reach = strategy_answers_every_input(unreachable, { "o" }, 60);
+		REQUIRE(reach.has_value());
+		CHECK(reach.value());
+	}
+
+	// For this formula the default construction of Spot 2.16 answers
+	// REALIZABLE with a strategy that keeps b false and leaves a and c
+	// free, whose run !a !b !c for ever violates it. Whatever a later Spot
+	// does with it, the check agrees with ltlsynt's own and synthesize
+	// returns a strategy that satisfies the formula.
+	TEST_CASE("[CHECK-04] a formula whose default strategy is wrong" * doctest::skip(!ltlsynt_available())) {
+		const std::string f = "((F G b | (G F c & F G !a)) | "
+			"G(F a & F !c)) & (b -> i)";
+		const v ins{ "i" }, outs{ "a", "b", "c" };
+		auto plain = synthesize(f, ins, outs, 60, {});
+		REQUIRE(plain.has_value());
+		REQUIRE(plain.value().realizable);
+		auto ok = strategy_satisfies(f, plain.value().hoa, 60);
+		REQUIRE(ok.has_value());
+		synthesis_options spot;
+		spot.verify = true;
+		CHECK(synthesize(f, ins, outs, 60, spot).has_value() == ok.value());
+		synthesis_options opts;
+		opts.check = true;
+		auto checked = synthesize(f, ins, outs, 60, opts);
+		REQUIRE(checked.has_value());
+		REQUIRE(checked.value().realizable);
+		auto again = strategy_satisfies(f, checked.value().hoa, 60);
+		REQUIRE(again.has_value());
+		CHECK(again.value());
+	}
+}
+
 // ── ltlsynt --ins= / --outs= within one command line ───────────────────────
 
 TEST_SUITE("ltlsynt proposition lists") {

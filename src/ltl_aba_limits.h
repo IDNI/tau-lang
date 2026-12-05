@@ -103,6 +103,22 @@ inline size_t ltl_self_check_steps_param = 64;
 inline bool ltl_compositional_param = false;
 
 /**
+ * @brief Warn after a realizability check where a run of the specification
+ * reaches an operation without an exact value: a division or remainder by
+ * 0, and under bv widening a subtraction below 0 or a shift by a variable
+ * amount that pushes bits out (api::add_overflow_warnings, README
+ * "Overflow warnings").
+ *
+ * Runtime parameter by policy (`--overflow-warnings`, REPL
+ * `set overflow-warnings`). On by default.
+ */
+inline bool overflow_warnings_param = true;
+
+/// The most operations of one specification the overflow warnings check;
+/// each costs a satisfiability and a realizability question.
+inline constexpr size_t overflow_warnings_max = 8;
+
+/**
  * @brief Cap on the strategy paths the window oracle examines per check
  * (`window_infeasible_paths`); a hit cap yields UNKNOWN, never a verdict.
  *
@@ -281,6 +297,15 @@ inline std::string ltl_decompose_param;
 /// `ltl-minimize-strategy`: merge the bisimilar states of each strategy
 /// ltlsynt returns (minimize_strategy) before tau reads it.
 inline bool ltl_minimize_strategy_param = false;
+
+/// `ltl-verify-strategy`: check each strategy ltlsynt returns against the
+/// formula it was asked (strategy_satisfies). One that does not satisfy it
+/// is asked again with the other constructions of ltlsynt, and when none
+/// does the answer is UNKNOWN. OFF by default: the check starts three more
+/// tools per strategy. Turn it on where a wrong strategy is not acceptable:
+/// for some formulas Spot 2.16 answers REALIZABLE with a strategy of its
+/// default construction that does not satisfy the formula.
+inline bool ltl_verify_strategy_param = false;
 
 /**
  * @brief Most states a strategy of ltlsynt may keep, after the
@@ -695,6 +720,16 @@ inline thread_local bool ltl_skeleton_without_warm_up = false;
  * part is not split again.
  */
 inline thread_local bool ltl_compositional_part = false;
+
+/// A formula reading more than this many stream positions has its verdict
+/// decided part by part where it splits, also without `ltl-compositional`:
+/// one game over all of them grows exponentially with the parts.
+inline constexpr size_t ltl_split_verdict_above = 8;
+
+/// Set when a verdict was reached part by part without `ltl-compositional`,
+/// and while the run that checks it plays the parts.
+inline thread_local bool ltl_verdict_was_split = false;
+inline thread_local bool ltl_run_by_parts = false;
 
 } // namespace idni::tau_lang
 

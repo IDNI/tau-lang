@@ -151,6 +151,13 @@ add_repl_test(sat_cmd-sometimes_constant_output_vs_input "sat (always o1[t] = 0)
 # adding a conjunct never makes a specification satisfiable
 add_repl_test(sat_cmd-sometimes_follower_output "sat (always o1[t] = i1[t]) && (sometimes o1[t] = 1)" ": F")
 add_repl_test(sat_cmd-sometimes_follower_stronger "sat (always o1[t] = i1[t]) && (sometimes (i1[t] = 1 && o1[t] = 1))" ": F")
+add_repl_test(sat_cmd-negated_always_over_input "sat !(always i1[t] != 1)" ": F")
+add_repl_test(sat_cmd-sometimes_follower_input "sat (always o1[t] = i1[t]) && (sometimes i1[t] = 1)" ": F")
+add_repl_test(sat_cmd-sometimes_follower_other_input "sat (always o1[t] = i1[t]) && (sometimes i2[t] = o1[t])" ": F")
+add_repl_test(sat_cmd-sometimes_follower_contradiction "sat (always o1[t] = i1[t]) && (sometimes o1[t] != i1[t])" ": F")
+# a false verdict over an input points to the complement spelling
+add_repl_test(sat_cmd-sometimes_input_hint "sat sometimes i1[t] = 1" "hint: `sometimes")
+add_repl_test(sat_cmd-negated_always_input_hint "sat !(always i1[t] != 1)" "hint: `sometimes")
 # sat agrees with realizable and with the full-LTL spelling
 add_repl_test(sat_cmd-sometimes_input_realizable "realizable sometimes i1[t] = 1" ": F" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-sometimes_input_until "sat T U (i1[t] = 1)" ": F" REQUIRES ltlsynt)

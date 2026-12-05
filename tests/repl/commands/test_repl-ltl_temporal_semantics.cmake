@@ -106,6 +106,18 @@ add_repl_test(ltl_temporal-bare_atom_contradicts_eventually
 add_repl_test(ltl_temporal-bare_input_atom_beside_eventually
 	"realizable (i1[t]:bv[1] = 0) && (F(o2[t]:bv[1] = 1))"
 	": F" REQUIRES ltlsynt)
+# A bare conjunct beside a top-level until is an always statement too
+# (README, "Lookback initialization", rule 1), and it joins the always part:
+# it waits with that part for its deepest lookback.
+add_repl_test(ltl_temporal-bare_atom_beside_top_level_until
+	"sat ((o1[t]:bv[1] = 0) U (o1[t]:bv[1] = 1)) && (o1[t]:bv[1] = 0)"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_holds_from_step_0_beside_until
+	"sat (o1[t]:bv[1] = 1) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_waits_with_the_always_part
+	"sat (o1[t]:bv[1] = 1) && (G(o2[t-1]:bv[1] = 1)) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
+	": T" REQUIRES ltlsynt)
 
 # A constant left operand leaves ψ read at the first step only: `T R ψ`,
 # `F U ψ` and `F W ψ` are weaker than the always that a bare ψ means, so the
@@ -236,6 +248,11 @@ add_repl_test(ltl_temporal-bare_conjunct_holds_at_every_step
 add_repl_test(ltl_temporal-bare_disjunct_beside_once_refused
 	"sat (o1[t]:bv[1] = 1) || (O (o2[t]:bv[1] = 1))" "must be scoped"
 	REQUIRES ltlsynt bv NO_FAIL_REGEX)
+# The reason is a message, not a metric: no value column before its value.
+add_repl_test(ltl_temporal-unscoped_atom_reason_is_a_message
+	"sat (o1[t]:bv[1] = 1) || (F (o2[t]:bv[1] = 1))"
+	"must be scoped by a temporal quantifier \\(value=o1\\[t\\]"
+	FAIL_REGEX "quantifier: +0|transformed formula" REQUIRES bv)
 
 # An operand of a past operator that holds a past operator reads lookback k as
 # a whole: it cannot witness, or be asked, before step k.

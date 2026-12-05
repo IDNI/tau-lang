@@ -1,6 +1,6 @@
 # Spot source
 
-This package holds three Spot tools: ltlsynt, autfilt and ltlfilt. They
+This package holds four Spot tools: ltlsynt, autfilt, ltlfilt and ltl2tgba. They
 come from Spot version @TAU_SPOT_VERSION@, changed by the patches that
 `PATCHES.md` in this folder names. These tools are therefore not the tools
 of the Spot release.

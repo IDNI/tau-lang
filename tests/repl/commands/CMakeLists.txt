@@ -61,6 +61,7 @@ include(test_repl-ba_constants_cmd.cmake)
 include(test_repl-enable_disable_cmd.cmake)
 include(test_repl-toggle_cmd.cmake)
 include(test_repl-option_aliases.cmake)
+include(test_repl-overflow_warnings.cmake)
 
 # commands for specs, formulas and terms
 

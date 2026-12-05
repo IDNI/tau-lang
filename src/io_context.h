@@ -28,7 +28,9 @@ namespace idni::tau_lang {
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
  * `w_ps<n>_b` that compile_program_set adds (program_set.h), and the
  * parameter inputs `w_ps<n>_p_<c>` of its universal reading
- * (is_program_set_parameter_stream). The outputs are solved by the system
+ * (is_program_set_parameter_stream); also the outputs `w_psc<type>_<k>` that hold
+ * the uninterpreted constants of a game specification
+ * (freeze_uninterpreted_constants). The outputs are solved by the system
  * and never written. A lag on such a stream gives no clause a warm-up (see
  * body_max_lookback): an output was chosen before the step it is read at,
  * and a parameter input is read with a lag from step 1 on only.
@@ -80,6 +82,14 @@ struct serialized_constant_input_stream {
 		// DBG(LOG_TRACE << "serialized_constant_input_stream::get(time_point: " << time_point << ")";)
 		return this->get();
 	}
+	/**
+	 * @brief The value last read for @p time_point was refused (it does not
+	 * parse, or the step cannot take it): a step entered again for
+	 * @p time_point reads the next value, a correction, not this one. A
+	 * stream that hands out each value once has nothing to do.
+	 * @param time_point Simulation step number.
+	 */
+	virtual void reject(size_t /*time_point*/) {}
 };
 
 /**
@@ -111,6 +121,22 @@ struct serialized_constant_output_stream {
 		// DBG(LOG_TRACE << "serialized_constant_output_stream::put(value: " << value << ", time_point: " << time_point << ")";)
 		return this->put(value);
 	}
+	/**
+	 * @brief Hold a file whose opening was postponed (file_output_stream,
+	 * built for a planned update) open without emptying it. An update
+	 * holds every new output this way before it changes anything, empties
+	 * them with commit_deferred() once all are held, and releases them
+	 * with abandon_deferred() when one cannot be opened.
+	 * @return false when the file cannot be opened; true, with nothing
+	 * done, for every other stream and for a stream already open.
+	 */
+	virtual bool prepare_deferred() { return true; }
+	/** @brief Empty a file held by prepare_deferred(); the stream is then
+	 *  open as usual. */
+	virtual void commit_deferred() {}
+	/** @brief Release a file held by prepare_deferred(), removing it if
+	 *  holding it created it; the stream stays deferred. */
+	virtual void abandon_deferred() {}
 };
 
 /** @brief Map from IO variable tree nodes to their input stream instances. */
@@ -244,13 +270,18 @@ struct file_input_stream : public serialized_constant_input_stream {
 	virtual std::optional<std::string> get() override;
 	/** @brief Read the row of @p time_point: the first read takes the first
 	 *  row, and each step after it has a row of its own, skipped when the
-	 *  step reads nothing; as `get()`. */
+	 *  step reads nothing; as `get()`. A step entered again for the same
+	 *  @p time_point, as the REPL does after prompting for a console value,
+	 *  reads the row it already read. */
 	virtual std::optional<std::string> get(size_t time_point) override;
 protected:
 	const std::string filename;
 	std::ifstream file;
 	/// The step the next row belongs to, once a read has set it.
 	std::optional<size_t> next_row;
+	/// The row last read by `get(time_point)`, and its step.
+	std::optional<std::string> delivered;
+	size_t delivered_time_point = 0;
 };
 
 /**
@@ -272,29 +303,63 @@ protected:
  * files still rely on (a fresh run should start with a fresh file).
  */
 struct file_output_stream : public serialized_constant_output_stream {
-	/** @brief Open the file at @p filename for writing. */
-	file_output_stream(const std::string& filename);
+	/**
+	 * @brief Open the file at @p filename for writing, which empties it.
+	 *
+	 * With @p deferred the file is not opened here but by
+	 * `prepare_deferred()` and `commit_deferred()`, or the first `put()`,
+	 * so a stream built for an update that is then rejected, or for a dry
+	 * run (`interpreter::can_extend`), leaves the file as it was.
+	 */
+	file_output_stream(const std::string& filename, bool deferred = false);
 	/**
 	 * @brief Open @p filename for writing, or return the failure.
 	 *
 	 * The constructor keeps a failed open on the stream, where `put()`
-	 * reports failure; this factory reports it instead.
+	 * reports failure; this factory reports it instead. With @p deferred
+	 * the check opens the file for appending, which changes no content, and
+	 * removes a file it created; the stream opens the file later, as the
+	 * constructor says. A dangling link is not opened by the check, which
+	 * would create its target: the directory of the target must exist. A
+	 * path that exists and is not a regular file (a pipe, a device) is
+	 * opened at once: opening it empties nothing, and a second open would
+	 * end the stream for its reader.
 	 */
 	static result<std::shared_ptr<file_output_stream>> make(
-		const std::string& filename);
+		const std::string& filename, bool deferred = false);
 	virtual ~file_output_stream();
 	/** @brief Rebuild by reopening (and so truncating) the file; a failed
 	 *  reopen is not reported. */
 	virtual std::shared_ptr<serialized_constant_output_stream> rebuild() override;
-	/** @brief Write @p value followed by a newline to the file.
+	/** @brief Write @p value followed by a newline to the file, opening a
+	 *  deferred file first.
 	 *  @return false when the file is not open or the write fails. */
 	virtual bool put(const std::string& value) override;
+	/** @brief Hold the file of a deferred stream open for appending,
+	 *  which changes no content. */
+	virtual bool prepare_deferred() override;
+	/** @brief Empty the held file of a deferred stream through its path;
+	 *  the held handle appends, so it then writes from the start. */
+	virtual void commit_deferred() override;
+	/** @brief Close the held file, removing the file holding it created. */
+	virtual void abandon_deferred() override;
 protected:
+	/** @brief Hold and empty a deferred file at once (a first put() of a
+	 *  stream no update held); a failed open stays on the stream, as in
+	 *  the constructor. */
+	void open_deferred();
 	const std::string filename;
 	std::ofstream file;
 	/// Non-null (aliasing `std::cout`/`std::cerr`, never owned) when
 	/// `filename` is `/dev/stdout`/`/dev/stderr`; `file` stays closed then.
 	std::ostream* shared_stream = nullptr;
+	/// The file is still to be opened (constructed with `deferred`).
+	bool deferred = false;
+	/// prepare_deferred() holds the file, which commit_deferred() empties.
+	bool prepared = false;
+	/// The file prepare_deferred() created (the target of a link), which
+	/// abandon_deferred() removes; empty when it existed.
+	std::string created_path;
 };
 
 /**
@@ -320,12 +385,23 @@ struct vector_input_stream : public serialized_constant_input_stream {
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	/** @brief Return the next value, or "" when exhausted (never nullopt). */
 	virtual std::optional<std::string> get() override;
+	/** @brief Return the next value for @p time_point, as `get()`. A step
+	 *  entered again for the same @p time_point, as after another stream had
+	 *  no value yet, gets the value it already took. */
+	virtual std::optional<std::string> get(size_t time_point) override;
+	/** @brief The value @p time_point took was refused: the step entered
+	 *  again reads the next value. */
+	virtual void reject(size_t time_point) override;
 	/** @brief Append @p value to the backing store, visible to every stream
 	 *  sharing it. */
 	virtual void put(const std::string& value);
 protected:
 	std::shared_ptr<std::vector<std::string>> values;
 	std::shared_ptr<size_t> current;
+	/// The value last taken by `get(time_point)`, and its step; shared
+	/// with every rebuilt copy, as the cursor is.
+	std::shared_ptr<std::optional<std::pair<size_t, std::string>>> delivered
+		= std::make_shared<std::optional<std::pair<size_t, std::string>>>();
 };
 
 /**
@@ -683,6 +759,21 @@ struct adt_member_output_stream : public serialized_constant_output_stream {
 	virtual bool put(const std::string& value, size_t time_point) override;
 	/** @brief Sequential variant: writes at an internally tracked, self-advancing time point. */
 	virtual bool put(const std::string& value) override;
+	/** @brief Hold, empty or release the group's physical stream if it
+	 *  was deferred. */
+	virtual bool prepare_deferred() override {
+		if (writer) if (auto p = writer->physical_stream())
+			return p->prepare_deferred();
+		return true;
+	}
+	virtual void commit_deferred() override {
+		if (writer) if (auto p = writer->physical_stream())
+			p->commit_deferred();
+	}
+	virtual void abandon_deferred() override {
+		if (writer) if (auto p = writer->physical_stream())
+			p->abandon_deferred();
+	}
 private:
 	size_t next_time_point = 0;
 };

@@ -21,6 +21,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "splitter_types.h"
 #include "tau_diagnostics.h"
@@ -293,6 +294,15 @@ concept ba_has_dense_order = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<std::optional<int>>;
 		{ ba_descriptor<BA, Node>::dense_order_between(t, a, b) }
 			-> std::convertible_to<tref>; };
+
+/// The type's constants can name values the specification leaves open, as
+/// a dense order's named endpoints (`{c}`, `{[a, +inf)}`): constant_names
+/// gives those names, nullopt for a node that is no constant of the type.
+template <typename Node, typename BA>
+concept ba_has_constant_names = ba_has_descriptor_v<Node, BA>
+	&& requires(tref c) {
+		{ ba_descriptor<BA, Node>::constant_names(c) }
+			-> std::convertible_to<std::optional<std::vector<std::string>>>; };
 
 /// @brief @p BA names which of its types carries a plain 0/1 when that is
 /// not its `type_tree()`: `bool_carrier_type()`.

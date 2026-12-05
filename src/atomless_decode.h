@@ -70,6 +70,11 @@ result<std::optional<solution<node>>> atomless_decode_coordinates(
 		for (size_t i = 0; i < atoms.size(); ++i) {
 			if (consumed[i]) continue;
 			tref g = rewriter::replace<node>(atoms[i], sol);
+			// The values decided so far can decide the atom (building the
+			// substituted tree evaluates a comparison of constants): a true
+			// one asks nothing more, a false one is unsat for this history.
+			if (tau::get(g).equals_T()) { consumed[i] = true; continue; }
+			if (tau::get(g).equals_F()) return r.with_value(std::nullopt);
 			trefs fv = get_free_vars<node>(g);
 			if (fv.empty()
 				|| (fv.size() == 1 && tau::subtree_equals(fv[0], var)))
@@ -110,6 +115,7 @@ result<std::optional<solution<node>>> atomless_decode_coordinates(
 	for (size_t i = 0; i < atoms.size(); ++i) {
 		if (consumed[i]) continue;
 		tref g = rewriter::replace<node>(atoms[i], sol);
+		if (tau::get(g).equals_F()) return r.with_value(std::nullopt);
 		for (tref v : get_free_vars<node>(g))
 			for (tref c : coords)
 				if (tau::subtree_equals(c, v))

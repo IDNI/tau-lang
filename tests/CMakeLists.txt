@@ -387,8 +387,11 @@ if(TAU_IS_GNU_OR_CLANG)
 	target_compile_options(TAU_test_pack PRIVATE -fno-lto)
 endif()
 # Each shard takes about 4 GB to compile and none waits on another, so Ninja
-# would otherwise start all eight at once.
-tau_heavy_pool(TAU_test_pack)
+# would otherwise start all eight at once. In a layered build
+# (cmake/tau-pack-shards.cmake) a shard compiles its own entries only.
+if(NOT TAU_PACK_LAYERED)
+	tau_heavy_pool(TAU_test_pack)
+endif()
 
 # Build and register one test target from an explicit source path, so a suite
 # can live outside the directory that adds it -- a BA's own tests do.
@@ -769,6 +772,16 @@ if (TAU_SPOT_PREFIX AND NOT CMAKE_CROSSCOMPILING)
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_spot_package.cmake")
 	set_tests_properties(test_spot_package PROPERTIES TIMEOUT 600)
 endif ()
+
+#
+# The cvc5 store recipe hands its producer the configure options its identity
+# records, and installs the libraries under lib on every host. A check of the
+# recipe text, so it runs in every test build, with or without cvc5.
+#
+add_test(NAME test_cvc5_recipe_args
+	COMMAND ${CMAKE_COMMAND}
+		"-DRECIPE=${PROJECT_SOURCE_DIR}/scripts/dep/common/cvc5.sh"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_cvc5_recipe_args.cmake")
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()

@@ -353,7 +353,7 @@ result<tref> api<node>::parse_as_written(const std::string& expr) {
 	tref parsed = spec.value();
 	r.merge(std::move(spec));
 	auto sc = r.open("rejected candidate");
-	r.info("the input is not a single formula or term",
+	r.warning("the input is not a single formula or term",
 		{{label::value, truncate_for_message(expr)}});
 	report cand = std::move(fot).report();
 	cand.demote_errors_to_warnings();
@@ -364,8 +364,11 @@ result<tref> api<node>::parse_as_written(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::realizable(const std::string& expr) {
 	return with_budget<node>([&] {
-		return parse_as_written(expr).and_then(
-			[](tref e) { return realizable(e); });
+		return parse_as_written(expr).and_then([](tref e) {
+			auto r = realizable(e);
+			add_overflow_warnings(e, r);
+			return r;
+		});
 	});
 }
 
@@ -393,8 +396,12 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::unrealizable(const std::string& expr) {
 	return with_budget<node>([&] {
-		return parse_as_written(expr).and_then(
-			[](tref e) { return unrealizable(e); });
+		return parse_as_written(expr).and_then([](tref e) {
+			auto r = realizable(e);
+			add_overflow_warnings(e, r);
+			if (r.has_value()) r = !r.value();
+			return r;
+		});
 	});
 }
 
@@ -439,6 +446,10 @@ result<std::vector<std::string>> api<node>::unsat_core(
 		return get_spec_as_written(spec).and_then([&](tref e) {
 			return unsat_core(e, realizability);
 		}).transform([](const trefs& core) {
+			// each conjunct reads back with its types: a renamed bound
+			// variable has none in the text otherwise, and `ex b1 b1 != 0
+			// && b1 != 1` over bv[1] would read as tau
+			print_all_types_scope typed;
 			std::vector<std::string> out;
 			for (tref c : core) out.push_back(to_str(c));
 			return out;
@@ -752,13 +763,27 @@ template <NodeType node>
 result<std::map<stream_at, std::string>> api<node>::step(
 	interpreter<node>& i)
 {
+	return step_from_streams(i, true);
+}
+
+template <NodeType node>
+result<std::map<stream_at, std::string>> api<node>::step_noninteractive(
+	interpreter<node>& i)
+{
+	return step_from_streams(i, false);
+}
+
+template <NodeType node>
+result<std::map<stream_at, std::string>> api<node>::step_from_streams(
+	interpreter<node>& i, bool pause)
+{
 	return with_budget<node>([&] {
 		result<std::map<stream_at, std::string>> r;
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
 		}
 
-		return finish_step(i, std::move(r), i.step(), true);
+		return finish_step(i, std::move(r), i.step(), pause);
 	});
 }
 

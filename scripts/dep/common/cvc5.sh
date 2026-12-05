@@ -396,6 +396,7 @@ _dep_cvc5_producer() {
 	_dep_cvc5_target_prebuild "$work" "$build" || { rm -rf "$work"; return 1; }
 	# configure.sh must run from the cvc5 base directory. The prefix is added
 	# here, not part of the recorded args.
+	# The package reads lib, which GNUInstallDirs names lib64 on some hosts.
 	( cd "$work" && env -u CPPFLAGS -u LDFLAGS \
 		${_DEP_CVC5_COMPILER_ENV[@]+"${_DEP_CVC5_COMPILER_ENV[@]}"} \
 		CXXFLAGS="${DEP_CVC5_CXXFLAGS} ${prefix_map}" \
@@ -406,6 +407,7 @@ _dep_cvc5_producer() {
 			-DCMAKE_INSTALL_RPATH="$DEP_CVC5_INSTALL_RPATH" \
 			-DCMAKE_BUILD_RPATH="$DEP_CVC5_BUILD_RPATH" \
 			-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON \
+			-DCMAKE_INSTALL_LIBDIR=lib \
 			--name=build --prefix="$staging_prefix" ) \
 		|| { echo "dep-cvc5: configure failed" >&2; _dep_cvc5_print_logs "$build" >&2
 			rm -rf "$work"; return 1; }
@@ -541,6 +543,7 @@ _DEP_CVC5_CONFIGURE_ARGS=(
 	-DCMAKE_INSTALL_RPATH="$DEP_CVC5_INSTALL_RPATH"
 	-DCMAKE_BUILD_RPATH="$DEP_CVC5_BUILD_RPATH"
 	-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON
+	-DCMAKE_INSTALL_LIBDIR=lib
 	${_DEP_CVC5_TARGET_ARGS[@]+"${_DEP_CVC5_TARGET_ARGS[@]}"}
 )
 

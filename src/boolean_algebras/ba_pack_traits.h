@@ -797,6 +797,23 @@ std::optional<int> pack_dense_order_compare(size_t ba_type, tref a, tref b) {
 }
 
 /**
+ * @brief The names the constant @p c of @p ba_type leaves open (the named
+ * endpoints of a dense order), read from its value: empty for a type whose
+ * constants name none, nullopt when @p c is not a constant its owner reads.
+ */
+template <typename Node>
+std::optional<std::vector<std::string>> pack_constant_names(size_t ba_type,
+	tref c)
+{
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::vector<std::string>> {
+			if constexpr (ba_has_constant_names<Node, BA>)
+				return ba_descriptor<BA, Node>::constant_names(c);
+			return std::vector<std::string>{};
+		});
+}
+
+/**
  * @brief A point of the dense-order type @p ba_type above @p lo and below
  * @p hi (nullptr for no bound); nullptr when a bound is not a point or the
  * type is not a dense order.
