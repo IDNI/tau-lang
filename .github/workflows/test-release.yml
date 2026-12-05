@@ -1,14 +1,14 @@
 name: Test Release
 
-# What a run builds depends on its tier (the guard job): a push to feature/**
-# or issue/** checks Linux x86_64, macOS arm64 and Windows x86_64 clang-cl;
-# a push to devel adds every platform but the cl.exe builds; a manual run and
-# the nightly run of devel build everything. Every tier runs the slow tests. Test Debug
+# Only a push to devel and the nightly run start it by themselves; any other
+# branch runs it by hand. Every tier (the guard job) builds every platform and
+# pack: a push to devel, a manual run, and the nightly run of devel when it
+# changed. Every tier runs the slow tests. Test Debug
 # (test-debug.yml) calls this workflow with build_type debug: every job of
 # the full tier, each with its debug preset.
 on:
   push:
-    branches: [ "devel", "feature/**", "issue/**" ]
+    branches: [ "devel" ]
   schedule:
     - cron: '30 22 * * *'
   workflow_dispatch:
@@ -103,7 +103,6 @@ jobs:
     outputs:
       allowed: ${{ steps.permission.outputs.allowed }}
       tier: ${{ steps.tier.outputs.tier }}
-      msvc: ${{ steps.tier.outputs.msvc }}
       # A writer's push or manual run on devel or main, and the nightly run,
       # save the compiler caches every other run reads.
       cache_push: ${{ (steps.permission.outputs.allowed == 'true' || github.event_name == 'schedule' || inputs.nightly) && 'true' || 'false' }}
@@ -112,9 +111,8 @@ jobs:
         with:
           sparse-checkout: scripts/ci
 
-      # branch: a push to feature/** or issue/**; devel: a push to devel;
-      # full: a manual run, or the nightly run when devel
-      # changed in the last day; skip: a nightly run with nothing new.
+      # devel: a push to devel; full: a manual run, or the nightly run when
+      # devel changed in the last day; skip: a nightly run with nothing new.
       - name: Choose the tier
         id: tier
         env:
@@ -122,17 +120,15 @@ jobs:
         run: |
           case "${{ github.event_name }}" in
             push)
-              if [ "${{ github.ref }}" = "refs/heads/devel" ]; then tier=devel; else tier=branch; fi ;;
+              tier=devel ;;
             schedule)
               since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
               date="$(gh api "repos/${{ github.repository }}/commits/devel" --jq .commit.committer.date)"
               if [[ "$date" > "$since" ]]; then tier=full; else tier=skip; fi ;;
             *) tier=full ;;
           esac
-          if [ "$tier" = "full" ]; then msvc='["cl","clang-cl"]'; else msvc='["clang-cl"]'; fi
-          echo "tier ${tier}, MSVC compilers ${msvc}"
+          echo "tier ${tier}"
           echo "tier=${tier}" >> "$GITHUB_OUTPUT"
-          echo "msvc=${msvc}" >> "$GITHUB_OUTPUT"
 
       # The nightly run starts again as a manual run of devel that carries
       # nightly, so its name holds the commit message. A run that Test Debug
@@ -333,6 +329,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -394,9 +391,12 @@ jobs:
           if-no-files-found: error
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
@@ -439,6 +439,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-devel ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -457,25 +458,31 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-devel ccache
 
   # Every other Linux job builds with clang. This job builds the library with
-  # gcc, so a gcc error shows in a job of its own. It pulls the packages the
-  # environment published, so it builds none and publishes nothing.
+  # gcc, so a gcc error shows in a job of its own. Its packages are built with
+  # gcc, which no other job resolves: it pulls them from the remote store, and
+  # builds and publishes the ones it misses (a cvc5 build takes most of an
+  # hour on this runner).
   linux-gcc:
     name: Linux x86_64 · tests (gcc)
     needs: [guard, linux-resolve]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 60 || 20 }}
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 120 || 90 }}
     permissions:
       contents: read
       packages: write
     env:
+      TAU_STORE_PUBLISH: ${{ needs.guard.outputs.allowed == 'true' && 'ON' || 'OFF' }}
       # ubuntu-24.04 runners are 4-core with 16 GB. Four uncached gcc -ggdb3
       # compiles of the library exhaust the memory and the runner is lost, so
       # the debug build compiles two at a time.
@@ -504,6 +511,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-gcc${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -513,19 +521,23 @@ jobs:
         run: |
           ./dev docker linux-gcc \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
-            --build-arg GCC_PRESET=${{ inputs.build_type == 'debug' && 'debug-ninja-gcc' || 'devel-ninja-gcc' }} \
+            --build-arg GCC_PRESET=${{ inputs.build_type == 'debug' && 'debug-gcc' || 'devel-gcc' }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --secret id=gh_token,env=GH_TOKEN \
+            --secret id=store_publish,env=TAU_STORE_PUBLISH \
             --cache-from type=gha,scope=tau-deps \
             --cache-from type=gha,scope=tau-base
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-gcc${CCACHE_SUFFIX} ccache
@@ -575,6 +587,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-asan${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -595,9 +608,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-asan${CCACHE_SUFFIX} ccache
@@ -695,6 +711,7 @@ jobs:
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-arm64${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -711,9 +728,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-arm64${CCACHE_SUFFIX} ccache
@@ -848,6 +868,7 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Build tau and tests, run tests
@@ -867,9 +888,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
@@ -1029,6 +1053,7 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Build tau and tests, run tests
@@ -1048,9 +1073,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
@@ -1076,10 +1104,9 @@ jobs:
       - name: Run tau
         run: ./build/${{ inputs.build_type || 'release' }}/tau -v
 
-  # The Windows MSVC environment: the windows-x86_64-msvc store. cl.exe and
-  # clang-cl record a different compiler in the curl package id, so this job
-  # resolves both id sets once and saves the store. The test matrix below
-  # restores that store.
+  # The Windows MSVC environment: the windows-x86_64-msvc store. This job
+  # resolves the clang-cl packages once and saves the store, which the test
+  # job below restores.
   windows-msvc-store:
     name: Windows x86_64 · environment
     needs: guard
@@ -1107,11 +1134,11 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@v6
 
       # The -all presets configure the binding, so configure needs the venv
-      # interpreter. It needs no cl.exe, so it runs before the dev prompt.
+      # interpreter. It needs no MSVC, so it runs before the dev prompt.
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries.
+      # clang-cl uses the MSVC headers and libraries.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -1151,12 +1178,8 @@ jobs:
         shell: cmd
         run: C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc make"
 
-      - name: Resolve the cl.exe store packages
-        if: needs.guard.outputs.tier == 'full'
-        run: ./dev preset release-msvc-cl-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
-
       - name: Resolve the clang-cl store packages
-        run: ./dev preset release-msvc-all-clang-cl --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
+        run: ./dev preset release-msvc-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       # Saved even after a failure, so the next run keeps what did resolve.
       - name: Save the dependency store (~/.tau/store)
@@ -1169,11 +1192,10 @@ jobs:
             !~/.tau/store/*/*.staging-*
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
-  # The name holds no matrix value: GitHub appends (cl) or (clang-cl) itself,
-  # and a skipped job shows no unexpanded template. ccache caches an MSVC
-  # object only with its CodeView info inside (/Z7, the Embedded format).
+  # ccache caches an MSVC object only with its CodeView info inside (/Z7, the
+  # Embedded format).
   windows-msvc:
-    name: Windows x86_64 · tests
+    name: Windows x86_64 · tests (clang-cl)
     needs: [guard, windows-msvc-store]
     runs-on: windows-latest
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
@@ -1188,12 +1210,8 @@ jobs:
       TAU_BUILD_JOBS: 4
       # the objects of one compiler, with their CodeView info
       CCACHE_MAXSIZE: 3G
-      PRESET: ${{ format(matrix.compiler == 'clang-cl' && '{0}-msvc-all-clang-cl' || '{0}-msvc-cl-all', inputs.build_type || 'release') }}
-      BUILD_DIR: ${{ format(matrix.compiler == 'clang-cl' && 'build/{0}-msvc' || 'build/{0}-msvc-cl', inputs.build_type || 'release') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: ${{ fromJSON(needs.guard.outputs.msvc) }}
+      PRESET: ${{ format('{0}-msvc-all', inputs.build_type || 'release') }}
+      BUILD_DIR: ${{ format('build/{0}-msvc', inputs.build_type || 'release') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1206,7 +1224,7 @@ jobs:
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries.
+      # clang-cl uses the MSVC headers and libraries.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -1224,8 +1242,8 @@ jobs:
       - name: Install ccache
         run: scripts/ci/install-ccache-windows.sh x86_64
 
-      # The environment job saved this key for the same commit. Only that job
-      # saves it, so the two matrix entries do not race on one key.
+      # The environment job saved this key for the same commit, and only that
+      # job saves it.
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
         uses: actions/cache/restore@v6
@@ -1246,7 +1264,8 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
-        run: scripts/ci/ccache-remote.sh pull windows-x86_64-${{ matrix.compiler }}${CCACHE_SUFFIX} ~/.ccache
+        id: restore-ccache
+        run: scripts/ci/ccache-remote.sh pull windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
       - name: Install the MSYS2 UCRT64 toolchain
@@ -1285,10 +1304,13 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
-        run: scripts/ci/ccache-remote.sh push windows-x86_64-${{ matrix.compiler }}${CCACHE_SUFFIX} ~/.ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: scripts/ci/ccache-remote.sh push windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
       # crashed send their PDB.
@@ -1307,15 +1329,14 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-msvc-crash-dumps-${{ matrix.compiler }}
+          name: windows-msvc-crash-dumps-clang-cl
           path: crash-dumps/
           if-no-files-found: ignore
           retention-days: 7
 
-  # The Windows arm64 environment: the windows-arm64-msvc store. cl.exe and
-  # clang-cl record a different compiler in the curl package id, so this job
-  # resolves both id sets once and saves the store. The test matrix below
-  # restores that store. Boost, cvc5, curl and Spot build from source in the
+  # The Windows arm64 environment: the windows-arm64-msvc store. This job
+  # resolves the clang-cl packages once and saves the store, which the test
+  # job below restores. Boost, cvc5, curl and Spot build from source in the
   # first run on this runner.
   windows-arm64-msvc-store:
     name: Windows arm64 · environment
@@ -1344,11 +1365,11 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@v6
 
       # The -all presets configure the binding, so configure needs the venv
-      # interpreter. It needs no cl.exe, so it runs before the dev prompt.
+      # interpreter. It needs no MSVC, so it runs before the dev prompt.
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries. The action
+      # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -1389,10 +1410,6 @@ jobs:
         shell: cmd
         run: C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-clang-aarch64-toolchain make diffutils"
 
-      - name: Resolve the cl.exe store packages
-        if: needs.guard.outputs.tier == 'full'
-        run: ./dev preset release-msvc-cl-arm64-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
-
       - name: Resolve the clang-cl store packages
         run: ./dev preset release-msvc-arm64-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
@@ -1407,10 +1424,8 @@ jobs:
             !~/.tau/store/*/*.staging-*
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
-  # The name holds no matrix value: GitHub appends (cl) or (clang-cl) itself,
-  # and a skipped job shows no unexpanded template.
   windows-arm64-msvc:
-    name: Windows arm64 · tests
+    name: Windows arm64 · tests (clang-cl)
     needs: [guard, windows-arm64-msvc-store]
     runs-on: windows-11-arm
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
@@ -1425,12 +1440,8 @@ jobs:
       TAU_BUILD_JOBS: 4
       # the objects of one compiler, with their CodeView info
       CCACHE_MAXSIZE: 3G
-      PRESET: ${{ format(matrix.compiler == 'clang-cl' && '{0}-msvc-arm64-all' || '{0}-msvc-cl-arm64-all', inputs.build_type || 'release') }}
-      BUILD_DIR: ${{ format(matrix.compiler == 'clang-cl' && 'build/{0}-msvc-arm64' || 'build/{0}-msvc-cl-arm64', inputs.build_type || 'release') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: ${{ fromJSON(needs.guard.outputs.msvc) }}
+      PRESET: ${{ format('{0}-msvc-arm64-all', inputs.build_type || 'release') }}
+      BUILD_DIR: ${{ format('build/{0}-msvc-arm64', inputs.build_type || 'release') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1443,7 +1454,7 @@ jobs:
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries. The action
+      # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -1462,8 +1473,8 @@ jobs:
       - name: Install ccache
         run: scripts/ci/install-ccache-windows.sh aarch64
 
-      # The environment job saved this key for the same commit. Only that job
-      # saves it, so the two matrix entries do not race on one key.
+      # The environment job saved this key for the same commit, and only that
+      # job saves it.
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
         uses: actions/cache/restore@v6
@@ -1484,7 +1495,8 @@ jobs:
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
-        run: scripts/ci/ccache-remote.sh pull windows-aarch64-${{ matrix.compiler }}${CCACHE_SUFFIX} ~/.ccache
+        id: restore-ccache
+        run: scripts/ci/ccache-remote.sh pull windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
       - name: Install the MSYS2 CLANGARM64 toolchain
@@ -1523,10 +1535,13 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
-        run: scripts/ci/ccache-remote.sh push windows-aarch64-${{ matrix.compiler }}${CCACHE_SUFFIX} ~/.ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: scripts/ci/ccache-remote.sh push windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
       # crashed send their PDB.
@@ -1545,7 +1560,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-arm64-msvc-crash-dumps-${{ matrix.compiler }}
+          name: windows-arm64-msvc-crash-dumps-clang-cl
           path: crash-dumps/
           if-no-files-found: ignore
           retention-days: 7
@@ -1642,6 +1657,7 @@ jobs:
       # The node and browser jobs compile the same wasm objects, so they share
       # one cache in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -1678,9 +1694,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache
@@ -1724,6 +1743,7 @@ jobs:
       # The node and browser jobs compile the same wasm objects, so they share
       # one cache in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -1747,9 +1767,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache

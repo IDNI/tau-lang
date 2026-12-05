@@ -519,9 +519,11 @@ static size_t count_of(const report& rep, std::string_view name) {
 
 TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 
-	// decided by the data game
+	// decided by the data game: the response o1 = i1 relates two streams, so
+	// the atoms are not independent propositions, whose abstraction alone
+	// would decide (decide_ltl_aba_realizable) with no game to reuse
 	const char* request_granted = "(G(F(i1[t]:bv[1] = 0))) -> "
-		"G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))";
+		"G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = i1[t]:bv[1]))";
 
 	TEST_CASE("[EXEC-SC-01] the self-check does not solve the data game "
 		"of the verdict again" * doctest::skip(!ltlsynt_available()))

@@ -23,8 +23,9 @@ if(POLICY CMP0190)
 	cmake_policy(SET CMP0190 NEW)
 endif()
 
-# tau-testnet needs Python 3.14, and nanobind must come from that same
-# interpreter: a configure that takes nanobind from another Python links a
+# tau-testnet needs Python 3.14, the default; 3.15 builds too, with a 3.15
+# interpreter (./dev dep-python-venv -DTAU_PYTHON_VERSION=3.15). nanobind must
+# come from that same interpreter: a configure that takes nanobind from another Python links a
 # different version into one module.
 set(TAU_PYTHON_VERSION "3.14" CACHE STRING
 	"Python version the nanobind binding builds against")
@@ -221,7 +222,7 @@ if(BUILD_TESTING)
 		"${CMAKE_SOURCE_DIR}/tests/bindings/python/test_*.py")
 	set(_tau_python_test_env
 		"TAU_PYTHON_MODULE_DIR=$<TARGET_FILE_DIR:${TAU_PYTHON_BINDING_MODULE}>")
-	# The library probes TAU_SPOT_BIN after PATH, and a store Spot is only there.
+	# The library probes TAU_SPOT_BIN before PATH, and a store Spot is only there.
 	if(TAU_SPOT_BIN)
 		list(APPEND _tau_python_test_env "TAU_SPOT_BIN=${TAU_SPOT_BIN}")
 	endif()

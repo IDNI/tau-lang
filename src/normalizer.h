@@ -584,6 +584,21 @@ result<tref> normalizer(tref fm);
 template <NodeType node, bool normalize_scopes = true>
 result<tref> normalize_temporal_quantifiers(tref fm);
 
+/**
+ * @brief Whether the temporal layer of @p fm is left as written, for the
+ * LTL pipeline to read: @p fm has a U, R, W, S or T, a path quantifier or
+ * a semantic negation, or an always or sometimes over another temporal
+ * operator while every stream is read at step t (no lookback, no fixed
+ * step, no time constraint).
+ *
+ * `normalize_temporal_quantifiers` returns such a formula unchanged, and
+ * `normalize_with_temp_simp` does not read its temporal layer as a DNF.
+ * @tparam node Tree node type.
+ * @param fm Formula to inspect.
+ */
+template <NodeType node>
+bool temporal_layer_left_as_written(tref fm);
+
 } // namespace idni::tau_lang
 
 #include "normalizer.tmpl.h"

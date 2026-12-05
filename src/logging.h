@@ -253,12 +253,7 @@ inline size_t log_max_nodes = 10000;
 /// @brief Alias of `TAU_LOG_LINE_PATH`.
 #define LOG_LINE_PATH            TAU_LOG_LINE_PATH
 /// @brief Streams "<file>:<line> "; use as `LOG_TRACE << LOG_LINE << "message";`.
-// cl.exe has no __FILE_NAME__, so it prints the full path instead.
-#if defined(_MSC_VER)
-#define TAU_LOG_LINE             __FILE__ << ":" << __LINE__ << " "
-#else
 #define TAU_LOG_LINE             __FILE_NAME__ << ":" << __LINE__ << " "
-#endif
 /// @brief Alias of `TAU_LOG_LINE`.
 #define LOG_LINE                 TAU_LOG_LINE
 
@@ -528,10 +523,17 @@ struct logging {
 		// them to stderr so a failure is visible even when stdout is
 		// captured/redirected, and so the process's observable output
 		// stream stays clean.
+		// Each record is flushed as it is written: the engine shares the
+		// process's stdout with its host (the Python module's caller), and
+		// a record left in std::cout's buffer was later written in pieces,
+		// with the host's own lines landing inside one, and its end lost
+		// when the process exited.
 		add_console_log(std::cout, keywords::format = formatter,
-			keywords::filter = severity < trivial::warning);
+			keywords::filter = severity < trivial::warning,
+			keywords::auto_flush = true);
 		add_console_log(std::cerr, keywords::format = formatter,
-			keywords::filter = severity >= trivial::warning);
+			keywords::filter = severity >= trivial::warning,
+			keywords::auto_flush = true);
  	}
 
 	/// @brief Severity-and-channel logger, thread-safe unless Boost.Log is

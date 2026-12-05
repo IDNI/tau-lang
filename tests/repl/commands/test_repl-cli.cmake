@@ -114,6 +114,18 @@ add_raw_repl_test(cli-stream_file_bad_value_fails
 	"printf 'xyz\\n' > cli_bad_in.txt && printf 'i1 : bv[8] := in file(\"cli_bad_in.txt\").\\no1 : bv[8] := out console.\\nalways o1[t] = i1[t].\\n' > cli_bad_in.tau && ${TAU_RUN} cli_bad_in.tau -q < /dev/null; r=$?; rm -f cli_bad_in.txt cli_bad_in.tau; echo rc=$r"
 	"failed to parse the input value[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
 
+# The same holds for a run of the REPL, where no prompt can ask a file for
+# the value again: the error is printed, and --error-quits exits with 1.
+add_raw_repl_test(cli-repl_run_file_bad_value_fails
+	"printf '5\\nxyz\\n7\\n' > cli_bad_in2.txt && printf 'i1 : bv[8] := in file(\"cli_bad_in2.txt\").\\no1 : bv[8] := out console.\\nrun 3 steps always o1[t] = i1[t]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_bad_in2.txt; echo rc=$r"
+	"failed to parse the input value[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
+# Also when a console value was asked in the same step: the bad row is the
+# file's, so the console value is not asked again. It was, and the file's
+# next row was read in place of the bad one: o1[0] := 7, rc=0.
+add_raw_repl_test(cli-repl_run_file_bad_value_beside_a_console_input_fails
+	"printf 'bad\\n2\\n' > cli_bad_in3.txt && printf 'i2 : bv[8] := in file(\"cli_bad_in3.txt\").\\nrun 2 steps always o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8]\\n5\\n5\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_bad_in3.txt; echo rc=$r"
+	"failed to parse the input value[^~]*rc=1" FAIL_REGEX "o1\\[0\\] := " REQUIRES hostfs bv)
+
 # A file holds a value that reads back as an input, whatever the console shows.
 add_raw_repl_test(cli-highlighting_stays_out_of_output_files
 	"printf 'F.\\n' > cli_hl_in.txt && printf 'i1 : tau := in file(\"cli_hl_in.txt\").\\no1 : tau := out file(\"cli_hl_out.txt\").\\nalways o1[t] = i1[t].\\n' > cli_hl.tau && ${TAU_RUN} --highlighting on cli_hl.tau -q < /dev/null > /dev/null 2>&1; cat -v cli_hl_out.txt; rm -f cli_hl_in.txt cli_hl_out.txt cli_hl.tau"
@@ -127,6 +139,12 @@ add_raw_repl_test(cli-missing_input_keeps_output_file
 add_raw_repl_test(cli-input_and_output_on_one_file_refused
 	"echo 1 > cli_io.txt && printf 'i1 : bv[8] := in file(\"cli_io.txt\").\\no1 : bv[8] := out file(\"./cli_io.txt\").\\nalways o1[t] = i1[t].\\n' > cli_io.tau && ${TAU_RUN} cli_io.tau -q < /dev/null; cat cli_io.txt; rm -f cli_io.txt cli_io.tau"
 	"an input and an output stream name the same file[^~]*1" NO_FAIL_REGEX REQUIRES hostfs)
+# An update that adds an input and an output on one file is refused, and
+# the file keeps its contents: the check reads the update's own inputs, not
+# only the run's.
+add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
+	"printf 'keep me\\n' > cli_upd_io.txt && printf 'i5 : bv[8] := in file(\"cli_upd_io.txt\").\\no5 : bv[8] := out file(\"cli_upd_io.txt\").\\nrun 2 steps u[t] = i1[t]\\n(o5[t]:bv[8] = i5[t]:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io.txt); rm -f cli_upd_io.txt"
+	"no update was performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
 
 # The first read of an input file takes its first row, and each step after it
 # has a row of its own: step 1 ignores i1, so row 1 is skipped with it.

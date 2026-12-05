@@ -484,6 +484,11 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_minimize_strategy,
 			"Merge the bisimilar states of each strategy ltlsynt "
 			"returns (--ltl-minimize-strategy); off by default." },
+		{ "set_ltl_verify_strategy",
+			&tau_api::set_ltl_verify_strategy,
+			"Check each strategy ltlsynt returns against its formula "
+			"and ask its other constructions when it does not satisfy "
+			"it (--ltl-verify-strategy); off by default." },
 		{ "set_step_definitional_propagation",
 			&tau_api::set_step_definitional_propagation,
 			"Propagate the constants a step formula determines "
@@ -947,7 +952,12 @@ NB_MODULE(tau, m) {
 		{
 			raise_if_init_failed();
 			if (tau_api::released(i)) return released_result();
-			return to_py_result(tau_api::step(i, inputs));
+			// interactive=false, as the ctypes and JS bindings pass: the
+			// pause when auto_continue is off is for the CLI's prompt. A
+			// caller of this binding runs its own loop, and the paused
+			// step had advanced time and dropped its outputs.
+			return to_py_result(tau_api::step(i, inputs,
+				/*interactive=*/false));
 		}, "interpreter"_a, "inputs"_a,
 		"Step the interpreter with given inputs. "
 		"Returns a result carrying the value and report.");
@@ -956,7 +966,10 @@ NB_MODULE(tau, m) {
 		[](interpreter_t& i) {
 			raise_if_init_failed();
 			if (tau_api::released(i)) return released_result();
-			return to_py_result(tau_api::step(i));
+			// noninteractive, as the overload with inputs: it reads the
+			// inputs from the remapped streams, and a pause would drop
+			// the outputs of a step that had advanced time
+			return to_py_result(tau_api::step_noninteractive(i));
 		}, "interpreter"_a,
 		"Step the interpreter without inputs (uses remapped streams). "
 		"Returns a result carrying the value and report.");

@@ -630,12 +630,24 @@ inline std::string box_platform(const std::filesystem::path& sdk_dir) {
 	return line;
 }
 
-// The package that carries a platform's box: the native box is `tau-sdk`, a
-// cross one `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
-// `tau-sdk-linux-arm64`, named by the store target.
+// The package that carries a platform's box: the native box is `tau-sdk`
+// (`tau-sdk-gcc` for the gcc family), a cross one
+// `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
+// `tau-sdk-linux-arm64`, named by the store target. With no platform named,
+// the box is the one of the family that built this tau.
 inline std::string sdk_package_suffix(const std::string& platform) {
+	if (platform.empty()) {
+#if defined(__linux__) && defined(__GNUC__) && !defined(__clang__)
+		return "-gcc";
+#else
+		return {};
+#endif
+	}
 	// A native MSVC box needs no suffix, on x86_64 and on arm64 alike.
 	if (platform.find("-msvc") != std::string::npos) return {};
+	if (platform.size() >= 4
+		&& platform.compare(platform.size() - 4, 4, "-gcc") == 0)
+		return "-gcc";
 	if (platform.size() >= 4
 		&& platform.compare(platform.size() - 4, 4, "-w64") == 0)
 		return "-windows-x86_64-mingw";
@@ -787,7 +799,9 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 			: platform) + "; install tau-sdk"
 		+ compile_detail::sdk_package_suffix(platform)
 		+ " or build it with ./dev preset "
-		+ (platform.empty() ? std::string("release") : platform));
+		+ (platform.empty()
+			? "release" + compile_detail::sdk_package_suffix(platform)
+			: platform));
 #endif
 }
 

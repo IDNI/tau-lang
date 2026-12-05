@@ -9,10 +9,10 @@
 
 namespace idni::tau_lang {
 
-template<typename B, auto o> struct bdd_handle;
+template<typename B, bdd_options o> struct bdd_handle;
 /// Shared pointer to the interned handle of a BDD over leaf algebra @p B
 /// with engine options @p o; the value type the BDD-backed algebras use.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 using hbdd = sp<bdd_handle<B, o>>;
 
 // --- Custom operators for hbdd ---
@@ -24,76 +24,76 @@ using hbdd = sp<bdd_handle<B, o>>;
 // &, | and ~ forward to the handle members below, and both + and ^
 // denote symmetric difference (xor), built from &, | and ~.
 /// Three-way comparison of the wrapped handles (their bdd_ref contents).
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 auto operator<=> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return *x <=> *y;
 }
 /// Less-than over the wrapped handles.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 auto operator< (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) < 0;
 }
 /// Less-or-equal over the wrapped handles.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 auto operator<= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) <= 0;
 }
 /// Greater-than over the wrapped handles.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 auto operator> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) > 0;
 }
 /// Greater-or-equal over the wrapped handles.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 auto operator>= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) >= 0;
 }
 /// Equality of the wrapped handles; asserts that equal contents means
 /// the same interned handle.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 auto operator== (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	assert((&*x == &*y) == (x->b == y->b));
 	return *x == *y;
 }
 /// Negation of `x == y`.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 auto operator!= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return !(x == y);
 }
 // --------------------------------
 
 /// Whether @p x is the constant one (@p b true) or zero (@p b false).
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 bool operator==(const hbdd<B, o>& x, bool b) {
 	return b ? x->is_one() : x->is_zero();
 }
 
 /// Conjunction; forwards to `bdd_handle::operator&`.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 hbdd<B, o> operator&(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return (*x) & y;
 }
 
 /// Disjunction; forwards to `bdd_handle::operator|`.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 hbdd<B, o> operator|(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return (*x) | y;
 }
 
 /// Symmetric difference (xor), built from &, | and ~.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 hbdd<B, o> operator+(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return (y & ~x) | (x & ~y);
 }
 
 /// Symmetric difference; same as `x + y`.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 hbdd<B, o> operator^(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return x + y;
 }
 
 /// Complement; forwards to `bdd_handle::operator~`.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
 
 /** Shared-pointer handle over the static bdd<B, o> engine -- the public
@@ -107,7 +107,7 @@ hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
  * the constants decode to the sentinel node, which Mn keys, so Mb
  * stays empty and the leaf shortcuts of & are unnecessary.
  */
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 struct bdd_handle {
 	static constexpr bool is_bool = std::is_same_v<B, Bool>;
 	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
@@ -419,7 +419,7 @@ template<typename B> B get_zero() requires is_sp<B> {
 /// sentinel node (children pointing at the constant itself) in place of
 /// a leaf value, so constant references decode to a node like any
 /// other.
-template<typename B, auto o = bdd_options::create()> void bdd_init() {
+template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
 	using engine = bdd<B, o>;
 
@@ -438,7 +438,6 @@ template<typename B, auto o = bdd_options::create()> void bdd_init() {
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(engine::T);
 }
 
-// ...auto o> fails to build here
 /// Runs bdd_init<B, o>() for the engine's static initializer.
 template<typename B, bdd_options o>
 bdd<B, o>::initializer::initializer() {
@@ -448,7 +447,7 @@ bdd<B, o>::initializer::initializer() {
 /// Prints @p f as `1`, `0`, or its DNF clauses joined by ` | `, each clause
 /// an optional `{constant}` followed by its literals (`x` or `x'`) by name
 /// from var_dict; a literal whose name var_dict cannot give is omitted.
-template<typename B, auto o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';

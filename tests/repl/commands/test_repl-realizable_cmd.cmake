@@ -2,6 +2,23 @@
 
 include(add_repl_test)
 
+# Over atoms that each test a stream of their own (x = c, x != c, x' = c),
+# the abstraction is exact and ltlsynt's verdict needs no data game, whose
+# regions grow with every atom: eight response properties took over a minute.
+add_repl_test(realizable_cmd-independent_props-eight_responses_sat
+	"sat ((((((((G ((o1[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1])))) && (G ((o3[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((o5[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((o7[t]:bv[1] = {1}:bv[1]) -> (F (o8[t]:bv[1] = {1}:bv[1]))))) && (G ((o9[t]:bv[1] = {1}:bv[1]) -> (F (o10[t]:bv[1] = {1}:bv[1]))))) && (G ((o11[t]:bv[1] = {1}:bv[1]) -> (F (o12[t]:bv[1] = {1}:bv[1]))))) && (G ((o13[t]:bv[1] = {1}:bv[1]) -> (F (o14[t]:bv[1] = {1}:bv[1]))))) && (G ((o15[t]:bv[1] = {1}:bv[1]) -> (F (o16[t]:bv[1] = {1}:bv[1])))))"
+	": T" TIMEOUT 60 REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-independent_props-seven_requests
+	"realizable (((((((G ((i1[t]:bv[1] = {1}:bv[1]) -> (F (o1[t]:bv[1] = {1}:bv[1])))) && (G ((i2[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1]))))) && (G ((i3[t]:bv[1] = {1}:bv[1]) -> (F (o3[t]:bv[1] = {1}:bv[1]))))) && (G ((i4[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((i5[t]:bv[1] = {1}:bv[1]) -> (F (o5[t]:bv[1] = {1}:bv[1]))))) && (G ((i6[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((i7[t]:bv[1] = {1}:bv[1]) -> (F (o7[t]:bv[1] = {1}:bv[1])))))"
+	": T" TIMEOUT 60 REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-independent_props-unrealizable
+	"realizable (G (o1[t]:bv[1] = {1}:bv[1])) && (F (!(o1[t]:bv[1] = {1}:bv[1])))"
+	": F" REQUIRES ltlsynt)
+# two streams in one atom: the data game still decides
+add_repl_test(realizable_cmd-independent_props-related_streams_unchanged
+	"realizable (G (o1[t]:bv[2] = i1[t]:bv[2])) && (G (F (o1[t]:bv[2] != {0}:bv[2])))"
+	": F" REQUIRES ltlsynt)
+
 # the realizable command checks if a Tau specification is realizable and
 # prints T or F
 add_repl_test(realizable_cmd-t "realizable T" ": T")
@@ -148,6 +165,18 @@ add_repl_test(realizable_cmd-fixed_step_under_f-g_contradicts
 add_repl_test(realizable_cmd-fixed_step_under_f-g_agrees
 	"realizable F(o1[2]:sbf = 1) && G(o1[t]:sbf = 1)" ": T"
 	FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
+# ltlsynt's default construction (lar) needs more acceptance sets than Spot
+# allows for this formula, which goes to ltlsynt as written (it has U), and
+# exits without a verdict; asked again with acd, ltlsynt decides it. A
+# construction asked for with ltl-synth-algo is kept.
+set(_overflow "((T U (G (o1[t]:bv[1] = {0}:bv[1]))) || ((G (T U (o1[t]:bv[1] = {1}:bv[1]))) <-> ((T U (o2[t]:bv[1] = {0}:bv[1])) <-> (G (o2[t]:bv[1] = o1[t]:bv[1])))))")
+add_repl_test(realizable_cmd-default_construction_overflow
+	"realizable ${_overflow}" ": T" FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-default_construction_overflow-sat
+	"sat ${_overflow}" ": T" FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-default_construction_overflow-lar_kept
+	"set ltl-synth-algo lar. realizable ${_overflow}" "UNKNOWN"
+	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_no_loopback "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t] = 0))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_tau "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv "realizable (sometimes (o1[t]:bv[4] = o1[t-2] || o2[t] = 0))." ": T" REQUIRES ltlsynt)
@@ -1028,3 +1057,61 @@ add_repl_test(realizable_cmd-data_game_small_type_equalities
 add_repl_test(realizable_cmd-data_game_many_props
 	"realizable G(F(o1[t]:bv[8] = i1[t]:bv[8])) && G(i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {1}:bv[8]) && G(i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] != {2}:bv[8]) && G(i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] != {3}:bv[8]) && G(i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] != {4}:bv[8]) && G(i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] != {5}:bv[8]) && G(i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] != {6}:bv[8]) && G(i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] != {7}:bv[8]) && G(i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] != {8}:bv[8]) && G(i1[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] != {9}:bv[8]) && G(i1[t]:bv[8] = {10}:bv[8] -> o1[t]:bv[8] != {10}:bv[8]) && G(i1[t]:bv[8] = {11}:bv[8] -> o1[t]:bv[8] != {11}:bv[8]) && G(i1[t]:bv[8] = {12}:bv[8] -> o1[t]:bv[8] != {12}:bv[8]) && G(i1[t]:bv[8] = {13}:bv[8] -> o1[t]:bv[8] != {13}:bv[8]) && G(i1[t]:bv[8] = {14}:bv[8] -> o1[t]:bv[8] != {14}:bv[8]) && G(i1[t]:bv[8] = {15}:bv[8] -> o1[t]:bv[8] != {15}:bv[8]) && G(i1[t]:bv[8] = {16}:bv[8] -> o1[t]:bv[8] != {16}:bv[8])"
 	"UNREALIZABLE \\(data game\\)" ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt)
+
+# The self-check of a realizable sbf verdict plays the data game's strategy,
+# and decoding a step's values substitutes the values decided so far into
+# the disequalities still to solve. One the substitution decided (true or
+# false) was read as a disequality by the atomless solver, which crashed.
+add_repl_test(realizable_cmd-sbf_decode_atom_decided_by_earlier_values
+	"realizable G (F (((o1[t]:sbf | i1[t]:sbf) & (o2[t]:sbf)') != ((o1[t]:sbf)' | o2[t]:sbf)))"
+	": T" FAIL_REGEX "Segmentation|Aborted|core dumped|Error" REQUIRES ltlsynt)
+# An uninterpreted constant is one value for the whole run, chosen before
+# the first input (README "Parameters"). Under a liveness part the game
+# chose it anew at every step, and these were answered T.
+add_repl_test(realizable_cmd-constant_is_one_value
+	"realizable (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_is_one_value_under_sometimes
+	"realizable (always o1[t]:sbf = <:c>) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_cannot_alternate
+	"realizable (G (o1[t]:sbf = <:c>)) && (G (F (o1[t]:sbf = 0))) && (G (F (o1[t]:sbf != 0)))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_of_type_tau_is_one_value
+	"realizable (G (o1[t]:tau = <:c>)) && (F (o1[t]:tau = 0)) && (F (o1[t]:tau = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-two_constants_are_one_value_each
+	"realizable (G (o1[t]:sbf = <:c>)) && (G (o2[t]:sbf = <:d>)) && (F (o1[t]:sbf = 0)) && (F (o2[t]:sbf = 1)) && (F (o1[t]:sbf = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# a lookback elsewhere starts the always part at step 1; the constant is
+# still one value from before step 0
+add_repl_test(realizable_cmd-constant_is_one_value_beside_a_lookback
+	"realizable (G (o2[t]:sbf = o2[t-1]:sbf)) && (F ((o1[t]:sbf = <:c>) && (<:c> = 0))) && (F ((o1[t]:sbf = <:c>) && (<:c> = 1)))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# what one value can do is still realizable
+add_repl_test(realizable_cmd-constant_one_value_suffices
+	"realizable (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
+	": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-two_constants_may_differ
+	"realizable (G (o1[t]:sbf = <:c>)) && (G (o2[t]:sbf = <:d>)) && (F (o1[t]:sbf != o2[t]:sbf))"
+	": T" REQUIRES ltlsynt)
+# the value is chosen before the first input: o1[0] = i1[0] needs it
+# after; F over another output only sends the spec to the game
+add_repl_test(realizable_cmd-constant_is_chosen_before_the_input
+	"realizable (G (o1[t]:sbf = <:c>)) && (o1[0]:sbf = i1[0]:sbf) && (F (o2[t]:sbf = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_after_the_input_control
+	"realizable (G (o1[t]:sbf = i1[t]:sbf)) && (F (o2[t]:sbf = 1))"
+	": T" REQUIRES ltlsynt)
+# run plays the constant too; it stopped at step 0 with "write: the output
+# key is not an io variable"
+add_repl_test(realizable_cmd-run_holds_the_constant
+	"o1:sbf := out console. run 3 steps (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))."
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
+	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
+# A revision of a run the data game plays cannot choose a constant of its
+# own: it is skipped. Accepted, o91 changed value: 1, 0, 0.
+add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped
+	"no update was performed"
+	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o91\\[[0-9]+\\] :=|rror" REQUIRES ltlsynt)

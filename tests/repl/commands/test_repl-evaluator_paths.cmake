@@ -154,6 +154,13 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
 		"UNKNOWN: the synthesis backend failed"
 		FAIL_REGEX ": T|Aborted|core dumped")
+	# spot-bin comes before PATH: the failing stub on PATH is not run
+	if(TAU_SPOT_BIN AND NOT WIN32)
+		add_raw_repl_test(evaluator_paths-spot_bin_before_path
+			"PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
+			": T"
+			FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES ltlsynt)
+	endif()
 	add_raw_repl_test(evaluator_paths-ltlsynt_not_executable
 		"d=$(mktemp -d) && printf '#!/bin/sh\\nexit 0\\n' > $d/ltlsynt && chmod 644 $d/ltlsynt && TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=$d ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\"; r=$?; rm -rf $d; exit $r"
 		"UNKNOWN: the synthesis backend failed"
@@ -244,16 +251,23 @@ add_raw_repl_test(evaluator_paths-compile_output_is_a_directory
 # <prefix>/lib/tau/sdk, under a multiarch lib dir, for a --preset by the
 # box's own folder, by the platform's build tree beside the binary, or by
 # the platform marker of a flat box. A marker naming another platform is no
-# box for the preset. Each case runs a link of tau inside a fake prefix.
+# box for the preset, and with no box the error names the package of tau's
+# own family and its preset. Each case runs a link of tau inside a fake prefix.
 if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 	set(_ep_tau "$<TARGET_FILE:${TAU_EXECUTABLE_NAME}>")
+	# With no platform named, the package is the box of tau's own family.
+	set(_ep_family "")
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		set(_ep_family "-gcc")
+	endif()
 	foreach(_case
 			"installed_box||lib/tau/sdk/box/lib/cmake/Tau|true|compiled: "
 			"multiarch_box||lib/x86_64-linux-gnu/tau/sdk/box/lib/cmake/Tau|true|compiled: "
 			"preset_multiarch_box|--preset release|lib/x86_64-linux-gnu/tau/sdk/release/lib/cmake/Tau|true|compiled: "
 			"preset_platform_tree|--preset release|release/sdk|true|compiled: .*sdk=[^\n]*/release/sdk"
 			"preset_marked_box|--preset release|bin/cmake/Tau|printf 'release\\r\\n' > $d/bin/cmake/Tau/cmake/tau-this-platform.txt|compiled: "
-			"preset_box_marked_for_another_platform|--preset release|bin/cmake/Tau|printf 'debug\\n' > $d/bin/cmake/Tau/cmake/tau-this-platform.txt|no SDK for release. install tau-sdk or build it with ./dev preset release")
+			"preset_box_marked_for_another_platform|--preset release|bin/cmake/Tau|printf 'debug\\n' > $d/bin/cmake/Tau/cmake/tau-this-platform.txt|no SDK for release. install tau-sdk or build it with ./dev preset release"
+			"no_box||unused|true|no SDK for this platform. install tau-sdk${_ep_family} or build it with ./dev preset release${_ep_family}")
 		string(REPLACE "|" ";" _case "${_case}")
 		list(GET _case 0 _what)
 		list(GET _case 1 _preset)

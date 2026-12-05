@@ -471,6 +471,18 @@ inline bool pretty_printer_indenting    = false;
 /// Single-character variables (`api::set_charvar`).
 // Without charvar `xy` is one variable, so a conjunction always prints `&`.
 inline bool pretty_printer_charvar      = true;
+/// Print the type of every variable that is not a stream (`ex b1:bv[1] ...`),
+/// so that the text reads back with the types it has: an unsat core handed
+/// to a caller. A stream prints its type anyway.
+inline bool pretty_printer_all_types   = false;
+/// Turns pretty_printer_all_types on for its scope.
+struct print_all_types_scope {
+	bool saved = pretty_printer_all_types;
+	print_all_types_scope() { pretty_printer_all_types = true; }
+	~print_all_types_scope() { pretty_printer_all_types = saved; }
+	print_all_types_scope(const print_all_types_scope&) = delete;
+	print_all_types_scope& operator=(const print_all_types_scope&) = delete;
+};
 
 /** @internal @copydoc tree::print @endinternal */
 template <NodeType node>
@@ -483,6 +495,36 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	std::unordered_set<tref> wraps, indented, highlighted;
 	char last_written_char = 0;
 	bool type_printed = false;
+	// pretty_printer_all_types: for each atom (`=`, `<`, ...) being
+	// printed, whether something in it already carries the type (a typed
+	// stream or variable, a `{ ... }` constant or a `:type`). A typed 0 or
+	// 1 in such an atom is printed without its type, since inference gives
+	// it the type of the rest of the atom: `o1[t]:bv[1] = 1`, not
+	// `o1[t]:bv[1] = 1:bv[1]`.
+	std::vector<bool> atom_typed;
+	auto is_atom = [](size_t nt) {
+		switch (nt) {
+			case bf_interval: case bf_eq: case bf_neq: case bf_lt:
+			case bf_nlt: case bf_lteq: case bf_nlteq: case bf_gt:
+			case bf_ngt: case bf_gteq: case bf_ngteq: return true;
+			default: return false;
+		}
+	};
+	auto carries_type = [&](tref r) {
+		std::vector<tref> todo{ r };
+		while (!todo.empty()) {
+			const auto& n = get(todo.back());
+			todo.pop_back();
+			if (n.is(ba_constant) || n.is(typed)) return true;
+			if (n.is(variable)) {
+				const size_t ty = n.get_ba_type();
+				if (ty && !is_untyped<node>(ty)
+					&& !is_tau_type<node>(ty)) return true;
+			}
+			for (tref c : n.children()) todo.push_back(c);
+		}
+		return false;
+	};
 	// the output position right after the last type, which outlives
 	// type_printed: closing a bf_and clears that one
 	size_t written = 0, type_end = 0;
@@ -700,6 +742,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		// t.print_in_line(std::cerr << "<") << ">";
 #endif
 		if (inc_indent(nt)) indented.insert(ref);
+		if (pretty_printer_all_types && is_atom(nt))
+			atom_typed.push_back(carries_type(ref));
 		if (syntax_highlight(nt)) highlighted.insert(ref);
 
 		// track the position of the child for on_between
@@ -1073,6 +1117,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			  << " "      << node::name(pnt) << "]";
 #endif
 		// t.print_tree( << "leaving: ") << "\n";
+		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
 		switch (nt) {
 			case bf_neg:            out("'");
 						last_quant_nt = nul; break;
@@ -1092,6 +1137,44 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case ref_args:
 			case bf_min:
 			case bf_max:            out(")"); break;
+			case bf_f:
+			case bf_t: {
+				// pretty_printer_all_types: the type of a typed 0 or 1
+				// (`1:bv[2]`), which inference keeps in the node as it does
+				// for a variable. Printed without it, a core of constants
+				// only, `1+1 = 0`, reads back as tau, which has no
+				// arithmetic. The default type, tau, needs none, and
+				// neither does a constant whose atom carries the type
+				// elsewhere (atom_typed).
+				if (!pretty_printer_all_types) break;
+				if (!atom_typed.empty() && atom_typed.back()) break;
+				const size_t ty = t.get_ba_type();
+				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
+					break;
+				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
+					out(get(type_tree));
+					type_printed = true;
+				}
+				break;
+			}
+			case variable: {
+				// pretty_printer_all_types: the type of a variable that is
+				// not a stream, which inference keeps in the node and not in
+				// a `typed` child. The default type, tau, needs none.
+				if (!pretty_printer_all_types || !t.has_child()
+					|| get(t.first()).is(io_var)) break;
+				bool annotated = false;
+				for (tref c : t.children())
+					if (get(c).is(typed)) annotated = true;
+				const size_t ty = t.get_ba_type();
+				if (annotated || !ty || is_untyped<node>(ty)
+					|| is_tau_type<node>(ty)) break;
+				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
+					out(get(type_tree));
+					type_printed = true;
+				}
+				break;
+			}
 			case io_var: {
 				// Counterpart to the var_name case in on_enter above: print
 				// the dotted member suffix (if any) now that the offset

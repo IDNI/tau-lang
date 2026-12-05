@@ -95,3 +95,24 @@ add_repl_test(valid_cmd-qlt_neq-open_constant_interval "valid ex x ({0}:qlt < x:
 add_repl_test(valid_cmd-qlt_neq-closed_constant_interval "valid ex x ({0}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)" ": T")
 add_repl_test(valid_cmd-qlt_neq-open_symbolic_interval "valid a:qlt < b:qlt -> (ex x (a:qlt < x:qlt && x:qlt < b:qlt && x:qlt != c:qlt))" ": T")
 add_repl_test(valid_cmd-qlt_neq-closed_symbolic_interval "valid a:qlt < b:qlt -> (ex x (a:qlt <= x:qlt && x:qlt <= b:qlt && x:qlt != c:qlt))" ": T")
+
+# A chain of <-> over always and sometimes statements that read step t: each
+# <-> negates a conjunction, and the temporal layer's DNF grew clauses
+# reduce could not fold while the always statements of a clause were merged
+# before every reduce. Four statements took minutes; the answers come from
+# Spot (ltlfilt) on the same formulas.
+add_repl_test(valid_cmd-iff_chain_of_always_statements_is_associative
+	"valid ((((G (o1[t]:bv[1] = {1}:bv[1])) <-> (G (o2[t]:bv[1] = {1}:bv[1]))) <-> (G (o3[t]:bv[1] = {1}:bv[1]))) <-> (G (o4[t]:bv[1] = {1}:bv[1]))) <-> (((G (o1[t]:bv[1] = {1}:bv[1])) <-> (G (o2[t]:bv[1] = {1}:bv[1]))) <-> ((G (o3[t]:bv[1] = {1}:bv[1])) <-> (G (o4[t]:bv[1] = {1}:bv[1]))))"
+	": T" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_of_always_and_sometimes_is_satisfiable
+	"sat ((((G (o1[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1]))) <-> (G (o3[t]:bv[1] = {1}:bv[1]))) <-> (F (o4[t]:bv[1] = {1}:bv[1])))"
+	": T" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_of_always_and_sometimes_is_not_valid
+	"valid ((((G (o1[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1]))) <-> (G (o3[t]:bv[1] = {1}:bv[1]))) <-> (F (o4[t]:bv[1] = {1}:bv[1])))"
+	": F" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_over_two_streams_is_not_valid
+	"valid ((((G (o1[t]:bv[1] = {0}:bv[1])) || (F (o2[t]:bv[1] = {0}:bv[1]))) <-> ((G (o2[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1])))) <-> (((G (o2[t]:bv[1] = {0}:bv[1])) && (F (o2[t]:bv[1] = {0}:bv[1]))) || (G (o1[t]:bv[1] = {1}:bv[1]))))"
+	": F" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_over_two_streams_is_satisfiable
+	"sat ((((G (o1[t]:bv[1] = {0}:bv[1])) || (F (o2[t]:bv[1] = {0}:bv[1]))) <-> ((G (o2[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1])))) <-> (((G (o2[t]:bv[1] = {0}:bv[1])) && (F (o2[t]:bv[1] = {0}:bv[1]))) || (G (o1[t]:bv[1] = {1}:bv[1]))))"
+	": T" TIMEOUT 60)

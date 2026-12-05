@@ -50,6 +50,25 @@ add_repl_test(ltl_features-forward_reference_time_constraint_unsat
 add_repl_test(ltl_features-forward_reference_time_constraint_sat
 	"sat (G([t >= 2] -> o1[t+1]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0 && [t = 2]))"
 	": T")
+# The order of the conjuncts does not matter: an always clause that reads
+# fixed steps only, written first, took the anchor of the shared start and
+# the forward reference then held at step 0 too.
+add_repl_test(ltl_features-forward_reference_after_fixed_step_sat
+	"sat (o1[0]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1))"
+	": T" FAIL_REGEX ": F")
+add_repl_test(ltl_features-forward_reference_before_fixed_step_sat
+	"sat (G(o1[t+1]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
+	": T" FAIL_REGEX ": F")
+add_repl_test(ltl_features-forward_reference_after_fixed_step_unsat
+	"sat (o1[1]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1))"
+	": F" FAIL_REGEX ": T")
+add_repl_test(ltl_features-forward_reference_after_fixed_step_realizable
+	"realizable (o1[0]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1))"
+	": T" FAIL_REGEX ": F")
+add_multiline_repl_test(ltl_features-forward_reference_after_fixed_step_run
+	"o1\\[0\\] := 0\n.*o1\\[1\\] := 1"
+	STDIN "run 2 steps (o1[0]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1)).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|Error")
 add_repl_test(ltl_features-forward_reference_under_until_realizable
 	"realizable (o1[t]:bv[1] = 0) U (o1[t+1]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
@@ -120,6 +139,11 @@ add_repl_test(ltl_features-self_check_open_right_side
 add_repl_test(ltl_features-self_check_open_right_side_weak
 	"set ltl-self-check-steps 64. realizable (o1[t+1]:bv[1] = 1) W (o2[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
+# The check reads nested past operators in time linear in its steps: this one
+# took minutes at 64 steps when each `since` read its whole past again.
+add_repl_test(ltl_features-self_check_nested_since_is_fast
+	"set ltl-self-check-steps 64. realizable always ((O (((i1[t]:bv[1] = 0) S (i1[t]:bv[1] = 1)) S (i1[t]:bv[1] = 1))) T ((((i1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)) T ((o2[t]:bv[1] = 1) S (i1[t]:bv[1] = 1))) S (((i1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)) S (!(o1[t]:bv[1] = 0)))))"
+	": T" REQUIRES ltlsynt TIMEOUT 30)
 add_repl_test(ltl_features-self_check_prints_no_step_line
 	"realizable F([t >= 3])"
 	": T" FAIL_REGEX "currently no output" REQUIRES ltlsynt)
@@ -145,6 +169,12 @@ add_repl_test(ltl_features-assume_guarantee_response_realizable
 # and the verdict takes seconds, well within the timeout.
 add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients
 	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G(!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
+	": T" REQUIRES ltlsynt TIMEOUT 30)
+# The same arbiter with its exclusion written o_a = 0 || o_b = 0: over bv[1]
+# o_a = 0 is the negation of the grants' o_a = 1, and the hybrid split takes
+# it apart as it does !(o_a = 1 && o_b = 1). Kept whole, it took 86 s.
+add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spelling
+	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G((o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o4[t]:bv[1] = 0 || o5[t]:bv[1] = 0))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
 	": T" REQUIRES ltlsynt TIMEOUT 30)
 
 # `x = 0`, `x != 1` and `x = 1` of one bv[1] stream form one class, which one
@@ -253,3 +283,9 @@ add_multiline_repl_test(ltl_features-qint-weak_until_run
 add_repl_test(ltl_features-data_game_within_ltl_timeout
 	"set ltl-timeout 1. realizable F(o1[t-800]:bv[1] = 1)"
 	"UNKNOWN" REQUIRES ltlsynt bv NO_FAIL_REGEX)
+
+# The run of the check also returns the uninterpreted constants a step
+# solved; read as stream values they crashed the check.
+add_repl_test(ltl_features-self_check_skips_solved_constants
+	"realizable F (o1[t]:sbf = <:c>)"
+	": T" FAIL_REGEX "Segmentation|Aborted|core dumped" REQUIRES ltlsynt)

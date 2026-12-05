@@ -64,6 +64,18 @@ add_aiger_circuit_test(neq_of_or_and_complement
 add_aiger_circuit_test(gt_of_and
 	"G(o1[t]:bv[1] > (i1[t]:bv[1] & i2[t]:bv[1]) || i1[t]:bv[1] = 1)"
 	"\naag 2 2 0 1 0\n2\n4\n1\n")
+# A stream may be named true or false, which Spot's formula language reads
+# as constants: the export lost the input and wrote a constant output, and
+# an output so named failed. Each name is a proposition of its own now.
+add_aiger_circuit_test(input_named_true
+	"true : bv[1] := in console.\\nlamp : bv[1] := out console.\\nG(lamp[t]:bv[1] = true[t]:bv[1])"
+	"\naag 1 1 0 1 0\n2\n2\ni0 true\no0 lamp\n")
+add_aiger_circuit_test(input_named_false
+	"false : bv[1] := in console.\\nlamp : bv[1] := out console.\\nG(lamp[t]:bv[1] = false[t]:bv[1])"
+	"\naag 1 1 0 1 0\n2\n2\ni0 false\no0 lamp\n")
+add_aiger_circuit_test(output_named_true
+	"lamp : bv[1] := in console.\\ntrue : bv[1] := out console.\\nG(true[t]:bv[1] = lamp[t]:bv[1])"
+	"\naag 1 1 0 1 0\n2\n2\ni0 lamp\no0 true\n")
 add_aiger_circuit_test(gteq
 	"G(o1[t]:bv[1] >= i1[t]:bv[1])"
 	"\naag 1 1 0 1 0\n2\n1\n")
@@ -77,6 +89,12 @@ add_aiger_circuit_test(lt_unless_zero
 add_aiger_circuit_test(xor
 	"G(o1[t]:bv[1] = (i1[t]:bv[1] + i2[t]:bv[1]))"
 	"\naag [0-9]+ 2 0 1 [1-9][0-9]*\n.*o0 o1\n")
+# Streams named like the skeleton's propositions: the bit formula of the
+# atom p0 names the stream p1, which the replacement of p1 rewrote, and the
+# export lost the output p1.
+add_aiger_circuit_test(streams_named_like_propositions
+	"p0 : bv[1] := in console.\\np1 : bv[1] := out console.\\n(G (p1[t]:bv[1] = 1)) && (G ((p0[t]:bv[1] = 1) -> (F (p1[t]:bv[1] = 1))))"
+	"\naag 1 1 0 1 0\n2\n1\ni0 p0\no0 p1\n")
 
 # More than 22 atoms of one type: the k-ary consistency pass walks their
 # positive subsets instead of enumerating minimal ones. o1 = o2, o2 = {1}
@@ -114,7 +132,7 @@ add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
 # did not verify, an UNREALIZABLE answer `realizable` contradicts, and an
 # unverified machine, after which `--machine` follows `run`.
 if(NOT WIN32)
-	set(_odd_ltlsynt "PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH")
+	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	function(add_odd_aiger_test name expected)
 		add_raw_repl_test(aiger-${name}
 			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > $d/s.tau && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger $d/s.tau; r=$?; ls $d; rm -rf $d; exit $r"
@@ -130,3 +148,19 @@ if(NOT WIN32)
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endif()
+
+# Nested G and F stay as written: in DNF these fairness pairs needed more
+# acceptance sets than ltlsynt allows, and the answer was UNKNOWN.
+add_repl_test(ltl_normalization-fairness_pairs_stay_as_written
+	"realizable (((((!(G (F (i1[t]:bv[1] = {0}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1])))) && ((!(F (G ((i1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1]))))) || (G (F ((o1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1])))))) && (((!(G (F ((i2[t]:bv[1] = {0}:bv[1]) && (i2[t]:bv[1] = {1}:bv[1]))))) || (G (F (o2[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (o2[t]:bv[1] = {0}:bv[1])))) || (G (F (!(o2[t]:bv[1] = {0}:bv[1]))))))) && (((!(G (F (!(o1[t]:bv[1] = {1}:bv[1]))))) || (G (F (o1[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (i1[t]:bv[1] = {1}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1]))))))"
+	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv)
+
+# Left as written, a formula with nested G and F keeps its negations: the
+# LTL pipeline pushes them. Read as a DNF by expression_paths, !(X || Y)
+# became !X || !Y and these answers flipped.
+add_repl_test(ltl_normalization-negated_nested_disjunction_kept_whole
+	"sat !((G (F (o1[t]:bv[1] = {1}:bv[1]))) || (F (o1[t]:bv[1] = {0}:bv[1])))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt bv)
+add_repl_test(ltl_normalization-nested_implication_kept_whole
+	"valid (G ((F (o1[t]:bv[1] = {1}:bv[1])) && (o1[t]:bv[1] = {1}:bv[1]))) -> (G (o1[t]:bv[1] = {1}:bv[1]))"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)

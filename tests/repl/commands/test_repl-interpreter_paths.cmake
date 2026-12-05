@@ -88,9 +88,10 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_new_qlt_stream
 # u[t] = i1[t] holds for every value of i1, a temporal formula included: the
 # step outputs it and the run goes on. The update sometimes (always o2 = 1)
 # contradicts o2[t] = 0 and replaces it, as a pointwise revision does; only
-# the data game plays it, from step 2 on.
+# the data game plays it, from step 2 on. The update is printed as written
+# (o2 = 1) or in normal form (o2' = 0).
 add_multiline_repl_test(interpreter_paths-temporal_update_value_keeps_run
-	"u\\[1\\] *:= F always o2.*Updated specification[^\n]*F always o2\\[t\\]:tau' = 0.*o2\\[2\\] := T.*o2\\[3\\] := T"
+	"u\\[1\\] *:= F always o2.*Updated specification[^\n]*F always o2\\[t\\]:tau(' = 0| = 1).*o2\\[2\\] := T.*o2\\[3\\] := T"
 	STDIN "run 4 steps u[t] = i1[t] && o2[t] = 0.\\nF.\\nsometimes (always o2[t]:tau = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "%[0-9]+: " REQUIRES ltlsynt)
 # an until on the update stream is refused the same way, and the run goes on

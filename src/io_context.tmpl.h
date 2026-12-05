@@ -4,6 +4,8 @@
 #include "utility/term.h"
 #include "adt_parser.generated.h"
 
+#include <filesystem>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "io_context"
 
@@ -209,17 +211,27 @@ inline std::optional<std::string> file_input_stream::get() {
 }
 
 inline std::optional<std::string> file_input_stream::get(size_t time_point) {
+	// interpreter::read() stops a step at the first console stream with no
+	// value, and the REPL enters the step again once it has one: the row of
+	// this step was read then, and the next row belongs to the next step
+	if (delivered && delivered_time_point == time_point) return delivered;
 	if (!next_row) next_row = time_point;
 	while (*next_row < time_point) {
 		auto skipped = get();
 		if (!skipped || skipped->empty()) return skipped;
 	}
-	return get();
+	auto line = get();
+	if (line && !line->empty()) {
+		delivered = line;
+		delivered_time_point = time_point;
+	}
+	return line;
 }
 
 // -- file_output_stream --
 
-inline file_output_stream::file_output_stream(const std::string& filename)
+inline file_output_stream::file_output_stream(const std::string& filename,
+	bool deferred)
 	: serialized_constant_output_stream(), filename(filename)
 {
 	// See the class doc comment (io_context.h) for why /dev/stdout and
@@ -227,14 +239,62 @@ inline file_output_stream::file_output_stream(const std::string& filename)
 	// std::cerr instead of opening a private, same-file ofstream.
 	if (filename == "/dev/stdout") { shared_stream = &std::cout; return; }
 	if (filename == "/dev/stderr") { shared_stream = &std::cerr; return; }
+	if (deferred) { this->deferred = true; return; }
 	// A failed open stays on the stream: put() reports failure. make()
 	// turns that state into a report.
 	file.open(filename);
 }
 
 inline result<std::shared_ptr<file_output_stream>>
-	file_output_stream::make(const std::string& filename)
+	file_output_stream::make(const std::string& filename, bool deferred)
 {
+	namespace fs = std::filesystem;
+	// The error codes are not read: a path that does not exist sets one
+	// (libstdc++) and its type says not_found; any other failure leaves
+	// the type none or unknown, which is not deferred.
+	std::error_code ec;
+	const auto target = fs::status(filename, ec).type();
+	const auto link = fs::symlink_status(filename, ec).type();
+	// Deferred only where the check below leaves nothing behind: a regular
+	// file, or a path where nothing exists, not even a dangling link (the
+	// check would create the link's target and remove only the link).
+	const bool absent = target == fs::file_type::not_found
+		&& link == fs::file_type::not_found;
+	// A dangling link: the check below would create its target and remove
+	// only the link. Nothing is opened; the directory the target goes in
+	// must exist, and the update that commits the stream opens the file.
+	if (deferred && link == fs::file_type::symlink
+		&& target == fs::file_type::not_found)
+	{
+		result<std::shared_ptr<file_output_stream>> r;
+		fs::path to = fs::read_symlink(filename, ec);
+		if (!ec && to.is_relative())
+			to = fs::path(filename).parent_path() / to;
+		const fs::path dir = to.parent_path().empty()
+			? fs::path(".") : to.parent_path();
+		std::error_code dir_ec;
+		if (ec || !fs::is_directory(dir, dir_ec))
+			return r.with_error(code::io_error, "failed to open file",
+				{{label::name, filename}});
+		return r.with_value(
+			std::make_shared<file_output_stream>(filename, true));
+	}
+	if (deferred && filename != "/dev/stdout" && filename != "/dev/stderr"
+		&& (absent || target == fs::file_type::regular))
+	{
+		// Opening for appending changes no content.
+		bool opened = false;
+		{
+			std::ofstream check(filename, std::ios::app);
+			opened = check.is_open();
+		}
+		if (opened && absent) fs::remove(filename, ec);
+		result<std::shared_ptr<file_output_stream>> r;
+		if (!opened) return r.with_error(code::io_error,
+			"failed to open file", {{label::name, filename}});
+		return r.with_value(
+			std::make_shared<file_output_stream>(filename, true));
+	}
 	auto stream = std::make_shared<file_output_stream>(filename);
 	if (!stream->file.is_open() && !stream->shared_stream) {
 		result<std::shared_ptr<file_output_stream>> r;
@@ -265,6 +325,7 @@ inline bool file_output_stream::put(const std::string& value) {
 		*shared_stream << value << std::endl;
 		return shared_stream->good();
 	}
+	open_deferred();
 	// the cause waits for the writer, which drains the pending report
 	if (!file.is_open()) {
 		report rep;
@@ -275,6 +336,56 @@ inline bool file_output_stream::put(const std::string& value) {
 	}
 	file << value << std::endl;
 	return file.good();
+}
+
+inline bool file_output_stream::prepare_deferred() {
+	if (!deferred || prepared) return true;
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	// the file holding the stream may create: the target of a link
+	fs::path target = filename;
+	if (fs::is_symlink(filename, ec)) {
+		fs::path to = fs::read_symlink(filename, ec);
+		if (!ec) target = to.is_relative()
+			? fs::path(filename).parent_path() / to : to;
+	}
+	const bool existed = fs::exists(target, ec);
+	// appending changes no content
+	file.open(filename, std::ios::app);
+	if (!file.is_open()) {
+		file.clear();
+		return false;
+	}
+	if (!existed) created_path = target.string();
+	prepared = true;
+	return true;
+}
+
+inline void file_output_stream::commit_deferred() {
+	if (!deferred || !prepared) return;
+	std::error_code ec;
+	std::filesystem::resize_file(filename, 0, ec);
+	// not resizable (it is held, so it exists): reopen, which empties it
+	if (ec) { file.close(); file.clear(); file.open(filename); }
+	deferred = prepared = false;
+	created_path.clear();
+}
+
+inline void file_output_stream::abandon_deferred() {
+	if (!prepared) return;
+	file.close();
+	file.clear();
+	std::error_code ec;
+	if (!created_path.empty()) std::filesystem::remove(created_path, ec);
+	created_path.clear();
+	prepared = false;
+}
+
+inline void file_output_stream::open_deferred() {
+	if (!deferred) return;
+	// A failed open stays on the stream: put() reports failure.
+	if (prepare_deferred()) commit_deferred();
+	else deferred = false;
 }
 
 // -- vector_input_stream --
@@ -297,7 +408,9 @@ inline vector_input_stream::vector_input_stream(
 inline std::shared_ptr<serialized_constant_input_stream>
 	vector_input_stream::rebuild()
 {
-	return std::make_shared<vector_input_stream>(values, current);
+	auto copy = std::make_shared<vector_input_stream>(values, current);
+	copy->delivered = delivered;
+	return copy;
 }
 
 inline std::optional<std::string> vector_input_stream::get() {
@@ -308,6 +421,22 @@ inline std::optional<std::string> vector_input_stream::get() {
 	if (*current >= values->size()) return std::string{};
 	LOG_TRACE << "get/result: " << values->at(*current);
 	return values->at((*current)++);
+}
+
+inline std::optional<std::string> vector_input_stream::get(size_t time_point) {
+	// interpreter::read() stops a step at the first stream with no value,
+	// and the step is entered again once it has one: the value this step
+	// took then is its value again, and the next one belongs to the next
+	// step (as repl_pending_input_stream does for the REPL's console)
+	if (*delivered && (*delivered)->first == time_point)
+		return (*delivered)->second;
+	auto value = get();
+	if (value && !value->empty()) *delivered = std::make_pair(time_point, *value);
+	return value;
+}
+
+inline void vector_input_stream::reject(size_t time_point) {
+	if (*delivered && (*delivered)->first == time_point) delivered->reset();
 }
 
 inline void vector_input_stream::put(const std::string& value) {
@@ -837,7 +966,10 @@ typename adt_tuple_reader<node>::read_status
 	// line (a correction) -- falls through to parse fresh.
 	if (memo_time_point && *memo_time_point == time_point && !memo_ok
 		&& *line == memo_raw_line)
+	{
+		physical->reject(time_point);
 		return read_status::failed;
+	}
 
 	memo_time_point = time_point;
 	memo_raw_line = *line;
@@ -845,14 +977,19 @@ typename adt_tuple_reader<node>::read_status
 	memo_ok = false;
 	memo_report = report{};
 	auto wv = adt_parse_wire(*line);
+	// A line that fails is refused, so that a physical stream keeping a
+	// step's value for the step entered again (vector_input_stream) hands
+	// out the next line, a correction, instead.
 	if (!wv.has_value()) {
 		memo_report = std::move(wv).report();
+		physical->reject(time_point);
 		return read_status::failed;
 	}
 	std::vector<size_t> path;
 	auto valid = adt_validate_collect(shape, wv.value(), path, memo_leaves);
 	if (!valid.has_value()) {
 		memo_report = std::move(valid).report();
+		physical->reject(time_point);
 		return read_status::failed;
 	}
 	memo_ok = true;
