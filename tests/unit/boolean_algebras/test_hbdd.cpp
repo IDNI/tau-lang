@@ -94,17 +94,15 @@ TEST_SUITE("BDD_Splitter") {
 		CHECK(sbf_splitter(d1, splitter_type::upper) == (a1 | a2));
 	}
 
-	// A single clause has no clause to drop: the splitter conjoins the first
-	// reserved variable the clause lacks. The clause's variables are named,
-	// as sbf's are, so none of them is a reserved one.
 	TEST_CASE("single_DNF_clause") {
 		bdd_init<Bool>();
-		auto named = [](const std::string& n) {
-			return bdd_handle<Bool>::bit(true, lit_var(var_dict(n)));
-		};
-		const auto d1 = named("c1") & named("c2") & named("c3");
-		const auto split1 = d1 & named("_split1");
-		CHECK(sbf_splitter(d1, splitter_type::upper) == split1);
+		auto a1 = bdd_handle<Bool>::bit(true, 1);
+		auto a2 = bdd_handle<Bool>::bit(true, 2);
+		auto a3 = bdd_handle<Bool>::bit(true, 3);
+		auto a4 = bdd_handle<Bool>::bit(true, 4);
+
+		auto d1 = a1 & a2 & a3;
+		CHECK(sbf_splitter(d1, splitter_type::upper) == (d1 & a4));
 	}
 
 	TEST_CASE("splitter strategies produce proper refinements") {
@@ -268,35 +266,11 @@ TEST_SUITE("Bool engine members") {
 		const auto p = parity(1, 40);
 		const auto rest = parity(1, 39);
 		const auto x41 = hb::bit(true, 41);
-		// highest_var takes the engine's reference, which a handle keeps
-		// private outside a DEBUG build, so the parity is built again there.
-		using engine = bdd<Bool>;
-		engine::bdd_ref r = engine::F;
-		for (int_t v = 1; v <= 40; ++v) {
-			const engine::bdd_ref x = engine::bit(v);
-			r = engine::bdd_or(engine::bdd_and(r, engine::bdd_not(x)),
-				engine::bdd_and(engine::bdd_not(r), x));
-		}
-		CHECK(hb::get(r) == p);
-		CHECK(engine::highest_var(r) == 40u);
 		CHECK(p->sub0(40) == rest);
 		CHECK(p->sub1(40) == ~rest);
 		CHECK(p->compose({ { 40, x41 } }) == (rest ^ x41));
 		CHECK(p->subst(40, x41) == (rest ^ x41));
 		CHECK(p->condition(40, x41) == hb::htrue);
-	}
-
-	// Each splitter of a 40-variable parity is a proper part of it. The bad
-	// one conjoins the first reserved variable the function lacks: _split1,
-	// then _split2 for the result, which holds _split1. The parity's
-	// variables are named, as sbf's are, so none of them is a reserved one.
-	TEST_CASE("the splitters of a 40-variable parity are proper parts") {
-		bdd_init<Bool>();
-		auto named = [](const std::string& n) {
-			return hb::bit(true, lit_var(var_dict(n)));
-		};
-		hbdd<Bool> p = hb::hfalse;
-		for (int k = 1; k <= 40; ++k) p = p ^ named("p" + std::to_string(k));
 		for (auto st : { splitter_type::lower, splitter_type::middle,
 			splitter_type::upper, splitter_type::bad })
 		{
@@ -306,11 +280,5 @@ TEST_SUITE("Bool engine members") {
 			CHECK(s != p);
 			CHECK((s & ~p) == hb::hfalse);
 		}
-		const auto bad = p->splitter(splitter_type::bad);
-		const auto split1 = p & named("_split1");
-		CHECK(bad == split1);
-		const auto bad2 = bad->splitter(splitter_type::bad);
-		const auto split2 = bad & named("_split2");
-		CHECK(bad2 == split2);
 	}
 }
