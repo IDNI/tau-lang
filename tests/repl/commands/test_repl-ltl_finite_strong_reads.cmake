@@ -154,10 +154,13 @@ strong_read_test(past_operand_other_occurrence_starred
 	"sat G([t = 0]) && G(${_c}) && G((o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))" T)
 
 # Already strong before, kept: a since, a fixed step under always, a latched
-# positional atom.
+# positional atom. The since keeps bv[2]: over bv[1] the base answered T,
+# so it was not strong there. Its left operand reads o1, not a third
+# stream: its data game, which ltl-timeout bounds, took 11 s and takes
+# 1.5 s in an optimized build.
 set(_p "o1[t]:bv[2] = o2[1]:bv[2]")
 strong_read_test(kept_in_since
-	"sat G([t = 0]) && G((${_p}) && ((o3[t]:bv[1] = 1) S (${_p})))" F)
+	"sat G([t = 0]) && G((${_p}) && ((o1[t]:bv[2] = {1}:bv[2]) S (${_p})))" F)
 strong_read_test(kept_fixed_input_step_three
 	"realizable G(i1[3]:bv[1] = 1)" F)
 strong_read_test(kept_fixed_input_step_one_guarded
@@ -259,8 +262,11 @@ strong_read_test(fold_drops_farther_read
 	"sat G([t <= 1]) && F(o1[t+2]:bv[2] * 0 = o2[t+1]:bv[2])" F)
 strong_read_test(fold_drops_farther_fixed_read
 	"sat G([t <= 1]) && F([t = 1]) && G(o1[3]:bv[2] * 0 = o2[1]:bv[2])" F)
+# The since case keeps bv[2]: over bv[1] ltlsynt solves the guarded since in
+# time, so it would pass without the fix. Its left operand reads o1, as in
+# kept_in_since.
 strong_read_test(one_value_beside_since_operand
-	"sat G([t = 0]) && G((o1[t]:bv[2] = o2[1]:bv[2]) && ((o3[t]:bv[1] = 1) S (o2[1]:bv[2] = o1[t]:bv[2])))" F)
+	"sat G([t = 0]) && G((o1[t]:bv[2] = o2[1]:bv[2]) && ((o1[t]:bv[2] = {1}:bv[2]) S (o2[1]:bv[2] = o1[t]:bv[2])))" F)
 add_repl_test(ltl_finite_strong_reads-run_of_formula_read_finite
 	"G(o1[t+1]:bv[1] != 0 && o1[t+1]:bv[1] != 1). set ltl-semantics infinite. run 3 steps %1"
 	"is unsat" NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_SEMANTICS=finite
