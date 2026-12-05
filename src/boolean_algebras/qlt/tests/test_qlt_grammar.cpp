@@ -280,6 +280,41 @@ TEST_CASE("qlt: the pool refuses a set and a qint interval retagged as qlt") {
 		qlt_id) != nullptr);
 }
 
+// A node is a pair (pool id, type) and the tree API takes any pair: the pool
+// id of the qint interval [0,1) under the type qlt was a node that printed
+// as a qlt set, and a point's id under qint a qint constant no interval
+// stands for. The tree makes no such node, in every build, through get,
+// get_raw or a retyped copy of a node; an id keeps its own type.
+TEST_CASE("qlt: the tree makes no constant node of an id under a type that does not hold it") {
+	const size_t qlt_id = ba_types<node_t>::id(qlt_type<node_t>());
+	const size_t qint_id = ba_types<node_t>::id(qint_type<node_t>());
+	auto interval = tau::get_ba_constant(std::string("[0,1)"),
+		qint_type<node_t>());
+	REQUIRE(interval.has_value());
+	const size_t cid = tau::get(interval.value()).get_ba_constant_id();
+	auto shows = [](tref n) {
+		return n ? tau::get(n).to_str() : std::string("no node");
+	};
+	tref by_get = tau::get(node_t::ba_constant(cid, qlt_id));
+	CHECK_MESSAGE(by_get == nullptr, "get: " << shows(by_get));
+	tref by_raw = tau::get_raw(node_t::ba_constant(cid, qlt_id),
+		nullptr, 0);
+	CHECK_MESSAGE(by_raw == nullptr, "get_raw: " << shows(by_raw));
+	tref by_retype = tau::get(
+		tau::get(interval.value()).value.ba_retype(qlt_id));
+	CHECK_MESSAGE(by_retype == nullptr, "retyped: " << shows(by_retype));
+	// the other direction: a point is a value of qlt alone
+	tref half = tau::get_ba_constant(
+		node_t::constant(qlt_splitter_one()), qlt_id);
+	REQUIRE(half != nullptr);
+	const size_t pid = tau::get(half).get_ba_constant_id();
+	tref as_qint = tau::get(node_t::ba_constant(pid, qint_id));
+	CHECK_MESSAGE(as_qint == nullptr, "a point as qint: " << shows(as_qint));
+	// each id under its own type is the node the pool gave
+	CHECK(tau::get(node_t::ba_constant(cid, qint_id)) == interval.value());
+	CHECK(tau::get(node_t::ba_constant(pid, qlt_id)) == half);
+}
+
 // The evaluator reads an untyped 1 as the rational 1, so it is a cell end
 // of the elimination: `{c} < 1` depends on c. With the untyped 1 missed,
 // every naming put c at 0 and the comparison folded to T.
