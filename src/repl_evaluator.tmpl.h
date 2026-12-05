@@ -1692,23 +1692,16 @@ inline void collect_cli_commands(tref n, std::vector<tref>& out) {
 	for (tref c : t.get_children()) collect_cli_commands(c, out);
 }
 
-/// The source spans of the runs of commands of the parse tree @p n, in
-/// order: a command that changes the mode (`overflow on|off`, `reset`) is a
-/// run of its own, and the commands between two such are one run, typed as
-/// a whole as devel types a line.
-inline void collect_cli_command_runs(tref n,
-	std::vector<std::array<size_t, 2>>& out)
-{
-	std::vector<tref> cmds;
-	collect_cli_commands(n, cmds);
-	bool open = false;
-	for (tref c : cmds) {
-		const auto loc = tau_parser::tree::get(c).get_location();
-		const bool mode = cli_has_mode_command(c);
-		if (!mode && open) out.back()[1] = loc[1];
-		else out.push_back({ loc[0], loc[1] });
-		open = !mode;
+/// Whether the command @p c of a parse tree is a command of the kind @p nt.
+template <typename NT>
+inline bool cli_command_is(tref c, NT nt) {
+	const auto& t = tau_parser::tree::get(c);
+	if (!t.is_nt() || t.get_nt() != tau_parser::cli_command) return false;
+	for (tref x : t.get_children()) {
+		const auto& xt = tau_parser::tree::get(x);
+		if (xt.is_nt() && xt.get_nt() == nt) return true;
 	}
+	return false;
 }
 
 /// @p src without ascii char 22, as the REPL reads a command line.
@@ -2441,22 +2434,55 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	int quit = 0;
 	if (refs.empty() && !in_order) quit = run_commands(src);
 	else {
-		// with a reference: command by command, as on devel; for the
-		// mode alone: by runs, each run typed as a whole in its mode
-		std::vector<std::array<size_t, 2>> commands;
-		if (refs.empty())
-			collect_cli_command_runs(parsed->get_shaped_tree2(), commands);
-		else collect_cli_command_spans(parsed->get_shaped_tree2(), commands);
+		std::vector<tref> cmds;
+		collect_cli_commands(parsed->get_shaped_tree2(), cmds);
+		// Whether the command c changes the effective mode from `off`: a
+		// directive the session does not refuse (overflow_cmd refuses
+		// `overflow off` while bv-widening is on) that sets the other mode,
+		// or a `reset` under `overflow off`.
+		auto changes = [&](tref c, bool off) {
+			if (cli_command_is(c, tau_parser::overflow_cmd)) {
+				const bool to = cli_has_overflow_off(c)
+					? (pack_widening_active<node>() ? off : true) : false;
+				return to != off;
+			}
+			if (cli_command_is(c, tau_parser::reset_cmd))
+				return off != !overflow_on_by_default;
+			return false;
+		};
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
-		for (const auto& [b, e] : commands) {
+		for (size_t i = 0; i < cmds.size(); ) {
+			// With a reference: command by command, as on devel. For the
+			// mode alone: a run of commands typed as a whole, as devel
+			// types a line, cut only where the effective mode changes
+			// between `on` and `off`, planned in the state the earlier
+			// runs left. A `set` in the run may change what a directive
+			// after it does, so the run ends before that directive.
+			size_t j = i + 1;
+			if (refs.empty() && !changes(cmds[i], opt.overflow_off)) {
+				bool set = cli_command_is(cmds[i], tau_parser::set_cmd);
+				while (j < cmds.size()
+					&& !changes(cmds[j], opt.overflow_off)
+					&& !(set && cli_command_is(cmds[j],
+						tau_parser::overflow_cmd)))
+				{
+					set = set || cli_command_is(cmds[j],
+						tau_parser::set_cmd);
+					++j;
+				}
+			}
+			const size_t b = tau_parser::tree::get(cmds[i]).get_location()[0];
+			const size_t e = tau_parser::tree::get(cmds[j - 1])
+				.get_location()[1];
+			i = j;
 			auto one = expand_formula_history_refs(filt.substr(b, e - b));
 			if (!one) { error = true; break; }
 			quit = run_commands(*one);
-			// A line typed in order stops at a command that does not
-			// parse or type, as a line typed as a whole then runs none
-			// of its commands; a command that fails when it runs does not
-			// stop the rest, as within one parse.
+			// A line typed in order stops at a run that does not parse or
+			// type, as a line typed as a whole then runs none of its
+			// commands; a command that fails when it runs does not stop
+			// the rest, as within one parse.
 			if (quit == 1 || (error && opt.error_quits)
 				|| (in_order && cli_failed_)) break;
 		}
