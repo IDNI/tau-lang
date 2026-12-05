@@ -684,6 +684,26 @@ TEST_SUITE("qlt interval collector") {
 		CHECK( sat("x : qlt > {5}:qlt && x : qlt < {3}:qlt && a : qlt < {0}:qlt.")
 			== false );
 	}
+	// A non-empty interval of x proves nothing while a conjunct without x
+	// may be false: here for every value of y.
+	TEST_CASE("a conjunct of another variable that is false for every value") {
+		CHECK( sat("x : qlt > {3}:qlt && all z : qlt (z : qlt < y : qlt).")
+			== false );
+		CHECK( sat("ex x : qlt (x : qlt > {3}:qlt"
+			" && all z : qlt (z : qlt < y : qlt)).") == false );
+	}
+	TEST_CASE("control: a conjunct of another variable that always holds") {
+		CHECK( sat("x : qlt > {3}:qlt && ex z : qlt (z : qlt < y : qlt).")
+			== true );
+	}
+	TEST_CASE("control: an empty interval refutes whatever the other conjunct") {
+		CHECK( sat("x : qlt > {3}:qlt && x : qlt < {2}:qlt"
+			" && y : qlt < {2}:qlt.") == false );
+	}
+	TEST_CASE("control: all over an interval short of Q is F") {
+		CHECK( sat("all x : qlt (x : qlt > {3}:qlt && y : qlt < {2}:qlt).")
+			== false );
+	}
 
 	// GitHub #188: the typed 0 and 1 are the ends of the order, not points.
 	TEST_CASE("a variable never equals an end of the order") {
