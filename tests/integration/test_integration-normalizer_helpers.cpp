@@ -254,6 +254,35 @@ TEST_SUITE("non-temporal satisfiability predicates") {
 			== std::optional<bool>(false) );
 	}
 
+	// lean-decide-crosscheck normalizes as well, and fails on a
+	// disagreement. The closure binds each capture as a variable.
+	TEST_CASE("the normalization agrees with the capture shortcut") {
+		const size_t type = tau_type_id<node_t>();
+		const bool saved = lean_decide_crosscheck_param;
+		lean_decide_crosscheck_param = true;
+		auto sat = is_non_temp_nso_satisfiable<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("d", type, false)));
+		auto unsat = is_non_temp_nso_satisfiable<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("c", type, false)));
+		lean_decide_crosscheck_param = saved;
+		REQUIRE( sat.has_value() );
+		CHECK( sat.value() );
+		REQUIRE( unsat.has_value() );
+		CHECK( !unsat.value() );
+	}
+
+	TEST_CASE("is_non_temp_nso_unsat closes over the captures") {
+		const size_t type = tau_type_id<node_t>();
+		auto unsat = is_non_temp_nso_unsat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("c", type, false)));
+		auto sat = is_non_temp_nso_unsat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("d", type, false)));
+		REQUIRE( unsat.has_value() );
+		CHECK( unsat.value() );
+		REQUIRE( sat.has_value() );
+		CHECK( !sat.value() );
+	}
+
 #ifdef TAU_PACK_HAS_BA_QLT
 	// The rule of the shortcut holds in a Boolean algebra; a variable of a
 	// non-ABA omega-categorical type is a point, which its algebra decides.
