@@ -192,8 +192,10 @@ bool off_is_exact(tref t) {
 		return tau::get(x).value.ext != 0; }) != nullptr;
 }
 
-/// True when @p t holds a typed arithmetic operator (`+ - * / % << >>`,
-/// min, max) that is not marked exact: arithmetic typed under `overflow on`.
+/// True when @p t holds a typed arithmetic operator whose value depends on
+/// the mode (`+ - * / % << >>`) and that is not marked exact: arithmetic
+/// typed under `overflow on`, which can wrap. min and max cannot: they mean
+/// the same in both modes.
 template <NodeType node>
 bool off_has_modular_arith(tref t) {
 	using tau = tree<node>;
@@ -202,7 +204,7 @@ bool off_has_modular_arith(tref t) {
 		return xt.get_ba_type() != 0 && xt.value.ext == 0
 			&& off_detail::is_arith_nt(xt.get_type(), tau::bf_add,
 				tau::bf_sub, tau::bf_mul, tau::bf_div, tau::bf_mod,
-				tau::bf_shl, tau::bf_shr, tau::bf_min, tau::bf_max);
+				tau::bf_shl, tau::bf_shr, tau::bf_add, tau::bf_add);
 	}) != nullptr;
 }
 
@@ -462,12 +464,30 @@ struct off_typer {
 		return v && *v != 0;
 	}
 
-	/// Whether the term @p bfn is a written 0.
+	/// Whether the term @p bfn is a written 0, or a written cast of a
+	/// constant whose value at the cast's width is 0 (`(bv[3]) 0:bv[2]`,
+	/// `(bv[2]) {4}:bv[3]`).
 	bool zero_constant(tref bfn) {
 		const auto& b = tau::get(bfn);
 		if (!b.is(tau::bf) || b.children_size() != 1) return false;
 		const auto& l = b.first_tree();
 		if (l.is(tau::bf_f)) return true;
+		if (l.is(tau::bf_cast) && l.children_size() == 1) {
+			tref operand = l.first();
+			if (zero_constant(operand)) return true;
+			const auto& o = tau::get(operand);
+			if (!o.is(tau::bf) || o.children_size() != 1
+				|| !(o.first_tree().is(tau::ba_constant)
+					|| o.first_tree().is(tau::bf_t))) return false;
+			auto v = literal_amount(operand);
+			auto w = off_width<node>(l.get_ba_type());
+			if (!v || !w || *v == std::numeric_limits<size_t>::max())
+				return false;
+			if (*w >= static_cast<size_t>(
+					std::numeric_limits<size_t>::digits))
+				return *v == 0;
+			return (*v & ((size_t{ 1 } << *w) - 1)) == 0;
+		}
 		if (!l.is(tau::ba_constant)) return false;
 		auto v = literal_amount(bfn);
 		return v && *v == 0;
@@ -866,6 +886,9 @@ struct off_typer {
 	/// key, innermost binding winning.
 	subtree_map<node, size_t> bound_snapshot() {
 		subtree_map<node, size_t> m;
+		// the binders outside this typer (it types a cast operand), met
+		// here already, then its own
+		for (const auto& [k, g] : outer_bound) m.insert_or_assign(k, g);
 		for (const auto& level : bound_segs)
 			for (const auto& [k, g] : level) m.insert_or_assign(k, g);
 		return m;
@@ -875,10 +898,17 @@ struct off_typer {
 	/// the cast where it stands, each with the type its group has now.
 	void setup_cast_typer(off_typer& sub, const item& it) {
 		sub.bound_stack = it.bstack;
+		// a cast inside a cast operand: the types this typer was given
+		// for the binders outside it pass on, through every level
+		for (const auto& [k, t] : outer_bound_types)
+			sub.outer_bound_types.insert_or_assign(k, t);
+		// a binder nearer the cast hides an outer one of the same name,
+		// typed or not
 		for (const auto& [k, g] : it.bsegs)
 			if (size_t t = segs[find(g)].type; t
 				&& !type_needs_param<node>(t))
 				sub.outer_bound_types.insert_or_assign(k, t);
+			else sub.outer_bound_types.erase(k);
 	}
 
 	/// Types again the operands of the deferred casts, now that the
@@ -1079,7 +1109,27 @@ struct off_typer {
 		if (free.size() != 1) return;
 		const size_t g = free[0];
 		const size_t fam = segs[g].type;
-		const size_t cap = std::min<size_t>(pack_type_max_width<node>(fam), 256);
+		// Every width a constraint computes from W(g) is a piecewise
+		// linear function of W(g) with integer slopes, whose constant
+		// parts and break points are sums of the term's own constants:
+		// the widths already known, the shift amounts and one bit per
+		// `+`. Past their sum B two sides that differ are distinct
+		// linear functions, which do not meet again, and two sides that
+		// agree there agree at every larger width too. So every solution
+		// is at most B, or else B + 1 and B + 2 are both solutions: the
+		// search up to B + 2 (and the cap) finds whether exactly one
+		// width fits, with no cutoff that could miss a second one.
+		size_t bound = 2;
+		for (size_t h = 0; h < segs.size(); ++h)
+			if (find(h) == h && resolved(h))
+				if (auto wh = width(h); wh)
+					bound = off_detail::sat_add(bound, *wh);
+		for (const auto& c : cons) {
+			if (c.k == c_shl) bound = off_detail::sat_add(bound, c.amount);
+			if (c.k == c_add) bound = off_detail::sat_add(bound, 1);
+		}
+		const size_t cap = std::min<size_t>(
+			pack_type_max_width<node>(fam), bound);
 		std::optional<size_t> found;
 		size_t count = 0;
 		const auto saved_up = up;

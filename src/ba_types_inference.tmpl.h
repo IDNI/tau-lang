@@ -283,29 +283,48 @@ template <NodeType node>
 std::optional<inference_error> unify_bound_vars_with_cast_operands(tref body,
 		typeables_type_id_map<node>& bound) {
 	using tau = tree<node>;
-	auto casts = tau::get(body).select_all_until(
-		is<node, tau::bf_cast>, is<node, tau::offset>);
-	if (casts.empty()) return std::nullopt;
 	auto vars_it = bound.find(tau::variable);
 	if (vars_it == bound.end()) return std::nullopt;
 	auto& vars = vars_it->second;
-	for (tref c : casts) {
-		auto inner = get_typeable_type_ids_by_type<node>(c,
-			is<node>({tau::variable}), is<node, tau::offset>);
-		if (std::holds_alternative<inference_error>(inner))
-			return std::get<inference_error>(inner);
-		for (const auto& [canonized, type_id]
-				: std::get<typeables_type_id_map<node>>(inner)[tau::variable]) {
+	// A quantifier inside @p body that binds a variable of the same name
+	// hides it: a cast under it annotates that other variable (`ex y:bv[3]
+	// (ex y:bv[2] ((bv[3]) y = 0))`), not this one.
+	std::optional<inference_error> err;
+	std::function<void(tref, bool, const subtree_set<node>&)> go
+		= [&](tref x, bool in_cast, const subtree_set<node>& hidden)
+	{
+		if (err) return;
+		const auto& xt = tau::get(x);
+		if (xt.is(tau::offset)) return;
+		if (xt.is(tau::variable)) {
+			if (!in_cast) return;
+			tref canonized = canonize<node>(x);
+			if (hidden.contains(canonized)) return;
 			auto it = vars.find(canonized);
-			if (it == vars.end()) continue; // free here: typed by its annotation
+			if (it == vars.end()) return; // free here: typed by its annotation
+			size_t type_id = get_effective_ba_type<node>(x);
+			if (!type_id || is_untyped<node>(type_id)) return;
 			auto unified = unify<node>(it->second, type_id);
-			if (unified.has_value())
-				it->second = unified.value();
-			else return inference_error{canonized, it->second, type_id,
+			if (unified.has_value()) it->second = unified.value();
+			else err = inference_error{canonized, it->second, type_id,
 				std::move(unified).report()};
+			return;
 		}
-	}
-	return std::nullopt;
+		const bool cast = in_cast || xt.is(tau::bf_cast);
+		if ((xt.is(tau::wff_ex) || xt.is(tau::wff_all) || xt.is(tau::bf_fex)
+			|| xt.is(tau::bf_fall)) && xt.children_size() == 2)
+		{
+			subtree_set<node> h = hidden;
+			for (tref v : tau::get(xt.child(0)).select_all(
+					is<node, tau::variable>))
+				h.insert(canonize<node>(v));
+			go(xt.child(1), cast, h);
+			return;
+		}
+		for (tref c : xt.children()) go(c, cast, hidden);
+	};
+	go(body, false, {});
+	return err;
 }
 
 // Classifies a rec_relation as a function definition (true) or a
@@ -1764,6 +1783,20 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			if (ty.zero_divisor) error = width_error{ "`"
 				+ off_str<node>(n) + "` divides by 0, so it has no "
 				"value (overflow off)" };
+			// a divisor that can be 0: the term has no value there, and
+			// alone it has no formula to carry that condition (folded
+			// or stored, it would read as a total term)
+			else if ([&] {
+				for (tref g : ty.guards_out)
+					if (tau::get(g).find_top([](tref x) {
+						const auto& xt = tau::get(x);
+						return xt.is(tau::variable) || xt.is(tau::bf_ref)
+							|| xt.is(tau::capture); })) return true;
+				return false; }())
+				error = width_error{ "`"
+				+ off_str<node>(n) + "` divides by a term that can be 0, "
+				"where it has no value; a term on its own cannot say so "
+				"(overflow off). Write it inside a formula" };
 		} else if (!ty.guards_out.empty()) {
 			// keyed by the source occurrence: two different atoms that
 			// are typed to one tree do not share their conditions
@@ -1858,11 +1891,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (!off || error || off->guards.empty()) return;
 		trefs gs;
 		// a child linked to its right sibling is another tref than the
-		// child on its own, which the guards are keyed by
+		// child on its own, which the guards are keyed by. An entry is
+		// taken, not read: the key is a hash-consed subtree, and an equal
+		// occurrence met later (under another binder, where its variables
+		// have other widths) brings its own conditions, not these.
 		for (tref c : tau::get(n).children())
 			if (auto it = off->guards.find(tau::trim_right_sibling(c));
 				it != off->guards.end())
+			{
 				gs.insert(gs.end(), it->second.begin(), it->second.end());
+				off->guards.erase(it);
+			}
 		if (gs.empty()) return;
 		tref cur = transformed.contains(n) ? transformed[n] : n;
 		if (tau::get(cur).is(tau::wff)) {
@@ -2337,7 +2376,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (off)
 					if (auto it = off->guards.find(tau::trim_right_sibling(
 						tau::get(n).child(1))); it != off->guards.end())
-						body_guards = it->second;
+					{
+						body_guards = std::move(it->second);
+						off->guards.erase(it);
+					}
 				auto updated = is_functional_relation<node>(new_n, available_function_symbols)
 					? update_functional_rr<node>(resolver, new_n, available_function_symbols, options)
 					: update_predicate_rr<node>(resolver, new_n, options);

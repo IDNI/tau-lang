@@ -283,6 +283,13 @@ TAU_PYTHON=$HOME/.tau/py314/bin/python3 ./dev preset release-binding-python
 TAU_PYTHON=$HOME/.tau/py314/bin/python3 ./dev preset release-binding-python-tests run
 ```
 
+CPython 3.15 works too: give `-DTAU_PYTHON_VERSION=3.15` to both steps.
+
+```bash
+./dev dep-python-venv -DTAU_PYTHON_VERSION=3.15
+TAU_PYTHON=$HOME/.tau/py315/bin/python3 ./dev preset release-binding-python -DTAU_PYTHON_VERSION=3.15
+```
+
 Once you have compiled the source code you can run the `tau` executable to
 execute Tau specifications. It is in `build/<build type>` (for example
 `build/release/tau`), or in `build-Release`, `build-Debug` or
@@ -1283,15 +1290,19 @@ the Spot folder of an installed package, which ships its own copy, then on the
 `PATH`. The first one found is used, so the packaged `ltlsynt` is used even
 when another one is on the `PATH`, and `spot-bin` names a different one.
 
-The packaged `ltlsynt` is Spot 2.16.3 with a fix that the Spot release does
-not have. Without it, `ltlsynt` returns for some formulas a strategy that
-breaks the formula (a defect of `to_parity()`, which its default construction
-uses), and a `run` that plays this strategy violates its specification. An
-`ltlsynt` of Spot 2.16 to 2.16.3 from another source has the defect. A build
-from source keeps an `ltlsynt` of the `PATH` only when it is Spot 2.16 or later
-and does not have the defect; otherwise configure builds the patched Spot
-2.16.3 and the build uses it through `spot-bin`. With an unpatched `ltlsynt`,
-`set ltl-synth-algo acd` avoids the faulty construction.
+The packaged `ltlsynt` is Spot 2.16.3 with four fixes that the Spot release
+does not have. Without them, `ltlsynt` returns for some formulas a strategy
+that breaks the formula (a defect of `to_parity()`, which its default
+construction uses), so a `run` that plays this strategy violates its
+specification; it answers `UNREALIZABLE` for some realizable formulas (defects
+of its on-the-fly construction for obligations and of its decomposition of a
+formula), and under Moore semantics `REALIZABLE` for some unrealizable ones
+(a defect of its direct strategy). An `ltlsynt` of Spot 2.16 to 2.16.3 from
+another source has these defects. A build from source keeps an `ltlsynt` of
+the `PATH` only when it is Spot 2.16 or later and passes a probe of each
+defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
+it through `spot-bin`. With an unpatched `ltlsynt`, `set ltl-synth-algo acd`
+avoids the faulty construction and `set ltl-decompose no` the decomposition.
 
 #### Synthesis algorithms
 
