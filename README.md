@@ -1362,7 +1362,6 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases, and a wider one answers UNKNOWN (0 = never split, read as at most 16). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
-| `ltl-parameters` | `existential` | `existential` or `universal`: how the uninterpreted constants of a program-set expression are read, as values the program chooses once, or as values the expression must admit every one of, which the program may read (see [Parameters](#parameters)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
 | `compile-build-timeout` | 3600 | Seconds the cmake build of `tau compile` may take. Past it the build is stopped and the compile fails (0 = no timeout). On Linux and macOS the whole build is stopped. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
@@ -1954,51 +1953,18 @@ negation, disjunction and exclusive or of the specifications.
 ### Parameters
 
 An uninterpreted constant `<:c>` inside a constant of type tau is a
-parameter of the expression, and one name is one parameter in every constant
-it appears in. It has three readings:
-
-- **existential**, the default: the program chooses the value once, before
-  the first input, as a witness. `{ always (i1[t]:sbf & <:c> = 0) }:tau` is
-  nonempty, since `c = 0` masks every input. This is how a specification
-  reads an uninterpreted constant anywhere else, so the constants stay in
-  the compiled specification as they are.
-- **universal**: the expression has to be nonempty for every value of its
-  parameters, and the program may read the value. The same expression is
-  then empty, since no program keeps `i1[t] & 1` at 0, while
-  `{ always o1[t]:sbf = <:c> }:tau` stays nonempty, since the program that
-  copies the value is in it for every value. Each parameter is compiled
-  into one hidden input `w_ps<n>_p_<c>` of its type, picked by the
-  environment at step 0 and kept (`always ([t > 0] -> w[t] = w[t-1])`),
-  and read where the constant stood in every constant; the compiled
-  specification is that assumption implying the formula. The parameter is no input of the
-  constants: a complement predicts the visible inputs only, and its
-  witnesses stay the program's choice.
-- **fixed**: the parameters take given values. Through the C++ API only:
-  `api::program_set_realizable(term, values)` substitutes the values in
-  every constant before deciding, with `program_set_with_values` and the
-  parameters `program_set_compile` lists (`parameters`, each with its
-  name, type and the constant to key the value by). A parameter without a
-  value keeps the reading of the option.
-
-The option `ltl-parameters` chooses between `existential` and `universal`
-on every surface (`--ltl-parameters universal`, `set ltl-parameters
-universal`, `TAU_LTL_PARAMETERS=universal`, `api::set_ltl_parameters`,
-`set_ltl_parameters` in the Python binding); any other word is an error.
-`ltl` names each parameter and its reading. A `run`, a specification file
-and `tau gen` play the existential reading: under the universal one a term
-with parameters is refused, since nothing in a run supplies the hidden
-input.
-
-```
-tau> realizable { always (i1[t]:sbf & <:c> = 0) }:tau
-%1: T
-tau> set ltl-parameters universal
-ltl-parameters: universal
-tau> realizable { always (i1[t]:sbf & <:c> = 0) }:tau
-%2: F
-tau> realizable { always o1[t]:sbf = <:c> }:tau
-%3: T
-```
+parameter of the expression: a constant symbol of the signature, as it is
+anywhere else, and never quantified, neither by the program nor by the
+environment. One name is one constant in every set of the expression, the
+literals keep it as it is, and the decision reads it as it reads the
+uninterpreted constants of any specification:
+`{ always (i1[t]:sbf & <:c> = 0) }:tau` is nonempty, as `realizable` of the
+specification `always (i1[t]:sbf & <:c> = 0)` is. Through the C++ API the
+parameters can be given values: `api::program_set_realizable(term, values)`
+substitutes them in every constant before deciding, with
+`program_set_with_values` and the parameters `program_set_compile` lists
+(`parameters`, each with its name, type and the constant to key the value
+by). `ltl` names each parameter.
 
 ## **Satisfiability and execution**
 
@@ -3052,10 +3018,11 @@ open formulas (i.e. when variables are not quantified).
 
 ### Uninterpreted constants
 
-Finally, we also have uninterpreted constants. They can be thought of as a variable being
-implicitly existentially quantified from the outside of the Tau specification.
-For this reason, from a semantic point of view, they behave
-more like variables than constants.
+Finally, we also have uninterpreted constants. An uninterpreted constant is a
+constant symbol of the signature, not a variable: nothing quantifies it over
+its values, neither existentially nor universally (the option
+`ltl-parameters`, which read the constants of a program-set expression
+universally, is gone).
 The syntax is mentioned above in subsection [Boolean functions](#boolean-functions).
 The appearance of an uninterpreted constant within a Tau specification keeps the specification
 closed. Note that when executing a specification containing uninterpreted constants
@@ -4013,7 +3980,6 @@ over the variable:
 |     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |
 |     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
 |     --ltl-semantics           | read a temporal formula over infinite traces or over the finite traces of LTLf, whose end the system chooses: infinite or finite (default infinite) |
-|     --ltl-parameters          | read the uninterpreted constants of a program-set expression as values the program chooses once or as values the expression must admit every one of: existential or universal (default existential) |
 |     --ltl-propositions        | what one proposition of an LTL skeleton stands for: a comparison over a stream, a data subformula, or a data subformula split into its comparisons when another proposition holds one of them: atoms, subformulas or hybrid (default hybrid) |
 |     --output-prefer           | soft output preferences of each step, `stream=value` or `stream=prev`, comma separated, first strongest (empty = none) |
 |     --compile-max-table-edges | most edges of a Mealy view gen/compile carries as a table instead of solving as the program runs (default 400; 0 = none) |
@@ -4492,10 +4458,6 @@ table of LTL synthesis options. Off or empty by default.
 formula is read and how `ltlsynt` builds a strategy, as in the table of
 [LTL synthesis options](#synthesis-algorithms). `infinite`, off, off and the
 ltlsynt defaults by default.
-
-* `ltl-parameters`: `existential` or `universal`, how the uninterpreted
-constants of a program-set expression are read (see
-[Parameters](#parameters)). `existential` by default.
 
 * `ltl-propositions`: `atoms`, `subformulas` or `hybrid`, what one
 proposition of an LTL skeleton stands for (see

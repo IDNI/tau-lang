@@ -364,18 +364,6 @@ struct api {
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
 	/**
-	 * @brief Choose how the uninterpreted constants of a program-set
-	 * expression are read (`ltl_parameters_param`, option
-	 * `ltl-parameters`): `"existential"`, the default, lets the program
-	 * choose each value once, before the first input; `"universal"` asks
-	 * the expression to be nonempty for every value, which the program
-	 * may read. See program_set.h.
-	 * @param reading `"existential"` or `"universal"`.
-	 * @return An error for any other word, which leaves the reading as
-	 * it was.
-	 */
-	static result<void> set_ltl_parameters(const std::string& reading);
-	/**
 	 * @brief Choose what one proposition of an LTL skeleton stands for
 	 * (`ltl_propositions_param`, option `ltl-propositions`): `"atoms"`, one
 	 * comparison over a stream; `"subformulas"`, one data subformula, a
@@ -642,9 +630,6 @@ struct api {
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
-	/// The reading of the parameters of a program-set expression in
-	/// force: `"existential"` (default) or `"universal"`.
-	static std::string get_ltl_parameters();
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
@@ -1170,8 +1155,8 @@ struct api {
 		const program_set_expr<node>& expr);
 	/**
 	 * @brief program_set_realizable with the parameters in @p values
-	 * fixed to them (program_set_with_values): the fixed reading. A
-	 * parameter without a value keeps the reading of `ltl-parameters`.
+	 * fixed to them (program_set_with_values). A parameter without a
+	 * value stays the uninterpreted constant it is.
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @param values The value of each fixed parameter, keyed by its
 	 * constant (program_set_parameter::constant, or the `bf` that
