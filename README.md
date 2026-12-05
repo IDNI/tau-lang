@@ -3091,11 +3091,6 @@ constants, has one value at every step: `U`, `R`, `S` and `T` of such
 operands are their right operand (`T U (<:c>:qlt = {2}:qlt)` is
 `<:c>:qlt = {2}:qlt`), and `φ W ψ` is `φ || ψ`.
 
-A run chooses the values of its constants from its specification with
-the conditions of its blocks in it: `run` of a specification with
-`{ <:c>:sbf != 0 }:tau != 0` gives `<:c>` a nonzero value. It reads its
-inputs and updates at the values it has chosen.
-
 A constant is one value for the whole run, which a run fixes once,
 before the first input. A specification the game decides, one with a
 liveness part or another full LTL operator, keeps each constant as one
@@ -3105,6 +3100,10 @@ symbol: the game is decided for every value of the constants at once, and
 unrealizable, since no one value is both 0 and 1. `run` chooses the values
 before the first step, from those the game is won for, prints them
 (`<:c> := ...`) and plays the specification with them.
+The values are chosen with the conditions of the blocks of the
+specification in them: `run` of a specification with
+`{ <:c>:sbf != 0 }:tau != 0` gives `<:c>` a value other than 0. A run
+reads its inputs and updates at the values it has chosen.
 
 ## **Type system**
 
