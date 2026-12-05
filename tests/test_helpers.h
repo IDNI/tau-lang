@@ -69,7 +69,13 @@ namespace test_init_detail {
 			(void) env;
 		}
 	};
-	inline _spot_bin_registrar _spot_bin_registrar_instance;
+	// One instance per unit, not one inline instance: a unit initializes
+	// its own static objects in the order it defines them, so the binding
+	// comes before the cases it registers below this header. The MSVC ABI,
+	// which clang-cl follows, does not keep that order for an inline
+	// variable, and the gates were probed before the binding there. Each
+	// unit binds the same value again, which is cheap.
+	static _spot_bin_registrar _spot_bin_registrar_instance;
 }
 
 using tau = tree<node_t>;
