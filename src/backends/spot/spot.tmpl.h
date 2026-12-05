@@ -554,13 +554,15 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	// ltlsynt's default construction, lar, can need more acceptance sets
 	// than Spot allows (32), also for a small formula such as
 	// FG p0 | (GF p0 <-> (F p1 <-> G p2)): ltlsynt then prints "Too many
-	// acceptance sets used" and exits 2 without a verdict. acd and sd build
-	// the automaton another way and decide it; the parity game of the data
-	// game is asked the same way (ltlsynt_game_algorithms). A construction
-	// asked for (ltl-synth-algo) is kept, and a call the watchdog killed is
-	// not repeated.
+	// acceptance sets used" and exits 2 without a verdict. acd, ps and ds
+	// build the automaton another way and decide it; the parity game of the
+	// data game is asked the same way (ltlsynt_game_algorithms). Not sd: it
+	// answers UNREALIZABLE for some realizable formulas, and that answer
+	// carries no strategy to check. A construction asked for
+	// (ltl-synth-algo) is kept, and a call the watchdog killed is not
+	// repeated.
 	if (!first.has_value() && exited && opts.algo.empty())
-		for (const char* algo : { "acd", "sd" }) {
+		for (const char* algo : { "acd", "ps", "ds" }) {
 			synthesis_options again = opts;
 			again.algo = algo;
 			auto next = synthesize_once(tmp.path(), ins, outs,

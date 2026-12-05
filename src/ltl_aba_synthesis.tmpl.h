@@ -40,12 +40,14 @@ inline synthesis_options ltlsynt_options() {
 }
 
 // The constructions a parity game is asked with, in order: ltl-synth-algo
-// first, then acd, which usually gives the smallest parity game, then sd,
-// which always gives one.
+// first, then acd, which usually gives the smallest parity game, then ps and
+// ds, which translate to a parity automaton. sd is asked only as
+// ltl-synth-algo: Spot 2.16.3 builds a game the system loses for some
+// realizable formulas with it, and nothing checks the winner of a game.
 inline std::vector<std::string> ltlsynt_game_algorithms() {
 	std::vector<std::string> algos;
 	if (!ltl_synth_algo_param.empty()) algos.push_back(ltl_synth_algo_param);
-	for (const char* a : { "acd", "sd" })
+	for (const char* a : { "acd", "ps", "ds" })
 		if (ltl_synth_algo_param != a) algos.emplace_back(a);
 	return algos;
 }
