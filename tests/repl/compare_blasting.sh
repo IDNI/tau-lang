@@ -4,17 +4,24 @@
 # of handing a closed scope to the solver. The residual must hold no
 # arithmetic and no ordering, only tests of single bits, and at every value of
 # the free variable it must agree with the formula itself, decided with
-# blasting off.
+# blasting off. With no-quantifier, the residual must hold no quantifier
+# either.
 # Usage: compare_blasting.sh <tau-binary> <variable> <width> <formula>
+#	[no-quantifier]
 # The exit code is the verdict. Keep it to the bash 3.2 of macOS: no
 # mapfile, no associative arrays.
 set -u
 
-USAGE="usage: compare_blasting.sh <tau-binary> <variable> <width> <formula>"
+USAGE="usage: compare_blasting.sh <tau-binary> <variable> <width> <formula> [no-quantifier]"
 TAU="${1:?${USAGE}}"
 VAR="${2:?${USAGE}}"
 WIDTH="${3:?${USAGE}}"
 FORMULA="${4:?${USAGE}}"
+case "${5:-}" in
+	"") NO_QUANTIFIER=0 ;;
+	no-quantifier) NO_QUANTIFIER=1 ;;
+	*) echo "${USAGE}" >&2; exit 2 ;;
+esac
 
 # Resource guards, ported from the C++ helper's constants.
 MEMORY_LIMIT_KB=$((16384 * 1024))
@@ -92,11 +99,15 @@ done <<< "${ON}"
 
 # The block reached the blaster: no arithmetic or ordering of the word-level
 # formula is left (`->` and `<->` are connectives). A quantifier of the
-# formula may stay, over tests of single bits.
+# formula may stay, over tests of single bits, unless the case asks for none.
 WORDS="${RESIDUAL//<->/ }"
 WORDS="${WORDS//->/ }"
 if printf '%s' "${WORDS}" | grep -qE '[-+*/%<>]|min\(|max\('; then
 	fail "the residual keeps arithmetic or an ordering: blasting did not run on the block"
+fi
+if [ "${NO_QUANTIFIER}" -eq 1 ] \
+	&& printf '%s' "${RESIDUAL}" | grep -qE '(^|[^[:alnum:]_])(ex|all)[[:space:]]'; then
+	fail "the residual keeps a quantifier: the block variable was not eliminated"
 fi
 
 # Blasting off: (instantiation, verdict) per value.

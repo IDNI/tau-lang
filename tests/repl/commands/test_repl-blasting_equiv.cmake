@@ -52,15 +52,19 @@ add_blasting_equiv_test(blasting_equiv-cast_over_add y 2
 add_blasting_equiv_test(blasting_equiv-lt y 3
 	"ex x:bv[3] (x < y:bv[3] && x > { 2 }:bv[3])")
 add_blasting_equiv_test(blasting_equiv-lteq y 3
-	"ex x:bv[3] (x <= y:bv[3] && x > { 2 }:bv[3])")
+	"ex x:bv[3] (x <= y:bv[3] && x > { 2 }:bv[3])"
+	NO_QUANTIFIER)
 add_blasting_equiv_test(blasting_equiv-gt y 3
 	"ex x:bv[3] (x > y:bv[3] && x < { 3 }:bv[3])")
 add_blasting_equiv_test(blasting_equiv-gteq y 3
-	"ex x:bv[3] (x >= y:bv[3] && x < { 3 }:bv[3])")
+	"ex x:bv[3] (x >= y:bv[3] && x < { 3 }:bv[3])"
+	NO_QUANTIFIER)
 add_blasting_equiv_test(blasting_equiv-nlt y 3
-	"ex x:bv[3] (x !< y:bv[3] && x < { 3 }:bv[3])")
+	"ex x:bv[3] (x !< y:bv[3] && x < { 3 }:bv[3])"
+	NO_QUANTIFIER)
 add_blasting_equiv_test(blasting_equiv-ngt y 3
-	"ex x:bv[3] (x !> y:bv[3] && x > { 4 }:bv[3])")
+	"ex x:bv[3] (x !> y:bv[3] && x > { 4 }:bv[3])"
+	NO_QUANTIFIER)
 add_blasting_equiv_test(blasting_equiv-nlteq y 3
 	"ex x:bv[3] (x !<= y:bv[3] && x < { 3 }:bv[3])")
 add_blasting_equiv_test(blasting_equiv-ngteq y 3
@@ -92,4 +96,5 @@ add_blasting_equiv_test(blasting_equiv-definition_chain y 4
 add_blasting_equiv_test(blasting_equiv-universal y 3
 	"all x:bv[3] (x * { 2 }:bv[3] != y:bv[3])")
 add_blasting_equiv_test(blasting_equiv-universal_or y 3
-	"all x:bv[3] (x < y:bv[3] || x * { 2 }:bv[3] != { 4 }:bv[3])")
+	"all x:bv[3] (x < y:bv[3] || x * { 2 }:bv[3] != { 4 }:bv[3])"
+	NO_QUANTIFIER)
