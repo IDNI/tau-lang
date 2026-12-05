@@ -187,8 +187,11 @@ if(NOT DEFINED TAU_RUN)
 		string(REPLACE ";" "\" \"" _tau_run_measure "${TAU_TEST_MEASURE_LAUNCHER}")
 		set(_tau_run_measure "\"${_tau_run_measure}\" ")
 	endif()
+	# tau loads the whole .tau_history of its working directory at start and
+	# appends to it, and the cases share one directory: the launcher removes
+	# it first, so the suite neither reads nor grows it.
 	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/tau-run"
-		CONTENT "#!/bin/sh\nexec ${_tau_run_measure}${_tau_run_emulator}\"$<TARGET_FILE:${TAU_EXECUTABLE_NAME}>\" \"$@\"\n"
+		CONTENT "#!/bin/sh\nrm -f .tau_history\nexec ${_tau_run_measure}${_tau_run_emulator}\"$<TARGET_FILE:${TAU_EXECUTABLE_NAME}>\" \"$@\"\n"
 		FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
 			GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 	set(TAU_RUN "${CMAKE_BINARY_DIR}/tau-run")
