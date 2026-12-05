@@ -36,13 +36,14 @@ add_repl_test(constant_solve-control_input_repeats_the_value
 # session met its atoms). o3 and o4 are 0 exactly when c = a|b and d = a|c,
 # the first disjunct written, after any primer (the first build of the
 # solved values gave c = a|c in a fresh session and a|b after {b}:sbf.).
+# CONTROLS: devel gives the same values in these three sessions.
 set(_two "G(o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:d>:sbf && o3[t]:sbf = <:c> ^ {a|b}:sbf && o4[t]:sbf = <:d> ^ {a|c}:sbf && ((<:c> = {a|b}:sbf && <:d> = {a|c}:sbf) || (<:c> = {a|c}:sbf && <:d> = {a|b}:sbf)))")
 foreach(_tag fresh b c)
 	set(_primer "")
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(constant_solve-paths_in_the_order_of_the_text_${_tag}
+	add_multiline_repl_test(constant_solve-control_paths_in_the_order_of_the_text_${_tag}
 		"o3\\[0\\] *:= 0[\r\n]+o4\\[0\\] *:= 0[\r\n]"
 		STDIN "${_primer}run 1 steps ${_two}.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c> := .*<:c> := |<:d> := .*<:d> := |o[34]\\[0\\] *:= [^0]|UNKNOWN|Assertion|Segmentation fault|terminate called")
@@ -59,7 +60,7 @@ foreach(_tag fresh c)
 	add_multiline_repl_test(constant_solve-values_the_text_does_not_fix_are_refused_${_tag}
 		"the text of the run does not fix the values of the uninterpreted constants"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf | {b}:sbf || <:c> = {a}:sbf | {c}:sbf)).\\nq\\n"
-		FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
+		FAIL_REGEX "<:c> := |o\\[0\\] *:= |is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
 # A history entry keeps the texts of the command that stored it: a later
 # command that prints the same entry, from its disjuncts written the other
@@ -81,4 +82,20 @@ foreach(_tag fresh b)
 		"<:d> := \\{ a \\}:sbf[\r\n].*o2\\[1\\] *:= a[\r\n]"
 		STDIN "${_primer}run 2 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && (<:d> = {a}:sbf || <:d> = {b}:sbf)).\\nF.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d> := \\{ b|o2\\[[0-9]\\] *:= b|<:d> := .*<:d> := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+endforeach()
+# Two ways of meeting the condition that read the same written values,
+# each tying c and d to them the other way round: the key of a path does
+# not tell them apart, so both are solved, and their different values
+# refuse the run in every session (the second build of the solved values
+# gave c = a', d = b' in a fresh session and c = b', d = a' after {b}:sbf.).
+set(_w2 "G(o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:d>:sbf && o3[t]:sbf = {a|b}:sbf && <:c> != 0 && <:d> != 0 && (<:c> & {a}:sbf | <:d> & {b}:sbf = 0 || <:c> & {b}:sbf | <:d> & {a}:sbf = 0))")
+foreach(_tag fresh b)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{${_tag}}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(constant_solve-crossed_values_are_refused_${_tag}
+		"the text of the run does not fix the values of the uninterpreted constants"
+		STDIN "${_primer}run 1 steps ${_w2}.\\nq\\n"
+		FAIL_REGEX "<:c> := |<:d> := |o[123]\\[0\\] *:= |is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
