@@ -9,14 +9,38 @@
 include(add_repl_test)
 
 # add_elim_test(<name> <cmd> <regex> [FLAGS ...] [FAIL_REGEX <re>]
-#     [REQUIRES ...]): add_repl_test, where what <regex> matches must be the
-# end of the run: after it no further result (`%N:`) and the exit status 0,
-# which the line prints last (`tau-exit=$?`), so that a later answer, a
-# crash or an abort fails the case. Windows runs the plain case.
+#     [REQUIRES ...]): add_repl_test, with stricter checks.
+# - A verdict case (<regex> starts with `%N:`): the result it matches is the
+#   N-th of the run (exactly N-1 results before it, so a repeated `%1: T`
+#   fails), no error is printed anywhere in the run, and (POSIX) nothing
+#   but trace follows it before the exit status 0, which the line prints
+#   last (`tau-exit=$?`): a later result, a crash or an abort fails.
+# - A refusal case (FAIL_REGEX "%[0-9]+:", the ${_err} of these files): no
+#   result, and (POSIX) the message is followed by the end of the command,
+#   "type inference produced no tree", and the exit status 0.
+# - Any other case: (POSIX) <regex> is followed by no result and status 0.
+# Windows runs the case without bash, so there the exit status and what
+# follows the match are not checked; the counts of results and the error
+# words are, through the fail pattern.
 if(NOT COMMAND add_elim_test)
 function(add_elim_test test_name test_cmd test_regex)
+	cmake_parse_arguments(PARSE_ARGV 3 _elim "" "" "FAIL_REGEX")
+	set(_errors "produced no tree|type inference failed|Syntax Error|Unable to parse|Invalid formula")
+	set(_kind other)
+	if("${test_regex}" MATCHES "^%([0-9]+):")
+		set(_kind verdict)
+		set(_n ${CMAKE_MATCH_1})
+	elseif("${_elim_FAIL_REGEX}" STREQUAL "%[0-9]+:")
+		set(_kind refusal)
+	endif()
 	if(CMAKE_HOST_WIN32)
-		add_repl_test("${test_name}" "${test_cmd}" "${test_regex}" ${ARGN})
+		if(_kind STREQUAL verdict AND _n EQUAL 1)
+			add_repl_test("${test_name}" "${test_cmd}" "${test_regex}"
+				${_elim_UNPARSED_ARGUMENTS} FAIL_REGEX
+				"${TAU_REPL_DEFAULT_FAIL_REGEX}|${_errors}|%[0-9]+:[^%]*%[0-9]+:")
+		else()
+			add_repl_test("${test_name}" "${test_cmd}" "${test_regex}" ${ARGN})
+		endif()
 		return()
 	endif()
 	cmake_parse_arguments(PARSE_ARGV 3 _tau "${TAU_REPL_CHECK_OPTIONS}"
@@ -25,8 +49,27 @@ function(add_elim_test test_name test_cmd test_regex)
 	string(JOIN " " _line "${TAU_RUN}" ${_tau_FLAGS} -e "\"${test_cmd}\"" -S trace)
 	add_test(NAME "test_repl-${test_name}"
 		COMMAND bash -c "${_line}; echo tau-exit=$?")
-	tau_repl_check_case("test_repl-${test_name}"
-		"(${test_regex})[^%]*tau-exit=0[\r\n]")
+	# text with no result in it: lines that do not start with `%N:` (a
+	# `%` inside a line, a remainder, is not a result)
+	set(_l "([^%\n][^\n]*)?(\n+[^%\n][^\n]*)*\n*")
+	if(_kind STREQUAL verdict)
+		# exactly N-1 results before the one the pattern matches
+		set(_before "^${_l}")
+		set(_i 1)
+		while(_i LESS _n)
+			string(APPEND _before "%[0-9]+:[^\n]*\n+${_l}")
+			math(EXPR _i "${_i} + 1")
+		endwhile()
+		if(NOT _tau_FAIL_REGEX)
+			set(_tau_FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_errors}")
+		endif()
+		set(_pass "${_before}(${test_regex})${_l}tau-exit=0[\r\n]")
+	elseif(_kind STREQUAL refusal)
+		set(_pass "(${test_regex})${_l}type inference produced no tree${_l}tau-exit=0[\r\n]")
+	else()
+		set(_pass "(${test_regex})${_l}tau-exit=0[\r\n]")
+	endif()
+	tau_repl_check_case("test_repl-${test_name}" "${_pass}")
 endfunction()
 endif()
 
@@ -315,3 +358,33 @@ add_elim_test(function_elimination-local_definition_of_another_width
 add_elim_test(function_elimination-case_without_a_value_folds
 	"overflow off. f[n]():bv[1] := (T && (bv[1]) f[n-1]()) || 1:bv[1]. sat f[0]() = 1"
 	"%1: T[\r\n]" REQUIRES bv)
+# Third review, 1: definedness follows the definition a call reaches: g[0]
+# reads nothing, so the lookback of g[1] does not guard f, whose first value
+# then has a value at step 0
+add_elim_test(function_elimination-unused_clause_lends_no_lookback
+	"g[0]() := 0:bv[2]. g[1]() := i1[t-1]:bv[2]. f() := (bv[2]) g[0]() || {2}:bv[2]. sat G ([t = 0] -> f() = 0)"
+	"%1: T[\r\n]" REQUIRES bv)
+# the clause that reads back still guards the value that calls it
+add_elim_test(function_elimination-reached_clause_lends_its_lookback
+	"g[0]() := 0:bv[2]. g[1]() := i1[t-1]:bv[2]. f() := (bv[2]) g[1]() || {2}:bv[2]. n f() = 0"
+	"%1: always [(]i1\\[t-1\\]:bv\\[2\\] = 0 && \\[t >= 1\\][)][\r\n]" REQUIRES bv)
+# Third review, 2: a constant divisor other than 0 always gives a value
+add_elim_test(function_elimination-nonzero_constant_divisor
+	"overflow off. k(x) := 0:bv[1]. n k(0:bv[1]/{1}:bv[1])"
+	"%1: 0[\r\n]" FAIL_REGEX "Error|is invalid|produced no tree|type inference failed" REQUIRES bv)
+# a constant divisor 0 still has no value: the call is false in an atom
+add_elim_test(function_elimination-zero_constant_divisor
+	"overflow off. k(x) := 0:bv[1]. sat k(0:bv[1]/{0}:bv[1]) = 0:bv[1]"
+	"%1: F[\r\n]" FAIL_REGEX "Error|is invalid|produced no tree|type inference failed" REQUIRES bv)
+# Third review, 3: a generated name avoids the names of the definitions the
+# text reaches, of its name and arity: f(v_3, y) is not reached by f[n-1](a)
+add_elim_test(function_elimination-names_ignore_another_arity
+	"overflow off. f(v_3:bv[1], y:bv[1]) := v_3. f[n](a:bv[2]):bv[3] := f[n-1](a) << {1}"
+	"(^|\n)the sides of `result_1 = v_3<<[{] 1 [}]` have widths 3 and 4[.][\r\n]" ${_err} FLAGS --charvar off REQUIRES bv)
+# Third review, 5: the warnings say what to write
+add_elim_test(function_elimination-gap_warning_says_what_to_write
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2])"
+	"to give it one there, add a case to the body: `[(]!\\(x = [{] 0 [}]:bv\\[2\\]\\) && v[)]` with the value v[^%]*\\[1\\] f[(]" REQUIRES bv)
+add_elim_test(function_elimination-overlap_warning_says_what_to_write
+	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x)"
+	"is used[\r\n]  to use another value there, write its case first, or add `!\\(\\.\\.\\.\\)` of the other case's condition to one of the two cases[^%]*\\[1\\] f[(]" REQUIRES bv)

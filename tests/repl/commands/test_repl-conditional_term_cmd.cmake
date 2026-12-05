@@ -9,14 +9,38 @@
 include(add_repl_test)
 
 # add_elim_test(<name> <cmd> <regex> [FLAGS ...] [FAIL_REGEX <re>]
-#     [REQUIRES ...]): add_repl_test, where what <regex> matches must be the
-# end of the run: after it no further result (`%N:`) and the exit status 0,
-# which the line prints last (`tau-exit=$?`), so that a later answer, a
-# crash or an abort fails the case. Windows runs the plain case.
+#     [REQUIRES ...]): add_repl_test, with stricter checks.
+# - A verdict case (<regex> starts with `%N:`): the result it matches is the
+#   N-th of the run (exactly N-1 results before it, so a repeated `%1: T`
+#   fails), no error is printed anywhere in the run, and (POSIX) nothing
+#   but trace follows it before the exit status 0, which the line prints
+#   last (`tau-exit=$?`): a later result, a crash or an abort fails.
+# - A refusal case (FAIL_REGEX "%[0-9]+:", the ${_err} of these files): no
+#   result, and (POSIX) the message is followed by the end of the command,
+#   "type inference produced no tree", and the exit status 0.
+# - Any other case: (POSIX) <regex> is followed by no result and status 0.
+# Windows runs the case without bash, so there the exit status and what
+# follows the match are not checked; the counts of results and the error
+# words are, through the fail pattern.
 if(NOT COMMAND add_elim_test)
 function(add_elim_test test_name test_cmd test_regex)
+	cmake_parse_arguments(PARSE_ARGV 3 _elim "" "" "FAIL_REGEX")
+	set(_errors "produced no tree|type inference failed|Syntax Error|Unable to parse|Invalid formula")
+	set(_kind other)
+	if("${test_regex}" MATCHES "^%([0-9]+):")
+		set(_kind verdict)
+		set(_n ${CMAKE_MATCH_1})
+	elseif("${_elim_FAIL_REGEX}" STREQUAL "%[0-9]+:")
+		set(_kind refusal)
+	endif()
 	if(CMAKE_HOST_WIN32)
-		add_repl_test("${test_name}" "${test_cmd}" "${test_regex}" ${ARGN})
+		if(_kind STREQUAL verdict AND _n EQUAL 1)
+			add_repl_test("${test_name}" "${test_cmd}" "${test_regex}"
+				${_elim_UNPARSED_ARGUMENTS} FAIL_REGEX
+				"${TAU_REPL_DEFAULT_FAIL_REGEX}|${_errors}|%[0-9]+:[^%]*%[0-9]+:")
+		else()
+			add_repl_test("${test_name}" "${test_cmd}" "${test_regex}" ${ARGN})
+		endif()
 		return()
 	endif()
 	cmake_parse_arguments(PARSE_ARGV 3 _tau "${TAU_REPL_CHECK_OPTIONS}"
@@ -25,8 +49,27 @@ function(add_elim_test test_name test_cmd test_regex)
 	string(JOIN " " _line "${TAU_RUN}" ${_tau_FLAGS} -e "\"${test_cmd}\"" -S trace)
 	add_test(NAME "test_repl-${test_name}"
 		COMMAND bash -c "${_line}; echo tau-exit=$?")
-	tau_repl_check_case("test_repl-${test_name}"
-		"(${test_regex})[^%]*tau-exit=0[\r\n]")
+	# text with no result in it: lines that do not start with `%N:` (a
+	# `%` inside a line, a remainder, is not a result)
+	set(_l "([^%\n][^\n]*)?(\n+[^%\n][^\n]*)*\n*")
+	if(_kind STREQUAL verdict)
+		# exactly N-1 results before the one the pattern matches
+		set(_before "^${_l}")
+		set(_i 1)
+		while(_i LESS _n)
+			string(APPEND _before "%[0-9]+:[^\n]*\n+${_l}")
+			math(EXPR _i "${_i} + 1")
+		endwhile()
+		if(NOT _tau_FAIL_REGEX)
+			set(_tau_FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_errors}")
+		endif()
+		set(_pass "${_before}(${test_regex})${_l}tau-exit=0[\r\n]")
+	elseif(_kind STREQUAL refusal)
+		set(_pass "(${test_regex})${_l}type inference produced no tree${_l}tau-exit=0[\r\n]")
+	else()
+		set(_pass "(${test_regex})${_l}tau-exit=0[\r\n]")
+	endif()
+	tau_repl_check_case("test_repl-${test_name}" "${_pass}")
 endfunction()
 endif()
 
