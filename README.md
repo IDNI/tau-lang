@@ -1307,9 +1307,8 @@ cannot represent takes the default ABA-oracle path instead: two or more input
 streams, a stream of unknown direction (the declaration decides the direction,
 not the first letter of the name), a positional atom such as `o1[2]`, an input
 read with lookback, a comparison of two streams where a side is more than the
-bare stream (`(o1 | {9}) = i1`), a comparison with a named endpoint
-(`o1 > {a}`), and a constant with no `long long` rational in a type next to it
-(`o1 > {9223372036854775807}`). One such comparison is enough, also inside a
+bare stream (`(o1 | {9}) = i1`), and a comparison with a named endpoint
+(`o1 > {a}`). One such comparison is enough, also inside a
 data subformula whose other comparisons the types decide: every type has to
 decide every proposition.
 
@@ -3127,10 +3126,11 @@ Elements are written as interval expressions inside `{...}:qlt`:
 
 Endpoints are exact rationals.  The special symbols `-inf` and `+inf`
 represent the extended line endpoints.  Parentheses `(`, `)` exclude the
-endpoint; brackets `[`, `]` include it.  Both rational (`p/q`) and decimal
-(`0.d…`) literal syntaxes are accepted.  A literal whose reduced value does
-not fit a 64-bit numerator over a positive 64-bit denominator is a parse
-error.
+endpoint; brackets `[`, `]` include it.  Rational (`p/q`), decimal (`0.d…`)
+and exponent (`2e-3`) literal syntaxes are accepted, and a numerator or
+denominator may have any number of digits: `{1/3}`,
+`{0.000000000000000000000000000001}` and `{123456789012345678901234567890}`
+are exact.  An exponent beyond 10000 is a parse error.
 
 A `qlt` variable or stream stands for one point of the order, while a
 constant `{...}:qlt` stands for a set of points.  Where a term combines a
@@ -3167,9 +3167,10 @@ picks the values, preferring simple ones, and `solve` answers `no solution`
 when no points satisfy the system (`solve {(0, 1)}:qlt x = 0` gives
 `x := { 0 }:qlt`; `solve x:qlt = {[0, 1]}:qlt` has no solution).  A system
 the solver cannot decide (an atom it does not read, a constant with a named
-endpoint, a spent cell budget, a value past the rationals of 64-bit numerator
-and denominator, as in `solve x:qlt > {9223372036854775807}:qlt`) answers
-`UNKNOWN` with the reason, never `no solution`.  Points have
+endpoint, a spent cell budget) answers `UNKNOWN` with the reason, never
+`no solution`.  Values have no size limit: `solve x:qlt >
+{9223372036854775807}:qlt` gives `x := { 9223372036854775808 }:qlt`, and a
+`run` whose strategy keeps halving a gap goes on as long as it is asked to.  Points have
 no least or greatest choice, so `--min` and `--max` give a point as well.
 No point sits at an end of the order, so `x:qlt != 0` and `x:qlt != 1` fold to
 `T`.  A formula that folds to `T` constrains no variable, in any type: `solve`
@@ -5080,8 +5081,8 @@ tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
 
 | Header | Purpose |
 |--------|---------|
-| `src/omcat_types.h` | `rational` type (128-bit cross-multiplied comparison). `qlt_type1`/`qlt_type2`/`qlt_type3` structs for 1-/2-/3-types of (ℚ,<,Σ). `enumerate_qlt_T1` (2k+1 types from k constants), `enumerate_qlt_T2` (T₂ = (pos_m, pos_x, rel_mx) with forced-relation filtering), `enumerate_qlt_T3` (T₃ with transitivity filter). `realize()` rational witnesses (none when the witness does not fit a `long long` rational). |
-| `src/boolean_algebras/qlt/omcat_constants.h` | `parse_rat_literal` for rational/decimal strings (at most 18 fractional digits); `collect_qlt_constants(fm)` harvesting named constants from a formula. |
+| `src/omcat_types.h` | `rational` type (exact, of any size: `big_int` numerator and denominator). `qlt_type1`/`qlt_type2`/`qlt_type3` structs for 1-/2-/3-types of (ℚ,<,Σ). `enumerate_qlt_T1` (2k+1 types from k constants), `enumerate_qlt_T2` (T₂ = (pos_m, pos_x, rel_mx) with forced-relation filtering), `enumerate_qlt_T3` (T₃ with transitivity filter). `realize()` rational witnesses, exact at any size. |
+| `src/boolean_algebras/qlt/omcat_constants.h` | `parse_rat_literal` for rational/decimal strings, exactly, as `qlt` reads them; `collect_qlt_constants(fm)` harvesting named constants from a formula. |
 
 ## Supporting infrastructure
 
@@ -5301,8 +5302,8 @@ This is a short list of known issues that will be fixed in a subsequent release:
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.
 * **`qlt` and `qint`**: decide the cases `qlt` leaves open today — constants
-  with named endpoints, order atoms against a constant that is not a single
-  point, and values beyond 64-bit rationals, which answer `UNKNOWN` — and
+  with named endpoints and order atoms against a constant that is not a
+  single point, which answer `UNKNOWN` — and
   extend the reactive-synthesis oracle over `qint`.
 * **Algorithm D with inputs**: Algorithm D solves the `qlt` product game as a
   parity game (Zielonka's algorithm over the priorities of the acceptance
