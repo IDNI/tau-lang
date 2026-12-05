@@ -921,6 +921,36 @@ std::optional<bool> lean_capture_conjunction_sat(tref n) {
 	return true;
 }
 
+// The existential closure of n over its free variables and captures. A
+// capture is an unknown as a variable is, and lean_capture_conjunction_sat
+// reads it so; the binders take variables only, so each capture becomes a
+// fresh variable of the type of the term it stands for.
+template <NodeType node>
+tref existential_closure(tref n) {
+	using tau = tree<node>;
+	const trefs free_vars = get_free_vars<node>(n);
+	trefs vars;
+	subtree_map<node, tref> fresh;
+	for (tref v : free_vars) {
+		if (!tau::get(v).is(tau::capture)) {
+			vars.push_back(v);
+			continue;
+		}
+		// A capture may be untyped; the `bf` above it carries the type.
+		size_t type = tau::get(v).get_ba_type();
+		if (!type)
+			if (tref b = tau::get(n).find_top([&v](tref m) {
+				return tau::get(m).is(tau::bf)
+					&& tau::subtree_equals(tau::trim(m), v); }))
+				type = tau::get(b).get_ba_type();
+		tref var = tau::build_variable(type);
+		fresh.emplace(v, var);
+		vars.push_back(var);
+	}
+	if (!fresh.empty()) n = rewriter::replace<node>(n, fresh);
+	return tau::build_wff_ex_many(vars, n);
+}
+
 /** @internal @copydoc is_non_temp_nso_satisfiable @endinternal */
 template <NodeType node>
 result<bool> is_non_temp_nso_satisfiable(tref n) {
@@ -942,10 +972,8 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 		return r.with_assert_check_value(*lean);
 	}
 
-	tref nn = n;
-	const trefs& vars = fm.get_free_vars();
-	nn = tau::build_wff_ex_many(vars, nn);
-	TAU_TRY_OR(tref normalized, normalize_non_temp<node>(nn),
+	TAU_TRY_OR(tref normalized,
+		normalize_non_temp<node>(existential_closure<node>(n)),
 		code::internal_error, "non-temporal normalization failed");
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
@@ -978,10 +1006,8 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 	DBG(assert(!tau::get(n).find_top(is<node, tau::wff_sometimes>));)
 
 	LOG_TRACE << "is_non_temp_nso_unsat/n: " << LOG_FM(n);
-	tref nn = n;
-	const trefs& vars = get_free_vars<node>(nn);
-	nn = tau::build_wff_ex_many(vars, nn);
-	TAU_TRY_OR(tref normalized, normalize_non_temp<node>(nn),
+	TAU_TRY_OR(tref normalized,
+		normalize_non_temp<node>(existential_closure<node>(n)),
 		code::internal_error, "non-temporal normalization failed");
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 	if (!check_decided<node>("is_non_temp_nso_unsat", normalized, false))

@@ -262,7 +262,8 @@ result<bool> has_no_boolean_combs_of_models(tref n);
 /**
  * @brief Determine whether a non-temporal NSO formula is satisfiable.
  *
- * Wraps all free variables of `n` with existential quantifiers, normalizes via
+ * Wraps all free variables and captures of `n` with existential quantifiers,
+ * a capture through a fresh variable of its type, normalizes via
  * `normalize_non_temp`, and returns `true` if the result is `T`. A
  * conjunction of `capture = 0` / `capture != 0` atoms, one free capture each,
  * of a type that is a Boolean algebra (no non-ABA omega-categorical one), is
@@ -291,8 +292,9 @@ result<bool> is_non_temp_nso_satisfiable(tref n);
 /**
  * @brief Checks whether a non-temporal NSO formula is unsatisfiable.
  *
- * Wraps free variables with existential quantifiers, normalizes via
- * `normalize_non_temp`, and returns `true` if the result is `F`.
+ * Wraps the free variables and captures of `n` with existential quantifiers,
+ * as `is_non_temp_nso_satisfiable` does, normalizes via `normalize_non_temp`,
+ * and returns `true` if the result is `F`.
  * @tparam node Tree node type.
  * @param n The non-temporal formula to test (must not contain
  * `always`/`sometimes`).
