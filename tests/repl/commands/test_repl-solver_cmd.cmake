@@ -466,49 +466,49 @@ add_repl_test(solver_cmd-tau_constant_between_0_and_1_tests_a_stream
 	"solve <:c>:tau != 0 && <:c> != 1" "<:c> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
 add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
 	"solve <:split2>:tau != 0 && <:split2> != 1" "<:split2> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split2> = 0|rror")
-# The stream the value tests is of the engine's o_split family, whatever the
-# session declared: after `o1:sbf := out console.` the value reads o_split1
+# The stream the value tests is of the engine's o__split family, whatever the
+# session declared: after `o1:sbf := out console.` the value reads o__split1
 # and reads back as a tau constant.
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_reads_back
-	"x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
 	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "o1\\[t\\]:tau|<:split|rror")
 # Determinism: the witness is a function of the formula and the declared
 # streams, the same in a fresh session and after other lines.
 add_repl_test(solver_cmd-tau_value_between_0_and_1_fresh_session
-	"solve x:tau != 0 && x != 1" "x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau")
+	"solve x:tau != 0 && x != 1" "x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau")
 # The same solve twice in one session gives the same witness: a split was
 # a fresh constant from a process-wide counter (<:split2>, then <:split4>).
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_same_twice
-	"x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau[^~]*x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau[^~]*x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
 	STDIN "solve x != 0 && x != 1\\nsolve x != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror|Assert|Abort")
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_other_lines
-	"x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
 	STDIN "sat x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror")
 # Determinism (audit rank 10): the values a run builds between 0 and 1 are
 # the same after zero, one and twenty earlier commands, at all five steps.
 add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_no_primer
-	"o1\\[0\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o_split1\\[t\\]:tau != 0[\r\n]"
+	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
 	STDIN "run 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
 add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_one_primer
-	"o1\\[0\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o_split1\\[t\\]:tau != 0[\r\n]"
+	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
 	STDIN "solve T.\\nrun 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
 add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_twenty_primers
-	"o1\\[0\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o_split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o_split1\\[t\\]:tau != 0[\r\n]"
+	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
 	STDIN "solve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nrun 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
 
 
 # Determinism: a stream the session registered implicitly (`sat G o1[t]...`)
 # does not change the name either.
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_an_implicit_stream
-	"x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
 	STDIN "sat G o1[t]:sbf = 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror|Assert|Abort")
 # Round trip: the printed witness, entered again, is a tau value strictly
 # between 0 and 1 in the same session.
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
-	"x := \\{ F o_split1\\[t\\]:tau != 0 \\}:tau.*%[0-9]+: T[\r\n]"
-	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nsat {F o_split1[t]:tau != 0}:tau != 0 && {F o_split1[t]:tau != 0}:tau != 1\\nq\\n"
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau.*%[0-9]+: T[\r\n]"
+	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nsat {F o__split1[t]:tau != 0}:tau != 0 && {F o__split1[t]:tau != 0}:tau != 1\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort|Incompatible")
