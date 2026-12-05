@@ -1635,3 +1635,73 @@ TEST_SUITE("[Algorithm D: system choices and product game edge cases]") {
 		CHECK(alg_d::zielonka_win_player1(pg).count(0));
 	}
 }
+
+TEST_SUITE("[Algorithm D: the constructions of the parity game]") {
+
+	// The system wins the game from its start, played with no D
+	// proposition: every output is free, as in the plain synthesis game.
+	static bool system_wins(const alg_d::synth_game& g) {
+		std::vector<omcat::qlt_type3> T3(1);
+		auto pg = alg_d::build_product_game(g, 1, T3, {0}, 0, 0);
+		REQUIRE(pg.has_value());
+		return pg.value().n_states > 0 && alg_d::zielonka_win_player1(
+			pg.value()).count(pg.value().init) != 0;
+	}
+
+	TEST_CASE("sd is asked for a parity game only as ltl-synth-algo") {
+		const std::string saved = ltl_synth_algo_param;
+		ltl_synth_algo_param.clear();
+		const auto order = ltlsynt_game_algorithms();
+		ltl_synth_algo_param = "sd";
+		const auto asked = ltlsynt_game_algorithms();
+		ltl_synth_algo_param = saved;
+		CHECK(order == std::vector<std::string>{ "acd", "ps", "ds" });
+		CHECK(asked == std::vector<std::string>{ "sd", "acd", "ps", "ds" });
+	}
+
+	// A realizable formula of the suite: Spot 2.16.3 builds, with
+	// --algo=sd, a game of it that the environment wins.
+	TEST_CASE("each construction of the order gives a game the system wins"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string f =
+			"(G((((((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__) | (!(!((!o__ltl_ctr0__ & "
+			"!o__ltl_ctr1__))) & F((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__))) & ((1 | p2) | (p0 & __past_s0))) | "
+			"(!(((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__) | (!(!((!o__ltl_ctr0__ & "
+			"!o__ltl_ctr1__))) & F((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__))) & ((0 | p2) | (p0 & __past_s1)))))) & "
+			"!o__ltl_ctr0__ & !o__ltl_ctr1__ & G(X(o__ltl_ctr0__) <-> "
+			"((!o__ltl_ctr0__ & o__ltl_ctr1__ & o__ltl_ctr0__) | "
+			"(!(!o__ltl_ctr0__ & o__ltl_ctr1__) & (o__ltl_ctr0__ ^ (1))))) "
+			"& G(X(o__ltl_ctr1__) <-> ((!o__ltl_ctr0__ & o__ltl_ctr1__ & "
+			"o__ltl_ctr1__) | (!(!o__ltl_ctr0__ & o__ltl_ctr1__) & "
+			"(o__ltl_ctr1__ ^ (1 & o__ltl_ctr0__))))) & G((o__ltl_ctr0__ & "
+			"!o__ltl_ctr1__) -> (o__ltl_ctr_latch0__ <-> p3)) & "
+			"G((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) -> "
+			"(o__ltl_ctr_latch0__ <-> X(o__ltl_ctr_latch0__))) & !__past_s0 "
+			"& G(X(__past_s0) <-> ((1 | p2) | (p0 & __past_s0))) & "
+			"!__past_s1 & G(X(__past_s1) <-> ((0 | p2) | (p0 & __past_s1)))";
+		const std::vector<std::string> ins{ "p3" };
+		const std::vector<std::string> outs{ "p0", "p2", "o__ltl_ctr0__",
+			"o__ltl_ctr1__", "o__ltl_ctr_latch0__", "__past_s0",
+			"__past_s1" };
+		const std::string saved = ltl_synth_algo_param;
+		ltl_synth_algo_param.clear();
+		for (const auto& algo : ltlsynt_game_algorithms()) {
+			INFO("--algo=" << algo);
+			auto g = alg_d::call_ltlsynt_game(f, ins, outs, algo);
+			REQUIRE(g.has_value());
+			CHECK(g.value().acc_known);
+			CHECK(!g.value().multi_colored);
+			CHECK(system_wins(g.value()));
+		}
+		// the game the order gives
+		auto first = alg_d::call_ltlsynt_game(f, ins, outs);
+		ltl_synth_algo_param = saved;
+		REQUIRE(first.has_value());
+		CHECK(system_wins(first.value()));
+	}
+}
