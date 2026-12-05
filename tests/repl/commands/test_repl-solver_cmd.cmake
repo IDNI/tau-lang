@@ -95,6 +95,8 @@ add_repl_test(solver_cmd-qint-solve-unsatisfiable
 # A qlt variable and a qlt constant are points, so every value solve gives a
 # qlt variable is one rational.
 # A model with two variables is matched whole: each assignment, and no other.
+# (Controls since round 4 of the qlt branch: 54291fffe gives these models
+# too; the patterns were widened from one assignment to the whole model.)
 add_repl_test(solver_cmd-qlt-find_solution-one_var
 	"solve x:qlt <= {0}:qlt || x >= {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-find_solution-two_vars
