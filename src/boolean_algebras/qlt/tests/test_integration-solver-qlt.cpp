@@ -675,8 +675,12 @@ TEST_SUITE("qlt interval collector") {
 		CHECK( sat("x : qlt > {5}:qlt && ex y : qlt (y > {1}:qlt).")
 			== true );
 	}
-	TEST_CASE("a conjunct on another free variable is the caller's") {
-		CHECK( sat("x : qlt > {5}:qlt && a : qlt < {0}:qlt.") == true );
+	// The answer holds for every value of the other variables (the
+	// contract of omcat_qe in ba_descriptor.h), so a conjunct on another
+	// free variable is decided with the rest: x > 5 && a < 0 holds for
+	// some a only, and has no answer.
+	TEST_CASE("a conjunct on another free variable is decided with the rest") {
+		CHECK_FALSE( sat("x : qlt > {5}:qlt && a : qlt < {0}:qlt.").has_value() );
 		CHECK( sat("x : qlt > {5}:qlt && x : qlt < {3}:qlt && a : qlt < {0}:qlt.")
 			== false );
 	}
