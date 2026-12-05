@@ -157,3 +157,13 @@ add_multiline_repl_test(constant_solve-control_run_refuses_a_block_whose_conditi
 	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
+# A run's input with a local definition called with the run's constant is
+# read at the run's value with its definition kept: at c = 0 the value
+# p(c) is `0 != 0`, F, and gives 1; T gives 0. Read at the value from its
+# main formula alone, the call `p(0)` had lost its rule and the step found
+# no solution (the named values alone: no o1[0]).
+add_multiline_repl_test(constant_solve-run_input_keeps_its_definitions_at_the_values
+	"<:c> := 0[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := x != 0. p(<:c>:sbf).\\nT.\\nq\\nq\\n"
+	FAIL_REGEX "no definition applies|o1\\[0\\] *:= 0|o1\\[1\\] *:= 1|rror|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf bv)

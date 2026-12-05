@@ -985,9 +985,32 @@ static trefs constants_deep(tref fm) {
 	return out;
 }
 
+// The tau constant @p b with @p main in place of its main formula and its
+// own local definitions kept; nullptr when @p b holds no tau constant.
+// Packed from the main alone, a call of a local definition lost its rule:
+// the input `p(x:sbf) := T. p(<:c>:sbf).` read at <:c> := 0 was `p(0)`
+// with no definition, and the step found no solution.
+template <NodeType node>
+static tref tau_constant_with_main(tref b, tref main) {
+	using tau = tree<node>;
+	const auto& c = tau::get(tau::trim(b));
+	if (!c.is_ba_constant()) return nullptr;
+	auto cst = c.get_ba_constant();
+	std::optional<decltype(cst)> out;
+	std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>)
+			out.emplace(std::in_place_type<BA>,
+				BA(x.nso_rr.rec_relations, main));
+	}, cst);
+	if (!out) return nullptr;
+	return build_bf_ba_constant<node>(*out, tau::get(b).get_ba_type());
+}
+
 // @p fm with each constant of @p chosen at its value, inside the tau
 // constants (`{ }` blocks) it holds too: a block is a value of the run,
-// and the run has one value of each constant.
+// and the run has one value of each constant. A block keeps its local
+// definitions (tau_constant_with_main).
 template <NodeType node>
 static tref read_chosen_constants_deep(tref fm,
 	const assignment<node>& chosen)
@@ -1005,10 +1028,8 @@ static tref read_chosen_constants_deep(tref fm,
 			if (!main) continue;
 			tref inner = read_chosen_constants_deep<node>(main, chosen);
 			if (inner == main) continue;
-			auto packed = node::ba::pack_tau_ba(inner);
-			if (!packed) continue;
-			changes.emplace(b, build_bf_ba_constant<node>(*packed,
-				tau::get(b).get_ba_type()));
+			if (tref with = tau_constant_with_main<node>(b, inner))
+				changes.emplace(b, with);
 		}
 		if (!changes.empty()) out = rewriter::replace<node>(out, changes);
 	}
