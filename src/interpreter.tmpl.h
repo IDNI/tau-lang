@@ -4319,17 +4319,27 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		if (m_read && m_value) inputs_as_written_.emplace_back(
 			tau::geth(m_read), tau::geth(m_value));
 	}
-	// the input's text as written comes first (input_as_written): an
-	// update the run reads takes the order of its values from it
+	// the input's text as written, kept for the run (input_text_of): an
+	// update the run reads takes the order of its values from it. Not
+	// among inputs_as_written_, whose fallback gives an update the
+	// streams of every input of its step.
 	for (const auto& [built, text] : inputs_texts_) {
 		if (!tau::subtree_equals(built->get(), value)) continue;
 		tref m = unpack_tau_constant<node>(read);
 		if (!m && tau::get(read).equals_0()) m = tau::_F();
-		if (m) inputs_as_written_.insert(inputs_as_written_.begin(),
-			{ tau::geth(m), text });
+		if (m) run_input_texts_.emplace_back(tau::geth(m), text);
 		break;
 	}
 	return r.with_value(read);
+}
+
+/** @internal @copydoc interpreter::input_text_of @endinternal */
+template <NodeType node>
+tref interpreter<node>::input_text_of(tref fm) const {
+	if (!fm) return nullptr;
+	for (const auto& [read, text] : run_input_texts_)
+		if (tree<node>::subtree_equals(read->get(), fm)) return text->get();
+	return nullptr;
 }
 
 template <NodeType node>
@@ -4537,11 +4547,12 @@ result<typename interpreter<node>::update_plan>
 	// where a value drops one from a formula.
 	const tref update_as_given = update;
 	// A constant the update brings is chosen from the update's own text
-	// as written (its input before parsing folded it), not from the run's
-	// text, which does not hold its values, nor from the folded update,
-	// whose order of values follows the session.
+	// as written (its input before parsing folded it, whichever step it
+	// came in), not from the run's text, which does not hold its values,
+	// nor from the folded update, whose order of values follows the
+	// session.
 	constant_choice_text_scope<node> choice_text(
-		trefs{ input_as_written(update_as_given), update_as_given }, true);
+		trefs{ input_text_of(update_as_given), update_as_given }, true);
 	// A constant of the run named in the update with another type: the
 	// update does not determine the type the run gave it (one without an
 	// annotation gets the default type tau), and Tau does not guess it.

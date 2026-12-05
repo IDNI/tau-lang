@@ -73,12 +73,15 @@ add_multiline_repl_test(constant_solve-history_entry_keeps_its_first_text
 # A constant an update brings is chosen from the update as written: the
 # folded update holds its disjuncts in the order the session met {a} and
 # {b} (the first build chose b in a fresh session and a after {b}:sbf.).
+# (After {b} devel gives a too: that case is a control.)
 foreach(_tag fresh b)
 	set(_primer "")
+	set(_ctl "")
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
+		set(_ctl "control_")
 	endif()
-	add_multiline_repl_test(constant_solve-update_constant_from_its_text_${_tag}
+	add_multiline_repl_test(constant_solve-${_ctl}update_constant_from_its_text_${_tag}
 		"<:d> := \\{ a \\}:sbf[\r\n].*o2\\[1\\] *:= a[\r\n]"
 		STDIN "${_primer}run 2 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && (<:d> = {a}:sbf || <:d> = {b}:sbf)).\\nF.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d> := \\{ b|o2\\[[0-9]\\] *:= b|<:d> := .*<:d> := |UNKNOWN|Assertion|Segmentation fault|terminate called")
@@ -99,3 +102,24 @@ foreach(_tag fresh b)
 		STDIN "${_primer}run 1 steps ${_w2}.\\nq\\n"
 		FAIL_REGEX "<:c> := |<:d> := |o[123]\\[0\\] *:= |is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
+# The same for an update that takes effect steps after its input came:
+# its text is kept for the run, not only for the step it was read at (the
+# second build chose b fresh and after {a}:sbf., a after {b}:sbf.).
+foreach(_tag fresh a b)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{${_tag}}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(constant_solve-later_update_constant_from_its_text_${_tag}
+		"<:d> := \\{ a \\}:sbf[\r\n]"
+		STDIN "${_primer}run 4 steps u[t] = i1[t-1] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && (<:d> = {a}:sbf || <:d> = {b}:sbf)).\\nF.\\nF.\\nF.\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d> := \\{ b|<:d> := .*<:d> := |UNKNOWN|Assertion|Segmentation fault|terminate called")
+endforeach()
+# An update takes the streams of its own text, not those of another input
+# of its step that names a constant: o9, which only i2's value names, is
+# not written (the second build wrote o9 at steps 1 and 2, and emptied a
+# file it was declared to).
+add_multiline_repl_test(constant_solve-update_takes_no_stream_of_another_input
+	"Execution step: 2[\r\n].*o1\\[2\\] *:= 0[\r\n]"
+	STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = {a}:sbf).\\nG(o9[t]:sbf = <:x>:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[[0-9]+\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called")
