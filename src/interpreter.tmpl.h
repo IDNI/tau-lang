@@ -3842,6 +3842,11 @@ result<typename interpreter<node>::update_plan>
 template <NodeType node>
 result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	result<tref> r;
+	// an update that reduced to F, as -ψ does when ψ is realizable
+	if (tau::get(update).equals_F()) {
+		r.warning("the update reduces to F; no update was performed");
+		return r.with_value(nullptr);
+	}
 	// the constant time positions in update are seen relative to
 	// time_point, i.e. time point 0 is shifted to time_point
 	trefs io_vars = tau::get(update).select_top(is_child<node, tau::io_var>);
