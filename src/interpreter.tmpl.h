@@ -3456,6 +3456,13 @@ result<typename interpreter<node>::update_plan>
 {
 	result<update_plan> r;
 	LOG_TRACE << "plan_update/update: " << LOG_FM(update);
+	// A revised specification has no free variable either: the update is
+	// rejected, as one no candidate accepts.
+	if (auto names = spec_free_variables<node>(update); !names.empty()) {
+		r.warning(spec_free_variables_message(names)
+			+ " The update is not applied.");
+		return r;
+	}
 	// the early-time rule (early_time.h), while its warnings are switched
 	// on. A value on a tau stream is parsed before the run sees it, so a
 	// forward reference in an update is seen as the lookback it was
@@ -6026,7 +6033,10 @@ result<bool> has_free_vars(tref fm) {
 					"output stream",
 					{{label::name, io_var_node.to_str()}});
 			}
-		} else if (!is_child<node>(v, tau::uconst_name)) {
+		} else if (!is_child<node>(v, tau::uconst_name)
+			// `:p.a` and `ns:p.a` are members of the flattened
+			// constants <:p> and <ns:p>: a variable's name has no `:`
+			&& get_var_name<node>(v).find(':') == std::string::npos) {
 			found = true;
 			r.warning("the variable must be quantified and cannot "
 				"appear free",
@@ -6034,6 +6044,16 @@ result<bool> has_free_vars(tref fm) {
 		}
 	}
 	return r.with_value(found);
+}
+
+/** @internal @copydoc spec_free_variables @endinternal */
+template <NodeType node>
+std::vector<std::string> spec_free_variables(tref spec) {
+	std::vector<std::pair<tref, tref>> defs;
+	for (const auto& [head, body] :
+		definitions<node>::instance().get_sym_defs())
+			defs.emplace_back(head->get(), body->get());
+	return spec_free_variable_names<node>(spec, defs);
 }
 
 /** @internal @copydoc run @endinternal */
@@ -6044,6 +6064,10 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	result<interpreter<node>> r;
 	LOG_TRACE << "run/form: " << LOG_FM(form);
 	LOG_TRACE << "run/steps: " << steps;
+	// a specification has no free variable (the definitions are cleared)
+	if (auto names = spec_free_variable_names<node>(form); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 
 	// Clear global definitions to avoid type-registry contamination from
 	// previous runs (e.g. sequential test cases sharing the singleton).

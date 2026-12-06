@@ -142,4 +142,24 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 		"`sat { always !χ }:tau' != 0`");
 }
 
+/** @internal @copydoc api::add_free_variable_warning @endinternal */
+template <NodeType node>
+void api<node>::add_free_variable_warning(const free_variable_reading& read,
+	result<bool>& r, bool universal)
+{
+	if (read.empty()) return;
+	std::string list, uconsts;
+	for (const auto& [name, constant] : read) {
+		if (!list.empty()) list += ", ", uconsts += ", ";
+		list += name, uconsts += "<" + constant + ">";
+	}
+	r.warning((read.size() == 1
+			? "the free variable " + list + " is read as the "
+				"uninterpreted constant " + uconsts
+			: "the free variables " + list + " are read as the "
+				"uninterpreted constants " + uconsts)
+		+ ", " + (universal ? "universally" : "existentially")
+		+ " quantified from the outside");
+}
+
 } // namespace idni::tau_lang

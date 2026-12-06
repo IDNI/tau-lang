@@ -390,6 +390,9 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	result<tref> r;
 	// a spec file: its definitions, then the main formula
 	TAU_TRY(tref spec, get_spec_as_written(expr));
+	if (auto names = spec_free_variables<node>(spec); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	TAU_TRY(fm, prepare_realizability(fm));
@@ -815,12 +818,28 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
 }
 
 template <NodeType node>
+bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
+	// As written: get_formula folds `x = x` to T before plan_update looks.
+	auto written = parse_as_written(psi);
+	if (!written.has_value() || !written.value()) return false;
+	const auto names = spec_free_variables<node>(written.value());
+	if (names.empty()) return false;
+	// as plan_update rejects it: no candidate accepts the revision
+	r.warning(spec_free_variables_message(names)
+		+ " The update is not applied.");
+	return true;
+}
+
+template <NodeType node>
 result<bool> api<node>::can_extend(interpreter<node>& i,
 	const std::string& psi)
 {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a parse error first, as the contract says; then the free
+		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
+		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
 		auto verdict = r.merge_take(i.can_extend(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);
@@ -831,7 +850,10 @@ template <NodeType node>
 result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a parse error first, as the contract says; then the free
+		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
+		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);

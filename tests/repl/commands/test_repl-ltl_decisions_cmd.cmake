@@ -145,7 +145,7 @@ add_repl_test(ltl_decisions-issue131_bv_term "ltl x:bv[1]" "Invalid formula" NO_
 add_repl_test(ltl_decisions-issue131_bv_constant "ltl 0:bv[1]" "Invalid formula" NO_FAIL_REGEX)
 add_repl_test(ltl_decisions-issue131_bv_term_under_G "ltl G x:bv[1]" "Invalid formula" NO_FAIL_REGEX)
 add_repl_test(ltl_decisions-issue131_sbf_term "ltl x:sbf" "Invalid formula" NO_FAIL_REGEX)
-add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl x:bv[1] = x:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
 
 # An atom normalization cannot decide leaves the verdict UNKNOWN, and the
 # UNKNOWN names the undecided check, not a consistency cap.

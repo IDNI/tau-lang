@@ -54,15 +54,15 @@ TEST_SUITE("Tau API - string") {
 	// neighbouring string overloads (substitute, dnf, cnf, nnf, ...).
 	TEST_CASE_FIXTURE(api_fixture, "sat/unsat/realizable/unrealizable/valid on well-formed input") {
 		CHECK(tau_api::sat("x = 0").value());
-		CHECK(tau_api::realizable("x = 0").value());
+		CHECK(tau_api::realizable("<:x> = 0").value());
 		CHECK(!tau_api::unsat("x = 0").value());
-		CHECK(!tau_api::unrealizable("x = 0").value());
+		CHECK(!tau_api::unrealizable("<:x> = 0").value());
 
 		// a genuine contradiction
 		CHECK(!tau_api::sat("x = 0 && x != 0").value());
 		CHECK(tau_api::unsat("x = 0 && x != 0").value());
-		CHECK(!tau_api::realizable("x = 0 && x != 0").value());
-		CHECK(tau_api::unrealizable("x = 0 && x != 0").value());
+		CHECK(!tau_api::realizable("<:x> = 0 && <:x> != 0").value());
+		CHECK(tau_api::unrealizable("<:x> = 0 && <:x> != 0").value());
 
 		// a tautology
 		CHECK(tau_api::valid("x = x").value());
@@ -510,6 +510,74 @@ TEST_SUITE("Tau API - string - execution") {
 		// update() refuses this one ("invalid memory access was found"):
 		// the step still succeeds, but nothing may move
 		CHECK(submit("u[-2] = i[-2].").has_value());
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	// A revision is a specification: one with a free variable is refused
+	// with the reason, and nothing moves.
+	TEST_CASE("an update with a free variable is refused") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("x is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "o2[t] = x")));
+		CHECK(refused(tau_api::update(i, "o2[t] = x")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	// The revision is read as written: `x = x` names x although it folds to
+	// T. The tip before applied it.
+	TEST_CASE("an update with a folded free variable is refused") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("x is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "x:sbf = x:sbf")));
+		CHECK(refused(tau_api::update(i, "x:sbf = x:sbf")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	// A revision that is a term, not a formula, is a parse error, as the
+	// contract of can_extend and update says, also when it has a free
+	// variable. The tip before answered false with the free-variable
+	// warning.
+	TEST_CASE("an update that is a term is a parse error") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto parse_error = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return !verdict.has_value()
+				&& report_has_code(verdict.report(),
+					code::parse_error);
+		};
+		CHECK(parse_error(tau_api::can_extend(i, "y:sbf")));
+		CHECK(parse_error(tau_api::update(i, "y:sbf")));
 		CHECK(tau_api::spec_revision(i) == revision);
 		CHECK(tau_api::current_spec(i) == spec);
 	}
@@ -1258,8 +1326,8 @@ TEST_SUITE("Tau API - string - sat/valid decide plain formulas") {
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "SAT-1: realizable decides") {
-		CHECK( tau_api::realizable("x = 0 || x != 0").value() );
-		CHECK( tau_api::unrealizable("x = 0 && x != 0").value() );
+		CHECK( tau_api::realizable("<:x> = 0 || <:x> != 0").value() );
+		CHECK( tau_api::unrealizable("<:x> = 0 && <:x> != 0").value() );
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV

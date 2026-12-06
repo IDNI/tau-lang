@@ -117,15 +117,15 @@ add_repl_test(realizable_cmd-independent_props-nlang_assumed_not_proven
 # prints T or F
 add_repl_test(realizable_cmd-t "realizable T" ": T")
 add_repl_test(realizable_cmd-f "realizable F" ": F")
-add_repl_test(realizable_cmd-formula "realizable x = 0" ": T")
+add_repl_test(realizable_cmd-formula "realizable <:x> = 0" ": T")
 
 # realizable specs
-add_repl_test(realizable_cmd-wff_sat   "realizable X = 0"          ": T")
-add_repl_test(realizable_cmd-wff_sat2  "realizable X != 0"         ": T")
-add_repl_test(realizable_cmd-disjunct  "realizable X = 0 || Y = 0" ": T")
+add_repl_test(realizable_cmd-wff_sat   "realizable <:X> = 0"        ": T")
+add_repl_test(realizable_cmd-wff_sat2  "realizable <:X> != 0"       ": T")
+add_repl_test(realizable_cmd-disjunct  "realizable <:X> = 0 || <:Y> = 0" ": T")
 
 # unrealizable specs
-add_repl_test(realizable_cmd-contradiction "realizable X = 0 && X != 0"  ": F")
+add_repl_test(realizable_cmd-contradiction "realizable <:X> = 0 && <:X> != 0"  ": F")
 
 # temporal cases: a system can always force one of its own outputs, but
 # it cannot force a value onto an input it merely reads
@@ -142,7 +142,7 @@ add_repl_test(realizable_cmd-nested_temporal   "realizable G (F (o1[t] = 0))"  "
 add_repl_test(realizable_cmd-always_output     "realizable always (o1[t] = 0)" ": T")
 
 # with rec-relation defs
-add_repl_test(realizable_cmd-rr_pred "p(X) := X = 0. realizable p(t)" ": T")
+add_repl_test(realizable_cmd-rr_pred "p(X) := X = 0. realizable p(<:c>)" ": T")
 
 # history references
 add_repl_test(realizable_cmd-mem_rel  "T.   realizable %-0"  "%1[^:]*: T.*%[0-9]+[^:]*: T")
@@ -321,7 +321,7 @@ add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_2 "realizable (always o1[t
 
 # satisfiability: bv (cvc5)
 add_repl_test(realizable_cmd-bv-cvc5-exists_sat            "realizable all x ex y x + y = { 1 }:bv[4]"      ": T")
-add_repl_test(realizable_cmd-bv-cvc5-implicit_exists_unsat "realizable all x x + y = { 1 }:bv[4]"           ": F")
+add_repl_test(realizable_cmd-bv-cvc5-implicit_exists_unsat "realizable all x x + <:y> = { 1 }:bv[4]"         ": F")
 add_repl_test(realizable_cmd-bv-cvc5-positive_unsat        "realizable all x x > { 0 }:bv[4]"               ": F")
 add_repl_test(realizable_cmd-bv-cvc5-plus_one_eq_unsat     "realizable all x x + { 1 } = { 1 }:bv[4]"       ": F")
 add_repl_test(realizable_cmd-bv-cvc5-plus_one_lt_unsat     "realizable all x x + { 1 } < { 1 }:bv[4]"       ": F")

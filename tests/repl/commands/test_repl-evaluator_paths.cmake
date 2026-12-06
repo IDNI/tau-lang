@@ -58,7 +58,7 @@ add_repl_test(evaluator_paths-set_many_dash_option_error_points_at_the_terminato
 # `tau gen` refuses a spec with a free variable.
 add_raw_repl_test(evaluator_paths-gen_free_variable
 	"d=$(mktemp -d) && printf 'o1[t]:sbf = x.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
-	"the specification contains free variables" NO_FAIL_REGEX REQUIRES hostfs)
+	"x is a free variable\\. A specification cannot have one: write <:x>" NO_FAIL_REGEX REQUIRES hostfs)
 
 # `tau gen` names an output directory it cannot create or read. Windows
 # makes /dev/null/out a directory of the current drive.
