@@ -288,16 +288,19 @@ tree<node>::traverser::traverser(tref r) : has_value_(r != nullptr),
 		values_(has_value_ ? trefs{ r } : trefs{}) {}
 
 template <NodeType node>
-tree<node>::traverser::traverser(const std::optional<tref>& r) : has_value_(r.has_value()),
+tree<node>::traverser::traverser(const std::optional<tref>& r)
+	: has_value_(r.has_value() && *r != nullptr),
 		values_(has_value_ ? trefs{ *r } : trefs{}) {}
 
 template <NodeType node>
 tree<node>::traverser::traverser(const tree<node>& t) : has_value_(true),
 		values_(trefs{ t.get() }) {}
 
+// A handle may hold no tree, as htree::null() does.
 template <NodeType node>
-tree<node>::traverser::traverser(const htref& h) : has_value_(h != nullptr),
-			values_(has_value_ ? trefs{ h->get() } : trefs{}) {}
+tree<node>::traverser::traverser(const htref& h)
+	: has_value_(h != nullptr && h->get() != nullptr),
+		values_(has_value_ ? trefs{ h->get() } : trefs{}) {}
 template <NodeType node>
 tree<node>::traverser::traverser(const trefs& refs) { set_values(refs); }
 

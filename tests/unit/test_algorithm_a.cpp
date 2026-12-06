@@ -214,16 +214,16 @@ TEST_SUITE("alg_a helpers and rational literals") {
 		CHECK(r.value().p == 3); CHECK(r.value().q == 4);
 		r = parse_rat_literal("0.25");
 		REQUIRE(r.has_value());
-		CHECK(r.value().p == 25); CHECK(r.value().q == 100);
+		CHECK(r.value().p == 1); CHECK(r.value().q == 4);
 		r = parse_rat_literal("-1.5");
 		REQUIRE(r.has_value());
-		CHECK(r.value().p == -15); CHECK(r.value().q == 10);
+		CHECK(r.value().p == -3); CHECK(r.value().q == 2);
 		r = parse_rat_literal("7");
 		REQUIRE(r.has_value());
 		CHECK(r.value().p == 7); CHECK(r.value().q == 1);
 	}
 
-	TEST_CASE("parse_rat_literal refuses what it cannot represent exactly") {
+	TEST_CASE("parse_rat_literal refuses what is no rational, and reads any other exactly") {
 		// A zero denominator and garbage are invalid arguments.
 		auto bad = parse_rat_literal("1/0");
 		CHECK(!bad.has_value());
@@ -231,19 +231,20 @@ TEST_SUITE("alg_a helpers and rational literals") {
 		bad = parse_rat_literal("abc");
 		CHECK(!bad.has_value());
 		CHECK(report_has_code(bad.report(), code::invalid_argument));
-		// 19 fractional digits overflowed `denom *= 10` silently; now the
-		// literal is refused instead of yielding a garbage rational.
-		bad = parse_rat_literal("0.1234567890123456789");
-		CHECK(!bad.has_value());
-		CHECK(report_has_code(bad.report(), code::invalid_argument));
-		// 18 digits are still exact.
-		auto r = parse_rat_literal("0.123456789012345678");
+		// 19 fractional digits overflowed `denom *= 10` silently once; the
+		// literal is exact.
+		auto r = parse_rat_literal("0.1234567890123456789");
 		REQUIRE(r.has_value());
-		CHECK(r.value().q == 1000000000000000000LL);
-		CHECK(r.value().p == 123456789012345678LL);
-		// An integer part too large to scale is refused as well.
-		bad = parse_rat_literal("9223372036854775807.5");
-		CHECK(!bad.has_value());
-		CHECK(report_has_code(bad.report(), code::invalid_argument));
+		CHECK(r.value().q.to_string() == "10000000000000000000");
+		CHECK(r.value().p == 1234567890123456789LL);
+		r = parse_rat_literal("0.123456789012345678");
+		REQUIRE(r.has_value());
+		CHECK(r.value().q == 500000000000000000LL);
+		CHECK(r.value().p == 61728394506172839LL);
+		// So is an integer part too large for long long.
+		r = parse_rat_literal("9223372036854775807.5");
+		REQUIRE(r.has_value());
+		CHECK(r.value().p.to_string() == "18446744073709551615");
+		CHECK(r.value().q == 2);
 	}
 }

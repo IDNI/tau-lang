@@ -203,7 +203,7 @@
 				"TAU_BUILD_TESTS": "ON",
 				"TAU_BUILD_EXECUTABLE": "ON",
 				"TAU_BUILD_BINDING_PYTHON_NANOBIND": "ON",
-				"TAU_BUILD_BINDING_PYTHON_CTYPE": "OFF"
+				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
 			}
 		},
 		{
@@ -321,6 +321,14 @@
 			"cacheVariables": {
 				"TAU_BUILD_BINDING_PYTHON_NANOBIND": "ON",
 				"TAU_BUILD_BINDING_PYTHON_CTYPE": "OFF"
+			}
+		},
+		{
+			"name": "_build-binding-python-native",
+			"hidden": true,
+			"inherits": ["_build-binding-python"],
+			"cacheVariables": {
+				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
 			}
 		},
 		{
@@ -896,10 +904,7 @@
 		},
 		{
 			"name": "release-gcc-all",
-			"inherits": ["release-gcc", "_build-all"],
-			"cacheVariables": {
-				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
-			}
+			"inherits": ["release-gcc", "_build-all"]
 		},
 		{
 			"name": "debug-gcc",
@@ -1029,10 +1034,7 @@
 		},
 		{
 			"name": "release-all",
-			"inherits": ["release", "_build-all"],
-			"cacheVariables": {
-				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
-			}
+			"inherits": ["release", "_build-all"]
 		},
 		{
 			"name": "debug-all",
@@ -1137,10 +1139,7 @@
 		},
 		{
 			"name": "relwithdebinfo-binding-python",
-			"inherits": ["relwithdebinfo", "_build-binding-python"],
-			"cacheVariables": {
-				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
-			}
+			"inherits": ["relwithdebinfo", "_build-binding-python-native"]
 		},
 		{
 			"name": "relwithdebinfo-binding-python-tests",
@@ -1200,18 +1199,15 @@
 		},
 		{
 			"name": "release-binding-python",
-			"inherits": ["release", "_build-binding-python"],
-			"cacheVariables": {
-				"TAU_BUILD_BINDING_PYTHON_CTYPE": "ON"
-			}
+			"inherits": ["release", "_build-binding-python-native"]
 		},
 		{
 			"name": "debug-binding-python",
-			"inherits": ["debug", "_build-binding-python", "_build-type-debug"]
+			"inherits": ["debug", "_build-binding-python-native", "_build-type-debug"]
 		},
 		{
 			"name": "devel-binding-python",
-			"inherits": ["devel", "_build-binding-python"]
+			"inherits": ["devel", "_build-binding-python-native"]
 		},
 		{
 			"name": "release-binding-python-tests",

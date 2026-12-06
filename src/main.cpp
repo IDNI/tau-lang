@@ -30,6 +30,7 @@
 #	include "tau.h"
 #endif // DEBUG
 #include "cli_options.h"
+#include "env_names.h"
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
@@ -216,6 +217,7 @@ int main(int argc, char** argv) {
 	auto env = repo.load_env("TAU_");
 	env.print_pending();
 	if (!env.has_value()) return 1;
+	misspelled_option_variables(repo, "TAU_").print_pending();
 
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);

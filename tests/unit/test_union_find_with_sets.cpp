@@ -4,7 +4,7 @@
 // anywhere in the repo, despite being the structure squeeze_absorb (in
 // src/normal_forms_bf.tmpl.h) relies on to track variable-overlap
 // equivalence classes via `uf.get_set(...)`. Unlike the simpler
-// union_find/union_find_by_rank/union_find_by_less in src/union_find.h
+// union_find/union_find_by_less in src/union_find.h
 // (covered by test_union_find.cpp), union_find_with_sets is keyed by tref
 // tree nodes (compared/hashed structurally, not by pointer identity), takes
 // its root-selection comparator by reference at construction, and -- beyond
@@ -346,5 +346,22 @@ TEST_SUITE("union_find_with_sets move semantics") {
 
 		dst = std::move(src);
 		CHECK(dst.connected(a, b));
+	}
+}
+
+TEST_SUITE("union_find_with_sets long chains") {
+
+	// merge(k, k - 1) makes k - 1, the smaller, the parent of k, which is
+	// still a root: the merges build one parent chain from n down to 0.
+	TEST_CASE("a find on a long chain of merges does not recurse") {
+		auto by_num = [](tref l, tref r) {
+			return tau::get(l).get_num() < tau::get(r).get_num();
+		};
+		union_find_with_sets<decltype(by_num), node_t> uf(by_num);
+		constexpr uint64_t n = 1 << 19;
+		for (uint64_t k = n; k > 0; --k)
+			uf.merge(tau::get_num(k), tau::get_num(k - 1));
+		CHECK(uf.find(tau::get_num(n)) == tau::get_num(0));
+		CHECK(uf.get_set(tau::get_num(n)).size() == n + 1);
 	}
 }

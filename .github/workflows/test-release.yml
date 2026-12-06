@@ -1,9 +1,13 @@
 name: Test Release
 
 # Only a push to devel and the nightly run start it by themselves; any other
-# branch runs it by hand. Every tier (the guard job) builds every platform and
-# pack: a push to devel, a manual run, and the nightly run of devel when it
-# changed. Every tier runs the slow tests. Test Debug
+# branch runs it by hand. The tier (the guard job) says what a run builds. A
+# push to devel, a manual run on devel or main, and the nightly run of devel
+# when no Test Release run has tested its head build every platform and pack.
+# A manual run on any other branch builds the branch tier: Linux x86_64 with
+# the default pack, macOS arm64 and Windows x86_64. The tier input of a
+# manual run can ask for full or branch on any branch (auto picks by the
+# branch). Every tier runs the slow tests. Test Debug
 # (test-debug.yml) calls this workflow with build_type debug: every job of
 # the full tier, each with its debug preset.
 on:
@@ -20,6 +24,15 @@ on:
         required: false
         type: string
         default: ""
+      tier:
+        description: >-
+          What the run builds: full (every platform and pack), branch (Linux
+          x86_64 with the default pack, macOS arm64 and Windows x86_64), or
+          auto (full on devel and main, branch on any other branch).
+        required: false
+        type: choice
+        options: [ auto, branch, full ]
+        default: auto
       title:
         description: >-
           Run name (default: the workflow name and the first line of the
@@ -62,7 +75,9 @@ on:
 # guard job allows it, configure publishes each entry right after it builds
 # it, so a later failure cannot lose it, and only those jobs ask for
 # packages: write. Only a push or a manual run on devel or main by a
-# writer publishes. A run on any other branch never publishes.
+# writer publishes (scripts/ci/publish-guard.sh). A run on any other branch
+# never publishes, and a manual run that names a commit publishes only when
+# devel or main holds it, since its store jobs build that commit's recipes.
 permissions:
   contents: read
   packages: read
@@ -82,11 +97,15 @@ env:
   # A debug run keeps its compiler caches apart: ccache-<job>-debug.
   CCACHE_SUFFIX: ${{ inputs.build_type == 'debug' && '-debug' || '' }}
 
-# A called workflow takes the name of its caller, so Test Debug has its own
-# group. The caller sets none, or the two would wait on each other.
-concurrency:
-  group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || inputs.nightly) && 'nightly' || inputs.commit || github.ref }}
-  cancel-in-progress: true
+# Every job but the setup, IDE, CI script and cleanup jobs has a concurrency
+# group named after the guard's `group`. A newer run of the same branch,
+# commit or nightly cancels the test jobs of the older run. The jobs that
+# build and publish store packages no other job builds (the environment
+# jobs, gcc and the WebAssembly node job) wait for the older run's instead,
+# so a package build is never cut short and the newer job pulls what the
+# older one published. A group keeps one waiting job: a third run replaces
+# it. A called workflow takes the name of its caller, so Test Debug has
+# groups of its own.
 
 jobs:
   # The branch and the pusher's permission gate every publish. GitHub
@@ -103,6 +122,9 @@ jobs:
     outputs:
       allowed: ${{ steps.permission.outputs.allowed }}
       tier: ${{ steps.tier.outputs.tier }}
+      # The start of every concurrency group of the run: the nightly run, the
+      # commit a manual run names, else the branch.
+      group: ${{ format('{0}-{1}', github.workflow, (github.event_name == 'schedule' || inputs.nightly) && 'nightly' || inputs.commit || github.ref) }}
       # A writer's push or manual run on devel or main, and the nightly run,
       # save the compiler caches every other run reads.
       cache_push: ${{ (steps.permission.outputs.allowed == 'true' || github.event_name == 'schedule' || inputs.nightly) && 'true' || 'false' }}
@@ -111,24 +133,23 @@ jobs:
         with:
           sparse-checkout: scripts/ci
 
-      # devel: a push to devel; full: a manual run, or the nightly run when
-      # devel changed in the last day; skip: a nightly run with nothing new.
+      # devel: a push to devel; full: a manual run on devel or main or one
+      # that asks for it, Test Debug, and the nightly run when no finished
+      # Test Release run, cancelled ones aside, has tested the head of devel;
+      # branch: a manual run on another branch or one that asks for it; skip:
+      # a nightly run of a head that such a run has tested
+      # (scripts/ci/test-release-tier.sh).
       - name: Choose the tier
         id: tier
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          case "${{ github.event_name }}" in
-            push)
-              tier=devel ;;
-            schedule)
-              since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
-              date="$(gh api "repos/${{ github.repository }}/commits/devel" --jq .commit.committer.date)"
-              if [[ "$date" > "$since" ]]; then tier=full; else tier=skip; fi ;;
-            *) tier=full ;;
-          esac
-          echo "tier ${tier}"
-          echo "tier=${tier}" >> "$GITHUB_OUTPUT"
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TIER: ${{ inputs.tier }}
+          NIGHTLY: ${{ inputs.nightly }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: scripts/ci/test-release-tier.sh
 
       # The nightly run starts again as a manual run of devel that carries
       # nightly, so its name holds the commit message. A run that Test Debug
@@ -146,7 +167,8 @@ jobs:
           LAUNCHER: ${{ inputs.launcher }}
         run: |
           scripts/ci/name-run.sh name "${{ env.TARGET }}" "${{ github.event_name == 'schedule' && 'devel' || github.ref_name }}" \
-          -f "commit=${{ inputs.commit }}" -f "requester=${{ inputs.requester || github.triggering_actor }}" \
+          -f "commit=${{ inputs.commit }}" -f "tier=${{ inputs.tier || 'auto' }}" \
+          -f "requester=${{ inputs.requester || github.triggering_actor }}" \
           -f "nightly=${{ github.event_name == 'schedule' || inputs.nightly }}"
 
       # A run that a workflow started to name it acts for the person who
@@ -155,36 +177,13 @@ jobs:
         id: permission
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          NIGHTLY: ${{ inputs.nightly }}
+          COMMIT: ${{ inputs.commit }}
           ACTOR: ${{ github.triggering_actor == 'github-actions[bot]' && inputs.requester || github.triggering_actor }}
-        run: |
-          if [ "${{ inputs.nightly }}" = true ]; then
-            echo "nightly run: publishing is off, only a push or a manual run publishes"
-            echo "allowed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          case "${{ github.event_name }}" in
-            push|workflow_dispatch) ;;
-            *)
-              echo "${{ github.event_name }} run: publishing is off, only a push or a manual run publishes"
-              echo "allowed=false" >> "$GITHUB_OUTPUT"
-              exit 0
-              ;;
-          esac
-          case "${{ github.ref }}" in
-            refs/heads/devel|refs/heads/main) ;;
-            *)
-              echo "ref ${{ github.ref }}: publishing is off, only devel and main publish"
-              echo "allowed=false" >> "$GITHUB_OUTPUT"
-              exit 0
-              ;;
-          esac
-          perm="$(gh api "repos/${{ github.repository }}/collaborators/${ACTOR}/permission" --jq '.permission')" \
-            || echo "::warning::cannot read the permission of ${ACTOR}"
-          echo "pusher ${ACTOR}: permission '${perm}'"
-          case "$perm" in
-            write|maintain|admin) echo "allowed=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "allowed=false" >> "$GITHUB_OUTPUT" ;;
-          esac
+        run: scripts/ci/publish-guard.sh
 
   probe:
     name: Setup · pack matrix
@@ -201,7 +200,7 @@ jobs:
 
       # The matrix holds the pack name only, because GitHub appends every
       # matrix value to the job name. The test job maps the name to TAU_BAS.
-      # A push to a feature or issue branch checks the default pack only.
+      # The branch tier checks the default pack only.
       - name: Choose the packs
         id: matrix
         run: |
@@ -220,6 +219,9 @@ jobs:
     name: Linux x86_64 · environment
     needs: guard
     if: needs.guard.outputs.tier != 'skip'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-resolve
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -236,7 +238,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -244,7 +246,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Build the base stage
         run: |
@@ -289,6 +291,9 @@ jobs:
   linux:
     name: Linux x86_64 · tests
     needs: [guard, probe, linux-resolve]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-${{ matrix.name }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 170 }}
     # The default entry publishes the tau-wheel package, which no other job
@@ -312,23 +317,26 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Install oras for the compiler cache
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -390,9 +398,12 @@ jobs:
           if-no-files-found: error
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
@@ -403,6 +414,9 @@ jobs:
   linux-devel:
     name: Linux x86_64 · tests (devel)
     needs: [guard, linux-resolve]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-devel
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     permissions:
@@ -418,23 +432,26 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Install oras for the compiler cache
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-devel ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -453,12 +470,91 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-devel ccache
+
+  # The out-of-tree BA of tests/external_ba in a pack with tau and sbf: the one
+  # build that registers a BA with tau_register_ba
+  # (scripts/test-external-ba.sh), which builds devel and runs every suite of
+  # that pack. A debug run runs it as it is, so it shares its compiler cache. It
+  # pulls the release packages the environment published, so it builds none
+  # and publishes no package; it writes its compiler cache only.
+  linux-external-ba:
+    name: Linux x86_64 · out-of-tree BA
+    needs: [guard, linux-resolve]
+    if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-external-ba
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # ubuntu-24.04 runners are 4-core
+      BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET }}
+          submodules: recursive
+
+      # A full producer build log passes the BuildKit step log limits.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: |
+            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
+            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
+
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
+
+      - name: Log in to the registry
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
+      # compile reads it from a BuildKit mount on this job's builder.
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull linux-external-ba ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
+
+      # No --cache-to: the test layer changes with every commit.
+      - name: Build and test
+        run: |
+          ./dev docker linux-external-ba \
+            --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
+            --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
+            --secret id=gh_token,env=GH_TOKEN \
+            --cache-from type=gha,scope=tau-deps \
+            --cache-from type=gha,scope=tau-base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push linux-external-ba ccache
 
   # Every other Linux job builds with clang. This job builds the library with
   # gcc, so a gcc error shows in a job of its own. Its packages are built with
@@ -468,6 +564,9 @@ jobs:
   linux-gcc:
     name: Linux x86_64 · tests (gcc)
     needs: [guard, linux-resolve]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-gcc
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.build_type == 'debug' && 120 || 90 }}
     permissions:
@@ -486,23 +585,26 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Install oras for the compiler cache
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-gcc${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -523,24 +625,33 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-gcc${CCACHE_SUFFIX} ccache
 
   # The address sanitizer job builds on the environment's tool layers.
   # The asan presets set TAU_LTO=OFF, which moves the parser SDK id, so this job
-  # publishes that one package. It runs on devel, nightly and by hand only:
-  # it is slow.
+  # publishes that one package. It runs on devel, nightly and by hand only,
+  # and not in the branch tier: it is slow.
   linux-asan:
     name: Linux x86_64 · tests (asan)
     if: >-
+      needs.guard.outputs.tier != 'branch' && (
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule' ||
-      (github.event_name == 'push' && github.ref_name == 'devel')
+      (github.event_name == 'push' && github.ref_name == 'devel'))
     needs: [guard, linux-resolve]
+    # Cancelled like a test job: its one package, the parser SDK without
+    # LTO, is published as soon as its configure has built it.
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-asan
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     # A cold build and the suite take about 140 min on 4 cores.
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 240 }}
@@ -558,23 +669,26 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Install oras for the compiler cache
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-asan${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -595,9 +709,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-asan${CCACHE_SUFFIX} ccache
@@ -609,6 +726,9 @@ jobs:
     name: Linux arm64 · environment
     needs: guard
     if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-arm64-resolve
+      cancel-in-progress: false
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     permissions:
@@ -625,13 +745,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # The deps stage holds the base layers too, so one arm64 scope covers
       # both.
@@ -663,6 +783,9 @@ jobs:
   linux-arm64:
     name: Linux arm64 · tests
     needs: [guard, linux-arm64-resolve]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-linux-arm64
+      cancel-in-progress: true
     runs-on: ubuntu-24.04-arm
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 120 }}
     permissions:
@@ -678,23 +801,26 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Install oras for the compiler cache
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
       # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull linux-arm64${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -711,9 +837,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push linux-arm64${CCACHE_SUFFIX} ccache
@@ -724,6 +853,9 @@ jobs:
     name: macOS x86_64 · environment
     needs: guard
     if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-macos-x86_64-store
+      cancel-in-progress: false
     runs-on: macos-15-intel
     timeout-minutes: 240
     permissions:
@@ -769,7 +901,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Resolve the store packages
         run: ./dev preset release-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
@@ -789,6 +923,9 @@ jobs:
   macos-x86_64:
     name: macOS x86_64 · tests (${{ matrix.shard }})
     needs: [guard, macos-x86_64-store]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-macos-x86_64-${{ matrix.shard }}
+      cancel-in-progress: true
     runs-on: macos-15-intel
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
     permissions:
@@ -820,8 +957,13 @@ jobs:
           submodules: recursive
 
       # The environment job saved this key for the same commit. An exact hit
-      # holds every package, so configure never reads the remote.
+      # holds every package, so configure never reads the remote. The entry
+      # can be evicted while the job waits for a runner: then an older entry
+      # comes back if there is one, configure reads what the store lacks
+      # from the registry (TAU_STORE_REMOTE, logged in below), and builds
+      # only what the registry lacks too.
       - name: Restore the dependency store (~/.tau/store)
+        id: cache-store
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -829,7 +971,18 @@ jobs:
             !~/.tau/store/*/*.claim
             !~/.tau/store/*/*.staging-*
           key: tau-store-macos-x86_64-${{ env.TARGET }}
-          fail-on-cache-miss: true
+          restore-keys: |
+            tau-store-macos-x86_64-
+
+      - name: Report a miss of the store cache
+        if: steps.cache-store.outputs.cache-hit != 'true'
+        env:
+          KEY: ${{ steps.cache-store.outputs.cache-primary-key }}
+          MATCHED: ${{ steps.cache-store.outputs.cache-matched-key }}
+        run: |
+          msg="The store cache $KEY was not found; restored: ${MATCHED:-nothing}. Configure reads the missing packages from the registry."
+          echo "::notice::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
       # No Spot from brew: its Intel bottle is older than the 2.16 whose
       # `ltlsynt --semantics=Moore` the ltl-witness game needs, so the store
@@ -840,14 +993,17 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
           ./dev dep-python-venv
 
-      - name: Install oras for the compiler cache
+      - name: Install oras for the compiler cache and the store
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Build tau and tests, run tests
@@ -867,9 +1023,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
@@ -901,6 +1060,9 @@ jobs:
     name: macOS arm64 · environment
     needs: guard
     if: needs.guard.outputs.tier != 'skip'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-macos-arm64-store
+      cancel-in-progress: false
     runs-on: macos-15
     timeout-minutes: 240
     permissions:
@@ -943,7 +1105,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Resolve the store packages
         run: ./dev preset release-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
@@ -968,6 +1132,9 @@ jobs:
   macos-arm64:
     name: macOS arm64 · tests (${{ matrix.shard }})
     needs: [guard, macos-arm64-store]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-macos-arm64-${{ matrix.shard }}
+      cancel-in-progress: true
     runs-on: macos-15
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
     permissions:
@@ -1004,8 +1171,13 @@ jobs:
           submodules: recursive
 
       # The environment job saved this key for the same commit. An exact hit
-      # holds every package, so configure never reads the remote.
+      # holds every package, so configure never reads the remote. The entry
+      # can be evicted while the job waits for a runner: then an older entry
+      # comes back if there is one, configure reads what the store lacks
+      # from the registry (TAU_STORE_REMOTE, logged in below), and builds
+      # only what the registry lacks too.
       - name: Restore the dependency store (~/.tau/store)
+        id: cache-store
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -1013,7 +1185,18 @@ jobs:
             !~/.tau/store/*/*.claim
             !~/.tau/store/*/*.staging-*
           key: tau-store-macos-arm64-${{ env.TARGET }}
-          fail-on-cache-miss: true
+          restore-keys: |
+            tau-store-macos-arm64-
+
+      - name: Report a miss of the store cache
+        if: steps.cache-store.outputs.cache-hit != 'true'
+        env:
+          KEY: ${{ steps.cache-store.outputs.cache-primary-key }}
+          MATCHED: ${{ steps.cache-store.outputs.cache-matched-key }}
+        run: |
+          msg="The store cache $KEY was not found; restored: ${MATCHED:-nothing}. Configure reads the missing packages from the registry."
+          echo "::notice::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install the binding venv, spot, coreutils, and ccache
         run: |
@@ -1021,14 +1204,17 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
           ./dev dep-python-venv
 
-      - name: Install oras for the compiler cache
+      - name: Install oras for the compiler cache and the store
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Build tau and tests, run tests
@@ -1048,9 +1234,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
@@ -1083,6 +1272,9 @@ jobs:
     name: Windows x86_64 · environment
     needs: guard
     if: needs.guard.outputs.tier != 'skip'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-windows-msvc-store
+      cancel-in-progress: false
     runs-on: windows-latest
     timeout-minutes: 240
     permissions:
@@ -1103,7 +1295,7 @@ jobs:
           submodules: recursive
 
       - name: Setup Ninja
-        uses: seanmiddleditch/gha-setup-ninja@v6
+        uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The -all presets configure the binding, so configure needs the venv
       # interpreter. It needs no MSVC, so it runs before the dev prompt.
@@ -1112,7 +1304,7 @@ jobs:
 
       # clang-cl uses the MSVC headers and libraries.
       - name: Setup MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -1142,7 +1334,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with MSYS2 UCRT64 g++ (nothing
       # links it); the runner ships MSYS2 but not always this toolchain.
@@ -1169,6 +1363,9 @@ jobs:
   windows-msvc:
     name: Windows x86_64 · tests (clang-cl)
     needs: [guard, windows-msvc-store]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-windows-msvc
+      cancel-in-progress: true
     runs-on: windows-latest
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
     permissions:
@@ -1191,14 +1388,14 @@ jobs:
           submodules: recursive
 
       - name: Setup Ninja
-        uses: seanmiddleditch/gha-setup-ninja@v6
+        uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
       # clang-cl uses the MSVC headers and libraries.
       - name: Setup MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -1232,10 +1429,13 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
@@ -1257,7 +1457,9 @@ jobs:
 
       # Git Bash runs ./dev, and the preset carries the compiler choice.
       # CodeView info and a PDB per program give the crash dumps their
-      # symbols. The cache variables stay out of the dependency ids.
+      # symbols. The cache variables stay out of the dependency ids. Only
+      # the store package supplies Spot here, so a build that cannot run
+      # ltlsynt fails (TAU_REQUIRE_LTLSYNT) instead of skipping its cases.
       - name: Build and test
         env:
           # Git Bash would rewrite /DEBUG as a path for cmake.exe.
@@ -1265,6 +1467,7 @@ jobs:
         run: |
           ccache --zero-stats
           ./dev preset "$PRESET" run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            -DTAU_REQUIRE_LTLSYNT=ON \
             -DCMAKE_POLICY_DEFAULT_CMP0141=NEW \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
             "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
@@ -1275,9 +1478,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
@@ -1310,6 +1516,9 @@ jobs:
     name: Windows arm64 · environment
     needs: guard
     if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-windows-arm64-msvc-store
+      cancel-in-progress: false
     runs-on: windows-11-arm
     timeout-minutes: 240
     permissions:
@@ -1330,7 +1539,7 @@ jobs:
           submodules: recursive
 
       - name: Setup Ninja
-        uses: seanmiddleditch/gha-setup-ninja@v6
+        uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The -all presets configure the binding, so configure needs the venv
       # interpreter. It needs no MSVC, so it runs before the dev prompt.
@@ -1340,7 +1549,7 @@ jobs:
       # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - name: Setup MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1370,7 +1579,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with the MSYS2 CLANGARM64 clang
       # (nothing links it); the runner ships MSYS2 but not this toolchain.
@@ -1395,6 +1606,9 @@ jobs:
   windows-arm64-msvc:
     name: Windows arm64 · tests (clang-cl)
     needs: [guard, windows-arm64-msvc-store]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-windows-arm64-msvc
+      cancel-in-progress: true
     runs-on: windows-11-arm
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
     permissions:
@@ -1417,7 +1631,7 @@ jobs:
           submodules: recursive
 
       - name: Setup Ninja
-        uses: seanmiddleditch/gha-setup-ninja@v6
+        uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       - name: Create the binding venv
         run: ./dev dep-python-venv
@@ -1425,7 +1639,7 @@ jobs:
       # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - name: Setup MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1459,10 +1673,13 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The cache lives in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: scripts/ci/ccache-remote.sh pull windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
@@ -1484,7 +1701,9 @@ jobs:
 
       # Git Bash runs ./dev, and the preset carries the compiler choice.
       # CodeView info and a PDB per program give the crash dumps their
-      # symbols. The cache variables stay out of the dependency ids.
+      # symbols. The cache variables stay out of the dependency ids. Only
+      # the store package supplies Spot here, so a build that cannot run
+      # ltlsynt fails (TAU_REQUIRE_LTLSYNT) instead of skipping its cases.
       - name: Build and test
         env:
           # Git Bash would rewrite /DEBUG as a path for cmake.exe.
@@ -1492,6 +1711,7 @@ jobs:
         run: |
           ccache --zero-stats
           ./dev preset "$PRESET" run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            -DTAU_REQUIRE_LTLSYNT=ON \
             -DCMAKE_POLICY_DEFAULT_CMP0141=NEW \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
             "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
@@ -1502,9 +1722,12 @@ jobs:
         run: ccache --show-stats
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
@@ -1537,6 +1760,9 @@ jobs:
     name: WebAssembly · environment
     needs: [guard, linux-resolve]
     if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-wasm-deps
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -1549,13 +1775,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # mode=min keeps the layers of the final target only, so each slow stage
       # is the target of its own build and has its own scope.
@@ -1588,6 +1814,9 @@ jobs:
   wasm-node:
     name: WebAssembly · tests (node)
     needs: [guard, wasm-deps, linux-resolve]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-wasm-node
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 200 }}
     permissions:
@@ -1604,23 +1833,26 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Install oras for the compiler cache
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The node and browser jobs compile the same wasm objects, so they share
       # one cache in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -1657,9 +1889,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache
@@ -1670,6 +1905,9 @@ jobs:
   wasm-browser:
     name: WebAssembly · tests (browser)
     needs: [guard, wasm-deps, wasm-node, linux-resolve]
+    concurrency:
+      group: ${{ needs.guard.outputs.group }}-wasm-browser
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     # The job takes 75-85 min on a fast runner and about 155 min on a slow one.
     timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 200 }}
@@ -1686,23 +1924,26 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Install oras for the compiler cache
         run: ./dev dep-oras
 
       - name: Log in to the registry
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The node and browser jobs compile the same wasm objects, so they share
       # one cache in the registry (scripts/ci/ccache-remote.sh).
       - name: Restore ccache
+        id: restore-ccache
         run: |
           scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
           scripts/ci/ccache-buildkit.sh inject ccache
@@ -1726,9 +1967,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Saved after a failure or a cancel too, so the next run keeps what did
-      # compile.
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always() && needs.guard.outputs.cache_push == 'true'
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
         run: |
           scripts/ci/ccache-buildkit.sh extract ccache
           scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache
@@ -1756,6 +2000,25 @@ jobs:
 
       - name: Run the IDE tests
         run: .venv/bin/python -m unittest discover -s ide -t . -p 'test_*.py'
+
+  # The tests of scripts/ci and of the workflows. They check the scripts of
+  # the workflow's own commit, which every run uses, whatever commit it tests.
+  ci-scripts:
+    name: Test · CI scripts
+    needs: guard
+    if: needs.guard.outputs.tier != 'skip'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Run the CI script tests
+        run: |
+          for t in scripts/ci/tests/test_*.py; do python3 -I "$t"; done
 
   # A store key ends in the commit, so every run adds an entry. This job keeps
   # the newest entry of each key on this ref and deletes the rest. The

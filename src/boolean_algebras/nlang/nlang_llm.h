@@ -32,6 +32,9 @@ std::optional<llm_provider> llm_provider_from_name(std::string_view name);
 const char* llm_provider_name(llm_provider p);
 /// `true` for `low`, `medium`, `high`, `xhigh` and `max`.
 bool llm_effort_is_valid(std::string_view effort);
+/// `true` for an endpoint a key may travel to: an https URL, or an http one
+/// on this machine (localhost, 127.x.x.x, [::1]). Empty is the provider's.
+bool llm_endpoint_is_valid(std::string_view endpoint);
 
 /// The model an anthropic request names when none is configured.
 inline constexpr const char* llm_default_anthropic_model = "claude-opus-5-5";
@@ -51,7 +54,7 @@ inline constexpr size_t llm_default_max_tokens = 16000;
  * | `provider`   | `nlang-provider`   | `TAU_NLANG_PROVIDER`   |
  * | `endpoint`   | `nlang-endpoint`   | `TAU_NLANG_ENDPOINT`   |
  * | `model`      | `nlang-model`      | `TAU_NLANG_MODEL`      |
- * | `api_key`    | `nlang-api-key`    | `TAU_NLANG_API_KEY`, else the provider's own (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) |
+ * | `api_key`    | `nlang-api-key`    | `TAU_NLANG_API_KEY`, else, for the provider's own endpoint, its own (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) |
  * | `effort`     | `nlang-effort`     | `TAU_NLANG_EFFORT`     |
  * | `max_tokens` | `nlang-max-tokens` | `TAU_NLANG_MAX_TOKENS` |
  * | `fallback`   | `nlang-fallback`   | `TAU_NLANG_FALLBACK`   |
@@ -90,7 +93,9 @@ struct llm_http_request {
 
 /**
  * @brief Resolve a configuration: each option of @p opts when given, else
- * its default. The provider's own key variable is the one environment read.
+ * its default. The provider's own key variable is the one environment read,
+ * and only for an endpoint on the provider's own host: a key the user did
+ * not give for another endpoint never goes there.
  *
  * The provider, when the option names none, is `anthropic` when the endpoint
  * names an anthropic host or when `ANTHROPIC_API_KEY` is the only provider

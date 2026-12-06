@@ -468,13 +468,15 @@ tref merge_clause_always_statements(tref fm) {
 }
 
 /**
- * @brief Squeeze the topmost equations of type @p type_id in @p n into one
- * term.
+ * @brief Squeeze the equations of type @p type_id that are conjuncts of the
+ * clause @p n into one term.
  *
  * Each `f = g` becomes `f + g = 0` and the term is the disjunction of the
  * sides, so it is 0 exactly when all those equations hold.
- * @pre @p n is in NNF: an equation under a `!` would be read as positive
- *      (asserted in DEBUG).
+ * @pre @p n is a clause in NNF (both asserted in DEBUG): every equation of
+ *      the type is a conjunct of @p n, none below a `||`, a quantifier or a
+ *      temporal operator, where it need not hold whenever @p n does; and an
+ *      equation under a `!` would be read as positive.
  * @param n Formula to search.
  * @param type_id Type id of the equations to collect.
  * @return The squeezed `bf` term, or nullptr when @p n has no such equation.
@@ -493,13 +495,22 @@ tref squeeze_positives(tref n, size_t type_id) {
 	// dropped. Callers must therefore hand this an NNF formula, in which a
 	// negated equation is a bf_neq; the assert makes that precondition loud
 	// rather than leaving it to the to_nnf ordering around the call site.
+	// The operand of a wff_neg is a wff, whose child is the equation.
 	DBG(assert(!tau::get(n).find_top([](tref m) {
 		return is<node, tau::wff_neg>(m)
-			&& tree<node>::get(m).child_is(tau::bf_eq);
+			&& tree<node>::get(m)[0].child_is(tau::bf_eq);
 	}));)
 	if (trefs eqs = tau::get(n).select_top(match);
 		eqs.size() > 0)
 	{
+		// select_top also finds an equation below a `||`, a quantifier or
+		// a temporal operator: every distinct one it finds must be a
+		// conjunct.
+		DBG(subtree_set<node> conjuncts;
+		for (tref c : get_cnf_wff_clauses<node>(n))
+			if (tau::get(c).child_is(tau::bf_eq)
+				&& match(tau::trim(c))) conjuncts.insert(tau::trim(c));
+		assert(conjuncts.size() == eqs.size());)
 		for (tref& eq : eqs) {
 			eq = norm_trimmed_equation<node>(eq);
 		}

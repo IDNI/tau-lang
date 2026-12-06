@@ -1937,10 +1937,11 @@ TEST_SUITE("LTL qlt type with nontrivial constants") {
 //
 // nlang_ba is the Lindenbaum-Tarski BA of English propositions: elements are
 // equivalence classes of statements under logical equivalence. It is atomless.
-// Boolean operations compose descriptions with "and"/"or"/"not". The DeepSeek
-// API (DEEPSEEK_API_KEY) serves as the semantic oracle for emptiness, universality,
-// equivalence, and splitter queries. Without the key, checks fall back to exact
-// string matching for "nothing"/"everything".
+// Boolean operations compose descriptions with "and"/"or"/"not". An LLM
+// endpoint serves as the semantic oracle for emptiness, universality,
+// equivalence, and splitter queries. The suites run without a key, where only
+// the structure decides and any other question is UNKNOWN, so these cases use
+// constants the structure decides.
 //
 // Constant syntax: {<statement>}:nlang   (statement = English proposition)
 //   {it is raining}:nlang                          — a contingent proposition
@@ -1950,16 +1951,16 @@ TEST_SUITE("LTL qlt type with nontrivial constants") {
 
 TEST_SUITE("LTL nlang type with nontrivial constants") {
 
-	TEST_CASE("F(o1:nlang = {it is raining}:nlang) is REALIZABLE") {
-		// System can always output the statement "it is raining".
-		tref fm = spec_main("F (o1[t]:nlang = {it is raining}:nlang).");
+	TEST_CASE("F(o1:nlang = {it is raining or not}:nlang) is REALIZABLE") {
+		// System can always output the statement.
+		tref fm = spec_main("F (o1[t]:nlang = {(it is raining) or (not (it is raining))}:nlang).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
 	}
 
-	TEST_CASE("F(o1:nlang = {it is raining or the wind is blowing}:nlang) is REALIZABLE") {
-		// Compound natural-language statement; system controls the output.
-		tref fm = spec_main("F (o1[t]:nlang = {it is raining or the wind is blowing}:nlang).");
+	TEST_CASE("F(o1:nlang = {a compound that is a contradiction}:nlang) is REALIZABLE") {
+		// Compound statement; system controls the output.
+		tref fm = spec_main("F (o1[t]:nlang = {((it is raining) or (the wind is blowing)) and (not ((it is raining) or (the wind is blowing)))}:nlang).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
 	}
@@ -2222,6 +2223,94 @@ TEST_SUITE("G(A) && G(B) same-type merging") {
 		tref fm = spec_main("(G (o1[t]:sbf = {X}:sbf)) && (G (o2[t]:sbf = {Y & Z}:sbf)) && F (o1[t]:sbf = {X}:sbf).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
+	}
+}
+
+// ── Compositional parts: the start of a clause ───────────────────────────────
+//
+// A conjunct of an always clause is asked from the deepest lookback of the
+// clause on (README "Lookback initialization"), also as a part of its own.
+
+// Sets ltl-compositional for one scope.
+struct compositional_scope {
+	bool saved = ltl_compositional_param;
+	explicit compositional_scope(bool on) { ltl_compositional_param = on; }
+	~compositional_scope() { ltl_compositional_param = saved; }
+};
+
+// The verdict of `spec` decided whole and decided part by part; nullopt
+// for an undecided one.
+static std::pair<std::optional<bool>, std::optional<bool>> whole_and_split(
+	const char* spec)
+{
+	auto verdict = [&](bool split) -> std::optional<bool> {
+		compositional_scope scope(split);
+		// parsed as a specification: a part the Tau fixpoints decide
+		// reads which streams are inputs and which outputs, and only
+		// the parse of a specification records that
+		io_context<node_t> ctx;
+		auto nso = get_nso_rr<node_t>(ctx, tau::get(spec).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
+		REQUIRE(fm != nullptr);
+		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
+		if (!r.has_value()) return std::nullopt;
+		return r.value();
+	};
+	const auto whole = verdict(false);
+	return { whole, verdict(true) };
+}
+
+TEST_SUITE("Compositional parts keep the start of their clause") {
+
+	TEST_CASE("a time constraint with no stream to anchor keeps the "
+		"conjunction whole")
+	{
+		auto parts = [](const char* s) {
+			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
+		};
+		// the clause starts at step 1, and `[t >= 1]` reads no stream
+		CHECK(parts("G ([t >= 1] && F (o1[t-1] = 1))") == 0);
+		CHECK(parts("G ([t >= 1] && o1[t] = o1[t-1] && F (o2[t] = 1))")
+			== 0);
+		// fixed steps beside the constraint give no anchor either
+		CHECK(parts("G (([t >= 1] || o2[0] = 1) && F (o1[t-1] = 1))") == 0);
+		// with a stream at step t the piece gets the anchor
+		CHECK(parts("G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))") == 2);
+		// a clause that reads no past starts at step 0, as its pieces do
+		CHECK(parts("G ([t >= 1] && F (o1[t] = 1))") == 2);
+		// a piece of fixed steps only holds at every step or at none
+		CHECK(parts("G (o2[0] = 1 && F (o1[t-1] = 1))") == 2);
+	}
+
+	TEST_CASE("the split agrees with the whole on time constraints"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct sample { const char* spec; bool realizable; };
+		for (const sample& c : std::initializer_list<sample>{
+			// decided whole: the guard has no stream of its own
+			{ "G ([t >= 1] && F (o1[t-1] = 1))", true },
+			{ "G ([t > 0] && F (o1[t-1] = 1))", true },
+			{ "G ([t >= 2] && o1[t] = o1[t-2] && F (o2[t] = 1))", true },
+			{ "G ([t >= 2] && F (o1[t-1] = 1))", false },
+			// a part the Tau fixpoints decide, started by its anchor
+			{ "G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))", true },
+			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))", true },
+			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))", false },
+			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
+				" && F (o1[t-1] = 1))", true },
+			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
+				" && F (o1[t] = 1))", false },
+			// parts the game decides, started by their anchors
+			{ "G ((o2[t] = i1[t] || [t >= 1]) && "
+				"(o2[t] = i1[t]' || [t >= 1]) && F (o1[t-1] = 1))", true },
+			{ "G ((o2[t] = i1[t] || [t >= 2]) && "
+				"(o2[t] = i1[t]' || [t >= 2]) && F (o1[t-1] = 1))", false },
+		}) {
+			const auto [whole, split] = whole_and_split(c.spec);
+			CHECK_MESSAGE(whole == std::optional<bool>(c.realizable), c.spec);
+			CHECK_MESSAGE(split == std::optional<bool>(c.realizable), c.spec);
+		}
 	}
 }
 
@@ -4259,6 +4348,57 @@ TEST_SUITE("Positional atoms: X-encoding") {
 			if (tau::get(a).to_str().find("o__ltl_ctr_hold0__")
 				!= std::string::npos) held = true;
 		CHECK(held);
+	}
+
+	// Under since, a comparison of a later fixed step with step t is split
+	// into the values of the fixed step. Each value takes the place of the
+	// variable under its bf: a whole bf put there made bf(bf(..)), which no
+	// hook folds, and the data game was left an atom it could not decide.
+	TEST_CASE("a fixed step split into its values nests no bf in a bf") {
+		auto nested_bf = [](tref n) {
+			return tau::get(n).is(tau::bf) && tau::get(n).child_is(tau::bf);
+		};
+		for (const char* src : {
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))",
+			"G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(tau::get(fm).find_top(nested_bf) == nullptr);
+			auto split = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(split.has_value());
+			CHECK(split.value() != fm);
+			CHECK(tau::get(split.value()).find_top(nested_bf) == nullptr);
+		}
+	}
+
+	// Under since, a comparison of a later fixed step of a few bits with
+	// step t is split into the values of the fixed step. Each value stands
+	// where the fixed step was read, inside the term that read it, so no
+	// term holds another term directly. A term inside a term hid the values
+	// from the atom classes, whose solver call then met 1 = 0 with both
+	// sides such a term, and the bv-widening pass crashed walking into it.
+	TEST_CASE("a fixed step split under since puts each value inside its term") {
+		tref fm = parse_wff_or_fail(
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))");
+		REQUIRE(fm != nullptr);
+		auto split = hold_fixed_steps_beside_relative<node_t>(fm);
+		REQUIRE(split.has_value());
+		tref out = split.value();
+		// split into the values, not read through a held copy
+		CHECK(out != fm);
+		CHECK(tau::get(out).to_str().find("o__ltl_ctr_hold")
+			== std::string::npos);
+		CHECK(tau::get(out).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::bf);
+		}) == nullptr);
+		// the atom classes are formed with bv-widening on
+		const bool widening = bv_widening;
+		bv_widening = true;
+		auto merged = merge_complementary_atoms<node_t>(out);
+		bv_widening = widening;
+		CHECK(merged.has_value());
 	}
 
 	TEST_CASE("a positional atom at step 0 latches without an eventually"
