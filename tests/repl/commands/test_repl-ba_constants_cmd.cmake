@@ -375,6 +375,14 @@ endforeach()
 add_repl_test(ba_qlt-interval_to_top_advises_no_comparison
 	"n {[0,top)}:qlt = x:qlt" "${_qlt_no_top}"
 	NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+# minf is kept for an infinity, as inf is: `{minf}:qlt` was a named point
+# (`%1: x = { minf }:qlt`), and `{[minf,minf]}:qlt` advised writing it.
+add_repl_test(ba_qlt-minf_is_no_named_point
+	"n {minf}:qlt = x:qlt" "An infinity is not a qlt singleton [(]value=minf[)]"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-one_point_interval_of_minf_advises_no_point
+	"n {[minf,minf]}:qlt = x:qlt" "A qlt constant holds one rational"
+	NO_TRACE FAIL_REGEX "write the point|%[0-9]+:|Assertion")
 # A union with one of the three words in it, before or after another part:
 # the same refusal (it advised comparing the point with the ends).
 foreach(_u "top | 1/0" "1/2 | bot" "(0, 1) | bottom")

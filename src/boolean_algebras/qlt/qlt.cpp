@@ -713,7 +713,10 @@ result<qlt> qlt_eval_parse_tree(
 			return v.with_error(code::parse_error,
 				"Not a rational or a name as a qlt singleton",
 				{{label::value, s}});
-		if (val.is_pos_inf() || val.is_neg_inf())
+		// minf is kept for an infinity, as inf is one: a name minf
+		// now would change its meaning if infinities are ever added
+		if (val.is_pos_inf() || val.is_neg_inf()
+			|| (val.is_sym() && val.sym == "minf"))
 			return v.with_error(code::parse_error,
 				"An infinity is not a qlt singleton",
 				{{label::value, s}});
@@ -762,7 +765,8 @@ result<qlt> qlt_eval_parse_tree(
 			if (ends.size() == 2
 				&& qlt_rational::parse(ends[0] | tt::terminals, a)
 				&& qlt_rational::parse(ends[1] | tt::terminals, b)
-				&& a == b && (a.is_finite() || a.is_sym()))
+				&& a == b && (a.is_finite()
+					|| (a.is_sym() && a.sym != "minf")))
 			{
 				const std::string pt = a.to_string();
 				return r.with_error(code::parse_error,
