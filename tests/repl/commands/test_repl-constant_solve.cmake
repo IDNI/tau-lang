@@ -161,12 +161,21 @@ add_multiline_repl_test(constant_solve-update_takes_no_stream_of_another_input
 add_repl_test(constant_solve-block_condition_meets_the_constant
 	"sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "%1: F[\r\n]"
 	FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES sbf)
-# run: the run takes a value of c other than 0 and writes it at every step
-# (the named values alone refused the run at setup).
+# run: the block is c != 0, and the run takes the least such value of the
+# bitvector, 1, and writes it at every step (the named values alone refused
+# the run at setup).
 add_multiline_repl_test(constant_solve-run_takes_the_value_a_block_requires
-	"<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n].*o\\[1\\] *:= [^\r\n]+[\r\n].*o\\[2\\] *:= [^\r\n]+[\r\n]"
+	"<:c> := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
+	STDIN "run 3 steps G(o[t]:bv[8] = <:c>:bv[8] && { <:c>:bv[8] != {0}:bv[8] }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|<:c> := .*<:c> := |o\\[[3-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
+	REQUIRES bv)
+# The same block over sbf: c != 0 leaves no least value, since sbf values
+# have no order, so the least-model rule refuses the run; the block itself
+# is read (the named values alone refused the run for the block).
+add_multiline_repl_test(constant_solve-run_with_a_block_requiring_a_nonzero_sbf_value_is_refused
+	"values have no order to choose the least of the others by"
 	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && { <:c>:sbf != 0 }:tau != 0).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|o\\[[0-9]\\] *:= 0[\r\n]|o\\[[3-9]\\] *:=|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf)
 # A block with streams that is nonempty for every value of c places no
 # condition on c: it is gone from the specification, and the run goes on
