@@ -112,27 +112,31 @@ add_multiline_repl_test(constant_solve-least_qlt_is_lexicographic
 	FAIL_REGEX "${_least_fail}|<:c> := .*<:c> := ")
 # The order of the disjuncts decides nothing: q takes 0, the simplest value
 # either disjunct allows, and s the one value left with it, {a} (devel and
-# the first round took q = 1 when its disjunct came first).
-foreach(_tag first second)
+# the first round took q = 1 when its disjunct came first; with q = 0
+# first they took it too, so that case is a control).
+foreach(_tag first control_second)
 	if(_tag STREQUAL "first")
 		set(_d "(<:q> = {1}:qlt && <:s> = 0) || (<:q> = {0}:qlt && <:s> = {a}:sbf)")
+		set(_name "least_qlt_whatever_the_order_of_the_disjuncts_first")
 	else()
 		set(_d "(<:q> = {0}:qlt && <:s> = {a}:sbf) || (<:q> = {1}:qlt && <:s> = 0)")
+		set(_name "control_least_qlt_whatever_the_order_of_the_disjuncts_second")
 	endif()
-	add_multiline_repl_test(constant_solve-least_qlt_whatever_the_order_of_the_disjuncts_${_tag}
+	add_multiline_repl_test(constant_solve-${_name}
 		"<:q> := (0|\\{ 0 \\}:qlt)[\r\n]+<:s> := \\{ a \\}:sbf[\r\n]"
 		STDIN "run 1 steps G(o1[t]:qlt = <:q>:qlt && o2[t]:sbf = <:s>:sbf && (${_d})).\\nq\\n"
 		FAIL_REGEX "${_least_fail}|<:q> := \\{ 1 \\}|<:q> := .*<:q> := "
 		REQUIRES sbf)
 endforeach()
-# The least number above 2^63: past what a 64-bit count holds, found bit by
-# bit, at 64 and at 128 bits (the first round of the rule refused both,
-# "out of range").
-add_multiline_repl_test(constant_solve-least_bv_above_two_to_the_63
+# The least number above 2^63, at 64 bits (CONTROL: the first round of the
+# rule and devel give it too) and past what a 64-bit count holds, at 128
+# bits, found bit by bit (CONTROL of devel, which gives it too; the first
+# round of the rule refused it, "out of range").
+add_multiline_repl_test(constant_solve-control_least_bv_above_two_to_the_63
 	"<:x> := \\{ 9223372036854775809 \\}:bv\\[64\\][\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[64] = <:x>:bv[64] && <:x> > {9223372036854775808}:bv[64]).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := ")
-add_multiline_repl_test(constant_solve-least_bv_wider_than_64_bits
+add_multiline_repl_test(constant_solve-control_least_bv_wider_than_64_bits
 	"<:x> := \\{ 36893488147419103231 \\}:bv\\[128\\][\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[128] = <:x>:bv[128] && <:x> > {18446744073709551615}:bv[128] * {2}:bv[128]).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := ")
