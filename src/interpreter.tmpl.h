@@ -4417,6 +4417,36 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 				"the input is refused",
 				{{label::value, TAU_TO_STR(c)}});
 	}
+	// A constant of the run the input reaches only through a definition of
+	// the session (`p(x:sbf) := x = <:c>:sbf.`, then the input `p(1:sbf).`)
+	// is not read at the run's value: the run reads its values into the
+	// input as written, and the call stands for the definition's body only
+	// after that. Refused, and the input is asked for again.
+	using tau = tree<node>;
+	if (tau::get(as_written).find_top(is<node, tau::ref>)) {
+		std::vector<std::string> run_names = constant_order_;
+		for (const auto& [k, _] : chosen)
+			run_names.push_back(uconst_name_and_type<node>(k).first);
+		std::vector<std::string> written;
+		for (tref c : constants_deep<node>(as_written))
+			written.push_back(uconst_name_and_type<node>(c).first);
+		tref main = tau::get(as_written).find_top(is<node, tau::main>);
+		tref fm = main ? tau::trim(main) : as_written;
+		if (auto expanded = apply_defs_to_spec<node>(fm);
+			expanded.has_value() && expanded.value())
+			for (tref c : constants_deep<node>(expanded.value())) {
+				const std::string name = uconst_name_and_type<node>(c).first;
+				if (std::ranges::find(written, name) == written.end()
+					&& std::ranges::find(run_names, name)
+						!= run_names.end())
+					return r.with_error(code::unsupported_operation,
+						"the input reads an uninterpreted constant of the "
+						"run through a definition of the session, which a "
+						"run does not yet read at the value it chose; the "
+						"input is refused",
+						{{label::value, TAU_TO_STR(c)}});
+			}
+	}
 	return r.with_value(true);
 }
 

@@ -313,3 +313,12 @@ add_multiline_repl_test(constant_solve-run_order_stream_beside_a_constant_condit
 add_repl_test(constant_solve-control_two_byte_constants
 	"realizable G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8])"
 	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
+# An input that reaches a constant of the run only through a definition of
+# the session is refused and asked for again (block review, 6 December). The
+# run read its values into the input as written, and p(1) became `1 = c`
+# only after that: with c free it was read as T and wrote o1[0] := 0, where
+# at c = 0 it is F and gives 1. The next input F gives 1.
+add_multiline_repl_test(constant_solve-run_input_reaching_the_constant_through_a_session_definition_is_refused
+	"through a definition of the session.*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\nF.\\nT.\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
