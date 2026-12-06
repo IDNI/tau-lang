@@ -3129,10 +3129,11 @@ read as another constant, `<:x_1>`, and the warning names it.
 
 ### Uninterpreted constants
 
-Finally, we also have uninterpreted constants. They can be thought of as a variable being
-implicitly existentially quantified from the outside of the Tau specification.
-For this reason, from a semantic point of view, they behave
-more like variables than constants.
+Finally, we also have uninterpreted constants. An uninterpreted constant is a
+constant symbol of the signature, not a variable: nothing quantifies it over
+its values, neither existentially nor universally (the option
+`ltl-parameters`, which read the constants of a program-set expression
+universally, is gone).
 The syntax is mentioned above in subsection [Boolean functions](#boolean-functions).
 The appearance of an uninterpreted constant within a Tau specification keeps the specification
 closed. Note that when executing a specification containing uninterpreted constants
