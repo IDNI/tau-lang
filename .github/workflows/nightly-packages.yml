@@ -1517,6 +1517,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The nightlies stay drafts, which only the writers of the repository
+      # see, and each one goes, with its tag if it has one, once it is two
+      # weeks old; a published release stays. A failure here leaves the
+      # release above standing, so the next night does not package again.
+      - name: Delete the nightly drafts older than 14 days
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: scripts/ci/prune-nightlies.sh 14
+
   # A ccache or store key ends in the commit, so every nightly adds an entry.
   # This job keeps the newest entry of each key on this ref and deletes the
   # rest. A manual Release Packages run on this ref uses the same keys.

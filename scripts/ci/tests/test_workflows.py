@@ -230,6 +230,21 @@ class ThirdPartyActions(unittest.TestCase):
                 self.assertRegex(action, r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 
 
+class Nightlies(unittest.TestCase):
+    """Nightly Packages keeps its releases drafts, and right after it creates
+    one deletes the drafts older than two weeks, without failing the job."""
+
+    def test_the_nightly_is_a_draft_and_old_drafts_go(self):
+        steps = steps_of(WORKFLOWS / "nightly-packages.yml")
+        release = [i for i, step in enumerate(steps)
+                   if "uses: softprops/action-gh-release@" in step]
+        self.assertEqual(len(release), 1)
+        self.assertRegex(steps[release[0]], r"(?m)^ +draft: true$")
+        prune = steps[release[0] + 1]
+        self.assertIn("run: scripts/ci/prune-nightlies.sh 14", prune)
+        self.assertRegex(prune, r"(?m)^ +continue-on-error: true$")
+
+
 class Releases(unittest.TestCase):
     """A draft release has no tag, and publishing it creates the tag at its
     target: the commit that built the packages, not the head of main then."""
