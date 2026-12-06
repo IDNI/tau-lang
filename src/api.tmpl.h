@@ -2490,6 +2490,12 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
+		// A run follows infinite traces: a formula read under finite
+		// semantics gets the infinite reading of its reads here, as a
+		// decision gets it when it infers the formula again.
+		if (!ltl_finite_routing()) {
+			TAU_TRY(spec, shift_forward_references<node>(spec));
+		}
 		TAU_TRY(spec, pin_main(spec));
 		spec = tau::reget(spec);
 		TAU_TRY(auto nso_rr, get_nso_rr(spec));

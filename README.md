@@ -891,7 +891,10 @@ under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
 keeps its later start too: `G(o1[t+1] = 1)` constrains `o1` from step 1 and
 leaves `o1[0]` free. A forward reference in a clause with `S` or `T`
 is refused, since a past operator reads before the clause starts, and so is
-one in the offsets of a recurrence relation.
+one in the offsets of a recurrence relation. On finite traces a forward
+reference is not rewritten: each comparison reads its value ahead at its own
+step, and a value past the end of the trace makes it false (see
+[Finite traces (LTLf)](#finite-traces-ltlf)).
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
@@ -1040,6 +1043,22 @@ operators read only the steps where it holds. The constraints tau adds to the
 propositional skeleton (between atoms, between the steps of a stream, the
 testers of `S` and `T`) hold on every step.
 
+A comparison reads values of the trace. Where one of them lies past the end
+of the trace (`i1[t+1]` at the last step, `o2[1]` on a trace of one step), an
+atomic relation is false there, as with the strong next of LTL on finite
+traces, and a comparison that abbreviates the negation of one is true.
+`x != y` is `!(x = y)` in every type. On a total order (`bv`, `qlt`) the
+atomic relations are `=` and `<`, and `x > y` is the
+converse `y < x`; `x >= y` is `!(x < y)` and `x <= y` is `!(y < x)`, so both
+are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
+`!=` stay exact complements. In a Boolean algebra (`sbf`, `tau`, and
+`qint`, whose `<=` is the inclusion of interval unions) every comparison is
+an equation: `x <= y` is `x & y' = 0`, false where a value is
+missing like `=`, `<`, `>` and `>=`, and only the forms written with `!`
+are negations. So `<=` is strong in `sbf` (a lattice order) and weak in
+`qlt` (a total order). A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
+the atomic relation true past the end (and its negation false).
+
 A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an
 `always` asks nothing there, and a `sometimes` or `until` has no witness.
@@ -1051,8 +1070,12 @@ sat (G(F(o1[t]:bv[1] = 0))) && (G(F(o1[t]:bv[1] = 1)))
 # infinite: F, finite: T (at the last step both read o1)
 valid (G(F(o1[t]:bv[1] = 1))) -> (F(G(o1[t]:bv[1] = 1)))
 
-# infinite: F, finite: T (the trace ends before an input must be predicted)
+# F in both: at the last step the comparison reads i1 past the end
 realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])
+
+# infinite: F, finite: T (the trace ends before an input must be predicted,
+# and a starred read past the end leaves the comparison true)
+realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])
 
 # F in both: the witness has to be a step of the trace
 realizable F(i1[t-1]:bv[1] = 1)
@@ -1064,6 +1087,15 @@ verdict and `tau gen` follow a strategy over infinite traces, so `run` and
 `gen` refuse a specification while `ltl-semantics` is `finite`, and a
 realizable verdict is not self-checked. CTL\* (`A`, `E`) has no LTLf
 reading and is refused too.
+
+A forward or fixed read is read for the semantics in force when the formula
+is read, not when it is decided. Set `ltl-semantics` before the formula: on
+the command line with `--ltl-semantics finite` (or `TAU_LTL_SEMANTICS`),
+since `-e` reads all its commands before it runs the first one. A formula
+read under finite semantics and decided over infinite traces keeps its
+meaning there; one read under infinite semantics and decided over finite
+traces keeps the infinite reading of its forward references (they are
+shifted back when it is read, so its last steps are not asked).
 
 #### Strategy verification
 
@@ -2955,13 +2987,20 @@ communication with the outside world, so to speak.
 We currently have two kinds of them: input streams and output streams.
 The syntax is given by
 
-`stream_variable => name "[" index "]"`
+`stream_variable => name "[" index ["*"] "]"`
 
 where `name` is a sequence of letters, numbers and `_` starting with a letter, and
 `index` is defined in subsection
 [Functions and predicates](#functions-and-predicates).
 Hence, `o1[t]`, `i1[t]`, `sensor[t]` and `log_out[t-1]` are all valid stream
 variables.
+
+A `*` after the index marks a weak read. It matters only where the read falls
+outside the trace, past the end of a finite trace (see
+[Finite traces (LTLf)](#finite-traces-ltlf)): there a plain read makes its
+comparison false, and a starred one, `o1[t+1*]` or `o1[3*]`, true. On
+infinite traces a starred read means the same as a plain one. A starred read
+before the current step (`o1[t-1*]`) is not supported yet.
 
 Whether a stream is an input or an output is determined in one of two ways:
 
