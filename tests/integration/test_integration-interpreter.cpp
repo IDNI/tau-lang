@@ -373,11 +373,9 @@ TEST_SUITE("Execution") {
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 5);
 		CHECK( maybe_i.has_value() );
-		DBG(TAU_LOG_TRACE << "o3 get values";)
 		auto o3_values = o3->get_values();
 		CHECK( values_match_mod_and_or(o3_values, o3_expected) );
 		auto u_values = u->get_values();
-		for (size_t _dbg_i = 0; _dbg_i < u_values.size(); _dbg_i++) std::cerr << "INTERP_U[" << _dbg_i << "]: " << u_values[_dbg_i] << "\n";
 		CHECK( values_match_mod_and_or(u_values, u_expected) );
 	}
 
