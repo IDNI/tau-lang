@@ -560,6 +560,41 @@ TEST_SUITE("Tau API - tref - substitution") {
 		REQUIRE(sbf.has_value());
 		CHECK(sbf.value() == "x = w");
 	}
+	// A result that is not typed in full is not folded: the next
+	// substitution may make it a meet of points. In two steps the meet was
+	// folded in the first (`x = w`), and the second gave `x = { 2 }:qlt`
+	// where the one-step substitution is refused.
+	TEST_CASE_FIXTURE(api_fixture, "an untyped result keeps its meet for the next substitution") {
+		// the string overload: the meet is still in the result
+		auto one = tau_api::substitute("x & x = z", "z", "w");
+		REQUIRE(one.has_value());
+		CHECK(one.value() != "x = w");
+		CHECK(!tau_api::substitute("x & x = z", "z", "{2}:qlt").has_value());
+		// the tree overloads, in two steps: the second makes the meet a
+		// meet of points and is refused, as the one step is
+		auto fm = tau_api::get_formula("x & x = z", false);
+		auto z = tau_api::get_term("z", false);
+		auto w = tau_api::get_term("w", false);
+		auto w_typed = tau_api::get_term("w");
+		auto p = tau_api::get_term("{2}:qlt");
+		REQUIRE(fm.has_value());
+		REQUIRE(z.has_value());
+		REQUIRE(w.has_value());
+		REQUIRE(w_typed.has_value());
+		REQUIRE(p.has_value());
+		auto first = tau_api::substitute(fm.value(), z.value(), w.value());
+		REQUIRE(first.has_value());
+		CHECK(tau_api::to_str(first.value()) != "x = w");
+		auto second = tau_api::substitute(first.value(), w_typed.value(),
+			p.value());
+		if (second.has_value())
+			MESSAGE("second step: " << tau_api::to_str(second.value()));
+		CHECK(!second.has_value());
+		// control: a result typed in full is folded as before
+		auto sbf = tau_api::substitute("x & x = z", "z", "w:sbf");
+		REQUIRE(sbf.has_value());
+		CHECK(sbf.value() == "x = w");
+	}
 	// Controls: the same substitution with a Boolean type keeps the meet,
 	// and a comparison of points is a result like any other. The point
 	// type of the comparison is written: get_formula simplifies, and an
