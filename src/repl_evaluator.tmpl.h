@@ -1462,7 +1462,11 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		~capture() { ltl_witness_into_report = false; }
 	} restore;
 	ltl_witness_into_report = true;
-	auto verdict = tau_api::realizable(tau::build_wff_and(*core));
+	// the specification gave its warnings when its core was found
+	auto verdict = [&] {
+		quiet_implicit_always quiet;
+		return tau_api::realizable(tau::build_wff_and(*core));
+	}();
 	print_benchmarks(verdict);
 	const auto& rep = verdict.report();
 	for (const auto& d : rep.nodes()) {
@@ -1742,7 +1746,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
 		.session_type_defs = &type_defs,
-		.as_written = &as_written
+		.as_written = &as_written,
+		.warn_implicit_always = true
 	};
 	// Type inference records the streams and types it reads in the
 	// session as it goes: a line it refuses must leave the session as it

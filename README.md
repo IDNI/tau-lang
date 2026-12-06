@@ -723,6 +723,11 @@ enforces, for `sat`, `realizable` and `run` alike. This covers conjuncts only:
 a bare formula joined to a temporal one by `||`, `->`, `<->` or `^^`, such as
 `o1[t] = 1 || (sometimes o2[t] = 1)`, is refused, and each operand needs its
 own temporal operator.
+Both readings are going to change: a coming release reads a specification at
+step 0 as written, as TLSF and LTL do, with no implicit `G` for it or for any
+of its conjuncts; until then each command warns about the conjuncts it reads as
+`G` that read a stream at the current step, and writing the `G` keeps their
+meaning.
 
 Formally, a specification is a (possibly empty) list of definitions followed by
 a single formula, its *main* formula:
