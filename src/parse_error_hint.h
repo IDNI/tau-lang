@@ -30,7 +30,7 @@ namespace idni::tau_lang {
 /// so a line starting with one is as likely a term, and they are left out.
 inline constexpr auto repl_command_words = std::to_array<std::string_view>({
 	"clear", "cnf", "definitions", "defs", "disable", "dnf", "enable",
-	"explain", "fragment", "get", "help", "hist", "history", "inst",
+	"explain", "explicit", "explicit_valid", "fragment", "get", "help", "hist", "history", "inst",
 	"instantiate", "lgrs", "ltl", "memory", "mnf", "nnf", "normalize", "onf",
 	"qelim", "quit", "realizable", "reset", "run", "sat", "select", "set",
 	"solve", "stop", "subformulas", "subst", "substitute", "toggle",

@@ -282,6 +282,10 @@ cli_command            =>
         | ("select":select_sym __ num __ nf_cmd_arg)          :select_cmd
 # type inspection
         | ("whatis":whatis_sym __ spec_arg)                   :whatis_cmd
+# the specification with the start each statement has today written out
+        | ("explicit":explicit_sym __ spec_arg)               :explicit_cmd
+# the same, the specification read as `valid` reads it
+        | ("explicit_valid":explicit_valid_sym __ spec_arg)   :explicit_valid_cmd
 # session management
         | ("reset" :reset_sym)                                :reset_cmd
 # fragment selection (default: ltl)
@@ -381,7 +385,8 @@ help_arg               => help_sym | version_sym | quit_sym
 #                        | anf_sym | pnf_sym
                         | nnf_sym  | mnf_sym | onf_sym | qelim_sym
                         | subformulas_sym | select_sym
-                        | whatis_sym | reset_sym | fragment_sym
+                        | whatis_sym | explicit_sym | explicit_valid_sym
+                        | reset_sym | fragment_sym
                         | ("example" 's'?):examples_sym.
 
 # history

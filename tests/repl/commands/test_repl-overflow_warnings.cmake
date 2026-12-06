@@ -18,6 +18,20 @@ add_repl_test(overflow_warnings-division_by_zero_avoidable
 add_repl_test(overflow_warnings-guarded_division_is_silent
 	"realizable always ((i2[t]:bv[8] != {0}:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]) || (i2[t]:bv[8] = {0}:bv[8] && o1[t]:bv[8] = {0}:bv[8]))"
 	": T" FAIL_REGEX "overflow:|Error" REQUIRES bv)
+# A divisor a quantifier binds is guarded inside its binder; read outside
+# it, the variable would be free.
+add_repl_test(overflow_warnings-bound_divisor_is_silent
+	"realizable always (ex x x:bv[8] != {0}:bv[8] && o1[t]:bv[8] = i1[t]:bv[8] / x)"
+	": T" FAIL_REGEX "overflow:|Error" REQUIRES bv)
+# The literal 0 as divisor is the case of every step that reads the atom; a
+# divisor that is another literal is never 0.
+add_repl_test(overflow_warnings-division_by_literal_zero
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] / {0}:bv[8]"
+	"overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it"
+	REQUIRES bv)
+add_repl_test(overflow_warnings-division_by_other_literal_is_silent
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] / {2}:bv[8]"
+	": T" FAIL_REGEX "overflow:|Error" REQUIRES bv)
 # Below 0 a subtraction has no exact value under bv-widening; modular
 # arithmetic wraps it by definition and gives no warning.
 add_repl_test(overflow_warnings-subtraction_below_zero_widened
