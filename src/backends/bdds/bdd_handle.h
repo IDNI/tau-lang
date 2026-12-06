@@ -5,6 +5,7 @@
 
 #include "backends/bdds/babdd.h"
 #include "backends/bdds/var_dict.h"
+#include "backends/bdds/bdd_canonical.h"
 #include "splitter_types.h"
 
 namespace idni::tau_lang {
@@ -488,13 +489,25 @@ inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 /// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
 /// instead (see bdd::print_factored), whose size follows the BDD's; past
 /// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
+/// Over Bool, a function of at most 12 atoms prints its canonical clauses
+/// (printed_clauses) instead, however many: at most 2048.
 /// A null handle prints as `null`.
 template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
-	if (f->dnf_clauses(bdd_print_dnf_clauses + 1)
+	// Over Bool, a function of at most 12 atoms prints the clauses of the
+	// canonical order of atoms (bdd_canonical.h, printed_clauses), whatever
+	// their number (at most 2048), so its text does not depend on the
+	// session; any other prints the engine's clauses (dnf), or in Shannon
+	// form when they are more than bdd_print_dnf_clauses, counted before
+	// they are built.
+	bool canonical = false;
+	if constexpr (canonical_is_bool<hbdd<B, o>>)
+		canonical = f->get_vars().size()
+			<= bdd_canonical_detail::table_max_atoms;
+	if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
 		> bdd_print_dnf_clauses)
 	{
 		auto name = [](uint_t v) {
@@ -512,7 +525,7 @@ std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 		}
 		return os;
 	}
-	std::set<std::pair<B, std::vector<int_t>>> dnf = f->dnf();
+	std::set<std::pair<B, std::vector<int_t>>> dnf = printed_clauses(f);
 	size_t n = dnf.size();
 	std::set<std::string> ss;
 	for (auto& c : dnf) {
