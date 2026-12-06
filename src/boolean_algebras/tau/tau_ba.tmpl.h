@@ -1027,6 +1027,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			&& is_tau_type<node>(tau::get(t).get_ba_type());
 	};
 	tau_spec<node> s;
+	s.no_implicit_always_warning();
 	if (!s.parse(src)) {
 		typename tau::get_options term_opts{
 			.parse = { .start = tau::bf } };

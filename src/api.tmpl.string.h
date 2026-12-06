@@ -390,6 +390,9 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	result<tref> r;
 	// a spec file: its definitions, then the main formula
 	TAU_TRY(tref spec, get_spec_as_written(expr));
+	// with its definitions, which are applied below
+	warn_implicit_always<node>(spec, r);
+	quiet_implicit_always quiet;
 	if (auto names = spec_free_variables<node>(spec); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
@@ -404,6 +407,8 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 	return with_budget<node>([&] {
 		result<std::string> r;
 		TAU_TRY(tref fm, bit_spec(expr));
+		// bit_spec warned about the spec as written
+		quiet_implicit_always quiet;
 		TAU_TRY(auto circuit, aiger_of<node>(fm));
 		return r.with_value(std::move(circuit));
 	});
@@ -667,8 +672,11 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. Only the
 	// report is wanted here -- step()'s own value is the outputs map, not
 	// the embedded revision's verdict -- so merge it in and drop the value.
-	if (tref update = get_update<node>(i, output.value()); update)
+	if (tref update = get_update<node>(i, output.value()); update) {
+		auto written = implicit_always_update_warnings<node>(i);
 		r.merge(i.update(update));
+		for (const auto& w : written) TAU_LOG_WARNING << w;
+	}
 	else warn_if_update_dropped<node>(i, output.value());
 
 	if (pause && !auto_continue) {
@@ -854,6 +862,7 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
 		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
+		warn_implicit_always<node>(formula, r);
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);
