@@ -2228,6 +2228,28 @@ result<subtree_map<node, tref>> api<node>::solve(
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,
 			"tau_lang::solve returned neither a value nor an error");
 		DBG(assert(r.is_well_formed());)
+		// A value of type tau is built from conjunctions of specifications
+		// whose clause starts are implicit, so it may not mean what the
+		// solver took it to mean: over finite traces the test of step 0
+		// that splits a clause with a lookback is lost in a conjunction,
+		// and the solver gave values that `sat` rejects. A solution with a
+		// value of type tau is checked against the formula, and one that
+		// fails the check, or cannot be checked, is not given (UNKNOWN).
+		if (r.has_value() && std::ranges::any_of(r.value(),
+			[](const auto& kv) {
+				return is_tau_type<node>(find_ba_type<node>(kv.second));
+			}))
+		{
+			auto held = normalize_non_temp<node>(
+				rewriter::replace<node>(a, r.value()));
+			if (!held.has_value() || !held.value()
+				|| !tree<node>::get(held.value()).equals_T())
+			{
+				result<subtree_map<node, tref>> out;
+				return out.with_error(code::solver_error,
+					messages::solution_failed_its_check);
+			}
+		}
 		return r;
 	});
 }
