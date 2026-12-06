@@ -124,7 +124,6 @@ endif()
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # Export compile commands (clangd)
 
-include(GNUInstallDirs)
 include(FetchContent)
 
 # The vendored shared helpers warn when the parser's copies have moved on.
@@ -526,7 +525,12 @@ message(STATUS "CMAKE_CXX_COMPILER: ${CMAKE_CXX_COMPILER}")
 message(STATUS "CMAKE_CXX_COMPILER_VERSION: ${CMAKE_CXX_COMPILER_VERSION}")
 message(STATUS "CMAKE_CXX_STANDARD: ${CMAKE_CXX_STANDARD}")
 
-set(CMAKE_INSTALL_PREFIX "${TAU_SHARED_PREFIX_RESOLVED}" CACHE PATH "Install prefix" FORCE)
+# An install goes to the shared prefix unless the user gave one.
+# GNUInstallDirs derives the library folder from the prefix, so it comes after.
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+	set(CMAKE_INSTALL_PREFIX "${TAU_SHARED_PREFIX_RESOLVED}" CACHE PATH "Install prefix" FORCE)
+endif()
+include(GNUInstallDirs)
 message(STATUS "CMAKE_INSTALL_PREFIX: ${CMAKE_INSTALL_PREFIX}")
 message(STATUS "CMAKE_INSTALL_BINDIR: ${CMAKE_INSTALL_BINDIR}")
 message(STATUS "CMAKE_INSTALL_LIBDIR: ${CMAKE_INSTALL_LIBDIR}")
