@@ -1712,8 +1712,10 @@ result<bool> api<node>::realizable(tref fm) {
 			return r.with_assert_check_value(*v);
 		};
 		// A realizable verdict of the LTL pipeline is checked on a run
-		// of the specification (ltl_self_check). The run reads infinite
-		// traces, so a verdict over finite ones is not checked.
+		// of the specification (ltl_self_check_finding): a violated
+		// clause or a run that stops before the horizon makes it
+		// UNKNOWN. The run reads infinite traces, so a verdict over
+		// finite ones is not checked.
 		auto checked = [&](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
 			if (!v) return std::move(r);
@@ -1728,17 +1730,27 @@ result<bool> api<node>::realizable(tref fm) {
 					~by_parts() { ltl_run_by_parts = false; }
 				} restore;
 				ltl_run_by_parts = ltl_verdict_was_split;
-				auto violated = r.merge_take(ltl_self_check<node>(fm,
-					ltl_self_check_steps()));
+				auto found = r.merge_take(ltl_self_check_finding<node>(
+					fm, ltl_self_check_steps()));
 				sc.close();
-				if (!violated) return std::move(r);
-				if (*violated) {
+				if (!found) return std::move(r);
+				// A run that stops before the horizon is no pass:
+				// the program the verdict promises could not be
+				// played on, so the verdict is unknown, never T.
+				if (*found && (*found)->stopped) {
+					return r.with_error(code::solver_error,
+						"UNKNOWN: " + (*found)->message()
+						+ "; the realizability of the "
+						"specification could not be decided "
+						"(--ltl-self-check-steps)");
+				}
+				if (*found) {
 					return r.with_error(code::solver_error,
 						"UNKNOWN: the strategy found for this "
 						"specification violates it when run, so "
 						"its realizability could not be decided "
 						"(--ltl-self-check-steps)",
-						{{label::value, **violated}});
+						{{label::value, (*found)->text}});
 				}
 			}
 			return r.with_assert_check_value(*v);
