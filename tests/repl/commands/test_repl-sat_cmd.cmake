@@ -466,6 +466,18 @@ add_repl_test(sat_cmd-block_condition_tau
 	"sat <:c>:tau = 0 && { <:c>:tau != 0 }:tau != 0" ": F")
 add_repl_test(sat_cmd-block_condition_valid
 	"valid { <:c>:sbf != 0 }:tau != 0 || <:c>:sbf = 0" ": T" REQUIRES sbf)
+# A block that reads only the constant is nonempty exactly for the values
+# at which it holds, so it is not nonempty for every value: F, where devel
+# and the named-values branch answer T (item I's case, written as the
+# design lead wrote it). Its mirror, sat {<:c>:sbf != 0} = 0, is
+# block_condition_empty_block above.
+add_repl_test(sat_cmd-block_condition_valid_nonempty_block
+	"valid {<:c>:sbf = 0} != 0" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Error|Assert|Abort|Segmentation" REQUIRES sbf)
+# control, T on devel too: the block is nonempty, or c is not 0
+add_repl_test(sat_cmd-block_condition_valid_nonempty_block_or_other_value_control
+	"valid { <:c>:sbf = 0 }:tau != 0 || <:c>:sbf != 0" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|Assert|Abort|Segmentation" REQUIRES sbf)
 # A block without streams is 1 or 0 by its formula at the constant's value,
 # so a comparison that reads it is the case split on that formula: at c = 0
 # the block below is 1, at c != 0 it is 0, so it never equals c.
