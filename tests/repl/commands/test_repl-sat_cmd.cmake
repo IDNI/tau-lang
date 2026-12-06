@@ -510,26 +510,42 @@ add_repl_test(sat_cmd-block_condition_with_streams_unknown
 	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 1" "UNKNOWN"
 	NO_FAIL_REGEX REQUIRES ltlsynt sbf)
 # Whether such a block is nonempty for every value of the constant is asked
-# from outside the logic: the game in which the environment picks the
-# value before the play (the constant read as an input at step 0). Over
-# bv[2], `o1 = c` has a program for every c, so the block places no
-# condition; `o1 > c` has none for c = 3, so the condition is not given.
-# 6 December: the question no longer compiles the program set with its
-# parameters read universally, which #297 removes.
+# from outside the logic (nonempty_for_every_value): the constant is stood in
+# for by an input read at the current step, then at step 0, and T when either
+# is realizable. Over bv[2], `o1 = c` has a program for every c, so the block
+# places no condition. `o1 > c` has none for c = 3: the condition is not
+# given, UNKNOWN, or F where it is decided (at c = 3 the block is empty).
 add_repl_test(sat_cmd-block_condition_bv_nonempty_for_every_value
 	"sat { always (o1[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 add_repl_test(sat_cmd-block_condition_bv_nonempty_for_some_values_unknown
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"UNKNOWN" FAIL_REGEX "%1: [TF]|Assert|Abort|Segmentation"
+	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-# the value is read at step 0 and every later step: a sometimes that needs
-# c != 0 has no program for c = 0
+# a sometimes that needs c != 0 has no program for c = 0
 add_repl_test(sat_cmd-block_condition_sometimes_nonempty_for_some_values_unknown
 	"sat { sometimes (o1[t]:sbf = <:c>:sbf && o1[t]:sbf != 0) }:tau != 0 && <:c>:sbf = 0"
-	"UNKNOWN" FAIL_REGEX "%1: [TF]|Assert|Abort|Segmentation"
+	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt sbf)
+# Blocks that need the value fixed over time: a read at the current step
+# cannot show them nonempty for every value, the read at step 0 does (T on
+# e17aff8af too; 3c75b011c, with the current step only, gave UNKNOWN).
+add_repl_test(sat_cmd-block_condition_fixed_step_nonempty_for_every_value
+	"sat { o1[0]:bv[2] = <:c>:bv[2] }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-block_condition_lag_nonempty_for_every_value
+	"sat { always (o1[t-1]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+# A user's stream whose name begins like the stand-ins keeps its own
+# declaration (3c75b011c hid every session name `i__every...`, and the
+# output became an input: UNKNOWN; e17aff8af: T).
+add_multiline_repl_test(sat_cmd-block_condition_user_stream_named_like_a_stand_in
+	"%1: T[\r\n]"
+	STDIN "i__everything:bv[2] := out console.\nsat { always (i__everything[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]\nq\n"
+	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
 add_repl_test(solver_cmd-block_condition_with_streams_is_no_unsat
 	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0" "not supported yet"
 	FAIL_REGEX "no solution" REQUIRES ltlsynt sbf)
