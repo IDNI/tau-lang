@@ -39,6 +39,10 @@ template <NodeType node>
 static std::optional<bool> qlt_ground_truth(tref fm);
 
 template <NodeType node>
+static std::optional<std::vector<tref>> qlt_dense_order_candidates(
+	size_t type_id, tref fm);
+
+template <NodeType node>
 static result<std::optional<solution<node>>>
 	qlt_omcat_solve_inequality_system(const inequality_system<node>& sys,
 		const solver_options& options);
@@ -271,6 +275,18 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		z.pieces.push_back(p);
 		return tau::get(tau::bf, { tau::get_ba_constant(
 			typename node_t::constant(z), ba_type) });
+	}
+
+	/**
+	 * @brief The points that stand for every point of Q in @p fm, simplest
+	 * first (qlt_dense_order_candidates).
+	 * @return nullopt when a constant of @p fm has a named or inexact
+	 * endpoint, or a point does not fit the representation.
+	 */
+	static std::optional<std::vector<tref>> dense_order_candidates(
+		size_t ba_type, tref fm)
+	{
+		return qlt_dense_order_candidates<node_t>(ba_type, fm);
 	}
 
 	/**

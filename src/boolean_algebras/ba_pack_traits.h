@@ -830,6 +830,28 @@ tref pack_dense_order_between(size_t ba_type, tref lo, tref hi) {
 }
 
 /**
+ * @brief The points of the dense-order type @p ba_type that stand for all
+ * of its points in @p fm: one point of each cell the endpoints of the
+ * constants of @p fm cut the order into, simplest first. nullopt when the
+ * type does not list them or its owner cannot.
+ */
+template <typename Node>
+std::optional<std::vector<tref>> pack_dense_order_candidates(size_t ba_type,
+	tref fm)
+{
+	using list = std::optional<std::vector<tref>>;
+	auto out = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<list> {
+			if constexpr (ba_has_dense_order_candidates<Node, BA>)
+				return std::optional<list>(std::in_place,
+					ba_descriptor<BA, Node>::dense_order_candidates(
+						ba_type, fm));
+			return std::nullopt;
+		});
+	return out ? *out : list{};
+}
+
+/**
  * @brief `true` when the BA owning @p ba_type is a non-aba omega-categorical BA.
  *
  * Reads the descriptor flag rather than asking whether the pack contains a
