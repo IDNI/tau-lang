@@ -5,6 +5,7 @@
 
 #include "backends/bdds/babdd.h"
 #include "backends/bdds/var_dict.h"
+#include "backends/bdds/bdd_canonical.h"
 #include "splitter_types.h"
 
 namespace idni::tau_lang {
@@ -451,7 +452,8 @@ template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
-	std::set<std::pair<B, std::vector<int_t>>> dnf = f->dnf();
+	// over Bool the clauses of the canonical order of atoms (bdd_canonical.h)
+	std::set<std::pair<B, std::vector<int_t>>> dnf = printed_clauses(f);
 	size_t n = dnf.size();
 	std::set<std::string> ss;
 	for (auto& c : dnf) {
