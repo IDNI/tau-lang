@@ -94,9 +94,20 @@ class Tier(unittest.TestCase):
         self.runs_of_the_head(run(1, conclusion="cancelled"))
         self.assertEqual(self.tier()[0], "tier=full")
 
-    def test_a_run_still_going_is_not_repeated(self):
+    def test_a_running_run_has_not_tested_the_head(self):
         self.runs_of_the_head(run(1, status="in_progress", conclusion=""))
-        self.assertEqual(self.tier()[0], "tier=skip")
+        self.assertEqual(self.tier()[0], "tier=full")
+
+    def test_a_queued_run_has_not_tested_the_head(self):
+        self.runs_of_the_head(run(1, status="queued", conclusion=""))
+        self.assertEqual(self.tier()[0], "tier=full")
+
+    def test_a_finished_run_behind_a_running_one_has_tested_the_head(self):
+        self.runs_of_the_head(run(2, status="in_progress", conclusion=""),
+                              run(1, conclusion="failure"))
+        tier, out = self.tier()
+        self.assertEqual(tier, "tier=skip")
+        self.assertIn("Test Release run 1 tests the head of devel", out)
 
     def test_a_scheduled_run_does_not_count(self):
         self.runs_of_the_head(run(1, title="Test Release: nightly", event="schedule"))

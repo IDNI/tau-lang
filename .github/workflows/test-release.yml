@@ -134,10 +134,11 @@ jobs:
           sparse-checkout: scripts/ci
 
       # devel: a push to devel; full: a manual run on devel or main or one
-      # that asks for it, Test Debug, and the nightly run when no Test Release
-      # run has tested the head of devel; branch: a manual run on another
-      # branch or one that asks for it; skip: a nightly run of a head that a
-      # run has tested (scripts/ci/test-release-tier.sh).
+      # that asks for it, Test Debug, and the nightly run when no finished
+      # Test Release run, cancelled ones aside, has tested the head of devel;
+      # branch: a manual run on another branch or one that asks for it; skip:
+      # a nightly run of a head that such a run has tested
+      # (scripts/ci/test-release-tier.sh).
       - name: Choose the tier
         id: tier
         env:

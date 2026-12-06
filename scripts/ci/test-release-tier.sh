@@ -11,8 +11,8 @@
 #           Windows x86_64
 #   skip    a scheduled run when a Test Release run has tested the head of
 #           devel already
-# A run of the head counts unless it was cancelled: one that finished, or one
-# still queued or running, which the nightly run would only repeat. The runs
+# A run of the head counts once it has finished, unless it was cancelled; one
+# still queued or running does not, so the nightly run tests that head. The runs
 # come from test-release-runs.sh; when the lookup fails, the nightly run goes
 # on. Needs GH_TOKEN, REPO, EVENT (the event name) and REF (the full ref);
 # TIER is the tier input of a manual run (auto, branch or full), NIGHTLY is
@@ -44,7 +44,7 @@ case "$EVENT" in
 			echo "::warning::cannot read the Test Release runs of the head of devel, so the nightly run goes on"
 			choose full "the nightly run"
 		fi
-		tested="$(jq -r '[.[] | select(.conclusion != "cancelled")][0].databaseId // empty' <<< "$runs")"
+		tested="$(jq -r '[.[] | select(.status == "completed" and .conclusion != "cancelled")][0].databaseId // empty' <<< "$runs")"
 		if [ -n "$tested" ]; then
 			choose skip "Test Release run ${tested} tests the head of devel, ${head}"
 		fi
