@@ -294,6 +294,10 @@ inline const option_set tau_core_option_set{ {
 	{ "pwr-semantic", "run", bool{ pwr_semantic_fallback },
 		"enable the semantic (winning-region) fallback of the temporal "
 		"pointwise revision" },
+	{ "skolem-run", "run", false,
+		"PROTOTYPE: solve each step formula once for the outputs, as "
+		"terms of the inputs and earlier values, and evaluate the terms "
+		"at every step (sbf only)" },
 	{ "step-definitional-propagation", "run", true,
 		"propagate the constants a step formula determines before its "
 		"paths are enumerated" },
@@ -467,6 +471,7 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("pwr-semantic", pwr_semantic_fallback, hook));
 	TAU_TRY_VOID(repo.bind("step-definitional-propagation",
 		interp::definitional_propagation, hook));
+	TAU_TRY_VOID(repo.bind("skolem-run", interp::skolem_run, hook));
 	TAU_TRY_VOID(repo.bind("spec-size-warn", interp::spec_size_warn_threshold,
 		hook));
 	TAU_TRY_VOID(repo.bind("output-prefer", output_prefer_param,

@@ -1279,7 +1279,9 @@ post_normalization:
 		if (auto rebuilt = r.merge_take(
 			i.rebuild_outputs(output_streams)); !rebuilt) return r;
 
-		i.provider_ = std::make_shared<solve_step_provider<node>>();
+		if (skolem_run && output_prefer_param.empty())
+			i.provider_ = std::make_shared<skolem_step_provider<node>>();
+		else i.provider_ = std::make_shared<solve_step_provider<node>>();
 
 		LOG_DEBUG << "Clause selected, executable parts: "
 			<< LOG_VAL(i.ubt_ctn);
@@ -1788,6 +1790,8 @@ struct solve_step_provider : step_provider<node> {
 	}
 
 };
+
+#include "skolem_step.tmpl.h"
 
 // The solution of a conjunction of equalities and disequalities
 // between one variable and values, over atomless types for the
@@ -2378,7 +2382,13 @@ interpreter<node>::step(const assignment<node>& values)
 		auto sc = r.open("select_alternatives");
 		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
 			const trefs& part_alts = step_spec[part_idx];
-			auto pick = r.merge_take(first_solvable_alternative(part_idx))
+			// skolem-run: the provider decides whether the step solves
+			const bool skip_probe = skolem_run && final_system
+				&& part_alts.size() == 1
+				&& std::dynamic_pointer_cast<skolem_step_provider<node>>(
+					provider_) != nullptr;
+			auto pick = skip_probe ? std::optional<size_t>(0)
+				: r.merge_take(first_solvable_alternative(part_idx))
 				.value_or(std::nullopt);
 			if (!pick) {
 				return r.with_assert_check_error(code::unsat, "Specification part has no "
@@ -4050,7 +4060,11 @@ result<typename interpreter<node>::update_plan>
 				std::move(uf), std::move(new_inputs),
 				std::move(new_outputs), std::move(new_input_sources),
 				std::move(new_output_sources), TAU_TO_STR(clause));
-			plan.provider = std::make_shared<solve_step_provider<node>>();
+			if (skolem_run && output_prefer_param.empty())
+				plan.provider = std::make_shared<
+					skolem_step_provider<node>>();
+			else plan.provider = std::make_shared<
+				solve_step_provider<node>>();
 			plan.solution = std::move(sol);
 			r.append(std::move(normalized_rep));
 			return plan;

@@ -115,6 +115,12 @@ struct step_provider {
 template <NodeType node>
 struct solve_step_provider;
 
+/// @brief PROTOTYPE (skolem-run): solve_step_provider that solves each part
+/// of the final step system once for its outputs and evaluates the terms
+/// every step; defined in skolem_step.tmpl.h.
+template <NodeType node>
+struct skolem_step_provider;
+
 /// @brief step_provider playing a strategy of the data game; defined in
 /// interpreter.tmpl.h.
 template <NodeType node>
@@ -230,6 +236,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * the REPL option `stepprop` or `api::set_step_definitional_propagation`.
 	 */
 	static inline bool definitional_propagation = true;
+
+	/// @brief PROTOTYPE: solve each part of the final step system once, as
+	/// terms of the inputs and earlier values, and evaluate the terms every
+	/// step (skolem_step_provider). Off by default; `--skolem-run`, REPL
+	/// `set skolem-run true`, `TAU_SKOLEM_RUN=true`.
+	static inline bool skolem_run = false;
 
 	/**
 	 * @brief Adaptive tree-node gc trigger knobs.

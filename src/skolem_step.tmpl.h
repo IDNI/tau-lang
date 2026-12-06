@@ -1,0 +1,322 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// PROTOTYPE (stream N, not for a pull request): Skolem extraction for runs.
+//
+// With `skolem-run` on, a spec part of the final step system (the part as
+// every step after the initial segment solves it) is solved for its outputs
+// ONCE, as terms of the step's inputs, the earlier values it reads and the
+// constants: for each path of its normal form, the outputs of step t get the
+// terms of the maximal solution of the path's equations (the successive
+// elimination of find_solution in maximum mode, carried out with the inputs
+// left symbolic), the path applies where the eliminated equation E is 0, and
+// a path with inequations has a second branch, the minimal solution, as
+// solve_system tries them. A step then evaluates the conditions and terms on
+// the step's values instead of normalizing and solving the step formula.
+//
+// Only sbf parts whose streams are all read relative to t are compiled. A
+// step falls back to the general solver (solve_step_provider) when a part is
+// not compiled, during the warm-up, when a value the terms read is not in
+// memory, when an evaluation does not reduce to a constant, and when a path
+// with inequations is solvable but neither extreme solution satisfies them.
+
+#ifndef __IDNI__TAU__SKOLEM_STEP_TMPL_H__
+#define __IDNI__TAU__SKOLEM_STEP_TMPL_H__
+
+// Included by interpreter.tmpl.h inside namespace idni::tau_lang, right
+// after solve_step_provider.
+
+template <NodeType node>
+struct skolem_step_provider : solve_step_provider<node> {
+	using tau = tree<node>;
+	using base = solve_step_provider<node>;
+
+	// One way to solve a path: the outputs of `vars` (relative, bf-wrapped)
+	// get `terms`, where `cond` is 0 and every inequation of `neqs` is not
+	// 0 once the terms are put in.
+	struct branch {
+		std::vector<htref> vars, terms, neqs;
+		htref cond;            // null: no condition
+		bool fallback_if_solvable = false; // last branch of a path with
+		                                   // inequations: solve generally
+	};
+	struct compiled {
+		bool eligible = false;
+		std::string why;
+		std::vector<branch> branches;
+		// the relative variables the terms read (bf-wrapped)
+		std::vector<htref> params;
+	};
+
+	// spec part tree -> its compiled form; the htref keys keep them alive
+	subtree_map<node, std::shared_ptr<compiled>> cache;
+	std::vector<htref> pinned;
+	size_t by_terms = 0, by_solver = 0, compiles = 0, eligible_parts = 0;
+
+	~skolem_step_provider() override {
+		if (std::getenv("TAU_SKOLEM_STATS"))
+			std::fprintf(stderr, "skolem-run: %zu steps by terms, %zu by "
+				"the solver, %zu parts compiled (%zu eligible)\n",
+				by_terms, by_solver, compiles, eligible_parts);
+	}
+
+	static std::optional<tref> reduce(tref t) {
+		auto x = bf_reduce_canonical<node>()(t);
+		if (!x.has_value()) return std::nullopt;
+		return x.value();
+	}
+
+	static bool has_var(tref t) {
+		return tau::get(t).find_top(is_child<node, tau::variable>)
+			!= nullptr;
+	}
+
+	static bool is_unknown(tref var_node) {
+		// var_node: the `variable` node of an io var
+		return !is_io_initial<node>(var_node)
+			&& get_io_var_shift<node>(var_node) == 0
+			&& !tau::get(var_node).is_input_variable();
+	}
+
+	// The unknowns of `t` in order of first appearance (bf-wrapped).
+	static trefs unknowns_of(tref t) {
+		trefs out;
+		for (tref b : tau::get(t).select_top(is_child<node, tau::variable>)) {
+			tref v = tau::get(b).first();
+			if (!tau::get(v).child_is(tau::io_var)) continue;
+			if (!is_unknown(v)) continue;
+			if (std::none_of(out.begin(), out.end(), [&](tref w) {
+				return tau::subtree_equals(w, b); })) out.push_back(b);
+		}
+		return out;
+	}
+
+	// Successive elimination as find_solution does it, the parameters kept:
+	// eliminate the first unknown of f, recurse on g h, assign back
+	// x := g' (maximum) or h (minimum) under the deeper assignments, every
+	// unknown not assigned keeping its seed (1 or 0). Returns the condition
+	// (the eliminated f, 0 where the equation has a solution) and the terms.
+	static std::optional<tref> eliminate(tref f, bool maximum,
+		subtree_map<node, tref>& sub, const trefs& all)
+	{
+		trefs us = unknowns_of(f);
+		if (us.empty()) return f;
+		tref x = us[0];
+		const size_t tid = find_ba_type<node>(x);
+		tref g = rewriter::replace<node>(f, x, tau::_1(tid));
+		tref h = rewriter::replace<node>(f, x, tau::_0(tid));
+		auto gh = reduce(tau::build_bf_and(g, h));
+		if (!gh) return std::nullopt;
+		auto cond = eliminate(*gh, maximum, sub, all);
+		if (!cond) return std::nullopt;
+		// as find_solution: an unknown not assigned yet (it left g h)
+		// keeps its seed, 1 in maximum mode and 0 in minimum mode
+		subtree_map<node, tref> m = sub;
+		for (tref u : all)
+			if (!tau::subtree_equals(u, x) && !m.contains(u))
+				m.emplace(u, maximum ? tau::_1(find_ba_type<node>(u))
+					: tau::_0(find_ba_type<node>(u)));
+		auto val = reduce(rewriter::replace<node>(maximum
+			? tau::build_bf_neg(g) : h, m));
+		if (!val) return std::nullopt;
+		sub[x] = *val;
+		return cond;
+	}
+
+	std::shared_ptr<compiled> compile(tref part) {
+		auto c = std::make_shared<compiled>();
+		++compiles;
+		auto no = [&](const char* why) { c->why = why; return c; };
+		if (mentions_ltl_state_var<node>(part)) return no("ltl state");
+		for (tref b : tau::get(part).select_top(
+			is_child<node, tau::variable>))
+		{
+			tref v = tau::get(b).first();
+			if (!tau::get(v).child_is(tau::io_var))
+				return no("a variable that is not a stream");
+			if (is_io_initial<node>(v)) return no("a fixed step");
+			const std::string& name = get_var_name<node>(v);
+			if (name == "u" || name == "this") return no("u or this");
+			auto tn = get_ba_type_name<node>(find_ba_type<node>(b));
+			if (!tn.has_value()) return no("type");
+			if (tn.value() != "sbf" && tn.value() != ":sbf")
+				return no("not sbf");
+		}
+		if (tau::get(part).find_top(is_temporal_quantifier<node>))
+			return no("temporal operator");
+		auto nf = normalize_non_temp<node>(part);
+		if (!nf.has_value() || !nf.value()) return no("normalization");
+		subtree_set<node> params;
+		for (tref path : expression_paths<node>(nf.value())) {
+			auto pn = normalize_non_temp<node>(path);
+			if (!pn.has_value() || !pn.value()) return no("path");
+			tref p = pn.value();
+			if (tau::get(p).equals_F()) continue;
+			trefs eqs, neqs;
+			if (!tau::get(p).equals_T())
+			for (tref a : get_cnf_wff_clauses<node>(p)) {
+				const auto& at = tau::get(a);
+				if (at.equals_T()) continue;
+				if (!at.is(tau::wff) || !(at.child_is(tau::bf_eq)
+					|| at.child_is(tau::bf_neq)))
+					return no("an atom that is no (in)equation");
+				tref d = tau::build_bf_xor(at[0].first(),
+					at[0].second());
+				(at.child_is(tau::bf_eq) ? eqs : neqs).push_back(d);
+			}
+			trefs us = unknowns_of(p);
+			tref f = eqs.empty() ? nullptr
+				: eqs.size() == 1 ? eqs[0]
+				: tau::build_bf_or(eqs, find_ba_type<node>(eqs[0]));
+			auto add_branch = [&](bool maximum) -> bool {
+				subtree_map<node, tref> sub;
+				branch br;
+				if (f) {
+					auto rf = reduce(f);
+					if (!rf) return false;
+					auto cond = eliminate(*rf, maximum, sub, us);
+					if (!cond) return false;
+					if (!tau::get(*cond).equals_0())
+						br.cond = tau::geth(*cond);
+				}
+				for (tref x : us) {
+					tref val = nullptr;
+					if (auto it = sub.find(x); it != sub.end())
+						val = it->second;
+					else val = maximum ? tau::_1(find_ba_type<node>(x))
+						: tau::_0(find_ba_type<node>(x));
+					br.vars.push_back(tau::geth(x));
+					br.terms.push_back(tau::geth(val));
+				}
+				for (tref g : neqs) br.neqs.push_back(tau::geth(g));
+				c->branches.push_back(std::move(br));
+				return true;
+			};
+			if (!add_branch(true)) return no("elimination");
+			if (!neqs.empty()) {
+				if (!add_branch(false)) return no("elimination");
+				c->branches.back().fallback_if_solvable = true;
+			}
+		}
+		// the parameters: every stream variable that is not an unknown
+		auto collect = [&](tref t) {
+			for (tref b : tau::get(t).select_top(
+				is_child<node, tau::variable>))
+				if (!is_unknown(tau::get(b).first())) params.insert(b);
+		};
+		for (const auto& br : c->branches) {
+			if (br.cond) collect(br.cond->get());
+			for (const auto& t : br.terms) collect(t->get());
+			for (const auto& g : br.neqs) collect(g->get());
+		}
+		for (tref p : params) c->params.push_back(tau::geth(p));
+		c->eligible = true;
+		++eligible_parts;
+		return c;
+	}
+
+	std::shared_ptr<compiled> get(tref part) {
+		if (auto it = cache.find(part); it != cache.end()) return it->second;
+		pinned.push_back(tau::geth(part));
+		auto c = compile(part);
+		LOG_DEBUG << "skolem-run: part " << (c->eligible ? "compiled, "
+			: "not compiled (") << (c->eligible ? std::to_string(
+			c->branches.size()) + " branches" : c->why + ")") << ": "
+			<< LOG_FM(part);
+		cache.emplace(part, c);
+		return c;
+	}
+
+	enum class outcome { solved, none, fallback };
+
+	// Evaluates the compiled part at step `t` under `mem`.
+	outcome evaluate(const compiled& c, const assignment<node>& mem, int_t t,
+		solution<node>& out)
+	{
+		subtree_map<node, tref> vals;
+		for (const auto& ph : c.params) {
+			auto at = update_to_time_point<node>(ph->get(), t);
+			if (!at.has_value()) return outcome::fallback;
+			auto it = mem.find(at.value());
+			if (it == mem.end()) return outcome::fallback;
+			vals.emplace(ph->get(), it->second);
+		}
+		auto ground = [&](tref term, const subtree_map<node, tref>& m)
+			-> std::optional<tref>
+		{
+			auto v = reduce(rewriter::replace<node>(term, m));
+			if (!v || has_var(*v)) return std::nullopt;
+			return v;
+		};
+		for (const auto& br : c.branches) {
+			if (br.cond) {
+				auto e = ground(br.cond->get(), vals);
+				if (!e) return outcome::fallback;
+				if (!tau::get(*e).equals_0()) continue; // path unsolvable
+			}
+			subtree_map<node, tref> with = vals;
+			std::vector<std::pair<tref, tref>> got;
+			for (size_t i = 0; i < br.vars.size(); ++i) {
+				auto v = ground(br.terms[i]->get(), vals);
+				if (!v) return outcome::fallback;
+				with[br.vars[i]->get()] = *v;
+				got.emplace_back(br.vars[i]->get(), *v);
+			}
+			bool ok = true;
+			for (const auto& g : br.neqs) {
+				auto e = ground(g->get(), with);
+				if (!e) return outcome::fallback;
+				if (tau::get(*e).equals_0()) { ok = false; break; }
+			}
+			if (!ok) {
+				if (br.fallback_if_solvable) return outcome::fallback;
+				continue;
+			}
+			for (auto& [var, v] : got) {
+				auto at = update_to_time_point<node>(var, t);
+				if (!at.has_value()) return outcome::fallback;
+				out.emplace(at.value(), v);
+			}
+			return outcome::solved;
+		}
+		return outcome::none;
+	}
+
+	result<std::optional<solution<node>>> produce(
+		const trefs& step_spec, const assignment<node>& memory,
+		int_t time_point, int_t formula_time_point) override
+	{
+		result<std::optional<solution<node>>> r;
+		auto general = [&]() {
+			++by_solver;
+			return base::produce(step_spec, memory, time_point,
+				formula_time_point);
+		};
+		if (time_point != formula_time_point) return general();
+		std::vector<std::shared_ptr<compiled>> parts;
+		for (tref part : step_spec) {
+			auto c = get(part);
+			if (!c->eligible) return general();
+			parts.push_back(c);
+		}
+		assignment<node> local_memory = memory;
+		solution<node> all;
+		for (const auto& c : parts) {
+			solution<node> out;
+			switch (evaluate(*c, local_memory, time_point, out)) {
+			case outcome::fallback: return general();
+			case outcome::none:
+				++by_terms;
+				return r.with_value(std::nullopt);
+			case outcome::solved: break;
+			}
+			for (auto& [var, v] : out) {
+				local_memory.emplace(var, v);
+				all.emplace(var, v);
+			}
+		}
+		++by_terms;
+		return r.with_value(std::optional<solution<node>>(std::move(all)));
+	}
+};
+
+#endif // __IDNI__TAU__SKOLEM_STEP_TMPL_H__
