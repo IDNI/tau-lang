@@ -30,7 +30,8 @@ add_repl_test(ltl_env-export_dot
 add_repl_test(ltl_env-export_off_by_default
 	"ltl F (o1[t] = 1)"
 	"REALIZABLE" NO_TRACE
-	FAIL_REGEX "=== STRATEGY" REQUIRES ltlsynt)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|=== STRATEGY|UNREALIZABLE|UNKNOWN"
+	REQUIRES ltlsynt)
 
 # TAU_LTL_WITNESS=1 on an UNREALIZABLE spec prints the environment's
 # counter-strategy (the negated, role-swapped game is realizable): for
