@@ -916,34 +916,26 @@ result<interpreter<node>>
 	// The game plays a specification whose uninterpreted constants are
 	// chosen once, before the first input, as `realizable` decides it
 	// (freeze_uninterpreted_constants). Their hidden outputs are
-	// registered like the witnesses above and never printed. Every route
-	// to the LTL pipeline holds them: a game operator or a witness
-	// reduction here, and below the disjunction and the fixed-step routes,
-	// which a specification without a game operator takes.
+	// registered like the witnesses above and never printed.
 	bool frozen_constants = false;
-	auto hold_constants = [&](tref fm) -> tref {
+	if (realizability_has_game_operators<node>(spec)) {
 		std::vector<std::pair<std::string, size_t>> frozen;
-		tref held = freeze_uninterpreted_constants<node>(fm, &frozen);
-		if (frozen.empty()) return fm;
-		if (!witness_ltl_route && !frozen_constants)
-			ctx_with_witnesses = ctx;
-		frozen_constants = true;
-		auto& gctx = *definitions<node>::instance().get_io_context();
-		for (const auto& [name, type] : frozen) {
-			ctx_with_witnesses.add_output(name, type,
-				std::make_shared<vector_output_stream>());
-			gctx.add_output(name, type,
-				std::make_shared<vector_output_stream>());
+		tref held = freeze_uninterpreted_constants<node>(spec, &frozen);
+		if (!frozen.empty()) {
+			if (!witness_ltl_route) ctx_with_witnesses = ctx;
+			frozen_constants = true;
+			auto& gctx = *definitions<node>::instance().get_io_context();
+			for (const auto& [name, type] : frozen) {
+				ctx_with_witnesses.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+				gctx.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+			}
+			spec = resolve_io_vars<node>(ctx_with_witnesses, held);
 		}
-		return resolve_io_vars<node>(ctx_with_witnesses, held);
-	};
-	if (realizability_has_game_operators<node>(spec) || witness_ltl_route)
-		spec = hold_constants(spec);
-	// read where a run is built: a later route may still hold constants
-	auto ctx_eff = [&]() -> const io_context<node>& {
-		return witness_ltl_route || frozen_constants
-			? ctx_with_witnesses : ctx;
-	};
+	}
+	const io_context<node>& ctx_eff = witness_ltl_route || frozen_constants
+		? ctx_with_witnesses : ctx;
 	// A spec whose temporal parts read a fixed step (o1[3] = 1) that the
 	// safety pipeline below cannot execute goes, as written, through the
 	// LTL pipeline instead: the step-counter encoding there turns the
@@ -1038,9 +1030,7 @@ result<interpreter<node>>
 			LOG_DEBUG << "A disjunct would be chosen before its inputs "
 				"are known: the spec goes to the LTL pipeline";
 			disjunction_route = true;
-			// the game picks the disjunct by the inputs, and so would
-			// it pick a constant left free: held before it plays
-			spec = hold_constants(spec_as_given);
+			spec = spec_as_given;
 		}
 	}
 post_normalization:
@@ -1104,7 +1094,7 @@ post_normalization:
 				no_partition(stream_comp);
 			assignment<node> memory;
 			auto i = interpreter{ no_ctn, no_spec, no_partition, memory,
-				ctx_eff() };
+				ctx_eff };
 			i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 			// the Mealy view, when the strategy plays one
 			if (view) i.cached_solution = std::move(view);
@@ -1279,7 +1269,7 @@ post_normalization:
 			spec_parts.emplace_back(htrefs{ spec_part }, out_rep);
 		assignment<node> memory;
 		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
-			memory, ctx_eff() };
+			memory, ctx_eff };
 		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 
 		// Cache the LTL synthesis solution (if any) for downstream
@@ -1358,7 +1348,7 @@ post_normalization:
 			"fixed step: retry through the LTL pipeline";
 		safety_failures = std::move(clause_failures);
 		counter_route = true;
-		spec = hold_constants(spec_as_given);
+		spec = spec_as_given;
 		goto post_normalization;
 	}
 	// Given specification is not realizable
