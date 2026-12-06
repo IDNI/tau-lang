@@ -26,31 +26,15 @@ namespace idni::tau_lang {
 /**
  * @brief True for a hidden stream of a program-set expression: the
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
- * `w_ps<n>_b` that compile_program_set adds (program_set.h), and the
- * parameter inputs `w_ps<n>_p_<c>` of its universal reading
- * (is_program_set_parameter_stream). The outputs are solved by the system
- * and never written. A lag on such a stream gives no clause a warm-up (see
- * body_max_lookback): an output was chosen before the step it is read at,
- * and a parameter input is read with a lag from step 1 on only.
+ * `w_ps<n>_b` that compile_program_set adds (program_set.h). They are
+ * solved by the system and never written. A lag on such a stream gives no
+ * clause a warm-up (see body_max_lookback): an output was chosen before
+ * the step it is read at.
  * @param name Stream name.
  * @return `true` iff @p name is a program-set stream.
  */
 inline bool is_program_set_stream(const std::string& name) {
 	return name.size() > 4 && name.starts_with("w_ps");
-}
-
-/**
- * @brief True for the hidden input of a parameter of a program-set
- * expression, `w_ps<n>_p_<c>` (program_set.h): the one program-set stream
- * the environment picks, so the name heuristic reads it as an input.
- * @param name Stream name.
- * @return `true` iff @p name is a parameter stream.
- */
-inline bool is_program_set_parameter_stream(const std::string& name) {
-	if (!is_program_set_stream(name)) return false;
-	size_t i = 4;
-	while (i < name.size() && std::isdigit((unsigned char) name[i])) ++i;
-	return i > 4 && name.compare(i, 3, "_p_") == 0;
 }
 
 /**
@@ -262,9 +246,10 @@ struct file_input_stream : public serialized_constant_input_stream {
 	/** @brief Rebuild by reopening the file from the beginning; a failed
 	 *  reopen is not reported. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
-	/** @brief Read the next line from the file; "" at end of file, the
-	 *  quiet end of the run; `std::nullopt` when the file never opened or
-	 *  a read fails. */
+	/** @brief Read the next line from the file, without a trailing "\r";
+	 *  "" at end of file or at a blank row that only blank rows follow, the
+	 *  quiet end of the run; `std::nullopt`, with a pending report, when the
+	 *  file never opened, a read fails or a blank row comes before a value. */
 	virtual std::optional<std::string> get() override;
 	/** @brief Read the row of @p time_point: the first read takes the first
 	 *  row, and each step after it has a row of its own, skipped when the

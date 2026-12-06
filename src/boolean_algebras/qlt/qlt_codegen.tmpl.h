@@ -33,6 +33,14 @@ inline std::string qlt_ll_literal(long long v) {
 	return std::to_string(v) + "LL";
 }
 
+// An integer spelled as a C++ expression of type big_int: a long long
+// literal when it fits one, else its decimal digits, read at run time.
+inline std::string qlt_int_literal(const big_int& v) {
+	if (v.fits_long_long()) return qlt_ll_literal(v.to_long_long());
+	return "*::idni::tau_lang::big_int::from_string(\"" + v.to_string()
+		+ "\")";
+}
+
 // A self-contained C++ expression of type tref: an IIFE that builds the exact
 // rational r as a qlt singleton and registers it through the BA's own
 // constant pool, so the value reaching the generated program is a real qlt
@@ -44,7 +52,7 @@ inline std::string qlt_witness_expr(const qlt_rational& r) {
 	   << "\t\t\t\t::idni::tau_lang::qlt_piece p;\n"
 	   << "\t\t\t\tp.lo = ::idni::tau_lang::qlt_endpoint{"
 	   << "::idni::tau_lang::qlt_rational("
-	   << qlt_ll_literal(r.p) << ", " << qlt_ll_literal(r.q) << "), "
+	   << qlt_int_literal(r.p) << ", " << qlt_int_literal(r.q) << "), "
 	   << "::idni::tau_lang::qlt_bound::CLOSED};\n"
 	   << "\t\t\t\tp.hi = p.lo;\n"
 	   << "\t\t\t\t::idni::tau_lang::qlt singleton{{p}};\n"
@@ -63,8 +71,7 @@ inline std::string qlt_witness_expr(const qlt_rational& r) {
 // The codegen_witness capability: a self-contained C++ expression of type
 // tref satisfying the conjunction of ordering atoms on var; nullopt when the
 // elimination cannot determine the interval or none of its pieces holds a
-// rational the representation fits, which the emitter reports as
-// unsupported.
+// rational, which the emitter reports as unsupported.
 template <NodeType node>
 static std::optional<std::string> qlt_codegen_witness(tref var, tref conj) {
 	auto interval = qlt_dlo_qe_interval<node>(var, conj);

@@ -15,6 +15,7 @@
 
 #include "logging.h"
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstddef>
 #include <optional>
@@ -339,13 +340,6 @@ inline size_t ltl_fixed_step_split_max_bits_param = 2;
 /// system chooses. Read through @ref ltl_finite_semantics.
 inline std::string ltl_semantics_param = "infinite";
 
-/// `ltl-parameters`: how the uninterpreted constants of a program-set
-/// expression are read (program_set.h). `existential` lets the program
-/// choose each value once, before the first input; `universal` asks the
-/// expression to be nonempty for every value, which the program may read.
-/// Read through @ref ltl_universal_parameters.
-inline std::string ltl_parameters_param = "existential";
-
 /// `ltl-propositions`: what one proposition of the LTL skeleton stands for.
 /// `atoms` gives each comparison over a stream its own proposition;
 /// `subformulas` gives one to each data subformula, a largest subformula
@@ -455,12 +449,6 @@ inline size_t ltl_fixed_step_split_max_bits() {
 
 /// True when `ltl-semantics` asks for the finite traces of LTLf.
 inline bool ltl_finite_semantics() { return ltl_semantics_param == "finite"; }
-
-/// True when `ltl-parameters` asks for the universal reading of the
-/// parameters of a program-set expression.
-inline bool ltl_universal_parameters() {
-	return ltl_parameters_param == "universal";
-}
 
 /// True when `ltl-propositions` gives a data subformula one proposition:
 /// `subformulas` or `hybrid`.
@@ -608,6 +596,26 @@ inline thread_local bool ltl_past_over_future_rewrite = true;
  * would follow it read the same steps with no bound, so the decision stops.
  */
 inline thread_local bool ltl_data_game_timed_out = false;
+
+/**
+ * @brief While a data game is solved, when its `ltl-timeout` passes. Every
+ * step of the game that can take long reads it through
+ * @ref ltl_data_game_past_deadline.
+ */
+inline thread_local std::optional<std::chrono::steady_clock::time_point>
+	ltl_data_game_deadline;
+
+/**
+ * @brief Whether the data game being solved is past its `ltl-timeout`; sets
+ * @ref ltl_data_game_timed_out when it is.
+ */
+inline bool ltl_data_game_past_deadline() {
+	if (!ltl_data_game_deadline
+		|| std::chrono::steady_clock::now() < *ltl_data_game_deadline)
+			return false;
+	ltl_data_game_timed_out = true;
+	return true;
+}
 
 /**
  * @brief Set by a caller that decides the formula some other way when the

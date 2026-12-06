@@ -65,7 +65,7 @@ examples.
 | `demo_6.4-ltl_boolean_algebra_combinations.tau` | Temporal specifications over each Boolean algebra (`tau`, `sbf`, `bv[N]`, `qlt`, `qint`, `hsb`, `nlang`) and their mixtures |
 | `demo_6.5-ctl_star.tau` | The CTL* fragment beyond demo_6.1: `A`, `E` and the semantic negation under `sat`, `realizable` and `run`, the `ctl*` spelling, `ltl-ctl-star-tableau-max-states` |
 | `demo_6.6-compositional_synthesis.tau` | `ltl-compositional`: a conjunction decided and played part by part |
-| `demo_6.7-program_sets.tau` | Sets of programs: `{ S }:tau` combined with `'`, `&` and `|`, `= 0` and `= 1`, the hidden streams `ltl` names, a `run` of a program-set expression, `ltl-parameters` (`existential`, `universal`) and `ba-complement` (`program`, `trace`) |
+| `demo_6.7-program_sets.tau` | Sets of programs: `{ S }:tau` combined with `'`, `&` and `|`, `= 0` and `= 1`, the hidden streams `ltl` names, a `run` of a program-set expression, an uninterpreted constant in a set, and `ba-complement` (`program`, `trace`) |
 | `demo_7.1-qint.tau` | The `qint` algebra: unions of rational intervals, complement, `solve` with `--min` and `--max`, streams |
 | `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers, `realizable`, `ltl-alg`, `qlt-const-output-max` and `qlt-t3-cap` |
 | `demo_7.3-hsb.tau` | The `hsb` algebra: half-spaces, complement, meet, `solve`, streams, `hsb-max-dimension` |

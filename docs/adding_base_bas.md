@@ -19,6 +19,12 @@ The BAs of a build are its *pack*, resolved at configure time:
 ./dev preset devel -DTAU_BAS=sbf,tau         # smallest useful pack
 ```
 
+Without `-DTAU_BAS` the pack is every BA under `src/boolean_algebras/`: first
+the ids `TAU_BAS_DEFAULT_ORDER` in `cmake/tau_bas.cmake` names, in that order,
+then any other in id order, less the BAs that do not support the target
+(below). A new in-tree BA thus joins the default pack with no edit outside its
+directory. An out-of-tree BA joins a pack only when `-DTAU_BAS` names it.
+
 `cmake/tau_bas.cmake` globs `src/boolean_algebras/*/ba.cmake`, resolves the
 listed ids, and generates `tau_pack.h` into the build tree:
 
@@ -64,8 +70,8 @@ reason is printed:
 ```
 
 Naming such a BA in an explicit `-DTAU_BAS=` is a fatal error carrying the same
-reason. The manifest stays in place, so a target that supports the BA still
-gets it. `bv` and `hsb` name `wasm32-emscripten` because cvc5 links the host
+reason, and so is a manifest naming a target outside the list. The manifest
+stays in place, so a target that supports the BA still gets it. `bv` and `hsb` name `wasm32-emscripten` because cvc5 links the host
 GMP, so a wasm build is not distributable; `nlang` names `wasm32-emscripten`
 because curl has no wasm port.
 
@@ -144,7 +150,10 @@ when neither decides.
 
 Declare `non_aba_omcat = true` only for a theory whose variables denote
 points of an ω-categorical structure rather than elements of a Boolean
-algebra, its constants being sets of such points (qlt). Core then hands every
+algebra, its constants being such points too (qlt). The type check then
+refuses `&`, `|`, `'` and `^` on terms of your type, and replaces a bare `0`
+or `1` by the point your `bare_end_point(ba_type, one)` returns, or refuses
+it when you return `nullptr` or have no such member. Core then hands every
 binder of your type to `omcat_qe` and `omcat_qe_residual`, and keeps the
 binder when both decline: no Boolean-algebra law reaches it, since
 `ex x (x = c)`, for one, holds only when `c` is a point. `solve` asks your
@@ -227,9 +236,8 @@ need solver or LTL types, which sit beside their single consumer:
 | `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when normalization leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Normalization then replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
 | `dense_order_compare(ba_type, a, b)` | that the type's values form a dense linear order without endpoints, read by `=` and the order comparisons, and the order (-1, 0, 1) of two constants, `nullopt` for one that is no point of the order. The data game then codes such streams by the order type of their window (qlt declares it) | owner |
 | `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break, among the carriers the formula decided holds (`formula_bool_carrier_type`); the pack's when it holds none |
-| `exact_constant(x)` | false when a constant over-approximates its value (one depending on an unknown part, such as qlt's named endpoints); a fold of two constants into such a value keeps its term instead, and its comparison with 0 or 1 is left to your `=`/`!=` hooks, kept when they decline (qlt declares it) | the constant's own alternative |
 | `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |
-| `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && {[0,1]}:qlt & x != 0)` into `{ (-inf, 1) }:qlt & y != 0`); `nullptr` keeps the binder | owner |
+| `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && x <= {1}:qlt)` into `y < { 1 }:qlt`); `nullptr` keeps the binder | owner |
 | `omcat_solve_inequality_system(sys, opts)` | a model of a system over your theory, every one of a `non_aba_omcat` type (qlt answers with one point per variable), as a `result<std::optional<solution>>`: `nullopt` when no model exists, an error when the system cannot be decided | owner |
 | `try_propositional_synthesis(fm, atoms)` | synthesise a propositional strategy for your own atoms | the single declarer |
 | `semantic_pwr_optimal(clause, update)` | revise a clause through your winning region | first declarer that answers |
@@ -277,7 +285,9 @@ decision narrows it with, answers null for no candidate instead). When writing
 one, test the capability's concept with
 `if constexpr` inside `pack_visit_all` or `pack_owner_apply`: a `?:` in a fold
 expression instantiates both arms for every BA, and a `requires`-expression
-nested in the fold's lambda crashes gcc 13.
+nested in the fold's lambda crashes gcc 13. The ctest `test_fold_shapes`
+(`tests/lint/check_fold_shapes.cmake`) rejects both, and a lambda expression
+called in a fold pattern, which crashes clang 17 and 19.
 
 ### Options
 
@@ -380,19 +390,32 @@ includes.
 Keep the directory anywhere and register it before the pack resolves:
 
 ```cmake
+set(TAU_BA_TEST_REQUIRES_test_<id>_mixed bv)   # as in a manifest
 tau_register_ba(<id>
     PATH    /abs/path/to/<id>
     HEADER  <id>.h
     TYPE    <value type>
     GRAMMAR parser/<id>.tgf
-    TESTS   tests/test_<id>.cpp)
+    SOURCES <id>.cpp
+    TESTS   tests/test_<id>.cpp tests/test_<id>_mixed.cpp
+    LINK_LIBS <targets…>
+    REQUIRES_PACKAGES <packages…>
+    UNSUPPORTED_TARGETS wasm32-emscripten
+    UNSUPPORTED_REASON_wasm32-emscripten "the reason")
 ```
+
+The keys are those of a manifest, and only `PATH`, `HEADER` and `TYPE` are
+required. `PATH` is on the include path, and `SOURCES`, `GRAMMAR` and `TESTS`
+are relative to it. A suite that needs another algebra says so before the
+call, as a manifest does. An id that another BA has, in-tree or out-of-tree,
+an unknown key and an unknown target are errors.
 
 Pass that file to the configure as `-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`.
 `tests/external_ba/` is a complete working example, built and run in one command
 by `scripts/test-external-ba.sh`, which configures from scratch, builds every
 suite the pack can run, and checks the algebra against the descriptor contract
-before smoke-running the CLI.
+before smoke-running the CLI. The Test Release workflow runs it on Linux
+x86_64.
 
 ## Constants and grammar
 

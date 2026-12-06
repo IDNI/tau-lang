@@ -94,12 +94,51 @@ size_t ba_constants<node>::size() {
 	return C().size() - free_ids().size();
 }
 
+/**
+ * @brief True when @p c may be interned under the type @p type_id.
+ *
+ * An algebra whose constants are restricted says so through
+ * tau_constant_is_value, found by ADL (qlt: one rational or one named point).
+ * A constant of such an algebra must be one of its values and carry that
+ * algebra's type, and a type of such an algebra holds only its own values: a
+ * qint interval's pool id retagged as qlt is no qlt value. Every other pair
+ * fits. Checked in every build, not by an assertion a release build drops.
+ */
+template <NodeType node>
+bool ba_constant_fits_type(const typename node::constant& c, size_t type_id) {
+	using constant = typename node::constant;
+	const bool payload_fits = std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (requires { tau_constant_is_value(x); })
+			return tau_constant_is_value(x)
+				&& ba_descriptor<BA, node>::owns_type(type_id);
+		else return true;
+	}, c);
+	if (!payload_fits) return false;
+	bool type_fits = true;
+	[&]<std::size_t... Is>(std::index_sequence<Is...>) {
+		auto step = [&]<std::size_t I>() {
+			using BA = std::variant_alternative_t<I, constant>;
+			if constexpr (requires(const BA& x) {
+				tau_constant_is_value(x); })
+				if (c.index() != I
+					&& ba_descriptor<BA, node>::owns_type(type_id))
+						type_fits = false;
+		};
+		(step.template operator()<Is>(), ...);
+	}(std::make_index_sequence<std::variant_size_v<constant>>{});
+	return type_fits;
+}
+
 template <NodeType node>
 tref ba_constants<node>::get(const constant& constant, size_t type_id) {
 	// After cleanup() interning would pool into a freshly reset pool.
 	// Poisoning is a programming error, not a reportable input failure,
 	// so it is caught by the debug assert only.
 	DBG(assert(!poisoned && "ba_constants::get called after cleanup()");)
+	// Nothing interns a constant its type does not hold (a set as a qlt
+	// value): no node, in every build (see ba_constant_fits_type).
+	if (!ba_constant_fits_type<node>(constant, type_id)) return nullptr;
 	// No tracing here: this runs for every constant the bv evaluation
 	// hooks fold during a step, and the pool lookup is index-backed.
 	forget_built_nodes();
@@ -131,6 +170,16 @@ tref ba_constants<node>::get(const constant& constant, size_t type_id) {
 	std::lock_guard lock(mutex());
 	C()[constant_id - 1].built = r;
 	return r;
+}
+
+template <NodeType node>
+bool ba_constants<node>::fits(size_t constant_id, size_t type_id) {
+	std::lock_guard lock(mutex());
+	if (constant_id == 0 || constant_id > C().size()
+		|| !C()[constant_id - 1].value) return true;
+	const auto& [value, own_type] = *C()[constant_id - 1].value;
+	return own_type == type_id
+		|| ba_constant_fits_type<node>(value, type_id);
 }
 
 template <NodeType node>

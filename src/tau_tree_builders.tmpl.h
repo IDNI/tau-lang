@@ -45,13 +45,18 @@ tref canonize_quantifier_ids(tref fm) {
 	// Next update variables using the information from var_to_id
 	subtree_map<node, std::vector<size_t>> var_to_id;
 	subtree_map<node, tref> old_name;
+	// A binder binds a variable or a capture (`ex $c ...`, as the grammar
+	// allows): either is a bound name, and both are renamed alike.
+	auto is_name = [](tref n) {
+		return is<node, tau::variable>(n) || is<node, tau::capture>(n);
+	};
 	auto update_var = [&](tref n) {
 		if (is_quantifier<node>(n)) {
 			DBG(assert(scope_to_id.contains(n));)
 			if (auto it = var_to_id.find(tau::trim(n)); it != var_to_id.end()) {
 				it->second.push_back(scope_to_id.find(n)->second);
 			} else var_to_id.emplace(tau::trim(n), std::vector{scope_to_id.find(n)->second});
-		} else if (is<node, tau::variable>(n)) {
+		} else if (is_name(n)) {
 			if (auto it = var_to_id.find(n); it != var_to_id.end()) {
 				tref nvar = tau::build_variable(
 					std::to_string(it->second.back()),
@@ -78,18 +83,18 @@ tref canonize_quantifier_ids(tref fm) {
 	// scope: each maximal term is renamed from its parent's `up` with a
 	// memoized walk, because a Boole-decomposed term is a DAG whose shared
 	// cofactors are exponentially larger as a tree (x1 ^ ... ^ xn). Bare
-	// `variable` children (a binder's own variable) are still visited by
+	// bound names (a binder's own variable or capture) are still visited by
 	// update_var, which update_var_up relies on.
 	auto rename_in_term = [&](tref n) -> tref {
-		if (is<node, tau::variable>(n))
+		if (is_name(n))
 			if (auto it = var_to_id.find(n); it != var_to_id.end())
 				return tau::build_variable(
 					std::to_string(it->second.back()),
 					tau::get(n).get_ba_type());
 		return n;
 	};
-	auto visit_non_term = [](tref n) {
-		return !tau::get(n).is_term() || is<node, tau::variable>(n);
+	auto visit_non_term = [&](tref n) {
+		return !tau::get(n).is_term() || is_name(n);
 	};
 	auto up = [&](tref n) -> tref {
 		if (!var_to_id.empty() && !is_quantifier<node>(n)
@@ -98,7 +103,7 @@ tref canonize_quantifier_ids(tref fm) {
 			trefs ch = tau::get(n).get_children();
 			bool changed = false;
 			for (tref& c : ch) if (tau::get(c).is_term()
-				&& !is<node, tau::variable>(c)) // renamed by update_var
+				&& !is_name(c)) // renamed by update_var
 			{
 				tref r = pre_order<node>(c).apply_unique(rename_in_term);
 				if (r != c) c = r, changed = true;
