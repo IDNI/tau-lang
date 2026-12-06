@@ -112,13 +112,16 @@ struct elim_pending_scope {
 // The tau constants of @p n parsed now. Typing parses a constant while it
 // types the whole line, where the place of its command is not known; here,
 // inside elim_pending_scope, the nested inference sees the definitions in
-// force at the command. A constant that does not parse is left to typing,
-// which reports it.
+// force at the command. A constant that does not parse there is reported
+// as typing reports it, and nullptr is returned: left to typing, it would
+// be parsed again with every definition of the line.
 template <NodeType node>
-tref elim_parse_tau_constants(tref n) {
+tref elim_parse_tau_constants(tref n, report* diagnostics) {
 	using tau = tree<node>;
 	std::map<tref, tref> memo;
+	bool failed = false;
 	std::function<tref(tref)> go = [&](tref t) -> tref {
+		if (failed) return t;
 		if (auto it = memo.find(t); it != memo.end()) return it->second;
 		const auto& x = tau::get(t);
 		tref r = t;
@@ -132,6 +135,21 @@ tref elim_parse_tau_constants(tref n) {
 				tau::use_hooks = saved_hooks;
 				if (parsed.has_value() && parsed.value())
 					r = update_tref<node>(parsed.value(), type);
+				else {
+					failed = true;
+					const std::string msg = "Unable to parse "
+						+ off_str<node>(t) + " as a constant of type tau";
+					auto detail = parse_detail(std::move(parsed));
+					if (diagnostics) {
+						diagnostics->error(code::parse_error, msg);
+						if (detail) diagnostics->append(*detail);
+					} else {
+						LOG_ERROR << msg << "\n";
+						if (detail && detail->has_error())
+							LOG_ERROR << *detail;
+					}
+					return t;
+				}
 			}
 		} else {
 			trefs ch;
@@ -146,7 +164,8 @@ tref elim_parse_tau_constants(tref n) {
 		memo.emplace(t, r);
 		return r;
 	};
-	return go(n);
+	tref r = go(n);
+	return failed ? nullptr : r;
 }
 
 namespace elim_detail {
@@ -2198,6 +2217,8 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	auto& defs = definitions<node>::instance();
 	// the definitions of enclosing inferences end here; this line's follow
 	const size_t pending_mark = elim_pending<node>().size();
+	// the families eliminated before n (stored, or of an enclosing inference)
+	const std::set<off_signature> sigs_before = table.sigs;
 	// the places of each definition of a line: the indices of the commands
 	// that write it (a text written twice is one tree, at two places)
 	std::map<tref, std::vector<long>> place;
@@ -2275,6 +2296,20 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			|| (!stored && in_definitions.contains(d)
 				&& elim_is_stored<node>(d)))
 		{
+			// the text of a stored function written again on a line, in
+			// its mode, is a definition again at each place it is written
+			// there: after another definition of its head on the line, it
+			// is the one in force again (the stored entry is in force only
+			// before the line)
+			if (stored && !spec && place.contains(d)) {
+				const auto info = *stored;
+				for (long p : place[d]) {
+					table.defs.push_back({ d, true, info.off, info.arith,
+						info.result_type, p });
+					elim_pending<node>().push_back(table.defs.back());
+				}
+				defs.classified()[d] = info;
+			}
 			mine.insert(d);
 			continue;
 		}
@@ -2298,10 +2333,28 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		mine.insert(d);
 	}
 	// the families of the definitions in n that are rewrite rules
+	// On a line, a member written as a rule before the first definition
+	// that makes its family eliminated stays a rule, as it does when that
+	// definition comes on a later line (a family eliminated before the line
+	// takes every member).
+	auto first_eliminated = [&](const off_signature& sig) {
+		long first = std::numeric_limits<long>::max();
+		for (const auto& e : table.defs)
+			if (e.eliminated && e.pos >= 0)
+				if (tref eh = unwrap_to_ref<node>(tau::get(e.def).first());
+					eh && get_function_signature<node>(eh) == sig)
+					first = std::min(first, e.pos);
+		return first;
+	};
 	for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
 		if (!mine.contains(d))
 			if (tref h = unwrap_to_ref<node>(tau::get(d).first()); h
-				&& table.has(get_function_signature<node>(h)))
+				&& table.has(get_function_signature<node>(h))
+				&& !(!spec && !sigs_before.contains(
+						get_function_signature<node>(h))
+					&& place.contains(d)
+					&& *std::max_element(place[d].begin(), place[d].end())
+						< first_eliminated(get_function_signature<node>(h))))
 			{
 				// a member defined as a rewrite rule after its family
 				// was eliminated: it is eliminated too
@@ -2321,7 +2374,10 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	// as written, as one whose calls are eliminated is: whether its callee
 	// is written later on its line or on a later line, it is the same
 	// definition and lists the same.
-	auto has_rule = [&](tref ref) {
+	// (a rule of the line counts when it is written before @p before, the
+	// place of the predicate: a rule written after it is not known there,
+	// as on a later line)
+	auto has_rule = [&](tref ref, long before) {
 		auto sig = get_function_signature<node>(ref);
 		auto same = [&](tref h) {
 			if (!h) return false;
@@ -2333,21 +2389,27 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			if (same(unwrap_to_ref<node>(defs[i].first->get()))) return true;
 		for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
 			if (!mine.contains(d)
-				&& same(unwrap_to_ref<node>(tau::get(d).first())))
+				&& same(unwrap_to_ref<node>(tau::get(d).first()))
+				&& (spec || !place.contains(d) || *std::min_element(
+					place[d].begin(), place[d].end()) < before))
 				return true;
 		return false;
 	};
-	auto calls_without_rule = [&](tref pred) {
+	auto calls_without_rule = [&](tref pred, long before) {
 		return tau::get(tau::get(pred).child(1)).find_top([&](tref x) {
 			return tau::get(x).is(tau::bf_ref)
-				&& !has_rule(unwrap_to_ref<node>(x));
+				&& !has_rule(unwrap_to_ref<node>(x), before);
 		}) != nullptr;
 	};
 	bool open_predicate = false;
-	if (tau::get(n).is(tau::cli))
-		for (tref c : tau::get(n).children())
+	if (tau::get(n).is(tau::cli)) {
+		long i = 0;
+		for (tref c : tau::get(n).children()) {
 			if (tref pr = elim_detail::predicate_of_command<node>(c); pr
-				&& calls_without_rule(pr)) open_predicate = true;
+				&& calls_without_rule(pr, i)) open_predicate = true;
+			++i;
+		}
+	}
 	if (mine.empty() && table.sigs.empty() && !open_predicate
 		&& !tau::get(n).find_top(is<node, tau::bf_conditional>)) return n;
 	// take the eliminated definitions out of n
@@ -2410,17 +2472,33 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			const tref pred = elim_detail::predicate_of_command<node>(
 				stripped[k]);
 			e.cur_pos = pred ? std::numeric_limits<long>::max() : at[k];
-			// a tau constant of the command sees the definitions of the
-			// line written before it: it is parsed here, at its place
-			elim_pending_scope<node> scope(pending_mark, e.cur_pos);
-			tref c = e.run(stripped[k]);
-			if (pred && (c != stripped[k] || calls_without_rule(pred))) {
-				written[static_cast<size_t>(at[k])] = stripped[k];
-				// it keeps the mode of its definition where it is used
-				defs.written_modes()[elim_detail::written_key<node>(pred)]
-					= arith_overflow_off;
+			tref c;
+			{
+				elim_pending_scope<node> scope(pending_mark, e.cur_pos);
+				c = e.run(stripped[k]);
 			}
-			if (!e.err) c = elim_parse_tau_constants<node>(c);
+			const bool write = pred
+				&& (c != stripped[k] || calls_without_rule(pred, at[k]));
+			// A tau constant of the command sees the definitions of the
+			// line written before the command: it is parsed here, at its
+			// place. So is one in a predicate, stored parsed: the constant
+			// is typed at the command that writes it, the predicate's
+			// calls outside it at the predicate's uses.
+			tref as_written = stripped[k];
+			if (!e.err) {
+				elim_pending_scope<node> scope(pending_mark, at[k]);
+				c = elim_parse_tau_constants<node>(c, diagnostics);
+				if (c && write) as_written = elim_parse_tau_constants<node>(
+					as_written, diagnostics);
+				if (!c || !as_written) return nullptr;
+			}
+			if (write) {
+				written[static_cast<size_t>(at[k])] = as_written;
+				// it keeps the mode of its definition where it is used;
+				// the mode is kept once the predicate is stored
+				defs.written_modes_pending()[elim_detail::written_key<node>(
+					pred)] = arith_overflow_off;
+			}
 			out.push_back(c);
 		}
 		m = tau::get(t.value, out);

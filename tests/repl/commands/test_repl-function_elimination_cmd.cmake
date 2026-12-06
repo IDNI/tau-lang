@@ -637,3 +637,91 @@ add_multiline_repl_test(function_elimination-predicate_does_its_arithmetic_in_it
 	"overflow on"
 	"sat p({3}:bv[2])"
 	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_with_an_untyped_parameter_sees_a_redefined_callee_lines
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]"
+	"${_g0}"
+	"p(x) := g(x) = {3}:bv[2]"
+	"sat p({0}:bv[2])"
+	"${_g1}"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+
+# Fourth review of this round
+# B1. The text of a stored function written again on a later line, after
+# another definition of its head there, is the definition in force again
+add_multiline_repl_test(function_elimination-stored_text_written_again_after_another_definition
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"g(x:bv[2]) := x | {0}:bv[2]"
+	"g(x:bv[2]) := x | {2}:bv[2]. g(x:bv[2]) := x | {0}:bv[2]. sat g({1}:bv[2]) = {1}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-stored_text_written_again_after_another_definition_by_cases
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]"
+	"${_g0}"
+	"${_g1}. sat g({0}:bv[2]) = {1}:bv[2]. ${_g0}. sat g({0}:bv[2]) = {3}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-stored_text_written_again_after_another_definition_arith
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]"
+	"overflow off"
+	"f(x:bv[2]) := x + {1}:bv[2]"
+	"f(x:bv[2]) := x + {2}:bv[2]. sat f({1}:bv[2]) = {3}:bv[3]. f(x:bv[2]) := x + {1}:bv[2]. sat f({1}:bv[2]) = {2}:bv[3]"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# B2. A tau constant in a predicate is typed at the command that writes it,
+# with the definitions written before that command, on one line as on lines
+add_repl_test(function_elimination-constant_in_a_predicate_typed_at_its_command
+	"${_g0}. p(x:bv[2]) := x = {0}:bv[2] && { g({0}:bv[2]) = {3}:bv[2] }:tau = 1. ${_g1}. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-constant_in_a_predicate_typed_at_its_command_lines
+	"%[0-9]+: T[\r\n]"
+	"${_g0}"
+	"p(x:bv[2]) := x = {0}:bv[2] && { g({0}:bv[2]) = {3}:bv[2] }:tau = 1"
+	"${_g1}"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# before any definition of g the constant is not closed, on one line too
+add_repl_test(function_elimination-constant_in_a_predicate_before_its_callee
+	"p(x:bv[2]) := x = {0}:bv[2] && { g({0}:bv[2]) = {3}:bv[2] }:tau = 1. ${_g0}. sat p({0}:bv[2])"
+	"must be closed" FAIL_REGEX "%[0-9]+: T" REQUIRES bv)
+# B3. A line refused after its predicates were checked changes nothing: the
+# stored predicate keeps the mode of its definition (`on`: 3 + 1 wraps to 0)
+add_multiline_repl_test(function_elimination-refused_line_keeps_the_mode_of_a_predicate
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]"
+	"p(x:bv[2]) := (x = {3}:bv[2] ? x : {0}:bv[2]) + {1}:bv[2] = {0}:bv[2] + {0}:bv[2]"
+	"sat p({3}:bv[2])"
+	"overflow off"
+	"p(x:bv[2]) := (x = {3}:bv[2] ? x : {0}:bv[2]) + {1}:bv[2] = {0}:bv[2] + {0}:bv[2]. sat {1}:bv[2] + {1}:bv[2] = {2}:bv[2]"
+	"overflow on"
+	"sat p({3}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|typed under" REQUIRES bv)
+# B4. `reset` keeps what typing found about the definitions after it on
+# its line
+add_repl_test(function_elimination-reset_then_a_function_by_cases
+	"reset. f(x:bv[2]) := (x = {3}:bv[2] ? x + {1}:bv[2] : x). overflow off. sat f({3}:bv[2]) = {0}:bv[2]"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-reset_then_defs
+	"reset. ${_g0}. defs"
+	"    \\[1\\] g[(]x:bv\\[2\\][)] := [^\n]*# eliminated at its calls" FAIL_REGEX "${_noerr}" REQUIRES bv)
+# B5. `defs` lists a definition one way, whatever the split: a predicate
+# written before the rules it calls (stored as written, without the casts
+# typing adds under `overflow off`), and a rule member written before the
+# definition that makes its family eliminated (a rule)
+add_repl_test(function_elimination-predicate_before_a_rule_family_lists_as_written
+	"overflow off. p(x:bv[2]) := h[1](x) + {1}:bv[2] = {4}:bv[3]. h[0](x:bv[2]) := x. h[n](x:bv[2]) := h[n-1](x) | {1}:bv[2]. sat p({3}:bv[2]). defs"
+	"%[0-9]+: T[\r\n].*    \\[1\\] p[(]x[)] := [(]h\\[1\\][(]x[)][+]" FAIL_REGEX "    \\[1\\] p[^\n]*bv\\[3\\][)] h|%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_before_a_rule_family_lists_as_written_lines
+	"%[0-9]+: T[\r\n].*    \\[1\\] p[(]x[)] := [(]h\\[1\\][(]x[)][+]"
+	"overflow off"
+	"p(x:bv[2]) := h[1](x) + {1}:bv[2] = {4}:bv[3]"
+	"h[0](x:bv[2]) := x"
+	"h[n](x:bv[2]) := h[n-1](x) | {1}:bv[2]"
+	"sat p({3}:bv[2])"
+	"defs"
+	FAIL_REGEX "    \\[1\\] p[^\n]*bv\\[3\\][)] h|%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-rule_member_before_its_family_is_eliminated
+	"g[0](x:bv[2]) := x. g[n](x:bv[2]) := (g[n-1](x) = {0}:bv[2] ? {3}:bv[2] : {0}:bv[2]). sat g[1]({0}:bv[2]) = {3}:bv[2]. defs"
+	"%[0-9]+: T[\r\n].*    \\[1\\] g\\[0\\][(]x[)] := x[.][\r\n]" FAIL_REGEX "\\[1\\] g\\[0\\][^\n]*eliminated|%[0-9]+: F|${_noerr}" REQUIRES bv)
+# a definition echoes one way too: a rule followed by a function by cases
+# of the same head
+add_repl_test(function_elimination-rule_then_function_by_cases_echo
+	"g(x:bv[2]) := x | {1}:bv[2]. ${_g0}"
+	"\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n]" FAIL_REGEX "\\[1\\] g[(]x:bv\\[2\\][)] := [(]x[|]|${_noerr}" REQUIRES bv)

@@ -793,7 +793,18 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	opt.fragment = fragment_ltl;
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
+	// The definitions written after `reset` on its line were classified
+	// when the line was typed: they keep it (the line is pinned, so its
+	// trees outlive the sweep below).
+	auto& defs = definitions<node>::instance();
+	std::map<tref, typename definitions<node>::eliminated_info> line_classes;
+	if (running_cli_)
+		for (tref d : tau::get(running_cli_->get()).select_all(
+			is<node, tau::rec_relation>))
+			if (auto it = defs.classified().find(d);
+				it != defs.classified().end()) line_classes.insert(*it);
 	const size_t freed = api<node>::reset();
+	for (const auto& [d, info] : line_classes) defs.classified()[d] = info;
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
 		<< freed << " tree nodes freed (live: "
@@ -1560,6 +1571,16 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	out << "[" << idx + 1 << "] " << eliminated_note(rr_defs[idx]->get())
 		<< "\n";
 	if (defs.find_eliminated(def)) return;
+	// A predicate stored as written keeps the mode of its definition, found
+	// when its line was typed; any other definition of the same text drops
+	// an earlier one's.
+	{
+		const std::string key = elim_detail::written_key<node>(def);
+		auto& pending = defs.written_modes_pending();
+		if (auto it = pending.find(key); it != pending.end())
+			defs.written_modes()[key] = it->second, pending.erase(it);
+		else defs.written_modes().erase(key);
+	}
 	// Register definition head early so type inference recognizes it
 	tt rrt(def);
 	htref head = rrt | tt::first | tt::handle;
@@ -2604,9 +2625,11 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	auto tau_spec = tt(cli);
 	int quit = 0;
 	if (tau_spec) {
+		running_cli_ = cli_pin;
 		auto commands = tau_spec || tau::cli_command;
 		for (const auto& cmd : commands())
 			if (quit = eval_cmd(cmd); quit == 1) break;
+		running_cli_ = htref{};
 	} else if (!error) return 2;
 	return quit;
 }

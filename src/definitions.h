@@ -217,6 +217,15 @@ struct definitions {
 	 *  used (ba_types_inference_elim.tmpl.h). */
 	std::map<std::string, bool>& written_modes() { return written_modes_; }
 
+	/** @brief The modes that the last type inference found for the
+	 *  predicates it checked to store as written, by the same key: the REPL
+	 *  moves one into written_modes() when it stores the predicate, so that
+	 *  a line refused after the check changes nothing. Kept by clear(): a
+	 *  `reset` on a line comes before the definitions after it are stored. */
+	std::map<std::string, bool>& written_modes_pending() {
+		return written_modes_pending_;
+	}
+
 	/**
 	 * @brief Decides the satisfiability of a typed formula for the
 	 * warnings about a function defined by cases (no value, two values);
@@ -381,6 +390,7 @@ private:
 	std::vector<std::pair<htref, eliminated_info>> eliminated = {};
 	std::map<tref, eliminated_info> classified_ = {};
 	std::map<std::string, bool> written_modes_ = {};
+	std::map<std::string, bool> written_modes_pending_ = {};
 
 	std::vector<htref> heads = {};
 	std::vector<htref> bodies = {};

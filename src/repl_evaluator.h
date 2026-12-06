@@ -520,6 +520,10 @@ private:
 	std::vector<history> H;
 	/// The last run_commands did not parse or type its commands.
 	bool cli_failed_ = false;
+	/// The typed commands run_commands is running (pinned there), so that
+	/// a `reset` among them keeps what typing found about the definitions
+	/// after it.
+	htref running_cli_;
 	/// The mode eval planned for the run of commands being typed (make_cli
 	/// types it as a whole in that mode); none outside such a run.
 	std::optional<bool> run_mode_;
