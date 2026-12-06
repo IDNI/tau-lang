@@ -2250,7 +2250,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			std::optional<std::string> value = src;
 			if (req.type_tree && is_tau_type<node>(req.type_tree)
 				&& src.find('%') != std::string::npos)
+			{
 				value = expand_formula_history_refs(src, tau::spec);
+				// the entries the value names are the value's: no command
+				// reads them as the texts it came from
+				expanded_history_refs_.clear();
+			}
 			if (!value) {
 				pending = req;
 				error = true;
@@ -2296,6 +2301,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			parsed->get_shaped_tree2(), false, refs);
 	}
 	int quit = 0;
+	// each command reads the entries its own formulas name, and none that
+	// an earlier line or a run's input named
+	expanded_history_refs_.clear();
 	if (refs.empty()) quit = run_commands(src);
 	else {
 		std::vector<std::array<size_t, 2>> commands;
