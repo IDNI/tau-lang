@@ -264,6 +264,25 @@ foreach(_c
 	add_repl_test(ba_qlt-solve_lex_${_n} "solve --${_m} ${_f}" "${_rx}"
 		NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
 endforeach()
+# A variable written only inside a call of a term definition appears where
+# the call is: y first here. The order put it after x (`x := { 0 }:qlt`,
+# `y := { 1 }:qlt`).
+foreach(_c
+	"one_call@@((f(y) = {0}:qlt && x:qlt = {1}:qlt) || (f(y) = {1}:qlt && x = {0}:qlt))@@x@@1@@y@@0"
+	"two_calls@@((f(y) = {0}:qlt && f(x) = {1}:qlt) || (f(y) = {1}:qlt && f(x) = {0}:qlt))@@x@@1@@y@@0"
+	"two_calls_ab@@((f(b) = {0}:qlt && f(a) = {1}:qlt) || (f(b) = {1}:qlt && f(a) = {0}:qlt))@@a@@1@@b@@0")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _f)
+	list(GET _p 2 _v1)
+	list(GET _p 3 _x1)
+	list(GET _p 4 _v2)
+	list(GET _p 5 _x2)
+	add_repl_test(ba_qlt-solve_lex_min_first_appearance_in_a_call_${_n}
+		"f(a:qlt) := a. solve --min ${_f}"
+		"solution: \\{[\r\n]+[ \t]*(${_v1} := \\{ ${_x1} \\}:qlt[\r\n]+[ \t]*${_v2} := \\{ ${_x2} \\}:qlt|${_v2} := \\{ ${_x2} \\}:qlt[\r\n]+[ \t]*${_v1} := \\{ ${_x1} \\}:qlt)[\r\n]+\\}"
+		NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+endforeach()
 # A lexicographic extreme may not exist though every variable is bounded: an
 # open bound on the first variable, or on the second once the first is at
 # its extreme. The answer says which variable has none.

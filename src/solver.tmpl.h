@@ -2052,12 +2052,33 @@ trefs point_variables(tref fm, size_t untyped_as) {
 	using tau = tree<node>;
 	trefs out;
 	if (!fm) return out;
-	// in the order of their first appearance, which orders the tuples of
-	// --min and --max (lexicographic); a variable that order does not
-	// reach (in a reference) after them
-	trefs all = get_free_vars_appearance_order<node>(fm);
+	// in the order of their first appearance in the text, which orders the
+	// tuples of --min and --max (lexicographic): a pre-order walk that, unlike
+	// get_free_vars_appearance_order, enters the arguments of a call
+	// (`f(y) = {0}:qlt && x = {1}:qlt` asks y first); a variable bound by a
+	// quantifier in scope is not free. Any other free variable after them.
+	trefs all;
+	std::multiset<tref, subtree_less<node>> scoped;
+	auto down = [&](tref n) {
+		if (tau::get(n).is(tau::variable)) {
+			if (!scoped.contains(n)
+				&& !subtree_vec_contains<node>(all, n))
+				all.push_back(n);
+			return false;
+		}
+		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
+			scoped.insert(tau::trim(n));
+		return true;
+	};
+	auto up = [&](tref n) {
+		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
+			if (auto it = scoped.find(tau::trim(n)); it != scoped.end())
+				scoped.erase(it);
+	};
+	auto every = [](tref) { return true; };
+	pre_order<node>(fm).visit_unique(down, every, up);
 	for (tref v : get_free_vars<node>(fm))
-		if (std::ranges::find(all, v) == all.end()) all.push_back(v);
+		if (!subtree_vec_contains<node>(all, v)) all.push_back(v);
 	for (tref v : all) {
 		size_t type = tau::get(v).get_ba_type();
 		if (!type || type == untyped_type_id<node>()) type = untyped_as;
