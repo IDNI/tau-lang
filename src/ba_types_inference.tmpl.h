@@ -1520,6 +1520,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	std::map<size_t, tref> kept, written;
 	bool skip = false;
 	if (table) {
+		// The elimination builds its formulas without the construction
+		// hooks, whatever the caller's setting: a hook may rewrite the
+		// conditional of a body by cases into a conjunction of its cases,
+		// which the reduction to cases cannot read (a predicate stored as
+		// written is eliminated in the folded specification of each use).
+		use_hooks_guard<node> hooks_off(false);
 		n = elim_prepare<node>(n, *table, options.diagnostics, kept, written,
 			skip);
 		if (!n) return { nullptr, {} };
