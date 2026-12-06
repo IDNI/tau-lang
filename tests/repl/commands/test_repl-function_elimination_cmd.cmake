@@ -847,3 +847,13 @@ add_multiline_repl_test(function_elimination-predicate_with_a_constant_keeps_its
 	"sat p({3}:bv[2])"
 	"defs"
 	FAIL_REGEX "%[0-9]+: F|untyped:|widths|${_noerr}" REQUIRES bv)
+# and so does one with a quantifier (its stored text numbers the quantifier)
+add_multiline_repl_test(function_elimination-predicate_with_a_quantifier_lists_as_written
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n].*    \\[2\\] p[(]x[)] := [(]ex "
+	"${_g0}"
+	"p(x:bv[2]) := ex y:bv[2] (y = {0}:bv[2] && g(y) = x)"
+	"sat p({3}:bv[2])"
+	"${_g1}"
+	"sat p({3}:bv[2])"
+	"defs"
+	FAIL_REGEX "untyped:|${_noerr}" REQUIRES bv)

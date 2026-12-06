@@ -242,6 +242,19 @@ std::string def_text(tref d) {
 	std::string str = tau::get(pre_order<node>(d).apply_unique(u)).to_str();
 	for (size_t p; (p = str.find(":untyped")) != std::string::npos; )
 		str.erase(p, 8);
+	// the ids of quantifiers (`ex b1 y`), which a specification build may
+	// number again, are not part of the text
+	for (const std::string q : { "ex b", "all b" })
+		for (size_t p = 0; (p = str.find(q, p)) != std::string::npos; ) {
+			const size_t e = p + q.size();
+			size_t f = e;
+			while (f < str.size() && std::isdigit(
+				static_cast<unsigned char>(str[f]))) ++f;
+			if (f > e && f < str.size() && str[f] == ' ' && (p == 0
+				|| !std::isalnum(static_cast<unsigned char>(str[p - 1]))))
+				str.erase(e - 1, f - e + 2);
+			else p = e;
+		}
 	return str;
 }
 
@@ -254,6 +267,16 @@ std::string written_key(tref d) {
 	const auto& t = tau::get(d);
 	return def_text<node>(tau::get(t.value,
 		trefs{ head_without_types<node>(t.first()), t.child(1) }));
+}
+
+// The key of a predicate's head without types, by which the mode found
+// when its line is checked waits until it is stored
+// (definitions::written_modes_pending): the stored text may differ from
+// the one checked (its quantifiers renumbered).
+template <NodeType node>
+std::string head_key(tref d) {
+	return def_text<node>(head_without_types<node>(
+		tree<node>::get(d).first()));
 }
 
 // The mode of the definition of @p d when it is a predicate stored as
@@ -2690,11 +2713,8 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				written[static_cast<size_t>(at[k])] = as_written;
 				// it keeps the mode of its definition where it is used;
 				// the mode is kept once the predicate is stored
-				// (by the text it is stored with: its constants parsed)
-				const tref stored_as = elim_detail::predicate_of_command<
-					node>(as_written);
-				defs.written_modes_pending()[elim_detail::written_key<node>(
-					stored_as ? stored_as : pred)] = arith_overflow_off;
+				defs.written_modes_pending()[elim_detail::head_key<node>(
+					pred)] = arith_overflow_off;
 			}
 			out.push_back(c);
 		}

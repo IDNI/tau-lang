@@ -228,7 +228,7 @@ struct definitions {
 	std::map<std::string, bool>& written_modes() { return written_modes_; }
 
 	/** @brief The modes that the last type inference found for the
-	 *  predicates it checked to store as written, by the same key: the REPL
+	 *  predicates it checked to store as written, by their heads: the REPL
 	 *  moves one into written_modes() when it stores the predicate, so that
 	 *  a line refused after the check changes nothing. Kept by clear(): a
 	 *  `reset` on a line comes before the definitions after it are stored. */

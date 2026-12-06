@@ -1600,10 +1600,12 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// A predicate stored as written keeps the mode of its definition, found
 	// when its line was typed; any other definition of the same text drops
 	// an earlier one's.
+	// (it waits by its head; it is kept by the text stored)
 	if (!defs.find_eliminated(def)) {
 		const std::string key = elim_detail::written_key<node>(def);
 		auto& pending = defs.written_modes_pending();
-		if (auto it = pending.find(key); it != pending.end())
+		if (auto it = pending.find(elim_detail::head_key<node>(def));
+			it != pending.end())
 			defs.written_modes()[key] = it->second;
 		else defs.written_modes().erase(key);
 	}
