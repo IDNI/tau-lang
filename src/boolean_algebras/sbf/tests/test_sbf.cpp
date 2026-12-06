@@ -30,6 +30,12 @@ static sbf_ba sneg(int_t v) {
 	return bdd_handle<Bool>::bit(false, lit_var(v));
 }
 
+// positive literal of the variable named n
+static sbf_ba snamed(const char* n) {
+	init_bdd();
+	return bdd_handle<Bool>::bit(true, lit_var(var_dict(n)));
+}
+
 // parse an sbf expression string and extract the sbf_ba value
 static sbf_ba spar(const char* src) {
 	auto r = parse_sbf<tau_ba<bv, sbf_ba>, bv, sbf_ba>(src);
@@ -575,13 +581,9 @@ TEST_CASE("splitter upper: negative 3-clause disjunction removes last clause") {
 }
 
 TEST_CASE("splitter upper: single DNF clause gets refined") {
-	init_bdd();
-	auto a1 = bdd_handle<Bool>::bit(true, 1);
-	auto a2 = bdd_handle<Bool>::bit(true, 2);
-	auto a3 = bdd_handle<Bool>::bit(true, 3);
-	auto a4 = bdd_handle<Bool>::bit(true, 4);
-	auto d1 = a1 & a2 & a3;
-	CHECK(sbf_splitter(d1, splitter_type::upper) == (d1 & a4));
+	// by the atom x<k> of the least k that names no atom of the clause
+	auto d1 = snamed("p") & snamed("q") & snamed("r");
+	CHECK(sbf_splitter(d1, splitter_type::upper) == (d1 & snamed("x1")));
 }
 
 TEST_CASE("splitter result is not equal to original for multi-clause expression") {
@@ -605,10 +607,9 @@ TEST_CASE("splitter result is contained in original (splitter <= original)") {
 	CHECK(is_sbf_zero(s & ~d1));
 }
 
-TEST_CASE("sbf_splitter_one equals htrue splitter with bad type") {
-	init_bdd();
-	auto expected = bdd_handle<Bool>::htrue->splitter(splitter_type::bad);
-	CHECK(sbf_splitter_one() == expected);
+TEST_CASE("sbf_splitter_one is the atom x1") {
+	CHECK(sbf_splitter_one() == snamed("x1"));
+	CHECK(sbf_splitter_one() == sbf_splitter(sone(), splitter_type::bad));
 }
 
 TEST_CASE("two-clause disjunction: splitter is a single clause") {
@@ -619,6 +620,36 @@ TEST_CASE("two-clause disjunction: splitter is a single clause") {
 	auto s = sbf_splitter(d, splitter_type::upper);
 	CHECK(is_sbf_zero(s) == false);
 	CHECK(is_sbf_zero(s & ~d) == true);
+}
+
+// The atom a splitter adds is named by the value's names: x<k> for the
+// least k that names no atom of the value, whatever ids the names have.
+TEST_CASE("the new atom skips the x names of the value") {
+	auto x1 = snamed("x1"), x2 = snamed("x2"), x3 = snamed("x3");
+	auto p = snamed("p");
+	CHECK(sbf_fresh_split(p) == (p & x1));
+	CHECK(sbf_fresh_split(x1 & ~p) == (x1 & ~p & x2));
+	CHECK(sbf_fresh_split(x2 | x3) == ((x2 | x3) & x1));
+	auto v = x1 | (x2 & x3);
+	CHECK(sbf_fresh_split(v) == (v & snamed("x4")));
+}
+
+TEST_CASE("the new atom does not follow the order of the ids") {
+	// x13 is seen before x12 here, so its id is the smaller one
+	auto x13 = snamed("x13");
+	auto x12 = snamed("x12");
+	CHECK(sbf_fresh_split(x12 & ~x13) == (x12 & ~x13 & snamed("x1")));
+}
+
+TEST_CASE("every splitter type adds the named atom to a single clause") {
+	auto c = snamed("p") & ~snamed("q");
+	for (auto st : { splitter_type::lower, splitter_type::middle,
+		splitter_type::upper, splitter_type::bad })
+	{
+		CHECK(sbf_splitter(c, st) == (c & snamed("x1")));
+		CHECK(sbf_splitter(sone(), st) == snamed("x1"));
+		CHECK(is_sbf_zero(sbf_splitter(szero(), st)));
+	}
 }
 
 } // TEST_SUITE splitter
