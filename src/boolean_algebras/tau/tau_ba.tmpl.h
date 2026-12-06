@@ -1023,55 +1023,71 @@ private:
 	static tref key_tree(tref k) { return k; }
 };
 
-// Whether the program-set expression @p expr is nonempty for every value of
-// the uninterpreted constants it reads: whether, under every interpretation
-// of them, some program is in it. That is a question about the constants,
-// asked of the logic from outside, as `valid` asks for truth under every
-// interpretation; the logic itself never quantifies a constant (a constant
-// is a symbol of the signature, program_set.h).
+// Whether the program-set expression @p expr is shown nonempty for every
+// value of the uninterpreted constants it reads: under every interpretation
+// of them some program is in it. The question is about the constants and is
+// asked from outside the logic, which never quantifies a constant (a
+// constant is a symbol of the signature, program_set.h). The answer is one
+// sided: T says so, F only that it was not shown, and the caller then gives
+// no condition (UNKNOWN).
 //
-// Each constant is read from a fresh input stream at the current step, and
-// realizable is asked: a program that is in the set whatever value the
-// environment gives at each step is in it for every value held over the
-// whole trace, so T is exact. F is not: a constant does not change over
-// time, and a program may need it not to (`o1[t-1] = c`). The caller then
-// gives no condition (UNKNOWN). A read at the current step adds no lookback,
-// so each clause keeps its start; a fixed position `i[0]` or a hold
-// `i[t] = i[t-1]` would not (the start of a clause that reads back is where
-// a program over finite traces may end the trace, which `i[0] != 0` would
-// test at step 0).
+// Each constant is stood in for by a fresh input stream, and realizable is
+// asked, in two readings; T when either is realizable:
+// - the input at the current step, `i[t]`: a program in the set whatever
+//   value the environment gives at each step is in it for every value held
+//   over the whole trace. It adds no lookback, so each clause keeps its
+//   start (over finite traces a program may end the trace before a clause
+//   that reads back starts).
+// - the input at step 0, `i[0]`: a program in the set for every value the
+//   environment gives at step 0 is, restricted to one value, a program for
+//   that value. It decides what needs the value fixed over time
+//   (`o1[t-1] = c`, `o1[0] = c`), which `i[t]` cannot.
 template <typename node>
 result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	using tau = tree<node>;
 	result<bool> r;
 	TAU_TRY(auto compiled, compile_program_set<node>(expr));
-	tref fm = compiled.formula;
+	const tref fm = compiled.formula;
 	// fresh names, inputs by their first letter, none the formula reads
-	std::vector<std::string> used;
+	std::vector<std::string> used, chosen;
 	for (tref v : tau::get(fm).select_all(is_child<node, tau::io_var>))
 		used.push_back(get_var_name<node>(v));
-	std::vector<std::pair<tref, tref>> inputs; // a constant's variable, its input
+	struct stand_in { tref var; tref now; tref at_0; };
+	std::vector<stand_in> inputs;
 	size_t k = 0;
 	for (const auto& p : compiled.parameters) {
 		std::string name;
 		do name = "i__every" + std::to_string(k++);
 		while (std::ranges::find(used, name) != used.end());
-		inputs.emplace_back(
+		chosen.push_back(name);
+		inputs.push_back({
 			program_set_detail::value_key_variable<node>(p.constant),
-			build_in_var_at_t<node>(build_var_name<node>(name), p.type));
+			build_in_var_at_t<node>(build_var_name<node>(name), p.type),
+			build_in_var_at_n<node>(name, 0, p.type) });
 	}
 	// the constants as the compiled literals hold them, matched by their
 	// variable, as program_set_with_values matches them
-	subtree_map<node, tref> changes;
-	for (tref c : tau::get(fm).select_all(
-		program_set_detail::is_parameter_constant<node>))
-	{
-		for (const auto& [var, in] : inputs)
-			if (var == tau::trim(c)) { changes[c] = in; break; }
-	}
-	if (!changes.empty()) fm = substitute<node>(fm, changes);
-	TAU_TRY(bool v, api<node>::realizable(fm));
-	return r.with_value(v);
+	auto with_inputs = [&](bool at_0) {
+		subtree_map<node, tref> changes;
+		for (tref c : tau::get(fm).select_all(
+			program_set_detail::is_parameter_constant<node>))
+		{
+			for (const auto& in : inputs)
+				if (in.var == tau::trim(c)) {
+					changes[c] = at_0 ? in.at_0 : in.now;
+					break;
+				}
+		}
+		return changes.empty() ? fm : substitute<node>(fm, changes);
+	};
+	// a session declaration of a chosen name must not make it an output;
+	// the user's own streams, which the formula reads, keep theirs
+	private_session_scope<node> private_session([&](const std::string& n) {
+		return std::ranges::find(chosen, n) != chosen.end(); });
+	TAU_TRY(bool now, api<node>::realizable(with_inputs(false)));
+	if (now || inputs.empty()) return r.with_value(now);
+	TAU_TRY(bool at_0, api<node>::realizable(with_inputs(true)));
+	return r.with_value(at_0);
 }
 
 } // namespace tau_ba_detail
@@ -1100,9 +1116,8 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
  * - R reads no uninterpreted constant: the element is empty iff R is
  *   unsatisfiable, else iff `!(ex xs P)`;
  * - R reads one: if R is unsatisfiable for every value it is empty (`T`);
- *   if R is nonempty for every value (nonempty_for_every_value: under
- *   every interpretation of the constants, asked from outside the logic)
- *   it is empty iff `!(ex xs P)`; otherwise the
+ *   if R is shown nonempty for every value (nonempty_for_every_value,
+ *   asked from outside the logic) it is empty iff `!(ex xs P)`; otherwise the
  *   condition is not expressed and the result is an error.
  * P and R sharing a free variable other than a constant makes P empty and R
  * the whole spec. Under `ltl-parameters universal` a constant reads its
@@ -1229,11 +1244,10 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (memoize && unsupported.contains(key)) return unsupported_error();
 	auto every_value = [&]() -> result<bool> {
 		result<bool> r;
-		// The compile names its hidden streams `w_ps...`, and the question
-		// its inputs `i__every...`: a session declaration of such a name
-		// must not reach the proof.
+		// The compile names its hidden streams `w_ps...`: a session
+		// declaration of such a name must not reach the proof.
 		private_session_scope<node> private_session([](const std::string& n) {
-			return n.starts_with("w_ps") || n.starts_with("i__every"); });
+			return n.starts_with("w_ps"); });
 		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
 		TAU_TRY(bool v, nonempty_for_every_value<node>(expr));
 		return r.with_value(v);
