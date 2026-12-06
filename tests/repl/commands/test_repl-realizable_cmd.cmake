@@ -1458,27 +1458,31 @@ add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
 	"<:c> := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]|<:c> := 1[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 1[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |<:d> := .*<:d> := |<:c> := 0[\r\n].*o1\\[[0-9]\\] *:= 1|<:c> := 1[\r\n].*o1\\[[0-9]\\] *:= 0|o1\\[[2-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
+# Under the least-model rule (6 December, open to Ohad) an sbf value other
+# than 0 that the condition does not force has no order to be the least
+# by, and the run is refused (UNKNOWN). The cases below pinned one such
+# value in every session; they now expect the refusal in every session.
 # 5: the value is a function of the specification: the solver's model of
 # the condition, whose paths it solves in the order of the values written
 # in the text (the path c = {a} first), fresh, after other commands,
 # whatever the order of independent conjuncts. Renamed, the value moves
 # with the name the solver gives the default.
 add_multiline_repl_test(realizable_cmd-constant_value_fresh
-	"<:c> := \\{ a \\}.*o\\[0\\] := a"
+	"values have no order to choose the least of the others by"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
-	FAIL_REGEX "rror")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-constant_value_primed
-	"<:c> := \\{ a \\}.*o\\[0\\] := a"
+	"values have no order to choose the least of the others by"
 	STDIN "{de}:sbf.\\n{b}:sbf.\\nrun 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
-	FAIL_REGEX "rror")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-constant_value_conjunct_order
-	"<:c> := \\{ a \\}.*o1\\[0\\] := a.*o2\\[0\\] := d e.*<:c> := \\{ a \\}.*o1\\[0\\] := a"
+	"values have no order to choose the least of the others by"
 	STDIN "run 1 steps G((o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})) && o2[t]:sbf = {de}:sbf).\\nrun 1 steps G(o2[t]:sbf = {de}:sbf && (o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b}))).\\nq\\n"
-	FAIL_REGEX "<:c> := \\{ b|rror")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-constant_value_renamed
-	"steps G[(]o[^\r\n]*<:a>:sbf &&.*(<:a> := 0[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] := 0|<:a> := 1[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] := 1)[\r\n].*steps G[(]o[^\r\n]*<:b>:sbf &&.*(<:b> := 0[\r\n]+<:a> := [^\r\n]+[\r\n].*o\\[0\\] := 0|<:b> := 1[\r\n]+<:a> := [^\r\n]+[\r\n].*o\\[0\\] := 1)[\r\n]"
-	STDIN "run 1 steps G(o[t]:sbf = <:a>:sbf && <:a> != <:b>:sbf).\\nrun 1 steps G(o[t]:sbf = <:b>:sbf && <:b> != <:a>:sbf).\\nq\\n"
-	FAIL_REGEX "<:a> := 0[\r\n]+<:b> := 0[\r\n]|<:a> := 1[\r\n]+<:b> := 1[\r\n]|<:b> := 0[\r\n]+<:a> := 0[\r\n]|<:b> := 1[\r\n]+<:a> := 1[\r\n]|rror|UNKNOWN")
+	"steps G[(]o[^\r\n]*<:a>:bv\\[2\\] &&.*<:a> := 0[\r\n]+<:b> := \\{ 1 \\}:bv\\[2\\][\r\n].*steps G[(]o[^\r\n]*<:b>:bv\\[2\\] &&.*<:b> := 0[\r\n]+<:a> := \\{ 1 \\}:bv\\[2\\][\r\n]"
+	STDIN "run 1 steps G(o[t]:bv[2] = <:a>:bv[2] && <:a> != <:b>:bv[2]).\\nrun 1 steps G(o[t]:bv[2] = <:b>:bv[2] && <:b> != <:a>:bv[2]).\\nq\\n"
+	FAIL_REGEX "rror|UNKNOWN")
 
 # A member of a constant of a tuple type is a constant too: <:c>.a is one
 # value, chosen before the first input, so it cannot follow i1[0]. It was
@@ -1498,28 +1502,28 @@ add_repl_test(realizable_cmd-constant_member_is_a_constant
 # function of the specification alone: the same after either primer, and
 # through a history entry, whose printed order follows the session.
 add_multiline_repl_test(realizable_cmd-constant_value_after_primer_a_via_history
-	"steps %[.].*<:c> := \\{ a \\}.*o\\[0\\] := a"
+	"values have no order to choose the least of the others by"
 	STDIN "{a}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
-	FAIL_REGEX "<:c> := \\{ b|o\\[0\\] := b|<:c> := .*<:c> := ")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 # CONTROL: the half of the pair the development branch passes (it chose
 # a after this primer and b after the other).
 add_multiline_repl_test(realizable_cmd-control_constant_value_after_primer_b_via_history
-	"steps %[.].*<:c> := \\{ a \\}.*o\\[0\\] := a"
+	"values have no order to choose the least of the others by"
 	STDIN "{b}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
-	FAIL_REGEX "<:c> := \\{ b|o\\[0\\] := b|<:c> := .*<:c> := ")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 # A value strictly between 0 and 1 is the solver's, x1' (the splitter
 # conjoins the variable of the least name x<k> the value does not use),
 # whatever the session met before; devel gave a' after {a} and b' after {b}.
 # (control_..._fresh: devel gives x1' in a fresh session too.)
-foreach(_tag control_fresh a b)
+foreach(_tag fresh a b)
 	set(_primer "")
-	if(NOT _tag STREQUAL "control_fresh")
+	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
 	add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_solved_${_tag}
-		"<:c> := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
+	"values have no order to choose the least of the others by"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\nq\\n"
-		FAIL_REGEX "<:c> := .*<:c> := |o\\[[1-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 endforeach()
 # A block that reads a constant is the condition it places on the constant
 # (the block-condition branch): the run chooses c from it, a value other
@@ -1544,13 +1548,13 @@ add_multiline_repl_test(realizable_cmd-control_rational_constant_takes_a_rationa
 # an earlier round chose a c after one primer and the union after the other.)
 foreach(_met a b)
 	add_multiline_repl_test(realizable_cmd-constant_value_same_after_primer_${_met}
-		"<:c> := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
+	"values have no order to choose the least of the others by"
 		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o2[t]:sbf={a|b}:sbf && o3[t]:sbf={ac}:sbf).\\nq\\n"
-		FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 	add_multiline_repl_test(realizable_cmd-constant_value_same_after_primer_${_met}_swapped
-		"<:c> := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
+	"values have no order to choose the least of the others by"
 		STDIN "p(x) := x = {${_met}}:sbf.\\nrun 1 steps G(o[t]:sbf=<:c> && <:c>!=0 && <:c>!=1 && o3[t]:sbf={ac}:sbf && o2[t]:sbf={a|b}:sbf).\\nq\\n"
-		FAIL_REGEX "<:c> := .*<:c> := |rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 endforeach()
 # 2. A constant of a dense order is one point. The interval written in the
 # text is no candidate for it: taken as the value, no output equals it.
@@ -1565,13 +1569,13 @@ add_multiline_repl_test(realizable_cmd-control_rational_constant_is_no_interval
 # candidate gave, and the run was refused. Every model is right but one
 # with a = 0 and b = 0 or 1.
 add_multiline_repl_test(realizable_cmd-constants_are_solved_together
-	"<:a> := [^\r\n]+[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] *:= 1[\r\n]"
+	"values have no order to choose the least of the others by"
 	STDIN "run 1 steps F(o[t]:sbf=1 && (<:a>:sbf!=0 || (<:b>:sbf!=0 && <:b>!=1))).\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |<:a> := 0[\r\n]+<:b> := [01][\r\n]|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
+	FAIL_REGEX "<:a> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-safety_constants_are_solved_together
-	"<:a> := [^\r\n]+[\r\n]+<:b> := [^\r\n]+[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n]+o2\\[0\\] *:= [^\r\n]+[\r\n]"
+	"values have no order to choose the least of the others by"
 	STDIN "run 1 steps G(o[t]:sbf=<:a> && o2[t]:sbf=<:b> && (<:a>!=0 || (<:b>!=0 && <:b>!=1))).\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:a> := |<:b> := .*<:b> := |<:a> := 0[\r\n]+<:b> := [01][\r\n]|UNKNOWN|rror|specification is unsat|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:a> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 # CONTROL (the development branch runs it too; the tip before this round
 # refused it): a value the condition forces is taken, though no candidate
 # written in the text gives it (the text has { a }, the constant is its
@@ -1635,9 +1639,9 @@ foreach(_met a b)
 		set(_ctl "control_")
 	endif()
 	add_multiline_repl_test(realizable_cmd-${_ctl}constant_value_after_primer_${_met}_via_a_reference_in_a_formula
-		"steps [(]%[)] && G[(]o2.*<:c> := \\{ a \\}:sbf[\r\n].*o\\[0\\] *:= a[\r\n]+o2\\[0\\] *:= 0[\r\n]"
+	"values have no order to choose the least of the others by"
 		STDIN "{${_met}}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps (\\045) && G(o2[t]:sbf = 0).\\nq\\nq\\n"
-		FAIL_REGEX "<:c> := \\{ b|o\\[0\\] *:= b|<:c> := .*<:c> := |o[0-9]*\\[[1-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 endforeach()
 # The setup refuses a block that reads a constant only when the run holds
 # that constant (the specification as it reaches the run still reads it).
@@ -1697,10 +1701,12 @@ add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_rena
 	"<:m> := 0[\r\n]+<:z> := 0[\r\n]+<:a> := 0[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:m> && o2[t]:sbf = <:z> && o3[t]:sbf = <:a>).\\nq\\n"
 	FAIL_REGEX "<:z> := .*<:m> := |<:a> := .*<:z> := |<:m> := .*<:m> := |rror|Assertion|Segmentation fault|terminate called")
+# (over bitvectors: z, the first written, takes 0, a the least value left,
+# 1; over sbf a would need a value other than 0 with no order, refused)
 add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
-	"<:z> := .*<:a> := "
-	STDIN "run 1 steps (G o1[t]:sbf = <:z>) && (G o2[t]:sbf = <:a>) && (F o1[t]:sbf != o2[t]:sbf).\\nq\\n"
-	FAIL_REGEX "<:a> := .*<:z> := |rror" REQUIRES ltlsynt)
+	"<:z> := 0[\r\n]+<:a> := \\{ 1 \\}:bv\\[2\\]"
+	STDIN "run 1 steps (G o1[t]:bv[2] = <:z>) && (G o2[t]:bv[2] = <:a>) && (F o1[t]:bv[2] != o2[t]:bv[2]).\\nq\\n"
+	FAIL_REGEX "<:a> := .*<:z> := |rror|UNKNOWN" REQUIRES ltlsynt)
 
 # (run-inputs branch, second review) In the live zero-indicator with its
 # requirement written as a block, the block folded away, the input named the

@@ -1188,33 +1188,26 @@ static tref block_left_reading_constant(tref spec) {
 // of a revision from its constraints (get_executable_spec), and for a
 // constant an input names first (choose_constant_at_first_sight).
 //
-// The values are solved, not searched (the owner, 3 December): Tau's
-// solver is asked, in solver_mode::general, for a model of @p cond, a
-// formula over the constants alone, for all of its constants together.
-// Its traversal of @p cond follows the text: the paths of @p cond (its
-// disjunctive form) are solved in the order of the values they read in the
-// text of the run as written (constant_choice_texts), then by a key read
-// off their literals (their kinds, the constants' names, the written
-// values by position, 0 and 1), never by a printed form; the first path
-// with a model gives the values. Paths with one key are all solved, and
-// different values refuse the run (the text does not fix them), so the
-// order the normalizer leaves the paths in, which follows the session,
-// decides nothing (`<:c> = {a} || <:c> = {b}` is stored as `{ b } ||
-// { a }` after a session met a), so it decides nothing. A model may leave
-// a constant of its path out (`<:c> = 0 || <:d> = 0` is met by a value of
-// d alone); the solver is then asked again for the path with the values
-// found so far in it, until no constant of the path is left.
-// Each round fixes at least one constant, so there are at most as many
-// rounds as constants. A constant of @p constants that @p cond does not
-// read, or that a model leaves free, takes its typed default, the type's
-// zero ({0} of a dense order). A value of a dense order must be one point.
-// The values are then checked: @p cond with all of them in it must be
-// true. No value is tried in turn and no bound on attempts decides the
-// outcome: when no path has a model, or the values miss @p cond, the run
-// is refused (UNKNOWN).
-// Which value of an atomless algebra (sbf, tau) the solver gives follows
-// its order of atoms (issue/claude-sbf-splitter-name, merged here, makes
-// that order a function of the names).
+// The values are the least model of @p cond (Ohad's suggestion, 3
+// December: solve, not search; the rule for which model, 6 December, taken
+// by default and open to him), lexicographic over the constants in the
+// order they first appear in the text of the run as written
+// (constant_choice_texts: the run as typed, the texts its history entries
+// came from, or an update's own text), a constant the text does not show
+// after them by its name. Each constant in turn takes the least value of
+// its type with which @p cond stays satisfiable, given the values taken
+// before it:
+// - a bitvector: the least number (found by satisfiability of `c <= k`,
+//   doubling k and then halving the interval);
+// - a rational (a dense order): the value Tau's solver gives, its simplest
+//   point, as `solve --min` reads qlt;
+// - sbf, tau and every other type, which have no order of their values:
+//   the type's zero; when the zero does not meet @p cond, the one value
+//   @p cond leaves the constant, if it leaves one; else the run is refused
+//   (UNKNOWN), until such a type has a canonical order of its values.
+// A constant @p cond does not read takes the type's zero ({0} of a dense
+// order). The values are then checked: @p cond with all of them in it
+// must be true. No form a session prints or orders decides a value.
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
@@ -1236,10 +1229,17 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	};
 	for (tref c : constants) add(c);
 	for (tref c : constants_of<node>(cond)) add(c);
-	// the order the values are kept in; it decides no value
+	// the constants in the order they first appear in the text, a constant
+	// the text does not show after them, by its name
+	const std::vector<std::string> text_order =
+		constants_in_text_order<node>(constant_choice_texts<node>);
+	auto rank = [&](tref c) {
+		const std::string n = name_of(c);
+		auto it = std::ranges::find(text_order, n);
+		return std::pair{ (size_t)(it - text_order.begin()), n };
+	};
 	std::ranges::stable_sort(order, [&](tref x, tref y) {
-		return std::pair{ name_of(x), TAU_TO_STR(x) }
-			< std::pair{ name_of(y), TAU_TO_STR(y) }; });
+		return rank(x) < rank(y); });
 	auto as_bf = [](tref n) {
 		return tau::get(n).is(tau::bf) ? n : tau::get(tau::bf, n);
 	};
@@ -1247,200 +1247,102 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		.splitter_one = node::ba::splitter_one(tau_type<node>()),
 		.mode = solver_mode::general
 	};
-	// The values of the text, in the order they are written: the key of a
-	// path is the list of the positions of the written values it reads.
-	trefs written;
-	for (tref text : constant_choice_texts<node>)
-		in_text_order<node>(text, [&](tref n) {
-			const auto& t = tau::get(n);
-			if (!t.is(tau::bf) || !t.has_child()
-				|| !tau::get(tau::trim(n)).is_ba_constant()) return;
-			if (std::ranges::none_of(written, [&](tref w) {
-				return tau::subtree_equals(w, n); }))
-					written.push_back(n);
-		});
-	// whether @p a and @p b, constants of one type, are one value; a
-	// written value is parsed without the construction hooks, so the
-	// trees may differ where the values agree
-	auto same_value = [](tref a, tref b) {
-		if (tau::subtree_equals(a, b)) return true;
-		if (tau::get(a).get_ba_type() != tau::get(b).get_ba_type())
-			return false;
-		auto n = normalize_non_temp<node>(tau::build_bf_eq(a, b));
-		return n.has_value() && n.value() && tau::get(n.value()).equals_T();
+	auto sat = [](tref fm) {
+		auto s = is_non_temp_nso_satisfiable<node>(fm);
+		return s.has_value() && s.value();
 	};
-	auto is_value = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.has_child()
-			&& tau::get(tau::trim(n)).is_ba_constant();
+	auto with = [](tref fm, tref c, tref v) {
+		return rewriter::replace<node>(fm,
+			subtree_map<node, tref>{ { c, v } });
 	};
-	// The key of a path is read off its literals without printing any
-	// value (a value of several sbf variables prints in the session's
-	// order of atoms): per literal, its kind (the comparison, with each
-	// negation around it), the names of the constants it reads, and its
-	// values, each as its position among the values written in the text,
-	// or 0 or 1. A value the text does not hold is `?`: such a path is
-	// opaque, its key does not tell it from a path with another value.
-	struct keyed {
-		std::vector<std::string> key;  // the literal keys, sorted
-		size_t first = SIZE_MAX;       // least position of a written value
-		bool opaque = false;
-		tref path;
-	};
-	auto key_of = [&](tref path) {
-		keyed k{ {}, SIZE_MAX, false, path };
-		for (tref lit : get_cnf_wff_clauses<node>(path)) {
-			std::string kind;
-			tref n = lit;
-			while (n && tau::get(n).is(tau::wff) && tau::get(n).has_child()) {
-				tref op = tau::get(n).child(0);
-				if (tau::get(op).is(tau::wff_neg)) {
-					kind += "!";
-					n = tau::get(op).child(0);
-					continue;
-				}
-				kind += tau::get(op).get_type_name();
-				break;
-			}
-			std::vector<std::string> names, vals;
-			for (tref c : order) if (present(lit, c))
-				names.push_back(name_of(c));
-			for (tref v : tau::get(lit).select_all([](tref m) {
-				const auto& t = tau::get(m);
-				return t.is(tau::bf) && (t.child_is(tau::bf_t)
-					|| t.child_is(tau::bf_f)); }))
-				vals.push_back(tau::get(v).child_is(tau::bf_t) ? "1" : "0");
-			for (tref v : tau::get(lit).select_all(is_value)) {
-				size_t idx = SIZE_MAX;
-				for (size_t i = 0; i < written.size(); ++i)
-					if (same_value(written[i], v)) { idx = i; break; }
-				if (idx == SIZE_MAX) { k.opaque = true; vals.push_back("?"); }
-				else {
-					k.first = std::min(k.first, idx);
-					// zero-padded, so that the strings sort as numbers
-					std::string d = std::to_string(idx);
-					vals.push_back("#" + std::string(10 - d.size(), '0') + d);
-				}
-			}
-			std::ranges::sort(vals);
-			std::string lk = kind + "(";
-			for (const auto& x : names) lk += x + ",";
-			lk += ";";
-			for (const auto& x : vals) lk += x + ",";
-			k.key.push_back(lk + ")");
-		}
-		std::ranges::sort(k.key);
-		return k;
-	};
-	std::vector<keyed> paths;
-	if (cond) for (tref path : expression_paths<node>(cond))
-		paths.push_back(key_of(path));
-	// A path reading a written value comes first, the one reading the
-	// earliest first; then the keys, which no session changes.
-	auto before = [](const keyed& x, const keyed& y) {
-		if (x.first != y.first) return x.first < y.first;
-		return x.key < y.key;
-	};
-	std::ranges::stable_sort(paths, before);
-	// The values of one path: solved, completed by solving again what a
-	// model leaves of the path; nullopt when the path has no model.
-	report last;
-	auto solve_path = [&](tref path)
-		-> std::optional<subtree_map<node, tref>>
-	{
-		subtree_map<node, tref> model;
-		tref cur = path;
-		for (size_t round = 0; round <= order.size(); ++round) {
-			trefs left;
-			for (tref c : order)
-				if (!model.contains(c) && present(cur, c))
-					left.push_back(c);
-			if (left.empty()) break;
-			auto solved = solve<node>(cur, options);
-			if (!solved.has_value()) {
-				last = std::move(solved).report();
-				return std::nullopt;
-			}
-			subtree_map<node, tref> found;
-			for (const auto& [k, v] : solved.value()) {
-				tref kb = as_bf(k);
-				auto it = std::ranges::find_if(left, [&](tref c) {
-					return tau::subtree_equals(c, kb); });
-				if (it == left.end()) continue;
-				tref value = as_bf(v);
-				const size_t tid = tau::get(*it).get_ba_type();
-				// a rational constant is one point
-				if (pack_type_is_dense_order<node>(tid)
-					&& !is_point_term<node>(tid, value))
-					return std::nullopt;
-				found.emplace(*it, value);
-			}
-			// a model that names none of them leaves them free: each
-			// takes its typed default
-			if (found.empty()) for (tref c : left)
-				found.emplace(c, typed_default_constant<node>(
-					tau::get(c).get_ba_type()));
-			for (const auto& [c, v] : found) model.emplace(c, v);
-			cur = rewriter::replace<node>(cur, found);
-		}
-		return model;
-	};
-	// Two paths with one key are not ordered by the text (the key does not
-	// keep which constant a literal ties to which value): all of them are
-	// solved, and when their models differ the text does not fix the
-	// values, and the run is refused rather than let the order the session
-	// left them in choose.
-	auto same_model = [&](const subtree_map<node, tref>& x,
-		const subtree_map<node, tref>& y)
-	{
-		for (tref c : order) {
-			auto ix = x.find(c), iy = y.find(c);
-			if ((ix == x.end()) != (iy == y.end())) return false;
-			if (ix != x.end() && !same_value(ix->second, iy->second))
-				return false;
-		}
-		return true;
-	};
-	std::optional<subtree_map<node, tref>> solution;
-	if (!cond || tau::get(cond).equals_T()) solution.emplace();
-	else for (size_t i = 0; i < paths.size(); ++i) {
-		if (!(solution = solve_path(paths[i].path))) continue;
-		for (size_t j = i + 1; j < paths.size()
-			&& !before(paths[i], paths[j]); ++j)
-		{
-			auto other = solve_path(paths[j].path);
-			if (other && !same_model(*solution, *other)) {
-				// the constants by name: no value, whose printed form
-				// would follow the session
-				std::vector<std::string> names;
-				for (tref c : order) names.push_back(name_of(c));
-				std::ranges::sort(names);
-				names.erase(std::ranges::unique(names).begin(),
-					names.end());
-				std::string listed;
-				for (const auto& n : names)
-					listed += (listed.empty() ? "" : ", ") + n;
-				return r.with_error(code::solver_error,
-					"UNKNOWN: the text of the run does not fix the values "
-					"of the uninterpreted constants: two ways of meeting "
-					"the condition that the text does not tell apart give "
-					"different values; write the value wanted",
-					{{label::value, listed}});
-			}
-		}
-		break;
-	}
-	if (!solution) {
-		last.demote_errors_to_warnings();
-		r.append(std::move(last));
+	auto refused = [&](tref c, const std::string& why) {
 		return r.with_error(code::solver_error,
-			"UNKNOWN: Tau's solver gives no values of the uninterpreted "
-			"constants that meet the condition they are chosen from; the "
-			"run is refused",
-			{{label::value, cond ? truncate_for_message(TAU_TO_STR(cond))
-				: std::string{}}});
+			"UNKNOWN: " + why + "; the run is refused",
+			{{label::value, name_of(c)}});
+	};
+	// a bitvector type, by its name (`:bv[n]`, the colon is optional)
+	auto is_bitvector = [](size_t tid) {
+		auto n = get_ba_type_name<node>(tid);
+		if (!n.has_value()) return false;
+		std::string_view v = n.value();
+		if (v.starts_with(":")) v.remove_prefix(1);
+		return v.starts_with("bv");
+	};
+	// the value of @p c in a model of @p fm the solver gives, or nullptr
+	auto solved_value = [&](tref fm, tref c) -> tref {
+		auto solved = solve<node>(fm, options);
+		if (!solved.has_value()) return nullptr;
+		for (const auto& [k, v] : solved.value())
+			if (tau::subtree_equals(as_bf(k), c)) return as_bf(v);
+		return nullptr;
+	};
+	subtree_map<node, tref> model;
+	tref cur = cond ? cond : tau::_T();
+	if (!tau::get(cur).equals_T() && !sat(cur))
+		return r.with_error(code::solver_error,
+			"UNKNOWN: no values of the uninterpreted constants meet the "
+			"condition they are chosen from; the run is refused");
+	for (tref c : order) {
+		const size_t tid = tau::get(c).get_ba_type();
+		tref zero = typed_default_constant<node>(tid);
+		tref value = nullptr;
+		if (!present(cur, c)) value = zero;
+		else if (is_bitvector(tid)) {
+			// the least number: c <= lo is unsatisfiable, c <= hi is not
+			auto at_most = [&](size_t k) -> std::optional<bool> {
+				tref kv = pack_value_constant<node>(tid, k);
+				if (!kv) return std::nullopt;
+				return sat(tau::build_wff_and(cur,
+					tau::build_bf_lteq(c, kv)));
+			};
+			if (zero && sat(with(cur, c, zero))) value = zero;
+			else {
+				size_t lo = 0, hi = 1;
+				for (;;) {
+					auto ok = at_most(hi);
+					if (!ok) return refused(c, "the least value of a "
+						"bitvector constant could not be found");
+					if (*ok) break;
+					lo = hi;
+					if (hi > (SIZE_MAX >> 1)) return refused(c, "the least "
+						"value of a bitvector constant is out of range");
+					hi = hi * 2 + 1;
+				}
+				while (hi - lo > 1) {
+					const size_t mid = lo + (hi - lo) / 2;
+					auto ok = at_most(mid);
+					if (!ok) return refused(c, "the least value of a "
+						"bitvector constant could not be found");
+					(*ok ? hi : lo) = mid;
+				}
+				value = pack_value_constant<node>(tid, hi);
+			}
+		} else if (pack_type_is_dense_order<node>(tid)) {
+			// the solver's simplest point
+			value = solved_value(cur, c);
+			if (value && !is_point_term<node>(tid, value)) value = nullptr;
+			if (!value) return refused(c, "Tau's solver gives no rational "
+				"point for an uninterpreted constant");
+		} else {
+			// no order of the values: the zero, else the one value left
+			if (zero && sat(with(cur, c, zero))) value = zero;
+			else {
+				tref v = solved_value(cur, c);
+				if (!v || sat(tau::build_wff_and(cur,
+						tau::build_bf_neq(c, v))))
+					return refused(c, "the condition does not let an "
+						"uninterpreted constant take its type's zero, and "
+						"its values have no order to choose the least of "
+						"the others by; write the value wanted");
+				value = v;
+			}
+		}
+		if (!value || !sat(with(cur, c, value)))
+			return refused(c, "no value of an uninterpreted constant "
+				"meets the condition it is chosen from");
+		model.emplace(c, value);
+		cur = with(cur, c, value);
 	}
-	subtree_map<node, tref> model = std::move(*solution);
 	std::vector<std::pair<htref, htref>> chosen;
 	for (tref c : order) {
 		if (!model.contains(c)) model.emplace(c,
