@@ -658,11 +658,17 @@ result<qlt> qlt_eval_parse_tree(
 				"qlt union needs two operands");
 
 		// A leading `top` or `bot` is the keyword it is at the tail of a
-		// union, not a name.
+		// union, not a name. The rest of the union is read after `top` as
+		// well: what it refuses (`1/0`, an exponent past the limit) is
+		// refused in every position.
 		const bool singleton = (children[0] | tt::nonterminal) == type::singleton;
 		const std::string first = singleton
 			? std::string(children[0] | tt::terminals) : std::string();
-		if (first == "top") return r.with_value(qlt::top());
+		if (first == "top") {
+			TAU_TRY(auto rest, qlt_eval_parse_tree(children[1]));
+			(void) rest;
+			return r.with_value(qlt::top());
+		}
 		if (first == "bot" || first == "bottom")
 			return qlt_eval_parse_tree(children[1]);
 		TAU_TRY(auto left, singleton ? eval_singleton(children[0])
