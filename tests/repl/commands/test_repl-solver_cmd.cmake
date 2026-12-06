@@ -132,10 +132,16 @@ add_repl_test(solver_cmd-qlt-solve-compound_side
 # A system the point solver cannot decide is UNKNOWN, not unsatisfiable.
 add_repl_test(solver_cmd-qlt-solve-undecided_named
 	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide" NO_FAIL_REGEX)
-# No rational of 64-bit numerator and denominator lies above the greatest one:
-# the system is UNKNOWN, not unsatisfiable.
-add_repl_test(solver_cmd-qlt-solve-past_greatest_rational
-	"solve x:qlt > {9223372036854775807}:qlt." "UNKNOWN: the qlt point solver could not decide the system: a value lies past the rationals" NO_FAIL_REGEX)
+# Rationals have no size limit: the point past the greatest long long is a
+# value like any other.
+add_repl_test(solver_cmd-qlt-solve-past_greatest_long_long
+	"solve x:qlt > {9223372036854775807}:qlt." "x := \\{ 9223372036854775808 \\}:qlt")
+add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
+	"solve x:qlt = {0.000000000000000000000000000001}:qlt."
+	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt")
+add_repl_test(solver_cmd-qlt-solve-between_close_reciprocals
+	"solve x:qlt > {1/4000000009}:qlt && x < {1/4000000007}:qlt."
+	"x := \\{ 4000000008/16000000064000000063 \\}:qlt")
 # x >= c puts x at or above every point of c.
 add_repl_test(solver_cmd-qlt-solve-gteq_interval
 	"solve x:qlt >= {[0,1]}:qlt && x < {2}:qlt." "x := \\{ 1 \\}:qlt")
@@ -238,6 +244,12 @@ add_repl_test(lgrs_cmd-sbf-or
 	"lgrs x | y = 0." "solution: \\{") # sbf.cpp:77-80
 add_repl_test(lgrs_cmd-sbf-and
 	"lgrs x & y = 0." "solution: \\{") # sbf.cpp:82-85
+# a valid equation is solved by every assignment, and an unsatisfiable one
+# has no zero: neither is a malformed command
+add_repl_test(lgrs_cmd-valid_equation_is_the_identity
+	"lgrs x:sbf = x" "solution: \\{" FAIL_REGEX "Invalid argument")
+add_repl_test(lgrs_cmd-equation_with_no_zero_has_no_solution
+	"lgrs {a}:sbf = 0" "No solution" NO_FAIL_REGEX)
 
 # solve_minterm_system (:88-120) -- conjoined with && into one solve call
 add_repl_test(solver_cmd-sbf-minterm_system-disjoint_coeff
@@ -420,6 +432,31 @@ add_repl_test(solver_cmd-type_option-agrees "solve --sbf (x:sbf != 0)" ":sbf"
 	NO_TRACE)
 add_repl_test(solver_cmd-type_option-conflict "solve --sbf (x:bv[8] != 0)"
 	"solve names a type the formula contradicts" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+
+# --min and --max answer an extreme of the whole formula: a path whose
+# solutions have no extreme, or another extreme of a path, is not lost.
+add_repl_test(solver_cmd-max_of_a_union_without_maximum
+	"solve --max (x:sbf = 0 || x != 1)" "no maximum solution was found"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-min_of_a_union_without_minimum
+	"solve --min (x:sbf = 1 || x != 0)" "no minimum solution was found"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-max_moves_past_a_path_extreme
+	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
+	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")
+# a bitvector compares by number on every path, whatever the disjunct order
+add_repl_test(solver_cmd-bv_max_over_paths_with_another_type
+	"solve --max ((x:bv[4] = {1}:bv[4] && y:sbf = 0) || (x = {2}:bv[4] && y = 0))"
+	"x := \\{ 2 \\}:bv\\[4\\]")
+add_repl_test(solver_cmd-bv_max_over_paths_with_another_type_swapped
+	"solve --max ((x:bv[4] = {2}:bv[4] && y:sbf = 0) || (x = {1}:bv[4] && y = 0))"
+	"x := \\{ 2 \\}:bv\\[4\\]")
+add_repl_test(solver_cmd-bv_min_over_paths_with_another_type
+	"solve --min ((x:bv[4] = {2}:bv[4] && y:sbf = 0) || (x = {1}:bv[4] && y = 0))"
+	"x := \\{ 1 \\}:bv\\[4\\]")
+add_repl_test(solver_cmd-bv_max_beyond_a_bounded_path
+	"solve --max ((x:bv[4] <= {5}:bv[4] && y:sbf = 0) || (x = {8}:bv[4] && y = 0))"
+	"x := \\{ 8 \\}:bv\\[4\\]")
 
 # --min and --max on bitvector atoms give the numeric extreme, on every route
 # to the bv solver.

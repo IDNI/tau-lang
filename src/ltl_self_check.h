@@ -18,6 +18,9 @@
 #include <random>
 #include <string>
 
+#include "bounded_call.h"
+#include "ltl_aba_limits.h"
+
 namespace idni::tau_lang {
 
 namespace self_check_detail {
@@ -59,6 +62,43 @@ bool reads_free_constant(tref fm, const trace<node>& tr) {
 // operator reads every step before its own, so without them a nesting of
 // depth d under an `always` costs length^(d+1) evaluations.
 using eval_memo = std::map<std::pair<tref, int_t>, tv>;
+
+// The check's interpreter reads and writes memory only: every stream of the
+// session, a tuple stream by its root, is remapped to an in-memory one. A
+// file stream would be opened as for a run, which empties an output file the
+// user's own run wrote. Building an interpreter stores its remaps in the
+// session's io context, so the context's own remaps are put back when the
+// check ends, also on unwinding.
+template <NodeType node>
+struct memory_streams_scope {
+	io_context<node>& ctx;
+	input_streams_remap saved_inputs;
+	output_streams_remap saved_outputs;
+	interpreter_options options;
+	memory_streams_scope()
+		: ctx(*definitions<node>::instance().get_io_context()),
+		saved_inputs(ctx.input_remaps), saved_outputs(ctx.output_remaps)
+	{
+		for (const auto& [v, _] : ctx.inputs)
+			options.input_remaps[get_var_name<node>(v->get())]
+				= std::make_shared<vector_input_stream>();
+		for (const auto& [v, _] : ctx.outputs)
+			options.output_remaps[get_var_name<node>(v->get())]
+				= std::make_shared<vector_output_stream>();
+		for (const auto& [root, layout] : ctx.adt_streams) {
+			if (layout.is_input) options.input_remaps[dict(root)]
+				= std::make_shared<vector_input_stream>();
+			else options.output_remaps[dict(root)]
+				= std::make_shared<vector_output_stream>();
+		}
+	}
+	~memory_streams_scope() {
+		ctx.input_remaps = std::move(saved_inputs);
+		ctx.output_remaps = std::move(saved_outputs);
+	}
+	memory_streams_scope(const memory_streams_scope&) = delete;
+	memory_streams_scope& operator=(const memory_streams_scope&) = delete;
+};
 
 template <NodeType node>
 tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo);
@@ -226,7 +266,9 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	const htref keep_fm = tau::geth(fm);
 	// the run's report is the check's own business: a run that fails tells
 	// nothing about the verdict
-	auto interp = api<node>::get_interpreter(fm);
+	// declared before the interpreter, which it outlives
+	memory_streams_scope<node> memory_only;
+	auto interp = api<node>::get_interpreter(fm, memory_only.options);
 	if (!interp.has_value()) return r.with_value(std::nullopt);
 	// the strategies the run took from the verdict (data_game_reuse_scope)
 	size_t reused = 0;
@@ -341,6 +383,47 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 				+ truncate_for_message(TAU_TO_STR(c)));
 	}
 	return r.with_value(std::nullopt);
+}
+
+/**
+ * @brief ltl_self_check bounded by `ltl-timeout`: the run goes to a child
+ * process (run_bounded), and only a violation the child found, or a child
+ * that failed, is run again in this process for its report. A check that
+ * does not finish in time checks nothing: a warning says so and the verdict
+ * stands.
+ */
+template <NodeType node>
+result<std::optional<std::string>> bounded_ltl_self_check(tref fm,
+	size_t steps)
+{
+	const int seconds = ltl_timeout_sec();
+	if (seconds <= 0 || !bounded_calls_available())
+		return ltl_self_check<node>(fm, steps);
+	// The answer byte: bit 0 for a violation or a failed check, the rest
+	// the count of data games the run reused, which the report keeps.
+	auto outcome = run_bounded([&]() -> uint8_t {
+		auto checked = ltl_self_check<node>(fm, steps);
+		if (!checked.has_value() || checked.value()) return 1;
+		size_t reused = 0;
+		for (const auto& n : checked.report().nodes())
+			if (n.tag == code::info_count && checked.report().str(n.key)
+				== "data_games_reused")
+					reused += static_cast<size_t>(n.value);
+		return static_cast<uint8_t>(std::min<size_t>(reused, 127) << 1);
+	}, static_cast<uint64_t>(seconds) * 1000);
+	result<std::optional<std::string>> r;
+	if (outcome.status == bounded_outcome::done && !(outcome.value & 1)) {
+		if (const size_t reused = outcome.value >> 1)
+			r.report().count("data_games_reused", reused);
+		return r.with_value(std::nullopt);
+	}
+	if (outcome.status == bounded_outcome::timed_out) {
+		r.warning("the self-check of the verdict did not finish within "
+			"ltl-timeout; the verdict is not checked",
+			{{label::timeout, static_cast<size_t>(seconds)}});
+		return r.with_value(std::nullopt);
+	}
+	return ltl_self_check<node>(fm, steps);
 }
 
 } // namespace idni::tau_lang

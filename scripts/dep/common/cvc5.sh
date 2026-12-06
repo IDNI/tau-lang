@@ -44,6 +44,17 @@ CVC5_EXPECTED_CLOSURE=(
 	"GMP|6.3.0|https://github.com/cvc5/cvc5-deps/blob/main/gmp-6.3.0.tar.bz2?raw=true|ac28211a7cfb609bae2e2c8d6058d66c8fe96434f740cf6fe2e47b000d1c20cb"
 )
 
+# Other places that publish an archive of the closure, as "<name>|<url>". The
+# prefetch below tries them after the URL above; the hash above decides, so a
+# mirror can supply the archive but cannot change it. The GMP URL above (a
+# "blob/...?raw=true" page of GitHub) answers HTTP 503 for long stretches while
+# the same file is served elsewhere.
+CVC5_CLOSURE_MIRRORS=(
+	"GMP|https://raw.githubusercontent.com/cvc5/cvc5-deps/main/gmp-6.3.0.tar.bz2"
+	"GMP|https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.bz2"
+	"GMP|https://gmplib.org/download/gmp/gmp-6.3.0.tar.bz2"
+)
+
 declare -F _dep_cvc5_target_fields > /dev/null || _dep_cvc5_target_fields() { :; }
 declare -F _dep_cvc5_target_prebuild > /dev/null || _dep_cvc5_target_prebuild() { :; }
 declare -F _dep_cvc5_target_path > /dev/null || _dep_cvc5_target_path() {
@@ -257,6 +268,56 @@ _dep_cvc5_verify_closure() {
 	return 0
 }
 
+# Fetch the archives cvc5 is about to download into <build>/deps/src, after
+# the configure and before the build. cvc5 downloads them during the build
+# through CMake's ExternalProject, from one URL each, and ExternalProject
+# tries again after a network error but not after an HTTP error: one 503 from
+# the host fails the whole package. Here each archive is tried at its URL and
+# then at its mirrors, with retries, and kept only with the expected hash.
+# ExternalProject skips its download when the archive is already there with
+# the hash it expects.
+#
+# Only an archive whose ExternalProject the configure selected is fetched: the
+# configure creates <build>/deps/src/<name>-EP-stamp for each. So a dependency
+# cvc5 found on the system or in a prefix gets no archive here, and
+# _dep_cvc5_verify_closure still fails when an expected download did not
+# happen. Nothing here fails the build: an archive that cannot be fetched is
+# left to cvc5's own download.
+_dep_cvc5_prefetch_closure() {
+	local build="$1" entry name version url sha archive dir file
+	local mirror src got fetched
+	command -v curl > /dev/null 2>&1 || return 0
+	dir="${build}/deps/src"
+	for entry in "${CVC5_EXPECTED_CLOSURE[@]}"; do
+		IFS='|' read -r name version url sha <<< "$entry"
+		[ -d "${dir}/${name}-EP-stamp" ] || continue
+		archive="$(_dep_cvc5_url_archive "$url")"
+		file="${dir}/${archive}"
+		[ ! -e "$file" ] || continue
+		fetched=""
+		for mirror in "${name}|${url}" "${CVC5_CLOSURE_MIRRORS[@]}"; do
+			[ "${mirror%%|*}" = "$name" ] || continue
+			src="${mirror#*|}"
+			# At most 3 attempts and about 1.5 minutes for one source.
+			if curl -fsSL --retry 2 --retry-delay 3 --retry-max-time 30 \
+					--connect-timeout 20 --max-time 60 \
+					"$src" -o "${file}.part" 2>/dev/null \
+					&& got="$(dep_sha256 "${file}.part")" && [ "$got" = "$sha" ] \
+					&& mv "${file}.part" "$file"; then
+				fetched="$src"
+				break
+			fi
+			rm -f "${file}.part"
+		done
+		if [ -n "$fetched" ]; then
+			echo "dep-cvc5: fetched ${archive} ahead of the build from ${fetched}"
+		else
+			echo "dep-cvc5: ${archive} not fetched ahead of the build; cvc5 downloads it"
+		fi
+	done
+	return 0
+}
+
 # Print the enabled/disabled feature set from the build's own CMake cache.
 # Print the CMake logs of <build> that no command writes to the output: the
 # configure checks and every ExternalProject step.
@@ -413,6 +474,7 @@ _dep_cvc5_producer() {
 			rm -rf "$work"; return 1; }
 	echo "dep-cvc5: feature set (CMakeCache USE_/ENABLE_):"
 	_dep_cvc5_features "${build}/CMakeCache.txt" | sed 's/^/  /' >&2
+	_dep_cvc5_prefetch_closure "$build" >&2
 	env -u CPPFLAGS -u CXXFLAGS -u CFLAGS -u LDFLAGS \
 		${_DEP_CVC5_BUILD_ENV[@]+"${_DEP_CVC5_BUILD_ENV[@]}"} \
 		"$DEP_CVC5_CMAKE" --build "$build" \

@@ -7,6 +7,7 @@ set(TESTS
 	adt_parsing
 	adt_types
 	adt_wire_parsing
+	early_time
 	base_ba_dispatcher
 	bv_ba_hooks
 	ba_constants
@@ -20,6 +21,7 @@ set(TESTS
 	ba_types_inference
 	bounded_cache
 	bounded_call
+	spawn_capture
 	data_bdd
 	canonicalize_tref
 	hash_order

@@ -43,24 +43,39 @@ jobs:
     outputs:
       should_run: ${{ steps.should_run.outputs.should_run }}
     steps:
-      # the commit walk below needs history, not just the tip
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          sparse-checkout: scripts/ci
 
       - name: print latest_commit
         run: echo ${{ github.sha }}
 
+      # A scheduled run packages the head of main unless a run of this
+      # workflow has published it, so a failed nightly is tried again the
+      # next night, however old its commit, and a commit that lands between
+      # two late scheduled runs still gets one. A failed lookup packages.
       - id: should_run
         continue-on-error: true
-        name: check latest commit is less than a day
+        name: Check whether the head has a nightly
         if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
-          if [ -z "$(git rev-list --after='24 hours' ${{ github.sha }})" ]; then
-            echo "should_run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          for id in $(gh run list --repo "$REPO" --workflow nightly-packages.yml --commit "$SHA" \
+              --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            published="$(gh run view "$id" --repo "$REPO" --json jobs \
+              --jq '[.jobs[] | select(.name == "Publish" and .conclusion == "success")] | length')"
+            if [ "$published" != 0 ]; then
+              echo "run ${id} has published ${SHA}"
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "no run has published ${SHA}"
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
 
       # The nightly run with something new starts again as a manual run, so
       # its name holds the commit message.
@@ -104,21 +119,17 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
-          RUNS: repos/${{ github.repository }}/actions/workflows/test-release.yml/runs
         run: |
           set -euo pipefail
 
-          # A run already queued or in progress for this commit is waited on:
-          # dispatching another would cancel it through the Test Release
-          # concurrency group.
-          # The nightly Test Release run carries the head of main as its
-          # commit but tests devel, so it never counts for this commit.
-          run_id=$(gh api "$RUNS?head_sha=$SHA" \
-            --jq '[.workflow_runs[] | select(.event != "schedule" and .status != "completed" and (.display_title | test(": naming the run$") | not))][0].id // empty')
+          # The Test Release runs that test this commit, newest first. A run
+          # still queued or in progress is waited on: dispatching another
+          # would cancel its test jobs through their concurrency groups.
+          runs="$(scripts/ci/test-release-runs.sh "$SHA")"
+          run_id="$(jq -r '[.[] | select(.status != "completed")][0].databaseId // empty' <<< "$runs")"
 
           if [ -z "$run_id" ]; then
-            conclusion=$(gh api "$RUNS?head_sha=$SHA&status=completed" \
-              --jq '[.workflow_runs[] | select(.event != "schedule" and (.display_title | test(": naming the run$") | not))][0].conclusion // "none"')
+            conclusion="$(jq -r '[.[] | select(.status == "completed")][0].conclusion // "none"' <<< "$runs")"
             if [ "$conclusion" != "none" ]; then
               echo "Test Release conclusion for $SHA: $conclusion"
               if [ "$conclusion" != "success" ]; then
@@ -142,8 +153,7 @@ jobs:
 
             for _ in $(seq 30); do
               sleep 10
-              run_id=$(gh api "$RUNS?head_sha=$SHA" \
-                --jq '[.workflow_runs[] | select(.event != "schedule" and (.display_title | test(": naming the run$") | not))][0].id // empty')
+              run_id="$(scripts/ci/test-release-runs.sh "$SHA" | jq -r '.[0].databaseId // empty')"
               [ -n "$run_id" ] && break
             done
             if [ -z "$run_id" ]; then
@@ -194,7 +204,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -202,7 +212,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # --load is needed: the container-driver builder does not populate the
       # local image store. Packages land in ~/.tau/packages. The nightly target
@@ -246,7 +256,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -254,7 +264,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # --load is needed: the container-driver builder does not populate the
       # local image store. Packages land in ~/.tau/packages. The nightly target
@@ -299,7 +309,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -307,7 +317,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # The tau-wheel stage builds the module, packs the wheel and exports it
       # with its store id. The wheel stamps its zip entries with the commit time.
@@ -365,13 +375,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Build image with nightly packages
         run: |
@@ -410,13 +420,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Build image with nightly packages (gcc)
         run: |
@@ -457,7 +467,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -465,7 +475,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # The tau-wheel stage builds the module, packs the wheel and exports it
       # with its store id. The wheel stamps its zip entries with the commit time.
@@ -546,7 +556,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The key ends in the commit, so each run saves a new entry and
       # restores the newest one of an earlier commit.
@@ -644,7 +656,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The wheel stamps its zip entries with this time, so a rebuild is byte-identical.
       - name: Set the wheel time
@@ -747,7 +761,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The key ends in the commit, so each run saves a new entry and
       # restores the newest one of an earlier commit.
@@ -851,7 +867,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The wheel stamps its zip entries with this time, so a rebuild is byte-identical.
       - name: Set the wheel time
@@ -936,10 +954,10 @@ jobs:
       - name: Stamp nightly version
         run: printf '%s' "$(head -n 1 VERSION)-$(date +%F)" > VERSION
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The MSVC headers and libraries come from the developer command prompt.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -975,7 +993,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with MSYS2 UCRT64 g++ (nothing
       # links it); the runner ships MSYS2 but not always this toolchain.
@@ -1031,7 +1051,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
@@ -1039,7 +1059,7 @@ jobs:
         run: ./dev dep-python-venv
 
       # The MSVC headers and libraries come from the developer command prompt.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -1068,7 +1088,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with MSYS2 UCRT64 g++ (nothing
       # links it); the runner ships MSYS2 but not always this toolchain.
@@ -1137,12 +1159,12 @@ jobs:
       - name: Stamp nightly version
         run: printf '%s' "$(head -n 1 VERSION)-$(date +%F)" > VERSION
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The MSVC headers and libraries come from the developer command
       # prompt. The action passes arch to vcvarsall.bat, which selects the
       # native arm64 tools.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1179,7 +1201,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with the MSYS2 CLANGARM64 clang
       # (nothing links it); the runner ships MSYS2 but not this toolchain.
@@ -1233,7 +1257,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
@@ -1243,7 +1267,7 @@ jobs:
       # The MSVC headers and libraries come from the developer command
       # prompt. The action passes arch to vcvarsall.bat, which selects the
       # native arm64 tools.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1272,7 +1296,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with the MSYS2 CLANGARM64 clang
       # (nothing links it); the runner ships MSYS2 but not this toolchain.
@@ -1449,7 +1475,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The packages ship the GPLv3 Spot tools, so the release also carries
       # their Corresponding Source, and the MSYS2 source of the runtime DLLs
@@ -1474,9 +1502,13 @@ jobs:
         run: ls -la packages/
 
       - name: Create Nightly Build Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: "nightly-${{ env.date_iso }}"
+          # A draft has no tag: publishing it creates the tag at this commit,
+          # the one the packages were built from, else at the head of the
+          # default branch at that time.
+          target_commitish: "${{ github.sha }}"
           name: "Tau Language Framework ${{ env.version }} Nightly Build ${{ env.date_iso }}"
           body: "Tau Language Framework ${{ env.version }} automated nightly build ${{ env.date_iso }} commit ${{ github.sha }}"
           draft: true
@@ -1484,6 +1516,17 @@ jobs:
           files: packages/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The nightlies stay drafts, which only the writers of the repository
+      # see, and each one goes, with its tag if it has one, once it is two
+      # weeks old; a published release stays. A failure here leaves the
+      # release above standing, so the next night does not package again.
+      - name: Delete the nightly drafts older than 14 days
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: scripts/ci/prune-nightlies.sh 14
 
   # A ccache or store key ends in the commit, so every nightly adds an entry.
   # This job keeps the newest entry of each key on this ref and deletes the
@@ -1557,7 +1600,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Build with coverage
         run: ./dev preset coverage -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}

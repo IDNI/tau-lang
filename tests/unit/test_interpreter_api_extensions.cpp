@@ -22,7 +22,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <set>
 #include <sstream>
 #if defined(__linux__)
@@ -503,8 +505,9 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	// file, which empties it, as a run's start does.
 	TEST_CASE("[IAX-PWR-13] can_extend leaves the file of a new output as it was") {
 		namespace fs = std::filesystem;
-		const std::string path = (fs::temp_directory_path()
-			/ "iax_pwr_13_kept.txt").string();
+		const fs::path dir = tau_test_tmp("iax_pwr_13");
+		REQUIRE(fs::is_directory(dir));
+		const std::string path = (dir / "kept.txt").string();
 		{ std::ofstream f(path); f << "keep me\n"; }
 		auto contents = [&] {
 			std::ifstream f(path);
@@ -513,7 +516,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		};
 		// The interpreter holds the file open from the commit on. It goes
 		// out of scope before the file is removed: Windows removes no open
-		// file, and fs::remove(path) throws there.
+		// file.
 		{
 			const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
 			io_context<node_t> ctx;
@@ -536,7 +539,8 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 			CHECK(contents().empty());
 		}
 		std::error_code ec;
-		fs::remove(path, ec);
+		fs::remove_all(dir, ec);
+		CHECK_MESSAGE(!ec, ec.message());
 	}
 
 	// A dangling link as the file of a new output: the dry run creates no
@@ -544,34 +548,49 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	// commits the stream creates it, empty.
 	TEST_CASE("[IAX-PWR-15] can_extend creates no target for a dangling output link") {
 		namespace fs = std::filesystem;
-		const fs::path dir = fs::temp_directory_path() / "iax_pwr_15";
-		std::error_code ec;
-		fs::remove_all(dir, ec);
-		fs::create_directories(dir);
+		const fs::path dir = tau_test_tmp("iax_pwr_15");
+		REQUIRE(fs::is_directory(dir));
+		// The directory takes a file, so a link refused below is the link's
+		// own doing, not a broken directory.
+		{ std::ofstream probe(dir / "probe"); REQUIRE(probe.good()); }
 		const fs::path link = dir / "out_link", target = dir / "out_target";
+		std::error_code ec;
 		fs::create_symlink(target, link, ec);
-		if (ec) { fs::remove_all(dir, ec); return; } // no symbolic links here
-		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
-		io_context<node_t> ctx;
-		ctx.add_output_file("o2", tid, link.string());
-		auto nso_rr = get_nso_rr<node_t>(ctx,
-			tau::get("o1[t] = 1.").value_or(nullptr));
-		REQUIRE(nso_rr.has_value());
-		auto i = interpreter<node_t>::make_interpreter(
-			nso_rr.value().main->get(), ctx);
-		REQUIRE(i.has_value());
-		tref psi = parse_formula("always o2[t]:tau = 1");
-		REQUIRE(psi != nullptr);
-		auto ce = i.value().can_extend(psi);
-		REQUIRE(ce.has_value());
-		CHECK(ce.value());
-		CHECK(!fs::exists(target));
-		auto up = i.value().update(psi);
-		REQUIRE(up.has_value());
-		CHECK(up.value());
-		CHECK(fs::exists(target));
-		CHECK(fs::file_size(target, ec) == 0);
+		if (ec) {
+			// Not every platform makes a symbolic link (Windows wants a
+			// privilege for it). Nothing below ran, and the log says so.
+			MESSAGE("[IAX-PWR-15] skipped, no symbolic link could be made in ",
+				dir.string(), ": ", ec.message());
+			fs::remove_all(dir, ec);
+			return;
+		}
+		// The interpreter holds the target open from the commit on. It goes
+		// out of scope before the directory is removed: Windows removes no
+		// open file.
+		{
+			const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+			io_context<node_t> ctx;
+			ctx.add_output_file("o2", tid, link.string());
+			auto nso_rr = get_nso_rr<node_t>(ctx,
+				tau::get("o1[t] = 1.").value_or(nullptr));
+			REQUIRE(nso_rr.has_value());
+			auto i = interpreter<node_t>::make_interpreter(
+				nso_rr.value().main->get(), ctx);
+			REQUIRE(i.has_value());
+			tref psi = parse_formula("always o2[t]:tau = 1");
+			REQUIRE(psi != nullptr);
+			auto ce = i.value().can_extend(psi);
+			REQUIRE(ce.has_value());
+			CHECK(ce.value());
+			CHECK(!fs::exists(target));
+			auto up = i.value().update(psi);
+			REQUIRE(up.has_value());
+			CHECK(up.value());
+			CHECK(fs::exists(target));
+			CHECK(fs::file_size(target, ec) == 0);
+		}
 		fs::remove_all(dir, ec);
+		CHECK_MESSAGE(!ec, ec.message());
 	}
 
 	// Two new outputs on existing files, with one file descriptor left:
@@ -582,9 +601,10 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	TEST_CASE("[IAX-PWR-16] an update whose second new output cannot be opened empties no file") {
 #if defined(__linux__)
 		namespace fs = std::filesystem;
-		const fs::path dir = fs::temp_directory_path();
-		const std::string pa = (dir / "iax_pwr_16_a.txt").string();
-		const std::string pb = (dir / "iax_pwr_16_b.txt").string();
+		const fs::path dir = tau_test_tmp("iax_pwr_16");
+		REQUIRE(fs::is_directory(dir));
+		const std::string pa = (dir / "a.txt").string();
+		const std::string pb = (dir / "b.txt").string();
 		{ std::ofstream f(pa); f << "keep a\n"; }
 		{ std::ofstream f(pb); f << "keep b\n"; }
 		auto contents = [](const std::string& path) {
@@ -592,50 +612,112 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 			return std::string(std::istreambuf_iterator<char>(f),
 				std::istreambuf_iterator<char>());
 		};
-		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
-		io_context<node_t> ctx;
-		ctx.add_output_file("o2", tid, pa);
-		ctx.add_output_file("o3", tid, pb);
-		auto nso_rr = get_nso_rr<node_t>(ctx,
-			tau::get("o1[t] = 1.").value_or(nullptr));
-		REQUIRE(nso_rr.has_value());
-		auto i = interpreter<node_t>::make_interpreter(
-			nso_rr.value().main->get(), ctx);
-		REQUIRE(i.has_value());
-		tref psi = parse_formula("always o2[t]:tau = 1 && o3[t]:tau = 1");
-		REQUIRE(psi != nullptr);
-		// Fill every free descriptor number up to the highest open one, so
-		// that the next one is above them all, then allow exactly one more.
-		int highest = 2;
-		for (const auto& e : fs::directory_iterator("/proc/self/fd")) {
-			try { highest = std::max(highest,
-				std::stoi(e.path().filename().string())); }
-			catch (...) {}
+		// The interpreter goes out of scope before the directory is removed,
+		// as in the cases above.
+		{
+			const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+			io_context<node_t> ctx;
+			ctx.add_output_file("o2", tid, pa);
+			ctx.add_output_file("o3", tid, pb);
+			auto nso_rr = get_nso_rr<node_t>(ctx,
+				tau::get("o1[t] = 1.").value_or(nullptr));
+			REQUIRE(nso_rr.has_value());
+			auto i = interpreter<node_t>::make_interpreter(
+				nso_rr.value().main->get(), ctx);
+			REQUIRE(i.has_value());
+			tref psi = parse_formula(
+				"always o2[t]:tau = 1 && o3[t]:tau = 1");
+			REQUIRE(psi != nullptr);
+			// Fill every free descriptor number up to the highest open
+			// one, so that the next one is above them all, then allow
+			// exactly one more.
+			int highest = 2;
+			for (const auto& e : fs::directory_iterator("/proc/self/fd")) {
+				try { highest = std::max(highest,
+					std::stoi(e.path().filename().string())); }
+				catch (...) {}
+			}
+			std::vector<int> fillers;
+			int fd;
+			while ((fd = ::open("/dev/null", O_RDONLY)) >= 0) {
+				fillers.push_back(fd);
+				if (fd > highest) break;
+			}
+			REQUIRE(!fillers.empty());
+			const int next = fillers.back();
+			::close(next);
+			fillers.pop_back();
+			struct rlimit saved;
+			REQUIRE(::getrlimit(RLIMIT_NOFILE, &saved) == 0);
+			struct rlimit low = saved;
+			low.rlim_cur = static_cast<rlim_t>(next) + 1;
+			REQUIRE(::setrlimit(RLIMIT_NOFILE, &low) == 0);
+			auto up = i.value().update(psi);
+			::setrlimit(RLIMIT_NOFILE, &saved);
+			for (int f : fillers) ::close(f);
+			CHECK(!(up.has_value() && up.value()));
+			CHECK(contents(pa) == "keep a\n");
+			CHECK(contents(pb) == "keep b\n");
 		}
-		std::vector<int> fillers;
-		int fd;
-		while ((fd = ::open("/dev/null", O_RDONLY)) >= 0) {
-			fillers.push_back(fd);
-			if (fd > highest) break;
-		}
-		REQUIRE(!fillers.empty());
-		const int next = fillers.back();
-		::close(next);
-		fillers.pop_back();
-		struct rlimit saved;
-		REQUIRE(::getrlimit(RLIMIT_NOFILE, &saved) == 0);
-		struct rlimit low = saved;
-		low.rlim_cur = static_cast<rlim_t>(next) + 1;
-		REQUIRE(::setrlimit(RLIMIT_NOFILE, &low) == 0);
-		auto up = i.value().update(psi);
-		::setrlimit(RLIMIT_NOFILE, &saved);
-		for (int f : fillers) ::close(f);
-		CHECK(!(up.has_value() && up.value()));
-		CHECK(contents(pa) == "keep a\n");
-		CHECK(contents(pb) == "keep b\n");
-		fs::remove(pa);
-		fs::remove(pb);
+		std::error_code ec;
+		fs::remove_all(dir, ec);
+		CHECK_MESSAGE(!ec, ec.message());
+#else
+		// Leaving exactly one free descriptor takes /proc/self/fd,
+		// /dev/null and RLIMIT_NOFILE. Elsewhere nothing is checked, and
+		// the log says so.
+		MESSAGE("[IAX-PWR-16] runs on Linux only: nothing was checked here");
 #endif
+	}
+
+	// A dry run registers none of the streams the update names: a later
+	// update may give such a stream another type.
+	TEST_CASE("[IAX-PWR-17] can_extend leaves the io context as it was") {
+		auto i = make("o1[t]:sbf = i1[t]:sbf.");
+		REQUIRE(i.has_value());
+		const size_t outputs = i->ctx.outputs.size();
+		const size_t inputs = i->ctx.inputs.size();
+		tref psi = parse_formula("o7[t]:sbf = i7[t]:sbf");
+		REQUIRE(psi != nullptr);
+		auto ok_r = i->can_extend(psi);
+		REQUIRE(ok_r.has_value());
+		CHECK(ok_r.value());
+		CHECK(i->ctx.outputs.size() == outputs);
+		CHECK(i->ctx.inputs.size() == inputs);
+		// update() commits the streams of the plan it accepts
+		auto update_r = i->update(psi);
+		REQUIRE(update_r.has_value());
+		REQUIRE(update_r.value());
+		CHECK(i->ctx.outputs.size() == outputs + 1);
+		CHECK(i->ctx.inputs.size() == inputs + 1);
+	}
+
+	// A failed step commits nothing to memory: a step at the same time
+	// point with other inputs does not read the values of the failed one.
+	TEST_CASE("[IAX-PWR-18] a failed step leaves the memory as it was") {
+		auto i = make("o1[t]:sbf = i1[t]:sbf.");
+		REQUIRE(i.has_value());
+		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		tref i1 = build_in_var_at_n<node_t>("i1", 0, tid);
+		tref o1 = build_out_var_at_n<node_t>("o1", 0, tid);
+		const size_t before = i->memory.size();
+		// a value given for the output that the spec does not allow
+		assignment<node_t> clash;
+		clash[i1] = tau::_0(tid);
+		clash[o1] = tau::_1(tid);
+		REQUIRE(!i->step(clash).has_value());
+		CHECK(i->time_point == 0);
+		CHECK(i->memory.size() == before);
+		CHECK(!i->memory.contains(i1));
+		CHECK(!i->memory.contains(o1));
+		assignment<node_t> one;
+		one[i1] = tau::_1(tid);
+		auto sr = i->step(one);
+		REQUIRE(sr.has_value());
+		auto [out, _] = sr.value();
+		REQUIRE(out.has_value());
+		REQUIRE(out->contains(o1));
+		CHECK(tau::get(out->at(o1)).equals_1());
 	}
 
 	// IN-M2: a part with several revision alternatives is executed as its
@@ -823,6 +905,77 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		CHECK(i->current_spec() == before);
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
+	// The data game's fallback candidate, an alternative's always
+	// statements with the update's own goals, keeps every always statement
+	// of the update. G (o1 = 0) refutes the running goal F (o1 = 1), so the
+	// alternative keeping the running goals loses and the fallback is
+	// played. It took the first always statement only, `always F o6`, and
+	// lost o5 and o1, so the run no longer held o5 at 1 nor o1 at 0.
+	TEST_CASE("[IAX-PWR-17] the game's fallback candidate keeps every "
+		"always statement of the update"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
+			"(sometimes o1[t]:bv[1] = 1).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->plays_data_game());
+		// before the first step: both running goals are open
+		tref psi = parse_formula("(always (sometimes o6[t]:bv[1] = 1)) "
+			"&& (always o5[t]:bv[1] = 1) && (always o1[t]:bv[1] = 0)");
+		REQUIRE(psi != nullptr);
+		auto ur = i->update(psi);
+		REQUIRE(ur.has_value());
+		REQUIRE(ur.value());
+		const std::string after = i->current_spec();
+		CAPTURE(after);
+		// o5 and o1 are under an always of the installed spec, and so is
+		// the eventuality o6 = 1 (as written, not o6 = 0)
+		tref spec = parse_formula(after.c_str());
+		REQUIRE(spec != nullptr);
+		auto mentions = [](tref n, const std::string& name) {
+			for (tref v : tau::get(n).select_top(
+				is_child<node_t, tau::io_var>))
+				if (get_var_name<node_t>(v) == name) return true;
+			return false;
+		};
+		bool o1_always = false, o5_always = false, o6_recurs = false;
+		std::function<void(tref, bool)> walk = [&](tref n, bool in) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::wff) && t.child_is(tau::wff_always)) {
+				in = true;
+				o1_always = o1_always || mentions(n, "o1");
+				o5_always = o5_always || mentions(n, "o5");
+			}
+			if (in && t.is(tau::wff) && t.child_is(tau::wff_sometimes)) {
+				std::string s;
+				for (char ch : t.to_str())
+					if (ch != ' ' && ch != '(' && ch != ')') s += ch;
+				o6_recurs = o6_recurs || s == "Fo6[t]:bv[1]=1"
+					|| s == "Fo6[t]:bv[1]'=0";
+			}
+			for (tref c : t.get_children()) walk(c, in);
+		};
+		walk(spec, false);
+		CHECK(o1_always);
+		CHECK(o5_always);
+		CHECK(o6_recurs);
+		// the run holds o1 at 0 and o5 at 1 from the first step on
+		for (int k = 0; k < 6; ++k) {
+			auto st = i->step();
+			REQUIRE(st.has_value());
+			auto [out, _] = st.value();
+			REQUIRE(out.has_value());
+			std::map<std::string, std::string> v;
+			for (const auto& [var, value] : *out)
+				v[get_var_name<node_t>(var)] = tau::get(value).to_str();
+			CAPTURE(k);
+			CHECK(v["o1"] == "0");
+			CHECK(v["o5"] == "1");
+		}
+	}
+#endif
+
 
 	// An update whose new input and new output name one file is refused,
 	// and the file keeps its contents: opening the output would empty the
@@ -832,35 +985,42 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		"is refused")
 	{
 		namespace fs = std::filesystem;
-		const std::string path = (fs::temp_directory_path()
-			/ "iax_pwr_14_alias.txt").string();
+		const fs::path dir = tau_test_tmp("iax_pwr_14");
+		REQUIRE(fs::is_directory(dir));
+		const std::string path = (dir / "alias.txt").string();
 		{ std::ofstream f(path); f << "keep me\n"; }
 		auto contents = [&] {
 			std::ifstream f(path);
 			return std::string(std::istreambuf_iterator<char>(f),
 				std::istreambuf_iterator<char>());
 		};
-		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
-		io_context<node_t> ctx;
-		ctx.add_input_file("i5", tid, path);
-		ctx.add_output_file("o5", tid, path);
-		auto nso_rr = get_nso_rr<node_t>(ctx,
-			tau::get("o1[t] = 1.").value_or(nullptr));
-		REQUIRE(nso_rr.has_value());
-		auto i = interpreter<node_t>::make_interpreter(
-			nso_rr.value().main->get(), ctx);
-		REQUIRE(i.has_value());
-		tref psi = parse_formula("always o5[t]:tau = i5[t]:tau");
-		REQUIRE(psi != nullptr);
-		auto ce = i.value().can_extend(psi);
-		CHECK_FALSE((ce.has_value() && ce.value()));
-		CHECK(contents() == "keep me\n");
-		auto up = i.value().update(psi);
-		CHECK_FALSE((up.has_value() && up.value()));
-		CHECK(report_text(up).find("name the same file")
-			!= std::string::npos);
-		CHECK(contents() == "keep me\n");
-		fs::remove(path);
+		// The context and the interpreter go out of scope before the
+		// directory is removed, as in the cases above.
+		{
+			const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+			io_context<node_t> ctx;
+			ctx.add_input_file("i5", tid, path);
+			ctx.add_output_file("o5", tid, path);
+			auto nso_rr = get_nso_rr<node_t>(ctx,
+				tau::get("o1[t] = 1.").value_or(nullptr));
+			REQUIRE(nso_rr.has_value());
+			auto i = interpreter<node_t>::make_interpreter(
+				nso_rr.value().main->get(), ctx);
+			REQUIRE(i.has_value());
+			tref psi = parse_formula("always o5[t]:tau = i5[t]:tau");
+			REQUIRE(psi != nullptr);
+			auto ce = i.value().can_extend(psi);
+			CHECK_FALSE((ce.has_value() && ce.value()));
+			CHECK(contents() == "keep me\n");
+			auto up = i.value().update(psi);
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(report_text(up).find("name the same file")
+				!= std::string::npos);
+			CHECK(contents() == "keep me\n");
+		}
+		std::error_code ec;
+		fs::remove_all(dir, ec);
+		CHECK_MESSAGE(!ec, ec.message());
 	}
 }
 
