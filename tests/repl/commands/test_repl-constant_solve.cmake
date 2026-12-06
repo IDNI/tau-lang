@@ -285,6 +285,13 @@ add_multiline_repl_test(constant_solve-run_input_reaching_the_constant_through_a
 	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\nF.\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
 
+# The same for an input that names the constant too: p(1) && c = c is F at
+# c = 0, and it was read as T (o1[0] := 0 on 80333cd41).
+add_multiline_repl_test(constant_solve-run_input_naming_the_constant_and_reaching_it_through_a_session_definition_is_refused
+	"through a definition of the session.*o1\\[0\\] *:= 1[\r\n]"
+	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 1 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf) && <:c>:sbf = <:c>:sbf.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+
 # Control: an input that calls a definition of the session reading no
 # constant of the run is read as before: p(1) is F and gives 1, p(0) is T
 # and gives 0.
