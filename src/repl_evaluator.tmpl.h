@@ -798,13 +798,19 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	// trees outlive the sweep below).
 	auto& defs = definitions<node>::instance();
 	std::map<tref, typename definitions<node>::eliminated_info> line_classes;
+	std::map<tref, std::set<long>> line_places;
 	if (running_cli_)
 		for (tref d : tau::get(running_cli_->get()).select_all(
 			is<node, tau::rec_relation>))
+		{
 			if (auto it = defs.classified().find(d);
 				it != defs.classified().end()) line_classes.insert(*it);
+			if (auto it = defs.classified_places().find(d);
+				it != defs.classified_places().end()) line_places.insert(*it);
+		}
 	const size_t freed = api<node>::reset();
 	for (const auto& [d, info] : line_classes) defs.classified()[d] = info;
+	for (const auto& [d, at] : line_places) defs.classified_places()[d] = at;
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
 		<< freed << " tree nodes freed (live: "
@@ -1566,8 +1572,13 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	auto& defs = definitions<node>::instance();
 	// (the classification stays: the same text may be written again later
 	// on the line, after another definition of its head)
+	// (a text eliminated only at some of its places on the line is a rule
+	// at the others)
 	if (auto it = defs.classified().find(def); it != defs.classified().end())
-		defs.add_eliminated(rr_defs[idx], it->second);
+		if (auto pl = defs.classified_places().find(def);
+			pl == defs.classified_places().end()
+			|| pl->second.contains(running_index_))
+			defs.add_eliminated(rr_defs[idx], it->second);
 	out << "[" << idx + 1 << "] " << eliminated_note(rr_defs[idx]->get())
 		<< "\n";
 	if (defs.find_eliminated(def)) return;
@@ -2626,10 +2637,14 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	int quit = 0;
 	if (tau_spec) {
 		running_cli_ = cli_pin;
+		running_index_ = 0;
 		auto commands = tau_spec || tau::cli_command;
-		for (const auto& cmd : commands())
+		for (const auto& cmd : commands()) {
 			if (quit = eval_cmd(cmd); quit == 1) break;
+			++running_index_;
+		}
 		running_cli_ = htref{};
+		running_index_ = -1;
 	} else if (!error) return 2;
 	return quit;
 }

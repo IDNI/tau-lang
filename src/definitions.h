@@ -13,6 +13,7 @@
 #define DEFINITIONS_H
 
 #include <cctype>
+#include <set>
 
 #include "io_context.h"
 
@@ -211,6 +212,15 @@ struct definitions {
 	 *  functions it saw defined: read by the REPL when it stores them. */
 	std::map<tref, eliminated_info>& classified() { return classified_; }
 
+	/** @brief For a definition classified() that a line writes at several
+	 *  places and that is eliminated only at some of them (a rule member
+	 *  written before and after its family's eliminated definition): those
+	 *  places (the indices of the commands), where the REPL stores it as
+	 *  eliminated; it stores it as a rule at the others. */
+	std::map<tref, std::set<long>>& classified_places() {
+		return classified_places_;
+	}
+
 	/** @brief The predicates stored as written because they call a function
 	 *  eliminated into formulas, by their text without types: the mode
 	 *  (`overflow off`) of their definition, which they keep where they are
@@ -355,6 +365,7 @@ struct definitions {
 		bodies.clear();
 		eliminated.clear();
 		classified_.clear();
+		classified_places_.clear();
 		written_modes_.clear();
 		ctx.clear();
 		global_scope.clear();
@@ -389,6 +400,7 @@ private:
 
 	std::vector<std::pair<htref, eliminated_info>> eliminated = {};
 	std::map<tref, eliminated_info> classified_ = {};
+	std::map<tref, std::set<long>> classified_places_ = {};
 	std::map<std::string, bool> written_modes_ = {};
 	std::map<std::string, bool> written_modes_pending_ = {};
 

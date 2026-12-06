@@ -725,3 +725,68 @@ add_repl_test(function_elimination-rule_member_before_its_family_is_eliminated
 add_repl_test(function_elimination-rule_then_function_by_cases_echo
 	"g(x:bv[2]) := x | {1}:bv[2]. ${_g0}"
 	"\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n]" FAIL_REGEX "\\[1\\] g[(]x:bv\\[2\\][)] := [(]x[|]|${_noerr}" REQUIRES bv)
+
+# Fifth review of this round
+# N1. A predicate written before the rule it calls keeps the mode of its
+# definition (under `on` 3 + 1 wraps to 0), on one line and on lines,
+# with no function eliminated into formulas in the session
+add_multiline_repl_test(function_elimination-predicate_before_its_rule_callee_keeps_its_mode
+	"%[0-9]+: T[\r\n]"
+	"p(x:bv[2]) := h(x) + {1}:bv[2] = {0}:bv[2]"
+	"h(x:bv[2]) := x | {3}:bv[2]"
+	"overflow off"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|widths|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_before_its_rule_callee_keeps_its_mode_one_line
+	"%[0-9]+: T[\r\n]"
+	"p(x:bv[2]) := h(x) + {1}:bv[2] = {0}:bv[2]. h(x:bv[2]) := x | {3}:bv[2]"
+	"overflow off"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|widths|${_noerr}" REQUIRES bv)
+# N2. A member of an eliminated family written as a rule takes a constant
+# argument (it reached the rule's typed body unparsed)
+add_multiline_repl_test(function_elimination-rule_member_takes_a_constant_argument
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]"
+	"overflow off"
+	"h[0](x:bv[2]) := x | {1}:bv[2]"
+	"h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2])"
+	"sat h[1]({0}:bv[2]) = {2}:bv[2]"
+	"sat h[0]({0}:bv[2]) = {1}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|constant id is invalid|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-rule_member_takes_a_constant_argument_one_line
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"h[0](x:bv[2]) := x | {1}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2])"
+	"sat h[1]({0}:bv[2]) = {2}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|constant id is invalid|${_noerr}" REQUIRES bv)
+# N3. After `reset` on a line no definition written before it is in force
+add_repl_test(function_elimination-call_after_reset_on_its_line
+	"${_g0}. reset. sat g({0}:bv[2]) = {3}:bv[2]"
+	"unresolved function or predicate symbol" FAIL_REGEX "%[0-9]+: T|produced no tree" REQUIRES bv)
+add_multiline_repl_test(function_elimination-call_after_reset_on_its_line_lines
+	"unresolved function or predicate symbol"
+	"${_g0}"
+	"reset. sat g({0}:bv[2]) = {3}:bv[2]"
+	FAIL_REGEX "%[0-9]+: T|produced no tree" REQUIRES bv)
+add_repl_test(function_elimination-definition_after_reset_on_its_line
+	"${_g0}. reset. ${_g1}. sat g({0}:bv[2]) = {1}:bv[2]"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# N4. A constant written without a type that calls an eliminated function is
+# a tau constant, typed at its command when it is closed there
+add_multiline_repl_test(function_elimination-untyped_constant_in_a_predicate_typed_at_its_command
+	"%[0-9]+: T[\r\n]"
+	"${_g1}"
+	"p(x:bv[2]) := x = {0}:bv[2] && { g({0}:bv[2]) = {1}:bv[2] } = 1"
+	"${_g0}"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-untyped_constant_in_a_predicate_typed_at_its_command_one_line
+	"${_g1}. p(x:bv[2]) := x = {0}:bv[2] && { g({0}:bv[2]) = {1}:bv[2] } = 1. ${_g0}. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# N5. A rule text written before and after its family's eliminated
+# definition is a rule at the first place and eliminated at the second, as
+# on lines (its first echo, the answers and the listing alike)
+add_repl_test(function_elimination-rule_text_before_and_after_its_family
+	"g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]. ${_g0}. sat g({0}:bv[2]) = {3}:bv[2]. g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]. defs"
+	"\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n].*    \\[1\\] g[(]x:bv\\[2\\][)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.]  # eliminated"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)

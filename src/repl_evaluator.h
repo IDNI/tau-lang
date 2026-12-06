@@ -524,6 +524,8 @@ private:
 	/// a `reset` among them keeps what typing found about the definitions
 	/// after it.
 	htref running_cli_;
+	/// The index, in running_cli_, of the command being run.
+	long running_index_ = -1;
 	/// The mode eval planned for the run of commands being typed (make_cli
 	/// types it as a whole in that mode); none outside such a run.
 	std::optional<bool> run_mode_;
