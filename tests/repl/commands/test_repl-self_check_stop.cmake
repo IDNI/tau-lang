@@ -121,11 +121,14 @@ add_repl_test(self_check_stop-qlt_input_takes_points
 # A witness past the 64-bit rationals: the verdict is right, but the program
 # cannot take its first step (`run` says the qlt point solver cannot decide
 # it; the check, which plays the data game's strategy, finds no outputs in its
-# move), so the answer is UNKNOWN. Before: %1: T.
+# move), so the answer is UNKNOWN. The case asks the verdict and then runs
+# the specification, as the stop cases do: where qlt rationals are exact at
+# any size, the run takes every step and the verdict is T.
+# Before: %1: T, then the run stops at step 0.
 add_repl_test(self_check_stop-witness_past_the_rationals
-	"realizable F(o1[t]:qlt > {9223372036854775807}:qlt)"
-	"UNKNOWN: the synthesized program could not continue at step 0: [^\n]+"
-	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
+	"realizable F(o1[t]:qlt > {9223372036854775807}:qlt). run 3 steps F(o1[t]:qlt > {9223372036854775807}:qlt)."
+	"UNKNOWN: the synthesized program could not continue at step 0: [^\n]+\n.*found no solution|%1: T\n.*o1\\[2\\] := "
+	FAIL_REGEX "%1: T\n.*found no solution|could not continue at step [0-9]+: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
 # A program the check cannot make at all: the check cannot start, which
@@ -147,15 +150,21 @@ add_repl_test(self_check_stop-program_not_made
 # than the run's stop); with the default check, `realizable` answers UNKNOWN
 # for them now. Each is a follow-up for the runner. The settings are made
 # here, by test property, so that the files the tests live in keep their
-# text (the start-at-zero cutover rewrites two of them).
+# text (the start-at-zero cutover rewrites two of them). They extend the
+# test's ENVIRONMENT, which the end of this directory extends in turn, and
+# not its ENVIRONMENT_MODIFICATION, which a setting there for every case (one
+# that unsets the nlang key) would replace. A test a branch does not have is
+# skipped.
 function(self_check_stop_check_steps test steps)
 	if(TEST ${test})
-		set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION
-			"TAU_LTL_SELF_CHECK_STEPS=set:${steps}")
+		set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
+			"TAU_LTL_SELF_CHECK_STEPS=${steps}")
 	endif()
 endfunction()
 # - The witness of these qlt fast-path cases lies past the 64-bit rationals of
-#   the qlt point solver: the run stops at step 0 (the case above).
+#   the qlt point solver: the run stops at step 0 (the case above). Where qlt
+#   rationals are exact at any size, these six cases and the next take every
+#   step of the check.
 foreach(_alg A D B)
 	foreach(_case above_llong_max between_top_integers)
 		self_check_stop_check_steps(
@@ -187,3 +196,11 @@ endforeach()
 #   made.
 self_check_stop_check_steps(
 	test_repl-ltl_data_game-combination_cap_leaves_the_codes 0)
+# - nlang outputs: where an nlang question the oracle cannot answer is
+#   UNKNOWN, the run of these cases, which have no key, stops at step 0.
+foreach(_case m_16_nlang_f_f_f_o1_it_is_raining_nlang
+	m_17_nlang_g_f_o1_the_sun_is_shining_nlang
+	m_18_nlang_o1_it_is_raining_u_g_f_o2_the_sun_is_shining)
+	self_check_stop_check_steps(
+		test_repl-realizable_cmd-by_grammar-shape_${_case} 0)
+endforeach()
