@@ -12,6 +12,22 @@
 
 using tau_api = api<node_t>;
 
+namespace {
+
+// Restores a global to the value it had when the guard was made, also when
+// a REQUIRE ends the case before its last line.
+template <typename T>
+struct restore_on_exit {
+	T& ref;
+	T saved;
+	explicit restore_on_exit(T& r) : ref(r), saved(r) {}
+	~restore_on_exit() { ref = saved; }
+	restore_on_exit(const restore_on_exit&) = delete;
+	restore_on_exit& operator=(const restore_on_exit&) = delete;
+};
+
+} // namespace
+
 TEST_SUITE("Tau API - runtime limits") {
 
 	// Loads the environment with @p var set to @p text, then removes the
@@ -154,7 +170,7 @@ TEST_SUITE("Tau API - runtime limits") {
 
 	TEST_CASE("ltl propositions: the setter, the getter and the option "
 		"write one value") {
-		const std::string saved = ltl_propositions_param;
+		restore_on_exit saved(ltl_propositions_param);
 		CHECK( tau_api::get_ltl_propositions() == "hybrid" );
 		for (const char* mode : { "atoms", "subformulas", "hybrid" }) {
 			REQUIRE( tau_api::set_ltl_propositions(mode).has_value() );
@@ -171,7 +187,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK_FALSE( idni::options().set_text("ltl-propositions", "terms")
 			.has_value() );
 		CHECK( tau_api::get_ltl_propositions() == "atoms" );
-		ltl_propositions_param = saved;
 	}
 
 	TEST_CASE("ltl QE cap: environment and setter write one value") {
@@ -494,7 +509,7 @@ TEST_SUITE("Tau API - runtime limits") {
 			"nlang-max-tokens", "nlang-fallback", "nlang-http-timeout",
 			"nlang-cache-max" })
 				CHECK( repo.find(name) != nullptr );
-		const llm_options saved = nlang_llm_options();
+		restore_on_exit saved(nlang_llm_options());
 		nlang_llm_options() = {};
 
 		REQUIRE( repo.set_text("nlang-model", "my-model-1").has_value() );
@@ -519,17 +534,14 @@ TEST_SUITE("Tau API - runtime limits") {
 		// the empty text clears the option
 		CHECK( repo.set_text("nlang-model", "").has_value() );
 		CHECK( nlang_llm_options().model.empty() );
-
-		nlang_llm_options() = saved;
 	}
 
 	TEST_CASE("the nlang key never reads back") {
 		auto& repo = idni::options();
-		const llm_options saved = nlang_llm_options();
+		restore_on_exit saved(nlang_llm_options());
 		REQUIRE( repo.set_text("nlang-api-key", "sk-secret").has_value() );
 		CHECK( repo.get_text("nlang-api-key").value() == "set" );
 		CHECK( nlang_llm_options().api_key == "sk-secret" );
-		nlang_llm_options() = saved;
 	}
 
 	TEST_CASE("a text option and a numeric one refuse a value of the other kind") {
@@ -547,7 +559,7 @@ TEST_SUITE("Tau API - runtime limits") {
 
 	TEST_CASE("nlang-max-tokens and nlang-fallback round-trip by name") {
 		auto& repo = idni::options();
-		const llm_options saved = nlang_llm_options();
+		restore_on_exit saved(nlang_llm_options());
 		REQUIRE( repo.set_text("nlang-max-tokens", "512").has_value() );
 		CHECK( nlang_llm_options().max_tokens == 512 );
 		// 0 is kept, and a request then asks for the default
@@ -558,7 +570,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK_FALSE( nlang_llm_options().fallback );
 		REQUIRE( repo.set_text("nlang-fallback", "on").has_value() );
 		CHECK( nlang_llm_options().fallback );
-		nlang_llm_options() = saved;
 	}
 #endif
 
@@ -566,7 +577,9 @@ TEST_SUITE("Tau API - runtime limits") {
 	TEST_CASE("bv options round-trip by name") {
 		auto& repo = idni::options();
 		CHECK( repo.find("bv-widening") != nullptr );
-		const bool saved_elim = bv_definitional_elimination;
+		restore_on_exit saved_elim(bv_definitional_elimination);
+		restore_on_exit saved_atoms(bv_defelim_max_atoms);
+		restore_on_exit saved_width(bv_max_width);
 		REQUIRE( repo.set_text("bv-definitional-elimination", "off")
 			.has_value() );
 		CHECK_FALSE( bv_definitional_elimination );
@@ -575,43 +588,36 @@ TEST_SUITE("Tau API - runtime limits") {
 		REQUIRE( repo.set_text("bv-definitional-elimination", "on")
 			.has_value() );
 		CHECK( bv_definitional_elimination );
-		bv_definitional_elimination = saved_elim;
 
-		const size_t saved_atoms = bv_defelim_max_atoms;
 		REQUIRE( repo.set_text("bv-defelim-max-atoms", "5").has_value() );
 		CHECK( bv_defelim_max_atoms == 5 );
-		bv_defelim_max_atoms = saved_atoms;
 
 		// bv-max-width takes 0 as its default
-		const size_t saved_width = bv_max_width;
 		REQUIRE( repo.set_text("bv-max-width", "0").has_value() );
 		CHECK( bv_max_width == bv_max_width_default );
-		bv_max_width = saved_width;
 	}
 
 	// The case-split cap follows the block budgets: 0 = unlimited = SIZE_MAX.
 	TEST_CASE("bv case split cap maps 0 to SIZE_MAX") {
 		auto& repo = idni::options();
-		const size_t saved = bv_case_split_max_tests;
+		restore_on_exit saved(bv_case_split_max_tests);
 		REQUIRE( repo.set_text("bv-case-split-max-tests", "3").has_value() );
 		CHECK( bv_case_split_max_tests == 3 );
 		REQUIRE( repo.set_text("bv-case-split-max-tests", "0").has_value() );
 		CHECK( repo.get_text("bv-case-split-max-tests").value() == "0" );
 		CHECK( bv_case_split_max_tests
 			== std::numeric_limits<size_t>::max() );
-		bv_case_split_max_tests = saved;
 	}
 
 	TEST_CASE("bv case split growth cap maps 0 to SIZE_MAX") {
 		auto& repo = idni::options();
-		const size_t saved = bv_case_split_max_growth;
+		restore_on_exit saved(bv_case_split_max_growth);
 		REQUIRE( repo.set_text("bv-case-split-max-growth", "3").has_value() );
 		CHECK( bv_case_split_max_growth == 3 );
 		REQUIRE( repo.set_text("bv-case-split-max-growth", "0").has_value() );
 		CHECK( repo.get_text("bv-case-split-max-growth").value() == "0" );
 		CHECK( bv_case_split_max_growth
 			== std::numeric_limits<size_t>::max() );
-		bv_case_split_max_growth = saved;
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
