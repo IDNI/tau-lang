@@ -174,7 +174,8 @@ add_multiline_repl_test(constant_solve-least_is_lexicographic
 # written: e is written first, so e takes 0 and d 1 (by name, or from the
 # run's text, which holds neither, d would be first).
 set(_upd "G(o2[t]:bv[2] = <:e>:bv[2] && o3[t]:bv[2] = <:d>:bv[2] && <:e> != <:d>)")
-set(_upd_vals "<:e> := 0[\r\n].*<:d> := \\{ 1 \\}:bv\\[2\\]|<:d> := \\{ 1 \\}:bv\\[2\\][\r\n].*<:e> := 0[\r\n]")
+# printed in the order of the update's text, e first
+set(_upd_vals "<:e> := 0[\r\n]+<:d> := \\{ 1 \\}:bv\\[2\\][\r\n]")
 add_multiline_repl_test(constant_solve-update_constant_from_its_text
 	"${_upd_vals}"
 	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nq\\n"
@@ -193,6 +194,20 @@ add_multiline_repl_test(constant_solve-update_takes_no_stream_of_another_input
 	"Execution step: 2[\r\n].*o1\\[2\\] *:= 0[\r\n]"
 	STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = {a}:sbf).\\nG(o9[t]:sbf = <:x>:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[[0-9]+\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called")
+# An update takes the order of its values from its own input, not from
+# another input of its step that names the same constants in the other
+# order (review 4: d first, from i2, and so d = 0, e = 1), nor from one that
+# names only d. e is written first in the update: e takes 0, d 1, and they
+# print in that order.
+foreach(_case "both@G(o9[t]:bv[2] = <:d>:bv[2] && o8[t]:bv[2] = <:e>:bv[2] && <:e> != <:d>)" "d_only@G(o9[t]:bv[2] = <:d>:bv[2])")
+	string(REPLACE "@" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _other)
+	add_multiline_repl_test(constant_solve-update_takes_its_order_from_its_own_input_${_name}
+		"<:e> := 0[\r\n]+<:d> := \\{ 1 \\}:bv\\[2\\][\r\n]"
+		STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\n${_upd}.\\n${_other}.\\nF.\\nF.\\nF.\\nF.\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d> := 0|<:e> := \\{|UNKNOWN|Assertion|Segmentation fault|terminate called")
+endforeach()
 # A run's input with a local definition called with the run's constant is
 # read at the run's value with its definition kept: at c = 0 the value
 # p(c) is `0 != 0`, F, and gives 1; T gives 0. Read at the value from its
