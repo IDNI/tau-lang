@@ -42,9 +42,12 @@ struct router_run {
 };
 
 // Runs the router of the benchmark for two steps: step 0 delivers the base
-// rule on i0, step 1 a unit of @p parts parts. The trace checks run while
-// the unit's step is solved are counted.
+// rule on i0, step 1 a unit of @p parts parts. The trace checks of both
+// steps are counted, each run from empty tree caches: the Tau algebra and the
+// normalizer memoize their decisions on the formula, so a run after another
+// would read the decisions of the first from the memos and count none.
 router_run run_router(size_t parts) {
+	tau::clear_caches();
 	auto spec = spec_or_fail("((!(i0[t]:tau = 0)) ? "
 		"( u[t]:tau = i0[t]:tau && o0[t]:tau = 0 ) : o0[t]:tau = 1).");
 	io_context<node_t> ctx;
