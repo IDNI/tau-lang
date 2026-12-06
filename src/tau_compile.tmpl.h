@@ -842,10 +842,6 @@ result<codegen_result> gen_spec(
 				+ " is not empty and carries no "
 				+ std::string(compile_detail::artifact_marker_file));
 	}
-	stdfs::create_directories(bdir, ec);
-	if (ec) return r.with_error(code::io_error,
-		verb + ": cannot create output dir " + bdir.string()
-		+ ": " + ec.message());
 
 	// 1. Parse the spec via get_spec -- the interpreter's own grammar
 	// (trailing '.', stream/rec-relation definitions) -- through the same
@@ -992,6 +988,12 @@ result<codegen_result> gen_spec(
 			return r.with_error(code::internal_error, verb + ": flag output '"
 				+ d.outputs[k].prop + "' has no single variable "
 				"to key its stream on; the artifact cannot be emitted");
+
+	// Made only now, so a spec refused above leaves no directory behind.
+	stdfs::create_directories(bdir, ec);
+	if (ec) return r.with_error(code::io_error,
+		verb + ": cannot create output dir " + bdir.string()
+		+ ": " + ec.message());
 
 	// 4. Emit the artifact's main.cpp: the table main playing the
 	// strategy, or the solving main.
