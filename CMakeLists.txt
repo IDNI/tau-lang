@@ -2,6 +2,15 @@ cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
+# VERSION and LICENSE.md reach the build only through the configure (here and
+# in version_license()), so an edit of either configures again.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+		"${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md")
+endif()
+
 # Read version from file and strip prerelease information for cmake project VERSION property
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" TAU_VERSION)
 string(STRIP "${TAU_VERSION}" TAU_VERSION)
