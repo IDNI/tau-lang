@@ -342,8 +342,10 @@ private:
 	void lgrs_cmd(const tt& n);
 	/// @brief The argument of the `solve` or `lgrs` command @p n: its last
 	/// child, after the options.
+	/// @param as_written The argument as written (get_spec_as_written), not
+	/// folded, so that `lgrs x = x` keeps its variable.
 	/// @return The argument as applied, or nullptr after an error.
-	tref solver_cmd_arg(const tt& n) const;
+	tref solver_cmd_arg(const tt& n, bool as_written = false) const;
 	/// @brief Print the solution @p res of @p value, "no solution" when it
 	/// is unsat, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,

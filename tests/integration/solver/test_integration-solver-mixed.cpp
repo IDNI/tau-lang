@@ -26,8 +26,8 @@ TEST_SUITE("solve") {
 		return ::test_no_solution(system, type);
 	}
 
-	TEST_CASE("qint + qlt: {[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0") {
-		const char* system = "{[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0.";
+	TEST_CASE("qint + qlt: {[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt") {
+		const char* system = "{[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt.";
 		CHECK( test_solve(system) );
 	}
 
@@ -36,18 +36,18 @@ TEST_SUITE("solve") {
 		CHECK( test_solve(system) );
 	}
 
-	TEST_CASE("qlt + hsb: {(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0") {
-		const char* system = "{(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0.";
+	TEST_CASE("qlt + hsb: {0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0") {
+		const char* system = "{0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0.";
 		CHECK( test_solve(system) );
 	}
 
 	TEST_CASE("qint + qlt + hsb: three independent typed constraints") {
-		const char* system = "{[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0 && {x[0] < 0}:hsb a != 0.";
+		const char* system = "{[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt && {x[0] < 0}:hsb a != 0.";
 		CHECK( test_solve(system) );
 	}
 
 	TEST_CASE("unsatisfiable: qint x = 0 && qint x != 0 (mixed system)") {
-		const char* system = "{[0, 1)}:qint x = 0 && {(0, 1)}:qlt y != 0 && {[0, 1)}:qint x != 0.";
+		const char* system = "{[0, 1)}:qint x = 0 && {0}:qlt < y:qlt && y < {1}:qlt && {[0, 1)}:qint x != 0.";
 		CHECK( test_no_solution(system) );
 	}
 }

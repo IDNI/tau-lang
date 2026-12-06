@@ -175,6 +175,14 @@ struct qlt_rational {
 
 	/// Midpoint between two finite rationals: (p1/q1 + p2/q2) / 2, exactly.
 	qlt_rational midpoint(const qlt_rational& o) const;
+	/// The simplest rational strictly between two finite rationals, this
+	/// one below @p o: the one of least denominator, which is the integer
+	/// nearest to 0 when integers lie there and else the fraction their
+	/// continued fractions give. A point taken this way stays small when a
+	/// gap is narrowed step after step, where a midpoint doubles its
+	/// denominator each time. Iterative, one division per partial quotient.
+	/// nullopt when this is not below @p o or either is not finite.
+	std::optional<qlt_rational> simplest_between(const qlt_rational& o) const;
 	/// Sum of two finite rationals, exactly.
 	qlt_rational add(const qlt_rational& o) const;
 
@@ -356,19 +364,47 @@ inline std::optional<qlt_rational> qlt_point_of(const qlt& q) {
 	return p.lo.val;
 }
 
+/// True when @p q is a value of the type qlt: one closed point, a rational
+/// or a named point (the constant pool asserts it on every interning).
+inline bool tau_constant_is_value(const qlt& q) {
+	return !q.inexact && q.pieces.size() == 1
+		&& q.pieces[0].lo == q.pieces[0].hi
+		&& q.pieces[0].lo.bound == qlt_bound::CLOSED
+		&& (q.pieces[0].lo.val.is_finite() || q.pieces[0].lo.val.is_sym());
+}
+
 // --- stream output ---
 /// Print `q.to_string()` to @p os.
 std::ostream& operator<<(std::ostream& os, const qlt& q);
 
 // --- parsing helpers (called from templates in qlt.tmpl.h) ---
-/// The single-piece value of an `interval` parse node; a parse error when it
-/// lacks a bracket or two endpoints, an endpoint does not parse, or the
-/// (non-symbolic) interval is empty.
-result<qlt> qlt_eval_interval(
-	const qlt_parser::tree::traverser& interval_node);
-/// The value of a `qlt` parse node: top, bot, a singleton, an interval or a
-/// union. A parse error when a singleton or an interval does not evaluate;
-/// an internal error for an unknown node.
+/// The rational a numeral stands for: an integer, a fraction `p/q`, a
+/// decimal or an exponent form, with an optional sign, exact at any size
+/// (`3`, `-1/2`, `0.45`, `2e-3`); nullopt for any other text, a name or an
+/// infinity included. The entry point for a numeral written without braces.
+std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text);
+
+/// The point the qlt solvers give a variable strictly inside (lo, hi),
+/// either side optional, that is not in @p used: the first integer past
+/// lo (or, with hi alone, the last one before hi; 0 with neither) that is
+/// inside and free, else the simplest rational of the gap
+/// (qlt_rational::simplest_between) and, when that is in use, of each part
+/// beside it, breadth first. nullopt when the gap is empty, every
+/// candidate is used, or a bound or a value in @p used is not a known
+/// rational (a named point, an infinity). The one function that picks a qlt value: the order
+/// solver and the data game (dense_order_between) both call it.
+std::optional<qlt_rational> qlt_pick_point(
+	const std::optional<qlt_rational>& lo,
+	const std::optional<qlt_rational>& hi,
+	const std::vector<qlt_rational>& used = {});
+
+/// Why a literal that is not one rational (an interval, a union, top or
+/// bot) is refused as a qlt constant.
+extern const char* const qlt_not_a_point_message;
+/// The value of a `qlt` parse node: one rational or one name. A parse error
+/// (qlt_not_a_point_message) for top, bot, an interval or a union, and for
+/// a singleton that is no rational or name; an internal error for an
+/// unknown node.
 result<qlt> qlt_eval_parse_tree(
 	const qlt_parser::tree::traverser& t);
 
@@ -394,7 +430,7 @@ tref simplify_qlt_term(tref t);
 /// (e.g. a singleton piece). Callers looping "split until proper subset"
 /// must guard against a fixpoint.
 qlt qlt_splitter(const qlt& x, splitter_type st);
-/// A fixed element that is neither bottom nor top: (0, 1).
+/// The fixed value the descriptor's splitter_one gives: the point 1/2.
 qlt qlt_splitter_one();
 
 /// Content hashes in uint64_t, the same on every platform.

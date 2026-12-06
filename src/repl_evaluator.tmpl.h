@@ -693,36 +693,52 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			else for (tref occ : occs)
 				if (!add_change(occ, with)) return nullptr;
 		}
-		auto r_res = tau_api::substitute(in,
-			std::map<tref, tref>(changes.begin(), changes.end()));
+		// Substituted with hooks off: a hook could fold the result
+		// before the type check sees it (a meet of two equal qlt points
+		// collapsing to the point, a bare 0 read as a Boolean zero).
+		// The API types the result as a whole, as far as its text
+		// determines the types, and refuses it when it cannot (the one
+		// place of that check: type_then_fold). The hooks stay off
+		// here, so what comes back is typed and not folded.
+		auto r_res = [&] {
+			use_hooks_guard<node> hooks_off(false);
+			return tau_api::substitute(in, std::map<tref, tref>(
+				changes.begin(), changes.end()));
+		}();
 		print_benchmarks(r_res);
 		if (!r_res.has_value()) { fail(r_res); return nullptr; }
 		print_warnings(r_res.report());
 		tref r = r_res.value();
-		// Reject a result that no longer type-checks (e.g. an sbf
-		// subterm replaced by a bv one, or mismatched bv widths)
-		// instead of storing an ill-typed expression that every later
-		// inference-running command would fail on. Untyped expressions
+		if (!r) return r;
+		// The hooks run only on a result that is typed in full, with
+		// the default types. For an input that was typed, a result that
+		// is not (an sbf subterm replaced by a bv one, mismatched bv
+		// widths) is rejected instead of stored: every later command
+		// that runs inference would fail on it. Untyped expressions
 		// carry the default type and unannotated replacements are
 		// resolved by inference against their context, so only
-		// genuinely conflicting annotations are rejected. An input
-		// that already failed inference is left to the old behavior.
-		if (r && in_typed) {
-			auto inferred_r = tau_api::infer(r);
-			if (!inferred_r.has_value()) {
-				fail(inferred_r);
-				print_error(code::type_error,
-					"Substitution rejected: the result is not well-typed",
-					{{label::value, truncate_for_message(
-						tau::get(r).to_str())}});
-				return nullptr;
-			}
-			// keep the fully inferred result so the next group
-			// and later type-id sensitive commands (further
-			// subst, n, sat, ...) see resolved types
-			r = inferred_r.value();
+		// genuinely conflicting annotations are rejected.
+		auto inferred_r = tau_api::infer(r);
+		if (!inferred_r.has_value()) {
+			// An input that could not be typed in full (`a + b = c`
+			// without a width) may give a result that cannot be
+			// either: it is kept as built. No hook runs on it, so
+			// nothing in it is folded before a later substitution
+			// completes its types and it is checked again as a
+			// whole.
+			if (!in_typed) return r;
+			fail(inferred_r);
+			print_error(code::type_error,
+				"Substitution rejected: the result is not well-typed",
+				{{label::value, truncate_for_message(
+					tau::get(r).to_str())}});
+			return nullptr;
 		}
-		return r;
+		// keep the fully inferred result so the next group and later
+		// type-id sensitive commands (further subst, n, sat, ...) see
+		// resolved types
+		r = inferred_r.value();
+		return r ? tau::reget(r) : r;
 	};
 	auto step = [&](tref in, const trefs& pairs) -> tref {
 		// infer_for_match hides inference failures, but whether the
@@ -1433,11 +1449,11 @@ void repl_evaluator<BAs...>::memory_cmd() {
 /** @internal @copydoc repl_evaluator::solver_cmd_arg @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n) const {
+tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const {
 	tref arg = n.value_tree().first();
 	while (tau::get(arg).has_right_sibling())
 		arg = tau::get(arg).right_sibling();
-	return get_any(arg);
+	return as_written ? get_spec_as_written(arg) : get_any(arg);
 }
 
 /** @internal @copydoc repl_evaluator::print_solver_result @endinternal */
@@ -1481,6 +1497,21 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			"parentheses to pass an option: solve --min (x = y)");
 		return;
 	}
+	// --min and --max answer for the variables the user wrote: those of a
+	// point type are read from the argument as parsed, before a
+	// simplification removes one that nothing constrains (`x <= x`). A
+	// history entry is the formula it stores, as stored: `value` is its
+	// folded form, where `x <= x` is T already.
+	const auto mode = get_solver_cmd_mode<node>(n.value());
+	tref written = n.value_tree().first();
+	while (tau::get(written).has_right_sibling())
+		written = tau::get(written).right_sibling();
+	if (tau::get(written).is(tau::history)) {
+		if (auto entry = history_retrieve(tt(written), true); entry)
+			written = entry.value().first->get();
+		else written = value;
+	}
+	size_t untyped_as = 0;
 	if (tref t = get_solver_cmd_type<node>(n.value())) {
 		const size_t id = get_ba_type_id<node>(t);
 		if (!pack_owns_ba_type<node>(id)) {
@@ -1513,8 +1544,11 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			if (!typed.has_value()) { fail(typed); return; }
 			value = typed.value();
 		}
+		untyped_as = id;
 	}
-	auto res = tau_api::solve(value, get_solver_cmd_mode<node>(n.value()));
+	auto res = mode == solver_mode::general ? tau_api::solve(value, mode)
+		: tau_api::solve(value, mode,
+			point_variables<node>(written, untyped_as));
 	print_solver_result(res, value);
 }
 
@@ -1524,6 +1558,11 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
 	if (!value) return;
+	// An argument that folded to T lost its variables: read it again as
+	// written, so that its identity keeps them (`lgrs x = x` gives x := x).
+	// Only then, so that an argument that cannot be read reports once.
+	if (tau::get(value).equals_T())
+		if (tref written = solver_cmd_arg(n, true); written) value = written;
 	auto res = tau_api::lgrs(value);
 	print_solver_result(res, value);
 }
@@ -1902,6 +1941,9 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		// after what it was stored.
 		if (opt.overflow_off || off_history_exact<node>(H[pos]->get()))
 			continue;
+		// with every type written out: the text is parsed again, and
+		// an untyped variable would take the default type there
+		print_all_types_scope all_types;
 		const std::string text = tau::get(H[pos]->get()).to_str();
 		out.replace(b, e - b, "(" + text + ")");
 	}
