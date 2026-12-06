@@ -2335,9 +2335,12 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				if (auto info = elim_check_definition<node>(d,
 					arith_overflow_off, table, nullptr); info)
 					m.result_type = info->result_type;
+				// a nested inference (a tau constant of the line) sees it
+				// too: it is not stored before the line runs
 				for (long p : places_of(d)) {
 					m.pos = p;
 					table.defs.push_back(m);
+					elim_pending<node>().push_back(m);
 				}
 			}
 		for (size_t i = 0; i < defs.size(); ++i) {
@@ -2687,8 +2690,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				written[static_cast<size_t>(at[k])] = as_written;
 				// it keeps the mode of its definition where it is used;
 				// the mode is kept once the predicate is stored
+				// (by the text it is stored with: its constants parsed)
+				const tref stored_as = elim_detail::predicate_of_command<
+					node>(as_written);
 				defs.written_modes_pending()[elim_detail::written_key<node>(
-					pred)] = arith_overflow_off;
+					stored_as ? stored_as : pred)] = arith_overflow_off;
 			}
 			out.push_back(c);
 		}

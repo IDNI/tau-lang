@@ -836,3 +836,14 @@ add_multiline_repl_test(function_elimination-places_of_one_line_end_there
 add_repl_test(function_elimination-call_of_a_rule_member_keeps_its_text
 	"g(x:bv[2]) := x | {1}:bv[2]. g({0}:bv[2]) = {1}:bv[2]. ${_g0}"
 	"%1: g[(][{] 0 [}]:bv\\[2\\][)] = [{] 1 [}]:bv\\[2\\]" FAIL_REGEX "%1: [{] 0|${_noerr}" REQUIRES bv)
+# a predicate that holds a tau constant keeps its mode, and lists without
+# the untyped mark
+add_multiline_repl_test(function_elimination-predicate_with_a_constant_keeps_its_mode
+	"%[0-9]+: T[\r\n].*    \\[2\\] p[(]x[)] := [(]g[(]x[)][+][{] 1 [}]:bv\\[2\\] = [{] 4 [}]:bv\\[3\\] && [{] T [}]:tau = 1[)][.]"
+	"overflow off"
+	"g(x:bv[2]) := x | {0}:bv[2]"
+	"p(x:bv[2]) := g(x) + {1}:bv[2] = {4}:bv[3] && { T }:tau = 1"
+	"overflow on"
+	"sat p({3}:bv[2])"
+	"defs"
+	FAIL_REGEX "%[0-9]+: F|untyped:|widths|${_noerr}" REQUIRES bv)
