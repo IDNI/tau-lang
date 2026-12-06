@@ -463,10 +463,62 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// flat as match/replace successors in `pairs`, applied in a single
 	// pass over `in`, so no pair's replacement is ever re-matched by
 	// another pair of the same group
+	// A variable that `select` took out of its binder keeps the binder's
+	// number, which is what lets `s %1 [%2 / %]` put an edited selection
+	// back under it (help select). Put into another expression, the number
+	// could be bound there: `select 3 all z (z = 0). i (all y (x = y))
+	// [x/%]` read `all y (y = y)`, now or after a later step puts a binder
+	// around it (the binders of a result are renumbered after every
+	// substitution, so any of them may take the number). `step` refuses
+	// such a step instead; the capture-avoiding renumbering that would let
+	// it answer is open.
+	auto is_binder = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff_all) || t.is(tau::wff_ex)
+			|| t.is(tau::bf_fall) || t.is(tau::bf_fex);
+	};
+	auto number_of = [](tref v) {
+		return bound_var_id(get_var_name<node>(v));
+	};
+	// the numbers a binder of the node @p n (wff_all, ...) binds
+	auto bound_by = [&number_of](tref n) {
+		std::set<int_t> ids;
+		const auto& t = tau::get(n);
+		for (size_t i = 0; i + 1 < t.children_size(); ++i)
+			for (tref v : t[i].select_all(is<node, tau::variable>))
+				if (auto id = number_of(v)) ids.insert(*id);
+		return ids;
+	};
+	// the numbers of the variables of @p n that no binder around them binds
+	std::function<void(tref, const std::set<int_t>&, std::set<int_t>&)>
+		collect_free = [&](tref n, const std::set<int_t>& bound,
+			std::set<int_t>& out)
+	{
+		const auto& t = tau::get(n);
+		if (t.is(tau::variable)) {
+			if (auto id = number_of(n); id && !bound.contains(*id))
+				out.insert(*id);
+			return;
+		}
+		if (is_binder(n)) {
+			std::set<int_t> inner = bound;
+			inner.merge(bound_by(n));
+			collect_free(t.child(t.children_size() - 1), inner, out);
+			return;
+		}
+		for (size_t i = 0; i < t.children_size(); ++i)
+			collect_free(t.child(i), bound, out);
+	};
+	auto free_numbers = [&collect_free](tref x) {
+		std::set<int_t> out;
+		if (x) collect_free(x, {}, out);
+		return out;
+	};
 	auto substitute_step = [&](tref in, bool in_typed, const trefs& pairs) -> tref {
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
 		subtree_map<node, tref> changes;
+		std::vector<std::pair<tref, tref>> resolved;
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
 			tref thiz, with;
 			if (bf_in) {
@@ -482,6 +534,46 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					with = get_wff(pairs[i + 1]);
 			}
 			if (!thiz || !with) return invalid_argument();
+			resolved.emplace_back(thiz, with);
+		}
+		// Refuse a step that could capture a selected variable (see
+		// above): the result has a binder that the renumbering after the
+		// step may give a free number, and the input holds one, or a
+		// replacement holds one its own pattern does not hold (no
+		// put-back).
+		auto has_binder = [](tref x) {
+			return tau::get(x).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::wff_all) || t.is(tau::wff_ex); })
+				!= nullptr;
+		};
+		bool binder = has_binder(in);
+		for (const auto& pr : resolved)
+			binder = binder || has_binder(pr.second);
+		auto refuse = [&](int_t k) -> tref {
+			print_error(code::unsupported_operation,
+				"this substitution puts a variable that select took "
+				"out of its binder (printed b" + std::to_string(k)
+				+ " in its selection) where a binder could capture "
+				"it; put the selection back where it came from with "
+				"subst %1 [%2 / %], or write the expression with a "
+				"variable of your own");
+			return nullptr;
+		};
+		if (binder) {
+			// a pattern that holds k may match one occurrence of it
+			// and leave another to the renumbering: any free k of
+			// the input is refused (a put-back input has none)
+			if (const auto fn = free_numbers(in); !fn.empty())
+				return refuse(*fn.begin());
+			for (const auto& pr : resolved) {
+				const std::set<int_t> keep = free_numbers(pr.first);
+				for (int_t k : free_numbers(pr.second))
+					if (!keep.contains(k)) return refuse(k);
+			}
+		}
+		for (size_t p = 0; p < resolved.size(); ++p) {
+			tref thiz = resolved[p].first, with = resolved[p].second;
 			// only the match side needs the inferred,
 			// type-annotated form (matching is type-id sensitive);
 			// the replacement is left as parsed so an unannotated
@@ -2649,7 +2741,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "a selection is a Tau expression like any other: with a formula at %1,\n"
 		<< "'select 3 %1' stores its third subformula at %2, 'qelim %' eliminates the quantifiers\n"
-		<< "of the selection, and 'subst %1 [%2 / %]' puts the result back into the formula\n";
+		<< "of the selection, and 'subst %1 [%2 / %]' puts the result back into the formula\n"
+		<< "\n"
+		<< "a selected variable whose binder stays behind is free and prints as b1, b2, ...;\n"
+		<< "subst and inst refuse to put it where a binder could capture it, except when\n"
+		<< "putting back the selection it came from (the pattern holds it)\n";
 		break;
 	case tau::ltl_sym: out
 		<< "the ltl command prints the full LTL(ABA) translation pipeline\n"
