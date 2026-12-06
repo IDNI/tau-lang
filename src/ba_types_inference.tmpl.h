@@ -1517,10 +1517,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	std::map<off_signature, std::vector<size_t>>& params,
 	const type_inference_options& options, elim_table<node>* table)
 {
-	std::map<size_t, tref> kept;
+	std::map<size_t, tref> kept, written;
 	bool skip = false;
 	if (table) {
-		n = elim_prepare<node>(n, *table, options.diagnostics, kept, skip);
+		n = elim_prepare<node>(n, *table, options.diagnostics, kept, written,
+			skip);
 		if (!n) return { nullptr, {} };
 		if (skip) return { n, global };
 	}
@@ -1529,6 +1530,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// the ties of types did their work: they are not part of the formula
 	r.first = elim_strip_ties<node>(r.first);
 	r.first = elim_restore<node>(r.first, kept);
+	if (r.first) r.first = elim_put_written<node>(r.first, written);
 	return r;
 }
 

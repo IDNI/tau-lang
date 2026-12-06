@@ -90,7 +90,78 @@ std::vector<elim_def<node>>& elim_pending() {
 	return p;
 }
 
+// While one command of a line is eliminated: a nested inference (a tau
+// constant of the command) sees, of the definitions of the line (those from
+// @p mark on), only the ones written before the command (pos < @p place).
+// What enclosing inferences added before @p mark stays.
+template <NodeType node>
+struct elim_pending_scope {
+	std::vector<elim_def<node>> saved;
+	elim_pending_scope(size_t mark, long place) : saved(elim_pending<node>()) {
+		auto& p = elim_pending<node>();
+		std::vector<elim_def<node>> in_force;
+		for (size_t i = 0; i < p.size(); ++i)
+			if (i < mark || p[i].pos < place) in_force.push_back(p[i]);
+		p = std::move(in_force);
+	}
+	~elim_pending_scope() { elim_pending<node>() = std::move(saved); }
+	elim_pending_scope(const elim_pending_scope&) = delete;
+	elim_pending_scope& operator=(const elim_pending_scope&) = delete;
+};
+
+// The tau constants of @p n parsed now. Typing parses a constant while it
+// types the whole line, where the place of its command is not known; here,
+// inside elim_pending_scope, the nested inference sees the definitions in
+// force at the command. A constant that does not parse is left to typing,
+// which reports it.
+template <NodeType node>
+tref elim_parse_tau_constants(tref n) {
+	using tau = tree<node>;
+	std::map<tref, tref> memo;
+	std::function<tref(tref)> go = [&](tref t) -> tref {
+		if (auto it = memo.find(t); it != memo.end()) return it->second;
+		const auto& x = tau::get(t);
+		tref r = t;
+		if (x.is(tau::ba_constant)) {
+			const size_t type = get_effective_ba_type<node>(t);
+			if (x.data() == 0 && type && is_tau_type<node>(type)) {
+				auto saved_hooks = tau::use_hooks;
+				tau::use_hooks = true;
+				auto parsed = tau::get_ba_constant_from_source(
+					x.first_tree().get_string_id(), type);
+				tau::use_hooks = saved_hooks;
+				if (parsed.has_value() && parsed.value())
+					r = update_tref<node>(parsed.value(), type);
+			}
+		} else {
+			trefs ch;
+			bool changed = false;
+			for (tref c : x.children()) {
+				tref y = go(c);
+				changed |= y != c;
+				ch.push_back(y);
+			}
+			if (changed) r = tau::get(x.value, ch);
+		}
+		memo.emplace(t, r);
+		return r;
+	};
+	return go(n);
+}
+
 namespace elim_detail {
+
+// Whether the command @p c of a line defines a predicate (a definition
+// whose body is a formula).
+template <NodeType node>
+bool is_predicate_command(tref c) {
+	using tau = tree<node>;
+	while (c && !tau::get(c).is(tau::rec_relation)) {
+		if (tau::get(c).children_size() != 1) return false;
+		c = tau::get(c).first();
+	}
+	return c && tau::get(tau::get(c).child(1)).is(tau::wff);
+}
 
 template <NodeType node>
 bool is_atom_nt(size_t nt) {
@@ -968,6 +1039,10 @@ struct eliminator {
 	};
 	std::set<std::string> names;
 	size_t counter = 0;
+	/// Set by select when the call has no definition written before it;
+	/// such calls (the bf nodes) are left unresolved.
+	bool left = false;
+	std::set<tref> unresolved;
 
 	std::string fresh(const std::string& base) {
 		std::string n;
@@ -1020,6 +1095,9 @@ struct eliminator {
 		const elim_def<node>* by_number = nullptr, * by_var = nullptr;
 		std::string var;
 		bool indexed_family = false;
+		// a definition of the function (its name and arity) written
+		// before the call, whatever its offset
+		bool any_before = false;
 		// the definition in force at the place of the call: written
 		// before it, the latest of them (and, at one place, an eliminated
 		// one over a rewrite rule, then the later in the table)
@@ -1032,6 +1110,8 @@ struct eliminator {
 			tref h = unwrap_to_ref<node>(tau::get(d.def).first());
 			if (!h) continue;
 			auto hs = get_function_signature<node>(h);
+			if (std::get<0>(hs) == std::get<0>(sig)
+				&& std::get<2>(hs) == std::get<2>(sig)) any_before = true;
 			if (hs != sig && !(!offs && std::get<0>(hs) == std::get<0>(sig)
 				&& std::get<2>(hs) == std::get<2>(sig))) continue;
 			tref ho = tt(h) | tau::offsets | tt::ref;
@@ -1054,6 +1134,11 @@ struct eliminator {
 		}
 		if (by_number) return match{ by_number, {}, 0 };
 		if (by_var && k && *k >= 0) return match{ by_var, var, *k };
+		// a call before any definition of its function is left as it is
+		// written, unresolved, as a call of a rule written later is: the
+		// command that holds it reports it when it runs, and the rest of
+		// the line runs (6 December, late: each call placed at its use)
+		if (!any_before && !defining) { left = true; return std::nullopt; }
 		// a predecessor before the first index: that value does not exist
 		if (k && *k < 0) return match{ nullptr, {}, *k };
 		if (offs && !k) return std::nullopt;
@@ -1317,7 +1402,12 @@ struct eliminator {
 			ex.cross = true;
 		}
 		ex.paths = elim_reduce<node>(F, r, &table.rules);
-		if (ex.paths.err) { fail(*ex.paths.err); return std::nullopt; }
+		if (ex.paths.err) {
+			LOG_TRACE << "elim: the body formula of " << LOG_FM(ref)
+				<< " is refused: " << LOG_FM(F);
+			fail(*ex.paths.err);
+			return std::nullopt;
+		}
 		return ex;
 	}
 
@@ -1428,7 +1518,8 @@ struct eliminator {
 			if (n.is(tau::bf) && n.children_size() == 1
 				&& n.first_tree().is(tau::bf_ref))
 				if (tref ref = unwrap_to_ref<node>(t); ref
-					&& table.calls(get_function_signature<node>(ref)))
+					&& table.calls(get_function_signature<node>(ref))
+					&& !unresolved.contains(t))
 				{
 					// arguments first: an inner call is one of the
 					// argument's terms
@@ -1509,6 +1600,12 @@ struct eliminator {
 				// defining a recursion: the call stands for a value
 				deferred_value(occ);
 				return atom(replace_occ(w, path, deferred_values[occ]));
+			}
+			// no definition before the call: it stays, the others go
+			if (left && !err) {
+				left = false;
+				unresolved.insert(occ);
+				return atom(w);
 			}
 			return w;
 		}
@@ -1657,7 +1754,14 @@ struct eliminator {
 		in_term = true;
 		auto ex = expand(occ, r, under_q);
 		in_term = was;
-		if (!ex) return b;
+		if (!ex) {
+			if (left && !err) {
+				left = false;
+				unresolved.insert(occ);
+				return term(b);
+			}
+			return b;
+		}
 		const auto& ps = ex->paths.paths;
 		if (!(ps.size() == 1 && ps[0].lits.empty()
 			&& ps[0].leaves.size() == 1) || !ex->named.empty())
@@ -2006,12 +2110,15 @@ std::optional<typename definitions<node>::eliminated_info>
  */
 template <NodeType node>
 tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
-	std::map<size_t, tref>& kept, bool& skip)
+	std::map<size_t, tref>& kept, std::map<size_t, tref>& written,
+	bool& skip)
 {
 	using tau = tree<node>;
 	skip = false;
 	if (!n) return n;
 	auto& defs = definitions<node>::instance();
+	// the definitions of enclosing inferences end here; this line's follow
+	const size_t pending_mark = elim_pending<node>().size();
 	// the places of each definition of a line: the indices of the commands
 	// that write it (a text written twice is one tree, at two places)
 	std::map<tref, std::vector<long>> place;
@@ -2183,8 +2290,22 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		for (tref c : stripped) e.reach(c);
 		trefs out;
 		for (size_t k = 0; k < stripped.size() && !e.err; ++k) {
-			e.cur_pos = at[k];
-			out.push_back(e.run(stripped[k]));
+			// A predicate is stored as written: each command that uses it
+			// is typed again in a specification of the definitions stored
+			// when it runs, where its calls are eliminated, so they reach
+			// the definitions in force at the use. Here it is only
+			// checked, with every definition of the line in force.
+			const bool pred = elim_detail::is_predicate_command<node>(
+				stripped[k]);
+			e.cur_pos = pred ? std::numeric_limits<long>::max() : at[k];
+			// a tau constant of the command sees the definitions of the
+			// line written before it: it is parsed here, at its place
+			elim_pending_scope<node> scope(pending_mark, e.cur_pos);
+			tref c = e.run(stripped[k]);
+			if (pred && c != stripped[k])
+				written[static_cast<size_t>(at[k])] = stripped[k];
+			if (!e.err) c = elim_parse_tau_constants<node>(c);
+			out.push_back(c);
 		}
 		m = tau::get(t.value, out);
 	} else {
@@ -2319,6 +2440,19 @@ tref elim_restore(tref n, const std::map<size_t, tref>& kept) {
 		else if (j < cs.size()) ch.push_back(cs[j++]);
 		else break;
 	}
+	return tau::get(t.value, ch);
+}
+
+/// Puts back, into the typed line @p n (after elim_restore), the predicates
+/// elim_prepare checked in their eliminated form, as written (@p written,
+/// by the index of their command): the REPL stores them so.
+template <NodeType node>
+tref elim_put_written(tref n, const std::map<size_t, tref>& written) {
+	using tau = tree<node>;
+	if (written.empty() || !n) return n;
+	const auto& t = tau::get(n);
+	trefs ch = t.get_children();
+	for (const auto& [i, c] : written) if (i < ch.size()) ch[i] = c;
 	return tau::get(t.value, ch);
 }
 

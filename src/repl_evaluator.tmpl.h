@@ -1502,11 +1502,12 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::string repl_evaluator<BAs...>::eliminated_note(tref def) const {
 	auto* info = definitions<node>::instance().find_eliminated(def);
-	if (!info) return tau::get(def).to_str();
-	// stored as written: its annotations print without the untyped mark
+	// stored as written (an eliminated function, or a predicate that calls
+	// one): its annotations print without the untyped mark
 	std::string text = tau::get(def).to_str();
 	for (size_t p; (p = text.find(":untyped")) != std::string::npos; )
 		text.erase(p, 8);
+	if (!info) return text;
 	// the note is a comment, so that the line reads back as the definition
 	if (!info->result_type) return text + "  # eliminated at its calls; "
 		"its result type is decided at each call";
