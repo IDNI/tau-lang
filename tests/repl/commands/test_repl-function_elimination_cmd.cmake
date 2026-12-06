@@ -426,8 +426,9 @@ add_elim_test(function_elimination-call_of_a_later_definition
 add_elim_test(function_elimination-same_text_under_the_other_mode
 	"overflow off. f(x) := x + {1}:bv[2]. overflow on. f(x) := x + {1}:bv[2]. n f({3}:bv[2])"
 	"%1: 0[\r\n]" REQUIRES bv)
-# B3. The later definition of a function wins, as for rewrite rules, also
-# when the definitions share a line: f calls the second g
+# B3. A call reaches the latest definition written before it, also when
+# the definitions share a line: the call of f, after both definitions of g,
+# reaches the second g
 # (a plain case: with trace on its output has over 100,000 lines, on which
 # the strict pattern of add_elim_test backtracks for ever)
 add_repl_test(function_elimination-later_definition_on_one_line
@@ -440,7 +441,9 @@ add_elim_test(function_elimination-bare_one_divisor
 
 # Design answer (5 December): a call reaches the definition in force at its
 # place in the session text, the latest written before it, in every mode;
-# a run typed as a whole keeps that order. Each sat answers T.
+# a run typed as a whole keeps that order (the comment of
+# later_definition_on_one_line above: the later g is the one in force at the
+# call). Each sat answers T.
 # - inside one run (under `overflow off`, functions with no arithmetic):
 add_repl_test(function_elimination-redefinition_inside_one_run
 	"overflow off. g(x:bv[2]) := x | {0}:bv[2]. sat g({1}:bv[2]) = {1}:bv[2]. g(x:bv[2]) := x | {2}:bv[2]. sat g({1}:bv[2]) = {3}:bv[2]"
@@ -466,3 +469,23 @@ add_multiline_repl_test(function_elimination-redefinition_across_a_mode_change
 	"f(x) := x + {1}:bv[2]"
 	"n f({3}:bv[2])"
 	FAIL_REGEX "%1: [{]|rror|produced no tree" REQUIRES bv)
+
+# Third review of this round: the same text written again is a definition
+# again (one tree, written at two places), on one line and on two
+add_repl_test(function_elimination-same_text_written_again
+	"g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x). sat g({0}:bv[2]) = {3}:bv[2]. g(x:bv[2]) := (x = {0}:bv[2] ? {1}:bv[2] : x). sat g({0}:bv[2]) = {1}:bv[2]. g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x). sat g({0}:bv[2]) = {3}:bv[2]"
+	"%1: T[\r\n].*%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|produced no tree" REQUIRES bv)
+add_multiline_repl_test(function_elimination-same_text_written_again_on_a_later_line
+	"%1: T[\r\n]"
+	"g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x)"
+	"g(x:bv[2]) := (x = {0}:bv[2] ? {1}:bv[2] : x)"
+	"g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x)"
+	"sat g({0}:bv[2]) = {3}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|rror|produced no tree|two values" REQUIRES bv)
+# a rule replaced by a function by cases is one definition in `defs`
+add_multiline_repl_test(function_elimination-defs_lists_a_replaced_rule_once
+	"\\[1\\] g[(]x:bv\\[2\\][)] := [(]x = [{] 0 [}]:bv\\[2\\] [?]"
+	"g(x:bv[2]) := x | {1}:bv[2]"
+	"g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x)"
+	"defs"
+	FAIL_REGEX "\\[2\\] g|rror" REQUIRES bv)

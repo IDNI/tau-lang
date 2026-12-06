@@ -2012,13 +2012,14 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	skip = false;
 	if (!n) return n;
 	auto& defs = definitions<node>::instance();
-	// the place of each definition of a line: the index of its command
-	std::map<tref, long> place;
+	// the places of each definition of a line: the indices of the commands
+	// that write it (a text written twice is one tree, at two places)
+	std::map<tref, std::vector<long>> place;
 	if (tau::get(n).is(tau::cli)) {
 		long i = 0;
 		for (tref c : tau::get(n).children()) {
 			for (tref d : tau::get(c).select_all(
-				is<node, tau::rec_relation>)) place.emplace(d, i);
+				is<node, tau::rec_relation>)) place[d].push_back(i);
 			++i;
 		}
 	}
@@ -2027,10 +2028,10 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	// stored ones, those of the line around a tau constant), as written
 	// later in the session.
 	const bool spec = !tau::get(n).is(tau::cli);
-	auto pos_of = [&](tref d) -> long {
-		if (spec) return std::numeric_limits<long>::max() - 1;
+	auto places_of = [&](tref d) -> std::vector<long> {
+		if (spec) return { std::numeric_limits<long>::max() - 1 };
 		auto it = place.find(d);
-		return it == place.end() ? -1 : it->second;
+		return it == place.end() ? std::vector<long>{ -1 } : it->second;
 	};
 	auto add_family = [&](const off_signature& sig) {
 		if (table.sigs.contains(sig)) return;
@@ -2042,11 +2043,13 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				// a member written as a rule: its result type, read off
 				// its body as for an eliminated one
 				elim_def<node> m{ d, false };
-				m.pos = pos_of(d);
 				if (auto info = elim_check_definition<node>(d,
 					arith_overflow_off, table, nullptr); info)
 					m.result_type = info->result_type;
-				table.defs.push_back(m);
+				for (long p : places_of(d)) {
+					m.pos = p;
+					table.defs.push_back(m);
+				}
 			}
 		for (size_t i = 0; i < defs.size(); ++i) {
 			auto [h, b] = defs[i];
@@ -2070,8 +2073,9 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	std::set<tref> in_definitions;
 	for (tref ds : tau::get(n).select_all(is<node, tau::definitions>))
 		for (tref d : tau::get(ds).children()) in_definitions.insert(d);
-	std::set<tref> mine;
+	std::set<tref> mine, seen;
 	for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>)) {
+		if (!seen.insert(d).second) continue;
 		tref h = unwrap_to_ref<node>(tau::get(d).first());
 		if (!h) continue;
 		// a stored eliminated function, as it comes back in the
@@ -2099,9 +2103,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		auto info = elim_check_definition<node>(d, arith_overflow_off,
 			table, diagnostics);
 		if (!info) return nullptr;
-		table.defs.push_back({ d, true, info->off, info->arith,
-			info->result_type, pos_of(d) });
-		elim_pending<node>().push_back(table.defs.back());
+		for (long p : places_of(d)) {
+			table.defs.push_back({ d, true, info->off, info->arith,
+				info->result_type, p });
+			elim_pending<node>().push_back(table.defs.back());
+		}
 		defs.classified()[d] = *info;
 		mine.insert(d);
 	}
@@ -2116,9 +2122,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				auto info = elim_check_definition<node>(d,
 					arith_overflow_off, table, diagnostics);
 				if (!info) return nullptr;
-				table.defs.push_back({ d, true, info->off, info->arith,
-					info->result_type, pos_of(d) });
-				elim_pending<node>().push_back(table.defs.back());
+				for (long p : places_of(d)) {
+					table.defs.push_back({ d, true, info->off, info->arith,
+						info->result_type, p });
+					elim_pending<node>().push_back(table.defs.back());
+				}
 				defs.classified()[d] = *info;
 				mine.insert(d);
 			}

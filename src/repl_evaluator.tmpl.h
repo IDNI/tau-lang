@@ -1540,19 +1540,26 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// A definition of a head already defined replaces it in place, as
 	// definitions::add does: every spec is assembled from rr_defs, so a
 	// kept old rule would still be applied.
+	// Heads are compared up to types: an eliminated definition is stored
+	// untyped, a rewrite rule typed, and one replaces the other.
+	auto do_untype = [](tref x) { return tau::untype(x); };
+	auto untyped = [&](tref h) {
+		return pre_order<node>(h).apply_unique(do_untype);
+	};
 	size_t idx = 0;
 	while (idx < rr_defs.size() && !same_definition_head<node>(
-		tau::get(rr_defs[idx]->get())[0].get(), t[0].get())) ++idx;
+		untyped(tau::get(rr_defs[idx]->get())[0].get()),
+		untyped(t[0].get()))) ++idx;
 	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
 	else rr_defs[idx] = tau::geth(def);
 	// A function eliminated into formulas at its calls (type inference
 	// said so when it read the line) is stored apart from the rewrite
 	// rules, with the result type its definition gives.
 	auto& defs = definitions<node>::instance();
-	if (auto it = defs.classified().find(def); it != defs.classified().end()) {
+	// (the classification stays: the same text may be written again later
+	// on the line, after another definition of its head)
+	if (auto it = defs.classified().find(def); it != defs.classified().end())
 		defs.add_eliminated(rr_defs[idx], it->second);
-		defs.classified().erase(it);
-	}
 	out << "[" << idx + 1 << "] " << eliminated_note(rr_defs[idx]->get())
 		<< "\n";
 	if (defs.find_eliminated(def)) return;
