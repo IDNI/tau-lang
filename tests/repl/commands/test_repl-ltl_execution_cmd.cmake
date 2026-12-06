@@ -168,6 +168,14 @@ add_ltl_run_test(mealy_strategy_revision_keeps_update_stream
 # prints rationals, never the type's 0 or 1 (bot, top) or an interval.
 set(QLT_NO_POINT ":= bot|:= top|:= [[(]|not executable|unsat")
 
+# qlt values have no size limit. The strategy of this realizable spec keeps
+# halving a gap, and a run of it stopped at step 65 with "Step provider
+# found no solution" when rationals were 64-bit (found by a fuzzer).
+add_ltl_run_test(qlt_points_past_64_bit_rationals
+	"run 80 steps (G ((o2[t]:qlt > {1}:qlt) && ((o1[t-1]:qlt = o2[t]:qlt) || ({0}:qlt > o2[t]:qlt)))) && (G (F ({0}:qlt != o2[t-1]:qlt))).\\nq\\n"
+	"o2\\[79\\]( : [a-z]+)? := "
+	"${QLT_NO_POINT}|Step provider|no solvable|no solution")
+
 # the safety pipeline: a disequality with the previous step
 add_ltl_run_test(qlt_points_safety_disequality
 	"run 3 steps always o1[t]:qlt != o1[t-1]:qlt.\\nq\\n"
@@ -241,3 +249,15 @@ add_multiline_repl_test(ltl_execution-qlt_multi_state_run_no_mixed_type_warning
 	"(o1\\[0\\] := -1.*o1\\[1\\] := 2.*o1\\[2\\] := -1.*o1\\[3\\] := 2|o1\\[0\\] := 2.*o1\\[1\\] := -1.*o1\\[2\\] := 2.*o1\\[3\\] := -1)"
 	STDIN "run 4 steps (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt))).\\nq\\nq\\n"
 	FAIL_REGEX "mix BA types|Error" REQUIRES qlt ltlsynt)
+
+# A past operator over a future one is asked at its start, as the decision
+# reads it: H (F (o1 = i1 && [t = 0])) at step 0 is F (o1 = i1 && [t = 0]),
+# so the run copies i1[0] at step 0, as the run of the F alone does.
+add_multiline_repl_test(ltl_execution_cmd-past_over_future_asked_at_start
+	"o1\\[0\\] := 1.*o1\\[1\\] := .*o1\\[2\\] := "
+	STDIN "i1:bv[1] := in console. o1:bv[1] := out console. run 3 steps H(F(o1[t]:bv[1] = i1[t]:bv[1] && [t = 0])).\\n1\\n0\\n0\\nq\\n"
+	REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_execution_cmd-once_over_future_asked_at_start
+	"o1\\[0\\] := 1.*o1\\[1\\] := .*o1\\[2\\] := "
+	STDIN "i1:bv[1] := in console. o1:bv[1] := out console. run 3 steps O(F(o1[t]:bv[1] = i1[t]:bv[1] && [t = 0])).\\n1\\n0\\n0\\nq\\n"
+	REQUIRES ltlsynt bv)

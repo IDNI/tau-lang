@@ -34,9 +34,10 @@ namespace idni::tau_lang {
 /// decision of an accumulating spec is replaced by one decision per
 /// component, each remembered across steps. On by default (GitHub #92: the
 /// accumulating run of #90 goes from 42 s to 5 s with identical output);
-/// disabled via `api<node>::set_ba_component_factoring(false)`,
-/// `--ba-component-factoring=false`, the REPL option `factoring`, or the
-/// option `ba-component-factoring` (`TAU_BA_COMPONENT_FACTORING`).
+/// disabled via the option `ba-component-factoring`
+/// (`--ba-component-factoring=false`, `set ba-component-factoring false`,
+/// `TAU_BA_COMPONENT_FACTORING`) or
+/// `api<node>::set_ba_component_factoring(false)`.
 inline bool ba_component_factoring = true;
 
 /// How many decided rows of the Tau-BA decision caches (`is_zero`/`is_one`

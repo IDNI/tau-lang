@@ -231,6 +231,16 @@ TEST_SUITE("hsb — basic construction") {
 
 TEST_SUITE("hsb — halfspace pool") {
 
+	// A halfspace has one dimension however it was written: trailing zero
+	// coefficients do not make another constant or another hash.
+	TEST_CASE("trailing zero coefficients are one halfspace") {
+		auto one = make_hs({1.0}, 0.0);
+		auto padded = make_hs({1.0, 0.0}, 0.0);
+		CHECK(one == padded);
+		CHECK(one.content_hash() == padded.content_hash());
+		CHECK(one.root_halfspace().dimension() == 1);
+	}
+
 	using idni::tau_lang::hsb_halfspace_pool;
 
 	// Make a raw halfspace value (not wrapped in an hsb tree).
@@ -1266,7 +1276,7 @@ TEST_SUITE("hsb — parser") {
 	}
 
 	// A zero denominator used to parse as +inf and build an unbounded
-	// half-space; parse_unum yields NaN and build_halfspace refuses it.
+	// half-space; the parser refuses it, naming the zero denominator.
 	// (hsb literals are half-spaces in the `linexpr < 0` form, so the bias
 	// carries the fraction.)
 	// Both sides of a half-space are linear expressions; the tree walk
@@ -1631,6 +1641,26 @@ TEST_SUITE("hsb — dispatcher") {
 		auto h = make_hs({1.0}, 0.0);
 		node_t::constant v{h};
 		CHECK(dispatcher_t::is_syntactic_one(v) == false);
+	}
+
+	// The syntactic tests read the tree only; the semantic ones ask LRA.
+	TEST_CASE("dispatcher is_syntactic_zero of an unnormalized empty set") {
+		gc_fixture gc;
+		using dispatcher_t = node_t::ba;
+		auto lt0 = make_hs({1.0}, 0.0);   // x[0] < 0
+		auto ge1 = make_hs({-1.0}, 1.0);  // x[0] >= 1
+		auto lt1 = make_hs({1.0}, -1.0);  // x[0] < 1
+		auto ge0 = make_hs({-1.0}, 0.0);  // x[0] >= 0
+		node_t::constant v{lt0 & ge1};
+		CHECK(dispatcher_t::is_syntactic_zero(v) == false);
+		auto z = dispatcher_t::is_zero(v);
+		REQUIRE(z.has_value());
+		CHECK(z.value() == true);
+		node_t::constant u{lt1 | ge0};
+		CHECK(dispatcher_t::is_syntactic_one(u) == false);
+		auto o = dispatcher_t::is_one(u);
+		REQUIRE(o.has_value());
+		CHECK(o.value() == true);
 	}
 
 	TEST_CASE("dispatcher is_syntactic_zero for halfspace") {

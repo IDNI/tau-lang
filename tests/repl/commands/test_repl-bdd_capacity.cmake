@@ -13,16 +13,40 @@ add_repl_test(bdd_capacity-overflow_is_no_verdict
 
 # The session goes on after an overflow and nothing computed on the full
 # table is reused: the same query fails again the same way instead of being
-# answered from a cache, and later queries that fit -- a constant already
-# interned, or no sbf at all -- are answered correctly. (The overflow
-# happens while its line is parsed, when sbf constants are built, so the
-# queries go on lines of their own.)
+# answered from a cache. The nodes nothing holds any more are freed, so the
+# later queries are answered: a constant already interned, a constant that
+# needs new nodes, and no sbf at all. (The overflow happens while its line
+# is parsed, when sbf constants are built, so the queries go on lines of
+# their own. An answer met before keeps its history number.)
+set(_bdd_novel "sat {(r1 & r4') | (r2 & r7 & r3') | (r3 ^ r8) | (r5 & r6 & r1')}:sbf != 0")
 set(_bdd_session "${CMAKE_CURRENT_BINARY_DIR}/bdd_capacity_session.tau")
-file(WRITE "${_bdd_session}" "${TAU_BDD_FULL_SAT}\n${TAU_BDD_FULL_SAT}\nsat {x0}:sbf != 0\nsat x = 0 && x != 0\nquit\n")
+file(WRITE "${_bdd_session}" "${TAU_BDD_FULL_SAT}\n${TAU_BDD_FULL_SAT}\nsat {x0}:sbf != 0\n${_bdd_novel}\nsat x = 0 && x != 0\nquit\n")
 add_raw_repl_test(bdd_capacity-session_continues
-	"${TAU_RUN} -S error < ${_bdd_session} 2>&1"
-	"bdd node table exhausted.*bdd node table exhausted.*%1[^:]*: T.*%2[^:]*: F"
-	FAIL_REGEX "%1[^:]*: F")
+	"${TAU_RUN} -S error < \"${_bdd_session}\" 2>&1"
+	"bdd node table exhausted.*bdd node table exhausted.*%1[^:]*: T.*%1[^:]*: T.*%2[^:]*: F"
+	FAIL_REGEX "%1[^:]*: F|exhausted.*exhausted.*exhausted")
+
+# Questions asked after an overflow, whose constants take the ids it freed,
+# get the answers a process that never filled the table gives.
+set(_bdd_questions "${_bdd_novel}
+sat {(a & b) | (a' & c)}:sbf & {b' & c'}:sbf != 0
+valid {(a & b) | (a' & c) | (b & c)}:sbf = {(a & b) | (a' & c)}:sbf
+solve x:sbf = {(p & q) | s'}:sbf
+normalize {(a & b) | (a & b')}:sbf != 0
+sat {d ^ e ^ f ^ g ^ h}:sbf & {d ^ e ^ f ^ g ^ h}:sbf' != 0
+quit
+")
+set(_bdd_answers "%1[^:]*: T[\r\n].*%2[^:]*: F[\r\n].*%3[^:]*: T[\r\n].*x := { p q \\| p q' s' \\| p' s' }:sbf.*%3[^:]*: T[\r\n].*%4[^:]*: F[\r\n]")
+set(_bdd_fresh "${CMAKE_CURRENT_BINARY_DIR}/bdd_capacity_questions.tau")
+file(WRITE "${_bdd_fresh}" "${_bdd_questions}")
+add_raw_repl_test(bdd_capacity-questions_in_a_fresh_process
+	"${TAU_RUN} -S error < \"${_bdd_fresh}\" 2>&1" "${_bdd_answers}")
+set(_bdd_after "${CMAKE_CURRENT_BINARY_DIR}/bdd_capacity_questions_after_overflow.tau")
+file(WRITE "${_bdd_after}" "${TAU_BDD_FULL_SAT}\n${_bdd_questions}")
+add_raw_repl_test(bdd_capacity-questions_after_an_overflow
+	"${TAU_RUN} -S error < \"${_bdd_after}\" 2>&1"
+	"bdd node table exhausted.*${_bdd_answers}"
+	FAIL_REGEX "exhausted.*exhausted")
 
 # The same 17 grouped pairs split in two: the tautology fixing the variable
 # order with pairs 0-8, and pairs 9-16. Each half fits in the node table on

@@ -6,9 +6,10 @@
 // sbf_splitter_one is exercised via the sbf plugin's
 // test_integration-solver-sbf.cpp, and sbf_splitter's middle/lower strategies have direct
 // unit-level coverage in
-// tests/integration/test_integration-splitter.cpp. This file covers the
-// rest: sbf_splitter's upper (default) strategy, and the
-// trivially-no-op simplify_sbf_symbol/simplify_sbf_term helpers.
+// tests/integration/test_integration-splitter.cpp, which also checks that
+// a constant splits with upper when no strategy is named. This file covers
+// the rest: sbf_splitter's upper strategy, and the trivially-no-op
+// simplify_sbf_symbol/simplify_sbf_term helpers.
 
 #include "test_init.h"
 #include "test_Bool_helpers.h"
@@ -63,12 +64,6 @@ TEST_SUITE("sbf_splitter upper strategy") {
 		CHECK_FALSE( is_sbf_zero(s) );
 		CHECK( s != elem );
 		CHECK( (s & elem) == s );
-	}
-
-	TEST_CASE("default splitter_type argument is upper") {
-		sbf_ba elem = parse_sbf_value("a|b");
-		CHECK( sbf_splitter(elem, splitter_type::upper)
-			== sbf_splitter(elem, splitter_type::upper) );
 	}
 }
 
