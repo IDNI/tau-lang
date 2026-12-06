@@ -182,36 +182,47 @@ add_repl_test(program_set-unrealizable_recurrence_is_zero
 # quantified. The option ltl-parameters, which read it universally, is gone.
 set(_masked "{ always (i1[t]:sbf & <:c> = 0) }:tau")
 set(_equal_c "{ always o1[t]:sbf = <:c> }:tau")
-program_set_verdict(parameter_as_in_a_specification
-	"realizable ${_masked}" T)
-program_set_verdict(parameter_read_by_the_program
-	"realizable ${_equal_c}" T)
+# parameter_as_in_a_specification, parameter_read_by_the_program and
+# run_with_a_parameter are controls: devel gives the same answers.
+add_repl_test(program_set-parameter_as_in_a_specification
+	"realizable ${_masked}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-parameter_read_by_the_program
+	"realizable ${_equal_c}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 program_set_verdict(parameter_shared_by_two_leaves
 	"realizable ${_equal_c} & { always o1[t]:sbf != <:c> }:tau" F)
 # The constant outside and inside the block is one symbol: the set is
 # empty exactly when c != 1, which some value satisfies.
 add_repl_test(program_set-parameter_constant_one_some_value
-	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" ": T\n"
+	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" "%1: T\n"
 	NO_TRACE REQUIRES sbf)
 add_repl_test(program_set-parameter_constant_one_fixed_value
-	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0 && <:c>:sbf = 1" ": F\n"
+	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0 && <:c>:sbf = 1" "%1: F\n"
 	NO_TRACE REQUIRES sbf)
+# The description of the constant is the one line `ltl` gives it; the old
+# description and the option's name fail the case.
 add_repl_test(program_set-ltl_names_a_parameter
-	"ltl ${_masked}" "<:c>: an uninterpreted constant, kept in the literals"
-	NO_TRACE REQUIRES ltlsynt sbf)
+	"ltl ${_masked}" "\n *<:c>: an uninterpreted constant, kept in the literals\n"
+	NO_TRACE REQUIRES ltlsynt sbf
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|one value the program chooses|ltl-parameters|<:c>: .*<:c>: ")
+# The removed option is refused, and nothing is set, read or answered.
 add_repl_test(program_set-parameter_option_is_unknown
 	"set ltl-parameters universal" "Unknown option \\(name=ltl-parameters\\)"
-	NO_TRACE NO_FAIL_REGEX)
+	NO_TRACE FAIL_REGEX "ltl-parameters: |%[0-9]+: ")
 add_repl_test(program_set-parameter_option_get_is_unknown
 	"get ltl-parameters" "Unknown option \\(name=ltl-parameters\\)"
-	NO_TRACE NO_FAIL_REGEX)
+	NO_TRACE FAIL_REGEX "ltl-parameters: |%[0-9]+: ")
 add_repl_test(program_set-parameter_option_flag_is_unknown
 	"sat T" "Unknown option \\(name=--ltl-parameters\\)"
-	FLAGS --ltl-parameters universal NO_TRACE NO_FAIL_REGEX)
+	FLAGS --ltl-parameters universal NO_TRACE FAIL_REGEX "%[0-9]+: ")
+# A control (devel writes the same rows): a run of a literal with a
+# parameter chooses its one value before step 0 and writes it at both steps,
+# each once. Nothing constrains the value; the solver gives 0 today, and 1
+# is accepted as well.
 add_multiline_repl_test(program_set-run_with_a_parameter
-	"Execution step: 0\n.*Execution step: 1"
+	"<:c> := 0\n.*Execution step: 0\n.*o1\\[0\\] := 0\n.*Execution step: 1\n.*o1\\[1\\] := 0\n|<:c> := 1\n.*Execution step: 0\n.*o1\\[0\\] := 1\n.*Execution step: 1\n.*o1\\[1\\] := 1\n"
 	STDIN "run 2 steps ${_equal_c}.\\nq\\n"
-	FAIL_REGEX "w_ps[^\n]*:=|unrealizable|not executable" REQUIRES ltlsynt sbf)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c> := .*<:c> := |w_ps[^\n]*:=|unrealizable|not executable|o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := |Execution step: 2"
+	REQUIRES ltlsynt sbf)
 
 # a literal reads its definitions; a constant that holds a term is that term
 program_set_verdict(literal_with_a_definition
