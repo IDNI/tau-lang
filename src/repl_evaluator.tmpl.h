@@ -1393,11 +1393,11 @@ void repl_evaluator<BAs...>::memory_cmd() {
 /** @internal @copydoc repl_evaluator::solver_cmd_arg @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n) const {
+tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const {
 	tref arg = n.value_tree().first();
 	while (tau::get(arg).has_right_sibling())
 		arg = tau::get(arg).right_sibling();
-	return get_any(arg);
+	return as_written ? get_spec_as_written(arg) : get_any(arg);
 }
 
 /** @internal @copydoc repl_evaluator::print_solver_result @endinternal */
@@ -1502,6 +1502,11 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
 	if (!value) return;
+	// An argument that folded to T lost its variables: read it again as
+	// written, so that its identity keeps them (`lgrs x = x` gives x := x).
+	// Only then, so that an argument that cannot be read reports once.
+	if (tau::get(value).equals_T())
+		if (tref written = solver_cmd_arg(n, true); written) value = written;
 	auto res = tau_api::lgrs(value);
 	print_solver_result(res, value);
 }
