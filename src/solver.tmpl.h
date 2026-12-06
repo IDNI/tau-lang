@@ -165,6 +165,24 @@ result<bool> var_free_holds(tref eq) {
 			? tau::build_bf_eq(c.first(), c.second())
 			: tau::build_bf_neq(c.first(), c.second());
 	}
+	// A comparison of a tau constant that does not fold to T or F is
+	// undecided, and so is the solution: either the constant's emptiness
+	// is a condition on an uninterpreted constant that cannot be given
+	// (the tau leaf stays), or rebuilding it put that condition in its
+	// place (no tau leaf left, an atom over the constant instead). Taking
+	// it as holding accepted `A = 0` and `A != 0` together.
+	auto reads_tau_or_constant = [](tref t) {
+		return tau::get(t).find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return (x.is_ba_constant()
+					&& is_tau_type<node>(x.get_ba_type()))
+				|| is_uconst<node>(n); }) != nullptr;
+	};
+	if (!tau::get(v).equals_T() && !tau::get(v).equals_F()
+		&& (reads_tau_or_constant(eq) || reads_tau_or_constant(v)))
+		return r.with_error(code::unsupported_operation,
+			"a comparison of a tau constant is undecided",
+			{{label::value, tau::get(v).to_str()}});
 	return r.with_value(!tau::get(v).equals_F());
 }
 
@@ -882,12 +900,11 @@ result<tref> atomless_coefficient_splitter(tref cte, const solver_options& optio
 	return r.with_value(sr);
 }
 
-// Bad-splitter fallback for a ba_constant coefficient: conjoins a fresh
-// uninterpreted constant into cte (tau_splitter with splitter_type::bad).
-// get_new_uninterpreted_constant's process-wide per-family floor
-// (normalizer.tmpl.h) keeps the minted name globally fresh even though
-// tau_splitter's temporal path only scans the clause it injects into.
-// The caller (atomless_choose_value) still verifies properness itself.
+// Bad-splitter fallback for a ba_constant coefficient: conjoins a test of
+// an output stream the constant does not read into cte (tau_splitter with
+// splitter_type::bad). A tau constant is closed, so the stream needs to be
+// fresh for that constant only. The caller (atomless_choose_value) still
+// verifies properness itself.
 template <NodeType node>
 result<tref> atomless_bad_splitter(tref cte) {
 	using tau = tree<node>;
@@ -1300,8 +1317,27 @@ result<std::optional<tref>> atomless_choose_value(
 	// Defensive re-check: every row must be satisfied by construction above.
 	for (const auto& [c0, c1] : cofactors) {
 		if (!is_and_zero(x, c1)) continue;
-		if (is_and_zero(red_not(x), c0))
+		if (is_and_zero(red_not(x), c0)) {
+			if (failed) return r;
+			if (oversized) {
+				++constant_size_hits;
+				return r.with_value(std::nullopt);
+			}
+			// No row is identically 0, so over an atomless algebra a
+			// value exists (TABA cor. Multivariate-BFs-over); this one
+			// was built wrong, by an operation on the representatives
+			// that broke a Boolean law. A tau value does: the always
+			// parts of a clause share one start, so a conjunction can
+			// start an operand's always part later than it started
+			// alone. Over finite traces `C & ~S`, for the bad split S
+			// of a clause C that ends before its always part starts,
+			// is C again. The caller sees a rejected candidate, as
+			// before; `solve` reads the count and answers unknown.
+			LOG_DEBUG << "The value built for " << LOG_FM(var)
+				<< " fails a row it was built for: " << LOG_FM(x);
+			++unbuilt_value_hits;
 			return r.with_value(std::nullopt);
+		}
 	}
 	if (failed) return r;
 	if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
@@ -2501,9 +2537,19 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
 	const size_t hits = constant_size_hits;
+	const size_t unbuilt = unbuilt_value_hits;
 	auto r = solve_form<node>(form, options);
-	if (r.has_value() || constant_size_hits == hits
-		|| !report_has_code(r.report(), code::unsat)) return r;
+	if (r.has_value() || !report_has_code(r.report(), code::unsat))
+		return r;
+	if (constant_size_hits == hits) {
+		if (unbuilt_value_hits == unbuilt) return r;
+		// a value of a system with a solution failed its check: the
+		// answer is unknown. The unsat verdict of r is left out, or a
+		// caller would still read it as no solution.
+		result<solution<node>> out;
+		return out.with_error(code::solver_error,
+			messages::built_value_failed_its_check);
+	}
 	// a value was given up for its size: the system may have a solution
 	result<solution<node>> out;
 	out.merge(std::move(r));

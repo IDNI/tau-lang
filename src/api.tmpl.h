@@ -2228,6 +2228,34 @@ result<subtree_map<node, tref>> api<node>::solve(
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,
 			"tau_lang::solve returned neither a value nor an error");
 		DBG(assert(r.is_well_formed());)
+		// A value of type tau is built from conjunctions of specifications
+		// whose clause starts are implicit, so it may not mean what the
+		// solver took it to mean: over finite traces the test of step 0
+		// that splits a clause with a lookback is lost in a conjunction,
+		// and the solver gave values that `sat` rejects. A solution with a
+		// value of type tau is checked against the formula, and one that
+		// fails the check, or cannot be checked, is not given (UNKNOWN).
+		// The solution is put in for every occurrence of its variables, so
+		// a formula with a quantifier, whose bound variable may share a
+		// solved variable's name (`fall b (a | b)` beside `b = 1`), is not
+		// checked.
+		if (r.has_value() && !tree<node>::get(a).find_top(
+				is_logical_or_functional_quant<node>)
+			&& std::ranges::any_of(r.value(),
+			[](const auto& kv) {
+				return is_tau_type<node>(find_ba_type<node>(kv.second));
+			}))
+		{
+			auto held = normalize_non_temp<node>(
+				rewriter::replace<node>(a, r.value()));
+			if (!held.has_value() || !held.value()
+				|| !tree<node>::get(held.value()).equals_T())
+			{
+				result<subtree_map<node, tref>> out;
+				return out.with_error(code::solver_error,
+					messages::solution_failed_its_check);
+			}
+		}
 		return r;
 	});
 }
@@ -2310,6 +2338,11 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// Assign the remaps into the global io_context only after every
 		// validation step succeeds, so a failed call leaves it unchanged.
 		auto& ctx = *definitions<node>::instance().get_io_context();
+		// The specification as the caller gave it, before pin_main and
+		// the hooks rebuild it: the values of its uninterpreted constants
+		// are chosen from this text, and a `{ }` block that reads one is
+		// still in it (constant_choice_texts).
+		constant_choice_text_scope<node> choice_text(spec);
 		// Before pin_main rebuilds the spec, whose hooks rewrite the time
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
@@ -2362,6 +2395,12 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
+		// The values of the uninterpreted constants are chosen from the
+		// specification as written, and a `{ }` block that reads one is
+		// still in it: a specification file and the string entry reach
+		// here with nothing folded yet (constant_choice_texts). A caller
+		// that has the text itself (the REPL's run) gave it already.
+		constant_choice_text_scope<node> choice_text(written);
 		// The interpreter would solve such an output and never write it.
 		// As written: the warm-ups pinned below are named this way too, and
 		// any stream: only the prefixes i and o tell an input from an output.

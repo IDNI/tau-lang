@@ -378,9 +378,10 @@ private:
 	/// formula inside a command (`(%1) && T`) replaced by the formula it
 	/// holds, in parentheses, so the formula is read and typed with the
 	/// rest of the command. Nullopt, with the reason printed, when one names
-	/// no entry.
+	/// no entry. @p start is what @p src is read as: a command line, or
+	/// (tau::spec) a tau value a run reads from the console.
 	std::optional<std::string> expand_formula_history_refs(
-		const std::string& src);
+		const std::string& src, size_t start = tau::cli);
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -489,6 +490,19 @@ private:
 
 	/// The history, oldest first.
 	std::vector<history> H;
+	/// For each history entry, the texts it came from as the user wrote
+	/// them: the command that stored it, and the texts of the entries that
+	/// command referred to. A stored result is folded and normalized, in an
+	/// order that follows the session; a `run` of a history reference
+	/// chooses the values of its uninterpreted constants from these texts
+	/// and checks their `{ }` blocks (constant_choice_texts).
+	std::vector<htrefs> H_texts;
+	/// The texts of the command being evaluated: the command as written,
+	/// then the texts of the history entries it refers to.
+	htrefs command_texts_;
+	/// The history entries the command being evaluated names inside a
+	/// formula (expand_formula_history_refs), by position.
+	std::vector<size_t> expanded_history_refs_;
 	/// The session's options.
 	options opt{};
 	// Held as htrefs, not raw trefs: interpreter::step() calls maybe_gc(),

@@ -3062,12 +3062,65 @@ closed. Note that when executing a specification containing uninterpreted consta
 they are currently assigned a default value in a suitable way and the specification
 is then executed with those assignments.
 
-A constant is one value for the whole run, which the program chooses once,
-before the first input. In a specification the game decides, one with a
-liveness part or another full LTL operator, each constant is held in a
-hidden output chosen before step 0 and never written:
+An uninterpreted constant is one symbol for the whole query: inside a
+constant of type tau, at any depth and in the bodies of its definitions, it
+denotes the value it denotes outside. Once that value is fixed, a tau
+constant that reads it is empty or not, so `{ <:c>:sbf != 0 }:tau != 0`
+says `<:c> != 0`, and the formula around the block reads it as that
+condition:
+
+```
+tau> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
+%1: F
+tau> sat { <:c>:sbf != 0 }:tau = 0
+%2: T
+```
+
+A block that reads no stream, no time point and no temporal operator is 1
+when its formula holds at the value of the constant and 0 otherwise, so a comparison that reads it is the case split on
+that formula: `<:c>:tau = { <:c>:tau = 0 }:tau` is unsatisfiable, since the
+block is 1 at `<:c> = 0` and 0 at every other value.
+
+For a block with streams, the condition is computed for the part without
+streams, and
+for a block whose part with streams is nonempty for every value of the
+constant or for none. A block that reads the constant together with
+streams and is nonempty for some values only (`{ always (i1[t]:sbf & <:c> =
+0) }:tau`, nonempty only for `<:c> = 0`) is not supported yet: a decision
+that needs its condition answers `UNKNOWN`, a run whose specification
+keeps such a block is refused before its first step, and an update whose
+block reads a constant the update brings is declined. Neither is a
+condition given where the part with
+streams reads the constant under a path quantifier `A`/`E` or a semantic
+negation, through a complement or union over inputs, or where the
+constant is of type `qlt` beside a temporal operator over streams: there
+the answer is `UNKNOWN` too. Over finite traces (`ltl-semantics finite`)
+an always part is kept whole, since the program may end the trace before
+it starts.
+
+A formula that reads no stream, no time point and no definition, only
+constants, has one value at every step: `U`, `R`, `S` and `T` of such
+operands are their right operand (`T U (<:c>:qlt = {2}:qlt)` is
+`<:c>:qlt = {2}:qlt`), and `φ W ψ` is `φ || ψ`.
+
+A constant is one value for the whole run, which a run fixes once,
+before the first input. A specification the game decides, one with a
+liveness part or another full LTL operator, keeps each constant as one
+symbol: the game is decided for every value of the constants at once, and
+`realizable` asks whether some value lets the system win.
 `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)` is
-unrealizable, since no one value is both 0 and 1.
+unrealizable, since no one value is both 0 and 1. `run` chooses the values
+before the first step, from those the game is won for, prints them
+(`<:c> := ...`) and plays the specification with them.
+The values are chosen with the conditions of the blocks of the
+specification in them: `run` of a specification with
+`{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the least value other
+than 0, `{ 1 }:bv[8]` (over `sbf` the same block leaves no least value,
+and the run is refused). A run reads its inputs and updates at the values
+it has chosen. An input or update whose `{ }` block reads a constant of
+the run is refused, since the block is decided when the input is read,
+before the run's value is put in it; so is an input that reaches a constant
+of the run only through a definition of the session.
 
 ## **Type system**
 
