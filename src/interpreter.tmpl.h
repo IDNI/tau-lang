@@ -259,15 +259,15 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			it->second->reject(stream_pos(time_step));
 			return r;
 		}
-		// An input that reaches a constant of the run only through a
-		// definition of the session (`p(x:sbf) := x = <:c>:sbf.`, then the
-		// input `p(1:sbf).`): its value, parsed with the definition
-		// applied, names the constant, and its text does not. The run
-		// reads its values into the input as written, so the value would
-		// read the constant free (at c = 0 the input is F, and it was read
-		// as T). Refused, and the input is asked for again. A call needs
-		// `(`; a text that names a constant but did not parse as written
-		// is not judged.
+		// An input that reaches a constant of the run through a definition
+		// of the session (`p(x:sbf) := x = <:c>:sbf.`, then the input
+		// `p(1:sbf).`, or `p(1:sbf) && <:c>:sbf = <:c>:sbf.`): the run reads
+		// its values into the input as written, and the call stands for the
+		// definition's body only after that, so the body's constant is
+		// read free (at c = 0 the input is F, and it was read as T).
+		// Refused, and the input is asked for again. A call needs `(`; a
+		// text that names a constant but did not parse as written is not
+		// judged.
 		if (line.find('(') != std::string::npos
 			&& (as_written || line.find('<') == std::string::npos))
 			if (tref c = constant_through_a_definition<node>(
@@ -1009,31 +1009,60 @@ static trefs constants_deep(tref fm) {
 	return out;
 }
 
-// A constant of the run (named in @p run_names) that the parsed value
-// @p value of an input names and its text as written (@p as_written,
-// nullptr for none) does not, in its local definitions neither: the input
-// reaches it through a definition of the session. nullptr when there is
-// none.
+// A constant of the run (named in @p run_names) that an input reaches
+// through a definition of the session; nullptr when there is none.
+// - With its text as written (@p as_written), the definitions of the
+//   session it calls, inside its blocks too, and those they call in turn,
+//   by their signature: one whose body names a constant of the run. The
+//   input's own local definitions are not told apart from the session's
+//   ones of the same signature (such an input is refused).
+// - Without (@p as_written nullptr: its text names no constant), a constant
+//   of the run that its parsed value @p value names: a call brought it.
 template <NodeType node>
 static tref constant_through_a_definition(tref as_written, tref value,
 	const std::vector<std::string>& run_names)
 {
 	using tau = tree<node>;
-	if (run_names.empty() || !value) return nullptr;
-	auto name_of = [](tref c) {
+	if (run_names.empty()) return nullptr;
+	auto of_run = [&](tref c) {
 		tref u = tau::get(c).find_top(is_uconst<node>);
-		return u ? tau::get(u).get_string() : std::string{};
+		return u && std::ranges::find(run_names, tau::get(u).get_string())
+			!= run_names.end();
 	};
-	std::vector<std::string> written;
-	if (as_written)
-		for (tref c : constants_deep<node>(as_written))
-			written.push_back(name_of(c));
-	for (tref c : constants_deep<node>(value)) {
-		const std::string name = name_of(c);
-		if (!name.empty()
-			&& std::ranges::find(run_names, name) != run_names.end()
-			&& std::ranges::find(written, name) == written.end())
-			return c;
+	if (!as_written) {
+		if (value)
+			for (tref c : constants_deep<node>(value))
+				if (of_run(c)) return c;
+		return nullptr;
+	}
+	const auto defs = definitions<node>::instance().get_sym_defs();
+	if (defs.empty()) return nullptr;
+	std::vector<rr_sig> called;
+	trefs todo{ as_written };
+	while (!todo.empty()) {
+		tref fm = todo.back();
+		todo.pop_back();
+		trefs refs = tau::get(fm).select_all(is<node, tau::ref>);
+		if constexpr (pack_has_tau_ba_v<node>)
+			for (tref b : tau::get(fm).select_all([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf) && t.has_child()
+					&& tau::get(tau::trim(n)).is_ba_constant(); }))
+				if (tref main = unpack_tau_constant<node>(b))
+					todo.push_back(main);
+		for (tref ref : refs) {
+			const rr_sig sig = get_rr_sig<node>(ref);
+			if (std::ranges::find(called, sig) != called.end()) continue;
+			called.push_back(sig);
+			for (const auto& [head, body] : defs) {
+				tref h = head->get();
+				if (!tau::get(h).is(tau::ref) || get_rr_sig<node>(h) != sig)
+					continue;
+				for (tref c : constants_deep<node>(body->get()))
+					if (of_run(c)) return c;
+				todo.push_back(body->get());
+			}
+		}
 	}
 	return nullptr;
 }
