@@ -178,6 +178,24 @@ TEST_CASE("qlt: top, bot and bottom are refused as qlt is no Boolean algebra") {
 	}
 }
 
+// An infinite end or part, and the name minf that is kept for an infinity:
+// refused, and no comparison with the ends is advised (a comparison with
+// `{inf}:qlt` is refused itself); `{minf}` was a named point.
+TEST_CASE("qlt: an infinity or minf advises no comparison") {
+	for (std::string src : { "{[inf, inf]}", "{[-inf, -inf]}", "{[0, +inf)}",
+		"{(0, inf) | 5}", "{[minf, minf]}", "{[minf, 0)}", "{minf}" })
+	{
+		CAPTURE(src);
+		auto r = parse_qlt<TAU_PACK_BASE_BAS>(src);
+		REQUIRE_FALSE(r.has_value());
+		std::string said;
+		for (auto& n : r.report().nodes())
+			said += std::string(r.report().str(n.key)) + "\n";
+		CHECK(said.find("compare the point") == std::string::npos);
+		CHECK(said.find("write the point") == std::string::npos);
+	}
+}
+
 TEST_CASE("qlt: dispatcher refuses every interval") {
 	for (std::string src : { "{[0, 1)}", "{(0, 1]}", "{[0, 1]}", "{(0, 1)}",
 		"{[3, 3]}", "{[c, c]}", "{[a, b]}", "{(-inf, +inf)}", "{[-inf, 0]}",

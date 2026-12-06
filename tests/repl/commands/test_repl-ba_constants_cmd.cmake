@@ -383,6 +383,17 @@ add_repl_test(ba_qlt-minf_is_no_named_point
 add_repl_test(ba_qlt-one_point_interval_of_minf_advises_no_point
 	"n {[minf,minf]}:qlt = x:qlt" "A qlt constant holds one rational"
 	NO_TRACE FAIL_REGEX "write the point|%[0-9]+:|Assertion")
+# An interval or a union with an infinite end or part advised comparing the
+# point with the ends, but a comparison with `{inf}:qlt` is refused: the
+# refusal now says that an infinity is no rational, with the qint hint.
+foreach(_s "[inf,inf]" "[-inf,-inf]" "[0,+inf)" "(-inf,0]" "(0, inf) | 5" "[minf,0)")
+	string(MD5 _h "${_s}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-infinite_end_advises_no_comparison_${_h}
+		"n {${_s}}:qlt = x:qlt"
+		"A qlt constant holds one rational, and an infinity is none[.] Use qint for sets of rationals, rays among them[.]"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+endforeach()
 # A union with one of the three words in it, before or after another part:
 # the same refusal (it advised comparing the point with the ends).
 foreach(_u "top | 1/0" "1/2 | bot" "(0, 1) | bottom")
