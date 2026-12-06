@@ -1843,6 +1843,20 @@ struct eliminator {
 			// with a call of an eliminated function is eliminated itself)
 			tref body = t.child(1);
 			if (!tau::get(body).is(tau::wff)) return n;
+			// the parameters with the types the head gives them, so that
+			// a call typed in the mode of its function's definition knows
+			// the types of its arguments
+			tref head = unwrap_to_ref<node>(t.first());
+			std::map<std::string, tref> subst;
+			if (tref pa = head ? tt(head) | tau::ref_args | tt::ref
+				: nullptr; pa)
+				for (tref a : tau::get(pa).children()) {
+					tref p = tau::get(a).first();
+					std::string pn = elim_detail::var_name_of<node>(p);
+					if (!pn.empty()) subst[pn] = p;
+				}
+			tref typed_params = subst.empty() ? body
+				: substitute(body, subst, {}, "", 0);
 			// a predicate stored as written keeps the mode of its
 			// definition: used under the other mode, its calls are
 			// eliminated as calls from its mode, and its body is typed in
@@ -1853,19 +1867,9 @@ struct eliminator {
 			{
 				const bool caller = off;
 				off = *mode;
-				tref b = run(body);
+				tref b = run(typed_params);
 				off = caller;
 				if (err) return n;
-				tref head = unwrap_to_ref<node>(t.first());
-				std::map<std::string, tref> subst;
-				if (tref pa = head ? tt(head) | tau::ref_args | tt::ref
-					: nullptr; pa)
-					for (tref a : tau::get(pa).children()) {
-						tref p = tau::get(a).first();
-						std::string pn = elim_detail::var_name_of<node>(p);
-						if (!pn.empty()) subst[pn] = p;
-					}
-				b = substitute(b, subst, {}, "", 0);
 				size_t pending = 0;
 				tref typed = elim_type_formula<node>(b, *mode, false,
 					pending, diagnostics);
@@ -1878,8 +1882,10 @@ struct eliminator {
 				}
 				return tau::get(t.value, trefs{ t.first(), typed });
 			}
-			tref b = run(body);
-			return b == body ? n : tau::get(t.value, trefs{ t.first(), b });
+			tref b = run(typed_params);
+			// nothing eliminated: the definition as it was
+			if (b == typed_params) return n;
+			return tau::get(t.value, trefs{ t.first(), b });
 		}
 		// a call of an eliminated function read as a formula: it is the
 		// term of a term command (`n f(a)`)

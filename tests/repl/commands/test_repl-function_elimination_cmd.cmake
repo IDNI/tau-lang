@@ -612,3 +612,28 @@ add_multiline_repl_test(function_elimination-call_by_cases_before_any_definition
 	"${_g0}"
 	"sat g({0}:bv[2]) = {3}:bv[2]"
 	FAIL_REGEX "%[0-9]+: F|produced no tree|no definition of" REQUIRES bv)
+# a predicate is typed with the types its head gives its parameters: a call
+# in it of a function defined under `overflow off` types its argument (it
+# was refused: "the call `f(x)` is typed under `overflow off` ...")
+add_multiline_repl_test(function_elimination-predicate_calls_a_function_of_the_other_mode
+	"%[0-9]+: T[\r\n]"
+	"overflow off. f(x:bv[2]) := x + {1}:bv[2]"
+	"overflow on. p(x:bv[2]) := f(x) = {4}:bv[3]. sat p({3}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# a predicate whose parameter has no written type
+add_repl_test(function_elimination-predicate_with_an_untyped_parameter_sees_a_redefined_callee
+	"${_g0}. p(x) := g(x) = {3}:bv[2]. sat p({0}:bv[2]). ${_g1}. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+# controls: a predicate with a conditional term and no call; a predicate
+# that does arithmetic of its own keeps the mode of its definition
+add_repl_test(function_elimination-predicate_with_a_conditional_term
+	"p(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x) = {3}:bv[2]. sat p({0}:bv[2]). sat p({1}:bv[2])"
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_does_its_arithmetic_in_its_mode
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"g(x:bv[2]) := x | {0}:bv[2]"
+	"p(x:bv[2]) := g(x) + {1}:bv[2] = {4}:bv[3]"
+	"overflow on"
+	"sat p({3}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
