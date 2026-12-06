@@ -85,16 +85,57 @@ add_multiline_repl_test(constant_solve-least_bv_below_or_above
 	"<:x> := 0[\r\n].*o\\[0\\] *:= 0[\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[8] = <:x>:bv[8] && (<:x> < {3}:bv[8] || <:x> > {3}:bv[8])).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := |o\\[0\\] *:= [1-9]")
-# above 3 over bv[8]: the least number, 4
-add_multiline_repl_test(constant_solve-least_bv_above
+# above 3 over bv[8]: the least number, 4 (CONTROL: devel gives 4 too)
+add_multiline_repl_test(constant_solve-control_least_bv_above
 	"<:x> := \\{ 4 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 4[\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[8] = <:x>:bv[8] && <:x> > {3}:bv[8]).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := ")
-# below or above 2 over qlt: the solver's simplest point
+# below or above 2 over qlt: the simplest point, 0 (the solver's model gave
+# 2 on devel and in the first round of the rule)
 add_multiline_repl_test(constant_solve-least_qlt_below_or_above
-	"<:x> := \\{ -?[0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= -?[0-9]+(/[0-9]+)?[\r\n]"
+	"<:x> := (0|\\{ 0 \\}:qlt)[\r\n].*o\\[0\\] *:= 0[\r\n]"
 	STDIN "run 1 steps G(o[t]:qlt = <:x>:qlt && (<:x> < {2}:qlt || <:x> > {2}:qlt)).\\nq\\n"
-	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := |<:x> := \\{ 2 \\}")
+	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := ")
+# The simplest rational of an interval: between 1/3 and 1/2 the least
+# denominator is 5, and 2/5 its least numerator (devel and the first round:
+# 5/12, the midpoint).
+add_multiline_repl_test(constant_solve-least_qlt_simplest_of_an_interval
+	"<:x> := \\{ 2/5 \\}:qlt[\r\n].*o\\[0\\] *:= 2/5[\r\n]"
+	STDIN "run 1 steps G(o[t]:qlt = <:x>:qlt && <:x> > {1/3}:qlt && <:x> < {1/2}:qlt).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := ")
+# Lexicographic over qlt: c is written first and takes the simplest value
+# some d allows, 6; d then takes the simplest value between 5 and 6, 11/2
+# (devel and the first round: c = 7, d = 6).
+add_multiline_repl_test(constant_solve-least_qlt_is_lexicographic
+	"<:c> := \\{ 6 \\}:qlt[\r\n]+<:d> := \\{ 11/2 \\}:qlt[\r\n]"
+	STDIN "run 1 steps G(o1[t]:qlt = <:c>:qlt && o2[t]:qlt = <:d>:qlt && <:c> > <:d> && <:d> > {5}:qlt).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|<:c> := .*<:c> := ")
+# The order of the disjuncts decides nothing: q takes 0, the simplest value
+# either disjunct allows, and s the one value left with it, {a} (devel and
+# the first round took q = 1 when its disjunct came first).
+foreach(_tag first second)
+	if(_tag STREQUAL "first")
+		set(_d "(<:q> = {1}:qlt && <:s> = 0) || (<:q> = {0}:qlt && <:s> = {a}:sbf)")
+	else()
+		set(_d "(<:q> = {0}:qlt && <:s> = {a}:sbf) || (<:q> = {1}:qlt && <:s> = 0)")
+	endif()
+	add_multiline_repl_test(constant_solve-least_qlt_whatever_the_order_of_the_disjuncts_${_tag}
+		"<:q> := (0|\\{ 0 \\}:qlt)[\r\n]+<:s> := \\{ a \\}:sbf[\r\n]"
+		STDIN "run 1 steps G(o1[t]:qlt = <:q>:qlt && o2[t]:sbf = <:s>:sbf && (${_d})).\\nq\\n"
+		FAIL_REGEX "${_least_fail}|<:q> := \\{ 1 \\}|<:q> := .*<:q> := "
+		REQUIRES sbf)
+endforeach()
+# The least number above 2^63: past what a 64-bit count holds, found bit by
+# bit, at 64 and at 128 bits (the first round of the rule refused both,
+# "out of range").
+add_multiline_repl_test(constant_solve-least_bv_above_two_to_the_63
+	"<:x> := \\{ 9223372036854775809 \\}:bv\\[64\\][\r\n]"
+	STDIN "run 1 steps G(o[t]:bv[64] = <:x>:bv[64] && <:x> > {9223372036854775808}:bv[64]).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := ")
+add_multiline_repl_test(constant_solve-least_bv_wider_than_64_bits
+	"<:x> := \\{ 36893488147419103231 \\}:bv\\[128\\][\r\n]"
+	STDIN "run 1 steps G(o[t]:bv[128] = <:x>:bv[128] && <:x> > {18446744073709551615}:bv[128] * {2}:bv[128]).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|<:x> := .*<:x> := ")
 # The constants in the order they first appear in the text, not by name:
 # the first written takes 0, the other the least value left, 1.
 add_multiline_repl_test(constant_solve-least_in_the_order_of_the_text
@@ -116,8 +157,9 @@ add_multiline_repl_test(constant_solve-least_sbf_one_of_two_is_refused
 	"${_unordered}"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf || <:c> = {b}:sbf)).\\nq\\n"
 	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
-# a value the condition forces is taken, though not 0
-add_multiline_repl_test(constant_solve-least_sbf_forced_value
+# a value the condition forces is taken, though not 0 (CONTROL: devel takes
+# it too)
+add_multiline_repl_test(constant_solve-control_least_sbf_forced_value
 	"<:c> := \\{ a \\}:sbf[\r\n].*o\\[0\\] *:= a[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> = {a}:sbf).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:c> := .*<:c> := ")
@@ -161,3 +203,12 @@ add_multiline_repl_test(constant_solve-run_input_keeps_its_definitions_at_the_va
 	STDIN "run 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := x != 0. p(<:c>:sbf).\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "no definition applies|o1\\[0\\] *:= 0|o1\\[1\\] *:= 1|rror|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf bv)
+# A history reference: the texts its entry came from come first, then the
+# command as typed (a reference inside a formula is expanded to the printed
+# entry, whose order follows the session). Here a, written first in the
+# entry, takes 0 and z takes 1, although the command writes z before the
+# reference. (A rule to put to the owner; this pins it.)
+add_multiline_repl_test(constant_solve-least_history_entry_texts_come_first
+	"<:a> := 0[\r\n]+<:z> := \\{ 1 \\}:bv\\[2\\][\r\n]"
+	STDIN "n G(o2[t]:bv[2] = <:a>:bv[2] && <:z>:bv[2] != <:a>).\\nrun 1 steps G(o1[t]:bv[2] = <:z>:bv[2]) && \\0451.\\nq\\nq\\n"
+	FAIL_REGEX "${_least_fail}|<:z> := 0")
