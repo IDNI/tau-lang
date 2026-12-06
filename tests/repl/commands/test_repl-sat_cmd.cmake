@@ -698,6 +698,14 @@ add_multiline_repl_test(run_cmd-input_history_reference_is_expanded
 	"o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
 	STDIN "{a}:sbf = {b}:sbf\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "could not decide %1|which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+# The same under `overflow off` (#324), where a reference in a command stays
+# for make_cli to splice as the stored tree: a run's tau input never goes
+# through make_cli, so %1 is refused there and the value asked again; it
+# must not reach the run raw.
+add_multiline_repl_test(run_cmd-input_history_reference_under_overflow_off_is_refused
+	"is not read under `overflow off`[^~]*o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
+	STDIN "{a}:sbf = {b}:sbf\\noverflow off\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nF.\\nT.\\nq\\nq\\n"
+	FAIL_REGEX "could not decide %1|which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
 # A refused member refuses its whole tuple row: the corrected row is read
 # for every member, and o1[0] is 1. The member names the run's constant with
 # another type (tau, the default), which the run refuses; the named values

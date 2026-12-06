@@ -403,7 +403,8 @@ private:
 	/// command, as on devel. Nullopt,
 	/// with the reason printed, when one cannot be used. @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
-	/// reads from the console.
+	/// reads from the console, which make_cli never reads, so there a
+	/// reference that would stay is refused instead.
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
