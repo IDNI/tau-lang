@@ -173,7 +173,6 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);
-	if (partial_out) partial_out->atoms = sol.atoms;
 
 	// Split into maximal top-level conjuncts and pick out the ones whose
 	// atoms are all positional (max-position hoisting); the positional
@@ -182,6 +181,20 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	std::vector<tref> hoist_conjuncts = collect_hoist_conjuncts<node>(fm,
 		sol.atoms, latch_atoms);
 	const bool latch_positional = !latch_atoms.empty();
+
+	// Keep occurrence times in the skeleton. Intern each data proposition
+	// at the step when all its operands exist, sharing it with any ordinary
+	// comparison that reads the same data there.
+	if (observation_delay<node>(fm) > 0) {
+		auto occurrences = std::move(sol.atoms);
+		sol.atoms.clear();
+		for (const auto& [a, name] : occurrences) {
+			const int_t d = observation_delay<node>(a);
+			record_proposition<node>(d ? delay_part<node>(a, d) : a,
+				sol.atoms);
+		}
+	}
+	if (partial_out) partial_out->atoms = sol.atoms;
 
 	// Past operators (S, T) require the ppLTLTT temporal tester encoding
 	// in the default path. ltl_skeleton(), which the propositional fast
