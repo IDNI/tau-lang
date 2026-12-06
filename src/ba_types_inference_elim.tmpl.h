@@ -175,13 +175,25 @@ std::string def_text(tref d) {
 	return str;
 }
 
+// The key of a predicate stored as written (definitions::written_modes):
+// the text of the definition @p d with its head without types, so that the
+// definition as written and as stored (its head typed) have one key.
+template <NodeType node>
+std::string written_key(tref d) {
+	using tau = tree<node>;
+	const auto& t = tau::get(d);
+	return def_text<node>(tau::get(t.value,
+		trefs{ head_without_types<node>(t.first()), t.child(1) }));
+}
+
 // The mode of the definition of @p d when it is a predicate stored as
 // written (definitions::written_modes), or nullopt.
 template <NodeType node>
 std::optional<bool> written_mode(tref d) {
 	const auto& m = definitions<node>::instance().written_modes();
 	if (m.empty()) return std::nullopt;
-	if (auto it = m.find(def_text<node>(d)); it != m.end()) return it->second;
+	if (auto it = m.find(written_key<node>(d)); it != m.end())
+		return it->second;
 	return std::nullopt;
 }
 
@@ -2304,7 +2316,39 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				defs.classified()[d] = *info;
 				mine.insert(d);
 			}
-	if (mine.empty() && table.sigs.empty()
+	// A predicate of a REPL line whose body calls a function with no rule
+	// written for it (none yet, or one eliminated into formulas) is stored
+	// as written, as one whose calls are eliminated is: whether its callee
+	// is written later on its line or on a later line, it is the same
+	// definition and lists the same.
+	auto has_rule = [&](tref ref) {
+		auto sig = get_function_signature<node>(ref);
+		auto same = [&](tref h) {
+			if (!h) return false;
+			auto hs = get_function_signature<node>(h);
+			return std::get<0>(hs) == std::get<0>(sig)
+				&& std::get<2>(hs) == std::get<2>(sig);
+		};
+		for (size_t i = 0; i < defs.size(); ++i)
+			if (same(unwrap_to_ref<node>(defs[i].first->get()))) return true;
+		for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
+			if (!mine.contains(d)
+				&& same(unwrap_to_ref<node>(tau::get(d).first())))
+				return true;
+		return false;
+	};
+	auto calls_without_rule = [&](tref pred) {
+		return tau::get(tau::get(pred).child(1)).find_top([&](tref x) {
+			return tau::get(x).is(tau::bf_ref)
+				&& !has_rule(unwrap_to_ref<node>(x));
+		}) != nullptr;
+	};
+	bool open_predicate = false;
+	if (tau::get(n).is(tau::cli))
+		for (tref c : tau::get(n).children())
+			if (tref pr = elim_detail::predicate_of_command<node>(c); pr
+				&& calls_without_rule(pr)) open_predicate = true;
+	if (mine.empty() && table.sigs.empty() && !open_predicate
 		&& !tau::get(n).find_top(is<node, tau::bf_conditional>)) return n;
 	// take the eliminated definitions out of n
 	const auto& t = tau::get(n);
@@ -2370,10 +2414,10 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			// line written before it: it is parsed here, at its place
 			elim_pending_scope<node> scope(pending_mark, e.cur_pos);
 			tref c = e.run(stripped[k]);
-			if (pred && c != stripped[k]) {
+			if (pred && (c != stripped[k] || calls_without_rule(pred))) {
 				written[static_cast<size_t>(at[k])] = stripped[k];
 				// it keeps the mode of its definition where it is used
-				defs.written_modes()[elim_detail::def_text<node>(pred)]
+				defs.written_modes()[elim_detail::written_key<node>(pred)]
 					= arith_overflow_off;
 			}
 			if (!e.err) c = elim_parse_tau_constants<node>(c);
@@ -2516,15 +2560,30 @@ tref elim_restore(tref n, const std::map<size_t, tref>& kept) {
 }
 
 /// Puts back, into the typed line @p n (after elim_restore), the predicates
-/// elim_prepare checked in their eliminated form, as written (@p written,
-/// by the index of their command): the REPL stores them so.
+/// elim_prepare checked in their eliminated form (@p written, by the index
+/// of their command): the body as written, the head as typed (the types of
+/// its parameters), which the REPL stores.
 template <NodeType node>
 tref elim_put_written(tref n, const std::map<size_t, tref>& written) {
 	using tau = tree<node>;
 	if (written.empty() || !n) return n;
 	const auto& t = tau::get(n);
 	trefs ch = t.get_children();
-	for (const auto& [i, c] : written) if (i < ch.size()) ch[i] = c;
+	// the command @p c with its definition replaced by @p rr
+	std::function<tref(tref, tref)> with_rr = [&](tref c, tref rr) -> tref {
+		if (tau::get(c).is(tau::rec_relation)) return rr;
+		const auto& x = tau::get(c);
+		if (x.children_size() != 1) return c;
+		return tau::get(x.value, trefs{ with_rr(x.first(), rr) });
+	};
+	for (const auto& [i, c] : written) {
+		if (i >= ch.size()) continue;
+		tref as_written = elim_detail::predicate_of_command<node>(c);
+		tref typed = elim_detail::predicate_of_command<node>(ch[i]);
+		if (!as_written || !typed) { ch[i] = c; continue; }
+		ch[i] = with_rr(c, tau::get(tau::get(as_written).value,
+			trefs{ tau::get(typed).first(), tau::get(as_written).child(1) }));
+	}
 	return tau::get(t.value, ch);
 }
 

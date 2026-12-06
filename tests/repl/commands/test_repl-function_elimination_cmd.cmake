@@ -512,10 +512,10 @@ add_multiline_repl_test(function_elimination-constant_sees_the_definitions_befor
 	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
 add_repl_test(function_elimination-constant_and_plain_call_agree
 	"${_g0}. sat g({0}:bv[2]) = {3}:bv[2]. sat { g({0}:bv[2]) = {3}:bv[2] }:tau = 1. ${_g1}. sat g({0}:bv[2]) = {1}:bv[2]"
-	"%1: T[\r\n].*%2: T[\r\n].*%3: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
 add_repl_test(function_elimination-constant_under_off_sees_the_definitions_before_it
 	"overflow off. f(x:bv[2]) := x + {1}:bv[2]. sat { f({1}:bv[2]) = {2}:bv[3] }:tau = 1. f(x:bv[2]) := x + {2}:bv[2]. sat { f({1}:bv[2]) = {3}:bv[3] }:tau = 1"
-	"%1: T[\r\n].*%2: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
 add_multiline_repl_test(function_elimination-constant_under_off_sees_the_definitions_before_it_lines
 	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]"
 	"overflow off"
@@ -628,7 +628,7 @@ add_repl_test(function_elimination-predicate_with_an_untyped_parameter_sees_a_re
 # that does arithmetic of its own keeps the mode of its definition
 add_repl_test(function_elimination-predicate_with_a_conditional_term
 	"p(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x) = {3}:bv[2]. sat p({0}:bv[2]). sat p({1}:bv[2])"
-	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
 add_multiline_repl_test(function_elimination-predicate_does_its_arithmetic_in_its_mode
 	"%[0-9]+: T[\r\n]"
 	"overflow off"
