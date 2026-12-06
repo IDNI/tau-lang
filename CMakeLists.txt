@@ -293,7 +293,7 @@ if(TAU_BUILD_REPL_TESTS)
 	set(TAU_BUILD_EXECUTABLE ON)
 endif()
 
-# The benchmark tests run the tau executable through valgrind.
+# tests/CMakeLists.txt adds the benchmark tests only beside the executable.
 if(TAU_BUILD_BENCHMARK)
 	set(TAU_BUILD_EXECUTABLE ON)
 endif()
@@ -424,7 +424,6 @@ endif()
 # Fine tuning definitions according to build type and options
 #
 if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-	set(TAU_BUILD_BENCHMARK ON)
 	set(TAU_CACHE ON)
 elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
 	set(TAU_BUILD_BENCHMARK OFF)
