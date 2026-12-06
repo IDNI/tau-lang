@@ -879,3 +879,32 @@ add_repl_test(function_elimination-text_before_and_after_reset
 	"g(x:bv[2]) := x | {1}:bv[2]. ${_g0}. reset. g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]. defs"
 	"Session reset.*\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n].*%[0-9]+: T[\r\n].*    \\[1\\] g[(]x[)] := [(]x[|]"
 	FAIL_REGEX "\\[1\\] g[(]x:bv\\[2\\][)] := [(]x[|]|%[0-9]+: F" REQUIRES bv)
+
+# Eighth review of this round: a call is a call of a function eliminated
+# into formulas only where an eliminated definition of its function is in
+# force, as on separate lines
+# 1. a rule member's call as the argument of a function defined later on
+# the line is kept, and so the history entry is the same (\\0451 is %1)
+add_multiline_repl_test(function_elimination-argument_of_a_later_function_is_kept
+	"%[0-9]+: k[(]h\\[0\\][(][{] 0 [}]:bv\\[2\\][)][)] = [{] 2 [}]:bv\\[3\\].*%[0-9]+: F[\r\n]"
+	"overflow off"
+	"h[0](x:bv[2]) := x | {1}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2]). k(h[0]({0}:bv[2])) = {2}:bv[3]. k(x:bv[2]) := x + {1}:bv[2]. h[0](x:bv[2]) := x | {2}:bv[2]. sat \\0451"
+	FAIL_REGEX "%[0-9]+: T|: k[(][{]|${_noerr}" REQUIRES bv)
+# 2. one text after a reset, then the definition that eliminates its family,
+# then the text again: a rule, then eliminated, as on lines
+add_repl_test(function_elimination-text_after_reset_then_its_family
+	"${_g0}. reset. g(x:bv[2]) := x | {1}:bv[2]. ${_g0}. g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]"
+	"Session reset[^%]*\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# 3. a call of a function whose family is eliminated only later on the line
+# is kept in a history entry (\\0451 is %1; g at 0 is 3 at the sat: F)
+add_multiline_repl_test(function_elimination-call_before_its_family_is_eliminated_is_kept
+	"%[0-9]+: F[\r\n]"
+	"k(x:bv[2]) := (x = {1}:bv[2] ? {2}:bv[2] : {0}:bv[2]). g(x:bv[2]) := x | {1}:bv[2]. k(g({0}:bv[2])) = {2}:bv[2]. ${_g0}. sat \\0451"
+	FAIL_REGEX "%[0-9]+: T|${_noerr}" REQUIRES bv)
+# 4. a call of an indexed family before its eliminated definition on the
+# line is unresolved, and the rest of the line runs
+add_multiline_repl_test(function_elimination-indexed_call_before_its_family_is_eliminated
+	"unresolved function or predicate symbol.*%[0-9]+: T[\r\n]"
+	"overflow off"
+	"h[0](x:bv[2]) := x | {1}:bv[2]. sat h[1]({0}:bv[2]) = {2}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2]). sat h[1]({0}:bv[2]) = {2}:bv[2]"
+	FAIL_REGEX "cannot be unrolled|produced no tree|%[0-9]+: F" REQUIRES bv)

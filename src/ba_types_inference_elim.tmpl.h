@@ -1286,17 +1286,41 @@ struct eliminator {
 	}
 
 	// Whether the call @p call_bf (written in the command, at depth 0) is
-	// left to its rule: its definition in force is a rewrite rule. A dry run
-	// of select: what it records is put back.
+	// left: its definition in force is a rewrite rule, or it has none (left
+	// unresolved). A dry run of select: what it records is put back.
 	bool left_to_rule(tref call_bf) {
 		tref ref = unwrap_to_ref<node>(call_bf);
 		if (!ref || depth != 0 || defining) return false;
 		const auto saved_err = err;
 		const bool saved_left = left, saved_deferred = deferred;
+		left = false;
 		auto m = select(ref);
-		const bool r = m && m->def && !m->def->eliminated;
+		const bool r = (m && m->def && !m->def->eliminated) || (!m && left);
 		err = saved_err, left = saved_left, deferred = saved_deferred;
 		return r;
+	}
+
+	// Whether a call of signature @p s is a call of a function eliminated
+	// into formulas here: an eliminated definition of its family is in
+	// force at the place (written before it, after a reset before it). A
+	// family eliminated only later on the line is not, as it is not on a
+	// separate line written before that definition.
+	bool calls_here(const off_signature& s) const {
+		if (!table.calls(s)) return false;
+		// a definition being checked calls its own family, whose
+		// definitions are not in the table yet
+		if (defining) return true;
+		for (const auto& e : table.defs) {
+			if (!e.eliminated || e.pos >= cur_pos || e.pos < floor) continue;
+			tref h = unwrap_to_ref<node>(tau::get(e.def).first());
+			if (!h) continue;
+			auto hs = get_function_signature<node>(h);
+			if (hs == s || (std::get<1>(s) == 0
+				&& std::get<0>(hs) == std::get<0>(s)
+				&& std::get<1>(hs) == 1 && std::get<2>(hs) == std::get<2>(s)))
+				return true;
+		}
+		return false;
 	}
 
 	// @p t with the variables of @p subst (by name) replaced by their
@@ -1688,7 +1712,7 @@ struct eliminator {
 			if (n.is(tau::bf) && n.children_size() == 1
 				&& n.first_tree().is(tau::bf_ref))
 				if (tref ref = unwrap_to_ref<node>(t); ref
-					&& table.calls(get_function_signature<node>(ref))
+					&& calls_here(get_function_signature<node>(ref))
 					&& !unresolved.contains(t))
 				{
 					// arguments first: an inner call is one of the
@@ -2040,7 +2064,7 @@ struct eliminator {
 		if (t.is(tau::wff) && t.children_size() == 1
 			&& t.first_tree().is(tau::wff_ref))
 			if (tref ref = unwrap_to_ref<node>(n); ref
-				&& table.calls(get_function_signature<node>(ref)))
+				&& calls_here(get_function_signature<node>(ref)))
 			{
 				tref b = tau::get(tau::bf, tau::get(tau::bf_ref, ref));
 				tref r = term(b);
@@ -2051,7 +2075,7 @@ struct eliminator {
 			return atom(n);
 		if (t.is(tau::bf)) return term(n);
 		// a call standing for a term command's argument
-		if (t.is(tau::ref) && table.calls(get_function_signature<node>(n))) {
+		if (t.is(tau::ref) && calls_here(get_function_signature<node>(n))) {
 			tref b = tau::get(tau::bf, tau::get(tau::bf_ref, n));
 			tref r = term(b);
 			return r == b ? n : r;
@@ -2485,9 +2509,13 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		}
 		defs.classified_places().erase(d);
 		const long r = reset_of(d);
-		if (!elim_is_eliminated<node>(d, arith_overflow_off,
-			r == std::numeric_limits<long>::min() ? table : after_reset(r)))
-		{
+		// a member of a family eliminated by another of its definitions is
+		// judged place by place below (the families of the rules), not
+		// here at every place of its text: its own family does not count
+		elim_table<node> judge = r == std::numeric_limits<long>::min()
+			? table : after_reset(r);
+		if (!spec) judge.sigs.erase(get_function_signature<node>(h));
+		if (!elim_is_eliminated<node>(d, arith_overflow_off, judge)) {
 			defs.classified().erase(d);
 			if (!tau::get(tau::get(d).child(1)).is(tau::wff))
 				table.rules.push_back(d);
