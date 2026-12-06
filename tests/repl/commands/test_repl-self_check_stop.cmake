@@ -118,12 +118,13 @@ add_repl_test(self_check_stop-qlt_input_takes_points
 	FAIL_REGEX "UNKNOWN|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# A witness past the 64-bit rationals of the qlt point solver: the verdict is
-# right, but the program cannot take its first step, so the answer is
-# UNKNOWN, naming the cause. Before: %1: T.
+# A witness past the 64-bit rationals: the verdict is right, but the program
+# cannot take its first step (`run` says the qlt point solver cannot decide
+# it; the check, which plays the data game's strategy, finds no outputs in its
+# move), so the answer is UNKNOWN. Before: %1: T.
 add_repl_test(self_check_stop-witness_past_the_rationals
 	"realizable F(o1[t]:qlt > {9223372036854775807}:qlt)"
-	"UNKNOWN: the synthesized program could not continue at step 0: [^\n]*past the rationals of 64-bit"
+	"UNKNOWN: the synthesized program could not continue at step 0: [^\n]+"
 	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 

@@ -225,8 +225,9 @@ inline std::string failure_text(const report& rep) {
  * each top-level clause on the trace.
  *
  * Each input of a step takes `0` or `1` of its type (a qlt input the
- * point), drawn with a fixed seed, so a check is repeatable. A clause starts at its deepest lookback,
- * the `always` clauses at the deepest of theirs (README "Lookback
+ * point), drawn with a fixed seed, so a check is repeatable. A clause
+ * starts at its deepest lookback, the `always` clauses at the deepest of
+ * theirs (README "Lookback
  * initialization").
  *
  * A run that stops before @p steps steps is a finding of its own: the
