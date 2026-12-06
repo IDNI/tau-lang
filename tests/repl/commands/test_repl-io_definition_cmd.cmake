@@ -49,7 +49,7 @@ add_raw_repl_test(io_definition_cmd-rejected_update_keeps_every_output_file
 	NO_FAIL_REGEX REQUIRES hostfs bv)
 
 add_raw_repl_test(io_def_reserved_prefix-spec_file
-	"d=$(mktemp -d) && printf 'w_1 : bv[8] := out console.\\nalways w_1[t] = {7}:bv[8].\\n' > $d/s.tau && ${TAU_RUN} $d/s.tau < /dev/null; r=$?; rm -rf $d; echo exit=$r"
+	"d=$(mktemp -d) && printf 'w_1 : bv[8] := out console.\\nalways w_1[t] = {7}:bv[8].\\n' > \"$d/s.tau\" && ${TAU_RUN} \"$d/s.tau\" < /dev/null; r=$?; rm -rf \"$d\"; echo exit=$r"
 	"reserved internal prefix.*exit=1" NO_FAIL_REGEX REQUIRES hostfs bv)
 
 # An update whose new input cannot be opened is rejected and leaves the file

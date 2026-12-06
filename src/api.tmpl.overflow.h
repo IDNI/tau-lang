@@ -38,7 +38,23 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		return t.has_child() && (t[0].is_ba_constant()
 			|| t[0].is(tau::bf_t) || t[0].is(tau::bf_f));
 	};
+	// the names of the variables the quantifiers of spec bind
+	std::set<tref> bound;
+	for (tref q : tau::get(spec).select_all(
+		is_logical_or_functional_quant<node>))
+			if (tref v = tau::get(q).first(); v && tau::get(v).has_child())
+				bound.insert(tau::get(v).first());
+	auto reads_bound = [&](tref n) {
+		return tau::get(n).find_top([&](tref m) {
+			const auto& t = tau::get(m);
+			return t.is(tau::variable) && t.has_child()
+				&& bound.contains(t.first());
+		}) != nullptr;
+	};
 	for (tref atom : tau::get(spec).select_all(is_atomic_fm<node>)) {
+		// The checks below conjoin the atom with spec outside every
+		// binder, where a variable bound above the atom would be free.
+		if (!bound.empty() && reads_bound(atom)) continue;
 		for (tref op : tau::get(atom).select_all(is<node>({ tau::bf_sub,
 			tau::bf_div, tau::bf_mod, tau::bf_shl })))
 		{
@@ -56,8 +72,14 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				break;
 			case tau::bf_div:
 			case tau::bf_mod:
-				if (is_constant(b)) break;
 				cond = tau::build_bf_eq_0(b);
+				// a constant divisor is a case only when it is 0
+				if (is_constant(b) && !tau::get(b).equals_0()
+					&& !tau::get(cond).equals_T())
+				{
+					cond = nullptr;
+					break;
+				}
 				sym = o.get_type() == tau::bf_div ? " / " : " % ";
 				what = o.get_type() == tau::bf_div
 					? "the divisor is 0, where the quotient is the "
@@ -140,6 +162,26 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 		"sequence reaches χ; the programs for which some input sequence "
 		"reaches χ are `{ always !χ }:tau'`, decided with "
 		"`sat { always !χ }:tau' != 0`");
+}
+
+/** @internal @copydoc api::add_free_variable_warning @endinternal */
+template <NodeType node>
+void api<node>::add_free_variable_warning(const free_variable_reading& read,
+	result<bool>& r, bool universal)
+{
+	if (read.empty()) return;
+	std::string list, uconsts;
+	for (const auto& [name, constant] : read) {
+		if (!list.empty()) list += ", ", uconsts += ", ";
+		list += name, uconsts += "<" + constant + ">";
+	}
+	r.warning((read.size() == 1
+			? "the free variable " + list + " is read as the "
+				"uninterpreted constant " + uconsts
+			: "the free variables " + list + " are read as the "
+				"uninterpreted constants " + uconsts)
+		+ ", " + (universal ? "universally" : "existentially")
+		+ " quantified from the outside");
 }
 
 } // namespace idni::tau_lang

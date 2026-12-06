@@ -335,3 +335,18 @@ TEST_SUITE("ocltl runtime witness decode (Gate 0): randomized cases") {
 	TEST_CASE("random case 2 (k=9, seed=2002)") { run_random_case(2002, 9); }
 	TEST_CASE("random case 3 (k=11, seed=3003)") { run_random_case(3003, 11); }
 }
+
+TEST_SUITE("ocltl runtime witness: refusals") {
+
+	// "b = 1" and "b = a[0]" disagree where a[0] is 0: no value meets both.
+	TEST_CASE("two asserted atoms that disagree give an error") {
+		std::vector<sbf_t> a{ sbf_var("x") };
+		std::vector<ocltl_target_atom> atoms{
+			{ ocltl_target_none, true, true }, // = {T.}
+			{ 0, false, true },                // = a[0]
+		};
+		auto b = ocltl_decode_witness<sbf_t, node_t>(a, atoms);
+		CHECK(b.has_error());
+	}
+}
+
