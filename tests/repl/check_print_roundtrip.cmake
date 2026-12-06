@@ -40,11 +40,13 @@
 #              [-DRECORD=1] -P this
 # (lines FIRST to LAST, 1-based, of the corpus without its comment lines;
 # RECORD prints the observed symptoms of every line instead of failing).
+# cmake -DSELFTEST=1 -P this reads printed outputs of a Release and of a
+# Devel build, written below, and needs no tau.
 # A CMake script, so the case needs no shell. List commands are avoided: a
 # formula holds brackets and semicolons are not expected, but CMake's list
 # commands do not leave brackets alone.
 cmake_minimum_required(VERSION 3.22.1)
-if(NOT TAU OR NOT CORPUS)
+if(NOT SELFTEST AND (NOT TAU OR NOT CORPUS))
 	message(FATAL_ERROR "usage: -DTAU=<tau> -DCORPUS=<tsv>")
 endif()
 if(NOT FIRST)
@@ -59,34 +61,48 @@ string(ASCII 27 _rt_esc)
 # intern other names, binders, constants and streams first.
 set(_rt_unrelated "ex y all z (y & z' = 0 && w x v = 0). n (b c d = 0 || e f = 0) && ex u u = q. all k:sbf (k = 0 || k != 0). dnf (s | t) r = 0 && G (o3[t] = 1). n ex a:bv[2] (a + { 1 }:bv[2] = c:bv[2]).")
 
-# rt_run(prefix "<flags>" line): runs tau on the command line and sets
+# rt_parse(prefix rc out err line): reads what tau printed for the command
+# line (exit status rc, standard output out, error output err) and sets
 #   <prefix>_ok    TRUE when it exited 0 and printed no error
 #   <prefix>_n     the number of results, <prefix>_1 ... their texts: a
-#                  history entry `%N: text`, or the core line after
-#                  `unrealizable core:`; a result followed by a line of its
-#                  own (a continuation) makes _ok FALSE
+#                  history entry `%N: text`, the core line after
+#                  `unrealizable core:`, or the core that a trailing
+#                  unrealizable_core prints as a line of its own; a result
+#                  followed by a line of its own (a continuation) makes _ok
+#                  FALSE
 #   <prefix>_why   what was wrong, for the report
-function(rt_run prefix flags line)
-	separate_arguments(_f UNIX_COMMAND "${flags}")
-	execute_process(COMMAND "${TAU}" --benchmarks false --error-quits
-			${_f} -e "${line}"
-		RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err
-		TIMEOUT 120)
+# A Devel build prints the tree of each command and of its result (a line
+# `tree: ...` or `result tree: ...`, lines indented by tabs, an empty line);
+# a Release build does not. Those trees are removed first, so that both
+# builds are read alike.
+function(rt_parse prefix rc out err line)
 	set(_ok TRUE)
 	set(_why "")
-	if(NOT _rc STREQUAL "0")
+	if(NOT rc STREQUAL "0")
 		set(_ok FALSE)
-		set(_why "exit ${_rc}")
+		set(_why "exit ${rc}")
 	endif()
-	string(REPLACE "${_rt_esc}" "" _clean "${_out}\n${_err}")
-	string(REGEX REPLACE "\\[[0-9;]*m" "" _clean "${_clean}")
+	string(REPLACE "${_rt_esc}" "" _o "${out}")
+	string(REGEX REPLACE "\\[[0-9;]*m" "" _o "${_o}")
+	# each tree with the end of its last line; the empty line after it
+	# then ends the line before the tree
+	string(REGEX REPLACE "\n(result )?tree: [^\n]*(\n\t[^\n]*)*\n" ""
+		_o "\n${_o}")
+	string(SUBSTRING "${_o}" 1 -1 _o)
+	string(REPLACE "${_rt_esc}" "" _e "${err}")
+	string(REGEX REPLACE "\\[[0-9;]*m" "" _e "${_e}")
+	set(_clean "${_o}\n${_e}")
 	if(_clean MATCHES "(^|\n)[^\n]*([Ee]rror|Unexpected|refused|failed)[^\n]*")
 		set(_ok FALSE)
 		string(STRIP "${CMAKE_MATCH_0}" _m)
 		set(_why "${_why} `${_m}`")
 	endif()
-	string(REPLACE "${_rt_esc}" "" _o "${_out}")
-	string(REGEX REPLACE "\\[[0-9;]*m" "" _o "${_o}")
+	# a trailing unrealizable_core prints its core as lines of their own,
+	# right after the last result of the commands before it
+	set(_core FALSE)
+	if(line MATCHES "unrealizable_core [^.]*$")
+		set(_core TRUE)
+	endif()
 	set(_rest "\n${_o}\n")
 	set(_n 0)
 	set(_bare "")
@@ -106,7 +122,7 @@ function(rt_run prefix flags line)
 		set(_is FALSE)
 		# unrealizable_core prints its core as a line of its own
 		if(_ln MATCHES "^[^\t%\[ ]" AND NOT _ln MATCHES
-				"^(tree:|unrealizable core:|no counter-strategy|Quit)")
+				"^(unrealizable core:|no counter-strategy|Quit)")
 			set(_bare "${_ln}")
 		endif()
 		if(_ln MATCHES "^%[0-9]+(/%[-0-9]*)?: (.*)$")
@@ -126,26 +142,53 @@ function(rt_run prefix flags line)
 		if(_is)
 			math(EXPR _n "${_n} + 1")
 			set(${prefix}_${_n} "${_text}" PARENT_SCOPE)
-			# the line after a result belongs to the next answer, a dump
-			# of a Devel build, or is empty; anything else continues it
+			# the line after a result belongs to the next answer or is
+			# empty; anything else continues it, but for the core of a
+			# trailing unrealizable_core after the last result
 			math(EXPR _q "${_e} + 1")
 			string(SUBSTRING "${_rest}" ${_q} -1 _after)
-			if(_after MATCHES "^([^\n]+)" AND NOT CMAKE_MATCH_1 MATCHES
-					"^(%|tree:|unrealizable core:|\\[|no counter-strategy|Quit)")
+			set(_next "")
+			if(_after MATCHES "^([^\n]+)")
+				set(_next "${CMAKE_MATCH_1}")
+			endif()
+			if(_core AND NOT _after MATCHES "\n%[0-9]+(/%[-0-9]*)?: ")
+				set(_next "")
+			endif()
+			if(NOT _next STREQUAL "" AND NOT _next MATCHES
+					"^(%|unrealizable core:|\\[|no counter-strategy|Quit)")
 				set(_ok FALSE)
-				set(_why "${_why} continuation `${CMAKE_MATCH_1}`")
+				set(_why "${_why} continuation `${_next}`")
 			endif()
 		endif()
 	endwhile()
 	# the core of unrealizable_core, the last command of its line, is its
 	# last result
-	if(NOT _bare STREQUAL "" AND line MATCHES "unrealizable_core [^.]*$")
+	if(NOT _bare STREQUAL "" AND _core)
 		math(EXPR _n "${_n} + 1")
 		set(${prefix}_${_n} "${_bare}" PARENT_SCOPE)
 	endif()
 	set(${prefix}_n ${_n} PARENT_SCOPE)
 	set(${prefix}_ok ${_ok} PARENT_SCOPE)
 	set(${prefix}_why "${_why}" PARENT_SCOPE)
+endfunction()
+
+# rt_run(prefix "<flags>" line): runs tau on the command line and sets
+# what rt_parse sets
+function(rt_run prefix flags line)
+	separate_arguments(_f UNIX_COMMAND "${flags}")
+	execute_process(COMMAND "${TAU}" --benchmarks false --error-quits
+			${_f} -e "${line}"
+		RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err
+		TIMEOUT 120)
+	rt_parse(_p "${_rc}" "${_out}" "${_err}" "${line}")
+	foreach(_v ok n why)
+		set(${prefix}_${_v} "${_p_${_v}}" PARENT_SCOPE)
+	endforeach()
+	if(_p_n GREATER 0)
+		foreach(_k RANGE 1 ${_p_n})
+			set(${prefix}_${_k} "${_p_${_k}}" PARENT_SCOPE)
+		endforeach()
+	endif()
 endfunction()
 
 # The text @p in with the names bound by all, ex, fall and fex replaced by
@@ -196,6 +239,44 @@ function(rt_cmd out path fm)
 		set(${out} "${path} ${fm}" PARENT_SCOPE)
 	endif()
 endfunction()
+
+# The self-test: rt_parse reads what both builds print alike. A Release
+# build prints the core of a trailing unrealizable_core right after the
+# result before it, which is no continuation of that result (the Devel
+# build hid this: the tree of the command came in between).
+if(SELFTEST)
+	set(_core "(bv[2]) 1:bv[1] != { 1 }:bv[2]")
+	set(_ucore "unrealizable_core (bv[2])1:bv[1]!={1}")
+	set(_tree "tree: history_store_cmd\n\twff\n\t\tbf_eq :untyped\n\n")
+	# rt_expect(what line out ok n last): rt_parse of out, printed for the
+	# command line, answers ok, n results, the last one being last
+	function(rt_expect what line out ok n last)
+		rt_parse(_x 0 "${out}" "" "${line}")
+		set(_got "${_x_ok} ${_x_n}")
+		if(_x_n GREATER 0)
+			string(APPEND _got " `${_x_${_x_n}}`")
+		endif()
+		set(_want "${ok} ${n} `${last}`")
+		if(NOT _got STREQUAL _want)
+			message(SEND_ERROR "self-test ${what}: read as ${_got}${_x_why}, expected ${_want}")
+		else()
+			message(STATUS "self-test ${what}: ${_got}${_x_why}")
+		endif()
+	endfunction()
+	rt_expect("core after a result, Release" "n x = 0. ${_ucore}"
+		"%1: x = 0\n${_core}\n\n" TRUE 2 "${_core}")
+	rt_expect("core after a result, Devel" "n x = 0. ${_ucore}"
+		"tree: normalize_cmd\n\tnormalize_sym\n\tspec\n\n${_tree}result tree: wff\n\tbf_eq :untyped\n\n%1: x = 0\ntree: unrealizable_core_cmd\n\tunrealizable_core_sym\n\n${_core}\n\n"
+		TRUE 2 "${_core}")
+	rt_expect("core alone" "${_ucore}" "${_core}\n\n" TRUE 1 "${_core}")
+	rt_expect("continuation, Release" "x = 0. y = 0"
+		"%1: x = 0\nleft over\n%2: y = 0\n\n" FALSE 2 "y = 0")
+	rt_expect("continuation, Devel" "x = 0. y = 0"
+		"${_tree}%1: x = 0\nleft over\n${_tree}%2: y = 0\n\n" FALSE 2 "y = 0")
+	rt_expect("continuation before a core" "x = 0. y = 0. ${_ucore}"
+		"%1: x = 0\nleft over\n%2: y = 0\n${_core}\n\n" FALSE 3 "${_core}")
+	return()
+endif()
 
 file(READ "${CORPUS}" _corpus)
 string(APPEND _corpus "\n")
