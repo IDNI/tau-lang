@@ -251,7 +251,7 @@ foreach(_order "a b c d" "b a c d")
 		string(APPEND _primer "n {${_n}}:sbf.\\n")
 	endforeach()
 	add_multiline_repl_test(constant_solve-same_answer_after_names_${_tag}
-		"%5: T[\r\n]"
+		"<:x> := \\{ b \\}:sbf[\r\n].*<:x2> := 0[\r\n].*<:x3> := 0[\r\n].*<:x4> := 0[\r\n].*<:x5> := 0[\r\n].*%5: T[\r\n]"
 		STDIN "${_primer}set ltl-propositions atoms\\nrealizable ${_five}.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%5: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt sbf bv)
@@ -275,11 +275,11 @@ foreach(_w 2 8)
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
 endforeach()
-# A constant of a modular type wider than 8 bits is not read bit by bit:
-# the formula regions decide the game, as without class conditions, and do
-# so as before (bit conditions over bv[16] took some 60 s; no time limit is
-# tested).
-add_repl_test(constant_solve-wide_modular_constant_is_quick
+# CONTROL: a constant of a modular type wider than 8 bits is not read bit by
+# bit; the formula regions decide the game, as without class conditions.
+# The case pins the answer only: bit conditions over bv[16] gave T too, in
+# some 60 s, and no time limit is tested.
+add_repl_test(constant_solve-control_wide_modular_constant
 	"realizable G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16])"
 	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
 # A history reference: the texts its entry came from come first, then the
@@ -291,3 +291,25 @@ add_multiline_repl_test(constant_solve-least_history_entry_texts_come_first
 	"<:a> := 0[\r\n]+<:z> := \\{ 1 \\}:bv\\[2\\][\r\n]"
 	STDIN "n G(o2[t]:bv[2] = <:a>:bv[2] && <:z>:bv[2] != <:a>).\\nrun 1 steps G(o1[t]:bv[2] = <:z>:bv[2]) && \\0451.\\nq\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:z> := 0")
+
+# A game with a dense order (o1 over qlt, its relations in the BDD) beside a
+# condition on a constant: the step's quantifier read the condition's
+# variable as a relation past the last one, and the class branch's
+# 21d224109 crashed (segmentation fault); the named values alone answer.
+set(_qc "G(o1[t]:qlt > {1}:qlt) && G(o2[t]:sbf = <:x>:sbf) && F(o2[t]:sbf = {a}:sbf)")
+add_repl_test(constant_solve-order_stream_beside_a_constant_condition
+	"realizable ${_qc}" "<:x> := \\{ a \\}:sbf[\r\n].*%1: T[\r\n]"
+	FAIL_REGEX "%1: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt sbf qlt)
+add_multiline_repl_test(constant_solve-run_order_stream_beside_a_constant_condition
+	"<:x> := \\{ a \\}:sbf[\r\n].*o1\\[1\\] *:= [^\r\n]+[\r\n]"
+	STDIN "run 2 steps ${_qc}.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |UNKNOWN|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt sbf qlt)
+# CONTROL: two bv[8] constants, or one read by several streams, are more
+# bits than the code game takes (max_constant_bits in all, one stream):
+# the formula regions decide, as on the named values (with the bits, 30 to
+# 90 s; the answer is pinned, not the time).
+add_repl_test(constant_solve-control_two_byte_constants
+	"realizable G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8])"
+	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
