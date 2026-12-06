@@ -73,6 +73,38 @@ inline sbf_ba normalize_sbf(const sbf_ba& elem) { return elem; }
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_sbf(const std::string& src);
+/**
+ * @brief The atoms (variables) @p x depends on, in the canonical order of
+ * sbf atoms: by name (canonical_var_less in bdd_canonical.h).
+ */
+inline std::vector<int_t> sbf_canonical_atoms(const sbf_ba& x) {
+	return canonical_vars(x);
+}
+
+/**
+ * @brief The clauses of @p x in canonical form: its irredundant cover
+ * computed with the atoms in canonical order, each clause a list of signed
+ * variable ids (canonical_cover). The printed form of an sbf value is these
+ * clauses, literals and clauses sorted as text. nullopt for a value of more
+ * than 12 atoms, which prints the engine's own clauses instead.
+ */
+inline std::optional<std::vector<std::vector<int_t>>> sbf_canonical_clauses(
+	const sbf_ba& x)
+{
+	return canonical_cover(x);
+}
+
+/**
+ * @brief The canonical total order of sbf values: -1, 0 or 1 as @p x comes
+ * before, equals or comes after @p y (canonical_compare). It extends the
+ * Boolean order (x <= y implies a result <= 0) and depends only on the
+ * values and the variable names, never on the session's history. It builds
+ * cofactors in the shared node table, with no memo (see canonical_compare).
+ */
+inline int sbf_canonical_compare(const sbf_ba& x, const sbf_ba& y) {
+	return canonical_compare(x, y);
+}
+
 /** @brief Return `true` if @p x is the SBF one (BDD `true`). */
 inline bool is_sbf_one(const sbf_ba& x) { return x->is_one(); }
 
