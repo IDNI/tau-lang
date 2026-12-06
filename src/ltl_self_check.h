@@ -46,6 +46,43 @@ struct trace {
 // depth d under an `always` costs length^(d+1) evaluations.
 using eval_memo = std::map<std::pair<tref, int_t>, tv>;
 
+// The check's interpreter reads and writes memory only: every stream of the
+// session, a tuple stream by its root, is remapped to an in-memory one. A
+// file stream would be opened as for a run, which empties an output file the
+// user's own run wrote. Building an interpreter stores its remaps in the
+// session's io context, so the context's own remaps are put back when the
+// check ends, also on unwinding.
+template <NodeType node>
+struct memory_streams_scope {
+	io_context<node>& ctx;
+	input_streams_remap saved_inputs;
+	output_streams_remap saved_outputs;
+	interpreter_options options;
+	memory_streams_scope()
+		: ctx(*definitions<node>::instance().get_io_context()),
+		saved_inputs(ctx.input_remaps), saved_outputs(ctx.output_remaps)
+	{
+		for (const auto& [v, _] : ctx.inputs)
+			options.input_remaps[get_var_name<node>(v->get())]
+				= std::make_shared<vector_input_stream>();
+		for (const auto& [v, _] : ctx.outputs)
+			options.output_remaps[get_var_name<node>(v->get())]
+				= std::make_shared<vector_output_stream>();
+		for (const auto& [root, layout] : ctx.adt_streams) {
+			if (layout.is_input) options.input_remaps[dict(root)]
+				= std::make_shared<vector_input_stream>();
+			else options.output_remaps[dict(root)]
+				= std::make_shared<vector_output_stream>();
+		}
+	}
+	~memory_streams_scope() {
+		ctx.input_remaps = std::move(saved_inputs);
+		ctx.output_remaps = std::move(saved_outputs);
+	}
+	memory_streams_scope(const memory_streams_scope&) = delete;
+	memory_streams_scope& operator=(const memory_streams_scope&) = delete;
+};
+
 template <NodeType node>
 tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo);
 
@@ -255,7 +292,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// the run's report is the check's own business. A program that cannot
 	// be made is a check that cannot start, which proves nothing either:
 	// a stop before the first step.
-	auto interp = api<node>::get_interpreter(fm);
+	// declared before the interpreter, which it outlives
+	memory_streams_scope<node> memory_only;
+	auto interp = api<node>::get_interpreter(fm, memory_only.options);
 	if (!interp.has_value()) {
 		self_check_finding not_made{ true, 0,
 			failure_text(interp.report()) };
@@ -412,8 +451,10 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 
 /**
  * @brief The finding of @ref ltl_self_check_finding as one sentence: the
- * violated clause, or "the synthesized program could not continue at step
- * N: <reason>" for a run that stopped; nullopt when there is none.
+ * violated clause, "the synthesized program could not continue at step N:
+ * <reason>" for a run that stopped, or "the synthesized program could not
+ * be made: <reason>" for one that could not start; nullopt when there is
+ * none.
  */
 template <NodeType node>
 result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
