@@ -16,7 +16,7 @@ namespace {
 // a case.
 struct clean_llm_env {
 	static constexpr const char* vars[] = {
-		"OPENAI_API_KEY", "ANTHROPIC_API_KEY" };
+		"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TAU_NLANG_API_KEY" };
 	std::vector<std::pair<std::string, std::optional<std::string>>> saved;
 	clean_llm_env() {
 		for (const char* v : vars) {
@@ -81,6 +81,58 @@ TEST_CASE("the openai key is the option, else OPENAI_API_KEY") {
 	llm_options o;
 	o.api_key = "sk-tau";
 	CHECK(llm_config_from_env(o).api_key == "sk-tau");
+}
+
+TEST_CASE("the provider's key goes to its own endpoint only") {
+	clean_llm_env env;
+	setenv("OPENAI_API_KEY", "sk-openai", 1);
+	llm_options o;
+	CHECK(llm_config_from_env(o).api_key == "sk-openai");
+	o.endpoint = "https://API.openai.com/v1/";
+	CHECK(llm_config_from_env(o).api_key == "sk-openai");
+	for (const char* other : { "https://proxy.example/v1",
+		"http://localhost:8080/v1", "https://api.openai.com.example/v1",
+		"https://api.openai.com@proxy.example/v1" })
+	{
+		CAPTURE(other);
+		o.endpoint = other;
+		CHECK(!llm_config_from_env(o).has_key());
+	}
+	o.api_key = "sk-given";
+	CHECK(llm_config_from_env(o).api_key == "sk-given");
+}
+
+TEST_CASE("the anthropic key goes to the anthropic host only") {
+	clean_llm_env env;
+	setenv("ANTHROPIC_API_KEY", "sk-ant", 1);
+	llm_options o;
+	o.endpoint = "https://api.anthropic.com/v1";
+	CHECK(llm_config_from_env(o).api_key == "sk-ant");
+	// the provider is still guessed from the text, but the key stays home
+	o.endpoint = "https://proxy.example/anthropic/v1";
+	const llm_config c = llm_config_from_env(o);
+	CHECK(c.provider == llm_provider::anthropic);
+	CHECK(!c.has_key());
+}
+
+TEST_CASE("an endpoint is https, or http on this machine") {
+	for (const char* ok : { "", "https://api.openai.com/v1",
+		"https://host.example.com/v1?api-version=2026-01&x=a+b",
+		"http://localhost:8080/v1", "http://127.0.0.1:4000/v1",
+		"http://[::1]:4000/v1", "HTTPS://api.anthropic.com/v1" })
+	{
+		CAPTURE(ok);
+		CHECK(llm_endpoint_is_valid(ok));
+	}
+	for (const char* bad : { "http://example.com/v1",
+		"http://localhost.example.com/v1", "http://127.0.0.1@example.com/v1",
+		"http://127.example.com/v1",
+		"ftp://example.com/v1", "file:///etc/passwd", "api.openai.com/v1",
+		"https:///v1" })
+	{
+		CAPTURE(bad);
+		CHECK_FALSE(llm_endpoint_is_valid(bad));
+	}
 }
 
 TEST_CASE("an empty key variable reads as no key") {
@@ -523,13 +575,11 @@ TEST_CASE("a query that gets no answer is not cached") {
 	llm_clear_cache();
 	REQUIRE(llm_cache_size() == 0);
 
-	CHECK_FALSE(llm_is_empty("it rains"));
-	CHECK_FALSE(llm_is_universal("it rains"));
-	CHECK_FALSE(llm_equivalent("it rains", "it pours"));
-	CHECK(llm_stronger_statement("it rains")
-		== "it rains and specifically so");
-	CHECK(llm_decompose("it rains and it pours")->to_string()
-		== "it rains and it pours");
+	CHECK(llm_is_empty("it rains").has_error());
+	CHECK(llm_is_universal("it rains").has_error());
+	CHECK(llm_equivalent("it rains", "it pours").has_error());
+	CHECK(llm_stronger_statement("it rains").has_error());
+	CHECK(llm_decompose("it rains and it pours").has_error());
 	CHECK(llm_cache_size() == 0);
 
 	nlang_http_timeout_sec = saved_timeout;

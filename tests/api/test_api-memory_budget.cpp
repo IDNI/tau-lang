@@ -117,6 +117,22 @@ TEST_SUITE("Tau API - memory budget") {
 		CHECK_FALSE( refused.has_value() );
 	}
 
+	TEST_CASE("a refusal is not a verdict: is_term and is_formula refuse") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		CHECK( tau_api::is_term("x & y").value_or(false) );
+		CHECK_FALSE( tau_api::is_term("x = 0").value_or(true) );
+		CHECK( tau_api::is_formula("x = 0").value_or(false) );
+
+		tau_api::set_tref_budget(1);
+		auto term = tau_api::is_term("x");
+		CHECK_FALSE( term.has_value() );
+		CHECK( term.report().has_error() );
+		auto formula = tau_api::is_formula("x = 0");
+		CHECK_FALSE( formula.has_value() );
+		CHECK( formula.report().has_error() );
+	}
+
 	TEST_CASE("a refusal is not a verdict: dnf refuses rather than answering") {
 		budget_guard g;
 		tau_api::set_tref_budget(0);

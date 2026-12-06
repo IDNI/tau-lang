@@ -221,6 +221,17 @@ class Compare(unittest.TestCase):
         self.assertEqual(flags["cpu"]["factors"], {"A": 1.0, "B": flags["cpu"]["factor"]})
         self.assertNotIn("ctest|time|test_slow", flags["flags"])
 
+    def test_the_cpu_factor_divides_by_the_nearest_reference_records(self):
+        # model A at positions 0-5 with CPU times 10, 10, 10, 1, 1, 1, and model B
+        # past the end at 6 and 7: the 2 * 3 records of A nearest to each B are
+        # all six, whose median is 5.5, though the three on its side say 1
+        def entry(cpu, proxy):
+            return {"host": {"cpu": cpu}, "totals": {"process_cpu_s": proxy}}
+        entries = [entry("A", p) for p in (10, 10, 10, 1, 1, 1)] + [entry("B", 2.0)] * 2
+        factors = compare_module().cpu_factors([entries], 2, 3)
+        self.assertEqual(factors[""], "A")
+        self.assertAlmostEqual(factors["B"], round(2.0 / 5.5, 4))
+
     def test_a_short_case_that_doubles_is_runner_noise(self):
         tmp = Path(tempfile.mkdtemp())
         data = tmp / "data"

@@ -103,7 +103,8 @@ hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
  * Mb (leaf constants), so each distinct decoded node or constant has
  * exactly one live handle and pointer equality coincides with value
  * equality (see the operator== assert above). The maps hold owning
- * shared_ptrs, so handles live for the whole process. htrue/hfalse
+ * shared_ptrs: a handle lives until a collection (collect) finds that
+ * only its map holds it. htrue/hfalse
  * are the interned constant handles, set up by bdd_init(). Over Bool
  * the constants decode to the sentinel node, which Mn keys, so Mb
  * stays empty and the leaf shortcuts of & are unnecessary.
@@ -115,14 +116,12 @@ struct bdd_handle {
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
 	typedef std::map<B, std::shared_ptr<bdd_handle>> mb_type;
-	// Built on first use: the engine's static initializer reads the tables,
-	// and the statics of two class templates are initialized in no fixed
-	// order.
+	// Built on first use, so a table exists whatever the order in which
+	// static initializers run.
 	static mn_type& Mn() { static mn_type m; return m; }
 	static mb_type& Mb() { static mb_type m; return m; }
+	// The interned constants; null until bdd_init has run.
 	inline static hbdd<B, o> htrue, hfalse;
-
-	// Initialization happens via bdd<B, o>::initializer.
 
 //	bdd_handle();
 	auto operator<=>(const bdd_handle&) const = default;
@@ -180,6 +179,24 @@ struct bdd_handle {
 	/// Decode this handle's reference into its bdd value
 	bdd<B, o> get() const {
 		return bdd<B, o>::get(b);
+	}
+
+	/// Drops the handles only Mn()/Mb() hold, then frees the engine
+	/// entries the other handles do not reach (bdd::sweep). Only between
+	/// units of work: a bdd_ref kept anywhere but in a handle may name a
+	/// freed entry afterwards.
+	static void collect() {
+		std::vector<bdd_ref> roots;
+		auto keep_held = [&roots](auto& table) {
+			std::erase_if(table, [&roots](const auto& e) {
+				if (e.second.use_count() == 1) return true;
+				roots.push_back(e.second->b);
+				return false;
+			});
+		};
+		keep_held(Mn());
+		if constexpr (!is_bool) keep_held(Mb());
+		bdd<B, o>::sweep(roots);
 	}
 
 	/// Whether this is the constant zero.
@@ -307,6 +324,26 @@ struct bdd_handle {
 		return r;
 	}
 
+	/// The number of clauses of the DNF, saturating at @p cap.
+	size_t dnf_clauses(size_t cap) const {
+		std::map<bdd_ref, size_t> memo;
+		return bdd<B, o>::dnf_clauses(b, cap, memo);
+	}
+
+	/// Print in Shannon form (see bdd::print_factored), with at most
+	/// @p budget nodes; false when it ran out.
+	bool print_factored(std::ostream& os, size_t budget,
+		const auto& name) const
+	{
+		return bdd<B, o>::print_factored(os, b, budget, name);
+	}
+
+	/// Number the subfunctions, children first; see bdd::number_nodes.
+	long number_nodes(const auto& f) const requires std::is_same_v<B, Bool> {
+		std::map<bdd_ref, long> ids;
+		return bdd<B, o>::number_nodes(b, ids, f);
+	}
+
 	/// The variables this function depends on.
 	std::set<int_t> get_vars() const {
 		std::set<int_t> r;
@@ -412,14 +449,15 @@ template<typename B> B get_zero() requires is_sp<B> {
 	return B::element_type::zero();
 }
 
-/// Idempotent per-(B, o) engine setup, run at static-init time via
-/// bdd<B, o>::initializer: fixes the T/F references (both point at
-/// universe entry 0, F carrying the out bit), seeds the universe with
-/// the constant one at entry 0, zero being its out-inverted alias, and
-/// interns the htrue/hfalse handles. Over Bool entry 0 is a degenerate
-/// sentinel node (children pointing at the constant itself) in place of
-/// a leaf value, so constant references decode to a node like any
-/// other.
+/// Idempotent per-(B, o) engine setup, which must run before the engine is
+/// used (tau_init runs it for the Bool engine of sbf): fixes the T/F
+/// references (both point at universe entry 0, F carrying the out bit),
+/// seeds the universe with the constant one at entry 0, zero being its
+/// out-inverted alias, interns the htrue/hfalse handles and registers the
+/// engine's collect with collect_bdd_tables. Over Bool entry 0 is a
+/// degenerate sentinel node (children pointing at the constant itself) in
+/// place of a leaf value, so constant references decode to a node like
+/// any other.
 template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
 	using engine = bdd<B, o>;
@@ -437,22 +475,56 @@ template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	}
 	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(engine::F);
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(engine::T);
+	bdd_collectors().push_back(&bdd_handle<B, o>::collect);
 }
 
-/// Runs bdd_init<B, o>() for the engine's static initializer.
-template<typename B, bdd_options o>
-bdd<B, o>::initializer::initializer() {
-	bdd_init<B, o>();
-}
+/// A constant whose DNF has more clauses prints in Shannon form.
+inline constexpr size_t bdd_print_dnf_clauses = 256;
+/// The most nodes a constant prints in Shannon form.
+inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 
 /// Prints @p f as `1`, `0`, or its DNF clauses joined by ` | `, each clause
 /// an optional `{constant}` followed by its literals (`x` or `x'`) by name
 /// from var_dict; a literal whose name var_dict cannot give is omitted.
+/// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
+/// instead (see bdd::print_factored), whose size follows the BDD's; past
+/// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
+/// Over Bool, a function of at most 12 atoms prints its canonical clauses
+/// (printed_clauses) instead, however many: at most 2048.
+/// A null handle prints as `null`.
 template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
+	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
-	// over Bool the clauses of the canonical order of atoms (bdd_canonical.h)
+	// Over Bool, a function of at most 12 atoms prints the clauses of the
+	// canonical order of atoms (bdd_canonical.h, printed_clauses), whatever
+	// their number (at most 2048), so its text does not depend on the
+	// session; any other prints the engine's clauses (dnf), or in Shannon
+	// form when they are more than bdd_print_dnf_clauses, counted before
+	// they are built.
+	bool canonical = false;
+	if constexpr (canonical_is_bool<hbdd<B, o>>)
+		canonical = f->get_vars().size()
+			<= bdd_canonical_detail::table_max_atoms;
+	if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
+		> bdd_print_dnf_clauses)
+	{
+		auto name = [](uint_t v) {
+			auto n = var_dict(static_cast<sym_t>(v));
+			if (n.has_value()) return n.value();
+			note_pending_failure(std::move(n));
+			return std::string("?");
+		};
+		if (!f->print_factored(os, bdd_print_factored_nodes, name)) {
+			os << "...";
+			result<bool> r;
+			r.error(code::out_of_range, "the constant is too large to "
+				"print", {{label::limit, bdd_print_factored_nodes}});
+			note_pending_failure(std::move(r));
+		}
+		return os;
+	}
 	std::set<std::pair<B, std::vector<int_t>>> dnf = printed_clauses(f);
 	size_t n = dnf.size();
 	std::set<std::string> ss;

@@ -78,16 +78,23 @@ result<assignment<node_t>> run_test(tref spec, io_context<node_t>& ctx,
 
 #ifdef DEBUG
 		std::cout << "run_test/output[" << i << "]: ";
-		for (const auto& [var, value]: out.value()) {
+		for (const auto& [var, value]: out.value())
 			std::cout << tree<node_t>::get(var).to_str() << " <- " << tree<node_t>::get(value).to_str() << " ... ";
-			if (tref io_var = tau::get(value).find_top(is<node_t, tau::io_var>); io_var) {
-				std::cout << "run_test/output[" << i << "]: unexpected io_var " << tree<node_t>::get(io_var).to_str() << "\n";
-				intprtr.memory.clear();
-				break;
-			}
-		}
 		std::cout << "\n";
 #endif // DEBUG
+
+		// A value that still names a stream is no value: it fails the case
+		// in every build, and the run stops at that step.
+		for (const auto& [var, value]: out.value()) {
+			tref io_var = tau::get(value).find_top(is<node_t, tau::io_var>);
+			if (!io_var) continue;
+			const std::string why = "step " + std::to_string(i) + ": "
+				+ tau::get(var).to_str() + " := "
+				+ tau::get(value).to_str() + " names the stream "
+				+ tau::get(io_var).to_str();
+			FAIL_CHECK(why);
+			return r.with_value(std::move(intprtr.memory));
+		}
 	}
 	return r.with_value(std::move(intprtr.memory));
 }
