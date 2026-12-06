@@ -4331,9 +4331,46 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 	if (!fm) return {};
 	for (const auto& [read, text] : run_input_texts_)
 		if (tau::subtree_equals(read->get(), fm)) return { text->get() };
-	// The update reaches here through the update stream, rewritten (an
-	// always around it, its parts reordered): the inputs that name one of
-	// its constants are its sources.
+	// The update reaches here through the update stream: the value the
+	// step wrote to u, which the solver built again (its parts in another
+	// order, an always around them), so not the tree of the input it came
+	// from. The input it came from has the same comparisons: the same kind
+	// of atom over the same streams and constants, as many times. The
+	// latest such input read is taken. (Taking every input that names one
+	// of its constants let another input's text decide the order of its
+	// values; review 4 of the named values.)
+	using shape = std::tuple<size_t, std::vector<std::string>,
+		std::vector<std::string>>;
+	auto shapes = [](tref f) {
+		std::vector<shape> out;
+		for (tref a : tau::get(f).select_all(is_atomic_fm<node>)) {
+			std::vector<std::string> streams, consts;
+			for (tref v : tau::get(a).select_all(
+				is_child<node, tau::io_var>))
+				streams.push_back(get_var_name<node>(v));
+			for (tref u : tau::get(a).select_all(is_uconst<node>))
+				consts.push_back(tau::get(u).get_string());
+			std::ranges::sort(streams);
+			std::ranges::sort(consts);
+			out.emplace_back((size_t) tau::get(a).value.nt,
+				std::move(streams), std::move(consts));
+		}
+		std::ranges::sort(out);
+		return out;
+	};
+	if (const auto fm_shapes = shapes(fm); !fm_shapes.empty())
+		for (auto it = run_input_texts_.rbegin();
+			it != run_input_texts_.rend(); ++it)
+			if (shapes(it->first->get()) == fm_shapes) {
+				LOG_DEBUG << "The update's text: the input "
+					<< LOG_FM(it->first->get());
+				return { it->second->get() };
+			}
+	LOG_DEBUG << "No input has the comparisons of the update "
+		<< LOG_FM(fm) << "; its constants take the order of the inputs "
+		"that name them";
+	// An update built from several inputs: the inputs that name one of its
+	// constants are its sources, in the order they were read.
 	std::set<std::string> names;
 	for (tref u : tau::get(fm).select_all(is_uconst<node>))
 		names.insert(tau::get(u).get_string());
@@ -5717,8 +5754,12 @@ result<bool> interpreter<node>::update(tref update) {
 	// below can fail and leave the interpreter half-updated.
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
-	// the constants the update brought, printed in the order of the text
-	for (const std::string& name : constants_in_text_order<node>(update))
+	// the constants the update brought, printed in the order of its text
+	// (the texts its values were chosen from, plan_update)
+	trefs update_texts = input_texts_of(update);
+	update_texts.push_back(update);
+	for (const std::string& name
+		: constants_in_text_order<node>(update_texts))
 		if (std::ranges::find(constant_order_, name)
 			== constant_order_.end()) constant_order_.push_back(name);
 	if (!plan->constants.empty()) {
