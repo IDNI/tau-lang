@@ -198,17 +198,18 @@ add_elim_test(conditional_term-overlap_swapped
 add_elim_test(conditional_term-overlap_warning
 	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {2}:bv[2]) || (x >= {2}:bv[2] && x)"
 	"f has two values [{] 1 [}]:bv\\[2\\] and [{] 2 [}]:bv\\[2\\] when .*the first written, [{] 1 [}]:bv\\[2\\], is used[^%]*\\[[0-9]\\] f[(]" REQUIRES bv)
-# no warning at all, in any wording: the definition is the first thing the
-# run prints (a warning would come before its tree)
+# no warning at all: both warnings say `value` (no value, two values), and
+# the definition is printed (the trace line before it is printed by an
+# assertions build only, so the case does not ask for it)
 add_elim_test(conditional_term-overlap_equal_terms_no_warning
 	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x < {2}:bv[2] && {1}:bv[2]) || (x >= {2}:bv[2] && x)"
-	"^tree: def_rr_cmd[^%]*\\[1\\] f[(]" FAIL_REGEX "value|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
+	"\\[1\\] f[(]" FAIL_REGEX "value|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
 add_elim_test(conditional_term-infeasible_overlap_no_warning
 	"f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x = {1}:bv[2] && {2}:bv[2]) || (x != {0}:bv[2] && x != {1}:bv[2] && x)"
-	"^tree: def_rr_cmd[^%]*\\[1\\] f[(]" FAIL_REGEX "value|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
+	"\\[1\\] f[(]" FAIL_REGEX "value|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
 add_elim_test(conditional_term-infeasible_paths_no_warning
 	"f(x:bv[2]) := (x < {1}:bv[2] && {0}:bv[2]) || (!(x = {0}:bv[2]) && {1}:bv[2])"
-	"^tree: def_rr_cmd[^%]*\\[1\\] f[(]" FAIL_REGEX "value|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
+	"\\[1\\] f[(]" FAIL_REGEX "value|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
 add_elim_test(conditional_term-mixed_type_conditions
 	"f(x:bv[8], y:sbf) := (x > {5}:bv[8] && y) || (x <= {5}:bv[8] && y'). sat f({3}:bv[8], {a}:sbf) = {a}:sbf'"
 	"%1: T[\r\n]" REQUIRES bv)

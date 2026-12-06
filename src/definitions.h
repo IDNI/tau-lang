@@ -50,6 +50,31 @@ bool same_definition_head(tref a, tref b) {
 }
 
 /**
+ * @brief @p head without its types: the inferred ones and the written ones
+ * (`typed` children, as in `x:bv[2]`). A function eliminated into formulas
+ * is stored as written and a rewrite rule typed; compared through this, a
+ * head of one and a head of the other match when they name one function.
+ */
+template <NodeType node>
+tref head_without_types(tref head) {
+	using tau = tree<node>;
+	auto do_untype = [](tref n) { return tau::untype(n); };
+	std::function<tref(tref)> strip = [&](tref x) -> tref {
+		const auto& n = tau::get(x);
+		trefs ch;
+		bool changed = false;
+		for (tref c : n.children()) {
+			if (tau::get(c).is(tau::typed)) { changed = true; continue; }
+			tref r = strip(c);
+			changed |= r != c;
+			ch.push_back(r);
+		}
+		return changed ? tau::get(n.value, ch) : x;
+	};
+	return strip(pre_order<node>(head).apply_unique(do_untype));
+}
+
+/**
  * @brief Registry of function/predicate definitions and I/O stream bindings.
  *
  * Singleton (access via `instance()`). Stores ordered head–body rule pairs,
@@ -116,11 +141,10 @@ struct definitions {
 	void add_eliminated(htref def, eliminated_info info) {
 		tref h = tree<node>::get(def->get()).first();
 		drop_eliminated(h);
-		auto do_untype = [](tref n) { return tau::untype(n); };
-		tref key = pre_order<node>(h).apply_unique(do_untype);
+		tref key = head_without_types<node>(h);
 		for (size_t i = 0; i < heads.size(); ++i)
-			if (same_definition_head<node>(pre_order<node>(
-				heads[i]->get()).apply_unique(do_untype), key))
+			if (same_definition_head<node>(
+				head_without_types<node>(heads[i]->get()), key))
 			{
 				heads.erase(heads.begin() + static_cast<std::ptrdiff_t>(i));
 				bodies.erase(bodies.begin() + static_cast<std::ptrdiff_t>(i));
@@ -143,12 +167,10 @@ struct definitions {
 	/** @brief The info of the eliminated function whose head is @p head up
 	 *  to types and parameter names, or nullptr. */
 	const eliminated_info* find_eliminated_head(tref head) const {
-		auto do_untype = [](tref n) { return tau::untype(n); };
-		tref key = pre_order<node>(head).apply_unique(do_untype);
+		tref key = head_without_types<node>(head);
 		for (const auto& [d, i] : eliminated)
-			if (same_definition_head<node>(pre_order<node>(
-				tree<node>::get(d->get()).first()).apply_unique(do_untype),
-				key)) return &i;
+			if (same_definition_head<node>(head_without_types<node>(
+				tree<node>::get(d->get()).first()), key)) return &i;
 		return nullptr;
 	}
 
@@ -303,12 +325,10 @@ private:
 	// Removes the eliminated function whose head is @p h up to types and
 	// parameter names.
 	void drop_eliminated(tref h) {
-		auto do_untype = [](tref n) { return tau::untype(n); };
-		tref key = pre_order<node>(h).apply_unique(do_untype);
+		tref key = head_without_types<node>(h);
 		for (size_t i = 0; i < eliminated.size(); ++i)
-			if (same_definition_head<node>(pre_order<node>(
-				tree<node>::get(eliminated[i].first->get()).first())
-					.apply_unique(do_untype), key))
+			if (same_definition_head<node>(head_without_types<node>(
+				tree<node>::get(eliminated[i].first->get()).first()), key))
 			{
 				eliminated.erase(eliminated.begin()
 					+ static_cast<std::ptrdiff_t>(i));
