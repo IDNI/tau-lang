@@ -1474,22 +1474,21 @@ add_multiline_repl_test(realizable_cmd-constant_value_after_primer_a_via_history
 	"values have no order to choose the least of the others by"
 	STDIN "{a}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
-# CONTROL: the half of the pair the development branch passes (it chose
-# a after this primer and b after the other).
-add_multiline_repl_test(realizable_cmd-control_constant_value_after_primer_b_via_history
+# (Devel chose a after this primer and b after the other; both are refused
+# now, as the values of c have no order.)
+add_multiline_repl_test(realizable_cmd-constant_value_after_primer_b_via_history
 	"values have no order to choose the least of the others by"
 	STDIN "{b}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
-# A value strictly between 0 and 1 is the solver's, x1' (the splitter
-# conjoins the variable of the least name x<k> the value does not use),
-# whatever the session met before; devel gave a' after {a} and b' after {b}.
-# (control_..._fresh: devel gives x1' in a fresh session too.)
+# A value strictly between 0 and 1 has no order to choose the least by: the
+# run is refused whatever the session met before; devel gave a' after {a}
+# and b' after {b}, and x1' in a fresh session.
 foreach(_tag fresh a b)
 	set(_primer "")
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_solved_${_tag}
+	add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_refused_${_tag}
 	"values have no order to choose the least of the others by"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
@@ -1531,15 +1530,14 @@ add_multiline_repl_test(realizable_cmd-control_rational_constant_is_no_interval
 	"<:c> := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
 	STDIN "run 1 steps G(o[t]:qlt=<:c> && ({(2,3)}:qlt & <:c>)!=0).\\nq\\n"
 	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ \\(|<:c> := \\{ -?[0-9]+ \\}|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
-# 4. The constants are solved together. Taken one name after the other
-# without going back, a = 0 left b a value strictly inside, which no
-# candidate gave, and the run was refused. Every model is right but one
-# with a = 0 and b = 0 or 1.
-add_multiline_repl_test(realizable_cmd-constants_are_solved_together
+# 4. The constants in the order of the text: a takes 0 first, which leaves
+# b only values strictly between 0 and 1, which have no order, so the run
+# is refused (devel printed no value of the constants).
+add_multiline_repl_test(realizable_cmd-constants_in_text_order_refused
 	"values have no order to choose the least of the others by"
 	STDIN "run 1 steps F(o[t]:sbf=1 && (<:a>:sbf!=0 || (<:b>:sbf!=0 && <:b>!=1))).\\nq\\n"
 	FAIL_REGEX "<:a> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
-add_multiline_repl_test(realizable_cmd-safety_constants_are_solved_together
+add_multiline_repl_test(realizable_cmd-safety_constants_in_text_order_refused
 	"values have no order to choose the least of the others by"
 	STDIN "run 1 steps G(o[t]:sbf=<:a> && o2[t]:sbf=<:b> && (<:a>!=0 || (<:b>!=0 && <:b>!=1))).\\nq\\n"
 	FAIL_REGEX "<:a> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
@@ -1594,13 +1592,9 @@ add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant
 # ({ b } || { a } after a session met a). The texts the entry came from
 # are read before it, so both sessions choose a, as `run 1 steps %.` does
 # (the first build chose b after the primer a).
-# (After the primer b devel chooses a too: that case is a control.)
+# (Both sessions are refused now: the values of c have no order.)
 foreach(_met a b)
-	set(_ctl "")
-	if(_met STREQUAL "b")
-		set(_ctl "control_")
-	endif()
-	add_multiline_repl_test(realizable_cmd-${_ctl}constant_value_after_primer_${_met}_via_a_reference_in_a_formula
+	add_multiline_repl_test(realizable_cmd-constant_value_after_primer_${_met}_via_a_reference_in_a_formula
 	"values have no order to choose the least of the others by"
 		STDIN "{${_met}}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps (\\045) && G(o2[t]:sbf = 0).\\nq\\nq\\n"
 	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
