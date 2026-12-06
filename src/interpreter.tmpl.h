@@ -1013,34 +1013,44 @@ static trefs constants_deep(tref fm) {
 
 // A constant of the run (named in @p run_names) that an input reaches
 // through a definition of the session; nullptr when there is none.
-// - With its text as written (@p as_written), the definitions of the
-//   session it calls, inside its blocks too, and those they call in turn,
-//   by their signature: one whose body names a constant of the run. The
-//   input's own local definitions are not told apart from the session's
-//   ones of the same signature (such an input is refused).
-// - Without (@p as_written nullptr: its text names no constant), a constant
-//   of the run that its parsed value @p value names: a call brought it.
+// - A constant of the run its parsed value @p value names that its text as
+//   written (@p as_written; nullptr when the text names no constant) does
+//   not: a call brought it.
+// - The definitions of the session it calls (in @p as_written, else in
+//   @p value), inside its blocks too, and those they call in turn, matched
+//   by name: one whose body names a constant of the run. A call in the
+//   parsed value is not yet expanded (the step applies the definitions).
+//   The input's own local definitions are not told apart from the
+//   session's ones of the same name (such an input is refused).
 template <NodeType node>
 static tref constant_through_a_definition(tref as_written, tref value,
 	const std::vector<std::string>& run_names)
 {
 	using tau = tree<node>;
 	if (run_names.empty()) return nullptr;
-	auto of_run = [&](tref c) {
+	auto name_of = [](tref c) {
 		tref u = tau::get(c).find_top(is_uconst<node>);
-		return u && std::ranges::find(run_names, tau::get(u).get_string())
+		return u ? tau::get(u).get_string() : std::string{};
+	};
+	auto of_run = [&](const std::string& name) {
+		return !name.empty() && std::ranges::find(run_names, name)
 			!= run_names.end();
 	};
-	if (!as_written) {
-		if (value)
-			for (tref c : constants_deep<node>(value))
-				if (of_run(c)) return c;
-		return nullptr;
+	if (value) {
+		std::vector<std::string> written;
+		if (as_written)
+			for (tref c : constants_deep<node>(as_written))
+				written.push_back(name_of(c));
+		for (tref c : constants_deep<node>(value))
+			if (const std::string n = name_of(c); of_run(n)
+				&& std::ranges::find(written, n) == written.end())
+				return c;
 	}
 	const auto defs = definitions<node>::instance().get_sym_defs();
 	if (defs.empty()) return nullptr;
-	std::vector<rr_sig> called;
-	trefs todo{ as_written };
+	std::vector<size_t> called;
+	trefs todo;
+	if (tref start = as_written ? as_written : value) todo.push_back(start);
 	while (!todo.empty()) {
 		tref fm = todo.back();
 		todo.pop_back();
@@ -1053,15 +1063,19 @@ static tref constant_through_a_definition(tref as_written, tref value,
 				if (tref main = unpack_tau_constant<node>(b))
 					todo.push_back(main);
 		for (tref ref : refs) {
-			const rr_sig sig = get_rr_sig<node>(ref);
-			if (std::ranges::find(called, sig) != called.end()) continue;
-			called.push_back(sig);
+			const size_t name = get_rr_sig<node>(ref).name;
+			if (std::ranges::find(called, name) != called.end()) continue;
+			called.push_back(name);
 			for (const auto& [head, body] : defs) {
+				// a session head is the rec_relation's first child,
+				// `wff` > `wff_ref` > `ref` (or the bf form)
 				tref h = head->get();
-				if (!tau::get(h).is(tau::ref) || get_rr_sig<node>(h) != sig)
-					continue;
+				while (h && !tau::get(h).is(tau::ref))
+					h = tau::get(h).children_size() == 1
+						? tau::get(h).first() : nullptr;
+				if (!h || get_rr_sig<node>(h).name != name) continue;
 				for (tref c : constants_deep<node>(body->get()))
-					if (of_run(c)) return c;
+					if (of_run(name_of(c))) return c;
 				todo.push_back(body->get());
 			}
 		}
