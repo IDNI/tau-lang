@@ -25,9 +25,11 @@ namespace idni::tau_lang {
 /// Cap on `bv_ba_custom_simplification`'s rewrite-to-fixpoint rounds; 0 =
 /// unlimited (the default). Oscillating cycles are caught by a visited set
 /// regardless; only an ever-growing rewrite is unbounded when unlimited.
-/// Runtime parameter by policy: set via `--max-simplify-rounds`, REPL
-/// `simplifyrounds`, or `api<node>::set_max_simplify_rounds`. Like `preprocessing`,
-/// NOT thread-safe: the tau library assumes single-threaded access.
+/// Runtime parameter by policy: set by the option `max-simplify-rounds`
+/// (`--max-simplify-rounds`, `set max-simplify-rounds`,
+/// `TAU_MAX_SIMPLIFY_ROUNDS`) or `api<node>::set_max_simplify_rounds`. Like
+/// `preprocessing`, NOT thread-safe: the tau library assumes single-threaded
+/// access.
 inline std::size_t max_simplify_rounds = 0;
 
 } // namespace idni::tau_lang

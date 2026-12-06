@@ -247,9 +247,26 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 	return std::move(*out);
 }
 
-/** @brief `true` when some BA in the pack can solve @p form at all. */
+/** @brief How many BAs of @p Node's pack declare `can_solve` and
+ * `sat_status`; pack_can_solve and pack_sat_status allow one. */
+template <typename Node>
+constexpr std::size_t pack_theory_solver_count() {
+	return []<std::size_t... Is>(std::index_sequence<Is...>) {
+		return (std::size_t{0} + ... + std::size_t{
+			ba_has_can_solve<Node,
+				std::tuple_element_t<Is, typename Node::bas_tuple>>
+			|| ba_has_sat_status<Node,
+				std::tuple_element_t<Is, typename Node::bas_tuple>>});
+	}(std::make_index_sequence<std::tuple_size_v<typename Node::bas_tuple>>{});
+}
+
+/** @brief `true` when some BA in the pack can solve @p form at all. The BA
+ * that says so is the one pack_sat_status asks: a second declarer is
+ * refused at compile time, so no build answers by pack order. */
 template <typename Node, typename Form>
 bool pack_can_solve(Form form) {
+	static_assert(pack_theory_solver_count<Node>() <= 1,
+		"two BAs declare can_solve or sat_status");
 	bool out = false;
 	pack_visit_all<Node>([&]<typename BA>() {
 		if constexpr (ba_has_can_solve<Node, BA>)
@@ -290,6 +307,8 @@ bool pack_has_preprocessing_residue(Form form) {
  */
 template <typename Node, typename Form>
 std::optional<bool> pack_sat_status(Form form) {
+	static_assert(pack_theory_solver_count<Node>() <= 1,
+		"two BAs declare can_solve or sat_status");
 	return pack_first_owner<Node>([&]<typename BA>() -> std::optional<bool> {
 		if constexpr (ba_has_sat_status<Node, BA>)
 			return ba_descriptor<BA, Node>::sat_status(form);

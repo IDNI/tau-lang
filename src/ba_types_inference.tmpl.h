@@ -84,15 +84,24 @@ size_t find_effective_ba_type(tref t) {
 	return type;
 }
 
-// `true` when @p type_id names a parameterized family but carries no
-// parameter of its own. The pack supplies no default for it any more.
+// `true` when @p type_id is not a complete type of its family: a
+// parameterized family with no parameter of its own (the pack supplies no
+// default for it any more), or a parameter on a family that takes none.
 template <NodeType node>
 bool type_needs_param(size_t type_id) {
+	using tau = tree<node>;
 	auto type_tree = ba_types<node>::type_tree(type_id);
 	// an invalid id needs nothing; its report waits for the next boundary
 	if (!type_tree.has_value())
 		return note_pending_failure(std::move(type_tree)), false;
-	return pack_type_family_incomplete<node>(type_id, type_tree.value());
+	if (pack_type_family_incomplete<node>(type_id, type_tree.value()))
+		return true;
+	// `sbf[8]`: the owner reads no parameter where the tree has one
+	if (!type_tree.value()
+		|| !tau::get(type_tree.value()).find_top(is<node, tau::subtype>))
+		return false;
+	auto family = pack_type_family_param<node>(type_tree.value());
+	return family && !family->second.has_value();
 }
 
 // Logs, at debug level, that @p var received the default type inside the

@@ -2,6 +2,9 @@
 
 # To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+# Every script runs from the repository root, wherever ./dev is called from.
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
+
 echo "dev - Tau development helper scripts"
 
 help() {

@@ -272,11 +272,6 @@ inline const option_set tau_core_option_set{ {
 		"read a temporal formula over infinite traces or over the "
 		"finite traces of LTLf, whose end the system chooses: "
 		"infinite or finite" },
-	{ "ltl-parameters", "ltl", std::string("existential"),
-		"read the uninterpreted constants of a program-set expression "
-		"as values the program chooses once (existential) or as values "
-		"the expression must admit every one of, which the program may "
-		"read (universal)" },
 	{ "ltl-propositions", "ltl", std::string("hybrid"),
 		"what one proposition of an LTL skeleton stands for: a "
 		"comparison over a stream, a data subformula, or a data "
@@ -452,9 +447,6 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
 		word_set_codec{ "ltl-semantics", { "infinite", "finite" } },
-		hook));
-	TAU_TRY_VOID(repo.bind("ltl-parameters", ltl_parameters_param,
-		word_set_codec{ "ltl-parameters", { "existential", "universal" } },
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-propositions", ltl_propositions_param,
 		word_set_codec{ "ltl-propositions",

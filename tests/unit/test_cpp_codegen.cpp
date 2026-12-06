@@ -253,6 +253,16 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		CHECK(has(s, "namespace tau_codegen_detail = ::idni::tau_lang::codegen;"));
 		CHECK(!has(s, "namespace tau_codegen_detail {"));
 		CHECK(has(s, "\"__step_ge3\","));
+		// the guard's slots, in the order codegen_strategy.h documents:
+		// the input, the step guard, the flag output
+		const size_t aps = s.find("program_aps()");
+		REQUIRE(aps != std::string::npos);
+		const size_t input = s.find("\"i\",", aps);
+		const size_t step_guard = s.find("\"__step_ge3\",", aps);
+		const size_t flag = s.find("\"o\",", aps);
+		CHECK(input < step_guard);
+		CHECK(step_guard < flag);
+		CHECK(flag != std::string::npos);
 		CHECK(has(s, "ap[1] = step_ >= 3;"));
 		CHECK(has(s, "++step_;"));
 		CHECK(has(s, "std::size_t step_ = 0;"));

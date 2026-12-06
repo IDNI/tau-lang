@@ -47,8 +47,8 @@ permissions:
 # commit as its title (scripts/ci/name-run.sh).
 run-name: "${{ github.event_name == 'workflow_dispatch' && (inputs.title || format('{0}: naming the run', github.workflow)) || github.event_name == 'schedule' && format('{0}: nightly', github.workflow) || format('{0}: {1}', github.workflow, github.event.head_commit.message || github.ref_name) }}"
 
-# No concurrency group here: the called workflow sets one under this
-# workflow's name, and a caller in the same group would wait on it forever.
+# No concurrency group here: the jobs of the called workflow set theirs under
+# this workflow's name.
 jobs:
   # Names a manual or scheduled run after its commit (scripts/ci/name-run.sh).
   run-name:
