@@ -105,28 +105,34 @@ TEST_SUITE("qlt_codegen") {
 		CHECK(has(*w, "qlt_rational(-9223372036854775807LL, 1LL)"));
 	}
 
-	// No rational the representation fits lies below the least long long,
-	// nor strictly between these two reciprocals, whose midpoint has a
-	// denominator past long long: the witness is declined, never a value
-	// outside the constraint.
-	TEST_CASE("an open ray below the least long long has no witness") {
+	// The point below the least long long, and the midpoint of these two
+	// reciprocals, whose denominator is past long long, are exact: a part
+	// that does not fit a long long literal is read from its digits.
+	TEST_CASE("an open ray below the least long long has a witness past it") {
 		auto w = witness_of("o1[t]:qlt < {-9223372036854775808}:qlt");
-		CHECK_MESSAGE(!w.has_value(), w.value_or(""));
+		REQUIRE(w.has_value());
+		CHECK(has(*w, "qlt_rational(*::idni::tau_lang::big_int::from_string("
+			"\"-9223372036854775809\"), 1LL)"));
 	}
 
-	TEST_CASE("a gap whose midpoint does not fit has no witness") {
+	TEST_CASE("a gap whose midpoint is past long long has it as a witness") {
 		auto w = witness_of("o1[t]:qlt > {1/4000000009}:qlt "
 			"&& o1[t]:qlt < {1/4000000007}:qlt");
-		CHECK_MESSAGE(!w.has_value(), w.value_or(""));
+		REQUIRE(w.has_value());
+		CHECK(has(*w, "qlt_rational(4000000008LL, "
+			"*::idni::tau_lang::big_int::from_string("
+			"\"16000000064000000063\"))"));
 	}
 
-	TEST_CASE("an output with no witness is unsupported, not a wrong value"
+	TEST_CASE("an output whose witness is past long long gets it exactly"
 		* doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("G(o1[t]:qlt > {1/4000000009}:qlt "
 			"&& o1[t]:qlt < {1/4000000007}:qlt)");
 		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol);
-		CHECK_FALSE(d.has_value());
-		CHECK(report_has_code(d.report(), code::unsupported_operation));
+		REQUIRE(d.has_value());
+		std::ostringstream os;
+		emit_program(*d, os);
+		CHECK(has(os.str(), "16000000064000000063"));
 	}
 }

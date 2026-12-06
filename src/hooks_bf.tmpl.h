@@ -11,6 +11,12 @@ namespace idni::tau_lang {
 
 namespace hooks_detail {
 
+/// @brief @p BA's term hooks retype the constant of a cast:
+/// `term_cast(symbol, ba_type)`.
+template <typename node_t, typename BA>
+concept ba_has_term_cast_hook = requires(tref symbol, size_t ba_type) {
+	ba_term_hooks<BA, node_t>::term_cast(symbol, ba_type); };
+
 /**
  * @brief Cast @p symbol to @p ba_type through the BA owning that type.
  *
@@ -25,8 +31,7 @@ template <typename node_t>
 tref try_term_cast(tref symbol, size_t ba_type) {
 	return pack_owner_apply<node_t>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires(tref s, size_t t) {
-				ba_term_hooks<BA, node_t>::term_cast(s, t); })
+			if constexpr (ba_has_term_cast_hook<node_t, BA>)
 				return ba_term_hooks<BA, node_t>::term_cast(
 					symbol, ba_type);
 			return std::nullopt;
