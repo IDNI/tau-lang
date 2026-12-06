@@ -1023,6 +1023,51 @@ private:
 	static tref key_tree(tref k) { return k; }
 };
 
+// Whether the program-set expression @p expr is nonempty for every value of
+// the uninterpreted constants it reads: whether, under every interpretation
+// of them, some program is in it. That is a question about the constants,
+// asked of the logic from outside, as `valid` asks for truth under every
+// interpretation; the logic itself never quantifies a constant (a constant
+// is a symbol of the signature, program_set.h). It is the game in which the
+// environment picks the values before the play. Each constant is read from
+// a fresh input stream at the fixed position 0: every occurrence reads the
+// one value, nothing has to hold it over time and no lookback is added, and
+// a program reads it from step 0 on, as a program written for that value
+// would.
+template <typename node>
+result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
+	using tau = tree<node>;
+	result<bool> r;
+	TAU_TRY(auto compiled, compile_program_set<node>(expr));
+	tref fm = compiled.formula;
+	// fresh names, inputs by their first letter, none the formula reads
+	std::vector<std::string> used;
+	for (tref v : tau::get(fm).select_all(is_child<node, tau::io_var>))
+		used.push_back(get_var_name<node>(v));
+	std::vector<std::pair<tref, tref>> inputs; // a constant's variable, its input
+	size_t k = 0;
+	for (const auto& p : compiled.parameters) {
+		std::string name;
+		do name = "i__every" + std::to_string(k++);
+		while (std::ranges::find(used, name) != used.end());
+		inputs.emplace_back(
+			program_set_detail::value_key_variable<node>(p.constant),
+			build_in_var_at_n<node>(name, 0, p.type));
+	}
+	// the constants as the compiled literals hold them, matched by their
+	// variable, as program_set_with_values matches them
+	subtree_map<node, tref> changes;
+	for (tref c : tau::get(fm).select_all(
+		program_set_detail::is_parameter_constant<node>))
+	{
+		for (const auto& [var, in] : inputs)
+			if (var == tau::trim(c)) { changes[c] = in; break; }
+	}
+	if (!changes.empty()) fm = substitute<node>(fm, changes);
+	TAU_TRY(bool v, api<node>::realizable(fm));
+	return r.with_value(v);
+}
+
 } // namespace tau_ba_detail
 
 /**
@@ -1049,8 +1094,9 @@ private:
  * - R reads no uninterpreted constant: the element is empty iff R is
  *   unsatisfiable, else iff `!(ex xs P)`;
  * - R reads one: if R is unsatisfiable for every value it is empty (`T`);
- *   if R is nonempty for every value (the universal reading of the
- *   parameters, program_set.h) it is empty iff `!(ex xs P)`; otherwise the
+ *   if R is nonempty for every value (nonempty_for_every_value: under
+ *   every interpretation of the constants, asked from outside the logic)
+ *   it is empty iff `!(ex xs P)`; otherwise the
  *   condition is not expressed and the result is an error.
  * P and R sharing a free variable other than a constant makes P empty and R
  * the whole spec. Under `ltl-parameters universal` a constant reads its
@@ -1171,19 +1217,19 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (!zero) return r;
 	if (*zero) return r.with_value(done(tau::_T()));
 	if (!r_reads) return r.with_value(done(p_false()));
-	// R is nonempty for some value; it is for every value when the
-	// expression is nonempty under the universal reading of its parameters.
+	// R is nonempty for some value; whether it is for every value is asked
+	// of the logic from outside (nonempty_for_every_value).
 	// Only the verdict of that question is kept, not its warnings.
 	if (memoize && unsupported.contains(key)) return unsupported_error();
 	auto every_value = [&]() -> result<bool> {
 		result<bool> r;
-		// The universal compile names its held inputs `w_ps...`: a
-		// session declaration of such a name must not reach the proof.
+		// The compile names its hidden streams `w_ps...`, and the question
+		// its inputs `i__every...`: a session declaration of such a name
+		// must not reach the proof.
 		private_session_scope<node> private_session([](const std::string& n) {
-			return n.starts_with("w_ps"); });
+			return n.starts_with("w_ps") || n.starts_with("i__every"); });
 		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
-		TAU_TRY(auto compiled, compile_program_set<node>(expr, true));
-		TAU_TRY(bool v, api<node>::realizable(compiled.formula));
+		TAU_TRY(bool v, nonempty_for_every_value<node>(expr));
 		return r.with_value(v);
 	};
 	auto every = every_value();
