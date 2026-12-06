@@ -636,7 +636,8 @@ TEST_SUITE("Tau API - tref - procedures") {
 	TEST_CASE_FIXTURE(api_fixture, "realizable") {
 		// realizable/unrealizable require a plain formula (is_formula()
 		// gates on a wff node), not a full multi-clause spec.
-		auto fm_r = tau_api::get_formula("x = 0");
+		// a specification has no free variable: <:x> is a constant
+		auto fm_r = tau_api::get_formula("<:x> = 0");
 		REQUIRE(fm_r.has_value());
 		auto r = tau_api::realizable(fm_r.value());
 		REQUIRE(r.has_value());
@@ -700,7 +701,7 @@ TEST_SUITE("Tau API - tref - procedures") {
 		// formula has a satisfying trace. Battery covers a
 		// non-temporal formula, G, sometimes, F, and one U shape.
 		const char* formulas[] = {
-			"x = 0",
+			"<:x> = 0",
 			"always o1[t] = 0",
 			"sometimes o1[t] = 0",
 			"F (o1[t] = 1)",
