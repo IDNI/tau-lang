@@ -169,6 +169,18 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("G ([t > 0] -> (o1[t] = 0 S o1[t-1] = 0))")
 			.size() == 1 );
 		CHECK( uncovered("G H ([t > 0] -> o1[t-1] = 0)").empty() );
+		// the left operand of S and T is asked from step 1 on (review
+		// c14-02): one step back is covered there, two are not
+		CHECK( uncovered("G (o1[t-1] = 0 S o1[t] = 1)").empty() );
+		CHECK( uncovered("G (o1[t-1] = 0 T o1[t] = 1)").empty() );
+		CHECK( uncovered("G (o1[t-2] = 0 S o1[t] = 1)").size() == 1 );
+		CHECK( uncovered("G (o1[t-2] = 0 T o1[t] = 1)").size() == 1 );
+		CHECK( uncovered("G (o1[t] = 1 S o1[t-1] = 0)").size() == 1 );
+		// an S asked only at step 0 asks only its right operand
+		CHECK( uncovered("G ([t = 0] -> (o1[t-2] = 0 S o2[t] = 1))")
+			.empty() );
+		CHECK( uncovered("G ([t = 1] -> (o1[t-2] = 0 S o2[t] = 1))")
+			.size() == 1 );
 		CHECK( uncovered("G (o1[t] = 0 T ([t > 0] && o1[t-1] = 0))")
 			.empty() );
 	}
@@ -333,6 +345,100 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
+	// Beside U, R, W or a past operator the engine does not start a
+	// negated sometimes with the always part (review c14-04): `sat` of the
+	// first formula is F today, and a rewrite that guards `G o3` from step 2
+	// makes it T. Without such an operator the negated sometimes is an
+	// always statement and the rewrite stays.
+	TEST_CASE("a negated sometimes beside an until is refused") {
+		for (const char* src : {
+			"!(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
+				"(F ([t = 0] && o3[t] = 1))",
+			"!(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0))",
+			"!(F o1[t-2] = 0) && G ((o2[t] = 1) R (o2[t] = 0))",
+			"!(F o1[t-2] = 0) && G H o2[t] = 1",
+			"(F ((o1[t-2] = 0) U (o2[t] = 1))) -> F o1[t] = 1",
+			// nested in a statement (second review): F today, T after a
+			// rewrite that guards the G statements
+			"(G !F ((o1[t-1] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
+				"(F ([t = 0] && o3[t] = 1))" })
+		{
+			CAPTURE(src);
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			REQUIRE( !r.has_value() );
+			std::stringstream os;
+			r.report().print(os);
+			CHECK( os.str().find("a negated sometimes beside an until")
+				!= std::string::npos );
+		}
+		CHECK( rewritten("!(F o1[t-2] = 0) && (G o3[t] = 0) && "
+			"(F ([t = 0] && o3[t] = 1))") == "!F ([t > 1] && o1[t-2] = 0) "
+			"&& always ([t > 1] -> o3[t] = 0) && F ([t = 0] && o3[t] = 1)." );
+		CHECK( rewritten("!(F ((o2[t] = 1) U (o2[t] = 0))) && (G o3[t] = 0)")
+			!= "ERROR" );
+	}
+
+	// Today one clause takes an alternative of each disjunction and the
+	// top-level statements, and its always statements start together. Each
+	// of these formulas is T today and F after a rewrite that starts an
+	// alternative at its own lookback.
+	TEST_CASE("always statements sharing a clause across a disjunction") {
+		for (const char* src : {
+			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && "
+				"(F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))",
+			"((G o3[t] = 0) || (G o2[t] = 0)) && ((G o1[t-2] = 0) || "
+				"(G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && "
+				"(F ([t = 0] && o2[t] = 1))",
+			"((G o1[t-2] = 1) || (G o2[t] = 1)) && (G o3[t] = 0)",
+			// a forward read beside the alternatives moves today's start
+			// (second review): T today, F for the formula kept as it is
+			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t+2] = 0) && "
+				"F ([t = 0] && o3[t] = 1 && o2[t] = 1)",
+			// a forward read beside a time constraint in a disjunction
+			// (fourth review): F today, T for the formula kept as it is
+			"(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))" })
+		{
+			CAPTURE(src);
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			REQUIRE( !r.has_value() );
+			std::stringstream os;
+			r.report().print(os);
+			CHECK( (os.str().find("share a clause across a disjunction")
+				!= std::string::npos || os.str().find("a forward read "
+				"beside an always statement") != std::string::npos) );
+		}
+		// a forward read where no two always statements can share a clause
+		// keeps its meaning (third review): not refused
+		CHECK( rewritten("(G o1[t+1] = 0) || (G o2[t] = 0)")
+			== "always o1[t+1] = 0 || always o2[t] = 0." );
+		// alternatives that start where the always part starts: guarded
+		// together, nothing shifted
+		CHECK( rewritten("((G o1[t-2] = 1) || (G o2[t-2] = 1)) && "
+			"(G o3[t-2] = 0)") == "(always ([t > 1] -> o1[t-2] = 1) || "
+			"always ([t > 1] -> o2[t-2] = 1)) && always ([t > 1] -> "
+			"o3[t-2] = 0)." );
+	}
+
+	// a call of a definition is refused (ninth review: expanding it changed
+	// verdicts), whether the definition is in the specification or not; a
+	// definition no formula calls is kept with the specification
+	TEST_CASE("definition calls are refused") {
+		for (const char* src : { "g(y) := y = 0. G g(o1[t-1])",
+			"G g(o1[t-1])", "h(x) := [t = 0]. F h(o2[t-1])",
+			"h(x) := F || T. !h(0)",
+			"h[0](x) := x = 0. h[n](x) := h[n-1](x). G h[2](o1[t])" })
+		{
+			CAPTURE(src);
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			REQUIRE( !r.has_value() );
+			std::stringstream os;
+			r.report().print(os);
+			CHECK( os.str().find("explicit does not rewrite a formula with "
+				"definition calls") != std::string::npos );
+		}
+		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
+	}
+
 	TEST_CASE("finite traces: guarded, never shifted") {
 		const std::string saved = ltl_semantics_param;
 		struct restore { std::string s; ~restore() {
@@ -367,11 +473,51 @@ TEST_SUITE("rewrite_explicit_time") {
 	TEST_CASE("the rewrite is idempotent") {
 		for (const char* src : { "G o1[t-1] = 0",
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])",
-			"F ([t != 4] && o1[t-2] = 1)" })
+			"F ([t != 4] && o1[t-2] = 1)",
+			// review c14-05: the split fixed initializer, and a negated
+			// until (its rewrite was a negated sometimes, which the second
+			// pass took into the always part)
+			"G (o2[0] = 0 && o2[t] = o2[t-1])",
+			"(G (o2[0] = 0 && o2[t] = o2[t-1])) && (G ([t != 3] -> o1[t] = 0))",
+			"!((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && "
+				"(F ([t = 0] && o3[t] = 1))",
+			"!((o1[t-1] = 0) R (o2[t] = 1))",
+			// third review: shifted to F (o1[t] = o1[t+1]), the second
+			// rewrite refused its own output (a forward read beside the
+			// alternatives); now guarded
+			"F (o1[t-1] = o1[t]) && ((G o3[t] = 0) || (G o2[t] = 0))" })
 		{
 			CAPTURE(src);
 			std::string once = rewritten(src);
+			REQUIRE( once != "ERROR" );
 			CHECK( rewritten(once) == once );
 		}
+		// the guarded form, pinned (fourth review: the check above alone
+		// also held for a rewrite that dropped the statement)
+		CHECK( rewritten("F (o1[t-1] = o1[t]) && ((G o3[t] = 0) || "
+			"(G o2[t] = 0))") == "F ([t > 0] && o1[t-1] = o1[t]) && "
+			"(always o3[t] = 0 || always o2[t] = 0)." );
+	}
+}
+
+// review c15-api-20: the warning was added by the string overload of
+// get_interpreter only; a caller holding a tau_spec got none
+TEST_SUITE("early_time_api") {
+	TEST_CASE("get_interpreter from a tau_spec warns") {
+#ifdef _WIN32
+		REQUIRE( _putenv_s("TAU_EARLY_TIME_WARNINGS_TEMPORARY", "1") == 0 );
+#else
+		REQUIRE( setenv("TAU_EARLY_TIME_WARNINGS_TEMPORARY", "1", 1) == 0 );
+#endif
+		// read once: nothing in this suite asks it before
+		REQUIRE( early_time_warnings_on() );
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("always o1[t-1]:sbf = 0.") );
+		auto r = api<node_t>::get_interpreter(spec);
+		REQUIRE( r.has_value() );
+		std::stringstream os;
+		r.report().print(os);
+		CHECK( os.str().find("o1[t-1] is read at step 0")
+			!= std::string::npos );
 	}
 }
