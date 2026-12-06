@@ -47,9 +47,11 @@ function(tau_repl_check_case test regex)
 			FAIL_REGULAR_EXPRESSION "${TAU_REPL_DEFAULT_FAIL_REGEX}")
 	endif()
 	# A TIMEOUT guards the time of an optimized build. An -O0 build runs a
-	# REPL case 12 to 20 times slower, more on a 3-core macOS runner, so
+	# REPL case 12 to 20 times slower, more on a 3-core macOS runner, and
+	# the address sanitizer slows an optimized build several times, so
 	# there the case keeps the default timeout.
-	if(_tau_TIMEOUT AND NOT CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$")
+	if(_tau_TIMEOUT AND NOT CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$"
+	   AND NOT TAU_ADDRESS_SANITIZER)
 		set_tests_properties("${test}" PROPERTIES TIMEOUT "${_tau_TIMEOUT}")
 	endif()
 	# The browser suite reads the node build's registration, where a ltlsynt
