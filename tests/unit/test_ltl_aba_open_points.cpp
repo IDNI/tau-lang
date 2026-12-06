@@ -726,11 +726,12 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	}
 
 	// A self-check that cannot start proves nothing. The stub answers the
-	// first two ltlsynt calls, which give the verdict (the strategy and the
-	// game of the capped data game), and refuses every later one, so the
+	// first two ltlsynt calls, enough for the verdict (the strategy, and the
+	// game the capped data game reads), and refuses every later one, so the
 	// program the check makes has no strategy ("no strategy was
 	// synthesised"): realizable is UNKNOWN, saying the program could not be
-	// made. Before, the check found nothing and the verdict was T.
+	// made. Before, the check found nothing and the verdict was T. o121 is
+	// typed here only: a stream's type holds for the whole process.
 	TEST_CASE("realizable is unknown when its check cannot make the program"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -744,7 +745,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		const size_t saved = api<node_t>::get_ltl_data_game_max_nodes();
 		api<node_t>::set_ltl_data_game_max_nodes(16);
 		auto rz = api<node_t>::realizable(std::string(
-			"G F (o81[t]:sbf = {a}:sbf) && G F (o81[t-1]:sbf = {b}:sbf)"));
+			"G F (o121[t]:sbf = {a}:sbf) && G F (o121[t-1]:sbf = {b}:sbf)"));
 		api<node_t>::set_ltl_data_game_max_nodes(saved);
 		const std::string text = report_text(rz.report());
 		INFO(text);
