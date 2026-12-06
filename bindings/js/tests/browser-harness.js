@@ -150,11 +150,12 @@ function loadPuppeteer() {
 	}
 }
 
-// Same rule cmake/tau-shared-prefix.cmake asks for -- TAU_SHARED_PREFIX
-// (default ~/.tau), defined once in devrc's dep_shared_prefix() and asked
-// here rather than re-implemented, so this and dep-chrome.sh can't disagree
-// about where Chrome landed. Memoized: every caller in one run wants the
-// same answer, and it costs a subprocess.
+// The shared prefix (TAU_SHARED_PREFIX, default ~/.tau) comes from devrc's
+// dep_shared_prefix(), which applies the rule of
+// external/parser/cmake/tau-resolve.cmake. It is asked here rather than
+// re-implemented, so this and dep-chrome.sh can't disagree about where
+// Chrome landed. Memoized: every caller in one run wants the same answer,
+// and it costs a subprocess.
 let cachedSharedPrefix = null;
 function sharedPrefix() {
 	if (cachedSharedPrefix === null) {

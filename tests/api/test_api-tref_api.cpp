@@ -2,6 +2,8 @@
 
 #include <sstream>
 
+#include <algorithm>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
@@ -384,6 +386,37 @@ TEST_SUITE("Tau API - tref - substitution") {
 		tref result = sub_r.value();
 		CHECK(tau_api::to_str(result) == "y+1");
 	}
+	// A stream's direction is part of its node: a term parsed alone must
+	// still match the stream inside a formula.
+	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
+		auto expr_r = tau_api::get_formula("o1[t] = 0");
+		auto o1_r = tau_api::get_term("o1[t]");
+		auto o2_r = tau_api::get_term("o2[t]");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(o1_r.has_value());
+		REQUIRE(o2_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), o1_r.value(),
+			o2_r.value());
+		REQUIRE(sub_r.has_value());
+		CHECK(tau_api::to_str(sub_r.value()) == "o2[t] = 0");
+		std::map<tref, tref> that_with{ { o1_r.value(), o2_r.value() } };
+		auto map_r = tau_api::substitute(expr_r.value(), that_with);
+		REQUIRE(map_r.has_value());
+		CHECK(tau_api::to_str(map_r.value()) == "o2[t] = 0");
+	}
+	TEST_CASE_FIXTURE(api_fixture, "a pattern that does not occur is a warning") {
+		auto expr_r = tau_api::get_term("x + 1");
+		auto z_r = tau_api::get_term("z");
+		auto y_r = tau_api::get_term("y");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(z_r.has_value());
+		REQUIRE(y_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), z_r.value(),
+			y_r.value());
+		REQUIRE(sub_r.has_value());
+		CHECK(std::ranges::any_of(sub_r.report().nodes(),
+			[](const auto& n) { return idni::diagnostics::is_warning(n.tag); }));
+	}
 	TEST_CASE_FIXTURE(api_fixture, "substitute map") {
 		auto x_r = tau_api::get_term("x");
 		auto y_r = tau_api::get_term("y");
@@ -452,6 +485,184 @@ TEST_SUITE("Tau API - tref - substitution") {
 		CHECK(!tau_api::substitute(nullptr, x, x).has_value());
 		CHECK(!tau_api::substitute(x, nullptr, x).has_value());
 		CHECK(!tau_api::substitute(x, x, nullptr).has_value());
+	}
+
+	// A qlt value is one rational: no substitution builds a Boolean
+	// operation on points. The hooks folded the meet of two equal points
+	// to the point (`{ 2 }:qlt`) before anything could refuse it.
+	TEST_CASE_FIXTURE(api_fixture, "substitute map refuses a meet of points") {
+		auto x_r = tau_api::get_term("x:sbf");
+		auto y_r = tau_api::get_term("y:sbf");
+		auto p_r = tau_api::get_term("{2}:qlt");
+		auto expr_r = tau_api::get_term("x:sbf & y:sbf");
+		REQUIRE(x_r.has_value());
+		REQUIRE(y_r.has_value());
+		REQUIRE(p_r.has_value());
+		REQUIRE(expr_r.has_value());
+		std::map<tref, tref> that_with{ { x_r.value(), p_r.value() },
+			{ y_r.value(), p_r.value() } };
+		auto sub_r = tau_api::substitute(expr_r.value(), that_with);
+		CHECK(!sub_r.has_value());
+		if (sub_r.has_value())
+			MESSAGE("substituted: " << tau_api::to_str(sub_r.value()));
+	}
+	TEST_CASE_FIXTURE(api_fixture, "substitute refuses a meet with a point") {
+		auto x_r = tau_api::get_term("x:sbf");
+		auto p_r = tau_api::get_term("{2}:qlt");
+		auto expr_r = tau_api::get_term("x:sbf & y:sbf");
+		REQUIRE(x_r.has_value());
+		REQUIRE(p_r.has_value());
+		REQUIRE(expr_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), x_r.value(),
+			p_r.value());
+		CHECK(!sub_r.has_value());
+		if (sub_r.has_value())
+			MESSAGE("substituted: " << tau_api::to_str(sub_r.value()));
+	}
+	TEST_CASE_FIXTURE(api_fixture, "substitute of points keeps their equation") {
+		auto x_r = tau_api::get_formula("x:qlt = y:qlt");
+		auto xv = tau_api::get_term("x:qlt");
+		auto p_r = tau_api::get_term("{2}:qlt");
+		REQUIRE(x_r.has_value());
+		REQUIRE(xv.has_value());
+		REQUIRE(p_r.has_value());
+		auto sub_r = tau_api::substitute(x_r.value(), xv.value(),
+			p_r.value());
+		REQUIRE(sub_r.has_value());
+		const std::string s = tau_api::to_str(sub_r.value());
+		CHECK(s.find("{ 2 }") != std::string::npos);
+		CHECK(s.find('y') != std::string::npos);
+		CHECK(s.find('x') == std::string::npos);
+	}
+	// The type of a point may come from outside the operator, here from
+	// the other side of the equation: the result is typed as a whole
+	// before it is folded, through every overload. Each returned the
+	// formula with a meet of points in it.
+	TEST_CASE_FIXTURE(api_fixture, "substitute refuses a meet that the other side makes a meet of points") {
+		auto expr_r = tau_api::get_formula("x & y = z");
+		auto z_r = tau_api::get_term("z");
+		auto w_r = tau_api::get_term("w:qlt");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(z_r.has_value());
+		REQUIRE(w_r.has_value());
+		tref expr = expr_r.value(), z = z_r.value(), w = w_r.value();
+		auto one = tau_api::substitute(expr, z, w);
+		CHECK(!one.has_value());
+		if (one.has_value())
+			MESSAGE("single: " << tau_api::to_str(one.value()));
+		auto many = tau_api::substitute(expr,
+			std::map<tref, tref>{ { z, w } });
+		CHECK(!many.has_value());
+		if (many.has_value())
+			MESSAGE("map: " << tau_api::to_str(many.value()));
+		auto handles = tau_api::substitute(tau::geth(expr), tau::geth(z),
+			tau::geth(w));
+		CHECK(!handles.has_value());
+		auto text = tau_api::substitute("x & y = z", "z", "w:qlt");
+		CHECK(!text.has_value());
+		if (text.has_value()) MESSAGE("string: " << text.value());
+		auto texts = tau_api::substitute("x & y = z",
+			std::map<std::string, std::string>{ { "z", "w:qlt" } });
+		CHECK(!texts.has_value());
+		if (texts.has_value()) MESSAGE("string map: " << texts.value());
+	}
+	// The string overloads parsed their arguments with get_formula_or_term,
+	// which simplifies: an untyped `x & x` was folded to `x` as a Boolean
+	// meet before the substitution put a point for z, and the result
+	// `x = w` was returned. They now parse the text as written, as the
+	// REPL does, and the result is typed as a whole before it is folded.
+	// (A quantified formula is not among the cases: its inference types
+	// the free z, and an untyped pattern `z` does not match it, so nothing
+	// is substituted; the REPL, which matches untyped patterns modulo
+	// types, has the quantified cases.)
+	TEST_CASE_FIXTURE(api_fixture, "the string overloads refuse a meet of a variable with itself made a meet of points") {
+		for (const char* expr : { "x & x = z", "x | x = z" })
+		{
+			CAPTURE(expr);
+			auto one = tau_api::substitute(expr, "z", "w:qlt");
+			if (one.has_value()) MESSAGE("single: " << one.value());
+			CHECK(!one.has_value());
+			auto many = tau_api::substitute(expr,
+				std::map<std::string, std::string>{ { "z", "w:qlt" } });
+			if (many.has_value()) MESSAGE("map: " << many.value());
+			CHECK(!many.has_value());
+		}
+		// control: with a Boolean type the meet folds after the
+		// substitution, as it did before it
+		auto sbf = tau_api::substitute("x & x = z", "z", "w:sbf");
+		REQUIRE(sbf.has_value());
+		CHECK(sbf.value() == "x = w");
+	}
+	// A result that is not typed in full is not folded: the next
+	// substitution may make it a meet of points. In two steps the meet was
+	// folded in the first (`x = w`), and the second gave `x = { 2 }:qlt`
+	// where the one-step substitution is refused.
+	TEST_CASE_FIXTURE(api_fixture, "an untyped result keeps its meet for the next substitution") {
+		// the string overload: the meet is still in the result
+		auto one = tau_api::substitute("x & x = z", "z", "w");
+		REQUIRE(one.has_value());
+		CHECK(one.value() != "x = w");
+		CHECK(!tau_api::substitute("x & x = z", "z", "{2}:qlt").has_value());
+		// the tree overloads, in two steps: the second makes the meet a
+		// meet of points and is refused, as the one step is
+		auto fm = tau_api::get_formula("x & x = z", false);
+		auto z = tau_api::get_term("z", false);
+		auto w = tau_api::get_term("w", false);
+		auto w_typed = tau_api::get_term("w");
+		auto p = tau_api::get_term("{2}:qlt");
+		REQUIRE(fm.has_value());
+		REQUIRE(z.has_value());
+		REQUIRE(w.has_value());
+		REQUIRE(w_typed.has_value());
+		REQUIRE(p.has_value());
+		auto first = tau_api::substitute(fm.value(), z.value(), w.value());
+		REQUIRE(first.has_value());
+		CHECK(tau_api::to_str(first.value()) != "x = w");
+		auto second = tau_api::substitute(first.value(), w_typed.value(),
+			p.value());
+		if (second.has_value())
+			MESSAGE("second step: " << tau_api::to_str(second.value()));
+		CHECK(!second.has_value());
+		// control: a result typed in full is folded as before
+		auto sbf = tau_api::substitute("x & x = z", "z", "w:sbf");
+		REQUIRE(sbf.has_value());
+		CHECK(sbf.value() == "x = w");
+	}
+	// Controls: the same substitution with a Boolean type keeps the meet,
+	// and a comparison of points is a result like any other. The point
+	// type of the comparison is written: get_formula simplifies, and an
+	// untyped `x < z` is simplified as an order of a Boolean algebra, to
+	// `x z' = 0 && x != z`, where a point put for z is a complement of a
+	// point and is refused (this control used the untyped form and failed).
+	TEST_CASE_FIXTURE(api_fixture, "substitute keeps a Boolean meet and a comparison of points") {
+		auto expr_r = tau_api::get_formula("x & y = z");
+		auto cmp_r = tau_api::get_formula("x < z:qlt");
+		auto z_r = tau_api::get_term("z");
+		auto zq_r = tau_api::get_term("z:qlt");
+		auto s_r = tau_api::get_term("w:sbf");
+		auto w_r = tau_api::get_term("w:qlt");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(cmp_r.has_value());
+		REQUIRE(z_r.has_value());
+		REQUIRE(zq_r.has_value());
+		REQUIRE(s_r.has_value());
+		REQUIRE(w_r.has_value());
+		auto meet = tau_api::substitute(expr_r.value(), z_r.value(),
+			s_r.value());
+		REQUIRE(meet.has_value());
+		const std::string m = tau_api::to_str(meet.value());
+		CHECK(m.find('w') != std::string::npos);
+		CHECK(m.find('z') == std::string::npos);
+		auto cmp = tau_api::substitute(cmp_r.value(), zq_r.value(),
+			w_r.value());
+		if (!cmp.has_value()) {
+			std::ostringstream os;
+			cmp.report().print(os);
+			MESSAGE("refused: " << os.str());
+		}
+		REQUIRE(cmp.has_value());
+		const std::string c = tau_api::to_str(cmp.value());
+		CHECK(c == "x < w");
 	}
 }
 
@@ -603,7 +814,8 @@ TEST_SUITE("Tau API - tref - procedures") {
 	TEST_CASE_FIXTURE(api_fixture, "realizable") {
 		// realizable/unrealizable require a plain formula (is_formula()
 		// gates on a wff node), not a full multi-clause spec.
-		auto fm_r = tau_api::get_formula("x = 0");
+		// a specification has no free variable: <:x> is a constant
+		auto fm_r = tau_api::get_formula("<:x> = 0");
 		REQUIRE(fm_r.has_value());
 		auto r = tau_api::realizable(fm_r.value());
 		REQUIRE(r.has_value());
@@ -667,7 +879,7 @@ TEST_SUITE("Tau API - tref - procedures") {
 		// formula has a satisfying trace. Battery covers a
 		// non-temporal formula, G, sometimes, F, and one U shape.
 		const char* formulas[] = {
-			"x = 0",
+			"<:x> = 0",
 			"always o1[t] = 0",
 			"sometimes o1[t] = 0",
 			"F (o1[t] = 1)",
@@ -781,6 +993,57 @@ TEST_SUITE("Tau API - tref - solving") {
 			CHECK(report_has_code(s.report(), code::invalid_argument));
 			CHECK(report_has_code(q.report(), code::invalid_argument));
 		}
+	}
+	// --min and --max answer for the variables as written. The parser
+	// folds `x <= x` to T, and the empty solution it then gave says that
+	// a least solution was found; x ranges over all rationals and has
+	// none. The string overload reads the variables before the fold.
+	TEST_CASE_FIXTURE(api_fixture, "solve gives no extreme of a qlt variable that nothing bounds") {
+		for (const auto mode : { solver_mode::minimum,
+			solver_mode::maximum })
+		{
+			auto s = tau_api::solve("x:qlt <= x", mode);
+			CHECK(!s.has_value());
+			CHECK(report_fails_only_with(s.report(),
+				code::solver_error));
+			std::ostringstream os;
+			s.report().print(os);
+			CHECK(os.str().find("nothing bounds the variable")
+				!= std::string::npos);
+			if (s.has_value()) MESSAGE("solutions: " << s.value().size());
+		}
+		// control: in general mode every assignment is a solution
+		CHECK(tau_api::solve("x:qlt <= x", solver_mode::general)
+			.has_value());
+	}
+	// The tree overload takes the variables asked for beside a formula
+	// that was simplified already.
+	TEST_CASE_FIXTURE(api_fixture, "solve answers for the variables asked for") {
+		auto fm_r = tau_api::get_formula("y:qlt = {0}:qlt");
+		auto x_r = tau_api::get_term("x:qlt");
+		REQUIRE(fm_r.has_value());
+		REQUIRE(x_r.has_value());
+		const trefs asked{ tau::get(x_r.value()).first() };
+		REQUIRE(tau::get(asked[0]).is(tau::variable));
+		auto s = tau_api::solve(fm_r.value(), solver_mode::minimum, asked);
+		CHECK(!s.has_value());
+		CHECK(report_fails_only_with(s.report(), code::solver_error));
+		// the formula's own variable alone has its least value, and a
+		// general solution does not look at what was asked
+		auto own = tau_api::solve(fm_r.value(), solver_mode::minimum);
+		REQUIRE(own.has_value());
+		CHECK(own.value().size() == 1);
+		auto any = tau_api::solve(fm_r.value(), solver_mode::general,
+			asked);
+		CHECK(any.has_value());
+		// no solution at all comes before no extreme
+		auto none_r = tau_api::get_formula(
+			"y:qlt = {0}:qlt && y = {1}:qlt");
+		REQUIRE(none_r.has_value());
+		auto none = tau_api::solve(none_r.value(), solver_mode::minimum,
+			asked);
+		CHECK(!none.has_value());
+		CHECK(report_fails_only_with(none.report(), code::unsat));
 	}
 	TEST_CASE_FIXTURE(api_fixture, "lgrs") {
 		// FIXED (issue-60): this used to abort for every non-null

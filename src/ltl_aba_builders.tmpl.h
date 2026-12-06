@@ -173,7 +173,6 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);
-	if (partial_out) partial_out->atoms = sol.atoms;
 
 	// Split into maximal top-level conjuncts and pick out the ones whose
 	// atoms are all positional (max-position hoisting); the positional
@@ -182,6 +181,20 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	std::vector<tref> hoist_conjuncts = collect_hoist_conjuncts<node>(fm,
 		sol.atoms, latch_atoms);
 	const bool latch_positional = !latch_atoms.empty();
+
+	// Keep occurrence times in the skeleton. Intern each data proposition
+	// at the step when all its operands exist, sharing it with any ordinary
+	// comparison that reads the same data there.
+	if (observation_delay<node>(fm) > 0) {
+		auto occurrences = std::move(sol.atoms);
+		sol.atoms.clear();
+		for (const auto& [a, name] : occurrences) {
+			const int_t d = observation_delay<node>(a);
+			record_proposition<node>(d ? delay_part<node>(a, d) : a,
+				sol.atoms);
+		}
+	}
+	if (partial_out) partial_out->atoms = sol.atoms;
 
 	// Past operators (S, T) require the ppLTLTT temporal tester encoding
 	// in the default path. ltl_skeleton(), which the propositional fast
@@ -632,8 +645,9 @@ static bool input_atoms_read_one_step(
 
 // The stream an atom tests on its own, or nullptr: the atom reads one
 // stream at step t and nothing else, by an equation or inequation of the
-// stream, or of its complement, with a constant. Such an atom holds for some
-// value of its stream and fails for another.
+// stream, or of its complement, with a constant. The shape alone does not
+// say that the atom holds for some value of its stream and fails for
+// another (atom_takes_both_values).
 template <NodeType node>
 static tref independent_atom_stream(tref atom) {
 	using tau = tree<node>;
@@ -666,14 +680,45 @@ static tref independent_atom_stream(tref atom) {
 	return v;
 }
 
+// Whether some value of its stream makes `atom` true and another makes it
+// false, both proven by the oracle that checks the moves of a strategy
+// (aba_existential_feasibility). The stream ranges over the values it can
+// take, which need not be the whole algebra: a qlt stream is one point of
+// the order, so o1[t] != {[0,1]}:qlt, o1[t] != 1 and, for the complemented
+// stream, o1[t]' != {1}:qlt hold for every value of o1, and their prop has
+// no false move. A check that fails or stays undecided proves nothing, and
+// neither does an algebra whose feasibility is assumed instead of checked
+// (pack_type_output_always_satisfiable); the report of a check goes to `r`,
+// its errors as warnings.
+template <NodeType node, typename R>
+static bool atom_takes_both_values(tref atom, R& r) {
+	using tau = tree<node>;
+	if (pack_type_output_always_satisfiable<node>(find_ba_type<node>(atom)))
+		return false;
+	auto proven = [&r](tref f) {
+		auto checked = aba_existential_feasibility<node>(f);
+		const bool yes = checked.has_value() && checked.value().has_value()
+			&& *checked.value();
+		report rep = std::move(checked).report();
+		rep.demote_errors_to_warnings();
+		r.append(std::move(rep));
+		return yes;
+	};
+	return proven(atom) && proven(tau::build_wff_neg(atom));
+}
+
 // Whether the abstraction of `s` is exact: its atoms are independent
-// propositions, each testing a stream of its own (independent_atom_stream),
-// and its skeleton has no consistency, shift, observation, step-guard or
-// counter constraint. Every valuation of the props is then the image of some
-// data, step by step, so the verdict of ltlsynt on the props, realizable or
-// not, is the verdict on the data.
-template <NodeType node>
-static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
+// propositions, each testing a stream of its own (independent_atom_stream)
+// and taking both truth values over it (atom_takes_both_values), and its
+// skeleton has no consistency, shift, observation, step-guard or counter
+// constraint. Every valuation of the props is then the image of some data,
+// step by step, so the verdict of ltlsynt on the props, realizable or not,
+// is the verdict on the data. The consistency constraints do not stand in
+// for the second condition: for an output atom they test only whether it
+// can be true, so a strategy may still need a false value of an atom that
+// is always true.
+template <NodeType node, typename R>
+static bool abstraction_is_exact(const ltl_aba_solution<node>& s, R& r) {
 	if (s.atoms.empty() || !s.consistency_constraints.empty()
 		|| !s.shift_chain_constraints.empty()
 		|| !s.observation_props.empty() || !s.step_guard_ks.empty()
@@ -686,6 +731,9 @@ static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
 		if (!v || !streams.insert(get_var_name<node>(v)).second)
 			return false;
 	}
+	// the solver is asked only once the shapes have passed
+	for (const auto& [atom, _] : s.atoms)
+		if (!atom_takes_both_values<node>(atom, r)) return false;
 	return true;
 }
 
@@ -827,10 +875,23 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		&& no_bool_combs()) {
 		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
 			"combination of models): decided by the Tau fixpoints";
+		// A part of a split conjunction starts at the lookback its
+		// anchor reads (ltl_output_groups), a tautology the Tau fixpoints
+		// fold before they read the lookback: the part would start at
+		// its own lookback, and a time constraint or a fixed step in it
+		// be asked too early. Its warm-up is pinned as that of a written
+		// formula is.
+		tref decided = fm;
+		if (ltl_compositional_part) {
+			auto pinned = r.merge_take(pin_written_warm_ups<node>(fm));
+			if (!pinned) return backend_failed();
+			decided = *pinned;
+		}
 		// An error here (e.g. transform_to_execution's multiple-sometimes
 		// refusal) is undecided, not a decided "not realizable" -- do not
 		// let has_value()==false collapse silently into `false`.
-		auto sat_opt = r.merge_take(is_tau_formula_sat<node>(fm, start_time, output));
+		auto sat_opt = r.merge_take(is_tau_formula_sat<node>(decided,
+			start_time, output));
 		if (!sat_opt) return backend_failed();
 		return r.with_value(*sat_opt);
 	}
@@ -885,7 +946,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// verdict needs no data game, whose regions grow with every atom: a
 	// conjunction of n response properties G(a -> F b) took seconds from
 	// n = 6 on, minutes from n = 7, all of it in the data game.
-	if (abstraction_is_exact<node>(maybe ? *maybe : partial)) {
+	if (abstraction_is_exact<node>(maybe ? *maybe : partial, r)) {
 		if (!maybe) return unrealizable("independent propositions");
 		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
 			"propositions)";
@@ -1472,8 +1533,12 @@ ltl_to_safety_formula_full(tref fm,
 	}
 
 	// A pure-past spec rerouted here (no lookback of its own) is an
-	// invariant, as on the fast path: every step, not only step 0.
-	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger)))
+	// invariant, as on the fast path: every step, not only step 0. A past
+	// operator over a future one, as in `H (F a)`, compiles to a tree
+	// without game operators but is not pure past: it is asked at its
+	// start, as the decision reads it (decide_ltl_aba_realizable).
+	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger))
+		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
 		fm = wrap_always(fm);
 	ltl_aba_solution<node> partial;
 	auto maybe_r = solve_ltl_aba<node>(fm, &partial);

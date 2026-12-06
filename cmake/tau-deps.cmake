@@ -350,8 +350,9 @@ endfunction()
 
 # Spot is a host tool Tau only execs (ltlsynt, autfilt, ltlfilt, ltl2tgba); nothing
 # links it. A host ltlsynt on PATH -- apt, brew, conda -- is kept when it is
-# Spot 2.16 or later and passes the probe of the to_parity() defect that the
-# store package is patched for, except in a package build. Otherwise the store
+# Spot 2.16 or later and passes the probes of the defects that the store
+# package is patched for (scripts/dep/common/spot/patches), except in a
+# package build. Otherwise the store
 # package supplies the tools, and configure publishes its bin directory as
 # TAU_SPOT_BIN, which tau searches before PATH. The Windows targets always take
 # the package: a host PATH tool cannot carry the runtime DLLs of the PE, and wine
@@ -384,8 +385,8 @@ function(tau_deps_resolve_spot)
 	if(TAU_HOST_LTLSYNT AND NOT TAU_DEPS_TARGET IN_LIST _windows_targets
 			AND NOT _package_ships_spot)
 		# The ltl-witness game runs `--semantics=Moore`, which Spot has since
-		# 2.16. --verify exits with 2 on the probe formula when to_parity()
-		# has the defect that
+		# 2.16. --verify exits with 2 on the first probe formula when
+		# to_parity() has the defect that
 		# 0001-to_parity-prefix-after-degeneralization.patch fixes.
 		set(_spot_min_version 2.16)
 		set(_host_spot_refused "")
@@ -405,6 +406,23 @@ function(tau_deps_resolve_spot)
 				RESULT_VARIABLE _ltlsynt_verify_rc)
 			if(NOT _ltlsynt_verify_rc EQUAL 0)
 				set(_host_spot_refused "is Spot ${_host_spot_version}, whose to_parity() returns a strategy that breaks its formula")
+			else()
+				# Each probe gives the wrong answer without the patch of
+				# the same number: 0002 (obligations), 0003
+				# (decomposition), 0004 (Moore direct strategy).
+				foreach(_probe
+						"REALIZABLE|--outs=a|-f|Ga & !(XGa & XX(0))"
+						"REALIZABLE|--ins=i,j|--outs=o|-f|((i <-> o) & j) -> (Xj & XXj)"
+						"UNREALIZABLE|--ins=i,j|--outs=o|--semantics=Moore|--obligation-synthesis=no|-f|G(o <-> (i & j))")
+					string(REPLACE "|" ";" _probe "${_probe}")
+					list(POP_FRONT _probe _probe_expected)
+					execute_process(COMMAND "${TAU_HOST_LTLSYNT}" --realizability ${_probe}
+						OUTPUT_VARIABLE _probe_out ERROR_QUIET TIMEOUT 60)
+					if(NOT _probe_out MATCHES "^${_probe_expected}\n")
+						set(_host_spot_refused "is Spot ${_host_spot_version}, which gives a wrong realizability answer that the store package is patched for")
+						break()
+					endif()
+				endforeach()
 			endif()
 		endif()
 		if(NOT _host_spot_refused)

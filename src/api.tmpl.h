@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 
 #include "api.h"
@@ -332,18 +333,6 @@ void api<node>::set_ltl_algorithm(const std::string& alg) {
 }
 
 template <NodeType node>
-result<void> api<node>::set_ltl_parameters(const std::string& reading) {
-	result<void> r;
-	if (reading != "existential" && reading != "universal")
-		return r.with_error(code::invalid_argument,
-			"ltl-parameters takes existential or universal",
-			{{label::value, reading}});
-	option_change_guard<node> guard;
-	ltl_parameters_param = reading;
-	return r;
-}
-
-template <NodeType node>
 result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 	result<void> r;
 	if (mode != "atoms" && mode != "subformulas" && mode != "hybrid")
@@ -641,11 +630,6 @@ std::string api<node>::get_ltl_algorithm() {
 }
 
 template <NodeType node>
-std::string api<node>::get_ltl_parameters() {
-	return ltl_parameters_param;
-}
-
-template <NodeType node>
 std::string api<node>::get_ltl_propositions() {
 	return ltl_propositions_param;
 }
@@ -884,6 +868,8 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 	typename tree<node>::get_options options;
 	options.parse.start = static_cast<size_t>(start);
 	options.use_default_types = false;
+	options.warn_implicit_always = start == node::type::wff
+		|| start == node::type::fm_or_term;
 	if (!simplified) {
 		options.infer_ba_types = false;
 		options.reget_with_hooks = false;
@@ -896,8 +882,11 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 	return with_budget<node>([&] {
 		result<tref> r;
 		TAU_TRY(tref e, tau::get(input, get_options<node>(tau::bf, simplified)));
+		// streams classified as in get_formula: a stream's direction is
+		// part of its node, so an unstamped o1[t] matches no stamped one
 		if (!e) r.error(code::parse_error, "Failed to parse term");
-		else    r = e;
+		else    r = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1117,11 +1106,10 @@ result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simpli
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula or term");
 		}
 		e = tau::trim(e);
-		// Classify io_vars like get_formula does, so the same text yields
-		// the same tree through either entry.
-		if (tau::get(e).is(tau::wff))
-			e = resolve_io_vars<node>(
-				*definitions<node>::instance().get_io_context(), e);
+		// Classify io_vars like get_formula and get_term do, so the same
+		// text yields the same tree through every entry.
+		e = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
 		if (!e) r.error(code::internal_error, "Failed to parse formula or term");
 		else    r = e;
 		DBG(assert(r.is_well_formed());)
@@ -1231,12 +1219,55 @@ std::string api<node>::to_str(tref expression) {
 // Substitution
 // ------------------------------------------------------------
 
+// The one place every substitution passes: the two overloads below end here,
+// and the REPL's `s` and `i` and the handle and string overloads end in one
+// of them. @p r holds the result as built with hooks off, so nothing in it
+// is folded yet. It is typed as a whole by the inference every parsed input
+// passes (without default types, as this API parses), and that inference
+// refuses a Boolean operator on points (qlt) wherever the type of the
+// operands comes from: an annotation, a definition, a history entry, the
+// other side of an equation. Only the typed result is rebuilt with the hooks.
+// A result that cannot be typed is an error and no tree: the hooks would
+// fold `{2}:qlt & {2}:qlt` to `{2}:qlt` and `k() & k() = k()` to T.
+template <NodeType node>
+void type_then_fold(result<tref>& r) {
+	using tau = tree<node>;
+	if (!r.has_value() || !r.value()) return;
+	tref built = r.value();
+	auto& defs = definitions<node>::instance();
+	tref typed = infer_ba_types<node>(built, defs.get_global_scope(),
+		defs.get_definition_heads(), { .use_defaults = false,
+			.diagnostics = &r.report() }).first;
+	if (!typed) {
+		// an error drops the value r holds
+		r.error(code::type_error,
+			"Substitution rejected: the result is not well-typed",
+			{{label::value, truncate_for_message(
+				tau::get(built).to_str())}});
+		return;
+	}
+	// A result its text does not type in full is returned as built, not
+	// folded, as the REPL keeps it: the hooks would fold an untyped `x & x`
+	// as a Boolean meet, and a later substitution that makes x a qlt point
+	// would meet no meet to refuse (`x & x = z` with z / w gave `x = w`,
+	// and then w / {2}:qlt gave `x = { 2 }:qlt`).
+	if (tau::get(typed).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::variable) && (t.get_ba_type() == 0
+			|| t.get_ba_type() == untyped_type_id<node>());
+	})) { r = typed; return; }
+	r = tau::reget(typed);
+}
+
 template <NodeType node>
 result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 	return with_budget<node>([&] {
 		result<tref> r;
 		if (!expr || !that || !with)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// built with hooks off, then typed as a whole and folded
+		// (type_then_fold)
+		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		LOG_TRACE << "substitute/expr: " << LOG_FM(expr);
 		LOG_TRACE << "substitute/that: " << LOG_FM(that);
 		LOG_TRACE << "substitute/with: " << LOG_FM(with);
@@ -1245,12 +1276,22 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		bool e = is_term(expr), t = is_term(that), w = is_term(with);
 		if ((e && e != t) || (e && e != w) || (!e && t != w))
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// the three against one context, so a stream matches itself
+		// whichever entry parsed it
+		const auto& ctx = *definitions<node>::instance().get_io_context();
+		expr = resolve_io_vars<node>(ctx, expr);
+		that = resolve_io_vars<node>(ctx, that);
+		with = resolve_io_vars<node>(ctx, with);
 		tref s = tau::get(expr).substitute(that, with);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else {
 			LOG_TRACE << "substitute/s: " << LOG_FM(s);
 			r = s;
+			if (s == expr && that != with)
+				r.warning("the pattern does not occur in the expression");
 		}
+		hooks_off.reset();
+		type_then_fold<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1262,6 +1303,9 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		result<tref> r;
 		if (!expr)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// built with hooks off, then typed as a whole and folded
+		// (type_then_fold)
+		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		// Validate every pair the way the single-pair overload does and
 		// collect the pairs into a structurally keyed map (matching compares
 		// subtrees, not pointers), then apply them all in one simultaneous
@@ -1269,10 +1313,14 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		// pair's replacement is re-matched by another pair, so {x/y, y/x}
 		// swaps instead of collapsing both variables into one.
 		bool e = is_term(expr);
+		const auto& ctx = *definitions<node>::instance().get_io_context();
+		expr = resolve_io_vars<node>(ctx, expr);
 		subtree_map<node, tref> changes;
-		for (auto [that, with] : that_with) {
-			if (!that || !with)
+		for (auto [raw_that, raw_with] : that_with) {
+			if (!raw_that || !raw_with)
 				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+			tref that = resolve_io_vars<node>(ctx, raw_that);
+			tref with = resolve_io_vars<node>(ctx, raw_with);
 			bool t = is_term(that), w = is_term(with);
 			if ((e && e != t) || (e && e != w) || (!e && t != w))
 				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -1283,6 +1331,8 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		tref s = tau::get(expr).substitute(changes);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else    r = s;
+		hooks_off.reset();
+		type_then_fold<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1668,7 +1718,11 @@ result<tref> api<node>::realizability_target(tref fm) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
 		}
+		const tref written = fm;
 		TAU_TRY(fm, prepare_realizability(fm));
+		if (auto names = spec_free_variables<node>(written); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names));
 		TAU_TRY(tref target, realizability_target_of(fm));
 		return r.with_assert_check_value(target);
 	});
@@ -1686,7 +1740,15 @@ result<bool> api<node>::realizable(tref fm) {
 			if (!v) return r;
 			return r.with_assert_check_value(*v);
 		}
+		const tref written = fm;
 		TAU_TRY(fm, prepare_realizability(fm));
+		// A specification is closed: a free variable is refused, not read
+		// as a value the system may change at every step. It is looked
+		// for as written, before folding or expansion drops one, once the
+		// input is known to be a formula.
+		if (auto names = spec_free_variables<node>(written); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names));
 		// Whole-query BA fast path; falls through when undecided. It decides
 		// SATISFIABILITY (every stream chosen existentially), which equals
 		// realizability only when no input stream is involved: over inputs it
@@ -1728,7 +1790,7 @@ result<bool> api<node>::realizable(tref fm) {
 					~by_parts() { ltl_run_by_parts = false; }
 				} restore;
 				ltl_run_by_parts = ltl_verdict_was_split;
-				auto violated = r.merge_take(ltl_self_check<node>(fm,
+				auto violated = r.merge_take(bounded_ltl_self_check<node>(fm,
 					ltl_self_check_steps()));
 				sc.close();
 				if (!violated) return std::move(r);
@@ -1884,8 +1946,129 @@ result<bool> api<node>::unrealizable(tref fm) {
 	});
 }
 
+// The free variables of @p fm (free_variable_names), each with the
+// uninterpreted constant of its type that sat and valid read it as, chosen by
+// free_variable_constants from the names of @p given (the formula the caller
+// was given) and @p fm: <:x>, or <:x_1> when <:x> is written too. sat reads
+// it as one value chosen before step 0, existentially quantified from the
+// outside, and valid, which asks sat about the negation, universally. A
+// variable that simplification removed from @p fm is not read. Of a spec
+// root, the variables of its main formula and of the definitions it calls,
+// less their parameters (spec_free_variable_names).
+template <NodeType node>
+typename api<node>::free_variable_reading free_variable_reading_of(tref fm,
+	tref given)
+{
+	using tau = tree<node>;
+	typename api<node>::free_variable_reading read;
+	if (!fm) return read;
+	const tau& f = tau::get(fm);
+	const auto names = f.is(tau::spec)
+		|| (f.is(tau::start) && f.child_is(tau::spec))
+			? spec_free_variable_names<node>(fm)
+			: free_variable_names<node>(fm);
+	if (names.empty()) return read;
+	const auto consts = free_variable_constants<node>({ given, fm }, names);
+	for (size_t i = 0; i < names.size(); ++i)
+		read.emplace_back(names[i], consts[i]);
+	return read;
+}
+
+// @p fm with each free variable x of @p read replaced by its constant. Over
+// no stream and no temporal operator a free variable already reads as one
+// value, and @p fm is returned. A binder of the same name is renamed apart
+// first, within its own scope, so that only the free occurrences are
+// replaced.
+template <NodeType node>
+tref free_variables_as_constants(tref fm,
+	const typename api<node>::free_variable_reading& read)
+{
+	using tau = tree<node>;
+	if (!fm || read.empty()
+		|| (!tau::get(fm).find_top(is<node, tau::io_var>)
+		&& !tau::get(fm).find_top(is_temporal_quantifier<node>)))
+			return fm;
+	const std::map<std::string, std::string> constant_of(
+		read.begin(), read.end());
+	auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
+	auto is_binder = [](const tau& t) {
+		return t.is(tau::wff_all) || t.is(tau::wff_ex)
+			|| t.is(tau::bf_fall) || t.is(tau::bf_fex);
+	};
+	// the variables a binder binds: its children before the body
+	auto bound_by = [](const tau& t) {
+		trefs vs;
+		const trefs& ch = t.get_children();
+		for (size_t i = 0; i + 1 < ch.size(); ++i)
+			if (tau::get(ch[i]).is(tau::variable)) vs.push_back(ch[i]);
+		return vs;
+	};
+	std::set<std::string> used;
+	bool shadowed = false;
+	auto visit = [&](tref n) {
+		const tau& t = tau::get(n);
+		if (t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name))
+				used.insert(get_var_name<node>(n));
+		if (is_binder(t)) for (tref v : bound_by(t))
+			if (constant_of.contains(root(get_var_name<node>(v))))
+				shadowed = true;
+		return true;
+	};
+	pre_order<node>(fm).visit_unique(visit);
+	if (shadowed) {
+		subtree_map<node, tref> memo;
+		std::function<tref(tref)> apart = [&](tref n) -> tref {
+			if (auto it = memo.find(n); it != memo.end()) return it->second;
+			tref m = n;
+			if (const tau& t = tau::get(n); is_binder(t))
+				for (tref v : bound_by(t)) {
+					const std::string name = get_var_name<node>(v);
+					if (!constant_of.contains(root(name))) continue;
+					std::string fresh;
+					size_t k = 1;
+					do fresh = name + "_" + std::to_string(k++);
+					while (used.contains(fresh));
+					used.insert(fresh);
+					m = rewriter::replace<node>(m, v, tau::build_variable(
+						fresh, tau::get(v).get_ba_type()));
+				}
+			const tau& mt = tau::get(m);
+			trefs ch = mt.get_children();
+			bool changed = false;
+			for (tref& c : ch)
+				if (tref a = apart(c); a != c) c = a, changed = true;
+			if (changed) m = tau::get(mt.value, ch);
+			memo.emplace(n, m);
+			return m;
+		};
+		fm = apart(fm);
+	}
+	subtree_map<node, tref> changes;
+	for (tref v : get_free_vars<node>(fm)) {
+		const tau& t = tau::get(v);
+		if (!t.is(tau::variable) || t.child_is(tau::io_var)
+			|| t.child_is(tau::uconst_name)) continue;
+		const std::string name = get_var_name<node>(v);
+		if (name.find(':') != std::string::npos) continue;
+		auto it = constant_of.find(root(name));
+		if (it == constant_of.end()) continue;
+		// a member x.a of a tuple variable is the member of the constant
+		const std::string c = it->second + name.substr(it->first.size());
+		changes.emplace(v, tau::get_typed(tau::variable,
+			tau::get(tau::uconst_name, c), t.get_ba_type()));
+	}
+	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
+}
+
 template <NodeType node>
 result<bool> api<node>::sat(tref fm) {
+	free_variable_reading read;
+	return sat(fm, read);
+}
+
+template <NodeType node>
+result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto simplified, simplify_keeping_warm_ups(fm));
@@ -1900,7 +2083,9 @@ result<bool> api<node>::sat(tref fm) {
 		// etc.) survive flatten unchanged and are routed to the full-LTL
 		// pipeline by is_tau_formula_sat itself; this layer does not
 		// reject them.
-		fm = flatten_always_conjuncts<node>(simplified);
+		read = free_variable_reading_of<node>(simplified, fm);
+		fm = flatten_always_conjuncts<node>(
+			free_variables_as_constants<node>(simplified, read));
 		if (!fm || !is_formula(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
@@ -1945,6 +2130,12 @@ result<bool> api<node>::sat_prepared(tref fm) {
 
 template <NodeType node>
 result<bool> api<node>::unsat(tref fm) {
+	free_variable_reading read;
+	return unsat(fm, read);
+}
+
+template <NodeType node>
+result<bool> api<node>::unsat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// AP1-11: null input is invalid, not "unsatisfiable" (see
@@ -1952,7 +2143,7 @@ result<bool> api<node>::unsat(tref fm) {
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto s, sat(fm));
+		TAU_TRY(auto s, sat(fm, read));
 		return r.with_assert_check_value(!s);
 	});
 }
@@ -1995,6 +2186,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
 		}
+		const tref as_given = fm;
 		// Each checked subset keeps the warm-ups its conjuncts are
 		// written with (sat and realizable read them). Definitions are
 		// matched on the folded spec, so a main formula that calls one
@@ -2010,6 +2202,12 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		}
 		if (!fm || !is_formula(fm)) return r.with_assert_check_error(
 			code::invalid_argument, "Invalid formula");
+		// a specification has no free variable (realizable)
+		if (realizability)
+			if (auto names = spec_free_variables<node>(as_given);
+				!names.empty())
+				return r.with_error(code::invalid_argument,
+					spec_free_variables_message(names));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
 		// sat and realizable merge every always conjunct into one always
@@ -2046,7 +2244,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 				use_hooks_guard<node> hooks_off(false);
 				conj = tau::build_wff_and(part);
 			}
-			auto v = realizability ? realizable(conj) : sat(conj);
+			// the whole specification, decided below, gave its warnings
+			auto v = [&] {
+				quiet_implicit_always quiet;
+				return realizability ? realizable(conj) : sat(conj);
+			}();
 			if (!v.has_value()) {
 				r.warning("no verdict for a subset of "
 					+ std::to_string(part.size())
@@ -2089,12 +2291,20 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 
 template <NodeType node>
 result<bool> api<node>::valid(tref fm) {
+	free_variable_reading read;
+	return valid(fm, read);
+}
+
+template <NodeType node>
+result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto simplified, simplify_as_written(fm));
 		{
 			use_hooks_guard<node> hooks_off(false);
-			fm = flatten_always_conjuncts<node>(simplified);
+			read = free_variable_reading_of<node>(simplified, fm);
+			fm = flatten_always_conjuncts<node>(
+				free_variables_as_constants<node>(simplified, read));
 		}
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
@@ -2207,10 +2417,19 @@ result<tref> formula_to_solve(tref fm) {
 	return r.with_assert_check_value(a);
 }
 
-// Solve: apply defs, reject temporal quantifiers, then run the solver.
+// Solve for the variables @p fm has as it is given.
 template <NodeType node>
 result<subtree_map<node, tref>> api<node>::solve(
 	tref fm, solver_mode mode)
+{
+	return solve(fm, mode, mode == solver_mode::general ? trefs{}
+		: point_variables<node>(fm));
+}
+
+// Solve: apply defs, reject temporal quantifiers, then run the solver.
+template <NodeType node>
+result<subtree_map<node, tref>> api<node>::solve(
+	tref fm, solver_mode mode, const trefs& asked_points)
 {
 	return with_budget<node>([&] {
 		result<subtree_map<node, tref>> r;
@@ -2223,6 +2442,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 				splitter_one(tau_type<node>()),
 			.mode = mode
 		};
+		options.asked_points = asked_points;
 		// Use the fully-expanded formula (a) so function/predicate refs are
 		// resolved before reaching type-specific solvers.
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,
@@ -2268,7 +2488,49 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		using tt = tau::traverser;
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
+		// A reproductive solution is a construction of Boolean algebras:
+		// a variable whose values are the points of an order (qlt) has
+		// none, and the BA one would bind it to a set (`x|y`).
+		trefs typed_parts = get_free_vars<node>(a);
+		for (tref k : tau::get(a).select_all(
+			is<node, tau::ba_constant>)) typed_parts.push_back(k);
+		for (tref v : typed_parts)
+			if (size_t ty = tau::get(v).get_ba_type();
+				pack_type_is_non_aba_omcat<node>(ty))
+			{
+				auto nm = ba_types<node>::name(ty);
+				return r.with_error(code::invalid_argument,
+					"lgrs solves equations of a Boolean algebra, "
+					"and the type " + (nm.has_value() ? nm.value()
+						: std::string("INVALID"))
+					+ " is not one. Use solve to find points "
+					"that satisfy an equation of points",
+					{{ label::value, TAU_TO_STR(v) }});
+			}
+		// The solver takes every node whose first child is a variable for a
+		// variable to solve for, and `fex x f` and `fall x f` hold their bound
+		// variable there. Expand them by Boole's expansion first, as the
+		// normalizer does (exact for a Boolean body; one with arithmetic, a
+		// cast, min/max or a function reference keeps its quantifier and is
+		// refused below).
+		a = eliminate_functional_quantifiers<node>(a);
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
+		// A formula that folds to T or F has no equation left to solve.
+		// Every assignment solves T: its LGRS is the identity on the free
+		// variables of the argument (none when the caller folded it
+		// already). No assignment solves F.
+		if (eq && tau::get(eq).equals_F())
+			return r.with_assert_check_error(code::unsat,
+				messages::no_solution_found);
+		if (eq && tau::get(eq).equals_T()) {
+			subtree_map<node, tref> identity;
+			for (tref v : get_free_vars<node>(equation)) {
+				tref x = tau::get(tau::bf, v);
+				identity[x] = x;
+			}
+			LOG_DEBUG << "Equation is T, LGRS is the identity";
+			return r.with_assert_check_value(std::move(identity));
+		}
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
 		if (!eq || !equality)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -2279,6 +2541,13 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 			tau::get(equality)[1].find_top(is_non_boolean_term<node>))
 			return r.with_assert_check_error(code::invalid_argument,
 				"Found non-Boolean operation in equation");
+		// a functional quantifier the expansion kept (its body is not Boolean)
+		// would be solved for as if it were a variable
+		if (tau::get(equality)[0].find_top(is_functional_quantifier<node>) ||
+			tau::get(equality)[1].find_top(is_functional_quantifier<node>))
+			return r.with_assert_check_error(code::invalid_argument,
+				"Found a functional quantifier over a non-Boolean body in "
+				"equation");
 
 		LOG_DEBUG << "Equation to solve by LGRS, normalized with xor "
 			"expanded: " << LOG_FM(eq);
@@ -2302,6 +2571,11 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	result<interpreter<node>> r;
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
+	// The callers check the specification as written; this is the check
+	// of what is run.
+	if (auto names = free_variable_names<node>(applied); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
 	// normalized is ctx-resolved (get_nso_rr), never a bare-reparsed atom.
@@ -2347,6 +2621,10 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
+		warn_implicit_always<node>(spec, r);
+		if (auto names = spec_free_variables<node>(spec); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names));
 		TAU_TRY(spec, pin_main(spec));
 		spec = tau::reget(spec);
 		TAU_TRY(auto nso_rr, get_nso_rr(spec));
@@ -2395,6 +2673,10 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
+		warn_implicit_always<node>(written, r);
+		if (auto names = spec_free_variables<node>(written); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names));
 		// The values of the uninterpreted constants are chosen from the
 		// specification as written, and a `{ }` block that reads one is
 		// still in it: a specification file and the string entry reach
@@ -2415,6 +2697,14 @@ result<interpreter<node>> api<node>::get_interpreter(
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
 			code::solver_error,
 			"the specification could not be compiled");
+		// the early-time rule (early_time.h), while its warnings are
+		// switched on: a read the rule makes false. Here and not in the
+		// string overload, so that a caller with a tau_spec gets it too;
+		// a spec whose main came from add() has no tree as written.
+		if (r.has_value() && early_time_warnings_on())
+			if (tref aw = spec.as_written(); aw)
+				if (auto w = early_time_warning<node>(aw); !w.empty())
+					r.warning(w);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2566,6 +2856,33 @@ result<tref> api<node>::pin_main(tref expr, bool negate) {
 	});
 }
 
+// refuse_undecided_calls (nso_rr.tmpl.h) for @p fm, a formula or a spec
+// root, against its own definitions and the registered ones.
+template <NodeType node>
+result<tref> refuse_undecided_calls_with_defs(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	const tref given = fm;
+	if (!fm || !tau::get(fm).find_top(is<node, tau::ref>))
+		return result<tref>(fm);
+	// a spec root is unwrapped to its definitions and main formula
+	if (tau::get(fm).is(tau::start) && tau::get(fm).child_is(tau::spec))
+		fm = tau::get(fm).first();
+	rr<node> nso_rr;
+	if (tau::get(fm).is(tau::spec)) {
+		TAU_TRY(nso_rr, tau_lang::get_nso_rr<node>(
+			*definitions<node>::instance().get_io_context(), fm));
+	} else nso_rr.main = tau::geth(fm);
+	const auto& defs = definitions<node>::instance().get_sym_defs();
+	nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
+		defs.begin(), defs.end());
+	const rr<node> captured = transform_ref_args_to_captures<node>(nso_rr);
+	TAU_TRY(tref checked, refuse_undecided_calls<node>(
+		captured.rec_relations, captured.main->get()));
+	(void)checked;
+	return r.with_value(given);
+}
+
 template <NodeType node>
 result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 	return with_budget<node>([&] {
@@ -2573,10 +2890,18 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		TAU_TRY(tref inferred, simplify_as_written(expr));
 		warn_dead_time_constraints<node>(inferred, r);
 		warn_next_operator_names<node>(inferred, r);
+		warn_implicit_always<node>(inferred, r);
 		TAU_TRY(tref pinned, pin_main(inferred, negate));
 		tref e = canonize_quantifier_ids<node>(tau::reget(pinned));
 		if (!e) r.error(code::internal_error, "Simplification failed");
-		else r = e;
+		else {
+			// A call whose definition rule depends on the values of
+			// its arguments is refused here, while its binders are in
+			// place: the normalizer eliminates the quantifiers before
+			// it expands the registered definitions.
+			TAU_TRY(tref checked, refuse_undecided_calls_with_defs<node>(e));
+			r = checked;
+		}
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

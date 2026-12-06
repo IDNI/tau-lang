@@ -11,12 +11,21 @@
 //
 // Output format (single-file header):
 //
-//   class tau_program {
+//   class <class_name> {
 //   public:
-//     struct inputs { bool in_0; bool in_1; ... };
-//     struct outputs { bool out_0; bool out_1; ...; bool ok; };
+//     struct inputs { bool <input>; ... };
+//     struct outputs { bool <flag output>; ...; tref <witness output>; ...;
+//                      bool ok; };
+//     static constexpr int lookback, highest_initial_pos;
+//     size_t state() const;
 //     outputs step(const inputs& in);
 //   };
+//
+// A field is named by sanitize() of its proposition (field_desc::cpp_name),
+// and a witness output, a value of a data algebra, makes the program link
+// tau. A flag-only program carries its strategy as table data, its guards
+// laid out as codegen_strategy.h says; a revisable one also has revise(),
+// revision_count() and strategy().
 //
 // The `ok` flag is false when the input combination matches no outgoing edge
 // from the current state — which indicates either a bug in the customer's

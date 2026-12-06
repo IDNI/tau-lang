@@ -322,14 +322,13 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("pwr: an update keeps the position of remapped file streams") {
 		definitions<node_t>::instance().clear();
 		namespace fs = std::filesystem;
-		const std::string in_path =
-			(fs::temp_directory_path() / "tau_remap_rows_in.txt").string();
-		const std::string out_path =
-			(fs::temp_directory_path() / "tau_remap_rows_out.txt").string();
+		const fs::path dir = tau_test_tmp("remap_rows");
+		REQUIRE( fs::is_directory(dir) );
+		const std::string in_path = (dir / "in.txt").string();
+		const std::string out_path = (dir / "out.txt").string();
 		{ std::ofstream f(in_path); f << "1\n2\n3\n4\n"; }
 		// The run holds both files open until it goes out of scope, before the
-		// output is read and the files removed: Windows removes no open file,
-		// and fs::remove(path) throws there.
+		// output is read and the files removed: Windows removes no open file.
 		{
 			auto spec = spec_or_fail(
 				"u[t] = i1[t] && o9[t]:bv[8] = i9[t]:bv[8].");
@@ -357,8 +356,8 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		}
 		CHECK( rows == strings{ "1", "2", "3", "4" } );
 		std::error_code ec;
-		fs::remove(in_path, ec);
-		fs::remove(out_path, ec);
+		fs::remove_all(dir, ec);
+		CHECK_MESSAGE( !ec, ec.message() );
 	}
 
 }

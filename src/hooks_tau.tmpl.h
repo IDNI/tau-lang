@@ -353,13 +353,20 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	HOOK_LOGGING(log(R.hook, v, ch, len, r);)
 	const tau& a1 = arg1(ch);
 	const tau& a2 = arg2(ch);
-	const int k1 = a1.is(tau::bf_f) ? 0 : a1.is(tau::bf_t) ? 1 : -1;
-	const int k2 = a2.is(tau::bf_f) ? 0 : a2.is(tau::bf_t) ? 1 : -1;
+	int k1 = a1.is(tau::bf_f) ? 0 : a1.is(tau::bf_t) ? 1 : -1;
+	int k2 = a2.is(tau::bf_f) ? 0 : a2.is(tau::bf_t) ? 1 : -1;
 	if (k1 >= 0 && k2 >= 0) {
 		HOOK_LOGGING(applied(order_rule_text(R, k1, k2, R.pair[k1][k2]));)
 		return R.pair[k1][k2] == order_fold::T ? _T(v, ch, len, r)
 			: _F(v, ch, len, r);
 	}
+	// For the points of an order that is no Boolean algebra (qlt) the
+	// typed 0 and 1 are the rationals 0 and 1, no ends: `x <= 1` is no
+	// Boolean law there (two ends compare as the rationals do, above).
+	if ((k1 >= 0) != (k2 >= 0)
+		&& (pack_type_is_non_aba_omcat<node>(arg1_fm(ch).get_ba_type())
+		|| pack_type_is_non_aba_omcat<node>(arg2_fm(ch).get_ba_type())))
+		k1 = k2 = -1;
 	if (k1 >= 0 || k2 >= 0) {
 		const order_fold f = k1 >= 0 ? R.lhs[k1] : R.rhs[k2];
 		const tau& x = k1 >= 0 ? arg2_fm(ch) : arg1_fm(ch);

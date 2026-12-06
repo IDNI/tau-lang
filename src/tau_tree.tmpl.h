@@ -112,6 +112,17 @@ trefs get_cnf_bf_clauses(tref n);
  *   not hand it arbitrary formulas.
  * - `apply(transform, callback)` invokes `callback(nullptr)` once on its
  *   first iteration before any path result exists.
+ * - A formula is read through `&&` and `||` only: a disjunction is a fork
+ *   when it is reached through conjunctions and disjunctions. A subformula
+ *   under any other node (a negation, an implication, an equivalence, an
+ *   exclusive or, a conditional, a quantifier, a temporal operator) is one
+ *   conjunct of the paths that reach it, with its own disjunctions left in
+ *   place: `!(X || Y)` is one path, never the two paths `!X` and `!Y`. The
+ *   disjunction of the paths is therefore equivalent to the formula, also
+ *   for one that is not in DNF (one whose temporal layer the normalizer
+ *   leaves as written). A consumer that reads a path as a clause of always
+ *   and sometimes statements checks that shape itself
+ *   (`temporal_layer_is_positive`).
  * @tparam node Tree node class
  */
 template <NodeType node>
@@ -268,6 +279,66 @@ int_t get_max_initial(const trefs& io_vars);
  */
 template <NodeType node>
 const trefs& get_free_vars(tref n);
+
+/**
+ * @brief The names of the free variables of @p fm, sorted and without
+ * repeats: the variables (get_free_vars) that are neither a stream
+ * (`o1[t]`, `i1[0]`) nor an uninterpreted constant (`<:x>`). A variable
+ * that occurs only in the offsets of a call (`f[n](..)`) indexes it and is
+ * left out; a member of a tuple variable `x` (flattened to `x.a`) is named
+ * by `x`, and a member of a tuple constant `<:p>` (flattened to `:p.a`) is
+ * a constant. A term or reference is read through its formulas and terms.
+ *
+ * A specification has none (README, "Variables and uninterpreted
+ * constants").
+ */
+template <NodeType node>
+std::vector<std::string> free_variable_names(tref fm);
+
+/**
+ * @brief The names of the free variables (free_variable_names) of the
+ * specification @p spec as written: of its main formula, and of the body of
+ * each definition the main formula calls, directly or through another
+ * definition, less the variables of the definition's head. The definitions
+ * are those of @p spec (a spec root) and @p defs (head, body).
+ */
+template <NodeType node>
+std::vector<std::string> spec_free_variable_names(tref spec,
+	const std::vector<std::pair<tref, tref>>& defs = {});
+
+/**
+ * @brief The names of the uninterpreted constants that `sat`, `unsat` and
+ * `valid` read the free variables @p names in place of, in the order of
+ * @p names: `:x` for x (written `<:x>`), or `:x_1`, `:x_2`, ... when the
+ * formulas @p fms already have <:x>. A chosen name is no constant of
+ * @p fms, and no two of @p names get the same one. A function of the
+ * names in @p fms alone, so that a warning can name what the check reads.
+ */
+template <NodeType node>
+std::vector<std::string> free_variable_constants(const trefs& fms,
+	const std::vector<std::string>& names);
+
+/**
+ * @brief The error of a specification command whose formula has the free
+ * variables @p names (not empty): it names each one and says how to write it
+ * instead.
+ */
+inline std::string spec_free_variables_message(
+	const std::vector<std::string>& names)
+{
+	std::string list, uconsts;
+	for (const auto& n : names) {
+		if (!list.empty()) list += ", ", uconsts += ", ";
+		list += n, uconsts += "<:" + n + ">";
+	}
+	return names.size() == 1
+		? list + " is a free variable. A specification cannot have one: "
+			"write " + uconsts + " for an uninterpreted constant, or "
+			"bind " + list + " with a quantifier."
+		: list + " are free variables. A specification cannot have "
+			"them: write " + uconsts + " for uninterpreted constants, "
+			"or bind " + list + " with quantifiers.";
+}
 
 /**
  * @brief Partition @p fms into the connected groups of formulas linked by
@@ -490,8 +561,19 @@ htref tree<node>::geth(const tree& n) {
 //------------------------------------------------------------------------------
 // creation with tref childs
 
+// A constant node is a pool id under a type, and a node value takes any
+// pair: every node the tree makes passes here (get_raw, get, replace_value),
+// and a pair the pool would not have interned is no node (nullptr), in every
+// build. The id of a qint interval under qlt printed as a qlt set.
+template <NodeType node>
+static bool constant_node_fits(const node& v) {
+	return v.nt != tree<node>::ba_constant || v.data == 0
+		|| ba_constants<node>::fits(v.get_ba_constant_id(), v.ba_type);
+}
+
 template <NodeType node>
 tref tree<node>::get_raw(const node& v, const tref* ch, size_t len, tref r) {
+	if (!constant_node_fits<node>(v)) return nullptr;
 	return base_t::get_raw(v, ch, len, r);
 }
 
@@ -512,6 +594,7 @@ tref tree<node>::get(const node& v, tref ch1, tref ch2) {
 
 template <NodeType node>
 tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
+	if (!constant_node_fits<node>(v)) return nullptr;
 	auto get_type = [](const node& n, const tref* ch, size_t len) -> size_t {
 		if (n.ba_type != 0) return n.ba_type;
 		// Short-circuit on first non-zero child type
@@ -547,6 +630,7 @@ tref tree<node>::get(tref n, tref r) {
 
 template <NodeType node>
 tref tree<node>::replace_value(const node& v) const {
+	if (!constant_node_fits<node>(v)) return nullptr;
 	return base_t::replace_value(v);
 }
 
@@ -688,6 +772,16 @@ tref tree<node>::get_integer(int_t n) {
 
 // constants
 
+// The error of a constant the pool refused for the type @p ba_type_id
+// (ba_constant_fits_type), in @p r.
+template <NodeType node>
+result<tref> not_a_value_of_type(result<tref>& r, size_t ba_type_id) {
+	auto nm = r.merge_take(ba_types<node>::name(ba_type_id));
+	return r.with_error(code::type_error,
+		"the constant is not a value of its type",
+		{{label::type_name, nm.value_or(std::string())}});
+}
+
 template <NodeType node>
 tref tree<node>::get_ba_constant(const constant& constant, tref type_tree)
 {
@@ -730,6 +824,7 @@ result<tref> tree<node>::get_ba_constant_from_source(
 			 {label::expected, std::string(node::ba::types_joined())}});
 	}
 	tref value = get_ba_constant(cnst->first, type_tree);
+	if (!value) return not_a_value_of_type<node>(r, ba_type_id);
 	return r.with_value(value);
 }
 
@@ -737,7 +832,11 @@ template <NodeType node>
 result<tref> tree<node>::get_ba_constant(size_t constant_id, size_t ba_type_id) {
 	result<tref> r;
 	TAU_TRY(constant c, ba_constants<node>::get(constant_id));
-	return r.with_value(get_ba_constant(c, ba_type_id));
+	// the pool refuses a constant its type does not hold: a qint
+	// interval's id given the type qlt is no qlt value
+	tref value = get_ba_constant(c, ba_type_id);
+	if (!value) return not_a_value_of_type<node>(r, ba_type_id);
+	return r.with_value(value);
 }
 
 template <NodeType node>

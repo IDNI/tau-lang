@@ -11,6 +11,7 @@ set(TAU_BA_TESTS
 	tests/test_bv_bitblast.cpp
 	tests/test_bv_bounded_child.cpp
 	tests/test_bv_codegen.cpp
+	tests/test_bv_overflow_oracle.cpp
 	tests/test_bv_widening.cpp
 	tests/test_integration-blasting_correctness_check1.cpp
 	tests/test_integration-blasting_correctness_check2.cpp

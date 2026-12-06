@@ -59,8 +59,9 @@ TEST_SUITE("generic dispatcher over the converted-BA pack") {
 	TEST_CASE("one/zero route to the qlt descriptor's literals") {
 		tref t = qlt_type<conv_node>();
 		REQUIRE(t != nullptr);
-		CHECK( conv_dispatcher::one(t).value() == "top" );
-		CHECK( conv_dispatcher::zero(t).value() == "bot" );
+		// the typed 1 and 0 of qlt are the rationals 1 and 0
+		CHECK( conv_dispatcher::one(t).value() == "1" );
+		CHECK( conv_dispatcher::zero(t).value() == "0" );
 	}
 
 	TEST_CASE("one/zero route to the hsb descriptor's literals") {
@@ -157,6 +158,7 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(!ba_has_codegen_constant_expr<N, hsb>);
 		static_assert(ba_has_literal_incomplete<N, bv> && ba_has_literal_incomplete<N, sbf_ba>);
 		static_assert(ba_has_literal_incomplete<N, qint> && ba_has_literal_incomplete<N, hsb>);
+		static_assert(ba_has_literal_incomplete<N, qlt> && ba_has_literal_incomplete<N, nlang_ba>);
 		static_assert(!ba_has_literal_incomplete<N, tau_t>);
 		static_assert(ba_has_print_constant<N, bv> && !ba_has_print_constant<N, sbf_ba>);
 		static_assert(ba_has_constant_size<N, tau_t> && !ba_has_constant_size<N, bv>);

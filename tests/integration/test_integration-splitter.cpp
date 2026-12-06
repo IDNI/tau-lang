@@ -143,6 +143,28 @@ inline sbf_ba parse_sbf_value(const char* src) {
 }
 } // namespace idni::tau_lang
 
+// The strategy a constant splits with when the caller names none, as the
+// coefficient split of a formula does (splitter.tmpl.h): upper, which drops
+// one clause of a|b|c, and not lower, which keeps one.
+TEST_SUITE("Tau_splitter_default_strategy") {
+	TEST_CASE("a constant splits with upper when no strategy is named") {
+		tref bf = tau::get("{a|b|c}:sbf", parse_bf()).value_or(nullptr);
+		REQUIRE( bf != nullptr );
+		tref c = tau::get(bf).find_top(is<node_t, tau::ba_constant>);
+		REQUIRE( c != nullptr );
+		auto by_default = tau_splitter<bas_pack>(tau::get(c));
+		auto upper = tau_splitter<bas_pack>(tau::get(c),
+			splitter_type::upper);
+		auto lower = tau_splitter<bas_pack>(tau::get(c),
+			splitter_type::lower);
+		REQUIRE( by_default.has_value() );
+		REQUIRE( upper.has_value() );
+		REQUIRE( lower.has_value() );
+		CHECK( by_default.value() == upper.value() );
+		CHECK( by_default.value() != lower.value() );
+	}
+}
+
 TEST_SUITE("Tau_splitter_middle_tests") {
 	TEST_CASE("Tau_splitter_1: a|b") {
 		sbf_ba elem = parse_sbf_value("a|b");
