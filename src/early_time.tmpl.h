@@ -111,6 +111,30 @@ bool is_future_op(const tree<node>& t) {
 		|| t.is(tau::wff_weak_until);
 }
 
+// Whether a sometimes is read with negative polarity anywhere in w,
+// inside temporal operators and quantifiers too, w read with polarity pos:
+// `G !F B` holds one. Under `<->`, `^^` and the condition of `?:` both
+// polarities are read.
+template <NodeType node>
+bool has_negated_sometimes(tref w, bool pos) {
+	using tau = tree<node>;
+	const auto& t = tau::get(w);
+	if (t.is(tau::wff_sometimes) && !pos) return true;
+	if (t.is(tau::io_var) || t.is(tau::bf) || t.is(tau::ba_constant)
+		|| t.is(tau::constraint)) return false;
+	for (size_t i = 0; i < t.children_size(); ++i) {
+		tref c = t.child(i);
+		const bool both = t.is(tau::wff_equiv) || t.is(tau::wff_xor)
+			|| (t.is(tau::wff_conditional) && i == 0);
+		const bool flip = t.is(tau::wff_neg)
+			|| (t.is(tau::wff_imply) && i == 0)
+			|| (t.is(tau::wff_rimply) && i == 1);
+		if (has_negated_sometimes<node>(c, flip ? !pos : pos)) return true;
+		if (both && has_negated_sometimes<node>(c, !pos)) return true;
+	}
+	return false;
+}
+
 template <NodeType node>
 bool has_future_op(tref n) {
 	return tree<node>::get(n).find_top([](tref x) {
@@ -121,6 +145,22 @@ template <NodeType node>
 bool has_past_op(tref n) {
 	return tree<node>::get(n).find_top([](tref x) {
 		return is_past_op<node>(tree<node>::get(x)); }) != nullptr;
+}
+
+// Whether n holds an until, release, weak_until or a past operator. With
+// one anywhere in the specification, the engine does not start a negated
+// sometimes with the always part: `!(F (o1[t-2] = 0 U o2[t] = 1)) &&
+// G o3[t] = 0` starts `G o3` at step 0, `!(F o1[t-2] = 0) && G o3[t] = 0`
+// at step 2, and so does `!(F o1[t-2] = 0) && G o3[t] = 0` beside any
+// `U`, `R`, `W`, `S`, `T`, `H` or `O`.
+template <NodeType node>
+bool has_game_route_op(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::wff_until) || t.is(tau::wff_release)
+			|| t.is(tau::wff_weak_until) || is_past_op<node>(t);
+	}) != nullptr;
 }
 
 // The steps where the constraint `[a rel b]` holds.
@@ -253,8 +293,20 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 		};
 		if (is_past_op<node>(ot)) {
 			if (stop_at_past) return;
-			for (size_t i = 0; i < ot.children_size(); ++i)
-				go(i, step_set::all());
+			// the tester of `a S b` is `b || (a && the state one step
+			// back)`, and that state is false before step 0: `a` is never
+			// asked at step 0, so it is asked from step 1 on; the same for
+			// the left of `a T b`, which is `!(!a S !b)`
+			// An operand is asked at the steps up to the latest the
+			// operator is asked at: `[t = 0] -> (a S b)` asks only b, at 0.
+			const bool left_from_1 = ot.is(tau::wff_since)
+				|| ot.is(tau::wff_trigger);
+			const size_t last = C.iv.empty() ? 0 : C.iv.back().second;
+			for (size_t i = 0; i < ot.children_size(); ++i) {
+				const size_t first = left_from_1 && i == 0 ? 1 : 0;
+				go(i, C.iv.empty() || first > last ? step_set::none()
+					: step_set{ { { first, last } } });
+			}
 		} else if (is_future_op<node>(ot)) {
 			for (size_t i = 0; i < ot.children_size(); ++i)
 				go(i, upward(C));
@@ -367,6 +419,19 @@ bool shiftable(tref s) {
 	});
 }
 
+// Whether s reads no stream at a relative position (`x[t]`, `x[t-k]`,
+// `x[t+k]`); fixed positions `x[3]` do not count.
+template <NodeType node>
+bool reads_no_relative_stream(tref s) {
+	using tau = tree<node>;
+	return !tau::get(s).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::io_var) && t.children_size() > 1
+			&& t[1].has_child() && !t[1][0].is(tau::integer)
+			&& !t[1][0].is(tau::capture);
+	});
+}
+
 // s with every relative stream offset moved d steps forward.
 template <NodeType node>
 tref shift_forward(tref s, size_t d) {
@@ -420,7 +485,10 @@ tref guard_past(tref w) {
 				: ot.is(tau::wff_trigger) ? i == 1
 				: ot.is(tau::wff_historically);
 			const size_t k = deepest_lookback<node>(n);
-			if (k > 0 && (universal
+			// the left operand of S and T is asked from step 1 on (walk)
+			const size_t from = (ot.is(tau::wff_since)
+				|| ot.is(tau::wff_trigger)) && i == 0 ? 1 : 0;
+			if (k > from && (universal
 				? false_steps<node>(n).min() < k
 				: true_steps<node>(n).min() < k))
 			{
@@ -473,7 +541,10 @@ tref always_from(tref s, size_t k, bool split = false) {
 		trefs cs, fixed, rest;
 		conjuncts<node>(b, cs);
 		for (tref c : cs) (step_free<node>(c) ? fixed : rest).push_back(c);
-		if (!fixed.empty() && !rest.empty()) {
+		// all of it says the same at every step: kept, so that the
+		// rewrite of the split form is the split form
+		if (rest.empty()) return s;
+		if (!fixed.empty()) {
 			auto all = [](const trefs& xs) {
 				tref r = xs[0];
 				for (size_t i = 1; i < xs.size(); ++i)
@@ -516,13 +587,33 @@ struct plan {
 	bool rebuild = false;   // the second pass: build the result
 	size_t K = 0;           // the start of the always part
 	bool all_shift = true;  // every member of the always part shifts
+	// a sometimes read with negative polarity: the rewrite puts it into
+	// the always part
+	bool negated_sometimes = false;
+	// no statement is shifted forward: beside an always statement in an
+	// alternative the forward read would make the rewrite refuse its own
+	// output (third review: F (o1[t-1] = o1[t]) && ((G o3[t] = 0) ||
+	// (G o2[t] = 0)) was shifted to F (o1[t] = o1[t+1]) && ...)
+	bool no_shift = false;
+	// The always statements inside a disjunction (G read positively, F read
+	// negatively, a bare formula), each with the disjunctions above it
+	// (id, side) and its deepest lookback.
+	using path_t = std::vector<std::pair<size_t, size_t>>;
+	struct alternative { path_t path; size_t lookback; };
+	std::vector<alternative> alternatives;
+	// the statements in an alternative of a disjunction that hold a time
+	// constraint and read no relative stream: the forward lowering delays
+	// the constraint and has no read to delay the statement's start with
+	trefs unanchored;
+	path_t path;            // of the node visited (first pass)
+	size_t next_disj = 0;
 	std::string refused;    // why the formula is not rewritten
 	void refuse(const std::string& why) { if (refused.empty()) refused = why; }
 };
 
-// s started as today.
+// s started as today; pos is the polarity s is read with.
 template <NodeType node>
-tref start(tref s, start_kind kind, bool top, plan<node>& p) {
+tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 	using tau = tree<node>;
 	const bool is_g = op_is<node>(s, tau::wff_always) || !has_future_op<node>(s);
 	const bool is_f = op_is<node>(s, tau::wff_sometimes);
@@ -537,7 +628,8 @@ tref start(tref s, start_kind kind, bool top, plan<node>& p) {
 	// a top-level conjunct of its own is delayed alone by the forward
 	// shift; inside a disjunction the shift would delay the alternatives
 	// together, and on a finite trace it moves the end
-	if (kind == start_kind::own && top && !p.finite && shiftable<node>(s))
+	if (kind == start_kind::own && top && !p.finite && !p.no_shift
+		&& shiftable<node>(s))
 		return shift_forward<node>(s, k);
 	if (is_g) return always_from<node>(s, k);
 	if (is_f) return sometimes_from<node>(s, k);
@@ -546,8 +638,16 @@ tref start(tref s, start_kind kind, bool top, plan<node>& p) {
 			" under finite semantics");
 		return s;
 	}
+	// S asked at step k. Read with negative polarity it is written
+	// `G ([t = k] -> S)`, so that the negation around it gives a sometimes
+	// (`!G ...`), as the U it replaces is: `!F ([t = k] && S)` would be a
+	// negated sometimes, which a second rewrite would take into the always
+	// part (review c14-05).
+	tref at_k = ctn<node>(tau::ctn_eq, time_var<node>(s), k);
+	if (!pos) return wff_of<node>(tau::wff_always, {
+		wff_of<node>(tau::wff_imply, { at_k, s }) });
 	return wff_of<node>(tau::wff_sometimes, { wff_of<node>(tau::wff_and,
-		{ ctn<node>(tau::ctn_eq, time_var<node>(s), k), s }) });
+		{ at_k, s }) });
 }
 
 // One pass over w, read with polarity pos. conj: every operator above w is
@@ -571,24 +671,36 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 				always_members.push_back({ w, true });
 				return w;
 			}
-			return start<node>(w, start_kind::always, true, p);
+			return start<node>(w, start_kind::always, true, pos, p);
 		}
 		if (deepest_lookback<node>(w) > 0)
 			p.refuse("a read back beside a statement, outside it");
+		else if (disj && !p.rebuild) p.alternatives.push_back({ p.path, 0 });
 		return w;
 	}
 	if (is_future_op<node>(ot)) {
+		if (!pos && ot.is(tau::wff_sometimes)) p.negated_sometimes = true;
 		const bool always = !disj && (pos ? ot.is(tau::wff_always)
 			: ot.is(tau::wff_sometimes));
 		const start_kind kind = disj ? start_kind::alternative
 			: always ? start_kind::always : start_kind::own;
 		if (!p.rebuild) {
+			// an alternative with a clock and no relative read (fifth
+			// review); a formula with a call is refused before
+			// (rewrite_explicit_time), so no clock hides in a definition
+			if (disj && reads_no_relative_stream<node>(w)
+				&& tau::get(w).find_top(is<node, tau::constraint>))
+				p.unanchored.push_back(w);
+			if (disj && (pos ? ot.is(tau::wff_always)
+				: ot.is(tau::wff_sometimes)))
+				p.alternatives.push_back({ p.path,
+					deepest_lookback<node>(w) });
 			if (always) always_members.push_back({ w, top
 				&& ot.is(tau::wff_always) && !has_future_op<node>(
 					ot.first()) });
 			return w;
 		}
-		return start<node>(w, kind, top, p);
+		return start<node>(w, kind, top, pos, p);
 	}
 	if (is_past_op<node>(ot)) {
 		p.refuse("a statement under a past operator");
@@ -617,14 +729,19 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 	}
 	trefs ch = ot.get_children();
 	bool changed = false;
+	// a disjunction: its alternatives never share a clause
+	const bool splits = !conjunctive && !p.rebuild;
+	const size_t id = splits ? p.next_disj++ : 0;
 	for (size_t i = 0; i < ch.size(); ++i) {
 		if (!tau::get(ch[i]).is(tau::wff)) continue;
 		const bool flip = ot.is(tau::wff_neg)
 			|| (ot.is(tau::wff_imply) && i == 0)
 			|| (ot.is(tau::wff_rimply) && i == 1);
+		if (splits) p.path.push_back({ id, i });
 		tref n = visit<node>(ch[i], flip ? !pos : pos,
 			disj || !conjunctive,
 			top && ot.is(tau::wff_and) && pos, p, always_members);
+		if (splits) p.path.pop_back();
 		if (n != ch[i]) ch[i] = n, changed = true;
 	}
 	return changed ? wff_of<node>(ot.get_type(), ch) : w;
@@ -632,18 +749,114 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 
 // fm with the start of each statement written in, or the reason it is not
 // rewritten.
+// game_route: the specification holds an operator of has_game_route_op.
 template <NodeType node>
-std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid) {
+std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
+	bool game_route)
+{
+	using tau = tree<node>;
 	plan<node> p;
 	p.finite = ltl_finite_semantics();
 	std::vector<std::pair<tref, bool>> members;
 	const bool pos = !as_valid;
 	visit<node>(fm, pos, false, pos, p, members);
 	if (!p.refused.empty()) return { fm, p.refused };
+	// The rewrite reads a negated sometimes as an always statement (README
+	// "Lookback initialization"); beside an operator of the game route the
+	// engine does not, and where it starts it there is not read here. So
+	// such a formula is refused, not guessed: the rewrite must keep the
+	// verdicts of today.
+	// A negated sometimes nested in a statement counts too: `(G !F B) &&
+	// (G o3[t] = 0) && F ([t = 0] && o3[t] = 1)`, B with U and a read
+	// back, is F today and T after a rewrite that guards the G statements.
+	if (game_route && (p.negated_sometimes
+			|| has_negated_sometimes<node>(fm, pos))
+		&& deepest_lookback<node>(fm) > 0)
+		return { fm, "a negated sometimes beside an until, release, "
+			"weak_until or past operator, in a formula that reads back: "
+			"today's engine does not start it with the always part" };
 	for (const auto& [m, simple] : members) {
 		p.K = std::max(p.K, deepest_lookback<node>(m));
 		p.all_shift = p.all_shift && simple && shiftable<node>(m);
 	}
+	// Today the always statements of one clause start together, at the
+	// deepest lookback of them all, and a clause takes one alternative of
+	// each disjunction besides the top-level statements. The rewrite starts
+	// an alternative at its own lookback and the top-level always part at
+	// K: that is today's start only when every always statement it can
+	// share a clause with starts there too. `((G o3[t] = 0) || (G o2[t] =
+	// 0)) && (G o1[t-2] = 0) && ...` starts `G o3` at step 2 today.
+	auto share = [](const typename plan<node>::path_t& a,
+		const typename plan<node>::path_t& b)
+	{
+		for (const auto& [i, s] : a) for (const auto& [j, t] : b)
+			if (i == j && s != t) return false;
+		return true;
+	};
+	for (size_t x = 0; x < p.alternatives.size(); ++x) {
+		const auto& a = p.alternatives[x];
+		bool differs = !members.empty() && a.lookback != p.K;
+		for (size_t y = 0; !differs && y < p.alternatives.size(); ++y)
+			differs = y != x && share(a.path, p.alternatives[y].path)
+				&& a.lookback != p.alternatives[y].lookback;
+		if (differs) return { fm, "always statements that share a clause "
+			"across a disjunction and read back to different steps: today "
+			"they start together" };
+	}
+	// A forward read moves the start of today's clause: in `((G o3[t] = 0)
+	// || (G o2[t] = 0)) && (G o1[t+2] = 0) && F ([t = 0] && o3[t] = 1 &&
+	// o2[t] = 1)` every written lookback is 0, yet the clause starts later
+	// today (T), and the formula kept as it is means F from step 0. How far
+	// the forward reads move the start of each clause is not read here.
+	// Only where an always statement can share its clause with another:
+	// `(G o1[t+1] = 0) || (G o2[t] = 0)` keeps its meaning.
+	bool shared = !members.empty() && !p.alternatives.empty();
+	for (size_t x = 0; !shared && x < p.alternatives.size(); ++x)
+		for (size_t y = x + 1; !shared && y < p.alternatives.size(); ++y)
+			shared = share(p.alternatives[x].path,
+				p.alternatives[y].path);
+	// Nor where the formula holds a time constraint, a fixed position or
+	// another part the forward lowering cannot move with the reads
+	// (shiftable): in `(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))`, F
+	// today, the lowering delays the alternatives but not their
+	// constraints, and the formula kept as it is means T from step 0
+	// (fourth review).
+	if (!p.alternatives.empty() && (shared || !shiftable<node>(fm))
+		&& tau::get(fm).find_top(is<node, tau::fwd_shift>))
+		return { fm, "a forward read beside an always statement in an "
+			"alternative of a disjunction: today's engine moves the start "
+			"of the clause" };
+	// Nor where an alternative holds a time constraint and no relative
+	// read, whatever the other alternatives are: in `(F [t < 0]) || (F
+	// ([t < 0] && o1[t+1] = 0))` the lowering delays the clause by one
+	// step, turns the first alternative into `F [t < 1]` and has no read
+	// in it to start it later: T today, F from step 0 (fifth review).
+	// Only where the forward read and such an alternative are in one
+	// top-level conjunct: the lowering delays each clause of the
+	// conjunctive normal form by its own forward reads, and a clause
+	// takes its parts from one top-level conjunct. `((F [t = 0]) || (F
+	// [t = 1])) && F (o1[t] = o1[t+1])` keeps its meaning (sixth review:
+	// the rewrite shifted F (o1[t-1] = o1[t]) to that formula, then
+	// refused it). Read as valid, the formula is negated, and every
+	// part is taken as one conjunct.
+	if (!p.unanchored.empty()) {
+		trefs cs;
+		if (pos) conjuncts<node>(fm, cs);
+		else cs.push_back(fm);
+		for (tref c : cs) {
+			if (!tau::get(c).find_top(is<node, tau::fwd_shift>)) continue;
+			for (tref u : p.unanchored)
+				if (tau::get(c).find_top([u](tref x) { return x == u; }))
+					return { fm, "a forward read beside an alternative "
+						"of a disjunction that holds a time constraint "
+						"and reads no stream: today's engine delays the "
+						"constraint and not the alternative" };
+		}
+	}
+	// a shifted top-level statement beside a guarded alternative would
+	// still start with it today, and a forward read written there would
+	// make a second rewrite refuse: guard, do not shift
+	if (!p.alternatives.empty()) p.all_shift = false, p.no_shift = true;
 	p.all_shift = p.all_shift && !p.finite;
 	p.rebuild = true;
 	tref r = visit<node>(fm, pos, false, pos, p, members);
@@ -676,16 +889,42 @@ std::string ref_name(tref r) {
 	return s ? tau::get(s).get_string() : std::string();
 }
 
+// The first call of a definition in n, outside the definitions themselves
+// (a head is no call), or nullptr.
+template <NodeType node>
+tref first_call(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (t.is(tau::rec_relation)) return nullptr;
+	if (t.is(tau::ref)) return n;
+	// a `{ }` constant of type tau holds a specification as text: read as
+	// written, its calls count too, in its own constants as well (tenth
+	// review: `{{h(x):=x=0. h(0).}:tau != 0.}:tau` was rewritten). Text
+	// that does not parse holds no call.
+	if (t.is(tau::ba_constant)) {
+		const size_t ty = t.get_ba_type();
+		if (ty != 0 && ty != tau_type_id<node>()
+			&& ty != untyped_type_id<node>()) return nullptr;
+		tref src = t.find_top(is<node, tau::source>);
+		if (!src) return nullptr;
+		tref aw = nullptr;
+		typename tau::get_options opts{ .infer_ba_types = false,
+			.reget_with_hooks = false, .as_written = &aw };
+		auto parsed = tau::get(tau::get(src).get_string(), opts);
+		return parsed.has_value() && aw ? first_call<node>(aw) : nullptr;
+	}
+	for (tref c : t.get_children())
+		if (tref r = first_call<node>(c)) return r;
+	return nullptr;
+}
+
 // Why spec cannot be rewritten as a whole, "" when it can: a definition
-// is rewritten only at its call sites, after expansion, which this rewrite
-// does not see, so a definition that reads back or holds a past operator,
-// and a call of a definition the specification does not hold, are refused;
-// so is a `{ }` constant that reads back, whose formula is text here, and
-// a future operator under a past one.
+// that reads back or holds a past operator, a `{ }` constant that reads
+// back, whose formula is text here, and a future operator under a past
+// one.
 template <NodeType node>
 std::string refusal_of(tref spec) {
 	using tau = tree<node>;
-	std::set<std::string> defined;
 	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
 		const auto& t = tau::get(d);
 		if (t.children_size() < 2) continue;
@@ -695,12 +934,7 @@ std::string refusal_of(tref spec) {
 		if (has_past_op<node>(t.child(1)))
 			return "a definition with a past operator, "
 				+ ref_name<node>(t.child(0));
-		defined.insert(ref_name<node>(t.child(0)));
 	}
-	for (tref r : tau::get(spec).select_all(is<node, tau::ref>))
-		if (!defined.contains(ref_name<node>(r)))
-			return "a call of " + ref_name<node>(r)
-				+ ", whose definition is not in the specification";
 	for (tref x : tau::get(spec).select_all([](tref y) {
 		return is_past_op<node>(tree<node>::get(y)); }))
 		if (has_future_op<node>(x))
@@ -769,18 +1003,30 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid) {
 	using namespace early_time_detail;
 	result<tref> r;
 	if (!spec) return r.with_value(spec);
-	use_hooks_guard<node> hooks_off(false);
-	if (auto why = refusal_of<node>(spec); !why.empty())
+	auto refused = [&r](const std::string& why) {
 		return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);
+	};
+	use_hooks_guard<node> hooks_off(false);
+	// A call of a definition is refused (ninth review): reading it through
+	// its definitions (rounds 6 and 7) and expanding it (round 8) each
+	// changed a verdict somewhere, through the printer, the types, the
+	// choice of a rule or the simplification the engine applies when it
+	// expands a call. The rewrite keeps the verdict or refuses.
+	if (tref c = first_call<node>(spec))
+		return refused("explicit does not rewrite a formula with "
+			"definition calls (" + early_time_str<node>(c) + "): expand "
+			"them by hand, or write the formula without them");
+	if (auto why = refusal_of<node>(spec); !why.empty())
+		return refused(why);
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms);
 	subtree_map<node, tref> m;
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
-		auto [n, why] = rewrite_main<node>(fm, as_valid);
-		if (!why.empty()) return r.with_error(code::unsupported_operation,
-			"not rewritten: " + why);
+		auto [n, why] = rewrite_main<node>(fm, as_valid,
+			has_game_route_op<node>(fm));
+		if (!why.empty()) return refused(why);
 		if (n != fm) m[fm] = n;
 	}
 	tref out = m.empty() ? spec : rewriter::replace<node>(spec, m);

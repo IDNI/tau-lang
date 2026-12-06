@@ -2380,6 +2380,14 @@ result<interpreter<node>> api<node>::get_interpreter(
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
 			code::solver_error,
 			"the specification could not be compiled");
+		// the early-time rule (early_time.h), while its warnings are
+		// switched on: a read the rule makes false. Here and not in the
+		// string overload, so that a caller with a tau_spec gets it too;
+		// a spec whose main came from add() has no tree as written.
+		if (r.has_value() && early_time_warnings_on())
+			if (tref aw = spec.as_written(); aw)
+				if (auto w = early_time_warning<node>(aw); !w.empty())
+					r.warning(w);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

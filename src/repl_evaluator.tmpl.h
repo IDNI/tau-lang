@@ -1919,9 +1919,11 @@ void repl_evaluator<BAs...>::early_time_warn_cmd() const {
 	if (!early_time_warnings_on() || !cmd_as_written_) return;
 	tref cmd = cmd_as_written_;
 	subtree_map<node, tref> held;
+	// a missing history entry is reported by the command itself: looked up
+	// here without a message (review c16-03: it was reported a third time)
 	for (tref h : tau::get(cmd).select_top(is<node, tau::history>))
-		if (auto v = history_retrieve(tt(h), true); v)
-			held[h] = v.value().first->get();
+		if (auto pos = get_history_index(tt(h), H.size(), true); pos)
+			held[h] = H[pos.value()]->get();
 	if (!held.empty()) cmd = rewriter::replace<node>(cmd, held);
 	if (auto w = early_time_warning<node>(cmd); !w.empty())
 		print_warning(w);
@@ -1944,6 +1946,8 @@ void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
 		if (!v) { error = true; return; }
 		arg = v.value().first->get();
 	}
+	// a call of a definition, stored in the session or not, is refused
+	// (rewrite_explicit_time)
 	auto res = rewrite_explicit_time<node>(arg, as_valid);
 	if (!res.has_value()) { fail(res); return; }
 	out << early_time_str<node>(res.value()) << "\n";
@@ -2464,6 +2468,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "Inspection commands:\n"
 		<< "  whatis                  show the inferred type of a Tau expression\n"
 		<< "  explicit                write the start of each statement into a specification\n"
+		<< "  explicit_valid          the same, reading the specification as valid does\n"
 		<< "\n"
 
 		<< "Substitution and instantiation command:\n"
@@ -2696,7 +2701,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  explicit <repl_history>  prints the specification stored at the given history position rewritten\n"
 		<< "\n"
 		<< "explicit reads the specification as sat, realizable and run read it;\n"
-		<< "explicit_valid reads it as valid does, by the clauses of its negation\n";
+		<< "explicit_valid reads it as valid does, by the clauses of its negation\n"
+		<< "\n"
+		<< "a formula that calls a definition (of the specification or stored,\n"
+		<< "a recurrence too) is refused: expand the calls by hand, or write the\n"
+		<< "formula without them\n";
 		break;
 	case tau::explicit_valid_sym: help(tau::explicit_sym); break;
 	case tau::whatis_sym: out

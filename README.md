@@ -3726,8 +3726,8 @@ always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1])
 The statements a formula joins with `&&` form one clause. Its `always`
 statements and bare conjuncts start together at the deepest lookback `K` of
 any of them. Each is shifted forward by `K` (every stream offset `+ K`) when
-none has a time constraint, a fixed position, a past operator, `A`, `E` or a
-definition call. Otherwise each is guarded with `always ([t > K-1] -> ...)`,
+none has a time constraint, a fixed position, a past operator, `A` or `E`.
+Otherwise each is guarded with `always ([t > K-1] -> ...)`,
 also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
 relative stream, keeps an `always` of its own. A `sometimes` statement that
 reads `k` back becomes `sometimes ([t > k-1] && ...)` or is shifted forward
@@ -3741,10 +3741,16 @@ given to `valid` takes `explicit_valid`, which swaps every polarity. The
 operand of a past operator is asked from its own deepest lookback on, and
 gets its own guard. Under `--ltl-semantics finite` nothing is shifted.
 
+`explicit` does not rewrite a formula that calls a definition, whether
+the definition is in the specification or stored, a recurrence included:
+it refuses with "not rewritten: explicit does not rewrite a formula with
+definition calls (...)", naming the first call. Expand the calls by hand,
+or write the formula without them. Reading a call through its definitions
+and expanding it both changed the verdict of some formulas.
+
 `explicit` refuses, with "not rewritten: ...", every shape where it cannot
 keep the verdicts: a definition that reads back or holds a past operator, a
-call of a definition the specification does not hold, a `{ }` constant that
-reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
+`{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
 a past operator, two statements in one alternative of a disjunction, a read
 back outside every statement but beside one, and, on finite traces, an
 `until`, `release` or `weak_until` that reads back.
@@ -4269,7 +4275,8 @@ corresponds to the repo commit.
 
 * `whatis <tau|term|repl_history>`: shows the inferred type of an expression.
 * `explicit <tau|repl_history>`: prints the specification with the start
-  each of its statements has today written into it; `explicit_valid` reads
+  each of its statements has today written into it, and refuses one that
+  calls a definition; `explicit_valid` reads
   it as `valid` does (see
   [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 

@@ -35,6 +35,9 @@
  *   asked at or later.
  * - the past operators `S`, `T`, `H`, `O` reset L to 0 for their operands,
  *   which are asked at earlier steps: a guard must stand inside them.
+ *   The left operand of `S` and of `T` is never asked at step 0 (the
+ *   tester of `a S b` is `b || (a && the state one step back)`, false
+ *   before step 0), so L is 1 there.
  * - fixed positions `x[3]`, reads at `t` and forward reads `x[t+k]` need
  *   no cover.
  *
@@ -60,26 +63,34 @@
 namespace idni::tau_lang {
 
 /**
- * @brief TEMPORARY development switch of the early-time warnings.
+ * @brief Whether the early-time warnings are on: the TEMPORARY development
+ * switch, the environment variable `TAU_EARLY_TIME_WARNINGS_TEMPORARY`.
  *
- * When true, the REPL commands that take a specification, a spec file, `tau
+ * When on, the REPL commands that take a specification, a spec file, `tau
  * compile` and the updates of a run warn about each specification with a
  * read the early-time rule makes false (early_time_warning). Off by
  * default and on no option, help text or README table, because the engine
  * does not apply the rule yet: the step that does turns the warnings on
- * for good and deletes this switch. Tests set it directly or through the
- * environment variable `TAU_EARLY_TIME_WARNINGS_TEMPORARY=1`, read once.
+ * for good and deletes this switch. It is not an option of the options
+ * repository on purpose: the language owner allows one obviously temporary
+ * internal switch per development branch (December 2026), and a
+ * new option would change the option set that hosts such as the testnet
+ * pin. The variable is read once, so nothing writes the switch while it is
+ * read: `1` turns it on, unset, empty or `0` leaves it off, and any other
+ * value leaves it off with a warning (review c14-03, c16-08: `true` was off
+ * silently).
  */
-inline bool early_time_warnings_temporary = false;
-
-/// Whether the check is on: the switch, or the environment variable
-/// `TAU_EARLY_TIME_WARNINGS_TEMPORARY=1` (read once).
 inline bool early_time_warnings_on() {
-	static const bool env = [] {
+	static const bool on = [] {
 		const char* e = std::getenv("TAU_EARLY_TIME_WARNINGS_TEMPORARY");
-		return e && std::string(e) == "1";
+		const std::string v = e ? e : "";
+		if (v == "1") return true;
+		if (!v.empty() && v != "0") TAU_LOG_WARNING
+			<< "TAU_EARLY_TIME_WARNINGS_TEMPORARY=" << v << " is neither "
+			"1 nor 0; the early-time warnings stay off";
+		return false;
 	}();
-	return early_time_warnings_temporary || env;
+	return on;
 }
 
 /// The bound of a guard that cannot be met: everything under it is covered.
@@ -138,8 +149,8 @@ std::string early_time_warning(tref spec);
  * negated `&&`) is a clause of its own, starting at its own lookback.
  * - the always part with K > 0: when each of its statements is a top-level
  *   bare conjunct or `G B` with a body free of temporal operators, and none
- *   has a time constraint, a fixed position, a past operator, `A`, `E` or a
- *   definition call, every one is shifted forward by K (every stream offset
+ *   has a time constraint, a fixed position, a past operator, `A` or `E`,
+ *   every one is shifted forward by K (every stream offset
  *   + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`, also a bare
  *   B, with the conjuncts of B that read no relative stream (`o2[0] = 0`)
  *   kept in a `G` of their own; `F ([t > K-1] && B)` for an `F` there. A
@@ -149,7 +160,8 @@ std::string early_time_warning(tref spec);
  * - a top-level statement of its own: shifted forward by k under the same
  *   conditions; otherwise, and inside a disjunction always,
  *   `G ([t > k-1] -> B)`, `F ([t > k-1] && B)`, or `F ([t = k] && S)` for
- *   U, R and W (S asked at step k).
+ *   U, R and W (S asked at step k; `G ([t = k] -> S)` under a negation,
+ *   so that the negated statement stays a sometimes).
  * - the operand of a past operator is asked from its deepest lookback k on:
  *   `[t > k-1] -> x` on the left of `S`, the right of `T` and under `H`,
  *   `[t > k-1] && x` on the right of `S`, the left of `T` and under `O`.
@@ -157,12 +169,24 @@ std::string early_time_warning(tref spec);
  *   before the shifted obligation), and U, R and W that read back are
  *   refused.
  *
- * Refused: a definition that reads back or holds a past operator (it would
- * have to be rewritten at each call site), a call of a definition the
- * specification does not hold, a `{ }` constant that reads back, a
+ * A formula that calls a definition (one of @p spec or one stored apart,
+ * a recurrence included) is refused, naming the first call: neither
+ * reading a call through its definitions nor expanding it kept the
+ * verdicts in every case.
+ *
+ * Refused besides: a definition that reads back or holds a past operator,
+ * a `{ }` constant that reads back, a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
- * operator, two statements in one alternative of a disjunction, and a read
- * back outside every statement beside one.
+ * operator, two statements in one alternative of a disjunction, a read
+ * back outside every statement beside one, and a negated sometimes in a
+ * formula that reads back and holds `U`, `R`, `W` or a past operator
+ * anywhere: there the engine does not start the negated sometimes with the
+ * always part, and where it does start it is not read here. Also refused:
+ * an always statement in an alternative of a disjunction that can share a
+ * clause with another always statement (top-level, or in an alternative of
+ * another disjunction) of a different deepest lookback, since today the
+ * always statements of a clause start together; when they can share one
+ * and agree, nothing is shifted.
  *
  * @p as_valid reads the formula as `valid` does: by the clauses of its
  * negation, so every polarity above is swapped. `sat`, `unsat`,

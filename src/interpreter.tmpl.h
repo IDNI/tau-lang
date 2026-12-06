@@ -3513,6 +3513,8 @@ result<typename interpreter<node>::update_plan>
 		LOG_DEBUG << "The update has a U, R, W, S or T, or a temporal "
 			"operator below a negation: ask the data game of the "
 			"revised spec";
+		// keep what r holds already: the early-time warning, the CTL*
+		// reduction and the reports of prepare_update_at_time_point
 		auto by_game = plan_data_game_update(update);
 		r.append(std::move(by_game).report());
 		if (!by_game.has_value()) return r;
