@@ -78,3 +78,26 @@ add_sat_lookback_test(control_two_sometimes_three_and_one
 	F)
 add_sat_lookback_test(control_input_one_never_forced
 	"sat sometimes i1[t]:bv[1] = 1" F)
+
+# A sometimes body that reads 800 steps back. Its flag was held up by an atom
+# for each of the 800 steps before its first possible drop, and every step
+# of the run the decision walks carried all of them: after the data game's
+# ltl-timeout, the answer by satisfiability took 4 to 8 minutes (devel: 4 s).
+# Only the TIMEOUT of an optimized build tells the slow answer from the
+# quick one; a Devel build keeps the default timeout.
+set(_sat_lookback_quick_fail
+	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|%1: F")
+add_repl_test(sat_lookback_inputs-realizable_output_800_back_is_quick
+	"set ltl-timeout 1. realizable F(o1[t-800]:bv[1] = 1)" "%1: T[\r\n]"
+	NO_TRACE TIMEOUT 30 FAIL_REGEX "${_sat_lookback_quick_fail}"
+	REQUIRES ltlsynt bv)
+# Controls: the same at a small lookback, and an output 20 steps back that
+# cannot predict the input, which the one atom holding the flag up must
+# still refute (held up at no step, or at its first step only, the flag
+# drops before the body is asked and the answer is T).
+add_repl_test(sat_lookback_inputs-control_realizable_output_3_back
+	"set ltl-timeout 1. realizable F(o1[t-3]:bv[1] = 1)" "%1: T[\r\n]"
+	NO_TRACE TIMEOUT 30 FAIL_REGEX "${_sat_lookback_quick_fail}"
+	REQUIRES ltlsynt bv)
+add_sat_lookback_test(control_output_twenty_back_predicts_input
+	"sat sometimes o1[t-20]:bv[1] = i1[t]:bv[1]" F)
