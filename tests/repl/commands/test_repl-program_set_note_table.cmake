@@ -1,0 +1,91 @@
+#
+# The Boolean table of the design note on sets of programs (T1-T17, H1, G1,
+# P1), one input i1 and one visible output o1 over sbf. A bare data formula
+# of the note is a test at step 0, written here with the fixed positions
+# i1[0] and o1[0]. A verdict T means the expression denotes a nonempty set
+# of programs, F an empty one.
+#
+# The note's interface has one input. An expression none of whose literals
+# reads an input is decided as the plain combination of its literals (see
+# the README, "Program-level combination of specifications"), so a row with
+# no input is written a second time beside `_reads_i1`, a set over i1 and a
+# second output o2 that every program with o2 = 0 is in: there the row is
+# decided over programs that read i1, as in the note.
+#
+
+include(add_repl_test)
+
+set(_x "i1[t]:sbf")
+set(_y "o1[t]:sbf")
+set(_x0 "i1[0]:sbf")
+set(_y0 "o1[0]:sbf")
+set(_reads_i1 "{ always (i1[t]:sbf = 0 -> o2[t]:sbf = 0) }:tau")
+
+# note_verdict(<name> <expression> <T|F>)
+function(note_verdict name expr verdict)
+	add_repl_test(program_set_note-${name} "realizable ${expr}"
+		": ${verdict}\n" NO_TRACE REQUIRES ltlsynt sbf)
+endfunction()
+
+note_verdict(T1_complement_of_copier
+	"{ G(${_y} = ${_x}) }:tau'" T)
+note_verdict(T2_set_and_its_complement
+	"{ G(${_y} = ${_x}) }:tau & { G(${_y} = ${_x}) }:tau'" F)
+note_verdict(T3_copier_outside_eventually_one
+	"{ G(${_y} = ${_x}) }:tau & { F(${_y} = 1) }:tau'" T)
+note_verdict(T4_copier_entails_the_implication
+	"{ G(${_y} = ${_x}) }:tau & { G(${_x} = 1 -> ${_y} = 1) }:tau'" F)
+note_verdict(T5_union_cannot_fit_both_inputs
+	"({ ${_y0} = 1 }:tau | { ${_y0} = 0 }:tau) & { ${_x0} = 1 <-> ${_y0} = 1 }:tau" F)
+note_verdict(T6_complement_of_an_input_test
+	"{ ${_x0} = 1 }:tau'" T)
+note_verdict(T7_complement_of_a_tautology
+	"{ ${_y0} = ${_y0} }:tau'" F)
+note_verdict(T7_complement_of_a_tautology_reading_i1
+	"{ ${_y0} = ${_y0} }:tau' & ${_reads_i1}" F)
+note_verdict(T8_distinct_values_of_one_type
+	"{ (${_x0} != 0 && ${_x0} != 1) -> ${_y0} != ${_x0} }:tau' & { (${_x0} != 0 && ${_x0} != 1) -> ${_y0} != ${_x0}' }:tau'" T)
+# T9 as written reads no input and is decided as the plain combination of
+# its literals, F; the note's T holds over programs that read i1
+note_verdict(T9_first_output_varies_with_first_input_reading_i1
+	"{ ${_y0} = 1 }:tau' & { ${_y0} != 1 }:tau' & ${_reads_i1}" T)
+# A fixed step beside a temporal operator is written under one
+note_verdict(T10_zero_input_cannot_have_two_outputs
+	"{ (G(${_x} = 0)) -> (always ${_y0} != 1) }:tau' & { (G(${_x} = 0)) -> (always ${_y0} = 1) }:tau'" F)
+note_verdict(T10_first_failure_alone
+	"{ (G(${_x} = 0)) -> (always ${_y0} != 1) }:tau'" T)
+note_verdict(T10_second_failure_alone
+	"{ (G(${_x} = 0)) -> (always ${_y0} = 1) }:tau'" T)
+note_verdict(T11_eventually_but_not_recurring
+	"{ F(${_y} = 1) }:tau & { G F(${_y} = 1) }:tau'" T)
+note_verdict(T12_respond_to_nonzero_inputs
+	"{ G(${_x} != 0 -> F(${_y} = 1)) }:tau & { F(${_y} = 1) }:tau'" T)
+note_verdict(T13_recurring_entails_eventually
+	"{ G F(${_y} = 1) }:tau & { F(${_y} = 1) }:tau'" F)
+# T14: a parameter is never quantified, and c = 0 is one of its values
+add_repl_test(program_set_note-T14_some_parameter
+	"realizable { G(${_x} & <:c> = 0) }:tau" ": T\n" NO_TRACE
+	REQUIRES ltlsynt sbf)
+note_verdict(T15_complement_of_everything
+	"({ ${_y0} = 1 }:tau | { ${_y0} = 1 }:tau')'" F)
+note_verdict(T15_complement_of_everything_reading_i1
+	"({ ${_y0} = 1 }:tau | { ${_y0} = 1 }:tau')' & ${_reads_i1}" F)
+note_verdict(T16_constant_one_is_no_copier
+	"{ G(${_x} = 1 -> ${_y} = 1) }:tau & { G(${_y} = ${_x}) }:tau'" T)
+note_verdict(T17_first_input_need_not_be_one
+	"{ ${_x0} = 1 <-> ${_y0} = 1 }:tau & { ${_y0} = 1 }:tau'" T)
+# H1: the unselected complement of a tautology asks for no violating path
+note_verdict(H1_union_with_unselected_empty_set
+	"{ ${_y0} = 1 }:tau | { ${_y0} = ${_y0} }:tau'" T)
+note_verdict(H1_union_with_unselected_empty_set_reading_i1
+	"({ ${_y0} = 1 }:tau | { ${_y0} = ${_y0} }:tau') & ${_reads_i1}" T)
+# G1: two distinct atoms that a language-changing simplification could merge
+note_verdict(G1_distinct_atoms_stay_distinct
+	"{ G((${_y} = ${_x}) <-> (${_y} = ${_x}')) && G F(${_y} = ${_x}) }:tau" F)
+# P1: the program outputs 1 again and again, not only stays winning
+note_verdict(P1_recurrence_realizable
+	"{ G F(${_y} = 1) }:tau" T)
+add_multiline_repl_test(program_set_note-P1_run_outputs_one_again
+	"o1\\[[0-5]\\] := 1.*o1\\[[0-5]\\] := 1.*o1\\[[0-5]\\] := 1"
+	STDIN "run 6 steps { G F(o1[t]:sbf = 1) }:tau.\\nq\\n"
+	FAIL_REGEX "unrealizable|not executable|Error" REQUIRES ltlsynt sbf)

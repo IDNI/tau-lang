@@ -75,6 +75,25 @@ std::vector<std::pair<cvc5::Term, bool>> questions() {
 
 TEST_SUITE("bounded child") {
 
+	// Bit-blasting a product of two open values is factoring: a nonlinear
+	// question is bounded with binders or without, a linear one is not.
+	TEST_CASE("a question is bounded when it is nonlinear") {
+		auto& tm = cvc5_term_manager;
+		using K = cvc5::Kind;
+		cvc5::Term x = tm.mkConst(bv_sort(48), "x");
+		cvc5::Term y = tm.mkConst(bv_sort(48), "y");
+		cvc5::Term product = tm.mkTerm(K::EQUAL, {
+			tm.mkTerm(K::BITVECTOR_MULT, { x, y }), bv_value(48, 77) });
+		CHECK(bv_needs_bound(product));
+		cvc5::Term scaled = tm.mkTerm(K::EQUAL, {
+			tm.mkTerm(K::BITVECTOR_MULT, { x, bv_value(48, 3) }),
+			bv_value(48, 77) });
+		CHECK_FALSE(bv_needs_bound(scaled));
+		cvc5::Term sum = tm.mkTerm(K::EQUAL, {
+			tm.mkTerm(K::BITVECTOR_ADD, { x, y }), bv_value(48, 77) });
+		CHECK_FALSE(bv_needs_bound(sum));
+	}
+
 	TEST_CASE("a cvc5 term built again from its text is the same term") {
 		for (const auto& [q, alternating] : questions()) {
 			auto text = cvc5_term_to_text(q);

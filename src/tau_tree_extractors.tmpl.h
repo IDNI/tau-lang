@@ -387,6 +387,21 @@ trefs get_leaves(tref n, typename node::type branch) {
 	return leaves;
 }
 
+// The nodes a formula path is read through; the walk stops at any other
+// node. A disjunction is a fork of the paths only when it is reached through
+// conjunctions and disjunctions: a disjunct below a negation is no
+// alternative of the formula (!(X || Y) is not !X || !Y), and the same holds
+// below an implication, an equivalence, an exclusive or and a conditional. A
+// quantifier and a temporal operator keep their body whole too. Such a
+// subformula is one conjunct of every path that reaches it, so the
+// disjunction of the paths is equivalent to the formula whatever its shape.
+template <NodeType node>
+bool is_formula_path_node(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or);
+}
+
 /** @internal @copydoc get_dnf_wff_clauses @endinternal */
 template <NodeType node>
 trefs get_dnf_wff_clauses(tref n) {
@@ -454,11 +469,8 @@ tref expression_paths<node>::iterator::operator*() {
 		}
 		return n;
 	};
-	auto visit = [](tref n) {
-		if (is_temporal_quantifier<node>(n) || is_quantifier<node>(n))
-			return false;
-		else return is_formula<node>(n);
-	};
+	// a formula forks below conjunctions and disjunctions only
+	auto visit = [](tref n) { return is_formula_path_node<node>(n); };
 	tref res = nullptr;
 	if (term) res = pre_order<node>(_expr).apply(f);
 	else res = pre_order<node>(_expr).apply(f, visit, identity);
@@ -543,8 +555,8 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		return n;
 	};
 	auto visit = [&excluded, &term](tref n) {
-		if (!term && is_temporal_quantifier<node>(n)) return false;
-		if (!term && is_quantifier<node>(n)) return false;
+		// the same nodes as operator*, so both meet the same forks
+		if (!term && !is_formula_path_node<node>(n)) return false;
 		if (excluded.contains(n)) return false;
 		else if (!term) return is_formula<node>(n);
 		else return true;
@@ -1081,6 +1093,147 @@ bool has_temp_var(tref fm) {
 	else return true;
 }
 
+/** @internal @copydoc free_variable_names @endinternal */
+template <NodeType node>
+std::vector<std::string> free_variable_names(tref fm) {
+	using tau = tree<node>;
+	std::vector<std::string> names;
+	if (!fm) return names;
+	const tau& f = tau::get(fm);
+	if (f.is(tau::offsets)) return names;
+	if (!f.is(tau::bf) && !f.is(tau::wff)) {
+		// a reference, its arguments, or a node above them
+		for (tref c : f.children())
+			for (auto& n : free_variable_names<node>(c))
+				names.push_back(std::move(n));
+	} else {
+		// the names that occur outside the offsets of a call
+		std::set<std::string> outside;
+		auto visit = [&outside](tref n) {
+			const tau& t = tau::get(n);
+			if (t.is(tau::offsets)) return false;
+			if (!t.is(tau::variable)) return true;
+			outside.insert(get_var_name<node>(n));
+			return false;
+		};
+		pre_order<node>(fm).visit_unique(visit);
+		for (tref v : get_free_vars<node>(fm)) {
+			const tau& t = tau::get(v);
+			if (!t.is(tau::variable) || t.child_is(tau::io_var)
+				|| t.child_is(tau::uconst_name)) continue;
+			const std::string& name = get_var_name<node>(v);
+			// `:p.a` and `ns:p.a` are members of the flattened
+			// constants <:p> and <ns:p>: a variable's name has no `:`
+			if (name.empty() || name.find(':') != std::string::npos
+				|| !outside.contains(name)) continue;
+			// `x.a` is a member of the flattened tuple variable x
+			names.push_back(name.substr(0, name.find('.')));
+		}
+	}
+	// by name, so that a message naming them depends on the text alone
+	std::sort(names.begin(), names.end());
+	names.erase(std::unique(names.begin(), names.end()), names.end());
+	return names;
+}
+
+/** @internal @copydoc spec_free_variable_names @endinternal */
+template <NodeType node>
+std::vector<std::string> spec_free_variable_names(tref spec,
+	const std::vector<std::pair<tref, tref>>& defs)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!spec) return {};
+	std::vector<std::pair<tref, tref>> all;
+	tref main = spec;
+	if (tau::get(main).is(tau::start) && tau::get(main).child_is(tau::spec))
+		main = tau::get(main).first();
+	if (tau::get(main).is(tau::spec)) {
+		for (tref d : tau::get(main).select_top(
+			is<node, tau::rec_relation>))
+				all.emplace_back(tt(d) | tt::first | tt::ref,
+					tt(d) | tt::second | tt::ref);
+		main = tt(main) | tau::main | tt::first | tt::ref;
+	}
+	all.insert(all.end(), defs.begin(), defs.end());
+	// A call reaches the definitions of its signature (symbol, number of
+	// offsets, number of arguments), as call resolution matches them: an
+	// overload of another arity is not called.
+	auto calls = [](tref f, std::set<rr_sig>& out) {
+		auto visit = [&out](tref n) {
+			if (tau::get(n).is(tau::ref))
+				out.insert(get_rr_sig<node>(n));
+			return true;
+		};
+		if (f) pre_order<node>(f).visit_unique(visit);
+	};
+	std::vector<std::string> names = free_variable_names<node>(main);
+	std::set<rr_sig> called;
+	calls(main, called);
+	std::vector<bool> done(all.size(), false);
+	for (bool more = true; more; ) {
+		more = false;
+		for (size_t i = 0; i < all.size(); ++i) {
+			auto [head, body] = all[i];
+			if (done[i] || !head
+				|| !called.contains(get_rr_sig<node>(head))) continue;
+			done[i] = more = true;
+			// the head's variables are its parameters and indices
+			std::set<std::string> params;
+			auto visit = [&params](tref n) {
+				if (!tau::get(n).is(tau::variable)) return true;
+				params.insert(get_var_name<node>(n));
+				return false;
+			};
+			if (head) pre_order<node>(head).visit_unique(visit);
+			for (auto& n : free_variable_names<node>(body))
+				if (!params.contains(n)) names.push_back(std::move(n));
+			calls(body, called);
+		}
+	}
+	std::sort(names.begin(), names.end());
+	names.erase(std::unique(names.begin(), names.end()), names.end());
+	return names;
+}
+
+/** @internal @copydoc free_variable_constants @endinternal */
+template <NodeType node>
+std::vector<std::string> free_variable_constants(const trefs& fms,
+	const std::vector<std::string>& names)
+{
+	using tau = tree<node>;
+	// the constants and the variables written, by the name of their root:
+	// `:p` for the member `:p.a` of <:p>, x for the member x.a
+	std::set<std::string> uconsts, vars;
+	auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
+	auto visit = [&](tref n) {
+		const tau& t = tau::get(n);
+		if (t.is(tau::uconst_name)) uconsts.insert(root(t.get_string()));
+		else if (t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name))
+		{
+			const std::string name = root(get_var_name<node>(n));
+			if (name.find(':') != std::string::npos) uconsts.insert(name);
+			else vars.insert(name);
+		}
+		return true;
+	};
+	for (tref fm : fms) if (fm) pre_order<node>(fm).visit_unique(visit);
+	// <:x> when it is not written; else <:x_k>, k the least number for which
+	// neither <:x_k> nor a variable x_k is written. Two names never share a
+	// constant: x_k names no variable, and the number after the last `_`
+	// gives x back.
+	std::vector<std::string> out;
+	for (const auto& n : names) {
+		std::string c = n;
+		for (size_t k = 1; uconsts.contains(":" + c)
+			|| (c != n && vars.contains(c)); ++k)
+				c = n + "_" + std::to_string(k);
+		out.push_back(":" + c);
+	}
+	return out;
+}
+
 // Returns true, with a warning naming the constant, at the first converted
 // Tau-formula constant that is not closed; constants not converted yet
 // (BA constant id 0) are skipped. Fails when is_closed fails.
@@ -1100,8 +1253,15 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 			node::ba::is_closed(tt(ba_const) | tt::ba_constant));
 		if (!is_closed_val) {
 			// The scan still returns true here, so the message travels
-			// as a warning -- an error would discard that value.
-			r.warning("a Tau formula constant must be closed",
+			// as a warning -- an error would discard that value. The
+			// constant is a specification: its free variables are named.
+			tref inner = node::ba::unpack_tau_ba(
+				tt(ba_const) | tt::ba_constant);
+			const auto names = free_variable_names<node>(inner);
+			r.warning(names.empty()
+				? std::string("a Tau formula constant must be closed")
+				: "a Tau formula constant must be closed: "
+					+ spec_free_variables_message(names),
 				{{label::value, TAU_TO_STR(ba_const)}});
 			return r.with_assert_check_value(true);
 		}
@@ -1389,11 +1549,187 @@ tref scope_bare_clauses(tref fm) {
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
+// -----------------------------------------------------------------------------
+// The implicit always, stage 1: a warning. A conjunct that
+// always_of_bare_conjuncts reads as `always` (and a formula with no future
+// operator, which the decision procedures read as an invariant) is read at
+// step 0 only by a coming change, as TLSF and LTL read it (ruling of
+// 4 December 2026). Until then each command warns about such conjuncts.
+
+/// Depth of the checks that decide parts of a specification already warned
+/// about (the subsets of an unrealizable core): warn_implicit_always is
+/// silent inside them, so that a command warns once.
+inline thread_local size_t implicit_always_quiet_depth = 0;
+
+/// While alive, warn_implicit_always gives no warning.
+struct quiet_implicit_always {
+	quiet_implicit_always() { ++implicit_always_quiet_depth; }
+	~quiet_implicit_always() { --implicit_always_quiet_depth; }
+	quiet_implicit_always(const quiet_implicit_always&) = delete;
+	quiet_implicit_always& operator=(const quiet_implicit_always&) = delete;
+};
+
+/**
+ * @brief The top-level conjuncts of @p fm, as written, that are read as
+ * `always` today and whose meaning a reading at step 0 changes.
+ *
+ * A conjunct qualifies as always_of_bare_conjuncts decides: it is not `T` or
+ * `F` and has no future temporal operator (is_future_temporal_quantifier),
+ * neither in itself nor in the body of a definition of @p defs that it calls,
+ * directly or through another one. Of those, the ones that read a stream at
+ * a relative position (`o1[t]`, `o1[t-1]`) are returned: a conjunct that
+ * reads streams only at fixed positions (`o1[0]`), or none, means the same
+ * in both readings.
+ * @param fm A formula (wff).
+ * @param defs The definitions (rec_relation) its calls may name.
+ */
+template <NodeType node>
+trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
+	using tau = tree<node>;
+	trefs out;
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		const auto& tc = tau::get(c);
+		if (tc.equals_T() || tc.equals_F()) continue;
+		// the conjunct and the bodies of the definitions it calls
+		trefs parts{ c };
+		for (size_t i = 0; i < parts.size(); ++i)
+			for (tref call : tau::get(parts[i]).select_all(
+				is<node, tau::ref>))
+				for (tref d : defs) {
+					const auto& def = tau::get(d);
+					if (!def.is(tau::rec_relation)) continue;
+					// the head is a call wrapped in a formula
+					// or a term
+					tref head = def[0].find_top(is<node, tau::ref>);
+					if (!head || get_rr_sig<node>(head)
+						!= get_rr_sig<node>(call)) continue;
+					tref body = def[1].get();
+					bool seen = false;
+					for (tref p : parts) seen = seen || p == body;
+					if (!seen) parts.push_back(body);
+				}
+		bool future = false, current = false;
+		for (tref p : parts) {
+			future = future || tau::get(p).find_top(
+				is_future_temporal_quantifier<node>);
+			for (tref v : tau::get(p).select_top(
+				is_child<node, tau::io_var>))
+					current = current || !is_io_initial<node>(v);
+		}
+		if (!future && current) out.push_back(c);
+	}
+	return out;
+}
+
+/**
+ * @brief The warning about the conjuncts of @p fm that implicit_always_conjuncts
+ * returns: its message and the conjuncts, as written and shortened.
+ * @param fm A formula or a specification; of a specification its main formula
+ * is checked, with the definitions of the specification.
+ * @return Nothing when no conjunct qualifies, or for a term (a set of programs
+ * of type tau).
+ */
+template <NodeType node>
+std::optional<std::pair<std::string, std::string>>
+	implicit_always_warning(tref fm)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!fm) return {};
+	const bool spec = tau::get(fm).is(tau::spec);
+	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	if (!main || !tau::get(main).is(tau::wff)) return {};
+	const trefs defs = spec
+		? (tt(fm) | tau::definitions || tt::children || tt::refs)
+		: trefs{};
+	const trefs cs = implicit_always_conjuncts<node>(main, defs);
+	if (cs.empty()) return {};
+	std::string value;
+	for (tref c : cs)
+		value += (value.empty() ? "" : "; ") + TAU_TO_STR(c);
+	const bool one = cs.size() == 1;
+	return std::make_pair(std::string(one
+		? "a conjunct with no future temporal operator: Tau reads it "
+			"as G (...) today; a coming change will read it at step 0 "
+			"only, as TLSF and LTL do; write G (...) around it to keep "
+			"this meaning"
+		: "conjuncts with no future temporal operator: Tau reads each "
+			"as G (...) today; a coming change will read them at step "
+			"0 only, as TLSF and LTL do; write G (...) around each to "
+			"keep this meaning"),
+		truncate_for_message(value));
+}
+
+/**
+ * @brief Warn about the conjuncts of @p fm, as written, that a reading at step
+ * 0 changes (implicit_always_warning): one warning naming them.
+ * @tparam R A result or report type with a `warning(msg, attrs)` member.
+ * @param fm Formula or specification as written, before its definitions are
+ * applied; may be null.
+ * @param r Receives at most one warning, and none while a
+ * quiet_implicit_always is alive.
+ */
+template <NodeType node, typename R>
+void warn_implicit_always(tref fm, R& r) {
+	if (implicit_always_quiet_depth) return;
+	if (auto w = implicit_always_warning<node>(fm))
+		r.warning(w->first, {{label::value, w->second}});
+}
+
+/**
+ * @brief The warning of warn_implicit_always for the formulas of a parsed
+ * input whose bare conjuncts scope_bare_clauses is about to scope: those with
+ * a future operator (a formula without one keeps its spelling, and the
+ * decision procedures warn about it). Only formulas that are specifications
+ * are read: the argument of a command that decides or runs one, the main
+ * formula of a specification, or a formula parsed on its own.
+ */
+template <NodeType node, typename R>
+void warn_implicit_always_of_input(tref fm, R& r) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!fm) return;
+	auto main_of = [](tref n) -> tref {
+		if (tau::get(n).is(tau::spec))
+			return tt(n) | tau::main | tau::wff | tt::ref;
+		return tau::get(n).is(tau::wff) ? n : nullptr;
+	};
+	trefs targets;
+	const trefs cmds = tau::get(fm).select_top(is<node>({
+		tau::sat_cmd, tau::unsat_cmd, tau::valid_cmd,
+		tau::realizable_cmd, tau::unrealizable_cmd,
+		tau::unrealizable_core_cmd, tau::explain_cmd, tau::run_cmd }));
+	for (tref cmd : cmds)
+		for (tref arg : tau::get(cmd).children())
+			if (tref m = main_of(arg)) targets.push_back(m);
+	// another command line (a definition, a stored formula) is no
+	// specification
+	const bool cli = tau::get(fm).is(tau::cli)
+		|| tau::get(fm).find_top(is<node, tau::cli_command>);
+	if (cmds.empty() && !cli) {
+		tref s = tau::get(fm).is(tau::spec) ? fm
+			: tau::get(fm).find_top(is<node, tau::spec>);
+		if (tref m = main_of(s ? s : fm)) targets.push_back(m);
+	}
+	for (tref w : targets)
+		if (tau::get(w).find_top(is_future_temporal_quantifier<node>))
+			warn_implicit_always<node>(w, r);
+}
+
 // How far ahead the io variable `v` reads: k for `x[t+k]`, else 0.
 template <NodeType node>
 static int_t forward_offset(tref v) {
 	const auto& off = tree<node>::get(io_var_node<node>(v))[1][0];
 	return off.is(tree<node>::fwd_shift) ? get_payload_int<node>(off[1]) : 0;
+}
+
+template <NodeType node>
+static int_t max_forward_offset(tref part) {
+	using tau = tree<node>;
+	int_t ahead = 0;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
+		ahead = std::max(ahead, forward_offset<node>(v));
+	return ahead;
 }
 
 // `part` read `delta` steps later: every relative io variable reads `delta`
@@ -1476,13 +1812,7 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	result<tref> r;
 	// the written literals must reach the decision procedures unfolded
 	use_hooks_guard<node> hooks_off(false);
-	auto ahead = [](tref part) {
-		int_t j = 0;
-		for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
-			j = std::max(j, forward_offset<node>(v));
-		return j;
-	};
-	if (ahead(fm) == 0) return r.with_value(fm);
+	if (max_forward_offset<node>(fm) == 0) return r.with_value(fm);
 	// without a future operator the formula is one invariant
 	trefs conjuncts = tau::get(fm).find_top(
 		is_future_temporal_quantifier<node>)
@@ -1523,13 +1853,13 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	// when such a clause came first.
 	tref first_always = nullptr;
 	for (tref c : conjuncts) if (is_always(c)) {
-		always_ahead = std::max(always_ahead, ahead(c));
+		always_ahead = std::max(always_ahead, max_forward_offset<node>(c));
 		always_now = always_now || reads_now_or_before<node>(c);
 		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);
-		const int_t delta = aw ? always_ahead : ahead(c);
+		const int_t delta = aw ? always_ahead : max_forward_offset<node>(c);
 		if (delta == 0) continue;
 		if (tau::get(c).find_top([](tref n) {
 			const auto& t = tau::get(n);
