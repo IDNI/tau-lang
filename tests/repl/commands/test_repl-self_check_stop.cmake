@@ -107,3 +107,53 @@ add_repl_test(self_check_stop-check_off_keeps_the_verdict
 	FLAGS --ltl-data-game-max-nodes 16
 	FAIL_REGEX "UNKNOWN|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
+
+# A qlt input holds points: the check feeds it the points 0 and 1, as `run`
+# reads a typed 0 or 1, not the empty set and the whole line, which no step
+# of the program reads (the first version of this change stopped at step 0
+# on them and answered UNKNOWN). T before and after.
+add_repl_test(self_check_stop-qlt_input_takes_points
+	"realizable G F(o1[t]:qlt = i1[t]:qlt)"
+	"%1: T\n"
+	FAIL_REGEX "UNKNOWN|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
+
+# A witness past the 64-bit rationals of the qlt point solver: the verdict is
+# right, but the program cannot take its first step, so the answer is
+# UNKNOWN, naming the cause. Before: %1: T.
+add_repl_test(self_check_stop-witness_past_the_rationals
+	"realizable F(o1[t]:qlt > {9223372036854775807}:qlt)"
+	"UNKNOWN: the synthesized program could not continue at step 0: [^\n]*past the rationals of 64-bit"
+	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
+
+# Existing tests whose program cannot take every step of the check. Their
+# subject is the verdict of a decision procedure, which stays T, so they read
+# it with the check off (or shorter than the run's stop); with the default
+# check, `realizable` answers UNKNOWN for them now. The settings are made here,
+# by test property, so that the files the tests live in keep their text (the
+# start-at-zero cutover rewrites two of them).
+# - The witness of these qlt fast-path cases lies past the 64-bit rationals of
+#   the qlt point solver: the run stops at step 0 (the case above).
+foreach(_alg A D B)
+	foreach(_case above_llong_max between_top_integers)
+		if(TEST test_repl-realizable_cmd-qlt-fast_path-${_case}_alg_${_alg}_sat)
+			set_tests_properties(
+				test_repl-realizable_cmd-qlt-fast_path-${_case}_alg_${_alg}_sat
+				PROPERTIES ENVIRONMENT_MODIFICATION
+					"TAU_LTL_SELF_CHECK_STEPS=set:0")
+		endif()
+	endforeach()
+endforeach()
+# - o1 climbs past the 64-bit rationals at step 60; 50 steps stay below.
+if(TEST test_repl-realizable_cmd-data_game_order_types_outputs_climb)
+	set_tests_properties(test_repl-realizable_cmd-data_game_order_types_outputs_climb
+		PROPERTIES ENVIRONMENT_MODIFICATION "TAU_LTL_SELF_CHECK_STEPS=set:50")
+endif()
+# - The run stops at step 1 with "No solution found", a fault of the runner
+#   on this specification that is still open.
+if(TEST test_repl-realizable_cmd-data_game_bv_closed_regions_product_of_steps)
+	set_tests_properties(
+		test_repl-realizable_cmd-data_game_bv_closed_regions_product_of_steps
+		PROPERTIES ENVIRONMENT_MODIFICATION "TAU_LTL_SELF_CHECK_STEPS=set:0")
+endif()

@@ -268,7 +268,8 @@ static int get_env_int(const char* name, int def) {
 }
 
 // The run of a realizable formula on random inputs, read clause by clause;
-// the text of a violated clause, or empty.
+// the text of a violated clause or of a run that stopped before its last
+// step, or empty.
 static string run_violation(const string& formula_str) {
 	auto fm = api<node_t>::get_formula(formula_str);
 	if (!fm.has_value()) return {};

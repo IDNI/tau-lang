@@ -181,24 +181,41 @@ struct self_check_finding {
 	/// a stop: why the step could not be taken; a violation: the text of
 	/// the violated clause, with the run's length
 	std::string text;
+	/// a stop the check made itself (its node budget), not the program
+	bool by_check = false;
 	/// The finding as one sentence, as `ltl_self_check` returns it.
 	std::string message() const {
-		return stopped ? "the synthesized program could not continue at "
-			"step " + std::to_string(step) + ": " + text : text;
+		if (!stopped) return text;
+		return std::string(by_check ? "the self-check"
+			: "the synthesized program") + " could not continue at "
+			"step " + std::to_string(step) + ": " + text;
 	}
 };
 
 namespace self_check_detail {
 
-/// The text of the last error of @p rep, or of its last warning when it
-/// holds no error; empty when it holds neither.
-inline std::string last_failure_text(const report& rep) {
+/// Why a step failed, from its report: its last error, which says what
+/// failed, after its first one, which is usually the cause (a value past
+/// the range of a solver, say), when the two differ. Without an error, the
+/// last warning; empty when there is neither.
+inline std::string failure_text(const report& rep) {
 	const auto& ns = rep.nodes();
-	for (size_t k = ns.size(); k-- > 0; )
-		if (is_error(ns[k].tag)) return rep.format_message(k);
-	for (size_t k = ns.size(); k-- > 0; )
-		if (is_warning(ns[k].tag)) return rep.format_message(k);
-	return {};
+	std::optional<size_t> first, last;
+	for (size_t k = 0; k < ns.size(); ++k)
+		if (is_error(ns[k].tag)) {
+			if (!first) first = k;
+			last = k;
+		}
+	if (!last)
+		for (size_t k = ns.size(); k-- > 0; )
+			if (is_warning(ns[k].tag)) return truncate_for_message(
+				rep.format_message(k), 240);
+	if (!last) return {};
+	std::string out = truncate_for_message(rep.format_message(*last), 240);
+	if (const std::string cause = truncate_for_message(
+		rep.format_message(*first), 240); *first != *last && cause != out)
+			out += " (first error: " + cause + ")";
+	return out;
 }
 
 } // namespace self_check_detail
@@ -207,8 +224,8 @@ inline std::string last_failure_text(const report& rep) {
  * @brief Run @p fm for at most @p steps steps on generated inputs and read
  * each top-level clause on the trace.
  *
- * Each input of a step takes `0` or `1` of its type, drawn with a fixed
- * seed, so a check is repeatable. A clause starts at its deepest lookback,
+ * Each input of a step takes `0` or `1` of its type (a qlt input the
+ * point), drawn with a fixed seed, so a check is repeatable. A clause starts at its deepest lookback,
  * the `always` clauses at the deepest of theirs (README "Lookback
  * initialization").
  *
@@ -255,6 +272,23 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	i.announce_no_output = false;
 	trace<node> tr;
 	std::mt19937 rng(0x5e1fc4ec);
+	// One input value: 0 or 1 of the type, drawn from the seed. A qlt
+	// stream holds points, which `run` reads a typed 0 or 1 as, while the
+	// algebra's 0 and 1 are the empty set and the whole line, which no
+	// step of the program reads: a qlt input takes the point.
+	auto draw = [&rng](size_t type) -> tref {
+		const bool one = rng() & 1;
+		if (auto name = get_ba_type_name<node>(type);
+			name.has_value() && (name.value() == "qlt"
+				|| name.value() == ":qlt"))
+		{
+			auto c = ba_constants<node>::get_input(one ? "1" : "0",
+				get_ba_type_tree<node>(type));
+			if (c.has_value())
+				return build_bf_ba_constant<node>(c.value().first, type);
+		}
+		return one ? tau::_1(type) : tau::_0(type);
+	};
 	// the step the run stopped at, and why
 	std::optional<self_check_finding> stop;
 	auto stop_at = [&stop](int_t step, std::string why) {
@@ -268,11 +302,12 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			stop_at(i.time_point, "the run reached the soft mark of the "
 				"tree node budget (--tref-budget-soft), where the "
 				"self-check cannot sweep");
+			stop->by_check = true;
 			break;
 		}
 		auto needed = api<node>::get_inputs_for_step(i);
 		if (!needed.has_value()) {
-			stop_at(i.time_point, last_failure_text(needed.report()));
+			stop_at(i.time_point, failure_text(needed.report()));
 			break;
 		}
 		assignment<node> values;
@@ -285,7 +320,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 				}
 			if (!var) break;
 			const size_t type = i.ctx.type_of(var);
-			tref c = (rng() & 1) ? tau::_1(type) : tau::_0(type);
+			tref c = draw(type);
 			values[build_in_var_at_n<node>(in.name,
 				static_cast<int_t>(in.time_point), type)] = c;
 			tr.values[{ in.name, static_cast<int_t>(in.time_point) }]
@@ -294,7 +329,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		const int_t now = i.time_point;
 		auto stepped = i.step(values);
 		if (!stepped.has_value()) {
-			stop_at(now, last_failure_text(stepped.report()));
+			stop_at(now, failure_text(stepped.report()));
 			break;
 		}
 		if (!stepped.value().first) {
@@ -325,8 +360,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		const size_t type = i.ctx.type_of(v->get());
 		for (int_t t = 0; t < tr.length; ++t)
 			if (!tr.values.contains({ name, t }))
-				tr.values[{ name, t }] = tau::geth((rng() & 1)
-					? tau::_1(type) : tau::_0(type));
+				tr.values[{ name, t }] = tau::geth(draw(type));
 	}
 
 	// the clauses as tau reads them: without a future operator the formula
