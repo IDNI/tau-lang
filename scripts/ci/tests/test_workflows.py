@@ -100,6 +100,76 @@ class TestReleaseConcurrency(unittest.TestCase):
         self.assertIsNone(re.search(r"^concurrency:", text, re.M))
 
 
+def job_key(lines: list, key: str) -> str:
+    """The value of a key of a job, the lines of a folded or wrapped value
+    joined, or "" when the job has no such key."""
+    for i, line in enumerate(lines):
+        if line.startswith(f"    {key}:"):
+            value = [line.split(":", 1)[1].strip()]
+            for sub in lines[i + 1:]:
+                if not sub.startswith("      "):
+                    break
+                value.append(sub.strip())
+            return " ".join(v for v in value if v not in (">-", "|"))
+    return ""
+
+
+class TestReleaseTiers(unittest.TestCase):
+    """A manual run chooses what it builds with its tier input: auto (full on
+    devel and main, the branch tier on any other branch), branch or full."""
+
+    path = WORKFLOWS / "test-release.yml"
+    BRANCH = {"guard", "probe", "linux-resolve", "linux", "linux-devel", "linux-gcc",
+              "macos-arm64-store", "macos-arm64", "windows-msvc-store", "windows-msvc",
+              "ide", "ci-scripts", "cache-cleanup"}
+
+    def runs(self, tier, event, ref_name):
+        """The jobs a run of <tier> runs, read from their `if:` and `needs:`."""
+        jobs = jobs_of(self.path)
+        values = {"needs.guard.outputs.tier": tier, "github.event_name": event,
+                  "github.ref_name": ref_name}
+        running = {}
+
+        def holds(job):
+            if job not in running:
+                condition = job_key(jobs[job], "if").replace("${{", "").replace("}}", "")
+                status = "cancelled()" in condition or "always()" in condition
+                condition = condition.replace("!cancelled()", "True")
+                for name, value in values.items():
+                    condition = condition.replace(name, repr(value))
+                condition = condition.replace("&&", " and ").replace("||", " or ")
+                self.assertRegex(condition, r"^[\w\s'()=!/-]*$", f"{job}: {condition}")
+                ok = eval(condition or "True", {"__builtins__": {}})
+                needs = re.findall(r"[\w-]+", job_key(jobs[job], "needs"))
+                running[job] = ok and (status or all(holds(n) for n in needs))
+            return running[job]
+
+        return {job for job in jobs if holds(job)}
+
+    def test_the_tier_input(self):
+        m = re.search(r"^      tier:\n((?:        .*\n)+)", self.path.read_text(), re.M)
+        self.assertIsNotNone(m)
+        self.assertRegex(m.group(1), r"(?m)^        type: choice$")
+        self.assertRegex(m.group(1), r"(?m)^        options: \[ auto, branch, full \]$")
+        self.assertRegex(m.group(1), r"(?m)^        default: auto$")
+
+    def test_a_renamed_run_keeps_its_tier(self):
+        steps = [step for step in steps_of(self.path) if "name-run.sh name" in step]
+        self.assertEqual(len(steps), 1)
+        self.assertIn("-f \"tier=${{ inputs.tier || 'auto' }}\"", steps[0])
+
+    def test_the_branch_tier_is_linux_x86_64_macos_arm64_and_windows_x86_64(self):
+        self.assertEqual(self.runs("branch", "workflow_dispatch", "feature/x"), self.BRANCH)
+
+    def test_the_full_and_devel_tiers_run_every_job(self):
+        every = set(jobs_of(self.path))
+        self.assertEqual(self.runs("full", "workflow_dispatch", "devel"), every)
+        self.assertEqual(self.runs("devel", "push", "devel"), every)
+
+    def test_a_nightly_run_that_skips_only_cleans_up(self):
+        self.assertEqual(self.runs("skip", "schedule", "main"), {"guard", "cache-cleanup"})
+
+
 class StoreCacheMisses(unittest.TestCase):
     """A macOS test job can wait hours for a runner, and the store cache its
     environment job saved can be evicted meanwhile. The job then resolves the

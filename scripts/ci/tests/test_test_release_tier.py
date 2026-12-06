@@ -55,8 +55,26 @@ class Tier(unittest.TestCase):
     def test_a_push_builds_the_devel_tier(self):
         self.assertEqual(self.tier(EVENT="push")[0], "tier=devel")
 
-    def test_a_manual_run_builds_everything(self):
-        self.assertEqual(self.tier(EVENT="workflow_dispatch")[0], "tier=full")
+    def manual(self, ref, tier="auto", **env):
+        return self.tier(EVENT="workflow_dispatch", REF=f"refs/heads/{ref}", TIER=tier,
+                         **env)[0]
+
+    def test_a_manual_run_on_devel_or_main_builds_everything(self):
+        self.assertEqual(self.manual("devel"), "tier=full")
+        self.assertEqual(self.manual("main"), "tier=full")
+
+    def test_a_manual_run_on_another_branch_builds_the_branch_tier(self):
+        self.assertEqual(self.manual("feature/x"), "tier=branch")
+        self.assertEqual(self.manual("feature/x", tier=""), "tier=branch")
+
+    def test_the_tier_input_asks_for_either_tier_anywhere(self):
+        self.assertEqual(self.manual("feature/x", tier="full"), "tier=full")
+        self.assertEqual(self.manual("devel", tier="branch"), "tier=branch")
+
+    def test_the_nightly_run_and_test_debug_build_everything(self):
+        self.assertEqual(self.manual("feature/x", NIGHTLY="true"), "tier=full")
+        self.assertEqual(self.manual("feature/x", tier="branch", BUILD_TYPE="debug"),
+                         "tier=full")
 
     def test_the_nightly_run_tests_a_head_no_run_has_tested(self):
         self.runs_of_the_head()

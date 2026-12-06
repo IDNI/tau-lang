@@ -3,14 +3,21 @@
 #
 # Chooses what a Test Release run builds and writes tier=<tier> to
 # GITHUB_OUTPUT:
-#   devel  a push to devel: every platform and pack
-#   full   the same, for a manual run, a run of Test Debug and the nightly run
-#   skip   a scheduled run when a Test Release run has tested the head of
-#          devel already
+#   devel   a push to devel: every platform and pack
+#   full    the same, for a manual run on devel or main, a manual run whose
+#           tier input is full, a run of Test Debug and the nightly run
+#   branch  a manual run on any other branch, or one whose tier input is
+#           branch: Linux x86_64 with the default pack, macOS arm64 and
+#           Windows x86_64
+#   skip    a scheduled run when a Test Release run has tested the head of
+#           devel already
 # A run of the head counts unless it was cancelled: one that finished, or one
 # still queued or running, which the nightly run would only repeat. The runs
 # come from test-release-runs.sh; when the lookup fails, the nightly run goes
-# on. Needs GH_TOKEN, REPO and EVENT (the event name).
+# on. Needs GH_TOKEN, REPO, EVENT (the event name) and REF (the full ref);
+# TIER is the tier input of a manual run (auto, branch or full), NIGHTLY is
+# true for the nightly run, and BUILD_TYPE is set when Test Debug calls the
+# workflow.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -43,7 +50,18 @@ case "$EVENT" in
 		fi
 		choose full "no Test Release run has tested the head of devel, ${head}"
 		;;
-	*)
-		choose full "a manual run"
-		;;
+esac
+if [ -n "${BUILD_TYPE:-}" ]; then
+	choose full "Test Debug runs every job"
+fi
+if [ "${NIGHTLY:-}" = true ]; then
+	choose full "the nightly run"
+fi
+case "${TIER:-auto}" in
+	full|branch) choose "$TIER" "the tier input of the run" ;;
+esac
+ref="${REF:-}"
+case "$ref" in
+	refs/heads/devel|refs/heads/main) choose full "a manual run on ${ref#refs/heads/}" ;;
+	*) choose branch "a manual run on ${ref#refs/heads/}" ;;
 esac

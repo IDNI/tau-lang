@@ -1,9 +1,13 @@
 name: Test Release
 
 # Only a push to devel and the nightly run start it by themselves; any other
-# branch runs it by hand. Every tier (the guard job) builds every platform and
-# pack: a push to devel, a manual run, and the nightly run of devel when no
-# Test Release run has tested its head. Every tier runs the slow tests. Test Debug
+# branch runs it by hand. The tier (the guard job) says what a run builds. A
+# push to devel, a manual run on devel or main, and the nightly run of devel
+# when no Test Release run has tested its head build every platform and pack.
+# A manual run on any other branch builds the branch tier: Linux x86_64 with
+# the default pack, macOS arm64 and Windows x86_64. The tier input of a
+# manual run can ask for full or branch on any branch (auto picks by the
+# branch). Every tier runs the slow tests. Test Debug
 # (test-debug.yml) calls this workflow with build_type debug: every job of
 # the full tier, each with its debug preset.
 on:
@@ -20,6 +24,15 @@ on:
         required: false
         type: string
         default: ""
+      tier:
+        description: >-
+          What the run builds: full (every platform and pack), branch (Linux
+          x86_64 with the default pack, macOS arm64 and Windows x86_64), or
+          auto (full on devel and main, branch on any other branch).
+        required: false
+        type: choice
+        options: [ auto, branch, full ]
+        default: auto
       title:
         description: >-
           Run name (default: the workflow name and the first line of the
@@ -120,15 +133,21 @@ jobs:
         with:
           sparse-checkout: scripts/ci
 
-      # devel: a push to devel; full: a manual run, or the nightly run when no
-      # Test Release run has tested the head of devel; skip: a nightly run of
-      # a head that a run has tested (scripts/ci/test-release-tier.sh).
+      # devel: a push to devel; full: a manual run on devel or main or one
+      # that asks for it, Test Debug, and the nightly run when no Test Release
+      # run has tested the head of devel; branch: a manual run on another
+      # branch or one that asks for it; skip: a nightly run of a head that a
+      # run has tested (scripts/ci/test-release-tier.sh).
       - name: Choose the tier
         id: tier
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TIER: ${{ inputs.tier }}
+          NIGHTLY: ${{ inputs.nightly }}
+          BUILD_TYPE: ${{ inputs.build_type }}
         run: scripts/ci/test-release-tier.sh
 
       # The nightly run starts again as a manual run of devel that carries
@@ -147,7 +166,8 @@ jobs:
           LAUNCHER: ${{ inputs.launcher }}
         run: |
           scripts/ci/name-run.sh name "${{ env.TARGET }}" "${{ github.event_name == 'schedule' && 'devel' || github.ref_name }}" \
-          -f "commit=${{ inputs.commit }}" -f "requester=${{ inputs.requester || github.triggering_actor }}" \
+          -f "commit=${{ inputs.commit }}" -f "tier=${{ inputs.tier || 'auto' }}" \
+          -f "requester=${{ inputs.requester || github.triggering_actor }}" \
           -f "nightly=${{ github.event_name == 'schedule' || inputs.nightly }}"
 
       # A run that a workflow started to name it acts for the person who
@@ -179,7 +199,7 @@ jobs:
 
       # The matrix holds the pack name only, because GitHub appends every
       # matrix value to the job name. The test job maps the name to TAU_BAS.
-      # A push to a feature or issue branch checks the default pack only.
+      # The branch tier checks the default pack only.
       - name: Choose the packs
         id: matrix
         run: |
@@ -616,14 +636,15 @@ jobs:
 
   # The address sanitizer job builds on the environment's tool layers.
   # The asan presets set TAU_LTO=OFF, which moves the parser SDK id, so this job
-  # publishes that one package. It runs on devel, nightly and by hand only:
-  # it is slow.
+  # publishes that one package. It runs on devel, nightly and by hand only,
+  # and not in the branch tier: it is slow.
   linux-asan:
     name: Linux x86_64 · tests (asan)
     if: >-
+      needs.guard.outputs.tier != 'branch' && (
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule' ||
-      (github.event_name == 'push' && github.ref_name == 'devel')
+      (github.event_name == 'push' && github.ref_name == 'devel'))
     needs: [guard, linux-resolve]
     # Cancelled like a test job: its one package, the parser SDK without
     # LTO, is published as soon as its configure has built it.
