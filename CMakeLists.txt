@@ -475,8 +475,17 @@ endif()
 #
 # Defining available definitions
 #
+# tau_string_hash.h hashes with MurmurHash64A unless TAU_USE_STD_HASH is
+# defined. The definitions below reach the library and everything that links
+# it, the SDK and both Python bindings among them, so all hash alike.
+if(TAU_USE_PORTABLE_HASH)
+	set(TAU_USE_STD_HASH OFF)
+else()
+	set(TAU_USE_STD_HASH ON)
+endif()
 set(TAU_DEFINITIONS
 	TAU_CACHE
+	TAU_USE_STD_HASH
 	TAU_LOG_LINES
 	TAU_LOG_LINE_PATHS
 	TAU_LOG_CHANNELS
@@ -837,6 +846,9 @@ endif()
 #
 message(STATUS "Building src")
 add_subdirectory("src")
+if(TARGET ${TAU_STATIC_LIB_NAME})
+	tau_check_interface_definitions(${TAU_STATIC_LIB_NAME})
+endif()
 
 #
 # Testing

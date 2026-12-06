@@ -208,8 +208,6 @@ function(target_setup target)
 	endif()
 	target_compile_options(${target} PRIVATE "${COMPILE_OPTIONS}")
 	target_compile_definitions_if(${target} PRIVATE "${TAU_DEFINITIONS}")
-	target_compile_definitions(${target} PRIVATE
-		TAU_USE_PORTABLE_HASH=$<BOOL:${TAU_USE_PORTABLE_HASH}>)
 	target_compile_features(${target} PRIVATE cxx_std_23)
 	# grammars are compiled ahead of time, so tau never parses .tgf at runtime
 	target_compile_definitions(${target} PRIVATE TAU_PARSER_NO_TGF)
@@ -264,6 +262,34 @@ function(target_setup target)
 		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 		PUBLIC_HEADER            "${PROJECT_HEADERS}"
 	)
+endfunction()
+
+# Fails the configure when <target> compiles with a definition its interface
+# does not carry: whatever links it (an artifact of `tau compile`, the Python
+# bindings) compiles the same headers, and with another definition another
+# inline function or layout. target_setup adds NOMINMAX and its two
+# neighbours for the Windows headers of tau's own sources only.
+function(tau_check_interface_definitions target)
+	get_target_property(_private ${target} COMPILE_DEFINITIONS)
+	get_target_property(_interface ${target} INTERFACE_COMPILE_DEFINITIONS)
+	if(NOT _private)
+		set(_private "")
+	endif()
+	if(NOT _interface)
+		set(_interface "")
+	endif()
+	set(_missing "")
+	foreach(_def IN LISTS _private)
+		if(NOT _def MATCHES "^(NOMINMAX|WIN32_LEAN_AND_MEAN|_CRT_DECLARE_NONSTDC_NAMES=0)$"
+				AND NOT _def IN_LIST _interface)
+			list(APPEND _missing "${_def}")
+		endif()
+	endforeach()
+	if(_missing)
+		message(FATAL_ERROR "${target} compiles with ${_missing}, which its "
+			"interface does not carry, so what links it would compile its "
+			"headers otherwise; give the definition through TAU_DEFINITIONS")
+	endif()
 endfunction()
 
 # exclude target from all and default

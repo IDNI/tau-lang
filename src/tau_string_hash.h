@@ -9,9 +9,15 @@
 
 #include "utility/hashing.h"
 
-/// Nonzero selects the platform-independent string hash (default 1).
+/// Nonzero selects the platform-independent string hash. The build defines
+/// TAU_USE_STD_HASH, on the library and on everything that links it, when
+/// -DTAU_USE_PORTABLE_HASH=OFF asks for std::hash.
 #ifndef TAU_USE_PORTABLE_HASH
-#define TAU_USE_PORTABLE_HASH 1
+#	ifdef TAU_USE_STD_HASH
+#		define TAU_USE_PORTABLE_HASH 0
+#	else
+#		define TAU_USE_PORTABLE_HASH 1
+#	endif
 #endif
 
 namespace idni::tau_lang {
