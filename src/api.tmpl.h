@@ -2240,7 +2240,30 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		using tt = tau::traverser;
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
+		// The solver takes every node whose first child is a variable for a
+		// variable to solve for, and `fex x f` and `fall x f` hold their bound
+		// variable there. Expand them by Boole's expansion first, as the
+		// normalizer does (exact for a Boolean body; one with arithmetic, a
+		// cast, min/max or a function reference keeps its quantifier and is
+		// refused below).
+		a = eliminate_functional_quantifiers<node>(a);
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
+		// A formula that folds to T or F has no equation left to solve.
+		// Every assignment solves T: its LGRS is the identity on the free
+		// variables of the argument (none when the caller folded it
+		// already). No assignment solves F.
+		if (eq && tau::get(eq).equals_F())
+			return r.with_assert_check_error(code::unsat,
+				messages::no_solution_found);
+		if (eq && tau::get(eq).equals_T()) {
+			subtree_map<node, tref> identity;
+			for (tref v : get_free_vars<node>(equation)) {
+				tref x = tau::get(tau::bf, v);
+				identity[x] = x;
+			}
+			LOG_DEBUG << "Equation is T, LGRS is the identity";
+			return r.with_assert_check_value(std::move(identity));
+		}
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
 		if (!eq || !equality)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -2251,6 +2274,13 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 			tau::get(equality)[1].find_top(is_non_boolean_term<node>))
 			return r.with_assert_check_error(code::invalid_argument,
 				"Found non-Boolean operation in equation");
+		// a functional quantifier the expansion kept (its body is not Boolean)
+		// would be solved for as if it were a variable
+		if (tau::get(equality)[0].find_top(is_functional_quantifier<node>) ||
+			tau::get(equality)[1].find_top(is_functional_quantifier<node>))
+			return r.with_assert_check_error(code::invalid_argument,
+				"Found a functional quantifier over a non-Boolean body in "
+				"equation");
 
 		LOG_DEBUG << "Equation to solve by LGRS, normalized with xor "
 			"expanded: " << LOG_FM(eq);

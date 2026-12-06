@@ -852,6 +852,19 @@ TEST_SUITE("Tau API - string - solving success paths") {
 		CHECK( s.value().begin()->second == "0" );
 	}
 
+	// An equation that folds to T or F (here already while it is parsed) is
+	// answered: T by the identity on the free variables left (none here),
+	// F by code::unsat. devel 4641b3a1b refused both as invalid arguments.
+	TEST_CASE_FIXTURE(api_fixture, "lgrs answers an equation that folds to T or F") {
+		auto t = tau_api::lgrs("x:sbf = x:sbf");
+		REQUIRE( t.has_value() );
+		CHECK( t.value().empty() );
+		auto f = tau_api::lgrs("{a}:sbf = 0:sbf");
+		REQUIRE( !f.has_value() );
+		CHECK( report_has_code(f.report(), code::unsat) );
+		CHECK( !report_has_code(f.report(), code::invalid_argument) );
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "solve and lgrs reject a temporal formula alike") {
 		for (const char* s : { "always x = 0", "sometimes x = 0" }) {
 			CAPTURE(s);
