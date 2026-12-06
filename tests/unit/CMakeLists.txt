@@ -72,6 +72,7 @@ set(TESTS
 	algorithm_d
 	ltl_aba_open_points
 	cli_options
+	cvc5_version
 	platform_macros
 	codegen_parity
 	cpp_codegen

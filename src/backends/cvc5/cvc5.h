@@ -24,9 +24,14 @@ namespace idni::tau_lang {
 /// Element of the bv Boolean algebra: a cvc5 term of bitvector sort.
 using bv = cvc5::Term;
 
+/// Creates the term manager below, after checking that the loaded cvc5
+/// library is the release Tau was built against; on a mismatch it prints
+/// both versions and ends the process (cvc5_version.cpp).
+cvc5::TermManager& make_cvc5_term_manager();
+
 /// The one term manager every bv term is created in; never destroyed, so
 /// terms stay valid until process exit.
-inline cvc5::TermManager& cvc5_term_manager = *new cvc5::TermManager();
+inline cvc5::TermManager& cvc5_term_manager = make_cvc5_term_manager();
 /// How many cvc5 solvers this process has created.
 inline std::atomic<size_t> cvc5_solvers_created{ 0 };
 
