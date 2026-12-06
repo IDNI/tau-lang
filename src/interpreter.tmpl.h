@@ -6930,9 +6930,17 @@ interpreter<node>::admissible_outputs(size_t max_results)
 		tref block = tau::_F();
 		bool block_has_term = false;
 		for (const auto& [var, val] : *sol) {
-			tref xored = build_bf_xor<node>(var, val);
-			tref eq0 = tau::build_bf_eq_0(xored);
-			tref neq = tau::build_wff_neg(eq0);
+			// a point of an order that is no Boolean algebra (qlt)
+			// is excluded by its disequality: it has no xor
+			tref neq;
+			if (pack_type_is_non_aba_omcat<node>(
+				find_ba_type<node>(var)))
+				neq = tau::build_bf_neq(var, val);
+			else {
+				tref xored = build_bf_xor<node>(var, val);
+				tref eq0 = tau::build_bf_eq_0(xored);
+				neq = tau::build_wff_neg(eq0);
+			}
 			block = tau::build_wff_or(block, neq);
 			block_has_term = true;
 		}

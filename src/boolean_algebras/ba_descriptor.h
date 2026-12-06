@@ -162,6 +162,14 @@ concept ba_has_widen_arithmetic = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::widen_arithmetic(f) }
 			-> std::same_as<result<tref>>; };
 
+/// @brief @p BA caps the parameter of its types: `max_width()`, the largest
+/// width `overflow off` may give a term of a type of @p BA.
+template <typename Node, typename BA>
+concept ba_has_max_width = ba_has_descriptor_v<Node, BA>
+	&& requires() {
+		{ ba_descriptor<BA, Node>::max_width() }
+			-> std::convertible_to<size_t>; };
+
 /// @brief @p BA reports whether its widening is on: `widening_state()`.
 template <typename Node, typename BA>
 concept ba_has_widening_state = ba_has_descriptor_v<Node, BA>
@@ -373,24 +381,6 @@ template <typename Node, typename BA>
 concept ba_has_literal_incomplete = ba_has_descriptor_v<Node, BA>
 	&& requires(const std::string& s) {
 		{ ba_descriptor<BA, Node>::literal_incomplete(s) }
-			-> std::convertible_to<bool>; };
-
-/**
- * @brief `true` when @p BA can tell whether a constant is exact.
- *
- * Optional capability: a constant whose value depends on an unknown part (qlt's
- * named endpoints) may be an over-approximation, and folding two constants
- * into such a value would decide comparisons the operands do not decide. Core
- * keeps the operation as a term when `exact_constant` answers false, and leaves
- * the comparison of such a constant with 0 or 1 to the owner's `=`/`!=` hooks,
- * keeping it when they decline. Probed at
- * the point of use, like `print_constant`; absent means every constant is
- * exact.
- */
-template <typename Node, typename BA>
-concept ba_has_exact_constant = ba_has_descriptor_v<Node, BA>
-	&& requires(const BA& x) {
-		{ ba_descriptor<BA, Node>::exact_constant(x) }
 			-> std::convertible_to<bool>; };
 
 /// @brief @p BA renders a constant for Tau when its own `operator<<` does not:

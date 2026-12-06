@@ -18,6 +18,7 @@
 #define __IDNI__TAU__TAU_TREE_H__
 
 #include <concepts>
+#include <functional>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -606,6 +607,11 @@ struct
 		// Warn about the bare conjuncts that scope_bare_clauses scopes in
 		// a specification the input states (warn_implicit_always_of_input).
 		bool warn_implicit_always = false;
+		// The tree a REPL history reference that stands as a formula
+		// (`sat (%1) && ...`) stands for, spliced in before type inference
+		// so that it keeps the types it has; nullptr refuses the reference
+		// (the callee reports why). Null: such a reference stays as parsed.
+		const std::function<tref(tref)>* history_lookup = nullptr;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
@@ -1320,7 +1326,10 @@ bool is_atomic_fm(tref n);
 /**
  * @brief Return `true` if the term @p term denotes one point of
  * @p ba_type, a non-ABA omega-categorical type whose variables are points:
- * a variable, or a constant its owner orders against itself.
+ * a variable, the typed 0 or 1 of such a type (its rationals 0 and 1), or a
+ * constant that is one of the type's values (tau_constant_is_value, found
+ * by ADL; for an algebra without it, a constant its owner orders against
+ * itself).
  */
 template <NodeType node>
 bool is_point_term(size_t ba_type, tref term);
