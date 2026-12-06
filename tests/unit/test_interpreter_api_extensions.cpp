@@ -1070,8 +1070,8 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		"a constant as its condition")
 	{
 		auto i = api<node_t>::get_interpreter(std::string(
-			"always (o1[t]:sbf = <:c> "
-			"&& ([t = 1] -> { <:c>:sbf != 0 }:tau != 0))."));
+			"always (o1[t]:bv[8] = <:c> "
+			"&& ([t = 1] -> { <:c>:bv[8] != {0}:bv[8] }:tau != 0))."));
 		REQUIRE(i.has_value());
 		auto& run = i.value();
 		REQUIRE(run.step().has_value());

@@ -1526,14 +1526,16 @@ foreach(_tag fresh a b)
 	FAIL_REGEX "<:c> := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 endforeach()
 # A block that reads a constant is the condition it places on the constant
-# (the block-condition branch): the run chooses c from it, a value other
-# than 0, and writes it at every step. Decided with the constant free, the
-# block let the run choose c := 0 and write 0,0,0 against the block's
-# requirement at step 1; the named values alone refused the run.
+# (the block-condition branch): the run chooses c from it, the least value
+# other than 0 (a bitvector, so that the least is 1; over sbf a value other
+# than 0 has no order and the run is refused), and writes it at every step.
+# Decided with the constant free, the block let the run choose c := 0 and
+# write 0,0,0 against the block's requirement at step 1; the named values
+# alone refused the run.
 add_multiline_repl_test(realizable_cmd-run_reads_the_condition_of_a_block
-	"<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n].*o\\[1\\] *:= [^\r\n]+[\r\n].*o\\[2\\] *:= [^\r\n]+[\r\n]"
-	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|o\\[[0-9]\\] *:= 0[\r\n]|o\\[[3-9]\\] *:=|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+	"<:c> := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
+	STDIN "run 3 steps G(o[t]:bv[8] = <:c>:bv[8] && ([t = 1] -> { <:c>:bv[8] != {0}:bv[8] }:tau != 0)).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|o\\[[3-9]\\] *:=|<:c> := .*<:c> := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
 # Only legal points of the type: no rational equals the Boolean top. Any
 # point other than 0 is right; the rows are points.
 # CONTROL: the development branch gives a point too.
@@ -1654,19 +1656,19 @@ add_multiline_repl_test(realizable_cmd-control_run_of_an_entry_the_constant_was_
 	STDIN "n G(o[t]:sbf = <:c>:sbf && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nsubst \\045 [<:c> / {a}:sbf].\\nrun 2 steps \\045.\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= [^a]|o\\[[0-9]\\] *:= a[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 # A constant that only a block reads is the run's: the block is the
-# condition c != 0, and the run chooses c from it, prints it, and writes its
-# rows. Inline and through history alike. (Devel and the named values alone
+# condition c != 0, and the run chooses c from it (the least, 1, of bv[8]),
+# prints it, and writes its rows. Inline and through history alike. (Devel and the named values alone
 # folded the block to T and printed no value; two such blocks that
 # contradict each other, `{<:c> = 0}:tau != 0 && {<:c> != 0}:tau != 0`, ran
 # there, and are now unsatisfiable.)
 add_multiline_repl_test(realizable_cmd-run_with_a_constant_only_a_block_reads
-	"<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
-	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
+	"<:c> := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G({ <:c>:bv[8] != {0}:bv[8] }:tau != 0 && o[t]:sbf = 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-history_run_with_a_constant_only_a_block_reads
-	"steps %[.].*<:c> := [^\r\n]+[\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
-	STDIN "n G({ <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nrun 2 steps \\045.\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := 0[\r\n]|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
+	"steps %[.].*<:c> := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+	STDIN "n G({ <:c>:bv[8] != {0}:bv[8] }:tau != 0 && o[t]:sbf = 0).\\nrun 2 steps \\045.\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[0-9]\\] *:= 0[^\r\n]|o\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-run_with_blocks_that_contradict_each_other
 	"(Tau specification is unsat|no choice of the uninterpreted constants)"
 	STDIN "run 2 steps G({ <:c>:sbf = 0 }:tau != 0 && { <:c>:sbf != 0 }:tau != 0 && o[t]:sbf = 0).\\nq\\nq\\n"
@@ -1711,13 +1713,14 @@ add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
 # (run-inputs branch, second review) In the live zero-indicator with its
 # requirement written as a block, the block folded away, the input named the
 # constant first, and the run wrote 1 where 0 was required. The block is now
-# the condition c != 0, from which the run chooses c; the input <:c> = 0 is
-# read at that value, F, and gives 1; T gives 0. (The named values alone
+# the condition c != 0, from which the run chooses c (the least, 1, of
+# bv[8]); the input <:c> = 0 is read at that value, F, and gives 1; T
+# gives 0. (The named values alone
 # held no value of c and refused the input, which read with the constant
 # free was T and wrote 0.)
 add_multiline_repl_test(realizable_cmd-run_input_cannot_contradict_a_block
-	"<:c> := [^\r\n]+[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
-	STDIN "run 2 steps G({ <:c>:sbf != 0 }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf = 0.\\nT.\\nq\\n"
+	"<:c> := \\{ 1 \\}:bv\\[8\\][\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G({ <:c>:bv[8] != {0}:bv[8] }:tau != 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:bv[8] = {0}:bv[8].\\nT.\\nq\\n"
 	FAIL_REGEX "<:c> := 0[\r\n]|<:c> := .*<:c> := |o1\\[0\\] *:= 0|o1\\[1\\] *:= 1|o1\\[[2-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called")
 
 # (run-inputs branch, review round 3, item 5)
