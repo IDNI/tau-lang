@@ -59,6 +59,10 @@ add_repl_test(evaluator_paths-set_many_dash_option_error_points_at_the_terminato
 add_raw_repl_test(evaluator_paths-gen_free_variable
 	"d=$(mktemp -d) && printf 'o1[t]:sbf = x.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"x is a free variable\\. A specification cannot have one: write <:x>" NO_FAIL_REGEX REQUIRES hostfs)
+# A spec `tau gen` refuses leaves no output directory behind.
+add_raw_repl_test(evaluator_paths-gen_refused_spec_leaves_no_output_dir
+	"d=$(mktemp -d) && printf 'this is not a spec ((\\n' > \"$d/bad.tau\" && ${TAU_RUN} gen \"$d/bad.tau\" -o \"$d/out\"; r=$?; if [ -e \"$d/out\" ]; then echo 'gen left the output dir'; fi; rm -rf \"$d\"; exit $r"
+	"[Ff]ailed to parse|[Ss]yntax [Ee]rror|[Uu]nexpected" FAIL_REGEX "gen left the output dir" REQUIRES hostfs)
 
 # `tau gen` names an output directory it cannot create or read. Windows
 # makes /dev/null/out a directory of the current drive.
