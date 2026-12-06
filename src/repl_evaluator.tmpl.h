@@ -1973,8 +1973,18 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		// `overflow on` is read with the command, as devel reads it. The
 		// choice depends on the entry's tree alone, never on how, where or
 		// after what it was stored.
-		if (opt.overflow_off || off_history_exact<node>(H[pos]->get()))
-			continue;
+		if (opt.overflow_off || off_history_exact<node>(H[pos]->get())) {
+			if (start == tau::cli) continue;
+			// A tau value a run reads (tau::spec) goes to its stream as
+			// text, never through make_cli: a reference left in it would
+			// reach the run raw. Printed as text the entry would lose
+			// what keeps it exact, so the value is refused and asked again.
+			print_error(code::invalid_argument, "a history reference in "
+				"a value a run reads is not read under `overflow off`, or "
+				"for an entry that holds an exact node: write the value",
+				{{label::value, ref}});
+			return std::nullopt;
+		}
 		// with every type written out: the text is parsed again, and
 		// an untyped variable would take the default type there
 		print_all_types_scope all_types;
