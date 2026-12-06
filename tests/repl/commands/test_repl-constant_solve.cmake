@@ -284,3 +284,11 @@ add_multiline_repl_test(constant_solve-run_input_reaching_the_constant_through_a
 	"through a definition of the session.*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\nF.\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+
+# Control: an input that calls a definition of the session reading no
+# constant of the run is read as before: p(1) is F and gives 1, p(0) is T
+# and gives 0.
+add_multiline_repl_test(constant_solve-control_run_input_calling_a_session_definition_without_the_constant
+	"o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "p(x:sbf) := x = 0.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\np(0:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "refused|Assertion|Segmentation fault|terminate called")
