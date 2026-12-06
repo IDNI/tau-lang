@@ -21,6 +21,12 @@ static const char* const qlt_no_top_message = "A qlt constant holds one "
 	"no bottom. Use qint for sets of rationals, where top is all of them and "
 	"bot is none.";
 
+// The refusal of a set with an infinite end or part: a comparison with an
+// infinity is refused too (`{inf}:qlt`), so it is not advised.
+static const char* const qlt_no_infinity_message = "A qlt constant holds one "
+	"rational, and an infinity is none. Use qint for sets of rationals, rays "
+	"among them.";
+
 // --- qlt_rational ---
 
 void qlt_rational::normalise() {
@@ -695,6 +701,23 @@ static bool qlt_holds_set_word(const qlt_parser::tree::traverser& x) {
 	return false;
 }
 
+// Whether the parse node @p x holds an infinity: a singleton or an end that
+// reads as +inf or -inf, or the name minf, which is kept for one.
+static bool qlt_holds_infinity(const qlt_parser::tree::traverser& x) {
+	using tt = qlt_parser::tree::traverser;
+	using type = qlt_parser::nonterminal;
+	const auto nt = x | tt::nonterminal;
+	if (nt == type::singleton || nt == type::endpoint) {
+		qlt_rational v;
+		return qlt_rational::parse(std::string(x | tt::terminals), v)
+			&& (v.is_pos_inf() || v.is_neg_inf()
+				|| (v.is_sym() && v.sym == "minf"));
+	}
+	for (const auto& c : (x | tt::children)())
+		if (qlt_holds_infinity(c)) return true;
+	return false;
+}
+
 result<qlt> qlt_eval_parse_tree(
 	const qlt_parser::tree::traverser& t)
 {
@@ -760,6 +783,10 @@ result<qlt> qlt_eval_parse_tree(
 				return r.with_error(code::parse_error,
 					qlt_no_top_message);
 		}
+		// an infinite end: a comparison with it is refused as well
+		if (qlt_holds_infinity(n))
+			return r.with_error(code::parse_error,
+				qlt_no_infinity_message);
 		if (closed) {
 			qlt_rational a, b;
 			if (ends.size() == 2
@@ -787,7 +814,8 @@ result<qlt> qlt_eval_parse_tree(
 		// a union with top, bot or bottom in it: comparing the point with
 		// its parts is no advice either
 		return r.with_error(code::parse_error, qlt_holds_set_word(n)
-			? qlt_no_top_message : qlt_not_a_point_message);
+			? qlt_no_top_message : qlt_holds_infinity(n)
+			? qlt_no_infinity_message : qlt_not_a_point_message);
 
 	default:
 		return r.with_error(code::internal_error,
