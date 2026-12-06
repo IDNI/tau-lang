@@ -1028,12 +1028,18 @@ private:
 // of them, some program is in it. That is a question about the constants,
 // asked of the logic from outside, as `valid` asks for truth under every
 // interpretation; the logic itself never quantifies a constant (a constant
-// is a symbol of the signature, program_set.h). It is the game in which the
-// environment picks the values before the play. Each constant is read from
-// a fresh input stream at the fixed position 0: every occurrence reads the
-// one value, nothing has to hold it over time and no lookback is added, and
-// a program reads it from step 0 on, as a program written for that value
-// would.
+// is a symbol of the signature, program_set.h).
+//
+// Each constant is read from a fresh input stream at the current step, and
+// realizable is asked: a program that is in the set whatever value the
+// environment gives at each step is in it for every value held over the
+// whole trace, so T is exact. F is not: a constant does not change over
+// time, and a program may need it not to (`o1[t-1] = c`). The caller then
+// gives no condition (UNKNOWN). A read at the current step adds no lookback,
+// so each clause keeps its start; a fixed position `i[0]` or a hold
+// `i[t] = i[t-1]` would not (the start of a clause that reads back is where
+// a program over finite traces may end the trace, which `i[0] != 0` would
+// test at step 0).
 template <typename node>
 result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	using tau = tree<node>;
@@ -1052,7 +1058,7 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 		while (std::ranges::find(used, name) != used.end());
 		inputs.emplace_back(
 			program_set_detail::value_key_variable<node>(p.constant),
-			build_in_var_at_n<node>(name, 0, p.type));
+			build_in_var_at_t<node>(build_var_name<node>(name), p.type));
 	}
 	// the constants as the compiled literals hold them, matched by their
 	// variable, as program_set_with_values matches them
