@@ -56,11 +56,13 @@ add_ltl_run_test(data_game_strategy_input_goals
 	"no strategy|not executable|unsat")
 
 # over the default type the goal needs a value no stream holds: o2 takes it
-# at step 0, as i1 is F there
+# at step 0, as i1 is F there. The value strictly between 0 and 1 is the
+# tau splitter's, which reads the engine's stream o__split1 (no
+# uninterpreted constant).
 add_ltl_run_test(data_game_strategy_new_value
 	"run (always o2[t] = o1[t-1]) && (sometimes (o2[t] != 0 && o2[t] != 1 && o2[t] != i1[t])).\\nF.\\nT.\\nF.\\nq\\nq\\n"
-	"o2\\[0\\] := <[^\n]*\n.*o1\\[2\\] := "
-	"no strategy|not executable|unsat")
+	"o2\\[0\\] := always o__split1\\[t\\]:tau = 0\n.*o1\\[2\\] := "
+	"no strategy|not executable|unsat|o2\\[0\\] := <")
 
 # the strategy of a game on codes of complement pairs: o1 is the complement
 # of i1 two steps before (\x27 is the complement mark for printf)
