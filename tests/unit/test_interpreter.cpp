@@ -588,6 +588,22 @@ TEST_SUITE("repl input") {
 		defs.clear();
 	}
 
+	TEST_CASE("a REPL session's overflow mode does not stay in the process") {
+		// an independent parse in the same process (the API) reads with
+		// the default mode, not with the session's `overflow off`
+		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
+		repl_t::options o;
+		o.status = o.colors = o.print_benchmarks = false;
+		o.debug_repl = false;
+		o.severity = boost::log::trivial::error;
+		repl_t re(o);
+		re.eval("overflow off.");
+		CHECK( arith_overflow_off == !overflow_on_by_default );
+		re.eval("p(X) := X = 0.");
+		CHECK( arith_overflow_off == !overflow_on_by_default );
+		definitions<node_t>::instance().clear();
+	}
+
 	TEST_CASE("the first REPL line runs after a leading byte order mark") {
 		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
 		auto& defs = definitions<node_t>::instance();

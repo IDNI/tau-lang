@@ -220,20 +220,60 @@ bool pack_type_solves_extreme(size_t ba_type) {
 }
 
 /**
+ * @brief What to try when a decision over @p fm was left open: the hint of
+ * the first type of the pack that has one for @p fm, else empty.
+ *
+ * A type gives its hint with a function `tau_undecided_hint(const BA*,
+ * const Node*, tref)`, found by argument-dependent lookup (qlt: more named
+ * points than `qlt-cells-max-params`, with the value to try).
+ */
+template <typename Node>
+std::string pack_undecided_hint(tref fm) {
+	std::string out;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (requires(const BA* ba, const Node* n, tref f) {
+			tau_undecided_hint(ba, n, f); })
+			if (out.empty()) out = tau_undecided_hint(
+				static_cast<const BA*>(nullptr),
+				static_cast<const Node*>(nullptr), fm);
+	});
+	return out;
+}
+
+/**
  * @brief Asks the owner of @p ba_type for a greatest or a least model of
  * @p form, with the answers of @ref pack_solve.
  * @param ba_type Type id of the atoms of @p form.
  * @param form The formula to solve.
  * @param maximum `true` for a greatest model, `false` for a least one.
+ * @param order The variables in the order of an order of tuples, for a type
+ * whose extreme of several variables is lexicographic (qlt): it gives the
+ * extreme with a function `tau_solve_extreme_in_order(const BA*, const
+ * Node*, form, maximum, order)`, found by argument-dependent lookup.
  */
 template <typename Node, typename Solution, typename Form>
 result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
-	bool maximum)
+	bool maximum, const trefs& order)
 {
 	using answer_t = result<std::optional<Solution>>;
 	auto out = pack_owner_apply<Node>(ba_type,
 		[&]<typename BA>() -> std::optional<answer_t> {
-			if constexpr (ba_has_solve_extreme<Node, BA>) {
+			if constexpr (requires(const BA* ba, const Node* n, Form f,
+				bool m, const trefs& o) {
+					tau_solve_extreme_in_order(ba, n, f, m, o); })
+			{
+				using owner_t = typename decltype(
+					tau_solve_extreme_in_order(
+						static_cast<const BA*>(nullptr),
+						static_cast<const Node*>(nullptr),
+						form, maximum, order))::value_type;
+				return tau_solve_extreme_in_order(
+					static_cast<const BA*>(nullptr),
+					static_cast<const Node*>(nullptr), form,
+					maximum, order).transform([](owner_t&& v)
+						-> std::optional<Solution> {
+							return std::move(v); });
+			} else if constexpr (ba_has_solve_extreme<Node, BA>) {
 				using owner_t = typename decltype(ba_descriptor<BA,
 					Node>::solve_extreme(form, maximum))::value_type;
 				return ba_descriptor<BA, Node>::solve_extreme(form,
@@ -245,6 +285,18 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 		});
 	if (!out) return answer_t{ std::optional<Solution>{} };
 	return std::move(*out);
+}
+
+/**
+ * @brief pack_solve_extreme with the variables in the order of @p form (the
+ * overload the instance lists name).
+ */
+template <typename Node, typename Solution, typename Form>
+result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
+	bool maximum)
+{
+	return pack_solve_extreme<Node, Solution, Form>(ba_type, form, maximum,
+		trefs{});
 }
 
 /** @brief How many BAs of @p Node's pack declare `can_solve` and
@@ -887,6 +939,25 @@ bool pack_type_is_non_aba_omcat(size_t ba_type) {
 }
 
 /**
+ * @brief The point a bare `0` (@p one false) or `1` written in a term of
+ * @p ba_type stands for, when the type's descriptor reads it as one of its
+ * points (`bare_end_point`); nullptr when the type refuses it or has no
+ * such member.
+ */
+template <typename Node>
+tref pack_bare_end_point(size_t ba_type, bool one) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (requires(size_t t, bool b) {
+				{ ba_descriptor<BA, Node>::bare_end_point(t, b) }
+					-> std::convertible_to<tref>; })
+				return ba_descriptor<BA, Node>::bare_end_point(
+					ba_type, one);
+			else return std::optional<tref>{ nullptr };
+		}).value_or(nullptr);
+}
+
+/**
  * @brief Defines `pack_ba_type_has_<mem>_hook<Node>(ba_type)` for one operator.
  *
  * Answers "does the BA owning this type define this comparison at all", which
@@ -1188,6 +1259,49 @@ bool pack_type_family_incomplete(size_t ba_type, tref type_tree) {
 					.has_value();
 			return std::nullopt;
 		}).value_or(false);
+}
+
+/**
+ * @brief The parameter (width) of the type @p ba_type whose tree is
+ * @p type_tree: nullopt when the owner has no parameterized family or the
+ * type is its bare family.
+ */
+template <typename Node>
+std::optional<unsigned short> pack_type_width(size_t ba_type, tref type_tree) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<unsigned short> {
+			if constexpr (ba_has_type_tree_for<Node, BA>)
+				return ba_descriptor<BA, Node>::type_param(type_tree);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief The type id of the member of width @p width of the family of
+ * @p ba_type; nullopt when the owner has no parameterized family.
+ */
+template <typename Node>
+std::optional<size_t> pack_type_with_width(size_t ba_type, unsigned short width) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_type_tree_for<Node, BA>)
+				return ba_descriptor<BA, Node>::type_id_for(width);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief The largest width the owner of @p ba_type allows a term under
+ * `overflow off` (ba_has_max_width), 0xffff when it sets none.
+ */
+template <typename Node>
+size_t pack_type_max_width(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_max_width<Node, BA>)
+				return ba_descriptor<BA, Node>::max_width();
+			return std::nullopt;
+		}).value_or(0xffff);
 }
 
 /**

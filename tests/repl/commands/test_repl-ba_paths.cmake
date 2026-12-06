@@ -127,11 +127,12 @@ add_repl_test(ba_paths-bv_blasting_declines_a_division_by_a_variable
 	"ex b1 x/b1 = { 4 }:bv\\[8\\]"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
 
-# qlt quantifier elimination with 0 and 1 as the ends of the order: no
-# point is an end, so `0 < x` adds no bound and `x < 0` has no solution
-add_repl_test(ba_paths-qlt_qelim_bounds_at_the_ends
-	"qelim ex x:qlt (0 < x && x < y:qlt). qelim ex x:qlt (0 <= x && x <= {1}:qlt). qelim ex x:qlt (x < 0 && x < y:qlt). qelim ex x:qlt (1 <= x && x < y:qlt)"
-	"%1[^\r\n]*: T[\r\n].*%1[^\r\n]*: T[\r\n].*%2[^\r\n]*: F[\r\n].*%2[^\r\n]*: F[\r\n]")
+# A bare 0 or 1 in a qlt term is the rational, not an end of the order.
+add_repl_test(ba_paths-qlt_qelim_bare_zero_is_a_bound
+	"qelim ex x:qlt (0 < x && x < y:qlt)"
+	"%1[^\r\n]*: \\{ 0 \\}:qlt < y|%1[^\r\n]*: y > \\{ 0 \\}:qlt" NO_TRACE)
+add_repl_test(ba_paths-qlt_qelim_below_bare_zero_exists
+	"qelim ex x:qlt (x < 0 && x < y:qlt)" "%1[^\r\n]*: T[\r\n]" NO_TRACE)
 
 # qint endpoints: an exponent scales the mantissa, a value past the range
 # of the representation does not parse, and an interval closes with `)`
@@ -162,27 +163,29 @@ add_repl_test(ba_paths-tau_constant_indexed_recurrence_without_base_case
 	"semantic error" NO_TRACE NO_FAIL_REGEX TIMEOUT 60)
 
 # Between several bounds with one side strict the interval is empty or
-# infinite, so an excluded point does not keep the quantifier; with every
-# bound closed the single-point case keeps it.
+# infinite, so an excluded point does not keep the quantifier.
 add_repl_test(ba_paths-qlt_qelim_several_lower_bounds
 	"qelim ex x:qlt (y:qlt < x && w:qlt < x && x < z:qlt && x != {1}:qlt)"
 	"%1[^\r\n]*: y < z && w < z" NO_TRACE FAIL_REGEX "ex b")
+# with every bound closed and one upper bound the single-point case is
+# exact: the point z must not be the excluded 1 unless the interval is wider
 add_repl_test(ba_paths-qlt_qelim_closed_bounds_keep_the_point
 	"qelim ex x:qlt (y:qlt <= x && w:qlt <= x && x <= z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: ex b1 " NO_TRACE)
+	"%1[^\r\n]*: z !< w && z !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y < z && w < z\\)[\r\n]" NO_TRACE
+	FAIL_REGEX "ex b|Error")
 # qlt eliminates one variable at a time; a binder of another variable at the
 # top of the conjuncts it reads is one of them, not that variable's
 # quantifier. `ex w all z (...)` is T (w = y), not `all w (...)`; the
 # bounds on w under `ex z` stay (w lies in [0, 1)), and with w > 3 as well
 # there is no w.
 add_repl_test(ba_paths-qlt_qelim_binder_of_another_variable
-	"qelim ex y:qlt ex w:qlt all z:qlt (z:qlt <= y:qlt || (y:qlt & (z:qlt | w:qlt)) != 0)"
+	"qelim ex y:qlt ex w:qlt all z:qlt (z:qlt <= y:qlt || y = z || y = w:qlt)"
 	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_keeps_bounds_under_another_binder
-	"qelim ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt & w:qlt & {[0,1)}:qlt != 0 && z:qlt < y:qlt))"
-	"%1[^\r\n]*: [^\r\n]*\\[0, 1\\)" NO_TRACE)
+	"qelim ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt))"
+	"%1[^\r\n]*: w != \\{ 9 \\}:qlt && w < \\{ 1 \\}:qlt && w !< \\{ 0 \\}:qlt[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
-	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt & w:qlt & {[0,1)}:qlt != 0 && z:qlt < y:qlt)))"
+	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt)))"
 	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
 # a width bv does not take is named as such, a missing one as missing
 add_repl_test(ba_paths-bv_width_out_of_range
