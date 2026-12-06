@@ -1480,8 +1480,9 @@ result<interpreter<node>>
 		return r.with_error(code::unsupported_operation,
 			"a `{ }` block of the specification reads an uninterpreted "
 			"constant, and the condition the block places on the "
-			"constant is not given (a block that reads it with streams "
-			"and is nonempty for some values only); a run would choose "
+			"constant is not given (the block reads it with streams and "
+			"is nonempty for some values only, or stands as a value "
+			"rather than in a comparison with 0); a run would choose "
 			"the value without it, so the specification is not executed",
 			{{label::value, truncate_for_message(TAU_TO_STR(block))}});
 	// the order the constants occur in as written, the order their values
@@ -4645,6 +4646,39 @@ result<typename interpreter<node>::update_plan>
 	// session.
 	trefs choice_texts = input_texts_of(update_as_given);
 	choice_texts.push_back(update_as_given);
+	// A `{ }` block of the update's text that reads a constant the update
+	// brings was decided when its input was parsed, inside the step
+	// (run_values_scope), with the constant free: the value the update is
+	// planned with is chosen without it and can break the block's
+	// requirement (block review, 6 December). Declined, as an input whose
+	// block reads a constant of the run is refused (read).
+	{
+		std::vector<std::string> run_names = constant_order_;
+		for (const auto& [k, _] : bound)
+			if (tref u = tau::get(k).find_top(is_uconst<node>))
+				run_names.push_back(tau::get(u).get_string());
+		std::vector<std::string> brought;
+		for (tref t : choice_texts)
+			for (tref c : constants_deep<node>(t))
+				if (tref u = tau::get(c).find_top(is_uconst<node>)) {
+					std::string n = tau::get(u).get_string();
+					if (std::ranges::find(run_names, n) == run_names.end()
+						&& std::ranges::find(brought, n) == brought.end())
+						brought.push_back(std::move(n));
+				}
+		if (!brought.empty())
+			for (tref t : choice_texts)
+				if (tref block = block_reading_constant<node>(t, &brought))
+				{
+					r.warning("a `{ }` block of the update reads an "
+						"uninterpreted constant the update brings, which "
+						"the block was decided without; no update was "
+						"performed",
+						{{label::value,
+							truncate_for_message(TAU_TO_STR(block))}});
+					return r;
+				}
+	}
 	constant_choice_text_scope<node> choice_text(std::move(choice_texts),
 		true);
 	// A constant of the run named in the update with another type: the

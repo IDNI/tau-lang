@@ -1767,3 +1767,13 @@ add_multiline_repl_test(realizable_cmd-safety_revision_writes_a_stream_the_chose
 	"o2\\[1\\] *:= 0[\r\n].*o3\\[1\\] *:= 1[\r\n].*o2\\[2\\] *:= 0[\r\n].*o3\\[2\\] *:= 1[\r\n]"
 	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror|Assertion|Segmentation fault|terminate called")
+
+# An update whose block reads a constant the update brings (block review,
+# 6 December): the block was decided when its input was read, with the
+# constant free, and the update was applied with d := 0, at which the block
+# { always (i3 & d' = 0) } is empty (o2 = 0, 0). The update is declined, and
+# the run goes on with its specification.
+add_multiline_repl_test(realizable_cmd-update_with_a_block_reading_a_constant_it_brings_is_declined
+	"block of the update reads an uninterpreted constant the update brings.*o1\\[2\\] *:= 0[\r\n]"
+	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && { always (i3[t]:sbf & <:d>:sbf\\x27 = 0) }:tau != 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "pdated specification|<:d> := |o2\\[[0-9]\\] *:=|Assertion|Segmentation fault|terminate called")
