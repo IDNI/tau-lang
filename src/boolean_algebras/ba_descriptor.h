@@ -295,16 +295,6 @@ concept ba_has_dense_order = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::dense_order_between(t, a, b) }
 			-> std::convertible_to<tref>; };
 
-/// The points of a dense order that stand for all of its points in a
-/// formula over its constants: dense_order_candidates gives one point of
-/// each cell the endpoints of the constants of the formula cut the order
-/// into, simplest first; nullopt when it cannot list them.
-template <typename Node, typename BA>
-concept ba_has_dense_order_candidates = ba_has_descriptor_v<Node, BA>
-	&& requires(size_t t, tref f) {
-		{ ba_descriptor<BA, Node>::dense_order_candidates(t, f) }
-			-> std::convertible_to<std::optional<std::vector<tref>>>; };
-
 /// The type's constants can name values the specification leaves open, as
 /// a dense order's named endpoints (`{c}`, `{[a, +inf)}`): constant_names
 /// gives those names, nullopt for a node that is no constant of the type.
@@ -321,6 +311,16 @@ concept ba_has_bool_carrier_type = ba_has_descriptor_v<Node, BA>
 	&& requires {
 		{ ba_descriptor<BA, Node>::bool_carrier_type() }
 			-> std::convertible_to<tref>; };
+
+/// The points of a dense order that stand for all of its points in a
+/// formula over its constants: dense_order_candidates gives one point of
+/// each cell the endpoints of the constants of the formula cut the order
+/// into, simplest first; nullopt when it cannot list them.
+template <typename Node, typename BA>
+concept ba_has_dense_order_candidates = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t, tref f) {
+		{ ba_descriptor<BA, Node>::dense_order_candidates(t, f) }
+			-> std::convertible_to<std::optional<std::vector<tref>>>; };
 
 /// @brief @p BA decides a quantifier over its own theory for every value of
 /// the other variables, nullopt when that depends on them:
