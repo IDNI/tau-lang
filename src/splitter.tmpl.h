@@ -259,11 +259,11 @@ void stream_names_read(tref f, std::set<std::string>& names) {
 // splits it. An uninterpreted constant does not: it is one symbol of the
 // signature in every constant, and once its value is fixed a test of it
 // holds of every program or of none. The name is a function of @p avoid
-// alone, never of what the session declared or read before (determinism):
-// the `o__split` family is the engine's: the reserved stream names
-// (claude-reserved-stream-names-refused) include it, so no user's text
-// names one. Until that lands, the value it is printed in reads back unless
-// the session declared an `o__split` stream of another type.
+// alone, never of what the session declared or read before (determinism).
+// The `o__split` family is the engine's, to be reserved with the other
+// streams Tau keeps for itself, so that no user's text names one; while it
+// is not, the value it is printed in reads back unless the session
+// declared an `o__split` stream of another type.
 template <NodeType node>
 tref fresh_split_atom(const trefs& avoid) {
 	using tau = tree<node>;
