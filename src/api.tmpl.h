@@ -2235,7 +2235,13 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// and the solver gave values that `sat` rejects. A solution with a
 		// value of type tau is checked against the formula, and one that
 		// fails the check, or cannot be checked, is not given (UNKNOWN).
-		if (r.has_value() && std::ranges::any_of(r.value(),
+		// The solution is put in for every occurrence of its variables, so
+		// a formula with a quantifier, whose bound variable may share a
+		// solved variable's name (`fall b (a | b)` beside `b = 1`), is not
+		// checked.
+		if (r.has_value() && !tree<node>::get(a).find_top(
+				is_logical_or_functional_quant<node>)
+			&& std::ranges::any_of(r.value(),
 			[](const auto& kv) {
 				return is_tau_type<node>(find_ba_type<node>(kv.second));
 			}))
