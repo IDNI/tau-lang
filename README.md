@@ -1680,6 +1680,10 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   operator's value chosen by the system, and with it chosen by the
   environment. `realizable` answers when the bounds agree and UNKNOWN when
   they differ, so such a formula the system can win may stay UNKNOWN.
+  Over finite traces (`ltl-semantics finite`) a future operator in an
+  operand of `S` or `T` reads only the steps of the trace, as one outside
+  them does: `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the
+  trace has no step with `o2[t] = 1`.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
