@@ -258,21 +258,13 @@ std::string def_text(tref d) {
 	return str;
 }
 
-// The key of a predicate stored as written (definitions::written_modes):
-// the text of the definition @p d with its head without types, so that the
-// definition as written and as stored (its head typed) have one key.
-template <NodeType node>
-std::string written_key(tref d) {
-	using tau = tree<node>;
-	const auto& t = tau::get(d);
-	return def_text<node>(tau::get(t.value,
-		trefs{ head_without_types<node>(t.first()), t.child(1) }));
-}
-
-// The key of a predicate's head without types, by which the mode found
-// when its line is checked waits until it is stored
-// (definitions::written_modes_pending): the stored text may differ from
-// the one checked (its quantifiers renumbered).
+// The key of a predicate stored as written: its head without types. The
+// mode found when its line is checked waits by it until the predicate is
+// stored (definitions::written_modes_pending), and is kept by it
+// (definitions::written_modes): the text stored, and the text a
+// specification reads, may differ from the one checked (quantifiers
+// renumbered, constants folded), while the session stores one definition
+// of a head.
 template <NodeType node>
 std::string head_key(tref d) {
 	return def_text<node>(head_without_types<node>(
@@ -281,11 +273,13 @@ std::string head_key(tref d) {
 
 // The mode of the definition of @p d when it is a predicate stored as
 // written (definitions::written_modes), or nullopt.
+// (by its head: the session stores one definition of a head, and the text
+// a specification reads it with may differ from the stored one, folded)
 template <NodeType node>
 std::optional<bool> written_mode(tref d) {
 	const auto& m = definitions<node>::instance().written_modes();
 	if (m.empty()) return std::nullopt;
-	if (auto it = m.find(written_key<node>(d)); it != m.end())
+	if (auto it = m.find(head_key<node>(d)); it != m.end())
 		return it->second;
 	return std::nullopt;
 }

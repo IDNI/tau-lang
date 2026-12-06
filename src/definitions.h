@@ -222,7 +222,7 @@ struct definitions {
 	}
 
 	/** @brief The predicates stored as written because they call a function
-	 *  eliminated into formulas, by their text without types: the mode
+	 *  eliminated into formulas, by their heads without types: the mode
 	 *  (`overflow off`) of their definition, which they keep where they are
 	 *  used (ba_types_inference_elim.tmpl.h). */
 	std::map<std::string, bool>& written_modes() { return written_modes_; }

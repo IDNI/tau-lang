@@ -1526,7 +1526,7 @@ std::string repl_evaluator<BAs...>::eliminated_note(tref def) const {
 		// prints its annotations without the untyped mark, but a braced
 		// constant whose type is not known yet keeps it, as a rule's does
 		if (!defs.written_modes().contains(
-			elim_detail::written_key<node>(def))) return text;
+			elim_detail::head_key<node>(def))) return text;
 		for (size_t p = 0; (p = text.find(":untyped", p))
 			!= std::string::npos; )
 		{
@@ -1600,12 +1600,11 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// A predicate stored as written keeps the mode of its definition, found
 	// when its line was typed; any other definition of the same text drops
 	// an earlier one's.
-	// (it waits by its head; it is kept by the text stored)
+	// (by its head: the session stores one definition of a head)
 	if (!defs.find_eliminated(def)) {
-		const std::string key = elim_detail::written_key<node>(def);
+		const std::string key = elim_detail::head_key<node>(def);
 		auto& pending = defs.written_modes_pending();
-		if (auto it = pending.find(elim_detail::head_key<node>(def));
-			it != pending.end())
+		if (auto it = pending.find(key); it != pending.end())
 			defs.written_modes()[key] = it->second;
 		else defs.written_modes().erase(key);
 	}
