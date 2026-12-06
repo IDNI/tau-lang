@@ -13,6 +13,7 @@ set(TESTS
 	undecided_verdicts
 	pending_report
 	implicit_always_warning
+	overflow_warnings
 )
 
 foreach(TEST IN LISTS TESTS)
