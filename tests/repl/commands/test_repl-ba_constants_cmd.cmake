@@ -189,7 +189,7 @@ endforeach()
 # its atom true) is bounded by nothing: no extreme, though solutions exist.
 # Each of the first five printed the empty solution `solution: { }`, or the
 # other variable alone.
-set(_qlt_unbounded "no m[a-z]+imum solution was found: nothing bounds the variable")
+set(_qlt_unbounded "no minimum solution was found: nothing bounds the variable")
 add_repl_test(ba_qlt-solve_min_of_a_variable_nothing_bounds
 	"solve --min (x:qlt <= x)" "Solutions exist, but no minimum solution was found: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
