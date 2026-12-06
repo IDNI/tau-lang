@@ -205,6 +205,17 @@ add_repl_test(ba_qlt-solve_min_nothing_bounds_typed_by_the_option
 add_repl_test(ba_qlt-solve_min_nothing_bounds_beside_another_type
 	"solve --min (x:qlt <= x && b:sbf = 0)" "${_qlt_unbounded}"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+# The same through a history entry: the entry is the formula as stored, and
+# the variable that its folded form has lost is still asked for. Each printed
+# a solution without x (`solution: { y := { 0 }:qlt }`, `solution: { }`).
+add_repl_test(ba_qlt-solve_min_of_a_stored_variable_nothing_bounds
+	"x:qlt <= x && y:qlt = {0}:qlt. solve --min %1"
+	"Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_max_of_a_stored_variable_alone_nothing_bounds
+	"x:qlt <= x. solve --max %1"
+	"Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 # Control (the tip before says the same): without a solution there is none
 # to be extreme.
 add_repl_test(ba_qlt-control-solve_min_nothing_bounds_no_solution
