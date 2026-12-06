@@ -20,13 +20,20 @@
 # run of a commit. Needs GH_TOKEN and REPO; name also needs RUN_ID, WORKFLOW
 # (the workflow name), WORKFLOW_REF, EVENT, TITLE and LAUNCHER.
 set -euo pipefail
+# title runs inside $(...), where bash drops -e without this: a failed lookup
+# would go on and name the run after the error that gh prints.
+shopt -s inherit_errexit
 
 # title <workflow name> <commit> <ref>
 title() {
 	local sha head line
 	sha="$(gh api "repos/${REPO}/commits/$2" --jq .sha)"
 	head="$(gh api "repos/${REPO}/commits/$3" --jq .sha)"
-	line="$(gh api "repos/${REPO}/commits/${sha}" --jq .commit.message | head -n 1 | cut -c 1-200)"
+	if ! [[ $sha =~ ^[0-9a-f]{40}$ && $head =~ ^[0-9a-f]{40}$ ]]; then
+		echo "name-run: $2 or $3 is not a commit" >&2
+		return 1
+	fi
+	line="$(gh api "repos/${REPO}/commits/${sha}" --jq '.commit.message | split("\n")[0]' | cut -c 1-200)"
 	if [ "$sha" = "$head" ]; then
 		printf '%s: %s' "$1" "$line"
 	else
@@ -54,7 +61,7 @@ case "$mode" in
 		if [ -n "${LAUNCHER:-}" ]; then
 			# The launcher cancelled itself; a run is deleted only once it ends.
 			for _ in $(seq 60); do
-				status="$(gh api "repos/${REPO}/actions/runs/${LAUNCHER}" --jq .status 2>/dev/null || echo gone)"
+				status="$(gh api "repos/${REPO}/actions/runs/${LAUNCHER}" --jq .status 2>/dev/null)" || status=gone
 				[ "$status" = completed ] || [ "$status" = gone ] && break
 				sleep 5
 			done

@@ -1470,6 +1470,28 @@ TEST_SUITE("solver entry points") {
 
 TEST_SUITE("solve over a set of atoms") {
 
+	// Each atom is solved as written: `x = {a}` asks x to be {a}, not 0.
+	TEST_CASE("equations with a constant side are solved as written") {
+		tref ex = spec_or_fail("x:sbf = {a}:sbf.");
+		tref ey = spec_or_fail("y:sbf = {b}:sbf.");
+		REQUIRE( ex != nullptr );
+		REQUIRE( ey != nullptr );
+		REQUIRE( tau::get(ex).child_is(tau::bf_eq) );
+		REQUIRE( tau::get(ey).child_is(tau::bf_eq) );
+		equations<node_t> eqs{ ex, ey };
+		solver_options options{ .mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>() };
+		auto s = solve<node_t>(eqs, options);
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		for (tref eq : { ex, ey }) {
+			auto holds = normalizer<node_t>(
+				rewriter::replace<node_t>(eq, s.value().value()));
+			REQUIRE( holds.has_value() );
+			CHECK( tau::get(holds.value()).equals_T() );
+		}
+	}
+
 #ifdef TAU_PACK_HAS_BA_QLT
 	// The variables of a non-ABA ordered type are points, so the owning
 	// BA's point solver answers, and its model satisfies every atom.

@@ -191,6 +191,14 @@ static bool reads_fixed_step(tref n) {
 	return false;
 }
 
+// Only the finite held-copy rewrite leaves forward reads for the skeleton.
+// The delay belongs to the comparison that reads the last operand.
+template <NodeType node>
+static int_t observation_delay(tref n) {
+	if (!ltl_finite_decision) return 0;
+	return cached<node, int_t>(n, [&] { return max_forward_offset<node>(n); });
+}
+
 // Whether @p n reads one fixed step and nothing else: the step counter
 // relativizes such a proposition whole, at the step it reads, where every
 // value it reads is known.
@@ -228,7 +236,8 @@ static bool is_data_proposition(tref n) {
 		const auto& x = tau::get(m);
 		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ex)
 			|| x.child_is(tau::wff_all) || x.child_is(tau::wff_ref);
-	}) && (!reads_fixed_step<node>(n) || reads_one_fixed_step<node>(n));
+	}) && observation_delay<node>(n) == 0
+		&& (!reads_fixed_step<node>(n) || reads_one_fixed_step<node>(n));
 }
 
 // Whether the operand @p n of a conjunction or a disjunction joins the data
@@ -243,7 +252,8 @@ static bool is_data_operand(tref n) {
 	const auto& t = tau::get(n);
 	if (t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
 		return is_data_operand<node>(t[0].first());
-	return (is_data_proposition<node>(n) && !reads_fixed_step<node>(n))
+	return (is_data_proposition<node>(n) && !reads_fixed_step<node>(n)
+			&& observation_delay<node>(n) == 0)
 		|| (!has_io_var<node>(n) && !t.find_top(is_skeleton_operator<node>));
 }
 
@@ -633,13 +643,19 @@ tref freeze_uninterpreted_constants(tref fm,
 
 // `x[t-k] = x[t-k]` on a stream x of @p fm: the literal that starts an
 // always body at step k. It is built without the hooks, which would fold
-// it. nullptr when @p fm reads fixed steps only.
+// it. nullptr when @p fm reads fixed steps only, or no stream whose lookback
+// counts: a program-set stream (a frozen constant among them) is skipped
+// by body_max_lookback and pin_written_warm_ups, so an anchor on it would
+// start nothing (review of #281: with <:c> frozen into such a stream,
+// `G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))` split under
+// ltl-compositional gave F; T is right).
 template <NodeType node>
 static tref lookback_anchor(tref fm, int_t k) {
 	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false);
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
+		if (is_io_initial<node>(v)
+			|| is_program_set_stream(get_var_name<node>(v))) continue;
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
 		tref x = tau::get(v).is_input_variable()
@@ -1202,6 +1218,21 @@ static result<std::string> skeleton_wff_with_testers(
 		for (const auto& [a, text] : *latched)
 			if (tau::subtree_equals(a, n)) return r.with_value(text);
 
+	// A held-copy prefix reads its proposition d steps later. Only this
+	// observation can be missing at the finite end. Its enclosing clause
+	// and its lookback guard are evaluated at the original step.
+	if (const int_t d = is_aba_comparison<node>(n) ? observation_delay<node>(n) : 0) {
+		const auto p = find_prop<node>(delay_part<node>(n, d), atoms);
+		if (p.empty()) return r.with_error(code::internal_error,
+			"the LTL skeleton has no proposition for a delayed comparison");
+		const char* next = c.pos == c.univ ? "X(" : "X[!](";
+		std::string read;
+		for (int_t i = 0; i < d; ++i) read += next;
+		read += p;
+		read.append(static_cast<size_t>(d), ')');
+		return r.with_value(step_guarded(body_max_lookback<node>(n), read, c));
+	}
+
 	auto prop = find_prop<node>(n, atoms);
 	if (!prop.empty())
 		return guarded_proposition<node>(n, prop, c, atoms);
@@ -1211,7 +1242,8 @@ static result<std::string> skeleton_wff_with_testers(
 	};
 	// A connective using an operand in both polarities is expanded when a
 	// guarded literal is inside, so each occurrence gets its own guard.
-	auto has_lookback_atom = [&](tref x) {
+	auto has_guarded_atom = [&](tref x) {
+		if (observation_delay<node>(x) > 0) return true;
 		return c.temporal && tau::get(x).find_top([&](tref m) {
 			return is_aba_comparison<node>(m) && has_io_var<node>(m)
 				&& body_max_lookback<node>(m) > 0; }) != nullptr;
@@ -1330,7 +1362,7 @@ static result<std::string> skeleton_wff_with_testers(
 	case tau::wff_xor:
 	case tau::wff_equiv: {
 		tref a = inner.first(), b = inner.second();
-		if (!has_lookback_atom(a) && !has_lookback_atom(b)) {
+		if (!has_guarded_atom(a) && !has_guarded_atom(b)) {
 			TAU_TRY(auto phi, sk(a, c));
 			TAU_TRY(auto psi, sk(b, c));
 			return r.with_value("(" + phi + (nt == tau::wff_xor
@@ -1351,7 +1383,7 @@ static result<std::string> skeleton_wff_with_testers(
 		tref cnd = inner.first();
 		TAU_TRY(auto then_s, sk(inner.second(), c));
 		TAU_TRY(auto else_s, sk(inner.third(), c));
-		if (!has_lookback_atom(cnd)) {
+		if (!has_guarded_atom(cnd)) {
 			TAU_TRY(auto cs, sk(cnd, c));
 			return r.with_value("((" + cs + " -> " + then_s + ") & (!"
 				+ cs + " -> " + else_s + "))");

@@ -554,33 +554,25 @@ bool has_alternating_quantifiers(tref form) {
 }
 
 /**
- * @brief Whether cvc5 may not return on @p t: it holds a quantifier and a
- * product, quotient or remainder of two values neither of which is a
- * constant.
+ * @brief Whether cvc5 may not return on @p t: it holds a product, quotient
+ * or remainder of two values neither of which is a constant.
  *
- * Only such a question goes to a child process. cvc5 decides a
- * quantifier-free one by bit-blasting, and linear arithmetic under
- * quantifiers by its invertibility conditions, both in bounded time; a
- * child costs a fork and a copy of every page the solver writes, which the
- * many small quantified questions of tests/benchmark/fixtures/satisfiability
- * would pay several times over.
+ * Only such a question goes to a child process, with binders or without:
+ * bit-blasting the product of two open 48-bit values is factoring. cvc5
+ * decides linear arithmetic, under quantifiers by its invertibility
+ * conditions, in bounded time; a child costs a fork and a copy of every page
+ * the solver writes, which the many small linear questions of
+ * tests/benchmark/fixtures/satisfiability would pay several times over.
  * @param t Translated cvc5 term of the question.
- * @param quantifier_free The question is decided with its binders dropped
- * (`bv_quantifier_free_decision`): the eager bitblasting of a nonlinear
- * matrix is bounded as its quantified decision is.
- * @return `true` iff @p t is both quantified and nonlinear.
+ * @return `true` iff @p t is nonlinear.
  */
-inline bool bv_needs_bound(const cvc5::Term& t, bool quantifier_free = false)
-{
+inline bool bv_needs_bound(const cvc5::Term& t) {
 	std::unordered_set<uint64_t> seen;
 	std::vector<cvc5::Term> stack{ t };
-	bool quantified = quantifier_free, nonlinear = false;
-	while (!stack.empty() && !(quantified && nonlinear)) {
+	while (!stack.empty()) {
 		cvc5::Term x = stack.back(); stack.pop_back();
 		if (!seen.insert(x.getId()).second) continue;
 		const auto k = x.getKind();
-		if (k == cvc5::Kind::FORALL || k == cvc5::Kind::EXISTS)
-			quantified = true;
 		if (k == cvc5::Kind::BITVECTOR_MULT
 			|| k == cvc5::Kind::BITVECTOR_UDIV
 			|| k == cvc5::Kind::BITVECTOR_UREM)
@@ -588,12 +580,12 @@ inline bool bv_needs_bound(const cvc5::Term& t, bool quantifier_free = false)
 			size_t open = 0;
 			for (size_t i = 0; i < x.getNumChildren(); ++i)
 				if (!x[i].isBitVectorValue()) ++open;
-			if (open > 1) nonlinear = true;
+			if (open > 1) return true;
 		}
 		for (size_t i = 0; i < x.getNumChildren(); ++i)
 			stack.push_back(x[i]);
 	}
-	return quantified && nonlinear;
+	return false;
 }
 
 /// The UNKNOWN message recorded when a bitvector question passes its
@@ -888,7 +880,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 				auto qf_result = bv_check_sat(qf_solver,
 					qf_expr.value(), false,
 					shared_deadline().has_value()
-						|| bv_needs_bound(qf_expr.value(), true),
+						|| bv_needs_bound(qf_expr.value()),
 					qf_deadline, ran_out, true);
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
