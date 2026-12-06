@@ -35,6 +35,10 @@ struct skolem_step_provider : solve_step_provider<node> {
 	// 0 once the terms are put in.
 	struct branch {
 		std::vector<htref> vars, terms, neqs;
+		// per output, null or a term that is 0 exactly where no atom of the
+		// path depends on the output: there today's solver no longer sees
+		// it and the step gives it 0 (zero default), so the terms do too
+		std::vector<htref> frees;
 		htref cond;            // null: no condition
 		bool fallback_if_solvable = false; // last branch of a path with
 		                                   // inequations: solve generally
@@ -151,6 +155,35 @@ struct skolem_step_provider : solve_step_provider<node> {
 		return cond;
 	}
 
+	// Join over the 0/1 points of the unknowns `others` of the difference
+	// of each atom of `atoms` at x = 1 and x = 0: 0 exactly where no atom
+	// depends on x (verification theorem). null when there are too many
+	// unknowns, or when every atom depends on x everywhere.
+	static tref free_condition(tref x, const trefs& others,
+		const trefs& atoms)
+	{
+		if (others.size() > 5) return nullptr;
+		const size_t tid = find_ba_type<node>(x);
+		trefs ds;
+		for (tref a : atoms) {
+			tref d = tau::build_bf_xor(
+				rewriter::replace<node>(a, x, tau::_1(tid)),
+				rewriter::replace<node>(a, x, tau::_0(tid)));
+			for (size_t m = 0; m < (size_t(1) << others.size()); ++m) {
+				subtree_map<node, tref> pt;
+				for (size_t j = 0; j < others.size(); ++j)
+					pt.emplace(others[j], (m >> j) & 1
+						? tau::_1(find_ba_type<node>(others[j]))
+						: tau::_0(find_ba_type<node>(others[j])));
+				ds.push_back(rewriter::replace<node>(d, pt));
+			}
+		}
+		if (ds.empty()) return nullptr;
+		auto z = reduce(ds.size() == 1 ? ds[0] : tau::build_bf_or(ds, tid));
+		if (!z || tau::get(*z).equals_1()) return nullptr;
+		return *z;
+	}
+
 	std::shared_ptr<compiled> compile(tref part) {
 		auto c = std::make_shared<compiled>();
 		++compiles;
@@ -215,6 +248,12 @@ struct skolem_step_provider : solve_step_provider<node> {
 						: tau::_0(find_ba_type<node>(x));
 					br.vars.push_back(tau::geth(x));
 					br.terms.push_back(tau::geth(val));
+					trefs others, atoms(eqs);
+					for (tref y : us)
+						if (!tau::subtree_equals(x, y)) others.push_back(y);
+					atoms.insert(atoms.end(), neqs.begin(), neqs.end());
+					tref z = free_condition(x, others, atoms);
+					br.frees.push_back(z ? tau::geth(z) : htref());
 				}
 				for (tref g : neqs) br.neqs.push_back(tau::geth(g));
 				c->branches.push_back(std::move(br));
@@ -233,6 +272,7 @@ struct skolem_step_provider : solve_step_provider<node> {
 				if (!is_unknown(tau::get(b).first())) params.insert(b);
 		};
 		for (const auto& br : c->branches) {
+			for (const auto& z : br.frees) if (z) collect(z->get());
 			if (br.cond) collect(br.cond->get());
 			for (const auto& t : br.terms) collect(t->get());
 			for (const auto& g : br.neqs) collect(g->get());
@@ -287,6 +327,12 @@ struct skolem_step_provider : solve_step_provider<node> {
 			for (size_t i = 0; i < br.vars.size(); ++i) {
 				auto v = ground(br.terms[i]->get(), vals);
 				if (!v) return outcome::fallback;
+				if (br.frees[i]) {
+					auto z = ground(br.frees[i]->get(), vals);
+					if (!z) return outcome::fallback;
+					if (tau::get(*z).equals_0()) v = tau::_0(
+						find_ba_type<node>(br.vars[i]->get()));
+				}
 				with[br.vars[i]->get()] = *v;
 				got.emplace_back(br.vars[i]->get(), *v);
 			}
