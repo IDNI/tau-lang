@@ -857,3 +857,25 @@ add_multiline_repl_test(function_elimination-predicate_with_a_quantifier_lists_a
 	"sat p({3}:bv[2])"
 	"defs"
 	FAIL_REGEX "untyped:|${_noerr}" REQUIRES bv)
+
+# Seventh review of this round
+# A. A rule member's call as the argument of a call that is eliminated is
+# replaced with it (h[0](0) = 1, h[1](1) = 2)
+add_multiline_repl_test(function_elimination-rule_member_call_as_an_argument
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"h[0](x:bv[2]) := x | {1}:bv[2]"
+	"h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2])"
+	"sat h[1](h[0]({0}:bv[2])) = {2}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|not supported|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-rule_member_call_as_an_argument_one_line
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"h[0](x:bv[2]) := x | {1}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2]). sat h[1](h[0]({0}:bv[2])) = {2}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|not supported|${_noerr}" REQUIRES bv)
+# B. One text written before and after a `reset` on its line: after the
+# reset it is a rule again (the family's eliminated definition came before)
+add_repl_test(function_elimination-text_before_and_after_reset
+	"g(x:bv[2]) := x | {1}:bv[2]. ${_g0}. reset. g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]. defs"
+	"Session reset.*\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n].*%[0-9]+: T[\r\n].*    \\[1\\] g[(]x[)] := [(]x[|]"
+	FAIL_REGEX "\\[1\\] g[(]x:bv\\[2\\][)] := [(]x[|]|%[0-9]+: F" REQUIRES bv)

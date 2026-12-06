@@ -1285,6 +1285,20 @@ struct eliminator {
 		return std::nullopt;
 	}
 
+	// Whether the call @p call_bf (written in the command, at depth 0) is
+	// left to its rule: its definition in force is a rewrite rule. A dry run
+	// of select: what it records is put back.
+	bool left_to_rule(tref call_bf) {
+		tref ref = unwrap_to_ref<node>(call_bf);
+		if (!ref || depth != 0 || defining) return false;
+		const auto saved_err = err;
+		const bool saved_left = left, saved_deferred = deferred;
+		auto m = select(ref);
+		const bool r = m && m->def && !m->def->eliminated;
+		err = saved_err, left = saved_left, deferred = saved_deferred;
+		return r;
+	}
+
 	// @p t with the variables of @p subst (by name) replaced by their
 	// terms, the offset variable @p ivar by @p k, and every binder whose
 	// name is free in a replacement renamed apart.
@@ -1400,8 +1414,11 @@ struct eliminator {
 		// is a rewrite rule (a member of a family eliminated elsewhere) is
 		// left to the rule, as it is where the family has no eliminated
 		// member yet: one line and separate lines keep the same text (a
-		// history entry, a term). Inside an expansion it is replaced.
-		if (!d.eliminated && depth == 0 && !defining) {
+		// history entry, a term). Inside an expansion it is replaced, and
+		// so is an argument of a call that is replaced.
+		if (!d.eliminated && depth == 0 && !defining
+			&& (!occ_parent || left_to_rule(occ_parent)))
+		{
 			left = true;
 			return std::nullopt;
 		}
@@ -1655,10 +1672,14 @@ struct eliminator {
 	/// The variables of the term quantifiers (fex, fall) around the
 	/// occurrence found, outermost first.
 	trefs occ_binders;
+	/// The call (a bf) of whose arguments the occurrence found is one, or
+	/// nullptr.
+	tref occ_parent = nullptr;
 	tref find_occurrence(tref w, bool& under_q) {
 		tref found = nullptr;
 		std::vector<size_t> path;
 		trefs binders;
+		trefs calls; // the calls whose arguments are searched
 		std::function<void(tref, bool, bool)> go = [&](tref t, bool q,
 			bool amount)
 		{
@@ -1687,7 +1708,9 @@ struct eliminator {
 							if (!found) path.pop_back();
 						}
 					};
+					calls.push_back(t);
 					args(n.first());
+					calls.pop_back();
 					path.pop_back();
 					if (found) return;
 					// the owner's rule on shift amounts is a rule of
@@ -1701,6 +1724,7 @@ struct eliminator {
 					}
 					found = t, under_q = q, occ_path = path;
 					occ_binders = binders;
+					occ_parent = calls.empty() ? nullptr : calls.back();
 					return;
 				}
 			if (n.is(tau::bf) && n.children_size() == 1
@@ -1708,6 +1732,7 @@ struct eliminator {
 			{
 				found = t, under_q = q, occ_path = path;
 				occ_binders = binders;
+				occ_parent = calls.empty() ? nullptr : calls.back();
 				return;
 			}
 			const bool binds = n.is(tau::bf_fall) || n.is(tau::bf_fex);
@@ -2508,10 +2533,7 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
 		if (!mine.contains(d))
 			if (tref h = unwrap_to_ref<node>(tau::get(d).first()); h
-				&& (reset_of(d) == std::numeric_limits<long>::min()
-					? table.has(get_function_signature<node>(h))
-					: first_eliminated_from(get_function_signature<node>(h),
-						reset_of(d)) != std::numeric_limits<long>::max()))
+				&& table.has(get_function_signature<node>(h)))
 			{
 				// a member defined as a rewrite rule after its family
 				// was eliminated: it is eliminated too, at the places
@@ -2519,15 +2541,18 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				// is a rule at the first places, eliminated at the others)
 				const auto sig = get_function_signature<node>(h);
 				std::vector<long> at_places = places_of(d);
-				const long r = reset_of(d);
-				if (!spec && place.contains(d) && (r
-					!= std::numeric_limits<long>::min()
-					|| !sigs_before.contains(sig)))
-				{
-					const long first = first_eliminated_from(sig,
-						std::max(r, 0L));
-					std::erase_if(at_places, [&](long p) { return p < first; });
-				}
+				// each place by the line since the last reset before it:
+				// eliminated after a definition that makes the family
+				// eliminated there (or, with no reset before it, when the
+				// family was eliminated before the line)
+				if (!spec && place.contains(d))
+					std::erase_if(at_places, [&](long p) {
+						const long r = reset_before(p);
+						if (r == std::numeric_limits<long>::min()
+							&& sigs_before.contains(sig)) return false;
+						return first_eliminated_from(sig, std::max(r, 0L))
+							> p;
+					});
 				if (at_places.empty()) continue;
 				auto info = elim_check_definition<node>(d,
 					arith_overflow_off, table, diagnostics);
@@ -2563,12 +2588,21 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		};
 		for (size_t i = 0; i < defs.size(); ++i)
 			if (same(unwrap_to_ref<node>(defs[i].first->get()))) return true;
-		for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
-			if (!mine.contains(d)
-				&& same(unwrap_to_ref<node>(tau::get(d).first()))
-				&& (spec || !place.contains(d) || *std::min_element(
-					place[d].begin(), place[d].end()) < before))
-				return true;
+		for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>)) {
+			if (!same(unwrap_to_ref<node>(tau::get(d).first()))) continue;
+			if (spec || !place.contains(d)) {
+				if (!mine.contains(d)) return true;
+				continue;
+			}
+			// the places where it is a rule: all of them, or those of a
+			// text eliminated at only some of its places
+			auto pl = defs.classified_places().find(d);
+			if (mine.contains(d) && pl == defs.classified_places().end())
+				continue;
+			for (long p : place[d])
+				if (p < before && (!mine.contains(d) || !pl->second.contains(p)))
+					return true;
+		}
 		return false;
 	};
 	auto calls_without_rule = [&](tref pred, long before) {
