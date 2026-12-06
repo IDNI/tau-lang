@@ -110,19 +110,20 @@ std::shared_ptr<repl_pending_input_stream> find_repl_pending_input(
 template <NodeType node>
 static tref block_reading_constant(tref fm,
 	const std::vector<std::string>* names = nullptr);
+template <NodeType node>
+static tref constant_through_a_definition(tref as_written, tref value,
+	const std::vector<std::string>& run_names);
 
 // The tau-typed input @p line as the user wrote it: its specification
 // (local definitions and main formula) with no construction hook run.
 // Parsed as an input it is folded, and what the folding decided is gone.
-// nullptr when the stream is not tau-typed, when the line has neither `<`
-// nor `(` (it names no uninterpreted constant and calls no definition that
-// could, so nobody asks), or does not parse.
+// nullptr when the stream is not tau-typed, when the line has no `<` (it
+// names no uninterpreted constant, so nobody asks), or does not parse.
 template <NodeType node>
 static tref input_text_as_written(const std::string& line, size_t type) {
 	if constexpr (pack_has_tau_ba_v<node>) {
 		if (!is_tau_type<node>(type)
-			|| (line.find('<') == std::string::npos
-				&& line.find('(') == std::string::npos)) return nullptr;
+			|| line.find('<') == std::string::npos) return nullptr;
 		// `{ v }:tau` is the value v
 		auto braced = split_braced_constant(line);
 		tau_spec<node> written;
@@ -199,11 +200,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// setup (make_interpreter).
 		// the input as written, when the run has constants it could name
 		tref as_written = nullptr;
+		std::vector<std::string> names = constant_order_;
+		for (const auto& [c, _] : constants_)
+			if (tref u = tau::get(c->get()).find_top(is_uconst<node>))
+				names.push_back(tau::get(u).get_string());
 		{
-			std::vector<std::string> names = constant_order_;
-			for (const auto& [c, _] : constants_)
-				if (tref u = tau::get(c->get()).find_top(is_uconst<node>))
-					names.push_back(tau::get(u).get_string());
 			if (!names.empty())
 				as_written = input_text_as_written<node>(line, type);
 			if (tref block = block_reading_constant<node>(as_written,
@@ -258,6 +259,29 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			it->second->reject(stream_pos(time_step));
 			return r;
 		}
+		// An input that reaches a constant of the run only through a
+		// definition of the session (`p(x:sbf) := x = <:c>:sbf.`, then the
+		// input `p(1:sbf).`): its value, parsed with the definition
+		// applied, names the constant, and its text does not. The run
+		// reads its values into the input as written, so the value would
+		// read the constant free (at c = 0 the input is F, and it was read
+		// as T). Refused, and the input is asked for again. A call needs
+		// `(`; a text that names a constant but did not parse as written
+		// is not judged.
+		if (line.find('(') != std::string::npos
+			&& (as_written || line.find('<') == std::string::npos))
+			if (tref c = constant_through_a_definition<node>(
+				as_written, wrapped_const, names))
+			{
+				it->second->reject(stream_pos(time_step));
+				return r.with_error(code::unsupported_operation,
+					"the input reads an uninterpreted constant of the "
+					"run through a definition of the session, which a "
+					"run does not yet read at the value it chose; the "
+					"input is refused",
+					{{label::value, TAU_TO_STR(c)},
+					 {label::name, get_var_name<node>(var)}});
+			}
 		// a local definition that reads a constant of the run: the value
 		// with the run's values in its definitions too
 		if (as_written)
@@ -983,6 +1007,35 @@ static trefs constants_deep(tref fm) {
 			if (tref main = unpack_tau_constant<node>(b))
 				for (tref v : constants_deep<node>(main)) add(v);
 	return out;
+}
+
+// A constant of the run (named in @p run_names) that the parsed value
+// @p value of an input names and its text as written (@p as_written,
+// nullptr for none) does not, in its local definitions neither: the input
+// reaches it through a definition of the session. nullptr when there is
+// none.
+template <NodeType node>
+static tref constant_through_a_definition(tref as_written, tref value,
+	const std::vector<std::string>& run_names)
+{
+	using tau = tree<node>;
+	if (run_names.empty() || !value) return nullptr;
+	auto name_of = [](tref c) {
+		tref u = tau::get(c).find_top(is_uconst<node>);
+		return u ? tau::get(u).get_string() : std::string{};
+	};
+	std::vector<std::string> written;
+	if (as_written)
+		for (tref c : constants_deep<node>(as_written))
+			written.push_back(name_of(c));
+	for (tref c : constants_deep<node>(value)) {
+		const std::string name = name_of(c);
+		if (!name.empty()
+			&& std::ranges::find(run_names, name) != run_names.end()
+			&& std::ranges::find(written, name) == written.end())
+			return c;
+	}
+	return nullptr;
 }
 
 // The tau constant @p b with @p main in place of its main formula and its
@@ -4418,36 +4471,6 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 				"specification reads, and the run has no value for it; "
 				"the input is refused",
 				{{label::value, TAU_TO_STR(c)}});
-	}
-	// A constant of the run the input reaches only through a definition of
-	// the session (`p(x:sbf) := x = <:c>:sbf.`, then the input `p(1:sbf).`)
-	// is not read at the run's value: the run reads its values into the
-	// input as written, and the call stands for the definition's body only
-	// after that. Refused, and the input is asked for again.
-	using tau = tree<node>;
-	if (tau::get(as_written).find_top(is<node, tau::ref>)) {
-		std::vector<std::string> run_names = constant_order_;
-		for (const auto& [k, _] : chosen)
-			run_names.push_back(uconst_name_and_type<node>(k).first);
-		std::vector<std::string> written;
-		for (tref c : constants_deep<node>(as_written))
-			written.push_back(uconst_name_and_type<node>(c).first);
-		tref main = tau::get(as_written).find_top(is<node, tau::main>);
-		tref fm = main ? tau::trim(main) : as_written;
-		if (auto expanded = apply_defs_to_spec<node>(fm);
-			expanded.has_value() && expanded.value())
-			for (tref c : constants_deep<node>(expanded.value())) {
-				const std::string name = uconst_name_and_type<node>(c).first;
-				if (std::ranges::find(written, name) == written.end()
-					&& std::ranges::find(run_names, name)
-						!= run_names.end())
-					return r.with_error(code::unsupported_operation,
-						"the input reads an uninterpreted constant of the "
-						"run through a definition of the session, which a "
-						"run does not yet read at the value it chose; the "
-						"input is refused",
-						{{label::value, TAU_TO_STR(c)}});
-			}
 	}
 	return r.with_value(true);
 }
