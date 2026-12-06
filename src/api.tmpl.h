@@ -1258,6 +1258,16 @@ void type_then_fold(result<tref>& r) {
 				tau::get(built).to_str())}});
 		return;
 	}
+	// A result its text does not type in full is returned as built, not
+	// folded, as the REPL keeps it: the hooks would fold an untyped `x & x`
+	// as a Boolean meet, and a later substitution that makes x a qlt point
+	// would meet no meet to refuse (`x & x = z` with z / w gave `x = w`,
+	// and then w / {2}:qlt gave `x = { 2 }:qlt`).
+	if (tau::get(typed).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::variable) && (t.get_ba_type() == 0
+			|| t.get_ba_type() == untyped_type_id<node>());
+	})) { r = typed; return; }
 	r = tau::reget(typed);
 }
 
