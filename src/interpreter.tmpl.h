@@ -2382,11 +2382,13 @@ interpreter<node>::step(const assignment<node>& values)
 		auto sc = r.open("select_alternatives");
 		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
 			const trefs& part_alts = step_spec[part_idx];
-			// skolem-run: the provider decides whether the step solves
-			const bool skip_probe = skolem_run && final_system
-				&& part_alts.size() == 1
-				&& std::dynamic_pointer_cast<skolem_step_provider<node>>(
-					provider_) != nullptr;
+			// skolem-run: for a part the terms decide, the provider
+			// decides whether the step solves
+			bool skip_probe = false;
+			if (skolem_run && final_system && part_alts.size() == 1)
+				if (auto sk = std::dynamic_pointer_cast<
+					skolem_step_provider<node>>(provider_))
+					skip_probe = sk->decides(part_alts[0]);
 			auto pick = skip_probe ? std::optional<size_t>(0)
 				: r.merge_take(first_solvable_alternative(part_idx))
 				.value_or(std::nullopt);

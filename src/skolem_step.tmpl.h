@@ -295,6 +295,11 @@ struct skolem_step_provider : solve_step_provider<node> {
 		return c;
 	}
 
+	// Whether the terms decide `part` (it is compiled): only then does the
+	// step skip the probe of first_solvable_alternative, whose solver calls
+	// also number the fresh constants (<:splitN>) a tau part gets.
+	bool decides(tref part) { return get(part)->eligible; }
+
 	enum class outcome { solved, none, fallback };
 
 	// Evaluates the compiled part at step `t` under `mem`.
