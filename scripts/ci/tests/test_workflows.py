@@ -245,6 +245,24 @@ class Nightlies(unittest.TestCase):
         self.assertRegex(prune, r"(?m)^ +continue-on-error: true$")
 
 
+class Dependabot(unittest.TestCase):
+    """Dependabot proposes the updates of the pinned actions once a month, in
+    one pull request against devel."""
+
+    path = WORKFLOWS.parent / "dependabot.yml"
+
+    def test_one_monthly_pull_request_of_every_action_against_devel(self):
+        text = self.path.read_text()
+        self.assertRegex(text, r"(?m)^version: 2$")
+        self.assertEqual(re.findall(r"(?m)^  - package-ecosystem: (\S+)$", text),
+                         ["github-actions"])
+        for line in ("    directory: /", "    target-branch: devel",
+                     "      interval: monthly", "    groups:", '          - "*"'):
+            with self.subTest(line=line):
+                self.assertRegex(text, f"(?m)^{re.escape(line)}$")
+        self.assertEqual(len(re.findall(r"(?m)^        patterns:$", text)), 1)
+
+
 class Releases(unittest.TestCase):
     """A draft release has no tag, and publishing it creates the tag at its
     target: the commit that built the packages, not the head of main then."""
