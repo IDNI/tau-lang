@@ -11,14 +11,20 @@ function(constant_error name ba constant message)
 		"${message}" NO_FAIL_REGEX NO_TRACE FLAGS --color false REQUIRES ${ba})
 endfunction()
 
+# A qlt value is one rational: every interval is refused with a hint to
+# qint, also one with a bad endpoint, reversed bounds or an empty inside.
 constant_error(qlt_interval_not_rational qlt "[1/0,2]"
-	"Not a rational or a name in a qlt interval \\(value=1/0\\)")
+	"A qlt constant holds one rational. Use qint for sets of \\[a,b\\) intervals, or compare the point with the endpoints.")
 constant_error(qlt_singleton_not_rational qlt "3/0"
 	"Not a rational or a name as a qlt singleton \\(value=3/0\\)")
 constant_error(qlt_interval_reversed qlt "[2,1]"
-	"Empty qlt interval \\(value=2, 1\\)")
+	"A qlt constant holds one rational")
 constant_error(qlt_interval_open_point qlt "(1,1)"
-	"Empty qlt interval \\(value=1, 1\\)")
+	"A qlt constant holds one rational")
+constant_error(qlt_closed_point_interval qlt "[1,1]"
+	"A qlt constant holds one rational")
+constant_error(qlt_union_of_points qlt "1 | 2"
+	"A qlt constant holds one rational")
 constant_error(qlt_infinity_singleton qlt "inf"
 	"An infinity is not a qlt singleton \\(value=inf\\)")
 constant_error(qlt_negative_infinity_singleton qlt "-inf"

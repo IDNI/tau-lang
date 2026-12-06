@@ -215,9 +215,8 @@ add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_sat "realizable (alwa
 add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_alg_d_sat "realizable (always o1[2]:qlt = {5}:qlt) && F(o1[t]:qlt > {7}:qlt)." ": T" ENV TAU_LTL_ALG=D REQUIRES ltlsynt)
 # Two input streams share T_3's single input slot.
 add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))." ": F" REQUIRES ltlsynt)
-# A two-stream comparison reads its whole sides, not only the slot order.
-add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_unsat "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-qlt-fast_path-two_stream_meet_unsat "realizable F((o1[t]:qlt & {[0,1]}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
+# A join or a meet of qlt streams is a type error: qlt is no Boolean algebra.
+add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_refused "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." "The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 # A type whose witness is past long long (above LLONG_MAX, or between two
 # adjacent integers at the top) is judged at that exact witness.
 foreach(_alg A D B)
@@ -792,8 +791,11 @@ add_repl_test(realizable_cmd-by_grammar-shape_m_09_bv_o1_b11110000_u_g_f_o2_b101
 add_repl_test(realizable_cmd-by_grammar-shape_m_10_dyadic_f_f_f_o1_1_4_3_4 "realizable F (F (F (o1[t]:qint = {[1/4, 3/4)}:qint)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_11_dyadic_g_f_o1_1_0_1_2 "realizable G (F (o1[t]:qint = {[-1, 0) | [1, 2)}:qint))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_12_dyadic_o1_0_1_u_g_f_o2_1_4_3_4 "realizable (o1[t]:qint = {[0, 1)}:qint) until (G (F (o2[t]:qint = {[1/4, 3/4)}:qint)))." ": T" REQUIRES ltlsynt)
-# A qlt output is a point, and no point equals the interval (0, 1).
-add_repl_test(realizable_cmd-by_grammar-shape_m_14_qlt_g_f_o1_0_1_qlt "realizable G (F (o1[t]:qlt = {(0, 1)}:qlt))." ": F" REQUIRES ltlsynt)
+# A qlt output is a point, so it never equals two points at once (the old
+# `GF(o = (0,1))`: no point equals an interval), and it can meet a point
+# between 0 and 1 again and again.
+add_repl_test(realizable_cmd-by_grammar-shape_m_14_qlt_g_f_o1_0_1_qlt "realizable G (F (o1[t]:qlt = {0}:qlt && o1[t]:qlt = {1}:qlt))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_m_14b_qlt_g_f_o1_between_0_1 "realizable G (F ({0}:qlt < o1[t]:qlt && o1[t]:qlt < {1}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_15_qlt_o1_1_2_u_g_f_o2_0 "realizable (o1[t]:qlt = {1/2}:qlt) until (G (F (o2[t]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_16_nlang_f_f_f_o1_it_is_raining_nlang "realizable F (F (F (o1[t]:nlang = {it is raining}:nlang)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_17_nlang_g_f_o1_the_sun_is_shining_nlang "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))." ": T" REQUIRES ltlsynt)
@@ -872,8 +874,8 @@ add_repl_test(realizable_cmd-by_grammar-shape_u_04_explicit_f_always_false "real
 add_repl_test(realizable_cmd-by_grammar-shape_u_05_output_must_equal_two_different_constants_simultaneously "realizable G (o1[t]:sbf = {1}:sbf && o1[t]:sbf = {0}:sbf)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_06_output_must_change_but_also_stay_the_same "realizable G (o1[t] = o1[t-1]) && F (o1[t] != o1[t-1])." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_u_07_disjunction_of_contradictions "realizable G ((o1[t] = 0 && o1[t] = 1) || (o2[t] = 0 && o2[t] = 1))." ": F")
-add_repl_test(realizable_cmd-by_grammar-shape_u_08_qlt_contradiction_o1_top "realizable G (o1[t]:qlt > {top}:qlt)." ": F")
-add_repl_test(realizable_cmd-by_grammar-shape_u_09_qlt_contradiction_o1_bot "realizable G (o1[t]:qlt < {bot}:qlt)." ": F")
+add_repl_test(realizable_cmd-by_grammar-shape_u_08_qlt_contradiction_o1_between_equal "realizable G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {1}:qlt)." ": F")
+add_repl_test(realizable_cmd-by_grammar-shape_u_09_qlt_top_is_refused "realizable G (o1[t]:qlt < {top}:qlt)." "A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(realizable_cmd-by_grammar-shape_u_10_g_o1_0_g_o1_0 "realizable G (o1[t] = 0) && G (o1[t] != 0)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_11_implication_contradiction_g_t_f "realizable G (T -> F)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_12_two_outputs_with_cross_dependency_cycle "realizable G (o1[t] = o2[t]) && G (o1[t] != o2[t])." ": F")

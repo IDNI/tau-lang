@@ -390,14 +390,16 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 0 ::= T or F"): this should never happen
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_f))
+		&& arg2(ch).is(tau::bf_f)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} = 0 ::= T or F");)
 		return wff_eq_cte(v, ch, len, r);
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 1 ::= T or F")
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_t))
+		&& arg2(ch).is(tau::bf_t)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} = 1 ::= T or F");)
 		return tau::get(tau::build_bf_eq_0(tau::build_bf_neg(
@@ -405,9 +407,12 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 	}
 
 	// Rule {c} = {d} ::= {c} + {d} = 0
+	// (not for the points of an order that is no Boolean algebra, qlt:
+	// they have no xor, and the owner's hook below compares them)
 	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
 		if (size_t t = arg1(ch).get_ba_type();
-			t > 0 && t == arg2(ch).get_ba_type()) {
+			t > 0 && t == arg2(ch).get_ba_type()
+			&& !pack_type_is_non_aba_omcat<node>(t)) {
 			HOOK_LOGGING(applied("{c} = {d} ::= {c} + {d} = 0");)
 			return tau::get(tau::build_bf_eq_0(
 				build_bf_xor<node>(
@@ -455,12 +460,6 @@ template <NodeType node>
 tref get_hook<node>::wff_eq_cte(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("wff_eq_cte", v, ch, len, r);)
 	auto l = tt(ch[0]) | tau::bf | tau::ba_constant;
-	// The emptiness of an inexact constant is the owner's to decide.
-	if (l && !folds_exactly<node>(l | tt::ba_constant)) {
-		if (auto h = hooks_detail::try_wff_eq<node>(ch, r,
-			arg1(ch).get_ba_type())) return *h;
-		return tau::get_raw(v, ch, len, r);
-	}
 	if (!l) return tau::get_raw(v, ch, len, r);
 	// An undecided constant leaves the atom: it is decided, and the failure
 	// reported, by the normalization that reaches it.
@@ -497,14 +496,16 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 0 ::= T or F")
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_f))
+		&& arg2(ch).is(tau::bf_f)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} != 0 ::= T or F");)
 		return wff_neq_cte(v, ch, len, r);
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 1 ::= T or F")
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_t))
+		&& arg2(ch).is(tau::bf_t)
+		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} != 1 ::= T or F");)
 		return tau::get(tau::build_bf_neq_0(tau::build_bf_neg(
@@ -512,9 +513,12 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 	}
 
 	// Rule {c} != {d} ::= {c} + {d} != 0
+	// (not for the points of an order that is no Boolean algebra, qlt:
+	// they have no xor, and the owner's hook below compares them)
 	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
 		if (size_t t = arg1(ch).get_ba_type();
-			t > 0 && t == arg2(ch).get_ba_type()) {
+			t > 0 && t == arg2(ch).get_ba_type()
+			&& !pack_type_is_non_aba_omcat<node>(t)) {
 			HOOK_LOGGING(applied("{c} != {d} ::= {c} + {d} != 0");)
 			return tau::get(tau::build_bf_neq_0(
 				build_bf_xor<node>(
@@ -562,11 +566,6 @@ template <NodeType node>
 tref get_hook<node>::wff_neq_cte(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("wff_neq_cte", v, ch, len, r);)
 	auto l = tt(ch[0]) | tau::bf | tau::ba_constant;
-	if (l.has_value() && !folds_exactly<node>(l | tt::ba_constant)) {
-		if (auto h = hooks_detail::try_wff_neq<node>(ch, r,
-			arg1(ch).get_ba_type())) return *h;
-		return tau::get_raw(v, ch, len, r);
-	}
 	if (!l.has_value()) return tau::get_raw(v, ch, len, r);
 	// An undecided constant leaves the atom: it is decided, and the failure
 	// reported, by the normalization that reaches it.
