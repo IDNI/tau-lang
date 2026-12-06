@@ -6,6 +6,9 @@ include(add_repl_test)
 
 add_repl_test(set_cmd-status "set status off"  "status: *false")
 add_repl_test(set_cmd-color "set color off"  "color: *false")
+# warning is a severity word, and reads back as itself
+add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
+	"severity: *warning")
 
 # Regression test for AP-N1: set_cmd() used to memoize its setters map in a
 # static local, whose lambdas captured the *first* call's `this`/value by
@@ -20,7 +23,7 @@ add_repl_test(set_cmd-multiple_in_one_session
 # --- numeric limit options ---------------------------------------------------
 #
 # Unified limit options (2026-08-17): every limit has a CLI and a REPL option;
-# 0 means unlimited (specsizewarn: off), the gc knobs keep raw semantics.
+# 0 means unlimited (spec-size-warn: off), the gc knobs keep raw semantics.
 # Each test sets a value and reads it back through the library global the
 # algorithm actually consults, so it proves the whole set->api->get chain.
 

@@ -34,12 +34,24 @@ template <NodeType node> size_t sbf_type_id();
 using sbf_ba = hbdd<Bool>;
 
 /**
- * @brief Cache of the BDD of each sbf variable, keyed by its `var_dict` id.
+ * @brief The sbf one, BDD `true`.
+ *
+ * bdd_handle's htrue and hfalse are null until bdd_init has run, so this runs
+ * it first; it is idempotent.
+ */
+inline sbf_ba sbf_one() { bdd_init<Bool>(); return bdd_handle<Bool>::htrue; }
+
+/** @brief The sbf zero, BDD `false`; see sbf_one. */
+inline sbf_ba sbf_zero() { bdd_init<Bool>(); return bdd_handle<Bool>::hfalse; }
+
+/**
+ * @brief The BDD of each sbf variable, keyed by its `var_dict` id.
  *
  * Filled by the sbf parser; a variable whose BDD was built on an exhausted
- * node table is not cached.
+ * node table is not kept. One map serves the whole program, and api::reset
+ * empties it.
  */
-inline static std::map<int_t, sbf_ba> var_cache{};
+inline std::map<int_t, sbf_ba>& sbf_var_cache();
 
 /**
  * @brief Whether the sbf grammar reads in charvar mode (`xy` is `x & y`)
@@ -101,20 +113,29 @@ inline sbf_ba sbf_splitter(const sbf_ba& elem, splitter_type st) {
 	return sbf_fresh_split(elem);
 }
 
-/** @brief Return the splitter-one element: the bad splitter of 1, `x1`. */
-inline sbf_ba sbf_splitter_one() {
-	bdd_init<Bool>();
-	return sbf_fresh_split(bdd_handle<Bool>::htrue);
-}
+/** @brief Return the splitter-one element: the bad splitter of 1, `x1`
+ * (sbf_one sets the engine up first). */
+inline sbf_ba sbf_splitter_one() { return sbf_fresh_split(sbf_one()); }
 
 /** @brief Normalise an SBF element (identity — BDDs are already canonical). */
 inline sbf_ba normalize_sbf(const sbf_ba& elem) { return elem; }
 
 /**
+ * @brief The constants parse_sbf has built, by source text and charvar mode.
+ *
+ * Each entry holds the bdd handle of its constant. Every tree sweep,
+ * tree::clear_caches and api::reset empty the cache, so it keeps no bdd node
+ * alive past them; a source parsed again gives the same constant.
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::map<std::pair<std::string, bool>, std::variant<BAs...>>& sbf_parse_cache();
+
+/**
  * @brief Parse @p src as an SBF constant.
  *
- * Results are cached per source string and charvar mode, except one built on
- * an exhausted BDD node table. Initializes the BDD library if needed.
+ * Results are kept in sbf_parse_cache, except one built on an exhausted BDD
+ * node table. Initializes the BDD library if needed.
  * @param src Source text of the constant.
  * @return The constant with the sbf type, or a `parse_error` (also for a
  * parse without an sbf expression, or an internal error for an unknown

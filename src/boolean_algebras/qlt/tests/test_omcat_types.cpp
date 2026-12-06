@@ -51,26 +51,26 @@ TEST_SUITE("omcat type enumeration") {
 
 	TEST_CASE("realize: point type returns the constant") {
 		auto ts = enumerate_qlt_T1({rational(3, 7)});
-		auto w = *ts[1].realize();
+		auto w = ts[1].realize();
 		CHECK(cmp(w, rational(3, 7)) == 0);
 	}
 
 	TEST_CASE("realize: interval type returns value in the interval") {
 		auto ts = enumerate_qlt_T1({rational(0, 1), rational(1, 1)});
-		auto w = *ts[2].realize(); // (0, 1)
+		auto w = ts[2].realize(); // (0, 1)
 		CHECK(cmp(w, rational(0, 1)) > 0);
 		CHECK(cmp(w, rational(1, 1)) < 0);
 	}
 
 	TEST_CASE("realize: (-∞, c) returns value below c") {
 		auto ts = enumerate_qlt_T1({rational(5, 1)});
-		auto w = *ts[0].realize();
+		auto w = ts[0].realize();
 		CHECK(cmp(w, rational(5, 1)) < 0);
 	}
 
 	TEST_CASE("realize: (c, +∞) returns value above c") {
 		auto ts = enumerate_qlt_T1({rational(5, 1)});
-		auto w = *ts[2].realize();
+		auto w = ts[2].realize();
 		CHECK(cmp(w, rational(5, 1)) > 0);
 	}
 
@@ -86,11 +86,11 @@ TEST_SUITE("omcat type enumeration") {
 		auto ts = enumerate_qlt_T1(cs);
 		REQUIRE(ts.size() == 5u);
 		// sorted: 1/3037000500 < 1/3037000499
-		auto w = *ts[2].realize();
+		auto w = ts[2].realize();
 		CHECK(cmp(w, rational(1, 3037000500LL)) > 0);
 		CHECK(cmp(w, rational(1, 3037000499LL)) < 0);
 		for (const auto& t : ts) {
-			auto r = *t.realize();
+			auto r = t.realize();
 			CHECK(r.q > 0);
 			CHECK(qlt_type_of(r, t.constants) == t.index());
 		}
@@ -98,28 +98,27 @@ TEST_SUITE("omcat type enumeration") {
 		std::vector<rational> big = { rational(LLONG_MAX - 1, 1), rational(LLONG_MIN + 2, 1) };
 		auto tb = enumerate_qlt_T1(big);
 		REQUIRE(tb.size() == 5u);
-		CHECK(cmp(*tb[0].realize(), rational(LLONG_MIN + 2, 1)) < 0);
-		CHECK(cmp(*tb[4].realize(), rational(LLONG_MAX - 1, 1)) > 0);
-		CHECK(cmp(*tb[2].realize(), rational(LLONG_MIN + 2, 1)) > 0);
-		CHECK(cmp(*tb[2].realize(), rational(LLONG_MAX - 1, 1)) < 0);
+		CHECK(cmp(tb[0].realize(), rational(LLONG_MIN + 2, 1)) < 0);
+		CHECK(cmp(tb[4].realize(), rational(LLONG_MAX - 1, 1)) > 0);
+		CHECK(cmp(tb[2].realize(), rational(LLONG_MIN + 2, 1)) > 0);
+		CHECK(cmp(tb[2].realize(), rational(LLONG_MAX - 1, 1)) < 0);
 	}
 
-	// A witness that does not fit a long long rational is absent: halving
-	// the value used to land outside the interval and so in another type.
-	TEST_CASE("realize: no witness beyond long long") {
+	// A witness past long long is exact: halving used to land it outside
+	// the interval and so in another type, and the 64-bit one was absent.
+	TEST_CASE("realize: a witness past long long is exact") {
 		auto above = enumerate_qlt_T1({ rational(LLONG_MAX, 1) });
 		REQUIRE(above.size() == 3u);
-		CHECK_FALSE(above[2].realize().has_value());
-		CHECK(above[0].realize().has_value());
+		CHECK(above[2].realize().p.to_string() == "9223372036854775808");
 		auto below = enumerate_qlt_T1({ rational(-LLONG_MAX, 1) });
-		CHECK_FALSE(below[0].realize().has_value());
+		CHECK(below[0].realize().p.to_string() == "-9223372036854775808");
 		auto between = enumerate_qlt_T1({ rational(LLONG_MAX - 1, 1),
 			rational(LLONG_MAX, 1) });
 		REQUIRE(between.size() == 5u);
-		CHECK_FALSE(between[2].realize().has_value());
+		CHECK(between[2].realize().p.to_string() == "18446744073709551613");
+		CHECK(between[2].realize().q == 2);
 		for (const auto& t : between)
-			if (auto w = t.realize())
-				CHECK(qlt_type_of(*w, t.constants) == t.index());
+			CHECK(qlt_type_of(t.realize(), t.constants) == t.index());
 	}
 
 	// The enumeration orders types by position, so a type without a
@@ -142,7 +141,7 @@ TEST_SUITE("omcat type enumeration") {
 		auto ts = enumerate_qlt_T1(cs);
 		// cs is already sorted for type_of.
 		for (const auto& t : ts) {
-			auto w = *t.realize();
+			auto w = t.realize();
 			int idx = qlt_type_of(w, t.constants);
 			CHECK(idx == t.index());
 		}
@@ -232,15 +231,21 @@ TEST_SUITE("omcat: parse_rat_literal") {
 		auto r = omcat::parse_rat_literal("-9223372036854775808.");
 		REQUIRE(r.has_value());
 		CHECK(omcat::cmp(r.value(), omcat::rational(LLONG_MIN, 1)) == 0);
-		CHECK_FALSE(omcat::parse_rat_literal("-9223372036854775808.1")
-			.has_value());
 	}
-	TEST_CASE("an out-of-range or malformed numeral is an invalid argument") {
-		for (const char* src : { "9223372036854775808",
-			"99999999999999999999/3", "3/99999999999999999999",
-			"99999999999999999999.5", "0.1234567890123456789", "x", "1/x",
-			"-", "1.x" })
-		{
+	TEST_CASE("a numeral past long long is exact") {
+		auto r = omcat::parse_rat_literal("-9223372036854775808.1");
+		REQUIRE(r.has_value());
+		CHECK(r.value().p.to_string() == "-92233720368547758081");
+		CHECK(r.value().q == 10);
+		r = omcat::parse_rat_literal("99999999999999999999/3");
+		REQUIRE(r.has_value());
+		CHECK(r.value().p.to_string() == "33333333333333333333");
+		r = omcat::parse_rat_literal("0.1234567890123456789");
+		REQUIRE(r.has_value());
+		CHECK(r.value().q.to_string() == "10000000000000000000");
+	}
+	TEST_CASE("a malformed numeral is an invalid argument") {
+		for (const char* src : { "x", "1/x", "-", "1.x", "inf", "1/0" }) {
 			CAPTURE(src);
 			auto r = omcat::parse_rat_literal(src);
 			CHECK(!r.has_value());

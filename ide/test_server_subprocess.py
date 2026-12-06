@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -100,6 +101,45 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(r.status_code, 200)
                     self.assertEqual(r.json()["output"], "%1: T\n")
 
+    async def test_children_take_long_option_names(self):
+        # -B is --preprocessing, not --benchmarks: a one-letter name the CLI
+        # gives another option would bring the timing report back on stderr
+        cases = [
+            ("eval", {"command": "sat T"}),
+            ("run", {"source": "T."}),
+            ("check", {"formula": "T", "type": "valid"}),
+        ]
+        with patch.dict(os.environ, {"FAKE_TAU_SLEEP": "0"}):
+            for route, body in cases:
+                with self.subTest(route=route):
+                    r = await self.client.post(f"/api/{route}", json=body)
+                    args = r.json()["error"].split()[1:]
+                    self.assertIn("--benchmarks false", " ".join(args))
+                    self.assertIn("--color false", " ".join(args))
+                    self.assertIn("--quit", args)
+                    self.assertEqual([a for a in args if re.fullmatch(r"-\w", a)], [])
+
+    async def test_a_child_reads_no_input_of_the_server(self):
+        # run-ide.sh starts the server on the user's terminal, which never
+        # ends: a child reading it would wait there until its timeout
+        reader = self.dir / "reader"
+        reader.write_text(f"#!{sys.executable}\n"
+                          "import sys\n"
+                          "print('read', len(sys.stdin.read()))\n")
+        reader.chmod(0o755)
+        r, w = os.pipe()
+        saved = os.dup(0)
+        os.dup2(r, 0)
+        try:
+            started = time.monotonic()
+            result = await server._run_tau([str(reader)], timeout=10)
+        finally:
+            os.dup2(saved, 0)
+            for fd in (saved, r, w):
+                os.close(fd)
+        self.assertEqual(result.stdout, "read 0\n")
+        self.assertLess(time.monotonic() - started, 5)
+
     async def test_run_removes_its_source_file(self):
         with patch.dict(os.environ, {"FAKE_TAU_SLEEP": "0"}):
             r = await self.client.post("/api/run", json={"source": "T."})
@@ -154,19 +194,29 @@ class SubprocessTests(unittest.IsolatedAsyncioTestCase):
 class FindBinaryTests(unittest.TestCase):
     """The binary is looked up where the dev scripts and the presets build."""
 
-    def _root_with(self, *builds: str) -> Path:
+    def _root_with(self, *builds: str, exe: str = "tau") -> Path:
         root = Path(tempfile.mkdtemp(prefix="tau-ide-root-"))
         for b in builds:
-            exe = root / b / "tau"
-            exe.parent.mkdir(parents=True)
-            exe.write_text("#!/bin/sh\n")
-            exe.chmod(0o755)
+            binary = root / b / exe
+            binary.parent.mkdir(parents=True)
+            binary.write_text("#!/bin/sh\n")
+            binary.chmod(0o755)
         return root
 
-    def _find(self, root: Path) -> str | None:
+    def _find(self, root: Path, exe: str = "tau") -> str | None:
         with patch.object(server, "REPO_ROOT", root), \
+                patch.object(server, "TAU_EXECUTABLE", exe), \
                 patch("shutil.which", return_value=None):
             return server.find_tau_binary()
+
+    def test_windows_builds_are_found(self):
+        # tau.exe, where run-ide.ps1 builds it and where the MSVC presets do
+        for build in ("build-Release", "build/release-msvc",
+                      "build/release-msvc-arm64", "build/devel-msvc"):
+            with self.subTest(build=build):
+                root = self._root_with(build, exe="tau.exe")
+                self.assertEqual(self._find(root, "tau.exe"),
+                                 str(root / build / "tau.exe"))
 
     def test_preset_build_dirs_are_found(self):
         for build in ("build/release", "build/relwithdebinfo",
