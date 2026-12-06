@@ -151,10 +151,12 @@ void repl_evaluator<BAs...>::history_list_cmd() {
 /** @internal @copydoc repl_evaluator::history_store @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::history_store(tref o) {
+void repl_evaluator<BAs...>::history_store(tref o, bool new_position) {
 	auto v = tau::geth(o);
-	// do not add into history if the last history value is the same
-	if (!(H.size() && H.back() == v))
+	// do not add into history if the last history value is the same, unless
+	// the command promises a new position (`select`): the numbers of later
+	// positions would otherwise depend on what the previous command stored
+	if (new_position || !(H.size() && H.back() == v))
 		H.push_back(v);
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
@@ -2178,7 +2180,9 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	if (opt.debug_repl && result) tau::get(result).print_tree(
 		out << "result tree: ") << "\n";
 #endif // DEBUG
-	if (result) history_store(result);
+	// `select` stores at a new memory position (README "Subformula
+	// selection"), even when the last position holds the same expression
+	if (result) history_store(result, command_type == tau::select_cmd);
 	return 0;
 }
 

@@ -106,6 +106,7 @@ include(test_repl-qelim_cmd.cmake)
 # subformula selection commands
 include(test_repl-subformulas_cmd.cmake)
 include(test_repl-select_cmd.cmake)
+include(test_repl-select_history.cmake)
 include(test_repl-count_range.cmake)
 include(test_repl-functional_quantifiers.cmake)
 include(test_repl-run_cmd.cmake)
