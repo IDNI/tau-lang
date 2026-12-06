@@ -2416,6 +2416,110 @@ wraps, so no post-hoc `min` can recover it. The
 [exact (widened) arithmetic mode](#exact-widened-arithmetic-mode) below lifts
 exactly this restriction, for callers willing to opt in.
 
+### Typed widths: `overflow off`
+
+The directive `overflow off` makes the width of a bitvector term part of
+its type. `overflow on` is the wrap-around arithmetic described above
+(`1 + 3 = 0` in `bv[2]`). For now `overflow on` is the default, so existing
+specifications keep their meaning. The directive is part of the program,
+not an option of the tool:
+
+* in the REPL and in `-e`, it holds from where it stands until the next
+  `overflow` directive, on the same line too; `reset` restores the default;
+* in a specification file, it is a part of its own (`overflow off.`) and
+  holds for the parts after it;
+* in a tau constant, it is the first part inside the braces:
+  `{ overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau`. A constant
+  without one is read in the mode where the constant stands.
+
+A formula, a definition or a constant is typed once, when it is read. The
+result carries its widths and no mode, so a definition made under
+`overflow off` keeps its exact arithmetic when it is called under
+`overflow on`, and the other way round. `overflow off` cannot be combined
+with `--bv-widening true`.
+
+**The rule.** Under `overflow off` the width `W` of a term follows from its
+syntax:
+
+| Term                                    | Width                                                   |
+|-----------------------------------------|---------------------------------------------------------|
+| a variable, stream or constant of type `bv[n]` | `n`                                              |
+| an untyped constant                     | the width its position gives; an error when none does   |
+| the untyped literal `0` where nothing gives a width | 0: it is the zero of whatever it meets      |
+| `a + b`                                 | `max(W(a), W(b)) + 1`; `W(a)` when `W(b)` is 0 (`a + 0`) |
+| `a * b`                                 | `W(a) + W(b)`                                           |
+| `a << k`, `k` a written constant        | `W(a) + k`                                              |
+| `a >> k`, `k` a written constant        | `W(a)`                                                  |
+| `a / b`                                 | `W(a)`                                                  |
+| `a % b`                                 | `W(b)`                                                  |
+| `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
+| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the operands' width, which must be one         |
+| `(bv[n]) a`                             | `n`: narrowing drops the high bits (the only place bits are dropped), widening zero-extends |
+| `(bv) a`                                | `W(a)`                                                  |
+| `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
+| a call `f(a1, ...)`                     | the type of `f`, which each argument must have          |
+
+Each operator is computed at a width at which it cannot wrap, its operands
+zero-extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
+{100}:bv[8]` is `{300}:bv[9]`. `n` shows the casts this implies.
+
+A function is a Boolean function: one type for its result and all its
+parameters, as under `overflow on`, and a type written on the head,
+`f(x):bv[8] := x'`, types the parameters too. Under `overflow off` a
+function cannot do arithmetic, a present limitation: a definition whose
+head or body holds `+`, `-`, `*`, `/`, `%`, `<<` or `>>` is refused (Boolean
+operators, complement, casts, `min` and `max` are fine). Write a predicate,
+which is a formula and may do arithmetic, `p(a:bv[8], r:bv[16]) := a * a =
+r`, or write the expression in place. A function defined under `overflow
+on` keeps its arithmetic when called under `overflow off`.
+
+These are type errors, each with what to write instead:
+
+* a comparison or an interval whose sides differ in width:
+
+  ```
+  overflow off. sat x:bv[8] + y:bv[8] = z:bv[8]
+
+  the sides of `x:bv[8]+y:bv[8] = z:bv[8]` have widths 9 and 8.
+    Write `(bv[8]) (x:bv[8]+y:bv[8]) = z:bv[8]` to compare modulo 2^8, or `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]` to compare exactly.
+  ```
+
+* a Boolean operator over different widths, a call argument whose type is
+  not its parameter's;
+* a term whose width nothing determines: `x:bv[8] + {3}`, `0 + 0`,
+  `(0 !& 0) * x` (a complement of `0` is all ones of a width nobody gave);
+* a subtraction: the difference of unsigned values can be negative, and
+  signed integer types do not exist yet;
+* a shift, `<<` or `>>`, by anything but one written number: `x << {2}` is
+  fine, `x << y`, `x << f(y)` and `x << ({1} + {1})` are refused, also
+  under a cast. Under `overflow on` a shift by a variable stays as it was;
+* a width over `--bv-max-width` (default 1024).
+
+**Division and remainder by zero.** `x / 0` and `x % 0` have no value.
+Under `overflow off` an atom that holds a division or a remainder is true
+only where every divisor in it is not zero: `y:bv[8] = 0 && x:bv[8] / y = 0`
+is unsatisfiable, and `y:bv[8] = 0 && !(x:bv[8] / y = 0)` is satisfiable.
+The same holds for an argument of a predicate, and inside the body of a
+predicate, whose atoms are typed as any other. A term on its own (`n 0 /
+x:bv[2]`) that divides by 0, or by a term that holds a variable or a call
+and so can be 0, is an error: it has no formula to be false in. Write it
+inside a formula. Under `overflow on` the machine results stay.
+
+**History.** An entry keeps the meaning it had where it was typed. An
+entry typed under `overflow off` (or made from such an entry, or from a
+command that holds a directive) is used as its typed tree in both modes:
+every operator in it is already computed at a width where it cannot wrap.
+An entry whose `+ - * / % << >>` were typed under `overflow on` can wrap:
+under `overflow off` it is refused, as a whole command argument (`sat %1`)
+and inside a formula (`sat (%1) && ...`), with a message that says to use
+it under `overflow on` or to write the formula again. `min` and `max` mean
+the same in both modes.
+
+**A line of several commands.** A line that holds `overflow on|off` or
+`reset` runs command by command: each command is typed in the mode and
+the state the commands before it left, and the line stops at a command
+that does not parse or type.
+
 ### Exact (widened) arithmetic mode
 
 Everything above is *modular*: intermediate results wrap silently at the
@@ -4195,6 +4299,10 @@ corresponds to the repo commit.
   progress, clears the history, the definitions, the input/output streams and
   the caches, and frees the memory nothing uses any more. Options keep their
   values.
+
+* `overflow on|off`: selects the bitvector arithmetic of what follows, until
+  the next `overflow` directive: `on` wraps at the declared width (the
+  default for now), `off` types widths (see [Typed widths](#typed-widths-overflow-off)).
 
 * `fragment ltl|ctl_star` (also spelled `ctl*`): selects the grammar fragment; `ctl_star` adds the
 `A`, `E` and `-` operators (see [CTL\* fragment](#ctl-fragment-and-semantic-negation)).

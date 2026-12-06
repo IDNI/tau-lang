@@ -128,6 +128,21 @@ result<tref> tau_spec<node>::get() {
 		errors_.push_back("type inference failed");
 		return fail("type inference failed");
 	}
+	// The `overflow on|off` directives did their work when the parts were
+	// typed (infer_ba_types, overflow_mode.h); the typed parts carry no mode.
+	if (tref ds = tt(spec) | tau::definitions | tt::ref; ds) {
+		trefs kept;
+		for (tref d : tau::get(ds).get_children())
+			if (!tau::get(d).is(tau::overflow_directive)) kept.push_back(d);
+		if (kept.size() != tau::get(ds).children_size()) {
+			trefs ch;
+			for (tref c : tau::get(spec).get_children())
+				if (c != ds) ch.push_back(c);
+				else if (!kept.empty())
+					ch.push_back(tau::get(tau::definitions, kept));
+			spec = tau::get(tau::get(spec).value, ch);
+		}
+	}
 	TAU_TRY_VOID(defs.get_io_context()->update_types(result.second));
 	defs.set_global_scope(std::move(result.second));
 	TAU_LOG_DEBUG << "Spec after type inference: " << LOG_FM(spec);
@@ -376,12 +391,23 @@ result<tref> tau_spec<node>::build_parse_tree() {
 		return tn ? TAU_TO_STR(tn) : ptree::get(n).print_in_line_to_str();
 	};
 
+	// An `overflow on|off` directive holds from where it stands until the
+	// next one. The main formula goes last in the assembled spec, so when a
+	// directive follows it, the mode in force where it stands is restated
+	// right before it.
+	tref main_directive = nullptr, last_directive = nullptr;
+	bool directive_after_main = false;
 	// find main formula in parsed parts. error when multiple mains.
 	for (size_t i = 0; i < parts_.size(); ++i) if (parsed_[i]) {
 		for (tref c : ptree::get(parsed_[i]).children()) {
+			if (tau::get(c).is(tau::overflow_directive)) {
+				last_directive = c;
+				if (main) directive_after_main = true;
+			}
 			if (tau::get(c).is(tau::main)) {
 				if (!main_ && !main) { // first main found
 					main = c;
+					main_directive = last_directive;
 				} else {
 					// When the first main came from add(),
 					// local `main` is null here -- print main_
@@ -405,6 +431,21 @@ result<tref> tau_spec<node>::build_parse_tree() {
 			<< defs.size() << " definitions found";
 		r.error(code::parse_error, "No main formula");
 		return r;
+	}
+	if (main && directive_after_main) {
+		if (!main_directive) {
+			// none before the main formula: the mode it was read in
+			const std::string src = arith_overflow_off
+				? "overflow off" : "overflow on";
+			auto parsed = tau_parser::instance().parse(src.c_str(),
+				src.size(), { .start = tau_parser::spec_multiline,
+					.dynamic_ctx = &names_ });
+			if (parsed.found)
+				for (tref c : ptree::get(parsed.get_shaped_tree2()).children())
+					if (tau::get(c).is(tau::overflow_directive))
+						main_directive = c;
+		}
+		if (main_directive) defs.push_back(main_directive);
 	}
 	// build spec parse tree from parsed parts
 	auto pnode = [](const auto& literal) -> tau_parser::pnode {
