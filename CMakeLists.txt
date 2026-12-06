@@ -393,26 +393,21 @@ if(TAU_BUILD_REPL_WASM AND NOT TAU_WASM_PTHREADS)
 		"TAU_BUILD_REPL_WASM=ON requires TAU_WASM_PTHREADS=ON.")
 endif()
 
-# emcc requires every linked object to agree on -pthread (shared vs
-# non-shared wasm memory), so this goes on the global flags -- ahead of
-# add_subdirectory(src) and js/repl's FTXUI build -- rather than as a
-# target_compile_options() on tau_repl alone. Boost is a prebuilt dependency,
-# so it gets its own pthread-enabled dist instead (TAU_BOOST_PTHREAD below).
+# emcc requires every linked object to agree on -pthread (shared or
+# non-shared wasm memory), so this goes on the global flags rather than on
+# tau_repl alone: they reach every target of this build, and the store
+# packages built for the target (Boost, FTXUI, the parser SDK) take them as
+# their compile flags, which their ids record.
 if(TAU_WASM_PTHREADS)
 	string(APPEND CMAKE_C_FLAGS " -pthread")
 	string(APPEND CMAKE_CXX_FLAGS " -pthread")
 	string(APPEND CMAKE_EXE_LINKER_FLAGS " -pthread")
 endif()
 
-# Every wasm-linked object must agree on the exception-encoding setting
-# (WASM_LEGACY_EXCEPTIONS; see cmake/tau-common.cmake's target_setup(), which
-# carries -fwasm-exceptions and this flag for tau's own targets). That alone
-# does not reach FTXUI's FetchContent build or libtauparser -- add_subdirectory
-# (external/parser) below defines its own target_setup(), of the same name but
-# a different signature, in external/parser/cmake/target_setup.cmake; it wins
-# for the parser's own targets since it is (re-)included after
-# tau-common.cmake's is defined. So this goes on the global flags too, ahead
-# of both, the same way -pthread does above.
+# Every wasm-linked object must agree on the exception encoding as well
+# (WASM_LEGACY_EXCEPTIONS). target_setup() in cmake/tau-common.cmake carries
+# -fwasm-exceptions and this flag for tau's own targets only, so it goes on
+# the global flags too, for the same reach as -pthread above.
 if(EMSCRIPTEN)
 	string(APPEND CMAKE_C_FLAGS " -sWASM_LEGACY_EXCEPTIONS=0")
 	string(APPEND CMAKE_CXX_FLAGS " -sWASM_LEGACY_EXCEPTIONS=0")
@@ -781,7 +776,7 @@ add_custom_target(tau_parsers ALL DEPENDS ${TAU_GENERATED_PARSER_HEADERS})
 if(TAU_ADDRESS_SANITIZER)
 	if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address")
-		set(CMAKE_LINKER_FLAGS "${CMAKE_LINKER_FLAGS} -fsanitize=address")
+		add_link_options(-fsanitize=address)
 	elseif(MSVC)
 		# /Zi and /DEBUG give a report its file names and line numbers. The
 		# container annotations are off: the store packages are built
@@ -821,15 +816,6 @@ include(tau-pack-shards)
 # The installed SDK is prebuilt, so its LTO tuple must match Tau's instead of
 # being forced. A mismatch is a hard error that names both fixes.
 tau_parser_packages_check_lto("${TAU_LTO}")
-
-# external/parser keeps its own compile-option table (it is not LTO'd by
-# default), so when tau LTO-compiles, mixing LTO and non-LTO objects in the
-# same COMDAT groups breaks gold's LTO plugin at link time. Force the parser
-# static lib to LTO-compile too whenever tau does, to keep everything uniform.
-if (TARGET tauparser_static AND TAU_LTO_COMPILE_FLAGS AND
-	(COMPILE_OPTIONS MATCHES "flto" OR COMPILE_OPTIONS MATCHES "/GL"))
-	target_compile_options(tauparser_static PRIVATE "${TAU_LTO_COMPILE_FLAGS}")
-endif()
 
 #
 # Adding src dir
