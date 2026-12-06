@@ -102,6 +102,7 @@ include(test_repl-solver_cmd.cmake)
 # tests/api/test_api-tref_api.cpp for the API-level view.
 include(test_repl-lgrs_cmd.cmake)
 include(test_repl-lgrs_trivial_equation.cmake)
+include(test_repl-lgrs_bound_variables.cmake)
 include(test_repl-normalize_cmd.cmake)
 include(test_repl-quantifier_under_temporal.cmake)
 include(test_repl-qelim_cmd.cmake)

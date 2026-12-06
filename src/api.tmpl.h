@@ -2479,6 +2479,13 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 					"that satisfy an equation of points",
 					{{ label::value, TAU_TO_STR(v) }});
 			}
+		// The solver takes every node whose first child is a variable for a
+		// variable to solve for, and `fex x f` and `fall x f` hold their bound
+		// variable there. Expand them by Boole's expansion first, as the
+		// normalizer does (exact for a Boolean body; one with arithmetic, a
+		// cast, min/max or a function reference keeps its quantifier and is
+		// refused below).
+		a = eliminate_functional_quantifiers<node>(a);
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
 		// A formula that folds to T or F has no equation left to solve.
 		// Every assignment solves T: its LGRS is the identity on the free
@@ -2506,6 +2513,13 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 			tau::get(equality)[1].find_top(is_non_boolean_term<node>))
 			return r.with_assert_check_error(code::invalid_argument,
 				"Found non-Boolean operation in equation");
+		// a functional quantifier the expansion kept (its body is not Boolean)
+		// would be solved for as if it were a variable
+		if (tau::get(equality)[0].find_top(is_functional_quantifier<node>) ||
+			tau::get(equality)[1].find_top(is_functional_quantifier<node>))
+			return r.with_assert_check_error(code::invalid_argument,
+				"Found a functional quantifier over a non-Boolean body in "
+				"equation");
 
 		LOG_DEBUG << "Equation to solve by LGRS, normalized with xor "
 			"expanded: " << LOG_FM(eq);
