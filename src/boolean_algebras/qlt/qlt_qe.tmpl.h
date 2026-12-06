@@ -396,6 +396,63 @@ inline std::optional<qlt_rational> between(
 	return lo->midpoint(*hi);
 }
 
+// The simplest rational strictly between lo and hi, either of which may be
+// missing, in the order of `simpler` (the least denominator, then the least
+// magnitude): 0 when it lies there; else, on the positive side, the least
+// integer above lo when it lies below hi, else n + 1/y for n = floor(lo)
+// and y the simplest rational between 1/(hi - n) and 1/(lo - n) (the
+// Stern-Brocot descent); the negative side is the mirror. nullopt when the
+// result does not fit a 64-bit numerator and denominator.
+inline std::optional<qlt_rational> simplest_between(
+	const std::optional<qlt_rational>& lo,
+	const std::optional<qlt_rational>& hi)
+{
+	struct frac { __int128 p, q; }; // q > 0
+	// the simplest rational of (lo, hi) for 0 <= lo < hi, hi missing for
+	// +inf
+	std::function<std::optional<frac>(frac, std::optional<frac>, int)>
+		positive = [&](frac l, std::optional<frac> h, int depth)
+			-> std::optional<frac>
+	{
+		if (depth > 256) return std::nullopt;
+		const __int128 n = l.p / l.q; // floor, l >= 0
+		if (!h || (n + 1) * h->q < h->p) return frac{ n + 1, 1 };
+		// l and h lie in [n, n + 1]: the answer is n + 1/y
+		const frac h_n{ h->p - n * h->q, h->q }; // h - n, in (0, 1]
+		const frac l_n{ l.p - n * l.q, l.q };    // l - n, in [0, 1)
+		std::optional<frac> y_hi;
+		if (l_n.p != 0) y_hi = frac{ l_n.q, l_n.p };
+		auto y = positive(frac{ h_n.q, h_n.p }, y_hi, depth + 1);
+		if (!y) return std::nullopt;
+		return frac{ n * y->p + y->q, y->p };
+	};
+	auto fits = [](__int128 v) {
+		return v >= std::numeric_limits<long long>::min()
+			&& v <= std::numeric_limits<long long>::max();
+	};
+	auto as_frac = [](const qlt_rational& r) {
+		return frac{ (__int128) r.p, (__int128) r.q };
+	};
+	const qlt_rational zero(0, 1);
+	if ((!lo || *lo < zero) && (!hi || zero < *hi)) return zero;
+	std::optional<frac> s;
+	bool negative = false;
+	if (lo && !(*lo < zero)) {
+		s = positive(as_frac(*lo), hi ? std::optional<frac>(as_frac(*hi))
+			: std::nullopt, 0);
+	} else {
+		// hi <= 0: the mirror of (-hi, -lo)
+		negative = true;
+		const frac mh{ -(__int128) hi->p, (__int128) hi->q };
+		s = positive(mh, lo ? std::optional<frac>(frac{
+			-(__int128) lo->p, (__int128) lo->q }) : std::nullopt, 0);
+	}
+	if (!s) return std::nullopt;
+	const __int128 p = negative ? -s->p : s->p;
+	if (!fits(p) || !fits(s->q)) return std::nullopt;
+	return qlt_rational((long long) p, (long long) s->q);
+}
+
 // One cell: an endpoint, an open gap or a ray, with a representative point.
 struct cell {
 	qlt_piece piece;

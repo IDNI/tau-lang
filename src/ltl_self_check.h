@@ -34,12 +34,26 @@ inline tv tv_and(tv a, tv b) {
 }
 inline tv tv_or(tv a, tv b) { return tv_not(tv_and(tv_not(a), tv_not(b))); }
 
-// The values a run gave each stream, by name and step.
+// The values a run gave each stream, by name and step, and the values it
+// chose for its uninterpreted constants (interpreter::chosen_constants).
 template <NodeType node>
 struct trace {
 	std::map<std::pair<std::string, int_t>, htref> values;
 	int_t length = 0;
+	assignment<node> constants;
 };
+
+// Whether fm reads an uninterpreted constant the run has given no value:
+// one the normalized specification no longer reads, so the run never chose
+// it.
+template <NodeType node>
+bool reads_free_constant(tref fm, const trace<node>& tr) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is_uconst<node>)) return false;
+	tref bound = tr.constants.empty() ? fm
+		: rewriter::replace<node>(fm, tr.constants);
+	return tau::get(bound).find_top(is_uconst<node>) != nullptr;
+}
 
 // The values eval has given, by formula and step, for one trace. A past
 // operator reads every step before its own, so without them a nesting of
@@ -57,6 +71,12 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	if (n.equals_T()) return tv::t;
 	if (n.equals_F()) return tv::f;
 	if (!n.has_child()) return tv::open;
+	// A part without a temporal operator that reads a constant the run
+	// has no value for is read whole, below: its comparisons read one
+	// value of the constant, and split up each would choose its own
+	// (`<:c> = 0 && <:c> = 1` read as true).
+	const bool whole = !n.find_top(is_child_temporal_quantifier<node>)
+		&& reads_free_constant<node>(fm, tr);
 	const auto& op = n[0];
 	auto sub = [&](size_t i, int_t at) {
 		return eval<node>(op.child(i), at, tr, memo);
@@ -78,7 +98,7 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 		}
 		return tv::open;
 	};
-	switch (op.get_type()) {
+	if (!whole) switch (op.get_type()) {
 	case tau::wff_neg: return tv_not(sub(0, t));
 	case tau::wff_and: {
 		tv v = tv::t;
@@ -143,21 +163,36 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// constraints read at step t
 	if (n.find_top(is_child_temporal_quantifier<node>)) return tv::open;
 	subtree_map<node, tref> m;
+	// a stream the trace has no row for: the formula may still be decided
+	// by the rest, a time constraint above all (`[t = 0] && o9[9] = <:c>`
+	// is false at step 1)
+	bool missing = false;
 	for (tref v : n.select_top(is_child<node, tau::io_var>)) {
 		const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
 			: t - get_io_var_shift<node>(v);
 		auto it = tr.values.find({ get_var_name<node>(v), at });
-		if (at < 0 || it == tr.values.end()) return tv::open;
+		if (at < 0 || it == tr.values.end()) { missing = true; continue; }
 		m[v] = tau::trim(it->second->get());
 	}
 	for (tref c : n.select_top(is<node, tau::constraint>))
 		m[c] = tau::trim(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
+	// the constants at the values the run chose
+	for (const auto& [c, v] : tr.constants) m[c] = v;
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
 	if (tau::get(ground).equals_T()) return tv::t;
 	if (tau::get(ground).equals_F()) return tv::f;
+	if (missing) return tv::open;
 	auto sat = is_non_temp_nso_satisfiable<node>(ground);
 	if (!sat.has_value()) return tv::open;
-	return sat.value() ? tv::t : tv::f;
+	if (!sat.value()) return tv::f;
+	// A constant without a value is one value for the whole run, not one
+	// per comparison: the part is true when it holds for every value,
+	// false when for none, and open otherwise.
+	if (!tau::get(ground).find_top(is_uconst<node>)) return tv::t;
+	auto refuted = is_non_temp_nso_satisfiable<node>(
+		tau::build_wff_neg(ground));
+	if (!refuted.has_value() || refuted.value()) return tv::open;
+	return tv::t;
 }
 
 // fm's value at step t of tr.
@@ -269,6 +304,16 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	if (tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
 	if (!spec) return r.with_value(std::nullopt);
+	// The run chose one value for each uninterpreted constant, and a
+	// comparison is read with it (eval_step). Left free, a constant was
+	// chosen anew in every comparison: `0 = <:c>` passed as satisfiable
+	// beside the conjunct `<:c> = 1`, and under a negated `once` that read
+	// as a violation of a specification the run keeps. The clauses and
+	// their start steps are taken from the formula as written: with the
+	// values substituted first, `(H [t = 0] || F (<:c> != 0)) &&
+	// G(<:c> = 0)` lost its future operator and its `H` was read at every
+	// step.
+	tr.constants = i.chosen_constants();
 	const bool has_future = tau::get(spec).find_top(
 		is_future_temporal_quantifier<node>) != nullptr;
 	trefs clauses = has_future ? get_cnf_wff_clauses<node>(spec)
