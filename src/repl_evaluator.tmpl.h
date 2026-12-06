@@ -1338,12 +1338,17 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	// --min and --max answer for the variables the user wrote: those of a
 	// point type are read from the argument as parsed, before a
 	// simplification removes one that nothing constrains (`x <= x`). A
-	// history entry is the formula it stores.
+	// history entry is the formula it stores, as stored: `value` is its
+	// folded form, where `x <= x` is T already.
 	const auto mode = get_solver_cmd_mode<node>(n.value());
 	tref written = n.value_tree().first();
 	while (tau::get(written).has_right_sibling())
 		written = tau::get(written).right_sibling();
-	if (tau::get(written).is(tau::history)) written = value;
+	if (tau::get(written).is(tau::history)) {
+		if (auto entry = history_retrieve(tt(written), true); entry)
+			written = entry.value().first->get();
+		else written = value;
+	}
 	size_t untyped_as = 0;
 	if (tref t = get_solver_cmd_type<node>(n.value())) {
 		const size_t id = get_ba_type_id<node>(t);
