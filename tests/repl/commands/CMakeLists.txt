@@ -101,6 +101,7 @@ include(test_repl-solver_cmd.cmake)
 # BA-type-id defect. Both fixed; see also the "lgrs" test in
 # tests/api/test_api-tref_api.cpp for the API-level view.
 include(test_repl-lgrs_cmd.cmake)
+include(test_repl-lgrs_trivial_equation.cmake)
 include(test_repl-normalize_cmd.cmake)
 include(test_repl-quantifier_under_temporal.cmake)
 include(test_repl-qelim_cmd.cmake)

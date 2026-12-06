@@ -1332,9 +1332,12 @@ struct api {
 		htref formula,
 		solver_mode mode = solver_mode::general);
 
-	/// Compute the Least General Recursive Solution (LGRS) for a
+	/// Compute the Least General Reproductive Solution (LGRS) for a
 	/// Boolean equation.  The equation must be a single bf_eq equality
-	/// with no non-Boolean operations.
+	/// with no non-Boolean operations, or a formula that folds to T or F:
+	/// T gets the identity on the free variables of the argument (each
+	/// mapped to itself; none when parsing folded it already), F gets
+	/// code::unsat.
 	/// @return A map from variables to their LGRS values, or a structured
 	///         error (code::unsat when no solution exists) on invalid input.
 	static result<std::map<std::string, std::string>> lgrs(
