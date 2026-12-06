@@ -1,7 +1,12 @@
-# cmake/tau-resolve.cmake
+# cmake/tau-shared-resolve.cmake
 #
-# Single source of truth for two build settings that CMake and scripts/devrc
-# both need to agree on:
+# Vendored from external/parser/cmake/tau-resolve.cmake, whose version
+# cmake/tau-shared-helpers.provenance.cmake records. The shell side,
+# external/parser/scripts/devrc, asks that parser copy. In the tau build,
+# cmake/tau-jobs.cmake replaces the TAU_BUILD_JOBS_RESOLVED computed here.
+#
+# Single source of truth for two build settings that CMake and devrc both
+# need to agree on:
 #
 #   TAU_BUILD_JOBS     -D  >  environment  >  auto
 #                       auto = min((cores + 1) / 2, available_MiB / TAU_BUILD_JOB_MEMORY_MB), min 1
@@ -25,17 +30,18 @@
 #
 # It also runs standalone as:
 #
-#   cmake -P cmake/tau-resolve.cmake <TAU_BUILD_JOBS|TAU_SHARED_PREFIX> [<requested>]
+#   cmake -P cmake/tau-shared-resolve.cmake <TAU_BUILD_JOBS|TAU_SHARED_PREFIX> [<requested>]
 #
 # which applies the same rule outside of a project() and prints the result -
-# and only the result - to stdout, so scripts/devrc can shell out to this
-# module instead of reimplementing the resolution rule in bash. <requested>
+# and only the result - to stdout, so devrc can shell out to the module
+# instead of reimplementing the resolution rule in bash. <requested>
 # plays the role the cache entry plays under CMake: pass the explicit value
 # if the caller has one (e.g. a -D from the command line), or omit it (or
 # pass "") for none. As with the cache entry above, an omitted/"" <requested>
 # is "nothing explicit requested" (fall through to the environment) while an
 # explicit "0" (a present 4th argv, distinguishable from a missing one -- see
-# scripts/devrc's _tau_resolve) means "auto, ignore the environment".
+# _tau_resolve in external/parser/scripts/dep-build) means "auto, ignore the
+# environment".
 
 include_guard(GLOBAL)
 
@@ -181,14 +187,14 @@ function(_tau_resolve_shared_prefix requested out_var)
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE)
-	# Standalone lookup for scripts/devrc. message() has no "plain stdout,
+	# Standalone lookup for devrc. message() has no "plain stdout,
 	# no prefix" mode: STATUS adds a leading "-- ", and every other mode
 	# writes to stderr. `cmake -E echo` is the only portable plain-stdout
 	# write. Do not use /dev/stdout here. A buildkit RUN step has no such
 	# device and the open fails.
 	if(CMAKE_ARGC LESS 4)
 		message(FATAL_ERROR
-			"usage: cmake -P tau-resolve.cmake <TAU_BUILD_JOBS|TAU_SHARED_PREFIX> [<requested>]")
+			"usage: cmake -P tau-shared-resolve.cmake <TAU_BUILD_JOBS|TAU_SHARED_PREFIX> [<requested>]")
 	endif()
 	set(_tau_resolve_var "${CMAKE_ARGV3}")
 	set(_tau_resolve_requested "${CMAKE_ARGV4}")
@@ -206,7 +212,7 @@ if(CMAKE_SCRIPT_MODE_FILE)
 	elseif(_tau_resolve_var STREQUAL "TAU_SHARED_PREFIX")
 		_tau_resolve_shared_prefix("${_tau_resolve_requested}" _tau_resolve_result)
 	else()
-		message(FATAL_ERROR "tau-resolve: unknown variable '${_tau_resolve_var}'")
+		message(FATAL_ERROR "tau-shared-resolve: unknown variable '${_tau_resolve_var}'")
 	endif()
 
 	execute_process(COMMAND "${CMAKE_COMMAND}" -E echo "${_tau_resolve_result}")

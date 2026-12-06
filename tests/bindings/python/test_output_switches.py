@@ -24,12 +24,14 @@ def lines_of_a_run(level):
 
 def test_severity():
 	assert "Temporal normalization" in lines_of_a_run("info")
+	assert "Temporal normalization" not in lines_of_a_run("warning")
 	assert "Temporal normalization" not in lines_of_a_run("error")
 
 def test_a_bad_severity_is_refused():
 	r = tau.set_severity("loud")
 	assert not r
 	assert r.report.has_error and "loud" in r.report.errors[0], r.report.errors
+	assert tau.set_severity("warning").value == "warning"
 	assert tau.set_severity("error").value == "error"
 
 def test_highlighting():

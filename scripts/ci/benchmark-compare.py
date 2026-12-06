@@ -133,9 +133,11 @@ def cpu_factors(series: list, min_records: int, neighbours: int) -> dict:
     each in commit order, newest first.
 
     The factor of a model is the median over its records of every series of
-    the record's proxy divided by the median proxy of the nearest `neighbours`
-    reference records on each side in the same series, so a drift of the code
-    over the window cancels and each ratio compares the same workload.
+    the record's proxy divided by the median proxy of the 2 * `neighbours`
+    reference records nearest to it in commit order in the same series, so
+    each ratio compares nearly the same code. Inside a series these records
+    usually lie on both sides of it, and a drift of the code over the window
+    mostly cancels; at either end of a series they lie on one side.
     """
     tables = [[r for r in ((i, cpu_of(e), proxy_of(e)) for i, e in enumerate(entries)) if r[2]]
               for entries in series]

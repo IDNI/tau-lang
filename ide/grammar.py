@@ -1,11 +1,12 @@
 """
-Tau Grammar Parser — extracts structure from parser/tau.tgf.
+The language as the IDE knows it: the tokens of highlighting and completion,
+and the grammar reference of the help panel.
 
-Provides:
-  - Keyword/operator/type/command lists derived from the grammar
-  - Production rules for each non-terminal
-  - Autocomplete suggestions based on grammar context
-  - Grammar documentation for help panel
+The REPL commands and their aliases are read from the cli_command production
+of parser/tau.tgf, and the type names from the descriptors of the algebras
+(src/boolean_algebras/<id>/*_descriptor.tmpl.h), when the server starts. The
+keywords, operators, fragments, production summaries and the one line on each
+command are written here by hand.
 """
 from __future__ import annotations
 
@@ -15,37 +16,24 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GRAMMAR_PATH = REPO_ROOT / "parser" / "tau.tgf"
-
-
-@dataclass
-class Production:
-    """A single grammar production alternative."""
-    lhs: str
-    pattern: str
-    label: str = ""
-    doc: str = ""
+ALGEBRAS_DIR = REPO_ROOT / "src" / "boolean_algebras"
 
 
 @dataclass
 class GrammarInfo:
-    """Structured information extracted from the TGF grammar."""
-    # Raw
-    productions: dict[str, list[Production]] = field(default_factory=dict)
+    """What the IDE knows of the language."""
     raw_text: str = ""
 
-    # Derived token sets (for highlighting and autocomplete)
+    # Token sets (for highlighting and autocomplete)
     keywords: list[str] = field(default_factory=list)
     temporal_ops: list[str] = field(default_factory=list)
     ctl_star_ops: list[str] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)
-    command_aliases: dict[str, list[str]] = field(default_factory=dict)
     types: list[str] = field(default_factory=list)
-    boolean_ops: list[str] = field(default_factory=list)
-    wff_ops: list[str] = field(default_factory=list)
-    bf_ops: list[str] = field(default_factory=list)
-    relational_ops: list[str] = field(default_factory=list)
+    wff_ops: list[tuple[str, str, str]] = field(default_factory=list)
+    bf_ops: list[tuple[str, str, str]] = field(default_factory=list)
+    relational_ops: list[tuple[str, str, str]] = field(default_factory=list)
     fragments: list[str] = field(default_factory=list)
-    options: list[str] = field(default_factory=list)
 
     # Production docs for help
     wff_productions: list[dict] = field(default_factory=list)
@@ -54,183 +42,167 @@ class GrammarInfo:
     constraint_productions: list[dict] = field(default_factory=list)
 
 
-def parse_grammar(path: Path | None = None) -> GrammarInfo:
-    """Parse the TGF grammar file and extract structured info."""
+def parse_grammar(path: Path | None = None,
+                  algebras: Path | None = None) -> GrammarInfo:
+    """What the IDE knows of the language, its commands read from the grammar
+    at @p path and its types from the algebras under @p algebras."""
     path = path or GRAMMAR_PATH
-    if not path.exists():
-        return GrammarInfo()
-
-    raw = path.read_text()
+    raw = path.read_text() if path.exists() else ""
     info = GrammarInfo(raw_text=raw)
-
-    # Parse productions
-    _parse_productions(raw, info)
-
-    # Extract token categories
-    _extract_keywords(info)
-    _extract_temporal_ops(info)
-    _extract_commands(info)
-    _extract_types(info)
-    _extract_operators(info)
-    _extract_fragments(info)
-
-    # Build production docs
+    _set_tokens(info)
+    for aliases, label in grammar_commands(raw):
+        primary = max(aliases, key=len)
+        info.commands.append(primary)
+        info.cli_productions.append({
+            "syntax": " | ".join(aliases),
+            "label": label,
+            "doc": COMMAND_DOCS.get(label,
+                                    f"See `help {primary}` in the REPL"),
+            "aliases": aliases,
+        })
+    info.types = algebra_type_names(algebras or ALGEBRAS_DIR)
     _build_production_docs(info)
-
     return info
 
 
-def _parse_productions(raw: str, info: GrammarInfo):
-    """Parse TGF production rules."""
-    # Remove comments (lines starting with #, but not inside strings)
-    lines = []
-    for line in raw.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("#") or stripped.startswith("@"):
-            continue
-        # Remove inline comments that aren't inside strings
-        if "#" in line and '"' not in line.split("#")[0]:
-            line = line.split("#")[0]
-        lines.append(line)
-
-    text = "\n".join(lines)
-
-    # Match productions: lhs => rhs .
-    # Productions can span multiple lines, ended by a lone '.'
-    prod_re = re.compile(
-        r"(\w+)(?:\[(\w+)\])?\s*=>\s*(.*?)\s*\.",
-        re.DOTALL,
-    )
-
-    for m in prod_re.finditer(text):
-        lhs = m.group(1)
-        variant = m.group(2) or ""
-        rhs = m.group(3).strip()
-
-        if lhs not in info.productions:
-            info.productions[lhs] = []
-
-        # Split alternatives by |
-        alternatives = _split_alternatives(rhs)
-        for alt in alternatives:
-            alt = alt.strip()
-            if not alt:
-                continue
-            # Extract label (: name at end)
-            label = ""
-            label_match = re.search(r":(\w+)\s*$", alt)
-            if label_match:
-                label = label_match.group(1)
-            key = f"{lhs}[{variant}]" if variant else lhs
-            info.productions.setdefault(key, []).append(
-                Production(lhs=key, pattern=alt, label=label)
-            )
-
-
-def _split_alternatives(rhs: str) -> list[str]:
-    """Split RHS by top-level | (not inside parens/quotes)."""
-    alts = []
+def production_alternatives(raw: str, name: str) -> list[str]:
+    """The alternatives of production @p name of the grammar text @p raw:
+    its body from `=>` to the `.` that ends it, comments dropped, split at
+    each `|` outside parentheses, brackets and quotes."""
+    m = re.search(rf"^{re.escape(name)}\s*=>", raw, re.M)
+    if not m:
+        return []
+    alternatives: list[str] = []
+    current: list[str] = []
     depth = 0
-    current = []
-    in_str = False
-    i = 0
-    while i < len(rhs):
-        c = rhs[i]
-        if c == '"' and (i == 0 or rhs[i - 1] != "\\"):
-            in_str = not in_str
-        elif not in_str:
-            if c in "([":
-                depth += 1
-            elif c in ")]":
-                depth -= 1
-            elif c == "|" and depth == 0:
-                alts.append("".join(current))
-                current = []
-                i += 1
+    quote = None
+    i = m.end()
+    while i < len(raw):
+        c = raw[i]
+        if quote:
+            if c == "\\":
+                current.append(raw[i:i + 2])
+                i += 2
                 continue
+            if c == quote:
+                quote = None
+        elif c in "\"'":
+            quote = c
+        elif c == "#":
+            i = raw.find("\n", i)
+            if i < 0:
+                break
+            continue
+        elif c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+        elif c == "|" and depth == 0:
+            alternatives.append("".join(current))
+            current = []
+            i += 1
+            continue
+        elif c == "." and depth == 0:
+            break
         current.append(c)
         i += 1
-    alts.append("".join(current))
-    return alts
+    alternatives.append("".join(current))
+    return [" ".join(a.split()) for a in alternatives if a.strip()]
 
 
-def _extract_keywords(info: GrammarInfo):
-    """Extract language keywords from grammar."""
+def grammar_commands(raw: str) -> list[tuple[list[str], str]]:
+    """The REPL commands of the grammar text @p raw: for each alternative of
+    cli_command that names its keyword (`:<name>_sym`), the keywords before
+    that name, in the grammar's order, and the alternative's `:<name>_cmd`
+    label."""
+    commands = []
+    for alternative in production_alternatives(raw, "cli_command"):
+        symbol = re.search(r":\w+_sym\b", alternative)
+        labels = re.findall(r":(\w+_cmd)\b", alternative)
+        if not symbol or not labels:
+            continue
+        aliases = re.findall(r'"([^"]+)"', alternative[:symbol.start()])
+        if aliases:
+            commands.append((aliases, labels[-1]))
+    return commands
+
+
+def algebra_type_names(algebras: Path) -> list[str]:
+    """The type names the descriptors of the algebras under @p algebras
+    declare (`type_name = "..."`), sorted; the template's excluded."""
+    names = set()
+    for descriptor in algebras.glob("*/*_descriptor.tmpl.h"):
+        if descriptor.parent.name.startswith("_"):
+            continue
+        m = re.search(r'\btype_name\s*=\s*"([^"]+)"', descriptor.read_text())
+        if m:
+            names.add(m.group(1))
+    return sorted(names)
+
+
+# One line on each REPL command, by the label of its alternative in the
+# cli_command production. A command without a line here points to the
+# REPL's help.
+COMMAND_DOCS = {
+    "quit_cmd": "Quit the REPL session",
+    "version_cmd": "Show Tau version",
+    "clear_cmd": "Clear the screen",
+    "help_cmd": "Show help (optionally for a specific command)",
+    "valid_cmd": "Check if a formula/spec is valid (tautology)",
+    "sat_cmd": "Check if a formula/spec is satisfiable",
+    "unsat_cmd": "Check if a formula/spec is unsatisfiable",
+    "realizable_cmd": "Check if a specification is realizable",
+    "unrealizable_cmd": "Check if a specification is unrealizable",
+    "unrealizable_core_cmd":
+        "Print a minimal unrealizable set of a specification's conjuncts",
+    "explain_cmd": "Explain why a specification is unrealizable",
+    "solve_cmd": "Find a satisfying assignment. Options: --min, --max, --<type>",
+    "lgrs_cmd": "Compute Least General Residual Solution",
+    "run_cmd": "Execute a specification (run the synthesis+interpreter pipeline)",
+    "stop_cmd": "Clear the stored run session",
+    "memory_cmd": "Print the run session's memory (variable-to-value map)",
+    "ltl_cmd": "Show the LTL skeleton of a specification",
+    "normalize_cmd": "Normalize a formula or specification",
+    "subst_cmd": "Substitute: subst <expr> [<from> / <to>]",
+    "inst_cmd": "Instantiate: inst <expr> [<var> / <value>]",
+    "dnf_cmd": "Convert to Disjunctive Normal Form",
+    "cnf_cmd": "Convert to Conjunctive Normal Form",
+    "nnf_cmd": "Convert to Negation Normal Form (push negations to atoms)",
+    "mnf_cmd": "Convert to Minterm Normal Form",
+    "onf_cmd": "Convert to Order Normal Form w.r.t. a variable: onf <var> <expr>",
+    "qelim_cmd": "Quantifier elimination",
+    "subformulas_cmd": "List the distinct subformulas of an expression, "
+                       "numbered from 1 in the order they appear",
+    "select_cmd": "Store a numbered subformula of an expression in the "
+                  "history: select <n> <expr>",
+    "whatis_cmd": "Inspect the type of a formula (wff, bf, spec, etc.)",
+    "explicit_cmd": "Write the start of each statement into a specification",
+    "explicit_valid_cmd": "Write the start of each statement into a "
+                          "specification, read as valid reads it",
+    "reset_cmd": "Reset the session: stop a run, clear the history, "
+                 "definitions, IO streams and caches, and free unused memory",
+    "fragment_cmd": "Switch grammar fragment: fragment ltl (default) or "
+                    "fragment ctl_star",
+    "get_cmd": "Get the current value of an option",
+    "set_cmd": "Set an option: set <name> <value>",
+    "enable_cmd": "Enable a boolean option",
+    "disable_cmd": "Disable a boolean option",
+    "toggle_cmd": "Toggle a boolean option",
+    "def_list_cmd": "List all defined recurrence relations and I/O defs",
+    "history_list_cmd": "Show the result history",
+}
+
+
+def _set_tokens(info: GrammarInfo):
+    """The keywords, operators and fragments, written by hand."""
     info.keywords = [
         "always", "sometimes", "all", "ex", "fall", "fex",
         "in", "out", "console", "file",
         "fallback", "first", "last",
     ]
-
-
-def _extract_temporal_ops(info: GrammarInfo):
-    """Extract temporal operators from wff productions."""
-    # LTL temporal ops
     info.temporal_ops = ["G", "F", "U", "R", "W", "S", "T"]
-    # CTL* operators
     info.ctl_star_ops = ["A", "E"]
 
-
-def _extract_commands(info: GrammarInfo):
-    """Extract CLI commands from grammar."""
-    info.commands = []
-    info.command_aliases = {}
-
-    # Parse cli_command productions for command names
-    command_patterns = [
-        (["q", "quit"], "quit_cmd", "Quit the REPL"),
-        (["v", "version"], "version_cmd", "Show version"),
-        (["c", "clear"], "clear_cmd", "Clear screen"),
-        (["h", "help"], "help_cmd", "Show help [topic]"),
-        (["valid"], "valid_cmd", "Check validity of formula/spec"),
-        (["sat"], "sat_cmd", "Check satisfiability"),
-        (["unsat"], "unsat_cmd", "Check unsatisfiability"),
-        (["solve"], "solve_cmd", "Find satisfying assignment"),
-        (["lgrs"], "lgrs_cmd", "Compute LGRS"),
-        (["r", "run"], "run_cmd", "Run a specification"),
-        (["ltl"], "ltl_cmd", "Show LTL skeleton"),
-        (["n", "normalize"], "normalize_cmd", "Normalize a formula/spec"),
-        (["s", "subst", "substitute"], "subst_cmd", "Substitute: subst <expr> [<from> / <to>]"),
-        (["i", "inst", "instantiate"], "inst_cmd", "Instantiate: inst <expr> [<var> / <val>]"),
-        (["dnf"], "dnf_cmd", "Convert to Disjunctive Normal Form"),
-        (["cnf"], "cnf_cmd", "Convert to Conjunctive Normal Form"),
-        (["nnf"], "nnf_cmd", "Convert to Negation Normal Form"),
-        (["mnf"], "mnf_cmd", "Convert to Minterm Normal Form"),
-        (["onf"], "onf_cmd", "Convert to Order Normal Form: onf <var> <expr>"),
-        (["qelim"], "qelim_cmd", "Quantifier elimination"),
-        (["subformulas"], "subformulas_cmd", "List the numbered subformulas of an expression"),
-        (["select"], "select_cmd", "Select a subformula: select <n> <expr>"),
-        (["whatis"], "whatis_cmd", "Type inspection"),
-        (["reset"], "reset_cmd", "Reset session"),
-        (["fragment"], "fragment_cmd", "Switch grammar fragment: fragment ltl | ctl_star"),
-        (["get"], "get_cmd", "Get option value"),
-        (["set"], "set_cmd", "Set option: set <name> <value>"),
-        (["enable"], "enable_cmd", "Enable boolean option"),
-        (["disable"], "disable_cmd", "Disable boolean option"),
-        (["toggle"], "toggle_cmd", "Toggle boolean option"),
-        (["defs", "definitions"], "def_list_cmd", "List all definitions"),
-        (["hist", "history"], "history_list_cmd", "Show command history"),
-    ]
-
-    for aliases, label, doc in command_patterns:
-        primary = aliases[-1]  # longest form
-        info.commands.append(primary)
-        info.command_aliases[primary] = aliases
-        # Add to productions with doc
-        if "cli_command" not in info.productions:
-            info.productions["cli_command"] = []
-        info.productions["cli_command"].append(
-            Production(lhs="cli_command", pattern=" | ".join(f'"{a}"' for a in aliases), label=label, doc=doc)
-        )
-
-
-def _extract_types(info: GrammarInfo):
-    """Extract known BA types."""
-    info.types = ["bv", "sbf", "qlt", "qint", "nlang", "tau"]
-
-
-def _extract_operators(info: GrammarInfo):
-    """Extract operators from grammar."""
     info.wff_ops = [
         ("->", "implication", "wff_imply"),
         ("<-", "reverse implication", "wff_rimply"),
@@ -275,14 +247,8 @@ def _extract_operators(info: GrammarInfo):
     info.fragments = ["ltl", "ctl_star", "ctl*"]
 
 
-def _extract_fragments(info: GrammarInfo):
-    """Extract grammar fragments (already set by _extract_operators, kept for clarity)."""
-    if not info.fragments:
-        info.fragments = ["ltl", "ctl_star", "ctl*"]
-
-
 def _build_production_docs(info: GrammarInfo):
-    """Build human-readable docs for each production category."""
+    """The production summaries of the help panel, written by hand."""
     info.wff_productions = [
         {"syntax": "(wff)", "label": "wff_parenthesis", "doc": "Parenthesized formula"},
         {"syntax": "sometimes wff / <> wff", "label": "wff_sometimes", "doc": "Eventually (diamond)"},
@@ -342,48 +308,6 @@ def _build_production_docs(info: GrammarInfo):
         {"syntax": "bf'", "label": "bf_neg", "doc": "Complement / negation"},
     ]
 
-    info.cli_productions = []
-    for aliases, label, doc in [
-        (["q", "quit"], "quit_cmd", "Quit the REPL session"),
-        (["v", "version"], "version_cmd", "Show Tau version"),
-        (["c", "clear"], "clear_cmd", "Clear the screen"),
-        (["h", "help"], "help_cmd", "Show help (optionally for a specific command)"),
-        (["valid"], "valid_cmd", "Check if a formula/spec is valid (tautology)"),
-        (["sat"], "sat_cmd", "Check if a formula/spec is satisfiable"),
-        (["unsat"], "unsat_cmd", "Check if a formula/spec is unsatisfiable"),
-        (["solve"], "solve_cmd", "Find a satisfying assignment. Options: --min, --max, --<type>"),
-        (["lgrs"], "lgrs_cmd", "Compute Least General Residual Solution"),
-        (["r", "run"], "run_cmd", "Execute a specification (run the synthesis+interpreter pipeline)"),
-        (["ltl"], "ltl_cmd", "Show the LTL skeleton of a specification"),
-        (["n", "normalize"], "normalize_cmd", "Normalize a formula or specification"),
-        (["s", "subst", "substitute"], "subst_cmd", "Substitute: subst <expr> [<from> / <to>]"),
-        (["i", "inst", "instantiate"], "inst_cmd", "Instantiate: inst <expr> [<var> / <value>]"),
-        (["dnf"], "dnf_cmd", "Convert to Disjunctive Normal Form"),
-        (["cnf"], "cnf_cmd", "Convert to Conjunctive Normal Form"),
-        (["nnf"], "nnf_cmd", "Convert to Negation Normal Form (push negations to atoms)"),
-        (["mnf"], "mnf_cmd", "Convert to Minterm Normal Form"),
-        (["onf"], "onf_cmd", "Convert to Order Normal Form w.r.t. a variable: onf <var> <expr>"),
-        (["qelim"], "qelim_cmd", "Quantifier elimination"),
-        (["subformulas"], "subformulas_cmd", "List the distinct subformulas of an expression, numbered from 1 in the order they appear"),
-        (["select"], "select_cmd", "Store a numbered subformula of an expression in the history: select <n> <expr>"),
-        (["whatis"], "whatis_cmd", "Inspect the type of a formula (wff, bf, spec, etc.)"),
-        (["reset"], "reset_cmd", "Reset the session: stop a run, clear the history, definitions, IO streams and caches, and free unused memory"),
-        (["fragment"], "fragment_cmd", "Switch grammar fragment: fragment ltl (default) or fragment ctl_star"),
-        (["get"], "get_cmd", "Get the current value of an option"),
-        (["set"], "set_cmd", "Set an option: set <name> <value>"),
-        (["enable"], "enable_cmd", "Enable a boolean option"),
-        (["disable"], "disable_cmd", "Disable a boolean option"),
-        (["toggle"], "toggle_cmd", "Toggle a boolean option"),
-        (["defs", "definitions"], "def_list_cmd", "List all defined recurrence relations and I/O defs"),
-        (["hist", "history"], "history_list_cmd", "Show the result history"),
-    ]:
-        info.cli_productions.append({
-            "syntax": " | ".join(aliases),
-            "label": label,
-            "doc": doc,
-            "aliases": aliases,
-        })
-
     info.constraint_productions = [
         {"syntax": "[var != num]", "label": "ctn_neq", "doc": "Constant-time not-equal constraint"},
         {"syntax": "[var = num]", "label": "ctn_eq", "doc": "Constant-time equality constraint"},
@@ -414,17 +338,17 @@ def grammar_to_autocomplete(info: GrammarInfo) -> list[dict]:
 
     # Temporal operators
     for op in info.temporal_ops:
-        entries.append({"label": op, "type": "temporal", "doc": f"LTL temporal operator"})
+        entries.append({"label": op, "type": "temporal", "doc": "LTL temporal operator"})
     for op in info.ctl_star_ops:
-        entries.append({"label": op, "type": "ctl_star", "doc": f"CTL* path quantifier"})
+        entries.append({"label": op, "type": "ctl_star", "doc": "CTL* path quantifier"})
 
     # Types
     for t in info.types:
-        entries.append({"label": t, "type": "type", "doc": f"Boolean Algebra type"})
+        entries.append({"label": t, "type": "type", "doc": "Boolean Algebra type"})
 
     # Fragments
     for f in info.fragments:
-        entries.append({"label": f, "type": "fragment", "doc": f"Grammar fragment"})
+        entries.append({"label": f, "type": "fragment", "doc": "Grammar fragment"})
 
     # Special constants
     entries.append({"label": "T", "type": "constant", "doc": "True (wff tautology)"})
