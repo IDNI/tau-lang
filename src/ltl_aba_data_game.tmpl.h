@@ -1139,6 +1139,8 @@ static std::optional<code_window> make_code_window(
 		if (i == w.conditions.size()) w.conditions.push_back(tau::geth(e));
 		return i;
 	};
+	// the modular streams whose comparisons read a constant bit by bit
+	std::set<size_t> bit_streams;
 	// A comparison that reads constants and no stream (`<:x> = {a}`, as
 	// the normalizer may write `o1 = <:x> && o1 = {a}`) has one truth value
 	// for the whole play: it is a condition itself (code_regions::eval).
@@ -1157,6 +1159,9 @@ static std::optional<code_window> make_code_window(
 			const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
 			if (!s.modular) continue;
 			if (s.modular > max_constant_bits) return fail();
+			for (tref v : vars)
+				if (size_t at = w.index.at(get_var_name<node>(v));
+					w.streams[at].modular) bit_streams.insert(at);
 			for (tref b : tau::get(c).select_all([](tref n) {
 				const auto& t = tau::get(n);
 				return t.is(tau::bf) && t.children_size() == 1
@@ -1178,6 +1183,18 @@ static std::optional<code_window> make_code_window(
 				w.constant_bits.emplace_back(tau::geth(b), std::move(bits));
 			}
 		}
+	// The bits of the constants come below every code variable, so a
+	// comparison over them grows with the product of the bits and the
+	// codes of the streams that read them: two bv[8] constants, or one read
+	// by three streams, took 30 to 90 s where the formula regions take 1 s.
+	// At most max_constant_bits bits in all, read by one stream; past that
+	// the window declines, as for a wider constant.
+	{
+		size_t bits = 0;
+		for (const auto& [_, bs] : w.constant_bits) bits += bs.size();
+		if (bits > max_constant_bits || bit_streams.size() > 1)
+			return fail();
+	}
 	// the conditions in the order of their printed form, which the
 	// variables of the BDD follow. For sbf a printed form follows the
 	// session, so this order is not a function of the text; it decides
@@ -1414,7 +1431,9 @@ struct code_regions {
 		if (w.has_order()) {
 			std::set<size_t> used;
 			for (uint32_t v : bdd.support(body)) {
-				if (v < w.code_vars()) continue;
+				// the relation variables only: the conditions on the
+				// constants come after them and read no point
+				if (v < w.code_vars() || v >= w.cond_var(0)) continue;
 				auto [p, q] = w.rel_points[(v - w.code_vars()) / 2];
 				if (chosen(p, k, inputs) || chosen(q, k, inputs))
 					used.insert(p), used.insert(q);
@@ -3061,7 +3080,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		if (x < w.code_vars()) {
 			const size_t at = x % w.block();
 			out.emplace_back(at % S, at / S);
-		} else {
+		} else if (x < w.cond_var(0)) {
+			// a condition on the constants reads no slot
 			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
 			for (size_t r : { p, q })
 				if (w.points[r].slot())
