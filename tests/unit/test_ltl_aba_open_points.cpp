@@ -725,6 +725,36 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		}
 	}
 
+	// A self-check that cannot start proves nothing. The stub answers the
+	// first two ltlsynt calls, which give the verdict (the strategy and the
+	// game of the capped data game), and refuses every later one, so the
+	// program the check makes has no strategy ("no strategy was
+	// synthesised"): realizable is UNKNOWN, saying the program could not be
+	// made. Before, the check found nothing and the verdict was T.
+	TEST_CASE("realizable is unknown when its check cannot make the program"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const char* refusing_after_two =
+			"#!/bin/sh\n"
+			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
+			"n=$((n + 1)); echo $n > @DIR@/count\n"
+			"[ $n -gt 2 ] && exit 2\n"
+			"exec @REAL_ltlsynt@ \"$@\"\n";
+		path_stubs stubs({{"ltlsynt", refusing_after_two}});
+		const size_t saved = api<node_t>::get_ltl_data_game_max_nodes();
+		api<node_t>::set_ltl_data_game_max_nodes(16);
+		auto rz = api<node_t>::realizable(std::string(
+			"G F (o81[t]:sbf = {a}:sbf) && G F (o81[t-1]:sbf = {b}:sbf)"));
+		api<node_t>::set_ltl_data_game_max_nodes(saved);
+		const std::string text = report_text(rz.report());
+		INFO(text);
+		const auto calls = read_lines(stubs.file("count"));
+		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
+		CHECK_FALSE(rz.has_value());
+		CHECK(text.find("UNKNOWN: the synthesized program could not be "
+			"made: ") != std::string::npos);
+	}
+
 	// A reset restarts the revised spec, so its fixed step stays at 6.
 	TEST_CASE("a revised data-game run keeps its fixed steps after reset"
 		* doctest::skip(!ltlsynt_available()))
