@@ -1309,6 +1309,17 @@ struct api {
 	static result<subtree_map<node, tref>> solve(
 		tref formula,
 		solver_mode mode = solver_mode::general);
+	/// Solve @p formula, a form of a formula whose variables of a point
+	/// type (qlt) were @p asked_points when it was written (see
+	/// point_variables). The minimum and maximum modes answer for these:
+	/// one that @p formula no longer has is bounded by nothing, and a
+	/// satisfiable formula then has no extreme solution
+	/// (code::solver_error). The two-argument overload takes them from
+	/// @p formula itself.
+	static result<subtree_map<node, tref>> solve(
+		tref formula,
+		solver_mode mode,
+		const trefs& asked_points);
 	/// @copydoc solve(const std::string&,solver_mode)
 	static result<std::map<htref, htref>> solve(
 		htref formula,

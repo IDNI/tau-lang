@@ -314,7 +314,9 @@ concept ba_has_bool_carrier_type = ba_has_descriptor_v<Node, BA>
 
 /// @brief @p BA decides a quantifier over its own theory for every value of
 /// the other variables, nullopt when that depends on them:
-/// `omcat_qe(var, body)`.
+/// `omcat_qe(var, body)`, body a conjunction under `ex var` or a
+/// wff_ex/wff_all node binding var itself. A binder of another variable at
+/// the top of body is one of its conjuncts, never the quantifier asked about.
 template <typename Node, typename BA>
 concept ba_has_omcat_qe = ba_has_descriptor_v<Node, BA>
 	&& requires(tref v, tref b) {
@@ -361,24 +363,6 @@ template <typename Node, typename BA>
 concept ba_has_literal_incomplete = ba_has_descriptor_v<Node, BA>
 	&& requires(const std::string& s) {
 		{ ba_descriptor<BA, Node>::literal_incomplete(s) }
-			-> std::convertible_to<bool>; };
-
-/**
- * @brief `true` when @p BA can tell whether a constant is exact.
- *
- * Optional capability: a constant whose value depends on an unknown part (qlt's
- * named endpoints) may be an over-approximation, and folding two constants
- * into such a value would decide comparisons the operands do not decide. Core
- * keeps the operation as a term when `exact_constant` answers false, and leaves
- * the comparison of such a constant with 0 or 1 to the owner's `=`/`!=` hooks,
- * keeping it when they decline. Probed at
- * the point of use, like `print_constant`; absent means every constant is
- * exact.
- */
-template <typename Node, typename BA>
-concept ba_has_exact_constant = ba_has_descriptor_v<Node, BA>
-	&& requires(const BA& x) {
-		{ ba_descriptor<BA, Node>::exact_constant(x) }
 			-> std::convertible_to<bool>; };
 
 /// @brief @p BA renders a constant for Tau when its own `operator<<` does not:

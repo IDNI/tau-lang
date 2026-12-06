@@ -490,8 +490,19 @@ htref tree<node>::geth(const tree& n) {
 //------------------------------------------------------------------------------
 // creation with tref childs
 
+// A constant node is a pool id under a type, and a node value takes any
+// pair: every node the tree makes passes here (get_raw, get, replace_value),
+// and a pair the pool would not have interned is no node (nullptr), in every
+// build. The id of a qint interval under qlt printed as a qlt set.
+template <NodeType node>
+static bool constant_node_fits(const node& v) {
+	return v.nt != tree<node>::ba_constant || v.data == 0
+		|| ba_constants<node>::fits(v.get_ba_constant_id(), v.ba_type);
+}
+
 template <NodeType node>
 tref tree<node>::get_raw(const node& v, const tref* ch, size_t len, tref r) {
+	if (!constant_node_fits<node>(v)) return nullptr;
 	return base_t::get_raw(v, ch, len, r);
 }
 
@@ -512,6 +523,7 @@ tref tree<node>::get(const node& v, tref ch1, tref ch2) {
 
 template <NodeType node>
 tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
+	if (!constant_node_fits<node>(v)) return nullptr;
 	auto get_type = [](const node& n, const tref* ch, size_t len) -> size_t {
 		if (n.ba_type != 0) return n.ba_type;
 		// Short-circuit on first non-zero child type
@@ -547,6 +559,7 @@ tref tree<node>::get(tref n, tref r) {
 
 template <NodeType node>
 tref tree<node>::replace_value(const node& v) const {
+	if (!constant_node_fits<node>(v)) return nullptr;
 	return base_t::replace_value(v);
 }
 
@@ -688,6 +701,16 @@ tref tree<node>::get_integer(int_t n) {
 
 // constants
 
+// The error of a constant the pool refused for the type @p ba_type_id
+// (ba_constant_fits_type), in @p r.
+template <NodeType node>
+result<tref> not_a_value_of_type(result<tref>& r, size_t ba_type_id) {
+	auto nm = r.merge_take(ba_types<node>::name(ba_type_id));
+	return r.with_error(code::type_error,
+		"the constant is not a value of its type",
+		{{label::type_name, nm.value_or(std::string())}});
+}
+
 template <NodeType node>
 tref tree<node>::get_ba_constant(const constant& constant, tref type_tree)
 {
@@ -730,6 +753,7 @@ result<tref> tree<node>::get_ba_constant_from_source(
 			 {label::expected, std::string(node::ba::types_joined())}});
 	}
 	tref value = get_ba_constant(cnst->first, type_tree);
+	if (!value) return not_a_value_of_type<node>(r, ba_type_id);
 	return r.with_value(value);
 }
 
@@ -737,7 +761,11 @@ template <NodeType node>
 result<tref> tree<node>::get_ba_constant(size_t constant_id, size_t ba_type_id) {
 	result<tref> r;
 	TAU_TRY(constant c, ba_constants<node>::get(constant_id));
-	return r.with_value(get_ba_constant(c, ba_type_id));
+	// the pool refuses a constant its type does not hold: a qint
+	// interval's id given the type qlt is no qlt value
+	tref value = get_ba_constant(c, ba_type_id);
+	if (!value) return not_a_value_of_type<node>(r, ba_type_id);
+	return r.with_value(value);
 }
 
 template <NodeType node>

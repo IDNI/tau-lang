@@ -601,33 +601,23 @@ TEST_SUITE("fold_trivial_quantifiers boolean identities") {
 }
 
 #ifdef TAU_PACK_HAS_BA_QLT
-TEST_SUITE("normalize_atomic_formula_operators on a partial order") {
+TEST_SUITE("normalize_atomic_formula_operators on a dense order") {
 
-	// `>=`, `!>=` and `!>` against a qlt set constant, built without the
-	// hooks (which swap the operands at construction), become `<=` and `<`
-	// atoms with the operands swapped.
-	TEST_CASE("greater-than forms against a set constant are swapped") {
-		tref le = get_nso_rr("x:qlt <= {(0, 1)}:qlt.").value().main->get();
+	// qlt values are points, so the order is total: `x >= k` is the
+	// negation of `x < k`, as for any total order.
+	TEST_CASE("greater-than forms against a point are negations") {
+		tref le = get_nso_rr("x:qlt <= {1/2}:qlt.").value().main->get();
 		REQUIRE( tau::get(le).child_is(tau::bf_lteq) );
 		tref x = tau::get(le)[0].first(), k = tau::get(le)[0].second();
-		tref gteq, ngteq, ngt;
+		tref gteq;
 		{
 			use_hooks_guard<node_t> hooks_off(false);
 			gteq = tau::get(tau::wff, tau::get(tau::bf_gteq, { x, k }));
-			ngteq = tau::get(tau::wff, tau::get(tau::bf_ngteq, { x, k }));
-			ngt = tau::get(tau::wff, tau::get(tau::bf_ngt, { x, k }));
 		}
 		tref r1 = normalize_atomic_formula_operators<node_t>(gteq);
 		INFO( tau::get(r1).to_str() );
-		CHECK( tau::get(r1).child_is(tau::bf_lteq) );
-		CHECK( tau::get(tau::get(r1)[0].first()).to_str()
-			== tau::get(k).to_str() );
-		for (tref fm : { ngteq, ngt }) {
-			tref res = normalize_atomic_formula_operators<node_t>(fm);
-			CHECK( res != fm );
-			CHECK( !tau::get(res).find_top(is<node_t, tau::bf_ngteq>) );
-			CHECK( !tau::get(res).find_top(is<node_t, tau::bf_ngt>) );
-		}
+		CHECK( tau::get(r1).child_is(tau::wff_neg) );
+		CHECK( tau::get(r1).find_top(is<node_t, tau::bf_lt>) != nullptr );
 	}
 }
 #endif // TAU_PACK_HAS_BA_QLT
