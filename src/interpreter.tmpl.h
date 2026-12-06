@@ -1184,9 +1184,8 @@ static tref block_left_reading_constant(tref spec) {
 
 // THE ONE PLACE a run chooses the values of its uninterpreted constants:
 // at setup from the condition the game is won for or some clause of a
-// safety specification is executable under (make_interpreter), for a part
-// of a revision from its constraints (get_executable_spec), and for a
-// constant an input names first (choose_constant_at_first_sight).
+// safety specification is executable under (make_interpreter), and for a
+// part of a revision from its constraints (get_executable_spec).
 //
 // The values are the least model of @p cond (Ohad's suggestion, 3
 // December: solve, not search; the rule for which model, 6 December, taken
@@ -1198,16 +1197,24 @@ static tref block_left_reading_constant(tref spec) {
 // its type with which @p cond stays satisfiable, given the values taken
 // before it:
 // - a bitvector: the least number (found by satisfiability of `c <= k`,
-//   doubling k and then halving the interval);
-// - a rational (a dense order): the value Tau's solver gives, its simplest
-//   point, as `solve --min` reads qlt;
+//   doubling k and then halving the interval; from 2^63 on, bit by bit
+//   from the top, at any width);
+// - a rational (a dense order): the simplest point (the least
+//   denominator, then the least magnitude) of the values c can take with
+//   the constants after it still free: the endpoints of the constants of
+//   the condition cut the order into cells, every point of a cell gives the
+//   condition the same truth, and the first cell's point, simplest first,
+//   with which the condition stays satisfiable is that point
+//   (pack_dense_order_candidates);
 // - sbf, tau and every other type, which have no order of their values:
 //   the type's zero; when the zero does not meet @p cond, the one value
 //   @p cond leaves the constant, if it leaves one; else the run is refused
 //   (UNKNOWN), until such a type has a canonical order of its values.
 // A constant @p cond does not read takes the type's zero ({0} of a dense
 // order). The values are then checked: @p cond with all of them in it
-// must be true. No form a session prints or orders decides a value.
+// must be true. No form a session prints or orders decides a value. Where
+// Tau cannot decide whether a value meets @p cond, the run is refused
+// (UNKNOWN), never given another value.
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
@@ -1247,9 +1254,11 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		.splitter_one = node::ba::splitter_one(tau_type<node>()),
 		.mode = solver_mode::general
 	};
-	auto sat = [](tref fm) {
+	// whether @p fm is satisfiable; nullopt when Tau cannot decide it
+	auto sat = [](tref fm) -> std::optional<bool> {
 		auto s = is_non_temp_nso_satisfiable<node>(fm);
-		return s.has_value() && s.value();
+		if (!s.has_value()) return std::nullopt;
+		return s.value();
 	};
 	auto with = [](tref fm, tref c, tref v) {
 		return rewriter::replace<node>(fm,
@@ -1259,6 +1268,10 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		return r.with_error(code::solver_error,
 			"UNKNOWN: " + why + "; the run is refused",
 			{{label::value, name_of(c)}});
+	};
+	auto undecided = [&](tref c) {
+		return refused(c, "whether a value of an uninterpreted constant "
+			"meets the condition it is chosen from could not be decided");
 	};
 	// a bitvector type, by its name (`:bv[n]`, the colon is optional)
 	auto is_bitvector = [](size_t tid) {
@@ -1278,58 +1291,117 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	};
 	subtree_map<node, tref> model;
 	tref cur = cond ? cond : tau::_T();
-	if (!tau::get(cur).equals_T() && !sat(cur))
-		return r.with_error(code::solver_error,
+	if (!tau::get(cur).equals_T()) {
+		auto some = sat(cur);
+		if (!some) return r.with_error(code::solver_error,
+			"UNKNOWN: whether some values of the uninterpreted constants "
+			"meet the condition they are chosen from could not be "
+			"decided; the run is refused");
+		if (!*some) return r.with_error(code::solver_error,
 			"UNKNOWN: no values of the uninterpreted constants meet the "
 			"condition they are chosen from; the run is refused");
+	}
 	for (tref c : order) {
 		const size_t tid = tau::get(c).get_ba_type();
 		tref zero = typed_default_constant<node>(tid);
 		tref value = nullptr;
+		// whether the zero of the type meets the condition
+		std::optional<bool> zero_meets = false;
+		if (zero && present(cur, c)) zero_meets = sat(with(cur, c, zero));
+		if (!zero_meets) return undecided(c);
 		if (!present(cur, c)) value = zero;
 		else if (is_bitvector(tid)) {
 			// the least number: c <= lo is unsatisfiable, c <= hi is not
-			auto at_most = [&](size_t k) -> std::optional<bool> {
-				tref kv = pack_value_constant<node>(tid, k);
+			auto at_most_bound = [&](tref kv) -> std::optional<bool> {
 				if (!kv) return std::nullopt;
 				return sat(tau::build_wff_and(cur,
 					tau::build_bf_lteq(c, kv)));
 			};
-			if (zero && sat(with(cur, c, zero))) value = zero;
+			auto at_most = [&](size_t k) {
+				return at_most_bound(pack_value_constant<node>(tid, k));
+			};
+			if (*zero_meets) value = zero;
 			else {
 				size_t lo = 0, hi = 1;
+				bool wide = false;
 				for (;;) {
 					auto ok = at_most(hi);
 					if (!ok) return refused(c, "the least value of a "
 						"bitvector constant could not be found");
 					if (*ok) break;
 					lo = hi;
-					if (hi > (SIZE_MAX >> 1)) return refused(c, "the least "
-						"value of a bitvector constant is out of range");
+					if (hi > (SIZE_MAX >> 1)) { wide = true; break; }
 					hi = hi * 2 + 1;
 				}
-				while (hi - lo > 1) {
-					const size_t mid = lo + (hi - lo) / 2;
-					auto ok = at_most(mid);
-					if (!ok) return refused(c, "the least value of a "
+				if (!wide) {
+					while (hi - lo > 1) {
+						const size_t mid = lo + (hi - lo) / 2;
+						auto ok = at_most(mid);
+						if (!ok) return refused(c, "the least value of "
+							"a bitvector constant could not be found");
+						(*ok ? hi : lo) = mid;
+					}
+					value = pack_value_constant<node>(tid, hi);
+				} else {
+					// 2^63 or more: bit by bit from the top, each bound
+					// written in hexadecimal (`#x`), at any width. Bit i
+					// of the least value is clear when c <= (the bits
+					// found above i, bit i clear, every bit below set).
+					const size_t w = pack_modular_width<node>(tid);
+					auto bound = [&](const std::vector<bool>& bits)
+						-> tref
+					{
+						std::string hex;
+						for (size_t d = (bits.size() + 3) / 4; d-- > 0; ) {
+							unsigned x = 0;
+							for (size_t j = 0; j < 4; ++j)
+								if (4 * d + j < bits.size()
+									&& bits[4 * d + j]) x |= 1u << j;
+							if (hex.empty() && x == 0 && d > 0) continue;
+							hex += "0123456789abcdef"[x];
+						}
+						auto k = tau::get_ba_constant("#x" + hex,
+							get_ba_type_tree<node>(tid));
+						if (!k.has_value() || !k.value()) return nullptr;
+						return as_bf(k.value());
+					};
+					if (!w) return refused(c, "the least value of a "
 						"bitvector constant could not be found");
-					(*ok ? hi : lo) = mid;
+					std::vector<bool> bits(w, false);
+					for (size_t i = w; i-- > 0; ) {
+						std::vector<bool> b = bits;
+						for (size_t j = 0; j < i; ++j) b[j] = true;
+						auto ok = at_most_bound(bound(b));
+						if (!ok) return refused(c, "the least value of "
+							"a bitvector constant could not be found");
+						if (!*ok) bits[i] = true;
+					}
+					value = bound(bits);
 				}
-				value = pack_value_constant<node>(tid, hi);
 			}
 		} else if (pack_type_is_dense_order<node>(tid)) {
-			// the solver's simplest point
-			value = solved_value(cur, c);
-			if (value && !is_point_term<node>(tid, value)) value = nullptr;
-			if (!value) return refused(c, "Tau's solver gives no rational "
-				"point for an uninterpreted constant");
+			// the simplest point of the values c can take, the constants
+			// after it still free: the first candidate, simplest first,
+			// with which the condition stays satisfiable
+			auto candidates = pack_dense_order_candidates<node>(tid, cur);
+			if (!candidates) return refused(c, "the points an "
+				"uninterpreted constant of a dense order can take could "
+				"not be listed");
+			for (tref p : *candidates) {
+				auto ok = sat(with(cur, c, p));
+				if (!ok) return undecided(c);
+				if (*ok) { value = p; break; }
+			}
 		} else {
 			// no order of the values: the zero, else the one value left
-			if (zero && sat(with(cur, c, zero))) value = zero;
+			if (*zero_meets) value = zero;
 			else {
 				tref v = solved_value(cur, c);
-				if (!v || sat(tau::build_wff_and(cur,
-						tau::build_bf_neq(c, v))))
+				std::optional<bool> other = true;
+				if (v) other = sat(tau::build_wff_and(cur,
+					tau::build_bf_neq(c, v)));
+				if (!other) return undecided(c);
+				if (!v || *other)
 					return refused(c, "the condition does not let an "
 						"uninterpreted constant take its type's zero, and "
 						"its values have no order to choose the least of "
@@ -1337,7 +1409,10 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				value = v;
 			}
 		}
-		if (!value || !sat(with(cur, c, value)))
+		std::optional<bool> meets = false;
+		if (value) meets = sat(with(cur, c, value));
+		if (!meets) return undecided(c);
+		if (!*meets)
 			return refused(c, "no value of an uninterpreted constant "
 				"meets the condition it is chosen from");
 		model.emplace(c, value);
@@ -3988,14 +4063,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	LOG_DEBUG << "Constraints on the uninterpreted constants: "
 		<< LOG_FM(constraints);
 	if (!tau::get(constraints).equals_T()) {
-		// setting proper options for the solver
-		solver_options options = {
-			.splitter_one = node::ba::splitter_one(
-				tau_type<node>()),
-			.mode = solver_mode::general
-		};
 		auto sc = r.open("solve_uninterpreted_constants");
-		(void)options;
 		// the chooser's refusal (UNKNOWN) is kept as it is: the run says
 		// why, rather than calling the specification unsatisfiable
 		TAU_TRY(auto values, choose_constant_values<node>(constraints,
@@ -4283,9 +4351,46 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 	if (!fm) return {};
 	for (const auto& [read, text] : run_input_texts_)
 		if (tau::subtree_equals(read->get(), fm)) return { text->get() };
-	// The update reaches here through the update stream, rewritten (an
-	// always around it, its parts reordered): the inputs that name one of
-	// its constants are its sources.
+	// The update reaches here through the update stream: the value the
+	// step wrote to u, which the solver built again (its parts in another
+	// order, an always around them), so not the tree of the input it came
+	// from. The input it came from has the same comparisons: the same kind
+	// of atom over the same streams and constants, as many times. The
+	// latest such input read is taken. (Taking every input that names one
+	// of its constants let another input's text decide the order of its
+	// values; review 4 of the named values.)
+	using shape = std::tuple<size_t, std::vector<std::string>,
+		std::vector<std::string>>;
+	auto shapes = [](tref f) {
+		std::vector<shape> out;
+		for (tref a : tau::get(f).select_all(is_atomic_fm<node>)) {
+			std::vector<std::string> streams, consts;
+			for (tref v : tau::get(a).select_all(
+				is_child<node, tau::io_var>))
+				streams.push_back(get_var_name<node>(v));
+			for (tref u : tau::get(a).select_all(is_uconst<node>))
+				consts.push_back(tau::get(u).get_string());
+			std::ranges::sort(streams);
+			std::ranges::sort(consts);
+			out.emplace_back((size_t) tau::get(a).value.nt,
+				std::move(streams), std::move(consts));
+		}
+		std::ranges::sort(out);
+		return out;
+	};
+	if (const auto fm_shapes = shapes(fm); !fm_shapes.empty())
+		for (auto it = run_input_texts_.rbegin();
+			it != run_input_texts_.rend(); ++it)
+			if (shapes(it->first->get()) == fm_shapes) {
+				LOG_DEBUG << "The update's text: the input "
+					<< LOG_FM(it->first->get());
+				return { it->second->get() };
+			}
+	LOG_DEBUG << "No input has the comparisons of the update "
+		<< LOG_FM(fm) << "; its constants take the order of the inputs "
+		"that name them";
+	// An update built from several inputs: the inputs that name one of its
+	// constants are its sources, in the order they were read.
 	std::set<std::string> names;
 	for (tref u : tau::get(fm).select_all(is_uconst<node>))
 		names.insert(tau::get(u).get_string());
@@ -5671,8 +5776,12 @@ result<bool> interpreter<node>::update(tref update) {
 	// below can fail and leave the interpreter half-updated.
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
-	// the constants the update brought, printed in the order of the text
-	for (const std::string& name : constants_in_text_order<node>(update))
+	// the constants the update brought, printed in the order of its text
+	// (the texts its values were chosen from, plan_update)
+	trefs update_texts = input_texts_of(update);
+	update_texts.push_back(update);
+	for (const std::string& name
+		: constants_in_text_order<node>(update_texts))
 		if (std::ranges::find(constant_order_, name)
 			== constant_order_.end()) constant_order_.push_back(name);
 	if (!plan->constants.empty()) {
