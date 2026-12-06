@@ -2,8 +2,8 @@ name: Test Release
 
 # Only a push to devel and the nightly run start it by themselves; any other
 # branch runs it by hand. Every tier (the guard job) builds every platform and
-# pack: a push to devel, a manual run, and the nightly run of devel when it
-# changed. Every tier runs the slow tests. Test Debug
+# pack: a push to devel, a manual run, and the nightly run of devel when no
+# Test Release run has tested its head. Every tier runs the slow tests. Test Debug
 # (test-debug.yml) calls this workflow with build_type debug: every job of
 # the full tier, each with its debug preset.
 on:
@@ -120,24 +120,16 @@ jobs:
         with:
           sparse-checkout: scripts/ci
 
-      # devel: a push to devel; full: a manual run, or the nightly run when
-      # devel changed in the last day; skip: a nightly run with nothing new.
+      # devel: a push to devel; full: a manual run, or the nightly run when no
+      # Test Release run has tested the head of devel; skip: a nightly run of
+      # a head that a run has tested (scripts/ci/test-release-tier.sh).
       - name: Choose the tier
         id: tier
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          case "${{ github.event_name }}" in
-            push)
-              tier=devel ;;
-            schedule)
-              since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
-              date="$(gh api "repos/${{ github.repository }}/commits/devel" --jq .commit.committer.date)"
-              if [[ "$date" > "$since" ]]; then tier=full; else tier=skip; fi ;;
-            *) tier=full ;;
-          esac
-          echo "tier ${tier}"
-          echo "tier=${tier}" >> "$GITHUB_OUTPUT"
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: scripts/ci/test-release-tier.sh
 
       # The nightly run starts again as a manual run of devel that carries
       # nightly, so its name holds the commit message. A run that Test Debug
