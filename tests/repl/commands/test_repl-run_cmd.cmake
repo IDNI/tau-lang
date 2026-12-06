@@ -678,8 +678,8 @@ add_repl_test(run_cmd-warm_up_tautology_sometimes
 add_repl_test(run_cmd-two_outputs_share_an_input_value
 	"i1:tau := in file(\\\"${TF}/tau-xyz_disjunction-length_1.in\\\"). o1:tau := out console. o2:tau := out console. run 1 steps (always (i1[t] = o2[t])) && (sometimes (i1[t] = o1[t]))."
 	"o1\\[0\\] := .*<:x>.*o2\\[0\\] := .*<:x>" REQUIRES ltlsynt hostfs)
-# The values of this run grow with every step; past maxconstantsize the solver
-# gives up with a message instead of overflowing the stack.
+# The values of this run grow with every step; past the option
+# `max-constant-size` the solver gives up with a message instead of overflowing the stack.
 add_repl_test(run_cmd-value_past_constant_size_budget
 	"i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
 	"o1\\[6\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
