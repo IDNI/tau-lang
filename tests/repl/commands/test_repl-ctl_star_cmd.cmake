@@ -74,6 +74,12 @@ add_repl_test(ctl_star-sat_semneg_realizable_body
 # a past-free -ψ under a temporal operator is the same constant
 add_repl_test(ctl_star-sat_semneg_under_G
 	"fragment ctl_star. sat G (-(F i1[t] = 1))" ": T" REQUIRES ltlsynt)
+# an update -ψ whose ψ is realizable reduces to F: the run keeps its
+# specification and says why
+add_multiline_repl_test(ctl_star-semneg_update_reduces_to_f
+	"the update reduces to F; no update was performed"
+	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nF.\\n-(always o1[t]:sbf = 0).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|below 0|Updated specification")
 add_repl_test(ctl_star-sat_always_A_output
 	"fragment ctl_star. sat always (A (o1[t] = 1))" ": T")
 # unsound placements are refused with a diagnostic, not answered

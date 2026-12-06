@@ -256,8 +256,8 @@ inline std::uint64_t nt_hash_of_name(const std::string& nm) {
 }
 
 // Nonterminal hashed by NAME (cached per id), not by id: a regen renumbers
-// ids, which permutes node ordering and re-rolls anti-prenexing's cost
-// (#414). Same reason ba_types::name_hash hashes the type name below.
+// ids, which permutes node ordering and re-rolls anti-prenexing's cost.
+// Same reason ba_types::name_hash hashes the type name below.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static std::uint64_t nt_name_hash(size_t nt) {
@@ -332,9 +332,10 @@ uint64_t node<BAs...>::hashit() const {
 		// A ba_constant payload is a pool index; ba_constants uses size_t.
 		hash_ba_constant_data<BAs...>(seed, get_ba_constant_id());
 	}
-	// Get string from pool
+	// A pooled string hashes by its text, through tau_string_hash like the
+	// names of nonterminals and types.
 	else if (tree<node>::is_string_nt(nt)) {
-		hash_combine(seed, dict(get_string_id()));
+		hash_combine(seed, tau_string_hash(dict(get_string_id())));
 	}
 	else hash_combine(seed, static_cast<std::uint64_t>(data));
 	return seed;

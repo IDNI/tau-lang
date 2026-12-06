@@ -26,7 +26,9 @@
 //   reported, never asserted. A compile_spec refusal is a real check: the
 //   CLI run must also show no console-stream output. An artifact that runs
 //   successfully but prints no console-stream line is a real failure -- the
-//   one artifact shape is always stream-based.
+//   one artifact shape is always stream-based. TAU_CODEGEN_PARITY_ONLY
+//   names the fixtures to compare; ctest compares a few, one test each
+//   (test_codegen_run_parity-* of tests/CMakeLists.txt).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -107,6 +109,10 @@ std::vector<stdfs::path> filter_parity_only(std::vector<stdfs::path> fixtures) {
 			[&](const stdfs::path& p) { return p.stem().string() == name; });
 		REQUIRE_MESSAGE(it != fixtures.end(),
 			"TAU_CODEGEN_PARITY_ONLY: no fixture named \"" << name << "\"");
+		// a run of only excluded fixtures would compare nothing and pass
+		REQUIRE_MESSAGE(std::find(excluded_fixtures.begin(),
+			excluded_fixtures.end(), name) == excluded_fixtures.end(),
+			"TAU_CODEGEN_PARITY_ONLY: \"" << name << "\" is excluded");
 		kept.push_back(*it);
 	}
 	return kept;
@@ -539,12 +545,10 @@ TEST_SUITE("codegen_parity") {
 				"per case)");
 			return;
 		}
+		// the switch asks for the comparison, so a missing CLI fails it
 		auto tau_exe = resolve_tau_exe();
-		if (!tau_exe) {
-			MESSAGE("tau CLI binary not found (build a *-tau/*-all preset, "
-				"or set TAU_CODEGEN_TAU_EXE); skipping");
-			return;
-		}
+		REQUIRE_MESSAGE(tau_exe.has_value(), "tau CLI binary not found "
+			"(build a *-tau/*-all preset, or set TAU_CODEGEN_TAU_EXE)");
 		auto dir = codegen_specs_dir();
 		REQUIRE_MESSAGE(dir.has_value(), "codegen_specs directory not found");
 		auto fixtures = filter_parity_only(discover_fixtures(*dir));
@@ -687,11 +691,8 @@ TEST_SUITE("codegen_parity") {
 			return;
 		}
 		auto tau_exe = resolve_tau_exe();
-		if (!tau_exe) {
-			MESSAGE("tau CLI binary not found (build a *-tau/*-all preset, "
-				"or set TAU_CODEGEN_TAU_EXE); skipping");
-			return;
-		}
+		REQUIRE_MESSAGE(tau_exe.has_value(), "tau CLI binary not found "
+			"(build a *-tau/*-all preset, or set TAU_CODEGEN_TAU_EXE)");
 		auto dir = codegen_specs_dir();
 		REQUIRE_MESSAGE(dir.has_value(), "codegen_specs directory not found");
 		const std::string name = "ltl_lookback_under_eventuality";

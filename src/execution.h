@@ -101,9 +101,9 @@ struct repeat_each {
 /// match at once and applies the whole rule set, so a call chain of depth k
 /// collapses in O(k) rounds at worst. A namespace-level global (not a
 /// `repeat_all` member) because `repeat_all` is templated on the step type —
-/// a member would be one knob per instantiation. Set via
-/// `--max-rewrite-rounds`, REPL `rewriterounds`, or
-/// `api::set_max_rewrite_rounds`.
+/// a member would be one knob per instantiation. Set via the option
+/// `max-rewrite-rounds` (`--max-rewrite-rounds`, `set max-rewrite-rounds`,
+/// `TAU_MAX_REWRITE_ROUNDS`) or `api::set_max_rewrite_rounds`.
 inline size_t max_rewrite_rounds = 0;
 
 /// Cap on definition expansion passes, both the rounds of `nso_rr_apply` and
@@ -111,8 +111,9 @@ inline size_t max_rewrite_rounds = 0;
 /// A real definition set settles in a handful of passes — each pass unfolds
 /// every applicable definition at every position at once — and oscillation is
 /// caught by a visited set regardless, so only an ever-growing expansion is
-/// unbounded when unlimited. Runtime parameter by policy: set via
-/// `--max-def-passes`, REPL `defpasses`, or `api::set_max_def_passes`.
+/// unbounded when unlimited. Runtime parameter by policy: set via the option
+/// `max-def-passes` (`--max-def-passes`, `set max-def-passes`,
+/// `TAU_MAX_DEF_PASSES`) or `api::set_max_def_passes`.
 inline size_t max_def_passes = 0;
 
 /// The error of a definition expansion that reaches `max_def_passes`.
