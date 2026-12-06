@@ -148,7 +148,7 @@ set(TAU_STORE_KEEP "2" CACHE STRING
 	"Store entries to keep per dependency and variant (target, compiler, flags), by last use (0 disables eviction)")
 
 option(PARSER_MEASURE              "Measure parser performance"            OFF)
-option(TAU_CACHE                   "Cache costly computations"             OFF)
+option(TAU_CACHE                   "Cache costly computations"             ON)
 option(TAU_USE_PORTABLE_HASH       "Hash strings with MurmurHash64A, the same on every platform" ON)
 option(TAU_LOG_LINES               "Log file and line numbers"             OFF)
 option(TAU_LOG_LINE_PATHS          "Log file with a path and line numbers" OFF)
@@ -423,20 +423,7 @@ endif()
 #
 # Fine tuning definitions according to build type and options
 #
-if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-	set(TAU_CACHE ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
-	set(TAU_BUILD_BENCHMARK OFF)
-	set(TAU_CACHE OFF)
-#	set(TAU_LOG_TRACE_TESTS ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
-	set(TAU_BUILD_BENCHMARK OFF)
-	set(TAU_CACHE ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Devel")
-	set(TAU_BUILD_BENCHMARK OFF)
-	set(TAU_CACHE ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Coverage")
-	set(TAU_BUILD_BENCHMARK OFF)
+if(CMAKE_BUILD_TYPE STREQUAL "Coverage")
 	message(STATUS "Building with coverage information")
 	# Directory options, not CMAKE_<LANG>_FLAGS: the store producers take those
 	# flags, and an instrumented dependency embeds absolute .gcda paths.
@@ -448,7 +435,6 @@ elseif(CMAKE_BUILD_TYPE STREQUAL "Coverage")
 	# repl tests drive the `tau` executable, so it has to be built too
 	set(TAU_BUILD_REPL_TESTS ON)
 	set(TAU_BUILD_EXECUTABLE ON)
-	set(TAU_BUILD_BENCHMARK OFF)
 endif()
 
 #
