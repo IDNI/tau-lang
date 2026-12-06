@@ -114,13 +114,15 @@ static tref block_reading_constant(tref fm,
 // The tau-typed input @p line as the user wrote it: its specification
 // (local definitions and main formula) with no construction hook run.
 // Parsed as an input it is folded, and what the folding decided is gone.
-// nullptr when the stream is not tau-typed, when the line has no `<` (it
-// names no uninterpreted constant, so nobody asks), or does not parse.
+// nullptr when the stream is not tau-typed, when the line has neither `<`
+// nor `(` (it names no uninterpreted constant and calls no definition that
+// could, so nobody asks), or does not parse.
 template <NodeType node>
 static tref input_text_as_written(const std::string& line, size_t type) {
 	if constexpr (pack_has_tau_ba_v<node>) {
 		if (!is_tau_type<node>(type)
-			|| line.find('<') == std::string::npos) return nullptr;
+			|| (line.find('<') == std::string::npos
+				&& line.find('(') == std::string::npos)) return nullptr;
 		// `{ v }:tau` is the value v
 		auto braced = split_braced_constant(line);
 		tau_spec<node> written;
