@@ -237,7 +237,10 @@ static bool is_data_proposition(tref n) {
 		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ex)
 			|| x.child_is(tau::wff_all) || x.child_is(tau::wff_ref);
 	}) && observation_delay<node>(n) == 0
-		&& (!reads_fixed_step<node>(n) || reads_one_fixed_step<node>(n));
+		&& (!reads_fixed_step<node>(n) || reads_one_fixed_step<node>(n))
+		// over finite traces a fixed step past 0 may be missing, which
+		// each comparison reads on its own (a negation of one is true)
+		&& !(ltl_finite_decision && reads_outside_trace<node>(n));
 }
 
 // Whether the operand @p n of a conjunction or a disjunction joins the data
@@ -761,6 +764,11 @@ static std::vector<tref> collect_hoist_conjuncts(
 			if (!contains<node>(n, a)) continue;
 			if (atom_is_positional<node>(a)) l.positional.push_back(a);
 			else l.hoistable = false;
+			// The guard of a hoisted conjunct reads a fixed step past
+			// the end of a finite trace weakly; a latch reads it as the
+			// missing value it is (false).
+			if (ltl_finite_decision && atom_is_positional<node>(a)
+				&& atom_max_position<node>(a) > 0) l.hoistable = false;
 		}
 		if (l.positional.empty()) return;
 		// the guard of a hoisted conjunct reads its Boolean shape at one
@@ -1225,9 +1233,14 @@ static result<std::string> skeleton_wff_with_testers(
 		const auto p = find_prop<node>(delay_part<node>(n, d), atoms);
 		if (p.empty()) return r.with_error(code::internal_error,
 			"the LTL skeleton has no proposition for a delayed comparison");
-		const char* next = c.pos == c.univ ? "X(" : "X[!](";
+		// A plain read past the end of the trace is strong (false there),
+		// a starred one weak (true there). The front end guards every
+		// such comparison (guard_reads_past_end), so this only decides a
+		// comparison the guard already settles; held copies read plainly.
+		const auto [strong, weak] = forward_reach<node>(n);
 		std::string read;
-		for (int_t i = 0; i < d; ++i) read += next;
+		for (int_t i = 0; i < d; ++i)
+			read += i < strong || strong >= weak ? "X[!](" : "X(";
 		read += p;
 		read.append(static_cast<size_t>(d), ')');
 		return r.with_value(step_guarded(body_max_lookback<node>(n), read, c));

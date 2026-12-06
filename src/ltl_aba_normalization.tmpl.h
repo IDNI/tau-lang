@@ -1680,6 +1680,13 @@ static result<tref> merge_complementary_atoms(tref fm) {
 				TAU_TRY(equal, partition(a, tau::build_wff_neg(f), false));
 			}
 			if (!complement && !equal) continue;
+			// Over finite traces two atomic comparisons that read
+			// outside the trace are both false there: complements on the
+			// data (`x < y` and `x >= y`, `x = 0` and `x = 1` over bv[1])
+			// are not each other's negation, so only equal ones merge.
+			if (!equal && ltl_finite_decision
+				&& (reads_outside_trace<node>(a)
+					|| reads_outside_trace<node>(f))) continue;
 			c.members.emplace_back(a, equal);
 			placed = true;
 			break;

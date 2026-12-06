@@ -114,9 +114,10 @@ add_repl_test(ltl_compositional-time_guard_without_lookback_is_split
 
 # Over finite traces the parts share the end of the trace, which the system
 # chooses once: the conjunction is decided whole. The trace ends at step 0
-# before o1 must predict i1, and o2 = 1 there.
+# before o1 must predict i1, which it reads weakly (true past the end), and
+# o2 = 1 there.
 add_repl_test(ltl_compositional-finite_decided_whole
-	"realizable (G(o1[t]:bv[1] = i1[t+1]:bv[1])) && (F(o2[t]:bv[1] = 1))"
+	"realizable (G(o1[t]:bv[1] = i1[t+1*]:bv[1])) && (F(o2[t]:bv[1] = 1))"
 	": T" FAIL_REGEX "ltl_compositional_parts|Error"
 	ENV TAU_LTL_COMPOSITIONAL=on TAU_LTL_SEMANTICS=finite
 	REQUIRES ltlsynt bv)

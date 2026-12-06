@@ -4,6 +4,7 @@
 
 #include "tau_tree.h"
 #include "definitions.h"
+#include "ltl_aba_limits.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "extractors"
@@ -814,6 +815,30 @@ int_t get_io_var_shift(tref io_var) {
 	// If there is a shift
 	if (is_io_shift<node>(io_var)) return get_io_shift<node>(io_var);
 	return 0;
+}
+
+// Whether the io variable @p io_var is read weakly, `x[t+k*]`, `x[t-k*]` or
+// `x[k*]`: a comparison reading it holds where the read falls outside the
+// trace. A plain read is strong: the comparison is false there.
+template <NodeType node>
+static bool is_weak_read(tref io_var) {
+	using tau = tree<node>;
+	const auto& off = tau::get(io_var_node<node>(io_var))[1];
+	return off.children_size() > 1 && off[1].is(tau::weak_mark);
+}
+
+// @p fm without the weak marks of its reads.
+template <NodeType node>
+static tref strip_weak_marks(tref fm) {
+	using tau = tree<node>;
+	if (!fm) return fm;
+	subtree_map<node, tref> m;
+	for (tref o : tau::get(fm).select_all(is<node, tau::offset>)) {
+		const auto& t = tau::get(o);
+		if (t.children_size() > 1 && t[1].is(tau::weak_mark))
+			m[o] = tau::get(tau::offset, t.child(0));
+	}
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
 /** @internal @copydoc get_max_shift @endinternal */
@@ -1732,6 +1757,491 @@ static int_t max_forward_offset(tref part) {
 	return ahead;
 }
 
+// Whether @p n reads a value that can lie outside a finite trace: a stream
+// k steps ahead or at a fixed step k > 0. The guard pass leaves out the
+// hidden stream of its own guards (@p guards false).
+template <NodeType node>
+static bool reads_outside_trace(tref n, bool guards = true) {
+	using tau = tree<node>;
+	for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
+		if (!guards && is_ltl_guard_stream(get_var_name<node>(v))) continue;
+		const auto& off = tau::get(io_var_node<node>(v))[1][0];
+		if (off.is(tau::fwd_shift)
+			|| (off.is_integer() && off.get_integer() > 0)) return true;
+	}
+	return false;
+}
+
+// Whether the comparison @p n abbreviates the negation of an atomic one, so
+// that it is true where the atomic one reads outside the trace and is
+// false (decision 42). `!=` is `!(=)` in every type. On a total order (bv,
+// qlt) the atomic relations are `=` and `<`, with `>` its
+// converse: `<=`, `>=`, `!<` and `!>` are negations, an interval is a
+// conjunction of two, and `!<=` and `!>=` are the strong `>` and `<`. In
+// a Boolean algebra (sbf, tau) `<=` is the equation `x & y' = 0`, strong
+// like `<`, `>` and `>=`; there the forms written with `!` are negations.
+template <NodeType node>
+static bool comparison_is_totally_ordered(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.has_child()) return false;
+	const auto& op = t[0];
+	for (size_t i = 0; i < op.children_size(); ++i) {
+		const size_t type = find_ba_type<node>(op.child(i));
+		if (!type) continue;
+		if (pack_type_is_non_aba_omcat<node>(type)) return true;
+		auto nm = get_ba_type_name<node>(type);
+		if (!nm.has_value()) continue;
+		std::string s = nm.value();
+		if (!s.empty() && s[0] == ':') s.erase(0, 1);
+		if (s.starts_with("bv")) return true;
+	}
+	return false;
+}
+
+template <NodeType node>
+static bool is_negated_comparison(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.has_child()) return false;
+	const auto nt = t[0].value.nt;
+	if (nt == tau::bf_neq) return true;
+	const bool order = nt == tau::bf_lt || nt == tau::bf_nlt
+		|| nt == tau::bf_lteq || nt == tau::bf_nlteq
+		|| nt == tau::bf_gt || nt == tau::bf_ngt
+		|| nt == tau::bf_gteq || nt == tau::bf_ngteq
+		|| nt == tau::bf_interval;
+	if (!order) return false;
+	if (comparison_is_totally_ordered<node>(n))
+		return nt == tau::bf_lteq || nt == tau::bf_gteq
+			|| nt == tau::bf_nlt || nt == tau::bf_ngt
+			|| nt == tau::bf_interval;
+	return nt == tau::bf_nlt || nt == tau::bf_nlteq
+		|| nt == tau::bf_ngt || nt == tau::bf_ngteq;
+}
+
+// @p n without the weak marks of its fixed reads (`x[k*]` to `x[k]`).
+template <NodeType node>
+static tref strip_fixed_weak_marks(tref n) {
+	using tau = tree<node>;
+	subtree_map<node, tref> m;
+	for (tref o : tau::get(n).select_all(is<node, tau::offset>)) {
+		const auto& t = tau::get(o);
+		if (t.children_size() > 1 && t[1].is(tau::weak_mark)
+			&& t[0].is_integer())
+			m[o] = tau::get(tau::offset, t.child(0));
+	}
+	return m.empty() ? n : rewriter::replace<node>(n, m);
+}
+
+// @p fm over finite traces, where an atomic comparison (`=`, `<`, `<=`,
+// `>`, `>=`) is false where it reads outside the trace, a starred read
+// makes it true there, and a negated one (`!=`, `!<`, ...) is its
+// negation. At an occurrence outside S, T, O and H every comparison that
+// can read outside the trace is guarded, so that whatever the hooks and
+// the normalizer fold afterwards its value there stays fixed: a forward
+// read `x[t+d]` by `o__ltl_alive[t+d] = 1` (a hidden stream, 1 at every
+// step of the trace), a fixed read `x[k]` under a future operator by
+// `F([t >= k])` (the trace reaches step k: a formula, so the system
+// chooses the end as it plays, and quicker to decide beside a since than
+// the fixed read of the hidden stream), elsewhere by `o__ltl_alive[k] = 1`
+// (a formula under no temporal operator takes no time constraint, and the
+// engine reads no future operator inside a past one).
+// An atomic comparison A becomes `E && (W -> A')`, a negated one
+// `!E || (W && A')`, E the plain reads' guard, W the starred reads', A'
+// the comparison (as the hooks fold it, where they keep its operator and
+// its reads). Inside a past operator a guard is a game ltlsynt does not
+// solve in time, so a comparison there is guarded only where a fold is in
+// sight (see `form`); a fold the normalizer makes later inside a past
+// operator (`o1[1] + 1 - 1 = o1[1]`) can still lose a fixed read there.
+// Comparisons inside a constant are data, not reads of the trace.
+template <NodeType node>
+static tref guard_reads_past_end(tref fm) {
+	using tau = tree<node>;
+	if (!fm) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	trefs comparisons;
+	// the comparisons under a quantifier of data (ex x, all x): its
+	// elimination folds them (`ex x (o1[t+1] = x)` to T) before any hook
+	subtree_set<node> quantified;
+	// the nearest temporal operator around each occurrence: comparisons
+	// fold together only within one, at one step
+	std::map<tref, std::set<tref>> contexts;
+	auto is_temporal = [](const tau& t) {
+		return t.is(tau::wff) && (t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until)
+			|| t.child_is(tau::wff_weak_until)
+			|| t.child_is(tau::wff_release)
+			|| t.child_is(tau::wff_since)
+			|| t.child_is(tau::wff_trigger)
+			|| t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically));
+	};
+	std::function<void(tref, bool, tref)> collect = [&](tref n, bool under_q,
+		tref ctx)
+	{
+		const auto& t = tau::get(n);
+		if (t.is(tau::ba_constant)) return;
+		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval)) {
+			comparisons.push_back(n);
+			contexts[n].insert(ctx);
+			if (under_q) quantified.insert(n);
+			return;
+		}
+		const bool q = under_q || t.is(tau::wff_ex) || t.is(tau::wff_all);
+		const tref c = is_temporal(t) ? n : ctx;
+		for (size_t i = 0; i < t.children_size(); ++i)
+			collect(t.child(i), q, c);
+	};
+	collect(fm, false, fm);
+	const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+	auto alive = [&](int_t k, bool fixed, const std::string& tv) {
+		tref off = fixed ? tau::get_integer(k)
+			: tau::get(tau::fwd_shift, build_variable<node>(tv,
+				get_ba_type_id<node>(nat_type<node>())),
+				tau::get_num(static_cast<size_t>(k)));
+		return tau::build_bf_eq(build_io_var_at<node>(
+			node::output_variable(),
+			build_var_name<node>(ltl_alive_stream), off, type),
+			build_bf_t_type<node>(type));
+	};
+	// step k exists: the trace reaches it, F([t >= k]), true from step k
+	// on and before it whether the trace gets there. A formula, not an
+	// output: an output would make the system say at step 0 where the
+	// trace ends, before the inputs it may end it on.
+	auto has = [](int_t k, const std::string& tv) {
+		return tau::build_wff_sometimes(tau::build_wff_ctn_gteq(
+			tau::get(tau::ctnvar, tv),
+			tau::get_num(static_cast<uint64_t>(k))));
+	};
+	auto join = [](tref a, tref b) {
+		return a ? tau::build_wff_and(a, b) : b; };
+	// the reads of each stream that can lie outside the trace, by the
+	// comparison and the offset: two of them can be one value (`x = 0 ||
+	// x = 1` over bv[1]; `o1[1]` and `o1[t+1]` at step 0) and fold
+	// together with no hook in sight, so each gets a guard
+	std::map<std::pair<std::string, tref>,
+		std::set<std::pair<std::string, std::string>>> readers;
+	auto outside = [](const auto& off) {
+		return off.is(tau::fwd_shift)
+			|| (off.is_integer() && off.get_integer() > 0);
+	};
+	// the reads of @p c that can lie outside the trace, by text
+	auto outside_reads = [&](tref c) {
+		std::set<std::string> out;
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			if (outside(off)) out.insert(get_var_name<node>(v) + "["
+				+ TAU_TO_STR(off.get()) + "]");
+		}
+		return out;
+	};
+	for (tref c : comparisons) {
+		if (!reads_outside_trace<node>(c, false)) continue;
+		tref sc = strip_weak_marks<node>(c);
+		for (tref v : tau::get(sc).select_top(is_child<node, tau::io_var>)) {
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			if (!outside(off)) continue;
+			// by text: one comparison standing in two places is one
+			for (tref ctx : contexts[c])
+				readers[{ get_var_name<node>(v), ctx }].emplace(
+					TAU_TO_STR(sc), TAU_TO_STR(off.get()));
+		}
+	}
+	auto shares = [&](tref c) {
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			if (!outside(off)) continue;
+			for (tref ctx : contexts[c]) {
+				auto it = readers.find({ get_var_name<node>(v), ctx });
+				if (it != readers.end() && it->second.size() > 1)
+					return true;
+			}
+		}
+		return false;
+	};
+	// The form of comparison @p c at an occurrence outside a past operator
+	// (@p past false) and inside one. Outside, every comparison that can
+	// read outside the trace is guarded: the normalizer folds comparisons
+	// in many ways (`x + y - y`, absorption, two comparisons under one
+	// negation in two operators) and any fold may drop a read, while the
+	// guard fixes the value outside the trace whatever is folded. Inside
+	// S, T, O and H the operands are read at the step itself and a guard
+	// of a fixed step there is a game ltlsynt does not solve: a comparison
+	// is read as it stands where the hooks keep it, it shares no value
+	// with another comparison of that operator, no quantifier of data is
+	// around it, and no starred fixed read lies past its plain ones.
+	// where an occurrence stands: 0 under no temporal operator, 1 under a
+	// future one (outside past operators), 2 inside S, T, O or H
+	std::map<std::pair<tref, int>, tref> forms;
+	auto form = [&](tref c, int ctx) -> tref {
+		const bool past = ctx == 2;
+		if (!reads_outside_trace<node>(c, false)) return c;
+		if (auto it = forms.find({ c, ctx }); it != forms.end())
+			return it->second;
+		int_t ds = 0, dw = 0, ks = 0, kw = 0;
+		std::string tv = "t";
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			const bool weak = is_weak_read<node>(v);
+			if (off.is(tau::fwd_shift)) {
+				int_t& d = weak ? dw : ds;
+				d = std::max(d, get_payload_int<node>(off[1]));
+				tv = get_var_name<node>(off.first());
+			} else if (off.is_integer() && off.get_integer() > 0) {
+				int_t& d = weak ? kw : ks;
+				d = std::max(d, static_cast<int_t>(off.get_integer()));
+			}
+		}
+		tref folded;
+		{
+			use_hooks_guard<node> hooks_on(true);
+			folded = tau::reget(strip_weak_marks<node>(c));
+		}
+		// the hooks may fold the comparison (`x = x` to T), write it as
+		// the negation of its complement (`x >= y` as `!(x < y)` on a
+		// total order) or drop some of its reads (`o1[t+2] * 0 =
+		// o2[t+1]` to `o2[t+1] = 0`)
+		const bool kept = reads_outside_trace<node>(folded, false)
+			&& tau::get(folded).has_child() && tau::get(c).has_child()
+			&& tau::get(folded)[0].value.nt == tau::get(c)[0].value.nt
+			&& outside_reads(folded)
+				== outside_reads(strip_weak_marks<node>(c));
+		tref res;
+		if (past && kept && kw <= ks && !shares(c)
+			&& !quantified.contains(c))
+		{
+			res = kw > 0 ? strip_fixed_weak_marks<node>(c) : c;
+		} else {
+			if (kept) folded = strip_weak_marks<node>(c);
+			tref plain_guard = nullptr, weak_guard = nullptr;
+			if (ds > 0) plain_guard = join(plain_guard,
+				alive(ds, false, tv));
+			if (ks > 0) plain_guard = join(plain_guard,
+				ctx == 1 ? has(ks, tv) : alive(ks, true, tv));
+			if (dw > ds) weak_guard = join(weak_guard,
+				alive(dw, false, tv));
+			if (kw > ks) weak_guard = join(weak_guard,
+				ctx == 1 ? has(kw, tv) : alive(kw, true, tv));
+			res = folded;
+			if (!is_negated_comparison<node>(c)) {
+				if (weak_guard) res = tau::build_wff_or(
+					tau::build_wff_neg(weak_guard), res);
+				if (plain_guard) res = tau::build_wff_and(
+					plain_guard, res);
+			} else {
+				if (weak_guard) res = tau::build_wff_and(
+					weak_guard, res);
+				if (plain_guard) res = tau::build_wff_or(
+					tau::build_wff_neg(plain_guard), res);
+			}
+		}
+		forms[{ c, ctx }] = res;
+		return res;
+	};
+	// by occurrence: one comparison can stand inside and outside a since
+	auto is_past = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && (t.child_is(tau::wff_since)
+			|| t.child_is(tau::wff_trigger) || t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically));
+	};
+	auto is_future = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && (t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until)
+			|| t.child_is(tau::wff_weak_until)
+			|| t.child_is(tau::wff_release));
+	};
+	std::map<std::pair<tref, int>, tref> done;
+	std::function<tref(tref, int)> rebuild = [&](tref n, int ctx) -> tref {
+		const auto& t = tau::get(n);
+		if (t.is(tau::ba_constant) || t.is(tau::bf)) return n;
+		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval))
+			return form(n, ctx);
+		if (auto it = done.find({ n, ctx }); it != done.end())
+			return it->second;
+		const int p = ctx == 2 || is_past(n) ? 2
+			: ctx == 1 || is_future(n) ? 1 : 0;
+		trefs ch = t.get_children();
+		bool changed = false;
+		for (tref& x : ch) {
+			tref y = rebuild(x, p);
+			changed = changed || y != x;
+			x = y;
+		}
+		tref out = changed ? tau::get(t.value, ch) : n;
+		done[{ n, ctx }] = out;
+		return out;
+	};
+	return rebuild(fm, 0);
+}
+
+// Warns, through @p r, of each plain read in @p fm that can fall outside a
+// finite trace where a missing value decides the answer: a forward read
+// (`x[t+1]`, false at the last step) or a fixed read past step 0 (`x[5]`,
+// false on a shorter trace) in an atomic comparison asked positively in a
+// universal position. A position is universal when the innermost temporal
+// operator around it asks it at every step it reaches: under `G` or `H`,
+// under `F` or `O` negated, on the left of `U`, `W` and `S`, on the right
+// of `R` and `T` (and their duals under a negation). A comparison asked
+// negatively, or a negated one (`!=`, ...), is true where the value is
+// missing and decides nothing. No warning under an existential position
+// (`F`), for a starred read, or on infinite traces. @p lookbacks also
+// warns of a plain lookback (`x[t-1]`, false at step 0) that no clock
+// guards: `[t >= k] && ...`, `[t > 0] -> ...` or `[t < k] || ...`
+// (the start-at-zero rule).
+template <NodeType node, typename R>
+static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
+	bool lookbacks)
+{
+	using tau = tree<node>;
+	if (!fm || (!past_end && !lookbacks)) return;
+	// a formula already guarded (guard_reads_past_end: the hidden stream,
+	// or F([t >= k]) for a fixed read) was named when it was read; its
+	// comparisons have lost their stars since
+	if (tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::io_var))
+			return is_ltl_guard_stream(get_var_name<node>(n));
+		return t.is(tau::wff) && t.child_is(tau::wff_sometimes)
+			&& t[0][0].child_is(tau::constraint)
+			&& t[0][0][0][0].is(tau::ctn_gteq); })) return;
+	// A formula passes here more than once (the parser, the api's
+	// inference, a decision): each read is named once per session.
+	static thread_local std::set<std::string> warned;
+	if (warned.size() > 4096) warned.clear();
+	// the step from which the time constraint @p n holds (`[t >= k]`,
+	// `[t > k-1]`), or, with @p below, the step before which it holds
+	// (`[t < k]`, `[t <= k-1]`); -1 for any other formula
+	auto clock_of = [](tref n, bool below = false) -> int_t {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.child_is(tau::constraint)) return -1;
+		const auto& op = t[0][0];
+		if (!op[0].is(tau::ctnvar) || !op[1].is(tau::num)) return -1;
+		const int_t k = get_payload_int<node>(op[1]);
+		if (!below) return op.is(tau::ctn_gteq) ? k
+			: op.is(tau::ctn_gt) ? k + 1 : -1;
+		return op.is(tau::ctn_lt) ? k : op.is(tau::ctn_lteq) ? k + 1 : -1;
+	};
+	auto read = [&](tref c, int_t guarded) {
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			if (is_weak_read<node>(v)
+				|| is_ltl_guard_stream(get_var_name<node>(v))) continue;
+			const auto& off = tau::get(io_var_node<node>(v))[1][0];
+			std::string why;
+			if (past_end && off.is(tau::fwd_shift))
+				why = "reads past the end of a finite trace at its "
+					"last steps, where the comparison is false; "
+					"a starred read (x[t+k*]) is true there";
+			else if (past_end && off.is_integer()
+				&& off.get_integer() > 0)
+				why = "reads a step a shorter finite trace does not "
+					"have, where the comparison is false; a starred "
+					"read (x[k*]) is true there";
+			else if (lookbacks && off.is(tau::shift)
+				&& get_payload_int<node>(off[1]) > guarded)
+				why = "reads before step 0 at its first steps, where "
+					"the comparison is false; a starred read "
+					"(x[t-k*]) is true there, or guard it with a "
+					"clock ([t > 0] -> ...)";
+			if (why.empty()) continue;
+			const std::string s = TAU_TO_STR(v);
+			// one per stream and offset, whatever type it is printed with
+			const std::string key = get_var_name<node>(v) + "["
+				+ TAU_TO_STR(io_var_node<node>(v)) + "]" + why;
+			if (!warned.insert(key).second) continue;
+			r.warning(s + " is asked at every step here and " + why,
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(c))}});
+		}
+	};
+	// pos: the polarity; uni: whether the innermost temporal operator
+	// makes the position universal; guarded: the clock of the
+	// conjunction around it
+	std::function<void(tref, bool, bool, int_t)> walk =
+		[&](tref n, bool pos, bool uni, int_t guarded)
+	{
+		const auto& t = tau::get(n);
+		if (t.is(tau::bf) || !t.has_child()) return;
+		if (t.is(tau::ba_constant)) return;
+		if (is_atomic_fm<node>(n) || t.child_is(tau::bf_interval)) {
+			// asked positively as an atomic relation: false where
+			// a value is missing
+			if (uni && pos != is_negated_comparison<node>(n))
+				read(n, guarded);
+			return;
+		}
+		if (!t.is(tau::wff)) {
+			for (size_t i = 0; i < t.children_size(); ++i)
+				walk(t.child(i), pos, uni, guarded);
+			return;
+		}
+		const auto& op = t[0];
+		const auto nt = op.value.nt;
+		auto sub = [&](size_t i, bool p, bool u, int_t g) {
+			walk(op.child(i), p, u, g); };
+		switch (nt) {
+		case tau::wff_neg: sub(0, !pos, uni, 0); return;
+		case tau::wff_and: {
+			int_t g = guarded;
+			for (size_t i = 0; i < 2; ++i)
+				g = std::max(g, clock_of(op.child(i)));
+			sub(0, pos, uni, g); sub(1, pos, uni, g); return;
+		}
+		case tau::wff_or: {
+			// [t < k] || A asks A from step k on
+			int_t g = guarded;
+			for (size_t i = 0; i < 2; ++i)
+				g = std::max(g, clock_of(op.child(i), true));
+			sub(0, pos, uni, g); sub(1, pos, uni, g); return;
+		}
+		case tau::wff_imply: {
+			// [t > 0] -> A guards A
+			const int_t g = clock_of(op.child(0));
+			sub(0, !pos, uni, 0); sub(1, pos, uni, std::max(g, 0));
+			return;
+		}
+		case tau::wff_equiv: case tau::wff_xor:
+			for (size_t i = 0; i < 2; ++i) {
+				sub(i, pos, uni, 0); sub(i, !pos, uni, 0); }
+			return;
+		case tau::wff_always: case tau::wff_historically:
+			sub(0, pos, pos, 0); return;
+		case tau::wff_sometimes: case tau::wff_once:
+			sub(0, pos, !pos, 0); return;
+		case tau::wff_until: case tau::wff_weak_until: case tau::wff_since:
+			sub(0, pos, pos, 0); sub(1, pos, !pos, 0); return;
+		case tau::wff_release: case tau::wff_trigger:
+			sub(0, pos, !pos, 0); sub(1, pos, pos, 0); return;
+		default:
+			for (size_t i = 0; i < op.children_size(); ++i)
+				sub(i, pos, uni, 0);
+			return;
+		}
+	};
+	// today a formula without a future operator is one invariant
+	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
+		walk(w, true, !tau::get(w).find_top(
+			is_future_temporal_quantifier<node>), 0);
+}
+
+// How far ahead `part` reads, plainly and weakly: a plain read past the end
+// of a finite trace makes its comparison false, a weak one true.
+template <NodeType node>
+static std::pair<int_t, int_t> forward_reach(tref part) {
+	using tau = tree<node>;
+	int_t strong = 0, weak = 0;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
+		const int_t k = forward_offset<node>(v);
+		(is_weak_read<node>(v) ? weak : strong)
+			= std::max(is_weak_read<node>(v) ? weak : strong, k);
+	}
+	return { strong, weak };
+}
+
 // `part` read `delta` steps later: every relative io variable reads `delta`
 // steps further back, `x[t+k]` becoming `x[t-(delta-k)]`, and every time
 // constraint's numeral grows by `delta`. Fixed positions are kept.
@@ -1908,12 +2418,78 @@ result<tref> shift_forward_references(tref fm) {
 	result<tref> r;
 	if (!fm) return r.with_value(fm);
 	// a reference's offsets index a recurrence, which only looks back
-	for (tref o : tau::get(fm).select_all(is<node, tau::offsets>))
+	for (tref o : tau::get(fm).select_all(is<node, tau::offsets>)) {
 		if (tau::get(o).find_top(is<node, tau::fwd_shift>))
 			return r.with_error(code::invalid_argument,
 				"a forward offset [n+k] is not allowed in a recurrence "
 				"relation", {{label::value, truncate_for_message(
 					TAU_TO_STR(o))}});
+		if (tau::get(o).find_top(is<node, tau::weak_mark>))
+			return r.with_error(code::invalid_argument,
+				"a weak mark * is not allowed in the offsets of a "
+				"recurrence relation", {{label::value,
+					truncate_for_message(TAU_TO_STR(o))}});
+	}
+	// Step 0 is on every trace: a star there marks nothing (`x[0*]`).
+	{
+		subtree_map<node, tref> m;
+		for (tref o : tau::get(fm).select_all(is<node, tau::offset>)) {
+			const auto& t = tau::get(o);
+			if (t.children_size() > 1 && t[1].is(tau::weak_mark)
+				&& t[0].is_integer() && t[0].get_integer() == 0)
+				m[o] = tau::get(tau::offset, t.child(0));
+		}
+		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
+	}
+	// A weak read before step 0 needs the start-at-zero rule: today a
+	// clause starts at its deepest lookback and never reads before 0.
+	for (tref v : tau::get(fm).select_all(is<node, tau::io_var>)) {
+		if (!is_weak_read<node>(v)) continue;
+		const auto& off = tau::get(v)[1][0];
+		if (off.is(tau::shift) || (off.is_integer() && off.get_integer() < 0))
+			return r.with_error(code::unsupported_operation,
+				"a weak read before the current step (x[t-k*], x[-k*]) "
+				"is not supported yet", {{label::value,
+					truncate_for_message(TAU_TO_STR(v))}});
+	}
+	// On finite traces a forward read stays at the step it is written at:
+	// the LTLf skeleton reads its comparison with a next operator, strong
+	// for a plain read and weak for a starred one, so that a plain read
+	// past the end of the trace is false. Delaying the clause instead
+	// would drop the steps that read past the end. A past tester reads
+	// its operands at the current step, so a forward read inside since or
+	// trigger is refused as on infinite traces.
+	if (ltl_finite_routing()) {
+		for (tref p : tau::get(fm).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger); }))
+			if (tau::get(p).find_top(is<node, tau::fwd_shift>))
+				return r.with_error(code::unsupported_operation,
+					"a forward reference [t+k] in a clause with "
+					"since or trigger is not supported",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(p))}});
+		warn_reads_outside_trace<node>(fm, r, true, false);
+		return r.with_value(guard_reads_past_end<node>(fm));
+	}
+	// On infinite traces no read falls past the end: a starred read means
+	// the same as a plain one, and a guard of a formula read under finite
+	// semantics (the hidden stream, 1 at every step of a trace) holds.
+	fm = strip_weak_marks<node>(fm);
+	{
+		// every read of the hidden stream is 1 (also under a negation or
+		// in a normal form that wrote its comparison as `x' != 0`)
+		subtree_map<node, tref> m;
+		for (tref b : tau::get(fm).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& t[0].child_is(tau::io_var)
+				&& is_ltl_guard_stream(
+					get_var_name<node>(t.first())); }))
+			m[b] = tau::_1(tau::get(b).get_ba_type());
+		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
+	}
 	subtree_map<node, tref> changes;
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
 		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w));

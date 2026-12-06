@@ -73,11 +73,9 @@ finite_guard_test(instance_before_fixed_step_three
 	"realizable G([t = 2] || (i1[0]:bv[1] = 1 && o1[3]:bv[1] = 1))" F)
 finite_guard_test(instance_before_fixed_step_two_copy
 	"realizable G([t = 1] || i1[0]:bv[1] = 1 && o1[2]:bv[1] = 1) && G(o1[t]:bv[1] = i1[t]:bv[1])" F)
-# Records today's behaviour, not the rule: under the polarity rule a read past
-# the end of a finite trace holds under an obligation, so the system could end
-# the trace at step 0 and this would be T (compare G(i1[t+3]:bv[1] = 1), T).
-# Today a fixed step past the end is read as on every trace, giving F. Left
-# open in the PR text; see also G([t >= 2] || i1[1]:bv[1] = 1).
+# A fixed step past the end of a finite trace is a missing value: the
+# comparison is false there, so the system cannot end the trace before step
+# 3 (and G(i1[t+3]:bv[1] = 1) is F too).
 finite_guard_test(fixed_input_step_three
 	"realizable G(i1[3]:bv[1] = 1)" F)
 # Controls over infinite traces, unchanged.
