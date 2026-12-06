@@ -489,3 +489,126 @@ add_multiline_repl_test(function_elimination-defs_lists_a_replaced_rule_once
 	"g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x)"
 	"defs"
 	FAIL_REGEX "\\[2\\] g|rror" REQUIRES bv)
+
+# Design answer (6 December, late), for X2 to X4 of the third review: each
+# call is placed at its use, as a call of a rewrite rule is, also inside a
+# predicate and a tau constant, and a call before any definition is left
+# unresolved, as devel leaves it. Each case on one line and on separate
+# lines: the two must answer alike. With G0 and G1 two definitions of g by
+# cases (g at 0 is 3, then 1):
+set(_g0 "g(x:bv[2]) := (x = {0}:bv[2] ? {3}:bv[2] : x)")
+set(_g1 "g(x:bv[2]) := (x = {0}:bv[2] ? {1}:bv[2] : x)")
+set(_noerr "rror|produced no tree|not supported|no definition of")
+# X2. A tau constant sees the definitions written before its command, as a
+# plain call does (G1, written after it, is not in force there)
+add_repl_test(function_elimination-constant_sees_the_definitions_before_it
+	"${_g0}. sat { g({0}:bv[2]) = {3}:bv[2] }:tau = 1. ${_g1}"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-constant_sees_the_definitions_before_it_lines
+	"%[0-9]+: T[\r\n]"
+	"${_g0}"
+	"sat { g({0}:bv[2]) = {3}:bv[2] }:tau = 1"
+	"${_g1}"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-constant_and_plain_call_agree
+	"${_g0}. sat g({0}:bv[2]) = {3}:bv[2]. sat { g({0}:bv[2]) = {3}:bv[2] }:tau = 1. ${_g1}. sat g({0}:bv[2]) = {1}:bv[2]"
+	"%1: T[\r\n].*%2: T[\r\n].*%3: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-constant_under_off_sees_the_definitions_before_it
+	"overflow off. f(x:bv[2]) := x + {1}:bv[2]. sat { f({1}:bv[2]) = {2}:bv[3] }:tau = 1. f(x:bv[2]) := x + {2}:bv[2]. sat { f({1}:bv[2]) = {3}:bv[3] }:tau = 1"
+	"%1: T[\r\n].*%2: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-constant_under_off_sees_the_definitions_before_it_lines
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]"
+	"overflow off"
+	"f(x:bv[2]) := x + {1}:bv[2]"
+	"sat { f({1}:bv[2]) = {2}:bv[3] }:tau = 1"
+	"f(x:bv[2]) := x + {2}:bv[2]"
+	"sat { f({1}:bv[2]) = {3}:bv[3] }:tau = 1"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# a definition local to the constant comes before every definition outside
+# it (control: right before this change too)
+add_repl_test(function_elimination-constant_local_definition_wins
+	"${_g0}. sat { ${_g1}. g({0}:bv[2]) = {1}:bv[2] }:tau = 1"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# X3. A predicate is stored as written, and its calls are eliminated where
+# it is used: a callee written after it on its line is reached, and so is a
+# later definition of the callee
+add_repl_test(function_elimination-predicate_before_its_callee
+	"overflow off. p(x:bv[2]) := g(x) = {3}:bv[2]. g(x:bv[2]) := x | {3}:bv[2]. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_before_its_callee_lines
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"p(x:bv[2]) := g(x) = {3}:bv[2]"
+	"g(x:bv[2]) := x | {3}:bv[2]"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-predicate_before_its_callee_by_cases
+	"p(x:bv[2]) := g(x) = {3}:bv[2]. ${_g0}. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_before_its_callee_by_cases_lines
+	"%[0-9]+: T[\r\n]"
+	"p(x:bv[2]) := g(x) = {3}:bv[2]"
+	"${_g0}"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-predicate_sees_a_redefined_callee
+	"overflow off. g(x:bv[2]) := x | {3}:bv[2]. p(x:bv[2]) := g(x) = {3}:bv[2]. sat p({0}:bv[2]). g(x:bv[2]) := x | {1}:bv[2]. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_sees_a_redefined_callee_lines
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]"
+	"overflow off"
+	"g(x:bv[2]) := x | {3}:bv[2]"
+	"p(x:bv[2]) := g(x) = {3}:bv[2]"
+	"sat p({0}:bv[2])"
+	"g(x:bv[2]) := x | {1}:bv[2]"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-predicate_sees_a_redefined_callee_by_cases
+	"${_g0}. p(x:bv[2]) := g(x) = {3}:bv[2]. sat p({0}:bv[2]). ${_g1}. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_sees_a_redefined_callee_by_cases_lines
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]"
+	"${_g0}"
+	"p(x:bv[2]) := g(x) = {3}:bv[2]"
+	"sat p({0}:bv[2])"
+	"${_g1}"
+	"sat p({0}:bv[2])"
+	FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+# through a predicate that calls the predicate
+add_repl_test(function_elimination-predicate_of_a_predicate_sees_a_redefined_callee
+	"${_g0}. p(x:bv[2]) := g(x) = {3}:bv[2]. q(x:bv[2]) := p(x) && x = {0}:bv[2]. sat q({0}:bv[2]). ${_g1}. sat q({0}:bv[2])"
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T[\r\n][^%]*%[0-9]+: T|${_noerr}" REQUIRES bv)
+# controls (right before this change too): a function that calls g sees
+# its redefinition; a predicate keeps the mode of its definition
+add_repl_test(function_elimination-function_sees_a_redefined_callee
+	"g(x:bv[2]) := x. f(x:bv[2]) := (x = {0}:bv[2] ? g(x) : x). sat f({0}:bv[2]) = {0}:bv[2]. ${_g0}. sat f({0}:bv[2]) = {3}:bv[2]"
+	"%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-predicate_keeps_the_mode_of_its_callee
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"f(x:bv[2]) := x + {1}:bv[2]"
+	"p(x:bv[2]) := f(x) = {4}:bv[3]"
+	"overflow on"
+	"sat p({3}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+# X4. A call before any definition of its function is left unresolved: the
+# command reports it when it runs, and the rest of the line runs
+add_repl_test(function_elimination-call_before_any_definition
+	"overflow off. sat g({1}:bv[2]) = {1}:bv[2]. g(x:bv[2]) := x | {0}:bv[2]. sat g({1}:bv[2]) = {1}:bv[2]"
+	"\\[1\\] g[(]x:bv\\[2\\][)] := .*%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|produced no tree|no definition of" REQUIRES bv)
+add_multiline_repl_test(function_elimination-call_before_any_definition_lines
+	"\\[1\\] g[(]x:bv\\[2\\][)] := .*%[0-9]+: T[\r\n]"
+	"overflow off"
+	"sat g({1}:bv[2]) = {1}:bv[2]"
+	"g(x:bv[2]) := x | {0}:bv[2]"
+	"sat g({1}:bv[2]) = {1}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|produced no tree|no definition of" REQUIRES bv)
+add_repl_test(function_elimination-call_by_cases_before_any_definition
+	"sat g({0}:bv[2]) = {3}:bv[2]. ${_g0}. sat g({0}:bv[2]) = {3}:bv[2]"
+	"\\[1\\] g[(]x:bv\\[2\\][)] := .*%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|produced no tree|no definition of" REQUIRES bv)
+add_multiline_repl_test(function_elimination-call_by_cases_before_any_definition_lines
+	"\\[1\\] g[(]x:bv\\[2\\][)] := .*%[0-9]+: T[\r\n]"
+	"sat g({0}:bv[2]) = {3}:bv[2]"
+	"${_g0}"
+	"sat g({0}:bv[2]) = {3}:bv[2]"
+	FAIL_REGEX "%[0-9]+: F|produced no tree|no definition of" REQUIRES bv)
