@@ -903,8 +903,9 @@ add_multiline_repl_test(function_elimination-call_before_its_family_is_eliminate
 	FAIL_REGEX "%[0-9]+: T|${_noerr}" REQUIRES bv)
 # 4. a call of an indexed family before its eliminated definition on the
 # line is unresolved, and the rest of the line runs
+# (the message is on stderr, the answer on stdout: either may come first)
 add_multiline_repl_test(function_elimination-indexed_call_before_its_family_is_eliminated
-	"unresolved function or predicate symbol.*%[0-9]+: T[\r\n]"
+	"unresolved function or predicate symbol.*%[0-9]+: T[\r\n]|%[0-9]+: T[\r\n].*unresolved function or predicate symbol"
 	"overflow off"
 	"h[0](x:bv[2]) := x | {1}:bv[2]. sat h[1]({0}:bv[2]) = {2}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2]). sat h[1]({0}:bv[2]) = {2}:bv[2]"
 	FAIL_REGEX "cannot be unrolled|produced no tree|%[0-9]+: F" REQUIRES bv)
