@@ -1249,9 +1249,13 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 			"UNKNOWN: " + why + "; the run is refused",
 			{{label::value, name_of(c)}});
 	};
+	// a bitvector type, by its name (`:bv[n]`, the colon is optional)
 	auto is_bitvector = [](size_t tid) {
 		auto n = get_ba_type_name<node>(tid);
-		return n.has_value() && n.value().starts_with("bv");
+		if (!n.has_value()) return false;
+		std::string_view v = n.value();
+		if (v.starts_with(":")) v.remove_prefix(1);
+		return v.starts_with("bv");
 	};
 	// the value of @p c in a model of @p fm the solver gives, or nullptr
 	auto solved_value = [&](tref fm, tref c) -> tref {
