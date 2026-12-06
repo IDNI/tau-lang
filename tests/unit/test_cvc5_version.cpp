@@ -76,6 +76,9 @@ TEST_CASE("an unreadable version fails") {
 	CHECK_FALSE(cvc5_version_mismatch("1.3.1", "").empty());
 	CHECK_FALSE(cvc5_version_mismatch("1.3.1", "unknown").empty());
 	CHECK_FALSE(cvc5_version_mismatch("", "1.3.1").empty());
+	const std::string err = cvc5_version_mismatch("1.3.1", "");
+	CHECK(err.find("reports version (none).") != std::string::npos);
+	CHECK(err.find("rebuild Tau against cvc5 (none)") != std::string::npos);
 }
 
 }

@@ -2,9 +2,15 @@
 
 // The check that Tau runs with the cvc5 release it was compiled against.
 // cvc5 keeps the soname libcvc5.so.1 across releases whose Kind numbers
-// differ (in 1.3.1 BITVECTOR_NOT is 64, in 1.3.2 it is another kind), so the
-// dynamic loader accepts another release without a word and every term built
-// afterwards has the wrong kind. make_cvc5_term_manager (cvc5_version.cpp)
+// differ, so the dynamic loader accepts another release without a word and
+// terms built afterwards can get the wrong kind: a Tau built against 1.3.1
+// that loads 1.3.2 aborts on bitvector terms with "invalid kind
+// 'BITVECTOR_OR'".
+//
+// The check runs while static objects are initialised, so it stops every
+// use of a program linked with cvc5 (also --version, and the import of the
+// Python module), not only bitvector commands: such an installation is
+// broken, and a stop at once names the cause. make_cvc5_term_manager (cvc5_version.cpp)
 // compares the version the library reports with the one of the headers and
 // stops the program with the message below when they differ.
 //
@@ -45,8 +51,7 @@ inline std::optional<std::array<unsigned, 3>> parse_cvc5_version(
 		if (i == start) return std::nullopt;
 		r[k] = n;
 	}
-	// "1.3.10" must not read as 1.3.1 followed by text
-	if (i < v.size() && v[i] >= '0' && v[i] <= '9') return std::nullopt;
+	// the digit loops read whole numbers, so "1.3.10" reads as 1.3.10
 	return r;
 }
 
@@ -64,10 +69,10 @@ inline std::string cvc5_version_mismatch(std::string_view built,
 	const auto b = parse_cvc5_version(built);
 	const auto l = parse_cvc5_version(loaded);
 	if (b && l && *b == *l) return {};
-	const std::string bs(built), ls(loaded);
+	const std::string bs(built);
+	const std::string ls = loaded.empty() ? "(none)" : std::string(loaded);
 	return "error: this program was built against cvc5 " + bs
-		+ ", but the cvc5 library it loaded reports version "
-		+ (ls.empty() ? std::string("(none)") : ls)
+		+ ", but the cvc5 library it loaded reports version " + ls
 		+ ". cvc5 releases number their term kinds differently, so Tau"
 		" cannot run with another release: its bitvector terms would be"
 		" built with the wrong kinds. Make it load the cvc5 " + bs
