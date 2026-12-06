@@ -50,6 +50,14 @@ else()
 	tau_repl_record_skip("test_repl-print_roundtrip" ${_rt_reason})
 endif()
 
+# the checker reads what a Release and a Devel build print alike (the core
+# of a trailing unrealizable_core after another result failed in Release
+# only); it needs no tau
+add_test(NAME "test_repl-print_roundtrip-reads_both_builds_alike"
+	COMMAND "${CMAKE_COMMAND}" -DSELFTEST=1 -P "${_rt_checker}")
+set_tests_properties("test_repl-print_roundtrip-reads_both_builds_alike"
+	PROPERTIES FAIL_REGULAR_EXPRESSION "CMake Error")
+
 # print-types: every type that is not tau, as the round trip compares trees
 add_repl_test(print_roundtrip-print_types_on "x:bv[8]^y:bv[8]"
 	"%1: x:bv\\[8\\]\\^y:bv\\[8\\]" FLAGS --print-types true)
