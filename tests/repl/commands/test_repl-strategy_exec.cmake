@@ -90,7 +90,7 @@ add_repl_test(strategy_exec-exec_sbf_01_g_o1_eq_sbf_x_and_y_4steps
 	"o1\\[0\\] := X Y[\r\n].*o1\\[1\\] := X Y[\r\n].*o1\\[2\\] := X Y[\r\n].*o1\\[3\\] := X Y[\r\n]") # :321
 add_repl_test(strategy_exec-exec_sbf_02_f_o1_eq_sbf_x_or_z_1step
 	"o1:sbf := out console. run 1 steps F (o1[t]:sbf = {X | Z}:sbf)."
-	"o1\\[[0-9]+\\] := X \\| X' Z[\r\n]" REQUIRES ltlsynt) # :336
+	"o1\\[[0-9]+\\] := X \\| Z[\r\n]" REQUIRES ltlsynt) # :336
 # EXISTENTIAL over a 3-step run: source sets `found` when a value is nonempty.
 add_repl_test(strategy_exec-exec_sbf_03_g_f_o1_eq_sbf_x_and_y_3steps
 	"o1:sbf := out console. run 3 steps G (F (o1[t]:sbf = {X & Y}:sbf))."
