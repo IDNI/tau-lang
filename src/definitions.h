@@ -211,6 +211,12 @@ struct definitions {
 	 *  functions it saw defined: read by the REPL when it stores them. */
 	std::map<tref, eliminated_info>& classified() { return classified_; }
 
+	/** @brief The predicates stored as written because they call a function
+	 *  eliminated into formulas, by their text without types: the mode
+	 *  (`overflow off`) of their definition, which they keep where they are
+	 *  used (ba_types_inference_elim.tmpl.h). */
+	std::map<std::string, bool>& written_modes() { return written_modes_; }
+
 	/**
 	 * @brief Decides the satisfiability of a typed formula for the
 	 * warnings about a function defined by cases (no value, two values);
@@ -280,11 +286,13 @@ struct definitions {
 		std::vector<std::pair<htref, eliminated_info>> eliminated;
 		io_context<node> ctx;
 		subtree_map<node, size_t> global_scope;
+		std::map<std::string, bool> written_modes;
 	};
 
 	/** @brief A copy of the current rule table, I/O context and type scope. */
 	snapshot save() const {
-		return { heads, bodies, eliminated, ctx, global_scope };
+		return { heads, bodies, eliminated, ctx, global_scope,
+			written_modes_ };
 	}
 
 	/**
@@ -297,6 +305,7 @@ struct definitions {
 		eliminated = std::move(s.eliminated);
 		ctx = std::move(s.ctx);
 		global_scope = std::move(s.global_scope);
+		written_modes_ = std::move(s.written_modes);
 	}
 
 	/** @brief Return a reference to the per-node type map in the I/O context. */
@@ -337,6 +346,7 @@ struct definitions {
 		bodies.clear();
 		eliminated.clear();
 		classified_.clear();
+		written_modes_.clear();
 		ctx.clear();
 		global_scope.clear();
 	}
@@ -370,6 +380,7 @@ private:
 
 	std::vector<std::pair<htref, eliminated_info>> eliminated = {};
 	std::map<tref, eliminated_info> classified_ = {};
+	std::map<std::string, bool> written_modes_ = {};
 
 	std::vector<htref> heads = {};
 	std::vector<htref> bodies = {};

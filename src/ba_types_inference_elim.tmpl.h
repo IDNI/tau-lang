@@ -151,16 +151,38 @@ tref elim_parse_tau_constants(tref n) {
 
 namespace elim_detail {
 
-// Whether the command @p c of a line defines a predicate (a definition
-// whose body is a formula).
+// The definition of a predicate (a rec_relation whose body is a formula)
+// that the command @p c of a line is, or nullptr.
 template <NodeType node>
-bool is_predicate_command(tref c) {
+tref predicate_of_command(tref c) {
 	using tau = tree<node>;
 	while (c && !tau::get(c).is(tau::rec_relation)) {
-		if (tau::get(c).children_size() != 1) return false;
+		if (tau::get(c).children_size() != 1) return nullptr;
 		c = tau::get(c).first();
 	}
-	return c && tau::get(tau::get(c).child(1)).is(tau::wff);
+	return c && tau::get(tau::get(c).child(1)).is(tau::wff) ? c : nullptr;
+}
+
+// The text of the definition @p d without its types, inferred or written:
+// the same for the tree as written and for a copy rebuilt from it.
+template <NodeType node>
+std::string def_text(tref d) {
+	using tau = tree<node>;
+	auto u = [](tref x) { return tau::untype(x); };
+	std::string str = tau::get(pre_order<node>(d).apply_unique(u)).to_str();
+	for (size_t p; (p = str.find(":untyped")) != std::string::npos; )
+		str.erase(p, 8);
+	return str;
+}
+
+// The mode of the definition of @p d when it is a predicate stored as
+// written (definitions::written_modes), or nullopt.
+template <NodeType node>
+std::optional<bool> written_mode(tref d) {
+	const auto& m = definitions<node>::instance().written_modes();
+	if (m.empty()) return std::nullopt;
+	if (auto it = m.find(def_text<node>(d)); it != m.end()) return it->second;
+	return std::nullopt;
 }
 
 template <NodeType node>
@@ -1043,6 +1065,10 @@ struct eliminator {
 	/// such calls (the bf nodes) are left unresolved.
 	bool left = false;
 	std::set<tref> unresolved;
+	/// Eliminating the commands of a REPL line: a predicate defined there is
+	/// checked in the mode in force, whatever an earlier definition of the
+	/// same text was.
+	bool line = false;
 
 	std::string fresh(const std::string& base) {
 		std::string n;
@@ -1817,6 +1843,41 @@ struct eliminator {
 			// with a call of an eliminated function is eliminated itself)
 			tref body = t.child(1);
 			if (!tau::get(body).is(tau::wff)) return n;
+			// a predicate stored as written keeps the mode of its
+			// definition: used under the other mode, its calls are
+			// eliminated as calls from its mode, and its body is typed in
+			// it (as the body of a function called across modes is)
+			if (auto mode = line ? std::nullopt
+					: elim_detail::written_mode<node>(n);
+				mode && *mode != off)
+			{
+				const bool caller = off;
+				off = *mode;
+				tref b = run(body);
+				off = caller;
+				if (err) return n;
+				tref head = unwrap_to_ref<node>(t.first());
+				std::map<std::string, tref> subst;
+				if (tref pa = head ? tt(head) | tau::ref_args | tt::ref
+					: nullptr; pa)
+					for (tref a : tau::get(pa).children()) {
+						tref p = tau::get(a).first();
+						std::string pn = elim_detail::var_name_of<node>(p);
+						if (!pn.empty()) subst[pn] = p;
+					}
+				b = substitute(b, subst, {}, "", 0);
+				size_t pending = 0;
+				tref typed = elim_type_formula<node>(b, *mode, false,
+					pending, diagnostics);
+				if (!typed) {
+					fail("the predicate `" + off_str<node>(head
+						? tau::get(head).first() : n) + "` is typed under "
+						"`overflow " + (*mode ? "off" : "on") + "`, where "
+						"it was defined, and its body has no type there");
+					return n;
+				}
+				return tau::get(t.value, trefs{ t.first(), typed });
+			}
 			tref b = run(body);
 			return b == body ? n : tau::get(t.value, trefs{ t.first(), b });
 		}
@@ -2270,6 +2331,7 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	};
 	tref m = n;
 	eliminator<node> e{ table, diagnostics, arith_overflow_off };
+	e.line = t.is(tau::cli);
 	if (t.is(tau::cli)) {
 		// each command is eliminated at its place in the line: its calls
 		// reach the definitions written before it
@@ -2295,15 +2357,19 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			// when it runs, where its calls are eliminated, so they reach
 			// the definitions in force at the use. Here it is only
 			// checked, with every definition of the line in force.
-			const bool pred = elim_detail::is_predicate_command<node>(
+			const tref pred = elim_detail::predicate_of_command<node>(
 				stripped[k]);
 			e.cur_pos = pred ? std::numeric_limits<long>::max() : at[k];
 			// a tau constant of the command sees the definitions of the
 			// line written before it: it is parsed here, at its place
 			elim_pending_scope<node> scope(pending_mark, e.cur_pos);
 			tref c = e.run(stripped[k]);
-			if (pred && c != stripped[k])
+			if (pred && c != stripped[k]) {
 				written[static_cast<size_t>(at[k])] = stripped[k];
+				// it keeps the mode of its definition where it is used
+				defs.written_modes()[elim_detail::def_text<node>(pred)]
+					= arith_overflow_off;
+			}
 			if (!e.err) c = elim_parse_tau_constants<node>(c);
 			out.push_back(c);
 		}
