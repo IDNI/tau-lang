@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
 
 # The benchmark suites, one executable each. test_benchmark-cvc5 times sample
 # cvc5 programs, so it builds only in a pack whose algebras use cvc5.
