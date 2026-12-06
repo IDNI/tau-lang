@@ -1544,9 +1544,8 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// eliminated definition is stored as written, a rewrite rule typed, and
 	// one replaces the other.
 	size_t idx = 0;
-	while (idx < rr_defs.size() && !same_definition_head<node>(
-		head_without_types<node>(tau::get(rr_defs[idx]->get())[0].get()),
-		head_without_types<node>(t[0].get()))) ++idx;
+	while (idx < rr_defs.size() && !same_function_head<node>(
+		tau::get(rr_defs[idx]->get())[0].get(), t[0].get())) ++idx;
 	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
 	else rr_defs[idx] = tau::geth(def);
 	// A function eliminated into formulas at its calls (type inference

@@ -12,6 +12,8 @@
 #ifndef DEFINITIONS_H
 #define DEFINITIONS_H
 
+#include <cctype>
+
 #include "io_context.h"
 
 namespace idni::tau_lang {
@@ -72,6 +74,40 @@ tref head_without_types(tref head) {
 		return changed ? tau::get(n.value, ch) : x;
 	};
 	return strip(pre_order<node>(head).apply_unique(do_untype));
+}
+
+/**
+ * @brief Whether the definition heads @p a and @p b name one function: the
+ * same head without types (same_definition_head, up to parameter names), or
+ * the same printed head once its written types (`:bv[2]`) are taken out,
+ * for a head whose annotation the tree keeps in another form.
+ */
+template <NodeType node>
+bool same_function_head(tref a, tref b) {
+	if (same_definition_head<node>(head_without_types<node>(a),
+		head_without_types<node>(b))) return true;
+	auto text = [](tref h) {
+		const std::string s = tree<node>::get(h).to_str();
+		std::string o;
+		for (size_t i = 0; i < s.size(); ++i) {
+			if (s[i] == ':' && i + 1 < s.size()
+				&& std::isalpha(static_cast<unsigned char>(s[i + 1])))
+			{
+				size_t k = i + 1;
+				while (k < s.size() && (std::isalnum(
+					static_cast<unsigned char>(s[k])) || s[k] == '_')) ++k;
+				if (k < s.size() && s[k] == '[') {
+					while (k < s.size() && s[k] != ']') ++k;
+					if (k < s.size()) ++k;
+				}
+				i = k - 1;
+				continue;
+			}
+			if (s[i] != ' ') o += s[i];
+		}
+		return o;
+	};
+	return text(a) == text(b);
 }
 
 /**
@@ -141,10 +177,8 @@ struct definitions {
 	void add_eliminated(htref def, eliminated_info info) {
 		tref h = tree<node>::get(def->get()).first();
 		drop_eliminated(h);
-		tref key = head_without_types<node>(h);
 		for (size_t i = 0; i < heads.size(); ++i)
-			if (same_definition_head<node>(
-				head_without_types<node>(heads[i]->get()), key))
+			if (same_function_head<node>(heads[i]->get(), h))
 			{
 				heads.erase(heads.begin() + static_cast<std::ptrdiff_t>(i));
 				bodies.erase(bodies.begin() + static_cast<std::ptrdiff_t>(i));
@@ -167,10 +201,9 @@ struct definitions {
 	/** @brief The info of the eliminated function whose head is @p head up
 	 *  to types and parameter names, or nullptr. */
 	const eliminated_info* find_eliminated_head(tref head) const {
-		tref key = head_without_types<node>(head);
 		for (const auto& [d, i] : eliminated)
-			if (same_definition_head<node>(head_without_types<node>(
-				tree<node>::get(d->get()).first()), key)) return &i;
+			if (same_function_head<node>(
+				tree<node>::get(d->get()).first(), head)) return &i;
 		return nullptr;
 	}
 
@@ -325,10 +358,9 @@ private:
 	// Removes the eliminated function whose head is @p h up to types and
 	// parameter names.
 	void drop_eliminated(tref h) {
-		tref key = head_without_types<node>(h);
 		for (size_t i = 0; i < eliminated.size(); ++i)
-			if (same_definition_head<node>(head_without_types<node>(
-				tree<node>::get(eliminated[i].first->get()).first()), key))
+			if (same_function_head<node>(
+				tree<node>::get(eliminated[i].first->get()).first(), h))
 			{
 				eliminated.erase(eliminated.begin()
 					+ static_cast<std::ptrdiff_t>(i));
