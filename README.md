@@ -1334,7 +1334,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
-| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. A run that stops before its last step (a step with no solution, say) turns the verdict into UNKNOWN too, naming the step and the reason: the program the verdict promises could not be played on. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
@@ -3986,7 +3986,7 @@ over the variable:
 | -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
 | -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
 | -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
-|     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
+|     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause, or a run that stops before them, answers UNKNOWN (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one answers UNKNOWN (default 2; 0 = never split, at most 16) |
@@ -4422,7 +4422,9 @@ error (UNKNOWN), never a false answer.
 of the LTL pipeline. The specification is run on generated inputs and each
 top-level clause is read on the trace: a violation, which no correct strategy
 produces, turns the verdict into UNKNOWN. A clause the trace leaves open (an
-`always` it does not break, a `sometimes` it does not meet) counts as kept.
+`always` it does not break, a `sometimes` it does not meet) counts as kept. A
+run that stops before its last step turns the verdict into UNKNOWN as well:
+"the synthesized program could not continue at step N: <reason>".
 64 by default. 0 = no check.
 
 * `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` may

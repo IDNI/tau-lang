@@ -171,6 +171,38 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 
 } // namespace self_check_detail
 
+/// What a self-check found against a realizable verdict: a clause the trace
+/// violates, or a run that stopped before the horizon.
+struct self_check_finding {
+	/// true: the run stopped at @ref step; false: a clause is violated
+	bool stopped = false;
+	/// the step the run could not take (a stop only)
+	int_t step = 0;
+	/// a stop: why the step could not be taken; a violation: the text of
+	/// the violated clause, with the run's length
+	std::string text;
+	/// The finding as one sentence, as `ltl_self_check` returns it.
+	std::string message() const {
+		return stopped ? "the synthesized program could not continue at "
+			"step " + std::to_string(step) + ": " + text : text;
+	}
+};
+
+namespace self_check_detail {
+
+/// The text of the last error of @p rep, or of its last warning when it
+/// holds no error; empty when it holds neither.
+inline std::string last_failure_text(const report& rep) {
+	const auto& ns = rep.nodes();
+	for (size_t k = ns.size(); k-- > 0; )
+		if (is_error(ns[k].tag)) return rep.format_message(k);
+	for (size_t k = ns.size(); k-- > 0; )
+		if (is_warning(ns[k].tag)) return rep.format_message(k);
+	return {};
+}
+
+} // namespace self_check_detail
+
 /**
  * @brief Run @p fm for at most @p steps steps on generated inputs and read
  * each top-level clause on the trace.
@@ -179,18 +211,28 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
  * seed, so a check is repeatable. A clause starts at its deepest lookback,
  * the `always` clauses at the deepest of theirs (README "Lookback
  * initialization").
- * @return The text of the first clause the trace violates, with the step
- * count, or nullopt when none is (also when @p fm cannot be executed: the
- * check then has nothing to say).
+ *
+ * A run that stops before @p steps steps is a finding of its own: the
+ * strategy the verdict promises could not be played on, so the verdict is
+ * not confirmed. A stopped run used to end the check with nothing found,
+ * which let a realizable verdict through whose program `run` cannot
+ * execute. The check finds nothing only when @p fm cannot be executed at
+ * all (`get_interpreter` refuses it, as for a strategy over bookkeeping
+ * bits), or when the run takes every step and violates no clause.
+ * @return The first clause the trace violates, else the run's stop;
+ * nullopt when there is neither.
  */
 template <NodeType node>
-result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
+result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
+	size_t steps)
+{
 	using tau = tree<node>;
 	using namespace self_check_detail;
-	result<std::optional<std::string>> r;
+	result<std::optional<self_check_finding>> r;
 	const htref keep_fm = tau::geth(fm);
-	// the run's report is the check's own business: a run that fails tells
-	// nothing about the verdict
+	// the run's report is the check's own business: a run that cannot be
+	// made is a specification `run` does not execute, and the check has
+	// nothing to say about it
 	auto interp = api<node>::get_interpreter(fm);
 	if (!interp.has_value()) return r.with_value(std::nullopt);
 	// the strategies the run took from the verdict (data_game_reuse_scope)
@@ -213,11 +255,26 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	i.announce_no_output = false;
 	trace<node> tr;
 	std::mt19937 rng(0x5e1fc4ec);
+	// the step the run stopped at, and why
+	std::optional<self_check_finding> stop;
+	auto stop_at = [&stop](int_t step, std::string why) {
+		if (why.empty()) why = "the step gave no reason";
+		stop = self_check_finding{ true, step, std::move(why) };
+	};
 	for (size_t k = 0; k < steps; ++k) {
-		// near the node budget a step sweeps whatever gc_growth_factor says
-		if (over_tref_soft_mark<node>()) break;
+		// near the node budget a step sweeps whatever gc_growth_factor
+		// says, which the trees held here cannot survive
+		if (over_tref_soft_mark<node>()) {
+			stop_at(i.time_point, "the run reached the soft mark of the "
+				"tree node budget (--tref-budget-soft), where the "
+				"self-check cannot sweep");
+			break;
+		}
 		auto needed = api<node>::get_inputs_for_step(i);
-		if (!needed.has_value()) break;
+		if (!needed.has_value()) {
+			stop_at(i.time_point, last_failure_text(needed.report()));
+			break;
+		}
 		assignment<node> values;
 		for (const auto& in : needed.value()) {
 			tref var = nullptr;
@@ -236,7 +293,14 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		}
 		const int_t now = i.time_point;
 		auto stepped = i.step(values);
-		if (!stepped.has_value() || !stepped.value().first) break;
+		if (!stepped.has_value()) {
+			stop_at(now, last_failure_text(stepped.report()));
+			break;
+		}
+		if (!stepped.value().first) {
+			stop_at(now, "the step gave no outputs");
+			break;
+		}
 		for (const auto& [out, val] : *stepped.value().first) {
 			// a step also gives the uninterpreted constants it solved:
 			// they are no value of a stream at a step
@@ -249,7 +313,9 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		}
 		tr.length = now + 1;
 	}
-	if (tr.length == 0) return r.with_value(std::nullopt);
+	// a stop is reported after the clauses: a clause the steps taken
+	// already violate is the stronger finding
+	if (tr.length == 0) return r.with_value(std::move(stop));
 	// An input the strategy never read leaves its outputs as they are for
 	// any value of it, so it is drawn here; a clause over it is then read
 	// like the others instead of staying open.
@@ -268,7 +334,7 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	tref spec = keep_fm->get();
 	if (tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
-	if (!spec) return r.with_value(std::nullopt);
+	if (!spec) return r.with_value(std::move(stop));
 	const bool has_future = tau::get(spec).find_top(
 		is_future_temporal_quantifier<node>) != nullptr;
 	trefs clauses = has_future ? get_cnf_wff_clauses<node>(spec)
@@ -291,11 +357,26 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		const int_t start = is_always(c) ? always_start : lookback(c);
 		if (start >= tr.length) continue;
 		if (eval<node>(clause, start, tr, memo) == tv::f)
-			return r.with_value(std::string("the run of ")
+			return r.with_value(self_check_finding{ false, tr.length,
+				std::string("the run of ")
 				+ std::to_string(tr.length) + " steps violates "
-				+ truncate_for_message(TAU_TO_STR(c)));
+				+ truncate_for_message(TAU_TO_STR(c)) });
 	}
-	return r.with_value(std::nullopt);
+	return r.with_value(std::move(stop));
+}
+
+/**
+ * @brief The finding of @ref ltl_self_check_finding as one sentence: the
+ * violated clause, or "the synthesized program could not continue at step
+ * N: <reason>" for a run that stopped; nullopt when there is none.
+ */
+template <NodeType node>
+result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
+	result<std::optional<std::string>> r;
+	auto found = r.merge_take(ltl_self_check_finding<node>(fm, steps));
+	if (!found) return r;
+	if (!*found) return r.with_value(std::nullopt);
+	return r.with_value((*found)->message());
 }
 
 } // namespace idni::tau_lang

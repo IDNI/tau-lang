@@ -424,8 +424,9 @@ struct api {
 	static void set_ltl_data_fixpoint_rounds(size_t n);
 	/**
 	 * @brief Steps of the run that checks a realizable verdict of the LTL
-	 * pipeline (`ltl_self_check_steps_param`); a clause the run violates
-	 * turns the verdict into UNKNOWN. Default 64, 0 = no check.
+	 * pipeline (`ltl_self_check_steps_param`); a clause the run violates,
+	 * or a run that stops before its last step, turns the verdict into
+	 * UNKNOWN. Default 64, 0 = no check.
 	 */
 	static void set_ltl_self_check_steps(size_t n);
 	/**
