@@ -1279,6 +1279,10 @@ struct eliminator {
 			"of `" + fname + "` can be used here. A function eliminated "
 			"into formulas calls only functions defined before it, and "
 			"itself only at a smaller offset (`" + fname + "[n-1]`)");
+		// no definition written before the call applies to its offset: it
+		// is left unresolved, as a call of a rule family no definition
+		// covers is (a definition for it may come later on the line)
+		else if (!defining) left = true;
 		else fail("`" + off_str<node>(ref) + "` cannot be unrolled: no "
 			"definition of `" + fname + "` applies to offset "
 			+ std::to_string(*k));
@@ -2398,8 +2402,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				// a member written as a rule: its result type, read off
 				// its body as for an eliminated one
 				elim_def<node> m{ d, false };
+				// (checked only for its result type: what it finds is
+				// reported where the member is defined or used)
+				report quiet;
 				if (auto info = elim_check_definition<node>(d,
-					arith_overflow_off, table, nullptr); info)
+					arith_overflow_off, table, &quiet); info)
 					m.result_type = info->result_type;
 				// a nested inference (a tau constant of the line) sees it
 				// too: it is not stored before the line runs
@@ -2415,8 +2422,9 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			if (hr && get_function_signature<node>(hr) == sig) {
 				elim_def<node> m{ tau::get(tau::rec_relation, h->get(),
 					b->get()), false };
+				report quiet;
 				if (auto info = elim_check_definition<node>(m.def,
-					arith_overflow_off, table, nullptr); info)
+					arith_overflow_off, table, &quiet); info)
 					m.result_type = info->result_type;
 				table.defs.push_back(m);
 			}
@@ -2582,7 +2590,33 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 							> p;
 					});
 				if (at_places.empty()) continue;
-				auto info = elim_check_definition<node>(d,
+				// checked with the definitions in force at its first place
+				// where it is eliminated (on a line: written before it, after
+				// a reset before it), as a definition on a line of its own
+				std::optional<typename definitions<node>::eliminated_info> info;
+				if (!spec && place.contains(d)) {
+					const long at = *std::min_element(at_places.begin(),
+						at_places.end());
+					const long r = reset_before(at);
+					elim_table<node> in_force;
+					for (const auto& e : table.defs)
+						if (e.pos < at && e.pos >= r) {
+							in_force.defs.push_back(e);
+							if (e.eliminated)
+								if (tref eh = unwrap_to_ref<node>(
+									tau::get(e.def).first()); eh)
+									in_force.sigs.insert(
+										get_function_signature<node>(eh));
+						}
+					in_force.sigs.insert(sig);
+					for (tref rd : table.rules)
+						if (place.contains(rd) && *std::min_element(
+							place[rd].begin(), place[rd].end()) < at)
+							in_force.rules.push_back(rd);
+					in_force.predicates = table.predicates;
+					info = elim_check_definition<node>(d, arith_overflow_off,
+						in_force, diagnostics);
+				} else info = elim_check_definition<node>(d,
 					arith_overflow_off, table, diagnostics);
 				if (!info) return nullptr;
 				for (long p : at_places) {

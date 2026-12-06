@@ -909,3 +909,29 @@ add_multiline_repl_test(function_elimination-indexed_call_before_its_family_is_e
 	"overflow off"
 	"h[0](x:bv[2]) := x | {1}:bv[2]. sat h[1]({0}:bv[2]) = {2}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2]). sat h[1]({0}:bv[2]) = {2}:bv[2]"
 	FAIL_REGEX "cannot be unrolled|produced no tree|%[0-9]+: F" REQUIRES bv)
+
+# Ninth review of this round
+# 1. A member of an eliminated family written as a rule is checked with the
+# definitions in force where it is eliminated, not with one written later
+# on its line or before a `reset` (as on lines: T)
+add_repl_test(function_elimination-member_checked_with_what_is_in_force
+	"${_g0}. g(x:bv[2]) := f(x) | {1}:bv[2]. f(x:bv[3]) := (x = {1}:bv[3] ? {2}:bv[3] : x). sat {1}:bv[2] = {1}:bv[2]"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "has no type|Incompatible|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-member_checked_after_a_reset
+	"%[0-9]+: T[\r\n]"
+	"f(x:bv[3]) := (x = {1}:bv[3] ? {2}:bv[3] : x)"
+	"reset. ${_g0}. g(x:bv[2]) := f(x) | {1}:bv[2]. sat {1}:bv[2] = {1}:bv[2]"
+	FAIL_REGEX "has no type|Incompatible|${_noerr}" REQUIRES bv)
+add_repl_test(function_elimination-member_warned_with_what_is_in_force
+	"${_g0}. g(x:bv[2]) := f(x) | {1}:bv[2]. f(x:bv[2]) := (x = {1}:bv[2] && {2}:bv[2]). sat {1}:bv[2] = {1}:bv[2]"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "g has no value|${_noerr}" REQUIRES bv)
+# a rule member's check for its result type prints nothing
+add_repl_test(function_elimination-rule_member_checked_quietly
+	"f(x:bv[3]) := (x = {1}:bv[3] ? {2}:bv[3] : x). reset. g(x:bv[2]) := f(x) | {1}:bv[2]. ${_g0}. sat g({1}:bv[2]) = {1}:bv[2]"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|produced no tree" REQUIRES bv)
+# 2. a call of an eliminated family at an offset no definition written
+# before it covers is unresolved, and the rest of the line runs
+add_repl_test(function_elimination-offset_before_its_definition
+	"overflow off. h[0](x:bv[2]) := (bv[2]) (x + {1}:bv[2]). sat h[1]({0}:bv[2]) = {2}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2]). sat h[1]({0}:bv[2]) = {2}:bv[2]"
+	"unresolved function or predicate symbol.*%[0-9]+: T[\r\n]|%[0-9]+: T[\r\n].*unresolved function or predicate symbol"
+	FAIL_REGEX "cannot be unrolled|produced no tree|%[0-9]+: F" REQUIRES bv)
