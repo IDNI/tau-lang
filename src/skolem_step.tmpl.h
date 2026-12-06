@@ -51,12 +51,41 @@ struct skolem_step_provider : solve_step_provider<node> {
 	subtree_map<node, std::shared_ptr<compiled>> cache;
 	std::vector<htref> pinned;
 	size_t by_terms = 0, by_solver = 0, compiles = 0, eligible_parts = 0;
+	size_t verified = 0, verify_failed = 0;
+	// TAU_SKOLEM_VERIFY: check every step the terms decide against the step
+	// formula (substitute and normalize, as the solver path would)
+	const bool verify = std::getenv("TAU_SKOLEM_VERIFY") != nullptr;
 
 	~skolem_step_provider() override {
 		if (std::getenv("TAU_SKOLEM_STATS"))
 			std::fprintf(stderr, "skolem-run: %zu steps by terms, %zu by "
-				"the solver, %zu parts compiled (%zu eligible)\n",
-				by_terms, by_solver, compiles, eligible_parts);
+				"the solver, %zu parts compiled (%zu eligible); "
+				"verified %zu, verification failed %zu\n",
+				by_terms, by_solver, compiles, eligible_parts,
+				verified, verify_failed);
+	}
+
+	// Whether the values `all` satisfy every part of `step_spec` at `t`.
+	bool check(const trefs& step_spec, const assignment<node>& memory,
+		const solution<node>& all, int_t t)
+	{
+		assignment<node> m = memory;
+		for (const auto& [k, v] : all) m[k] = v;
+		for (tref part : step_spec) {
+			auto at = update_to_time_point<node>(part, t);
+			if (!at.has_value()) return false;
+			auto n = normalize_non_temp<node>(
+				rewriter::replace<node>(at.value(), m));
+			if (!n.has_value() || !n.value()
+				|| !tau::get(n.value()).equals_T())
+			{
+				std::fprintf(stderr, "skolem-run: step %lld: the "
+					"values do not satisfy the step formula\n",
+					(long long)t);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	static std::optional<tref> reduce(tref t) {
@@ -315,6 +344,10 @@ struct skolem_step_provider : solve_step_provider<node> {
 			}
 		}
 		++by_terms;
+		if (verify) {
+			if (check(step_spec, memory, all, time_point)) ++verified;
+			else ++verify_failed;
+		}
 		return r.with_value(std::optional<solution<node>>(std::move(all)));
 	}
 };
