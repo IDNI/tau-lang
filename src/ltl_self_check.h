@@ -183,9 +183,13 @@ struct self_check_finding {
 	std::string text;
 	/// a stop the check made itself (its node budget), not the program
 	bool by_check = false;
+	/// a stop before the first step: the program could not be made
+	bool not_made = false;
 	/// The finding as one sentence, as `ltl_self_check` returns it.
 	std::string message() const {
 		if (!stopped) return text;
+		if (not_made) return "the synthesized program could not be made: "
+			+ text;
 		return std::string(by_check ? "the self-check"
 			: "the synthesized program") + " could not continue at "
 			"step " + std::to_string(step) + ": " + text;
@@ -227,16 +231,16 @@ inline std::string failure_text(const report& rep) {
  * Each input of a step takes `0` or `1` of its type (a qlt input the
  * point), drawn with a fixed seed, so a check is repeatable. A clause
  * starts at its deepest lookback, the `always` clauses at the deepest of
- * theirs (README "Lookback
- * initialization").
+ * theirs (README "Lookback initialization").
  *
  * A run that stops before @p steps steps is a finding of its own: the
  * strategy the verdict promises could not be played on, so the verdict is
- * not confirmed. A stopped run used to end the check with nothing found,
- * which let a realizable verdict through whose program `run` cannot
- * execute. The check finds nothing only when @p fm cannot be executed at
- * all (`get_interpreter` refuses it, as for a strategy over bookkeeping
- * bits), or when the run takes every step and violates no clause.
+ * not confirmed. So is a program that cannot be made at all
+ * (`get_interpreter` refuses @p fm): a check that cannot start proves
+ * nothing. A stopped run used to end the check with nothing found, which
+ * let a realizable verdict through whose program `run` cannot execute.
+ * The check finds nothing only when the run takes every step and violates
+ * no clause.
  * @return The first clause the trace violates, else the run's stop;
  * nullopt when there is neither.
  */
@@ -248,11 +252,17 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	using namespace self_check_detail;
 	result<std::optional<self_check_finding>> r;
 	const htref keep_fm = tau::geth(fm);
-	// the run's report is the check's own business: a run that cannot be
-	// made is a specification `run` does not execute, and the check has
-	// nothing to say about it
+	// the run's report is the check's own business. A program that cannot
+	// be made is a check that cannot start, which proves nothing either:
+	// a stop before the first step.
 	auto interp = api<node>::get_interpreter(fm);
-	if (!interp.has_value()) return r.with_value(std::nullopt);
+	if (!interp.has_value()) {
+		self_check_finding not_made{ true, 0,
+			failure_text(interp.report()) };
+		if (not_made.text.empty()) not_made.text = "no reason was given";
+		not_made.not_made = true;
+		return r.with_value(std::move(not_made));
+	}
 	// the strategies the run took from the verdict (data_game_reuse_scope)
 	size_t reused = 0;
 	for (const auto& n : interp.report().nodes())
