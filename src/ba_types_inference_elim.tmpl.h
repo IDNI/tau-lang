@@ -94,17 +94,37 @@ std::vector<elim_def<node>>& elim_pending() {
 // constant of the command) sees, of the definitions of the line (those from
 // @p mark on), only the ones written before the command (pos < @p place).
 // What enclosing inferences added before @p mark stays.
+// Whether the stored eliminated functions are out of force for a nested
+// inference: a `reset` comes before the command on its line.
+template <NodeType node>
+bool& elim_stored_hidden() {
+	static bool hidden = false;
+	return hidden;
+}
+
 template <NodeType node>
 struct elim_pending_scope {
 	std::vector<elim_def<node>> saved;
-	elim_pending_scope(size_t mark, long place) : saved(elim_pending<node>()) {
+	bool saved_hidden;
+	// @p floor: a `reset` before the command (what was written before it
+	// and what was stored are not in force), or LONG_MIN
+	elim_pending_scope(size_t mark, long place,
+		long floor = std::numeric_limits<long>::min())
+		: saved(elim_pending<node>()), saved_hidden(elim_stored_hidden<node>())
+	{
 		auto& p = elim_pending<node>();
 		std::vector<elim_def<node>> in_force;
 		for (size_t i = 0; i < p.size(); ++i)
-			if (i < mark || p[i].pos < place) in_force.push_back(p[i]);
+			if (i < mark || (p[i].pos < place && p[i].pos >= floor))
+				in_force.push_back(p[i]);
 		p = std::move(in_force);
+		if (floor != std::numeric_limits<long>::min())
+			elim_stored_hidden<node>() = true;
 	}
-	~elim_pending_scope() { elim_pending<node>() = std::move(saved); }
+	~elim_pending_scope() {
+		elim_pending<node>() = std::move(saved);
+		elim_stored_hidden<node>() = saved_hidden;
+	}
 	elim_pending_scope(const elim_pending_scope&) = delete;
 	elim_pending_scope& operator=(const elim_pending_scope&) = delete;
 };
@@ -1359,6 +1379,15 @@ struct eliminator {
 		if (!m) return std::nullopt;
 		if (!m->def) return expansion{}; // no value: the atom is false
 		const elim_def<node>& d = *m->def;
+		// A call written in the command itself whose definition in force
+		// is a rewrite rule (a member of a family eliminated elsewhere) is
+		// left to the rule, as it is where the family has no eliminated
+		// member yet: one line and separate lines keep the same text (a
+		// history entry, a term). Inside an expansion it is replaced.
+		if (!d.eliminated && depth == 0 && !defining) {
+			left = true;
+			return std::nullopt;
+		}
 		// the names of the definition are not fresh
 		elim_detail::collect_names<node>(d.def, names);
 		// the arithmetic of a function keeps the mode of its definition:
@@ -1366,6 +1395,13 @@ struct eliminator {
 		const bool cross = d.eliminated && d.arith && d.off != off;
 		tref head = unwrap_to_ref<node>(tau::get(d.def).first());
 		tref body = tau::get(d.def).child(1);
+		// a body typed already (a rule, as stored), which typing leaves
+		// as it is: an untyped argument put into it would stay untyped
+		const bool typed_body = tau::get(body).find_top([](tref x) {
+			const auto& b = tau::get(x);
+			return b.is(tau::bf) && b.get_ba_type()
+				&& !is_untyped<node>(b.get_ba_type());
+		}) != nullptr;
 		expansion ex;
 		// parameters
 		trefs params, args;
@@ -1435,10 +1471,9 @@ struct eliminator {
 				subst[p] = pv;
 				continue;
 			}
-			// a member written as a rule has a typed body, which typing
-			// leaves as it is: an untyped argument put into it would stay
-			// untyped (an unparsed constant), so it is typed first
-			if (!d.eliminated && pty)
+			// an argument put into a typed body is typed first (see
+			// typed_body)
+			if (typed_body && pty)
 				if (tref ta = typed_term(a, off, false, pty); ta) a = ta;
 			if (pty) ex.links.push_back(elim_detail::type_link<node>(a,
 				_0<node>(pty)));
@@ -2257,7 +2292,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	auto& defs = definitions<node>::instance();
 	// a REPL line is typed before it runs: the modes found for the
 	// predicates of an earlier line that did not store them are void
-	if (tau::get(n).is(tau::cli)) defs.written_modes_pending().clear();
+	if (tau::get(n).is(tau::cli)) {
+		defs.written_modes_pending().clear();
+		// and so are the places of an earlier line's definitions
+		defs.classified_places().clear();
+	}
 	// the definitions of enclosing inferences end here; this line's follow
 	const size_t pending_mark = elim_pending<node>().size();
 	// the families eliminated before n (stored, or of an enclosing inference)
@@ -2323,6 +2362,49 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	std::set<tref> in_definitions;
 	for (tref ds : tau::get(n).select_all(is<node, tau::definitions>))
 		for (tref d : tau::get(ds).children()) in_definitions.insert(d);
+	// After a `reset` on a line, what was written before it, and what was
+	// stored, is gone: a definition after it is classified as on a line of
+	// its own (by the definitions written after the reset).
+	std::vector<long> line_resets;
+	if (!spec) {
+		long i = 0;
+		for (tref c : tau::get(n).children()) {
+			if (tau::get(c).find_top(is<node, tau::reset_cmd>))
+				line_resets.push_back(i);
+			++i;
+		}
+	}
+	// the last reset before the place @p p, or LONG_MIN
+	auto reset_before = [&](long p) {
+		long r = std::numeric_limits<long>::min();
+		for (long x : line_resets) if (x < p) r = x;
+		return r;
+	};
+	// the reset before the first place of @p d on the line, or LONG_MIN
+	auto reset_of = [&](tref d) {
+		if (spec || line_resets.empty() || !place.contains(d))
+			return std::numeric_limits<long>::min();
+		return reset_before(*std::min_element(place[d].begin(),
+			place[d].end()));
+	};
+	// the table as seen after a reset at @p r: the definitions written
+	// after it
+	auto after_reset = [&](long r) {
+		elim_table<node> a;
+		for (const auto& e : table.defs)
+			if (e.pos >= r) {
+				a.defs.push_back(e);
+				if (e.eliminated)
+					if (tref eh = unwrap_to_ref<node>(
+						tau::get(e.def).first()); eh)
+						a.sigs.insert(get_function_signature<node>(eh));
+			}
+		for (tref d : table.rules)
+			if (place.contains(d) && *std::max_element(place[d].begin(),
+				place[d].end()) >= r) a.rules.push_back(d);
+		a.predicates = table.predicates;
+		return a;
+	};
 	std::set<tref> mine, seen;
 	for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>)) {
 		if (!seen.insert(d).second) continue;
@@ -2356,7 +2438,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			mine.insert(d);
 			continue;
 		}
-		if (!elim_is_eliminated<node>(d, arith_overflow_off, table)) {
+		defs.classified_places().erase(d);
+		const long r = reset_of(d);
+		if (!elim_is_eliminated<node>(d, arith_overflow_off,
+			r == std::numeric_limits<long>::min() ? table : after_reset(r)))
+		{
 			defs.classified().erase(d);
 			if (!tau::get(tau::get(d).child(1)).is(tau::wff))
 				table.rules.push_back(d);
@@ -2364,8 +2450,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		}
 		auto sig = get_function_signature<node>(h);
 		add_family(sig);
-		auto info = elim_check_definition<node>(d, arith_overflow_off,
-			table, diagnostics);
+		auto info = r == std::numeric_limits<long>::min()
+			? elim_check_definition<node>(d, arith_overflow_off, table,
+				diagnostics)
+			: elim_check_definition<node>(d, arith_overflow_off,
+				after_reset(r), diagnostics);
 		if (!info) return nullptr;
 		for (long p : places_of(d)) {
 			table.defs.push_back({ d, true, info->off, info->arith,
@@ -2382,18 +2471,27 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 	// takes every member).
 	// (the first such definition of each family, read before any member
 	// is classified, so that the order of the members does not matter)
-	std::map<off_signature, long> first_eliminated;
+	std::vector<std::pair<off_signature, long>> eliminated_on_line;
 	for (const auto& e : table.defs)
 		if (e.eliminated && e.pos >= 0)
-			if (tref eh = unwrap_to_ref<node>(tau::get(e.def).first()); eh) {
-				auto [it, fresh] = first_eliminated.try_emplace(
+			if (tref eh = unwrap_to_ref<node>(tau::get(e.def).first()); eh)
+				eliminated_on_line.emplace_back(
 					get_function_signature<node>(eh), e.pos);
-				if (!fresh) it->second = std::min(it->second, e.pos);
-			}
+	// the first place, at or after @p r, of a definition that makes the
+	// family @p sig eliminated
+	auto first_eliminated_from = [&](const off_signature& sig, long r) {
+		long first = std::numeric_limits<long>::max();
+		for (const auto& [es, ep] : eliminated_on_line)
+			if (es == sig && ep >= r) first = std::min(first, ep);
+		return first;
+	};
 	for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
 		if (!mine.contains(d))
 			if (tref h = unwrap_to_ref<node>(tau::get(d).first()); h
-				&& table.has(get_function_signature<node>(h)))
+				&& (reset_of(d) == std::numeric_limits<long>::min()
+					? table.has(get_function_signature<node>(h))
+					: first_eliminated_from(get_function_signature<node>(h),
+						reset_of(d)) != std::numeric_limits<long>::max()))
 			{
 				// a member defined as a rewrite rule after its family
 				// was eliminated: it is eliminated too, at the places
@@ -2401,10 +2499,13 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 				// is a rule at the first places, eliminated at the others)
 				const auto sig = get_function_signature<node>(h);
 				std::vector<long> at_places = places_of(d);
-				if (!spec && !sigs_before.contains(sig) && place.contains(d)) {
-					auto fe = first_eliminated.find(sig);
-					const long first = fe == first_eliminated.end()
-						? std::numeric_limits<long>::max() : fe->second;
+				const long r = reset_of(d);
+				if (!spec && place.contains(d) && (r
+					!= std::numeric_limits<long>::min()
+					|| !sigs_before.contains(sig)))
+				{
+					const long first = first_eliminated_from(sig,
+						std::max(r, 0L));
 					std::erase_if(at_places, [&](long p) { return p < first; });
 				}
 				if (at_places.empty()) continue;
@@ -2522,20 +2623,11 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 		trefs ch;
 		std::vector<long> where;
 		size_t i = 0;
-		// the places of the `reset` commands of the line
-		std::vector<long> resets;
 		for (tref c : t.children()) {
 			if (holds_mine(c, static_cast<long>(i))) kept[i] = c;
 			else ch.push_back(c), where.push_back(static_cast<long>(i));
-			if (tau::get(c).find_top(is<node, tau::reset_cmd>))
-				resets.push_back(static_cast<long>(i));
 			++i;
 		}
-		// the functions eliminated into formulas, by name: a constant
-		// written without a type that calls one is a tau constant
-		std::set<std::string> elim_names;
-		for (const auto& sg : table.sigs)
-			elim_names.insert(std::string(dict(std::get<0>(sg))));
 		if (ch.empty()) { skip = true; return n; }
 		trefs stripped;
 		std::vector<long> at;
@@ -2555,13 +2647,26 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			e.cur_pos = pred ? std::numeric_limits<long>::max() : at[k];
 			// after a `reset` on the line only what is written after it
 			// is in force
-			e.floor = std::numeric_limits<long>::min();
-			for (long r : resets) if (r < at[k]) e.floor = r;
+			e.floor = reset_before(at[k]);
+			// a call left unresolved at one command may have a definition
+			// at the next
+			e.unresolved.clear();
 			tref c;
 			{
-				elim_pending_scope<node> scope(pending_mark, e.cur_pos);
+				elim_pending_scope<node> scope(pending_mark, e.cur_pos,
+					e.floor);
 				c = e.run(stripped[k]);
 			}
+			// the functions eliminated into formulas that have a
+			// definition in force at the command, by name: a constant
+			// written without a type that calls one is a tau constant
+			std::set<std::string> elim_names;
+			for (const auto& d : table.defs)
+				if (d.eliminated && d.pos < at[k] && d.pos >= e.floor)
+					if (tref dh = unwrap_to_ref<node>(
+						tau::get(d.def).first()); dh)
+						elim_names.insert(std::string(dict(std::get<0>(
+							get_function_signature<node>(dh)))));
 			const bool write = pred
 				&& (c != stripped[k] || calls_without_rule(pred, at[k]));
 			// A tau constant of the command sees the definitions of the
@@ -2571,7 +2676,7 @@ tref elim_prepare(tref n, elim_table<node>& table, report* diagnostics,
 			// calls outside it at the predicate's uses.
 			tref as_written = stripped[k];
 			if (!e.err) {
-				elim_pending_scope<node> scope(pending_mark, at[k]);
+				elim_pending_scope<node> scope(pending_mark, at[k], e.floor);
 				c = elim_parse_tau_constants<node>(c, diagnostics,
 					elim_names);
 				if (c && write) as_written = elim_parse_tau_constants<node>(
@@ -2659,10 +2764,12 @@ elim_table<node> elim_initial_table() {
 					dh->get(), db->get()), false });
 		}
 	};
-	for (const auto& [d, i] : defs.get_eliminated()) {
-		family(d->get());
-		t.defs.push_back({ d->get(), true, i.off, i.arith, i.result_type });
-	}
+	if (!elim_stored_hidden<node>())
+		for (const auto& [d, i] : defs.get_eliminated()) {
+			family(d->get());
+			t.defs.push_back({ d->get(), true, i.off, i.arith,
+				i.result_type });
+		}
 	for (const auto& p : elim_pending<node>()) {
 		family(p.def);
 		t.defs.push_back(p);

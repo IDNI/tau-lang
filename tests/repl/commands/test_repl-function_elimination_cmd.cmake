@@ -790,3 +790,49 @@ add_repl_test(function_elimination-rule_text_before_and_after_its_family
 	"g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]. ${_g0}. sat g({0}:bv[2]) = {3}:bv[2]. g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]. defs"
 	"\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n].*    \\[1\\] g[(]x:bv\\[2\\][)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.]  # eliminated"
 	FAIL_REGEX "%[0-9]+: F|${_noerr}" REQUIRES bv)
+
+# Sixth review of this round
+# An untyped constant whose callee is written later on its line is typed at
+# its use, as on lines (it was refused on one line)
+add_repl_test(function_elimination-untyped_constant_before_its_callee_on_its_line
+	"p(x:bv[2]) := x = {0}:bv[2] && { g({0}:bv[2]) = {3}:bv[2] } = 1. ${_g0}. sat p({0}:bv[2])"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|closed|${_noerr}" REQUIRES bv)
+# after `reset` on a line a tau constant sees nothing written before it
+add_repl_test(function_elimination-constant_after_reset_on_its_line
+	"${_g0}. reset. sat { g({0}:bv[2]) = {3}:bv[2] }:tau = 1"
+	"must be closed" FAIL_REGEX "%[0-9]+: T" REQUIRES bv)
+add_repl_test(function_elimination-untyped_constant_after_reset_on_its_line
+	"${_g0}. reset. sat { g({0}:bv[2]) = {3}:bv[2] } = 1"
+	"must be closed" FAIL_REGEX "%[0-9]+: T" REQUIRES bv)
+# a definition after `reset` on its line is classified by what follows the
+# reset only (a rule here, as on lines)
+add_repl_test(function_elimination-definition_after_reset_is_classified_alone
+	"${_g0}. reset. g(x:bv[2]) := x | {1}:bv[2]. sat g({0}:bv[2]) = {1}:bv[2]. defs"
+	"\\[1\\] g[(]x[)] := [(]x[|][{] 1 [}]:bv\\[2\\][)][.][\r\n].*%[0-9]+: T[\r\n].*    \\[1\\] g[(]x[)] := [(]x[|]" FAIL_REGEX "\\[1\\] g[(]x:bv\\[2\\][)] := [(]x[|]|%[0-9]+: F" REQUIRES bv)
+# a member written as a rule takes a constant argument through a predicate
+# and through a constant
+add_multiline_repl_test(function_elimination-rule_member_through_a_predicate
+	"%[0-9]+: T[\r\n]"
+	"overflow off"
+	"h[0](x:bv[2]) := x | {1}:bv[2]"
+	"h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2])"
+	"p(y:bv[2]) := h[1]({0}:bv[2]) = y"
+	"sat p({2}:bv[2])"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|constant id is invalid|${_noerr}" REQUIRES bv)
+add_multiline_repl_test(function_elimination-rule_member_through_a_constant
+	"%[0-9]+: T[\r\n]"
+	"overflow off. h[0](x:bv[2]) := x | {1}:bv[2]. h[n](x:bv[2]) := (bv[2]) (h[n-1](x) + {1}:bv[2]). sat { h[1]({0}:bv[2]) = {2}:bv[2] }:tau = 1"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|constant id is invalid|${_noerr}" REQUIRES bv)
+# the places of a text eliminated at only some of them belong to its line
+add_multiline_repl_test(function_elimination-places_of_one_line_end_there
+	"%[0-9]+: T[\r\n]"
+	"g(x:bv[2]) := x + {1}:bv[2]. ${_g0}. g(x:bv[2]) := x + {1}:bv[2]"
+	"overflow off"
+	"g(x:bv[2]) := x + {1}:bv[2]"
+	"sat g({3}:bv[2]) = {4}:bv[3]"
+	FAIL_REGEX "%[0-9]+: F|Incompatible|cannot do arithmetic|${_noerr}" REQUIRES bv)
+# a call whose definition in force is a rule keeps its text in a history
+# entry, on one line as on lines
+add_repl_test(function_elimination-call_of_a_rule_member_keeps_its_text
+	"g(x:bv[2]) := x | {1}:bv[2]. g({0}:bv[2]) = {1}:bv[2]. ${_g0}"
+	"%1: g[(][{] 0 [}]:bv\\[2\\][)] = [{] 1 [}]:bv\\[2\\]" FAIL_REGEX "%1: [{] 0|${_noerr}" REQUIRES bv)

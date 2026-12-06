@@ -1518,13 +1518,31 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::string repl_evaluator<BAs...>::eliminated_note(tref def) const {
-	auto* info = definitions<node>::instance().find_eliminated(def);
-	// stored as written (an eliminated function, or a predicate that calls
-	// one): its annotations print without the untyped mark
+	auto& defs = definitions<node>::instance();
+	auto* info = defs.find_eliminated(def);
 	std::string text = tau::get(def).to_str();
+	if (!info) {
+		// a rule prints as on the base; a predicate stored as written
+		// prints its annotations without the untyped mark, but a braced
+		// constant whose type is not known yet keeps it, as a rule's does
+		if (!defs.written_modes().contains(
+			elim_detail::written_key<node>(def))) return text;
+		for (size_t p = 0; (p = text.find(":untyped", p))
+			!= std::string::npos; )
+		{
+			if (p > 0 && text[p - 1] == '}'
+				&& (p + 8 >= text.size() || text[p + 8] != ':'))
+			{
+				p += 8;
+				continue;
+			}
+			text.erase(p, 8);
+		}
+		return text;
+	}
+	// stored as written: its annotations print without the untyped mark
 	for (size_t p; (p = text.find(":untyped")) != std::string::npos; )
 		text.erase(p, 8);
-	if (!info) return text;
 	// the note is a comment, so that the line reads back as the definition
 	if (!info->result_type) return text + "  # eliminated at its calls; "
 		"its result type is decided at each call";
@@ -1579,19 +1597,19 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			pl == defs.classified_places().end()
 			|| pl->second.contains(running_index_))
 			defs.add_eliminated(rr_defs[idx], it->second);
-	out << "[" << idx + 1 << "] " << eliminated_note(rr_defs[idx]->get())
-		<< "\n";
-	if (defs.find_eliminated(def)) return;
 	// A predicate stored as written keeps the mode of its definition, found
 	// when its line was typed; any other definition of the same text drops
 	// an earlier one's.
-	{
+	if (!defs.find_eliminated(def)) {
 		const std::string key = elim_detail::written_key<node>(def);
 		auto& pending = defs.written_modes_pending();
 		if (auto it = pending.find(key); it != pending.end())
-			defs.written_modes()[key] = it->second, pending.erase(it);
+			defs.written_modes()[key] = it->second;
 		else defs.written_modes().erase(key);
 	}
+	out << "[" << idx + 1 << "] " << eliminated_note(rr_defs[idx]->get())
+		<< "\n";
+	if (defs.find_eliminated(def)) return;
 	// Register definition head early so type inference recognizes it
 	tt rrt(def);
 	htref head = rrt | tt::first | tt::handle;
