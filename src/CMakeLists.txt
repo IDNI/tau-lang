@@ -92,8 +92,13 @@ set(CLI_SOURCES
 )
 
 set(TAU_HEADER_TEMPLATE ${CMAKE_CURRENT_SOURCE_DIR}/tau.h.in)
-set(TAU_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/tau.h)
+# Generated beside the tau_pack.h it includes, in each build folder: every
+# target that includes tau.h has that folder on its include path.
+set(TAU_HEADER ${TAU_PACK_INCLUDE_DIR}/tau.h)
 set(TAU_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+# Builds of older commits generate tau.h into src/. There an #include "tau.h"
+# of a file in src/ finds that copy before any include path, so it goes.
+file(REMOVE "${CMAKE_CURRENT_SOURCE_DIR}/tau.h")
 
 message(STATUS "TAU_HEADER_TEMPLATE: ${TAU_HEADER_TEMPLATE}")
 message(STATUS "TAU_HEADER: ${TAU_HEADER}")
@@ -428,7 +433,7 @@ if(TAU_BUILD_STATIC_LIBRARY)
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/include
 		COMPONENT "Library"
 		FILES_MATCHING PATTERN "*.generated.h")
-	install(FILES "${TAU_PACK_INCLUDE_DIR}/tau_pack.h"
+	install(FILES "${TAU_PACK_INCLUDE_DIR}/tau_pack.h" "${TAU_HEADER}"
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/include
 		COMPONENT "Library")
 	# tau_compile.tmpl.h includes this generated header, so an installed SDK

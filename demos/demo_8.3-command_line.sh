@@ -9,8 +9,13 @@ TAU="${TAU:-$(pwd)/../build/release/tau}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# -e evaluates one REPL command and exits. The last -e is the one evaluated.
-"$TAU" --color false -e "n x | x'" </dev/null 2>&1 | grep -E '^%'
+# -e evaluates the REPL commands it is given, separated by '.', and exits:
+"$TAU" --color false -e "n x | x'. n y & y'" </dev/null 2>&1 | grep -E '^%'
+
+# -e may be given only once. A second -e is an error that ends tau with exit
+# code 1:
+"$TAU" --color false -e "n x" -e "n y" </dev/null >/dev/null 2>&1
+echo "exit code of a second -e: $?"
 
 # A command that fails ends the process with a nonzero code when --error-quits
 # is given. Here the formula lacks its closing parenthesis:
