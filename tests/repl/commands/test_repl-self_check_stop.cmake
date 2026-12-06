@@ -64,6 +64,25 @@ add_repl_test(self_check_stop-unrealizable_cmd
 	FAIL_REGEX "%1: F\n.*found no solution|could not continue at step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
+# A program-set term is decided by `realizable` of its compiled formula, so
+# it takes the same check. Before: %1: T, then the run stops at step 1.
+add_repl_test(self_check_stop-program_set
+	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau. run 6 steps { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau."
+	"UNKNOWN: the synthesized program could not continue at step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	FLAGS --ltl-data-game-max-nodes 16
+	FAIL_REGEX "${_self_check_stop_fail}"
+	REQUIRES ltlsynt)
+
+# unrealizable_core asks `realizable` of the whole specification first; an
+# unknown verdict is no core and no "realizable". Before: "realizable", then
+# the run stops at step 1.
+add_repl_test(self_check_stop-unrealizable_core
+	"unrealizable_core G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)."
+	"UNKNOWN: the synthesized program could not continue at step 1: [^\n]+\n.*found no solution|\nrealizable\n.*o1\\[5\\] := "
+	FLAGS --ltl-data-game-max-nodes 16
+	FAIL_REGEX "\nrealizable\n.*found no solution|could not continue at step [0-9]+: .*o1\\[5\\] := |unrealizable core:|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
+
 # Controls, the same before and after. One step back: the run takes every
 # step of the check, so the verdict stays T.
 add_repl_test(self_check_stop-one_back_stays_realizable
