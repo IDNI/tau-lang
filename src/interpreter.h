@@ -193,9 +193,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	 *
 	 * When nonzero, update() logs a WARNING whenever the stored
 	 * specification exceeds this many printed characters. 0 disables the
-	 * check (the default). Set via `--spec-size-warn`, REPL
-	 * `specsizewarn` or `api::set_spec_size_warn`; a runtime parameter by
-	 * policy, never a header constant.
+	 * check (the default). Set via the option `spec-size-warn`
+	 * (`--spec-size-warn`, `set spec-size-warn`, `TAU_SPEC_SIZE_WARN`) or
+	 * `api::set_spec_size_warn`; a runtime parameter by policy, never a
+	 * header constant.
 	 */
 	static inline size_t spec_size_warn_threshold = 0;
 
@@ -210,7 +211,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * the last one (the newest update clause, the part's universally
 	 * executable anchor) are kept and the middle preference tiers are
 	 * dropped with a WARNING. 0 disables the cap (the default). Set via
-	 * `--max-revision-alts`, REPL `revisionalts` or
+	 * the option `max-revision-alts` (`--max-revision-alts`,
+	 * `set max-revision-alts`, `TAU_MAX_REVISION_ALTS`) or
 	 * `api::set_max_revision_alts`; a runtime parameter by policy, never a
 	 * header constant.
 	 */
@@ -227,8 +229,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * the step normalizes the formula once, substitutes every top-level
 	 * `o = c` with c a constant and repeats until no new constant appears,
 	 * carrying the values into the solution; an identity on the solution
-	 * set. On by default; disabled via `--step-definitional-propagation=false`,
-	 * the REPL option `stepprop` or `api::set_step_definitional_propagation`.
+	 * set. On by default; disabled via the option
+	 * `step-definitional-propagation` (`--step-definitional-propagation=false`,
+	 * `set step-definitional-propagation off`,
+	 * `TAU_STEP_DEFINITIONAL_PROPAGATION`) or
+	 * `api::set_step_definitional_propagation`.
 	 */
 	static inline bool definitional_propagation = true;
 
