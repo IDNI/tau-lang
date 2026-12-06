@@ -131,12 +131,20 @@ trefs ltl_output_groups(tref fm) {
 		for (size_t i : members) {
 			const piece& p = pieces[i];
 			if (!p.in_always) { part.push_back(p.fm); continue; }
-			// A piece starts where its clause did; one reading fixed
-			// steps only holds at every step or at none.
+			// A piece starts where its clause did: the anchor of that
+			// lookback on one of its streams starts it there. A piece
+			// with no stream at a relative step has none to anchor.
+			// Reading fixed steps only, it holds at every step or at
+			// none. Reading the step in a time constraint, it would be
+			// asked from step 0, where `[t >= 1]` fails though its
+			// clause starts later: the conjunction stays whole.
 			tref b = p.fm;
-			if (body_max_lookback<node>(b) < p.start)
+			if (body_max_lookback<node>(b) < p.start) {
 				if (tref a = lookback_anchor<node>(b, p.start))
 					b = tau::build_wff_and(b, a);
+				else if (tau::get(b).find_top(is<node, tau::constraint>))
+					return {};
+			}
 			part.push_back(tau::build_wff_always(b));
 		}
 		out.push_back(conjunction(part));

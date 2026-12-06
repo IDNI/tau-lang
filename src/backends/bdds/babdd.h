@@ -13,6 +13,9 @@
 #include <cassert>
 #include <memory>
 #include <functional>
+#include <algorithm>
+#include <ostream>
+#include <string>
 #include <cmath>
 #include <algorithm>
 #include <iostream>
@@ -40,10 +43,27 @@ template<typename T> using sp = std::shared_ptr<T>;
  * memo, handle table or constant cache takes a write meanwhile, so what they
  * hold still describes exactly what it did before. The unit-of-work
  * boundaries turn the flag into an error without a value, empty the tree
- * caches the unknown result may have reached and lower the flag
- * (take_bdd_node_table_exhausted in tau_memory_budget.h).
+ * caches the unknown result may have reached, lower the flag and free what
+ * no handle holds (take_bdd_node_table_exhausted in tau_memory_budget.h).
  */
 inline bool bdd_node_table_exhausted = false;
+
+/// The collectors of the bdd engines bdd_init has seeded, one per engine.
+inline std::vector<void (*)()>& bdd_collectors() {
+	static std::vector<void (*)()> collectors;
+	return collectors;
+}
+
+/**
+ * @brief Frees, in every bdd engine, the handles only its handle tables hold
+ * and the nodes no other handle reaches (bdd_handle::collect).
+ *
+ * Only between units of work: a bdd reference kept anywhere but in a handle
+ * may name a freed node afterwards.
+ */
+inline void collect_bdd_tables() {
+	for (auto collect : bdd_collectors()) collect();
+}
 
 // A BDD literal is a signed variable id: positive = the variable, negative
 // = its complement. These two convert across that boundary once.
@@ -302,14 +322,16 @@ template<typename B> B get_one() { return B::one(); }
  * leaf(ref) is an id test.
  *
  * Ownership/interning model: all state is static per (B, o)
- * instantiation. V is the append-only universe owning every node (as
- * a variable-free node_skeleton) and every interned leaf constant; Mn
+ * instantiation. V is the universe owning every node (as a
+ * variable-free node_skeleton) and every interned leaf constant; Mn
  * and Mb map nodes and constants back to their V index so
- * structurally equal bdds are stored exactly once. Nodes are never
- * freed. All functions are denoted by lightweight bdd_ref values
+ * structurally equal bdds are stored exactly once. A node stays until a
+ * sweep, run between units of work after one filled the table, finds no
+ * handle that reaches it; its id is then reused before V grows. All
+ * functions are denoted by lightweight bdd_ref values
  * (index + inverter bits + shift, see bdd_reference); T and F are the
- * canonical constants. The universe is seeded once by the static
- * initializer I (bdd_init).
+ * canonical constants. bdd_init seeds the universe and must run before
+ * the engine is used.
  *
  * Operation results are memoized in the *_memo caches; cache keys are
  * shift-normalized (see check_cache) so entries are shared between
@@ -353,9 +375,6 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// strictly before b in the (ascending) BDD order
 	static bool var_cmp(uint_t vl, uint_t vr) { return vl < vr; }
 
-	// Static-init hook: constructing I runs bdd_init<B, o>() once
-	struct initializer { initializer(); };
-
 	// The node universe: owns every node and interned leaf constant
 	inline static std::vector<std::conditional_t<is_bool,
 		node_skeleton<bdd_ref>, bdd_skeleton>> V;
@@ -363,9 +382,11 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	inline static std::unordered_map<node_skeleton<bdd_ref>, size_t> Mn;
 	// Interning map: leaf constant of B -> its index in V; empty for Bool
 	inline static std::map<B, size_t> Mb;
+	// The entries of V a sweep freed, reused before V grows; the smallest
+	// id is at the back
+	inline static std::vector<size_t> free_ids;
 	// Canonical references to the constants one and zero
 	inline static bdd_ref T, F;
-	inline static initializer I;
 
 	// Caches for bdd operations
 	inline static std::unordered_map<std::array<bdd_ref,2>, bdd_ref> and_memo;
@@ -383,17 +404,26 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	 * is rebased back to the query's level on a hit. Variants: (x, v)
 	 * rebases by x's own top variable and also rebases the quantified
 	 * variable v; (x, y) rebases both operands by their common
-	 * reference level d (the first variable in the BDD order, the min
-	 * of the shifts), so only the operands' relative offset is keyed.
+	 * reference level d (pair_level), so only the operands' relative
+	 * offset is keyed.
 	 * check_cache returns true on a hit and replaces x with the
 	 * (rebased) cached result.
 	 */
+	// The level a pair of operands is keyed at: their first variable, at
+	// least 1. A leaf has shift 0, and rebasing by 0 would move a node at
+	// the last variable of the shift field onto the leaf marker 0; rebasing
+	// by 1 moves nothing.
+	static auto pair_level(bdd_ref x, bdd_ref y) {
+		return std::max<typename bdd_ref::ref_type>(1,
+			std::min<typename bdd_ref::ref_type>(x.shift, y.shift));
+	}
+
 	// With a full table every memoized operation answers F at once: the
 	// result is unknown anyway, and without memo writes the recursion
 	// would otherwise not be bounded by the memos.
 	static bool check_cache(bdd_ref& x, bdd_ref y, const auto& cache) {
 		if (bdd_node_table_exhausted) return x = F, true;
-		const auto d = std::min(x.shift, y.shift);
+		const auto d = pair_level(x, y);
 		if (auto it = cache.find({bdd_ref::to_shift_node(x, d),
 					  bdd_ref::to_shift_node(y, d)});
 			it != cache.end()) {
@@ -425,7 +455,7 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 
 	static void update_cache(bdd_ref x, bdd_ref y, bdd_ref r, auto &cache) {
 		if (bdd_node_table_exhausted) return;
-		const auto d = std::min(x.shift, y.shift);
+		const auto d = pair_level(x, y);
 		cache.emplace(std::array<bdd_ref, 2>{
 				      bdd_ref::to_shift_node(x, d),
 				      bdd_ref::to_shift_node(y, d)},
@@ -451,8 +481,53 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// idW-bit ids address at most 2^idW entries; the node that does not
 	// fit stays out of the table (see bdd_node_table_exhausted)
 	static bool table_full() {
-		if (V.size() < (uint64_t{1} << o.idW)) return false;
+		if (!free_ids.empty() || V.size() < (uint64_t{1} << o.idW))
+			return false;
 		return bdd_node_table_exhausted = true;
+	}
+
+	// Puts e in V, at a freed id when there is one, and returns its id
+	static size_t store(const auto& e) {
+		if (free_ids.empty()) {
+			V.emplace_back(e);
+			return V.size() - 1;
+		}
+		const size_t id = free_ids.back();
+		free_ids.pop_back();
+		V[id] = typename decltype(V)::value_type(e);
+		return id;
+	}
+
+	// Frees the entries of V that no reference in roots reaches through
+	// the children of the skeletons; entry 0 holds the constants and
+	// stays. The memos may name a freed entry, so they are emptied. Only
+	// between units of work: a reference kept anywhere but in roots may
+	// name a freed entry afterwards.
+	static void sweep(const std::vector<bdd_ref>& roots) {
+		if (V.empty()) return;
+		std::vector<bool> live(V.size());
+		live[0] = true;
+		std::vector<size_t> todo;
+		for (bdd_ref r : roots) todo.push_back(r.idx());
+		while (!todo.empty()) {
+			const size_t i = todo.back();
+			todo.pop_back();
+			if (live[i]) continue;
+			live[i] = true;
+			const node_skeleton<bdd_ref>* s;
+			if constexpr (is_bool) s = &V[i];
+			else s = std::get_if<node_skeleton<bdd_ref>>(&V[i]);
+			if (s) todo.push_back(s->h.idx()), todo.push_back(s->l.idx());
+		}
+		while (V.size() > 1 && !live[V.size() - 1]) V.pop_back();
+		free_ids.clear();
+		for (size_t i = V.size(); i-- > 1; )
+			if (!live[i]) free_ids.push_back(i);
+		auto dead = [&live](const auto& e) { return !live[e.second]; };
+		std::erase_if(Mn, dead);
+		if constexpr (!is_bool) std::erase_if(Mb, dead);
+		and_memo.clear();
+		all_memo.clear();
 	}
 
 	// shiftW-bit shifts hold variables below 2^shiftW; the mask of a
@@ -492,9 +567,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (auto it = Mn.find(n); it != Mn.end())
 			return bdd_ref(in, out, v, it->second);
 		if (table_full()) return F;
-		Mn.emplace(n, V.size());
-		V.emplace_back(n);
-		return bdd_ref(in, out, v, V.size() - 1);
+		const size_t id = store(n);
+		Mn.emplace(n, id);
+		return bdd_ref(in, out, v, id);
 	}
 
 	// Intern the leaf constant b and return its reference; false and
@@ -506,9 +581,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (auto it = Mb.find(b); it != Mb.end()) return bdd_ref(0,0,it->second);
 		else if ((it = Mb.find(~b)) != Mb.end()) return bdd_ref(0,1,it->second);
 		if (table_full()) return F;
-		Mb.emplace(b, V.size());
-		V.emplace_back(b);
-		return bdd_ref(0, 0, V.size()-1);
+		const size_t id = store(b);
+		Mb.emplace(b, id);
+		return bdd_ref(0, 0, id);
 	}
 
 	// Decode a reference to a decision node: restore the children's
@@ -630,10 +705,8 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static B get_uelim(bdd_ref x) {
 		if constexpr (is_bool) return Bool(x == T);
 		else {
-			if (leaf(x)) return get_elem(x);
-			const bdd_node_t nx = get_node(x);
-			if (B r = get_uelim(nx.h); r == false) return r;
-			else return r & get_uelim(nx.l);
+			std::map<bdd_ref, B> memo;
+			return fold_leaves(x, true, memo);
 		}
 	}
 
@@ -643,11 +716,22 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static B get_eelim(bdd_ref x) {
 		if constexpr (is_bool) return Bool(x != F);
 		else {
-			if (leaf(x)) return get_elem(x);
-			const bdd_node_t nx = get_node(x);
-			if (B r = get_eelim(nx.h); r == true) return r;
-			else return r | get_eelim(nx.l);
+			std::map<bdd_ref, B> memo;
+			return fold_leaves(x, false, memo);
 		}
+	}
+
+	// The meet (@p all) or the join of the leaf constants of x, each node
+	// folded once; a meet stops at zero and a join at one.
+	static B fold_leaves(bdd_ref x, bool all, std::map<bdd_ref, B>& memo) {
+		if (leaf(x)) return get_elem(x);
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
+		const bdd_node_t nx = get_node(x);
+		B r = fold_leaves(nx.h, all, memo);
+		if (!(all ? r == false : r == true))
+			r = all ? r & fold_leaves(nx.l, all, memo)
+				: r | fold_leaves(nx.l, all, memo);
+		return memo.emplace(x, r).first->second;
 	}
 
 	// Substitute the function `with` for variable v. `with` may hold
@@ -660,11 +744,23 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// Restrict v := 1 (the high cofactor with respect to v) when high
 	// is true, v := 0 (the low cofactor) otherwise
 	static bdd_ref cofactor(bdd_ref x, uint_t v, bool high) {
+		std::map<bdd_ref, bdd_ref> memo;
+		return cofactor(x, v, high, memo);
+	}
+
+	// cofactor, each node once: memo holds the nodes of x done so far
+	static bdd_ref cofactor(bdd_ref x, uint_t v, bool high,
+		std::map<bdd_ref, bdd_ref>& memo)
+	{
 		if (leaf(x)) return x;
 		const bdd_node_t nx = get_node(x);
-		if (var_cmp(nx.v, v))
-			return add(nx.v, cofactor(nx.h, v, high),
-				cofactor(nx.l, v, high));
+		if (var_cmp(nx.v, v)) {
+			if (auto it = memo.find(x); it != memo.end())
+				return it->second;
+			const bdd_ref r = add(nx.v, cofactor(nx.h, v, high, memo),
+				cofactor(nx.l, v, high, memo));
+			return memo.emplace(x, r).first->second;
+		}
 		if (var_cmp(v, nx.v)) return x;
 		return high ? nx.h : nx.l;
 	}
@@ -690,6 +786,91 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (!dnf(n.l, v, f)) return false;
 		v.pop_back();
 		return true;
+	}
+
+	// The number of DNF clauses of x (its paths to a nonzero leaf),
+	// counted once per node, not per path; saturates at cap
+	static size_t dnf_clauses(bdd_ref x, size_t cap,
+		std::map<bdd_ref, size_t>& memo)
+	{
+		if (leaf(x)) return get_elem(x) == false ? 0 : 1;
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
+		const bdd_node_t n = get_node(x);
+		const size_t h = dnf_clauses(n.h, cap, memo);
+		const size_t c = h >= cap ? cap
+			: std::min(cap, h + dnf_clauses(n.l, cap, memo));
+		memo.emplace(x, c);
+		return c;
+	}
+
+	// Print x in Shannon form, `v (H) | v' (L)`, as `v ^ (L)` where H is
+	// the complement of L: the parity of n variables prints in n terms,
+	// where its DNF has 2^(n-1) clauses. name gives a variable's text.
+	// Prints at most budget nodes; false when it ran out.
+	static bool print_factored(std::ostream& os, bdd_ref x, size_t& budget,
+		const auto& name)
+	{
+		auto is_true = [](bdd_ref y) {
+			return leaf(y) && get_elem(y) == true; };
+		auto is_false = [](bdd_ref y) {
+			return leaf(y) && get_elem(y) == false; };
+		if (leaf(x)) {
+			const B c = get_elem(x);
+			if (c == true) os << '1';
+			else if (c == false) os << '0';
+			else os << '{' << c << '}';
+			return true;
+		}
+		if (budget == 0) return false;
+		--budget;
+		const bdd_node_t n = get_node(x);
+		const std::string v = name(n.v);
+		auto sub = [&](bdd_ref y) {
+			if (leaf(y)) return print_factored(os, y, budget, name);
+			os << '(';
+			const bool done = print_factored(os, y, budget, name);
+			os << ')';
+			return done;
+		};
+		if (negation_of(n.h, n.l)) {
+			if (is_false(n.l)) return os << v, true;
+			if (is_true(n.l)) return os << v << '\'', true;
+			os << v << " ^ ";
+			return sub(n.l);
+		}
+		if (is_false(n.l)) {
+			if (is_true(n.h)) return os << v, true;
+			os << v << ' ';
+			return sub(n.h);
+		}
+		if (is_false(n.h)) {
+			if (is_true(n.l)) return os << v << '\'', true;
+			os << v << "' ";
+			return sub(n.l);
+		}
+		if (is_true(n.h)) return os << v << " | ", sub(n.l);
+		if (is_true(n.l)) return os << v << "' | ", sub(n.h);
+		os << v << ' ';
+		if (!sub(n.h)) return false;
+		os << " | " << v << "' ";
+		return sub(n.l);
+	}
+
+	// Number the subfunctions of x, each once and children first: f gets
+	// a node's variable and the numbers of its cofactors (-1 for the
+	// false leaf, -2 for the true one). Returns the number of x
+	static long number_nodes(bdd_ref x, std::map<bdd_ref, long>& ids,
+		const auto& f) requires is_bool
+	{
+		if (leaf(x)) return get_elem(x) == true ? -2 : -1;
+		if (auto it = ids.find(x); it != ids.end()) return it->second;
+		const bdd_node_t n = get_node(x);
+		const long h = number_nodes(n.h, ids, f);
+		const long l = number_nodes(n.l, ids, f);
+		const long id = static_cast<long>(ids.size());
+		f(n.v, h, l);
+		ids.emplace(x, id);
+		return id;
 	}
 
 	// Collect the variables x depends on into s. Each node is read once:
@@ -724,12 +905,23 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// Simultaneously substitute the mapped functions for the mapped
 	// variables, bottom-up; variables absent from m are kept
 	static bdd_ref compose(bdd_ref x, const std::map<int_t, bdd_ref>& m) {
+		std::map<bdd_ref, bdd_ref> memo;
+		return compose(x, m, memo);
+	}
+
+	// compose, each node once: memo holds the nodes of x done so far
+	static bdd_ref compose(bdd_ref x, const std::map<int_t, bdd_ref>& m,
+		std::map<bdd_ref, bdd_ref>& memo)
+	{
 		if (leaf(x)) return x;
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
 		const bdd_node_t n = get_node(x);
-		bdd_ref a = compose(n.h, m), b = compose(n.l, m);
+		bdd_ref a = compose(n.h, m, memo), b = compose(n.l, m, memo);
+		bdd_ref r;
 		if (auto it = m.find(static_cast<int_t>(n.v)); it == m.end())
-			return ite(add(n.v, T, F), a, b);
-		else return ite(it->second, a, b);
+			r = ite(add(n.v, T, F), a, b);
+		else r = ite(it->second, a, b);
+		return memo.emplace(x, r).first->second;
 	}
 
 	// Evaluate x to a constant of B under the assignment m. Over B, m
@@ -746,13 +938,23 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 			}
 			return Bool(x == T);
 		} else {
-			if (leaf(x)) return get_elem(x);
-			const bdd_node_t n = get_node(x);
-			B a = eval(n.h, m), b = eval(n.l, m);
-			auto it = m.find(static_cast<int_t>(n.v));
-			assert(it != m.end());
-			return (it->second & a) | (~it->second & b);
+			std::map<bdd_ref, B> memo;
+			return eval(x, m, memo);
 		}
+	}
+
+	// eval over B, each node once: memo holds the nodes of x done so far
+	static B eval(bdd_ref x, const std::map<int_t, B>& m,
+		std::map<bdd_ref, B>& memo) requires (!is_bool)
+	{
+		if (leaf(x)) return get_elem(x);
+		if (auto it = memo.find(x); it != memo.end()) return it->second;
+		const bdd_node_t n = get_node(x);
+		B a = eval(n.h, m, memo), b = eval(n.l, m, memo);
+		auto it = m.find(static_cast<int_t>(n.v));
+		assert(it != m.end());
+		return memo.emplace(x, (it->second & a) | (~it->second & b))
+			.first->second;
 	}
 
 	// remove the leftmost single clause in the bdd
@@ -785,9 +987,21 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 
 	// Highest variable index in x; 0 for a leaf
 	static uint_t highest_var(bdd_ref x) {
-		if (leaf(x)) return 0;
-		const bdd_node_t n = get_node(x);
-		return std::max(n.v, std::max(highest_var(n.h), highest_var(n.l)));
+		// each node once: a walk of every path is exponential in a
+		// parity-like BDD
+		uint_t hi = 0;
+		std::set<bdd_ref> seen;
+		std::vector<bdd_ref> todo{ x };
+		while (!todo.empty()) {
+			const bdd_ref y = todo.back();
+			todo.pop_back();
+			if (leaf(y) || !seen.insert(y).second) continue;
+			const bdd_node_t n = get_node(y);
+			hi = std::max(hi, n.v);
+			todo.push_back(n.h);
+			todo.push_back(n.l);
+		}
+		return hi;
 	}
 
 	// Conjoin x with the positive literal of a variable not present in

@@ -88,7 +88,12 @@ add_repl_test(ba_hsb-fold_of_two_constants
 	"& x\\[0\\] \\+ 0.5 < 0" FAIL_REGEX "UNKNOWN|bad_alloc" NO_TRACE TIMEOUT 300)
 add_repl_test(ba_hsb-dnf_cap_answers_unknown
 	"set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb"
-	"UNKNOWN: an hsb constant needs more DNF clauses" NO_FAIL_REGEX)
+	"UNKNOWN: an hsb constant needs more cells than hsb-max-dnf-clauses" NO_FAIL_REGEX)
+# A constant narrowed at every step keeps one bound per side, not one per step.
+add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
+	"run 20 steps G (o1[t]:hsb != 0 && o1[t]:hsb < o1[t-1]:hsb && o1[t]:hsb <= {x[0] < 1}:hsb)."
+	"o1\\[19\\] := \\(-x\\[0\\] \\+ [0-9.]+ <= 0 & x\\[0\\] - 1 < 0\\)[\r\n]"
+	NO_TRACE TIMEOUT 120)
 add_repl_test(ba_hsb-index_past_64_bits_is_refused
 	"n { x[99999999999999999999999] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
 add_repl_test(ba_hsb-index_past_the_dimension_is_refused

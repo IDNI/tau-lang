@@ -8,6 +8,7 @@
 #include "test_init.h"
 #include "test_Bool_helpers.h"
 #include "boolean_algebras/sbf/sbf_ba.h"
+#include "bounded_child.h"
 
 using namespace idni::tau_lang;
 
@@ -37,9 +38,48 @@ static sbf_ba spar(const char* src) {
 	return std::get<sbf_ba>(r.value().first);
 }
 
+// Each job runs in a new process of this suite, before main sets anything up,
+// so it finds the bdd engine as a library user does before the first sbf
+// parse.
+namespace {
+
+using setup_node = node<tau_ba<bv, sbf_ba>, bv, sbf_ba>;
+
+std::optional<uint8_t> carrier_bits_job(const std::string&) {
+	using desc = ba_descriptor<sbf_ba, setup_node>;
+	tref one = desc::value_constant(0, 1);
+	tref zero = desc::value_constant(0, 0);
+	return static_cast<uint8_t>(one && zero && one != zero);
+}
+
+std::optional<uint8_t> splitter_one_job(const std::string&) {
+	const sbf_ba s = sbf_splitter_one();
+	return static_cast<uint8_t>(s && !is_sbf_zero(s) && !is_sbf_one(s));
+}
+
+[[maybe_unused]] const bool setup_jobs_registered = (
+	register_bounded_child("sbf-carrier-bits", &carrier_bits_job),
+	register_bounded_child("sbf-splitter-one", &splitter_one_job), true);
+
+} // namespace
+
 // ============================================================================
 TEST_SUITE("sbf — configuration") {
 // ============================================================================
+
+TEST_CASE("the carrier bits need no sbf parse before them") {
+	REQUIRE(bounded_children_available());
+	auto out = run_bounded_child("sbf-carrier-bits", "", 60'000);
+	REQUIRE(out.status == bounded_outcome::done);
+	CHECK(out.value == 1);
+}
+
+TEST_CASE("the splitter of one needs no sbf parse before it") {
+	REQUIRE(bounded_children_available());
+	auto out = run_bounded_child("sbf-splitter-one", "", 60'000);
+	REQUIRE(out.status == bounded_outcome::done);
+	CHECK(out.value == 1);
+}
 
 } // TEST_SUITE configuration
 

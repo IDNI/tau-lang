@@ -46,7 +46,9 @@ register a phantom BA in every build. Write one when you copy the directory.
    target and prints `TAU_BA_UNSUPPORTED_REASON_<target>`; naming the BA in an
    explicit `-DTAU_BAS=` is fatal with the same reason.
 
-3. Configure with the id in the pack: `./dev preset devel -DTAU_BAS=tau,sbf,<id>`.
+3. Configure: the BA is in the default pack, after the BAs
+   `TAU_BAS_DEFAULT_ORDER` (`cmake/tau_bas.cmake`) names, and
+   `./dev preset devel -DTAU_BAS=tau,sbf,<id>` builds a small pack of it.
 
 Nothing else in the tree needs editing — the manifest is discovered by glob and
 the descriptor is found by specialization.
@@ -61,12 +63,17 @@ tau_register_ba(<id>
     HEADER  <id>.h
     TYPE    <value type>
     GRAMMAR parser/<id>.tgf
+    SOURCES <id>.cpp
     TESTS   tests/test_<id>.cpp
     LINK_LIBS <targets…>)
 ```
 
-Pass the file holding that call as `-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`;
-`tests/external_ba/` is a working example, run by `scripts/test-external-ba.sh`.
+It takes the keys of a manifest, relative to `PATH`, including
+`UNSUPPORTED_TARGETS` with `UNSUPPORTED_REASON_<target>`; a suite's
+`TAU_BA_TEST_REQUIRES_<suite>` is set before the call. An id another BA has is
+an error. Pass the file holding that call as
+`-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`; `tests/external_ba/` is a working
+example, run by `scripts/test-external-ba.sh`.
 
 ## The descriptor
 
@@ -77,6 +84,9 @@ against the line that names it. Assert it for your pack with:
 ```cpp
 static_assert(assert_pack_descriptors_complete<my_node_t>());
 ```
+
+`tests/unit/test_ba_descriptor_pack.cpp` asserts it for this skeleton, and
+for `tests/external_ba/`, in every build.
 
 The skeleton derives from `ba_descriptor_named`
 (`boolean_algebras/ba_descriptor_named.h`), which gives `matches_type`,

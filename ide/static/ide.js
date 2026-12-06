@@ -20,6 +20,7 @@ const IDE = {
   // Initialization
   // -----------------------------------------------------------------------
   async init() {
+    this.initActions();
     // Load grammar-derived tokens before initializing editor
     await TauSyntax.loadFromGrammar();
     this.initEditor('untitled', '# Welcome to the Tau-lang IDE\n# Type a formula and press Ctrl+Enter to evaluate\n# Press Shift+Enter to run as specification\n# Press F1 for help\n\n');
@@ -30,10 +31,28 @@ const IDE = {
     this.initTooltip();
     await this.loadExamples();
     await this.loadHelp();
-    this.loadTemplates();
+    await this.loadTemplates();
     this.initAIModel();
     this.checkStatus();
     this.toast('Tau-lang IDE ready', 'info');
+  },
+
+  // The page's content security policy runs no inline handler, so a control
+  // names the method a click runs in data-action (one of IDE_ACTIONS) and its
+  // argument in data-arg, else the control itself is the argument. Only the
+  // innermost control under the click runs.
+  initActions() {
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest && e.target.closest('[data-action]');
+      if (!el || !IDE_ACTIONS.has(el.dataset.action)) return;
+      this[el.dataset.action]('arg' in el.dataset ? el.dataset.arg : el);
+    });
+    const on = (id, type, handler) =>
+      document.getElementById(id).addEventListener(type, handler);
+    on('fragment-select', 'change', (e) => this.setFragment(e.target.value));
+    on('help-search', 'input', (e) => this.searchHelp(e.target.value));
+    on('palette-input', 'input', (e) => this.filterCommands(e.target.value));
+    on('ai-input', 'keydown', (e) => { if (e.key === 'Enter') this.sendAI(); });
   },
 
   // -----------------------------------------------------------------------
@@ -162,6 +181,13 @@ const IDE = {
       return;
     }
 
+    // Shift+Tab — unindent
+    if (e.key === 'Tab' && e.shiftKey) {
+      e.preventDefault();
+      this.unindent();
+      return;
+    }
+
     // Ctrl+Enter — eval current line or selection
     if (e.key === 'Enter' && e.ctrlKey) {
       e.preventDefault();
@@ -189,6 +215,30 @@ const IDE = {
       this.showAutocomplete();
       return;
     }
+  },
+
+  // Removes a tab or up to four spaces from the start of each line the
+  // selection touches.
+  unindent() {
+    const textarea = this.getEditor();
+    const text = textarea.value;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+    let lineEnd = text.indexOf('\n', end);
+    if (lineEnd === -1) lineEnd = text.length;
+    let first = 0;
+    let removed = 0;
+    const lines = text.substring(lineStart, lineEnd).split('\n').map((line, i) => {
+      const n = line.match(/^(\t| {1,4})?/)[0].length;
+      if (i === 0) first = n;
+      removed += n;
+      return line.slice(n);
+    });
+    textarea.value = text.substring(0, lineStart) + lines.join('\n') + text.substring(lineEnd);
+    textarea.selectionStart = Math.max(lineStart, start - first);
+    textarea.selectionEnd = Math.max(textarea.selectionStart, end - removed);
+    this.onEditorChange();
   },
 
   toggleComment() {
@@ -279,10 +329,11 @@ const IDE = {
     const tab = document.createElement('div');
     tab.className = 'tab';
     tab.dataset.id = id;
-    tab.onclick = () => this.switchTab(id);
+    tab.dataset.action = 'switchTab';
+    tab.dataset.arg = id;
     tab.innerHTML = `
       <span class="tab-title">${escHtml(name)}</span>
-      <span class="tab-close" onclick="event.stopPropagation(); IDE.closeTab('${id}')">&times;</span>
+      <span class="tab-close" data-action="closeTab" data-arg="${escHtml(id)}">&times;</span>
     `;
     tabBar.appendChild(tab);
   },
@@ -495,6 +546,9 @@ const IDE = {
       } else if (e.key === 'l' && e.ctrlKey) {
         e.preventDefault();
         document.getElementById('repl-output').innerHTML = '';
+      } else if (e.key === 'c' && e.ctrlKey && input.selectionStart === input.selectionEnd) {
+        e.preventDefault();
+        this.replInterrupt();
       }
     });
 
@@ -522,6 +576,15 @@ const IDE = {
     this.replHistory.push(text);
     this.replHistoryIdx = this.replHistory.length;
     this.evalReplCommand(text);
+  },
+
+  // Ctrl+C with nothing selected: the server signals the REPL, which ends as
+  // it does on Ctrl+C in a terminal, so the next command starts a new one.
+  replInterrupt() {
+    const s = this.repl.session;
+    if (!s || s.ws.readyState !== 1) return;
+    this.appendRepl('^C', 'cmd');
+    s.ws.send(JSON.stringify({ type: 'interrupt' }));
   },
 
   // The reply to a run's prompt: no period, no fragment line, no hold.
@@ -847,9 +910,8 @@ const IDE = {
       (data.examples || []).forEach(ex => {
         const item = document.createElement('div');
         item.className = 'tree-item';
-        item.title = ex.name;
-        // Show shorter display name — strip common prefix for readability
-        const displayName = ex.name.replace(/^test_integration-/, '');
+        item.title = ex.path;
+        const displayName = ex.name.replace(/^demo_/, '').replace(/\.tau$/, '');
         item.innerHTML = `<span class="icon">&#128196;</span>${escHtml(displayName)}`;
         item.onclick = () => this.loadExampleFile(ex);
         tree.appendChild(item);
@@ -862,23 +924,34 @@ const IDE = {
     }
   },
 
+  // Opens a demo script in a new tab, to step through with Ctrl+Enter.
   async loadExampleFile(ex) {
-    // For test files, we'd need a file-read endpoint
-    this.toast(`Loading ${ex.name}...`, 'info');
+    try {
+      const resp = await fetch(`/api/examples/${encodeURIComponent(ex.name)}`);
+      const data = await resp.json();
+      if (data.error) {
+        this.toast(data.error, 'error');
+        return;
+      }
+      const id = 'example-' + Date.now();
+      this.tabs[id] = { id, name: data.name, content: data.content, modified: false };
+      this.addTabUI(id, data.name);
+      this.switchTab(id);
+    } catch (e) {
+      this.toast(`Failed to load ${ex.name}: ${e.message}`, 'error');
+    }
   },
 
-  loadTemplates() {
+  // The templates of the server (/api/templates), each loaded into the
+  // editor by a click.
+  async loadTemplates() {
     const tree = document.getElementById('templates-tree');
-    const templates = [
-      { name: 'Empty Specification', content: '# Tau specification\n\n# Define I/O streams\ni1 := in console.\no1 := out console.\n\n# Specification\nalways o1[t] = i1[t].\n' },
-      { name: 'Safety Property', content: '# Safety property: output is never zero\ni1 := in console.\no1 := out console.\n\nalways o1[t] != 0.\n' },
-      { name: 'Liveness Property', content: '# Liveness: every request gets a response\ni1 := in console.\no1 := out console.\n\nalways (i1[t] = 1 -> sometimes o1[t] = 1).\n' },
-      { name: 'Boolean Formula', content: '# Boolean formula exploration\n# Try: sat, valid, solve, dnf, cnf, nnf\n\nsat ex x (x = {01}).\n' },
-      { name: 'Recurrence Relation', content: '# Define and use a recurrence relation\nf(x) := x | x\'.\nsat f({01}) = 1.\n' },
-      { name: 'CTL* Fragment', content: '# CTL* operators (A, E, semantic negation)\n# Eval, REPL and quick actions need CTL* selected in the top bar.\n\n# Forall-paths eventually safe\n# A F (o1[t] = 1).\n' },
-      { name: 'Quantifier Elimination', content: '# Quantifier elimination example\nqelim ex x (x & y = x).\n' },
-      { name: 'Substitution', content: '# Substitution example\nsubst (a && b) [a / (c || d)].\n' },
-    ];
+    let templates = [];
+    try {
+      templates = (await (await fetch('/api/templates')).json()).templates || [];
+    } catch (e) {
+      console.error('Failed to load templates:', e);
+    }
 
     tree.innerHTML = '';
     templates.forEach(t => {
@@ -932,6 +1005,28 @@ const IDE = {
     toc.appendChild(gramItem);
   },
 
+  // Markdown of the help pages or of a model's answer as HTML that runs no
+  // script: HTML written in the text shows as text, and a link or an image
+  // becomes a link only to an address markdownLinkTarget accepts. A model
+  // writes what its prompt steers it to, and the prompt holds the editor's
+  // text.
+  renderMarkdown(text) {
+    const source = String(text ?? '');
+    if (typeof marked === 'undefined') return `<pre>${escHtml(source)}</pre>`;
+    if (!this._markdown) {
+      this._markdown = new marked.Marked({ renderer: {
+        html({ text }) { return escHtml(text); },
+        link({ href, title, tokens }) {
+          return markdownLink(href, title, this.parser.parseInline(tokens));
+        },
+        image({ href, title, text }) {
+          return markdownLink(href, title, escHtml(text));
+        },
+      } });
+    }
+    return this._markdown.parse(source);
+  },
+
   showHelpTopic(topic) {
     this.currentHelpTopic = topic;
     const body = document.getElementById('help-body');
@@ -950,12 +1045,7 @@ const IDE = {
     const data = topics[topic];
     if (!data) return;
 
-    // Render markdown
-    if (typeof marked !== 'undefined') {
-      body.innerHTML = marked.parse(data.content || '');
-    } else {
-      body.innerHTML = `<pre>${escHtml(data.content || '')}</pre>`;
-    }
+    body.innerHTML = this.renderMarkdown(data.content);
 
     // Update active TOC item
     document.querySelectorAll('.help-toc-item').forEach(i => {
@@ -975,16 +1065,17 @@ const IDE = {
     }
   },
 
+  // Shows the help entries whose title or text holds the query. The grammar
+  // reference, which the page renders itself, has no text of the server's:
+  // its title alone is searched.
   searchHelp(query) {
     if (!this.helpData) return;
     const q = query.toLowerCase();
+    const topics = this.helpData.topics || {};
     document.querySelectorAll('.help-toc-item').forEach(item => {
-      const topic = item.dataset.topic;
-      const data = this.helpData.topics[topic];
-      const matches = !q
-        || (data.title && data.title.toLowerCase().includes(q))
-        || (data.content && data.content.toLowerCase().includes(q));
-      item.style.display = matches ? '' : 'none';
+      const data = topics[item.dataset.topic];
+      const text = item.textContent + '\n' + ((data && data.content) || '');
+      item.style.display = !q || text.toLowerCase().includes(q) ? '' : 'none';
     });
   },
 
@@ -1127,9 +1218,10 @@ const IDE = {
         this.goToLine();
         return;
       }
-      // Escape — close panels
+      // Escape — close the command palette and the API key dialog
       if (e.key === 'Escape') {
         this.hideCommandPalette();
+        this.hideAPIKeyDialog();
         return;
       }
     });
@@ -1378,8 +1470,7 @@ const IDE = {
           output.innerHTML = `<div style="color:#f38ba8;">Error: ${escHtml(data.error)}</div>`;
           status.textContent = 'Error';
         } else {
-          const html = typeof marked !== 'undefined' ? marked.parse(data.explanation || '') : `<pre>${escHtml(data.explanation || '')}</pre>`;
-          let result = html;
+          let result = this.renderMarkdown(data.explanation);
           if (data.reasoning) {
             result += `<details style="margin-top:12px;"><summary style="color:#6c7086;cursor:pointer;">Show reasoning</summary><pre style="font-size:11px;color:#a6adc8;white-space:pre-wrap;margin-top:8px;">${escHtml(data.reasoning)}</pre></details>`;
           }
@@ -1447,8 +1538,8 @@ const IDE = {
         // Show generated code with insert button
         const code = data.code || data.raw_response || '';
         html += `<div style="margin-bottom:8px;">
-          <button class="tb-btn" onclick="IDE.insertAICode()" style="font-size:11px;margin-bottom:6px;">Insert into editor</button>
-          <button class="tb-btn" onclick="IDE.replaceWithAICode()" style="font-size:11px;margin-bottom:6px;">Replace editor content</button>
+          <button class="tb-btn" data-action="insertAICode" style="font-size:11px;margin-bottom:6px;">Insert into editor</button>
+          <button class="tb-btn" data-action="replaceWithAICode" style="font-size:11px;margin-bottom:6px;">Replace editor content</button>
         </div>`;
         html += `<pre id="ai-generated-code" style="background:#181825;padding:8px;border-radius:4px;white-space:pre-wrap;border:1px solid #45475a;">${escHtml(code)}</pre>`;
         if (data.reasoning) {
@@ -1457,12 +1548,12 @@ const IDE = {
       } else {
         // assist mode — show answer with code snippets
         const answer = data.answer || '';
-        html = typeof marked !== 'undefined' ? marked.parse(answer) : `<pre>${escHtml(answer)}</pre>`;
+        html = this.renderMarkdown(answer);
         if (data.code_snippets && data.code_snippets.length > 0) {
           html += '<div style="margin-top:12px;">';
           data.code_snippets.forEach((snippet, idx) => {
             html += `<div style="margin-bottom:8px;">
-              <button class="tb-btn" onclick="IDE.insertSnippet(${idx})" style="font-size:11px;">Insert snippet ${idx + 1}</button>
+              <button class="tb-btn" data-action="insertSnippet" data-arg="${idx}" style="font-size:11px;">Insert snippet ${idx + 1}</button>
               <pre class="ai-snippet" style="background:#181825;padding:8px;border-radius:4px;white-space:pre-wrap;margin-top:4px;border:1px solid #45475a;">${escHtml(snippet)}</pre>
             </div>`;
           });
@@ -1512,7 +1603,8 @@ const IDE = {
   _aiSnippets: [],
 
   insertSnippet(idx) {
-    if (idx >= this._aiSnippets.length) return;
+    idx = Number(idx);
+    if (!(idx < this._aiSnippets.length)) return;
     const textarea = this.getEditor();
     if (!textarea) return;
     const pos = textarea.selectionStart;
@@ -1531,7 +1623,8 @@ const IDE = {
     if (!ref) return '<p>Grammar data not loaded.</p>';
 
     let html = '<h2>Grammar Reference</h2>';
-    html += '<p style="color:#a6adc8;font-size:12px;">Derived from <code>parser/tau.tgf</code></p>';
+    html += '<p style="color:#a6adc8;font-size:12px;">REPL commands from <code>parser/tau.tgf</code>, '
+      + 'types from the algebras of <code>src/boolean_algebras</code>; the rest is a summary</p>';
 
     html += '<h3>Well-Formed Formulas (wff)</h3>';
     html += this._grammarTable(ref.wff, 'wff');
@@ -1582,11 +1675,39 @@ const IDE = {
   },
 };
 
+// The methods a control of the page may name in data-action.
+const IDE_ACTIONS = new Set([
+  'newFile', 'openFile', 'saveFile', 'runProgram', 'evalSelection',
+  'visualize', 'toggleAI', 'toggleHelp', 'toggleSidebar', 'toggleSection',
+  'switchTab', 'closeTab', 'switchBottomTab', 'clearBottomPanel',
+  'toggleBottomPanel', 'showAPIKeyDialog', 'hideAPIKeyDialog', 'saveAPIKey',
+  'sendAI', 'hideCommandPalette', 'insertAICode', 'replaceWithAICode',
+  'insertSnippet',
+]);
+
 // Utility
+// Text as HTML text or as the value of a quoted attribute.
 function escHtml(s) {
-  const div = document.createElement('div');
-  div.textContent = s;
-  return div.innerHTML;
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// The address a link of rendered markdown may open: an absolute http, https
+// or mailto URL, else null.
+function markdownLinkTarget(href) {
+  let url;
+  try { url = new URL(href); } catch (e) { return null; }
+  return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null;
+}
+
+// A link of rendered markdown around the HTML @p inner, which stands alone
+// when the address is not one a link may open. It opens in a new tab, so a
+// click does not leave the IDE.
+function markdownLink(href, title, inner) {
+  const target = markdownLinkTarget(href);
+  if (!target) return inner;
+  const t = title ? ` title="${escHtml(title)}"` : '';
+  return `<a href="${escHtml(target)}"${t} target="_blank" rel="noopener noreferrer">${inner}</a>`;
 }
 
 // Boot
