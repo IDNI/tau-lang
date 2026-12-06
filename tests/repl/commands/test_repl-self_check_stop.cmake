@@ -128,33 +128,62 @@ add_repl_test(self_check_stop-witness_past_the_rationals
 	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# Existing tests whose program cannot take every step of the check. Their
-# subject is the verdict of a decision procedure, which stays T, so they read
-# it with the check off (or shorter than the run's stop); with the default
-# check, `realizable` answers UNKNOWN for them now. The settings are made here,
-# by test property, so that the files the tests live in keep their text (the
-# start-at-zero cutover rewrites two of them).
+# A program the check cannot make at all: the check cannot start, which
+# proves nothing either. `O (G χ)` is `G χ` (the decision rewrites it), so
+# o1 = 1 forever meets the formula and T is right; but `run` reads the past
+# operator over the future one as written and finds the specification
+# unrealizable. The case asks the verdict and then runs the specification,
+# and accepts UNKNOWN with a run that is refused, or T with a run that takes
+# every step. Before: %1: T, then the run is refused.
+add_repl_test(self_check_stop-program_not_made
+	"realizable (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1))). run 3 steps (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))."
+	"UNKNOWN: the synthesized program could not be made: [^\n]+\n.*Tau specification is not executable|%1: T\n.*o1\\[2\\] := "
+	FAIL_REGEX "%1: T\n.*not executable|could not be made: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
+
+# Existing tests whose program cannot take every step of the check, or
+# cannot be made at all. Their subject is the verdict of a decision
+# procedure, which stays T, so they read it with the check off (or shorter
+# than the run's stop); with the default check, `realizable` answers UNKNOWN
+# for them now. Each is a follow-up for the runner. The settings are made
+# here, by test property, so that the files the tests live in keep their
+# text (the start-at-zero cutover rewrites two of them).
+function(self_check_stop_check_steps test steps)
+	if(TEST ${test})
+		set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION
+			"TAU_LTL_SELF_CHECK_STEPS=set:${steps}")
+	endif()
+endfunction()
 # - The witness of these qlt fast-path cases lies past the 64-bit rationals of
 #   the qlt point solver: the run stops at step 0 (the case above).
 foreach(_alg A D B)
 	foreach(_case above_llong_max between_top_integers)
-		if(TEST test_repl-realizable_cmd-qlt-fast_path-${_case}_alg_${_alg}_sat)
-			set_tests_properties(
-				test_repl-realizable_cmd-qlt-fast_path-${_case}_alg_${_alg}_sat
-				PROPERTIES ENVIRONMENT_MODIFICATION
-					"TAU_LTL_SELF_CHECK_STEPS=set:0")
-		endif()
+		self_check_stop_check_steps(
+			test_repl-realizable_cmd-qlt-fast_path-${_case}_alg_${_alg}_sat 0)
 	endforeach()
 endforeach()
 # - o1 climbs past the 64-bit rationals at step 60; 50 steps stay below.
-if(TEST test_repl-realizable_cmd-data_game_order_types_outputs_climb)
-	set_tests_properties(test_repl-realizable_cmd-data_game_order_types_outputs_climb
-		PROPERTIES ENVIRONMENT_MODIFICATION "TAU_LTL_SELF_CHECK_STEPS=set:50")
-endif()
-# - The run stops at step 1 with "No solution found", a fault of the runner
-#   on this specification that is still open.
-if(TEST test_repl-realizable_cmd-data_game_bv_closed_regions_product_of_steps)
-	set_tests_properties(
-		test_repl-realizable_cmd-data_game_bv_closed_regions_product_of_steps
-		PROPERTIES ENVIRONMENT_MODIFICATION "TAU_LTL_SELF_CHECK_STEPS=set:0")
-endif()
+self_check_stop_check_steps(
+	test_repl-realizable_cmd-data_game_order_types_outputs_climb 50)
+# - The run takes the Mealy route with a two-step warm-up and stops at step 1
+#   with "No solution found" (the warm-up fault the start-at-zero cutover
+#   fixes).
+self_check_stop_check_steps(
+	test_repl-realizable_cmd-data_game_bv_closed_regions_product_of_steps 0)
+# - A past operator over a future operand: the decision rewrites it
+#   (rewrite_past_over_future), `run` does not and finds the specification
+#   unrealizable, so the program cannot be made (the case above).
+foreach(_case persistent_under_weak_until persistent_in_disjunction
+	separated_under_always)
+	self_check_stop_check_steps(
+		test_repl-ltl_temporal-past_over_future_${_case} 0)
+endforeach()
+foreach(_case complement_nonempty intersection_nonempty union_with_nonempty)
+	self_check_stop_check_steps(
+		test_repl-program_set-past_over_future_${_case} 0)
+endforeach()
+# - The data game decides under a cap of 4 value combinations, but `run`
+#   finds no strategy ("no strategy was synthesised"): the program cannot be
+#   made.
+self_check_stop_check_steps(
+	test_repl-ltl_data_game-combination_cap_leaves_the_codes 0)
