@@ -335,16 +335,16 @@ add_repl_test(run_cmd-ltl_aba_execution-g6_05_w_5steps_variant
 #   run is strategy_exec-exec_sbf_01) ──────────────────────────────────────
 add_repl_test(run_cmd-ltl_aba_execution-g7_02_sbf_g_xorz_5steps
 	"o1:sbf := out console. run 5 steps G (o1[t]:sbf = {X | Z}:sbf)."
-	"o1\\[0\\] := X \\| X' Z[\r\n].*o1\\[1\\] := X \\| X' Z[\r\n].*o1\\[2\\] := X \\| X' Z[\r\n].*o1\\[3\\] := X \\| X' Z[\r\n].*o1\\[4\\] := X \\| X' Z[\r\n]")
+	"o1\\[0\\] := X \\| Z[\r\n].*o1\\[1\\] := X \\| Z[\r\n].*o1\\[2\\] := X \\| Z[\r\n].*o1\\[3\\] := X \\| Z[\r\n].*o1\\[4\\] := X \\| Z[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_03_sbf_g_compound_6steps
 	"o1:sbf := out console. run 6 steps G (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[0\\] := X \\| X' Y Z[\r\n].*o1\\[1\\] := X \\| X' Y Z[\r\n].*o1\\[2\\] := X \\| X' Y Z[\r\n].*o1\\[3\\] := X \\| X' Y Z[\r\n].*o1\\[4\\] := X \\| X' Y Z[\r\n].*o1\\[5\\] := X \\| X' Y Z[\r\n]")
+	"o1\\[0\\] := X \\| Y Z[\r\n].*o1\\[1\\] := X \\| Y Z[\r\n].*o1\\[2\\] := X \\| Y Z[\r\n].*o1\\[3\\] := X \\| Y Z[\r\n].*o1\\[4\\] := X \\| Y Z[\r\n].*o1\\[5\\] := X \\| Y Z[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_04_sbf_g_xandy_7steps
 	"o1:sbf := out console. run 7 steps G (o1[t]:sbf = {X & Y}:sbf)."
 	"o1\\[0\\] := X Y[\r\n].*o1\\[1\\] := X Y[\r\n].*o1\\[2\\] := X Y[\r\n].*o1\\[3\\] := X Y[\r\n].*o1\\[4\\] := X Y[\r\n].*o1\\[5\\] := X Y[\r\n].*o1\\[6\\] := X Y[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_05_sbf_g_compound_4steps
 	"o1:sbf := out console. run 4 steps G (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[0\\] := X \\| X' Y Z[\r\n].*o1\\[1\\] := X \\| X' Y Z[\r\n].*o1\\[2\\] := X \\| X' Y Z[\r\n].*o1\\[3\\] := X \\| X' Y Z[\r\n]")
+	"o1\\[0\\] := X \\| Y Z[\r\n].*o1\\[1\\] := X \\| Y Z[\r\n].*o1\\[2\\] := X \\| Y Z[\r\n].*o1\\[3\\] := X \\| Y Z[\r\n]")
 
 # ── Group 8: sbf G input mirroring (input value not asserted -> reuse ${SBFONES}) ──
 add_repl_test(run_cmd-ltl_aba_execution-g8_01_sbf_mirror_3steps
@@ -386,10 +386,10 @@ add_repl_test(run_cmd-ltl_aba_execution-g10_01_sbf_f_xandy_4steps
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_02_sbf_f_compound_5steps
 	"o1:sbf := out console. run 5 steps F (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[[0-9]+\\] := X \\| X' Y Z[\r\n]" REQUIRES ltlsynt)
+	"o1\\[[0-9]+\\] := X \\| Y Z[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_03_sbf_u_4steps
 	"o1:sbf := out console. run 4 steps (o1[t]:sbf = {X & Y}:sbf) until (o1[t]:sbf = {X | Z}:sbf)."
-	"o1\\[[0-9]+\\] := X \\| X' Z[\r\n]" REQUIRES ltlsynt)
+	"o1\\[[0-9]+\\] := X \\| Z[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_04_sbf_w_5steps
 	"o1:sbf := out console. run 5 steps (o1[t]:sbf = {X | (Y & Z)}:sbf) weak_until (o1[t]:sbf = {X & Y}:sbf)."
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
@@ -634,7 +634,7 @@ add_raw_repl_test(run_cmd-issue107_bv_command_controller
 # An incomplete sbf value ("x |") keeps the prompt open (the sbf-parser
 # unexpected-end check in awaiting_more_input); the next line completes it.
 add_multiline_repl_test(run_cmd-sbf_multiline_value
-	"o1\\[0\\] := x \\| x' y"
+	"o1\\[0\\] := x \\| y[\r\n]"
 	NO_FAIL_REGEX STDIN "run always o1[t]:sbf = i1[t]\\nx |\\ny\\nq\\nq\\n")
 
 # ── MIRROR: F and sometimes are one operator, so both spellings mirror ───────
