@@ -1228,10 +1228,13 @@ struct constant_choice_text_scope {
 	}
 };
 
-// The names of the uninterpreted constants @p fm reads, each once, inside
-// its `{ }` blocks too.
+// The names of the uninterpreted constants @p fm reads outside its `{ }`
+// blocks, each once: the constants a run of @p fm holds and chooses values
+// for. A constant that only a block reads is not among them: the run
+// chooses no value for it, as for `<:x>` of an output's value
+// `o1[2] = { <:x> = 0 }`, which the output carries as written.
 template <NodeType node>
-static void constant_names_deep(tref fm, std::vector<std::string>& names) {
+static void constant_names_held(tref fm, std::vector<std::string>& names) {
 	using tau = tree<node>;
 	if (!fm) return;
 	for (tref u : tau::get(fm).select_all(is_uconst<node>)) {
@@ -1239,27 +1242,23 @@ static void constant_names_deep(tref fm, std::vector<std::string>& names) {
 		if (std::ranges::find(names, name) == names.end())
 			names.push_back(std::move(name));
 	}
-	if constexpr (pack_has_tau_ba_v<node>)
-		for (tref b : tau::get(fm).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
-			if (tref main = unpack_tau_constant<node>(b))
-				constant_names_deep<node>(main, names);
 }
 
 // The first `{ }` block of the texts a run is set up from that reads an
 // uninterpreted constant the run holds, one that @p spec (the
-// specification as it reaches the run, folded) still reads; of @p spec
-// itself when no caller gave a text. A constant that only a folded block
-// read is not the run's: the run chooses no value for it, so no value
-// can break the block (an input that names it is refused,
-// check_input_constants). So a history entry derived from a text with
-// such a block, with the constant substituted away (`subst`), runs.
+// specification as it reaches the run, folded) still reads outside its
+// blocks (constant_names_held); of @p spec itself when no caller gave a
+// text. A constant that only a block reads, a folded one or one left as a
+// value (`o1[2] = { <:x> = 0 }`), is not the run's: the run chooses no
+// value for it, so no value can break the block (an input that names it
+// is refused, check_input_constants). So a history entry derived from a
+// text with such a block, with the constant substituted away (`subst`),
+// runs, and so does a specification whose outputs carry blocks that read
+// constants nothing else reads.
 template <NodeType node>
 static tref block_reading_constant_as_written(tref spec) {
 	std::vector<std::string> names;
-	constant_names_deep<node>(spec, names);
+	constant_names_held<node>(spec, names);
 	if (names.empty()) return nullptr;
 	if (constant_choice_texts<node>.empty())
 		return block_reading_constant<node>(spec, &names);
