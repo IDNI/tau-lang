@@ -1230,25 +1230,8 @@ struct constant_choice_text_scope {
 	}
 };
 
-// The names of the uninterpreted constants @p fm reads outside its `{ }`
-// blocks, each once: the constants a run of @p fm holds and chooses values
-// for. A constant that only a block reads is not among them: the run
-// chooses no value for it, as for `<:x>` of an output's value
-// `o1[2] = { <:x> = 0 }`, which the output carries as written.
-template <NodeType node>
-static void constant_names_held(tref fm, std::vector<std::string>& names) {
-	using tau = tree<node>;
-	if (!fm) return;
-	for (tref u : tau::get(fm).select_all(is_uconst<node>)) {
-		std::string name = tau::get(u).get_string();
-		if (std::ranges::find(names, name) == names.end())
-			names.push_back(std::move(name));
-	}
-}
-
 // The first `{ }` block of @p spec, the specification as it reaches the
-// run, that still reads an uninterpreted constant the run holds, one @p spec
-// reads outside its blocks (constant_names_held); nullptr when none does.
+// run, that still reads an uninterpreted constant; nullptr when none does.
 // A block whose condition on its constants is given was replaced by that
 // condition when its comparison was built (wff_eq, wff_neq:
 // tau_one_condition, tau_zero_condition): it is gone from @p spec, the
@@ -1261,14 +1244,18 @@ static void constant_names_held(tref fm, std::vector<std::string>& names) {
 // decides the block as a set of programs, with the constant free), and the
 // folded specification no longer shows the block: a block of the texts the
 // run is set up from (constant_choice_texts) that reads a constant @p spec
-// reads counts as well. A constant that only a block reads, a folded one or
-// one left as a value, is not the run's: the run chooses no value for it,
-// so no value can break the block, and a history entry with the constant
-// substituted away (`subst`) runs.
+// reads counts as well. The constants are all those @p spec reads, inside
+// its blocks too (constants_in_text_order), unlike the named-values
+// branch's check of a block the run holds the constant of: here a constant
+// is one symbol even when only blocks read it, and two left blocks that
+// read it, each decided inside a step with the constant free
+// (run_values_scope), could take it at two values. A constant that only a
+// folded block read is not the run's: the run chooses no value for it, so
+// a history entry with the constant substituted away (`subst`) runs.
 template <NodeType node>
 static tref block_left_reading_constant(tref spec) {
-	std::vector<std::string> names;
-	constant_names_held<node>(spec, names);
+	const std::vector<std::string> names =
+		constants_in_text_order<node>(spec);
 	if (names.empty()) return nullptr;
 	if (tref b = block_reading_constant<node>(spec, &names)) return b;
 	if (!ltl_universal_parameters()) return nullptr;
