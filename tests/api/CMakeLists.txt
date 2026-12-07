@@ -14,6 +14,7 @@ set(TESTS
 	pending_report
 	implicit_always_warning
 	overflow_warnings
+	program_set
 )
 
 foreach(TEST IN LISTS TESTS)
