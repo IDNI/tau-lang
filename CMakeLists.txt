@@ -156,7 +156,15 @@ set(TAU_STORE_KEEP "2" CACHE STRING
 	"Store entries to keep per dependency and variant (target, compiler, flags), by last use (0 disables eviction)")
 
 option(PARSER_MEASURE              "Measure parser performance"            OFF)
-option(TAU_CACHE                   "Cache costly computations"             ON)
+# A cache whose TAU_CACHE has the help text "Cache costly computations" was
+# written while the build type chose the value and the option's OFF was never
+# read; that OFF is no choice of the user's, so the default replaces it. Do not
+# drop this while such caches may be kept (./dev preset --keep-cache).
+get_property(_tau_cache_help CACHE TAU_CACHE PROPERTY HELPSTRING)
+if(_tau_cache_help STREQUAL "Cache costly computations" AND NOT TAU_CACHE)
+	set(TAU_CACHE ON CACHE BOOL "Cache costly computations (default ON)" FORCE)
+endif()
+option(TAU_CACHE                   "Cache costly computations (default ON)" ON)
 option(TAU_USE_PORTABLE_HASH       "Hash strings with MurmurHash64A, the same on every platform" ON)
 option(TAU_LOG_LINES               "Log file and line numbers"             OFF)
 option(TAU_LOG_LINE_PATHS          "Log file with a path and line numbers" OFF)
