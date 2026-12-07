@@ -47,10 +47,29 @@ jobs:
         with:
           sparse-checkout: scripts/ci
 
-      - name: print latest_commit
-        run: echo ${{ github.sha }}
+      # A scheduled run starts on the default branch, main, but packages the
+      # head of devel: it looks the head up here and starts again below as a
+      # manual run of devel, which builds that commit. A manual run packages
+      # the head of the branch it runs on.
+      - id: target
+        name: Find the commit to package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = schedule ]; then
+            ref=devel
+            sha="$(gh api "repos/${REPO}/commits/${ref}" --jq .sha)"
+          else
+            ref="${{ github.ref_name }}"
+            sha="${{ github.sha }}"
+          fi
+          echo "packaging ${sha} (${ref})"
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 
-      # A scheduled run packages the head of main unless a run of this
+      # A scheduled run packages the head of devel unless a run of this
       # workflow has published it, so a failed nightly is tried again the
       # next night, however old its commit, and a commit that lands between
       # two late scheduled runs still gets one. A failed lookup packages.
@@ -61,7 +80,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
           for id in $(gh run list --repo "$REPO" --workflow nightly-packages.yml --commit "$SHA" \
@@ -77,8 +96,9 @@ jobs:
           echo "no run has published ${SHA}"
           echo "should_run=true" >> "$GITHUB_OUTPUT"
 
-      # The nightly run with something new starts again as a manual run, so
-      # its name holds the commit message.
+      # The nightly run with something new starts again as a manual run of
+      # devel, so it builds the head of devel and its name holds the commit
+      # message.
       - name: Name the run after its commit
         if: ${{ steps.should_run.outputs.should_run != 'false' }}
         env:
@@ -90,7 +110,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           TITLE: ${{ inputs.title }}
           LAUNCHER: ${{ inputs.launcher }}
-        run: scripts/ci/name-run.sh name "${{ github.sha }}" "${{ github.ref_name }}"
+        run: scripts/ci/name-run.sh name "${{ steps.target.outputs.sha }}" "${{ steps.target.outputs.ref }}"
 
   check_tests:
     needs: check_date
