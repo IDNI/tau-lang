@@ -48,48 +48,49 @@ add_repl_test(realizable_cmd-independent_props-related_streams_unchanged
 # a free prop, found a strategy whose first move makes the atom false, and the
 # abstraction took it. Since a qlt value is one rational (#323), an interval
 # under :qlt and the complement of a qlt term are refused, so these formulas
-# are refused before any verdict; the rule stays tested by
-# qlt_point_takes_both_values and by the cases of the other algebras.
+# are refused before any verdict. qlt_point_takes_both_values and the cases
+# of the other algebras test the rule where an atom takes both values; no
+# algebra has a reachable atom with one truth value left.
 foreach(_cmd sat realizable)
 	add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-${_cmd}
 		"${_cmd} !(T S (o1[t]:qlt != {[0,1]}:qlt))"
 		"A qlt constant holds one rational" NO_TRACE
-		FAIL_REGEX "%[0-9]+:|independent propositions")
+		FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 endforeach()
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-historically
 	"realizable !(H (o1[t]:qlt != {[0,1]}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point
 	"sat !(T S (o1[t]:qlt' != {1}:qlt))"
 	"The type :qlt is not a Boolean algebra" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_empty
 	"realizable !(T S (o1[t]:qlt' != 0))"
 	"The type :qlt is not a Boolean algebra" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 # under future operators, and beside atoms that are independent propositions
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-until
 	"sat (o2[t]:bv[1] = 1) U (!(o1[t]:qlt != {[0,1]}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point-until
 	"realizable !(T U (o1[t]:qlt' != {1}:qlt)) && G F (o2[t]:bv[8] = {3}:bv[8])"
 	"The type :qlt is not a Boolean algebra" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-beside_requests
 	"realizable G ((i1[t]:bv[1] = 1) -> F (o2[t]:bv[1] = 1)) && !(H (o1[t]:qlt != {[0,1]}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 # with named ends: an interval between two names is refused too
 add_repl_test(realizable_cmd-independent_props-qlt_named_open_interval_always_differs
 	"sat !(T S (o1[t]:qlt != {(a,b)}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_named_interval_undecided
 	"realizable !(T S (o1[t]:qlt != {[a,b]}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 # a point is met by one value and missed by another: still decided by the
 # abstraction
 add_repl_test(realizable_cmd-independent_props-qlt_point_takes_both_values
@@ -99,7 +100,7 @@ add_repl_test(realizable_cmd-independent_props-qlt_point_takes_both_values
 add_repl_test(realizable_cmd-independent_props-qlt_complement_takes_both_values
 	"realizable !(T S (o1[t]:qlt' != {(-inf,1) | (1,+inf)}:qlt))"
 	"A qlt constant holds one rational, and an infinity is none" NO_TRACE
-	FAIL_REGEX "%[0-9]+:|independent propositions")
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 # An algebra whose feasibility is assumed instead of checked, as nlang's is,
 # proves neither value of its atoms: the data game decides, as before. The
 # environment keeps the case away from a real oracle.
