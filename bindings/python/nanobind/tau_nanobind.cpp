@@ -25,6 +25,7 @@
 #include "tau_pack.h"
 #include "preferences.h"
 #include "cli_options.h"
+#include "env_names.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -181,6 +182,10 @@ NB_MODULE(tau, m) {
 		auto init = idni::tau_lang::tau_init<node_t>();
 		if (init.has_value())
 			init.merge(idni::options().load_env("TAU_"));
+		// a misspelled TAU_ variable is read by nothing: init_report
+		// names it beside the variable meant, as the CLI warns at start
+		if (init.has_value()) init.merge(idni::tau_lang::
+			misspelled_option_variables(idni::options(), "TAU_"));
 		init_report = make_py_report(init.report());
 		init_failed = !init.has_value();
 	}
