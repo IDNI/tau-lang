@@ -91,6 +91,7 @@ include(test_repl-path_simplification_under_temporal.cmake)
 include(test_repl-unsat_cmd.cmake)
 include(test_repl-print_binder_names.cmake)
 include(test_repl-realizable_cmd.cmake)
+include(test_repl-constant_solve.cmake)
 include(test_repl-unrealizable_cmd.cmake)
 include(test_repl-spec_free_variable.cmake)
 # AP-35: solver_cmd.cmake (not solve_cmd.cmake -- no such file ever existed,
