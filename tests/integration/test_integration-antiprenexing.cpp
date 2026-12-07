@@ -28,6 +28,9 @@ TEST_SUITE("anti_prenex") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		tref res = anti_prenex<node_t>(fm).value();
 		INFO("anti_prenex: " << tau::get(res));
+		// y is eliminated, and what is left holds for every value
+		CHECK(!tau::get(res).find_top(is<node_t, tau::wff_all>));
+		CHECK(!tau::get(res).find_top(is<node_t, tau::wff_ex>));
 		auto valid = is_tau_impl<node_t>(tau::_T(), res);
 		REQUIRE(valid.has_value());
 		CHECK(valid.value());
