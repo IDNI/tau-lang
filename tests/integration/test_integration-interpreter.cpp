@@ -281,6 +281,18 @@ TEST_SUITE("Execution") {
 	// interpreter.tmpl.h; it is a property of the parser's subtree
 	// interning that these tests must tolerate.
 
+	// The values of u are compared by values_match_normalized: either
+	// spelling of an update matches, a different update does not.
+	TEST_CASE("the comparison of updates reads both spellings of one") {
+		CHECK( values_match_normalized({ "always o1[t]:tau' = 0" },
+			{ "always o1[t]:tau = 1" }) );
+		CHECK( values_match_normalized({ "F", "always o1[-1]:tau = 1" },
+			{ "F", "always o1[-1]:tau' = 0" }) );
+		CHECK_FALSE( values_match_normalized({ "always o1[t]:tau = 0" },
+			{ "always o1[t]:tau = 1" }) );
+		CHECK_FALSE( values_match_normalized({ "F" }, { "F", "F" }) );
+	}
+
 	TEST_CASE("o1[t] = i1[t]") {
 		auto spec = spec_or_fail("o1[t] = i1[t].");
 		io_context<node_t> ctx;
@@ -409,7 +421,7 @@ TEST_SUITE("Execution") {
 		auto o3_values = o3->get_values();
 		CHECK( o3_values == o3_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	TEST_CASE("u[t] = i1[t]: history_unsat") {
@@ -435,7 +447,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	TEST_CASE("u[t] = i1[t]: spec_replace") {
@@ -462,7 +474,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	// An update bridging two previously independent spec parts merges them;
@@ -529,7 +541,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	struct sbf_update_run {
@@ -668,7 +680,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	// An update with no always part: the running always-spec contradicts the
@@ -699,7 +711,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	TEST_CASE("this_stream") {
@@ -730,7 +742,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( values_match_mod_and_or(o1_values, o1_expected) );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	// An update bridging two parts that BOTH already carry a fallback
@@ -1073,7 +1085,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 		for (const auto& [alts, _] : maybe_i.value().original_spec)
 			CHECK( alts.size() == 1 );
 	}
@@ -1117,7 +1129,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( o1_values == o1_expected );
 		auto u_values = u->get_values();
-		CHECK( u_values == u_expected );
+		CHECK( values_match_normalized(u_values, u_expected) );
 		for (const auto& [alts, _] : maybe_i.value().original_spec)
 			CHECK( alts.size() == 1 );
 	}
