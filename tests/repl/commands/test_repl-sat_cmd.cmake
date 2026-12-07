@@ -553,6 +553,19 @@ add_multiline_repl_test(sat_cmd-block_condition_user_stream_named_like_a_stand_i
 	"%1: T[\r\n]"
 	STDIN "i__everything:bv[2] := out console.\nsat { always (i__everything[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]\nq\n"
 	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
+# The stand-in is hidden from a session declaration of its name: declared an
+# output, i__every0 would be the system's, and `o1 > i__every0` realizable
+# (T), where c = 3 has no program.
+add_multiline_repl_test(sat_cmd-block_condition_session_output_named_as_the_stand_in
+	"%1: F|UNKNOWN"
+	STDIN "i__every0:bv[2] := out console.\nsat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]\nq\n"
+	FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
+# The stand-in avoids a stream the block reads: named i__every0 too, it would
+# make `i__every0 = c` hold at every step (T), where c = 3 has no program.
+add_repl_test(sat_cmd-block_condition_stand_in_avoids_a_read_stream
+	"sat { always (o1[t]:bv[2] > <:c>:bv[2] || i__every0[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
+	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
 add_repl_test(solver_cmd-block_condition_with_streams_is_no_unsat
 	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0" "not supported yet"
 	FAIL_REGEX "no solution" REQUIRES ltlsynt sbf)
@@ -562,8 +575,8 @@ add_repl_test(solver_cmd-block_condition_no_solution
 	"solve <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "no solution"
 	NO_FAIL_REGEX REQUIRES sbf)
 add_repl_test(solver_cmd-block_condition_chooses_the_constant
-	"solve { <:c>:sbf != 0 }:tau != 0" "<:c> := "
-	FAIL_REGEX "<:c> := \\{ 0 \\}|rror" REQUIRES sbf)
+	"solve { <:c>:sbf != 0 }:tau != 0" "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := "
+	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 0 \\}|rror" REQUIRES sbf)
 add_repl_test(run_cmd-block_condition_refuses_the_run
 	"run 2 steps G(o1[t]:sbf = <:c>:sbf && <:c> = 1 && {<:c>:sbf = 0}:tau != 0)"
 	"unsat" NO_FAIL_REGEX REQUIRES sbf)
@@ -585,9 +598,9 @@ add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
 	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
 # Where the decision of the part with streams does not keep the constant
-# rigid, no condition is given: a path quantifier (the path E picks is not
-# bound by the universal reading's assumption), and qlt, whose game sets
-# the initial point itself. UNKNOWN, never the T these gave.
+# rigid, no condition is given: a path quantifier (the path E picks would
+# pick the values of the probe's stand-in input too), and qlt, whose game
+# sets the initial point itself. UNKNOWN, never the T these gave.
 add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 	"fragment ctl_star. sat { <:c>:sbf = 1 && E(F(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES ltlsynt sbf)
