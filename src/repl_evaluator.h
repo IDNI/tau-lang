@@ -549,7 +549,8 @@ private:
 	/// then the texts of the history entries it refers to.
 	htrefs command_texts_;
 	/// The history entries the command being evaluated names inside a
-	/// formula (expand_formula_history_refs), by position.
+	/// formula (expand_formula_history_refs), by position. Cleared for
+	/// each command and after a run's input is expanded (eval).
 	std::vector<size_t> expanded_history_refs_;
 	/// The last run_commands did not parse or type its commands.
 	bool cli_failed_ = false;
