@@ -709,20 +709,31 @@ static bool element_reads_uconst(const tau_ba<BAs...>& x);
 /// of a complement) is decided as an element without constants is: valid
 /// by is_tau_impl(T, ·), empty by is_tau_formula_sat, the constants free in
 /// both. Any other condition, or one these cannot decide, is returned as
-/// it is.
+/// it is. Memoized by the condition: an undecided one comes back on every
+/// is_zero / is_one of its element (the splitter and the strategy export
+/// ask in loops), and it reads no stream, so its answer is the same each
+/// time.
 template <typename node>
 static tref decided_condition(tref cond) {
 	using tau = tree<node>;
 	if (tau::get(cond).equals_T() || tau::get(cond).equals_F()) return cond;
-	auto n = normalizer<node>(cond);
-	if (!n.has_value()) return cond;
-	tref nc = n.value();
-	if (tau::get(nc).equals_T() || tau::get(nc).equals_F()) return nc;
-	if (auto valid = is_tau_impl<node>(tau::_T(), nc);
-		valid.has_value() && valid.value()) return tau::_T();
-	if (auto sat = is_tau_formula_sat<node>(nc);
-		sat.has_value() && !sat.value()) return tau::_F();
-	return cond;
+	using cache_t = subtree_unordered_map<node, tref>;
+	static cache_t& memo = tau::template create_cache<cache_t>();
+	if (auto it = memo.find(cond); it != memo.end()) return it->second;
+	auto decide = [&]() -> tref {
+		auto n = normalizer<node>(cond);
+		if (!n.has_value()) return cond;
+		tref nc = n.value();
+		if (tau::get(nc).equals_T() || tau::get(nc).equals_F()) return nc;
+		if (auto valid = is_tau_impl<node>(tau::_T(), nc);
+			valid.has_value() && valid.value()) return tau::_T();
+		if (auto sat = is_tau_formula_sat<node>(nc);
+			sat.has_value() && !sat.value()) return tau::_F();
+		return cond;
+	};
+	tref d = decide();
+	memo.emplace(cond, d);
+	return d;
 }
 } // namespace tau_ba_detail
 
