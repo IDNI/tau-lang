@@ -325,11 +325,6 @@ struct hsb {
 	/// @brief Returns a human-readable string, e.g. `"(x[0] < 0 | -x[1] <= 0)"`.
 	std::string to_string() const;
 
-	/**
-	 * @brief Recognises the three keywords `"top"`, `"bot"`, `"bottom"`;
-	 *        returns `bottom()` for any other input.
-	 */
-	static hsb from_string(const std::string& s);
 };
 
 /// @brief Stream output operator for hsb.
