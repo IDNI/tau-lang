@@ -160,3 +160,13 @@ add_repl_test(set_cmd-gc_growth_factor_not_a_number "set gc-growth-factor .."
 # a BA flag option refuses a value that is no on/off spelling
 add_repl_test(set_cmd-ba_flag_invalid_value "set bv-blasting maybe"
 	"does not take the value.*name=bv-blasting" REQUIRES bv NO_FAIL_REGEX)
+# a count option with a documented range refuses a value outside it, so the
+# value `get` shows is the one in force
+add_repl_test(set_cmd-tref_budget_soft_out_of_range "set tref-budget-soft 0"
+	"outside 1\\.\\.100" NO_FAIL_REGEX)
+add_repl_test(set_cmd-tref_budget_soft_above_100 "set tref-budget-soft 500"
+	"outside 1\\.\\.100" NO_FAIL_REGEX)
+add_repl_test(set_cmd-fixed_step_split_bits_above_16
+	"set ltl-fixed-step-split-max-bits 17" "outside 0\\.\\.16" NO_FAIL_REGEX)
+add_repl_test(set_cmd-tref_budget_soft_in_range
+	"set tref-budget-soft 50. get tref-budget-soft" "tref-budget-soft: *50")
