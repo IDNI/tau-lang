@@ -116,13 +116,11 @@ bool operator==(const bool& l, const std::variant<BAs...>& r) {
 	return r == l;
 }
 
-/// @brief `l != r` of the active alternative of @p l: decided and not @p r
-/// where the alternative can be undecided (tau_ba), so an undecided element
-/// is neither @p r nor not @p r.
+/// @brief Negation of `l == r` for a variant @p l and a truth value @p r.
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const std::variant<BAs...>& l, const bool& r) {
-	return std::visit([&r](const auto& a) -> bool { return a != r; }, l);
+	return !(l == r);
 }
 
 /// @brief Negation of `l == r` for a truth value @p l and a variant @p r.

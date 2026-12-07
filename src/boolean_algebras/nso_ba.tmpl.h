@@ -289,17 +289,4 @@ bool operator==(const bool lt, const tree<node<BAs...>>& rt) {
 	return rt == lt;
 }
 
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool operator!=(const tree<node<BAs...>>& lt, const bool& rt) {
-	auto d = rt ? decide_one(lt) : decide_zero(lt);
-	return d.has_value() && !d.value();
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool operator!=(const bool lt, const tree<node<BAs...>>& rt) {
-	return rt != lt;
-}
-
 } // namespace idni::tau_lang
