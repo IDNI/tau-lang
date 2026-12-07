@@ -212,9 +212,9 @@ add_repl_test(constant_solve-block_condition_meets_the_constant
 # bitvector, 1, and writes it at every step (the named values alone refused
 # the run at setup).
 add_multiline_repl_test(constant_solve-run_takes_the_value_a_block_requires
-	"<:c> := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
+	"<:c>(:[^ ]+)? := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
 	STDIN "run 3 steps G(o[t]:bv[8] = <:c>:bv[8] && { <:c>:bv[8] != {0}:bv[8] }:tau != 0).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := .*<:c> := |o\\[[3-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "block of the specification|<:c>(:[^ ]+)? := .*<:c>(:[^ ]+)? := |o\\[[3-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES bv)
 # The same block over sbf: c != 0 leaves no least value, since sbf values
 # have no order, so the least-model rule refuses the run; the block itself
@@ -222,15 +222,15 @@ add_multiline_repl_test(constant_solve-run_takes_the_value_a_block_requires
 add_multiline_repl_test(constant_solve-run_with_a_block_requiring_a_nonzero_sbf_value_is_refused
 	"values have no order to choose the least of the others by"
 	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && { <:c>:sbf != 0 }:tau != 0).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "block of the specification|<:c>(:[^ ]+)? := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf)
 # A block with streams that is nonempty for every value of c places no
 # condition on c: it is gone from the specification, and the run goes on
 # with c's default, 0 (the named values alone refused the run).
 add_multiline_repl_test(constant_solve-run_with_a_block_nonempty_for_every_value
-	"<:c> := 0[\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+	"<:c>(:[^ ]+)? := 0[\r\n].*o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (o2[t]:sbf = <:c>:sbf) }:tau != 0).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c> := .*<:c> := |o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "block of the specification|<:c>(:[^ ]+)? := .*<:c>(:[^ ]+)? := |o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
 # CONTROL (the named values alone refuse it too): a block with streams that
 # is nonempty for some values of c only (here c = 0) has no condition yet;
@@ -239,7 +239,7 @@ add_multiline_repl_test(constant_solve-run_with_a_block_nonempty_for_every_value
 add_multiline_repl_test(constant_solve-control_run_refuses_a_block_whose_condition_is_not_given
 	"block of the specification reads an uninterpreted constant|UNKNOWN"
 	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\n0\\n0\\nq\\nq\\n"
-	FAIL_REGEX "<:c> := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "<:c>(:[^ ]+)? := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
 # An update takes the order of its values from its own input, not from
 # another input of its step that names the same constants in the other
