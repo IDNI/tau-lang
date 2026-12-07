@@ -4918,7 +4918,13 @@ variables. The available options are:
   variable always gets one point (see the `qlt` section).
 
 * `lgrs <repl_memory|tau>`: computes a least general reproductive
-solution (LGRS) for the given equation.
+solution (LGRS) for the given equation. An equation, or any formula, that
+simplifies to `T` (`lgrs x:sbf = x:sbf`) gets the identity on its free
+variables, `x := x`, and one that simplifies to `F`
+(`lgrs (z:sbf ^ z:sbf) = 1:sbf`) gets `no solution`, as any other
+unsatisfiable equation does. Through a definition the argument is simplified
+before `lgrs` sees its variables, and `T` gives an empty solution block: every
+value is a solution.
 
 * `normalize|n <repl_memory|rr|ref|tau|term>`: normalizes the given expression. See
 the TABA book for details.
