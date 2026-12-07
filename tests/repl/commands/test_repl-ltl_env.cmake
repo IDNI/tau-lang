@@ -1,5 +1,5 @@
 #
-# LT-27 / SY-RT4: the diagnostic environment paths of the ltlsynt call.
+# The diagnostic environment paths of the ltlsynt call.
 # Each one is observed through the REPL `ltl` command with the variable
 # set for that single invocation.  NOTE: never use `(.*\n)*` to bridge two
 # markers here -- the HOA dump is long enough that ctest's regex engine
