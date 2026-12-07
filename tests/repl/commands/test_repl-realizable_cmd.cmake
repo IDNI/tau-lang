@@ -43,65 +43,63 @@ add_repl_test(realizable_cmd-independent_props-related_streams_unchanged
 	REQUIRES ltlsynt)
 
 # An atom is an independent proposition only if its stream can make it true
-# and can make it false. A qlt stream is one point of the order, so it never
-# equals an interval, the typed 0 or 1, and its complement never equals a
-# point: o1[t] != {[0,1]}:qlt, o1[t]' != {1}:qlt and o1[t]' != 0 always hold.
-# ltlsynt, which sees a free prop, found a strategy whose first move makes
-# the atom false, and the abstraction took it: T where no qlt output can
-# make that move. The data game decides these: F.
+# and can make it false. These cases took qlt atoms that hold for every point
+# (o1[t] != {[0,1]}:qlt, o1[t]' != {1}:qlt, o1[t]' != 0): ltlsynt, which sees
+# a free prop, found a strategy whose first move makes the atom false, and the
+# abstraction took it. Since a qlt value is one rational (#323), an interval
+# under :qlt and the complement of a qlt term are refused, so these formulas
+# are refused before any verdict; the rule stays tested by
+# qlt_point_takes_both_values and by the cases of the other algebras.
 foreach(_cmd sat realizable)
 	add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-${_cmd}
 		"${_cmd} !(T S (o1[t]:qlt != {[0,1]}:qlt))"
-		": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-		REQUIRES ltlsynt)
+		"A qlt constant holds one rational" NO_TRACE
+		FAIL_REGEX "%[0-9]+:|independent propositions")
 endforeach()
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-historically
 	"realizable !(H (o1[t]:qlt != {[0,1]}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point
 	"sat !(T S (o1[t]:qlt' != {1}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"The type :qlt is not a Boolean algebra" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_empty
 	"realizable !(T S (o1[t]:qlt' != 0))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"The type :qlt is not a Boolean algebra" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
 # under future operators, and beside atoms that are independent propositions
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-until
 	"sat (o2[t]:bv[1] = 1) U (!(o1[t]:qlt != {[0,1]}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point-until
 	"realizable !(T U (o1[t]:qlt' != {1}:qlt)) && G F (o2[t]:bv[8] = {3}:bv[8])"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"The type :qlt is not a Boolean algebra" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-beside_requests
 	"realizable G ((i1[t]:bv[1] = 1) -> F (o2[t]:bv[1] = 1)) && !(H (o1[t]:qlt != {[0,1]}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
-# with named endpoints: an open interval between two names is never a point
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
+# with named ends: an interval between two names is refused too
 add_repl_test(realizable_cmd-independent_props-qlt_named_open_interval_always_differs
 	"sat !(T S (o1[t]:qlt != {(a,b)}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
-# [a,b] is a point only when a = b, which the check of the atom leaves
-# undecided: an undecided check proves no value, so the abstraction gives no
-# verdict here either, and the answer stays UNKNOWN
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
 add_repl_test(realizable_cmd-independent_props-qlt_named_interval_undecided
 	"realizable !(T S (o1[t]:qlt != {[a,b]}:qlt))"
-	"\\[ltl_aba\\] UNKNOWN" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|independent propositions" REQUIRES ltlsynt)
-# a point, and the complement of a point for the complemented stream, are
-# met by one value and missed by another: still decided by the abstraction
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
+# a point is met by one value and missed by another: still decided by the
+# abstraction
 add_repl_test(realizable_cmd-independent_props-qlt_point_takes_both_values
 	"sat !(T S (o1[t]:qlt != {1}:qlt))"
 	"\\] REALIZABLE \\(independent propositions\\).*: T[\r\n]"
 	REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-independent_props-qlt_complement_takes_both_values
 	"realizable !(T S (o1[t]:qlt' != {(-inf,1) | (1,+inf)}:qlt))"
-	"\\] REALIZABLE \\(independent propositions\\).*: T[\r\n]"
-	REQUIRES ltlsynt)
+	"A qlt constant holds one rational, and an infinity is none" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions")
 # An algebra whose feasibility is assumed instead of checked, as nlang's is,
 # proves neither value of its atoms: the data game decides, as before. The
 # environment keeps the case away from a real oracle.
@@ -1226,7 +1224,7 @@ add_repl_test(realizable_cmd-constant_keeps_a_past_formula_an_invariant
 	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-constant_keeps_a_since_formula_an_invariant
 	"sat (o1[t]:sbf = 1 S [t = 0]) && o1[t]:sbf = 0 && <:c>:sbf = 0"
-	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|UNKNOWN" REQUIRES ltlsynt)
 # with c = 1 and o1 = 1 at every step; the self-check of the strategy said
 # it was violated, and the run wrote o1 = 0 at every step
 add_repl_test(realizable_cmd-constant_beside_since_is_realizable
@@ -1358,7 +1356,7 @@ foreach(_ty sbf tau bv1 bv8)
 	foreach(_cmd realizable sat)
 		add_repl_test(realizable_cmd-${_control}${_cmd}_constant_before_a_first_input_${_ty}
 			"${_cmd} o[t]:${_t} = <:c> && (G(i[0]:${_t} = 0 && o[0]:${_t} = 0) || G(i[0]:${_t} != 0 && o[0]:${_t} = 1))"
-			": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+			"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T" REQUIRES ltlsynt)
 	endforeach()
 endforeach()
 # run refuses it before it reads an input; it read one and stopped with
@@ -1658,9 +1656,9 @@ endforeach()
 # CONTROL: devel emits a point inside too. Every integer is outside the
 # open interval (2,3).
 add_multiline_repl_test(realizable_cmd-control_rational_constant_is_no_interval
-	"<:c> := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
-	STDIN "run 1 steps G(o[t]:qlt=<:c> && ({(2,3)}:qlt & <:c>)!=0).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ \\(|<:c> := \\{ -?[0-9]+ \\}|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+	"<:c>(:qlt)? := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
+	STDIN "run 1 steps G(o[t]:qlt=<:c> && <:c> > {2}:qlt && <:c> < {3}:qlt).\\nq\\n"
+	FAIL_REGEX "<:c>(:qlt)? := .*<:c>(:qlt)? := |<:c>(:qlt)? := \\{ \\(|<:c>(:qlt)? := \\{ -?[0-9]+ \\}|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
 # 4. The constants in the order of the text: a takes 0 first, which leaves
 # b only values strictly between 0 and 1, which have no order, so the run
 # is refused (devel printed no value of the constants).
