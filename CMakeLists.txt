@@ -172,9 +172,7 @@ option(TAU_LOG_CHANNELS            "Enable Debug and Trace logging channels" OFF
 option(TAU_LOG_TRACE_TESTS         "Trace logging severity for tests"      OFF)
 option(TAU_BUILD_DOC               "Build documentation"                   OFF)
 option(TAU_BUILD_STATIC_LIBRARY    "Build static library"                  OFF)
-option(TAU_BUILD_SHARED_LIBRARY    "Build shared library"                  OFF)
 option(TAU_BUILD_EXECUTABLE        "Build executable"                      OFF)
-option(TAU_BUILD_SHARED_EXECUTABLE "Build shared executable"               OFF)
 option(TAU_BUILD_EMSCRIPTEN        "Build for Emscripten"                  OFF)
 option(TAU_BUILD_TESTS             "Build all tests"                       OFF)
 option(TAU_BUILD_UNIT_TESTS        "Build unit tests"                      OFF)
@@ -270,9 +268,7 @@ set_property(CACHE TAU_LOG_CHANNELS            PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_LOG_TRACE_TESTS         PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_DOC               PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_STATIC_LIBRARY    PROPERTY STRINGS "OFF" "ON")
-set_property(CACHE TAU_BUILD_SHARED_LIBRARY    PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_EXECUTABLE        PROPERTY STRINGS "OFF" "ON")
-set_property(CACHE TAU_BUILD_SHARED_EXECUTABLE PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_EMSCRIPTEN        PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_TESTS             PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_UNIT_TESTS        PROPERTY STRINGS "OFF" "ON")
@@ -327,12 +323,8 @@ if(TAU_BUILD_REPL_WASM)
 	set(TAU_BUILD_STATIC_LIBRARY ON)
 endif()
 
-if(TAU_BUILD_SHARED_LIBRARY)
-	set(TAU_BUILD_PIC ON)
-endif()
 
-if(NOT TAU_BUILD_STATIC_LIBRARY AND NOT TAU_BUILD_SHARED_LIBRARY
-	AND NOT TAU_BUILD_EXECUTABLE AND NOT TAU_BUILD_SHARED_EXECUTABLE
+if(NOT TAU_BUILD_STATIC_LIBRARY AND NOT TAU_BUILD_EXECUTABLE
 	AND NOT TAU_BUILD_UNIT_TESTS AND NOT TAU_BUILD_INTEGRATION
 	AND NOT TAU_BUILD_API_TESTS AND NOT TAU_BUILD_REPL_TESTS
 	AND NOT TAU_BUILD_BENCHMARK)
@@ -495,10 +487,8 @@ message(STATUS "TAU_LOG_LINE_PATHS: ${TAU_LOG_LINE_PATHS}")
 message(STATUS "TAU_LOG_CHANNELS: ${TAU_LOG_CHANNELS}")
 message(STATUS "TAU_LOG_TRACE_TESTS: ${TAU_LOG_TRACE_TESTS}")
 message(STATUS "TAU_BUILD_STATIC_LIBRARY: ${TAU_BUILD_STATIC_LIBRARY}")
-message(STATUS "TAU_BUILD_SHARED_LIBRARY: ${TAU_BUILD_SHARED_LIBRARY}")
 message(STATUS "TAU_BUILD_EXECUTABLE: ${TAU_BUILD_EXECUTABLE}")
 message(STATUS "TAU_ARTIFACT_PREINST: ${TAU_ARTIFACT_PREINST}")
-message(STATUS "TAU_BUILD_SHARED_EXECUTABLE: ${TAU_BUILD_SHARED_EXECUTABLE}")
 message(STATUS "TAU_BUILD_TESTS: ${TAU_BUILD_TESTS}")
 message(STATUS "TAU_BUILD_UNIT_TESTS: ${TAU_BUILD_UNIT_TESTS}")
 message(STATUS "TAU_BUILD_INTEGRATION: ${TAU_BUILD_INTEGRATION}")
@@ -1061,10 +1051,9 @@ if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
 		# Plain cmake --install: bundle the cvc5 closure beside the executable so
 		# the relative CMAKE_INSTALL_RPATH finds it. Without this the absolute
 		# store path from the link would be the only way libcvc5 resolves. An
-		# SDK-only install (no executable, no shared library) needs no runtime
-		# copy: its consumer resolves cvc5 through find_dependency.
-		if(TAU_BUILD_EXECUTABLE OR TAU_BUILD_SHARED_EXECUTABLE
-				OR TAU_BUILD_SHARED_LIBRARY)
+		# SDK-only install (no executable) needs no runtime copy: its
+		# consumer resolves cvc5 through find_dependency.
+		if(TAU_BUILD_EXECUTABLE)
 			if (WIN32)
 				install_cvc5("${TAU_PKG_DESTINATION}" "${TAU_PKG_COMPONENT}" "Windows")
 			elseif (APPLE)
