@@ -591,6 +591,41 @@ inline match_result values_match_mod_and_or(const strings& values,
 	return { true, {} };
 }
 
+// values_match_mod_and_or with one expected text per value, both sides
+// normalized first: two spellings of one formula, as `o1[t]:tau' = 0` and
+// `o1[t]:tau = 1`, match. For values the printer may spell either way, as
+// those of the update stream u.
+inline match_result values_match_normalized(const strings& values,
+	const strings& expected)
+{
+	if (values.size() != expected.size())
+		return { false, value_count_mismatch(values, expected.size()) };
+	auto normal = [](const std::string& s) -> std::pair<tref, std::string> {
+		auto p = tau::get(s, parse_wff());
+		if (!p.has_value() || !p.value())
+			return { nullptr, "does not parse: " + s + "\n"
+				+ report_text_of(p) };
+		auto n = normalizer<node_t>(p.value());
+		if (!n.has_value() || !n.value())
+			return { nullptr, "does not normalize: " + s + "\n"
+				+ report_text_of(n) };
+		return { n.value(), {} };
+	};
+	for (size_t i = 0; i < values.size(); i++) {
+		auto [v, why_v] = normal(values[i]);
+		if (!v) return { false, "value " + std::to_string(i) + " " + why_v };
+		auto [e, why_e] = normal(expected[i]);
+		if (!e) return { false, "expected " + std::to_string(i) + " "
+			+ why_e };
+		if (canonicalize_tref(v) != canonicalize_tref(e))
+			return { false, "value " + std::to_string(i) + ": " + values[i]
+				+ "\nnormalized: " + printed_or_null(v)
+				+ "\nexpected: " + expected[i]
+				+ "\nnormalized: " + printed_or_null(e) };
+	}
+	return { true, {} };
+}
+
 inline match_result normalize_and_check_mod_and_or(const char* sample,
 	const char* expected_wff)
 {
