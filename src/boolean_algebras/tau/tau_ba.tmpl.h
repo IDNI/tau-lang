@@ -1360,16 +1360,17 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const tau_ba<BAs...>& other, const bool& b) {
-	// Decided and not b: an undecided element is neither b nor not b, as
-	// for operator== (a failed decision answers false both ways).
-	auto d = b ? other.is_one() : other.is_zero();
-	return d.has_value() && !d.value();
+	// The negation of `other == b` (devel's contract, test_tau_ba): an
+	// undecided element equals neither truth value, so it is unequal to
+	// both. A verdict asks is_zero() / is_one(), whose failed decision is
+	// the undecided answer.
+	return !(other == b);
 }
 
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
-	return other != b;
+	return !(other == b);
 }
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
