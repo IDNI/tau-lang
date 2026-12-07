@@ -495,6 +495,13 @@ add_repl_test(sat_cmd-block_condition_constant_differs_from_its_block
 add_repl_test(sat_cmd-block_condition_inside_a_term
 	"sat <:c>:sbf = 0 && ({ <:c>:sbf != 0 }:tau | <:d>:tau) = 1 && <:d>:tau = 0" ": F"
 	REQUIRES sbf)
+# A stream equated to a block that reads only a constant takes the block's
+# value at the constant's one value: at x != 0 the block is 0, so o1[2] is 0
+# and not nonzero. Devel decides the block apart from x and answers T. The
+# interpreter's negative_rel_pos reads o1[2] = { <:x> = 0 } the same way.
+add_repl_test(sat_cmd-block_condition_stream_equals_a_block
+	"sat o1[2] = {<:x> = 0} && <:x> != 0 && o1[2] != 0" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Error|Assert|Abort|Segmentation")
 # A block whose streams are nonempty for every value leaves the condition of
 # its other part.
 add_repl_test(sat_cmd-block_condition_beside_streams
