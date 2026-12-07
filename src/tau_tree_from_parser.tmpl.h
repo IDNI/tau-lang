@@ -396,6 +396,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				}
 				x = getx(ch);
+				// a history reference standing as a formula: the stored
+				// tree, as it is typed
+				if (nt == wff && options.history_lookup && ch.size() == 1
+					&& tree<node>::get(ch[0]).is(tree<node>::history))
+				{
+					tref stored = (*options.history_lookup)(ch[0]);
+					if (!stored) r.error(code::invalid_argument,
+						"the history reference cannot be used here");
+					else x = stored;
+				}
 
 				// update io_context by stream's input_def or output_def
 				if ((nt == input_def || nt == output_def)

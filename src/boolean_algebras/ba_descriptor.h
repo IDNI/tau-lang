@@ -162,6 +162,14 @@ concept ba_has_widen_arithmetic = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::widen_arithmetic(f) }
 			-> std::same_as<result<tref>>; };
 
+/// @brief @p BA caps the parameter of its types: `max_width()`, the largest
+/// width `overflow off` may give a term of a type of @p BA.
+template <typename Node, typename BA>
+concept ba_has_max_width = ba_has_descriptor_v<Node, BA>
+	&& requires() {
+		{ ba_descriptor<BA, Node>::max_width() }
+			-> std::convertible_to<size_t>; };
+
 /// @brief @p BA reports whether its widening is on: `widening_state()`.
 template <typename Node, typename BA>
 concept ba_has_widening_state = ba_has_descriptor_v<Node, BA>
