@@ -25,6 +25,7 @@
 #include "tau_pack.h"
 #include "preferences.h"
 #include "cli_options.h"
+#include "env_names.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -181,6 +182,10 @@ NB_MODULE(tau, m) {
 		auto init = idni::tau_lang::tau_init<node_t>();
 		if (init.has_value())
 			init.merge(idni::options().load_env("TAU_"));
+		// a misspelled TAU_ variable is read by nothing: init_report
+		// names it beside the variable meant, as the CLI warns at start
+		if (init.has_value()) init.merge(idni::tau_lang::
+			misspelled_option_variables(idni::options(), "TAU_"));
 		init_report = make_py_report(init.report());
 		init_failed = !init.has_value();
 	}
@@ -224,8 +229,8 @@ NB_MODULE(tau, m) {
 			raise_if_init_failed();
 			return to_py_result(set_severity_text(level));
 		}, "level"_a,
-		"The lowest level of the engine's own output: trace, debug, info "
-		"or error, the CLI's --severity. error silences the info lines "
+		"The lowest level of the engine's own output: trace, debug, info, "
+		"warning or error, the CLI's --severity. error silences the info lines "
 		"a run prints. Returns a result carrying the word; no value, and "
 		"the reason in the report, for any other word.");
 
@@ -685,8 +690,9 @@ NB_MODULE(tau, m) {
 	};
 
 	// Interpreter bindings.
+	// No constructor: an interpreter comes from get_interpreter. One bound
+	// from another interpreter would move it out and leave that one empty.
 	nb::class_<interpreter_t>(m, "interpreter")
-		.def(nb::init<interpreter_t&&>())
 		.def_ro("time_point", &interpreter_t::time_point)
 		.def_prop_ro("released", [](const interpreter_t& self) {
 			return tau_api::released(self);

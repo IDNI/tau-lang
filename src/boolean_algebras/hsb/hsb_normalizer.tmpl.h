@@ -372,7 +372,7 @@ inline hsb reconstruct_hsb(std::vector<hsb_cell> cells) {
 } // namespace detail
 
 // =============================================================================
-// Public API — normalize_hsb
+// Public API — try_normalize_hsb
 // =============================================================================
 
 /**
@@ -422,14 +422,6 @@ inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 	}
 	detail::merge_cells(cells, dim);
 	return detail::reconstruct_hsb(std::move(cells));
-}
-
-/**
- * @brief The normal form of @p x, or @p x itself past
- * `hsb-max-dnf-clauses` (see @ref try_normalize_hsb).
- */
-inline hsb normalize_hsb(const hsb& x) {
-	return try_normalize_hsb(x).value_or(x);
 }
 
 } // namespace idni::tau_lang

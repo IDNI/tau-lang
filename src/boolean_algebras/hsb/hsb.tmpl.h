@@ -409,16 +409,6 @@ inline std::string hsb::to_string() const {
 	return hsb_detail::to_string_tref(root_ref());
 }
 
-inline hsb hsb::from_string(const std::string& s) {
-	std::string t = s;
-	t.erase(0, t.find_first_not_of(" \t\n\r"));
-	auto last = t.find_last_not_of(" \t\n\r");
-	if (last != std::string::npos) t = t.substr(0, last + 1);
-	if (t == "top") return top();
-	if (t == "bot" || t == "bottom") return bottom();
-	return bottom();
-}
-
 // ── Non-member operators ───────────────────────────────────────────────────────
 
 inline std::ostream& operator<<(std::ostream& os, const hsb& h) {
