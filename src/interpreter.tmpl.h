@@ -7246,6 +7246,10 @@ tref unpack_tau_constant(tref constant) {
 	using tau = tree<node>;
 	const auto& c = tree<node>::get(tau::trim(constant));
 	if (!c.is_ba_constant()) return {};
+	// An untyped constant not parsed yet (the `{7}` of an update before the
+	// type of its stream is known) has no value in the pool: it is no
+	// block, and its default value is no tau element to unpack.
+	if (c.get_ba_constant_id() == 0) return {};
 	tref main = node::ba::unpack_tau_ba(c.get_ba_constant());
 	return main;
 }
