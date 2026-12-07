@@ -155,11 +155,17 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o, bool new_position) {
 	auto v = tau::geth(o);
-	// do not add into history if the last history value is the same, unless
-	// the command promises a new position (`select`): the numbers of later
-	// positions would otherwise depend on what the previous command stored
-	if (new_position || !(H.size() && H.back() == v))
+	// do not add into history if the last history value is the same,
+	// unless the command promises a new position (`select`): the
+	// numbers of later positions would otherwise depend on what the
+	// previous command stored. The entry keeps the texts of the command
+	// that stored it first, so that a later command that prints the same
+	// entry does not change what a reference to it reads
+	if (new_position || !(H.size() && H.back() == v)) {
 		H.push_back(v);
+		H_texts.resize(H.size());
+		H_texts.back() = command_texts_;
+	}
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -912,6 +918,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	const bool was_running = (bool)running;
 	finish_running();
 	H.clear();
+	H_texts.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -966,9 +973,12 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	// Formula is the 3rd child when a count was given, else the 2nd.
 	tref value = nullptr;
+	// the specification is a history reference, not a formula
+	bool by_reference = false;
 	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
 		if (reject_free_variables(fc | tt::ref)) return;
 		value = get_spec_as_written(fc | tt::ref);
+		by_reference = tau::get(fc | tt::ref).is(tau::history);
 	}
 
 	if (value) {
@@ -993,6 +1003,26 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		result<interpreter<node>> gi;
 		{
 			auto s = setup_rep.open("setup");
+			// The values of the uninterpreted constants are chosen
+			// from the specification as written (determinism: the
+			// text decides, not the order normalization leaves), and
+			// its `{ }` blocks are checked there. A history reference
+			// stands for the texts its entry came from (command_texts_):
+			// the stored result is folded, and ordered by the session.
+			// Those texts come first: a reference inside a formula
+			// (`(%1) && ...`) is read as the printed form of the stored
+			// result, whose order of values follows the session, and the
+			// texts the entry came from must decide before it. Then the
+			// command as typed, then the specification read from it.
+			trefs texts;
+			for (size_t i = 1; i < command_texts_.size(); ++i)
+				texts.push_back(command_texts_[i]->get());
+			if (!command_texts_.empty())
+				texts.push_back(command_texts_.front()->get());
+			if (!by_reference) texts.push_back(value);
+			if (texts.empty()) texts.push_back(value);
+			constant_choice_text_scope<node> choice_text(
+				std::move(texts), true);
 			gi = tau_api::get_interpreter(spec);
 		}
 		if (!gi.has_value()) {
@@ -1940,6 +1970,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
 		if (!history_usable(H[pos]->get(), ref)) return std::nullopt;
+		expanded_history_refs_.push_back(pos);
 		// Under `overflow off`, and for an entry that holds a node marked
 		// exact, also inside its tau constants (off_history_exact), the
 		// reference stays: make_cli splices the stored tree in its place
@@ -2352,6 +2383,25 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 		command.value_tree().print_tree(out << "tree: ") << "\n";
 	}
 #endif // DEBUG
+	// The command as the user wrote it (typed, no construction hook run),
+	// then the texts of the history entries it refers to: what a history
+	// entry it stores came from (H_texts).
+	command_texts_.clear();
+	command_texts_.push_back(tau::geth(command.value()));
+	{
+		auto add_entry = [&](size_t pos) {
+			if (pos >= H.size()) return;
+			if (pos < H_texts.size() && !H_texts[pos].empty())
+				for (const htref& t : H_texts[pos])
+					command_texts_.push_back(t);
+			else command_texts_.push_back(H[pos]);
+		};
+		for (tref h : tau::get(command.value()).select_all(
+			is<node, tau::history>))
+			if (auto pos = get_history_index(tt(h), H.size(), true))
+				add_entry(pos.value());
+		for (size_t pos : expanded_history_refs_) add_entry(pos);
+	}
 	// the early-time rule (early_time.h): the commands that take a
 	// specification warn about a read the rule makes false, while its
 	// warnings are switched on
@@ -2801,6 +2851,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			const size_t e = tau_parser::tree::get(cmds[j - 1])
 				.get_location()[1];
 			i = j;
+			expanded_history_refs_.clear();
 			auto one = expand_formula_history_refs(filt.substr(b, e - b));
 			if (!one) { error = true; break; }
 			run_mode_ = mode;
@@ -2813,6 +2864,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			if (quit == 1 || (error && opt.error_quits)
 				|| (in_order && cli_failed_)) break;
 		}
+		expanded_history_refs_.clear();
 		whole_input_ = whole;
 	}
 	if (quit == 2) return idni::diagnostics::result<int>(2);

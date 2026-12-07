@@ -26,12 +26,10 @@ namespace idni::tau_lang {
 /**
  * @brief True for a hidden stream of a program-set expression: the
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
- * `w_ps<n>_b` that compile_program_set adds (program_set.h); also the
- * outputs `w_psc<type>_<k>` that hold the uninterpreted constants of a game
- * specification (freeze_uninterpreted_constants). They are solved by the
- * system and never written. A lag on such a stream gives no clause a
- * warm-up (see body_max_lookback): an output was chosen before the step it
- * is read at.
+ * `w_ps<n>_b` that compile_program_set adds (program_set.h). They are
+ * solved by the system and never written. A lag on such a stream gives no
+ * clause a warm-up (see body_max_lookback): an output was chosen before
+ * the step it is read at.
  * @param name Stream name.
  * @return `true` iff @p name is a program-set stream.
  */

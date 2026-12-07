@@ -92,7 +92,8 @@ add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 
 # An sbf stream read only against constants takes the classes of the
 # comparisons as codes: o1 meets its goal below X at step 0, and o2 is Y
-# after each step whose i1 was X.
+# after each step whose i1 was X. Any nonzero value below X is right for
+# o1 (`X Y'`, or `X x1'` with the splitter's fresh variable).
 add_data_game_run_test(class_codes_run
 	"run 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
 	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"

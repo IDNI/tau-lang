@@ -3,6 +3,10 @@
 #ifndef __IDNI__TAU__BACKENDS__BDDS__BDD_HANDLE_H__
 #define __IDNI__TAU__BACKENDS__BDDS__BDD_HANDLE_H__
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "backends/bdds/babdd.h"
 #include "backends/bdds/var_dict.h"
 #include "backends/bdds/bdd_canonical.h"
@@ -356,6 +360,20 @@ struct bdd_handle {
 	result<std::map<int_t, B>> get_one_zero() const {
 		result<std::map<int_t, B>> r;
 		std::map<int_t, B> m;
+		// Over Bool: the path of bdd::get_one_zero, read with the
+		// variable of the least name on top, so the witness does not
+		// depend on the engine's order.
+		if constexpr (is_bool) if (!is_one()) {
+			hbdd<B, o> f = get(b);
+			while (!f->is_constant()) {
+				const int_t v = f->vars_by_name().front();
+				hbdd<B, o> l = f->sub0(static_cast<size_t>(v));
+				const bool high = l->is_one();
+				m.emplace(v, high);
+				f = high ? f->sub1(static_cast<size_t>(v)) : l;
+			}
+			return r.with_assert_check_value(std::move(m));
+		}
 		TAU_TRY([[maybe_unused]] bool ok, (bdd<B, o>::get_one_zero(b, m)));
 		return r.with_assert_check_value(std::move(m));
 	}
@@ -394,34 +412,107 @@ struct bdd_handle {
 		return r.with_assert_check_value(std::move(m));
 	}
 
+	// The order of the variables in the engine is the order in which the
+	// process first met their names, so it depends on what a session did
+	// before. A splitter and a witness, which that order would decide,
+	// are computed below in the order of the variable NAMES instead, by
+	// Shannon expansion on the least name: the same value with the same
+	// names gives the same result in every session.
+
+	/// The name of variable @p v (or of the variable of literal @p v);
+	/// x<id> when var_dict has none.
+	static std::string var_name(int_t v) {
+		const int_t id = v < 0 ? -v : v;
+		auto n = var_dict(static_cast<sym_t>(id));
+		return n.has_value() ? n.value() : "x" + std::to_string(id);
+	}
+
+	/// The variables of this function, ordered by name.
+	std::vector<int_t> vars_by_name() const {
+		std::vector<std::pair<std::string, int_t>> named;
+		for (int_t v : get_vars()) named.emplace_back(var_name(v), v);
+		std::ranges::sort(named);
+		std::vector<int_t> r;
+		for (const auto& nv : named) r.push_back(nv.second);
+		return r;
+	}
+
+	/// Whether this function is a constant (depends on no variable).
+	bool is_constant() const {
+		if constexpr (is_bool) return is_one() || is_zero();
+		else return get().leaf();
+	}
+
+	/// v h | v' l, for a variable v
+	static hbdd<B, o> by_var(int_t v, const hbdd<B, o>& h,
+		const hbdd<B, o>& l)
+	{
+		return (bit(true, static_cast<uint_t>(v)) & h)
+			| (bit(false, static_cast<uint_t>(v)) & l);
+	}
+
+	// The splitter candidates of the engine (rm_clause,
+	// rm_all_except_one_clause, rm_half_clauses), read with the variable
+	// of the least name on top.
+	static hbdd<B, o> rm_clause_by_name(const hbdd<B, o>& x) {
+		if (x->is_constant()) return hfalse;
+		const int_t v = x->vars_by_name().front();
+		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
+			l = x->sub0(static_cast<size_t>(v));
+		if (l->is_zero()) return by_var(v, rm_clause_by_name(h), hfalse);
+		if (h->is_constant()) return by_var(v, h, rm_clause_by_name(l));
+		return by_var(v, rm_clause_by_name(h), l);
+	}
+	static hbdd<B, o> rm_all_except_one_clause_by_name(const hbdd<B, o>& x) {
+		if (x->is_constant()) return hfalse;
+		const int_t v = x->vars_by_name().front();
+		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
+			l = x->sub0(static_cast<size_t>(v));
+		if (h->is_one()) return bit(true, static_cast<uint_t>(v));
+		if (l->is_one()) return bit(false, static_cast<uint_t>(v));
+		if (h->is_zero()) return by_var(v, hfalse,
+			rm_all_except_one_clause_by_name(l));
+		return by_var(v, rm_all_except_one_clause_by_name(h), hfalse);
+	}
+	static hbdd<B, o> rm_half_clauses_by_name(const hbdd<B, o>& x) {
+		if (x->is_constant()) return hfalse;
+		const int_t v = x->vars_by_name().front();
+		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
+			l = x->sub0(static_cast<size_t>(v));
+		if (l->is_zero()) return by_var(v, rm_half_clauses_by_name(h), hfalse);
+		return by_var(v, h, hfalse);
+	}
+
+	/// The variable named x<k> for the least k >= 1 whose name this
+	/// function does not use: a generator chosen by names alone, never by
+	/// the slots a session filled first.
+	sym_t fresh_var_by_name() const {
+		std::set<std::string> used;
+		for (int_t v : get_vars()) used.insert(var_name(v));
+		for (size_t k = 1; ; ++k)
+			if (std::string n = "x" + std::to_string(k); !used.contains(n))
+				return var_dict(n);
+	}
+
 	/// A splitter of this function: some s with 0 < s < this.
 	/// lower/middle/upper try to keep one clause / about half the
-	/// clauses / all but one clause (rm_all_except_one_clause,
-	/// rm_half_clauses, rm_clause); when the candidate degenerates
-	/// (F, or equal to this) -- and always for `bad` -- falls back to
-	/// split_clause, conjoining a variable not present in this
+	/// clauses / all but one clause of the DNF in the order of the
+	/// variable names; when the candidate degenerates (F, or equal to
+	/// this) -- and always for `bad` -- this is conjoined with a
+	/// variable it does not use (fresh_var_by_name).
 	hbdd<B, o> splitter (splitter_type st) {
+		hbdd<B, o> self = get(b), s = hfalse;
 		switch(st) {
-			case splitter_type::lower: {
-				bdd_ref s = bdd<B, o>::rm_all_except_one_clause(b);
-				if (s != bdd<B, o>::F && s != b) return get(s);
-				break;
-			}
-			case splitter_type::middle: {
-				bdd_ref s = bdd<B, o>::rm_half_clauses(b);
-				if (s != bdd<B, o>::F && s != b) return get(s);
-				break;
-			}
-			case splitter_type::upper: {
-				bdd_ref s = bdd<B,o>::rm_clause(b);
-				if (s != bdd<B, o>::F && s != b) return get(s);
-				break;
-			}
-			case splitter_type::bad: {
-				return get(bdd<B,o>::split_clause(b));
-			}
+			case splitter_type::lower:
+				s = rm_all_except_one_clause_by_name(self); break;
+			case splitter_type::middle:
+				s = rm_half_clauses_by_name(self); break;
+			case splitter_type::upper:
+				s = rm_clause_by_name(self); break;
+			case splitter_type::bad: break;
 		}
-		return get(bdd<B,o>::split_clause(b));
+		if (!s->is_zero() && s->b != b) return s;
+		return self & bit(true, static_cast<uint_t>(fresh_var_by_name()));
 	}
 
 	/// Hash of the wrapped reference.

@@ -394,6 +394,40 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	return r.with_value(std::move(model));
 }
 
+// The dense_order_candidates capability: one point of each cell the finite
+// endpoints of the qlt constants of fm cut Q into, the endpoint itself or
+// the simplest rational of a gap or ray (simplest_between), simplest first
+// (simpler). Every point of a cell gives fm the same truth (qlt_point_eval),
+// so the first candidate a condition holds at is its simplest point.
+// nullopt when an endpoint is named or inexact, or a point does not fit.
+template <NodeType node>
+static std::optional<std::vector<tref>> qlt_dense_order_candidates(
+	size_t type_id, tref fm)
+{
+	using namespace qlt_cells_detail;
+	auto ends = qlt_point_eval<node>::ends_of(fm);
+	if (!ends) return std::nullopt;
+	std::vector<qlt_rational> pts;
+	std::optional<qlt_rational> lo;
+	auto gap = [&](const std::optional<qlt_rational>& hi) {
+		auto p = simplest_between(lo, hi);
+		if (!p) return false;
+		pts.push_back(*p);
+		return true;
+	};
+	for (const auto& e : *ends) {
+		if (!gap(e)) return std::nullopt;
+		pts.push_back(e);
+		lo = e;
+	}
+	if (!gap(std::nullopt)) return std::nullopt;
+	std::stable_sort(pts.begin(), pts.end(), simpler);
+	std::vector<tref> out;
+	for (const auto& p : pts)
+		out.push_back(qlt_point_constant<node>(p, type_id));
+	return out;
+}
+
 // The omcat_solve_inequality_system capability: a model of sys in points,
 // nullopt when no points satisfy it, an error when it cannot be decided. A
 // pure ordering system is solved jointly by qlt_dlo_order_solve, which spreads

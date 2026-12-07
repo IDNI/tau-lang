@@ -535,6 +535,19 @@ private:
 
 	/// The history, oldest first.
 	std::vector<history> H;
+	/// For each history entry, the texts it came from as the user wrote
+	/// them: the command that stored it, and the texts of the entries that
+	/// command referred to. A stored result is folded and normalized, in an
+	/// order that follows the session; a `run` of a history reference
+	/// chooses the values of its uninterpreted constants from these texts
+	/// and checks their `{ }` blocks (constant_choice_texts).
+	std::vector<htrefs> H_texts;
+	/// The texts of the command being evaluated: the command as written,
+	/// then the texts of the history entries it refers to.
+	htrefs command_texts_;
+	/// The history entries the command being evaluated names inside a
+	/// formula (expand_formula_history_refs), by position.
+	std::vector<size_t> expanded_history_refs_;
 	/// The last run_commands did not parse or type its commands.
 	bool cli_failed_ = false;
 	/// The mode eval planned for the run of commands being typed (make_cli
