@@ -702,6 +702,19 @@ inline thread_local unsigned zero_condition_depth = 0;
 
 template <typename... BAs>
 static bool element_reads_uconst(const tau_ba<BAs...>& x);
+
+/// A condition on the constants is a verdict whatever their values when it
+/// is valid or unsatisfiable: then it normalizes to T or F. Any other
+/// condition, or one the normalizer cannot reduce, is returned as it is.
+template <typename node>
+static tref decided_condition(tref cond) {
+	using tau = tree<node>;
+	if (tau::get(cond).equals_T() || tau::get(cond).equals_F()) return cond;
+	auto n = normalizer<node>(cond);
+	if (n.has_value() && (tau::get(n.value()).equals_T()
+		|| tau::get(n.value()).equals_F())) return n.value();
+	return cond;
+}
 } // namespace tau_ba_detail
 
 template <typename... BAs>
@@ -726,6 +739,7 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 		// comparison hooks put the condition in place.
 		if (tref cond = zc.value().value_or(nullptr)) {
 			result<bool> r;
+			cond = tau_ba_detail::decided_condition<node>(cond);
 			if (tau::get(cond).equals_T()) return r.with_value(true);
 			if (tau::get(cond).equals_F()) return r.with_value(false);
 			std::stringstream ss;
@@ -796,6 +810,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 			return r;
 		}
 		if (tref cond = zc.value().value_or(nullptr)) {
+			cond = tau_ba_detail::decided_condition<node>(cond);
 			if (tau::get(cond).equals_T()) return r.with_value(true);
 			if (tau::get(cond).equals_F()) return r.with_value(false);
 			std::stringstream ss;
