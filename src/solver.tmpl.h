@@ -165,6 +165,24 @@ result<bool> var_free_holds(tref eq) {
 			? tau::build_bf_eq(c.first(), c.second())
 			: tau::build_bf_neq(c.first(), c.second());
 	}
+	// A comparison of a tau constant that does not fold to T or F is
+	// undecided, and so is the solution: either the constant's emptiness
+	// is a condition on an uninterpreted constant that cannot be given
+	// (the tau leaf stays), or rebuilding it put that condition in its
+	// place (no tau leaf left, an atom over the constant instead). Taking
+	// it as holding accepted `A = 0` and `A != 0` together.
+	auto reads_tau_or_constant = [](tref t) {
+		return tau::get(t).find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return (x.is_ba_constant()
+					&& is_tau_type<node>(x.get_ba_type()))
+				|| is_uconst<node>(n); }) != nullptr;
+	};
+	if (!tau::get(v).equals_T() && !tau::get(v).equals_F()
+		&& (reads_tau_or_constant(eq) || reads_tau_or_constant(v)))
+		return r.with_error(code::unsupported_operation,
+			"a comparison of a tau constant is undecided",
+			{{label::value, tau::get(v).to_str()}});
 	return r.with_value(!tau::get(v).equals_F());
 }
 

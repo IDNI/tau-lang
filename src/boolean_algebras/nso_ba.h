@@ -214,6 +214,23 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator==(const bool l, const tree<node<BAs...>>& r);
 
+/**
+ * @brief Whether a tau tree is decided as not the Boolean value: an
+ * undecided constant is neither the value nor not the value.
+ * @param l Left-hand side operand.
+ * @param r Right-hand side operand.
+ * @return `decide_one(l)` false when @p r is true, `decide_zero(l)` false
+ * otherwise, and false when the decision fails.
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool operator!=(const tree<node<BAs...>>& l, const bool& r);
+
+/// @brief `r != l` for a Boolean value @p l and a tau tree @p r.
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool operator!=(const bool l, const tree<node<BAs...>>& r);
+
 } // namespace idni::tau_lang
 
 #include "boolean_algebras/nso_ba.tmpl.h"

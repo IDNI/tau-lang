@@ -401,9 +401,12 @@ private:
 	/// which make_cli splices as the stored tree; any other is replaced by
 	/// its formula, in parentheses, read and typed with the rest of the
 	/// command, as on devel. Nullopt,
-	/// with the reason printed, when one cannot be used.
+	/// with the reason printed, when one cannot be used. @p start is what
+	/// @p src is read as: a command line, or (tau::spec) a tau value a run
+	/// reads from the console, which make_cli never reads, so there a
+	/// reference that would stay is refused instead.
 	std::optional<std::string> expand_formula_history_refs(
-		const std::string& src);
+		const std::string& src, size_t start = tau::cli);
 
 	/// @brief Whether the history entry @p entry, named @p ref, may be used
 	/// in the session's mode: under `overflow off`, not when it holds
@@ -546,7 +549,8 @@ private:
 	/// then the texts of the history entries it refers to.
 	htrefs command_texts_;
 	/// The history entries the command being evaluated names inside a
-	/// formula (expand_formula_history_refs), by position.
+	/// formula (expand_formula_history_refs), by position. Cleared for
+	/// each command and after a run's input is expanded (eval).
 	std::vector<size_t> expanded_history_refs_;
 	/// The last run_commands did not parse or type its commands.
 	bool cli_failed_ = false;
