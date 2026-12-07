@@ -34,6 +34,7 @@
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
+#include "repl_history_file.h"
 // a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
 #include "pack_extern.h"
 
@@ -477,22 +478,32 @@ int main(int argc, char** argv) {
 		auto on = repo.set_text("color", "true");
 		on.print_pending();
 	}
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	const bool typed = _isatty(_fileno(stdin));
+#else
+	const bool typed = isatty(STDIN_FILENO);
+#endif
+	// Only a session typed at a terminal keeps a history: a piped stdin
+	// neither reads nor grows the file (an empty path opens no file), and
+	// the file keeps its newest entries.
+	const string history = typed ? ".tau_history" : "";
+	if (typed) trim_history_file(history, repl_history_max_entries);
 	welcome();
 #ifdef TAU_PARSER_HAS_FTXUI
 	bool use_ftxui = !repo.get<bool>("legacy-repl");
 #ifdef TAU_WASM_NODE_CLI
 	// repl_ftxui runs interactive under Emscripten whatever stdin is, and
 	// waits forever after the first line of a piped stdin.
-	if (!isatty(STDIN_FILENO)) use_ftxui = false;
+	if (!typed) use_ftxui = false;
 #endif
 	if (use_ftxui) {
-		repl_ftxui<decltype(re)> rftx(re, "tau> ", ".tau_history");
+		repl_ftxui<decltype(re)> rftx(re, "tau> ", history);
 		re.reprompt();
 		const int rc = rftx.run();
 		return rc ? rc : re.exit_code();
 	}
 #endif
-	repl<decltype(re)> r(re, "tau> ", ".tau_history");
+	repl<decltype(re)> r(re, "tau> ", history);
 	re.reprompt();
 	const int rc = r.run();
 	return rc ? rc : re.exit_code();
