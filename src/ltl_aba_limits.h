@@ -195,8 +195,9 @@ inline constexpr size_t ltl_max_observations_hard = 30;
 
 /// The bounds of the Mealy view a data-game strategy is played through
 /// (`code_strategy::build_mealy`); past either the moves are played directly,
-/// and 0 builds no view. Set via `--ltl-mealy-max-states` /
-/// `--ltl-mealy-max-edges`, REPL `ltlmealymaxstates` / `ltlmealymaxedges`,
+/// and 0 builds no view. Set via the options `ltl-mealy-max-states` and
+/// `ltl-mealy-max-edges` (`--ltl-mealy-max-states`, `set ltl-mealy-max-states`,
+/// `TAU_LTL_MEALY_MAX_STATES`, and the same for the edges) or
 /// `api::set_ltl_mealy_max_states` / `api::set_ltl_mealy_max_edges`
 /// (defaults 4096 and 65536).
 inline size_t data_game_mealy_max_states = 4096;
@@ -206,8 +207,10 @@ inline size_t data_game_mealy_max_edges = size_t{1} << 16;
 /// The most edges of a Mealy view `tau gen` / `tau compile` carries as a
 /// table: past a few hundred edges the C++ compiler takes longer over the
 /// table than over the program that solves the spec as it runs. 0 carries
-/// none. Set via `--compile-max-table-edges`, REPL `compilemaxtableedges`
-/// or `api::set_compile_max_table_edges` (default 400).
+/// none. Set via the option `compile-max-table-edges`
+/// (`--compile-max-table-edges`, `set compile-max-table-edges`,
+/// `TAU_COMPILE_MAX_TABLE_EDGES`) or `api::set_compile_max_table_edges`
+/// (default 400).
 inline size_t compile_max_table_edges = 400;
 
 /// Seconds the cmake build `tau compile` runs may take before it is stopped
@@ -229,8 +232,10 @@ inline size_t compile_build_timeout = 3600;
 inline size_t ltl_max_game_aps_param = 30;
 
 /**
- * @brief Wall-clock cap, in seconds, on each external Spot call
- * (`ltlsynt`, and the `ltlfilt` tautology check); 0 disables the watchdog.
+ * @brief Wall-clock cap, in seconds, on each synthesis request; 0 disables
+ * the watchdog. The constructions a request asks `ltlsynt` for and the tools
+ * that check a strategy share it, each tool getting the time left, so one
+ * verdict takes at most this long; so does the `ltlfilt` tautology check.
  *
  * Runtime parameter by policy (`--ltl-timeout`, REPL `set ltl-timeout`,
  * `api::set_ltl_timeout_sec`). Default @ref ltl_timeout_sec_default, at most
