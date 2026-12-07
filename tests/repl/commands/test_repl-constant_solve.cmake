@@ -4,14 +4,15 @@
 # the constants wins the game, and a run takes the values the solver gives
 # for the condition the game is won for, once, before its first step.
 #
-# The cases are the first three of the design's five realizable
-# regressions. The other two (a bitvector constant only one value of which
-# wins, and the same beside four more outputs) answer UNKNOWN here, as on
-# devel: the data game's class codes do not yet carry the condition on the
-# constant that a class needs. Each case matches the numbered answer at the
-# end of its line. All three are controls: devel, which held the constant
-# in a hidden stream, gives the same answers; they pin that the named
-# value keeps them.
+# The cases are the design's five realizable regressions. Each case matches
+# the numbered answer at the end of its line. The first three are controls:
+# devel, which held the constant in a hidden stream, gives the same
+# answers; they pin that the named value keeps them. The last two (a
+# bitvector constant only one value of which wins, and a constant beside
+# four more outputs) answer UNKNOWN on devel: they need the data game's
+# class codes to carry, per class, the condition on the constants under
+# which the class exists, and the run to take its value from the
+# condition the game is won for.
 #
 
 include(add_repl_test)
@@ -222,6 +223,65 @@ add_multiline_repl_test(constant_solve-run_input_keeps_its_definitions_at_the_va
 	STDIN "run 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := x != 0. p(<:c>:sbf).\\nT.\\nq\\nq\\n"
 	FAIL_REGEX "no definition applies|o1\\[0\\] *:= 0|o1\\[1\\] *:= 1|rror|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf bv)
+
+# The design's cases 4 and 5 and the modular runs: decided by the class
+# conditions of the data game.
+set(_v1 "o1[t]:bv[32]")
+# 4. Only x = 3 wins: 1 < o1 < x at some step and o1 >= x at another, with
+#    o1 < 4 always.
+set(_only3 "G(${_v1} < {4}:bv[32]) && F(i2[t]:bv[1] = o2[t]:bv[1] && ${_v1} < <:x>:bv[32] && ${_v1} > {1}:bv[32]) && F(${_v1} >= <:x>:bv[32])")
+add_repl_test(constant_solve-only_one_value_wins
+	"realizable ${_only3}" "%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
+add_multiline_repl_test(constant_solve-run_takes_the_one_winning_value
+	"<:x> := \\{ 3 \\}:bv\\[32\\][\r\n]"
+	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt bv)
+# 5. A constant beside data atoms of four other outputs, after the session
+#    met the sbf names in two orders and with propositions read as atoms:
+#    the same answer, T, in both sessions.
+set(_rows "(o2[t]:bv[32] < <:x2>:bv[32] || o2[t]:bv[32] > {1}:bv[32]) && (o3[t]:bv[32] < <:x3>:bv[32] || o3[t]:bv[32] > {1}:bv[32]) && (o4[t]:bv[32] < <:x4>:bv[32] || o4[t]:bv[32] > {1}:bv[32]) && (o5[t]:bv[32] < <:x5>:bv[32] || o5[t]:bv[32] > {1}:bv[32])")
+set(_five "G(${_s} = <:x>:sbf && (${_s} = {a}:sbf || ${_s} = {b}:sbf || ${_s} = {c}:sbf)) && F(${_s} = {b}:sbf && i9[t]:bv[1] = o9[t]:bv[1] && ${_rows})")
+foreach(_order "a b c d" "b a c d")
+	string(REPLACE " " "" _tag "${_order}")
+	set(_primer "")
+	# one command per name: the names are a list, not one word
+	string(REPLACE " " ";" _names "${_order}")
+	foreach(_n IN LISTS _names)
+		string(APPEND _primer "n {${_n}}:sbf.\\n")
+	endforeach()
+	add_multiline_repl_test(constant_solve-same_answer_after_names_${_tag}
+		"<:x> := \\{ b \\}:sbf[\r\n].*<:x2> := 0[\r\n].*<:x3> := 0[\r\n].*<:x4> := 0[\r\n].*<:x5> := 0[\r\n].*%5: T[\r\n]"
+		STDIN "${_primer}set ltl-propositions atoms\\nrealizable ${_five}.\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%5: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
+		REQUIRES ltlsynt sbf bv)
+endforeach()
+
+# 6. A constant read by a comparison over a modular type (bv[2], bv[8]):
+#    its bits are conditions of the code game, so the run takes its value
+#    from the condition the game is won for. o1 > x always and o1 = 1 (5)
+#    once: over bv[2] only x = 0 wins, over bv[8] any x below 5, of which
+#    the run takes the least, 0 (choose_constant_values); no output is
+#    then 0.
+foreach(_w 2 8)
+	if(_w EQUAL 2)
+		set(_goal "{1}:bv[2]")
+	else()
+		set(_goal "{5}:bv[8]")
+	endif()
+	add_multiline_repl_test(constant_solve-run_takes_the_modular_value_bv${_w}
+		"<:x> := 0[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
+		STDIN "run 2 steps G(o1[t]:bv[${_w}] > <:x>:bv[${_w}]) && F(o1[t]:bv[${_w}] = ${_goal}).\\nq\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+		REQUIRES ltlsynt bv)
+endforeach()
+# CONTROL: a constant of a modular type wider than 8 bits is not read bit by
+# bit; the formula regions decide the game, as without class conditions.
+# The case pins the answer only: bit conditions over bv[16] gave T too, in
+# some 60 s, and no time limit is tested.
+add_repl_test(constant_solve-control_wide_modular_constant
+	"realizable G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16])"
+	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
 # A history reference: the texts its entry came from come first, then the
 # command as typed (a reference inside a formula is expanded to the printed
 # entry, whose order follows the session). Here a, written first in the
@@ -232,6 +292,27 @@ add_multiline_repl_test(constant_solve-least_history_entry_texts_come_first
 	STDIN "n G(o2[t]:bv[2] = <:a>:bv[2] && <:z>:bv[2] != <:a>).\\nrun 1 steps G(o1[t]:bv[2] = <:z>:bv[2]) && \\0451.\\nq\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0")
 
+# A game with a dense order (o1 over qlt, its relations in the BDD) beside a
+# condition on a constant: the step's quantifier read the condition's
+# variable as a relation past the last one, and the class branch's
+# 21d224109 crashed (segmentation fault); the named values alone answer.
+set(_qc "G(o1[t]:qlt > {1}:qlt) && G(o2[t]:sbf = <:x>:sbf) && F(o2[t]:sbf = {a}:sbf)")
+add_repl_test(constant_solve-order_stream_beside_a_constant_condition
+	"realizable ${_qc}" "<:x> := \\{ a \\}:sbf[\r\n].*%1: T[\r\n]"
+	FAIL_REGEX "%1: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt sbf qlt)
+add_multiline_repl_test(constant_solve-run_order_stream_beside_a_constant_condition
+	"<:x> := \\{ a \\}:sbf[\r\n].*o1\\[1\\] *:= [^\r\n]+[\r\n]"
+	STDIN "run 2 steps ${_qc}.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |UNKNOWN|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt sbf qlt)
+# CONTROL: two bv[8] constants, or one read by several streams, are more
+# bits than the code game takes (max_constant_bits in all, one stream):
+# the formula regions decide, as on the named values (with the bits, 30 to
+# 90 s; the answer is pinned, not the time).
+add_repl_test(constant_solve-control_two_byte_constants
+	"realizable G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8])"
+	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
 # An input that reaches a constant of the run only through a definition of
 # the session is refused and asked for again (block review, 6 December). The
 # run read its values into the input as written, and p(1) became `1 = c`
