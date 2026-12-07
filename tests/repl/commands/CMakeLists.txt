@@ -145,6 +145,7 @@ include(test_repl-print_roundtrip.cmake)
 
 # history and definitions commands
 include(test_repl-history_cmd.cmake)
+include(test_repl-sbf_canonical_print.cmake)
 include(test_repl-definition_cmd.cmake)
 include(test_repl-definition_symbolic_call.cmake)
 include(test_repl-uconst_binding.cmake)
