@@ -115,7 +115,7 @@ add_repl_test(overflow_cmd-shift_by_a_constant_sum_refused
 	"Write the amount as one number" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_a_variable_under_on_unchanged
 	"n (bv[16]) (x:bv[8] << y:bv[8]) = z:bv[16]"
-	"%1: [(]bv\\[16\\][)] [(]x<<y[)] = z[\r\n]" REQUIRES bv)
+	"%1: [(]bv\\[16\\][)] [(]x(:bv\\[8\\])?<<y(:bv\\[8\\])?[)] = z[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-term_quantifier
 	"overflow off. normalize G ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])."
 	"%1: T[\r\n]" REQUIRES bv)
@@ -128,7 +128,7 @@ add_repl_test(overflow_cmd-solve_exact_product
 	"no solution" REQUIRES bv)
 add_repl_test(overflow_cmd-normalize_prints_the_casts
 	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8]"
-	"%1: \\(bv\\[9\\]\\) x\\+\\(bv\\[9\\]\\) y = \\(bv\\[9\\]\\) z" REQUIRES bv)
+	"%1: \\(bv\\[9\\]\\) x(:bv\\[8\\])?\\+\\(bv\\[9\\]\\) y(:bv\\[8\\])? = \\(bv\\[9\\]\\) z(:bv\\[8\\])?" REQUIRES bv)
 add_repl_test(overflow_cmd-normalize_folds_at_the_width
 	"overflow off. n {16}:bv[8] * {16}:bv[8] <= {200}:bv[16]" "%1: F[\r\n]"
 	REQUIRES bv)
@@ -137,7 +137,7 @@ add_repl_test(overflow_cmd-normalize_folds_the_sum
 	REQUIRES bv)
 add_repl_test(overflow_cmd-normalize_twice
 	"overflow off. n x:bv[8] * y:bv[8] <= (bv[16]) z:bv[8]. n %1"
-	"%1: \\(bv\\[16\\]\\) z !< \\(bv\\[16\\]\\) x\\*\\(bv\\[16\\]\\) y[^%]*%1: \\(bv\\[16\\]\\) z !< \\(bv\\[16\\]\\) x\\*\\(bv\\[16\\]\\) y"
+	"%1: \\(bv\\[16\\]\\) z(:bv\\[8\\])? !< \\(bv\\[16\\]\\) x(:bv\\[8\\])?\\*\\(bv\\[16\\]\\) y(:bv\\[8\\])?[^%]*%1: \\(bv\\[16\\]\\) z(:bv\\[8\\])? !< \\(bv\\[16\\]\\) x(:bv\\[8\\])?\\*\\(bv\\[16\\]\\) y(:bv\\[8\\])?"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-instantiate_then_normalize
 	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8]. i %1 [x / {255}:bv[8], y / {255}:bv[8], z / {254}:bv[8]]. n %"
@@ -246,7 +246,7 @@ add_repl_test(overflow_cmd-predicate_divisor_zero_from_off_used_on
 	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-function_width_from_a_call
 	"overflow off. f(a:bv[8]) := a. n f(x:bv[8]) + y:bv[8] = z:bv[9]"
-	"%1: \\(bv\\[9\\]\\) x\\+\\(bv\\[9\\]\\) y = z" REQUIRES bv)
+	"%1: \\(bv\\[9\\]\\) x(:bv\\[8\\])?\\+\\(bv\\[9\\]\\) y(:bv\\[8\\])? = z" REQUIRES bv)
 add_repl_test(overflow_cmd-argument_wider_than_parameter
 	"overflow off. f(a:bv[8]) := a. n f(x:bv[8] + y:bv[8]) = z:bv[8]"
 	"the argument `x:bv\\[8\\]\\+y:bv\\[8\\]` has width 9, but the parameter of f has width 8"
@@ -375,7 +375,7 @@ add_repl_test(overflow_cmd-review2_alternating_binders
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_quantifier_body_cast_down
 	"overflow off. n fex x:bv[8] ((bv[8]) ((bv[16]) x:bv[8] * (bv[16]) y:bv[8]))"
-	"%1: fex x \\(bv\\[8\\]\\)" REQUIRES bv)
+	"%1: fex x(:bv\\[8\\])? \\(bv\\[8\\]\\)" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_quantifier_body_wider_than_binder
 	"overflow off. n fex x:bv[16] ((bv[16]) ((bv[8]) x:bv[16]) * (bv[16]) y:bv[8])"
 	"has width 32, but its position needs width 16" ${_err} REQUIRES bv)
@@ -441,7 +441,7 @@ add_repl_test(overflow_cmd-c06_01_qelim_is_exact
 	REQUIRES bv)
 add_repl_test(overflow_cmd-c06_01_qelim_keeps_the_sum_exact
 	"overflow off. qelim ex x:bv[9] (x = y:bv[8] + z:bv[8] && x > {5}:bv[9])"
-	"%1: [{] 5 [}]:bv\\[9\\] < \\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z" REQUIRES bv)
+	"%1: [{] 5 [}]:bv\\[9\\] < \\(bv\\[9\\]\\) y(:bv\\[8\\])?\\+\\(bv\\[9\\]\\) z(:bv\\[8\\])?" REQUIRES bv)
 add_repl_test(overflow_cmd-c21_01_guarded_quotient_valid
 	"overflow off. valid all x all y (y != {0}:bv[3] -> (x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[4])"
 	"%1: T[\r\n]" REQUIRES bv)
@@ -450,7 +450,7 @@ add_repl_test(overflow_cmd-c21_01_zero_divisor_constant_and_variable_agree
 	"%1: F.*%1: F" REQUIRES bv)
 add_repl_test(overflow_cmd-c22_01_and_over_a_sum_terminates
 	"overflow off. n (x:bv[8] + y:bv[8]) & { 15 }:bv[9] = z:bv[9]"
-	"%1: [{] 15 [}]:bv\\[9\\] \\(\\(bv\\[9\\]\\) x\\+\\(bv\\[9\\]\\) y\\) = z" REQUIRES bv)
+	"%1: [{] 15 [}]:bv\\[9\\] \\(\\(bv\\[9\\]\\) x(:bv\\[8\\])?\\+\\(bv\\[9\\]\\) y(:bv\\[8\\])?\\) = z" REQUIRES bv)
 add_repl_test(overflow_cmd-c22_02_cast_sum_with_a_constant
 	"overflow off. sat ex x:bv[8] ((bv[16]) x + { 65535 }:bv[16] < { 10 }:bv[17])"
 	"%1: F[\r\n]" REQUIRES bv)
@@ -645,9 +645,14 @@ set(_bad "Error|holds arithmetic|not determined|cannot be")
 # and devel answers F for the same two commands without the directives. (The
 # fourth round spliced it here, and an equal entry typed under `on` then
 # read differently: a session dependence, fifth review.)
+# On the merge train, under tier 1's printer (the printer group), devel
+# prints the width of a binder, so an entry printed and read again keeps
+# it: the cases below that read an entry "as devel reads it" answer T,
+# as the tier-1 tip 8c98a9876 does for the same commands without the
+# directives (devel before the printer group answered F).
 add_repl_test(overflow_cmd-review7_history_binder_width_under_on
 	"overflow off. all x:bv[1] (x=0 || x=1). overflow on. valid (%1) && T"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Error" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Error" REQUIRES bv)
 # 2a. the directive inside a tau constant makes its entry exact: spliced,
 # not printed without the directive and read again with widening
 add_repl_test(overflow_cmd-review7_history_constant_with_a_directive
@@ -812,16 +817,16 @@ add_repl_test(overflow_cmd-review8_reset_before_a_stream_under_on
 # printed entry loses the width of its binder)
 add_repl_test(overflow_cmd-review8_word_overflow_in_a_name
 	"all overflowx:bv[1] (overflowx = 0 || overflowx = 1). valid (%1) && T"
-	"%2: F[\r\n]" FLAGS --charvar false FAIL_REGEX "%2: T|%3:" REQUIRES bv)
+	"%2: T[\r\n]" FLAGS --charvar false FAIL_REGEX "%2: F|%3:" REQUIRES bv)
 # an entry equal to one typed before in the other mode is the same entry
 # and reads the same: the last two commands answer as they do alone
 # (devel's `%2: F`, with the text read again)
 add_repl_test(overflow_cmd-review8_equal_entry_keeps_its_own_mode
 	"overflow off. all x:bv[1] (x = 0 || x = 1). overflow on. all x:bv[1] (x = 0 || x = 1). valid (%) && T"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review8_equal_entry_alone
 	"all x:bv[1] (x = 0 || x = 1). valid (%) && T"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:" REQUIRES bv)
 
 # A specification file: its directives are parts of their own. With only
 # `overflow on` it is typed as a whole (as devel types a file without the
@@ -870,18 +875,18 @@ add_repl_test(overflow_cmd-review9_run_under_off
 # reference runs command by command and could not show the bug). The
 # references are written \045 (`%`), which the printf of the helper reads.
 add_multiline_repl_test(overflow_cmd-review9_constant_on_the_line_leaves_the_entry
-	"%3: F[\r\n]"
+	"%3: T[\r\n]"
 	"all x:bv[1] (x = 0 || x = 1). n { overflow off. T }:tau"
 	"valid (\\0451) && T"
-	FAIL_REGEX "%3: T|%4:|rror|History" REQUIRES bv)
+	FAIL_REGEX "%3: F|%4:|rror|History" REQUIRES bv)
 add_multiline_repl_test(overflow_cmd-review9_exact_entry_read_on_the_line
-	"%4: F[\r\n]"
+	"%4: T[\r\n]"
 	"overflow off"
 	"all x:bv[1] (x = 0 || x = 1)"
 	"overflow on"
 	"n \\0451. all y:bv[1] (y = 0 || y = 1)"
 	"valid (\\045) && T"
-	FAIL_REGEX "%4: T|%5:|rror|History" REQUIRES bv)
+	FAIL_REGEX "%4: F|%5:|rror|History" REQUIRES bv)
 # N3. A tau constant typed under `overflow off` holds marked nodes (x + y),
 # so its entry is used as its tree under `overflow on`
 add_repl_test(overflow_cmd-review9_constant_entry_from_off_used_on
@@ -925,10 +930,10 @@ add_multiline_repl_test(overflow_cmd-review10_no_op_off_in_an_off_run
 # binder's width, which the printer group, claude-print-binder-types, fixes)
 add_repl_test(overflow_cmd-review10_constant_typed_under_on_reads_as_devel
 	"{ all x:bv[1] (x = 0 || x = 1) }:tau = 1. valid (%1) && T"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Error" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Error" REQUIRES bv)
 add_repl_test(overflow_cmd-review10_true_constant_does_not_change_the_reading
 	"all x:bv[1] (x = 0 || x = 1) && {T}:tau = 1. valid (%1) && T"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Error" REQUIRES bv)
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Error" REQUIRES bv)
 
 # ---- fourth review --------------------------------------------------------
 # 1. An option command before a directive in the same run is followed:
