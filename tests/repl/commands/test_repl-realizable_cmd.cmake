@@ -1224,7 +1224,7 @@ add_repl_test(realizable_cmd-constant_keeps_a_past_formula_an_invariant
 	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-constant_keeps_a_since_formula_an_invariant
 	"sat (o1[t]:sbf = 1 S [t = 0]) && o1[t]:sbf = 0 && <:c>:sbf = 0"
-	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|UNKNOWN" REQUIRES ltlsynt)
 # with c = 1 and o1 = 1 at every step; the self-check of the strategy said
 # it was violated, and the run wrote o1 = 0 at every step
 add_repl_test(realizable_cmd-constant_beside_since_is_realizable
@@ -1356,7 +1356,7 @@ foreach(_ty sbf tau bv1 bv8)
 	foreach(_cmd realizable sat)
 		add_repl_test(realizable_cmd-${_control}${_cmd}_constant_before_a_first_input_${_ty}
 			"${_cmd} o[t]:${_t} = <:c> && (G(i[0]:${_t} = 0 && o[0]:${_t} = 0) || G(i[0]:${_t} != 0 && o[0]:${_t} = 1))"
-			": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+			"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T" REQUIRES ltlsynt)
 	endforeach()
 endforeach()
 # run refuses it before it reads an input; it read one and stopped with
@@ -1652,9 +1652,9 @@ endforeach()
 # CONTROL: devel emits a point inside too. Every integer is outside the
 # open interval (2,3).
 add_multiline_repl_test(realizable_cmd-control_rational_constant_is_no_interval
-	"<:c> := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
-	STDIN "run 1 steps G(o[t]:qlt=<:c> && ({(2,3)}:qlt & <:c>)!=0).\\nq\\n"
-	FAIL_REGEX "<:c> := .*<:c> := |<:c> := \\{ \\(|<:c> := \\{ -?[0-9]+ \\}|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+	"<:c>(:qlt)? := \\{ [0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] *:= [0-9]+(/[0-9]+)?[\r\n]"
+	STDIN "run 1 steps G(o[t]:qlt=<:c> && <:c> > {2}:qlt && <:c> < {3}:qlt).\\nq\\n"
+	FAIL_REGEX "<:c>(:qlt)? := .*<:c>(:qlt)? := |<:c>(:qlt)? := \\{ \\(|<:c>(:qlt)? := \\{ -?[0-9]+ \\}|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
 # 4. The constants in the order of the text: a takes 0 first, which leaves
 # b only values strictly between 0 and 1, which have no order, so the run
 # is refused (devel printed no value of the constants).
