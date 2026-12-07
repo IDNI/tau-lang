@@ -2330,10 +2330,10 @@ bool interpreter<node>::plays_data_game() const {
 // (normalize_ba), so later steps' lookback
 // references decide/normalize a smaller equivalent tau constant instead of
 // one that grows a little more with every step it passes through. Only
-// tau-typed ba_constant values are touched -- everything else, and a tau
-// value's own `<:splitN>` uninterpreted constants, are left exactly as the
-// solver produced them: `normalize_ba` only simplifies the tau BA's normal
-// form, it never substitutes or drops a split symbol.
+// tau-typed ba_constant values are touched -- everything else is left
+// exactly as the solver produced it. `normalize_ba` only simplifies the
+// value's normal form in the tau BA and renames no stream, the
+// `o__split<n>` streams a split value tests included.
 template <NodeType node>
 static result<tref> canonicalize_committed_value(tref value) {
 	using tau = tree<node>;

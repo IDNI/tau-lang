@@ -36,6 +36,12 @@ inline size_t lgrs_max_vars = 8;
 /// system without solutions.
 inline size_t constant_size_hits = 0;
 
+/// How many times the atomless solver built a value that failed its own
+/// check against the inequalities it was built for. None of them was
+/// identically 0, so a solution exists: `solve` reads the count to answer
+/// unknown, never unsat.
+inline size_t unbuilt_value_hits = 0;
+
 /**
  * @brief The free variables of @p fm whose type is a point type: a type whose
  * values are the points of an order that is no Boolean algebra (qlt), in the
@@ -238,13 +244,15 @@ tref var, tref term);
  * a caller can commit as a model (min and max of a bitvector go to its
  * theory solver); `lgrs` returns the reproductive solution instead. Reads
  * `lgrs_max_vars` and `max_constant_size`, and `constant_size_hits` to tell
- * a value given up for its size from unsatisfiability.
+ * a value given up for its size from unsatisfiability, `unbuilt_value_hits`
+ * a value that failed its own check.
  * @tparam node Tree node type.
  * @param form The tau form to solve; `always`/`sometimes` wrappers of an
  * atom are accepted, the full-LTL operators are not.
  * @param options The solver options; `type_id` is set per partition.
  * @return The solution. Errors: `code::unsat` when no clause has a
- * solution; `code::solver_error` when a value was given up for its size or
+ * solution; `code::solver_error` when a value was given up for its size,
+ * when a value built failed its own check (no `code::unsat` then), or when
  * a point solver cannot decide; `code::unsupported_operation` for a
  * full-LTL operator or a clause the solver cannot handle;
  * `code::invalid_argument` for a null @p form; `code::internal_error` when
