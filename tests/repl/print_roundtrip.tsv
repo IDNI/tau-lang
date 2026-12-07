@@ -1,0 +1,159 @@
+# The corpus of the printer round trip (check_print_roundtrip.cmake):
+# expectation <TAB> kind (w formula, b term) <TAB> setup <TAB> formula
+# [<TAB> paths, default echo n dnf]. A line marked `known <cause>
+# path:symptom ...` shows exactly those symptoms today; the fix of the
+# cause removes them. The ok lines are commands of the REPL tests whose
+# printed texts read back, and cases of the printer reviews.
+ok	w		a & 0 = 0
+ok	b		i & o1[0]:tau
+ok	b		x & 1
+ok	w		G (o & i[t]:sbf = 0)
+ok	w		G (x & i[t]:sbf = 0)
+ok	w		x' & 0 = 0
+ok	w		x & 0' = 0
+ok	w		x & 1 = 0
+ok	w		i & o1[0]:sbf = 0
+ok	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
+ok	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
+# a complement of a cast printed as the cast of a complement
+ok	b		((bv[4]) i[0]:bv[2])'
+ok	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
+# a binder printed without its type quantifies over tau
+ok	w		all x:bv[1] (x = 0 || x = 1)
+ok	b		{ { all x:bv[1] (x = 0 || x = 1) }:tau' }:tau
+ok	w		ex x:bv[1] (x != 0 && x != 1)
+# a printed binder name that captures a free variable or another binder
+ok	w		ex x x != b2147483647
+ok	w		all x ex y (b2147483646 = 0 || x != y)
+# a name at the start of a formula read as a prefix operator
+ok	w		(G & x) = 0
+ok	w		(G1) = 0
+ok	w		(G1) x = 0
+ok	w		(A x) = 0
+ok	w		(E x) = 0
+ok	w		(O x) = 0
+ok	w		(H x) = 0
+ok	w		a l w a y s x = 0
+known session n:session	w		o n c e x = 0
+ok	w		ex x (G x) = 0
+ok	w		x G = 0 && x != 0
+# a fallback that takes in the text after it
+ok	w	r[0]() := T. r[n]() := T.	(r() fallback T) && F
+known fixpoint echo:equiv n:equiv dnf:equiv n:sat dnf:sat	w	f[0](x) := x = 0. f[n](x) := f[n-1](x).	(f(y) fallback T) && z = 0
+# a right operand of a non-associative operator, a conditional as condition
+ok	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
+ok	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
+ok	w		(x = 0 ? T : F) ? F : T
+ok	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
+# left open: the type of a free variable or of a cast operand is not printed
+known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
+known types echo:tree echo:sat dnf:tree dnf:sat	w		x:bv[1] != 1 && x:bv[1] != 0
+ok	b		(bv[16]) x:bv[8]
+ok	w		((bv[8]) y:bv[4]) x = 0
+# left open: a binder that normalization names fq1 reads back as f and q1
+known undecided n:equiv	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
+# commands of the REPL tests
+ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
+ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
+ok	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
+ok	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
+ok	w		x:bv[8] = {0x1F}:bv[8]
+ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
+ok	w		ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]
+ok	w		y:bv[8] = {0b101}:bv[8]
+ok	w		{16}:bv[8] * {16}:bv[8] = {0}:bv[8]
+known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		o:bv[8] = x * y
+ok	w		G(o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
+ok	w		(o1[t] = 1) until (o1[t] = 0)
+ok	w		(o1[t] = 1) until (o1[t] = 0 && o1[t] = 1)
+ok	w	f(x) := x = 0. f(y) := y = 1.	f(0)
+ok	w	f(x) := x. f(x) := x'.	f(a) = a
+ok	w	f(x) := x = 0. f(y) := y = 1.	f(1)
+ok	w	g(x:sbf) := x:sbf.	g({a}:sbf) = {a}:sbf
+known session echo:session n:session dnf:session	w	t(a) := (ex c (a = c)).	all x (t(x))
+ok	w		always (always o1[t] = 0 && always o2[t] = 0)
+ok	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
+ok	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
+ok	w		always (always o1[t] = 0 && always o1[t] != 0)
+ok	w		((fall y (x | y)) & y) = x & y
+ok	w		(fex x (fall x (x | y))) = y
+ok	w		(fex p p) = 1
+known session echo:session dnf:session	w		(fex x (x & a | x' & b)) = a | b
+ok	b		ab cd
+ok	w		ex x all y x=y
+ok	w		(a|b)x = 0
+ok	w		x^ba != 0
+ok	w		ex x ex y xy=0
+ok	b		y & z
+ok	w		ex x x=0 && y=0
+ok	b		y&z
+ok	b		ax ^ bx'
+known fixpoint echo:equiv n:equiv dnf:equiv n:sat dnf:sat	w	g[n](x) := g[n-1](x) || x = 0. g[0](x) := F.	g(y)
+ok	w		always o1[t] = o1[t-2]
+ok	w		((o1[t] = 1) until (o2[t] = 1)) -> (F (o2[t] = 1))
+ok	w		G(o1[t] = 0 U o2[t] = 1)
+ok	w		(F U (o1[t]:bv[1] = 0)) -> (G (o1[t]:bv[1] = 0))
+ok	w		(o1[t] = 1) until (i1[t] = 1)
+ok	w		((X=0 && Y=0) || Z=0)
+known types echo:tree n:tree dnf:tree	b		(x:bv[8] ^ y:bv[8])
+ok	w		(X=0 && (Y=0 || Z=0))
+ok	b		((X | Y) & Z)
+ok	w		x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]
+ok	w	g[n](y) := g[n-1](y)'.	g[0](1)
+ok	w		x < x
+known fixpoint echo:equiv n:equiv dnf:equiv	b	g[0](x) := 0. g[n](x) := g[n-1](x)'.	g(y) fallback last
+ok	w		x:sbf > (x' & {a}:sbf)
+ok	w		{ always i1[t]:sbf = 0 }:tau' = 1
+ok	w		{ o1[t]:sbf = 1 }:tau' = { sometimes o1[t]:sbf != 1 }:tau
+ok	w		{ F. }:tau' = 0
+ok	w		{ always (sometimes i1[t]:sbf = 1) }:tau = 0
+ok	w		(G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))
+ok	w		x = 0 && y = 0
+ok	w		x = 0 && x != 0
+known normalization n:sat dnf:sat	w		!(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)
+ok	w		!((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))
+ok	w		!(sometimes o1[t] = 1)
+ok	w		(sometimes [t > 2]) && (sometimes ([t = 1] && o1[t]:bv[1] = 0))
+ok	w		x = 0 && ex y (y = 0 && x = 1)
+ok	w		(x & y) = 0 && x = 0
+ok	w		(always o1[t] = 1) <- (always o1[t] = 0)
+ok	w		(always o1[t] = 0) <- (always (o1[t] = 0 && o1[t-1] = 0))
+ok	w		x !> y
+ok	w		0 !<= x
+ok	w		F (G (o1[t] = 0))
+ok	b		x & (y | z)
+ok	w		x = 0 && ex y (y = 0 || x = 1)
+ok	b		(X Y) | Z
+ok	b		(X | Y) & Z
+ok	w		a=0 && x=0 ^^ b=0 && !x=0
+ok	w		y=0 && z=0
+ok	w		!(F(o1[t] = 1))
+ok	w		O(o1[t] = 1)
+ok	w		(o1[t] = 1) weak_until (o1[t] = 0)
+ok	w		(always o1[t] = 1) && T
+ok	b		(x & y) | z
+ok	w		(G (o1[t] = 0)) && (G (o2[t] = 1)) && (G (o1[t] = 1))
+ok	w		(G (o1[t] = 0)) && (o1[t] = 1)
+ok	w	p(X) := X = 0 && X != 0.	p(t)
+ok	w		x=0 && !x=0
+ok	w		! (all x x + { 1 } = { 1 }:bv[4])
+ok	w		((x = 0) <-> F) <-> (!(x = 0))
+ok	w		sometimes (i1[t] = 0 || i1[t] != 0)
+ok	w		! (all x x > { 0 }:bv[4])
+ok	w		(X = 0) U (Y = 0)
+ok	w		(X = 0) W (Y = 0)
+ok	w		(X = 0) since (Y = 0)
+ok	w		(X = 0) R (Y = 0)
+# the inputs of the review of the printer branches, on their own paths
+# {[top,top]}:qlt (known qlt: its echo was an equivalent text) is gone: a
+# qlt value is one rational, and a set constant under :qlt is refused.
+known types n:tree dnf:tree	b		{7}:bv[3]	n
+known tuple session echo:session echo:unread n:session n:unread dnf:session dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
+known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
+known command-name echo:unread	b		d & e & f & s	echo
+ok	w		ex x:bv[1] x<b2147483647	qelim
+ok	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
+ok	w		(T?T:F)?F:T	explain
+ok	w		(bv[2])1:bv[1]!={1}	core
+known history-types display:differs	w		x=0. sat !%	display
+ok	b		{<:c>:sbf = 0}:tau	echo
