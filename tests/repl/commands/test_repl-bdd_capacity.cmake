@@ -36,7 +36,7 @@ normalize {(a & b) | (a & b')}:sbf != 0
 sat {d ^ e ^ f ^ g ^ h}:sbf & {d ^ e ^ f ^ g ^ h}:sbf' != 0
 quit
 ")
-set(_bdd_answers "%1[^:]*: T[\r\n].*%2[^:]*: F[\r\n].*%3[^:]*: T[\r\n].*x := { p q \\| p q' s' \\| p' s' }:sbf.*%3[^:]*: T[\r\n].*%4[^:]*: F[\r\n]")
+set(_bdd_answers "%1[^:]*: T[\r\n].*%2[^:]*: F[\r\n].*%3[^:]*: T[\r\n].*x := { p q \\| s' }:sbf.*%3[^:]*: T[\r\n].*%4[^:]*: F[\r\n]")
 set(_bdd_fresh "${CMAKE_CURRENT_BINARY_DIR}/bdd_capacity_questions.tau")
 file(WRITE "${_bdd_fresh}" "${_bdd_questions}")
 add_raw_repl_test(bdd_capacity-questions_in_a_fresh_process
