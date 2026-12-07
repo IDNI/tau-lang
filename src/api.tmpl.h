@@ -2401,13 +2401,22 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
-		// A valid equation normalizes to T, which every assignment solves
-		// (tau_lang::lgrs gives the identity); an unsatisfiable one to F,
-		// which has no zero.
-		if (eq && tau::get(eq).equals_T())
-			return tau_lang::lgrs<node>(eq);
+		// A formula that folds to T or F has no equation left to solve.
+		// Every assignment solves T: its LGRS is the identity on the free
+		// variables of the argument (none when the caller folded it
+		// already). No assignment solves F.
 		if (eq && tau::get(eq).equals_F())
-			return r.with_error(code::unsat, messages::no_solution_found);
+			return r.with_assert_check_error(code::unsat,
+				messages::no_solution_found);
+		if (eq && tau::get(eq).equals_T()) {
+			subtree_map<node, tref> identity;
+			for (tref v : get_free_vars<node>(equation)) {
+				tref x = tau::get(tau::bf, v);
+				identity[x] = x;
+			}
+			LOG_DEBUG << "Equation is T, LGRS is the identity";
+			return r.with_assert_check_value(std::move(identity));
+		}
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
 		if (!eq || !equality)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
