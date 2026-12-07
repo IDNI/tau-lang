@@ -2207,8 +2207,12 @@ static result<solution<node>> solve_form(tref form, solver_options options);
 // that path, so every path is solved and the answer is one no other path's
 // extreme lies strictly below (minimum) or above (maximum). A formula with a
 // solution but no extreme one found is code::solver_error, never no solution.
+// @p whole_extreme, when given, is set when the answer is the extreme of the
+// whole formula over a point type (below), which solve_form need not check.
 template <NodeType node>
-static result<solution<node>> solve_paths(tref form, solver_options options) {
+static result<solution<node>> solve_paths(tref form, solver_options options,
+	bool* whole_extreme = nullptr)
+{
 	result<solution<node>> r;
 	using tau = tree<node>;
 	using tt = tau::traverser;
@@ -2300,10 +2304,10 @@ static result<solution<node>> solve_paths(tref form, solver_options options) {
 			TAU_TRY(auto whole, (pack_solve_extreme<node,
 				solution<node>>(t0, form, maximum,
 				options.asked_points)));
-			if (whole) return r.with_assert_check_value(
-				std::move(*whole));
-			return r.with_assert_check_error(code::unsat,
+			if (!whole) return r.with_assert_check_error(code::unsat,
 				messages::no_solution_found);
+			if (whole_extreme) *whole_extreme = true;
+			return r.with_assert_check_value(std::move(*whole));
 		}
 		// Variables of the point type beside variables of other types.
 		// The path loop below gives the points of a path any model as
@@ -2362,6 +2366,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options) {
 				if (!low) return r.with_assert_check_error(code::unsat,
 					messages::no_solution_found);
 				for (const auto& [var, value] : *low) all[var] = value;
+				if (whole_extreme) *whole_extreme = true;
 				return r.with_assert_check_value(std::move(all));
 			}
 		}
@@ -2823,11 +2828,20 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // moves to the extreme of those solutions. A formula whose solutions beyond
 // the candidate have no extreme, or that moves more than
 // solve_extreme_rounds times, has no extreme found (code::solver_error).
+//
+// An extreme solve_paths took of the whole formula over a point type (qlt)
+// is not checked. It is least or greatest in the order of tuples of the
+// variables, so no solution lies strictly beyond it in the order of each
+// variable either, which is all the check asks; and the check is no question
+// the point solver can always decide: over a named point it answers UNKNOWN
+// (`solve --min ({c}:qlt <= x:qlt)` gives x := { c }:qlt).
 template <NodeType node>
 static result<solution<node>> solve_form(tref form, solver_options options) {
 	using tau = tree<node>;
-	auto first = solve_paths<node>(form, options);
-	if (options.mode == solver_mode::general || !first.has_value())
+	bool whole_extreme = false;
+	auto first = solve_paths<node>(form, options, &whole_extreme);
+	if (options.mode == solver_mode::general || !first.has_value()
+		|| whole_extreme)
 		return first;
 	result<solution<node>> r;
 	solution<node> cand = first.value();
