@@ -1032,8 +1032,10 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		CHECK(o3.value() == "0");
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// A run the data game plays holds the constant in a hidden output; an
-	// update naming the constant was skipped whatever it asked.
+	// update naming the constant was skipped whatever it asked. Its streams
+	// are bitvectors, so a pack without bv leaves it out.
 	TEST_CASE("[IAX-CONST-03] a revision of a game run reads a held constant "
 		"at its value" * doctest::skip(!ltlsynt_available()))
 	{
@@ -1060,6 +1062,7 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		REQUIRE(o2.has_value());
 		CHECK(o2.value() == "0");
 	}
+#endif
 
 #ifdef TAU_PACK_HAS_BA_BV
 	// The string entry: a `{ }` block that reads a constant is the
