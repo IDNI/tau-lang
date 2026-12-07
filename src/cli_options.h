@@ -79,6 +79,8 @@ inline const option_set tau_cli_option_set{
 		{ "charvar", "run", true, "charvar (enabled by default)", {},
 			false },
 		{ "indenting", "ui", false, "indenting of formulas", {}, false },
+		{ "print-types", "ui", false, "print the type of every variable "
+			"and constant that is not tau", {}, false },
 		{ "highlighting", "ui", false, "syntax highlighting", {}, false },
 		// raw: a REPL command keeps its quotes and its spaces
 		{ "evaluate", "cli", std::string(), "REPL command to evaluate",
@@ -149,7 +151,7 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "highlighting", { "", 'H' } }, { "evaluate", { "", 'e' } },
 	{ "legacy-repl", { "", 'X' } }, { "status", { "", 's' } },
 	{ "color", { "", 'c' } }, { "debug", { "", 'd' } },
-	{ "error-quits", { "" } },
+	{ "error-quits", { "" } }, { "print-types", { "" } },
 	{ "experimental", { "", 'x' } },
 	{ "output-dir", { "gen", 'o' } }, { "output-dir", { "codegen", 'o' } },
 	{ "aiger", { "gen" } }, { "aiger", { "codegen" } },

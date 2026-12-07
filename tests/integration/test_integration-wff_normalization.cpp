@@ -897,18 +897,18 @@ TEST_SUITE("Normalizer bv cast") {
 
 	TEST_CASE("widening cast equation is kept as an atom") {
 		CHECK( normalize_and_check("(bv[16]) x:bv[8] = { 5 }:bv[16].",
-			"(bv[16]) x = { 5 }:bv[16]") );
+			"(bv[16]) x:bv[8] = { 5 }:bv[16]") );
 	}
 
 	TEST_CASE("narrowing cast equation is kept as an atom") {
 		CHECK( normalize_and_check("(bv[8]) x:bv[16] = { 7 }:bv[8].",
-			"(bv[8]) x = { 7 }:bv[8]") );
+			"(bv[8]) x:bv[16] = { 7 }:bv[8]") );
 	}
 
 	TEST_CASE("cast under an operator is kept as an atom") {
 		CHECK( normalize_and_check(
 			"((bv[16]) x:bv[8]) * { 5 }:bv[16] = { 10 }:bv[16].",
-			"(bv[16]) x*{ 5 }:bv[16] = { 10 }:bv[16]") );
+			"(bv[16]) x:bv[8]*{ 5 }:bv[16] = { 10 }:bv[16]") );
 	}
 
 	// Closed cast equations are decided, not merely preserved.
