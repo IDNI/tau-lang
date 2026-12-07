@@ -101,6 +101,7 @@ include(test_repl-spec_free_variable.cmake)
 # ba_type_id" inside print_solver_cmd_solution; solve_cmd was passing it a
 # grammar nonterminal instead of a BA type id. Fixed, and covered here.
 include(test_repl-solver_cmd.cmake)
+include(test_repl-sbf_splitter_names.cmake)
 # issue-60: `lgrs` used to abort on every equation tried (bf, bv, with/without
 # cvc5) -- an assertion failure in tree<node>::child_tree, hit inside
 # api<node>::lgrs(tref), which indexed the wff rather than the bf_eq when
