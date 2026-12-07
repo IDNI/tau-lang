@@ -14,6 +14,7 @@
 
 #include <limits>
 
+#include "boolean_algebras/exact_rational.h"
 #include "boolean_algebras/qlt/qlt.h"
 #include "tau_tree.h"
 
@@ -401,9 +402,10 @@ inline std::optional<qlt_rational> between(
 // magnitude): 0 when it lies there; else, on the positive side, the least
 // integer above lo when it lies below hi, else n + 1/y for n = floor(lo)
 // and y the simplest rational between 1/(hi - n) and 1/(lo - n) (the
-// Stern-Brocot descent); the negative side is the mirror. The descent
-// computes in __int128 over a representation of 64-bit numerators and
-// denominators, and nullopt is the result that does not fit one; over a
+// Stern-Brocot descent); the negative side is the mirror. Over a
+// representation of 64-bit numerators and denominators the descent computes
+// in exact_rational::int128 (the 128-bit type that gcc's -Wpedantic and
+// clang-cl accept), and nullopt is the result that does not fit one; over a
 // representation of exact integers (big_int) it computes in those. A
 // template, so that only the branch of the representation at hand is
 // compiled.
@@ -412,7 +414,8 @@ inline std::optional<qlt_rational> simplest_between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi)
 {
-	using num = std::conditional_t<std::is_integral_v<rep>, __int128, rep>;
+	using num = std::conditional_t<std::is_integral_v<rep>,
+		exact_rational::int128, rep>;
 	struct frac { num p, q; }; // q > 0
 	// the simplest rational of (lo, hi) for 0 <= lo < hi, hi missing for
 	// +inf
