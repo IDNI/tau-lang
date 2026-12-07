@@ -1610,14 +1610,13 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		}
 
 		// The flag is up at step start_time + pinned - 1, the step the
-		// first instance of the always part (at start_time + lookback,
-		// to_unbounded_continuation) reads as eNt_prev. No instance reads
-		// an earlier step of the flag, and from this one on the rules
-		// below govern it, so this one atom holds the flag up before its
-		// first possible drop. An atom for each of the pinned steps made
-		// every step of the run and of the fixpoint search carry them all,
-		// a cost quadratic in the lookback (`realizable
-		// F(o1[t-800]:bv[1] = 1)` took minutes, devel 4 s).
+		// first instance of the always part (at start_time +
+		// max(lookback, 1), to_unbounded_continuation) reads as eNt_prev.
+		// No instance reads an earlier step of the flag, and from this one
+		// on the rules below govern it, so this one atom holds the flag up
+		// before its first possible drop. An atom for each earlier step
+		// would add nothing but a cost: every step of the run and every
+		// iterate of the fixpoint search would carry them all.
 		tref eN0_is_not_zero = tau::build_bf_neq_0(build_out_var_at_n<node>(
 			out, start_time + pinned - 1, flag_type));
 		tref eNt_is_zero          = tau::build_bf_eq_0(eNt);
