@@ -43,65 +43,64 @@ add_repl_test(realizable_cmd-independent_props-related_streams_unchanged
 	REQUIRES ltlsynt)
 
 # An atom is an independent proposition only if its stream can make it true
-# and can make it false. A qlt stream is one point of the order, so it never
-# equals an interval, the typed 0 or 1, and its complement never equals a
-# point: o1[t] != {[0,1]}:qlt, o1[t]' != {1}:qlt and o1[t]' != 0 always hold.
-# ltlsynt, which sees a free prop, found a strategy whose first move makes
-# the atom false, and the abstraction took it: T where no qlt output can
-# make that move. The data game decides these: F.
+# and can make it false. These cases took qlt atoms that hold for every point
+# (o1[t] != {[0,1]}:qlt, o1[t]' != {1}:qlt, o1[t]' != 0): ltlsynt, which sees
+# a free prop, found a strategy whose first move makes the atom false, and the
+# abstraction took it. Since a qlt value is one rational (#323), an interval
+# under :qlt and the complement of a qlt term are refused, so these formulas
+# are refused before any verdict. qlt_point_takes_both_values and the cases
+# of the other algebras test the rule where an atom takes both values; no
+# algebra has a reachable atom with one truth value left.
 foreach(_cmd sat realizable)
 	add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-${_cmd}
 		"${_cmd} !(T S (o1[t]:qlt != {[0,1]}:qlt))"
-		": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-		REQUIRES ltlsynt)
+		"A qlt constant holds one rational" NO_TRACE
+		FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 endforeach()
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-historically
 	"realizable !(H (o1[t]:qlt != {[0,1]}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point
 	"sat !(T S (o1[t]:qlt' != {1}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"The type :qlt is not a Boolean algebra" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_empty
 	"realizable !(T S (o1[t]:qlt' != 0))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"The type :qlt is not a Boolean algebra" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 # under future operators, and beside atoms that are independent propositions
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-until
 	"sat (o2[t]:bv[1] = 1) U (!(o1[t]:qlt != {[0,1]}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point-until
 	"realizable !(T U (o1[t]:qlt' != {1}:qlt)) && G F (o2[t]:bv[8] = {3}:bv[8])"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	"The type :qlt is not a Boolean algebra" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-beside_requests
 	"realizable G ((i1[t]:bv[1] = 1) -> F (o2[t]:bv[1] = 1)) && !(H (o1[t]:qlt != {[0,1]}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
-# with named endpoints: an open interval between two names is never a point
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
+# with named ends: an interval between two names is refused too
 add_repl_test(realizable_cmd-independent_props-qlt_named_open_interval_always_differs
 	"sat !(T S (o1[t]:qlt != {(a,b)}:qlt))"
-	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
-# [a,b] is a point only when a = b, which the check of the atom leaves
-# undecided: an undecided check proves no value, so the abstraction gives no
-# verdict here either, and the answer stays UNKNOWN
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 add_repl_test(realizable_cmd-independent_props-qlt_named_interval_undecided
 	"realizable !(T S (o1[t]:qlt != {[a,b]}:qlt))"
-	"\\[ltl_aba\\] UNKNOWN" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|independent propositions" REQUIRES ltlsynt)
-# a point, and the complement of a point for the complemented stream, are
-# met by one value and missed by another: still decided by the abstraction
+	"A qlt constant holds one rational" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
+# a point is met by one value and missed by another: still decided by the
+# abstraction
 add_repl_test(realizable_cmd-independent_props-qlt_point_takes_both_values
 	"sat !(T S (o1[t]:qlt != {1}:qlt))"
 	"\\] REALIZABLE \\(independent propositions\\).*: T[\r\n]"
 	REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-independent_props-qlt_complement_takes_both_values
 	"realizable !(T S (o1[t]:qlt' != {(-inf,1) | (1,+inf)}:qlt))"
-	"\\] REALIZABLE \\(independent propositions\\).*: T[\r\n]"
-	REQUIRES ltlsynt)
+	"A qlt constant holds one rational, and an infinity is none" NO_TRACE
+	FAIL_REGEX "%[0-9]+:|independent propositions|Assert|Abort|Segmentation|terminate called")
 # An algebra whose feasibility is assumed instead of checked, as nlang's is,
 # proves neither value of its atoms: the data game decides, as before. The
 # environment keeps the case away from a real oracle.
@@ -215,9 +214,8 @@ add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_sat "realizable (alwa
 add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_alg_d_sat "realizable (always o1[2]:qlt = {5}:qlt) && F(o1[t]:qlt > {7}:qlt)." ": T" ENV TAU_LTL_ALG=D REQUIRES ltlsynt)
 # Two input streams share T_3's single input slot.
 add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))." ": F" REQUIRES ltlsynt)
-# A two-stream comparison reads its whole sides, not only the slot order.
-add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_unsat "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-qlt-fast_path-two_stream_meet_unsat "realizable F((o1[t]:qlt & {[0,1]}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
+# A join or a meet of qlt streams is a type error: qlt is no Boolean algebra.
+add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_refused "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." "The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 # A type whose witness is past long long (above LLONG_MAX, or between two
 # adjacent integers at the top) is judged at that exact witness.
 foreach(_alg A D B)
@@ -792,8 +790,11 @@ add_repl_test(realizable_cmd-by_grammar-shape_m_09_bv_o1_b11110000_u_g_f_o2_b101
 add_repl_test(realizable_cmd-by_grammar-shape_m_10_dyadic_f_f_f_o1_1_4_3_4 "realizable F (F (F (o1[t]:qint = {[1/4, 3/4)}:qint)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_11_dyadic_g_f_o1_1_0_1_2 "realizable G (F (o1[t]:qint = {[-1, 0) | [1, 2)}:qint))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_12_dyadic_o1_0_1_u_g_f_o2_1_4_3_4 "realizable (o1[t]:qint = {[0, 1)}:qint) until (G (F (o2[t]:qint = {[1/4, 3/4)}:qint)))." ": T" REQUIRES ltlsynt)
-# A qlt output is a point, and no point equals the interval (0, 1).
-add_repl_test(realizable_cmd-by_grammar-shape_m_14_qlt_g_f_o1_0_1_qlt "realizable G (F (o1[t]:qlt = {(0, 1)}:qlt))." ": F" REQUIRES ltlsynt)
+# A qlt output is a point, so it never equals two points at once (the old
+# `GF(o = (0,1))`: no point equals an interval), and it can meet a point
+# between 0 and 1 again and again.
+add_repl_test(realizable_cmd-by_grammar-shape_m_14_qlt_g_f_o1_0_1_qlt "realizable G (F (o1[t]:qlt = {0}:qlt && o1[t]:qlt = {1}:qlt))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_m_14b_qlt_g_f_o1_between_0_1 "realizable G (F ({0}:qlt < o1[t]:qlt && o1[t]:qlt < {1}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_15_qlt_o1_1_2_u_g_f_o2_0 "realizable (o1[t]:qlt = {1/2}:qlt) until (G (F (o2[t]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_16_nlang_f_f_f_o1_it_is_raining_nlang "realizable F (F (F (o1[t]:nlang = {it is raining}:nlang)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_17_nlang_g_f_o1_the_sun_is_shining_nlang "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))." ": T" REQUIRES ltlsynt)
@@ -872,8 +873,8 @@ add_repl_test(realizable_cmd-by_grammar-shape_u_04_explicit_f_always_false "real
 add_repl_test(realizable_cmd-by_grammar-shape_u_05_output_must_equal_two_different_constants_simultaneously "realizable G (o1[t]:sbf = {1}:sbf && o1[t]:sbf = {0}:sbf)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_06_output_must_change_but_also_stay_the_same "realizable G (o1[t] = o1[t-1]) && F (o1[t] != o1[t-1])." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_u_07_disjunction_of_contradictions "realizable G ((o1[t] = 0 && o1[t] = 1) || (o2[t] = 0 && o2[t] = 1))." ": F")
-add_repl_test(realizable_cmd-by_grammar-shape_u_08_qlt_contradiction_o1_top "realizable G (o1[t]:qlt > {top}:qlt)." ": F")
-add_repl_test(realizable_cmd-by_grammar-shape_u_09_qlt_contradiction_o1_bot "realizable G (o1[t]:qlt < {bot}:qlt)." ": F")
+add_repl_test(realizable_cmd-by_grammar-shape_u_08_qlt_contradiction_o1_between_equal "realizable G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {1}:qlt)." ": F")
+add_repl_test(realizable_cmd-by_grammar-shape_u_09_qlt_top_is_refused "realizable G (o1[t]:qlt < {top}:qlt)." "A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 add_repl_test(realizable_cmd-by_grammar-shape_u_10_g_o1_0_g_o1_0 "realizable G (o1[t] = 0) && G (o1[t] != 0)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_11_implication_contradiction_g_t_f "realizable G (T -> F)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_12_two_outputs_with_cross_dependency_cycle "realizable G (o1[t] = o2[t]) && G (o1[t] != o2[t])." ": F")

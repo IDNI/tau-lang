@@ -59,8 +59,9 @@ TEST_SUITE("generic dispatcher over the converted-BA pack") {
 	TEST_CASE("one/zero route to the qlt descriptor's literals") {
 		tref t = qlt_type<conv_node>();
 		REQUIRE(t != nullptr);
-		CHECK( conv_dispatcher::one(t).value() == "top" );
-		CHECK( conv_dispatcher::zero(t).value() == "bot" );
+		// the typed 1 and 0 of qlt are the rationals 1 and 0
+		CHECK( conv_dispatcher::one(t).value() == "1" );
+		CHECK( conv_dispatcher::zero(t).value() == "0" );
 	}
 
 	TEST_CASE("one/zero route to the hsb descriptor's literals") {
