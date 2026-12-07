@@ -704,15 +704,24 @@ template <typename... BAs>
 static bool element_reads_uconst(const tau_ba<BAs...>& x);
 
 /// A condition on the constants is a verdict whatever their values when it
-/// is valid or unsatisfiable: then it normalizes to T or F. Any other
-/// condition, or one the normalizer cannot reduce, is returned as it is.
+/// is valid or unsatisfiable. The normalizer gives T or F for most; one it
+/// leaves as a formula (a valid DNF over several constants, the condition
+/// of a complement) is decided as an element without constants is: valid
+/// by is_tau_impl(T, ·), empty by is_tau_formula_sat, the constants free in
+/// both. Any other condition, or one these cannot decide, is returned as
+/// it is.
 template <typename node>
 static tref decided_condition(tref cond) {
 	using tau = tree<node>;
 	if (tau::get(cond).equals_T() || tau::get(cond).equals_F()) return cond;
 	auto n = normalizer<node>(cond);
-	if (n.has_value() && (tau::get(n.value()).equals_T()
-		|| tau::get(n.value()).equals_F())) return n.value();
+	if (!n.has_value()) return cond;
+	tref nc = n.value();
+	if (tau::get(nc).equals_T() || tau::get(nc).equals_F()) return nc;
+	if (auto valid = is_tau_impl<node>(tau::_T(), nc);
+		valid.has_value() && valid.value()) return tau::_T();
+	if (auto sat = is_tau_formula_sat<node>(nc);
+		sat.has_value() && !sat.value()) return tau::_F();
 	return cond;
 }
 } // namespace tau_ba_detail
