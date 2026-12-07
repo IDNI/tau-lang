@@ -94,6 +94,14 @@ size_t ba_constants<node>::size() {
 	return C().size() - free_ids().size();
 }
 
+/// @brief The constants of @p BA are restricted to its values, which it
+/// tells with `tau_constant_is_value(x)`, found by argument-dependent lookup.
+/// A named concept, since AGENTS.md keeps a requires-expression out of a
+/// per-element lambda (gcc 13 crashes on it).
+template <typename BA>
+concept ba_has_constant_is_value = requires(const BA& x) {
+	tau_constant_is_value(x); };
+
 /**
  * @brief True when @p c may be interned under the type @p type_id.
  *
@@ -109,7 +117,7 @@ bool ba_constant_fits_type(const typename node::constant& c, size_t type_id) {
 	using constant = typename node::constant;
 	const bool payload_fits = std::visit([&](const auto& x) {
 		using BA = std::decay_t<decltype(x)>;
-		if constexpr (requires { tau_constant_is_value(x); })
+		if constexpr (ba_has_constant_is_value<BA>)
 			return tau_constant_is_value(x)
 				&& ba_descriptor<BA, node>::owns_type(type_id);
 		else return true;
@@ -119,8 +127,7 @@ bool ba_constant_fits_type(const typename node::constant& c, size_t type_id) {
 	[&]<std::size_t... Is>(std::index_sequence<Is...>) {
 		auto step = [&]<std::size_t I>() {
 			using BA = std::variant_alternative_t<I, constant>;
-			if constexpr (requires(const BA& x) {
-				tau_constant_is_value(x); })
+			if constexpr (ba_has_constant_is_value<BA>)
 				if (c.index() != I
 					&& ba_descriptor<BA, node>::owns_type(type_id))
 						type_fits = false;
