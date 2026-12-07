@@ -1221,18 +1221,26 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		CHECK(o2.value() == "0");
 	}
 
-	// The string entry hands the run its specification before anything
-	// folds it: a `{ }` block that reads a constant is still in it, and the
-	// run is refused as the REPL's `run` refuses it. Read folded first, the
-	// block was gone and the run chose <:c> := 0 against it.
-	TEST_CASE("[IAX-CONST-04] the string entry refuses a block that reads "
-		"a constant")
+	// The string entry: a `{ }` block that reads a constant is the
+	// condition it places on the constant (c != 0 at step 1), and the run
+	// chooses c from it with the rest, as the REPL's `run` does. Folded with
+	// the constant free, the block was gone and the run chose <:c> := 0
+	// against it; the named values alone refused the run.
+	TEST_CASE("[IAX-CONST-04] the string entry reads a block that reads "
+		"a constant as its condition")
 	{
 		auto i = api<node_t>::get_interpreter(std::string(
-			"always (o1[t]:sbf = <:c> "
-			"&& ([t = 1] -> { <:c>:sbf != 0 }:tau != 0))."));
-		CHECK_FALSE(i.has_value());
-		CHECK(report_text(i).find("block of the specification reads an "
-			"uninterpreted constant") != std::string::npos);
+			"always (o1[t]:bv[8] = <:c> "
+			"&& ([t = 1] -> { <:c>:bv[8] != {0}:bv[8] }:tau != 0))."));
+		REQUIRE(i.has_value());
+		auto& run = i.value();
+		REQUIRE(run.step().has_value());
+		auto first = run.accumulator_state("o1");
+		REQUIRE(first.has_value());
+		CHECK(first.value() != "0");
+		REQUIRE(run.step().has_value());
+		auto second = run.accumulator_state("o1");
+		REQUIRE(second.has_value());
+		CHECK(second.value() == first.value());
 	}
 }

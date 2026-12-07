@@ -490,9 +490,9 @@ add_repl_test(solver_cmd-sbf_min_unsat "solve --min (x:sbf = {a}:sbf && x = {a}:
 add_repl_test(solver_cmd-tau_value_between_0_and_1_tests_a_stream
 	"solve x:tau != 0 && x != 1" "x := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
 add_repl_test(solver_cmd-tau_constant_between_0_and_1_tests_a_stream
-	"solve <:c>:tau != 0 && <:c> != 1" "<:c> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
+	"solve <:c>:tau != 0 && <:c> != 1" "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
 add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
-	"solve <:split2>:tau != 0 && <:split2> != 1" "<:split2> := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split2> = 0|rror")
+	"solve <:split2>:tau != 0 && <:split2> != 1" "<:split2>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split2> = 0|rror")
 # The nine cases below that pin the witness `F o__split1[t]:tau != 0` (from
 # after_a_declared_stream to round_trip) test determinism across sessions and
 # commands, which needs one fixed value. The value is fixed by rule:
