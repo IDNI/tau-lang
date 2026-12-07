@@ -696,10 +696,15 @@ add_repl_test(overflow_cmd-review7_standalone_division_by_a_constant
 add_repl_test(overflow_cmd-review7_cast_in_a_cast_under_a_binder
 	"overflow off. valid (fex x:bv[3] (bv[3]) ((bv[3]) (x|x'))) + {0}:bv[2] = {7}:bv[4]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
-# 3b. the unique-width search has no cutoff below the widths that matter
+# 3b. the unique-width search has no cutoff below the widths that matter.
+#     Solving the cube over 257 bits is slow: the case took 65.6 s on the
+#     Linux CI and passed the default bv-solve-timeout (60 s) on Windows
+#     (run 47743739817). Its time is not the subject, so it has its own
+#     budget.
 add_repl_test(overflow_cmd-review7_cube_past_256_bits
 	"overflow off. solve (x*x)*x={27}:bv[771]"
-	"x := [{] 3 [}]:bv\\[257\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
+	"x := [{] 3 [}]:bv\\[257\\]" FLAGS --bv-solve-timeout 300
+	FAIL_REGEX "${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_several_widths_fit
 	"overflow off. sat x+0=max(x,{0}:bv[256])"
 	"the width of .* is not determined" FAIL_REGEX "%1:" REQUIRES bv)
