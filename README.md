@@ -180,8 +180,10 @@ arm64 (`manylinux`), macOS arm64 and x86_64, and Windows x86_64 and arm64.
 Install the one for your platform with `pip install <wheel>`; it bundles the
 libraries the module needs.
 
-Nightly builds of `main` are published as prereleases tagged
-`nightly-<date>`, with the same packages and wheels as a release.
+Each night the head of `devel`, unless an earlier night has already packaged
+it, is built into a draft prerelease `nightly-<date>`, with the same packages
+and wheels as a release. Drafts are visible to the writers of the repository
+only.
 
 Spot (the `ltlsynt`, `autfilt` and `ltlfilt` tools the packages ship) and GMP
 are under the GPL and the LGPL, so each release carries their sources and the
