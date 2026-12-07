@@ -355,15 +355,12 @@ TEST_SUITE("Execution") {
 				"always o2[-2]:tau o1[-1]:tau = o3[t]:tau",
 			}, { "F" }, { "F" }
 		};
-		std::vector<strings> o3_expected = {
-			{
-				"<:y> = 0 && <:x> = 0",
-				"<:x> = 0 && <:y> = 0",
-			}, {
-				"<:y> = 0 && <:x> = 0",
-				"<:x> = 0 && <:y> = 0",
-			}
-		};
+		// A block that reads only constants is 1 or 0 by their values (one
+		// value of a constant in the whole formula): o1[2] = { <:x> = 0 }
+		// is a condition on x, the run takes x := 0 and y := 0 (the least
+		// values), and both blocks are 1. On devel o3 was the block
+		// `<:y> = 0 && <:x> = 0`, each constant read apart from the run.
+		std::vector<strings> o3_expected = { { "T" }, { "T" } };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
 		auto o3 = std::make_shared<vector_output_stream>();
@@ -375,6 +372,9 @@ TEST_SUITE("Execution") {
 		CHECK( maybe_i.has_value() );
 		DBG(TAU_LOG_TRACE << "o3 get values";)
 		auto o3_values = o3->get_values();
+		std::stringstream o3_text;
+		for (const auto& v : o3_values) o3_text << v << " | ";
+		INFO("o3: " << o3_text.str());
 		CHECK( values_match_mod_and_or(o3_values, o3_expected) );
 		auto u_values = u->get_values();
 		for (size_t _dbg_i = 0; _dbg_i < u_values.size(); _dbg_i++) std::cerr << "INTERP_U[" << _dbg_i << "]: " << u_values[_dbg_i] << "\n";
