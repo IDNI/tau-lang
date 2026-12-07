@@ -1320,7 +1320,10 @@ bool is_atomic_fm(tref n);
 /**
  * @brief Return `true` if the term @p term denotes one point of
  * @p ba_type, a non-ABA omega-categorical type whose variables are points:
- * a variable, or a constant its owner orders against itself.
+ * a variable, the typed 0 or 1 of such a type (its rationals 0 and 1), or a
+ * constant that is one of the type's values (tau_constant_is_value, found
+ * by ADL; for an algebra without it, a constant its owner orders against
+ * itself).
  */
 template <NodeType node>
 bool is_point_term(size_t ba_type, tref term);

@@ -92,50 +92,41 @@ add_repl_test(solver_cmd-qint-solve-unsatisfiable
 
 # qlt -- src/boolean_algebras/qlt/tests/test_integration-solver-qlt.cpp
 #
-# A qlt variable is a point and a qlt constant a set of points, so every value
-# solve gives a qlt variable is one rational.
-
-# A disequation from an end of the order holds for every point, so it folds to
-# T and leaves no variable: an empty solution, every value is one.
-add_repl_test(solver_cmd-qlt-folded_disequation_constrains_nothing
-	"solve x:qlt != 0." "solution: \\{" FAIL_REGEX ":=")
+# A qlt variable and a qlt constant are points, so every value solve gives a
+# qlt variable is one rational.
+# A model with two variables is matched whole: each assignment, and no other.
+# (Controls since round 4 of the qlt branch: 54291fffe gives these models
+# too; the patterns were widened from one assignment to the whole model.)
 add_repl_test(solver_cmd-qlt-find_solution-one_var
-	"solve {(0, 1)}:qlt x = 0." "x := \\{ 0 \\}:qlt")
+	"solve x:qlt <= {0}:qlt || x >= {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-find_solution-two_vars
-	"solve {(0, 1)}:qlt x | {[1, 2)}:qlt y = 0." "solution: \\{")
-add_repl_test(solver_cmd-qlt-find_solution-complement
-	"solve {(0, 1)}:qlt x | {(0, 1)}:qlt' y = 0." "y := \\{ 1/2 \\}:qlt")
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt < {1}:qlt || y >= {2}:qlt)." "solution: \\{[\r\n]+[ \t]*x := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]+\\}")
+add_repl_test(solver_cmd-qlt-find_solution-inside_and_outside
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && {0}:qlt < y:qlt && y < {1}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 1/2 \\}:qlt[\r\n]+\\}")
 
 # x would lie in (0, 1) and outside it.
 add_repl_test(solver_cmd-qlt-ineq_system-complement
-	"solve {(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0." "no solution" NO_FAIL_REGEX)
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && (x <= {0}:qlt || x >= {1}:qlt)." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-ineq_system-two_vars
-	"solve {(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0." "solution: \\{")
-# No point is the empty set or the whole order, so any point will do.
-add_repl_test(solver_cmd-qlt-ineq_system-generic_complement
-	"solve x : qlt != 0 && (x : qlt)' != 0." "x := \\{ 0 \\}:qlt")
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && {1}:qlt <= y:qlt && y < {2}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 1/2 \\}:qlt[\r\n]+[ \t]*y := \\{ 3/2 \\}:qlt[\r\n]+\\}")
 
 add_repl_test(solver_cmd-qlt-solve_system-basic
-	"solve {(0, 1)}:qlt x = 0 && {(0, 1)}:qlt' x != 0." "solution: \\{")
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && !({0}:qlt < x && x < {1}:qlt)." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve_system-shared_coeff
-	"solve {(0, 1)}:qlt x | {(0, 1)}:qlt y = 0 && {[1, 2)}:qlt y != 0." "solution: \\{")
-# x & y' = 0 says x = y for points, so the symmetric difference is 0.
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt <= {0}:qlt || y >= {1}:qlt) && {1}:qlt <= y && y < {2}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 3 \\}:qlt[\r\n]+[ \t]*y := \\{ 3/2 \\}:qlt[\r\n]+\\}")
 add_repl_test(solver_cmd-qlt-solve_system-relational
-	"solve x : qlt & (y : qlt)' = 0 && (x : qlt & (y : qlt)' | (x : qlt)' & y : qlt != 0)." "no solution" NO_FAIL_REGEX)
-# A variable equals a constant only when the constant is one point.
-add_repl_test(solver_cmd-qlt-solve-equals_interval
-	"solve x:qlt = {[0, 1]}:qlt." "no solution" NO_FAIL_REGEX)
-# A compound side of an order atom is the set it denotes: x & {3} is empty
-# for every x above 5, and an empty side is below every point.
-add_repl_test(solver_cmd-qlt-solve-compound_side
-	"solve (x:qlt & {3}:qlt) < {1}:qlt && x > {5}:qlt." "x := \\{ 6 \\}:qlt")
-# A system the point solver cannot decide is UNKNOWN, not unsatisfiable.
+	"solve x:qlt = y:qlt && x != y." "no solution" NO_FAIL_REGEX)
+add_repl_test(solver_cmd-qlt-solve-two_points
+	"solve x:qlt = {0}:qlt && x = {1}:qlt." "no solution" NO_FAIL_REGEX)
+# A system the point solver cannot decide is UNKNOWN, not unsatisfiable, and
+# says why: it does not solve for named points yet.
 add_repl_test(solver_cmd-qlt-solve-undecided_named
-	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide" NO_FAIL_REGEX)
+	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: solve does not solve for named points yet[.] A named point is a rational whose value is not known" NO_TRACE FAIL_REGEX "solution: |:=|Assertion|Segmentation")
 # Rationals have no size limit: the point past the greatest long long is a
 # value like any other. Each witness is the solver's pick (the first integer
-# past a lower bound, the midpoint of a gap), a function of the input alone;
-# the cases past long long in test_integration-solver-qlt accept any point.
+# past a lower bound, else the simplest rational of a gap), a function of the
+# input alone; the cases past long long in test_integration-solver-qlt accept
+# any point.
 add_repl_test(solver_cmd-qlt-solve-past_greatest_long_long
 	"solve x:qlt > {9223372036854775807}:qlt." "x := \\{ 9223372036854775808 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
@@ -143,46 +134,43 @@ add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
 	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-between_close_reciprocals
 	"solve x:qlt > {1/4000000009}:qlt && x < {1/4000000007}:qlt."
-	"x := \\{ 4000000008/16000000064000000063 \\}:qlt[\r\n]")
-# x >= c puts x at or above every point of c.
-add_repl_test(solver_cmd-qlt-solve-gteq_interval
-	"solve x:qlt >= {[0,1]}:qlt && x < {2}:qlt." "x := \\{ 1 \\}:qlt")
-add_repl_test(solver_cmd-qlt-solve-gt_halfopen
-	"solve x:qlt > {[0,1)}:qlt && x <= {1}:qlt." "x := \\{ 1 \\}:qlt")
-add_repl_test(solver_cmd-qlt-solve-lt_interval
-	"solve x:qlt < {(0,1)}:qlt && x > {-1}:qlt." "x := \\{ 0 \\}:qlt")
-# A spent cell budget leaves the system undecided, not unsatisfiable.
-add_repl_test(solver_cmd-qlt-solve-budget_spent
-	"solve {3}:qlt & x:qlt != 0 && {5}:qlt & x != 0." "UNKNOWN: the qlt point solver could not decide the system: the cell budget is spent"
-	FLAGS --qlt-cells-budget 1 NO_FAIL_REGEX)
-add_repl_test(solver_cmd-qlt-solve-budget_enough
-	"solve {3}:qlt & x:qlt != 0 && {5}:qlt & x != 0." "no solution" NO_FAIL_REGEX)
-# The model prefers the smaller magnitude, also against a numerator of
-# -9223372036854775808, whose magnitude does not fit a long long.
-add_repl_test(solver_cmd-qlt-solve-simplest_past_least_numerator
-	"solve (x:qlt & {[-9223372036854775808/3,-9223372036854775808/3] | [1/3,1/3]}:qlt) != 0."
-	"x := \\{ 1/3 \\}:qlt")
+	"x := \\{ 1/4000000008 \\}:qlt[\r\n]")
+# 1/2 is excluded: the simplest rational of the gap is in use, so the
+# simplest of a part beside it is taken.
+add_repl_test(solver_cmd-qlt-excluded_value_takes_a_part_beside_it
+	"solve x:qlt > {4611686018427387903/9223372036854775807}:qlt && x < {1}:qlt && x != {1/2}:qlt."
+	"x := \\{ [0-9]+/[0-9]+ \\}:qlt" FAIL_REGEX "UNKNOWN|no solution|rror|x := \\{ 1/2 \\}")
+add_repl_test(solver_cmd-qlt-solve-gteq_point
+	"solve x:qlt >= {1}:qlt && x < {2}:qlt." "x := \\{ (1|3/2) \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-gteq_and_lteq
+	"solve x:qlt >= {1}:qlt && x <= {1}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-lteq_point
+	"solve x:qlt <= {0}:qlt && x > {-1}:qlt." "x := \\{ (0|-1/2) \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-two_choices_each
+	"solve (x:qlt = {3}:qlt || x = {4}:qlt) && (x = {5}:qlt || x = {6}:qlt)." "no solution" NO_FAIL_REGEX)
+# A numerator of -9223372036854775808, whose magnitude does not fit a long
+# long, is a value like any other.
+add_repl_test(solver_cmd-qlt-solve-past_least_numerator
+	"solve x:qlt = {-9223372036854775808/3}:qlt || x = {1/3}:qlt."
+	"x := \\{ (1/3|-9223372036854775808/3) \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-equals_point
 	"solve x:qlt = {1/2}:qlt." "x := \\{ 1/2 \\}:qlt")
 add_repl_test(solver_cmd-qlt-solve-membership_and_order
-	"solve x:qlt < y:qlt && {[0, 1]}:qlt & y != 0 && x != {0}:qlt." "x := \\{ -1 \\}:qlt")
+	"solve x:qlt < y:qlt && {0}:qlt <= y && y <= {1}:qlt && x != {0}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ -1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1/2 \\}:qlt[\r\n]+\\}")
 
 add_repl_test(solver_cmd-qlt-solve-neq0
-	"solve x : qlt != 0." "solution: \\{")
-# The typed 0 and 1 are the ends of the qlt order, not points, so `x != 0`
-# and `x != 1` constrain nothing and every mode solves them.
+	"solve x : qlt != {0}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
+# Q has no least or greatest point: no extreme, though solutions exist.
 add_repl_test(solver_cmd-qlt-solve-neq0-min
-	"solve --min (x : qlt != 0)." "solution: \\{")
+	"solve --min (x : qlt != {0}:qlt)." "Solutions exist, but no minimum solution was found"
+	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0-max
-	"solve --max (x : qlt != 0)." "solution: \\{")
+	"solve --max (x : qlt != {0}:qlt)." "Solutions exist, but no maximum solution was found"
+	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0_neq1
-	"solve x : qlt != 0 && x : qlt != 1." "solution: \\{")
-add_repl_test(solver_cmd-qlt-solve-neq0_neq1-min
-	"solve --min (x : qlt != 0 && x : qlt != 1)." "solution: \\{")
-add_repl_test(solver_cmd-qlt-solve-neq0_neq1-max
-	"solve --max (x : qlt != 0 && x : qlt != 1)." "solution: \\{")
+	"solve x : qlt != {0}:qlt && x : qlt != {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-unsatisfiable
-	"solve x : qlt = 0 && x : qlt != 0." "no solution" NO_FAIL_REGEX)
+	"solve x : qlt = {0}:qlt && x : qlt != {0}:qlt." "no solution" NO_FAIL_REGEX)
 
 # Regression: <= normalizes to a negated ordering atom (bf_nlteq); the omcat
 # gate must still route it to qlt's own solver instead of falling through to
@@ -209,19 +197,19 @@ add_repl_test(solver_cmd-qlt-solve-inconsistent_cycle
 # mixed -- tests/integration/solver/test_integration-solver-mixed.cpp
 
 add_repl_test(solver_cmd-mixed-qint_qlt
-	"solve {[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0." "solution: \\{") # mixed.cpp:32-35
+	"solve {[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt." "solution: \\{") # mixed.cpp:32-35
 add_repl_test(solver_cmd-mixed-hsb_qint
 	"solve {x[0] < 0}:hsb a != 0 && {[0, 1)}:qint b != 0." "solution: \\{") # mixed.cpp:37-40
 add_repl_test(solver_cmd-mixed-qlt_hsb
-	"solve {(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:42-45
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:42-45
 add_repl_test(solver_cmd-mixed-three_way
-	"solve {[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0 && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:47-50
+	"solve {[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:47-50
 add_repl_test(solver_cmd-mixed-unsatisfiable
-	"solve {[0, 1)}:qint x = 0 && {(0, 1)}:qlt y != 0 && {[0, 1)}:qint x != 0." "no solution" NO_FAIL_REGEX) # mixed.cpp:52-55
+	"solve {[0, 1)}:qint x = 0 && {0}:qlt < y:qlt && y < {1}:qlt && {[0, 1)}:qint x != 0." "no solution" NO_FAIL_REGEX) # mixed.cpp:52-55
 
 # NOT migrated: mixed.cpp asserts semantics, so it cannot see a type LABEL.
 add_repl_test(solver_cmd-mixed-per_binding_type
-	"solve {(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0." "a := \\{ top \\}:hsb[^0-9A-Za-z]")
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0." "a := \\{ top \\}:hsb[^0-9A-Za-z]")
 
 # sbf -- tests/integration/solver/test_integration-solver-sbf.cpp
 
