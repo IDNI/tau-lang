@@ -12,6 +12,10 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_BA_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_BA_H__
 
+#include <algorithm>
+#include <set>
+#include <string>
+
 #include "backends/bdds/bdd_handle.h"
 #include "tau_tree.h"
 #include "tau_diagnostics.h"
@@ -63,11 +67,55 @@ inline tref simplify_sbf_symbol(tref sym) { return sym; }
 /** @brief Term simplification (no-op for SBF — returns @p term unchanged). */
 inline tref simplify_sbf_term(tref term) { return term; }
 
-/** @brief Return the BDD splitter of @p elem using strategy @p st. */
-inline sbf_ba sbf_splitter(const sbf_ba& elem, splitter_type st) { return elem->splitter(st); }
+/**
+ * @brief The fresh atom a splitter conjoins to @p elem: the variable named
+ * `x<k>` for the least k >= 1 that names no atom of @p elem.
+ *
+ * A function of the names in @p elem only, so a split that adds an atom is
+ * the same whatever the session did before. The engine's own choice
+ * (bdd::split_clause) is the variable one past elem's highest id, whose
+ * name followed the order in which the session first saw names:
+ * `G (o1[t] != 0 && o1[t] < {a}:sbf)` gave `a x2'` alone, `a x3'` after
+ * `n {b}:sbf`, and `a b'` after `n {a}:sbf. n {b}:sbf`. The atom is fresh
+ * for @p elem, as before; it is not checked against the rest of the formula.
+ */
+inline sbf_ba sbf_fresh_split(const sbf_ba& elem) {
+	std::set<std::string> names;
+	for (int_t v : elem->get_vars())
+		if (auto n = var_dict(v); n.has_value()) names.insert(n.value());
+		else note_pending_failure(std::move(n));
+	for (size_t k = 1;; ++k) {
+		const std::string name = "x" + std::to_string(k);
+		if (!names.contains(name))
+			return elem & bdd_handle<Bool>::bit(true,
+				lit_var(var_dict(name)));
+	}
+}
 
-/** @brief Return the splitter-one element (bad-splitter of the BDD `true`). */
-inline sbf_ba sbf_splitter_one() { return sbf_one()->splitter(splitter_type::bad); }
+/**
+ * @brief Return the BDD splitter of @p elem using strategy @p st.
+ *
+ * The lower, middle and upper splitters keep a part of elem's clauses; when
+ * that part degenerates the engine conjoins a new atom instead, as the bad
+ * splitter always does. That atom is sbf_fresh_split's, named by elem's
+ * names rather than by the engine's ids. The part they keep is still chosen
+ * in the engine's order of ids, so for a value of several clauses it can
+ * depend on the order in which the session first saw the names.
+ */
+inline sbf_ba sbf_splitter(const sbf_ba& elem, splitter_type st) {
+	if (st != splitter_type::bad) {
+		const sbf_ba s = elem->splitter(st);
+		const std::set<int_t> own = elem->get_vars();
+		const std::set<int_t> used = s->get_vars();
+		if (std::includes(own.begin(), own.end(), used.begin(), used.end()))
+			return s;
+	}
+	return sbf_fresh_split(elem);
+}
+
+/** @brief Return the splitter-one element: the bad splitter of 1, `x1`
+ * (sbf_one sets the engine up first). */
+inline sbf_ba sbf_splitter_one() { return sbf_fresh_split(sbf_one()); }
 
 /** @brief Normalise an SBF element (identity — BDDs are already canonical). */
 inline sbf_ba normalize_sbf(const sbf_ba& elem) { return elem; }
