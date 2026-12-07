@@ -1061,13 +1061,17 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		CHECK(o2.value() == "0");
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// The string entry: a `{ }` block that reads a constant is the
 	// condition it places on the constant (c != 0 at step 1), and the run
 	// chooses c from it with the rest, as the REPL's `run` does. Folded with
 	// the constant free, the block was gone and the run chose <:c> := 0
-	// against it; the named values alone refused the run.
+	// against it; the named values alone refused the run. Its stream is a
+	// bitvector and its run is synthesized, so a pack without bv or a build
+	// without ltlsynt (wasm) leaves it out.
 	TEST_CASE("[IAX-CONST-04] the string entry reads a block that reads "
-		"a constant as its condition")
+		"a constant as its condition"
+		* doctest::skip(!ltlsynt_available()))
 	{
 		auto i = api<node_t>::get_interpreter(std::string(
 			"always (o1[t]:bv[8] = <:c> "
@@ -1083,4 +1087,5 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		REQUIRE(second.has_value());
 		CHECK(second.value() == first.value());
 	}
+#endif
 }
