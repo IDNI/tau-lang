@@ -68,25 +68,29 @@ finite_read_test(before_capture_unequal
 # fixed step; the same comparison outside it reads its held copy. On the
 # one-step trace the value of step 1 does not exist, and both read it alike,
 # whatever the left operand of the since: the split was applied to every
-# occurrence and gave F with the comparison on the left, T without. Today a
-# value past the end of the trace leaves an obligation true and a witness
-# false (README "Finite traces (LTLf)"), so both are T; under the ruling of
-# 2 December that such a comparison is false, which the engine does not
-# implement yet, both would be F.
-set(_c "o1[t]:bv[2] = o2[1]:bv[2]")
+# occurrence and gave F with the comparison on the left, T without. A value
+# past the end of the trace makes the comparison false (README "Finite
+# traces (LTLf)"), so both are F; their starred twins, true there, are in
+# test_repl-ltl_finite_strong_reads. The cases of this section read bv[1]:
+# over bv[2] their data games took 5 to 26 s in an optimized build, too
+# near ltl-timeout (which bounds a data game) for a slow runner. The split
+# of every occurrence gave F here only over bv[2]; a strong read gives F
+# too, so the pair shows the reading, not that split.
+set(_c "o1[t]:bv[1] = o2[1]:bv[1]")
 finite_read_test(past_operand_beside_occurrence
-	"sat G([t=0]) && G(${_c}) && G((${_c}) S (o4[t]:bv[1] = 1))" T)
+	"sat G([t=0]) && G(${_c}) && G((${_c}) S (o4[t]:bv[1] = 1))" F)
 finite_read_test(past_operand_other_occurrence
-	"sat G([t=0]) && G(${_c}) && G((o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))" T)
+	"sat G([t=0]) && G(${_c}) && G((o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))" F)
 
 # The same comparison beside a since that reads it, in one disjunction or
 # conjunction (from review; the same under either reading of a value past
-# the end of the trace).
+# the end of the trace). Without the walk that finds the occurrence outside
+# the since, each answers UNKNOWN over bv[1] as over bv[2].
 set(_s "(o3[t]:bv[1] = 1) S (${_c})")
 finite_read_test(past_operand_and_occurrence_in_disjunction
 	"sat G([t<=1]) && F([t=1]) && G((${_c}) || (${_s}))" T)
 finite_read_test(past_operand_and_occurrence_in_disjunction_refuted
-	"sat G([t<=1]) && F([t=1]) && G((${_c}) || (${_s})) && G(o1[t]:bv[2] != o2[t]:bv[2]) && G(o3[t]:bv[1] = 0)" F)
+	"sat G([t<=1]) && F([t=1]) && G((${_c}) || (${_s})) && G(o1[t]:bv[1] != o2[t]:bv[1]) && G(o3[t]:bv[1] = 0)" F)
 finite_read_test(past_operand_and_negated_occurrence
 	"sat G([t<=1]) && F([t=1]) && G(!(${_c}) && !(${_s}))" T)
 finite_read_test(past_operand_and_occurrence_contradict

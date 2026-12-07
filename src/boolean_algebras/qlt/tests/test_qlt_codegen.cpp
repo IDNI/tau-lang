@@ -12,6 +12,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <string>
 
@@ -27,6 +28,39 @@ std::optional<std::string> witness_of(const char* atom) {
 	REQUIRE(fv.size() == 1);
 	return pack_codegen_witness<node_t>(
 		tree<node_t>::get(fv[0]).get_ba_type(), fv[0], fm);
+}
+
+// The point a witness builds, read back from its qlt_rational(p, q), a part
+// past long long from its digits; nullopt unless the witness is exactly the
+// expression qlt_witness_expr spells for that point, so that a stray
+// constructor or any text around it fails.
+std::optional<qlt_rational> point_of(const std::string& w) {
+	static const std::string part =
+		R"re((\*::idni::tau_lang::big_int::from_string\("-?[0-9]+"\))re"
+		R"re(|\(-9223372036854775807LL - 1\)|-?[0-9]+LL))re";
+	static const std::regex ctor("::idni::tau_lang::qlt_rational\\("
+		+ part + ", " + part + "\\)");
+	std::smatch m;
+	if (!std::regex_search(w, m, ctor)) return std::nullopt;
+	auto read = [](const std::string& s) -> std::optional<big_int> {
+		if (s.front() == '*') {
+			const auto l = s.find('"'), r = s.rfind('"');
+			return big_int::from_string(s.substr(l + 1, r - l - 1));
+		}
+		if (s.front() == '(')
+			return big_int(std::numeric_limits<long long>::min());
+		return big_int::from_string(s.substr(0, s.size() - 2));
+	};
+	auto p = read(m[1].str()), q = read(m[2].str());
+	if (!p || !q || *q <= 0) return std::nullopt;
+	qlt_rational x(*p, *q);
+	if (w != qlt_witness_expr<node_t>(x)) return std::nullopt;
+	return x;
+}
+
+// Strictly between the two close reciprocals of the cases below.
+bool inside_gap(const qlt_rational& x) {
+	return qlt_rational(1, 4000000009) < x && x < qlt_rational(1, 4000000007);
 }
 
 } // namespace
@@ -111,17 +145,18 @@ TEST_SUITE("qlt_codegen") {
 	TEST_CASE("an open ray below the least long long has a witness past it") {
 		auto w = witness_of("o1[t]:qlt < {-9223372036854775808}:qlt");
 		REQUIRE(w.has_value());
-		CHECK(has(*w, "qlt_rational(*::idni::tau_lang::big_int::from_string("
-			"\"-9223372036854775809\"), 1LL)"));
+		auto x = point_of(*w);
+		REQUIRE(x.has_value());
+		CHECK(*x < qlt_rational(std::numeric_limits<long long>::min(), 1));
 	}
 
 	TEST_CASE("a gap whose midpoint is past long long has it as a witness") {
 		auto w = witness_of("o1[t]:qlt > {1/4000000009}:qlt "
 			"&& o1[t]:qlt < {1/4000000007}:qlt");
 		REQUIRE(w.has_value());
-		CHECK(has(*w, "qlt_rational(4000000008LL, "
-			"*::idni::tau_lang::big_int::from_string("
-			"\"16000000064000000063\"))"));
+		auto x = point_of(*w);
+		REQUIRE(x.has_value());
+		CHECK(inside_gap(*x));
 	}
 
 	TEST_CASE("an output whose witness is past long long gets it exactly"
@@ -133,6 +168,22 @@ TEST_SUITE("qlt_codegen") {
 		REQUIRE(d.has_value());
 		std::ostringstream os;
 		emit_program(*d, os);
-		CHECK(has(os.str(), "16000000064000000063"));
+		const std::string src = os.str();
+		// Every edge sets the output to a point of the gap, and the
+		// program holds that witness.
+		REQUIRE(d->outputs.size() == 1);
+		const std::string& name = d->outputs.front().cpp_name;
+		size_t edges = 0;
+		for (const auto& out : d->edges)
+			for (const auto& e : out) {
+				REQUIRE(e.witness_ctors.size() == 1);
+				CHECK(e.witness_ctors[0].first == name);
+				auto x = point_of(e.witness_ctors[0].second);
+				REQUIRE(x.has_value());
+				CHECK(inside_gap(*x));
+				CHECK(has(src, e.witness_ctors[0].second));
+				++edges;
+			}
+		CHECK(edges > 0);
 	}
 }

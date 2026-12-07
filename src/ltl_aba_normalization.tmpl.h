@@ -401,11 +401,33 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 					tree<node>::get(v).get_ba_type()))
 						{ all_omcat = false; break; }
 			if (all_omcat) {
+				// Each variable is asked first about the conjuncts
+				// that mention it, and the closed ones: a conjunct of
+				// another variable alone is that variable's question,
+				// and the owner answers for every value of the other
+				// variables. Answers true for every variable mean fm
+				// is satisfiable (fix the variables from last to
+				// first, each by its own answer: a conjunct holds once
+				// its first variable is fixed); one false means it is
+				// not. Without an answer there, the variable is asked
+				// about the whole of fm, as before: a true or a false
+				// for every value of the others decides fm by itself.
+				const trefs conjs = get_cnf_wff_clauses<node>(fm);
 				bool all_determined = true;
 				for (tref v : free_vars) {
-					if (auto sat = pack_omcat_qe<node>(
-						tree<node>::get(v).get_ba_type(), v, fm);
-						sat)
+					const size_t type = tree<node>::get(v).get_ba_type();
+					trefs mine;
+					for (tref c : conjs)
+						if (contains<node>(c, v)
+							|| get_free_vars<node>(c).empty())
+								mine.push_back(c);
+					auto sat = pack_omcat_qe<node>(type, v,
+						tau::build_wff_and(mine));
+					if (!sat && mine.size() < conjs.size()) {
+						sat = pack_omcat_qe<node>(type, v, fm);
+						if (sat) return *sat;
+					}
+					if (sat)
 					{
 						if (!*sat) return false;
 					} else { all_determined = false; break; }
@@ -1680,6 +1702,13 @@ static result<tref> merge_complementary_atoms(tref fm) {
 				TAU_TRY(equal, partition(a, tau::build_wff_neg(f), false));
 			}
 			if (!complement && !equal) continue;
+			// Over finite traces two atomic comparisons that read
+			// outside the trace are both false there: complements on the
+			// data (`x < y` and `x >= y`, `x = 0` and `x = 1` over bv[1])
+			// are not each other's negation, so only equal ones merge.
+			if (!equal && ltl_finite_decision
+				&& (reads_outside_trace<node>(a)
+					|| reads_outside_trace<node>(f))) continue;
 			c.members.emplace_back(a, equal);
 			placed = true;
 			break;
