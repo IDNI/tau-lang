@@ -85,9 +85,11 @@ add_sat_lookback_test(control_input_one_never_forced
 # answer took 4 to 8 minutes in CI and over 15 minutes on lagrange (devel:
 # 2 to 4 s), for `realizable` after the data game's ltl-timeout as for `sat`.
 # Only the TIMEOUT of an optimized build tells the slow answer from the
-# quick one; a Devel build keeps the default timeout.
+# quick one; a Devel build keeps the default timeout. In a Release build on
+# a four-core laptop the two cases below took 66 s and 71 s before the fix,
+# and 0.05 s and 1.1 s after it.
 add_sat_lookback_test(output_800_back_is_quick
-	"sat F(o1[t-800]:bv[1] = 1)" T TIMEOUT 30)
+	"sat F(o1[t-800]:bv[1] = 1)" T TIMEOUT 15)
 # The realizable case prints the UNKNOWN of the LTL stage (ltlsynt or the
 # data game ran past ltl-timeout) before its answer by satisfiability, so
 # UNKNOWN does not fail it; an F, a crash or no answer does.
@@ -95,7 +97,7 @@ set(_sat_lookback_quick_fail
 	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|%1: F")
 add_repl_test(sat_lookback_inputs-realizable_output_800_back_is_quick
 	"set ltl-timeout 1. realizable F(o1[t-800]:bv[1] = 1)" "%1: T[\r\n]"
-	NO_TRACE TIMEOUT 30 FAIL_REGEX "${_sat_lookback_quick_fail}"
+	NO_TRACE TIMEOUT 15 FAIL_REGEX "${_sat_lookback_quick_fail}"
 	REQUIRES ltlsynt bv)
 # Controls: the same at a small lookback (the realizable one is decided by
 # the data game, the sat one through the flag), and an output 20 steps back
