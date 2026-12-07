@@ -4060,6 +4060,7 @@ The general options are the following:
 | --ba-complement    | `program` (default) reads `'`, `\|` and `^` of tau constants as the complement, union and symmetric difference of their sets of programs; `trace` as the negation, disjunction and exclusive or of their specifications |
 | -S, --severity     | severity level (trace/debug/info/error); default `info` |
 | -I, --indenting    | indent formulas in output                               |
+| --print-types      | print the type of every variable and constant that is not `tau`, so that the printed text reads back with the types it has (off by default) |
 | -H, --highlighting | syntax highlighting                                     |
 | -b, --benchmarks   | print benchmarks (enabled by default)                   |
 | -q, --quit         | quit when no input is available (scripted runs)         |
@@ -4403,6 +4404,10 @@ commands. It is off by default.
 
 * `indenting`: Can be on/off. Controls indentation in the output of commands.
 It is off by default.
+
+* `print-types`: Can be on/off. When on, every variable and constant whose
+type is not `tau` is printed with its type (`x:bv[8]^y:bv[8]`), as unsat
+cores always are. It is off by default.
 
 * `charvar`: Can be on/off. Controls usage of character variables in the
 REPL. It is on by default.
