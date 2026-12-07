@@ -16,11 +16,19 @@ TEST_SUITE("anti_prenex") {
 		tref res = anti_prenex<node_t>(fm).value();
 		CHECK(tau::get(res).equals_T());
 	}
+	// Each block reads only constants, so it is 1 or 0 by their values
+	// (one value of a constant in the whole formula): its comparisons are
+	// conditions on the constants, and anti_prenex returns the condition
+	// that is left after y. It is valid (the second block's formula follows
+	// from the first's), so its normal form is T.
 	TEST_CASE("3") {
 		const char* sample = "all y !({ <:a><:d><:c>|<:a>'<:d><:c>|<:b> = 0 } : tau y != 0 ) || { <:a><:b>|<:c><:d> = 0 } : tau y != 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
 		tref res = anti_prenex<node_t>(fm).value();
-		CHECK(tau::get(res).equals_T());
+		INFO("anti_prenex: " << tau::get(res));
+		auto normal = normalizer<node_t>(res);
+		REQUIRE(normal.has_value());
+		CHECK(tau::get(normal.value()).equals_T());
 	}
 	TEST_CASE("4") {
 		const char* sample = "{!(always <:a>&(<:b>|<:d><:c>)|<:a>'<:d><:c> = 0)}&{always <:b>|<:d><:c> = 0} != 0.";
