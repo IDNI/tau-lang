@@ -1721,7 +1721,7 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		// of later steps, so a drop k-1 steps before the current step of
 		// a psi of lookback k >= 2 would have to predict the inputs psi
 		// reads there (`sometimes i1[t] <= i1[t-2]` was refuted so). The
-		// flag is then held up at the steps before its first drop.
+		// flag is then held up before its first possible drop.
 		const int_t lookback = max_st_lookback + aw_lookback;
 		int_t pinned = 1;
 		if (st_lookback >= 2) {
@@ -1734,12 +1734,16 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 			pinned = st_lookback;
 		}
 
-		tref eN0_is_not_zero = tau::build_bf_neq_0(
-			build_out_var_at_n<node>(out, start_time, flag_type));
-		for (int_t j = 1; j < pinned; ++j)
-			eN0_is_not_zero = tau::build_wff_and(eN0_is_not_zero,
-				tau::build_bf_neq_0(build_out_var_at_n<node>(
-					out, start_time + j, flag_type)));
+		// The flag is up at step start_time + pinned - 1, the step the
+		// first instance of the always part (at start_time +
+		// max(lookback, 1), to_unbounded_continuation) reads as eNt_prev.
+		// No instance reads an earlier step of the flag, and from this one
+		// on the rules below govern it, so this one atom holds the flag up
+		// before its first possible drop. An atom for each earlier step
+		// would add nothing but a cost: every step of the run and every
+		// iterate of the fixpoint search would carry them all.
+		tref eN0_is_not_zero = tau::build_bf_neq_0(build_out_var_at_n<node>(
+			out, start_time + pinned - 1, flag_type));
 		tref eNt_is_zero          = tau::build_bf_eq_0(eNt);
 		// tref eNt_is_not_zero      = tau::build_bf_neq_0(eNt);
 		tref eNt_prev_is_zero     = tau::build_bf_eq_0(eNt_prev);
