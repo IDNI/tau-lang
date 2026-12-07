@@ -10,7 +10,9 @@
  * functors for applying rewriting libraries to formulas, together with pipe
  * `operator|` overloads that integrate a library and `repeat_once` into the
  * `tree<node>::traverser` pipeline. `repeat_each` and `repeat_all` can fail
- * on the round cap, so they return a `result` and are called directly.
+ * on the round cap, so they return a `result` and are called directly. Only
+ * tests/unit/test_execution.cpp runs these functors; definitions expand
+ * through `apply_rules_until_repeat` (nso_rr.tmpl.h), under the same caps.
  */
 
 #ifndef __IDNI__TAU__EXECUTION_H__
@@ -92,11 +94,13 @@ struct repeat_each {
 	steps<node, step_t> s; ///< Steps to repeat.
 };
 
-/// Round cap for `repeat_all` and for each step of `repeat_each` — a rewrite
-/// that neither settles nor cycles; 0 = unlimited (the default). A rewriting system given by user definitions
+/// Round cap of a rewrite that neither settles nor cycles: of
+/// `apply_rules_until_repeat` (nso_rr.tmpl.h), the definition expansion that
+/// `nso_rr_apply` runs, and of `repeat_all` and each step of `repeat_each`;
+/// 0 = unlimited (the default). A rewriting system given by user definitions
 /// need not terminate, and a non-terminating one typically *grows* the
-/// formula rather than revisiting an earlier state, so `repeat_all`'s
-/// `visited` cycle check never fires on it — only a bound set here stops it.
+/// formula rather than revisiting an earlier state, so the `visited` cycle
+/// check never fires on it — only a bound set here stops it.
 /// Legitimate definition expansion needs few rounds: a round rewrites every
 /// match at once and applies the whole rule set, so a call chain of depth k
 /// collapses in O(k) rounds at worst. A namespace-level global (not a
@@ -106,8 +110,9 @@ struct repeat_each {
 /// `TAU_MAX_REWRITE_ROUNDS`) or `api::set_max_rewrite_rounds`.
 inline size_t max_rewrite_rounds = 0;
 
-/// Cap on definition expansion passes, both the rounds of `nso_rr_apply` and
-/// the passes of `expand_defs_until_settled`; 0 = unlimited (the default).
+/// Cap on definition expansion passes, both the rounds of
+/// `apply_rules_until_repeat` and the passes of `expand_defs_until_settled`;
+/// 0 = unlimited (the default).
 /// A real definition set settles in a handful of passes — each pass unfolds
 /// every applicable definition at every position at once — and oscillation is
 /// caught by a visited set regardless, so only an ever-growing expansion is
