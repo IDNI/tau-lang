@@ -568,8 +568,8 @@ add_repl_test(solver_cmd-block_condition_no_solution
 	"solve <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "no solution"
 	NO_FAIL_REGEX REQUIRES sbf)
 add_repl_test(solver_cmd-block_condition_chooses_the_constant
-	"solve { <:c>:sbf != 0 }:tau != 0" "<:c>(:[^ ]+)? := "
-	FAIL_REGEX "<:c>(:[^ ]+)? := \\{ 0 \\}|rror" REQUIRES sbf)
+	"solve { <:c>:sbf != 0 }:tau != 0" "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := "
+	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 0 \\}|rror" REQUIRES sbf)
 add_repl_test(run_cmd-block_condition_refuses_the_run
 	"run 2 steps G(o1[t]:sbf = <:c>:sbf && <:c> = 1 && {<:c>:sbf = 0}:tau != 0)"
 	"unsat" NO_FAIL_REGEX REQUIRES sbf)
