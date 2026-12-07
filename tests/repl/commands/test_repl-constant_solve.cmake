@@ -276,9 +276,9 @@ set(_only3 "G(${_v1} < {4}:bv[32]) && F(i2[t]:bv[1] = o2[t]:bv[1] && ${_v1} < <:
 add_repl_test(constant_solve-only_one_value_wins
 	"realizable ${_only3}" "%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
 add_multiline_repl_test(constant_solve-run_takes_the_one_winning_value
-	"<:x> := \\{ 3 \\}:bv\\[32\\][\r\n]"
+	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 3 \\}:bv\\[32\\][\r\n]"
 	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt bv)
 # 5. A constant beside data atoms of four other outputs, after the session
 #    met the sbf names in two orders and with propositions read as atoms:
@@ -294,7 +294,7 @@ foreach(_order "a b c d" "b a c d")
 		string(APPEND _primer "n {${_n}}:sbf.\\n")
 	endforeach()
 	add_multiline_repl_test(constant_solve-same_answer_after_names_${_tag}
-		"<:x> := \\{ b \\}:sbf[\r\n].*<:x2> := 0[\r\n].*<:x3> := 0[\r\n].*<:x4> := 0[\r\n].*<:x5> := 0[\r\n].*%5: T[\r\n]"
+		"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n].*<:x2>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*<:x3>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*<:x4>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*<:x5>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*%5: T[\r\n]"
 		STDIN "${_primer}set ltl-propositions atoms\\nrealizable ${_five}.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%5: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt sbf bv)
@@ -313,9 +313,9 @@ foreach(_w 2 8)
 		set(_goal "{5}:bv[8]")
 	endif()
 	add_multiline_repl_test(constant_solve-run_takes_the_modular_value_bv${_w}
-		"<:x> := 0[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
+		"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
 		STDIN "run 2 steps G(o1[t]:bv[${_w}] > <:x>:bv[${_w}]) && F(o1[t]:bv[${_w}] = ${_goal}).\\nq\\nq\\n"
-		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
 endforeach()
 # CONTROL: a constant of a modular type wider than 8 bits is not read bit by
@@ -341,13 +341,13 @@ add_multiline_repl_test(constant_solve-least_history_entry_texts_come_first
 # 21d224109 crashed (segmentation fault); the named values alone answer.
 set(_qc "G(o1[t]:qlt > {1}:qlt) && G(o2[t]:sbf = <:x>:sbf) && F(o2[t]:sbf = {a}:sbf)")
 add_repl_test(constant_solve-order_stream_beside_a_constant_condition
-	"realizable ${_qc}" "<:x> := \\{ a \\}:sbf[\r\n].*%1: T[\r\n]"
+	"realizable ${_qc}" "<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n].*%1: T[\r\n]"
 	FAIL_REGEX "%1: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	NO_TRACE REQUIRES ltlsynt sbf qlt)
 add_multiline_repl_test(constant_solve-run_order_stream_beside_a_constant_condition
-	"<:x> := \\{ a \\}:sbf[\r\n].*o1\\[1\\] *:= [^\r\n]+[\r\n]"
+	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n].*o1\\[1\\] *:= [^\r\n]+[\r\n]"
 	STDIN "run 2 steps ${_qc}.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x> := .*<:x> := |UNKNOWN|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf qlt)
 # CONTROL: two bv[8] constants, or one read by several streams, are more
 # bits than the code game takes (max_constant_bits in all, one stream):
