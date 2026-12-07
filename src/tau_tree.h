@@ -18,6 +18,7 @@
 #define __IDNI__TAU__TAU_TREE_H__
 
 #include <concepts>
+#include <functional>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -606,6 +607,11 @@ struct
 		// Warn about the bare conjuncts that scope_bare_clauses scopes in
 		// a specification the input states (warn_implicit_always_of_input).
 		bool warn_implicit_always = false;
+		// The tree a REPL history reference that stands as a formula
+		// (`sat (%1) && ...`) stands for, spliced in before type inference
+		// so that it keeps the types it has; nullptr refuses the reference
+		// (the callee reports why). Null: such a reference stays as parsed.
+		const std::function<tref(tref)>* history_lookup = nullptr;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
