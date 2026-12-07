@@ -246,19 +246,6 @@ inline std::string value_count_mismatch(const strings& values,
 	return s;
 }
 
-inline match_result get_nso_rr_and_check(const char* sample,
-	typename node_t::type nt)
-{
-	auto nso_rr = get_nso_rr(sample);
-	if (!nso_rr.has_value())
-		return { false, std::string("the sample does not parse: ")
-			+ sample };
-	auto x = tt(nso_rr.value().main) | nt;
-	return { x.has_value(), "main: "
-		+ printed_or_null(nso_rr.value().main->get())
-		+ "\nexpected a child " + node_t::name(nt) };
-}
-
 inline match_result normalize_and_check(const char* sample,
 	typename node_t::type nt, bool expect_fail = false)
 {
@@ -334,133 +321,11 @@ inline match_result values_matches_any_of(const strings& values,
 	return { true, {} };
 }
 
-/// @brief Conjuncts of @p s, without any leading `always`, sorted.
-inline strings sorted_conjuncts(const std::string& s) {
-	static const std::string always = "always ", sep = " && ";
-	std::string body = s.starts_with(always) ? s.substr(always.size()) : s;
-	strings out;
-	for (size_t p = 0, q; ; p = q + sep.size()) {
-		q = body.find(sep, p);
-		if (q == std::string::npos) { out.push_back(body.substr(p)); break; }
-		out.push_back(body.substr(p, q - p));
-	}
-	std::sort(out.begin(), out.end());
-	return out;
-}
-
-/// @brief `true` when each of @p values carries exactly the conjuncts listed
-/// at its position in @p expected, in any order.
-inline match_result values_match_conjunct_sets(const strings& values,
-	const std::vector<strings>& expected)
-{
-	if (values.size() != expected.size())
-		return { false, value_count_mismatch(values, expected.size()) };
-	for (size_t i = 0; i < values.size(); i++) {
-		strings want = expected[i];
-		std::sort(want.begin(), want.end());
-		if (sorted_conjuncts(values[i]) != want) {
-			DBG(TAU_LOG_TRACE << "conjuncts differ at " << i << ": "
-				<< values[i];)
-			std::string why = "value " + std::to_string(i) + ": "
-				+ values[i] + "\nexpected the conjuncts:";
-			for (const auto& w : want) why += "\n  " + w;
-			return { false, why };
-		}
-	}
-	return { true, {} };
-}
-
-inline strings split_str(const std::string& s, const std::string& sep) {
-	strings parts;
-	size_t pos = 0, next;
-	while ((next = s.find(sep, pos)) != std::string::npos) {
-		parts.push_back(s.substr(pos, next - pos));
-		pos = next + sep.size();
-	}
-	parts.push_back(s.substr(pos));
-	return parts;
-}
-
-// Sorts s's operands, split on sep, and rejoins them with sep. A no-op
-// when s does not contain sep.
-inline std::string sort_join(const std::string& s, const std::string& sep) {
-	strings parts = split_str(s, sep);
-	if (parts.size() < 2) return s;
-	std::sort(parts.begin(), parts.end());
-	std::string result;
-	for (size_t i = 0; i < parts.size(); i++) {
-		if (i) result += sep;
-		result += parts[i];
-	}
-	return result;
-}
-
-// Sorts fm_str's top-level " && " conjuncts, and within each conjunct the
-// space-joined operands of its bf "and" (printed with no operator) on
-// either side of its " = ", so two orderings of the same conjunction
-// compare equal regardless of which of its commutative operators reordered.
-// A leading "always " applies to the whole formula, not to the first
-// conjunct, so it is set aside and restored afterwards. A no-op when
-// fm_str has no " && ".
-inline std::string canonical_conjunct_order(const std::string& fm_str) {
-	static const std::string always_prefix = "always ";
-	static const std::string and_sep = " && ";
-	static const std::string eq_sep = " = ";
-	const bool has_always = fm_str.starts_with(always_prefix);
-	const std::string body = has_always
-		? fm_str.substr(always_prefix.size()) : fm_str;
-	strings conjuncts = split_str(body, and_sep);
-	if (conjuncts.size() < 2) return fm_str;
-	for (auto& conjunct : conjuncts) {
-		strings sides = split_str(conjunct, eq_sep);
-		for (auto& side : sides) side = sort_join(side, " ");
-		std::string rebuilt;
-		for (size_t i = 0; i < sides.size(); i++) {
-			if (i) rebuilt += eq_sep;
-			rebuilt += sides[i];
-		}
-		conjunct = rebuilt;
-	}
-	std::sort(conjuncts.begin(), conjuncts.end());
-	std::string result = has_always ? always_prefix : "";
-	for (size_t i = 0; i < conjuncts.size(); i++) {
-		if (i) result += and_sep;
-		result += conjuncts[i];
-	}
-	return result;
-}
-
-inline match_result matches_to_any_of_canonical_conjuncts(
-	const std::string& fm_str, const strings& expected)
-{
-	const std::string canon = canonical_conjunct_order(fm_str);
-	for (const auto& e : expected)
-		if (canon == canonical_conjunct_order(e))
-			return { true, "actual:   " + fm_str };
-	return { false, "actual:   " + fm_str + expected_lines(expected) };
-}
-
-inline match_result values_matches_any_of_canonical_conjuncts(
-	const strings& values, const std::vector<strings>& expected)
-{
-	if (values.size() != expected.size())
-		return { false, value_count_mismatch(values, expected.size()) };
-	for (size_t i = 0; i < values.size(); i++) {
-		auto m = matches_to_any_of_canonical_conjuncts(values[i],
-			expected[i]);
-		if (!m) return { false, "value " + std::to_string(i) + ":\n"
-			+ m.detail };
-	}
-	return { true, {} };
-}
-
 // ── tree comparison modulo AND/OR commutativity ─────────────────────────────
 //
-// canonical_conjunct_order (above) sorts substrings of the *printed* form,
-// so it only sees a top-level " && " split and nothing where bf_and prints
-// as juxtaposition or "&" (tau_tree_printers.tmpl.h). The helpers below
-// compare the *tree* instead, so they reach commutativity nested at any
-// depth and printed forms with no delimiter at all.
+// The helpers below compare trees, not printed strings, so they reach
+// commutativity nested at any depth, also where bf_and prints as
+// juxtaposition or "&" (tau_tree_printers.tmpl.h).
 
 // True for the associative-commutative Boolean connectives only. Every
 // other operator -- crucially bf_eq, whose operand orientation is meant to
@@ -702,12 +567,6 @@ inline match_result normalize_and_check(const char* sample,
 	const std::string& expected)
 {
 	return normalize_and_check(sample, strings{ expected });
-}
-
-inline match_result matches_bf_mod_and_or_any_of(tref fm,
-	const strings& expected)
-{
-	return matches_mod_and_or_any_of(fm, expected, parse_bf());
 }
 
 // values_matches_any_of, but comparing trees modulo AND/OR order rather
