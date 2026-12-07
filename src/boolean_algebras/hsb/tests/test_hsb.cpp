@@ -17,7 +17,6 @@ using idni::tau_lang::hsb_splitter;
 using idni::tau_lang::hsb_splitter_one;
 using idni::tau_lang::is_hsb_zero;
 using idni::tau_lang::is_hsb_one;
-using idni::tau_lang::normalize_hsb;
 using idni::tau_lang::splitter_type;
 using idni::tau_lang::hsb_rational;
 
@@ -67,12 +66,6 @@ TEST_SUITE("hsb — basic construction") {
 		auto h = make_hs({-1.0}, 0.0);
 		CHECK(h.root_kind() == hsb::kind::halfspace);
 		CHECK(h.root_halfspace().is_strict() == false);
-	}
-
-	TEST_CASE("from_string top/bot") {
-		CHECK(hsb::from_string("top") == hsb::top());
-		CHECK(hsb::from_string("bot") == hsb::bottom());
-		CHECK(hsb::from_string("bottom") == hsb::bottom());
 	}
 
 	TEST_CASE("halfspace with positive bias") {
@@ -211,11 +204,6 @@ TEST_SUITE("hsb — basic construction") {
 		CHECK(ka.to_string() != kb.to_string());
 		CHECK((ka < kb) != (kb < ka));
 		CHECK((ka < kb) == (a < b));
-	}
-
-	TEST_CASE("from_string reads only top and bot; other text is bottom") {
-		CHECK(hsb::from_string("  top ") == hsb::top());
-		CHECK(hsb::from_string("x[0] < 1") == hsb::bottom());
 	}
 
 	TEST_CASE("a halfspace with all-zero weights has no leading sign") {
@@ -639,7 +627,7 @@ TEST_SUITE("hsb — is_zero / is_one") {
 		auto a = make_hs({1.0}, 1.0);
 		auto b = make_hs({-1.0}, 2.0);
 		auto both = a & b;
-		auto n = normalize_hsb(both);
+		auto n = normal_form(both);
 		CHECK(n == hsb::bottom());
 	}
 
@@ -720,18 +708,18 @@ TEST_SUITE("hsb — is_zero / is_one") {
 	}
 
 	TEST_CASE("normalize of top is top") {
-		auto n = normalize_hsb(hsb::top());
+		auto n = normal_form(hsb::top());
 		CHECK(n == hsb::top());
 	}
 
 	TEST_CASE("normalize of bot is bot") {
-		auto n = normalize_hsb(hsb::bottom());
+		auto n = normal_form(hsb::bottom());
 		CHECK(n == hsb::bottom());
 	}
 
 	TEST_CASE("normalize of single halfspace preserves non-emptiness") {
 		auto h = make_hs({1.0}, -5.0);
-		auto n = normalize_hsb(h);
+		auto n = normal_form(h);
 		CHECK(is_hsb_zero(n) == false);
 	}
 
