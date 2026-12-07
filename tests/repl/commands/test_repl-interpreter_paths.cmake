@@ -254,7 +254,7 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 add_multiline_repl_test(interpreter_paths-uconst_constraint_holds_in_outputs
 	"values have no order to choose the least of the others by"
 	STDIN "run 2 steps always o1[t] = <:a> && <:a> != 0.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := |<:a> := |Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "o1\\[0\\] := |<:a>(:[^ ]+)? := |Assertion|Segmentation fault|terminate called")
 
 # Keeping the running goal o2 = 1 beside the update o2 = 3 loses from the
 # values already played, so the goal gives way and o2 is 3 from step 4.
