@@ -219,6 +219,14 @@ bool pack_type_solves_extreme(size_t ba_type) {
 	return out;
 }
 
+/// @brief @p BA gives a hint for a decision left open over a formula:
+/// `tau_undecided_hint(const BA*, const Node*, tref)`, found by
+/// argument-dependent lookup. A named concept, since AGENTS.md keeps a
+/// requires-expression out of a per-element lambda (gcc 13 crashes on it).
+template <typename Node, typename BA>
+concept ba_has_undecided_hint = requires(const BA* ba, const Node* n, tref f) {
+	tau_undecided_hint(ba, n, f); };
+
 /**
  * @brief What to try when a decision over @p fm was left open: the hint of
  * the first type of the pack that has one for @p fm, else empty.
@@ -231,14 +239,22 @@ template <typename Node>
 std::string pack_undecided_hint(tref fm) {
 	std::string out;
 	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (requires(const BA* ba, const Node* n, tref f) {
-			tau_undecided_hint(ba, n, f); })
+		if constexpr (ba_has_undecided_hint<Node, BA>)
 			if (out.empty()) out = tau_undecided_hint(
 				static_cast<const BA*>(nullptr),
 				static_cast<const Node*>(nullptr), fm);
 	});
 	return out;
 }
+
+/// @brief @p BA gives the extreme of several variables in an order of
+/// tuples: `tau_solve_extreme_in_order(const BA*, const Node*, form,
+/// maximum, order)`, found by argument-dependent lookup. A named concept,
+/// for the reason of ba_has_undecided_hint.
+template <typename Node, typename BA, typename Form>
+concept ba_has_solve_extreme_in_order = requires(const BA* ba,
+	const Node* n, Form f, bool m, const trefs& o) {
+	tau_solve_extreme_in_order(ba, n, f, m, o); };
 
 /**
  * @brief Asks the owner of @p ba_type for a greatest or a least model of
@@ -258,9 +274,7 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 	using answer_t = result<std::optional<Solution>>;
 	auto out = pack_owner_apply<Node>(ba_type,
 		[&]<typename BA>() -> std::optional<answer_t> {
-			if constexpr (requires(const BA* ba, const Node* n, Form f,
-				bool m, const trefs& o) {
-					tau_solve_extreme_in_order(ba, n, f, m, o); })
+			if constexpr (ba_has_solve_extreme_in_order<Node, BA, Form>)
 			{
 				using owner_t = typename decltype(
 					tau_solve_extreme_in_order(
@@ -915,6 +929,14 @@ bool pack_type_is_non_aba_omcat(size_t ba_type) {
 		}).value_or(false);
 }
 
+/// @brief @p BA's descriptor reads a bare `0` or `1` of one of its types as
+/// one of its points: `bare_end_point(ba_type, one)`. A named concept, for
+/// the reason of ba_has_undecided_hint.
+template <typename Node, typename BA>
+concept ba_has_bare_end_point = requires(size_t t, bool b) {
+	{ ba_descriptor<BA, Node>::bare_end_point(t, b) }
+		-> std::convertible_to<tref>; };
+
 /**
  * @brief The point a bare `0` (@p one false) or `1` written in a term of
  * @p ba_type stands for, when the type's descriptor reads it as one of its
@@ -925,9 +947,7 @@ template <typename Node>
 tref pack_bare_end_point(size_t ba_type, bool one) {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires(size_t t, bool b) {
-				{ ba_descriptor<BA, Node>::bare_end_point(t, b) }
-					-> std::convertible_to<tref>; })
+			if constexpr (ba_has_bare_end_point<Node, BA>)
 				return ba_descriptor<BA, Node>::bare_end_point(
 					ba_type, one);
 			else return std::optional<tref>{ nullptr };
