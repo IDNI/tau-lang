@@ -901,6 +901,14 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	if (value) {
 		if (reject_unsupported_spec(value)) return;
+		// A run follows infinite traces: a formula read under finite
+		// semantics gets the infinite reading of its reads here, as a
+		// decision gets it when it infers the formula again.
+		if (!ltl_finite_routing()) {
+			auto shifted = shift_forward_references<node>(value);
+			if (!shifted.has_value()) { fail(shifted); return; }
+			value = shifted.value();
+		}
 		TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 		// The tau_spec path resolves the io_vars of LTL and safety
 		// formulas. IN-N5: the definition bodies are conjoined into the
@@ -2343,6 +2351,8 @@ void repl_evaluator<BAs...>::bind_repl_options() {
 		bind("highlighting", repo.bind("highlighting",
 			pretty_printer_highlighting));
 		bind("indenting", repo.bind("indenting", pretty_printer_indenting));
+		bind("print-types", repo.bind("print-types",
+			pretty_printer_all_types));
 	}
 	res.report().print_pending(err);
 }

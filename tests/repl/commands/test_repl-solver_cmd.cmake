@@ -133,15 +133,17 @@ add_repl_test(solver_cmd-qlt-solve-compound_side
 add_repl_test(solver_cmd-qlt-solve-undecided_named
 	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide" NO_FAIL_REGEX)
 # Rationals have no size limit: the point past the greatest long long is a
-# value like any other.
+# value like any other. Each witness is the solver's pick (the first integer
+# past a lower bound, the midpoint of a gap), a function of the input alone;
+# the cases past long long in test_integration-solver-qlt accept any point.
 add_repl_test(solver_cmd-qlt-solve-past_greatest_long_long
-	"solve x:qlt > {9223372036854775807}:qlt." "x := \\{ 9223372036854775808 \\}:qlt")
+	"solve x:qlt > {9223372036854775807}:qlt." "x := \\{ 9223372036854775808 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
 	"solve x:qlt = {0.000000000000000000000000000001}:qlt."
-	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt")
+	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-between_close_reciprocals
 	"solve x:qlt > {1/4000000009}:qlt && x < {1/4000000007}:qlt."
-	"x := \\{ 4000000008/16000000064000000063 \\}:qlt")
+	"x := \\{ 4000000008/16000000064000000063 \\}:qlt[\r\n]")
 # x >= c puts x at or above every point of c.
 add_repl_test(solver_cmd-qlt-solve-gteq_interval
 	"solve x:qlt >= {[0,1]}:qlt && x < {2}:qlt." "x := \\{ 1 \\}:qlt")
