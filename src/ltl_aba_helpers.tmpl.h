@@ -812,19 +812,35 @@ static std::vector<tref> collect_hoist_conjuncts(
 // at every position of its scope (an obligation, as in a G body) or at some
 // (a witness, as in an F body), both read after negations, and whether a
 // temporal operator encloses it. `!G φ = F !φ`, so an operator gives its
-// operands a mode from its own polarity.
+// operands a mode from its own polarity. `alive`: inside an operand of S or
+// T under a decision over finite traces, where a future operator reads only
+// the steps of the trace (see past_operand_ctx).
 struct skel_ctx {
 	bool pos = true;
 	bool univ = true;
 	bool temporal = false;
+	bool alive = false;
 	/// The context under a negation: polarity flipped, mode kept.
-	skel_ctx neg() const { return { !pos, univ, temporal }; }
+	skel_ctx neg() const { return { !pos, univ, temporal, alive }; }
 	/// The context of a temporal operator's operand whose mode at positive
 	/// polarity is @p operand_univ; marks it as under a temporal operator.
 	skel_ctx scope(bool operand_univ) const {
-		return { pos, pos ? operand_univ : !operand_univ, true };
+		return { pos, pos ? operand_univ : !operand_univ, true, alive };
 	}
 };
+
+// The context of an operand of S or T. Over finite traces only the formula
+// part of the skeleton is read through `ltlfilt --from-ltlf`; a tester's
+// transition is appended after it and holds on every step, so a future
+// operator in an operand would read the steps after the end of the trace,
+// where nothing constrains the outputs (`F(O(F(o = 1))) && G(o = 0)` was
+// satisfiable). There each future operator reads only the steps where
+// ltl_alive_prop holds, as ltlfilt writes it; in the formula part, which
+// ltlfilt relativises once more, this changes nothing.
+inline skel_ctx past_operand_ctx(skel_ctx c) {
+	c.alive = c.alive || ltl_finite_decision;
+	return c;
+}
 
 // The skeleton of `n` in context `c`: a wff goes to
 // skeleton_wff_with_testers; any other node is its atom's proposition, or
@@ -1407,27 +1423,35 @@ static result<std::string> skeleton_wff_with_testers(
 		return r.with_value("((" + cp + " & " + then_s + ") | (!" + cn
 			+ " & " + else_s + "))");
 	}
+	// In an operand of S or T over finite traces (c.alive) each future
+	// operator reads the steps of the trace only: the witness of F and U
+	// is alive, the obligation of G, R and W ends with the trace.
 	case tau::wff_always: {
 		TAU_TRY(auto phi, sk(inner.first(), c.scope(true)));
+		if (c.alive) phi = "!" + std::string(ltl_alive_prop) + " | " + phi;
 		return r.with_value("G(" + phi + ")");
 	}
 	case tau::wff_sometimes: {
 		TAU_TRY(auto phi, sk(inner.first(), c.scope(false)));
+		if (c.alive) phi = std::string(ltl_alive_prop) + " & " + phi;
 		return r.with_value("F(" + phi + ")");
 	}
 	case tau::wff_until: {
 		TAU_TRY(auto phi, sk(inner.first(), c.scope(true)));
 		TAU_TRY(auto psi, sk(inner.second(), c.scope(false)));
+		if (c.alive) psi = "(" + std::string(ltl_alive_prop) + " & " + psi + ")";
 		return r.with_value("(" + phi + " U " + psi + ")");
 	}
 	case tau::wff_release: {
 		TAU_TRY(auto phi, sk(inner.first(), c.scope(false)));
 		TAU_TRY(auto psi, sk(inner.second(), c.scope(true)));
+		if (c.alive) psi = "(!" + std::string(ltl_alive_prop) + " | " + psi + ")";
 		return r.with_value("(" + phi + " R " + psi + ")");
 	}
 	case tau::wff_weak_until: {
 		TAU_TRY(auto phi, sk(inner.first(), c.scope(true)));
 		TAU_TRY(auto psi, sk(inner.second(), c.scope(false)));
+		if (c.alive) psi = "(!" + std::string(ltl_alive_prop) + " | " + psi + ")";
 		return r.with_value("(" + phi + " W " + psi + ")");
 	}
 
@@ -1446,8 +1470,8 @@ static result<std::string> skeleton_wff_with_testers(
 	// φ S ψ needs a ψ witness and φ at every step after it; φ T ψ, its
 	// dual, needs ψ at every step back to a φ witness.
 	case tau::wff_since: {
-		TAU_TRY(auto phi_skel, sk(inner.first(), c.scope(true)));
-		TAU_TRY(auto psi_skel, sk(inner.second(), c.scope(false)));
+		TAU_TRY(auto phi_skel, sk(inner.first(), past_operand_ctx(c.scope(true))));
+		TAU_TRY(auto psi_skel, sk(inner.second(), past_operand_ctx(c.scope(false))));
 		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, false);
 		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, true);
 		std::string svar = "__past_s" + std::to_string(testers.size());
@@ -1460,8 +1484,8 @@ static result<std::string> skeleton_wff_with_testers(
 	}
 	case tau::wff_trigger: {
 		// φ T ψ = ¬(¬φ S ¬ψ)
-		TAU_TRY(auto phi_skel, sk(inner.first(), c.scope(false)));
-		TAU_TRY(auto psi_skel, sk(inner.second(), c.scope(true)));
+		TAU_TRY(auto phi_skel, sk(inner.first(), past_operand_ctx(c.scope(false))));
+		TAU_TRY(auto psi_skel, sk(inner.second(), past_operand_ctx(c.scope(true))));
 		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, true);
 		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, false);
 		std::string svar = "__past_t" + std::to_string(testers.size());
