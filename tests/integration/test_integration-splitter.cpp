@@ -310,24 +310,69 @@ TEST_SUITE("Tau_splitter_coeff") {
 	}
 }
 
+// Every case of this suite that tests the bad splitter of a tau formula, and
+// "a bare conjunct beside an always clause is passed over" below, fails on
+// devel 8a7fdf73c: none is a control (run of 6 December 2026, eSc1).
 TEST_SUITE("Tau_splitter_uniter_const") {
 	TEST_CASE("Tau_splitter_tau_uniter_const") {
 		const char *src = "<:split1> = 0.";
 		auto [fm, s] = get_nso_rr_tau_splitter(src, splitter_type::upper, true);
 		CHECK(fm != nullptr);
 		CHECK(s != nullptr);
-		// The minted uconst's exact numeral depends on how many other
-		// "split"-family constants earlier test cases in this same process
-		// already minted (get_new_uninterpreted_constant's numbering is a
-		// process-wide floor, normalizer.tmpl.h) -- pin the shape, not the
-		// number.
+		// The bad splitter conjoins a test of an output stream the
+		// formula does not read, never a fresh uninterpreted constant: a
+		// constant is one value of the signature, and a test of it holds
+		// of every program or of none.
 		auto s_str = tau::get(s).to_str();
-		CHECK(s_str.starts_with("<:split1> = 0 && <:split"));
-		CHECK(s_str.ends_with("> != 0"));
+		CHECK(s_str.starts_with("<:split1> = 0 && o__split1[t]"));
 		trefs names = tau::get(s).select_top(is<node_t, tau::uconst_name>);
-		REQUIRE(names.size() == 2);
+		REQUIRE(names.size() == 1);
 		CHECK(tau::get(names[0]).get_string() == ":split1");
-		CHECK(tau::get(names[1]).get_string() != ":split1");
+	}
+
+	// Astra's s2: the untouched `F p` of the old one-part placement covered
+	// every model of the guarded `G p`. Fails on devel, which placed the
+	// constant in that one part (the split implies the original back).
+	TEST_CASE("bad splitter strictly narrows an eventually clause covering an always clause") {
+		auto [original, split] = get_nso_rr_tau_splitter(
+			"(G o1[t]:sbf = 0) || (F o1[t]:sbf = 0).", splitter_type::bad);
+		REQUIRE(original != nullptr);
+		REQUIRE(split != nullptr);
+		CHECK(sat_or_fail(split));
+		CHECK(is_tau_impl<node_t>(split, original).value());
+		CHECK_FALSE(is_tau_impl<node_t>(original, split).value());
+	}
+
+	// Over finite traces this clause ends at step 0, before its always part
+	// starts; a guard that is an always part of its own would share that
+	// warm-up and leave the set as it is. The guard is an obligation at
+	// step 0. Fails on devel (the constant went inside the always part) and
+	// on a9b00e158 (an always guard): the original implies the split.
+	TEST_CASE("bad splitter over finite traces of a clause that ends at step 0") {
+		const std::string saved = ltl_semantics_param;
+		ltl_semantics_param = "finite";
+		auto [original, split] = get_nso_rr_tau_splitter(
+			"G(o1[t-1]:sbf != o1[t]:sbf && [t = 0]).", splitter_type::bad);
+		REQUIRE(original != nullptr);
+		REQUIRE(split != nullptr);
+		CHECK(sat_or_fail(split));
+		CHECK(is_tau_impl<node_t>(split, original).value());
+		CHECK_FALSE(is_tau_impl<node_t>(original, split).value());
+		ltl_semantics_param = saved;
+	}
+
+	// The bad splitter guards the whole clause: guarding only its first
+	// disjunct gives the clause again when the other disjunct holds on
+	// every model of it (here o1 and o2 are 0 and kept). Fails on devel and
+	// on e5315aa5a, which both guarded the first disjunct.
+	TEST_CASE("bad splitter of a clause whose second disjunct always holds") {
+		const char *src = "always (o2[0]:sbf = 0 && o1[t]:sbf = "
+			"o1[t-1]:sbf && o1[0]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf "
+			"&& (o1[t-1]:sbf = 0 || o2[t-1]:sbf = 0)).";
+		auto [fm, s] = get_nso_rr_tau_splitter(src, splitter_type::bad, true);
+		CHECK(fm != nullptr);
+		CHECK(s != nullptr);
+		CHECK(is_splitter<bas_pack>(fm, s, fm).value());
 	}
 
 	// Regression: the temporal single-clause bad-splitter fallback
@@ -358,6 +403,34 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		std::set<std::string> unique_names;
 		for (tref n : names) unique_names.insert(tau::get(n).get_string());
 		CHECK(names.size() == unique_names.size());
+		// and the stream it tests is none the formula reads anywhere
+		CHECK(names.size() == 1);
+		CHECK(tau::get(s).to_str().find("o__split1[t]") != std::string::npos);
+	}
+
+	// The split stream is the least o__split<n> the formula does not read:
+	// a formula that reads o__split1 is split by o__split2.
+	TEST_CASE("bad splitter takes the least split stream the formula does not read") {
+		auto [fm, s] = get_nso_rr_tau_splitter(
+			"G o__split1[t]:sbf = 0.", splitter_type::bad);
+		REQUIRE(fm != nullptr);
+		REQUIRE(s != nullptr);
+		const std::string s_str = tau::get(s).to_str();
+		CHECK(s_str.find("o__split2[t]:tau = 0") != std::string::npos);
+		CHECK(s_str.find("o__split1[t]:tau") == std::string::npos);
+	}
+
+	// A nested tau constant is read back in the same type scope, so the
+	// streams it reads count too: o__split1 is taken inside it.
+	TEST_CASE("bad splitter counts the streams of a nested tau constant") {
+		auto [fm, s] = get_nso_rr_tau_splitter(
+			"G o2[t]:tau = {G o__split1[t]:sbf = 0}:tau.",
+			splitter_type::bad);
+		REQUIRE(fm != nullptr);
+		REQUIRE(s != nullptr);
+		const std::string s_str = tau::get(s).to_str();
+		CHECK(s_str.find("o__split2[t]:tau = 0") != std::string::npos);
+		CHECK(s_str.find("o__split1[t]:tau") == std::string::npos);
 	}
 }
 
@@ -405,9 +478,12 @@ TEST_SUITE("Tau_splitter clause paths") {
 		CHECK( tau::get(s).find_top(is<node_t, tau::wff_or>) == nullptr );
 	}
 
-	// The atomic conjunct is not temporal-wrapped and is passed over; the
-	// always conjunct carries the split. A spec cannot spell an unscoped
-	// atom, so the clause is assembled directly.
+	// The atomic conjunct is not temporal-wrapped and is passed over; no
+	// clause splits, and the guard is a new always conjunct on the complete
+	// formula (over infinite traces an always part), beside the bare
+	// conjunct and the always clause, both kept.
+	// A spec cannot spell an unscoped atom, so the clause is assembled
+	// directly.
 	TEST_CASE("a bare conjunct beside an always clause is passed over") {
 		auto nso_rr = get_nso_rr("G o1[t] = 0.");
 		REQUIRE( nso_rr.has_value() );
@@ -421,18 +497,19 @@ TEST_SUITE("Tau_splitter clause paths") {
 		tref s = s_r.value();
 		REQUIRE( s != nullptr );
 		CHECK( tau::get(s) != tau::get(fm) );
+		CHECK( is_tau_impl<node_t>(s, fm).value() );
 		trefs conjs = get_cnf_wff_clauses<node_t>(s);
-		REQUIRE( conjs.size() == 2 );
-		bool kept_bare = false, split_aw = false;
+		bool kept_bare = false, kept_aw = false, guard = false;
 		for (tref c : conjs) {
 			if (tau::get(c) == tau::get(bare)) kept_bare = true;
-			else if (is_child<node_t>(c, tau::wff_always)) {
-				split_aw = tau::get(c) != tau::get(aw);
-				CHECK( is_tau_impl<node_t>(c, aw).value() );
-			}
+			else if (tau::get(c) == tau::get(aw)) kept_aw = true;
+			else if (is_child<node_t>(c, tau::wff_always)) guard =
+				tau::get(c).to_str().find("o__split1[t]")
+					!= std::string::npos;
 		}
 		CHECK( kept_bare );
-		CHECK( split_aw );
+		CHECK( kept_aw );
+		CHECK( guard );
 	}
 
 	// Every clause reports a bad splitter when bad is asked for, so the
