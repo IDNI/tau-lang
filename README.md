@@ -1416,7 +1416,7 @@ are counted as they grow, and what a command adds is never less than what it
 adds to them. When a data game decides a verdict, its BDD over codes holds
 at most 8,388,608 nodes, and its codes tabulate at most 4096 value
 combinations for one comparison, as before; past either the game is played
-on formulas instead, which changes the route and never the answer. Under a
+on formulas instead, a change of route that never ends the game. Under a
 memory limit that leaves less room the table is smaller, and if the formulas
 then leave the game undecided the answer is `memory limit reached`. The game
 a program plays (`compile`) has no such bound: only the limits end it. Under
