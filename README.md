@@ -1415,12 +1415,14 @@ On every platform the tables tau sizes itself, the BDDs and the tree store,
 are counted as they grow, and what a command adds is never less than what it
 adds to them. Under a memory limit the BDD of a data game is sized from the
 memory left, and a game whose codes do not fit answers `memory limit
-reached`. Under either limit a bitvector question that needs a bound (one
-with quantifiers, or nonlinear) is decided in a process of its own, so that
-the limit can stop it, where tau can start one (not in WebAssembly). cvc5 in
-tau's own process cannot be stopped: a question it decides there, and the
-model of a satisfiable one, are checked against the limits only when it
-answers.
+reached`. Under either limit every bitvector question cvc5 decides runs in a
+process of its own, so that the limit can stop it, where tau can start one
+(not in WebAssembly); a question with neither quantifiers nor products can
+take as long as any. cvc5 in tau's own process cannot be stopped: a question
+it decides there, and the model of a satisfiable one (solved again in tau's
+process once its own process has answered), are checked against the limits
+only when it answers. The time tau takes to read a command, before the
+command starts, is not counted.
 
 ```bash
 tau --time-limit 60 --memory-limit 4096 -e "realizable G (F (o1[t] = i1[t]))."
@@ -1433,6 +1435,9 @@ These options of earlier versions are gone, and a name of them is an unknown
 option: `ltl-timeout` (and its `-T`), `ltl-closed-regions-timeout`,
 `ltl-data-game-max-nodes`, `ltl-data-game-max-memo` and
 `ltl-data-game-max-combinations`. The two limits bound what they bounded.
+A data game still tabulates at most 4096 value combinations for one
+comparison, the old default; past them it decides that comparison on
+formulas, a choice of method rather than a limit.
 `bv-solve-timeout` and `compile-build-timeout` stay, each the bound of its own
 part of a command.
 

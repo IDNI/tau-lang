@@ -1209,8 +1209,8 @@ struct code_regions {
 
 	// A comparison over streams whose codes are their values, tabulated by
 	// substituting each combination of values and normalizing; nullopt
-	// when the combinations outnumber what a size_t counts. The limits of
-	// the command bound the tabulation, as any other work.
+	// past data_game_tabulate_max combinations, where the game takes
+	// formula regions instead.
 	std::optional<region> tabulate(tref cmp) {
 		if (auto vs = tau::get(cmp).select_top(is_child<node, tau::io_var>);
 			!vs.empty() && !w.streams[w.index.at(get_var_name<node>(vs[0]))]
@@ -1230,7 +1230,7 @@ struct code_regions {
 			else for (const auto& e : w.streams[s].values)
 				x.values.push_back(e->get());
 			if (x.values.empty()) return std::nullopt;
-			if (combinations > SIZE_MAX / x.values.size())
+			if (combinations > data_game_tabulate_max / x.values.size())
 				return std::nullopt;
 			combinations *= x.values.size();
 			vars.push_back(std::move(x));
