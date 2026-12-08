@@ -397,6 +397,39 @@ add_repl_test(run_cmd-ltl_aba_execution-g10_05_sbf_gf_6steps
 	"o1:sbf := out console. run 6 steps G (F (o1[t]:sbf = {X & Y}:sbf))."
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
 
+# A shift by a variable amount is computed at the width of its atom and may
+# wrap there (README, the caveats of widening): at one bit i1 << i1 is 0 for
+# i1 = 1, so o1 is 0. The interpreter replaced i1 by its value and normalized
+# again: the shift, now by a literal, was widened to two bits, where 1 << 1
+# is 2, and o1 came out 1.
+add_multiline_repl_test(run_cmd-bv_widened_variable_shift_keeps_its_width
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (i1[t]:bv[1] << i1[t]:bv[1] = 0))\\n1\\nq\\n")
+add_multiline_repl_test(run_cmd-bv_modular_variable_shift
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening=false REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (i1[t]:bv[1] << i1[t]:bv[1] = 0))\\n1\\nq\\n")
+# The same for a subtraction that goes below 0, which wraps at the width of
+# its atom: 16 bits here, where (0 - 3) + 1 is 65534, the value of the right
+# side, so the comparison holds and o1 is 0. With every input replaced by its
+# value no cast was left in the atom, and a second pass widened it to 17
+# bits, where 131070 <= 65534 is false.
+set(_wrapped_sub "(i1[t]:bv[8] - i2[t]:bv[8]) + i3[t]:bv[8] <= ((i4[t]:bv[8] << {8}:bv[8]) | i5[t]:bv[8])")
+add_multiline_repl_test(run_cmd-bv_widened_subtraction_keeps_its_width
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n1\\n255\\n254\\nq\\n")
+# modular: (0 - 3) + 1 = 254 at 8 bits, and 255 << 8 is 0, so 254 <= 254
+add_multiline_repl_test(run_cmd-bv_modular_subtraction
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening=false REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n1\\n255\\n254\\nq\\n")
+
 # Group 11: bv G constant outputs (the 4-step G(o1 = {#b10110101}) run is
 #   strategy_exec-exec_bv_01, size-only; do NOT assert 181, see the note in
 #   the section comment above) ──
