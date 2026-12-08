@@ -87,6 +87,7 @@ set(TESTS
 	ocltl_types
 	rr
 	self_check_routes
+	refuses_like_run
 	product_ba
 	tau_bdd
 	tau_diagnostics
