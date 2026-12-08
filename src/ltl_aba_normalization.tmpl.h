@@ -2030,7 +2030,7 @@ static result<void> add_consistency_constraints(
 // && c(v)), whose x[k] = v the step counter latches. Over infinite traces
 // both readings decide alike: a wider one reads its held copy, and its
 // clause is delayed with each past operator kept to the steps it read
-// (keep_past_ranges).
+// (keep_past_ranges). Over finite traces that clause is refused.
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
 static result<tref> hold_fixed_steps_beside_relative(tref fm) {

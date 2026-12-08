@@ -4,6 +4,7 @@
 
 #include "tau_tree.h"
 #include "definitions.h"
+#include "ltl_aba_limits.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "extractors"
@@ -1586,6 +1587,19 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		const bool aw = is_always(c);
 		const int_t delta = aw ? always_ahead : ahead(c);
 		if (delta == 0) continue;
+		// Over finite traces the delayed clause asks nothing at the steps
+		// the trace may end within, which drops obligations of the steps
+		// before them, such as a since that holds at step 0. A clause with
+		// since or trigger is refused there, as it was.
+		if ((ltl_finite_decision || ltl_finite_routing())
+			&& tau::get(c).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.child_is(tau::wff_since)
+					|| t.child_is(tau::wff_trigger); }))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported over finite traces",
+				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 		// The delay would choose the path of an E after the environment
 		// gave the input of the step it is delayed to. With no input the
 		// tree is one path, so the delay keeps the meaning.
