@@ -128,6 +128,7 @@ include(test_repl-blasting_equiv.cmake)
 
 # LTL strategy execution
 include(test_repl-strategy_exec.cmake)
+include(test_repl-ltl_run_past_over_future.cmake)
 
 # CLI entry points of the tau executable itself (not REPL commands):
 # --version, the interactive REPL loop, and the specification-file path.
