@@ -114,17 +114,8 @@ get bv-max-width
 # table says otherwise, and get shows each default. They exist because several
 # procedures search rather than compute: a search that does not converge is better cut off loudly than
 # left running. Reaching a budget is a bound on the search, never an answer
-# about the input. Every budget has a command line twin (--max-fixpoint-steps,
-# --max-enum-steps, ... -- see the README).
-
-# max-fixpoint-steps caps the temporal-normalization fixpoint search behind the
-# decision procedures of demo_1.5. A specification with lookback 2 needs at
-# least 2 steps, so a cap of 1 makes that phase give up, and sat reports that
-# it could not decide the specification:
-
-set max-fixpoint-steps 1
-sat always o1[t] = o1[t-2]
-set max-fixpoint-steps 500
+# about the input. Every budget has a command line twin (--max-enum-steps,
+# --max-def-passes, ... -- see the README).
 
 # max-enum-steps caps the fixpoint enumeration of recurrence relations (demo_1.3).
 # The function below alternates 0, 1, 0, ... forever; its loop is only
@@ -159,7 +150,6 @@ set max-def-passes 0
 # block-max-splits, block-max-rounds, bv-blastdepth and block-squeeze-cap bound
 # anti-prenexing, cqe-max-clauses bounds complete quantifier elimination,
 # max-simplify-rounds and max-rewrite-rounds bound rewriting,
-# max-flag-search-steps bounds the eventual-flag search of satisfiability,
 # max-probe-steps bounds the untyped probe that tells a type-blocked recurrence
 # rule from an uninterpreted one, bv-case-split-max-tests bounds the bitvector
 # case split, ba-decision-pins pins decided tau-algebra rows across the step

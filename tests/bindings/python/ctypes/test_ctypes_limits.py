@@ -12,7 +12,7 @@ import tau_lang as tau
 
 def test_count_limits_round_trip():
 	names = tau.limit_names()
-	for expected in ("max_fixpoint_steps", "ltl_hoa_max_states",
+	for expected in ("time_limit", "ltl_hoa_max_states",
 			"ltl_mealy_max_states", "compile_max_table_edges",
 			"bf_dependence_max_nodes", "ltl_max_observations",
 			"ltl_strategy_max_states"):
@@ -24,10 +24,10 @@ def test_count_limits_round_trip():
 		tau.set_limit(name, saved)
 		assert tau.get_limit(name) == saved, name
 	# the per-name spelling of the nanobind module
-	tau.set_max_fixpoint_steps(9)
-	assert tau.get_max_fixpoint_steps() == 9
-	tau.set_max_fixpoint_steps(500)
-	assert tau.get_max_fixpoint_steps() == 500
+	tau.set_time_limit(9)
+	assert tau.get_time_limit() == 9
+	tau.set_time_limit(0)
+	assert tau.get_time_limit() == 0
 
 def test_unknown_limit_is_refused():
 	for call in (lambda: tau.set_limit("no_such_limit", 1),
@@ -56,12 +56,12 @@ def test_other_limits_round_trip():
 
 def test_options_round_trip():
 	names = tau.option_names()
-	for expected in ("max-fixpoint-steps", "ltl-parameters",
+	for expected in ("time-limit", "ltl-parameters",
 			"ltl-propositions", "ba-complement"):
 		assert expected in names, f"{expected} missing from {names}"
-	assert tau.set_option("max-fixpoint-steps", "9") == "9"
-	assert tau.get_limit("max_fixpoint_steps") == 9
-	assert tau.set_option("max-fixpoint-steps", "500") == "500"
+	assert tau.set_option("time-limit", "9") == "9"
+	assert tau.get_limit("time_limit") == 9
+	assert tau.set_option("time-limit", "0") == "0"
 	for name, text in (("ltl-parameters", "universal"),
 			("ltl-propositions", "atoms"), ("ba-complement", "trace")):
 		saved = tau.get_option(name)

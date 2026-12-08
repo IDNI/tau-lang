@@ -1301,10 +1301,10 @@ TEST_SUITE("satisfiability argument guards and limits") {
 			code::unsupported_operation) );
 	}
 
-	// The delay chain needs at least four unrolling steps (see
-	// find_fixpoint_chi above), so a cap of two gives up with an error
-	// instead of a partial continuation.
-	TEST_CASE("find_fixpoint_chi gives up at the fixpoint step limit") {
+	// The delay chain needs more than two unrolling steps (see
+	// find_fixpoint_chi above); the search has no step cap and reaches
+	// the fixpoint.
+	TEST_CASE("find_fixpoint_chi takes the steps its fixpoint needs") {
 		tref chi_base = spec_always_body("always (o2[t] = o1[t-1] && "
 			"o3[t] = o2[t-1] && o4[t] = o3[t-1]).");
 		tref st = spec_always_body("always o4[t] = 1.");
@@ -1312,14 +1312,13 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		REQUIRE( st != nullptr );
 		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
 		std::set<std::pair<std::string, int_t>> initials;
-		const size_t saved = max_fixpoint_steps;
-		max_fixpoint_steps = 2;
 		auto weakened = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
 			initials, 1);
-		max_fixpoint_steps = saved;
-		CHECK( rejected_with(weakened, code::solver_error) );
+		REQUIRE( weakened.has_value() );
+		CHECK( weakened.value().second > 2 );
+		CHECK( !tau::get(weakened.value().first).equals_F() );
 		// without a target the continuation strengthens instead, and the
-		// chain still reaches its fixpoint within the default cap
+		// chain reaches its fixpoint too
 		auto plain = find_fixpoint_chi<node_t>(chi_base, tau::_T(), io_vars,
 			initials, 1);
 		REQUIRE( plain.has_value() );
