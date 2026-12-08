@@ -38,9 +38,11 @@ add_repl_test(set_cmd-status_equals "set status = off" "status: *false")
 
 # LTL(ABA) synthesis knobs: get shows the effective value, set round-trips
 # through the api setter, an unknown algorithm letter is rejected.
-add_repl_test(get_cmd-ltl_timeout        "get ltl-timeout"        "ltl-timeout: *60")
-add_repl_test(set_cmd-ltl_timeout        "set ltl-timeout 7"      "ltl-timeout: *7")
-add_repl_test(set_cmd-ltl_timeout_off    "set ltl-timeout 0"      "ltl-timeout: *0")
+add_repl_test(get_cmd-time_limit         "get time-limit"         "time-limit: *0")
+add_repl_test(set_cmd-time_limit         "set time-limit 7"       "time-limit: *7")
+add_repl_test(set_cmd-time_limit_off     "set time-limit 0"       "time-limit: *0")
+add_repl_test(get_cmd-memory_limit       "get memory-limit"       "memory-limit: *0")
+add_repl_test(set_cmd-memory_limit       "set memory-limit 2048"  "memory-limit: *2048")
 add_repl_test(get_cmd-ltl_alg            "get ltl-alg"            "ltl-alg: *auto")
 add_repl_test(set_cmd-ltl_alg_b          "set ltl-alg B"          "ltl-alg: *B")
 add_repl_test(set_cmd-ltl_alg_lowercase  "set ltl-alg d"          "ltl-alg: *D")
@@ -56,7 +58,9 @@ add_repl_test(set_cmd-ltl_ctl_star_tableau_max_states
 	"set ltl-ctl-star-tableau-max-states 0" "ltl-ctl-star-tableau-max-states: *0")
 add_repl_test(get_cmd-ltl_guard_max_cubes  "get ltl-guard-max-cubes"  "ltl-guard-max-cubes: *512")
 add_repl_test(set_cmd-ltl_guard_max_cubes  "set ltl-guard-max-cubes 9" "ltl-guard-max-cubes: *9")
-add_repl_test(help_set_lists_ltl_options "help set" "ltl-timeout")
+add_repl_test(help_set_lists_ltl_options "help set" "ltl-alg")
+add_repl_test(help_set_lists_time_limit "help set" "time-limit")
+add_repl_test(help_set_lists_memory_limit "help set" "memory-limit")
 
 # The semantic pointwise-revision fallback is a Boolean option like factoring:
 # get/set/enable/disable/toggle all reach the same library switch.
@@ -79,24 +83,27 @@ add_repl_test(set_cmd-ltl_refinement_rounds  "set ltl-refinement-rounds 3"  "ltl
 add_repl_test(set_cmd-ltl_refinement_rounds_unlimited "set ltl-refinement-rounds 0" "ltl-refinement-rounds: *0")
 add_repl_test(get_cmd-ltl_window_max_paths    "get ltl-window-max-paths"      "ltl-window-max-paths: *4096")
 add_repl_test(set_cmd-ltl_window_max_paths    "set ltl-window-max-paths 12"   "ltl-window-max-paths: *12")
-add_repl_test(get_cmd-ltl_data_game_max_nodes  "get ltl-data-game-max-nodes"    "ltl-data-game-max-nodes: *8388608")
-add_repl_test(set_cmd-ltl_data_game_max_nodes  "set ltl-data-game-max-nodes 12" "ltl-data-game-max-nodes: *12")
-add_repl_test(set_cmd-ltl_data_game_max_nodes_unlimited "set ltl-data-game-max-nodes 0" "ltl-data-game-max-nodes: *0")
-add_repl_test(get_cmd-ltl_data_game_max_memo   "get ltl-data-game-max-memo"     "ltl-data-game-max-memo: *33554432")
-add_repl_test(set_cmd-ltl_data_game_max_memo   "set ltl-data-game-max-memo 12"  "ltl-data-game-max-memo: *12")
-add_repl_test(set_cmd-ltl_data_game_max_memo_unlimited "set ltl-data-game-max-memo 0" "ltl-data-game-max-memo: *0")
-add_repl_test(help_set_lists_ltl_data_game_max_nodes "help set" "ltl-data-game-max-nodes")
-add_repl_test(help_set_lists_ltl_data_game_max_memo  "help set" "ltl-data-game-max-memo")
 # Promoted from header constants: the default each shipped with, a set that
 # reads back, and the listing in `help set`.
-add_repl_test(get_cmd-ltl_data_game_max_combinations "get ltl-data-game-max-combinations" "ltl-data-game-max-combinations: *4096")
-add_repl_test(set_cmd-ltl_data_game_max_combinations "set ltl-data-game-max-combinations 12" "ltl-data-game-max-combinations: *12")
-add_repl_test(set_cmd-ltl_data_game_max_combinations_unlimited "set ltl-data-game-max-combinations 0" "ltl-data-game-max-combinations: *0")
 add_repl_test(get_cmd-ltl_max_observations "get ltl-max-observations" "ltl-max-observations: *8")
 add_repl_test(set_cmd-ltl_max_observations "set ltl-max-observations 3" "ltl-max-observations: *3")
 add_repl_test(set_cmd-ltl_max_observations_clamps "set ltl-max-observations 99" "ltl-max-observations: *30")
 add_repl_test(set_cmd-ltl_max_observations_zero_is_the_cap "set ltl-max-observations 0" "ltl-max-observations: *30")
-add_repl_test(set_cmd-ltl_timeout_clamps "set ltl-timeout 999999" "ltl-timeout: *86400")
+add_repl_test(set_cmd-time_limit_clamps "set time-limit 99999999" "time-limit: *31622400")
+# The options the two limits replace are gone: each is an unknown option,
+# in the REPL as on the command line.
+foreach(_opt ltl-timeout ltl-closed-regions-timeout ltl-data-game-max-nodes
+		ltl-data-game-max-memo ltl-data-game-max-combinations)
+	add_repl_test(get_cmd-${_opt}_is_unknown
+		"get ${_opt}" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_repl_test(set_cmd-${_opt}_is_unknown
+		"set ${_opt} 1" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_raw_repl_test(cli-${_opt}_is_unknown
+		"out=$(${TAU_RUN} --${_opt} 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+		"exit=[1-9].*${_opt}" NO_FAIL_REGEX)
+	add_raw_repl_test(help_set_does_not_list_${_opt}
+		"${TAU_RUN} -e 'help set'" "time-limit" FAIL_REGEX "${_opt}")
+endforeach()
 add_repl_test(get_cmd-ltl_parameters "get ltl-parameters" "ltl-parameters: *existential")
 add_repl_test(set_cmd-ltl_parameters "set ltl-parameters universal" "ltl-parameters: *universal")
 add_repl_test(set_cmd-ltl_parameters_bad_word "set ltl-parameters sometimes"
@@ -134,7 +141,7 @@ add_repl_test(get_cmd-bv_bitblast_max_width "get bv-bitblast-max-width" "bv-bitb
 add_repl_test(set_cmd-bv_bitblast_max_width "set bv-bitblast-max-width 8" "bv-bitblast-max-width: *8")
 add_repl_test(get_cmd-bv_bitblast_qf_max_nodes "get bv-bitblast-qf-max-nodes" "bv-bitblast-qf-max-nodes: *16384")
 add_repl_test(set_cmd-bv_bitblast_qf_max_nodes "set bv-bitblast-qf-max-nodes 0" "bv-bitblast-qf-max-nodes: *0")
-foreach(opt ltl-data-game-max-combinations ltl-max-observations
+foreach(opt ltl-max-observations
 		ltl-mealy-max-states ltl-mealy-max-edges compile-max-table-edges
 		compile-build-timeout bf-dependence-max-nodes log-max-nodes)
 	add_repl_test(help_set_lists_${opt} "help set" "${opt}")

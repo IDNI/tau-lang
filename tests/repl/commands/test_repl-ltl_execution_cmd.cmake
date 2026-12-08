@@ -11,7 +11,7 @@ function(add_ltl_run_test name input pass fail)
 	# The helper gates on PACK for a bv[N] annotation in a pack without that
 	# algebra, and on LTLSYNT because `run` needs the synthesized strategy.
 	add_multiline_repl_test(ltl_execution-${name} "${pass}"
-		STDIN "${input}" FAIL_REGEX "${fail}" REQUIRES ltlsynt)
+		STDIN "${input}" FAIL_REGEX "${fail}" REQUIRES ltlsynt ${ARGN})
 endfunction()
 
 # the strategy takes its initial transition once: o2 alternates from step 0
@@ -160,9 +160,10 @@ add_ltl_run_test(data_game_strategy_revision_safety_formula
 # encoding keeps it out of the transitions, so an update that drops the
 # machine keeps the definition of u, and a second update is still read
 add_ltl_run_test(mealy_strategy_revision_keeps_update_stream
-	"set ltl-data-game-max-nodes 1\\nrun (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).\\nF.\\nF.\\nalways o1[t]:sbf = 1.\\nF.\\nalways o3[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
+	"run (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).\\nF.\\nF.\\nalways o1[t]:sbf = 1.\\nF.\\nalways o3[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*u\\[t\\][^\n]*\n.*Updated specification[^\n]*u\\[t\\][^\n]*o3\\[t\\][^\n]*\n.*o3\\[5\\] := 1"
-	"cannot follow|unsat|no strategy")
+	"cannot follow|unsat|no strategy"
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
 # A qlt stream holds one point of the order at each step: every run below
 # prints rationals, never the type's 0 or 1 (bot, top) or an interval.

@@ -299,8 +299,11 @@ int main(int argc, char** argv) {
 			std::string dir = !out_dir.empty() ? out_dir
 				: (spec_file == "-" ? "a.build" : spec_file + ".build");
 			TAU_LOG_INFO << "tau " << cmd << ": " << spec_file;
-			auto res = gen_spec<node_t>(src, dir, "program", cmd,
-				repo.get<bool>("machine"));
+			// the generation of each spec is one command under the limits
+			auto res = within_limits([&] {
+				return gen_spec<node_t>(src, dir, "program", cmd,
+					repo.get<bool>("machine"));
+			});
 			if (!res.has_value()) {
 				res.print();
 				return 1;
@@ -421,10 +424,14 @@ int main(int argc, char** argv) {
 			configure_args.push_back(g);
 		}
 		TAU_LOG_INFO << "tau compile: " << spec_file;
-		auto res = compile_spec<node_t>(src, out_exe, build_dir,
-			repo.get<std::string>("cxx"), repo.get<std::string>("preset"),
-			configure_args, repo.get<std::string>("sdk-dir"),
-			repo.get<bool>("machine"));
+		// the whole compilation is one command under the limits
+		auto res = within_limits([&] {
+			return compile_spec<node_t>(src, out_exe, build_dir,
+				repo.get<std::string>("cxx"),
+				repo.get<std::string>("preset"), configure_args,
+				repo.get<std::string>("sdk-dir"),
+				repo.get<bool>("machine"));
+		});
 		if (!res.has_value()) {
 			res.print();
 			return 1;

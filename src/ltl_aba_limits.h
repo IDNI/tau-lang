@@ -14,7 +14,9 @@
 #define __IDNI__TAU__LTL_ABA_LIMITS_H__
 
 #include "logging.h"
+#include "read_env.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cctype>
 #include <cstddef>
 #include <optional>
@@ -129,12 +131,18 @@ inline constexpr size_t overflow_warnings_max = 8;
 inline size_t ltl_window_max_paths_param = 4096;
 
 /**
- * @brief Tests only: most live nodes of the BDD of a data game over codes,
- * so few that the codes do not fit and the game is decided on formulas.
- * 0, the default, sizes the table from the memory limit of the command
- * (data_game_bdd_caps). No option sets it.
+ * @brief A hook of the tests: most live nodes of the BDD of a data game over
+ * codes, so few that the codes do not fit and the game is decided on
+ * formulas. 0, the default, sizes the table from the memory limit of the
+ * command (data_game_bdd_caps). No option sets it: a test sets it, or the
+ * environment variable TAU_TEST_DATA_GAME_MAX_NODES when tau starts.
  */
-inline size_t data_game_test_max_nodes = 0;
+inline size_t data_game_test_max_nodes = [] {
+	auto v = read_env("TAU_TEST_DATA_GAME_MAX_NODES");
+	if (!v.has_value() || !v.value()) return size_t{0};
+	return static_cast<size_t>(std::strtoull(v.value()->c_str(), nullptr,
+		10));
+}();
 
 /**
  * @brief Most observation props whose impossible joint values the skeleton

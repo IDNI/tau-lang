@@ -45,6 +45,7 @@
 #include <atomic>
 #include <cstddef>
 #include <new>
+#include <optional>
 #include <string>
 
 namespace idni::tau_lang {
@@ -239,12 +240,14 @@ bool take_bdd_node_table_exhausted() {
  *
  * @tparam F A nullary callable returning `result<T>`.
  * @param f The unit of work.
+ * @param limited Whether the call is a command under the limits; false for
+ * a run, whose steps are each a command (@ref limited_step).
  * @return What @p f returned, with an error added when a bdd node table
  * filled or a time budget ran out during it; an error and no value when the
  * call was refused.
  */
 template <NodeType node, typename F>
-std::invoke_result_t<F> with_budget(F&& f) {
+std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	int& depth = with_budget_depth();
 	auto exhausted = [] {
 		std::invoke_result_t<F> r;
@@ -268,7 +271,10 @@ std::invoke_result_t<F> with_budget(F&& f) {
 	static const bool store_counted =
 		(add_memory_accountant(tree_store_bytes<node>), true);
 	(void)store_counted;
-	limits_scope limits_here;
+	std::optional<limits_scope> limits_here;
+	if (limited) limits_here.emplace();
+	// whether this call opened the command, so that it is its boundary
+	const bool opened = limited && limits().depth == 1;
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
 	budget_scope<node> scope;
@@ -279,8 +285,9 @@ std::invoke_result_t<F> with_budget(F&& f) {
 	};
 	auto r = [&]() -> R {
 		nested inside(depth);
-		// an inner call leaves the limit to the outermost
-		if (depth > 1) return f();
+		// an inner call leaves the limit to the outermost, or to the one
+		// that opened the command
+		if (depth > 1 && !opened) return f();
 		try { return f(); }
 		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
 		catch (const std::bad_alloc&) {
@@ -291,7 +298,9 @@ std::invoke_result_t<F> with_budget(F&& f) {
 	if (depth == 0) append_pending_report(r);
 	// A limit reached: what the interrupted work computed may sit in any
 	// cache, and nothing it left half done is an answer.
-	if (depth == 0 && limits_scope::reached() != limit_kind::none) {
+	if ((depth == 0 || opened)
+		&& limits_scope::reached() != limit_kind::none)
+	{
 		take_time_budget_exhausted();
 		take_time_budget_report();
 		tree<node>::clear_caches();
@@ -312,6 +321,39 @@ std::invoke_result_t<F> with_budget(F&& f) {
 	if (depth == 0) take_bdd_node_table_exhausted<node>();
 	r.error(code::runtime_error, messages::bdd_node_table_exhausted);
 	return r;
+}
+
+/**
+ * @brief Runs @p f, a step of a run, as a command of its own under the time
+ * and memory limits (global_limits.h), unless it runs inside a command,
+ * whose limits it then shares.
+ *
+ * A limit the step reaches, or a failed allocation, is its result: the
+ * error that names the limit, and no value; the tree caches the
+ * interrupted step may have written are emptied.
+ * @tparam F A nullary callable returning `result<T>`.
+ */
+template <NodeType node, typename F>
+std::invoke_result_t<F> limited_step(F&& f) {
+	using R = std::invoke_result_t<F>;
+	limits_scope here;
+	if (limits().depth > 1) return f();
+	if (const auto k = limits_scope::reached(); k != limit_kind::none)
+		return limit_result<R>(k);
+	R r = [&]() -> R {
+		try { return f(); }
+		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
+		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		}
+	}();
+	if (limits_scope::reached() == limit_kind::none) return r;
+	take_time_budget_exhausted();
+	take_time_budget_report();
+	tree<node>::clear_caches();
+	bdd_node_table_exhausted = false;
+	return limit_result<R>(limits_scope::reached());
 }
 
 } // namespace idni::tau_lang
