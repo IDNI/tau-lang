@@ -200,15 +200,26 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 		// no answer yet: the head of the loop tells whose deadline passed,
 		// the call's or the command's
 		if (n == 0) {
-			if (command.memory && command.check(child_memory_bytes(pid,
-				true)) == limit_kind::memory)
-			{
-				stopped = limit_kind::memory;
-				break;
+			// a measure that fails for want of memory reaches the memory
+			// limit; nothing may leave the loop with the child running
+			if (command.memory) {
+				limit_kind k = limit_kind::none;
+				try { k = command.check(child_memory_bytes(pid, true)); }
+				catch (...) { k = limit_kind::memory; }
+				if (k == limit_kind::memory) {
+					stopped = k;
+					break;
+				}
 			}
 			continue;
 		}
-		if (n < 0) break;
+		if (n < 0) {
+			// the wait failed: a limit of the command passed by then is
+			// still the answer
+			try { stopped = command.check(0); }
+			catch (...) { stopped = limit_kind::memory; }
+			break;
+		}
 		ssize_t r;
 		do r = ::read(fd[0], &out.value, 1); while (r < 0 && errno == EINTR);
 		answered = r == 1;

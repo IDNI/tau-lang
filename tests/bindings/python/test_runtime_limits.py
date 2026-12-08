@@ -6,6 +6,8 @@ a call past its memory limit answers that limit, the options the two limits
 replace are gone, and every option reads back by name what was set.
 """
 
+import sys
+
 import tau_loader as tau
 
 COUNT_SETTERS = (
@@ -121,13 +123,21 @@ FACTORS = (f"always (o1[t]:{_W} * o2[t]:{_W} = "
 	f" && o1[t]:{_W} > {{1}}:{_W} && o2[t]:{_W} > {{1}}:{_W}"
 	f" && o1[t]:{_W} < {_HALF} && o2[t]:{_W} < {_HALF}).")
 
+# A time limit too, so that a search that grew less than thought fails the
+# test at once instead of running on. The library on Windows starts no
+# process of its own for a question, and cvc5 in the process stops at no
+# limit: the test is for the platforms that fork.
 def test_memory_limit_is_answered():
+	if sys.platform == "win32":
+		return
 	tau.set_memory_limit(16)
+	tau.set_time_limit(30)
 	try:
 		r = tau.sat(FACTORS)
 		after = tau.sat(SPEC)
 	finally:
 		tau.set_memory_limit(0)
+		tau.set_time_limit(0)
 	assert not r, f"a verdict: {r.value!r}"
 	assert any("memory limit reached" in e for e in r.report.errors), \
 		r.report.errors

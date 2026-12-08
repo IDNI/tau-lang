@@ -211,12 +211,14 @@ inline uint64_t statm_resident_bytes(const char* path) {
 		* (uint64_t)(page > 0 ? page : 4096);
 }
 
-/// The private bytes (clean and dirty) of the process whose smaps_rollup is
-/// at @p path: what a forked child does not share with its parent.
+/// The private dirty bytes, and the swapped ones, of the process whose
+/// smaps_rollup is at @p path: what a forked child wrote and does not share
+/// with its parent. Its clean private pages are code and data of files it
+/// maps as it first runs them, not memory it took.
 inline uint64_t smaps_private_bytes(const char* path) {
 	const std::string text = read_proc_file(path);
 	uint64_t kb = 0;
-	for (const char* key : { "Private_Clean:", "Private_Dirty:" }) {
+	for (const char* key : { "\nPrivate_Dirty:", "\nSwap:" }) {
 		const size_t at = text.find(key);
 		if (at == std::string::npos) continue;
 		kb += std::strtoull(text.c_str() + at + std::strlen(key),
