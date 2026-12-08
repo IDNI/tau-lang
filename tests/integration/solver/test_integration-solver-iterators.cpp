@@ -406,7 +406,7 @@ TEST_SUITE("solve_minterm_system over sbf") {
 
 	// Without a splitter of 1, as over a two-element algebra: minterms
 	// whose exponents contradict each other in no variable hold at one
-	// point together, so their coefficients need no split (R58).
+	// point together, so their coefficients need no split.
 	static bool solves_without_splitter(const std::vector<std::string>& src) {
 		auto system = minterms_of(src);
 		solver_options options = {
@@ -436,7 +436,7 @@ TEST_SUITE("solve_minterm_system over sbf") {
 
 // bv[1] is the two-element algebra and has no splitter: an inequality
 // system over it is solved by one choice of minterms that agree with each
-// other, which must not ask for a split (R58).
+// other, which must not ask for a split.
 TEST_SUITE("solve_inequality_system over a two-element algebra") {
 
 	TEST_CASE("minterms over different variables") {
