@@ -487,6 +487,7 @@ TEST_SUITE("Tau API - tref - substitution") {
 		CHECK(!tau_api::substitute(x, x, nullptr).has_value());
 	}
 
+#ifdef TAU_PACK_HAS_BA_QLT
 	// A qlt value is one rational: no substitution builds a Boolean
 	// operation on points. The hooks folded the meet of two equal points
 	// to the point (`{ 2 }:qlt`) before anything could refuse it.
@@ -664,6 +665,7 @@ TEST_SUITE("Tau API - tref - substitution") {
 		const std::string c = tau_api::to_str(cmp.value());
 		CHECK(c == "x < w");
 	}
+#endif // TAU_PACK_HAS_BA_QLT
 }
 
 TEST_SUITE("Tau API - tref - normal forms") {
@@ -994,6 +996,7 @@ TEST_SUITE("Tau API - tref - solving") {
 			CHECK(report_has_code(q.report(), code::invalid_argument));
 		}
 	}
+#ifdef TAU_PACK_HAS_BA_QLT
 	// --min and --max answer for the variables as written. The parser
 	// folds `x <= x` to T, and the empty solution it then gave says that
 	// a least solution was found; x ranges over all rationals and has
@@ -1045,6 +1048,7 @@ TEST_SUITE("Tau API - tref - solving") {
 		CHECK(!none.has_value());
 		CHECK(report_fails_only_with(none.report(), code::unsat));
 	}
+#endif // TAU_PACK_HAS_BA_QLT
 	TEST_CASE_FIXTURE(api_fixture, "lgrs") {
 		// FIXED (issue-60): this used to abort for every non-null
 		// equation. The abort was src/api.tmpl.h's non-Boolean screen
