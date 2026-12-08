@@ -928,4 +928,36 @@ TEST_SUITE("Normalizer entry points") {
 		REQUIRE( fex_r.has_value() );
 		CHECK( tau::get(fex_r.value()).find_top(is<node_t, tau::bf_add>) );
 	}
+
+	// A closed formula over a functional quantifier with arithmetic is
+	// decided, at every width: the solver takes fex as the join and fall as
+	// the meet of the body over the values of the variable, bit by bit.
+	TEST_CASE("a closed formula over a functional quantifier is decided") {
+		struct sample { const char* fm; bool value; };
+		for (const auto& [fm, value] : {
+			// x + b takes every value as x does
+			sample{ "ex b:bv[4] (fex x (x + b:bv[4])) = 0.", false },
+			sample{ "all b:bv[4] (fex x (x + b:bv[4])) != 0.", true },
+			sample{ "all b:bv[2] (fall x (x + b:bv[2])) = 0.", true },
+			// x * b is 0 for every x exactly when b is 0
+			sample{ "ex b:bv[8] (fex x (x * b:bv[8])) = 0.", true },
+			sample{ "all b:bv[8] (fex x (x * b:bv[8])) = 0.", false },
+			// the even values: every bit but the lowest
+			sample{ "(fex x (x * { 2 }:bv[16])) = { 65534 }:bv[16].",
+				true },
+			sample{ "(fex x (x * { 2 }:bv[32]))"
+				" = { 4294967294 }:bv[32].", true },
+			sample{ "(fall x (x + { 1 }:bv[32])) = 0.", true },
+			// nested, and under min
+			sample{ "(fall y (fex x (x * y:bv[4]))) = 0.", true },
+			sample{ "(fex x min(x:bv[4], { 5 }:bv[4])) = { 7 }:bv[4].",
+				true } })
+		{
+			CAPTURE(fm);
+			auto r = normalize_non_temp<node_t>(main_of(fm));
+			REQUIRE( r.has_value() );
+			CHECK( tau::get(r.value()).equals_T() == value );
+			CHECK( tau::get(r.value()).equals_F() == !value );
+		}
+	}
 }
