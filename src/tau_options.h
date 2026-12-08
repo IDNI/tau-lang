@@ -138,8 +138,8 @@ inline const option_set tau_core_option_set{ {
 	{ "max-rewrite-rounds", "solver", std::size_t{ max_rewrite_rounds },
 		"cap rewrite-to-fixpoint rounds (0 = unlimited)" },
 	{ "max-constant-size", "solver", std::size_t{ max_constant_size },
-		"largest region of fresh values, in tree nodes, a run keeps "
-		"across steps (0 = unlimited)" },
+		"no effect: the values the solver builds are not bounded in "
+		"size; kept so that scripts setting it still run" },
 	{ "lean-decide-crosscheck", "solver", false,
 		"re-decide the lean constant tests through the full "
 		"normalization and report a disagreement" },

@@ -8,6 +8,12 @@ include(add_repl_test)
 add_repl_test(solver_cvc5_cmd "solve x : bv[16] % { 2 } = { 1 }"
 	"x := \\{ 1 \\}:bv\\[16\\]")
 
+# max-constant-size bounds nothing: set to 1, it made the solver give up on
+# the value it built and answer "no solution".
+add_repl_test(solver_cmd-max_constant_size_keeps_the_solution
+	"set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{[^}]*x := " FAIL_REGEX "no solution|constant size budget|rror")
+
 # ---------------------------------------------------------------------------
 
 # hsb -- tests/integration/solver/test_integration-solver-hsb.cpp
