@@ -129,6 +129,20 @@ add_repl_test(solver_cmd-qlt-solve-equals_interval
 # for every x above 5, and an empty side is below every point.
 add_repl_test(solver_cmd-qlt-solve-compound_side
 	"solve (x:qlt & {3}:qlt) < {1}:qlt && x > {5}:qlt." "x := \\{ 6 \\}:qlt")
+# A function symbol without a definition: no model can be given, and solve
+# says so as sat does for the same formula.
+add_repl_test(solver_cmd-qlt-solve-undefined_function
+	"solve x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-solve-undefined_function_alone
+	"solve x:qlt < g(y:qlt) && g(y:qlt) < {0}:qlt."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-sat-undefined_function
+	"sat x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]")
 # A system the point solver cannot decide is UNKNOWN, not unsatisfiable.
 add_repl_test(solver_cmd-qlt-solve-undecided_named
 	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide" NO_FAIL_REGEX)
