@@ -1241,26 +1241,6 @@ struct constant_choice_text_scope {
 	}
 };
 
-// The names of the uninterpreted constants @p fm reads, each once, inside
-// its `{ }` blocks too.
-template <NodeType node>
-static void constant_names_deep(tref fm, std::vector<std::string>& names) {
-	using tau = tree<node>;
-	if (!fm) return;
-	for (tref u : tau::get(fm).select_all(is_uconst<node>)) {
-		std::string name = tau::get(u).get_string();
-		if (std::ranges::find(names, name) == names.end())
-			names.push_back(std::move(name));
-	}
-	if constexpr (pack_has_tau_ba_v<node>)
-		for (tref b : tau::get(fm).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
-			if (tref main = unpack_tau_constant<node>(b))
-				constant_names_deep<node>(main, names);
-}
-
 // The first `{ }` block of @p spec, the specification as it reaches the
 // run, that still reads an uninterpreted constant; nullptr when none does.
 // A block whose condition on its constants is given was replaced by that
@@ -1271,10 +1251,16 @@ static void constant_names_deep(tref fm, std::vector<std::string>& names) {
 // `<:c>:sbf != 0`). A block that is left reads a constant whose condition is
 // not given, one with streams that is nonempty for some values only: a
 // value chosen without it could break the block's requirement.
+// The constants are all those @p spec reads, inside its blocks too
+// (constants_in_text_order), unlike the named-values branch's check of a
+// block the run holds the constant of: here a constant is one symbol even
+// when only blocks read it, and two left blocks that read it, each decided
+// inside a step with the constant free (run_values_scope), could take it at
+// two values.
 template <NodeType node>
 static tref block_left_reading_constant(tref spec) {
-	std::vector<std::string> names;
-	constant_names_deep<node>(spec, names);
+	const std::vector<std::string> names =
+		constants_in_text_order<node>(spec);
 	if (names.empty()) return nullptr;
 	if (tref b = block_reading_constant<node>(spec, &names)) return b;
 	return nullptr;
@@ -7440,6 +7426,10 @@ tref unpack_tau_constant(tref constant) {
 	using tau = tree<node>;
 	const auto& c = tree<node>::get(tau::trim(constant));
 	if (!c.is_ba_constant()) return {};
+	// An untyped constant not parsed yet (the `{7}` of an update before the
+	// type of its stream is known) has no value in the pool: it is no
+	// block, and its default value is no tau element to unpack.
+	if (c.get_ba_constant_id() == 0) return {};
 	tref main = node::ba::unpack_tau_ba(c.get_ba_constant());
 	return main;
 }

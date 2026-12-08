@@ -562,19 +562,22 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
 # these cases should then expect a solution.
 # The expected answer is an UNKNOWN report, which prints red, so the fail
 # pattern replaces the default one.
+# Each of these decides a tau value over finite traces through the synthesis
+# backend, so a build without ltlsynt (wasm) skips them.
 add_repl_test(solver_cmd-tau_value_below_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
 	"UNKNOWN: the value the solver built for a variable failed its own check"
-	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation")
+	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
 	"UNKNOWN: the value the solver built for a variable failed its own check"
-	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation")
+	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 # Control (passes before and after the fix): S, its stream renamed os1, is
 # nonzero, below C and not C, so both commands above have a solution.
 add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
 	"set ltl-semantics finite. sat {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
-	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort")
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
 
 # Over finite traces two values split inside a clause with a lookback (the
 # clause itself, and one that ends at step 0) lose the split's test of step
@@ -591,12 +594,12 @@ foreach(_case "lookback@{G o1[t-1]:sbf = 1}:tau" "ending_at_step_0@{G(o1[t-1]:sb
 	add_repl_test(solver_cmd-tau_values_split_inside_a_clause_${_name}_are_checked
 		"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = ${_clause}"
 		"UNKNOWN: the solution the solver built does not satisfy the formula"
-		FAIL_REGEX "${_sp_fail}")
+		FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
 endforeach()
 add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
 	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
 	"UNKNOWN: the solution the solver built does not satisfy the formula"
-	FAIL_REGEX "${_sp_fail}")
+	FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
 # CONTROL: over infinite traces the split keeps its meaning (an always
 # guard), and the same command has a solution, which passes the check.
 add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infinite

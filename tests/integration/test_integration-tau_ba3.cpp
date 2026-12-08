@@ -89,7 +89,8 @@ TEST_SUITE("tau_ba dispatcher helpers") {
 // A block that reads an uninterpreted constant is empty or not by the
 // constant's value. Its emptiness as a verdict is that condition only when
 // the condition is T or F; otherwise it is undecided, and an undecided
-// element equals neither false nor not false.
+// element equals neither truth value (`x != b` is the negation of `x == b`,
+// as test_tau_ba asks).
 TEST_SUITE("emptiness that depends on a constant") {
 	TEST_CASE("a block whose emptiness is a condition is no verdict") {
 		auto nso = small_get_nso_rr("<:c>:sbf != 0.");
@@ -97,20 +98,20 @@ TEST_SUITE("emptiness that depends on a constant") {
 		tau_ba<bv, sbf_ba> x(nso->main->get());
 		CHECK(!x.is_zero().has_value());
 		CHECK(!(x == false));
-		CHECK(!(x != false));
+		CHECK(!(x == true));
 	}
-	TEST_CASE("a block whose emptiness is undecided is not nonzero") {
+	TEST_CASE("a block whose emptiness is undecided is not decided nonzero") {
 		auto nso = small_get_nso_rr("always (i1[t]:sbf & <:c>:sbf = 0).");
 		REQUIRE(nso.has_value());
 		tau_ba<bv, sbf_ba> x(nso->main->get());
 		CHECK(!x.is_zero().has_value());
-		CHECK(!(x != false));
+		CHECK(!(x == false));
 	}
 }
 
-// Undecided stays undecided through the wrappers: the variant of a pack,
-// the tree of a constant, `!= true` as well as `!= false`, and the solver's
-// check of a variable-free comparison.
+// Undecided stays undecided through the wrappers: the variant of a pack and
+// the tree of a constant equal neither truth value, and the solver's check
+// of a variable-free comparison fails.
 TEST_SUITE("undecided emptiness through the wrappers") {
 	using small_tau_ba = tau_ba<bv, sbf_ba>;
 	small_tau_ba element(const char* src) {
@@ -118,24 +119,22 @@ TEST_SUITE("undecided emptiness through the wrappers") {
 		REQUIRE(nso.has_value());
 		return small_tau_ba(nso->main->get());
 	}
-	TEST_CASE("a block that depends on a constant is neither 1 nor not 1") {
+	TEST_CASE("a block that depends on a constant is not decided as 1") {
 		auto x = element("<:c>:sbf != 0.");
 		CHECK(!x.is_one().has_value());
 		CHECK(!(x == true));
-		CHECK(!(x != true));
 	}
-	TEST_CASE("the variant of an undecided block is not nonzero") {
+	TEST_CASE("the variant of an undecided block equals neither truth value") {
 		small_node::constant v{ element("always (i1[t]:sbf & <:c>:sbf = 0).") };
 		CHECK(!(v == false));
-		CHECK(!(v != false));
-		CHECK(!(v != true));
+		CHECK(!(v == true));
 	}
-	TEST_CASE("the tree of an undecided block is not nonzero") {
+	TEST_CASE("the tree of an undecided block equals neither truth value") {
 		small_node::constant v{ element("always (i1[t]:sbf & <:c>:sbf = 0).") };
 		tref t = small_tau::get(small_tau::bf, small_tau::get_ba_constant(
 			v, tau_type<small_node>()));
 		CHECK(!(small_tau::get(t) == false));
-		CHECK(!(small_tau::get(t) != false));
+		CHECK(!(small_tau::get(t) == true));
 	}
 	TEST_CASE("a variable-free comparison of an undecided block does not hold") {
 		auto nso = small_get_nso_rr(
