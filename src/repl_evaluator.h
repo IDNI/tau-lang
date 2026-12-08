@@ -447,7 +447,7 @@ private:
 	/// printed) when the spec does not build.
 	tref get_applied(tref arg, bool as_written = false) const;
 	/// @brief The argument @p n, or the history entry it names, applied by
-	/// get_applied().
+	/// get_applied() and, unless @p as_written, shifted by shift_now().
 	/// @return Its node type (the grammar nonterminal, e.g. wff or bf) and
 	/// the applied tree, or nullopt on failure.
 	std::optional<std::pair<size_t, tref>> get_type_and_arg(
@@ -468,6 +468,12 @@ private:
 	/// specification: every literal as written, so that each clause keeps
 	/// its warm-up (pin_written_warm_ups).
 	tref get_spec_as_written(tref arg) const;
+	/// @brief @p fm with its forward references shifted under the trace
+	/// semantics in force now (shift_forward_references), which a command
+	/// line is parsed without for a clause with since or trigger
+	/// (defer_past_forward_shift).
+	/// @return The shifted tree, or nullptr with the report printed.
+	tref shift_now(tref fm) const;
 	/// @brief Infer @p n's BA types and rebuild it through the hooks, so it
 	/// can be matched against a command's result. Returns @p n if
 	/// inference fails.

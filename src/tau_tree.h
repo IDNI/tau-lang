@@ -598,6 +598,10 @@ struct
 		// earlier `type` statement's name via adt_flatten's registry. The
 		// parser's own resolution of that name is parse.dynamic_ctx's job.
 		const std::vector<htref>* session_type_defs = nullptr;
+		// A command line: a formula whose clause with since or trigger
+		// reads ahead is left as written, for the command that takes it
+		// to shift (defer_past_forward_shift).
+		bool defer_past_forward_shift = false;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */

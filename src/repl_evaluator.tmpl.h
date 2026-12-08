@@ -289,8 +289,20 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
 	// calls stay unapplied as written is read folded instead.
 	if (auto check = get_type_and_arg(arg, true); check
 		&& !tau::get(check.value().second).find_top(is<node, tau::ref>))
-		return check.value().second;
+		return shift_now(check.value().second);
 	return get_any(arg);
+}
+
+/** @internal @copydoc repl_evaluator::shift_now @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::shift_now(tref fm) const {
+	auto shifted = shift_forward_references<node>(fm);
+	if (!shifted.has_value()) {
+		fail(shifted);
+		return nullptr;
+	}
+	return shifted.value();
 }
 
 /** @internal @copydoc repl_evaluator::is_adt_io_def @endinternal */
@@ -395,6 +407,8 @@ std::optional<std::pair<size_t, tref>>
 	}
 	r = get_applied(r, as_written);
 	if (!r) return {};
+	// get_spec_as_written shifts the tree read as written once it keeps it
+	if (!as_written && !(r = shift_now(r))) return {};
 	return { { tau::get(r).get_type(), r } };
 }
 
@@ -1690,7 +1704,11 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
-		.session_type_defs = &type_defs
+		.session_type_defs = &type_defs,
+		// the trace semantics of a forward reference under since or
+		// trigger are those of the command that takes the formula
+		// (get_type_and_arg), not those of the line when it is read
+		.defer_past_forward_shift = true
 	};
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);

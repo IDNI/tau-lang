@@ -1583,6 +1583,20 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		always_now = always_now || reads_now_or_before<node>(c);
 		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
+	auto has_past = [](tref c) {
+		return tau::get(c).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger); }) != nullptr;
+	};
+	// A clause with since or trigger is delayed or refused by the trace
+	// semantics (below), which a command line does not know while it is
+	// parsed: the formula is left as written for the command that takes it.
+	if (defer_past_forward_shift)
+		for (tref c : conjuncts)
+			if ((is_always(c) ? always_ahead : ahead(c)) > 0
+				&& has_past(c))
+				return r.with_value(fm);
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);
 		const int_t delta = aw ? always_ahead : ahead(c);
@@ -1591,11 +1605,7 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		// the trace may end within, which drops obligations of the steps
 		// before them, such as a since that holds at step 0. A clause with
 		// since or trigger is refused there, as it was.
-		if (ltl_finite_reading()
-			&& tau::get(c).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.child_is(tau::wff_since)
-					|| t.child_is(tau::wff_trigger); }))
+		if (ltl_finite_reading() && has_past(c))
 			return r.with_error(code::unsupported_operation,
 				"a forward reference [t+k] in a clause with since or "
 				"trigger is not supported over finite traces",

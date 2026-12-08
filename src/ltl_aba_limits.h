@@ -511,10 +511,30 @@ struct ltl_semantics_scope {
 
 /// True when a formula rewritten now is read over finite traces: inside a
 /// decision over finite traces, or outside every decision (when a command
-/// is parsed) under `ltl-semantics finite`.
+/// runs) under `ltl-semantics finite`.
 inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
+
+/// True while the forward references of a parsed command line are shifted
+/// (get_options::defer_past_forward_shift). shift_forward_references then
+/// leaves as written a formula whose clause with since or trigger reads
+/// ahead: whether that clause is delayed or refused depends on the trace
+/// semantics, and a `set ltl-semantics` on the same line runs after the
+/// parse, as do the commands that decide a formula the line stores. The
+/// command that takes the formula shifts it.
+inline thread_local bool defer_past_forward_shift = false;
+
+/// The extent of a shift that sets defer_past_forward_shift.
+struct defer_past_forward_shift_scope {
+	bool saved = defer_past_forward_shift;
+	defer_past_forward_shift_scope() { defer_past_forward_shift = true; }
+	~defer_past_forward_shift_scope() { defer_past_forward_shift = saved; }
+	defer_past_forward_shift_scope(
+		const defer_past_forward_shift_scope&) = delete;
+	defer_past_forward_shift_scope& operator=(
+		const defer_past_forward_shift_scope&) = delete;
+};
 
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";
