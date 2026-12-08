@@ -888,6 +888,12 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 		options.infer_ba_types = false;
 		options.reget_with_hooks = false;
 	}
+	// the types of the registered definitions, as the REPL's parse has
+	// them: a call that disagrees with one is a type error, not a call
+	// that never matches (a recursive pair of two types made the fixed
+	// point enumerate without end)
+	options.definition_heads =
+		definitions<node>::instance().get_definition_heads();
 	return options;
 }
 
