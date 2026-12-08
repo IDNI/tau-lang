@@ -2634,6 +2634,7 @@ interpreter<node>::step(const assignment<node>& values)
 		++time_point;
 		formula_time_point = time_point;
 	}
+	record_history(completed_time_point);
 	prune_memory(completed_time_point);
 	// NO maybe_gc() here: the caller consumes the returned output map
 	// AFTER this return (run()'s write, api::step's serialization), and
@@ -2757,6 +2758,20 @@ void interpreter<node>::prune_memory(int_t completed_time_point) {
 		if (t <= highest_initial_pos) return false;
 		return t < oldest_needed;
 	});
+}
+
+/** @internal @copydoc interpreter::record_history @endinternal */
+template <NodeType node>
+void interpreter<node>::record_history(int_t step) {
+	for (const auto& [key, value] : memory) {
+		// a key wrapped in a complement (an aux bit, see prune_memory)
+		// is no stream value a formula reads
+		tref v = tau::trim(key);
+		if (!is_io_var<node>(v) || !is_io_initial<node>(v)
+			|| get_io_time_point<node>(v) != step) continue;
+		history_.record(get_var_name<node>(v), tau::get(v).get_ba_type(),
+			tau::get(v).is_input_variable(), step, value);
+	}
 }
 
 /** @internal @copydoc interpreter::collect_live_refs @endinternal */
@@ -3779,6 +3794,478 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	return normalizer<node>(rewriter::replace<node>(shifted, memory));
 }
 
+// ── The run a revision reads ─────────────────────────────────────────────────
+//
+// A specification is anchored at step 0. An update floats: it holds from the
+// step k it takes effect at, and a past operator in it reads the steps the
+// run played before k, as its lookbacks do. The game of a revision starts at
+// k, where its testers would read no step before, so fold_run_history reads
+// those steps into the formula. `φ S ψ` holds at a step t >= k when ψ held at
+// a step j <= t and φ at every step after j; with h the value of `φ S ψ` at
+// k-1,
+//   φ S ψ  =  (φ S ψ from k)  ||  (h && (H φ from k))
+//   φ T ψ  =  (φ T ψ from k)  &&  (h || (O φ from k))
+// where an operator "from k" reads no step before k, as the game plays it.
+// An atom that reads a sample the run does not have, a step before 0 or one
+// the run did not keep, is false when it is `=`, `<`, `>` or an equation,
+// and true when it negates one (`!=`, and `<=`, `>=` of an ordered type);
+// a time constraint is read on the formula's own clock. The steps before k
+// settle h unless an operand has a future operator (`O (i1 = 1 && G (i2 =
+// 0))`): h is then a formula over the steps from k on, and the formula is
+// split on it, (h && fm[h := T]) || (!h && fm[h := F]). Such an h says what
+// held at k at every later step: a future operator in it is written with
+// past operators that count from k (`G a` as `H a && G a`), so a revision
+// that keeps the formula and reads it at a later step reads the steps since
+// k into it. The result reads no step before k through a past operator, so
+// it starts at k as a specification starts at step 0. A running
+// specification reads the steps since it started, which for one a revision
+// installed is that revision's step: its past operators already read the
+// steps before.
+template <NodeType node>
+struct fold_run_history {
+	using tau = tree<node>;
+	// The value of the stream of `v` (a variable node) at absolute step
+	// `pos`, trimmed as memory substitutes it; nullptr when the run did
+	// not keep it there.
+	using sample_fn = std::function<tref(tref v, int_t pos)>;
+
+	// @p from: the first step the past operators read; @p first_step: the
+	// step the formula is read from; @p clock: the step its time
+	// constraints count as 0.
+	fold_run_history(int_t from, int_t first_step, int_t clock,
+		sample_fn read)
+		: anchor(from), start(first_step), clock(clock),
+		  sample(std::move(read)) {}
+
+	// @p fm, read from `start` on, with the steps from `anchor` to `start`
+	// read into its past operators; nullptr when those steps leave a value
+	// it reads unknown (`failure` says which).
+	tref operator()(tref fm) {
+		tref once = folded(fm);
+		if (!once || open.empty()) return once;
+		// at most 16 disjuncts
+		if (open.size() > 4) {
+			fail("more than 4 past operators over the future are left "
+				"open by the steps before");
+			return nullptr;
+		}
+		const size_t n = open.size();
+		trefs disjuncts;
+		for (size_t m = 0; m < (size_t{ 1 } << n); ++m) {
+			std::vector<bool> c(n);
+			for (size_t i = 0; i < n; ++i) c[i] = (m >> i) & 1;
+			choice = &c;
+			folded_memo.clear();
+			tref body = folded(fm);
+			choice = nullptr;
+			if (body && open.size() != n)
+				fail("the split on the values left open grew");
+			if (!body || open.size() != n) return nullptr;
+			tref lits = tau::_T();
+			for (size_t i = 0; i < n; ++i)
+				lits = tau::build_wff_and(lits, c[i] ? open[i].second
+					: neg(open[i].second));
+			disjuncts.push_back(tau::build_wff_and(lits, body));
+		}
+		return tau::build_wff_or(disjuncts);
+	}
+
+	std::string failure;
+private:
+	const int_t anchor, start, clock;
+	const sample_fn sample;
+	std::map<std::pair<tref, int_t>, tref> at_memo;
+	// the steps of a past operator known from `anchor` up to it, and of a
+	// future one known from it down to `start` - 1
+	std::map<tref, int_t> reach;
+	std::map<std::pair<tref, bool>, tref> folded_memo;
+	// the past operators whose value at start - 1 is left open, with it
+	std::vector<std::pair<tref, tref>> open;
+	const std::vector<bool>* choice = nullptr;
+	// inside the value of an open operator, which cannot open one itself
+	int in_value = 0;
+
+	void fail(std::string why) {
+		if (failure.empty()) failure = std::move(why);
+	}
+	static bool is_T(tref f) { return f && tau::get(f).equals_T(); }
+	static bool is_F(tref f) { return f && tau::get(f).equals_F(); }
+	static tref constant(tref f) {
+		return is_T(f) ? tau::_T() : is_F(f) ? tau::_F() : f;
+	}
+	static tref neg(tref f) {
+		if (is_T(f)) return tau::_F();
+		if (is_F(f)) return tau::_T();
+		if (tau::get(f).child_is(tau::wff_neg)) return tau::get(f)[0].first();
+		return tau::build_wff_neg(f);
+	}
+	// three-valued: nullptr is unknown
+	static tref and3(tref a, tref b) {
+		if (is_F(a) || is_F(b)) return tau::_F();
+		if (!a || !b) return nullptr;
+		return tau::build_wff_and(a, b);
+	}
+	static tref or3(tref a, tref b) {
+		if (is_T(a) || is_T(b)) return tau::_T();
+		if (!a || !b) return nullptr;
+		return tau::build_wff_or(a, b);
+	}
+	static tref neg3(tref a) { return a ? neg(a) : nullptr; }
+	static bool is_temporal(size_t nt) {
+		return nt == tau::wff_always || nt == tau::wff_sometimes
+			|| nt == tau::wff_until || nt == tau::wff_release
+			|| nt == tau::wff_weak_until || nt == tau::wff_since
+			|| nt == tau::wff_trigger || nt == tau::wff_A
+			|| nt == tau::wff_E || nt == tau::wff_semantic_neg
+			|| nt == tau::wff_once || nt == tau::wff_historically;
+	}
+	static bool has_temporal(tref f) {
+		return tau::get(f).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::wff) && t.has_child()
+				&& is_temporal(t[0].get_type()); }) != nullptr;
+	}
+	// the same at every step: reads no step relative to it
+	static bool same_at_every_step(tref f) {
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(v)) return false;
+		return !tau::get(f).find_top(is<node, tau::constraint>);
+	}
+
+	// The value of @p fm at step j < start, as a formula read at start:
+	// T or F when the steps before start settle it, nullptr when unknown.
+	tref at(tref fm, int_t j) {
+		if (auto it = at_memo.find({ fm, j }); it != at_memo.end())
+			return it->second;
+		const auto& t = tau::get(fm);
+		if (t.equals_T()) return tau::_T();
+		if (t.equals_F()) return tau::_F();
+		const size_t nt = t.is(tau::wff) && t.has_child()
+			? t[0].get_type() : 0;
+		trefs kids;
+		if (nt) for (size_t i = 0; i < t[0].children_size(); ++i)
+			kids.push_back(t[0].child(i));
+		tref v = nullptr;
+		switch (nt) {
+		case tau::wff_and:
+			v = tau::_T();
+			for (tref c : kids) v = and3(v, at(c, j));
+			break;
+		case tau::wff_or:
+			v = tau::_F();
+			for (tref c : kids) v = or3(v, at(c, j));
+			break;
+		case tau::wff_neg: v = neg3(at(kids[0], j)); break;
+		case tau::wff_imply:
+			v = or3(neg3(at(kids[0], j)), at(kids[1], j));
+			break;
+		case tau::wff_rimply:
+			v = or3(at(kids[0], j), neg3(at(kids[1], j)));
+			break;
+		case tau::wff_equiv: case tau::wff_xor: {
+			tref a = at(kids[0], j), b = at(kids[1], j);
+			const bool eq = nt == tau::wff_equiv;
+			if (!a || !b) v = nullptr;
+			else if ((is_T(a) || is_F(a)) && (is_T(b) || is_F(b)))
+				v = (is_T(a) == is_T(b)) == eq ? tau::_T() : tau::_F();
+			else v = eq ? tau::build_wff_equiv(a, b)
+				: tau::build_wff_xor(a, b);
+			break;
+		}
+		case tau::wff_conditional: {
+			tref c = at(kids[0], j);
+			tref a = is_F(c) ? nullptr : at(kids[1], j);
+			tref b = is_T(c) ? nullptr : at(kids[2], j);
+			if (is_T(c)) v = a;
+			else if (is_F(c)) v = b;
+			else if (a && b && a == b) v = a;
+			else if (c && a && b) v = tau::build_wff_conditional(c, a, b);
+			break;
+		}
+		case tau::wff_since: case tau::wff_trigger:
+			v = past_at(fm, nt == tau::wff_since, kids[0], kids[1], j);
+			break;
+		case tau::wff_sometimes: case tau::wff_always:
+		case tau::wff_until: case tau::wff_weak_until:
+		case tau::wff_release:
+			v = future_at(fm, nt, kids, j);
+			break;
+		default:
+			if (nt && is_temporal(nt)) fail("a path quantifier or a "
+				"semantic negation reads the steps before");
+			else if (has_temporal(fm)) fail("an operator of an unknown "
+				"kind reads the steps before");
+			else v = state_at(fm, j);
+		}
+		v = constant(v);
+		at_memo.emplace(std::make_pair(fm, j), v);
+		return v;
+	}
+
+	// The value of an atom that reads a sample the run does not have, a
+	// step before 0 or one the run did not keep: `=`, `<` and `>` are
+	// false there, and `!=`, `!<` and `!>`, which negate them, true. An
+	// order comparison that is still one in a formula belongs to a type
+	// that orders its values itself (bv, qlt): one of a Boolean algebra is
+	// an equation once built (get_hook::wff_order). So `<=` and `>=`,
+	// which negate `>` and `<` there, are true, and `!<=` and `!>=` false.
+	static tref edge_value(tref atom) {
+		switch (tau::get(atom)[0].get_type()) {
+		case tau::bf_neq: case tau::bf_nlt: case tau::bf_ngt:
+		case tau::bf_lteq: case tau::bf_gteq:
+			return tau::_T();
+		default: return tau::_F();
+		}
+	}
+
+	// A formula with no temporal operator at step j < start: a time
+	// constraint is read on the formula's clock, an atom that reads a
+	// sample the run does not have takes its edge_value, and the other
+	// atoms read the samples.
+	tref state_at(tref fm, int_t j) {
+		auto pos_of = [&](tref v) {
+			return is_io_initial<node>(v) ? get_io_time_point<node>(v)
+				: j - get_io_var_shift<node>(v);
+		};
+		auto missing = [&](tref v) {
+			const int_t pos = pos_of(v);
+			return pos < start && (pos < 0 || !sample(v, pos));
+		};
+		subtree_map<node, tref> edges;
+		for (tref c : tau::get(fm).select_top([](tref n) {
+			return tau::get(n).is(tau::wff)
+				&& tau::get(n).child_is(tau::constraint); }))
+				edges.emplace(c, ctn_holds_at<node>(tau::get(c).first(),
+					j - clock) ? tau::_T() : tau::_F());
+		// `a <= x <= b` is two comparisons, each with its own reads
+		for (tref c : tau::get(fm).select_top([](tref n) {
+			return tau::get(n).is(tau::wff)
+				&& tau::get(n).child_is(tau::bf_interval); }))
+		{
+			const auto& i = tau::get(c)[0];
+			edges.emplace(c, tau::build_wff_and(
+				tau::build_bf_lteq(i.first(), i.second()),
+				tau::build_bf_lteq(i.second(), i.child(2))));
+		}
+		tref g = edges.empty() ? fm : rewriter::replace<node>(fm, edges);
+		edges.clear();
+		for (tref a : tau::get(g).select_top(is_atomic_fm<node>))
+			if (std::ranges::any_of(tau::get(a).select_top(
+				is_child<node, tau::io_var>), missing))
+					edges.emplace(a, edge_value(a));
+		if (!edges.empty()) g = rewriter::replace<node>(g, edges);
+		subtree_map<node, tref> values;
+		for (tref v : tau::get(g).select_top(is_child<node, tau::io_var>)) {
+			const int_t pos = pos_of(v);
+			if (pos >= start) continue;
+			tref x = pos < 0 ? nullptr : sample(v, pos);
+			if (!x) {
+				fail("a formula that is no comparison reads "
+					+ get_var_name<node>(v) + " at step "
+					+ std::to_string(pos) + ", which the run "
+					"did not keep");
+				return nullptr;
+			}
+			values.emplace(v, x);
+		}
+		auto n = normalize_non_temp<node>(
+			rewriter::replace<node>(g, values));
+		if (!n.has_value() || !n.value()) {
+			fail("an atom read at a step before could not be decided");
+			return nullptr;
+		}
+		return n.value();
+	}
+
+	// `φ S ψ` (since) or `φ T ψ` at step j < start: from `anchor` on,
+	// value(j) = ψ || (φ && value(j - 1)), and && for || under T.
+	tref past_at(tref fm, bool since, tref phi, tref psi, int_t j) {
+		tref prev = since ? tau::_F() : tau::_T();
+		int_t from = anchor;
+		if (auto it = reach.find(fm); it != reach.end()) {
+			prev = at_memo.at({ fm, it->second });
+			from = it->second + 1;
+		}
+		for (int_t i = from; i <= j; ++i) {
+			tref p = at(psi, i), f = at(phi, i);
+			prev = constant(since ? or3(p, and3(f, prev))
+				: and3(p, or3(f, prev)));
+			at_memo.emplace(std::make_pair(fm, i), prev);
+			reach[fm] = i;
+		}
+		return j < anchor ? prev : at_memo.at({ fm, j });
+	}
+
+	// @p f, a future operator read from start, as a formula that says the
+	// same at every step from start on: what it reads from start up to the
+	// step through past operators that count from start, and the rest
+	// through @p f read at the step,
+	//   G a    =  H a && G a
+	//   F a    =  O a || F a
+	//   a U b  =  (O b && H (O b || a)) || (H a && a U b), and W alike
+	//   a R b  =  b W (a && b)
+	// where `O b && H (O b || a)` says that b held at a step since start
+	// and a at every step before the first such one.
+	static tref anchored(tref f) {
+		const auto& t = tau::get(f);
+		if (!t.is(tau::wff) || !t.has_child()) return f;
+		const auto nt = t[0].get_type();
+		auto O = [](tref x) { return tau::build_wff_since(tau::_T(), x); };
+		auto H = [](tref x) {
+			return neg(tau::build_wff_since(tau::_T(), neg(x)));
+		};
+		auto weak_until = [&](tref a, tref b) {
+			return tau::build_wff_or(
+				tau::build_wff_and(O(b), H(tau::build_wff_or(O(b), a))),
+				tau::build_wff_and(H(a), f));
+		};
+		switch (nt) {
+		case tau::wff_always:
+			return tau::build_wff_and(H(t[0].first()), f);
+		case tau::wff_sometimes:
+			return tau::build_wff_or(O(t[0].first()), f);
+		case tau::wff_until: case tau::wff_weak_until:
+			return weak_until(t[0].first(), t[0].second());
+		case tau::wff_release:
+			return weak_until(t[0].second(), tau::build_wff_and(
+				t[0].first(), t[0].second()));
+		default: return f;
+		}
+	}
+
+	// A future operator at step j < start, from the steps up to start - 1
+	// and its value at start, written as anchored() writes it.
+	tref future_at(tref fm, size_t nt, const trefs& kids, int_t j) {
+		tref next = nullptr;
+		int_t from = start - 1;
+		if (auto it = reach.find(fm); it != reach.end()) {
+			next = at_memo.at({ fm, it->second });
+			from = it->second - 1;
+		} else {
+			++in_value;
+			next = folded(fm);
+			--in_value;
+			if (next) next = anchored(next);
+		}
+		for (int_t i = from; i >= j; --i) {
+			tref a = at(kids[0], i);
+			tref v;
+			switch (nt) {
+			case tau::wff_sometimes: v = or3(a, next); break;
+			case tau::wff_always: v = and3(a, next); break;
+			case tau::wff_release:
+				v = and3(at(kids[1], i), or3(a, next));
+				break;
+			default: // until, weak until
+				v = or3(at(kids[1], i), and3(a, next));
+			}
+			next = constant(v);
+			at_memo.emplace(std::make_pair(fm, i), next);
+			reach[fm] = i;
+		}
+		return at_memo.at({ fm, j });
+	}
+
+	// @p fm read from start on.
+	tref folded(tref fm) {
+		if (!has_past_operators<node>(fm)) return fm;
+		// one that fails inside a value may not fail outside it
+		const auto key = std::make_pair(fm, in_value > 0);
+		if (auto it = folded_memo.find(key); it != folded_memo.end())
+			return it->second;
+		tref out = fold(fm);
+		folded_memo.emplace(key, out);
+		return out;
+	}
+	tref fold(tref fm) {
+		const auto& t = tau::get(fm);
+		if (!t.is(tau::wff) || !t.has_child()) return fm;
+		const auto nt = t[0].get_type();
+		trefs kids;
+		for (size_t i = 0; i < t[0].children_size(); ++i)
+			kids.push_back(t[0].child(i));
+		trefs done;
+		for (tref c : kids) {
+			tref d = tau::get(c).is(tau::wff) ? folded(c) : c;
+			if (!d) return nullptr;
+			done.push_back(d);
+		}
+		if (nt == tau::wff_since || nt == tau::wff_trigger) {
+			const bool since = nt == tau::wff_since;
+			tref h = past_at(fm, since, kids[0], kids[1], start - 1);
+			if (!h) return nullptr;
+			tref phi = done[0];
+			tref from_here = since
+				? tau::build_wff_since(phi, done[1])
+				: tau::build_wff_trigger(phi, done[1]);
+			if (since ? is_F(h) : is_T(h)) return from_here;
+			if (!is_T(h) && !is_F(h) && !same_at_every_step(h)) {
+				if (in_value) {
+					fail("a past operator over the future inside "
+						"another is left open by the steps before");
+					return nullptr;
+				}
+				size_t i = 0;
+				while (i < open.size() && open[i].first != fm) ++i;
+				if (i == open.size()) open.emplace_back(fm, h);
+				h = choice && !(*choice)[i] ? tau::_F() : tau::_T();
+			}
+			// H φ and O φ from start
+			tref tail = is_T(phi) ? tau::_T() : is_F(phi) ? tau::_F()
+				: since ? neg(tau::build_wff_since(tau::_T(), neg(phi)))
+				: tau::build_wff_since(tau::_T(), phi);
+			return since
+				? tau::build_wff_or(from_here, tau::build_wff_and(h, tail))
+				: tau::build_wff_and(from_here, tau::build_wff_or(h, tail));
+		}
+		bool changed = false;
+		for (size_t i = 0; i < kids.size(); ++i)
+			if (done[i] != kids[i]) changed = true;
+		if (!changed) return fm;
+		switch (nt) {
+		case tau::wff_and: return tau::build_wff_and(done);
+		case tau::wff_or: return tau::build_wff_or(done);
+		case tau::wff_neg: return neg(done[0]);
+		case tau::wff_conditional:
+			return tau::build_wff_conditional(done[0], done[1], done[2]);
+		default:
+			return tau::get(tau::wff, tau::get(nt, done.data(),
+				done.size()));
+		}
+	}
+};
+
+/** @internal @copydoc interpreter::read_history @endinternal */
+template <NodeType node>
+result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
+	int_t clock)
+{
+	result<tref> r;
+	const int_t start = (int_t)time_point;
+	if (!fm || start <= anchor || !has_past_operators<node>(fm))
+		return r.with_value(fm);
+	// a sample the run did not keep, of a stream it did not have yet or
+	// an input a step did not read, is none: an atom reading it takes its
+	// value at the edge of the run (fold_run_history::edge_value)
+	fold_run_history<node> fold(anchor, start, clock,
+		[&](tref v, int_t pos) {
+			tref x = history_.value(get_var_name<node>(v),
+				tau::get(v).get_ba_type(),
+				tau::get(v).is_input_variable(), pos);
+			return x ? tau::trim(x) : nullptr;
+		});
+	tref out = fold(fm);
+	if (!out) {
+		r.info("the revision cannot read the steps before it: "
+			+ fold.failure,
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		return r.with_value(nullptr);
+	}
+	if (out != fm) LOG_DEBUG << "The steps from " << anchor << " to "
+		<< start << " read into " << LOG_FM(fm) << ": " << LOG_FM(out);
+	return r.with_value(out);
+}
+
 /** @internal @copydoc interpreter::plan_data_game_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -3803,6 +4290,10 @@ result<typename interpreter<node>::update_plan>
 	tref running_spec = dg ? dg->spec->get()
 		: safety_run ? spec_partition_fm(original_spec) : tau::_T();
 	tref all_parts = running_spec;
+	// the parts revised, each with the step it started at
+	std::vector<std::pair<tref, int_t>> started;
+	if (dg) started.emplace_back(running_spec, dg->offset);
+	else if (safety_run) started.emplace_back(running_spec, 0);
 	if (comp) {
 		std::set<std::string> update_outputs;
 		for (tref v : tau::get(update).select_top(
@@ -3818,8 +4309,10 @@ result<typename interpreter<node>::update_plan>
 					return !tau::get(v).is_input_variable()
 						&& update_outputs.contains(
 							get_var_name<node>(v)); });
-			if (hit) touched.push_back(fm);
-			else kept_parts.push_back(part);
+			if (hit) {
+				touched.push_back(fm);
+				started.emplace_back(fm, part->offset);
+			} else kept_parts.push_back(part);
 		}
 		running_spec = build_wff_and<node>(touched);
 		all_parts = build_wff_and<node>(every);
@@ -3850,6 +4343,44 @@ result<typename interpreter<node>::update_plan>
 	}
 	TAU_TRY(tref shifted_update, prepare_update_at_time_point(update));
 	if (!shifted_update) return r;
+	// The revision reads the run before it (fold_run_history): the update
+	// the steps from 0, its time constraints counting from this step, and
+	// a running part the steps since it started, from which its time
+	// constraints count.
+	{
+		bool unread = false;
+		auto read = [&](tref fm, int_t anchor, int_t clock) {
+			auto got = read_history(fm, anchor, clock);
+			tref out = got.has_value() ? got.value() : nullptr;
+			r.append(std::move(got).report());
+			if (!out) unread = true;
+			return out;
+		};
+		trefs parts;
+		for (const auto& [fm, anchor] : started)
+			if (tref p = read(fm, anchor, anchor)) parts.push_back(p);
+		tref read_update = read(shifted_update, 0, (int_t)time_point);
+		if (unread) {
+			r.warning("the revision cannot read the steps of the run "
+				"before it; no update was performed");
+			return r;
+		}
+		if (!started.empty()) running_spec = build_wff_and<node>(parts);
+		if (read_update != shifted_update) {
+			TAU_TRY(read_update, normalizer<node>(read_update));
+			LOG_DEBUG << "Update read with the steps before it: "
+				<< LOG_FM(read_update);
+			shifted_update = read_update;
+		}
+	}
+	// What the revision decides now reads no step before this one
+	// through a past operator, so it is decided as a specification is at
+	// step 0 (is_ltl_aba_realizable).
+	struct past_from_start_scope {
+		bool outer = ltl_past_from_start_time;
+		~past_from_start_scope() { ltl_past_from_start_time = outer; }
+	} past_from_start;
+	ltl_past_from_start_time = true;
 	// the fixed steps already played read their values
 	auto played = [&](tref fm) {
 		subtree_map<node, tref> values;
@@ -4161,6 +4692,14 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
+		// The game plays the formula its decision decided: from this
+		// step, as a specification from step 0, with the past operators
+		// over future operands an identity removes rewritten away. A
+		// lookback reads the values the run played before this step, and
+		// no past operator reads a step before it, so the identities that
+		// hold at step 0 hold here whatever the clause looks back to.
+		if (ltl_past_over_future_rewrite)
+			rebased = rewrite_past_over_future<node>(rebased, true);
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
 		// As in make_interpreter, a witness reduction needs the game
@@ -5061,6 +5600,7 @@ result<void> interpreter<node>::reset() {
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	// Clear the execution snapshot; preserve spec / streams / cached_solution.
 	memory.clear();
+	history_.clear();
 	time_point = 0;
 	formula_time_point = 0;
 	final_system = false;
