@@ -331,6 +331,11 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 			note_memory_exhausted();
 			caught = limit_kind::memory;
 			return limit_result<R>(limit_kind::memory);
+		} catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
+			note_memory_exhausted();
+			caught = limit_kind::memory;
+			return limit_result<R>(limit_kind::memory);
 		}
 	}();
 	const limit_kind k = limits_scope::reached() != limit_kind::none
@@ -384,6 +389,10 @@ std::invoke_result_t<F> limited_step(F&& f) {
 		try { return f(); }
 		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
 		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		} catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
 			note_memory_exhausted();
 			return limit_result<R>(limit_kind::memory);
 		}

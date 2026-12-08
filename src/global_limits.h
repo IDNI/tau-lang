@@ -14,10 +14,12 @@
  * the BDDs for theirs; the waits on a child process (a Spot tool, a forked
  * solver question) check them every 50 ms and kill the child at a limit. A
  * limit found reached throws @ref limit_reached, as a failed allocation
- * throws std::bad_alloc; the boundary of the command catches both, empties
- * the caches the interrupted work may have written, and answers "time limit
- * reached" or "memory limit reached" in place of a verdict. A command that
- * stays within both limits gives its answer, however long it takes.
+ * throws std::bad_alloc (in cvc5's SAT solver an exception of its own,
+ * @ref handling_sat_solver_out_of_memory); the boundary of the command
+ * catches both, empties the caches the interrupted work may have written,
+ * and answers "time limit reached" or "memory limit reached" in place of a
+ * verdict. A command that stays within both limits gives its answer,
+ * however long it takes.
  *
  * The memory of a command is what it adds to what tau held when it started,
  * and all of the child it waits on. It is measured
@@ -52,6 +54,12 @@
 #include <vector>
 
 #include "tau_diagnostics.h"
+
+#if __has_include(<cxxabi.h>) && !defined(__EMSCRIPTEN__)
+#include <cxxabi.h>
+#include <typeinfo>
+#define TAU_EXCEPTION_TYPE_NAME
+#endif
 
 #if defined(__EMSCRIPTEN__)
 #include <malloc.h>
@@ -327,6 +335,31 @@ inline void note_memory_exhausted() {
 		s.reached = limit_kind::memory;
 }
 
+/**
+ * @brief Whether the exception being handled is the failed allocation of
+ * MiniSat, the SAT solver inside cvc5, which throws an exception of its own
+ * when realloc fails.
+ *
+ * MiniSat's Minisat::OutOfMemoryException (BVMinisat has one too) derives
+ * from no standard exception and cvc5's API passes it on, so a boundary
+ * that caught std::bad_alloc alone let it end the process. cvc5's installed
+ * headers do not declare it: it is recognized by the name of its type,
+ * where the ABI gives that name (not with MSVC, nor in WebAssembly).
+ *
+ * Call it only inside a catch handler.
+ */
+inline bool handling_sat_solver_out_of_memory() noexcept {
+#ifdef TAU_EXCEPTION_TYPE_NAME
+	const std::type_info* t = abi::__cxa_current_exception_type();
+	if (!t) return false;
+	const std::string_view name = t->name();
+	return name.starts_with("N4cvc5")
+		&& name.ends_with("20OutOfMemoryExceptionE");
+#else
+	return false;
+#endif
+}
+
 /// Checks both limits of the command now; throws @ref limit_reached when
 /// one is reached, and again at every check of the command after it.
 /// Outside a command it does nothing. The memory is measured at most every
@@ -511,6 +544,10 @@ std::invoke_result_t<F> within_limits(F&& f) {
 		try { return f(); }
 		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
 		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		} catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
 			note_memory_exhausted();
 			return limit_result<R>(limit_kind::memory);
 		}

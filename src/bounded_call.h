@@ -173,7 +173,9 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 			::_exit(e.kind == limit_kind::memory ? 4 : 3);
 		}
 		catch (const std::bad_alloc&) { ::_exit(4); }
-		catch (...) { ::_exit(1); }
+		catch (...) {
+			::_exit(handling_sat_solver_out_of_memory() ? 4 : 1);
+		}
 		ssize_t w;
 		do w = ::write(fd[1], &v, 1); while (w < 0 && errno == EINTR);
 		::_exit(w == 1 ? 0 : 1);
