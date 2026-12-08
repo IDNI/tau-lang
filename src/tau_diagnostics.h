@@ -55,7 +55,7 @@ struct messages {
 		"within it";
 	static constexpr sv built_value_failed_its_check = "The value the "
 		"solver built for a variable failed its own check against the "
-		"inequalities, although the system has a solution";
+		"inequalities";
 	static constexpr sv solution_failed_its_check = "The solution the "
 		"solver built does not satisfy the formula when checked; it is "
 		"not given";
